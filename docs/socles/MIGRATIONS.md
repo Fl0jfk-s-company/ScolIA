@@ -1089,3 +1089,6 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 ### Socle 26, lot B2b (2026-12-17)
 **2523** `bourses_b2b_bareme_cycle_relances` (table `brs_bareme` : montant annuel et plafond de ressources indicatif par campagne, cycle et échelon, modifiable tant que la campagne est ouverte, jamais supprimé ; colonne `brs_dossier.cycle` : cycle retenu à l'accord, collège limité à l'échelon 3 ; table `brs_relance` : relances sur dossiers incomplets, ajout seul). Ajoutée **à la fin** de `migrate.rs` (règle 38) ; plage 2520–2539 du socle 26 ; sous 6429 : `MIGRATION_TAG` inchangé.
+
+### Socle 48, lot CG4b, régie d'avances (2026-12-18)
+**2992** `cg4b_regie_avances` (régies d'avances à régisseur désigné, plafonds d'avance et par dépense, délai de justificatif ; mouvements d'avance en ajout seul avec leur écriture ; dépenses numérotées RD- avec justificatif en registre d'objets, garde de transitions, jamais supprimées ; gestes du journal ajoutés à la contrainte par lecture de la contrainte courante).

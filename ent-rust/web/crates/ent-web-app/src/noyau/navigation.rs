@@ -195,6 +195,8 @@ pub const ACHATS: &str = "/web/comptabilite/achats";
 /// Socle 48 (CG-W3, CG-W4) : factures et paiements fournisseurs.
 pub const FACTURES_FOURNISSEURS: &str = "/web/comptabilite/factures";
 pub const PAIEMENTS_FOURNISSEURS: &str = "/web/comptabilite/paiements";
+/// Socle 48 (CG4b) : régie d'avances (droits `regie.gerer`, `regie.depenser`).
+pub const REGIE_AVANCES: &str = "/web/comptabilite/regie";
 pub const MES_FACTURES: &str = "/web/mes-factures";
 /// Socle 37 : orientation (droit `orientation.gerer`).
 pub const ORIENTATION: &str = "/web/orientation";
@@ -777,6 +779,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             PAIEMENTS_FOURNISSEURS,
             NomIcone::Salle,
         ));
+    }
+    if moteur.a_etablissement("regie.gerer") || moteur.a_etablissement("regie.depenser") {
+        v.push(entree("Régie d'avances", REGIE_AVANCES, NomIcone::Salle));
     }
     // Socle 24 : guichet (payeur présent) et payeurs d'un élève ; le serveur reste juge.
     if moteur.a_etablissement("facturation.guichet") || moteur.peut_lire_facturation() {
