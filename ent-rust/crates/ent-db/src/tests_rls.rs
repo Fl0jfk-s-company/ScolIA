@@ -45,7 +45,7 @@ async fn preparer() -> Option<Env> {
     .unwrap();
     for sql in [
         format!("GRANT USAGE ON SCHEMA public TO {ROLE}"),
-        format!("GRANT SELECT, INSERT, UPDATE, DELETE ON ent_fiche_sante, ent_psy_dossier TO {ROLE}"),
+        format!("GRANT SELECT, INSERT, UPDATE, DELETE ON ent_fiche_sante, ent_psy_dossier, ent_psy_dossier_instantane TO {ROLE}"),
         // Fail-closed au niveau du rôle : toute connexion qui oublie TenantTx ne voit rien.
         format!("ALTER ROLE {ROLE} SET app.rls_strict = 'on'"),
         // Rôle applicatif « permissif » (mode par défaut, sans réglage strict de rôle).
@@ -455,6 +455,19 @@ async fn rls_politiques_presentes_et_forcees() {
     // + 2 du socle 22, lot C3a (migration 2446 : synthèses de période et leur historique).
     // + 3 du socle 40, lot R1 (migrations 2803 et 2804 : points de service, formules, non-repas).
     assert_eq!(n, 22 + 17 + 6 + 2 + 15 + 2 + 5 + 6 + 9 + 7 + 11 + 5 + 5 + 2 + 2 + 18 + 17 + 1 + 1 + 4 + 4 + 150 + 2 + 9 + 5 + 10 + 11 + 4 + 1 + 9 + 9 + 6 + 10 + 9 + 3 + 13 + 41 + 7 + 4 + 2 + 5 + 1 + 4 + 4 + 9 + 4 + 2 + 7 + 5 + 8 + 8 + 6 + 1 + 6 + 3 + 1 + 14 + 3 + 8 + 4 + 1 + 1 + 2 + 7 + 3 + 2 + 14 + 3 + 2 + 2 + 2 + 1 + 7 + 15 + 6 + 4 + 3 + 4 + 2 + 5 + 6 + 9 + 5 + 16 + 18 + 5 + 1 + 1 + 7 + 14 + 3 + 31 + 13 + 5 + 2 + 2 + 4 + 8 + 1 + 6 + 8 + 6 + 10 + 5 + 3 + 1 + 1 + 2 + 5 + 1 + 6 + 3 + 3 + 1 + 2 + 5 + 2 + 2 + 6 + 7 + 11 + 5 + 1 + 9 + 6 + 1 + 8 + 3 + 1 + 9 + 2 + 12 + 8 + 13 + 10 + 5 + 7 + 9 + 9 + 5 + 1 - 14 + 6 + 4 + 3 + 8 + 6 + 2 + 1 + 3 + 5 + 4 + 3 + 3 + 3 + 4 + 2 + 1 + 2 + 5 + 1 + 3 + 3 + 3 + 1 + 1 + 1 + 1 + 1 + 7 + 2 + 2 + 3 + 4 + 1, "tables avec RLS activée et forcée");
+    // Attendu : calculé, plus de somme écrite à la main (point chaud de fusion : chaque lot ajoutait un terme à la
+    // même ligne, d'où un conflit dans toutes les PR ouvertes à chaque versement dans ENT). Le registre des données
+    // (`registre_donnees.rs`, une ligne par table, déjà vérifié table par table contre le schéma réel par
+    // `chaque_table_de_la_base_est_classee_et_conforme`) déclare « par établissement » toute table à RLS, sauf
+    // exception `SansRls` motivée. Le test exige que le décompte réel en base (RLS activée ET forcée, politique
+    // `ent_rls_etablissement`, hors partitions) soit exactement celui-là : une table qui perd sa RLS, ou qui en gagne
+    // une sans être déclarée, fait échouer ce test, comme avant.
+    let attendu = crate::registre_donnees::REGISTRE
+        .iter()
+        .filter(|c| c.portee == crate::registre_donnees::Portee::Etablissement
+            && c.exception(crate::registre_donnees::Exception::SansRls).is_none())
+        .count() as i64;
+    assert_eq!(n, attendu, "tables avec RLS activée et forcée (comptées en base) contre déclarées au registre des données");
     // Le rôle de test n'est ni propriétaire ni contournement.
     let (bypass, sup): (bool, bool) = sqlx::query_as("SELECT rolbypassrls, rolsuper FROM pg_roles WHERE rolname = $1")
         .bind(ROLE).fetch_one(&e.admin).await.unwrap();
@@ -568,11 +581,16 @@ async fn rls_strict_depots_sante_psy_chiffrent_avec_l_id_stocke() {
         updated_by_user_id: e.user,
         updated_at: maintenant,
     };
-    let d1 = psy.upsert_dossier(&dossier("n1")).await.expect("création");
-    let d2 = psy.upsert_dossier(&dossier("n2")).await.expect("mise à jour");
+    // Socle 36, SO0 : la note clinique est gelée ; on vérifie le scellement des axes (même id de ligne conservé).
+    let mut v1 = dossier("");
+    v1.axes_suivi = "n1".into();
+    let mut v2 = dossier("");
+    v2.axes_suivi = "n2".into();
+    let d1 = psy.upsert_dossier(&v1).await.expect("création");
+    let d2 = psy.upsert_dossier(&v2).await.expect("mise à jour");
     assert_eq!(d1.id, d2.id, "id de ligne conservé");
     let relu = psy.get_dossier(e.etab_a, e.eleve).await.unwrap().expect("dossier");
-    assert_eq!(relu.note_confidentielle, "n2");
+    assert_eq!(relu.axes_suivi, "n2");
     // Vu de B : rien.
     assert!(psy.get_dossier(e.etab_b, e.eleve).await.unwrap().is_none());
     crate::tenant_tx::forcer_mode_test(None);

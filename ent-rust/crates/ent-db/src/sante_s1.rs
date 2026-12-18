@@ -1120,6 +1120,8 @@ mod tests {
                                   "ent-db/src/sante_s3.rs", "ent-db/src/sante_s3/renouvellement.rs",
                                   "ent-db/src/sante_s3/inaptitudes.rs", "ent-db/src/sante_s7.rs", "ent-db/src/sante_s8.rs", "ent-db/src/sante_s6.rs", "ent-db/src/sante_s10.rs"];
         const TABLES: [&str; 6] = ["ent_san_", "ent_pai", "ent_fiche_sante", "ent_infirmerie_passage", "ent_sante_",
+                                  "ent-db/src/sante_s3/inaptitudes.rs", "ent-db/src/sante_s7.rs"];
+        const TABLES: [&str; 6] = ["ent_san_", "ent_pai_", "ent_fiche_sante", "ent_infirmerie_passage", "ent_sante_",
                                    "ent_contrainte_publiee"];
         let racine = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut fichiers = Vec::new();
@@ -1155,7 +1157,8 @@ mod tests {
                     _ => continue,
                 };
                 let cible = cible.trim_start_matches("public.");
-                if TABLES.iter().any(|t| cible.starts_with(t)) {
+                // `ent_pai` seul (le PAI) ; `ent_paie_*` est la paie, pas la santé.
+                if cible == "ent_pai" || TABLES.iter().any(|t| cible.starts_with(t)) {
                     fautes.push(format!("{rel} {verbe} {cible}"));
                 }
             }

@@ -1,0 +1,185 @@
+//! « Mes aménagements » (socle 35, W2) : `/web/inclusion/mes-amenagements`. L'élève voit ses propres mesures
+//! expliquées avec des mots simples et peut dire si une mesure l'aide ou le gêne ; la famille choisit d'abord un
+//! enfant et voit les mêmes mesures, **sans** l'avis de l'élève (le serveur ne le lui rend pas) et sans bouton d'avis.
+//! Rien n'est rafraîchi tout seul : chaque lecture est tracée côté serveur. Le serveur reste juge (403 affiché).
+
+use ent_types::inclusion::MaMesureDto;
+use ent_web_api::Enfant;
+use ent_web_ui::{
+    AccesRefuse, Alerte, Badge, Bouton, EnTetePage, EtatVide, Niveau, Squelette, TonEtat, Variante,
+};
+use leptos::prelude::*;
+use leptos_meta::Title;
+use uuid::Uuid;
+
+use super::mes_amenagements_modele::{
+    avis_proposes, lecteur, libelle_avis, peut_donner_avis, phrase_avis, Lecteur,
+};
+use super::modeles_modele::resultat_incertain;
+use crate::composants_metier::choix_enfant::{enfant_choisi, ChoixEnfant};
+use crate::noyau::acces_inclusion::AccesInclusion;
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
+use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::session;
+
+#[component]
+pub fn PageMesAmenagements() -> impl IntoView {
+    let acces = LocalResource::new(|| async { session::client().inclusion_mes_acces().await });
+    let moi = LocalResource::new(|| async { session::client().moi_securite().await });
+    view! {
+        <Title text="Mes aménagements"/>
+        <EnTetePage
+            surtitre="Inclusion".to_string()
+            titre="Mes aménagements".to_string()
+            sous_titre="Ce qui est mis en place pour aider à apprendre, expliqué simplement.".to_string()
+        />
+        {move || match (acces.get(), moi.get()) {
+            (None, _) | (_, None) => view! { <Squelette lignes=3 libelle="Vérification de vos accès…"/> }.into_any(),
+            (Some(Err(e)), _) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| acces.refetch())/> }.into_any(),
+            (_, Some(Err(e))) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| moi.refetch())/> }.into_any(),
+            (Some(Ok(dto)), Some(Ok(m))) => {
+                let a = AccesInclusion::new(dto);
+                match lecteur(a.eleve(), m.eleve_id, a.famille()) {
+                    Lecteur::Eleve(id) => view! { <Mesures eleve=id lecteur=Lecteur::Eleve(id)/> }.into_any(),
+                    Lecteur::Famille => view! { <ChoixFamille/> }.into_any(),
+                    Lecteur::Aucun => view! {
+                        <AccesRefuse message="Cet écran est réservé aux élèves et aux responsables d'élèves."/>
+                    }.into_any(),
+                }
+            }
+        }}
+    }
+}
+
+#[component]
+fn ChoixFamille() -> impl IntoView {
+    let enfants = LocalResource::new(|| async { session::client().enfants_famille().await });
+    view! {
+        {move || match enfants.get() {
+            None => view! { <Squelette lignes=2 libelle="Chargement de vos enfants…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| enfants.refetch())/> }.into_any(),
+            Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun enfant rattaché" message="Aucun élève n'est rattaché à votre compte."/> }.into_any(),
+            Some(Ok(l)) => view! { <ContenuFamille enfants=l/> }.into_any(),
+        }}
+    }
+}
+
+#[component]
+fn ContenuFamille(enfants: Vec<Enfant>) -> impl IntoView {
+    let choix = RwSignal::new(
+        enfants
+            .first()
+            .map(|e| e.id.to_string())
+            .unwrap_or_default(),
+    );
+    let liste = StoredValue::new(enfants.clone());
+    let courant =
+        Memo::new(move |_| enfant_choisi(&liste.get_value(), Uuid::parse_str(&choix.get()).ok()));
+    view! {
+        <ChoixEnfant enfants=enfants choisi=choix/>
+        <Alerte
+            niveau=Niveau::Info
+            titre="Vous voyez ici ce qui est mis en place pour votre enfant. L'avis que votre enfant donne sur ses mesures lui appartient : il ne vous est pas montré."
+        />
+        {move || courant.get().map(|id| view! { <Mesures eleve=id lecteur=Lecteur::Famille/> })}
+    }
+}
+
+#[component]
+fn Mesures(eleve: Uuid, lecteur: Lecteur) -> impl IntoView {
+    let liste =
+        LocalResource::new(
+            move || async move { session::client().inclusion_mes_mesures(eleve).await },
+        );
+    view! {
+        <section aria-labelledby="inc-am-titre">
+            <h2 id="inc-am-titre" class="vs-section-titre">"Mesures en place"</h2>
+            {move || match liste.get() {
+                None => view! { <Squelette lignes=3 libelle="Chargement des mesures…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! {
+                    <EtatVide titre="Aucune mesure" message="Aucune mesure n'est en place pour le moment."/>
+                }.into_any(),
+                Some(Ok(l)) => view! { <ListeMesures mesures=l eleve=eleve lecteur=lecteur liste=liste/> }.into_any(),
+            }}
+        </section>
+    }
+}
+
+#[component]
+fn ListeMesures(
+    mesures: Vec<MaMesureDto>,
+    eleve: Uuid,
+    lecteur: Lecteur,
+    liste: LocalResource<Result<Vec<MaMesureDto>, ent_web_api::ApiError>>,
+) -> impl IntoView {
+    let incertain = RwSignal::new(false);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    let donner = Callback::new(move |(code, avis): (String, &'static str)| {
+        incertain.set(false);
+        ecriture.lancer(async move {
+            match session::client()
+                .inclusion_donner_retour(eleve, &code, avis)
+                .await
+            {
+                Ok(()) => Ok(format!(
+                    "Ton avis est enregistré : « {} ».",
+                    libelle_avis(avis)
+                )),
+                Err(e) => {
+                    // L'avis a pu être enregistré malgré l'erreur : on relit les mesures avant tout nouvel essai.
+                    if resultat_incertain(&e) {
+                        incertain.set(true);
+                        liste.refetch();
+                    }
+                    Err(e)
+                }
+            }
+        });
+    });
+    let avec_avis = peut_donner_avis(&lecteur);
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        {move || incertain.get().then(|| view! {
+            <Alerte niveau=Niveau::Avertissement titre="Ton avis a peut-être été enregistré malgré l'erreur : vérifie ci-dessous avant de réessayer."/>
+        })}
+        <ul class="jvs-liste">
+            {mesures.into_iter().map(|m| {
+                let code = m.code.clone();
+                let phrase = avec_avis.then(|| phrase_avis(&m));
+                let courant = m.avis.clone();
+                let libelle_mesure = m.libelle.clone();
+                view! {
+                    <li class="jvs-ligne">
+                        <div>
+                            <strong>{m.libelle.clone()}</strong>
+                            {courant.clone().filter(|_| avec_avis).map(|a| view! {
+                                " " <Badge libelle=libelle_avis(&a) ton=TonEtat::Info/>
+                            })}
+                        </div>
+                        <p>{m.explication.clone()}</p>
+                        {avec_avis.then(|| view! {
+                            <div role="group" aria-label=format!("Ton avis sur « {libelle_mesure} »")>
+                                <p class="texte-attenue">{phrase}</p>
+                                {avis_proposes().into_iter().map(|(a, l)| {
+                                    let code = code.clone();
+                                    let libelle_acc = format!("{l} : {libelle_mesure}");
+                                    view! {
+                                        <Bouton
+                                            variante=Variante::Secondaire
+                                            desactive=Signal::derive(move || ecriture.en_cours.get())
+                                            libelle_accessible=libelle_acc
+                                            on_click=Callback::new(move |_| donner.run((code.clone(), a)))
+                                        >
+                                            {l}
+                                        </Bouton>
+                                    }
+                                }).collect_view()}
+                            </div>
+                        })}
+                    </li>
+                }
+            }).collect_view()}
+        </ul>
+    }
+}

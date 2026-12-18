@@ -296,6 +296,8 @@ pub struct Ecriture {
     pub debit: i64,
     pub credit: i64,
     pub lettrage: Option<String>,
+    /// Date du lettrage (CG0, KD-09) ; vide tant que la facture n'est pas soldée.
+    pub date_lettrage: Option<NaiveDate>,
 }
 
 /// Contrôle d'équilibre : total des débits = total des crédits, par écriture et au total.
@@ -330,6 +332,52 @@ fn champ(s: &str) -> String {
         .collect()
 }
 
+/// Libellé d'un compte pour l'export (CG0, KD-09) : tiré de la racine du compte, jamais
+/// « Produits » par défaut pour un compte qui n'en est pas un. Le plan complet arrive avec CG1.
+pub fn libelle_compte(compte: &str) -> &'static str {
+    const RACINES: [(&str, &str); 14] = [
+        ("4111", "Familles"),
+        ("411", "Familles"),
+        ("441", "Bourses à imputer"),
+        ("5112", "Chèques à encaisser"),
+        ("511", "Valeurs à l'encaissement"),
+        ("512", "Banque"),
+        ("53", "Caisse"),
+        ("627", "Services bancaires"),
+        ("7061", "Scolarité et prestations"),
+        ("706", "Prestations de services"),
+        ("709", "Réductions accordées"),
+        ("70", "Produits"),
+        ("6", "Charges"),
+        ("7", "Produits"),
+    ];
+    RACINES
+        .iter()
+        .find(|(r, _)| compte.starts_with(r))
+        .map(|(_, l)| *l)
+        .unwrap_or("Compte")
+}
+
+/// Compte de trésorerie d'un encaissement selon son moyen (CG0, KD-04) : les chèques passent
+/// par « chèques à encaisser », les espèces par la caisse, le reste par la banque.
+pub fn compte_tresorerie<'a>(moyen: &str, banque: &'a str, cheques: &'a str, caisse: &'a str) -> &'a str {
+    match moyen {
+        "cheque" => cheques,
+        "especes" => caisse,
+        _ => banque,
+    }
+}
+
+/// Numéro de tiers lisible (CG0, KD-05) : `C000123`.
+pub fn numero_tiers(rang: i64) -> String {
+    format!("C{rang:06}")
+}
+
+/// Exercice d'une écriture avant CG1 : l'année civile de sa date.
+pub fn exercice_de(date: NaiveDate) -> i16 {
+    date.year() as i16
+}
+
 /// En-tête du format `scolia_ecritures_v1` (colonnes reprises du FEC [NV]).
 pub const ENTETE_ECRITURES: &str = "JournalCode|JournalLib|EcritureNum|EcritureDate|CompteNum|CompteLib|CompAuxNum|CompAuxLib|PieceRef|PieceDate|EcritureLib|Debit|Credit|EcritureLet|DateLet|ValidDate|Montantdevise|Idevise";
 
@@ -351,13 +399,7 @@ pub fn rendre_ecritures(ecritures: &[Ecriture], validation: NaiveDate) -> String
             e.numero,
             e.date.format("%Y%m%d"),
             champ(&e.compte),
-            if e.compte.starts_with("411") {
-                "Familles"
-            } else if e.compte.starts_with("512") {
-                "Banque"
-            } else {
-                "Produits"
-            },
+            libelle_compte(&e.compte),
             champ(&aux),
             if aux.is_empty() { "" } else { "Foyer" },
             champ(&e.piece),
@@ -366,7 +408,7 @@ pub fn rendre_ecritures(ecritures: &[Ecriture], validation: NaiveDate) -> String
             montant_fec(e.debit),
             montant_fec(e.credit),
             e.lettrage.as_deref().map(champ).unwrap_or_default(),
-            "",
+            e.date_lettrage.map(|d| d.format("%Y%m%d").to_string()).unwrap_or_default(),
             validation.format("%Y%m%d"),
         ));
     }
@@ -568,6 +610,44 @@ mod tests {
     }
 
     #[test]
+    fn libelles_comptes_moyens_et_tiers() {
+        assert_eq!(libelle_compte("411000"), "Familles");
+        assert_eq!(libelle_compte("441000"), "Bourses à imputer");
+        assert_eq!(libelle_compte("709000"), "Réductions accordées");
+        assert_eq!(libelle_compte("706100"), "Scolarité et prestations");
+        assert_eq!(libelle_compte("511200"), "Chèques à encaisser");
+        assert_eq!(libelle_compte("530000"), "Caisse");
+        assert_eq!(libelle_compte("999"), "Compte");
+        assert_eq!(compte_tresorerie("cheque", "512", "5112", "53"), "5112");
+        assert_eq!(compte_tresorerie("especes", "512", "5112", "53"), "53");
+        assert_eq!(compte_tresorerie("virement", "512", "5112", "53"), "512");
+        assert_eq!(compte_tresorerie("cb", "512", "5112", "53"), "512");
+        assert_eq!(numero_tiers(123), "C000123");
+        assert_eq!(exercice_de(d(2026, 12, 31)), 2026);
+    }
+
+    #[test]
+    fn date_de_lettrage_rendue() {
+        let e = Ecriture {
+            journal: "BQ".into(),
+            numero: 7,
+            date: d(2026, 9, 2),
+            compte: "411000".into(),
+            auxiliaire: Some("C000001".into()),
+            piece: "F1".into(),
+            libelle: "Règlement".into(),
+            debit: 0,
+            credit: 500,
+            lettrage: Some("AA".into()),
+            date_lettrage: Some(d(2026, 9, 3)),
+        };
+        let txt = rendre_ecritures(&[e], d(2026, 10, 1));
+        let l = txt.lines().nth(1).unwrap();
+        assert!(l.contains("|AA|20260903|20261001|"));
+        assert!(l.contains("|Familles|C000001|"));
+    }
+
+    #[test]
     fn motifs_de_rejet() {
         assert_eq!(motif_rejet("am04"), Some(("Provision insuffisante", false)));
         assert_eq!(motif_rejet("AC04").map(|m| m.1), Some(true));
@@ -587,6 +667,7 @@ mod tests {
             debit,
             credit,
             lettrage: None,
+            date_lettrage: None,
         };
         let ok = vec![e(1, "411000", 10_050, 0), e(1, "706000", 0, 10_050)];
         assert_eq!(equilibre(&ok), Ok((10_050, 10_050)));
