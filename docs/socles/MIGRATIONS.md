@@ -1,5 +1,7 @@
 # Registre des numéros de migration
 
+> **Gelé depuis le 2026-12-18** : les nouvelles notes de lot vont dans `docs/socles/migrations/<première migration>.md` (voir le README de ce répertoire) ; le tableau `MIGRATIONS` et `MIGRATION_TAG` sont générés par `ent-db-noyau/build.rs`. Ne plus ajouter de section ici.
+
 Chaque session qui écrit des migrations reçoit une plage réservée ici, pour éviter les collisions entre branches (cf. `03_INSCRIPTIONS.md` §2.2 point 22). `MIGRATION_TAG` vaut toujours la plus haute migration présente (255 après le lot 7, car 250–259 sont plus hautes que les plages 170–219 ; la liste de `migrate.rs` reste en ordre croissant).
 
 | Plage | Attribution | Branche | État (2026-11-06) |
@@ -811,11 +813,6 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 ### Socle 40, lot R1 (2026-12-05)
 **2803** `resto_r1_services_formules` (horaires et jours d'ouverture sur les services de repas, points de service `ent_repas_point_service`, formules `ent_repas_formule` : forfait / réservation / ticket, RLS), **2804** `resto_r1_non_repas` (non-repas `ent_repas_non_repas` à cause codée, idempotents, annulables et jamais supprimés par déclencheur ; vue `ent_repas_non_repas_v` qui unit ces faits et les dispenses de R0, RLS). Socle 40, lot R1 ; 2805 à 2818 restent réservées (lots R2 à R12), 2819 au retrait des colonnes héritées. Fin de tableau (règle 38), numéros sous 6434 : `MIGRATION_TAG` inchangé. Les fonctions portent leur `search_path`.
 
-### Socle 46, lot DEM0 (2026-12-05)
-**2920** `instances_referentiel` (référentiel global des types d'instances : types par régime avec source citée et drapeau `verifie`, collèges, règles de séance, modes de scrutin ; semis idempotent ; lecture seule par déclencheur), **2921** `instances` (instances, sièges titulaires et suppléants, mandats datés avec contrainte d'exclusion par siège, clôture unique, mandat ni supprimé ni réécrit par déclencheur, RLS). Plage 2920–2939 du socle 46 ; 2922 à 2930 restent réservées (lots DEM1 à DEM13), 2931–2938 à la passe personas, 2939 au retrait. Fin de tableau (règle 38), numéros sous 6434 : `MIGRATION_TAG` inchangé. Les fonctions portent leur `search_path`.
-
-### Socle 46, lot DEM1 (2026-12-05)
-**2922** `elections_delegues` (scrutin uninominal à deux tours des délégués de classe : `ent_scrutin`, candidats par personne, deux saisies des résultats du bureau `ent_scrutin_saisie` et `ent_scrutin_voix`, attributions `ent_scrutin_resultat` et tirages `ent_scrutin_tirage` en ajout seul, scrutin proclamé ou annulé figé par déclencheur ; `ent_instance_siege.classe_id` ; clé étrangère `ent_mandat.scrutin_id` ; RLS). Plage 2920–2939 du socle 46 ; 2923 à 2930 restent réservées (lots DEM2 à DEM13). Fin de tableau (règle 38), numéros sous 6434 : `MIGRATION_TAG` inchangé. Les fonctions portent leur `search_path`.
 ### Socle 40, lot R5, première et deuxième tranches (2026-12-05)
 **2808** `resto_r5_plats_allergenes` (référentiels globaux `ent_repas_allergene` : 14 allergènes réglementaires, `ent_repas_label` ; `ent_repas_plat`, `ent_repas_plat_allergene` : 14 lignes par plat, « non renseigné » par défaut, `ent_repas_plat_label`, RLS), **2809** `resto_r5_menus` (`ent_repas_menu`, `ent_repas_menu_version` brouillon / publié / remplacé, un brouillon et une version publiée au plus par menu, `ent_repas_menu_option`, `ent_repas_menu_ligne`, version publiée figée par déclencheur, RLS). 2810 à 2818 restent réservées, 2819 au retrait des colonnes héritées. Fin de tableau (règle 38), `MIGRATION_TAG` inchangé.
 
@@ -1094,6 +1091,3 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 ### Socle 26, lot B2b (2026-12-17)
 **2523** `bourses_b2b_bareme_cycle_relances` (table `brs_bareme` : montant annuel et plafond de ressources indicatif par campagne, cycle et échelon, modifiable tant que la campagne est ouverte, jamais supprimé ; colonne `brs_dossier.cycle` : cycle retenu à l'accord, collège limité à l'échelon 3 ; table `brs_relance` : relances sur dossiers incomplets, ajout seul). Ajoutée **à la fin** de `migrate.rs` (règle 38) ; plage 2520–2539 du socle 26 ; sous 6429 : `MIGRATION_TAG` inchangé.
-
-### Socle 51, lot PBA12-M1 (2026-12-18)
-**3035** `postbac_pba12_m1_taxe_instance` (socle 51, lot PBA12-M1 : habilitation annuelle de la taxe d'apprentissage à état sans retour, versements annoncés puis reçus une seule fois (aucune donnée d'apprenant), réunions du conseil de perfectionnement d'un CFA partenaire et participants avec présence ; gardes en base (rien ne se supprime, l'annonce ne se réécrit pas) ; RLS posée dans la migration). Ajoutée en fin de `migrate.rs` après 3039 (règle 38). Compte RLS : +4 (calculé au registre : 3 tables d'établissement, 1 personnelle). Droit existant `postbac.unites` (aucune action nouvelle, `Action::TOUTES` inchangé).
