@@ -1,5 +1,7 @@
 # Registre des numéros de migration
 
+> **Gelé depuis le 2026-12-18** : les nouvelles notes de lot vont dans `docs/socles/migrations/<première migration>.md` (voir le README de ce répertoire) ; le tableau `MIGRATIONS` et `MIGRATION_TAG` sont générés par `ent-db-noyau/build.rs`. Ne plus ajouter de section ici.
+
 Chaque session qui écrit des migrations reçoit une plage réservée ici, pour éviter les collisions entre branches (cf. `03_INSCRIPTIONS.md` §2.2 point 22). `MIGRATION_TAG` vaut toujours la plus haute migration présente (255 après le lot 7, car 250–259 sont plus hautes que les plages 170–219 ; la liste de `migrate.rs` reste en ordre croissant).
 
 | Plage | Attribution | Branche | État (2026-11-06) |
@@ -835,8 +837,6 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 **2902** `cdi_emprunteurs` (catégories d'emprunteurs et leurs règles, règles par nature, cartes à jeton : seule l'empreinte du jeton est stockée, une carte active par personne, jeton figé et carte jamais supprimée, déclencheur), **2903** `cdi_prets` (`ent_pret` : un seul prêt ouvert par exemplaire, identité figée, prêt clos gelé hors déliement du lien nominatif, suppression refusée ; faits de prêt en ajout seul **sans colonne d'emprunteur**, RLS). Plage 2900–2919 du socle 45 ; 2904 à 2912 restent réservées (BIB3 à BIB13). Fin de tableau (règle 38), numéros sous 6434 : `MIGRATION_TAG` inchangé. Compteurs (règle 28) : tables avec RLS **+5** (`tests_rls.rs`), registre des données **+5**, `Action::TOUTES` **+1** (`cdi.preter`), liste de `migrate.rs` **+2**.
 ### Socle 14, lot AC0 (2026-12-05)
 **2280** `accueil_ac0_visiteurs` (registre des visiteurs : `ent_accueil_visite` avec déclencheur d'ajout seul, départ unique et anonymisation définitive ; `ent_accueil_lecture` journal d'ajout seul ; RLS, `BEFORE TRUNCATE`). Plage du socle 14 : 2280–2299 ; 2281–2299 libres. **Fin de tableau** de `migrate.rs` (règle 38). `MIGRATION_TAG` inchangé (6434).
-## Mise à jour du 2026-12-05 (socle 50, premier degré)
-| 3000–3019 | socle 50 premier degré (conception : `50_PREMIER_DEGRE.md` §3) : **3000** lot E50-0 (profil d'école, niveaux de classe) ; **3001** E50-1 (appel par demi-journée ; 3002 libre) ; **3003** E50-2 (cahier journal) ; **3004** E50-3 (livret ; 3005 libre) ; **3006** E50-4 (export ONDE) ; **3007** E50-5 (équipe de classe) ; **3008** E50-6 (commune) ; 3009–3019 réserve. Vérifiée libre (aucun `300x_` sur les 509 branches distantes, 2026-12-05) ; 2940–2959 reste au socle 47 | `claude/project-thread-283523` | réservée |
 ### Socle 23, lot B1 (2026-12-06)
 **2461** `conseils_b1_modele` (conseils de classe : `cns_mention_type` (CHECK contre « avertissement » et « blâme »), `cns_serie`, `cns_conseil` avec machine d'états et verrou en base (déclencheur), `cns_conseil_transition` journal d'ajout seul écrit par le déclencheur, `cns_delegation` d'ajout seul, `cns_participant` ; RLS). Plage du socle 23 : 2460–2479 ; 2460 (B0) en PR 271 ; 2462–2479 libres. **Fin de tableau** de `migrate.rs` (règle 38). `MIGRATION_TAG` inchangé. +6 tables avec RLS au compteur du test RLS.
 
