@@ -1,5 +1,7 @@
 # Registre des numéros de migration
 
+> **Gelé depuis le 2026-12-18** : les nouvelles notes de lot vont dans `docs/socles/migrations/<première migration>.md` (voir le README de ce répertoire) ; le tableau `MIGRATIONS` et `MIGRATION_TAG` sont générés par `ent-db-noyau/build.rs`. Ne plus ajouter de section ici.
+
 Chaque session qui écrit des migrations reçoit une plage réservée ici, pour éviter les collisions entre branches (cf. `03_INSCRIPTIONS.md` §2.2 point 22). `MIGRATION_TAG` vaut toujours la plus haute migration présente (255 après le lot 7, car 250–259 sont plus hautes que les plages 170–219 ; la liste de `migrate.rs` reste en ordre croissant).
 
 | Plage | Attribution | Branche | État (2026-11-06) |
@@ -936,10 +938,6 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 ### Socle 30, lot CH3a (2026-12-12)
 **2602** `brouillons_action` (`ent_brouillon_action` : brouillon d'action de l'assistant, de la palette, d'une règle ou d'un contrôle, état `propose` / `confirme` / `execute` / `abandonne` / `expire` / `refuse_reverification` / `echec`, empreinte SHA-256 en hexadécimal, destinataire personne ou file d'un type de mission, jamais les deux ; `ent_brouillon_parametre` : une seule colonne de valeur remplie selon le type ; `ent_brouillon_element` : 50 éléments au plus ; `ent_brouillon_evenement` : ajout seul). Gardes par déclencheur : un brouillon ne se modifie pas (seul l'état change, selon la table du domaine), le journal est en ajout seul. Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé. 4 tables d'établissement avec RLS ; neutralisées à la restauration (brouillons ouverts → `expire`).
-
-**2601** `ia_journal` (`ent_ia_journal` : une ligne par demande à l'assistant, **sans aucun texte libre** (codes, compteurs, identifiants) ; `ent_ia_journal_capacite` : capacités appelées, cible nominative purgeable par la seule procédure `ent_ia_journal_purger_cibles` ; `ent_ia_journal_donnee` : classes de données lues, **C3 et C4 refusées par la base** ; `ent_ia_journal_alerte` : alertes de liste fermée). Ajout seul : UPDATE et DELETE refusés (42501). Ajoute `ent_journal_modif.origine` (`assistant|palette|regle|controle:<uuid>`, nullable). Le numéro 2612 prévu par la fiche CH2 pour l'index de purge est **pris par les bourses** (B2) : l'index de purge est dans 2601. Fin de tableau (règle 38), numéro sous 6434 : `MIGRATION_TAG` inchangé. 4 tables d'établissement avec RLS.
-
-**2604** `ia_consommation` (`ent_ia_consommation` : une ligne par jour, personne et tâche ; reconstructible depuis le journal ; remplie par le lot CH11). Fin de tableau, 1 table avec RLS.
 **3022** `postbac_pba2_unites` (socle 51, lot PBA2 : CFA partenaires, unités post-bac à modèle M1/M2, journal des unités en ajout seul, sous-publics, périodisation ; colonne `unite_id` du contrat d'apprentissage ; RLS posée dans la migration). Compte RLS de `tests_rls.rs` : +5. Droit `postbac.unites`.
 
 ### Socle 51, lot PBA4 (2026-12-12)
