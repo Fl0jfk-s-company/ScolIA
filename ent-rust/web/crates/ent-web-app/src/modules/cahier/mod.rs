@@ -38,9 +38,11 @@ mod chronologie;
 mod continuite;
 mod copies;
 mod cours;
+mod exercices;
 pub mod fichiers;
 mod inspection;
 pub mod modele;
+pub mod modele_c10;
 pub mod modele_c2;
 pub mod modele_c3;
 pub mod modele_c4;
@@ -66,6 +68,7 @@ pub use chronologie::{PageChronologie, ADRESSE_CHRONOLOGIE};
 pub use continuite::{PageContinuite, ADRESSE_CONTINUITE};
 pub use copies::PageCopies;
 pub use cours::PageCahierCours;
+pub use exercices::{LienExercices, PageExercices, ADRESSE_EXERCICES};
 pub use inspection::{
     PageInspection, PageLectureInspection, ADRESSE_INSPECTION, ADRESSE_LECTURE_INSPECTION,
 };

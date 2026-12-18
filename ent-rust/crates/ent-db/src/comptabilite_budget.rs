@@ -1,0 +1,651 @@
+//! Socle 48 (comptabilité), lot CG2 : le **budget en versions** (`§10`, migration 2966).
+//!
+//! Une version naît en brouillon, se propose, puis se vote (date, instance, référence de la délibération) : la version votée est figée
+//! et sert de **budget courant**. Une décision modificative est une nouvelle version (rectificative) copiée de la dernière version
+//! votée. Une seule version est en cours (brouillon ou proposée) par exercice. Une ligne budgète un compte de charge ou de produit ;
+//! le suivi compare le voté au **réalisé** des écritures validées (voté, réalisé, disponible, taux, alerte à 80 % puis 100 %).
+//!
+//! Hors de ce lot : enveloppes et crédits par discipline (CGA-131 à CGA-138), engagements (CG4), pré-remplissage depuis le simulateur du
+//! 24 et la masse salariale du 49 (ports), scénarios de simulation, document de présentation au CA.
+
+use crate::comptabilite::{entite_id, geste};
+use crate::internat_nuit::{conflit, db, refus};
+use crate::service::{EntDbError, PgEnt};
+use crate::tenant_tx::TenantTx;
+use chrono::{DateTime, NaiveDate, Utc};
+use ent_auth::Action;
+use ent_types::comptabilite::*;
+use sqlx::PgConnection;
+use std::collections::BTreeMap;
+use uuid::Uuid;
+
+type LigneBrute = (Uuid, Uuid, i32, String, String, String, Option<NaiveDate>, Option<String>, Option<String>, i64, i64);
+
+const COLONNES: &str = "b.id, b.exercice_id, b.version, b.nature, b.etat, b.libelle, b.date_vote, b.instance, b.deliberation_ref, \
+     COALESCE((SELECT sum(l.montant_centimes) FROM ent_cg_budget_ligne l \
+                 JOIN ent_cg_compte c ON c.etablissement_id = l.etablissement_id AND c.id = l.compte_id \
+                WHERE l.etablissement_id = b.etablissement_id AND l.budget_id = b.id AND c.classe = 6), 0)::BIGINT, \
+     COALESCE((SELECT sum(l.montant_centimes) FROM ent_cg_budget_ligne l \
+                 JOIN ent_cg_compte c ON c.etablissement_id = l.etablissement_id AND c.id = l.compte_id \
+                WHERE l.etablissement_id = b.etablissement_id AND l.budget_id = b.id AND c.classe = 7), 0)::BIGINT";
+
+fn vers_dto(r: LigneBrute) -> BudgetDto {
+    BudgetDto {
+        id: r.0,
+        exercice_id: r.1,
+        version: r.2,
+        nature: r.3,
+        etat: r.4,
+        libelle: r.5,
+        date_vote: r.6,
+        instance: r.7,
+        deliberation_ref: r.8,
+        total_charges_centimes: r.9,
+        total_produits_centimes: r.10,
+    }
+}
+
+async fn budget_dto(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<BudgetDto, EntDbError> {
+    let r: Option<LigneBrute> = sqlx::query_as(&format!(
+        "SELECT {COLONNES} FROM ent_cg_budget b WHERE b.etablissement_id = $1 AND b.id = $2"
+    ))
+    .bind(etab)
+    .bind(id)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?;
+    r.map(vers_dto).ok_or_else(|| refus("budget inconnu"))
+}
+
+/// Réalisé des écritures validées d'un exercice par compte de charge (débit − crédit) ou de produit (crédit − débit) : (numéro, libellé, classe, montant).
+async fn realise_par_compte(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    exercice: Uuid,
+) -> Result<Vec<(String, String, i16, i64)>, EntDbError> {
+    sqlx::query_as(
+        "SELECT c.numero, c.libelle, c.classe, \
+                sum(CASE WHEN c.classe = 6 THEN l.debit_centimes - l.credit_centimes ELSE l.credit_centimes - l.debit_centimes END)::BIGINT \
+           FROM ent_cg_ecriture_ligne l \
+           JOIN ent_cg_ecriture e ON e.etablissement_id = l.etablissement_id AND e.id = l.ecriture_id \
+                AND e.etat = 'validee' AND e.exercice_id = $2 \
+           JOIN ent_cg_compte c ON c.etablissement_id = l.etablissement_id AND c.id = l.compte_id AND c.classe IN (6, 7) \
+          WHERE l.etablissement_id = $1 \
+          GROUP BY c.numero, c.libelle, c.classe ORDER BY c.numero",
+    )
+    .bind(etab)
+    .bind(exercice)
+    .fetch_all(conn)
+    .await
+    .map_err(db)
+}
+
+fn conflit_unique(e: sqlx::Error) -> EntDbError {
+    match &e {
+        sqlx::Error::Database(d) if d.code().as_deref() == Some("23505") => {
+            conflit("une version de ce budget est déjà en cours pour cet exercice")
+        }
+        _ => db(e),
+    }
+}
+
+/// Niveau d'alerte d'une ligne : 80 % puis 100 % du voté ; un réalisé sans ligne votée est « hors budget ».
+pub(crate) fn niveau_suivi(vote: i64, realise: i64) -> (&'static str, Option<i64>) {
+    if vote <= 0 {
+        return (if realise > 0 { "hors_budget" } else { "ok" }, None);
+    }
+    let taux = realise.saturating_mul(100) / vote;
+    let niveau = if realise >= vote {
+        "depasse"
+    } else if realise.saturating_mul(100) >= vote.saturating_mul(80) {
+        "alerte_80"
+    } else {
+        "ok"
+    };
+    (niveau, Some(taux))
+}
+
+impl PgEnt {
+    /// Crée une version de budget (`budget.preparer`). Sans budget voté : version 1 (`initial`), éventuellement pré-remplie du réalisé de
+    /// l'exercice précédent. Avec un budget voté : décision modificative, copie de la dernière version votée.
+    pub async fn cg_creer_budget_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        b: &CreerBudgetBody,
+        maintenant: DateTime<Utc>,
+    ) -> Result<BudgetDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::BudgetPreparer).await?;
+        let libelle = b.libelle.trim();
+        if libelle.is_empty() || libelle.chars().count() > 120 {
+            return Err(refus("libellé : 1 à 120 caractères"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let entite = entite_id(&mut tx, etab).await?;
+        // Les créations simultanées pour un même exercice se succèdent.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('ent_cg_budget:' || $1::TEXT, 0))")
+            .bind(b.exercice_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        let ex: Option<(String, NaiveDate)> = sqlx::query_as(
+            "SELECT etat, du FROM ent_cg_exercice WHERE etablissement_id = $1 AND id = $2 AND entite_id = $3",
+        )
+        .bind(etab)
+        .bind(b.exercice_id)
+        .bind(entite)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let (etat_ex, debut) = ex.ok_or_else(|| refus("exercice inconnu"))?;
+        if etat_ex != "ouvert" {
+            return Err(refus("exercice non ouvert : pas de nouveau budget"));
+        }
+        let versions: Vec<(Uuid, i32, String)> = sqlx::query_as(
+            "SELECT id, version, etat FROM ent_cg_budget WHERE etablissement_id = $1 AND exercice_id = $2 ORDER BY version",
+        )
+        .bind(etab)
+        .bind(b.exercice_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        if versions.iter().any(|v| v.2 != "vote") {
+            return Err(conflit("une version de ce budget est déjà en cours pour cet exercice"));
+        }
+        let base = versions.last().map(|v| v.0);
+        let version = versions.last().map_or(1, |v| v.1 + 1);
+        if version > 50 {
+            return Err(conflit("50 versions au plus par exercice"));
+        }
+        let nature = if base.is_none() { "initial" } else { "rectificatif" };
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO ent_cg_budget (id, etablissement_id, entite_id, exercice_id, version, nature, etat, libelle, base_budget_id, \
+                                        cree_par_user_id, cree_le) \
+             VALUES ($1, $2, $3, $4, $5, $6, 'brouillon', $7, $8, $9, $10)",
+        )
+        .bind(id)
+        .bind(etab)
+        .bind(entite)
+        .bind(b.exercice_id)
+        .bind(version)
+        .bind(nature)
+        .bind(libelle)
+        .bind(base)
+        .bind(actor)
+        .bind(maintenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(conflit_unique)?;
+        if let Some(base) = base {
+            sqlx::query(
+                "INSERT INTO ent_cg_budget_ligne (id, etablissement_id, budget_id, compte_id, montant_centimes, commentaire, cree_le, maj_le) \
+                 SELECT gen_random_uuid(), l.etablissement_id, $3, l.compte_id, l.montant_centimes, l.commentaire, $4, $4 \
+                   FROM ent_cg_budget_ligne l \
+                   JOIN ent_cg_compte c ON c.etablissement_id = l.etablissement_id AND c.id = l.compte_id AND c.actif \
+                  WHERE l.etablissement_id = $1 AND l.budget_id = $2",
+            )
+            .bind(etab)
+            .bind(base)
+            .bind(id)
+            .bind(maintenant)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        } else if b.partir_du_realise_precedent {
+            let precedent: Option<Uuid> = sqlx::query_scalar(
+                "SELECT id FROM ent_cg_exercice WHERE etablissement_id = $1 AND entite_id = $2 AND du < $3 ORDER BY du DESC LIMIT 1",
+            )
+            .bind(etab)
+            .bind(entite)
+            .bind(debut)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+            if let Some(prec) = precedent {
+                for (numero, _, _, montant) in realise_par_compte(&mut tx, etab, prec).await? {
+                    if montant > 0 {
+                        sqlx::query(
+                            "INSERT INTO ent_cg_budget_ligne (id, etablissement_id, budget_id, compte_id, montant_centimes, cree_le, maj_le) \
+                             SELECT gen_random_uuid(), $1, $2, c.id, $4, $5, $5 FROM ent_cg_compte c \
+                              WHERE c.etablissement_id = $1 AND c.entite_id = $6 AND c.numero = $3 AND c.actif",
+                        )
+                        .bind(etab)
+                        .bind(id)
+                        .bind(&numero)
+                        .bind(montant)
+                        .bind(maintenant)
+                        .bind(entite)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(db)?;
+                    }
+                }
+            }
+        }
+        geste(&mut tx, etab, actor, "budget_cree", Some(id), None, maintenant).await?;
+        let dto = budget_dto(&mut tx, etab, id).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(dto)
+    }
+
+    /// Fixe le montant d'un compte dans un brouillon ; 0 retire la ligne (`budget.preparer`).
+    pub async fn cg_budget_ligne_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        budget: Uuid,
+        b: &LigneBudgetBody,
+        maintenant: DateTime<Utc>,
+    ) -> Result<BudgetDetailDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::BudgetPreparer).await?;
+        if b.montant_centimes < 0 || b.montant_centimes > 100_000_000_000 {
+            return Err(refus("montant : de 0 à 1 milliard d'euros"));
+        }
+        let commentaire = b.commentaire.as_deref().map(str::trim).filter(|c| !c.is_empty());
+        if commentaire.is_some_and(|c| c.chars().count() > 300) {
+            return Err(refus("commentaire : 300 caractères au plus"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let entite = entite_id(&mut tx, etab).await?;
+        let etat: Option<String> = sqlx::query_scalar(
+            "SELECT etat FROM ent_cg_budget WHERE etablissement_id = $1 AND id = $2 AND entite_id = $3 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(budget)
+        .bind(entite)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        match etat.as_deref() {
+            None => return Err(refus("budget inconnu")),
+            Some("brouillon") => {}
+            Some(_) => return Err(conflit("version proposée ou votée : lignes figées (créer une décision modificative)")),
+        }
+        let compte: Option<(Uuid, i16)> = sqlx::query_as(
+            "SELECT id, classe FROM ent_cg_compte WHERE etablissement_id = $1 AND entite_id = $2 AND numero = $3 AND actif",
+        )
+        .bind(etab)
+        .bind(entite)
+        .bind(b.compte_numero.trim())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let (compte, classe) = compte.ok_or_else(|| refus("compte inconnu ou inactif"))?;
+        if !(6..=7).contains(&classe) {
+            return Err(refus("seuls les comptes de charge (6) et de produit (7) se budgètent"));
+        }
+        if b.montant_centimes == 0 {
+            sqlx::query("DELETE FROM ent_cg_budget_ligne WHERE etablissement_id = $1 AND budget_id = $2 AND compte_id = $3")
+                .bind(etab)
+                .bind(budget)
+                .bind(compte)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+            geste(&mut tx, etab, actor, "budget_ligne_retiree", Some(budget), None, maintenant).await?;
+        } else {
+            let nb: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM ent_cg_budget_ligne WHERE etablissement_id = $1 AND budget_id = $2 AND compte_id <> $3",
+            )
+            .bind(etab)
+            .bind(budget)
+            .bind(compte)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if nb >= 1000 {
+                return Err(conflit("1 000 lignes au plus par budget"));
+            }
+            sqlx::query(
+                "INSERT INTO ent_cg_budget_ligne (id, etablissement_id, budget_id, compte_id, montant_centimes, commentaire, cree_le, maj_le) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $7) \
+                 ON CONFLICT (etablissement_id, budget_id, compte_id) \
+                 DO UPDATE SET montant_centimes = EXCLUDED.montant_centimes, commentaire = EXCLUDED.commentaire, maj_le = EXCLUDED.maj_le",
+            )
+            .bind(Uuid::new_v4())
+            .bind(etab)
+            .bind(budget)
+            .bind(compte)
+            .bind(b.montant_centimes)
+            .bind(commentaire)
+            .bind(maintenant)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            geste(&mut tx, etab, actor, "budget_ligne_saisie", Some(budget), None, maintenant).await?;
+        }
+        let detail = detail(&mut tx, etab, budget).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(detail)
+    }
+
+    /// Propose la version à l'instance (`budget.preparer`) : au moins une ligne ; brouillon → proposé.
+    pub async fn cg_budget_proposer_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        budget: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<BudgetDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::BudgetPreparer).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let etat = verrouiller(&mut tx, etab, budget).await?;
+        if etat != "brouillon" {
+            return Err(conflit("seul un brouillon se propose"));
+        }
+        let nb: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM ent_cg_budget_ligne WHERE etablissement_id = $1 AND budget_id = $2")
+                .bind(etab)
+                .bind(budget)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+        if nb == 0 {
+            return Err(refus("un budget sans ligne ne se propose pas"));
+        }
+        sqlx::query(
+            "UPDATE ent_cg_budget SET etat = 'propose', propose_par_user_id = $3, propose_le = $4 WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(budget)
+        .bind(actor)
+        .bind(maintenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        geste(&mut tx, etab, actor, "budget_propose", Some(budget), None, maintenant).await?;
+        let dto = budget_dto(&mut tx, etab, budget).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(dto)
+    }
+
+    /// Renvoie une version proposée en brouillon (l'instance demande des changements ; `budget.preparer`).
+    pub async fn cg_budget_renvoyer_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        budget: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<BudgetDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::BudgetPreparer).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let etat = verrouiller(&mut tx, etab, budget).await?;
+        if etat != "propose" {
+            return Err(conflit("seule une version proposée se renvoie en brouillon"));
+        }
+        sqlx::query(
+            "UPDATE ent_cg_budget SET etat = 'brouillon', propose_par_user_id = NULL, propose_le = NULL \
+              WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(budget)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        geste(&mut tx, etab, actor, "budget_renvoye", Some(budget), None, maintenant).await?;
+        let dto = budget_dto(&mut tx, etab, budget).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(dto)
+    }
+
+    /// Enregistre le vote d'une version proposée (`budget.voter`) : elle est figée et devient le budget courant.
+    pub async fn cg_budget_voter_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        budget: Uuid,
+        b: &VoterBudgetBody,
+        maintenant: DateTime<Utc>,
+    ) -> Result<BudgetDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::BudgetVoter).await?;
+        let instance = b.instance.trim();
+        if instance.is_empty() || instance.chars().count() > 80 {
+            return Err(refus("instance : 1 à 80 caractères"));
+        }
+        let deliberation = b.deliberation_ref.as_deref().map(str::trim).filter(|d| !d.is_empty());
+        if deliberation.is_some_and(|d| d.chars().count() > 80) {
+            return Err(refus("référence de la délibération : 80 caractères au plus"));
+        }
+        if b.date_vote > domain_eleve::horloge::date_paris(maintenant) {
+            return Err(refus("la date du vote ne peut pas être dans le futur"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let etat = verrouiller(&mut tx, etab, budget).await?;
+        if etat != "propose" {
+            return Err(conflit("seule une version proposée se vote"));
+        }
+        sqlx::query(
+            "UPDATE ent_cg_budget SET etat = 'vote', date_vote = $3, instance = $4, deliberation_ref = $5, \
+                    vote_par_user_id = $6, vote_le = $7 WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(budget)
+        .bind(b.date_vote)
+        .bind(instance)
+        .bind(deliberation)
+        .bind(actor)
+        .bind(maintenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        geste(&mut tx, etab, actor, "budget_vote", Some(budget), None, maintenant).await?;
+        let dto = budget_dto(&mut tx, etab, budget).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(dto)
+    }
+
+    /// Supprime un brouillon et ses lignes (`budget.preparer`) ; une version proposée ou votée ne se supprime pas.
+    pub async fn cg_budget_supprimer_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        budget: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::BudgetPreparer).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let etat = verrouiller(&mut tx, etab, budget).await?;
+        if etat != "brouillon" {
+            return Err(conflit("seul un brouillon se supprime"));
+        }
+        sqlx::query("DELETE FROM ent_cg_budget_ligne WHERE etablissement_id = $1 AND budget_id = $2")
+            .bind(etab)
+            .bind(budget)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        sqlx::query("DELETE FROM ent_cg_budget WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(budget)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        geste(&mut tx, etab, actor, "budget_supprime", Some(budget), None, maintenant).await?;
+        tx.commit().await.map_err(db)
+    }
+
+    /// Les versions d'un exercice, de la plus récente à la plus ancienne (`budget.lire`).
+    pub async fn cg_budgets_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        exercice: Uuid,
+    ) -> Result<Vec<BudgetDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::BudgetLire).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let rows: Vec<LigneBrute> = sqlx::query_as(&format!(
+            "SELECT {COLONNES} FROM ent_cg_budget b WHERE b.etablissement_id = $1 AND b.exercice_id = $2 ORDER BY b.version DESC"
+        ))
+        .bind(etab)
+        .bind(exercice)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(rows.into_iter().map(vers_dto).collect())
+    }
+
+    /// Une version et ses lignes (`budget.lire`).
+    pub async fn cg_budget_detail_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        budget: Uuid,
+    ) -> Result<BudgetDetailDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::BudgetLire).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let d = detail(&mut tx, etab, budget).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(d)
+    }
+
+    /// Suivi voté / réalisé / disponible / taux d'un exercice sur son budget courant, la dernière version votée (`budget.lire`).
+    pub async fn cg_budget_suivi_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        exercice: Uuid,
+    ) -> Result<SuiviBudgetDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::BudgetLire).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let ok: Option<bool> =
+            sqlx::query_scalar("SELECT true FROM ent_cg_exercice WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(exercice)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
+        if ok.is_none() {
+            return Err(refus("exercice inconnu"));
+        }
+        let courant: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM ent_cg_budget WHERE etablissement_id = $1 AND exercice_id = $2 AND etat = 'vote' ORDER BY version DESC LIMIT 1",
+        )
+        .bind(etab)
+        .bind(exercice)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let (budget, votes) = match courant {
+            Some(id) => {
+                let d = detail(&mut tx, etab, id).await?;
+                (Some(d.budget), d.lignes)
+            }
+            None => (None, Vec::new()),
+        };
+        let realise = realise_par_compte(&mut tx, etab, exercice).await?;
+        tx.commit().await.map_err(db)?;
+        // numéro → (libellé, classe, voté, réalisé)
+        let mut par_compte: BTreeMap<String, (String, i16, i64, i64)> = BTreeMap::new();
+        for l in votes {
+            par_compte.insert(l.compte_numero, (l.compte_libelle, l.classe, l.montant_centimes, 0));
+        }
+        for (numero, libelle, classe, montant) in realise {
+            let e = par_compte.entry(numero).or_insert((libelle, classe, 0, 0));
+            e.3 = montant;
+        }
+        let mut out = SuiviBudgetDto {
+            budget,
+            lignes: Vec::new(),
+            vote_charges_centimes: 0,
+            realise_charges_centimes: 0,
+            vote_produits_centimes: 0,
+            realise_produits_centimes: 0,
+        };
+        for (numero, (libelle, classe, vote, realise)) in par_compte {
+            let (niveau, taux) = niveau_suivi(vote, realise);
+            if classe == 6 {
+                out.vote_charges_centimes += vote;
+                out.realise_charges_centimes += realise;
+            } else {
+                out.vote_produits_centimes += vote;
+                out.realise_produits_centimes += realise;
+            }
+            out.lignes.push(SuiviBudgetLigneDto {
+                compte_numero: numero,
+                compte_libelle: libelle,
+                classe,
+                vote_centimes: vote,
+                realise_centimes: realise,
+                disponible_centimes: vote - realise,
+                taux_pour_cent: taux,
+                niveau: niveau.into(),
+            });
+        }
+        Ok(out)
+    }
+}
+
+/// Verrouille le budget et rend son état ; un budget d'une autre entité ou inconnu est refusé.
+async fn verrouiller(conn: &mut PgConnection, etab: Uuid, budget: Uuid) -> Result<String, EntDbError> {
+    let entite = entite_id(conn, etab).await?;
+    let etat: Option<String> = sqlx::query_scalar(
+        "SELECT etat FROM ent_cg_budget WHERE etablissement_id = $1 AND id = $2 AND entite_id = $3 FOR UPDATE",
+    )
+    .bind(etab)
+    .bind(budget)
+    .bind(entite)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?;
+    etat.ok_or_else(|| refus("budget inconnu"))
+}
+
+async fn detail(conn: &mut PgConnection, etab: Uuid, budget: Uuid) -> Result<BudgetDetailDto, EntDbError> {
+    let dto = budget_dto(conn, etab, budget).await?;
+    let rows: Vec<(String, String, i16, i64, Option<String>)> = sqlx::query_as(
+        "SELECT c.numero, c.libelle, c.classe, l.montant_centimes, l.commentaire \
+           FROM ent_cg_budget_ligne l \
+           JOIN ent_cg_compte c ON c.etablissement_id = l.etablissement_id AND c.id = l.compte_id \
+          WHERE l.etablissement_id = $1 AND l.budget_id = $2 ORDER BY c.numero",
+    )
+    .bind(etab)
+    .bind(budget)
+    .fetch_all(conn)
+    .await
+    .map_err(db)?;
+    Ok(BudgetDetailDto {
+        budget: dto,
+        lignes: rows
+            .into_iter()
+            .map(|(numero, libelle, classe, montant, commentaire)| LigneBudgetDto {
+                compte_numero: numero,
+                compte_libelle: libelle,
+                classe,
+                montant_centimes: montant,
+                commentaire,
+            })
+            .collect(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::niveau_suivi;
+
+    #[test]
+    fn alertes_a_80_puis_100_pour_cent() {
+        assert_eq!(niveau_suivi(10_000, 0), ("ok", Some(0)));
+        assert_eq!(niveau_suivi(10_000, 7_999), ("ok", Some(79)));
+        assert_eq!(niveau_suivi(10_000, 8_000), ("alerte_80", Some(80)));
+        assert_eq!(niveau_suivi(10_000, 9_999), ("alerte_80", Some(99)));
+        assert_eq!(niveau_suivi(10_000, 10_000), ("depasse", Some(100)));
+        assert_eq!(niveau_suivi(10_000, 25_000), ("depasse", Some(250)));
+    }
+
+    #[test]
+    fn realise_sans_ligne_votee_est_hors_budget() {
+        assert_eq!(niveau_suivi(0, 1), ("hors_budget", None));
+        assert_eq!(niveau_suivi(0, 0), ("ok", None));
+    }
+}

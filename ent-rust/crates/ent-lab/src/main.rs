@@ -8346,7 +8346,7 @@ async fn explorer_staff_sans_metier(
                 jour,
                 kind: EntretienPsyKind::Individuel,
                 duree_minutes: 45,
-                note_confidentielle: "suivi anxiete scolaire - confidentiel".into(),
+                note_confidentielle: String::new(), // socle 36 SO0 : notes cliniques gelées
                 signale_famille: true,
                 actor_user_id: psy.user_id,
             },
@@ -8398,7 +8398,7 @@ async fn explorer_staff_sans_metier(
                 jour,
                 kind: EntretienPsyKind::Crise,
                 duree_minutes: 30,
-                note_confidentielle: "interdit".into(),
+                note_confidentielle: String::new(), // socle 36 SO0 : notes cliniques gelées
                 signale_famille: false,
                 actor_user_id: inf.user_id,
             },
@@ -8421,7 +8421,7 @@ async fn explorer_staff_sans_metier(
                 heure_fin: NaiveTime::from_hms_opt(14, 45, 0).unwrap(),
                 kind: EntretienPsyKind::Orientation,
                 motif: "point orientation 3e".into(),
-                note_interne: "préparer dossier Parcoursup".into(),
+                note_interne: String::new(), // socle 36 SO0 : notes cliniques gelées
                 signale_famille: true,
                 actor_user_id: psy.user_id,
             },
@@ -8516,7 +8516,7 @@ async fn explorer_staff_sans_metier(
                 eleve_id: cast.eleve_lea_id,
                 axes_suivi: "anxiété scolaire · orientation 3e".into(),
                 contacts_externes: "CMP Dr Pomfrey".into(),
-                note_confidentielle: "hypothèse clinique confidentielle".into(),
+                note_confidentielle: String::new(), // socle 36 SO0 : notes cliniques gelées
                 suivi_actif: true,
                 signale_famille: true,
                 actor_user_id: psy.user_id,
@@ -8552,7 +8552,7 @@ async fn explorer_staff_sans_metier(
                 eleve_id: cast.eleve_lea_id,
                 axes_suivi: "anxiété scolaire · orientation 3e · confiance".into(),
                 contacts_externes: "CMP Dr Pomfrey".into(),
-                note_confidentielle: "évolution positive".into(),
+                note_confidentielle: String::new(), // socle 36 SO0 : notes cliniques gelées
                 suivi_actif: true,
                 signale_famille: false,
                 actor_user_id: psy.user_id,
@@ -8617,7 +8617,7 @@ async fn explorer_staff_sans_metier(
                 eleve_id: cast.eleve_lea_id,
                 axes_suivi: "anxiété scolaire · orientation 3e · confiance".into(),
                 contacts_externes: "CMP Dr Pomfrey".into(),
-                note_confidentielle: "évolution positive".into(),
+                note_confidentielle: String::new(), // socle 36 SO0 : notes cliniques gelées
                 suivi_actif: true,
                 signale_famille: true,
                 actor_user_id: psy.user_id,
@@ -8673,40 +8673,7 @@ async fn explorer_staff_sans_metier(
     }
     r.geste("CPE refusé sur courrier orientation PDF (attendu)");
 
-    let mails_psy = ent
-        .envoyer_courrier_orientation_psy_for_actor(
-            cast.etablissement_id,
-            psy.user_id,
-            Role::Psy.as_str(),
-            cast.eleve_lea_id,
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-    if mails_psy < 1 {
-        return Err("envoi SMTP courrier psy attendu (≥1 parent)".into());
-    }
-    let outbox_psy = ent
-        .count_mails_kind(cast.etablissement_id, "courrier_psy")
-        .await
-        .map_err(|e| e.to_string())?;
-    if outbox_psy < 1 {
-        return Err("outbox courrier_psy vide".into());
-    }
-    r.geste(format!(
-        "psy envoie courrier orientation SMTP dry-run ({mails_psy} dest., outbox={outbox_psy})"
-    ));
-    let refuse_mail_cpe = ent
-        .envoyer_courrier_orientation_psy_for_actor(
-            cast.etablissement_id,
-            cast.cpe.user_id,
-            Role::Cpe.as_str(),
-            cast.eleve_lea_id,
-        )
-        .await;
-    if refuse_mail_cpe.is_ok() {
-        return Err("CPE ne doit pas envoyer le courrier psy par mail".into());
-    }
-    r.geste("CPE refusé sur envoi SMTP courrier psy (attendu)");
+    // Socle 36, SO0 (DSOC-02) : plus d'envoi du courrier par courriel ; mise à disposition dans l'ENT seulement.
 
     r.trou(
         "infirmerie: passages + fiche + PDF + PAI + ordonnances + S3 live disque OK — natives fiche/PAI/passages + moyennes + HTTP PUT si ENT_OBJECT_S3_HTTP=1",
