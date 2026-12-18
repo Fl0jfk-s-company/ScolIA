@@ -302,10 +302,10 @@ pub use finances_comptes::{
 };
 pub use inscriptions::ClientPreinscription;
 pub use postbac::{
-    DemandeJustificatifApi, LigneCrousApi, ListeCrousApi, PeriodeStatutApi, PropositionRepriseApi,
-    CfaPartenaire, Choix, Colle, Colloscope, ConventionCpge, EffectifStatut, EtudiantNonInscrit,
-    HeuresColleur, MembreTrinome, NoteColle, OffreRotation, ReferencesPostbac, SousPublic, Trinome,
-    UnitePostbac,
+    CfaPartenaire, Choix, Colle, Colloscope, ConventionCpge, DemandeJustificatifApi,
+    EffectifStatut, EtudiantNonInscrit, HeuresColleur, LigneCrousApi, ListeCrousApi, MembreTrinome,
+    NoteColle, OffreRotation, PeriodeStatutApi, PropositionRepriseApi, ReferencesPostbac,
+    SousPublic, Trinome, UnitePostbac,
 };
 pub use suivi::{
     AAppliquerDto, AccesMajeurDto, AdulteProposableDto, BudgetFondsDto, CommunicationRecueDto,
