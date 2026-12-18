@@ -266,6 +266,18 @@ mod tests_competences_suivi_parite;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r1;
 #[cfg(all(test, feature = "labo"))]
+mod tests_cdi_bib1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_cdi_bib2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_cdi_bib3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_cdi_bib4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_restauration_r5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_restauration_r5_menus;
+#[cfg(all(test, feature = "labo"))]
 mod tests_ecole_e0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_ecole_e1;
@@ -279,12 +291,6 @@ mod tests_ecole_e4;
 mod tests_ecole_e5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_ecole_e6;
-mod tests_cdi_bib1;
-mod tests_cdi_bib2;
-mod tests_cdi_bib3;
-mod tests_cdi_bib4;
-mod tests_restauration_r5;
-mod tests_restauration_r5_menus;
 #[cfg(all(test, feature = "labo"))]
 mod tests_documents_d0;
 pub mod campagnes;
@@ -460,6 +466,13 @@ mod tests_agenda_ag3;
 mod tests_agenda_ag4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_agenda_ag5;
+mod ecole_e0;
+mod ecole_e1;
+mod ecole_e2;
+mod ecole_e3;
+mod ecole_e4;
+mod ecole_e5;
+mod ecole_e6;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m0a;
 #[cfg(all(test, feature = "labo"))]
@@ -492,14 +505,6 @@ mod tests_messagerie_p4;
 mod tests_messagerie_p5;
 #[cfg(test)]
 mod tests_champs_chiffres;
-mod repas_repo;
-mod ecole_e0;
-mod ecole_e1;
-mod ecole_e2;
-mod ecole_e3;
-mod ecole_e4;
-mod ecole_e5;
-mod ecole_e6;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::repas_repo;
 mod restauration_r0;

@@ -334,6 +334,20 @@ pub use repas::{
     JoursMasque, PassageRepas, PassageSource, PoserDispenseRepas, PoserGrilleRepas, RepasActivite,
     RepasActiviteKind, VolumeRepasJour,
 };
+pub use cdi::{
+    code_barres_depuis_numero, code_barres_saisi_admis, code_barres_valide, isbn13_depuis, issn_depuis, normaliser_texte,
+    normaliser_titre, refus_transition_statut, Adaptation, DevenirRetrait, DomaineExemplaire, EtatExemplaire,
+    ModeAcquisition, NatureNotice, NiveauLecture, RoleAuteur, StatutExemplaire,
+    duree_nature_par_defaut, echeance as echeance_pret, refus_pret, regle_par_defaut, CategorieEmprunteur,
+};
+pub use repas_menus::{
+    a_un_choix_vegetarien, controler_publication, semaine_a_un_choix_vegetarien, ControlePublication,
+    MotifModificationMenu, OptionMenu, PlatDuMenu,
+};
+pub use repas_plats::{
+    plats_non_publiables, valider_libelle_plat, valider_origine_viande, Allergene, AllergenesPlat, CategoriePlat,
+    LabelPlat, PresenceAllergene, RefusPlat,
+};
 pub use ecole::{cycle_niveau, rang_niveau, uai_valide, valider_niveaux, RefusNiveaux, TypeEcole, NIVEAUX_MAX_PAR_CLASSE};
 pub use ecole_cahier::{contenu_valide, domaine_connu, CONTENU_MAX, DOMAINES, ENTREES_MAX};
 pub use ecole_livret::{
@@ -350,17 +364,6 @@ pub use ecole_commune::{
 pub use ecole_appel::{
     compter_non_justifiees, motif_connu, motif_legitime, periode_comptage, valider_ligne, AbsenceDemiJournee,
     DemiJournee, RefusLigne, StatutAppel, MOTIFS_ABSENCE,
-pub use cdi::{
-    code_barres_depuis_numero, code_barres_saisi_admis, code_barres_valide, isbn13_depuis, issn_depuis, normaliser_texte,
-    normaliser_titre, refus_transition_statut, Adaptation, DevenirRetrait, DomaineExemplaire, EtatExemplaire,
-    ModeAcquisition, NatureNotice, NiveauLecture, RoleAuteur, StatutExemplaire,
-    duree_nature_par_defaut, echeance as echeance_pret, refus_pret, regle_par_defaut, CategorieEmprunteur,
-pub use repas_menus::{
-    a_un_choix_vegetarien, controler_publication, semaine_a_un_choix_vegetarien, ControlePublication,
-    MotifModificationMenu, OptionMenu, PlatDuMenu,
-pub use repas_plats::{
-    plats_non_publiables, valider_libelle_plat, valider_origine_viande, Allergene, AllergenesPlat, CategoriePlat,
-    LabelPlat, PresenceAllergene, RefusPlat,
 };
 pub use repas_droit::{
     calculer_droit, causes_classees, expliquer_droit, service_ouvert_le, CauseNonRepas, Droit, EntreeDroit,
