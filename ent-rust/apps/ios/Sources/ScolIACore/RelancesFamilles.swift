@@ -135,7 +135,7 @@ public extension ApiClient {
 
 extension Module {
     /// « Familles à relancer » (socle 12, AS5) : la vie scolaire voit les absences sans réponse et trace ses contacts avec les familles.
-    public static let relancesFamilles = Module(id: "relancesFamilles", titre: "Familles à relancer", ordre: 237, symbole: "phone.badge.checkmark")
+    public static let relancesFamilles = Module(id: "relancesFamilles", titre: "Familles à relancer", ordre: 242, symbole: "phone.badge.checkmark")
 }
 
 extension DeclarationModule {

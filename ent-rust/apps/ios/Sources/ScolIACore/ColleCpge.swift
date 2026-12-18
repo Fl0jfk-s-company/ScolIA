@@ -144,7 +144,7 @@ public extension ApiClient {
 
 extension Module {
     /// « Mes colles » (socle 51, PBA4) : le colleur de CPGE voit ses colles du jour et note chaque élève.
-    public static let colles = Module(id: "colles", titre: "Mes colles", ordre: 235, symbole: "pencil.and.list.clipboard")
+    public static let colles = Module(id: "colles", titre: "Mes colles", ordre: 243, symbole: "pencil.and.list.clipboard")
 }
 
 extension DeclarationModule {

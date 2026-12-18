@@ -123,7 +123,7 @@ suspend fun ApiClient.noterColle(colleId: String, corps: NoteColleBody, cle: Str
 // ---------- Module (registre) ----------
 
 /** « Mes colles » (socle 51, PBA4) : le colleur de CPGE voit ses colles du jour et note chaque élève. */
-val MODULE_COLLES = Module("COLLES", "Mes colles", 235, "colles")
+val MODULE_COLLES = Module("COLLES", "Mes colles", 243, "colles")
 
 val DECLARATION_COLLES = declarer(MODULE_COLLES) {
     it.profil == Profil.PERSONNEL && (it.aEtablissement("cpge.colles") || it.aEtablissement("postbac.cpge"))

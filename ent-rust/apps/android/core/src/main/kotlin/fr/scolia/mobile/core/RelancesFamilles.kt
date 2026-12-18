@@ -106,7 +106,7 @@ suspend fun ApiClient.tracerContact(corps: TracerContactBody, cle: String? = nul
 // ---------- Module (registre) ----------
 
 /** « Familles à relancer » (socle 12, AS5) : la vie scolaire voit les absences sans réponse et trace ses contacts avec les familles. */
-val MODULE_RELANCES_FAMILLES = Module("RELANCES_FAMILLES", "Familles à relancer", 237, "relances")
+val MODULE_RELANCES_FAMILLES = Module("RELANCES_FAMILLES", "Familles à relancer", 242, "relances")
 
 val DECLARATION_RELANCES_FAMILLES = declarer(MODULE_RELANCES_FAMILLES) {
     it.profil == Profil.PERSONNEL && it.aEtablissement("assiduite.suivre")

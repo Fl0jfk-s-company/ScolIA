@@ -99,7 +99,7 @@ public extension ApiClient {
 
 extension Module {
     /// « Appels du jour » (socle 12) : la vie scolaire voit les séances sans appel et les incohérences, et relance le professeur.
-    public static let verificationAppels = Module(id: "verificationAppels", titre: "Appels du jour", ordre: 236, symbole: "checklist.checked")
+    public static let verificationAppels = Module(id: "verificationAppels", titre: "Appels du jour", ordre: 241, symbole: "checklist.checked")
 }
 
 extension DeclarationModule {

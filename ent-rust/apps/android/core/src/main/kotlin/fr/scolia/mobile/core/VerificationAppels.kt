@@ -98,7 +98,7 @@ suspend fun ApiClient.relancerAppel(creneauId: String, jour: String, cle: String
     post("/vs/appels/relancer", json.encodeToString(RelanceAppelBody.serializer(), RelanceAppelBody(creneauId, jour)), RelanceAppelRecue.serializer(), cle = cle)
 
 /** « Appels du jour » (socle 12) : la vie scolaire voit les séances sans appel et les incohérences, et relance le professeur. */
-val MODULE_VERIFICATION_APPELS = Module("VERIFICATION_APPELS", "Appels du jour", 236, "appels")
+val MODULE_VERIFICATION_APPELS = Module("VERIFICATION_APPELS", "Appels du jour", 241, "appels")
 
 val DECLARATION_VERIFICATION_APPELS = declarer(MODULE_VERIFICATION_APPELS) {
     it.profil == Profil.PERSONNEL && it.aEtablissement("appel.verifier")
