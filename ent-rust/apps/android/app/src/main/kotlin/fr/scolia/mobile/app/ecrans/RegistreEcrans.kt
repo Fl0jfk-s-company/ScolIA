@@ -9,6 +9,18 @@ import fr.scolia.mobile.core.Module
  */
 object RegistreEcrans {
     private val declares: List<EcranDeclare> = ecransHistoriques + listOf(
+        ecranRepas,
+        ecranVoyages,
+        ecranMaPartVoyage,
+        ecranInfirmerie,
+        ecranMonPai,
+        ecranReleve,
+        ecranCalendrier,
+        ecranAbsencesEquipe,
+        ecranMesAbsences,
+        ecranAnnuaire,
+        ecranCdi,
+        ecranMonService,
         ecranAnnonces,
         ecranCantine,
         ecranCompetences,
@@ -28,6 +40,7 @@ object RegistreEcrans {
         ecranPersonnesAutorisees,
         ecranSorties,
         ecranSurveillanceExamen,
+        ecranVisiteurs,
         ecranNotifications,
         ecranOrientation,
         ecranRencontres,
