@@ -798,6 +798,11 @@ pub enum Action {
     DemandesHseDecider,
     /// Attester le service fait des HSE (circuit facultatif, désactivé par défaut).
     DemandesHseAttester,
+    /// Socle 22, lot C5 (CMP-180, CMP-186) : enregistrer une attestation (ASSN, ASSR, PSC, Pix…) pour un élève ou une liste.
+    /// Professeur sur les élèves de ses classes ; secrétariat et direction sur l'établissement.
+    CompetencesAttestationsSaisir,
+    /// Socle 22, lot C5 (CMP-183) : corriger, renouveler ou annuler une attestation, avec motif. Secrétariat et direction.
+    CompetencesAttestationsCorriger,
     /// Gérer l'enveloppe d'HSE (en heures) par année et par site.
     DemandesHseEnveloppeGerer,
     /// Valider les tirages en couleur et les gros volumes de reprographie.
@@ -899,6 +904,8 @@ pub enum Action {
     ViolationsGerer,
     /// ★ Socle 27, palier G5 : décider le niveau de risque d'une violation (après avis du DPO tracé), justifier sa
     /// non-notification et confirmer l'information des personnes (RGP-245, RGP-252, RGP-253). Direction ; établissement
+        Action::CompetencesAttestationsSaisir,
+        Action::CompetencesAttestationsCorriger,
     /// seulement. Elle seule range une violation en « incident de sécurité » (RGP-259). À ne donner que par rôle
     /// nominatif ; le moteur de rôles ne l'interdit pas encore à l'auto-attribution (contre-revue G5, M5).
     ViolationsDecider,
@@ -1026,11 +1033,6 @@ pub enum Action {
     /// Socle 22, lot C1 (CMP-111, CMP-112) : régler, par niveau et pour l'année, le mode (notes, positionnements), l'échelle et la
     /// méthode de synthèse ; figés au premier arrêt des notes (R-C4). Direction.
     CompetencesParametrer,
-    /// Socle 22, lot C5 (CMP-180, CMP-186) : enregistrer une attestation (ASSN, ASSR, PSC, Pix…) pour un élève ou une liste.
-    /// Professeur sur les élèves de ses classes ; secrétariat et direction sur l'établissement.
-    CompetencesAttestationsSaisir,
-    /// Socle 22, lot C5 (CMP-183) : corriger, renouveler ou annuler une attestation, avec motif. Secrétariat et direction.
-    CompetencesAttestationsCorriger,
     /// Socle 45 (CDI), lot BIB0 : consulter le catalogue, les notices et les exemplaires (aucune donnée d'emprunteur).
     CdiLire,
     /// Socle 45, lot BIB0 (CDI-100 à CDI-103) : activer le module, régler le mode, déclarer les localisations.
@@ -1076,7 +1078,24 @@ macro_rules! catalogue_actions {
 }
 
 impl Action {
-    pub const TOUTES: [Action; 5] = [
+    // Le nombre d'actions est calculé à partir de la liste : plus aucun compteur écrit à la main.
+    catalogue_actions! {
+        NotesLire,
+        NotesSaisir,
+        CompetencesEvaluer,
+        AbsencesLire,
+        AbsencesJustifier,
+        DossierLire,
+        JournalLire,
+        MessagerieEleve,
+        SuiviEleve,
+        AbsencesDeclarer,
+        AppelVerifier,
+        PunitionsDonner,
+        DisciplineGerer,
+        AssiduiteSignaler,
+        RolesGerer,
+        SecuritePolitique,
         // R2 : domaines sensibles
         SanteLire,
         SanteSaisir,
@@ -1134,11 +1153,6 @@ impl Action {
         CahierEcrire,
         CahierViser,
         // Socle 22, lot C0 : hors des 53 historiques et hors de la fin du tableau (positions testées).
-        Action::CompetencesReferentielsGerer,
-        Action::CompetencesLire,
-        Action::CompetencesParametrer,
-        Action::CompetencesAttestationsSaisir,
-        Action::CompetencesAttestationsCorriger,
         CompetencesReferentielsGerer,
         // Socle 38, lot EX1.
         ExamensSessionGerer,
@@ -1190,6 +1204,8 @@ impl Action {
         AmenagementsLire,
         ContraintesLire,
         SanteUrgenceLire,
+            Self::CompetencesAttestationsSaisir => "competences.attestations_saisir",
+            Self::CompetencesAttestationsCorriger => "competences.attestations_corriger",
         // A1
         ResponsablesLire,
         ResponsablesAdressesLire,
@@ -1525,6 +1541,8 @@ impl Action {
         DisciplineIncidentsTraiter,
         DisciplineIncidentsLire,
         DisciplineProceduresLire,
+            Self::CompetencesAttestationsSaisir => "Enregistrer des attestations (savoir nager, sécurité routière, Pix…) pour des élèves",
+            Self::CompetencesAttestationsCorriger => "Corriger, renouveler ou annuler une attestation d'élève",
         // Socle 13, lot D2 (punitions et retenues).
         DisciplineRetenuesGerer,
         // Socle 13, lot D3 (procédure du chef d'établissement et sanctions).
@@ -1558,6 +1576,8 @@ impl Action {
         SanteRegistreLire,
         SantePremiersSecours,
         SanteMouvementsLire,
+        CompetencesAttestationsSaisir,
+        CompetencesAttestationsCorriger,
     }
 
     pub fn code(self) -> &'static str {
@@ -1572,8 +1592,6 @@ impl Action {
             Self::OrientationParametrer => "orientation.parametrer",
             Self::CompetencesLire => "competences.lire",
             Self::CompetencesParametrer => "competences.parametrer",
-            Self::CompetencesAttestationsSaisir => "competences.attestations_saisir",
-            Self::CompetencesAttestationsCorriger => "competences.attestations_corriger",
             Self::CdiLire => "cdi.lire",
             Self::CdiParametrer => "cdi.parametrer",
             Self::CdiCataloguer => "cdi.cataloguer",
@@ -2006,6 +2024,7 @@ impl Action {
             Self::SantePremiersSecours => "sante.premiers_secours",
             Self::SanteMouvementsLire => "sante.mouvements.lire",
             Self::EquipesGerer => "equipes.gerer",
+            | Self::CompetencesAttestationsCorriger
             Self::SignatureHabiliter => "signature.habiliter",
             Self::StructureGerer => "structure.gerer",
             Self::AffectationsGerer => "affectations.gerer",
@@ -2030,8 +2049,6 @@ impl Action {
             Self::OrientationParametrer => "Paramétrer l'orientation de l'année (réglages, fiche Avenir, avis du chef)",
             Self::CompetencesLire => "Consulter le référentiel national et les référentiels de compétences de l'établissement",
             Self::CompetencesParametrer => "Régler le mode, l'échelle et la méthode de synthèse des compétences pour l'année",
-            Self::CompetencesAttestationsSaisir => "Enregistrer des attestations (savoir nager, sécurité routière, Pix…) pour des élèves",
-            Self::CompetencesAttestationsCorriger => "Corriger, renouveler ou annuler une attestation d'élève",
             Self::CdiLire => "Consulter le catalogue et les exemplaires du CDI",
             Self::CdiParametrer => "Paramétrer le CDI (activation, mode, localisations)",
             Self::CdiCataloguer => "Cataloguer : notices, auteurs, sujets et séries du CDI",
@@ -2646,7 +2663,6 @@ impl Action {
             | Self::OrientationParametrer
             | Self::CompetencesLire
             | Self::CompetencesParametrer
-            | Self::CompetencesAttestationsCorriger
             | Self::CdiLire
             | Self::CdiParametrer
             | Self::CdiCataloguer
