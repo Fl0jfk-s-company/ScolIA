@@ -21,7 +21,7 @@ use crate::tenant_tx::TenantTx;
 
 /// Catalogue fermé des documents pour lesquels un modèle traduit peut exister.
 pub const DOCUMENTS: [&str; 5] = ["convocation_reunion", "invitation_ess", "information_dispositif", "accord_famille", "compte_rendu_reunion"];
-const TEXTE_MAX: usize = 8000;
+pub(crate) const TEXTE_MAX: usize = 8000;
 const LISTE_MAX: i64 = 200;
 
 #[derive(Debug, Clone, Deserialize)]

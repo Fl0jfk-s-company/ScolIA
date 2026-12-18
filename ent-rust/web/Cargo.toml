@@ -74,6 +74,9 @@ lib-package = "ent-web-app"
 site-root = "target/site"
 site-pkg-dir = "pkg"
 style-file = "style/ent-web.css"
+# Polices et images de marque : assets/ est copié à la racine du site (`assets/pkg` est réservé à Leptos) ;
+# le serveur les expose sous /polices et /marque.
+assets-dir = "assets"
 # Fusionne les @import (design system ent-web-ui) en un seul fichier CSS.
 style-bundle = true
 site-addr = "127.0.0.1:8090"

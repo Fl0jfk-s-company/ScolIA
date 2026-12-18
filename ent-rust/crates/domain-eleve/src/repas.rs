@@ -3,6 +3,7 @@
 //! Régime (DP/EXT/INT) = projection haute ; la grille = cases jour × activité
 //! (midi, soir, étude…). Bourse acceptée + procuration → déductible facture.
 
+use crate::repas_r0::{CauseDispense, CausePassage};
 use crate::DomainError;
 use chrono::{Datelike, NaiveDate, Weekday};
 use serde::{Deserialize, Serialize};
@@ -362,7 +363,8 @@ pub struct EleveDispenseRepas {
     pub eleve_id: Uuid,
     pub activite_id: Uuid,
     pub jour: NaiveDate,
-    pub motif: String,
+    /// Cause codée (R0, RR-09) : jamais de texte libre.
+    pub cause: CauseDispense,
     pub source: DispenseSource,
     pub annulee: bool,
 }
@@ -373,7 +375,7 @@ pub struct PoserDispenseRepas {
     pub eleve_id: Uuid,
     pub activite_id: Uuid,
     pub jour: NaiveDate,
-    pub motif: String,
+    pub cause: CauseDispense,
     pub source: DispenseSource,
     pub actor_user_id: Option<String>,
 }
@@ -384,17 +386,13 @@ pub fn plan_poser_dispense_repas(cmd: PoserDispenseRepas) -> Result<EleveDispens
             ent_events::EventBusError::MissingEtablissement,
         ));
     }
-    let motif = cmd.motif.trim().to_string();
-    if motif.is_empty() {
-        return Err(DomainError::DispenseRepasInvalide);
-    }
     Ok(EleveDispenseRepas {
         id: Uuid::new_v4(),
         etablissement_id: cmd.etablissement_id,
         eleve_id: cmd.eleve_id,
         activite_id: cmd.activite_id,
         jour: cmd.jour,
-        motif,
+        cause: cmd.cause,
         source: cmd.source,
         annulee: false,
     })
@@ -640,9 +638,14 @@ pub struct PassageRepas {
     pub eleve_id: Uuid,
     pub activite_id: Uuid,
     pub jour: NaiveDate,
-    pub badge_lu: String,
+    /// Empreinte du badge (`h1:` + SHA-256), jamais le numéro (RR-07).
+    pub badge_empreinte: String,
     pub source: PassageSource,
     pub annule: bool,
+    /// Passage saisi après coup par le personnel : cause codée (R-RS9).
+    pub a_posteriori: Option<CausePassage>,
+    /// Cause codée de l'annulation (R-RS11).
+    pub annule_cause: Option<CausePassage>,
 }
 
 #[derive(Debug, Clone)]
@@ -651,8 +654,10 @@ pub struct EnregistrerPassageBadge {
     pub eleve_id: Uuid,
     pub activite_id: Uuid,
     pub jour: NaiveDate,
-    pub badge_lu: String,
+    /// Empreinte déjà calculée (`empreinte_badge`) : le numéro brut ne descend pas jusqu'ici.
+    pub badge_empreinte: String,
     pub source: PassageSource,
+    pub a_posteriori: Option<CausePassage>,
     pub actor_user_id: Option<String>,
 }
 
@@ -668,7 +673,7 @@ pub fn plan_enregistrer_passage_badge(
             ent_events::EventBusError::MissingEtablissement,
         ));
     }
-    let badge = cmd.badge_lu.trim().to_string();
+    let badge = cmd.badge_empreinte.trim().to_string();
     if badge.is_empty() {
         return Err(DomainError::BadgeRepasInconnu);
     }
@@ -692,10 +697,31 @@ pub fn plan_enregistrer_passage_badge(
         eleve_id: cmd.eleve_id,
         activite_id: cmd.activite_id,
         jour: cmd.jour,
-        badge_lu: badge,
+        badge_empreinte: badge,
         source: cmd.source,
         annule: false,
+        a_posteriori: cmd.a_posteriori,
+        annule_cause: None,
     })
+}
+
+/// R-RS11 : annule un passage par un fait correctif motivé (cause codée). Jamais de suppression.
+pub fn plan_annuler_passage(
+    current: &PassageRepas,
+    etablissement_id: Uuid,
+    passage_id: Uuid,
+    cause: CausePassage,
+) -> Result<PassageRepas, DomainError> {
+    if current.etablissement_id != etablissement_id || current.id != passage_id {
+        return Err(DomainError::NotFound);
+    }
+    if current.annule {
+        return Err(DomainError::PassageBadgeDejaEnregistre);
+    }
+    let mut p = current.clone();
+    p.annule = true;
+    p.annule_cause = Some(cause);
+    Ok(p)
 }
 
 #[cfg(test)]
@@ -790,7 +816,7 @@ mod tests {
             eleve_id: eleve,
             activite_id: act_id,
             jour: mer,
-            motif: "Sortie scolaire".into(),
+            cause: CauseDispense::SortieScolaire,
             source: DispenseSource::Parent,
             actor_user_id: None,
         })
@@ -856,8 +882,9 @@ mod tests {
                 eleve_id: eleve,
                 activite_id: act_id,
                 jour: mer,
-                badge_lu: "B001".into(),
+                badge_empreinte: "h1:b001".into(),
                 source: PassageSource::Badge,
+                a_posteriori: None,
                 actor_user_id: None,
             },
             std::slice::from_ref(&g),
@@ -865,15 +892,16 @@ mod tests {
             false,
         )
         .unwrap();
-        assert_eq!(p.badge_lu, "B001");
+        assert_eq!(p.badge_empreinte, "h1:b001");
         assert!(plan_enregistrer_passage_badge(
             EnregistrerPassageBadge {
                 etablissement_id: etab,
                 eleve_id: eleve,
                 activite_id: act_id,
                 jour: mer,
-                badge_lu: "B001".into(),
+                badge_empreinte: "h1:b001".into(),
                 source: PassageSource::Badge,
+                a_posteriori: None,
                 actor_user_id: None,
             },
             std::slice::from_ref(&g),
@@ -886,7 +914,7 @@ mod tests {
             eleve_id: eleve,
             activite_id: act_id,
             jour: mer,
-            motif: "sortie".into(),
+            cause: CauseDispense::SortieScolaire,
             source: DispenseSource::Parent,
             actor_user_id: None,
         })
@@ -898,8 +926,9 @@ mod tests {
                     eleve_id: eleve,
                     activite_id: act_id,
                     jour: mer,
-                    badge_lu: "B001".into(),
+                    badge_empreinte: "h1:b001".into(),
                     source: PassageSource::Badge,
+                    a_posteriori: None,
                     actor_user_id: None,
                 },
                 &[g],

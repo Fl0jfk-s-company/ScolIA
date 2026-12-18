@@ -307,7 +307,10 @@ async fn d4_sursis_puis_revocation() {
     assert!(refuse(
         ent.discipline_revoquer_sursis_for_actor(etab, dir.0, dir.1, s, revoquer(p_ancien, CategorieSanction::ExclusionEtablissement)).await
     ), "faits antérieurs à la décision révoquée");
-    let p2 = procedure_prete(&ent, &cast, lea).await;
+    // Déterminisme (minuit Paris) : les nouveaux faits sont survenus **après** la décision, à l'instant même, et non
+    // « il y a cinq minutes » qui, passé minuit, tomberait la veille de la décision.
+    let nouveaux_faits = incident_le(&ent, &cast, lea, Utc::now()).await;
+    let p2 = procedure_prete_sur(&ent, &cast, lea, nouveaux_faits).await;
     assert!(refuse(ent.discipline_revoquer_sursis_for_actor(etab, dir.0, dir.1, s, revoquer(p2, CategorieSanction::Avertissement)).await),
             "niveau inférieur");
     assert!(interdit(

@@ -1,0 +1,11 @@
+/* Inclusion (socle 35) : modèles traduits. Pas de style en ligne (CSP) : classes seulement. */
+.inc-filtres { display: flex; flex-wrap: wrap; gap: var(--espace-3, 0.75rem); margin-block: var(--espace-3, 0.75rem); }
+.inc-tableau { width: 100%; border-collapse: collapse; }
+.inc-tableau th, .inc-tableau td { text-align: start; vertical-align: top; padding: 0.5rem; border-bottom: 1px solid var(--bordure, #d0d5dd); }
+/* Le texte du modèle garde ses retours à la ligne ; il est échappé par Leptos (jamais de HTML). */
+.inc-texte { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 60ch; }
+@media (max-width: 640px) {
+  .inc-tableau thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .inc-tableau tr { display: block; border-bottom: 1px solid var(--bordure, #d0d5dd); padding-block: 0.5rem; }
+  .inc-tableau th, .inc-tableau td { display: block; border: 0; padding: 0.15rem 0; }
+}

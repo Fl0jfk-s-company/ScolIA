@@ -8,6 +8,7 @@ use leptos::prelude::*;
 use leptos_router::components::Outlet;
 use leptos_router::hooks::{use_location, use_navigate};
 
+use super::acces_inclusion::AccesInclusion;
 use super::droits::{droits_du_role, libelle_role, Droits};
 use super::droits_moteur::DroitsMoteur;
 use super::navigation;
@@ -28,6 +29,12 @@ pub fn use_droits() -> Signal<Droits> {
             .map(|m| droits_du_role(&m.role))
             .unwrap_or_default()
     })
+}
+
+/// Capacités dans l'inclusion (sonde du serveur) ; vides hors de la coquille ou tant que la sonde n'a pas répondu.
+pub fn use_acces_inclusion() -> Signal<AccesInclusion> {
+    use_context::<Signal<AccesInclusion>>()
+        .unwrap_or_else(|| Signal::derive(AccesInclusion::default))
 }
 
 /// Droits effectifs du moteur (rôles paramétrés compris) ; vides hors de la coquille ou tant
@@ -182,6 +189,25 @@ pub fn AppCoquille() -> impl IntoView {
             .unwrap_or_default()
     });
     provide_context(moteur);
+    // Capacités dans l'inclusion (socle 35) : une requête après l'identité ; un échec = pas d'entrée de menu.
+    let inclusion_res = LocalResource::new(move || {
+        let connue = moi.get().is_some_and(|m| m.is_ok());
+        async move {
+            if connue {
+                session::client().inclusion_mes_acces().await.ok()
+            } else {
+                None
+            }
+        }
+    });
+    let acces_inclusion = Signal::derive(move || {
+        inclusion_res
+            .get()
+            .flatten()
+            .map(AccesInclusion::new)
+            .unwrap_or_default()
+    });
+    provide_context(acces_inclusion);
     // Messages non lus : lus au chargement, à chaque changement de page et sur demande
     // (la messagerie rafraîchit après lecture ou envoi).
     let version_non_lus = RwSignal::new(0u32);
@@ -221,7 +247,10 @@ pub fn AppCoquille() -> impl IntoView {
     });
     let entrees = Signal::derive(move || {
         navigation::avec_compteur_messages(
-            navigation::entrees_avec_moteur(droits.get(), &moteur.get()),
+            navigation::avec_inclusion(
+                navigation::entrees_avec_moteur(droits.get(), &moteur.get()),
+                &acces_inclusion.get(),
+            ),
             total_non_lus.get(),
         )
     });

@@ -12,5 +12,6 @@ ent-events = { path = "../ent-events" }
 ent-pdf = { path = "../ent-pdf" }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = "0.10"
 thiserror = { workspace = true }
 uuid = { workspace = true }

@@ -174,6 +174,60 @@ async fn cahier_acces_d_inspection_pas_a_un_second_compte() {
     inserer(autre).await.expect("un accès à une autre personne");
 }
 
+/// Cahier de textes (2421) : la réouverture ne valide pas la demande d'un autre de ses comptes (journal de clôture, base).
+#[tokio::test]
+async fn cahier_reouverture_pas_validee_par_un_second_compte_du_demandeur() {
+    let Some(ent) = connecter().await else {
+        return eprintln!("skip : ENT_DATABASE_URL");
+    };
+    let etab = Uuid::new_v4();
+    let (dir, _) = compte(&ent, etab, "direction").await;
+    let (bis, _) = compte(&ent, etab, "direction").await;
+    let (autre, _) = compte(&ent, etab, "direction").await;
+    let (f1, f2) = (fiche_du_compte(&ent, etab, dir).await, fiche_du_compte(&ent, etab, bis).await);
+    ent.individu_relier_for_actor(etab, dir, "direction", f1, f2, "deux_comptes", false)
+        .await
+        .unwrap();
+    let annee = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_annee_scolaire (id, etablissement_id, libelle, date_debut, date_fin, courante)
+         VALUES ($1, $2, 'Individu 2030', DATE '2030-09-01', DATE '2031-07-01', false)",
+    )
+    .bind(annee)
+    .bind(etab)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    let motif = "Motif suffisamment long pour la demande";
+    let journal = |action: &'static str, par: Uuid, demandeur: Option<Uuid>, motif: Option<&'static str>| {
+        let ent = &ent;
+        async move {
+            sqlx::query(
+                "INSERT INTO ent_cdt_cloture (id, etablissement_id, annee_id, action, motif, par_user_id, demandeur_user_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(etab)
+            .bind(annee)
+            .bind(action)
+            .bind(motif)
+            .bind(par)
+            .bind(demandeur)
+            .execute(ent.pool())
+            .await
+        }
+    };
+    journal("cloture", dir, None, None).await.expect("clôture");
+    journal("reouverture_demandee", dir, None, Some(motif)).await.expect("demande");
+    // Le second compte du demandeur valide : refusé par la base (comptes distincts, mais même individu).
+    let e = journal("reouverture", bis, Some(dir), Some(motif))
+        .await
+        .expect_err("réouverture par un second compte du demandeur");
+    assert!(e.to_string().contains("d'une autre personne"), "{e}");
+    // La demande n'est pas consommée par le refus : une autre personne la valide.
+    journal("reouverture", autre, Some(dir), Some(motif)).await.expect("réouverture par une autre personne");
+}
+
 /// Conflit d'intérêts (R-A18) : une fiche parent **sans compte**, reliée à la fiche de l'agent, ouvre le conflit.
 #[tokio::test]
 async fn conflit_d_interet_voit_la_fiche_parent_reliee() {

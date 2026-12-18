@@ -7,9 +7,11 @@
 //! Pattern : `plan_*` (invariants + événement) puis apply (repo + bus).
 //! Historique daté : [`periode`] — dates d'effet classe / régime / MEF / site.
 
+pub mod brouillon;
 mod absence;
 pub mod horloge;
 mod annonce;
+pub mod publication;
 mod carnet;
 mod champs;
 mod continuum;
@@ -37,9 +39,15 @@ mod cahier_texte;
 mod competence;
 mod notes;
 mod bulletin_pdf;
+pub mod bulletin_trame;
 mod pdf_commun;
 mod periode;
 mod repas;
+mod repas_r0;
+mod cdi;
+mod repas_droit;
+mod repas_menus;
+mod repas_plats;
 mod retard;
 mod sortie;
 mod internat;
@@ -47,6 +55,8 @@ mod dispense_vs;
 mod journal;
 mod doc_signer;
 mod conseil_classe;
+pub mod conseil_planif;
+pub mod paie_rh;
 mod info_comp;
 mod vacances;
 mod homonyme;
@@ -66,11 +76,14 @@ mod onde_export;
 mod tarif_conso;
 mod notanet_export;
 mod parcoursup_export;
+pub mod pilotage;
 mod stage;
 mod stage_param;
 mod edt_contrainte;
 mod absence_rh;
 mod lsun_export;
+pub mod csv_travail;
+pub mod residence;
 mod protection;
 mod indicateur;
 /// Socle 2, lot S2-7 : règles de calcul des moyennes, exports de livrets.
@@ -308,12 +321,35 @@ pub use repas::{
     inscrit_activite_kind_au_jour_avec_dispenses, plan_affecter_bourse,
     plan_annuler_dispense_repas, plan_creer_bourse_type, plan_creer_repas_activite,
     plan_decider_bourse, plan_enregistrer_passage_badge, plan_exporter_volumes_repas,
-    plan_poser_dispense_repas, plan_poser_grille_repas, render_volumes_cuisine_csv, AffecterBourse,
+    plan_annuler_passage, plan_poser_dispense_repas, plan_poser_grille_repas, render_volumes_cuisine_csv, AffecterBourse,
     BourseStatus, BourseType, CreerBourseType, CreerRepasActivite, DeciderBourse, DispenseSource,
     EleveBourse,
     EleveDispenseRepas, EleveGrilleRepas, EnregistrerPassageBadge, ExporterVolumesRepas,
     JoursMasque, PassageRepas, PassageSource, PoserDispenseRepas, PoserGrilleRepas, RepasActivite,
     RepasActiviteKind, VolumeRepasJour,
+};
+pub use cdi::{
+    code_barres_depuis_numero, code_barres_saisi_admis, code_barres_valide, isbn13_depuis, issn_depuis, normaliser_texte,
+    normaliser_titre, refus_transition_statut, Adaptation, DevenirRetrait, DomaineExemplaire, EtatExemplaire,
+    ModeAcquisition, NatureNotice, NiveauLecture, RoleAuteur, StatutExemplaire,
+    duree_nature_par_defaut, echeance as echeance_pret, refus_pret, regle_par_defaut, CategorieEmprunteur,
+};
+pub use repas_menus::{
+    a_un_choix_vegetarien, controler_publication, semaine_a_un_choix_vegetarien, ControlePublication,
+    MotifModificationMenu, OptionMenu, PlatDuMenu,
+};
+pub use repas_plats::{
+    plats_non_publiables, valider_libelle_plat, valider_origine_viande, Allergene, AllergenesPlat, CategoriePlat,
+    LabelPlat, PresenceAllergene, RefusPlat,
+};
+pub use repas_droit::{
+    calculer_droit, causes_classees, expliquer_droit, service_ouvert_le, CauseNonRepas, Droit, EntreeDroit,
+    FormuleCode, SourceNonRepas, StatutDroit,
+};
+pub use repas_r0::{
+    controle_jour_dispense, controle_jour_passage, empreinte_badge, heure_limite_defaut, heure_paris,
+    CauseDispense, CausePassage, NatureRefus, RefusRepas, SaisiePosteriori, DELAI_A_POSTERIORI_JOURS,
+    HEURE_LIMITE_DEFAUT, HORIZON_DISPENSE_JOURS, PREFIXE_EMPREINTE_BADGE,
 };
 pub use continuum::{
     annee_relative, annees_continuum, assert_vanne_acompte, assert_vannes_documents,

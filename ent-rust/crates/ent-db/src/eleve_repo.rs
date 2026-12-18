@@ -5,7 +5,7 @@ use uuid::Uuid;
 use crate::tenant_tx::TenantTx;
 
 /// Paramètres de [`PgEleveRepo::rechercher`] : tout ce que l'appelant a le droit de voir.
-pub(crate) struct ParamsRecherche<'a> {
+pub struct ParamsRecherche<'a> {
     pub etablissement_id: Uuid,
     pub q: &'a str,
     pub limit: i64,
@@ -55,32 +55,55 @@ impl PgEleveRepo {
         Ok(row.map(EleveRow::into_eleve))
     }
 
-    pub async fn get_by_badge(
+    /// Résolution d'un badge au self (R0, RR-03) : par l'identifiant ACTIF du système `BADGE` (une seule porteuse
+    /// ou un seul porteur par établissement, garanti en base). Un badge qui porte une contestation ouverte
+    /// (deux élèves se le disputent) n'ouvre rien : le secrétariat tranche.
+    pub async fn resoudre_badge(
         &self,
         etablissement_id: Uuid,
         numero_badge: &str,
-    ) -> Result<Option<Eleve>, DomainError> {
+    ) -> Result<BadgeResolu, DomainError> {
         let badge = numero_badge.trim();
-        if badge.is_empty() {
-            return Ok(None);
+        if badge.is_empty() || badge.chars().count() > 64 {
+            return Ok(BadgeResolu::Inconnu);
         }
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let lignes: Vec<(Uuid, String)> = sqlx::query_as(
+            r#"
+            SELECT eleve_id, statut
+            FROM ent_eleve_identifiant
+            WHERE etablissement_id = $1 AND systeme = 'BADGE' AND lower(valeur) = lower($2)
+              AND valide_au IS NULL AND statut IN ('declare', 'a_verifier', 'confirme', 'conteste')
+            "#,
+        )
+        .bind(etablissement_id)
+        .bind(badge)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
+        if lignes.iter().any(|(_, st)| st == "conteste") {
+            return Ok(BadgeResolu::Conteste);
+        }
+        let Some((eleve_id, _)) = lignes.into_iter().next() else {
+            return Ok(BadgeResolu::Inconnu);
+        };
         let row = sqlx::query_as::<_, EleveRow>(
             r#"
             SELECT id, etablissement_id, nom, prenom, ine, sexe, date_naissance, numero_badge,
                    redoublant, photo_key, status, classe, regime, mef, site,
                    date_entree, date_sortie, motif_sortie
             FROM ent_eleve
-            WHERE etablissement_id = $1
-              AND lower(numero_badge) = lower($2)
-            LIMIT 1
+            WHERE etablissement_id = $1 AND id = $2
             "#,
         )
         .bind(etablissement_id)
-        .bind(badge)
-        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .bind(eleve_id)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(map_sqlx)?;
-        Ok(row.map(EleveRow::into_eleve))
+        Ok(row
+            .map(|r| BadgeResolu::Eleve(Box::new(r.into_eleve())))
+            .unwrap_or(BadgeResolu::Inconnu))
     }
 
     pub async fn labels(
@@ -174,7 +197,7 @@ impl PgEleveRepo {
     /// et prénoms d'état civil seulement avec G2 partout). Un identifiant complet (INE, badge)
     /// ou un début de numéro d'élève retrouve l'élève seulement avec les droits correspondants :
     /// jamais de recherche par préfixe d'INE (pas d'énumération).
-    pub(crate) async fn rechercher(
+    pub async fn rechercher(
         conn: &mut PgConnection,
         p: &ParamsRecherche<'_>,
     ) -> Result<Vec<Eleve>, sqlx::Error> {
@@ -552,4 +575,12 @@ fn parse_status(s: &str) -> EleveStatus {
 
 fn map_sqlx(err: sqlx::Error) -> DomainError {
     crate::pg_err::map_sqlx("eleve_repo", err)
+}
+
+/// Résultat de la résolution d'un badge (voir [`PgEleveRepo::resoudre_badge`]).
+#[derive(Debug, Clone)]
+pub enum BadgeResolu {
+    Inconnu,
+    Conteste,
+    Eleve(Box<Eleve>),
 }

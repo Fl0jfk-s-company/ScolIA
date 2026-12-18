@@ -77,3 +77,26 @@ Mêmes règles que sur mobile (IN10a, IN8b suite) : l'ouverture des mesures d'un
 
 ## 8. Niveau et suite
 Conception : proposé. W0 à W2 : à implémenter et tester (natif + CI), non validés dans un navigateur. W3 à W5 : à concevoir.
+
+## Livraison W0 (2026-12-04)
+- Serveur : `GET /inclusion/mes-acces` (versé, PR 257). Web : `ent-types::inclusion::MesAccesInclusionDto`, `ent-web-api::inclusion`, `noyau/acces_inclusion.rs` (source unique de l'entrée de menu), `navigation::avec_inclusion`, page `/web/inclusion` (redemande la sonde à chaque ouverture, « Réessayer » en cas d'échec), tests natifs (7).
+- Écart assumé par rapport à la conception : la sonde est aussi lue **une fois au chargement de la coquille** pour poser l'entrée de menu (une requête de plus après l'identité) ; la page, elle, la relit à chaque ouverture.
+- Non vérifié ici : rendu navigateur (pas de wasm ni de navigateur en local), parcours clavier et lecteur d'écran ; compilation SSR et tests natifs seulement.
+
+## Livraison W1a (2026-12-04) : modèles de documents traduits
+- Écran `/web/inclusion/modeles-traduits` (lien depuis l'accueil pour la gestion et le coordonnateur UPE2A) : bandeau d'honnêteté, liste chargée une fois (filtres locaux), tableau avec `<th scope>`, texte échappé en `pre-wrap` avec `lang` et `dir`, formulaire de création pour direction et référent seulement, confirmation avant envoi, rechargement de la liste après erreur réseau ou 5xx (avertissement « la version a peut-être été créée »).
+- Contrôles purs alignés sur le serveur (`modeles_modele.rs`) : langue 2 à 3 lettres ASCII minuscules sans trim, texte trimmé de 1 à 8000 points de code ; parité de la liste des documents et de la borne vérifiée par `in8d_parite_documents_et_borne_avec_ent_types` (ent-db).
+- Non vérifié ici : rendu navigateur, clavier, lecteur d'écran, 375 px ; test contre le vrai backend (`ent-web-server/tests/`) non écrit dans cette PR.
+
+## Livraison W2a (2026-12-10) : mes élèves à aménagement et mes accompagnés
+- Écrans web, sans route serveur ajoutée : `/web/inclusion/mes-eleves` (`GET /inclusion/mes-eleves-amenages`, non lus d'abord, filtre local par nom ou classe et « non lus seulement », « Prendre connaissance » / « Relire » avec confirmation avant `POST /inclusion/mesures/lecture`, liste relue une fois après l'accusé) et `/web/inclusion/mes-accompagnes` (`GET /inclusion/mes-accompagnes` : type, plages de la semaine, mesures du catalogue ; notes chargées **à la demande** puis ajout d'une note de 600 caractères au plus, rechargement après une erreur réseau avant tout nouvel essai).
+- Accueil `/web/inclusion` : les deux liens apparaissent selon `lecture_mesures` et `accompagnant` (la sonde reste l'unique source). Aucun rafraîchissement automatique : chaque lecture est tracée par le serveur.
+- Types `ent-types::inclusion` (`EleveAmenageDto`, `MonAccompagneDto`, `PlageDto`, `NoteAccompagnementDto`…), client `ent-web-api::inclusion`, test de parité serveur/web sans base (`tests_inclusion_w2_parite`, dont la borne de 600 caractères), 15 tests natifs de logique d'écran.
+- Reste de W2 (tranche W2b) : « Mes aménagements » avec l'avis de l'élève et « Mes convocations » avec le modèle traduit.
+- Non vérifié ici : rendu navigateur, clavier, lecteur d'écran, 375 px ; test contre le vrai backend (`ent-web-server/tests/`) non écrit dans cette PR.
+
+## Livraison W2b (2026-12-10) : mes aménagements et mes convocations
+- `/web/inclusion/mes-amenagements` : l'élève (identifiant d'élève donné par la session) voit ses mesures expliquées, son dernier avis, et donne un avis (« m'aide », « me gêne », « je ne sais pas ») ; la famille choisit d'abord l'enfant (composant `choix_enfant`), voit les mêmes mesures **sans** l'avis de l'élève ni boutons d'avis (le serveur ne rend pas l'avis au titulaire). Après une erreur réseau ou 5xx, les mesures sont relues avant tout nouvel avis.
+- `/web/inclusion/mes-convocations` : nature, élève, jour, heure, lieu, statut, qualité, relevé codé des décisions une fois la réunion diffusée ; pour la famille et l'élève, champ « langue » (2 ou 3 lettres minuscules, contrôlé comme le serveur), bouton « Afficher dans cette langue » (la liste n'est relue que sur ce bouton), texte traduit montré seulement s'il porte la langue demandée, avec « Traduction indicative : seul le texte français fait foi ».
+- Accueil : ces deux liens pour `famille` ou `eleve` (sonde). Parité serveur/web étendue (`MaMesure`, `MaConvocation`, liste des avis). Aucune route serveur ajoutée ; seule `AVIS` passe en `pub(crate)` pour le test.
+- Non vérifié ici : rendu navigateur, clavier, lecteur d'écran, 375 px ; test contre le vrai backend non écrit.

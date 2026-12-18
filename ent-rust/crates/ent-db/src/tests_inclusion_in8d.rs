@@ -78,3 +78,11 @@ async fn in8d_inc237_modeles_traduits_valides() {
     let l = ent.inclusion_modeles_traduits_for_actor(etab, cpe, "cpe", filtre("invitation_ess", &langue)).await.unwrap();
     assert_eq!(l.len(), 1, "le coordonnateur UPE2A lit");
 }
+
+/// Parité avec le web : la liste fermée des documents et la borne du texte sont celles d'`ent-types` (le web les
+/// affiche et les contrôle avant l'envoi).
+#[test]
+fn in8d_parite_documents_et_borne_avec_ent_types() {
+    assert_eq!(crate::inclusion_in8d::DOCUMENTS, ent_types::inclusion::DOCUMENTS_MODELES);
+    assert_eq!(crate::inclusion_in8d::TEXTE_MAX, ent_types::inclusion::TEXTE_MODELE_MAX);
+}

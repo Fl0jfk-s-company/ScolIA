@@ -1235,6 +1235,7 @@ pub struct ReglagePlageCalmeBody {
     pub fin_heure: i16,
     pub weekend: bool,
     #[serde(default)]
+    #[allow(dead_code)]
     pub motif: Option<String>,
 }
 
@@ -1835,6 +1836,15 @@ pub struct ScanBadgeRepasBody {
     #[serde(default = "default_midi_kind")]
     pub kind: String,
     pub jour: Option<NaiveDate>,
+    /// Saisie a posteriori (jour passé) : cause codée (`oubli_badge`, `panne_lecteur`…), personnel de gestion seul.
+    #[serde(default)]
+    pub cause_a_posteriori: Option<String>,
+}
+
+/// Annulation d'un passage au self (fait correctif, R-RS11) : cause codée obligatoire.
+#[derive(Debug, Deserialize)]
+pub struct AnnulerPassageRepasBody {
+    pub cause: String,
 }
 
 fn default_midi_kind() -> String {
@@ -1847,10 +1857,15 @@ pub struct PassageRepasDto {
     pub eleve_id: Uuid,
     pub activite_id: Uuid,
     pub jour: NaiveDate,
-    pub badge_lu: String,
     pub source: String,
     pub eleve_nom: Option<String>,
     pub eleve_prenom: Option<String>,
+    /// Cause codée si le passage a été saisi après coup.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub a_posteriori: Option<String>,
+    /// Consignes alimentaires au passage (scan seulement) : codes et libellés, jamais de diagnostic.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub consignes: Option<ent_db::ConsignesPassage>,
 }
 
 impl From<&domain_eleve::PassageRepas> for PassageRepasDto {
@@ -1860,10 +1875,11 @@ impl From<&domain_eleve::PassageRepas> for PassageRepasDto {
             eleve_id: p.eleve_id,
             activite_id: p.activite_id,
             jour: p.jour,
-            badge_lu: p.badge_lu.clone(),
             source: p.source.as_str().to_string(),
             eleve_nom: None,
             eleve_prenom: None,
+            a_posteriori: p.a_posteriori.map(|c| c.as_str().to_string()),
+            consignes: None,
         }
     }
 }
@@ -1975,7 +1991,14 @@ pub struct PoserGrilleRepasBody {
 pub struct PoserDispenseRepasBody {
     pub activite_id: Uuid,
     pub jour: NaiveDate,
-    pub motif: String,
+    /// Cause codée (`absence_annoncee`, `sortie_scolaire`, `voyage`, `stage`, `panier_fourni`, `rendez_vous`,
+    /// `autre`). Absente : `autre`.
+    #[serde(default)]
+    pub cause: Option<String>,
+    /// Ancien champ libre : **ignoré** (R0, RR-09 : un texte libre peut contenir une donnée de santé).
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub motif: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -2059,7 +2082,10 @@ pub struct DispenseRepasDto {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub activite_label: Option<String>,
     pub jour: NaiveDate,
+    /// Code de la cause (reprise de l'ancien champ `motif`, désormais jamais libre).
     pub motif: String,
+    pub cause: String,
+    pub cause_libelle: String,
     pub source: String,
     pub annulee: bool,
 }
@@ -2073,7 +2099,9 @@ impl From<&domain_eleve::EleveDispenseRepas> for DispenseRepasDto {
             activite_id: d.activite_id,
             activite_label: None,
             jour: d.jour,
-            motif: d.motif.clone(),
+            motif: d.cause.as_str().to_string(),
+            cause: d.cause.as_str().to_string(),
+            cause_libelle: d.cause.libelle().to_string(),
             source: d.source.as_str().to_string(),
             annulee: d.annulee,
         }
@@ -3548,8 +3576,8 @@ pub struct CreerAnnonceBody {
     pub audience: String,
     #[serde(default)]
     pub cible_classe: Option<String>,
-    /// M0b (D8) : `false` (défaut) = aperçu chiffré, rien n'est envoyé ; l'auteur confirme avec
-    /// `POST /annonces/{id}/confirmer`. `true` : confirmation immédiate (outils internes).
+    /// M0b (D8) : toujours l'aperçu chiffré ; l'auteur confirme avec `POST /annonces/{id}/confirmer`.
+    /// `true` est refusé (PD-01 : plus de publication sans aperçu).
     #[serde(default)]
     pub confirmer: bool,
 }

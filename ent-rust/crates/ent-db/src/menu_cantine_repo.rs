@@ -13,9 +13,10 @@ impl PgMenuCantineRepo {
         Self { pool }
     }
 
-    pub async fn upsert(&self, m: &MenuCantineJour) -> Result<(), DomainError> {
+    /// Écrit le menu du jour et renvoie l'identifiant RÉEL de la ligne (celui de la ligne existante en cas de mise à jour).
+    pub async fn upsert(&self, m: &MenuCantineJour) -> Result<Uuid, DomainError> {
         let mut tx = TenantTx::begin(&self.pool, m.etablissement_id).await.map_err(map_sqlx)?;
-        sqlx::query(
+        let id: (Uuid,) = sqlx::query_as(
             r#"
             INSERT INTO ent_menu_cantine (
                 id, etablissement_id, jour, entree, plat, dessert, notes,
@@ -30,6 +31,7 @@ impl PgMenuCantineRepo {
                 updated_by_user_id = EXCLUDED.updated_by_user_id,
                 updated_at = EXCLUDED.updated_at,
                 id = ent_menu_cantine.id
+            RETURNING id
             "#,
         )
         .bind(m.id)
@@ -42,11 +44,11 @@ impl PgMenuCantineRepo {
         .bind(m.publie)
         .bind(m.updated_by_user_id)
         .bind(m.updated_at)
-        .execute(&mut *tx)
+        .fetch_one(&mut *tx)
         .await
         .map_err(map_sqlx)?;
         tx.commit().await.map_err(map_sqlx)?;
-        Ok(())
+        Ok(id.0)
     }
 
     pub async fn list_periode(

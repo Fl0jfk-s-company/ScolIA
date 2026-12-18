@@ -1,0 +1,12 @@
+/* Socle 21, lot V10 : pilotage des évaluations (`modules/evaluations_pilotage`). */
+
+.evp-ligne { display: flex; flex-wrap: wrap; gap: var(--esp-3); align-items: flex-end; }
+.evp-ligne > * { flex: 1 1 12rem; min-width: 0; }
+
+.evp-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--esp-3); }
+.evp-carte { padding: var(--esp-3) var(--esp-4); border: 1px solid var(--c-ligne); border-radius: var(--rayon); }
+.evp-carte > p { margin: 0 0 var(--esp-2); }
+
+/* Chiffres tabulaires : les colonnes de moyennes s'alignent. */
+.evp-tableau td { font-variant-numeric: tabular-nums; }
+.evp-tableau { margin-bottom: var(--esp-4); }

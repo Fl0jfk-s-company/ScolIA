@@ -2,6 +2,7 @@
 //! Les modules métier en dépendent ; le noyau ne dépend d'aucun module, sauf de la
 //! configuration publique de connexion.
 
+pub mod acces_inclusion;
 pub mod coquille;
 pub mod dialogue;
 pub mod droits;

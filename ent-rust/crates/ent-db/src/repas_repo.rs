@@ -1,6 +1,6 @@
 use chrono::NaiveDate;
 use domain_eleve::{
-    BourseStatus, BourseType, DispenseSource, DomainError, EleveBourse, EleveDispenseRepas,
+    BourseStatus, BourseType, CauseDispense, CausePassage, DispenseSource, DomainError, EleveBourse, EleveDispenseRepas,
     EleveGrilleRepas, JoursMasque, PassageRepas, PassageSource, RepasActivite, RepasActiviteKind,
 };
 use sqlx::PgPool;
@@ -81,47 +81,6 @@ impl PgRepasRepo {
         .await
         .map_err(map_sqlx)?;
         Ok(row.and_then(ActiviteRow::into_act))
-    }
-
-    pub async fn upsert_grille(&self, g: &EleveGrilleRepas) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, g.etablissement_id).await.map_err(map_sqlx)?;
-        sqlx::query(
-            r#"
-            INSERT INTO ent_eleve_grille_repas (
-                id, etablissement_id, eleve_id, activite_id,
-                lun, mar, mer, jeu, ven, sam, dim,
-                date_debut, date_fin, created_at
-            ) VALUES (
-                $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13, now()
-            )
-            ON CONFLICT (id) DO UPDATE SET
-                activite_id = EXCLUDED.activite_id,
-                lun = EXCLUDED.lun, mar = EXCLUDED.mar, mer = EXCLUDED.mer,
-                jeu = EXCLUDED.jeu, ven = EXCLUDED.ven, sam = EXCLUDED.sam,
-                dim = EXCLUDED.dim,
-                date_debut = EXCLUDED.date_debut,
-                date_fin = EXCLUDED.date_fin
-            WHERE ent_eleve_grille_repas.etablissement_id = EXCLUDED.etablissement_id
-            "#,
-        )
-        .bind(g.id)
-        .bind(g.etablissement_id)
-        .bind(g.eleve_id)
-        .bind(g.activite_id)
-        .bind(g.jours.lun)
-        .bind(g.jours.mar)
-        .bind(g.jours.mer)
-        .bind(g.jours.jeu)
-        .bind(g.jours.ven)
-        .bind(g.jours.sam)
-        .bind(g.jours.dim)
-        .bind(g.date_debut)
-        .bind(g.date_fin)
-        .execute(&mut *tx)
-        .await
-        .map_err(map_sqlx)?;
-        tx.commit().await.map_err(map_sqlx)?;
-        Ok(())
     }
 
     pub async fn list_grilles_eleve(
@@ -338,13 +297,18 @@ impl PgRepasRepo {
         Ok(rows.into_iter().filter_map(BourseRow::into_bourse).collect())
     }
 
-    pub async fn insert_dispense(&self, d: &EleveDispenseRepas) -> Result<(), DomainError> {
+    pub async fn insert_dispense(
+        &self,
+        d: &EleveDispenseRepas,
+        pose_par: Option<Uuid>,
+    ) -> Result<(), DomainError> {
         let mut tx = TenantTx::begin(&self.pool, d.etablissement_id).await.map_err(map_sqlx)?;
         let res = sqlx::query(
             r#"
             INSERT INTO ent_eleve_dispense_repas (
-                id, etablissement_id, eleve_id, activite_id, jour, motif, source, annulee, created_at
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now())
+                id, etablissement_id, eleve_id, activite_id, jour, motif, cause, source, annulee,
+                pose_par, created_at
+            ) VALUES ($1,$2,$3,$4,$5,$6,$6,$7,$8,$9, now())
             "#,
         )
         .bind(d.id)
@@ -352,9 +316,10 @@ impl PgRepasRepo {
         .bind(d.eleve_id)
         .bind(d.activite_id)
         .bind(d.jour)
-        .bind(&d.motif)
+        .bind(d.cause.as_str())
         .bind(d.source.as_str())
         .bind(d.annulee)
+        .bind(pose_par)
         .execute(&mut *tx)
         .await;
         tx.commit().await.map_err(map_sqlx)?;
@@ -367,18 +332,23 @@ impl PgRepasRepo {
         }
     }
 
-    pub async fn update_dispense_annulee(&self, d: &EleveDispenseRepas) -> Result<(), DomainError> {
+    pub async fn update_dispense_annulee(
+        &self,
+        d: &EleveDispenseRepas,
+        annulee_par: Option<Uuid>,
+    ) -> Result<(), DomainError> {
         let mut tx = TenantTx::begin(&self.pool, d.etablissement_id).await.map_err(map_sqlx)?;
         let n = sqlx::query(
             r#"
             UPDATE ent_eleve_dispense_repas
-            SET annulee = $3
-            WHERE etablissement_id = $1 AND id = $2
+            SET annulee = $3, annulee_le = now(), annulee_par = $4
+            WHERE etablissement_id = $1 AND id = $2 AND annulee = false
             "#,
         )
         .bind(d.etablissement_id)
         .bind(d.id)
         .bind(d.annulee)
+        .bind(annulee_par)
         .execute(&mut *tx)
         .await
         .map_err(map_sqlx)?
@@ -397,7 +367,7 @@ impl PgRepasRepo {
     ) -> Result<Option<EleveDispenseRepas>, DomainError> {
         let row = sqlx::query_as::<_, DispenseRow>(
             r#"
-            SELECT id, etablissement_id, eleve_id, activite_id, jour, motif, source, annulee
+            SELECT id, etablissement_id, eleve_id, activite_id, jour, cause, source, annulee
             FROM ent_eleve_dispense_repas
             WHERE etablissement_id = $1 AND id = $2
             "#,
@@ -420,7 +390,7 @@ impl PgRepasRepo {
         let rows = if actives_only {
             sqlx::query_as::<_, DispenseRow>(
                 r#"
-                SELECT id, etablissement_id, eleve_id, activite_id, jour, motif, source, annulee
+                SELECT id, etablissement_id, eleve_id, activite_id, jour, cause, source, annulee
                 FROM ent_eleve_dispense_repas
                 WHERE etablissement_id = $1 AND eleve_id = $2 AND annulee = false
                 ORDER BY jour DESC, activite_id
@@ -434,7 +404,7 @@ impl PgRepasRepo {
         } else {
             sqlx::query_as::<_, DispenseRow>(
                 r#"
-                SELECT id, etablissement_id, eleve_id, activite_id, jour, motif, source, annulee
+                SELECT id, etablissement_id, eleve_id, activite_id, jour, cause, source, annulee
                 FROM ent_eleve_dispense_repas
                 WHERE etablissement_id = $1 AND eleve_id = $2
                 ORDER BY jour DESC, activite_id
@@ -461,7 +431,7 @@ impl PgRepasRepo {
     ) -> Result<Vec<EleveDispenseRepas>, DomainError> {
         let rows = sqlx::query_as::<_, DispenseRow>(
             r#"
-            SELECT id, etablissement_id, eleve_id, activite_id, jour, motif, source, annulee
+            SELECT id, etablissement_id, eleve_id, activite_id, jour, cause, source, annulee
             FROM ent_eleve_dispense_repas
             WHERE etablissement_id = $1 AND eleve_id = $2
               AND annulee = false
@@ -490,7 +460,7 @@ impl PgRepasRepo {
     ) -> Result<Vec<EleveDispenseRepas>, DomainError> {
         let rows = sqlx::query_as::<_, DispenseRow>(
             r#"
-            SELECT id, etablissement_id, eleve_id, activite_id, jour, motif, source, annulee
+            SELECT id, etablissement_id, eleve_id, activite_id, jour, cause, source, annulee
             FROM ent_eleve_dispense_repas
             WHERE etablissement_id = $1
               AND annulee = false
@@ -510,13 +480,18 @@ impl PgRepasRepo {
             .collect())
     }
 
-    pub async fn insert_passage(&self, p: &PassageRepas) -> Result<(), DomainError> {
+    pub async fn insert_passage(
+        &self,
+        p: &PassageRepas,
+        actor_user_id: Option<Uuid>,
+    ) -> Result<(), DomainError> {
         let mut tx = TenantTx::begin(&self.pool, p.etablissement_id).await.map_err(map_sqlx)?;
         let res = sqlx::query(
             r#"
             INSERT INTO ent_repas_passage (
-                id, etablissement_id, eleve_id, activite_id, jour, badge_lu, source, annule, created_at
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now())
+                id, etablissement_id, eleve_id, activite_id, jour, badge_empreinte, source, annule,
+                a_posteriori_cause, actor_user_id, created_at
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, now())
             "#,
         )
         .bind(p.id)
@@ -524,9 +499,11 @@ impl PgRepasRepo {
         .bind(p.eleve_id)
         .bind(p.activite_id)
         .bind(p.jour)
-        .bind(&p.badge_lu)
+        .bind(&p.badge_empreinte)
         .bind(p.source.as_str())
         .bind(p.annule)
+        .bind(p.a_posteriori.map(CausePassage::as_str))
+        .bind(actor_user_id)
         .execute(&mut *tx)
         .await;
         tx.commit().await.map_err(map_sqlx)?;
@@ -571,7 +548,8 @@ impl PgRepasRepo {
     ) -> Result<Vec<PassageRepas>, DomainError> {
         let rows = sqlx::query_as::<_, PassageRow>(
             r#"
-            SELECT id, etablissement_id, eleve_id, activite_id, jour, badge_lu, source, annule
+            SELECT id, etablissement_id, eleve_id, activite_id, jour, badge_empreinte, source, annule,
+                   a_posteriori_cause, annule_cause
             FROM ent_repas_passage
             WHERE etablissement_id = $1 AND jour = $2 AND annule = false
             ORDER BY created_at DESC
@@ -597,7 +575,8 @@ impl PgRepasRepo {
     ) -> Result<Vec<PassageRepas>, DomainError> {
         let rows = sqlx::query_as::<_, PassageRow>(
             r#"
-            SELECT id, etablissement_id, eleve_id, activite_id, jour, badge_lu, source, annule
+            SELECT id, etablissement_id, eleve_id, activite_id, jour, badge_empreinte, source, annule,
+                   a_posteriori_cause, annule_cause
             FROM ent_repas_passage
             WHERE etablissement_id = $1 AND eleve_id = $2
               AND jour >= $3 AND jour <= $4 AND annule = false
@@ -615,6 +594,198 @@ impl PgRepasRepo {
             .into_iter()
             .filter_map(PassageRow::into_passage)
             .collect())
+    }
+
+    pub async fn get_passage(
+        &self,
+        etablissement_id: Uuid,
+        passage_id: Uuid,
+    ) -> Result<Option<PassageRepas>, DomainError> {
+        let row = sqlx::query_as::<_, PassageRow>(
+            r#"
+            SELECT id, etablissement_id, eleve_id, activite_id, jour, badge_empreinte, source, annule,
+                   a_posteriori_cause, annule_cause
+            FROM ent_repas_passage
+            WHERE etablissement_id = $1 AND id = $2
+            "#,
+        )
+        .bind(etablissement_id)
+        .bind(passage_id)
+        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .await
+        .map_err(map_sqlx)?;
+        Ok(row.and_then(PassageRow::into_passage))
+    }
+
+    /// Fait correctif (R-RS11) : annule un passage avec sa cause, son auteur et l'instant.
+    pub async fn annuler_passage(
+        &self,
+        p: &PassageRepas,
+        annule_par: Option<Uuid>,
+    ) -> Result<(), DomainError> {
+        let cause = p.annule_cause.ok_or(DomainError::NotFound)?;
+        let mut tx = TenantTx::begin(&self.pool, p.etablissement_id).await.map_err(map_sqlx)?;
+        let n = sqlx::query(
+            r#"
+            UPDATE ent_repas_passage
+            SET annule = true, annule_cause = $3, annule_le = now(), annule_par = $4
+            WHERE etablissement_id = $1 AND id = $2 AND annule = false
+            "#,
+        )
+        .bind(p.etablissement_id)
+        .bind(p.id)
+        .bind(cause.as_str())
+        .bind(annule_par)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_sqlx)?
+        .rows_affected();
+        if n == 0 {
+            return Err(DomainError::PassageBadgeDejaEnregistre);
+        }
+        tx.commit().await.map_err(map_sqlx)?;
+        Ok(())
+    }
+
+    /// Pose une grille en fermant la précédente (R0, RR-06) : la grille ouverte du même élève et du même service
+    /// est close la veille du début de la nouvelle ; une grille posée le même jour est remplacée ; une grille qui
+    /// commence plus tard est un conflit (la contrainte d'exclusion le garantit en dernier recours).
+    pub async fn poser_grille_sans_chevauchement(
+        &self,
+        g: &EleveGrilleRepas,
+    ) -> Result<EleveGrilleRepas, DomainError> {
+        let mut tx = TenantTx::begin(&self.pool, g.etablissement_id).await.map_err(map_sqlx)?;
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1::text || '|' || $2::text || '|' || $3::text, 2800))",
+        )
+        .bind(g.etablissement_id)
+        .bind(g.eleve_id)
+        .bind(g.activite_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
+        let (plus_tard,): (i64,) = sqlx::query_as(
+            r#"
+            SELECT COUNT(*)::bigint FROM ent_eleve_grille_repas
+            WHERE etablissement_id = $1 AND eleve_id = $2 AND activite_id = $3 AND date_debut > $4
+            "#,
+        )
+        .bind(g.etablissement_id)
+        .bind(g.eleve_id)
+        .bind(g.activite_id)
+        .bind(g.date_debut)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
+        if plus_tard > 0 {
+            return Err(DomainError::Conflit);
+        }
+        // Même jour : la nouvelle grille remplace les jours de celle qui commence ce jour-là.
+        let meme_jour: Option<(Uuid,)> = sqlx::query_as(
+            r#"
+            SELECT id FROM ent_eleve_grille_repas
+            WHERE etablissement_id = $1 AND eleve_id = $2 AND activite_id = $3 AND date_debut = $4
+            ORDER BY created_at DESC, id DESC LIMIT 1
+            "#,
+        )
+        .bind(g.etablissement_id)
+        .bind(g.eleve_id)
+        .bind(g.activite_id)
+        .bind(g.date_debut)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
+        let mut pose = g.clone();
+        if let Some((id,)) = meme_jour {
+            pose.id = id;
+        }
+        // Ferme la grille antérieure encore ouverte à cette date.
+        sqlx::query(
+            r#"
+            UPDATE ent_eleve_grille_repas
+            SET date_fin = $4::date - 1
+            WHERE etablissement_id = $1 AND eleve_id = $2 AND activite_id = $3
+              AND date_debut < $4 AND (date_fin IS NULL OR date_fin >= $4)
+            "#,
+        )
+        .bind(g.etablissement_id)
+        .bind(g.eleve_id)
+        .bind(g.activite_id)
+        .bind(g.date_debut)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
+        let res = sqlx::query(
+            r#"
+            INSERT INTO ent_eleve_grille_repas (
+                id, etablissement_id, eleve_id, activite_id,
+                lun, mar, mer, jeu, ven, sam, dim,
+                date_debut, date_fin, created_at
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13, now())
+            ON CONFLICT (id) DO UPDATE SET
+                lun = EXCLUDED.lun, mar = EXCLUDED.mar, mer = EXCLUDED.mer,
+                jeu = EXCLUDED.jeu, ven = EXCLUDED.ven, sam = EXCLUDED.sam,
+                dim = EXCLUDED.dim,
+                date_fin = EXCLUDED.date_fin
+            WHERE ent_eleve_grille_repas.etablissement_id = EXCLUDED.etablissement_id
+            "#,
+        )
+        .bind(pose.id)
+        .bind(pose.etablissement_id)
+        .bind(pose.eleve_id)
+        .bind(pose.activite_id)
+        .bind(pose.jours.lun)
+        .bind(pose.jours.mar)
+        .bind(pose.jours.mer)
+        .bind(pose.jours.jeu)
+        .bind(pose.jours.ven)
+        .bind(pose.jours.sam)
+        .bind(pose.jours.dim)
+        .bind(pose.date_debut)
+        .bind(pose.date_fin)
+        .execute(&mut *tx)
+        .await;
+        match res {
+            Ok(_) => {}
+            // Contrainte d'exclusion (23P01) : un autre poseur a gagné la course.
+            Err(sqlx::Error::Database(db)) if db.code().as_deref() == Some("23P01") => {
+                return Err(DomainError::Conflit);
+            }
+            Err(err) => return Err(map_sqlx(err)),
+        }
+        tx.commit().await.map_err(map_sqlx)?;
+        Ok(pose)
+    }
+
+    /// Journal en ajout seul d'une lecture de consignes alimentaires (R-RS15).
+    pub async fn journaliser_lecture_consignes(
+        &self,
+        etablissement_id: Uuid,
+        eleve_id: Option<Uuid>,
+        lecteur_user_id: Uuid,
+        contexte: &str,
+        nb_eleves: i32,
+        nb_consignes: i32,
+    ) -> Result<(), DomainError> {
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        sqlx::query(
+            r#"
+            INSERT INTO ent_repas_consigne_lecture (
+                etablissement_id, eleve_id, lecteur_user_id, contexte, nb_eleves, nb_consignes
+            ) VALUES ($1,$2,$3,$4,$5,$6)
+            "#,
+        )
+        .bind(etablissement_id)
+        .bind(eleve_id)
+        .bind(lecteur_user_id)
+        .bind(contexte)
+        .bind(nb_eleves)
+        .bind(nb_consignes)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
+        tx.commit().await.map_err(map_sqlx)?;
+        Ok(())
     }
 
     pub async fn count_passages_eleve_periode(
@@ -672,9 +843,11 @@ struct PassageRow {
     eleve_id: Uuid,
     activite_id: Uuid,
     jour: NaiveDate,
-    badge_lu: String,
+    badge_empreinte: String,
     source: String,
     annule: bool,
+    a_posteriori_cause: Option<String>,
+    annule_cause: Option<String>,
 }
 
 impl PassageRow {
@@ -685,9 +858,11 @@ impl PassageRow {
             eleve_id: self.eleve_id,
             activite_id: self.activite_id,
             jour: self.jour,
-            badge_lu: self.badge_lu,
+            badge_empreinte: self.badge_empreinte,
             source: PassageSource::parse(&self.source)?,
             annule: self.annule,
+            a_posteriori: self.a_posteriori_cause.as_deref().and_then(CausePassage::parse),
+            annule_cause: self.annule_cause.as_deref().and_then(CausePassage::parse),
         })
     }
 }
@@ -811,7 +986,7 @@ struct DispenseRow {
     eleve_id: Uuid,
     activite_id: Uuid,
     jour: NaiveDate,
-    motif: String,
+    cause: String,
     source: String,
     annulee: bool,
 }
@@ -824,7 +999,7 @@ impl DispenseRow {
             eleve_id: self.eleve_id,
             activite_id: self.activite_id,
             jour: self.jour,
-            motif: self.motif,
+            cause: CauseDispense::parse(&self.cause)?,
             source: DispenseSource::parse(&self.source)?,
             annulee: self.annulee,
         })
