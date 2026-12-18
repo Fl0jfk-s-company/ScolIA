@@ -3,7 +3,8 @@
 
 use ent_types::periscolaire::{LigneDto, ResultatImportDto};
 use ent_web_ui::{
-    AccesRefuse, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, TonEtat, Variante, ZoneTexte,
+    AccesRefuse, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, TonEtat,
+    Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -135,18 +136,27 @@ fn DetailLigne(l: LigneDto, gerer: bool, ecriture: Ecriture) -> impl IntoView {
     let arret = RwSignal::new(String::new());
     let version = RwSignal::new(0u32);
     let mut opts = vec![(String::new(), "Tous les arrêts".to_string())];
-    opts.extend(l.arrets.iter().map(|a| (a.id.to_string(), a.libelle.clone())));
+    opts.extend(
+        l.arrets
+            .iter()
+            .map(|a| (a.id.to_string(), a.libelle.clone())),
+    );
     let montees = LocalResource::new(move || {
         let (j, a, _) = (jour.get(), arret.get(), version.get());
         async move {
-            let Some(d) = lire_date(&j) else { return Ok((Vec::new(), Default::default(), false)) };
+            let Some(d) = lire_date(&j) else {
+                return Ok((Vec::new(), Default::default(), false));
+            };
             let arret = Uuid::parse_str(&a).ok();
-            let m = session::client().transports_montees(lid, &d.to_string(), arret).await?;
+            let m = session::client()
+                .transports_montees(lid, &d.to_string(), arret)
+                .await?;
             let noms = libelles_eleves(m.iter().map(|x| x.eleve_id).collect()).await;
             Ok::<_, ent_web_api::ApiError>((m, noms, true))
         }
     });
-    let noms_arrets: Vec<(Uuid, String)> = l.arrets.iter().map(|a| (a.id, a.libelle.clone())).collect();
+    let noms_arrets: Vec<(Uuid, String)> =
+        l.arrets.iter().map(|a| (a.id, a.libelle.clone())).collect();
     view! {
         <div class="per-section">
             <h3 class="vs-section-titre">"Qui monte"</h3>
@@ -200,14 +210,33 @@ fn DetailLigne(l: LigneDto, gerer: bool, ecriture: Ecriture) -> impl IntoView {
 fn Abonner(l: LigneDto, ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
     let lid = l.id;
     let choix = RwSignal::new(None::<(Uuid, String)>);
-    let montee = RwSignal::new(l.arrets.first().map(|a| a.id.to_string()).unwrap_or_default());
-    let descente = RwSignal::new(l.arrets.last().map(|a| a.id.to_string()).unwrap_or_default());
+    let montee = RwSignal::new(
+        l.arrets
+            .first()
+            .map(|a| a.id.to_string())
+            .unwrap_or_default(),
+    );
+    let descente = RwSignal::new(
+        l.arrets
+            .last()
+            .map(|a| a.id.to_string())
+            .unwrap_or_default(),
+    );
     let du = RwSignal::new(aujourdhui().to_string());
-    let opts: Vec<(String, String)> = l.arrets.iter().map(|a| (a.id.to_string(), a.libelle.clone())).collect();
+    let opts: Vec<(String, String)> = l
+        .arrets
+        .iter()
+        .map(|a| (a.id.to_string(), a.libelle.clone()))
+        .collect();
     let erreur = RwSignal::new(None::<String>);
     let envoyer = move |_| {
-        let Some((eleve, nom)) = choix.get_untracked() else { return };
-        let (Ok(m), Ok(d)) = (Uuid::parse_str(&montee.get_untracked()), Uuid::parse_str(&descente.get_untracked())) else {
+        let Some((eleve, nom)) = choix.get_untracked() else {
+            return;
+        };
+        let (Ok(m), Ok(d)) = (
+            Uuid::parse_str(&montee.get_untracked()),
+            Uuid::parse_str(&descente.get_untracked()),
+        ) else {
             erreur.set(Some("Choisissez les deux arrêts.".into()));
             return;
         };
@@ -300,22 +329,28 @@ fn Import(ecriture: Ecriture) -> impl IntoView {
     let texte = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
     let apercu = RwSignal::new(None::<ResultatImportDto>);
-    let lancer = move |sans_ecrire: bool| {
-        match lignes_import_depuis_texte(&texte.get_untracked()) {
-            Err(m) => erreur.set(Some(m)),
-            Ok(l) => {
-                erreur.set(None);
-                ecriture.lancer(async move {
-                    let r = session::client().transports_importer(l, sans_ecrire).await?;
-                    let msg = if sans_ecrire {
-                        format!("Aperçu : {} acceptées, {} refusées. Rien n'est enregistré.", r.acceptees, r.refusees)
-                    } else {
-                        format!("Import fait : {} abonnements créés, {} lignes refusées.", r.acceptees, r.refusees)
-                    };
-                    apercu.set(Some(r));
-                    Ok(msg)
-                });
-            }
+    let lancer = move |sans_ecrire: bool| match lignes_import_depuis_texte(&texte.get_untracked()) {
+        Err(m) => erreur.set(Some(m)),
+        Ok(l) => {
+            erreur.set(None);
+            ecriture.lancer(async move {
+                let r = session::client()
+                    .transports_importer(l, sans_ecrire)
+                    .await?;
+                let msg = if sans_ecrire {
+                    format!(
+                        "Aperçu : {} acceptées, {} refusées. Rien n'est enregistré.",
+                        r.acceptees, r.refusees
+                    )
+                } else {
+                    format!(
+                        "Import fait : {} abonnements créés, {} lignes refusées.",
+                        r.acceptees, r.refusees
+                    )
+                };
+                apercu.set(Some(r));
+                Ok(msg)
+            });
         }
     };
     view! {
@@ -379,8 +414,15 @@ fn AvisLigne(ligne: Uuid, ecriture: Ecriture) -> impl IntoView {
         };
         erreur.set(None);
         ecriture.lancer(async move {
-            let a = session::client().transports_avis(ligne, &n, Some(&j.to_string()), retard).await?;
-            Ok(format!("Avis envoyé : {} famille{} prévenue{}.", a.familles_prevenues, if a.familles_prevenues > 1 { "s" } else { "" }, if a.familles_prevenues > 1 { "s" } else { "" }))
+            let a = session::client()
+                .transports_avis(ligne, &n, Some(&j.to_string()), retard)
+                .await?;
+            Ok(format!(
+                "Avis envoyé : {} famille{} prévenue{}.",
+                a.familles_prevenues,
+                if a.familles_prevenues > 1 { "s" } else { "" },
+                if a.familles_prevenues > 1 { "s" } else { "" }
+            ))
         });
     };
     view! {

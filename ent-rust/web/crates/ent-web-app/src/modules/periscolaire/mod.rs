@@ -9,8 +9,8 @@ use std::collections::HashMap;
 
 use ent_types::periscolaire::{ActiviteDto, InscriptionDto, SeanceDto};
 use ent_web_ui::{
-    AccesRefuse, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, GroupeChoix, Selection, Squelette,
-    Taille, Variante,
+    AccesRefuse, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, GroupeChoix, Selection,
+    Squelette, Taille, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -40,7 +40,9 @@ pub(crate) fn nom_eleve(m: &HashMap<Uuid, String>, id: Uuid) -> String {
 }
 
 pub(crate) fn options(t: &[(&str, &str)]) -> Vec<(String, String)> {
-    t.iter().map(|(c, l)| (c.to_string(), l.to_string())).collect()
+    t.iter()
+        .map(|(c, l)| (c.to_string(), l.to_string()))
+        .collect()
 }
 
 #[component]
@@ -95,10 +97,19 @@ fn Corps(gerer: bool) -> impl IntoView {
 }
 
 #[component]
-fn CarteActivite(a: ActiviteDto, gerer: bool, ecriture: Ecriture, choisie: RwSignal<Option<Uuid>>) -> impl IntoView {
+fn CarteActivite(
+    a: ActiviteDto,
+    gerer: bool,
+    ecriture: Ecriture,
+    choisie: RwSignal<Option<Uuid>>,
+) -> impl IntoView {
     let id = a.id;
     let pour_voir = a.libelle.clone();
-    let transitions = if gerer { transitions_proposees(&a.etat) } else { Vec::new() };
+    let transitions = if gerer {
+        transitions_proposees(&a.etat)
+    } else {
+        Vec::new()
+    };
     view! {
         <li class="per-carte">
             <div class="per-carte__tete">
@@ -158,9 +169,16 @@ fn FormulaireActivite(ecriture: Ecriture) -> impl IntoView {
     let envoyer = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         match corps_activite(
-            &code.get_untracked(), &libelle.get_untracked(), &nature.get_untracked(), &places.get_untracked(),
-            &jours.get_untracked(), &debut.get_untracked(), &fin.get_untracked(), &du.get_untracked(),
-            &au.get_untracked(), &tarif.get_untracked(),
+            &code.get_untracked(),
+            &libelle.get_untracked(),
+            &nature.get_untracked(),
+            &places.get_untracked(),
+            &jours.get_untracked(),
+            &debut.get_untracked(),
+            &fin.get_untracked(),
+            &du.get_untracked(),
+            &au.get_untracked(),
+            &tarif.get_untracked(),
         ) {
             Err(m) => erreur.set(Some(m)),
             Ok(corps) => {
@@ -236,7 +254,12 @@ fn Detail(id: Uuid, gerer: bool) -> impl IntoView {
 }
 
 #[component]
-fn Inscriptions(a: ActiviteDto, gerer: bool, version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
+fn Inscriptions(
+    a: ActiviteDto,
+    gerer: bool,
+    version: RwSignal<u32>,
+    ecriture: Ecriture,
+) -> impl IntoView {
     let aid = a.id;
     let donnees = LocalResource::new(move || {
         let _ = version.get();
@@ -251,11 +274,18 @@ fn Inscriptions(a: ActiviteDto, gerer: bool, version: RwSignal<u32>, ecriture: E
     let motif = RwSignal::new("famille".to_string());
     let inscrire = move |_| {
         if let Some((eleve, nom)) = choix.get_untracked() {
-            let aut = autorisee.get_untracked().then(|| (aujourdhui().to_string(), "secretariat"));
+            let aut = autorisee
+                .get_untracked()
+                .then(|| (aujourdhui().to_string(), "secretariat"));
             ecriture.lancer(async move {
-                let r = session::client().periscolaire_inscrire(aid, eleve, aut).await?;
+                let r = session::client()
+                    .periscolaire_inscrire(aid, eleve, aut)
+                    .await?;
                 choix.set(None);
-                Ok(format!("{nom} : {}.", libelle_etat_inscription(&r.etat).to_lowercase()))
+                Ok(format!(
+                    "{nom} : {}.",
+                    libelle_etat_inscription(&r.etat).to_lowercase()
+                ))
             });
         }
     };
@@ -297,10 +327,19 @@ fn Inscriptions(a: ActiviteDto, gerer: bool, version: RwSignal<u32>, ecriture: E
 }
 
 #[component]
-fn LigneInscription(i: InscriptionDto, nom: String, gerer: bool, motif: RwSignal<String>, ecriture: Ecriture) -> impl IntoView {
+fn LigneInscription(
+    i: InscriptionDto,
+    nom: String,
+    gerer: bool,
+    motif: RwSignal<String>,
+    ecriture: Ecriture,
+) -> impl IntoView {
     let id = i.id;
     let actif = i.etat != "retire";
-    let rang = i.rang_attente.map(|r| format!(" (rang {r})")).unwrap_or_default();
+    let rang = i
+        .rang_attente
+        .map(|r| format!(" (rang {r})"))
+        .unwrap_or_default();
     let (n1, n2) = (nom.clone(), nom.clone());
     view! {
         <li class="per-ligne">
@@ -347,7 +386,12 @@ fn LigneInscription(i: InscriptionDto, nom: String, gerer: bool, motif: RwSignal
 }
 
 #[component]
-fn Seances(a: ActiviteDto, gerer: bool, version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
+fn Seances(
+    a: ActiviteDto,
+    gerer: bool,
+    version: RwSignal<u32>,
+    ecriture: Ecriture,
+) -> impl IntoView {
     let aid = a.id;
     let seances = LocalResource::new(move || {
         let _ = version.get();
@@ -358,7 +402,9 @@ fn Seances(a: ActiviteDto, gerer: bool, version: RwSignal<u32>, ecriture: Ecritu
     let (du, au) = (a.du, a.au.min(a.du + chrono::Duration::days(399)));
     let generer = move |_| {
         ecriture.lancer(async move {
-            let l = session::client().periscolaire_generer_seances(aid, &du.to_string(), &au.to_string()).await?;
+            let l = session::client()
+                .periscolaire_generer_seances(aid, &du.to_string(), &au.to_string())
+                .await?;
             Ok(format!("{} séances au calendrier.", l.len()))
         });
     };
@@ -389,7 +435,13 @@ fn Seances(a: ActiviteDto, gerer: bool, version: RwSignal<u32>, ecriture: Ecritu
 }
 
 #[component]
-fn LigneSeance(s: SeanceDto, motif: RwSignal<String>, appel: RwSignal<Option<Uuid>>, ecriture: Ecriture, gerer: bool) -> impl IntoView {
+fn LigneSeance(
+    s: SeanceDto,
+    motif: RwSignal<String>,
+    appel: RwSignal<Option<Uuid>>,
+    ecriture: Ecriture,
+    gerer: bool,
+) -> impl IntoView {
     let id = s.id;
     let jour = s.jour.format("%d/%m/%Y").to_string();
     let (j1, j2) = (jour.clone(), jour.clone());
@@ -439,8 +491,14 @@ fn Appel(seance: Uuid, ecriture: Ecriture) -> impl IntoView {
     let donnees = LocalResource::new(move || async move {
         let c = session::client();
         let appel = c.periscolaire_lire_appel(seance).await?;
-        let insc = c.periscolaire_inscriptions(appel.seance.activite_id).await?;
-        let inscrits: Vec<Uuid> = insc.iter().filter(|i| i.etat == "inscrit").map(|i| i.eleve_id).collect();
+        let insc = c
+            .periscolaire_inscriptions(appel.seance.activite_id)
+            .await?;
+        let inscrits: Vec<Uuid> = insc
+            .iter()
+            .filter(|i| i.etat == "inscrit")
+            .map(|i| i.eleve_id)
+            .collect();
         let noms = libelles_eleves(inscrits.clone()).await;
         Ok::<_, ent_web_api::ApiError>((appel, inscrits, noms))
     });
@@ -514,7 +572,11 @@ fn RemiseEleve(seance: Uuid, eleve: Uuid, nom: String, ecriture: Ecriture) -> im
 
 #[component]
 fn ChoixRemise(seance: Uuid, eleve: Uuid, ecriture: Ecriture) -> impl IntoView {
-    let liste = LocalResource::new(move || async move { session::client().periscolaire_habilitees(seance, eleve).await });
+    let liste = LocalResource::new(move || async move {
+        session::client()
+            .periscolaire_habilitees(seance, eleve)
+            .await
+    });
     view! {
         {move || match liste.get() {
             None => view! { <Squelette lignes=1 libelle="Chargement des personnes habilitées…"/> }.into_any(),

@@ -16,7 +16,8 @@ use crate::noyau::temps::date_complete;
 #[component]
 pub fn PageActivitesEnfant() -> impl IntoView {
     let activites = LocalResource::new(|| async { session::client().famille_activites().await });
-    let calendrier = LocalResource::new(|| async { session::client().famille_calendrier_periscolaire().await });
+    let calendrier =
+        LocalResource::new(|| async { session::client().famille_calendrier_periscolaire().await });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| {
         activites.refetch();
         calendrier.refetch();
@@ -56,7 +57,10 @@ fn CarteActivite(a: ActiviteFamilleDto, ecriture: Ecriture) -> impl IntoView {
     let (activite_id, eleve_id) = (a.activite.id, a.eleve_id);
     let inscription = a.inscription_id;
     let etat = a.inscription_etat.clone();
-    let actif = matches!(etat.as_deref(), Some("inscrit" | "attente" | "attente_autorisation"));
+    let actif = matches!(
+        etat.as_deref(),
+        Some("inscrit" | "attente" | "attente_autorisation")
+    );
     let ton = match etat.as_deref() {
         Some("inscrit") => TonEtat::Ok,
         Some(_) => TonEtat::Info,

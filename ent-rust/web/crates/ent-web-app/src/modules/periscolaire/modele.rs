@@ -51,8 +51,16 @@ pub const JOURS: [(i16, &str); 7] = [
     (7, "Dimanche"),
 ];
 
-fn cherche(table: &[(&'static str, &'static str)], code: &str, defaut: &'static str) -> &'static str {
-    table.iter().find(|(c, _)| *c == code).map(|(_, l)| *l).unwrap_or(defaut)
+fn cherche(
+    table: &[(&'static str, &'static str)],
+    code: &str,
+    defaut: &'static str,
+) -> &'static str {
+    table
+        .iter()
+        .find(|(c, _)| *c == code)
+        .map(|(_, l)| *l)
+        .unwrap_or(defaut)
 }
 
 pub fn libelle_nature(code: &str) -> &'static str {
@@ -68,7 +76,11 @@ pub fn libelle_motif_seance(code: &str) -> &'static str {
 }
 
 pub fn libelle_jour(n: i16) -> &'static str {
-    JOURS.iter().find(|(j, _)| *j == n).map(|(_, l)| *l).unwrap_or("?")
+    JOURS
+        .iter()
+        .find(|(j, _)| *j == n)
+        .map(|(_, l)| *l)
+        .unwrap_or("?")
 }
 
 /// « Lundi, mardi » : jours dans l'ordre de la semaine.
@@ -106,8 +118,14 @@ pub fn ton_etat_activite(etat: &str) -> TonEtat {
 /// Transitions que l'écran propose (le serveur reste juge) : (code, libellé du bouton).
 pub fn transitions_proposees(etat: &str) -> Vec<(&'static str, &'static str)> {
     match etat {
-        "brouillon" => vec![("ouverte", "Ouvrir les inscriptions"), ("annulee", "Annuler l'activité")],
-        "ouverte" => vec![("close", "Clore les inscriptions"), ("annulee", "Annuler l'activité")],
+        "brouillon" => vec![
+            ("ouverte", "Ouvrir les inscriptions"),
+            ("annulee", "Annuler l'activité"),
+        ],
+        "ouverte" => vec![
+            ("close", "Clore les inscriptions"),
+            ("annulee", "Annuler l'activité"),
+        ],
         "close" => vec![("ouverte", "Rouvrir les inscriptions")],
         _ => Vec::new(),
     }
@@ -133,7 +151,11 @@ pub fn ton_etat_inscription(etat: &str) -> TonEtat {
 
 /// « 12 inscrits sur 20 (3 en attente) » ; sans limite : « 12 inscrits ».
 pub fn phrase_effectif(a: &ActiviteDto) -> String {
-    let inscrits = if a.inscrits > 1 { format!("{} inscrits", a.inscrits) } else { format!("{} inscrit", a.inscrits) };
+    let inscrits = if a.inscrits > 1 {
+        format!("{} inscrits", a.inscrits)
+    } else {
+        format!("{} inscrit", a.inscrits)
+    };
     let mut s = match a.places {
         Some(p) => format!("{inscrits} sur {p}"),
         None => inscrits,
@@ -149,7 +171,12 @@ pub fn heure(h: NaiveTime) -> String {
 }
 
 pub fn phrase_horaire(a: &ActiviteDto) -> String {
-    format!("{}, de {} à {}", libelle_jours(&a.jours), heure(a.heure_debut), heure(a.heure_fin))
+    format!(
+        "{}, de {} à {}",
+        libelle_jours(&a.jours),
+        heure(a.heure_debut),
+        heure(a.heure_fin)
+    )
 }
 
 pub fn libelle_tarif(centimes: Option<i32>) -> String {
@@ -175,7 +202,10 @@ pub fn libelle_etat_seance(s: &SeanceDto) -> String {
     match s.etat.as_str() {
         "prevue" => "Prévue".to_string(),
         "tenue" => "Appel fait".to_string(),
-        "annulee" => format!("Annulée ({})", libelle_motif_seance(s.annulation_motif.as_deref().unwrap_or(""))),
+        "annulee" => format!(
+            "Annulée ({})",
+            libelle_motif_seance(s.annulation_motif.as_deref().unwrap_or(""))
+        ),
         _ => "État inconnu".to_string(),
     }
 }
@@ -210,7 +240,9 @@ fn lire_heure(s: &str) -> Result<Option<NaiveTime>, ()> {
     if s.is_empty() {
         return Ok(None);
     }
-    NaiveTime::parse_from_str(s, "%H:%M").map(Some).map_err(|_| ())
+    NaiveTime::parse_from_str(s, "%H:%M")
+        .map(Some)
+        .map_err(|_| ())
 }
 
 /// Saisie d'une activité ; erreur = message pour l'utilisateur.
@@ -233,18 +265,32 @@ pub fn corps_activite(
     if jours.is_empty() {
         return Err("Choisissez au moins un jour.".into());
     }
-    let h1 = lire_heure(debut).ok().flatten().ok_or("Heure de début invalide (HH:MM).")?;
-    let h2 = lire_heure(fin).ok().flatten().ok_or("Heure de fin invalide (HH:MM).")?;
+    let h1 = lire_heure(debut)
+        .ok()
+        .flatten()
+        .ok_or("Heure de début invalide (HH:MM).")?;
+    let h2 = lire_heure(fin)
+        .ok()
+        .flatten()
+        .ok_or("Heure de fin invalide (HH:MM).")?;
     if h2 <= h1 {
         return Err("La fin doit suivre le début.".into());
     }
-    let (d, a) = (lire_date(du).ok_or("Date de début invalide.")?, lire_date(au).ok_or("Date de fin invalide.")?);
+    let (d, a) = (
+        lire_date(du).ok_or("Date de début invalide.")?,
+        lire_date(au).ok_or("Date de fin invalide.")?,
+    );
     if a < d {
         return Err("La période se termine avant son début.".into());
     }
     let places = match places.trim() {
         "" => None,
-        p => Some(p.parse::<i16>().ok().filter(|n| (1..=500).contains(n)).ok_or("Nombre de places entre 1 et 500.")?),
+        p => Some(
+            p.parse::<i16>()
+                .ok()
+                .filter(|n| (1..=500).contains(n))
+                .ok_or("Nombre de places entre 1 et 500.")?,
+        ),
     };
     let tarif = match tarif_euros.trim() {
         "" => None,
@@ -266,24 +312,41 @@ pub fn centimes(s: &str) -> Option<i32> {
         Some((e, c)) => (e, c),
         None => (s.as_str(), ""),
     };
-    if e.is_empty() || c.len() > 2 || !e.chars().all(|x| x.is_ascii_digit()) || !c.chars().all(|x| x.is_ascii_digit()) {
+    if e.is_empty()
+        || c.len() > 2
+        || !e.chars().all(|x| x.is_ascii_digit())
+        || !c.chars().all(|x| x.is_ascii_digit())
+    {
         return None;
     }
     let c = format!("{c:0<2}");
-    Some(e.parse::<i32>().ok()?.checked_mul(100)?.checked_add(c.parse().ok()?)?).filter(|n| *n <= 1_000_000)
+    Some(
+        e.parse::<i32>()
+            .ok()?
+            .checked_mul(100)?
+            .checked_add(c.parse().ok()?)?,
+    )
+    .filter(|n| *n <= 1_000_000)
 }
 
 /// Une ligne par arrêt : « Libellé ; 07:30 ; 17:40 » (heures facultatives). L'ordre est celui des lignes.
 pub fn arrets_depuis_texte(texte: &str) -> Result<Vec<Value>, String> {
     let mut v = Vec::new();
-    for (i, l) in texte.lines().map(str::trim).filter(|l| !l.is_empty()).enumerate() {
+    for (i, l) in texte
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .enumerate()
+    {
         let mut p = l.split(';');
         let libelle = p.next().unwrap_or("").trim();
         if libelle.is_empty() {
             return Err(format!("Arrêt {} : libellé manquant.", i + 1));
         }
-        let matin = lire_heure(p.next().unwrap_or("")).map_err(|_| format!("Arrêt {} : heure du matin invalide (HH:MM).", i + 1))?;
-        let soir = lire_heure(p.next().unwrap_or("")).map_err(|_| format!("Arrêt {} : heure du soir invalide (HH:MM).", i + 1))?;
+        let matin = lire_heure(p.next().unwrap_or(""))
+            .map_err(|_| format!("Arrêt {} : heure du matin invalide (HH:MM).", i + 1))?;
+        let soir = lire_heure(p.next().unwrap_or(""))
+            .map_err(|_| format!("Arrêt {} : heure du soir invalide (HH:MM).", i + 1))?;
         v.push(json!({
             "ordre": (i + 1) as i16, "libelle": libelle,
             "heure_matin": matin.map(|h| h.format("%H:%M:%S").to_string()),
@@ -299,18 +362,31 @@ pub fn arrets_depuis_texte(texte: &str) -> Result<Vec<Value>, String> {
 /// Import : « code_ligne ; identifiant_élève ; ordre_montée ; ordre_descente ; début ; fin » (fin facultative).
 pub fn lignes_import_depuis_texte(texte: &str) -> Result<Vec<Value>, String> {
     let mut v = Vec::new();
-    for (i, l) in texte.lines().map(str::trim).filter(|l| !l.is_empty()).enumerate() {
+    for (i, l) in texte
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .enumerate()
+    {
         let p: Vec<&str> = l.split(';').map(str::trim).collect();
         if p.len() < 5 {
             return Err(format!("Ligne {} : cinq champs au moins attendus.", i + 1));
         }
-        let eleve = Uuid::parse_str(p[1]).map_err(|_| format!("Ligne {} : identifiant d'élève invalide.", i + 1))?;
-        let m: i16 = p[2].parse().map_err(|_| format!("Ligne {} : ordre de montée invalide.", i + 1))?;
-        let d: i16 = p[3].parse().map_err(|_| format!("Ligne {} : ordre de descente invalide.", i + 1))?;
-        let du = lire_date(p[4]).ok_or_else(|| format!("Ligne {} : date de début invalide.", i + 1))?;
+        let eleve = Uuid::parse_str(p[1])
+            .map_err(|_| format!("Ligne {} : identifiant d'élève invalide.", i + 1))?;
+        let m: i16 = p[2]
+            .parse()
+            .map_err(|_| format!("Ligne {} : ordre de montée invalide.", i + 1))?;
+        let d: i16 = p[3]
+            .parse()
+            .map_err(|_| format!("Ligne {} : ordre de descente invalide.", i + 1))?;
+        let du =
+            lire_date(p[4]).ok_or_else(|| format!("Ligne {} : date de début invalide.", i + 1))?;
         let au = match p.get(5).copied().unwrap_or("") {
             "" => None,
-            s => Some(lire_date(s).ok_or_else(|| format!("Ligne {} : date de fin invalide.", i + 1))?),
+            s => Some(
+                lire_date(s).ok_or_else(|| format!("Ligne {} : date de fin invalide.", i + 1))?,
+            ),
         };
         v.push(json!({ "ligne_code": p[0], "eleve_id": eleve, "ordre_montee": m, "ordre_descente": d, "du": du, "au": au }));
     }
@@ -326,20 +402,37 @@ mod tests {
 
     fn activite(inscrits: i64, places: Option<i16>, attente: i64) -> ActiviteDto {
         ActiviteDto {
-            id: Uuid::nil(), code: "c".into(), libelle: "Club".into(), nature: "club".into(), site_id: None,
-            responsable_agent_id: None, places, inscrits, en_attente: attente, places_restantes: None,
-            jours: vec![3, 1], heure_debut: NaiveTime::from_hms_opt(17, 0, 0).unwrap(),
+            id: Uuid::nil(),
+            code: "c".into(),
+            libelle: "Club".into(),
+            nature: "club".into(),
+            site_id: None,
+            responsable_agent_id: None,
+            places,
+            inscrits,
+            en_attente: attente,
+            places_restantes: None,
+            jours: vec![3, 1],
+            heure_debut: NaiveTime::from_hms_opt(17, 0, 0).unwrap(),
             heure_fin: NaiveTime::from_hms_opt(18, 30, 0).unwrap(),
-            du: NaiveDate::from_ymd_opt(2026, 9, 1).unwrap(), au: NaiveDate::from_ymd_opt(2027, 6, 1).unwrap(),
-            tarif_centimes: Some(1250), etat: "ouverte".into(),
+            du: NaiveDate::from_ymd_opt(2026, 9, 1).unwrap(),
+            au: NaiveDate::from_ymd_opt(2027, 6, 1).unwrap(),
+            tarif_centimes: Some(1250),
+            etat: "ouverte".into(),
         }
     }
 
     #[test]
     fn effectif_horaire_et_tarif() {
-        assert_eq!(phrase_effectif(&activite(12, Some(20), 3)), "12 inscrits sur 20 (3 en attente)");
+        assert_eq!(
+            phrase_effectif(&activite(12, Some(20), 3)),
+            "12 inscrits sur 20 (3 en attente)"
+        );
         assert_eq!(phrase_effectif(&activite(1, None, 0)), "1 inscrit");
-        assert_eq!(phrase_horaire(&activite(0, None, 0)), "Lundi, mercredi, de 17:00 à 18:30");
+        assert_eq!(
+            phrase_horaire(&activite(0, None, 0)),
+            "Lundi, mercredi, de 17:00 à 18:30"
+        );
         assert_eq!(libelle_tarif(Some(1250)), "12,50 €");
         assert_eq!(libelle_tarif(Some(5)), "0,05 €");
         assert_eq!(libelle_tarif(None), "Gratuit");
@@ -359,16 +452,33 @@ mod tests {
     fn transitions_selon_l_etat() {
         assert_eq!(transitions_proposees("brouillon")[0].0, "ouverte");
         assert!(transitions_proposees("annulee").is_empty());
-        assert!(transitions_proposees("close").iter().any(|(c, _)| *c == "ouverte"));
+        assert!(transitions_proposees("close")
+            .iter()
+            .any(|(c, _)| *c == "ouverte"));
     }
 
     #[test]
     fn formulaire_activite_valide_et_refus() {
-        let ok = corps_activite("club_1", "Échecs", "club", "", &[3, 1], "17:00", "18:00", "2026-09-01", "2027-06-01", "12,50").unwrap();
+        let ok = corps_activite(
+            "club_1",
+            "Échecs",
+            "club",
+            "",
+            &[3, 1],
+            "17:00",
+            "18:00",
+            "2026-09-01",
+            "2027-06-01",
+            "12,50",
+        )
+        .unwrap();
         assert_eq!(ok["jours"], json!([1, 3]));
         assert_eq!(ok["tarif_centimes"], json!(1250));
         assert!(ok["places"].is_null());
-        let err = |j: &[i16], d: &str, f: &str, p: &str| corps_activite("c", "L", "club", p, j, d, f, "2026-09-01", "2027-06-01", "").unwrap_err();
+        let err = |j: &[i16], d: &str, f: &str, p: &str| {
+            corps_activite("c", "L", "club", p, j, d, f, "2026-09-01", "2027-06-01", "")
+                .unwrap_err()
+        };
         assert!(err(&[], "17:00", "18:00", "").contains("jour"));
         assert!(err(&[1], "18:00", "17:00", "").contains("fin"));
         assert!(err(&[1], "17h", "18:00", "").contains("début"));
@@ -382,31 +492,70 @@ mod tests {
         assert_eq!(a[1]["ordre"], json!(2));
         assert!(a[1]["heure_soir"].is_null());
         assert!(arrets_depuis_texte("Seul").is_err());
-        assert!(arrets_depuis_texte("A;7h\nB").unwrap_err().contains("matin"));
+        assert!(arrets_depuis_texte("A;7h\nB")
+            .unwrap_err()
+            .contains("matin"));
         let e = Uuid::from_u128(7);
-        let l = lignes_import_depuis_texte(&format!("l12;{e};1;3;2026-09-01;\nl12;{e};2;3;2026-09-01;2027-06-30")).unwrap();
+        let l = lignes_import_depuis_texte(&format!(
+            "l12;{e};1;3;2026-09-01;\nl12;{e};2;3;2026-09-01;2027-06-30"
+        ))
+        .unwrap();
         assert_eq!(l.len(), 2);
         assert!(l[0]["au"].is_null());
-        assert!(lignes_import_depuis_texte("l12;pas-un-uuid;1;3;2026-09-01").unwrap_err().contains("élève"));
+        assert!(lignes_import_depuis_texte("l12;pas-un-uuid;1;3;2026-09-01")
+            .unwrap_err()
+            .contains("élève"));
         assert!(lignes_import_depuis_texte("  ").is_err());
     }
 
     #[test]
     fn inscriptions_triees_actives_d_abord() {
         let i = |etat: &str, rang: Option<i32>| InscriptionDto {
-            id: Uuid::from_u128(1), activite_id: Uuid::nil(), eleve_id: Uuid::from_u128(2), etat: etat.into(), rang_attente: rang,
-            autorisee_le: None, promue: vec![], eleve_libelle: String::new(),
+            id: Uuid::from_u128(1),
+            activite_id: Uuid::nil(),
+            eleve_id: Uuid::from_u128(2),
+            etat: etat.into(),
+            rang_attente: rang,
+            autorisee_le: None,
+            promue: vec![],
+            eleve_libelle: String::new(),
         };
-        let t = trier_inscriptions(vec![i("retire", None), i("attente", Some(2)), i("attente", Some(1)), i("inscrit", None)]);
-        let e: Vec<_> = t.iter().map(|x| (x.etat.as_str(), x.rang_attente)).collect();
-        assert_eq!(e, vec![("inscrit", None), ("attente", Some(1)), ("attente", Some(2)), ("retire", None)]);
+        let t = trier_inscriptions(vec![
+            i("retire", None),
+            i("attente", Some(2)),
+            i("attente", Some(1)),
+            i("inscrit", None),
+        ]);
+        let e: Vec<_> = t
+            .iter()
+            .map(|x| (x.etat.as_str(), x.rang_attente))
+            .collect();
+        assert_eq!(
+            e,
+            vec![
+                ("inscrit", None),
+                ("attente", Some(1)),
+                ("attente", Some(2)),
+                ("retire", None)
+            ]
+        );
     }
 
     #[test]
     fn libelles_de_seance_et_refus() {
-        let s = SeanceDto { id: Uuid::nil(), activite_id: Uuid::nil(), jour: NaiveDate::from_ymd_opt(2026, 9, 2).unwrap(), etat: "annulee".into(), annulation_motif: Some("meteo".into()), suppleant_agent_id: None };
+        let s = SeanceDto {
+            id: Uuid::nil(),
+            activite_id: Uuid::nil(),
+            jour: NaiveDate::from_ymd_opt(2026, 9, 2).unwrap(),
+            etat: "annulee".into(),
+            annulation_motif: Some("meteo".into()),
+            suppleant_agent_id: None,
+        };
         assert_eq!(libelle_etat_seance(&s), "Annulée (Météo)");
-        assert_eq!(libelle_refus_import("chevauchement"), "L'élève a déjà un abonnement sur cette ligne à ces dates");
+        assert_eq!(
+            libelle_refus_import("chevauchement"),
+            "L'élève a déjà un abonnement sur cette ligne à ces dates"
+        );
         assert_eq!(libelle_refus_import("zzz"), "Refusée");
     }
 }
