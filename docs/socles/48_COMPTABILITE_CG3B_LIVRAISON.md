@@ -17,7 +17,7 @@
 - Les gestes du journal n'acceptent qu'un code court (`^[a-z0-9_.:-]{1,60}$`) : les motifs libres sont dans les tables, pas dans le journal.
 
 ## Hors lot
-- **Carte mobile** (SwiftUI, Compose) : non planifiée dans les docs mobiles, à ajouter avec la prochaine passe mobile.
+- **Carte mobile (lot CG-M1, à concevoir)** : les applis iOS et Android n'ont aujourd'hui aucun écran de comptabilité ni d'achats ; une carte « mes achats récurrents, mes demandes en attente, relancer » (et les notes de frais du lot CG6b) se conçoit d'abord, puis se code et se vérifie sur les deux plateformes dans un lot dédié.
 - **Écran des réglages de relance** : livré (section « Réglages des relances » de l’écran, droit `comptabilite.parametrer`).
 - Les destinataires de relance sont ceux du droit par rôle de base ou attribution de rôle ; **les délégations datées ne sont pas consultées** (limite connue, comme pour les inscriptions).
 - Commande automatique depuis une récurrence : volontairement absente (un humain relit et soumet).
