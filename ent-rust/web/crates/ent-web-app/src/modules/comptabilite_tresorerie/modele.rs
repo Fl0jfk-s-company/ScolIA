@@ -54,6 +54,9 @@ pub fn composer_motif(s: &str) -> Result<String, String> {
     if s.chars().count() < 3 {
         return Err("Le motif est obligatoire (3 caractères au moins).".into());
     }
+    if s.chars().count() > 200 {
+        return Err("Motif : 200 caractères au plus.".into());
+    }
     Ok(s.to_string())
 }
 
@@ -125,6 +128,13 @@ pub fn composer_compte(
     let compte = compte.trim();
     if !compte.starts_with("512") || !compte.bytes().all(|b| b.is_ascii_digit()) {
         return Err("Le compte comptable d'une banque commence par 512.".into());
+    }
+    let bic_net: String = bic.chars().filter(|c| !c.is_whitespace()).collect();
+    if !bic_net.is_empty()
+        && (![8, 11].contains(&bic_net.len())
+            || !bic_net.bytes().all(|b| b.is_ascii_alphanumeric()))
+    {
+        return Err("BIC : 8 ou 11 caractères, lettres et chiffres.".into());
     }
     Ok(CreerCompteBancaireBody {
         libelle: libelle.trim().to_string(),
@@ -249,6 +259,9 @@ pub fn composer_comptage(
     let motif = motif.trim();
     if solde_compte_centimes != theorique && motif.chars().count() < 3 {
         return Err("Le compté diffère du théorique : le motif de l'écart est obligatoire.".into());
+    }
+    if motif.chars().count() > 200 {
+        return Err("Motif de l'écart : 200 caractères au plus.".into());
     }
     Ok(ComptageCaisseBody {
         date_comptage: date(jour_c, "Date du comptage")?,
