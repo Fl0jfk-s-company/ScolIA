@@ -340,7 +340,7 @@ pub fn planifier_cloture(
 
 /// Jour des 18 ans, d'après la date de naissance RETENUE. `None` si la précision n'est pas
 /// « jour » ou si la date est contestée (R-E1 : jamais de majorité calculée sur un doute).
-/// Un 29 février donne le 28 février des années non bissextiles [H : à valider
+/// Un 29 février donne le 1er mars des années non bissextiles (décision du 2026-12-11, par défaut, réversible) [H : à valider
 /// juridiquement] (comportement de la fonction SQL `ent_eleve_majorite_le`).
 pub fn date_majorite(naissance: Option<NaiveDate>, precision: &str, statut: &str) -> Option<NaiveDate> {
     let n = naissance?;
@@ -348,7 +348,7 @@ pub fn date_majorite(naissance: Option<NaiveDate>, precision: &str, statut: &str
         return None;
     }
     NaiveDate::from_ymd_opt(n.year() + 18, n.month(), n.day())
-        .or_else(|| NaiveDate::from_ymd_opt(n.year() + 18, n.month(), n.day() - 1))
+        .or_else(|| NaiveDate::from_ymd_opt(n.year() + 18, 3, 1))
 }
 
 /// Majeur au jour donné (âge) ; `None` si la majorité ne peut pas être calculée.
@@ -525,8 +525,9 @@ mod tests {
         assert_eq!(date_majorite(Some(d(2008, 3, 14)), "jour", "declaree"), Some(d(2026, 3, 14)));
         assert_eq!(est_majeur_le(Some(d(2008, 3, 14)), "jour", "declaree", d(2026, 3, 13)), Some(false));
         assert_eq!(est_majeur_le(Some(d(2008, 3, 14)), "jour", "declaree", d(2026, 3, 14)), Some(true));
-        // 29 février : 28 février des années non bissextiles.
-        assert_eq!(date_majorite(Some(d(2008, 2, 29)), "jour", "declaree"), Some(d(2026, 2, 28)));
+        // 29 février : 1er mars des années non bissextiles (2026), 29 février des bissextiles (2028 : né en 2010).
+        assert_eq!(date_majorite(Some(d(2008, 2, 29)), "jour", "declaree"), Some(d(2026, 3, 1)));
+        assert_eq!(date_majorite(Some(d(2010, 2, 28)), "jour", "declaree"), Some(d(2028, 2, 28)));
         // R-E1 : jamais de majorité sur une date contestée ou imprécise.
         assert_eq!(date_majorite(Some(d(2008, 3, 14)), "jour", "contestee"), None);
         assert_eq!(date_majorite(Some(d(2008, 1, 1)), "annee", "presumee"), None);

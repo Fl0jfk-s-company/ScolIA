@@ -25,28 +25,16 @@ const APPLI: (&str, &str) = ("x-scolia-appli", "android/1.4.2 (build 142)");
 /// Routes de la liste blanche que le banc ne joue pas, avec la raison (revue à chaque palier).
 const NON_JOUEES: &[(&str, &str)] = &[
     (
-        "POST /mobile/appareils",
-        "demande une preuve de possession ECDSA réelle : jouée par tests_mobile_mb4 ; format figé par signature/vecteur_v1.json (MB4)",
-    ),
-    (
-        "GET /mobile/appareils",
-        "session liée : requête signée par la clé de l'appareil, jouée par tests_mobile_mb4 (MB4)",
-    ),
-    (
-        "POST /mobile/appareils/{id}/revoquer",
-        "session liée et présence du titulaire : jouée par tests_mobile_mb4 (MB4)",
-    ),
-    (
-        "POST /mobile/appareils/{id}/perdu",
-        "session liée et présence du titulaire : jouée par tests_mobile_mb4 (MB4)",
-    ),
-    (
-        "GET /mobile/politique",
-        "lecture simple de la politique d'établissement : jouée par tests_mobile_mb4 (MB4)",
-    ),
-    (
         "POST /auth/passkey/login/finish",
         "cérémonie WebAuthn : demande un authentificateur réel (MB4)",
+    ),
+    (
+        "POST /invitations/personnel/consulter",
+        "jeton à usage unique, non rejouable : couvert par tests_personnels_p2 (MB3b)",
+    ),
+    (
+        "POST /invitations/personnel/accepter",
+        "jeton à usage unique, non rejouable : couvert par tests_personnels_p2 (MB3b)",
     ),
     (
         "POST /auth/passkey/register/finish",

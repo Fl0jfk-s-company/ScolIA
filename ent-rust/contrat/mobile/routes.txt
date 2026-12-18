@@ -12,6 +12,8 @@ POST /auth/passkey/login/start
 POST /auth/passkey/login/finish
 POST /auth/passkey/register/start
 POST /auth/passkey/register/finish
+POST /invitations/personnel/consulter
+POST /invitations/personnel/accepter
 GET /auth/me
 GET /roles/mes-droits
 GET /auth/sessions
@@ -19,12 +21,6 @@ DELETE /auth/sessions/{id}
 POST /auth/logout
 POST /devices/push
 DELETE /devices/push/{id}
-
-POST /mobile/appareils
-GET /mobile/appareils
-POST /mobile/appareils/{id}/revoquer
-POST /mobile/appareils/{id}/perdu
-GET /mobile/politique
 
 GET /edt/mes-creneaux
 GET /eleves/{id}/edt

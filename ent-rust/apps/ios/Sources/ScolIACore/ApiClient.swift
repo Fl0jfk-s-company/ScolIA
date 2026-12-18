@@ -109,9 +109,6 @@ public final class ApiClient: @unchecked Sendable {
     /// l'enveloppe d'erreur codée et exige `Idempotency-Key` sur les écritures.
     public let appli: String
     private let nouvelleCle: @Sendable () -> String
-    /// Clé de l'appareil (MB4) : si elle est fournie, toute requête authentifiée porte `X-ScolIA-Signature`.
-    private let signataire: SignataireAppareil?
-    private let horloge: HorlogeServeur
 
     public static let enTeteAppli = "X-ScolIA-Appli"
     public static let appliInconnue = "ios/0.0.0 (build 0)"
@@ -137,16 +134,13 @@ public final class ApiClient: @unchecked Sendable {
 
     public init(baseURL: URL, transport: Transport, jeton: @escaping @Sendable () -> String?, etablissementIdLabo: String? = nil,
                 appli: String = ApiClient.appliInconnue,
-                nouvelleCle: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() },
-                signataire: SignataireAppareil? = nil, horloge: HorlogeServeur = HorlogeServeur()) {
+                nouvelleCle: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() }) {
         self.baseURL = baseURL
         self.transport = transport
         self.jeton = jeton
         self.etablissementIdLabo = etablissementIdLabo
         self.appli = appli
         self.nouvelleCle = nouvelleCle
-        self.signataire = signataire
-        self.horloge = horloge
     }
 
     // MARK: Authentification
@@ -173,6 +167,24 @@ public final class ApiClient: @unchecked Sendable {
     public func passkeyLoginFinish(token: String, credential: [String: Any]) async throws -> AuthSession {
         let corps = try JSONSerialization.data(withJSONObject: ["token": token, "credential": credential])
         return try decoder(try await envoyer("POST", "/auth/passkey/login/finish", corps: corps, authentifie: false), brut: true)
+    }
+
+    /// Aperçu d'une invitation d'agent (lien `/invitation-personnel?token=…`). Public : le jeton est la preuve ; toute
+    /// invitation non valide reçoit la même réponse 400, affichée telle quelle sans en déduire la cause.
+    public func consulterInvitationAgent(jeton: String) async throws -> InvitationAgentApercu {
+        let corps = try JSONSerialization.data(withJSONObject: ["token": jeton])
+        return try decoder(try await envoyer("POST", "/invitations/personnel/consulter", corps: corps, authentifie: false), brut: true)
+    }
+
+    /// Accepte l'invitation. Nouvelle identité : sans session. Identité existante : `authentifie: true` (session de ce
+    /// compte) et `confirmerRattachement`.
+    public func accepterInvitationAgent(jeton: String, _ a: InvitationAgentAcceptation, authentifie: Bool = false) async throws -> InvitationAgentAcceptee {
+        var corps: [String: Any] = ["token": jeton, "confirmer_rattachement": a.confirmerRattachement]
+        if let v = a.motDePasse { corps["mot_de_passe"] = v }
+        if let v = a.email { corps["email"] = v }
+        if let v = a.nomAffiche { corps["nom_affiche"] = v }
+        let data = try await envoyer("POST", "/invitations/personnel/accepter", corps: try JSONSerialization.data(withJSONObject: corps), authentifie: authentifie)
+        return try decoder(data, brut: true)
     }
 
     public func passkeyRegisterStart() async throws -> PasskeyChallenge {
@@ -331,12 +343,9 @@ public final class ApiClient: @unchecked Sendable {
             guard let t = jeton() else { throw ErreurApi.nonAuthentifie }
             entetes["Authorization"] = "Bearer \(t)"
             // Toute écriture authentifiée porte une clé d'idempotence (§5.2) ; `/auth/*` est hors registre.
-            var cleIdem = ""
             if ["POST", "PUT", "PATCH", "DELETE"].contains(methode) && !chemin.hasPrefix("/auth") {
-                cleIdem = cle ?? nouvelleCle()
-                entetes["Idempotency-Key"] = cleIdem
+                entetes["Idempotency-Key"] = cle ?? nouvelleCle()
             }
-            if let s = signataire { entetes[SignatureAppareil.enTete] = try await signer(s, methode, chemin, corps, cleIdem) }
         }
         let reponse: ReponseHttp
         do {
@@ -351,16 +360,6 @@ public final class ApiClient: @unchecked Sendable {
         }
         if (200..<300).contains(reponse.statut) { return reponse.corps }
         throw Self.erreur(reponse, authentifie: authentifie, chemin: chemin)
-    }
-
-    /// Signature MB4. Les routes `/mobile/appareils/{id}/…` sont des gestes ★ : le titulaire confirme (Face ID ou code) au
-    /// moment de signer, et la signature l'atteste (`p=1`).
-    private func signer(_ s: SignataireAppareil, _ methode: String, _ chemin: String, _ corps: Data?, _ cleIdem: String) async throws -> String {
-        let presence = s.presenceDisponible && chemin.hasPrefix("/mobile/appareils/")
-        let t = horloge.maintenant()
-        let message = SignatureAppareil.message(methode: methode, cheminEtRequete: chemin, corps: corps ?? Data(), cleIdempotence: cleIdem, heureMs: t, presence: presence)
-        let sig = try await s.signer(message, presence: presence)
-        return SignatureAppareil.enTeteValeur(kid: try SignatureAppareil.empreinte(s.clePublique), heureMs: t, presence: presence, signatureDer: sig)
     }
 
     /// Routes authentifiées où un 401 signifie « mot de passe actuel refusé », jamais « session perdue ».

@@ -25,12 +25,12 @@ fn session_web_max_heures() -> i64 {
 }
 
 /// Mobile (D-011) : durée glissante, en jours (défaut 90), prolongée à l'usage.
-pub(crate) fn session_mobile_jours() -> i64 {
+pub fn session_mobile_jours() -> i64 {
     env_i64("ENT_SESSION_MOBILE_JOURS", 90)
 }
 
 /// Mobile : plafond absolu depuis la connexion, en jours (défaut 365).
-pub(crate) fn session_mobile_max_jours() -> i64 {
+pub fn session_mobile_max_jours() -> i64 {
     env_i64("ENT_SESSION_MOBILE_MAX_JOURS", 365)
 }
 

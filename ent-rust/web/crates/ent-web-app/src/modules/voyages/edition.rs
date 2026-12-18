@@ -46,6 +46,8 @@ pub fn Edition(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
     let effectif = RwSignal::new(initial.effectif.clone());
     let adultes = RwSignal::new(initial.adultes.clone());
     let rdv = RwSignal::new(initial.point_rendez_vous.clone());
+    let limite = RwSignal::new(initial.limite.clone());
+    let paiement = RwSignal::new(initial.paiement.clone());
     let car = RwSignal::new(initial.besoin_car);
     let choisies = RwSignal::new(initial.classes.clone());
     let erreurs = RwSignal::new(Vec::<(String, String)>::new());
@@ -77,6 +79,8 @@ pub fn Edition(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
             effectif: effectif.get_untracked(),
             adultes: adultes.get_untracked(),
             point_rendez_vous: rdv.get_untracked(),
+            limite: limite.get_untracked(),
+            paiement: paiement.get_untracked(),
             besoin_car: car.get_untracked(),
             classes: choisies.get_untracked(),
         };
@@ -123,6 +127,8 @@ pub fn Edition(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
                     <ChampTexte id="voy-mod-effectif" libelle="Nombre d'élèves prévu" genre="number" valeur=effectif erreur=erreur_de("voy-effectif")/>
                     <ChampTexte id="voy-mod-adultes" libelle="Nombre d'adultes prévu" genre="number" valeur=adultes erreur=erreur_de("voy-adultes")/>
                     <ChampTexte id="voy-mod-rdv" libelle="Point de rendez-vous" valeur=rdv/>
+                    <ChampTexte id="voy-mod-limite" libelle="Date limite d'inscription" genre="date" valeur=limite erreur=erreur_de("voy-limite")/>
+                    <ChampTexte id="voy-mod-paiement" libelle="Modalités de paiement" valeur=paiement aide="Échéances, moyens acceptés, à qui remettre le règlement."/>
                     <Case id="voy-mod-car" libelle="Un car est nécessaire" coche=car/>
                     <ZoneTexte id="voy-mod-objectifs" libelle="Objectifs pédagogiques" valeur=objectifs/>
                     <fieldset id="voy-mod-classes" class="voy-classes">

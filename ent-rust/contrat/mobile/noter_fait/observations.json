@@ -1,0 +1,17 @@
+{
+  "corps": [
+    {
+      "auteur_user_id": "00000000-0000-4000-8000-000000000001",
+      "categorie_id": "00000000-0000-4000-8000-000000000002",
+      "cree_le": "2027-03-08T09:00:00Z",
+      "eleve_id": "00000000-0000-4000-8000-000000000003",
+      "etat": "active",
+      "id": "00000000-0000-4000-8000-000000000004",
+      "sens": "positive",
+      "texte": "A aidé un camarade en difficulté (banc MB2)",
+      "visible_famille": true
+    }
+  ],
+  "route": "POST /discipline/observations",
+  "statut": 201
+}

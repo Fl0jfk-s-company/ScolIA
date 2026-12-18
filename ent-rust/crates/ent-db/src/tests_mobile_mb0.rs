@@ -125,24 +125,18 @@ async fn clients_web_et_mobile_passkey_inchanges() {
     assert_eq!(mobile.client, ClientSession::Mobile);
     // MB4 : la durée longue n'est accordée qu'avec une clé d'appareil inscrite (jusque-là, durée du web).
     assert!(duree_accordee(&ent, mobile.session_id).await <= Duration::hours(13));
-    let cle = ent_auth::appareil_signature::testeur::CleAppareil::nouvelle();
-    ent.mob_inscrire_appareil(crate::mobile_appareil::InscriptionAppareil {
-        etablissement_id: etab,
-        compte_id: user,
-        session_id: mobile.session_id,
-        plateforme: "ios".into(),
-        libelle: "Téléphone".into(),
-        modele_generique: None,
-        version_systeme: "19".into(),
-        version_appli: "1.0".into(),
-        cle_publique: cle.cle_canonique(),
-        cle_empreinte: cle.empreinte(),
-        cle_materielle: true,
-        cle_presence: true,
-        verrou_configure: true,
-    })
+    ent.mob_appareil_enroler(
+        etab,
+        user,
+        mobile.session_id,
+        "Téléphone",
+        "ios",
+        &format!("B{}", "A".repeat(86)),
+        true,
+        chrono::Utc::now(),
+    )
     .await
-    .expect("inscription de l'appareil");
+    .expect("enrôlement de l'appareil");
     assert!(duree_accordee(&ent, mobile.session_id).await > Duration::days(80));
     // Passkey mais client web : durée web.
     let web_pk = session_passkey(&ent, user, &email, etab, ClientSession::Web).await;
@@ -896,7 +890,9 @@ async fn migration_2220_ramene_les_sessions_mobiles_sans_passkey_et_se_rejoue_sa
     let (client, _, _, _, close) = lire(passkey_session.session_id).await;
     assert_eq!(client, "mobile");
     // MB4 : la durée de cette session est celle du web tant qu'aucun appareil n'est inscrit.
-    assert!(duree_accordee(&ent, passkey_session.session_id).await <= Duration::hours(13) && !close);
+    assert!(
+        duree_accordee(&ent, passkey_session.session_id).await <= Duration::hours(13) && !close
+    );
     // Rejeu : aucun changement.
     let avant = lire(recente.session_id).await;
     sqlx::raw_sql(sql)

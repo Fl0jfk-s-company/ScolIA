@@ -66,6 +66,7 @@ labo = ["ent-db/labo"]
 [dependencies]
 axum = { version = "0.8", features = ["macros"] }
 base64 = "0.22"
+ring = "0.17"
 chrono = { workspace = true }
 domain-eleve = { path = "../domain-eleve" }
 ent-auth = { path = "../ent-auth" }
@@ -87,7 +88,6 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 uuid = { workspace = true }
 
 [dev-dependencies]
-ent-auth = { path = "../ent-auth", features = ["test-outils"] }
 ent-oidc = { path = "../ent-oidc" }
 ent-pdf = { path = "../ent-pdf" }
 http-body-util = "0.1"
