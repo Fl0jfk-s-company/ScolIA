@@ -417,6 +417,10 @@ impl PgEnt {
         if d.etat != "en_attente_adjoint" {
             return Err(conflit());
         }
+        // Nul ne décide sa propre demande (contre-revue : séparation des rôles).
+        if d.demandeur_user_id == a.user_id {
+            return Err(EntDbError::Forbidden);
+        }
         let cours: Option<Uuid> = seance(&mut tx, e, d.seance_id).await?.cours_id;
         tx.commit().await.map_err(db)?;
         let mut modification_id = None;
