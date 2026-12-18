@@ -249,8 +249,6 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("mes-bourses") view=modules::bourses::PageBoursesFamille/>
                     <Route path=path!("bourses") view=modules::bourses::PageBoursesPersonnel/>
                     <Route path=path!("rapprochement") view=modules::rapprochement::PageRapprochement/>
-                    <Route path=path!("pilotage-paiements") view=modules::pilotage_paiements::PagePilotagePaiements/>
-                    <Route path=path!("surendettement") view=modules::surendettement::PageSurendettement/>
                     <Route path=path!("postbac") view=modules::postbac::PagePostbac/>
                     <Route path=path!("postbac/colles") view=modules::postbac::PageMesColles/>
                     <Route path=path!("bourses/fonds") view=modules::bourses::PageFondsSocial/>
@@ -368,6 +366,8 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("direction/roles/nouveau") view=modules::roles::PageNouveauRole/>
                         <Route path=path!("direction/roles/groupes") view=modules::roles::PageResponsables/>
                         <Route path=path!("direction/roles/:id") view=modules::roles::PageRole/>
+                        <Route path=path!("pilotage-paiements") view=modules::pilotage_paiements::PagePilotagePaiements/>
+                        <Route path=path!("surendettement") view=modules::surendettement::PageSurendettement/>
                     </ParentRoute>
                 </ParentRoute>
             </Routes>
