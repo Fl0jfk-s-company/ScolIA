@@ -16,8 +16,9 @@
 //! rien changer. Pour une session liée :
 //! - **écriture** (`POST`, `PUT`, `PATCH`, `DELETE`) : `X-ScolIA-Signature` valide **et** `Idempotency-Key` exigés, sinon
 //!   `403 appareil.non_lie` (ou `400 idempotence.requise`) : un jeton copié sans la clé n'écrit jamais ;
-//!   - **lecture** : signature valide, ou à défaut une requête signée de la même session il y a moins de 15 minutes (R-MO5) ;
-//!   - un appareil révoqué ou d'une autre personne n'écrit ni ne lit.
+//! - **lecture** : signature valide, ou à défaut une requête signée de la même session il y a moins de 15 minutes (R-MO5) ;
+//! - un appareil révoqué ou d'une autre personne n'écrit ni ne lit.
+//!
 //! Le geste ★ se déclare par l'extracteur [`PresenceTitulaire`] : `403 presence.requise` quand la session est liée et que la
 //! requête signée n'atteste pas la présence (`p=1`, signé donc non modifiable en route). Une session sans appareil (web)
 //! n'est pas concernée : le web a ses propres confirmations. La durée mobile (90 jours glissants) n'est accordée qu'à
