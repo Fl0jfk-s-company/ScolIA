@@ -1,5 +1,7 @@
 # Registre des numéros de migration
 
+> **Gelé depuis le 2026-12-18** : les nouvelles notes de lot vont dans `docs/socles/migrations/<première migration>.md` (voir le README de ce répertoire) ; le tableau `MIGRATIONS` et `MIGRATION_TAG` sont générés par `ent-db-noyau/build.rs`. Ne plus ajouter de section ici.
+
 Chaque session qui écrit des migrations reçoit une plage réservée ici, pour éviter les collisions entre branches (cf. `03_INSCRIPTIONS.md` §2.2 point 22). `MIGRATION_TAG` vaut toujours la plus haute migration présente (255 après le lot 7, car 250–259 sont plus hautes que les plages 170–219 ; la liste de `migrate.rs` reste en ordre croissant).
 
 | Plage | Attribution | Branche | État (2026-11-06) |
@@ -828,22 +830,6 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 **2446** `competences_c3_syntheses` (socle 22, lot C3a : synthèses de période et historique des valeurs remplacées, suppression refusée, RLS). Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé. 2 tables d'établissement avec RLS (+2 au compteur du test RLS).
 
-## Mise à jour du 2026-12-05 (socle 16, lot M7a « mots du carnet et prise de connaissance signée », branche `claude/project-thread-whio6w`)
-
-**496** `msg_m7_mots_carnet` prise dans la plage 482–499 (482–495 versées et inchangées, règle 25 ; 497 reste libre pour M7b). **Fin de tableau** dans `migrate.rs` (règle 38). Contenu : `ent_msg_mot` (type, catégorie d'observation, signature demandée, « les deux », « aux responsables seulement ») et `ent_msg_mot_signature` (ajout seul : version et empreinte du texte signé), un déclencheur qui fige le corps d'un mot signé. **+2 tables** : compte RLS de `tests_rls.rs` +2, deux entrées au registre des données, deux tables ajoutées à la garde de lecture de la messagerie. `MIGRATION_TAG` **inchangé**. Aucun JSON, tableau ni BYTEA (D-036).
-
-## Mise à jour du 2026-12-05 (socle 16, lots M7b et M8a, branche `claude/project-thread-whio6w`)
-
-**497** `msg_m7b_mot_famille` (482–496 versées et inchangées ; colonne `ent_msg_mot.objet`, deux CHECK, aucune table). **4612** `msg_m8a_eleves` : 482–499 sont épuisées (498–499 restent à M17), le lot prend la réserve **4612–4689** du §27.2 ; colonne `ent_msg_participant.muet`. Les deux sont en fin de tableau (règle 38). `MIGRATION_TAG` **inchangé** (6434). Aucune table nouvelle depuis 496 : compteurs RLS et registre inchangés.
-
-## 4614 — Socle 16, lot M11a (conservation)
-`ent_msg_purge_lot` et `ent_msg_purge_lot_fil` : lots d'élimination (états `propose`, `vise`, `annule`), RLS par établissement, visa du service d'archives obligatoire pour l'état `vise`. Réserve 4612–4689, fin de tableau (règle 38), `MIGRATION_TAG` inchangé. Compteur RLS : +2.
-
-## 4615 — Socle 16, lot M10b (gel)
-`ent_msg_gel` : gels de fils (un gel vivant par fil, état d'avant gardé, motifs en codes, levée motivée), RLS par établissement. Réserve 4612–4689, fin de tableau (règle 38), `MIGRATION_TAG` inchangé. Compteur RLS : +1.
-
-## 4616 — Socle 16, lot M10c (signalements)
-`ent_msg_signalement` : signalements d'un fil ou d'un message (motif en code, état ouvert ou traité, décision), sans copie de contenu, RLS par établissement. Réserve 4612–4689, fin de tableau (règle 38), `MIGRATION_TAG` inchangé. Compteur RLS : +1.
 ### Socle 45, lots BIB0–BIB1 (2026-12-05)
 **2900** `cdi_catalogue` (paramètres du module, autorités, sujets, séries, notices, liens auteur et sujet ; un ISBN ne décrit qu'une notice active ; une notice ne se supprime pas, déclencheur), **2901** `cdi_exemplaires` (localisations, compteur de codes-barres par établissement, `ent_exemplaire` : moteur commun au CDI, aux manuels et au matériel du socle 44 ; faits d'exemplaire en ajout seul ; identité figée, suppression refusée, exemplaire retiré gelé par déclencheur ; RLS). Plage 2900–2919 du socle 45 ; 2902 à 2912 restent réservées (lots BIB2 à BIB13), 2919 au retrait. Fin de tableau (règle 38), numéros sous 6434 : `MIGRATION_TAG` inchangé. Les fonctions portent leur `search_path`. Compteurs (règle 28) : tables avec RLS **+11** (`tests_rls.rs`), registre des données **+11**, `Action::TOUTES` **+4** (`cdi.lire`, `cdi.parametrer`, `cdi.cataloguer`, `cdi.exemplaires`), liste de `migrate.rs` **+2**, inventaire de séparation (routes) **+1**.
 
