@@ -1,5 +1,7 @@
 # Registre des numéros de migration
 
+> **Gelé depuis le 2026-12-18** : les nouvelles notes de lot vont dans `docs/socles/migrations/<première migration>.md` (voir le README de ce répertoire) ; le tableau `MIGRATIONS` et `MIGRATION_TAG` sont générés par `ent-db-noyau/build.rs`. Ne plus ajouter de section ici.
+
 Chaque session qui écrit des migrations reçoit une plage réservée ici, pour éviter les collisions entre branches (cf. `03_INSCRIPTIONS.md` §2.2 point 22). `MIGRATION_TAG` vaut toujours la plus haute migration présente (255 après le lot 7, car 250–259 sont plus hautes que les plages 170–219 ; la liste de `migrate.rs` reste en ordre croissant).
 
 | Plage | Attribution | Branche | État (2026-11-06) |
@@ -828,8 +830,6 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 **2446** `competences_c3_syntheses` (socle 22, lot C3a : synthèses de période et historique des valeurs remplacées, suppression refusée, RLS). Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé. 2 tables d'établissement avec RLS (+2 au compteur du test RLS).
 
-### Socle 28, lot MS1a (2026-12-05)
-Plage imposée **2560–2579** ; **2561 revérifiée libre sur toutes les branches distantes** (`git ls-tree` de chaque `origin/*` : seules 2560 et 2564 à 2567 existent). Consommée : **2561** `ms1_plateforme` (`plt_operateur` (clé étrangère vers `ent_user`), `plt_etablissement_contrat` avec déclencheur de garde — jamais supprimé, établissement figé, un contrat terminé ne se rouvre pas —, `plt_etablissement_organisme`, index unique de l'UAI sur `ent_etablissement_profil` posé seulement sans doublon existant). Fin de tableau (règle 38), numéro sous 6434 : `MIGRATION_TAG` inchangé. Tables de plateforme : pas de RLS d'établissement (registre des données +3, portée technique). 2562 à 2563 et 2568 à 2577 restent réservées. Aucune colonne JSON ni tableau ; la fonction de garde porte son `search_path`. Détail : `28_MS1A_LIVRAISON.md`.
 ### Socle 45, lots BIB0–BIB1 (2026-12-05)
 **2900** `cdi_catalogue` (paramètres du module, autorités, sujets, séries, notices, liens auteur et sujet ; un ISBN ne décrit qu'une notice active ; une notice ne se supprime pas, déclencheur), **2901** `cdi_exemplaires` (localisations, compteur de codes-barres par établissement, `ent_exemplaire` : moteur commun au CDI, aux manuels et au matériel du socle 44 ; faits d'exemplaire en ajout seul ; identité figée, suppression refusée, exemplaire retiré gelé par déclencheur ; RLS). Plage 2900–2919 du socle 45 ; 2902 à 2912 restent réservées (lots BIB2 à BIB13), 2919 au retrait. Fin de tableau (règle 38), numéros sous 6434 : `MIGRATION_TAG` inchangé. Les fonctions portent leur `search_path`. Compteurs (règle 28) : tables avec RLS **+11** (`tests_rls.rs`), registre des données **+11**, `Action::TOUTES` **+4** (`cdi.lire`, `cdi.parametrer`, `cdi.cataloguer`, `cdi.exemplaires`), liste de `migrate.rs` **+2**, inventaire de séparation (routes) **+1**.
 
