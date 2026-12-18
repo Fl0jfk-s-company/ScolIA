@@ -110,6 +110,7 @@ mod appel_hors_ligne;
 mod dispenses_presence;
 mod dossier_annuel;
 pub mod internat;
+pub mod pilotage;
 pub mod internat_exercices;
 pub mod internat_famille;
 pub mod internat_groupes;

@@ -539,3 +539,96 @@ async fn total_sans_soustraction_cellules_perimees_et_file_non_bloquee() {
         "rien à compter : sorti de la file"
     );
 }
+
+#[tokio::test]
+async fn port_assiduite_mois_arrete_depp_et_seuil() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let dir = cast.direction.user_id;
+    donner(&ent, etab, dir, &["pilotage.lire", "pilotage.parametrer"]).await;
+    let jour = domain_eleve::horloge::jour_paris();
+    let (annee,): (Uuid,) = sqlx::query_as("SELECT ent_assurer_annee($1, $2)")
+        .bind(etab)
+        .bind(jour)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    let (a_debut,): (NaiveDate,) =
+        sqlx::query_as("SELECT date_debut FROM ent_annee_scolaire WHERE id = $1")
+            .bind(annee)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
+    let mois = NaiveDate::from_ymd_opt(a_debut.year(), a_debut.month(), 1).unwrap();
+    let fin = NaiveDate::from_ymd_opt(
+        if mois.month() == 12 {
+            mois.year() + 1
+        } else {
+            mois.year()
+        },
+        if mois.month() == 12 {
+            1
+        } else {
+            mois.month() + 1
+        },
+        1,
+    )
+    .unwrap()
+    .pred_opt()
+    .unwrap();
+    let periode = Uuid::new_v4();
+    sqlx::query("INSERT INTO pil_periode (id, etablissement_id, annee_id, nature, debut, fin) VALUES ($1,$2,$3,'mois',$4,$5)")
+        .bind(periode).bind(etab).bind(annee).bind(mois).bind(fin).execute(ent.pool_verif()).await.unwrap();
+
+    // Un niveau de douze élèves : dix ont atteint le seuil (cinq demi-journées non justifiées, seuil 4), deux presque pas.
+    let niv = niveau(&ent, etab, "Troisième test").await;
+    let naissance = NaiveDate::from_ymd_opt(jour.year() - 14, 3, 14).unwrap();
+    let mut eleves = Vec::new();
+    for _ in 0..12 {
+        eleves.push(eleve(&ent, etab, dir, annee, niv, naissance, a_debut, false).await);
+    }
+    // Mois non arrêté : rien à compter.
+    assert!(ent
+        .pilotage_calculer_systeme(etab, "assiduite.taux_absenteisme_depp", periode, "demande")
+        .await
+        .is_err());
+    sqlx::query(
+        "INSERT INTO ent_asd_mois_cloture (etablissement_id, mois, eleves) VALUES ($1,$2,12)",
+    )
+    .bind(etab)
+    .bind(mois)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    for (i, e) in eleves.iter().enumerate() {
+        let nj = if i < 10 { 5 } else { 1 };
+        sqlx::query("INSERT INTO ent_asd_mois_arrete (etablissement_id, eleve_id, mois, demi_journees, non_justifiees, regle_valide_du, seuil_signalement) VALUES ($1,$2,$3,$4,$4,$5,4)")
+            .bind(etab).bind(e).bind(mois).bind(nj).bind(a_debut).execute(ent.pool_verif()).await.unwrap();
+    }
+    // Taux DEPP : dix élèves au seuil mais seulement deux hors seuil dans le niveau (complément < 10) : rien n'est rendu, ni niveau ni total.
+    assert!(ent
+        .pilotage_calculer_systeme(etab, "assiduite.taux_absenteisme_depp", periode, "demande")
+        .await
+        .is_err());
+    ent.pilotage_calculer_systeme(etab, "assiduite.eleves_seuil_r131_7", periode, "demande")
+        .await
+        .unwrap();
+    let v = ent
+        .pilotage_valeur(
+            etab,
+            dir,
+            "direction",
+            "assiduite.eleves_seuil_r131_7",
+            periode,
+        )
+        .await
+        .unwrap();
+    let total = v.iter().find(|x| x.modalite_1.is_none()).unwrap();
+    assert_eq!(
+        (total.diffusion, total.numerateur),
+        (Diffusion::Publiable, Some(10.0)),
+        "dix élèves : au seuil S1"
+    );
+}

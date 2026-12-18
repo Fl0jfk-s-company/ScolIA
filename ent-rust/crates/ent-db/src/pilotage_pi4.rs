@@ -31,6 +31,9 @@ pub const INDICATEURS_PI4: &[(&str, &[&str])] = &[
     ("effectifs.nouveaux", &["annee"]),
     ("effectifs.redoublants", &["annee"]),
     ("structure.divisions", &["annee"]),
+    // Mois arrêté (socle 12) : le mois civil précédent, une fois arrêté.
+    ("assiduite.taux_absenteisme_depp", &["mois_prec"]),
+    ("assiduite.eleves_seuil_r131_7", &["mois_prec"]),
 ];
 
 /// L'indicateur est-il calculé par un port de ce lot ?
@@ -67,7 +70,7 @@ pub fn periode_n1(
     }
 }
 
-fn dernier_jour_du_mois(d: NaiveDate) -> NaiveDate {
+pub(crate) fn dernier_jour_du_mois(d: NaiveDate) -> NaiveDate {
     let (y, m) = if d.month() == 12 {
         (d.year() + 1, 1)
     } else {
@@ -95,35 +98,39 @@ fn arrondi_dixieme(x: f64) -> f64 {
 
 /// Résultat brut d'un port : un niveau (ou l'établissement entier), une valeur, un effectif de base.
 #[derive(Debug, Clone, PartialEq)]
-struct Brute {
-    niveau: Option<NiveauSource>,
-    numerateur: f64,
-    effectif_base: i64,
+pub(crate) struct Brute {
+    pub(crate) niveau: Option<NiveauSource>,
+    pub(crate) numerateur: f64,
+    pub(crate) effectif_base: i64,
+    /// Dénominateur d'un taux (`None` pour un effectif ou une moyenne).
+    pub(crate) denominateur: Option<f64>,
+    /// Effectif complémentaire (population moins comptés) quand le complément est un risque de divulgation.
+    pub(crate) complement: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-struct NiveauSource {
-    id: Uuid,
-    libelle: String,
-    ordre: i16,
+pub(crate) struct NiveauSource {
+    pub(crate) id: Uuid,
+    pub(crate) libelle: String,
+    pub(crate) ordre: i16,
 }
 
-struct PeriodeCalcul {
-    annee: Uuid,
-    nature: String,
-    debut: NaiveDate,
+pub(crate) struct PeriodeCalcul {
+    pub(crate) annee: Uuid,
+    pub(crate) nature: String,
+    pub(crate) debut: NaiveDate,
     /// Fin **comptée** : jamais au-delà d'aujourd'hui (une période en cours n'affiche pas une projection comme un fait).
-    fin: NaiveDate,
+    pub(crate) fin: NaiveDate,
     /// Fin de la période telle qu'ouverte.
-    fin_periode: NaiveDate,
-    jour: NaiveDate,
+    pub(crate) fin_periode: NaiveDate,
+    pub(crate) jour: NaiveDate,
 }
 
 /// Inscription valide à la date `$jour` (colonnes de `i`) : confirmée, en cours ou terminée, bornes de dates respectées.
 const INSCRIPTION_A_LA_DATE: &str = "i.etat IN ('confirmee','en_cours','terminee') \
      AND (i.date_debut IS NULL OR i.date_debut <= {JOUR}) AND (i.date_fin IS NULL OR i.date_fin >= {JOUR})";
 
-fn inscription_a(jour: &str) -> String {
+pub(crate) fn inscription_a(jour: &str) -> String {
     INSCRIPTION_A_LA_DATE.replace("{JOUR}", jour)
 }
 
@@ -185,6 +192,8 @@ impl PgEnt {
                     niveau: None,
                     numerateur: total as f64,
                     effectif_base: total,
+                    denominateur: None,
+                    complement: None,
                 });
                 if !jour_seul {
                     let l: Vec<(Uuid, String, i16, i64)> = sqlx::query_as(&format!(
@@ -207,6 +216,8 @@ impl PgEnt {
                             niveau: Some(NiveauSource { id, libelle, ordre }),
                             numerateur: n as f64,
                             effectif_base: n,
+                            denominateur: None,
+                            complement: None,
                         });
                     }
                 }
@@ -234,6 +245,8 @@ impl PgEnt {
                         niveau: None,
                         numerateur: arrondi_dixieme(eleves_jours as f64 / jours as f64),
                         effectif_base: base,
+                        denominateur: None,
+                        complement: None,
                     });
                     let l: Vec<(Uuid, String, i16, i64, i64)> = sqlx::query_as(&format!(
                         "{} SELECT n.id, n.libelle, n.ordre, count(DISTINCT (j.d, s.eleve_id)), count(DISTINCT s.eleve_id) FROM j \
@@ -257,6 +270,8 @@ impl PgEnt {
                             niveau: Some(NiveauSource { id, libelle, ordre }),
                             numerateur: arrondi_dixieme(ej as f64 / jours as f64),
                             effectif_base: b,
+                            denominateur: None,
+                            complement: None,
                         });
                     }
                 }
@@ -281,6 +296,8 @@ impl PgEnt {
                     niveau: None,
                     numerateur: total as f64,
                     effectif_base: total,
+                    denominateur: None,
+                    complement: None,
                 });
                 let l: Vec<(Uuid, String, i16, i64)> = sqlx::query_as(&format!(
                     "SELECT n.id, n.libelle, n.ordre, count(DISTINCT s.eleve_id) FROM ent_eleve_scolarisation s \
@@ -303,6 +320,8 @@ impl PgEnt {
                         niveau: Some(NiveauSource { id, libelle, ordre }),
                         numerateur: n as f64,
                         effectif_base: n,
+                        denominateur: None,
+                        complement: None,
                     });
                 }
             }
@@ -330,6 +349,8 @@ impl PgEnt {
                     niveau: None,
                     numerateur: total as f64,
                     effectif_base: total,
+                    denominateur: None,
+                    complement: None,
                 });
                 let l: Vec<(Uuid, String, i16, i64)> = sqlx::query_as(&format!(
                     "SELECT n.id, n.libelle, n.ordre, count(DISTINCT s.eleve_id) FROM ent_eleve_scolarisation s \
@@ -352,6 +373,8 @@ impl PgEnt {
                         niveau: Some(NiveauSource { id, libelle, ordre }),
                         numerateur: n as f64,
                         effectif_base: n,
+                        denominateur: None,
+                        complement: None,
                     });
                 }
             }
@@ -371,6 +394,8 @@ impl PgEnt {
                     niveau: None,
                     numerateur: total as f64,
                     effectif_base: total,
+                    denominateur: None,
+                    complement: None,
                 });
                 let l: Vec<(Uuid, String, i16, i64)> = sqlx::query_as(&format!(
                     "SELECT n.id, n.libelle, n.ordre, count(DISTINCT i.eleve_id) FROM ent_eleve_inscription i \
@@ -388,6 +413,8 @@ impl PgEnt {
                         niveau: Some(NiveauSource { id, libelle, ordre }),
                         numerateur: n as f64,
                         effectif_base: n,
+                        denominateur: None,
+                        complement: None,
                     });
                 }
             }
@@ -416,6 +443,8 @@ impl PgEnt {
                             niveau: Some(NiveauSource { id, libelle, ordre }),
                             numerateur: arrondi_dixieme(eleves as f64 / divisions as f64),
                             effectif_base: eleves,
+                            denominateur: None,
+                            complement: None,
                         });
                     }
                 }
@@ -474,7 +503,11 @@ impl PgEnt {
             return Err(refus("aucun port de ce lot ne calcule cet indicateur"));
         }
         let p = self.pilotage_periode_lire(etab, periode).await?;
-        let brutes = self.pilotage_port_effectifs(etab, code, &p).await?;
+        let brutes = if code.starts_with("assiduite.") {
+            self.pilotage_port_assiduite(etab, code, &p).await?
+        } else {
+            self.pilotage_port_effectifs(etab, code, &p).await?
+        };
         if brutes.is_empty() {
             return Ok(None);
         }
@@ -490,9 +523,9 @@ impl PgEnt {
                     modalite_1: m,
                     modalite_2: None,
                     numerateur: b.numerateur,
-                    denominateur: None,
+                    denominateur: b.denominateur,
                     effectif_base: b.effectif_base,
-                    effectif_complement: None,
+                    effectif_complement: b.complement,
                     incomplet: false,
                     fiabilite_pct: None,
                 });
@@ -599,9 +632,21 @@ impl PgEnt {
             NaiveDate::from_ymd_opt(jour.year(), jour.month(), 1).expect("mois valide");
         let mois_fin = dernier_jour_du_mois(mois_debut);
         let mut ecrits = 0;
-        for nature in ["jour", "mois", "annee"] {
-            let (debut, fin) = match nature {
+        let precedent = mois_debut - Duration::days(1);
+        let mois_prec_debut =
+            NaiveDate::from_ymd_opt(precedent.year(), precedent.month(), 1).expect("mois valide");
+        for nature_nuit in ["jour", "mois", "mois_prec", "annee"] {
+            let nature = if nature_nuit == "mois_prec" {
+                "mois"
+            } else {
+                nature_nuit
+            };
+            if nature_nuit == "mois_prec" && precedent < a_debut {
+                continue;
+            }
+            let (debut, fin) = match nature_nuit {
                 "jour" => (jour, jour),
+                "mois_prec" => (mois_prec_debut, precedent),
                 // Mois civil entier, comme à l'ouverture par la route (jamais rogné) : même période, donc même N-1.
                 "mois" => (mois_debut, mois_fin),
                 _ => (a_debut, a_fin),
@@ -610,7 +655,7 @@ impl PgEnt {
                 .pilotage_periode_systeme(etab, annee_id, nature, debut, fin)
                 .await?;
             for (code, natures) in INDICATEURS_PI4 {
-                if !natures.contains(&nature) {
+                if !natures.contains(&nature_nuit) {
                     continue;
                 }
                 if self
