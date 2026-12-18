@@ -218,6 +218,8 @@ impl Cadre {
             point_rendez_vous: Some("Parvis".into()),
             consignes_transport: None,
             places_encadrant_a_pourvoir: 0,
+            inscription_limite: None,
+            paiement_modalites: None,
         }
     }
 
@@ -1140,6 +1142,80 @@ async fn famille_ne_voit_que_son_enfant() {
         .await
         .unwrap();
     assert!(c.ent.voyages_famille(&parent).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn famille_detail_limite_au_lien_parent_enfant() {
+    let Some(c) = Cadre::nouveau().await else {
+        return;
+    };
+    let s = c.creer("Sortie au musée", "sans_nuitee").await;
+    c.jusqu_a_ouverte(s.id).await;
+    c.ent
+        .voyage_participants_ajouter(&c.a(c.prof, Role::Prof), s.id, vec![c.eleves[0]])
+        .await
+        .unwrap();
+    let parent = c.a(c.parent, Role::Parent);
+    // Le parent de l'enfant inscrit lit le détail famille (titre, dates, documents demandés).
+    let d = c.ent.voyage_famille_detail(&parent, s.id).await.unwrap();
+    assert_eq!(d.titre, "Sortie au musée");
+    assert_eq!(d.sortie_id, s.id);
+    // Un autre compte (le professeur n'a aucun lien parent-enfant) ne reçoit rien : « introuvable ».
+    let e = c
+        .ent
+        .voyage_famille_detail(&c.a(c.prof, Role::Prof), s.id)
+        .await
+        .unwrap_err();
+    assert!(est_introuvable(&e), "{e:?}");
+    // Un brouillon, même avec un participant, reste invisible d'une famille.
+    let b = c.creer("Futur projet", "sans_nuitee").await;
+    c.ent
+        .voyage_participants_ajouter(&c.a(c.prof, Role::Prof), b.id, vec![c.eleves[0]])
+        .await
+        .unwrap();
+    let e = c.ent.voyage_famille_detail(&parent, b.id).await.unwrap_err();
+    assert!(est_introuvable(&e), "{e:?}");
+    // Identifiant inconnu : même réponse.
+    let e = c
+        .ent
+        .voyage_famille_detail(&parent, Uuid::new_v4())
+        .await
+        .unwrap_err();
+    assert!(est_introuvable(&e), "{e:?}");
+}
+
+#[tokio::test]
+async fn limite_d_inscription_et_modalites_de_paiement() {
+    let Some(c) = Cadre::nouveau().await else {
+        return;
+    };
+    let prof = c.a(c.prof, Role::Prof);
+    let mut sa = c.saisie("Sortie payante", "sans_nuitee");
+    sa.inscription_limite = Some(c.jour - Duration::days(3));
+    sa.paiement_modalites = Some("Trois chèques à l'ordre de l'association".into());
+    let s = c.ent.voyage_creer(&prof, sa.clone()).await.unwrap();
+    assert_eq!(s.inscription_limite, sa.inscription_limite);
+    assert_eq!(
+        s.paiement_modalites.as_deref(),
+        Some("Trois chèques à l'ordre de l'association")
+    );
+    // Une limite après la sortie est refusée.
+    let mut tard = sa.clone();
+    tard.inscription_limite = Some(c.jour + Duration::days(1));
+    assert!(c.ent.voyage_creer(&prof, tard).await.is_err());
+    // La famille de l'enfant inscrit les lit dans le détail.
+    c.jusqu_a_ouverte(s.id).await;
+    c.ent
+        .voyage_participants_ajouter(&prof, s.id, vec![c.eleves[0]])
+        .await
+        .unwrap();
+    let d = c
+        .ent
+        .voyage_famille_detail(&c.a(c.parent, Role::Parent), s.id)
+        .await
+        .unwrap();
+    assert_eq!(d.inscription_limite, sa.inscription_limite);
+    assert_eq!(d.paiement_modalites, sa.paiement_modalites);
 }
 
 // ─────────────────────────── Participants et encadrants ───────────────────────────

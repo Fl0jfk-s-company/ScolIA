@@ -92,3 +92,158 @@ impl ApiClient {
         Ok(())
     }
 }
+
+impl ApiClient {
+    /// `POST /discipline/procedures/{id}/pieces`.
+    pub async fn discipline_emettre_piece(
+        &self,
+        id: Uuid,
+        b: &EmettrePieceBody,
+    ) -> Result<PieceEmiseDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/discipline/procedures/{id}/pieces"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    /// `POST /discipline/procedures/{id}/defense`.
+    pub async fn discipline_enregistrer_defense(
+        &self,
+        id: Uuid,
+        b: &DefenseBody,
+    ) -> Result<DefenseDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/discipline/procedures/{id}/defense"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    /// `POST /discipline/procedures/{id}/mesures`.
+    pub async fn discipline_prononcer_mesure(
+        &self,
+        id: Uuid,
+        b: &MesureBody,
+    ) -> Result<MesureConservatoireDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/discipline/procedures/{id}/mesures"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    /// `POST /discipline/mesures/{id}/lever`.
+    pub async fn discipline_lever_mesure(
+        &self,
+        id: Uuid,
+        b: &LeverMesureBody,
+    ) -> Result<MesureConservatoireDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/discipline/mesures/{id}/lever"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    /// `POST /discipline/procedures/{id}/decision`.
+    pub async fn discipline_decider(
+        &self,
+        id: Uuid,
+        b: &DecisionBody,
+    ) -> Result<SanctionPrononceeDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/discipline/procedures/{id}/decision"),
+            corps(b)?,
+        )
+        .await
+    }
+}
+
+impl ApiClient {
+    /// `GET /discipline/exemplaires/a-suivre` : exemplaires dont la preuve de remise manque.
+    pub async fn discipline_exemplaires_a_suivre(&self) -> Result<Vec<ExemplaireDto>, ApiError> {
+        self.appel(Methode::Get, "/discipline/exemplaires/a-suivre", None)
+            .await
+    }
+
+    /// `POST /discipline/exemplaires/{id}/remise`.
+    pub async fn discipline_enregistrer_remise(
+        &self,
+        id: Uuid,
+        b: &RemiseBody,
+    ) -> Result<ExemplaireDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/discipline/exemplaires/{id}/remise"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    /// `GET /discipline/saisines`.
+    pub async fn discipline_saisines(&self) -> Result<Vec<DemandeSaisineDto>, ApiError> {
+        self.appel(Methode::Get, "/discipline/saisines", None).await
+    }
+
+    /// `POST /discipline/saisines/{id}/repondre`.
+    pub async fn discipline_repondre_saisine(
+        &self,
+        id: Uuid,
+        b: &ReponseSaisineBody,
+    ) -> Result<DemandeSaisineDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/discipline/saisines/{id}/repondre"),
+            corps(b)?,
+        )
+        .await
+    }
+}
+
+impl ApiClient {
+    /// `GET /eleves/{id}/discipline/procedures-famille`.
+    pub async fn discipline_procedures_famille(
+        &self,
+        eleve: Uuid,
+    ) -> Result<Vec<ProcedureFamilleDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/eleves/{eleve}/discipline/procedures-famille"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /discipline/procedures/{id}/famille/ouvrir` : ouvrir les pièces (confirmation par clé d'accès).
+    pub async fn discipline_ouvrir_pieces(
+        &self,
+        id: Uuid,
+    ) -> Result<ProcedureFamilleDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/discipline/procedures/{id}/famille/ouvrir"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /discipline/procedures/{id}/observations`.
+    pub async fn discipline_deposer_observations(
+        &self,
+        id: Uuid,
+        b: &ObservationsBody,
+    ) -> Result<DefenseDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/discipline/procedures/{id}/observations"),
+            corps(b)?,
+        )
+        .await
+    }
+}
