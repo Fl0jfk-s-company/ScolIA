@@ -266,7 +266,6 @@ mod tests_competences_suivi_parite;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r1;
 #[cfg(all(test, feature = "labo"))]
-mod tests_restauration_r2;
 mod tests_cdi_bib1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_cdi_bib2;
@@ -274,6 +273,8 @@ mod tests_cdi_bib2;
 mod tests_cdi_bib3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_cdi_bib4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_restauration_r2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r5;
 #[cfg(all(test, feature = "labo"))]

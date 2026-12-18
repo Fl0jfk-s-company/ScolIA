@@ -41,10 +41,10 @@ mod notes;
 mod bulletin_pdf;
 pub mod bulletin_trame;
 mod pdf_commun;
+mod repas_badge;
 mod periode;
 mod repas;
 mod repas_r0;
-mod repas_badge;
 mod cdi;
 mod repas_droit;
 mod repas_menus;
@@ -329,13 +329,14 @@ pub use repas::{
     JoursMasque, PassageRepas, PassageSource, PoserDispenseRepas, PoserGrilleRepas, RepasActivite,
     RepasActiviteKind, VolumeRepasJour,
 };
-pub use repas_badge::{
-    code_badge_depuis_octets, fin_affichee_badge, normaliser_code_badge, CauseFinBadge, LONGUEUR_CODE_BADGE,
 pub use cdi::{
     code_barres_depuis_numero, code_barres_saisi_admis, code_barres_valide, isbn13_depuis, issn_depuis, normaliser_texte,
     normaliser_titre, refus_transition_statut, Adaptation, DevenirRetrait, DomaineExemplaire, EtatExemplaire,
     ModeAcquisition, NatureNotice, NiveauLecture, RoleAuteur, StatutExemplaire,
     duree_nature_par_defaut, echeance as echeance_pret, refus_pret, regle_par_defaut, CategorieEmprunteur,
+};
+pub use repas_badge::{
+    code_badge_depuis_octets, fin_affichee_badge, normaliser_code_badge, CauseFinBadge, LONGUEUR_CODE_BADGE,
 };
 pub use repas_menus::{
     a_un_choix_vegetarien, controler_publication, semaine_a_un_choix_vegetarien, ControlePublication,
