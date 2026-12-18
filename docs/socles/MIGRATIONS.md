@@ -1,5 +1,7 @@
 # Registre des numéros de migration
 
+> **Gelé depuis le 2026-12-18** : les nouvelles notes de lot vont dans `docs/socles/migrations/<première migration>.md` (voir le README de ce répertoire) ; le tableau `MIGRATIONS` et `MIGRATION_TAG` sont générés par `ent-db-noyau/build.rs`. Ne plus ajouter de section ici.
+
 Chaque session qui écrit des migrations reçoit une plage réservée ici, pour éviter les collisions entre branches (cf. `03_INSCRIPTIONS.md` §2.2 point 22). `MIGRATION_TAG` vaut toujours la plus haute migration présente (255 après le lot 7, car 250–259 sont plus hautes que les plages 170–219 ; la liste de `migrate.rs` reste en ordre croissant).
 
 | Plage | Attribution | Branche | État (2026-11-06) |
@@ -966,20 +968,6 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 ### Socle 26, lots B6, B7, B7b et B9 (2026-12-12)
 **2521** `bourses_b6_aides_locales_quotient` (tables `brs_aide_dispositif`, `brs_aide_attribution`, `brs_quotient` : dispositifs locaux avec plafond par élève et budget tenus par la base, règlement publié une seule fois, quotient familial en ajout seul) et **2522** `bourses_b7_primes_recours` (tables `brs_prime`, `brs_recours` ; l'index d'unicité du dossier actif cesse de compter les dossiers refusés, le service continue d'interdire un second dossier sans recours accepté ; cumul bourse et primes sous 4 000 € tenu par la base). Plage 2520–2539 du socle 26 ; ajoutées **à la fin** de `migrate.rs` (règle 38), `MIGRATION_TAG` inchangé. Compteurs (règle 28) : registre des données **+5**, `TABLES_ELEVE` **+4** (`brs_aide_attribution`, `brs_prime`, `brs_quotient`, `brs_recours`), `Action::TOUTES` inchangé (droit `bourses.gerer`), sources de routes inchangées (routes dans `bourses_b0.rs` d'ent-api).
 
-### Socle 25, lot P1a (2026-12-04)
-**5500** `paiements_p1a_caisses` (plage 5500–5599 du socle 25, règle « 3000 + 100 × socle ») : caisses, sessions, mouvements en ajout seul, comptages par coupures (4 tables avec RLS, aucun JSON, aucun `CASCADE`), gardes SQL (une seule transition de session, ajout seul, contre-passation cohérente) et index d'appui `(etablissement_id, id)` sur `ent_fin_reglement`. Fin de tableau (règle 38) ; ses fonctions portent leur `search_path`. Numéro sous 6434 : `MIGRATION_TAG` inchangé.
-
-**5501** `paiements_p1b_enveloppes` (socle 25, lot P1b) : une table avec RLS, `ent_fin_enveloppe` (enveloppes de l'accueil : à remettre, réceptionnée avec montant compté et écart motivé, annulée ; numéro de reçu unique par établissement ; une seule transition, pas de suppression). Fin de tableau (règle 38) ; sa fonction porte son `search_path` ; `MIGRATION_TAG` inchangé. Aucune colonne JSON.
-
-**5502** `paiements_p1c_remises` (socle 25, lot P1c) : deux tables avec RLS, `ent_fin_remise` (bordereau : numéro unique par établissement, nombre, total) et `ent_fin_remise_ligne` (un chèque, remis une seule fois) ; ajout seul, seul un règlement en chèque du même montant se remet, cohérence bordereau/lignes vérifiée à la validation (contrainte différée). Fin de tableau (règle 38) ; fonctions à `search_path` fixé ; `MIGRATION_TAG` inchangé. Aucune colonne JSON.
-
-
-**5503** `paiements_p1d_reglements` (socle 25, lot P1d) : trois tables avec RLS, `ent_fin_recu` (reçus, quittances et pièces d'annulation numérotés, scellés par une empreinte SHA-256), `ent_fin_recu_ligne` (leurs lignes) et `ent_fin_reglement_annulation` (une annulation motivée par règlement) ; ajout seul ; `ent_fac_encaissement` gagne `contre_passe_id` et accepte une ligne négative qui reprend à l'opposé un encaissement (déclencheur de cohérence). Fin de tableau (règle 38) ; fonctions à `search_path` fixé ; `MIGRATION_TAG` inchangé. Aucune colonne JSON.
-
-**5512** `paiements_p9_porte_monnaie` (socle 25, lot P9) : trois tables avec RLS, `ent_fin_porte_monnaie` (un par élève et par catégorie, solde jamais stocké), `ent_fin_porte_monnaie_mouvement` (recharge, débit au passage, contre-passation ; ajout seul ; un débit par passage) et `ent_fin_porte_monnaie_tarif` ; le plancher n'est qu'un seuil d'alerte (R-F20). Fin de tableau (règle 38) ; fonction à `search_path` fixé ; `MIGRATION_TAG` inchangé. Aucune colonne JSON.
-
-**5513** `paiements_p10_attestations` (socle 25, lot P10) : deux tables avec RLS, `ent_fin_attestation` (numérotée, scellée par empreinte SHA-256, ajout seul) et `ent_fin_attestation_ligne` (montants seulement). Fin de tableau (règle 38) ; `MIGRATION_TAG` inchangé. Aucune colonne JSON.
-**5514** `paiements_p13_surendettement` (socle 25, lot P13) : table `ent_pay_surendettement` avec RLS (état de créance figé à la recevabilité, une seule procédure en cours par foyer, garde-fou sur les transitions), et `ent_pay_relances_suspendues` redéfinie pour inclure les procédures en cours. Fin de tableau (règle 38) ; `MIGRATION_TAG` inchangé. Aucune colonne JSON.
 ### Socle 12, lot AS7a (2026-12-12)
 **2290** `assiduite_as7_retards` (`ent_asd_compteur` : compteur de billets d'entrée par établissement et année scolaire (rentrée au 1er août), incrément atomique ; `ent_asd_retard_lot` : retard collectif (cause libre) ; `ent_asd_retard` : un retard par élève et par arrivée, billet numéroté `AAAA-AAAA/NNNN` seulement s'il est compté, retards de lot hors compteur et sans billet, annulation motivée par déclencheur de garde (la trace reste, aucune suppression)). Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé. 3 tables d'établissement avec RLS ; `ent_asd_retard` suit l'élève à la fusion (Reste).
 
