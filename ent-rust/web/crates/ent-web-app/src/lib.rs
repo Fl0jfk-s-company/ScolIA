@@ -131,6 +131,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("rh/etats-payeurs") view=modules::rh_etats_payeurs::PageEtatsPayeurs/>
                     <Route path=path!("rh/mon-etat-service") view=modules::rh_etats_payeurs::PageMonEtatService/>
                     <Route path=path!("rh/contrats-publics") view=modules::rh_contrats_publics::PageContratsPublics/>
+                    <Route path=path!("rh/formations") view=modules::rh_formations::PageFormations/>
                     <Route path=path!("rh/collectivite") view=modules::rh_collectivite::PageCollectivite/>
                     <Route path=path!("rh/sante-securite") view=modules::paie_sante_securite::PageSanteSecurite/>
                     <Route path=path!("rh/mon-espace") view=modules::paie_mon_espace::PageMonEspaceSalarie/>

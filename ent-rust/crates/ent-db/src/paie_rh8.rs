@@ -188,6 +188,36 @@ impl PgEnt {
         self.a_action_etablissement(etab, actor, role, Action::RhFormationGerer).await
     }
 
+    /// Les salariés de l'établissement avec leur nom, pour les choisir dans un formulaire d'entretien ou de formation
+    /// (`rh.entretiens.gerer` ou `rh.formation.gerer`). Aucun montant ni donnée de contrat.
+    pub async fn rh_salaries_noms_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<SalarieNomDto>, EntDbError> {
+        if !(self.rh_gere_entretiens(etab, actor, role).await?
+            || self.rh_gere_formation(etab, actor, role).await?)
+        {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT s.id, btrim(coalesce(p.prenom || ' ', '') || p.nom) FROM ent_rh_salarie s \
+               JOIN ent_agent a ON a.etablissement_id = s.etablissement_id AND a.id = s.agent_id \
+               JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id \
+              WHERE s.etablissement_id = $1 ORDER BY 2, s.id",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(l.into_iter()
+            .map(|(salarie_id, nom)| SalarieNomDto { salarie_id, nom })
+            .collect())
+    }
+
     /// Échéances d'entretien à venir dans `horizon_jours`, ou en retard (`rh.entretiens.gerer`).
     pub async fn rh_echeances_entretiens_a(
         &self,

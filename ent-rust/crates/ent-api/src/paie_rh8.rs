@@ -21,6 +21,7 @@ type Res<T> = Result<T, (StatusCode, String)>;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
+        .route("/rh/salaries/noms", get(h_rh_salaries_noms_a))
         .route("/rh/entretiens/echeances", get(h_rh_echeances_entretiens_a))
         .route("/rh/salaries/{id}/entretiens", post(h_rh_planifier_entretien_a).get(h_rh_entretiens_du_salarie_a))
         .route("/rh/entretiens/{id}", get(h_rh_entretien_a))
@@ -385,6 +386,18 @@ async fn h_rh_plan_formation_a(
             &s.role,
             annee,
         )
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+/// `GET /rh/salaries/noms` : les salariés avec leur nom, pour les choisir dans un formulaire.
+async fn h_rh_salaries_noms_a(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<SalarieNomDto>>> {
+    st.ent
+        .rh_salaries_noms_a(s.etablissement_id, s.user_id, &s.role)
         .await
         .map(Json)
         .map_err(map_db)

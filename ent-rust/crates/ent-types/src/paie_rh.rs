@@ -1269,6 +1269,13 @@ pub struct FormationDto {
     pub opco_etat: String,
 }
 
+/// Un salarié à choisir par son nom (formations, entretiens) : jamais par un identifiant affiché.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SalarieNomDto {
+    pub salarie_id: Uuid,
+    pub nom: String,
+}
+
 /// Plan de développement des compétences d'une année (RHP-219) : totaux budgétaires (non nominatifs).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PlanFormationDto {

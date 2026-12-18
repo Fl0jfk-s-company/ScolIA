@@ -7,7 +7,7 @@ use ent_types::paie_rh::{
     AccidentServiceDto, AeshEleveDto, ComparaisonRemunerationDto, ContestationEtatDto,
     ControleEtatDto, EffectifRegimeDto, EngagementARevoirDto, EngagementAgentDto, EpiDto, EtatPayeurDto, EtatPayeurLigneDto,
     ExportCollectiviteDto, HabilitationDto, MasseSalarialeDto, MonEngagementDto, MonEtatServiceDto,
-    PayeurExterneDto, RapportEffectifsDto, RegimeEngagementDto, SuiviPublicDto,
+    PayeurExterneDto, PlanFormationDto, FormationDto, SalarieNomDto, RapportEffectifsDto, RegimeEngagementDto, SuiviPublicDto,
 };
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -439,6 +439,99 @@ impl ApiClient {
             })),
         )
         .await
+    }
+
+    // ───────────── RH8 : formations ─────────────
+
+    /// `GET /rh/salaries/noms` : les salariés avec leur nom, pour les choisir dans un formulaire.
+    pub async fn rh_salaries_noms(&self) -> Result<Vec<SalarieNomDto>, ApiError> {
+        self.appel(Methode::Get, "/rh/salaries/noms", None).await
+    }
+
+    /// `GET /rh/formations/plan/{annee}` : le plan de développement des compétences d'une année.
+    pub async fn rh_plan_formation(&self, annee: i32) -> Result<PlanFormationDto, ApiError> {
+        self.appel(Methode::Get, &format!("/rh/formations/plan/{annee}"), None)
+            .await
+    }
+
+    /// `POST /rh/salaries/{id}/formations` : enregistre une demande de formation.
+    pub async fn rh_demander_formation(
+        &self,
+        salarie: Uuid,
+        intitule: &str,
+        organisme: Option<&str>,
+        heures: i32,
+        cout_centimes: i64,
+        annee_plan: i32,
+    ) -> Result<FormationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/salaries/{salarie}/formations"),
+            Some(json!({
+                "intitule": intitule,
+                "organisme": organisme,
+                "heures": heures,
+                "cout_centimes": cout_centimes,
+                "annee_plan": annee_plan,
+            })),
+        )
+        .await
+    }
+
+    /// `POST /rh/formations/{id}/decision` : accepte ou refuse (le motif est obligatoire en cas de refus).
+    pub async fn rh_decider_formation(
+        &self,
+        formation: Uuid,
+        accepter: bool,
+        motif_refus: Option<&str>,
+    ) -> Result<FormationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/formations/{formation}/decision"),
+            Some(json!({ "accepter": accepter, "motif_refus": motif_refus })),
+        )
+        .await
+    }
+
+    /// `POST /rh/formations/{id}/inscription` : inscrit à une session.
+    pub async fn rh_inscrire_formation(
+        &self,
+        formation: Uuid,
+        du: NaiveDate,
+        au: NaiveDate,
+    ) -> Result<FormationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/formations/{formation}/inscription"),
+            Some(json!({ "du": du, "au": au })),
+        )
+        .await
+    }
+
+    /// `POST /rh/formations/{id}/attestation?attestation_le=` : la formation est réalisée.
+    pub async fn rh_attester_formation(
+        &self,
+        formation: Uuid,
+        le: NaiveDate,
+    ) -> Result<FormationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/formations/{formation}/attestation?attestation_le={le}"),
+            Some(json!({})),
+        )
+        .await
+    }
+
+    /// `POST /rh/formations/{id}/annulation` : annule la demande.
+    pub async fn rh_annuler_formation(&self, formation: Uuid) -> Result<(), ApiError> {
+        let _: Value = self
+            .appel(
+                Methode::Post,
+                &format!("/rh/formations/{formation}/annulation"),
+                Some(json!({})),
+            )
+            .await?;
+        Ok(())
     }
 
     // ───────────── RH26 : agents de la collectivité ─────────────

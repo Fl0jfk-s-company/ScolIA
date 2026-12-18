@@ -101,6 +101,7 @@ pub mod rh_collectivite;
 pub mod rh_contrats_publics;
 pub mod rh_entretiens;
 pub mod rh_etats_payeurs;
+pub mod rh_formations;
 pub mod rh_rapports;
 pub mod rh_recrutement;
 pub mod rh_regimes;

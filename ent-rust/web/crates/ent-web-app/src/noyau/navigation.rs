@@ -56,6 +56,8 @@ pub const ETATS_PAYEURS_RH: &str = "/web/rh/etats-payeurs";
 pub const MON_ETAT_SERVICE_RH: &str = "/web/rh/mon-etat-service";
 /// Contrats de l'EPLE : AED, AESH, PEC (socle 49, RH25) : `rh.public.gerer`.
 pub const CONTRATS_PUBLICS_RH: &str = "/web/rh/contrats-publics";
+/// Plan de formation (socle 49, RH8) : `rh.formation.gerer`.
+pub const FORMATIONS_RH: &str = "/web/rh/formations";
 /// Agents de la collectivité (socle 49, RH26) : `rh.collectivite.gerer`.
 pub const COLLECTIVITE_RH: &str = "/web/rh/collectivite";
 /// Santé et sécurité au travail (socle 49, RH-W6) : réservées à `rh.sst.gerer`.
@@ -589,6 +591,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Contrats de l'EPLE",
             CONTRATS_PUBLICS_RH,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.personnel && moteur.peut_gerer_formations_rh() {
+        v.push(entree(
+            "Plan de formation",
+            FORMATIONS_RH,
             NomIcone::Personne,
         ));
     }

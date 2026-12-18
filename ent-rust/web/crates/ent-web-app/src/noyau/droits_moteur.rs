@@ -165,6 +165,11 @@ impl DroitsMoteur {
         self.a("rh.public.gerer")
     }
 
+    /// Gérer le plan de formation : demandes, décisions, inscriptions (`rh.formation.gerer`, socle 49, RH8).
+    pub fn peut_gerer_formations_rh(&self) -> bool {
+        self.a("rh.formation.gerer")
+    }
+
     /// Gérer les agents de la collectivité : habilitations, EPI, accidents de service (`rh.collectivite.gerer`, RH26).
     pub fn peut_gerer_collectivite_rh(&self) -> bool {
         self.a("rh.collectivite.gerer")
