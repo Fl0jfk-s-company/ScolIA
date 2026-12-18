@@ -225,7 +225,6 @@ private struct Montees: View {
         }
     }
 }
-#endif
 
 /// Activités de l'enfant (socle 43, lot P1) : la famille inscrit ou retire son enfant (la demande vaut autorisation)
 /// et voit les prochaines séances, annulées comprises. Le serveur décide (places, liste d'attente, autorité parentale).
@@ -335,3 +334,4 @@ private struct RemiseEnfant: View {
         }
     }
 }
+#endif
