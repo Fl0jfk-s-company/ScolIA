@@ -1100,6 +1100,8 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     m!("5514_paiements_p13_surendettement"),
     // Socle 25 (5515) : clés d'idempotence des règlements et des recharges (**fin de tableau**, règle 38). `MIGRATION_TAG` inchangé.
     m!("5515_paiements_idempotence"),
+    // Socle 25, lot P14 (5516) : régie d'EPLE, transmission à l'agent comptable, organismes payeurs (**fin de tableau**, règle 38). `MIGRATION_TAG` inchangé.
+    m!("5516_paiements_p14_public_regie"),
     // Socle 12, lot AS7a (2290 : retards, billets d'entrée numérotés, retards en lot ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
     m!("2290_assiduite_as7_retards"),
     // Socle 38 examens, lot EX8 (2767, copies, répartition, anonymat ; **fin de tableau**, règle 38).
