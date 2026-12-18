@@ -1,7 +1,9 @@
 //! Écran des achats récurrents (CG3b) : mes modèles et leurs brouillons, mes demandes en attente (relance), demandes à décider,
 //! regroupements proposés.
 
-use ent_types::comptabilite_recurrences::{DemandeEnAttenteDto, RecurrenceDetailDto, RecurrenceDto};
+use ent_types::comptabilite_recurrences::{
+    DemandeEnAttenteDto, RecurrenceDetailDto, RecurrenceDto,
+};
 use ent_web_ui::{Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Variante};
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -19,9 +21,16 @@ pub fn PageRecurrences() -> impl IntoView {
     let moteur = use_droits_moteur();
     let choisie = RwSignal::new(None::<Uuid>);
     let mes = LocalResource::new(|| async { session::client().cg_recurrences(Some("mes")).await });
-    let en_attente = LocalResource::new(|| async { session::client().cg_demandes_en_attente(Some("mes")).await });
-    let a_traiter = LocalResource::new(|| async { session::client().cg_demandes_en_attente(Some("a_traiter")).await });
-    let groupes = LocalResource::new(|| async { session::client().cg_demandes_regroupables().await });
+    let en_attente = LocalResource::new(|| async {
+        session::client().cg_demandes_en_attente(Some("mes")).await
+    });
+    let a_traiter = LocalResource::new(|| async {
+        session::client()
+            .cg_demandes_en_attente(Some("a_traiter"))
+            .await
+    });
+    let groupes =
+        LocalResource::new(|| async { session::client().cg_demandes_regroupables().await });
     let detail = LocalResource::new(move || {
         let id = choisie.get();
         async move {
@@ -181,7 +190,10 @@ fn NouvelleRecurrence(ecriture: Ecriture) -> impl IntoView {
     let lignes = RwSignal::new(vec![LigneSaisie::nouvelle(0)]);
     let prochaine = RwSignal::new(1u32);
     let erreur = RwSignal::new(None::<String>);
-    let jours: Vec<(String, String)> = JOURS.iter().map(|(c, l)| (c.to_string(), l.to_string())).collect();
+    let jours: Vec<(String, String)> = JOURS
+        .iter()
+        .map(|(c, l)| (c.to_string(), l.to_string()))
+        .collect();
     view! {
         <section aria-labelledby="rec-nouvelle">
             <h2 id="rec-nouvelle" class="vs-section-titre">"Nouvel achat récurrent"</h2>
@@ -291,7 +303,8 @@ fn ActionRecurrence(id: Uuid, action: &'static str, ecriture: Ecriture) -> impl 
                     })
                 })
             })>{libelle}</Bouton>
-        }.into_any()
+        }
+        .into_any()
     } else {
         view! {
             <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
@@ -300,13 +313,15 @@ fn ActionRecurrence(id: Uuid, action: &'static str, ecriture: Ecriture) -> impl 
                     Ok(format!("Achat récurrent : {}.", libelle.to_lowercase()))
                 })
             })>{libelle}</Bouton>
-        }.into_any()
+        }
+        .into_any()
     }
 }
 
 #[component]
 fn ReglagesRelance(ecriture: Ecriture) -> impl IntoView {
-    let courant = LocalResource::new(|| async { session::client().cg_achats_relance_parametres().await });
+    let courant =
+        LocalResource::new(|| async { session::client().cg_achats_relance_parametres().await });
     let apres = RwSignal::new(String::new());
     let intervalle = RwSignal::new(String::new());
     let max = RwSignal::new(String::new());

@@ -20,7 +20,11 @@ pub const NATURES: [(&str, &str); 7] = [
 ];
 
 pub fn libelle_nature(code: &str) -> &'static str {
-    NATURES.iter().find(|(c, _)| *c == code).map(|(_, l)| *l).unwrap_or("dépense")
+    NATURES
+        .iter()
+        .find(|(c, _)| *c == code)
+        .map(|(_, l)| *l)
+        .unwrap_or("dépense")
 }
 
 pub fn libelle_etat_note(etat: &str) -> &'static str {
@@ -56,13 +60,23 @@ fn libelle_etape(e: &str) -> &'static str {
 
 /// « NF-2026-00012 — Colloque à Rouen : 84,20 € TTC, soumise, à valider (attendue : le responsable) ».
 pub fn phrase_note(n: &NoteFraisDto) -> String {
-    let mut s = format!("{} — {} : {} TTC, {}", n.numero, n.objet, euros(n.total_ttc_centimes), libelle_etat_note(&n.etat));
+    let mut s = format!(
+        "{} — {} : {} TTC, {}",
+        n.numero,
+        n.objet,
+        euros(n.total_ttc_centimes),
+        libelle_etat_note(&n.etat)
+    );
     if n.etat == "soumise" {
         if let Some(e) = n.etape_attendue.as_deref() {
             s.push_str(&format!(" (attendue : {})", libelle_etape(e)));
         }
     }
-    if let Some(m) = n.motif_decision.as_deref().filter(|_| matches!(n.etat.as_str(), "refusee" | "a_completer")) {
+    if let Some(m) = n
+        .motif_decision
+        .as_deref()
+        .filter(|_| matches!(n.etat.as_str(), "refusee" | "a_completer"))
+    {
         s.push_str(&format!(", motif : {m}"));
     }
     if let Some(m) = n.annulee_motif.as_deref() {
@@ -73,10 +87,19 @@ pub fn phrase_note(n: &NoteFraisDto) -> String {
 
 /// « 12/03/2026 — Repas : déjeuner client, 24,00 € TTC (dont 4,00 € de TVA), compte 625600, justificatif joint ».
 pub fn phrase_ligne(l: &LigneNoteFraisDto) -> String {
-    let mut s = format!("{} — {} : {}, {} TTC", l.date_depense.format("%d/%m/%Y"), libelle_nature(&l.nature), l.libelle, euros(l.montant_ttc_centimes));
+    let mut s = format!(
+        "{} — {} : {}, {} TTC",
+        l.date_depense.format("%d/%m/%Y"),
+        libelle_nature(&l.nature),
+        l.libelle,
+        euros(l.montant_ttc_centimes)
+    );
     if l.nature == "kilometrique" {
         if let (Some(km), Some(cv)) = (l.distance_km, l.cv_fiscaux) {
-            s.push_str(&format!(" ({km} km, {cv} CV, trajet {}", l.trajet.as_deref().unwrap_or("non précisé")));
+            s.push_str(&format!(
+                " ({km} km, {cv} CV, trajet {}",
+                l.trajet.as_deref().unwrap_or("non précisé")
+            ));
             if let Some(c) = l.cumul_avant_km.filter(|c| *c > 0) {
                 s.push_str(&format!(", {c} km déjà indemnisés cette année"));
             }
@@ -86,18 +109,33 @@ pub fn phrase_ligne(l: &LigneNoteFraisDto) -> String {
         if l.montant_tva_centimes > 0 {
             s.push_str(&format!(" (dont {} de TVA)", euros(l.montant_tva_centimes)));
         }
-        s.push_str(if l.justificatif_objet_id.is_some() { ", justificatif joint" } else { ", justificatif manquant" });
+        s.push_str(if l.justificatif_objet_id.is_some() {
+            ", justificatif joint"
+        } else {
+            ", justificatif manquant"
+        });
     }
     s.push_str(&format!(", compte {}", l.compte_numero));
     s
 }
 
 pub fn phrase_total_agent(t: &TotalNotesFraisAgentDto) -> String {
-    format!("Agent {} : {} note(s), {} TTC", &t.agent_user_id.to_string()[..8], t.nb_notes, euros(t.total_ttc_centimes))
+    format!(
+        "Agent {} : {} note(s), {} TTC",
+        &t.agent_user_id.to_string()[..8],
+        t.nb_notes,
+        euros(t.total_ttc_centimes)
+    )
 }
 
 pub fn phrase_bareme(b: &BaremeKmDto) -> String {
-    let cv = if b.cv_min == b.cv_max { format!("{} CV", b.cv_min) } else if b.cv_max >= 50 { format!("{} CV et plus", b.cv_min) } else { format!("{} à {} CV", b.cv_min, b.cv_max) };
+    let cv = if b.cv_min == b.cv_max {
+        format!("{} CV", b.cv_min)
+    } else if b.cv_max >= 50 {
+        format!("{} CV et plus", b.cv_min)
+    } else {
+        format!("{} à {} CV", b.cv_min, b.cv_max)
+    };
     let m = |milli: i32| format!("{},{:03} €/km", milli / 1000, milli % 1000);
     format!(
         "{cv} : jusqu'à {} km {} ; jusqu'à {} km {} + {} ; au-delà {}{}",
@@ -107,12 +145,19 @@ pub fn phrase_bareme(b: &BaremeKmDto) -> String {
         m(b.tranche2_milli),
         euros(b.tranche2_forfait_centimes),
         m(b.tranche3_milli),
-        if b.a_confirmer { " (à confirmer par l'expert-comptable)" } else { "" }
+        if b.a_confirmer {
+            " (à confirmer par l'expert-comptable)"
+        } else {
+            ""
+        }
     )
 }
 
 fn entier(s: &str, nom: &str, min: i32, max: i32) -> Result<i32, String> {
-    let n: i32 = s.trim().parse().map_err(|_| format!("{nom} : un nombre entier."))?;
+    let n: i32 = s
+        .trim()
+        .parse()
+        .map_err(|_| format!("{nom} : un nombre entier."))?;
     if !(min..=max).contains(&n) {
         return Err(format!("{nom} : de {min} à {max}."));
     }
@@ -135,15 +180,19 @@ pub fn composer_ligne(
     if !NATURES.iter().any(|(c, _)| *c == nature) {
         return Err("Choisissez la nature de la dépense.".into());
     }
-    let date_depense = NaiveDate::parse_from_str(date.trim(), "%Y-%m-%d").map_err(|_| "Date de la dépense : jour, mois, année.".to_string())?;
+    let date_depense = NaiveDate::parse_from_str(date.trim(), "%Y-%m-%d")
+        .map_err(|_| "Date de la dépense : jour, mois, année.".to_string())?;
     let l = libelle.trim();
     if l.is_empty() || l.chars().count() > 200 {
         return Err("Libellé : 1 à 200 caractères.".into());
     }
-    let justificatif_objet_id = match justificatif.trim() {
-        "" => None,
-        j => Some(Uuid::parse_str(j).map_err(|_| "Justificatif : identifiant du fichier déposé invalide.".to_string())?),
-    };
+    let justificatif_objet_id =
+        match justificatif.trim() {
+            "" => None,
+            j => Some(Uuid::parse_str(j).map_err(|_| {
+                "Justificatif : identifiant du fichier déposé invalide.".to_string()
+            })?),
+        };
     let mut b = LigneNoteFraisBody {
         date_depense: Some(date_depense),
         nature: nature.to_string(),
@@ -158,14 +207,20 @@ pub fn composer_ligne(
         }
         b.trajet = Some(t.to_string());
         b.distance_km = Some(entier(distance_km, "Distance (km)", 1, 5000)?);
-        b.cv_fiscaux = Some(i16::try_from(entier(cv_fiscaux, "Puissance fiscale (CV)", 1, 50)?).unwrap_or(1));
+        b.cv_fiscaux =
+            Some(i16::try_from(entier(cv_fiscaux, "Puissance fiscale (CV)", 1, 50)?).unwrap_or(1));
         return Ok(b);
     }
-    b.montant_ttc_centimes = Some(centimes_depuis_saisie(montant_ttc).map_err(|e| format!("Montant TTC : {e}"))?);
+    b.montant_ttc_centimes =
+        Some(centimes_depuis_saisie(montant_ttc).map_err(|e| format!("Montant TTC : {e}"))?);
     b.tva_bp = Some(if tva_pct.trim().is_empty() {
         0
     } else {
-        let pct: f64 = tva_pct.trim().replace(',', ".").parse().map_err(|_| "TVA : un taux en pourcentage.".to_string())?;
+        let pct: f64 = tva_pct
+            .trim()
+            .replace(',', ".")
+            .parse()
+            .map_err(|_| "TVA : un taux en pourcentage.".to_string())?;
         if !(0.0..=30.0).contains(&pct) {
             return Err("TVA : entre 0 et 30 %.".into());
         }
@@ -174,15 +229,23 @@ pub fn composer_ligne(
     Ok(b)
 }
 
-pub fn composer_note(objet: &str, lignes: Vec<LigneNoteFraisBody>) -> Result<CreerNoteFraisBody, String> {
+pub fn composer_note(
+    objet: &str,
+    lignes: Vec<LigneNoteFraisBody>,
+) -> Result<CreerNoteFraisBody, String> {
     let o = objet.trim();
     if o.is_empty() || o.chars().count() > 200 {
-        return Err("Objet : 1 à 200 caractères (par exemple « Colloque à Rouen, 12 mars »).".into());
+        return Err(
+            "Objet : 1 à 200 caractères (par exemple « Colloque à Rouen, 12 mars »).".into(),
+        );
     }
     if lignes.is_empty() {
         return Err("Ajoutez au moins une ligne de frais.".into());
     }
-    Ok(CreerNoteFraisBody { objet: o.to_string(), lignes })
+    Ok(CreerNoteFraisBody {
+        objet: o.to_string(),
+        lignes,
+    })
 }
 
 /// Droits du moteur utiles à l'écran (le serveur reste seul juge).
@@ -281,25 +344,103 @@ mod tests {
     #[test]
     fn phrase_note_dit_l_etat_et_l_etape_sans_la_couleur() {
         let p = phrase_note(&note("soumise"));
-        assert!(p.contains("soumise, à valider") && p.contains("attendue : le responsable") && p.contains("84,00"));
+        assert!(
+            p.contains("soumise, à valider")
+                && p.contains("attendue : le responsable")
+                && p.contains("84,00")
+        );
     }
 
     #[test]
     fn ligne_depense_exige_un_montant_et_une_date() {
         assert!(composer_ligne("repas", "", "Déjeuner", "24", "10", "", "", "", "").is_err());
-        assert!(composer_ligne("repas", "2026-03-12", "Déjeuner", "", "10", "", "", "", "").is_err());
-        let l = composer_ligne("repas", "2026-03-12", "Déjeuner", "24,00", "10", "", "", "", "").unwrap();
-        assert_eq!((l.montant_ttc_centimes, l.tva_bp), (Some(2_400), Some(1_000)));
-        assert!(composer_ligne("repas", "2026-03-12", "Déjeuner", "24", "40", "", "", "", "").is_err());
-        assert!(composer_ligne("repas", "2026-03-12", "Déjeuner", "24", "", "", "", "", "pas-un-uuid").is_err());
+        assert!(
+            composer_ligne("repas", "2026-03-12", "Déjeuner", "", "10", "", "", "", "").is_err()
+        );
+        let l = composer_ligne(
+            "repas",
+            "2026-03-12",
+            "Déjeuner",
+            "24,00",
+            "10",
+            "",
+            "",
+            "",
+            "",
+        )
+        .unwrap();
+        assert_eq!(
+            (l.montant_ttc_centimes, l.tva_bp),
+            (Some(2_400), Some(1_000))
+        );
+        assert!(composer_ligne(
+            "repas",
+            "2026-03-12",
+            "Déjeuner",
+            "24",
+            "40",
+            "",
+            "",
+            "",
+            ""
+        )
+        .is_err());
+        assert!(composer_ligne(
+            "repas",
+            "2026-03-12",
+            "Déjeuner",
+            "24",
+            "",
+            "",
+            "",
+            "",
+            "pas-un-uuid"
+        )
+        .is_err());
     }
 
     #[test]
     fn ligne_kilometrique_exige_trajet_distance_et_puissance_et_ignore_le_montant() {
-        assert!(composer_ligne("kilometrique", "2026-03-12", "Visite", "", "", "", "30", "5", "").is_err());
-        assert!(composer_ligne("kilometrique", "2026-03-12", "Visite", "", "", "Rouen-Caen", "0", "5", "").is_err());
-        let l = composer_ligne("kilometrique", "2026-03-12", "Visite", "999", "", "Rouen-Caen", "120", "5", "").unwrap();
-        assert_eq!((l.distance_km, l.cv_fiscaux, l.montant_ttc_centimes), (Some(120), Some(5), None));
+        assert!(composer_ligne(
+            "kilometrique",
+            "2026-03-12",
+            "Visite",
+            "",
+            "",
+            "",
+            "30",
+            "5",
+            ""
+        )
+        .is_err());
+        assert!(composer_ligne(
+            "kilometrique",
+            "2026-03-12",
+            "Visite",
+            "",
+            "",
+            "Rouen-Caen",
+            "0",
+            "5",
+            ""
+        )
+        .is_err());
+        let l = composer_ligne(
+            "kilometrique",
+            "2026-03-12",
+            "Visite",
+            "999",
+            "",
+            "Rouen-Caen",
+            "120",
+            "5",
+            "",
+        )
+        .unwrap();
+        assert_eq!(
+            (l.distance_km, l.cv_fiscaux, l.montant_ttc_centimes),
+            (Some(120), Some(5), None)
+        );
     }
 
     #[test]
@@ -311,21 +452,67 @@ mod tests {
     #[test]
     fn gestes_selon_l_etat_et_le_role() {
         let aucun = DroitsNotes::default();
-        assert_eq!(actions_note(&note("brouillon"), true, aucun), vec!["soumettre", "annuler"]);
+        assert_eq!(
+            actions_note(&note("brouillon"), true, aucun),
+            vec!["soumettre", "annuler"]
+        );
         assert!(actions_note(&note("brouillon"), false, aucun).is_empty());
-        let valideur = DroitsNotes { valideur: true, ..aucun };
-        assert_eq!(actions_note(&note("soumise"), false, valideur), vec!["valider", "renvoyer", "refuser", "annuler"]);
+        let valideur = DroitsNotes {
+            valideur: true,
+            ..aucun
+        };
+        assert_eq!(
+            actions_note(&note("soumise"), false, valideur),
+            vec!["valider", "renvoyer", "refuser", "annuler"]
+        );
         // On ne propose jamais de valider sa propre note.
-        assert_eq!(actions_note(&note("soumise"), true, valideur), vec!["annuler"]);
+        assert_eq!(
+            actions_note(&note("soumise"), true, valideur),
+            vec!["annuler"]
+        );
         let mut n = note("soumise");
         n.etape_attendue = Some("direction".into());
         assert!(!actions_note(&n, false, valideur).contains(&"valider"));
-        assert!(actions_note(&n, false, DroitsNotes { direction: true, ..aucun }).contains(&"valider"));
-        let comptable = DroitsNotes { comptable: true, ..aucun };
-        assert_eq!(actions_note(&note("validee"), false, comptable), vec!["comptabiliser", "annuler"]);
+        assert!(actions_note(
+            &n,
+            false,
+            DroitsNotes {
+                direction: true,
+                ..aucun
+            }
+        )
+        .contains(&"valider"));
+        let comptable = DroitsNotes {
+            comptable: true,
+            ..aucun
+        };
+        assert_eq!(
+            actions_note(&note("validee"), false, comptable),
+            vec!["comptabiliser", "annuler"]
+        );
         assert!(actions_note(&note("comptabilisee"), false, comptable).is_empty());
-        assert_eq!(actions_note(&note("comptabilisee"), false, DroitsNotes { regleur: true, ..aucun }), vec!["regler"]);
-        assert!(actions_note(&note("payee"), false, DroitsNotes { regleur: true, comptable: true, valideur: true, direction: true }).is_empty());
+        assert_eq!(
+            actions_note(
+                &note("comptabilisee"),
+                false,
+                DroitsNotes {
+                    regleur: true,
+                    ..aucun
+                }
+            ),
+            vec!["regler"]
+        );
+        assert!(actions_note(
+            &note("payee"),
+            false,
+            DroitsNotes {
+                regleur: true,
+                comptable: true,
+                valideur: true,
+                direction: true
+            }
+        )
+        .is_empty());
     }
 
     #[test]

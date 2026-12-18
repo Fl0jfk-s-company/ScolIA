@@ -1,7 +1,9 @@
 //! Écran des notes de frais (CG6b) : mes notes, saisie, file du valideur, du comptable et du règlement, totaux par personne.
 
 use ent_types::comptabilite_notes_frais::{LigneNoteFraisBody, NoteFraisDetailDto, NoteFraisDto};
-use ent_web_ui::{Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette, Variante};
+use ent_web_ui::{
+    Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette, Variante,
+};
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
@@ -18,12 +20,26 @@ use crate::noyau::session;
 pub fn PageNotesFrais() -> impl IntoView {
     let moteur = use_droits_moteur();
     let choisie = RwSignal::new(None::<Uuid>);
-    let mes = LocalResource::new(|| async { session::client().cg_notes_frais(Some("mes"), None).await });
-    let a_valider = LocalResource::new(|| async { session::client().cg_notes_frais(Some("a_valider"), None).await });
-    let a_comptabiliser = LocalResource::new(|| async { session::client().cg_notes_frais(Some("a_comptabiliser"), None).await });
-    let a_regler = LocalResource::new(|| async { session::client().cg_notes_frais(Some("a_regler"), None).await });
+    let mes =
+        LocalResource::new(|| async { session::client().cg_notes_frais(Some("mes"), None).await });
+    let a_valider = LocalResource::new(|| async {
+        session::client()
+            .cg_notes_frais(Some("a_valider"), None)
+            .await
+    });
+    let a_comptabiliser = LocalResource::new(|| async {
+        session::client()
+            .cg_notes_frais(Some("a_comptabiliser"), None)
+            .await
+    });
+    let a_regler = LocalResource::new(|| async {
+        session::client()
+            .cg_notes_frais(Some("a_regler"), None)
+            .await
+    });
     let totaux = LocalResource::new(|| async { session::client().cg_notes_frais_totaux().await });
-    let bareme = LocalResource::new(|| async { session::client().cg_notes_frais_bareme(None).await });
+    let bareme =
+        LocalResource::new(|| async { session::client().cg_notes_frais_bareme(None).await });
     let detail = LocalResource::new(move || {
         let id = choisie.get();
         async move {
@@ -205,7 +221,10 @@ fn NouvelleNote(ecriture: Ecriture) -> impl IntoView {
     let lignes = RwSignal::new(vec![LigneSaisie::nouvelle(0)]);
     let prochaine = RwSignal::new(1u32);
     let erreur = RwSignal::new(None::<String>);
-    let options: Vec<(String, String)> = NATURES.iter().map(|(c, l)| (c.to_string(), l.to_string())).collect();
+    let options: Vec<(String, String)> = NATURES
+        .iter()
+        .map(|(c, l)| (c.to_string(), l.to_string()))
+        .collect();
     view! {
         <section aria-labelledby="nf-nouvelle">
             <h2 id="nf-nouvelle" class="vs-section-titre">"Nouvelle note de frais"</h2>
@@ -264,7 +283,12 @@ fn NouvelleNote(ecriture: Ecriture) -> impl IntoView {
 }
 
 #[component]
-fn DetailNote(detail: NoteFraisDetailDto, a_moi: bool, droits: DroitsNotes, ecriture: Ecriture) -> impl IntoView {
+fn DetailNote(
+    detail: NoteFraisDetailDto,
+    a_moi: bool,
+    droits: DroitsNotes,
+    ecriture: Ecriture,
+) -> impl IntoView {
     let n = detail.note.clone();
     let id = n.id;
     let actions = actions_note(&n, a_moi, droits);
@@ -356,6 +380,7 @@ fn ActionNote(id: Uuid, action: &'static str, ecriture: Ecriture) -> impl IntoVi
                     Ok(message)
                 })
             })>{libelle}</Bouton>
-        }.into_any()
+        }
+        .into_any()
     }
 }

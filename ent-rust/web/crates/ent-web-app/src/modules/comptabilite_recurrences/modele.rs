@@ -19,7 +19,11 @@ pub const JOURS: [(&str, &str); 7] = [
 ];
 
 pub fn libelle_jour(n: i16) -> &'static str {
-    JOURS.iter().find(|(c, _)| c.parse::<i16>().ok() == Some(n)).map(|(_, l)| *l).unwrap_or("jour inconnu")
+    JOURS
+        .iter()
+        .find(|(c, _)| c.parse::<i16>().ok() == Some(n))
+        .map(|(_, l)| *l)
+        .unwrap_or("jour inconnu")
 }
 
 pub fn libelle_etat_recurrence(etat: &str) -> &'static str {
@@ -63,16 +67,29 @@ pub fn phrase_recurrence(r: &RecurrenceDto) -> String {
 pub fn phrase_occurrence(o: &OccurrenceDto) -> String {
     let date = o.echeance.format("%d/%m/%Y");
     match o.issue.as_str() {
-        "generee" => format!("{date} : brouillon {} préparé", o.demande_numero.as_deref().unwrap_or("")),
-        "ignoree" => format!("{date} : ignorée ({})", o.detail.as_deref().unwrap_or("trop ancienne")),
-        "echec" => format!("{date} : non préparée ({})", o.detail.as_deref().unwrap_or("cause inconnue")),
+        "generee" => format!(
+            "{date} : brouillon {} préparé",
+            o.demande_numero.as_deref().unwrap_or("")
+        ),
+        "ignoree" => format!(
+            "{date} : ignorée ({})",
+            o.detail.as_deref().unwrap_or("trop ancienne")
+        ),
+        "echec" => format!(
+            "{date} : non préparée ({})",
+            o.detail.as_deref().unwrap_or("cause inconnue")
+        ),
         _ => format!("{date} : issue inconnue"),
     }
 }
 
 /// « DA-2026-00007 — Cartouches : 200,00 € HT, en attente de la direction depuis 5 jour(s), 2 relance(s) ».
 pub fn phrase_attente(d: &DemandeEnAttenteDto) -> String {
-    let etape = if d.etape_attendue == "direction" { "la direction" } else { "le responsable" };
+    let etape = if d.etape_attendue == "direction" {
+        "la direction"
+    } else {
+        "le responsable"
+    };
     let mut s = format!(
         "{} — {} : {} HT, attend {etape} depuis {} jour(s), {} relance(s)",
         d.numero,
@@ -88,11 +105,21 @@ pub fn phrase_attente(d: &DemandeEnAttenteDto) -> String {
 }
 
 pub fn phrase_groupe(g: &GroupeRegroupableDto) -> String {
-    format!("Fournisseur {} : {} demandes validées, {} HT au total", g.fournisseur_numero, g.nb_demandes, euros(g.total_ht_centimes))
+    format!(
+        "Fournisseur {} : {} demandes validées, {} HT au total",
+        g.fournisseur_numero,
+        g.nb_demandes,
+        euros(g.total_ht_centimes)
+    )
 }
 
 pub fn phrase_demande_regroupable(d: &DemandeRegroupableDto) -> String {
-    let mut s = format!("{} — {} : {} HT", d.numero, d.objet, euros(d.total_ht_centimes));
+    let mut s = format!(
+        "{} — {} : {} HT",
+        d.numero,
+        d.objet,
+        euros(d.total_ht_centimes)
+    );
     if let Some(j) = d.date_souhaitee {
         s.push_str(&format!(", souhaitée le {}", j.format("%d/%m/%Y")));
     }
@@ -104,13 +131,22 @@ fn texte_ou_none(s: &str) -> Option<String> {
 }
 
 /// Une ligne du modèle depuis la saisie : l'article du catalogue ou une désignation, une quantité, un prix et un compte.
-pub fn composer_ligne(article: &str, designation: &str, quantite: &str, pu: &str, compte: &str) -> Result<LigneDemandeBody, String> {
+pub fn composer_ligne(
+    article: &str,
+    designation: &str,
+    quantite: &str,
+    pu: &str,
+    compte: &str,
+) -> Result<LigneDemandeBody, String> {
     let article = texte_ou_none(article);
     let designation = texte_ou_none(designation);
     if article.is_none() && designation.is_none() {
         return Err("Indiquez un article du catalogue ou une désignation.".into());
     }
-    let q: i32 = quantite.trim().parse().map_err(|_| "Quantité : un nombre entier.".to_string())?;
+    let q: i32 = quantite
+        .trim()
+        .parse()
+        .map_err(|_| "Quantité : un nombre entier.".to_string())?;
     if !(1..=1_000_000).contains(&q) {
         return Err("Quantité : de 1 à 1 000 000.".into());
     }
@@ -148,7 +184,10 @@ pub fn composer_recurrence(
     if lignes.is_empty() {
         return Err("Ajoutez au moins une ligne.".into());
     }
-    let j: i16 = jour.trim().parse().map_err(|_| "Jour : un nombre.".to_string())?;
+    let j: i16 = jour
+        .trim()
+        .parse()
+        .map_err(|_| "Jour : un nombre.".to_string())?;
     let (jour_semaine, jour_du_mois) = match periodicite {
         "hebdomadaire" if (1..=7).contains(&j) => (Some(j), None),
         "mensuelle" if (1..=28).contains(&j) => (None, Some(j)),
@@ -156,7 +195,10 @@ pub fn composer_recurrence(
         "mensuelle" => return Err("Jour du mois : de 1 à 28.".into()),
         _ => return Err("Périodicité : hebdomadaire ou mensuelle.".into()),
     };
-    let date = |s: &str, nom: &str| NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d").map_err(|_| format!("{nom} : une date valide."));
+    let date = |s: &str, nom: &str| {
+        NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d")
+            .map_err(|_| format!("{nom} : une date valide."))
+    };
     let date_debut = date(debut, "Date de début")?;
     let date_fin = match texte_ou_none(fin) {
         Some(f) => Some(date(&f, "Date de fin")?),
@@ -178,13 +220,20 @@ pub fn composer_recurrence(
 }
 
 /// Réglages de relance depuis la saisie (quatre entiers) : tout champ vide reste inchangé.
-pub fn composer_parametres(apres: &str, intervalle: &str, max: &str, rattrapage: &str) -> Result<ModifierAchatsParametreBody, String> {
+pub fn composer_parametres(
+    apres: &str,
+    intervalle: &str,
+    max: &str,
+    rattrapage: &str,
+) -> Result<ModifierAchatsParametreBody, String> {
     fn champ(s: &str, nom: &str, min: i32, max: i32) -> Result<Option<i32>, String> {
         let t = s.trim();
         if t.is_empty() {
             return Ok(None);
         }
-        let n: i32 = t.parse().map_err(|_| format!("{nom} : un nombre entier."))?;
+        let n: i32 = t
+            .parse()
+            .map_err(|_| format!("{nom} : un nombre entier."))?;
         if !(min..=max).contains(&n) {
             return Err(format!("{nom} : de {min} à {max}."));
         }
@@ -194,7 +243,12 @@ pub fn composer_parametres(apres: &str, intervalle: &str, max: &str, rattrapage:
         relance_apres_jours: champ(apres, "Première relance (jours)", 1, 60)?,
         relance_intervalle_jours: champ(intervalle, "Intervalle entre relances (jours)", 1, 60)?,
         relance_max: champ(max, "Nombre de relances", 1, 20)?,
-        rattrapage_max_jours: champ(rattrapage, "Rattrapage des échéances manquées (jours)", 0, 60)?,
+        rattrapage_max_jours: champ(
+            rattrapage,
+            "Rattrapage des échéances manquées (jours)",
+            0,
+            60,
+        )?,
     })
 }
 
@@ -257,11 +311,34 @@ mod tests {
 
     #[test]
     fn phrases_lisibles_sans_la_couleur() {
-        assert_eq!(phrase_recurrence(&rec()), "Lait du lundi : chaque lundi, 2 ligne(s), prochaine échéance le 21/12/2026");
-        let m = RecurrenceDto { periodicite: "mensuelle".into(), jour_semaine: None, jour_du_mois: Some(5), etat: "suspendue".into(), motif_etat: Some("vacances".into()), ..rec() };
-        assert!(phrase_recurrence(&m).contains("le 5 de chaque mois") && phrase_recurrence(&m).ends_with("— vacances"));
-        let o = OccurrenceDto { echeance: NaiveDate::from_ymd_opt(2026, 12, 28).unwrap(), issue: "echec".into(), demande_id: None, demande_numero: None, detail: Some("fournisseur bloqué".into()), le: Utc.with_ymd_and_hms(2026, 12, 28, 8, 0, 0).unwrap() };
-        assert_eq!(phrase_occurrence(&o), "28/12/2026 : non préparée (fournisseur bloqué)");
+        assert_eq!(
+            phrase_recurrence(&rec()),
+            "Lait du lundi : chaque lundi, 2 ligne(s), prochaine échéance le 21/12/2026"
+        );
+        let m = RecurrenceDto {
+            periodicite: "mensuelle".into(),
+            jour_semaine: None,
+            jour_du_mois: Some(5),
+            etat: "suspendue".into(),
+            motif_etat: Some("vacances".into()),
+            ..rec()
+        };
+        assert!(
+            phrase_recurrence(&m).contains("le 5 de chaque mois")
+                && phrase_recurrence(&m).ends_with("— vacances")
+        );
+        let o = OccurrenceDto {
+            echeance: NaiveDate::from_ymd_opt(2026, 12, 28).unwrap(),
+            issue: "echec".into(),
+            demande_id: None,
+            demande_numero: None,
+            detail: Some("fournisseur bloqué".into()),
+            le: Utc.with_ymd_and_hms(2026, 12, 28, 8, 0, 0).unwrap(),
+        };
+        assert_eq!(
+            phrase_occurrence(&o),
+            "28/12/2026 : non préparée (fournisseur bloqué)"
+        );
     }
 
     #[test]
@@ -273,43 +350,87 @@ mod tests {
         assert_eq!((l.quantite, l.pu_ht_centimes), (10, Some(120)));
         // Un article du catalogue apporte son prix du jour.
         let l = composer_ligne("RAMETTE", "", "5", "", "").unwrap();
-        assert_eq!((l.article_code.as_deref(), l.pu_ht_centimes, l.compte_numero), (Some("RAMETTE"), None, None));
+        assert_eq!(
+            (l.article_code.as_deref(), l.pu_ht_centimes, l.compte_numero),
+            (Some("RAMETTE"), None, None)
+        );
     }
 
     #[test]
     fn recurrence_composee_et_controlee_avant_envoi() {
         let l = vec![composer_ligne("", "Lait", "10", "1", "606400").unwrap()];
-        let b = composer_recurrence(" Lait ", "hebdomadaire", "1", "2026-12-21", "", l.clone()).unwrap();
-        assert_eq!((b.objet.as_str(), b.jour_semaine, b.jour_du_mois, b.date_fin), ("Lait", Some(1), None, None));
-        let b = composer_recurrence("Lait", "mensuelle", "5", "2026-12-21", "2027-06-30", l.clone()).unwrap();
+        let b = composer_recurrence(" Lait ", "hebdomadaire", "1", "2026-12-21", "", l.clone())
+            .unwrap();
+        assert_eq!(
+            (b.objet.as_str(), b.jour_semaine, b.jour_du_mois, b.date_fin),
+            ("Lait", Some(1), None, None)
+        );
+        let b = composer_recurrence(
+            "Lait",
+            "mensuelle",
+            "5",
+            "2026-12-21",
+            "2027-06-30",
+            l.clone(),
+        )
+        .unwrap();
         assert_eq!((b.jour_semaine, b.jour_du_mois), (None, Some(5)));
         assert!(composer_recurrence("", "hebdomadaire", "1", "2026-12-21", "", l.clone()).is_err());
-        assert!(composer_recurrence("x", "hebdomadaire", "8", "2026-12-21", "", l.clone()).is_err());
+        assert!(
+            composer_recurrence("x", "hebdomadaire", "8", "2026-12-21", "", l.clone()).is_err()
+        );
         assert!(composer_recurrence("x", "mensuelle", "31", "2026-12-21", "", l.clone()).is_err());
         assert!(composer_recurrence("x", "annuelle", "1", "2026-12-21", "", l.clone()).is_err());
-        assert!(composer_recurrence("x", "hebdomadaire", "1", "21/12/2026", "", l.clone()).is_err());
-        assert!(composer_recurrence("x", "hebdomadaire", "1", "2026-12-21", "2026-12-01", l).is_err());
+        assert!(
+            composer_recurrence("x", "hebdomadaire", "1", "21/12/2026", "", l.clone()).is_err()
+        );
+        assert!(
+            composer_recurrence("x", "hebdomadaire", "1", "2026-12-21", "2026-12-01", l).is_err()
+        );
         assert!(composer_recurrence("x", "hebdomadaire", "1", "2026-12-21", "", vec![]).is_err());
     }
 
     #[test]
     fn reglages_de_relance_controles_avant_envoi() {
         let b = composer_parametres("3", "", "4", " 7 ").unwrap();
-        assert_eq!((b.relance_apres_jours, b.relance_intervalle_jours, b.relance_max, b.rattrapage_max_jours), (Some(3), None, Some(4), Some(7)));
+        assert_eq!(
+            (
+                b.relance_apres_jours,
+                b.relance_intervalle_jours,
+                b.relance_max,
+                b.rattrapage_max_jours
+            ),
+            (Some(3), None, Some(4), Some(7))
+        );
         assert!(composer_parametres("0", "", "", "").is_err());
         assert!(composer_parametres("", "61", "", "").is_err());
         assert!(composer_parametres("", "", "x", "").is_err());
         assert!(composer_parametres("", "", "", "-1").is_err());
-        let p = AchatsParametreDto { relance_apres_jours: 3, relance_intervalle_jours: 2, relance_max: 4, rattrapage_max_jours: 7 };
-        assert!(phrase_parametres(&p).starts_with("Première relance après 3 jour(s), puis tous les 2"));
+        let p = AchatsParametreDto {
+            relance_apres_jours: 3,
+            relance_intervalle_jours: 2,
+            relance_max: 4,
+            rattrapage_max_jours: 7,
+        };
+        assert!(
+            phrase_parametres(&p).starts_with("Première relance après 3 jour(s), puis tous les 2")
+        );
     }
 
     #[test]
     fn gestes_selon_l_etat() {
-        assert_eq!(actions_recurrence("active"), vec!["generer", "suspendre", "terminer"]);
-        assert_eq!(actions_recurrence("suspendue"), vec!["reprendre", "terminer"]);
+        assert_eq!(
+            actions_recurrence("active"),
+            vec!["generer", "suspendre", "terminer"]
+        );
+        assert_eq!(
+            actions_recurrence("suspendue"),
+            vec!["reprendre", "terminer"]
+        );
         assert!(actions_recurrence("terminee").is_empty());
-        assert!(motif_requis("suspendre") && motif_requis("terminer") && !motif_requis("reprendre"));
+        assert!(
+            motif_requis("suspendre") && motif_requis("terminer") && !motif_requis("reprendre")
+        );
     }
 
     #[test]
@@ -328,7 +449,16 @@ mod tests {
             relance_possible: true,
         };
         assert_eq!(phrase_attente(&d), "DA-2026-00007 — Cartouches : 200,00\u{a0}€ HT, attend la direction depuis 5 jour(s), 2 relance(s)");
-        let g = GroupeRegroupableDto { fournisseur_id: Uuid::nil(), fournisseur_numero: "F000003".into(), nb_demandes: 2, total_ht_centimes: 30_000, demandes: vec![] };
-        assert_eq!(phrase_groupe(&g), "Fournisseur F000003 : 2 demandes validées, 300,00\u{a0}€ HT au total");
+        let g = GroupeRegroupableDto {
+            fournisseur_id: Uuid::nil(),
+            fournisseur_numero: "F000003".into(),
+            nb_demandes: 2,
+            total_ht_centimes: 30_000,
+            demandes: vec![],
+        };
+        assert_eq!(
+            phrase_groupe(&g),
+            "Fournisseur F000003 : 2 demandes validées, 300,00\u{a0}€ HT au total"
+        );
     }
 }

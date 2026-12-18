@@ -769,8 +769,15 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     {
         v.push(entree("Notes de frais", NOTES_FRAIS, NomIcone::Salle));
     }
-    if moteur.a_etablissement("achats.demander") || moteur.a_etablissement("achats.valider") || moteur.a_etablissement("achats.commander") {
-        v.push(entree("Achats récurrents", ACHATS_RECURRENTS, NomIcone::Salle));
+    if moteur.a_etablissement("achats.demander")
+        || moteur.a_etablissement("achats.valider")
+        || moteur.a_etablissement("achats.commander")
+    {
+        v.push(entree(
+            "Achats récurrents",
+            ACHATS_RECURRENTS,
+            NomIcone::Salle,
+        ));
     }
     if moteur.a_etablissement("factures_fournisseurs.deposer")
         || moteur.a_etablissement("factures_fournisseurs.gerer")
@@ -1515,7 +1522,12 @@ mod tests {
     fn notes_de_frais_selon_le_moteur_de_droits() {
         let sans = adresses(droits_du_role("administratif"), &DroitsMoteur::default());
         assert!(!sans.contains(&NOTES_FRAIS.to_string()));
-        for code in ["achats.demander", "achats.valider", "comptabilite.saisir", "paiements_fournisseurs.valider"] {
+        for code in [
+            "achats.demander",
+            "achats.valider",
+            "comptabilite.saisir",
+            "paiements_fournisseurs.valider",
+        ] {
             let m = DroitsMoteur::new(vec![droit(code, "etablissement")]);
             let v = adresses(droits_du_role("prof"), &m);
             assert!(v.contains(&NOTES_FRAIS.to_string()), "{code}");
