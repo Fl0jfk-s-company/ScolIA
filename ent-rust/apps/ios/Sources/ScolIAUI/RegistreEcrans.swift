@@ -26,6 +26,7 @@ enum RegistreEcrans {
             ecranInternatNuit,
             ecranParler,
             ecranMiseEnSurete,
+            ecranRemiseEleve,
             ecranSuiviPersonnel,
             ecranPersonnesAutorisees,
             ecranSorties,

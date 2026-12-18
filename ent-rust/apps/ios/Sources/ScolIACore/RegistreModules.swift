@@ -25,6 +25,7 @@ public enum RegistreModules {
             .internatNuit,
             .parler,
             MiseEnSurete.declaration,
+            RemiseEleve.declaration,
             .personnesAutorisees,
             .sorties,
             .surveillanceExamen,
