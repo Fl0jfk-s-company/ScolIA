@@ -2,6 +2,7 @@
 //! accidents de service à transmettre, export mensuel des absences au format demandé par la collectivité. Aucune paie, aucune
 //! donnée médicale : un accident n'est qu'un fait. Le serveur reste l'autorité (droit `rh.collectivite.gerer`).
 
+mod declarations;
 pub mod modele;
 
 use ent_web_ui::{AccesRefuse, Badge, Bouton, EnTetePage, EtatVide, Squelette, Variante};
@@ -14,6 +15,7 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::phrases_rh::{mois_en_lettres, mois_precedent, mois_suivant, premier_du_mois};
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
+use declarations::Declarations;
 use modele::{
     fenetre_expiration, libelle_epi, libelle_habilitation, phrase_accident, phrase_epi,
     phrase_export, phrase_habilitation, phrase_transmission, ton_habilitation,
@@ -131,6 +133,7 @@ fn Contenu() -> impl IntoView {
                 }.into_any(),
             }}
         </section>
+        <Declarations ecriture=ecriture/>
         <section class="rhe-section" aria-labelledby="col-exp">
             <h2 id="col-exp" class="vs-section-titre">"Export mensuel des absences"</h2>
             <div class="rhe-actions">

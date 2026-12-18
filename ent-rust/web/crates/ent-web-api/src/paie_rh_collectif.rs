@@ -417,6 +417,62 @@ impl ApiClient {
         Ok(())
     }
 
+    /// `POST /rh/agents/{id}/habilitations` : déclare une habilitation d'un agent de la collectivité.
+    pub async fn rh_declarer_habilitation(
+        &self,
+        agent: Uuid,
+        type_habilitation: &str,
+        obtenue_le: NaiveDate,
+        valide_jusqu_au: Option<NaiveDate>,
+    ) -> Result<HabilitationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/agents/{agent}/habilitations"),
+            Some(json!({
+                "type_habilitation": type_habilitation,
+                "obtenue_le": obtenue_le,
+                "valide_jusqu_au": valide_jusqu_au,
+            })),
+        )
+        .await
+    }
+
+    /// `POST /rh/agents/{id}/epi` : consigne la remise d'un équipement de protection.
+    pub async fn rh_remettre_epi_agent(
+        &self,
+        agent: Uuid,
+        categorie: &str,
+        remis_le: NaiveDate,
+        a_renouveler_le: Option<NaiveDate>,
+    ) -> Result<EpiDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/agents/{agent}/epi"),
+            Some(json!({
+                "categorie": categorie,
+                "remis_le": remis_le,
+                "a_renouveler_le": a_renouveler_le,
+            })),
+        )
+        .await
+    }
+
+    /// `POST /rh/agents/{id}/accidents-service` : déclare le fait d'un accident de service (aucune lésion, R-RH6).
+    pub async fn rh_declarer_accident_service(
+        &self,
+        agent: Uuid,
+        survenu_le: NaiveDate,
+        lieu: &str,
+        categorie: &str,
+    ) -> Result<AccidentServiceDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/agents/{agent}/accidents-service"),
+            Some(json!({ "survenu_le": survenu_le, "lieu": lieu, "categorie": categorie })),
+        )
+        .await
+    }
+
     /// `GET /rh/collectivite/export?mois=` : export mensuel des absences transmises à la collectivité.
     pub async fn rh_export_collectivite(
         &self,

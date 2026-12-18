@@ -107,6 +107,126 @@ pub fn phrase_export(nb_lignes: usize) -> String {
     }
 }
 
+pub const HABILITATIONS: [&str; 8] = [
+    "electrique",
+    "caces",
+    "sst",
+    "incendie",
+    "hygiene_alimentaire",
+    "travail_en_hauteur",
+    "produits_chimiques",
+    "autre",
+];
+pub const EPIS: [&str; 8] = [
+    "chaussures",
+    "gants",
+    "casque",
+    "vetement",
+    "protection_auditive",
+    "lunettes",
+    "masque",
+    "autre",
+];
+pub const LIEUX: [&str; 3] = ["etablissement", "trajet", "exterieur"];
+pub const CATEGORIES_ACCIDENT: [&str; 6] = [
+    "chute",
+    "manutention",
+    "outil",
+    "circulation",
+    "produit",
+    "autre",
+];
+
+/// Options `(code, libellé)` d'une liste de codes.
+pub fn options_de(codes: &[&str], libelle: fn(&str) -> &'static str) -> Vec<(String, String)> {
+    let mut v = vec![(String::new(), "Choisir…".to_string())];
+    v.extend(
+        codes
+            .iter()
+            .map(|c| (c.to_string(), libelle(c).to_string())),
+    );
+    v
+}
+
+fn date_facultative(saisie: &str) -> Result<Option<NaiveDate>, String> {
+    let t = saisie.trim();
+    if t.is_empty() {
+        return Ok(None);
+    }
+    NaiveDate::parse_from_str(t, "%Y-%m-%d")
+        .map(Some)
+        .map_err(|_| "Date invalide.".to_string())
+}
+
+fn date_requise(saisie: &str, nom: &str) -> Result<NaiveDate, String> {
+    date_facultative(saisie)?.ok_or_else(|| format!("{nom} : date à renseigner."))
+}
+
+fn code_dans(saisie: &str, codes: &[&str], nom: &str) -> Result<String, String> {
+    let t = saisie.trim();
+    if codes.contains(&t) {
+        Ok(t.to_string())
+    } else {
+        Err(format!("{nom} : à choisir dans la liste."))
+    }
+}
+
+fn agent_choisi(saisie: &str) -> Result<uuid::Uuid, String> {
+    uuid::Uuid::parse_str(saisie.trim()).map_err(|_| "Choisissez la personne.".to_string())
+}
+
+/// Habilitation à déclarer : (agent, type, obtenue le, valable jusqu'au).
+pub fn composer_habilitation(
+    agent: &str,
+    type_h: &str,
+    obtenue: &str,
+    jusqu_au: &str,
+) -> Result<(uuid::Uuid, String, NaiveDate, Option<NaiveDate>), String> {
+    let a = agent_choisi(agent)?;
+    let t = code_dans(type_h, &HABILITATIONS, "Habilitation")?;
+    let o = date_requise(obtenue, "Obtenue le")?;
+    let j = date_facultative(jusqu_au)?;
+    if j.is_some_and(|j| j < o) {
+        return Err("La validité ne peut pas finir avant l'obtention.".to_string());
+    }
+    Ok((a, t, o, j))
+}
+
+/// Équipement remis : (agent, catégorie, remis le, à renouveler le).
+pub fn composer_epi(
+    agent: &str,
+    categorie: &str,
+    remis: &str,
+    renouveler: &str,
+) -> Result<(uuid::Uuid, String, NaiveDate, Option<NaiveDate>), String> {
+    let a = agent_choisi(agent)?;
+    let c = code_dans(categorie, &EPIS, "Équipement")?;
+    let r = date_requise(remis, "Remis le")?;
+    let n = date_facultative(renouveler)?;
+    if n.is_some_and(|n| n < r) {
+        return Err("Le renouvellement ne peut pas précéder la remise.".to_string());
+    }
+    Ok((a, c, r, n))
+}
+
+/// Accident de service : (agent, survenu le, lieu, catégorie). Le fait seulement, aucune description.
+pub fn composer_accident(
+    agent: &str,
+    survenu: &str,
+    lieu: &str,
+    categorie: &str,
+    aujourdhui: NaiveDate,
+) -> Result<(uuid::Uuid, NaiveDate, String, String), String> {
+    let a = agent_choisi(agent)?;
+    let d = date_requise(survenu, "Survenu le")?;
+    if d > aujourdhui {
+        return Err("Un accident ne peut pas survenir dans le futur.".to_string());
+    }
+    let l = code_dans(lieu, &LIEUX, "Lieu")?;
+    let c = code_dans(categorie, &CATEGORIES_ACCIDENT, "Catégorie")?;
+    Ok((a, d, l, c))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -185,5 +305,23 @@ mod tests {
             "Aucune absence à transmettre pour ce mois."
         );
         assert_eq!(phrase_export(3), "3 absences à transmettre.");
+    }
+    #[test]
+    fn composition_des_declarations() {
+        let a = Uuid::from_u128(7).to_string();
+        let h = composer_habilitation(&a, "sst", "2025-01-10", "").unwrap();
+        assert_eq!((h.1.as_str(), h.2, h.3), ("sst", d(2025, 1, 10), None));
+        assert!(composer_habilitation("", "sst", "2025-01-10", "").is_err());
+        assert!(composer_habilitation(&a, "zz", "2025-01-10", "").is_err());
+        assert!(composer_habilitation(&a, "sst", "2025-01-10", "2024-01-01").is_err());
+        assert!(composer_habilitation(&a, "sst", "", "").is_err());
+        assert!(composer_habilitation(&a, "sst", "10/01/2025", "").is_err());
+        assert!(composer_epi(&a, "gants", "2025-02-01", "2026-02-01").is_ok());
+        assert!(composer_epi(&a, "gants", "2025-02-01", "2025-01-01").is_err());
+        let j = d(2025, 3, 1);
+        assert!(composer_accident(&a, "2025-03-01", "trajet", "chute", j).is_ok());
+        assert!(composer_accident(&a, "2025-03-02", "trajet", "chute", j).is_err());
+        assert!(composer_accident(&a, "2025-03-01", "ailleurs", "chute", j).is_err());
+        assert_eq!(options_de(&LIEUX, libelle_lieu).len(), 4);
     }
 }
