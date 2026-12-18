@@ -2,7 +2,9 @@
 //! instruction, accord (échelon, montant annuel, mode de versement), refus et annulation motivés.
 
 use chrono::NaiveDate;
-use ent_web_api::{ApiError, CampagneBourse, DossierBourse, EcheanceBourse, FiltreListeEleves};
+use ent_web_api::{
+    ApiError, CampagneBourse, DossierBourse, EcheanceBourse, FiltreListeEleves, LigneBaremeBourse,
+};
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
     Squelette, Variante,
@@ -11,9 +13,12 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use super::bareme::{BaremeCampagne, Relances};
 use super::modele::{
-    centimes_borne, centimes_depuis, euros, libelle_mode, libelle_statut_echeance,
-    libelle_statut_personnel, ton_echeance, ton_statut, MOTIFS_CODES, NOMS_TRIMESTRES,
+    centimes_borne, centimes_depuis, echelon_max, euros, libelle_cycle, libelle_mode,
+    libelle_statut_echeance, libelle_statut_personnel, montant_du_bareme, options,
+    options_echelons, saisie_euros, ton_echeance, ton_statut, CYCLES, MOTIFS_CODES,
+    NOMS_TRIMESTRES,
 };
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -160,6 +165,9 @@ fn Dossiers(campagne: CampagneBourse, ecriture: Ecriture) -> impl IntoView {
         async move { session::client().bourses_dossiers(id, &s).await }
     });
     let ecriture_liste = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    let bareme =
+        LocalResource::new(move || async move { session::client().bourses_bareme(id).await });
+    let ecriture_bareme = Ecriture::nouveau(Callback::new(move |_| bareme.refetch()));
     let filtres: Vec<(String, String)> = [
         ("", "Tous"),
         ("demande", "Demandes"),
@@ -174,6 +182,11 @@ fn Dossiers(campagne: CampagneBourse, ecriture: Ecriture) -> impl IntoView {
     let close = campagne.close;
     view! {
         <RetourEcriture ecriture=ecriture_liste/>
+        <RetourEcriture ecriture=ecriture_bareme/>
+        {move || bareme.get().and_then(|r| r.ok()).map(|l| view! {
+            <BaremeCampagne campagne=id close=close lignes=l ecriture=ecriture_bareme/>
+        })}
+        {(!close).then(|| view! { <Relances campagne=id/> })}
         <section class="fgc-section" aria-labelledby="brs-dossiers">
             <h2 id="brs-dossiers" class="vs-section-titre">{format!("Dossiers {}", campagne.annee_scolaire)}</h2>
             {if close {
@@ -196,7 +209,10 @@ fn Dossiers(campagne: CampagneBourse, ecriture: Ecriture) -> impl IntoView {
                 None => view! { <Squelette lignes=4 libelle="Chargement…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun dossier" message="Aucun dossier ne correspond."/> }.into_any(),
-                Some(Ok(l)) => l.into_iter().map(|d| view! { <Dossier dossier=d ecriture=ecriture_liste/> }).collect_view().into_any(),
+                Some(Ok(l)) => {
+                    let lignes = bareme.get().and_then(|r| r.ok()).unwrap_or_default();
+                    l.into_iter().map(|d| view! { <Dossier dossier=d bareme=lignes.clone() ecriture=ecriture_liste/> }).collect_view().into_any()
+                }
             }}
         </section>
     }
@@ -257,7 +273,11 @@ fn OuvrirDossier(campagne: Uuid, ecriture: Ecriture) -> impl IntoView {
 }
 
 #[component]
-fn Dossier(dossier: DossierBourse, ecriture: Ecriture) -> impl IntoView {
+fn Dossier(
+    dossier: DossierBourse,
+    bareme: Vec<LigneBaremeBourse>,
+    ecriture: Ecriture,
+) -> impl IntoView {
     let ton = ton_statut(&dossier.statut);
     let (id, version) = (dossier.id, dossier.version);
     let ouvert = matches!(dossier.statut.as_str(), "demande" | "instruction");
@@ -269,6 +289,7 @@ fn Dossier(dossier: DossierBourse, ecriture: Ecriture) -> impl IntoView {
                 {dossier.reference_externe.clone().unwrap_or_else(|| format!("Dossier {}", &dossier.id.to_string()[..8]))}
                 " "<Badge libelle=libelle_statut_personnel(&dossier.statut) ton=ton/>
             </h3>
+            {dossier.cycle.as_deref().map(|c| view! { <p>"Cycle : "<strong>{libelle_cycle(c)}</strong></p> })}
             {dossier.echelon.map(|e| view! { <p>"Échelon "<strong>{e}</strong></p> })}
             {dossier.montant_annuel_centimes.map(|m| view! { <p>"Montant annuel : "<strong>{euros(m)}</strong></p> })}
             {dossier.mode_versement.as_deref().map(|m| view! { <p>{libelle_mode(m)}</p> })}
@@ -285,7 +306,7 @@ fn Dossier(dossier: DossierBourse, ecriture: Ecriture) -> impl IntoView {
             </div>
             {(dossier.statut == "accordee" && dossier.mode_versement.as_deref() == Some("famille"))
                 .then(|| view! { <Echeances dossier=id/> })}
-            {ouvert.then(|| view! { <Accord id=id version=version ecriture=ecriture/> })}
+            {ouvert.then(|| view! { <Accord id=id version=version bareme=bareme.clone() ecriture=ecriture/> })}
             {(dossier.statut == "accordee").then(|| view! { <Primes dossier=id ecriture=ecriture/> })}
             {(dossier.statut == "refusee").then(|| view! { <Recours dossier=id ecriture=ecriture/> })}
             {(ouvert || annulable).then(|| view! { <Motiver id=id version=version annulable=dossier.statut == "accordee" ecriture=ecriture/> })}
@@ -294,33 +315,55 @@ fn Dossier(dossier: DossierBourse, ecriture: Ecriture) -> impl IntoView {
 }
 
 #[component]
-fn Accord(id: Uuid, version: i32, ecriture: Ecriture) -> impl IntoView {
+fn Accord(
+    id: Uuid,
+    version: i32,
+    bareme: Vec<LigneBaremeBourse>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let cycle = RwSignal::new(String::new());
     let echelon = RwSignal::new("1".to_string());
     let montant = RwSignal::new(String::new());
     let mode = RwSignal::new("famille".to_string());
     let erreur = RwSignal::new(None::<String>);
+    let bareme = StoredValue::new(bareme);
+    // Montant du barème pour le cycle et l'échelon choisis (rien tant qu'aucun cycle n'est choisi).
+    let propose = Memo::new(move |_| {
+        let (c, e) = (cycle.get(), echelon.get().parse::<i16>().unwrap_or(0));
+        if c.is_empty() {
+            None
+        } else {
+            bareme.with_value(|l| montant_du_bareme(l, &c, e))
+        }
+    });
     let soumettre = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let Ok(e) = echelon.get_untracked().parse::<i16>() else {
             return;
         };
+        let c = cycle.get_untracked();
+        if !c.is_empty() && e > echelon_max(&c) {
+            erreur.set(Some("Le collège compte trois échelons.".to_string()));
+            return;
+        }
         match centimes_depuis(&montant.get_untracked()) {
             Err(m) => erreur.set(Some(m)),
-            Ok(c) => {
+            Ok(cts) => {
                 erreur.set(None);
                 let m = mode.get_untracked();
                 ecriture.lancer(async move {
+                    let cycle = (!c.is_empty()).then_some(c.as_str());
                     session::client()
-                        .bourses_accorder(id, version, e, c, &m)
+                        .bourses_accorder(id, version, e, cts, &m, cycle)
                         .await?;
                     Ok("Bourse accordée.".to_string())
                 });
             }
         }
     };
-    let echelons: Vec<(String, String)> = (1..=6)
-        .map(|n| (n.to_string(), format!("Échelon {n}")))
-        .collect();
+    let echelons = options_echelons("");
+    let mut cycles = vec![(String::new(), "Sans cycle (saisie libre)".to_string())];
+    cycles.extend(options(&CYCLES));
     let modes = vec![
         ("famille".to_string(), "Versée à la famille".to_string()),
         ("deduction".to_string(), "Déduite de la facture".to_string()),
@@ -329,8 +372,19 @@ fn Accord(id: Uuid, version: i32, ecriture: Ecriture) -> impl IntoView {
         <details>
             <summary>"Accorder"</summary>
             <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
-                <Selection id=format!("brs-ech-{id}") libelle="Échelon (collège 1 à 3, lycée 1 à 6)" valeur=echelon options=echelons/>
+                <Selection id=format!("brs-cyc-{id}") libelle="Cycle" valeur=cycle options=cycles aide="Avec un cycle, le serveur contrôle l'échelon (collège 1 à 3, lycée 1 à 6) et le montant du barème."/>
+                <Selection id=format!("brs-ech-{id}") libelle="Échelon" valeur=echelon options=echelons/>
                 <ChampTexte id=format!("brs-mt-{id}") libelle="Montant annuel (€)" valeur=montant inputmode="decimal" requis=true aide="Réparti en trois versements trimestriels."/>
+                {move || match (cycle.get().is_empty(), propose.get()) {
+                    (true, _) => ().into_any(),
+                    (false, Some(c)) => view! {
+                        <p>
+                            "Barème : "<strong>{euros(c)}</strong>" "
+                            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| montant.set(saisie_euros(c)))>"Reprendre ce montant"</Bouton>
+                        </p>
+                    }.into_any(),
+                    (false, None) => view! { <p>"Aucune ligne du barème pour ce cycle et cet échelon : montant libre."</p> }.into_any(),
+                }}
                 <Selection id=format!("brs-mode-{id}") libelle="Versement" valeur=mode options=modes/>
                 {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
                 <div class="fgc-actions">
