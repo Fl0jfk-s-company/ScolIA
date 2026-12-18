@@ -34,6 +34,7 @@ enum RegistreEcrans {
             ecranOrientation,
             ecranPorteMonnaie,
             ecranRecus,
+            ecranAttestations,
             ecranPrelevements,
             ecranRencontres,
             ecranDossierAssiduite,
