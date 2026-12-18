@@ -1,0 +1,307 @@
+//! Écritures comptables de la paie (socle 49, RH19b, vers le socle 48) : fonctions pures, entiers seulement.
+//!
+//! Le schéma des comptes est celui, usuel, du plan comptable général pour la paie ; il est PARAMÉTRABLE par établissement et reste
+//! À CONFIRMER par l'expert-comptable : les numéros ci-dessous sont des valeurs par défaut de schéma, pas des règles. Les écritures ne
+//! sont jamais validées ici : elles ne servent qu'à préparer un brouillon dans la comptabilité.
+
+use crate::catalogue as rub;
+
+/// Rôles de compte du schéma, avec le compte par défaut (6 chiffres comme le plan de l'entité) et le libellé.
+pub const ROLES: &[(&str, &str, &str)] = &[
+    (
+        "charge_remuneration",
+        "641000",
+        "Rémunérations du personnel",
+    ),
+    (
+        "charge_cotisations",
+        "645000",
+        "Charges de sécurité sociale",
+    ),
+    (
+        "charge_autres",
+        "647000",
+        "Autres charges sociales (prévoyance, santé)",
+    ),
+    ("dette_net", "421000", "Personnel, rémunérations dues"),
+    ("dette_acomptes", "425000", "Personnel, avances et acomptes"),
+    ("dette_saisies", "427000", "Personnel, oppositions"),
+    ("dette_urssaf", "431000", "Sécurité sociale"),
+    (
+        "dette_autres_organismes",
+        "437000",
+        "Autres organismes sociaux",
+    ),
+    ("dette_pas", "442100", "Prélèvement à la source"),
+    (
+        "provision_cp_charge_remuneration",
+        "641200",
+        "Congés payés (charge)",
+    ),
+    (
+        "provision_cp_charge_cotisations",
+        "645100",
+        "Charges sur congés payés (charge)",
+    ),
+    (
+        "provision_cp_dette_remuneration",
+        "428200",
+        "Dettes provisionnées pour congés payés",
+    ),
+    (
+        "provision_cp_dette_charges",
+        "438200",
+        "Charges sociales sur congés payés",
+    ),
+];
+
+pub fn role_connu(code: &str) -> bool {
+    ROLES.iter().any(|r| r.0 == code)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LigneEcriture {
+    pub role: &'static str,
+    pub compte: String,
+    pub libelle: String,
+    pub debit_centimes: i64,
+    pub credit_centimes: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Organisme {
+    Urssaf,
+    Autres,
+}
+
+/// Organisme créancier d'une rubrique de cotisation : URSSAF (431) ou autres organismes (437) ; hors liste, « autres ».
+fn organisme(rubrique: &str) -> Organisme {
+    match rubrique {
+        rub::MALADIE
+        | rub::VIEILLESSE_PLAFONNEE
+        | rub::VIEILLESSE_DEPLAFONNEE
+        | rub::ALLOCATIONS_FAMILIALES
+        | rub::AT_MP
+        | rub::FNAL
+        | rub::CSA
+        | rub::VERSEMENT_MOBILITE
+        | rub::FORMATION
+        | rub::DIALOGUE_SOCIAL
+        | rub::CPF_CDD
+        | rub::CSG_DEDUCTIBLE
+        | rub::CSG_NON_DEDUCTIBLE
+        | rub::CRDS
+        | rub::RGDU
+        | rub::REDUCTION_HS_SAL => Organisme::Urssaf,
+        _ => Organisme::Autres,
+    }
+}
+
+/// Vrai pour la part patronale à classer en « autres charges sociales » (prévoyance, complémentaire santé).
+fn charge_autres(rubrique: &str) -> bool {
+    matches!(rubrique, rub::PREVOYANCE | rub::MUTUELLE)
+}
+
+/// Une ligne du journal : (rubrique, nature, montant salarié, montant employeur).
+pub type LigneJournal<'a> = (&'a str, &'a str, i64, i64);
+
+/// Écriture de paie d'un journal : lignes regroupées par compte, et écart (débits − crédits, 0 si équilibrée).
+/// `compte(role)` donne le compte du schéma ; `net_a_payer` et `pas` viennent des totaux des bulletins.
+pub fn ecriture_paie(
+    lignes: &[LigneJournal<'_>],
+    net_a_payer: i64,
+    pas: i64,
+    compte: &dyn Fn(&str) -> String,
+) -> (Vec<LigneEcriture>, i64) {
+    let mut remuneration = 0i64;
+    let mut cot_pat_standard = 0i64;
+    let mut cot_pat_autres = 0i64;
+    let mut dette_urssaf = 0i64;
+    let mut dette_autres = 0i64;
+    let mut acomptes = 0i64;
+    let mut saisies = 0i64;
+    for (r, nature, sal, pat) in lignes {
+        match *nature {
+            "gain" | "non_soumis" => remuneration += sal,
+            "cotisation" | "reduction" => {
+                if charge_autres(r) {
+                    cot_pat_autres += pat;
+                } else {
+                    cot_pat_standard += pat;
+                }
+                let d = sal + pat;
+                match organisme(r) {
+                    Organisme::Urssaf => dette_urssaf += d,
+                    Organisme::Autres => dette_autres += d,
+                }
+            }
+            "retenue" => match *r {
+                rub::ACOMPTE => acomptes += sal,
+                rub::SAISIE => saisies += sal,
+                rub::PAS => {}
+                // Reprise des avantages en nature : contrepartie de l'avantage inclus dans les gains.
+                _ => remuneration -= sal,
+            },
+            _ => {}
+        }
+    }
+    let mut v: Vec<LigneEcriture> = Vec::new();
+    let mut poser = |role: &'static str, libelle: &str, debit: i64, credit: i64| {
+        if debit != 0 || credit != 0 {
+            v.push(LigneEcriture {
+                role,
+                compte: compte(role),
+                libelle: libelle.to_string(),
+                debit_centimes: debit.max(0) + (-credit).max(0),
+                credit_centimes: credit.max(0) + (-debit).max(0),
+            });
+        }
+    };
+    poser(
+        "charge_remuneration",
+        "Rémunérations brutes",
+        remuneration,
+        0,
+    );
+    poser(
+        "charge_cotisations",
+        "Cotisations patronales",
+        cot_pat_standard,
+        0,
+    );
+    poser(
+        "charge_autres",
+        "Prévoyance et santé, part patronale",
+        cot_pat_autres,
+        0,
+    );
+    poser("dette_net", "Salaires nets à payer", 0, net_a_payer);
+    poser("dette_acomptes", "Acomptes retenus", 0, acomptes);
+    poser("dette_saisies", "Saisies sur salaire", 0, saisies);
+    poser("dette_pas", "Prélèvement à la source", 0, pas);
+    poser("dette_urssaf", "URSSAF, CSG et CRDS", 0, dette_urssaf);
+    poser(
+        "dette_autres_organismes",
+        "Retraite, chômage, prévoyance",
+        0,
+        dette_autres,
+    );
+    let d: i64 = v.iter().map(|l| l.debit_centimes).sum();
+    let c: i64 = v.iter().map(|l| l.credit_centimes).sum();
+    (v, d - c)
+}
+
+/// Écriture de variation de la provision de congés payés : (indemnités, charges) de la provision courante moins la précédente.
+/// Une variation négative est une reprise (débit de la dette, crédit de la charge).
+pub fn ecriture_provision(
+    indemnites: i64,
+    charges: i64,
+    indemnites_precedentes: i64,
+    charges_precedentes: i64,
+    compte: &dyn Fn(&str) -> String,
+) -> Vec<LigneEcriture> {
+    let di = indemnites - indemnites_precedentes;
+    let dc = charges - charges_precedentes;
+    let mut v = Vec::new();
+    let mut paire =
+        |role_charge: &'static str, role_dette: &'static str, libelle: &str, delta: i64| {
+            if delta != 0 {
+                let (d, c) = if delta > 0 { (delta, 0) } else { (0, -delta) };
+                v.push(LigneEcriture {
+                    role: role_charge,
+                    compte: compte(role_charge),
+                    libelle: libelle.to_string(),
+                    debit_centimes: d,
+                    credit_centimes: c,
+                });
+                v.push(LigneEcriture {
+                    role: role_dette,
+                    compte: compte(role_dette),
+                    libelle: libelle.to_string(),
+                    debit_centimes: c,
+                    credit_centimes: d,
+                });
+            }
+        };
+    paire(
+        "provision_cp_charge_remuneration",
+        "provision_cp_dette_remuneration",
+        "Provision de congés payés",
+        di,
+    );
+    paire(
+        "provision_cp_charge_cotisations",
+        "provision_cp_dette_charges",
+        "Provision de charges sur congés payés",
+        dc,
+    );
+    v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn defaut(role: &str) -> String {
+        ROLES
+            .iter()
+            .find(|r| r.0 == role)
+            .map(|r| r.1.to_string())
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn paie_equilibree() {
+        // Gains 2 000, cotisation URSSAF 100 sal + 300 pat, retraite 80 sal + 120 pat, mutuelle 20 sal + 20 pat,
+        // réduction -50 pat (URSSAF), acompte 100, PAS 50 : net = 2 000 - 100 - 80 - 20 - 100 - 50 = 1 650.
+        let l = [
+            ("salaire_base", "gain", 200_000, 0),
+            (
+                "maladie_maternite_invalidite_deces",
+                "cotisation",
+                10_000,
+                30_000,
+            ),
+            ("retraite_complementaire_t1", "cotisation", 8_000, 12_000),
+            ("mutuelle", "cotisation", 2_000, 2_000),
+            ("reduction_generale", "reduction", 0, -5_000),
+            ("acompte", "retenue", 10_000, 0),
+            ("prelevement_source", "retenue", 5_000, 0),
+        ];
+        let (v, ecart) = ecriture_paie(&l, 165_000, 5_000, &defaut);
+        assert_eq!(ecart, 0, "{v:?}");
+        let get = |role: &str| v.iter().find(|x| x.role == role).cloned().unwrap();
+        assert_eq!(get("charge_remuneration").debit_centimes, 200_000);
+        assert_eq!(
+            get("charge_cotisations").debit_centimes,
+            30_000 + 12_000 - 5_000
+        );
+        assert_eq!(get("charge_autres").debit_centimes, 2_000);
+        assert_eq!(get("dette_urssaf").credit_centimes, 10_000 + 30_000 - 5_000);
+        assert_eq!(
+            get("dette_autres_organismes").credit_centimes,
+            8_000 + 12_000 + 2_000 + 2_000
+        );
+        assert_eq!(get("dette_net").compte, "421000");
+    }
+
+    #[test]
+    fn ecart_signale() {
+        let l = [("salaire_base", "gain", 100_000, 0)];
+        let (_, ecart) = ecriture_paie(&l, 90_000, 0, &defaut);
+        assert_eq!(ecart, 10_000);
+    }
+
+    #[test]
+    fn provision_variation_et_reprise() {
+        let v = ecriture_provision(10_000, 4_000, 0, 0, &defaut);
+        assert_eq!(v.len(), 4);
+        assert_eq!(v[0].debit_centimes, 10_000);
+        assert_eq!(v[1].credit_centimes, 10_000);
+        let v = ecriture_provision(10_000, 4_000, 12_000, 4_000, &defaut);
+        assert_eq!(v.len(), 2);
+        assert_eq!(v[0].credit_centimes, 2_000);
+        assert_eq!(v[1].debit_centimes, 2_000);
+        assert!(ecriture_provision(1, 1, 1, 1, &defaut).is_empty());
+    }
+}

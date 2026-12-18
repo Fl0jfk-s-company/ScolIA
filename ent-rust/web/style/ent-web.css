@@ -6,20 +6,32 @@
 
 @import "../crates/ent-web-ui/style/ui.css";
 @import "absences-personnels.css";
+@import "eleves-qualite.css";
 @import "tableau-vs.css";
 @import "eleves.css";
+@import "paie-rh-sst.css";
+@import "paie-mon-espace.css";
+@import "personnels-moi.css";
 @import "personnels-missions.css";
 @import "personnels-equipes.css";
 @import "personnels-annuaire.css";
 @import "personnels-depart.css";
 @import "personnels-repartition.css";
 @import "inclusion.css";
+@import "competences.css";
+@import "competences-suivi.css";
 @import "personnels-revue.css";
 @import "grille-notes.css";
 @import "rgpd-droits.css";
 @import "discipline.css";
 @import "evaluations-pilotage.css";
+@import "evaluations-secretariat.css";
+@import "cahier-exercices.css";
 @import "rgpd-violations.css";
+@import "sante-consignes.css";
+@import "finances-comptes.css";
+@import "sante-inaptitudes.css";
+@import "matieres-offre.css";
 
 /* --- Commun --------------------------------------------------------------- */
 .lien-evitement {
@@ -54,18 +66,23 @@
 /* --- Connexion ------------------------------------------------------------ */
 .connexion {
   min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: var(--esp-6); padding: var(--esp-8) var(--esp-4); background: var(--c-fond);
+  gap: var(--esp-6); padding: var(--esp-10) var(--esp-4) var(--esp-14);
+  /* veines d'or en haut et en bas de l'écran (assets/marque/veine-or.svg) */
+  background: url("/marque/veine-or.svg") center 40px / 100% 14px no-repeat, url("/marque/veine-or.svg") center calc(100% - 16px) / 100% 14px no-repeat, var(--c-fond);
 }
 .connexion__marque { display: grid; justify-items: center; gap: var(--esp-2); text-align: center; }
 .connexion__logo {
-  width: 56px; height: 56px; border-radius: var(--rayon); background: var(--c-acc); color: var(--c-surface);
+  width: 56px; height: 56px; border-radius: var(--rayon); background: var(--c-encre); color: var(--c-surface-2);
   display: inline-flex; align-items: center; justify-content: center;
 }
 .connexion__logo .ui-icone { width: 30px; height: 30px; }
+.connexion__logo-complet { width: 52px; height: 52px; }
+.connexion__marque h1 { font-size: 40px; line-height: 1.05; font-weight: 500; }
+.connexion__marque h1 em { font-style: italic; }
 .connexion__etab { font-size: var(--taille-s); font-weight: var(--graisse-forte); color: var(--c-attenue); }
 .connexion__carte {
   width: 100%; max-width: 420px; display: grid; gap: var(--esp-4); padding: var(--esp-6);
-  background: var(--c-surface); border-radius: var(--rayon-tuile); box-shadow: var(--ombre-2);
+  background: var(--c-surface); border-radius: var(--rayon); box-shadow: 0 0 0 1px var(--c-ligne), 0 24px 60px -40px rgba(30, 32, 36, 0.35);
 }
 .connexion__formulaire { display: grid; gap: var(--esp-4); }
 .connexion__formulaire .ui-champ { min-width: 0; }
@@ -75,20 +92,20 @@
 .connexion__etab-choisi { font-size: var(--taille-s); color: var(--c-attenue); }
 .connexion__lien {
   background: none; border: 0; padding: var(--esp-1); margin: calc(var(--esp-1) * -1);
-  color: var(--c-acc); font-weight: var(--graisse-forte); cursor: pointer; text-decoration: underline;
+  color: var(--c-acc); font-weight: var(--graisse-forte); cursor: pointer; text-decoration: underline; text-decoration-color: transparent; text-decoration-thickness: 2px; text-underline-offset: 5px;
 }
-.connexion__lien:hover { color: var(--c-acc-fort); }
+.connexion__lien:hover { color: var(--c-encre); text-decoration-color: var(--c-or); }
 .connexion__pied { max-width: 420px; text-align: center; font-size: var(--taille-s); color: var(--c-attenue); }
 
 /* --- Accueil (Bento) ------------------------------------------------------ */
 .accueil-cours { display: grid; gap: var(--esp-1); }
 .accueil-cours__moment { font-size: var(--taille-s); font-weight: var(--graisse-forte); color: var(--c-attenue); }
 .accueil-cours__moment--maintenant { color: var(--c-acc); }
-.accueil-cours__titre { font-size: var(--taille-xl); line-height: 1.15; letter-spacing: -0.02em; font-weight: var(--graisse-titre); overflow-wrap: anywhere; }
+.accueil-cours__titre { font-family: var(--font-titre); font-size: calc(var(--taille-xl) * 1.3); line-height: 1.1; letter-spacing: 0; font-weight: var(--graisse-forte); overflow-wrap: anywhere; }
 .accueil-cours__detail { color: var(--c-attenue); font-variant-numeric: tabular-nums; }
 .accueil-cours__actions { display: flex; flex-wrap: wrap; gap: var(--esp-2); margin-top: auto; padding-top: var(--esp-2); }
 .accueil-chiffre { display: flex; align-items: baseline; gap: var(--esp-2); }
-.accueil-chiffre__valeur { font-size: var(--taille-affichage); line-height: 1; font-weight: var(--graisse-titre); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.accueil-chiffre__valeur { font-family: var(--font-titre); font-size: calc(var(--taille-affichage) * 1.2); line-height: 1; font-weight: var(--graisse-forte); letter-spacing: 0; font-variant-numeric: tabular-nums; }
 .accueil-chiffre__libelle { color: var(--c-attenue); }
 .accueil-annonce { align-items: flex-start; }
 .accueil-annonce__corps {

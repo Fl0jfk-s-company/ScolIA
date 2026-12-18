@@ -491,12 +491,14 @@ fn moyenne_attr(x: Option<f64>) -> String {
     x.map(|m| format!("{m:.2}/20")).unwrap_or_default()
 }
 
-/// Export LSU (collège) : structure `lsun-bilans` [NV].
+/// Export de travail du livret (collège), **non officiel** : structure interne `lsun-bilans` [NV],
+/// dans un espace de noms `urn:scolia:…` volontairement distinct de tout espace de noms
+/// ministériel (socle 9, X0) ; jamais proposé comme « fichier LSU ».
 pub fn rendre_lsu_xml(l: &LivretPeriode) -> String {
     let mut x = String::new();
     x.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     x.push_str(&format!("<!-- {} -->\n", AVERTISSEMENT_LIVRETS.replace("--", "-")));
-    x.push_str("<lsun-bilans xmlns=\"urn:fr:edu:scolarite:lsun:bilans:import\" schemaVersion=\"NV\">\n");
+    x.push_str("<lsun-bilans xmlns=\"urn:scolia:export-de-travail:livret-periode\" schemaVersion=\"NV\" officiel=\"non\">\n");
     x.push_str("  <entete>\n");
     x.push_str("    <editeur>ScolIA</editeur>\n    <application>ScolIA ENT</application>\n");
     x.push_str(&format!("    <etablissement>{}</etablissement>\n", xml_echapper(&l.uai)));

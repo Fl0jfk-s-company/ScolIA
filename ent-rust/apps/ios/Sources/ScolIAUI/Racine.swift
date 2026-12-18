@@ -10,12 +10,21 @@ public struct RacineScolIA: View {
 
     public init(modele: AppModele) { self.modele = modele }
 
+    /// Une identité existante doit d'abord se connecter (et se déverrouiller) : l'écran s'ouvre ensuite.
+    private func invitationVisible(_ inv: InvitationEnCours) -> Bool {
+        if inv.apercu?.identiteExistante != true { return true }
+        if case .connecte = modele.etat { return !modele.verrouille }
+        return false
+    }
+
     public var body: some View {
         Group {
             if let m = modele.miseAJourRequise {
                 EcranMiseAJour(message: m, modele: modele)
             } else if modele.actif == nil {
                 EcranRattachement(modele: modele)
+            } else if let inv = modele.invitation, invitationVisible(inv) {
+                EcranInvitation(modele: modele, inv: inv)
             } else {
                 switch modele.etat {
                 case .deconnecte, .secondFacteur:

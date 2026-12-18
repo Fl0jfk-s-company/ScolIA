@@ -60,7 +60,7 @@ impl RlsMode {
     }
 
     pub fn from_env() -> Self {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if let Some(m) = MODE_TEST.with(|c| c.get()) {
             return m;
         }
@@ -79,13 +79,13 @@ impl RlsMode {
 
 // Tests : force le mode pour le fil courant (`#[tokio::test]` = un seul fil), sans
 // toucher à la variable d'environnement lue une seule fois par processus.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     static MODE_TEST: std::cell::Cell<Option<RlsMode>> = const { std::cell::Cell::new(None) };
 }
 
-#[cfg(test)]
-pub(crate) fn forcer_mode_test(mode: Option<RlsMode>) {
+#[cfg(any(test, feature = "test-support"))]
+pub fn forcer_mode_test(mode: Option<RlsMode>) {
     MODE_TEST.with(|c| c.set(mode));
 }
 
@@ -99,13 +99,13 @@ pub struct TenantTx<'c> {
 /// effet en release (aucune requête ajoutée) ni quand la RLS est coupée (`RlsMode::Off` ne pose pas la variable) ; une
 /// erreur de lecture de la variable ne change rien (le contrôle ne bloque jamais).
 #[cfg(debug_assertions)]
-pub(crate) async fn verifier_connexion_etablissement(conn: &mut PgConnection, etab: Uuid, appelant: &str) {
+pub async fn verifier_connexion_etablissement(conn: &mut PgConnection, etab: Uuid, appelant: &str) {
     verifier_connexion_etablissement_mode(conn, etab, appelant, RlsMode::from_env()).await;
 }
 
 /// Même contrôle avec le mode de RLS donné (testable sans toucher à l'environnement du processus).
 #[cfg(debug_assertions)]
-pub(crate) async fn verifier_connexion_etablissement_mode(conn: &mut PgConnection, etab: Uuid, appelant: &str, mode: RlsMode) {
+pub async fn verifier_connexion_etablissement_mode(conn: &mut PgConnection, etab: Uuid, appelant: &str, mode: RlsMode) {
     if mode == RlsMode::Off {
         return;
     }
@@ -124,7 +124,7 @@ pub(crate) async fn verifier_connexion_etablissement_mode(conn: &mut PgConnectio
 /// Release : aucun contrôle (voir la version de débogage).
 #[cfg(not(debug_assertions))]
 #[inline]
-pub(crate) async fn verifier_connexion_etablissement(_conn: &mut PgConnection, _etab: Uuid, _appelant: &str) {}
+pub async fn verifier_connexion_etablissement(_conn: &mut PgConnection, _etab: Uuid, _appelant: &str) {}
 
 impl TenantTx<'static> {
     /// Ouvre la transaction et pose l'établissement (selon `ENT_RLS_MODE`).
@@ -425,7 +425,7 @@ mod tests {
             return;
         };
         let pool = sqlx::PgPool::connect(&url).await.expect("pool");
-        let ent = crate::PgEnt::from_pool(pool.clone());
+        let ent = crate::PgEntCore::from_pool(pool.clone());
         ent.migrate().await.expect("migrations");
         // Deux établissements (UUID triés : le premier échoue, le second doit être traité).
         let (mut a, mut b) = (Uuid::new_v4(), Uuid::new_v4());
