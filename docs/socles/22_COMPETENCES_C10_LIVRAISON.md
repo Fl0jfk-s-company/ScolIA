@@ -11,3 +11,7 @@
 
 ## 2. Non fait
 Saisie hors ligne (CC-27 : refus explicite après l'arrêt, CMP-127 « hors ligne avec version » : à faire avec la file d'écritures différées de MB7), observation rapide depuis l'appel ou le cahier de textes, synthèses de période, éléments adaptés par un coordonnateur de dispositif (C7b, PR 471).
+
+## Reprise sur ENT (2026-12-18)
+
+La partie **mobile** de cette PR (modules `Competences` Android et iOS pour le personnel qui positionne) a été retirée de la fusion avec ENT : ENT a depuis remplacé les fichiers « registre » mobiles (`Capacites`, `Ecrans`, `Racine`) par le registre de déclarations (`RegistreModules`) et porte déjà la lecture des compétences par la famille (`CompetencesFamille`). Le module de positionnement par le personnel est **à refaire sur ce registre** (une `DeclarationModule` et un fichier par plateforme) ; les fichiers d'origine restent dans l'historique de la branche (commit `a48dfeb`... voir `git log` de la PR).
