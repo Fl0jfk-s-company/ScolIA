@@ -54,6 +54,8 @@ pub fn routes() -> Router<AppState> {
         .merge(crate::internat_vie::routes())
         .merge(crate::internat_securite::routes())
         .merge(crate::internat_rentree::routes())
+        .merge(crate::internat_bilan::routes())
+        .merge(crate::internat_argent::routes())
 }
 
 #[derive(Debug, Deserialize)]

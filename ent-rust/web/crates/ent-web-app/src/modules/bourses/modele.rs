@@ -131,6 +131,54 @@ pub fn options(table: &[(&str, &str)]) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Cycles de la bourse nationale : collège (échelons 1 à 3), lycée (1 à 6).
+pub const CYCLES: [(&str, &str); 2] = [("college", "Collège"), ("lycee", "Lycée")];
+
+pub fn libelle_cycle(cycle: &str) -> &'static str {
+    match cycle {
+        "college" => "Collège",
+        "lycee" => "Lycée",
+        _ => "Sans cycle",
+    }
+}
+
+/// Dernier échelon du cycle (le collège s'arrête à 3).
+pub fn echelon_max(cycle: &str) -> i16 {
+    if cycle == "college" {
+        3
+    } else {
+        6
+    }
+}
+
+/// Échelons proposés pour un cycle ; sans cycle, 1 à 6.
+pub fn options_echelons(cycle: &str) -> Vec<(String, String)> {
+    (1..=echelon_max(cycle))
+        .map(|n| (n.to_string(), format!("Échelon {n}")))
+        .collect()
+}
+
+/// Montant du barème pour (cycle, échelon), s'il est posé.
+pub fn montant_du_bareme(
+    lignes: &[ent_web_api::LigneBaremeBourse],
+    cycle: &str,
+    echelon: i16,
+) -> Option<i64> {
+    lignes
+        .iter()
+        .find(|l| l.cycle == cycle && l.echelon == echelon)
+        .map(|l| l.montant_annuel_centimes)
+}
+
+/// Montant en centimes réécrit en euros pour un champ de saisie (« 450,50 », « 450 »), sans flottant.
+pub fn saisie_euros(centimes: i64) -> String {
+    if centimes % 100 == 0 {
+        (centimes / 100).to_string()
+    } else {
+        format!("{},{:02}", centimes / 100, centimes % 100)
+    }
+}
+
 /// Durée en heures lue en jours et heures (« 2 j 5 h »).
 pub fn duree_lisible(heures: i64) -> String {
     let h = heures.max(0);
@@ -278,5 +326,30 @@ mod tests {
         assert!(libelle_mode("deduction").contains("facture"));
         assert!(libelle_mode("famille").contains("famille"));
         assert!(libelle_mode("?").contains("préciser"));
+    }
+
+    #[test]
+    fn le_college_n_a_que_trois_echelons() {
+        assert_eq!(options_echelons("college").len(), 3);
+        assert_eq!(options_echelons("lycee").len(), 6);
+        assert_eq!(options_echelons("").len(), 6);
+        assert_eq!(libelle_cycle("college"), "Collège");
+        assert_eq!(libelle_cycle(""), "Sans cycle");
+    }
+
+    #[test]
+    fn le_montant_du_bareme_se_lit_par_cycle_et_echelon() {
+        let l = vec![ent_web_api::LigneBaremeBourse {
+            cycle: "lycee".into(),
+            echelon: 2,
+            montant_annuel_centimes: 45_050,
+            plafond_ressources_centimes: None,
+        }];
+        assert_eq!(montant_du_bareme(&l, "lycee", 2), Some(45_050));
+        assert_eq!(montant_du_bareme(&l, "college", 2), None);
+        assert_eq!(montant_du_bareme(&l, "lycee", 3), None);
+        assert_eq!(saisie_euros(45_050), "450,50");
+        assert_eq!(saisie_euros(45_000), "450");
+        assert_eq!(centimes_depuis(&saisie_euros(45_005)), Ok(45_005));
     }
 }

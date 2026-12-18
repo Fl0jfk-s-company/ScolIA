@@ -1,0 +1,12 @@
+{
+  "corps": {
+    "avis_id": "00000000-0000-4000-8000-000000000001",
+    "avis_retire": false,
+    "deja_fait": false,
+    "destinataires": 1,
+    "id": "00000000-0000-4000-8000-000000000002",
+    "sans_destinataire": false
+  },
+  "route": "POST /assiduite/eleves/{id}/prevenir-maintenant",
+  "statut": 200
+}

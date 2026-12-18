@@ -1,0 +1,17 @@
+# Mes absences (absences du personnel, socle 15, lot A12) : tout agent déclare la sienne, la suit, la prolonge, reprend
+# plus tôt, l'annule, ou confirme celle qu'un collègue a signalée. Valider, requalifier, les pièces, le remplacement et
+# les compteurs restent sur le web.
+GET /personnels/absences/natures
+GET /personnels/absences/moi
+POST /personnels/absences
+POST /personnels/absences/{id}/prolonger
+POST /personnels/absences/{id}/ecourter
+POST /personnels/absences/{id}/annuler
+POST /personnels/absences/{id}/confirmer
+
+# Absences de l'équipe (socle 15, A12) : la direction et les valideurs décident depuis leur téléphone ; qui est absent se lit
+# sans nature ni motif (R-AP3). Requalifier, instruire, pièces, remplacement et compteurs restent sur le web.
+GET /personnels/absences/organisation
+GET /personnels/absences/a-valider
+POST /personnels/absences/{id}/valider
+POST /personnels/absences/{id}/refuser

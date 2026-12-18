@@ -11,16 +11,19 @@ public struct Espace: Equatable, Sendable {
     public let enrolementRequis: Bool
     /// Le personnel a une portée « mes classes / mes groupes » (cours, appel, cahier de textes).
     public let enseigne: Bool
+    /// Droit `discipline.observer` : « Noter un fait » depuis la fiche d'appel (affichage seulement, le serveur juge).
+    public let observe: Bool
     /// Onglets visibles (TabView : 4 + « Plus » géré par iOS au-delà de 5).
     public var onglets: [Module] { Array(modules.prefix(4)) }
     public var autres: [Module] { Array(modules.dropFirst(4)) }
     public func contient(_ m: Module) -> Bool { modules.contains(m) }
 
-    public init(profil: Profil, modules: [Module], enrolementRequis: Bool, enseigne: Bool = false) {
+    public init(profil: Profil, modules: [Module], enrolementRequis: Bool, enseigne: Bool = false, observe: Bool = false) {
         self.profil = profil
         self.modules = modules
         self.enrolementRequis = enrolementRequis
         self.enseigne = enseigne
+        self.observe = observe
     }
 }
 
@@ -51,7 +54,8 @@ public enum Capacites {
         let tries = visibles.filter { $0 != .profil }.enumerated()
             .sorted { (RegistreModules.priorite($0.element) ?? Int.max, $0.offset) < (RegistreModules.priorite($1.element) ?? Int.max, $1.offset) }
             .map(\.element)
-        return Espace(profil: profil, modules: tries + visibles.filter { $0 == .profil }, enrolementRequis: false, enseigne: enseigne)
+        return Espace(profil: profil, modules: tries + visibles.filter { $0 == .profil }, enrolementRequis: false, enseigne: enseigne,
+                      observe: profil == .personnel && droits.contains { $0.action == "discipline.observer" })
     }
 
     /// Élève (compte lié à un élève) ou parent ; tout autre compte est du personnel.

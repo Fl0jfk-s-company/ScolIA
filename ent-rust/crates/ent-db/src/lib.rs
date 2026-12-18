@@ -9,7 +9,10 @@
 // refactoring sans gain de sécurité ; à reprendre module par module lors de leur prochaine refonte.
 #![allow(clippy::type_complexity, clippy::too_many_arguments)]
 
-mod absence_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::absence_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::msg_xmin_gele;
 mod individu;
 mod assiduite;
 mod assiduite_as1;
@@ -174,9 +177,11 @@ pub mod cdi_serie;
 pub mod competences_c1;
 pub mod competences_c2;
 pub mod competences_c7;
+pub mod competences_c7b;
 pub mod bourses_b0;
 pub mod bourses_b1;
 pub mod bourses_b2;
+pub mod bourses_b2b;
 pub mod bourses_b5;
 pub mod bourses_b6;
 pub mod brouillons;
@@ -229,11 +234,15 @@ mod tests_competences_c2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_competences_c7;
 #[cfg(all(test, feature = "labo"))]
+mod tests_competences_c7b;
+#[cfg(all(test, feature = "labo"))]
 mod tests_bourses_b0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_bourses_b1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_bourses_b2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bourses_b2b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_bourses_b5;
 #[cfg(all(test, feature = "labo"))]
@@ -283,38 +292,61 @@ pub mod notifications;
 pub mod ntf;
 pub mod agenda;
 pub mod agenda_lieux;
+pub mod agenda_rdv;
 pub mod rencontres;
-mod champs_chiffres;
-mod annonce_repo;
-mod appel_repo;
-mod auth_repo;
-mod carnet_repo;
-mod cahier_texte_repo;
-mod continuum_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::champs_chiffres;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::annonce_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::appel_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::auth_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::carnet_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::cahier_texte_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::continuum_repo;
 mod copilote;
 mod copilote_garde;
-mod edt_repo;
-mod document_repo;
-mod eleve_compte_repo;
-mod eleve_repo;
-mod event_store;
-mod foyer_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::edt_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::document_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::eleve_compte_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::eleve_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::event_store;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::foyer_repo;
 mod infirmerie_repo;
-mod psy_repo;
-mod matiere_repo;
-mod migrate;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::psy_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::matiere_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::migrate;
 mod controle_demarrage;
-mod motif_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::motif_repo;
 mod fac_repo;
-mod mail_repo;
-mod sms_repo;
-mod push_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::mail_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::sms_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::push_repo;
 pub mod idempotence;
 pub mod mobile_appareil;
-mod bank_repo;
-mod msg_repo;
-mod journal_limite;
-mod msg_xmin_gele;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::bank_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::msg_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::journal_limite;
 #[cfg(test)]
 mod garde_messagerie_lecture;
 pub mod msg_matrice;
@@ -345,7 +377,8 @@ pub use msg_m5::{
     IssueAnalyse, RapportRepriseM5, CARTES_MAX_PAR_MESSAGE, ESPACE_SERVI, RETENTION_MSG_INFECTEES_JOURS,
     RETENTION_MSG_REJETEES_JOURS,
 };
-mod note_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::note_repo;
 pub mod cahier;
 pub mod cahier_c10;
 pub mod cahier_c2;
@@ -363,11 +396,14 @@ pub mod cahier_c9;
 mod charge_calcul;
 mod evaluations_calendrier;
 pub mod cahier_reactions;
-pub mod outbox;
+pub use ent_db_noyau::outbox;
 pub mod reactions;
-mod option_repo;
-mod periode_repo;
-mod pg_err;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::option_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::periode_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::pg_err;
 #[cfg(test)]
 mod tests_l6;
 #[cfg(all(test, feature = "labo"))]
@@ -413,6 +449,10 @@ mod tests_agenda_ag1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_agenda_ag3;
 #[cfg(all(test, feature = "labo"))]
+mod tests_agenda_ag4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_agenda_ag5;
+#[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m0a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m0b;
@@ -444,19 +484,25 @@ mod tests_messagerie_p4;
 mod tests_messagerie_p5;
 #[cfg(test)]
 mod tests_champs_chiffres;
-mod repas_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::repas_repo;
 mod restauration_r0;
 mod restauration_r1;
 mod restauration_r5;
 mod restauration_r5_menus;
-mod tenant_tx;
-mod sortie_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::tenant_tx;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::sortie_repo;
 mod internat_cas;
 mod internat_hebergement;
 mod internat_nuit;
 mod internat_reactions;
+mod internat_bilan;
+mod internat_argent;
 mod internat_rentree;
-mod internat_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::internat_repo;
 mod accueil_ac0;
 mod visio_rdv;
 mod visio_vi1;
@@ -475,6 +521,8 @@ pub mod pilotage_pi3;
 pub mod postbac_pba1;
 /// Socle 51, lot PBA6 (calendrier) : alternance, exceptions, lieu attendu.
 pub mod postbac_pba2;
+pub mod postbac_pba4;
+pub mod postbac_ref;
 /// Socle 36, lot SO1 : niveaux d'activation, cercles, cellule protection, empêchements, journal des accès.
 pub mod suivi_so1;
 /// Socle 36, lot SO2 : information préoccupante et signalement au procureur.
@@ -536,14 +584,22 @@ mod accueil_ac4;
 mod accueil_ac3;
 mod internat_securite;
 mod internat_sorties;
-mod dispense_vs_repo;
-mod journal_repo;
-mod doc_signer_repo;
-mod conseil_classe_repo;
-mod info_comp_repo;
-mod vacances_repo;
-mod menu_cantine_repo;
-mod quotient_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::dispense_vs_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::journal_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::doc_signer_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::conseil_classe_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::info_comp_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::vacances_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::menu_cantine_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::quotient_repo;
 mod referentiel_repo;
 mod ref_commun;
 mod referentiel_structure;
@@ -577,11 +633,16 @@ pub mod delegation;
 mod edt_reactions;
 mod referentiel_classe_id;
 mod referentiel_groupes;
-mod retard_repo;
-mod competence_repo;
-mod passkey_repo;
-mod email_change_repo;
-mod recuperation_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::retard_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::competence_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::passkey_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::email_change_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::recuperation_repo;
 mod perimetre;
 pub mod acces;
 pub mod paiements_mandats;
@@ -646,7 +707,8 @@ pub mod finances_sepa;
 pub mod paiement_en_ligne;
 mod securite_repo;
 mod etablissement_repo;
-mod oidc_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::oidc_repo;
 mod pra;
 pub mod conservation;
 pub mod conservation_regles;
@@ -664,32 +726,43 @@ pub mod gouvernance_rgpd;
 pub mod registre_rgpd;
 pub mod reprise_rgpd;
 pub mod extrait_personne;
-pub mod registre_donnees;
+pub use ent_db_noyau::registre_donnees;
 pub mod reprise;
 pub mod reprise_file;
 pub mod reprise_rapprochement;
 pub mod reprise_zone;
 mod objets;
 pub mod reprise_bytea;
-mod tva_repo;
-mod param_etab_repo;
-mod salle_repo;
-mod filiere_repo;
-mod inscription_repo;
-mod iban_histo_repo;
-mod tarif_conso_repo;
-mod absence_rh_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::tva_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::param_etab_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::salle_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::filiere_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::inscription_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::iban_histo_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::tarif_conso_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::absence_rh_repo;
 pub mod absences_personnels;
 pub mod absences_personnels_ports;
 pub mod absences_rh;
-mod stage_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::stage_repo;
 mod stages_st1;
-mod edt_contrainte_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::edt_contrainte_repo;
 #[cfg(feature = "labo")]
 mod seed;
 mod service;
-mod signal_repo;
-pub mod url_guard;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::signal_repo;
+pub use ent_db_noyau::url_guard;
 pub mod rate_limit;
 pub use rate_limit::{Decision, Quota, RateLimiter};
 
@@ -1012,6 +1085,8 @@ mod tests_notifications_n3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_notifications_n4;
 #[cfg(all(test, feature = "labo"))]
+mod tests_notifications_n12;
+#[cfg(all(test, feature = "labo"))]
 mod tests_d022;
 #[cfg(all(test, feature = "labo"))]
 mod tests_d022_bis;
@@ -1322,6 +1397,8 @@ mod tests_postbac_pba1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba2;
 #[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba4;
+#[cfg(all(test, feature = "labo"))]
 mod tests_suivi_so1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_suivi_so2;
@@ -1393,6 +1470,10 @@ mod tests_paie_rh19b;
 mod tests_paie_rh19c;
 #[cfg(all(test, feature = "labo"))]
 mod tests_internat_i5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_internat_i7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_internat_i9;
 #[cfg(all(test, feature = "labo"))]
 mod tests_internat_i8;
 #[cfg(all(test, feature = "labo"))]

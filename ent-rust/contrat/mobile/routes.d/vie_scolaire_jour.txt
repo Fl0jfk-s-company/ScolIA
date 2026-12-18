@@ -1,0 +1,8 @@
+# Vie scolaire du jour (assiduité, socle 12, AS6 et AS14b-bis) : la file du matin classée par le serveur, les exclus de cours
+# non arrivés, « je prends » et clôture d'une alerte, « prévenir la famille maintenant » (après confirmation). Courriers,
+# justificatifs, requalification, relances et paramétrage restent sur le web.
+GET /assiduite/file-du-matin
+GET /assiduite/exclus-du-jour
+POST /assiduite/alertes/{id}/prendre
+POST /assiduite/alertes/{id}/traiter
+POST /assiduite/eleves/{id}/prevenir-maintenant
