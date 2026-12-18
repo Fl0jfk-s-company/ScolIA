@@ -337,8 +337,11 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         let voit_origine = r.est_animateur();
+        // Un élève (ou son compte famille) ne voit pas la liste nominative de ses camarades : les adultes de l'espace et lui-même.
+        let compte_eleve = matches!(role, "eleve" | "parent");
         Ok(lignes
             .iter()
+            .filter(|l| !compte_eleve || !l.get::<bool, _>(3) || l.get::<Uuid, _>(0) == moi.personne)
             .filter_map(|l| {
                 Some(MembreEffectifVue {
                     personne_id: l.get(0),

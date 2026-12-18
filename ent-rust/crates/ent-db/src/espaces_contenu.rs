@@ -1275,6 +1275,8 @@ impl PgEnt {
                 return Err(conflit("Ce fichier n'est plus disponible."));
             }
             let partage = partage_sur(conn, etab, Some(el.id), el.dossier_id, moi.personne, jour).await?;
+            // La règle du dossier est relue à l'écriture (elle a pu changer entre la réservation et le dépôt).
+            let role = role_sous_regle(conn, etab, role, el.dossier_id, moi.personne, Some(el.auteur)).await?;
             if !(Acces { role, partage }).ecrit() {
                 return Err(interdit("Vous ne pouvez plus déposer de version de ce fichier."));
             }
@@ -1298,6 +1300,7 @@ impl PgEnt {
                 Some(d) => partage_sur(conn, etab, None, Some(d), moi.personne, jour).await?,
                 None => None,
             };
+            let role = role_sous_regle(conn, etab, role, dossier_id, moi.personne, None).await?;
             if !(Acces { role, partage }).ecrit() {
                 return Err(interdit("Vous ne pouvez plus déposer ici."));
             }
