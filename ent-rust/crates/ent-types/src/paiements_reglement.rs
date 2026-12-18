@@ -33,6 +33,9 @@ pub struct EncaisserBody {
     /// Imputation désignée ; absente ou vide : les plus anciennes pièces d'abord.
     #[serde(default)]
     pub imputations: Option<Vec<ImputationDemandee>>,
+    /// Clé choisie par le client pour un envoi : un second envoi avec la même clé est refusé (409), jamais enregistré deux fois.
+    #[serde(default)]
+    pub cle_idempotence: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

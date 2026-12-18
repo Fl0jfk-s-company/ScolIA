@@ -48,7 +48,7 @@ async fn porte_monnaie_jamais_de_refus_de_repas_et_l_eleve_ne_voit_que_son_solde
         Err(EntDbError::SaisieInvalide(_))
     ));
     // Droits : ni le parent ni le professeur ne rechargent ni ne fixent un tarif.
-    let rech = RechargeBody { montant_centimes: 2_000, moyen: "cheque".into(), reference: Some("CHQ 77".into()), jour: None };
+    let rech = RechargeBody { montant_centimes: 2_000, moyen: "cheque".into(), reference: Some("CHQ 77".into()), jour: None, cle_idempotence: None };
     assert!(matches!(ent.porte_monnaie_recharger_for_actor(etab, c.parent_lea.user_id, Role::Parent.as_str(), pm.id, &rech).await, Err(EntDbError::Forbidden)));
     assert!(matches!(ent.porte_monnaie_tarif_poser_for_actor(etab, c.prof.user_id, Role::Prof.as_str(), &TarifBody { kind: "midi".into(), tarif_centimes: 450 }).await, Err(EntDbError::Forbidden)));
     ent.porte_monnaie_tarif_poser_for_actor(etab, u, r, &TarifBody { kind: "midi".into(), tarif_centimes: 450 }).await.expect("tarif");
@@ -114,7 +114,7 @@ async fn attestations_montants_seuls_par_eleve_et_par_categorie() {
     // Un règlement de 500 € sur cette pièce (imputation désignée).
     ent.encaisser_for_actor(etab, u, r, &EncaisserBody {
         foyer_id: foyer, moyen: "virement".into(), montant_centimes: 50_000, recu_le: None, reference: None, payeur_libelle: None,
-        imputations: Some(vec![ent_types::paiements_reglement::ImputationDemandee { facture_id: fid, montant_centimes: 50_000 }]),
+        imputations: Some(vec![ent_types::paiements_reglement::ImputationDemandee { facture_id: fid, montant_centimes: 50_000 }]), cle_idempotence: None,
     }).await.expect("règlement");
     let auj = crate::finances::aujourd_hui();
     let demande = |t: &str| AttestationDemande { foyer_id: Some(foyer), type_attestation: t.into(), eleve_id: Some(eleve), debut: Some(auj), fin: Some(auj) };

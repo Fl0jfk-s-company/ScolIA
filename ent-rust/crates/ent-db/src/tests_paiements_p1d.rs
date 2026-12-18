@@ -37,7 +37,7 @@ async fn statut(ent: &PgEnt, f: Uuid) -> String {
 }
 
 fn corps(foyer: Uuid, moyen: &str, montant: i64) -> EncaisserBody {
-    EncaisserBody { foyer_id: foyer, moyen: moyen.into(), montant_centimes: montant, recu_le: None, reference: None, payeur_libelle: None, imputations: None }
+    EncaisserBody { foyer_id: foyer, moyen: moyen.into(), montant_centimes: montant, recu_le: None, reference: None, payeur_libelle: None, imputations: None, cle_idempotence: None }
 }
 
 #[tokio::test]

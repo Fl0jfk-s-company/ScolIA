@@ -190,7 +190,9 @@ fn FormRecharge(id: Uuid, version: RwSignal<u32>, ouvert: RwSignal<bool>) -> imp
     let moyen = RwSignal::new("cheque".to_string());
     let montant = RwSignal::new(String::new());
     let reference = RwSignal::new(String::new());
+    let nonce = RwSignal::new(0u32);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| {
+        nonce.update(|n| *n += 1);
         ouvert.set(false);
         version.update(|v| *v += 1);
     }));
@@ -205,6 +207,7 @@ fn FormRecharge(id: Uuid, version: RwSignal<u32>, ouvert: RwSignal<bool>) -> imp
             moyen: moyen.get_untracked(),
             reference: (!r.trim().is_empty()).then_some(r),
             jour: None,
+            cle_idempotence: Some(format!("{id}-{}", nonce.get_untracked())),
         };
         ecriture.lancer(async move {
             let m = session::client().porte_monnaie_recharger(id, &b).await?;

@@ -51,6 +51,9 @@ pub struct RechargeBody {
     pub reference: Option<String>,
     #[serde(default)]
     pub jour: Option<NaiveDate>,
+    /// Clé d'idempotence : un second envoi avec la même clé est refusé (409).
+    #[serde(default)]
+    pub cle_idempotence: Option<String>,
 }
 
 /// `POST /paiements/porte-monnaies/{id}/mouvements/{mvt}/annulation`.

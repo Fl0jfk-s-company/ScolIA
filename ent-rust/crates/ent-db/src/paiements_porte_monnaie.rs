@@ -90,6 +90,7 @@ async fn verrouiller(conn: &mut PgConnection, etab: Uuid, pm: Uuid) -> Result<(U
     Ok(r)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn mouvement_insere(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -104,13 +105,32 @@ async fn mouvement_insere(
     motif: Option<&str>,
     par: Option<Uuid>,
 ) -> Result<(Uuid, String), EntDbError> {
+    mouvement_insere_cle(conn, etab, pm, nature, montant, jour, moyen, reference, passage, contre, motif, par, None).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn mouvement_insere_cle(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    pm: Uuid,
+    nature: &str,
+    montant: i64,
+    jour: NaiveDate,
+    moyen: Option<&str>,
+    reference: Option<&str>,
+    passage: Option<Uuid>,
+    contre: Option<Uuid>,
+    motif: Option<&str>,
+    par: Option<Uuid>,
+    cle: Option<&str>,
+) -> Result<(Uuid, String), EntDbError> {
     let n = prochain_numero(conn, etab, "pm_mouvement").await?;
     let numero = format!("M{n:06}");
     let id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_fin_porte_monnaie_mouvement (id, etablissement_id, porte_monnaie_id, numero, nature, montant_centimes, jour,
-                moyen, reference, passage_id, contre_passe_id, motif, par)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
+                moyen, reference, passage_id, contre_passe_id, motif, par, cle_idempotence)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)",
     )
     .bind(id)
     .bind(etab)
@@ -125,6 +145,7 @@ async fn mouvement_insere(
     .bind(contre)
     .bind(motif)
     .bind(par)
+    .bind(cle)
     .execute(&mut *conn)
     .await
     .map_err(db)?;
@@ -273,6 +294,10 @@ impl PgEnt {
         if jour > aujourd_hui() {
             return Err(invalide("date dans le futur"));
         }
+        // Espèces : jamais antidatées (la caisse du jour fait foi, plafond de la caisse inclus).
+        if b.moyen == "especes" && jour != aujourd_hui() {
+            return Err(invalide("une recharge en espèces porte la date du jour"));
+        }
         let reference = b.reference.as_deref().map(str::trim).filter(|s| !s.is_empty());
         if reference.is_some_and(|r| r.chars().count() > 80) {
             return Err(invalide("référence trop longue (80 caractères)"));
@@ -282,7 +307,40 @@ impl PgEnt {
         if ferme {
             return Err(conflit("porte-monnaie fermé"));
         }
-        let (id, numero) = mouvement_insere(&mut tx, etab, pm, "recharge", b.montant_centimes, jour, Some(&b.moyen), reference, None, None, None, Some(actor)).await?;
+        // R-P18 (D. 112-3) : le plafond de 1 000 € en espèces par foyer et par jour compte aussi les recharges.
+        if b.moyen == "especes" {
+            let (deja,): (i64,) = sqlx::query_as(
+                "SELECT (COALESCE((SELECT sum(r.montant_centimes) FROM ent_fin_reglement r
+                        WHERE r.etablissement_id = $1 AND r.foyer_id = $2 AND r.moyen = 'especes' AND r.recu_le = $3
+                          AND NOT EXISTS (SELECT 1 FROM ent_fin_reglement_annulation a WHERE a.etablissement_id = r.etablissement_id AND a.reglement_id = r.id)), 0)
+                      + COALESCE((SELECT sum(m.montant_centimes) FROM ent_fin_porte_monnaie_mouvement m
+                          JOIN ent_fin_porte_monnaie p ON p.etablissement_id = m.etablissement_id AND p.id = m.porte_monnaie_id
+                        WHERE m.etablissement_id = $1 AND p.foyer_id = $2 AND m.nature = 'recharge' AND m.moyen = 'especes' AND m.jour = $3
+                          AND NOT EXISTS (SELECT 1 FROM ent_fin_porte_monnaie_mouvement c WHERE c.etablissement_id = m.etablissement_id AND c.contre_passe_id = m.id)), 0))::bigint",
+            )
+            .bind(etab)
+            .bind(foyer)
+            .bind(jour)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if !crate::paiements_caisse::especes_dans_le_plafond(deja, b.montant_centimes) {
+                return Err(invalide("Espèces : 1 000 € au plus par foyer et par jour (D. 112-3) ; autre moyen de paiement."));
+            }
+        }
+        let cle = crate::paiements_reglement::cle_valide(&b.cle_idempotence)?;
+        if let Some(c) = &cle {
+            let (deja,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_fin_porte_monnaie_mouvement WHERE etablissement_id = $1 AND cle_idempotence = $2")
+                .bind(etab)
+                .bind(c)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+            if deja > 0 {
+                return Err(conflit("recharge déjà enregistrée (même clé d'envoi)"));
+            }
+        }
+        let (id, numero) = mouvement_insere_cle(&mut tx, etab, pm, "recharge", b.montant_centimes, jour, Some(&b.moyen), reference, None, None, None, Some(actor), cle.as_deref()).await?;
         let apres = solde(&mut tx, etab, pm).await?;
         publier_finance(
             &mut tx,
@@ -554,7 +612,11 @@ impl PgEnt {
         for r in famille {
             let id = r.0;
             let d = pm_dto(r);
-            let mouvements = mouvements_tx(&mut tx, etab, id, 30).await?;
+            // Le motif d'une contre-passation est interne (guichet) : la famille ne le voit pas.
+            let mut mouvements = mouvements_tx(&mut tx, etab, id, 30).await?;
+            for m in &mut mouvements {
+                m.motif = None;
+            }
             v.push(MonPorteMonnaieDto { eleve_id: d.eleve_id, eleve_libelle: d.eleve_libelle, solde_centimes: d.solde_centimes, etat: d.etat, mouvements });
         }
         for r in propre {

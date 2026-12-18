@@ -96,7 +96,12 @@ fn FormReglement(
     let reference = RwSignal::new(String::new());
     let tiers = RwSignal::new(String::new());
     let designations = RwSignal::new(Vec::<(Uuid, RwSignal<String>)>::new());
-    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    // Clé d'idempotence : stable tant que l'envoi n'a pas réussi (double clic, nouvel essai), renouvelée après un succès.
+    let nonce = RwSignal::new(0u32);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| {
+        nonce.update(|n| *n += 1);
+        version.update(|v| *v += 1);
+    }));
     let compte = LocalResource::new(move || {
         let f = Uuid::parse_str(&foyer.get()).ok();
         async move {
@@ -141,6 +146,7 @@ fn FormReglement(
             reference: texte(reference),
             payeur_libelle: texte(tiers),
             imputations,
+            cle_idempotence: Some(format!("{foyer_id}-{}", nonce.get_untracked())),
         };
         ecriture.lancer(async move {
             let e = session::client().reglement_encaisser(&b).await?;

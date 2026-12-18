@@ -37,6 +37,15 @@ use crate::finances::{
 use crate::outbox::Causalite;
 use crate::service::{EntDbError, PgEnt};
 
+/// Clé d'idempotence facultative : 8 à 100 caractères visibles.
+pub(crate) fn cle_valide(c: &Option<String>) -> Result<Option<String>, EntDbError> {
+    match c.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        None => Ok(None),
+        Some(k) if (8..=100).contains(&k.chars().count()) && k.chars().all(|c| !c.is_control()) => Ok(Some(k.to_string())),
+        Some(_) => Err(invalide("clé d'idempotence : 8 à 100 caractères")),
+    }
+}
+
 /// Nombre de chèques d'une saisie en série.
 pub const SERIE_MAX: usize = 200;
 
@@ -348,10 +357,22 @@ impl PgEnt {
         .map_err(db)?;
         let restes: Vec<(Uuid, i64)> = factures.iter().map(|f| (f.id, f.reste())).filter(|x| x.1 > 0).collect();
         let parts = repartir(b.montant_centimes, &restes, &designees).map_err(invalide)?;
+        let cle = cle_valide(&b.cle_idempotence)?;
+        if let Some(c) = &cle {
+            let (deja,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_fin_reglement WHERE etablissement_id = $1 AND cle_idempotence = $2")
+                .bind(etab)
+                .bind(c)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+            if deja > 0 {
+                return Err(conflit("règlement déjà enregistré (même clé d'envoi)"));
+            }
+        }
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_fin_reglement (id, etablissement_id, foyer_id, montant_centimes, moyen, reference, recu_le,
-                    non_impute_centimes, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8)",
+                    non_impute_centimes, created_by, cle_idempotence) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, $9)",
         )
         .bind(id)
         .bind(etab)
@@ -361,6 +382,7 @@ impl PgEnt {
         .bind(&reference)
         .bind(recu_le)
         .bind(actor)
+        .bind(&cle)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -486,6 +508,7 @@ impl PgEnt {
     /// Ancienne route `/finances/reglements` (droit `facturation.gerer`) : même chemin, imputation sur les plus anciennes.
     pub async fn enregistrer_reglement_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, b: &ReglementBody) -> Result<ReglementDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::PaiementsEncaisser).await?;
         let e = self
             .encaisser_apres_droit(
                 etab,
@@ -499,6 +522,7 @@ impl PgEnt {
                     reference: b.reference.clone(),
                     payeur_libelle: None,
                     imputations: None,
+                    cle_idempotence: None,
                 },
             )
             .await?;
@@ -546,6 +570,7 @@ impl PgEnt {
                         reference: l.reference.clone(),
                         payeur_libelle: l.payeur_libelle.clone(),
                         imputations: None,
+                        cle_idempotence: None,
                     },
                 )
                 .await;
