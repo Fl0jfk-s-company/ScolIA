@@ -21,6 +21,7 @@ use super::modele::{
     page_precedente, page_suivante, recherche_a_envoyer, resume_page, teinte_gravite, ton_statut,
     MESSAGE_TRONQUE, PAGE_TAILLE, STATUTS,
 };
+use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
 use crate::noyau::session;
@@ -40,6 +41,7 @@ pub fn PageListeEleves() -> impl IntoView {
     let derniere = RwSignal::new(None::<EleveListeDto>);
     let classes_connues = RwSignal::new(Vec::<String>::new());
     let annonce = RwSignal::new(String::new());
+    let droits = use_droits_moteur();
 
     // La recherche part après une pause de frappe ; une seule lettre ne cherche rien.
     Effect::new(move |_| {
@@ -138,6 +140,15 @@ pub fn PageListeEleves() -> impl IntoView {
             sous_titre="Retrouvez un élève, puis ouvrez sa fiche. Vous ne voyez que ce que vos droits permettent.".to_string()
         />
         <Annonce message=annonce/>
+        <Show when=move || droits.with(|d| d.a("eleves.propositions.traiter") || d.a("eleves.identite.modifier") || d.a("eleves.fusionner"))>
+            <nav class="eleves-aide" aria-label="Qualité des fiches">
+                "Qualité des fiches : "
+                <Show when=move || droits.with(|d| d.a("eleves.propositions.traiter"))>
+                    <a href=navigation::FICHES_PROPOSITIONS>"propositions de modification"</a>" · "
+                </Show>
+                <a href=navigation::FICHES_DOUBLONS>"doublons probables"</a>
+            </nav>
+        </Show>
         <section class="eleves-outils" aria-label="Recherche et filtres">
             <div class="eleves-outils__recherche">
                 <Recherche

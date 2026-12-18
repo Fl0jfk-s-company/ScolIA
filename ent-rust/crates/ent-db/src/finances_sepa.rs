@@ -1475,50 +1475,108 @@ impl PgEnt {
             return Err(invalide("période close seulement (fin avant aujourd'hui)"));
         }
         let mut tx = self.fin_tx(etab).await?;
+        // Deux exports simultanés choisiraient les mêmes pièces : le second échouerait sur l'index
+        // unique des pièces actives. On sérialise les exports d'un établissement.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('ent_fin_export:' || $1::TEXT, 0))")
+            .bind(etab)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         let p = params_tx(&mut tx, etab).await?;
-        let aux =
-            |foyer: Uuid| format!("F{}", foyer.simple().to_string()[..8].to_ascii_uppercase());
-        let pieces: Vec<(Uuid, String, String, Uuid, i64, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT f.id, f.type_piece, f.numero, f.foyer_id, f.total_centimes, f.emise_at
+        // KD-06 : les dates sont celles du fuseau de l'établissement (Europe/Paris par défaut).
+        let fuseau: String = sqlx::query_scalar(
+            "SELECT COALESCE((SELECT fuseau FROM ent_etablissement_parametre WHERE etablissement_id = $1),
+                             'Europe/Paris')",
+        )
+        .bind(etab)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        // (id, type, numéro, foyer, clé du tiers, total, date)
+        let pieces: Vec<(Uuid, String, String, Uuid, Uuid, i64, NaiveDate)> = sqlx::query_as(
+            "SELECT f.id, f.type_piece, f.numero, f.foyer_id, COALESCE(f.compte_id, f.foyer_id), f.total_centimes,
+                    (f.emise_at AT TIME ZONE $4)::DATE
                FROM ent_fac_facture f
               WHERE f.etablissement_id = $1 AND f.statut <> 'brouillon' AND f.emise_at IS NOT NULL
-                AND f.emise_at::DATE BETWEEN $2 AND $3
+                AND (f.emise_at AT TIME ZONE $4)::DATE BETWEEN $2 AND $3
                 AND NOT EXISTS (SELECT 1 FROM ent_fin_export_piece x WHERE x.etablissement_id = f.etablissement_id
-                                AND x.piece_type = f.type_piece AND x.piece_id = f.id)
+                                AND x.piece_type = f.type_piece AND x.piece_id = f.id AND x.annule_le IS NULL)
               ORDER BY f.emise_at, f.numero",
         )
         .bind(etab)
         .bind(b.debut)
         .bind(b.fin)
+        .bind(&fuseau)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let encs: Vec<(Uuid, Uuid, String, Uuid, i64, DateTime<Utc>, String, Option<String>)> =
+        // (id, numéro de facture, foyer, tiers, montant, date, moyen, lettrage, date de lettrage)
+        let encs: Vec<(Uuid, String, Uuid, Uuid, i64, NaiveDate, String, Option<String>, Option<NaiveDate>)> =
             sqlx::query_as(
-                "SELECT e.id, e.facture_id, f.numero, f.foyer_id, e.montant_centimes, e.encaisse_at, e.moyen,
+                "SELECT e.id, f.numero, f.foyer_id, COALESCE(f.compte_id, f.foyer_id), e.montant_centimes,
+                        (e.encaisse_at AT TIME ZONE $4)::DATE, e.moyen,
                         (SELECT x.code FROM ent_fin_lettrage x WHERE x.etablissement_id = e.etablissement_id
-                          AND x.facture_id = e.facture_id AND x.code IS NOT NULL LIMIT 1)
+                          AND x.facture_id = e.facture_id AND x.code IS NOT NULL LIMIT 1),
+                        (SELECT (x.created_at AT TIME ZONE $4)::DATE FROM ent_fin_lettrage x
+                          WHERE x.etablissement_id = e.etablissement_id
+                            AND x.facture_id = e.facture_id AND x.code IS NOT NULL LIMIT 1)
                    FROM ent_fac_encaissement e
                    JOIN ent_fac_facture f ON f.id = e.facture_id AND f.etablissement_id = e.etablissement_id
-                  WHERE e.etablissement_id = $1 AND e.encaisse_at::DATE BETWEEN $2 AND $3
+                  WHERE e.etablissement_id = $1 AND (e.encaisse_at AT TIME ZONE $4)::DATE BETWEEN $2 AND $3
                     AND NOT EXISTS (SELECT 1 FROM ent_fin_export_piece x WHERE x.etablissement_id = e.etablissement_id
-                                    AND x.piece_type = 'encaissement' AND x.piece_id = e.id)
+                                    AND x.piece_type = 'encaissement' AND x.piece_id = e.id AND x.annule_le IS NULL)
                   ORDER BY e.encaisse_at, e.id",
             )
             .bind(etab)
             .bind(b.debut)
             .bind(b.fin)
+            .bind(&fuseau)
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-        if pieces.is_empty() && encs.is_empty() {
+        // KD-02 : un rejet dont le prélèvement avait déjà donné lieu à un encaissement annule
+        // cet encaissement (411 au débit, 512 au crédit). Un rejet reçu avant l'exécution n'a
+        // laissé aucune écriture : il n'en produit pas.
+        // (id, numéro de facture, foyer, tiers, montant, date)
+        let rejets: Vec<(Uuid, String, Uuid, Uuid, i64, NaiveDate)> = sqlx::query_as(
+            "SELECT r.id, f.numero, f.foyer_id, COALESCE(f.compte_id, f.foyer_id), r.montant_centimes,
+                    (r.traite_le AT TIME ZONE $4)::DATE
+               FROM ent_fin_rejet r
+               JOIN ent_fac_sepa_prelevement pr ON pr.id = r.prelevement_id AND pr.etablissement_id = r.etablissement_id
+               JOIN ent_fac_facture f ON f.id = r.facture_id AND f.etablissement_id = r.etablissement_id
+              WHERE r.etablissement_id = $1 AND pr.encaissement_id IS NOT NULL
+                AND (r.traite_le AT TIME ZONE $4)::DATE BETWEEN $2 AND $3
+                AND NOT EXISTS (SELECT 1 FROM ent_fin_export_piece x WHERE x.etablissement_id = r.etablissement_id
+                                AND x.piece_type = 'rejet' AND x.piece_id = r.id AND x.annule_le IS NULL)
+              ORDER BY r.traite_le, r.id",
+        )
+        .bind(etab)
+        .bind(b.debut)
+        .bind(b.fin)
+        .bind(&fuseau)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        if pieces.is_empty() && encs.is_empty() && rejets.is_empty() {
             return Err(conflit("aucune pièce à exporter sur cette période"));
         }
+        let mut tiers: BTreeMap<Uuid, String> = BTreeMap::new();
+        for cle in pieces
+            .iter()
+            .map(|x| x.4)
+            .chain(encs.iter().map(|x| x.3))
+            .chain(rejets.iter().map(|x| x.3))
+        {
+            if let std::collections::btree_map::Entry::Vacant(v) = tiers.entry(cle) {
+                v.insert(tiers_tx(&mut tx, etab, cle).await?);
+            }
+        }
         let mut ecritures: Vec<Ecriture> = Vec::new();
+        // Numéro provisoire par pièce ; remplacé plus bas par le numéro continu persisté (KD-03).
         let mut num = 0_u32;
-        for (id, type_piece, numero, foyer, total, emise) in &pieces {
+        for (id, type_piece, numero, _foyer, cle, total, date) in &pieces {
             num += 1;
-            let date = emise.date_naive();
+            let date = *date;
             let comptes: Vec<(String, i64)> = sqlx::query_as(
                 "SELECT CASE WHEN l.categorie = 'reduction' THEN '709000'
                              WHEN l.categorie = 'bourse' THEN '441000'
@@ -1536,12 +1594,13 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-            let lettrage: Option<(Option<String>,)> = sqlx::query_as(
-                "SELECT code FROM ent_fin_lettrage WHERE etablissement_id = $1 AND facture_id = $2
-                   AND code IS NOT NULL LIMIT 1",
+            let lettrage: Option<(Option<String>, Option<NaiveDate>)> = sqlx::query_as(
+                "SELECT code, (created_at AT TIME ZONE $3)::DATE FROM ent_fin_lettrage
+                  WHERE etablissement_id = $1 AND facture_id = $2 AND code IS NOT NULL LIMIT 1",
             )
             .bind(etab)
             .bind(id)
+            .bind(&fuseau)
             .fetch_optional(&mut *tx)
             .await
             .map_err(db)?;
@@ -1550,11 +1609,13 @@ impl PgEnt {
             } else {
                 format!("Facture {numero}")
             };
+            let aux = tiers.get(cle).cloned();
+            let (code, date_let) = lettrage.map(|l| (l.0, l.1)).unwrap_or((None, None));
             let ligne = |compte: &str,
                          aux: Option<String>,
                          debit: i64,
                          credit: i64,
-                         lettrage: Option<String>| Ecriture {
+                         lettre: bool| Ecriture {
                 journal: p.journal_ventes.clone(),
                 numero: num,
                 date,
@@ -1564,58 +1625,85 @@ impl PgEnt {
                 libelle: libelle.clone(),
                 debit,
                 credit,
-                lettrage,
+                lettrage: if lettre { code.clone() } else { None },
+                date_lettrage: if lettre { date_let } else { None },
             };
             // Client : débit pour une facture, crédit pour un avoir.
-            let code = lettrage.and_then(|l| l.0);
             if *total >= 0 {
-                ecritures.push(ligne(&p.compte_clients, Some(aux(*foyer)), *total, 0, code));
+                ecritures.push(ligne(&p.compte_clients, aux, *total, 0, true));
             } else {
-                ecritures.push(ligne(
-                    &p.compte_clients,
-                    Some(aux(*foyer)),
-                    0,
-                    -*total,
-                    code,
-                ));
+                ecritures.push(ligne(&p.compte_clients, aux, 0, -*total, true));
             }
             for (compte, s) in comptes {
                 if s > 0 {
-                    ecritures.push(ligne(&compte, None, 0, s, None));
+                    ecritures.push(ligne(&compte, None, 0, s, false));
                 } else if s < 0 {
-                    ecritures.push(ligne(&compte, None, -s, 0, None));
+                    ecritures.push(ligne(&compte, None, -s, 0, false));
                 }
             }
         }
-        for (_, _, numero, foyer, montant, le, moyen, code) in &encs {
+        for (_, numero, _foyer, cle, montant, le, moyen, code, date_let) in &encs {
             num += 1;
             let libelle = format!("Règlement {numero} ({moyen})");
-            for (compte, aux_, debit, credit, lettrage) in [
-                (p.compte_banque.clone(), None, *montant, 0, None),
-                (
-                    p.compte_clients.clone(),
-                    Some(aux(*foyer)),
-                    0,
-                    *montant,
-                    code.clone(),
-                ),
+            let tresorerie = calcul::compte_tresorerie(moyen, &p.compte_banque, &p.compte_cheques, &p.compte_caisse);
+            let aux = tiers.get(cle).cloned();
+            for (compte, aux_, debit, credit, lettre) in [
+                (tresorerie.to_string(), None, *montant, 0, false),
+                (p.compte_clients.clone(), aux, 0, *montant, true),
             ] {
                 ecritures.push(Ecriture {
                     journal: p.journal_banque.clone(),
                     numero: num,
-                    date: le.date_naive(),
+                    date: *le,
                     compte,
                     auxiliaire: aux_,
                     piece: numero.clone(),
                     libelle: libelle.clone(),
                     debit,
                     credit,
-                    lettrage,
+                    lettrage: if lettre { code.clone() } else { None },
+                    date_lettrage: if lettre { *date_let } else { None },
+                });
+            }
+        }
+        for (_, numero, _foyer, cle, montant, le) in &rejets {
+            num += 1;
+            let libelle = format!("Rejet de prélèvement {numero}");
+            let aux = tiers.get(cle).cloned();
+            for (compte, aux_, debit, credit) in [
+                (p.compte_clients.clone(), aux, *montant, 0),
+                (p.compte_banque.clone(), None, 0, *montant),
+            ] {
+                ecritures.push(Ecriture {
+                    journal: p.journal_banque.clone(),
+                    numero: num,
+                    date: *le,
+                    compte,
+                    auxiliaire: aux_,
+                    piece: numero.clone(),
+                    libelle: libelle.clone(),
+                    debit,
+                    credit,
+                    lettrage: None,
+                    date_lettrage: None,
                 });
             }
         }
         let (debit, credit) = calcul::equilibre(&ecritures)
             .map_err(|_| conflit("écritures déséquilibrées : export refusé"))?;
+        // KD-03 : numéro continu par (établissement, journal, exercice), alloué dans la transaction.
+        let mut alloues: BTreeMap<u32, u32> = BTreeMap::new();
+        for e in ecritures.iter_mut() {
+            let definitif = match alloues.get(&e.numero) {
+                Some(n) => *n,
+                None => {
+                    let n = numero_continu_tx(&mut tx, etab, &e.journal, calcul::exercice_de(e.date)).await?;
+                    alloues.insert(e.numero, n);
+                    n
+                }
+            };
+            e.numero = definitif;
+        }
         let contenu = calcul::rendre_ecritures(&ecritures, aujourd_hui());
         let empreinte = format!("{:x}", Sha256::digest(contenu.as_bytes()));
         let n = prochain_numero(&mut tx, etab, &format!("export-{}", aujourd_hui().year())).await?;
@@ -1623,8 +1711,8 @@ impl PgEnt {
         let id = Uuid::new_v4();
         let (created_at,): (DateTime<Utc>,) = sqlx::query_as(
             "INSERT INTO ent_fin_export (id, etablissement_id, numero, debut, fin, format, nb_ecritures,
-                    total_debit_centimes, total_credit_centimes, empreinte, created_by)
-             VALUES ($1, $2, $3, $4, $5, 'scolia_ecritures_v1', $6, $7, $8, $9, $10) RETURNING created_at",
+                    total_debit_centimes, total_credit_centimes, empreinte, created_by, contenu)
+             VALUES ($1, $2, $3, $4, $5, 'scolia_ecritures_v1', $6, $7, $8, $9, $10, $11) RETURNING created_at",
         )
         .bind(id)
         .bind(etab)
@@ -1636,6 +1724,7 @@ impl PgEnt {
         .bind(credit)
         .bind(&empreinte)
         .bind(actor)
+        .bind(&contenu)
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
@@ -1645,6 +1734,9 @@ impl PgEnt {
         }
         for (eid, ..) in &encs {
             marques.insert(("encaissement".into(), *eid), ());
+        }
+        for (rid, ..) in &rejets {
+            marques.insert(("rejet".into(), *rid), ());
         }
         for (piece_type, piece_id) in marques.keys() {
             sqlx::query(
@@ -1691,8 +1783,125 @@ impl PgEnt {
             total_credit_centimes: credit,
             empreinte,
             created_at,
+            annule_le: None,
             contenu: Some(contenu),
         })
+    }
+
+    /// KD-01 : re-téléchargement à l'identique du fichier d'un export déjà produit.
+    pub async fn export_comptable_contenu_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        export: Uuid,
+    ) -> Result<ExportComptableDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationExporter)
+            .await?;
+        let mut tx = self.fin_tx(etab).await?;
+        let r: Option<ExportRow> = sqlx::query_as(
+            "SELECT id, numero, debut, fin, format, nb_ecritures, total_debit_centimes, total_credit_centimes,
+                    empreinte, created_at, annule_le, contenu
+               FROM ent_fin_export WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(export)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let r = r.ok_or_else(introuvable)?;
+        // Un fichier sans contenu conservé (export antérieur à CG0) ne peut pas être resservi.
+        let contenu = r
+            .contenu
+            .clone()
+            .ok_or_else(|| conflit("contenu non conservé pour cet export (antérieur à CG0)"))?;
+        if format!("{:x}", Sha256::digest(contenu.as_bytes())) != r.empreinte {
+            return Err(conflit("empreinte du fichier conservé différente : export altéré"));
+        }
+        journaliser_tx(
+            &mut tx,
+            &Acte::new(etab, Some(actor), role, Chemin::Finances, "export_comptable.retelecharger", "export")
+                .objet(export),
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(r.into_dto(true))
+    }
+
+    /// R-CG14 : annulation tracée d'un export (motif obligatoire) ; ses pièces redeviennent
+    /// exportables. Le fichier et l'empreinte de l'export annulé restent consultables.
+    pub async fn annuler_export_comptable_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        export: Uuid,
+        motif: &str,
+    ) -> Result<ExportComptableDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationExporter)
+            .await?;
+        let motif = motif.trim();
+        if motif.chars().count() < 5 || motif.chars().count() > 500 {
+            return Err(invalide("motif d'annulation : de 5 à 500 caractères"));
+        }
+        let mut tx = self.fin_tx(etab).await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('ent_fin_export:' || $1::TEXT, 0))")
+            .bind(etab)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        let r: Option<(Option<DateTime<Utc>>,)> = sqlx::query_as(
+            "SELECT annule_le FROM ent_fin_export WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(export)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        match r {
+            None => return Err(introuvable()),
+            Some((Some(_),)) => return Err(conflit("export déjà annulé")),
+            Some((None,)) => {}
+        }
+        sqlx::query(
+            "UPDATE ent_fin_export SET annule_le = now(), annule_par = $3, annule_motif = $4
+              WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(export)
+        .bind(actor)
+        .bind(motif)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        sqlx::query(
+            "UPDATE ent_fin_export_piece SET annule_le = now()
+              WHERE etablissement_id = $1 AND export_id = $2 AND annule_le IS NULL",
+        )
+        .bind(etab)
+        .bind(export)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        journaliser_tx(
+            &mut tx,
+            &Acte::new(etab, Some(actor), role, Chemin::Finances, "export_comptable.annuler", "export")
+                .objet(export)
+                .detail(motif),
+        )
+        .await?;
+        let r: ExportRow = sqlx::query_as(
+            "SELECT id, numero, debut, fin, format, nb_ecritures, total_debit_centimes, total_credit_centimes,
+                    empreinte, created_at, annule_le, contenu
+               FROM ent_fin_export WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(export)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(r.into_dto(false))
     }
 
     pub async fn exports_comptables_for_actor(
@@ -1704,34 +1913,112 @@ impl PgEnt {
         self.fin_exiger(etab, actor, role, Action::FacturationLire)
             .await?;
         let mut tx = self.fin_tx(etab).await?;
-        let rows: Vec<(Uuid, String, NaiveDate, NaiveDate, String, i32, i64, i64, String, DateTime<Utc>)> =
-            sqlx::query_as(
-                "SELECT id, numero, debut, fin, format, nb_ecritures, total_debit_centimes, total_credit_centimes,
-                        empreinte, created_at
-                   FROM ent_fin_export WHERE etablissement_id = $1 ORDER BY created_at DESC LIMIT 200",
-            )
-            .bind(etab)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+        let rows: Vec<ExportRow> = sqlx::query_as(
+            "SELECT id, numero, debut, fin, format, nb_ecritures, total_debit_centimes, total_credit_centimes,
+                    empreinte, created_at, annule_le, NULL::TEXT AS contenu
+               FROM ent_fin_export WHERE etablissement_id = $1 ORDER BY created_at DESC LIMIT 200",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(rows
-            .into_iter()
-            .map(|r| ExportComptableDto {
-                id: r.0,
-                numero: r.1,
-                debut: r.2,
-                fin: r.3,
-                format: r.4,
-                nb_ecritures: r.5,
-                total_debit_centimes: r.6,
-                total_credit_centimes: r.7,
-                empreinte: r.8,
-                created_at: r.9,
-                contenu: None,
-            })
-            .collect())
+        Ok(rows.into_iter().map(|r| r.into_dto(false)).collect())
     }
+}
+
+#[derive(sqlx::FromRow)]
+struct ExportRow {
+    id: Uuid,
+    numero: String,
+    debut: NaiveDate,
+    fin: NaiveDate,
+    format: String,
+    nb_ecritures: i32,
+    total_debit_centimes: i64,
+    total_credit_centimes: i64,
+    empreinte: String,
+    created_at: DateTime<Utc>,
+    annule_le: Option<DateTime<Utc>>,
+    contenu: Option<String>,
+}
+
+impl ExportRow {
+    fn into_dto(self, avec_contenu: bool) -> ExportComptableDto {
+        ExportComptableDto {
+            id: self.id,
+            numero: self.numero,
+            debut: self.debut,
+            fin: self.fin,
+            format: self.format,
+            nb_ecritures: self.nb_ecritures,
+            total_debit_centimes: self.total_debit_centimes,
+            total_credit_centimes: self.total_credit_centimes,
+            empreinte: self.empreinte,
+            created_at: self.created_at,
+            annule_le: self.annule_le,
+            contenu: if avec_contenu { self.contenu } else { None },
+        }
+    }
+}
+
+/// KD-03 : prochain numéro d'écriture, continu par (établissement, journal, exercice).
+async fn numero_continu_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    journal: &str,
+    exercice: i16,
+) -> Result<u32, EntDbError> {
+    let n: i64 = sqlx::query_scalar(
+        "INSERT INTO ent_fin_export_compteur (etablissement_id, journal, exercice, dernier)
+         VALUES ($1, $2, $3, 1)
+         ON CONFLICT (etablissement_id, journal, exercice)
+         DO UPDATE SET dernier = ent_fin_export_compteur.dernier + 1, modifie_le = now()
+         RETURNING dernier",
+    )
+    .bind(etab)
+    .bind(journal)
+    .bind(exercice)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    u32::try_from(n).map_err(|_| conflit("compteur d'écritures épuisé"))
+}
+
+/// KD-05 : numéro de tiers lisible (`C000123`) porté par le compte débiteur (à défaut, le foyer).
+pub(crate) async fn tiers_tx(conn: &mut PgConnection, etab: Uuid, cle: Uuid) -> Result<String, EntDbError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('ent_fin_tiers:' || $1::TEXT, 0))")
+        .bind(etab)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+    let existant: Option<String> = sqlx::query_scalar(
+        "SELECT numero FROM ent_fin_tiers WHERE etablissement_id = $1 AND compte_id = $2",
+    )
+    .bind(etab)
+    .bind(cle)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    if let Some(n) = existant {
+        return Ok(n);
+    }
+    let (rang,): (i64,) = sqlx::query_as(
+        "SELECT COALESCE(max(substr(numero, 2)::BIGINT), 0) + 1 FROM ent_fin_tiers WHERE etablissement_id = $1",
+    )
+    .bind(etab)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    let numero = calcul::numero_tiers(rang);
+    sqlx::query("INSERT INTO ent_fin_tiers (etablissement_id, compte_id, numero) VALUES ($1, $2, $3)")
+        .bind(etab)
+        .bind(cle)
+        .bind(&numero)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+    Ok(numero)
 }
 
 #[derive(sqlx::FromRow)]

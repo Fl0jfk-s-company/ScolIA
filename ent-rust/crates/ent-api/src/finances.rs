@@ -74,6 +74,8 @@ pub fn routes() -> Router<AppState> {
             "/finances/exports-comptables",
             get(exports).post(exporter_comptabilite),
         )
+        .route("/finances/exports-comptables/{id}/contenu", get(export_contenu))
+        .route("/finances/exports-comptables/{id}/annuler", post(annuler_export))
         // Paiement en ligne (FIN-09) : désactivé.
         .route("/finances/paiement-en-ligne", get(etat_paiement))
         .route(
@@ -613,6 +615,34 @@ async fn exporter_comptabilite(
         .map_err(map_db)?;
     tracer_acces(&st, &s, "export", "comptabilite", "Export comptable").await?;
     Ok((StatusCode::CREATED, Json(e)))
+}
+
+async fn export_contenu(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ExportComptableDto>> {
+    let e = st
+        .ent
+        .export_comptable_contenu_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map_db)?;
+    tracer_acces(&st, &s, "export", "comptabilite", "Re-téléchargement d'un export comptable").await?;
+    Ok(Json(e))
+}
+
+async fn annuler_export(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<AnnulerExportBody>,
+) -> Res<Json<ExportComptableDto>> {
+    Ok(Json(
+        st.ent
+            .annuler_export_comptable_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b.motif)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 // -- Paiement en ligne (désactivé) ---------------------------------------------

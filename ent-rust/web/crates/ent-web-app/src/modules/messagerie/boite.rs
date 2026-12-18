@@ -13,7 +13,7 @@ use super::modele::{
     libelle_non_lus_fil, Filtres, Vue,
 };
 use super::NOUVEAU;
-use crate::noyau::coquille::use_droits;
+use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
 use crate::noyau::session;
@@ -22,6 +22,7 @@ use crate::noyau::temps::aujourdhui;
 #[component]
 pub fn PageMessages() -> impl IntoView {
     let droits = use_droits();
+    let moteur = use_droits_moteur();
     let vue = RwSignal::new(Vue::Actifs.cle().to_string());
     let recherche = RwSignal::new(String::new());
     let dossier = RwSignal::new(String::new());
@@ -48,6 +49,18 @@ pub fn PageMessages() -> impl IntoView {
             </Bouton>
             <LienBouton href=NOUVEAU>"Nouveau message"</LienBouton>
         </EnTetePage>
+
+        <Show when=move || droits.get().messagerie_personnel>
+            <nav class="msg-suivi-liens" aria-label="Suivi de la messagerie">
+                <a href=navigation::MESSAGES_NON_TRAITES>"Messages sans réponse"</a>
+                <Show when=move || moteur.with(|d| d.a("remise.interdire"))>
+                    <a href=navigation::MESSAGES_LIENS>"Liens à vérifier"</a>
+                </Show>
+                <Show when=move || moteur.with(|d| d.a("notifications.gerer"))>
+                    <a href=navigation::MESSAGERIE_PLAGE_CALME>"Plage calme"</a>
+                </Show>
+            </nav>
+        </Show>
 
         <form class="msg-outils" role="search" aria-label="Filtrer les conversations" on:submit=|ev| ev.prevent_default()>
             <Recherche

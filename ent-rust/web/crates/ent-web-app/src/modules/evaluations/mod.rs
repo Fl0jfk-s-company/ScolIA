@@ -9,6 +9,7 @@
 mod bulletins;
 mod classe;
 mod conseil;
+mod demandes;
 mod famille;
 mod grille;
 pub mod grille_v3;
@@ -17,6 +18,7 @@ pub mod modele;
 pub use bulletins::PageBulletins;
 pub use classe::PageVueClasse;
 pub use conseil::PageConseil;
+pub use demandes::PageDemandesBulletins;
 pub use famille::PageEvaluationsEleve;
 pub use grille::PageGrille;
 pub use grille_v3::PageGrilleV3;
@@ -57,6 +59,11 @@ pub fn lien_bulletins(classe: Uuid, periode: Uuid) -> String {
 
 pub fn lien_conseil(conseil: Uuid) -> String {
     format!("{RACINE}/conseils/{conseil}")
+}
+
+/// Relevé expliqué (lot V7) d'un élève.
+pub fn lien_eleve_detail(eleve: Uuid) -> String {
+    format!("{RACINE}/eleves/{eleve}/detail")
 }
 
 pub fn lien_eleve(eleve: Uuid) -> String {
@@ -143,6 +150,7 @@ fn AccueilFamille() -> impl IntoView {
                             <li class="jvs-ligne">
                                 <span>{format!("{} {}", e.prenom, e.nom)}</span>
                                 <a href=lien_eleve(e.id)>"Notes et bulletins"</a>
+                                <a href=lien_eleve_detail(e.id)>"Relevé expliqué"</a>
                             </li>
                         })
                         .collect_view()}
@@ -159,7 +167,7 @@ fn AccueilEleve() -> impl IntoView {
     view! {
         {move || match ctx.moi.get() {
             Some(Ok(m)) => match m.eleve_id {
-                Some(id) => view! { <p><a href=lien_eleve(id)>"Mes notes et bulletins"</a></p> }.into_any(),
+                Some(id) => view! { <p><a href=lien_eleve(id)>"Mes notes et bulletins"</a>" · "<a href=lien_eleve_detail(id)>"Mon relevé expliqué"</a></p> }.into_any(),
                 None => view! { <EtatVide titre="Aucune fiche liée" message="Ce compte n'est relié à aucune fiche élève."/> }.into_any(),
             },
             _ => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
