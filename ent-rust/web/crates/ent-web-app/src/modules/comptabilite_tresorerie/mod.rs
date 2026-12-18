@@ -139,9 +139,9 @@ fn NouveauCompte(ecriture: Ecriture) -> impl IntoView {
                         Err(m) => erreur.set(Some(m)),
                         Ok(b) => {
                             erreur.set(None);
-                            iban.set(String::new());
                             ecriture.lancer(async move {
                                 let c = session::client().tre_creer_compte(&b).await?;
+                                iban.try_set(String::new());
                                 Ok(format!("Compte {} déclaré.", c.iban_masque))
                             })
                         }
