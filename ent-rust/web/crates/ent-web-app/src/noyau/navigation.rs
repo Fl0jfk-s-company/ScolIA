@@ -27,6 +27,8 @@ pub const MON_ESPACE_PERSONNEL: &str = "/web/personnels/mon-espace";
 pub const MON_ESPACE_SALARIE: &str = "/web/rh/mon-espace";
 /// Missions du personnel (socle 6, P11e) : lecture pour tout le personnel, écriture selon `missions.gerer`.
 /// Échéances RH (socle 49, RH-W3) : réservées à `rh.echeances.lire`.
+/// Pouvoirs de signature et délégations par objet (socle 6, P6) : tout le personnel (ses pouvoirs, déléguer).
+pub const POUVOIRS_SIGNATURE: &str = "/web/personnels/signature";
 pub const CAMPAGNE_PAIE: &str = "/web/paie/campagne";
 /// Calculs de paie (socle 49, RH12b) : lecture `paie.bulletins.lire`, lancement `paie.calculer`.
 pub const CALCULS_PAIE: &str = "/web/paie/calculs";
@@ -47,8 +49,6 @@ pub const MISSIONS_PERSONNEL: &str = "/web/personnels/missions";
 pub const REPARTITION_PERSONNEL: &str = "/web/personnels/repartition";
 /// Revue des accès du personnel et qualité (socle 6, P11g) : réservée à `acces.revue`.
 pub const REVUE_ACCES_PERSONNEL: &str = "/web/personnels/revue-acces";
-/// Pouvoirs de signature et délégations par objet (socle 6, P6) : tout le personnel (ses pouvoirs, déléguer).
-pub const POUVOIRS_SIGNATURE: &str = "/web/personnels/signature";
 /// Registre du courrier (socle 7, D12) : « Mon courrier » pour tout le personnel, registre selon `documents.courrier.gerer`.
 pub const REGISTRE_COURRIER: &str = "/web/documents/courrier";
 /// Coffre de documents (socle 7, D12c) : famille, élève et agent ; chemin disjoint du registre du courrier.

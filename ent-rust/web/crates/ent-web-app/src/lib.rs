@@ -95,7 +95,6 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("emploi-du-temps") view=modules::edt::PageEmploiDuTemps/>
                     <Route path=path!("edt/semaine") view=modules::edt_semaine::PageSemaineEdt/>
                     <Route path=path!("edt/remplacements") view=modules::remplacements::PageRemplacements/>
-                    <Route path=path!("edt/publications") view=modules::edt_publication::PageEdtPublication/>
                     <Route path=path!("changements-edt") view=modules::changements_edt::PageChangementsEdt/>
                     <Route path=path!("examens/centre") view=modules::examens_centre::PageCentreExamen/>
                     <Route path=path!("examens/tableau-de-bord") view=modules::examens_centre::PageTableauBordExamens/>
@@ -132,7 +131,6 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("rh/temps") view=modules::paie_variables::PageTempsRh/>
                     <Route path=path!("personnels/missions") view=modules::personnels_missions::PageMissions/>
                     <Route path=path!("personnels/repartition") view=modules::personnels_repartition::PageRepartition/>
-                    <Route path=path!("personnels/signature") view=modules::personnels_signature::PagePouvoirsSignature/>
                     <Route path=path!("personnels/revue-acces") view=modules::personnels_revue::PageRevueAcces/>
                     <Route path=path!("mes-documents") view=modules::coffre_documents::PageMesDocuments/>
                     <Route path=path!("documents/courrier") view=modules::registre_courrier::PageRegistreCourrier/>
@@ -335,23 +333,12 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("evaluations/eleves/:id/detail") view=modules::evaluations_famille::PageReleveExplique/>
                     <Route path=path!("evaluations/fin-de-periode") view=modules::evaluations_periode::PageFinDePeriode/>
                     <Route path=path!("evaluations/corrections") view=modules::evaluations_periode::PageCorrections/>
-                    <Route path=path!("referentiel") view=modules::referentiel_admin::PageReferentiel/>
-                    <Route path=path!("referentiel/annees") view=modules::referentiel_admin::PageAnnees/>
-                    <Route path=path!("referentiel/structure") view=modules::referentiel_admin::PageStructure/>
-                    <Route path=path!("referentiel/classes") view=modules::referentiel_admin::PageClassesAdmin/>
-                    <Route path=path!("referentiel/calendrier") view=modules::referentiel_admin::PageCalendrier/>
-                    <Route path=path!("referentiel/grille") view=modules::referentiel_admin::PageGrille/>
-                    <Route path=path!("structure/salles") view=modules::structure_lieux::PageStructureLieux/>
-                    <Route path=path!("direction/securite") view=modules::securite::PagePolitiqueSecurite/>
-                    <Route path=path!("direction/protections") view=modules::protections::PageProtections/>
-                    <Route path=path!("direction/fiches-reliees") view=modules::individu::PageFichesReliees/>
-                    <Route path=path!("direction/roles") view=modules::roles::PageRoles/>
-                    <Route path=path!("direction/roles/nouveau") view=modules::roles::PageNouveauRole/>
-                    <Route path=path!("direction/roles/groupes") view=modules::roles::PageResponsables/>
-                    <Route path=path!("direction/roles/:id") view=modules::roles::PageRole/>
                     // Le macro `view!` regroupe les enfants par 16 : au-delà de 256 enfants directs, le tuple de tête dépasse 16 et ne compile plus.
                     // Les dernières routes vivent donc dans un groupe sans mise en page propre (chemin vide, simple `Outlet`).
                     <ParentRoute path=path!("") view=GroupeRoutes>
+                        <Route path=path!("edt/publications") view=modules::edt_publication::PageEdtPublication/>
+                        <Route path=path!("personnels/signature") view=modules::personnels_signature::PagePouvoirsSignature/>
+                        <Route path=path!("structure/salles") view=modules::structure_lieux::PageStructureLieux/>
                         <Route path=path!("referentiel") view=modules::referentiel_admin::PageReferentiel/>
                         <Route path=path!("referentiel/annees") view=modules::referentiel_admin::PageAnnees/>
                         <Route path=path!("referentiel/structure") view=modules::referentiel_admin::PageStructure/>
