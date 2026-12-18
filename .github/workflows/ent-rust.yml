@@ -288,7 +288,10 @@ jobs:
         # ne servent pas à la compilation Rust.
         working-directory: /
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift \
+            /usr/lib/jvm /opt/microsoft /usr/lib/google-cloud-sdk /usr/local/julia* /usr/local/share/powershell /opt/az /usr/lib/mono \
+            /usr/local/.ghcup /usr/local/share/chromium /usr/lib/firefox /usr/local/graalvm /usr/share/miniconda /opt/pipx /home/linuxbrew
+          # 18-12 : mesuré sur un runner, 105 Go libres -> 127 Go ; la cible frontend seule pèse 83 Go (run 50210902091).
           df -h /
       - name: Fichier d'échange de 12 Go (pointe mémoire de l'archive « avec labo »)
         # 19-11 : « runner lost communication » 4 fois en 24 h, toujours pendant l'archive « avec labo »
@@ -935,7 +938,10 @@ jobs:
         # de compilation. Ces répertoires d'image du runner ne servent pas à la compilation Rust.
         working-directory: /
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift \
+            /usr/lib/jvm /opt/microsoft /usr/lib/google-cloud-sdk /usr/local/julia* /usr/local/share/powershell /opt/az /usr/lib/mono \
+            /usr/local/.ghcup /usr/local/share/chromium /usr/lib/firefox /usr/local/graalvm /usr/share/miniconda /opt/pipx /home/linuxbrew
+          # 18-12 : mesuré sur un runner, 105 Go libres -> 127 Go ; la cible frontend seule pèse 83 Go (run 50210902091).
           df -h /
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
@@ -1043,7 +1049,10 @@ jobs:
       - name: Libérer du disque (« No space left on device » à l'extraction de l'archive, tranche 2/6, 17-12 et 16-12)
         working-directory: /
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift \
+            /usr/lib/jvm /opt/microsoft /usr/lib/google-cloud-sdk /usr/local/julia* /usr/local/share/powershell /opt/az /usr/lib/mono \
+            /usr/local/.ghcup /usr/local/share/chromium /usr/lib/firefox /usr/local/graalvm /usr/share/miniconda /opt/pipx /home/linuxbrew
+          # 18-12 : mesuré sur un runner, 105 Go libres -> 127 Go ; la cible frontend seule pèse 83 Go (run 50210902091).
           df -h /
       - uses: ./.github/actions/postgres-rapide
       - uses: dtolnay/rust-toolchain@master
