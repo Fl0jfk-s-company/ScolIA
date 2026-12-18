@@ -1,0 +1,20 @@
+name: Arrêt rapide de la grappe
+description: >
+  Annule le reste du run quand un job DÉTERMINISTE (clippy, compilation, archive de tests) échoue dans une
+  grappe (PR dont la branche est grappe/*) : les jobs suivants ne peuvent plus donner un run vert, inutile de
+  consommer des minutes de runner. Jamais sur ENT (règle 27), ni sur une PR ordinaire, ni pour un test rouge.
+  À utiliser avec `if: failure()` ; le job doit déclarer `permissions: actions: write`.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GRAPPE: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'grappe/') }}
+      run: |
+        if [ "$GRAPPE" != "true" ]; then
+          echo "Pas une grappe : le run n'est pas annulé."
+          exit 0
+        fi
+        echo "::warning::échec déterministe en grappe : annulation du reste du run (jobs inutiles)"
+        gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel" || echo "::warning::annulation refusée"

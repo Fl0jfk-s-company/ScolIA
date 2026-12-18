@@ -4,7 +4,7 @@
 .eva3-aide { color: var(--c-attenue); font-size: var(--taille-s); margin: 4px 0 12px; }
 .eva3-barre { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
 .eva3-statut { color: var(--c-attenue); font-size: var(--taille-s); }
-.eva3-cadre { overflow-x: auto; border: 1px solid var(--c-ligne-forte); border-radius: 10px; background: var(--c-surface); max-width: 100%; }
+.eva3-cadre { overflow-x: auto; border: 1px solid var(--c-ligne-forte); border-radius: var(--rayon); background: var(--c-surface); max-width: 100%; }
 .eva3-cadre:focus-visible { outline: 2px solid var(--c-acc); outline-offset: 2px; }
 .eva3-table { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; font-variant-numeric: tabular-nums; }
 .eva3-table th, .eva3-table td { padding: 4px 6px; border-bottom: 1px solid var(--c-ligne); vertical-align: top; }
@@ -32,7 +32,7 @@
 .eva3-moy__btn:focus-visible { outline: 2px solid var(--c-acc); outline-offset: 2px; }
 .eva3-moy__n { display: block; font-size: var(--taille-xs); color: var(--c-attenue); }
 .eva3-pied { color: var(--c-attenue); font-size: var(--taille-s); margin: 8px 0; }
-.eva3-conflits, .eva3-panneau { margin-top: 16px; padding: 12px; border: 1px solid var(--c-ligne-forte); border-radius: 10px; background: var(--c-surface); }
+.eva3-conflits, .eva3-panneau { margin-top: 16px; padding: 12px; border: 1px solid var(--c-ligne-forte); border-radius: var(--rayon); background: var(--c-surface); }
 .eva3-conflits ul { list-style: none; padding: 0; margin: 0; }
 .eva3-conflits li { padding: 8px 0; border-bottom: 1px solid var(--c-ligne); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .eva3-histo, .eva3-apercu { border-collapse: collapse; width: 100%; font-size: var(--taille-s); }

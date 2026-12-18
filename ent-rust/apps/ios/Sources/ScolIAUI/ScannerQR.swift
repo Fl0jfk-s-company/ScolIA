@@ -5,11 +5,13 @@ import UIKit
 
 /// Lecteur de QR code (AVFoundation, aucune dépendance externe).
 struct ScannerQR: UIViewControllerRepresentable {
+    var consigne = "Caméra : visez le QR code ScolIA"
     let surCode: (String) -> Void
 
     func makeUIViewController(context: Context) -> ControleurScan {
         let c = ControleurScan()
         c.surCode = surCode
+        c.consigne = consigne
         return c
     }
 
@@ -18,6 +20,7 @@ struct ScannerQR: UIViewControllerRepresentable {
 
 final class ControleurScan: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
     var surCode: ((String) -> Void)?
+    var consigne = "Caméra : visez le QR code ScolIA"
     private let session = AVCaptureSession()
     private var lu = false
     private var apercu: AVCaptureVideoPreviewLayer?
@@ -25,9 +28,9 @@ final class ControleurScan: UIViewController, AVCaptureMetadataOutputObjectsDele
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
-        view.accessibilityLabel = "Caméra : visez le QR code ScolIA"
+        view.accessibilityLabel = consigne
         AVCaptureDevice.requestAccess(for: .video) { [weak self] accorde in
-            DispatchQueue.main.async { accorde ? self?.configurer() : self?.afficher("Accès à la caméra refusé. Autorisez-le dans Réglages, ou saisissez l'adresse.") }
+            DispatchQueue.main.async { accorde ? self?.configurer() : self?.afficher("Accès à la caméra refusé. Autorisez-le dans Réglages, ou saisissez le texte à la main.") }
         }
     }
 

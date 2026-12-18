@@ -1,0 +1,73 @@
+#if os(iOS)
+import ScolIACore
+import SwiftUI
+
+let ecranAnnuaire = EcranDeclare(.annuaire) { EcranAnnuaire(modele: $0.modele) }
+let ecranMonService = EcranDeclare(.monService) { EcranMonService(modele: $0.modele) }
+
+private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: false, horodatage: Date()) }
+
+/// Annuaire interne (personnels, socle 6, lot P12), miroir d'`Annuaire.kt` : retrouver un collègue par son nom ou sa
+/// fonction. Jamais de téléphone ; chaque lecture passe par le serveur (droit `personnels.annuaire`), rien n'est gardé
+/// hors ligne.
+struct EcranAnnuaire: View {
+    let modele: AppModele
+    @State private var saisie = ""
+
+    var body: some View {
+        let recherche = Annuaire.recherche(saisie)
+        List {
+            Section {
+                TextField("Un nom ou une fonction", text: $saisie)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("annuaire-recherche")
+            }
+            Chargeur(modele: modele, cle: "annuaire-\(recherche)", charger: { direct(try await modele.client!.annuaire(recherche: recherche)) }) { liste, _ in
+                Section {
+                    if liste.isEmpty { Text("Aucun collègue ne correspond.") }
+                    ForEach(liste) { a in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(Annuaire.ligne(a))
+                            if let e = a.email { Text(e).font(.footnote).foregroundStyle(.secondary) }
+                        }
+                        .frame(minHeight: 44, alignment: .leading)
+                        .accessibilityElement(children: .combine)
+                    }
+                    if liste.count >= Annuaire.limite {
+                        Text("Seuls les \(Annuaire.limite) premiers sont affichés : précisez la recherche.").font(.footnote)
+                    }
+                }
+            }
+        }
+        .navigationTitle("Annuaire")
+    }
+}
+
+/// Mon service (personnels, socle 6, lot P12) : mes services de l'année et mes heures attribuées et dues.
+struct EcranMonService: View {
+    let modele: AppModele
+
+    var body: some View {
+        List {
+            Chargeur(modele: modele, cle: "mon-service", charger: { direct(try await modele.client!.mesServices()) }) { m, _ in
+                Section {
+                    Text(Annuaire.bilanHeures(m)).font(.headline).accessibilityIdentifier("service-bilan")
+                }
+                Section("Services") {
+                    if m.services.isEmpty { Text("Aucun service enregistré pour vous cette année.") }
+                    ForEach(m.services) { s in Text(Annuaire.ligneService(s)).frame(minHeight: 44, alignment: .leading) }
+                }
+                let codes = Array(Set(m.alertes.map { $0.code })).sorted()
+                if !codes.isEmpty {
+                    Section("À vérifier") {
+                        ForEach(codes, id: \.self) { Text(Annuaire.libelleAlerte($0)) }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Mon service")
+    }
+}
+#endif
