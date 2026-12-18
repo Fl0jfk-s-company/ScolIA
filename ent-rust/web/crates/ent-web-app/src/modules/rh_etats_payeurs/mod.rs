@@ -3,6 +3,7 @@
 //! Les états sont **préparés** par ScolIA et **remis** par une personne : aucun dépôt automatique chez le payeur. Aucune donnée
 //! médicale. Le serveur reste l'autorité (droits `rh.etats.exporter`, `rh.etat.arreter`, `rh.payeur.parametrer`).
 
+mod ligne;
 pub mod modele;
 
 use ent_web_ui::{
@@ -19,6 +20,7 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::phrases_rh::{mois_en_lettres, mois_precedent, mois_suivant, premier_du_mois};
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
+use ligne::AjouterLigne;
 use modele::{
     intitule_valide, jour_limite, libelle_anomalie, libelle_etat, libelle_format,
     libelle_nature_payeur, objet_valide, peut_accuser, peut_arreter, peut_controler,
@@ -181,6 +183,7 @@ fn Contenu() -> impl IntoView {
                                         <Badge libelle=libelle_etat(&etat) ton=ton_etat(&etat, retard)/>
                                         {retard.then(|| view! { <Badge libelle="En retard" ton=ton_etat(&etat, true)/> })}
                                         <span class="texte-attenue">{phrase_lignes(e.lignes.len())}</span>
+                                        {(c && peut_exporter).then(|| view! { <AjouterLigne etat=id mois=e.mois ecriture=ecriture/> })}
                                         {c.then(|| view! {
                                             <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                                                 ecriture.lancer(async move {

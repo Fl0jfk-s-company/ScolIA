@@ -5,7 +5,7 @@
 use chrono::NaiveDate;
 use ent_types::paie_rh::{
     AccidentServiceDto, AeshEleveDto, ComparaisonRemunerationDto, ContestationEtatDto,
-    ControleEtatDto, EffectifRegimeDto, EngagementARevoirDto, EngagementAgentDto, EpiDto, EtatPayeurDto,
+    ControleEtatDto, EffectifRegimeDto, EngagementARevoirDto, EngagementAgentDto, EpiDto, EtatPayeurDto, EtatPayeurLigneDto,
     ExportCollectiviteDto, HabilitationDto, MasseSalarialeDto, MonEngagementDto, MonEtatServiceDto,
     PayeurExterneDto, RapportEffectifsDto, RegimeEngagementDto, SuiviPublicDto,
 };
@@ -412,6 +412,30 @@ impl ApiClient {
                 "du": du,
                 "au": au,
                 "heures_hebdo_minutes": heures_hebdo_minutes,
+            })),
+        )
+        .await
+    }
+
+    /// `POST /rh/etats/{id}/lignes` : ajoute à la main une ligne (service fait, absence…) à un état non arrêté.
+    pub async fn rh_saisir_ligne_etat(
+        &self,
+        etat: Uuid,
+        engagement: Uuid,
+        nature_code: &str,
+        du: NaiveDate,
+        au: NaiveDate,
+        heures_centiemes: Option<i64>,
+    ) -> Result<EtatPayeurLigneDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/etats/{etat}/lignes"),
+            Some(json!({
+                "engagement_id": engagement,
+                "nature_code": nature_code,
+                "du": du,
+                "au": au,
+                "heures_centiemes": heures_centiemes,
             })),
         )
         .await

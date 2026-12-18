@@ -175,6 +175,61 @@ pub fn phrase_limite(mois: NaiveDate, jour: i16) -> String {
     format!("À remettre avant le {jour:02}/{}", mois.format("%m/%Y"))
 }
 
+pub const NATURES_LIGNE: [&str; 8] = [
+    "service_fait",
+    "absence",
+    "conge_paye",
+    "greve",
+    "autorisation_absence",
+    "formation",
+    "hse",
+    "suppleance",
+];
+
+/// Ligne à ajouter : (engagement, nature, du, au, heures en centièmes). Les dates restent dans le mois de l'état.
+pub fn composer_ligne(
+    engagement: &str,
+    nature: &str,
+    du: &str,
+    au: &str,
+    heures: &str,
+    mois: NaiveDate,
+) -> Result<(uuid::Uuid, String, NaiveDate, NaiveDate, Option<i64>), String> {
+    let e = uuid::Uuid::parse_str(engagement.trim())
+        .map_err(|_| "Choisissez l'engagement.".to_string())?;
+    if !NATURES_LIGNE.contains(&nature.trim()) {
+        return Err("Nature : à choisir dans la liste.".to_string());
+    }
+    let d = NaiveDate::parse_from_str(du.trim(), "%Y-%m-%d")
+        .map_err(|_| "Du : date à renseigner.".to_string())?;
+    let f = NaiveDate::parse_from_str(au.trim(), "%Y-%m-%d")
+        .map_err(|_| "Au : date à renseigner.".to_string())?;
+    if f < d {
+        return Err("La fin ne peut pas précéder le début.".to_string());
+    }
+    let fin_mois = crate::noyau::phrases_rh::mois_suivant(mois)
+        .pred_opt()
+        .unwrap_or(mois);
+    if d < mois || f > fin_mois {
+        return Err("La ligne doit rester dans le mois de l'état.".to_string());
+    }
+    let h = if heures.trim().is_empty() {
+        None
+    } else {
+        let v: f64 = heures
+            .trim()
+            .replace(',', ".")
+            .parse()
+            .map_err(|_| "Heures : un nombre.".to_string())?;
+        let c = (v * 100.0).round();
+        if !(0.0..=74_400.0).contains(&c) {
+            return Err("Heures : entre 0 et 744.".to_string());
+        }
+        Some(c as i64)
+    };
+    Ok((e, nature.trim().to_string(), d, f, h))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -213,7 +268,10 @@ mod tests {
             code: "etat_vide".into(),
             engagement_id: None,
         };
-        assert_eq!(phrase_controle(std::slice::from_ref(&a)), "Contrôle : 1 anomalie.");
+        assert_eq!(
+            phrase_controle(std::slice::from_ref(&a)),
+            "Contrôle : 1 anomalie."
+        );
         assert_eq!(phrase_controle(&[a.clone(), a]), "Contrôle : 2 anomalies.");
         assert_eq!(libelle_anomalie("contrat_echu"), "Un contrat est échu");
     }
@@ -267,5 +325,25 @@ mod tests {
             phrase_ligne(&l),
             "Absence du 03/12/2026 au 05/12/2026 · 7,50 h"
         );
+    }
+    #[test]
+    fn composition_d_une_ligne() {
+        let e = uuid::Uuid::from_u128(5).to_string();
+        let mois = NaiveDate::from_ymd_opt(2026, 3, 1).unwrap();
+        let ok = composer_ligne(&e, "absence", "2026-03-02", "2026-03-04", "7,5", mois).unwrap();
+        assert_eq!((ok.1.as_str(), ok.4), ("absence", Some(750)));
+        assert!(
+            composer_ligne(&e, "absence", "2026-03-02", "2026-03-04", "", mois)
+                .unwrap()
+                .4
+                .is_none()
+        );
+        assert!(composer_ligne("", "absence", "2026-03-02", "2026-03-04", "", mois).is_err());
+        assert!(composer_ligne(&e, "zz", "2026-03-02", "2026-03-04", "", mois).is_err());
+        assert!(composer_ligne(&e, "absence", "2026-03-05", "2026-03-04", "", mois).is_err());
+        assert!(composer_ligne(&e, "absence", "2026-02-28", "2026-03-04", "", mois).is_err());
+        assert!(composer_ligne(&e, "absence", "2026-03-30", "2026-04-01", "", mois).is_err());
+        assert!(composer_ligne(&e, "absence", "2026-03-02", "2026-03-04", "800", mois).is_err());
+        assert!(composer_ligne(&e, "absence", "2026-03-02", "2026-03-04", "x", mois).is_err());
     }
 }
