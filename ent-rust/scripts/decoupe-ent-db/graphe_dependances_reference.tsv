@@ -1,0 +1,139 @@
+domaine	lignes	modules	dépend de
+evaluations	28103	20	accompagnement,cahier,objets,outbox,pg,ref,service,tenant,voyages
+voyages	23492	25	facturation,finances,formulaires,individu,notifications,objets,outbox,ref,service,structure,tenant
+discipline	21311	13	assiduite,champs,eleve,internat,outbox,service,structure,tenant,vie
+service	20671	1	absence,accueil,annonce,appel,assiduite,auth,bank,cahier,carnet,champs,competence,conseil,continuum,copilote,dispense,doc,document,dossier,edt,eleve,email,evaluations,event,fac,facturation,filiere,finances,formulaires,foyer,iban,infirmerie,info,inscription,inscriptions,internat,journal,mail,matiere,menu,messagerie,migrate,motif,msg,note,notifications,objets,oidc,option,outbox,param,passkey,periode,pg,psy,push,quotient,reactions,recuperation,ref,repas,restauration,retard,salle,sante,signal,sms,sortie,stage,tarif,tenant,tva,url,vacances
+cahier	20280	16	charge,individu,objets,outbox,pg,ref,service,tenant
+structure	17215	11	droits,outbox,ref,referentiel,scolarite,service,tenant
+internat	16298	8	accords,droits,finances,notifications,outbox,pg,service,structure,tenant,voyages
+edt	16216	16	delegation,notifications,outbox,pg,ref,referentiel,service,tenant
+inscriptions	15195	8	champs,documents,dossier,droits,eleve,facturation,outbox,pg,ref,service,structure,tenant
+demandes	14705	9	absences,champs,finances,outbox,personnels,rate,service,structure,tenant
+documents	13710	13	champs,demandes,eleve,notifications,objets,outbox,passkey,ref,service,tenant
+personnels	13599	11	auth,delegation,dossier,droits,individu,outbox,pg,ref,service,tenant
+assiduite	11684	9	appel,cahier,objets,outbox,service,structure,tenant,vie
+droits	11545	6	acces,champs,conservation,documents,extrait,notifications,passkey,pg,registre,service,tenant
+seed	10517	1	evaluations,foyer,matiere,migrate,note,service,tenant
+sante	9642	7	droits,internat,outbox,pg,ref,service,tenant,vie
+dossier	9393	6	champs,outbox,pg,service,tenant
+finances	9089	5	champs,facturation,outbox,paiement,pg,service,tenant
+facturation	8931	6	champs,dossier,finances,outbox,service
+msg	8689	9	demandes,documents,journal,messagerie,notifications,objets,pg,photo,ref,reprise,service,tenant
+eleve	6803	11	acces,champs,dossier,droits,outbox,param,pg,photo,sante,service,tenant
+inclusion	6516	15	accompagnement,copilote,notifications,outbox,ref,sante,service,tenant
+espaces	5083	6	notifications,objets,outbox,service,tenant
+afaire	4874	4	campagnes,demandes,formulaires,outbox,service,structure,tenant
+referentiel	4677	6	edt,eleve,pg,ref,service,structure,tenant
+accords	4330	4	campagnes,formulaires,notifications,outbox,service,tenant
+comptabilite	4303	6	finances,internat,service,tenant
+frm	4267	3	accords,campagnes,individu,notifications,outbox,service,tenant
+registre	4248	2	conservation,migrate,service,tenant,url
+agenda	4245	2	campagnes,edt,notifications,outbox,ref,service,tenant
+violations	4109	3	acces,conservation,notifications,service,tenant
+scenarios	3741	1	service,url
+absences	3694	3	absence,individu,outbox,personnels,pg,service,tenant
+paie	3642	5	champs,internat,service,tenant
+acces	2981	3	droits,notifications,pg,service,tenant
+reprise	2587	6	objets,service,tenant
+conseils	2543	3	finances,internat,outbox,service,structure,tenant
+postbac	2328	4	cahier,internat,service,tenant
+fac	1947	1	champs,facturation,finances,pg,tenant
+materiel	1946	4	ref,service,voyages
+notifications	1901	1	journal,mail,msg,pg,push,service,sms,tenant
+competences	1898	3	outbox,ref,sante,service,tenant
+migrate	1885	1	
+scolarite	1869	1	dossier,eleve,outbox,periode,service,structure,tenant
+restauration	1671	4	pg,sante,service
+conformite	1654	1	gouvernance,registre,service,tenant
+vie	1618	1	assiduite,outbox,pg,service,tenant
+auth	1566	1	
+propositions	1564	1	champs,identifiants,identite,outbox,param,service,tenant
+portail	1473	2	propositions,ref,service,structure,vie
+rencontres	1445	1	campagnes,notifications,outbox,service,tenant
+stages	1354	1	outbox,pg,service,stage,tenant
+conservation	1340	2	registre,service,tenant
+formulaires	1260	1	campagnes,notifications,outbox,service,tenant
+accompagnement	1177	1	outbox,sante,service,tenant,vie
+accueil	1105	4	campagnes,finances,internat,notifications,outbox,service,tenant
+imports	1014	1	dossier,eleve,inscriptions,outbox,pg,service,tenant
+repas	1011	1	pg,tenant
+foyer	984	1	pg,tenant
+reactions	930	1	afaire,assiduite,cahier,documents,edt,evaluations,notifications,outbox,tenant,voyages
+gouvernance	911	1	conservation,registre,service,tenant
+outbox	880	1	event
+campagnes	827	1	notifications,outbox,service,tenant
+identifiants	807	1	outbox,service,tenant
+identite	806	1	eleve,outbox,service,tenant
+individu	777	1	notifications,rate,ref,service,tenant
+pilotage	751	2	internat,service,tenant
+visio	739	2	internat,service,tenant
+messagerie	730	1	annonce,eleve,notifications,service,tenant
+bourses	724	2	outbox,ref,sante,service,tenant
+sortie	657	1	pg,tenant
+param	649	2	outbox,pg,service,tenant
+delegation	644	1	droits,outbox,personnels,ref,service,tenant
+infirmerie	637	1	champs,pg,sante,tenant
+recherche	572	1	afaire,service,tenant
+etablissement	556	1	pg,service
+appel	545	1	pg,tenant
+note	520	1	pg,tenant
+charge	495	1	
+stage	479	1	outbox,pg,service,tenant
+psy	475	1	champs,pg,tenant
+tenant	473	1	journal,url
+continuum	442	1	pg,tenant
+absence	431	2	pg,tenant
+passages	429	1	evaluations,objets,service,tenant
+document	413	1	pg,tenant
+champs	391	1	pg,registre,tenant
+pra	386	1	migrate
+email	371	1	
+oidc	364	1	
+passkey	359	1	
+push	357	1	pg,tenant
+copilote	352	1	
+photo	343	1	
+journal	337	2	pg,tenant
+conseil	332	1	pg,tenant
+recuperation	318	1	
+competence	312	1	pg,tenant
+cours	297	1	ref,service,structure,tenant
+event	292	1	
+objets	253	1	service,tenant
+idempotence	239	1	tenant
+filiere	236	1	pg,tenant
+doc	234	1	pg,tenant
+periode	230	1	pg,tenant
+rate	224	1	
+perimetre	216	1	pg,service,tenant
+info	211	1	pg,tenant
+signal	203	1	pg,tenant
+securite	202	1	pg,service,tenant
+mail	201	1	pg,tenant
+annonce	197	1	pg,tenant
+sms	195	1	pg,tenant
+carnet	194	1	pg,tenant
+dispense	189	1	pg,tenant
+extrait	156	1	registre
+salle	154	1	pg,tenant
+retard	143	1	pg,tenant
+matiere	142	1	pg,tenant
+tarif	138	1	pg,tenant
+paiement	137	1	
+motif	135	1	pg,tenant
+vacances	134	1	pg,tenant
+menu	132	1	pg,tenant
+inscription	130	1	pg,tenant
+iban	123	1	champs,pg,tenant
+ref	117	1	outbox,pg,service
+enseignements	117	1	evaluations,service,tenant
+tva	109	1	pg,tenant
+bank	104	1	pg,tenant
+quotient	102	1	pg,tenant
+option	98	1	pg,tenant
+pg	89	1	
+url	89	1	
+controle	84	1	service
+module	60	1	service
+
+les plus dépendus : [('tenant', 313), ('service', 296), ('outbox', 116), ('ref', 107), ('pg', 73), ('sante', 44), ('notifications', 35), ('internat', 32), ('champs', 27), ('finances', 27), ('vie', 24), ('structure', 19), ('objets', 19), ('dossier', 17), ('eleve', 16)]
