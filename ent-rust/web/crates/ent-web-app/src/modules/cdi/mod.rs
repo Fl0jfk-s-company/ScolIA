@@ -4,8 +4,8 @@
 //! Routes d'`ent-api` utilisées, inchangées : `/cdi/*` (lots BIB0 à BIB4). L'écran n'ajoute aucune règle : droits,
 //! module actif, plafonds de prêt, dérogations motivées, transitions de statut, doublons et verrous de version sont
 //! jugés par le serveur ; ici on propose, on explique et on traduit les refus. Le jeton d'une carte n'est gardé
-//! que le temps du passage au comptoir (effacé par « Terminer ») et n'est jamais affiché ni journalisé. L'émission et la
-//! révocation des cartes (`/cdi/cartes`) ne sont pas encore à l'écran : il manque une recherche de personne côté serveur.
+//! que le temps du passage au comptoir (effacé par « Terminer ») et n'est jamais affiché ni journalisé. Le code d'une carte émise
+//! (`/cdi/cartes`) est affiché une seule fois puis effacé.
 //!
 //! Pages : `/web/cdi` (personnel, sections selon les droits), `/web/cdi/mes-prets` (tout compte), `/web/famille/cdi`
 //! (famille : nombres et échéance seulement, aucun titre, R-CDI3).

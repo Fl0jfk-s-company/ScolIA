@@ -11,6 +11,7 @@ use leptos::prelude::*;
 use super::modele::{ligne_emprunteur, ligne_pret, nettoyer_code, nettoyer_jeton, DroitsCdi};
 use super::options_de;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
+use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
 #[derive(Clone)]
@@ -22,7 +23,6 @@ struct Passage {
 
 #[component]
 pub fn Comptoir(droits: DroitsCdi) -> impl IntoView {
-    let _ = droits;
     let carte = RwSignal::new(String::new());
     let passage = RwSignal::new(None::<Passage>);
     let erreur = RwSignal::new(None::<String>);
@@ -113,6 +113,93 @@ pub fn Comptoir(droits: DroitsCdi) -> impl IntoView {
             })}
         </section>
         <Retour ecriture=ecriture/>
+        {droits.parametrer.then(|| view! { <Cartes ecriture=ecriture/> })}
+    }
+}
+
+/// Émission et révocation des cartes d'emprunteur. Le code d'une carte émise n'est rendu qu'une fois : il est affiché
+/// ici, jamais conservé, et disparaît dès qu'on ferme l'encadré.
+#[component]
+fn Cartes(ecriture: Ecriture) -> impl IntoView {
+    let q = RwSignal::new(String::new());
+    let recherche = RwSignal::new(String::new());
+    let categorie = RwSignal::new("eleve_college".to_string());
+    let emise = RwSignal::new(None::<(String, String)>);
+    let trouves = LocalResource::new(move || {
+        let t = recherche.get();
+        async move {
+            if t.trim().chars().count() < 2 {
+                return Ok(Vec::new());
+            }
+            session::client().cdi_chercher_personnes(&t).await
+        }
+    });
+    let options: Vec<(String, String)> = [
+        "eleve_college",
+        "eleve_lycee",
+        "eleve_interne",
+        "personnel",
+        "intervenant",
+    ]
+    .iter()
+    .map(|c| ((*c).to_string(), super::modele::libelle_categorie(c)))
+    .collect();
+    view! {
+        <section aria-labelledby="cdi-cartes">
+            <h2 id="cdi-cartes" class="vs-section-titre">"Cartes d'emprunteur"</h2>
+            <p class="texte-attenue">"Les catégories doivent d'abord être créées dans « Réglages »."</p>
+            <form on:submit=move |ev| { ev.prevent_default(); recherche.set(q.get_untracked()); }>
+                <ChampTexte id="cdi-cartes-q" libelle="Personne (2 lettres au moins du nom)" valeur=q genre="search"/>
+                <Bouton soumettre=true>"Chercher"</Bouton>
+            </form>
+            <Selection id="cdi-cartes-cat" libelle="Catégorie de la carte" valeur=categorie options=options/>
+            {move || emise.get().map(|(nom, jeton)| view! {
+                <Alerte niveau=Niveau::Avertissement titre=format!("Carte émise pour {nom}. Ce code ne sera plus jamais affiché : imprimez-le maintenant en code-barres.")>
+                    <p><code>{jeton}</code></p>
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| emise.set(None))>"J'ai imprimé la carte, effacer le code"</Bouton>
+                </Alerte>
+            })}
+            {move || match trouves.get() {
+                Some(Ok(l)) if !l.is_empty() => view! {
+                    <ul class="voy-liste voy-liste--simple">
+                        {l.into_iter().map(|p| {
+                            let nom = match p.prenom.as_deref().filter(|x| !x.is_empty()) {
+                                Some(pr) => format!("{pr} {}", p.nom),
+                                None => p.nom.clone(),
+                            };
+                            let (id, a_carte, pour) = (p.personne_id, p.a_carte, nom.clone());
+                            let texte = if a_carte { format!("{nom} · carte active") } else { nom };
+                            view! {
+                                <li class="voy-ligne">
+                                    <span>{texte}</span>
+                                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                        let cat = categorie.get_untracked();
+                                        let pour = pour.clone();
+                                        ecriture.lancer(async move {
+                                            let c = session::client().cdi_emettre_carte(id, &cat).await?;
+                                            emise.set(Some((pour, c.jeton)));
+                                            trouves.refetch();
+                                            Ok(if a_carte { "Nouvelle carte émise : l'ancienne est révoquée." } else { "Carte émise." }.to_string())
+                                        })
+                                    })>{if a_carte { "Remplacer la carte" } else { "Émettre une carte" }}</Bouton>
+                                    {a_carte.then(|| view! {
+                                        <Bouton variante=Variante::Danger en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                            ecriture.lancer(async move {
+                                                session::client().cdi_revoquer_carte(id).await?;
+                                                trouves.refetch();
+                                                Ok("Carte révoquée.".to_string())
+                                            })
+                                        })>"Révoquer"</Bouton>
+                                    })}
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| trouves.refetch())/> }.into_any(),
+                _ => ().into_any(),
+            }}
+        </section>
     }
 }
 

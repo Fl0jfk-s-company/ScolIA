@@ -5,10 +5,10 @@ use ent_types::cdi::{
     AttribuerExemplaireDto, AutoriteDto, CarteEmiseDto, CategorieDto, ChangerStatutDto,
     CreerAutoriteDto, CreerExemplairesDto, EmprunteurDto, EnregistrerRetourDto, ExemplaireDto,
     FaitExemplaireDto, LocalisationDto, MesPretsDto, ModifierExemplaireDto, NoticeDto,
-    NoticeSaisieDto, OuvrirPretDto, ParametresCdiDto, PoserLocalisationDto, PretDto,
-    PreterSerieDto, PretsEnfantDto, ReglerCategorieDto, ReglerParametresCdiDto, ReservationDto,
-    ResultatRetourDto, RetirerExemplaireDto, SerieBilanDto, SerieClasseDto, SerieEditorialeDto,
-    SujetDto,
+    NoticeSaisieDto, OuvrirPretDto, ParametresCdiDto, PersonneCarteDto, PoserLocalisationDto,
+    PretDto, PreterSerieDto, PretsEnfantDto, ReglerCategorieDto, ReglerParametresCdiDto,
+    ReservationDto, ResultatRetourDto, RetirerExemplaireDto, SerieBilanDto, SerieClasseDto,
+    SerieEditorialeDto, SujetDto,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -297,6 +297,16 @@ impl ApiClient {
             Methode::Post,
             "/cdi/cartes",
             Some(json!({ "personne_id": personne_id, "categorie": categorie })),
+        )
+        .await
+    }
+
+    /// `GET /cdi/cartes/personnes?q=` : cherche une personne pour lui émettre une carte (2 lettres au moins).
+    pub async fn cdi_chercher_personnes(&self, q: &str) -> Result<Vec<PersonneCarteDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/cdi/cartes/personnes?q={}", encoder(q.trim())),
+            None,
         )
         .await
     }

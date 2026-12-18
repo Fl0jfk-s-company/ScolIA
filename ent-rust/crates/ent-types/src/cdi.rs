@@ -261,6 +261,15 @@ pub struct ReglerCategorieDto {
     pub version: i32,
 }
 
+/// Une personne à qui émettre une carte : identité minimale et présence d'une carte active.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersonneCarteDto {
+    pub personne_id: Uuid,
+    pub nom: String,
+    pub prenom: Option<String>,
+    pub a_carte: bool,
+}
+
 /// Carte émise : le jeton est à imprimer, il n'est **rendu qu'une fois**.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CarteEmiseDto {

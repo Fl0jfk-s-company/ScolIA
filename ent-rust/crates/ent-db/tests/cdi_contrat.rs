@@ -147,6 +147,12 @@ fn reponses_du_serveur_lues_par_l_ecran() {
         reservation: true,
         version: 1,
     });
+    identique::<_, dto::PersonneCarteDto>(&pret::PersonneCarteVue {
+        personne_id: id(),
+        nom: "Martin".into(),
+        prenom: Some("Léa".into()),
+        a_carte: true,
+    });
     identique::<_, dto::CarteEmiseDto>(&pret::CarteEmise {
         carte_id: id(),
         jeton: "jeton".into(),
