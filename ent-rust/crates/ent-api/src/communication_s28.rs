@@ -48,6 +48,7 @@ pub fn routes() -> Router<AppState> {
         .route("/campagnes/{id}/apercu", post(apercu_campagne))
         .route("/campagnes/{id}/lancer", post(lancer_campagne))
         .route("/campagnes/{id}/annuler", post(annuler_campagne))
+        .route("/campagnes/{id}/retirer", post(retirer_campagne))
         .route("/campagnes/{id}/bilan", get(bilan_campagne))
         // Rencontres parents-professeurs (AGD-02, AGD-03)
         .route("/rencontres", get(lister_rencontres).post(creer_rencontre))
@@ -200,6 +201,25 @@ async fn annuler_campagne(
 ) -> Res<Json<Campagne>> {
     ent(&s)
         .annuler_campagne(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+#[derive(Deserialize)]
+struct RetirerCampagneBody {
+    motif: String,
+}
+
+/// PD-08 : retire une campagne déjà lancée (envois en attente annulés, motif tracé).
+async fn retirer_campagne(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<RetirerCampagneBody>,
+) -> Res<Json<Campagne>> {
+    ent(&s)
+        .retirer_campagne(se.etablissement_id, se.user_id, &se.role, id, &b.motif)
         .await
         .map(Json)
         .map_err(map_db)
@@ -399,11 +419,13 @@ async fn annuler_reservation(
     body: Option<Json<AnnulerBody>>,
 ) -> Res<Json<LignePlanning>> {
     let motif = body.and_then(|Json(b)| b.motif);
-    ent(&s)
+    let ligne = ent(&s)
         .annuler_reservation(se.etablissement_id, se.user_id, &se.role, id, motif.as_deref())
         .await
-        .map(Json)
-        .map_err(map_db)
+        .map_err(map_db)?;
+    // Socle 33 (R-VI3) : la salle de visio du rendez-vous annulé ne reste pas ouverte.
+    crate::visio::fermer_salle_rdv_annule(&s, se.etablissement_id, id).await;
+    Ok(Json(ligne))
 }
 
 #[derive(Deserialize)]

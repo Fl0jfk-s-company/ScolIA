@@ -2165,7 +2165,7 @@ impl PgEnt {
                         eleve_id: harry.id,
                         axes_suivi: "Anxiété scolaire légère — suivi T1".into(),
                         contacts_externes: "CAMSP — Mme Dubois".into(),
-                        note_confidentielle: "Seed audit — note interne psy".into(),
+                        note_confidentielle: String::new(),
                         suivi_actif: true,
                         signale_famille: true,
                         actor_user_id: psy.user_id,
@@ -2191,7 +2191,7 @@ impl PgEnt {
                         heure_fin: NaiveTime::from_hms_opt(10, 45, 0).unwrap(),
                         kind: EntretienPsyKind::Individuel,
                         motif: RDV_PSY_AUDIT.into(),
-                        note_interne: "Préparer retour post-incident Potions".into(),
+                        note_interne: String::new(),
                         signale_famille: true,
                         actor_user_id: psy.user_id,
                     },
@@ -2222,19 +2222,6 @@ impl PgEnt {
             })
             .await?;
         }
-        if self.count_mails_kind(etab, "carnet").await? == 0 {
-            if let Some(psy) = psys.first() {
-                let _ = self
-                    .envoyer_courrier_orientation_psy_for_actor(
-                        etab,
-                        psy.user_id,
-                        Role::Psy.as_str(),
-                        harry.id,
-                    )
-                    .await;
-            }
-        }
-
         // --- File admin inscriptions : 1 dossier à l'étape « pièces » (Cedric, sans toucher Harry)
         const INSCRIPTION_FILE_ELEVE: &str = "Cedric";
         const INSCRIPTION_FILE_COMMENT: &str = "Seed audit — dossier en attente de pièces (démo /inscriptions).";
@@ -3173,7 +3160,7 @@ impl PgEnt {
                         heure_fin: NaiveTime::from_hms_opt(11, 45, 0).unwrap(),
                         kind: EntretienPsyKind::Individuel,
                         motif: RDV_PSY_AG_AUDIT.into(),
-                        note_interne: "Seed labo lot AG-A — créneau J+10 pour audit API psy.".into(),
+                        note_interne: String::new(),
                         signale_famille: true,
                         actor_user_id: psy.user_id,
                     },

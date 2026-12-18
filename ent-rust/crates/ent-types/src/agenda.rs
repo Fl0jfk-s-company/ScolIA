@@ -495,3 +495,306 @@ pub struct PlageCommune {
     pub debut: NaiveTime,
     pub fin: NaiveTime,
 }
+
+// ───────────────────────── Rendez-vous individuels (lot AG4) ─────────────────────────
+
+/// Natures de rendez-vous ; les cinq dernières sont **restreintes** (R-AG7 : logistique seule).
+pub const NATURES_RDV: &[&str] = &[
+    "scolaire",
+    "vie_scolaire",
+    "direction",
+    "orientation",
+    "convocation",
+    "psychologue",
+    "infirmerie",
+    "social",
+    "disciplinaire",
+    "protection",
+];
+
+/// Motifs courts d'une demande (liste fermée, texte libre facultatif à côté).
+pub const MOTIFS_RDV: &[&str] = &[
+    "resultats",
+    "comportement",
+    "assiduite",
+    "orientation",
+    "organisation",
+    "sante_logistique",
+    "autre",
+];
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CreneauPropose {
+    pub debut: DateTime<Utc>,
+    pub fin: DateTime<Utc>,
+}
+
+/// Le personnel propose (AGD-150, 159, 176) : 1 à 5 créneaux, ou un rendez-vous déjà convenu (`deja_convenu`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ProposerRdv {
+    pub eleve_id: Uuid,
+    #[serde(default)]
+    pub nature: Option<String>,
+    pub motif_categorie: String,
+    #[serde(default)]
+    pub motif_detail: Option<String>,
+    pub creneaux: Vec<CreneauPropose>,
+    #[serde(default)]
+    pub modalite: Option<String>,
+    #[serde(default)]
+    pub salle_id: Option<Uuid>,
+    #[serde(default)]
+    pub lieu_texte: Option<String>,
+    /// Inviter l'élève (mineur : jamais seul ; majeur : il décide).
+    #[serde(default)]
+    pub inviter_eleve: bool,
+    /// Convocation obligatoire (AGD-176) : droit `agenda.rdv.convoquer`, titre neutre.
+    #[serde(default)]
+    pub obligatoire: bool,
+    /// Rendez-vous déjà convenu (téléphone, couloir) : confirmé d'office sur le premier créneau.
+    #[serde(default)]
+    pub deja_convenu: bool,
+}
+
+/// La famille ou l'élève majeur demande (AGD-151).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DemanderRdv {
+    pub eleve_id: Uuid,
+    pub hote_user_id: Uuid,
+    pub motif_categorie: String,
+    #[serde(default)]
+    pub motif_detail: Option<String>,
+    #[serde(default)]
+    pub modalite: Option<String>,
+    #[serde(default)]
+    pub accessibilite: bool,
+    #[serde(default)]
+    pub interprete: bool,
+}
+
+/// L'hôte répond à une demande ou propose de nouveaux créneaux (AGD-153, 161, 171).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ProposerCreneaux {
+    pub creneaux: Vec<CreneauPropose>,
+    #[serde(default)]
+    pub modalite: Option<String>,
+    #[serde(default)]
+    pub salle_id: Option<Uuid>,
+    #[serde(default)]
+    pub lieu_texte: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MotifRdv {
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ChoixCreneau {
+    pub proposition_id: Uuid,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MarquerRdv {
+    /// `honore` ou `non_venu`.
+    pub issue: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SuiteRdv {
+    pub texte: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AjouterParticipantRdv {
+    pub user_id: Uuid,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PropositionVue {
+    pub id: Uuid,
+    pub debut: DateTime<Utc>,
+    pub fin: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ParticipantRdvVue {
+    pub user_id: Uuid,
+    pub nom: Option<String>,
+    pub role: String,
+    pub informe_seulement: bool,
+}
+
+/// Projection d'un rendez-vous selon le lecteur. Une famille ne voit ni la suite, ni l'hôte restreint ;
+/// un `informe_seulement` ne voit ni heure ni lieu (R-AG12).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RdvVue {
+    pub id: Uuid,
+    pub eleve_id: Option<Uuid>,
+    pub eleve_nom: Option<String>,
+    pub nature: String,
+    pub restreint: bool,
+    pub hote_user_id: Uuid,
+    pub hote_nom: Option<String>,
+    pub statut: String,
+    pub initiative: String,
+    pub motif_categorie: String,
+    pub motif_detail: Option<String>,
+    pub modalite: String,
+    pub salle_libelle: Option<String>,
+    pub lieu_texte: Option<String>,
+    pub debut: Option<DateTime<Utc>>,
+    pub fin: Option<DateTime<Utc>>,
+    pub obligatoire: bool,
+    pub propositions: Vec<PropositionVue>,
+    pub participants: Vec<ParticipantRdvVue>,
+    pub je_suis_hote: bool,
+    pub informe_seulement: bool,
+    pub motif_dernier_fait: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FaitRdvVue {
+    pub fait: String,
+    pub le: DateTime<Utc>,
+    pub par_nom: Option<String>,
+    pub motif_public: Option<String>,
+}
+
+/// Fiche de l'hôte (AGD-175) : le rendez-vous, l'historique avec lui ou son service, la suite.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FicheRdv {
+    pub rdv: RdvVue,
+    pub faits: Vec<FaitRdvVue>,
+    pub suites: Vec<String>,
+    pub precedents: Vec<RdvVue>,
+}
+
+// ───────────────────────── Campagnes de rendez-vous (lot AG5, première tranche) ─────────────────────────
+
+/// Natures d'une campagne (jamais une nature restreinte : la logistique d'une soirée n'est pas sensible).
+pub const NATURES_CAMPAGNE: &[&str] = &["scolaire", "orientation", "direction"];
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NouvelleCampagne {
+    pub nom: String,
+    #[serde(default)]
+    pub nature: Option<String>,
+    /// Durée d'un créneau en minutes (5 à 60, 10 par défaut).
+    #[serde(default)]
+    pub duree_min: Option<i16>,
+    #[serde(default)]
+    pub ouverture_le: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub fermeture_le: Option<DateTime<Utc>>,
+    /// Plafond de rendez-vous par famille (12 par défaut, 1 à 30).
+    #[serde(default)]
+    pub plafond_par_famille: Option<i16>,
+    /// Un seul rendez-vous par hôte et par enfant (vrai par défaut).
+    #[serde(default)]
+    pub un_par_hote: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AjouterHoteCampagne {
+    pub user_id: Uuid,
+    #[serde(default)]
+    pub salle_id: Option<Uuid>,
+    #[serde(default)]
+    pub modalite: Option<String>,
+}
+
+/// Génère les créneaux d'un hôte (ou de tous) sur un jour, heures murales de l'établissement.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GenererCreneaux {
+    #[serde(default)]
+    pub hote_user_id: Option<Uuid>,
+    pub jour: NaiveDate,
+    pub heure_debut: NaiveTime,
+    pub heure_fin: NaiveTime,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReserverCreneau {
+    pub eleve_id: Uuid,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BloquerCreneau {
+    pub bloque: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HoteCampagneVue {
+    pub user_id: Uuid,
+    pub nom: Option<String>,
+    pub salle_libelle: Option<String>,
+    pub modalite: String,
+    pub creneaux: i64,
+    pub reserves: i64,
+}
+
+/// Vue de l'organisateur : états, hôtes et aperçu (ratio, capacité) ; aucun nom de famille.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CampagneVue {
+    pub id: Uuid,
+    pub nom: String,
+    pub nature: String,
+    pub statut: String,
+    pub duree_min: i16,
+    pub ouverture_le: Option<DateTime<Utc>>,
+    pub fermeture_le: Option<DateTime<Utc>>,
+    pub plafond_par_famille: i16,
+    pub un_par_hote: bool,
+    pub hotes: Vec<HoteCampagneVue>,
+    pub creneaux_total: i64,
+    pub creneaux_reserves: i64,
+    pub creneaux_bloques: i64,
+}
+
+/// Un créneau tel que la famille le voit : l'hôte, l'heure, le lieu, libre ou non (jamais par qui).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CreneauCampagneVue {
+    pub id: Uuid,
+    pub hote_user_id: Uuid,
+    pub hote_nom: Option<String>,
+    pub salle_libelle: Option<String>,
+    pub modalite: String,
+    pub debut: DateTime<Utc>,
+    pub fin: DateTime<Utc>,
+    pub libre: bool,
+    /// Cet enfant a déjà un rendez-vous avec cet hôte dans la campagne (rendez-vous `rdv_id`).
+    pub deja_reserve_rdv_id: Option<Uuid>,
+}
+
+/// Un membre du personnel que l'on peut solliciter pour un enfant (AGD-151) : nom et fonction seulement.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HoteRdvVue {
+    pub user_id: Uuid,
+    pub nom: Option<String>,
+    pub role: String,
+}
+
+// ───────────────────────── Liste d'attente des campagnes (lot AG5, tranche 2) ─────────────────────────
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct InscrireAttente {
+    pub hote_user_id: Uuid,
+    pub eleve_id: Uuid,
+}
+
+/// Une inscription en liste d'attente ; la place proposée n'est montrée qu'à la personne concernée.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AttenteVue {
+    pub id: Uuid,
+    pub campagne_id: Uuid,
+    pub hote_user_id: Uuid,
+    pub hote_nom: Option<String>,
+    pub eleve_id: Uuid,
+    /// `attente` ou `propose`.
+    pub statut: String,
+    pub creneau_id: Option<Uuid>,
+    pub creneau_debut: Option<DateTime<Utc>>,
+    pub creneau_fin: Option<DateTime<Utc>>,
+    pub propose_jusqua: Option<DateTime<Utc>>,
+}

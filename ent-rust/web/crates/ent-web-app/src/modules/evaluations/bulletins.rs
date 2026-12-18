@@ -131,7 +131,7 @@ fn Bulletins(classe: Uuid, periode: Uuid) -> impl IntoView {
     };
     view! {
         <p class="eva-periode">
-            <a href=RACINE>"Toutes les évaluations"</a>" · "<a href=lien_classe(classe, periode)>"Moyennes de la classe"</a>
+            <a href=RACINE>"Toutes les évaluations"</a>" · "<a href=lien_classe(classe, periode)>"Moyennes de la classe"</a>" · "<a href="/web/evaluations/demandes">"Demandes d'explication"</a>
         </p>
         <RetourEcriture ecriture=ecriture/>
         {move || erreur_dl.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}

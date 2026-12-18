@@ -290,6 +290,11 @@ async fn run_api() {
         .ok()
         .map(|e| e.trim().to_ascii_lowercase())
         .is_some_and(|v| ent_auth::ENVS_NON_PROD.contains(&v.as_str()));
+    // Audit 2026-12-11, constat S2 : en production, le mode « souple » laisse le client choisir son établissement
+    // quand l'hôte est inconnu. Avertissement seulement (réversible) ; le refus de démarrer reste à décider.
+    if !non_prod && matches!(ent_api::tenant::mode_tenant(), ent_api::tenant::ModeTenant::Souple) {
+        tracing::warn!("ENT_TENANT_PAR_HOTE n'est pas « strict » : l'établissement d'un hôte inconnu est choisi par le client");
+    }
     match ent_sms::SmsService::from_env_strict(non_prod) {
         Err(e) => {
             eprintln!("ent-api : {e}");
@@ -493,6 +498,20 @@ async fn run_api() {
             }
         });
     }
+    // Socle 14 (AC0) : anonymisation des visites de plus de 6 mois, chaque heure ; idempotent.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                match ent.accueil_tache().await {
+                    Ok(n) if n > 0 => tracing::info!(visites = n, "anonymisation du registre des visiteurs"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("anonymisation du registre des visiteurs : {e}"),
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
     // Socle 2 (S2-8) : expédition des notifications (e-mail, SMS, push) et rappels
     // de rendez-vous, en tâches de fond. Désactivables (`ENT_NOTIFICATIONS_EXPEDITEUR=0`).
     let expediteur = notifications_actives().then(|| {
@@ -518,6 +537,14 @@ async fn run_api() {
                     // RD-05 : rendez-vous dont le responsable a perdu son lien avec l'enfant.
                     if let Err(e) = ent.reviser_rdv_liens_rompus(chrono::Utc::now(), None).await {
                         tracing::warn!(error = %e, "revue des rendez-vous à lien rompu en échec");
+                    }
+                    // R-AG13 : rendez-vous individuels dont la famille n'est plus joignable → « à revoir ».
+                    if let Err(e) = ent.agenda_reviser_rdv_liens(chrono::Utc::now(), None).await {
+                        tracing::warn!(error = %e, "revue des rendez-vous individuels en échec");
+                    }
+                    // AGD-208 : place libérée proposée au premier de la liste d'attente d'une campagne.
+                    if let Err(e) = ent.agenda_campagne_attente_servir(chrono::Utc::now(), None).await {
+                        tracing::warn!(error = %e, "liste d'attente des campagnes en échec");
                     }
                     // D-058 : un cours rétabli dans la salle fait tomber la réservation.
                     if let Err(e) = ent

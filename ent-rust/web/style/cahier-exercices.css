@@ -1,0 +1,14 @@
+/* Exercices en ligne (socle 20, C10, côté élève) : classes préfixées cdt-exercice / cdt-question. */
+.cdt-exercices-lien { margin-block: 1rem; padding: .75rem 1rem; border: 1px solid var(--bordure, #d0d5dd); border-radius: .5rem; }
+.cdt-exercices-liste, .cdt-exercice-questions { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
+.cdt-exercice-carte, .cdt-question { border: 1px solid var(--bordure, #d0d5dd); border-radius: .5rem; padding: .75rem 1rem; }
+.cdt-exercice-titre, .cdt-question-titre { margin: 0 0 .5rem; font-size: 1.05rem; }
+.cdt-question-enonce { font-size: 1.05rem; margin: .25rem 0; white-space: pre-wrap; }
+.cdt-exercice-barre { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; padding: .5rem 0; background: var(--fond, #fff); }
+.cdt-exercice-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: 1rem .5rem; }
+.cdt-exercice-resultat { margin-block: 1.5rem; padding: .75rem 1rem; border: 1px solid var(--bordure, #d0d5dd); border-radius: .5rem; }
+.cdt-question-correction { margin-top: .5rem; }
+.cdt-erreur { color: var(--erreur, #b42318); margin: 0; }
+@media (max-width: 640px) {
+    .cdt-exercice-actions { flex-direction: column; align-items: stretch; }
+}
