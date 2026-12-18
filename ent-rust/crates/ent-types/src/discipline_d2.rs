@@ -179,7 +179,13 @@ mod tests_contrat_mobile {
         verifier_statut(module, nom, route, 200, corps);
     }
 
-    fn verifier_statut(module: &str, nom: &str, route: &str, statut: u16, corps: serde_json::Value) {
+    fn verifier_statut(
+        module: &str,
+        nom: &str,
+        route: &str,
+        statut: u16,
+        corps: serde_json::Value,
+    ) {
         let attendu = serde_json::json!({ "route": route, "statut": statut, "corps": corps });
         let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join(format!("../../contrat/mobile/{module}/{nom}.json"));
