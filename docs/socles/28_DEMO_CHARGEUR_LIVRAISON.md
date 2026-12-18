@@ -55,3 +55,7 @@ Groupes de spécialités (08b, 13), grille horaire, emploi du temps publié (06)
 ## Palier 12 : rôle paie et RH
 
 `charger_roles_paie` : rôle « Paie et RH (démo) » (16 droits RH et paie, aucun profil ne les a par défaut, D-017) attribué à la gestionnaire RH et paie, à la cheffe d'établissement et à l'admin. Rejouable. Pas de rôle RGPD dédié : la déléguée à la protection des données a déjà son rôle « DPO (démo) » (palier 8a). Les données de paie (fichiers 50 à 52) et la vie scolaire (notes, absences, discipline, messagerie, facturation) restent à charger.
+
+## Palier 13 : évaluations et notes
+
+`charger_notes` : 950 évaluations (878 de classe, 72 de groupe) créées **par le professeur du cours** avec sa propre session (ses droits, sa période), puis leurs 22 796 notes saisies en lot (« abs » pour les 558 absents). Rejouable : une évaluation de même titre et même date dans le cours et la période est reconnue et sautée (rejeu à zéro, environ 11 minutes). **Durée** : environ 55 minutes au premier chargement (la requête d'accès aux cours, `ent_public_cours_jour`, coûte environ une seconde et est appelée plusieurs fois par évaluation) ; à améliorer côté service si le chargement doit être rapide (point d'attention de performance pour les vrais enseignants aussi). Les appréciations et décisions de conseil de classe (fichiers 17 et 18) restent à charger.

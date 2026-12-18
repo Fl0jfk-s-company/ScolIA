@@ -156,6 +156,13 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger::charger_notes(&ent, &jeu, etab, admin).await {
+                        Ok((e, n)) => println!("évaluations : {e} évaluation(s), {n} note(s)"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     match ent_demo::charger::charger_familles(&ent, &jeu, etab).await {
                         Ok((f, c, l, e)) => println!(
                             "foyers {f}, comptes famille {c}, liens {l}, comptes élèves {e}"

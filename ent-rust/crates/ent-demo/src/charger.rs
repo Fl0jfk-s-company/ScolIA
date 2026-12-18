@@ -1274,3 +1274,169 @@ pub async fn charger_roles_paie(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid)
     let _ = ent.attribuer_role_for_actor(etab, admin, "admin", role, admin, None).await;
     Ok(n)
 }
+
+/// Palier 13 : évaluations et notes du premier et du deuxième trimestre (fichiers 15 et 16). Chaque évaluation est créée
+/// par le professeur du cours (sa session, ses droits), puis ses notes sont saisies en un lot (« abs » pour les absents).
+/// Rejouable par garde : si des évaluations existent déjà, rien n'est chargé. Retourne `(évaluations, notes)`.
+pub async fn charger_notes(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> Result<(usize, usize), ErreurDemo> {
+    use ent_types::evaluations_v3::{CelluleSaisieDto, CreerEvaluationV3Body, SaisieLotBody};
+    let acteur = Acteur { etablissement_id: etab, user_id: admin, role: "admin" };
+    let ev = jeu.tables.get("15_evaluations").ok_or(ErreurDemo::Lecture("15_evaluations".into()))?;
+    let nt = jeu.tables.get("16_notes").ok_or(ErreurDemo::Lecture("16_notes".into()))?;
+    let el = jeu.tables.get("11_eleves").ok_or(ErreurDemo::Lecture("11_eleves".into()))?;
+    let comptes = jeu.tables.get("14_comptes").ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let (cs, cm, cw) = (comptes.colonne("sujet_id"), comptes.colonne("courriel"), comptes.colonne("mot_de_passe_demo"));
+
+    let annees = ent.ref_annees(&acteur).await.map_err(etape("années"))?;
+    let libelle = champ(jeu, "02_annees_periodes", "annee").first().copied().unwrap_or("2026-2027").to_string();
+    let annee = annees.into_iter().find(|a| a.libelle == libelle).ok_or(ErreurDemo::Manifeste)?;
+    let classes = ent
+        .referentiel_classes("admin", etab, Some(annee.id), chrono::Utc::now().date_naive())
+        .await
+        .map_err(refus)?;
+    let matieres = ent.list_matieres(etab).await.map_err(refus)?;
+    let groupes = ent
+        .structure_groupes_liste(&acteur, Some(annee.id), None, None, false, Some(annee.date_debut))
+        .await
+        .map_err(etape("groupes"))?;
+    let cours = ent
+        .structure_cours_liste(&acteur, Some(annee.id), None, None, false, false)
+        .await
+        .map_err(etape("cours"))?;
+
+    // Notes regroupées par évaluation du jeu.
+    let (n_ev, n_el, n_val, n_st) = (
+        nt.colonne("evaluation_id"),
+        nt.colonne("eleve_id"),
+        nt.colonne("valeur"),
+        nt.colonne("statut"),
+    );
+    let mut notes: std::collections::HashMap<&str, Vec<(&str, String)>> = std::collections::HashMap::new();
+    for i in 0..n_ev.len() {
+        let texte = if n_st[i] == "absent" { "abs".to_string() } else { n_val[i].replace('.', ",") };
+        notes.entry(n_ev[i]).or_default().push((n_el[i], texte));
+    }
+    let (e_id, e_num) = (el.colonne("id"), el.colonne("numero_interne"));
+    let mut eleves: std::collections::HashMap<String, Uuid> = std::collections::HashMap::new();
+    let mut profs: std::collections::HashMap<String, (Uuid, String)> = std::collections::HashMap::new();
+
+    let (c_id, c_cible, c_mat, c_ens, c_date, c_titre, c_coef, c_bar, c_type) = (
+        ev.colonne("id"),
+        ev.colonne("cible"),
+        ev.colonne("matiere"),
+        ev.colonne("enseignant_id"),
+        ev.colonne("date"),
+        ev.colonne("titre"),
+        ev.colonne("coefficient"),
+        ev.colonne("bareme"),
+        ev.colonne("type_cible"),
+    );
+    let maintenant = chrono::Utc::now();
+    let jour = maintenant.date_naive();
+    let (mut n_evals, mut n_notes) = (0, 0);
+    let mut existantes: std::collections::HashMap<(Uuid, Uuid), Vec<(String, NaiveDate)>> =
+        std::collections::HashMap::new();
+    for i in 0..c_id.len() {
+        let cours_id = if c_type[i] == "groupe" {
+            let g = groupes.iter().find(|g| g.code == c_cible[i]).ok_or(ErreurDemo::Manifeste)?;
+            cours.iter().find(|c| c.groupe_id == Some(g.id)).ok_or(ErreurDemo::Manifeste)?.id
+        } else {
+            let cl = classes.iter().find(|c| c.code == c_cible[i]).ok_or(ErreurDemo::Manifeste)?;
+            let m = matieres.iter().find(|m| m.code == c_mat[i]).ok_or(ErreurDemo::Manifeste)?;
+            cours
+                .iter()
+                .find(|c| c.classe_id == Some(cl.id) && c.matiere_id == Some(m.id))
+                .ok_or(ErreurDemo::Manifeste)?
+                .id
+        };
+        let (prof, role) = match profs.get(c_ens[i]) {
+            Some(p) => p.clone(),
+            None => {
+                let j = cs.iter().position(|s| *s == c_ens[i]).ok_or(ErreurDemo::Manifeste)?;
+                let s = ent.login(cm[j], cw[j], etab).await.map_err(etape("connexion du professeur"))?;
+                profs.insert(c_ens[i].to_string(), (s.user_id, s.role.clone()));
+                (s.user_id, s.role)
+            }
+        };
+        let milli = |v: &str| -> Result<i64, ErreurDemo> {
+            v.replace(',', ".").parse::<f64>().map(|x| (x * 1000.0).round() as i64).map_err(refus)
+        };
+        let body = CreerEvaluationV3Body {
+            cours_id,
+            titre: c_titre[i].into(),
+            date_eval: NaiveDate::parse_from_str(c_date[i], "%Y-%m-%d").map_err(refus)?,
+            bareme_m: milli(c_bar[i])?,
+            coef_m: milli(c_coef[i])?,
+            comptage: None,
+            hors_bareme_autorise: false,
+            sous_matiere_id: None,
+            restreinte_a: vec![],
+            publication: None,
+            publication_prevue_le: None,
+            annoncee: false,
+        };
+        // Garde de rejeu : une évaluation de même titre et même date existe déjà dans ce cours et cette période.
+        let periodes = ent
+            .eva_v3_periodes_for_actor(etab, prof, &role, cours_id, jour)
+            .await
+            .map_err(etape("périodes du cours"))?;
+        if let Some(p) = periodes.iter().find(|p| p.date_debut <= body.date_eval && body.date_eval <= p.date_fin) {
+            let cle = (cours_id, p.id);
+            if let std::collections::hash_map::Entry::Vacant(vide) = existantes.entry(cle) {
+                let g = ent
+                    .eva_v3_grille_for_actor(etab, prof, &role, cours_id, p.id, jour, maintenant)
+                    .await
+                    .map_err(etape("évaluations existantes"))?;
+                vide.insert(g.evaluations.into_iter().map(|e| (e.titre, e.date_eval)).collect());
+            }
+            if existantes[&cle].iter().any(|(t, d)| *t == body.titre && *d == body.date_eval) {
+                continue;
+            }
+        }
+        let e = ent
+            .eva_v3_creer_evaluation_for_actor(etab, prof, &role, jour, maintenant, &body)
+            .await
+            .map_err(etape("évaluation"))?;
+        n_evals += 1;
+        let Some(lignes) = notes.get(c_id[i]) else { continue };
+        let mut cellules = Vec::new();
+        for (eleve_jeu, texte) in lignes {
+            let badge = e_id.iter().position(|x| x == eleve_jeu).map(|k| e_num[k]).ok_or(ErreurDemo::Manifeste)?;
+            let eleve = match eleves.get(badge) {
+                Some(u) => *u,
+                None => {
+                    let r = ent
+                        .search_eleves(etab, badge, 5, domain_eleve::NiveauIdentite::Complet)
+                        .await
+                        .map_err(etape("recherche d'élève"))?;
+                    let x = r
+                        .iter()
+                        .find(|x| x.numero_badge.as_deref() == Some(badge))
+                        .ok_or(ErreurDemo::Manifeste)?
+                        .id;
+                    eleves.insert(badge.to_string(), x);
+                    x
+                }
+            };
+            cellules.push(CelluleSaisieDto {
+                evaluation_id: e.id,
+                eleve_id: eleve,
+                texte: texte.clone(),
+                version_attendue: None,
+                motif: None,
+            });
+        }
+        let r = ent
+            .eva_v3_saisir_lot_for_actor(
+                etab,
+                prof,
+                &role,
+                jour,
+                &SaisieLotBody { cours_id, cellules, origine: None },
+            )
+            .await
+            .map_err(etape("saisie des notes"))?;
+        n_notes += r.cellules.iter().filter(|c| c.issue == "ecrit").count();
+    }
+    Ok((n_evals, n_notes))
+}
