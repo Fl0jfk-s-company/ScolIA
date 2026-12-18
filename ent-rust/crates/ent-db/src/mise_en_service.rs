@@ -275,6 +275,14 @@ pub fn verifier_demande(d: &DemandeCreation, domaine_base: &str) -> Vec<Probleme
             "Un contrat commercial exige un contrat de sous-traitance (art. 28) signé ou en cours.",
         ));
     }
+    // Le contrat « signé » exige un document de sous-traitance joint (contrainte `plt_contrat_signe_chk`) : la demande
+    // n'en porte pas encore, donc hors pilote seul « en cours » est accepté ; on le dit avant que la base ne refuse.
+    if d.contrat != EtatContrat::Pilote && d.sous_traitance == SousTraitance::Signe {
+        pb.push(p(
+            "sous_traitance_signe_sans_document",
+            "Un contrat de sous-traitance « signé » exige le document joint, qui n'est pas encore rattaché à la demande : déclarer « en cours ».",
+        ));
+    }
     match normaliser_domaine(domaine_base) {
         None => pb.push(p("domaine_base_invalide", "Domaine de base invalide.")),
         Some(b) => {

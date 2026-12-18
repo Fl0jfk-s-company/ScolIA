@@ -85,5 +85,7 @@ BEGIN
     ) THEN
         CREATE UNIQUE INDEX IF NOT EXISTS ent_etablissement_profil_uai_uq
             ON ent_etablissement_profil (uai) WHERE uai IS NOT NULL;
+    ELSE
+        RAISE WARNING 'ent_etablissement_profil : UAI en double, l''index unique n''est pas posé ; corriger les doublons puis le créer';
     END IF;
 END $$;

@@ -130,7 +130,10 @@ fn contrat_commercial_exige_offre_et_sous_traitance() {
         "{c:?}"
     );
     d.offre_code = Some("college_2027".into());
+    // « Signé » exige un document joint que la demande ne porte pas encore : refusé avant la contrainte de base.
     d.sous_traitance = SousTraitance::Signe;
+    assert!(codes(&d).contains(&"sous_traitance_signe_sans_document"));
+    d.sous_traitance = SousTraitance::EnCours;
     assert!(codes(&d).is_empty());
     d.offre_code = Some("Offre Majuscule".into());
     assert!(codes(&d).contains(&"offre_invalide"));
