@@ -1,6 +1,6 @@
 # Socle 51, lot PBA4 : « Mes colles » sur mobile (Android et iOS)
 
-**Aucune migration, aucune route serveur nouvelle** : l'appli consomme les routes PBA4 déjà sur ENT (`GET /postbac/cpge/colles`, `.../colles/{id}/membres`, `GET|POST .../colles/{id}/notes`).
+**Aucune migration.** Un petit ajout serveur : `GET /postbac/cpge/colles` rend aussi `matiere_libelle` (jointure sur `ent_matiere`, `ColleJourVue`). L'appli consomme sinon les routes PBA4 déjà sur ENT (`GET /postbac/cpge/colles`, `.../colles/{id}/membres`, `GET|POST .../colles/{id}/notes`).
 
 ## Livré (implémenté ; tests écrits ; **non compilé ni exécuté ici**)
 * Module « Mes colles » (ordre 235), pour le personnel qui a le droit `cpge.colles` (colleur) ou `postbac.cpge` (coordination) à la portée de l'établissement. Le serveur filtre : un colleur ne voit que ses colles, la coordination toutes.
@@ -9,6 +9,6 @@
 * Fichiers : `android/core/.../ColleCpge.kt`, `android/app/.../ecrans/ColleCpge.kt`, `ios/Sources/ScolIACore/ColleCpge.swift`, `ios/Sources/ScolIAUI/ColleCpge.swift`, tests `ColleCpgeTest.kt` et `ColleCpgeTests.swift`, contrat `contrat/mobile/routes.d/colles.txt`. L'empreinte `espaces_fnv.txt` ne doit pas changer (module neuf), à confirmer par la CI.
 
 ## Limites (recommandations, non faites)
-* La route des colles ne rend que les identifiants de la matière et du trinôme : l'écran montre l'heure, la durée et l'état, pas le nom de la matière. Il faudrait enrichir la route (libellés) côté serveur.
+* La route ne rend toujours pas le nom des élèves du trinôme avant d'ouvrir la colle (ils viennent de `/membres`).
 * Le report d'une colle, le colloscope et les heures de colle restent sur le web (D-003).
 * Premier verdict : CI `mobile-android` et `mobile-ios-coeur`.

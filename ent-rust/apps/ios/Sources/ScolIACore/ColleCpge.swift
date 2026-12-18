@@ -4,18 +4,19 @@ import Foundation
 // (`GET /postbac/cpge/colles`, `GET /postbac/cpge/colles/{id}/membres`, `GET|POST /postbac/cpge/colles/{id}/notes`). Le colleur voit
 // SES colles du jour (la coordination les voit toutes : le serveur filtre) et note chaque élève du trinôme ; le serveur juge (une
 // note est comprise entre 0 et 20, un absent n'a pas de note, chaque saisie est une version). Aucun cache hors ligne. Le report
-// d'une colle reste sur le web. Limite : la route ne rend que les identifiants de la matière et du trinôme (heure, durée, état seuls).
+// d'une colle reste sur le web.
 
 public struct ColleDuJour: Decodable, Equatable, Identifiable, Sendable {
     public let id: String
     public let trinomeId: String
     public let matiereId: String
+    public let matiereLibelle: String?
     public let creneauDebut: String
     public let dureeMinutes: Int
     public let salleId: String?
     public let etat: String
-    public init(id: String, trinomeId: String, matiereId: String, creneauDebut: String, dureeMinutes: Int, salleId: String? = nil, etat: String) {
-        self.id = id; self.trinomeId = trinomeId; self.matiereId = matiereId; self.creneauDebut = creneauDebut
+    public init(id: String, trinomeId: String, matiereId: String, matiereLibelle: String? = nil, creneauDebut: String, dureeMinutes: Int, salleId: String? = nil, etat: String) {
+        self.id = id; self.trinomeId = trinomeId; self.matiereId = matiereId; self.matiereLibelle = matiereLibelle; self.creneauDebut = creneauDebut
         self.dureeMinutes = dureeMinutes; self.salleId = salleId; self.etat = etat
     }
 }
@@ -77,7 +78,10 @@ public enum ColleCpge {
         }.map(\.element)
     }
 
-    public static func titre(_ c: ColleDuJour) -> String { "Colle de \(heure(c.creneauDebut))" }
+    public static func titre(_ c: ColleDuJour) -> String {
+        let nom = c.matiereLibelle.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? "Colle"
+        return "\(nom) · \(heure(c.creneauDebut))"
+    }
 
     public static func detail(_ c: ColleDuJour) -> String { "\(Examens.duree(c.dureeMinutes)) · \(libelleEtat(c.etat))" }
 

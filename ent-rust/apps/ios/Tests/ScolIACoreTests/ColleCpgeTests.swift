@@ -12,7 +12,7 @@ final class ColleCpgeTests: XCTestCase {
     }
 
     let colles = """
-    [{"id":"c2","trinome_id":"t1","matiere_id":"m1","colleur_agent_id":"a1","creneau_debut":"2027-03-10T15:00:00Z","duree_minutes":60,"salle_id":null,"etat":"prevue"},
+    [{"id":"c2","trinome_id":"t1","matiere_id":"m1","matiere_libelle":"Mathématiques","colleur_agent_id":"a1","creneau_debut":"2027-03-10T15:00:00Z","duree_minutes":60,"salle_id":null,"etat":"prevue"},
      {"id":"c1","trinome_id":"t1","matiere_id":"m1","colleur_agent_id":"a1","creneau_debut":"2027-03-10T07:30:00Z","duree_minutes":90,"salle_id":"s1","etat":"faite"}]
     """
 
@@ -30,7 +30,8 @@ final class ColleCpgeTests: XCTestCase {
         let s = FauxServeur(["GET /postbac/cpge/colles": (200, colles)])
         let l = ColleCpge.ordonner(try await client(s).mesCollesDuJour())
         XCTAssertEqual(l.map(\.id), ["c1", "c2"])
-        XCTAssertEqual(ColleCpge.titre(l[0]), "Colle de 08:30")
+        XCTAssertEqual(ColleCpge.titre(l[0]), "Colle · 08:30")
+        XCTAssertEqual(ColleCpge.titre(l[1]), "Mathématiques · 16:00")
         XCTAssertEqual(ColleCpge.detail(l[0]), "1 h 30 · Faite")
         XCTAssertEqual(ColleCpge.detail(l[1]), "1 h · À faire")
     }

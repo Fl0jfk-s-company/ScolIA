@@ -13,7 +13,7 @@ class ColleCpgeTest {
     private fun me(role: String) = Me("u", "x@y.fr", "e", role, null, 1, "complete", "passkey", "mobile", false)
 
     private val colles = """[
-      {"id":"c2","trinome_id":"t1","matiere_id":"m1","colleur_agent_id":"a1","creneau_debut":"2027-03-10T15:00:00Z","duree_minutes":60,"salle_id":null,"etat":"prevue"},
+      {"id":"c2","trinome_id":"t1","matiere_id":"m1","matiere_libelle":"Mathématiques","colleur_agent_id":"a1","creneau_debut":"2027-03-10T15:00:00Z","duree_minutes":60,"salle_id":null,"etat":"prevue"},
       {"id":"c1","trinome_id":"t1","matiere_id":"m1","colleur_agent_id":"a1","creneau_debut":"2027-03-10T07:30:00Z","duree_minutes":90,"salle_id":"s1","etat":"faite"}]"""
 
     @Test
@@ -33,7 +33,8 @@ class ColleCpgeTest {
         val l = ColleCpge.ordonner(client(s).mesCollesDuJour())
         assertEquals(listOf("c1", "c2"), l.map { it.id })
         // Mars : Paris est en UTC+1.
-        assertEquals("Colle de 08:30", ColleCpge.titre(l[0]))
+        assertEquals("Colle · 08:30", ColleCpge.titre(l[0]), "sans nom de matière")
+        assertEquals("Mathématiques · 16:00", ColleCpge.titre(l[1]))
         assertEquals("1 h 30 · Faite", ColleCpge.detail(l[0]))
         assertEquals("1 h · À faire", ColleCpge.detail(l[1]))
     }

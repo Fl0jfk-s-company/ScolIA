@@ -15,13 +15,13 @@ import java.time.format.DateTimeFormatter
 // Le serveur juge (R-PBA : une note est comprise entre 0 et 20, un absent n'a pas de note, chaque saisie est une version : la
 // valeur courante est la dernière). **Aucun cache hors ligne** : un geste qui n'est pas parti le dit et, rejoué, ne se crée pas deux fois
 // (clé d'idempotence). Le report d'une colle (motif, nouveau créneau, remplaçant) engage la coordination et reste sur le web.
-// Limite connue : la route ne rend que les identifiants de la matière et du trinôme ; l'écran montre donc l'heure, la durée et l'état.
 
 @Serializable
 data class ColleDuJour(
     val id: String,
     @SerialName("trinome_id") val trinomeId: String,
     @SerialName("matiere_id") val matiereId: String,
+    @SerialName("matiere_libelle") val matiereLibelle: String? = null,
     @SerialName("creneau_debut") val creneauDebut: String,
     @SerialName("duree_minutes") val dureeMinutes: Int,
     @SerialName("salle_id") val salleId: String? = null,
@@ -58,7 +58,7 @@ object ColleCpge {
     /** Dans l'ordre de la journée ; une colle reportée ou annulée n'est jamais rendue par la route. */
     fun ordonner(l: List<ColleDuJour>) = l.sortedBy { runCatching { Instant.parse(it.creneauDebut) }.getOrDefault(Instant.EPOCH) }
 
-    fun titre(c: ColleDuJour) = "Colle de ${heure(c.creneauDebut)}"
+    fun titre(c: ColleDuJour) = "${c.matiereLibelle?.takeIf { it.isNotBlank() } ?: "Colle"} · ${heure(c.creneauDebut)}"
 
     fun detail(c: ColleDuJour) = "${Examens.duree(c.dureeMinutes)} · ${libelleEtat(c.etat)}"
 
