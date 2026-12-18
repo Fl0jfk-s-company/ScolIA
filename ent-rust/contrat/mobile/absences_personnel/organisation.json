@@ -1,0 +1,14 @@
+{
+  "corps": [
+    {
+      "agent_id": "00000000-0000-4000-8000-000000000001",
+      "agent_label": "Severus Rogue",
+      "confirmee": true,
+      "debut": "2027-03-08T09:00:00Z",
+      "fin": "2027-03-08T09:00:00Z",
+      "id": "00000000-0000-4000-8000-000000000002"
+    }
+  ],
+  "route": "GET /personnels/absences/organisation",
+  "statut": 200
+}

@@ -129,7 +129,7 @@ impl PgEnt {
     ) -> Result<bool, EntDbError> {
         let (ok,): (bool,) = sqlx::query_as(
             "SELECT coalesce((
-               SELECT e.date_naissance + INTERVAL '18 years' <= $3
+               SELECT ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, $3)
                  FROM ent_eleve e
                 WHERE e.etablissement_id = $1 AND e.id = $2), false)",
         )

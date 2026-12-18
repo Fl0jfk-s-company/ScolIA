@@ -35,7 +35,7 @@ chrono = { workspace = true }
 serde_json = { workspace = true }
 wasm-bindgen = { workspace = true, optional = true }
 console_error_panic_hook = { workspace = true, optional = true }
-web-sys = { workspace = true, features = ["Window", "Storage", "BroadcastChannel", "MessageEvent", "HtmlDialogElement", "KeyboardEvent", "Event", "EventTarget", "HtmlElement", "HtmlInputElement", "Navigator", "CredentialsContainer", "CredentialRequestOptions", "CredentialCreationOptions", "File", "FileList", "Blob", "BlobPropertyBag", "Url", "HtmlAnchorElement", "Document", "Element", "Node", "History", "ClipboardEvent", "DataTransfer", "HtmlTextAreaElement"] }
+web-sys = { workspace = true, features = ["Window", "Storage", "BroadcastChannel", "MessageEvent", "HtmlDialogElement", "KeyboardEvent", "Event", "EventTarget", "HtmlElement", "HtmlInputElement", "Navigator", "CredentialsContainer", "CredentialRequestOptions", "CredentialCreationOptions", "File", "FileList", "Blob", "BlobPropertyBag", "Url", "HtmlAnchorElement", "Document", "Element", "Node", "History", "ClipboardEvent", "DataTransfer", "HtmlTextAreaElement", "Crypto"] }
 
 # Navigateur uniquement : passkey (WebAuthn) via les API du navigateur.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
