@@ -29,6 +29,8 @@ object RegistreEcrans {
         ecranInternatNuit,
         ecranParler,
         ecranEnvoiInfirmerie,
+        ecranExclusionsCours,
+        ecranRetenuesAed,
         ecranSuiviPersonnel,
         ecranPersonnesAutorisees,
         ecranSorties,

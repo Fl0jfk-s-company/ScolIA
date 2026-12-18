@@ -27,6 +27,8 @@ object RegistreModules {
         DECLARATION_INTERNAT_NUIT,
         DECLARATION_PARLER,
         EnvoiInfirmerie.DECLARATION,
+        ExclusionsCours.DECLARATION,
+        RetenuesAed.DECLARATION,
         DECLARATION_PERSONNES_AUTORISEES,
         DECLARATION_SORTIES,
         DECLARATION_SURVEILLANCE_EXAMEN,
