@@ -1,0 +1,184 @@
+//! Socle 48, lot CG1b : routes HTTP `/comptabilite/*` (base locale de labo).
+//! Sans session : 401. Les droits `comptabilite.*` n'ont aucun rôle par défaut (D-017) : professeur et comptabilité, qui
+//! n'ont reçu aucun rôle paramétré, reçoivent 403 sur chaque route, lecture comprise. Les règles (équilibre, immuabilité,
+//! période) sont testées dans `ent-db` (`tests_comptabilite.rs`).
+
+use super::*;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use serde_json::{json, Value};
+use tower::ServiceExt;
+use uuid::Uuid;
+
+async fn etat() -> Option<AppState> {
+    let url = std::env::var("ENT_DATABASE_URL")
+        .ok()
+        .filter(|u| !u.trim().is_empty())?;
+    let mut ent = PgEnt::connect(&url).await.ok()?;
+    ent.migrate().await.ok()?;
+    ent.install_mail_dry_run();
+    Some(AppState::nouveau(ent))
+}
+
+async fn appel(
+    app: &axum::Router,
+    methode: &str,
+    uri: &str,
+    jeton: Option<&str>,
+    corps: Option<Value>,
+) -> StatusCode {
+    let mut b = Request::builder().method(methode).uri(uri);
+    if let Some(t) = jeton {
+        b = b.header("authorization", format!("Bearer {t}"));
+    }
+    let req = match corps {
+        Some(c) => b
+            .header("content-type", "application/json")
+            .body(Body::from(serde_json::to_vec(&c).unwrap()))
+            .unwrap(),
+        None => b.body(Body::empty()).unwrap(),
+    };
+    app.clone().oneshot(req).await.unwrap().status()
+}
+
+#[tokio::test]
+async fn comptabilite_http_sans_session_et_sans_droit() {
+    let Some(state) = etat().await else {
+        eprintln!("skip CG1b HTTP: ENT_DATABASE_URL");
+        return;
+    };
+    let cast = state.ent.seed_labo_cast().await.expect("cast");
+    let app = app(state);
+    let id = Uuid::new_v4();
+    let exercice = format!("exercice={id}");
+    let routes: Vec<(&str, String, Option<Value>)> = vec![
+        ("GET", "/comptabilite/entite".into(), None),
+        (
+            "POST",
+            "/comptabilite/entite".into(),
+            Some(json!({ "raison_sociale": "OGEC" })),
+        ),
+        ("GET", "/comptabilite/exercices".into(), None),
+        (
+            "POST",
+            "/comptabilite/exercices".into(),
+            Some(json!({ "du": "2026-09-01", "au": "2027-08-31" })),
+        ),
+        (
+            "POST",
+            format!("/comptabilite/exercices/{id}/integrite"),
+            None,
+        ),
+        (
+            "POST",
+            format!("/comptabilite/periodes/{id}/cloturer"),
+            None,
+        ),
+        ("GET", format!("/comptabilite/exercices/{id}/fec"), None),
+        ("GET", "/comptabilite/plan".into(), None),
+        ("GET", "/comptabilite/analytique/axes".into(), None),
+        ("POST", "/comptabilite/analytique/initialiser".into(), None),
+        (
+            "POST",
+            "/comptabilite/analytique/sections".into(),
+            Some(json!({ "axe_code": "sejour", "code": "rome", "libelle": "Rome" })),
+        ),
+        (
+            "POST",
+            format!("/comptabilite/analytique/sections/{id}/actif"),
+            Some(json!({ "actif": false })),
+        ),
+        (
+            "PUT",
+            format!("/comptabilite/analytique/lignes/{id}"),
+            Some(json!({ "parts": [{ "section_id": id, "montant_centimes": 100 }] })),
+        ),
+        (
+            "GET",
+            format!("/comptabilite/analytique/realise?{exercice}&axe=activite"),
+            None,
+        ),
+        (
+            "POST",
+            "/comptabilite/plan/comptes".into(),
+            Some(json!({ "numero": "706101", "libelle": "Test" })),
+        ),
+        (
+            "POST",
+            "/comptabilite/plan/comptes/706100/actif".into(),
+            Some(json!({ "actif": false })),
+        ),
+        (
+            "POST",
+            "/comptabilite/tiers".into(),
+            Some(json!({ "type_tiers": "fournisseur" })),
+        ),
+        (
+            "POST",
+            "/comptabilite/operations-diverses".into(),
+            Some(json!({
+                "date_ecriture": "2026-09-10", "libelle": "OD", "piece_ref": "P1",
+                "lignes": [
+                    { "compte_numero": "606100", "debit_centimes": 100 },
+                    { "compte_numero": "512000", "credit_centimes": 100 }
+                ]
+            })),
+        ),
+        ("GET", format!("/comptabilite/ecritures?{exercice}"), None),
+        (
+            "POST",
+            "/comptabilite/ecritures/valider".into(),
+            Some(json!({ "ecriture_ids": [id] })),
+        ),
+        ("GET", format!("/comptabilite/ecritures/{id}"), None),
+        (
+            "POST",
+            format!("/comptabilite/ecritures/{id}/contrepasser"),
+            Some(json!({ "motif": "erreur" })),
+        ),
+        ("GET", format!("/comptabilite/balance?{exercice}"), None),
+        (
+            "POST",
+            "/comptabilite/faits/finances".into(),
+            Some(json!({ "du": "2026-09-01", "au": "2026-09-30" })),
+        ),
+        ("GET", format!("/comptabilite/budgets?{exercice}"), None),
+        (
+            "POST",
+            "/comptabilite/budgets".into(),
+            Some(json!({ "exercice_id": id, "libelle": "Budget" })),
+        ),
+        ("GET", format!("/comptabilite/budgets/suivi?{exercice}"), None),
+        ("GET", format!("/comptabilite/budgets/{id}"), None),
+        ("DELETE", format!("/comptabilite/budgets/{id}"), None),
+        (
+            "PUT",
+            format!("/comptabilite/budgets/{id}/lignes"),
+            Some(json!({ "compte_numero": "606100", "montant_centimes": 100 })),
+        ),
+        ("POST", format!("/comptabilite/budgets/{id}/proposer"), None),
+        ("POST", format!("/comptabilite/budgets/{id}/renvoyer"), None),
+        (
+            "POST",
+            format!("/comptabilite/budgets/{id}/voter"),
+            Some(json!({ "date_vote": "2026-12-01", "instance": "CA" })),
+        ),
+    ];
+    for (m, u, c) in &routes {
+        assert_eq!(
+            appel(&app, m, u, None, c.clone()).await,
+            StatusCode::UNAUTHORIZED,
+            "{m} {u} sans session"
+        );
+        for (nom, jeton) in [
+            ("prof", cast.prof.token.as_str()),
+            ("compta", cast.compta.token.as_str()),
+        ] {
+            assert_eq!(
+                appel(&app, m, u, Some(jeton), c.clone()).await,
+                StatusCode::FORBIDDEN,
+                "{m} {u} {nom} sans rôle paramétré"
+            );
+        }
+    }
+}

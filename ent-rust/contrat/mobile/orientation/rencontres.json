@@ -1,0 +1,14 @@
+[
+  {
+    "classe": null,
+    "eleve_id": "00000000-0000-4000-8000-000000000010",
+    "etat": "proposee",
+    "faite_le": null,
+    "id": "00000000-0000-4000-8000-000000000011",
+    "motif": null,
+    "nom": "Dupont",
+    "prenom": "Léa",
+    "prevue_le": "2026-12-15T09:00:00Z",
+    "version": 1
+  }
+]

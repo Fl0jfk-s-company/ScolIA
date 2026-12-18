@@ -1,5 +1,7 @@
-//! Export LSUN / livret socle — CSV local (P1 partiel ; dépôt national hors scope).
+//! Export de travail LSU (non officiel) — CSV local ; n'est **pas** un fichier LSU (socle 9, X0).
+//! Formats officiels : socles 22, 23, 37, 38, 50 sur le moteur d'exports du socle 9 (X7).
 
+use crate::csv_travail::cellule_csv;
 use crate::DomainError;
 use chrono::NaiveDate;
 use uuid::Uuid;
@@ -19,37 +21,21 @@ pub struct LigneLsun {
 }
 
 pub fn render_lsun_csv(lignes: &[LigneLsun]) -> String {
-    let mut out = String::from(
-        "ine;nom;prenom;classe;domaine;item;niveau;periode\n",
-    );
+    let mut out = String::from("ine;nom;prenom;classe;domaine;item;niveau;periode\n");
     for l in lignes {
         out.push_str(&format!(
             "{};{};{};{};{};{};{};{}\n",
-            csv_esc(&l.ine),
-            csv_esc(&l.nom),
-            csv_esc(&l.prenom),
-            csv_esc(&l.classe),
-            csv_esc(&l.domaine),
-            csv_esc(&l.item),
-            csv_esc(&l.niveau),
-            csv_esc(&l.periode),
+            cellule_csv(&l.ine),
+            cellule_csv(&l.nom),
+            cellule_csv(&l.prenom),
+            cellule_csv(&l.classe),
+            cellule_csv(&l.domaine),
+            cellule_csv(&l.item),
+            cellule_csv(&l.niveau),
+            cellule_csv(&l.periode),
         ));
     }
     out
-}
-
-/// Échappement CSV (séparateur `;`) **et** neutralisation de l'injection de formule
-/// (D14, socle 21) : une cellule qui commence par `=`, `+`, `-`, `@`, tabulation ou
-/// retour chariot serait interprétée comme une formule par un tableur ; on la
-/// préfixe d'une apostrophe.
-fn csv_esc(s: &str) -> String {
-    let proteger = s.starts_with(['=', '+', '-', '@', '\t', '\r']);
-    let s = if proteger { format!("'{s}") } else { s.to_string() };
-    if s.contains(';') || s.contains('"') || s.contains('\n') || s.contains('\r') {
-        format!("\"{}\"", s.replace('"', "\"\""))
-    } else {
-        s
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -115,9 +101,9 @@ mod tests {
 
     #[test]
     fn csv_neutralise_les_formules() {
-        assert_eq!(super::csv_esc("=1+1"), "'=1+1");
-        assert_eq!(super::csv_esc("@SUM(A1)"), "'@SUM(A1)");
-        assert_eq!(super::csv_esc("-2"), "'-2");
-        assert_eq!(super::csv_esc("Dupont"), "Dupont");
+        assert_eq!(super::cellule_csv("=1+1"), "'=1+1");
+        assert_eq!(super::cellule_csv("@SUM(A1)"), "'@SUM(A1)");
+        assert_eq!(super::cellule_csv("-2"), "'-2");
+        assert_eq!(super::cellule_csv("Dupont"), "Dupont");
     }
 }
