@@ -45,7 +45,7 @@ async fn preparer() -> Option<Env> {
     .unwrap();
     for sql in [
         format!("GRANT USAGE ON SCHEMA public TO {ROLE}"),
-        format!("GRANT SELECT, INSERT, UPDATE, DELETE ON ent_fiche_sante, ent_psy_dossier TO {ROLE}"),
+        format!("GRANT SELECT, INSERT, UPDATE, DELETE ON ent_fiche_sante, ent_psy_dossier, ent_psy_dossier_instantane TO {ROLE}"),
         // Fail-closed au niveau du rôle : toute connexion qui oublie TenantTx ne voit rien.
         format!("ALTER ROLE {ROLE} SET app.rls_strict = 'on'"),
         // Rôle applicatif « permissif » (mode par défaut, sans réglage strict de rôle).
@@ -482,6 +482,19 @@ async fn rls_politiques_presentes_et_forcees() {
     // + 1 du socle 44, lot M3 (migration 4401 : réservations de matériel mobile).
     // + 5 du socle 44, lot M1 (migration 4400 : biens, prêts, journal, demandes d'intervention et leur suivi).
     // + 9 du socle 9, lot X1b (migrations 3900–3902 : profil, degrés, connecteurs, canaux ; réceptions, lots, étapes ; enregistrements, rejets).
+    // Attendu : calculé, plus de somme écrite à la main (point chaud de fusion : chaque lot ajoutait un terme à la
+    // même ligne, d'où un conflit dans toutes les PR ouvertes à chaque versement dans ENT). Le registre des données
+    // (`registre_donnees.rs`, une ligne par table, déjà vérifié table par table contre le schéma réel par
+    // `chaque_table_de_la_base_est_classee_et_conforme`) déclare « par établissement » toute table à RLS, sauf
+    // exception `SansRls` motivée. Le test exige que le décompte réel en base (RLS activée ET forcée, politique
+    // `ent_rls_etablissement`, hors partitions) soit exactement celui-là : une table qui perd sa RLS, ou qui en gagne
+    // une sans être déclarée, fait échouer ce test, comme avant.
+    let attendu = crate::registre_donnees::REGISTRE
+        .iter()
+        .filter(|c| c.portee == crate::registre_donnees::Portee::Etablissement
+            && c.exception(crate::registre_donnees::Exception::SansRls).is_none())
+        .count() as i64;
+    assert_eq!(n, attendu, "tables avec RLS activée et forcée (comptées en base) contre déclarées au registre des données");
     // Le rôle de test n'est ni propriétaire ni contournement.
     let (bypass, sup): (bool, bool) = sqlx::query_as("SELECT rolbypassrls, rolsuper FROM pg_roles WHERE rolname = $1")
         .bind(ROLE).fetch_one(&e.admin).await.unwrap();
@@ -595,11 +608,16 @@ async fn rls_strict_depots_sante_psy_chiffrent_avec_l_id_stocke() {
         updated_by_user_id: e.user,
         updated_at: maintenant,
     };
-    let d1 = psy.upsert_dossier(&dossier("n1")).await.expect("création");
-    let d2 = psy.upsert_dossier(&dossier("n2")).await.expect("mise à jour");
+    // Socle 36, SO0 : la note clinique est gelée ; on vérifie le scellement des axes (même id de ligne conservé).
+    let mut v1 = dossier("");
+    v1.axes_suivi = "n1".into();
+    let mut v2 = dossier("");
+    v2.axes_suivi = "n2".into();
+    let d1 = psy.upsert_dossier(&v1).await.expect("création");
+    let d2 = psy.upsert_dossier(&v2).await.expect("mise à jour");
     assert_eq!(d1.id, d2.id, "id de ligne conservé");
     let relu = psy.get_dossier(e.etab_a, e.eleve).await.unwrap().expect("dossier");
-    assert_eq!(relu.note_confidentielle, "n2");
+    assert_eq!(relu.axes_suivi, "n2");
     // Vu de B : rien.
     assert!(psy.get_dossier(e.etab_b, e.eleve).await.unwrap().is_none());
     crate::tenant_tx::forcer_mode_test(None);

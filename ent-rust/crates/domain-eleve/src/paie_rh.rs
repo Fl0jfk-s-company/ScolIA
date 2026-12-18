@@ -136,6 +136,345 @@ pub fn iban_masque(iban: &str) -> String {
     format!("{pays}•• •••• •••• {fin}")
 }
 
+// ───────────────────────── RH3b : acquisition et régularisation (fonctions pures) ─────────────────────────
+
+/// Acquisition d'un mois (millièmes) : `quantite_mensuelle` au prorata des `jours_au_contrat` du mois (jours calendaires
+/// couverts par le contrat) sur `jours_du_mois`, arrondie au demi supérieur ; puis rognée pour que le solde ne dépasse pas
+/// le `plafond` éventuel. Jamais négative. Aucune valeur réglementaire ici : tout vient de la règle paramétrée.
+pub fn acquisition_mois(
+    quantite_mensuelle_milli: i64,
+    jours_au_contrat: u32,
+    jours_du_mois: u32,
+    solde_milli: i64,
+    plafond_milli: Option<i64>,
+) -> i64 {
+    if jours_du_mois == 0 || quantite_mensuelle_milli <= 0 {
+        return 0;
+    }
+    let j = i128::from(jours_au_contrat.min(jours_du_mois));
+    let d = i128::from(jours_du_mois);
+    let brut = (i128::from(quantite_mensuelle_milli) * j * 2 + d) / (2 * d);
+    let mut q = brut as i64;
+    if let Some(p) = plafond_milli {
+        q = q.min((p - solde_milli).max(0));
+    }
+    q.max(0)
+}
+
+/// Nombre de jours ouvrés (lundi à vendredi) d'un intervalle inclusif ; sert à décompter un congé pris.
+pub fn jours_ouvres(du: chrono::NaiveDate, au: chrono::NaiveDate) -> u32 {
+    use chrono::Datelike;
+    if au < du {
+        return 0;
+    }
+    let mut n = 0;
+    let mut j = du;
+    while j <= au {
+        if j.weekday().number_from_monday() <= 5 {
+            n += 1;
+        }
+        match j.succ_opt() {
+            Some(x) => j = x,
+            None => break,
+        }
+    }
+    n
+}
+
+/// Écart de fin de période d'annualisation : positif = heures dues par le salarié, négatif = heures à rémunérer en plus.
+pub fn ecart_annualisation(heures_annuelles_milli: i64, heures_faites_milli: i64) -> i64 {
+    heures_annuelles_milli - heures_faites_milli
+}
+
+// ───────────────────────── RH4b : contrôles de la période (fonction pure, RHP-176) ─────────────────────────
+
+/// Variable telle que la voit le contrôle.
+#[derive(Clone, Debug)]
+pub struct VariableCtl {
+    pub salarie: uuid::Uuid,
+    pub rubrique: String,
+    /// `absence`, `heure`, `prime`, `retenue`, `transport`, `manuelle`… (origine de la rubrique).
+    pub origine: String,
+    /// `heure`, `jour` ou `centimes`.
+    pub unite: String,
+    pub quantite: i64,
+    pub mois_fait: chrono::NaiveDate,
+    pub source_type: String,
+    pub source_id: Option<uuid::Uuid>,
+    pub a_decision: bool,
+    pub a_motif: bool,
+}
+
+/// Données de contexte du contrôle d'un salarié.
+#[derive(Clone, Debug)]
+pub struct SalarieCtl {
+    pub salarie: uuid::Uuid,
+    /// Plus sous contrat au premier jour de la période.
+    pub sorti: bool,
+    /// Heures demandées et non encore décidées sur le mois.
+    pub heures_en_attente: u32,
+    /// Total absolu des montants (centimes) du mois précédent, pour la comparaison.
+    pub montants_mois_precedent: i64,
+}
+
+/// Seuils paramétrables (jamais en dur : R-RH53).
+#[derive(Clone, Copy, Debug)]
+pub struct SeuilsCtl {
+    /// Écart toléré avec le mois précédent, en pourcents (paramètre S-4904).
+    pub ecart_pct: i64,
+    /// Heures du mois au-delà desquelles on alerte, en millièmes d'heure ([NV] juriste) ; `None` : pas de contrôle.
+    pub heures_max_milli: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Anomalie {
+    pub code: &'static str,
+    /// `bloquante` ou `avertissement`.
+    pub gravite: &'static str,
+    pub salarie: uuid::Uuid,
+    pub message: String,
+}
+
+/// Contrôles de la période ; rend les anomalies triées par (salarié, code). Les bloquantes empêchent l'arrêté tant
+/// qu'elles ne sont pas motivées par la personne qui arrête.
+pub fn controler_periode(
+    variables: &[VariableCtl],
+    salaries: &[SalarieCtl],
+    seuils: SeuilsCtl,
+) -> Vec<Anomalie> {
+    let mut a: Vec<Anomalie> = Vec::new();
+    let mut ajoute =
+        |code: &'static str, gravite: &'static str, salarie: uuid::Uuid, message: &str| {
+            if !a.iter().any(|x| x.code == code && x.salarie == salarie) {
+                a.push(Anomalie {
+                    code,
+                    gravite,
+                    salarie,
+                    message: message.to_string(),
+                });
+            }
+        };
+    for v in variables {
+        if v.origine == "prime" && !v.a_decision {
+            ajoute(
+                "prime_sans_decision",
+                "bloquante",
+                v.salarie,
+                "une prime ou indemnité exige une décision de la direction",
+            );
+        }
+        if v.source_type == "manuelle" && !v.a_motif {
+            ajoute(
+                "manuelle_sans_motif",
+                "bloquante",
+                v.salarie,
+                "une variable saisie à la main est motivée",
+            );
+        }
+    }
+    // Double source : même salarié, rubrique, mois du fait et quantité, issus de sources distinctes.
+    for (i, v) in variables.iter().enumerate() {
+        if variables[..i].iter().any(|w| {
+            w.salarie == v.salarie
+                && w.rubrique == v.rubrique
+                && w.mois_fait == v.mois_fait
+                && w.quantite == v.quantite
+                && (w.source_id != v.source_id || w.source_id.is_none())
+        }) {
+            ajoute(
+                "double_source",
+                "bloquante",
+                v.salarie,
+                "la même variable semble saisie deux fois",
+            );
+        }
+    }
+    for s in salaries {
+        if s.heures_en_attente > 0 {
+            ajoute(
+                "heures_non_validees",
+                "bloquante",
+                s.salarie,
+                "des heures demandées ne sont pas encore décidées",
+            );
+        }
+        let propres: Vec<&VariableCtl> = variables
+            .iter()
+            .filter(|v| v.salarie == s.salarie)
+            .collect();
+        if s.sorti && !propres.is_empty() {
+            ajoute(
+                "variable_salarie_sorti",
+                "avertissement",
+                s.salarie,
+                "variable sur un salarié qui n'est plus sous contrat",
+            );
+        }
+        if let Some(max) = seuils.heures_max_milli {
+            let h: i64 = propres
+                .iter()
+                .filter(|v| v.unite == "heure" && v.origine == "heure")
+                .map(|v| v.quantite)
+                .sum();
+            if h > max {
+                ajoute(
+                    "heures_hors_limites",
+                    "avertissement",
+                    s.salarie,
+                    "heures du mois au-delà de la limite paramétrée",
+                );
+            }
+        }
+        let montants: i64 = propres
+            .iter()
+            .filter(|v| v.unite == "centimes")
+            .map(|v| v.quantite.abs())
+            .sum();
+        let ref_ = s.montants_mois_precedent;
+        if ref_ > 0
+            && seuils.ecart_pct > 0
+            && (montants - ref_).abs() * 100 > ref_ * seuils.ecart_pct
+        {
+            ajoute(
+                "ecart_mois_precedent",
+                "avertissement",
+                s.salarie,
+                "écart important avec les montants du mois précédent",
+            );
+        }
+    }
+    a.sort_by(|x, y| (x.salarie, x.code).cmp(&(y.salarie, y.code)));
+    a
+}
+
+// ───────────────────────── Recette parallèle (RH5, RH22) : comparaison avec le résultat officiel ─────────────────────────
+
+/// Écart toléré sur une ligne de cotisation (K-RH2 : 0,01 €). Les totaux (K-RH1, K-RH3) se comparent au centime : aucune tolérance.
+pub const TOLERANCE_LIGNE_CENTIMES: i64 = 1;
+
+/// Une ligne d'un bulletin, d'un côté ou de l'autre de la comparaison.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LigneCmp {
+    pub rubrique: String,
+    pub base_centimes: i64,
+    pub montant_sal_centimes: i64,
+    pub montant_pat_centimes: i64,
+}
+
+/// Les montants d'un bulletin que la recette compare.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BulletinCmp {
+    pub brut_centimes: i64,
+    pub net_social_centimes: i64,
+    pub net_imposable_centimes: i64,
+    pub pas_centimes: i64,
+    pub net_a_payer_centimes: i64,
+    pub lignes: Vec<LigneCmp>,
+}
+
+/// Un écart constaté : `critere` vaut `K-RH1`, `K-RH2` ou `K-RH3` ; `champ` est le montant ou `rubrique.base|sal|pat`
+/// (la rubrique seule quand elle manque d'un côté).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EcartCalc {
+    pub critere: &'static str,
+    pub champ: String,
+    pub scolia: Option<i64>,
+    pub officiel: Option<i64>,
+}
+
+impl EcartCalc {
+    /// Écart en centimes (officiel moins ScolIA) ; absent quand une valeur manque d'un côté.
+    pub fn ecart(&self) -> Option<i64> {
+        Some(self.officiel? - self.scolia?)
+    }
+}
+
+fn cumuler(l: &[LigneCmp]) -> std::collections::BTreeMap<&str, (i64, i64, i64)> {
+    let mut m = std::collections::BTreeMap::new();
+    for x in l {
+        let e = m.entry(x.rubrique.as_str()).or_insert((0, 0, 0));
+        e.0 += x.base_centimes;
+        e.1 += x.montant_sal_centimes;
+        e.2 += x.montant_pat_centimes;
+    }
+    m
+}
+
+/// Compare un bulletin de ScolIA et le bulletin officiel du même salarié. Ordre stable : net à payer (K-RH1), brut, net social,
+/// net imposable, PAS (K-RH3), puis les lignes par rubrique (K-RH2). Une rubrique présente d'un seul côté est un écart.
+pub fn comparer_bulletins(scolia: &BulletinCmp, officiel: &BulletinCmp) -> Vec<EcartCalc> {
+    let mut v = Vec::new();
+    let mut total = |critere: &'static str, champ: &str, s: i64, o: i64| {
+        if s != o {
+            v.push(EcartCalc {
+                critere,
+                champ: champ.to_string(),
+                scolia: Some(s),
+                officiel: Some(o),
+            });
+        }
+    };
+    total(
+        "K-RH1",
+        "net_a_payer",
+        scolia.net_a_payer_centimes,
+        officiel.net_a_payer_centimes,
+    );
+    total(
+        "K-RH3",
+        "brut",
+        scolia.brut_centimes,
+        officiel.brut_centimes,
+    );
+    total(
+        "K-RH3",
+        "net_social",
+        scolia.net_social_centimes,
+        officiel.net_social_centimes,
+    );
+    total(
+        "K-RH3",
+        "net_imposable",
+        scolia.net_imposable_centimes,
+        officiel.net_imposable_centimes,
+    );
+    total("K-RH3", "pas", scolia.pas_centimes, officiel.pas_centimes);
+    let (a, b) = (cumuler(&scolia.lignes), cumuler(&officiel.lignes));
+    let mut codes: Vec<&str> = a.keys().chain(b.keys()).copied().collect();
+    codes.sort_unstable();
+    codes.dedup();
+    for r in codes {
+        match (a.get(r), b.get(r)) {
+            (Some(s), Some(o)) => {
+                for (nom, sv, ov) in [("base", s.0, o.0), ("sal", s.1, o.1), ("pat", s.2, o.2)] {
+                    if (sv - ov).abs() > TOLERANCE_LIGNE_CENTIMES {
+                        v.push(EcartCalc {
+                            critere: "K-RH2",
+                            champ: format!("{r}.{nom}"),
+                            scolia: Some(sv),
+                            officiel: Some(ov),
+                        });
+                    }
+                }
+            }
+            (Some(s), None) => v.push(EcartCalc {
+                critere: "K-RH2",
+                champ: r.to_string(),
+                scolia: Some(s.1 + s.2),
+                officiel: None,
+            }),
+            (None, Some(o)) => v.push(EcartCalc {
+                critere: "K-RH2",
+                champ: r.to_string(),
+                scolia: None,
+                officiel: Some(o.1 + o.2),
+            }),
+            (None, None) => {}
+        }
+    }
+    v
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -218,5 +557,218 @@ mod tests {
         let m = iban_masque("FR7630006000011234567890189");
         assert_eq!(m, "FR•• •••• •••• 0189");
         assert!(!m.contains("3000"));
+    }
+
+    #[test]
+    fn acquisition_prorata_plafond() {
+        assert_eq!(acquisition_mois(2_500, 30, 30, 0, None), 2_500);
+        assert_eq!(acquisition_mois(2_500, 15, 30, 0, None), 1_250);
+        assert_eq!(acquisition_mois(2_500, 1, 30, 0, None), 83);
+        assert_eq!(acquisition_mois(2_500, 31, 30, 0, None), 2_500);
+        assert_eq!(acquisition_mois(2_500, 30, 30, 29_000, Some(30_000)), 1_000);
+        assert_eq!(acquisition_mois(2_500, 30, 30, 31_000, Some(30_000)), 0);
+        assert_eq!(acquisition_mois(0, 30, 30, 0, None), 0);
+        assert_eq!(acquisition_mois(2_500, 5, 0, 0, None), 0);
+    }
+
+    #[test]
+    fn jours_ouvres_et_ecart() {
+        let d = |m, j| chrono::NaiveDate::from_ymd_opt(2026, m, j).unwrap();
+        assert_eq!(jours_ouvres(d(12, 7), d(12, 11)), 5);
+        assert_eq!(jours_ouvres(d(12, 7), d(12, 13)), 5);
+        assert_eq!(jours_ouvres(d(12, 12), d(12, 13)), 0);
+        assert_eq!(jours_ouvres(d(12, 8), d(12, 7)), 0);
+        assert_eq!(ecart_annualisation(1_607_000, 1_600_000), 7_000);
+        assert_eq!(ecart_annualisation(1_607_000, 1_610_000), -3_000);
+    }
+
+    fn var(s: uuid::Uuid, rub: &str, origine: &str, unite: &str, q: i64) -> VariableCtl {
+        VariableCtl {
+            salarie: s,
+            rubrique: rub.into(),
+            origine: origine.into(),
+            unite: unite.into(),
+            quantite: q,
+            mois_fait: chrono::NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
+            source_type: "absp_element".into(),
+            source_id: Some(uuid::Uuid::new_v4()),
+            a_decision: false,
+            a_motif: false,
+        }
+    }
+    fn ctx(s: uuid::Uuid) -> SalarieCtl {
+        SalarieCtl {
+            salarie: s,
+            sorti: false,
+            heures_en_attente: 0,
+            montants_mois_precedent: 0,
+        }
+    }
+    const SEUILS: SeuilsCtl = SeuilsCtl {
+        ecart_pct: 50,
+        heures_max_milli: Some(10_000),
+    };
+    fn codes(a: &[Anomalie]) -> Vec<&'static str> {
+        a.iter().map(|x| x.code).collect()
+    }
+
+    #[test]
+    fn controles_se_declenchent_et_se_taisent() {
+        let s = uuid::Uuid::new_v4();
+        // Cas sain : aucune anomalie.
+        let ok = vec![var(s, "absp_maladie_j", "absence", "jour", 3_000)];
+        assert!(controler_periode(&ok, &[ctx(s)], SEUILS).is_empty());
+        // Prime sans décision : bloquante ; avec décision : rien.
+        let mut p = var(s, "prime", "prime", "centimes", 10_000);
+        p.source_type = "decision".into();
+        p.source_id = None;
+        let r = controler_periode(std::slice::from_ref(&p), &[ctx(s)], SEUILS);
+        assert_eq!(codes(&r), ["prime_sans_decision"]);
+        assert_eq!(r[0].gravite, "bloquante");
+        p.a_decision = true;
+        assert!(controler_periode(&[p], &[ctx(s)], SEUILS).is_empty());
+        // Manuelle sans motif.
+        let mut m = var(s, "retenue", "retenue", "centimes", 5_000);
+        m.source_type = "manuelle".into();
+        m.source_id = None;
+        assert_eq!(
+            codes(&controler_periode(
+                std::slice::from_ref(&m),
+                &[ctx(s)],
+                SEUILS
+            )),
+            ["manuelle_sans_motif"]
+        );
+        m.a_motif = true;
+        assert!(controler_periode(&[m], &[ctx(s)], SEUILS).is_empty());
+        // Double source.
+        let v1 = var(s, "absp_maladie_j", "absence", "jour", 3_000);
+        let v2 = var(s, "absp_maladie_j", "absence", "jour", 3_000);
+        assert_eq!(
+            codes(&controler_periode(&[v1.clone(), v2], &[ctx(s)], SEUILS)),
+            ["double_source"]
+        );
+        let mut v3 = var(s, "absp_maladie_j", "absence", "jour", 2_000);
+        v3.source_id = v1.source_id;
+        assert!(controler_periode(&[v1, v3], &[ctx(s)], SEUILS).is_empty());
+        // Heures non décidées.
+        let mut c = ctx(s);
+        c.heures_en_attente = 2;
+        assert_eq!(
+            codes(&controler_periode(&[], &[c], SEUILS)),
+            ["heures_non_validees"]
+        );
+        // Salarié sorti avec variable : avertissement ; sans variable : rien.
+        let mut c = ctx(s);
+        c.sorti = true;
+        assert!(controler_periode(&[], std::slice::from_ref(&c), SEUILS).is_empty());
+        let r = controler_periode(&[var(s, "x", "absence", "jour", 1_000)], &[c], SEUILS);
+        assert_eq!(codes(&r), ["variable_salarie_sorti"]);
+        assert_eq!(r[0].gravite, "avertissement");
+        // Heures hors limites ; sans limite, rien.
+        let h = var(s, "rh_heure_supplementaire", "heure", "heure", 12_000);
+        assert_eq!(
+            codes(&controler_periode(
+                std::slice::from_ref(&h),
+                &[ctx(s)],
+                SEUILS
+            )),
+            ["heures_hors_limites"]
+        );
+        assert!(controler_periode(
+            &[h],
+            &[ctx(s)],
+            SeuilsCtl {
+                heures_max_milli: None,
+                ..SEUILS
+            }
+        )
+        .is_empty());
+        // Écart avec le mois précédent : au-dessus du seuil seulement.
+        let mut c = ctx(s);
+        c.montants_mois_precedent = 10_000;
+        let grand = var(s, "prime", "retenue", "centimes", 16_000);
+        assert_eq!(
+            codes(&controler_periode(
+                &[grand],
+                std::slice::from_ref(&c),
+                SEUILS
+            )),
+            ["ecart_mois_precedent"]
+        );
+        let petit = var(s, "prime", "retenue", "centimes", 14_000);
+        assert!(controler_periode(&[petit], &[c], SEUILS).is_empty());
+    }
+
+    fn bul(net: i64, lignes: Vec<LigneCmp>) -> BulletinCmp {
+        BulletinCmp {
+            brut_centimes: 250_000,
+            net_social_centimes: 200_000,
+            net_imposable_centimes: 205_000,
+            pas_centimes: 10_000,
+            net_a_payer_centimes: net,
+            lignes,
+        }
+    }
+
+    fn lig(r: &str, base: i64, sal: i64, pat: i64) -> LigneCmp {
+        LigneCmp {
+            rubrique: r.into(),
+            base_centimes: base,
+            montant_sal_centimes: sal,
+            montant_pat_centimes: pat,
+        }
+    }
+
+    #[test]
+    fn bulletins_identiques_sans_ecart() {
+        let l = vec![lig("vieillesse", 250_000, 17_000, 21_000)];
+        assert!(comparer_bulletins(&bul(190_000, l.clone()), &bul(190_000, l)).is_empty());
+    }
+
+    #[test]
+    fn net_a_payer_au_centime_et_lignes_a_un_centime() {
+        let s = bul(190_000, vec![lig("vieillesse", 250_000, 17_000, 21_000)]);
+        let o = bul(190_001, vec![lig("vieillesse", 250_000, 17_001, 21_002)]);
+        let e = comparer_bulletins(&s, &o);
+        // K-RH1 : un centime suffit ; K-RH2 : un centime est toléré, deux ne le sont pas.
+        assert_eq!(e.len(), 2, "{e:?}");
+        assert_eq!(
+            (e[0].critere, e[0].champ.as_str(), e[0].ecart()),
+            ("K-RH1", "net_a_payer", Some(1))
+        );
+        assert_eq!(
+            (e[1].critere, e[1].champ.as_str(), e[1].ecart()),
+            ("K-RH2", "vieillesse.pat", Some(2))
+        );
+    }
+
+    #[test]
+    fn totaux_k_rh3_et_rubrique_manquante() {
+        let mut o = bul(190_000, vec![lig("csg", 1, 100, 0)]);
+        o.brut_centimes += 5;
+        o.pas_centimes -= 1;
+        let s = bul(190_000, vec![lig("vieillesse", 1, 100, 0)]);
+        let e = comparer_bulletins(&s, &o);
+        let noms: Vec<_> = e.iter().map(|x| (x.critere, x.champ.as_str())).collect();
+        assert_eq!(
+            noms,
+            [
+                ("K-RH3", "brut"),
+                ("K-RH3", "pas"),
+                ("K-RH2", "csg"),
+                ("K-RH2", "vieillesse")
+            ]
+        );
+        assert_eq!(e[2].scolia, None);
+        assert_eq!(e[3].officiel, None);
+        assert_eq!(e[2].ecart(), None);
+    }
+
+    #[test]
+    fn lignes_dupliquees_cumulees() {
+        let s = bul(1, vec![lig("prime", 0, 100, 0), lig("prime", 0, 50, 0)]);
+        let o = bul(1, vec![lig("prime", 0, 150, 0)]);
+        assert!(comparer_bulletins(&s, &o).is_empty());
     }
 }

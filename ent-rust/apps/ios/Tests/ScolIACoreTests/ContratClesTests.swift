@@ -87,12 +87,10 @@ final class ContratClesTests: XCTestCase {
     let sansCorps: Set<String> = ["auth_sessions_revoquer", "auth_logout", "devices_push_supprimer", "appels_lignes"]
 
     static func ignorees() throws -> [String: String] {
-        let texte = try String(contentsOf: ContratMb2Tests.dossier.appendingPathComponent("cles_ignorees.txt"), encoding: .utf8)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: ContratMb2Tests.dossier.appendingPathComponent("cles_ignorees.txt").path))
         var sortie: [String: String] = [:]
         var toutes = Set<String>()
-        for brut in texte.split(separator: "\n") {
-            let ligne = brut.trimmingCharacters(in: .whitespaces)
-            if ligne.isEmpty || ligne.hasPrefix("#") { continue }
+        for ligne in try ContratMb2Tests.lignes("cles_ignorees") {
             let parties = ligne.components(separatedBy: " — ")
             let tete = parties[0].split(maxSplits: 1, whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
             let raison = parties.count > 1 ? parties[1].trimmingCharacters(in: .whitespaces) : ""

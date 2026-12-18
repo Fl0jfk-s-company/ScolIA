@@ -12,6 +12,8 @@ POST /auth/passkey/login/start
 POST /auth/passkey/login/finish
 POST /auth/passkey/register/start
 POST /auth/passkey/register/finish
+POST /invitations/personnel/consulter
+POST /invitations/personnel/accepter
 GET /auth/me
 GET /roles/mes-droits
 GET /auth/sessions

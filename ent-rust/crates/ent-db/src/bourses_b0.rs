@@ -59,6 +59,8 @@ pub struct DossierVue {
     /// Motif codé (lot B1) : seule forme que la famille lit.
     pub motif_code: Option<String>,
     pub reference_externe: Option<String>,
+    /// Cycle retenu à l'accord (`college` ou `lycee`, lot B2b) ; absent pour un accord sans cycle.
+    pub cycle: Option<String>,
     pub version: i32,
 }
 
@@ -151,7 +153,7 @@ pub fn transition(statut: &str, geste: &str) -> Option<&'static str> {
 }
 
 impl PgEnt {
-    async fn b0_droit(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+    pub(crate) async fn b0_droit(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
         if self.a_action_etablissement(etab, acteur, role, Action::BoursesGerer).await? {
             Ok(())
         } else {
@@ -299,7 +301,12 @@ impl PgEnt {
         if !matches!(cmd.mode_versement.as_str(), "deduction" | "famille") {
             return Err(refus(RefusMetier::Invalide, "mode de versement : deduction ou famille"));
         }
-        self.b0_geste(etab, acteur, id, cmd.version, "accord", None, None, Some((cmd.echelon, cmd.montant_annuel_centimes, cmd.mode_versement))).await
+        self.b0_geste(etab, acteur, id, cmd.version, "accord", None, None, Some((cmd.echelon, cmd.montant_annuel_centimes, cmd.mode_versement, None))).await
+    }
+
+    /// Accord avec cycle (lot B2b) : voir `bourses_b2b`.
+    pub(crate) async fn b0_accord_cycle(&self, etab: Uuid, acteur: Uuid, id: Uuid, cmd: AccorderDossier, cycle: String) -> Result<DossierVue, EntDbError> {
+        self.b0_geste(etab, acteur, id, cmd.version, "accord", None, None, Some((cmd.echelon, cmd.montant_annuel_centimes, cmd.mode_versement, Some(cycle)))).await
     }
 
     pub async fn bourses_dossier_refuser_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, cmd: MotiverDossier) -> Result<DossierVue, EntDbError> {
@@ -326,7 +333,7 @@ impl PgEnt {
         geste: &str,
         motif: Option<String>,
         motif_code: Option<String>,
-        accord: Option<(i16, i64, String)>,
+        accord: Option<(i16, i64, String, Option<String>)>,
     ) -> Result<DossierVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let cur = sqlx::query("SELECT statut, version, eleve_id FROM brs_dossier WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
@@ -344,15 +351,16 @@ impl PgEnt {
         let Some(suivant) = transition(&statut, geste) else {
             return Err(refus(RefusMetier::Conflit, "ce geste n'est pas permis dans l'état actuel du dossier"));
         };
-        let (echelon, montant, mode) = match &accord {
-            Some((e, m, mode)) => (Some(*e), Some(*m), Some(mode.clone())),
-            None => (None, None, None),
+        let (echelon, montant, mode, cycle) = match &accord {
+            Some((e, m, mode, c)) => (Some(*e), Some(*m), Some(mode.clone()), c.clone()),
+            None => (None, None, None, None),
         };
         let decide = matches!(geste, "accord" | "refus" | "annulation");
         sqlx::query(
             "UPDATE brs_dossier SET statut = $3, version = version + 1, modifie_le = now(),
                     echelon = CASE WHEN $3 IN ('accordee') THEN $4 ELSE echelon END,
                     montant_annuel_centimes = $5, mode_versement = $6, motif = $7, motif_code = $10,
+                    cycle = CASE WHEN $3 = 'accordee' THEN $11 ELSE cycle END,
                     decide_par = CASE WHEN $8 THEN $9 ELSE decide_par END, decide_le = CASE WHEN $8 THEN now() ELSE decide_le END
               WHERE etablissement_id = $1 AND id = $2",
         )
@@ -366,12 +374,25 @@ impl PgEnt {
         .bind(decide)
         .bind(acteur)
         .bind(&motif_code)
+        .bind(&cycle)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
         b0_historique(&mut tx, etab, id, version + 1, geste, acteur).await?;
+        if geste == "annulation" {
+            // Lot B4 : les échéances encore prévues s'annulent avec le dossier ; celles déjà versées restent (trace).
+            sqlx::query("UPDATE brs_echeance SET statut = 'annulee' WHERE etablissement_id = $1 AND dossier_id = $2 AND statut = 'prevue'")
+                .bind(etab)
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+        }
         if decide {
-            b0_evenement(&mut tx, etab, types::DOSSIER_DECIDE, id, eleve, acteur).await?;
+            let evt = b0_evenement(&mut tx, etab, types::DOSSIER_DECIDE, id, eleve, acteur).await?;
+            if matches!(geste, "accord" | "refus") {
+                crate::bourses_b1::notifier_decision(&mut tx, etab, id, eleve, evt, geste == "accord").await?;
+            }
         }
         let vue = b0_dossier(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
@@ -472,7 +493,7 @@ async fn b0_campagne(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Ca
 
 async fn b0_dossier(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<DossierVue, EntDbError> {
     let r = sqlx::query(
-        "SELECT id, campagne_id, eleve_id, statut, echelon, montant_annuel_centimes, mode_versement, motif, motif_code, reference_externe, version
+        "SELECT id, campagne_id, eleve_id, statut, echelon, montant_annuel_centimes, mode_versement, motif, motif_code, reference_externe, cycle, version
            FROM brs_dossier WHERE etablissement_id = $1 AND id = $2",
     )
     .bind(etab)
@@ -492,6 +513,7 @@ async fn b0_dossier(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Dos
         motif: r.get("motif"),
         motif_code: r.get("motif_code"),
         reference_externe: r.get("reference_externe"),
+        cycle: r.get("cycle"),
         version: r.get("version"),
     })
 }
@@ -516,8 +538,8 @@ async fn b0_historique(conn: &mut PgConnection, etab: Uuid, id: Uuid, version: i
 }
 
 /// Enveloppe neutre : identifiants seulement, jamais un statut ni une somme.
-async fn b0_evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, id: Uuid, eleve: Uuid, acteur: Uuid) -> Result<(), EntDbError> {
-    conn.publier(MetierEventDraft {
+pub(crate) async fn b0_evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, id: Uuid, eleve: Uuid, acteur: Uuid) -> Result<Uuid, EntDbError> {
+    let evt = conn.publier(MetierEventDraft {
         etablissement_id: etab,
         type_name: type_name.to_string(),
         aggregate: AggregateKind::Bourse,
@@ -527,7 +549,7 @@ async fn b0_evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, id: 
         actor_user_id: Some(acteur.to_string()),
     })
     .await?;
-    Ok(())
+    Ok(evt.id)
 }
 
 #[cfg(test)]

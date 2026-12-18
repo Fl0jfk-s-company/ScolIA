@@ -49,7 +49,7 @@ const EXCEPTIONS_ACCES_DIRECTS: &[(&str, &str, &str)] = &[
     ("service", "SELECT 1", "sonde de vie de la base"),
     ("service", ".fetch_one(&self.pool)", "sondes : ent_session, ent_passkey_credential, ent_membership (tables sans RLS)"),
     ("service", "&self.pool", "accesseur `pool()` de la façade"),
-    ("service", "(*self.pool.connect_options())", "migrations sans statement_timeout : copie des options de connexion, aucune requête (R-05)"),
+    ("core", "(*self.pool.connect_options())", "migrations sans statement_timeout : copie des options de connexion, aucune requête (R-05)"),
     ("sante_acc", ".fetch_optional(self.pool())", "ent_user : table d'identité sans RLS"),
     ("securite_repo", ".execute(self.pool())", "ent_session / ent_membership : tables sans RLS"),
     ("assiduite_as1", ".fetch_all(self.pool())", "ref_asd_nature_motif, ref_asd_profil_academique, ref_asd_profil_niveau : référentiels globaux sans établissement ni RLS (socle 12, AS1)"),
@@ -66,6 +66,7 @@ const EXCEPTIONS_ACCES_DIRECTS: &[(&str, &str, &str)] = &[
     ("paie_rh11", ".execute(self.pool())", "ent_paie_parametre : référentiel de plateforme sans établissement ni RLS (socle 49, RH11) ; appel système ou lecture ouverte à `rh.parametrer`"),
     ("paie_rh11", ".fetch_optional(self.pool())", "ent_paie_parametre : référentiel de plateforme sans établissement ni RLS (socle 49, RH11) ; appel système ou lecture ouverte à `rh.parametrer`"),
     ("paie_rh11", ".fetch_all(self.pool())", "ent_paie_parametre : référentiel de plateforme sans établissement ni RLS (socle 49, RH11) ; appel système ou lecture ouverte à `rh.parametrer`"),
+    ("paie_rh21", ".fetch_all(self.pool())", "ent_paie_parametre : lecture des codes validés du référentiel de plateforme sans établissement ni RLS (socle 49, RH21), après contrôle du droit `rh.parametrer`"),
     ("structure_calendrier", "self.pool().begin()", "ref_calendrier_officiel : référentiel global sans établissement (fonction de plateforme)"),
 ];
 
@@ -122,8 +123,13 @@ fn aucun_acces_direct_au_pool_hors_exception() {
     let mut utilisees = std::collections::BTreeSet::new();
     let mut occurrences: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
     let mut violations = Vec::new();
-    for entree in std::fs::read_dir(&dir).unwrap() {
-        let chemin = entree.unwrap().path();
+    // Les fichiers propres au noyau (`ent-db-noyau/src`) sont scannés comme ceux d'`ent-db/src` : les autres modules du
+    // noyau sont déclarés par `#[path]` et restent dans `ent-db/src`.
+    let noyau = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ent-db-noyau/src");
+    let mut chemins: Vec<std::path::PathBuf> =
+        std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).collect();
+    chemins.extend(["core.rs", "erreurs.rs"].iter().map(|f| noyau.join(f)));
+    for chemin in chemins {
         let Some(nom) = chemin.file_stem().and_then(|n| n.to_str()).map(str::to_string) else { continue };
         if chemin.extension().and_then(|e| e.to_str()) != Some("rs")
             || nom.starts_with("tests_")
