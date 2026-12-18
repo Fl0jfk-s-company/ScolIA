@@ -24,7 +24,7 @@ impl DroitLien {
 
     /// Fragment SQL (constant, jamais construit depuis une entrée) : exclut le responsable
     /// dont le compte a un lien sur l'élève avec ce droit retiré.
-    pub(crate) fn filtre_sql(self) -> &'static str {
+    pub fn filtre_sql(self) -> &'static str {
         match self {
             Self::Notes => "AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien dl WHERE dl.etablissement_id = l.etablissement_id AND dl.eleve_id = l.eleve_id AND dl.user_id = p.user_id AND NOT dl.peut_voir_notes)",
             Self::VieScolaire => "AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien dl WHERE dl.etablissement_id = l.etablissement_id AND dl.eleve_id = l.eleve_id AND dl.user_id = p.user_id AND NOT dl.peut_voir_vs)",

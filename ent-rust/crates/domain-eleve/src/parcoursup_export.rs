@@ -1,5 +1,7 @@
-//! Export Parcoursup / APB — CSV local (P2 ; dépôt national hors scope).
+//! Export de travail Parcoursup (non officiel) — CSV ; n'est **pas** un fichier Parcoursup (socle 9, X0).
+//! Formats officiels : socles 22, 23, 37, 38, 50 sur le moteur d'exports du socle 9 (X7).
 
+use crate::csv_travail::cellule_csv;
 use crate::DomainError;
 use uuid::Uuid;
 
@@ -15,9 +17,7 @@ pub struct LigneParcoursup {
 }
 
 pub fn render_parcoursup_csv(lignes: &[LigneParcoursup]) -> String {
-    let mut out = String::from(
-        "ine;nom;prenom;classe;formation;rang_voeu;moyenne\n",
-    );
+    let mut out = String::from("ine;nom;prenom;classe;formation;rang_voeu;moyenne\n");
     for l in lignes {
         let moy = l
             .moyenne_generale
@@ -25,24 +25,16 @@ pub fn render_parcoursup_csv(lignes: &[LigneParcoursup]) -> String {
             .unwrap_or_default();
         out.push_str(&format!(
             "{};{};{};{};{};{};{}\n",
-            esc(&l.ine),
-            esc(&l.nom),
-            esc(&l.prenom),
-            esc(&l.classe),
-            esc(&l.formation_souhaitee),
+            cellule_csv(&l.ine),
+            cellule_csv(&l.nom),
+            cellule_csv(&l.prenom),
+            cellule_csv(&l.classe),
+            cellule_csv(&l.formation_souhaitee),
             l.rang_voeu,
             moy,
         ));
     }
     out
-}
-
-fn esc(s: &str) -> String {
-    if s.contains(';') || s.contains('"') {
-        format!("\"{}\"", s.replace('"', "\"\""))
-    } else {
-        s.to_string()
-    }
 }
 
 #[derive(Debug, Clone)]

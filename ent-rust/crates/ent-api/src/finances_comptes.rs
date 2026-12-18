@@ -37,6 +37,7 @@ pub fn routes() -> Router<AppState> {
         .route("/finances/eleves/{id}/payeurs", get(payeurs))
         .route("/finances/eleves/{id}/designations", post(designer_payeurs))
         .route("/finances/eleves/{id}/payeur-majeur", post(payeur_majeur))
+        .route("/finances/famille/designations-a-accepter", get(designations_a_accepter))
         .route("/finances/designations/{groupe}/accepter", post(accepter_designation))
         .route("/finances/designations/{groupe}/refuser", post(refuser_designation))
         .route("/finances/designations/{groupe}/piece", post(piece_designation))
@@ -179,6 +180,19 @@ async fn mes_comptes(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<
     Ok(Json(
         st.ent
             .mes_comptes_for_actor(s.etablissement_id, s.user_id)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+/// Les répartitions proposées qui attendent la réponse de la personne connectée (ses parts seulement).
+async fn designations_a_accepter(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<DesignationAAccepterDto>>> {
+    Ok(Json(
+        st.ent
+            .designations_a_accepter_for_actor(s.etablissement_id, s.user_id)
             .await
             .map_err(map_db)?,
     ))
