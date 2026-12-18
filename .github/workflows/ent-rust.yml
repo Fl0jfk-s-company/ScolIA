@@ -107,7 +107,7 @@ jobs:
   #                    séparation labo / production (L4)                                 ┐ en parallèle
   #   backend-archive  compile UNE fois les binaires de test (avec labo, sans labo) et les publie  ┘
   #   tests-labo       20 tranches (cargo nextest, partition count:i/20), chacune sur son PostgreSQL
-  #   tests-sans-labo  tests `-p ent-api -p ent-db` sans la feature labo (comme avant)
+  #   tests-sans-labo  tests `-p ent-api -p ent-db -p ent-db-noyau` sans la feature labo (comme avant)
   #   backend          job final : agrège les résultats ET vérifie que chaque test listé a été exécuté.
   # Le nom du dernier job reste « Backend (clippy, compilation, tests) » (contrôle stable).
   # ---------------------------------------------------------------------------------------------
@@ -326,7 +326,7 @@ jobs:
       - name: Archive des binaires de test SANS la feature labo (ent-api, ent-db)
         run: |
           # Un essai à -j2 borné à 30 min (le cas sain dure 12 min) ; blocage ou tué par earlyoom : un seul nouvel essai à -j1.
-          archive() { $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo nextest archive --locked -p ent-api -p ent-db --archive-file "$RUNNER_TEMP/sans-labo.tar.zst"; }
+          archive() { $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo nextest archive --locked -p ent-api -p ent-db -p ent-db-noyau --archive-file "$RUNNER_TEMP/sans-labo.tar.zst"; }
           export -f archive
           timeout 30m bash -c archive || {
             echo "::warning::archive échouée ou bloquée, nouvel essai à -j1"
@@ -347,7 +347,7 @@ jobs:
       - name: Tests de documentation (cargo test --doc, non couverts par nextest)
         run: |
           $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo test --locked --workspace --features ent-api/labo,ent-lab/labo --doc
-          $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo test --locked -p ent-api -p ent-db --doc
+          $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo test --locked -p ent-api -p ent-db -p ent-db-noyau --doc
       - uses: actions/upload-artifact@v7
         with:
           name: archives-nextest
@@ -1040,6 +1040,11 @@ jobs:
         working-directory: ent-rust/web
     steps:
       - uses: actions/checkout@v7
+      - name: Libérer du disque (« No space left on device » à l'extraction de l'archive, tranche 2/6, 17-12 et 16-12)
+        working-directory: /
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
       - uses: ./.github/actions/postgres-rapide
       - uses: dtolnay/rust-toolchain@master
         with:
