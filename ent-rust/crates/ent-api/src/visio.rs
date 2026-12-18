@@ -155,13 +155,16 @@ mod tests_contrat_mobile {
             "statut": 200,
             "corps": serde_json::to_value(corps).unwrap(),
         });
-        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../../contrat/mobile/visio_rdv/{nom}.json"));
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../contrat/mobile/visio_rdv/{nom}.json"));
         if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
         }
-        let lu: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}"))).unwrap();
+        let lu: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}")),
+        )
+        .unwrap();
         assert_eq!(lu, attendu, "fixture {nom}");
     }
 
@@ -169,7 +172,13 @@ mod tests_contrat_mobile {
     fn fixtures_mobiles_identiques_au_type() {
         verifier(
             "attente",
-            &EntreeDto { etat: "attente", url: None, salle: None, jeton: None, role: None },
+            &EntreeDto {
+                etat: "attente",
+                url: None,
+                salle: None,
+                jeton: None,
+                role: None,
+            },
         );
         verifier(
             "admis",
