@@ -529,6 +529,34 @@ fn specs_domaine_eleve_dossier() -> Vec<Spec> {
             ecrire_sur_b("lever-conflit-interet-B", "POST",
                 "/dossier/conflits-interet/00000000-0000-0000-0000-000000000001/lever", None),
             lire("conflits-interet", "/dossier/conflits-interet", &[Admin, Direction], &[Admin, Direction]),
+            // Socle 4 (lot A4a) : décisions sur l'autorité d'un lien. Aucune lecture ni écriture sur le lien d'un autre établissement.
+            ecrire_sur_b("lien-decision-B", "POST", "/dossier/liens/00000000-0000-0000-0000-000000000001/decision-autorite",
+                Some(r#"{"qualite":"tuteur","reference_piece":"RG 1","motif":"Separation"}"#)),
+            ecrire_sur_b("lien-clore-B", "POST", "/dossier/liens/00000000-0000-0000-0000-000000000001/clore", Some("{}")),
+            ecrire_sur_b("lien-decisions-B", "GET", "/dossier/liens/00000000-0000-0000-0000-000000000001/decisions", None),
+            // Socle 4 (lot A3a) : foyers datés, adresses, résidence et foyer du jour. Aucune lecture ni écriture sur
+            // un foyer ou un élève d'un autre établissement ; jamais d'adresse dans un journal ni un événement.
+            ecrire_sur_b("foyer-lecture-B", "GET", "/dossier/foyers/00000000-0000-0000-0000-000000000001", None),
+            ecrire_sur_b("foyer-membre-ajout-B", "POST", "/dossier/foyers/00000000-0000-0000-0000-000000000001/membres",
+                Some(r#"{"personne_id":"00000000-0000-0000-0000-000000000002"}"#)),
+            ecrire_sur_b("foyer-membre-retrait-B", "POST",
+                "/dossier/foyers/00000000-0000-0000-0000-000000000001/membres/00000000-0000-0000-0000-000000000002/retirer", Some("{}")),
+            ecrire_sur_b("foyer-demenagement-B", "POST", "/dossier/foyers/00000000-0000-0000-0000-000000000001/demenager",
+                Some(r#"{"adresse":{"voie":"rue de la Separation","code_postal":"76000","commune_libelle":"Rouen"}}"#)),
+            ecrire_sur_b("foyer-adresse-correction-B", "POST", "/dossier/foyers/00000000-0000-0000-0000-000000000001/adresse-corrigee",
+                Some(r#"{"adresse":{"voie":"rue de la Separation","code_postal":"76000","commune_libelle":"Rouen"}}"#)),
+            Spec { interdits: &["\"voie\":"], ..lire("residence-eleve", "/dossier/eleves/{eleve}/residence",
+                &[Admin, Direction, Administratif, Cpe, Compta, Infirmiere], &[Admin, Direction, Administratif, Cpe, Compta, Infirmiere]) },
+            ecrire_sur_b("residence-definition-B", "POST", "/dossier/eleves/{eleve}/residences",
+                Some(r#"{"foyer_id":"00000000-0000-0000-0000-000000000001","mode":"principale","du":"2026-09-01","fondement":"declaration"}"#)),
+            ecrire_sur_b("residence-fermeture-B", "POST", "/dossier/eleves/{eleve}/residences/00000000-0000-0000-0000-000000000001/fermer",
+                Some(r#"{"au":"2026-12-31"}"#)),
+            ecrire_sur_b("exception-residence-B", "POST", "/dossier/eleves/{eleve}/exceptions-residence",
+                Some(r#"{"foyer_id":"00000000-0000-0000-0000-000000000001","du":"2026-10-01","au":"2026-10-03"}"#)),
+            ecrire_sur_b("exception-contestation-B", "POST",
+                "/dossier/eleves/{eleve}/exceptions-residence/00000000-0000-0000-0000-000000000001/contester", None),
+            ecrire_sur_b("exception-annulation-B", "POST",
+                "/dossier/eleves/{eleve}/exceptions-residence/00000000-0000-0000-0000-000000000001/annuler", None),
             // Socle 4 (lot A2) : coordonnées, vérification, préférences, consentements, divergences
             // et identité d'une personne. Aucune écriture ni lecture sur la personne d'un autre
             // établissement ; les listes ne portent que des valeurs masquées ; une coordonnée n'est

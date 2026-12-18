@@ -282,6 +282,19 @@ async fn internat_api_aucune_route_sans_session() {
         ("GET", "/internat/rentree/capacite?date=2026-09-01".into()),
         ("GET", format!("/internat/rentree/tableau?annee_id={id}")),
         ("POST", "/internat/rentree/cloture".into()),
+        // Lot I7a : bilan de la semaine.
+        ("GET", "/internat/bilans?semaine_du=2026-12-07".into()),
+        ("POST", "/internat/bilans".into()),
+        ("POST", "/internat/bilans/semaine".into()),
+        ("GET", format!("/internat/bilans/famille?eleve_id={id}")),
+        ("GET", format!("/internat/bilans/{id}")),
+        ("POST", format!("/internat/bilans/{id}/faits")),
+        ("PUT", format!("/internat/bilans/{id}/lignes/{id}")),
+        ("DELETE", format!("/internat/bilans/{id}/lignes/{id}")),
+        ("POST", format!("/internat/bilans/{id}/publier")),
+        // Lot I9a : nuits du mois.
+        ("GET", "/internat/nuits-mois?mois=2026-09-01".into()),
+        ("POST", "/internat/nuits-mois/calculer".into()),
     ];
     for (methode, uri) in routes {
         let corps = if methode == "GET" || methode == "DELETE" { None } else { Some(json!({})) };

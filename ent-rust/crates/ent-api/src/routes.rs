@@ -955,6 +955,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::finances::routes());
     let r = r.merge(crate::finances_comptes::routes());
     let r = r.merge(crate::comptabilite::routes());
+    let r = r.merge(crate::comptabilite_achats::routes());
     // Socle 49 (paie et personnel) : routes `/rh/*` (`paie_rh.rs`).
     let r = r.merge(crate::paie_rh::routes());
     let r = r.merge(crate::finances_grilles::routes());
@@ -980,11 +981,13 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::inclusion_in8a::routes());
     let r = r.merge(crate::inclusion_in8d::routes());
     let r = r.merge(crate::inclusion_in9::routes());
+    let r = r.merge(crate::cdi::routes());
     let r = r.merge(crate::competences_c1::routes());
     let r = r.merge(crate::competences_c2::routes());
     let r = r.merge(crate::competences_c7::routes());
     let r = r.merge(crate::competences_c3::routes());
     let r = r.merge(crate::bourses_b0::routes());
+    let r = r.merge(crate::postbac::routes());
     let r = r.merge(crate::paie_rh6::routes());
     let r = r.merge(crate::paie_rh7::routes());
     let r = r.merge(crate::paie_moi::routes());
@@ -1035,6 +1038,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::apprentissage_maitre::routes());
     // Socle 11, lot MB3a : associations de domaine des applis mobiles (production comprise).
     let r = r.merge(crate::mobile_domaines::routes());
+    // Socle 11, lot MB4b : appareils mobiles de la personne.
+    let r = r.merge(crate::mobile_appareils::routes());
     // Socle 49 (paie), lot RH16 : mes bulletins (`paie_rh16.rs`).
     let r = r.merge(crate::paie_rh16::routes());
     // Socle 49 (paie), lot RH12b : lancer, consulter, valider (avec dépôt des bulletins), annuler un calcul (`paie_rh12.rs`).

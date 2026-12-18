@@ -260,6 +260,68 @@ class EcransComposeTest {
         rule.onNodeWithText("Signalement V-2027-003 enregistré").performScrollTo().assertIsDisplayed()
         assertEquals(1, api.recues.count { it == "POST /rgpd/violations/declarations" })
     }
+
+    @Test
+    fun declarer_une_absence_apres_confirmation_puis_la_retrouver_dans_le_suivi() {
+        val absence = """{"id":"a1","agent_id":"g1","etat":"declaree","debut":"2027-03-07T23:00:00Z","fin":"2027-03-08T23:00:00Z",
+            "fin_provisoire":false,"nature_code":"maladie","nature_libelle":"Maladie","decision":"interne"}"""
+        val api = FauxApi(
+            mapOf(
+                "GET /edt/mes-creneaux" to "[]",
+                "GET /annonces" to "[]",
+                "GET /personnels/absences/natures" to """[{"code":"maladie","libelle":"Maladie","famille":"sante","texte_libre_permis":false,"piece_attendue":"arret"}]""",
+                "GET /personnels/absences/moi" to "[]",
+                "POST /personnels/absences" to """{"absences":[$absence],"chevauchements":[]}""",
+            ),
+        )
+        connecter(api, "prof", listOf(Droit("absences.lire", "mes_classes")))
+        modele.verrouille = false
+        afficher()
+        if (rule.onAllNodesWithTag("module-MES_ABSENCES").fetchSemanticsNodes().isEmpty()) rule.onNodeWithText("Plus").performClick()
+        rule.onNodeWithTag("module-MES_ABSENCES").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTextCount("Aucune absence déclarée dans cet établissement.") > 0 }
+        // Dates vides : refusées localement, rien ne part.
+        rule.onNodeWithTag("absence-declarer").performScrollTo().performClick()
+        rule.onNodeWithText("Premier jour d'absence : écrivez-le comme 05/12/2026.").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("absence-debut").performScrollTo().performTextInput("08/03/2027")
+        rule.onNodeWithTag("absence-fin").performScrollTo().performTextInput("08/03/2027")
+        rule.onNodeWithTag("absence-declarer").performScrollTo().performClick()
+        // La direction est informée : rien ne part sans confirmation.
+        rule.onNodeWithText("Prévenir l'établissement ?").assertIsDisplayed()
+        assertTrue(api.recues.none { it == "POST /personnels/absences" })
+        rule.onNodeWithTag("absence-confirmer").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("absence-recue").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(1, api.recues.count { it == "POST /personnels/absences" })
+    }
+
+    @Test
+    fun le_valideur_voit_qui_est_absent_et_valide_apres_confirmation() {
+        val absence = """{"id":"a1","agent_id":"g1","agent_label":"Severus Rogue","etat":"declaree","debut":"2027-03-07T23:00:00Z","fin":"2027-03-08T23:00:00Z",
+            "fin_provisoire":false,"nature_code":"maladie","nature_libelle":"Maladie","decision":"interne"}"""
+        val api = FauxApi(
+            mapOf(
+                "GET /edt/mes-creneaux" to "[]",
+                "GET /annonces" to "[]",
+                "GET /personnels/absences/organisation" to """[{"id":"a1","agent_id":"g1","agent_label":"Severus Rogue","debut":"2027-03-07T23:00:00Z","fin":"2027-03-08T23:00:00Z","confirmee":true}]""",
+                "GET /personnels/absences/a-valider" to "[$absence]",
+                "POST /personnels/absences/a1/valider" to absence.replace("declaree", "validee"),
+            ),
+        )
+        connecter(api, "direction", listOf(Droit("personnels.absences.valider", "etablissement")))
+        modele.verrouille = false
+        afficher()
+        if (rule.onAllNodesWithTag("module-ABSENCES_EQUIPE").fetchSemanticsNodes().isEmpty()) rule.onNodeWithText("Plus").performClick()
+        rule.onNodeWithTag("module-ABSENCES_EQUIPE").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("avalider-a1").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("equipe-a1").performScrollTo().assertIsDisplayed()
+        // Rien ne part sans confirmation.
+        rule.onNodeWithTag("valider-a1").performScrollTo().performClick()
+        rule.onNodeWithText("Valider cette absence ?").assertIsDisplayed()
+        assertTrue(api.recues.none { it == "POST /personnels/absences/a1/valider" })
+        rule.onNodeWithTag("decision-ok").performClick()
+        rule.waitUntil(5_000) { api.recues.any { it == "POST /personnels/absences/a1/valider" } }
+        assertEquals(1, api.recues.count { it == "POST /personnels/absences/a1/valider" })
+    }
 }
 
 private const val ENSEIGNEMENTS = """[{"cours_id":"c1","libelle":"Maths 4B","cible_code":"4B","matiere_id":null,"sans_matiere":false,"droit":"saisie"},

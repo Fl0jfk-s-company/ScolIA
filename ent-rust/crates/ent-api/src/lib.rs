@@ -37,6 +37,7 @@ mod dto;
 pub mod http_garde;
 pub mod enveloppe;
 pub mod idempotence;
+mod mobile_appareils;
 #[cfg(feature = "labo")]
 mod mobile_labo;
 pub mod mobile_domaines;
@@ -62,6 +63,8 @@ mod documents_coffre;
 mod documents_courrier;
 mod documents_verif;
 mod internat;
+mod internat_bilan;
+mod internat_argent;
 mod internat_nuit;
 mod accueil;
 mod visio;
@@ -89,6 +92,7 @@ mod structure_groupes;
 mod structure_offre;
 mod structure_periodes;
 mod comptabilite;
+mod comptabilite_achats;
 mod paie_rh;
 mod materiel;
 mod messagerie_m2_m4;
@@ -209,11 +213,13 @@ mod inclusion_in7b;
 mod inclusion_in8a;
 mod inclusion_in8d;
 mod inclusion_in9;
+mod cdi;
 mod competences_c1;
 mod competences_c2;
 mod competences_c7;
 mod competences_c3;
 mod bourses_b0;
+mod postbac;
 mod paie_rh6;
 mod paie_moi;
 mod paie_rh7;
@@ -528,6 +534,8 @@ mod tests_palette_p6;
 #[cfg(all(test, feature = "labo"))]
 mod tests_mobile_mb1;
 #[cfg(all(test, feature = "labo"))]
+mod tests_mobile_mb4b;
+#[cfg(all(test, feature = "labo"))]
 mod tests_contrat_mobile;
 #[cfg(all(test, feature = "labo"))]
 mod tests_r2;
@@ -553,6 +561,10 @@ mod tests_sante_module;
 mod tests_finances;
 #[cfg(all(test, feature = "labo"))]
 mod tests_comptabilite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_comptabilite_achats;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh;
 #[cfg(all(test, feature = "labo"))]

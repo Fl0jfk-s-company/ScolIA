@@ -48,6 +48,51 @@ pub(crate) fn dans_la_brique(table: &str) -> bool {
 /// Exceptions motivées : (table, colonne, raison). Ce ne sont jamais des données de salarié.
 pub(crate) const EXCEPTIONS: &[(&str, &str, &str)] = &[
     (
+        "ent_cg_virement_emetteur",
+        "iban_chiffre",
+        "IBAN scellé du compte émetteur de l'établissement (comptabilité)",
+    ),
+    (
+        "ent_cg_virement_emetteur",
+        "iban_masque",
+        "IBAN masqué du compte émetteur de l'établissement (comptabilité)",
+    ),
+    (
+        "ent_cg_lot_paiement_ligne",
+        "iban_empreinte",
+        "empreinte de l'IBAN d'un fournisseur payé (comptabilité)",
+    ),
+    (
+        "ent_cg_facture_fournisseur",
+        "iban_imprime_masque",
+        "IBAN imprimé sur une facture fournisseur, masqué (comptabilité)",
+    ),
+    (
+        "ent_cg_facture_fournisseur",
+        "iban_imprime_empreinte",
+        "empreinte de l'IBAN imprimé sur une facture fournisseur (comptabilité)",
+    ),
+    (
+        "ent_cg_achat_parametre",
+        "carence_iban_jours",
+        "délai de carence d'un IBAN fournisseur (comptabilité), pas une donnée de salarié",
+    ),
+    (
+        "ent_cg_fournisseur_banque",
+        "iban_chiffre",
+        "IBAN scellé d'un fournisseur (comptabilité)",
+    ),
+    (
+        "ent_cg_fournisseur_banque",
+        "iban_empreinte",
+        "empreinte HMAC de l'IBAN d'un fournisseur (comptabilité)",
+    ),
+    (
+        "ent_cg_fournisseur_banque",
+        "iban_masque",
+        "IBAN masqué d'un fournisseur (comptabilité)",
+    ),
+    (
         "ent_fac_sepa_mandat",
         "iban",
         "mandat de prélèvement d'un payeur (famille)",

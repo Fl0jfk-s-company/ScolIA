@@ -339,6 +339,28 @@ pub enum Action {
     // ── Socle 51, lot PBA6 : alternance (`51_POST_BAC_APPRENTISSAGE.md` §22.1). AUCUN rôle par défaut. ──
     /// Apprentissage : tenir les calendriers d'alternance (création, exceptions individuelles, publication).
     ApprentissageCalendrier,
+    /// Paiements fournisseurs : préparer et soumettre les lots. AUCUN rôle par défaut.
+    PaiementsFournisseursPreparer,
+    /// Paiements fournisseurs : valider les lots, produire le fichier, constater la remise. AUCUN rôle par défaut.
+    PaiementsFournisseursValider,
+    /// Factures fournisseurs : déposer et saisir. AUCUN rôle par défaut.
+    FacturesFournisseursDeposer,
+    /// Factures fournisseurs : rapprocher, débloquer, litiges, fusion. AUCUN rôle par défaut.
+    FacturesFournisseursGerer,
+    /// Factures fournisseurs : bon à payer. AUCUN rôle par défaut.
+    FacturesFournisseursValider,
+    /// Achats : constater les réceptions et le service fait. AUCUN rôle par défaut.
+    AchatsReceptionner,
+    /// Achats : créer et soumettre des demandes d achat. AUCUN rôle par défaut.
+    AchatsDemander,
+    /// Achats : valider les demandes d achat (responsable de budget). AUCUN rôle par défaut.
+    AchatsValider,
+    /// Achats : passer et suivre les commandes. AUCUN rôle par défaut.
+    AchatsCommander,
+    /// Fournisseurs (socle 48, CG5) : fiches, contacts, vigilance, catégories d'achat, réglages. AUCUN rôle par défaut.
+    FournisseursGerer,
+    /// Fournisseurs : valider ou refuser un IBAN proposé par une autre personne (R-CG23, R-CG26). AUCUN rôle par défaut.
+    FournisseursIbanValider,
     // ── Socle 51, lot PBA5 : bourses et assiduité étudiante (`51_POST_BAC_APPRENTISSAGE.md` §11, §22.1). AUCUN rôle par défaut. ──
     /// Post-bac : déclarer les boursiers, demander des justificatifs d'assiduité, préparer la liste CROUS.
     PostbacCrous,
@@ -354,6 +376,10 @@ pub enum Action {
     InteropCfa,
     /// Post-bac (PBA2) : unités (BTS, CPGE, UFA, CFA), CFA partenaires, sous-publics, périodisation. AUCUN rôle par défaut.
     PostbacUnites,
+    /// Post-bac (PBA4) : CPGE (convention avec l'université, inscriptions parallèles, trinômes, colloscope, heures, crédits). AUCUN rôle par défaut.
+    PostbacCpge,
+    /// Post-bac (PBA4) : colleur de CPGE (ses colles du jour, notes de colle, report). AUCUN rôle par défaut ; ne voit que ses propres colles.
+    PostbacColles,
     /// Socle 33, lot VI1c : entrer dans une salle de visio dont on est un participant attendu (le contexte décide, R-VI1).
     /// Droit des personnels : les familles et les élèves n'ont aucun droit de catalogue, leur accès vient du contexte.
     /// Socle 47, lot PI1 : lire les indicateurs de pilotage (agrégés, jamais nominatifs). Aucun rôle par défaut.
@@ -547,6 +573,14 @@ pub enum Action {
     AgendaLieuxGerer,
     /// Paramétrer les règles d'une salle (réservable toujours, sur validation, jamais ; délais, durée, horizon).
     AgendaLieuxParametrer,
+    /// Proposer et créer des rendez-vous individuels avec les familles (socle 19, AG4) : élèves de son périmètre.
+    AgendaRdvProposer,
+    /// Convoquer une famille (rendez-vous obligatoire) : CPE, direction.
+    AgendaRdvConvoquer,
+    /// Gérer les rendez-vous d'un service (reprogrammer, suivre) : secrétariat, direction, CPE.
+    AgendaRdvGererService,
+    /// Monter et piloter une campagne de rendez-vous (rencontres parents-professeurs, entretiens) : hôtes, plages, ouverture.
+    AgendaCampagnesGerer,
     // ── S2-8 : communication complète ───────────────────────────────────────
     /// Préparer, prévisualiser et lancer des campagnes d'information (COM-05).
     CampagnesLancer,
@@ -992,6 +1026,17 @@ pub enum Action {
     /// Socle 22, lot C1 (CMP-111, CMP-112) : régler, par niveau et pour l'année, le mode (notes, positionnements), l'échelle et la
     /// méthode de synthèse ; figés au premier arrêt des notes (R-C4). Direction.
     CompetencesParametrer,
+    /// Socle 45 (CDI), lot BIB0 : consulter le catalogue, les notices et les exemplaires (aucune donnée d'emprunteur).
+    CdiLire,
+    /// Socle 45, lot BIB0 (CDI-100 à CDI-103) : activer le module, régler le mode, déclarer les localisations.
+    CdiParametrer,
+    /// Socle 45, lot BIB1 (CDI-114 à CDI-125) : créer, modifier, fusionner et retirer des notices ; autorités, sujets, séries.
+    CdiCataloguer,
+    /// Socle 45, lot BIB1 (CDI-131 à CDI-135) : créer des exemplaires, changer localisation, état et statut.
+    CdiExemplaires,
+    /// Socle 45, lot BIB2 (CDI-150 à CDI-170) : cartes d'emprunteur, prêt, retour, prolongation au comptoir ; identité
+    /// minimale de l'emprunteur (R-CDI21). Jamais la direction par défaut : les lectures d'un élève ne la regardent pas (R-CDI1).
+    CdiPreter,
 }
 
 /// Sur quoi une action s'applique.
@@ -1015,479 +1060,512 @@ pub enum Portee {
     SitesDesignes,
 }
 
+/// Génère `Action::TOUTES` et son effectif à partir d'une seule liste (l'ordre est celui du catalogue : des tests
+/// repèrent des actions par position). Ajouter une action = l'ajouter à l'énumération ET à cette liste ; le test
+/// `catalogue_couvre_enumeration` échoue sinon.
+macro_rules! catalogue_actions {
+    ($($v:ident),* $(,)?) => {
+        pub const NB_ACTIONS: usize = [$(stringify!($v)),*].len();
+        pub const TOUTES: [Action; Action::NB_ACTIONS] = [$(Action::$v),*];
+    };
+}
+
 impl Action {
-    pub const TOUTES: [Action; 428] = [
-        Action::NotesLire,
-        Action::NotesSaisir,
-        Action::CompetencesEvaluer,
-        Action::AbsencesLire,
-        Action::AbsencesJustifier,
-        Action::DossierLire,
-        Action::JournalLire,
-        Action::MessagerieEleve,
-        Action::SuiviEleve,
-        Action::AbsencesDeclarer,
-        Action::AppelVerifier,
-        Action::PunitionsDonner,
-        Action::DisciplineGerer,
-        Action::AssiduiteSignaler,
-        Action::RolesGerer,
-        Action::SecuritePolitique,
+    // Le nombre d'actions est calculé à partir de la liste : plus aucun compteur écrit à la main.
+    catalogue_actions! {
+        NotesLire,
+        NotesSaisir,
+        CompetencesEvaluer,
+        AbsencesLire,
+        AbsencesJustifier,
+        DossierLire,
+        JournalLire,
+        MessagerieEleve,
+        SuiviEleve,
+        AbsencesDeclarer,
+        AppelVerifier,
+        PunitionsDonner,
+        DisciplineGerer,
+        AssiduiteSignaler,
+        RolesGerer,
+        SecuritePolitique,
         // R2 : domaines sensibles
-        Action::SanteLire,
-        Action::SanteSaisir,
-        Action::PsyLire,
-        Action::PsySaisir,
-        Action::DocumentsDeposer,
-        Action::DocumentsLire,
-        Action::DocumentsLireSante,
-        Action::DocumentsGererDroits,
-        Action::SanctionsPrononcer,
-        Action::IncidentsDeclarer,
-        Action::AuditLire,
+        SanteLire,
+        SanteSaisir,
+        PsyLire,
+        PsySaisir,
+        DocumentsDeposer,
+        DocumentsLire,
+        DocumentsLireSante,
+        DocumentsGererDroits,
+        SanctionsPrononcer,
+        IncidentsDeclarer,
+        AuditLire,
         // R2
-        Action::FacturationGerer,
-        Action::FacturationLire,
-        Action::BoursesGerer,
-        Action::EdtGerer,
-        Action::AnnoncesPublier,
-        Action::RepasGerer,
-        Action::RepasScanner,
-        Action::InternatGerer,
-        Action::SortiesGerer,
-        Action::SortiesControler,
-        Action::ElevesGerer,
-        Action::MatieresGerer,
-        Action::ConseilsGerer,
-        Action::DocsSignerPublier,
-        Action::ReferentielLire,
-        Action::ReferentielGerer,
-        Action::PersonnesGerer,
-        Action::PayeursDefinir,
-        Action::LiensSuspendre,
-        Action::PersonnesFusionner,
-        Action::ElevesAnnuaire,
-        Action::ElevesLire,
-        Action::ElevesEtatCivilLire,
-        Action::ElevesIdentifiantsLire,
-        Action::ElevesHistoriqueLire,
-        Action::ElevesCreer,
-        Action::ElevesIdentiteModifier,
-        Action::ElevesIdentifiantsGerer,
-        Action::ElevesScolariteGerer,
-        Action::ElevesSortie,
-        Action::ElevesPhotoGerer,
-        Action::ElevesBadgeGerer,
-        Action::ElevesPropositionsTraiter,
-        Action::ElevesFusionner,
-        Action::ElevesConfidentielGerer,
-        Action::ElevesExporter,
-        Action::ElevesParametrer,
-        Action::InscriptionsGerer,
-        Action::InscriptionsDecider,
-        Action::ImportsAppliquer,
-        Action::CahierLire,
-        Action::CahierEcrire,
-        Action::CahierViser,
+        FacturationGerer,
+        FacturationLire,
+        BoursesGerer,
+        EdtGerer,
+        AnnoncesPublier,
+        RepasGerer,
+        RepasScanner,
+        InternatGerer,
+        SortiesGerer,
+        SortiesControler,
+        ElevesGerer,
+        MatieresGerer,
+        ConseilsGerer,
+        DocsSignerPublier,
+        ReferentielLire,
+        ReferentielGerer,
+        PersonnesGerer,
+        PayeursDefinir,
+        LiensSuspendre,
+        PersonnesFusionner,
+        ElevesAnnuaire,
+        ElevesLire,
+        ElevesEtatCivilLire,
+        ElevesIdentifiantsLire,
+        ElevesHistoriqueLire,
+        ElevesCreer,
+        ElevesIdentiteModifier,
+        ElevesIdentifiantsGerer,
+        ElevesScolariteGerer,
+        ElevesSortie,
+        ElevesPhotoGerer,
+        ElevesBadgeGerer,
+        ElevesPropositionsTraiter,
+        ElevesFusionner,
+        ElevesConfidentielGerer,
+        ElevesExporter,
+        ElevesParametrer,
+        InscriptionsGerer,
+        InscriptionsDecider,
+        ImportsAppliquer,
+        CahierLire,
+        CahierEcrire,
+        CahierViser,
         // Socle 22, lot C0 : hors des 53 historiques et hors de la fin du tableau (positions testées).
-        Action::CompetencesReferentielsGerer,
+        CompetencesReferentielsGerer,
         // Socle 38, lot EX1.
-        Action::ExamensSessionGerer,
-        Action::ExamensParametrer,
+        ExamensSessionGerer,
+        ExamensParametrer,
         // Socle 37, lot OR1.
-        Action::OrientationGerer,
-        Action::OrientationParametrer,
-        Action::CompetencesLire,
-        Action::CompetencesParametrer,
+        OrientationGerer,
+        OrientationParametrer,
+        CompetencesLire,
+        CompetencesParametrer,
+        CdiLire,
+        CdiParametrer,
+        CdiCataloguer,
+        CdiExemplaires,
+        CdiPreter,
         // Transverse « individu » (2026-11-27) : hors des 53 historiques et hors de la fin du tableau (positions testées).
-        Action::PersonnesIndividuRelier,
-        Action::PersonnesIndividuLever,
-        Action::ExportsOfficiels,
-        Action::EdtAnnulerMasse,
-        Action::DelegationsGerer,
+        PersonnesIndividuRelier,
+        PersonnesIndividuLever,
+        ExportsOfficiels,
+        EdtAnnulerMasse,
+        DelegationsGerer,
         // S2-7
-        Action::PeriodesVerrouiller,
-        Action::BulletinsPublier,
-        Action::NotesCorriger,
-        Action::LivretsExporter,
-        Action::AgendaEvenementsCreer,
-        Action::AgendaEvenementsPublier,
-        Action::AgendaLireStructure,
-        Action::AgendaJournalLire,
-        Action::AgendaParametrer,
-        Action::AgendaSemaineGerer,
-        Action::AgendaLieuxLire,
-        Action::AgendaLieuxReserver,
-        Action::AgendaLieuxValider,
-        Action::AgendaLieuxGerer,
-        Action::AgendaLieuxParametrer,
-        Action::CampagnesLancer,
-        Action::RencontresGerer,
-        Action::FormulairesGerer,
-        Action::ConsentementsLire,
-        Action::NotificationsGerer,
-        Action::NotificationsAvisVoir,
-        Action::NotificationsParametrer,
-        Action::AccompagnementGerer,
-        Action::AmenagementsLire,
-        Action::ContraintesLire,
-        Action::SanteUrgenceLire,
+        PeriodesVerrouiller,
+        BulletinsPublier,
+        NotesCorriger,
+        LivretsExporter,
+        AgendaEvenementsCreer,
+        AgendaEvenementsPublier,
+        AgendaLireStructure,
+        AgendaJournalLire,
+        AgendaParametrer,
+        AgendaSemaineGerer,
+        AgendaLieuxLire,
+        AgendaLieuxReserver,
+        AgendaLieuxValider,
+        AgendaLieuxGerer,
+        AgendaLieuxParametrer,
+        AgendaRdvProposer,
+        AgendaRdvConvoquer,
+        AgendaRdvGererService,
+        AgendaCampagnesGerer,
+        CampagnesLancer,
+        RencontresGerer,
+        FormulairesGerer,
+        ConsentementsLire,
+        NotificationsGerer,
+        NotificationsAvisVoir,
+        NotificationsParametrer,
+        AccompagnementGerer,
+        AmenagementsLire,
+        ContraintesLire,
+        SanteUrgenceLire,
         // A1
-        Action::ResponsablesLire,
-        Action::ResponsablesAdressesLire,
-        Action::ResponsablesJuridiqueLire,
-        Action::ResponsablesProtegeLire,
-        Action::ResponsablesProtegeGerer,
-        Action::LiensJuridiqueGerer,
-        Action::RemiseLire,
-        Action::RemiseGerer,
-        Action::RemiseInterdire,
-        Action::PersonnesIdentifiantsGerer,
-        Action::DossierAdminPropositionsTraiter,
-        Action::FicheRentreeGerer,
-        Action::DossierAdminExporter,
-        Action::DossierAdminParametrer,
-        Action::ResponsablesAccesUrgence,
-        Action::InscriptionsValider,
+        ResponsablesLire,
+        ResponsablesAdressesLire,
+        ResponsablesJuridiqueLire,
+        ResponsablesProtegeLire,
+        ResponsablesProtegeGerer,
+        LiensJuridiqueGerer,
+        RemiseLire,
+        RemiseGerer,
+        RemiseInterdire,
+        PersonnesIdentifiantsGerer,
+        DossierAdminPropositionsTraiter,
+        FicheRentreeGerer,
+        DossierAdminExporter,
+        DossierAdminParametrer,
+        ResponsablesAccesUrgence,
+        InscriptionsValider,
         // Socle 6, lot P1
-        Action::PersonnelsAnnuaire,
-        Action::PersonnelsLire,
-        Action::PersonnelsPersonnelLire,
-        Action::PersonnelsConfidentielGerer,
-        Action::PersonnelsGerer,
-        Action::PersonnelsAccesGerer,
-        Action::PersonnelsInviter,
+        PersonnelsAnnuaire,
+        PersonnelsLire,
+        PersonnelsPersonnelLire,
+        PersonnelsConfidentielGerer,
+        PersonnelsGerer,
+        PersonnelsAccesGerer,
+        PersonnelsInviter,
         // Socle 6, lot P3
-        Action::PersonnelsServicesLire,
-        Action::ServicesGerer,
+        PersonnelsServicesLire,
+        ServicesGerer,
         // M0b : ajoutées en fin de catalogue (le catalogue historique est repéré par position).
-        Action::MessagerieFilsReserves,
-        Action::MessagerieUrgenceHorsPlage,
+        MessagerieFilsReserves,
+        MessagerieUrgenceHorsPlage,
         // Socle 42, lot V0a.
-        Action::VoyagesAnnuaire,
-        Action::VoyagesLire,
-        Action::VoyagesCreer,
-        Action::VoyagesModifier,
-        Action::VoyagesParticipants,
-        Action::VoyagesEncadrement,
-        Action::VoyagesValider,
-        Action::VoyagesAutoriser,
-        Action::VoyagesBudgetValider,
-        Action::VoyagesPorteur,
-        Action::VoyagesPrestataires,
+        VoyagesAnnuaire,
+        VoyagesLire,
+        VoyagesCreer,
+        VoyagesModifier,
+        VoyagesParticipants,
+        VoyagesEncadrement,
+        VoyagesValider,
+        VoyagesAutoriser,
+        VoyagesBudgetValider,
+        VoyagesPorteur,
+        VoyagesPrestataires,
         // Socle 6, lot P4 (en fin de catalogue : le catalogue historique est repéré par position).
-        Action::MissionsGerer,
-        Action::MissionsTypesGerer,
-        Action::AccesRevue,
+        MissionsGerer,
+        MissionsTypesGerer,
+        AccesRevue,
         // Socle 29 (portails), lot P2.
-        Action::AfaireRapprocher,
-        Action::AfairePrendre,
-        Action::AfaireReattribuer,
-        Action::AfaireSuperviser,
-        Action::RechercheGlobale,
-        Action::RechercheDebloquer,
+        AfaireRapprocher,
+        AfairePrendre,
+        AfaireReattribuer,
+        AfaireSuperviser,
+        RechercheGlobale,
+        RechercheDebloquer,
         // Socle 39, lot ST0 (en fin de catalogue : le catalogue historique est repéré par position).
-        Action::StagesLire,
-        Action::StagesPreparer,
-        Action::StagesOrganismesGerer,
-        Action::StagesParametrer,
-        Action::StagesPeriodesGerer,
-        Action::DemandesDeposer,
-        Action::DemandesDeposerPourCompte,
-        Action::DemandesTraiter,
-        Action::DemandesFileRepartir,
-        Action::DemandesFileSuperviser,
-        Action::DemandesLireToutes,
-        Action::DemandesSuperviserConfidentiel,
-        Action::DemandesHseDecider,
-        Action::DemandesHseAttester,
-        Action::DemandesHseEnveloppeGerer,
-        Action::DemandesReproValider,
-        Action::DemandesReproImprimer,
-        Action::DemandesParametrer,
-        Action::DemandesJournalLire,
-        Action::DemandesIndicateursLire,
-        Action::DemandesReprise,
-        Action::RepriseDecider,
+        StagesLire,
+        StagesPreparer,
+        StagesOrganismesGerer,
+        StagesParametrer,
+        StagesPeriodesGerer,
+        DemandesDeposer,
+        DemandesDeposerPourCompte,
+        DemandesTraiter,
+        DemandesFileRepartir,
+        DemandesFileSuperviser,
+        DemandesLireToutes,
+        DemandesSuperviserConfidentiel,
+        DemandesHseDecider,
+        DemandesHseAttester,
+        DemandesHseEnveloppeGerer,
+        DemandesReproValider,
+        DemandesReproImprimer,
+        DemandesParametrer,
+        DemandesJournalLire,
+        DemandesIndicateursLire,
+        DemandesReprise,
+        RepriseDecider,
         // Socle 27 (RGPD, conservation), lot G1.
-        Action::ConformiteLire,
-        Action::ConformiteGerer,
-        Action::ConservationReglesProposer,
-        Action::ConservationReglesValider,
-        Action::ConformiteValider,
-        Action::SoustraitantsGerer,
+        ConformiteLire,
+        ConformiteGerer,
+        ConservationReglesProposer,
+        ConservationReglesValider,
+        ConformiteValider,
+        SoustraitantsGerer,
         // Socle 27, lot G3a : guichet des demandes de droits.
-        Action::DroitsRecevoir,
-        Action::DroitsTraiter,
-        Action::DroitsRemettre,
-        Action::DroitsArbitrer,
-        Action::AccesConsulterTraces,
-        Action::AccesControleOuvrir,
-        Action::ViolationsDeclarer,
-        Action::ViolationsGerer,
-        Action::ViolationsDecider,
-        Action::AppelFaire,
-        Action::AppelFaireTout,
-        Action::AppelCorriger,
-        Action::AppelDeleguer,
-        Action::AbsencesLireMotif,
-        Action::AbsencesQualifier,
-        Action::AbsencesProposerQualification,
-        Action::LocalisationPoser,
-        Action::AssiduiteRegleGerer,
-        Action::AbsencesJustificatifLire,
-        Action::AbsencesJustificatifMedicalLire,
-        Action::AbsencesAutorisationDecider,
-        Action::AssiduiteSuivre,
-        Action::AssiduiteAlerter,
-        Action::CahierRetirer,
-        Action::CahierContribuer,
-        Action::CahierParametrer,
+        DroitsRecevoir,
+        DroitsTraiter,
+        DroitsRemettre,
+        DroitsArbitrer,
+        AccesConsulterTraces,
+        AccesControleOuvrir,
+        ViolationsDeclarer,
+        ViolationsGerer,
+        ViolationsDecider,
+        AppelFaire,
+        AppelFaireTout,
+        AppelCorriger,
+        AppelDeleguer,
+        AbsencesLireMotif,
+        AbsencesQualifier,
+        AbsencesProposerQualification,
+        LocalisationPoser,
+        AssiduiteRegleGerer,
+        AbsencesJustificatifLire,
+        AbsencesJustificatifMedicalLire,
+        AbsencesAutorisationDecider,
+        AssiduiteSuivre,
+        AssiduiteAlerter,
+        CahierRetirer,
+        CahierContribuer,
+        CahierParametrer,
         // Socle 15, lots A0–A1 (en fin de catalogue : le catalogue historique est repéré par position).
-        Action::PersonnelsAbsencesDeclarer,
-        Action::PersonnelsAbsencesSignaler,
-        Action::PersonnelsAbsencesLireOrganisation,
-        Action::PersonnelsAbsencesLireNature,
-        Action::PersonnelsAbsencesValider,
-        Action::PersonnelsAbsencesInstruire,
-        Action::PersonnelsAbsencesSaisirValidee,
-        Action::PersonnelsAbsencesParametrer,
-        Action::PersonnelsAbsencesConserver,
-        Action::PersonnelsAbsencesSuppleer,
-        Action::PersonnelsRcdGerer,
-        Action::PersonnelsRcdRemontee,
-        Action::EdtModifier,
-        Action::EdtModifierLieu,
-        Action::EdtLotAppliquer,
-        Action::EdtCorrigerPasse,
-        Action::EdtMotifInterneLire,
-        Action::EdtModificationsLire,
-        Action::EdtForcerConflit,
-        Action::EdtDemainLire,
-        Action::EdtMaintenantLire,
-        Action::EdtPublicationLire,
-        Action::EdtPublier,
-        Action::EdtRevenirVersion,
-        Action::PersonnelsHeuresLire,
-        Action::PersonnelsHeuresValider,
-        Action::PersonnelsHeuresSigner,
-        Action::PersonnelsHeuresExporter,
-        Action::PersonnelsPaieAbsences,
-        Action::PersonnelsGreveGerer,
+        PersonnelsAbsencesDeclarer,
+        PersonnelsAbsencesSignaler,
+        PersonnelsAbsencesLireOrganisation,
+        PersonnelsAbsencesLireNature,
+        PersonnelsAbsencesValider,
+        PersonnelsAbsencesInstruire,
+        PersonnelsAbsencesSaisirValidee,
+        PersonnelsAbsencesParametrer,
+        PersonnelsAbsencesConserver,
+        PersonnelsAbsencesSuppleer,
+        PersonnelsRcdGerer,
+        PersonnelsRcdRemontee,
+        EdtModifier,
+        EdtModifierLieu,
+        EdtLotAppliquer,
+        EdtCorrigerPasse,
+        EdtMotifInterneLire,
+        EdtModificationsLire,
+        EdtForcerConflit,
+        EdtDemainLire,
+        EdtMaintenantLire,
+        EdtPublicationLire,
+        EdtPublier,
+        EdtRevenirVersion,
+        PersonnelsHeuresLire,
+        PersonnelsHeuresValider,
+        PersonnelsHeuresSigner,
+        PersonnelsHeuresExporter,
+        PersonnelsPaieAbsences,
+        PersonnelsGreveGerer,
         // Socle 6, lots P5 et P6 (en fin de catalogue).
-        Action::EquipesGerer,
-        Action::SignatureHabiliter,
-        Action::StructureGerer,
-        Action::AffectationsGerer,
-        Action::GroupesComposer,
-        Action::GroupesCreerActivite,
+        EquipesGerer,
+        SignatureHabiliter,
+        StructureGerer,
+        AffectationsGerer,
+        GroupesComposer,
+        GroupesCreerActivite,
         // Socle 7, lot D2 (en fin de catalogue).
-        Action::DocumentsEmettre,
-        Action::DocumentsAnnuler,
-        Action::DocumentsRegistreLire,
-        Action::DocumentsModelesParametrer,
-        Action::DocumentsRestreintsLire,
-        Action::DocumentsFinancierLire,
-        Action::DocumentsPersonnelsLire,
-        Action::DocumentsClasser,
-        Action::DocumentsPiecesDemander,
-        Action::DocumentsPiecesControler,
-        Action::DocumentsSignaturesGerer,
-        Action::DocumentsSignaturesConstater,
-        Action::DocumentsCourrierGerer,
+        DocumentsEmettre,
+        DocumentsAnnuler,
+        DocumentsRegistreLire,
+        DocumentsModelesParametrer,
+        DocumentsRestreintsLire,
+        DocumentsFinancierLire,
+        DocumentsPersonnelsLire,
+        DocumentsClasser,
+        DocumentsPiecesDemander,
+        DocumentsPiecesControler,
+        DocumentsSignaturesGerer,
+        DocumentsSignaturesConstater,
+        DocumentsCourrierGerer,
         // Socle 16, lots M3 et M4 (en fin de catalogue).
-        Action::MessagerieBoitesGerer,
-        Action::MessagerieBoiteTraiter,
-        Action::MessagerieMessageTelSaisir,
-        Action::MessagerieLotEnvoyer,
-        Action::AutorisationsLire,
-        Action::AutorisationsGerer,
-        Action::AutorisationsParametrer,
-        Action::FormulairesCreer,
-        Action::FormulairesValider,
+        MessagerieBoitesGerer,
+        MessagerieBoiteTraiter,
+        MessagerieMessageTelSaisir,
+        MessagerieLotEnvoyer,
+        AutorisationsLire,
+        AutorisationsGerer,
+        AutorisationsParametrer,
+        FormulairesCreer,
+        FormulairesValider,
         // Socle 42, lot V0d (en fin de catalogue : le catalogue historique est repéré par position).
-        Action::VoyagesReprise,
+        VoyagesReprise,
         // Socle 32, lots ET0–ET1 (en fin de catalogue : le catalogue historique est repéré par position).
-        Action::EspacesUtiliser,
-        Action::EspacesCreer,
-        Action::EspacesPartager,
-        Action::EspacesJournalLire,
+        EspacesUtiliser,
+        EspacesCreer,
+        EspacesPartager,
+        EspacesJournalLire,
         // Socle 24, lot F1 (en fin de catalogue : le catalogue historique est repéré par position).
         // Socle 41, lot I2 (après le catalogue historique, avant les droits fins de facturation).
-        Action::InternatLire,
-        Action::InternatAppel,
-        Action::InternatAppelValider,
-        Action::InternatSortiesDecider,
-        Action::InternatLiaisonEcrire,
-        Action::InternatLiaisonLire,
-        Action::InternatLiaisonJour,
-        Action::InternatEvenementDeclarer,
-        Action::InternatSecurite,
-        Action::AccueilVisiteurs,
-        Action::AccueilRegistre,
-        Action::ConseilsPlanifier,
-        Action::ConseilsDeleguer,
-        Action::ConseilsParametrer,
-        Action::ConseilsPreparer,
-        Action::AccueilRemise,
+        InternatLire,
+        InternatAppel,
+        InternatAppelValider,
+        InternatSortiesDecider,
+        InternatLiaisonEcrire,
+        InternatLiaisonLire,
+        InternatLiaisonJour,
+        InternatEvenementDeclarer,
+        InternatSecurite,
+        AccueilVisiteurs,
+        AccueilRegistre,
+        ConseilsPlanifier,
+        ConseilsDeleguer,
+        ConseilsParametrer,
+        ConseilsPreparer,
+        AccueilRemise,
         // Socle 49, lot RH0 (droits RH et paie, sans rôle par défaut).
-        Action::RhParametrer,
-        Action::RhRecruter,
-        Action::RhDossierLire,
-        Action::RhDossierGerer,
-        Action::RhContratPreparer,
-        Action::RhContratSigner,
-        Action::RhDisciplinaire,
-        Action::RhTempsGerer,
-        Action::RhTempsValider,
-        Action::RhEcheancesLire,
-        Action::RhSstGerer,
-        Action::RhEntretiensGerer,
-        Action::RhFormationGerer,
-        Action::RhRegistreLire,
-        Action::RhRapports,
-        Action::PaieRemunerationsGerer,
-        Action::PaieLireRemunerations,
-        Action::PaieVariablesGerer,
-        Action::PaieVariablesDecider,
-        Action::PaieArreter,
-        Action::PaieExporter,
-        Action::PaieRetourImporter,
-        Action::PaieBulletinsLire,
-        Action::PaieIbanValider,
-        Action::PaiePayer,
-        Action::PaieLireAgrege,
-        Action::PaieCalculer,
-        Action::PaieValider,
-        Action::RhEtatsExporter,
+        RhParametrer,
+        RhRecruter,
+        RhDossierLire,
+        RhDossierGerer,
+        RhContratPreparer,
+        RhContratSigner,
+        RhDisciplinaire,
+        RhTempsGerer,
+        RhTempsValider,
+        RhEcheancesLire,
+        RhSstGerer,
+        RhEntretiensGerer,
+        RhFormationGerer,
+        RhRegistreLire,
+        RhRapports,
+        PaieRemunerationsGerer,
+        PaieLireRemunerations,
+        PaieVariablesGerer,
+        PaieVariablesDecider,
+        PaieArreter,
+        PaieExporter,
+        PaieRetourImporter,
+        PaieBulletinsLire,
+        PaieIbanValider,
+        PaiePayer,
+        PaieLireAgrege,
+        PaieCalculer,
+        PaieValider,
+        RhEtatsExporter,
         // Socle 48, lot CG1 (droits de la comptabilité, sans rôle par défaut).
-        Action::ComptabiliteLire,
-        Action::ComptabiliteSaisir,
-        Action::ComptabiliteValider,
-        Action::ComptabiliteParametrer,
-        Action::ComptabiliteExporter,
-        Action::BudgetLire,
-        Action::BudgetPreparer,
-        Action::BudgetVoter,
+        ComptabiliteLire,
+        ComptabiliteSaisir,
+        ComptabiliteValider,
+        ComptabiliteParametrer,
+        ComptabiliteExporter,
+        BudgetLire,
+        BudgetPreparer,
+        BudgetVoter,
         // Socle 51, lot PBA6 (sans rôle par défaut).
-        Action::ApprentissageCalendrier,
-        Action::PilotageLire,
-        Action::PilotageParametrer,
+        ApprentissageCalendrier,
+        PaiementsFournisseursPreparer,
+        PaiementsFournisseursValider,
+        FacturesFournisseursDeposer,
+        FacturesFournisseursGerer,
+        FacturesFournisseursValider,
+        AchatsReceptionner,
+        AchatsDemander,
+        AchatsValider,
+        AchatsCommander,
+        FournisseursGerer,
+        FournisseursIbanValider,
+        PilotageLire,
+        PilotageParametrer,
         // Socle 36, lot SO1 (sans rôle par défaut).
-        Action::SuiviNiveauLire,
-        Action::SuiviNiveauGerer,
-        Action::SuiviNiveauAttester,
-        Action::SuiviParametrer,
-        Action::SuiviCelluleProtectionGerer,
-        Action::SuiviCerclesGerer,
-        Action::SuiviJournalLire,
-        Action::SuiviIpRediger,
-        Action::SuiviIpValider,
-        Action::SuiviIpTransmettre,
-        Action::SuiviIpLire,
-        Action::SuiviSignalementRediger,
-        Action::SuiviSignalementTransmettre,
-        Action::SuiviPreoccupationSignaler,
-        Action::SuiviPreoccupationTraiter,
-        Action::SuiviDemandeEmettre,
-        Action::SuiviDemandeTraiter,
-        Action::SuiviRdvGerer,
-        Action::SuiviConservationGerer,
-        Action::SuiviPsySaisir,
-        Action::SuiviAccesMajeurGerer,
-        Action::SuiviCommunicationLire,
-        Action::SuiviFondsInstruire,
-        Action::SuiviFondsGerer,
-        Action::SuiviFondsDecider,
-        Action::SuiviFondsAppliquer,
-        Action::SuiviAideDemander,
-        Action::SuiviVeilleInscrire,
-        Action::SuiviVeilleLire,
-        Action::SuiviPastilleLire,
-        Action::SuiviStatistiquesLire,
+        SuiviNiveauLire,
+        SuiviNiveauGerer,
+        SuiviNiveauAttester,
+        SuiviParametrer,
+        SuiviCelluleProtectionGerer,
+        SuiviCerclesGerer,
+        SuiviJournalLire,
+        SuiviIpRediger,
+        SuiviIpValider,
+        SuiviIpTransmettre,
+        SuiviIpLire,
+        SuiviSignalementRediger,
+        SuiviSignalementTransmettre,
+        SuiviPreoccupationSignaler,
+        SuiviPreoccupationTraiter,
+        SuiviDemandeEmettre,
+        SuiviDemandeTraiter,
+        SuiviRdvGerer,
+        SuiviConservationGerer,
+        SuiviPsySaisir,
+        SuiviAccesMajeurGerer,
+        SuiviCommunicationLire,
+        SuiviFondsInstruire,
+        SuiviFondsGerer,
+        SuiviFondsDecider,
+        SuiviFondsAppliquer,
+        SuiviAideDemander,
+        SuiviVeilleInscrire,
+        SuiviVeilleLire,
+        SuiviPastilleLire,
+        SuiviStatistiquesLire,
         // Socle 51, lot PBA5 (sans rôle par défaut).
-        Action::PostbacCrous,
-        Action::PostbacCrousSigner,
-        Action::ApprentissageContrats,
-        Action::ApprentissageLivret,
-        Action::ApprentissageDerogations,
-        Action::InteropCfa,
-        Action::PostbacUnites,
-        Action::VisioEntrer,
-        Action::VisioAnimer,
-        Action::VisioParametrer,
-        Action::IaUtiliser,
-        Action::IaParametrer,
-        Action::IaJournalLire,
-        Action::IaDonneesSensibles,
-        Action::ConseilsTenir,
-        Action::AccueilAlerte,
-        Action::FacturationGuichet,
-        Action::FacturationEmettre,
-        Action::FacturationAvoirs,
-        Action::FacturationEcheanciers,
-        Action::FacturationReductions,
-        Action::FacturationTarifs,
-        Action::FacturationVoter,
-        Action::FacturationSimuler,
-        Action::FacturationParametrer,
-        Action::FacturationEngagements,
-        Action::FacturationCloturer,
-        Action::FacturationExporter,
-        Action::FacturationPilotage,
-        Action::FacturationJournal,
-        Action::FacturationReprise,
-        Action::FacturationPublier,
+        PostbacCrous,
+        PostbacCrousSigner,
+        ApprentissageContrats,
+        ApprentissageLivret,
+        ApprentissageDerogations,
+        InteropCfa,
+        PostbacUnites,
+        PostbacCpge,
+        PostbacColles,
+        VisioEntrer,
+        VisioAnimer,
+        VisioParametrer,
+        IaUtiliser,
+        IaParametrer,
+        IaJournalLire,
+        IaDonneesSensibles,
+        ConseilsTenir,
+        AccueilAlerte,
+        FacturationGuichet,
+        FacturationEmettre,
+        FacturationAvoirs,
+        FacturationEcheanciers,
+        FacturationReductions,
+        FacturationTarifs,
+        FacturationVoter,
+        FacturationSimuler,
+        FacturationParametrer,
+        FacturationEngagements,
+        FacturationCloturer,
+        FacturationExporter,
+        FacturationPilotage,
+        FacturationJournal,
+        FacturationReprise,
+        FacturationPublier,
         // Socle 42, lot V2a (en fin de catalogue : le catalogue historique est repéré par position).
-        Action::VoyagesArgent,
-        Action::VoyagesRemise,
+        VoyagesArgent,
+        VoyagesRemise,
         // Socle 20, lot C8 (en fin de catalogue).
-        Action::CahierAccesInspection,
-        Action::CahierExporter,
-        Action::CahierCloturer,
+        CahierAccesInspection,
+        CahierExporter,
+        CahierCloturer,
             // Socle 13, lot D0 (commission sans sanction, alertes CPE).
-        Action::DisciplineCommissionGerer,
-        Action::DisciplineAlertesLire,
+        DisciplineCommissionGerer,
+        DisciplineAlertesLire,
         // Socle 13, lot D1 (brique discipline).
-        Action::DisciplineParametrer,
-        Action::DisciplineObserver,
-        Action::DisciplineIncidentsTraiter,
-        Action::DisciplineIncidentsLire,
-        Action::DisciplineProceduresLire,
+        DisciplineParametrer,
+        DisciplineObserver,
+        DisciplineIncidentsTraiter,
+        DisciplineIncidentsLire,
+        DisciplineProceduresLire,
         // Socle 13, lot D2 (punitions et retenues).
-        Action::DisciplineRetenuesGerer,
+        DisciplineRetenuesGerer,
         // Socle 13, lot D3 (procédure du chef d'établissement et sanctions).
-        Action::DisciplineProceduresEngager,
-        Action::DisciplineMesuresConservatoires,
-        Action::DisciplinePiecesRemettre,
+        DisciplineProceduresEngager,
+        DisciplineMesuresConservatoires,
+        DisciplinePiecesRemettre,
         // Socle 13, lot D4 (exécution).
-        Action::DisciplineExecutionSuivre,
-        Action::DisciplineElevesRemettre,
+        DisciplineExecutionSuivre,
+        DisciplineElevesRemettre,
         // Socle 13, lot D7 (effacement, gel, archives, droits).
-        Action::DisciplineEffacementGerer,
-        Action::DisciplineArchivesConsulter,
-        Action::DisciplineDossierExtraire,
+        DisciplineEffacementGerer,
+        DisciplineArchivesConsulter,
+        DisciplineDossierExtraire,
         // Socle 13, lot D5 (conseil de discipline, recours).
-        Action::DisciplineConseilGerer,
-        Action::DisciplineRecoursGerer,
+        DisciplineConseilGerer,
+        DisciplineRecoursGerer,
         // Socle 13, lot D8 (suivi éducatif, mesures).
-        Action::DisciplineSuiviGerer,
+        DisciplineSuiviGerer,
         // Socle 13, lot D9 (harcèlement).
-        Action::DisciplineHarcelementGerer,
-        Action::DisciplinePilotageLire,
+        DisciplineHarcelementGerer,
+        DisciplinePilotageLire,
         // Socle 34, lot S1 (en fin de catalogue : le catalogue historique est repéré par position).
-        Action::SanteModuleLire,
-        Action::SanteModuleGerer,
-        Action::SanteModuleAttester,
-        Action::SanteCercleGerer,
-        Action::SanteJournalLire,
-        Action::SanteUrgenceOuvrir,
-        Action::SanteEnvoyer,
-        Action::SanteRegistreSaisir,
-        Action::SanteRegistreLire,
-        Action::SantePremiersSecours,
-        Action::SanteMouvementsLire,
-    ];
+        SanteModuleLire,
+        SanteModuleGerer,
+        SanteModuleAttester,
+        SanteCercleGerer,
+        SanteJournalLire,
+        SanteUrgenceOuvrir,
+        SanteEnvoyer,
+        SanteRegistreSaisir,
+        SanteRegistreLire,
+        SantePremiersSecours,
+        SanteMouvementsLire,
+    }
 
     pub fn code(self) -> &'static str {
         match self {
@@ -1501,6 +1579,11 @@ impl Action {
             Self::OrientationParametrer => "orientation.parametrer",
             Self::CompetencesLire => "competences.lire",
             Self::CompetencesParametrer => "competences.parametrer",
+            Self::CdiLire => "cdi.lire",
+            Self::CdiParametrer => "cdi.parametrer",
+            Self::CdiCataloguer => "cdi.cataloguer",
+            Self::CdiExemplaires => "cdi.exemplaires",
+            Self::CdiPreter => "cdi.preter",
             Self::AbsencesLire => "absences.lire",
             Self::AbsencesJustifier => "absences.justifier",
             Self::DossierLire => "dossier.lire",
@@ -1645,6 +1728,17 @@ impl Action {
             Self::BudgetPreparer => "budget.preparer",
             Self::BudgetVoter => "budget.voter",
             Self::ApprentissageCalendrier => "apprentissage.calendrier",
+            Self::PaiementsFournisseursPreparer => "paiements_fournisseurs.preparer",
+            Self::PaiementsFournisseursValider => "paiements_fournisseurs.valider",
+            Self::FacturesFournisseursDeposer => "factures_fournisseurs.deposer",
+            Self::FacturesFournisseursGerer => "factures_fournisseurs.gerer",
+            Self::FacturesFournisseursValider => "factures_fournisseurs.valider",
+            Self::AchatsReceptionner => "achats.receptionner",
+            Self::AchatsDemander => "achats.demander",
+            Self::AchatsValider => "achats.valider",
+            Self::AchatsCommander => "achats.commander",
+            Self::FournisseursGerer => "fournisseurs.gerer",
+            Self::FournisseursIbanValider => "fournisseurs.iban.valider",
             Self::PilotageLire => "pilotage.lire",
             Self::PilotageParametrer => "pilotage.parametrer",
             Self::SuiviNiveauLire => "suivi.niveau.lire",
@@ -1680,6 +1774,8 @@ impl Action {
             Self::SuiviStatistiquesLire => "suivi.statistiques.lire",
             Self::PostbacCrous => "postbac.crous",
             Self::PostbacUnites => "postbac.unites",
+            Self::PostbacCpge => "postbac.cpge",
+            Self::PostbacColles => "cpge.colles",
             Self::PostbacCrousSigner => "postbac.crous.signer",
             Self::ApprentissageContrats => "apprentissage.contrats",
             Self::ApprentissageLivret => "apprentissage.livret",
@@ -1749,6 +1845,10 @@ impl Action {
             Self::AgendaLieuxValider => "agenda.lieux.valider",
             Self::AgendaLieuxGerer => "agenda.lieux.gerer",
             Self::AgendaLieuxParametrer => "agenda.lieux.parametrer",
+            Self::AgendaRdvProposer => "agenda.rdv.proposer",
+            Self::AgendaRdvConvoquer => "agenda.rdv.convoquer",
+            Self::AgendaRdvGererService => "agenda.rdv.gerer_service",
+            Self::AgendaCampagnesGerer => "agenda.campagnes.gerer",
             Self::CampagnesLancer => "campagnes.lancer",
             Self::RencontresGerer => "rencontres.gerer",
             Self::FormulairesGerer => "formulaires.gerer",
@@ -1935,6 +2035,11 @@ impl Action {
             Self::OrientationParametrer => "Paramétrer l'orientation de l'année (réglages, fiche Avenir, avis du chef)",
             Self::CompetencesLire => "Consulter le référentiel national et les référentiels de compétences de l'établissement",
             Self::CompetencesParametrer => "Régler le mode, l'échelle et la méthode de synthèse des compétences pour l'année",
+            Self::CdiLire => "Consulter le catalogue et les exemplaires du CDI",
+            Self::CdiParametrer => "Paramétrer le CDI (activation, mode, localisations)",
+            Self::CdiCataloguer => "Cataloguer : notices, auteurs, sujets et séries du CDI",
+            Self::CdiExemplaires => "Gérer les exemplaires du CDI (création, localisation, état, statut)",
+            Self::CdiPreter => "Prêter et rendre au comptoir du CDI (cartes, prêts, retours, prolongations)",
             Self::AbsencesLire => "Lire les absences et la vie scolaire",
             Self::AbsencesJustifier => "Traiter les justificatifs d'absence",
             Self::DossierLire => "Consulter le dossier de l'élève",
@@ -2079,8 +2184,21 @@ impl Action {
             Self::BudgetPreparer => "Préparer un budget : versions, lignes, proposition à l'instance",
             Self::BudgetVoter => "Enregistrer le vote d'un budget (la version votée est figée)",
             Self::ApprentissageCalendrier => "Apprentissage : calendriers d'alternance, exceptions individuelles, publication",
+            Self::PaiementsFournisseursPreparer => "Préparer les lots de paiement fournisseurs",
+            Self::PaiementsFournisseursValider => "Valider et remettre les lots de paiement fournisseurs",
+            Self::FacturesFournisseursDeposer => "Déposer les factures fournisseurs",
+            Self::FacturesFournisseursGerer => "Rapprocher, débloquer et gérer les litiges des factures fournisseurs",
+            Self::FacturesFournisseursValider => "Donner le bon à payer des factures fournisseurs",
+            Self::AchatsReceptionner => "Achats : réceptionner",
+            Self::AchatsDemander => "Achats : demander",
+            Self::AchatsValider => "Achats : valider les demandes",
+            Self::AchatsCommander => "Achats : commander",
+            Self::FournisseursGerer => "Tenir les fournisseurs : fiches, contacts, vigilance, propositions et contre-appels d'IBAN",
+            Self::FournisseursIbanValider => "Valider ou refuser l'IBAN d'un fournisseur proposé par une autre personne",
             Self::PilotageLire => "Pilotage : lire les indicateurs agrégés de l'établissement",
             Self::PilotageParametrer => "Pilotage : masquer un indicateur, relever son seuil de diffusion, ouvrir les périodes",
+            Self::PostbacCpge => "Post-bac : CPGE (convention, inscriptions parallèles, trinômes, colloscope, heures de colle, crédits)",
+            Self::PostbacColles => "Post-bac : colleur de CPGE (ses colles du jour, notes de colle, report)",
             Self::SuiviNiveauLire => "Suivi social : lire les niveaux d'activation (N-1, N-2) de l'établissement",
             Self::SuiviNiveauGerer => "Suivi social : activer ou désactiver un niveau (attestation du DPO exigée)",
             Self::SuiviNiveauAttester => "Suivi social : attester l'avis du DPO avant l'activation d'un niveau",
@@ -2183,6 +2301,10 @@ impl Action {
             Self::AgendaLieuxValider => "Valider ou refuser les demandes de salles",
             Self::AgendaLieuxGerer => "Gérer toutes les réservations de salles",
             Self::AgendaLieuxParametrer => "Paramétrer les règles de réservation des salles",
+            Self::AgendaRdvProposer => "Proposer des rendez-vous aux familles",
+            Self::AgendaRdvConvoquer => "Convoquer une famille (rendez-vous obligatoire)",
+            Self::AgendaRdvGererService => "Gérer les rendez-vous d'un service",
+            Self::AgendaCampagnesGerer => "Monter et piloter une campagne de rendez-vous",
             Self::CampagnesLancer => "Lancer des campagnes d'information (e-mail, SMS, push)",
             Self::RencontresGerer => "Organiser les rencontres parents-professeurs",
             Self::FormulairesGerer => "Créer et publier formulaires, autorisations et consentements",
@@ -2456,6 +2578,9 @@ impl Action {
             | Self::AgendaLieuxValider
             | Self::AgendaLieuxGerer
             | Self::AgendaLieuxParametrer
+            | Self::AgendaRdvConvoquer
+            | Self::AgendaRdvGererService
+            | Self::AgendaCampagnesGerer
             | Self::RencontresGerer
             | Self::FormulairesGerer
             | Self::ConsentementsLire
@@ -2524,6 +2649,11 @@ impl Action {
             | Self::OrientationParametrer
             | Self::CompetencesLire
             | Self::CompetencesParametrer
+            | Self::CdiLire
+            | Self::CdiParametrer
+            | Self::CdiCataloguer
+            | Self::CdiExemplaires
+            | Self::CdiPreter
             | Self::SanteModuleLire
             | Self::SanteModuleGerer
             | Self::SanteModuleAttester
@@ -2600,8 +2730,21 @@ impl Action {
             | Self::BudgetPreparer
             | Self::BudgetVoter
             | Self::ApprentissageCalendrier
+            | Self::PaiementsFournisseursPreparer
+            | Self::PaiementsFournisseursValider
+            | Self::FacturesFournisseursDeposer
+            | Self::FacturesFournisseursGerer
+            | Self::FacturesFournisseursValider
+            | Self::AchatsReceptionner
+            | Self::AchatsDemander
+            | Self::AchatsValider
+            | Self::AchatsCommander
+            | Self::FournisseursGerer
+            | Self::FournisseursIbanValider
             | Self::PostbacCrous
             | Self::PostbacUnites
+            | Self::PostbacCpge
+            | Self::PostbacColles
             | Self::PostbacCrousSigner
             | Self::ApprentissageContrats
             | Self::ApprentissageLivret
@@ -2954,6 +3097,7 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     socle_07_documents(role, &mut d);
     socle_18_formulaires(role, &mut d);
     socle_22_competences(role, &mut d);
+    socle_45_cdi(role, &mut d);
     socle_38_examens(role, &mut d);
     socle_36_suivi(role, &mut d);
     socle_37_orientation(role, &mut d);
@@ -3684,6 +3828,22 @@ fn socle_19_agenda(role: Role, d: &mut Vec<(Action, Portee)>) {
         d.push(etab(AgendaLieuxValider));
         d.push(etab(AgendaLieuxParametrer));
     }
+    // Rendez-vous individuels (AG4) : proposer = tout le personnel enseignant et d'éducation ; le professeur
+    // dans ses classes ; convoquer : CPE, direction ; gérer un service : secrétariat, direction, CPE.
+    match role {
+        Role::Prof => d.push((AgendaRdvProposer, Portee::MesClasses)),
+        Role::Admin | Role::Direction | Role::Cpe | Role::Administratif | Role::Psy | Role::Infirmerie => {
+            d.push(etab(AgendaRdvProposer))
+        }
+        _ => {}
+    }
+    if matches!(role, Role::Admin | Role::Direction | Role::Cpe) {
+        d.push(etab(AgendaRdvConvoquer));
+    }
+    if matches!(role, Role::Admin | Role::Direction | Role::Cpe | Role::Administratif) {
+        d.push(etab(AgendaRdvGererService));
+        d.push(etab(AgendaCampagnesGerer));
+    }
     if matches!(role, Role::Admin | Role::Direction | Role::Cpe) {
         d.push(etab(AgendaEvenementsPublier));
     }
@@ -4211,6 +4371,26 @@ fn socle_37_orientation(role: Role, d: &mut Vec<(Action, Portee)>) {
     }
 }
 
+/// Socle 45 (CDI), lots BIB0–BIB1 (`45_CDI.md` §21.1). Le catalogue se consulte par tout le personnel ; le paramétrage et
+/// le catalogage sont à la direction et à l'administration. Le **modèle de rôle « Documentaliste »** (D-017) reçoit
+/// `cdi.cataloguer`, `cdi.exemplaires` et `cdi.parametrer` par attribution dans l'établissement : la fonction
+/// `documentaliste` du socle 6 est un enseignant, elle n'a donc aucun droit de catalogage par défaut.
+fn socle_45_cdi(role: Role, d: &mut Vec<(Action, Portee)>) {
+    if matches!(role, Role::Admin | Role::Direction) {
+        for a in [Action::CdiParametrer, Action::CdiCataloguer, Action::CdiExemplaires] {
+            d.push((a, Portee::Etablissement));
+        }
+    }
+    // R-CDI1 : la direction ne lit pas les prêts d'un élève ; le comptoir est attribué au modèle « Documentaliste » et
+    // « Comptoir CDI ». L'administrateur technique le garde pour la mise en service.
+    if role == Role::Admin {
+        d.push((Action::CdiPreter, Portee::Etablissement));
+    }
+    if matches!(role, Role::Admin | Role::Direction | Role::Administratif | Role::Cpe | Role::Prof | Role::Accueil | Role::Personnel) {
+        d.push((Action::CdiLire, Portee::Etablissement));
+    }
+}
+
 /// Socle 18, lots FO0–FO1 : accords, autorisations et consentements (`18_FORMULAIRES.md` §23.1).
 /// Les familles et les élèves n'ont aucun rôle ici : leurs décisions passent par les droits du lien et par leur
 /// propre compte (R-FC2). `autorisations.lire` ne donne que des verdicts, jamais une décision ni un motif.
@@ -4352,6 +4532,27 @@ mod tests {
                 assert!(!a(r, x), "{r:?} ne doit pas avoir {x:?}");
             }
         }
+    }
+
+    #[test]
+    fn catalogue_couvre_enumeration() {
+        // Toute variante de l'énumération `Action` figure dans `TOUTES`, une seule fois, et l'effectif est calculé.
+        let src = include_str!("actions.rs");
+        let debut = src.find("pub enum Action {").expect("énumération Action");
+        let fin = src[debut..].find("\n}\n").expect("fin de l'énumération") + debut;
+        let variantes: Vec<&str> = src[debut..fin]
+            .lines()
+            .skip(1)
+            .filter(|l| l.starts_with("    ") && !l.starts_with("     ") && !l.trim_start().starts_with("//"))
+            .filter_map(|l| l.trim().strip_suffix(','))
+            .collect();
+        assert_eq!(variantes.len(), Action::TOUTES.len(), "variante absente de TOUTES ou en double dans l'énumération");
+        assert_eq!(Action::NB_ACTIONS, Action::TOUTES.len());
+        let mut codes: Vec<String> = Action::TOUTES.iter().map(|a| format!("{a:?}")).collect();
+        codes.sort();
+        let mut attendues: Vec<String> = variantes.iter().map(|v| v.to_string()).collect();
+        attendues.sort();
+        assert_eq!(codes, attendues);
     }
 
     #[test]
@@ -5660,7 +5861,7 @@ mod f1_droits_fins {
     /// profil historique ne les détient par défaut (rôle paramétré, D-017).
     #[test]
     fn pba5_droits_postbac_vides_par_defaut() {
-        for a in [Action::PostbacCrous, Action::PostbacCrousSigner, Action::PostbacUnites, Action::SuiviNiveauLire, Action::SuiviNiveauGerer, Action::SuiviNiveauAttester, Action::SuiviParametrer, Action::SuiviCelluleProtectionGerer, Action::SuiviCerclesGerer, Action::SuiviJournalLire, Action::SuiviIpRediger, Action::SuiviIpValider, Action::SuiviIpTransmettre, Action::SuiviIpLire, Action::SuiviSignalementRediger, Action::SuiviSignalementTransmettre] {
+        for a in [Action::PostbacCrous, Action::PostbacCrousSigner, Action::PostbacUnites, Action::PostbacCpge, Action::PostbacColles, Action::SuiviNiveauLire, Action::SuiviNiveauGerer, Action::SuiviNiveauAttester, Action::SuiviParametrer, Action::SuiviCelluleProtectionGerer, Action::SuiviCerclesGerer, Action::SuiviJournalLire, Action::SuiviIpRediger, Action::SuiviIpValider, Action::SuiviIpTransmettre, Action::SuiviIpLire, Action::SuiviSignalementRediger, Action::SuiviSignalementTransmettre] {
             assert_eq!(Action::parse(a.code()), Some(a));
             assert_eq!(a.portees_admises(), &[Portee::Etablissement]);
             for r in [
@@ -5775,5 +5976,44 @@ mod f1_droits_fins {
         assert!(modele_par_defaut(Role::Admin).iter().any(|(x, _)| *x == Action::IaParametrer));
         assert!(modele_par_defaut(Role::Direction).iter().any(|(x, _)| *x == Action::IaJournalLire));
         assert!(!modele_par_defaut(Role::Prof).iter().any(|(x, _)| *x == Action::IaJournalLire));
+    }
+}
+
+/// Socle 48, lots CG5 à CG7a : droits des achats, des fournisseurs, des factures fournisseurs et des paiements. D-017 : aucun rôle
+/// ne les détient par défaut ; ils n'admettent que l'établissement entier.
+#[cfg(test)]
+mod cg_achats_droits {
+    use super::*;
+
+    const DROITS: &[(Action, &str)] = &[
+        (Action::FournisseursGerer, "fournisseurs.gerer"),
+        (Action::FournisseursIbanValider, "fournisseurs.iban.valider"),
+        (Action::AchatsDemander, "achats.demander"),
+        (Action::AchatsValider, "achats.valider"),
+        (Action::AchatsCommander, "achats.commander"),
+        (Action::AchatsReceptionner, "achats.receptionner"),
+        (Action::FacturesFournisseursDeposer, "factures_fournisseurs.deposer"),
+        (Action::FacturesFournisseursGerer, "factures_fournisseurs.gerer"),
+        (Action::FacturesFournisseursValider, "factures_fournisseurs.valider"),
+        (Action::PaiementsFournisseursPreparer, "paiements_fournisseurs.preparer"),
+        (Action::PaiementsFournisseursValider, "paiements_fournisseurs.valider"),
+    ];
+
+    #[test]
+    fn droits_des_achats_vides_par_defaut() {
+        for (a, code) in DROITS {
+            assert_eq!(a.code(), *code);
+            assert_eq!(Action::parse(code), Some(*a));
+            assert_eq!(a.portees_admises(), &[Portee::Etablissement]);
+            assert!(!a.libelle().is_empty());
+            assert!(a.accordee_par().is_empty(), "{code} ne s'obtient par aucun autre droit");
+            assert!(Action::TOUTES.contains(a), "{code} figure dans TOUTES");
+            for r in [
+                Role::Admin, Role::Direction, Role::Administratif, Role::Cpe, Role::Compta, Role::Prof, Role::Infirmerie,
+                Role::Psy, Role::Accueil, Role::Personnel, Role::Parent, Role::Eleve,
+            ] {
+                assert!(!modele_par_defaut(r).iter().any(|(x, _)| x == a), "{r:?} ne détient pas {code} par défaut");
+            }
+        }
     }
 }

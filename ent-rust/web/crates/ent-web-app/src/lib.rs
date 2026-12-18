@@ -214,6 +214,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("cahier/suivi/:id") view=modules::cahier::PageSuiviRendus/>
                     <Route path=path!("agenda") view=modules::cahier::PageAgenda/>
                     <Route path=path!("mon-agenda") view=modules::agenda::PageMonAgenda/>
+                    <Route path=path!("mes-rendez-vous") view=modules::agenda::rdv::PageMesRendezVous/>
                     <Route path=path!("salles") view=modules::agenda::salles::PageSalles/>
                     <Route path=path!("voyages") view=modules::voyages::PageVoyages/>
                     <Route path=path!("materiel") view=modules::materiel::PageMateriel/>
@@ -239,6 +240,10 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("famille/internat") view=modules::internat::famille::PageInternatFamille/>
                     <Route path=path!("internat/groupes/:id") view=modules::internat::groupes::PageGroupeInternat/>
                     <Route path=path!("comptabilite/ecritures") view=modules::comptabilite::PageEcritures/>
+                    <Route path=path!("comptabilite/fournisseurs") view=modules::comptabilite_achats::PageFournisseurs/>
+                    <Route path=path!("comptabilite/achats") view=modules::comptabilite_achats::PageAchats/>
+                    <Route path=path!("comptabilite/factures") view=modules::comptabilite_factures::PageFactures/>
+                    <Route path=path!("comptabilite/paiements") view=modules::comptabilite_factures::PagePaiements/>
                     <Route path=path!("guichet") view=modules::finances_comptes::PageGuichet/>
                     <Route path=path!("comptes-debiteurs") view=modules::finances_comptes::PageComptesDebiteurs/>
                     <Route path=path!("repartition-payeurs") view=modules::finances_comptes::PageRepartitionFamille/>
@@ -247,12 +252,15 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("mes-factures") view=modules::finances::PageFinancesFamille/>
                     <Route path=path!("mes-bourses") view=modules::bourses::PageBoursesFamille/>
                     <Route path=path!("bourses") view=modules::bourses::PageBoursesPersonnel/>
+                    <Route path=path!("postbac") view=modules::postbac::PagePostbac/>
+                    <Route path=path!("postbac/colles") view=modules::postbac::PageMesColles/>
                     <Route path=path!("bourses/fonds") view=modules::bourses::PageFondsSocial/>
                     <Route path=path!("orientation") view=modules::orientation::PageOrientation/>
                     <Route path=path!("mes-mandats") view=modules::mandats::PageMandatsFamille/>
                     <Route path=path!("mandats") view=modules::mandats::PageMandatsPersonnel/>
                     <Route path=path!("apprentissage") view=modules::apprentissage_suivi::PageApprentissageSuivi/>
                     <Route path=path!("apprentissage/cfa") view=modules::apprentissage_cfa::PageApprentissageCfa/>
+                    <Route path=path!("apprentissage/imports") view=modules::apprentissage_imports::PageApprentissageImports/>
                     <Route path=path!("apprentissage/contrats") view=modules::apprentissage_contrats::PageApprentissageContrats/>
                     <Route path=path!("bourses/aides") view=modules::bourses::PageAidesLocales/>
                     <Route path=path!("messages") view=modules::messagerie::PageMessages/>

@@ -22,15 +22,18 @@ const METHODES: [(&str, &str); 5] = [
 /// vie scolaire, personnels, services d'enseignement). Une nouvelle source de routes doit être ajoutée ici (le test d'inventaire compare avec les fichiers de `src/`).
 pub const SOURCES: &[&str] = &[
     include_str!("../../src/routes.rs"),
+    include_str!("../../src/cdi.rs"),
     include_str!("../../src/materiel.rs"),
     include_str!("../../src/messagerie_m3.rs"),
     include_str!("../../src/messagerie_m2_m4.rs"),
     include_str!("../../src/comptabilite.rs"),
+    include_str!("../../src/comptabilite_achats.rs"),
     include_str!("../../src/paie_rh.rs"),
     include_str!("../../src/competences_c1.rs"),
     include_str!("../../src/competences_c2.rs"),
     include_str!("../../src/competences_c7.rs"),
     include_str!("../../src/bourses_b0.rs"),
+    include_str!("../../src/postbac.rs"),
     include_str!("../../src/paie_rh6.rs"),
     include_str!("../../src/paie_rh7.rs"),
     include_str!("../../src/paie_moi.rs"),
@@ -142,6 +145,8 @@ pub const SOURCES: &[&str] = &[
     include_str!("../../src/documents_courrier.rs"),
     include_str!("../../src/documents_coffre.rs"),
     include_str!("../../src/internat_rentree.rs"),
+    include_str!("../../src/internat_bilan.rs"),
+    include_str!("../../src/internat_argent.rs"),
     include_str!("../../src/voyages_achats.rs"),
     include_str!("../../src/voyages_v0d.rs"),
     include_str!("../../src/voyages_v1.rs"),
@@ -218,17 +223,21 @@ pub const SOURCES: &[&str] = &[
     include_str!("../../src/apprentissage_suivi.rs"),
     include_str!("../../src/apprentissage_contrats.rs"),
     include_str!("../../src/apprentissage_maitre.rs"),
+    include_str!("../../src/mobile_appareils.rs"),
 ];
 
 /// Fichiers de `src/` contenant `.route(` : doit être couvert par `SOURCES`.
 pub const NOMS_SOURCES: &[&str] = &[
     "routes.rs",
+    "cdi.rs",
     "comptabilite.rs",
+    "comptabilite_achats.rs",
     "paie_rh.rs",
     "competences_c1.rs",
     "competences_c2.rs",
     "competences_c7.rs",
     "bourses_b0.rs",
+    "postbac.rs",
     "paie_rh6.rs",
     "paie_rh7.rs",
     "paie_moi.rs",
@@ -340,6 +349,8 @@ pub const NOMS_SOURCES: &[&str] = &[
     "documents_courrier.rs",
     "documents_coffre.rs",
     "internat_rentree.rs",
+    "internat_bilan.rs",
+    "internat_argent.rs",
     "voyages_achats.rs",
     "voyages_v0d.rs",
     "voyages_v1.rs",
@@ -419,6 +430,7 @@ pub const NOMS_SOURCES: &[&str] = &[
     "materiel.rs",
     "messagerie_m3.rs",
     "messagerie_m2_m4.rs",
+    "mobile_appareils.rs",
 ];
 
 pub fn routes() -> Vec<RouteDecl> {
