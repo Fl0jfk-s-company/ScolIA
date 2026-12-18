@@ -13,7 +13,7 @@
 * **Après contre-revue :** seules les personnes qui ne représentent ni un élève ni un responsable d'élève sont convocables (R-PBA38) ; un versement déjà annoncé (même verseur, même référence) est refusé ; l'auteur du dépôt, de la décision, de la réception et de l'annulation est enregistré ; le déclencheur d'habilitation interdit de sauter une étape et de réécrire le dépôt ; décision et annulation demandent une confirmation.
 
 ## Socle 46 versé dans la même PR
-La PR 549 (socle 46, instances et délégués, DEM0 et DEM1 : migrations 2920 à 2922, écrans web, lecture mobile) a été fusionnée dans cette branche : six conflits résolus (catalogue d'actions via `catalogue_actions!`, registres mobiles, exports web), ordre d'affichage mobile de « Instances » passé de 197 (pris par Orientation) à 193. La 549 devient un doublon de cette PR.
+La PR 549 (socle 46, instances et délégués, DEM0 et DEM1 : migrations 2920 à 2922, écrans web, lecture mobile) a été fusionnée dans cette branche : six conflits résolus (catalogue d'actions via `catalogue_actions!`, registres mobiles, exports web), ordre d'affichage mobile de « Instances » passé de 197 (pris par Orientation) à 147 (libre dans ENT et les PR mobiles 632 à 646). La 549 devient un doublon de cette PR.
 
 ## Mobile
 Aucun : administration d'établissement (D-003).

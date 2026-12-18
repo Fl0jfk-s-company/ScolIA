@@ -55,7 +55,7 @@ data class MandatMobile(
 
 /** Libellés et règles d'affichage (identiques au web, `ent-web-api/src/instances.rs`). */
 object Instances {
-    val MODULE = Module("INSTANCES", "Instances", 193, "liste")
+    val MODULE = Module("INSTANCES", "Instances", 147, "liste")
 
     /** Visible du personnel qui lit les instances ; le serveur reste seul juge. */
     val DECLARATION: DeclarationModule = declarer(MODULE) { c ->

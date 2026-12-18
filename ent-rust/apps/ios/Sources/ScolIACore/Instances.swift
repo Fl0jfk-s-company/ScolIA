@@ -54,7 +54,7 @@ public struct MandatMobile: Decodable, Equatable, Identifiable, Sendable {
 }
 
 public extension Module {
-    static let instances = Module(id: "instances", titre: "Instances", ordre: 193, symbole: "list.bullet")
+    static let instances = Module(id: "instances", titre: "Instances", ordre: 147, symbole: "list.bullet")
 }
 
 public enum CheminsInstances {
