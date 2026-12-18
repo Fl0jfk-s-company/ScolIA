@@ -10,6 +10,7 @@ pub mod afaire;
 pub mod agenda;
 pub mod amenagements;
 pub mod appel;
+pub mod apprentissage_calendrier;
 pub mod apprentissage_cfa;
 pub mod apprentissage_contrats;
 pub mod apprentissage_imports;
