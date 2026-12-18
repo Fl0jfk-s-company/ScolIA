@@ -326,6 +326,18 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("evaluations/communes") view=modules::evaluations_pilotage::PageCommunes/>
                     <Route path=path!("evaluations/communes/:id") view=modules::evaluations_pilotage::PageCommune/>
                     <Route path=path!("evaluations/charge") view=modules::evaluations_pilotage::PageCharge/>
+                    // Socle 21, lot V6 : appréciations (saisie en série, relecture, remarques, banque de phrases).
+                    <Route path=path!("evaluations/appreciations") view=modules::evaluations_appreciations::PageAppreciations/>
+                    <Route path=path!("evaluations/relecture-appreciations") view=modules::evaluations_appreciations::PageRelecture/>
+                    <Route path=path!("evaluations/remarques-appreciations") view=modules::evaluations_appreciations::PageRemarques/>
+                    <Route path=path!("evaluations/banque-phrases") view=modules::evaluations_appreciations::PageBanque/>
+                    // Socle 21, lot V14 : cohabitation de l'an 1 (bulletins du logiciel tiers).
+                    <Route path=path!("evaluations/bulletins-tiers") view=modules::evaluations_cohabitation::PageBulletinsTiers/>
+                    // Socle 21, lot V3f : barème détaillé, détail des points, conversion.
+                    <Route path=path!("evaluations/bareme-detaille") view=modules::evaluations_bareme::PageBaremeDetaille/>
+                    // Socle 21, lot V16 : enseignements externes et contrôle du baccalauréat.
+                    <Route path=path!("evaluations/externes") view=modules::evaluations_externes::PageExternes/>
+                    <Route path=path!("evaluations/controle-bac") view=modules::evaluations_externes::PageControleBac/>
                     // Socle 21, lot V15 : secrétariat des bulletins (contrôle, programmation, lots, registre, guichet).
                     <Route path=path!("evaluations/secretariat") view=modules::evaluations_secretariat::PageSecretariat/>
                     <Route path=path!("evaluations/guichet-bulletins") view=modules::evaluations_secretariat::PageGuichet/>
