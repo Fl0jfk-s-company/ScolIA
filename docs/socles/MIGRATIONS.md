@@ -1,5 +1,7 @@
 # Registre des numéros de migration
 
+> **Gelé depuis le 2026-12-18** : les nouvelles notes de lot vont dans `docs/socles/migrations/<première migration>.md` (voir le README de ce répertoire) ; le tableau `MIGRATIONS` et `MIGRATION_TAG` sont générés par `ent-db-noyau/build.rs`. Ne plus ajouter de section ici.
+
 Chaque session qui écrit des migrations reçoit une plage réservée ici, pour éviter les collisions entre branches (cf. `03_INSCRIPTIONS.md` §2.2 point 22). `MIGRATION_TAG` vaut toujours la plus haute migration présente (255 après le lot 7, car 250–259 sont plus hautes que les plages 170–219 ; la liste de `migrate.rs` reste en ordre croissant).
 
 | Plage | Attribution | Branche | État (2026-11-06) |
@@ -1086,7 +1088,6 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 **4002** `lien_decision_autorite` (colonne `ent_eleve_lien.qualite` nullable avec CHECK, déduite de `autorite_parentale` quand elle est vide ; journal `ent_eleve_lien_decision` en ajout seul, motif scellé). Plage 4000–4099 : 4003–4099 libres. **Fin de tableau** de `migrate.rs` (règle 38). Compteurs (règle 28) : **+1 table avec RLS**, registre des données **+1**, `TABLES_ELEVE` **+1** (stratégie « reste »), `champs_chiffres` +1 (`motif_scelle`).
 ## Mise à jour du 2026-12-11 (socle 41, lot I9a « Nuits du mois », branche `claude/internat-i9-argent`)
 **2833** `internat_i9_nuits_mois` (plage 2820–2839 du socle 41, réservée à I9). `ent_internat_nuit_mois` (quantités par interne et par mois, versions en ajout seul) et `ent_internat_nuit_non_servie` (nuits non servies par cause codée et regroupée, jamais le motif : R-IT35). RLS posée, `BEFORE TRUNCATE`, aucune fonction nouvelle. **Fin de tableau** de `migrate.rs` (règle 38). Compteurs (règle 28) : `tests_rls.rs` **+2**, registre des données **+2**, `TABLES_ELEVE` **+1**, sources de routes **+1**, `Action::TOUTES` inchangé, `MIGRATION_TAG` inchangé. Détail : `41_INTERNAT_I9A_LIVRAISON.md`.
-**2772** `examens_ex13_resultats` (socle 38, lot EX13) : `ent_exa_resultat_officiel` (décision, mention, moyenne, publication ; jamais supprimé, figé après publication sauf le second groupe), `ent_exa_diplome` (réception, remise écrite une fois ; seulement pour un admis publié) ; gardes SQL, RLS. Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé. Compteur RLS **+2** (calculé par ENT).
 
 ### Socle 26, lot B2b (2026-12-17)
 **2523** `bourses_b2b_bareme_cycle_relances` (table `brs_bareme` : montant annuel et plafond de ressources indicatif par campagne, cycle et échelon, modifiable tant que la campagne est ouverte, jamais supprimé ; colonne `brs_dossier.cycle` : cycle retenu à l'accord, collège limité à l'échelon 3 ; table `brs_relance` : relances sur dossiers incomplets, ajout seul). Ajoutée **à la fin** de `migrate.rs` (règle 38) ; plage 2520–2539 du socle 26 ; sous 6429 : `MIGRATION_TAG` inchangé.
