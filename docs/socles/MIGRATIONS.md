@@ -1,5 +1,7 @@
 # Registre des numéros de migration
 
+> **Gelé depuis le 2026-12-18** : les nouvelles notes de lot vont dans `docs/socles/migrations/<première migration>.md` (voir le README de ce répertoire) ; le tableau `MIGRATIONS` et `MIGRATION_TAG` sont générés par `ent-db-noyau/build.rs`. Ne plus ajouter de section ici.
+
 Chaque session qui écrit des migrations reçoit une plage réservée ici, pour éviter les collisions entre branches (cf. `03_INSCRIPTIONS.md` §2.2 point 22). `MIGRATION_TAG` vaut toujours la plus haute migration présente (255 après le lot 7, car 250–259 sont plus hautes que les plages 170–219 ; la liste de `migrate.rs` reste en ordre croissant).
 
 | Plage | Attribution | Branche | État (2026-11-06) |
@@ -1050,8 +1052,6 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 **2342** `publications_an1a_socle` (annonces, lot AN1a : rubriques, trames de référence, publications, versions en ajout seul, critères d'audience en lignes typées, destinataires résolus, lectures datées au jour, journal des actes en ajout seul ; 7 tables d'établissement avec RLS, +7 au compteur du test RLS). Plage 2340–2359 du socle 17 : le §27 de la conception numérotait ce lot 2341, mais 2341 est pris par le retrait des campagnes (AN0), le numéro suivant est donc 2342. Fin de tableau (règle 38), sous 6434 : `MIGRATION_TAG` inchangé. Les fonctions portent leur `search_path`.
 
 **2343** `publications_an2a_cycle` (annonces, lot AN2a : colonnes de validation à quatre yeux, de programmation et d'expiration sur `ent_pub_publication`, contrainte de cohérence du cycle dont « le valideur n'est jamais l'auteur », actes du journal élargis, type et motif de correction liés sur les versions ; aucune table nouvelle, compteur RLS inchangé). Fin de tableau (règle 38), sous 6434 : `MIGRATION_TAG` inchangé.
-
-**2344** `publications_an3_suivi` (annonces, lot AN3 : compteur de relances et date de la dernière relance sur `ent_pub_publication` (deux au plus, contrainte en base), empreinte de la prise de connaissance sur `ent_pub_lecture` (elle ne vaut que pour la version prise), actes `suivi_regle` et `relancee` au journal, index des informations dues ; aucune table nouvelle, compteur RLS inchangé). Fin de tableau (règle 38), sous 6434 : `MIGRATION_TAG` inchangé.
 
 **3068** `paie_rh13a_absences_maintien` (RH13a : `ent_paie_maintien_regle` méthode de retenue et maintien par nature d'absence, `ent_paie_ijss` relevés d'IJSS sans donnée médicale ; gestes de journal `regle_absence_definie`, `ijss_saisie`, `ijss_percue` ; 7 valeurs légales du maintien déposées au référentiel à l'état « saisi »). Compteurs : **+2 tables avec RLS** ; registre des données +2 ; aucune action nouvelle.
 
