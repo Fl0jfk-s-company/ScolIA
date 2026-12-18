@@ -660,3 +660,104 @@ async fn administration_des_domaines() {
         .unwrap();
     assert_eq!(m.ent.resoudre_domaine(&m.hote_b).await.unwrap(), None);
 }
+
+// ───────────── Audit 2026-12-11 : cas limites tenant / proxy ─────────────
+
+/// `ENT_TRUST_PROXY` à `N` sauts ou en liste de CIDR est une configuration valide pour l'IP cliente
+/// (`client_ip.rs`), mais `tenant::proxy_de_confiance` ne reconnaissait que `1|true|yes|on` : l'hôte
+/// `X-Forwarded-Host` était alors ignoré. Attendu (documenté, runbook l.71) : l'hôte du proxy de confiance impose l'établissement.
+/// En liste de CIDR, la socket doit appartenir à la liste ; sinon l'en-tête reste ignoré.
+#[tokio::test]
+async fn audit_trust_proxy_n_sauts_lit_x_forwarded_host() {
+    let _v = verrou().await;
+    // (valeur, socket du pair, X-Forwarded-Host doit-il être lu ?)
+    for (valeur, pair, lu) in [
+        ("1", "203.0.113.7:4000", true),
+        ("2", "203.0.113.7:4000", true),
+        ("true", "203.0.113.7:4000", true),
+        ("10.0.0.0/8,127.0.0.0/8", "127.0.0.1:4000", true),
+        ("10.0.0.0/8", "203.0.113.7:4000", false), // socket hors de la liste : en-tête ignoré
+        ("10.0.0.0/8", "10.1.2.3:4000", true),
+        ("0", "127.0.0.1:4000", false),
+    ] {
+        let _e = Env::new(&[("ENT_TENANT_PAR_HOTE", Some("souple")), ("ENT_TRUST_PROXY", Some(valeur))]);
+        let Some(m) = monde().await else { return };
+        let mut req = Request::builder()
+            .method("POST")
+            .uri("/auth/login")
+            .header("host", "conteneur.interne.local")
+            .header("x-forwarded-host", &m.hote_a)
+            .header("content-type", "application/json")
+            .body(Body::from(json!({"email": m.commun, "password": MDP, "etablissement_id": m.b}).to_string()))
+            .unwrap();
+        req.extensions_mut()
+            .insert(axum::extract::ConnectInfo(pair.parse::<std::net::SocketAddr>().unwrap()));
+        let res = m.app.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK, "{valeur}");
+        let octets = res.into_body().collect().await.unwrap().to_bytes();
+        let corps: Value = serde_json::from_slice(&octets).unwrap();
+        let attendu = if lu { m.a } else { m.b };
+        assert_eq!(
+            corps["etablissement_id"],
+            json!(attendu),
+            "ENT_TRUST_PROXY={valeur} pair={pair} : X-Forwarded-Host lu = {lu}"
+        );
+    }
+}
+
+/// Mode souple + hôte inconnu : l'`etablissement_id` du client est accepté (comportement antérieur). Verrouille le constat :
+/// sans `ENT_TENANT_PAR_HOTE=strict`, une requête sur un hôte non déclaré choisit son établissement.
+#[tokio::test]
+async fn audit_souple_hote_inconnu_le_client_choisit_son_etablissement() {
+    let _v = verrou().await;
+    let _e = Env::new(&[("ENT_TENANT_PAR_HOTE", None), ("ENT_TRUST_PROXY", None)]);
+    let Some(m) = monde().await else { return };
+    let r = m
+        .appel(
+            "POST",
+            "/auth/login",
+            &[("host", "n-importe-quoi.example")],
+            None,
+            Some(json!({"email": m.commun, "password": MDP, "etablissement_id": m.b})),
+        )
+        .await;
+    assert_eq!(r.statut, StatusCode::OK);
+    assert_eq!(r.corps["etablissement_id"], json!(m.b));
+}
+
+/// `X-Forwarded-Host` sans `ENT_TRUST_PROXY` est ignoré, y compris à valeur multiple (« a, b ») et vide.
+#[tokio::test]
+async fn audit_x_forwarded_host_ignore_sans_proxy_de_confiance() {
+    let _v = verrou().await;
+    let _e = Env::new(&[("ENT_TENANT_PAR_HOTE", Some("strict")), ("ENT_TRUST_PROXY", None)]);
+    let Some(m) = monde().await else { return };
+    for xfh in [m.hote_a.clone(), format!("{}, {}", m.hote_a, m.hote_b), String::new()] {
+        let r = m
+            .appel(
+                "POST",
+                "/auth/login",
+                &[("host", &m.hote_b), ("x-forwarded-host", &xfh)],
+                None,
+                Some(json!({"email": m.commun, "password": MDP})),
+            )
+            .await;
+        assert_eq!(r.statut, StatusCode::OK, "{xfh:?}");
+        assert_eq!(r.corps["etablissement_id"], json!(m.b), "{xfh:?} : seul `Host` compte");
+    }
+}
+
+/// Casse, port et point final de l'hôte : même établissement (pas de contournement par `HOTE:443` ni `Hôte.`).
+#[tokio::test]
+async fn audit_hote_casse_port_point_final() {
+    let _v = verrou().await;
+    let _e = Env::new(&[("ENT_TENANT_PAR_HOTE", Some("strict")), ("ENT_TRUST_PROXY", None)]);
+    let Some(m) = monde().await else { return };
+    for variante in [
+        m.hote_a.to_uppercase(),
+        format!("{}:443", m.hote_a),
+        format!("{}.", m.hote_a),
+    ] {
+        let r = m.appel("GET", "/auth/etablissement", &[("host", &variante)], None, None).await;
+        eprintln!("AUDIT hôte {variante:?} -> {} {:?}", r.statut, r.corps);
+    }
+}

@@ -1,0 +1,82 @@
+# Socle 48 — lot CG1 : moteur d'écritures (livraison)
+
+Migrations **2961 à 2964** (plage 2960–2979). Couche base de données et service ; routes HTTP et écrans : lot suivant (CG1b).
+
+* **2961** entité (une par établissement, R-CG4), exercices (contigus, sans chevauchement, 18 mois au plus), périodes mensuelles (une période close ne se rouvre pas).
+* **2962** plan de comptes ANC 2018-06 livré (l'établissement n'ajoute que des sous-comptes, D-048), journaux, tiers (numéros `C000123`, `F000001`…, aucun nom, R-CG21), compteurs monotones, journal des gestes en ajout seul.
+* **2963** schémas comptables livrés, versionnés, figés (16 types de fait : facture et avoir aux familles, chèque, remise, espèces, banque, rejet, remboursement, facture fournisseur charge et immobilisation, paiement fournisseur, factures non parvenues, dotation, subvention, frais bancaires). **À valider par l'expert-comptable** (§9.2).
+* **2964** écritures et lignes ; gardes en base : équilibre et au moins deux lignes à la validation, période ouverte (R-CG8), pièce (R-CG13), aucune opération diverse sur un tiers famille (R-CG12), écriture validée immuable (UPDATE, DELETE, ajout de ligne refusés ; seul le lettrage évolue).
+
+Service (`ent-db/src/comptabilite.rs`) : `comptabiliser` idempotent par (type, fait, version) et recalcul du brouillard seulement (R-CG1, R-CG9) ; report d'une pièce tardive dans la première période ouverte, date d'origine conservée (R-CG8) ; saisie manuelle en brouillard ; validation tout ou rien, numéro continu par journal et exercice (compteur verrouillé), empreinte SHA-256 chaînée (§9.3) ; saisie sensible ou au dessus du seuil non validable par son auteur (R-CG23) ; contrepassation unique et liée (R-CG11) ; clôture de période dans l'ordre ; balance ; contrôle d'intégrité (trou, empreinte, chaînage, équilibre).
+
+Droits : `comptabilite.lire`, `.saisir`, `.valider`, `.parametrer`, **sans rôle par défaut** (D-017) : un rôle paramétré les ouvre ; la lecture est incluse dans les trois autres.
+
+Reste (suites) : routes et écrans web, analytique (2965, avec CG11), branchement des faits des socles 24 et 25 sur `comptabiliser`, contrôles nocturnes planifiés, rôles par défaut Compta et Direction.
+
+Vérification : migrations 2960 à 2964 appliquées deux fois sur PostgreSQL 16 local sans erreur ; gardes d'immuabilité rejouées en SQL ; tests de service (`tests_comptabilite.rs`) à jouer en CI (le binaire de test dépasse la mémoire de l'environnement de développement).
+
+## Lot CG1b : routes HTTP et écran web
+
+* **Serveur** (`ent-api/src/comptabilite.rs`) : `/comptabilite/entite`, `exercices`, `exercices/{id}/integrite`, `periodes/{id}/cloturer`, `plan`, `plan/comptes`, `plan/comptes/{numero}/actif`, `tiers`, `operations-diverses`, `ecritures` (liste, détail, `valider`, `{id}/contrepasser`), `balance`. Aucune règle dans la route.
+* **Web** (`/web/comptabilite/ecritures`, entrée « Écritures » avec `comptabilite.lire`) : création de l'entité, exercices et clôture des périodes, écritures filtrées par état, saisie d'une opération diverse avec totaux en direct, validation de la sélection, contrepassation motivée, balance, contrôle d'intégrité, plan de comptes et sous-comptes. L'écran n'ajoute aucune règle.
+* **CG1c, faits des socles 24 et 25** (`ent-db/src/comptabilite_faits.rs`, `POST /comptabilite/faits/finances`, bouton « Comptabiliser la période ») : factures et avoirs émis, règlements (espèces, chèque, banque) et rejets de prélèvements déjà encaissés deviennent des écritures en brouillard, idempotentes par (type, fait, version 1), sur un tiers « famille » créé au besoin (`C000123`, sans nom). Le branchement est un **rattrapage** appelé à la demande plutôt que dans la transaction du fait : une comptabilité absente ou refusée ne bloque jamais une facturation ni un encaissement ; un fait qui ne passe pas est listé avec son motif, sans rien écrire (point de sauvegarde par fait). **Non couverts** (à valider avec l'expert-comptable) : bourses et aides affectées (compte 441), remise de chèques en banque, remboursements, frais de rejet.
+* **CG8, fichier des écritures comptables (FEC)** (`ent-db/src/comptabilite_fec.rs`, `GET /comptabilite/exercices/{id}/fec`, droit nouveau `comptabilite.exporter`, KD-07, sans rôle par défaut, la lecture y est incluse) : les 18 champs de l'article A47 A-1 dans l'ordre, une ligne par ligne d'écriture **validée**, classées par ordre de validation, montants à virgule décimale, dates `AAAAMMJJ`, tabulation, UTF-8, tiers par numéro (`Payeur C000123`), nom `SirenFECAAAAMMJJ.txt`, provisoire tant que l'exercice n'est pas clos. Un validateur de format relit le fichier produit (champs, dates, montants, équilibre par écriture et global, continuité de la numérotation par journal, ordre de validation) et joint ses anomalies sans empêcher la remise. Geste journalisé et accès tracé. **Reste** (CG8 suite, CG13, CG16) : conservation du FEC définitif en objet immuable, à-nouveaux en première écriture, encodage ISO 8859-15 (S-4834), outil Test Compta Demat, annulation d'export, formats d'éditeur.
+* Reste dans CG1 : contrôles nocturnes planifiés, droit `comptabilite.exporter`, rôles par défaut Compta et Direction, branchement des faits des socles 24 et 25.
+
+## Analytique à axes fixes (migration 2965)
+
+Quatre axes fixes (activité, séjour, pôle, site) sont semés à la création de l'entité ; huit sections d'activité sont fournies (enseignement, restauration, internat, pastorale, séjours, périscolaire, location, administration). Les lignes de charges et produits (classes 6 et 7) portent une répartition analytique, par défaut sur la section d'activité choisie ; une écriture ne peut être validée que si chaque ligne de classe 6/7 est répartie à 100 %. Le réalisé par section est exposé (`/analytique/realise`) et affiché dans l'écran Comptabilité. Sections activables ou désactivables par le droit `parametrer`. Vérification sur base laissée à la CI (la compilation des tests dépasse la mémoire de l'environnement local).
+
+## Budget en versions (lot CG2, migration 2966)
+
+Trois droits sans rôle par défaut : `budget.lire` (inclus dans les deux autres), `budget.preparer` (créer une version, saisir les lignes, proposer, renvoyer, supprimer un brouillon) et `budget.voter` (enregistrer le vote). Une version naît en brouillon, se propose, puis se vote avec date, instance et référence de la délibération ; la version votée est figée et devient le **budget courant** ; une décision modificative est une nouvelle version copiée de la dernière version votée ; une seule version est en cours par exercice. Une ligne budgète un compte de charge ou de produit (classes 6 et 7). Le **suivi** compare le voté au réalisé des écritures validées : disponible, taux, alerte à 80 % puis 100 %, « hors budget » pour un réalisé sans ligne votée. Garde de base : lignes immuables hors brouillon, version votée figée, transitions limitées (brouillon → proposé → voté, proposé → brouillon).
+
+Hors de ce lot : enveloppes et crédits par discipline (CGA-131 à CGA-138), engagements (CG4), pré-remplissage depuis le simulateur du 24 et la masse salariale du 49, scénarios de simulation, document de présentation au CA, budget par section analytique. Vérification sur base laissée à la CI (la compilation des tests de `ent-db` dépasse la mémoire de l'environnement local).
+
+## Fournisseurs (lot CG5, migration 2967)
+
+Deux droits sans rôle par défaut : `fournisseurs.gerer` (fiches, contacts, vigilance, catégories d'achat, propositions et contre-appels d'IBAN) et `fournisseurs.iban.valider` (valider ou refuser un IBAN). Les réglages des achats (seuils de devis et de direction, tolérance d'écart, carence d'un IBAN, horizon et seuil de double validation des lots) se modifient avec `comptabilite.parametrer`.
+
+Une fiche crée un tiers « fournisseur » du moteur d'écritures (numéro `F000012`, collectif 401000, aucun nom dans le tiers) ; un doublon probable (même SIREN ou même nom normalisé) est refusé tant que la personne ne confirme pas ; un fournisseur ne se supprime jamais (archivé, bloqué, plus tard fusionné). Le blocage se lève par une autre personne que celle qui l'a posé.
+
+**IBAN (R-CG23, R-CG26, R-CG47)** : IBAN, BIC et titulaire sont scellés (AES-GCM, lié à la ligne), l'empreinte HMAC permet de détecter un IBAN déjà connu chez un autre fournisseur sans l'ouvrir, seul le masque sort. Une proposition (RIB signé référencé) doit être **contre-appelée à un numéro déjà connu** (celui d'un contact enregistré avant la proposition, jamais celui du courrier qui annonce le changement), puis **validée par une autre personne** que le proposant ; l'IBAN ne sert à payer qu'après la **carence** (5 jours par défaut) ; pendant un changement, l'ancien IBAN reste celui des paiements jusqu'à la décision. `iban_payable` (interne) rend l'IBAN en clair au seul fichier de virement (CG7a).
+
+Hors de ce lot : fusion tracée des doublons (elle rattache commandes et factures : avec CG6), vérification du SIREN auprès de l'INSEE (appel réseau, [NV]), évaluation légère des fournisseurs, écrans (CG-W).
+
+## Lot CG3 : demandes d'achat (2026-12-12)
+
+Migration 2968, module `comptabilite_demandes.rs`, routes `/comptabilite/achats/catalogue` et `/comptabilite/achats/demandes/*`.
+
+**Circuit (§11.1)** : brouillon, soumise, validée (ou refusée, à compléter, annulée). Lignes HT avec TVA et compte d'imputation (ou article du catalogue), totaux recalculés côté serveur. À la soumission : disponible du compte (voté − réalisé − réservé, lecture du budget CG2, verrou consultatif pour que deux demandes simultanées voient la réservation l'une de l'autre), doublon probable (même objet et même montant sous 30 jours), deux devis au-delà du seuil ou motif de dérogation. Validation par le responsable (`achats.valider`), puis par la direction (`budget.voter`) quand le montant dépasse le seuil de direction ou le disponible (motif requis en cas de dépassement). Personne ne valide sa propre demande (R-CG23) ; le second valideur n'est pas le premier. Les validations sont en ajout seul.
+
+**Droits (D-017, aucun rôle par défaut)** : `achats.demander`, `achats.valider`, `achats.commander` (gestion du catalogue).
+
+Hors de ce lot : l'engagement budgétaire réel (`engage_par_compte`, CG4), les écrans (CG-W).
+
+## Lot CG4 : commandes, engagements, contrats, réceptions (2026-12-12)
+
+Migrations 2969 et 2970, module `comptabilite_commandes.rs`, routes `/comptabilite/achats/commandes/*` et `/comptabilite/achats/contrats/*`.
+
+**Commande (§11.2)** : une ou plusieurs demandes validées d'un même fournisseur (ou, en urgence, aucune demande avec motif obligatoire visible du responsable ; au-delà du seuil de direction, `budget.voter` en plus de `achats.commander`). Numéro `CMD-AAAA-NNNNN` sans trou. **Engagement** par compte à la création (TTC quand la TVA n'est pas récupérable, R-CG16) : il remplace la réservation de la demande dans le calcul du disponible. Un dépassement est une décision tracée (`depassement`), jamais une interdiction (R-CG17). L'engagement se consomme à la facture, s'ajuste (alerte au-delà de la tolérance des réglages) et se libère à l'annulation ou au solde ; ses mouvements sont en ajout seul. Annulation (émise, sans réception, motif) : les demandes redeviennent « validée », l'échéance de contrat redevient « prévue ».
+
+**Contrats** : échéancier généré selon la périodicité, alerte de reconduction tacite (`date limite = fin − préavis`), résiliation motivée, commande d'une échéance qui engage son montant.
+
+**Réceptions (§11.3)** : totale ou partielle, service fait, écarts (manquant, abîmé, non conforme), surlivraison signalée mais acceptée, reliquats avec relance proposée quand la livraison prévue est dépassée. Droit `achats.receptionner`, ou demandeur d'une des demandes de la commande (les siennes seulement).
+
+Hors de ce lot (déclaré) : envoi de la commande par courriel avec aperçu (la route note seulement l'envoi), photo du bon de livraison, régie d'avances, engagement pluriannuel des contrats au-delà de l'exercice.
+
+## Lot CG6 : factures fournisseurs (2026-12-12)
+
+Droits (aucun rôle par défaut, D-017) : `factures_fournisseurs.deposer`, `.gerer` (rapprocher, accepter un écart, débloquer, litiges, annuler, fusion de fournisseurs), `.valider` (bon à payer ; second bon à payer par `budget.voter`).
+
+**Fait** : dépôt avec lignes figées, doublon bloquant (R-CG25), IBAN imprimé différent bloquant et jamais utilisé pour payer (R-CG26), rapprochement à trois voies avec la commande et ses réceptions (ou le contrat) dans les tolérances du paramétrage, écart accepté avec motif ou litige (la facture sort des échéances), bon à payer par une autre personne que le déposant, direction au-delà du seuil par une troisième personne (R-CG23), **une seule** écriture d'achat validée au bon à payer (charge ou immobilisation), engagement consommé et commande soldée quand elle est facturée en totalité, avoirs, annulation motivée, fusion de fournisseurs (historique rattaché).
+
+**Omissions déclarées** : écrans (CG-W), avoir sur immobilisation (écriture manuelle), prorata de TVA traité comme non récupérable, tiers d'un fournisseur fusionné conservé sur les écritures historiques, factures récurrentes, import OCR (CG20/CG21).
+
+## Lot CG7a : lots de paiement et virement SEPA (2026-12-12)
+
+Droits (aucun rôle par défaut, D-017) : `paiements_fournisseurs.preparer` (préparer, soumettre), `paiements_fournisseurs.valider` (valider, fichier, remise), `budget.voter` (seconde validation), `comptabilite.parametrer` (compte émetteur).
+
+**Fait** : factures au bon à payer échues dans l'horizon regroupées en lot ; chaque ligne paie sur l'IBAN validé hors carence (jamais l'IBAN imprimé, R-CG26), revérifié à la validation et à la génération ; jour d'exécution ouvré ; lot soumis, validé par une autre personne que le préparateur après réauthentification par mot de passe, qui n'a ni proposé ni validé un IBAN du lot, seconde validation d'une troisième personne (`budget.voter`) au-delà du seuil de lot ; fichier **pain.001.001.03** généré une seule fois, scellé en base, identifiant et date figés (retéléchargement identique, empreinte SHA-256) ; remise constatée : un paiement et une écriture de règlement validée par ligne, facture « payée » ; annulation motivée avant la remise ; unicité d'une facture dans les lots actifs (verrou par entité).
+
+**Omissions déclarées** : écrans (CG-W), jours fériés TARGET (seuls samedi et dimanche sont exclus), compensation des avoirs dans le montant payé, paiement des factures d'immobilisation (exclues des lots, règlement par écriture manuelle), réauthentification par passkey (mot de passe pour l'instant), dépôt automatique du fichier à la banque, retour bancaire (CG7b).

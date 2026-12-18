@@ -6,9 +6,10 @@
 use ent_types::evaluations::{
     AppreciationBody, AppreciationDto, AvisVoeuBody, BulletinDetailDto, BulletinDto, ConseilDto,
     CreerConseilBody, CreerDevoirGrilleBody, DecisionConseilBody, DecisionConseilDto,
-    DevoirGrilleDto, ExportLivretDto, GenererBulletinsBody, GrilleDto, PeriodeNotesDto,
-    PreparationConseilDto, PublierBulletinsBody, RapportBulletinsDto, RapportSaisieDto,
-    ReleveEleveDto, SaisieGrilleBody, ServiceEvaluationDto, VoeuAvisDto, VueClasseDto,
+    DemandeATraiterDto, DemandeExplicationDto, DemandeExplicationSaisieDto, DevoirGrilleDto,
+    ExportLivretDto, GenererBulletinsBody, GrilleDto, PeriodeNotesDto, PreparationConseilDto,
+    PublierBulletinsBody, RapportBulletinsDto, RapportSaisieDto, ReleveEleveDto, ReponseDemandeDto,
+    SaisieGrilleBody, ServiceEvaluationDto, VoeuAvisDto, VueClasseDto,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -285,6 +286,53 @@ impl ApiClient {
             Methode::Post,
             "/evaluations/exports",
             Some(json!({ "format": format, "classe_id": classe, "periode_id": periode })),
+        )
+        .await
+    }
+
+    /// `GET /evaluations/bulletins/{id}/demandes` : demandes d'explication du demandeur (tout le personnel qui lit les notes).
+    pub async fn demandes_bulletin(
+        &self,
+        id: Uuid,
+    ) -> Result<Vec<DemandeExplicationDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/evaluations/bulletins/{id}/demandes"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /evaluations/bulletins/{id}/demandes` : demande une explication sur un bulletin publié.
+    pub async fn demander_explication(
+        &self,
+        id: Uuid,
+        saisie: &DemandeExplicationSaisieDto,
+    ) -> Result<DemandeExplicationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/evaluations/bulletins/{id}/demandes"),
+            Some(corps(saisie)?),
+        )
+        .await
+    }
+
+    /// `GET /evaluations/demandes/a-traiter` : demandes ouvertes des élèves dont le personnel lit les notes.
+    pub async fn demandes_a_traiter(&self) -> Result<Vec<DemandeATraiterDto>, ApiError> {
+        self.appel(Methode::Get, "/evaluations/demandes/a-traiter", None)
+            .await
+    }
+
+    /// `POST /evaluations/demandes/{id}/reponse` : répond (une fois).
+    pub async fn repondre_demande(
+        &self,
+        id: Uuid,
+        saisie: &ReponseDemandeDto,
+    ) -> Result<DemandeExplicationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/evaluations/demandes/{id}/reponse"),
+            Some(corps(saisie)?),
         )
         .await
     }

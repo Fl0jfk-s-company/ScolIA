@@ -264,12 +264,12 @@ private fun AvisEleve(modele: AppModele, eleveId: String, m: MaMesure, recharger
  * l'accusé par une touche accidentelle. Le serveur décide ; 403 et liste vide se lisent sans révéler d'existence.
  */
 @Composable
-fun BoutonAmenagements(modele: AppModele, eleveId: String, nom: String) {
+fun BoutonAmenagements(modele: AppModele, eleveId: String, nom: String, libelle: String = "Aménagements", apres: () -> Unit = {}) {
     var etape by remember { mutableIntStateOf(0) } // 0 fermé, 1 confirmation, 2 résultat
     var mesures by remember { mutableStateOf<List<String>?>(null) }
     var chargement by remember { mutableStateOf(false) }
     val portee = rememberCoroutineScope()
-    TextButton(onClick = { etape = 1 }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Aménagements") }
+    TextButton(onClick = { etape = 1 }, modifier = Modifier.heightIn(min = 48.dp).testTag("amenagements-$eleveId")) { Text(libelle) }
     if (etape == 1) {
         AlertDialog(
             properties = DIALOGUE_SECURISE,
@@ -295,6 +295,7 @@ fun BoutonAmenagements(modele: AppModele, eleveId: String, nom: String) {
                             }
                             chargement = false
                             etape = 2
+                            if (mesures != null) apres() // accusé de lecture fait : la liste appelante se met à jour
                         }
                     },
                 ) { Text("Ouvrir") }

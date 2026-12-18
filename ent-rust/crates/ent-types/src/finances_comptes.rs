@@ -249,6 +249,21 @@ pub struct AccuseDemandeDto {
     pub statut: String,
 }
 
+/// Une répartition proposée qui attend la réponse **de ce payeur** (R-F30). Le payeur ne voit que ce qui le
+/// concerne : l'élève, la catégorie, la date d'effet, **ses** parts, et le nombre d'autres payeurs (jamais leur
+/// identité, leur part, la pièce ni le motif). Aucune réponse n'est nécessaire à un autre.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DesignationAAccepterDto {
+    pub groupe_id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve_prenom: String,
+    pub categorie: String,
+    pub date_effet: NaiveDate,
+    pub mes_parts: Vec<PartPayeurDto>,
+    /// Autres payeurs désignés dans la même répartition (nombre seulement).
+    pub autres_payeurs: i32,
+}
+
 // ---------------------------------------------------------------------------
 // F2 : conséquences d'un changement de payeur
 // ---------------------------------------------------------------------------

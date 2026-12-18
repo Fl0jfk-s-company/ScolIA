@@ -36,7 +36,7 @@ async fn referentiel(ent: &PgEnt, etab: Uuid, dir: Uuid) -> (Uuid, Uuid) {
 }
 
 fn pos(eleve: Uuid, element: Uuid, statut: &str, niveau: Option<&str>) -> Positionner {
-    Positionner { eleve_id: eleve, element_id: element, date: None, statut: statut.into(), niveau: niveau.map(str::to_string) }
+    Positionner { eleve_id: eleve, element_id: element, date: None, statut: statut.into(), niveau: niveau.map(str::to_string), motif: if statut == "non_evaluable" { Some("autre".into()) } else { None } }
 }
 
 #[tokio::test]
