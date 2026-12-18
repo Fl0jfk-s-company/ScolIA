@@ -1512,6 +1512,8 @@ mod tests_eleve_revue_securite;
 mod tests_eleve_e9;
 #[cfg(test)]
 mod tests_voyages_v0a;
+#[cfg(test)]
+mod tests_automatismes;
 #[cfg(all(test, feature = "labo"))]
 mod tests_portail_p1;
 #[cfg(all(test, feature = "labo"))]
