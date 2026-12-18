@@ -248,3 +248,176 @@ pub struct TerminerBody {
     pub geste: String,
     pub motif: Option<String>,
 }
+
+// ─── D3b : pièces, défense, mesures conservatoires, décision ───
+
+/// Mode de remise propre à un destinataire (sinon le mode par défaut de la pièce).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModeDestinataireBody {
+    pub destinataire_id: Uuid,
+    pub mode: String,
+}
+
+/// `POST /discipline/procedures/{id}/pieces` : émettre une pièce (information préalable, notification…).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EmettrePieceBody {
+    pub nature: String,
+    pub mode: String,
+    #[serde(default)]
+    pub modes: Vec<ModeDestinataireBody>,
+    #[serde(default)]
+    pub proteges: Vec<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PieceEmiseDto {
+    pub piece_id: Uuid,
+    pub nature: String,
+    #[serde(default)]
+    pub exemplaires: Vec<ExemplaireDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InterpreteBody {
+    pub nom: String,
+    pub langue: String,
+}
+
+/// `POST /discipline/procedures/{id}/defense` : consigner la défense (orale, écrite, silence…).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DefenseBody {
+    pub nature: String,
+    pub texte: Option<String>,
+    pub presents: Option<String>,
+    pub copie_remise: Option<bool>,
+    pub document_id: Option<Uuid>,
+    pub tenue_le: Option<DateTime<Utc>>,
+    pub interprete: Option<InterpreteBody>,
+}
+
+/// `POST /discipline/procedures/{id}/mesures` : mesure conservatoire pendant le délai de défense.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MesureBody {
+    pub fondement: String,
+    pub fin: NaiveDate,
+    pub motif: String,
+    pub mode: String,
+    pub portee: Option<String>,
+}
+
+/// `POST /discipline/mesures/{id}/lever`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeverMesureBody {
+    pub motif: String,
+    pub mode: String,
+}
+
+/// `POST /discipline/procedures/{id}/decision` : la décision du chef d'établissement.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DecisionBody {
+    pub categorie: String,
+    pub service: Option<String>,
+    pub duree_jours: Option<i16>,
+    pub debut: Option<NaiveDate>,
+    pub heures: Option<i16>,
+    pub sursis: String,
+    pub sursis_jours: Option<i16>,
+    pub revocable_jusqu_au: Option<NaiveDate>,
+    pub alternative_proposee: bool,
+    pub motivation: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SanctionPrononceeDto {
+    pub sanction: SanctionDto,
+    #[serde(default)]
+    pub alertes: Vec<AlerteDecisionDto>,
+}
+
+// ─── D3c : preuves de remise et demandes de saisine ───
+
+/// `POST /discipline/exemplaires/{id}/remise` : enregistrer le fait de remise (présentation, distribution, refus…).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemiseBody {
+    pub etat: String,
+    pub le: Option<DateTime<Utc>>,
+    pub numero_envoi: Option<String>,
+    pub preuve_document_id: Option<Uuid>,
+    pub temoin_user_id: Option<Uuid>,
+}
+
+/// Demande écrite de saisine du conseil de discipline (D511-30).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DemandeSaisineDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub demandeur_user_id: Uuid,
+    pub objet: String,
+    pub demandee_le: DateTime<Utc>,
+    pub reponse_due_le: NaiveDate,
+    pub reponse: Option<String>,
+    pub motivation: Option<String>,
+    pub repondue_le: Option<DateTime<Utc>>,
+    pub procedure_id: Option<Uuid>,
+}
+
+/// `POST /discipline/saisines/{id}/repondre` : saisir le conseil (procédure) ou refuser (motivation obligatoire).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReponseSaisineBody {
+    pub saisir: Option<Uuid>,
+    pub motivation: Option<String>,
+}
+
+// ─── Vue de la famille et de l'élève ───
+
+/// Pièce adressée à la famille ou à l'élève, avec « vos droits » (écrits par le serveur).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PieceFamilleDto {
+    pub exemplaire_id: Uuid,
+    pub nature: String,
+    pub titre: String,
+    pub contenu: String,
+    pub vos_droits: String,
+    pub emise_le: DateTime<Utc>,
+    pub mode: String,
+    pub etat: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SanctionFamilleDto {
+    pub categorie: String,
+    pub libelle: String,
+    pub duree_jours: Option<i16>,
+    pub debut: Option<NaiveDate>,
+    pub fin: Option<NaiveDate>,
+    pub sursis: String,
+    pub decision_le: NaiveDate,
+    pub recours_jusqu_au: Option<NaiveDate>,
+    pub efface_prevu_le: Option<NaiveDate>,
+}
+
+/// `GET /eleves/{id}/discipline/procedures-famille` : la procédure vue par l'élève et ses représentants.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProcedureFamilleDto {
+    pub id: Uuid,
+    pub numero: String,
+    pub etat: String,
+    pub qualite: String,
+    pub faits_reproches: Option<String>,
+    pub notification_effective_le: Option<DateTime<Utc>>,
+    pub fin_delai_defense: Option<NaiveDate>,
+    pub decision_possible_le: Option<NaiveDate>,
+    pub peut_deposer: bool,
+    #[serde(default)]
+    pub pieces: Vec<PieceFamilleDto>,
+    #[serde(default)]
+    pub mes_observations: Vec<DefenseDto>,
+    pub sanction: Option<SanctionFamilleDto>,
+}
+
+/// `POST /discipline/procedures/{id}/observations` : observations écrites ou demande de rendez-vous.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ObservationsBody {
+    pub nature: String,
+    pub texte: String,
+}

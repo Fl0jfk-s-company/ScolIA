@@ -169,6 +169,24 @@ public final class ApiClient: @unchecked Sendable {
         return try decoder(try await envoyer("POST", "/auth/passkey/login/finish", corps: corps, authentifie: false), brut: true)
     }
 
+    /// Aperçu d'une invitation d'agent (lien `/invitation-personnel?token=…`). Public : le jeton est la preuve ; toute
+    /// invitation non valide reçoit la même réponse 400, affichée telle quelle sans en déduire la cause.
+    public func consulterInvitationAgent(jeton: String) async throws -> InvitationAgentApercu {
+        let corps = try JSONSerialization.data(withJSONObject: ["token": jeton])
+        return try decoder(try await envoyer("POST", "/invitations/personnel/consulter", corps: corps, authentifie: false), brut: true)
+    }
+
+    /// Accepte l'invitation. Nouvelle identité : sans session. Identité existante : `authentifie: true` (session de ce
+    /// compte) et `confirmerRattachement`.
+    public func accepterInvitationAgent(jeton: String, _ a: InvitationAgentAcceptation, authentifie: Bool = false) async throws -> InvitationAgentAcceptee {
+        var corps: [String: Any] = ["token": jeton, "confirmer_rattachement": a.confirmerRattachement]
+        if let v = a.motDePasse { corps["mot_de_passe"] = v }
+        if let v = a.email { corps["email"] = v }
+        if let v = a.nomAffiche { corps["nom_affiche"] = v }
+        let data = try await envoyer("POST", "/invitations/personnel/accepter", corps: try JSONSerialization.data(withJSONObject: corps), authentifie: authentifie)
+        return try decoder(data, brut: true)
+    }
+
     public func passkeyRegisterStart() async throws -> PasskeyChallenge {
         try decoder(try await envoyer("POST", "/auth/passkey/register/start", corps: Data("{}".utf8)), brut: true)
     }
