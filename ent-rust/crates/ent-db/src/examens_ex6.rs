@@ -116,7 +116,7 @@ fn erreur_garde(e: sqlx::Error) -> EntDbError {
 
 impl PgEnt {
     /// La gestion, ou une personne affectée à la salle (surveillance ou responsable) : sinon `Forbidden`.
-    async fn exa_salle_ou_gestion(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, salle: Uuid) -> Result<(), EntDbError> {
+    pub(crate) async fn exa_salle_ou_gestion(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, salle: Uuid) -> Result<(), EntDbError> {
         match self.exa_gestion(etab, acteur, role).await {
             Ok(()) => return Ok(()),
             Err(EntDbError::Forbidden) => {}

@@ -1,0 +1,828 @@
+//! Logique d'écran des achats (socle 48, CG-W1 et CG-W2), sans Leptos ni réseau : libellés, phrases lisibles sans la couleur,
+//! contrôle de saisie avant envoi. Aucune règle métier : droits, séparation des tâches, seuils et disponible sont ceux du serveur.
+
+use chrono::NaiveDate;
+use ent_types::comptabilite_achats::*;
+use ent_web_ui::TonEtat;
+use uuid::Uuid;
+
+use crate::modules::finances::modele::{centimes_depuis_saisie, euros};
+
+pub fn libelle_etat_fournisseur(etat: &str) -> &'static str {
+    match etat {
+        "actif" => "actif",
+        "bloque" => "bloqué",
+        "archive" => "archivé",
+        "fusionne" => "fusionné",
+        _ => "état inconnu",
+    }
+}
+
+pub fn ton_fournisseur(etat: &str) -> TonEtat {
+    match etat {
+        "actif" => TonEtat::Ok,
+        "bloque" => TonEtat::Mal,
+        _ => TonEtat::Neutre,
+    }
+}
+
+pub fn libelle_etat_iban(etat: &str) -> &'static str {
+    match etat {
+        "en_attente" => "en attente de décision",
+        "valide" => "validé",
+        "refuse" => "refusé",
+        "remplace" => "remplacé",
+        _ => "état inconnu",
+    }
+}
+
+pub fn libelle_type_attestation(t: &str) -> &'static str {
+    match t {
+        "urssaf" => "attestation de vigilance URSSAF",
+        "fiscale" => "attestation fiscale",
+        "kbis" => "extrait Kbis",
+        "assurance" => "assurance",
+        "autre" => "autre attestation",
+        _ => "attestation",
+    }
+}
+
+pub fn libelle_critere_doublon(c: &str) -> &'static str {
+    match c {
+        "siren" => "même SIREN",
+        "nom" => "nom proche",
+        "iban" => "même IBAN",
+        _ => "ressemblance",
+    }
+}
+
+/// « F000012 — Papeterie Martin (actif, IBAN FR•• •••• 0189, carence jusqu'au 12/01/2027) ».
+pub fn phrase_fournisseur(f: &FournisseurDto) -> String {
+    let mut s = format!(
+        "{} — {} ({}",
+        f.numero,
+        f.raison_sociale,
+        libelle_etat_fournisseur(&f.etat)
+    );
+    match (&f.iban_valide_masque, f.iban_carence_fin) {
+        (Some(m), Some(fin)) => s.push_str(&format!(
+            ", IBAN {m}, aucun paiement avant le {}",
+            fin.format("%d/%m/%Y")
+        )),
+        (Some(m), None) => s.push_str(&format!(", IBAN {m}")),
+        (None, _) => s.push_str(", aucun IBAN validé"),
+    }
+    if f.iban_en_attente {
+        s.push_str(", un IBAN attend sa décision");
+    }
+    if let Some(m) = f.bloque_motif.as_deref() {
+        s.push_str(&format!(", motif du blocage : {m}"));
+    }
+    s.push(')');
+    s
+}
+
+/// Une attestation de vigilance : « attestation fiscale, échue le 01/12/2026 (expirée) ».
+pub fn phrase_vigilance(v: &VigilanceDto) -> String {
+    format!(
+        "{} : {}, échéance le {}{}",
+        v.fournisseur_numero,
+        libelle_type_attestation(&v.type_attestation),
+        v.echeance.format("%d/%m/%Y"),
+        if v.expiree { " (expirée)" } else { "" }
+    )
+}
+
+pub fn phrase_banque(b: &BanqueFournisseurDto) -> String {
+    let mut s = format!("{} : {}", b.iban_masque, libelle_etat_iban(&b.etat));
+    if b.contre_appel_le.is_some() {
+        s.push_str(", contre-appel consigné");
+    } else if b.etat == "en_attente" {
+        s.push_str(", contre-appel à faire");
+    }
+    if let Some(fin) = b.carence_fin {
+        s.push_str(&format!(", carence jusqu'au {}", fin.format("%d/%m/%Y")));
+    }
+    if let Some(m) = b.motif_decision.as_deref() {
+        s.push_str(&format!(", motif : {m}"));
+    }
+    s
+}
+
+fn nettoye(s: &str) -> Option<String> {
+    let t = s.trim();
+    (!t.is_empty()).then(|| t.to_string())
+}
+
+/// Saisie d'un fournisseur ; les contrôles de forme (SIREN, TVA) restent au serveur, l'écran ne vérifie que l'évident.
+pub fn composer_fournisseur(
+    raison: &str,
+    siren: &str,
+    courriel: &str,
+    telephone: &str,
+    delai: &str,
+    fin_de_mois: bool,
+    ignorer_doublon: bool,
+) -> Result<CreerFournisseurBody, String> {
+    let raison = raison.trim();
+    if raison.is_empty() || raison.chars().count() > 120 {
+        return Err("Raison sociale : 1 à 120 caractères.".into());
+    }
+    let siren = siren
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect::<String>();
+    if !siren.is_empty() && !(siren.len() == 9 && siren.bytes().all(|b| b.is_ascii_digit())) {
+        return Err("SIREN : neuf chiffres.".into());
+    }
+    let c = courriel.trim();
+    if !c.is_empty() && !c.contains('@') {
+        return Err("Courriel : adresse invalide.".into());
+    }
+    let delai_reglement_jours = if delai.trim().is_empty() {
+        None
+    } else {
+        let d: i32 = delai
+            .trim()
+            .parse()
+            .map_err(|_| "Délai de règlement : un nombre de jours.".to_string())?;
+        if !(0..=365).contains(&d) {
+            return Err("Délai de règlement : de 0 à 365 jours.".into());
+        }
+        Some(d)
+    };
+    Ok(CreerFournisseurBody {
+        raison_sociale: raison.to_string(),
+        siren: nettoye(&siren),
+        courriel: nettoye(c),
+        telephone: nettoye(telephone),
+        delai_reglement_jours,
+        fin_de_mois,
+        ignorer_doublon,
+        ..Default::default()
+    })
+}
+
+pub fn composer_iban(iban: &str, titulaire: &str) -> Result<ProposerIbanBody, String> {
+    let i: String = iban.chars().filter(|c| !c.is_whitespace()).collect();
+    if i.len() < 14 || i.len() > 34 || !i.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err("IBAN : 14 à 34 caractères, lettres et chiffres.".into());
+    }
+    let t = titulaire.trim();
+    if t.is_empty() || t.chars().count() > 120 {
+        return Err("Titulaire du compte : 1 à 120 caractères.".into());
+    }
+    Ok(ProposerIbanBody {
+        iban: i.to_ascii_uppercase(),
+        bic: None,
+        titulaire: t.to_string(),
+        rib_reference: None,
+    })
+}
+
+pub fn composer_contre_appel(numero: &str, note: &str) -> Result<ContreAppelBody, String> {
+    let n = numero.trim();
+    if n.len() < 6 {
+        return Err("Numéro appelé : celui d'un contact enregistré avant la proposition.".into());
+    }
+    let note = note.trim();
+    if note.is_empty() {
+        return Err(
+            "Note du contre-appel : dites avec qui vous avez parlé et ce qui a été confirmé."
+                .into(),
+        );
+    }
+    Ok(ContreAppelBody {
+        numero: n.to_string(),
+        note: note.to_string(),
+    })
+}
+
+pub fn composer_vigilance(
+    type_attestation: &str,
+    emise: &str,
+    echeance: &str,
+    reference: &str,
+) -> Result<SaisirVigilanceBody, String> {
+    let emise_le = NaiveDate::parse_from_str(emise.trim(), "%Y-%m-%d")
+        .map_err(|_| "Date d'émission obligatoire.".to_string())?;
+    let echeance = NaiveDate::parse_from_str(echeance.trim(), "%Y-%m-%d")
+        .map_err(|_| "Date d'échéance obligatoire.".to_string())?;
+    if echeance < emise_le {
+        return Err("L'échéance ne peut pas précéder l'émission.".into());
+    }
+    Ok(SaisirVigilanceBody {
+        type_attestation: type_attestation.to_string(),
+        emise_le,
+        echeance,
+        reference: nettoye(reference),
+    })
+}
+
+/// Un motif obligatoire (blocage, refus, renvoi, annulation).
+pub fn motif_obligatoire(m: &str) -> Result<String, String> {
+    let m = m.trim();
+    if m.is_empty() {
+        return Err("Le motif est obligatoire.".into());
+    }
+    if m.chars().count() > 300 {
+        return Err("Motif : 300 caractères au plus.".into());
+    }
+    Ok(m.to_string())
+}
+
+// ───────────────────────── Demandes ─────────────────────────
+
+pub fn libelle_etat_demande(etat: &str) -> &'static str {
+    match etat {
+        "brouillon" => "brouillon",
+        "soumise" => "soumise, à valider",
+        "a_completer" => "à compléter",
+        "validee" => "validée",
+        "refusee" => "refusée",
+        "commandee" => "commandée",
+        "close" => "close",
+        "annulee" => "annulée",
+        _ => "état inconnu",
+    }
+}
+
+pub fn ton_demande(etat: &str) -> TonEtat {
+    match etat {
+        "validee" | "commandee" | "close" => TonEtat::Ok,
+        "soumise" | "a_completer" => TonEtat::Avertissement,
+        "refusee" => TonEtat::Mal,
+        _ => TonEtat::Neutre,
+    }
+}
+
+fn libelle_niveau(n: &str) -> &'static str {
+    match n {
+        "direction" => "la direction",
+        _ => "le responsable d'enveloppe",
+    }
+}
+
+/// « A-2026-014 — Rames de papier : 120,00 € TTC, soumise, à valider (attendue : le responsable d'enveloppe) ».
+pub fn phrase_demande(d: &DemandeDto) -> String {
+    let mut s = format!(
+        "{} — {} : {} TTC, {}",
+        d.numero,
+        d.objet,
+        euros(d.total_ttc_centimes),
+        libelle_etat_demande(&d.etat)
+    );
+    if d.etat == "soumise" {
+        if let Some(e) = d.etape_attendue.as_deref() {
+            s.push_str(&format!(" (attendue : {})", libelle_niveau(e)));
+        }
+    }
+    if d.depassement {
+        s.push_str(", dépasse le disponible");
+    }
+    if let Some(m) = d
+        .motif_decision
+        .as_deref()
+        .filter(|_| matches!(d.etat.as_str(), "refusee" | "a_completer"))
+    {
+        s.push_str(&format!(", motif : {m}"));
+    }
+    s
+}
+
+/// Une ligne de disponible : « 606300 Fournitures : voté 1 000,00 €, réalisé 400,00 €, réservé 100,00 €, disponible après 380,00 € ».
+pub fn phrase_disponible(d: &DisponibleCompteDto) -> String {
+    if !d.budgete {
+        return format!(
+            "{} {} : hors budget, aucun contrôle de disponible.",
+            d.compte_numero, d.compte_libelle
+        );
+    }
+    format!(
+        "{} {} : voté {}, réalisé {}, réservé {}, disponible après cette demande {}{}",
+        d.compte_numero,
+        d.compte_libelle,
+        euros(d.vote_centimes),
+        euros(d.realise_centimes),
+        euros(d.reserve_centimes),
+        euros(d.disponible_apres_centimes),
+        if d.disponible_apres_centimes < 0 {
+            " (dépassement)"
+        } else {
+            ""
+        }
+    )
+}
+
+/// Les alertes du contrôle d'une demande, en phrases (jamais seulement une couleur).
+pub fn alertes_controle(c: &ControleDemandeDto) -> Vec<String> {
+    let mut v = Vec::new();
+    if c.depassement {
+        v.push(
+            "Le disponible de l'enveloppe est dépassé : la validation doit être motivée."
+                .to_string(),
+        );
+    }
+    if let Some(n) = c.doublon_probable.as_deref() {
+        v.push(format!(
+            "Doublon probable : la demande {n} lui ressemble (même objet, même montant, 30 jours)."
+        ));
+    }
+    if c.devis_requis && c.devis_fournis < 2 {
+        v.push(format!(
+            "Au-delà de {}, deux devis sont attendus ({} fourni{}). Sans eux, la soumission demande une dérogation motivée.",
+            euros(c.seuil_devis_centimes),
+            c.devis_fournis,
+            if c.devis_fournis > 1 { "s" } else { "" }
+        ));
+    }
+    if c.niveau_requis == "direction" {
+        v.push(format!(
+            "Au-delà de {}, la direction doit aussi valider.",
+            euros(c.seuil_direction_centimes)
+        ));
+    }
+    v
+}
+
+/// Ligne de demande saisie : désignation, quantité, prix unitaire HT en euros, taux de TVA en %, compte facultatif.
+pub fn composer_ligne_demande(
+    designation: &str,
+    quantite: &str,
+    pu_ht: &str,
+    tva_pct: &str,
+    compte: &str,
+) -> Result<LigneDemandeBody, String> {
+    let d = designation.trim();
+    if d.is_empty() || d.chars().count() > 200 {
+        return Err("Désignation : 1 à 200 caractères.".into());
+    }
+    let q: i32 = quantite
+        .trim()
+        .parse()
+        .map_err(|_| "Quantité : un nombre entier.".to_string())?;
+    if !(1..=100_000).contains(&q) {
+        return Err("Quantité : de 1 à 100 000.".into());
+    }
+    let pu = centimes_depuis_saisie(pu_ht).map_err(|e| format!("Prix unitaire HT : {e}"))?;
+    let tva_bp = if tva_pct.trim().is_empty() {
+        None
+    } else {
+        let t = tva_pct.trim().replace(',', ".");
+        let pct: f64 = t
+            .parse()
+            .map_err(|_| "TVA : un taux en pourcentage.".to_string())?;
+        if !(0.0..=30.0).contains(&pct) {
+            return Err("TVA : entre 0 et 30 %.".into());
+        }
+        Some((pct * 100.0).round() as i32)
+    };
+    let c = compte.trim();
+    if !c.is_empty() && !(c.starts_with('6') || c.starts_with('2')) {
+        return Err("Compte d'imputation : une charge (6…) ou une immobilisation (2…).".into());
+    }
+    Ok(LigneDemandeBody {
+        designation: Some(d.to_string()),
+        quantite: q,
+        pu_ht_centimes: Some(pu),
+        tva_bp,
+        compte_numero: nettoye(c),
+        ..Default::default()
+    })
+}
+
+pub fn composer_demande(
+    objet: &str,
+    fournisseur: Option<Uuid>,
+    suggere: &str,
+    date_souhaitee: &str,
+    lieu: &str,
+    justification: &str,
+    lignes: Vec<LigneDemandeBody>,
+) -> Result<CreerDemandeBody, String> {
+    let o = objet.trim();
+    if o.is_empty() || o.chars().count() > 200 {
+        return Err("Objet : 1 à 200 caractères.".into());
+    }
+    if lignes.is_empty() {
+        return Err("Ajoutez au moins une ligne à la demande.".into());
+    }
+    let date = if date_souhaitee.trim().is_empty() {
+        None
+    } else {
+        Some(
+            NaiveDate::parse_from_str(date_souhaitee.trim(), "%Y-%m-%d")
+                .map_err(|_| "Date souhaitée invalide.".to_string())?,
+        )
+    };
+    Ok(CreerDemandeBody {
+        objet: o.to_string(),
+        fournisseur_id: fournisseur,
+        fournisseur_suggere: nettoye(suggere),
+        date_souhaitee: date,
+        lieu_livraison: nettoye(lieu),
+        justification: nettoye(justification),
+        lignes,
+    })
+}
+
+pub fn composer_devis(
+    libelle: &str,
+    montant: &str,
+    retenu: bool,
+) -> Result<AjouterDevisBody, String> {
+    let l = libelle.trim();
+    if l.is_empty() || l.chars().count() > 120 {
+        return Err(
+            "Devis : un libellé de 1 à 120 caractères (par exemple le nom du fournisseur).".into(),
+        );
+    }
+    Ok(AjouterDevisBody {
+        libelle: l.to_string(),
+        montant_ttc_centimes: centimes_depuis_saisie(montant)
+            .map_err(|e| format!("Montant TTC : {e}"))?,
+        piece_reference: None,
+        retenu,
+    })
+}
+
+/// Qui peut encore agir sur la demande, d'après son seul état (le serveur reste juge).
+pub fn actions_demande(d: &DemandeDto) -> &'static [&'static str] {
+    match d.etat.as_str() {
+        "brouillon" | "a_completer" => &["soumettre", "annuler"],
+        "soumise" => &["valider", "refuser", "renvoyer", "annuler"],
+        "validee" => &["annuler"],
+        _ => &[],
+    }
+}
+
+pub fn libelle_action_demande(a: &str) -> &'static str {
+    match a {
+        "soumettre" => "Soumettre",
+        "valider" => "Valider",
+        "refuser" => "Refuser",
+        "renvoyer" => "Renvoyer au demandeur",
+        "annuler" => "Annuler",
+        _ => "Action",
+    }
+}
+
+/// Une décision autre que « valider » (et « soumettre ») exige un motif.
+pub fn motif_requis(action: &str, depassement: bool) -> bool {
+    matches!(action, "refuser" | "renvoyer" | "annuler") || (action == "valider" && depassement)
+}
+
+// ───────────────────────── Commandes et réceptions ─────────────────────────
+
+pub fn libelle_etat_commande(etat: &str) -> &'static str {
+    match etat {
+        "emise" => "émise",
+        "partielle" => "reçue en partie",
+        "recue" => "reçue",
+        "close" => "close",
+        "annulee" => "annulée",
+        _ => "état inconnu",
+    }
+}
+
+pub fn ton_commande(etat: &str) -> TonEtat {
+    match etat {
+        "recue" | "close" => TonEtat::Ok,
+        "partielle" => TonEtat::Avertissement,
+        "annulee" => TonEtat::Mal,
+        _ => TonEtat::Neutre,
+    }
+}
+
+/// « CMD-2026-00012 — Papeterie Martin, rames de papier : 120,00 € TTC, reçue en partie (livraison prévue le 05/01/2027) ».
+pub fn phrase_commande(c: &CommandeDto) -> String {
+    let mut s = format!(
+        "{} — {}, {} : {} TTC, {}",
+        c.numero,
+        c.fournisseur_nom,
+        c.objet,
+        euros(c.total_ttc_centimes),
+        libelle_etat_commande(&c.etat)
+    );
+    if let Some(d) = c.date_livraison_prevue {
+        s.push_str(&format!(" (livraison prévue le {})", d.format("%d/%m/%Y")));
+    }
+    if c.depassement {
+        s.push_str(", a dépassé le disponible");
+    }
+    if let Some(m) = c.motif_sans_demande.as_deref() {
+        s.push_str(&format!(", commande sans demande : {m}"));
+    }
+    s
+}
+
+pub fn phrase_reliquat(r: &ReliquatDto) -> String {
+    let mut s = format!(
+        "{} ({}) : {} × {} à recevoir",
+        r.commande_numero, r.fournisseur_numero, r.reste_a_recevoir, r.designation
+    );
+    if let Some(d) = r.date_livraison_prevue {
+        s.push_str(&format!(", prévu le {}", d.format("%d/%m/%Y")));
+    }
+    if r.en_retard {
+        s.push_str(", en retard");
+    }
+    if r.relance_proposee {
+        s.push_str(" — une relance au fournisseur est proposée");
+    }
+    s
+}
+
+pub fn libelle_ecart(n: &str) -> &'static str {
+    match n {
+        "manquant" => "manquant",
+        "abime" => "abîmé",
+        "non_conforme" => "non conforme",
+        _ => "écart",
+    }
+}
+
+pub fn phrase_ligne_commande(l: &LigneCommandeDto) -> String {
+    let mut s = format!(
+        "{} : {} commandé{}, {} conforme{}",
+        l.designation,
+        l.quantite,
+        if l.quantite > 1 { "s" } else { "" },
+        l.quantite_conforme,
+        if l.quantite_conforme > 1 { "s" } else { "" }
+    );
+    if l.quantite_ecart > 0 {
+        s.push_str(&format!(", {} en écart", l.quantite_ecart));
+    }
+    if l.reste_a_recevoir > 0 {
+        s.push_str(&format!(", reste {} à recevoir", l.reste_a_recevoir));
+    }
+    s
+}
+
+/// Saisie d'une réception : une ligne par ligne de commande, avec la quantité conforme et l'écart éventuel.
+#[derive(Clone, Debug)]
+pub struct SaisieReception {
+    pub ligne: Uuid,
+    pub conforme: String,
+    pub ecart: String,
+    pub nature: String,
+}
+
+pub fn composer_reception(
+    date: &str,
+    bon_livraison: &str,
+    commentaire: &str,
+    saisies: &[SaisieReception],
+) -> Result<EnregistrerReceptionBody, String> {
+    let date_reception = NaiveDate::parse_from_str(date.trim(), "%Y-%m-%d")
+        .map_err(|_| "Date de réception obligatoire.".to_string())?;
+    let mut lignes = Vec::new();
+    for s in saisies {
+        let conforme: i32 = if s.conforme.trim().is_empty() {
+            0
+        } else {
+            s.conforme
+                .trim()
+                .parse()
+                .map_err(|_| "Quantités : des nombres entiers.".to_string())?
+        };
+        let ecart: i32 = if s.ecart.trim().is_empty() {
+            0
+        } else {
+            s.ecart
+                .trim()
+                .parse()
+                .map_err(|_| "Quantités : des nombres entiers.".to_string())?
+        };
+        if conforme < 0 || ecart < 0 {
+            return Err("Les quantités ne peuvent pas être négatives.".into());
+        }
+        if conforme == 0 && ecart == 0 {
+            continue;
+        }
+        if ecart > 0 && s.nature.is_empty() {
+            return Err("Un écart demande sa nature : manquant, abîmé ou non conforme.".into());
+        }
+        lignes.push(ReceptionLigneBody {
+            commande_ligne_id: s.ligne,
+            quantite_conforme: conforme,
+            quantite_ecart: ecart,
+            ecart_nature: (ecart > 0).then(|| s.nature.clone()),
+            commentaire: None,
+        });
+    }
+    if lignes.is_empty() {
+        return Err("Saisissez au moins une quantité reçue.".into());
+    }
+    Ok(EnregistrerReceptionBody {
+        nature: None,
+        date_reception,
+        bon_livraison_reference: nettoye(bon_livraison),
+        commentaire: nettoye(commentaire),
+        lignes,
+    })
+}
+
+pub fn phrase_resultat_reception(r: &ReceptionResultatDto) -> String {
+    let mut s = format!(
+        "Réception {} enregistrée : commande {}.",
+        r.reception.numero,
+        libelle_etat_commande(&r.commande_etat)
+    );
+    for a in &r.alertes {
+        s.push(' ');
+        s.push_str(match a.as_str() {
+            "surlivraison" => "Alerte : plus que commandé.",
+            _ => "Alerte levée.",
+        });
+    }
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fournisseur(etat: &str) -> FournisseurDto {
+        FournisseurDto {
+            id: Uuid::nil(),
+            numero: "F000012".into(),
+            raison_sociale: "Papeterie Martin".into(),
+            siren: None,
+            siret: None,
+            tva_intracom: None,
+            adresse: None,
+            code_postal: None,
+            ville: None,
+            pays: "FR".into(),
+            courriel: None,
+            telephone: None,
+            delai_reglement_jours: 30,
+            fin_de_mois: false,
+            categorie_id: None,
+            categorie_code: None,
+            etat: etat.into(),
+            bloque_motif: None,
+            fusionne_dans_id: None,
+            iban_valide_masque: Some("FR•• •••• 0189".into()),
+            iban_carence_fin: NaiveDate::from_ymd_opt(2027, 1, 12),
+            iban_en_attente: true,
+        }
+    }
+
+    #[test]
+    fn la_fiche_dit_la_carence_et_l_iban_en_attente_en_mots() {
+        let p = phrase_fournisseur(&fournisseur("actif"));
+        assert!(p.contains("F000012"));
+        assert!(p.contains("aucun paiement avant le 12/01/2027"));
+        assert!(p.contains("attend sa décision"));
+        assert!(!p.contains("FR76"));
+    }
+
+    #[test]
+    fn un_fournisseur_bloque_est_en_danger() {
+        assert_eq!(ton_fournisseur("bloque"), TonEtat::Mal);
+        assert_eq!(libelle_etat_fournisseur("fusionne"), "fusionné");
+    }
+
+    #[test]
+    fn la_saisie_fournisseur_refuse_siren_et_courriel_evidents() {
+        assert!(composer_fournisseur("", "", "", "", "", false, false).is_err());
+        assert!(composer_fournisseur("A", "12345", "", "", "", false, false).is_err());
+        assert!(composer_fournisseur("A", "", "sans-arobase", "", "", false, false).is_err());
+        assert!(composer_fournisseur("A", "", "", "", "400", false, false).is_err());
+        let ok = composer_fournisseur(" A ", "123 456 789", "", "", "45", true, false).unwrap();
+        assert_eq!(ok.raison_sociale, "A");
+        assert_eq!(ok.siren.as_deref(), Some("123456789"));
+        assert_eq!(ok.delai_reglement_jours, Some(45));
+        assert!(ok.fin_de_mois);
+    }
+
+    #[test]
+    fn l_iban_est_normalise_avant_envoi() {
+        let b = composer_iban("fr76 3000 6000 0112 3456 7890 189", "OGEC").unwrap();
+        assert_eq!(b.iban, "FR7630006000011234567890189");
+        assert!(composer_iban("FR76", "OGEC").is_err());
+        assert!(composer_iban("FR7630006000011234567890189", " ").is_err());
+    }
+
+    #[test]
+    fn le_contre_appel_demande_un_numero_et_une_note() {
+        assert!(composer_contre_appel("01", "ok").is_err());
+        assert!(composer_contre_appel("0102030405", "").is_err());
+        assert!(composer_contre_appel(
+            "0102030405",
+            "IBAN confirmé par la comptable du fournisseur"
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn la_vigilance_refuse_une_echeance_avant_l_emission() {
+        assert!(composer_vigilance("urssaf", "2026-12-01", "2026-06-01", "").is_err());
+        assert!(composer_vigilance("urssaf", "2026-06-01", "2026-12-01", "").is_ok());
+    }
+
+    #[test]
+    fn la_ligne_de_demande_convertit_euros_et_tva() {
+        let l = composer_ligne_demande("Rames A4", "10", "4,50", "20", "").unwrap();
+        assert_eq!(l.pu_ht_centimes, Some(450));
+        assert_eq!(l.tva_bp, Some(2000));
+        assert_eq!(l.quantite, 10);
+        assert!(composer_ligne_demande("Rames", "0", "1", "", "").is_err());
+        assert!(composer_ligne_demande("Rames", "1", "x", "", "").is_err());
+        assert!(composer_ligne_demande("Rames", "1", "1", "55", "").is_err());
+        assert!(composer_ligne_demande("Rames", "1", "1", "", "512000").is_err());
+    }
+
+    #[test]
+    fn une_demande_sans_ligne_est_refusee() {
+        assert!(composer_demande("Papier", None, "", "", "", "", vec![]).is_err());
+        let l = composer_ligne_demande("Rames", "1", "1", "", "").unwrap();
+        assert!(
+            composer_demande("Papier", None, "", "2026-13-40", "", "", vec![l.clone()]).is_err()
+        );
+        assert!(composer_demande("Papier", None, "", "2027-01-05", "", "", vec![l]).is_ok());
+    }
+
+    #[test]
+    fn les_motifs_sont_exiges_comme_au_serveur() {
+        assert!(motif_requis("refuser", false));
+        assert!(motif_requis("renvoyer", false));
+        assert!(motif_requis("annuler", false));
+        assert!(!motif_requis("valider", false));
+        assert!(motif_requis("valider", true));
+        assert!(!motif_requis("soumettre", false));
+        assert!(motif_obligatoire("  ").is_err());
+    }
+
+    #[test]
+    fn les_alertes_de_controle_sont_des_phrases() {
+        let c = ControleDemandeDto {
+            disponibles: vec![],
+            depassement: true,
+            doublon_probable: Some("A-2026-003".into()),
+            devis_requis: true,
+            devis_fournis: 1,
+            seuil_devis_centimes: 150_000,
+            seuil_direction_centimes: 500_000,
+            niveau_requis: "direction".into(),
+        };
+        let a = alertes_controle(&c);
+        assert_eq!(a.len(), 4);
+        assert!(a[1].contains("A-2026-003"));
+        assert!(a[2].contains("deux devis"));
+        assert!(a[3].contains("direction"));
+    }
+
+    #[test]
+    fn le_disponible_negatif_se_dit_dans_la_phrase() {
+        let d = DisponibleCompteDto {
+            compte_numero: "606300".into(),
+            compte_libelle: "Fournitures".into(),
+            budgete: true,
+            vote_centimes: 100_000,
+            realise_centimes: 90_000,
+            reserve_centimes: 5_000,
+            demande_centimes: 10_000,
+            disponible_apres_centimes: -5_000,
+        };
+        assert!(phrase_disponible(&d).contains("(dépassement)"));
+        let hors = DisponibleCompteDto {
+            budgete: false,
+            ..d
+        };
+        assert!(phrase_disponible(&hors).contains("hors budget"));
+    }
+
+    #[test]
+    fn la_reception_ignore_les_lignes_vides_et_exige_la_nature_d_un_ecart() {
+        let l = Uuid::nil();
+        let vide = SaisieReception {
+            ligne: l,
+            conforme: "".into(),
+            ecart: "".into(),
+            nature: "".into(),
+        };
+        assert!(composer_reception("2027-01-05", "", "", std::slice::from_ref(&vide)).is_err());
+        let sans_nature = SaisieReception {
+            ligne: l,
+            conforme: "3".into(),
+            ecart: "1".into(),
+            nature: "".into(),
+        };
+        assert!(composer_reception("2027-01-05", "", "", &[sans_nature]).is_err());
+        let bon = SaisieReception {
+            ligne: l,
+            conforme: "3".into(),
+            ecart: "1".into(),
+            nature: "abime".into(),
+        };
+        let b = composer_reception("2027-01-05", " BL-1 ", "", &[vide, bon]).unwrap();
+        assert_eq!(b.lignes.len(), 1);
+        assert_eq!(b.lignes[0].ecart_nature.as_deref(), Some("abime"));
+        assert_eq!(b.bon_livraison_reference.as_deref(), Some("BL-1"));
+        assert!(composer_reception("pas une date", "", "", &[]).is_err());
+    }
+}

@@ -459,6 +459,12 @@ pub mod types {
     pub const INTERNAT_INSTALLATION_ANNULEE: &str = "internat.installation_annulee";
     /// Année de l'internat close : date de fin posée, compteurs.
     pub const INTERNAT_ANNEE_CLOSE: &str = "internat.annee_close";
+    // Socle 41, lot I7a : bilan de la semaine. Identifiants, dates et compteurs ; jamais de texte.
+    /// Bilan hebdomadaire publié aux titulaires par une personne (INT-204) : semaine, nombre de lignes.
+    pub const INTERNAT_BILAN_HEBDOMADAIRE: &str = "internat.bilan_hebdomadaire";
+    // Socle 41, lot I9a : nuits du mois transmises au 24. Identifiants, mois et compteurs ; jamais de montant ni de cause.
+    /// Nuits du mois calculées pour la facturation : mois, élèves, versions ajoutées.
+    pub const INTERNAT_NUITS_MOIS: &str = "internat.nuits_mois";
     pub const DISPENSE_VS: &str = "vs.dispense";
     pub const DISPENSE_VS_CLOTURE: &str = "vs.dispense_cloture";
     pub const JOURNAL_ENTREE: &str = "journal.entree";
@@ -563,6 +569,16 @@ pub mod types {
     pub const REFERENTIEL_CLASSE_ARCHIVEE: &str = "referentiel.classe_archivee";
     pub const REFERENTIEL_GROUPE_FERME: &str = "referentiel.groupe_ferme";
     pub const PERSONNE_COORDONNEES_MODIFIEES: &str = "personne.coordonnees_modifiees";
+    /// Socle 4, lot A3a : foyers et résidence. Charges utiles sans adresse ni nom (identifiants et codes seulement).
+    pub const FOYER_CREE: &str = "foyer.cree";
+    pub const FOYER_MEMBRES_MODIFIES: &str = "foyer.membres_modifies";
+    pub const FOYER_ADRESSE_CHANGEE: &str = "foyer.adresse_changee";
+    pub const FOYER_ADRESSE_CORRIGEE: &str = "foyer.adresse_corrigee";
+    pub const ELEVE_RESIDENCE_CHANGEE: &str = "eleve.residence_changee";
+    pub const ELEVE_RESIDENCE_EXCEPTION: &str = "eleve.residence_exception";
+    /// Socle 4, lot A4a : qualité d'un lien et fin d'un lien (qualités et codes seulement, jamais de motif).
+    pub const LIEN_QUALITE_CHANGEE: &str = "lien.qualite_changee";
+    pub const LIEN_CLOS: &str = "lien.clos";
     pub const PERSONNE_COMPTE_RATTACHE: &str = "personne.compte_rattache";
     pub const PERSONNE_FUSIONNEE: &str = "personne.fusionnee";
     pub const PERSONNE_DEFUSIONNEE: &str = "personne.defusionnee";
@@ -788,6 +804,10 @@ pub enum AggregateKind {
     AgendaEvenement,
     /// Réservation de lieu (socle 19, lot AG3). Charge utile : identifiants seulement.
     AgendaReservation,
+    /// Rendez-vous individuel (socle 19, lot AG4). Charge utile : identifiants seulement.
+    AgendaRdv,
+    /// Campagne de rendez-vous (socle 19, lot AG5). Charge utile : identifiants seulement.
+    AgendaCampagne,
     /// Stages : paramètres, périodes, sites, contacts (socle 39, lot ST1). Les stages eux-mêmes
     /// et les organismes gardent `ConventionStage` et `Entreprise`.
     Stage,

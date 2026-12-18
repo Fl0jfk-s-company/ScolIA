@@ -50,6 +50,8 @@ import fr.scolia.mobile.app.ui.dateFr
 import fr.scolia.mobile.app.ui.note
 import fr.scolia.mobile.core.Absence
 import fr.scolia.mobile.core.Appel
+import fr.scolia.mobile.core.AppelHorsLigne
+import fr.scolia.mobile.core.envoyerLotAppel
 import fr.scolia.mobile.core.Chemins
 import fr.scolia.mobile.core.EdtCreneau
 import fr.scolia.mobile.core.EnfantFamille
@@ -80,8 +82,8 @@ fun EcranModule(module: Module, modele: AppModele, c: EtatConnexion.Connecte, ou
 /** Écrans des modules d'origine. Les nouveaux modules déclarent le leur dans leur propre fichier. */
 val ecransHistoriques: List<EcranDeclare> = listOf(
     EcranDeclare(Module.ACCUEIL) { m, c, ouvrir -> Accueil(m, c, ouvrir) },
-    EcranDeclare(Module.APPEL) { m, _, _ -> EcranAppel(m) },
-    EcranDeclare(Module.VIE_SCOLAIRE) { m, _, _ -> EcranVieScolaire(m) },
+    EcranDeclare(Module.APPEL) { m, c, _ -> EcranAppel(m, c.espace.observe) },
+    EcranDeclare(Module.VIE_SCOLAIRE) { m, c, _ -> EcranVieScolaireJour(m, c.me.userId) },
     EcranDeclare(Module.ABSENCES) { m, _, _ -> EcranAbsences(m) },
     EcranDeclare(Module.NOTES) { m, c, _ -> EcranNotes(m, c) },
     EcranDeclare(Module.AGENDA) { m, c, _ -> EcranAgenda(m, c) },
@@ -146,12 +148,35 @@ private fun Annonces(modele: AppModele, cle: String, charger: suspend () -> List
 // ---------- Appel (professeur) ----------
 
 @Composable
-private fun EcranAppel(modele: AppModele) {
+private fun EcranAppel(modele: AppModele, observe: Boolean) {
     val client = modele.client!!
     var appel by remember { mutableStateOf<Appel?>(null) }
     var erreur by remember { mutableStateOf<String?>(null) }
     var confirmer by remember { mutableStateOf(false) }
+    // AS10 : nombre de gestes gardés sur le téléphone (journal chiffré), et dernier bilan d'envoi.
+    var enAttente by remember { mutableStateOf(modele.journalAppel.nbEnAttente()) }
+    var bilan by remember { mutableStateOf<String?>(null) }
     val portee = rememberCoroutineScope()
+    fun noterLocalement(appelId: String, eleveId: String, etat: EtatAppel) {
+        modele.journalAppel.noter(appelId, eleveId, etat.code, null)
+        modele.enregistrerJournalAppel()
+        enAttente = modele.journalAppel.nbEnAttente()
+        appel = appel?.let { cur -> cur.copy(lignes = cur.lignes.map { if (it.eleveId == eleveId) it.copy(etat = etat.code) else it }) }
+    }
+    /** Envoie le lot ; sans réseau, les gestes restent au téléphone (rejeu sans doublon côté serveur). */
+    suspend fun envoyerLot(appelId: String, valider: Boolean) {
+        val corps = modele.journalAppel.corps(appelId, valider = valider) ?: return
+        try {
+            val r = modele.client!!.envoyerLotAppel(appelId, corps)
+            bilan = AppelHorsLigne.libelleBilan(modele.journalAppel.appliquerReponse(appelId, r))
+            if (r.valide) appel = appel?.copy(statut = "clos")
+        } catch (e: ErreurApi.HorsLigne) {
+            bilan = AppelHorsLigne.MESSAGE_COUPURE
+        } finally {
+            modele.enregistrerJournalAppel()
+            enAttente = modele.journalAppel.nbEnAttente()
+        }
+    }
     fun lancer(bloc: suspend () -> Unit) = portee.launch {
         erreur = null
         try {
@@ -191,6 +216,12 @@ private fun EcranAppel(modele: AppModele) {
     val retards = a.lignes.count { it.etat == "retard" }
     Text("${a.lignes.size} élèves · $absents absent(s) · $retards retard(s)" + if (a.estClos) " · appel clos" else "")
     MessageErreur(erreur)
+    val gestesAppel = modele.journalAppel.enAttente(a.id).size
+    if (gestesAppel > 0) {
+        Text(AppelHorsLigne.libelleEnAttente(gestesAppel), color = MaterialTheme.colorScheme.error)
+        OutlinedButton(onClick = { lancer { envoyerLot(a.id, valider = false) } }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Envoyer maintenant") }
+    }
+    bilan?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     // Boutons au-dessus de la liste : une LazyColumn occupe toute la hauteur restante.
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
         OutlinedButton(onClick = { appel = null }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Retour") }
@@ -201,15 +232,27 @@ private fun EcranAppel(modele: AppModele) {
             Column(Modifier.padding(vertical = 6.dp)) {
                 Text(l.eleveLabel ?: "Élève", style = MaterialTheme.typography.bodyLarge)
                 BoutonAmenagements(modele, l.eleveId, l.eleveLabel ?: "l'élève")
+                if (observe) BoutonObservation(modele, l.eleveId, l.eleveLabel ?: "l'élève")
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     EtatAppel.entries.forEachIndexed { i, e ->
                         SegmentedButton(
                             selected = l.etat == e.code,
                             onClick = {
-                                lancer {
-                                    modele.cles.executer("marquer:${a.id}:${l.eleveId}:${e.code}", famille = "marquer:${a.id}:${l.eleveId}:") { k -> client.marquer(a.id, l.eleveId, e, k) }
-                                    // Repartir de la valeur courante (deux marquages rapprochés).
-                                    appel = appel?.let { cur -> cur.copy(lignes = cur.lignes.map { if (it.eleveId == l.eleveId) it.copy(etat = e.code) else it }) }
+                                if (modele.journalAppel.enAttente(a.id).isNotEmpty()) {
+                                    // Des gestes attendent déjà : on garde l'ordre de saisie, tout part ensemble.
+                                    noterLocalement(a.id, l.eleveId, e)
+                                    lancer { envoyerLot(a.id, valider = false) }
+                                } else {
+                                    lancer {
+                                        try {
+                                            modele.cles.executer("marquer:${a.id}:${l.eleveId}:${e.code}", famille = "marquer:${a.id}:${l.eleveId}:") { k -> client.marquer(a.id, l.eleveId, e, k) }
+                                            // Repartir de la valeur courante (deux marquages rapprochés).
+                                            appel = appel?.let { cur -> cur.copy(lignes = cur.lignes.map { if (it.eleveId == l.eleveId) it.copy(etat = e.code) else it }) }
+                                        } catch (x: ErreurApi.HorsLigne) {
+                                            noterLocalement(a.id, l.eleveId, e)
+                                            bilan = AppelHorsLigne.MESSAGE_COUPURE
+                                        }
+                                    }
                                 }
                             },
                             enabled = !a.estClos,
@@ -231,26 +274,18 @@ private fun EcranAppel(modele: AppModele) {
             onDismissRequest = { confirmer = false },
             title = { Text("Valider l'appel ?") },
             text = { Text("$absents absent(s), $retards retard(s). Les familles seront prévenues ; l'appel ne sera plus modifiable.") },
-            confirmButton = { TextButton(onClick = { confirmer = false; lancer { appel = modele.cles.executer("clore:${a.id}") { k -> client.clore(a.id, k) } } }) { Text("Valider") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmer = false
+                    lancer {
+                        // Des gestes attendent : l'appel est validé dans le même lot, après eux (AS10).
+                        if (modele.journalAppel.enAttente(a.id).isNotEmpty()) envoyerLot(a.id, valider = true)
+                        else appel = modele.cles.executer("clore:${a.id}") { k -> client.clore(a.id, k) }
+                    }
+                }) { Text("Valider") }
+            },
             dismissButton = { TextButton(onClick = { confirmer = false }) { Text("Annuler") } },
         )
-    }
-}
-
-// ---------- Vie scolaire ----------
-
-@Composable
-private fun EcranVieScolaire(modele: AppModele) {
-    Titre("Absences à traiter")
-    Chargeur("vs", modele::sessionPerdue, { direct(modele.client!!.absencesATraiter()) }) { liste, _ ->
-        Text("Le traitement détaillé (décisions, courriers) se fait sur le web.", style = MaterialTheme.typography.bodySmall)
-        if (liste.isEmpty()) Text("Rien à traiter.")
-        LazyColumn {
-            items(liste, key = { it.id }) { a ->
-                Ligne(a.eleveLabel ?: "Élève", "Du ${dateFr(a.debut)} au ${dateFr(a.fin)} · ${a.motif}", a.statut)
-                HorizontalDivider()
-            }
-        }
     }
 }
 

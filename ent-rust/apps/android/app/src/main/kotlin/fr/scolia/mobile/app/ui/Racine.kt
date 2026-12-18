@@ -76,9 +76,15 @@ import fr.scolia.mobile.core.Module
 fun RacineScolIA(modele: AppModele, onDeverrouiller: () -> Unit) {
     val actif = modele.actif
     val miseAJour = MiseAJour.requise
+    val inv = modele.invitation
+    // Une identité existante doit d'abord se connecter (et se déverrouiller) : l'écran s'ouvre ensuite.
+    val invitationVisible = inv != null && (
+        inv.apercu?.identiteExistante != true || (modele.etat is EtatConnexion.Connecte && !modele.verrouille)
+        )
     when {
         miseAJour != null -> EcranMiseAJour(miseAJour, modele)
         actif == null -> EcranRattachement(modele)
+        invitationVisible -> EcranInvitation(modele, inv!!)
         modele.etat is EtatConnexion.Deconnecte || modele.etat is EtatConnexion.SecondFacteur -> EcranConnexion(modele)
         modele.verrouille -> EcranVerrou(onDeverrouiller, modele.erreur)
         else -> {

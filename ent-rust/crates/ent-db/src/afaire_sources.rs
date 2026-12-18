@@ -78,7 +78,7 @@ async fn majeurs_parmi(
         "SELECT e.id FROM ent_eleve e
           WHERE e.etablissement_id = $1 AND e.id = ANY($2)
             AND e.date_naissance IS NOT NULL
-            AND e.date_naissance + INTERVAL '18 years' <= ent_aujourdhui_etab($1)",
+            AND ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab($1))",
     )
     .bind(etab)
     .bind(eleves)
@@ -227,7 +227,7 @@ pub(crate) async fn destinataires_decision(
            LEFT JOIN ent_eleve_compte c ON c.etablissement_id = e.etablissement_id AND c.eleve_id = e.id
           WHERE e.etablissement_id = $1 AND e.id = ANY($2)
             AND e.date_naissance IS NOT NULL
-            AND e.date_naissance + INTERVAL '18 years' <= ent_aujourdhui_etab($1)",
+            AND ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab($1))",
     )
     .bind(etab)
     .bind(eleves)

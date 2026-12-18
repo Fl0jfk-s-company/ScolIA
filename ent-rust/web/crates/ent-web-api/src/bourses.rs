@@ -57,6 +57,9 @@ pub struct DossierBourse {
     pub motif: Option<String>,
     pub motif_code: Option<String>,
     pub reference_externe: Option<String>,
+    /// Cycle retenu à l'accord (`college` ou `lycee`), absent si l'accord a été saisi sans cycle.
+    #[serde(default)]
+    pub cycle: Option<String>,
     pub version: i32,
 }
 
@@ -132,6 +135,7 @@ impl ApiClient {
     }
 
     /// `POST /bourses/dossiers/{id}/accord` : échelon, montant annuel en centimes, mode `deduction` ou `famille`.
+    /// `cycle` (`college` ou `lycee`) fait contrôler l'échelon et le montant par le serveur ; `None` : accord libre.
     pub async fn bourses_accorder(
         &self,
         id: Uuid,
@@ -139,8 +143,9 @@ impl ApiClient {
         echelon: i16,
         montant_centimes: i64,
         mode: &str,
+        cycle: Option<&str>,
     ) -> Result<DossierBourse, ApiError> {
-        let corps = serde_json::json!({ "version": version, "echelon": echelon, "montant_annuel_centimes": montant_centimes, "mode_versement": mode });
+        let corps = serde_json::json!({ "version": version, "echelon": echelon, "montant_annuel_centimes": montant_centimes, "mode_versement": mode, "cycle": cycle });
         self.appel(
             Methode::Post,
             &format!("/bourses/dossiers/{id}/accord"),
@@ -532,5 +537,292 @@ impl ApiClient {
     pub async fn bourses_mes_echeances(&self) -> Result<Vec<EcheanceBourseFamille>, ApiError> {
         self.appel(Methode::Get, "/moi/bourses/echeances", None)
             .await
+    }
+}
+
+/// Un fonds (social ou cantines) avec son plafond annuel et ce qui en reste.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct FondsBourse {
+    pub id: Uuid,
+    pub annee_scolaire: String,
+    pub nature: String,
+    pub nature_libelle: String,
+    pub libelle: String,
+    pub plafond_annuel_centimes: i64,
+    pub accorde_centimes: i64,
+    pub reste_centimes: i64,
+    pub en_attente_centimes: i64,
+}
+
+/// Une demande au fonds telle que la gestion la lit (identité comprise).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DemandeFonds {
+    pub id: Uuid,
+    pub fonds_id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve_nom: String,
+    pub eleve_prenom: String,
+    pub reference: String,
+    pub statut: String,
+    pub cible: String,
+    pub cible_libelle: String,
+    pub montant_demande_centimes: i64,
+    pub montant_accorde_centimes: Option<i64>,
+    pub motif_code: Option<String>,
+    pub motif_libelle: Option<String>,
+    pub version: i32,
+}
+
+/// Une demande au fonds telle que la commission la lit : référence opaque, jamais l'élève.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DemandeFondsCommission {
+    pub id: Uuid,
+    pub reference: String,
+    pub statut: String,
+    pub cible: String,
+    pub cible_libelle: String,
+    pub montant_demande_centimes: i64,
+    pub montant_accorde_centimes: Option<i64>,
+    pub motif_code: Option<String>,
+    pub motif_libelle: Option<String>,
+    pub version: i32,
+}
+
+impl ApiClient {
+    /// `GET /bourses/fonds` (`bourses.gerer`).
+    pub async fn bourses_fonds(&self) -> Result<Vec<FondsBourse>, ApiError> {
+        self.appel(Methode::Get, "/bourses/fonds", None).await
+    }
+
+    /// `POST /bourses/fonds` : un fonds par année et par nature (`social` ou `cantine`), plafond en centimes.
+    pub async fn bourses_creer_fonds(
+        &self,
+        annee_scolaire: &str,
+        nature: &str,
+        libelle: &str,
+        plafond_centimes: i64,
+    ) -> Result<FondsBourse, ApiError> {
+        let corps = serde_json::json!({
+            "annee_scolaire": annee_scolaire, "nature": nature, "libelle": libelle,
+            "plafond_annuel_centimes": plafond_centimes,
+        });
+        self.appel(Methode::Post, "/bourses/fonds", Some(corps))
+            .await
+    }
+
+    /// `POST /bourses/fonds/{id}/plafond` : jamais sous le total déjà accordé.
+    pub async fn bourses_plafond_fonds(
+        &self,
+        id: Uuid,
+        plafond_centimes: i64,
+    ) -> Result<FondsBourse, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/bourses/fonds/{id}/plafond"),
+            Some(serde_json::json!({ "plafond_annuel_centimes": plafond_centimes })),
+        )
+        .await
+    }
+
+    /// `GET /bourses/fonds/{id}/demandes?statut=` : lecture de la gestion.
+    pub async fn bourses_fonds_demandes(
+        &self,
+        fonds: Uuid,
+        statut: &str,
+    ) -> Result<Vec<DemandeFonds>, ApiError> {
+        let mut chemin = format!("/bourses/fonds/{fonds}/demandes");
+        if !statut.is_empty() {
+            chemin.push_str(&format!("?statut={statut}"));
+        }
+        self.appel(Methode::Get, &chemin, None).await
+    }
+
+    /// `GET /bourses/fonds/{id}/commission?statut=` : lecture pseudonymisée.
+    pub async fn bourses_fonds_commission(
+        &self,
+        fonds: Uuid,
+        statut: &str,
+    ) -> Result<Vec<DemandeFondsCommission>, ApiError> {
+        let mut chemin = format!("/bourses/fonds/{fonds}/commission");
+        if !statut.is_empty() {
+            chemin.push_str(&format!("?statut={statut}"));
+        }
+        self.appel(Methode::Get, &chemin, None).await
+    }
+
+    /// `POST /bourses/fonds/demandes` : dépose la demande d'un élève.
+    pub async fn bourses_deposer_demande_fonds(
+        &self,
+        fonds: Uuid,
+        eleve: Uuid,
+        cible: &str,
+        montant_centimes: i64,
+    ) -> Result<DemandeFonds, ApiError> {
+        let corps = serde_json::json!({
+            "fonds_id": fonds, "eleve_id": eleve, "cible": cible, "montant_demande_centimes": montant_centimes,
+        });
+        self.appel(Methode::Post, "/bourses/fonds/demandes", Some(corps))
+            .await
+    }
+
+    /// `POST /bourses/fonds/demandes/{id}/commission` (version lue obligatoire).
+    pub async fn bourses_demande_en_commission(
+        &self,
+        id: Uuid,
+        version: i32,
+    ) -> Result<DemandeFonds, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/bourses/fonds/demandes/{id}/commission"),
+            Some(serde_json::json!({ "version": version })),
+        )
+        .await
+    }
+
+    /// `POST /bourses/fonds/demandes/{id}/accord` : montant accordé en centimes, au plus le montant demandé.
+    pub async fn bourses_accorder_demande_fonds(
+        &self,
+        id: Uuid,
+        version: i32,
+        montant_centimes: i64,
+    ) -> Result<DemandeFonds, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/bourses/fonds/demandes/{id}/accord"),
+            Some(serde_json::json!({ "version": version, "montant_accorde_centimes": montant_centimes })),
+        )
+        .await
+    }
+
+    /// `POST /bourses/fonds/demandes/{id}/refus` ou `/annulation` : motif codé obligatoire.
+    pub async fn bourses_motiver_demande_fonds(
+        &self,
+        id: Uuid,
+        annuler: bool,
+        version: i32,
+        motif_code: &str,
+    ) -> Result<DemandeFonds, ApiError> {
+        let geste = if annuler { "annulation" } else { "refus" };
+        self.appel(
+            Methode::Post,
+            &format!("/bourses/fonds/demandes/{id}/{geste}"),
+            Some(serde_json::json!({ "version": version, "motif_code": motif_code })),
+        )
+        .await
+    }
+}
+
+/// Demande au fonds social ou au fonds des cantines, telle que la famille la lit.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DemandeFondsFamille {
+    pub eleve_prenom: String,
+    pub reference: String,
+    pub nature_libelle: String,
+    pub cible_libelle: String,
+    /// `en_cours`, `accordee`, `refusee` ou `annulee`.
+    pub etat: String,
+    pub montant_demande_centimes: i64,
+    pub montant_accorde_centimes: Option<i64>,
+    pub motif_libelle: Option<String>,
+    pub annee_scolaire: String,
+}
+
+impl ApiClient {
+    /// `GET /moi/aides/fonds`.
+    pub async fn bourses_mes_demandes_fonds(&self) -> Result<Vec<DemandeFondsFamille>, ApiError> {
+        self.appel(Methode::Get, "/moi/aides/fonds", None).await
+    }
+}
+
+/// Une ligne du barème d'une campagne (lot B2b).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct LigneBaremeBourse {
+    pub cycle: String,
+    pub echelon: i16,
+    pub montant_annuel_centimes: i64,
+    pub plafond_ressources_centimes: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+struct BaremeBourse {
+    lignes: Vec<LigneBaremeBourse>,
+}
+
+/// Dossier en cours auquel manque une pièce requise ; jamais le contenu d'une pièce.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DossierIncomplet {
+    pub dossier_id: Uuid,
+    pub eleve_id: Uuid,
+    pub statut: String,
+    pub pieces_manquantes_libelles: Vec<String>,
+    pub relances: i64,
+    pub derniere_relance: Option<DateTime<Utc>>,
+    pub relance_recente: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct BilanRelances {
+    pub relances: i32,
+    pub deja_relances_cette_semaine: i32,
+    pub sans_destinataire: i32,
+}
+
+impl ApiClient {
+    /// `GET /bourses/campagnes/{id}/bareme` (`bourses.gerer`).
+    pub async fn bourses_bareme(&self, campagne: Uuid) -> Result<Vec<LigneBaremeBourse>, ApiError> {
+        let b: BaremeBourse = self
+            .appel(
+                Methode::Get,
+                &format!("/bourses/campagnes/{campagne}/bareme"),
+                None,
+            )
+            .await?;
+        Ok(b.lignes)
+    }
+
+    /// `POST /bourses/campagnes/{id}/bareme` : pose ou met à jour une ligne (montants en centimes).
+    pub async fn bourses_poser_bareme(
+        &self,
+        campagne: Uuid,
+        cycle: &str,
+        echelon: i16,
+        montant_centimes: i64,
+        plafond_centimes: Option<i64>,
+    ) -> Result<Vec<LigneBaremeBourse>, ApiError> {
+        let corps = serde_json::json!({ "lignes": [{
+            "cycle": cycle, "echelon": echelon,
+            "montant_annuel_centimes": montant_centimes, "plafond_ressources_centimes": plafond_centimes,
+        }] });
+        let b: BaremeBourse = self
+            .appel(
+                Methode::Post,
+                &format!("/bourses/campagnes/{campagne}/bareme"),
+                Some(corps),
+            )
+            .await?;
+        Ok(b.lignes)
+    }
+
+    /// `GET /bourses/campagnes/{id}/incomplets`.
+    pub async fn bourses_incomplets(
+        &self,
+        campagne: Uuid,
+    ) -> Result<Vec<DossierIncomplet>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/bourses/campagnes/{campagne}/incomplets"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /bourses/campagnes/{id}/relances` : relance tous les dossiers incomplets (une fois par semaine et par dossier).
+    pub async fn bourses_relancer(&self, campagne: Uuid) -> Result<BilanRelances, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/bourses/campagnes/{campagne}/relances"),
+            Some(serde_json::json!({})),
+        )
+        .await
     }
 }

@@ -482,4 +482,66 @@ mod rdv {
             Err(EntDbError::Refus(RefusMetier::Invalide, _))
         ));
     }
+
+    /// Double qui compte les fermetures de salle demandées au serveur média.
+    struct Compte(std::sync::atomic::AtomicUsize);
+    impl ServeurMedia for Compte {
+        fn emettre_jeton(&self, d: &DemandeJeton) -> Result<JetonMedia, ErreurMedia> {
+            Faux.emettre_jeton(d)
+        }
+        fn retirer(&self, _: &str, _: Uuid) -> Result<(), ErreurMedia> {
+            Ok(())
+        }
+        fn fermer(&self, _: &str) -> Result<(), ErreurMedia> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn rdv_annule_ferme_la_session_et_la_salle_media() {
+        let Some((ent, cast)) = labo().await else {
+            return;
+        };
+        let etab = cast.etablissement_id;
+        let maintenant = Utc::now();
+        let k = creneau(&ent, &cast, maintenant).await;
+        let media = Compte(std::sync::atomic::AtomicUsize::new(0));
+        // Aucune salle encore : rien à fermer.
+        assert!(!ent
+            .visio_fermer_rdv_annule_a(etab, k, &media, maintenant)
+            .await
+            .unwrap());
+        // L'hôte ouvre la session, puis le rendez-vous est annulé.
+        ent.visio_rejoindre_rdv_a(etab, cast.prof.user_id, "prof", k, &media, maintenant)
+            .await
+            .unwrap();
+        assert!(ent
+            .visio_fermer_rdv_annule_a(etab, k, &media, maintenant)
+            .await
+            .unwrap());
+        assert_eq!(media.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+        let (cause, ouvertes): (Option<String>, i64) = sqlx::query_as(
+            "SELECT (SELECT se.motif_fermeture_code FROM ent_visio_session se \
+                      JOIN ent_visio_salle sa ON sa.etablissement_id = se.etablissement_id AND sa.id = se.salle_id \
+                     WHERE se.etablissement_id = $1 AND sa.contexte_id = $2), \
+                    (SELECT count(*) FROM ent_visio_participation p \
+                       JOIN ent_visio_session se ON se.etablissement_id = p.etablissement_id AND se.id = p.session_id \
+                       JOIN ent_visio_salle sa ON sa.etablissement_id = se.etablissement_id AND sa.id = se.salle_id \
+                      WHERE p.etablissement_id = $1 AND sa.contexte_id = $2 AND p.sortie_le IS NULL)",
+        )
+        .bind(etab)
+        .bind(k)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+        assert_eq!(cause.as_deref(), Some("contexte_annule"));
+        assert_eq!(ouvertes, 0);
+        // Idempotent : plus de session ouverte, pas de seconde fermeture.
+        assert!(!ent
+            .visio_fermer_rdv_annule_a(etab, k, &media, maintenant)
+            .await
+            .unwrap());
+        assert_eq!(media.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
 }

@@ -55,6 +55,8 @@ const EXCLUES: &[(&str, &str)] = &[
     ("POST /auth/passkey/register/start", "propre à la session : joué par le banc MB2"),
     ("POST /auth/passkey/register/finish", "cérémonie WebAuthn : authentificateur réel (MB4)"),
     ("POST /auth/logout", "propre à la session : ne vise aucun objet d'autrui"),
+    ("POST /invitations/personnel/consulter", "sans session : jeton d'invitation à usage unique, aucun objet d'autrui (MB3b)"),
+    ("POST /invitations/personnel/accepter", "sans session : jeton d'invitation à usage unique, aucun objet d'autrui (MB3b)"),
     ("POST /devices/push", "propre à la session : inscription de l'appareil de la personne (recette MB0)"),
     (
         "GET /rgpd/violations/declarations",

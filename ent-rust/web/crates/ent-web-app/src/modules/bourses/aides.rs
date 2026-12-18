@@ -101,7 +101,14 @@ fn Pilotage() -> impl IntoView {
             }}
             {move || match vue.get() {
                 None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
-                Some(Ok(Some(p))) => view! { <TableauPilotage p=p/> }.into_any(),
+                Some(Ok(Some(p))) => view! {
+                    <TableauPilotage p=p/>
+                    <p>
+                        <a class="ui-bouton ui-bouton-secondaire"
+                           href=format!("/bourses/campagnes/{}/pilotage.csv", choisie.get())
+                           download="pilotage-bourses.csv">"Exporter en CSV (sans aucun nom)"</a>
+                    </p>
+                }.into_any(),
                 Some(Ok(None)) => ().into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| vue.refetch())/> }.into_any(),
             }}
