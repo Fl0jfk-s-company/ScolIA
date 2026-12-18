@@ -43,6 +43,9 @@ pub const SANTE_SECURITE_RH: &str = "/web/rh/sante-securite";
 pub const MISSIONS_PERSONNEL: &str = "/web/personnels/missions";
 /// Préparation de la répartition N+1 (socle 6, P11d) : réservée à `services.gerer`.
 pub const REPARTITION_PERSONNEL: &str = "/web/personnels/repartition";
+/// Services d'enseignement de l'établissement (socle 6, P3) et services de l'agent connecté.
+pub const SERVICES_PERSONNEL: &str = "/web/personnels/services";
+pub const MES_SERVICES: &str = "/web/mes-services";
 /// Revue des accès du personnel et qualité (socle 6, P11g) : réservée à `acces.revue`.
 pub const REVUE_ACCES_PERSONNEL: &str = "/web/personnels/revue-acces";
 /// Registre du courrier (socle 7, D12) : « Mon courrier » pour tout le personnel, registre selon `documents.courrier.gerer`.
@@ -569,6 +572,14 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Personne,
         ));
     }
+    if droits.personnel {
+        v.push(entree("Mes services", MES_SERVICES, NomIcone::Agenda));
+        v.push(entree(
+            "Services d'enseignement",
+            SERVICES_PERSONNEL,
+            NomIcone::Ecole,
+        ));
+    }
     if droits.personnel && moteur.peut_gerer_services() {
         v.push(entree(
             "Répartition N+1",
@@ -874,6 +885,8 @@ mod tests {
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
                 MES_VARIABLES_PAIE,
+                MES_SERVICES,
+                SERVICES_PERSONNEL,
                 MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
@@ -907,6 +920,8 @@ mod tests {
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
                 MES_VARIABLES_PAIE,
+                MES_SERVICES,
+                SERVICES_PERSONNEL,
                 MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
@@ -936,6 +951,8 @@ mod tests {
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
                 MES_VARIABLES_PAIE,
+                MES_SERVICES,
+                SERVICES_PERSONNEL,
                 MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS
@@ -1001,6 +1018,8 @@ mod tests {
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
                 MES_VARIABLES_PAIE,
+                MES_SERVICES,
+                SERVICES_PERSONNEL,
                 MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,

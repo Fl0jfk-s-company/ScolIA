@@ -131,6 +131,8 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("rh/temps") view=modules::paie_variables::PageTempsRh/>
                     <Route path=path!("personnels/missions") view=modules::personnels_missions::PageMissions/>
                     <Route path=path!("personnels/repartition") view=modules::personnels_repartition::PageRepartition/>
+                    <Route path=path!("personnels/services") view=modules::personnels_services::PageServices/>
+                    <Route path=path!("mes-services") view=modules::personnels_services::PageMesServices/>
                     <Route path=path!("personnels/revue-acces") view=modules::personnels_revue::PageRevueAcces/>
                     <Route path=path!("mes-documents") view=modules::coffre_documents::PageMesDocuments/>
                     <Route path=path!("documents/courrier") view=modules::registre_courrier::PageRegistreCourrier/>
