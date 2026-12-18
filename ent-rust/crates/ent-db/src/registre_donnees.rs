@@ -342,6 +342,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("acc_trace", "conformite", Portee::Etablissement).perso(),
     t("brs_aide_attribution", "finances", Portee::Etablissement).perso().export(),
     t("brs_aide_dispositif", "finances", Portee::Etablissement),
+    t("brs_bareme", "finances", Portee::Etablissement),
     t("brs_campagne", "finances", Portee::Etablissement),
     t("brs_dossier", "finances", Portee::Etablissement).perso().export(),
     t("brs_dossier_historique", "finances", Portee::Etablissement).perso().export()
@@ -355,6 +356,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("brs_prime", "finances", Portee::Etablissement).perso().export(),
     t("brs_quotient", "finances", Portee::Etablissement).perso().export(),
     t("brs_recours", "finances", Portee::Etablissement).perso().export(),
+    t("brs_relance", "finances", Portee::Etablissement).perso().export(),
     t("cmp_element", "evaluations_pedagogie", Portee::Etablissement),
     t("cmp_element_adapte_de", "evaluations_pedagogie", Portee::Etablissement),
     t("cmp_element_echelle", "evaluations_pedagogie", Portee::Etablissement),

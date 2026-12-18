@@ -3,6 +3,7 @@
 //! Le serveur décide qui voit quoi ; l'écran affiche.
 
 mod aides;
+mod bareme;
 mod famille;
 mod fonds;
 pub mod modele;
