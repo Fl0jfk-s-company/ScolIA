@@ -3,7 +3,9 @@
 //! bornés. Le serveur refuse de désactiver un automatisme obligatoire ; l'écran n'en propose pas le bouton.
 
 use ent_types::automatismes::AutomatismeDto;
-use ent_web_ui::{AccesRefuse, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Squelette, TonEtat, Variante};
+use ent_web_ui::{
+    AccesRefuse, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Squelette, TonEtat, Variante,
+};
 use leptos::prelude::*;
 use leptos_meta::Title;
 
@@ -78,9 +80,17 @@ fn Corps(regler: bool) -> impl IntoView {
 fn Carte(a: AutomatismeDto, regler: bool, ecriture: Ecriture) -> impl IntoView {
     let code = a.code.clone();
     let reglable = regler && a.mode != "obligatoire";
-    let ton = if a.actif { TonEtat::Ok } else { TonEtat::Neutre };
+    let ton = if a.actif {
+        TonEtat::Ok
+    } else {
+        TonEtat::Neutre
+    };
     let passage = match (&a.dernier_passage, &a.dernier_resultat) {
-        (Some(d), Some(r)) => Some(format!("Dernier passage : {} ({})", d.format("%d/%m/%Y %H:%M"), libelle_resultat(r))),
+        (Some(d), Some(r)) => Some(format!(
+            "Dernier passage : {} ({})",
+            d.format("%d/%m/%Y %H:%M"),
+            libelle_resultat(r)
+        )),
         _ => None,
     };
     let (c1, c2) = (code.clone(), code.clone());

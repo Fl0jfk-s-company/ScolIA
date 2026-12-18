@@ -12,9 +12,21 @@ impl ApiClient {
     }
 
     /// `POST /automatismes/{code}/reglage` (204) : `actif` absent = inchangé ; un paramètre = (code, valeur).
-    pub async fn automatismes_regler(&self, code: &str, actif: Option<bool>, param: Option<(&str, i32)>) -> Result<(), ApiError> {
-        let params: Vec<_> = param.into_iter().map(|(c, v)| json!({ "code": c, "valeur": v })).collect();
-        self.appel(Methode::Post, &format!("/automatismes/{code}/reglage"), Some(json!({ "actif": actif, "params": params })))
-            .await
+    pub async fn automatismes_regler(
+        &self,
+        code: &str,
+        actif: Option<bool>,
+        param: Option<(&str, i32)>,
+    ) -> Result<(), ApiError> {
+        let params: Vec<_> = param
+            .into_iter()
+            .map(|(c, v)| json!({ "code": c, "valeur": v }))
+            .collect();
+        self.appel(
+            Methode::Post,
+            &format!("/automatismes/{code}/reglage"),
+            Some(json!({ "actif": actif, "params": params })),
+        )
+        .await
     }
 }
