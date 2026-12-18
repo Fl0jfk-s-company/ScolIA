@@ -31,6 +31,7 @@ object RegistreModules {
         DECLARATION_SURVEILLANCE_EXAMEN,
         DECLARATION_COLLES,
         DECLARATION_VERIFICATION_APPELS,
+        DECLARATION_RELANCES_FAMILLES,
         Visiteurs.DECLARATION,
         DECLARATION_SUIVI_PERSONNEL,
         declarationNotifications,
