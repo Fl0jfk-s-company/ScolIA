@@ -12,7 +12,7 @@ private struct EtatAlerte {
 }
 
 /// Ce que la personne doit confirmer avant l'envoi.
-private enum Geste: Identifiable {
+private enum GesteSurete: Identifiable {
     case declencher(DeclencherAlerteBody)
     case lever(AlerteSurete)
     case pointer(PointageAlerteBody, String)
@@ -34,7 +34,7 @@ struct EcranMiseEnSurete: View {
     @State private var rechargement = 0
     @State private var kind = MiseEnSurete.kinds[0]
     @State private var exercice = false
-    @State private var geste: Geste?
+    @State private var geste: GesteSurete?
     @State private var envoi = false
     @State private var erreur: String?
     @State private var info: String?
@@ -126,7 +126,7 @@ struct EcranMiseEnSurete: View {
         }
     }
 
-    private func texteConfirmation(_ g: Geste) -> String {
+    private func texteConfirmation(_ g: GesteSurete) -> String {
         switch g {
         case .declencher(let b): return MiseEnSurete.avertissementDeclencher(b)
         case .lever(let a): return "\(MiseEnSurete.titre(a)). Une alerte levée ne se rouvre pas : il faudrait en déclencher une nouvelle."
@@ -134,7 +134,7 @@ struct EcranMiseEnSurete: View {
         }
     }
 
-    private func libelleBouton(_ g: Geste) -> String {
+    private func libelleBouton(_ g: GesteSurete) -> String {
         switch g {
         case .declencher(let b): return b.exercice ? "Lancer l'exercice" : "Déclencher"
         case .lever: return "Lever l'alerte"
@@ -142,7 +142,7 @@ struct EcranMiseEnSurete: View {
         }
     }
 
-    private func boutonDestructif(_ g: Geste) -> Bool {
+    private func boutonDestructif(_ g: GesteSurete) -> Bool {
         if case .declencher(let b) = g { return !b.exercice }
         return false
     }
@@ -156,7 +156,7 @@ struct EcranMiseEnSurete: View {
     }
 
     @MainActor
-    private func executer(_ g: Geste) async {
+    private func executer(_ g: GesteSurete) async {
         envoi = true
         erreur = nil
         defer { envoi = false; geste = nil }

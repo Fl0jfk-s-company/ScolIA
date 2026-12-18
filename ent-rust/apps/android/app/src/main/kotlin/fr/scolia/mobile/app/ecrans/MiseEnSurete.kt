@@ -64,10 +64,10 @@ val ecranMiseEnSurete = EcranDeclare(MiseEnSurete.MODULE) { m, _, _ -> EcranMise
 private class EtatAlerte(val alerte: AlerteSurete?, val presents: PresentsAlerte?)
 
 /** Ce que la personne doit confirmer avant l'envoi. */
-private sealed interface Geste {
-    data class Declencher(val corps: DeclencherAlerteBody) : Geste
-    data class Lever(val alerte: AlerteSurete) : Geste
-    data class Pointer(val corps: PointageAlerteBody, val nom: String) : Geste
+private sealed interface GesteSurete {
+    data class Declencher(val corps: DeclencherAlerteBody) : GesteSurete
+    data class Lever(val alerte: AlerteSurete) : GesteSurete
+    data class Pointer(val corps: PointageAlerteBody, val nom: String) : GesteSurete
 }
 
 /**
@@ -82,7 +82,7 @@ fun EcranMiseEnSurete(modele: AppModele) {
     var version by remember { mutableIntStateOf(0) }
     var kind by remember { mutableStateOf(MiseEnSurete.KINDS.first()) }
     var exercice by remember { mutableStateOf(false) }
-    var geste by remember { mutableStateOf<Geste?>(null) }
+    var geste by remember { mutableStateOf<GesteSurete?>(null) }
     var envoi by remember { mutableStateOf(false) }
     var erreur by remember { mutableStateOf<String?>(null) }
     var info by remember { mutableStateOf<String?>(null) }
@@ -120,7 +120,7 @@ fun EcranMiseEnSurete(modele: AppModele) {
                     Text("Exercice (pas une alerte réelle)", Modifier.padding(start = 8.dp))
                 }
                 Button(
-                    onClick = { erreur = null; info = null; geste = Geste.Declencher(DeclencherAlerteBody(kind, exercice)) },
+                    onClick = { erreur = null; info = null; geste = GesteSurete.Declencher(DeclencherAlerteBody(kind, exercice)) },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("surete-declencher"),
                 ) { Text(if (exercice) "Lancer l'exercice" else "Déclencher l'alerte") }
             } else {
@@ -156,7 +156,7 @@ fun EcranMiseEnSurete(modele: AppModele) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             MiseEnSurete.STATUTS_POINTAGE.forEach { s ->
                                 OutlinedButton(
-                                    onClick = { erreur = null; geste = Geste.Pointer(PointageAlerteBody(id, s), nom) },
+                                    onClick = { erreur = null; geste = GesteSurete.Pointer(PointageAlerteBody(id, s), nom) },
                                     modifier = Modifier.heightIn(min = 48.dp).testTag("surete-pointer-$s-$id"),
                                 ) { Text(MiseEnSurete.libelleStatut(s)) }
                             }
@@ -166,7 +166,7 @@ fun EcranMiseEnSurete(modele: AppModele) {
                     if (p.aChercher.size > ids.size) Text("Et ${p.aChercher.size - ids.size} autres : voir la liste complète sur le web.")
                 }
                 Button(
-                    onClick = { erreur = null; info = null; geste = Geste.Lever(alerte) },
+                    onClick = { erreur = null; info = null; geste = GesteSurete.Lever(alerte) },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("surete-lever"),
                 ) { Text("Lever l'alerte") }
             }
@@ -176,9 +176,9 @@ fun EcranMiseEnSurete(modele: AppModele) {
 
     geste?.let { g ->
         val (titre, texte, bouton) = when (g) {
-            is Geste.Declencher -> Triple(MiseEnSurete.questionDeclencher(g.corps), MiseEnSurete.avertissementDeclencher(g.corps), if (g.corps.exercice) "Lancer l'exercice" else "Déclencher")
-            is Geste.Lever -> Triple("Lever l'alerte ?", "${MiseEnSurete.titre(g.alerte)}. Une alerte levée ne se rouvre pas : il faudrait en déclencher une nouvelle.", "Lever l'alerte")
-            is Geste.Pointer -> Triple("${g.nom} : ${MiseEnSurete.libelleStatut(g.corps.statut).lowercase()} ?", "Le pointage est enregistré avec votre nom et l'heure.", MiseEnSurete.libelleStatut(g.corps.statut))
+            is GesteSurete.Declencher -> Triple(MiseEnSurete.questionDeclencher(g.corps), MiseEnSurete.avertissementDeclencher(g.corps), if (g.corps.exercice) "Lancer l'exercice" else "Déclencher")
+            is GesteSurete.Lever -> Triple("Lever l'alerte ?", "${MiseEnSurete.titre(g.alerte)}. Une alerte levée ne se rouvre pas : il faudrait en déclencher une nouvelle.", "Lever l'alerte")
+            is GesteSurete.Pointer -> Triple("${g.nom} : ${MiseEnSurete.libelleStatut(g.corps.statut).lowercase()} ?", "Le pointage est enregistré avec votre nom et l'heure.", MiseEnSurete.libelleStatut(g.corps.statut))
         }
         AlertDialog(
             properties = DIALOGUE_SECURISE,
@@ -195,16 +195,16 @@ fun EcranMiseEnSurete(modele: AppModele) {
                             erreur = null
                             try {
                                 when (g) {
-                                    is Geste.Declencher -> {
+                                    is GesteSurete.Declencher -> {
                                         val a = modele.cles.executer(MiseEnSurete.intentionDeclencher(g.corps), MiseEnSurete.FAMILLE_DECLENCHER) { k -> client.declencherAlerte(g.corps, k) }
                                         info = MiseEnSurete.infoDeclenchee(a)
                                     }
-                                    is Geste.Lever -> {
+                                    is GesteSurete.Lever -> {
                                         modele.cles.executer(MiseEnSurete.intentionLever(g.alerte.id)) { k -> client.leverAlerte(g.alerte.id, k) }
                                         info = "Alerte levée."
                                         noms.clear()
                                     }
-                                    is Geste.Pointer -> {
+                                    is GesteSurete.Pointer -> {
                                         modele.cles.executer(MiseEnSurete.intentionPointer(g.corps), MiseEnSurete.famillePointer(g.corps)) { k -> client.pointerAlerte(g.corps, k) }
                                         info = "${g.nom} : ${MiseEnSurete.libelleStatut(g.corps.statut).lowercase()}."
                                     }
