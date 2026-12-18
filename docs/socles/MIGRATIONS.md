@@ -1,5 +1,7 @@
 # Registre des numéros de migration
 
+> **Gelé depuis le 2026-12-18** : les nouvelles notes de lot vont dans `docs/socles/migrations/<première migration>.md` (voir le README de ce répertoire) ; le tableau `MIGRATIONS` et `MIGRATION_TAG` sont générés par `ent-db-noyau/build.rs`. Ne plus ajouter de section ici.
+
 Chaque session qui écrit des migrations reçoit une plage réservée ici, pour éviter les collisions entre branches (cf. `03_INSCRIPTIONS.md` §2.2 point 22). `MIGRATION_TAG` vaut toujours la plus haute migration présente (255 après le lot 7, car 250–259 sont plus hautes que les plages 170–219 ; la liste de `migrate.rs` reste en ordre croissant).
 
 | Plage | Attribution | Branche | État (2026-11-06) |
@@ -848,7 +850,6 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 ### Socle 14, lot AC2 (2026-12-07)
 **2281** `accueil_ac2_remises` (lot AC2 : `ent_accueil_remise`, ajout seul, RLS). Fin de tableau de `migrate.rs`, après 2280. 2282–2299 libres.
 
-**2460** `bulletins_b0_conseil_verrou_journal` (socle 23, lot B0 : journal en ajout seul des décisions du conseil remplacées, verrou d'une décision prise après la tenue, `ON DELETE RESTRICT` du vœu vers l'avis du conseil, RLS). Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé. 1 table d'établissement avec RLS (+1 au compteur du test RLS).
 ### Socle 23, lot B3 (2026-12-07)
 **2463** `conseils_b3_seance` (la séance : `cns_examen` (appréciation, avis pour l'examen, proposition de passage, de redoublement avec son motif, d'orientation, versionné), `cns_examen_mention`, `cns_examen_historique` et `cns_examen_historique_mention` en ajout seul, `cns_delegues_sortie` en ajout seul ; déclencheur `cns_seance_garde` : écriture seulement pendant la séance ou une réouverture, suppression après clôture ; RLS). **Fin de tableau** de `migrate.rs` (règle 38). `MIGRATION_TAG` inchangé. +5 tables avec RLS au compteur du test RLS. Plage du socle 23 : 2460–2479 ; 2464–2479 libres (B4 : avis sur vœux et spécialités, procès-verbal, synthèse des délégués).
 
