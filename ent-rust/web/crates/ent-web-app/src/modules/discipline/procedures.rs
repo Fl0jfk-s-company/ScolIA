@@ -26,6 +26,7 @@ use super::modele_d3::{
     corps_engagement, corps_geste, est_close, gestes_proposes, libelle_etat_procedure,
     libelle_geste, libelle_instance, libelle_qualite, obligations, ton_etat_procedure,
 };
+use super::procedure_actions::ActionsProcedure;
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -336,6 +337,7 @@ fn Dossier(p: ProcedureDto, version: RwSignal<u32>) -> impl IntoView {
         Err(m) => ecriture.erreur.set(Some(m.to_string())),
     };
     let f = p.frise.clone();
+    let mesures = p.mesures.clone();
     view! {
         <EnTetePage
             surtitre="Procédure disciplinaire".to_string()
@@ -399,6 +401,9 @@ fn Dossier(p: ProcedureDto, version: RwSignal<u32>) -> impl IntoView {
                 <p>"Sanction "<strong>{s.numero.clone()}</strong>" : "{super::modele::libelle_etat(&s.etat)}" · décidée le "{date_longue(s.decision_le)}</p>
             })}
         </section>
+        {(!close && moteur.get().a("discipline.procedures.engager")).then(|| view! {
+            <ActionsProcedure id=id mesures=mesures ecriture=ecriture/>
+        })}
         {(!close && moteur.get().a("discipline.procedures.engager") && !gestes.is_empty()).then(move || view! {
             <section aria-labelledby="proc-gestes">
                 <h2 id="proc-gestes" class="dis-titre-section">"Suspendre ou terminer"</h2>

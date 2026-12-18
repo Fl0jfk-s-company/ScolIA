@@ -1,0 +1,8 @@
+{
+  "corps": {
+    "exclus": [],
+    "heure_locale": "08:27:55.986337"
+  },
+  "route": "GET /assiduite/exclus-du-jour",
+  "statut": 200
+}
