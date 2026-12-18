@@ -955,3 +955,88 @@ pub struct FermetureDto {
     pub contact_urgence: Option<String>,
     pub echeances_reportees: i64,
 }
+
+#[cfg(test)]
+mod tests_contrat_mobile {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn dossier(n: u128, statut: &str, actions: &[&str]) -> DossierDto {
+        DossierDto {
+            id: Uuid::from_u128(n),
+            campagne_id: Uuid::from_u128(500),
+            campagne_libelle: "Réinscription 2027-2028".into(),
+            nature: "reinscription".into(),
+            statut: statut.into(),
+            eleve: EleveFormulaireDto {
+                nom: "Granger".into(),
+                prenom: "Hermione".into(),
+                regime_demande: Some("demi_pension".into()),
+                ..Default::default()
+            },
+            eleve_id: Some(Uuid::from_u128(700)),
+            classe_cible_id: None,
+            responsables: vec![ResponsableDossierDto {
+                rang: 1,
+                formulaire: ResponsableFormulaireDto {
+                    nom: "Granger".into(),
+                    prenom: Some("Jean".into()),
+                    meme_foyer: true,
+                    autorite_parentale: true,
+                    ..Default::default()
+                },
+                invitation: None,
+            }],
+            pieces: vec![
+                PieceDossierDto { code: "assurance".into(), libelle: "Attestation d'assurance scolaire".into(), obligatoire: true, statut: "attendue".into(), nom_fichier: None, motif_refus: None },
+                PieceDossierDto { code: "photo".into(), libelle: "Photo d'identité".into(), obligatoire: true, statut: "refusee".into(), nom_fichier: Some("photo.jpg".into()), motif_refus: Some("Photo floue".into()) },
+            ],
+            suivi: vec![],
+            decision_motif: None,
+            depose_le: None,
+            valide_le: None,
+            reutilise_identite: false,
+            actions: actions.iter().map(|a| a.to_string()).collect(),
+            etat: statut.into(),
+            reference: "REI-2026-0042".into(),
+            demarche_id: None,
+            echeance_famille: Some(NaiveDate::from_ymd_opt(2027, 5, 31).unwrap()),
+            rang_attente: None,
+            fermeture: None,
+        }
+    }
+
+    /// Les fixtures lues par les applis (Kotlin et Swift) sont exactement ce que ces types sérialisent.
+    /// `ENT_ECRIRE_FIXTURES=1` les réécrit.
+    fn verifier(nom: &str, route: &str, corps: serde_json::Value) {
+        let attendu = serde_json::json!({ "route": route, "statut": 200, "corps": corps });
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../../contrat/mobile/reinscription/{nom}.json"));
+        if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
+        }
+        let lu: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}"))).unwrap();
+        assert_eq!(lu, attendu, "fixture {nom}");
+    }
+
+    #[test]
+    fn fixtures_mobiles_identiques_aux_types() {
+        let a_confirmer = dossier(1, "brouillon", &["confirmer", "annoncer_depart"]);
+        verifier("liste", "GET /inscriptions/famille/reinscriptions", serde_json::to_value(vec![a_confirmer]).unwrap());
+        verifier("confirmer", "POST /inscriptions/famille/reinscriptions/{id}/confirmer", serde_json::to_value(dossier(1, "deposee", &["confirmer", "annoncer_depart"])).unwrap());
+        verifier("depart", "POST /inscriptions/famille/reinscriptions/{id}/depart", serde_json::to_value(dossier(1, "non_reinscription_famille", &[])).unwrap());
+    }
+
+    /// Les corps envoyés par les applis se lisent avec les types du serveur.
+    #[test]
+    fn corps_des_applis_lus_par_le_serveur() {
+        let c: ConfirmationReinscriptionBody = serde_json::from_str("{}").unwrap();
+        assert_eq!(c.regime, None);
+        let c: ConfirmationReinscriptionBody = serde_json::from_str(r#"{"regime":"interne"}"#).unwrap();
+        assert_eq!(c.regime.as_deref(), Some("interne"));
+        let d: DepartBody = serde_json::from_str(r#"{"motif":"Déménagement","date_depart":"2027-07-05"}"#).unwrap();
+        assert_eq!(d.date_depart, NaiveDate::from_ymd_opt(2027, 7, 5));
+        let d: DepartBody = serde_json::from_str(r#"{"motif":"Déménagement"}"#).unwrap();
+        assert_eq!(d.date_depart, None);
+    }
+}

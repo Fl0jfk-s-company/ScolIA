@@ -236,3 +236,13 @@ Restant (non bloquant, à traiter ; la compilation Android est faite, celle d'iO
 - une seule instance de transport HTTP à partager (OkHttp / URLSession) ;
 - iOS au-delà de 5 onglets (famille : 7) : onglet « Plus » système, à remplacer éventuellement par un menu maison comme sur Android ;
 - clé du jeton non liée à la biométrie (§4).
+
+## Ajouts du 2026-12-18 (écrans à concevoir, socles 3, 7 et 20)
+
+| Écran | Rôle | Doc |
+|---|---|---|
+| Mon courrier (ordre 240) | personnel avec `documents.courrier.gerer` | `socles/07_COURRIER_MOBILE_LIVRAISON.md` |
+| Réinscription (ordre 193) | famille | `socles/03_REINSCRIPTION_MOBILE_LIVRAISON.md` |
+| Mes rendus (ordre 194) | élève | `socles/20_REMISE_COPIE_MOBILE_LIVRAISON.md` |
+
+Le bouton « rejoindre » de la visio d'un rendez-vous (`POST /visio/rdv/{creneau_id}/rejoindre`, socle 33) n'est **pas** codé : la route rend une adresse LiveKit et un jeton, et la salle exige le SDK LiveKit natif (Kotlin et Swift), une dépendance à valider (identité, licence, activité, dépendances, sécurité : règle « briques libres » de `CLAUDE.md`). Décision à prendre avant tout code.

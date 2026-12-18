@@ -129,3 +129,51 @@ pub struct CourrierDto {
     pub ar_document_id: Option<Uuid>,
     pub ar_recu_le: Option<NaiveDate>,
 }
+
+#[cfg(test)]
+mod tests_contrat_mobile {
+    use super::*;
+    use chrono::TimeZone;
+    use std::path::PathBuf;
+
+    fn courrier(n: u128, suite: &str, traite: bool) -> CourrierDto {
+        CourrierDto {
+            id: Uuid::from_u128(n),
+            sens: "arrivee".into(),
+            numero: format!("A-2026-{n:04}"),
+            date_courrier: NaiveDate::from_ymd_opt(2026, 10, 5).unwrap(),
+            correspondant: "Mairie de Poudlard".into(),
+            objet: "Convention de mise à disposition de la salle".into(),
+            sensibilite: "C2".into(),
+            document_id: None,
+            affecte_a_user_id: Some(Uuid::from_u128(900)),
+            service: Some("Secrétariat".into()),
+            suite: suite.into(),
+            traite_le: traite.then(|| Utc.with_ymd_and_hms(2026, 12, 1, 9, 30, 0).unwrap()),
+            envoi_mode: None,
+            recommande_numero: None,
+            ar_document_id: None,
+            ar_recu_le: None,
+        }
+    }
+
+    /// Les fixtures lues par les applis (Kotlin et Swift) sont exactement ce que ces types sérialisent.
+    /// `ENT_ECRIRE_FIXTURES=1` les réécrit.
+    fn verifier(nom: &str, route: &str, corps: serde_json::Value) {
+        let attendu = serde_json::json!({ "route": route, "statut": 200, "corps": corps });
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../../contrat/mobile/courrier_personnel/{nom}.json"));
+        if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
+        }
+        let lu: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}"))).unwrap();
+        assert_eq!(lu, attendu, "fixture {nom}");
+    }
+
+    #[test]
+    fn fixtures_mobiles_identiques_aux_types() {
+        verifier("mon_courrier", "GET /documents/courrier/mon", serde_json::to_value(vec![courrier(1, "a_traiter", false), courrier(2, "a_traiter", false)]).unwrap());
+        verifier("en_retard", "GET /documents/courrier/en-retard", serde_json::to_value(vec![courrier(3, "a_traiter", false)]).unwrap());
+        verifier("suite", "POST /documents/courrier/{id}/suite", serde_json::to_value(courrier(1, "traite", true)).unwrap());
+    }
+}
