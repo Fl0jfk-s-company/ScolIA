@@ -199,3 +199,68 @@ pub struct SuiteBody {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub motif: Option<String>,
 }
+
+#[cfg(test)]
+mod tests_contrat_mobile {
+    use super::*;
+    use chrono::TimeZone;
+    use std::path::PathBuf;
+
+    /// Les fixtures lues par les applis (Kotlin et Swift) sont exactement ce que ces types sérialisent.
+    /// `ENT_ECRIRE_FIXTURES=1` les réécrit.
+    fn verifier(module: &str, nom: &str, route: &str, statut: u16, corps: serde_json::Value) {
+        let attendu = serde_json::json!({ "route": route, "statut": statut, "corps": corps });
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../contrat/mobile/{module}/{nom}.json"));
+        if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
+        }
+        let lu: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}")),
+        )
+        .unwrap();
+        assert_eq!(lu, attendu, "fixture {module}/{nom}");
+    }
+
+    #[test]
+    fn fixtures_mobiles_identiques_aux_types() {
+        let file = vec![
+            LigneFileDto {
+                id: Uuid::from_u128(10),
+                numero: "INC-2027-0007".into(),
+                survenu_le: Utc.with_ymd_and_hms(2027, 3, 8, 10, 15, 0).unwrap(),
+                lieu_type: "cour".into(),
+                gravite: "immediate".into(),
+                etat: "declare".into(),
+                fait_constate: true,
+                pris_en_charge_par: None,
+                eleves: 3,
+                eleves_sans_suite: 3,
+                rapports_attendus: 2,
+                engagement_obligatoire: true,
+            },
+            LigneFileDto {
+                id: Uuid::from_u128(11),
+                numero: "INC-2027-0006".into(),
+                survenu_le: Utc.with_ymd_and_hms(2027, 3, 7, 14, 0, 0).unwrap(),
+                lieu_type: "salle".into(),
+                gravite: "ordinaire".into(),
+                etat: "pris_en_charge".into(),
+                fait_constate: false,
+                pris_en_charge_par: Some(Uuid::from_u128(4)),
+                eleves: 1,
+                eleves_sans_suite: 0,
+                rapports_attendus: 0,
+                engagement_obligatoire: false,
+            },
+        ];
+        verifier(
+            "file_discipline",
+            "file",
+            "GET /discipline/file",
+            200,
+            serde_json::to_value(file).unwrap(),
+        );
+    }
+}

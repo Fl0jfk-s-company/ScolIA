@@ -28,6 +28,7 @@ object RegistreModules {
         DECLARATION_PARLER,
         EnvoiInfirmerie.DECLARATION,
         ExclusionsCours.DECLARATION,
+        FileDiscipline.DECLARATION,
         RetenuesAed.DECLARATION,
         DECLARATION_PERSONNES_AUTORISEES,
         DECLARATION_SORTIES,

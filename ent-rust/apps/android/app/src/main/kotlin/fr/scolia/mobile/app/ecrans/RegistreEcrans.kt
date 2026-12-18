@@ -30,6 +30,7 @@ object RegistreEcrans {
         ecranParler,
         ecranEnvoiInfirmerie,
         ecranExclusionsCours,
+        ecranFileDiscipline,
         ecranRetenuesAed,
         ecranSuiviPersonnel,
         ecranPersonnesAutorisees,

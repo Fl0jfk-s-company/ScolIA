@@ -38,6 +38,7 @@ public enum RegistreModules {
             Orientation.declaration,
             EnvoiInfirmerie.declaration,
             ExclusionsCours.declaration,
+            FileDiscipline.declaration,
             RetenuesAed.declaration,
         ]
 
