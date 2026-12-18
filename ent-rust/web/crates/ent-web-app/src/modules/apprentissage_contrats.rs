@@ -44,7 +44,7 @@ pub fn texte_essai(jours_comptes: i64, jours_restants: i64, terminee: bool) -> S
 /// Retour d'une resynchronisation : nombre d'écarts consignés.
 pub fn texte_resync(ecarts: usize) -> String {
     match ecarts {
-        0 => "Resynchronisation consignée : aucun écart avec le fichier du CFA.".to_string(),
+        0 => "Resynchronisation consignée : aucun écart relevé pour ce contrat dans cet import (vérifiez que l'import le concerne).".to_string(),
         1 => {
             "Resynchronisation consignée : 1 écart relevé (le contrat n'a pas changé).".to_string()
         }
@@ -407,7 +407,7 @@ mod tests {
             "Essai en cours : 10 jour(s) comptés, 35 restant(s)."
         );
         assert!(texte_essai(45, 0, true).starts_with("Essai terminé"));
-        assert!(texte_resync(0).contains("aucun écart"));
+        assert!(texte_resync(0).contains("aucun écart relevé"));
         assert!(texte_resync(1).contains("1 écart relevé"));
         assert!(texte_resync(3).contains("3 écarts relevés"));
     }

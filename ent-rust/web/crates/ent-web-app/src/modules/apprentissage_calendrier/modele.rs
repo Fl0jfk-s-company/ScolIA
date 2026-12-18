@@ -7,6 +7,9 @@ use ent_web_api::JourAlternanceApi;
 /// Au plus 400 jours par envoi (limite du serveur).
 pub const JOURS_MAX: usize = 400;
 
+/// Longueur maximale d'un bloc du rythme proposé (aide de saisie).
+pub const SEMAINES_MAX: u32 = 52;
+
 pub const LIEUX: [&str; 3] = ["centre", "entreprise", "conge"];
 
 pub fn libelle_lieu(lieu: &str) -> &'static str {
@@ -89,6 +92,9 @@ pub fn rythme_en_semaines(
     }
     if (au - du).num_days() as usize > JOURS_MAX {
         return Err("Période trop longue (400 jours au plus) : la couper en deux.".to_string());
+    }
+    if semaines_centre > SEMAINES_MAX || semaines_entreprise > SEMAINES_MAX {
+        return Err(format!("Un bloc compte {SEMAINES_MAX} semaines au plus."));
     }
     let cycle = i64::from(semaines_centre + semaines_entreprise);
     let lundi0 = du - Duration::days(i64::from(du.weekday().num_days_from_monday()));
@@ -246,6 +252,15 @@ mod tests {
     }
 
     #[test]
+    fn rythme_commencant_en_milieu_de_semaine() {
+        // 2027-01-06 est un mercredi : la semaine du 4 est en centre, la suivante en entreprise.
+        let v = rythme_en_semaines(d("2027-01-06"), d("2027-01-13"), 1, 1, true).unwrap();
+        assert_eq!(v.len(), 6);
+        assert!(v[..3].iter().all(|j| j.lieu == "centre"));
+        assert!(v[3..].iter().all(|j| j.lieu == "entreprise"));
+    }
+
+    #[test]
     fn rythme_depart_en_entreprise() {
         let v = rythme_en_semaines(d("2027-01-04"), d("2027-01-15"), 1, 1, false).unwrap();
         assert_eq!(v[0].lieu, "entreprise");
@@ -257,6 +272,8 @@ mod tests {
         assert!(rythme_en_semaines(d("2027-01-04"), d("2027-02-01"), 0, 1, true).is_err());
         assert!(rythme_en_semaines(d("2027-02-01"), d("2027-01-04"), 1, 1, true).is_err());
         assert!(rythme_en_semaines(d("2027-01-04"), d("2028-06-01"), 1, 1, true).is_err());
+        assert!(rythme_en_semaines(d("2027-01-04"), d("2027-02-01"), u32::MAX, 1, true).is_err());
+        assert!(rythme_en_semaines(d("2027-01-04"), d("2027-02-01"), 53, 1, true).is_err());
         assert!(
             rythme_en_semaines(d("2027-01-09"), d("2027-01-10"), 1, 1, true)
                 .unwrap_err()

@@ -73,6 +73,7 @@ fn Creation(courant: RwSignal<Option<Uuid>>) -> impl IntoView {
     let sem_ent = RwSignal::new("2".to_string());
     let depart = RwSignal::new("centre".to_string());
     let saisie = RwSignal::new(String::new());
+    let proposition = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
 
     // Dates proposées après l'hydratation (jamais dans le HTML rendu par le serveur).
@@ -96,10 +97,20 @@ fn Creation(courant: RwSignal<Option<Uuid>>) -> impl IntoView {
         ) else {
             return erreur.set(Some("Nombres de semaines entiers attendus.".to_string()));
         };
+        // Les corrections manuelles ne sont jamais écrasées : seule une zone vide ou inchangée est remplacée.
+        let actuel = saisie.get_untracked();
+        if !actuel.trim().is_empty() && actuel != proposition.get_untracked() {
+            return erreur.set(Some(
+                "La zone des jours a été modifiée : videz-la avant de proposer un nouveau rythme."
+                    .to_string(),
+            ));
+        }
         match rythme_en_semaines(d, f, c, e, depart.get_untracked() == "centre") {
             Ok(j) => {
                 erreur.set(None);
-                saisie.set(jours_en_texte(&j));
+                let t = jours_en_texte(&j);
+                proposition.set(t.clone());
+                saisie.set(t);
             }
             Err(m) => erreur.set(Some(m)),
         }
@@ -226,6 +237,7 @@ fn UnCalendrier(
     let saisie = RwSignal::new(jours_en_texte(&calendrier.jours));
     let erreur = RwSignal::new(None::<String>);
     let taux = RwSignal::new(None::<String>);
+    let confirmer = RwSignal::new(false);
     let semaines = par_semaine(&calendrier.jours);
     let periode = etendue(&calendrier.jours)
         .map(|(a, b)| format!("du {a} au {b}"))
@@ -250,7 +262,7 @@ fn UnCalendrier(
             taux.set(Some(
                 match session::client().apprentissage_taux_centre(cid, None).await {
                     Ok(t) => texte_taux(t.jours_centre, t.jours_total, t.pourcent, t.sous_le_seuil),
-                    Err(_) => "Taux indisponible.".to_string(),
+                    Err(e) => crate::noyau::ecriture::message_echec(e),
                 },
             ));
         });
@@ -302,12 +314,22 @@ fn UnCalendrier(
                         {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
                         <div class="fgc-actions">
                             <Bouton variante=Variante::Secondaire soumettre=true en_cours=ecr.en_cours>"Enregistrer les jours"</Bouton>
-                            <Bouton variante=Variante::Primaire en_cours=ecr.en_cours on_click=Callback::new(move |_| {
-                                ecr.lancer(async move {
-                                    session::client().apprentissage_publier_calendrier(cid).await?;
-                                    Ok("Calendrier publié : l'appel et les attentes de présence le suivent.".to_string())
-                                });
-                            })>"Publier"</Bouton>
+                            {move || if confirmer.get() {
+                                view! {
+                                    <Bouton variante=Variante::Primaire en_cours=ecr.en_cours on_click=Callback::new(move |_| {
+                                        confirmer.set(false);
+                                        ecr.lancer(async move {
+                                            session::client().apprentissage_publier_calendrier(cid).await?;
+                                            Ok("Calendrier publié : l'appel et les attentes de présence le suivent.".to_string())
+                                        });
+                                    })>"Confirmer la publication (définitive)"</Bouton>
+                                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| confirmer.set(false))>"Annuler"</Bouton>
+                                }.into_any()
+                            } else {
+                                view! {
+                                    <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| confirmer.set(true))>"Publier"</Bouton>
+                                }.into_any()
+                            }}
                         </div>
                     </form>
                 }.into_any()
