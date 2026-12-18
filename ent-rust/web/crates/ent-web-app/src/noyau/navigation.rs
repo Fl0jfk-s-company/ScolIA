@@ -13,6 +13,8 @@ pub const EMPLOI_DU_TEMPS: &str = "/web/emploi-du-temps";
 pub const EDT_SEMAINE: &str = "/web/edt/semaine";
 /// Absences de personnel et remplacements (`edt.gerer`) : S2-5.
 pub const REMPLACEMENTS: &str = "/web/edt/remplacements";
+/// Publication des versions d'emploi du temps (socle 10, T5) : réservée à `edt.publication_lire`.
+pub const PUBLICATION_EDT: &str = "/web/edt/publications";
 /// Changements d'emploi du temps vus par l'élève et sa famille : S2-5.
 pub const CHANGEMENTS_EDT: &str = "/web/changements-edt";
 /// Délégations de droits (« mes délégations » pour le personnel, gestion avec `delegations.gerer`).
@@ -25,6 +27,8 @@ pub const MON_ESPACE_PERSONNEL: &str = "/web/personnels/mon-espace";
 pub const MON_ESPACE_SALARIE: &str = "/web/rh/mon-espace";
 /// Missions du personnel (socle 6, P11e) : lecture pour tout le personnel, écriture selon `missions.gerer`.
 /// Échéances RH (socle 49, RH-W3) : réservées à `rh.echeances.lire`.
+/// Pouvoirs de signature et délégations par objet (socle 6, P6) : tout le personnel (ses pouvoirs, déléguer).
+pub const POUVOIRS_SIGNATURE: &str = "/web/personnels/signature";
 pub const CAMPAGNE_PAIE: &str = "/web/paie/campagne";
 /// Calculs de paie (socle 49, RH12b) : lecture `paie.bulletins.lire`, lancement `paie.calculer`.
 pub const CALCULS_PAIE: &str = "/web/paie/calculs";
@@ -63,6 +67,8 @@ pub const ASSIDUITE: &str = "/web/assiduite";
 /// Accueil : situation d'un élève avant de déclarer (AS-216).
 pub const ACCUEIL_ELEVE: &str = "/web/assiduite/accueil";
 pub const REFERENTIEL: &str = "/web/referentiel";
+/// Sites, bâtiments et salles (socle 5, S2) : proposés à qui gère le référentiel.
+pub const SITES_SALLES: &str = "/web/structure/salles";
 pub const SIGNALEMENTS: &str = "/web/signalements";
 /// Discipline (socle 13, D1) : file de traitement (`discipline.incidents.traiter`) et déclaration (`incidents.declarer`).
 pub const DISCIPLINE: &str = "/web/discipline";
@@ -355,6 +361,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.peut_gerer_referentiel() {
         v.push(entree("Référentiel", REFERENTIEL, NomIcone::Salle));
     }
+    if droits.personnel && moteur.peut_gerer_referentiel() {
+        v.push(entree("Sites et salles", SITES_SALLES, NomIcone::Salle));
+    }
     if droits.trancher_justificatif {
         v.push(entree("Vie scolaire", VIE_SCOLAIRE, NomIcone::Personne));
     }
@@ -509,6 +518,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.peut_gerer_edt() {
         v.push(entree("Remplacements", REMPLACEMENTS, NomIcone::Personne));
     }
+    if droits.personnel && moteur.peut_lire_publications_edt() {
+        v.push(entree("Publication EDT", PUBLICATION_EDT, NomIcone::Agenda));
+    }
     if droits.personnel {
         v.push(entree("Délégations", DELEGATIONS, NomIcone::Passkey));
     }
@@ -574,6 +586,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             "Répartition N+1",
             REPARTITION_PERSONNEL,
             NomIcone::Agenda,
+        ));
+    }
+    if droits.personnel && (moteur.peut_habiliter_signature() || moteur.peut_gerer_delegations()) {
+        v.push(entree(
+            "Pouvoirs de signature",
+            POUVOIRS_SIGNATURE,
+            NomIcone::Passkey,
         ));
     }
     if droits.personnel && moteur.peut_revoir_acces() {
@@ -1138,6 +1157,72 @@ mod tests {
         }
         // Chemins disjoints : « Délégations » ne s'allume pas sur la revue.
         assert!(!ent_web_ui::lien_actif(DELEGATIONS, REVUE_ACCES_PERSONNEL));
+    }
+
+    #[test]
+    fn les_pouvoirs_de_signature_suivent_le_moteur() {
+        let chef = DroitsMoteur::new(vec![droit("signature.habiliter", "etablissement")]);
+        let gestion = DroitsMoteur::new(vec![droit("delegations.gerer", "etablissement")]);
+        for moteur in [&chef, &gestion] {
+            for role in ["admin", "direction"] {
+                let v = adresses(droits_du_role(role), moteur);
+                assert!(v.contains(&POUVOIRS_SIGNATURE.to_string()), "{role}");
+            }
+        }
+        // Sans le droit, ou sans réponse du moteur : aucune entrée (l'adresse reste ouverte au personnel) ;
+        // famille et élève : jamais.
+        let sans = adresses(droits_du_role("admin"), &DroitsMoteur::default());
+        assert!(!sans.contains(&POUVOIRS_SIGNATURE.to_string()));
+        for role in ["parent", "eleve"] {
+            let v = adresses(droits_du_role(role), &chef);
+            assert!(!v.contains(&POUVOIRS_SIGNATURE.to_string()), "{role}");
+        }
+        // Chemins disjoints : « Revue des accès » et « Délégations » ne s'allument pas sur les pouvoirs.
+        assert!(!ent_web_ui::lien_actif(
+            REVUE_ACCES_PERSONNEL,
+            POUVOIRS_SIGNATURE
+        ));
+        assert!(!ent_web_ui::lien_actif(DELEGATIONS, POUVOIRS_SIGNATURE));
+        assert!(!ent_web_ui::lien_actif(POUVOIRS_SIGNATURE, DELEGATIONS));
+    }
+
+    #[test]
+    fn les_sites_et_salles_suivent_la_gestion_du_referentiel() {
+        let gestion = DroitsMoteur::new(vec![droit("referentiel.gerer", "etablissement")]);
+        let v = adresses(droits_du_role("admin"), &gestion);
+        assert!(v.contains(&SITES_SALLES.to_string()));
+        // Lecture seule ou sans réponse du moteur : aucune entrée ; famille et élève : jamais.
+        let lecture = DroitsMoteur::new(vec![droit("referentiel.lire", "etablissement")]);
+        assert!(!adresses(droits_du_role("admin"), &lecture).contains(&SITES_SALLES.to_string()));
+        assert!(!adresses(droits_du_role("admin"), &DroitsMoteur::default())
+            .contains(&SITES_SALLES.to_string()));
+        for role in ["parent", "eleve"] {
+            let v = adresses(droits_du_role(role), &gestion);
+            assert!(!v.contains(&SITES_SALLES.to_string()), "{role}");
+        }
+        // Chemins disjoints : « Référentiel » ne s'allume pas sur les sites et salles.
+        assert!(!ent_web_ui::lien_actif(REFERENTIEL, SITES_SALLES));
+        assert!(!ent_web_ui::lien_actif(SITES_SALLES, REFERENTIEL));
+    }
+
+    #[test]
+    fn la_publication_de_l_edt_suit_le_droit_du_moteur() {
+        let publication = DroitsMoteur::new(vec![droit("edt.publication_lire", "etablissement")]);
+        for role in ["admin", "direction", "administratif"] {
+            let v = adresses(droits_du_role(role), &publication);
+            assert!(v.contains(&PUBLICATION_EDT.to_string()), "{role}");
+        }
+        // Sans le droit, ou sans réponse du moteur : aucune entrée ; famille et élève : jamais.
+        let sans = adresses(droits_du_role("admin"), &DroitsMoteur::default());
+        assert!(!sans.contains(&PUBLICATION_EDT.to_string()));
+        for role in ["parent", "eleve"] {
+            let v = adresses(droits_du_role(role), &publication);
+            assert!(!v.contains(&PUBLICATION_EDT.to_string()), "{role}");
+        }
+        // Chemins disjoints : ni la semaine ni les remplacements ne s'allument sur la publication.
+        assert!(!ent_web_ui::lien_actif(EDT_SEMAINE, PUBLICATION_EDT));
+        assert!(!ent_web_ui::lien_actif(REMPLACEMENTS, PUBLICATION_EDT));
+        assert!(!ent_web_ui::lien_actif(PUBLICATION_EDT, REMPLACEMENTS));
     }
 
     #[test]

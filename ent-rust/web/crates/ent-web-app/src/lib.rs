@@ -336,6 +336,9 @@ pub fn App() -> impl IntoView {
                     // Le macro `view!` regroupe les enfants par 16 : au-delà de 256 enfants directs, le tuple de tête dépasse 16 et ne compile plus.
                     // Les dernières routes vivent donc dans un groupe sans mise en page propre (chemin vide, simple `Outlet`).
                     <ParentRoute path=path!("") view=GroupeRoutes>
+                        <Route path=path!("edt/publications") view=modules::edt_publication::PageEdtPublication/>
+                        <Route path=path!("personnels/signature") view=modules::personnels_signature::PagePouvoirsSignature/>
+                        <Route path=path!("structure/salles") view=modules::structure_lieux::PageStructureLieux/>
                         <Route path=path!("referentiel") view=modules::referentiel_admin::PageReferentiel/>
                         <Route path=path!("referentiel/annees") view=modules::referentiel_admin::PageAnnees/>
                         <Route path=path!("referentiel/structure") view=modules::referentiel_admin::PageStructure/>
