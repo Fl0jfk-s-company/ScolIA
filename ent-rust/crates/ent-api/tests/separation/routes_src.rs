@@ -20,7 +20,6 @@ const METHODES: [(&str, &str); 5] = [
 /// Toutes les sources qui déclarent des routes (routeurs fusionnés par
 /// `routes.rs` : cahier, communication_s28, dossier, edt_s2, évaluations, finances, inscriptions, santé, référentiel, référentiel S2-2, rôles,
 /// vie scolaire, personnels, services d'enseignement). Une nouvelle source de routes doit être ajoutée ici (le test d'inventaire compare avec les fichiers de `src/`).
-pub const SOURCES: [&str; 133] = [
 pub const SOURCES: &[&str] = &[
     include_str!("../../src/routes.rs"),
     include_str!("../../src/cdi.rs"),
@@ -221,16 +220,14 @@ pub const SOURCES: &[&str] = &[
     include_str!("../../src/rgpd_extrait.rs"),
     include_str!("../../src/acces_traces.rs"),
     include_str!("../../src/rgpd_violations.rs"),
-    include_str!("../../src/internat_encadrement.rs"),
-];
-
-/// Fichiers de `src/` contenant `.route(` : doit être couvert par `SOURCES`.
-pub const NOMS_SOURCES: [&str; 133] = [
     include_str!("../../src/apprentissage_suivi.rs"),
     include_str!("../../src/apprentissage_contrats.rs"),
     include_str!("../../src/apprentissage_maitre.rs"),
     include_str!("../../src/mobile_appareils.rs"),
+    include_str!("../../src/internat_encadrement.rs"),
+];
 
+/// Fichiers de `src/` contenant `.route(` : doit être couvert par `SOURCES`.
 pub const NOMS_SOURCES: &[&str] = &[
     "routes.rs",
     "cdi.rs",
@@ -428,7 +425,6 @@ pub const NOMS_SOURCES: &[&str] = &[
     "rgpd_extrait.rs",
     "acces_traces.rs",
     "rgpd_violations.rs",
-    "internat_encadrement.rs",
     "apprentissage_suivi.rs",
     "apprentissage_contrats.rs",
     "apprentissage_maitre.rs",
@@ -436,6 +432,7 @@ pub const NOMS_SOURCES: &[&str] = &[
     "messagerie_m3.rs",
     "messagerie_m2_m4.rs",
     "mobile_appareils.rs",
+    "internat_encadrement.rs",
 ];
 
 pub fn routes() -> Vec<RouteDecl> {
