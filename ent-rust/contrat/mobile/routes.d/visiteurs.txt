@@ -1,0 +1,4 @@
+# Accueil (socle 14, AC7) : registre des visiteurs, arrivée, départ et visiteurs présents. Relecture du registre, export et remise d'un élève restent sur le web (D-003).
+GET /accueil/visites/presents
+POST /accueil/visites
+POST /accueil/visites/{id}/depart

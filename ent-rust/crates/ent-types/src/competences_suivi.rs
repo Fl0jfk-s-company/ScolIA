@@ -27,6 +27,9 @@ pub struct PositionnerDto {
     pub date: Option<NaiveDate>,
     pub statut: String,
     pub niveau: Option<String>,
+    /// Motif interne d'un « non évaluable » (CC-17) ; absent pour les autres statuts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motif: Option<String>,
 }
 
 /// Un positionnement tel que le serveur le rend (personnel : tout, annulés marqués).
@@ -45,6 +48,11 @@ pub struct PositionnementDto {
     pub niveau_code: Option<String>,
     #[serde(default)]
     pub niveau_libelle: Option<String>,
+    #[serde(default)]
+    pub echelle_code: Option<String>,
+    /// Motif interne d'un « non évaluable » : personnel seulement (CC-17).
+    #[serde(default)]
+    pub motif_non_evaluable: Option<String>,
     pub source: String,
     pub version: i32,
     #[serde(default)]

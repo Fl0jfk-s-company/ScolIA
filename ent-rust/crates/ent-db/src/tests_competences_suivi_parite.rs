@@ -33,6 +33,8 @@ fn json_des_vues_relu_par_le_web() {
         statut: "positionne".into(),
         niveau_code: Some("satisfaisante".into()),
         niveau_libelle: Some("Maîtrise satisfaisante".into()),
+        echelle_code: Some("maitrise".into()),
+        motif_non_evaluable: None,
         source: "observation".into(),
         version: 2,
         auteur_user_id: Some(Uuid::new_v4()),
@@ -66,7 +68,7 @@ fn json_des_vues_relu_par_le_web() {
 /// Les commandes écrites par le web se relisent dans celles du serveur.
 #[test]
 fn commandes_du_web_relues_par_le_serveur() {
-    let c = t::PositionnerDto { eleve_id: Uuid::new_v4(), element_id: Uuid::new_v4(), date: Some(NaiveDate::from_ymd_opt(2026, 12, 3).unwrap()), statut: "positionne".into(), niveau: Some("fragile".into()) };
+    let c = t::PositionnerDto { eleve_id: Uuid::new_v4(), element_id: Uuid::new_v4(), date: Some(NaiveDate::from_ymd_opt(2026, 12, 3).unwrap()), statut: "positionne".into(), niveau: Some("fragile".into()), motif: None };
     let s: Positionner = serde_json::from_value(serde_json::to_value(&c).unwrap()).unwrap();
     assert_eq!((s.statut.as_str(), s.niveau.as_deref(), s.date), ("positionne", Some("fragile"), c.date));
     let sans_date = t::PositionnerDto { date: None, niveau: None, statut: "non_evalue".into(), ..c };

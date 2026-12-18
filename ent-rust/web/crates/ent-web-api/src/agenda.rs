@@ -3,10 +3,11 @@
 
 use chrono::NaiveDate;
 use ent_types::agenda::{
-    AnnulationEvenement, AnnulationReservation, ApercuPublication, CreneauSemaine,
-    DemandePublication, EvenementCree, EvenementDetail, ModifEvenement, NouvelEvenement,
-    NouvelleReservation, PlanningSalle, RapportReservation, RechercheSalle, ReponseCoupon,
-    ReponseInvitation, ReservationVue, SalleDispo, VueAgenda,
+    AnnulationEvenement, AnnulationReservation, ApercuPublication, ChoixCreneau, CreneauSemaine,
+    DemandePublication, EvenementCree, EvenementDetail, MarquerRdv, ModifEvenement, MotifRdv,
+    NouvelEvenement, NouvelleReservation, PlanningSalle, ProposerCreneaux, RapportReservation,
+    RdvVue, RechercheSalle, ReponseCoupon, ReponseInvitation, ReservationVue, SalleDispo,
+    VueAgenda,
 };
 use uuid::Uuid;
 
@@ -202,6 +203,79 @@ impl ApiClient {
             Methode::Post,
             &format!("/agenda/reservations/{id}/annuler"),
             Some(corps(a)?),
+        )
+        .await
+    }
+}
+
+// ───────────────────────── Rendez-vous individuels (lot AG4) ─────────────────────────
+
+impl ApiClient {
+    /// `GET /agenda/rdv` : mes rendez-vous, selon ma place (hôte, participant, informé).
+    pub async fn agenda_rdv_miens(&self) -> Result<Vec<RdvVue>, ApiError> {
+        self.appel(Methode::Get, "/agenda/rdv", None).await
+    }
+
+    /// `POST /agenda/rdv/{id}/choisir`.
+    pub async fn agenda_rdv_choisir(&self, id: Uuid, c: &ChoixCreneau) -> Result<RdvVue, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/rdv/{id}/choisir"),
+            Some(corps(c)?),
+        )
+        .await
+    }
+
+    /// `POST /agenda/rdv/{id}/refuser`.
+    pub async fn agenda_rdv_refuser(&self, id: Uuid, m: &MotifRdv) -> Result<RdvVue, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/rdv/{id}/refuser"),
+            Some(corps(m)?),
+        )
+        .await
+    }
+
+    /// `POST /agenda/rdv/{id}/annuler`.
+    pub async fn agenda_rdv_annuler(&self, id: Uuid, m: &MotifRdv) -> Result<RdvVue, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/rdv/{id}/annuler"),
+            Some(corps(m)?),
+        )
+        .await
+    }
+
+    /// `POST /agenda/rdv/{id}/empechement` : « je ne peux plus », le serveur rouvre la proposition.
+    pub async fn agenda_rdv_empechement(&self, id: Uuid, m: &MotifRdv) -> Result<RdvVue, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/rdv/{id}/empechement"),
+            Some(corps(m)?),
+        )
+        .await
+    }
+
+    /// `POST /agenda/rdv/{id}/creneaux` : l'hôte propose (ou repropose) des créneaux.
+    pub async fn agenda_rdv_creneaux(
+        &self,
+        id: Uuid,
+        p: &ProposerCreneaux,
+    ) -> Result<RdvVue, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/rdv/{id}/creneaux"),
+            Some(corps(p)?),
+        )
+        .await
+    }
+
+    /// `POST /agenda/rdv/{id}/marquer` : `honore` ou `non_venu`.
+    pub async fn agenda_rdv_marquer(&self, id: Uuid, m: &MarquerRdv) -> Result<RdvVue, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/rdv/{id}/marquer"),
+            Some(corps(m)?),
         )
         .await
     }

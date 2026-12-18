@@ -33,6 +33,11 @@ pub fn saisie_depuis(d: &SortieDetailDto) -> SaisieVoyage {
             .map(|n| n.to_string())
             .unwrap_or_default(),
         point_rendez_vous: s.point_rendez_vous.clone().unwrap_or_default(),
+        limite: s
+            .inscription_limite
+            .map(|d| d.format("%Y-%m-%d").to_string())
+            .unwrap_or_default(),
+        paiement: s.paiement_modalites.clone().unwrap_or_default(),
         besoin_car: s.besoin_car,
         classes: d.publics.iter().filter_map(|p| p.classe_id).collect(),
     }
@@ -110,6 +115,8 @@ mod tests {
                 point_rendez_vous: Some("Parvis".into()),
                 consignes_transport: Some("Valise".into()),
                 places_encadrant_a_pourvoir: 2,
+                inscription_limite: None,
+                paiement_modalites: None,
                 contournement_devis_motif: None,
                 liste_confirmee_le: None,
                 version: 7,
