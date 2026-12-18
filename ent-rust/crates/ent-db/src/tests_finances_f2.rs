@@ -454,6 +454,16 @@ async fn cf_74_repartition_sans_acceptation_ni_piece_reste_en_attente() {
     tx.commit().await.unwrap();
     assert_eq!(lus.origine, payeurs::Origine::Liens);
     assert_eq!(lus.parts.len(), 1);
+    // Chaque payeur désigné voit la proposition : ses parts et le nombre des autres, jamais leur identité ; un tiers rien.
+    let vue_tom = ent.designations_a_accepter_for_actor(etab, c.parent_tom.user_id).await.unwrap();
+    assert_eq!(vue_tom.len(), 1);
+    assert_eq!(vue_tom[0].groupe_id, prop.groupe_id);
+    assert_eq!(vue_tom[0].mes_parts.len(), 1);
+    assert_eq!(vue_tom[0].mes_parts[0].part_bps, 4_000);
+    assert_eq!(vue_tom[0].autres_payeurs, 1);
+    let vue_lea = ent.designations_a_accepter_for_actor(etab, c.parent_lea.user_id).await.unwrap();
+    assert_eq!(vue_lea[0].mes_parts[0].part_bps, 6_000);
+    assert!(ent.designations_a_accepter_for_actor(etab, c.cpe.user_id).await.unwrap().is_empty());
     // Une personne non désignée (un parent d'un autre foyer) reçoit « introuvable », jamais « refusé ».
     let autre = ent.repondre_designation_for_actor(etab, c.cpe.user_id, "cpe", prop.groupe_id, true).await;
     assert!(matches!(autre, Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))), "{autre:?}");
@@ -466,6 +476,7 @@ async fn cf_74_repartition_sans_acceptation_ni_piece_reste_en_attente() {
     let toujours = payeurs::payeurs_a(&mut tx, etab, el, "toutes", d(2030, 11, 1), false).await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!(toujours.origine, payeurs::Origine::Liens);
+    assert!(ent.designations_a_accepter_for_actor(etab, c.parent_tom.user_id).await.unwrap().is_empty(), "refusée : plus rien à accepter");
     // On ne peut pas répondre deux fois.
     assert!(ent.repondre_designation_for_actor(etab, c.parent_tom.user_id, "parent", prop.groupe_id, true).await.is_err());
 }

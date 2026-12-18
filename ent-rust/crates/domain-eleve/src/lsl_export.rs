@@ -1,5 +1,7 @@
-//! Export LSL / notes nationales — CSV minimal (P1 partiel).
+//! Export de travail LSL (non officiel) — CSV minimal ; n'est **pas** un fichier LSL (socle 9, X0).
+//! Formats officiels : socles 22, 23, 37, 38, 50 sur le moteur d'exports du socle 9 (X7).
 
+use crate::csv_travail::cellule_csv;
 use crate::DomainError;
 use chrono::NaiveDate;
 use uuid::Uuid;
@@ -17,41 +19,22 @@ pub struct LigneLsl {
 }
 
 pub fn render_lsl_csv(lignes: &[LigneLsl]) -> String {
-    let mut out = String::from(
-        "ine;nom;prenom;classe;matiere;note_20;appreciation;periode\n",
-    );
+    let mut out = String::from("ine;nom;prenom;classe;matiere;note_20;appreciation;periode\n");
     for l in lignes {
-        let note = l
-            .note_sur_20
-            .map(|n| format!("{n:.2}"))
-            .unwrap_or_default();
+        let note = l.note_sur_20.map(|n| format!("{n:.2}")).unwrap_or_default();
         out.push_str(&format!(
             "{};{};{};{};{};{};{};{}\n",
-            csv_esc(&l.ine),
-            csv_esc(&l.nom),
-            csv_esc(&l.prenom),
-            csv_esc(&l.classe),
-            csv_esc(&l.matiere_code),
+            cellule_csv(&l.ine),
+            cellule_csv(&l.nom),
+            cellule_csv(&l.prenom),
+            cellule_csv(&l.classe),
+            cellule_csv(&l.matiere_code),
             note,
-            csv_esc(&l.appreciation),
-            csv_esc(&l.periode),
+            cellule_csv(&l.appreciation),
+            cellule_csv(&l.periode),
         ));
     }
     out
-}
-
-/// Échappement CSV (séparateur `;`) **et** neutralisation de l'injection de formule
-/// (D14, socle 21) : une cellule qui commence par `=`, `+`, `-`, `@`, tabulation ou
-/// retour chariot serait interprétée comme une formule par un tableur ; on la
-/// préfixe d'une apostrophe.
-fn csv_esc(s: &str) -> String {
-    let proteger = s.starts_with(['=', '+', '-', '@', '\t', '\r']);
-    let s = if proteger { format!("'{s}") } else { s.to_string() };
-    if s.contains(';') || s.contains('"') || s.contains('\n') || s.contains('\r') {
-        format!("\"{}\"", s.replace('"', "\"\""))
-    } else {
-        s
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -101,9 +84,9 @@ mod tests {
 
     #[test]
     fn csv_neutralise_les_formules() {
-        assert_eq!(super::csv_esc("=1+1"), "'=1+1");
-        assert_eq!(super::csv_esc("@SUM(A1)"), "'@SUM(A1)");
-        assert_eq!(super::csv_esc("-2"), "'-2");
-        assert_eq!(super::csv_esc("Dupont"), "Dupont");
+        assert_eq!(super::cellule_csv("=1+1"), "'=1+1");
+        assert_eq!(super::cellule_csv("@SUM(A1)"), "'@SUM(A1)");
+        assert_eq!(super::cellule_csv("-2"), "'-2");
+        assert_eq!(super::cellule_csv("Dupont"), "Dupont");
     }
 }

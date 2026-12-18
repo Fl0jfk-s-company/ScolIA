@@ -1,0 +1,12 @@
+/* Inaptitudes à l'EPS (socle 34, S4, SW4) : classes préfixées sin-. */
+.sin-section { margin-block: var(--espace-6, 1.5rem); }
+.sin-titre { margin-block: var(--espace-4, 1rem) var(--espace-2, .5rem); font-size: 1.05rem; }
+.sin-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+.sin-ligne { border: 1px solid var(--bordure, #d0d5dd); border-radius: .5rem; padding: .75rem 1rem; }
+.sin-ligne__tete { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.sin-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
+.sin-formulaire { display: grid; gap: .75rem; max-width: 40rem; }
+.sin-erreur { color: var(--erreur, #b42318); margin: 0; }
+@media (max-width: 640px) {
+    .sin-actions { flex-direction: column; align-items: stretch; }
+}

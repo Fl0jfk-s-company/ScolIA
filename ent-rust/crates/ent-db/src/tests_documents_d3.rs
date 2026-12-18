@@ -770,7 +770,8 @@ async fn t_verification_publique_par_code() {
     assert_eq!(titulaire, "L. DUPONT, né(e) en 2012");
     assert_eq!(empreinte_sha256.len(), 64);
     // L'empreinte hexadécimale est retirée avant la recherche : « 4e » ou « 10 » y apparaissent par hasard.
-    let texte = format!("{rep:?}").replace(&empreinte_sha256, "");
+    // La date d'émission (publique) est retirée aussi : le jour 10 du mois y met « -10 » (test rouge le 10 de chaque mois).
+    let texte = format!("{rep:?}").replace(&empreinte_sha256, "").replace(&emis_le.to_string(), "");
     for interdit in ["ULIS", "4e", "-10", "mars", "Laura", "Lily", "adresse"] {
         assert!(
             !texte.contains(interdit),
