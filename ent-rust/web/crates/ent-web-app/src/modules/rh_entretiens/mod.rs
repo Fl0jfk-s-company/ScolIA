@@ -1,8 +1,9 @@
 //! Entretiens professionnels (socle 49, lot RH8) : `/web/rh/entretiens`. Les entretiens de parcours, bilans à huit ans et
-//! retours d'absence à tenir ou en retard. Aucun nom ni nature d'absence : le serveur ne lit jamais le motif.
+//! retours d'absence à tenir ou en retard, puis la planification et le suivi des entretiens d'une personne choisie par son nom (tenue, partie de l'employeur du compte rendu, signature). Aucune nature d'absence : le serveur ne lit jamais le motif.
 //! Le serveur reste l'autorité (droit `rh.entretiens.gerer`).
 
 pub mod modele;
+mod suivi;
 
 use ent_web_ui::{AccesRefuse, Badge, Bouton, EnTetePage, EtatVide, Squelette, Variante};
 use leptos::prelude::*;
@@ -13,6 +14,7 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 use modele::{libelle_type, phrase_echeance, ton};
+use suivi::SuiviEntretiens;
 
 #[component]
 pub fn PageEntretiens() -> impl IntoView {
@@ -26,7 +28,7 @@ pub fn PageEntretiens() -> impl IntoView {
             sous_titre="Ce qui doit être tenu : parcours tous les deux ans, bilan à huit ans, retour d'absence.".to_string()
         />
         {move || if droits.get().personnel && moteur.get().peut_gerer_entretiens_rh() {
-            view! { <Echeances/> }.into_any()
+            view! { <Echeances/> <SuiviEntretiens/> }.into_any()
         } else {
             view! { <AccesRefuse message="Cette page est réservée à qui conduit les entretiens professionnels."/> }.into_any()
         }}
@@ -38,7 +40,11 @@ fn Echeances() -> impl IntoView {
     let horizon = RwSignal::new(60u32);
     let liste = LocalResource::new(move || {
         let h = horizon.get();
-        async move { session::client().rh_entretiens_echeances(aujourdhui(), h).await }
+        async move {
+            session::client()
+                .rh_entretiens_echeances(aujourdhui(), h)
+                .await
+        }
     });
     view! {
         <div class="rhe-actions">

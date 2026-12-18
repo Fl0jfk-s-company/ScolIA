@@ -5,7 +5,7 @@
 use chrono::NaiveDate;
 use ent_types::paie_rh::{
     AccidentServiceDto, AeshEleveDto, ComparaisonRemunerationDto, ContestationEtatDto,
-    ControleEtatDto, EffectifRegimeDto, EngagementARevoirDto, EngagementAgentDto, EpiDto, EtatPayeurDto, EtatPayeurLigneDto,
+    ControleEtatDto, EffectifRegimeDto, EngagementARevoirDto, EngagementAgentDto, EntretienDto, EpiDto, EtatPayeurDto, EtatPayeurLigneDto,
     ExportCollectiviteDto, HabilitationDto, MasseSalarialeDto, MonEngagementDto, MonEtatServiceDto,
     PayeurExterneDto, PlanFormationDto, FormationDto, SalarieNomDto, RapportEffectifsDto, RegimeEngagementDto, SuiviPublicDto,
 };
@@ -437,6 +437,85 @@ impl ApiClient {
                 "au": au,
                 "heures_centiemes": heures_centiemes,
             })),
+        )
+        .await
+    }
+
+    // ───────────── RH8 : entretiens ─────────────
+
+    /// `POST /rh/salaries/{id}/entretiens` : planifie un entretien.
+    pub async fn rh_planifier_entretien(
+        &self,
+        salarie: Uuid,
+        type_entretien: &str,
+        prevu_le: NaiveDate,
+        reprise_le: Option<NaiveDate>,
+    ) -> Result<EntretienDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/salaries/{salarie}/entretiens"),
+            Some(json!({
+                "type_entretien": type_entretien,
+                "prevu_le": prevu_le,
+                "reprise_le": reprise_le,
+            })),
+        )
+        .await
+    }
+
+    /// `GET /rh/salaries/{id}/entretiens` : les entretiens d'une personne.
+    pub async fn rh_entretiens_du_salarie(&self, salarie: Uuid) -> Result<Vec<EntretienDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/rh/salaries/{salarie}/entretiens"), None)
+            .await
+    }
+
+    /// `POST /rh/entretiens/{id}/tenue?tenu_le=` : l'entretien a eu lieu.
+    pub async fn rh_tenir_entretien(&self, entretien: Uuid, le: NaiveDate) -> Result<EntretienDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/entretiens/{entretien}/tenue?tenu_le={le}"),
+            Some(json!({})),
+        )
+        .await
+    }
+
+    /// `POST /rh/entretiens/{id}/annulation` : annule un entretien planifié.
+    pub async fn rh_annuler_entretien(&self, entretien: Uuid) -> Result<(), ApiError> {
+        let _: Value = self
+            .appel(
+                Methode::Post,
+                &format!("/rh/entretiens/{entretien}/annulation"),
+                Some(json!({})),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// `POST /rh/entretiens/{id}/parties` : écrit la partie de l'employeur du compte rendu.
+    pub async fn rh_ecrire_partie_entretien(
+        &self,
+        entretien: Uuid,
+        partie: &str,
+        texte: &str,
+    ) -> Result<EntretienDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/entretiens/{entretien}/parties"),
+            Some(json!({ "partie": partie, "texte": texte })),
+        )
+        .await
+    }
+
+    /// `POST /rh/entretiens/{id}/signatures/{partie}` : signe une partie du compte rendu.
+    pub async fn rh_signer_partie_entretien(
+        &self,
+        entretien: Uuid,
+        partie: &str,
+    ) -> Result<EntretienDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/entretiens/{entretien}/signatures/{partie}"),
+            Some(json!({})),
         )
         .await
     }
