@@ -8,6 +8,7 @@ pub mod anti_abus;
 pub mod purge;
 mod apprentissage_contrats;
 mod apprentissage_maitre;
+mod apprentissage_qualite;
 mod apprentissage_suivi;
 mod auth;
 pub mod client_ip;

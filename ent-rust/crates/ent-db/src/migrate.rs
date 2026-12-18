@@ -982,6 +982,8 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     m!("3036_postbac_pba14_reprise"),
     m!("3038_postbac_pba13_indicateurs"),
     m!("3039_postbac_pba8_evaluations"),
+    // Socle 51, lot PBA12-M1 (3035 : taxe d'apprentissage, participation au conseil de perfectionnement du CFA ; **fin de tableau**, règle 38).
+    m!("3035_postbac_pba12_m1_taxe_instance"),
     // Socle 47, lot PI3 (2943 : calculs, valeurs, file à recalculer ; 2944 : instantanés figés ; **fin de tableau**, règle 38).
     m!("2943_pil_calcul_valeurs"),
     m!("2944_pil_instantane"),

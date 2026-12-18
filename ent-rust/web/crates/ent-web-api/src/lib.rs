@@ -24,6 +24,7 @@ mod agenda;
 mod appel;
 mod apprentissage_calendrier;
 mod apprentissage_imports;
+mod apprentissage_qualite;
 mod apprentissage_suivi;
 mod assiduite;
 mod assiduite_tableau;
@@ -235,6 +236,10 @@ pub use vie_scolaire::DecisionApi;
 // du prototype sont conservés comme alias.
 pub use apprentissage_calendrier::{CalendrierAlternanceApi, JourAlternanceApi};
 pub use apprentissage_imports::{EcartImportApi, LigneImportApi, LigneImportEnvoi};
+pub use apprentissage_qualite::{
+    BilanTaxeApi, HabilitationTaxeApi, ParticipantPerfectionnementApi, ReunionPerfectionnementApi,
+    VersementTaxeApi,
+};
 pub use apprentissage_suivi::{
     AlerteApprentissage, ContratSuiviApi, DerogationTravaux, EchangeCfa, EcheanceDerogation,
     EssaiApprentissage, ExportCfa, IndicateurPublieApi, IndicateursCalcules, LienOuvert,

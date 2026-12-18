@@ -14,6 +14,7 @@ pub mod apprentissage_calendrier;
 pub mod apprentissage_cfa;
 pub mod apprentissage_contrats;
 pub mod apprentissage_imports;
+pub mod apprentissage_qualite;
 pub mod apprentissage_suivi;
 pub mod assiduite_vs;
 pub mod bourses;
