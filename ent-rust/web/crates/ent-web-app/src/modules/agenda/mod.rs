@@ -7,6 +7,7 @@
 //! absentes sont **dites** (R-AG1). La date du jour n'est posée qu'après l'hydratation.
 
 pub mod modele;
+pub mod rdv;
 pub mod salles;
 
 use chrono::NaiveDate;

@@ -1277,6 +1277,143 @@ impl PgEnt {
         for a in &s.avec {
             self.exiger_eleve_visible(etab, actor, role, *a).await?;
         }
+        self.ecrire_voeux(etab, actor, s, maintenant).await
+    }
+
+
+    /// Camarades de classe internes que la famille peut citer dans un vœu (prénom et nom seulement), et ses choix.
+    pub async fn voeux_famille_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        annee: Uuid,
+        eleve: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<VoeuxFamilleDto, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
+        self.exiger_famille_voeux(&mut tx, etab, actor, role, eleve, jour)
+            .await?;
+        let (rentree, _) = annee_tx(&mut tx, etab, annee).await?;
+        let camarades = self
+            .camarades_voeux_tx(&mut tx, etab, eleve, rentree)
+            .await?;
+        let choisis: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT avec_eleve_id FROM ent_internat_voeu_cohabitation \
+              WHERE etablissement_id = $1 AND annee_id = $2 AND eleve_id = $3 AND retire_le IS NULL ORDER BY rang",
+        )
+        .bind(etab)
+        .bind(annee)
+        .bind(eleve)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(VoeuxFamilleDto { camarades, choisis })
+    }
+
+    /// La famille (titulaire) ou l'élève majeur saisit les vœux de cohabitation : seuls des camarades de classe
+    /// internes, jamais un élève protégé, trois au plus.
+    pub async fn saisir_voeux_famille_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        s: &VoeuxSaisieDto,
+        maintenant: DateTime<Utc>,
+    ) -> Result<VoeuxFamilleDto, EntDbError> {
+        if s.avec.len() > VOEUX_MAX {
+            return Err(invalide("trois vœux de cohabitation au plus"));
+        }
+        let distincts: HashSet<Uuid> = s.avec.iter().copied().collect();
+        if distincts.len() != s.avec.len() {
+            return Err(invalide("un même élève est demandé deux fois"));
+        }
+        {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
+            self.exiger_famille_voeux(&mut tx, etab, actor, role, s.eleve_id, jour)
+                .await?;
+            let (rentree, _) = annee_tx(&mut tx, etab, s.annee_id).await?;
+            let permis: HashSet<Uuid> = self
+                .camarades_voeux_tx(&mut tx, etab, s.eleve_id, rentree)
+                .await?
+                .into_iter()
+                .map(|c| c.eleve_id)
+                .collect();
+            if s.avec.iter().any(|a| !permis.contains(a)) {
+                return Err(invalide(
+                    "un vœu ne peut viser qu'un camarade de classe interne",
+                ));
+            }
+            tx.commit().await.map_err(db)?;
+        }
+        self.ecrire_voeux(etab, actor, s, maintenant).await?;
+        self.voeux_famille_a(etab, actor, role, s.annee_id, s.eleve_id, maintenant)
+            .await
+    }
+
+    /// Seule la famille de l'enfant (titulaire, mineur) ou l'élève majeur lui-même : jamais le personnel ici.
+    async fn exiger_famille_voeux(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        eleve: Uuid,
+        jour: NaiveDate,
+    ) -> Result<(), EntDbError> {
+        if !matches!(Role::parse(role), Some(Role::Parent | Role::Eleve)) {
+            return Err(EntDbError::Forbidden);
+        }
+        self.reservant_tx(conn, etab, actor, role, eleve, jour)
+            .await
+            .map(|_| ())
+    }
+
+    /// Camarades de la même classe, internes à la rentrée, hors élèves protégés ; prénom et nom seulement.
+    async fn camarades_voeux_tx(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        eleve: Uuid,
+        rentree: NaiveDate,
+    ) -> Result<Vec<CamaradeVoeuDto>, EntDbError> {
+        let l: Vec<(Uuid, String, String)> = sqlx::query_as(
+            "SELECT c.id, c.prenom, c.nom FROM ent_eleve c \
+              WHERE c.etablissement_id = $1 AND c.id <> $2 AND c.classe_id IS NOT NULL \
+                AND c.classe_id = (SELECT classe_id FROM ent_eleve WHERE etablissement_id = $1 AND id = $2) \
+              ORDER BY c.nom, c.prenom, c.id",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+        let ids: Vec<Uuid> = l.iter().map(|(i, _, _)| *i).collect();
+        let proteges = self.eleves_proteges_parmi(etab, &ids).await?;
+        let mut out = Vec::new();
+        for (id, prenom, nom) in l {
+            if proteges.contains(&id) || !interne_a_tx(conn, etab, id, rentree).await? {
+                continue;
+            }
+            out.push(CamaradeVoeuDto {
+                eleve_id: id,
+                prenom,
+                nom,
+            });
+        }
+        Ok(out)
+    }
+
+    async fn ecrire_voeux(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        s: &VoeuxSaisieDto,
+        maintenant: DateTime<Utc>,
+    ) -> Result<Vec<VoeuDto>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (rentree, _) = annee_tx(&mut tx, etab, s.annee_id).await?;
         eleve_existe_tx(&mut tx, etab, s.eleve_id).await?;

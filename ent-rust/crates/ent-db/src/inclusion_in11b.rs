@@ -28,7 +28,7 @@ pub mod types {
     pub const RETOUR_ELEVE: &str = "inclusion.retour_eleve";
 }
 
-const AVIS: [&str; 3] = ["aide", "gene", "ne_sait_pas"];
+pub(crate) const AVIS: [&str; 3] = ["aide", "gene", "ne_sait_pas"];
 const RETOURS_PAR_MESURE_MAX: i64 = 50;
 
 /// Explication d'une mesure du catalogue, dite à l'élève : ce que la mesure change pour lui, sans trouble nommé.

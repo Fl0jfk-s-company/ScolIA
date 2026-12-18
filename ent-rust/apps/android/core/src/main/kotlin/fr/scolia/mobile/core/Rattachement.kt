@@ -77,7 +77,14 @@ class LecteurRattachement(
         if (!SLUG.matches(slug)) return Resultat.Refuse("Adresse d'établissement invalide.")
         if (slug in SOUS_DOMAINES_RESERVES) return Resultat.Refuse("Ce lien n'est pas celui d'un établissement.")
 
-        val invitation = parametre(uri, "invitation")?.takeIf { INVITATION.matches(it) }
+        // Le lien réellement envoyé par e-mail à un agent est `/invitation-personnel?token=…` (MB3a) ; `/rejoindre`
+        // porte `invitation`. Sur tout autre chemin, aucun code n'est lu.
+        val cle = when (uri.rawPath?.trimEnd('/')) {
+            "/invitation-personnel" -> "token"
+            "/rejoindre" -> "invitation"
+            else -> null
+        }
+        val invitation = cle?.let { parametre(uri, it) }?.takeIf { INVITATION.matches(it) }
         return Resultat.Ok(Rattachement("https://$hote", slug, null, invitation))
     }
 

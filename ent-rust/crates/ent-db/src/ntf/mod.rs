@@ -1,4 +1,4 @@
-//! Socle 8 — brique « notifications » (lots N1 à N3), en module de `ent-db` (voir `contrat.rs`).
+//! Socle 8 — brique « notifications » (lots N1 à N4), en module de `ent-db` (voir `contrat.rs`).
 //!
 //! - `contrat` : `NatureAvisDecl`, `AvisSurEvenement`, types du contrat.
 //! - `catalogue` : natures déclarées et émissions par événement.
@@ -7,15 +7,23 @@
 //! - `service` : `aviser`, `annuler_avis`, `etat`.
 //! - `consommateur` : `notifications.avis`.
 //! - `expedition` : planificateur et remise des avis échus (ENT, ancien moteur, personnes sans compte).
+//! - `gabarits`, `traductions`, `sms` (N4) : rendu par langue et FALC, textes traduits, normalisation GSM et segments.
+//! - `courriel` (N6, pur) : e-mail accessible, désabonnement en un clic.
 //! - `liens` : liens nominatifs (jeton haché, expirant, à ouvertures limitées).
 
 pub mod assemblage;
 pub mod catalogue;
 pub mod consommateur;
 pub mod contrat;
+pub mod courriel;
 pub mod destinataires;
 pub mod expedition;
+pub mod gabarits;
 pub mod liens;
+pub mod personnels;
 pub mod reglages;
 pub mod temps;
 pub mod service;
+pub mod sms;
+pub mod sms_garde;
+pub mod traductions;

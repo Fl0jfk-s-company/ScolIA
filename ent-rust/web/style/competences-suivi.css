@@ -1,0 +1,37 @@
+/* Suivi des compétences d'un élève (socle 22, lots C2 et C3a). Couleurs et espacements du design system. */
+.cmpsv-section {
+  margin-block: var(--esp-5, 1.5rem);
+}
+.cmpsv-tableau .cmpsv-actions,
+.cmpsv-annulation .cmpsv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-2, 0.5rem);
+}
+.cmpsv-annule th,
+.cmpsv-annule td {
+  opacity: 0.75;
+}
+.cmpsv-liste {
+  margin: 0 0 var(--esp-3, 1rem);
+  padding-inline-start: 1.25rem;
+}
+@media (max-width: 640px) {
+  .cmpsv-tableau thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .cmpsv-tableau tr {
+    display: block;
+    margin-block-end: var(--esp-3, 1rem);
+    border: 1px solid var(--c-ligne, #d0d5dd);
+    border-radius: 0.5rem;
+  }
+  .cmpsv-tableau th,
+  .cmpsv-tableau td {
+    display: block;
+  }
+}

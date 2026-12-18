@@ -3,7 +3,6 @@
 //! Sans `ENT_DATABASE_URL`, les scénarios sont ignorés.
 
 use super::*;
-use ent_auth::Role;
 use uuid::Uuid;
 
 async fn labo() -> Option<(PgEnt, LaboCast, sqlx::PgPool)> {
@@ -123,53 +122,7 @@ async fn n0a_sanction_sans_sms_et_evenements_sans_coordonnees() {
     }
 }
 
-/// (c) : le courrier du psychologue n'a plus de pièce jointe ; son corps renvoie vers l'ENT.
-#[tokio::test]
-async fn n0a_courrier_psy_sans_piece_jointe() {
-    let Some((ent, cast, pool)) = labo().await else {
-        eprintln!("skip: ENT_DATABASE_URL");
-        return;
-    };
-    let psy = cast.psys.first().expect("psy");
-    // Le dossier psy doit exister pour envoyer : on tolère l'absence (rien à vérifier alors).
-    let avant: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM ent_mail_outbox WHERE etablissement_id=$1 AND kind='courrier_psy'",
-    )
-    .bind(cast.etablissement_id)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    let n = ent
-        .envoyer_courrier_orientation_psy_for_actor(
-            cast.etablissement_id,
-            psy.user_id,
-            Role::Psy.as_str(),
-            cast.eleve_lea_id,
-        )
-        .await;
-    let Ok(n) = n else {
-        eprintln!("skip : pas de dossier psy pour Léa ({n:?})");
-        return;
-    };
-    assert!(n >= 1, "au moins un courrier");
-    let corps: Vec<String> = sqlx::query_scalar(
-        "SELECT body_text FROM ent_mail_outbox
-          WHERE etablissement_id=$1 AND kind='courrier_psy' AND eleve_id=$2
-          ORDER BY created_at DESC LIMIT $3",
-    )
-    .bind(cast.etablissement_id)
-    .bind(cast.eleve_lea_id)
-    .bind(n as i64)
-    .fetch_all(&pool)
-    .await
-    .unwrap();
-    let _ = avant;
-    assert!(!corps.is_empty());
-    for c in corps {
-        assert!(!c.contains("ci-joint"), "{c}");
-        assert!(c.contains("ScolIA"), "{c}");
-    }
-}
+// (c) retiré (socle 36, SO0, DSOC-02) : le courrier d'orientation ne part plus par courriel du tout (route 410).
 
 /// (h) : `/mails` et `/sms` ne sont lisibles qu'avec `notifications.gerer` (direction/admin) :
 /// ni l'accueil (administratif), ni le CPE, ni les autres personnels.

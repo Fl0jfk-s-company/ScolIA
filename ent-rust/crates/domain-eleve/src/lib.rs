@@ -7,9 +7,11 @@
 //! Pattern : `plan_*` (invariants + événement) puis apply (repo + bus).
 //! Historique daté : [`periode`] — dates d'effet classe / régime / MEF / site.
 
+pub mod brouillon;
 mod absence;
 pub mod horloge;
 mod annonce;
+pub mod publication;
 mod carnet;
 mod champs;
 mod continuum;
@@ -37,10 +39,12 @@ mod cahier_texte;
 mod competence;
 mod notes;
 mod bulletin_pdf;
+pub mod bulletin_trame;
 mod pdf_commun;
 mod periode;
 mod repas;
 mod repas_r0;
+mod cdi;
 mod repas_droit;
 mod repas_menus;
 mod repas_plats;
@@ -51,6 +55,8 @@ mod dispense_vs;
 mod journal;
 mod doc_signer;
 mod conseil_classe;
+pub mod conseil_planif;
+pub mod paie_rh;
 mod info_comp;
 mod vacances;
 mod homonyme;
@@ -70,11 +76,14 @@ mod onde_export;
 mod tarif_conso;
 mod notanet_export;
 mod parcoursup_export;
+pub mod pilotage;
 mod stage;
 mod stage_param;
 mod edt_contrainte;
 mod absence_rh;
 mod lsun_export;
+pub mod csv_travail;
+pub mod residence;
 mod protection;
 mod indicateur;
 /// Socle 2, lot S2-7 : règles de calcul des moyennes, exports de livrets.
@@ -318,6 +327,12 @@ pub use repas::{
     EleveDispenseRepas, EleveGrilleRepas, EnregistrerPassageBadge, ExporterVolumesRepas,
     JoursMasque, PassageRepas, PassageSource, PoserDispenseRepas, PoserGrilleRepas, RepasActivite,
     RepasActiviteKind, VolumeRepasJour,
+};
+pub use cdi::{
+    code_barres_depuis_numero, code_barres_saisi_admis, code_barres_valide, isbn13_depuis, issn_depuis, normaliser_texte,
+    normaliser_titre, refus_transition_statut, Adaptation, DevenirRetrait, DomaineExemplaire, EtatExemplaire,
+    ModeAcquisition, NatureNotice, NiveauLecture, RoleAuteur, StatutExemplaire,
+    duree_nature_par_defaut, echeance as echeance_pret, refus_pret, regle_par_defaut, CategorieEmprunteur,
 };
 pub use repas_menus::{
     a_un_choix_vegetarien, controler_publication, semaine_a_un_choix_vegetarien, ControlePublication,
