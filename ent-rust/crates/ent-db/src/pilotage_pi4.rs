@@ -112,7 +112,11 @@ struct PeriodeCalcul {
     annee: Uuid,
     nature: String,
     debut: NaiveDate,
+    /// Fin **comptée** : jamais au-delà d'aujourd'hui (une période en cours n'affiche pas une projection comme un fait).
     fin: NaiveDate,
+    /// Fin de la période telle qu'ouverte.
+    fin_periode: NaiveDate,
+    jour: NaiveDate,
 }
 
 /// Inscription valide à la date `$jour` (colonnes de `i`) : confirmée, en cours ou terminée, bornes de dates respectées.
@@ -137,12 +141,15 @@ impl PgEnt {
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(db)?;
-        let (annee, nature, debut, fin) = l.ok_or_else(introuvable)?;
+        let (annee, nature, debut, fin_periode) = l.ok_or_else(introuvable)?;
+        let jour = self.aujourdhui_etablissement_conn(&mut tx, etab).await?;
         Ok(PeriodeCalcul {
             annee,
             nature,
             debut,
-            fin,
+            fin: fin_periode.min(jour),
+            fin_periode,
+            jour,
         })
     }
 
@@ -212,7 +219,7 @@ impl PgEnt {
                         format!("WITH j AS (SELECT g.d::date AS d FROM generate_series({d}::date, {f}::date, interval '1 day') g(d) WHERE extract(isodow FROM g.d) <= 5)")
                     };
                     let (eleves_jours, base): (i64, i64) = sqlx::query_as(&format!(
-                        "{} SELECT count(*), count(DISTINCT s.eleve_id) FROM j \
+                        "{} SELECT count(DISTINCT (j.d, s.eleve_id)), count(DISTINCT s.eleve_id) FROM j \
                            JOIN ent_eleve_scolarisation s ON s.etablissement_id = $1 AND s.date_entree <= j.d AND (s.date_sortie IS NULL OR s.date_sortie > j.d) \
                            JOIN ent_eleve e ON e.etablissement_id = s.etablissement_id AND e.id = s.eleve_id AND e.fusionne_dans IS NULL",
                         cte("$2", "$3")
@@ -229,7 +236,7 @@ impl PgEnt {
                         effectif_base: base,
                     });
                     let l: Vec<(Uuid, String, i16, i64, i64)> = sqlx::query_as(&format!(
-                        "{} SELECT n.id, n.libelle, n.ordre, count(*), count(DISTINCT s.eleve_id) FROM j \
+                        "{} SELECT n.id, n.libelle, n.ordre, count(DISTINCT (j.d, s.eleve_id)), count(DISTINCT s.eleve_id) FROM j \
                            JOIN ent_eleve_scolarisation s ON s.etablissement_id = $1 AND s.date_entree <= j.d AND (s.date_sortie IS NULL OR s.date_sortie > j.d) \
                            JOIN ent_eleve e ON e.etablissement_id = s.etablissement_id AND e.id = s.eleve_id AND e.fusionne_dans IS NULL \
                            JOIN ent_eleve_inscription i ON i.etablissement_id = s.etablissement_id AND i.eleve_id = s.eleve_id AND i.annee_id = $2 AND {} \
@@ -385,6 +392,10 @@ impl PgEnt {
                 }
             }
             "structure.divisions" => {
+                // Le port lit l'état courant des divisions : recalculer une année terminée écraserait sa valeur d'époque (et fausserait le N-1).
+                if p.fin_periode < p.jour {
+                    return Err(refus("les divisions se calculent sur l'état courant : une période passée garde sa valeur d'époque"));
+                }
                 // Taille moyenne des divisions d'un niveau : élèves scolarisés rattachés à une division / nombre de divisions.
                 let l: Vec<(Uuid, String, i16, i64, i64)> = sqlx::query_as(
                     "SELECT n.id, n.libelle, n.ordre, count(DISTINCT c.id), \
@@ -392,7 +403,7 @@ impl PgEnt {
                        FROM ent_classe c \
                        JOIN ent_niveau n ON n.etablissement_id = c.etablissement_id AND n.id = c.niveau_id \
                        LEFT JOIN ent_eleve e ON e.etablissement_id = c.etablissement_id AND e.classe_id = c.id \
-                      WHERE c.etablissement_id = $1 AND c.annee_id = $2 GROUP BY n.id, n.libelle, n.ordre",
+                      WHERE c.etablissement_id = $1 AND c.annee_id = $2 AND c.archivee_le IS NULL GROUP BY n.id, n.libelle, n.ordre",
                 )
                 .bind(etab)
                 .bind(p.annee)
@@ -446,13 +457,26 @@ impl PgEnt {
         periode: Uuid,
         declencheur: &str,
     ) -> Result<Uuid, EntDbError> {
+        self.pilotage_calculer_interne(etab, code, periode, declencheur)
+            .await?
+            .ok_or_else(|| conflit("aucune donnée à compter pour cette période"))
+    }
+
+    /// `Ok(None)` : le port n'a rien à compter pour cette période (rien n'est écrit).
+    async fn pilotage_calculer_interne(
+        &self,
+        etab: Uuid,
+        code: &str,
+        periode: Uuid,
+        declencheur: &str,
+    ) -> Result<Option<Uuid>, EntDbError> {
         if !port_pi4_connu(code) {
             return Err(refus("aucun port de ce lot ne calcule cet indicateur"));
         }
         let p = self.pilotage_periode_lire(etab, periode).await?;
         let brutes = self.pilotage_port_effectifs(etab, code, &p).await?;
         if brutes.is_empty() {
-            return Err(conflit("aucune donnée à compter pour cette période"));
+            return Ok(None);
         }
         let mut cellules = Vec::with_capacity(brutes.len());
         {
@@ -477,6 +501,7 @@ impl PgEnt {
         }
         self.pilotage_ecrire_calcul(etab, code, periode, declencheur, &cellules)
             .await
+            .map(Some)
     }
 
     /// **Demande de recalcul** par la direction (droit `pilotage.parametrer`) : calcule tout de suite une période pour un indicateur.
@@ -498,27 +523,50 @@ impl PgEnt {
             .await
     }
 
-    /// Traite la file « à recalculer » (au plus `limite` couples) : calcule ceux qu'un port de ce lot connaît, laisse les autres à leur port.
-    /// Un échec isolé ne bloque pas les suivants. Rend (calculés, échecs).
+    /// Traite la file « à recalculer » (au plus `limite` couples) : seulement les indicateurs qu'un port de ce lot calcule (les autres restent
+    /// en file pour leur port et ne bloquent pas la lecture). Un couple sans rien à compter sort de la file. Un échec isolé ne bloque pas les
+    /// suivants. Rend (calculés, échecs).
     pub async fn pilotage_traiter_a_recalculer_systeme(
         &self,
         etab: Uuid,
         limite: i64,
     ) -> Result<(usize, usize), EntDbError> {
-        let file = self
-            .pilotage_a_recalculer(etab, limite.clamp(1, 500))
-            .await?;
+        let codes: Vec<String> = INDICATEURS_PI4.iter().map(|(c, _)| c.to_string()).collect();
+        let file: Vec<(String, Uuid)> = {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            sqlx::query_as(
+                "SELECT indicateur_code, periode_id FROM pil_a_recalculer WHERE etablissement_id = $1 AND indicateur_code = ANY($2) \
+                  ORDER BY marque_le, indicateur_code LIMIT $3",
+            )
+            .bind(etab)
+            .bind(&codes)
+            .bind(limite.clamp(1, 500))
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?
+        };
         let (mut faits, mut echecs) = (0, 0);
         for (code, periode) in file {
-            if !port_pi4_connu(&code) {
-                continue;
-            }
             match self
-                .pilotage_calculer_systeme(etab, &code, periode, "evenement")
+                .pilotage_calculer_interne(etab, &code, periode, "evenement")
                 .await
             {
-                Ok(_) => faits += 1,
-                Err(_) => echecs += 1,
+                Ok(Some(_)) => faits += 1,
+                Ok(None) => {
+                    let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+                    sqlx::query("DELETE FROM pil_a_recalculer WHERE etablissement_id = $1 AND indicateur_code = $2 AND periode_id = $3")
+                        .bind(etab)
+                        .bind(&code)
+                        .bind(periode)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(db)?;
+                    tx.commit().await.map_err(db)?;
+                }
+                Err(_) => {
+                    echecs += 1;
+                    tracing::warn!(%etab, code = %code, "pilotage : recalcul de la file en échec");
+                }
             }
         }
         Ok((faits, echecs))
@@ -554,7 +602,8 @@ impl PgEnt {
         for nature in ["jour", "mois", "annee"] {
             let (debut, fin) = match nature {
                 "jour" => (jour, jour),
-                "mois" => (mois_debut.max(a_debut), mois_fin.min(a_fin)),
+                // Mois civil entier, comme à l'ouverture par la route (jamais rogné) : même période, donc même N-1.
+                "mois" => (mois_debut, mois_fin),
                 _ => (a_debut, a_fin),
             };
             let periode = self
@@ -570,12 +619,15 @@ impl PgEnt {
                 {
                     continue;
                 }
-                if self
-                    .pilotage_calculer_systeme(etab, code, periode, "nuit")
+                match self
+                    .pilotage_calculer_interne(etab, code, periode, "nuit")
                     .await
-                    .is_ok()
                 {
-                    ecrits += 1;
+                    Ok(Some(_)) => ecrits += 1,
+                    Ok(None) => {}
+                    Err(_) => {
+                        tracing::warn!(%etab, code = %code, nature, "pilotage : calcul de nuit en échec")
+                    }
                 }
             }
         }
@@ -619,7 +671,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (n,): (i64,) = sqlx::query_as(
             "SELECT count(*) FROM pil_calcul c JOIN ref_pil_indicateur_version v ON v.id = c.indicateur_version_id \
-              WHERE c.etablissement_id = $1 AND v.indicateur_code = $2 AND c.periode_id = $3 AND c.etat = 'fait' \
+              WHERE c.etablissement_id = $1 AND v.indicateur_code = $2 AND c.periode_id = $3 AND c.etat = 'fait' AND c.declencheur = 'nuit' \
                 AND (c.fin AT TIME ZONE coalesce((SELECT f.fuseau FROM ent_param_eleve_fuseau f WHERE f.etablissement_id = $1), 'Europe/Paris'))::date = $4",
         )
         .bind(etab)
@@ -666,6 +718,18 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
             precedente_id = l.map(|(i,)| i);
+            // Une année scolaire ne commence pas toujours à la même date que la précédente : on prend l'année qui la précède.
+            if precedente_id.is_none() && p.nature == "annee" {
+                let l: Option<(Uuid,)> = sqlx::query_as(
+                    "SELECT id FROM pil_periode WHERE etablissement_id = $1 AND nature = 'annee' AND fin < $2 ORDER BY fin DESC LIMIT 1",
+                )
+                .bind(etab)
+                .bind(p.debut)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
+                precedente_id = l.map(|(i,)| i);
+            }
         }
         let (precedente, valeurs_precedentes) = match precedente_id {
             Some(id) => {

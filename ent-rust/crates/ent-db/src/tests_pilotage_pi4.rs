@@ -103,6 +103,7 @@ async fn ports_effectifs_structure_nuit_et_n1() {
     // Deux niveaux : six élèves majeurs dont deux redoublants (grand), trois mineurs (petit, sous le seuil).
     let grand = niveau(&ent, etab, "Terminale test").await;
     let petit = niveau(&ent, etab, "Seconde test").await;
+    let moyen_niveau = niveau(&ent, etab, "Première test").await;
     let majeur = NaiveDate::from_ymd_opt(jour.year() - 20, 3, 14).unwrap();
     let mineur = NaiveDate::from_ymd_opt(jour.year() - 12, 3, 14).unwrap();
     let mut grands = Vec::new();
@@ -111,6 +112,9 @@ async fn ports_effectifs_structure_nuit_et_n1() {
     }
     for _ in 0..3 {
         eleve(&ent, etab, dir, annee, petit, mineur, a_debut, false).await;
+    }
+    for _ in 0..5 {
+        eleve(&ent, etab, dir, annee, moyen_niveau, mineur, a_debut, false).await;
     }
     // Deux divisions du grand niveau, trois élèves chacune.
     let mut classes = Vec::new();
@@ -170,7 +174,7 @@ async fn ports_effectifs_structure_nuit_et_n1() {
         .await
         .unwrap();
     assert_eq!(v.len(), 1);
-    assert!(v[0].modalite_1.is_none() && v[0].numerateur.unwrap() >= 9.0);
+    assert!(v[0].modalite_1.is_none() && v[0].numerateur.unwrap() >= 14.0);
 
     // Au mois : le grand niveau est publié (6), le petit est masqué sans aucun nombre.
     let v = ent
@@ -369,4 +373,169 @@ async fn ports_effectifs_structure_nuit_et_n1() {
             .await,
         Err(EntDbError::Forbidden)
     ));
+}
+
+async fn modalite(ent: &PgEnt, etab: Uuid, code: &str) -> Uuid {
+    let id = Uuid::new_v4();
+    sqlx::query("INSERT INTO pil_modalite (id, etablissement_id, axe_code, code, libelle, valide_du) VALUES ($1,$2,'niv',$3,$3,'2020-01-01')")
+        .bind(id).bind(etab).bind(code).execute(ent.pool_verif()).await.unwrap();
+    id
+}
+
+/// Le total publié ne révèle pas un petit niveau par soustraction ; une cellule absente du nouveau calcul disparaît ; le calcul de nuit
+/// d'un jour sans donnée à compter n'écrit rien et ne bloque pas la file.
+#[tokio::test]
+async fn total_sans_soustraction_cellules_perimees_et_file_non_bloquee() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let dir = cast.direction.user_id;
+    donner(&ent, etab, dir, &["pilotage.lire", "pilotage.parametrer"]).await;
+    let jour = domain_eleve::horloge::jour_paris();
+    let (annee,): (Uuid,) = sqlx::query_as("SELECT ent_assurer_annee($1, $2)")
+        .bind(etab)
+        .bind(jour)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    let (a_debut,): (NaiveDate,) =
+        sqlx::query_as("SELECT date_debut FROM ent_annee_scolaire WHERE id = $1")
+            .bind(annee)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
+    let mut lundi = a_debut + chrono::Duration::days(14);
+    while lundi.weekday().num_days_from_monday() != 0 {
+        lundi += chrono::Duration::days(1);
+    }
+    let p = ent
+        .pilotage_periode_assurer(
+            etab,
+            dir,
+            "direction",
+            annee,
+            "semaine",
+            lundi,
+            lundi + chrono::Duration::days(6),
+        )
+        .await
+        .unwrap();
+    let (a, b, c, d) = (
+        modalite(&ent, etab, "a").await,
+        modalite(&ent, etab, "b").await,
+        modalite(&ent, etab, "c").await,
+        modalite(&ent, etab, "d").await,
+    );
+    let cel = |m: Option<Uuid>, n: i64| CelluleCalculee {
+        modalite_1: m,
+        modalite_2: None,
+        numerateur: n as f64,
+        denominateur: None,
+        effectif_base: n,
+        effectif_complement: None,
+        incomplet: false,
+        fiabilite_pct: None,
+    };
+    let code = "effectifs.au_jour";
+    // Total 100 ; a = 3 (masqué) ; b = 40, c = 57 : sans correction, 100 − 40 − 57 = 3. Le plus petit niveau publiable (b) est caché aussi.
+    ent.pilotage_ecrire_calcul(
+        etab,
+        code,
+        p,
+        "nuit",
+        &[
+            cel(None, 100),
+            cel(Some(a), 3),
+            cel(Some(b), 40),
+            cel(Some(c), 57),
+        ],
+    )
+    .await
+    .unwrap();
+    let v = ent
+        .pilotage_valeur(etab, dir, "direction", code, p)
+        .await
+        .unwrap();
+    let etat = |m: Option<Uuid>| v.iter().find(|x| x.modalite_1 == m).unwrap().diffusion;
+    assert_eq!(
+        (etat(Some(a)), etat(Some(b)), etat(Some(c)), etat(None)),
+        (
+            Diffusion::MasquePrimaire,
+            Diffusion::MasqueSecondaire,
+            Diffusion::Publiable,
+            Diffusion::Publiable
+        )
+    );
+    // Un niveau masqué et un seul autre : cet autre est caché aussi (le total reste publié, a et c pesant 100).
+    ent.pilotage_ecrire_calcul(
+        etab,
+        code,
+        p,
+        "nuit",
+        &[cel(None, 100), cel(Some(a), 3), cel(Some(c), 97)],
+    )
+    .await
+    .unwrap();
+    let v = ent
+        .pilotage_valeur(etab, dir, "direction", code, p)
+        .await
+        .unwrap();
+    let etat = |m: Option<Uuid>| v.iter().find(|x| x.modalite_1 == m).unwrap().diffusion;
+    assert_eq!(
+        (etat(Some(a)), etat(Some(c)), etat(None)),
+        (
+            Diffusion::MasquePrimaire,
+            Diffusion::MasqueSecondaire,
+            Diffusion::Publiable
+        ),
+        "c caché avec a : 100 personnes"
+    );
+    // Rien de masqué : rien à corriger. Cellule absente du nouveau calcul : retirée, jamais conservée périmée.
+    ent.pilotage_ecrire_calcul(
+        etab,
+        code,
+        p,
+        "nuit",
+        &[
+            cel(None, 100),
+            cel(Some(b), 40),
+            cel(Some(c), 60),
+            cel(Some(d), 0),
+        ],
+    )
+    .await
+    .unwrap();
+    let v = ent
+        .pilotage_valeur(etab, dir, "direction", code, p)
+        .await
+        .unwrap();
+    assert_eq!(v.len(), 4, "la cellule de a a disparu");
+    assert!(v.iter().all(|x| x.modalite_1 != Some(a)));
+
+    // File : un couple sans rien à compter (mois futur) sort de la file ; un indicateur d'un autre port y reste, sans la bloquer.
+    let futur = Uuid::new_v4();
+    sqlx::query("INSERT INTO pil_periode (id, etablissement_id, annee_id, nature, debut, fin) VALUES ($1,$2,$3,'mois','2099-01-01','2099-01-31')")
+        .bind(futur).bind(etab).bind(annee).execute(ent.pool_verif()).await.unwrap();
+    ent.pilotage_marquer_a_recalculer(etab, "effectifs.moyen", futur)
+        .await
+        .unwrap();
+    ent.pilotage_marquer_a_recalculer(etab, "assiduite.taux_absence", p)
+        .await
+        .unwrap();
+    assert_eq!(
+        ent.pilotage_traiter_a_recalculer_systeme(etab, 10)
+            .await
+            .unwrap(),
+        (0, 0)
+    );
+    let reste = ent.pilotage_a_recalculer(etab, 50).await.unwrap();
+    assert!(
+        reste.contains(&("assiduite.taux_absence".to_string(), p)),
+        "l'autre port garde son entrée"
+    );
+    assert!(
+        !reste.iter().any(|(_, per)| *per == futur),
+        "rien à compter : sorti de la file"
+    );
 }

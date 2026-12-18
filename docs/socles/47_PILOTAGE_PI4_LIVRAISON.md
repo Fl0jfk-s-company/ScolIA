@@ -16,3 +16,13 @@ Scénario labo `tests_pilotage_pi4` (neuf élèves dans deux niveaux, deux divis
 
 ## Hors de cette tranche (suite du lot PI4)
 Ports des socles 3 (inscriptions, prévisions de rentrée), 12 (assiduité, mois arrêtés), 21 (évaluations, périodes closes) et 24 (finances) ; axes `div`, `mef`, `reg`, `sx` ; `effectifs.entrees`, `effectifs.sorties`, `effectifs.age_retard`, `effectifs.options`, `structure.remplissage_divisions` ; consommateur d'événements (la file existe, rien ne la remplit encore) ; écrans web du tableau de bord et lecture mobile ; journal des consultations de tableau (déjà tenu par le lot PI2) ; lots PI5 à PI10.
+
+## Contre-revue (indépendante) : corrigé dans le lot
+* **Bloquant, total moins niveaux** : un total publié à côté de niveaux dont un est masqué se retrouvait par soustraction. `pilotage_ecrire_calcul` applique désormais la règle 4 aux cellules à un axe avec total : les cellules cachées doivent peser au moins k personnes (la plus petite cellule publiable est cachée à son tour), sinon le total l'est aussi. Test `total_sans_soustraction_…`.
+* Cellules périmées retirées à chaque calcul (les ports rendent leur périmètre complet) ; verrou consultatif par (établissement, indicateur, période) contre les écritures croisées ; `effectifs.moyen` compte les couples (jour, élève) distincts ; période en cours bornée à aujourd'hui (jamais une projection présentée comme un fait) ; `structure.divisions` refuse de recalculer une période passée (état courant seulement) et ignore les classes archivées ; la file « à recalculer » ne lit que les indicateurs de ce lot et vide les couples sans rien à compter ; erreurs de la nuit journalisées ; le mois de nuit est le mois civil entier (même période que par la route) ; N-1 de l'année : l'année scolaire qui précède.
+
+## Limites connues
+* Un élève fusionné peut compter « nouveau » (les scolarisations du dossier absorbé ne comptent pas comme antérieures) ; un élève avec deux inscriptions de l'année dans deux niveaux compte dans les deux.
+* `pil_calcul` grossit d'une ligne par indicateur, période et nuit : purge ou archivage à prévoir.
+* Un calcul du jour déclenché par un événement ne remplace pas le calcul de nuit (seul un calcul « nuit » du jour l'évite).
+* Le libellé de modalité sort aussi pour une cellule masquée (jamais un nombre ni un effectif) : à revoir si l'axe `niv` reçoit un jour un libellé d'inclusion.
