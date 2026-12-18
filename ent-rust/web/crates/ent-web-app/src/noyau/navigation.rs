@@ -123,6 +123,11 @@ pub const MON_AGENDA: &str = "/web/mon-agenda";
 pub const VOYAGES: &str = "/web/voyages";
 /// Socle 44 : matériel (inventaire, prêts, demandes d'intervention).
 pub const MATERIEL: &str = "/web/materiel";
+/// Socle 45 : CDI du personnel (catalogue, comptoir, séries, réglages) selon le moteur de droits.
+pub const CDI: &str = "/web/cdi";
+/// Socle 45 : mes prêts du CDI (élève) et le CDI de mon enfant (famille).
+pub const CDI_MES_PRETS: &str = "/web/cdi/mes-prets";
+pub const CDI_FAMILLE: &str = "/web/famille/cdi";
 /// Internat (socle 41, lot I2) : appels de la nuit et cas ; le serveur juge le périmètre.
 pub const INTERNAT: &str = "/web/internat";
 /// Socle 41 : l'internat de mon enfant (absences, sorties, correspondants).
@@ -704,6 +709,17 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.a("agenda.lieux.lire") {
         v.push(entree("Matériel", MATERIEL, NomIcone::Ecole));
     }
+    // Socle 45 : le CDI (catalogue, prêts) pour le personnel qui le lit ; l'élève voit ses prêts, la famille ceux de
+    // son enfant en nombres (le serveur reste juge).
+    if moteur.a("cdi.lire") {
+        v.push(entree("CDI", CDI, NomIcone::Ecole));
+    }
+    if droits.mes_absences {
+        v.push(entree("Mes prêts du CDI", CDI_MES_PRETS, NomIcone::Ecole));
+    }
+    if droits.portail_famille {
+        v.push(entree("CDI de mon enfant", CDI_FAMILLE, NomIcone::Ecole));
+    }
     if droits.messagerie {
         v.push(entree("Messages", MESSAGES, NomIcone::Messages));
     }
@@ -968,6 +984,7 @@ mod tests {
                 SANTE_ENFANT,
                 VOYAGES,
                 INTERNAT_FAMILLE,
+                CDI_FAMILLE,
                 MESSAGES,
                 REINSCRIPTION,
                 MES_FACTURES,
@@ -1033,6 +1050,7 @@ mod tests {
                 FORMULAIRES_A_REPONDRE,
                 INFORMATIONS,
                 VOYAGES,
+                CDI_MES_PRETS,
                 MESSAGES
             ]
         );
@@ -1319,6 +1337,24 @@ mod tests {
     }
 
     #[test]
+    fn le_cdi_suit_le_moteur_et_le_profil() {
+        // Personnel : l'entrée « CDI » n'existe que si le moteur accorde la lecture du catalogue.
+        let lecture = DroitsMoteur::new(vec![droit("cdi.lire", "etablissement")]);
+        assert!(adresses(droits_du_role("prof"), &lecture).contains(&CDI.to_string()));
+        assert!(
+            !adresses(droits_du_role("prof"), &DroitsMoteur::default()).contains(&CDI.to_string())
+        );
+        // Élève : ses prêts, jamais le catalogue du personnel ; famille : l'enfant, en nombres.
+        let eleve = adresses(droits_du_role("eleve"), &DroitsMoteur::default());
+        assert!(eleve.contains(&CDI_MES_PRETS.to_string()) && !eleve.contains(&CDI.to_string()));
+        let parent = adresses(droits_du_role("parent"), &DroitsMoteur::default());
+        assert!(
+            parent.contains(&CDI_FAMILLE.to_string())
+                && !parent.contains(&CDI_MES_PRETS.to_string())
+        );
+    }
+
+    #[test]
     fn famille_et_eleve_ne_voient_aucun_ecran_d_administration() {
         let v = adresses(droits_du_role("parent"), &DroitsMoteur::default());
         assert_eq!(
@@ -1343,6 +1379,7 @@ mod tests {
                 SANTE_ENFANT,
                 VOYAGES,
                 INTERNAT_FAMILLE,
+                CDI_FAMILLE,
                 MESSAGES,
                 REINSCRIPTION,
                 MES_FACTURES,

@@ -38,6 +38,7 @@ mod cahier_c6;
 mod cahier_c7;
 mod cahier_c8;
 mod cahier_c9;
+mod cdi;
 mod communication;
 mod communication_s28;
 mod communication_suivi;
