@@ -1,0 +1,14 @@
+name: Sonde postgres
+on:
+  push:
+    branches: [claude/ci-sonde-pg]
+jobs:
+  sonde:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/postgres18
+      - run: |
+          psql "postgres://ent_ci@127.0.0.1:5432/ent_ci_test" -c "select uuidv7(), current_setting('max_connections'), current_setting('fsync')"
+          df -h /dev/shm
