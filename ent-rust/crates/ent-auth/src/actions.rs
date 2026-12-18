@@ -1007,6 +1007,11 @@ pub enum Action {
     /// Socle 34, lot S2a (SAN-128) : voir « qui est à l'infirmerie maintenant », sans motif ni soin, mouvements
     /// confidentiels exclus (R-S50). Vie scolaire, direction.
     SanteMouvementsLire,
+    /// Socle 22, lot C5 (CMP-180, CMP-186) : enregistrer une attestation (ASSN, ASSR, PSC, Pix…) pour un élève ou une liste.
+    /// Professeur sur les élèves de ses classes ; secrétariat et direction sur l'établissement.
+    CompetencesAttestationsSaisir,
+    /// Socle 22, lot C5 (CMP-183) : corriger, renouveler ou annuler une attestation, avec motif. Secrétariat et direction.
+    CompetencesAttestationsCorriger,
     /// Socle 22, lot C0 (CD4) : créer et modifier les référentiels de compétences de l'établissement (items du socle
     /// commun, libellés). Un libellé modifié change la lecture de tout l'historique : réservé à la direction.
     CompetencesReferentielsGerer,
@@ -2012,6 +2017,8 @@ impl Action {
             Self::SanteRegistreLire => "sante.registre.lire",
             Self::SantePremiersSecours => "sante.premiers_secours",
             Self::SanteMouvementsLire => "sante.mouvements.lire",
+            Self::CompetencesAttestationsSaisir => "competences.attestations_saisir",
+            Self::CompetencesAttestationsCorriger => "competences.attestations_corriger",
             Self::EquipesGerer => "equipes.gerer",
             Self::SignatureHabiliter => "signature.habiliter",
             Self::StructureGerer => "structure.gerer",
@@ -2470,6 +2477,8 @@ impl Action {
             Self::SanteRegistreLire => "Consulter et exporter le registre des mouvements et urgences (chaque lecture est tracée)",
             Self::SantePremiersSecours => "Saisir un mouvement de premiers secours quand l'infirmerie est fermée (codes, sans texte libre)",
             Self::SanteMouvementsLire => "Voir qui est à l'infirmerie maintenant, sans motif ni soin",
+            Self::CompetencesAttestationsSaisir => "Enregistrer des attestations (savoir nager, sécurité routière, Pix…) pour des élèves",
+            Self::CompetencesAttestationsCorriger => "Corriger, renouveler ou annuler une attestation d'élève",
             Self::EquipesGerer => "Constituer, modifier et clore les équipes (conseil pédagogique, cellule de veille, équipe éducative) — sans droit sur les élèves",
             Self::SignatureHabiliter => "Habiliter à signer au nom de l'établissement et organiser l'intérim de direction",
             Self::StructureGerer => "Gérer les groupes et leurs classes d'origine (créer, générer, modifier, fermer)",
@@ -2651,6 +2660,7 @@ impl Action {
             | Self::OrientationParametrer
             | Self::CompetencesLire
             | Self::CompetencesParametrer
+            | Self::CompetencesAttestationsCorriger
             | Self::CdiLire
             | Self::CdiParametrer
             | Self::CdiCataloguer
