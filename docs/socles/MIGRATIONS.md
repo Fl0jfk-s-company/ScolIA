@@ -1,5 +1,7 @@
 # Registre des numéros de migration
 
+> **Gelé depuis le 2026-12-18** : les nouvelles notes de lot vont dans `docs/socles/migrations/<première migration>.md` (voir le README de ce répertoire) ; le tableau `MIGRATIONS` et `MIGRATION_TAG` sont générés par `ent-db-noyau/build.rs`. Ne plus ajouter de section ici.
+
 Chaque session qui écrit des migrations reçoit une plage réservée ici, pour éviter les collisions entre branches (cf. `03_INSCRIPTIONS.md` §2.2 point 22). `MIGRATION_TAG` vaut toujours la plus haute migration présente (255 après le lot 7, car 250–259 sont plus hautes que les plages 170–219 ; la liste de `migrate.rs` reste en ordre croissant).
 
 | Plage | Attribution | Branche | État (2026-11-06) |
@@ -1002,10 +1004,6 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 **2770** `examens_ex11_ccf` (socle 38, lot EX11) : habilitations au CCF, situations (CCF, élaboration et oral de chef-d'œuvre, lignée de remplacement), évaluateurs, grille, évaluations (une note retenue par lignée), points par critère, signatures du PV ; gardes SQL, RLS. Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé. Compteur RLS **+7**.
 
 **3022** `postbac_pba2_unites` (socle 51, lot PBA2 : CFA partenaires, unités post-bac à modèle M1/M2, journal des unités en ajout seul, sous-publics, périodisation ; colonne `unite_id` du contrat d'apprentissage ; RLS posée dans la migration). Compte RLS de `tests_rls.rs` : +5. Droit `postbac.unites`.
-
-### Socle 4, lot A8 (2026-12-13)
-
-**4010** `fiche_rentree` (socle 4, lot A8 : `ent_fiche_rentree_campagne` et ses sections, `ent_fiche_rentree` à une fiche par titulaire et par campagne, `ent_fiche_rentree_enfant`, `ent_fiche_rentree_section` ; RLS posée, fonction de garde à `search_path` fixé, aucune colonne JSON ni tableau). +5 tables RLS. Plage 4000–4099 (4000 et 4001 : PR 433). Ajoutée à la fin de `migrate.rs` (règle 38) ; `MIGRATION_TAG` inchangé.
 ### Socle 36, lot SO0 (2026-12-05)
 **2720** `suivi_so0_correctifs` (socle 36 suivi social, psychologique et protection de l'enfance, lot SO0 « correctifs urgents »), plage **2720–2739** imposée par la conception (`36_SUIVI_SOCIAL.md` §25), vérifiée libre sur ENT et sur les branches ouvertes le 2026-12-05. Ajoutée **à la fin** du tableau de `migrate.rs` (règle 38) ; numéro sous 6434 : `MIGRATION_TAG` inchangé. Contenu : fonction `ent_sui_famille_autorisee` (DSOC-03, même règle que la santé) ; table `ent_psy_dossier_instantane` (ajout seul, contenu scellé copié tel quel, reprise rétroactive de la ligne courante) et déclencheur de figement ; déclencheurs de **gel des notes cliniques** sur `ent_psy_entretien`, `ent_psy_rdv`, `ent_psy_dossier` ; clés composites `(etablissement_id, eleve_id)` à la place des références simples à `ent_eleve` et à `ent_user` (DSOC-10). Une table avec RLS (+1 au compteur du test RLS). Aucun JSON, aucun tableau, aucun `BYTEA` (D-036). **2721 à 2739 restent réservées** au socle 36 (lots SO1 à SO13). `ent_sui_acces` (journal du 36) est repoussée à SO1 (2721) : SO0 n'écrit aucune ligne dedans.
 ### Socle 36, lot SO1 (2026-12-13)
