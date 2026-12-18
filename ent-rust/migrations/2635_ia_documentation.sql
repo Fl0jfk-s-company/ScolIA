@@ -6,7 +6,6 @@
 -- appliqué dans la requête. Un texte ne se modifie pas : on retire et on republie. Aucune colonne JSON, tableau ou BYTEA. Additive ;
 -- fin de tableau (règle 38).
 
-CREATE EXTENSION IF NOT EXISTS pg_trgm;
 CREATE EXTENSION IF NOT EXISTS unaccent;
 
 CREATE TABLE IF NOT EXISTS public.ent_ia_documentation (
@@ -37,7 +36,4 @@ CREATE TABLE IF NOT EXISTS public.ent_ia_documentation (
 CREATE INDEX IF NOT EXISTS ent_ia_documentation_etab_idx ON public.ent_ia_documentation (etablissement_id, cree_le DESC);
 CREATE INDEX IF NOT EXISTS ent_ia_documentation_plein_texte_idx ON public.ent_ia_documentation
     USING GIN (to_tsvector('french', ent_unaccent(titre || ' ' || texte))) WHERE validee_le IS NOT NULL AND retiree_le IS NULL;
-CREATE INDEX IF NOT EXISTS ent_ia_documentation_titre_trgm_idx ON public.ent_ia_documentation
-    USING GIN (ent_unaccent(lower(titre)) gin_trgm_ops);
-
 SELECT ent_rls_poser(ARRAY['ent_ia_documentation']);

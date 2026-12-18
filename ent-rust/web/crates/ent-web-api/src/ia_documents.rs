@@ -43,6 +43,12 @@ impl ApiClient {
             .map(|_| ())
     }
 
+    /// `GET /ia/documents/{id}/texte` : le texte d'une entrée, à lire avant de la valider (`ia.parametrer`).
+    pub async fn ia_document_texte(&self, id: uuid::Uuid) -> Result<serde_json::Value, ApiError> {
+        self.appel(Methode::Get, &format!("/ia/documents/{id}/texte"), None)
+            .await
+    }
+
     /// `POST /ia/documents/{id}/valider` ou `/retirer`.
     pub async fn ia_document_decider(&self, id: uuid::Uuid, action: &str) -> Result<(), ApiError> {
         self.appel(Methode::Post, &format!("/ia/documents/{id}/{action}"), None)

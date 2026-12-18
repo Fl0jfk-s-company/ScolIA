@@ -37,6 +37,7 @@ pub fn routes() -> Router<AppState> {
         .route("/ia/documents", post(document_creer).get(documents_lister))
         .route("/ia/documents/rechercher", post(document_rechercher))
         .route("/ia/documents/question", post(document_question))
+        .route("/ia/documents/{id}/texte", get(document_texte))
         .route("/ia/documents/{id}/valider", post(document_valider))
         .route("/ia/documents/{id}/retirer", post(document_retirer))
         .route("/ia/brouillons", post(preparer_brouillon))
@@ -962,4 +963,21 @@ async fn document_retirer(
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Le texte d'une entrée, lisible par la gestion avant toute validation.
+async fn document_texte(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<impl IntoResponse> {
+    let t = state
+        .ent
+        .ia_doc_lire_texte(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map_err(map_db)?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(serde_json::json!({ "texte": t })),
+    ))
 }

@@ -87,7 +87,7 @@ pub fn fenetre_autour(texte: &str, question: &str, largeur: usize) -> String {
     let q = plier(question);
     let mots: Vec<&[char]> = q
         .split(|c| !c.is_alphanumeric())
-        .filter(|m| m.len() >= 3)
+        .filter(|m| m.len() >= 4)
         .collect();
     let mut debut_match = None;
     'cherche: for i in 0..t.len() {
@@ -262,6 +262,28 @@ impl PgEnt {
             return Err(EntDbError::Domain(domain_eleve::DomainError::NotFound));
         }
         Ok(())
+    }
+
+    /// Le texte d'une entrée, pour la personne qui doit la valider (`ia.parametrer`) : on ne valide pas ce qu'on n'a pas lu.
+    pub async fn ia_doc_lire_texte(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<String, EntDbError> {
+        self.ia_doc_droit(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let t: Option<String> = sqlx::query_scalar(
+            "SELECT texte FROM ent_ia_documentation WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        t.ok_or(EntDbError::Domain(domain_eleve::DomainError::NotFound))
     }
 
     /// Les entrées de l'établissement (gestion), les plus récentes d'abord, 200 au plus. Le texte n'est pas renvoyé.

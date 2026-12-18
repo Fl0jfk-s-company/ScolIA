@@ -184,12 +184,22 @@ fn ListeDocuments(liste: Vec<DocumentGereIa>, version: RwSignal<u32>) -> impl In
                             session::client().ia_document_decider(id, action).await.map(|_| "Enregistré.".to_string())
                         });
                     };
+                    let texte = RwSignal::new(None::<String>);
+                    let lire = move |_| {
+                        leptos::task::spawn_local(async move {
+                            if let Ok(v) = session::client().ia_document_texte(id).await {
+                                texte.set(v.get("texte").and_then(|t| t.as_str()).map(str::to_string));
+                            }
+                        });
+                    };
                     view! {
                         <li class="ia-tache">
                             <p>
                                 <strong>{d.titre.clone()}</strong>" · "{public_document_lisible(&d.public_vise)}" · "
                                 <Badge libelle=etat_document_lisible(&d.etat) ton=if d.etat == "validee" { TonEtat::Ok } else { TonEtat::Neutre }/>
                             </p>
+                            <Bouton variante=Variante::Secondaire on_click=Callback::new(lire)>"Lire le texte"</Bouton>
+                            {move || texte.get().map(|t| view! { <p class="ia-reponse">{t}</p> })}
                             {peut_valider_document(&d.etat).then(|| view! {
                                 <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| agir("valider"))>"Valider (autre personne que l'auteur)"</Bouton>
                             })}
