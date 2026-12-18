@@ -1,5 +1,7 @@
 # Registre des numéros de migration
 
+> **Gelé depuis le 2026-12-18** : les nouvelles notes de lot vont dans `docs/socles/migrations/<première migration>.md` (voir le README de ce répertoire) ; le tableau `MIGRATIONS` et `MIGRATION_TAG` sont générés par `ent-db-noyau/build.rs`. Ne plus ajouter de section ici.
+
 Chaque session qui écrit des migrations reçoit une plage réservée ici, pour éviter les collisions entre branches (cf. `03_INSCRIPTIONS.md` §2.2 point 22). `MIGRATION_TAG` vaut toujours la plus haute migration présente (255 après le lot 7, car 250–259 sont plus hautes que les plages 170–219 ; la liste de `migrate.rs` reste en ordre croissant).
 
 | Plage | Attribution | Branche | État (2026-11-06) |
@@ -828,7 +830,6 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 **2446** `competences_c3_syntheses` (socle 22, lot C3a : synthèses de période et historique des valeurs remplacées, suppression refusée, RLS). Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé. 2 tables d'établissement avec RLS (+2 au compteur du test RLS).
 
-**2836** `internat_i6_encadrement` (socle 41, lot I6 : besoins d'encadrement, astreinte à deux niveaux, planning de nuit avec prise, fin et transmission ; gardes SQL, RLS). Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé.
 ### Socle 45, lots BIB0–BIB1 (2026-12-05)
 **2900** `cdi_catalogue` (paramètres du module, autorités, sujets, séries, notices, liens auteur et sujet ; un ISBN ne décrit qu'une notice active ; une notice ne se supprime pas, déclencheur), **2901** `cdi_exemplaires` (localisations, compteur de codes-barres par établissement, `ent_exemplaire` : moteur commun au CDI, aux manuels et au matériel du socle 44 ; faits d'exemplaire en ajout seul ; identité figée, suppression refusée, exemplaire retiré gelé par déclencheur ; RLS). Plage 2900–2919 du socle 45 ; 2902 à 2912 restent réservées (lots BIB2 à BIB13), 2919 au retrait. Fin de tableau (règle 38), numéros sous 6434 : `MIGRATION_TAG` inchangé. Les fonctions portent leur `search_path`. Compteurs (règle 28) : tables avec RLS **+11** (`tests_rls.rs`), registre des données **+11**, `Action::TOUTES` **+4** (`cdi.lire`, `cdi.parametrer`, `cdi.cataloguer`, `cdi.exemplaires`), liste de `migrate.rs` **+2**, inventaire de séparation (routes) **+1**.
 
