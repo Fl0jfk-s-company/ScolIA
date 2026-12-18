@@ -15,10 +15,12 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use ent_db::documents_coffre::{DestinataireMad, FiltreCoffre};
+use ent_db::documents_repo::FiltreRegistre;
 use ent_db::Acteur;
 use ent_types::documents_coffre::{
-    AccuseDto, DestinataireDto, FiltreCoffreDto, LigneCoffreDto, MettreADispositionDto,
-    MiseADispositionDto, MotifDto, NonOuvertDto, RetraitDto,
+    AccuseDto, DestinataireDto, DestinatairePossibleDto, FiltreCoffreDto, FiltreRegistreDto,
+    LigneCoffreDto, LigneRegistreDto, MettreADispositionDto, MiseADispositionDto, MotifDto,
+    NonOuvertDto, RetraitDto,
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -35,7 +37,9 @@ pub fn routes() -> Router<AppState> {
         .route("/documents/coffre/export", get(exporter))
         .route("/documents/coffre/{id}/fichier", get(ouvrir))
         .route("/documents/non-ouverts", get(non_ouverts))
+        .route("/documents/registre", get(registre))
         .route("/documents/{id}/accuses", get(accuses))
+        .route("/documents/{id}/destinataires", get(destinataires))
         .route(
             "/documents/{id}/mises-a-disposition",
             post(mettre_a_disposition),
@@ -156,6 +160,67 @@ async fn exporter(
         r.headers_mut().insert("x-ent-nb-documents", v);
     }
     Ok(r)
+}
+
+async fn registre(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(f): Query<FiltreRegistreDto>,
+) -> Res<Response> {
+    let l = s
+        .ent
+        .registre_for_actor(
+            &acteur(&se),
+            FiltreRegistre {
+                nature_code: f.nature_code.filter(|n| !n.trim().is_empty()),
+                eleve_id: f.eleve_id,
+                etat: f.etat.filter(|n| !n.trim().is_empty()),
+                limite: f.limite,
+            },
+        )
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(
+        l.into_iter()
+            .map(|x| LigneRegistreDto {
+                document_id: x.document_id,
+                nature_code: x.nature_code,
+                numero_affiche: x.numero_affiche,
+                etat: x.etat,
+                titre: x.titre,
+                titre_neutre_servi: x.titre_neutre_servi,
+                sensibilite: x.sensibilite,
+                eleve_id: x.eleve_id,
+                version_courante: x.version_courante,
+                cree_le: x.cree_le,
+            })
+            .collect::<Vec<_>>(),
+    ))
+}
+
+async fn destinataires(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Response> {
+    let l = s
+        .ent
+        .destinataires_possibles_for_actor(&acteur(&se), id)
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(
+        l.into_iter()
+            .map(|d| DestinatairePossibleDto {
+                destinataire: match d.genre {
+                    "eleve" => DestinataireDto::Eleve(d.id),
+                    "agent" => DestinataireDto::Agent(d.id),
+                    _ => DestinataireDto::Personne(d.id),
+                },
+                libelle: d.libelle,
+                au_coffre: d.au_coffre,
+            })
+            .collect::<Vec<_>>(),
+    ))
 }
 
 async fn accuses(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Response> {

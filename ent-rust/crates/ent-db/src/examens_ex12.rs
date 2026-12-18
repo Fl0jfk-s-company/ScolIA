@@ -136,7 +136,7 @@ pub struct CorrectionVue {
     pub reponse: Option<String>,
 }
 
-fn erreur_garde(e: sqlx::Error) -> EntDbError {
+pub(crate) fn erreur_garde(e: sqlx::Error) -> EntDbError {
     if let sqlx::Error::Database(d) = &e {
         if d.code().as_deref() == Some("23514") {
             return refus(RefusMetier::Conflit, "Opération impossible dans l'état actuel de l'inscription.");
@@ -151,11 +151,11 @@ fn erreur_garde(e: sqlx::Error) -> EntDbError {
     db(e)
 }
 
-fn texte_ok(t: &str, max: usize) -> bool {
+pub(crate) fn texte_ok(t: &str, max: usize) -> bool {
     !t.trim().is_empty() && t.chars().count() <= max
 }
 
-async fn aujourdhui(conn: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, EntDbError> {
+pub(crate) async fn aujourdhui(conn: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, EntDbError> {
     sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(conn).await.map_err(db)
 }
 
@@ -181,7 +181,7 @@ async fn charger(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<(Uuid,
 }
 
 /// L'acteur est l'élève lui-même ou un titulaire actif de l'élève ; rend `(est_eleve, majeur)`. Sinon `introuvable` (pas d'oracle).
-async fn lien_avec_eleve(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<(bool, bool), EntDbError> {
+pub(crate) async fn lien_avec_eleve(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<(bool, bool), EntDbError> {
     let est_eleve = match ent_auth::Role::parse(role) {
         Some(ent_auth::Role::Eleve) => {
             let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_eleve_compte WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3)")

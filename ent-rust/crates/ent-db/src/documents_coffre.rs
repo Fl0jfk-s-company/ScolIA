@@ -132,6 +132,16 @@ pub enum DestinataireMad {
     Agent(Uuid),
 }
 
+/// Un destinataire possible d'une mise à disposition (`genre` : `personne`, `eleve` ou `agent`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DestinatairePossible {
+    pub genre: &'static str,
+    pub id: Uuid,
+    pub libelle: String,
+    /// La personne a un compte : le document arrivera dans son coffre.
+    pub au_coffre: bool,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct BasculeFaite {
     pub retirees: usize,
@@ -742,6 +752,77 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
         Ok(mad)
+    }
+
+    /// Les destinataires **possibles** d'un document émis, pour l'écran de mise à disposition : les titulaires de
+    /// l'autorité parentale (lien actif et non suspendu au jour) et l'élève lui-même. Même contrôle d'accès que la mise à
+    /// disposition (`documents.emettre`, lecture du domaine sur le sujet) ; la liste est une aide, jamais un droit : la
+    /// mise à disposition relit les droits du destinataire et refuse ce qui ne convient pas (mineur, sensibilité, nature).
+    pub async fn destinataires_possibles_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        document_id: Uuid,
+    ) -> Result<Vec<DestinatairePossible>, EntDbError> {
+        self.exiger_action_documents(a, Action::DocumentsEmettre)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
+        let doc = document_court(&mut tx, a.etablissement_id, document_id).await?;
+        let domaine = Domaine::parse(&doc.domaine).ok_or(EntDbError::Forbidden)?;
+        if doc.sensibilite == "C4"
+            || !self
+                .doc_peut_sur_sujet(a, domaine.action_lecture(), doc.eleve_id)
+                .await?
+        {
+            return Err(EntDbError::Forbidden);
+        }
+        let jour = jour_etab(&mut tx, a.etablissement_id).await?;
+        let mut sortie = Vec::new();
+        if let Some(e) = doc.eleve_id {
+            for t in titulaires_destinataires(&mut tx, a.etablissement_id, e, jour).await? {
+                if let (Some(p), Some(nom)) = (t.personne_id, t.nom) {
+                    sortie.push(DestinatairePossible {
+                        genre: "personne",
+                        id: p,
+                        libelle: nom,
+                        au_coffre: t.au_coffre,
+                    });
+                }
+            }
+            let nom: Option<String> = sqlx::query_scalar(
+                "SELECT btrim(prenom || ' ' || nom) FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(a.etablissement_id)
+            .bind(e)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+            if let Some(libelle) = nom {
+                sortie.push(DestinatairePossible {
+                    genre: "eleve",
+                    id: e,
+                    libelle,
+                    au_coffre: true,
+                });
+            }
+        } else if let Some(p) = doc.personne_id {
+            sortie.push(DestinatairePossible {
+                genre: "personne",
+                id: p,
+                libelle: "Le titulaire du document".to_string(),
+                au_coffre: true,
+            });
+        } else if let Some(g) = doc.agent_id {
+            sortie.push(DestinatairePossible {
+                genre: "agent",
+                id: g,
+                libelle: "L'agent concerné".to_string(),
+                au_coffre: true,
+            });
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(sortie)
     }
 
     /// **Retirer** une mise à disposition (DCT-88, D40 erreur de destinataire) : `documents.classer`, motif obligatoire,

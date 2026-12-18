@@ -144,7 +144,7 @@ pub(crate) async fn comptes_du_user(
                             AND p.id = c.personne_id
                             -- M5 : l'élève n'accède au compte que s'il est majeur **aujourd'hui** et qu'une
                             -- désignation à son nom a pris effet (date d'effet atteinte).
-                            AND e.date_naissance IS NOT NULL AND e.date_naissance <= ($3::date - interval '18 years')::date
+                            AND ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, $3::date)
                             AND EXISTS (SELECT 1 FROM ent_fin_designation d
                                          WHERE d.etablissement_id = c.etablissement_id AND d.compte_id = c.id
                                            AND d.statut IN ('effective', 'en_attente') AND d.du <= $3)))
@@ -170,7 +170,7 @@ pub(crate) async fn foyers_eleve_majeur_payeur(
            JOIN ent_eleve_compte ec ON ec.etablissement_id = p.etablissement_id AND ec.eleve_id = p.eleve_id
            JOIN ent_eleve e ON e.etablissement_id = ec.etablissement_id AND e.id = ec.eleve_id
           WHERE c.etablissement_id = $1 AND ec.user_id = $2 AND c.etat = 'actif'
-            AND e.date_naissance IS NOT NULL AND e.date_naissance <= ($3::date - interval '18 years')::date
+            AND ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, $3::date)
             AND EXISTS (SELECT 1 FROM ent_fin_designation d
                          WHERE d.etablissement_id = c.etablissement_id AND d.compte_id = c.id
                            AND d.statut IN ('effective', 'en_attente') AND d.du <= $3)",

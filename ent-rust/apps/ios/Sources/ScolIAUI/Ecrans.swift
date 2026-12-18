@@ -129,8 +129,8 @@ struct EcranModule: View {
 /// Écrans des modules d'origine. Les nouveaux modules déclarent le leur dans leur propre fichier.
 let ecransHistoriques: [EcranDeclare] = [
     EcranDeclare(.accueil) { Accueil(modele: $0.modele, me: $0.me, espace: $0.espace, ouvrir: $0.ouvrir) },
-    EcranDeclare(.appel) { EcranAppel(modele: $0.modele) },
-    EcranDeclare(.vieScolaire) { EcranVieScolaire(modele: $0.modele) },
+    EcranDeclare(.appel) { EcranAppel(modele: $0.modele, observe: $0.espace.observe) },
+    EcranDeclare(.vieScolaire) { EcranVieScolaireJour(modele: $0.modele, monId: $0.me.userId) },
     EcranDeclare(.absences) { c in AvecEnfants(modele: c.modele) { EcranAbsences(modele: c.modele, enfant: $0) } },
     EcranDeclare(.notes) { EcranNotes(modele: $0.modele, me: $0.me, espace: $0.espace) },
     EcranDeclare(.agenda) { EcranAgenda(modele: $0.modele, me: $0.me, espace: $0.espace) },
@@ -205,9 +205,33 @@ struct Annonces: View {
 
 struct EcranAppel: View {
     let modele: AppModele
+    let observe: Bool
     @State private var appel: Appel?
     @State private var erreur: String?
     @State private var confirmer = false
+    /// AS10 : dernier bilan d'envoi des gestes gardés sur le téléphone.
+    @State private var bilan: String?
+
+    private func noterLocalement(_ appelId: String, _ eleveId: String, _ etat: EtatAppel) {
+        modele.journalAppel.noter(appelId: appelId, eleveId: eleveId, etat: etat.rawValue, versionBase: nil)
+        modele.enregistrerJournalAppel()
+        guard var copie = appel, let i = copie.lignes.firstIndex(where: { $0.eleveId == eleveId }) else { return }
+        copie.lignes[i].etat = etat.rawValue
+        appel = copie
+    }
+
+    /// Envoie le lot ; sans réseau, les gestes restent au téléphone (rejeu sans doublon côté serveur).
+    private func envoyerLot(_ appelId: String, valider: Bool) async throws {
+        guard let corps = modele.journalAppel.corps(appelId: appelId, valider: valider) else { return }
+        do {
+            let r = try await modele.client!.envoyerLotAppel(appelId, corps)
+            bilan = AppelHorsLigne.libelleBilan(modele.journalAppel.appliquerReponse(appelId: appelId, r))
+            if r.valide == true, var copie = appel { copie.statut = "clos"; appel = copie }
+        } catch ErreurApi.horsLigne {
+            bilan = AppelHorsLigne.messageCoupure
+        }
+        modele.enregistrerJournalAppel()
+    }
 
     private func lancer(_ bloc: @escaping () async throws -> Void) {
         Task {
@@ -250,20 +274,38 @@ struct EcranAppel: View {
                 Text("\(a.classe) · \(a.matiereLibelle ?? "")").font(.headline).accessibilityAddTraits(.isHeader)
                 Text("\(a.lignes.count) élèves · \(absents) absent(s) · \(retards) retard(s)\(a.estClos ? " · appel clos" : "")")
                 if let e = erreur { MessageErreur(texte: e) }
+                let gestes = modele.journalAppel.enAttente(a.id).count
+                if gestes > 0 {
+                    Text(AppelHorsLigne.libelleEnAttente(gestes)).foregroundStyle(.red)
+                    Button("Envoyer maintenant") { lancer { try await envoyerLot(a.id, valider: false) } }
+                }
+                if let b = bilan { Text(b).font(.footnote) }
             }
             ForEach(a.lignes) { l in
                 VStack(alignment: .leading) {
                     Text(l.eleveLabel ?? "Élève")
                     BoutonAmenagements(modele: modele, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève")
+                    if observe { BoutonObservation(modele: modele, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève") }
                     Picker(l.eleveLabel ?? "Élève", selection: Binding<EtatAppel?>(
                         get: { EtatAppel(rawValue: l.etat) },
                         set: { nouvel in
                             guard let e = nouvel else { return }
-                            lancer {
-                                try await modele.cles.executer("marquer:\(a.id):\(l.eleveId):\(e.rawValue)", famille: "marquer:\(a.id):\(l.eleveId):") { k in try await modele.client!.marquer(appelId: a.id, eleveId: l.eleveId, etat: e, cle: k) }
-                                guard var copie = appel else { return }
-                                if let i = copie.lignes.firstIndex(where: { $0.eleveId == l.eleveId }) { copie.lignes[i].etat = e.rawValue }
-                                appel = copie
+                            if !modele.journalAppel.enAttente(a.id).isEmpty {
+                                // Des gestes attendent déjà : on garde l'ordre de saisie, tout part ensemble.
+                                noterLocalement(a.id, l.eleveId, e)
+                                lancer { try await envoyerLot(a.id, valider: false) }
+                            } else {
+                                lancer {
+                                    do {
+                                        try await modele.cles.executer("marquer:\(a.id):\(l.eleveId):\(e.rawValue)", famille: "marquer:\(a.id):\(l.eleveId):") { k in try await modele.client!.marquer(appelId: a.id, eleveId: l.eleveId, etat: e, cle: k) }
+                                        guard var copie = appel else { return }
+                                        if let i = copie.lignes.firstIndex(where: { $0.eleveId == l.eleveId }) { copie.lignes[i].etat = e.rawValue }
+                                        appel = copie
+                                    } catch ErreurApi.horsLigne {
+                                        noterLocalement(a.id, l.eleveId, e)
+                                        bilan = AppelHorsLigne.messageCoupure
+                                    }
+                                }
                             }
                         })) {
                         ForEach(EtatAppel.allCases, id: \.self) { Text($0.libelle).tag(Optional($0)) }
@@ -279,26 +321,15 @@ struct EcranAppel: View {
         }
         // Action sensible : confirmation explicite.
         .confirmationDialog("Valider l'appel ?", isPresented: $confirmer, titleVisibility: .visible) {
-            Button("Valider l'appel") { lancer { appel = try await modele.cles.executer("clore:\(a.id)") { k in try await modele.client!.clore(appelId: a.id, cle: k) } } }
-        } message: {
-            Text("\(absents) absent(s), \(retards) retard(s). L'appel ne sera plus modifiable.")
-        }
-    }
-}
-
-// MARK: - Vie scolaire
-
-struct EcranVieScolaire: View {
-    let modele: AppModele
-    var body: some View {
-        List {
-            Chargeur(modele: modele, cle: "vs", charger: { direct(try await modele.client!.absencesATraiter()) }) { liste, _ in
-                if liste.isEmpty { Text("Rien à traiter.") }
-                ForEach(liste) { a in
-                    Ligne(titre: a.eleveLabel ?? "Élève", detail: "Du \(dateFr(a.debut)) au \(dateFr(a.fin)) · \(a.motif)", droite: a.statut)
+            Button("Valider l'appel") {
+                lancer {
+                    // Des gestes attendent : l'appel est validé dans le même lot, après eux (AS10).
+                    if !modele.journalAppel.enAttente(a.id).isEmpty { try await envoyerLot(a.id, valider: true) }
+                    else { appel = try await modele.cles.executer("clore:\(a.id)") { k in try await modele.client!.clore(appelId: a.id, cle: k) } }
                 }
             }
-            Text("Le traitement détaillé se fait sur le web.").font(.footnote)
+        } message: {
+            Text("\(absents) absent(s), \(retards) retard(s). L'appel ne sera plus modifiable.")
         }
     }
 }
@@ -637,6 +668,7 @@ struct EcranProfil: View {
                 Section {
                     NavigationLink("Mon espace RH") { EcranMonEspaceRh(modele: modele) }
                     NavigationLink("Mes bulletins") { EcranMesBulletins(modele: modele) }
+                    NavigationLink("Mes variables de paie") { EcranMesVariablesPaie(modele: modele) }
                 }
             }
             Section("Appareils connectés") {

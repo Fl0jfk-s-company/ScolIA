@@ -1,71 +1,38 @@
-use crate::absence_repo::PgAbsenceRepo;
 use crate::appel_repo::{Appel, AppelLigne, AppelStatut, LigneEtat, PgAppelRepo};
-use crate::annonce_repo::PgAnnonceRepo;
-use crate::retard_repo::PgRetardRepo;
-use crate::competence_repo::{EvaluationLue, PgCompetenceRepo};
+use crate::competence_repo::EvaluationLue;
 use crate::auth_repo::{
     AssuranceSession, AuthUser, ClientSession, OptionsSession, PgAuthRepo, PorteeSession,
     SessionInfo, StaffMember,
 };
-use crate::passkey_repo::{ChallengeRow, CounterOutcome, InsertPasskey, PasskeyRow, PgPasskeyRepo};
+use crate::passkey_repo::{ChallengeRow, CounterOutcome, InsertPasskey, PasskeyRow};
 use crate::oidc_repo::{
-    OidcProviderPublic, OidcProviderRow, OidcProviderUpsert, OidcStateInsert, PgOidcRepo,
+    OidcProviderPublic, OidcProviderRow, OidcProviderUpsert, OidcStateInsert,
 };
-use crate::carnet_repo::PgCarnetRepo;
-use crate::cahier_texte_repo::PgCahierTexteRepo;
 use crate::edt_repo::{jour_semaine_iso, EdtCreneau, PgEdtRepo};
-use crate::eleve_compte_repo::{EleveCompte, PgEleveCompteRepo};
+use crate::eleve_compte_repo::EleveCompte;
 use crate::eleve_repo::PgEleveRepo;
-use crate::tenant_tx::{RlsMode, TenantTx};
-use std::time::Duration;
+use crate::tenant_tx::TenantTx;
 use crate::event_store::PgEventStore;
-use crate::foyer_repo::{CreateLien, DroitLien, EleveLien, LienDossierFoyer, PgFoyerRepo, UpdateLien};
-use crate::mail_repo::{InsertMailOutbox, MailOutboxRow, PgMailRepo};
-use crate::sms_repo::{InsertSmsOutbox, PgSmsRepo};
-use crate::push_repo::{InsertPushOutbox, PgPushRepo, PushDevice, RegisterPushDevice};
-use crate::bank_repo::{BankRapprochementRow, BankRepo};
-use crate::matiere_repo::{CreateMatiere, Matiere, PgMatiereRepo};
-use crate::migrate::apply_socle_migrations;
-use crate::continuum_repo::PgContinuumRepo;
-use crate::document_repo::PgDocumentRepo;
-use crate::motif_repo::{AbsenceMotif, PgMotifRepo};
+use crate::foyer_repo::{CreateLien, DroitLien, EleveLien, LienDossierFoyer, UpdateLien};
+use crate::mail_repo::{InsertMailOutbox, MailOutboxRow};
+use crate::sms_repo::InsertSmsOutbox;
+use crate::push_repo::{InsertPushOutbox, PushDevice, RegisterPushDevice};
+use crate::bank_repo::BankRapprochementRow;
+use crate::matiere_repo::{CreateMatiere, Matiere};
+use crate::motif_repo::AbsenceMotif;
 use crate::fac_repo::PgFacRepo;
 use crate::facturation_service::{Acte, Chemin};
 use crate::infirmerie_repo::PgInfirmerieRepo;
-use crate::psy_repo::PgPsyRepo;
-use crate::msg_repo::{PgMsgRepo, PorteeFil};
+use crate::msg_repo::PorteeFil;
 use crate::messagerie_m0b::{
     FilOuvert, MessageEnvoye, OptionsEnvoiMessage, PageFils, ParamsListeFils,
 };
 
 /// Titre des push de messagerie : jamais le sujet du fil (M0a, D4).
 const TITRE_PUSH_MESSAGE: &str = "Nouveau message";
-use crate::note_repo::{Note, PgNoteRepo, SaisirNote};
-use crate::option_repo::PgOptionRepo;
+use crate::note_repo::{Note, SaisirNote};
 use crate::periode_repo::PgPeriodeRepo;
-use crate::repas_repo::PgRepasRepo;
-use crate::sortie_repo::PgSortieRepo;
-use crate::internat_repo::PgInternatRepo;
-use crate::dispense_vs_repo::PgDispenseVsRepo;
-use crate::journal_repo::PgJournalRepo;
-use crate::doc_signer_repo::PgDocSignerRepo;
-use crate::conseil_classe_repo::PgConseilClasseRepo;
-use crate::info_comp_repo::PgInfoCompRepo;
-use crate::vacances_repo::PgVacancesRepo;
-use crate::menu_cantine_repo::PgMenuCantineRepo;
-use crate::quotient_repo::PgQuotientRepo;
-use crate::tva_repo::PgTvaRepo;
-use crate::param_etab_repo::PgParamEtabRepo;
-use crate::salle_repo::PgSalleRepo;
-use crate::filiere_repo::PgFiliereRepo;
-use crate::inscription_repo::PgInscriptionRepo;
-use crate::iban_histo_repo::{IbanHisto, PgIbanHistoRepo};
-use crate::tarif_conso_repo::PgTarifConsoRepo;
-use crate::absence_rh_repo::PgAbsenceRhRepo;
-use crate::stage_repo::PgStageRepo;
-use crate::edt_contrainte_repo::PgEdtContrainteRepo;
-use crate::signal_repo::PgSignalRepo;
-use crate::url_guard::{assert_local_postgres_url, UrlGuardError};
+use crate::iban_histo_repo::IbanHisto;
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use crate::eleve_repo::BadgeResolu;
 use crate::restauration_r0::{refus_repas, ConsignesPassage};
@@ -200,26 +167,26 @@ use ent_auth::{
 use ent_brain::BrainP0;
 use crate::outbox::{Causalite, ConfigDistribution, Distributeur, Publier};
 use crate::reactions::{consommateurs_standard, NotificationInterne};
-use ent_events::{types, AggregateKind, EventBusError, EventHandler, MetierEvent, MetierEventDraft};
-use ent_mail::{MailAttachment, MailReceipt, MailSendStatus, MailService, OutgoingMail};
-use ent_sms::{OutgoingSms, SmsService};
-use ent_push::{OutgoingPush, PushPlatform, PushService};
-use ent_bank::{plan_action_ligne, BankConnector, BankMatchAction, BankParseError};
-use ent_object::presign::{Disposition, LinkSpec, PresignError, Presigner};
-use ent_object::upload::{ErreurFichier, PolitiqueFichiers, UsageFichier};
+use ent_events::{types, AggregateKind, EventHandler, MetierEvent, MetierEventDraft};
+use ent_mail::{MailAttachment, MailReceipt, MailSendStatus, OutgoingMail};
+use ent_sms::OutgoingSms;
+use ent_push::{OutgoingPush, PushPlatform};
+use ent_bank::{plan_action_ligne, BankMatchAction};
+use ent_object::presign::{Disposition, LinkSpec, PresignError};
+use ent_object::upload::{ErreurFichier, UsageFichier};
 use ent_object::{ObjectStore, ObjectStoreError};
 use crate::objets::cle_reprise;
 use ent_oidc::{
     build_authorization_url, discover, exchange_authorization_code, generate_pkce, random_token,
-    valider_url, HttpOidcTransport, OidcDiscovery, OidcError, OidcProviderConfig, OidcTransport,
+    valider_url, OidcDiscovery, OidcError, OidcProviderConfig, OidcTransport,
     UrlPolicy,
 };
-use std::sync::{Arc, RwLock};
+#[allow(unused_imports)] // utilisé seulement par les tests (`tests_reglage_pool`)
+use std::time::Duration;
+use std::sync::Arc;
 use serde_json::json;
 use crate::copilote::{self, ReponseCopilote};
-use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
-use thiserror::Error;
 use uuid::Uuid;
 
 /// Commande de provisionnement d'un compte personnel (staff).
@@ -365,163 +332,13 @@ pub struct CompteEleveProvisionne {
     pub lien_envoye: bool,
 }
 
-/// Contrôles de démarrage fail-closed (hors labo/test).
-struct RpConfigCheck;
-
-impl RpConfigCheck {
-    fn verifier() -> Result<(), EntDbError> {
-        PasskeyEngine::from_env()?;
-        SecretBox::from_env()?;
-        Ok(())
-    }
-}
 
 /// Contexte (AAD) du chiffrement du secret client OIDC.
 const OIDC_SECRET_AAD: &[u8] = b"ent_oidc_provider.client_secret";
 
-/// Nature d'un refus métier explicite (voir [`EntDbError::Refus`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RefusMetier {
-    /// Donnée invalide (HTTP 422).
-    Invalide,
-    /// État incompatible avec l'action (HTTP 409).
-    Conflit,
-    /// Action refusée par une règle métier (HTTP 403).
-    Interdit,
-}
+pub use ent_db_noyau::erreurs::{CauseRefusEcriture, EntDbError, RefusMetier};
+pub use ent_db_noyau::{PgEntCore, ReglagePool};
 
-/// Cause d'un refus de DROIT à l'écriture d'un résultat d'évaluation (socle 21). Une cause par règle : un refus de
-/// portée ne se présente jamais comme une période arrêtée.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CauseRefusEcriture {
-    /// L'acteur n'est ni titulaire, ni co-enseignant, ni suppléant en saisie du cours et ne porte pas `notes.corriger`.
-    HorsDeVosCours,
-    /// La période de la classe de l'élève est arrêtée (ou fermée) : seule la direction corrige, avec un motif.
-    PeriodeArretee,
-    /// L'élève n'a ni classe ni période à la date de l'évaluation (verrouillé comme un élève arrêté, M8).
-    EleveSansPeriode,
-    /// Période OUVERTE : la saisie revient au professeur du cours ; un porteur de `notes.corriger` hors du cours ne
-    /// saisit pas à sa place (il corrige après l'arrêt, avec un motif).
-    SaisieReserveeAuProfesseur,
-}
-
-impl CauseRefusEcriture {
-    /// Message destiné à l'utilisateur (aucune donnée personnelle).
-    pub fn message(self) -> &'static str {
-        match self {
-            Self::HorsDeVosCours => "ce cours n'est pas l'un de vos cours : vous ne pouvez pas y saisir de résultat",
-            Self::PeriodeArretee => "période arrêtée : seule la direction corrige, avec un motif écrit",
-            Self::EleveSansPeriode => {
-                "cet élève n'a ni classe ni période à la date de l'évaluation : saisie impossible (vérifiez son affectation à la classe à cette date)"
-            }
-            Self::SaisieReserveeAuProfesseur => {
-                "période ouverte : la saisie revient au professeur du cours ; la direction corrige après l'arrêt de la période, avec un motif écrit"
-            }
-        }
-    }
-}
-
-#[derive(Debug, Error)]
-pub enum EntDbError {
-    #[error(transparent)]
-    Url(#[from] UrlGuardError),
-    #[error(transparent)]
-    Sqlx(#[from] sqlx::Error),
-    #[error(transparent)]
-    Domain(#[from] DomainError),
-    #[error(transparent)]
-    Event(#[from] EventBusError),
-    #[error(transparent)]
-    Migrate(#[from] crate::migrate::MigrateError),
-    #[error(transparent)]
-    Auth(#[from] AuthError),
-    #[error(transparent)]
-    Passkey(#[from] PasskeyError),
-    #[error(transparent)]
-    Oidc(#[from] OidcError),
-    #[error(transparent)]
-    Secrets(#[from] SecretBoxError),
-    #[error("parcours SSO inconnu, expiré ou déjà utilisé")]
-    OidcStateInvalide,
-    #[error("aucun compte local rattaché à cette identité SSO (création par un administrateur requise)")]
-    OidcCompteInconnu,
-    #[error("fournisseur SSO introuvable ou désactivé")]
-    OidcProviderInconnu,
-    /// 2ᵉ facteur (passkey) requis pour ce compte
-    #[error("2ᵉ facteur (passkey) requis pour ce compte")]
-    PasskeyRequis,
-    /// Configuration de démarrage invalide (variable d'environnement) : refus de démarrer.
-    #[error("configuration invalide : {0}")]
-    Configuration(String),
-    #[error("accès refusé pour ce rôle")]
-    Forbidden,
-    /// Refus de droit à l'écriture d'un résultat, avec sa cause (socle 21). Interne à `ent-db` : l'écriture simple et les
-    /// lots V4 la rendent en `Forbidden` ; seule la saisie en lot (V3) la présente case par case.
-    #[error("{}", .0.message())]
-    RefusDroitEcriture(CauseRefusEcriture),
-    /// Saisie refusée par une règle du dossier élève (message sans donnée personnelle).
-    #[error("valeur invalide : {0}")]
-    SaisieInvalide(&'static str),
-    /// Opération du dossier élève incompatible avec l'état actuel.
-    #[error("opération en conflit : {0}")]
-    ConflitDossier(&'static str),
-    /// Même conflit, avec un détail construit (liste de domaines, de types d'événements) : le
-    /// message est destiné à l'utilisateur et ne contient aucune donnée personnelle.
-    #[error("opération en conflit : {0}")]
-    ConflitDossierDetail(String),
-    /// Refus métier explicite (S2-6) : le message est destiné à l'utilisateur.
-    #[error("{1}")]
-    Refus(RefusMetier, &'static str),
-    /// Mot de passe actuel absent ou incorrect (re-vérification d'une action sensible).
-    #[error("mot de passe actuel requis ou incorrect")]
-    MotDePasseActuelInvalide,
-    /// Envoi d'un lien impossible : la messagerie n'est pas prête (aucun secret n'est produit).
-    #[error("envoi impossible : la messagerie n'est pas configurée")]
-    EnvoiImpossible,
-    /// Lien de récupération de passkey inconnu, déjà utilisé, annulé ou expiré.
-    #[error("lien de récupération invalide ou expiré")]
-    RecuperationLienInvalide,
-    /// Finalisation demandée avant la fin du délai de sécurité (D-018).
-    #[error("délai de sécurité en cours")]
-    RecuperationDelaiEnCours(DateTime<Utc>),
-    /// Lien de changement d'e-mail inconnu, déjà utilisé, annulé ou expiré (RF-01).
-    #[error("lien de changement d'adresse invalide ou expiré")]
-    EmailLienInvalide,
-    /// Plafond de passkeys atteint pour ce compte.
-    #[error("limite de passkeys atteinte ({0} maximum)")]
-    PasskeyPlafond(i64),
-    /// Nom de passkey invalide (trop long ou caractères de contrôle).
-    #[error("nom de passkey invalide")]
-    PasskeyNomInvalide,
-    #[error("inventaire de sauvegarde d'un autre établissement refusé")]
-    InventairePorteeEtrangere,
-    #[error("code ou libellé matière vide")]
-    MatiereInvalide,
-    #[error("note hors barème")]
-    NoteInvalide,
-    #[error("appel déjà clos ou introuvable")]
-    AppelInvalide,
-    #[error("motif d'absence inconnu pour cet établissement")]
-    MotifInconnu,
-    #[error("code motif invalide")]
-    MotifInvalide,
-    #[error(transparent)]
-    Bank(#[from] BankParseError),
-    #[error(transparent)]
-    Object(#[from] ObjectStoreError),
-    #[error(transparent)]
-    EdtImport(#[from] EdtImportParseError),
-    #[error("fichier absent pour ce document")]
-    FichierAbsent,
-    /// Liens courts de fichiers non émissibles (secret de signature absent ou invalide : fail-closed).
-    #[error("liens de fichiers indisponibles")]
-    LiensIndisponibles,
-    /// D2 : fichier déposé refusé (type réel, taille, nom, fichier actif, antivirus).
-    #[error("{0}")]
-    Fichier(ErreurFichier),
-    #[error("import EDT refusé : conflits détectés")]
-    EdtImportConflicts,
-}
 
 /// Issue d'une tentative de connexion par mot de passe : soit une session est
 /// ouverte, soit un 2ᵉ facteur (passkey) est exigé avant toute session.
@@ -709,311 +526,46 @@ pub(crate) struct DroitsAppel {
     pub tout: bool,
 }
 
+/// Façade métier : l'état partagé (`PgEntCore`, dans `ent-db-noyau`) plus les dépôts qui dépendent
+/// encore du code resté dans `ent-db`. Elle se déréférence vers le noyau : `pg.pool`, `pg.eleves`,
+/// `pg.mailer()`… s'écrivent comme avant.
 pub struct PgEnt {
-    pool: PgPool,
-    /// Tests en mode strict (`ENT_RLS_MODE=strict`) : pool du rôle propriétaire, réservé aux
-    /// vérifications et à la préparation des données ; le code testé passe par `pool` (rôle
-    /// applicatif sans BYPASSRLS, strict). Voir `tests_rls_stricte.rs`.
-    #[cfg(test)]
-    pub(crate) pool_verif: Option<PgPool>,
-    pub(crate) eleves: PgEleveRepo,
-    absences: PgAbsenceRepo,
-    periodes: PgPeriodeRepo,
-    pub(crate) foyers: PgFoyerRepo,
-    matieres: PgMatiereRepo,
-    notes: PgNoteRepo,
-    appels: PgAppelRepo,
-    motifs: PgMotifRepo,
-    signaux: PgSignalRepo,
-    pub(crate) eleve_comptes: PgEleveCompteRepo,
-    options: PgOptionRepo,
-    documents: PgDocumentRepo,
-    pub(crate) repas: PgRepasRepo,
-    continuum: PgContinuumRepo,
-    sorties: PgSortieRepo,
-    pub(crate) internat: PgInternatRepo,
-    dispenses_vs: PgDispenseVsRepo,
-    journal: PgJournalRepo,
-    docs_signer: PgDocSignerRepo,
-    conseils: PgConseilClasseRepo,
-    info_comp: PgInfoCompRepo,
-    vacances: PgVacancesRepo,
-    menus: PgMenuCantineRepo,
-    quotients: PgQuotientRepo,
-    tva: PgTvaRepo,
-    params: PgParamEtabRepo,
-    salles: PgSalleRepo,
-    filieres: PgFiliereRepo,
-    inscriptions: PgInscriptionRepo,
-    iban_histo: PgIbanHistoRepo,
-    tarifs: PgTarifConsoRepo,
-    pub(crate) absences_rh: PgAbsenceRhRepo,
-    stages: PgStageRepo,
-    edt_contraintes: PgEdtContrainteRepo,
-    annonces: PgAnnonceRepo,
-    retards: PgRetardRepo,
-    competences: PgCompetenceRepo,
-    carnet: PgCarnetRepo,
-    cahier_texte: PgCahierTexteRepo,
-    infirmerie: PgInfirmerieRepo,
-    psy: PgPsyRepo,
-    edt: PgEdtRepo,
-    pub(crate) messages: PgMsgRepo,
+    core: PgEntCore,
     facturation: PgFacRepo,
-    mail_outbox: PgMailRepo,
-    mailer: MailService,
-    sms_outbox: PgSmsRepo,
-    sms: SmsService,
-    push_devices: PgPushRepo,
-    push: PushService,
-    bank_repo: BankRepo,
-    bank: BankConnector,
-    objects: ObjectStore,
-    pub(crate) presigner: Presigner,
-    /// D2 : politique des fichiers déposés (signatures, tailles, antivirus).
-    pub(crate) uploads: PolitiqueFichiers,
-    auth: PgAuthRepo,
-    passkeys: PgPasskeyRepo,
-    passkey_engine: Option<PasskeyEngine>,
-    /// Coffre des secrets au repos (`ENT_SECRETS_KEY`). `None` seulement si la clé
-    /// est absente/invalide hors labo/test : `connect` refuse alors de démarrer.
-    secrets: Option<SecretBox>,
-    recup: crate::recuperation_repo::PgRecuperationRepo,
-    email_change: crate::email_change_repo::PgEmailChangeRepo,
-    oidc: PgOidcRepo,
-    oidc_transport: RwLock<Arc<dyn OidcTransport>>,
-    pub(crate) events: PgEventStore,
-    brain: Option<BrainP0>,
-    /// Un envoi `DryRun` compte comme réussi (labo / tests uniquement).
-    mail_dry_run_accepte: bool,
+    infirmerie: PgInfirmerieRepo,
 }
 
-/// `ENT_DATABASE_MIGRATION_URL` (non vide) : URL du rôle propriétaire pour les migrations.
-fn migration_url_from_env() -> Option<String> {
-    std::env::var("ENT_DATABASE_MIGRATION_URL")
-        .ok()
-        .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty())
-}
-
-/// Réglage du pool applicatif (audit R-05) : taille, délai d'attente d'une connexion et
-/// durée maximale d'une requête, par variables d'environnement. Valeurs hors bornes ou
-/// illisibles → refus de démarrer (jamais un repli silencieux).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ReglagePool {
-    pub max_connexions: u32,
-    pub delai_acquisition: Duration,
-    /// `0` = pas de limite (déconseillé).
-    pub delai_requete_ms: u64,
-}
-
-impl ReglagePool {
-    pub const MAX_DEFAUT: u32 = 20;
-    pub const ACQUISITION_DEFAUT_S: u64 = 5;
-    pub const REQUETE_DEFAUT_MS: u64 = 30_000;
-
-    /// `lire(nom)` rend la valeur de la variable (testable sans toucher l'environnement).
-    pub fn depuis(lire: impl Fn(&str) -> Option<String>) -> Result<Self, EntDbError> {
-        fn nombre(
-            lire: &impl Fn(&str) -> Option<String>,
-            nom: &str,
-            defaut: u64,
-            min: u64,
-            max: u64,
-        ) -> Result<u64, EntDbError> {
-            let Some(v) = lire(nom).map(|v| v.trim().to_string()).filter(|v| !v.is_empty()) else {
-                return Ok(defaut);
-            };
-            v.parse::<u64>()
-                .ok()
-                .filter(|n| (min..=max).contains(n))
-                .ok_or_else(|| {
-                    EntDbError::Configuration(format!(
-                        "{nom} doit être un entier entre {min} et {max}"
-                    ))
-                })
-        }
-        Ok(Self {
-            max_connexions: nombre(&lire, "ENT_DB_POOL_MAX", Self::MAX_DEFAUT as u64, 1, 200)? as u32,
-            delai_acquisition: Duration::from_secs(nombre(
-                &lire,
-                "ENT_DB_ACQUIRE_TIMEOUT_SECS",
-                Self::ACQUISITION_DEFAUT_S,
-                1,
-                120,
-            )?),
-            delai_requete_ms: nombre(
-                &lire,
-                "ENT_DB_STATEMENT_TIMEOUT_MS",
-                Self::REQUETE_DEFAUT_MS,
-                0,
-                600_000,
-            )?,
-        })
-    }
-
-    pub fn depuis_env() -> Result<Self, EntDbError> {
-        Self::depuis(|n| std::env::var(n).ok())
+impl std::ops::Deref for PgEnt {
+    type Target = PgEntCore;
+    fn deref(&self) -> &PgEntCore {
+        &self.core
     }
 }
+
+impl std::ops::DerefMut for PgEnt {
+    fn deref_mut(&mut self) -> &mut PgEntCore {
+        &mut self.core
+    }
+}
+
 
 impl PgEnt {
-    /// Connexion **uniquement** si l'URL est localhost / 127.0.0.1.
+    /// Connexion **uniquement** si l'URL est localhost / 127.0.0.1 (voir `PgEntCore::connect`).
     pub async fn connect(database_url: &str) -> Result<Self, EntDbError> {
-        assert_local_postgres_url(database_url)?;
-        // Fail-closed hors labo/test (socle 1, A5/A7) : configuration WebAuthn
-        // (rp_id + origines https) et clé de chiffrement des secrets obligatoires.
-        if !ent_auth::env_non_prod() {
-            RpConfigCheck::verifier()?;
-        }
-        // B-04 : le mode RLS est validé et journalisé ; hors labo, seul `strict` démarre.
-        let mode_rls = RlsMode::verifier_demarrage(
-            std::env::var("ENT_RLS_MODE").ok().as_deref(),
-            ent_auth::env_non_prod(),
-        )
-        .map_err(EntDbError::Configuration)?;
-        tracing::info!(mode = ?mode_rls, "mode RLS effectif (ENT_RLS_MODE)");
-        // R-05 : taille du pool, délai d'acquisition et durée maximale d'une requête.
-        let reglage = ReglagePool::depuis_env()?;
-        tracing::info!(
-            max = reglage.max_connexions,
-            acquisition_s = reglage.delai_acquisition.as_secs(),
-            requete_ms = reglage.delai_requete_ms,
-            "pool de connexions"
-        );
-        let mut options: sqlx::postgres::PgConnectOptions = database_url.parse()?;
-        if reglage.delai_requete_ms > 0 {
-            options = options.options([("statement_timeout", reglage.delai_requete_ms.to_string())]);
-        }
-        let pool = PgPoolOptions::new()
-            .max_connections(reglage.max_connexions)
-            .acquire_timeout(reglage.delai_acquisition)
-            .connect_with(options)
-            .await?;
-        let mut ent = Self::from_pool(pool);
-        // Production : le stockage d'objets est S3 ou rien (F-013, PRA §18.4) ; sans
-        // configuration S3 complète le démarrage échoue au lieu de retomber sur le disque.
-        if !ent_auth::env_non_prod() {
-            ent.objects = ObjectStore::from_env_strict(false)?;
-        }
-        Ok(ent)
+        Ok(Self::depuis_noyau(PgEntCore::connect(database_url).await?))
     }
 
     pub fn from_pool(pool: PgPool) -> Self {
+        Self::depuis_noyau(PgEntCore::from_pool(pool))
+    }
+
+    fn depuis_noyau(core: PgEntCore) -> Self {
+        let pool = core.pool.clone();
         Self {
-            eleves: PgEleveRepo::new(pool.clone()),
-            absences: PgAbsenceRepo::new(pool.clone()),
-            periodes: PgPeriodeRepo::new(pool.clone()),
-            foyers: PgFoyerRepo::new(pool.clone()),
-            matieres: PgMatiereRepo::new(pool.clone()),
-            notes: PgNoteRepo::new(pool.clone()),
-            appels: PgAppelRepo::new(pool.clone()),
-            motifs: PgMotifRepo::new(pool.clone()),
-            signaux: PgSignalRepo::new(pool.clone()),
-            eleve_comptes: PgEleveCompteRepo::new(pool.clone()),
-            options: PgOptionRepo::new(pool.clone()),
-            documents: PgDocumentRepo::new(pool.clone()),
-            repas: PgRepasRepo::new(pool.clone()),
-            continuum: PgContinuumRepo::new(pool.clone()),
-            sorties: PgSortieRepo::new(pool.clone()),
-            internat: PgInternatRepo::new(pool.clone()),
-            dispenses_vs: PgDispenseVsRepo::new(pool.clone()),
-            journal: PgJournalRepo::new(pool.clone()),
-            docs_signer: PgDocSignerRepo::new(pool.clone()),
-            conseils: PgConseilClasseRepo::new(pool.clone()),
-            info_comp: PgInfoCompRepo::new(pool.clone()),
-            vacances: PgVacancesRepo::new(pool.clone()),
-            menus: PgMenuCantineRepo::new(pool.clone()),
-            quotients: PgQuotientRepo::new(pool.clone()),
-            tva: PgTvaRepo::new(pool.clone()),
-            params: PgParamEtabRepo::new(pool.clone()),
-            salles: PgSalleRepo::new(pool.clone()),
-            filieres: PgFiliereRepo::new(pool.clone()),
-            inscriptions: PgInscriptionRepo::new(pool.clone()),
-            iban_histo: PgIbanHistoRepo::new(pool.clone()),
-            tarifs: PgTarifConsoRepo::new(pool.clone()),
-            absences_rh: PgAbsenceRhRepo::new(pool.clone()),
-            stages: PgStageRepo::new(pool.clone()),
-            edt_contraintes: PgEdtContrainteRepo::new(pool.clone()),
-            annonces: PgAnnonceRepo::new(pool.clone()),
-            retards: PgRetardRepo::new(pool.clone()),
-            competences: PgCompetenceRepo::new(pool.clone()),
-            carnet: PgCarnetRepo::new(pool.clone()),
-            cahier_texte: PgCahierTexteRepo::new(pool.clone()),
-            infirmerie: PgInfirmerieRepo::new(pool.clone()),
-            psy: PgPsyRepo::new(pool.clone()),
-            edt: PgEdtRepo::new(pool.clone()),
-            messages: PgMsgRepo::new(pool.clone()),
             facturation: PgFacRepo::new(pool.clone()),
-            mail_outbox: PgMailRepo::new(pool.clone()),
-            mailer: MailService::from_env(),
-            sms_outbox: PgSmsRepo::new(pool.clone()),
-            sms: SmsService::from_env(),
-            push_devices: PgPushRepo::new(pool.clone()),
-            push: PushService::from_env(),
-            bank_repo: BankRepo::new(pool.clone()),
-            bank: BankConnector::from_env(),
-            objects: ObjectStore::from_env(),
-            presigner: Presigner::from_env(),
-            uploads: PolitiqueFichiers::depuis_env(),
-            auth: PgAuthRepo::new(pool.clone()),
-            passkeys: PgPasskeyRepo::new(pool.clone()),
-            passkey_engine: match PasskeyEngine::from_env() {
-                Ok(e) => Some(e),
-                Err(err) => {
-                    tracing::warn!(error = %err, "WebAuthn indisponible : passkeys désactivées (fail-closed)");
-                    None
-                }
-            },
-            secrets: SecretBox::from_env().ok(),
-            recup: crate::recuperation_repo::PgRecuperationRepo::new(pool.clone()),
-            email_change: crate::email_change_repo::PgEmailChangeRepo::new(pool.clone()),
-            oidc: PgOidcRepo::new(pool.clone()),
-            oidc_transport: RwLock::new(Arc::new(HttpOidcTransport::from_env())),
-            events: PgEventStore::new(pool.clone()),
-            pool,
-            #[cfg(test)]
-            pool_verif: None,
-            brain: None,
-            mail_dry_run_accepte: cfg!(feature = "labo"),
+            infirmerie: PgInfirmerieRepo::new(pool),
+            core,
         }
-    }
-
-    /// Lab : force dry-run SMTP / SMS / push + banque + objet mémoire.
-    pub fn install_mail_dry_run(&mut self) {
-        self.mailer = MailService::dry_run_only();
-        // Mode lab/test explicite : un reçu `DryRun` vaut envoi réussi.
-        self.mail_dry_run_accepte = true;
-        self.sms = SmsService::dry_run_only();
-        self.push = PushService::dry_run_only();
-        self.bank = BankConnector::dry_run_only();
-        // Labo : respecte ENT_OBJECT_BACKEND (disk | memory | s3) / ENT_OBJECT_DIR / ENT_OBJECT_MEMORY ;
-        // sans choix explicite, la mémoire (aucun fichier laissé sur disque).
-        self.objects = ObjectStore::from_env();
-        let choix_explicite = std::env::var("ENT_OBJECT_BACKEND").is_ok_and(|v| !v.trim().is_empty());
-        if !(self.objects.is_memory() || self.objects.is_s3() || (self.objects.is_disk() && choix_explicite)) {
-            self.objects = ObjectStore::memory_only();
-        }
-    }
-
-    /// Tests (labo uniquement) : messagerie « prête » mais qui n'envoie rien de
-    /// confirmé. `live = false` → reçus `DryRun` ; `live = true` → tentative SMTP
-    /// vers un port local fermé (reçu `Failed`). `accepter_dry_run = false`
-    /// reproduit le comportement de production (un `DryRun` n'est pas un envoi).
-    #[cfg(feature = "labo")]
-    pub fn installer_mailer_de_test(&mut self, live: bool, accepter_dry_run: bool) {
-        self.mailer = MailService::with_config(
-            ent_mail::SmtpConfig {
-                from: "ent-test@example.test".into(),
-                auth_user: "ent-test".into(),
-                pass: "x".into(),
-                host: "127.0.0.1".into(),
-                port: 1,
-                secure: false,
-            },
-            live,
-        );
-        self.mail_dry_run_accepte = accepter_dry_run;
     }
 
     /// Expédie les messages d'inscription en file (après validation des transactions
@@ -1026,51 +578,6 @@ impl PgEnt {
             limite,
         )
         .await?)
-    }
-
-    pub fn mailer(&self) -> &MailService {
-        &self.mailer
-    }
-
-    pub fn sms(&self) -> &SmsService {
-        &self.sms
-    }
-
-    pub fn push(&self) -> &PushService {
-        &self.push
-    }
-
-    pub fn bank(&self) -> &BankConnector {
-        &self.bank
-    }
-
-    /// Remplace le magasin d'objets (tests et labo : fournisseur simulé, panne injectée).
-    pub fn installer_objets(&mut self, objets: ObjectStore) {
-        self.objects = objets;
-    }
-
-    pub fn objects(&self) -> &ObjectStore {
-        &self.objects
-    }
-
-    /// Émetteur de liens courts (jetons HMAC locaux ou URL SigV4).
-    pub fn presigner(&self) -> &Presigner {
-        &self.presigner
-    }
-
-    /// D2 : remplace la politique des fichiers déposés (tests, branchement d'un antivirus).
-    pub fn installer_politique_fichiers(&mut self, politique: PolitiqueFichiers) {
-        self.uploads = politique;
-    }
-
-    /// D2 : politique courante (tailles maximales, analyseur).
-    pub fn politique_fichiers(&self) -> &PolitiqueFichiers {
-        &self.uploads
-    }
-
-    /// Remplace l'émetteur de liens (tests / démarrage explicite).
-    pub fn installer_presigner(&mut self, presigner: Presigner) {
-        self.presigner = presigner;
     }
 
     pub async fn set_user_telephone(
@@ -1087,40 +594,6 @@ impl PgEnt {
         email: &str,
     ) -> Result<(), EntDbError> {
         Ok(self.auth.set_email(user_id, email).await?)
-    }
-
-    /// Applique les migrations. Si `ENT_DATABASE_MIGRATION_URL` est définie (rôle
-    /// **propriétaire** des tables, C4), elles passent par une connexion dédiée,
-    /// fermée ensuite : le rôle applicatif (`ENT_DATABASE_URL`) n'a alors aucun
-    /// droit DDL. Sinon : comportement historique (migrations via le pool applicatif).
-    pub async fn migrate(&self) -> Result<(), EntDbError> {
-        // Tests en mode strict : les migrations passent par le propriétaire (le rôle applicatif n'a pas de DDL).
-        #[cfg(test)]
-        if let Some(proprietaire) = &self.pool_verif {
-            apply_socle_migrations(proprietaire).await?;
-            return Ok(());
-        }
-        match migration_url_from_env() {
-            Some(url) => {
-                assert_local_postgres_url(&url)?;
-                let owner_pool = PgPoolOptions::new().max_connections(2).connect(&url).await?;
-                let r = apply_socle_migrations(&owner_pool).await;
-                owner_pool.close().await;
-                r?;
-            }
-            None => {
-                // Pas de durée maximale de requête pour les migrations (R-05) : une
-                // reprise de données longue ne doit pas être coupée par `statement_timeout`.
-                let options = (*self.pool.connect_options())
-                    .clone()
-                    .options([("statement_timeout", "0")]);
-                let mig = PgPoolOptions::new().max_connections(2).connect_with(options).await?;
-                let r = apply_socle_migrations(&mig).await;
-                mig.close().await;
-                r?;
-            }
-        }
-        Ok(())
     }
 
     /// Sonde de disponibilité (readiness) : la base répond.
@@ -6380,6 +5853,26 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .foyers
             .lien_parent_eleve(etablissement_id, user_id, eleve_id)
             .await?)
+    }
+
+    /// Socle 36, SO0 (DSOC-03, R-SOC14) : seule règle d'accès d'une famille au suivi psychologique d'un élève : lien
+    /// actif **avec autorité parentale**, personne non visée par une interdiction en cours, élève **mineur**. Même
+    /// source de vérité que la santé (`ent_san_famille_autorisee`) ; un lien « actif » seul ne suffit plus.
+    pub(crate) async fn famille_autorisee_psy(
+        &self,
+        etablissement_id: Uuid,
+        user_id: Uuid,
+        eleve_id: Uuid,
+    ) -> Result<bool, EntDbError> {
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await?;
+        let ok: bool = sqlx::query_scalar("SELECT ent_sui_famille_autorisee($1, $2, $3)")
+            .bind(etablissement_id)
+            .bind(user_id)
+            .bind(eleve_id)
+            .fetch_one(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(ok)
     }
 
     pub async fn eleves_lies(
@@ -13297,6 +12790,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     pub async fn list_annonces_for_actor(
         &self,
         etablissement_id: Uuid,
+        lecteur_user_id: Uuid,
         role: &str,
         limit: i64,
     ) -> Result<Vec<Annonce>, EntDbError> {
@@ -13304,7 +12798,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if matches!(parsed, Role::Parent | Role::Eleve) {
             return Err(EntDbError::Forbidden);
         }
-        Ok(self.annonces.list(etablissement_id, limit).await?)
+        // PD-04 : les aperçus ne sont visibles que de leur auteur.
+        Ok(self.annonces.list(etablissement_id, lecteur_user_id, limit).await?)
     }
 
     /// Annonces visibles par la famille d'un élève (ciblage classe respecté).
@@ -13319,11 +12814,45 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let eleve = self
             .charger_eleve_si_autorise(etablissement_id, user_id, role, eleve_id)
             .await?;
+        let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
+        if matches!(parsed, Role::Parent) {
+            // PD-03 : un responsable visé par une interdiction de communication (ou dont le lien
+            // est suspendu / échu) ne reçoit plus les annonces de l'établissement.
+            let communicant: Option<(Uuid,)> = sqlx::query_as(
+                "SELECT l.id FROM ent_eleve_lien_communicant l
+                  WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.eleve_id = $3 LIMIT 1",
+            )
+            .bind(etablissement_id)
+            .bind(user_id)
+            .bind(eleve_id)
+            .fetch_optional(&mut *TenantTx::begin(self.pool(), etablissement_id).await?)
+            .await?;
+            if communicant.is_none() {
+                return Ok(Vec::new());
+            }
+        }
+        let eleve_majeur = if matches!(parsed, Role::Eleve) {
+            let jour = self.aujourdhui_etablissement(etablissement_id).await?;
+            let mut c = TenantTx::begin(self.pool(), etablissement_id).await?;
+            crate::documents_coffre::majeurs_parmi(&mut c, etablissement_id, &[eleve_id], jour)
+                .await?
+                .contains(&eleve_id)
+        } else {
+            false
+        };
         // M0b (D18) : par identifiant de classe (affectations du jour), pas par libellé.
         let classes = self.classes_de_eleve(etablissement_id, eleve_id).await?;
         Ok(self
             .annonces
-            .list_visibles_famille(etablissement_id, &classes, eleve.classe.as_deref(), 100)
+            .list_visibles_famille(
+                etablissement_id,
+                &classes,
+                eleve.classe.as_deref(),
+                100,
+                // PD-02 : un compte élève mineur ne lit que les annonces « tous » ; un majeur (PD-07)
+                // lit celles qui lui sont adressées.
+                matches!(parsed, Role::Eleve) && !eleve_majeur,
+            )
             .await?)
     }
 
@@ -16106,12 +15635,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Psy,
                 aggregate_id: entretien.id,
                 eleve_id: Some(entretien.eleve_id),
-                payload: json!({
-                    "kind": entretien.kind.as_str(),
-                    "jour": entretien.jour.to_string(),
-                    "duree_minutes": entretien.duree_minutes,
-                    "signale_famille": entretien.signale_famille,
-                }),
+                // Socle 36, SO0 (DSOC-04, R-SOC16) : événement muet, ni nature, ni jour, ni durée.
+                payload: json!({}),
                 actor_user_id: Some(actor.to_string()),
             })
             .await?;
@@ -16144,10 +15669,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             if staff_psy {
                 // ok
             } else if is_parent {
-                let lien = self
-                    .lien_parent_eleve(etablissement_id, actor_user_id, eid)
-                    .await?;
-                if lien.is_none() {
+                if !self.famille_autorisee_psy(etablissement_id, actor_user_id, eid).await? {
                     return Err(EntDbError::Forbidden);
                 }
             } else {
@@ -16219,10 +15741,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Psy,
                 aggregate_id: dossier.id,
                 eleve_id: Some(dossier.eleve_id),
-                payload: json!({
-                    "suivi_actif": dossier.suivi_actif,
-                    "signale_famille": dossier.signale_famille,
-                }),
+                payload: json!({}),
                 actor_user_id: Some(actor.to_string()),
             })
             .await?;
@@ -16245,10 +15764,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             return Ok(self.psy.get_dossier(etablissement_id, eleve_id).await?);
         }
         if parsed == Role::Parent {
-            let lien = self
-                .lien_parent_eleve(etablissement_id, actor_user_id, eleve_id)
-                .await?;
-            if lien.is_none() {
+            if !self.famille_autorisee_psy(etablissement_id, actor_user_id, eleve_id).await? {
                 return Err(EntDbError::Forbidden);
             }
             return Ok(self
@@ -16317,10 +15833,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             if parsed != Role::Parent {
                 return Err(EntDbError::Forbidden);
             }
-            let lien = self
-                .lien_parent_eleve(etablissement_id, actor_user_id, eleve_id)
-                .await?;
-            if lien.is_none() {
+            if !self.famille_autorisee_psy(etablissement_id, actor_user_id, eleve_id).await? {
                 return Err(EntDbError::Forbidden);
             }
         }
@@ -16342,71 +15855,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Psy,
                 aggregate_id: dossier.id,
                 eleve_id: Some(eleve_id),
-                payload: json!({
-                    "kind": "orientation",
-                    "canal": "pdf",
-                    "octets": bytes.len(),
-                }),
+                payload: json!({}),
                 actor_user_id: Some(actor_user_id.to_string()),
             })
             .await?;
         Ok(bytes)
-    }
-
-    /// Envoie le courrier d'orientation PDF aux parents (SMTP dry-run / live).
-    pub async fn envoyer_courrier_orientation_psy_for_actor(
-        &self,
-        etablissement_id: Uuid,
-        actor_user_id: Uuid,
-        role: &str,
-        eleve_id: Uuid,
-    ) -> Result<usize, EntDbError> {
-        self.exiger_module_sante(etablissement_id).await?;
-        if !self
-            .staff_eleve(etablissement_id, actor_user_id, role, Action::PsySaisir, eleve_id)
-            .await?
-        {
-            return Err(EntDbError::Forbidden);
-        }
-        let dossier = self
-            .psy
-            .get_dossier(etablissement_id, eleve_id)
-            .await?
-            .ok_or(DomainError::NotFound)?;
-        // Socle 8 N0a (E4) : plus de pièce jointe (suivi psychologique, C3) ; le courrier reste
-        // téléchargeable après authentification par la route dédiée.
-        let (_bytes, sujet, corps) = self
-            .build_courrier_orientation_psy_pdf(etablissement_id, eleve_id)
-            .await?;
-        let n = self
-            .notify_parents_mail(
-                etablissement_id,
-                eleve_id,
-                "courrier_psy",
-                &sujet,
-                &corps,
-                "psy_dossier",
-                dossier.id,
-                Some(actor_user_id),
-                vec![],
-            )
-            .await?;
-        self.events
-            .publish(MetierEventDraft {
-                etablissement_id,
-                type_name: types::PSY_COURRIER.to_string(),
-                aggregate: AggregateKind::Psy,
-                aggregate_id: dossier.id,
-                eleve_id: Some(eleve_id),
-                payload: json!({
-                    "kind": "orientation",
-                    "canal": "smtp",
-                    "mails": n,
-                }),
-                actor_user_id: Some(actor_user_id.to_string()),
-            })
-            .await?;
-        Ok(n)
     }
 
     pub async fn creer_rdv_psy_for_actor(
@@ -16441,14 +15894,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Psy,
                 aggregate_id: rdv.id,
                 eleve_id: Some(rdv.eleve_id),
-                payload: json!({
-                    "kind": rdv.kind.as_str(),
-                    "jour": rdv.jour.to_string(),
-                    "heure_debut": rdv.heure_debut.format("%H:%M").to_string(),
-                    "heure_fin": rdv.heure_fin.format("%H:%M").to_string(),
-                    "statut": rdv.statut.as_str(),
-                    "signale_famille": rdv.signale_famille,
-                }),
+                payload: json!({}),
                 actor_user_id: Some(actor.to_string()),
             })
             .await?;
@@ -16495,10 +15941,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Psy,
                 aggregate_id: updated.id,
                 eleve_id: Some(updated.eleve_id),
-                payload: json!({
-                    "statut": updated.statut.as_str(),
-                    "action": "statut",
-                }),
+                payload: json!({}),
                 actor_user_id: Some(actor.to_string()),
             })
             .await?;
@@ -16531,10 +15974,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             if staff_psy {
                 // ok
             } else if is_parent {
-                let lien = self
-                    .lien_parent_eleve(etablissement_id, actor_user_id, eid)
-                    .await?;
-                if lien.is_none() {
+                if !self.famille_autorisee_psy(etablissement_id, actor_user_id, eid).await? {
                     return Err(EntDbError::Forbidden);
                 }
             } else {
@@ -20241,9 +19681,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     /// Copilote — répond à une question du personnel en **lecture seule**.
     ///
     /// Déterministe : intention → requête sur les tables centrales, toujours
-    /// filtrée par `etablissement_id`. Le rôle est vérifié **par intention** ;
-    /// une question interdite renvoie une réponse `refusee = true` (pas d'erreur
-    /// HTTP) pour que l'UI l'affiche simplement.
+    /// filtrée par `etablissement_id`. Socle 30, lot CH0 : **un seul moteur de droits** (D-017 :
+    /// `a_action_etablissement` et `eleves_autorises`, rôles attribués et délégations compris), une classe
+    /// résolue **par identifiant**, des listes plafonnées et un journal sans contenu. Le refus est
+    /// signalé par `refusee = true` (le routeur répond alors 403, corps inchangé).
     pub async fn copilote_repondre(
         &self,
         etablissement_id: Uuid,
@@ -20254,6 +19695,58 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         // Socle 47, PI0 : le jour est celui de l'établissement (RD-01), les droits viennent des actions du catalogue (RD-03) et un
         // rôle inconnu est refusé (RD-04) : plus de repli sur « parent ».
         let jour = self.aujourdhui_etablissement(etablissement_id).await?;
+        let (reponse, volume) = self
+            .copilote_calculer(etablissement_id, actor_user_id, role, question, jour)
+            .await?;
+        self.copilote_journaliser(
+            etablissement_id,
+            actor_user_id,
+            &reponse.intention,
+            volume,
+            reponse.refusee,
+        )
+        .await;
+        self.copilote_tracer_pi0(etablissement_id, actor_user_id, &reponse)
+            .await?;
+        Ok(reponse)
+    }
+
+    /// Socle 47, PI0 (RD-05) : toute question est tracée, sans le texte ni les noms.
+    async fn copilote_tracer_pi0(
+        &self,
+        etablissement_id: Uuid,
+        actor_user_id: Uuid,
+        reponse: &ReponseCopilote,
+    ) -> Result<(), EntDbError> {
+        let nb_nommes = reponse.donnees.get("eleves").and_then(|e| e.as_array()).map_or(0, |e| e.len()) as i32;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(crate::internat_nuit::db)?;
+        sqlx::query(
+            "INSERT INTO ent_pil_consultation (id, etablissement_id, user_id, intention, refusee, nb_eleves_nommes) VALUES ($1,$2,$3,$4,$5,$6)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etablissement_id)
+        .bind(actor_user_id)
+        .bind(&reponse.intention)
+        .bind(reponse.refusee)
+        .bind(nb_nommes)
+        .execute(&mut *tx)
+        .await
+        .map_err(crate::internat_nuit::db)?;
+        tx.commit().await.map_err(crate::internat_nuit::db)?;
+        Ok(())
+    }
+
+    /// Réponse du copilote et volume servi (nombre de lignes nominatives ou de comptages), sans journal.
+    async fn copilote_calculer(
+        &self,
+        etablissement_id: Uuid,
+        actor_user_id: Uuid,
+        role: &str,
+        question: &str,
+        jour: NaiveDate,
+    ) -> Result<(ReponseCopilote, i64), EntDbError> {
+        use crate::copilote_garde::{ClasseResolue, COPILOTE_PLAFOND_LISTE};
+        let mut volume = 0i64;
         let reponse = match copilote::analyser(question) {
             copilote::Intention::Capacites => ReponseCopilote::new(
                 "capacites",
@@ -20273,24 +19766,61 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 json!({ "capacites": copilote::CAPACITES }),
             ),
             copilote::Intention::Effectif { classe } => {
-                if !self.a_action_etablissement(etablissement_id, actor_user_id, role, Action::ElevesLire).await? {
+                // DI-01 : moteur D-017 ; DI-02 : l'effectif d'une classe n'est donné que si tous ses élèves
+                // sont dans la portée de la personne ; sinon réponse identique à « classe inconnue ».
+                let portee = self
+                    .eleves_autorises(etablissement_id, actor_user_id, role, Action::ElevesLire)
+                    .await?;
+                // Sans aucun droit `eleves.lire` (ou sur une portée vide), `eleves_autorises` renvoie un ensemble vide :
+                // refus. Une portée limitée (mes classes, désignés) reste servie, dans cette portée seulement.
+                if matches!(&portee, Some(ids) if ids.is_empty()) {
                     ReponseCopilote::refus("effectif", question)
                 } else {
                     match classe {
-                        Some(c) => {
-                            let n = self
-                                .eleves_en_classe_au(etablissement_id, &c, jour)
-                                .await?
-                                .len();
-                            ReponseCopilote::new(
-                                "effectif",
+                        Some(c) => match self
+                            .copilote_resoudre_classe(etablissement_id, &c, jour)
+                            .await?
+                        {
+                            ClasseResolue::Ambigue(choix) => ReponseCopilote::new(
+                                "precision",
                                 question,
-                                format!("Effectif {c} : {n} élève(s) au {jour}."),
-                                json!({ "classe": c, "effectif": n, "au": jour.to_string() }),
-                            )
-                        }
+                                format!("Plusieurs classes correspondent à « {c} » : laquelle ?"),
+                                json!({
+                                    "choix": choix
+                                        .iter()
+                                        .map(|(id, code, libelle)| json!({ "classe_id": id, "code": code, "libelle": libelle }))
+                                        .collect::<Vec<_>>()
+                                }),
+                            ),
+                            ClasseResolue::Aucune => self.copilote_classe_introuvable(question, &c),
+                            ClasseResolue::Une { id, code } => {
+                                let eleves = self
+                                    .copilote_eleves_de_classe(etablissement_id, id, jour)
+                                    .await?;
+                                let dans_la_portee = match &portee {
+                                    None => true,
+                                    // Une classe vide n'est pas « toute dans la portée » : on ne distingue pas, pour un
+                                    // personnel à portée limitée, une classe vide d'une classe hors portée (DI-02).
+                                    Some(ids) => !eleves.is_empty() && eleves.iter().all(|e| ids.contains(e)),
+                                };
+                                if !dans_la_portee {
+                                    self.copilote_classe_introuvable(question, &c)
+                                } else {
+                                    let n = eleves.len();
+                                    volume = 1;
+                                    ReponseCopilote::new(
+                                        "effectif",
+                                        question,
+                                        format!("Effectif {code} : {n} élève(s) au {jour}."),
+                                        json!({ "classe": code, "classe_id": id, "effectif": n, "au": jour.to_string() }),
+                                    )
+                                }
+                            }
+                        },
+                        // Effectif global : un nombre, jamais une liste.
                         None => {
                             let n = self.eleves.count_actifs_au(etablissement_id, jour).await?;
+                            volume = 1;
                             ReponseCopilote::new(
                                 "effectif",
                                 question,
@@ -20302,68 +19832,113 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 }
             }
             copilote::Intention::AbsencesNonJustifiees { classe, jours } => {
-                if !self.a_action_quelconque(etablissement_id, actor_user_id, role, Action::AbsencesLire).await? {
+                let portee = self
+                    .eleves_autorises(etablissement_id, actor_user_id, role, Action::AbsencesLire)
+                    .await?;
+                if !self.a_action_quelconque(etablissement_id, actor_user_id, role, Action::AbsencesLire).await?
+                    || matches!(&portee, Some(ids) if ids.is_empty())
+                {
                     ReponseCopilote::refus("absences_non_justifiees", question)
                 } else {
-                    let depuis = jour - chrono::Duration::days(i64::from(jours));
-                    let rows = self
-                        .absences
-                        .count_a_traiter_par_eleve_depuis(
-                            etablissement_id,
-                            depuis,
-                            classe.as_deref(),
-                            jour,
-                        )
-                        .await?;
-                    // Revue finale socle 1 : même portée que `absences.lire` (professeur :
-                    // ses élèves) ; avant, le copilote listait tout l'établissement.
-                    let rows = match self
-                        .eleves_autorises(etablissement_id, actor_user_id, role, Action::AbsencesLire)
-                        .await?
-                    {
-                        None => rows,
-                        Some(ids) => rows.into_iter().filter(|r| ids.contains(&r.0)).collect(),
+                    // DI-07 : la classe est résolue par identifiant (année en cours) avant toute lecture.
+                    let classe_code = match &classe {
+                        None => Ok(None),
+                        Some(c) => match self
+                            .copilote_resoudre_classe(etablissement_id, c, jour)
+                            .await?
+                        {
+                            ClasseResolue::Une { code, .. } => Ok(Some(code)),
+                            ClasseResolue::Aucune => Err(self.copilote_classe_introuvable(question, c)),
+                            ClasseResolue::Ambigue(choix) => Err(ReponseCopilote::new(
+                                "precision",
+                                question,
+                                format!("Plusieurs classes correspondent à « {c} » : laquelle ?"),
+                                json!({
+                                    "choix": choix
+                                        .iter()
+                                        .map(|(id, code, libelle)| json!({ "classe_id": id, "code": code, "libelle": libelle }))
+                                        .collect::<Vec<_>>()
+                                }),
+                            )),
+                        },
                     };
-                    let total: i64 = rows.iter().map(|(_, _, _, n)| *n).sum();
-                    let contexte = match &classe {
-                        Some(c) => format!("classe {c}, "),
-                        None => String::new(),
-                    };
-                    let detail = rows
-                        .iter()
-                        .take(5)
-                        .map(|(_, nom, prenom, n)| format!("{prenom} {nom} ({n})"))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    let eleves: Vec<_> = rows
-                        .iter()
-                        .map(|(id, nom, prenom, n)| {
-                            json!({ "eleve_id": id, "nom": nom, "prenom": prenom, "total": n })
-                        })
-                        .collect();
-                    let mut msg = format!(
-                        "Absences à traiter, comptées par séance ({contexte}{jours} derniers jours, depuis {depuis}) : {total} au total chez {} élève(s). Ce ne sont pas des demi-journées non justifiées au sens légal.",
-                        rows.len()
-                    );
-                    if !detail.is_empty() {
-                        msg.push_str(&format!(" Détail : {detail}."));
+                    match classe_code {
+                        Err(r) => r,
+                        Ok(classe_code) => {
+                            let depuis = jour - chrono::Duration::days(i64::from(jours));
+                            let rows = self
+                                .absences
+                                .count_a_traiter_par_eleve_depuis(
+                                    etablissement_id,
+                                    depuis,
+                                    classe_code.as_deref(),
+                                    jour,
+                                )
+                                .await?;
+                            // Même portée que `absences.lire` (D-017).
+                            let rows = match &portee {
+                                None => rows,
+                                Some(ids) => rows.into_iter().filter(|r| ids.contains(&r.0)).collect(),
+                            };
+                            let total: i64 = rows.iter().map(|(_, _, _, n)| *n).sum();
+                            let contexte = match &classe_code {
+                                Some(c) => format!("classe {c}, "),
+                                None => String::new(),
+                            };
+                            let nb_eleves = rows.len();
+                            // DI-05 : plafond de la liste nominative ; le reste se lit à l'écran des absences.
+                            let servis = nb_eleves.min(COPILOTE_PLAFOND_LISTE);
+                            let autres = nb_eleves - servis;
+                            volume = servis as i64;
+                            let detail = rows
+                                .iter()
+                                .take(5)
+                                .map(|(_, nom, prenom, n)| format!("{prenom} {nom} ({n})"))
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                            let eleves: Vec<_> = rows
+                                .iter()
+                                .take(COPILOTE_PLAFOND_LISTE)
+                                .map(|(id, nom, prenom, n)| {
+                                    json!({ "eleve_id": id, "nom": nom, "prenom": prenom, "total": n })
+                                })
+                                .collect();
+                            let mut msg = format!(
+                                "Absences à traiter, comptées par séance ({contexte}{jours} derniers jours, depuis {depuis}) : {total} au total chez {nb_eleves} élève(s). Ce ne sont pas des demi-journées non justifiées au sens légal."
+                            );
+                            if !detail.is_empty() {
+                                msg.push_str(&format!(" Détail : {detail}."));
+                            }
+                            if autres > 0 {
+                                msg.push_str(&format!(
+                                    " Et {autres} autre(s) élève(s) : ouvrez la liste des absences."
+                                ));
+                            }
+                            ReponseCopilote::new(
+                                "absences_non_justifiees",
+                                question,
+                                msg,
+                                json!({
+                                    "classe": classe_code,
+                                    "jours": jours,
+                                    "depuis": depuis.to_string(),
+                                    "total": total,
+                                    "eleves": eleves,
+                                    "autres": autres,
+                                    "lien": if autres > 0 { Some("/web/absences") } else { None },
+                                }),
+                            )
+                        }
                     }
-                    ReponseCopilote::new(
-                        "absences_non_justifiees",
-                        question,
-                        msg,
-                        json!({
-                            "classe": classe,
-                            "jours": jours,
-                            "depuis": depuis.to_string(),
-                            "total": total,
-                            "eleves": eleves,
-                        }),
-                    )
                 }
             }
             copilote::Intention::Impayes => {
-                if !self.a_action_etablissement(etablissement_id, actor_user_id, role, Action::FacturationLire).await? {
+                // DI-01 (D-017) ; DI-06 : un compteur et un montant, aucun nom de famille tant que le port de
+                // lecture du socle 24 (confidentialité de foyer) n'existe pas.
+                if !self
+                    .a_action_etablissement(etablissement_id, actor_user_id, role, Action::FacturationLire)
+                    .await?
+                {
                     ReponseCopilote::refus("impayes", question)
                 } else {
                     let list = self
@@ -20377,6 +19952,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                             reste += *reste_facture;
                         }
                     }
+                    volume = 1;
                     ReponseCopilote::new(
                         "impayes",
                         question,
@@ -20389,13 +19965,17 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 }
             }
             copilote::Intention::SansCompte => {
-                if !self.a_action_etablissement(etablissement_id, actor_user_id, role, Action::ElevesGerer).await? {
+                if !self
+                    .a_action_etablissement(etablissement_id, actor_user_id, role, Action::ElevesGerer)
+                    .await?
+                {
                     ReponseCopilote::refus("sans_compte", question)
                 } else {
                     let n = self
                         .list_eleves_sans_compte_for_actor(etablissement_id, actor_user_id, role)
                         .await?
                         .len();
+                    volume = 1;
                     ReponseCopilote::new(
                         "sans_compte",
                         question,
@@ -20415,6 +19995,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     Err(e) => return Err(e),
                     Ok(v) => {
                         let n = v.len();
+                        volume = 1;
                         ReponseCopilote::new(
                             "alertes_cpe",
                             question,
@@ -20425,23 +20006,18 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 }
             }
         };
-        // Socle 47, PI0 (RD-05) : toute question est tracée, sans le texte ni les noms.
-        let nb_nommes = reponse.donnees.get("eleves").and_then(|e| e.as_array()).map_or(0, |e| e.len()) as i32;
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(crate::internat_nuit::db)?;
-        sqlx::query(
-            "INSERT INTO ent_pil_consultation (id, etablissement_id, user_id, intention, refusee, nb_eleves_nommes) VALUES ($1,$2,$3,$4,$5,$6)",
+        Ok((reponse, volume))
+    }
+
+    /// Réponse commune à une classe inconnue **et** à une classe hors de la portée de la personne : les deux
+    /// cas ne se distinguent pas (aucune énumération des classes).
+    fn copilote_classe_introuvable(&self, question: &str, classe: &str) -> ReponseCopilote {
+        ReponseCopilote::new(
+            "classe_introuvable",
+            question,
+            format!("Je ne trouve pas de classe « {classe} » dans votre périmètre cette année."),
+            json!({ "classe": null }),
         )
-        .bind(Uuid::new_v4())
-        .bind(etablissement_id)
-        .bind(actor_user_id)
-        .bind(&reponse.intention)
-        .bind(reponse.refusee)
-        .bind(nb_nommes)
-        .execute(&mut *tx)
-        .await
-        .map_err(crate::internat_nuit::db)?;
-        tx.commit().await.map_err(crate::internat_nuit::db)?;
-        Ok(reponse)
     }
 }
 

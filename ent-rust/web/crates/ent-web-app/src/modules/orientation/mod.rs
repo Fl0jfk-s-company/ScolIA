@@ -2,11 +2,17 @@
 //! Les droits (`orientation.gerer`, portée par élève) sont jugés par le serveur ; l'écran affiche.
 
 mod activites;
+mod admissions;
+mod affelnet;
 mod choix;
+mod devenir;
 mod entretiens;
 pub mod modele;
+mod parametrage;
+mod parcoursup;
 mod plan;
 mod rencontres;
+mod sans_solution;
 mod suivi;
 
 use ent_web_ui::{AccesRefuse, EnTetePage, OptionSegment, Segmente, Squelette};
@@ -19,13 +25,19 @@ use crate::noyau::session;
 
 pub const ADRESSE_ORIENTATION: &str = "/web/orientation";
 
-const SECTIONS: [(&str, &str); 6] = [
+const SECTIONS: [(&str, &str); 12] = [
     ("plan", "Plan de l'année"),
     ("activites", "Activités"),
     ("rencontres", "Rencontres obligatoires"),
     ("entretiens", "Entretiens"),
     ("suivi", "Suivi des élèves"),
     ("parcours", "Parcours d'un élève"),
+    ("parcoursup", "Parcoursup"),
+    ("admissions", "Admissions"),
+    ("devenir", "Devenir des anciens"),
+    ("parametrage", "Paramétrage"),
+    ("affelnet", "Affelnet"),
+    ("sans_solution", "Sans solution et réorientation"),
 ];
 
 #[component]
@@ -61,7 +73,13 @@ fn Sections() -> impl IntoView {
             "activites" => view! { <activites::Activites/> }.into_any(),
             "rencontres" => view! { <rencontres::Rencontres/> }.into_any(),
             "entretiens" => view! { <entretiens::Entretiens/> }.into_any(),
+            "affelnet" => view! { <affelnet::Affelnet/> }.into_any(),
+            "sans_solution" => view! { <sans_solution::SansSolution/> }.into_any(),
             "suivi" => view! { <suivi::Suivi/> }.into_any(),
+            "parcoursup" => view! { <parcoursup::Parcoursup/> }.into_any(),
+            "admissions" => view! { <admissions::Admissions/> }.into_any(),
+            "parametrage" => view! { <parametrage::Parametrage/> }.into_any(),
+            "devenir" => view! { <devenir::Devenir/> }.into_any(),
             "parcours" => view! { <suivi::Parcours/> }.into_any(),
             _ => view! { <plan::Plan/> }.into_any(),
         }}

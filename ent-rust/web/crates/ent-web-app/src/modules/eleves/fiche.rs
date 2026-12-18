@@ -200,6 +200,11 @@ fn ContenuFiche(fiche: EleveFicheDto) -> impl IntoView {
                         "Enseignements suivis"
                     </LienBouton>
                 })}
+                {move || droits_moteur.get().peut_emettre_documents().then(|| view! {
+                    <LienBouton href=format!("{}/{id}/documents", navigation::ELEVES) variante=Variante::Secondaire>
+                        "Documents"
+                    </LienBouton>
+                })}
                 <LienBouton href=navigation::ELEVES variante=Variante::Secondaire>"Liste des élèves"</LienBouton>
             </div>
         </header>
