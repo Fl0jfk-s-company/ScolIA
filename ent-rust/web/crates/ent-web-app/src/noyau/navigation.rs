@@ -148,6 +148,9 @@ pub const POLITIQUE_SECURITE: &str = "/web/direction/securite";
 pub const MES_LIENS: &str = "/web/mes-liens";
 /// À-faire unifié (socle 29, lot P3) : familles et élèves majeurs.
 pub const A_FAIRE: &str = "/web/a-faire";
+/// Fiche de rentrée (socle 4, lot A8) : la famille y arrive par sa tâche de l'à-faire ; le secrétariat par le menu.
+pub const FICHE_RENTREE: &str = "/web/fiche-rentree";
+pub const FICHE_RENTREE_SECRETARIAT: &str = "/web/fiche-rentree/secretariat";
 /// Files des personnels (socle 29, lot P4) : « Mes files » et supervision par nombres.
 pub const MES_FILES: &str = "/web/mes-files";
 pub const SUPERVISION_FILES: &str = "/web/supervision-files";
@@ -275,6 +278,14 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             "Recherches bloquées",
             BLOCAGES_RECHERCHE,
             NomIcone::Passkey,
+        ));
+    }
+    // Socle 4 (A8) : ouvrir la campagne de fiche de rentrée et traiter les fiches reçues (le serveur revérifie).
+    if droits.personnel && moteur.a("fiche_rentree.gerer") {
+        v.push(entree(
+            "Fiche de rentrée",
+            FICHE_RENTREE_SECRETARIAT,
+            NomIcone::Personne,
         ));
     }
     if moteur.a("afaire.superviser") {

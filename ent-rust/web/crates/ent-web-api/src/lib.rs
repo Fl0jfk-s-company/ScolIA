@@ -64,6 +64,7 @@ mod evaluations_v15;
 mod evaluations_v3;
 mod evaluations_v7;
 mod evaluations_v8;
+mod fiche_rentree;
 mod examens_centre;
 mod examens_certifs_ceremonie;
 mod finances;

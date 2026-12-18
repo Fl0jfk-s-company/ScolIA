@@ -67,6 +67,7 @@ mod internat_bilan;
 mod internat_argent;
 mod internat_nuit;
 mod accueil;
+mod fiche_rentree;
 mod visio;
 mod visio_transport;
 mod internat_securite;

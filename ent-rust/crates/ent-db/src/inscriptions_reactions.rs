@@ -4,6 +4,7 @@
 //! |---|---|---|---|
 //! | `d1.affectation_inscription` | référentiel | affectation de l'élève à la classe cible (année de la classe) ; élève rendu actif dans la classe de l'année courante | oui |
 //! | `d2.invitations_responsables` | personnes | une invitation par responsable avec e-mail et sans compte rattaché (second parent compris, D-014), et une invitation de **confirmation** envoyée au titulaire d'un compte existant dont le lien est en attente (I0) ; messages mis en file | **non** |
+//! | `d9.fiche_rentree_inscription` | dossier administratif | INS-38 : l'élève rejoint la campagne de fiche de rentrée ouverte de l'année cible (une fiche par titulaire, tâche dans l'à-faire de la famille) | oui |
 //! | `d8.accueil_inscription` | communication | message d'accueil : notification interne aux responsables déjà titulaires d'un compte, e-mail au déposant (mis en file) | **non** |
 //!
 //! **Aucun e-mail n'est envoyé dans la transaction du distributeur** (I0, §2.2 pt 17) : les
@@ -30,6 +31,7 @@ use uuid::Uuid;
 pub const CONSOMMATEUR_AFFECTATION: &str = "d1.affectation_inscription";
 pub const CONSOMMATEUR_INVITATIONS: &str = "d2.invitations_responsables";
 pub const CONSOMMATEUR_ACCUEIL: &str = "d8.accueil_inscription";
+pub const CONSOMMATEUR_FICHE_RENTREE: &str = "d9.fiche_rentree_inscription";
 
 const TYPES: &[&str] = &[types::INSCRIPTION_VALIDEE];
 
@@ -44,6 +46,7 @@ pub fn consommateurs_inscriptions(
         Arc::new(Affectation),
         Arc::new(Invitations),
         Arc::new(Accueil),
+        Arc::new(FicheRentree),
     ]
 }
 
@@ -594,5 +597,54 @@ impl Consommateur for Accueil {
         evt: &'a EvenementDistribue,
     ) -> FutureTraitement<'a> {
         Box::pin(accueillir(tx, evt))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// D9 — fiche de rentrée (INS-38)
+// ---------------------------------------------------------------------------
+
+struct FicheRentree;
+
+/// L'élève validé rejoint la campagne de fiche de rentrée ouverte de l'année cible de son dossier (rejouable :
+/// fiches, sections et enfants sont insérés sans doublon). Aucune campagne ouverte : rien à faire, l'élève sera pris
+/// à l'ouverture de la campagne.
+async fn ouvrir_fiche_rentree(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), String> {
+    let etab = evt.etablissement_id();
+    let (Some(dossier_id), Some(eleve_id)) = (dossier_de(evt), evt.event().eleve_id) else {
+        return Ok(());
+    };
+    let annee: Option<String> = sqlx::query_scalar(
+        "SELECT c.annee_cible FROM ent_inscription_dossier d
+           JOIN ent_inscription_campagne c ON c.id = d.campagne_id AND c.etablissement_id = d.etablissement_id
+          WHERE d.etablissement_id = $1 AND d.id = $2 AND d.statut = 'validee'",
+    )
+    .bind(etab)
+    .bind(dossier_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(sql)?;
+    let Some(annee) = annee else {
+        return Ok(());
+    };
+    crate::fiche_rentree::rejoindre_campagne_ouverte_tx(tx, etab, eleve_id, &annee, Utc::now())
+        .await
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+impl Consommateur for FicheRentree {
+    fn nom(&self) -> &'static str {
+        CONSOMMATEUR_FICHE_RENTREE
+    }
+    fn types(&self) -> &'static [&'static str] {
+        TYPES
+    }
+    fn traiter<'a>(
+        &'a self,
+        tx: &'a mut PgConnection,
+        evt: &'a EvenementDistribue,
+    ) -> FutureTraitement<'a> {
+        Box::pin(ouvrir_fiche_rentree(tx, evt))
     }
 }
