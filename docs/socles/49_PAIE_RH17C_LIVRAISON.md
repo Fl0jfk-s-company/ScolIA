@@ -10,3 +10,7 @@ Migration **2997**, module `ent-db::paie_dsn`, types `ent-types::paie_rh`, droit
 Tests : `tests_paie_dsn` (5 scénarios, feature `labo`). **Non exécutés en local** : la compilation des tests d'`ent-db` dépasse la mémoire de l'environnement de développement ; la migration a été rejouée deux fois et ses gardes éprouvées sur un schéma réduit (PostgreSQL 16), `cargo check -p ent-db` est vert. La CI d'ENT exécute les tests sur base.
 
 Hors lot : routes HTTP et écrans, lecture des fichiers de retour (RH18d), calcul de la paie avec le taux reçu, stockage de l'objet chiffré, tâches de la gestionnaire.
+
+## Reprise sur ENT (2026-12-18)
+
+La PR d'origine (498) embarquait aussi le crate `ent-paie-maintien` (RH13a). Il n'est **pas** repris : ENT porte déjà le maintien de salaire (migrations 3068 et 3072, `ent-paie`). `ent-rh-echeances` (RH6a) et les correctifs d'`ent-dsn` sont déjà dans ENT. Cette reprise ne garde que RH17b (adaptateur des bulletins vers la DSN) et RH17c/RH18c (persistance, migration 2997), plus les droits `paie.dsn.generer` et `paie.dsn.deposer`.

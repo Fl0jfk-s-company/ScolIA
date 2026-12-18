@@ -9,17 +9,22 @@ import java.net.URLEncoder
 import java.util.UUID
 
 /** Requête HTTP minimale (le transport réel est `TransportHttps` ; les tests en injectent un faux). */
-data class RequeteHttp(
+data class RequeteHttp @JvmOverloads constructor(
     val methode: String,
     val url: String,
     val entetes: Map<String, String>,
     val corps: String? = null,
+    /** Réponse attendue en octets (un PDF) : le transport rend alors `ReponseHttp.octets` pour un succès. */
+    val binaire: Boolean = false,
 ) {
     // Jamais d'en-tête Authorization ni de corps (mot de passe) dans un journal.
     override fun toString() = "RequeteHttp($methode $url)"
 }
 
-data class ReponseHttp(val statut: Int, val corps: String)
+data class ReponseHttp @JvmOverloads constructor(val statut: Int, val corps: String, val octets: ByteArray? = null) {
+    override fun equals(other: Any?) = other is ReponseHttp && statut == other.statut && corps == other.corps && octets.contentEquals(other.octets)
+    override fun hashCode() = 31 * (31 * statut + corps.hashCode()) + (octets?.contentHashCode() ?: 0)
+}
 
 /** Transport HTTP abstrait : permet de tester le client sans réseau. */
 fun interface Transport {
@@ -160,6 +165,30 @@ class ApiClient(
             json.encodeToString(PasskeyLoginFinishBody.serializer(), body),
             AuthSession.serializer(),
             authentifie = false,
+        )
+
+    /**
+     * Aperçu d'une invitation d'agent (lien `/invitation-personnel?token=…`). Public : le jeton est la preuve ; toute
+     * invitation non valide reçoit la même réponse 400, que l'appli affiche telle quelle sans en déduire la cause.
+     */
+    suspend fun consulterInvitationAgent(jeton: String): InvitationAgentApercu =
+        post(
+            "/invitations/personnel/consulter",
+            json.encodeToString(InvitationAgentJeton.serializer(), InvitationAgentJeton(jeton)),
+            InvitationAgentApercu.serializer(),
+            authentifie = false,
+        )
+
+    /**
+     * Accepte l'invitation. Nouvelle identité : sans session. Identité existante : `authentifie = true` (session de ce
+     * compte) et `confirmerRattachement`.
+     */
+    suspend fun accepterInvitationAgent(corps: InvitationAgentAcceptation, authentifie: Boolean = false): InvitationAgentAcceptee =
+        post(
+            "/invitations/personnel/accepter",
+            json.encodeToString(InvitationAgentAcceptation.serializer(), corps),
+            InvitationAgentAcceptee.serializer(),
+            authentifie = authentifie,
         )
 
     suspend fun me(): Me = get("/auth/me", Me.serializer())
@@ -339,6 +368,11 @@ class ApiClient(
     suspend fun mesDeclarations(): List<MaDeclaration> =
         get("/rgpd/violations/declarations", ListSerializer(MaDeclaration.serializer()))
 
+    /** `POST` dont la réponse n'a pas de corps (204) : l'issue se lit au code de statut ; clé d'idempotence rejouée en cas de doute. */
+    internal suspend fun postSansReponse(chemin: String, corps: String? = null, cle: String? = null) {
+        envoyer("POST", chemin, corps, true, cle)
+    }
+
     // ---------- Mécanique ----------
 
     /** GET brut (JSON texte), utilisé par le cache hors ligne. */
@@ -361,6 +395,20 @@ class ApiClient(
         cle: String? = null,
     ): T = decoder(envoyer("POST", chemin, corps, authentifie, cle), ser)
 
+    /** `PUT` : mêmes règles que `post` (clé d'idempotence rejouée tant que l'issue est incertaine). */
+    internal suspend fun <T> put(
+        chemin: String,
+        corps: String,
+        ser: KSerializer<T>,
+        authentifie: Boolean = true,
+        cle: String? = null,
+    ): T = decoder(envoyer("PUT", chemin, corps, authentifie, cle), ser)
+
+    /** Écriture dont la réponse est vide (204) : rien à décoder. Mêmes règles de clé d'idempotence que `post`. */
+    internal suspend fun envoyerSansReponse(methode: String, chemin: String, corps: String?, cle: String? = null) {
+        envoyer(methode, chemin, corps, true, cle)
+    }
+
     fun <T> decoder(texte: String, ser: KSerializer<T>): T =
         try {
             json.decodeFromString(ser, texte)
@@ -368,15 +416,28 @@ class ApiClient(
             throw ErreurApi.Format("Réponse inattendue du serveur.")
         }
 
+    /** `GET` d'un fichier (PDF) : octets en mémoire, jamais journalisés ; le serveur juge le droit (404 neutre sinon). */
+    internal suspend fun getOctets(chemin: String): ByteArray =
+        envoyerReponse("GET", chemin, null, true, null, binaire = true).octets ?: throw ErreurApi.Format("Réponse inattendue du serveur.")
+
     private suspend fun envoyer(
         methode: String,
         chemin: String,
         corps: String?,
         authentifie: Boolean = true,
         cle: String? = null,
-    ): String {
+    ): String = envoyerReponse(methode, chemin, corps, authentifie, cle).corps
+
+    private suspend fun envoyerReponse(
+        methode: String,
+        chemin: String,
+        corps: String?,
+        authentifie: Boolean = true,
+        cle: String? = null,
+        binaire: Boolean = false,
+    ): ReponseHttp {
         val entetes = buildMap {
-            put("Accept", "application/json")
+            put("Accept", if (binaire) "application/pdf" else "application/json")
             put(EN_TETE_APPLI, appli)
             if (corps != null) put("Content-Type", "application/json")
             if (authentifie) {
@@ -390,7 +451,7 @@ class ApiClient(
             }
         }
         val reponse = try {
-            transport.executer(RequeteHttp(methode, baseUrl.trimEnd('/') + chemin, entetes, corps))
+            transport.executer(RequeteHttp(methode, baseUrl.trimEnd('/') + chemin, entetes, corps, binaire))
         } catch (e: ErreurApi) {
             throw e
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -398,7 +459,7 @@ class ApiClient(
         } catch (e: Exception) {
             throw ErreurApi.HorsLigne(e)
         }
-        if (reponse.statut in 200..299) return reponse.corps
+        if (reponse.statut in 200..299) return reponse
         throw erreurDe(reponse, authentifie, chemin)
     }
 

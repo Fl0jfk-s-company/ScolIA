@@ -1,7 +1,0 @@
-[package]
-name = "ent-paie-maintien"
-version = "0.1.0"
-edition.workspace = true
-license.workspace = true
-publish.workspace = true
-description = "Maintien de salaire en cas d'arrêt (socle 49, lot RH13a) : calcul pur et paramétré, aucune règle réglementaire dans le code"

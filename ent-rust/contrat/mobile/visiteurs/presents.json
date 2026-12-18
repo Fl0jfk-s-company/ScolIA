@@ -1,0 +1,26 @@
+{
+  "corps": {
+    "depart_non_enregistre": [],
+    "personnes": 2,
+    "produite_le": "2027-03-08T09:00:00Z",
+    "visites": [
+      {
+        "anonymisee": false,
+        "arrivee_le": "2027-03-08T09:00:00Z",
+        "badge_numero": null,
+        "depart_le": null,
+        "id": "00000000-0000-4000-8000-000000000001",
+        "motif": "parent",
+        "nb_accompagnants": 1,
+        "nom": "Weasley",
+        "organisme": null,
+        "piece_verifiee": true,
+        "prenom": "Arthur",
+        "service_visite": "Direction",
+        "visite_user_id": null
+      }
+    ]
+  },
+  "route": "GET /accueil/visites/presents",
+  "statut": 200
+}
