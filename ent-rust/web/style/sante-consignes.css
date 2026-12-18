@@ -1,0 +1,14 @@
+/* consignes de santé (socle 34, S2c, SW5) : classes préfixées scn-. */
+.scn-section { margin-block: var(--espace-6, 1.5rem); }
+.scn-titre { margin-block: var(--espace-4, 1rem) var(--espace-2, .5rem); font-size: 1.05rem; }
+.scn-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+.scn-ligne { border: 1px solid var(--bordure, #d0d5dd); border-radius: .5rem; padding: .75rem 1rem; }
+.scn-ligne__tete { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.scn-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
+.scn-formulaire { display: grid; gap: .75rem; max-width: 40rem; }
+.scn-erreur { color: var(--erreur, #b42318); margin: 0; }
+@media (max-width: 640px) {
+    .scn-actions { flex-direction: column; align-items: stretch; }
+}
+.scn-consignes { margin: .5rem 0; padding-left: 1.25rem; }
+.scn-trousse { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .25rem 0 0; }
