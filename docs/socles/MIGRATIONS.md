@@ -1,5 +1,7 @@
 # Registre des numéros de migration
 
+> **Gelé depuis le 2026-12-18** : les nouvelles notes de lot vont dans `docs/socles/migrations/<première migration>.md` (voir le README de ce répertoire) ; le tableau `MIGRATIONS` et `MIGRATION_TAG` sont générés par `ent-db-noyau/build.rs`. Ne plus ajouter de section ici.
+
 Chaque session qui écrit des migrations reçoit une plage réservée ici, pour éviter les collisions entre branches (cf. `03_INSCRIPTIONS.md` §2.2 point 22). `MIGRATION_TAG` vaut toujours la plus haute migration présente (255 après le lot 7, car 250–259 sont plus hautes que les plages 170–219 ; la liste de `migrate.rs` reste en ordre croissant).
 
 | Plage | Attribution | Branche | État (2026-11-06) |
@@ -826,8 +828,6 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 **2766** `examens_ex7_sujets` (socle 38, lot EX7) : `ent_exa_sujet` (versions par variante, référence et empreinte du fichier, états déposé/validé/gelé/compromis, contenu figé), `ent_exa_sujet_auteur`, `ent_exa_sujet_acces` (journal en ajout seul), `ent_exa_sujet_impression` ; gardes SQL, RLS. Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé. Compteur RLS **+4**.
 **2444** `competences_c2_positionnements` (socle 22, lot C2a : positionnements d'observation, historique des valeurs remplacées par déclencheur, suppression refusée, RLS). Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé. 2 tables d'établissement avec RLS (+2 au compteur du test RLS).
 
-### Socle 22, lot C5 (2026-12-05)
-**2449** `competences_c5_attestations` (types d'attestation de l'établissement repris des types nationaux à la demande, attestations avec statuts `obtenue` / `non_obtenue` / `dispense` / `annulee`, une seule active par élève et par type, historique en ajout seul ; gardes : jamais de suppression, élève et type figés, annulée définitive, version +1 à chaque modification). Plage 2440–2459 du socle 22 (numéro prévu à `22_COMPETENCES.md` §23.2). Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé. 3 tables d'établissement avec RLS (+3 au compteur du test RLS). `cmp_attestation` est classée `Reste` au registre de fusion des élèves (la garde interdit de changer l'élève d'une attestation).
 **2446** `competences_c3_syntheses` (socle 22, lot C3a : synthèses de période et historique des valeurs remplacées, suppression refusée, RLS). Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé. 2 tables d'établissement avec RLS (+2 au compteur du test RLS).
 
 ### Socle 45, lots BIB0–BIB1 (2026-12-05)
