@@ -75,6 +75,7 @@ mod frm;
 mod inclusion;
 mod individu;
 mod inscriptions;
+mod instances;
 mod journee_vs;
 mod materiel;
 mod orientation;
@@ -320,6 +321,12 @@ pub use suivi::{
     LignePreoccupationDto, MaDemandeDto, MembreCercleDto, MonAideDto, NiveauSuiviDto, RdvAgendaDto,
     RdvEleveDto, ReponseDemandeDto, RetourIpDto, RetourSaisieDto, SituationVeilleDto,
     StatutPreoccupationDto, SuitesIpDto, SuiviPsyDto, TransmissionIpDto, VersionIpDto,
+};
+pub use instances::{
+    libelle_etat_scrutin, libelle_fondement, libelle_qualite, AnneeCouranteApi, CandidatApi,
+    CollegeInstance, CompositionApi, DelegueApi, EtatCollege, InstanceApi, LigneCampagne,
+    LigneComposition, MandatApi, RegleInstance, ResultatApi, SaisieApi, ScrutinApi,
+    ScrutinDetailApi, SiegeInstance, TypeInstance,
 };
 
 /// Issue d'une connexion par mot de passe.

@@ -893,6 +893,13 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     // règle 38. Leurs fonctions portent leur `search_path`. Numéros sous 6434 : `MIGRATION_TAG` inchangé.
     m!("2803_resto_r1_services_formules"),
     m!("2804_resto_r1_non_repas"),
+    // Socle 46 (instances et vie démocratique), lot DEM0 (plage 2920–2939) : référentiel global des types (2920) ;
+    // instances, sièges, mandats (2921). **Fin de tableau**, règle 38. Fonctions avec `search_path`. Numéros sous 6434 :
+    // `MIGRATION_TAG` inchangé.
+    m!("2920_instances_referentiel"),
+    m!("2921_instances"),
+    // Socle 46, lot DEM1 : scrutin uninominal des délégués de classe, candidats, double saisie, attributions, tirage (2922).
+    m!("2922_elections_delegues"),
     // Socle 40, lot R5 (menus), première tranche : plats, 14 allergènes, labels (2808). Fin de tableau, règle 38.
     m!("2808_resto_r5_plats_allergenes"),
     // Socle 40, lot R5, deuxième tranche : menus par jour et service, versions (brouillon, publié, remplacé), options, lignes (2809).

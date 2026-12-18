@@ -55,6 +55,8 @@ pub const APPEL: &str = "/web/appel";
 pub const CLASSES: &str = "/web/classes";
 /// Socle 51 : suivi des apprentis et dérogations de travaux réglementés (droits `apprentissage.livret` ou `apprentissage.derogations`).
 pub const APPRENTISSAGE: &str = "/web/apprentissage";
+/// Socle 46 : instances, mandats et élection des délégués (droit `instances.lire`, accordé au personnel qui lit les notes).
+pub const INSTANCES: &str = "/web/instances";
 pub const MES_CLASSES: &str = "/web/mes-classes";
 pub const VIE_SCOLAIRE: &str = "/web/vie-scolaire";
 pub const JOURNEE: &str = "/web/journee";
@@ -802,6 +804,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         || moteur.a_etablissement("apprentissage.derogations")
     {
         v.push(entree("Apprentis", APPRENTISSAGE, NomIcone::Ecole));
+    }
+    if moteur.a_etablissement("instances.lire") {
+        v.push(entree("Instances", INSTANCES, NomIcone::Personne));
     }
     // Administration des rôles : toujours en dernier.
     if droits.gerer_roles {

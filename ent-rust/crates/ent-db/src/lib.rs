@@ -274,6 +274,10 @@ mod tests_cdi_bib3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_cdi_bib4;
 #[cfg(all(test, feature = "labo"))]
+mod tests_instances_dem0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_elections_dem1;
+#[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r5_menus;
@@ -488,6 +492,8 @@ mod tests_champs_chiffres;
 pub(crate) use ent_db_noyau::repas_repo;
 mod restauration_r0;
 mod restauration_r1;
+pub mod instances_dem0;
+pub mod elections_dem1;
 mod restauration_r5;
 mod restauration_r5_menus;
 #[allow(unused_imports)]

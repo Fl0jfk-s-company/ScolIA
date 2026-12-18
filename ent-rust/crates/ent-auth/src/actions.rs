@@ -1037,6 +1037,21 @@ pub enum Action {
     /// Socle 45, lot BIB2 (CDI-150 à CDI-170) : cartes d'emprunteur, prêt, retour, prolongation au comptoir ; identité
     /// minimale de l'emprunteur (R-CDI21). Jamais la direction par défaut : les lectures d'un élève ne la regardent pas (R-CDI1).
     CdiPreter,
+    /// Socle 46, lot DEM0 (IVD-103, IVD-111) : consulter les instances de l'établissement, leur composition et les
+    /// mandats en cours (nom et prénom, jamais de coordonnées). Personnels.
+    InstancesLire,
+    /// Socle 46, lot DEM0 (IVD-101 à IVD-107) : créer une instance, ses sièges, saisir, clore et remplacer des mandats.
+    /// Direction et secrétariat de direction.
+    InstancesGerer,
+    /// Socle 46, lot DEM0 (IVD-104, IVD-105) : saisir et clore des mandats, **d'élèves seulement** sans `instances.gerer`
+    /// (la CPE tient les délégués ; les mandats d'adultes restent à la direction).
+    MandatsSaisir,
+    /// Socle 46, lot DEM1 (IVD-140 à IVD-157) : ouvrir un scrutin de délégués, déposer et retirer des candidatures, clore,
+    /// organiser un second tour, proclamer. Direction et vie scolaire.
+    ElectionsOrganiser,
+    /// Socle 46, lot DEM1 (IVD-148 à IVD-153) : saisir les résultats du bureau (deux saisies par deux personnes),
+    /// calculer les sièges, tirer au sort. Direction, secrétariat et vie scolaire.
+    ElectionsBureau,
 }
 
 /// Sur quoi une action s'applique.
@@ -1160,6 +1175,11 @@ impl Action {
         CdiCataloguer,
         CdiExemplaires,
         CdiPreter,
+        InstancesLire,
+        InstancesGerer,
+        MandatsSaisir,
+        ElectionsOrganiser,
+        ElectionsBureau,
         // Transverse « individu » (2026-11-27) : hors des 53 historiques et hors de la fin du tableau (positions testées).
         PersonnesIndividuRelier,
         PersonnesIndividuLever,
@@ -1584,6 +1604,11 @@ impl Action {
             Self::CdiCataloguer => "cdi.cataloguer",
             Self::CdiExemplaires => "cdi.exemplaires",
             Self::CdiPreter => "cdi.preter",
+            Self::InstancesLire => "instances.lire",
+            Self::InstancesGerer => "instances.gerer",
+            Self::MandatsSaisir => "mandats.saisir",
+            Self::ElectionsOrganiser => "elections.organiser",
+            Self::ElectionsBureau => "elections.bureau",
             Self::AbsencesLire => "absences.lire",
             Self::AbsencesJustifier => "absences.justifier",
             Self::DossierLire => "dossier.lire",
@@ -2040,6 +2065,11 @@ impl Action {
             Self::CdiCataloguer => "Cataloguer : notices, auteurs, sujets et séries du CDI",
             Self::CdiExemplaires => "Gérer les exemplaires du CDI (création, localisation, état, statut)",
             Self::CdiPreter => "Prêter et rendre au comptoir du CDI (cartes, prêts, retours, prolongations)",
+            Self::InstancesLire => "Consulter les instances de l'établissement, leur composition et les mandats",
+            Self::InstancesGerer => "Gérer les instances, leurs sièges et leurs mandats",
+            Self::MandatsSaisir => "Saisir et clore des mandats (délégués élèves pour la vie scolaire)",
+            Self::ElectionsOrganiser => "Organiser les élections de délégués (ouvrir, candidatures, second tour, proclamation)",
+            Self::ElectionsBureau => "Tenir le bureau de vote (saisie des résultats, calcul des sièges, tirage au sort)",
             Self::AbsencesLire => "Lire les absences et la vie scolaire",
             Self::AbsencesJustifier => "Traiter les justificatifs d'absence",
             Self::DossierLire => "Consulter le dossier de l'élève",
@@ -2654,6 +2684,11 @@ impl Action {
             | Self::CdiCataloguer
             | Self::CdiExemplaires
             | Self::CdiPreter
+            | Self::InstancesLire
+            | Self::InstancesGerer
+            | Self::MandatsSaisir
+            | Self::ElectionsOrganiser
+            | Self::ElectionsBureau
             | Self::SanteModuleLire
             | Self::SanteModuleGerer
             | Self::SanteModuleAttester
@@ -3098,6 +3133,7 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     socle_18_formulaires(role, &mut d);
     socle_22_competences(role, &mut d);
     socle_45_cdi(role, &mut d);
+    socle_46_instances(role, &mut d);
     socle_38_examens(role, &mut d);
     socle_36_suivi(role, &mut d);
     socle_37_orientation(role, &mut d);
@@ -4347,6 +4383,26 @@ fn socle_22_competences(role: Role, d: &mut Vec<(Action, Portee)>) {
     // Consulter les référentiels : le personnel qui lit les notes (professeurs, vie scolaire, secrétariat, direction).
     if role.can_read_notes_staff() {
         d.push((Action::CompetencesLire, Portee::Etablissement));
+    }
+}
+
+/// Socle 46, lot DEM0 : instances et mandats (`46_INSTANCES.md` §17.1). Lecture : le personnel ; gestion : direction et
+/// secrétariat ; saisie des mandats d'élèves : la vie scolaire (la restriction « élèves seulement » est dans `ent-db`).
+fn socle_46_instances(role: Role, d: &mut Vec<(Action, Portee)>) {
+    if role.can_read_notes_staff() {
+        d.push((Action::InstancesLire, Portee::Etablissement));
+    }
+    if matches!(role, Role::Admin | Role::Direction | Role::Administratif) {
+        d.push((Action::InstancesGerer, Portee::Etablissement));
+    }
+    if matches!(role, Role::Cpe) {
+        d.push((Action::MandatsSaisir, Portee::Etablissement));
+    }
+    if matches!(role, Role::Admin | Role::Direction | Role::Cpe) {
+        d.push((Action::ElectionsOrganiser, Portee::Etablissement));
+    }
+    if matches!(role, Role::Admin | Role::Direction | Role::Administratif | Role::Cpe) {
+        d.push((Action::ElectionsBureau, Portee::Etablissement));
     }
 }
 

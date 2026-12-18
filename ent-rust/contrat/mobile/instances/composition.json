@@ -1,0 +1,54 @@
+{
+  "complete": false,
+  "date": "2026-12-13",
+  "en_exercice_deliberatif": 2,
+  "instance": {
+    "annee_id": "00000000-0000-4000-8000-000000000001",
+    "au": null,
+    "du": "2026-09-01",
+    "etat": "ouverte",
+    "id": "00000000-0000-4000-8000-000000000002",
+    "libelle": "Conseil d'administration",
+    "type_code": "ca"
+  },
+  "lignes": [
+    {
+      "au_prevu": null,
+      "du": "2026-09-15",
+      "fondement": "election",
+      "mandat_id": "00000000-0000-4000-8000-000000000003",
+      "personne_id": "00000000-0000-4000-8000-000000000004",
+      "personne_nom": "Martin Léa",
+      "siege": {
+        "college_code": "parents",
+        "id": "00000000-0000-4000-8000-000000000005",
+        "libelle": null,
+        "qualite": "titulaire",
+        "rang": 1,
+        "titulaire_siege_id": null,
+        "voix": "deliberative"
+      }
+    },
+    {
+      "au_prevu": null,
+      "du": null,
+      "fondement": null,
+      "mandat_id": null,
+      "personne_id": null,
+      "personne_nom": null,
+      "siege": {
+        "college_code": "parents",
+        "id": "00000000-0000-4000-8000-000000000006",
+        "libelle": null,
+        "qualite": "titulaire",
+        "rang": 2,
+        "titulaire_siege_id": null,
+        "voix": "deliberative"
+      }
+    }
+  ],
+  "par_college": [
+    { "college_code": "parents", "pourvus": 1, "sieges": 2, "vacants": 1 }
+  ],
+  "vacants": 1
+}

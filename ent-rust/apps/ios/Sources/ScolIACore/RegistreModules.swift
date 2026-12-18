@@ -36,6 +36,7 @@ public enum RegistreModules {
             RetardsModule.declaration,
             Apprentissage.declaration,
             Orientation.declaration,
+            Instances.declaration,
         ]
 
     public static func priorite(_ m: Module) -> Int? {
