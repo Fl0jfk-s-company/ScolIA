@@ -16,6 +16,7 @@ mod dossier;
 mod personnels;
 mod paiements_banque;
 mod paiements_pilotage;
+mod paiements_surendettement;
 mod personnels_delegations;
 mod paiements_caisse;
 mod paiements_attestation;

@@ -111,6 +111,7 @@ pub mod paiements_prelevements;
 pub mod paiements_recouvrement;
 pub mod paiements_reglement;
 pub mod paiements_rtransactions;
+pub mod paiements_surendettement;
 pub mod palette;
 pub mod personnels;
 pub mod personnels_delegations;

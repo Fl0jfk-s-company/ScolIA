@@ -20,10 +20,10 @@ use crate::{EntDbError, PgEnt};
 const MOIS_PREVISION: usize = 6;
 
 #[derive(sqlx::FromRow)]
-struct EcheanceLigne {
-    facture_id: Uuid,
-    montant_centimes: i64,
-    date_echeance: NaiveDate,
+pub(crate) struct EcheanceLigne {
+    pub(crate) facture_id: Uuid,
+    pub(crate) montant_centimes: i64,
+    pub(crate) date_echeance: NaiveDate,
 }
 
 fn cle_mois(d: NaiveDate) -> String {
@@ -32,7 +32,7 @@ fn cle_mois(d: NaiveDate) -> String {
 
 /// Répartit ce qui est déjà réglé sur les échéances, de la plus ancienne à la plus récente (même règle que
 /// `echeances_couvertes`) et rend, pour chacune, ce qui reste dû.
-fn restes_par_echeance(regle: i64, echeances: &[EcheanceLigne]) -> Vec<(NaiveDate, i64)> {
+pub(crate) fn restes_par_echeance(regle: i64, echeances: &[EcheanceLigne]) -> Vec<(NaiveDate, i64)> {
     let mut pool = regle.max(0);
     echeances
         .iter()

@@ -508,6 +508,15 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
+            let recevabilite: Option<NaiveDate> = sqlx::query_scalar(
+                "SELECT max(date_recevabilite) FROM ent_pay_surendettement
+                  WHERE etablissement_id = $1 AND foyer_id = $2 AND statut IN ('ouvert', 'plan', 'mesures')",
+            )
+            .bind(etab)
+            .bind(foyer)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
             // Échéances du mois (jour cible = jour annoncé, à défaut le jour ouvré de l'échéance).
             let mut du: Vec<(FactureRow, EcheanceCible)> = Vec::new();
             for f in &factures {
@@ -523,6 +532,21 @@ impl PgEnt {
                 for (e, couvert) in echeances_couvertes(&mut tx, etab, f).await? {
                     let reste = e.montant_centimes - couvert;
                     if reste <= 0 || e.prelevement.is_some() {
+                        continue;
+                    }
+                    // Surendettement : une créance née avant la recevabilité est gelée (C. consom. L.722-2) ; elle se
+                    // déclare à la commission, jamais à la banque. Les échéances postérieures restent prélevables.
+                    if recevabilite.is_some_and(|d| e.date_echeance <= d) {
+                        ecartes.push(Ecarte {
+                            foyer,
+                            facture: Some(f.id),
+                            echeance: Some(e.id),
+                            code: "dossier_suspendu",
+                            motif: format!(
+                                "facture {} : échéance antérieure à la recevabilité d'une procédure de surendettement",
+                                f.numero
+                            ),
+                        });
                         continue;
                     }
                     let derniere: Option<(Uuid, Uuid, NaiveDate, bool)> = sqlx::query_as(

@@ -112,5 +112,6 @@ pub mod sante_inaptitudes;
 pub mod securite;
 pub mod semaines_structure;
 pub mod suivi_protection;
+pub mod surendettement;
 pub mod vie_scolaire;
 pub mod voyages;
