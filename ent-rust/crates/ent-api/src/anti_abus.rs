@@ -185,6 +185,12 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
         // publique ; seau par IP (le dépôt de fichier, plus lourd, est plus strict).
         "/verifier/{code}" => r("VERIFIER_CODE", Some(Quota::new(30, 300)), None, None),
         "/verifier" => r("VERIFIER_DEPOT", Some(Quota::new(10, 300)), None, None),
+        // Maître d'apprentissage (socle 51, PBA9) : jeton de 256 bits dans l'adresse ; seau par IP.
+        "/apprentissage/maitre/{jeton}/livret" => r("MAITRE_LIVRET", Some(Quota::new(60, 300)), None, None),
+        "/apprentissage/maitre/{jeton}/visites" => r("MAITRE_VISITES", Some(Quota::new(60, 300)), None, None),
+        "/apprentissage/maitre/{jeton}/visites/{id}/confirmer" => r("MAITRE_VISITE_CONFIRMER", Some(Quota::new(30, 300)), None, None),
+        "/apprentissage/maitre/{jeton}/entretiens" => r("MAITRE_ENTRETIENS", Some(Quota::new(60, 300)), None, None),
+        "/apprentissage/maitre/{jeton}/entretiens/{id}/signer" => r("MAITRE_ENTRETIEN_SIGNER", Some(Quota::new(30, 300)), None, None),
         _ => return None,
     })
 }

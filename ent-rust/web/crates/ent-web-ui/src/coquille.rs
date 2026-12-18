@@ -54,7 +54,7 @@ pub fn Coquille(
             <a class="lien-evitement" href="#contenu">"Aller au contenu"</a>
             <nav class="ui-coquille__nav" aria-label="Navigation principale">
                 <div class="ui-coquille__marque">
-                    <span class="ui-coquille__logo"><Icone nom=NomIcone::Ecole/></span>
+                    <span class="ui-coquille__logo"><img src="/marque/s-clair.svg" alt="" width="20" height="20"/></span>
                     <span class="ui-coquille__nom">
                         <span class="ui-coquille__produit">"ScolIA"</span>
                         <span class="ui-coquille__etab">{move || etablissement.get()}</span>

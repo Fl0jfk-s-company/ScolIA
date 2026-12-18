@@ -12,12 +12,15 @@
 //! d'écriture suivent le moteur de droits. Le texte interne ne part jamais aux familles : le texte famille est un
 //! autre champ, rédigé et validé.
 
+pub mod famille;
 pub mod fiche;
 pub mod modele;
 pub mod modele_d2;
 pub mod modele_d3;
+pub mod procedure_actions;
 pub mod procedures;
 pub mod punitions;
+pub mod remises;
 pub mod retenues;
 
 use ent_web_api::discipline_types::{
@@ -44,9 +47,11 @@ use modele::{
     PRECISIONS, ROLES,
 };
 
+pub use famille::PageProcedureFamille;
 pub use fiche::PageIncident;
 pub use procedures::{PageProcedure, PageProcedures};
 pub use punitions::{PageASuivre, PageDonnerPunition, PageMesPunitions};
+pub use remises::{PageRemises, PageSaisines};
 pub use retenues::{PagePlanningRetenues, PageSeanceRetenue};
 
 fn ton(code: &str) -> TonEtat {

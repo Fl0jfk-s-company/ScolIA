@@ -135,6 +135,22 @@ pub struct VoeuDto {
     pub mutuel: bool,
 }
 
+/// Un camarade proposé à la famille pour un vœu : prénom et nom seulement, aucune autre donnée.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CamaradeVoeuDto {
+    pub eleve_id: Uuid,
+    pub prenom: String,
+    pub nom: String,
+}
+
+/// Ce que voit la famille pour les vœux de son enfant : les camarades de classe internes, et ses choix actuels.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VoeuxFamilleDto {
+    pub camarades: Vec<CamaradeVoeuDto>,
+    /// Élèves déjà choisis, du préféré au moins souhaité.
+    pub choisis: Vec<Uuid>,
+}
+
 /// Séparation demandée pour la répartition d'une année (code seulement, jamais de motif).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SeparationSaisieDto {

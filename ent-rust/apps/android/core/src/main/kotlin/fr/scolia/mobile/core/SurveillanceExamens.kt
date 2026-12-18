@@ -1,0 +1,167 @@
+package fr.scolia.mobile.core
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+// ---------- Surveillance d'examen, côté personnel (socle 38, lot EX16 mobile ; EXA-421) ----------
+// Sources : `ent-db/src/examens_ex4.rs` (`MaSurveillance`), `ent-db/src/examens_ex6.rs` (`LigneAppel`, `IncidentVue`, `Emargement`,
+// `Sortie`, `NouvelIncident`), `ent-api/src/examens_ex4.rs` et `examens_ex6.rs` (`GET /examens/mes-surveillances`,
+// `GET /examens/salles/{id}/appel`, `POST /examens/candidats/{id}/emargement`, `POST /examens/candidats/{id}/sortie`,
+// `POST /examens/epreuves/{id}/incidents`). Le surveillant voit sa salle, pointe les candidats, signale un incident ; le serveur
+// juge (R-EX12) : il ne rend jamais le motif d'un aménagement, seulement les codes des mesures à appliquer.
+// **Aucun cache hors ligne dans ce lot** : l'émargement partirait avec une clé d'idempotence, mais la file d'attente hors ligne de
+// l'appel n'est pas branchée ici (voir la livraison). Hors du lot : erratum reçu en salle (EXA-422, aucune route serveur).
+
+@Serializable
+data class MaSurveillance(
+    val id: String,
+    @SerialName("salle_epreuve_id") val salleEpreuveId: String,
+    @SerialName("epreuve_id") val epreuveId: String,
+    @SerialName("libelle_epreuve") val libelleEpreuve: String,
+    val salle: String,
+    val role: String,
+    val debut: String,
+    val fin: String,
+)
+
+@Serializable
+data class LigneAppelExamen(
+    @SerialName("candidat_id") val candidatId: String,
+    @SerialName("eleve_id") val eleveId: String,
+    val nom: String,
+    val prenom: String,
+    @SerialName("numero_table") val numeroTable: Int,
+    val statut: String? = null,
+    @SerialName("arrive_le") val arriveLe: String? = null,
+    @SerialName("sortie_le") val sortieLe: String? = null,
+    @SerialName("copie_rendue") val copieRendue: Boolean = false,
+    val mesures: List<String> = emptyList(),
+)
+
+@Serializable
+data class EmargementBody(val statut: String, val heure: String? = null)
+
+@Serializable
+data class SortieBody(@SerialName("copie_rendue") val copieRendue: Boolean, val abandon: Boolean = false, val heure: String? = null)
+
+@Serializable
+data class CreeIncident(val id: String)
+
+@Serializable
+data class IncidentBody(
+    @SerialName("salle_epreuve_id") val salleEpreuveId: String? = null,
+    val nature: String,
+    val description: String,
+)
+
+/** Logique d'écran pure (testée hors Android). Aucune règle métier : le serveur décide. */
+object SurveillanceExamens {
+    const val DESCRIPTION_MAX = 600
+
+    val STATUTS: List<Pair<String, String>> = listOf("present" to "Présent", "retard" to "En retard", "absent" to "Absent")
+
+    val NATURES_INCIDENT: List<Pair<String, String>> = listOf(
+        "malaise" to "Malaise",
+        "sortie" to "Sortie",
+        "materiel" to "Matériel",
+        "sujet_errone" to "Sujet erroné",
+        "alerte" to "Alerte",
+        "autre" to "Autre",
+    )
+
+    fun libelleStatut(code: String?) = when (code) {
+        null -> "Pas encore pointé"
+        else -> STATUTS.firstOrNull { it.first == code }?.second ?: "Inconnu"
+    }
+
+    fun libelleRole(code: String) = when (code) {
+        "surveillant" -> "Surveillant"
+        "secretaire" -> "Secrétaire"
+        "lecteur" -> "Lecteur"
+        "appariteur" -> "Appariteur"
+        else -> code
+    }
+
+    /** Libellé d'une mesure à appliquer (code du catalogue d'accompagnement), jamais son motif. */
+    fun libelleMesure(code: String) = when (code) {
+        "tiers_temps" -> "Tiers-temps"
+        "salle_separee" -> "Salle séparée"
+        "ordinateur" -> "Ordinateur"
+        "secretaire" -> "Secrétaire"
+        "lecteur" -> "Lecteur"
+        "agrandi" -> "Sujet agrandi"
+        else -> code.replace('_', ' ').replaceFirstChar { it.uppercase() }
+    }
+
+    private val FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy 'à' HH:mm").withZone(ZoneId.of("Europe/Paris"))
+
+    fun dateHeure(iso: String): String = runCatching { FORMAT.format(Instant.parse(iso)) }.getOrDefault(iso)
+
+    fun titre(s: MaSurveillance) = "${s.libelleEpreuve} · salle ${s.salle}"
+
+    fun detail(s: MaSurveillance) = "${libelleRole(s.role)} · ${dateHeure(s.debut)} à ${dateHeure(s.fin).substringAfter("à ")}"
+
+    /** Les prochaines surveillances d'abord. */
+    fun ordonner(l: List<MaSurveillance>) = l.sortedBy { it.debut }
+
+    /** L'appel dans l'ordre des tables. */
+    fun ordonnerAppel(l: List<LigneAppelExamen>) = l.sortedBy { it.numeroTable }
+
+    fun nomComplet(c: LigneAppelExamen) = "${c.prenom} ${c.nom}"
+
+    /** Résumé de l'appel : « 18 présents sur 24, 2 absents, 4 à pointer ». */
+    fun resume(l: List<LigneAppelExamen>): String {
+        val presents = l.count { it.statut == "present" || it.statut == "retard" }
+        val absents = l.count { it.statut == "absent" }
+        val restants = l.count { it.statut == null }
+        return "$presents présent(s) sur ${l.size}, $absents absent(s), $restants à pointer"
+    }
+
+    /** Un candidat présent et pas encore sorti peut quitter la salle ; un absent ou un non pointé, non. */
+    fun peutSortir(c: LigneAppelExamen) = (c.statut == "present" || c.statut == "retard") && c.sortieLe == null
+
+    fun erreurIncident(description: String): String? = when {
+        description.trim().isEmpty() -> "Décris ce qui s'est passé."
+        description.trim().length > DESCRIPTION_MAX -> "La description est trop longue."
+        else -> null
+    }
+
+    fun corpsIncident(salleEpreuveId: String?, nature: String, description: String) = IncidentBody(salleEpreuveId, nature, description.trim())
+
+    /** Clés d'idempotence : le même geste rejoué après une coupure ne crée pas de doublon. */
+    fun intentionEmargement(candidat: String, statut: String) = "exa-emargement:$candidat:$statut"
+    fun intentionSortie(candidat: String, abandon: Boolean) = "exa-sortie:$candidat:$abandon"
+    fun intentionIncident(c: IncidentBody) = "exa-incident:${c.salleEpreuveId ?: ""}:${c.nature}:${c.description}"
+}
+
+// ---------- Appels ----------
+
+suspend fun ApiClient.mesSurveillancesExamen(): List<MaSurveillance> =
+    get("/examens/mes-surveillances", ListSerializer(MaSurveillance.serializer()))
+
+suspend fun ApiClient.appelSalleExamen(salleEpreuveId: String): List<LigneAppelExamen> =
+    get("/examens/salles/${ApiClient.seg(salleEpreuveId)}/appel", ListSerializer(LigneAppelExamen.serializer()))
+
+suspend fun ApiClient.emargerCandidat(candidatId: String, statut: String, cle: String? = null) {
+    post("/examens/candidats/${ApiClient.seg(candidatId)}/emargement", json.encodeToString(EmargementBody.serializer(), EmargementBody(statut)), CorpsVide, cle = cle)
+}
+
+suspend fun ApiClient.sortieCandidat(candidatId: String, copieRendue: Boolean, abandon: Boolean, cle: String? = null) {
+    post("/examens/candidats/${ApiClient.seg(candidatId)}/sortie", json.encodeToString(SortieBody.serializer(), SortieBody(copieRendue, abandon)), CorpsVide, cle = cle)
+}
+
+suspend fun ApiClient.signalerIncidentExamen(epreuveId: String, corps: IncidentBody, cle: String? = null): CreeIncident =
+    post("/examens/epreuves/${ApiClient.seg(epreuveId)}/incidents", json.encodeToString(IncidentBody.serializer(), corps), CreeIncident.serializer(), cle = cle)
+
+// ---------- Module (registre) ----------
+
+/** « Surveillance d'examen » (socle 38, EX16) : le surveillant voit sa salle, pointe les candidats et signale un incident. */
+val MODULE_SURVEILLANCE_EXAMEN = Module("SURVEILLANCE_EXAMEN", "Surveillance d'examen", 234, "surveillance")
+
+val DECLARATION_SURVEILLANCE_EXAMEN = declarer(MODULE_SURVEILLANCE_EXAMEN) {
+    it.profil == Profil.PERSONNEL && (it.enseigne || it.a("examens.session_gerer"))
+}
