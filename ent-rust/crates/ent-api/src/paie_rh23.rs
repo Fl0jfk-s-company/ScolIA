@@ -27,6 +27,7 @@ pub fn routes() -> Router<AppState> {
         .route("/rh/regimes/a-revoir", get(h_rh_regimes_a_revoir_a))
         .route("/rh/regimes/effectifs", get(h_rh_effectifs_par_regime_a))
         .route("/rh/moi/engagements", get(h_rh_mes_engagements_a))
+        .route("/rh/agents/{id}/engagements", get(h_rh_engagements_agent_a))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -181,6 +182,27 @@ async fn h_rh_mes_engagements_a(
         .rh_mes_engagements_a(
             s.etablissement_id,
             s.user_id,
+            q.au.unwrap_or(aujourdhui),
+        )
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+/// `GET /rh/agents/{id}/engagements` : les engagements d'un agent, pour les choisir dans un formulaire.
+async fn h_rh_engagements_agent_a(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Query(q): Query<QRhMesEngagementsA>,
+) -> Res<Json<Vec<EngagementAgentDto>>> {
+    let aujourdhui = Utc::now().date_naive();
+    st.ent
+        .rh_engagements_agent_a(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
             q.au.unwrap_or(aujourdhui),
         )
         .await

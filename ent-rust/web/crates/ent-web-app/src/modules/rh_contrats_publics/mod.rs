@@ -2,6 +2,7 @@
 //! et proposition de CDI, service annuel de 1 607 h, crédit de formation, bilan de sortie du PEC, élèves accompagnés par un AESH
 //! (**sans donnée médicale**). Aucune paie ici. Le serveur reste l'autorité (droit `rh.public.gerer`).
 
+mod declarations;
 pub mod modele;
 
 use ent_web_ui::{
@@ -16,6 +17,7 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
+use declarations::{AffecterEleve, OuvrirSuivi};
 use modele::{
     libelle_cadre, peut_noter_bilan, peut_proposer_cdi, phrase_aesh, phrase_autorisation,
     phrase_cap, phrase_service, ton_cap, CADRES,
@@ -68,6 +70,7 @@ fn Contenu() -> impl IntoView {
     options.extend(CADRES.iter().map(|(c, l)| (c.to_string(), l.to_string())));
     view! {
         <RetourEcriture ecriture=ecriture/>
+        <OuvrirSuivi ecriture=ecriture/>
         <section class="rhe-section" aria-labelledby="cp-proches">
             <h2 id="cp-proches" class="vs-section-titre">"Caps des six ans proches (six mois)"</h2>
             {move || match proches.get() {
@@ -141,6 +144,7 @@ fn Contenu() -> impl IntoView {
                                         })>"Voir l'accompagnement"</Bouton>
                                     })}
                                     {move || aesh.get().filter(|(i, _)| *i == id).map(|(_, p)| view! { <span>{p}</span> })}
+                                    {est_aesh.then(|| view! { <AffecterEleve suivi=id ecriture=ecriture/> })}
                                 </li>
                             }
                         }).collect_view()}

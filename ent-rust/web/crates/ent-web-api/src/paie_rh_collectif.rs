@@ -5,7 +5,7 @@
 use chrono::NaiveDate;
 use ent_types::paie_rh::{
     AccidentServiceDto, AeshEleveDto, ComparaisonRemunerationDto, ContestationEtatDto,
-    ControleEtatDto, EffectifRegimeDto, EngagementARevoirDto, EpiDto, EtatPayeurDto,
+    ControleEtatDto, EffectifRegimeDto, EngagementARevoirDto, EngagementAgentDto, EpiDto, EtatPayeurDto,
     ExportCollectiviteDto, HabilitationDto, MasseSalarialeDto, MonEngagementDto, MonEtatServiceDto,
     PayeurExterneDto, RapportEffectifsDto, RegimeEngagementDto, SuiviPublicDto,
 };
@@ -355,6 +355,64 @@ impl ApiClient {
             Methode::Get,
             &format!("/rh/suivis-publics/{suivi}/aesh"),
             None,
+        )
+        .await
+    }
+
+    /// `GET /rh/agents/{id}/engagements?au=` : les engagements d'un agent, à choisir dans un formulaire.
+    pub async fn rh_engagements_agent(
+        &self,
+        agent: Uuid,
+        au: NaiveDate,
+    ) -> Result<Vec<EngagementAgentDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/rh/agents/{agent}/engagements?au={au}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /rh/engagements/{id}/suivi-public` : ouvre le suivi d'un contrat de l'EPLE (AED, AESH, PEC, vacation).
+    pub async fn rh_declarer_suivi_public(
+        &self,
+        engagement: Uuid,
+        cadre: &str,
+        debut_cumul_le: NaiveDate,
+        anciennete_anterieure_jours: i32,
+        heures_annuelles_ref: Option<i32>,
+    ) -> Result<SuiviPublicDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/engagements/{engagement}/suivi-public"),
+            Some(json!({
+                "cadre": cadre,
+                "debut_cumul_le": debut_cumul_le,
+                "anciennete_anterieure_jours": anciennete_anterieure_jours,
+                "heures_annuelles_ref": heures_annuelles_ref,
+            })),
+        )
+        .await
+    }
+
+    /// `POST /rh/suivis-publics/{id}/aesh` : affecte un élève à un AESH.
+    pub async fn rh_affecter_aesh(
+        &self,
+        suivi: Uuid,
+        eleve: Uuid,
+        du: NaiveDate,
+        au: Option<NaiveDate>,
+        heures_hebdo_minutes: i32,
+    ) -> Result<AeshEleveDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/suivis-publics/{suivi}/aesh"),
+            Some(json!({
+                "eleve_id": eleve,
+                "du": du,
+                "au": au,
+                "heures_hebdo_minutes": heures_hebdo_minutes,
+            })),
         )
         .await
     }

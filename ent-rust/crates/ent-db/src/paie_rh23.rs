@@ -518,6 +518,54 @@ impl PgEnt {
             .collect())
     }
 
+    /// Engagements en cours ou à venir d'un agent, pour les choisir dans un formulaire (régimes, contrats publics, états).
+    /// Droit de lecture RH : régime, confirmation, contrats de l'EPLE ou états aux payeurs. Aucun montant.
+    pub async fn rh_engagements_agent_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        agent: Uuid,
+        au: NaiveDate,
+    ) -> Result<Vec<EngagementAgentDto>, EntDbError> {
+        let mut permis = false;
+        for action in [
+            Action::RhRegimeLire,
+            Action::RhRegimeConfirmer,
+            Action::RhPublicGerer,
+            Action::RhEtatsExporter,
+        ] {
+            if self.fin_exiger(etab, actor, role, action).await.is_ok() {
+                permis = true;
+                break;
+            }
+        }
+        if !permis {
+            self.fin_exiger(etab, actor, role, Action::RhRegimeLire).await?;
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l: Vec<(Uuid, String, NaiveDate, Option<NaiveDate>)> = sqlx::query_as(
+            "SELECT e.id, e.nature, e.du, e.au FROM ent_agent_engagement e \
+              WHERE e.etablissement_id = $1 AND e.agent_id = $2 AND (e.au IS NULL OR e.au >= $3) \
+              ORDER BY e.du, e.id",
+        )
+        .bind(etab)
+        .bind(agent)
+        .bind(au)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(l.into_iter()
+            .map(|(engagement_id, nature_engagement, du, fin)| EngagementAgentDto {
+                engagement_id,
+                nature_engagement,
+                du,
+                au: fin,
+            })
+            .collect())
+    }
+
     /// Effectifs par régime à une date (RHP-368) : agents distincts d'un régime confirmé ; toute cellule inférieure à
     /// `K_STANDARD` est masquée (R-RH25). Aucun total n'est rendu, donc aucune déduction par différence.
     pub async fn rh_effectifs_par_regime_a(

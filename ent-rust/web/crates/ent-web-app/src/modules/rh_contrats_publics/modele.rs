@@ -4,6 +4,7 @@
 use chrono::NaiveDate;
 use ent_types::paie_rh::{AeshEleveDto, SuiviPublicDto};
 use ent_web_ui::TonEtat;
+use uuid::Uuid;
 
 use crate::noyau::phrases_rh::date_courte;
 
@@ -109,6 +110,85 @@ pub fn phrase_aesh(l: &[AeshEleveDto], au: NaiveDate) -> String {
         minutes / 60,
         minutes % 60
     )
+}
+
+/// Libellé d'un engagement à choisir : sa nature et ses dates, jamais un identifiant.
+pub fn libelle_engagement(nature: &str, du: NaiveDate, au: Option<NaiveDate>) -> String {
+    let debut = date_courte(du);
+    match au {
+        Some(f) => format!(
+            "{} du {debut} au {}",
+            nature.replace('_', " "),
+            date_courte(f)
+        ),
+        None => format!("{} depuis le {debut}", nature.replace('_', " ")),
+    }
+}
+
+fn date_requise(saisie: &str, nom: &str) -> Result<NaiveDate, String> {
+    NaiveDate::parse_from_str(saisie.trim(), "%Y-%m-%d")
+        .map_err(|_| format!("{nom} : date à renseigner."))
+}
+
+fn entier_facultatif(saisie: &str, nom: &str, max: i32) -> Result<Option<i32>, String> {
+    let t = saisie.trim();
+    if t.is_empty() {
+        return Ok(None);
+    }
+    match t.parse::<i32>() {
+        Ok(n) if (0..=max).contains(&n) => Ok(Some(n)),
+        _ => Err(format!("{nom} : un nombre entre 0 et {max}.")),
+    }
+}
+
+/// Suivi à ouvrir : (engagement, cadre, début du cumul, ancienneté antérieure en jours, heures annuelles de référence).
+pub fn composer_suivi(
+    engagement: &str,
+    cadre: &str,
+    debut: &str,
+    anciennete: &str,
+    heures: &str,
+) -> Result<(Uuid, String, NaiveDate, i32, Option<i32>), String> {
+    let e =
+        Uuid::parse_str(engagement.trim()).map_err(|_| "Choisissez l'engagement.".to_string())?;
+    if !CADRES.iter().any(|(c, _)| *c == cadre.trim()) {
+        return Err("Cadre : à choisir dans la liste.".to_string());
+    }
+    let d = date_requise(debut, "Début du cumul")?;
+    let a = entier_facultatif(anciennete, "Ancienneté antérieure (jours)", 36_500)?.unwrap_or(0);
+    let h = entier_facultatif(heures, "Heures annuelles de référence", 3_000)?;
+    Ok((e, cadre.trim().to_string(), d, a, h))
+}
+
+/// Heures hebdomadaires saisies en heures (« 20 » ou « 20,5 ») : minutes, de 1 minute à 48 heures.
+pub fn minutes_hebdo(saisie: &str) -> Result<i32, String> {
+    let t = saisie.trim().replace(',', ".");
+    let h: f64 = t
+        .parse()
+        .map_err(|_| "Heures par semaine : un nombre.".to_string())?;
+    let m = (h * 60.0).round();
+    if !(1.0..=2880.0).contains(&m) {
+        return Err("Heures par semaine : entre 1 minute et 48 heures.".to_string());
+    }
+    Ok(m as i32)
+}
+
+/// Affectation d'un AESH : (du, au, minutes par semaine).
+pub fn composer_affectation(
+    du: &str,
+    au: &str,
+    heures: &str,
+) -> Result<(NaiveDate, Option<NaiveDate>, i32), String> {
+    let d = date_requise(du, "Du")?;
+    let f = if au.trim().is_empty() {
+        None
+    } else {
+        Some(date_requise(au, "Au")?)
+    };
+    if f.is_some_and(|f| f < d) {
+        return Err("La fin ne peut pas précéder le début.".to_string());
+    }
+    Ok((d, f, minutes_hebdo(heures)?))
 }
 
 #[cfg(test)]
@@ -224,5 +304,37 @@ mod tests {
             "2 élèves accompagnés · 9 h 00 par semaine"
         );
         assert_eq!(libelle_cadre("pec"), "Parcours emploi compétences");
+    }
+    #[test]
+    fn composition_des_formulaires() {
+        let e = Uuid::from_u128(3).to_string();
+        let ok = composer_suivi(&e, "aed", "2024-09-02", "", "").unwrap();
+        assert_eq!((ok.1.as_str(), ok.3, ok.4), ("aed", 0, None));
+        let ok = composer_suivi(&e, "pec", "2024-09-02", "120", "1607").unwrap();
+        assert_eq!((ok.3, ok.4), (120, Some(1607)));
+        assert!(composer_suivi("", "aed", "2024-09-02", "", "").is_err());
+        assert!(composer_suivi(&e, "zz", "2024-09-02", "", "").is_err());
+        assert!(composer_suivi(&e, "aed", "", "", "").is_err());
+        assert!(composer_suivi(&e, "aed", "2024-09-02", "-1", "").is_err());
+        assert!(composer_suivi(&e, "aed", "2024-09-02", "abc", "").is_err());
+        assert_eq!(minutes_hebdo("20"), Ok(1200));
+        assert_eq!(minutes_hebdo("20,5"), Ok(1230));
+        assert!(minutes_hebdo("0").is_err());
+        assert!(minutes_hebdo("49").is_err());
+        assert!(minutes_hebdo("x").is_err());
+        assert_eq!(
+            composer_affectation("2025-09-01", "", "24"),
+            Ok((NaiveDate::from_ymd_opt(2025, 9, 1).unwrap(), None, 1440))
+        );
+        assert!(composer_affectation("2025-09-01", "2025-08-01", "24").is_err());
+        assert!(composer_affectation("", "", "24").is_err());
+        assert_eq!(
+            libelle_engagement(
+                "cdd_public",
+                NaiveDate::from_ymd_opt(2025, 9, 1).unwrap(),
+                None
+            ),
+            "cdd public depuis le 01/09/2025"
+        );
     }
 }

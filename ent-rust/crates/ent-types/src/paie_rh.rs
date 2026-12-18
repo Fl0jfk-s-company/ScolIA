@@ -700,6 +700,15 @@ pub struct MonEngagementDto {
     pub confirme: bool,
 }
 
+/// Un engagement d'un agent, pour le choisir par sa nature et ses dates (jamais par un identifiant affiché).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct EngagementAgentDto {
+    pub engagement_id: Uuid,
+    pub nature_engagement: String,
+    pub du: NaiveDate,
+    pub au: Option<NaiveDate>,
+}
+
 /// Effectif par régime (RHP-368) : agrégat, masqué sous le seuil de diffusion (R-RH25).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct EffectifRegimeDto {
