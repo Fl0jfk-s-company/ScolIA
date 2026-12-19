@@ -27,8 +27,6 @@ import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.PeriodeEva
 import fr.scolia.mobile.core.SuiviEvaluations
 import fr.scolia.mobile.core.alertesCours
-import fr.scolia.mobile.core.evaEnseignements
-import fr.scolia.mobile.core.evaPeriodes
 import fr.scolia.mobile.core.evaluationsNonPubliees
 import java.time.LocalDate
 import java.time.ZoneId
