@@ -37,7 +37,7 @@ const ACTIONS_LECTURE: &[Action] = &[Action::FacturesFournisseursDeposer, Action
 const MAX_PIECES_ATTENTE: i64 = 2000;
 
 /// Nom d'affichage assaini : dernier segment, sans caractère de contrôle, 120 caractères au plus.
-fn nom_affiche(nom: &str) -> String {
+pub(crate) fn nom_affiche(nom: &str) -> String {
     let base = nom.rsplit(['/', '\\']).next().unwrap_or("").trim();
     let propre: String = base.chars().filter(|c| !c.is_control()).take(120).collect();
     let propre = propre.trim().to_string();

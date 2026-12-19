@@ -8,6 +8,24 @@ use crate::comptabilite_achats::{avec_requete, corps};
 use crate::{ApiClient, ApiError, Methode};
 
 impl ApiClient {
+    /// `POST /comptabilite/notes-frais/justificatifs` : dépose la photo ou le PDF du ticket (base64) ; rend l'identifiant de l'objet.
+    pub async fn cg_deposer_justificatif(
+        &self,
+        nom: &str,
+        octets: &[u8],
+    ) -> Result<JustificatifDeposeDto, ApiError> {
+        let b = DeposerJustificatifBody {
+            nom: nom.to_string(),
+            contenu_base64: crate::communication::base64_encoder(octets),
+        };
+        self.appel(
+            Methode::Post,
+            "/comptabilite/notes-frais/justificatifs",
+            Some(corps(&b)?),
+        )
+        .await
+    }
+
     /// `GET /comptabilite/notes-frais?portee=mes|a_valider|a_comptabiliser|a_regler|toutes&etat=…`.
     pub async fn cg_notes_frais(
         &self,

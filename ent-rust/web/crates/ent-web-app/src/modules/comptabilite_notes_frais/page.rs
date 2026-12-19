@@ -5,10 +5,12 @@ use ent_web_ui::{
     Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette, Variante,
 };
 use leptos::prelude::*;
+use leptos::task::spawn_local;
 use leptos_meta::Title;
 use uuid::Uuid;
 
 use super::modele::*;
+use crate::modules::cahier::fichiers::{lire_fichier_choisi, Lecture};
 use crate::modules::comptabilite_achats::ActionMotif;
 use crate::modules::finances::modele::euros;
 use crate::noyau::coquille::use_droits_moteur;
@@ -182,7 +184,13 @@ struct LigneSaisie {
     trajet: RwSignal<String>,
     distance: RwSignal<String>,
     cv: RwSignal<String>,
+    /// Identifiant de l'objet rendu par le serveur après le dépôt (jamais saisi à la main).
     justificatif: RwSignal<String>,
+    /// Nom du fichier déposé, pour l'affichage.
+    justificatif_nom: RwSignal<String>,
+    justificatif_erreur: RwSignal<Option<String>>,
+    justificatif_en_cours: RwSignal<bool>,
+    champ: NodeRef<leptos::html::Input>,
 }
 
 impl LigneSaisie {
@@ -198,6 +206,53 @@ impl LigneSaisie {
             distance: RwSignal::new(String::new()),
             cv: RwSignal::new(String::new()),
             justificatif: RwSignal::new(String::new()),
+            justificatif_nom: RwSignal::new(String::new()),
+            justificatif_erreur: RwSignal::new(None),
+            justificatif_en_cours: RwSignal::new(false),
+            champ: NodeRef::new(),
+        }
+    }
+    /// Lit le fichier choisi puis le dépose ; le serveur contrôle le type, l'antivirus et désarme le fichier.
+    fn deposer(self) {
+        let Some(input) = self.champ.get_untracked() else {
+            return;
+        };
+        spawn_local(async move {
+            match lire_fichier_choisi(&input).await {
+                Lecture::Aucun => {}
+                Lecture::Refuse(m) => {
+                    input.set_value("");
+                    self.justificatif_erreur.set(Some(m));
+                }
+                Lecture::Fichier(f) => {
+                    self.justificatif_erreur.set(None);
+                    self.justificatif_en_cours.set(true);
+                    match session::client()
+                        .cg_deposer_justificatif(&f.nom, &f.octets)
+                        .await
+                    {
+                        Ok(j) => {
+                            self.justificatif.set(j.objet_id.to_string());
+                            self.justificatif_nom.set(j.nom);
+                        }
+                        Err(e) => {
+                            input.set_value("");
+                            self.justificatif.set(String::new());
+                            self.justificatif_nom.set(String::new());
+                            self.justificatif_erreur.set(Some(e.to_string()));
+                        }
+                    }
+                    self.justificatif_en_cours.set(false);
+                }
+            }
+        });
+    }
+    fn retirer(self) {
+        self.justificatif.set(String::new());
+        self.justificatif_nom.set(String::new());
+        self.justificatif_erreur.set(None);
+        if let Some(input) = self.champ.get_untracked() {
+            input.set_value("");
         }
     }
     fn composer(&self) -> Result<LigneNoteFraisBody, String> {
@@ -246,8 +301,18 @@ fn NouvelleNote(ecriture: Ecriture) -> impl IntoView {
                         view! {
                             <ChampTexte id=format!("nf-l-mnt-{}", l.cle) libelle="Montant TTC avancé (€)" valeur=l.montant inputmode="decimal"/>
                             <ChampTexte id=format!("nf-l-tva-{}", l.cle) libelle="Dont TVA (%)" valeur=l.tva inputmode="decimal"/>
-                            <ChampTexte id=format!("nf-l-just-{}", l.cle) libelle="Justificatif (identifiant du fichier déposé)" valeur=l.justificatif
-                                aide="Obligatoire pour soumettre : la photo du ticket ou de la facture."/>
+                            <div class="ui-champ">
+                                <label class="ui-champ__libelle" for=format!("nf-l-just-{}", l.cle)>"Justificatif (photo du ticket ou PDF)"</label>
+                                <input id=format!("nf-l-just-{}", l.cle) type="file" accept="application/pdf,image/png,image/jpeg,image/webp"
+                                    node_ref=l.champ on:change=move |_| l.deposer()/>
+                                <p class="texte-attenue">"Obligatoire pour soumettre. Le fichier est analysé par l'antivirus à son dépôt ; la position GPS d'une photo est retirée."</p>
+                                {move || l.justificatif_en_cours.get().then(|| view! { <p role="status">"Dépôt du justificatif…"</p> })}
+                                {move || (!l.justificatif.get().is_empty()).then(|| view! {
+                                    <p role="status">{format!("Justificatif joint : {}", l.justificatif_nom.get())}</p>
+                                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| l.retirer())>"Retirer le justificatif"</Bouton>
+                                })}
+                                {move || l.justificatif_erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
+                            </div>
                         }.into_any()
                     }}
                 </fieldset>

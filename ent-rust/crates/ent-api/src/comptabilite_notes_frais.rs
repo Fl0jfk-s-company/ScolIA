@@ -5,10 +5,11 @@
 //! visibilité (R-CG54 : l'agent, le valideur, le comptable) sont dans `ent-db`. Types JSON : `ent_types::comptabilite_notes_frais`.
 //! Montants en centimes.
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
+use base64::Engine;
 use chrono::{Datelike, Utc};
 use ent_types::comptabilite_notes_frais::*;
 use serde::Deserialize;
@@ -21,7 +22,10 @@ use crate::AppState;
 type Res<T> = Result<T, (StatusCode, String)>;
 
 pub fn routes() -> Router<AppState> {
+    let up = ent_db::upload::PolitiqueFichiers::depuis_env();
+    let corps = DefaultBodyLimit::max(up.limite_corps_base64(ent_db::upload::UsageFichier::Document));
     Router::new()
+        .route("/comptabilite/notes-frais/justificatifs", post(deposer_justificatif).layer(corps))
         .route("/comptabilite/notes-frais", get(notes).post(creer))
         .route("/comptabilite/notes-frais/parametres", get(parametres).put(modifier_parametres))
         .route("/comptabilite/notes-frais/bareme", get(bareme))
@@ -42,6 +46,19 @@ pub fn routes() -> Router<AppState> {
 struct AnneeQuery {
     #[serde(default)]
     annee: Option<i32>,
+}
+
+/// `POST /comptabilite/notes-frais/justificatifs` (`achats.demander`) : photo ou PDF du ticket ; rend l'identifiant à placer dans la ligne.
+async fn deposer_justificatif(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<DeposerJustificatifBody>,
+) -> Res<(StatusCode, Json<JustificatifDeposeDto>)> {
+    let octets = base64::engine::general_purpose::STANDARD
+        .decode(b.contenu_base64.trim())
+        .map_err(|_| (StatusCode::BAD_REQUEST, "contenu_base64 invalide".to_string()))?;
+    let j = st.ent.cg_deposer_justificatif_a(s.etablissement_id, s.user_id, &s.role, &b.nom, octets, Utc::now()).await.map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(j)))
 }
 
 async fn parametres(State(st): State<AppState>, s: EntSession) -> Res<Json<NoteFraisParametreDto>> {
