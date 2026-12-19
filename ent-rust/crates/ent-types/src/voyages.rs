@@ -495,3 +495,380 @@ pub struct RappelDto {
     pub jours_avant: i32,
     pub message: String,
 }
+
+// ───────────────────────── Lots V3a et V6a : jour J (appel de départ, retour, appels d'étape) ─────────────────────────
+
+/// `POST /voyages/{id}/appel-depart` : participants (`participant_id`) présents au départ.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppelDepartSaisieDto {
+    pub presents: Vec<Uuid>,
+    /// Assume le départ sans les trousses de PAI non cochées (tracé au journal).
+    #[serde(default)]
+    pub trousses_absentes_confirmees: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResultatDepartDto {
+    pub attendus: i32,
+    pub partis: i32,
+    pub absents: i32,
+    /// Présents au car mais pas prêts : laissés tels quels, à décider par le responsable.
+    pub non_prets_presents: Vec<Uuid>,
+}
+
+/// `POST /voyages/{id}/retour` (liste) : `etat` = `rentre`, `remis` ou `parti_seul_autorise`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemiseSaisieDto {
+    pub participant_id: Uuid,
+    pub etat: String,
+    #[serde(default)]
+    pub personne_id: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResultatRetourDto {
+    pub constates: i32,
+    pub restants: Vec<Uuid>,
+    pub terminee: bool,
+}
+
+/// Un appel d'étape (lot V6a), avec la clé générée par l'appareil et l'heure du geste.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppelEtapeSaisieDto {
+    pub cle_client: Uuid,
+    pub etape_id: Uuid,
+    pub fait_le: DateTime<Utc>,
+    pub presents: Vec<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppelEtapeResultatDto {
+    pub cle_client: Uuid,
+    pub accepte: bool,
+    pub deja: bool,
+    pub erreur: Option<String>,
+    pub attendus: i32,
+    pub presents: i32,
+    pub absents: i32,
+    pub absents_ids: Vec<Uuid>,
+    pub differe: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppelEtapeVueDto {
+    pub id: Uuid,
+    pub etape_id: Uuid,
+    pub fait_appareil_le: DateTime<Utc>,
+    pub synchronise_le: DateTime<Utc>,
+    pub attendus: i32,
+    pub presents: i32,
+    pub absents: i32,
+    pub absents_ids: Vec<Uuid>,
+    pub differe: bool,
+}
+
+// ───────────────────────── Lot V5a : pendant la sortie (terrain) ─────────────────────────
+
+/// `POST /voyages/{id}/terrain` : `type` = `point_situation`, `retard_retour`, `incident_transport` ou `incident_grave`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerrainSaisieDto {
+    #[serde(rename = "type")]
+    pub type_: String,
+    pub texte: String,
+    /// Obligatoire (et seulement) pour `retard_retour`.
+    #[serde(default)]
+    pub nouvelle_heure_retour: Option<DateTime<Utc>>,
+    /// Proposer un avis aux familles à la direction (jamais pour un incident grave) ; rien n'est envoyé.
+    #[serde(default)]
+    pub proposer_avis: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerrainVueDto {
+    pub id: Uuid,
+    #[serde(rename = "type")]
+    pub type_: String,
+    pub texte: String,
+    pub nouvelle_heure_retour: Option<DateTime<Utc>>,
+    pub avis_propose: bool,
+    pub fait_le: DateTime<Utc>,
+}
+
+/// `GET /voyages/{id}/alerte-remise` : des nombres seulement, jamais un nom.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlerteRemiseDto {
+    pub en_alerte: bool,
+    pub retour_prevu: DateTime<Utc>,
+    pub alerte_a_partir_de: DateTime<Utc>,
+    pub restants: i64,
+}
+
+// ───────────────────────── Lot V11a : bilan et clôture ─────────────────────────
+
+/// `POST /voyages/{id}/bilan/pedagogique`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BilanPedagogiqueSaisieDto {
+    pub pedagogique: String,
+    #[serde(default)]
+    pub incidents: Option<String>,
+    /// `true` : bilan pédagogique terminé (condition de la clôture).
+    #[serde(default)]
+    pub termine: bool,
+}
+
+/// `POST /voyages/{id}/bilan/decision` : `type` = `excedent_rembourse`, `excedent_affecte` ou `deficit_etablissement`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BilanDecisionSaisieDto {
+    #[serde(rename = "type")]
+    pub type_: String,
+    #[serde(default)]
+    pub motif: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BilanDecisionDto {
+    #[serde(rename = "type")]
+    pub type_: String,
+    pub montant_centimes: i64,
+    pub motif: Option<String>,
+    pub decide_le: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BilanDto {
+    pub etat_sortie: String,
+    pub pedagogique: Option<String>,
+    pub incidents: Option<String>,
+    pub pedagogique_termine: bool,
+    /// Les chiffres ne sont rendus qu'à la comptabilité et à la direction.
+    pub cout_reel_centimes: Option<i64>,
+    pub recettes_centimes: Option<i64>,
+    pub solde_centimes: Option<i64>,
+    pub decision: Option<BilanDecisionDto>,
+    pub pret_a_clore: bool,
+}
+
+// ───────────────────────── Lot V7a : répercussions du cœur sur la sortie ─────────────────────────
+
+/// `GET /voyages/{id}/repercussions` : ni nom ni motif ; `participant_id` se résout dans la liste des participants.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepercussionDto {
+    pub id: Uuid,
+    pub participant_id: Uuid,
+    pub eleve_id: Uuid,
+    pub evenement_type: String,
+    /// `participant_retire` ou `garder_ou_retirer`.
+    pub effet: String,
+    /// `auto` ou `tache`.
+    pub mode: String,
+    /// `appliquee`, `a_traiter`, `traitee` ou `ecartee`.
+    pub etat: String,
+    pub decision: Option<String>,
+    pub cree_le: DateTime<Utc>,
+    pub traitee_le: Option<DateTime<Utc>>,
+}
+
+/// `GET /voyages/{id}/inscription` : état de l'inscription des familles.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InscriptionDto {
+    /// `date` ou `pedagogique`.
+    pub critere: String,
+    pub critere_libelle: Option<String>,
+    pub ferme: bool,
+    pub attribuee: bool,
+    pub attribuee_mode: Option<String>,
+    pub places: i32,
+    pub occupees: i64,
+    pub candidats: i64,
+    pub en_liste_attente: i64,
+}
+
+/// `POST /voyages/{id}/inscription` : ouverture.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OuvertureInscriptionSaisieDto {
+    pub critere: String,
+    pub critere_libelle: Option<String>,
+}
+
+/// `POST /voyages/{id}/inscription/tirage`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TirageInscriptionDto {
+    pub id: Uuid,
+    pub graine: String,
+    pub nb_candidats: i32,
+    pub fait_le: DateTime<Utc>,
+}
+
+/// `POST /voyages/{id}/inscription/attribution`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResultatAttributionDto {
+    pub retenus: i64,
+    pub en_liste_attente: i64,
+}
+
+/// Projet de la programmation annuelle (V10a) : aucune donnée d'élève.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProgrammationDto {
+    pub id: Uuid,
+    pub annee_id: Uuid,
+    pub titre: String,
+    pub forme: String,
+    pub destination: String,
+    pub public_vise: Option<String>,
+    pub objectifs: Option<String>,
+    pub effectif_prevu: Option<i32>,
+    pub budget_previsionnel_centimes: i64,
+    pub etat: String,
+    pub version: i32,
+    pub deliberation_le: Option<chrono::NaiveDate>,
+    pub reference_decision: Option<String>,
+    pub decision_motif: Option<String>,
+    pub sortie_id: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProgrammationListeDto {
+    pub projets: Vec<ProgrammationDto>,
+    pub budget_valide_centimes: i64,
+}
+
+/// `POST /voyages-programmation`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProgrammationSaisieDto {
+    pub titre: String,
+    pub forme: String,
+    pub destination: String,
+    pub public_vise: Option<String>,
+    pub objectifs: Option<String>,
+    pub effectif_prevu: Option<i32>,
+    pub budget_previsionnel: Option<String>,
+}
+
+/// `POST /voyages-programmation/{id}/decision`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProgrammationDecisionDto {
+    /// `valider` ou `refuser`.
+    pub decision: String,
+    pub motif: Option<String>,
+    pub deliberation_le: Option<chrono::NaiveDate>,
+    pub reference: Option<String>,
+    pub version: i32,
+}
+
+/// `GET /voyages-indicateurs` : des nombres, jamais un nom.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IndicateursDto {
+    pub sorties_par_etat: Vec<(String, i64)>,
+    pub participants: i64,
+    pub partis: i64,
+    pub taux_depart_bps: Option<i64>,
+    pub cout_moyen_centimes: Option<i64>,
+    pub aides_centimes: Option<i64>,
+    pub programmation_proposee: i64,
+    pub programmation_validee: i64,
+    pub programmation_budget_valide_centimes: i64,
+}
+
+/// `GET /voyages-inscriptions-ouvertes` : sorties dont les inscriptions sont ouvertes aux familles.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InscriptionOuverteDto {
+    pub sortie_id: Uuid,
+    pub titre: String,
+    pub debut: DateTime<Utc>,
+    pub fin: DateTime<Utc>,
+    pub destination_libelle: Option<String>,
+    pub critere: String,
+    pub critere_libelle: Option<String>,
+    pub ferme: bool,
+}
+
+/// Une délibération du conseil d'administration (V8a) : aucune donnée d'élève.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeliberationLigneDto {
+    pub id: Uuid,
+    /// `favorable` ou `defavorable`.
+    pub decision: String,
+    pub deliberation_le: chrono::NaiveDate,
+    pub reference: Option<String>,
+    pub transmise_le: Option<chrono::NaiveDate>,
+    pub executoire_le: Option<chrono::NaiveDate>,
+    pub cree_le: DateTime<Utc>,
+}
+
+/// `GET /voyages/{id}/deliberation`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeliberationDto {
+    pub historique: Vec<DeliberationLigneDto>,
+    pub executoire: bool,
+    pub circuit_public: bool,
+}
+
+/// `POST /voyages/{id}/deliberation`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeliberationSaisieDto {
+    pub decision: String,
+    pub deliberation_le: chrono::NaiveDate,
+    pub reference: Option<String>,
+    pub transmise_le: Option<chrono::NaiveDate>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArianeLigneDto {
+    pub id: Uuid,
+    /// `declaree` ou `retiree`.
+    pub action: String,
+    pub declaree_le: Option<chrono::NaiveDate>,
+    pub reference: Option<String>,
+    pub motif: Option<String>,
+    pub cree_le: DateTime<Utc>,
+}
+
+/// `GET /voyages/{id}/ariane`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArianeDto {
+    pub requise: bool,
+    pub declaree: bool,
+    pub historique: Vec<ArianeLigneDto>,
+}
+
+/// `POST /voyages/{id}/ariane`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArianeSaisieDto {
+    pub declaree_le: chrono::NaiveDate,
+    pub reference: Option<String>,
+}
+
+/// `GET /voyages-conservation` : durée de conservation d'une catégorie de données de voyage.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConservationRegleDto {
+    pub categorie: String,
+    pub duree_defaut_jours: i32,
+    pub duree_jours: i32,
+    pub personnalisee: bool,
+    pub modifiable: bool,
+    pub purge_ici: bool,
+}
+
+/// `GET /voyages-conservation/echeances`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConservationEcheanceDto {
+    pub categorie: String,
+    pub a_purger: i64,
+}
+
+/// `GET /voyages-conservation/purges` : trace d'une purge (jamais un nom).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConservationPurgeDto {
+    pub categorie: String,
+    pub nb_lignes: i32,
+    pub nb_objets: i32,
+    pub fait_le: DateTime<Utc>,
+}
+
+/// `POST /voyages-conservation/{categorie}/purge`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConservationPurgeResultatDto {
+    pub categorie: String,
+    pub nb_lignes: i64,
+    pub objets: Vec<String>,
+}

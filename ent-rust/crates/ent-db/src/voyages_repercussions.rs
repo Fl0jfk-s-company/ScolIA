@@ -35,7 +35,13 @@ use crate::voyages_repo::{
 
 pub const CONSOMMATEUR_REPERCUSSIONS: &str = "d42.voyages_repercussions";
 
-const TYPES: &[&str] = &[types::ELEVE_SORTIE, types::ELEVE_DECEDE, types::SCOLARITE_CLASSE_CHANGED];
+const TYPES: &[&str] = &[
+    types::ELEVE_SORTIE,
+    types::ELEVE_DECEDE,
+    types::SCOLARITE_CLASSE_CHANGED,
+    types::PERSONNEL_ENGAGEMENT_SUSPENDU,
+    types::REFERENTIEL_ANNEE_CLOTUREE,
+];
 
 /// États d'un participant que l'on peut encore retirer d'une liste (ni parti, ni rentré, ni déjà sorti de la liste).
 const ETATS_RETIRABLES: [&str; 5] = ["propose", "inscrit", "liste_attente", "pret", "bloque"];
@@ -313,17 +319,173 @@ async fn classe_changee(tx: &mut PgConnection, etab: Uuid, eleve: Uuid, evt: &Ev
     Ok(())
 }
 
+/// Journal de la sortie avec sa source, une seule fois par (événement, sortie) : la source est `type:identifiant`.
+async fn journaliser_source(
+    tx: &mut PgConnection,
+    etab: Uuid,
+    sortie: Uuid,
+    action: &str,
+    evt: &EvenementDistribue,
+) -> Result<bool, String> {
+    let e = evt.event();
+    let source = format!("{}:{}", e.type_name, e.id);
+    let deja: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_sortie_journal WHERE etablissement_id = $1 AND sortie_id = $2 AND action = $3 AND motif = $4)",
+    )
+    .bind(etab)
+    .bind(sortie)
+    .bind(action)
+    .bind(&source)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(sql)?;
+    if deja {
+        return Ok(false);
+    }
+    let acteur = acteur_de(tx, etab, e.actor_user_id.as_deref(), sortie).await?;
+    sqlx::query(
+        "INSERT INTO ent_sortie_journal (id, etablissement_id, sortie_id, acteur_user_id, action, motif)
+         VALUES ($1,$2,$3,$4,$5,$6)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(sortie)
+    .bind(acteur)
+    .bind(action)
+    .bind(&source)
+    .execute(&mut *tx)
+    .await
+    .map_err(sql)?;
+    Ok(true)
+}
+
+/// Engagement d'un agent suspendu : s'il encadre une sortie à venir qui chevauche la suspension, le porteur est prévenu
+/// (tâche : remplacer ou garder). Le motif de la suspension n'est jamais lu ni recopié ; le journal porte la source.
+async fn encadrant_indisponible(tx: &mut PgConnection, etab: Uuid, evt: &EvenementDistribue) -> Result<(), String> {
+    let e = evt.event();
+    let Some(agent) = e.payload.get("agent_id").and_then(|v| v.as_str()).and_then(|v| Uuid::parse_str(v).ok()) else {
+        return Ok(());
+    };
+    let du = e.payload.get("du").and_then(|v| v.as_str()).and_then(|v| v.parse::<chrono::NaiveDate>().ok());
+    let au = e.payload.get("au").and_then(|v| v.as_str()).and_then(|v| v.parse::<chrono::NaiveDate>().ok());
+    let Some(du) = du else { return Ok(()) };
+    let sorties: Vec<Uuid> = sqlx::query_scalar(&format!(
+        "SELECT s.id FROM ent_sortie s
+           JOIN ent_sortie_encadrant en ON en.etablissement_id = s.etablissement_id AND en.sortie_id = s.id
+           JOIN ent_agent a ON a.etablissement_id = en.etablissement_id AND a.personne_id = en.personne_id
+          WHERE s.etablissement_id = $1 AND a.id = $2 AND {SORTIE_A_VENIR}
+            AND (s.fin AT TIME ZONE 'Europe/Paris')::date >= $3
+            AND ($4::date IS NULL OR (s.debut AT TIME ZONE 'Europe/Paris')::date <= $4)
+          ORDER BY s.id"
+    ))
+    .bind(etab)
+    .bind(agent)
+    .bind(du)
+    .bind(au)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(sql)?;
+    for sortie in sorties {
+        if !journaliser_source(tx, etab, sortie, "repercussion_encadrant_indisponible", evt).await? {
+            continue;
+        }
+        avis_porteur(
+            tx,
+            etab,
+            sortie,
+            e.id,
+            "voyages_repercussion_encadrant",
+            "Un encadrant n'est plus disponible",
+            "Un encadrant d'une de vos sorties est indisponible pendant la sortie : vérifiez l'encadrement et remplacez-le si besoin \
+             depuis la sortie. Rien n'a été modifié ni envoyé.",
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// Année scolaire clôturée : les sorties de cette année qui ne sont pas closes sont signalées à la direction (une fois par
+/// sortie), qui décide de les clore ou de les annuler.
+async fn annee_cloturee(tx: &mut PgConnection, etab: Uuid, evt: &EvenementDistribue) -> Result<(), String> {
+    let e = evt.event();
+    let sorties: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT s.id FROM ent_sortie s
+          WHERE s.etablissement_id = $1 AND s.annee_id = $2 AND s.etat NOT IN ('close', 'refusee', 'annulee', 'brouillon')
+          ORDER BY s.id",
+    )
+    .bind(etab)
+    .bind(e.aggregate_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(sql)?;
+    if sorties.is_empty() {
+        return Ok(());
+    }
+    let roles: Vec<String> =
+        crate::voyages_reactions::roles_avec_action(Action::VoyagesValider).into_iter().map(String::from).collect();
+    let direction: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT m.user_id FROM ent_membership m WHERE m.etablissement_id = $1 AND m.role = ANY($2) ORDER BY m.user_id",
+    )
+    .bind(etab)
+    .bind(&roles)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(sql)?;
+    let mut nouvelles = 0usize;
+    for sortie in &sorties {
+        if journaliser_source(tx, etab, *sortie, "repercussion_annee_cloturee", evt).await? {
+            nouvelles += 1;
+        }
+    }
+    if nouvelles == 0 {
+        return Ok(());
+    }
+    let corps = format!(
+        "L'année scolaire est clôturée et {nouvelles} sortie(s) de cette année ne sont pas closes : ouvrez le tableau des sorties pour les clore ou les annuler."
+    );
+    for user_id in direction {
+        notifier_personne(
+            &mut *tx,
+            EnvoiAPlanifier {
+                etablissement_id: etab,
+                user_id,
+                kind: "voyages_repercussion_annee",
+                titre: "Des sorties ne sont pas closes",
+                corps: &corps,
+                eleve_id: None,
+                notification_id: None,
+                source_type: "evenement",
+                source_id: e.id,
+                cle_dedup: format!("evt:{}:voyages_repercussion_annee", e.id),
+                droit_requis: None,
+                regroupable: false,
+                canaux_voulus: &["email", "push"],
+            },
+            e.id,
+            Utc::now(),
+        )
+        .await
+        .map_err(|x| x.to_string())?;
+    }
+    Ok(())
+}
+
 async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), String> {
     let etab = evt.etablissement_id();
     let e = evt.event();
-    let Some(eleve) = e.eleve_id else {
-        return Ok(());
-    };
     sqlx::query("SELECT set_config('app.etablissement_id', $1, true)")
         .bind(etab.to_string())
         .execute(&mut *tx)
         .await
         .map_err(sql)?;
+    match e.type_name.as_str() {
+        t if t == types::PERSONNEL_ENGAGEMENT_SUSPENDU => return encadrant_indisponible(tx, etab, evt).await,
+        t if t == types::REFERENTIEL_ANNEE_CLOTUREE => return annee_cloturee(tx, etab, evt).await,
+        _ => {}
+    }
+    let Some(eleve) = e.eleve_id else {
+        return Ok(());
+    };
     match e.type_name.as_str() {
         t if t == types::ELEVE_DECEDE => retirer_des_sorties(tx, etab, eleve, evt, "famille").await,
         t if t == types::ELEVE_SORTIE => {

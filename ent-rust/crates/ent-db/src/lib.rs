@@ -155,6 +155,7 @@ pub mod sante_s2b;
 pub mod sante_s2c;
 pub mod sante_s3;
 pub mod sante_s7;
+pub mod sante_s7_pays;
 pub mod inclusion_in1;
 pub mod inclusion_in2;
 pub mod inclusion_in2b;
@@ -847,6 +848,16 @@ pub mod voyages_journal_repo;
 pub mod voyages_rappels;
 pub mod voyages_reactions;
 pub mod materiel_m1;
+pub mod voyages_appel;
+pub mod voyages_appel_etape;
+pub mod voyages_ariane;
+pub mod voyages_terrain;
+pub mod voyages_bilan;
+pub mod voyages_conservation;
+pub mod voyages_ia;
+pub mod voyages_inscription;
+pub mod voyages_deliberation;
+pub mod voyages_programmation;
 pub mod materiel_m3;
 pub mod materiel_m4;
 pub mod materiel_m5;
@@ -1542,6 +1553,26 @@ mod tests_materiel_m4;
 mod tests_materiel_m5;
 #[cfg(test)]
 mod tests_voyages_v7;
+#[cfg(test)]
+mod tests_voyages_v10;
+#[cfg(test)]
+mod tests_voyages_v3a;
+#[cfg(test)]
+mod tests_voyages_v6a;
+#[cfg(test)]
+mod tests_voyages_v8;
+#[cfg(test)]
+mod tests_voyages_v9;
+#[cfg(test)]
+mod tests_voyages_v5;
+#[cfg(test)]
+mod tests_voyages_v11;
+#[cfg(test)]
+mod tests_voyages_v14;
+#[cfg(test)]
+mod tests_voyages_v15;
+#[cfg(test)]
+mod tests_voyages_v12;
 #[cfg(test)]
 mod tests_voyages_v0c;
 

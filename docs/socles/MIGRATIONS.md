@@ -1091,3 +1091,7 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 ### Socle 26, lot B2b (2026-12-17)
 **2523** `bourses_b2b_bareme_cycle_relances` (table `brs_bareme` : montant annuel et plafond de ressources indicatif par campagne, cycle et échelon, modifiable tant que la campagne est ouverte, jamais supprimé ; colonne `brs_dossier.cycle` : cycle retenu à l'accord, collège limité à l'échelon 3 ; table `brs_relance` : relances sur dossiers incomplets, ajout seul). Ajoutée **à la fin** de `migrate.rs` (règle 38) ; plage 2520–2539 du socle 26 ; sous 6429 : `MIGRATION_TAG` inchangé.
+
+## Reprise des lots voyages de la PR 320 (2026-12-19)
+
+Migrations 732 à 742 reprises telles quelles ; `731_sortie_programmation` (V10a) renumérotée **744_sortie_programmation** (le 731 était pris par `731_sortie_inscription_paiement`). La migration 743 (matériel M1) de la même PR n'est pas reprise : le socle 44 est déjà dans ENT sous d'autres identifiants.
