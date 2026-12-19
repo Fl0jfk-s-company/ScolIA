@@ -76,6 +76,7 @@ pub mod identifiants;
 pub mod identite;
 pub mod inclusion;
 pub mod individu;
+pub mod imports_sts;
 pub mod inscriptions;
 pub mod inscriptions_decisions;
 pub mod inscriptions_pieces;

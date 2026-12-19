@@ -72,6 +72,7 @@ mod finances;
 mod finances_comptes;
 pub mod finances_grilles;
 mod frm;
+mod imports_sts;
 mod inclusion;
 mod individu;
 mod inscriptions;

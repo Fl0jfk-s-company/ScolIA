@@ -89,7 +89,7 @@ pub fn peut_valider(lot: &LotImportDto) -> bool {
 
 /// Octets du premier fichier choisi : `Ok(None)` si aucun.
 #[cfg(target_arch = "wasm32")]
-async fn octets_choisis(
+pub(crate) async fn octets_choisis(
     input: &web_sys::HtmlInputElement,
 ) -> Result<Option<(String, Vec<u8>)>, String> {
     let Some(f) = input.files().and_then(|l| l.get(0)) else {
@@ -108,7 +108,7 @@ async fn octets_choisis(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-async fn octets_choisis(
+pub(crate) async fn octets_choisis(
     _input: &web_sys::HtmlInputElement,
 ) -> Result<Option<(String, Vec<u8>)>, String> {
     Ok(None)
