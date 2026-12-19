@@ -600,6 +600,17 @@ pub async fn charger_compta(
                 Action::BudgetLire,
                 Action::BudgetPreparer,
                 Action::BudgetVoter,
+                Action::FournisseursGerer,
+                Action::FournisseursIbanValider,
+                Action::FacturesFournisseursDeposer,
+                Action::FacturesFournisseursGerer,
+                Action::FacturesFournisseursValider,
+                Action::PaiementsFournisseursPreparer,
+                Action::PaiementsFournisseursValider,
+                Action::AchatsDemander,
+                Action::AchatsValider,
+                Action::AchatsCommander,
+                Action::AchatsReceptionner,
             ]
             .into_iter()
             .map(|action| Droit {
@@ -1229,6 +1240,7 @@ pub async fn charger_roles_paie(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid)
         Some(r) => r.id,
         None => {
             let droits = [
+                Action::RhParametrer,
                 Action::RhDossierLire,
                 Action::RhDossierGerer,
                 Action::RhContratPreparer,
@@ -1273,4 +1285,629 @@ pub async fn charger_roles_paie(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid)
     }
     let _ = ent.attribuer_role_for_actor(etab, admin, "admin", role, admin, None).await;
     Ok(n)
+}
+
+/// Palier 13 : données de comptabilité (fichiers 41, 44, 45) par les services métier : fournisseurs, écritures saisies
+/// en brouillard puis validées quand le jeu les donne validées, budget proposé puis voté. Rejouable : chaque bloc est
+/// ignoré s'il existe déjà des données. Retourne (fournisseurs, écritures, lignes de budget) créés et la liste des
+/// refus rencontrés (le chargeur continue : un refus est un constat, pas une panne).
+pub async fn charger_compta_donnees(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    admin: Uuid,
+) -> Result<(usize, usize, usize, Vec<String>), ErreurDemo> {
+    use ent_types::comptabilite::{
+        CreerBudgetBody, LigneBudgetBody, LigneOdBody, SaisirOdBody, ValiderBody, VoterBudgetBody,
+    };
+    use ent_types::comptabilite_achats::{CreerFournisseurBody, FiltreFournisseurs};
+    let (mut nf, mut ne, mut nb) = (0, 0, 0);
+    let mut refus_vus: Vec<String> = Vec::new();
+    let maintenant = chrono::Utc::now();
+
+    // Fournisseurs.
+    let existants = ent
+        .cg_fournisseurs_a(etab, admin, "admin", &FiltreFournisseurs::default())
+        .await
+        .map_err(etape("fournisseurs"))?;
+    if existants.is_empty() {
+        if let Some(t) = jeu.tables.get("41_fournisseurs") {
+            for nom in t.colonne("nom") {
+                let b = CreerFournisseurBody {
+                    raison_sociale: nom.to_string(),
+                    delai_reglement_jours: Some(30),
+                    ..Default::default()
+                };
+                match ent
+                    .cg_creer_fournisseur_a(etab, admin, "admin", &b, maintenant)
+                    .await
+                {
+                    Ok(_) => nf += 1,
+                    Err(e) => refus_vus.push(format!("fournisseur {nom} : {e}")),
+                }
+            }
+        }
+    }
+
+    // Écritures du jeu, regroupées par `ecriture_id`.
+    let exercices = ent
+        .cg_exercices_a(etab, admin, "admin")
+        .await
+        .map_err(etape("exercices"))?;
+    let Some(exo) = exercices.first() else {
+        return Ok((nf, ne, nb, refus_vus));
+    };
+    let deja = ent
+        .cg_ecritures_a(etab, admin, "admin", exo.id, None, None)
+        .await
+        .map_err(etape("écritures"))?;
+    if deja.is_empty() {
+        if let Some(t) = jeu.tables.get("45_compta_ecritures") {
+            let (eid, jr, dt, pc, lb, cp, de, cr, st) = (
+                t.colonne("ecriture_id"),
+                t.colonne("journal"),
+                t.colonne("date"),
+                t.colonne("piece"),
+                t.colonne("libelle"),
+                t.colonne("compte"),
+                t.colonne("debit_centimes"),
+                t.colonne("credit_centimes"),
+                t.colonne("statut"),
+            );
+            let mut ordre: Vec<&str> = Vec::new();
+            for id in &eid {
+                if !ordre.contains(id) {
+                    ordre.push(id);
+                }
+            }
+            let mut a_valider: Vec<Uuid> = Vec::new();
+            for id in ordre {
+                let idx: Vec<usize> = (0..eid.len()).filter(|&i| eid[i] == id).collect();
+                let i0 = idx[0];
+                let Ok(date) = NaiveDate::parse_from_str(dt[i0], "%Y-%m-%d") else {
+                    continue;
+                };
+                let lignes = idx
+                    .iter()
+                    .map(|&i| LigneOdBody {
+                        compte_numero: cp[i].to_string(),
+                        section_activite_id: None,
+                        tiers_id: None,
+                        libelle: None,
+                        debit_centimes: de[i].parse().unwrap_or(0),
+                        credit_centimes: cr[i].parse().unwrap_or(0),
+                        echeance: None,
+                    })
+                    .collect();
+                let s = SaisirOdBody {
+                    // Le jeu nomme `BQ` la banque (journal `BQ1` ici) ; les ventes et la paie ne se saisissent pas en
+                    // opération diverse (elles viennent de la facturation et de la paie) : repli sur `OD`, signalé au bilan.
+                    journal_code: Some(match jr[i0] {
+                        "BQ" => "BQ1".to_string(),
+                        "VT" | "PA" => "OD".to_string(),
+                        autre => autre.to_string(),
+                    }),
+                    date_ecriture: date,
+                    date_piece: Some(date),
+                    piece_ref: Some(pc[i0].to_string()),
+                    libelle: lb[i0].to_string(),
+                    lignes,
+                };
+                match ent
+                    .cg_saisir_od_a(etab, admin, "admin", &s, maintenant)
+                    .await
+                {
+                    Ok(e) => {
+                        ne += 1;
+                        if st[i0] == "validee" {
+                            a_valider.push(e.id);
+                        }
+                    }
+                    Err(e) => {
+                        let m = format!("écriture {} : {e}", pc[i0]);
+                        if refus_vus.len() < 12 {
+                            refus_vus.push(m);
+                        }
+                    }
+                }
+            }
+            for lot in a_valider.chunks(200) {
+                if let Err(e) = ent
+                    .cg_valider_a(
+                        etab,
+                        admin,
+                        "admin",
+                        &ValiderBody {
+                            ecriture_ids: lot.to_vec(),
+                        },
+                        maintenant,
+                    )
+                    .await
+                {
+                    refus_vus.push(format!("validation : {e}"));
+                }
+            }
+        }
+    }
+
+    // Budget voté.
+    let budgets = ent
+        .cg_budgets_a(etab, admin, "admin", exo.id)
+        .await
+        .map_err(etape("budgets"))?;
+    if budgets.is_empty() {
+        if let Some(t) = jeu.tables.get("44_budget") {
+            let b = ent
+                .cg_creer_budget_a(
+                    etab,
+                    admin,
+                    "admin",
+                    &CreerBudgetBody {
+                        exercice_id: exo.id,
+                        libelle: "Budget 2026-2027".into(),
+                        partir_du_realise_precedent: false,
+                    },
+                    maintenant,
+                )
+                .await
+                .map_err(etape("budget"))?;
+            let (cp, mt) = (t.colonne("compte"), t.colonne("montant_vote_centimes"));
+            for i in 0..cp.len() {
+                let l = LigneBudgetBody {
+                    compte_numero: cp[i].to_string(),
+                    montant_centimes: mt[i].parse().unwrap_or(0),
+                    commentaire: None,
+                };
+                match ent
+                    .cg_budget_ligne_a(etab, admin, "admin", b.id, &l, maintenant)
+                    .await
+                {
+                    Ok(_) => nb += 1,
+                    Err(e) => refus_vus.push(format!("budget {} : {e}", cp[i])),
+                }
+            }
+            let _ = ent
+                .cg_budget_proposer_a(etab, admin, "admin", b.id, maintenant)
+                .await;
+            if let Err(e) = ent
+                .cg_budget_voter_a(
+                    etab,
+                    admin,
+                    "admin",
+                    b.id,
+                    &VoterBudgetBody {
+                        date_vote: NaiveDate::from_ymd_opt(2026, 6, 25)
+                            .ok_or(ErreurDemo::Manifeste)?,
+                        instance: "Conseil d'administration de l'OGEC".into(),
+                        deliberation_ref: None,
+                    },
+                    maintenant,
+                )
+                .await
+            {
+                refus_vus.push(format!("vote du budget : {e}"));
+            }
+        }
+    }
+    Ok((nf, ne, nb, refus_vus))
+}
+
+/// Palier 14 : contrats de paie (fichier 50) par `rh_preparer_contrat_a` puis `rh_signer_contrat_a`. Le salarié est le
+/// compte de connexion du personnel (fichier 14). Rejouable (un salarié qui a déjà un contrat est ignoré). Les bulletins
+/// (51, 52) se recalculent : ils ne sont pas chargés ici.
+pub async fn charger_paie_contrats(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    admin: Uuid,
+) -> Result<(usize, Vec<String>), ErreurDemo> {
+    use ent_types::paie_rh::{
+        DeclarerEmployeurBody, EnrolerSalarieBody, PreparerContratBody, SignerBody,
+    };
+    let Some(contrats) = jeu.tables.get("50_paie_contrats") else {
+        return Ok((0, vec![]));
+    };
+    let comptes = jeu
+        .tables
+        .get("14_comptes")
+        .ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let (mail, sujet, mdp, ts) = (
+        comptes.colonne("courriel"),
+        comptes.colonne("sujet_id"),
+        comptes.colonne("mot_de_passe_demo"),
+        comptes.colonne("type_sujet"),
+    );
+    let (pid, nat, qt, ent_d, fin) = (
+        contrats.colonne("personnel_id"),
+        contrats.colonne("nature"),
+        contrats.colonne("quotite_pct"),
+        contrats.colonne("date_entree"),
+        contrats.colonne("fin"),
+    );
+    let jour = ent_demo_jour();
+    let mut n = 0;
+    let mut refus_vus = Vec::new();
+    let employeurs = ent
+        .rh_employeurs_a(etab, admin, "admin")
+        .await
+        .map_err(etape("employeurs"))?;
+    let employeur = match employeurs.first() {
+        Some(e) => e.id,
+        None => {
+            ent.rh_declarer_employeur_a(
+                etab,
+                admin,
+                "admin",
+                &DeclarerEmployeurBody {
+                    raison_sociale: "OGEC Sainte-Aurore (fictif)".into(),
+                    siret: "12345678900019".into(),
+                    idcc: Some("3218".into()),
+                    logiciel_paie: None,
+                    gestionnaire_etablissement: Some(true),
+                },
+                chrono::Utc::now(),
+            )
+            .await
+            .map_err(etape("employeur"))?
+            .id
+        }
+    };
+    // La signature est attestée par la direction (`rh.contrat.signer`), pas par l'administrateur du chargeur.
+    let cheffe = (0..mail.len())
+        .find(|&k| mail[k].starts_with("helene.vasseur@"))
+        .ok_or(ErreurDemo::Lecture(
+            "compte de la cheffe d'établissement".into(),
+        ))?;
+    let cheffe_id = ent
+        .login(mail[cheffe], mdp[cheffe], etab)
+        .await
+        .map_err(etape("connexion de la direction"))?
+        .user_id;
+    let salaries = ent
+        .rh_salaries_a(etab, admin, "admin", None)
+        .await
+        .map_err(etape("salariés"))?;
+    for i in 0..pid.len() {
+        let Some(c) = (0..mail.len()).find(|&k| ts[k] == "personnel" && sujet[k] == pid[i]) else {
+            continue;
+        };
+        let user = ent
+            .login(mail[c], mdp[c], etab)
+            .await
+            .map_err(etape("connexion du salarié"))?
+            .user_id;
+        let Some(agent) = ent
+            .agent_du_compte(etab, user, jour)
+            .await
+            .map_err(etape("agent du compte"))?
+        else {
+            refus_vus.push(format!(
+                "contrat {} : aucun agent actif pour le compte",
+                pid[i]
+            ));
+            continue;
+        };
+        let salarie = match salaries.iter().find(|x| x.agent_id == agent.agent_id) {
+            Some(x) => x.id,
+            None => {
+                // NIR fictif mais de forme valide : 2 + rang, clé de contrôle calculée.
+                let base: u64 = 2_850_599_000_000 + (i as u64) * 17 + 1;
+                let nir = format!("{base:013}{:02}", 97 - base % 97);
+                let sal = ent
+                    .rh_enroler_salarie_a(
+                        etab,
+                        admin,
+                        "admin",
+                        &EnrolerSalarieBody {
+                            agent_id: agent.agent_id,
+                            employeur_id: employeur,
+                            matricule: format!("DEMO-{:03}", i + 1),
+                            nir,
+                        },
+                        chrono::Utc::now(),
+                    )
+                    .await
+                    .map_err(etape("salarié"))?;
+                sal.id
+            }
+        };
+        let user = salarie;
+        let deja = ent
+            .rh_contrats_a(etab, admin, "admin", user, jour)
+            .await
+            .unwrap_or_default();
+        if !deja.is_empty() {
+            continue;
+        }
+        let (type_contrat, motif) = match nat[i] {
+            "CDI" => ("cdi", None),
+            "Apprentissage" => ("alternance", None),
+            // « CDD de remplacement » : le salarié remplacé n'est pas dans le jeu, motif générique.
+            _ => ("cdd", Some("accroissement_temporaire".to_string())),
+        };
+        let du =
+            NaiveDate::parse_from_str(ent_d[i], "%Y-%m-%d").map_err(|_| ErreurDemo::Manifeste)?;
+        // Le contrat porté par le jeu est celui de l'année : un contrat plus ancien démarre à la rentrée 2026.
+        let debut = du.max(NaiveDate::from_ymd_opt(2026, 9, 1).ok_or(ErreurDemo::Manifeste)?);
+        let au = if type_contrat == "cdi" {
+            None
+        } else {
+            NaiveDate::from_ymd_opt(2027, 6, 30)
+        };
+        let _ = fin;
+        let body = PreparerContratBody {
+            type_contrat: type_contrat.into(),
+            motif_cdd: motif,
+            remplace_salarie_id: None,
+            du: debut,
+            au,
+            terme_imprecis: false,
+            quotite_bps: qt[i].parse::<i32>().unwrap_or(100) * 100,
+            // 35 h au prorata de la quotité : sans durée, le salaire à temps partiel passerait sous le SMIC horaire.
+            duree_hebdo_minutes: Some(2100 * qt[i].parse::<i32>().unwrap_or(100) / 100),
+            anciennete_du: Some(du),
+            essai_fin: None,
+            document_id: None,
+        };
+        let maintenant = chrono::Utc::now();
+        match ent
+            .rh_preparer_contrat_a(etab, admin, "admin", user, &body, maintenant)
+            .await
+        {
+            Ok(ct) => {
+                let sg = SignerBody {
+                    signe_salarie_le: debut,
+                    signe_employeur_le: debut,
+                };
+                match ent
+                    .rh_signer_contrat_a(etab, cheffe_id, "direction", ct.id, &sg, maintenant, jour)
+                    .await
+                {
+                    Ok(_) => n += 1,
+                    Err(e) => refus_vus.push(format!("signature du contrat {} : {e}", pid[i])),
+                }
+            }
+            Err(e) => refus_vus.push(format!("contrat {} : {e}", pid[i])),
+        }
+    }
+    Ok((n, refus_vus))
+}
+
+/// Palier 15 : bulletins de paie de septembre à novembre, **recalculés par le moteur** (jamais copiés du fichier 51 : le
+/// moteur est la source de vérité). Chaîne réelle : référentiel national illustratif (saisi par une équipe, validé par une
+/// autre), paramètres de l'employeur (saisis par la gestionnaire, validés par la direction), rémunération et profil de
+/// cotisation de chaque contrat, puis calcul du mois par la gestionnaire et validation par la direction.
+/// Rejouable : un mois déjà calculé est ignoré. Retourne le nombre de bulletins validés et les refus rencontrés.
+pub async fn charger_paie_bulletins(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    admin: Uuid,
+) -> Result<(usize, Vec<String>), ErreurDemo> {
+    use crate::paie_referentiel::{EMP, NAT};
+    use ent_types::paie_rh::{
+        AffecterProfilBody, CalculerPaieBody, FixerRemunerationBody, SaisirParamEmployeurBody,
+        SaisirParametreBody,
+    };
+    let mut refus_vus: Vec<String> = Vec::new();
+    let Some(contrats) = jeu.tables.get("50_paie_contrats") else {
+        return Ok((0, refus_vus));
+    };
+    let comptes = jeu
+        .tables
+        .get("14_comptes")
+        .ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let (mail, sujet, mdp) = (
+        comptes.colonne("courriel"),
+        comptes.colonne("sujet_id"),
+        comptes.colonne("mot_de_passe_demo"),
+    );
+    let compte = |debut: &str| (0..mail.len()).find(|&k| mail[k].starts_with(debut));
+    let (Some(g), Some(d)) = (compte("olivier.bremond@"), compte("helene.vasseur@")) else {
+        return Err(ErreurDemo::Lecture(
+            "comptes gestionnaire ou direction".into(),
+        ));
+    };
+    let gest = ent
+        .login(mail[g], mdp[g], etab)
+        .await
+        .map_err(etape("connexion gestionnaire"))?;
+    let dir = ent
+        .login(mail[d], mdp[d], etab)
+        .await
+        .map_err(etape("connexion direction"))?;
+    let (rg, rd) = (gest.role.as_str(), dir.role.as_str());
+    let now = chrono::Utc::now();
+    let d1 = NaiveDate::from_ymd_opt(2026, 1, 1).ok_or(ErreurDemo::Manifeste)?;
+
+    // Référentiel national (appel plateforme) : déjà présent => la première saisie est refusée, on passe.
+    let mut premier = true;
+    for (code, cle, valeur) in NAT {
+        let r = ent
+            .paie_parametre_saisir(
+                &SaisirParametreBody {
+                    code: (*code).into(),
+                    cle: (*cle).into(),
+                    idcc: code.starts_with("ccn_").then(|| "3218".to_string()),
+                    valeur: *valeur,
+                    du: d1,
+                    au: None,
+                    source_texte: "Valeur illustrative du jeu de démonstration, non réglementaire"
+                        .into(),
+                    source_url: None,
+                },
+                "Équipe paie A",
+                now,
+            )
+            .await;
+        match r {
+            Ok(id) => {
+                ent.paie_parametre_valider(id, "Équipe paie B", now)
+                    .await
+                    .map_err(etape("validation du référentiel"))?;
+            }
+            Err(e) if premier => {
+                refus_vus.push(format!("référentiel national déjà chargé ou refusé : {e}"));
+                break;
+            }
+            Err(e) => return Err(etape("référentiel national")(e)),
+        }
+        premier = false;
+    }
+
+    let employeur = ent
+        .rh_employeurs_a(etab, admin, "admin")
+        .await
+        .map_err(etape("employeurs"))?
+        .first()
+        .map(|e| e.id)
+        .ok_or(ErreurDemo::Lecture("employeur de paie".into()))?;
+    for (code, cle, valeur) in EMP {
+        let r = ent
+            .rh_param_employeur_saisir_a(
+                etab,
+                gest.user_id,
+                rg,
+                &SaisirParamEmployeurBody {
+                    employeur_id: employeur,
+                    code: (*code).into(),
+                    cle: (*cle).into(),
+                    valeur: *valeur,
+                    du: d1,
+                    au: None,
+                    source_texte: "Valeur illustrative du jeu de démonstration".into(),
+                    source_url: None,
+                },
+                now,
+            )
+            .await;
+        if let Ok(id) = r {
+            ent.rh_param_employeur_valider_a(etab, dir.user_id, rd, id, now)
+                .await
+                .map_err(etape("validation des paramètres de l'employeur"))?;
+        }
+    }
+
+    // Rémunération et profil de chaque contrat.
+    let (pid, cls, cat, base, qt) = (
+        contrats.colonne("personnel_id"),
+        contrats.colonne("classification"),
+        contrats.colonne("categorie"),
+        contrats.colonne("salaire_base_temps_plein_centimes"),
+        contrats.colonne("quotite_pct"),
+    );
+    let _ = cls;
+    let ts = comptes.colonne("type_sujet");
+    let jour = ent_demo_jour();
+    let debut = NaiveDate::from_ymd_opt(2026, 9, 1).ok_or(ErreurDemo::Manifeste)?;
+    for i in 0..pid.len() {
+        let Some(c) = (0..mail.len()).find(|&k| ts[k] == "personnel" && sujet[k] == pid[i]) else {
+            continue;
+        };
+        let user = ent
+            .login(mail[c], mdp[c], etab)
+            .await
+            .map_err(etape("connexion du salarié"))?
+            .user_id;
+        let Some(agent) = ent
+            .agent_du_compte(etab, user, jour)
+            .await
+            .map_err(etape("agent"))?
+        else {
+            continue;
+        };
+        let Some(sal) = ent
+            .rh_salaries_a(etab, admin, "admin", None)
+            .await
+            .map_err(etape("salariés"))?
+            .into_iter()
+            .find(|s| s.agent_id == agent.agent_id)
+        else {
+            continue;
+        };
+        let Some(contrat) = ent
+            .rh_contrats_a(etab, admin, "admin", sal.id, jour)
+            .await
+            .map_err(etape("contrats"))?
+            .into_iter()
+            .next()
+        else {
+            continue;
+        };
+        let quotite = qt[i].parse::<i64>().unwrap_or(100);
+        let mut salaire = base[i].parse::<i64>().unwrap_or(0) * quotite / 100;
+        // Plusieurs salaires du fichier 50 sont sous le minimum conventionnel illustratif (a1 : 1 825 €, b2 : 2 100 € à
+        // temps plein) : le moteur le refuse (anomalie bloquante). On les relève au plancher, sauf l'apprentie (régime à
+        // part). Constat porté au bilan : le générateur du jeu doit produire des salaires conformes à ses propres minima.
+        if cat[i] != "Apprenti" {
+            let minimum = if cat[i] == "Cadre" { 210_000 } else { 182_500 };
+            let plancher = minimum * quotite / 100 + 5;
+            if salaire < plancher {
+                salaire = plancher;
+            }
+        }
+        if let Err(e) = ent
+            .rh_fixer_remuneration_a(
+                etab,
+                dir.user_id,
+                rd,
+                contrat.id,
+                &FixerRemunerationBody {
+                    du: debut,
+                    salaire_base_mensuel_centimes: salaire,
+                    taux_horaire_centimes: None,
+                },
+                now,
+            )
+            .await
+        {
+            refus_vus.push(format!("rémunération {} : {e}", pid[i]));
+        }
+        let (population, classification) = match cat[i] {
+            "Cadre" => ("cadre", Some("b2")),
+            "Apprenti" => ("apprenti", None),
+            _ => ("non_cadre", Some("a1")),
+        };
+        if let Err(e) = ent
+            .paie_profil_affecter_a(
+                etab,
+                gest.user_id,
+                rg,
+                contrat.id,
+                &AffecterProfilBody {
+                    du: debut,
+                    population: population.into(),
+                    classification: classification.map(str::to_string),
+                    couvert_prevoyance: true,
+                    couvert_mutuelle: population == "non_cadre",
+                },
+                now,
+            )
+            .await
+        {
+            refus_vus.push(format!("profil {} : {e}", pid[i]));
+        }
+    }
+
+    // Calcul puis validation des mois clos.
+    let mut valides = 0;
+    for mois in [9u32, 10, 11] {
+        let corps = CalculerPaieBody {
+            employeur_id: employeur,
+            annee: 2026,
+            mois,
+            variables: vec![],
+        };
+        match ent
+            .paie_calculer_a(etab, gest.user_id, rg, &corps, now)
+            .await
+        {
+            Ok(c) => match ent.paie_valider_a(etab, dir.user_id, rd, c.id, now).await {
+                Ok(v) => valides += v.bulletins.len(),
+                Err(e) => refus_vus.push(format!("validation de la paie {mois}/2026 : {e}")),
+            },
+            Err(e) => refus_vus.push(format!("calcul de la paie {mois}/2026 : {e}")),
+        }
+    }
+    Ok((valides, refus_vus))
 }

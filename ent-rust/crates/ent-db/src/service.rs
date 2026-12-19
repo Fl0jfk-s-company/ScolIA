@@ -20012,12 +20012,17 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     /// Réponse commune à une classe inconnue **et** à une classe hors de la portée de la personne : les deux
     /// cas ne se distinguent pas (aucune énumération des classes).
     fn copilote_classe_introuvable(&self, question: &str, classe: &str) -> ReponseCopilote {
-        ReponseCopilote::new(
-            "classe_introuvable",
-            question,
-            format!("Je ne trouve pas de classe « {classe} » dans votre périmètre cette année."),
-            json!({ "classe": null }),
-        )
+        // « 3e » s'écrit comme un code de classe : si aucune classe ne porte ce code, c'est un niveau. On le dit, sans
+        // rien révéler de plus (même réponse que pour une classe hors périmètre quant aux données).
+        let reponse = if copilote::ressemble_a_un_niveau(classe) {
+            format!(
+                "« {classe} » désigne un niveau, pas une classe : je réponds classe par classe (par exemple la 3A). \
+                 Les questions par niveau ne sont pas encore prises en charge."
+            )
+        } else {
+            format!("Je ne trouve pas de classe « {classe} » dans votre périmètre cette année.")
+        };
+        ReponseCopilote::new("classe_introuvable", question, reponse, json!({ "classe": null }))
     }
 }
 

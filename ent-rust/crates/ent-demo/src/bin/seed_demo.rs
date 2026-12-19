@@ -121,6 +121,16 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger::charger_compta_donnees(&ent, &jeu, etab, admin).await {
+                        Ok((f, e, b, refus)) => {
+                            println!("comptabilité (données) : {f} fournisseur(s), {e} écriture(s), {b} ligne(s) de budget");
+                            refus.iter().for_each(|r| println!("  refus : {r}"));
+                        }
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     match ent_demo::charger::charger_sante(&ent, &jeu, etab, admin).await {
                         Ok(n) => println!("santé : {n} élément(s) créé(s) (module N-1 actif)"),
                         Err(e) => {
@@ -151,6 +161,26 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                     }
                     match ent_demo::charger::charger_roles_paie(&ent, &jeu, etab, admin).await {
                         Ok(n) => println!("rôle paie et RH : {n} créé(s)"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger::charger_paie_contrats(&ent, &jeu, etab, admin).await {
+                        Ok((n, refus)) => {
+                            println!("contrats de paie : {n} signé(s)");
+                            refus.iter().for_each(|r| println!("  refus : {r}"));
+                        }
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger::charger_paie_bulletins(&ent, &jeu, etab, admin).await {
+                        Ok((n, refus)) => {
+                            println!("bulletins de paie validés : {n}");
+                            refus.iter().for_each(|r| println!("  refus : {r}"));
+                        }
                         Err(e) => {
                             eprintln!("{e}");
                             return ExitCode::from(1);

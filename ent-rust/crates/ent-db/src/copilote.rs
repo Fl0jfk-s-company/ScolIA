@@ -207,6 +207,16 @@ pub fn extraire_classe(q_normalisee: &str) -> Option<String> {
     None
 }
 
+/// `3E`, `4EME`… : un niveau écrit « 3e » ressemble à un code de classe (chiffre puis une ou deux lettres), mais ne
+/// désigne aucune classe précise. Utilisé seulement quand aucune classe ne porte ce code.
+pub fn ressemble_a_un_niveau(code: &str) -> bool {
+    let up = code.to_ascii_uppercase();
+    matches!(
+        up.as_str(),
+        "6E" | "5E" | "4E" | "3E" | "6EME" | "5EME" | "4EME" | "3EME"
+    )
+}
+
 /// Détecte `depuis N jours` (ou `sur N jours`, `N derniers jours`).
 pub fn extraire_jours(q_normalisee: &str) -> Option<u32> {
     let toks: Vec<&str> = q_normalisee
@@ -252,6 +262,14 @@ pub fn format_eur(centimes: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn niveau_ecrit_comme_une_classe() {
+        assert!(ressemble_a_un_niveau("3E"));
+        assert!(ressemble_a_un_niveau("3eme"));
+        assert!(!ressemble_a_un_niveau("3A"));
+        assert!(!ressemble_a_un_niveau("2ND"));
+    }
 
     #[test]
     fn analyser_effectif_total_et_classe() {
