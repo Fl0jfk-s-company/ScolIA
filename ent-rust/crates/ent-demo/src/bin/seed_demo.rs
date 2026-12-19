@@ -121,6 +121,26 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger::charger_compta_donnees(&ent, &jeu, etab, admin).await {
+                        Ok((f, e, b, refus)) => {
+                            println!("comptabilité (données) : {f} fournisseur(s), {e} écriture(s), {b} ligne(s) de budget");
+                            refus.iter().for_each(|r| println!("  refus : {r}"));
+                        }
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger::charger_achats_fournisseurs(&ent, &jeu, etab, admin).await {
+                        Ok((n, refus)) => {
+                            println!("factures fournisseurs déposées : {n}");
+                            refus.iter().for_each(|r| println!("  refus : {r}"));
+                        }
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     match ent_demo::charger::charger_sante(&ent, &jeu, etab, admin).await {
                         Ok(n) => println!("santé : {n} élément(s) créé(s) (module N-1 actif)"),
                         Err(e) => {
@@ -156,10 +176,56 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger::charger_paie_contrats(&ent, &jeu, etab, admin).await {
+                        Ok((n, refus)) => {
+                            println!("contrats de paie : {n} signé(s)");
+                            refus.iter().for_each(|r| println!("  refus : {r}"));
+                        }
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger::charger_paie_bulletins(&ent, &jeu, etab, admin).await {
+                        Ok((n, refus)) => {
+                            println!("bulletins de paie validés : {n}");
+                            refus.iter().for_each(|r| println!("  refus : {r}"));
+                        }
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     match ent_demo::charger::charger_familles(&ent, &jeu, etab).await {
                         Ok((f, c, l, e)) => println!(
                             "foyers {f}, comptes famille {c}, liens {l}, comptes élèves {e}"
                         ),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger_vie_scolaire::charger_discipline(&ent, &jeu, etab, admin).await {
+                        Ok(r) => {
+                            println!(
+                                "discipline : {} incident(s) ({} déjà là), {} punition(s), {} procédure(s), conseil planifié : {} ({} sièges convoqués)",
+                                r.incidents, r.deja_la, r.punitions, r.procedures, r.conseil_planifie, r.sieges
+                            );
+                            r.refus.iter().for_each(|x| println!("  refus : {x}"));
+                        }
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger_vie_scolaire::charger_infirmerie(&ent, &jeu, etab).await {
+                        Ok(r) => {
+                            println!(
+                                "infirmerie : {} passage(s) ({} déjà là), {} PAI, {} contrainte(s) publiée(s)",
+                                r.passages, r.deja_la, r.pai, r.contraintes
+                            );
+                            r.refus.iter().for_each(|x| println!("  refus : {x}"));
+                        }
                         Err(e) => {
                             eprintln!("{e}");
                             return ExitCode::from(1);

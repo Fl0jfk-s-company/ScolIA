@@ -17,3 +17,4 @@ chrono = { workspace = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 ent-auth = { path = "../ent-auth" }
 ent-types = { path = "../ent-types" }
+ent-discipline = { path = "../ent-discipline" }

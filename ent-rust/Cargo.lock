@@ -685,6 +685,7 @@ dependencies = [
  "domain-eleve",
  "ent-auth",
  "ent-db",
+ "ent-discipline",
  "ent-types",
  "serde_json",
  "thiserror 2.0.21",
