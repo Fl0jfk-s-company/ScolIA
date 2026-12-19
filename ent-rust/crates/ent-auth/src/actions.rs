@@ -361,6 +361,10 @@ pub enum Action {
     FournisseursGerer,
     /// Fournisseurs : valider ou refuser un IBAN proposé par une autre personne (R-CG23, R-CG26). AUCUN rôle par défaut.
     FournisseursIbanValider,
+    /// Régie d'avances (socle 48, CG4b) : saisir les petites dépenses et joindre le justificatif ; réservé au régisseur désigné. AUCUN rôle par défaut.
+    RegieDepenser,
+    /// Régie d'avances : créer la régie, désigner le régisseur, consentir et reconstituer l'avance, valider ou refuser les dépenses, clôturer. AUCUN rôle par défaut.
+    RegieGerer,
     // ── Socle 51, lot PBA5 : bourses et assiduité étudiante (`51_POST_BAC_APPRENTISSAGE.md` §11, §22.1). AUCUN rôle par défaut. ──
     /// Post-bac : déclarer les boursiers, demander des justificatifs d'assiduité, préparer la liste CROUS.
     PostbacCrous,
@@ -1447,6 +1451,8 @@ impl Action {
         AchatsCommander,
         FournisseursGerer,
         FournisseursIbanValider,
+        RegieDepenser,
+        RegieGerer,
         PilotageLire,
         PilotageParametrer,
         // Socle 36, lot SO1 (sans rôle par défaut).
@@ -1739,6 +1745,8 @@ impl Action {
             Self::AchatsCommander => "achats.commander",
             Self::FournisseursGerer => "fournisseurs.gerer",
             Self::FournisseursIbanValider => "fournisseurs.iban.valider",
+            Self::RegieDepenser => "regie.depenser",
+            Self::RegieGerer => "regie.gerer",
             Self::PilotageLire => "pilotage.lire",
             Self::PilotageParametrer => "pilotage.parametrer",
             Self::SuiviNiveauLire => "suivi.niveau.lire",
@@ -2190,6 +2198,8 @@ impl Action {
             Self::FacturesFournisseursGerer => "Rapprocher, débloquer et gérer les litiges des factures fournisseurs",
             Self::FacturesFournisseursValider => "Donner le bon à payer des factures fournisseurs",
             Self::AchatsReceptionner => "Achats : réceptionner",
+            Self::RegieDepenser => "Régie d'avances : saisir les petites dépenses et leur justificatif",
+            Self::RegieGerer => "Régie d'avances : désigner le régisseur, consentir l'avance, valider les dépenses, clôturer",
             Self::AchatsDemander => "Achats : demander",
             Self::AchatsValider => "Achats : valider les demandes",
             Self::AchatsCommander => "Achats : commander",
@@ -2741,6 +2751,8 @@ impl Action {
             | Self::AchatsCommander
             | Self::FournisseursGerer
             | Self::FournisseursIbanValider
+            | Self::RegieDepenser
+            | Self::RegieGerer
             | Self::PostbacCrous
             | Self::PostbacUnites
             | Self::PostbacCpge
@@ -5997,6 +6009,8 @@ mod cg_achats_droits {
         (Action::FacturesFournisseursValider, "factures_fournisseurs.valider"),
         (Action::PaiementsFournisseursPreparer, "paiements_fournisseurs.preparer"),
         (Action::PaiementsFournisseursValider, "paiements_fournisseurs.valider"),
+        (Action::RegieDepenser, "regie.depenser"),
+        (Action::RegieGerer, "regie.gerer"),
     ];
 
     #[test]
