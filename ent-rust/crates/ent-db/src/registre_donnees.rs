@@ -1630,6 +1630,11 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_personne_preference_version", "dossier_personnes", Portee::Etablissement).perso().export(),
     t("ent_personne_preference_version_plage", "dossier_personnes", Portee::Etablissement).perso().export(),
     t("ent_personne_reserve", "dossier_personnes", Portee::Etablissement).perso().export(),
+    // Socle 28, lot MS1a : tables de la plateforme (aucune donnée de la vie scolaire, jamais lues par un utilisateur
+    // d'établissement ; l'opérateur ne voit que le contrat et l'identité, D-013).
+    t("plt_etablissement_contrat", "plateforme", Portee::Technique).avec_etab(),
+    t("plt_etablissement_organisme", "plateforme", Portee::Technique).avec_etab(),
+    t("plt_operateur", "plateforme", Portee::Technique),
     t("ent_personne_version", "dossier_personnes", Portee::Etablissement).perso().export(),
     t("ent_pil_consultation", "identite_acces", Portee::Etablissement).perso(),
     t("ent_politique_securite", "identite_acces", Portee::Etablissement),

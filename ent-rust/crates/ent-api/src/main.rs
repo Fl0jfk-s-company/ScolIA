@@ -70,6 +70,17 @@ ent-api plateforme-domaine <commande>
   lister                                    tous les domaines servis et leur établissement
   creer    <slug> <nom>                     CRÉE un établissement (identifiant généré, jamais d'écrasement ;
                                             slug déjà pris refusé) — socle 28, MS0
+  preparer      <options>                   MS1a : vérifie une création SANS rien écrire, liste tous les problèmes
+  creer-complet <options>                   MS1a : crée l'établissement en UNE transaction (domaine, profil, fuseau,
+                                            contrat, santé fermée) ; aucun compte (premier administrateur : MS1b)
+      options : --slug=<id> --nom=<nom> --domaine-base=<hôte> --degres=premier,second,post_bac
+                [--uai=0761234A] [--secteur=public|prive_sous_contrat|prive_hors_contrat] [--fuseau=Europe/Paris]
+                [--contrat=pilote|essai|actif] [--offre=<code>] [--sous-traitance=absent|en_cours|signe]
+  inviter-admin <etablissement-uuid> <operateur-uuid> <email> <nom> [prenom]
+                                            MS1b : invite (ou ré-invite, l'ancien lien est annulé) le premier
+                                            administrateur ; le lien pointe vers le domaine de l'établissement ;
+                                            l'opérateur doit être actif dans plt_operateur ; refusé si un
+                                            administrateur existe déjà
   declarer <etablissement-uuid> <slug> <nom>  déclare un établissement ou change son slug/nom
   ajouter  <etablissement-uuid> <domaine>   rattache un domaine (hôtes réservés refusés,
                                             domaine d'un autre établissement refusé)
@@ -107,6 +118,39 @@ async fn plateforme_domaine(args: &[String]) -> i32 {
             .await
             .map(|i| format!("établissement {} créé : {} ({})", i.id, i.slug, i.nom))
             .map_err(|e| e.to_string()),
+        ("inviter-admin", 5 | 6) => match (etab(1), etab(2)) {
+            (Some(id), Some(operateur)) => {
+                let domaine = ent
+                    .lister_domaines_plateforme()
+                    .await
+                    .map_err(|e| e.to_string())
+                    .and_then(|l| {
+                        l.into_iter()
+                            .find(|(_, e)| *e == id)
+                            .map(|(d, _)| d)
+                            .ok_or_else(|| "aucun domaine pour cet établissement".to_string())
+                    });
+                match domaine {
+                    Err(e) => Err(e),
+                    Ok(d) => ent
+                        .inviter_premier_administrateur(
+                            id,
+                            operateur,
+                            &ent_db::mise_en_service::PremierAdministrateur {
+                                nom: args[4].clone(),
+                                prenom: args.get(5).cloned(),
+                                email: args[3].clone(),
+                            },
+                            &format!("https://{d}"),
+                        )
+                        .await
+                        .map(|_| format!("invitation envoyée au premier administrateur de {id}"))
+                        .map_err(|e| e.to_string()),
+                }
+            }
+            _ => Err("UUID d'établissement ou d'opérateur invalide".into()),
+        },
+        ("preparer" | "creer-complet", _) => cli_creation(&ent, commande, &args[1..]).await,
         ("declarer", 4) => match etab(1) {
             Some(id) => ent
                 .declarer_etablissement_plateforme(id, &args[2], &args[3])
@@ -148,6 +192,55 @@ async fn plateforme_domaine(args: &[String]) -> i32 {
         }
         Err(e) => erreur_plateforme(&e),
     }
+}
+
+/// MS1a : `preparer` / `creer-complet`. Options `--clé=valeur` ; aucune donnée personnelle n'est lue ni écrite.
+async fn cli_creation(ent: &ent_db::PgEnt, commande: &str, opts: &[String]) -> Result<String, String> {
+    use ent_db::mise_en_service::{DemandeCreation, EtatContrat, Secteur, SousTraitance};
+    let get = |cle: &str| -> Option<String> {
+        let prefixe = format!("--{cle}=");
+        opts.iter().find_map(|o| o.strip_prefix(&prefixe).map(str::to_string))
+    };
+    let requis = |cle: &str| get(cle).ok_or_else(|| format!("option --{cle} requise"));
+    let secteur = match get("secteur").as_deref() {
+        None => Secteur::Public,
+        Some(v) => Secteur::parse(v).ok_or("secteur inconnu")?,
+    };
+    let contrat = match get("contrat").as_deref() {
+        None | Some("pilote") => EtatContrat::Pilote,
+        Some("essai") => EtatContrat::Essai,
+        Some("actif") => EtatContrat::Actif,
+        Some(_) => return Err("contrat inconnu (pilote, essai, actif)".into()),
+    };
+    let sous_traitance = match get("sous-traitance").as_deref() {
+        None | Some("absent") => SousTraitance::Absent,
+        Some("en_cours") => SousTraitance::EnCours,
+        Some("signe") => SousTraitance::Signe,
+        Some(_) => return Err("sous-traitance inconnue (absent, en_cours, signe)".into()),
+    };
+    let demande = DemandeCreation {
+        slug: requis("slug")?,
+        nom: requis("nom")?,
+        uai: get("uai"),
+        secteur,
+        degres: requis("degres")?.split(',').map(|d| d.trim().to_string()).filter(|d| !d.is_empty()).collect(),
+        fuseau: get("fuseau"),
+        contrat,
+        offre_code: get("offre"),
+        debut_le: None,
+        sous_traitance,
+    };
+    let base = requis("domaine-base")?;
+    let prep = ent.preparer_creation_etablissement(&demande, &base).await.map_err(|e| e.to_string())?;
+    if !prep.prete() {
+        let liste: Vec<String> = prep.problemes.iter().map(|p| format!("  - {} : {}", p.code, p.message)).collect();
+        return Err(format!("création impossible :\n{}", liste.join("\n")));
+    }
+    if commande == "preparer" {
+        return Ok(format!("prête : le domaine servi serait {}", prep.domaine.unwrap_or_default()));
+    }
+    let info = ent.creer_etablissement_complet(&demande, &base).await.map_err(|e| e.to_string())?;
+    Ok(format!("établissement {} créé : {} ({}) — domaine {}", info.id, info.slug, info.nom, prep.domaine.unwrap_or_default()))
 }
 
 fn erreur_plateforme(msg: &str) -> i32 {

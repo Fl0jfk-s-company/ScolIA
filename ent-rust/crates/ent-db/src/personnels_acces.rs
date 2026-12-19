@@ -155,7 +155,7 @@ fn masquer_email(e: &str) -> String {
 // ---------------------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, sqlx::FromRow)]
-struct LigneInvitation {
+pub(crate) struct LigneInvitation {
     id: Uuid,
     agent_id: Uuid,
     canal: String,
@@ -289,7 +289,7 @@ impl PgEnt {
     /// Émet une invitation dans la transaction : annule l'éventuelle invitation en attente de
     /// l'agent (relancer = annuler + émettre), écrit l'empreinte, journalise, publie.
     #[allow(clippy::too_many_arguments)]
-    async fn emettre_invitation_tx(
+    pub(crate) async fn emettre_invitation_tx(
         &self,
         tx: &mut PgConnection,
         etab: Uuid,
@@ -493,7 +493,7 @@ impl PgEnt {
 
     /// Après validation de la transaction : envoie le lien (e-mail) ou le rend (QR). Un envoi qui
     /// échoue annule l'invitation (le jeton n'a jamais quitté le serveur).
-    async fn livrer_invitation(
+    pub(crate) async fn livrer_invitation(
         &self,
         etab: Uuid,
         actor: Uuid,
