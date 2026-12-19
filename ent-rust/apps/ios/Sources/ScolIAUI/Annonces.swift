@@ -12,15 +12,15 @@ struct EcranAnnonces: View {
     var body: some View {
         List {
             Chargeur(modele: modele, cle: "annonces-\(version)", charger: {
-                Lecture(valeur: Annonces.ordonner(try await modele.client!.filAnnonces()), horsLigne: false, horodatage: Date())
+                Lecture(valeur: ScolIACore.Annonces.ordonner(try await modele.client!.filAnnonces()), horsLigne: false, horodatage: Date())
             }) { l, _ in
                 if let p = l.first(where: { $0.id == ouverte }) {
                     DetailAnnonce(modele: modele, publication: p) { ouverte = nil; version += 1 }
                 } else {
-                    Section { Text(Annonces.resume(l)) }
+                    Section { Text(ScolIACore.Annonces.resume(l)) }
                     Section {
                         ForEach(l) { p in
-                            Button { ouverte = p.id } label: { Ligne(titre: p.titre ?? "", detail: Annonces.detail(p)) }
+                            Button { ouverte = p.id } label: { Ligne(titre: p.titre ?? "", detail: ScolIACore.Annonces.detail(p)) }
                                 .buttonStyle(.plain)
                         }
                     }
@@ -41,8 +41,8 @@ private struct DetailAnnonce: View {
         Group {
             Section { Button("Retour aux informations", action: retour) }
             Section(publication.titre ?? "") {
-                Text(Annonces.detail(publication, avecEtat: false)).foregroundStyle(.secondary)
-                Text(Annonces.texte(publication))
+                Text(ScolIACore.Annonces.detail(publication, avecEtat: false)).foregroundStyle(.secondary)
+                Text(ScolIACore.Annonces.texte(publication))
             }
         }
         .task { await accuser() }

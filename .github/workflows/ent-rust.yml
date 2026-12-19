@@ -1208,6 +1208,110 @@ jobs:
           swift test 2>&1 | tee "$RUNNER_TEMP/swift-test.log"
           grep -E "Executed [0-9]+ tests" "$RUNNER_TEMP/swift-test.log" | tail -n 1 >> "$GITHUB_STEP_SUMMARY" || true
 
+  # ---------------------------------------------------------------------------------------------
+  # Captures d'écran des applis mobiles (écrans principaux, fixtures dorées du contrat mobile), publiées en
+  # artefact pour être relues à l'œil : aucun écran mobile n'avait été vu sur un appareil. NON BLOQUANTES et hors de
+  # la synthèse (`needs` de veille-pilote) tant qu'elles n'ont pas fait leurs preuves : `continue-on-error`, et le
+  # build requis (mobile-android, mobile-ios-coeur) ne les compile pas (drapeau Gradle / variable SwiftPM).
+  # Pas sur merge_group : elles ne doivent jamais allonger la file de versement.
+  # ---------------------------------------------------------------------------------------------
+  mobile-android-captures:
+    name: Captures Android (Compose, Robolectric, artefact PNG)
+    needs: portee
+    if: needs.portee.outputs.mobile == 'true' && github.event_name != 'merge_group'
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ent-rust/apps/android
+    env:
+      GRADLE_RESEAU: -Dorg.gradle.internal.repository.max.retries=6 -Dorg.gradle.internal.repository.initial.backoff=2000
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          # Lecture seule : le cache est écrit par le job mobile-android (mêmes dépendances, hors Roborazzi).
+          cache-read-only: true
+      - name: SDK Android (API 36)
+        run: |
+          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+      - name: Captures des écrans (Roborazzi, -Pscolia.captures=true)
+        run: |
+          # shellcheck disable=SC2086
+          ./gradlew --no-daemon --stacktrace $GRADLE_RESEAU -Pscolia.captures=true :app:testDebugUnitTest --tests 'fr.scolia.mobile.app.apercus.*'
+      - name: Compte des captures
+        if: always()
+        run: |
+          d=app/build/captures-ecrans
+          n=$(find "$d" -name '*.png' 2>/dev/null | wc -l)
+          echo "Captures Android : $n PNG (artefact « captures-android »)" | tee -a "$GITHUB_STEP_SUMMARY"
+          for f in "$d"/*__routes_sans_fixture.txt; do
+            [ -s "$f" ] && { echo "Routes sans fixture ($(basename "$f")) :"; sed 's/^/  /' "$f"; } >> "$GITHUB_STEP_SUMMARY"
+          done || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: captures-android
+          path: |
+            ent-rust/apps/android/app/build/captures-ecrans/
+            ent-rust/apps/android/app/build/reports/tests/
+          if-no-files-found: warn
+          retention-days: 14
+
+  mobile-ios-captures:
+    name: Captures iOS (SwiftUI, simulateur, artefact PNG)
+    needs: portee
+    if: needs.portee.outputs.mobile == 'true' && github.event_name != 'merge_group'
+    continue-on-error: true
+    runs-on: macos-15
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ent-rust/apps/ios
+    env:
+      SCOLIA_CAPTURES: "1"
+      SCOLIA_CAPTURES_SORTIE: ${{ github.workspace }}/captures-ios
+    steps:
+      - uses: actions/checkout@v7
+      - name: Simulateur iPhone disponible
+        id: simulateur
+        run: |
+          # Identifiant (UDID) du premier iPhone de l'iOS le plus récent de l'image : les noms varient avec Xcode.
+          udid=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k in sorted((k for k in d if 'iOS' in k), reverse=True) for x in d[k] if x['name'].startswith('iPhone')))") \
+            || { echo "::error::aucun simulateur iPhone"; exit 1; }
+          echo "Simulateur : $udid"
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - name: Captures des écrans (xcodebuild test, ScolIAUITests)
+        run: |
+          set -o pipefail
+          mkdir -p "$SCOLIA_CAPTURES_SORTIE"
+          xcodebuild test -scheme ScolIA-Package -destination "platform=iOS Simulator,id=${{ steps.simulateur.outputs.udid }}" \
+            -only-testing:ScolIAUITests -resultBundlePath "$RUNNER_TEMP/captures.xcresult" > "$RUNNER_TEMP/xcodebuild.log" 2>&1 \
+            || { grep -nE "error:|Testing failed|Test Case .* failed|Invalid |Cannot |Missing " "$RUNNER_TEMP/xcodebuild.log" | head -60; tail -n 25 "$RUNNER_TEMP/xcodebuild.log"; exit 1; }
+        # Succès : résumé des tests.
+      - name: Compte des captures
+        if: always()
+        run: |
+          n=$(find "$SCOLIA_CAPTURES_SORTIE" -name '*.png' 2>/dev/null | wc -l | tr -d ' ')
+          echo "Captures iOS : $n PNG (artefact « captures-ios »)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: captures-ios
+          path: |
+            ${{ github.workspace }}/captures-ios/
+            ${{ runner.temp }}/captures.xcresult
+            ${{ runner.temp }}/xcodebuild.log
+          if-no-files-found: warn
+          retention-days: 14
+
   # Règle 35 (PILOTAGE.md) : à la fin d'un run sur ENT (push), écrire le résultat sur la pull request
   # de veille n° 93 (jamais fusionnée), à laquelle la session pilote est abonnée : elle se réveille
   # sans ronde à l'aveugle. Jeton automatique du run, aucun secret ; seul droit : commenter.
