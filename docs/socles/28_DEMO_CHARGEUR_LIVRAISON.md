@@ -55,3 +55,19 @@ Groupes de spécialités (08b, 13), grille horaire, emploi du temps publié (06)
 ## Palier 12 : rôle paie et RH
 
 `charger_roles_paie` : rôle « Paie et RH (démo) » (16 droits RH et paie, aucun profil ne les a par défaut, D-017) attribué à la gestionnaire RH et paie, à la cheffe d'établissement et à l'admin. Rejouable. Pas de rôle RGPD dédié : la déléguée à la protection des données a déjà son rôle « DPO (démo) » (palier 8a). Les données de paie (fichiers 50 à 52) et la vie scolaire (notes, absences, discipline, messagerie, facturation) restent à charger.
+
+## Parcours de démo rejoués dans la CI (2026-12-19)
+
+**Objectif** : une régression de démo casse la CI au lieu d'être découverte à la répétition. `crates/ent-demo/tests/parcours_demo.rs` charge le jeu avec le binaire `seed_demo` (donc avec **tous** ses paliers, y compris ceux versés plus tard) dans une base PostgreSQL jetable (`parcours_demo_test_<hasard>`, créée et supprimée par le test sur le serveur local de `ENT_DATABASE_URL`), démarre le routeur réel d'`ent-api` en process, connecte 15 comptes de rôle (direction, CPE, professeur principal de 3B, professeur principal de 6A, secrétariat, familles de Tom, Delacroix et Marchetti, élève de Tom, comptable, gestionnaire de paie, infirmière, CDI, administrateur, DPO) par `POST /auth/login`, puis ouvre leurs écrans clés (`GET`). Trois niveaux d'attente, un par ligne de `scenarios()` :
+
+| Attente | Sens |
+|---|---|
+| `Plein` | 200 et au moins une donnée (le palier du chargeur est versé) ; un `.verifie(..)` contrôle la donnée plantée (effectifs = jeu, Tom en 3B, Alix 6A + Noé 4C, fratrie Marchetti à 3 enfants, entité « OGEC Sainte-Aurore », rôles Comptable/Santé/DPO/EDT/Paie, module santé N-1…) |
+| `Accessible` | 200 sans erreur d'accès ni 5xx, vide toléré : le palier n'est pas encore versé (assiduité, discipline, facturation, passages de santé, CDI, communication) |
+| `Refuse` | 401, 403, 404 ou 409 `motif_requis` : les pièges voulus (un élève ne voit jamais la santé ni un autre élève, un professeur d'une autre classe n'ouvre pas Tom, la famille n'a ni liste d'élèves ni comptabilité, le secrétariat ne voit ni santé ni compta…). Un 200 est une fuite de droits |
+
+**Quand un palier du chargeur est versé** : passer ses écrans de `Accessible` à `Plein` et ajouter un `.verifie(..)` sur la donnée plantée (par exemple 14 absences non justifiées de Tom, 2 rejets SEPA, 3 incidents de Maxime Roussel). Le test énumère **tous** les écarts avant d'échouer.
+
+**Jeu** : par défaut `tests/donnees_parcours` (jeu réduit : tout le personnel, les classes, l'EDT et les groupes, mais 67 élèves seulement : les 15 personas et 2 par classe ; 269 comptes), produit par `scripts/extraire_jeu_ci.py <demo/donnees> <sortie>` (à relancer quand le jeu complet change ; contrôlé par `seed_demo --verifier`). `ENT_DEMO_DONNEES=<dossier>` rejoue la même suite sur le jeu complet (632 élèves, environ 4 min de chargement). Durée mesurée en local, build de développement, 4 cœurs : environ 95 s dont 65 s de chargement (hachage Argon2id des 269 comptes). Le test est un test `nextest` ordinaire : il tourne dans les tranches `tests-labo` de `ent-rust.yml`, sans job ni service de plus, et ne touche pas la base partagée des autres tests.
+
+**Limites connues** : aucun écran daté n'est exigé « plein » (EDT de la semaine, appels du jour) car les séances générées dépendent du jour d'exécution et des vacances ; `/eleves/liste` et `/personnels/annuaire` sont paginés à 50 ; la connexion web à double facteur (TOTP) n'est pas rejouée (c'est la connexion API par mot de passe) ; les écrans web (Leptos, rendu navigateur) ne sont pas couverts.

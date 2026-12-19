@@ -1,0 +1,65 @@
+id;nom;adresse;code_postal;commune;situation;telephone
+b01fa8eb-325d-557e-bb46-dada219278ce;Delacroix-Benali;18 chemin des Vignes;99000;Aurenceville;separes;01 99 00 47 89
+2a09aae5-803b-54e6-9c0b-38a56138d576;Robert;62 rue Pasteur;99000;Aurenceville;ensemble;01 99 00 47 28
+211c7418-bf41-5076-b6d1-4a624815c11c;Paris;97 impasse des Lilas;99000;Aurenceville;ensemble;01 99 00 36 18
+b5645020-4153-53db-a401-522bf86e870f;Moreau;89 rue Pasteur;99000;Aurenceville;ensemble;01 99 00 02 11
+ab88c954-de8c-5c35-8449-99fe89a32439;Brunet;50 rue de la Paix;99000;Aurenceville;ensemble;01 99 00 12 02
+8152aabb-d1aa-5a21-abd8-84099e0d4655;Richard;73 avenue de la Gare;99000;Aurenceville;separes;01 99 00 10 21
+7d702983-ffb8-513d-b767-9af0e8a50a74;Lucas;7 rue du Moulin;99000;Aurenceville;ensemble;01 99 00 76 03
+3332f037-612d-5106-83c9-5dba9dbbcff8;Le;61 rue des Tilleuls;99000;Aurenceville;ensemble;01 99 00 37 58
+06e61098-e7c8-58ab-a1e2-fa657e95ee6b;Guillot;9 impasse des Lilas;99000;Aurenceville;ensemble;01 99 00 95 45
+0ce29bee-5c04-5f9b-bffc-9e1d48233c01;Dufour;66 place de l'Église;99000;Aurenceville;ensemble;01 99 00 64 78
+c344aa13-3085-53ec-a2b4-37b076f95287;Benali;72 rue Victor Hugo;99000;Aurenceville;separes;01 99 00 14 60
+65b602e8-8415-5db1-abd6-4a188a3f4516;Philippe;29 place de l'Église;99000;Aurenceville;separes;01 99 00 94 67
+1befa727-5fbe-5890-bd9a-bb38235a23d1;Colin;81 rue des Tilleuls;99000;Aurenceville;ensemble;01 99 00 87 06
+b960f849-fa62-5690-b888-09293848ee20;Thomas;64 rue du Stade;99000;Aurenceville;ensemble;01 99 00 38 13
+868fa694-c9bd-5a31-9e9d-d91bd3ebc626;Lucas;78 boulevard des Écoles;99000;Aurenceville;ensemble;01 99 00 40 68
+6b06b772-477f-58cd-9eb2-c1a38db95fe2;Marchetti;85 rue Pasteur;99000;Aurenceville;ensemble;01 99 00 15 60
+7a125e56-fcd1-58c2-b3fa-92c029fade0b;Roy;87 rue Pasteur;99000;Aurenceville;ensemble;01 99 00 32 72
+a3fee70c-2754-59d7-baf0-482ce3f97695;Lemaire;65 rue de la Paix;99000;Aurenceville;ensemble;01 99 00 05 47
+c9d8d574-9ac5-5728-a8fd-cdbd3459faeb;Michel;16 avenue de la Gare;99000;Aurenceville;ensemble;01 99 00 37 27
+968e240a-b6e0-590c-8c29-4eac0357f6d4;Picard;78 avenue de la Gare;99000;Aurenceville;ensemble;01 99 00 22 74
+d71012ed-7caa-5fb7-baa2-6a43362c0537;Julien;57 rue Pasteur;99000;Aurenceville;ensemble;01 99 00 76 10
+7cef4712-0327-55d9-ada7-25b388d57caa;Jean;4 rue du Moulin;99000;Aurenceville;ensemble;01 99 00 47 64
+40aa6425-c712-5a3e-8fc4-5a288ce02acf;Bellamy;23 rue Pasteur;99000;Aurenceville;ensemble;01 99 00 22 76
+9a586fcb-3b50-5999-86f2-c227bcbe3ef9;Simon;60 impasse des Lilas;99000;Aurenceville;ensemble;01 99 00 80 28
+0af4d344-0c40-513b-ab80-7e0b86c73a26;Jean;12 chemin des Vignes;99000;Aurenceville;ensemble;01 99 00 90 84
+389276fd-03bd-5962-86a5-193f93bac9b7;Leroy;58 rue de la Paix;99000;Aurenceville;ensemble;01 99 00 98 62
+3f9f783b-4084-58ae-bd22-e67bbe043488;Paris;7 rue du Stade;99000;Aurenceville;separes;01 99 00 81 17
+df85aa06-1d3b-5074-a6c4-6ef73a5df977;Fabre;20 avenue de la Gare;99000;Aurenceville;ensemble;01 99 00 47 11
+bdb262d3-d5e4-5043-8b1c-3cb1b43cbfaf;Kowalski;53 rue du Moulin;99000;Aurenceville;ensemble;01 99 00 25 77
+199d8267-c347-5d30-999f-4d1da0fa91e7;Richard;41 place de l'Église;99000;Aurenceville;ensemble;01 99 00 97 90
+dff2da1d-e855-54c1-85f2-5eaa8e18b20e;Lopez;66 rue du Moulin;99000;Aurenceville;ensemble;01 99 00 05 12
+1fef13db-ebca-5b38-8f02-b18a72a9cac0;Tran;75 boulevard des Écoles;99000;Aurenceville;ensemble;01 99 00 33 67
+523de2a3-b478-58e6-ac19-4256a614474a;Lemaire;91 chemin des Vignes;99000;Aurenceville;separes;01 99 00 92 35
+ebbfb3e0-df5d-5f5b-832f-bded2dae9d81;Rossi;21 rue Victor Hugo;99000;Aurenceville;ensemble;01 99 00 08 86
+d42980a9-5791-50c9-b164-3e05ae97426e;Garnier;45 rue Victor Hugo;99000;Aurenceville;ensemble;01 99 00 42 95
+86da3ccb-d983-52b4-b914-1906ba4f2217;Mercier;32 boulevard des Écoles;99000;Aurenceville;ensemble;01 99 00 36 89
+f8058b87-889e-5c28-b0dc-ce1a58f636b2;Diallo;3 rue Victor Hugo;99000;Aurenceville;ensemble;01 99 00 41 62
+bbaa4981-e104-5da2-8bdc-51218be5b53e;Fournier;26 rue Victor Hugo;99000;Aurenceville;ensemble;01 99 00 70 72
+f14935eb-a859-531f-bc88-310b1103a764;Chauvin;77 allée des Marronniers;99000;Aurenceville;ensemble;01 99 00 90 88
+0b2a8396-f8e0-5029-ba57-3fa3fd536b40;Dumas;68 rue Victor Hugo;99000;Aurenceville;ensemble;01 99 00 64 97
+29f3ad93-fdba-5210-9f7a-06bb6597a6ac;Rey;23 rue Victor Hugo;99000;Aurenceville;separes;01 99 00 62 72
+df5155d4-37e3-5e34-98fe-fc01847523a2;Vasseur;54 rue de la Paix;99000;Aurenceville;ensemble;01 99 00 02 90
+1c51327b-7627-5212-ae15-3b515eba0c9f;Haddad;26 rue Victor Hugo;99000;Aurenceville;ensemble;01 99 00 52 19
+d7675031-f143-5336-993b-2f97c50f1427;Costa;76 rue Pasteur;99000;Aurenceville;ensemble;01 99 00 15 97
+f74e9dac-fef9-5afd-8e1d-93f8b16123f9;Guérin;18 rue des Tilleuls;99000;Aurenceville;ensemble;01 99 00 46 67
+638f2944-787f-5a61-9ef3-448d752a734e;Dubois;14 rue des Tilleuls;99000;Aurenceville;ensemble;01 99 00 57 31
+e1bcd6b9-e38a-5c07-a14c-6f9732efdd04;Joly;64 allée des Marronniers;99000;Aurenceville;ensemble;01 99 00 99 15
+3b357e91-4a9d-5b79-86ac-ed384fe7058f;Roger;3 boulevard des Écoles;99000;Aurenceville;ensemble;01 99 00 06 23
+09640cb3-3ceb-560f-93bf-09079727043e;Rolland;69 impasse des Lilas;99000;Aurenceville;ensemble;01 99 00 41 66
+593d7d07-906f-5281-8a9c-62ab96dff844;Rousseau;30 allée des Marronniers;99000;Aurenceville;ensemble;01 99 00 17 52
+3fff693a-9ad1-5450-9aca-48b83ec2573a;Brun;41 rue Victor Hugo;99000;Aurenceville;ensemble;01 99 00 67 12
+f6bed2de-7a16-5d20-bb96-09d2270899ab;Kowalski;82 rue de la Paix;99000;Aurenceville;ensemble;01 99 00 95 60
+ebace1a7-977a-5d95-a33f-da5b8a493db6;Roussel;8 impasse des Lilas;99000;Aurenceville;separes;01 99 00 59 30
+0012df35-651f-5c78-bbbf-65f303fd63dc;Moreau;95 rue de la Paix;99000;Aurenceville;ensemble;01 99 00 54 83
+df8ee6f8-3f1d-5283-8624-5f681a20867c;Bernard;55 rue Victor Hugo;99000;Aurenceville;ensemble;01 99 00 46 18
+d39ca838-4a31-5370-98e9-e25b4786fd86;Haddad;79 rue des Tilleuls;99000;Aurenceville;ensemble;01 99 00 31 91
+6ed14b93-325c-55f4-bb72-ce1b807a69a0;Pereira;69 rue Victor Hugo;99000;Aurenceville;separes;01 99 00 67 02
+2c55d3ce-5298-5541-b729-1f7178d84482;Perrin;69 rue de la Paix;99000;Aurenceville;ensemble;01 99 00 25 18
+652418ab-6f61-5a0d-8251-f52250b69691;Legrand;91 rue Pasteur;99000;Aurenceville;ensemble;01 99 00 98 29
+ad69c07f-1ffa-52f1-a135-1820b1b9bc9b;Lemaire;19 rue des Tilleuls;99000;Aurenceville;ensemble;01 99 00 08 24
+ccb36e03-9948-579c-b543-d984b4103408;Fabre;98 rue de la Paix;99000;Aurenceville;ensemble;01 99 00 69 14
+1dcbcec0-820b-54bd-9322-cb33fa75ea35;Vidal;56 rue de la Paix;99000;Aurenceville;separes;01 99 00 52 11
+ed548e27-aed1-561d-b757-3d6e6ce319f9;Meunier;68 rue du Stade;99000;Aurenceville;ensemble;01 99 00 94 49
+53fb7789-6836-593f-a452-9c84be19bab3;Haddad;48 rue du Stade;99000;Aurenceville;ensemble;01 99 00 31 00
