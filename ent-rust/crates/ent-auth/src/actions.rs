@@ -1077,7 +1077,24 @@ macro_rules! catalogue_actions {
 }
 
 impl Action {
-    pub const TOUTES: [Action; 11] = [
+    // Le nombre d'actions est calculé à partir de la liste : plus aucun compteur écrit à la main.
+    catalogue_actions! {
+        NotesLire,
+        NotesSaisir,
+        CompetencesEvaluer,
+        AbsencesLire,
+        AbsencesJustifier,
+        DossierLire,
+        JournalLire,
+        MessagerieEleve,
+        SuiviEleve,
+        AbsencesDeclarer,
+        AppelVerifier,
+        PunitionsDonner,
+        DisciplineGerer,
+        AssiduiteSignaler,
+        RolesGerer,
+        SecuritePolitique,
         // R2 : domaines sensibles
         SanteLire,
         SanteSaisir,
@@ -1423,17 +1440,9 @@ impl Action {
         BudgetLire,
         BudgetPreparer,
         BudgetVoter,
-        Action::ComptabiliteLire,
-        Action::ComptabiliteSaisir,
-        Action::ComptabiliteValider,
-        Action::ComptabiliteParametrer,
-        Action::ComptabiliteExporter,
-        Action::BudgetLire,
-        Action::BudgetPreparer,
-        Action::BudgetVoter,
-        Action::TresorerieLire,
-        Action::TresorerieGerer,
-        Action::TresorerieSigner,
+        TresorerieLire,
+        TresorerieGerer,
+        TresorerieSigner,
         // Socle 51, lot PBA6 (sans rôle par défaut).
         ApprentissageCalendrier,
         PaiementsFournisseursPreparer,
