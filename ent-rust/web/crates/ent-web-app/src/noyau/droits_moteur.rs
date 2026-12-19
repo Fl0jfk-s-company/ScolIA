@@ -245,6 +245,16 @@ impl DroitsMoteur {
         self.a("sante.mouvements.lire")
     }
 
+    /// Lire le registre des mouvements de l'infirmerie (`sante.registre.lire`, cercle de soins).
+    pub fn peut_lire_registre_sante(&self) -> bool {
+        self.a("sante.registre.lire")
+    }
+
+    /// Déclarer ou rouvrir une fermeture de l'infirmerie (cercle de soins ou direction).
+    pub fn peut_fermer_infirmerie(&self) -> bool {
+        self.a("sante.registre.saisir") || self.a("sante.cercle.gerer")
+    }
+
     /// Infirmerie : saisir passages, PAI, contraintes publiées, protocoles.
     pub fn peut_saisir_sante(&self) -> bool {
         self.a("sante.saisir")
