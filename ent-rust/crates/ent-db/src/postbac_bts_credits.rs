@@ -595,7 +595,7 @@ impl PgEnt {
 
     /// Droit de lire les attestations d'un étudiant : `postbac.credits`, l'étudiant lui-même, ou, **s'il est mineur à `jour`**, un
     /// responsable légal lié (R-PBA4 : les parents d'un majeur ne voient rien).
-    async fn bts_lecture_autorisee(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid, jour: NaiveDate) -> Result<bool, EntDbError> {
+    pub(crate) async fn bts_lecture_autorisee(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid, jour: NaiveDate) -> Result<bool, EntDbError> {
         if self.a_action_etablissement(etab, acteur, role, Action::PostbacCredits).await? {
             return Ok(true);
         }

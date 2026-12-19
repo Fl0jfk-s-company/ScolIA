@@ -524,6 +524,7 @@ pub mod postbac_pba2;
 pub mod postbac_pba4;
 pub mod postbac_bts;
 pub mod postbac_bts_credits;
+pub mod postbac_releve;
 pub mod postbac_ref;
 /// Socle 36, lot SO1 : niveaux d'activation, cercles, cellule protection, empêchements, journal des accès.
 pub mod suivi_so1;
