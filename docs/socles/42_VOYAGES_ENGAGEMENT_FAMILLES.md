@@ -63,12 +63,22 @@ Relecture du document d'écarts du 2026-12-19 contre ENT. Plusieurs écarts clas
 | Bon cuisine | Socle restauration de sortie (`voyages_restauration_repo.rs` : repas, avis, avenants) |
 | Invitation par lien personnel, page publique | **Écarté** (décision de Florian, 2026-12-19 : tout dans l'espace famille) |
 
-**Écarts restants, non codés dans ce lot** (à ouvrir comme lots) :
-1. `inscription_limite` est enregistrée mais **jamais appliquée** : ni clôture automatique, ni clôture anticipée, ni alerte
-   « signatures encore bloquantes à la date limite » (nouveau code de rappel : migration de `ent_sortie_rappel`).
-2. Liste officielle en PDF (nouveau type de `ent_sortie_document` : migration).
-3. « Tout marquer comme lu » sur les messages de séjour.
-4. Mobile de l'encadrant et de la famille (opposition, avis) : à la suite de la 683.
+## Lot VE-A4 : clôture des inscriptions, liste officielle, messages de séjour lus (migration 748)
 
-Suite : lot VE-B (clôture, liste officielle, bon cuisine, export comptabilité, désistement, purge,
-fonction d'urgence).
+- **Clôture** : les inscriptions sont closes quand `inscription_limite` est dépassée (jour de l'établissement) ou que l'organisateur
+  les **clôture par anticipation** (`POST /voyages/{id}/inscriptions/cloture`, réouverture `…/reouverture`, état `GET …/inscriptions` ;
+  droit de gérer les participants ; sortie facultative). Close, une famille ne peut plus **accepter** depuis son espace (le refus et
+  l'opposition restent possibles) ; le guichet papier du secrétariat et le désistement restent ouverts. Une clôture anticipée ne se
+  rouvre pas si la date limite est dépassée : il faut d'abord la modifier. L'aperçu d'engagement dit si c'est clos.
+- **Alerte** : le passage quotidien des rappels (`signatures_en_attente`) prévient le porteur **une fois** si, inscriptions closes,
+  des autorisations manquent encore pour des élèves inscrits.
+- **Liste officielle** (`POST /voyages/{id}/liste-officielle/pdf`) : élèves qui partent (nom, prénom, classe) et accompagnateurs, PDF
+  rendu par le serveur, journalisé, même droit que l'export tableur ; type de document `liste_officielle`.
+- **Tout marquer comme lu** (`POST /voyages-messages/lus`, bouton dans « Sorties à signer ») : les seuls messages de séjour (`kind`
+  `voyages…`) de la personne connectée.
+- Migration 748 : colonnes de clôture, code de rappel, type de document ; garde de rejeu ajoutée dans `migrate.rs` (648).
+- Limite connue : la clôture est refusée si la sortie n'est pas facultative ; le mobile (PR 723) n'affiche pas encore l'état.
+
+## Écarts restants avec `main`
+1. Mobile : état de clôture et « tout marquer comme lu » côté appli (PR 723 pour l'engagement).
+2. Aucun autre écart du document du 2026-12-19 n'est ouvert, hors ceux écartés par décision (lien personnel, page publique).

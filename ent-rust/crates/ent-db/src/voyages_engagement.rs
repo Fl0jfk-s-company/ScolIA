@@ -81,6 +81,8 @@ pub struct ApercuEngagement {
     pub sans_compte: i64,
     /// Participants sans aucun titulaire de l'autorité parentale : à régler avant l'ouverture.
     pub sans_titulaire: i64,
+    /// Inscriptions closes (date limite dépassée ou clôture anticipée) : plus d'acceptation depuis l'espace famille.
+    pub inscriptions_closes: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -208,6 +210,10 @@ impl PgEnt {
             }
             if !v.signable {
                 return Err(refus(RefusMetier::Conflit, "Les signatures ne sont pas ouvertes pour cette sortie."));
+            }
+            // Inscriptions closes : le refus reste possible, l'acceptation non (le guichet du secrétariat reste ouvert).
+            if decision == "accepte" && crate::voyages_cloture::etat_inscriptions(&mut t, a.etablissement_id, sortie).await?.closes {
+                return Err(refus(RefusMetier::Conflit, "Les inscriptions sont closes : adressez-vous au secrétariat."));
             }
             let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(a.etablissement_id).fetch_one(&mut *t).await.map_err(db)?;
             let sha = empreinte_vue(&v.titre, v.debut, v.fin, v.point_rendez_vous.as_deref(), &v.enfant_prenom);
@@ -397,7 +403,7 @@ pub(crate) async fn engagement_de(conn: &mut PgConnection, a: &Acteur<'_>, sorti
     rows.into_iter().next().map(vue_famille).ok_or_else(introuvable)
 }
 
-fn garde_gestion(acces: &crate::voyages_repo::Acces) -> Result<(), EntDbError> {
+pub(crate) fn garde_gestion(acces: &crate::voyages_repo::Acces) -> Result<(), EntDbError> {
     if acces.gere(Action::VoyagesParticipants) {
         Ok(())
     } else if acces.detail() {
@@ -467,7 +473,8 @@ async fn apercu_de(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<
     .fetch_one(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(ApercuEngagement { participants, a_emettre, deja_actives, sans_compte, sans_titulaire })
+    let inscriptions_closes = crate::voyages_cloture::etat_inscriptions(&mut *conn, etab, sortie).await?.closes;
+    Ok(ApercuEngagement { participants, a_emettre, deja_actives, sans_compte, sans_titulaire, inscriptions_closes })
 }
 
 #[cfg(test)]

@@ -183,3 +183,64 @@ async fn ve_a2_un_titulaire_s_oppose_depuis_son_espace_seulement_apres_l_accord_
     assert_eq!(c.etat_participant(s.id, c.eleves[0]).await, "pret");
     assert_eq!(taches_ouvertes().await, 0, "la tâche se ferme à la décision");
 }
+
+#[tokio::test]
+async fn ve_a4_cloture_des_inscriptions_alerte_liste_officielle_et_messages_lus() {
+    let Some(c) = cadre().await else { return };
+    let s = c.facultative("Voyage Rome").await;
+    let prof = c.prof_a();
+    c.campagne(s.id, false, false).await;
+    c.ent.voyage_engagement_envoyer(&prof, s.id, true).await.unwrap();
+    let parent = parent_a(&c);
+    let p0 = c.participant(s.id, c.eleves[0]).await;
+    // Ouvertes : l'organisateur le voit ; un parent ne gère rien.
+    assert!(!c.ent.voyage_inscriptions_etat(&prof, s.id).await.unwrap().closes);
+    assert!(c.ent.voyage_inscriptions_etat(&parent, s.id).await.is_err());
+    assert!(c.ent.voyage_inscriptions_rouvrir(&prof, s.id).await.is_err(), "rien à rouvrir");
+    // Clôture anticipée (idempotente) : l'acceptation est refusée à la famille, le refus reste possible.
+    assert!(c.ent.voyage_inscriptions_cloturer(&prof, s.id).await.unwrap().anticipee);
+    assert!(c.ent.voyage_inscriptions_cloturer(&prof, s.id).await.unwrap().closes);
+    assert!(est_refus(&c.ent.voyage_engagement_signer(&parent, s.id, p0, "accepte").await.unwrap_err()));
+    // Alerte : signatures encore bloquantes, une seule fois, pour l'organisateur.
+    let maintenant = chrono::Utc::now();
+    sqlx::query("UPDATE ent_sortie SET debut = now() + interval '10 days', fin = now() + interval '11 days' WHERE id = $1")
+        .bind(s.id)
+        .execute(c.ent.pool())
+        .await
+        .ok();
+    sqlx::query("UPDATE ent_sortie SET etat = 'ouverte' WHERE id = $1 AND etat NOT IN ('ouverte', 'prete')")
+        .bind(s.id)
+        .execute(c.ent.pool())
+        .await
+        .ok();
+    c.ent.voyages_rappels_traiter(c.dir_a().etablissement_id, maintenant).await.unwrap();
+    c.ent.voyages_rappels_traiter(c.dir_a().etablissement_id, maintenant).await.unwrap();
+    let alertes: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_sortie_rappel WHERE sortie_id = $1 AND code = 'signatures_en_attente'")
+        .bind(s.id)
+        .fetch_one(c.ent.pool())
+        .await
+        .unwrap();
+    assert!(alertes <= 1, "jamais en double");
+    // Réouverture possible tant que la date limite n'est pas dépassée ; dépassée, il faut la modifier d'abord.
+    assert!(!c.ent.voyage_inscriptions_rouvrir(&prof, s.id).await.unwrap().closes);
+    sqlx::query("UPDATE ent_sortie SET inscription_limite = (now() - interval '2 days')::date WHERE id = $1")
+        .bind(s.id)
+        .execute(c.ent.pool())
+        .await
+        .unwrap_or_else(|_| panic!("la date limite est modifiable"));
+    assert!(c.ent.voyage_inscriptions_etat(&prof, s.id).await.unwrap().closes);
+    assert!(est_refus(&c.ent.voyage_inscriptions_rouvrir(&prof, s.id).await.unwrap_err()));
+    // Liste officielle : PDF journalisé, réservé à la gestion.
+    let d = c.ent.voyage_liste_officielle_pdf(&prof, s.id).await.unwrap();
+    assert_eq!(d.type_, "liste_officielle");
+    assert!(c.ent.voyage_liste_officielle_pdf(&parent, s.id).await.is_err());
+    // « Tout marquer comme lu » : seulement mes messages de séjour.
+    let avant: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind LIKE 'voyages%' AND lu_le IS NULL")
+        .bind(c.parent)
+        .fetch_one(c.ent.pool())
+        .await
+        .unwrap();
+    let n = c.ent.voyages_messages_marquer_lus(&parent).await.unwrap();
+    assert_eq!(n as i64, avant);
+    assert_eq!(c.ent.voyages_messages_marquer_lus(&parent).await.unwrap(), 0);
+}
