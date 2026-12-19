@@ -1,0 +1,170 @@
+//! **Journal de l'assistant** (socle 30, lot CH5c) : qui a demandé quoi, avec quelle décision et quelle mesure, pour la direction
+//! (`ia.journal.lire`), et synthèse des retours « utile / pas utile » par fonction.
+//!
+//! Règles d'écran : le journal ne contient **jamais** le texte d'une question ou d'une réponse (le serveur ne le garde pas) et
+//! l'écran le dit ; aucune identité dans la synthèse des retours ; rien n'est gardé dans le navigateur ; aucune page n'est bloquée
+//! côté client sur un droit (le serveur répond 403, `ErreurChargement` l'affiche).
+
+use ent_web_api::ia_types::{LigneJournalIaDto, SyntheseRetoursIaDto};
+use ent_web_ui::{
+    Alerte, Badge, Bouton, EnTetePage, EtatVide, Niveau, Squelette, TonEtat, Variante,
+};
+use leptos::prelude::*;
+use leptos_meta::Title;
+
+use super::modele::{
+    decision_lisible, jetons_lisibles, libelle_tache, mode_lisible, page_suivante_possible,
+    part_utile, JOURNAL_PAGE,
+};
+use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::session;
+
+#[component]
+pub fn PageJournalIa() -> impl IntoView {
+    let synthese = LocalResource::new(|| async { session::client().ia_retours_synthese().await });
+    view! {
+        <Title text="Journal de l'assistant"/>
+        <EnTetePage
+            surtitre="Assistant".to_string()
+            titre="Journal de l'assistant".to_string()
+            sous_titre="Chaque demande faite à l'assistant laisse une ligne : qui, quelle fonction, quelle décision. Le texte des questions et des réponses n'est jamais conservé.".to_string()
+        />
+        <Alerte niveau=Niveau::Info titre="Le journal ne contient aucun contenu : ni question, ni réponse, ni donnée d'élève.".to_string()/>
+        <JournalListe/>
+        {move || match synthese.get() {
+            None => view! { <Squelette lignes=2 libelle="Chargement des retours…"/> }.into_any(),
+            Some(Err(_)) => ().into_any(),
+            Some(Ok(l)) => view! { <SyntheseRetours lignes=l/> }.into_any(),
+        }}
+    }
+}
+
+#[component]
+fn JournalListe() -> impl IntoView {
+    let lignes = RwSignal::new(Vec::<LigneJournalIaDto>::new());
+    let derniere_page = RwSignal::new(0usize);
+    let initial = RwSignal::new(true);
+    let reprise = RwSignal::new(0u32);
+    let charge = LocalResource::new(move || {
+        let _ = reprise.get();
+        let avant = lignes.with_untracked(|l| l.last().map(|x| x.created_at));
+        async move {
+            session::client()
+                .ia_journal(JOURNAL_PAGE as i64, avant)
+                .await
+        }
+    });
+    Effect::new(move |_| {
+        if let Some(Ok(page)) = charge.get() {
+            derniere_page.set(page.len());
+            lignes.update(|l| l.extend(page));
+            initial.set(false);
+        }
+    });
+    view! {
+        <section class="classe-section ia-section ia-journal" aria-labelledby="ia-journal">
+            <h2 id="ia-journal">"Demandes récentes"</h2>
+            {move || match charge.get() {
+                None if initial.get() => view! { <Squelette lignes=4 libelle="Chargement du journal…"/> }.into_any(),
+                Some(Err(e)) => view! {
+                    <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| charge.refetch())/>
+                }.into_any(),
+                _ => ().into_any(),
+            }}
+            {move || {
+                if lignes.with(Vec::is_empty) {
+                    return if initial.get() {
+                        ().into_any()
+                    } else {
+                        view! { <EtatVide titre="Aucune demande" message="L'assistant n'a pas encore été utilisé dans l'établissement."/> }.into_any()
+                    };
+                }
+                view! {
+                    <table class="ia-journal-tableau">
+                        <caption class="ui-sr">"Journal de l'assistant, du plus récent au plus ancien"</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">"Date"</th>
+                                <th scope="col">"Profil"</th>
+                                <th scope="col">"Fonction"</th>
+                                <th scope="col">"Mode"</th>
+                                <th scope="col">"Décision"</th>
+                                <th scope="col">"Mesure"</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <For
+                                each=move || lignes.get()
+                                key=|l| l.id
+                                children=|l| {
+                                    let ton = match l.decision.as_str() {
+                                        "repondu" => TonEtat::Ok,
+                                        "partiel" | "indisponible" => TonEtat::Avertissement,
+                                        "refuse" => TonEtat::Mal,
+                                        _ => TonEtat::Neutre,
+                                    };
+                                    view! {
+                                        <tr>
+                                            <td>{l.created_at.format("%d/%m/%Y %H:%M").to_string()}</td>
+                                            <td>{l.profil.clone()}</td>
+                                            <td>{libelle_tache(&l.tache_code)}</td>
+                                            <td>{mode_lisible(&l.mode)}</td>
+                                            <td><Badge libelle=decision_lisible(&l.decision) ton=ton/></td>
+                                            <td>{jetons_lisibles(l.jetons_entree, l.jetons_sortie)}</td>
+                                        </tr>
+                                    }
+                                }
+                            />
+                        </tbody>
+                    </table>
+                }.into_any()
+            }}
+            {move || page_suivante_possible(derniere_page.get()).then(|| view! {
+                <Bouton variante=Variante::Secondaire
+                    en_cours=Signal::derive(move || charge.get().is_none())
+                    on_click=Callback::new(move |_| reprise.update(|v| *v += 1))>
+                    "Charger la suite"
+                </Bouton>
+            })}
+        </section>
+    }
+}
+
+#[component]
+fn SyntheseRetours(lignes: Vec<SyntheseRetoursIaDto>) -> impl IntoView {
+    view! {
+        <section class="classe-section ia-section" aria-labelledby="ia-retours">
+            <h2 id="ia-retours">"Retours des utilisateurs"</h2>
+            <p class="ia-mention">"Comptes par fonction, sans identité ni contenu. Les retours « sensible » sont à examiner."</p>
+            {if lignes.is_empty() {
+                view! { <EtatVide titre="Aucun retour" message="Personne n'a encore jugé une réponse de l'assistant."/> }.into_any()
+            } else {
+                view! {
+                    <table class="ia-journal-tableau">
+                        <caption class="ui-sr">"Retours par fonction de l'assistant"</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">"Fonction"</th>
+                                <th scope="col">"Utile"</th>
+                                <th scope="col">"Pas utile"</th>
+                                <th scope="col">"Part utile"</th>
+                                <th scope="col">"Sensible"</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {lignes.into_iter().map(|r| view! {
+                                <tr>
+                                    <th scope="row">{libelle_tache(&r.tache_code)}</th>
+                                    <td>{r.utiles}</td>
+                                    <td>{r.pas_utiles}</td>
+                                    <td>{part_utile(r.utiles, r.pas_utiles).map_or("—".to_string(), |p| format!("{p} %"))}</td>
+                                    <td>{r.sensibles}</td>
+                                </tr>
+                            }).collect_view()}
+                        </tbody>
+                    </table>
+                }.into_any()
+            }}
+        </section>
+    }
+}

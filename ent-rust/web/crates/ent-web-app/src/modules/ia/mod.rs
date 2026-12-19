@@ -4,6 +4,8 @@
 //! |---|---|---|
 //! | Assistant : état, reformuler un texte | `/web/assistant` | personnel (`ia.utiliser`) |
 //! | Réglages : activer, coupe-circuit, fournisseur, tâches ouvertes | `/web/assistant/reglages` | `ia.parametrer` |
+//! | Journal de l'assistant et retours | `/web/assistant/journal` | `ia.journal.lire` |
+//! | Panneau latéral (toutes les pages) | — (`PanneauAssistant`, monté par la coquille) | `ia.utiliser` |
 //!
 //! Règles d'écran : la mention « vous échangez avec un assistant automatique » est **toujours** visible (art. 50 du règlement
 //! européen sur l'IA) ; le texte du modèle est rendu **en texte**, jamais en HTML ; **rien n'est gardé** dans le navigateur
@@ -15,14 +17,18 @@ pub mod brouillon;
 pub mod conversations;
 pub mod documents;
 pub mod incidents;
+pub mod journal;
 pub mod message;
 pub mod modele;
+pub mod panneau;
 
 pub use brouillon::PageBrouillonIa;
 pub use conversations::PageConversationsIa;
 pub use documents::PageDocumentsIa;
 pub use incidents::PageIncidentsIa;
+pub use journal::PageJournalIa;
 pub use message::PageMessageIa;
+pub use panneau::PanneauAssistant;
 
 use ent_web_api::ia_types::{
     DemandeTacheIaBody, EtatIaDto, FournisseurIaDto, ModifReglagesIaBody, OuvrirTacheIaBody,
