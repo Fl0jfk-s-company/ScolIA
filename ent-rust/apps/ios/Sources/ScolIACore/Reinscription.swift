@@ -6,7 +6,7 @@ import Foundation
 /// (autorité parentale, campagne ouverte, état du dossier) ; la préinscription publique, le dépôt de pièces, la banque
 /// et le mandat restent sur le web (D-003). Aucune donnée gardée hors ligne (dossier d'élève).
 public extension Module {
-    static let reinscription = Module(id: "reinscription", titre: "Réinscription", ordre: 193, symbole: "checkmark.seal")
+    static let reinscription = Module(id: "reinscription", titre: "Réinscription", ordre: 181, symbole: "checkmark.seal")
 }
 
 public enum Reinscription {

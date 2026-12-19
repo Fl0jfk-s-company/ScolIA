@@ -13,7 +13,7 @@ import java.time.LocalDate
  * gardée hors ligne. Miroir : `RemiseCopie.swift`.
  */
 object RemiseCopie {
-    val MODULE = Module("REMISE_COPIE", "Mes rendus", 194, "modifier")
+    val MODULE = Module("REMISE_COPIE", "Mes rendus", 191, "modifier")
 
     val DECLARATION: DeclarationModule = declarer(MODULE) { c -> c.profil == Profil.ELEVE }
 

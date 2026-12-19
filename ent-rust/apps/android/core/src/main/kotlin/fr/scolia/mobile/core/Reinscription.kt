@@ -15,7 +15,7 @@ import java.time.format.ResolverStyle
  * sur le web (D-003). Aucune donnée gardée hors ligne (dossier d'élève). Miroir : `Reinscription.swift`.
  */
 object Reinscription {
-    val MODULE = Module("REINSCRIPTION", "Réinscription", 193, "valide")
+    val MODULE = Module("REINSCRIPTION", "Réinscription", 181, "valide")
 
     val DECLARATION: DeclarationModule = declarer(MODULE) { c -> c.profil == Profil.FAMILLE }
 

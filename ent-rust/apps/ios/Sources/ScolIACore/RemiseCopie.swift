@@ -7,7 +7,7 @@ import Foundation
 /// « je n'arrive pas à déposer » restent sur le web** (D-003), et la famille ne lit jamais les dépôts (R-C37) : écran réservé
 /// à l'élève. Aucune donnée gardée hors ligne.
 public extension Module {
-    static let remiseCopie = Module(id: "remiseCopie", titre: "Mes rendus", ordre: 194, symbole: "square.and.pencil")
+    static let remiseCopie = Module(id: "remiseCopie", titre: "Mes rendus", ordre: 191, symbole: "square.and.pencil")
 }
 
 public enum RemiseCopie {
