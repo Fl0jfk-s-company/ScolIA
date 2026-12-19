@@ -69,7 +69,7 @@ async fn role_demo(
 }
 
 /// Identifiant du jeu → identifiant réel des élèves (par numéro interne, utilisé comme badge).
-async fn eleves_reels(
+pub(crate) async fn eleves_reels(
     ent: &PgEnt,
     jeu: &Jeu,
     etab: Uuid,
@@ -452,14 +452,14 @@ pub fn local_vers_utc(v: &str) -> Result<chrono::DateTime<chrono::Utc>, ErreurDe
 }
 
 /// Contexte commun : année du jeu, classes, matières, salles (par code).
-struct Contexte {
+pub(crate) struct Contexte {
     annee: Uuid,
-    classes: BTreeMap<String, Uuid>,
+    pub(crate) classes: BTreeMap<String, Uuid>,
     matieres: BTreeMap<String, Uuid>,
     salles: BTreeMap<String, Uuid>,
 }
 
-async fn contexte(ent: &PgEnt, jeu: &Jeu, etab: Uuid) -> Result<Contexte, ErreurDemo> {
+pub(crate) async fn contexte(ent: &PgEnt, jeu: &Jeu, etab: Uuid) -> Result<Contexte, ErreurDemo> {
     let acteur = ent_db::Acteur {
         etablissement_id: etab,
         user_id: Uuid::nil(),

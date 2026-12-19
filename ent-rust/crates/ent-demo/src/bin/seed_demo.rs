@@ -165,6 +165,41 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    let mut vie = match ent_demo::charger_vie::Vie::ouvrir(&ent, &jeu, etab, admin).await {
+                        Ok(v) => v,
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    };
+                    match ent_demo::charger_vie::charger_notes(&mut vie).await {
+                        Ok((e, n)) => println!("notes : {e} évaluation(s), {n} note(s) écrite(s)"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger_vie::charger_absences_retards(&mut vie).await {
+                        Ok((a, r)) => println!("vie scolaire : {a} absence(s), {r} retard(s) créés"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger_vie::charger_appreciations(&mut vie).await {
+                        Ok(n) => println!("appréciations T1 : {n} écrite(s)"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger_vie::charger_conseils_t1(&mut vie).await {
+                        Ok((c, d)) => println!("conseils de classe T1 : {c} conseil(s) créé(s), {d} décision(s) écrite(s)"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     match ent_demo::charger_modules::charger_bourses(&ent, &jeu, etab, admin).await {
                         Ok((c, d)) => println!("bourses : campagne créée {c}, {d} dossier(s) créé(s)"),
                         Err(e) => {
