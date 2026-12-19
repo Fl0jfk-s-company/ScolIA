@@ -202,7 +202,6 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("fiches/propositions") view=modules::eleves_qualite::PagePropositionsEleves/>
                     <Route path=path!("fiches/doublons") view=modules::eleves_qualite::PageDoublonsEleves/>
                     <Route path=path!("inscriptions") view=modules::inscriptions::PageInscriptions/>
-                    <Route path=path!("inscriptions/propositions") view=modules::inscriptions::PagePropositions/>
                     <Route path=path!("reinscription") view=modules::inscriptions::PageReinscription/>
                     <Route path=path!("cahier") view=modules::cahier::PageCahier/>
                     <Route path=path!("cahier/travaux/:id") view=modules::cahier::PageCopies/>
@@ -369,6 +368,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("direction/roles/nouveau") view=modules::roles::PageNouveauRole/>
                         <Route path=path!("direction/roles/groupes") view=modules::roles::PageResponsables/>
                         <Route path=path!("direction/roles/:id") view=modules::roles::PageRole/>
+                        <Route path=path!("inscriptions/propositions") view=modules::inscriptions::PagePropositions/>
                     </ParentRoute>
                 </ParentRoute>
             </Routes>
