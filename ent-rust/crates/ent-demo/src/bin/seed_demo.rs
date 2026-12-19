@@ -205,6 +205,32 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger_vie_scolaire::charger_discipline(&ent, &jeu, etab, admin).await {
+                        Ok(r) => {
+                            println!(
+                                "discipline : {} incident(s) ({} déjà là), {} punition(s), {} procédure(s), conseil planifié : {}",
+                                r.incidents, r.deja_la, r.punitions, r.procedures, r.conseil_planifie
+                            );
+                            r.refus.iter().for_each(|x| println!("  refus : {x}"));
+                        }
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger_vie_scolaire::charger_infirmerie(&ent, &jeu, etab).await {
+                        Ok(r) => {
+                            println!(
+                                "infirmerie : {} passage(s) ({} déjà là), {} PAI, {} contrainte(s) publiée(s)",
+                                r.passages, r.deja_la, r.pai, r.contraintes
+                            );
+                            r.refus.iter().for_each(|x| println!("  refus : {x}"));
+                        }
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                 }
                 ExitCode::SUCCESS
             }
