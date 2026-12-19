@@ -1,0 +1,5 @@
+# Familles à relancer (socle 12, AS5), vie scolaire : absences restées sans réponse, trace d'un contact avec la famille.
+# La préparation, la validation et le poste des courriers restent sur le web (D-003).
+GET /assiduite/relances/sans-reponse
+POST /assiduite/contacts
+GET /eleves/{id}
