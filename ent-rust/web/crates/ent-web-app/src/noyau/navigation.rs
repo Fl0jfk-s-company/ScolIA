@@ -42,6 +42,8 @@ pub const ECHEANCES_RH: &str = "/web/rh/echeances";
 pub const RECRUTEMENT_RH: &str = "/web/rh/recrutement";
 /// Entretiens professionnels (socle 49, RH8) : `rh.entretiens.gerer`.
 pub const ENTRETIENS_RH: &str = "/web/rh/entretiens";
+/// Régimes d'engagement et états vers les payeurs externes (socle 49, RH23 et RH24, RH-W6).
+pub const REGIMES_ETATS_RH: &str = "/web/rh/regimes-etats";
 /// Déclarations sociales nominatives (socle 49, RH17) : `paie.dsn.generer` ou `paie.dsn.deposer`.
 pub const DSN_PAIE: &str = "/web/paie/dsn";
 /// Santé et sécurité au travail (socle 49, RH-W6) : réservées à `rh.sst.gerer`.
@@ -554,6 +556,17 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.personnel && moteur.peut_gerer_entretiens_rh() {
         v.push(entree("Entretiens RH", ENTRETIENS_RH, NomIcone::Personne));
+    }
+    if droits.personnel
+        && (moteur.peut_confirmer_regimes_rh()
+            || moteur.peut_exporter_etats_rh()
+            || moteur.peut_arreter_etats_rh())
+    {
+        v.push(entree(
+            "Régimes et états payeurs",
+            REGIMES_ETATS_RH,
+            NomIcone::Personne,
+        ));
     }
     if droits.personnel && (moteur.peut_generer_dsn() || moteur.peut_deposer_dsn()) {
         v.push(entree("DSN", DSN_PAIE, NomIcone::Agenda));

@@ -120,6 +120,21 @@ impl DroitsMoteur {
         self.a("rh.entretiens.gerer")
     }
 
+    /// Confirmer les régimes d'engagement (`rh.regime.confirmer`, socle 49, RH23).
+    pub fn peut_confirmer_regimes_rh(&self) -> bool {
+        self.a("rh.regime.confirmer")
+    }
+
+    /// Préparer et remettre les états vers les payeurs externes (`rh.etats.exporter`, socle 49, RH24).
+    pub fn peut_exporter_etats_rh(&self) -> bool {
+        self.a("rh.etats.exporter")
+    }
+
+    /// Arrêter et signer un état mensuel (`rh.etat.arreter`, socle 49, RH24).
+    pub fn peut_arreter_etats_rh(&self) -> bool {
+        self.a("rh.etat.arreter")
+    }
+
     /// Générer et déposer les déclarations sociales nominatives (`paie.dsn.generer`, socle 49, RH17).
     pub fn peut_generer_dsn(&self) -> bool {
         self.a("paie.dsn.generer")

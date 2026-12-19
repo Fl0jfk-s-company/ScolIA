@@ -103,6 +103,7 @@ pub mod restauration;
 pub mod rgpd_droits;
 pub mod rgpd_violations;
 pub mod rh_entretiens;
+pub mod rh_regimes_etats;
 pub mod rh_recrutement;
 pub mod roles;
 pub mod sante_consignes;
