@@ -2,6 +2,7 @@
 //! dépôt des demandes, passage en commission, accord, refus et annulation motivés par un code. La vue « commission » ne montre
 //! que la référence opaque, la cible et les montants : jamais l'élève.
 
+use chrono::NaiveDate;
 use ent_web_api::{ApiError, DemandeFonds, DemandeFondsCommission, FiltreListeEleves, FondsBourse};
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
@@ -197,6 +198,8 @@ fn FondsCourant(fonds: FondsBourse, ecriture: Ecriture) -> impl IntoView {
                " · en attente de décision : "{euros(fonds.en_attente_centimes)}</p>
             <progress max="100" value=part.to_string() aria-label="Part du plafond accordée">{format!("{part} %")}</progress>
             <Plafond fonds=fonds.clone() ecriture=ecriture_liste/>
+            <Commission fonds=fonds.id ecriture=ecriture_liste/>
+            <Deliberations fonds=fonds.id cantine=fonds.nature == "cantine" plafond=fonds.plafond_annuel_centimes ecriture=ecriture_liste/>
             <Deposer fonds=fonds.id cantine=fonds.nature == "cantine" ecriture=ecriture_liste/>
             <Selection id="brs-fonds-vue" libelle="Vue" valeur=vue options=vues/>
             <Selection id="brs-fonds-filtre" libelle="Afficher" valeur=statut options=filtres/>
@@ -246,6 +249,168 @@ fn Plafond(fonds: FondsBourse, ecriture: Ecriture) -> impl IntoView {
                 {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
                 <div class="fgc-actions">
                     <Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Enregistrer le plafond"</Bouton>
+                </div>
+            </form>
+        </details>
+    }
+}
+
+/// Membres de la commission (comptes existants) et journal de leurs lectures : le serveur juge le droit.
+#[component]
+fn Commission(fonds: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let membres =
+        LocalResource::new(
+            move || async move { session::client().bourses_fonds_membres(fonds).await },
+        );
+    let journal = LocalResource::new(move || async move {
+        session::client()
+            .bourses_consultations_commission(fonds)
+            .await
+    });
+    let recherche = RwSignal::new(String::new());
+    let compte = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let candidats = LocalResource::new(move || {
+        let q = recherche.get();
+        async move {
+            if q.trim().chars().count() < 2 {
+                return Ok(Vec::new());
+            }
+            session::client().bourses_chercher_comptes(&q).await
+        }
+    });
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let Ok(u) = compte.get_untracked().trim().parse::<Uuid>() else {
+            erreur.set(Some("Choisissez un compte dans la liste.".to_string()));
+            return;
+        };
+        erreur.set(None);
+        ecriture.lancer(async move {
+            session::client().bourses_ajouter_membre(fonds, u).await?;
+            membres.refetch();
+            Ok("Membre désigné.".to_string())
+        });
+    };
+    view! {
+        <details>
+            <summary>"Membres de la commission"</summary>
+            <p>"Un membre doit déjà avoir un compte. Il lit la vue pseudonymisée (jamais l'élève), sans export ; chaque lecture est journalisée."</p>
+            {move || match membres.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement des membres…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| membres.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun membre" message="Aucun membre n'est désigné pour ce fonds."/> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul>
+                        {l.into_iter().map(|m| {
+                            let actif = m.fin.is_none();
+                            let id = m.id;
+                            view! {
+                                <li>
+                                    {format!("Compte {} depuis le {}", m.user_id, m.debut.format("%d/%m/%Y"))}
+                                    {m.fin.map(|f| format!(" — retiré le {}", f.format("%d/%m/%Y")))}
+                                    {actif.then(|| view! {
+                                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
+                                            on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                                session::client().bourses_retirer_membre(id).await?;
+                                                membres.refetch();
+                                                Ok("Membre retiré.".to_string())
+                                            }))>"Retirer"</Bouton>
+                                    })}
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+            <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
+                <ChampTexte id=format!("brs-membre-q-{fonds}") libelle="Rechercher un compte" valeur=recherche aide="Au moins deux lettres du nom ou du courriel."/>
+                {move || match candidats.get() {
+                    Some(Ok(l)) if !l.is_empty() => {
+                        let options = l.into_iter().map(|c| (c.user_id.to_string(), format!("{} ({})", c.libelle, c.role))).collect();
+                        view! { <Selection id=format!("brs-membre-c-{fonds}") libelle="Compte" valeur=compte options=options requis=true/> }.into_any()
+                    }
+                    _ => ().into_any(),
+                }}
+                {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+                <div class="fgc-actions">
+                    <Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Désigner le membre"</Bouton>
+                </div>
+            </form>
+            <h3>"Lectures de la commission"</h3>
+            {move || match journal.get() {
+                Some(Ok(l)) if !l.is_empty() => view! {
+                    <ul>
+                        {l.into_iter().take(20).map(|c| view! {
+                            <li>{format!("{} — compte {} — {} demande(s) lue(s)", c.cree_le.format("%d/%m/%Y %H:%M"), c.user_id, c.nb_lignes)}</li>
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+                _ => ().into_any(),
+            }}
+        </details>
+    }
+}
+
+/// Délibérations du conseil d'administration : exigées avant tout accord sur le fonds des cantines (le serveur tranche).
+#[component]
+fn Deliberations(fonds: Uuid, cantine: bool, plafond: i64, ecriture: Ecriture) -> impl IntoView {
+    let liste = LocalResource::new(move || async move {
+        session::client().bourses_fonds_deliberations(fonds).await
+    });
+    let numero = RwSignal::new(String::new());
+    let date = RwSignal::new(String::new());
+    let vote = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let (Ok(d), Ok(c)) = (
+            date.get_untracked().parse::<NaiveDate>(),
+            centimes_borne(&vote.get_untracked(), PLAFOND_MAX),
+        ) else {
+            erreur.set(Some("Date de séance (AAAA-MM-JJ) et plafond voté en euros (au plus 1 000 000 €) à vérifier.".to_string()));
+            return;
+        };
+        let n = numero.get_untracked();
+        if n.trim().is_empty() {
+            erreur.set(Some("Indiquez le numéro de la délibération.".to_string()));
+            return;
+        }
+        erreur.set(None);
+        ecriture.lancer(async move {
+            let v = session::client()
+                .bourses_enregistrer_deliberation(fonds, n.trim(), d, c)
+                .await?;
+            liste.refetch();
+            Ok(format!("Délibération {} enregistrée.", v.numero))
+        });
+    };
+    view! {
+        <details open=cantine>
+            <summary>"Délibérations du conseil d'administration"</summary>
+            {cantine.then(|| view! {
+                <p>"Le fonds des cantines n'accorde rien sans délibération votant un plafond d'au moins "
+                   <strong>{euros(plafond)}</strong>"."</p>
+            })}
+            {move || match liste.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement des délibérations…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucune délibération" message="Aucune délibération n'est enregistrée pour ce fonds."/> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul>
+                        {l.into_iter().map(|d| view! {
+                            <li>{format!("{} — séance du {} — plafond voté {}", d.numero, d.seance_le.format("%d/%m/%Y"), euros(d.plafond_vote_centimes))}</li>
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+            <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
+                <ChampTexte id=format!("brs-delib-n-{fonds}") libelle="Numéro de la délibération" valeur=numero requis=true/>
+                <ChampTexte id=format!("brs-delib-d-{fonds}") libelle="Date de la séance" valeur=date aide="Au format 2026-11-20." requis=true/>
+                <ChampTexte id=format!("brs-delib-v-{fonds}") libelle="Plafond voté (€)" valeur=vote inputmode="decimal" requis=true/>
+                {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+                <div class="fgc-actions">
+                    <Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Enregistrer la délibération"</Bouton>
                 </div>
             </form>
         </details>
