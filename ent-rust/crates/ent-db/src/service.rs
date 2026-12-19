@@ -19841,13 +19841,27 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     ReponseCopilote::refus("absences_non_justifiees", question)
                 } else {
                     // DI-07 : la classe est résolue par identifiant (année en cours) avant toute lecture.
-                    let classe_code = match &classe {
-                        None => Ok(None),
+                    // « 3e » est un niveau : si aucune classe ne porte ce code, on lit les classes du niveau.
+                    let classe_code: Result<(Vec<Option<String>>, Option<String>), ReponseCopilote> = match &classe {
+                        None => Ok((vec![None], None)),
                         Some(c) => match self
                             .copilote_resoudre_classe(etablissement_id, c, jour)
                             .await?
                         {
-                            ClasseResolue::Une { code, .. } => Ok(Some(code)),
+                            ClasseResolue::Une { code, .. } => Ok((vec![Some(code.clone())], Some(code))),
+                            ClasseResolue::Aucune if copilote::ressemble_a_un_niveau(c) => {
+                                let classes = self
+                                    .copilote_classes_du_niveau(etablissement_id, c, jour)
+                                    .await?;
+                                if classes.is_empty() {
+                                    Err(self.copilote_classe_introuvable(question, c))
+                                } else {
+                                    Ok((
+                                        classes.into_iter().map(|(_, code)| Some(code)).collect(),
+                                        Some(format!("niveau {}", c.to_lowercase())),
+                                    ))
+                                }
+                            }
                             ClasseResolue::Aucune => Err(self.copilote_classe_introuvable(question, c)),
                             ClasseResolue::Ambigue(choix) => Err(ReponseCopilote::new(
                                 "precision",
@@ -19864,17 +19878,21 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     };
                     match classe_code {
                         Err(r) => r,
-                        Ok(classe_code) => {
+                        Ok((codes, classe_code)) => {
                             let depuis = jour - chrono::Duration::days(i64::from(jours));
-                            let rows = self
-                                .absences
-                                .count_a_traiter_par_eleve_depuis(
-                                    etablissement_id,
-                                    depuis,
-                                    classe_code.as_deref(),
-                                    jour,
-                                )
-                                .await?;
+                            let mut rows = Vec::new();
+                            for code in &codes {
+                                rows.extend(
+                                    self.absences
+                                        .count_a_traiter_par_eleve_depuis(
+                                            etablissement_id,
+                                            depuis,
+                                            code.as_deref(),
+                                            jour,
+                                        )
+                                        .await?,
+                                );
+                            }
                             // Même portée que `absences.lire` (D-017).
                             let rows = match &portee {
                                 None => rows,
@@ -20017,7 +20035,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let reponse = if copilote::ressemble_a_un_niveau(classe) {
             format!(
                 "« {classe} » désigne un niveau, pas une classe : je réponds classe par classe (par exemple la 3A). \
-                 Les questions par niveau ne sont pas encore prises en charge."
+                 Pour l'effectif, précisez la classe."
             )
         } else {
             format!("Je ne trouve pas de classe « {classe} » dans votre périmètre cette année.")

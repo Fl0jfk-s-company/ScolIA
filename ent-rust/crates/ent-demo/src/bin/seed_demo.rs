@@ -131,6 +131,16 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger::charger_achats_fournisseurs(&ent, &jeu, etab, admin).await {
+                        Ok((n, refus)) => {
+                            println!("factures fournisseurs déposées : {n}");
+                            refus.iter().for_each(|r| println!("  refus : {r}"));
+                        }
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     match ent_demo::charger::charger_sante(&ent, &jeu, etab, admin).await {
                         Ok(n) => println!("santé : {n} élément(s) créé(s) (module N-1 actif)"),
                         Err(e) => {

@@ -1367,6 +1367,11 @@ pub async fn charger_compta_donnees(
                 let Ok(date) = NaiveDate::parse_from_str(dt[i0], "%Y-%m-%d") else {
                     continue;
                 };
+                // Ventes, achats et paie viennent de la facturation, des factures fournisseurs et du journal de paie
+                // (paliers 14 à 16) : jamais d'une saisie.
+                if matches!(jr[i0], "VT" | "HA" | "PA") {
+                    continue;
+                }
                 let lignes = idx
                     .iter()
                     .map(|&i| LigneOdBody {
@@ -1903,11 +1908,257 @@ pub async fn charger_paie_bulletins(
             .await
         {
             Ok(c) => match ent.paie_valider_a(etab, dir.user_id, rd, c.id, now).await {
-                Ok(v) => valides += v.bulletins.len(),
+                Ok(v) => {
+                    valides += v.bulletins.len();
+                    // Journal de paie passé en comptabilité (brouillard à valider par la comptable).
+                    if let Err(e) = ent
+                        .paie_ecriture_journal_transmettre_a(etab, dir.user_id, rd, c.id, now)
+                        .await
+                    {
+                        refus_vus.push(format!("journal de paie {mois}/2026 : {e}"));
+                    }
+                }
                 Err(e) => refus_vus.push(format!("validation de la paie {mois}/2026 : {e}")),
             },
             Err(e) => refus_vus.push(format!("calcul de la paie {mois}/2026 : {e}")),
         }
     }
     Ok((valides, refus_vus))
+}
+
+/// Palier 16 : achats fournisseurs (fichiers 41 et 42) par le flux réel : IBAN proposé (admin), contre-appel puis
+/// validation par la comptable (une autre personne), compte émetteur, factures déposées par l'administrateur,
+/// rapprochées, puis bon à payer par la comptable (et par la direction au-delà du seuil). Le fournisseur
+/// « iban_modifie_a_valider » garde sa proposition en attente (scénario du changement d'IBAN bloqué). Les factures
+/// « payées » du jeu restent à « bon à payer » : le paiement exige un lot, après la carence de l'IBAN (R-CG26).
+/// Rejouable (des factures existent : rien). Retourne le nombre de factures déposées et les refus rencontrés.
+pub async fn charger_achats_fournisseurs(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    admin: Uuid,
+) -> Result<(usize, Vec<String>), ErreurDemo> {
+    use ent_types::comptabilite_achats::{
+        ContreAppelBody, DefinirEmetteurBody, DeposerFactureBody, FiltreFactures, FiltreFournisseurs,
+        LigneFactureBody, ProposerIbanBody,
+    };
+    let mut refus_vus: Vec<String> = Vec::new();
+    let (Some(four), Some(fact)) = (jeu.tables.get("41_fournisseurs"), jeu.tables.get("42_factures_fournisseurs")) else {
+        return Ok((0, refus_vus));
+    };
+    let deja = ent
+        .cg_factures_a(etab, admin, "admin", &FiltreFactures::default())
+        .await
+        .map_err(etape("factures fournisseurs"))?;
+    if !deja.is_empty() {
+        return Ok((0, refus_vus));
+    }
+    let comptes = jeu.tables.get("14_comptes").ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let (mail, mdp) = (comptes.colonne("courriel"), comptes.colonne("mot_de_passe_demo"));
+    let session = |debut: &str| {
+        (0..mail.len())
+            .find(|&k| mail[k].starts_with(debut))
+            .map(|k| (mail[k], mdp[k]))
+    };
+    let (Some(c), Some(d)) = (session("florence.daubigny@"), session("helene.vasseur@")) else {
+        return Err(ErreurDemo::Lecture("comptes comptable ou direction".into()));
+    };
+    let compta = ent.login(c.0, c.1, etab).await.map_err(etape("connexion comptable"))?;
+    let dir = ent.login(d.0, d.1, etab).await.map_err(etape("connexion direction"))?;
+    let now = chrono::Utc::now();
+
+    // Compte émetteur des virements (IBAN fictif de forme valide).
+    if let Err(e) = ent
+        .cg_definir_emetteur_a(
+            etab,
+            admin,
+            "admin",
+            &DefinirEmetteurBody {
+                libelle: "Compte courant OGEC (fictif)".into(),
+                iban: "FR7630004000031234567890143".into(),
+                bic: Some("BNPAFRPP".into()),
+                titulaire: "OGEC Sainte-Aurore (fictif)".into(),
+            },
+            now,
+        )
+        .await
+    {
+        refus_vus.push(format!("compte émetteur : {e}"));
+    }
+
+    // Fournisseurs du jeu (nom -> id) et leur IBAN.
+    let existants = ent
+        .cg_fournisseurs_a(etab, admin, "admin", &FiltreFournisseurs::default())
+        .await
+        .map_err(etape("fournisseurs"))?;
+    let (fid_jeu, fnom, fiban, fstat, fcompte) = (
+        four.colonne("id"),
+        four.colonne("nom"),
+        four.colonne("iban_fictif"),
+        four.colonne("statut"),
+        four.colonne("compte_charge"),
+    );
+    let id_de = |jeu_id: &str| -> Option<Uuid> {
+        let i = fid_jeu.iter().position(|x| *x == jeu_id)?;
+        existants.iter().find(|f| f.raison_sociale == fnom[i]).map(|f| f.id)
+    };
+    for i in 0..fnom.len() {
+        let Some(id) = existants.iter().find(|f| f.raison_sociale == fnom[i]).map(|f| f.id) else {
+            continue;
+        };
+        // Le contre-appel se fait à un numéro enregistré **avant** la proposition d'IBAN.
+        let tel = format!("01 99 00 10 {:02}", i + 1);
+        if let Err(e) = ent
+            .cg_ajouter_contact_fournisseur_a(
+                etab,
+                admin,
+                "admin",
+                id,
+                &ent_types::comptabilite_achats::AjouterContactBody {
+                    nom: "Service comptabilité".into(),
+                    fonction: Some("Comptabilité clients".into()),
+                    courriel: None,
+                    telephone: Some(tel.clone()),
+                    principal: true,
+                },
+                now - chrono::Duration::days(2),
+            )
+            .await
+        {
+            refus_vus.push(format!("contact de {} : {e}", fnom[i]));
+        }
+        let prop = ent
+            .cg_proposer_iban_a(
+                etab,
+                admin,
+                "admin",
+                id,
+                &ProposerIbanBody {
+                    // Les IBAN du fichier 41 ont 33 caractères (un IBAN français en compte 27) : IBAN fictif valide.
+                    iban: iban_fr_fictif(i as u64 + 1),
+                    bic: None,
+                    titulaire: fnom[i].to_string(),
+                    rib_reference: Some(format!("RIB-DEMO-{:02}", i + 1)),
+                },
+                now,
+            )
+            .await;
+        let banque = match prop {
+            Ok(p) => p.banque.id,
+            Err(e) => {
+                refus_vus.push(format!("IBAN de {} : {e}", fnom[i]));
+                continue;
+            }
+        };
+        // Le fournisseur « iban_modifie_a_valider » reste en attente de validation.
+        if fstat[i] == "iban_modifie_a_valider" {
+            continue;
+        }
+        let contre = ent
+            .cg_contre_appel_iban_a(
+                etab,
+                admin,
+                "admin",
+                banque,
+                &ContreAppelBody {
+                    numero: tel.clone(),
+                    note: "Contre-appel au numéro connu du fournisseur (démo)".into(),
+                },
+                now,
+            )
+            .await;
+        if let Err(e) = contre {
+            refus_vus.push(format!("contre-appel {} : {e}", fnom[i]));
+            continue;
+        }
+        if let Err(e) = ent.cg_valider_iban_a(etab, compta.user_id, &compta.role, banque, now).await {
+            refus_vus.push(format!("validation de l'IBAN {} : {e}", fnom[i]));
+        }
+    }
+    let _ = (fcompte, fiban);
+
+    // Factures.
+    let (fid, fref, fdate, fech, fht, ftva, fcompte_ch) = (
+        fact.colonne("fournisseur_id"),
+        fact.colonne("reference"),
+        fact.colonne("date"),
+        fact.colonne("echeance"),
+        fact.colonne("montant_ht_centimes"),
+        fact.colonne("tva_centimes"),
+        fact.colonne("compte_charge"),
+    );
+    let mut n = 0;
+    for i in 0..fref.len() {
+        let Some(fournisseur_id) = id_de(fid[i]) else { continue };
+        let (Ok(date), Ok(ech)) = (
+            NaiveDate::parse_from_str(fdate[i], "%Y-%m-%d"),
+            NaiveDate::parse_from_str(fech[i], "%Y-%m-%d"),
+        ) else {
+            continue;
+        };
+        let ht: i64 = fht[i].parse().unwrap_or(0);
+        let tva: i64 = ftva[i].parse().unwrap_or(0);
+        let tva_bp = if ht > 0 { Some((tva * 10_000 / ht) as i32) } else { Some(0) };
+        let corps = DeposerFactureBody {
+            fournisseur_id,
+            nature: None,
+            facture_origine_id: None,
+            commande_id: None,
+            contrat_id: None,
+            reference_fournisseur: fref[i].to_string(),
+            date_facture: date,
+            date_echeance: Some(ech),
+            iban_imprime: None,
+            piece_reference: None,
+            lignes: vec![LigneFactureBody {
+                designation: format!("Facture {}", fref[i]),
+                quantite: 1,
+                prix_unitaire_ht_centimes: ht,
+                tva_bp,
+                compte_numero: Some(fcompte_ch[i].to_string()),
+                commande_ligne_id: None,
+            }],
+        };
+        let dep = match ent.cg_deposer_facture_a(etab, admin, "admin", &corps, now).await {
+            Ok(f) => f,
+            Err(e) => {
+                if refus_vus.len() < 12 {
+                    refus_vus.push(format!("facture {} : {e}", fref[i]));
+                }
+                continue;
+            }
+        };
+        n += 1;
+        // Déjà rapprochée au dépôt, ou bloquée : l'état est celui du moteur ; on note le premier motif.
+        if let Err(e) = ent.cg_accepter_ecart_a(
+                etab,
+                admin,
+                "admin",
+                dep.facture.id,
+                &ent_types::comptabilite_achats::DecisionDemandeBody {
+                    motif: Some("Facture récurrente sans commande (jeu de démonstration)".into()),
+                },
+                now,
+            ).await {
+            if refus_vus.len() < 4 {
+                refus_vus.push(format!("rapprochement {} : {e}", fref[i]));
+            }
+        }
+        if let Err(e) = ent.cg_bon_a_payer_a(etab, compta.user_id, &compta.role, dep.facture.id, now).await {
+            if refus_vus.len() < 4 {
+                refus_vus.push(format!("bon à payer {} : {e}", fref[i]));
+            }
+        }
+        let _ = ent.cg_bon_a_payer_a(etab, dir.user_id, &dir.role, dep.facture.id, now).await;
+    }
+    Ok((n, refus_vus))
+}
+
+/// IBAN français fictif de forme valide (clé mod 97), banque et guichet de test, compte dérivé du rang.
+fn iban_fr_fictif(rang: u64) -> String {
+    let bban = format!("3000400003{:011}00", 12_345_000_000 + rang);
+    // Clé : 98 - (BBAN + « FR00 » converti) mod 97, avec F=15 et R=27.
+    let nombre: u128 = format!("{bban}152700").parse().unwrap_or(0);
+    let cle = 98 - (nombre % 97);
+    format!("FR{cle:02}{bban}")
 }
