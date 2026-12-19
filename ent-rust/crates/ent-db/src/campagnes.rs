@@ -756,6 +756,98 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
+        // PD-09 : la diffusion laisse une trace lisible (qui, quoi, combien), sans le corps.
+        self.enregistrer_journal_interne(domain_eleve::EnregistrerJournal {
+            etablissement_id: etab,
+            eleve_id: None,
+            domaine: "communication".into(),
+            action: "campagne_lancee".into(),
+            libelle: format!("Campagne « {} » lancée ({} destinataires)", c.titre, calcul.responsables.len()),
+            payload: json!({
+                "campagne_id": id,
+                "audience": c.audience,
+                "canaux": c.canaux,
+                "nb_destinataires": calcul.responsables.len(),
+            }),
+            visible_famille: false,
+            actor_user_id: Some(acteur),
+        })
+        .await?;
+        self.campagne_visible(etab, acteur, role, id).await
+    }
+
+    /// Retire une campagne **lancée** (PD-08) : les envois encore en attente sont annulés, les
+    /// notifications non lues dans l'ENT retirées ; ce qui est déjà parti reste parti (dit au
+    /// retour). Motif obligatoire, tracé au journal.
+    pub async fn retirer_campagne(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        motif: &str,
+    ) -> Result<Campagne, EntDbError> {
+        self.exiger_action_quelconque(etab, acteur, role, Action::CampagnesLancer)
+            .await?;
+        let c = self.campagne_visible(etab, acteur, role, id).await?;
+        let motif: String = motif.trim().chars().filter(|c| !c.is_control()).take(300).collect();
+        if motif.is_empty() {
+            return Err(EntDbError::SaisieInvalide("motif du retrait obligatoire"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let r = sqlx::query(
+            "UPDATE ent_campagne
+                SET statut = 'retiree', retiree_par = $3, retiree_le = now(), retiree_motif = $4,
+                    updated_at = now()
+              WHERE etablissement_id = $1 AND id = $2 AND statut = 'lancee'",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(acteur)
+        .bind(&motif)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        if r.rows_affected() == 0 {
+            return Err(EntDbError::ConflitDossier("la campagne n'est pas lancée ou déjà retirée"));
+        }
+        sqlx::query(
+            "DELETE FROM ent_notification
+              WHERE etablissement_id = $1 AND lu_le IS NULL
+                AND id IN (SELECT notification_id FROM ent_notification_envoi
+                            WHERE etablissement_id = $1 AND source_type = 'campagne' AND source_id = $2
+                              AND notification_id IS NOT NULL)",
+        )
+        .bind(etab)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        let (annules,): (i64,) = sqlx::query_as(
+            "WITH m AS (
+                UPDATE ent_notification_envoi SET statut = 'annule', traite_le = now()
+                 WHERE etablissement_id = $1 AND source_type = 'campagne' AND source_id = $2
+                   AND statut = 'en_attente'
+                RETURNING 1)
+             SELECT count(*) FROM m",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        self.enregistrer_journal_interne(domain_eleve::EnregistrerJournal {
+            etablissement_id: etab,
+            eleve_id: None,
+            domaine: "communication".into(),
+            action: "campagne_retiree".into(),
+            libelle: format!("Campagne « {} » retirée : {motif}", c.titre),
+            payload: json!({ "campagne_id": id, "motif": motif, "envois_annules": annules }),
+            visible_famille: false,
+            actor_user_id: Some(acteur),
+        })
+        .await?;
         self.campagne_visible(etab, acteur, role, id).await
     }
 }

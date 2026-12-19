@@ -45,6 +45,10 @@ pub fn routes() -> Router<AppState> {
         .route("/internat/installation/reservations/{id}/ics", get(ics))
         .route("/internat/rentree/voeux", get(voeux).put(saisir_voeux))
         .route(
+            "/internat/rentree/voeux/famille",
+            get(voeux_famille).put(saisir_voeux_famille),
+        )
+        .route(
             "/internat/rentree/separations",
             get(separations).post(demander_separation),
         )
@@ -207,6 +211,45 @@ async fn saisir_voeux(
     Ok(Json(
         s.ent
             .saisir_voeux_cohabitation_a(se.etablissement_id, se.user_id, &se.role, &b, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+struct ParAnneeEleve {
+    annee_id: Uuid,
+    eleve_id: Uuid,
+}
+
+async fn voeux_famille(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(q): Query<ParAnneeEleve>,
+) -> Res<Json<VoeuxFamilleDto>> {
+    Ok(Json(
+        s.ent
+            .voeux_famille_a(
+                se.etablissement_id,
+                se.user_id,
+                &se.role,
+                q.annee_id,
+                q.eleve_id,
+                Utc::now(),
+            )
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn saisir_voeux_famille(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<VoeuxSaisieDto>,
+) -> Res<Json<VoeuxFamilleDto>> {
+    Ok(Json(
+        s.ent
+            .saisir_voeux_famille_a(se.etablissement_id, se.user_id, &se.role, &b, Utc::now())
             .await
             .map_err(map_db)?,
     ))

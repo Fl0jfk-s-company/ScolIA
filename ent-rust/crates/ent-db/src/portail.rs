@@ -206,7 +206,7 @@ impl PgEnt {
                     avec_budget("direction.protections", "Protections à confirmer", 4, self.tuile_protections(e, u, r)),
                     avec_budget("personnels.absences", "Personnels absents", 4, self.tuile_absences_personnels(e, r, jour, base)),
                     avec_budget("messagerie.non_lus", "Messages", 4, self.tuile_messages(e, u, r)),
-                    avec_budget("annonces.une", "À la une", 8, self.tuile_annonces_personnel(e, r)),
+                    avec_budget("annonces.une", "À la une", 8, self.tuile_annonces_personnel(e, u, r)),
                 );
                 [vs, journee, accueil, inscriptions, propositions, protections, rh, messages, annonces]
                     .into_iter()
@@ -284,8 +284,8 @@ impl PgEnt {
         t
     }
 
-    async fn tuile_annonces_personnel(&self, e: Uuid, r: &str) -> Source {
-        let list = self.list_annonces_for_actor(e, r, 3).await?;
+    async fn tuile_annonces_personnel(&self, e: Uuid, u: Uuid, r: &str) -> Source {
+        let list = self.list_annonces_for_actor(e, u, r, 3).await?;
         Ok(Some(Self::lignes_annonces(list)))
     }
 
