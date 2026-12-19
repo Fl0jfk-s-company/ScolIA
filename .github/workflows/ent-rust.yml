@@ -257,7 +257,7 @@ jobs:
     permissions:
       contents: read
       actions: write
-    timeout-minutes: 80
+    timeout-minutes: 150 # 19-12 : 80 min coupaient l'archive « sans labo » d'une entrée de file (cache froid, machines saturées)
     env:
       # Mémoire (2026-11-16) : à 4 compilations simultanées, l'archive « avec labo » dépasse la mémoire du
       # runner (16 Go) depuis que ent-db a grossi : job tué en ~3 min, sans journal (runs 308, 317, 318).
@@ -319,21 +319,21 @@ jobs:
           echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: Archive des binaires de test AVEC la feature labo (tous les paquets)
         run: |
-          # Un essai à -j2 borné à 30 min (le cas sain dure 12 min) ; blocage ou tué par earlyoom : un seul nouvel essai à -j1.
+          # Un essai à -j2 borné à 45 min (le cas sain dure 12 min) ; blocage ou tué par earlyoom : un seul nouvel essai à -j1.
           archive() { $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo nextest archive --locked --workspace --features ent-api/labo,ent-lab/labo --archive-file "$RUNNER_TEMP/labo.tar.zst"; }
           export -f archive
-          timeout 30m bash -c archive || {
+          timeout 45m bash -c archive || {
             echo "::warning::archive échouée ou bloquée, nouvel essai à -j1"
-            CARGO_BUILD_JOBS=1 timeout 30m bash -c archive
+            CARGO_BUILD_JOBS=1 timeout 45m bash -c archive
           }
       - name: Archive des binaires de test SANS la feature labo (ent-api, ent-db)
         run: |
-          # Un essai à -j2 borné à 30 min (le cas sain dure 12 min) ; blocage ou tué par earlyoom : un seul nouvel essai à -j1.
+          # Un essai à -j2 borné à 45 min (le cas sain dure 12 min) ; blocage ou tué par earlyoom : un seul nouvel essai à -j1.
           archive() { $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo nextest archive --locked -p ent-api -p ent-db -p ent-db-noyau --archive-file "$RUNNER_TEMP/sans-labo.tar.zst"; }
           export -f archive
-          timeout 30m bash -c archive || {
+          timeout 45m bash -c archive || {
             echo "::warning::archive échouée ou bloquée, nouvel essai à -j1"
-            CARGO_BUILD_JOBS=1 timeout 30m bash -c archive
+            CARGO_BUILD_JOBS=1 timeout 45m bash -c archive
           }
       - name: Inventaire des tests (références du contrôle de couverture)
         env:
