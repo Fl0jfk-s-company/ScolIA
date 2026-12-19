@@ -17,6 +17,8 @@ enum RegistreEcrans {
             ecranMesAbsences,
             ecranAnnuaire,
             ecranCdi,
+            ecranPaieCompteurs,
+            ecranArretPaie,
             ecranMonService,
             ecranAnnonces,
             ecranCantine,

@@ -19,6 +19,8 @@ object RegistreModules {
         Annuaire.DECLARATION,
         Annuaire.DECLARATION_SERVICE,
         Cdi.DECLARATION,
+        PaieCompteurs.DECLARATION,
+        ArretPaie.DECLARATION,
         DECLARATION_ANNONCES,
         DECLARATION_CANTINE,
         DECLARATION_COMPETENCES,
