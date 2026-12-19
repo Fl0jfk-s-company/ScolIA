@@ -1,0 +1,150 @@
+package fr.scolia.mobile.app.ecrans
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import fr.scolia.mobile.app.AppModele
+import fr.scolia.mobile.app.ui.Chargeur
+import fr.scolia.mobile.app.ui.Ligne
+import fr.scolia.mobile.app.ui.MiseAJour
+import fr.scolia.mobile.app.ui.Titre
+import fr.scolia.mobile.core.Cdi
+import fr.scolia.mobile.core.ErreurApi
+import fr.scolia.mobile.core.EtatConnexion
+import fr.scolia.mobile.core.Lecture
+import fr.scolia.mobile.core.NoticeCdi
+import fr.scolia.mobile.core.Profil
+import fr.scolia.mobile.core.annulerReservationCdi
+import fr.scolia.mobile.core.chercherNoticesCdi
+import fr.scolia.mobile.core.mesPretsCdi
+import fr.scolia.mobile.core.pretsEnfantCdi
+import fr.scolia.mobile.core.prolongerPretCdi
+import fr.scolia.mobile.core.reserverNoticeCdi
+import kotlinx.coroutines.launch
+
+/** Déclaration de l'écran « CDI » (une ligne dans [RegistreEcrans]). */
+val ecranCdi = EcranDeclare(Cdi.MODULE) { m, c, _ -> EcranCdi(m, c) }
+
+// CDI (socle 45, BIB3). L'élève voit **ses** prêts (prolongation), ses réservations (annulation) et cherche au catalogue
+// pour réserver quand tout est sorti. La famille voit des nombres et une échéance, jamais un titre (R-CDI3). Le comptoir
+// reste sur le web. Rien n'est gardé hors ligne ; un refus du serveur (maximum atteint, retard…) se lit tel quel.
+
+private fun <T> directCdi(v: T): Lecture<T> = Lecture(v, false, System.currentTimeMillis())
+
+@Composable
+fun EcranCdi(modele: AppModele, c: EtatConnexion.Connecte) {
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        when (c.espace.profil) {
+            Profil.FAMILLE -> {
+                Titre("CDI : les prêts de mon enfant")
+                AvecEnfants(modele) { e ->
+                    Chargeur("cdi-enfant-${e.id}", modele::sessionPerdue, { directCdi(modele.client!!.pretsEnfantCdi(e.id)) }) { p, _ ->
+                        Ligne(e.prenom, Cdi.libelleFamille(p), p.prochaineEcheance?.let { "prochaine échéance ${Cdi.jour(it)}" })
+                    }
+                }
+                Text("Les titres ne sont pas montrés aux familles.", style = MaterialTheme.typography.bodySmall)
+            }
+            else -> MesPretsCdi(modele)
+        }
+    }
+}
+
+@Composable
+private fun MesPretsCdi(modele: AppModele) {
+    var version by remember { mutableIntStateOf(0) }
+    var message by remember { mutableStateOf<String?>(null) }
+    Chargeur("cdi-moi-$version", modele::sessionPerdue, { directCdi(modele.client!!.mesPretsCdi()) }) { m, _ ->
+        Titre("Mes prêts")
+        message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        if (m.prets.isEmpty()) Text("Aucun prêt en cours.")
+        Cdi.pretsTries(m.prets).forEach { p ->
+            Ligne(Cdi.libellePret(p), Cdi.libelleEcheance(p))
+            ActionCdi(modele, "prolonge-${p.id}", "Prolonger", Cdi.intentionProlongation(p.id), { message = it; version++ }) { k -> modele.client!!.prolongerPretCdi(p.id, k) }
+            HorizontalDivider()
+        }
+        if (m.reservations.isNotEmpty()) Titre("Mes réservations")
+        m.reservations.forEach { r ->
+            Ligne(r.titre ?: "Document", Cdi.libelleReservation(r))
+            ActionCdi(modele, "annule-${r.id}", "Annuler la réservation", Cdi.intentionAnnulation(r.id), { message = it; version++ }) { k -> modele.client!!.annulerReservationCdi(r.id, k) }
+            HorizontalDivider()
+        }
+        Recherche(modele) { message = it; version++ }
+    }
+}
+
+@Composable
+private fun Recherche(modele: AppModele, termine: (String?) -> Unit) {
+    var saisie by rememberSaveable { mutableStateOf("") }
+    val q = saisie.trim()
+    Titre("Chercher au catalogue")
+    OutlinedTextField(
+        saisie, { saisie = it.take(80) },
+        label = { Text("Un titre, un auteur") }, singleLine = true,
+        modifier = Modifier.fillMaxWidth().testTag("cdi-recherche"),
+    )
+    if (q.length >= 2) {
+        Chargeur("cdi-notices-$q", modele::sessionPerdue, { directCdi(modele.client!!.chercherNoticesCdi(q)) }) { l, _ ->
+            if (l.isEmpty()) Text("Aucun document ne correspond.")
+            l.forEach { n -> Notice(modele, n, termine) }
+        }
+    }
+}
+
+@Composable
+private fun Notice(modele: AppModele, n: NoticeCdi, termine: (String?) -> Unit) {
+    val auteurs = n.auteurs.joinToString(", ") { a -> "${a.prenom.orEmpty()} ${a.nom}".trim() }
+    Ligne(n.titre, auteurs.ifBlank { null }, Cdi.libelleDisponibilite(n))
+    if (Cdi.reservable(n)) {
+        ActionCdi(modele, "reserve-${n.id}", "Réserver", Cdi.intentionReservation(n.id), termine) { k -> modele.client!!.reserverNoticeCdi(n.id, k) }
+    }
+    HorizontalDivider()
+}
+
+/** Bouton d'écriture : une intention, une clé d'idempotence ; le refus du serveur est lu tel quel. */
+@Composable
+private fun ActionCdi(modele: AppModele, tag: String, libelle: String, intention: String, termine: (String?) -> Unit, appel: suspend (String) -> Any?) {
+    var envoi by remember(tag) { mutableStateOf(false) }
+    val portee = rememberCoroutineScope()
+    OutlinedButton(
+        enabled = !envoi,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag),
+        onClick = {
+            envoi = true
+            portee.launch {
+                var retour: String? = null
+                try {
+                    modele.cles.executer(intention) { k -> appel(k) }
+                } catch (e: ErreurApi.NonAuthentifie) {
+                    modele.sessionPerdue()
+                } catch (e: ErreurApi.AppliTropAncienne) {
+                    MiseAJour.exiger(e.message)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    retour = e.message ?: "L'opération n'a pas abouti."
+                }
+                envoi = false
+                termine(retour)
+            }
+        },
+    ) { Text(libelle) }
+}

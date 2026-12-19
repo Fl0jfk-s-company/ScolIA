@@ -484,8 +484,9 @@ struct EcranAgenda: View {
     let espace: Espace
     var body: some View {
         switch espace.profil {
-        case .eleve: ListeCahier(modele: modele, chemin: Chemins.cahier(me.eleveId))
-        case .famille: AvecEnfants(modele: modele) { ListeCahier(modele: modele, chemin: Chemins.cahier($0.id)) }
+        // Travaux à faire (socle 20) : l'élève les coche, la famille les lit ; puis le cahier de textes de la classe.
+        case .eleve: CahierDeLEnfant(modele: modele, eleveId: nil, peutCocher: true)
+        case .famille: AvecEnfants(modele: modele) { CahierDeLEnfant(modele: modele, eleveId: $0.id, peutCocher: false) }
         default: AgendaPersonnel(modele: modele)
         }
     }
@@ -523,8 +524,11 @@ private let jours = ["", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Sam
 struct ListeEdt: View {
     let modele: AppModele
     let chemin: String
+    /// Élève ou enfant : ses changements d'emploi du temps (socle 10) s'affichent avant la grille.
+    var changementsPour: String?
     var body: some View {
         List {
+            if let id = changementsPour { ChangementsEdtSection(modele: modele, eleveId: id) }
             Chargeur(modele: modele, cle: chemin, charger: { try await modele.lecteur!.lire(chemin, [EdtCreneau].self) }) { cr, _ in
                 if cr.isEmpty { Text("Aucun cours.") }
                 ForEach(Array(Set(cr.map(\.jourSemaine))).sorted(), id: \.self) { j in
@@ -547,9 +551,9 @@ struct EcranEdt: View {
     var body: some View {
         switch espace.profil {
         case .eleve:
-            if let id = me.eleveId { ListeEdt(modele: modele, chemin: Chemins.edtEleve(id, aujourdHui())) }
+            if let id = me.eleveId { ListeEdt(modele: modele, chemin: Chemins.edtEleve(id, aujourdHui()), changementsPour: id) }
         case .famille:
-            AvecEnfants(modele: modele) { ListeEdt(modele: modele, chemin: Chemins.edtEleve($0.id, aujourdHui())) }
+            AvecEnfants(modele: modele) { ListeEdt(modele: modele, chemin: Chemins.edtEleve($0.id, aujourdHui()), changementsPour: $0.id) }
         default:
             ListeEdt(modele: modele, chemin: Chemins.mesCreneaux(aujourdHui()))
         }
