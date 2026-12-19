@@ -1,0 +1,4 @@
+
+**2601** `ia_journal` (`ent_ia_journal` : une ligne par demande à l'assistant, **sans aucun texte libre** (codes, compteurs, identifiants) ; `ent_ia_journal_capacite` : capacités appelées, cible nominative purgeable par la seule procédure `ent_ia_journal_purger_cibles` ; `ent_ia_journal_donnee` : classes de données lues, **C3 et C4 refusées par la base** ; `ent_ia_journal_alerte` : alertes de liste fermée). Ajout seul : UPDATE et DELETE refusés (42501). Ajoute `ent_journal_modif.origine` (`assistant|palette|regle|controle:<uuid>`, nullable). Le numéro 2612 prévu par la fiche CH2 pour l'index de purge est **pris par les bourses** (B2) : l'index de purge est dans 2601. Fin de tableau (règle 38), numéro sous 6434 : `MIGRATION_TAG` inchangé. 4 tables d'établissement avec RLS.
+
+**2604** `ia_consommation` (`ent_ia_consommation` : une ligne par jour, personne et tâche ; reconstructible depuis le journal ; remplie par le lot CH11). Fin de tableau, 1 table avec RLS.

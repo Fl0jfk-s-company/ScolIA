@@ -69,6 +69,7 @@ base64 = "0.22"
 ring = "0.17"
 chrono = { workspace = true }
 domain-eleve = { path = "../domain-eleve" }
+ent-ia = { path = "../ent-ia" }
 ent-auth = { path = "../ent-auth" }
 ent-db = { path = "../ent-db" }
 ent-discipline = { path = "../ent-discipline" }

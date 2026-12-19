@@ -12,9 +12,14 @@
 //! ouvert, du C3 seulement sous `ia.donnees_sensibles`, une commande fermée à l'IA n'est jamais appelée par une tâche. Aucun réseau ici.
 
 pub mod capacite;
+pub mod encadrement;
+pub mod fournisseur;
+pub mod orchestrateur;
 pub mod politique;
+pub mod pseudonymisation;
 pub mod registre;
 pub mod tache;
+pub mod validation_sortie;
 pub mod vocab;
 
 pub use capacite::{valider, Capacite, Violation};

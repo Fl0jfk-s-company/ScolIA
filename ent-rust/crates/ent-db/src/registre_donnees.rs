@@ -1210,7 +1210,13 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_habilitation_signature", "personnels", Portee::Etablissement).perso().export(),
     // Socle 30 (assistant IA), lot CH1 (2600) : réglages de l'IA de l'établissement (coupe-circuit, fournisseurs autorisés, tâches ouvertes,
     // ouverture aux familles et aux élèves, langues). Aucun contenu d'échange ici (conversations : CH5).
+    // Socle 30, lot CH2 (2601, 2604) : journal de l'IA en ajout seul (codes et compteurs, jamais de contenu) et compteurs de consommation.
+    t("ent_ia_consommation", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_fournisseur_autorise", "conformite", Portee::Etablissement),
+    t("ent_ia_journal", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_journal_alerte", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_journal_capacite", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_journal_donnee", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_langue", "conformite", Portee::Etablissement),
     t("ent_ia_ouverture", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_reglage", "conformite", Portee::Etablissement).perso(),

@@ -219,6 +219,7 @@ mod competences_c2;
 mod competences_c7;
 mod competences_c3;
 mod bourses_b0;
+mod ia;
 mod postbac;
 mod paie_rh6;
 mod paie_moi;
