@@ -63,6 +63,37 @@ fn erreur(e: ErreurPilotage) -> EntDbError {
     }
 }
 
+/// Règle 4 du §8.1 pour un total publié à côté de cellules à un seul axe : la somme des cellules cachées doit atteindre `k`. Tant qu'une
+/// cellule est masquée et que la somme cachée reste sous `k` (ou qu'une seule cellule est cachée), la plus petite cellule encore publiable
+/// est masquée à son tour ; s'il n'en reste aucune, le total l'est lui-même. Sans effet hors de ce cas (axes croisés : grille du lot).
+fn masquer_par_soustraction(cellules: &[CelluleCalculee], d: &mut [Diffusion], k: i64) {
+    let Some(total) = cellules.iter().position(|c| c.modalite_1.is_none() && c.modalite_2.is_none()) else { return };
+    if cellules.iter().any(|c| c.modalite_2.is_some()) || d[total] != Diffusion::Publiable {
+        return;
+    }
+    let mut cachees: Vec<usize> = (0..cellules.len()).filter(|i| *i != total && d[*i].masquee()).collect();
+    if cachees.is_empty() {
+        return;
+    }
+    loop {
+        let somme: i64 = cachees.iter().map(|i| cellules[*i].effectif_base).sum();
+        if cachees.len() >= 2 && somme >= k {
+            return;
+        }
+        let petite = (0..cellules.len()).filter(|i| *i != total && d[*i] == Diffusion::Publiable).min_by_key(|i| cellules[*i].effectif_base);
+        match petite {
+            Some(i) => {
+                d[i] = Diffusion::MasqueSecondaire;
+                cachees.push(i);
+            }
+            None => {
+                d[total] = Diffusion::MasqueSecondaire;
+                return;
+            }
+        }
+    }
+}
+
 fn texte_diffusion(d: Diffusion) -> &'static str {
     match d {
         Diffusion::Publiable => "publiable",
@@ -197,6 +228,18 @@ impl PgEnt {
             }
         }
 
+        // Le total d'établissement n'est jamais la différence d'une cellule masquée : si un niveau est masqué, assez d'autres cellules le sont
+        // pour que les cellules cachées pèsent au moins k personnes, sinon le total l'est aussi (règle 4 du §8.1, par soustraction).
+        masquer_par_soustraction(cellules, &mut d, regles.k);
+
+        // Un seul calcul à la fois par (indicateur, période) : pas d'écritures croisées ni d'interblocage.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1 || ':' || $2 || ':' || $3, 0))")
+            .bind(etab.to_string())
+            .bind(code)
+            .bind(periode.to_string())
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         let calcul = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO pil_calcul (id, etablissement_id, indicateur_version_id, periode_id, declencheur, etat, fin) \
@@ -241,6 +284,15 @@ impl PgEnt {
                 _ => db(e),
             })?;
         }
+        // Les ports rendent leur périmètre complet : une cellule absente du nouveau calcul (niveau vidé) est retirée, jamais conservée périmée.
+        sqlx::query("DELETE FROM pil_valeur WHERE etablissement_id = $1 AND indicateur_version_id = $2 AND periode_id = $3 AND calcul_id <> $4")
+            .bind(etab)
+            .bind(ctx.version_id)
+            .bind(periode)
+            .bind(calcul)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         sqlx::query("DELETE FROM pil_a_recalculer WHERE etablissement_id = $1 AND indicateur_code = $2 AND periode_id = $3")
             .bind(etab)
             .bind(code)

@@ -206,6 +206,8 @@ pub const PAIEMENTS_FOURNISSEURS: &str = "/web/comptabilite/paiements";
 pub const MES_FACTURES: &str = "/web/mes-factures";
 /// Socle 37 : orientation (droit `orientation.gerer`).
 pub const ORIENTATION: &str = "/web/orientation";
+/// Socle 47 : pilotage (droit `pilotage.lire`).
+pub const PILOTAGE: &str = "/web/pilotage";
 
 /// Socle 26 : gestion des bourses (droit `bourses.gerer`).
 pub const BOURSES: &str = "/web/bourses";
@@ -758,6 +760,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // Socle 40 : restauration (self, consignes, volumes) selon le moteur de droits.
     if moteur.peut_scanner_repas() {
         v.push(entree("Restauration", RESTAURATION, NomIcone::Salle));
+    }
+    if moteur.a_etablissement("pilotage.lire") {
+        v.push(entree("Pilotage", PILOTAGE, NomIcone::Salle));
     }
     if moteur.a_etablissement("orientation.gerer") {
         v.push(entree("Orientation", ORIENTATION, NomIcone::Salle));
