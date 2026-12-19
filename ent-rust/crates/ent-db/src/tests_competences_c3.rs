@@ -34,7 +34,7 @@ async fn referentiel_maths(ent: &PgEnt, etab: Uuid, dir: Uuid, matiere: Uuid) ->
 }
 
 fn pos(eleve: Uuid, element: Uuid, niveau: &str) -> Positionner {
-    Positionner { eleve_id: eleve, element_id: element, date: None, statut: "positionne".into(), niveau: Some(niveau.into()) }
+    Positionner { eleve_id: eleve, element_id: element, date: None, statut: "positionne".into(), niveau: Some(niveau.into()), motif: None }
 }
 
 fn valider(eleve: Uuid, matiere: Uuid, periode: Uuid, statut: &str, niveau: Option<&str>) -> ValiderSynthese {

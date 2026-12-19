@@ -1,0 +1,306 @@
+//! Comptes payeurs (socle 24, lots F1 et F2) : routes `/finances/guichet/*`, `/finances/comptes`,
+//! `/finances/eleves/{id}/payeurs|designations` et `/finances/consequences*` d'`ent-api`, inchangées. Les types de
+//! réponse sont ceux d'`ent-types` (partagés avec le serveur). Montants en centimes, parts en points de base
+//! (10 000 = 100 %) : jamais de flottant. Qui voit quoi (guichet, comptes, conséquences) et la règle des parts
+//! sont décidés par le serveur ; ce client ne fait que relayer.
+
+use chrono::NaiveDate;
+use ent_types::finances_comptes::{
+    CompteDto, ConsequenceDto, DesignationAAccepterDto, GuichetCompteDto, GuichetPayeurDto,
+    JournalLigneDto, PayeursDto, PriseEnChargeDto, RapportAlertesDto, ResultatConsequencesDto,
+    ResultatDesignationDto, TacheDto,
+};
+use serde::Serialize;
+use uuid::Uuid;
+
+use crate::{ApiClient, ApiError, Methode};
+
+/// Une part d'une répartition : compte payeur, part en points de base, rang (1 principal, 2 suivant).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SaisiePart {
+    pub compte_id: Uuid,
+    pub part_bps: i32,
+    pub rang: i16,
+}
+
+/// Pièce de répartition : jugement, convention homologuée ou accord des deux.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SaisiePiece {
+    pub nature: String,
+    pub reference: String,
+    pub document_id: Option<Uuid>,
+}
+
+/// Corps de `POST /finances/eleves/{id}/designations`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SaisieDesignation {
+    pub categorie: String,
+    pub parts: Vec<SaisiePart>,
+    pub date_effet: NaiveDate,
+    pub piece: Option<SaisiePiece>,
+    pub motif: Option<String>,
+}
+
+/// Corps de `POST /finances/comptes` : un organisme payeur (employeur, comité d'entreprise, aide sociale, mairie).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SaisieOrganisme {
+    pub libelle: String,
+    pub siret: Option<String>,
+    pub reference_client: Option<String>,
+    pub organisme_public: bool,
+    pub chorus_pro: bool,
+}
+
+/// Corps de `POST /finances/prises-en-charge` : plafond en centimes, absent = sans plafond.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SaisiePriseEnCharge {
+    pub compte_id: Uuid,
+    pub eleve_id: Uuid,
+    pub reference: String,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    pub categories: Vec<String>,
+    pub plafond_centimes: Option<i64>,
+}
+
+impl ApiClient {
+    /// `GET /finances/guichet/recherche` : nom et prénom complets du payeur présent (5 résultats au plus, sans
+    /// adresse ni solde). Soumise au quota du guichet et journalisée. `auth` : `presentiel`, `espace_connecte` ou
+    /// `rappel_numero_enregistre`.
+    pub async fn guichet_rechercher(
+        &self,
+        nom: &str,
+        prenom: &str,
+        auth: &str,
+    ) -> Result<Vec<GuichetPayeurDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!(
+                "/finances/guichet/recherche?nom={}&prenom={}&auth={auth}",
+                crate::communication::encoder_requete(nom),
+                crate::communication::encoder_requete(prenom)
+            ),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /finances/guichet/comptes/{id}` : solde, échéances et (selon le rôle) documents du seul payeur présent.
+    pub async fn guichet_compte(
+        &self,
+        compte: Uuid,
+        auth: &str,
+    ) -> Result<GuichetCompteDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/finances/guichet/comptes/{compte}?auth={auth}"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /finances/comptes` : les comptes débiteurs (`facturation.lire`).
+    pub async fn finances_comptes(&self) -> Result<Vec<CompteDto>, ApiError> {
+        self.appel(Methode::Get, "/finances/comptes", None).await
+    }
+
+    /// `GET /finances/eleves/{id}/payeurs?categorie=&date=` : la répartition en vigueur à une date.
+    pub async fn finances_payeurs(
+        &self,
+        eleve: Uuid,
+        categorie: &str,
+        date: Option<NaiveDate>,
+    ) -> Result<PayeursDto, ApiError> {
+        let mut chemin = format!("/finances/eleves/{eleve}/payeurs?categorie={categorie}");
+        if let Some(d) = date {
+            chemin.push_str(&format!("&date={d}"));
+        }
+        self.appel(Methode::Get, &chemin, None).await
+    }
+
+    /// `POST /finances/eleves/{id}/designations` : propose une répartition. Effective tout de suite avec une pièce,
+    /// sinon en attente de l'acceptation des payeurs désignés.
+    pub async fn finances_designer_payeurs(
+        &self,
+        eleve: Uuid,
+        saisie: &SaisieDesignation,
+    ) -> Result<ResultatDesignationDto, ApiError> {
+        let corps = serde_json::to_value(saisie).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            &format!("/finances/eleves/{eleve}/designations"),
+            Some(corps),
+        )
+        .await
+    }
+
+    /// `GET /finances/consequences?eleve_id=` : conséquences proposées sur les pièces déjà émises.
+    pub async fn finances_consequences(
+        &self,
+        eleve: Option<Uuid>,
+    ) -> Result<Vec<ConsequenceDto>, ApiError> {
+        let chemin = match eleve {
+            Some(e) => format!("/finances/consequences?eleve_id={e}"),
+            None => "/finances/consequences".to_string(),
+        };
+        self.appel(Methode::Get, &chemin, None).await
+    }
+
+    /// `POST /finances/consequences/{groupe}/decision` : applique (brouillons d'avoir à émettre ensuite) ou refuse
+    /// (motif obligatoire).
+    pub async fn finances_decider_consequences(
+        &self,
+        groupe: Uuid,
+        appliquer: bool,
+        motif: Option<&str>,
+    ) -> Result<ResultatConsequencesDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/finances/consequences/{groupe}/decision"),
+            Some(serde_json::json!({ "appliquer": appliquer, "motif": motif })),
+        )
+        .await
+    }
+
+    /// `GET /finances/comptes?a_verifier=&type_debiteur=` : filtres facultatifs.
+    pub async fn finances_comptes_filtres(
+        &self,
+        a_verifier: bool,
+        type_debiteur: &str,
+    ) -> Result<Vec<CompteDto>, ApiError> {
+        let mut q: Vec<String> = Vec::new();
+        if a_verifier {
+            q.push("a_verifier=true".into());
+        }
+        if !type_debiteur.is_empty() {
+            q.push(format!("type_debiteur={type_debiteur}"));
+        }
+        let chemin = if q.is_empty() {
+            "/finances/comptes".to_string()
+        } else {
+            format!("/finances/comptes?{}", q.join("&"))
+        };
+        self.appel(Methode::Get, &chemin, None).await
+    }
+
+    /// `POST /finances/comptes` : crée un compte d'organisme (SIRET contrôlé par le serveur).
+    pub async fn finances_creer_organisme(
+        &self,
+        saisie: &SaisieOrganisme,
+    ) -> Result<CompteDto, ApiError> {
+        let corps = serde_json::to_value(saisie).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(Methode::Post, "/finances/comptes", Some(corps))
+            .await
+    }
+
+    /// `GET /finances/prises-en-charge` : 500 au plus ; la référence est masquée pour qui n'a pas `facturation.lire`.
+    pub async fn finances_prises_en_charge(&self) -> Result<Vec<PriseEnChargeDto>, ApiError> {
+        self.appel(Methode::Get, "/finances/prises-en-charge", None)
+            .await
+    }
+
+    /// `POST /finances/prises-en-charge`.
+    pub async fn finances_creer_prise_en_charge(
+        &self,
+        saisie: &SaisiePriseEnCharge,
+    ) -> Result<PriseEnChargeDto, ApiError> {
+        let corps = serde_json::to_value(saisie).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(Methode::Post, "/finances/prises-en-charge", Some(corps))
+            .await
+    }
+
+    /// `POST /finances/prises-en-charge/{id}/reactiver` : nouvelle fin et motif (3 à 200 caractères), journalisés.
+    pub async fn finances_reactiver_prise(
+        &self,
+        id: Uuid,
+        au: NaiveDate,
+        motif: &str,
+    ) -> Result<PriseEnChargeDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/finances/prises-en-charge/{id}/reactiver"),
+            Some(serde_json::json!({ "au": au, "motif": motif })),
+        )
+        .await
+    }
+
+    /// `POST /finances/prises-en-charge/alertes` : le jour de référence est celui du serveur.
+    pub async fn finances_alerter_prises(&self) -> Result<RapportAlertesDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/finances/prises-en-charge/alertes",
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
+    /// `GET /finances/taches?statut=` : `ouverte` (défaut), `resolue` ou `abandonnee`.
+    pub async fn finances_taches(&self, statut: &str) -> Result<Vec<TacheDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/finances/taches?statut={statut}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /finances/taches/{id}/abandonner` : motif obligatoire (300 caractères au plus).
+    pub async fn finances_abandonner_tache(&self, id: Uuid, motif: &str) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/finances/taches/{id}/abandonner"),
+            Some(serde_json::json!({ "motif": motif })),
+        )
+        .await
+    }
+
+    /// `GET /finances/famille/designations-a-accepter` : les répartitions proposées qui attendent la réponse de la
+    /// personne connectée (ses parts et le nombre des autres payeurs, jamais leur identité).
+    pub async fn finances_designations_a_accepter(
+        &self,
+    ) -> Result<Vec<DesignationAAccepterDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            "/finances/famille/designations-a-accepter",
+            None,
+        )
+        .await
+    }
+
+    /// `POST /finances/designations/{groupe}/accepter|refuser` : un refus ne change rien et prévient le secrétariat.
+    pub async fn finances_repondre_designation(
+        &self,
+        groupe: Uuid,
+        accepter: bool,
+    ) -> Result<ResultatDesignationDto, ApiError> {
+        let action = if accepter { "accepter" } else { "refuser" };
+        self.appel(
+            Methode::Post,
+            &format!("/finances/designations/{groupe}/{action}"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
+    /// `GET /finances/journal?limite=` : le journal financier (ajout seul). `facturation.journal` voit tout ; un autre
+    /// membre de la facturation ne voit que ses propres gestes. 500 lignes au plus.
+    pub async fn finances_journal(&self, limite: u32) -> Result<Vec<JournalLigneDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/finances/journal?limite={limite}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /finances/guichet/quota` : nombre d'actions par agent et par jour au guichet (1 à 1 000) ; renvoie la valeur
+    /// enregistrée.
+    pub async fn finances_definir_quota_guichet(&self, par_jour: i32) -> Result<i32, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/finances/guichet/quota",
+            Some(serde_json::json!({ "par_jour": par_jour })),
+        )
+        .await
+    }
+}

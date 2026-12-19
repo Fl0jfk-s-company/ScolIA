@@ -109,7 +109,7 @@ final class CapacitesTests: XCTestCase {
 
     func testSansDroitLePersonnelAQueLeSocle() {
         let e = Capacites.espace(me: me("direction"), droits: [])
-        XCTAssertEqual(e.modules, [.accueil, .messagerie, .edt, .aesh, .profil])
+        XCTAssertEqual(e.modules, [.accueil, .messagerie, .edt, .calendrier, .aesh, .mesAbsences, .aFaire, .annonces, .notifications, .profil])
     }
 
     func testInclusionMesAmenagementsEtMesEleves() {
@@ -125,10 +125,33 @@ final class CapacitesTests: XCTestCase {
         XCTAssertTrue(Capacites.espace(me: me("aesh"), droits: []).contient(.aesh))
     }
 
+    func testInclusionIn10bConvocationsEtListeDuProfesseur() {
+        XCTAssertTrue(Capacites.espace(me: me("parent"), droits: []).contient(.mesConvocations))
+        XCTAssertTrue(Capacites.espace(me: me("eleve", eleve: "el1"), droits: []).contient(.mesConvocations))
+        XCTAssertFalse(Capacites.espace(me: me("prof"), droits: droitsProf).contient(.mesConvocations))
+        let lecteur = [Droit(action: "amenagements.lire", portee: "mes_classes")]
+        XCTAssertTrue(Capacites.espace(me: me("prof"), droits: droitsProf + lecteur).contient(.elevesAmenages))
+        XCTAssertFalse(Capacites.espace(me: me("prof"), droits: droitsProf).contient(.elevesAmenages), "sans le droit, pas de liste")
+        XCTAssertFalse(Capacites.espace(me: me("parent"), droits: []).contient(.elevesAmenages))
+    }
+
+    func testMesClassesPourLePersonnelQuiEnseigne() {
+        XCTAssertTrue(Capacites.espace(me: me("prof"), droits: droitsProf).contient(.mesClasses))
+        XCTAssertFalse(Capacites.espace(me: me("direction"), droits: [Droit(action: "absences.lire", portee: "etablissement")]).contient(.mesClasses))
+        XCTAssertFalse(Capacites.espace(me: me("parent"), droits: []).contient(.mesClasses))
+    }
+
+    func testFicheEleveAllegeePourLePersonnelQuiALAnnuaire() {
+        XCTAssertTrue(Capacites.espace(me: me("prof"), droits: droitsProf + [Droit(action: "eleves.annuaire", portee: "mes_classes")]).contient(.eleves))
+        XCTAssertFalse(Capacites.espace(me: me("prof"), droits: droitsProf).contient(.eleves))
+        XCTAssertFalse(Capacites.espace(me: me("parent"), droits: []).contient(.eleves))
+        XCTAssertFalse(Capacites.espace(me: me("eleve", eleve: "el1"), droits: []).contient(.eleves))
+    }
+
     func testSaisieDeNotesParLaGrilleAvecLeDroit() {
         // Palier « notes eva » : la saisie passe par `/eva/*` (l'ancienne `POST /eleves/{id}/notes` reste fermée, 410).
         let e = Capacites.espace(me: me("x"), droits: [Droit(action: "notes.saisir", portee: "designes", cibles: ["c1"])])
-        XCTAssertEqual(e.modules, [.accueil, .messagerie, .edt, .saisieNotes, .profil])
+        XCTAssertEqual(e.modules, [.accueil, .messagerie, .edt, .calendrier, .saisieNotes, .mesAbsences, .aFaire, .annonces, .notifications, .profil])
         XCTAssertFalse(Capacites.espace(me: me("x"), droits: [Droit(action: "notes.lire", portee: "etablissement")]).modules.contains(.saisieNotes))
     }
 
@@ -147,6 +170,16 @@ final class RattachementTests: XCTestCase {
         XCTAssertEqual(r.baseURL.absoluteString, "https://lpnb.scolia.fr")
         XCTAssertEqual(r.slug, "lpnb")
         XCTAssertEqual(r.invitation, "AbCdEf123456")
+    }
+
+    func testInvitationAgent() {
+        let jeton = String(repeating: "ab", count: 48)
+        guard case .ok(let r) = l.lire("https://lpnb.scolia.fr/invitation-personnel?token=\(jeton)") else { return XCTFail() }
+        XCTAssertEqual(r.invitation, jeton)
+        guard case .ok(let r2) = l.lire("https://lpnb.scolia.fr/rejoindre?token=\(jeton)") else { return XCTFail() }
+        XCTAssertNil(r2.invitation)
+        guard case .ok(let r3) = l.lire("https://lpnb.scolia.fr/autre?invitation=AbCdEf123456") else { return XCTFail() }
+        XCTAssertNil(r3.invitation)
     }
 
     func testSaisieCourte() {

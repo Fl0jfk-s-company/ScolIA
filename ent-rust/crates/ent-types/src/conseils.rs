@@ -171,3 +171,169 @@ pub struct TransitionDto {
     pub le: DateTime<Utc>,
     pub motif: Option<String>,
 }
+
+// ───────────────────────── Lot B2 : préparation du conseil ─────────────────────────
+
+/// Dépôt d'un avis ou d'une note au président pour un élève (BUL-124, BUL-125). Le redéposer remplace le précédent.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AvisSaisieDto {
+    pub eleve_id: Uuid,
+    /// `avis` (lisible des acteurs du conseil) ou `note_president` (lisible de son auteur et du président seulement).
+    pub nature: String,
+    pub texte: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AvisDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub auteur_user_id: Uuid,
+    pub nature: String,
+    pub texte: String,
+    pub modifie_le: DateTime<Utc>,
+}
+
+/// Marquage d'un élève « à discuter » (BUL-122) : un motif parmi une liste fermée.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MarquageSaisieDto {
+    pub eleve_id: Uuid,
+    pub motif_code: String,
+}
+
+/// Un élève à discuter : les motifs distincts et le nombre de personnes qui l'ont marqué. Jamais d'auteur ni de texte.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EleveADiscuterDto {
+    pub eleve_id: Uuid,
+    pub motifs: Vec<String>,
+    pub nb_marqueurs: i64,
+}
+
+/// État de préparation d'un conseil (BUL-126) : des nombres, aucun contenu.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EtatPreparationDto {
+    pub conseil_id: Uuid,
+    pub etat: String,
+    pub effectif: i64,
+    pub eleves_avec_avis: i64,
+    pub eleves_marques: i64,
+    pub notes_au_president: i64,
+    pub professeurs_convoques: i64,
+    pub professeurs_sans_avis: i64,
+}
+
+// ───────────────────────── Lot B3 : la séance ─────────────────────────
+
+/// Émargement d'un participant (BUL-135) : `present`, `distance`, `excuse` ou `absent`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EmargementDto {
+    pub user_id: Uuid,
+    pub presence: String,
+}
+
+/// Arrêt de l'examen d'un élève (BUL-139 à BUL-145) : tout est proposition du conseil, jamais décision.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ArretExamenDto {
+    pub eleve_id: Uuid,
+    #[serde(default)]
+    pub appreciation_conseil: Option<String>,
+    /// `tres_favorable`, `favorable` ou `doit_faire_ses_preuves` (R-B12).
+    #[serde(default)]
+    pub avis_examen: Option<String>,
+    /// `passage`, `redoublement` (avec son motif pédagogique), `orientation` ou `aucune`.
+    #[serde(default)]
+    pub proposition_nature: Option<String>,
+    #[serde(default)]
+    pub proposition_motif: Option<String>,
+    /// Mentions retenues (0 à n), parmi les types actifs de l'établissement.
+    #[serde(default)]
+    pub mention_type_ids: Vec<Uuid>,
+    /// Motif d'une modification d'un examen déjà arrêté (obligatoire alors).
+    #[serde(default)]
+    pub motif_modification: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ExamenDto {
+    pub eleve_id: Uuid,
+    pub etat: String,
+    pub appreciation_conseil: Option<String>,
+    pub avis_examen: Option<String>,
+    pub proposition_nature: Option<String>,
+    pub proposition_motif: Option<String>,
+    pub mention_type_ids: Vec<Uuid>,
+    pub delegues_sortis: bool,
+    pub version: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DeleguesSortisDto {
+    pub eleve_id: Uuid,
+    pub sortis: bool,
+}
+
+/// Arrêt en lot des élèves « sans remarque » (BUL-147) : aucune appréciation, mention ni proposition.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ArretEnLotDto {
+    pub eleve_ids: Vec<Uuid>,
+}
+
+// ───────────────────────── Lot B4 : procès-verbal et synthèse des délégués ─────────────────────────
+
+/// Notes du procès-verbal (BUL-148) : jamais de cas individuel hors présence des délégués. Au moins un des deux textes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PvSaisieDto {
+    #[serde(default)]
+    pub texte_synthese: Option<String>,
+    #[serde(default)]
+    pub interventions_delegues: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PvDto {
+    pub conseil_id: Uuid,
+    /// `brouillon` ou `valide` (figé).
+    pub etat: String,
+    pub texte_synthese: Option<String>,
+    pub interventions_delegues: Option<String>,
+    pub valide_par: Option<Uuid>,
+    pub valide_le: Option<DateTime<Utc>>,
+    pub version: i32,
+}
+
+/// Une décision du conseil au procès-verbal : mentions et propositions, sans l'appréciation ni les échanges (§7.6).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DecisionPvDto {
+    pub eleve_id: Uuid,
+    pub mention_type_ids: Vec<Uuid>,
+    pub proposition_nature: Option<String>,
+    pub avis_examen: Option<String>,
+}
+
+/// Aperçu du procès-verbal à relire par le président (BUL-150) : séance, présences, décisions, notes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PvApercuDto {
+    pub conseil_id: Uuid,
+    pub debut: DateTime<Utc>,
+    pub president_user_id: Uuid,
+    pub presents: Vec<Uuid>,
+    pub excuses: Vec<Uuid>,
+    pub absents: Vec<Uuid>,
+    pub decisions: Vec<DecisionPvDto>,
+    pub pv: Option<PvDto>,
+}
+
+/// Compte rendu anonyme pour les délégués des parents (BUL-152) : aucune donnée individuelle.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SyntheseDelegueSaisieDto {
+    pub texte: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SyntheseDelegueDto {
+    pub conseil_id: Uuid,
+    pub texte: String,
+    pub valide_par: Option<Uuid>,
+    pub valide_le: Option<DateTime<Utc>>,
+    /// À renvoyer à la validation : le président valide ce qu'il a relu, pas une version plus récente.
+    pub modifie_le: DateTime<Utc>,
+}

@@ -11,19 +11,23 @@ pub struct LigneNotanet {
     pub nom: String,
     pub prenom: String,
     pub matiere: String,
-    pub note_sur_20: f64,
+    /// Valeur publiée telle quelle (aucun recalcul d'échelle, EX0 XD3).
+    pub note: f64,
+    /// Barème publié de la note.
+    pub sur: f64,
 }
 
 pub fn render_notanet_csv(lignes: &[LigneNotanet]) -> String {
-    let mut out = String::from("ine;nom;prenom;matiere;note\n");
+    let mut out = String::from("ine;nom;prenom;matiere;note;sur\n");
     for l in lignes {
         out.push_str(&format!(
-            "{};{};{};{};{:.2}\n",
+            "{};{};{};{};{};{}\n",
             cellule_csv(&l.ine),
             cellule_csv(&l.nom),
             cellule_csv(&l.prenom),
             cellule_csv(&l.matiere),
-            l.note_sur_20
+            l.note,
+            l.sur
         ));
     }
     out
@@ -55,5 +59,20 @@ mod tests {
     #[test]
     fn csv() {
         assert!(render_notanet_csv(&[]).starts_with("ine;nom;"));
+    }
+
+    #[test]
+    fn la_note_publiee_n_est_jamais_remise_sur_20() {
+        let l = LigneNotanet {
+            ine: "1".into(),
+            nom: "A".into(),
+            prenom: "B".into(),
+            matiere: "MATH".into(),
+            note: 7.5,
+            sur: 10.0,
+        };
+        let csv = render_notanet_csv(&[l]);
+        assert!(csv.ends_with("MATH;7.5;10\n"), "{csv}");
+        assert!(csv.starts_with("ine;nom;prenom;matiere;note;sur\n"));
     }
 }

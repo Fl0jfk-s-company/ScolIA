@@ -153,7 +153,7 @@ async fn exiger_personnel(
 }
 
 /// Date d'arrêt de la classe pour la période : celle de la classe si elle est arrêtée, sinon celle de la période.
-async fn date_arret(
+pub(crate) async fn date_arret(
     conn: &mut PgConnection,
     etab: Uuid,
     periode: Uuid,

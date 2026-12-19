@@ -1,0 +1,10 @@
+[package]
+name = "ent-rh-echeances"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Échéances légales du personnel (socle 49, lot RH6a) : calcul pur des dates et des niveaux d'alerte"
+
+[dependencies]
+ent-dsn = { path = "../ent-dsn" }

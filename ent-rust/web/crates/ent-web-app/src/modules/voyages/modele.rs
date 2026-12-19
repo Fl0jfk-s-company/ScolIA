@@ -247,6 +247,10 @@ pub struct SaisieVoyage {
     pub effectif: String,
     pub adultes: String,
     pub point_rendez_vous: String,
+    /// Dernier jour d'inscription (`AAAA-MM-JJ`), facultatif.
+    pub limite: String,
+    /// Modalités de paiement annoncées aux familles, facultatives.
+    pub paiement: String,
     pub besoin_car: bool,
     pub classes: Vec<Uuid>,
 }
@@ -355,6 +359,24 @@ pub(super) fn composer_public(
     if fin <= debut {
         erreur(&mut e, "voy-date-fin", "Le retour doit suivre le départ.");
     }
+    let limite = match opt(&s.limite) {
+        None => None,
+        Some(l) => match NaiveDate::parse_from_str(&l, "%Y-%m-%d") {
+            Ok(d) if d <= dd => Some(d),
+            Ok(_) => {
+                erreur(
+                    &mut e,
+                    "voy-limite",
+                    "La date limite d'inscription ne peut pas suivre le départ.",
+                );
+                None
+            }
+            Err(_) => {
+                erreur(&mut e, "voy-limite", "Date limite d'inscription illisible.");
+                None
+            }
+        },
+    };
     if !e.is_empty() {
         return Err(e);
     }
@@ -380,6 +402,8 @@ pub(super) fn composer_public(
         point_rendez_vous: opt(&s.point_rendez_vous),
         consignes_transport: None,
         places_encadrant_a_pourvoir: 0,
+        inscription_limite: limite,
+        paiement_modalites: opt(&s.paiement),
     })
 }
 
@@ -424,6 +448,27 @@ mod tests {
             classes: vec![Uuid::nil()],
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn date_limite_et_paiement_sont_facultatifs_et_controles() {
+        let mut s = valide();
+        let sans = composer(&s).unwrap();
+        assert_eq!(sans.inscription_limite, None);
+        assert_eq!(sans.paiement_modalites, None);
+        s.limite = "2027-02-20".into();
+        s.paiement = "  Trois chèques  ".into();
+        let ok = composer(&s).unwrap();
+        assert_eq!(ok.inscription_limite, NaiveDate::from_ymd_opt(2027, 2, 20));
+        assert_eq!(ok.paiement_modalites.as_deref(), Some("Trois chèques"));
+        s.limite = "2027-03-11".into();
+        let e = composer(&s).unwrap_err();
+        assert!(e.iter().any(|(c, _)| c == "voy-limite"));
+        s.limite = "demain".into();
+        assert!(composer(&s)
+            .unwrap_err()
+            .iter()
+            .any(|(c, _)| c == "voy-limite"));
     }
 
     #[test]

@@ -487,3 +487,46 @@ pub struct ExportLivretDto {
     pub nb_eleves: u32,
     pub empreinte: String,
 }
+
+// ───────────────────────── Demande d'explication sur un bulletin (socle 23, BUL-260) ─────────────────────────
+
+/// Une demande d'explication sur une appréciation ou une mention d'un bulletin publié.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DemandeExplicationSaisieDto {
+    /// `appreciation`, `mention`, `moyenne` ou `autre`.
+    pub cible: String,
+    /// Matière concernée (facultative, 120 caractères au plus).
+    #[serde(default)]
+    pub matiere: Option<String>,
+    /// Le message (1 à 1000 caractères, sans information de santé).
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DemandeExplicationDto {
+    pub id: Uuid,
+    pub bulletin_id: Uuid,
+    pub eleve_id: Uuid,
+    pub cible: String,
+    pub matiere: Option<String>,
+    pub message: String,
+    /// `ouverte` ou `repondue`.
+    pub etat: String,
+    pub reponse: Option<String>,
+    pub repondu_le: Option<DateTime<Utc>>,
+    pub cree_le: DateTime<Utc>,
+}
+
+/// Une demande à traiter par le personnel : la demande et l'élève concerné.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DemandeATraiterDto {
+    pub demande: DemandeExplicationDto,
+    pub eleve_nom: String,
+    pub eleve_prenom: String,
+}
+
+/// La réponse du personnel (1 à 1500 caractères).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReponseDemandeDto {
+    pub reponse: String,
+}
