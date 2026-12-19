@@ -75,6 +75,20 @@ async fn comptabilite_http_sans_session_et_sans_droit() {
             None,
         ),
         ("GET", format!("/comptabilite/exercices/{id}/fec"), None),
+        ("GET", "/comptabilite/reglementation/parametres".into(), None),
+        (
+            "POST",
+            "/comptabilite/reglementation/parametres".into(),
+            Some(json!({ "cle": "tva_taux_normal", "valide_du": "2030-01-01", "valeur_bp": 2100, "source": "loi" })),
+        ),
+        ("GET", "/comptabilite/reglementation/parametres/historique?cle=tva_taux_normal".into(), None),
+        ("POST", "/comptabilite/reglementation/initialiser".into(), None),
+        ("GET", "/comptabilite/reglementation/notes".into(), None),
+        (
+            "POST",
+            "/comptabilite/reglementation/notes".into(),
+            Some(json!({ "titre": "Seuil", "contenu": "Relevé", "date_effet": "2026-04-01" })),
+        ),
         ("GET", "/comptabilite/plan".into(), None),
         ("GET", "/comptabilite/analytique/axes".into(), None),
         ("POST", "/comptabilite/analytique/initialiser".into(), None),
@@ -142,6 +156,18 @@ async fn comptabilite_http_sans_session_et_sans_droit() {
             "/comptabilite/faits/finances".into(),
             Some(json!({ "du": "2026-09-01", "au": "2026-09-30" })),
         ),
+        (
+            "GET",
+            format!("/comptabilite/etats/grand-livre?{exercice}&compte=706100"),
+            None,
+        ),
+        ("GET", format!("/comptabilite/etats/journaux?{exercice}"), None),
+        ("GET", format!("/comptabilite/etats/balance?{exercice}"), None),
+        (
+            "GET",
+            format!("/comptabilite/etats/balance-agee?{exercice}&au=2026-12-31"),
+            None,
+        ),
         ("GET", format!("/comptabilite/budgets?{exercice}"), None),
         (
             "POST",
@@ -163,6 +189,28 @@ async fn comptabilite_http_sans_session_et_sans_droit() {
             format!("/comptabilite/budgets/{id}/voter"),
             Some(json!({ "date_vote": "2026-12-01", "instance": "CA" })),
         ),
+        // CG9b : lettrage, balance du cabinet, dossier de révision.
+        ("GET", "/comptabilite/lettrage".into(), None),
+        ("GET", "/comptabilite/lettrage/lignes?compte=411000".into(), None),
+        ("POST", "/comptabilite/lettrage".into(), Some(json!({ "ligne_ids": [id, id] }))),
+        ("POST", "/comptabilite/lettrage/automatique".into(), Some(json!({ "appliquer": false }))),
+        ("POST", format!("/comptabilite/lettrage/{id}/delettrer"), Some(json!({ "motif": "erreur" }))),
+        ("GET", format!("/comptabilite/rapprochement-cabinet?{exercice}"), None),
+        (
+            "POST",
+            "/comptabilite/rapprochement-cabinet".into(),
+            Some(json!({ "exercice_id": id, "date_balance": "2026-10-31", "source": "Cabinet", "csv": "411000;;1,00;" })),
+        ),
+        ("GET", format!("/comptabilite/rapprochement-cabinet/{id}"), None),
+        (
+            "POST",
+            format!("/comptabilite/rapprochement-cabinet/{id}/justifier"),
+            Some(json!({ "compte_numero": "411000", "justification": "en transit" })),
+        ),
+        ("POST", format!("/comptabilite/rapprochement-cabinet/{id}/annuler"), Some(json!({ "motif": "erreur" }))),
+        ("GET", format!("/comptabilite/revision?{exercice}"), None),
+        ("POST", "/comptabilite/revision/preparer".into(), Some(json!({ "exercice_id": id, "compte_numero": "411000" }))),
+        ("POST", "/comptabilite/revision/viser".into(), Some(json!({ "exercice_id": id, "compte_numero": "411000" }))),
     ];
     for (m, u, c) in &routes {
         assert_eq!(
