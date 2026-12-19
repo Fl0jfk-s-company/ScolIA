@@ -14,6 +14,7 @@ pub mod charger_communication;
 pub mod charger_modules;
 pub mod charger_vie;
 pub mod charger_voyages;
+pub mod charger_vie_scolaire;
 pub mod paie_referentiel;
 
 use thiserror::Error;
