@@ -8,8 +8,10 @@
 
 mod budget;
 mod edition;
+mod engagement;
 pub mod modele;
 mod modele_edition;
+mod modele_engagement;
 mod modele_programme;
 mod modele_serie;
 mod programme;
@@ -203,6 +205,7 @@ fn CarteSortie(s: SortieResumeDto) -> impl IntoView {
 fn VueFamille() -> impl IntoView {
     let l = LocalResource::new(|| async { session::client().voyages_famille().await });
     view! {
+        <engagement::SortiesASigner/>
         {move || match l.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement des sorties…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) => view! { <AccesRefuse message="Cet écran est réservé aux familles et au personnel."/> }.into_any(),
@@ -459,6 +462,7 @@ fn Fiche(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
         <programme::Programme d=d.clone() recharger=recharger/>
         <Encadrants d=d.clone() ecriture=ecriture/>
         <Participants d=d.clone() ecriture=ecriture/>
+        {d.acces.participants.then(|| view! { <engagement::PanneauEngagement id=id/> })}
         <budget::Budget id=id etat=s.etat.clone() version=s.version recharger=recharger/>
         <Circulaire d=d.clone()/>
         <Journal id=id/>
