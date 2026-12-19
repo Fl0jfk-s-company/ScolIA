@@ -6,7 +6,9 @@ name: Nettoyeur de la file de versement
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "*/5 * * * *"
+  # Le cron GitHub est irrégulier (3 passages en 9 h le 19-12) : on nettoie aussi à chaque nouvelle entrée de file.
+  merge_group:
   workflow_dispatch:
 
 permissions:
