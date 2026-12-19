@@ -1,0 +1,9 @@
+# Agenda (socle 19), travaux à faire du cahier de textes (socle 20) et changements d'EDT : lecture, réponse à une invitation
+# publiée, réponse à un coupon, et l'élève coche son travail fait. Créer, publier ou annuler restent sur le web (D-003).
+GET /agenda
+GET /agenda/evenements/{id}
+POST /agenda/evenements/{id}/reponse
+POST /agenda/evenements/{id}/coupon
+GET /cahier/agenda
+PUT /cahier/travaux/{id}/fait
+GET /eleves/{id}/edt/changements
