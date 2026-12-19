@@ -92,3 +92,16 @@ Dans le chargeur (`crates/ent-demo/src/charger_modules.rs`) :
 `charger_cpge` : rôle « Post-bac (démo) », unité CPGE, convention universitaire, 64 étudiants (fiches élèves sans classe, badge `CPGE00001`…), inscriptions parallèles (numéro étudiant ; les attestations CVEC, qui sont des documents, ne sont pas chargées), 22 trinômes, colloscope publié (198 colles, colleurs retrouvés par leur compte) et 576 notes de colles. Vérifié sur PostgreSQL 16 local, jeu complet, second passage sans rien recréer. Le générateur veille à ce qu'un trinôme compte 2 ou 3 étudiants (un trinôme d'un seul étudiant est refusé par le service).
 
 Restent : BTS (après la PR 631) et premier degré (après la PR 667).
+
+## Palier 16 : communication, CDI (prêts) et voyage (2026-12-19)
+
+Fichiers `charger_communication.rs`, `charger_cdi_prets.rs`, `charger_voyages.rs` ; branchés dans `seed_demo --charger` après les familles. Tout passe par les services, avec le compte de l'auteur du jeu. **Vérifié** sur PostgreSQL 16 local, jeu complet : second passage sans rien recréer.
+
+* **Annonces (26)** : 6, publiées par leur auteur (aperçu puis confirmation) ; auteur sans droit : l'administrateur. « élèves » devient « tous » (pas d'audience élèves). Date de publication non reproduite.
+* **Messages (27)** : 4 fils, ouverts par l'expéditeur à propos d'un enfant du responsable (prénom cité, sinon premier lien). État lu/non lu non reproduit.
+* **Agenda (29)** : 6 événements publiés vers leur public (aperçu, puis confirmation par empreinte) ; « direction » invite nommément les comptes de direction.
+* **Rendez-vous (28)** : 13 sur 14, dates **décalées d'un nombre constant de jours** pour être futures (premier au lendemain du chargement). Le professeur du fichier n'enseigne pas à l'élève (droits refusés) : repli sur le professeur principal de la classe. Un créneau en conflit pour l'hôte est refusé et rapporté.
+* **Cahier de textes (25)** : 34 travaux, échéances décalées d'un nombre constant de jours (première au jour du chargement) ; titre vide → « Travail de la séance ».
+* **Menus (63)** : 11 jours publiés, allergènes dans les notes.
+* **Prêts CDI (60, 61)** : après `charger_cdi` ; ouvrage → exemplaire par titre et rang ; 56 prêts ouverts au comptoir (carte émise à une fiche emprunteur), dont 25 rendus aussitôt (historique) ; 4 refusés (exemplaire déjà prêté dans le jeu). Dates du comptoir = jour du chargement ; les retards du jeu ne sont pas reproduits.
+* **Voyage (62, 62b)** : circuit complet de l'autorisation (création par un professeur d'anglais, 5 encadrants, 36 élèves, soumission, validation pédagogique, passage aux finances, budget validé par la comptabilité, autorisation par la direction) : le voyage est « ouvert ». Pas de car (pas de devis à signer). **Versements** (acompte 30 %, payé 100 %) : exigent les comptes de facturation des foyers ; tant que la facturation des familles n'est pas chargée, la comptabilité n'a aucune part à pointer (refus rapporté) ; rejouer `seed_demo` après la facturation les pose. L'autorisation parentale signée n'est pas chargée (document remis par la famille).
