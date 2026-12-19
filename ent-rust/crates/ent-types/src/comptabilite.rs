@@ -294,6 +294,281 @@ pub struct FecDto {
     pub contenu: String,
 }
 
+/// Un export FEC conservé (CG8b) : numéro continu par exercice, contenu et empreinte figés. Sans le contenu (liste).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FecExportDto {
+    pub id: Uuid,
+    pub exercice_id: Uuid,
+    /// Numéro continu par exercice, à partir de 1.
+    pub numero: i32,
+    pub nom_fichier: String,
+    pub provisoire: bool,
+    pub nb_ecritures: i64,
+    pub nb_lignes: i64,
+    pub nb_anomalies: i32,
+    /// SHA-256 du contenu, en hexadécimal.
+    pub empreinte: String,
+    pub produit_le: DateTime<Utc>,
+    pub annule_le: Option<DateTime<Utc>>,
+    pub annule_motif: Option<String>,
+}
+
+/// Un export FEC conservé, relu à l'identique (CG8b) : le contenu est celui de la production, vérifié contre son empreinte.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FecTelechargementDto {
+    pub export: FecExportDto,
+    pub contenu: String,
+}
+
+/// Annulation d'un export FEC conservé (motif obligatoire).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnnulerFecBody {
+    pub motif: String,
+}
+
+/// Un contrôle de pré-clôture d'un exercice (CG13a).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ControleClotureDto {
+    pub code: String,
+    pub libelle: String,
+    pub ok: bool,
+    pub detail: Option<String>,
+}
+
+/// Pré-clôture d'un exercice : contrôles et résultat provisoire (CG13a). `pret` : tous les contrôles sont verts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PreclotureDto {
+    pub exercice_id: Uuid,
+    pub controles: Vec<ControleClotureDto>,
+    /// Excédent (positif) ou déficit (négatif) : produits moins charges, en centimes.
+    pub resultat_centimes: i64,
+    pub pret: bool,
+}
+
+/// Clôture définitive d'un exercice et à-nouveaux de l'exercice suivant (CG13a).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClotureExerciceDto {
+    pub exercice_id: Uuid,
+    pub prochain_exercice_id: Uuid,
+    /// Écriture d'à-nouveaux validée (absente si l'exercice ne porte aucune écriture).
+    pub ecriture_a_nouveaux_id: Option<Uuid>,
+    pub nb_lignes: i64,
+    pub resultat_centimes: i64,
+}
+
+/// Une ligne des comptes annuels (CG13b) : un poste du bilan ou du compte de résultat, avec sa colonne N-1.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EtatAnnuelLigneDto {
+    /// `bilan_actif`, `bilan_passif` ou `resultat`.
+    pub etat_type: String,
+    pub code: String,
+    pub libelle: String,
+    pub ordre: i16,
+    pub montant_centimes: i64,
+    /// Repris tel quel de l'état figé de l'exercice précédent, s'il existe.
+    pub montant_n1_centimes: Option<i64>,
+}
+
+/// Comptes annuels d'un exercice (CG13b) : version de travail ou état figé.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EtatAnnuelDto {
+    pub id: Uuid,
+    pub exercice_id: Uuid,
+    pub version: i32,
+    /// `brouillon` ou `fige`.
+    pub etat: String,
+    pub total_actif_centimes: i64,
+    pub total_passif_centimes: i64,
+    /// Excédent (positif) ou déficit (négatif).
+    pub resultat_centimes: i64,
+    pub lignes: Vec<EtatAnnuelLigneDto>,
+}
+
+/// Poids d'une section dans une clé de répartition (CG11).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClePartBody {
+    pub section_id: Uuid,
+    pub poids: i64,
+}
+
+/// Corps de `PUT /comptabilite/analytique/cles` (`comptabilite.parametrer`) : définit ou remplace une clé.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DefinirCleBody {
+    pub code: String,
+    pub libelle: String,
+    /// `surface`, `effectifs` ou `manuelle`.
+    pub mode: String,
+    pub parts: Vec<ClePartBody>,
+}
+
+/// Une clé de répartition et ses poids (CG11).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleRepartitionDto {
+    pub id: Uuid,
+    pub code: String,
+    pub libelle: String,
+    pub mode: String,
+    pub parts: Vec<ClePartDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClePartDto {
+    pub section_id: Uuid,
+    pub section_code: String,
+    pub poids: i64,
+}
+
+/// Corps de `POST /comptabilite/analytique/lignes/{id}/cle` (`comptabilite.saisir`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AppliquerCleBody {
+    pub cle_code: String,
+}
+
+/// Corps de `PUT /comptabilite/exercices/{id}/unites` (`comptabilite.parametrer`) : quantité d'une unité d'œuvre d'une section.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SaisirUniteBody {
+    pub section_id: Uuid,
+    /// `repas`, `nuitee`, `eleve` ou `jour`.
+    pub code: String,
+    pub quantite: i64,
+}
+
+/// Coût de revient d'une unité d'œuvre d'une section : charges validées de la section divisées par la quantité.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CoutUniteDto {
+    pub unite: String,
+    pub quantite: i64,
+    pub cout_unitaire_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyntheseSectionDto {
+    pub section_code: String,
+    pub section_libelle: String,
+    pub charges_centimes: i64,
+    pub produits_centimes: i64,
+    /// Produits moins charges.
+    pub resultat_centimes: i64,
+    pub couts: Vec<CoutUniteDto>,
+}
+
+/// Synthèse d'un axe : réalisé, unités d'œuvre et coûts de revient par section (CG11).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyntheseDto {
+    pub axe_code: String,
+    pub sections: Vec<SyntheseSectionDto>,
+    pub charges_non_reparties_centimes: i64,
+    pub produits_non_repartis_centimes: i64,
+}
+
+/// Un sceau d'inaltérabilité posé sur un exercice (CG16a).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SceauDto {
+    pub id: Uuid,
+    pub exercice_id: Uuid,
+    pub numero: i32,
+    pub nb_ecritures: i64,
+    pub nb_journaux: i32,
+    pub empreinte: String,
+    pub signature: String,
+    pub scelle_le: DateTime<Utc>,
+}
+
+/// Résultat du contrôle d'un sceau (CG16a) : conforme, ou la liste des anomalies relevées.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SceauControleDto {
+    pub sceau_id: Uuid,
+    pub numero: i32,
+    pub scelle_le: DateTime<Utc>,
+    pub conforme: bool,
+    pub anomalies: Vec<String>,
+}
+
+/// Ligne de la balance d'ouverture reprise à la bascule (CG18). Le tiers se désigne par son numéro, jamais par un nom.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LigneRepriseBody {
+    pub compte_numero: String,
+    pub tiers_numero: Option<String>,
+    pub debit_centimes: i64,
+    pub credit_centimes: i64,
+}
+
+/// Corps de `POST /comptabilite/exercices/{id}/reprise` (`comptabilite.parametrer`) : balance d'ouverture et totaux déclarés de la
+/// balance de clôture officielle (l'écart doit être nul).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReprendreBalanceBody {
+    pub reference: String,
+    pub total_debit_centimes: i64,
+    pub total_credit_centimes: i64,
+    pub lignes: Vec<LigneRepriseBody>,
+}
+
+/// Résultat d'une reprise : l'écriture d'à-nouveaux validée (CG18).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepriseDto {
+    pub ecriture_id: Uuid,
+    pub nb_lignes: i64,
+    pub total_centimes: i64,
+}
+
+/// Une ligne d'une écriture de l'archive d'exercice (CG16b).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArchiveLigneDto {
+    pub ordre: i16,
+    pub compte_numero: String,
+    pub tiers_numero: Option<String>,
+    pub debit_centimes: i64,
+    pub credit_centimes: i64,
+}
+
+/// Une écriture validée de l'archive, avec son empreinte chaînée (CG16b).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArchiveEcritureDto {
+    pub journal_code: String,
+    pub numero: i64,
+    pub date_ecriture: NaiveDate,
+    pub date_piece: Option<NaiveDate>,
+    pub piece_ref: Option<String>,
+    pub libelle: String,
+    pub empreinte: String,
+    pub empreinte_precedente: Option<String>,
+    pub lignes: Vec<ArchiveLigneDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArchiveTeteDto {
+    pub journal_code: String,
+    pub dernier_numero: i64,
+    pub empreinte: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArchiveSceauDto {
+    pub numero: i32,
+    pub nb_ecritures: i64,
+    pub empreinte: String,
+    pub signature: String,
+    pub tetes: Vec<ArchiveTeteDto>,
+}
+
+/// Archive d'un exercice (CG16b) : écritures validées, empreintes et sceaux, vérifiable hors ligne avec l'outil `ent-verif`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArchiveExerciceDto {
+    pub version: u32,
+    pub etablissement_id: Uuid,
+    pub exercice_id: Uuid,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    pub ecritures: Vec<ArchiveEcritureDto>,
+    pub sceaux: Vec<ArchiveSceauDto>,
+}
+
 /// Une section d'un axe analytique (une activité, un séjour, un pôle, un site).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SectionDto {

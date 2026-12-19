@@ -28,6 +28,21 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/comptabilite/exercices/{id}/integrite", post(integrite))
         .route("/comptabilite/exercices/{id}/fec", get(fec))
+        .route("/comptabilite/exercices/{id}/preparation-cloture", get(preparer_cloture))
+        .route("/comptabilite/exercices/{id}/cloturer", post(cloturer_exercice))
+        .route("/comptabilite/exercices/{id}/sceller", post(sceller))
+        .route("/comptabilite/exercices/{id}/reprise", post(reprendre_balance))
+        .route("/comptabilite/exercices/{id}/sceaux", get(controler_sceaux))
+        .route("/comptabilite/exercices/{id}/archive", get(archive))
+        .route("/comptabilite/exercices/{id}/comptes-annuels", get(comptes_annuels).post(generer_comptes_annuels))
+        .route("/comptabilite/comptes-annuels/{id}/figer", post(figer_comptes_annuels))
+        .route(
+            "/comptabilite/exercices/{id}/fec/enregistrer",
+            post(fec_enregistrer),
+        )
+        .route("/comptabilite/exercices/{id}/fec/exports", get(fec_exports))
+        .route("/comptabilite/fec/{id}", get(fec_telecharger))
+        .route("/comptabilite/fec/{id}/annuler", post(fec_annuler))
         .route(
             "/comptabilite/periodes/{id}/cloturer",
             post(cloturer_periode),
@@ -60,10 +75,17 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/comptabilite/analytique/lignes/{id}", put(repartir_ligne))
         .route("/comptabilite/analytique/realise", get(realise))
+        .route("/comptabilite/analytique/cles", get(cles).put(definir_cle))
+        .route("/comptabilite/analytique/lignes/{id}/cle", post(appliquer_cle))
+        .route("/comptabilite/analytique/synthese", get(synthese))
+        .route("/comptabilite/exercices/{id}/unites", put(saisir_unite))
         .route("/comptabilite/balance", get(balance))
         .route("/comptabilite/budgets", get(budgets).post(creer_budget))
         .route("/comptabilite/budgets/suivi", get(suivi_budget))
-        .route("/comptabilite/budgets/{id}", get(budget).delete(supprimer_budget))
+        .route(
+            "/comptabilite/budgets/{id}",
+            get(budget).delete(supprimer_budget),
+        )
         .route("/comptabilite/budgets/{id}/lignes", put(ligne_budget))
         .route("/comptabilite/budgets/{id}/proposer", post(proposer_budget))
         .route("/comptabilite/budgets/{id}/renvoyer", post(renvoyer_budget))
@@ -337,6 +359,194 @@ async fn fec(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) ->
     )
     .await?;
     Ok(Json(f))
+}
+
+/// Produit et conserve le FEC d'un exercice (CG8b) : numéro continu, contenu figé, empreinte. `comptabilite.exporter`.
+async fn fec_enregistrer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<FecExportDto>> {
+    let f = st
+        .ent
+        .cg_fec_enregistrer_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
+        .await
+        .map_err(map_db)?;
+    tracer_acces(&st, &s, "export", "comptabilite", "FEC conservé").await?;
+    Ok(Json(f))
+}
+
+/// Exports FEC conservés d'un exercice, le plus récent d'abord (CG8b).
+async fn fec_exports(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<FecExportDto>>> {
+    Ok(Json(
+        st.ent
+            .cg_fec_liste_a(s.etablissement_id, s.user_id, &s.role, id)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+/// Re-télécharge un export FEC conservé, identique à la production (CG8b).
+async fn fec_telecharger(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<FecTelechargementDto>> {
+    let f = st
+        .ent
+        .cg_fec_telecharger_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
+        .await
+        .map_err(map_db)?;
+    tracer_acces(
+        &st,
+        &s,
+        "export",
+        "comptabilite",
+        "FEC conservé (re-téléchargement)",
+    )
+    .await?;
+    Ok(Json(f))
+}
+
+/// Annule un export FEC conservé, motif obligatoire (CG8b).
+async fn fec_annuler(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<AnnulerFecBody>,
+) -> Res<Json<FecExportDto>> {
+    Ok(Json(
+        st.ent
+            .cg_fec_annuler_a(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                &b.motif,
+                Utc::now(),
+            )
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+/// Pré-clôture d'un exercice (CG13a) : contrôles et résultat provisoire, sans rien écrire.
+async fn preparer_cloture(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<PreclotureDto>> {
+    Ok(Json(st.ent.cg_preparer_cloture_a(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?))
+}
+
+/// Clôture définitive d'un exercice et à-nouveaux de l'exercice suivant (CG13a), en une transaction.
+async fn cloturer_exercice(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ClotureExerciceDto>> {
+    Ok(Json(
+        st.ent.cg_cloturer_exercice_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now()).await.map_err(map_db)?,
+    ))
+}
+
+/// Comptes annuels d'un exercice (CG13b) : l'état figé, sinon la dernière version de travail (`null` s'il n'y en a pas).
+async fn comptes_annuels(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Option<EtatAnnuelDto>>> {
+    Ok(Json(st.ent.cg_etats_a(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?))
+}
+
+/// Calcule une nouvelle version de travail des comptes annuels (CG13b).
+async fn generer_comptes_annuels(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<EtatAnnuelDto>> {
+    Ok(Json(
+        st.ent.cg_generer_etats_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now()).await.map_err(map_db)?,
+    ))
+}
+
+/// Fige les comptes annuels d'un exercice clos (CG13b).
+async fn figer_comptes_annuels(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<EtatAnnuelDto>> {
+    Ok(Json(
+        st.ent.cg_figer_etats_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now()).await.map_err(map_db)?,
+    ))
+}
+
+/// Clés de répartition de l'entité (CG11).
+async fn cles(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<CleRepartitionDto>>> {
+    Ok(Json(st.ent.cg_cles_a(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?))
+}
+
+/// Définit ou remplace une clé de répartition (CG11).
+async fn definir_cle(State(st): State<AppState>, s: EntSession, Json(b): Json<DefinirCleBody>) -> Res<Json<CleRepartitionDto>> {
+    Ok(Json(
+        st.ent.cg_definir_cle_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now()).await.map_err(map_db)?,
+    ))
+}
+
+/// Applique une clé à une ligne en brouillard (CG11).
+async fn appliquer_cle(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<AppliquerCleBody>,
+) -> Res<StatusCode> {
+    st.ent
+        .cg_appliquer_cle_a(s.etablissement_id, s.user_id, &s.role, id, &b.cle_code, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Quantité d'une unité d'œuvre d'une section (CG11).
+async fn saisir_unite(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<SaisirUniteBody>,
+) -> Res<StatusCode> {
+    st.ent
+        .cg_saisir_unite_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct FiltreSynthese {
+    exercice: Uuid,
+    axe: String,
+}
+
+/// Synthèse d'un axe : réalisé, unités et coûts de revient (CG11).
+async fn synthese(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreSynthese>) -> Res<Json<SyntheseDto>> {
+    Ok(Json(
+        st.ent.cg_synthese_a(s.etablissement_id, s.user_id, &s.role, f.exercice, &f.axe).await.map_err(map_db)?,
+    ))
+}
+
+/// Pose un sceau d'inaltérabilité sur un exercice (CG16a).
+async fn sceller(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<SceauDto>> {
+    Ok(Json(st.ent.cg_sceller_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now()).await.map_err(map_db)?))
+}
+
+/// Contrôle les sceaux d'un exercice : têtes, signature, exhaustivité (CG16a).
+async fn controler_sceaux(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<SceauControleDto>>> {
+    Ok(Json(
+        st.ent.cg_controler_sceaux_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now()).await.map_err(map_db)?,
+    ))
+}
+
+/// Reprend la balance d'ouverture à la bascule (CG18).
+async fn reprendre_balance(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ReprendreBalanceBody>,
+) -> Res<Json<RepriseDto>> {
+    Ok(Json(
+        st.ent.cg_reprendre_balance_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now()).await.map_err(map_db)?,
+    ))
+}
+
+/// Archive d'un exercice, vérifiable hors ligne avec `ent-verif` (CG16b).
+async fn archive(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ArchiveExerciceDto>> {
+    let a = st.ent.cg_archive_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now()).await.map_err(map_db)?;
+    tracer_acces(&st, &s, "export", "comptabilite", "Archive d'exercice").await?;
+    Ok(Json(a))
 }
 
 /// Axes fixes et sections de l'analytique (CG11).

@@ -627,6 +627,7 @@ dependencies = [
  "ent-rh-echeances",
  "ent-sms",
  "ent-types",
+ "ent-verif",
  "ent-visio",
  "serde",
  "serde_json",
@@ -853,6 +854,15 @@ dependencies = [
  "serde",
  "serde_json",
  "uuid",
+]
+
+[[package]]
+name = "ent-verif"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
