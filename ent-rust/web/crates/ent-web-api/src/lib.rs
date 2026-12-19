@@ -175,7 +175,6 @@ pub use dispenses_presence::{
     CibleDispensePresence, DemandeDispensePresence, DispensePresence, ADRESSE_DISPENSES,
 };
 pub use documents_coffre::{lien_export_coffre, lien_fichier_coffre};
-pub use paie_rh16::lien_pdf_mon_bulletin;
 pub use dossier::ResultatLien;
 pub use dossier_annuel::{
     DossierAnnuel, EvenementDossier, TransmissionSignalement, OUTILS_TRANSMISSION,
@@ -215,6 +214,7 @@ pub use examens_speciales::{
     NouvelleFraudeDto, NouvelleNoteOralDto, NouvelleSituationDto, PassageOralDto,
     PropositionPlanningDto, SignatureFraudeDto, SituationDto, SujetOralDto,
 };
+pub use paie_rh16::lien_pdf_mon_bulletin;
 pub use registre_statistiques::{
     adresse_export_employeur, adresse_registre_csv, LigneRegistreAppel, StatClasseAssiduite,
     StatJourAssiduite, StatNiveauAssiduite, StatistiquesAssiduite,
