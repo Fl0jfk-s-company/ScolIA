@@ -18,6 +18,8 @@ object RegistreModules {
         AbsencesPersonnel.DECLARATION_MES_ABSENCES,
         Annuaire.DECLARATION,
         Achats.DECLARATION,
+        SuiviEvaluations.DECLARATION_ALERTES,
+        SuiviEvaluations.DECLARATION_NON_PUBLIEES,
         Annuaire.DECLARATION_SERVICE,
         Cdi.DECLARATION,
         DECLARATION_ANNONCES,
