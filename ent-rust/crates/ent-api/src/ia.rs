@@ -34,6 +34,21 @@ pub fn routes() -> Router<AppState> {
         .route("/ia/fournisseurs-autorises", get(fournisseurs_autorises))
         .route("/ia/journal", get(journal))
         .route("/ia/taches/{tache}", post(lancer_tache))
+        .route(
+            "/ia/conversations",
+            get(conversations).post(ouvrir_conversation),
+        )
+        .route(
+            "/ia/conversations/{id}",
+            get(lire_conversation).delete(effacer_conversation),
+        )
+        .route("/ia/conversations/{id}/messages", post(poser_question))
+        .route(
+            "/ia/preferences",
+            get(lire_preferences).put(ecrire_preferences),
+        )
+        .route("/ia/formation", get(lire_formation))
+        .route("/ia/formation/suivie", post(formation_suivie))
         .route("/ia/brouillons", post(preparer_brouillon))
         .route("/ia/brouillons/{id}", get(lire_brouillon))
         .route("/ia/brouillons/{id}/confirmer", post(confirmer_brouillon))
@@ -430,6 +445,304 @@ async fn lancer_tache(
             avec_modele: r.avec_modele,
             partielle: r.partielle,
         }),
+    ))
+}
+
+// ───────────────────────────── conversations (CH5a) ─────────────────────────────
+
+#[derive(Debug, Serialize)]
+struct ConversationDto {
+    id: Uuid,
+    eleve_id: Option<Uuid>,
+    titre: String,
+    nb_messages: i32,
+    mise_a_jour: DateTime<Utc>,
+    effacer_apres: DateTime<Utc>,
+}
+
+impl From<ent_db::ia_conversations::ConversationResume> for ConversationDto {
+    fn from(r: ent_db::ia_conversations::ConversationResume) -> Self {
+        Self {
+            id: r.id,
+            eleve_id: r.eleve_id,
+            titre: r.titre,
+            nb_messages: r.nb_messages,
+            mise_a_jour: r.mise_a_jour,
+            effacer_apres: r.effacer_apres,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct MessageDto {
+    rang: i32,
+    auteur: String,
+    texte: String,
+    intention: Option<String>,
+    avec_modele: bool,
+    cree_le: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize)]
+struct ConversationCompleteDto {
+    conversation: ConversationDto,
+    messages: Vec<MessageDto>,
+    /// Mention permanente (R-CH19, art. 50 du règlement européen sur l'IA) : portée par la réponse, jamais laissée au client.
+    mention: &'static str,
+}
+
+const MENTION_ASSISTANT: &str = "Vous échangez avec un assistant automatique.";
+
+impl From<ent_db::ia_conversations::ConversationComplete> for ConversationCompleteDto {
+    fn from(c: ent_db::ia_conversations::ConversationComplete) -> Self {
+        Self {
+            conversation: c.resume.into(),
+            messages: c
+                .messages
+                .into_iter()
+                .map(|m| MessageDto {
+                    rang: m.rang,
+                    auteur: m.auteur,
+                    texte: m.texte,
+                    intention: m.intention,
+                    avec_modele: m.avec_modele,
+                    cree_le: m.cree_le,
+                })
+                .collect(),
+            mention: MENTION_ASSISTANT,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct OuvrirConversationBody {
+    eleve_id: Option<Uuid>,
+}
+
+#[derive(Debug, Serialize)]
+struct ConversationOuverteDto {
+    id: Uuid,
+}
+
+/// Refus d'origine commun aux écritures (même contrôle que les brouillons).
+fn controler_origine(headers: &HeaderMap) -> Res<()> {
+    if meme_origine(headers) {
+        Ok(())
+    } else {
+        Err((StatusCode::FORBIDDEN, "origine refusée".to_owned()))
+    }
+}
+
+async fn ouvrir_conversation(
+    State(state): State<AppState>,
+    session: EntSession,
+    headers: HeaderMap,
+    corps: Option<Json<OuvrirConversationBody>>,
+) -> Res<impl IntoResponse> {
+    controler_origine(&headers)?;
+    let eleve_id = corps.and_then(|Json(b)| b.eleve_id);
+    let id = state
+        .ent
+        .ia_conversation_creer(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            eleve_id,
+        )
+        .await
+        .map_err(map_db)?;
+    Ok((
+        StatusCode::CREATED,
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(ConversationOuverteDto { id }),
+    ))
+}
+
+async fn conversations(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Res<impl IntoResponse> {
+    let l = state
+        .ent
+        .ia_conversation_lister(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(map_db)?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(l.into_iter().map(ConversationDto::from).collect::<Vec<_>>()),
+    ))
+}
+
+async fn lire_conversation(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<impl IntoResponse> {
+    let c = state
+        .ent
+        .ia_conversation_lire(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map_err(map_db)?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(ConversationCompleteDto::from(c)),
+    ))
+}
+
+/// **Aucun historique n'est reçu** : seul le nouveau message l'est (R-CH11). Tout autre champ est refusé.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct QuestionBody {
+    question: String,
+}
+
+async fn poser_question(
+    State(state): State<AppState>,
+    session: EntSession,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(b): Json<QuestionBody>,
+) -> Res<impl IntoResponse> {
+    controler_origine(&headers)?;
+    let c = state
+        .ent
+        .ia_conversation_poser(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            &b.question,
+        )
+        .await
+        .map_err(map_db)?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(ConversationCompleteDto::from(c)),
+    ))
+}
+
+async fn effacer_conversation(
+    State(state): State<AppState>,
+    session: EntSession,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    controler_origine(&headers)?;
+    state
+        .ent
+        .ia_conversation_effacer(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PreferencesDto {
+    ton: String,
+    longueur: String,
+}
+
+async fn lire_preferences(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Res<impl IntoResponse> {
+    let p = state
+        .ent
+        .ia_preferences_lire(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(map_db)?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(PreferencesDto {
+            ton: p.ton.code().to_owned(),
+            longueur: p.longueur.code().to_owned(),
+        }),
+    ))
+}
+
+async fn ecrire_preferences(
+    State(state): State<AppState>,
+    session: EntSession,
+    headers: HeaderMap,
+    Json(b): Json<PreferencesDto>,
+) -> Res<impl IntoResponse> {
+    controler_origine(&headers)?;
+    let (Some(ton), Some(longueur)) = (
+        ent_db::ia_conversations::TonIa::depuis_code(&b.ton),
+        ent_db::ia_conversations::LongueurIa::depuis_code(&b.longueur),
+    ) else {
+        return Err((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "préférence inconnue".to_owned(),
+        ));
+    };
+    let p = state
+        .ent
+        .ia_preferences_ecrire(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            ent_db::ia_conversations::PreferencesIa { ton, longueur },
+        )
+        .await
+        .map_err(map_db)?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(PreferencesDto {
+            ton: p.ton.code().to_owned(),
+            longueur: p.longueur.code().to_owned(),
+        }),
+    ))
+}
+
+#[derive(Debug, Serialize)]
+struct FormationDto {
+    exigee: bool,
+    suivie_le: Option<DateTime<Utc>>,
+    usage_permis: bool,
+}
+
+impl From<ent_db::ia_conversations::FormationIa> for FormationDto {
+    fn from(f: ent_db::ia_conversations::FormationIa) -> Self {
+        Self {
+            exigee: f.exigee,
+            suivie_le: f.suivie_le,
+            usage_permis: f.usage_permis(),
+        }
+    }
+}
+
+async fn lire_formation(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Res<impl IntoResponse> {
+    let f = state
+        .ent
+        .ia_formation_lire(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(map_db)?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(FormationDto::from(f)),
+    ))
+}
+
+async fn formation_suivie(
+    State(state): State<AppState>,
+    session: EntSession,
+    headers: HeaderMap,
+) -> Res<impl IntoResponse> {
+    controler_origine(&headers)?;
+    let f = state
+        .ent
+        .ia_formation_suivie(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(map_db)?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(FormationDto::from(f)),
     ))
 }
 

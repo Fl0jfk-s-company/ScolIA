@@ -518,6 +518,7 @@ pub mod ia_repo;
 pub mod ia_commandes;
 pub mod ia_journal;
 pub mod ia_taches;
+pub mod ia_conversations;
 pub mod pilotage_pi1;
 pub mod pilotage_pi2;
 pub mod pilotage_pi3;
@@ -1375,6 +1376,8 @@ mod tests_visio_vi1;
 mod tests_ia_ch1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_ia_ch2_ch3b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ia_ch5a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_accueil_ac1;
 #[cfg(all(test, feature = "labo"))]

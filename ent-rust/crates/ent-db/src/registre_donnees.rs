@@ -1212,6 +1212,12 @@ pub const REGISTRE: &[ClasseTable] = &[
     // ouverture aux familles et aux élèves, langues). Aucun contenu d'échange ici (conversations : CH5).
     // Socle 30, lot CH2 (2601, 2604) : journal de l'IA en ajout seul (codes et compteurs, jamais de contenu) et compteurs de consommation.
     t("ent_ia_consommation", "conformite", Portee::Etablissement).perso(),
+    // Socle 30, lot CH5a (2606, 2607) : conversations (textes scellés, propriétaire seul, effacées à l'échéance de l'établissement),
+    // préférences typées et formation suivie.
+    t("ent_ia_conversation", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_formation", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_message", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_preference", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_fournisseur_autorise", "conformite", Portee::Etablissement),
     t("ent_ia_journal", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_journal_alerte", "conformite", Portee::Etablissement).perso(),
