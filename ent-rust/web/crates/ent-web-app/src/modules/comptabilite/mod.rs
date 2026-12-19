@@ -4,6 +4,7 @@
 //! immuabilité sont ceux du serveur. Montants en centimes ; aucun nom de famille ni d'élève (R-CG21).
 
 mod budget;
+mod immobilisations;
 mod modele;
 
 use ent_types::comptabilite::{EcritureDto, ExerciceDto};
@@ -19,6 +20,7 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use budget::Budget;
+use immobilisations::Immobilisations;
 use modele::{
     a_valider, composer_compte, composer_entite, composer_exercice, composer_motif, composer_od,
     composer_periode_faits, composer_section, contrepassable, libelle_anomalie,
@@ -90,6 +92,7 @@ pub fn PageEcritures() -> impl IntoView {
                 <Balance exercice=exercice balance=balance ecriture=ecriture/>
                 <Analytique exercice=exercice axes=axes ecriture=ecriture/>
                 <Budget exercice=exercice rev=budget_rev ecriture=ecriture/>
+                <Immobilisations exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <Plan plan=plan ecriture=ecriture/>
             }.into_any(),
         }}

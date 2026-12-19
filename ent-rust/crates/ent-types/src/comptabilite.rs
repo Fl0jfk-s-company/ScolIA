@@ -456,3 +456,188 @@ pub struct SuiviBudgetDto {
     pub vote_produits_centimes: i64,
     pub realise_produits_centimes: i64,
 }
+
+// ── Immobilisations, subventions, fonds dédiés (lot CG10, §15) ──────────────────────────────────────────────────
+
+/// Catégories d'immobilisation : le plan livré en fixe les comptes (immobilisation, amortissement).
+pub const CATEGORIES_IMMOBILISATION: [&str; 5] = [
+    "logiciel",
+    "construction",
+    "materiel",
+    "informatique",
+    "mobilier",
+];
+
+/// Corps de `POST /comptabilite/immobilisations` (`immobilisations.gerer`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreerImmobilisationBody {
+    pub libelle: String,
+    /// `logiciel`, `construction`, `materiel`, `informatique` ou `mobilier`.
+    pub categorie: String,
+    pub mise_en_service: NaiveDate,
+    /// Coût d'acquisition hors taxe récupérable, en centimes.
+    pub cout_centimes: i64,
+    /// Durée d'amortissement linéaire en mois (1 à 600) ; absente : bien non amorti (terrain, œuvre).
+    #[serde(default)]
+    pub duree_mois: Option<i32>,
+    /// Section analytique de l'activité qui porte la dotation (sinon « administration »).
+    #[serde(default)]
+    pub section_id: Option<Uuid>,
+    /// Référence de la facture d'achat (pièce).
+    #[serde(default)]
+    pub facture_ref: Option<String>,
+    /// Fiche du bien du socle 44, si elle existe.
+    #[serde(default)]
+    pub bien_id: Option<Uuid>,
+    /// Subvention d'investissement qui a financé le bien.
+    #[serde(default)]
+    pub subvention_id: Option<Uuid>,
+}
+
+/// Corps de `POST /comptabilite/immobilisations/{id}/sortir`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SortirImmobilisationBody {
+    pub date_sortie: NaiveDate,
+    /// `cession`, `rebut`, `perte` ou `don`.
+    pub motif: String,
+    /// Prix de cession, pour une cession.
+    #[serde(default)]
+    pub prix_cession_centimes: Option<i64>,
+}
+
+/// Un bien en valeur.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImmobilisationDto {
+    pub id: Uuid,
+    /// `I000001`…
+    pub numero: String,
+    pub libelle: String,
+    pub categorie: String,
+    pub compte_immobilisation: String,
+    pub compte_amortissement: String,
+    pub mise_en_service: NaiveDate,
+    pub cout_centimes: i64,
+    /// `lineaire` ou `non_amorti`.
+    pub mode: String,
+    pub duree_mois: Option<i32>,
+    pub section_id: Option<Uuid>,
+    pub facture_ref: Option<String>,
+    pub bien_id: Option<Uuid>,
+    pub subvention_id: Option<Uuid>,
+    /// Somme des dotations déjà proposées (brouillard ou validées).
+    pub amorti_propose_centimes: i64,
+    /// Coût moins amortissements proposés.
+    pub valeur_nette_centimes: i64,
+    pub sortie_le: Option<NaiveDate>,
+    pub sortie_motif: Option<String>,
+    pub prix_cession_centimes: Option<i64>,
+}
+
+/// Une ligne du plan d'amortissement : un exercice.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LignePlanAmortissementDto {
+    pub exercice_id: Uuid,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    /// Dotation calculée de l'exercice.
+    pub dotation_centimes: i64,
+    /// Cumul à la fin de l'exercice.
+    pub cumul_centimes: i64,
+    pub valeur_nette_centimes: i64,
+    /// Écriture de dotation déjà proposée pour cet exercice.
+    pub ecriture_id: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanAmortissementDto {
+    pub immobilisation: ImmobilisationDto,
+    pub lignes: Vec<LignePlanAmortissementDto>,
+}
+
+/// Corps de `POST /comptabilite/immobilisations/dotations` : propose en brouillard les dotations d'un exercice.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProposerDotationsBody {
+    pub exercice_id: Uuid,
+}
+
+/// Une écriture proposée par `proposer_dotations`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DotationProposeeDto {
+    /// Numéro du bien (`I000001`) ou de la subvention (`S000001`).
+    pub objet: String,
+    /// `dotation` ou `quote_part`.
+    pub nature: String,
+    pub montant_centimes: i64,
+    pub ecriture_id: Uuid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RapportDotationsDto {
+    pub proposees: Vec<DotationProposeeDto>,
+    /// Biens déjà traités pour cet exercice, biens sans dotation à passer.
+    pub deja_proposees: i64,
+    pub sans_dotation: i64,
+}
+
+/// Corps de `POST /comptabilite/subventions`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreerSubventionBody {
+    pub objet: String,
+    /// `fonctionnement` ou `investissement`.
+    pub nature: String,
+    pub publique: bool,
+    pub montant_centimes: i64,
+    pub notifiee_le: NaiveDate,
+    /// Tiers « financeur » déjà créé.
+    #[serde(default)]
+    pub financeur_tiers_id: Option<Uuid>,
+}
+
+/// Corps de `POST /comptabilite/subventions/{id}/recevoir`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecevoirSubventionBody {
+    pub montant_centimes: i64,
+    pub date_reception: NaiveDate,
+    /// Référence du relevé ou de la pièce (obligatoire pour l'écriture).
+    pub piece_ref: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubventionDto {
+    pub id: Uuid,
+    /// `S000001`…
+    pub numero: String,
+    pub objet: String,
+    pub nature: String,
+    pub publique: bool,
+    pub montant_centimes: i64,
+    pub notifiee_le: NaiveDate,
+    pub recue_centimes: i64,
+    /// Quote-part déjà virée au résultat (investissement) ou fonds dédiés cumulés (fonctionnement).
+    pub reprise_centimes: i64,
+}
+
+/// Corps de `PUT /comptabilite/fonds-dedies` : fonds dédiés d'une subvention de fonctionnement à la clôture d'un exercice.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FondsDedieBody {
+    pub subvention_id: Uuid,
+    pub exercice_id: Uuid,
+    /// Montant non utilisé à reporter sur l'exercice suivant.
+    pub report_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FondsDedieDto {
+    pub subvention_id: Uuid,
+    pub subvention_numero: String,
+    pub exercice_id: Uuid,
+    /// Fonds reportés de l'exercice précédent, repris cette année.
+    pub emploi_centimes: i64,
+    pub report_centimes: i64,
+}

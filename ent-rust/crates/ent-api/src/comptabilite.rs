@@ -61,6 +61,34 @@ pub fn routes() -> Router<AppState> {
         .route("/comptabilite/analytique/lignes/{id}", put(repartir_ligne))
         .route("/comptabilite/analytique/realise", get(realise))
         .route("/comptabilite/balance", get(balance))
+        .route(
+            "/comptabilite/immobilisations",
+            get(immobilisations).post(creer_immobilisation),
+        )
+        .route(
+            "/comptabilite/immobilisations/dotations",
+            post(proposer_dotations),
+        )
+        .route(
+            "/comptabilite/immobilisations/{id}/plan",
+            get(plan_amortissement),
+        )
+        .route(
+            "/comptabilite/immobilisations/{id}/sortir",
+            post(sortir_immobilisation),
+        )
+        .route(
+            "/comptabilite/subventions",
+            get(subventions).post(creer_subvention),
+        )
+        .route(
+            "/comptabilite/subventions/{id}/recevoir",
+            post(recevoir_subvention),
+        )
+        .route(
+            "/comptabilite/fonds-dedies",
+            get(fonds_dedies).put(poser_fonds_dedie),
+        )
         .route("/comptabilite/budgets", get(budgets).post(creer_budget))
         .route("/comptabilite/budgets/suivi", get(suivi_budget))
         .route("/comptabilite/budgets/{id}", get(budget).delete(supprimer_budget))
@@ -544,6 +572,138 @@ async fn voter_budget(
     Ok(Json(
         st.ent
             .cg_budget_voter_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+// ── Immobilisations, subventions, fonds dédiés (lot CG10) ───────────────────────────────────────────────────────
+
+/// Les biens en valeur (`immobilisations.lire`).
+async fn immobilisations(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ImmobilisationDto>>> {
+    Ok(Json(
+        st.ent
+            .cg_immobilisations_a(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+/// Crée un bien en valeur (`immobilisations.gerer`).
+async fn creer_immobilisation(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<CreerImmobilisationBody>,
+) -> Res<(StatusCode, Json<ImmobilisationDto>)> {
+    let dto = st
+        .ent
+        .cg_creer_immobilisation_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(dto)))
+}
+
+/// Plan d'amortissement d'un bien, exercice par exercice.
+async fn plan_amortissement(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<PlanAmortissementDto>> {
+    Ok(Json(
+        st.ent
+            .cg_plan_amortissement_a(s.etablissement_id, s.user_id, &s.role, id)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+/// Enregistre la sortie d'un bien (cession, rebut, perte, don).
+async fn sortir_immobilisation(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<SortirImmobilisationBody>,
+) -> Res<Json<ImmobilisationDto>> {
+    Ok(Json(
+        st.ent
+            .cg_sortir_immobilisation_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+/// Propose en brouillard les dotations et quotes-parts d'un exercice ouvert.
+async fn proposer_dotations(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<ProposerDotationsBody>,
+) -> Res<Json<RapportDotationsDto>> {
+    Ok(Json(
+        st.ent
+            .cg_proposer_dotations_a(s.etablissement_id, s.user_id, &s.role, b.exercice_id, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn subventions(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<SubventionDto>>> {
+    Ok(Json(
+        st.ent
+            .cg_subventions_a(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn creer_subvention(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<CreerSubventionBody>,
+) -> Res<(StatusCode, Json<SubventionDto>)> {
+    let dto = st
+        .ent
+        .cg_creer_subvention_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(dto)))
+}
+
+/// Enregistre une réception de subvention (écriture en brouillard pour l'investissement).
+async fn recevoir_subvention(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<RecevoirSubventionBody>,
+) -> Res<Json<SubventionDto>> {
+    Ok(Json(
+        st.ent
+            .cg_recevoir_subvention_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn fonds_dedies(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltreExercice>,
+) -> Res<Json<Vec<FondsDedieDto>>> {
+    Ok(Json(
+        st.ent
+            .cg_fonds_dedies_a(s.etablissement_id, s.user_id, &s.role, f.exercice)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn poser_fonds_dedie(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<FondsDedieBody>,
+) -> Res<Json<FondsDedieDto>> {
+    Ok(Json(
+        st.ent
+            .cg_poser_fonds_dedie_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now())
             .await
             .map_err(map_db)?,
     ))
