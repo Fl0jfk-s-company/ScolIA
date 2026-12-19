@@ -67,3 +67,28 @@ Groupes de spécialités (08b, 13), grille horaire, emploi du temps publié (06)
 * **Relecture des bulletins** : `ContexteControle::rejeu` — la relecture d'un bulletin conservé ne signale plus « minimum conventionnel absent » (le référentiel conservé ne contient que les valeurs lues par le calcul).
 * **Copilote** : « 3e » (niveau) lit les classes du niveau (3A, 3B…) pour les absences à traiter ; pour l'effectif, il demande la classe.
 * **Copilote, seuil** : « plus de 10 absences » filtre strictement (> 10) ; « au moins 10 » vaut ≥ 10 ; la réponse rappelle le seuil.
+
+## Palier 13 : modules récents (bourses, CDI) et contrôles hors ligne (2026-12-19)
+
+Le générateur (hors dépôt, dossier `demo/generateur` du projet) produit désormais, après les fichiers 01 à 74 (inchangés à graine égale), les fichiers des modules récents : examens (80 à 82), CPGE (75 à 75g), bourses (85 à 85d), conseils de classe (18b à 18e), CDI comptoir (61b à 61f), IA (90 à 90d), notes de frais (91 à 91c), régies (92 à 92c) et premier degré (95 à 95h). `verifier_demo.py` passe de 31 à 94 contrôles (3 jours de référence testés).
+
+Dans le chargeur (`crates/ent-demo/src/charger_modules.rs`) :
+
+- `controler_modules` (appelé par `controler`, donc par `seed_demo --verifier` et `--charger`) : clés étrangères vers les élèves, cohérence des dossiers de bourse (échelon, montant et mode si et seulement si accordée ; motif d'un refus), épreuves ↔ sessions, exemplaires ↔ notices et ouvrages, premier degré ↔ classes et foyers, régisseur ≠ suppléant. Un fichier absent est ignoré.
+- `charger_bourses` : rôle « Bourses (démo) », campagne de l'année, 43 dossiers avec leurs gestes (instruction, accord, refus, annulation) par les services du lot B0. Rejouable.
+- `charger_cdi` : rôle « CDI (démo) », une localisation par genre, 20 notices, 120 exemplaires (autant que d'ouvrages portant le titre). Prêts, cartes et réservations ne sont pas chargés ici (ils passent par le comptoir). Rejouable.
+
+**Non branché en base** (fichiers prêts, contrôlés hors ligne seulement) : examens, CPGE, conseils de classe, IA, notes de frais, régies et premier degré. Raisons : tables absentes de `ENT` (notes de frais, régies, premier degré, journal IA) ou services à brancher avec leurs droits propres (examens, CPGE, conseils). Le chargement en base de `charger_bourses` et `charger_cdi` a été exécuté ensuite contre un PostgreSQL local (voir le palier 14).
+
+## Palier 14 : examens et conseils de classe, vérification sur une vraie base (2026-12-19)
+
+- `charger_examens` : rôle « Examens (démo) », 7 sessions, 17 épreuves (horaires locaux convertis en UTC, public = classes), 172 inscriptions DNB et bac (options et spécialités ; « confirmée » et « déposée » du jeu sont chargées « saisie » : la confirmation Cyclades est un fichier signé, déposé en séance de démo ; un élève sorti est « retirée » avec motif). Aménagements, placements, surveillances et certifications restent contrôlés hors ligne.
+- `charger_conseils` : rôle « Conseils de classe (démo) », 5 types de mention, 52 conseils (T1 et T2) avec président et secrétaire. Un conseil refusé par les règles de dates est signalé sur la sortie d'erreur et ignoré.
+- **Vérifié** : `seed_demo --charger` du jeu complet sur un PostgreSQL 16 local (base vide) : 43 dossiers de bourse, 7 sessions, 17 épreuves, 172 inscriptions, 52 conseils, 20 notices et 120 exemplaires ; second passage : rien de nouveau. Test d'intégration `tests/charger_modules_db.rs` (jeu mini, rejeu) pour la CI.
+- **Pas chargés** : CPGE et BTS (étudiants hors fiches élèves, trinômes et colloscope : services post-bac à brancher), IA (journal), notes de frais, régies, premier degré (tables absentes de `ENT` ; premier degré une fois la PR 667 versée).
+
+## Palier 15 : CPGE (2026-12-19)
+
+`charger_cpge` : rôle « Post-bac (démo) », unité CPGE, convention universitaire, 64 étudiants (fiches élèves sans classe, badge `CPGE00001`…), inscriptions parallèles (numéro étudiant ; les attestations CVEC, qui sont des documents, ne sont pas chargées), 22 trinômes, colloscope publié (198 colles, colleurs retrouvés par leur compte) et 576 notes de colles. Vérifié sur PostgreSQL 16 local, jeu complet, second passage sans rien recréer. Le générateur veille à ce qu'un trinôme compte 2 ou 3 étudiants (un trinôme d'un seul étudiant est refusé par le service).
+
+Restent : BTS (après la PR 631) et premier degré (après la PR 667).
