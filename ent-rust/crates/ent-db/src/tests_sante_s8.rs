@@ -109,7 +109,7 @@ async fn s8_contacts_pour_l_ars_sans_nommer_le_cas_et_trace_sans_liste() {
     assert!(refus(ent.sante_crise_contacts_for_actor(etab, inf, INF, c.id, index.id, demande("x")).await));
     assert!(refus(ent.sante_crise_contacts_for_actor(etab, inf, INF, c.id, index.id,
         DemandeContacts { reference: "ARS-2026-114".into(), fenetre_jours: Some(90) }).await));
-    assert!(matches!(ent.sante_crise_contacts_for_actor(etab, inf, INF, c.id, Uuid::new_v4(), demande("ARS-2026-114")).await, Err(_)), "cas inconnu");
+    assert!(ent.sante_crise_contacts_for_actor(etab, inf, INF, c.id, Uuid::new_v4(), demande("ARS-2026-114")).await.is_err(), "cas inconnu");
 
     let r = ent.sante_crise_contacts_for_actor(etab, inf, INF, c.id, index.id, demande("ARS-2026-114")).await.unwrap();
     let ids: Vec<Uuid> = r.contacts.iter().map(|x| x.eleve_id).collect();

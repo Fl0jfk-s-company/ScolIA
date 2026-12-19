@@ -217,7 +217,6 @@ impl PgEnt {
 #[cfg(test)]
 mod tests {
     use super::regles_boite::*;
-    use super::*;
 
     #[test]
     fn lint_doux_et_fonctions() {
