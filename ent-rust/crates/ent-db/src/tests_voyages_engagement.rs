@@ -92,3 +92,32 @@ async fn ve_a_refus_bloque_revocation_et_cloisonnement() {
     assert!(c.ent.voyage_engagement_lire(&parent, s.id, p0).await.is_ok());
     assert_eq!(c.ent.voyage_engagement_apercu(&prof, s.id).await.unwrap().deja_actives, 1, "seule l'invitation signée reste active");
 }
+
+// ═════════════════════════ Lot VE-A2 : lectures du désaccord et du guichet ═════════════════════════
+
+#[tokio::test]
+async fn ve_b_desaccords_en_attente_direction_seule_et_signataires_qualifies() {
+    let Some(c) = cadre().await else { return };
+    let s = c.facultative("Voyage Rome").await;
+    c.campagne(s.id, false, false).await;
+    let p0 = c.participant(s.id, c.eleves[0]).await;
+    let (_, pere) = c.titulaire_de(c.eleves[0]).await;
+    // Rien à trancher au départ.
+    assert!(c.ent.voyage_desaccords_en_attente(&c.dir_a(), s.id).await.unwrap().is_empty());
+    c.ent.voyage_desaccord_declarer(&c.prof_a(), s.id, p0, pere).await.unwrap();
+    // La direction voit le désaccord et son auteur ; l'organisateur et l'accueil ne voient rien.
+    let l = c.ent.voyage_desaccords_en_attente(&c.dir_a(), s.id).await.unwrap();
+    assert_eq!(l.len(), 1);
+    assert_eq!(l[0].participant_id, p0);
+    assert!(l[0].declare_par.is_some());
+    assert!(est_forbidden(&c.ent.voyage_desaccords_en_attente(&c.prof_a(), s.id).await.unwrap_err()));
+    assert!(est_introuvable(&c.ent.voyage_desaccords_en_attente(&c.a(c.accueil, Role::Accueil), s.id).await.unwrap_err()));
+    // Une fois tranché, il quitte la liste.
+    c.ent.voyage_desaccord_decider(&c.dir_a(), s.id, p0, "Décision motivée").await.unwrap();
+    assert!(c.ent.voyage_desaccords_en_attente(&c.dir_a(), s.id).await.unwrap().is_empty());
+    // Signataires : titulaires avec autorité seulement ; refusé à l'accueil.
+    let sg = c.ent.voyage_signataires(&c.a(c.sec, Role::Administratif), s.id).await.unwrap();
+    let ligne = sg.iter().find(|x| x.participant_id == p0).unwrap();
+    assert!(ligne.signataires.iter().any(|x| x.personne_id == pere));
+    assert!(est_introuvable(&c.ent.voyage_signataires(&c.a(c.accueil, Role::Accueil), s.id).await.unwrap_err()));
+}

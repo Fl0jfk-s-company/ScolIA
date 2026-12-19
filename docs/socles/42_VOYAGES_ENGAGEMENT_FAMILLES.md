@@ -16,5 +16,22 @@ personnel ni page publique**. Tout se passe dans l'espace famille (décision de 
 - Table `ent_sortie_invitation` (RLS par établissement, migration 746). Pas de limite de places ni de
   tirage au sort (la branche `main` n'en a pas).
 
+## Lot VE-A2 : les deux écrans restants (web)
+
+- **Décision de la direction en cas de désaccord** (`GET /voyages/{id}/desaccords/en-attente`, droit
+  `voyages.autoriser`) : la fiche de la sortie liste les élèves dont les responsables ne sont pas d'accord
+  (avec l'auteur du désaccord, visible de la direction seule). Trois issues : **lever le blocage** avec un
+  motif obligatoire (`desaccords/{pid}/decision`), **retirer l'élève** de la sortie, ou **laisser en suspens**
+  (l'élève reste bloqué). Une décision prise ne se rejoue pas.
+- **Guichet papier du secrétariat** (`GET /voyages/{id}/signataires`, droit `voyages.participants`) : on
+  choisit l'élève (seuls ceux dont l'autorisation reste à recueillir), le signataire (calculé par le serveur :
+  titulaires avec autorité parentale, ou l'élève majeur), la décision portée par le coupon et **la date du
+  coupon**. L'écran propose d'ouvrir la campagne si elle ne l'est pas. Pas de scan depuis le web pour
+  l'instant (facultatif côté serveur).
+- Aucune règle nouvelle : écriture par `voyage_desaccord_decider` et `voyage_autorisation_guichet` (V1).
+- **Non fait** : la déclaration du désaccord par un responsable depuis son propre espace (aujourd'hui
+  déclaré par la gestion, `POST /voyages/{id}/desaccords`) ; l'issue « en suspens » n'est pas un état
+  distinct, c'est l'absence de décision.
+
 Suite : lot VE-B (clôture, liste officielle, bon cuisine, export comptabilité, désistement, purge,
 fonction d'urgence).

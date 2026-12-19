@@ -171,7 +171,7 @@ async fn campagne_de(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Resul
         .map_err(db)
 }
 
-fn garde_participants(acces: &Acces) -> Result<(), EntDbError> {
+pub(crate) fn garde_participants(acces: &Acces) -> Result<(), EntDbError> {
     if acces.gere(Action::VoyagesParticipants) {
         Ok(())
     } else if acces.detail() {
@@ -186,7 +186,7 @@ async fn aujourdhui(conn: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, En
 }
 
 /// Élève d'un participant et majorité à la date de l'établissement.
-async fn eleve_du_participant(
+pub(crate) async fn eleve_du_participant(
     conn: &mut PgConnection,
     etab: Uuid,
     sortie: Uuid,
@@ -208,7 +208,7 @@ async fn eleve_du_participant(
 
 /// Personnes qui peuvent signer pour l'élève aujourd'hui : l'élève lui-même s'il est majeur, sinon les titulaires
 /// avec lien actif et autorité parentale.
-async fn signataires_qualifies(
+pub(crate) async fn signataires_qualifies(
     conn: &mut PgConnection,
     etab: Uuid,
     eleve: Uuid,

@@ -546,3 +546,69 @@ pub struct EtatEngagementDto {
 pub struct RevoqueesDto {
     pub revoquees: u64,
 }
+
+// ───────────────────────── Désaccord et guichet papier (lot VE-A2) ─────────────────────────
+
+/// Désaccord déclaré, en attente de la décision de la direction (lisible par la direction seule).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DesaccordAttenteDto {
+    pub participant_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub classe: Option<String>,
+    pub declare_par: Option<String>,
+    pub declare_le: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignataireDto {
+    pub personne_id: Uuid,
+    pub nom: String,
+    pub prenom: Option<String>,
+}
+
+/// Un élève de la sortie et les personnes qui ont qualité pour signer pour lui aujourd'hui.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignatairesParticipantDto {
+    pub participant_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub classe: Option<String>,
+    pub signataires: Vec<SignataireDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CelluleExigenceDto {
+    pub code: String,
+    pub etat: String,
+    pub bloquante: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneExigencesDto {
+    pub participant_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub classe: Option<String>,
+    pub etat: String,
+    pub cellules: Vec<CelluleExigenceDto>,
+    pub manque: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CampagneDto {
+    pub avec_image: bool,
+    pub avec_soins: bool,
+    pub statut: String,
+}
+
+/// « Qui manque quoi » d'une sortie (autorisations, soins, image).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MatriceExigencesDto {
+    pub campagne: Option<CampagneDto>,
+    pub codes: Vec<String>,
+    pub lignes: Vec<LigneExigencesDto>,
+    pub manquants: i64,
+    pub bloques: i64,
+    pub prets: i64,
+}

@@ -155,6 +155,7 @@ mod structure_periodes;
 mod vie_scolaire;
 mod voyages;
 mod voyages_engagement;
+mod voyages_guichet;
 mod voyages_series;
 
 pub use absences_boursiers::{JoursInjustifiesBourse, ADRESSE_EXPORT_BOURSES_CSV};
