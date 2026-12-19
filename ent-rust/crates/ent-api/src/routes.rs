@@ -1045,6 +1045,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::paiements_recouvrement::routes());
     // Plans d'apurement, dossiers de recouvrement, tableau des impayés (socle 25, lots P6b et P6c : `paiements_plans.rs`).
     let r = r.merge(crate::paiements_plans::routes());
+    // IBAN de remboursement saisi et lots de virements sortants (socle 25, lot P7b : `paiements_virements.rs`).
+    let r = r.merge(crate::paiements_virements::routes());
     // Stages (socle 39, lot ST1 (a) : `stages.rs`).
     let r = r.merge(crate::stages::routes());
     // Socle 7, lot D3 : vérification publique des documents (routes SANS session, liste fermée de la matrice).

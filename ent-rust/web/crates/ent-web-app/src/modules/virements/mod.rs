@@ -1,0 +1,315 @@
+//! Comptes de remboursement saisis et lots de virements sortants (socle 25, lot P7b) : espace famille `/web/mes-ibans` (déclarer
+//! un compte, le signer par passkey, demander un virement sur un compte signé) et comptabilité `/web/lots-remboursement`
+//! (préparer un lot de virements validés, soumettre, valider en double validation, télécharger le fichier, remettre, annuler).
+//! Le serveur décide (payeur seul, signature, deux personnes différentes) ; l'écran n'affiche jamais un IBAN complet.
+
+mod modele;
+
+use ent_types::paiements_virements::{IbanSaisiDto, LotRemboursementDto};
+use ent_web_api::ApiError;
+use ent_web_ui::{
+    AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Squelette,
+    Variante,
+};
+use leptos::prelude::*;
+use leptos_meta::Title;
+use uuid::Uuid;
+
+use crate::modules::recouvrement::euros;
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
+use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::session;
+use crate::noyau::webauthn;
+
+use modele::{
+    candidats_au_lot, iban_plausible, identifiants_coches, libelle_etat_lot, ton_etat_lot,
+};
+
+pub const ADRESSE_MES_IBANS: &str = "/web/mes-ibans";
+pub const ADRESSE_LOTS_REMBOURSEMENT: &str = "/web/lots-remboursement";
+
+fn echec_navigateur(m: String) -> ApiError {
+    ApiError::Invalide(m)
+}
+
+#[component]
+pub fn PageMesIbans() -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let liste = LocalResource::new(move || {
+        version.get();
+        async { session::client().mes_ibans().await }
+    });
+    let credits = LocalResource::new(move || {
+        version.get();
+        async { session::client().mes_credits().await }
+    });
+    let foyer = RwSignal::new(String::new());
+    let iban = RwSignal::new(String::new());
+    let titulaire = RwSignal::new(String::new());
+    let invalide = RwSignal::new(None::<String>);
+    let declarer = move || {
+        let (f, i, t) = (
+            foyer.get_untracked(),
+            iban.get_untracked(),
+            titulaire.get_untracked(),
+        );
+        let Ok(foyer_id) = Uuid::parse_str(f.trim()) else {
+            invalide.set(Some("Choisissez le foyer du compte.".into()));
+            return;
+        };
+        if !iban_plausible(&i) || t.trim().is_empty() {
+            invalide.set(Some(
+                "Indiquez un IBAN valide et le titulaire du compte.".into(),
+            ));
+            return;
+        }
+        invalide.set(None);
+        ecriture.lancer(async move {
+            session::client()
+                .iban_declarer(foyer_id, &i, None, t.trim())
+                .await?;
+            Ok(
+                "Compte enregistré : signez-le avec votre passkey pour pouvoir l'utiliser."
+                    .to_string(),
+            )
+        });
+    };
+    view! {
+        <Title text="Mes comptes de remboursement"/>
+        <EnTetePage titre="Mes comptes de remboursement"
+            sous_titre="Vous seul(e), en tant que payeur, déclarez et signez le compte qui reçoit vos remboursements".to_string()/>
+        <RetourEcriture ecriture=ecriture/>
+        {move || match liste.get() {
+            None => view! { <Squelette lignes=2 libelle="Chargement des comptes…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+            Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun compte" message="Aucun compte de remboursement n'est déclaré. Ajoutez-en un ci-dessous."/> }.into_any(),
+            Some(Ok(l)) => {
+                let a_rembourser: Vec<(Uuid, String)> = credits
+                    .get()
+                    .and_then(|r| r.ok())
+                    .map(|c| c.into_iter().filter(|x| x.reste_centimes > 0).map(|x| (x.id, format!("{} — {}", euros(x.reste_centimes), x.libelle_origine))).collect())
+                    .unwrap_or_default();
+                l.into_iter().map(|i| view! { <CarteIban iban=i credits=a_rembourser.clone() ecriture=ecriture/> }).collect_view().into_any()
+            }
+        }}
+        <section class="pile carte" aria-labelledby="iban-nouveau">
+            <h2 id="iban-nouveau" class="vs-section-titre">"Nouveau compte"</h2>
+            <p>"Votre IBAN est chiffré et ne s'affiche plus jamais en entier. Il doit être celui de votre foyer ; la signature se fait avec votre passkey."</p>
+            <ChampTexte id="iban-foyer".to_string() libelle="Identifiant du foyer".to_string() valeur=foyer requis=true/>
+            <ChampTexte id="iban-iban".to_string() libelle="IBAN".to_string() valeur=iban requis=true/>
+            <ChampTexte id="iban-titulaire".to_string() libelle="Titulaire du compte".to_string() valeur=titulaire requis=true/>
+            {move || invalide.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+            <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get())
+                on_click=Callback::new(move |_| declarer())>"Enregistrer le compte"</Bouton>
+        </section>
+    }
+}
+
+#[component]
+fn CarteIban(
+    iban: IbanSaisiDto,
+    credits: Vec<(Uuid, String)>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let id = iban.id;
+    let signer = move || {
+        ecriture.lancer(async move {
+            let client = session::client();
+            let defi = client.iban_defi(id).await?;
+            let assertion = webauthn::signer_defi(&defi.options)
+                .await
+                .map_err(echec_navigateur)?;
+            client.iban_signer(id, defi.defi_id, assertion).await?;
+            Ok("Compte signé.".to_string())
+        });
+    };
+    let rembourser = move |credit: Uuid| {
+        ecriture.lancer(async move {
+            session::client()
+                .mon_credit_rembourser_iban(credit, id)
+                .await?;
+            Ok("Votre demande de virement est enregistrée.".to_string())
+        });
+    };
+    view! {
+        <section class="pile carte" aria-label=format!("Compte {}", iban.iban_masque)>
+            <h2 class="vs-section-titre">{iban.iban_masque.clone()}</h2>
+            <p>{iban.titulaire.clone()}" — "<Badge libelle=if iban.signe { "Signé" } else { "À signer" }.to_string()
+                ton=if iban.signe { ent_web_ui::TonEtat::Ok } else { ent_web_ui::TonEtat::Avertissement }/></p>
+            {(!iban.signe).then(|| view! {
+                <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get())
+                    on_click=Callback::new(move |_| signer())>"Lire et signer (passkey)"</Bouton>
+            })}
+            {iban.signe.then(|| credits.into_iter().map(|(c, libelle)| view! {
+                <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get())
+                    on_click=Callback::new(move |_| rembourser(c))>{format!("Me rembourser {libelle} sur ce compte")}</Bouton>
+            }).collect_view())}
+        </section>
+    }
+}
+
+#[component]
+pub fn PageLotsRemboursement() -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let lots = LocalResource::new(move || {
+        version.get();
+        async { session::client().lots_remboursement().await }
+    });
+    let credits = LocalResource::new(move || {
+        version.get();
+        async { session::client().credits_registre().await }
+    });
+    let coches = RwSignal::new(Vec::<Uuid>::new());
+    let date = RwSignal::new(String::new());
+    let invalide = RwSignal::new(None::<String>);
+    let preparer = move || {
+        let Ok(d) = chrono::NaiveDate::parse_from_str(date.get_untracked().trim(), "%Y-%m-%d")
+        else {
+            invalide.set(Some("Indiquez la date d'exécution (un jour ouvré).".into()));
+            return;
+        };
+        let ids = credits
+            .get()
+            .and_then(|r| r.ok())
+            .map(|c| {
+                let tous: Vec<_> = c.into_iter().flat_map(|x| x.remboursements).collect();
+                let cand = candidats_au_lot(&tous);
+                identifiants_coches(&cand, &coches.get_untracked())
+            })
+            .unwrap_or_default();
+        if ids.is_empty() {
+            invalide.set(Some(
+                "Cochez au moins un remboursement par virement validé.".into(),
+            ));
+            return;
+        }
+        invalide.set(None);
+        ecriture.lancer(async move {
+            let l = session::client()
+                .lot_remboursement_preparer(&ids, d)
+                .await?;
+            Ok(format!(
+                "Lot {} préparé : {} virement(s), {}.",
+                l.numero,
+                l.nb_paiements,
+                euros(l.total_centimes)
+            ))
+        });
+    };
+    view! {
+        <Title text="Lots de virements de remboursement"/>
+        <EnTetePage titre="Lots de virements de remboursement"
+            sous_titre="Regrouper les remboursements validés en un fichier de virements, à double validation".to_string()/>
+        <RetourEcriture ecriture=ecriture/>
+        {move || match credits.get() {
+            Some(Err(ApiError::Interdit(_))) => view! { <AccesRefuse message="Cet espace est réservé à la comptabilité."/> }.into_any(),
+            Some(Ok(c)) => {
+                let tous: Vec<_> = c.into_iter().flat_map(|x| x.remboursements).collect();
+                let cand: Vec<_> = candidats_au_lot(&tous).into_iter().cloned().collect();
+                view! {
+                    <section class="pile carte" aria-labelledby="lot-nouveau">
+                        <h2 id="lot-nouveau" class="vs-section-titre">"Préparer un lot"</h2>
+                        {if cand.is_empty() {
+                            view! { <p class="texte-attenue">"Aucun remboursement par virement validé n'attend un lot."</p> }.into_any()
+                        } else {
+                            cand.into_iter().map(|r| {
+                                let rid = r.id;
+                                view! {
+                                    <label class="rangee">
+                                        <input type="checkbox" on:change=move |ev| {
+                                            let coche = event_target_checked(&ev);
+                                            coches.update(|v| { v.retain(|x| *x != rid); if coche { v.push(rid); } });
+                                        }/>
+                                        {format!("N° {} — {} — {}", r.numero, euros(r.montant_centimes), r.iban_masque.clone().unwrap_or_default())}
+                                    </label>
+                                }
+                            }).collect_view().into_any()
+                        }}
+                        <ChampTexte id="lot-date".to_string() libelle="Date d'exécution".to_string() valeur=date genre="date" requis=true/>
+                        {move || invalide.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+                        <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get())
+                            on_click=Callback::new(move |_| preparer())>"Préparer le lot"</Bouton>
+                    </section>
+                }.into_any()
+            }
+            _ => ().into_any(),
+        }}
+        {move || match lots.get() {
+            None => view! { <Squelette lignes=3 libelle="Chargement des lots…"/> }.into_any(),
+            Some(Err(ApiError::Interdit(_))) => ().into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| lots.refetch())/> }.into_any(),
+            Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun lot" message="Aucun lot de virements n'a encore été préparé."/> }.into_any(),
+            Some(Ok(l)) => l.into_iter().map(|lot| view! { <CarteLot lot=lot ecriture=ecriture/> }).collect_view().into_any(),
+        }}
+    }
+}
+
+#[component]
+fn CarteLot(lot: LotRemboursementDto, ecriture: Ecriture) -> impl IntoView {
+    let id = lot.id;
+    let mdp = RwSignal::new(String::new());
+    let geste = move |nom: &'static str, message: &'static str| {
+        ecriture.lancer(async move {
+            let texte = if nom == "annulation" {
+                Some("Annulé par la comptabilité")
+            } else {
+                None
+            };
+            session::client()
+                .lot_remboursement_geste(id, nom, texte)
+                .await?;
+            Ok(message.to_string())
+        });
+    };
+    let valider = move || {
+        let m = mdp.get_untracked();
+        ecriture.lancer(async move {
+            session::client().lot_remboursement_valider(id, &m).await?;
+            Ok("Validation enregistrée.".to_string())
+        });
+    };
+    let fichier = move || {
+        ecriture.lancer(async move {
+            let f = session::client().lot_remboursement_fichier(id).await?;
+            Ok(format!(
+                "Fichier {} généré (empreinte {}…).",
+                f.nom,
+                f.sha256.chars().take(12).collect::<String>()
+            ))
+        });
+    };
+    let etat = lot.etat.clone();
+    view! {
+        <section class="pile carte" aria-label=format!("Lot {}", lot.numero)>
+            <h2 class="vs-section-titre">{format!("Lot {}", lot.numero)}</h2>
+            <p><Badge libelle=libelle_etat_lot(&lot.etat).to_string() ton=ton_etat_lot(&lot.etat)/>
+                {format!(" — {} virement(s), {}, exécution le {}", lot.nb_paiements, euros(lot.total_centimes), lot.date_execution.format("%d/%m/%Y"))}
+                {lot.double_validation.then_some(" — double validation")}</p>
+            <div class="rangee">
+                {(etat == "brouillon").then(|| view! {
+                    <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get())
+                        on_click=Callback::new(move |_| geste("soumission", "Lot soumis à validation."))>"Soumettre à validation"</Bouton>
+                })}
+                {(etat == "valide" || etat == "genere").then(|| view! {
+                    <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get())
+                        on_click=Callback::new(move |_| fichier())>"Générer ou relire le fichier"</Bouton>
+                })}
+                {(etat == "genere").then(|| view! {
+                    <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get())
+                        on_click=Callback::new(move |_| geste("remise", "Lot remis à la banque."))>"Marquer comme remis à la banque"</Bouton>
+                })}
+                {(etat != "remis" && etat != "annule").then(|| view! {
+                    <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get())
+                        on_click=Callback::new(move |_| geste("annulation", "Lot annulé."))>"Annuler le lot"</Bouton>
+                })}
+            </div>
+            {(etat == "a_valider").then(|| view! {
+                <ChampTexte id=format!("lot-mdp-{id}") libelle="Votre mot de passe (validation)".to_string() valeur=mdp genre="password" requis=true autocomplete="current-password"/>
+                <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get())
+                    on_click=Callback::new(move |_| valider())>"Valider le lot"</Bouton>
+            })}
+        </section>
+    }
+}
