@@ -193,7 +193,7 @@ async fn eleve_du_participant(
     participant: Uuid,
 ) -> Result<(Uuid, bool), EntDbError> {
     sqlx::query_as(
-        "SELECT sp.eleve_id, COALESCE(e.date_naissance + INTERVAL '18 years' <= ent_aujourdhui_etab($1), false)
+        "SELECT sp.eleve_id, COALESCE(ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab($1)), false)
            FROM ent_sortie_participant sp JOIN ent_eleve e ON e.etablissement_id = sp.etablissement_id AND e.id = sp.eleve_id
           WHERE sp.etablissement_id = $1 AND sp.sortie_id = $2 AND sp.id = $3",
     )
@@ -1053,7 +1053,7 @@ async fn destinataires(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Res
     // Participants dont l'autorisation de participation manque ou est à revoir (jamais un refus : le titulaire a
     // répondu), mineurs ou majeurs.
     let concernes: Vec<(Uuid, Uuid, bool)> = sqlx::query_as(
-        "SELECT sp.id, sp.eleve_id, COALESCE(e.date_naissance + INTERVAL '18 years' <= ent_aujourdhui_etab($1), false)
+        "SELECT sp.id, sp.eleve_id, COALESCE(ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab($1)), false)
            FROM ent_sortie_exigence x
            JOIN ent_sortie_participant sp ON sp.etablissement_id = x.etablissement_id AND sp.id = x.participant_id
            JOIN ent_eleve e ON e.etablissement_id = sp.etablissement_id AND e.id = sp.eleve_id

@@ -7,7 +7,7 @@ use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use ent_db::bourses_b0::{
-    AccorderDossier, CampagneVue, CreerCampagne, DossierVue, HistoriqueDossierVue, InstruireDossier, MotiverDossier, OuvrirDossier,
+    CampagneVue, CreerCampagne, DossierVue, HistoriqueDossierVue, InstruireDossier, MotiverDossier, OuvrirDossier,
 };
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
@@ -33,6 +33,16 @@ pub fn routes() -> Router<AppState> {
         .route("/moi/bourses", get(mes_dossiers))
         .route("/bourses/dossiers/{id}/pieces", get(pieces).post(joindre_piece))
         .route("/bourses/pieces/{id}/retrait", post(retirer_piece))
+        .route("/bourses/fonds", get(fonds).post(creer_fonds))
+        .route("/bourses/fonds/{id}/plafond", post(plafond_fonds))
+        .route("/bourses/fonds/{id}/demandes", get(demandes_fonds))
+        .route("/bourses/fonds/{id}/commission", get(commission_fonds))
+        .route("/bourses/fonds/demandes", post(deposer_demande_fonds))
+        .route("/bourses/fonds/demandes/{id}/commission", post(passer_en_commission))
+        .route("/bourses/fonds/demandes/{id}/accord", post(accorder_demande_fonds))
+        .route("/bourses/fonds/demandes/{id}/refus", post(refuser_demande_fonds))
+        .route("/bourses/fonds/demandes/{id}/annulation", post(annuler_demande_fonds))
+        .route("/bourses/fonds/demandes/{id}/historique", get(historique_demande_fonds))
         .route("/bourses/dossiers/{id}/echeances", get(echeances).post(generer_echeances))
         .route("/bourses/echeances", get(liste_echeances))
         .route("/bourses/echeances/{id}/versement", post(verser_echeance))
@@ -51,7 +61,12 @@ pub fn routes() -> Router<AppState> {
         .route("/bourses/recours", post(deposer_recours))
         .route("/bourses/recours/{id}/decision", post(decider_recours))
         .route("/bourses/campagnes/{id}/pilotage", get(pilotage))
+        .route("/bourses/campagnes/{id}/pilotage.csv", get(pilotage_csv))
         .route("/moi/aides", get(mes_aides))
+        .route("/moi/aides/fonds", get(mes_demandes_fonds))
+        .route("/bourses/campagnes/{id}/bareme", get(bareme).post(poser_bareme))
+        .route("/bourses/campagnes/{id}/incomplets", get(incomplets))
+        .route("/bourses/campagnes/{id}/relances", post(relancer))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -98,8 +113,8 @@ async fn instruire(State(st): State<AppState>, s: EntSession, Path(id): Path<Uui
     json(st.ent.bourses_dossier_instruire_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
 }
 
-async fn accorder(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<AccorderDossier>) -> Res<Json<DossierVue>> {
-    json(st.ent.bourses_dossier_accorder_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
+async fn accorder(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<ent_db::bourses_b2b::AccorderAvecCycle>) -> Res<Json<DossierVue>> {
+    json(st.ent.bourses_dossier_accorder_cycle_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
 }
 
 async fn refuser(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<MotiverDossier>) -> Res<Json<DossierVue>> {
@@ -138,6 +153,17 @@ async fn retirer_piece(State(st): State<AppState>, s: EntSession, Path(id): Path
     json(st.ent.bourses_piece_retirer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
+/// Lot B5 : fonds social et fonds des cantines (plafond annuel, commission pseudonymisée).
+async fn fonds(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_db::bourses_b5::FondsVue>>> {
+    json(st.ent.bourses_fonds_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn creer_fonds(State(st): State<AppState>, s: EntSession, Json(c): Json<ent_db::bourses_b5::CreerFonds>) -> Res<(StatusCode, Json<ent_db::bourses_b5::FondsVue>)> {
+    st.ent.bourses_fonds_creer_for_actor(s.etablissement_id, s.user_id, &s.role, c).await
+        .map(|v| (StatusCode::CREATED, Json(v)))
+        .map_err(map_db)
+}
+
 /// Lot B4 : échéances de versement à la famille (trois trimestres, accord en mode `famille`).
 async fn echeances(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ent_db::bourses_b4::EcheanceVue>>> {
     json(st.ent.bourses_echeances_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
@@ -147,6 +173,50 @@ async fn generer_echeances(State(st): State<AppState>, s: EntSession, Path(id): 
     st.ent.bourses_echeances_generer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
+}
+
+async fn plafond_fonds(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<ent_db::bourses_b5::AjusterPlafond>) -> Res<Json<ent_db::bourses_b5::FondsVue>> {
+    json(st.ent.bourses_fonds_plafond_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
+}
+
+#[derive(Deserialize)]
+struct FiltreFonds {
+    statut: Option<String>,
+}
+
+async fn demandes_fonds(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Query(f): Query<FiltreFonds>) -> Res<Json<Vec<ent_db::bourses_b5::DemandeVue>>> {
+    json(st.ent.bourses_fonds_demandes_for_actor(s.etablissement_id, s.user_id, &s.role, id, f.statut).await)
+}
+
+/// Vue de la commission : référence, cible et montants, **jamais l'élève**.
+async fn commission_fonds(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Query(f): Query<FiltreFonds>) -> Res<Json<Vec<ent_db::bourses_b5::DemandeCommissionVue>>> {
+    json(st.ent.bourses_fonds_commission_for_actor(s.etablissement_id, s.user_id, &s.role, id, f.statut).await)
+}
+
+async fn deposer_demande_fonds(State(st): State<AppState>, s: EntSession, Json(c): Json<ent_db::bourses_b5::DeposerDemande>) -> Res<(StatusCode, Json<ent_db::bourses_b5::DemandeVue>)> {
+    st.ent.bourses_fonds_demande_deposer_for_actor(s.etablissement_id, s.user_id, &s.role, c).await
+        .map(|v| (StatusCode::CREATED, Json(v)))
+        .map_err(map_db)
+}
+
+async fn passer_en_commission(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<ent_db::bourses_b5::GesteVersion>) -> Res<Json<ent_db::bourses_b5::DemandeVue>> {
+    json(st.ent.bourses_fonds_demande_commission_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
+}
+
+async fn accorder_demande_fonds(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<ent_db::bourses_b5::AccorderDemande>) -> Res<Json<ent_db::bourses_b5::DemandeVue>> {
+    json(st.ent.bourses_fonds_demande_accorder_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
+}
+
+async fn refuser_demande_fonds(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<ent_db::bourses_b5::MotiverDemande>) -> Res<Json<ent_db::bourses_b5::DemandeVue>> {
+    json(st.ent.bourses_fonds_demande_refuser_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
+}
+
+async fn annuler_demande_fonds(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<ent_db::bourses_b5::MotiverDemande>) -> Res<Json<ent_db::bourses_b5::DemandeVue>> {
+    json(st.ent.bourses_fonds_demande_annuler_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
+}
+
+async fn historique_demande_fonds(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ent_db::bourses_b5::HistoriqueDemandeVue>>> {
+    json(st.ent.bourses_fonds_demande_historique_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
 async fn verser_echeance(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<ent_db::bourses_b4::VerserEcheance>) -> Res<Json<ent_db::bourses_b4::EcheanceVue>> {
@@ -240,7 +310,43 @@ async fn pilotage(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid
     json(st.ent.bourses_pilotage_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
+async fn pilotage_csv(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<impl axum::response::IntoResponse> {
+    let c = st.ent.bourses_pilotage_csv_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+            (header::CONTENT_DISPOSITION, "attachment; filename=\"pilotage-bourses.csv\"".to_string()),
+        ],
+        c,
+    ))
+}
+
+/// Demandes au fonds social et au fonds des cantines des enfants de la personne connectée.
+async fn mes_demandes_fonds(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_db::bourses_b5::DemandeFondsFamilleVue>>> {
+    json(st.ent.bourses_mes_demandes_fonds_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
 /// Primes et aides locales publiées des enfants de la personne connectée.
 async fn mes_aides(State(st): State<AppState>, s: EntSession) -> Res<Json<b6::AidesFamilleVue>> {
     json(st.ent.bourses_mes_aides_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+/// Lot B2b : barème de la campagne (montant annuel et plafond indicatif par cycle et échelon).
+async fn bareme(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ent_db::bourses_b2b::BaremeVue>> {
+    json(st.ent.bourses_bareme_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn poser_bareme(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<ent_db::bourses_b2b::PoserBareme>) -> Res<Json<ent_db::bourses_b2b::BaremeVue>> {
+    json(st.ent.bourses_bareme_poser_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
+}
+
+/// Dossiers en cours auxquels manque une pièce requise (jamais le contenu d'une pièce).
+async fn incomplets(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ent_db::bourses_b2b::DossierIncompletVue>>> {
+    json(st.ent.bourses_incomplets_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+/// Relance des responsables de dossiers incomplets ; sans corps ni en-tête JSON : tous les dossiers incomplets.
+async fn relancer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, corps: Option<Json<ent_db::bourses_b2b::DemanderRelances>>) -> Res<Json<ent_db::bourses_b2b::BilanRelances>> {
+    let c = corps.map(|Json(c)| c).unwrap_or_default();
+    json(st.ent.bourses_relancer_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
 }

@@ -129,8 +129,8 @@ struct EcranModule: View {
 /// Écrans des modules d'origine. Les nouveaux modules déclarent le leur dans leur propre fichier.
 let ecransHistoriques: [EcranDeclare] = [
     EcranDeclare(.accueil) { Accueil(modele: $0.modele, me: $0.me, espace: $0.espace, ouvrir: $0.ouvrir) },
-    EcranDeclare(.appel) { EcranAppel(modele: $0.modele) },
-    EcranDeclare(.vieScolaire) { EcranVieScolaire(modele: $0.modele) },
+    EcranDeclare(.appel) { EcranAppel(modele: $0.modele, observe: $0.espace.observe) },
+    EcranDeclare(.vieScolaire) { EcranVieScolaireJour(modele: $0.modele, monId: $0.me.userId) },
     EcranDeclare(.absences) { c in AvecEnfants(modele: c.modele) { EcranAbsences(modele: c.modele, enfant: $0) } },
     EcranDeclare(.notes) { EcranNotes(modele: $0.modele, me: $0.me, espace: $0.espace) },
     EcranDeclare(.agenda) { EcranAgenda(modele: $0.modele, me: $0.me, espace: $0.espace) },
@@ -205,6 +205,7 @@ struct Annonces: View {
 
 struct EcranAppel: View {
     let modele: AppModele
+    let observe: Bool
     @State private var appel: Appel?
     @State private var erreur: String?
     @State private var confirmer = false
@@ -284,6 +285,7 @@ struct EcranAppel: View {
                 VStack(alignment: .leading) {
                     Text(l.eleveLabel ?? "Élève")
                     BoutonAmenagements(modele: modele, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève")
+                    if observe { BoutonObservation(modele: modele, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève") }
                     Picker(l.eleveLabel ?? "Élève", selection: Binding<EtatAppel?>(
                         get: { EtatAppel(rawValue: l.etat) },
                         set: { nouvel in
@@ -328,23 +330,6 @@ struct EcranAppel: View {
             }
         } message: {
             Text("\(absents) absent(s), \(retards) retard(s). L'appel ne sera plus modifiable.")
-        }
-    }
-}
-
-// MARK: - Vie scolaire
-
-struct EcranVieScolaire: View {
-    let modele: AppModele
-    var body: some View {
-        List {
-            Chargeur(modele: modele, cle: "vs", charger: { direct(try await modele.client!.absencesATraiter()) }) { liste, _ in
-                if liste.isEmpty { Text("Rien à traiter.") }
-                ForEach(liste) { a in
-                    Ligne(titre: a.eleveLabel ?? "Élève", detail: "Du \(dateFr(a.debut)) au \(dateFr(a.fin)) · \(a.motif)", droite: a.statut)
-                }
-            }
-            Text("Le traitement détaillé se fait sur le web.").font(.footnote)
         }
     }
 }
@@ -499,8 +484,9 @@ struct EcranAgenda: View {
     let espace: Espace
     var body: some View {
         switch espace.profil {
-        case .eleve: ListeCahier(modele: modele, chemin: Chemins.cahier(me.eleveId))
-        case .famille: AvecEnfants(modele: modele) { ListeCahier(modele: modele, chemin: Chemins.cahier($0.id)) }
+        // Travaux à faire (socle 20) : l'élève les coche, la famille les lit ; puis le cahier de textes de la classe.
+        case .eleve: CahierDeLEnfant(modele: modele, eleveId: nil, peutCocher: true)
+        case .famille: AvecEnfants(modele: modele) { CahierDeLEnfant(modele: modele, eleveId: $0.id, peutCocher: false) }
         default: AgendaPersonnel(modele: modele)
         }
     }
@@ -538,8 +524,11 @@ private let jours = ["", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Sam
 struct ListeEdt: View {
     let modele: AppModele
     let chemin: String
+    /// Élève ou enfant : ses changements d'emploi du temps (socle 10) s'affichent avant la grille.
+    var changementsPour: String?
     var body: some View {
         List {
+            if let id = changementsPour { ChangementsEdtSection(modele: modele, eleveId: id) }
             Chargeur(modele: modele, cle: chemin, charger: { try await modele.lecteur!.lire(chemin, [EdtCreneau].self) }) { cr, _ in
                 if cr.isEmpty { Text("Aucun cours.") }
                 ForEach(Array(Set(cr.map(\.jourSemaine))).sorted(), id: \.self) { j in
@@ -562,9 +551,9 @@ struct EcranEdt: View {
     var body: some View {
         switch espace.profil {
         case .eleve:
-            if let id = me.eleveId { ListeEdt(modele: modele, chemin: Chemins.edtEleve(id, aujourdHui())) }
+            if let id = me.eleveId { ListeEdt(modele: modele, chemin: Chemins.edtEleve(id, aujourdHui()), changementsPour: id) }
         case .famille:
-            AvecEnfants(modele: modele) { ListeEdt(modele: modele, chemin: Chemins.edtEleve($0.id, aujourdHui())) }
+            AvecEnfants(modele: modele) { ListeEdt(modele: modele, chemin: Chemins.edtEleve($0.id, aujourdHui()), changementsPour: $0.id) }
         default:
             ListeEdt(modele: modele, chemin: Chemins.mesCreneaux(aujourdHui()))
         }
@@ -683,6 +672,7 @@ struct EcranProfil: View {
                 Section {
                     NavigationLink("Mon espace RH") { EcranMonEspaceRh(modele: modele) }
                     NavigationLink("Mes bulletins") { EcranMesBulletins(modele: modele) }
+                    NavigationLink("Mes variables de paie") { EcranMesVariablesPaie(modele: modele) }
                 }
             }
             Section("Appareils connectés") {

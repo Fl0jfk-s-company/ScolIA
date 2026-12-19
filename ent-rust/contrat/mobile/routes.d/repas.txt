@@ -1,0 +1,9 @@
+# Repas (socle 40, R0 à R5) : menus de la semaine avec allergènes, activités, droit au repas de l'élève par jour et dispenses
+# (poser, annuler : l'enfant ne mange pas ce jour-là). Les menus eux-mêmes sont lus par le module Cantine (GET /menus-cantine).
+GET /menus-cantine/allergenes
+GET /repas/activites
+GET /eleves/{id}/repas/droits
+GET /eleves/{id}/repas/dispenses
+POST /eleves/{id}/repas/dispenses
+POST /eleves/{id}/repas/dispenses/{id}/annuler
+GET /menus-cantine

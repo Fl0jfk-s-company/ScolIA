@@ -1,0 +1,237 @@
+{
+  "corps": [
+    {
+      "agent_id": "00000000-0000-4000-8000-000000000001",
+      "email": "persona@ent.test",
+      "etat": "actif",
+      "famille": "direction",
+      "fonction_code": "chef_etablissement",
+      "fonction_libelle": "Chef d'établissement",
+      "identite_restreinte": false,
+      "nom_affiche": "Albus Dumbledore",
+      "user_id": "00000000-0000-4000-8000-000000000002"
+    },
+    {
+      "agent_id": "00000000-0000-4000-8000-000000000003",
+      "email": "persona@ent.test",
+      "etat": "actif",
+      "famille": "autre",
+      "fonction_code": "a_preciser",
+      "fonction_libelle": "À préciser",
+      "identite_restreinte": false,
+      "nom_affiche": "Albus Dumbledore",
+      "user_id": "00000000-0000-4000-8000-000000000004"
+    },
+    {
+      "agent_id": "00000000-0000-4000-8000-000000000005",
+      "email": "persona@ent.test",
+      "etat": "actif",
+      "famille": "administration",
+      "fonction_code": "secretaire_scolarite",
+      "fonction_libelle": "Secrétaire de scolarité",
+      "identite_restreinte": false,
+      "nom_affiche": "Argus Rusard",
+      "user_id": "00000000-0000-4000-8000-000000000006"
+    },
+    {
+      "agent_id": "00000000-0000-4000-8000-000000000007",
+      "email": "persona@ent.test",
+      "etat": "actif",
+      "famille": "enseignement",
+      "fonction_code": "enseignant",
+      "fonction_libelle": "Enseignant",
+      "identite_restreinte": false,
+      "nom_affiche": "Filius Flitwick",
+      "user_id": "00000000-0000-4000-8000-000000000008"
+    },
+    {
+      "agent_id": "00000000-0000-4000-8000-000000000009",
+      "email": "persona@ent.test",
+      "etat": "actif",
+      "famille": "sante_social",
+      "fonction_code": "psychologue",
+      "fonction_libelle": "Psychologue",
+      "identite_restreinte": false,
+      "nom_affiche": "Firenze",
+      "user_id": "00000000-0000-4000-8000-000000000010"
+    },
+    {
+      "agent_id": "00000000-0000-4000-8000-000000000011",
+      "email": "persona@ent.test",
+      "etat": "actif",
+      "famille": "enseignement",
+      "fonction_code": "enseignant",
+      "fonction_libelle": "Enseignant",
+      "identite_restreinte": false,
+      "nom_affiche": "Gilderoy Lockhart",
+      "user_id": "00000000-0000-4000-8000-000000000012"
+    },
+    {
+      "agent_id": "00000000-0000-4000-8000-000000000013",
+      "email": "persona@ent.test",
+      "etat": "actif",
+      "famille": "enseignement",
+      "fonction_code": "enseignant",
+      "fonction_libelle": "Enseignant",
+      "identite_restreinte": false,
+      "nom_affiche": "Horace Slughorn",
+      "user_id": "00000000-0000-4000-8000-000000000014"
+    },
+    {
+      "agent_id": "00000000-0000-4000-8000-000000000015",
+      "email": "persona@ent.test",
+      "etat": "actif",
+      "famille": "administration",
+      "fonction_code": "comptable",
+      "fonction_libelle": "Comptable",
+      "identite_restreinte": false,
+      "nom_affiche": "Horace Slughorn",
+      "user_id": "00000000-0000-4000-8000-000000000016"
+    },
+    {
+      "agent_id": "00000000-0000-4000-8000-000000000017",
+      "email": "persona@ent.test",
+      "etat": "actif",
+      "famille": "administration",
+      "fonction_code": "secretaire_scolarite",
+      "fonction_libelle": "Secrétaire de scolarité",
+      "identite_restreinte": false,
+      "nom_affiche": "Irma Pince",
+      "user_id": "00000000-0000-4000-8000-000000000018"
+    },
+    {
+      "agent_id": "00000000-0000-4000-8000-000000000019",
+      "email": "persona@ent.test",
+      "etat": "actif",
+      "famille": "administration",
+      "fonction_code": "comptable",
+      "fonction_libelle": "Comptable",
+      "identite_restreinte": false,
+      "nom_affiche": "Lucius Malefoy",
+      "user_id": "00000000-0000-4000-8000-000000000020"
+    },
+    {
+      "agent_id": "00000000-0000-4000-8000-000000000021",
+      "email": "persona@ent.test",
+      "etat": "actif",
+      "famille": "direction",
+      "fonction_code": "chef_etablissement",
+      "fonction_libelle": "Chef d'établissement",
+      "identite_restreinte": false,
+      "nom_affiche": "Minerva McGonagall",
+      "user_id": "00000000-0000-4000-8000-000000000022"
+    },
+    {
+      "agent_id": "00000000-0000-4000-8000-000000000023",
+      "email": "persona@ent.test",
+      "etat": "actif",
+      "famille": "enseignement",
+      "fonction_code": "enseignant",
+      "fonction_libelle": "Enseignant",
+      "identite_restreinte": false,
+      "nom_affiche": "Minerva McGonagall",
+      "user_id": "00000000-0000-4000-8000-000000000024"
+    },
+    {
+      "agent_id": "00000000-0000-4000-8000-000000000025",
+      "email": "persona@ent.test",
+      "etat": "actif",
+      "famille": "sante_social",
+      "fonction_code": "infirmier",
+      "fonction_libelle": "Infirmier",
+      "identite_restreinte": false,
+      "nom_affiche": "Pomona Chourave",
+      "user_id": "00000000-0000-4000-8000-000000000026"
+    },
+    {
+      "agent_id": "00000000-0000-4000-8000-000000000027",
+      "email": "persona@ent.test",
+      "etat": "actif",
+      "famille": "enseignement",
+      "fonction_code": "enseignant",
+      "fonction_libelle": "Enseignant",
+      "identite_restreinte": false,
+      "nom_affiche": "Pomona Chourave",
+      "user_id": "00000000-0000-4000-8000-000000000028"
+    },
+    {
+      "agent_id": "00000000-0000-4000-8000-000000000029",
+      "email": "persona@ent.test",
+      "etat": "actif",
+      "famille": "sante_social",
+      "fonction_code": "infirmier",
+      "fonction_libelle": "Infirmier",
+      "identite_restreinte": false,
+      "nom_affiche": "Poppy Pomfresh",
+      "user_id": "00000000-0000-4000-8000-000000000030"
+    },
+    {
+      "agent_id": "00000000-0000-4000-8000-000000000031",
+      "email": "persona@ent.test",
+      "etat": "actif",
+      "famille": "education",
+      "fonction_code": "cpe",
+      "fonction_libelle": "Conseiller principal d'éducation",
+      "identite_restreinte": false,
+      "nom_affiche": "Remus Lupin",
+      "user_id": "00000000-0000-4000-8000-000000000032"
+    },
+    {
+      "agent_id": "00000000-0000-4000-8000-000000000033",
+      "email": "persona@ent.test",
+      "etat": "actif",
+      "famille": "enseignement",
+      "fonction_code": "enseignant",
+      "fonction_libelle": "Enseignant",
+      "identite_restreinte": false,
+      "nom_affiche": "Remus Lupin",
+      "user_id": "00000000-0000-4000-8000-000000000034"
+    },
+    {
+      "agent_id": "00000000-0000-4000-8000-000000000035",
+      "email": "persona@ent.test",
+      "etat": "actif",
+      "famille": "enseignement",
+      "fonction_code": "enseignant",
+      "fonction_libelle": "Enseignant",
+      "identite_restreinte": false,
+      "nom_affiche": "Rubeus Hagrid",
+      "user_id": "00000000-0000-4000-8000-000000000036"
+    },
+    {
+      "agent_id": "00000000-0000-4000-8000-000000000037",
+      "email": "persona@ent.test",
+      "etat": "actif",
+      "famille": "enseignement",
+      "fonction_code": "enseignant",
+      "fonction_libelle": "Enseignant",
+      "identite_restreinte": false,
+      "nom_affiche": "Severus Rogue",
+      "user_id": "00000000-0000-4000-8000-000000000038"
+    },
+    {
+      "agent_id": "00000000-0000-4000-8000-000000000039",
+      "email": "persona@ent.test",
+      "etat": "actif",
+      "famille": "education",
+      "fonction_code": "cpe",
+      "fonction_libelle": "Conseiller principal d'éducation",
+      "identite_restreinte": false,
+      "nom_affiche": "Severus Rogue",
+      "user_id": "00000000-0000-4000-8000-000000000040"
+    },
+    {
+      "agent_id": "00000000-0000-4000-8000-000000000041",
+      "email": "persona@ent.test",
+      "etat": "actif",
+      "famille": "sante_social",
+      "fonction_code": "psychologue",
+      "fonction_libelle": "Psychologue",
+      "identite_restreinte": false,
+      "nom_affiche": "Sybille Trelawney",
+      "user_id": "00000000-0000-4000-8000-000000000042"
+    }
+  ],
+  "route": "GET /personnels/annuaire",
+  "statut": 200
+}

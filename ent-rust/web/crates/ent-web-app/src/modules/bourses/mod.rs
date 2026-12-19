@@ -3,10 +3,13 @@
 //! Le serveur décide qui voit quoi ; l'écran affiche.
 
 mod aides;
+mod bareme;
 mod famille;
+mod fonds;
 pub mod modele;
 mod personnel;
 
 pub use aides::{PageAidesLocales, ADRESSE_AIDES};
 pub use famille::{PageBoursesFamille, ADRESSE_MES_BOURSES};
+pub use fonds::{PageFondsSocial, ADRESSE_FONDS};
 pub use personnel::{PageBoursesPersonnel, ADRESSE_BOURSES};
