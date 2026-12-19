@@ -19,6 +19,7 @@ pub mod bourses;
 pub mod cahier;
 pub mod calendrier_structure;
 pub mod campagnes;
+pub mod cdi;
 pub mod changements_edt;
 pub mod classes;
 pub mod coffre_documents;
