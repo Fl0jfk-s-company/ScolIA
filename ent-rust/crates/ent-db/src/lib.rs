@@ -645,11 +645,26 @@ pub(crate) use ent_db_noyau::email_change_repo;
 pub(crate) use ent_db_noyau::recuperation_repo;
 mod perimetre;
 pub mod acces;
+pub mod paiements_banque;
+pub mod paiements_pilotage;
+pub mod paiements_surendettement;
 pub mod paiements_mandats;
+pub mod paiements_creancier;
+pub mod paiements_lots;
+pub mod paiements_pain008;
+pub mod paiements_plans;
+pub mod paiements_recouvrement;
+pub mod paiements_rtransactions;
 pub mod personnels;
 pub mod personnels_acces;
 mod personnels_fiche;
 pub mod personnels_delegations;
+pub mod paiements_caisse;
+pub mod paiements_enveloppe;
+pub mod paiements_attestation;
+pub mod paiements_porte_monnaie;
+pub mod paiements_reglement;
+pub mod paiements_remise;
 pub mod personnels_depart;
 pub mod personnels_revue;
 pub mod personnels_equipes;
@@ -1131,11 +1146,31 @@ mod tests_personnels_p10;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p7;
 #[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p1a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p1b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p1c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p1d;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p9_p10;
+#[cfg(all(test, feature = "labo"))]
 mod tests_paiements_p2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p6a_p7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p6bc;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p8;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p9;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p13;
 #[cfg(all(test, feature = "labo"))]

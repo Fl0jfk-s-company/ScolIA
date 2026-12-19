@@ -193,6 +193,9 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         })
     }
 
+    /** Signature d'un défi passkey du serveur (mandat SEPA) avec la passkey de l'appareil. */
+    suspend fun signerDefi(options: kotlinx.serialization.json.JsonObject) = service!!.signerDefi(options)
+
     /** Lien d'invitation, QR code ou saisie. Vérifie l'établissement auprès du serveur. */
     fun rattacher(saisie: String) = action {
         when (val r = lecteurLiens.lire(saisie)) {

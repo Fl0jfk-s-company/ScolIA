@@ -46,8 +46,18 @@ pub const FICHIERS_DU_SERVICE: &[&str] = &[
     "finances_reactions.rs",
     "finances_sepa.rs",
     "iban_histo_repo.rs",
+    "paiements_caisse.rs",
+    "paiements_enveloppe.rs",
+    "paiements_remise.rs",
     // Socle 25, lot P2 : mandats SEPA électroniques et papier (même domaine que `facturation_mandats.rs`).
     "paiements_mandats.rs",
+    // Socle 25 (P1d à P10) : même domaine financier (règlements, reçus, lots de prélèvements, relevés, attestations, porte-monnaie).
+    "paiements_attestation.rs",
+    "paiements_banque.rs",
+    "paiements_lots.rs",
+    "paiements_porte_monnaie.rs",
+    "paiements_reglement.rs",
+    "paiements_rtransactions.rs",
 ];
 
 /// Chemin par lequel un geste est arrivé (colonne `ent_fin_journal.chemin`).
@@ -258,6 +268,12 @@ pub const CLES_PAR_TYPE: &[(&str, &[&str])] = &[
         &["rappel_id", "echeance_id", "kind", "canal", "fil_id", "relance_id", "facture_id", "foyer_id", "palier"],
     ),
     ("facturation.prenotification_emise", &["foyer_id", "date_execution", "prelevements"]),
+    ("paiements.caisse_ouverte", &["caisse_id", "session_id"]),
+    ("paiements.caisse_close", &["caisse_id", "session_id", "ecart_non_nul", "double_comptage"]),
+    ("paiements.enveloppe_recue", &["enveloppe_id", "moyen"]),
+    ("paiements.enveloppe_receptionnee", &["enveloppe_id", "ecart_non_nul"]),
+    ("paiements.remise_cheques", &["remise_id", "nombre"]),
+    ("paiements.mouvement_caisse", &["caisse_id", "session_id", "mouvement_id", "nature"]),
     ("facturation.reglement_enregistre", &["reglement_id", "foyer_id", "moyen"]),
     ("facturation.relance_proposee", &["relance_id", "facture_id", "foyer_id", "palier"]),
     ("facturation.relance_annulee", &["relance_id", "facture_id", "palier"]),
@@ -375,7 +391,7 @@ mod tests {
         for (t, cles) in CLES_PAR_TYPE {
             assert!(vus.insert(*t), "type en double : {t}");
             assert_eq!(ent_events::canonique_facturation(t), *t, "nom non canonique : {t}");
-            assert!(t.starts_with("facturation.") || t.starts_with("eleve."), "{t}");
+            assert!(t.starts_with("facturation.") || t.starts_with("eleve.") || t.starts_with("paiements."), "{t}");
             for c in *cles {
                 assert!(!cle_interdite(c), "clé interdite dans la liste de {t} : {c}");
             }
@@ -396,6 +412,9 @@ mod tests {
             include_str!("finances.rs"),
             include_str!("finances_sepa.rs"),
             include_str!("facturation_payeurs.rs"),
+            include_str!("paiements_caisse.rs"),
+            include_str!("paiements_enveloppe.rs"),
+            include_str!("paiements_remise.rs"),
             include_str!("service.rs"),
         ];
         let mut vus = 0;

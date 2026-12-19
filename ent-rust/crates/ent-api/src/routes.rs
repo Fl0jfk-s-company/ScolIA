@@ -1022,8 +1022,29 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::personnels_repartition::routes());
     // Exports CSV des personnels (socle 6, lot P9 : `personnels_export.rs`).
     let r = r.merge(crate::personnels_export::routes());
+    // Relevés bancaires et rapprochement (socle 25, lots P5a et P5b : `paiements_banque.rs`).
+    let r = r.merge(crate::paiements_banque::routes());
+    // Pilotage agrégé des paiements (socle 25, lot P11 : `paiements_pilotage.rs`).
+    let r = r.merge(crate::paiements_pilotage::routes());
+    // Procédures de surendettement (socle 25, lot P13 : `paiements_surendettement.rs`).
+    let r = r.merge(crate::paiements_surendettement::routes());
+    // Caisses (socle 25, lot P1a : `paiements_caisse.rs`).
+    let r = r.merge(crate::paiements_caisse::routes());
+    // Règlements, reçus et quittances (socle 25, lot P1d : `paiements_reglement.rs`).
+    let r = r.merge(crate::paiements_reglement::routes());
+    // Porte-monnaie de cantine (P9) et attestations (P10).
+    let r = r.merge(crate::paiements_porte_monnaie::routes());
+    let r = r.merge(crate::paiements_attestation::routes());
     // Mandats SEPA électroniques et papier (socle 25, lot P2 : `paiements_mandats.rs`).
     let r = r.merge(crate::paiements_mandats::routes());
+    // Créancier, pré-notifications et lots de prélèvements (socle 25, lots P3a et P3b : `paiements_prelevements.rs`).
+    let r = r.merge(crate::paiements_prelevements::routes());
+    // R-transactions SEPA (socle 25, lot P4 : `paiements_rtransactions.rs`).
+    let r = r.merge(crate::paiements_rtransactions::routes());
+    // Situations de recouvrement, crédits et remboursements (socle 25, lots P6a et P7 : `paiements_recouvrement.rs`).
+    let r = r.merge(crate::paiements_recouvrement::routes());
+    // Plans d'apurement, dossiers de recouvrement, tableau des impayés (socle 25, lots P6b et P6c : `paiements_plans.rs`).
+    let r = r.merge(crate::paiements_plans::routes());
     // Stages (socle 39, lot ST1 (a) : `stages.rs`).
     let r = r.merge(crate::stages::routes());
     // Socle 7, lot D3 : vérification publique des documents (routes SANS session, liste fermée de la matrice).

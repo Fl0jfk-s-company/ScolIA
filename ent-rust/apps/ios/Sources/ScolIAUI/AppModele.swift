@@ -224,6 +224,9 @@ public final class AppModele {
 
     public func secondFacteur(_ defi: PasskeyChallenge) { action { self.etat = try await self.service!.terminerPasskey(defi); self.verrouille = false } }
 
+    /// Signature d'un défi passkey du serveur (mandat SEPA) avec la passkey de l'appareil.
+    public func signerDefi(_ options: JSONValue) async throws -> [String: Any] { try await service!.signerDefi(options) }
+
     public func enroler(_ mdp: String) {
         action {
             try await self.service!.enrolerPasskey(motDePasse: mdp, nom: "iPhone")

@@ -827,7 +827,7 @@ impl PgEnt {
     /// Facture, quittance : seulement les **payeurs du foyer concerné** (D-014, RP1-11),
     /// jamais les responsables d'un autre foyer du même élève.
     #[allow(clippy::too_many_arguments)]
-    async fn notify_payeurs_foyer_mail(
+    pub(crate) async fn notify_payeurs_foyer_mail(
         &self,
         etablissement_id: Uuid,
         foyer_id: Uuid,
@@ -4437,7 +4437,9 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
                 // santé indirecte ; ni l'administrateur technique ni le secrétariat ne la lisent, la direction oui.
                 dispositifs: parsed == Role::Direction,
                 repas: true,
-                bourses: true,
+                // Socle 26, BA0 (BD-01) : la section « bourses » exige le droit `bourses.gerer` (circulaire : discrétion) ;
+                // le secrétariat (`eleves.gerer`) et l'administrateur technique ne la reçoivent plus par défaut.
+                bourses: Self::role_can_manage_bourses(role),
                 continuum: true,
             });
         }
@@ -4531,7 +4533,9 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
                 documents: true,
                 dispositifs: false,
                 repas: true,
-                bourses: true,
+                // Socle 26, BA0 (BD-02) : fermée aux parents ; la famille verra sa bourse dans son compte financier
+                // (seul le payeur bénéficiaire, FAC-259 du socle 24), pas dans le dossier de l'élève.
+                bourses: false,
                 continuum: true,
             });
         }
@@ -10462,6 +10466,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             deja,
         )?;
         self.repas.insert_passage(&passage, Some(actor_user_id)).await?;
+        // Socle 25, P9 : débit du porte-monnaie, **au mieux** : un échec ne bloque jamais le repas (R-F20).
+        if let Err(e) = self.porte_monnaie_debiter_passage(etablissement_id, eleve.id, passage.id, kind.as_str(), jour).await {
+            tracing::warn!(error = %e, "débit du porte-monnaie impossible : le repas est servi quand même");
+        }
         self.events
             .publish(MetierEventDraft {
                 etablissement_id,
@@ -10704,11 +10712,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Bourse,
                 aggregate_id: b.id,
                 eleve_id: Some(b.eleve_id),
-                payload: json!({
-                    "echelon": b.echelon,
-                    "avec_procuration": b.avec_procuration,
-                    "status": b.status.as_str(),
-                }),
+                // Socle 26, BA0 (BD-09) : ni échelon (indice de revenus) ni procuration dans la chronologie.
+                payload: json!({ "status": b.status.as_str() }),
                 actor_user_id: actor,
             })
             .await?;
@@ -10733,7 +10738,6 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?
             .ok_or(DomainError::NotFound)?;
         let actor = cmd.actor_user_id.clone();
-        let actor_uuid = actor.as_deref().and_then(|s| Uuid::parse_str(s).ok());
         let b = plan_decider_bourse(&current, cmd)?;
         self.repas.upsert_bourse(&b).await?;
         self.events
@@ -10743,57 +10747,14 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Bourse,
                 aggregate_id: b.id,
                 eleve_id: Some(b.eleve_id),
-                payload: json!({
-                    "status": b.status.as_str(),
-                    "avec_procuration": b.avec_procuration,
-                    "deductible": bourse_deductible_facture(&b, today_utc()),
-                }),
+                payload: json!({ "status": b.status.as_str() }),
                 actor_user_id: actor,
             })
             .await?;
 
-        // Répercussion famille : la décision de bourse est notifiée aux responsables.
-        let eleve = self.eleves.get(b.etablissement_id, b.eleve_id).await?;
-        let (prenom, nom) = eleve
-            .as_ref()
-            .map(|e| (e.prenom.as_str(), e.nom.as_str()))
-            .unwrap_or(("l'élève", ""));
-        let statut_lbl = match b.status {
-            domain_eleve::BourseStatus::Acceptee => "acceptée",
-            domain_eleve::BourseStatus::Refusee => "refusée",
-            domain_eleve::BourseStatus::Demandee => "enregistrée",
-            domain_eleve::BourseStatus::Cloturee => "clôturée",
-        };
-        let sujet = format!("Décision bourse — {prenom} {nom}");
-        let corps = format!(
-            "La demande de bourse de {prenom} {nom} est {statut_lbl}. Détail dans le portail famille."
-        );
-        let kind = format!("bourse_{}", b.status.as_str());
-        let _ = self
-            .notify_parents_mail(
-                b.etablissement_id,
-                b.eleve_id,
-                &kind,
-                &sujet,
-                &corps,
-                "bourse",
-                b.id,
-                actor_uuid,
-                Vec::new(),
-            )
-            .await;
-        let _ = self
-            .notify_parents_push(
-                b.etablissement_id,
-                b.eleve_id,
-                &kind,
-                "Décision bourse",
-                &corps,
-                "bourse",
-                b.id,
-                actor_uuid,
-            )
-            .await;
+        // Socle 26, BA0 (BD-03) : plus aucun courriel ni push aux responsables (fuite à l'autre parent, au tiers lié,
+        // sur un écran verrouillé) ; l'information du bénéficiaire passera par la nature `aide.decision` du socle 8,
+        // adressée au seul bénéficiaire (lot BA2). D'ici là, l'événement ci-dessus suffit à la comptabilité.
         Ok(b)
     }
 

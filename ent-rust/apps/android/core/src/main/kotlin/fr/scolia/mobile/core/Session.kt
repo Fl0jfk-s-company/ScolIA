@@ -92,6 +92,12 @@ class ServiceConnexion(
     private val rpId: String = LecteurRattachement.DOMAINE_SCOLIA,
     private val appId: String = "fr.scolia.mobile",
 ) {
+    /** Signature d'un défi passkey du serveur hors connexion (mandat SEPA) : mêmes contrôles de domaine que la connexion. */
+    suspend fun signerDefi(options: kotlinx.serialization.json.JsonObject): kotlinx.serialization.json.JsonObject {
+        val reponse = passkey.signer(PasskeyPont.optionsConnexion(options, rpId))
+        return PasskeyPont.assertionPourServeur(reponse)
+    }
+
     suspend fun connexionPasskey(email: String): EtatConnexion {
         val defi = client.passkeyLoginStart(email)
         return terminerPasskey(defi)
