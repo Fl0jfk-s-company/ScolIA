@@ -4,7 +4,8 @@
 
 use chrono::NaiveDate;
 use ent_types::paie_rh::{
-    AvenantDto, ContratDto, DossierDto, PieceDeposeeDto, RemunerationDto, SalarieDto,
+    AvenantDto, ContratDto, DocumentRhDto, DossierDto, PieceAttendueDto, PieceDeposeeDto,
+    RemunerationDto, SalarieDto,
 };
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -207,5 +208,63 @@ impl ApiClient {
             )
             .await?;
         Ok(())
+    }
+
+    /// `GET /rh/salaries/{id}/documents` : les documents RH de l'agent, sans contenu (`rh.dossier.lire`, lecture journalisée).
+    pub async fn rh_documents_agent(&self, salarie: Uuid) -> Result<Vec<DocumentRhDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/rh/salaries/{salarie}/documents"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /rh/salaries/{id}/documents` (201) : téléverse un fichier comme document RH de l'agent (`rh.dossier.gerer`).
+    /// Le contenu part en base64 ; le serveur contrôle le type par signature binaire.
+    pub async fn rh_televerser_document(
+        &self,
+        salarie: Uuid,
+        titre: &str,
+        nom: &str,
+        mime_type: &str,
+        octets: &[u8],
+    ) -> Result<DocumentRhDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/salaries/{salarie}/documents"),
+            Some(json!({
+                "titre": titre,
+                "fichier": crate::depot_fichier(nom, mime_type, octets),
+            })),
+        )
+        .await
+    }
+
+    /// `GET /rh/pieces-attendues?type_contrat=…` : les pièces attendues d'un type de contrat (`rh.dossier.lire` ou `rh.parametrer`).
+    pub async fn rh_pieces_attendues(
+        &self,
+        type_contrat: &str,
+    ) -> Result<Vec<PieceAttendueDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/rh/pieces-attendues?type_contrat={type_contrat}"),
+            None,
+        )
+        .await
+    }
+
+    /// `PUT /rh/pieces-attendues` : remplace la liste des pièces attendues d'un type de contrat (`rh.parametrer`).
+    pub async fn rh_parametrer_pieces(
+        &self,
+        type_contrat: &str,
+        pieces: &[PieceAttendueDto],
+    ) -> Result<Vec<PieceAttendueDto>, ApiError> {
+        self.appel(
+            Methode::Put,
+            "/rh/pieces-attendues",
+            Some(json!({ "type_contrat": type_contrat, "pieces": pieces })),
+        )
+        .await
     }
 }

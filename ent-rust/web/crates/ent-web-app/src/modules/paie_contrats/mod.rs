@@ -2,7 +2,10 @@
 //! leurs contrats, la préparation d'un contrat, l'attestation de signature par la direction et la rémunération de référence.
 //! Le serveur reste l'autorité : droits, types et motifs, séparation préparation / signature, journalisation des lectures.
 
+mod documents;
+mod fichiers;
 pub mod modele;
+mod pieces_attendues;
 
 use ent_types::paie_rh::{ContratDto, SalarieDto};
 use ent_web_api::ApiError;
@@ -19,10 +22,10 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use modele::{
     analyser_date, analyser_euros, contrat_vivant, controler_enrolement, controler_fin,
-    controler_piece, corps_avenant, corps_preparation, euros, libelle_etat, libelle_objet,
-    libelle_piece, libelle_type, peut_annuler_contrat, peut_renouveler_essai, peut_signer,
-    phrase_completude, phrase_date, phrase_duree, phrase_periode, phrase_quotite, ton_etat,
-    SaisieAvenant, SaisieContrat, MOTIFS_CDD, MOTIFS_FIN, NATURES_PIECE, OBJETS_AVENANT,
+    controler_piece, corps_avenant, corps_preparation, documents_rattachables, euros, libelle_etat,
+    libelle_objet, libelle_piece, libelle_type, peut_annuler_contrat, peut_renouveler_essai,
+    peut_signer, phrase_completude, phrase_date, phrase_duree, phrase_periode, phrase_quotite,
+    ton_etat, SaisieAvenant, SaisieContrat, MOTIFS_CDD, MOTIFS_FIN, NATURES_PIECE, OBJETS_AVENANT,
     TYPES_CONTRAT,
 };
 
@@ -37,10 +40,19 @@ pub fn PageSalaries() -> impl IntoView {
             titre="Salariés et contrats".to_string()
             sous_titre="Les salariés de l'établissement, leurs contrats et leur rémunération de référence.".to_string()
         />
-        {move || if droits.get().personnel && moteur.get().peut_lire_salaries_rh() {
-            view! { <Salaries/> }.into_any()
-        } else {
-            view! { <AccesRefuse message="Cette page est réservée à la gestion RH et à la paie."/> }.into_any()
+        {move || {
+            let m = moteur.get();
+            let personnel = droits.get().personnel;
+            let salaries = personnel && m.peut_lire_salaries_rh();
+            let pieces = personnel && m.peut_parametrer_paie();
+            if salaries || pieces {
+                view! {
+                    {salaries.then(|| view! { <Salaries/> })}
+                    {pieces.then(|| view! { <pieces_attendues::PiecesAttendues/> })}
+                }.into_any()
+            } else {
+                view! { <AccesRefuse message="Cette page est réservée à la gestion RH et à la paie."/> }.into_any()
+            }
         }}
     }
 }
@@ -614,13 +626,18 @@ fn Annulation(contrat: Uuid, geste: RwSignal<Option<Geste>>, ecriture: Ecriture)
     }
 }
 
-/// Dossier d'embauche : complétude, pièces actives, retrait et dépôt (le document RH de l'agent existe déjà au socle 7).
+/// Dossier d'embauche : complétude, pièces actives, retrait, rattachement d'un document RH choisi dans la liste et
+/// téléversement d'un nouveau fichier.
 #[component]
 fn Dossier(salarie: Uuid, version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
     let moteur = use_droits_moteur();
     let dossier = LocalResource::new(move || {
         let _ = version.get();
         async move { session::client().rh_dossier(salarie).await }
+    });
+    let documents = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().rh_documents_agent(salarie).await }
     });
     let nature = RwSignal::new(String::new());
     let document = RwSignal::new(String::new());
@@ -689,13 +706,27 @@ fn Dossier(salarie: Uuid, version: RwSignal<u32>, ecriture: Ecriture) -> impl In
             }}
             {move || moteur.get().peut_gerer_dossiers_rh().then(|| view! {
                 <Selection id="piece-nature" libelle="Nature de la pièce à rattacher" valeur=nature options=natures.clone() requis=true/>
-                <ChampTexte id="piece-doc" libelle="Référence du document RH de l'agent (déposé au coffre)" valeur=document requis=true/>
+                {move || match documents.get() {
+                    None => view! { <Squelette lignes=1 libelle="Chargement des documents RH…"/> }.into_any(),
+                    Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| documents.refetch())/> }.into_any(),
+                    Some(Ok(l)) => view! {
+                        <Selection
+                            id="piece-doc"
+                            libelle="Document RH de l'agent à rattacher"
+                            valeur=document
+                            options=documents_rattachables(&l)
+                            aide="Absent de la liste ? Téléversez d'abord le fichier ci-dessous."
+                            requis=true
+                        />
+                    }.into_any(),
+                }}
                 <ChampTexte id="piece-du" libelle="Valable à partir du (facultatif)" valeur=valide_du genre="date"/>
                 <ChampTexte id="piece-fin" libelle="Expire le (facultatif)" valeur=expire_le genre="date"/>
                 <div class="rhe-actions">
                     <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=deposer>"Rattacher la pièce"</Bouton>
                 </div>
             })}
+            {move || moteur.get().peut_gerer_dossiers_rh().then(|| view! { <documents::Televersement salarie=salarie ecriture=ecriture/> })}
         </section>
     }
 }

@@ -18,9 +18,14 @@ Date : 2026-12-19. Origine : répétition de la démo compta, paie et IA (`/mnt/
 - **Renouvellement d'essai** (contrat signé dont l'essai est en cours, pas déjà renouvelé) et **annulation** d'un contrat encore « à signer ».
 - **Dossier d'embauche** : complétude (manquantes, échues, dites en clair), pièces actives avec validité, retrait (tracé) et rattachement d'une pièce ; la lecture est journalisée par le serveur.
 
+## Documents RH et pièces attendues (2026-12-19, PR suivante, lot RH1c)
+- **Serveur** : `GET /rh/salaries/{id}/documents` (`rh.dossier.lire`, lecture journalisée) liste les documents RH de l'agent (titre, état, date, nature de la pièce active qui s'y appuie), sans contenu ni nom de fichier. `POST /rh/salaries/{id}/documents` (`rh.dossier.gerer`) téléverse un fichier (base64) comme document du socle 7 : domaine « rh », sensibilité C3, état « déposé », version 1 portée par un objet immuable du registre. Type réel contrôlé par signature binaire, 10 Mo au plus, intitulé de 1 à 200 caractères, 300 documents par agent au plus. Geste `document_televerse` au journal RH (migration 3076, qui ne fait qu'étendre la liste des gestes). Code : `ent-db/src/paie_rh1c.rs`, route dans `ent-api/src/paie_rh.rs`.
+- **Web** (`/web/rh/salaries`) : le rattachement d'une pièce se fait en **choisissant le document** dans la liste (ceux déjà rattachés n'y figurent plus) ; un formulaire « Téléverser un document RH » (intitulé + fichier) l'alimente. Nouvelle section « Pièces attendues par type de contrat » (`rh.parametrer`) : pour chaque nature, non demandée, facultative ou obligatoire ; l'enregistrement remplace la liste du type et reste tracé. La page s'ouvre aussi pour qui n'a que `rh.parametrer`.
+- Tests : modèle d'écran (intitulé, documents à rattacher, pièces depuis les choix) ; ent-db, scénarios `labo` `televersement_controles_et_liste` et `document_televerse_rattachable_une_fois` (exécutés en CI, base requise).
+
 ## Limites connues
-- Le rattachement d'une pièce demande la **référence du document RH** de l'agent : il n'existe pas encore de route qui liste les documents RH d'un agent ni de téléversement dans le client web (socle 7). Tant qu'elles manquent, l'écran ne peut pas proposer un choix dans une liste.
-- Les pièces attendues par type de contrat (`PUT /rh/pieces-attendues`, `rh.parametrer`) ne se règlent pas encore à l'écran.
+- Le **contenu** d'un document RH téléversé ne se rouvre pas encore depuis cet écran (pas de lien pré-signé ni de lecture d'un document RH par le gestionnaire) : à concevoir avec la lecture journalisée du socle 7.
+- Pas de téléversement par le salarié lui-même ni côté mobile (le web du gestionnaire seulement).
 
 ## Vérifications
 Tests natifs d'`ent-web-app` (1278) et d'`ent-web-api` verts ; clippy `-D warnings` SSR et wasm (`hydrate`) verts ; fmt appliqué aux crates web. Build wasm complet de release non relancé (la CI ne l'exige pas ici).

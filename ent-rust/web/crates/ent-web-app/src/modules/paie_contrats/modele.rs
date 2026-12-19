@@ -3,7 +3,7 @@
 //! séparation préparation / signature).
 
 use chrono::NaiveDate;
-use ent_types::paie_rh::ContratDto;
+use ent_types::paie_rh::{ContratDto, DocumentRhDto, PieceAttendueDto};
 use ent_web_ui::TonEtat;
 use serde_json::{json, Value};
 
@@ -401,7 +401,7 @@ pub fn controler_piece(
     let doc = document
         .trim()
         .parse()
-        .map_err(|_| "Indiquez la référence du document RH de l'agent.".to_string())?;
+        .map_err(|_| "Choisissez le document RH à rattacher.".to_string())?;
     let optionnelle = |s: &str, q: &str| {
         if s.trim().is_empty() {
             Ok(None)
@@ -417,6 +417,127 @@ pub fn controler_piece(
         }
     }
     Ok((doc, du, fin))
+}
+
+/// Intitulé d'un document RH téléversé : 1 à 200 caractères, jamais le nom du fichier (le serveur reste juge).
+pub fn controler_titre_document(titre: &str) -> Result<String, String> {
+    let t = titre.trim();
+    if t.is_empty() {
+        return Err("Donnez un intitulé au document.".to_string());
+    }
+    if t.chars().count() > 200 || t.chars().any(char::is_control) {
+        return Err("L'intitulé du document doit faire 200 caractères au plus.".to_string());
+    }
+    Ok(t.to_string())
+}
+
+pub fn libelle_etat_document(code: &str) -> &'static str {
+    match code {
+        "depose" => "Déposé",
+        "emis" => "Émis",
+        "accepte" => "Accepté",
+        "verse" => "Versé",
+        _ => "État inconnu",
+    }
+}
+
+/// « Diplôme master (déposé le 19/12/2026), rattaché : Diplôme ».
+pub fn phrase_document(d: &DocumentRhDto) -> String {
+    let base = format!(
+        "{} ({} le {})",
+        d.titre,
+        libelle_etat_document(&d.etat).to_lowercase(),
+        phrase_date(d.depose_le.date_naive())
+    );
+    match &d.nature_piece {
+        Some(n) => format!("{base}, rattaché : {}", libelle_piece(n)),
+        None => base,
+    }
+}
+
+/// Les documents qui peuvent encore être rattachés au dossier (aucune pièce active ne s'appuie dessus), en liste de choix.
+pub fn documents_rattachables(docs: &[DocumentRhDto]) -> Vec<(String, String)> {
+    std::iter::once((String::new(), "Choisir…".to_string()))
+        .chain(
+            docs.iter()
+                .filter(|d| d.nature_piece.is_none())
+                .map(|d| (d.id.to_string(), phrase_document(d))),
+        )
+        .collect()
+}
+
+/// Choix possibles pour une nature de pièce attendue d'un type de contrat.
+pub const CHOIX_PIECE_ATTENDUE: [(&str, &str); 3] = [
+    ("non", "Non demandée"),
+    ("facultative", "Facultative"),
+    ("obligatoire", "Obligatoire"),
+];
+
+/// Choix actuel d'une nature de pièce d'après la liste enregistrée.
+pub fn choix_piece_attendue(courantes: &[PieceAttendueDto], nature: &str) -> &'static str {
+    match courantes.iter().find(|p| p.nature_piece == nature) {
+        None => "non",
+        Some(p) if p.obligatoire => "obligatoire",
+        Some(_) => "facultative",
+    }
+}
+
+/// Liste à envoyer au serveur depuis les choix de l'écran (nature, choix) : les natures « non demandées » sont omises.
+pub fn pieces_depuis_choix(
+    type_contrat: &str,
+    choix: &[(String, String)],
+) -> Result<Vec<PieceAttendueDto>, String> {
+    if !TYPES_CONTRAT.iter().any(|(c, _)| *c == type_contrat) {
+        return Err("Choisissez le type de contrat.".to_string());
+    }
+    let mut pieces = Vec::new();
+    for (nature, c) in choix {
+        if !NATURES_PIECE.iter().any(|(n, _)| n == nature) {
+            return Err("Nature de pièce inconnue.".to_string());
+        }
+        match c.as_str() {
+            "non" => {}
+            "facultative" | "obligatoire" => pieces.push(PieceAttendueDto {
+                nature_piece: nature.clone(),
+                obligatoire: c == "obligatoire",
+            }),
+            _ => return Err("Choix de pièce inconnu.".to_string()),
+        }
+    }
+    Ok(pieces)
+}
+
+/// Résumé en clair de la liste enregistrée : « 2 obligatoires (Pièce d'identité, RIB), 1 facultative (Diplôme). »
+pub fn phrase_pieces_attendues(pieces: &[PieceAttendueDto]) -> String {
+    if pieces.is_empty() {
+        return "Aucune pièce attendue pour ce type de contrat.".to_string();
+    }
+    let liste = |obligatoire: bool| {
+        pieces
+            .iter()
+            .filter(|p| p.obligatoire == obligatoire)
+            .map(|p| libelle_piece(&p.nature_piece))
+            .collect::<Vec<_>>()
+    };
+    let (ob, fa) = (liste(true), liste(false));
+    let mut p = Vec::new();
+    if !ob.is_empty() {
+        p.push(format!(
+            "{} obligatoire{} ({})",
+            ob.len(),
+            if ob.len() > 1 { "s" } else { "" },
+            ob.join(", ")
+        ));
+    }
+    if !fa.is_empty() {
+        p.push(format!(
+            "{} facultative{} ({})",
+            fa.len(),
+            if fa.len() > 1 { "s" } else { "" },
+            fa.join(", ")
+        ));
+    }
+    format!("{}.", p.join(", "))
 }
 
 /// Un renouvellement d'essai n'a de sens que sur un contrat vivant dont l'essai est en cours et pas déjà renouvelé.
@@ -654,5 +775,71 @@ mod tests {
         c.etat = "prepare".into();
         assert!(peut_annuler_contrat(&c));
         assert!(!peut_renouveler_essai(&c));
+    }
+
+    #[test]
+    fn titre_de_document_borne() {
+        assert_eq!(
+            controler_titre_document("  Diplôme master ").unwrap(),
+            "Diplôme master"
+        );
+        assert!(controler_titre_document("   ").is_err());
+        assert!(controler_titre_document(&"x".repeat(201)).is_err());
+        assert!(controler_titre_document("a\nb").is_err());
+    }
+
+    #[test]
+    fn documents_a_rattacher_sans_ceux_deja_au_dossier() {
+        let doc = |titre: &str, nature: Option<&str>| DocumentRhDto {
+            id: uuid::Uuid::from_u128(titre.len() as u128 + 1),
+            titre: titre.into(),
+            etat: "depose".into(),
+            depose_le: chrono::DateTime::parse_from_rfc3339("2026-12-19T10:00:00Z")
+                .unwrap()
+                .into(),
+            nature_piece: nature.map(str::to_string),
+        };
+        let docs = [doc("RIB 2026", None), doc("Diplôme", Some("diplome"))];
+        let o = documents_rattachables(&docs);
+        assert_eq!(o.len(), 2);
+        assert_eq!(o[0].0, "");
+        assert!(o[1].1.starts_with("RIB 2026 (déposé le 19/12/2026)"));
+        assert!(phrase_document(&docs[1]).ends_with("rattaché : Diplôme"));
+    }
+
+    #[test]
+    fn pieces_attendues_depuis_les_choix() {
+        let choix = |l: &[(&str, &str)]| -> Vec<(String, String)> {
+            l.iter()
+                .map(|(a, b)| (a.to_string(), b.to_string()))
+                .collect()
+        };
+        let p = pieces_depuis_choix(
+            "cdi",
+            &choix(&[
+                ("identite", "obligatoire"),
+                ("rib", "obligatoire"),
+                ("diplome", "facultative"),
+                ("photo_identite", "non"),
+            ]),
+        )
+        .unwrap();
+        assert_eq!(p.len(), 3);
+        assert!(p[0].obligatoire && !p[2].obligatoire);
+        assert!(pieces_depuis_choix("zzz", &[]).is_err());
+        assert!(pieces_depuis_choix("cdi", &choix(&[("zzz", "non")])).is_err());
+        assert!(pieces_depuis_choix("cdi", &choix(&[("rib", "peut-etre")])).is_err());
+        assert_eq!(pieces_depuis_choix("cdd", &[]).unwrap(), vec![]);
+        assert_eq!(choix_piece_attendue(&p, "rib"), "obligatoire");
+        assert_eq!(choix_piece_attendue(&p, "diplome"), "facultative");
+        assert_eq!(choix_piece_attendue(&p, "carte_vitale"), "non");
+        assert_eq!(
+            phrase_pieces_attendues(&p),
+            "2 obligatoires (Pièce d'identité, RIB), 1 facultative (Diplôme)."
+        );
+        assert_eq!(
+            phrase_pieces_attendues(&[]),
+            "Aucune pièce attendue pour ce type de contrat."
+        );
     }
 }
