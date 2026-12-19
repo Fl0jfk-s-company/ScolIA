@@ -370,17 +370,26 @@ async fn mb4b_refus_de_saisie_et_cle_deja_prise() {
     .await;
     assert_eq!(r.code(), "champ.invalide");
 
-    // Clé déjà active (autre session de la même personne) : conflit, sans fuite.
+    // MB4c : le même appareil (même clé) de la même personne, avec une nouvelle session : la clé suit la session
+    // (un seul appareil actif, pas de doublon). Une clé active d'une **autre** personne reste un conflit sans fuite.
     assert_eq!(
         enroler(&b, &mobile, &a, "Tel", t).await.statut,
         StatusCode::CREATED
     );
     let seconde = connecter(&b, &email, "mobile").await;
-    let r = enroler(&b, &seconde, &a, "Copie", t).await;
+    let r = enroler(&b, &seconde, &a, "Tel (nouvelle session)", t).await;
+    assert_eq!(r.statut, StatusCode::CREATED);
+    let liste = lister(&b, &seconde).await;
+    assert_eq!(liste.len(), 1, "pas de doublon : {liste:?}");
+    assert_eq!(liste[0]["courant"], true);
+    let email_autre = inscrire(&b).await;
+    let jeton_autre = connecter(&b, &email_autre, "mobile").await;
+    let r = enroler(&b, &jeton_autre, &a, "Copie", t).await;
     assert_eq!(
         (r.statut, r.code().as_str()),
         (StatusCode::CONFLICT, "objet.conflit")
     );
+    let mobile = seconde;
 
     // Un autre compte ne voit ni ne révoque cet appareil.
     let email2 = inscrire(&b).await;

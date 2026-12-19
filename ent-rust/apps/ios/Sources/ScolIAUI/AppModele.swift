@@ -58,6 +58,7 @@ public final class AppModele {
     @ObservationIgnored private let utilisateur = Boite()
     @ObservationIgnored private let cache = CacheFichiers()
     @ObservationIgnored private let passkey = PasskeyApple()
+    @ObservationIgnored private let signataire = SignataireSecureEnclave()
     @ObservationIgnored public let lecteurLiens: LecteurRattachement
     @ObservationIgnored private let defauts = UserDefaults.standard
 
@@ -95,7 +96,8 @@ public final class AppModele {
 
     private func configurer(_ r: Rattachement) {
         let coffre = CoffreKeychain(etablissement: r.id)
-        let c = ApiClient(baseURL: r.baseURL, transport: TransportURLSession(autoriserHttp: modeLabo), jeton: { coffre.lire() }, etablissementIdLabo: r.etablissementIdLabo, appli: appli)
+        let c = ApiClient(baseURL: r.baseURL, transport: TransportURLSession(autoriserHttp: modeLabo), jeton: { coffre.lire() }, etablissementIdLabo: r.etablissementIdLabo, appli: appli,
+                       signataire: signataire)
         client = c
         service = ServiceConnexion(client: c, coffre: coffre, cache: cache, passkey: passkey,
                                    memoirePush: MemoirePushDefauts(etablissement: r.id))
