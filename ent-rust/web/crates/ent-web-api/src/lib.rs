@@ -145,6 +145,7 @@ mod roles;
 mod sante;
 mod sante_consignes;
 mod sante_inaptitudes;
+mod sante_mouvements;
 mod securite;
 mod structure_calendrier;
 mod structure_cours;
@@ -227,6 +228,9 @@ pub use sante_consignes::{
     SaisieConsigne, TrousseConsigne,
 };
 pub use sante_inaptitudes::{InaptitudeEps, ResultatInaptitudeEps, SaisieInaptitude};
+pub use sante_mouvements::{
+    EleveSignale, EnvoiSuivi, EtatInfirmerie, FileInfirmerie, MouvementSante, VueVieScolaireSante,
+};
 pub use securite::EtatSession;
 pub use securite::{
     AppareilSession, ChallengeEnrolement, MoiSecurite, PasskeyCompte, PolitiqueSecurite,
