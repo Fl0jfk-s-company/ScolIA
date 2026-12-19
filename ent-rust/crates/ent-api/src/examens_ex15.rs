@@ -7,7 +7,7 @@ use axum::extract::{Path, State};
 use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use ent_db::examens_ex15::{CeremonieVue, ListeImprimable, MonInvitation, NouvelleCeremonie};
+use ent_db::examens_ex15::{CeremonieVue, ListeImprimable, MonInvitation, NouvelleCeremonie, ReponsesCeremonie};
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -24,6 +24,7 @@ pub fn routes() -> Router<AppState> {
         .route("/examens/ceremonies/{id}/invites", post(inviter))
         .route("/examens/ceremonies/{id}/etat", post(etat))
         .route("/examens/ceremonies/{id}/liste", get(liste_imprimable))
+        .route("/examens/ceremonies/{id}/reponses", get(reponses))
         .route("/examens/ceremonies/{id}/eleves/{eleve}/accord", post(accord))
         .route("/examens/ceremonies/{id}/eleves/{eleve}/presence", post(presence))
         .route("/examens/ceremonies/{id}/eleves/{eleve}/opposition", post(opposition))
@@ -97,6 +98,10 @@ async fn etat(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, J
 
 async fn liste_imprimable(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ListeImprimable>> {
     json(st.ent.examens_ceremonie_liste_imprimable_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn reponses(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ReponsesCeremonie>> {
+    json(st.ent.examens_ceremonie_reponses_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
 async fn accord(State(st): State<AppState>, s: EntSession, Path((id, eleve)): Path<(Uuid, Uuid)>, Json(a): Json<Accord>) -> Res<StatusCode> {
