@@ -244,6 +244,16 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger_cdi_prets::charger_cdi_prets(&ent, &jeu, etab, admin).await {
+                        Ok((n, refus)) => {
+                            println!("CDI : {n} prêt(s) ouvert(s) au comptoir");
+                            refus.iter().for_each(|r| println!("  refus : {r}"));
+                        }
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                 }
                 ExitCode::SUCCESS
             }
