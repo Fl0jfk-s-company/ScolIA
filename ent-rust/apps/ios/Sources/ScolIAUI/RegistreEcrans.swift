@@ -18,6 +18,7 @@ enum RegistreEcrans {
             ecranAchats,
             ecranAnnuaire,
             ecranCdi,
+            ecranExamensCentre,
             ecranMonService,
             ecranAnnonces,
             ecranCantine,
