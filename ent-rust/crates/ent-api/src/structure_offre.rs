@@ -543,3 +543,363 @@ async fn enseignements_reprise(
             .map_err(map_db)?,
     ))
 }
+
+#[cfg(test)]
+mod tests_alignement_web {
+    //! Garde : le JSON du serveur se lit avec les types partagés du frontend (`ent-types::structure_offre`),
+    //! et le corps envoyé par le frontend se lit avec les types du serveur.
+    use super::*;
+    use chrono::Utc;
+    use ent_types::structure_offre as dto;
+
+    #[test]
+    fn matiere_du_serveur_lisible_par_le_frontend() {
+        let m = MatiereDetail {
+            id: Uuid::nil(),
+            code: "FR".into(),
+            libelle: "Français".into(),
+            libelle_court: Some("Fr".into()),
+            couleur: Some("#2F6FED".into()),
+            famille: Some("Lettres".into()),
+            parent_id: None,
+            code_national: Some("100100".into()),
+            source_nomenclature: None,
+            archivee_le: Some(Utc::now()),
+        };
+        let lu: dto::MatiereDto =
+            serde_json::from_value(serde_json::to_value(&m).unwrap()).unwrap();
+        assert_eq!(lu.code, "FR");
+        assert_eq!(lu.famille.as_deref(), Some("Lettres"));
+        assert!(lu.archivee_le.is_some());
+    }
+
+    #[test]
+    fn corps_du_frontend_lisibles_par_le_serveur() {
+        let s = dto::MatiereSaisieDto {
+            code: "FR".into(),
+            libelle: "Français".into(),
+            libelle_court: None,
+            couleur: None,
+            famille: Some("Lettres".into()),
+            code_national: None,
+        };
+        let lu: MatiereSaisie = serde_json::from_value(serde_json::to_value(&s).unwrap()).unwrap();
+        assert_eq!(lu.famille.as_deref(), Some("Lettres"));
+        let modif = dto::MatiereModifDto {
+            famille: Some(String::new()),
+            ..Default::default()
+        };
+        let lu: MatiereModif =
+            serde_json::from_value(serde_json::to_value(&modif).unwrap()).unwrap();
+        assert_eq!(lu.famille.as_deref(), Some(""), "chaîne vide = effacer");
+        assert!(lu.libelle.is_none(), "champ absent = inchangé");
+        let f = dto::FermetureOffreDto {
+            motif: "Plus d'enseignant".into(),
+            effet: None,
+            confirmer: false,
+        };
+        let lu: FermetureBody = serde_json::from_value(serde_json::to_value(&f).unwrap()).unwrap();
+        assert!(!lu.confirmer && lu.effet.is_none());
+    }
+
+    #[test]
+    fn listes_fermees_du_frontend_alignees_sur_le_serveur() {
+        // Le modèle d'écran (`ent-web-app`) recopie ces listes pour les libellés : elles doivent rester identiques.
+        let attendu_modalites = [
+            "commun",
+            "langue_1",
+            "langue_2",
+            "langue_3",
+            "option_obligatoire",
+            "option_facultative",
+            "specialite",
+            "dispositif",
+            "accompagnement",
+            "autre",
+        ];
+        assert_eq!(ent_db::structure_offre::MODALITES, attendu_modalites);
+        assert_eq!(
+            ent_db::structure_offre::ADMISSIONS,
+            ["libre", "sur_avis", "sur_test", "sur_dossier"]
+        );
+        assert_eq!(ent_db::structure_offre::PUBLICS, ["classe", "groupe"]);
+    }
+
+    #[test]
+    fn apercu_de_fermeture_lisible_sans_liste_d_eleves() {
+        let a = ApercuFermeture {
+            offre_id: Uuid::nil(),
+            ferme: false,
+            nb_acceptes: 3,
+            nb_en_attente: 1,
+            eleve_ids: vec![Uuid::nil()],
+        };
+        let json = serde_json::to_value(&a).unwrap();
+        let lu: dto::ApercuFermetureDto = serde_json::from_value(json).unwrap();
+        assert_eq!((lu.nb_acceptes, lu.nb_en_attente, lu.ferme), (3, 1, false));
+    }
+}
+
+#[cfg(test)]
+mod tests_alignement_enseignements_web {
+    //! Garde : le JSON des enseignements suivis se lit avec les types partagés du frontend
+    //! (`ent-types::structure_enseignements`), et les corps du frontend se lisent avec les types du serveur.
+    use super::*;
+    use chrono::Utc;
+    use ent_types::structure_enseignements as dto;
+
+    fn d(m: u32, j: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, m, j).unwrap()
+    }
+
+    fn vue() -> EnseignementVue {
+        EnseignementVue {
+            id: Uuid::nil(),
+            annee_id: Uuid::nil(),
+            offre_id: Uuid::nil(),
+            offre_code: "LATIN".into(),
+            offre_libelle: "Latin".into(),
+            matiere_id: None,
+            modalite: "option_facultative".into(),
+            etat: "quitte".into(),
+            choisi_le: d(9, 1),
+            debut_le: Some(d(9, 8)),
+            quitte_le: Some(d(1, 15)),
+            fin_nature: Some("abandon_fin_premiere".into()),
+            motif: None,
+            avis: Some("favorable".into()),
+            source: "reprise_option".into(),
+        }
+    }
+
+    #[test]
+    fn enseignement_du_serveur_lisible_par_le_frontend() {
+        let lu: dto::EnseignementEleveDto =
+            serde_json::from_value(serde_json::to_value(vue()).unwrap()).unwrap();
+        assert_eq!(lu.etat, "quitte");
+        assert_eq!(lu.fin_nature.as_deref(), Some("abandon_fin_premiere"));
+        assert_eq!(lu.avis.as_deref(), Some("favorable"));
+        assert!(lu.motif.is_none(), "motif masqué aux non-gestionnaires");
+        assert_eq!(lu.quitte_le, Some(d(1, 15)));
+    }
+
+    #[test]
+    fn resultat_de_modification_lisible_par_le_frontend() {
+        let r = ResultatModification {
+            ecrit: false,
+            apercu: true,
+            violations: vec![Violation {
+                code: "capacite_atteinte".into(),
+                bloquant: true,
+                offre_id: Some(Uuid::nil()),
+                regle_id: None,
+                message: "Capacité atteinte.".into(),
+            }],
+            enseignements: vec![vue()],
+        };
+        let lu: dto::ResultatModificationDto =
+            serde_json::from_value(serde_json::to_value(&r).unwrap()).unwrap();
+        assert!(lu.apercu && !lu.ecrit);
+        assert_eq!(lu.violations[0].code, "capacite_atteinte");
+        assert!(lu.violations[0].bloquant && lu.violations[0].regle_id.is_none());
+        assert_eq!(lu.enseignements.len(), 1);
+    }
+
+    #[test]
+    fn historique_incoherences_et_reprise_lisibles_par_le_frontend() {
+        let h = HistoLigne {
+            de_etat: Some("choisi".into()),
+            vers_etat: "accepte".into(),
+            effet_le: Some(d(9, 8)),
+            fin_nature: None,
+            motif: Some("Dossier complet".into()),
+            le: Utc::now(),
+        };
+        let lu: dto::HistoEnseignementDto =
+            serde_json::from_value(serde_json::to_value(&h).unwrap()).unwrap();
+        assert_eq!(lu.de_etat.as_deref(), Some("choisi"));
+        assert_eq!(lu.vers_etat, "accepte");
+        let i = Incoherence {
+            cause: "groupe_sans_choix".into(),
+            eleve_id: Some(Uuid::nil()),
+            offre_id: Uuid::nil(),
+            enseignement_id: None,
+            nb_groupes: 2,
+        };
+        let lu: dto::IncoherenceEnseignementDto =
+            serde_json::from_value(serde_json::to_value(&i).unwrap()).unwrap();
+        assert_eq!((lu.cause.as_str(), lu.nb_groupes), ("groupe_sans_choix", 2));
+        let c = ComparaisonReprise {
+            heritees: 10,
+            reprises: 8,
+            a_traiter: 2,
+        };
+        let lu: dto::ComparaisonRepriseDto =
+            serde_json::from_value(serde_json::to_value(&c).unwrap()).unwrap();
+        assert_eq!((lu.heritees, lu.reprises, lu.a_traiter), (10, 8, 2));
+    }
+
+    #[test]
+    fn corps_du_frontend_lisibles_par_le_serveur() {
+        let m = dto::ModificationEnseignementsDto {
+            annee_id: Uuid::nil(),
+            ajouter: vec![dto::AjoutEnseignementDto {
+                offre_id: Uuid::nil(),
+                forcer_capacite: true,
+            }],
+            quitter: vec![dto::SortieEnseignementDto {
+                offre_id: Uuid::nil(),
+                fin_nature: "depart".into(),
+                motif: "Déménagement".into(),
+            }],
+            effet: Some(d(10, 1)),
+            exiger_complet: false,
+            apercu: true,
+        };
+        let lu: ModificationBody =
+            serde_json::from_value(serde_json::to_value(&m).unwrap()).unwrap();
+        assert_eq!(lu.annee_id, Uuid::nil());
+        assert!(lu.modification.apercu && !lu.modification.exiger_complet);
+        assert!(lu.modification.ajouter[0].forcer_capacite);
+        assert_eq!(lu.modification.quitter[0].fin_nature, "depart");
+        assert_eq!(lu.modification.effet, Some(d(10, 1)));
+        let dec = dto::DecisionEnseignementDto {
+            decision: "accepter".into(),
+            avis: Some("favorable".into()),
+            effet: None,
+            motif: None,
+            forcer_capacite: false,
+        };
+        let lu: DecisionSaisie =
+            serde_json::from_value(serde_json::to_value(&dec).unwrap()).unwrap();
+        assert_eq!(lu.decision, "accepter");
+        assert_eq!(lu.avis.as_deref(), Some("favorable"));
+    }
+}
+
+#[cfg(test)]
+mod tests_alignement_offre_gestion_web {
+    //! Garde : les corps de création et de modification des offres, des prérequis, des règles de choix et des
+    //! incompatibilités écrits par le frontend (`ent-types::structure_offre`) se lisent avec les types du serveur,
+    //! et les vues du serveur se lisent avec ceux du frontend.
+    use super::*;
+    use ent_types::structure_offre as dto;
+
+    #[test]
+    fn creation_d_offre_du_frontend_lisible_par_le_serveur() {
+        let corps = dto::OffreSaisieDto {
+            annee_id: Uuid::nil(),
+            code: "LATIN".into(),
+            libelle: "Latin".into(),
+            matiere_id: None,
+            modalite: "option_facultative".into(),
+            code_modalite_election: Some("LAT".into()),
+            admission: Some("sur_avis".into()),
+            hors_contrat: true,
+            capacite: Some(24),
+            ouvert_aux_voeux: true,
+            public_type: Some("groupe".into()),
+            date_limite_choix: NaiveDate::from_ymd_opt(2026, 6, 15),
+            ordre: Some(3),
+            niveau_ids: vec![Uuid::nil()],
+            mef_ids: vec![],
+        };
+        let lu: OffreSaisie =
+            serde_json::from_value(serde_json::to_value(&corps).unwrap()).unwrap();
+        assert_eq!(lu.code, "LATIN");
+        assert_eq!(lu.admission.as_deref(), Some("sur_avis"));
+        assert_eq!(lu.capacite, Some(24));
+        assert!(lu.hors_contrat && lu.ouvert_aux_voeux);
+        assert_eq!(lu.niveau_ids.len(), 1);
+        assert_eq!(lu.ordre, Some(3));
+    }
+
+    #[test]
+    fn modification_d_offre_n_envoie_que_ce_qui_change() {
+        let vide = serde_json::to_value(dto::OffreModifDto::default()).unwrap();
+        assert_eq!(vide, serde_json::json!({}));
+        let corps = dto::OffreModifDto {
+            libelle: Some("Latin renforcé".into()),
+            retirer_capacite: true,
+            niveau_ids: Some(vec![Uuid::nil()]),
+            ..Default::default()
+        };
+        let lu: OffreModif = serde_json::from_value(serde_json::to_value(&corps).unwrap()).unwrap();
+        assert_eq!(lu.libelle.as_deref(), Some("Latin renforcé"));
+        assert!(lu.retirer_capacite && lu.capacite.is_none());
+        assert_eq!(lu.niveau_ids.map(|n| n.len()), Some(1));
+        assert!(lu.mef_ids.is_none() && lu.modalite.is_none());
+    }
+
+    #[test]
+    fn prerequis_regle_et_incompatibilite_du_frontend_lisibles_par_le_serveur() {
+        let p = dto::PrerequisSaisieDto {
+            r#type: "offre_meme_annee".into(),
+            prerequis_offre_id: Some(Uuid::nil()),
+            prerequis_matiere_id: None,
+            bloquant: false,
+        };
+        let lu: PrerequisSaisie =
+            serde_json::from_value(serde_json::to_value(&p).unwrap()).unwrap();
+        assert_eq!(lu.r#type, "offre_meme_annee");
+        assert!(!lu.bloquant && lu.prerequis_offre_id.is_some());
+
+        let r = dto::RegleChoixSaisieDto {
+            annee_id: Uuid::nil(),
+            niveau_id: Some(Uuid::nil()),
+            mef_id: None,
+            libelle: "Langue 2".into(),
+            offre_ids: vec![Uuid::nil()],
+            min: 1,
+            max: Some(1),
+            bloquant: true,
+        };
+        let lu: RegleSaisie = serde_json::from_value(serde_json::to_value(&r).unwrap()).unwrap();
+        assert_eq!((lu.min, lu.max), (1, Some(1)));
+        assert!(lu.mef_id.is_none() && lu.bloquant);
+
+        let i = dto::IncompatibiliteSaisieDto {
+            offre_a: Uuid::nil(),
+            offre_b: Uuid::max(),
+            motif: Some("Même plage horaire".into()),
+            bloquant: false,
+        };
+        let lu: IncompatibiliteSaisie =
+            serde_json::from_value(serde_json::to_value(&i).unwrap()).unwrap();
+        assert_eq!(lu.offre_b, Uuid::max());
+        assert!(!lu.bloquant);
+    }
+
+    #[test]
+    fn regle_et_incompatibilite_du_serveur_lisibles_par_le_frontend() {
+        let v = RegleVue {
+            id: Uuid::nil(),
+            annee_id: Uuid::nil(),
+            niveau_id: None,
+            mef_id: Some(Uuid::nil()),
+            libelle: "Langue 2".into(),
+            offre_ids: vec![Uuid::nil()],
+            min: 1,
+            max: None,
+            bloquant: true,
+            archivee_le: None,
+        };
+        let lu: dto::RegleChoixDto =
+            serde_json::from_value(serde_json::to_value(&v).unwrap()).unwrap();
+        assert_eq!(lu.offre_ids.len(), 1);
+        assert!(lu.max.is_none() && lu.niveau_id.is_none() && lu.archivee_le.is_none());
+
+        let v = IncompatibiliteVue {
+            id: Uuid::nil(),
+            annee_id: Uuid::nil(),
+            offre_a: Uuid::nil(),
+            offre_b: Uuid::max(),
+            motif: None,
+            bloquant: true,
+            archivee_le: Some(chrono::Utc::now()),
+        };
+        let lu: dto::IncompatibiliteDto =
+            serde_json::from_value(serde_json::to_value(&v).unwrap()).unwrap();
+        assert!(lu.archivee_le.is_some() && lu.motif.is_none());
+    }
+}

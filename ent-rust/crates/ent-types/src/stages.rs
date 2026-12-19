@@ -377,6 +377,240 @@ pub const STAGES_FAMILLE: [(&str, &str); 2] = [
     ("interdit", "Interdit"),
 ];
 
+// ───────────────────────── Dossier de stage (lot ST1 (b)) ─────────────────────────
+
+/// États du dossier gérés à ce stade : le libellé accompagne le code (liste fermée, alignée serveur).
+pub const ETATS_STAGE: [(&str, &str); 14] = [
+    ("recherche", "En recherche"),
+    ("trouve", "Lieu trouvé"),
+    ("en_preparation", "En préparation"),
+    ("a_valider", "À valider"),
+    ("a_corriger", "À corriger"),
+    ("a_signer", "À signer"),
+    ("signe", "Signé"),
+    ("en_cours", "En cours"),
+    ("interrompu", "Interrompu"),
+    ("rompu", "Rompu"),
+    ("termine", "Terminé"),
+    ("evalue", "Évalué"),
+    ("clos", "Clos"),
+    ("annule", "Annulé"),
+];
+
+/// Transitions commandées à la main (`POST /stages/dossiers/{id}/transitions`).
+pub const TRANSITIONS_STAGE: [(&str, &str); 4] = [
+    ("en_preparation", "Commencer la préparation"),
+    ("a_valider", "Soumettre pour validation"),
+    ("a_corriger", "Renvoyer pour correction"),
+    ("annule", "Annuler le stage"),
+];
+
+pub const MODES_SUIVI: [(&str, &str); 3] = [
+    ("sur_site", "Sur site"),
+    ("distance", "À distance"),
+    ("mixte", "Mixte"),
+];
+
+pub const JOURS_SEMAINE: [(u8, &str); 7] = [
+    (1, "Lundi"),
+    (2, "Mardi"),
+    (3, "Mercredi"),
+    (4, "Jeudi"),
+    (5, "Vendredi"),
+    (6, "Samedi"),
+    (7, "Dimanche"),
+];
+
+/// Plage d'un jour, en minutes depuis minuit (`0 <= debut_min < fin_min <= 1440`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlageStageDto {
+    pub debut_min: u16,
+    pub fin_min: u16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JourTypeDto {
+    /// 1 = lundi … 7 = dimanche.
+    pub jour_semaine: u8,
+    pub plages: Vec<PlageStageDto>,
+}
+
+/// Exception datée : remplace la semaine type ; sans plage, le jour n'est pas travaillé.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExceptionHoraireDto {
+    pub jour: NaiveDate,
+    pub plages: Vec<PlageStageDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HorairesStageDto {
+    pub semaine_type: Vec<JourTypeDto>,
+    pub exceptions: Vec<ExceptionHoraireDto>,
+}
+
+/// Exigence calculée par le serveur (§12.4). `statut` : `attendue`, `remplie`, `bloquante`, `sans_objet`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExigenceStageDto {
+    pub code: String,
+    pub statut: String,
+    pub legale: bool,
+}
+
+/// Contrôle réglementaire en défaut (§12.3). `niveau` : `bloquant` ou `alerte`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ControleStageDto {
+    pub code: String,
+    pub niveau: String,
+    pub premier_jour: Option<NaiveDate>,
+    pub nb_jours: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FaitStageDto {
+    pub a: chrono::DateTime<chrono::Utc>,
+    pub type_fait: String,
+    pub etat_avant: Option<String>,
+    pub etat_apres: Option<String>,
+    pub motif: Option<String>,
+}
+
+/// Ligne de la liste des dossiers.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StageListeDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve_nom: String,
+    pub eleve_prenom: String,
+    pub classe: Option<String>,
+    pub dispositif_code: String,
+    pub periode_id: Option<Uuid>,
+    pub organisme: Option<String>,
+    pub du: Option<NaiveDate>,
+    pub au: Option<NaiveDate>,
+    pub etat: String,
+    pub version: i32,
+}
+
+/// Le dossier complet : fiche, horaires, activités, exigences et contrôles calculés, journal.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StageDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve_nom: String,
+    pub eleve_prenom: String,
+    pub classe: Option<String>,
+    pub dispositif_code: String,
+    pub periode_id: Option<Uuid>,
+    pub periode_libelle: Option<String>,
+    pub entreprise_id: Option<Uuid>,
+    pub organisme: Option<String>,
+    pub site_id: Option<Uuid>,
+    pub tuteur_contact_id: Option<Uuid>,
+    pub signataire_contact_id: Option<Uuid>,
+    pub referent_personne_id: Option<Uuid>,
+    pub du: Option<NaiveDate>,
+    pub au: Option<NaiveDate>,
+    pub etat: String,
+    pub travaux_reglementes: bool,
+    pub suivi_mode: Option<String>,
+    pub horaires: HorairesStageDto,
+    pub activites: Vec<String>,
+    pub exigences: Vec<ExigenceStageDto>,
+    pub controles: Vec<ControleStageDto>,
+    pub soumission_possible: bool,
+    pub journal: Vec<FaitStageDto>,
+    pub version: i32,
+}
+
+/// `POST /stages/dossiers`. Le dispositif se déduit de la période quand elle est donnée.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreerStageBody {
+    pub eleve_id: Uuid,
+    #[serde(default)]
+    pub periode_id: Option<Uuid>,
+    #[serde(default)]
+    pub dispositif_code: Option<String>,
+    #[serde(default)]
+    pub entreprise_id: Option<Uuid>,
+    #[serde(default)]
+    pub site_id: Option<Uuid>,
+    #[serde(default)]
+    pub tuteur_contact_id: Option<Uuid>,
+    #[serde(default)]
+    pub signataire_contact_id: Option<Uuid>,
+    #[serde(default)]
+    pub referent_personne_id: Option<Uuid>,
+    #[serde(default)]
+    pub du: Option<NaiveDate>,
+    #[serde(default)]
+    pub au: Option<NaiveDate>,
+    #[serde(default)]
+    pub suivi_mode: Option<String>,
+    #[serde(default)]
+    pub travaux_reglementes: bool,
+}
+
+/// `PUT /stages/dossiers/{id}` : **remplace** la fiche (le champ `None` efface), sous verrou optimiste.
+/// L'élève et le dispositif ne changent pas : il faut annuler et recréer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModifierStageBody {
+    pub version: i32,
+    pub periode_id: Option<Uuid>,
+    pub entreprise_id: Option<Uuid>,
+    pub site_id: Option<Uuid>,
+    pub tuteur_contact_id: Option<Uuid>,
+    pub signataire_contact_id: Option<Uuid>,
+    pub referent_personne_id: Option<Uuid>,
+    pub du: Option<NaiveDate>,
+    pub au: Option<NaiveDate>,
+    pub suivi_mode: Option<String>,
+    pub travaux_reglementes: bool,
+}
+
+/// `PUT /stages/dossiers/{id}/horaires` : remplace la semaine type et les exceptions.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DefinirHorairesBody {
+    pub version: i32,
+    pub semaine_type: Vec<JourTypeDto>,
+    pub exceptions: Vec<ExceptionHoraireDto>,
+}
+
+/// `PUT /stages/dossiers/{id}/activites` : remplace la liste (ordre conservé).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DefinirActivitesBody {
+    pub version: i32,
+    pub activites: Vec<String>,
+}
+
+/// `POST /stages/dossiers/{id}/transitions`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TransitionStageBody {
+    pub version: i32,
+    pub vers: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motif: Option<String>,
+}
+
+/// Personnel qui peut être désigné référent d'un stage (`GET /stages/referents`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReferentStageDto {
+    pub id: Uuid,
+    pub nom: String,
+    pub prenom: Option<String>,
+    pub role: String,
+}
+
+/// Filtre de `GET /stages/dossiers`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FiltreStagesDossiers {
+    #[serde(default)]
+    pub periode_id: Option<Uuid>,
+    #[serde(default)]
+    pub eleve_id: Option<Uuid>,
+    #[serde(default)]
+    pub etat: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

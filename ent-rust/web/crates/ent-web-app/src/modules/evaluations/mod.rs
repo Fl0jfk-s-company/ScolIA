@@ -9,6 +9,7 @@
 mod bulletins;
 mod classe;
 mod conseil;
+mod demandes;
 mod famille;
 mod grille;
 pub mod grille_v3;
@@ -17,6 +18,7 @@ pub mod modele;
 pub use bulletins::PageBulletins;
 pub use classe::PageVueClasse;
 pub use conseil::PageConseil;
+pub use demandes::PageDemandesBulletins;
 pub use famille::PageEvaluationsEleve;
 pub use grille::PageGrille;
 pub use grille_v3::PageGrilleV3;

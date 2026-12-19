@@ -21,8 +21,8 @@ impl PgAnnonceRepo {
             INSERT INTO ent_annonce (
                 id, etablissement_id, titre, corps, audience, cible_classe,
                 auteur_user_id, created_at, statut, classe_id,
-                apercu_nb_eleves, apercu_nb_responsables
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+                apercu_nb_eleves, apercu_nb_responsables, apercu_expire_le
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
             "#,
         )
         .bind(a.id)
@@ -37,6 +37,7 @@ impl PgAnnonceRepo {
         .bind(a.classe_id)
         .bind(a.apercu_nb_eleves)
         .bind(a.apercu_nb_responsables)
+        .bind(a.apercu_expire_le)
         .execute(&mut *tx)
         .await
         .map_err(map_sqlx)?;
@@ -66,7 +67,8 @@ impl PgAnnonceRepo {
         let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
         let r = sqlx::query(
             "UPDATE ent_annonce SET statut = 'publiee', confirmee_par = $3, confirmee_le = now()
-              WHERE etablissement_id = $1 AND id = $2 AND statut = 'apercu'",
+              WHERE etablissement_id = $1 AND id = $2 AND statut = 'apercu'
+                AND apercu_expire_le IS NOT NULL AND apercu_expire_le > now()",
         )
         .bind(etablissement_id)
         .bind(id)
@@ -103,16 +105,24 @@ impl PgAnnonceRepo {
         Ok(r.rows_affected() == 1)
     }
 
-    /// Annonces de l'établissement, les plus récentes d'abord (vue staff : aperçus compris).
-    pub async fn list(&self, etablissement_id: Uuid, limit: i64) -> Result<Vec<Annonce>, DomainError> {
+    /// Annonces de l'établissement, les plus récentes d'abord. PD-04 : les aperçus (brouillons)
+    /// ne sont visibles que de leur auteur.
+    pub async fn list(
+        &self,
+        etablissement_id: Uuid,
+        lecteur_user_id: Uuid,
+        limit: i64,
+    ) -> Result<Vec<Annonce>, DomainError> {
         let rows = sqlx::query_as::<_, AnnonceSql>(&format!(
             "SELECT {COLONNES} FROM ent_annonce
               WHERE etablissement_id = $1
+                AND (statut <> 'apercu' OR auteur_user_id = $3)
               ORDER BY created_at DESC
               LIMIT $2"
         ))
         .bind(etablissement_id)
         .bind(limit.clamp(1, 500))
+        .bind(lecteur_user_id)
         .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
@@ -128,16 +138,20 @@ impl PgAnnonceRepo {
         classe_ids: &[Uuid],
         classe_libelle: Option<&str>,
         limit: i64,
+        // PD-02 : un compte élève ne lit que les annonces « tous », jamais celles adressées aux
+        // seuls responsables (« parents », « classe »).
+        eleve_seulement_tous: bool,
     ) -> Result<Vec<Annonce>, DomainError> {
         let rows = sqlx::query_as::<_, AnnonceSql>(&format!(
             "SELECT {COLONNES} FROM ent_annonce
               WHERE etablissement_id = $1 AND statut = 'publiee'
                 AND (
-                      audience IN ('tous', 'parents')
-                   OR (audience = 'classe'
+                      audience = 'tous'
+                   OR (audience = 'parents' AND NOT $5)
+                   OR (audience = 'classe' AND NOT $5
                        AND ((classe_id IS NOT NULL AND classe_id = ANY($2))
                             OR (classe_id IS NULL AND cible_classe IS NOT NULL
-                                AND cible_classe = $3)))
+                                AND lower(btrim(cible_classe)) = lower(btrim($3)))))
                 )
               ORDER BY created_at DESC
               LIMIT $4"
@@ -146,6 +160,7 @@ impl PgAnnonceRepo {
         .bind(classe_ids)
         .bind(classe_libelle)
         .bind(limit.clamp(1, 500))
+        .bind(eleve_seulement_tous)
         .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
@@ -154,7 +169,7 @@ impl PgAnnonceRepo {
 }
 
 const COLONNES: &str = "id, etablissement_id, titre, corps, audience, cible_classe, \
-    auteur_user_id, created_at, statut, classe_id, apercu_nb_eleves, apercu_nb_responsables";
+    auteur_user_id, created_at, statut, classe_id, apercu_nb_eleves, apercu_nb_responsables, apercu_expire_le";
 
 #[derive(sqlx::FromRow)]
 struct AnnonceSql {
@@ -170,6 +185,7 @@ struct AnnonceSql {
     classe_id: Option<Uuid>,
     apercu_nb_eleves: Option<i32>,
     apercu_nb_responsables: Option<i32>,
+    apercu_expire_le: Option<DateTime<Utc>>,
 }
 
 impl AnnonceSql {
@@ -188,6 +204,7 @@ impl AnnonceSql {
             classe_id: self.classe_id,
             apercu_nb_eleves: self.apercu_nb_eleves,
             apercu_nb_responsables: self.apercu_nb_responsables,
+            apercu_expire_le: self.apercu_expire_le,
         })
     }
 }

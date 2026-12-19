@@ -1387,7 +1387,16 @@ impl PgEnt {
                 }
                 Some(p)
             }
-            ("eleve", None) => None,
+            ("eleve", None) => {
+                // Contre-revue V15 (écrans) : l'élève lui-même est relu comme un responsable. Sujet gelé ou restriction
+                // qui ne vise aucune personne identifiée : en cas de doute, refus neutre, voir la direction.
+                let calc = calculer_destinataires(&mut tx, etab, eleve, maintenant).await?;
+                let gele = sujet_gele(&mut tx, etab, "eleve", eleve).await.map_err(db)?;
+                if gele || calc.restriction_non_rattachee {
+                    return Err(refus("demande non recevable au guichet : voir la direction"));
+                }
+                None
+            }
             _ => return Err(refus("qualité du demandeur invalide")),
         };
         let c: BulletinContenuDto = serde_json::from_value(contenu).map_err(|_| refus("bulletin illisible"))?;

@@ -4,6 +4,8 @@
 //! démarre pas. Chaque règle porte son identifiant pour que l'échec dise laquelle est enfreinte.
 
 use super::contrat::*;
+use super::gabarits::{ensemble_variables, Langue};
+use super::traductions::{Traduction, NATURES_FALC, NATURES_TRADUITES};
 
 fn code_valide(code: &str) -> bool {
     let mut parties = code.split('.');
@@ -143,6 +145,70 @@ pub fn verifier_assemblage(natures: &[&NatureAvisDecl], avis: &[AvisSurEvenement
     v
 }
 
+/// Vérifie les traductions et variantes FALC (lot N4) : couverture du parcours minimal dans les 10 langues,
+/// mêmes variables que le français, lint de minimisation identique, aucun doublon.
+pub fn verifier_traductions(natures: &[&NatureAvisDecl], traductions: &[Traduction]) -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
+    for (i, t) in traductions.iter().enumerate() {
+        let c = t.nature;
+        let id = format!("{c}/{}{}", t.langue.code(), if t.falc { "/falc" } else { "" });
+        let Some(n) = natures.iter().find(|n| n.code == c) else {
+            v.push(format!("{id} : traduction d'une nature absente du catalogue"));
+            continue;
+        };
+        if t.langue == Langue::Fr && !t.falc {
+            v.push(format!("{id} : le français courant est le gabarit du catalogue, pas une traduction"));
+        }
+        if traductions[..i].iter().any(|x| x.nature == c && x.langue == t.langue && x.falc == t.falc) {
+            v.push(format!("{id} : traduction en double"));
+        }
+        if t.titre.trim().is_empty() || t.corps.trim().is_empty() || t.sms.trim().is_empty() {
+            v.push(format!("{id} : texte vide"));
+        }
+        let g = &n.gabarit;
+        for (partie, texte, plafond) in [
+            ("titre", t.titre, Sensibilite::C1),
+            ("SMS", t.sms, Sensibilite::C1),
+            ("corps", t.corps, Sensibilite::C2),
+        ] {
+            let plafond = if n.sensibilite == Sensibilite::C3 { Sensibilite::C0 } else { plafond };
+            match sensibilite_max(texte, g) {
+                Err(nom) => v.push(format!("{id} : variable « {nom} » non déclarée par la nature ({partie})")),
+                Ok(s) if s > plafond => v.push(format!(
+                    "{id} : lint de minimisation, une variable {} figure dans {partie} (plafond {})",
+                    s.code(),
+                    plafond.code()
+                )),
+                Ok(_) => {}
+            }
+        }
+        if ensemble_variables(t.corps) != ensemble_variables(g.corps) {
+            v.push(format!("{id} : le corps n'utilise pas les mêmes variables que le gabarit français"));
+        }
+        if !t.sms.contains("{prenom}") && g.sms.contains("{prenom}") {
+            v.push(format!("{id} : l'enveloppe SMS doit nommer l'élève comme le gabarit français"));
+        }
+    }
+    for c in NATURES_TRADUITES {
+        if !natures.iter().any(|n| n.code == c) {
+            continue;
+        }
+        for l in Langue::TOUTES.into_iter().filter(|l| *l != Langue::Fr) {
+            if !traductions.iter().any(|t| t.nature == c && t.langue == l && !t.falc) {
+                v.push(format!("{c}/{} : traduction manquante (parcours minimal)", l.code()));
+            }
+        }
+    }
+    for c in NATURES_FALC {
+        if natures.iter().any(|n| n.code == c)
+            && !traductions.iter().any(|t| t.nature == c && t.langue == Langue::Fr && t.falc)
+        {
+            v.push(format!("{c}/fr/falc : variante FALC manquante"));
+        }
+    }
+    v
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -230,6 +296,49 @@ mod tests {
         let o = AVIS[0];
         let v = verifier_assemblage(&[], &[o]);
         assert!(v.iter().any(|m| m.contains("absente du catalogue")));
+    }
+
+    #[test]
+    fn les_traductions_livrees_sont_valides() {
+        use crate::ntf::traductions::TRADUCTIONS;
+        let v = verifier_traductions(NATURES, TRADUCTIONS);
+        assert!(v.is_empty(), "traductions invalides : {v:#?}");
+    }
+
+    #[test]
+    fn traduction_defectueuse_detectee() {
+        use crate::ntf::traductions::{Traduction, TRADUCTIONS};
+        let mut t: Vec<Traduction> = TRADUCTIONS.to_vec();
+        // Variable de trop, variable inconnue, SMS sans nom, doublon, nature absente, langue manquante.
+        t[3].corps = "{prenom} {inconnue}";
+        t[4].sms = "Information";
+        t.push(t[5]);
+        t.push(Traduction { nature: "sante.absente", ..t[5] });
+        t.retain(|x| !(x.nature == "vie_scolaire.retard_constate" && x.langue == crate::ntf::gabarits::Langue::Zh));
+        let v = verifier_traductions(NATURES, &t);
+        for attendu in ["non déclarée", "nommer l'élève", "en double", "absente du catalogue", "retard_constate/zh : traduction manquante"] {
+            assert!(v.iter().any(|m| m.contains(attendu)), "« {attendu} » absent de {v:#?}");
+        }
+        // Sensibilité C2 dans un SMS traduit : refusée comme en français.
+        const MOTIF: Variable = Variable { nom: "motif", sensibilite: Sensibilite::C2 };
+        let mut n = ABSENCE_CONSTATEE;
+        n.gabarit = Gabarit {
+            id: "vie_scolaire.absence_constatee",
+            titre: "Absence",
+            corps: "{prenom} {motif}",
+            sms: "x",
+            variables: &[Variable { nom: "prenom", sensibilite: Sensibilite::C1 }, MOTIF],
+        };
+        let un = Traduction {
+            nature: "vie_scolaire.absence_constatee",
+            langue: crate::ntf::gabarits::Langue::En,
+            falc: false,
+            titre: "Absence",
+            corps: "{prenom} {motif}",
+            sms: "Motif {motif} {prenom}",
+        };
+        let v = verifier_traductions(&[&n], &[un]);
+        assert!(v.iter().any(|m| m.contains("lint de minimisation") && m.contains("SMS")), "{v:?}");
     }
 
     #[test]

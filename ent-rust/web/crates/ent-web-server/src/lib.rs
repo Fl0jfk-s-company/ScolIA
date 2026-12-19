@@ -31,7 +31,7 @@ use leptos::nonce::Nonce;
 use leptos::prelude::*;
 use leptos_axum::{generate_route_list, LeptosRoutes};
 use tower_http::services::ServeDir;
-use tower_http::set_header::SetResponseHeaderLayer;
+use tower_http::set_header::{SetResponseHeader, SetResponseHeaderLayer};
 
 /// Options Leptos : variables `LEPTOS_*` (posées par cargo-leptos ou `scripts/env.sh`),
 /// sinon valeurs par défaut du prototype.
@@ -114,6 +114,15 @@ fn fournir_nonce_de_la_requete() {
     }
 }
 
+/// `Cache-Control` d'une semaine sur un service de fichiers statiques non empreints.
+fn cache_statique<S>(service: S) -> SetResponseHeader<S, HeaderValue> {
+    SetResponseHeader::if_not_present(
+        service,
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=604800"),
+    )
+}
+
 /// Routes du frontend Leptos (pages SSR + fonctions serveur + fichiers statiques).
 pub fn routeur_web(options: LeptosOptions) -> Router {
     let routes = generate_route_list(App);
@@ -135,8 +144,15 @@ pub fn routeur_web(options: LeptosOptions) -> Router {
                 .precompressed_gzip(),
         )
         // Polices auto-hébergées et images de marque (copiées depuis `assets/` par cargo-leptos).
-        .nest_service("/polices", ServeDir::new(site_dir.join("polices")))
-        .nest_service("/marque", ServeDir::new(site_dir.join("marque")))
+        // Fichiers non empreints : cache d'une semaine (les polices et logos changent rarement).
+        .nest_service(
+            "/polices",
+            cache_statique(ServeDir::new(site_dir.join("polices"))),
+        )
+        .nest_service(
+            "/marque",
+            cache_statique(ServeDir::new(site_dir.join("marque"))),
+        )
         .layer(middleware::from_fn(csp_middleware))
         // Pages /web : jamais de cache (données de session, pages rendues côté serveur).
         .layer(middleware::from_fn_with_state(

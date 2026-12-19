@@ -3,6 +3,8 @@
 //! | Écran | Adresse | Qui |
 //! |---|---|---|
 //! | Stages (périodes, organismes, réglages) | `/web/stages` | `stages.lire`, `stages.periodes.gerer`, `stages.organismes.gerer`, `stages.parametrer` |
+//! | Dossiers de stage (liste, ouverture) | `/web/stages` (section Dossiers) | `stages.lire`, `stages.preparer` |
+//! | Fiche d'un dossier (exigences, horaires, activités, historique) | `/web/stages/dossiers/:id` | idem ; écrire : `stages.preparer` |
 //! | Fiche d'un organisme (adresse, état, sites, contacts) | `/web/stages/organismes/:id` | idem ; les contacts : `stages.organismes.gerer` seul |
 //!
 //! Règles d'écran : le serveur décide des droits, du verrou de version (un conflit est dit, jamais écrasé), des
@@ -11,7 +13,10 @@
 //! `stages.organismes.gerer`, jamais copiés ailleurs. L'état « interdit » est une décision de la direction : l'écran
 //! le propose, le serveur tranche. Les conventions, tuteurs et suivis viennent dans les lots suivants.
 
+mod dossier;
+mod dossiers;
 pub mod modele;
+pub mod modele_dossier;
 mod organisme;
 mod periodes;
 mod reglages;
@@ -20,6 +25,8 @@ use ent_web_ui::{EnTetePage, OptionSegment, Segmente, Squelette};
 use leptos::prelude::*;
 use leptos_meta::Title;
 
+pub use dossier::PageDossier;
+use dossiers::SectionDossiers;
 pub use organisme::PageOrganisme;
 use periodes::SectionPeriodes;
 use reglages::SectionReglages;
@@ -30,6 +37,9 @@ use crate::noyau::coquille::use_droits_moteur;
 pub fn sections_stages(a: impl Fn(&str) -> bool) -> Vec<(&'static str, &'static str)> {
     let lire = a("stages.lire");
     let mut v = Vec::new();
+    if lire || a("stages.preparer") {
+        v.push(("dossiers", "Dossiers"));
+    }
     if lire || a("stages.periodes.gerer") {
         v.push(("periodes", "Périodes"));
     }
@@ -45,7 +55,7 @@ pub fn sections_stages(a: impl Fn(&str) -> bool) -> Vec<(&'static str, &'static 
 #[component]
 pub fn PageStages() -> impl IntoView {
     let moteur = use_droits_moteur();
-    let section = RwSignal::new("periodes".to_string());
+    let section = RwSignal::new("dossiers".to_string());
     let offertes = Memo::new(move |_| {
         let m = moteur.get();
         sections_stages(|a| m.a(a))
@@ -78,6 +88,7 @@ pub fn PageStages() -> impl IntoView {
                         let choisie = section.get();
                         let permise = offertes.get().iter().any(|(c, _)| *c == choisie);
                         match choisie.as_str() {
+                            "dossiers" if permise => view! { <SectionDossiers/> }.into_any(),
                             "periodes" if permise => view! { <SectionPeriodes/> }.into_any(),
                             "organismes" if permise => view! { <organisme::SectionOrganismes/> }.into_any(),
                             "reglages" if permise => view! { <SectionReglages/> }.into_any(),
@@ -98,7 +109,12 @@ mod tests {
     fn sections_selon_les_droits() {
         assert!(sections_stages(|_| false).is_empty());
         let lecteur = sections_stages(|a| a == "stages.lire");
-        assert_eq!(lecteur.len(), 3);
+        assert_eq!(lecteur.len(), 4);
+        let secretariat = sections_stages(|a| a == "stages.preparer");
+        assert_eq!(
+            secretariat.iter().map(|(c, _)| *c).collect::<Vec<_>>(),
+            ["dossiers"]
+        );
         let ddfpt =
             sections_stages(|a| a == "stages.periodes.gerer" || a == "stages.organismes.gerer");
         assert_eq!(
