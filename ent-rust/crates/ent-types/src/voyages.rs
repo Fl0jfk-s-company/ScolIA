@@ -495,3 +495,120 @@ pub struct RappelDto {
     pub jours_avant: i32,
     pub message: String,
 }
+
+// ───────────────────────── Engagement des familles (lot VE-A) ─────────────────────────
+
+/// Aperçu avant l'envoi des invitations d'engagement (rien n'est écrit tant que l'organisateur
+/// n'a pas confirmé).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApercuEngagementDto {
+    pub participants: i64,
+    pub a_emettre: i64,
+    pub deja_actives: i64,
+    /// Titulaires sans compte : non invités ici, à faire signer au guichet.
+    pub sans_compte: i64,
+    /// Participants sans titulaire de l'autorité parentale : à régler avant l'ouverture.
+    pub sans_titulaire: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneSuiviEngagementDto {
+    pub participant_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub invitations: i64,
+    pub ouvertes: i64,
+    pub acceptees: i64,
+    pub refusees: i64,
+}
+
+/// Ce qu'un titulaire voit d'une sortie à signer pour son enfant.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EngagementFamilleDto {
+    pub sortie_id: Uuid,
+    pub participant_id: Uuid,
+    pub titre: String,
+    pub debut: DateTime<Utc>,
+    pub fin: DateTime<Utc>,
+    pub point_rendez_vous: Option<String>,
+    pub enfant_prenom: String,
+    /// `accepte`, `refuse` ou absent tant que rien n'est signé.
+    pub decision: Option<String>,
+    pub signable: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EtatEngagementDto {
+    pub etat: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RevoqueesDto {
+    pub revoquees: u64,
+}
+
+// ───────────────────────── Désaccord et guichet papier (lot VE-A2) ─────────────────────────
+
+/// Désaccord déclaré, en attente de la décision de la direction (lisible par la direction seule).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DesaccordAttenteDto {
+    pub participant_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub classe: Option<String>,
+    pub declare_par: Option<String>,
+    pub declare_le: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignataireDto {
+    pub personne_id: Uuid,
+    pub nom: String,
+    pub prenom: Option<String>,
+}
+
+/// Un élève de la sortie et les personnes qui ont qualité pour signer pour lui aujourd'hui.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignatairesParticipantDto {
+    pub participant_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub classe: Option<String>,
+    pub signataires: Vec<SignataireDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CelluleExigenceDto {
+    pub code: String,
+    pub etat: String,
+    pub bloquante: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneExigencesDto {
+    pub participant_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub classe: Option<String>,
+    pub etat: String,
+    pub cellules: Vec<CelluleExigenceDto>,
+    pub manque: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CampagneDto {
+    pub avec_image: bool,
+    pub avec_soins: bool,
+    pub statut: String,
+}
+
+/// « Qui manque quoi » d'une sortie (autorisations, soins, image).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MatriceExigencesDto {
+    pub campagne: Option<CampagneDto>,
+    pub codes: Vec<String>,
+    pub lignes: Vec<LigneExigencesDto>,
+    pub manquants: i64,
+    pub bloques: i64,
+    pub prets: i64,
+}
