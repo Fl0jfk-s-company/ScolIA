@@ -95,9 +95,6 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("emploi-du-temps") view=modules::edt::PageEmploiDuTemps/>
                     <Route path=path!("edt/semaine") view=modules::edt_semaine::PageSemaineEdt/>
                     <Route path=path!("edt/remplacements") view=modules::remplacements::PageRemplacements/>
-                    <Route path=path!("edt/demandes") view=modules::edt_demandes::PageMesDemandesEdt/>
-                    <Route path=path!("edt/demandes/file") view=modules::edt_demandes::PageFileDemandesEdt/>
-                    <Route path=path!("edt/abonnements") view=modules::edt_abonnements::PageAbonnementsEdt/>
                     <Route path=path!("changements-edt") view=modules::changements_edt::PageChangementsEdt/>
                     <Route path=path!("examens/centre") view=modules::examens_centre::PageCentreExamen/>
                     <Route path=path!("examens/tableau-de-bord") view=modules::examens_centre::PageTableauBordExamens/>
@@ -371,6 +368,9 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("direction/roles/nouveau") view=modules::roles::PageNouveauRole/>
                         <Route path=path!("direction/roles/groupes") view=modules::roles::PageResponsables/>
                         <Route path=path!("direction/roles/:id") view=modules::roles::PageRole/>
+                        <Route path=path!("edt/demandes") view=modules::edt_demandes::PageMesDemandesEdt/>
+                        <Route path=path!("edt/demandes/file") view=modules::edt_demandes::PageFileDemandesEdt/>
+                        <Route path=path!("edt/abonnements") view=modules::edt_abonnements::PageAbonnementsEdt/>
                     </ParentRoute>
                 </ParentRoute>
             </Routes>
