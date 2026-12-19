@@ -1,5 +1,7 @@
 # Registre des numéros de migration
 
+> **Gelé depuis le 2026-12-18** : les nouvelles notes de lot vont dans `docs/socles/migrations/<première migration>.md` (voir le README de ce répertoire) ; le tableau `MIGRATIONS` et `MIGRATION_TAG` sont générés par `ent-db-noyau/build.rs`. Ne plus ajouter de section ici.
+
 Chaque session qui écrit des migrations reçoit une plage réservée ici, pour éviter les collisions entre branches (cf. `03_INSCRIPTIONS.md` §2.2 point 22). `MIGRATION_TAG` vaut toujours la plus haute migration présente (255 après le lot 7, car 250–259 sont plus hautes que les plages 170–219 ; la liste de `migrate.rs` reste en ordre croissant).
 
 | Plage | Attribution | Branche | État (2026-11-06) |
@@ -915,8 +917,6 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 **2980** `paie_rh11_referentiels` (paramètres de plateforme datés, sourcés et à double validation ; paramètres de l'employeur ; garde `ent_trg_paie_parametre_garde` avec `search_path` posé : valeur validée immuable, fermeture ou remplacement seulement). Ajoutée **à la fin** de `migrate.rs` (règle 38). +1 table RLS (`ent_paie_param_employeur`) ; registre des données +2.
 
-### Socle 48, lot CG10 (2026-12-11)
-**2974** `cg10_immobilisations` (subventions, biens en valeur, amortissements proposés, quotes-parts de subvention virées au résultat, fonds dédiés ; gardes : comptes de classe 2 et 28 de l'entité, plan figé dès qu'une dotation est proposée, sortie enregistrée une seule fois, aucun bien ni aucune subvention supprimés, dotations et quotes-parts en ajout seul, fonds dédiés réservés aux subventions de fonctionnement ; gestes immobilisations ajoutés à la liste fermée du journal **en relisant la liste courante de la contrainte**, sans retirer ceux d'autres lots). **Fin de tableau** de `migrate.rs` (règle 38). Compteurs (règle 28) : **+5 tables avec RLS** (`ent_cg_subvention`, `ent_cg_immobilisation`, `ent_cg_amortissement`, `ent_cg_subvention_reprise`, `ent_cg_fonds_dedie` ; `tests_rls.rs`), registre des données **+5** (domaine `comptabilite`). Additive et rejouable.
 ## Mise à jour du 2026-12-10 (paie, lot RH12b, `claude/project-thread-1vbhod`)
 **2996** `paie_rh12b_calculs` (profils de cotisation datés `ent_paie_profil`, calculs mensuels `ent_paie_calcul` à machine d'états gardée par déclencheur, bulletins `ent_paie_bulletin`, `_ligne`, `_variable`, `_reference` en ajout seul, cumuls `ent_paie_cumul`). Ajoutée **à la fin** de `migrate.rs` après 2980 (règle 38). Plage 2980–2999 : 2980, 2981 et 2996 consommées. Compteurs (règle 28) : **+7 tables avec RLS** (`tests_rls.rs` +7) ; registre des données +7 (domaine `paie_rh`) ; **+2 actions** (`paie.calculer`, `paie.valider` ; `Action::TOUTES` 379 → 381). `MIGRATION_TAG` inchangé.
 ### Audit de sécurité (2026-12-11)
