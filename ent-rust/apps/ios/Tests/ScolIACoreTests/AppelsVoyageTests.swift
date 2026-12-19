@@ -22,7 +22,7 @@ final class AppelsVoyageTests: XCTestCase {
         let a = j.noter(sortieId: "s1", etapeId: "e1", presents: ["p1", "p1"])
         XCTAssertEqual(a.presents, ["p1"])
         XCTAssertEqual(j.nbEnAttente(), 1)
-        let b = j.appliquerReponse(sortieId: "s1", [ResultatAppelEtape(cleClient: a.cleClient, accepte: true, differe: true, absentsIds: ["p2"])])
+        let b = j.appliquerReponse(sortieId: "s1", [ResultatAppelEtape(cleClient: a.cleClient, accepte: true, absentsIds: ["p2"], differe: true)])
         XCTAssertEqual(j.nbEnAttente(), 0)
         XCTAssertEqual(b.envoyes, 1)
         XCTAssertEqual(b.differes, 1)
