@@ -84,6 +84,7 @@ pub mod paie_variables;
 pub mod palette;
 pub mod periodisations_structure;
 pub mod personnels_annuaire;
+pub mod personnels_arrivee;
 pub mod personnels_depart;
 pub mod personnels_missions;
 pub mod personnels_moi;
