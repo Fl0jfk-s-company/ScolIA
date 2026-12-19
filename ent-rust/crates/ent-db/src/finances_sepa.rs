@@ -1124,6 +1124,20 @@ impl PgEnt {
         id: Uuid,
         confirmer: bool,
     ) -> Result<RelanceDto, EntDbError> {
+        self.decider_relance_au(etab, actor, role, id, confirmer, aujourd_hui()).await
+    }
+
+    /// Comme [`Self::decider_relance_for_actor`], pour un jour donné : la règle S-176 (pas de relance un vendredi ni la
+    /// veille d'un jour non ouvré) dépend du jour ; les tests le fixent au lieu de dépendre de l'horloge.
+    pub(crate) async fn decider_relance_au(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+        confirmer: bool,
+        jour: chrono::NaiveDate,
+    ) -> Result<RelanceDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FacturationGerer)
             .await?;
         let mut tx = self.fin_tx(etab).await?;
@@ -1140,7 +1154,7 @@ impl PgEnt {
         if statut != "proposee" {
             return Err(conflit("relance déjà traitée"));
         }
-        if confirmer && crate::paiements_rtransactions::relances_suspendues(&mut tx, etab, foyer, aujourd_hui()).await? {
+        if confirmer && crate::paiements_rtransactions::relances_suspendues(&mut tx, etab, foyer, jour).await? {
             return Err(conflit("relances suspendues : remboursement récent (10 jours sans relance) ou situation ouverte sur ce foyer"));
         }
         if confirmer {
@@ -1148,7 +1162,7 @@ impl PgEnt {
             if crate::paiements_recouvrement::palier_exige_n3(palier) {
                 self.fin_exiger(etab, actor, role, Action::FacturationExporter).await?;
             }
-            if !crate::paiements_recouvrement::jour_relance_autorise(palier, aujourd_hui()) {
+            if !crate::paiements_recouvrement::jour_relance_autorise(palier, jour) {
                 return Err(conflit("pas de relance de ce palier un vendredi ni la veille d'un jour non ouvré : confirmer un autre jour"));
             }
         }

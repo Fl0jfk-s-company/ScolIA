@@ -35,6 +35,16 @@ fn distributeur(ent: &PgEnt, etab: Uuid) -> Distributeur {
     })
 }
 
+/// Jour de confirmation d'une relance de palier 2 ou plus : le jour courant, ou le premier jour suivant où la règle S-176
+/// (ni vendredi, ni veille d'un jour non ouvré) l'autorise. Sans cela, le test échouait les vendredis et samedis.
+pub(crate) fn jour_de_relance() -> NaiveDate {
+    let mut jour = crate::finances::aujourd_hui();
+    while !crate::paiements_recouvrement::jour_relance_autorise(2, jour) {
+        jour += Duration::days(1);
+    }
+    jour
+}
+
 fn d(a: i32, m: u32, j: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(a, m, j).unwrap()
 }
@@ -1179,7 +1189,7 @@ async fn sepa_rejets_reglements_relances_export() {
     let avant = compter(&ent, "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.relance'", c.parent_lea.user_id).await;
     assert_eq!(avant, 0);
     let conf = ent
-        .decider_relance_for_actor(etab, u, r, rel.proposees[0].id, true)
+        .decider_relance_au(etab, u, r, rel.proposees[0].id, true, crate::tests_finances::jour_de_relance())
         .await
         .unwrap();
     assert_eq!(conf.statut, "envoyee");
