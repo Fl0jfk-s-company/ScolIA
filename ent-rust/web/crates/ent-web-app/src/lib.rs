@@ -199,9 +199,6 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("eleves/:id/enseignements") view=modules::enseignements_eleve::PageEnseignementsEleve/>
                     <Route path=path!("eleves/:id/documents") view=modules::documents_eleve::PageDocumentsEleve/>
                     <Route path=path!("eleves/:id/dossier") view=modules::dossier::PageFicheEleve/>
-                    <Route path=path!("mes-notifications") view=modules::centre_notifications::PageCentreNotifications/>
-                    <Route path=path!("mes-coordonnees") view=modules::mes_coordonnees::PageMesCoordonnees/>
-                    <Route path=path!("mes-informations") view=modules::eleves_famille::PageInformationsEnfant/>
                     <Route path=path!("fiches/propositions") view=modules::eleves_qualite::PagePropositionsEleves/>
                     <Route path=path!("fiches/doublons") view=modules::eleves_qualite::PageDoublonsEleves/>
                     <Route path=path!("inscriptions") view=modules::inscriptions::PageInscriptions/>
@@ -371,6 +368,9 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("direction/roles/nouveau") view=modules::roles::PageNouveauRole/>
                         <Route path=path!("direction/roles/groupes") view=modules::roles::PageResponsables/>
                         <Route path=path!("direction/roles/:id") view=modules::roles::PageRole/>
+                        <Route path=path!("mes-notifications") view=modules::centre_notifications::PageCentreNotifications/>
+                        <Route path=path!("mes-coordonnees") view=modules::mes_coordonnees::PageMesCoordonnees/>
+                        <Route path=path!("mes-informations") view=modules::eleves_famille::PageInformationsEnfant/>
                     </ParentRoute>
                 </ParentRoute>
             </Routes>
