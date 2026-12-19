@@ -20,6 +20,7 @@ object RegistreModules {
         Achats.DECLARATION,
         Annuaire.DECLARATION_SERVICE,
         Cdi.DECLARATION,
+        Ecole.DECLARATION,
         DECLARATION_ANNONCES,
         DECLARATION_CANTINE,
         DECLARATION_COMPETENCES,
