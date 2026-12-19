@@ -12,11 +12,13 @@ use leptos::task::spawn_local;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use super::commun::{
+    a_un, composer_facture_piece, message_section, ActionMotif, EditeurLignes, Lignes,
+};
 use super::modele::*;
 use crate::modules::cahier::fichiers::{
     lire_fichier_choisi, ouvrir_adresse, FichierChoisi, Lecture,
 };
-use super::commun::{a_un, composer_facture_piece, message_section, ActionMotif, EditeurLignes, Lignes};
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -414,9 +416,7 @@ fn Validation(d: PieceDetailDto, ecriture: Ecriture) -> impl IntoView {
     let type_classe = RwSignal::new("releve".to_string());
     let erreur = RwSignal::new(None::<String>);
     let fournisseurs = LocalResource::new(|| async {
-        session::client()
-            .cg_fournisseurs(Some("actif"), None)
-            .await
+        session::client().cg_fournisseurs(Some("actif"), None).await
     });
     let classes = vec![
         ("releve".to_string(), "Relevé".to_string()),

@@ -40,11 +40,26 @@ pub fn composer_facture_piece(
         if l.designation.trim().is_empty() && l.prix_ht.trim().is_empty() {
             continue;
         }
-        corps.push(crate::modules::comptabilite_factures::modele::composer_ligne_facture(
-            &l.designation, &l.quantite, &l.prix_ht, &l.tva, &l.compte,
-        )?);
+        corps.push(
+            crate::modules::comptabilite_factures::modele::composer_ligne_facture(
+                &l.designation,
+                &l.quantite,
+                &l.prix_ht,
+                &l.tva,
+                &l.compte,
+            )?,
+        );
     }
-    composer_facture_ent(fournisseur, false, "", reference, jour_facture, echeance, iban_imprime, corps)
+    composer_facture_ent(
+        fournisseur,
+        false,
+        "",
+        reference,
+        jour_facture,
+        echeance,
+        iban_imprime,
+        corps,
+    )
 }
 use crate::noyau::droits_moteur::DroitsMoteur;
 use crate::noyau::ecriture::Ecriture;
