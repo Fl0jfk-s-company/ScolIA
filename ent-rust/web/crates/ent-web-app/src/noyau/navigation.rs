@@ -41,6 +41,8 @@ pub const ECHEANCES_RH: &str = "/web/rh/echeances";
 /// Santé et sécurité au travail (socle 49, RH-W6) : réservées à `rh.sst.gerer`.
 pub const SANTE_SECURITE_RH: &str = "/web/rh/sante-securite";
 pub const MISSIONS_PERSONNEL: &str = "/web/personnels/missions";
+/// Équipes du personnel (socle 6, P11e) : proposées à qui a `equipes.gerer` ; le serveur filtre la lecture.
+pub const EQUIPES_PERSONNEL: &str = "/web/personnels/equipes";
 /// Préparation de la répartition N+1 (socle 6, P11d) : réservée à `services.gerer`.
 pub const REPARTITION_PERSONNEL: &str = "/web/personnels/repartition";
 /// Revue des accès du personnel et qualité (socle 6, P11g) : réservée à `acces.revue`.
@@ -576,6 +578,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             SANTE_SECURITE_RH,
             NomIcone::Personne,
         ));
+    }
+    if droits.personnel && moteur.peut_gerer_equipes() {
+        v.push(entree("Équipes", EQUIPES_PERSONNEL, NomIcone::Personne));
     }
     if droits.personnel && moteur.peut_gerer_services() {
         v.push(entree(

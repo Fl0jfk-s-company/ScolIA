@@ -127,6 +127,7 @@ mod paie_rh22;
 mod paie_rh6;
 mod paie_rh_temps;
 mod personnels_depart;
+mod personnels_equipes;
 mod personnels_missions;
 mod personnels_moi;
 mod personnels_repartition;
