@@ -1134,6 +1134,7 @@ mod tests_personnels_p10;
 mod tests_personnels_p7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paiements_p2;
+#[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p15;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p16;
