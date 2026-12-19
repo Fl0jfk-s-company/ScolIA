@@ -155,6 +155,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_competence_evaluation_journal", &["id"], "journal en ajout seul des positionnements remplacés (socle 22, CD1) : preuve datée, reste sur la fiche concernée"),
     d("ent_conflit_interet", &["id"]),
     d("ent_conseil_classe_dossier", &["id"]),
+    r("ent_conseil_classe_dossier_journal", &["id"], "journal en ajout seul (2460) des décisions du conseil remplacées : preuve de ce qui a été décidé pour cette fiche ; reste sur la fiche d'origine, lisible via la fusion"),
     d("ent_contrainte_publiee", &["id"]),
     d("ent_convention_stage", &["id"]),
     r("ent_cours_membre", &["id"], "inclusion ou exclusion datée d'un cours : ligne immuable (seule l'annulation est permise), elle reste sur la fiche pour laquelle elle a été décidée"),

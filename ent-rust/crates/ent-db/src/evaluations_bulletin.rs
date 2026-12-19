@@ -280,7 +280,8 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        // Décisions du conseil le plus récent (non annulé) de la classe pour la période.
+        // Décisions du conseil le plus récent **tenu** de la classe pour la période (BD2 : un conseil seulement planifié n'a rien
+        // décidé ; ses propositions ne s'impriment pas — le bulletin sort alors sans rubrique du conseil, CB-31).
         type DecisionTuple = (Uuid, String, Option<String>, Option<String>, Option<String>);
         let decisions: Vec<DecisionTuple> = sqlx::query_as(
             "SELECT d.eleve_id, d.appreciation, d.mention, d.decision_code, d.avis_orientation
@@ -288,7 +289,7 @@ impl PgEnt {
               WHERE d.etablissement_id = $1 AND d.conseil_id = (
                     SELECT c.id FROM ent_conseil_classe c
                      WHERE c.etablissement_id = $1 AND c.classe_id = $2 AND c.periode_id = $3
-                       AND c.statut <> 'annule'
+                       AND c.statut = 'tenu'
                      ORDER BY c.jour DESC, c.created_at DESC LIMIT 1)",
         )
         .bind(etab)
