@@ -1,0 +1,7 @@
+# « Pilotage » (socle 47, PI1 à PI4), lecture seule : année scolaire courante, ouverture (idempotente) d'une période, tableau de bord du profil,
+# comparaison à la même période de l'an dernier. Fixtures dans `contrat/mobile/pilotage/`, décodées par `PilotageTest` (Kotlin) et `PilotageTests` (Swift).
+# Droit `pilotage.lire` (module) ; l'ouverture de période demande `pilotage.parametrer` côté serveur. Une cellule masquée n'a aucun nombre.
+GET /referentiel/annees-statut
+POST /pilotage/periodes
+GET /pilotage/tableau
+GET /pilotage/comparaison

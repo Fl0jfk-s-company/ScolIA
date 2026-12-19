@@ -34,6 +34,7 @@ public enum RegistreModules {
             DossierAssiduiteModule.declaration,
             DispensesPresenceModule.declaration,
             RetardsModule.declaration,
+            Pilotage.declaration,
             Apprentissage.declaration,
             Orientation.declaration,
         ]
