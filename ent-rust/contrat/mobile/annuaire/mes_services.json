@@ -1,0 +1,51 @@
+{
+  "corps": {
+    "agent_id": "00000000-0000-4000-8000-000000000001",
+    "alertes": [],
+    "heures_attribuees": 0.0,
+    "heures_dues": null,
+    "le": "2027-03-08",
+    "services": [
+      {
+        "alertes": [],
+        "annee_id": "00000000-0000-4000-8000-000000000002",
+        "au": null,
+        "classe_id": "00000000-0000-4000-8000-000000000003",
+        "code": null,
+        "cours_id": "00000000-0000-4000-8000-000000000004",
+        "du": null,
+        "etat": "ouvert",
+        "groupe_id": null,
+        "heures_annuelles": null,
+        "heures_hebdo": null,
+        "id": "00000000-0000-4000-8000-000000000005",
+        "intervenants": [
+          {
+            "active": true,
+            "agent": "Severus Rogue",
+            "agent_id": "00000000-0000-4000-8000-000000000001",
+            "annulee": false,
+            "au": null,
+            "droits": null,
+            "du": "2027-03-08",
+            "heures_hebdo": null,
+            "id": "00000000-0000-4000-8000-000000000006",
+            "nature": "titulaire",
+            "origine": "saisie",
+            "origine_ref": null,
+            "saisie": true,
+            "saisie_effective": true
+          }
+        ],
+        "matiere_id": null,
+        "matiere_libelle": "Potions",
+        "modalite": "cours",
+        "remplace_service_id": null,
+        "source": "saisie",
+        "vacant": false
+      }
+    ]
+  },
+  "route": "GET /personnels/moi/services",
+  "statut": 200
+}

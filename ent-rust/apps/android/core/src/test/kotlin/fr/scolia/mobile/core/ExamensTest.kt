@@ -1,0 +1,99 @@
+package fr.scolia.mobile.core
+
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** Examens, côté famille (socle 38, lecture seule). */
+class ExamensTest {
+    private fun client(s: FauxServeur) = ApiClient(FauxServeur.BASE, s, jeton = { "jeton" }, nouvelleCle = { "cle-neuve" })
+    private fun me(role: String, eleveId: String? = null) = Me("u", "x@y.fr", "e", role, eleveId, 1, "complete", "passkey", "mobile", false)
+
+    private val convocations = """[
+      {"candidat_id":"k2","eleve_id":"e1","epreuve_id":"p2","libelle":"Mathématiques","debut":"2026-06-19T07:30:00Z","duree_minutes":90,"salle":"B12","numero_table":4,"materiel":"Calculatrice","modifiee":true,"mesures":["Tiers-temps"]},
+      {"candidat_id":"k1","eleve_id":"e1","epreuve_id":"p1","libelle":"Français","debut":"2026-06-18T07:30:00.123456Z","duree_minutes":180,"salle":"","numero_table":0,"materiel":null,"modifiee":false,"mesures":[]},
+      {"candidat_id":"k3","eleve_id":"e2","epreuve_id":"p3","libelle":"Histoire","debut":"2026-06-18T12:00:00Z","duree_minutes":45,"salle":"A1","numero_table":1,"modifiee":false,"mesures":[]}]"""
+
+    @Test
+    fun module_pour_la_famille_seulement() {
+        assertTrue(Capacites.espacePour(me("parent"), emptyList()).contient(MODULE_EXAMENS))
+        assertFalse(Capacites.espacePour(me("eleve", "el1"), emptyList()).contient(MODULE_EXAMENS))
+        assertFalse(Capacites.espacePour(me("prof"), listOf(Droit("cahier.ecrire", "mes_classes"))).contient(MODULE_EXAMENS))
+        assertEquals(Module.PROFIL, Capacites.espacePour(me("parent"), emptyList()).modules.last())
+    }
+
+    @Test
+    fun convocations_filtrees_par_enfant_et_triees() = runTest {
+        val s = FauxServeur(mapOf("GET /examens/mes-convocations" to ReponseHttp(200, convocations)))
+        val l = client(s).mesConvocationsExamens()
+        assertEquals(3, l.size)
+        val e1 = Examens.convocationsDe("e1", l)
+        assertEquals(listOf("Français", "Mathématiques"), e1.map { it.libelle })
+        assertEquals(listOf("Histoire"), Examens.convocationsDe("e2", l).map { it.libelle })
+        assertTrue(Examens.convocationsDe("inconnu", l).isEmpty())
+    }
+
+    @Test
+    fun heures_de_paris_et_durees() {
+        // Juin : Paris est en UTC+2.
+        assertEquals("19/06/2026 à 09:30", Examens.dateHeure("2026-06-19T07:30:00Z"))
+        assertEquals("18/06/2026 à 09:30", Examens.dateHeure("2026-06-18T07:30:00.123456Z"))
+        // Décembre : UTC+1.
+        assertEquals("15/12/2026 à 10:00", Examens.dateHeure("2026-12-15T09:00:00Z"))
+        assertEquals("illisible", Examens.dateHeure("illisible"))
+        assertEquals("45 min", Examens.duree(45))
+        assertEquals("2 h", Examens.duree(120))
+        assertEquals("1 h 30", Examens.duree(90))
+    }
+
+    @Test
+    fun details_de_convocation() = runTest {
+        val s = FauxServeur(mapOf("GET /examens/mes-convocations" to ReponseHttp(200, convocations)))
+        val e1 = Examens.convocationsDe("e1", client(s).mesConvocationsExamens())
+        assertEquals("18/06/2026 à 09:30 · 3 h · Salle à venir", Examens.detailConvocation(e1[0]))
+        assertEquals("19/06/2026 à 09:30 · 1 h 30 · Salle B12, table 4", Examens.detailConvocation(e1[1]))
+        assertEquals(emptyList(), Examens.complementsConvocation(e1[0]))
+        assertEquals(
+            listOf("Modifiée depuis la première publication", "Matériel : Calculatrice", "Aménagements prévus : Tiers-temps"),
+            Examens.complementsConvocation(e1[1]),
+        )
+    }
+
+    @Test
+    fun certifications_et_invitations() = runTest {
+        val s = FauxServeur(mapOf(
+            "GET /examens/eleves/e1/certifications" to ReponseHttp(200, """[
+              {"passage_id":"a","eleve_id":"e1","certification":"Pix","passe_le":"2026-05-02","resultat":"echoue","niveau":null,"attestation_id":null,"attestation_le":null},
+              {"passage_id":"b","eleve_id":"e1","certification":"PSC1","passe_le":"2026-05-20","resultat":"reussi","niveau":"Complet","attestation_id":"x","attestation_le":"2026-05-21T08:00:00Z"}]"""),
+            "GET /examens/eleves/e1/invitations" to ReponseHttp(200, """[
+              {"ceremonie_id":"c1","titre":"Remise 2025","lieu":null,"a_lieu_le":"2025-07-03T16:30:00Z","etat":"tenue","presence":"confirmee","accord_responsable":true,"opposition":false,"majeur":false},
+              {"ceremonie_id":"c2","titre":"Remise des diplômes","lieu":"Gymnase","a_lieu_le":"2026-07-03T16:30:00Z","etat":"convoquee","presence":"attendue","accord_responsable":false,"opposition":true,"majeur":false}]"""),
+        ))
+        val p = Examens.ordonnerPassages(client(s).certificationsEleve("e1"))
+        assertEquals(listOf("PSC1", "Pix"), p.map { it.certification })
+        assertEquals("Passé le 20/05/2026 · niveau Complet · attestation disponible", Examens.detailPassage(p[0]))
+        assertEquals("Passé le 02/05/2026", Examens.detailPassage(p[1]))
+        assertEquals("Réussi", Examens.libelleResultat("reussi"))
+        assertEquals("Non réussi", Examens.libelleResultat("echoue"))
+
+        val i = Examens.ordonnerInvitations(client(s).invitationsEleve("e1"))
+        assertEquals(listOf("c2", "c1"), i.map { it.ceremonieId }, "la cérémonie à venir passe avant la cérémonie tenue")
+        assertEquals("03/07/2026 à 18:30 · Gymnase · Convocations envoyées", Examens.detailInvitation(i[0]))
+        assertEquals(
+            listOf("Réponse attendue", "Accord de publication non donné", "Opposition au droit à l'image déposée"),
+            Examens.decisionsInvitation(i[0]),
+        )
+        assertEquals(
+            listOf("Aucune opposition déposée"),
+            Examens.decisionsInvitation(i[1].copy(majeur = true, presence = "attendue")).drop(1),
+        )
+    }
+
+    @Test
+    fun refus_du_serveur_remonte() = runTest {
+        val s = FauxServeur(mapOf("GET /examens/eleves/e1/certifications" to ReponseHttp(403, "interdit")))
+        runCatching { client(s).certificationsEleve("e1") }.let { assertTrue(it.exceptionOrNull() is ErreurApi.Interdit) }
+    }
+}

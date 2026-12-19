@@ -10,895 +10,13 @@ pub enum MigrateError {
     FichierModifie { nom: String, en_base: String, fichier: String },
 }
 
-/// Une migration : (nom du fichier sans extension, texte). Le nom est la clé du registre des migrations
-/// appliquées (`ent_migration_appliquee`).
-macro_rules! m {
-    ($nom:literal) => {
-        ($nom, include_str!(concat!("../../../migrations/", $nom, ".sql")))
-    };
-}
-
-pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
-    m!("001_ent_socle"),
-    m!("002_drop_effectif_doublon"),
-    m!("003_ent_absence"),
-    m!("004_absence_reshape"),
-    m!("005_ent_auth"),
-    m!("006_ent_eleve_periodes"),
-    m!("007_ent_foyer_liens"),
-    m!("008_ent_matiere_note"),
-    m!("009_ent_appel"),
-    m!("010_absence_justif"),
-    m!("011_absence_decisions"),
-    m!("012_absence_signal"),
-    m!("013_absence_motif_etab"),
-    m!("014_eleve_compte"),
-    m!("015_dossier_eleve"),
-    m!("016_eleve_documents"),
-    m!("017_eleve_repas_bourses"),
-    m!("018_eleve_continuum"),
-    m!("019_vs_sanctions"),
-    m!("020_vs_carnet"),
-    m!("021_edt_creneau_appel"),
-    m!("022_note_periode_devoir"),
-    m!("023_messagerie"),
-    m!("024_facturation"),
-    m!("025_encaissements"),
-    m!("026_echeances"),
-    m!("027_quittances"),
-    m!("028_reinscription_doc_exigences"),
-    m!("029_reinscription_acompte"),
-    m!("030_sepa"),
-    m!("031_sepa_rejet_motif"),
-    m!("032_fac_rappels"),
-    m!("033_echeance_bourse"),
-    m!("034_repas_dispense"),
-    m!("035_absence_signal_workflow"),
-    m!("036_repas_passage_badge"),
-    m!("037_msg_accuse"),
-    m!("038_msg_piece"),
-    m!("039_eleve_invitation"),
-    m!("040_infirmerie_passage"),
-    m!("041_psy_entretien"),
-    m!("042_edt_exception"),
-    m!("043_absence_signal_alerte_famille"),
-    m!("044_carnet_notif_famille"),
-    m!("045_fiche_sante"),
-    m!("046_psy_rdv"),
-    m!("047_msg_modele_archive"),
-    m!("048_edt_semaine_ab"),
-    m!("049_cahier_texte"),
-    m!("050_msg_priorite_dossier"),
-    m!("051_psy_dossier"),
-    m!("052_pai"),
-    m!("053_pai_piece"),
-    m!("054_vs_commission"),
-    m!("055_mail_outbox"),
-    m!("056_note_appreciation"),
-    m!("057_sms_telephone"),
-    m!("058_push_devices"),
-    m!("059_bank_object"),
-    m!("060_edt_import"),
-    m!("061_signal_commission"),
-    m!("062_sortie_autorisation"),
-    m!("063_sortie_regle_niveau"),
-    m!("064_sortie_regle_regime"),
-    m!("065_sortie_site_edt"),
-    m!("066_internat"),
-    m!("067_dispense_vs"),
-    m!("068_journal_modif"),
-    m!("069_alerte_cpe"),
-    m!("070_doc_a_signer"),
-    m!("071_conseil_classe"),
-    m!("072_info_comp"),
-    m!("073_vacances"),
-    m!("074_menu_cantine"),
-    m!("075_quotient_tva"),
-    m!("076_param_salle"),
-    m!("077_filiere_voeu"),
-    m!("078_inscription_iban"),
-    m!("079_tarif_conso"),
-    m!("080_absence_rh"),
-    m!("081_edition_vs"),
-    m!("082_stage"),
-    m!("083_edt_contrainte"),
-    m!("084_auth_guard"),
-    m!("085_auth_reset"),
-    m!("086_annonce"),
-    m!("087_retard"),
-    m!("088_competence"),
-    m!("089_passkey"),
-    m!("090_oidc"),
-    m!("091_journal_ajout_seul"),
-    m!("092_referentiel_scolaire"),
-    m!("093_passkey_par_personne"),
-    m!("094_limitation_debit"),
-    m!("095_session_assurance"),
-    m!("096_etablissement_domaines"),
-    m!("097_recuperation_passkey"),
-    m!("098_roles_parametrables"),
-    m!("099_oidc_securite"),
-    m!("100_rls_pilote"),
-    m!("102_outbox"),
-    m!("110_referentiel_structure"),
-    m!("111_classe_id"),
-    m!("112_classe_id_rattachement"),
-    m!("120_personne"),
-    m!("121_lien_autorite"),
-    m!("122_contact_urgence"),
-    m!("123_personne_fusion"),
-    m!("130_vs_absence_seance"),
-    m!("131_vs_declaration"),
-    m!("132_vs_verification_appel"),
-    m!("133_vs_punition"),
-    m!("134_vs_discipline"),
-    m!("140_inscription_campagne"),
-    m!("141_inscription_dossier"),
-    m!("142_preinscription_verification"),
-    m!("143_mandat_sepa_demande"),
-    m!("144_import_lot"),
-    m!("145_inscription_invitation"),
-    m!("150_cahier_textes"),
-    m!("170_edt_admin"),
-    m!("171_edt_remplacement"),
-    m!("172_delegation"),
-    m!("180_eva_grille"),
-    m!("181_eva_conseil"),
-    m!("182_eva_bulletin"),
-    m!("190_notifications"),
-    m!("191_campagnes"),
-    m!("192_rencontres"),
-    m!("193_formulaires"),
-    m!("200_fin_parametres_tarifs"),
-    m!("201_fin_sources"),
-    m!("202_fin_sepa"),
-    m!("203_fin_reglements_lettrage"),
-    m!("204_fin_relances"),
-    m!("205_fin_export_comptable"),
-    m!("206_fin_rls"),
-    m!("210_sante_pai_complet"),
-    m!("211_sante_contrainte"),
-    m!("212_accompagnement"),
-    m!("213_infirmerie_passage_suite"),
-    m!("214_sante_protocole"),
-    m!("215_sante_rls"),
-    m!("216_module_sante"),
-    m!("240_eleve_cles_composees"),
-    m!("250_inscriptions_i0"),
-    m!("255_email_confirmation"),
-    m!("260_administratif_a0"),
-    m!("265_etablissement_fuseau"),
-    m!("266_personne_reserve"),
-    m!("267_adresse_protegee"),
-    m!("268_lien_confirmation_voie"),
-    m!("269_inscription_responsable_reserve"),
-    m!("270_conflit_interet"),
-    m!("271_eleve_interdiction"),
-    m!("272_contact_declarant"),
-    m!("273_personne_coordonnee"),
-    m!("274_personne_coordonnee_projection"),
-    m!("275_personne_verification_preferences"),
-    m!("276_personne_version_divergence"),
-    m!("280_eleve_identite_versionnee"),
-    m!("281_eleve_identifiants"),
-    m!("282_eleve_numero"),
-    m!("283_eleve_scolarisation"),
-    m!("284_eleve_inscription"),
-    m!("285_eleve_capacite_majorite"),
-    m!("286_eleve_options"),
-    m!("287_eleve_param_champ"),
-    m!("288_eleve_proposition"),
-    m!("289_eleve_proposition_garde"),
-    m!("290_eleve_recherche"),
-    m!("291_eleve_doublon"),
-    m!("292_eleve_fusion"),
-    m!("293_eleve_fusion_gardes"),
-    m!("294_eleve_fusion_securite"),
-    m!("295_eleve_identite_jour_etablissement"),
-    m!("296_eleve_jour_etablissement"),
-    m!("297_eleve_horodatage_jour_etablissement"),
-    m!("298_eleve_protection_photo_coordonnees"),
-    m!("299_eleve_indicateurs"),
-    m!("300_inscription_annuelle_prevue"),
-    m!("301_inscriptions_i1_dossier"),
-    m!("302_inscription_campagne_modele"),
-    m!("303_inscription_offre"),
-    m!("304_inscription_demarche_dossier"),
-    m!("305_inscription_declaration_responsable"),
-    m!("306_inscription_offre_reprise_places"),
-    m!("307_inscription_fermeture_prolongation"),
-    m!("308_inscription_validation_annulee"),
-    m!("309_inscription_envoi_information"),
-    m!("330_structure_garde_fous"),
-    m!("331_cours_membres"),
-    m!("332_structure_profil_parametres"),
-    m!("333_structure_calendrier"),
-    m!("334_structure_fermeture"),
-    m!("335_structure_periodes"),
-    m!("336_structure_grilles"),
-    m!("337_structure_lieux"),
-    m!("338_structure_offre"),
-    m!("340_eleve_enseignement"),
-    m!("341_cours"),
-    m!("342_eleve_enseignement_jour_etablissement"),
-    m!("343_eleve_enseignement_horodatage_jour_etablissement"),
-    // 339 (socle 5, S6) est appliquée ICI, après 341 : elle repose la liste des objets du journal de structure.
-    m!("339_structure_groupes"),
-    m!("350_acces_etat"),
-    m!("351_attributions_datees"),
-    m!("352_agents"),
-    m!("353_agents_fonctions"),
-    m!("354_services_interventions"),
-    m!("355_missions"),
-    m!("356_groupes_responsables_dates"),
-    m!("357_casquettes_invitations"),
-    m!("358_equipes"),
-    m!("359_delegations_signature"),
-    m!("361_agent_identifiants"),
-    m!("362_agent_sujet"),
-    m!("370_edt_creneau_groupe"),
-    m!("375_msg_fil_prive"),
-    m!("376_sepa_unicite_encaissement"),
-    m!("377_edt_exception_absence_etab"),
-    m!("440_edt_t0_correctifs"),
-    m!("441_edt_t1_versions"),
-    m!("442_edt_t1_placements"),
-    m!("443_edt_t2_seance_enrichie"),
-    m!("444_edt_t2_seance_lieux_intervenants"),
-    m!("445_edt_t3_modifications"),
-    m!("447_edt_t4_localisation_journal"),
-    m!("448_edt_t5a_materialisation"),
-    m!("449_edt_t5_publication"),
-    m!("460_eva_v0_correctifs"),
-    m!("480_msg_m0a_fuites"),
-    m!("481_msg_m0b_securite_fiabilite"),
-    m!("482_msg_m1_participants"),
-    m!("483_msg_m1_reprise"),
-    m!("484_msg_m2_matrice"),
-    m!("485_msg_m3_boites"),
-    m!("486_msg_m3_traitement"),
-    m!("487_msg_m4_ecrire_mieux"),
-    m!("500_objet_registre"),
-    m!("520_finances_f0_immuabilite"),
-    // Socle 24, lot F1 (plage de repli 520–539) : journal financier en ajout seul.
-    m!("521_finances_f1_journal"),
-    // Lot F2 : comptes débiteurs, désignations datées, prises en charge, tâches, reprise MIG-4. Référence
-    // `ent_personne` (120, 260), `ent_foyer` (007, 260), `ent_eleve` (482) : placée après eux, avant les lots RLS 58x.
-    m!("522_finances_f2_comptes_payeurs"),
-    m!("523_finances_f3_catalogue_grilles"),
-    m!("560_delegation_droits_normalises"),
-    m!("561_inscription_resolution"),
-    m!("562_inscription_scolarite_actuelle"),
-    m!("563_signalement_assiduite_detail"),
-    m!("580_rls_eleves_responsables"),
-    m!("581_rls_sante_assiduite"),
-    m!("582_rls_finances"),
-    m!("583_rls_communication"),
-    m!("584_rls_vie_scolaire_discipline"),
-    m!("585_rls_evaluations_pedagogie"),
-    m!("586_rls_inscriptions"),
-    m!("587_rls_structure_acces_divers"),
-    m!("452_edt_rls_permissive"),
-    m!("453_edt_t3_rls_permissive"),
-    m!("454_edt_t4_rls_permissive"),
-    m!("455_edt_t5_rls_permissive"),
-    m!("600_rls_stricte_adhesion_contexte"),
-    m!("601_pieces_vers_objets"),
-    m!("640_sortie_coeur"),
-    m!("641_sortie_participants"),
-    m!("642_sortie_encadrants"),
-    m!("643_sortie_budget"),
-    m!("644_sortie_prestataires"),
-    m!("645_sortie_restauration"),
-    m!("646_sortie_journal_voyage"),
-    m!("647_sortie_reprise"),
-    m!("648_sortie_exigences"),
-    m!("649_sortie_transmission"),
-    m!("650_sortie_argent_suivi"),
-    m!("651_sortie_argent_bordereaux"),
-    m!("652_sortie_contournement_devis_code"),
-    m!("653_sortie_argent_aides_reports"),
-    m!("661_d036_corrections_lot1"),
-    m!("662_d036_profil_jours_ouvres"),
-    m!("663_d036_parametre_type"),
-    m!("664_d036_import_ligne_typee"),
-    m!("665_d036_personne_plage_joignable"),
-    m!("666_d036_eleve_fusion_normalisee"),
-    m!("667_d036_personne_fusion_normalisee"),
-    m!("668_d036_retrait_colonnes_lot1"),
-    m!("669_d036_retrait_colonnes_lot2"),
-    m!("2240_assiduite_as0"),
-    m!("2241_assiduite_as1_referentiels"),
-    m!("2242_assiduite_as2_appel_v2"),
-    m!("2243_assiduite_as2_situations"),
-    m!("2244_assiduite_as3_episodes"),
-    m!("2245_assiduite_as3_justificatifs_demandes"),
-    m!("2246_assiduite_as4_decompte"),
-    m!("2300_absp_a0_correctifs"),
-    m!("446_edt_t3_reprise"),
-    m!("2301_absp_referentiel"),
-    m!("2302_absp_absence"),
-    m!("2303_absp_pieces_fil"),
-    m!("2304_absp_impact"),
-    m!("2305_absp_sollicitation"),
-    m!("2306_absp_suppleance"),
-    m!("2307_absp_rcd"),
-    m!("2308_absp_heures"),
-    m!("2309_absp_rattrapage"),
-    m!("2310_absp_paie_dsn"),
-    m!("2312_absp_personas_circuit_arrets"),
-    m!("2315_absp_parametres"),
-    // Socle 18 (formulaires, autorisations, consentements), plage 2360–2379 : lots FO0 (2360) et FO1.
-    m!("2360_formulaires_fo0_correctifs"),
-    m!("2361_acc_objets_catalogue_usages"),
-    m!("2362_acc_versions_decisions"),
-    m!("2363_acc_journal"),
-    // Lots FO2 et FO3 : formulaires (2364), cibles et soumissions (2365), désaccords et objets par source (2366).
-    m!("2364_frm_formulaires"),
-    m!("2365_frm_cibles_soumissions"),
-    m!("2366_acc_desaccords_sources"),
-    m!("2380_agenda_ag0_rencontres"),
-    m!("2381_agenda_evenement"),
-    m!("2386_agenda_reservation_lieu"),
-    m!("2400_cdt_c0_correctifs"),
-    m!("2401_cdt_reglages_natures"),
-    m!("2402_cdt_entrees"),
-    m!("2403_cdt_travaux"),
-    m!("2404_cdt_pieces_liens"),
-    m!("2405_cdt_remises"),
-    m!("2406_cdt_retours"),
-    m!("2409_cdt_reports_continuites"),
-    m!("2410_cdt_visas_charge"),
-    m!("2411_cdt_archives"),
-    m!("2412_cdt_reprise"),
-    m!("2413_cdt_c2_saisie_publication"),
-    m!("2414_cdt_c3_agenda_cahier_famille"),
-    m!("2415_cdt_c4_charge"),
-    m!("2416_cdt_c5_rendu_retour"),
-    m!("2417_cdt_c6_continuite"),
-    m!("2418_cdt_c7_adaptations"),
-    // Socle 20, C8 et C9 : premiers numéros libres de la plage 2400–2419 (2407 et 2408, jamais utilisés) ; placés après 2418
-    // car elles s'appuient sur 2410 (visa) et 2411 (archive). Sous 3808 : `MIGRATION_TAG` inchangé.
-    m!("2407_cdt_c8_visa_inspection_archive"),
-    m!("2408_cdt_c9_progressions"),
-    // Socle 27, G0 : TRUNCATE interdit sur le journal en ajout seul (RG-D02).
-    m!("2540_rgpd_g0_journal_truncate"),
-    // Socle 27, G1 : règles de conservation par établissement, DPO (peut être absent), journal en ajout seul.
-    m!("2541_rgpd_g1_conservation"),
-    // Socle 27, G2 : registre généré, écarts, mentions, documents ; sous-traitants.
-    m!("2542_rgpd_g2_registre"),
-    m!("2543_rgpd_g2_soustraitants"),
-    // Socle 28, lot MS0 : annulation réelle des lots d'import prévisualisés.
-    m!("2560_ms0_import_annulation"),
-    // Socle 28, lot R2 (MS4 c) : exécutions de reprise, correspondance des identifiants, zone de transit.
-    m!("2564_ms4_reprise_executions"),
-    m!("2565_ms4_reprise_correspondance"),
-    m!("2566_ms4_zone_reprise"),
-    // Socle 28, lot R3 (MS4 d) : rapprochement, file « à décider », décisions tracées, synonymes validés.
-    m!("2567_ms4_reprise_rapprochement"),
-    // Socle 29 (portails, à-faire unifié), plage 2580–2599 : lot P2. 2587 (actions D-017) et 2588
-    // (reprise initiale) sont libérées : actions dans le code, reprise par le rapprochement.
-    m!("2580_afaire_index"),
-    m!("2581_afaire_journal_prises"),
-    m!("2582_afaire_reglages"),
-    // Lot P5 : compteur de recherches (volatile, aucun texte de requête).
-    m!("2585_recherche_compteur"),
-    m!("2780_stage_st0_correctifs"),
-    m!("2781_stage_st1a_parametres_organismes"),
-    m!("2782_stage_st1a_periodes"),
-    m!("2820_internat_i0_presence_faits"),
-    m!("2821_internat_i0_regime_parametres"),
-    m!("2822_internat_i1_zones_chambres_lits"),
-    m!("2823_internat_i1_sejours_affectations"),
-    // Socle 41, lot I2 (la nuit) : attendu calculé, appels, cas et procédures, transmission, rappels,
-    // journal des lectures. Sous 3808 : `MIGRATION_TAG` inchangé.
-    m!("2824_internat_i2_la_nuit"),
-    // Suites du lot I2 (contre-revue de sécurité) : date de sortie, sorties scolaires, note de clôture d'un cas.
-    m!("2825_internat_i2_suites"),
-    // Socle 41, lot I3 (absences et sorties) : absences annoncées, sorties typées, correspondants, appel
-    // « soir » complémentaire, attendu qui lit les absences et les sorties. Sous 3808 : `MIGRATION_TAG` inchangé.
-    m!("2826_internat_i3_absences_sorties"),
-    m!("2827_internat_i3_suites"),
-    // Socle 42, lot V3 : lien séjour ↔ internat ; référence `ent_internat_retrait` (2824), d'où l'ordre APRÈS le socle 41 (I3).
-    // Elle redéfinit `ent_internat_attendu_calcule` : la version de 2829 (I4) en reprend le texte et y ajoute sa branche, d'où
-    // l'ordre 654 AVANT 2828-2829 (sans quoi 654 écraserait la branche des sorties de groupe).
-    m!("654_sortie_internat_lien"),
-    // Socle 41, lot I4 (vie quotidienne) : sorties de groupe (2828) ; liaison codée, événements de nuit, temps du soir,
-    // préoccupation (2829, qui reprend l'attendu de 654). Sous 3808 : `MIGRATION_TAG` inchangé.
-    m!("2828_internat_i4_sorties_groupe"),
-    m!("2829_internat_i4_vie_quotidienne"),
-    // Socle N1 (demandes et flux de travail), plage 3040–3059 : lot N1-0 (cœur, projections).
-    m!("3040_demandes_n1_0_coeur"),
-    m!("3041_demandes_n1_0_droits"),
-    // Lot N1-1 : files, membres calculés, routage, repli RH.
-    m!("3042_demandes_n1_1_files"),
-    m!("3043_demandes_n1_1_routage"),
-    // Lot N1-2 : échanges, pièces (références au socle 7), abonnés ; consultations, liens, personnes visées.
-    m!("3044_demandes_n1_2_echanges"),
-    m!("3045_demandes_n1_2_consultations_liens"),
-    // Lot N1-3 : HSE (en heures, validées par la direction, D-061) et reprographie (file par site).
-    m!("3046_demandes_n1_3_hse"),
-    m!("3047_demandes_n1_3_reprographie"),
-    // Lot N1-5 : reprise des données du Next.js (R9), puis gardes de la bascule (guichet, rapprochement, HSE hors ScolIA).
-    m!("3048_demandes_n1_5_reprise"),
-    m!("3049_demandes_n1_5_bascule"),
-    m!("3700_documents_identite_natures"),
-    m!("3701_documents_documents_versions"),
-    m!("3702_documents_compteurs"),
-    m!("3703_documents_mises_a_disposition"),
-    m!("3704_documents_pieces"),
-    m!("3705_documents_signatures"),
-    // Socle 8 (notifications), plage 3800–3899 : lot N1 (brique et contrat).
-    m!("3800_ntf_parametres"),
-    m!("3801_ntf_avis"),
-    m!("3802_ntf_remises"),
-    // Lot N3 (préférences et temps).
-    m!("3803_ntf_preferences"),
-    // Lot N2 (destinataires = personnes).
-    m!("3808_ntf_gels_liens_a_prevenir"),
-    // Socle 12, lot AS5 (plage 2247–2255) : ces migrations référencent `ent_ntf_avis` (socle 8, 3801) ; elles sont
-    // donc appliquées APRÈS les migrations 38xx (l'ordre d'application est celui de ce tableau, pas le numéro).
-    // Leur numéro reste sous 3808 : `MIGRATION_TAG` (plus haut numéro du répertoire) est inchangé.
-    m!("2247_assiduite_as5_relance_contact"),
-    m!("2248_assiduite_as5_avis_demi_journee"),
-    m!("2249_assiduite_as5_courrier"),
-    // Socle 12, lot AS6 (plage 2250–2255) : 2250 à 2252 ne dépendent pas du socle 8 ; 2253 référence `ent_ntf_avis` et
-    // modifie le registre d'AS5 (2248). Tous restent sous 3808 : `MIGRATION_TAG` est inchangé (règle 28).
-    m!("2250_assiduite_as6_alerte"),
-    m!("2251_assiduite_as6_relance_appel"),
-    m!("2252_assiduite_as6_substitution"),
-    m!("2253_assiduite_as6_prevenir_maintenant"),
-    // Socle 12, lot AS14b-bis (2254, 2255) : réglage de l'heure de bascule et disposition du tableau de bord ; sous 3808.
-    m!("2254_assiduite_as14b_bis_reglage_bascule"),
-    m!("2255_assiduite_as14b_bis_preference"),
-    // Socle 3, lots I3 et I4 (plage 310–329) : règles de pièces, fichier des pièces (sujet « dossier » du socle 7,
-    // d'où l'ordre APRÈS 3704), accords des responsables. Sous 3808 : `MIGRATION_TAG` est inchangé.
-    m!("310_inscription_piece_regle"),
-    m!("311_inscription_piece_fichier"),
-    m!("312_inscription_accord"),
-    // Socle 3, lot I5 (plage 313–329) : décisions en ajout seul, avis, commissions, liste d'attente, propositions, conditions.
-    m!("313_inscription_decision_i5"),
-    // Passe 3 du lot I5 (314) : décision caduque, séquence de l'ordre d'attente, réparation de la chaîne, gardes à
-    // `search_path` fixé. 313 est versée et ne change pas (règle 25). Sous 3808 : `MIGRATION_TAG` inchangé.
-    m!("314_inscription_decision_i5_passe3"),
-    // Socle 32 (espaces de travail), lots ET0 et ET1 (plage 2640–2643) : ces migrations référencent `ent_personne`
-    // (120), `ent_objet` (500, index unique de 2402) et `ent_rls_poser` (580) ; elles sont appliquées après eux.
-    // Leur numéro reste sous 3808 : `MIGRATION_TAG` (plus haut numéro du répertoire) est inchangé.
-    m!("2640_esp_et0_quotas"),
-    m!("2641_esp_espaces_membres"),
-    m!("2642_esp_dossiers_elements_versions"),
-    m!("2643_esp_partages_journal"),
-    // Socle 18, lot FO3 (2367) : dossier de preuve par la brique de signature (tables du socle 7, 3705) ; appliquée après
-    // elles, numéro sous 3808 donc `MIGRATION_TAG` inchangé (règle 28).
-    m!("2367_acc_dossier_preuve"),
-    // Socle 2, lot E9 (plage 3200–3219) : pastilles R-E9, statut jamais NULL (F3), contraintes validées (F5). Appliquée
-    // en dernier (elle remplace des fonctions de 299 et lit des tables de plusieurs socles) ; sous 3808, donc
-    // `MIGRATION_TAG` inchangé (règle 28).
-    m!("3200_eleve_e9_pastilles_statut_contraintes"),
-    // Socle 11, lot MB0 (plage 2220–2239) : appareils push liés à la session, révocation en cascade (DS1, DS3) ; sous 3808.
-    m!("2220_mob_mb0_appareils_push"),
-    // Messagerie, lots M5 et M6 (plage 488–493 du repli 480–499) : 488 référence `ent_doc_document` (socle 7, 3701) et
-    // modifie `ent_msg_piece` (038, 601) ; appliquées donc APRÈS 3701. Sous 3808 : `MIGRATION_TAG` est inchangé (règle 28).
-    m!("488_msg_m5_pieces"),
-    m!("489_msg_m6_lecture"),
-    // Correctifs de la revue de sécurité de M5-M6 (490 : annulation d'un message différé, journal d'ouverture des liens).
-    m!("490_msg_correctifs_revue"),
-    // Correctifs de la revue des suites M12 (491) : annulation d'un différé corrigé (versions), curseur du flux en `xid8`.
-    // Sous 3808 : `MIGRATION_TAG` est inchangé (règle 28).
-    m!("491_msg_annulation_versions_flux_xid"),
-    // Passe 2 de la contre-revue E1 (492) : garde d'annulation à jeton de transaction et `search_path` fixé. Sous 3808 : `MIGRATION_TAG` inchangé.
-    m!("492_msg_garde_annulation_jeton"),
-    // Socle 2 (3201) : un seul jour de l'établissement (réglage officiel du fuseau d'abord) ; sous 3808.
-    m!("3201_jour_etablissement_unique"),
-    // Socle 21 (évaluations), lot V1 « modèle et reprise » (plage 461–479 ; 460 = V0) : règles de calcul, évaluations,
-    // résultats (historique en ajout seul, aucune suppression), états de période (machine d'états), appréciations,
-    // demandes, enseignements externes, reprise M2 et vues de compatibilité. Elles référencent `ent_cours` (341),
-    // `ent_periodisation_pour_classe` (335), `ent_jour_etablissement` (3201) et `ent_rls_poser` (580) : appliquées en
-    // dernier. Sous 3808 : `MIGRATION_TAG` est inchangé (règle 28). 469 exécute la reprise (une fois par établissement).
-    m!("461_eva_v1_reglages_coefficients"),
-    m!("462_eva_v1_evaluations"),
-    m!("463_eva_v1_periodes"),
-    m!("464_eva_v1_resultats"),
-    m!("465_eva_v1_appreciations"),
-    m!("466_eva_v1_demandes_externes"),
-    m!("467_eva_v1_reprise"),
-    m!("468_eva_v1_vues_compat"),
-    m!("469_eva_v1_reprise_executee"),
-    // Correctifs de la revue du lot V1 (F9) : les cours « de reprise » ne figurent plus dans les publics.
-    m!("470_eva_v1_cours_reprise_hors_publics"),
-    // Lot V3 « grille et saisie » : correctifs F7/F8 de la reprise, retrait de publication, journaux.
-    m!("471_eva_v3_grille_saisie"),
-    // Lot V3b « les lecteurs passent sur eva_* » (M2-M3 du plan) : `ent_devoir` et `ent_note` deviennent des vues en lecture
-    // seule alimentées par `eva_*` (anciennes tables renommées en archives), reprise corrigée (M2), statut de période gelé.
-    m!("472_eva_v3b_lecteurs_sur_eva"),
-    // Correctifs de la revue de sécurité de V3 qui touchent la base : attestation du droit de correction (F2), première
-    // publication d'une évaluation (F4).
-    m!("473_eva_v3b_revue_securite"),
-    // Lot V3c : revue de sécurité de V3b (auteur obligatoire sur un résultat, vue `ent_note` sans 0 de substitution).
-    m!("474_eva_v3c_revue_securite"),
-    // Lot V4 « absences, dispenses, aménagements, rattrapages » : ports 12 (lecture), 34 et AESH (simulation), 35 (lecture),
-    // convocations de rattrapage et de remplacement, marque « aménagé » posée par la base.
-    m!("475_eva_v4_absences_dispenses_rattrapages"),
-    // Lot V3d : revue de sécurité de V4 (F-1) : TRUNCATE de `eva_dispense_port`, table AESH en ajout seul.
-    m!("476_eva_v3d_revue_securite_v4"),
-    // Lots V3e + V5 « parcours » : motif conservé, fonction unique de période, prolongation d'échéance tracée, résultats
-    // externes (décision de compter, publication, retrait) et moyennes externes gardés en base.
-    m!("477_eva_v3e_v5_parcours"),
-    // Contre-revue de V5 : une correction d'une moyenne externe publiée la remet en « non publiée », retrait de publication
-    // tracé, seule une moyenne se publie (en base).
-    m!("478_eva_v5_contre_revue_publication"),
-    // Chantier transverse T1 (plage 690–699, sécurité transverse) : `search_path` fixé sur toutes les fonctions de `public`
-    // (une table temporaire homonyme ne trompe plus aucune garde). **Règle des lots suivants** : toute migration nouvelle
-    // s'ajoute APRÈS 690 (jamais avant : une base déjà migrée ne rejouerait pas 690 après elle), et chacun de ses
-    // `CREATE OR REPLACE FUNCTION` porte `SET search_path = pg_catalog, public, pg_temp` (la garde `garde_search_path`
-    // l'exige sur base neuve et après `rejouer_tout`). Sous 3808 : `MIGRATION_TAG` inchangé.
-    m!("690_t1_search_path_fonctions"),
-    // Suites d'I4 (passe 3) : contraintes nommées (motif du participant, acte des faits) ; 2828-2829 sont versées.
-    // Règle 38 : APRÈS 690 (aucune fonction créée ici). `MIGRATION_TAG` inchangé (3808).
-    m!("2830_internat_i4_suites"),
-    // Socle 21, suites V5 passe 3 (plage d'extension 700–719) : compteur `version` des moyennes externes (jeton de
-    // compare-et-écrit de la publication et du retrait). APRÈS 690 (règle 38) ; sa fonction porte son `search_path`.
-    m!("700_eva_v5_suites_jeton_version"),
-    // Passe 4 du lot I5 (315) : rang d'attente calculé en lecture (`rang_attente` en lecture seule), clé du verrou
-    // consultatif par offre, origine d'un vœu. 313 et 314 sont versées et ne changent pas (règle 25). Règle 38 : en fin
-    // de tableau, après toutes les migrations versées ; ses fonctions portent leur `search_path`. Sous 3808 :
-    // `MIGRATION_TAG` inchangé.
-    m!("315_inscription_decision_i5_passe4"),
-    // Suites E1 (493, plage 482–499 du socle 16, **après 690**, règle 38) : un fil dont le seul message est annulé n'est plus
-    // lisible de la famille (F-6) ; `ent_msg_annulation_ouvrir` reçoit l'auteur, devient `SECURITY DEFINER`, et la table de
-    // garde n'est plus inscriptible que par le propriétaire. Sous 3808 : `MIGRATION_TAG` inchangé.
-    m!("493_msg_fil_vide_et_garde_proprietaire"),
-    // Suites I5 (316) : sentinelle en base de l'ordre des verrous (déclencheur qui exige le verrou consultatif de l'offre),
-    // source unique du rang (liste ordonnée d'une offre). Règle 38 : en fin de tableau ; chaque fonction porte son
-    // `search_path`. 313 à 315 sont versées et ne changent pas. Sous 3808 : `MIGRATION_TAG` inchangé.
-    m!("316_inscription_i5_suites_sentinelle"),
-    // Socle 42, V3 suites (plage 640–659) : instant d'annulation d'une sortie, retrait « séjour » à source unique (M-1),
-    // règle « jamais pour son propre enfant » étendue à tout pouvoir sur l'argent (M-3), cohérences de base (F-d).
-    // 653 et 654 sont versées et ne changent pas (règle 25). Règle 38 : en fin de tableau ; ses fonctions portent leur
-    // `search_path` (la fonction d'attendu, SQL inlinée, a ses relations qualifiées `public.`). `MIGRATION_TAG` inchangé.
-    m!("655_sortie_voyages_v3_suites"),
-    // Socle 24, suites du lot F3 (contre-revue, D-069 ; réserve 531–537 de la plage 520–539) : égalité de date de
-    // vigueur refusée, contributeurs du second regard, publication d'une version close, année d'un tarif versionné
-    // figée, historique des calculs supprimé seulement avec sa simulation. 520 à 523 sont versées et ne changent pas.
-    // Règle 38 : en fin de tableau ; ses fonctions portent leur `search_path`. `MIGRATION_TAG` inchangé.
-    m!("531_finances_f3_suites"),
-    // Suites E1 (passe 4, 494, plage 482–499 du socle 16, **fin de tableau**, règle 38) : `ent_msg_annulation_ouvrir` n'est plus
-    // exécutable par `PUBLIC` (M1) ; aucune fonction recréée. Sous 3808 : `MIGRATION_TAG` inchangé.
-    m!("494_msg_garde_jeton_droit_execution"),
-    // Socle 20, suites C8/C9 : dernier numéro libre de la plage 2400–2419. `REVOKE EXECUTE` sur `ent_cdt_reprise`, gel d'année
-    // qui échoue fermé (F3), tables filles du cahier classées au gel (F2). Règle 38 : en fin de tableau ; ses fonctions
-    // portent leur `search_path`. Sous 3808 : `MIGRATION_TAG` inchangé.
-    m!("2419_cdt_suites_gel_filles"),
-    // Suites I5 (passe 6, 317, **fin de tableau**, règle 38) : sentinelle de 316 par instruction (une vérification par offre
-    // distincte) et `ENABLE ALWAYS TRIGGER` ; liste d'attente sans appel de fonction par dossier de l'établissement. 313 à 316
-    // sont versées et ne changent pas (règle 25) ; ses fonctions portent leur `search_path`. `MIGRATION_TAG` inchangé.
-    m!("317_inscription_i5_suites_passe6"),
-    // Socle 42, V3b suites (656, plage 640–659) : instant de passage en « rentrée » (`rentree_le`), contournement tracé de
-    // la règle « sortie entière » par une seconde personne libre, auteur de l'annulation d'un acompte, attendu de l'internat
-    // sans branche directe redondante. 640–655 sont versées et ne changent pas (règle 25). Règle 38 : en fin de tableau ;
-    // ses fonctions portent leur `search_path` (l'attendu, SQL inlinée, a ses relations qualifiées `public.`).
-    // `MIGRATION_TAG` inchangé.
-    m!("656_sortie_voyages_v3b_suites"),
-    // Suites I5 (passe 7, 318, **fin de tableau**, règle 38) : la sentinelle par instruction lit l'offre de la liste d'un dossier
-    // par jointure (plus d'appel de fonction par ligne). 313 à 317 sont versées et ne changent pas (règle 25) ; sa fonction
-    // porte son `search_path`. `MIGRATION_TAG` inchangé.
-    m!("318_inscription_i5_suites_passe7"),
-    // Socle 42, V3b suites 2 (657, plage 640–659) : révocation d'une autorisation de contournement par son autrice (fait
-    // « revoque », ajout seul), borne de l'annulation collective d'avoirs (argent net versé) et garde étendue au participant
-    // et au payeur de la ligne. 640–656 sont versées et ne changent pas (règle 25). Règle 38 : en fin de tableau ; ses
-    // fonctions portent leur `search_path`. `MIGRATION_TAG` inchangé.
-    m!("657_sortie_voyages_v3b_suites_2"),
-    // Socle 24, suites 3 du lot F3 (D-069 ; réserve 532–537 de la plage 520–539) : nature de tâche « régularisation de
-    // changement de régime non facturée » (liée à l'événement : `evenement_id`, index d'unicité recréé) et fin de tarif
-    // datée d'un article. 520 à 523 et 531 sont versées et ne
-    // changent pas (règle 25). Règle 38 : en fin de tableau ; aucune fonction. `MIGRATION_TAG` inchangé.
-    m!("532_finances_f3_suites3"),
-    // Socle 20, suites 2 C8/C9 (2420, première de la plage d'extension 2420–2429 ; **fin de tableau**, règle 38) : `REVOKE` de la
-    // reprise pour tout rôle autre que le propriétaire (sans nom codé en dur) ; prolongations individuelles et demandes de délai
-    // rejoignent le gel des années closes (D-069). 2419 est versée et ne change pas (règle 25) ; sa fonction recréée porte son
-    // `search_path`, ses relations sont qualifiées `public.`. `MIGRATION_TAG` inchangé.
-    m!("2420_cdt_suites2_gel_echeances"),
-    // Socle 11, lot MB1 (2227, plage 2220–2239) : registre d'idempotence générique (`Idempotency-Key`), cloisonné par
-    // établissement et par session, purgé à 24 h. Règle 38 : en fin de tableau ; aucune fonction. Sous 3808 :
-    // `MIGRATION_TAG` inchangé.
-    m!("2227_mob_mb1_idempotence"),
-    // Socle 27, lot G3a (2544, plage 2540–2559) : guichet des demandes de droits (demande, droits demandés,
-    // vérification d'identité, journal des transitions, compteur de numéros par établissement). 2540 à 2543
-    // sont versées et ne changent pas (règle 25). Règle 38 : **après** 2420, qui est versée, et en fin de
-    // tableau ; chacune de ses fonctions porte `SET search_path = pg_catalog, public, pg_temp` et qualifie
-    // ses relations `public.`. Sous 3808 : `MIGRATION_TAG` inchangé.
-    m!("2544_rgpd_g3_demandes"),
-    // Palier des faibles regroupés, lot 2 (658, plage 640–659 du socle 42 ; **fin de tableau**, règle 38) : la garde des
-    // faits de contournement (657) prend le verrou consultatif de la sortie (M-2 de la contre-revue V3b suites 2). 640 à
-    // 657 sont versées et ne changent pas (règle 25) ; sa fonction porte son `search_path`. `MIGRATION_TAG` inchangé.
-    m!("658_sortie_voyages_faibles_verrou_faits"),
-    // Palier des faibles regroupés, lot 3 (495, plage 482–499 du socle 16 ; **fin de tableau**, règle 38) : instant du premier
-    // échec du contrôle d'existence d'un avis (faible 3 de la contre-revue E1 passe 5). 482 à 494 sont versées et ne changent
-    // pas (règle 25). Aucune fonction. `MIGRATION_TAG` inchangé.
-    m!("495_msg_controle_echec_depuis"),
-    // Socle 21, lot V14 « cohabitation de l'an 1 » (701, plage d'extension 701–719 du socle 21 ; **fin de tableau**,
-    // règle 38) : dépôt et rapprochement des bulletins du logiciel tiers, distribution par les droits des liens,
-    // destinataires figés, journaux en ajout seul, exports d'assiduité, bandeau « où sont les notes » ; 6 tables
-    // avec RLS. 700 est versée et ne change pas (règle 25) ; ses fonctions portent leur `search_path` et ne lisent
-    // aucune relation. Sous 3808 : `MIGRATION_TAG` inchangé.
-    m!("701_eva_v14_cohabitation"),
-    // Socle 21, lot V6 « appréciations » (702, plage d'extension 701–719 du socle 21 ; **fin de tableau**, règle 38) :
-    // mots interdits de l'établissement (S-117), remarques de relecture adressées aux auteurs (EVA-204), journal des
-    // corrections de la direction après la fenêtre ; 3 tables avec RLS. 465 et 700 sont versées et ne changent pas
-    // (règle 25) ; ses fonctions portent leur `search_path`. Sous 3808 : `MIGRATION_TAG` inchangé.
-    m!("702_eva_v6_appreciations"),
-    // Socle 21, lot V7 « famille et élève » (703, plage d'extension 701–719 du socle 21 ; **fin de tableau**, règle 38) :
-    // demandes de révision tenues (rôle du demandeur, auteur de la réponse, retrait, une demande ouverte par résultat et
-    // par demandeur, garde d'immuabilité). 466 est versée et ne change pas (règle 25) ; sa fonction porte son
-    // `search_path`. Aucune table. Sous 3808 : `MIGRATION_TAG` inchangé.
-    m!("703_eva_v7_famille_eleve"),
-    // Socle 21, lot V8 « fin de période » (704, plage d'extension 701–719 du socle 21 ; **fin de tableau**, règle 38) :
-    // appréciations retenues par l'instantané, demandes de correction complétées (proposition, décision, effet, garde),
-    // journal des réouvertures et des relances ; 3 tables avec RLS. 463 et 466 sont versées et ne changent pas
-    // (règle 25) ; ses fonctions portent leur `search_path`. Sous 3808 : `MIGRATION_TAG` inchangé.
-    m!("704_eva_v8_fin_de_periode"),
-    // Socle 21, lot V10 « pilotage et statistiques » (705, plage d'extension 700–719 du socle 21 ; **fin de tableau**,
-    // règle 38) : marque « examen blanc » de l'évaluation commune, une évaluation par cours et par commune, journal des
-    // consultations de statistiques (R-V44, ajout seul, RLS). 462 est versée et ne change pas (règle 25). Aucune
-    // fonction. Sous 3808 : `MIGRATION_TAG` inchangé.
-    m!("705_eva_v10_pilotage"),
-    // Socle 21, lot V11 « alertes précoces », partie déterministe (706, plage d'extension 700–719 du socle 21 ; **fin de
-    // tableau**, règle 38) : suites humaines des alertes et journal de leurs consultations (ajout seul, RLS). Aucune
-    // fonction. Sous 3808 : `MIGRATION_TAG` inchangé.
-    m!("706_eva_v11_alertes"),
-    // Socle 21, lot V3f « barème détaillé, conversion des notes, duplication » (707, plage d'extension 700–719 du socle
-    // 21 ; **fin de tableau**, règle 38) : choix « détail montré à l'élève », trace de l'exercice annulé, version de la
-    // note que compose un détail, gardes en base des exercices et des points (aucune suppression physique). 462 et 464
-    // sont versées et ne changent pas (règle 25). Ses fonctions portent leur `search_path`. Sous 3808 : `MIGRATION_TAG`
-    // inchangé.
-    m!("707_eva_v3f_bareme_detaille"),
-    // Socle 21, lot V4b « séances de rattrapage, sujets adaptés, partage avec l'AESH » (708, plage d'extension 700–719 du
-    // socle 21 ; **fin de tableau**, règle 38) : séances collectives et inscriptions des convocations de V4, constat du
-    // surveillant, sujets (commun, adapté, de rattrapage) hors base, partage d'un sujet avec l'AESH ; gardes en base (aucune
-    // suppression physique). 475 est versée et ne change pas (règle 25). Ses fonctions portent leur `search_path`. Sous
-    // 3808 : `MIGRATION_TAG` inchangé.
-    m!("708_eva_v4b_seances_sujets_accompagnement"),
-    // Socle 21, lot V16 « enseignements externes et contrôle du baccalauréat » (709, plage d'extension 700–719 du
-    // socle 21 ; **fin de tableau**, règle 38) : relances des organismes externes (trace d'un geste, ajout seul), journal
-    // des évolutions d'un enseignement externe, élèves d'une classe pour une période. 466 et 477 sont versées et ne
-    // changent pas (règle 25). Ses fonctions portent leur `search_path`. Sous 3808 : `MIGRATION_TAG` inchangé.
-    m!("709_eva_v16_externes_bac"),
-    // Socle 41, palier I5 « Sécurité de nuit » (710, plage 710–719 confiée par le coordinateur ; **fin de tableau**, règle 38) :
-    // exercices d'évacuation et de confinement en ajout seul, rappels émis. Référence `ent_internat_appel` (2824) et
-    // `ent_batiment`, d'où sa place après le socle 41. Aucune fonction nouvelle. `MIGRATION_TAG` inchangé (sous 3808).
-    m!("710_internat_i5_securite"),
-    // Socle 27, palier G9 (715, numéro attribué par le coordinateur ; **fin de tableau**, règle 38) : questionnaire
-    // pré-rempli, AIPD assistée (versions, critères, fiches liées), revue annuelle. 2540 à 2544 sont versées et ne
-    // changent pas (règle 25) ; ses fonctions portent leur `search_path` et qualifient leurs relations `public.`.
-    // `MIGRATION_TAG` inchangé.
-    m!("715_rgpd_g9_aipd_questionnaire"),
-    // Socle 41, palier I8 « Rentrée et installation » (711–712, numéros confiés par le coordinateur ; **fin de tableau**,
-    // règle 38) : campagne d'installation et réservations (711), vœux de cohabitation, séparations demandées, clôture
-    // d'année (712). Référencent `ent_annee_scolaire (etablissement_id, id)` (3040) et `ent_eleve`. Aucune fonction
-    // nouvelle. `MIGRATION_TAG` inchangé (sous 3808).
-    m!("711_internat_i8_installation"),
-    m!("712_internat_i8_rentree"),
-    // Socle 21, lot V15 « secrétariat des bulletins » (717-718, plage d'extension 701–719 du socle 21 ; **fin de tableau**,
-    // règle 38) : contrôle avant publication, publication programmée, destinataires figés à la publication, lots
-    // d'impression, duplicata, recherche journalisée dans les archives, registre annuel, dossier de transfert (11 tables
-    // avec RLS), puis leurs gardes (ajout seul, transitions de la programmation). Aucune migration versée ne change
-    // (règle 25) ; les fonctions de 718 portent leur `search_path`. Sous 3808 : `MIGRATION_TAG` inchangé.
-    m!("717_eva_v15_secretariat"),
-    m!("718_eva_v15_gardes"),
-    // Socle 27, palier G3b + G4, lot 1 (2545) : extrait assemblé (sections, empreintes, relecture du DPO), sujets d'une
-    // demande (fratrie, RGP-302) et réglages RGPD de l'établissement. **Après** 2544, en fin de tableau (règle 38) ;
-    // fonctions avec `search_path` et relations qualifiées. `MIGRATION_TAG` inchangé (sous 3808).
-    m!("2545_rgpd_g3b_extrait"),
-    // Socle 27, palier G3b + G4, lot 4 (2546) : traces d'accès séparées du journal métier (`acc_trace`, première table
-    // partitionnée de ScolIA : par mois, RLS posée sur chaque partition), contrôles internes, alertes, registre des
-    // purges, réglages S-541/S-542/S-543/S-554, reprise par copie des consultations de `ent_journal_modif`. En fin de
-    // tableau (règle 38) ; fonctions avec `search_path` et relations qualifiées. `MIGRATION_TAG` inchangé (sous 3808).
-    m!("2546_rgpd_g4_traces_acces"),
-    // Socle 27, palier G5 (2547, plage 2540–2559) : registre des violations de données (violation, catégories,
-    // mesures, notifications CNIL, personnes concernées, chronologie en ajout seul, violation de plateforme et sa
-    // propagation). Règle 38 : en fin de tableau ; chacune de ses fonctions porte
-    // `SET search_path = pg_catalog, public, pg_temp` et qualifie ses relations `public.`. Sous 3808 :
-    // `MIGRATION_TAG` inchangé.
-    m!("2547_rgpd_g5_violations"),
-    // Transverse « la deuxième personne fondée sur la personne physique », lot 1 (279, dernière de la plage 260–279 du
-    // socle 4 ; **fin de tableau**, règle 38) : liens d'individu entre fiches, déclarations en deux temps, propositions
-    // écartées, fonctions `ent_individu_*` et `ent_meme_individu` (docs/socles/TRANSVERSE_INDIVIDU.md). Aucune migration
-    // versée modifiée ; ses fonctions portent leur `search_path`. `MIGRATION_TAG` inchangé.
-    m!("279_personne_individu"),
-    // Même transverse, lot 2 (659, dernière de la plage 640–659 du socle 42 ; **après 279**, fin de tableau) : la règle 3,
-    // la seconde validation et le contournement des voyages jugent l'individu, plus le compte. 640 à 658 sont versées et
-    // ne changent pas (règle 25) ; ses fonctions portent leur `search_path`. `MIGRATION_TAG` inchangé.
-    m!("659_sortie_regle3_individu"),
-    // Même transverse, lot 3 (2421, plage d'extension 2420–2429 du socle 20 ; **après 279**, fin de tableau) : la réouverture
-    // du cahier et l'accès d'inspection jugent l'individu. 2407 est versée et ne change pas (règle 25) ; sa fonction recréée
-    // porte son `search_path`. `MIGRATION_TAG` inchangé.
-    m!("2421_cdt_individu"),
-    // Même transverse, lot 3 (2316, plage du socle 15 ; **après 279**, fin de tableau) : R-AP10 juge l'individu (projection
-    // `ent_absence_rh`, valideur du circuit, décisions). 2300 et 2302 sont versées et ne changent pas (règle 25).
-    m!("2316_absp_individu"),
-    // Socle 13, lot D0 « correctifs urgents » (714 et 719, numéros attribués par le coordinateur à la place de 2260–2261 ;
-    // **fin de tableau**, règle 38) : catégorie obligatoire des types de sanction, délais de la procédure (information,
-    // convocation), durée en jours, purge des corps de SMS de sanction, gel des décisions « sanction » de la commission ;
-    // puis registre des effacements (ajout seul, RLS). Leurs fonctions portent leur `search_path`. `MIGRATION_TAG` inchangé.
-    m!("714_dis_d0_correctifs_urgents"),
-    m!("719_dis_d0_registre_effacements"),
-    // Socle 20, lot C10 (713, numéro attribué par le coordinateur : la plage 2400–2419 est pleine ; **fin de tableau**,
-    // règle 38) : exercices à correction automatique, versions figées, tentatives, journal des corrections du corrigé.
-    // Ses fonctions portent leur `search_path`. Sous 3808 : `MIGRATION_TAG` inchangé.
-    m!("713_cdt_c10_exercices"),
-    // Socle 34 santé, lot S0 (720, plage d'extension 720–721) : accès des familles à la santé (autorité parentale,
-    // interdiction, majorité), passage clôturé une seule fois et corrections tracées, versions figées du PAI. Règle 38 :
-    // en fin de tableau ; ses fonctions portent leur `search_path`. Sous 3808 : `MIGRATION_TAG` inchangé.
-    m!("720_sante_s0_correctifs"),
-    // Socle 35 (inclusion), lot IN0 « correctifs urgents » (722, plage 722–723 attribuée par le coordinateur ; **fin de
-    // tableau**, règle 38) : clés composées et RESTRICT sur les tables 212 (DINC-08), gel des types `pai` et `gevasco`
-    // (DINC-05). Elle s'appuie sur 016, 212 et 240 (versées, inchangées, règle 25) ; sa fonction porte son
-    // `search_path`. Sous 3808 : `MIGRATION_TAG` inchangé.
-    m!("722_inc_in0_correctifs"),
-    // Socle 13, lot D1 « brique et incidents » (2262 et 2263, plage 2260–2279 du socle ; **fin de tableau**, règle 38) :
-    // profil, catégories de faits, compteurs, journal (commandes et accès, ajout seul), observations ; puis incidents à
-    // plusieurs personnes, rôles, suites par élève, pièces, rapports demandés, textes famille. Fonctions avec leur
-    // `search_path`. Numéros sous 3808 : `MIGRATION_TAG` inchangé.
-    m!("2262_dis_d1_brique"),
-    m!("2263_dis_d1_incidents"),
-    // Socle 13, lot D2 « punitions et retenues » (2264, plage 2260–2279 ; **fin de tableau**, règle 38) : catalogue des
-    // punitions (interdits R-DS2), punitions par élève, gabarits et séances de retenue, affectations, exclusions de cours,
-    // confiscations, contestations. Fonctions avec leur `search_path`. `MIGRATION_TAG` inchangé.
-    m!("2264_dis_d2_punitions_retenues"),
-    // Socle 13, lot D3 « procédure du chef d'établissement et sanctions » (2265 et 2275, plage 2260–2279 ; **fin de
-    // tableau**, règle 38) : procédures, incidents rattachés, destinataires, pièces et exemplaires, défense, mesures
-    // conservatoires, sanctions structurées, demandes d'engagement ; puis preuves de notification (bordereau,
-    // authentification forte, refus avec témoin), notification protégée, interprète, PPS, version occultée, choix de
-    // l'élève majeur, demandes écrites de saisine. Fonctions avec leur `search_path`. `MIGRATION_TAG` inchangé.
-    m!("2265_dis_d3_procedures_sanctions"),
-    m!("2275_dis_d3_preuves_protections"),
-    // Socle 13, lot D4 « exécution » (2266 et 2276, plage 2260–2279 ; **fin de tableau**, règle 38) : structures
-    // partenaires, responsabilisation, mesures alternatives, révocations de sursis, états attendus (port vers les
-    // socles 12, 14, 20, 40, 41 ; situation d'assiduité `exclusion_temporaire`) ; puis jours d'exclusion exécutés,
-    // suspension de l'accès (R421-12-1), portée de la mesure conservatoire, accueil des exclus de la classe, remise
-    // contrôlée d'un élève et retour anticipé. Fonctions avec leur `search_path`. `MIGRATION_TAG` inchangé.
-    m!("2266_dis_d4_execution"),
-    m!("2276_dis_d4_jours_acces_remises"),
-    // Socle 13, lot D7 « effacement, gel, archives, droits » (2269, plage 2260–2279 ; **fin de tableau**, règle 38) :
-    // gel d'un dossier, demandes d'effacement (deux mois, silence = acceptation), terme de la scolarité, archive
-    // chiffrée des textes effacés, contestation des faits, purge à durée des observations et des punitions (gardes
-    // de 2262 et 2264 recréées). Fonctions avec leur `search_path`. `MIGRATION_TAG` inchangé.
-    m!("2269_dis_d7_effacement_gel_droits"),
-    // Socle 13, lot D5 « conseil de discipline » (2267, plage 2260–2279 ; **fin de tableau**, règle 38, après 2269) :
-    // membres du conseil, séances, procédures inscrites, sièges et déports, auditions, votes (comptes seulement),
-    // procès-verbal, recours ; listes de D3 et D7 élargies (`NOT VALID`) ; une seule sanction non annulée par procédure.
-    m!("2267_dis_d5_conseil_discipline"),
-    // Socle 13, lot D6 « conseil du privé » (2268, plage 2260–2279 ; **fin de tableau**, règle 38, après 2267) :
-    // issue « avis » d'une procédure inscrite (vote ou motif), décision du chef après avis (`chef_apres_avis`,
-    // séance de l'avis, écart) figée. Listes élargies `NOT VALID`. `MIGRATION_TAG` inchangé.
-    m!("2268_dis_d6_prive"),
-    // Socle 13, lot D8 « suivi éducatif et commission éducative » (2270, plage 2260–2279 ; **fin de tableau**,
-    // règle 38, après 2268) : catalogue des mesures, suivis (équipe, entrées par visibilité, engagements), mesures
-    // éducatives, commission éducative (membres, séances, cas, requalification de l'ancienne commission) ; huit
-    // tables sous RLS ; listes du compteur et du journal élargies (`NOT VALID`). `MIGRATION_TAG` inchangé.
-    m!("2270_dis_d8_suivi_commission"),
-    m!("2271_dis_d9_harcelement"),
-    m!("2272_dis_d10_vigilance_pilotage"),
-    m!("2273_dis_d13_reprise"),
-    // Socle 13, lot D14 : retrait des anciennes tables de la discipline (019, 054, 061, 069, 081, 133, 134, 714) et de la
-    // correspondance de reprise (2273), colonne `repris_de` des cas de commission (2270). Seule migration destructrice
-    // du socle, décidée par Florian le 2026-11-30 (pas de production). Règle 38 : en fin de tableau, après 2273 ; sa
-    // fonction porte son `search_path`. `MIGRATION_TAG` inchangé (3808).
-    m!("2279_dis_d14_retrait_anciennes_tables"),
-    // Socle 34 santé, lot S1 (721, plage d'extension 720–721) : niveaux N-0 / N-1 / N-2 et attestations du DPO, journal de
-    // configuration, cercle de soins, journal des accès santé, accès rouverts par l'élève majeur. Règle 38 : en fin de
-    // tableau ; fonctions à `search_path` fixé. `MIGRATION_TAG` inchangé.
-    m!("721_sante_s1_niveaux_cercle"),
-    // Socle 34 santé, lot S2a (6410, plage « 3000 + 100 × socle » du socle 34, réserve 6410–6489 : 720–721 épuisées ;
-    // numéros contigus 6410–6412 pris au-dessus du plus haut numéro utilisé, à la demande du coordinateur) : fermetures
-    // de l'infirmerie, registre des mouvements (sans motif ni soin), corrections en ajout seul, mesures de premiers
-    // secours, catégories du journal des accès. Règle 38 : en fin de tableau ; fonctions à `search_path` fixé.
-    // **`MIGRATION_TAG` passe à 6410** (plus haut numéro du répertoire).
-    m!("6410_sante_s2a_mouvements"),
-    // Socle 34 santé, lot S2b (6411, plage 6410–6412 du lot S2) : appels à la famille, remises contrôlées, présentations
-    // refusées, garde « issue de remise seulement avec sa remise ». Règle 38 : en fin de tableau ; fonction à
-    // `search_path` fixé. **`MIGRATION_TAG` passe à 6411**.
-    m!("6411_sante_s2b_famille_remise"),
-    // Socle 34 santé, lot S2c (6412, dernière de la plage 6410–6412 du lot S2) : consignes v2 et audiences, trousses,
-    // journal et inventaires, protocoles génériques versionnés et validés, catégories du journal des accès. Règle 38 :
-    // en fin de tableau ; fonctions à `search_path` fixé. **`MIGRATION_TAG` passe à 6412**.
-    m!("6412_sante_s2c_consignes_trousses"),
-    // Socle 34 santé, lot S3a (6413, réserve 6410–6489 du socle 34) : registre des PAI v2, versions figées, signatures
-    // par partie et par titulaire, oppositions, ordonnances ; reprise de `ent_pai` (rejouable). Règle 38 : en fin de
-    // tableau ; fonctions à `search_path` fixé. **`MIGRATION_TAG` passe à 6413**.
-    m!("6413_sante_s3a_pai_registre"),
-    // Socle 34 santé, lot S3b (6414, réserve 6410–6489 du socle 34) : reconductions provisoires, adultes formés,
-    // couverture du volet soins. Règle 38 : en fin de tableau ; fonctions à `search_path` fixé. **`MIGRATION_TAG`
-    // passe à 6414**.
-    m!("6414_sante_s3b_renouvellement_formation"),
-    // Socle 34 santé, lot S4 (6415, réserve 6410–6489 du socle 34) : inaptitudes à l'EPS (incapacités fonctionnelles,
-    // non rétroactives, avis du médecin au-delà de 3 mois), reprise des dispenses médicales. Ajoutée **à la fin** ;
-    // `MIGRATION_TAG` **passe à 6415**.
-    m!("6415_sante_s4_inaptitudes"),
-    // Socle 34 santé, lot S7-min (6416, réserve 6410–6489 du socle 34) : trousses emportées et rendues, fiches
-    // d'urgence hors ligne, clôture du volet santé d'une sortie. Ajoutée **à la fin** ; `MIGRATION_TAG` **passe à 6416**.
-    m!("6416_sante_s7min_sorties"),
-    // Socle 35 inclusion, lot IN1 (6417) : paramètres, référents, invités extérieurs, journal des accès. Ajoutée **à la
-    // fin** ; `MIGRATION_TAG` **passe à 6417**.
-    m!("6417_inclusion_in1_cercles_journal"),
-    // Socle 35 inclusion, lot IN2a (6418) : besoins signalés, dossiers en préparation, avis du médecin. Ajoutée **à la
-    // fin** ; `MIGRATION_TAG` **passe à 6418**.
-    m!("6418_inclusion_in2a_dossiers"),
-    // Socle 35 inclusion, lot IN2b (6419) : versions figées, mesures de version, signatures. Ajoutée **à la fin** ;
-    // `MIGRATION_TAG` **passe à 6419**.
-    m!("6419_inclusion_in2b_versions_signatures"),
-    // Socle 35 inclusion, lot IN3a (6420) : diffusion des mesures de la version en vigueur (`ent_amenagement.inc_version_id`).
-    // Ajoutée **à la fin** ; `MIGRATION_TAG` **passe à 6420**.
-    m!("6420_inclusion_in3a_diffusion_mesures"),
-    // Socle 35 inclusion, lot IN3b (6421) : lecture, application et non-application des mesures. Ajoutée **à la fin** ;
-    // `MIGRATION_TAG` **passe à 6421**.
-    m!("6421_inclusion_in3b_application_signalements"),
-    // Socle 35 inclusion, lot IN4a (6422) : accompagnement humain (affectation, plages, notes). Ajoutée **à la fin** ;
-    // `MIGRATION_TAG` **passe à 6422**.
-    m!("6422_inclusion_in4a_accompagnement"),
-    // Socle 35 inclusion, lot IN5a (6423) : réunions (équipe éducative, ESS, suivi). Ajoutée **à la fin** ;
-    // `MIGRATION_TAG` **passe à 6423**.
-    m!("6423_inclusion_in5a_reunions"),
-    // Socle 35 inclusion, lot IN5b (6424) : bilans des professeurs avant la réunion. Ajoutée **à la fin** ;
-    // `MIGRATION_TAG` **passe à 6424**.
-    m!("6424_inclusion_in5b_bilans"),
-    // Socle 35 inclusion, lot IN7a (6425) : PPRE (objectifs, bilan). Ajoutée **à la fin** ;
-    // `MIGRATION_TAG` **passe à 6425**.
-    m!("6425_inclusion_in7a_ppre"),
-    // Socle 35 inclusion, lot IN7b (6426) : tutorat. Ajoutée **à la fin** ; `MIGRATION_TAG` **passe à 6426**.
-    m!("6426_inclusion_in7b_tutorat"),
-    // Socle 35 inclusion, lot IN8a (6427) : ULIS, UPE2A, SEGPA. Ajoutée **à la fin** ; `MIGRATION_TAG` **passe à 6427**.
-    m!("6427_inclusion_in8a_collectifs"),
-    // Socle 35 inclusion, lot IN11b (6428) : retour de l'élève sur ses mesures. Ajoutée **à la fin** ; `MIGRATION_TAG` **passe à 6428**.
-    m!("6428_inclusion_in11b_retours"),
-    // Socle 35 inclusion, lot IN6 (6429) : aménagements d'examens. Ajoutée **à la fin** ; `MIGRATION_TAG` **passe à 6429**.
-    m!("6429_inclusion_in6_examens"),
-    // Socle 35 inclusion, lot IN9 (6430) : dossier de liaison. Ajoutée **à la fin** ; `MIGRATION_TAG` **passe à 6430**.
-    m!("6430_inclusion_in9_liaisons"),
-    // Socle 35 inclusion, IN8b suite (6431) : classe d'accueil (INC-232). Ajoutée **à la fin** ; `MIGRATION_TAG` **passe à 6431**.
-    m!("6431_inclusion_in8b_classe_accueil"),
-    // Socle 6, lot P10 (6432) : revue des accès. Ajoutée **à la fin** ; `MIGRATION_TAG` **passe à 6432**.
-    m!("6432_personnels_p10_revue_acces"),
-    // Socle 6, lot P7 (6433) : départ guidé. Ajoutée **à la fin** ; `MIGRATION_TAG` **passe à 6433**.
-    m!("6433_personnels_p7_depart"),
-    // Socle 35 inclusion, IN8b suite (6434) : modèles de documents traduits (INC-237). Ajoutée **à la fin** ; `MIGRATION_TAG` **passe à 6434**.
-    m!("6434_inclusion_in8b_modeles_traduits"),
-    // Socle 42 voyages, lot V7a (730, répercussions du cœur sur les séjours : journal avec source, tâches à décider ; **fin de
-    // tableau**, règle 38). Sa fonction porte son `search_path`. Numéro sous 6429 : `MIGRATION_TAG` inchangé.
-    m!("730_sortie_repercussions"),
-    // Socle 22, lot C0 (2440, correctifs urgents : journal en ajout seul des écrasements de positionnements, CD1 ;
-    // **fin de tableau**, règle 38). Ses fonctions portent leur `search_path`. Numéro sous 6429 : `MIGRATION_TAG` inchangé.
-    m!("2440_competences_c0_journal"),
-    // Socle 40 (restauration), lot R0 (plage 2800–2819) : intégrité (clés composites, grilles sans chevauchement),
-    // cause codée des dispenses (motif libre gelé), passages (empreinte de badge, annulation motivée, journal des
-    // lectures de consignes). Règle 38 : en fin de tableau. Sous 3808 : `MIGRATION_TAG` inchangé.
-    m!("2800_resto_r0_integrite"),
-    m!("2801_resto_r0_dispense_cause"),
-    m!("2802_resto_r0_passages"),
-    // Socle 22, lot C1 (2441 : référentiel national, 2442 : paramètres de l'année, 2443 : référentiels versionnés de l'établissement ;
-    // **fin de tableau**, règle 38). Leurs fonctions portent leur `search_path`. Numéros sous 6429 : `MIGRATION_TAG` inchangé.
-    m!("2441_competences_c1_national"),
-    m!("2442_competences_c1_parametres"),
-    m!("2443_competences_c1_referentiels"),
-    // Socle 22, lot C2, première partie (2444 : positionnements historisés, source « observation » ; **fin de tableau**, règle 38).
-    // Ses fonctions portent leur `search_path`. Numéro sous 6429 : `MIGRATION_TAG` inchangé.
-    m!("2444_competences_c2_positionnements"),
-    // Socle 22, lot C3a (2446 : synthèses de période et leur historique ; **fin de tableau**, règle 38 ; 2445 réservé à la suite de C2).
-    m!("2446_competences_c3_syntheses"),
-    // Socle 40 (restauration), lot R1 (plage 2800–2819) : services (horaires, jours d'ouverture), points de service,
-    // formules (2803) ; non-repas idempotents à cause codée et vue unique des non-repas (2804). **Fin de tableau**,
-    // règle 38. Leurs fonctions portent leur `search_path`. Numéros sous 6434 : `MIGRATION_TAG` inchangé.
-    m!("2803_resto_r1_services_formules"),
-    m!("2804_resto_r1_non_repas"),
-    // Socle 14, lot AC0 (2280 : registre des visiteurs ; **fin de tableau**, règle 38). Fonctions avec leur `search_path`.
-    m!("2280_accueil_ac0_visiteurs"),
-];
-
-/// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un
-/// appelant (orchestrateur, PRA, support) sache quel schéma tourne réellement.
-/// Le test `migration_tag_suit_la_derniere_migration` échoue si on ajoute un
-/// fichier sans mettre à jour cette constante.
-pub const MIGRATION_TAG: &str = "6434_inclusion_in8b_modeles_traduits";
+// Registre des migrations : `MIGRATIONS` (nom du fichier sans extension, texte) et `MIGRATION_TAG`.
+//
+// **Généré par `build.rs`** (18-12, fin des conflits chroniques entre PR) : plus aucune ligne à ajouter ici.
+// Ordre = `migrations_versees.txt` (ordre figé, règle 38), puis les autres fichiers de `migrations/` triés par
+// (numéro, nom). Ajouter une migration = déposer le fichier `.sql` dans `ent-rust/migrations/`, rien d'autre.
+// `MIGRATION_TAG` est le fichier de plus haut numéro du répertoire.
+include!(concat!(env!("OUT_DIR"), "/migrations_gen.rs"));
 
 /// Clé advisory dédiée au chantier ENT (évite les courses CREATE TABLE en tests parallèles).
 const ENT_MIGRATE_LOCK: i64 = 0x454E_545F_4D49_4752; // "ENT_MIGR"
@@ -1010,7 +128,7 @@ const CREER_REGISTRE: &str = "CREATE TABLE IF NOT EXISTS ent_migration_appliquee
     appliquee_le TIMESTAMPTZ NOT NULL DEFAULT now())";
 
 /// Empreinte SHA-256 (hexadécimal) du texte d'un fichier de migration.
-pub(crate) fn empreinte(sql: &str) -> String {
+pub fn empreinte(sql: &str) -> String {
     use sha2::{Digest, Sha256};
     Sha256::digest(sql.as_bytes()).iter().map(|o| format!("{o:02x}")).collect()
 }
@@ -1043,7 +161,7 @@ async fn apply_all(pool: &PgPool) -> Result<(), MigrateError> {
 
 /// Tous les ordres d'un fichier + l'inscription au registre, dans **une** transaction : un échec n'en
 /// laisse aucune trace (ni demi-fichier, ni inscription).
-pub(crate) async fn appliquer_dans_une_transaction(pool: &PgPool, nom: &str, sql: &str) -> Result<(), MigrateError> {
+pub async fn appliquer_dans_une_transaction(pool: &PgPool, nom: &str, sql: &str) -> Result<(), MigrateError> {
     let mut tx = pool.begin().await?;
     for stmt in ordres(sql) {
         sqlx::query(&stmt).execute(&mut *tx).await?;
@@ -1059,9 +177,9 @@ pub(crate) async fn appliquer_dans_une_transaction(pool: &PgPool, nom: &str, sql
 
 /// Tests : applique les migrations dans l'ordre **jusqu'à** `dernier` (inclus), **sans** registre ni
 /// transaction — reproduit une base antérieure au registre, migrée jusqu'à une version donnée.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
-pub(crate) async fn appliquer_jusqu_a(pool: &PgPool, dernier: &str) -> Result<(), MigrateError> {
+pub async fn appliquer_jusqu_a(pool: &PgPool, dernier: &str) -> Result<(), MigrateError> {
     let mut trouve = false;
     for (nom, sql) in MIGRATIONS {
         apply_sql_file(pool, sql).await?;
@@ -1085,7 +203,7 @@ pub(crate) async fn appliquer_jusqu_a(pool: &PgPool, dernier: &str) -> Result<()
 /// **Tout futur couple « migration qui recrée une contrainte qu'une migration plus récente remplace » doit être
 /// ajouté ici** (fichier concerné, ordre SQL idempotent, cause).
 /// Retire les déclencheurs de la sentinelle des verrous d'offre sur la table des décisions (gardes de 304, 313 et 314).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
 const RETIRER_SENTINELLE_DECISIONS: &str = "DO $$
     DECLARE
@@ -1101,7 +219,7 @@ const RETIRER_SENTINELLE_DECISIONS: &str = "DO $$
         END IF;
     END $$";
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
 const GARDES_DE_REJEU: &[(&str, &str)] = &[
     // 304 rejoue sa reprise des décisions (`INSERT INTO ent_inscription_decision … SELECT` pour chaque dossier admis sans
@@ -1164,6 +282,58 @@ const GARDES_DE_REJEU: &[(&str, &str)] = &[
         END IF;
     END $$",
     ),
+    // Socle 49 (paie) : 2982, 2984 et 2985 recréent chacune `ent_rh_journal_action_check` avec la liste des gestes de leur lot ;
+    // au rejeu, le journal contient déjà des gestes plus récents (tests des lots suivants) et l'ADD échouerait. On retire ces lignes
+    // de test (journal en ajout seul : le déclencheur est suspendu le temps du DELETE, puis rétabli). **Tout lot qui élargit la
+    // liste des gestes du journal RH ajoute ici sa garde et met à jour celle de ses prédécesseurs.**
+    // 2982 : gestes du dossier (RH1b).
+    (
+        "2982_paie_rh1b_dossier",
+        "DO $$ BEGIN
+        IF to_regclass('public.ent_rh_journal') IS NOT NULL THEN
+            ALTER TABLE public.ent_rh_journal DROP CONSTRAINT IF EXISTS ent_rh_journal_action_check;
+            ALTER TABLE public.ent_rh_journal DISABLE TRIGGER ent_rh_journal_ajout_seul;
+            DELETE FROM public.ent_rh_journal WHERE action NOT IN ('employeur_declare', 'salarie_enrole', 'nir_lu', 'iban_lu', 'iban_demande', 'iban_valide', 'iban_refuse', 'pieces_parametrees', 'piece_deposee', 'piece_retiree', 'dossier_lu');
+            ALTER TABLE public.ent_rh_journal ENABLE TRIGGER ent_rh_journal_ajout_seul;
+        END IF;
+    END $$",
+    ),
+    // 2984 : gestes des contrats (RH2a).
+    (
+        "2984_paie_rh2a_contrats",
+        "DO $$ BEGIN
+        IF to_regclass('public.ent_rh_journal') IS NOT NULL THEN
+            ALTER TABLE public.ent_rh_journal DROP CONSTRAINT IF EXISTS ent_rh_journal_action_check;
+            ALTER TABLE public.ent_rh_journal DISABLE TRIGGER ent_rh_journal_ajout_seul;
+            DELETE FROM public.ent_rh_journal WHERE action NOT IN ('employeur_declare', 'salarie_enrole', 'nir_lu', 'iban_lu', 'iban_demande', 'iban_valide', 'iban_refuse', 'pieces_parametrees', 'piece_deposee', 'piece_retiree', 'dossier_lu', 'contrat_prepare', 'contrat_signe', 'contrat_annule', 'avenant_prepare', 'avenant_signe', 'remuneration_fixee', 'remuneration_lue');
+            ALTER TABLE public.ent_rh_journal ENABLE TRIGGER ent_rh_journal_ajout_seul;
+        END IF;
+    END $$",
+    ),
+    // 2985 : gestes de l'essai et des fins de contrat (RH2b).
+    (
+        "2985_paie_rh2b_essai_ruptures",
+        "DO $$ BEGIN
+        IF to_regclass('public.ent_rh_journal') IS NOT NULL THEN
+            ALTER TABLE public.ent_rh_journal DROP CONSTRAINT IF EXISTS ent_rh_journal_action_check;
+            ALTER TABLE public.ent_rh_journal DISABLE TRIGGER ent_rh_journal_ajout_seul;
+            DELETE FROM public.ent_rh_journal WHERE action NOT IN ('employeur_declare', 'salarie_enrole', 'nir_lu', 'iban_lu', 'iban_demande', 'iban_valide', 'iban_refuse', 'pieces_parametrees', 'piece_deposee', 'piece_retiree', 'dossier_lu', 'contrat_prepare', 'contrat_signe', 'contrat_annule', 'avenant_prepare', 'avenant_signe', 'remuneration_fixee', 'remuneration_lue', 'essai_renouvele', 'contrat_termine', 'contrat_rompu', 'terme_modifie', 'fin_annoncee');
+            ALTER TABLE public.ent_rh_journal ENABLE TRIGGER ent_rh_journal_ajout_seul;
+        END IF;
+    END $$",
+    ),
+    // 2986 : gestes des compteurs et du régime de temps (RH3a).
+    (
+        "2986_paie_rh3a_compteurs_regime",
+        "DO $$ BEGIN
+        IF to_regclass('public.ent_rh_journal') IS NOT NULL THEN
+            ALTER TABLE public.ent_rh_journal DROP CONSTRAINT IF EXISTS ent_rh_journal_action_check;
+            ALTER TABLE public.ent_rh_journal DISABLE TRIGGER ent_rh_journal_ajout_seul;
+            DELETE FROM public.ent_rh_journal WHERE action NOT IN ('employeur_declare', 'salarie_enrole', 'nir_lu', 'iban_lu', 'iban_demande', 'iban_valide', 'iban_refuse', 'pieces_parametrees', 'piece_deposee', 'piece_retiree', 'dossier_lu', 'contrat_prepare', 'contrat_signe', 'contrat_annule', 'avenant_prepare', 'avenant_signe', 'remuneration_fixee', 'remuneration_lue', 'essai_renouvele', 'contrat_termine', 'contrat_rompu', 'terme_modifie', 'fin_annoncee', 'compteur_declare', 'compteur_mouvement', 'regime_defini');
+            ALTER TABLE public.ent_rh_journal ENABLE TRIGGER ent_rh_journal_ajout_seul;
+        END IF;
+    END $$",
+    ),
     // 2412 rejoue la reprise de l'ancien cahier (`SELECT … FROM ent_cdt_reprise(NULL)`) ; en installation elle passe
     // avant 2407, mais au rejeu le gel des années closes (2407) existe déjà et refuserait, à raison, ses INSERT dans une
     // année figée : le gel n'a AUCUNE exception (une exception par pile d'appel ou par drapeau est contournable). On
@@ -1189,16 +359,16 @@ const GARDES_DE_REJEU: &[(&str, &str)] = &[
 
 /// Tests : rejoue **tous** les fichiers (sans passer par le registre) — simule une reprise d'anciennes
 /// données (« legacy » insérées après coup) que les fichiers de reprise savent absorber.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
-pub(crate) async fn rejouer_tout(pool: &PgPool) -> Result<(), MigrateError> {
+pub async fn rejouer_tout(pool: &PgPool) -> Result<(), MigrateError> {
     rejouer_liste(pool, MIGRATIONS).await
 }
 
 /// Tests : `rejouer_tout` sur une liste donnée (le test d'échec de rejeu y ajoute un fichier qui échoue).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
-pub(crate) async fn rejouer_liste(pool: &PgPool, liste: &[(&str, &str)]) -> Result<(), MigrateError> {
+pub async fn rejouer_liste(pool: &PgPool, liste: &[(&str, &str)]) -> Result<(), MigrateError> {
     // Ces fichiers (reprises du lot D-036) lisent des colonnes retirées par 668 et 669 : on ne les rejoue
     // pas (il n'y a plus de ligne « héritée » à reprendre, les colonnes n'existent plus).
     const LISENT_UNE_COLONNE_RETIREE: &[&str] = &[
@@ -1217,6 +387,14 @@ pub(crate) async fn rejouer_liste(pool: &PgPool, liste: &[(&str, &str)]) -> Resu
         // pendant la reprise (PostgreSQL refuse alors l'`ALTER TABLE` : « being used by active queries »). La reprise
         // est rejouée par le bloc final de 472, avec les fonctions de 472 (qui lisent les archives).
         "469_eva_v1_reprise_executee",
+        // 2965 pose la liste fermée du journal comptable (`ent_cg_geste_action_check`) SANS les gestes budgétaires que 2966 y
+        // ajoute. Rejoué après un test du budget (CG2), son `ADD CONSTRAINT` est refusé (23514) par les lignes du journal
+        // qui portent déjà une action budgétaire (le journal est en ajout seul). 2966, rejoué juste après, repose la liste
+        // définitive et complète ; la première pose de 2965 reste couverte par `apply_all` sur base neuve.
+        "2965_cg1_analytique",
+        // Même cause pour 2966 (CG2) : sa liste fermée ne porte pas les gestes d'achats que 2967 (CG5) y ajoute ; 2967, qui
+        // relit la contrainte courante avant d'y ajouter les siens, reste rejouée.
+        "2966_cg2_budget",
     ];
     // Connexion détachée : fermée en fin de fonction, ce qui libère le verrou de session même en cas d'erreur.
     let mut verrou = pool.acquire().await?.detach();
@@ -1287,9 +465,9 @@ pub(crate) async fn rejouer_liste(pool: &PgPool, liste: &[(&str, &str)]) -> Resu
 
 /// Tests : recrée la sentinelle des verrous d'offre (316, 317, 318 dans l'ordre), appelée quand un rejeu échoue. Un échec ici est
 /// journalisé et ne masque pas l'erreur d'origine.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
-pub(crate) async fn restaurer_sentinelle(pool: &PgPool) {
+pub async fn restaurer_sentinelle(pool: &PgPool) {
     for fichier in ["316_inscription_i5_suites_sentinelle", "317_inscription_i5_suites_passe6", "318_inscription_i5_suites_passe7"] {
         let (_, sql) = MIGRATIONS.iter().find(|(n, _)| *n == fichier).expect("migration de la sentinelle");
         // Contre-revue du pilote (passe 7) : mêmes nouvelles tentatives que le rejeu (40P01, 40001) ; un échec définitif est
@@ -1317,9 +495,9 @@ pub(crate) async fn restaurer_sentinelle(pool: &PgPool) {
 /// Tests (chantier T1) : remet les clauses `search_path` en rejouant **690 seule**, sous les verrous des rejeux. D'autres
 /// tests rejouent des fichiers de migration isolés dans la base commune, et chaque `CREATE OR REPLACE FUNCTION` efface la
 /// clause ; les preuves de T1 (table temporaire homonyme sous le rôle applicatif) veulent l'état d'une installation.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
-pub(crate) async fn remettre_search_path(pool: &PgPool) -> Result<(), MigrateError> {
+pub async fn remettre_search_path(pool: &PgPool) -> Result<(), MigrateError> {
     let (_, sql) = MIGRATIONS
         .iter()
         .find(|(nom, _)| *nom == "690_t1_search_path_fonctions")
@@ -1346,34 +524,34 @@ pub(crate) async fn remettre_search_path(pool: &PgPool) -> Result<(), MigrateErr
 /// suivi de son `CREATE` laisse un instant la table sans garde, et un test voisin qui vérifie cette garde
 /// (ex. immuabilité de `ent_objet`, migration 500) voyait alors l'écriture acceptée. Deux rejeux en parallèle sont
 /// aussi sérialisés.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
 const CLE_REJEU: i64 = 7770043;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
-pub(crate) struct GardeRejeu(sqlx::PgConnection);
+pub struct GardeRejeu(sqlx::PgConnection);
 
 /// Prend le verrou **partagé** : aucun rejeu ne tourne tant que la garde est tenue. À libérer avec `liberer()`.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
-pub(crate) async fn garde_rejeu_partagee(pool: &PgPool) -> GardeRejeu {
+pub async fn garde_rejeu_partagee(pool: &PgPool) -> GardeRejeu {
     let mut c = pool.acquire().await.expect("connexion").detach();
     sqlx::query("SELECT pg_advisory_lock_shared($1)").bind(CLE_REJEU).execute(&mut c).await.expect("verrou");
     GardeRejeu(c)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl GardeRejeu {
     #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
-    pub(crate) async fn liberer(mut self) {
+    pub async fn liberer(mut self) {
         let _ = sqlx::query("SELECT pg_advisory_unlock_shared($1)").bind(CLE_REJEU).execute(&mut self.0).await;
     }
 }
 
 /// Ordres d'un fichier : commentaires retirés **avant** le découpage sur `;` (sinon un `;` dans un
 /// commentaire deviendrait une « requête »), blocs `$$ … $$` préservés.
-pub(crate) fn ordres(sql: &str) -> Vec<String> {
+pub fn ordres(sql: &str) -> Vec<String> {
     let sans_commentaires: String = sql
         .lines()
         .filter(|l| !l.trim_start().starts_with("--"))
@@ -1387,7 +565,7 @@ pub(crate) fn ordres(sql: &str) -> Vec<String> {
 }
 
 /// Applique un fichier ordre par ordre, sans transaction ni registre (tests seulement).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
 async fn apply_sql_file(pool: &PgPool, sql: &str) -> Result<(), MigrateError> {
     for stmt in ordres(sql) {
@@ -1402,13 +580,13 @@ async fn apply_sql_file(pool: &PgPool, sql: &str) -> Result<(), MigrateError> {
 /// contre-revue cahier suites 2, moyen 2). Rejouées dans **une** transaction, les autres sessions ne voient que l'état
 /// d'avant ou l'état d'après. Le groupe est rejoué à la place de son premier membre (2420 ne dépend d'aucun fichier placé
 /// entre les deux dans le tableau).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
 const REJEUX_GROUPES: &[&[&str]] = &[&["2419_cdt_suites_gel_filles", "2420_cdt_suites2_gel_echeances"]];
 
 /// Rejeu d'un groupe de fichiers dans une seule transaction ; un échec toléré (liste fermée de [`rejeu_tolere`]) est
 /// annulé par un point de reprise, sans interrompre la transaction.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
 async fn apply_sql_files_rejeu_tx(pool: &PgPool, sqls: &[&str]) -> Result<(), MigrateError> {
     let mut tx = pool.begin().await?;
@@ -1440,7 +618,7 @@ async fn apply_sql_files_rejeu_tx(pool: &PgPool, sqls: &[&str]) -> Result<(), Mi
 /// contrainte, suppression) est ignoré s'il échoue parce que ce sont désormais des **vues** de compatibilité en
 /// lecture seule sur `eva_*` (472 : les anciennes tables sont des archives). Ces ordres appartiennent à des fichiers
 /// anciens (008, 022, 111, 180, 460, 2402) dont la reprise ne porte plus sur ces objets ; tout autre échec reste fatal.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
 async fn apply_sql_file_rejeu(pool: &PgPool, sql: &str) -> Result<(), MigrateError> {
     for stmt in ordres(sql) {
@@ -1460,7 +638,7 @@ async fn apply_sql_file_rejeu(pool: &PgPool, sql: &str) -> Result<(), MigrateErr
 
 /// L'unique ordre de 460 qui échoue au rejeu en `42601` : l'archivage des doublons de notes (`SELECT n.*` face à
 /// `ent_note_doublon_archive`, dont la forme ne suit plus celle de la vue). Texte **exact**, espaces normalisés.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
 const ORDRE_460_DOUBLONS: &str = "WITH classees AS ( SELECT n.id, first_value(n.id) OVER w AS garde FROM ent_note n LEFT JOIN (SELECT DISTINCT note_id FROM ent_note_correction) c ON c.note_id = n.id WHERE n.devoir_id IS NOT NULL WINDOW w AS (PARTITION BY n.etablissement_id, n.devoir_id, n.eleve_id ORDER BY (c.note_id IS NOT NULL) DESC, n.created_at DESC, n.id DESC) ), en_trop AS ( SELECT id, garde FROM classees WHERE id <> garde ), archivees AS ( INSERT INTO ent_note_doublon_archive SELECT n.*, e.garde, now() FROM ent_note n JOIN en_trop e ON e.id = n.id RETURNING id ) DELETE FROM ent_note WHERE id IN (SELECT id FROM archivees)";
 
@@ -1472,7 +650,7 @@ const ORDRE_460_DOUBLONS: &str = "WITH classees AS ( SELECT n.id, first_value(n.
 /// * `55000` : seulement l'appel exact `SELECT count(*) FROM ent_rattacher_classes()` (fonction de 112 redéfinie par le rejeu) ;
 /// * `42601` : seulement l'ordre exact de 460 (`ORDRE_460_DOUBLONS`) ;
 /// * tout autre code, ou tout autre ordre : fatal.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
 fn rejeu_tolere(code: &str, stmt: &str) -> bool {
     let normalise = stmt.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -1485,7 +663,7 @@ fn rejeu_tolere(code: &str, stmt: &str) -> bool {
 }
 
 /// Vrai si l'ordre cite `ent_note` ou `ent_devoir` comme identifiant entier (pas `ent_note_periode`, `ent_devoir_archive`…).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
 fn vise_ent_note_ou_devoir(stmt: &str) -> bool {
     let est_id = |c: char| c.is_ascii_alphanumeric() || c == '_';
@@ -1499,7 +677,7 @@ fn vise_ent_note_ou_devoir(stmt: &str) -> bool {
 }
 
 /// Découpe sur `;` **hors** blocs `$$ … $$` (corps de fonction plpgsql).
-pub(crate) fn split_statements(sql: &str) -> Vec<String> {
+pub fn split_statements(sql: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
     let mut dans_dollar = false;

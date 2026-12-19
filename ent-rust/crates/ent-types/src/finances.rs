@@ -513,6 +513,11 @@ pub struct ExportComptableBody {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnnulerExportBody {
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExportComptableDto {
     pub id: Uuid,
     pub numero: String,
@@ -524,7 +529,10 @@ pub struct ExportComptableDto {
     pub total_credit_centimes: i64,
     pub empreinte: String,
     pub created_at: DateTime<Utc>,
-    /// Contenu du fichier (seulement dans la réponse de création).
+    /// Export annulé (R-CG14) : ses pièces sont redevenues exportables.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub annule_le: Option<DateTime<Utc>>,
+    /// Contenu du fichier (création et re-téléchargement).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contenu: Option<String>,
 }

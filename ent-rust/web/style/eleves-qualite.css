@@ -1,0 +1,39 @@
+/* Qualité des fiches (socle 2, E9d et E9e) : file des propositions et doublons probables.
+   Fichier séparé : une ligne d'import dans ent-web.css. Aucun style en ligne (CSP). */
+.qualite-liens { display: flex; flex-wrap: wrap; gap: var(--espace-3, 0.75rem); margin: 0 0 var(--espace-3, 0.75rem); }
+.qualite-outils { max-width: 24rem; margin-bottom: var(--espace-3, 0.75rem); }
+.qualite-compteur { font-weight: 600; margin: 0 0 var(--espace-2, 0.5rem); }
+.qualite-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--espace-3, 0.75rem); }
+.qualite-carte { border: 1px solid var(--bordure, #d0d5dd); border-radius: 0.5rem; padding: 1rem; background: var(--surface, #fff); }
+.qualite-carte__entete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.qualite-carte__titre { font-size: 1.05rem; margin: 0; }
+.qualite-champs { width: 100%; margin: 0.75rem 0; }
+.qualite-commentaire, .qualite-piece, .qualite-info { margin: 0.5rem 0; }
+.qualite-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.75rem 0; }
+.qualite-choix { border: 0; padding: 0; margin: 0 0 1rem; }
+.qualite-formulaire { display: grid; gap: 0.75rem; min-width: min(32rem, 100%); }
+.qualite-raisons { margin: 0.5rem 0; padding-left: 1.25rem; }
+.qualite-paire { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-top: 0.75rem; }
+.qualite-fiche { border: 1px solid var(--bordure, #d0d5dd); border-radius: 0.5rem; padding: 0.75rem; }
+.qualite-fiche h3 { margin: 0 0 0.5rem; font-size: 1rem; }
+.qualite-fiche dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 0.75rem; margin: 0; }
+.qualite-fiche dt { font-weight: 600; }
+.qualite-fiche dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .qualite-paire { grid-template-columns: 1fr; }
+  .qualite-champs thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .qualite-champs tr { display: block; margin-bottom: 0.75rem; }
+  .qualite-champs th[scope="row"], .qualite-champs td { display: block; }
+  .qualite-champs td::before { content: attr(data-label) " : "; font-weight: 600; }
+}
+
+/* Suivi de la messagerie (socle 16). */
+.msg-suivi-liens { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 0 0 0.75rem; }
+.msg-suivi-compteur { font-weight: 600; margin: 0 0 0.5rem; }
+.msg-suivi-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.msg-suivi-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; border: 1px solid var(--bordure, #d0d5dd); border-radius: 0.5rem; padding: 0.75rem; }
+.msg-suivi-sujet { font-weight: 600; }
+.msg-suivi-eleve { color: var(--texte-discret, #475467); }
+.msg-suivi-formulaire { display: grid; gap: 0.75rem; max-width: 32rem; }
+.msg-suivi-actions { display: flex; gap: 0.5rem; }
+.msg-suivi-info { margin: 0.75rem 0; }
