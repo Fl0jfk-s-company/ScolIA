@@ -67,6 +67,13 @@ pub struct NouvelleSituation {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct CritereVue {
+    pub id: Uuid,
+    pub libelle: String,
+    pub maximum: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct SituationVue {
     pub id: Uuid,
     pub genre: String,
@@ -81,6 +88,8 @@ pub struct SituationVue {
     pub signatures: Vec<Uuid>,
     /// Candidats inscrits sans évaluation dans cette situation.
     pub candidats_manquants: i64,
+    /// Grille de la situation (identifiants nécessaires pour saisir une évaluation par critère).
+    pub criteres: Vec<CritereVue>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -359,7 +368,9 @@ impl PgEnt {
         for (id, genre, libelle, discipline, prevue_le, remplace_id, etat, pv_arrete_le, transmission_declaree_le, candidats_manquants) in l {
             let evaluateurs: Vec<Uuid> = sqlx::query_scalar("SELECT user_id FROM ent_exa_ccf_evaluateur WHERE etablissement_id = $1 AND situation_id = $2 ORDER BY user_id").bind(etab).bind(id).fetch_all(&mut *tx).await.map_err(db)?;
             let signatures: Vec<Uuid> = sqlx::query_scalar("SELECT user_id FROM ent_exa_ccf_pv_signature WHERE etablissement_id = $1 AND situation_id = $2 ORDER BY user_id").bind(etab).bind(id).fetch_all(&mut *tx).await.map_err(db)?;
-            out.push(SituationVue { id, genre, libelle, discipline, prevue_le, remplace_id, etat, pv_arrete_le, transmission_declaree_le, evaluateurs, signatures, candidats_manquants });
+            let criteres: Vec<(Uuid, String, f64)> = sqlx::query_as("SELECT id, libelle, maximum::float8 FROM ent_exa_ccf_critere WHERE etablissement_id = $1 AND situation_id = $2 ORDER BY ordre, id").bind(etab).bind(id).fetch_all(&mut *tx).await.map_err(db)?;
+            let criteres = criteres.into_iter().map(|(id, libelle, maximum)| CritereVue { id, libelle, maximum }).collect();
+            out.push(SituationVue { id, genre, libelle, discipline, prevue_le, remplace_id, etat, pv_arrete_le, transmission_declaree_le, evaluateurs, signatures, candidats_manquants, criteres });
         }
         tx.commit().await.map_err(db)?;
         Ok(out)
