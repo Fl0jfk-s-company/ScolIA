@@ -33,6 +33,7 @@ serde = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 serde_json = { workspace = true }
+base64 = "0.22"
 wasm-bindgen = { workspace = true, optional = true }
 console_error_panic_hook = { workspace = true, optional = true }
 web-sys = { workspace = true, features = ["Window", "Storage", "BroadcastChannel", "MessageEvent", "HtmlDialogElement", "KeyboardEvent", "Event", "EventTarget", "HtmlElement", "HtmlInputElement", "Navigator", "CredentialsContainer", "CredentialRequestOptions", "CredentialCreationOptions", "File", "FileList", "Blob", "BlobPropertyBag", "Url", "HtmlAnchorElement", "Document", "Element", "Node", "History", "ClipboardEvent", "DataTransfer", "HtmlTextAreaElement", "Crypto"] }

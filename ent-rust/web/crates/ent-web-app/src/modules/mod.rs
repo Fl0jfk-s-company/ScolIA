@@ -13,6 +13,7 @@ pub mod appel;
 pub mod apprentissage_cfa;
 pub mod apprentissage_contrats;
 pub mod apprentissage_imports;
+pub mod import_siecle;
 pub mod apprentissage_suivi;
 pub mod assiduite_vs;
 pub mod bourses;

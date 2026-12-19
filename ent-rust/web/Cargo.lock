@@ -1051,6 +1051,7 @@ dependencies = [
 name = "ent-web-app"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "console_error_panic_hook",
  "ent-types",

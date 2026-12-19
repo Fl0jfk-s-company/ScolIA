@@ -21,6 +21,9 @@
 - Ne passe pas par les commandes du socle 2 : le moteur 144 écrit toujours directement (écart déjà consigné au lot X0, remplacé au lot X2c).
 
 ## Reste à faire
-1. **Écran web Leptos** (choix des fichiers, rapport, aperçu, validation) : le client `ent-web-api` (`previsualiser_import_siecle`) est prêt ; l'écran suppose un lecteur de fichier sans la restriction de type des pièces jointes de la messagerie.
+1. (Fait) Écran web `/web/imports/siecle` : voir ci-dessous.
 2. STS-web (`sts_emp`, lot X6) : mêmes méthodes, cibles socles 5 et 6 ; ONDE et logiciels d'EDT : bloqués par la spécification / les fichiers réels.
 3. Jeux d'or anonymisés réels, puis recette sur trois établissements.
+
+## Écran web (`ent-web-app/src/modules/import_siecle.rs`)
+Page `/web/imports/siecle`, entrée de menu « Importer SIECLE » selon le droit `imports.appliquer` (le serveur reste juge). Dépôt de deux fichiers XML (octets envoyés en base64, encodage conservé), case « préparer une autre année », puis **rapport** (comptes, répartition des liens de parenté à vérifier, notes, avertissements) et **aperçu** (à créer / déjà présents / rejetés ; rejets détaillés d'abord, 100 lignes au plus). Validation par une case de confirmation puis `POST /imports/{id}/appliquer` ; un nouveau dépôt remplace l'aperçu. Modèle d'écran pur testé en natif (4 tests). Vérifié : compilation SSR et wasm, clippy `-D warnings`, 1231 tests du crate. **Non vérifié** : parcours navigateur (axe, 375 px), test contre le backend (pas de base ici).
