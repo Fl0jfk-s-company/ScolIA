@@ -33,9 +33,9 @@ pub mod types {
     pub const EXEMPTION: &str = "examens.exemption";
 }
 
-const NATURES_SESSION: [&str; 4] = ["interne", "nationale_locale", "centre_national", "certification"];
-const REGLES_NOTES: [&str; 3] = ["evaluation_commune_comptee", "evaluation_commune_non_comptee", "hors_carnet"];
-const NATURES_EPREUVE: [&str; 5] = ["ecrit", "oral", "pratique", "qcm", "numerique"];
+pub(crate) const NATURES_SESSION: [&str; 4] = ["interne", "nationale_locale", "centre_national", "certification"];
+pub(crate) const REGLES_NOTES: [&str; 3] = ["evaluation_commune_comptee", "evaluation_commune_non_comptee", "hors_carnet"];
+pub(crate) const NATURES_EPREUVE: [&str; 5] = ["ecrit", "oral", "pratique", "qcm", "numerique"];
 /// Décalage par défaut d'une duplication : 52 semaines, pour retomber sur le même jour de la semaine.
 pub const DECALAGE_DEFAUT_JOURS: i64 = 364;
 

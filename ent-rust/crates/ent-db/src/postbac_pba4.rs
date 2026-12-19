@@ -106,6 +106,21 @@ pub struct ColleVue {
     pub etat: String,
 }
 
+/// Une colle du jour, avec le nom de la matière (lecture du colleur : l'écran ne montre pas des identifiants).
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct ColleJourVue {
+    pub id: Uuid,
+    pub colloscope_id: Uuid,
+    pub trinome_id: Uuid,
+    pub matiere_id: Uuid,
+    pub matiere_libelle: Option<String>,
+    pub colleur_agent_id: Uuid,
+    pub creneau_debut: DateTime<Utc>,
+    pub duree_minutes: i32,
+    pub salle_id: Option<Uuid>,
+    pub etat: String,
+}
+
 #[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
 pub struct NoteColle {
     pub eleve_id: Uuid,
@@ -665,15 +680,16 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
         jour: NaiveDate,
-    ) -> Result<Vec<ColleVue>, EntDbError> {
+    ) -> Result<Vec<ColleJourVue>, EntDbError> {
         let (coord, agent) = self.colleur_ou_coordination(etab, acteur, role).await?;
         let filtre = if coord { None } else { agent };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let v = sqlx::query_as::<_, ColleVue>(
-            "SELECT id, colloscope_id, trinome_id, matiere_id, colleur_agent_id, creneau_debut, duree_minutes, salle_id, etat \
-             FROM ent_cpge_colle WHERE etablissement_id = $1 AND etat IN ('prevue', 'faite') \
-             AND (creneau_debut AT TIME ZONE 'Europe/Paris')::date = $2 AND ($3::uuid IS NULL OR colleur_agent_id = $3) \
-             ORDER BY creneau_debut",
+        let v = sqlx::query_as::<_, ColleJourVue>(
+            "SELECT c.id, c.colloscope_id, c.trinome_id, c.matiere_id, m.libelle AS matiere_libelle, c.colleur_agent_id, c.creneau_debut, c.duree_minutes, c.salle_id, c.etat \
+             FROM ent_cpge_colle c LEFT JOIN ent_matiere m ON m.etablissement_id = c.etablissement_id AND m.id = c.matiere_id \
+             WHERE c.etablissement_id = $1 AND c.etat IN ('prevue', 'faite') \
+             AND (c.creneau_debut AT TIME ZONE 'Europe/Paris')::date = $2 AND ($3::uuid IS NULL OR c.colleur_agent_id = $3) \
+             ORDER BY c.creneau_debut",
         )
         .bind(etab)
         .bind(jour)

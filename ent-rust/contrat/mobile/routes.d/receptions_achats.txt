@@ -1,0 +1,5 @@
+# Réceptions d'achats (socle 48, CG4 ; fiche CG-M1) : constater la réception d'une commande (« tout reçu conforme »).
+# Les demandes d'achat ont leur propre module (demandes_achat). Écarts, commandes, factures et paiements restent sur le web.
+GET /comptabilite/achats/commandes
+GET /comptabilite/achats/commandes/{id}
+POST /comptabilite/achats/commandes/{id}/receptions

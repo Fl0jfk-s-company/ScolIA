@@ -1,5 +1,7 @@
 # Registre des numéros de migration
 
+> **Gelé depuis le 2026-12-18** : les nouvelles notes de lot vont dans `docs/socles/migrations/<première migration>.md` (voir le README de ce répertoire) ; le tableau `MIGRATIONS` et `MIGRATION_TAG` sont générés par `ent-db-noyau/build.rs`. Ne plus ajouter de section ici.
+
 Chaque session qui écrit des migrations reçoit une plage réservée ici, pour éviter les collisions entre branches (cf. `03_INSCRIPTIONS.md` §2.2 point 22). `MIGRATION_TAG` vaut toujours la plus haute migration présente (255 après le lot 7, car 250–259 sont plus hautes que les plages 170–219 ; la liste de `migrate.rs` reste en ordre croissant).
 
 | Plage | Attribution | Branche | État (2026-11-06) |
@@ -972,15 +974,6 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 **3039** `postbac_pba8_evaluations` (socle 51, lot PBA8, PBA-212 : nature « evaluations » des exports figés et table `ent_apprentissage_export_evaluation`, moyenne par matière sur la période figée à l'arrêt ; RLS posée dans la migration). Compte RLS : +1 (calculé au registre).
 **2612** `bourses_b2_pieces` (table `brs_piece` : lien en ajout seul entre un dossier et un document de l'élève, retrait daté, jamais de suppression). Ajoutée **à la fin** de `migrate.rs` (règle 38), après 2611 ; `MIGRATION_TAG` inchangé. Compteurs (règle 28) : `tests_rls.rs` **+1**, registre des données **+1** (`brs_piece`, personnelle et exportée), `Action::TOUTES` inchangé, sources de routes inchangées (routes dans `bourses_b0.rs` d'ent-api).
 
-**2975** `cg8b_fec` (exports FEC conservés : numéro continu par exercice, contenu et empreinte SHA-256 figés, annulation tracée ; gestes `fec_enregistre`, `fec_retelecharge`, `fec_annule` ajoutés à la liste fermée du journal, relue dans la contrainte courante). Précède 2980 dans le tableau de `migrate.rs` (règle 38). Compteur RLS (règle 28) : +1 (`ent_cg_fec`). Additive et rejouable.
-
-**2976** `cg13a_cloture` (aucune table : gestes `a_nouveaux_generes` et `exercice_cloture` ajoutés à la liste fermée du journal, relue dans la contrainte courante). Précède 2980 dans le tableau de `migrate.rs` (règle 38). Compteur RLS (règle 28) : inchangé. Additive et rejouable.
-
-**2977** `cg13b_etats_annuels` (comptes annuels : `ent_cg_etat_annuel` en versions de travail puis figés, `ent_cg_etat_annuel_ligne` avec colonne N-1 ; déclencheurs d'immuabilité ; gestes `etats_annuels_generes`, `etats_annuels_figes`). Précède 2980 dans le tableau de `migrate.rs` (règle 38). Compteur RLS (règle 28) : +2. Additive et rejouable.
-
-**2978** `cg11_cles_unites` (clés de répartition `ent_cg_cle_repartition` et `ent_cg_cle_part`, unités d'œuvre `ent_cg_unite_oeuvre` ; gestes `cle_repartition_definie`, `cle_repartition_appliquee`, `unite_oeuvre_saisie`). Précède 2980 dans le tableau de `migrate.rs` (règle 38). Compteur RLS (règle 28) : +3. Additive et rejouable.
-
-**2979** `cg16a_sceaux` (sceaux d'inaltérabilité `ent_cg_sceau` et `ent_cg_sceau_tete`, ajout seul par déclencheur ; gestes `sceau_pose`, `sceaux_controles`). **Dernière migration de la plage du socle 48 (2960–2979)** : 2976 a servi à CG13a faute de CG14 (bloqué). Précède 2980 dans le tableau de `migrate.rs` (règle 38). Compteur RLS (règle 28) : +2. Additive et rejouable.
 ### Socle 48, lot CG5 (2026-12-12)
 **2967** `cg5_fournisseurs` (réglages des achats par entité, catégories d'achat, fournisseurs avec tiers « fournisseur », contacts, coordonnées bancaires scellées avec empreinte HMAC et double validation, vigilance ; gestes ajoutés à la liste fermée du journal en relisant la contrainte courante). Précède 2980 dans le tableau de `migrate.rs` (règle 38). Compteur RLS (règle 28) : +6. `ent_cg_fournisseur_banque` rejoint `CHAMPS_CHIFFRES`. Additive et rejouable.
 
