@@ -103,11 +103,11 @@ pub fn PageRegistreAppel() -> impl IntoView {
                 let lien = adresse_registre_csv(&c, d, f);
                 view! {
                     <p>
-                        <a class="ui-bouton ui-bouton-secondaire" href=lien download="registre-appel.csv">"Exporter en CSV"</a>
+                        <a class="ui-btn ui-btn--secondaire" href=lien download="registre-appel.csv">"Exporter en CSV"</a>
                         <span class="texte-attenue">" Export réservé à la direction et au secrétariat."</span>
                     </p>
-                    <table class="jvs-tableau">
-                        <thead><tr><th>"Jour"</th><th>"Heures"</th><th>"Matière"</th><th>"Élève"</th><th>"Relevé"</th><th>"Appel"</th></tr></thead>
+                    <table class="jvs-tableau"><caption class="ui-sr">"Registre d'appel"</caption>
+                        <thead><tr><th scope="col">"Jour"</th><th scope="col">"Heures"</th><th scope="col">"Matière"</th><th scope="col">"Élève"</th><th scope="col">"Relevé"</th><th scope="col">"Appel"</th></tr></thead>
                         <tbody>
                             {l.into_iter().map(|r| view! {
                                 <tr>
@@ -159,7 +159,7 @@ fn ExportEmployeur() -> impl IntoView {
                     );
                     match (d, f) {
                         (Ok(d), Ok(f)) if f >= d => view! {
-                            <a class="ui-bouton ui-bouton-secondaire" href=adresse_export_employeur(id, d, f) download="absences-apprenti.csv">"Exporter en CSV"</a>
+                            <a class="ui-btn ui-btn--secondaire" href=adresse_export_employeur(id, d, f) download="absences-apprenti.csv">"Exporter en CSV"</a>
                         }.into_any(),
                         _ => view! { <p class="texte-attenue">"Indiquez une période valable."</p> }.into_any(),
                     }
