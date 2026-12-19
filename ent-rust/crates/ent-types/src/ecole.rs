@@ -140,3 +140,24 @@ pub struct ListeCommuneDto {
     pub nb_lignes: usize,
     pub csv: String,
 }
+
+/// Membre de l'équipe d'une classe (`GET /ecoles/classes/{classe}/equipe`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MembreEquipeClasseDto {
+    pub id: Uuid,
+    /// Compte de la personne (le nom se lit à l'annuaire du personnel).
+    pub user_id: Uuid,
+    /// `titulaire`, `remplacant`, `decloisonne`, `decharge` ou `atsem`.
+    pub fonction: String,
+    pub du: NaiveDate,
+    pub au: Option<NaiveDate>,
+}
+
+/// Corps de `POST /ecoles/classes/{classe}/equipe`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MembreEquipeSaisiDto {
+    pub user_id: Uuid,
+    pub fonction: String,
+    pub du: NaiveDate,
+    pub au: Option<NaiveDate>,
+}

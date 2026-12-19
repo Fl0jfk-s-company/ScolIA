@@ -190,7 +190,7 @@ private fun SectionAppel(modele: AppModele, classe: ClasseEcole, jour: String) {
     var detail by remember(classe.id) { mutableStateOf<ClasseDetailEcole?>(null) }
     var saisies by remember(classe.id, demi) { mutableStateOf<Map<String, SaisieAppel>>(emptyMap()) }
     var erreur by remember { mutableStateOf<String?>(null) }
-    var message by remember { mutableStateOf<String?>(null) }
+    var message by remember(classe.id) { mutableStateOf<String?>(null) }
     var envoi by remember { mutableStateOf(false) }
     var confirmerCloture by remember { mutableStateOf(false) }
     var reouvrir by remember { mutableStateOf(false) }

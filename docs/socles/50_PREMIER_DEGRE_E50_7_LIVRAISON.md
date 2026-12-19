@@ -31,3 +31,6 @@ Le serveur reste seul juge des droits : l'écran n'ajoute aucune règle.
 - `/web/ecole-commune` (menu « ONDE et commune », gestionnaires du référentiel) : contrôle d'un export ONDE (effectifs, admissions, radiations) avec anomalies, et liste communale ; le tableur s'affiche en lecture seule.
 - Types partagés `ent-types::ecole` et client `ApiClient` correspondants ; routes ajoutées au groupe de fin de `lib.rs` (limite de 16 enfants du macro `view!`).
 - **Pas faits** : écran d'équipe de classe (E50-5, il faut un sélecteur de personnel), téléchargement du CSV en fichier, mobile (Android et iOS : non compilables dans cet environnement, donc non livrés pour ne pas pousser du code non vérifié).
+
+## Complément (2026-12-19) : écran « Équipe de classe »
+Écran `/web/equipe-ecole` : équipe d'une classe avec les noms (annuaire du personnel), état « en poste », affectation avec sélecteur de personnel et annulation (gestion du référentiel). Voir `50_PREMIER_DEGRE_E50_8_LIVRAISON.md`.

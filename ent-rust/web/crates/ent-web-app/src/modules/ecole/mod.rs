@@ -4,8 +4,10 @@
 //! n'ajoute aucune règle métier.
 
 pub mod appel;
+pub mod equipe;
 pub mod modele;
 pub mod modele_appel;
+pub mod modele_equipe;
 pub mod modele_suivi;
 pub mod suivi;
 

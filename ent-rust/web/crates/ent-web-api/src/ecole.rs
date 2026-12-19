@@ -5,8 +5,8 @@ use uuid::Uuid;
 
 use crate::{
     ApiClient, ApiError, AppelEcoleApi, EcoleProfilApi, EntreeCahierJournalSaisieApi,
-    ExportOndeApi, LigneAppelEcoleSaisieApi, ListeCommuneApi, LivretPeriodeApi, Methode,
-    PageCahierJournalApi, PositionLivretApi,
+    ExportOndeApi, LigneAppelEcoleSaisieApi, ListeCommuneApi, LivretPeriodeApi,
+    MembreEquipeClasseApi, MembreEquipeSaisiApi, Methode, PageCahierJournalApi, PositionLivretApi,
 };
 
 impl ApiClient {
@@ -216,5 +216,39 @@ impl ApiClient {
             None,
         )
         .await
+    }
+
+    /// `GET /ecoles/classes/{classe}/equipe` : équipe de la classe (portée jugée par le serveur).
+    pub async fn equipe_classe_ecole(
+        &self,
+        classe: Uuid,
+    ) -> Result<Vec<MembreEquipeClasseApi>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/ecoles/classes/{classe}/equipe"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /ecoles/classes/{classe}/equipe` : affecte une personne (gestion du référentiel).
+    pub async fn affecter_equipe_ecole(
+        &self,
+        classe: Uuid,
+        membre: &MembreEquipeSaisiApi,
+    ) -> Result<MembreEquipeClasseApi, ApiError> {
+        let corps = serde_json::to_value(membre).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            &format!("/ecoles/classes/{classe}/equipe"),
+            Some(corps),
+        )
+        .await
+    }
+
+    /// `POST /ecoles/equipe/{id}/annuler` (204) : annule une affectation, avec trace.
+    pub async fn annuler_equipe_ecole(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(Methode::Post, &format!("/ecoles/equipe/{id}/annuler"), None)
+            .await
     }
 }

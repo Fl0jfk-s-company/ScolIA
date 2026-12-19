@@ -433,7 +433,7 @@ private struct LivretFicheEcole: View {
     }
 
     private func choixBinding(_ d: String) -> Binding<String> {
-        Binding(get: { choix[d] ?? "" }, set: { choix[d] = $0 })
+        Binding(get: { choix[d] ?? "" }, set: { choix[d] = $0.isEmpty ? nil : $0 })
     }
 
     /// Enregistre positions et appréciation, puis enchaîne `suite` (visa) ou recharge.
@@ -446,7 +446,7 @@ private struct LivretFicheEcole: View {
             defer { envoi = false; confirmerVisa = false }
             let ok: Bool? = await garde(modele, $erreur) {
                 if !positions.isEmpty {
-                    _ = try await modele.cles.executer("livret-positions:\(livret.eleveId):\(livret.periode):\(positions.map(\.maitrise).joined())") { (k: String) async throws -> LivretPeriode in
+                    _ = try await modele.cles.executer("livret-positions:\(livret.eleveId):\(livret.periode):\(positions.map { "\($0.domaine)=\($0.maitrise)" }.joined(separator: ","))") { (k: String) async throws -> LivretPeriode in
                         try await modele.client!.positionnerLivretEcole(annee: annee, eleve: livret.eleveId, periode: livret.periode, positions: positions, cle: k)
                     }
                 }
