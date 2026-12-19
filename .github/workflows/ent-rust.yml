@@ -190,7 +190,7 @@ jobs:
           shared-key: backend-gardes
       - name: Gardes statiques
         run: |
-          $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo test --locked -p ent-db-noyau --lib registre_donnees
+          $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo test --locked -p ent-db-noyau --lib -- registre_donnees migrate::
           $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo test --locked -p ent-db --test jour_utc_interdit --test garde_finances_ecritures
       - uses: ./.github/actions/arret-rapide
         if: failure()
