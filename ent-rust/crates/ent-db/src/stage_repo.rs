@@ -15,7 +15,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::outbox::Publier;
-use crate::service::{EntDbError, RefusMetier};
+use crate::erreurs::{EntDbError, RefusMetier};
 use crate::tenant_tx::TenantTx;
 
 pub struct PgStageRepo {
@@ -23,7 +23,7 @@ pub struct PgStageRepo {
 }
 
 /// Convertit un motif typé en refus métier lisible (422 saisie invalide, 409 conflit d'état).
-pub(crate) fn refus_stage(e: StageErreur) -> EntDbError {
+pub fn refus_stage(e: StageErreur) -> EntDbError {
     let nature = if e.est_conflit() {
         RefusMetier::Conflit
     } else {
@@ -37,7 +37,7 @@ fn map_sqlx(e: sqlx::Error) -> DomainError {
 }
 
 /// Violation de contrainte → motif typé quand la contrainte est connue ; sinon classement commun.
-pub(crate) fn ecriture(e: sqlx::Error) -> EntDbError {
+pub fn ecriture(e: sqlx::Error) -> EntDbError {
     if let sqlx::Error::Database(d) = &e {
         match d.constraint().unwrap_or_default() {
             "ent_entreprise_siret_uq" => return refus_stage(StageErreur::SiretDoublon),
