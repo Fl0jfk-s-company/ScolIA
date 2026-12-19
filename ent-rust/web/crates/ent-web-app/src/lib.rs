@@ -120,7 +120,6 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("suivi/aides") view=modules::suivi_protection::PageMesAides/>
                     <Route path=path!("suivi/veille") view=modules::suivi_protection::PageVeille/>
                     <Route path=path!("suivi/psy") view=modules::suivi_protection::PagePsychologue/>
-                    <Route path=path!("inclusion/parametres") view=modules::inclusion::PageParametresInclusion/>
                     <Route path=path!("suivi/communications") view=modules::suivi_protection::PageCommunications/>
                     <Route path=path!("rh/echeances") view=modules::paie_echeances::PageEcheances/>
                     <Route path=path!("rh/sante-securite") view=modules::paie_sante_securite::PageSanteSecurite/>
@@ -369,6 +368,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("direction/roles/nouveau") view=modules::roles::PageNouveauRole/>
                         <Route path=path!("direction/roles/groupes") view=modules::roles::PageResponsables/>
                         <Route path=path!("direction/roles/:id") view=modules::roles::PageRole/>
+                        <Route path=path!("inclusion/parametres") view=modules::inclusion::PageParametresInclusion/>
                     </ParentRoute>
                 </ParentRoute>
             </Routes>
