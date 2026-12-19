@@ -186,6 +186,13 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger_modules::charger_cpge(&ent, &jeu, etab, admin).await {
+                        Ok((e, t, c, n)) => println!("CPGE : {e} étudiant(s), {t} trinôme(s), {c} colle(s), {n} note(s)"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     match ent_demo::charger_modules::charger_cdi(&ent, &jeu, etab, admin).await {
                         Ok((n, x)) => println!("CDI : {n} notice(s), {x} exemplaire(s) créé(s)"),
                         Err(e) => {

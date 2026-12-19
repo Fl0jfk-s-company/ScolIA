@@ -893,6 +893,344 @@ pub async fn charger_conseils(
     Ok((n_m, n_c))
 }
 
+/// Palier CPGE : unité, convention universitaire, étudiants (fiches élèves sans classe, badge `CPGE00001`…), inscriptions
+/// parallèles, trinômes, colloscope publié et notes de colles. Les attestations CVEC (documents) ne sont pas chargées.
+/// Les étudiants déjà présents (badge) ne sont pas recréés ni leurs inscriptions ; trinômes, colloscope et notes ne
+/// sont posés que si l'unité n'a aucun trinôme : le palier est rejouable. Retourne `(étudiants créés, trinômes, colles, notes)`.
+pub async fn charger_cpge(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    admin: Uuid,
+) -> Result<(usize, usize, usize, usize), ErreurDemo> {
+    use ent_db::postbac_pba2::NouvelleUnite;
+    use ent_db::postbac_pba4::{DeclarationInscription, NouvelleColle, NouvelleConvention};
+    let (Some(unites), Some(convs), Some(etuds)) = (
+        jeu.tables.get("75_cpge_unite"),
+        jeu.tables.get("75b_cpge_conventions"),
+        jeu.tables.get("75d_cpge_etudiants"),
+    ) else {
+        return Ok((0, 0, 0, 0));
+    };
+    role_demo(
+        ent,
+        etab,
+        admin,
+        "Post-bac (démo)",
+        vec![Action::PostbacUnites, Action::PostbacCpge],
+    )
+    .await?;
+    let ctx = contexte(ent, jeu, etab).await?;
+    // Unité.
+    let code = unites.colonne("code")[0];
+    let existantes = ent
+        .unite_lister(etab, admin, "admin")
+        .await
+        .map_err(etape("unités"))?;
+    let unite = match existantes.iter().find(|u| u.code == code) {
+        Some(u) => u.id,
+        None => ent
+            .unite_creer(
+                etab,
+                admin,
+                "admin",
+                &NouvelleUnite {
+                    nature: unites.colonne("nature")[0].into(),
+                    code: code.into(),
+                    libelle: unites.colonne("libelle")[0].into(),
+                    formation_code: None,
+                    modele: None,
+                    cfa_partenaire_id: None,
+                    numero_declaration_activite: None,
+                    du: date(unites.colonne("debut")[0])?,
+                },
+            )
+            .await
+            .map_err(etape("unité CPGE"))?,
+    };
+    // Convention.
+    let conventions = ent
+        .cpge_conventions(etab, admin, "admin", unite)
+        .await
+        .map_err(etape("conventions"))?;
+    let convention = match conventions.first() {
+        Some(c) => c.id,
+        None => ent
+            .cpge_convention_enregistrer(
+                etab,
+                admin,
+                "admin",
+                &NouvelleConvention {
+                    unite_id: unite,
+                    universite_libelle: convs.colonne("universite_libelle")[0].into(),
+                    universite_uai: Some(convs.colonne("universite_uai")[0].to_string())
+                        .filter(|u| !u.is_empty()),
+                    du: date(convs.colonne("du")[0])?,
+                    au: None,
+                    objet_id: None,
+                },
+            )
+            .await
+            .map_err(etape("convention universitaire"))?,
+    };
+    // Étudiants (fiches élèves, badge CPGE00001…), puis inscriptions parallèles pour les nouveaux seulement.
+    let debut_annee = jeu
+        .colonne("02_annees_periodes", "debut")
+        .into_iter()
+        .min()
+        .map(date)
+        .transpose()?;
+    let insc = jeu.tables.get("75e_cpge_inscriptions_paralleles");
+    let (eid, nom, pre, sexe, nais) = (
+        etuds.colonne("eleve_id"),
+        etuds.colonne("nom"),
+        etuds.colonne("prenom"),
+        etuds.colonne("sexe"),
+        etuds.colonne("naissance"),
+    );
+    let mut reel: BTreeMap<&str, Uuid> = BTreeMap::new();
+    let mut nouveaux: BTreeSet<&str> = BTreeSet::new();
+    for i in 0..eid.len() {
+        let badge = format!("CPGE{:05}", i + 1);
+        let deja = ent
+            .search_eleves(etab, &badge, 5, domain_eleve::NiveauIdentite::Complet)
+            .await
+            .map_err(etape("recherche d'étudiant"))?;
+        if let Some(e) = deja
+            .iter()
+            .find(|e| e.numero_badge.as_deref() == Some(badge.as_str()))
+        {
+            reel.insert(eid[i], e.id);
+            continue;
+        }
+        let cmd = domain_eleve::CreateEleve {
+            etablissement_id: etab,
+            nom: nom[i].into(),
+            prenom: pre[i].into(),
+            ine: None,
+            sexe: Some(sexe[i].to_string()).filter(|x| !x.is_empty()),
+            date_naissance: Some(date(nais[i])?),
+            numero_badge: Some(badge),
+            redoublant: false,
+            classe: None,
+            regime: None,
+            mef: None,
+            site: None,
+            date_entree: debut_annee,
+            date_sortie: None,
+            motif_sortie: None,
+            actor_user_id: Some(admin.to_string()),
+        };
+        let e = ent
+            .create_eleve(cmd)
+            .await
+            .map_err(etape("étudiant de CPGE"))?;
+        reel.insert(eid[i], e.id);
+        nouveaux.insert(eid[i]);
+    }
+    if let Some(t) = insc {
+        let (el, ins, num) = (
+            t.colonne("eleve_id"),
+            t.colonne("inscrit_le"),
+            t.colonne("numero_etudiant"),
+        );
+        for i in 0..el.len() {
+            let (true, Some(&eleve)) = (nouveaux.contains(el[i]), reel.get(el[i])) else {
+                continue;
+            };
+            ent.cpge_inscription_declarer(
+                etab,
+                admin,
+                "admin",
+                &DeclarationInscription {
+                    eleve_id: eleve,
+                    annee_id: ctx.annee,
+                    convention_id: convention,
+                    inscrit_le: Some(ins[i])
+                        .filter(|d| !d.is_empty())
+                        .map(date)
+                        .transpose()?,
+                    numero_etudiant: Some(num[i].to_string()).filter(|n| !n.is_empty()),
+                    attestation_cvec_objet_id: None,
+                },
+            )
+            .await
+            .map_err(etape("inscription parallèle"))?;
+        }
+    }
+    // Trinômes, colloscope et notes : seulement si l'unité n'a encore aucun trinôme (premier passage ou reprise après échec).
+    let deja_trinomes = ent
+        .cpge_trinomes(
+            etab,
+            admin,
+            "admin",
+            unite,
+            ctx.annee,
+            chrono::Utc::now().date_naive(),
+        )
+        .await
+        .map_err(etape("trinômes existants"))?;
+    let Some(colles) = jeu
+        .tables
+        .get("75f_cpge_colles")
+        .filter(|_| deja_trinomes.is_empty())
+    else {
+        return Ok((nouveaux.len(), 0, 0, 0));
+    };
+    let (c_id, c_date, c_heure, c_mat, c_colleur, c_trinome) = (
+        colles.colonne("id"),
+        colles.colonne("date"),
+        colles.colonne("heure"),
+        colles.colonne("matiere"),
+        colles.colonne("colleur_id"),
+        colles.colonne("trinome"),
+    );
+    let mut trinomes: BTreeMap<String, Uuid> = BTreeMap::new();
+    for t in c_trinome.iter() {
+        if trinomes.contains_key(*t) {
+            continue;
+        }
+        let membres: Vec<Uuid> = t.split('|').filter_map(|m| reel.get(m).copied()).collect();
+        let id = ent
+            .cpge_trinome_creer(
+                etab,
+                admin,
+                "admin",
+                unite,
+                ctx.annee,
+                trinomes.len() as i16 + 1,
+                &membres,
+                debut_annee.unwrap_or_default(),
+            )
+            .await
+            .map_err(etape("trinôme"))?;
+        trinomes.insert(t.to_string(), id);
+    }
+    // Colleurs : compte du fichier 14 → utilisateur → agent.
+    let comptes = jeu
+        .tables
+        .get("14_comptes")
+        .ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let (cs, cm, cw) = (
+        comptes.colonne("sujet_id"),
+        comptes.colonne("courriel"),
+        comptes.colonne("mot_de_passe_demo"),
+    );
+    let mut agents: BTreeMap<&str, Uuid> = BTreeMap::new();
+    let jour_ref = chrono::Utc::now().date_naive();
+    for c in c_colleur.iter() {
+        if agents.contains_key(*c) {
+            continue;
+        }
+        let Some(j) = cs.iter().position(|s| s == c) else {
+            continue;
+        };
+        let u = ent
+            .login(cm[j], cw[j], etab)
+            .await
+            .map_err(etape("connexion du colleur"))?
+            .user_id;
+        if let Some(a) = ent
+            .agent_du_compte(etab, u, jour_ref)
+            .await
+            .map_err(etape("agent colleur"))?
+        {
+            agents.insert(c, a.agent_id);
+        }
+    }
+    let mut nouvelles = Vec::new();
+    let mut cle_vers_csv: BTreeMap<(Uuid, Uuid, chrono::DateTime<chrono::Utc>), usize> =
+        BTreeMap::new();
+    for i in 0..c_id.len() {
+        let (Some(&tri), Some(&mat), Some(&ag)) = (
+            trinomes.get(c_trinome[i]),
+            ctx.matieres.get(c_mat[i]),
+            agents.get(c_colleur[i]),
+        ) else {
+            continue;
+        };
+        let debut = local_vers_utc(&format!("{}T{}:00", c_date[i], c_heure[i]))?;
+        cle_vers_csv.insert((tri, mat, debut), i);
+        nouvelles.push(NouvelleColle {
+            trinome_id: tri,
+            matiere_id: mat,
+            colleur_agent_id: ag,
+            creneau_debut: debut,
+            duree_minutes: 60,
+            salle_id: None,
+        });
+    }
+    if nouvelles.is_empty() {
+        return Ok((nouveaux.len(), trinomes.len(), 0, 0));
+    }
+    let (du, au) = (
+        c_date.iter().min().copied().unwrap_or_default(),
+        c_date.iter().max().copied().unwrap_or_default(),
+    );
+    let colloscope = ent
+        .cpge_colloscope_proposer(
+            etab,
+            admin,
+            "admin",
+            unite,
+            ctx.annee,
+            (date(du)?, date(au)?),
+            "saisie",
+            &nouvelles,
+        )
+        .await
+        .map_err(etape("colloscope"))?;
+    ent.cpge_colloscope_publier(etab, admin, "admin", colloscope)
+        .await
+        .map_err(etape("publication du colloscope"))?;
+    // Notes : on retrouve chaque colle publiée par jour, trinôme, matière et horaire.
+    let notes = jeu.tables.get("75g_cpge_colles_notes");
+    let mut par_colle: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    if let Some(t) = notes {
+        for (k, c) in t.colonne("colle_id").into_iter().enumerate() {
+            par_colle.entry(c).or_default().push(k);
+        }
+    }
+    let (mut n_colles, mut n_notes) = (0, 0);
+    let jours: BTreeSet<&str> = c_date.iter().copied().collect();
+    for j in jours {
+        for v in ent
+            .cpge_colles_du_jour(etab, admin, "admin", date(j)?)
+            .await
+            .map_err(etape("colles du jour"))?
+        {
+            let Some(&i) = cle_vers_csv.get(&(v.trinome_id, v.matiere_id, v.creneau_debut)) else {
+                continue;
+            };
+            n_colles += 1;
+            let (Some(t), Some(lignes)) = (notes, par_colle.get(c_id[i])) else {
+                continue;
+            };
+            let (et, no, st) = (
+                t.colonne("etudiant_id"),
+                t.colonne("note"),
+                t.colonne("statut"),
+            );
+            for &k in lignes {
+                let Some(&eleve) = reel.get(et[k]) else {
+                    continue;
+                };
+                let absent = st[k] == "absent";
+                let note = if absent {
+                    None
+                } else {
+                    no[k].parse::<f64>().ok()
+                };
+                ent.cpge_colle_noter(etab, admin, "admin", v.id, eleve, note, absent, None)
+                    .await
+                    .map_err(etape("note de colle"))?;
+                n_notes += 1;
+            }
+        }
+    }
+    Ok((nouveaux.len(), trinomes.len(), n_colles, n_notes))
+}
+
 /// Contrôles hors ligne des fichiers des modules récents : clés étrangères vers le socle et règles propres à chaque
 /// module (même esprit que `controler`). Un fichier absent n'est pas une anomalie.
 pub fn controler_modules(jeu: &Jeu) -> Vec<String> {

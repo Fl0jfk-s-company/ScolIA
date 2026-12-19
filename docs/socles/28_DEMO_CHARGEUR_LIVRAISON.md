@@ -74,3 +74,9 @@ Dans le chargeur (`crates/ent-demo/src/charger_modules.rs`) :
 - `charger_conseils` : rôle « Conseils de classe (démo) », 5 types de mention, 52 conseils (T1 et T2) avec président et secrétaire. Un conseil refusé par les règles de dates est signalé sur la sortie d'erreur et ignoré.
 - **Vérifié** : `seed_demo --charger` du jeu complet sur un PostgreSQL 16 local (base vide) : 43 dossiers de bourse, 7 sessions, 17 épreuves, 172 inscriptions, 52 conseils, 20 notices et 120 exemplaires ; second passage : rien de nouveau. Test d'intégration `tests/charger_modules_db.rs` (jeu mini, rejeu) pour la CI.
 - **Pas chargés** : CPGE et BTS (étudiants hors fiches élèves, trinômes et colloscope : services post-bac à brancher), IA (journal), notes de frais, régies, premier degré (tables absentes de `ENT` ; premier degré une fois la PR 667 versée).
+
+## Palier 15 : CPGE (2026-12-19)
+
+`charger_cpge` : rôle « Post-bac (démo) », unité CPGE, convention universitaire, 64 étudiants (fiches élèves sans classe, badge `CPGE00001`…), inscriptions parallèles (numéro étudiant ; les attestations CVEC, qui sont des documents, ne sont pas chargées), 22 trinômes, colloscope publié (198 colles, colleurs retrouvés par leur compte) et 576 notes de colles. Vérifié sur PostgreSQL 16 local, jeu complet, second passage sans rien recréer. Le générateur veille à ce qu'un trinôme compte 2 ou 3 étudiants (un trinôme d'un seul étudiant est refusé par le service).
+
+Restent : BTS (après la PR 631) et premier degré (après la PR 667).
