@@ -235,6 +235,16 @@ impl DroitsMoteur {
         self.a("sante.saisir")
     }
 
+    /// Internat : ouvrir un appel, pointer, clôturer, agir sur un cas.
+    pub fn peut_pointer_internat(&self) -> bool {
+        self.a("internat.appel")
+    }
+
+    /// Internat : valider un appel clos.
+    pub fn peut_valider_internat(&self) -> bool {
+        self.a("internat.appel.valider")
+    }
+
     /// Ouvrir et suivre les dispositifs d'accompagnement (PAP, PPS…), définir les aménagements.
     pub fn peut_gerer_accompagnement(&self) -> bool {
         self.a("accompagnement.gerer")
