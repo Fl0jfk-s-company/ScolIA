@@ -38,7 +38,7 @@
 .eva3-histo, .eva3-apercu { border-collapse: collapse; width: 100%; font-size: var(--taille-s); }
 .eva3-histo th, .eva3-histo td, .eva3-apercu th, .eva3-apercu td { padding: 4px 8px; border-bottom: 1px solid var(--c-ligne); text-align: left; vertical-align: top; }
 .eva3-apercu ul { margin: 0; padding-left: 16px; }
-.eva3-form { display: flex; flex-direction: column; gap: 10px; min-width: min(560px, 80vw); }
+.eva3-form { display: flex; flex-direction: column; gap: 10px; min-width: 0; width: 100%; } /* le dialogue fait 520 px : un min-width de 560 px faisait déborder les champs (répétition 2026-12-19) */
 .eva3-fieldset { border: 1px solid var(--c-ligne-forte); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
 .eva3-visees { max-height: 200px; overflow-y: auto; }
 .eva3-calcul { margin: 8px 0; padding-left: 18px; }

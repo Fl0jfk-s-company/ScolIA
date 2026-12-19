@@ -55,3 +55,7 @@ Groupes de spécialités (08b, 13), grille horaire, emploi du temps publié (06)
 ## Palier 12 : rôle paie et RH
 
 `charger_roles_paie` : rôle « Paie et RH (démo) » (16 droits RH et paie, aucun profil ne les a par défaut, D-017) attribué à la gestionnaire RH et paie, à la cheffe d'établissement et à l'admin. Rejouable. Pas de rôle RGPD dédié : la déléguée à la protection des données a déjà son rôle « DPO (démo) » (palier 8a). Les données de paie (fichiers 50 à 52) et la vie scolaire (notes, absences, discipline, messagerie, facturation) restent à charger.
+
+## Palier 13 : périodes de notes
+
+`charger_periodes_notes` : les trois trimestres du fichier 02 deviennent des périodes de notes (service `creer_note_periode`, rapatriées dans le référentiel par trigger). Sans elles, l'écran « Évaluations » d'un professeur répond « Aucune période de notes » et aucune évaluation ne peut être créée (répétition profs/familles/élèves du 2026-12-19). Rejouable (un code déjà présent n'est pas recréé). Toujours pas chargés : évaluations, notes, appréciations, absences, retards, cahier de textes, messages, annonces, rendez-vous, factures (voir le bilan de la répétition).
