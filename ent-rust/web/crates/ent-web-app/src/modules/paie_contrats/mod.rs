@@ -18,9 +18,10 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use modele::{
-    analyser_date, analyser_euros, corps_preparation, euros, libelle_etat, libelle_type,
+    analyser_date, analyser_euros, contrat_vivant, controler_enrolement, controler_fin,
+    corps_avenant, corps_preparation, euros, libelle_etat, libelle_objet, libelle_type,
     peut_signer, phrase_date, phrase_duree, phrase_periode, phrase_quotite, ton_etat,
-    SaisieContrat, MOTIFS_CDD, TYPES_CONTRAT,
+    SaisieAvenant, SaisieContrat, MOTIFS_CDD, MOTIFS_FIN, OBJETS_AVENANT, TYPES_CONTRAT,
 };
 
 #[component]
@@ -47,6 +48,9 @@ pub fn PageSalaries() -> impl IntoView {
 enum Geste {
     Signer(Uuid),
     Remuneration(Uuid),
+    Avenant(Uuid),
+    SignerAvenant(Uuid),
+    Fin(Uuid),
 }
 
 #[component]
@@ -58,9 +62,18 @@ fn Salaries() -> impl IntoView {
         async move { session::client().rh_salaries().await }
     });
     let employeurs = LocalResource::new(|| async { session::client().rh_employeurs().await });
+    // Les noms viennent de l'annuaire du personnel ; sans ce droit, le matricule seul est affiché.
+    let annuaire = LocalResource::new(|| async {
+        session::client()
+            .annuaire_personnel("", "actif,prevu,suspendu,parti")
+            .await
+    });
     let choisi = RwSignal::new(None::<SalarieDto>);
     view! {
         <RetourEcriture ecriture=ecriture/>
+        {move || use_droits_moteur().get().peut_gerer_dossiers_rh().then(|| view! {
+            <Enrolement salaries=salaries employeurs=employeurs annuaire=annuaire ecriture=ecriture/>
+        })}
         <section class="rhe-section" aria-labelledby="sal-titre">
             <h2 id="sal-titre" class="vs-section-titre">"Salariés"</h2>
             {move || match salaries.get() {
@@ -68,6 +81,10 @@ fn Salaries() -> impl IntoView {
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| salaries.refetch())/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun salarié" message="Aucun agent n'est encore enrôlé comme salarié d'un employeur."/> }.into_any(),
                 Some(Ok(l)) => {
+                    let agents: Vec<(Uuid, String)> = match annuaire.get() {
+                        Some(Ok(a)) => a.into_iter().map(|a| (a.agent_id, a.nom_affiche)).collect(),
+                        _ => Vec::new(),
+                    };
                     let noms: Vec<(Uuid, String)> = match employeurs.get() {
                         Some(Ok(e)) => e.into_iter().map(|e| (e.id, e.raison_sociale)).collect(),
                         _ => Vec::new(),
@@ -77,6 +94,7 @@ fn Salaries() -> impl IntoView {
                             {l.into_iter().map(|s| {
                                 let employeur = noms.iter().find(|(id, _)| *id == s.employeur_id).map(|(_, n)| n.clone()).unwrap_or_else(|| "Employeur".to_string());
                                 let pour_choix = s.clone();
+                                let nom = agents.iter().find(|(id, _)| *id == s.agent_id).map(|(_, n)| n.clone());
                                 let iban = match (&s.iban_masque, s.iban_en_attente) {
                                     (_, true) => "IBAN en attente de validation".to_string(),
                                     (Some(i), false) => format!("IBAN {i}"),
@@ -84,7 +102,7 @@ fn Salaries() -> impl IntoView {
                                 };
                                 view! {
                                     <li class="rhe-ligne">
-                                        <strong>{format!("Salarié {}", s.matricule)}</strong>
+                                        <strong>{match nom { Some(n) => format!("{n} (matricule {})", s.matricule), None => format!("Salarié {}", s.matricule) }}</strong>
                                         <span>{employeur}</span>
                                         <span class="texte-attenue">{format!("NIR {}", s.nir_masque)}</span>
                                         <span class="texte-attenue">{iban}</span>
@@ -127,6 +145,9 @@ fn Contrats(salarie: SalarieDto, version: RwSignal<u32>, ecriture: Ecriture) -> 
             {move || geste.get().map(|g| match g {
                 Geste::Signer(id) => view! { <Signature contrat=id geste=geste ecriture=ecriture/> }.into_any(),
                 Geste::Remuneration(id) => view! { <Remuneration contrat=id geste=geste version=version ecriture=ecriture/> }.into_any(),
+                Geste::Avenant(id) => view! { <Avenant contrat=id geste=geste ecriture=ecriture/> }.into_any(),
+                Geste::SignerAvenant(id) => view! { <SignatureAvenant avenant=id geste=geste ecriture=ecriture/> }.into_any(),
+                Geste::Fin(id) => view! { <Fin contrat=id geste=geste ecriture=ecriture/> }.into_any(),
             })}
         </section>
     }
@@ -141,6 +162,11 @@ fn ligne_contrat(
     let m = moteur.get_untracked();
     let signer = peut_signer(&c, m.peut_signer_contrats());
     let remu = m.peut_lire_remunerations() || m.peut_fixer_remunerations();
+    let vivant = contrat_vivant(&c);
+    let avenant = vivant && m.peut_preparer_contrats();
+    let terminer = vivant && m.peut_gerer_dossiers_rh();
+    let signer_avenants = m.peut_signer_contrats();
+    let avenants = c.avenants.clone();
     let duree = c.duree_hebdo_minutes.map(phrase_duree);
     let signatures = match (c.signe_salarie_le, c.signe_employeur_le) {
         (Some(s), Some(e)) => Some(format!(
@@ -172,6 +198,37 @@ fn ligne_contrat(
             })}
             {remu.then(|| view! {
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| geste.set(Some(Geste::Remuneration(id))))>"Rémunération"</Bouton>
+            })}
+            {avenant.then(|| view! {
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| geste.set(Some(Geste::Avenant(id))))>"Préparer un avenant"</Bouton>
+            })}
+            {terminer.then(|| view! {
+                <Bouton variante=Variante::Discret on_click=Callback::new(move |_| geste.set(Some(Geste::Fin(id))))>"Mettre fin au contrat"</Bouton>
+            })}
+            {(!avenants.is_empty()).then(|| view! {
+                <ul class="rhe-liste">
+                    {avenants.into_iter().map(|a| {
+                        let aid = a.id;
+                        let etat = match a.signe_le {
+                            Some(d) => format!("signé le {}", phrase_date(d)),
+                            None => "à signer".to_string(),
+                        };
+                        let detail = match (a.nouvelle_quotite_bps, a.nouveau_terme) {
+                            (Some(q), _) => format!(" — nouvelle quotité {}", phrase_quotite(q)),
+                            (_, Some(t)) => format!(" — nouveau terme {}", phrase_date(t)),
+                            _ => String::new(),
+                        };
+                        let signable = signer_avenants && a.signe_le.is_none();
+                        view! {
+                            <li class="rhe-ligne">
+                                <span>{format!("Avenant {} au {}, {etat}{detail}", libelle_objet(&a.objet).to_lowercase(), phrase_date(a.effet_le))}</span>
+                                {signable.then(|| view! {
+                                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| geste.set(Some(Geste::SignerAvenant(aid))))>"Attester la signature de l'avenant"</Bouton>
+                                })}
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
             })}
         </li>
     }
@@ -318,6 +375,168 @@ fn Remuneration(
                 </div>
             })}
             <div class="rhe-actions">
+                <Bouton variante=Variante::Discret on_click=Callback::new(move |_| geste.set(None))>"Retour"</Bouton>
+            </div>
+        </section>
+    }
+}
+
+#[component]
+fn Enrolement(
+    salaries: LocalResource<Result<Vec<SalarieDto>, ApiError>>,
+    employeurs: LocalResource<Result<Vec<ent_types::paie_rh::EmployeurDto>, ApiError>>,
+    annuaire: LocalResource<Result<Vec<ent_types::personnels::AgentResumeDto>, ApiError>>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let agent = RwSignal::new(String::new());
+    let employeur = RwSignal::new(String::new());
+    let matricule = RwSignal::new(String::new());
+    let nir = RwSignal::new(String::new());
+    let enroler = Callback::new(move |_| {
+        let (a, e, m, n) = (
+            agent.get_untracked(),
+            employeur.get_untracked(),
+            matricule.get_untracked(),
+            nir.get_untracked(),
+        );
+        ecriture.lancer(async move {
+            let (a, e, m, n) = controler_enrolement(&a, &e, &m, &n).map_err(ApiError::Invalide)?;
+            session::client().rh_enroler_salarie(a, e, &m, &n).await?;
+            nir.set(String::new());
+            matricule.set(String::new());
+            Ok("Salarié enrôlé : le numéro de sécurité sociale est scellé, seul un masque s'affiche.".to_string())
+        });
+    });
+    view! {
+        <section class="rhe-preuve" aria-label="Enrôler un salarié">
+            <strong>"Enrôler un salarié"</strong>
+            {move || {
+                let deja: Vec<Uuid> = match salaries.get() {
+                    Some(Ok(l)) => l.iter().map(|s| s.agent_id).collect(),
+                    _ => Vec::new(),
+                };
+                let mut agents = vec![(String::new(), "Choisir…".to_string())];
+                if let Some(Ok(a)) = annuaire.get() {
+                    agents.extend(a.into_iter().filter(|a| !deja.contains(&a.agent_id)).map(|a| (a.agent_id.to_string(), a.nom_affiche)));
+                }
+                let mut emps = vec![(String::new(), "Choisir…".to_string())];
+                if let Some(Ok(e)) = employeurs.get() {
+                    emps.extend(e.into_iter().map(|e| (e.id.to_string(), e.raison_sociale)));
+                }
+                view! {
+                    <Selection id="enr-agent" libelle="Agent du personnel" valeur=agent options=agents requis=true/>
+                    <Selection id="enr-employeur" libelle="Employeur" valeur=employeur options=emps requis=true/>
+                }
+            }}
+            <ChampTexte id="enr-matricule" libelle="Matricule" valeur=matricule requis=true/>
+            <ChampTexte id="enr-nir" libelle="Numéro de sécurité sociale (15 caractères, jamais réaffiché)" valeur=nir genre="password" autocomplete="off" requis=true/>
+            <div class="rhe-actions">
+                <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=enroler>"Enrôler"</Bouton>
+            </div>
+        </section>
+    }
+}
+
+#[component]
+fn Avenant(contrat: Uuid, geste: RwSignal<Option<Geste>>, ecriture: Ecriture) -> impl IntoView {
+    let effet = RwSignal::new(String::new());
+    let objet = RwSignal::new("quotite".to_string());
+    let quotite = RwSignal::new(String::new());
+    let terme = RwSignal::new(String::new());
+    let objets: Vec<(String, String)> = OBJETS_AVENANT
+        .iter()
+        .map(|(c, l)| (c.to_string(), l.to_string()))
+        .collect();
+    let preparer = Callback::new(move |_| {
+        let saisie = SaisieAvenant {
+            effet_le: effet.get_untracked(),
+            objet: objet.get_untracked(),
+            quotite: quotite.get_untracked(),
+            nouveau_terme: terme.get_untracked(),
+        };
+        ecriture.lancer(async move {
+            let corps = corps_avenant(&saisie).map_err(ApiError::Invalide)?;
+            session::client().rh_preparer_avenant(contrat, corps).await?;
+            geste.set(None);
+            Ok("Avenant préparé : il reste à le faire signer, puis la direction atteste la signature.".to_string())
+        });
+    });
+    view! {
+        <section class="rhe-preuve" aria-label="Préparer un avenant">
+            <strong>"Préparer un avenant"</strong>
+            <Selection id="av-objet" libelle="Objet" valeur=objet options=objets requis=true/>
+            <ChampTexte id="av-effet" libelle="Date d'effet" valeur=effet genre="date" requis=true/>
+            {move || (objet.get() == "quotite").then(|| view! {
+                <ChampTexte id="av-quotite" libelle="Nouvelle quotité (en %)" valeur=quotite requis=true/>
+            })}
+            {move || (objet.get() == "duree").then(|| view! {
+                <ChampTexte id="av-terme" libelle="Nouveau terme" valeur=terme genre="date" requis=true/>
+            })}
+            <div class="rhe-actions">
+                <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=preparer>"Préparer l'avenant"</Bouton>
+                <Bouton variante=Variante::Discret on_click=Callback::new(move |_| geste.set(None))>"Retour"</Bouton>
+            </div>
+        </section>
+    }
+}
+
+#[component]
+fn SignatureAvenant(
+    avenant: Uuid,
+    geste: RwSignal<Option<Geste>>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let date = RwSignal::new(String::new());
+    let attester = Callback::new(move |_| {
+        let d = date.get_untracked();
+        ecriture.lancer(async move {
+            let d = analyser_date(&d, "Date de signature").map_err(ApiError::Invalide)?;
+            session::client().rh_signer_avenant(avenant, d).await?;
+            geste.set(None);
+            Ok("Signature de l'avenant attestée.".to_string())
+        });
+    });
+    view! {
+        <section class="rhe-preuve" aria-label="Attester la signature de l'avenant">
+            <strong>"Attester la signature de l'avenant"</strong>
+            <ChampTexte id="sav-date" libelle="Signé le" valeur=date genre="date" requis=true/>
+            <div class="rhe-actions">
+                <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=attester>"Attester"</Bouton>
+                <Bouton variante=Variante::Discret on_click=Callback::new(move |_| geste.set(None))>"Retour"</Bouton>
+            </div>
+        </section>
+    }
+}
+
+#[component]
+fn Fin(contrat: Uuid, geste: RwSignal<Option<Geste>>, ecriture: Ecriture) -> impl IntoView {
+    let date = RwSignal::new(String::new());
+    let motif = RwSignal::new(String::new());
+    let mut motifs = vec![(String::new(), "Choisir…".to_string())];
+    motifs.extend(
+        MOTIFS_FIN
+            .iter()
+            .map(|(c, l)| (c.to_string(), l.to_string())),
+    );
+    let terminer = Callback::new(move |_| {
+        let (d, m) = (date.get_untracked(), motif.get_untracked());
+        ecriture.lancer(async move {
+            let fin = controler_fin(&d, &m).map_err(ApiError::Invalide)?;
+            session::client()
+                .rh_terminer_contrat(contrat, fin, &m)
+                .await?;
+            geste.set(None);
+            Ok("Fin de contrat enregistrée.".to_string())
+        });
+    });
+    view! {
+        <section class="rhe-preuve" aria-label="Mettre fin au contrat">
+            <strong>"Mettre fin au contrat"</strong>
+            <p>"La date et le motif alimentent les échéances, le solde de tout compte et la DSN. Vérifiez-les avant de confirmer."</p>
+            <ChampTexte id="fin-date" libelle="Date de fin" valeur=date genre="date" requis=true/>
+            <Selection id="fin-motif" libelle="Motif" valeur=motif options=motifs requis=true/>
+            <div class="rhe-actions">
+                <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=terminer>"Confirmer la fin du contrat"</Bouton>
                 <Bouton variante=Variante::Discret on_click=Callback::new(move |_| geste.set(None))>"Retour"</Bouton>
             </div>
         </section>

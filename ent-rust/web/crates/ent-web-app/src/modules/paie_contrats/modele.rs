@@ -232,6 +232,104 @@ pub fn corps_preparation(s: &SaisieContrat) -> Result<Value, String> {
     }))
 }
 
+/// Objets d'avenant (liste fermée du serveur).
+pub const OBJETS_AVENANT: [(&str, &str); 6] = [
+    ("quotite", "Quotité"),
+    ("poste", "Poste"),
+    ("classification", "Classification"),
+    ("remuneration", "Rémunération"),
+    ("duree", "Durée (nouveau terme)"),
+    ("autre", "Autre"),
+];
+
+/// Motifs de fin de contrat (liste fermée du serveur).
+pub const MOTIFS_FIN: [(&str, &str); 8] = [
+    ("echeance_terme", "Arrivée du terme (CDD)"),
+    ("demission", "Démission"),
+    ("licenciement", "Licenciement"),
+    ("rupture_conventionnelle", "Rupture conventionnelle"),
+    ("rupture_periode_essai", "Rupture en période d'essai"),
+    ("rupture_anticipee_cdd", "Rupture anticipée de CDD"),
+    ("depart_retraite", "Départ à la retraite"),
+    ("autre", "Autre"),
+];
+
+pub fn libelle_objet(code: &str) -> &'static str {
+    OBJETS_AVENANT
+        .iter()
+        .find(|(c, _)| *c == code)
+        .map_or("Avenant", |(_, l)| l)
+}
+
+/// Un avenant se prépare, et un contrat se termine, tant que le contrat est signé ou en cours.
+pub fn contrat_vivant(c: &ContratDto) -> bool {
+    matches!(c.etat.as_str(), "signe" | "en_cours")
+}
+
+/// Corps de `POST /rh/salaries` : la forme seulement (NIR de 15 caractères ; le serveur contrôle la clé).
+pub fn controler_enrolement(
+    agent: &str,
+    employeur: &str,
+    matricule: &str,
+    nir: &str,
+) -> Result<(uuid::Uuid, uuid::Uuid, String, String), String> {
+    let agent = agent
+        .parse()
+        .map_err(|_| "Choisissez l'agent.".to_string())?;
+    let employeur = employeur
+        .parse()
+        .map_err(|_| "Choisissez l'employeur.".to_string())?;
+    let matricule = matricule.trim();
+    if matricule.is_empty() || matricule.chars().count() > 40 {
+        return Err("Le matricule est obligatoire (40 caractères au plus).".to_string());
+    }
+    let nir: String = nir.chars().filter(|c| !c.is_whitespace()).collect();
+    if nir.chars().count() != 15 || !nir.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err("Le numéro de sécurité sociale compte 15 caractères.".to_string());
+    }
+    Ok((agent, employeur, matricule.to_string(), nir))
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct SaisieAvenant {
+    pub effet_le: String,
+    pub objet: String,
+    pub quotite: String,
+    pub nouveau_terme: String,
+}
+
+/// Corps de `POST /rh/contrats/{id}/avenants` : la quotité n'accompagne qu'un avenant de quotité, le terme qu'un avenant de durée.
+pub fn corps_avenant(s: &SaisieAvenant) -> Result<Value, String> {
+    if !OBJETS_AVENANT.iter().any(|(c, _)| *c == s.objet) {
+        return Err("Choisissez l'objet de l'avenant.".to_string());
+    }
+    let effet = analyser_date(&s.effet_le, "Date d'effet")?;
+    let quotite = if s.objet == "quotite" {
+        Some(analyser_quotite(&s.quotite)?)
+    } else {
+        None
+    };
+    let terme = if s.objet == "duree" {
+        Some(analyser_date(&s.nouveau_terme, "Nouveau terme")?)
+    } else {
+        None
+    };
+    Ok(json!({
+        "effet_le": effet,
+        "objet": s.objet,
+        "nouvelle_quotite_bps": quotite,
+        "nouveau_terme": terme,
+    }))
+}
+
+/// Fin de contrat : date et motif de la liste fermée.
+pub fn controler_fin(fin_le: &str, motif: &str) -> Result<NaiveDate, String> {
+    if !MOTIFS_FIN.iter().any(|(c, _)| *c == motif) {
+        return Err("Choisissez le motif de fin de contrat.".to_string());
+    }
+    analyser_date(fin_le, "Date de fin")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -353,5 +451,58 @@ mod tests {
         assert!(!peut_signer(&c, false));
         c.etat = "signe".into();
         assert!(!peut_signer(&c, true));
+    }
+
+    #[test]
+    fn enrolement() {
+        let a = "00000000-0000-0000-0000-000000000001";
+        assert!(controler_enrolement(a, a, "M1", "1 85 05 78 006 084 36").is_ok());
+        assert!(controler_enrolement("", a, "M1", "185057800608436").is_err());
+        assert!(controler_enrolement(a, "x", "M1", "185057800608436").is_err());
+        assert!(controler_enrolement(a, a, " ", "185057800608436").is_err());
+        assert!(controler_enrolement(a, a, "M1", "1234").is_err());
+        assert!(controler_enrolement(a, a, "M1", "18505780060843é").is_err());
+    }
+
+    #[test]
+    fn avenants() {
+        let mut s = SaisieAvenant {
+            effet_le: "2027-01-01".into(),
+            objet: "quotite".into(),
+            quotite: "60".into(),
+            ..Default::default()
+        };
+        let v = corps_avenant(&s).unwrap();
+        assert_eq!(v["nouvelle_quotite_bps"], 6000);
+        assert_eq!(v["nouveau_terme"], Value::Null);
+        s.quotite = String::new();
+        assert!(corps_avenant(&s).is_err());
+        s.objet = "duree".into();
+        assert!(corps_avenant(&s).unwrap_err().contains("terme"));
+        s.nouveau_terme = "2027-12-31".into();
+        let v = corps_avenant(&s).unwrap();
+        assert_eq!(v["nouveau_terme"], "2027-12-31");
+        assert_eq!(v["nouvelle_quotite_bps"], Value::Null);
+        s.objet = "poste".into();
+        let v = corps_avenant(&s).unwrap();
+        assert_eq!(
+            v["nouveau_terme"],
+            Value::Null,
+            "le terme n'accompagne qu'un avenant de durée"
+        );
+        s.objet = "zzz".into();
+        assert!(corps_avenant(&s).is_err());
+        s.objet = "poste".into();
+        s.effet_le = String::new();
+        assert!(corps_avenant(&s).is_err());
+        assert_eq!(libelle_objet("quotite"), "Quotité");
+        assert_eq!(libelle_objet("x"), "Avenant");
+    }
+
+    #[test]
+    fn fin_de_contrat() {
+        assert!(controler_fin("2027-06-30", "demission").is_ok());
+        assert!(controler_fin("2027-06-30", "faute").is_err());
+        assert!(controler_fin("", "demission").is_err());
     }
 }
