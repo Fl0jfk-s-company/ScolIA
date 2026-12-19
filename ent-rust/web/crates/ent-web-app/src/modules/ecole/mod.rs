@@ -3,7 +3,9 @@
 //! Données : `GET /ecoles` d'`ent-api` ; droits décidés par le serveur (un refus 403 reste un refus). L'écran
 //! n'ajoute aucune règle métier.
 
+pub mod appel;
 pub mod modele;
+pub mod modele_appel;
 
 use ent_web_api::EcoleProfilApi;
 use ent_web_ui::{Badge, EnTetePage, EtatVide, Squelette, TonEtat};

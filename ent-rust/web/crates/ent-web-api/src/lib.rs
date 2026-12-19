@@ -278,7 +278,11 @@ pub use ent_types::dossier::{
     ProtectionADeclarerDto, ProtectionFicheDto, ReponseLienBody, ResponsableDto, ResumeSectionsDto,
     SectionsDto,
 };
-pub use ent_types::ecole::{EcoleProfilDto as EcoleProfilApi, JoursEcoleDto as JoursEcoleApi};
+pub use ent_types::ecole::{
+    AppelEcoleDto as AppelEcoleApi, EcoleProfilDto as EcoleProfilApi,
+    JoursEcoleDto as JoursEcoleApi, LigneAppelEcoleDto as LigneAppelEcoleApi,
+    LigneAppelEcoleSaisieDto as LigneAppelEcoleSaisieApi,
+};
 pub use ent_types::edt::EdtCreneauDto as Creneau;
 /// Types des finances (S2-9), partagés avec `ent-api`.
 pub use ent_types::finances as types_finances;

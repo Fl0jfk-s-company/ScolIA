@@ -30,6 +30,7 @@ pub const CAMPAGNE_PAIE: &str = "/web/paie/campagne";
 pub const CALCULS_PAIE: &str = "/web/paie/calculs";
 /// Recette parallèle de la paie (socle 49, RH22) : `paie.bulletins.lire` ou `paie.calculer`.
 pub const ECOLES: &str = "/web/ecoles";
+pub const APPEL_ECOLE: &str = "/web/appel-ecole";
 pub const RECETTE_PAIE: &str = "/web/paie/recette";
 pub const CONGES_ARRETS_PAIE: &str = "/web/paie/conges-arrets";
 /// Variables de paie du mois (socle 49, RH4) : `paie.variables.gerer` ou `paie.arreter`.
@@ -355,6 +356,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.mes_classes {
         v.push(entree("Mes classes", MES_CLASSES, NomIcone::Ecole));
+        v.push(entree("Appel de l'école", APPEL_ECOLE, NomIcone::Ecole));
     }
     if droits.voir_classes {
         v.push(entree("Classes", CLASSES, NomIcone::Ecole));
@@ -895,6 +897,7 @@ mod tests {
                 CONTINUITE,
                 PROGRESSIONS,
                 MES_CLASSES,
+                APPEL_ECOLE,
                 DELEGATIONS,
                 ANNUAIRE_PERSONNEL,
                 MISSIONS_PERSONNEL,

@@ -1,6 +1,7 @@
 //! Socle 50 (premier degré) : contrat des routes `/ecoles/*`. Types partagés par `ent-api` et le frontend ;
 //! aucune logique métier.
 
+use chrono::{NaiveDate, NaiveTime};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -29,4 +30,37 @@ pub struct EcoleProfilDto {
     pub seuil_signalement: i16,
     /// `civil` ou `glissant`.
     pub mois_signalement: String,
+}
+
+/// Une ligne de l'appel d'une demi-journée (`GET /ecoles/appels/{id}`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneAppelEcoleDto {
+    pub eleve_id: Uuid,
+    /// `present`, `absent` ou `retard`.
+    pub statut: String,
+    pub heure_arrivee: Option<NaiveTime>,
+    /// Motif codé (`inconnu` par défaut).
+    pub motif: String,
+}
+
+/// Appel d'une classe pour une demi-journée : lignes saisies et élèves attendus.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppelEcoleDto {
+    pub id: Uuid,
+    pub classe_id: Uuid,
+    pub jour: NaiveDate,
+    /// `matin` ou `apres_midi`.
+    pub demi_journee: String,
+    pub cloture: bool,
+    pub lignes: Vec<LigneAppelEcoleDto>,
+    pub attendus: Vec<Uuid>,
+}
+
+/// Ligne envoyée à `POST /ecoles/appels/{id}/lignes`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneAppelEcoleSaisieDto {
+    pub eleve_id: Uuid,
+    pub statut: String,
+    pub heure_arrivee: Option<NaiveTime>,
+    pub motif: Option<String>,
 }
