@@ -1,5 +1,7 @@
 # Registre des numéros de migration
 
+> **Gelé depuis le 2026-12-18** : les nouvelles notes de lot vont dans `docs/socles/migrations/<première migration>.md` (voir le README de ce répertoire) ; le tableau `MIGRATIONS` et `MIGRATION_TAG` sont générés par `ent-db-noyau/build.rs`. Ne plus ajouter de section ici.
+
 Chaque session qui écrit des migrations reçoit une plage réservée ici, pour éviter les collisions entre branches (cf. `03_INSCRIPTIONS.md` §2.2 point 22). `MIGRATION_TAG` vaut toujours la plus haute migration présente (255 après le lot 7, car 250–259 sont plus hautes que les plages 170–219 ; la liste de `migrate.rs` reste en ordre croissant).
 
 | Plage | Attribution | Branche | État (2026-11-06) |
@@ -36,10 +38,6 @@ Chaque session qui écrit des migrations reçoit une plage réservée ici, pour 
 | 370–374 | D-022 : portée du professeur au groupe (370 : `ent_edt_creneau.groupe_id`) | `ent-d022-portee-groupes` | 370 écrite ; `MIGRATION_TAG` = `370_edt_creneau_groupe` ; 371–374 libres |
 
 Les plages proposées dans `02_ELEVE.md` (140–149, 160–169) et `03_INSCRIPTIONS.md` (200–219) sont remplacées par ce registre.
-
-## Mise à jour du 2026-12-13 (socle 18, lot FO8)
-
-- **2371** `acc_campagne_renouvellement` : table `ent_acc_campagne` (une campagne de renouvellement de rentrée par établissement et par année, close une seule fois). Prise dans la réserve 2371–2377 du socle 18 ; ajoutée **en fin de tableau** de `migrate.rs` (règle 38), sous 6429 : `MIGRATION_TAG` inchangé.
 
 ## Mise à jour du 2026-11-07 (contradicteur du pilotage)
 | Plage | Attribution | Branche | État |
@@ -385,10 +383,6 @@ Plage imposée **2567 à 2577**, **revérifiée libre sur toutes les branches di
 ## Mise à jour du 2026-11-17 (socle 18, lots FO2 et FO3, branche `ent-socle-18-code-fo23`, base `origin/ENT` 5142dc98)
 Plage imposée **2360–2379** ; 2360–2363 prises (FO0, FO1). Écrites : **2364** `frm_formulaires` (moteur : formulaire, co-auteurs, version, section, question, option, ligne, condition, critère d'audience, correction de forme, journal ; 11 tables), **2365** `frm_cibles_soumissions` (cibles résolues, soumissions, valeurs typées ; 3 tables), **2366** `acc_desaccords_sources` (désaccord déclaré, objet créé par un autre socle, lien décision-soumission sur `ent_acc_decision`, actes de journal ; 2 tables), **2367** `acc_dossier_preuve` (lien document-accord, preuve D6 d'une décision ; 2 tables). **2368–2379 restent libres** pour FO4 et suivants (2366 de la conception, anonymes, est donc décalée : FO4 prendra 2368).
 **Ordre d'application** : 2364 à 2366 suivent 2363 ; **2367 référence les tables de signature du socle 7 (3705) et est appliquée après elles**, en fin de tableau `MIGRATIONS`, comme les migrations d'AS5 (son numéro reste sous 3808). **`MIGRATION_TAG` inchangé** (`3808_ntf_gels_liens_a_prevenir`, règle 28 relue). Aucune migration existante modifiée (2366 remplace la fonction `ent_acc_decision_garde` et la contrainte d'actes de `ent_acc_journal` par de nouveaux objets, sans toucher 2362 ni 2363).
-
-
-## Mise à jour du 2026-12-13 (socle 18, lots FO4 et FO6, branche `claude/lot-base-nbh0h1`)
-**2368** `frm_anonymes_resultats` : confidentialité `anonyme` (contrainte remplacée), colonnes `texte_libre_anonyme`, `resultats_publies_le`, `resultats_publies_par` sur `ent_frm_formulaire`, garde de verrouillage, nouveaux actes de journal ; tables `ent_frm_participation` (jour seulement), `ent_frm_soumission_anonyme`, `ent_frm_valeur_anonyme` (sans aucune clé vers la participation), `ent_frm_export` (journal en ajout seul) ; RLS posée (+4 tables). Appliquée juste après 2366 ; numéro sous 3808, `MIGRATION_TAG` inchangé. **2369–2379 restent libres** (FO5 : usages déclarés ; FO8 ; FO13 : RLS stricte et retraits en 2378–2379).
 
 
 ## Mise à jour du 2026-11-17 (socle 2, lots E7 et E8, `ent-socle-2-code-e7e8`)
@@ -1094,3 +1088,6 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 **4002** `lien_decision_autorite` (colonne `ent_eleve_lien.qualite` nullable avec CHECK, déduite de `autorite_parentale` quand elle est vide ; journal `ent_eleve_lien_decision` en ajout seul, motif scellé). Plage 4000–4099 : 4003–4099 libres. **Fin de tableau** de `migrate.rs` (règle 38). Compteurs (règle 28) : **+1 table avec RLS**, registre des données **+1**, `TABLES_ELEVE` **+1** (stratégie « reste »), `champs_chiffres` +1 (`motif_scelle`).
 ## Mise à jour du 2026-12-11 (socle 41, lot I9a « Nuits du mois », branche `claude/internat-i9-argent`)
 **2833** `internat_i9_nuits_mois` (plage 2820–2839 du socle 41, réservée à I9). `ent_internat_nuit_mois` (quantités par interne et par mois, versions en ajout seul) et `ent_internat_nuit_non_servie` (nuits non servies par cause codée et regroupée, jamais le motif : R-IT35). RLS posée, `BEFORE TRUNCATE`, aucune fonction nouvelle. **Fin de tableau** de `migrate.rs` (règle 38). Compteurs (règle 28) : `tests_rls.rs` **+2**, registre des données **+2**, `TABLES_ELEVE` **+1**, sources de routes **+1**, `Action::TOUTES` inchangé, `MIGRATION_TAG` inchangé. Détail : `41_INTERNAT_I9A_LIVRAISON.md`.
+
+### Socle 26, lot B2b (2026-12-17)
+**2523** `bourses_b2b_bareme_cycle_relances` (table `brs_bareme` : montant annuel et plafond de ressources indicatif par campagne, cycle et échelon, modifiable tant que la campagne est ouverte, jamais supprimé ; colonne `brs_dossier.cycle` : cycle retenu à l'accord, collège limité à l'échelon 3 ; table `brs_relance` : relances sur dossiers incomplets, ajout seul). Ajoutée **à la fin** de `migrate.rs` (règle 38) ; plage 2520–2539 du socle 26 ; sous 6429 : `MIGRATION_TAG` inchangé.

@@ -164,6 +164,15 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("personnel/parametrage-absences") view=modules::absences_personnels::PageParametrageAbsences/>
                     <Route path=path!("accompagnement") view=modules::accompagnement::PageAccompagnement/>
                     <Route path=path!("accompagnement/eleves/:id") view=modules::accompagnement::PageAccompagnementEleve/>
+                    // Socle 38, EX-W1 : examens (tableau, session, calendrier national, règles et référentiels).
+                    <Route path=path!("examens") view=modules::examens::PageExamens/>
+                    <Route path=path!("examens/calendrier") view=modules::examens::PageCalendrierExamens/>
+                    <Route path=path!("examens/reglages") view=modules::examens::PageReglagesExamens/>
+                    <Route path=path!("examens/sessions/:id") view=modules::examens::PageSessionExamen/>
+                    <Route path=path!("examens/epreuves/:id") view=modules::examens::PageEpreuveExamen/>
+                    <Route path=path!("examens/epreuves/:id/suivi") view=modules::examens_speciales::PageSuiviEpreuve/>
+                    <Route path=path!("examens/mes-convocations") view=modules::examens::PageMesConvocationsExamens/>
+                    <Route path=path!("examens/mes-surveillances") view=modules::examens::PageMesSurveillances/>
                     <Route path=path!("inclusion") view=modules::inclusion::PageInclusion/>
                     <Route path=path!("inclusion/modeles-traduits") view=modules::inclusion::PageModelesTraduits/>
                     <Route path=path!("inclusion/mes-eleves") view=modules::inclusion::PageElevesAmenages/>
@@ -240,6 +249,10 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("famille/internat") view=modules::internat::famille::PageInternatFamille/>
                     <Route path=path!("internat/groupes/:id") view=modules::internat::groupes::PageGroupeInternat/>
                     <Route path=path!("comptabilite/ecritures") view=modules::comptabilite::PageEcritures/>
+                    <Route path=path!("comptabilite/fournisseurs") view=modules::comptabilite_achats::PageFournisseurs/>
+                    <Route path=path!("comptabilite/achats") view=modules::comptabilite_achats::PageAchats/>
+                    <Route path=path!("comptabilite/factures") view=modules::comptabilite_factures::PageFactures/>
+                    <Route path=path!("comptabilite/paiements") view=modules::comptabilite_factures::PagePaiements/>
                     <Route path=path!("guichet") view=modules::finances_comptes::PageGuichet/>
                     <Route path=path!("comptes-debiteurs") view=modules::finances_comptes::PageComptesDebiteurs/>
                     <Route path=path!("repartition-payeurs") view=modules::finances_comptes::PageRepartitionFamille/>
@@ -256,6 +269,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("mandats") view=modules::mandats::PageMandatsPersonnel/>
                     <Route path=path!("apprentissage") view=modules::apprentissage_suivi::PageApprentissageSuivi/>
                     <Route path=path!("apprentissage/cfa") view=modules::apprentissage_cfa::PageApprentissageCfa/>
+                    <Route path=path!("apprentissage/imports") view=modules::apprentissage_imports::PageApprentissageImports/>
                     <Route path=path!("apprentissage/contrats") view=modules::apprentissage_contrats::PageApprentissageContrats/>
                     <Route path=path!("bourses/aides") view=modules::bourses::PageAidesLocales/>
                     <Route path=path!("messages") view=modules::messagerie::PageMessages/>
