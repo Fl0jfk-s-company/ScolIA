@@ -1293,7 +1293,9 @@ jobs:
           set -o pipefail
           mkdir -p "$SCOLIA_CAPTURES_SORTIE"
           xcodebuild test -scheme ScolIA-Package -destination "platform=iOS Simulator,id=${{ steps.simulateur.outputs.udid }}" \
-            -only-testing:ScolIAUITests -resultBundlePath "$RUNNER_TEMP/captures.xcresult" 2>&1 | tail -n 80
+            -only-testing:ScolIAUITests -resultBundlePath "$RUNNER_TEMP/captures.xcresult" > "$RUNNER_TEMP/xcodebuild.log" 2>&1 \
+            || { grep -nE "error:|Testing failed|Test Case .* failed|Invalid |Cannot |Missing " "$RUNNER_TEMP/xcodebuild.log" | head -60; tail -n 25 "$RUNNER_TEMP/xcodebuild.log"; exit 1; }
+        # Succès : résumé des tests.
       - name: Compte des captures
         if: always()
         run: |
@@ -1306,6 +1308,7 @@ jobs:
           path: |
             ${{ github.workspace }}/captures-ios/
             ${{ runner.temp }}/captures.xcresult
+            ${{ runner.temp }}/xcodebuild.log
           if-no-files-found: warn
           retention-days: 14
 
