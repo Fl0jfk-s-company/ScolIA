@@ -703,7 +703,7 @@ $$;
 -- Le stage de section de technicien supérieur devient un dispositif du socle 39 (contrôles en lecture seulement, PBA3-b).
 INSERT INTO ref_stage_dispositif (code, libelle, ordre, observation_seule, regime_at, allocation, texte_source) VALUES
     ('stage_sts', 'Stage de section de technicien supérieur (BTS)', 60, false, true, true,
-     'C. éduc. D643-4, D643-25 ; L124-1 à L124-20 : convention, gratification au-delà de 2 mois')
+     'C. éduc. D643-4, D643-25, L124-1 à L124-20 : convention, gratification au-delà de 2 mois')
 ON CONFLICT (code) DO NOTHING;
 
 SELECT ent_rls_poser(ARRAY[
