@@ -1314,6 +1314,8 @@ mod tests_inclusion_in12;
 mod tests_inclusion_in8d;
 #[cfg(test)]
 mod tests_inclusion_w2_parite;
+#[cfg(test)]
+mod tests_examens_web_parite;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in11b;
 #[cfg(all(test, feature = "labo"))]
