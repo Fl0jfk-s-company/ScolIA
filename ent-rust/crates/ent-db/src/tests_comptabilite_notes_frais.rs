@@ -504,7 +504,7 @@ async fn cg6b_gardes_de_base() {
         sqlx::query(
             "INSERT INTO ent_cg_note_frais_ligne (id, etablissement_id, note_id, ordre, date_depense, nature, libelle, montant_ht_centimes, tva_bp, \
                 montant_tva_centimes, montant_ttc_centimes, compte_id) \
-             SELECT gen_random_uuid(), etablissement_id, $1, 9, CURRENT_DATE, 'kilometrique', 'x', 100, 0, 0, 100, compte_id FROM ent_cg_note_frais_ligne WHERE note_id = $1 LIMIT 1",
+             SELECT gen_random_uuid(), etablissement_id, $1, 9, DATE '2026-09-10', 'kilometrique', 'x', 100, 0, 0, 100, compte_id FROM ent_cg_note_frais_ligne WHERE note_id = $1 LIMIT 1",
         )
         .bind(s.note.id)
         .execute(pool)
