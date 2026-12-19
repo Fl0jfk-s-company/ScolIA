@@ -92,3 +92,61 @@ async fn ve_a_refus_bloque_revocation_et_cloisonnement() {
     assert!(c.ent.voyage_engagement_lire(&parent, s.id, p0).await.is_ok());
     assert_eq!(c.ent.voyage_engagement_apercu(&prof, s.id).await.unwrap().deja_actives, 1, "seule l'invitation signée reste active");
 }
+
+// ═════════════════════════ Lot VE-A2 : lectures du désaccord et du guichet ═════════════════════════
+
+#[tokio::test]
+async fn ve_b_desaccords_en_attente_direction_seule_et_signataires_qualifies() {
+    let Some(c) = cadre().await else { return };
+    let s = c.facultative("Voyage Rome").await;
+    c.campagne(s.id, false, false).await;
+    let p0 = c.participant(s.id, c.eleves[0]).await;
+    let (_, pere) = c.titulaire_de(c.eleves[0]).await;
+    // Rien à trancher au départ.
+    assert!(c.ent.voyage_desaccords_en_attente(&c.dir_a(), s.id).await.unwrap().is_empty());
+    c.ent.voyage_desaccord_declarer(&c.prof_a(), s.id, p0, pere).await.unwrap();
+    // La direction voit le désaccord et son auteur ; l'organisateur et l'accueil ne voient rien.
+    let l = c.ent.voyage_desaccords_en_attente(&c.dir_a(), s.id).await.unwrap();
+    assert_eq!(l.len(), 1);
+    assert_eq!(l[0].participant_id, p0);
+    assert!(l[0].declare_par.is_some());
+    assert!(est_forbidden(&c.ent.voyage_desaccords_en_attente(&c.prof_a(), s.id).await.unwrap_err()));
+    assert!(est_introuvable(&c.ent.voyage_desaccords_en_attente(&c.a(c.accueil, Role::Accueil), s.id).await.unwrap_err()));
+    // Une fois tranché, il quitte la liste.
+    c.ent.voyage_desaccord_decider(&c.dir_a(), s.id, p0, "Décision motivée").await.unwrap();
+    assert!(c.ent.voyage_desaccords_en_attente(&c.dir_a(), s.id).await.unwrap().is_empty());
+    // Signataires : titulaires avec autorité seulement ; refusé à l'accueil.
+    let sg = c.ent.voyage_signataires(&c.a(c.sec, Role::Administratif), s.id).await.unwrap();
+    let ligne = sg.iter().find(|x| x.participant_id == p0).unwrap();
+    assert!(ligne.signataires.iter().any(|x| x.personne_id == pere));
+    assert!(est_introuvable(&c.ent.voyage_signataires(&c.a(c.accueil, Role::Accueil), s.id).await.unwrap_err()));
+}
+
+#[tokio::test]
+async fn ve_a2_un_titulaire_s_oppose_depuis_son_espace_seulement_apres_l_accord_de_l_autre() {
+    let Some(c) = cadre().await else { return };
+    let s = c.facultative("Voyage Prague").await;
+    let prof = c.prof_a();
+    c.campagne(s.id, false, false).await;
+    c.ent.voyage_engagement_envoyer(&prof, s.id, true).await.unwrap();
+    let p0 = c.participant(s.id, c.eleves[0]).await;
+    let (pere_user, _) = c.titulaire_de(c.eleves[0]).await;
+    let pere = c.a(pere_user, Role::Parent);
+    // Personne n'a signé : s'opposer n'a pas de sens (refuser directement).
+    assert!(est_refus(&c.ent.voyage_engagement_opposer(&pere, s.id, p0).await.unwrap_err()));
+    // La mère accepte ; le père s'oppose.
+    c.ent.voyage_engagement_signer(&parent_a(&c), s.id, p0, "accepte").await.unwrap();
+    // Le personnel n'a pas d'engagement ; un autre enfant n'est pas atteignable.
+    assert!(est_introuvable(&c.ent.voyage_engagement_opposer(&prof, s.id, p0).await.unwrap_err()));
+    let avant: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1").bind(c.parent).fetch_one(c.ent.pool()).await.unwrap();
+    c.ent.voyage_engagement_opposer(&pere, s.id, p0).await.unwrap();
+    assert_eq!(c.etat_participant(s.id, c.eleves[0]).await, "bloque");
+    // Pas de doublon ; la direction le voit et le tranche ; la mère n'est pas notifiée de la position du père.
+    assert!(est_refus(&c.ent.voyage_engagement_opposer(&pere, s.id, p0).await.unwrap_err()));
+    let l = c.ent.voyage_desaccords_en_attente(&c.dir_a(), s.id).await.unwrap();
+    assert_eq!(l.len(), 1);
+    let apres: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1").bind(c.parent).fetch_one(c.ent.pool()).await.unwrap();
+    assert_eq!(apres, avant, "la mère n'est pas informée de la position du père");
+    c.ent.voyage_desaccord_decider(&c.dir_a(), s.id, p0, "Décision motivée").await.unwrap();
+    assert_eq!(c.etat_participant(s.id, c.eleves[0]).await, "pret");
+}

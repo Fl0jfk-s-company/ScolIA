@@ -384,7 +384,7 @@ impl PgEnt {
     }
 }
 
-async fn engagement_de(conn: &mut PgConnection, a: &Acteur<'_>, sortie: Uuid, participant: Uuid) -> Result<EngagementFamille, EntDbError> {
+pub(crate) async fn engagement_de(conn: &mut PgConnection, a: &Acteur<'_>, sortie: Uuid, participant: Uuid) -> Result<EngagementFamille, EntDbError> {
     let personne = personne_de(conn, a).await?.ok_or_else(introuvable)?;
     let rows: Vec<LigneFamille> = sqlx::query_as(&requete_famille("AND s.id = $3 AND sp.id = $4"))
         .bind(a.etablissement_id)

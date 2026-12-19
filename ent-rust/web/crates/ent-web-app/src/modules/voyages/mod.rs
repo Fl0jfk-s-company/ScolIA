@@ -9,9 +9,11 @@
 mod budget;
 mod edition;
 mod engagement;
+mod guichet;
 pub mod modele;
 mod modele_edition;
 mod modele_engagement;
+mod modele_guichet;
 mod modele_programme;
 mod modele_serie;
 mod programme;
@@ -463,6 +465,8 @@ fn Fiche(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
         <Encadrants d=d.clone() ecriture=ecriture/>
         <Participants d=d.clone() ecriture=ecriture/>
         {d.acces.participants.then(|| view! { <engagement::PanneauEngagement id=id/> })}
+        {d.acces.autoriser.then(|| view! { <guichet::PanneauDesaccords id=id/> })}
+        {d.acces.participants.then(|| view! { <guichet::PanneauGuichet id=id/> })}
         <budget::Budget id=id etat=s.etat.clone() version=s.version recharger=recharger/>
         <Circulaire d=d.clone()/>
         <Journal id=id/>

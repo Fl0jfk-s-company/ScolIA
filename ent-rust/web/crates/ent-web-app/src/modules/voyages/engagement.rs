@@ -47,6 +47,7 @@ pub fn SortiesASigner() -> impl IntoView {
 fn CarteEngagement(e: EngagementFamilleDto, ecriture: Ecriture) -> impl IntoView {
     let (sid, pid) = (e.sortie_id, e.participant_id);
     let ics_erreur = RwSignal::new(None::<String>);
+    let opposition = RwSignal::new(false);
     let ton = match e.decision.as_deref() {
         Some("accepte") => TonEtat::Ok,
         Some("refuse") => TonEtat::Mal,
@@ -92,6 +93,34 @@ fn CarteEngagement(e: EngagementFamilleDto, ecriture: Ecriture) -> impl IntoView
                     })>"Ajouter à mon agenda"</Bouton>
             </div>
             {move || ics_erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+            {signable.then(|| view! {
+                <div class="voy-opposition">
+                    {move || if opposition.get() {
+                        view! {
+                            <p class="voy-note">"Si l'autre responsable a déjà accepté, votre opposition bloque l'inscription de votre enfant jusqu'à la décision de la direction. L'autre responsable n'est pas prévenu de votre position."</p>
+                            <div class="voy-actions">
+                                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
+                                    libelle_accessible=format!("Confirmer mon opposition pour {}", e.enfant_prenom)
+                                    on_click=Callback::new(move |_| {
+                                        opposition.set(false);
+                                        ecriture.lancer(async move {
+                                            session::client().voyage_engagement_opposer(sid, pid).await?;
+                                            Ok("Votre opposition est transmise à la direction.".to_string())
+                                        })
+                                    })>"Confirmer mon opposition"</Bouton>
+                                <Bouton variante=Variante::Discret
+                                    on_click=Callback::new(move |_| opposition.set(false))>"Annuler"</Bouton>
+                            </div>
+                        }.into_any()
+                    } else {
+                        view! {
+                            <Bouton variante=Variante::Discret
+                                libelle_accessible=format!("Je ne suis pas d'accord avec l'autre responsable pour {}", e.enfant_prenom)
+                                on_click=Callback::new(move |_| opposition.set(true))>"Je ne suis pas d'accord avec l'autre responsable"</Bouton>
+                        }.into_any()
+                    }}
+                </div>
+            })}
         </li>
     }
 }
