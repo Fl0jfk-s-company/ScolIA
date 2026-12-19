@@ -244,9 +244,9 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
-                    match ent_demo::charger_voyages::charger_voyages(&ent, &jeu, etab).await {
-                        Ok((n, v, refus)) => {
-                            println!("voyages : {n} créé(s) et ouvert(s) aux inscriptions, {v} versement(s) pointé(s)");
+                    match ent_demo::charger_cdi_prets::charger_cdi_prets(&ent, &jeu, etab, admin).await {
+                        Ok((n, refus)) => {
+                            println!("CDI : {n} prêt(s) ouvert(s) au comptoir");
                             refus.iter().for_each(|r| println!("  refus : {r}"));
                         }
                         Err(e) => {
@@ -254,9 +254,10 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
-                    match ent_demo::charger_cdi_prets::charger_cdi_prets(&ent, &jeu, etab, admin).await {
-                        Ok((n, refus)) => {
-                            println!("CDI : {n} prêt(s) ouvert(s) au comptoir");
+                    // Le voyage en dernier : ses versements exigent les comptes de facturation des foyers.
+                    match ent_demo::charger_voyages::charger_voyages(&ent, &jeu, etab, admin).await {
+                        Ok((n, v, refus)) => {
+                            println!("voyages : {n} créé(s) et ouvert(s) aux inscriptions, {v} versement(s) pointé(s)");
                             refus.iter().for_each(|r| println!("  refus : {r}"));
                         }
                         Err(e) => {
