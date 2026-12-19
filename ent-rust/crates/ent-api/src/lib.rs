@@ -96,6 +96,7 @@ mod comptabilite_achats;
 mod comptabilite_notes_frais;
 mod comptabilite_recurrences;
 mod paie_rh;
+mod comptabilite_pieces;
 mod materiel;
 mod messagerie_m2_m4;
 mod messagerie_m3;
