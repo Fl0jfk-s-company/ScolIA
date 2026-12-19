@@ -16,3 +16,6 @@ Conception : `11_APPLICATIONS_MOBILES.md` §5.2 et §8.4 (appareil lié à la se
 
 ## Suite
 MB4c : exiger la signature sur les écritures et lots des applis, `presence.requise` sur les gestes ★, durée mobile conditionnée à la passkey et à l'appareil, révocation par la direction, clients (Keystore, Secure Enclave) et écran « Mes appareils ».
+
+## MB4c — clients (2026-12-19)
+Android (`SignataireKeystore`, ECDSA P-256 non exportable, `BiometricPrompt` + `CryptoObject` à chaque signature) et iOS (`SignataireSecureEnclave`, `.userPresence`) signent les gestes ★ (`X-ScolIA-Signature`, `p=1`) et l'enrôlement (`POST /mobile/appareils`, au mieux après chaque connexion). La clé est créée une fois ; le serveur la rattache à la nouvelle session de la même personne (une clé active d'une autre personne reste en conflit). Tests : `SignatureAppareilTest` (Kotlin, vert), `SignatureAppareilTests` (Swift, **non lancés ici**, pas de toolchain), test d'intégration `mb4b_refus_de_saisie_et_cle_deja_prise` mis à jour. Les écrans Keystore / Secure Enclave ne sont **pas compilés ni essayés sur appareil** : à valider sur un téléphone réel.

@@ -90,6 +90,35 @@ impl PgEnt {
         .bind(maintenant)
         .execute(&mut *tx)
         .await?;
+        // MB4c : le même appareil (même clé) de la **même personne** se reconnecte avec une nouvelle session : la clé est
+        // rattachée à la nouvelle session (une clé = un appareil ; l'ancienne session perd son lien). Une clé active d'une
+        // autre personne reste refusée.
+        let rattache: Option<(Uuid, DateTime<Utc>)> = sqlx::query_as(
+            "UPDATE ent_mob_appareil SET session_id = $3, nom = $5, derniere_vue_le = $6
+              WHERE etablissement_id = $1 AND user_id = $2 AND cle_publique = $4 AND revoque_le IS NULL
+          RETURNING id, cree_le",
+        )
+        .bind(etablissement_id)
+        .bind(user_id)
+        .bind(session_id)
+        .bind(cle_publique)
+        .bind(nom)
+        .bind(maintenant)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some((id, cree_le)) = rattache {
+            tx.commit().await?;
+            return Ok(AppareilMobile {
+                id,
+                nom: nom.to_string(),
+                plateforme: plateforme.to_string(),
+                cree_le,
+                derniere_vue_le: maintenant,
+                revoque_le: None,
+                revoque_motif: None,
+                courant: true,
+            });
+        }
         let (actifs,): (i64,) = sqlx::query_as(
             "SELECT count(*) FROM ent_mob_appareil
               WHERE etablissement_id = $1 AND user_id = $2 AND revoque_le IS NULL",
