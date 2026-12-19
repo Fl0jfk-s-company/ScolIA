@@ -68,7 +68,7 @@ class SignataireKeystore(private val activite: () -> FragmentActivity) : Signata
         } catch (e: Exception) {
             return null // clé invalidée (biométries modifiées) : l'appareil devra être de nouveau lié
         }
-        val authentifie = suspendCancellableCoroutine { cont ->
+        val authentifie = suspendCancellableCoroutine<Signature?> { cont ->
             val a = activite()
             val prompt = BiometricPrompt(
                 a,
