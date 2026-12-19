@@ -2489,6 +2489,8 @@ fn iban_fr_fictif(rang: u64) -> String {
     let nombre: u128 = format!("{bban}152700").parse().unwrap_or(0);
     let cle = 98 - (nombre % 97);
     format!("FR{cle:02}{bban}")
+}
+
 /// Suites de jours fermés → périodes `(type, premier jour de semaine, dernier jour de semaine)` : trois jours de
 /// semaine ou plus = « vacances », moins = « ferie ». Une suite sans jour de semaine (week-end seul) est ignorée.
 pub fn periodes_de_fermeture(mut fermes: Vec<NaiveDate>) -> Vec<(&'static str, NaiveDate, NaiveDate)> {
