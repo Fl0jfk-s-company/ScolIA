@@ -651,8 +651,6 @@ pub mod personnels_acces;
 mod personnels_fiche;
 pub mod personnels_delegations;
 pub mod personnels_depart;
-pub mod personnels_planning;
-pub mod personnels_renouvellement;
 pub mod periscolaire;
 pub mod periscolaire_suites;
 pub mod personnels_revue;

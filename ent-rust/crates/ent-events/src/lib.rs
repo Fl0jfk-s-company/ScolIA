@@ -551,9 +551,6 @@ pub mod types {
     pub const PERSONNEL_DEPART_PLANIFIE: &str = "personnel.depart_planifie";
     pub const PERSONNEL_DEPART_ANNULE: &str = "personnel.depart_annule";
     pub const PERSONNEL_PARTI: &str = "personnel.parti";
-    /// Socle 6, lot P15a : planning de service (agrégat `Agent` ; identifiants seulement).
-    pub const PLANNING_MODIFIE: &str = "planning.modifie";
-    pub const PLANNING_ECHANGE_VALIDE: &str = "planning.echange_valide";
     /// Socle 43 : activités périscolaires et transports (identifiants seulement, jamais de nom).
     pub const ACTIVITE_INSCRIPTION: &str = "activite.inscription";
     pub const ACTIVITE_SEANCE_ANNULEE: &str = "activite.seance_annulee";
