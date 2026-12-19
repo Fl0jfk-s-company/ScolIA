@@ -11,6 +11,8 @@
 @import "eleves-qualite.css";
 @import "tableau-vs.css";
 @import "eleves.css";
+@import "paie-rh-sst.css";
+@import "paie-mon-espace.css";
 @import "personnels-moi.css";
 @import "personnels-missions.css";
 @import "personnels-annuaire.css";
@@ -25,6 +27,7 @@
 @import "discipline.css";
 @import "evaluations-pilotage.css";
 @import "evaluations-secretariat.css";
+@import "examens.css";
 @import "cahier-exercices.css";
 @import "rgpd-violations.css";
 @import "sante-consignes.css";

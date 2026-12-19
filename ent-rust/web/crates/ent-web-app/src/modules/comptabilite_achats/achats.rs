@@ -1,22 +1,19 @@
-//! Demandes d'achat, commandes et réceptions, reliquats et contrats (CG3, CG4) : `/web/comptabilite/achats`.
-//! Le demandeur voit ses demandes et le disponible de **ses** enveloppes ; le valideur sa file ; le comptable les commandes et les
-//! réceptions. Le serveur décide : circuit (responsable puis direction), personne ne valide sa propre demande, deux devis au-delà
-//! du seuil, dépassement décidé et tracé (pas interdit), engagement à la commande.
+//! Écran des achats (CG-W2) : demandes, file du valideur, commandes, réceptions, reliquats.
 
 use ent_types::comptabilite_achats::{
-    CommandeDetailDto, CommandeDto, DemandeDetailDto, DemandeDto,
+    CommandeDetailDto, CommandeDto, CreerCommandeBody, DemandeDetailDto, DemandeDto,
+    LigneDemandeBody,
 };
-use ent_web_api::ApiError;
 use ent_web_ui::{
-    Bouton, Case, ChampTexte, EnTetePage, EtatVide, OptionSegment, Segmente, Selection, Squelette,
-    Variante,
+    Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette,
+    Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
-use super::commun::{a_un, message_section, ActionMotif, EditeurLignes, Lignes};
 use super::modele::*;
+use super::ActionMotif;
 use crate::modules::finances::modele::euros;
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -25,755 +22,99 @@ use crate::noyau::session;
 
 #[component]
 pub fn PageAchats() -> impl IntoView {
-    let section = RwSignal::new("demandes".to_string());
-    let version = RwSignal::new(0u32);
-    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
-    let options = vec![
-        OptionSegment::new("demandes", "Demandes d'achat"),
-        OptionSegment::new("commandes", "Commandes"),
-        OptionSegment::new("reliquats", "Livraisons attendues"),
-        OptionSegment::new("contrats", "Contrats"),
-    ];
+    let moteur = use_droits_moteur();
+    let demande_choisie = RwSignal::new(None::<Uuid>);
+    let commande_choisie = RwSignal::new(None::<Uuid>);
+    let mes =
+        LocalResource::new(|| async { session::client().cg_demandes(Some("mes"), None).await });
+    let a_valider = LocalResource::new(|| async {
+        session::client().cg_demandes(Some("a_valider"), None).await
+    });
+    let validees = LocalResource::new(|| async {
+        session::client()
+            .cg_demandes(Some("toutes"), Some("validee"))
+            .await
+    });
+    let detail_demande = LocalResource::new(move || {
+        let id = demande_choisie.get();
+        async move {
+            match id {
+                Some(id) => session::client().cg_demande(id).await.map(Some),
+                None => Ok(None),
+            }
+        }
+    });
+    let commandes = LocalResource::new(|| async { session::client().cg_commandes(None).await });
+    let detail_commande = LocalResource::new(move || {
+        let id = commande_choisie.get();
+        async move {
+            match id {
+                Some(id) => session::client().cg_commande(id).await.map(Some),
+                None => Ok(None),
+            }
+        }
+    });
+    let reliquats = LocalResource::new(|| async { session::client().cg_reliquats().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| {
+        mes.refetch();
+        a_valider.refetch();
+        validees.refetch();
+        detail_demande.refetch();
+        commandes.refetch();
+        detail_commande.refetch();
+        reliquats.refetch();
+    }));
     view! {
         <Title text="Achats"/>
         <EnTetePage
             surtitre="Comptabilité".to_string()
             titre="Achats".to_string()
-            sous_titre="De la demande à la réception : le disponible de l'enveloppe, le circuit de validation, la commande et ce qui reste à livrer.".to_string()
+            sous_titre="Demandes, validation, commandes et réceptions. Personne ne valide sa propre demande ; un dépassement du disponible se décide, avec un motif.".to_string()
         />
         <RetourEcriture ecriture=ecriture/>
-        <Segmente nom="ach-section" legende="Section" options=options valeur=section/>
-        {move || match section.get().as_str() {
-            "commandes" => view! { <Commandes version=version ecriture=ecriture/> }.into_any(),
-            "reliquats" => view! { <Reliquats version=version/> }.into_any(),
-            "contrats" => view! { <Contrats version=version/> }.into_any(),
-            _ => view! { <Demandes version=version ecriture=ecriture/> }.into_any(),
-        }}
-    }
-}
-
-// ───────────────────────── demandes ─────────────────────────
-
-#[component]
-fn Demandes(version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
-    let moteur = use_droits_moteur();
-    let portee = RwSignal::new("mes".to_string());
-    let etat = RwSignal::new(String::new());
-    let choisie = RwSignal::new(None::<Uuid>);
-    let liste = LocalResource::new(move || {
-        let _ = version.get();
-        let (p, e) = (portee.get(), etat.get());
-        async move {
-            session::client()
-                .ach_demandes(Some(p.as_str()), Some(e.as_str()))
-                .await
-        }
-    });
-    let portees = vec![
-        ("mes".to_string(), "Mes demandes".to_string()),
-        ("a_valider".to_string(), "À ma validation".to_string()),
-        (
-            "toutes".to_string(),
-            "Toutes (droit de valider ou de commander)".to_string(),
-        ),
-    ];
-    let etats = vec![
-        (String::new(), "Tous les états".to_string()),
-        ("brouillon".to_string(), "Brouillons".to_string()),
-        ("soumise".to_string(), "Soumises".to_string()),
-        ("a_completer".to_string(), "À compléter".to_string()),
-        ("validee".to_string(), "Validées".to_string()),
-        ("refusee".to_string(), "Refusées".to_string()),
-        ("commandee".to_string(), "Commandées".to_string()),
-        ("annulee".to_string(), "Annulées".to_string()),
-    ];
-    view! {
+        <section aria-labelledby="ac-mes">
+            <h2 id="ac-mes" class="vs-section-titre">"Mes demandes"</h2>
+            <ListeDemandes ressource=mes choisie=demande_choisie vide="Vous n'avez fait aucune demande."/>
+        </section>
         {move || moteur.get().a("achats.demander").then(|| view! { <NouvelleDemande ecriture=ecriture/> })}
-        <section aria-labelledby="ach-d-liste">
-            <h2 id="ach-d-liste" class="vs-section-titre">"Demandes d'achat"</h2>
-            <Selection id="ach-d-portee" libelle="Afficher" valeur=portee options=portees/>
-            <Selection id="ach-d-etat" libelle="État" valeur=etat options=etats/>
-            {move || match liste.get() {
-                None => view! { <Squelette lignes=3 libelle="Chargement des demandes…"/> }.into_any(),
-                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
-                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucune demande" message="Rien ne correspond à ce filtre."/> }.into_any(),
-                Some(Ok(l)) => view! { <ListeDemandes demandes=l choisie=choisie/> }.into_any(),
-            }}
-        </section>
-        {move || choisie.get().map(|id| view! { <FicheDemande id=id version=version ecriture=ecriture choisie=choisie/> })}
-    }
-}
-
-#[component]
-fn ListeDemandes(demandes: Vec<DemandeDto>, choisie: RwSignal<Option<Uuid>>) -> impl IntoView {
-    view! {
-        <ul class="voy-liste voy-liste--simple">
-            {demandes.into_iter().map(|d| {
-                let id = d.id;
-                let texte = phrase_demande(&d);
-                let circuit = phrase_circuit(&d);
-                view! {
-                    <li class="voy-ligne">
-                        <span>{texte}</span>
-                        {(!circuit.is_empty()).then(|| view! { <span class="texte-attenue">{circuit}</span> })}
-                        {d.depassement.then(|| view! { <span role="status">"Dépassement du disponible"</span> })}
-                        <Bouton variante=Variante::Secondaire libelle_accessible=format!("Ouvrir la demande {}", d.numero) on_click=Callback::new(move |_| choisie.set(Some(id)))>"Ouvrir"</Bouton>
-                    </li>
-                }
-            }).collect_view()}
-        </ul>
-    }
-}
-
-#[component]
-fn NouvelleDemande(ecriture: Ecriture) -> impl IntoView {
-    let objet = RwSignal::new(String::new());
-    let fournisseur = RwSignal::new(String::new());
-    let suggere = RwSignal::new(String::new());
-    let souhaitee = RwSignal::new(String::new());
-    let lieu = RwSignal::new(String::new());
-    let justification = RwSignal::new(String::new());
-    let lignes = Lignes::nouveau();
-    let erreur = RwSignal::new(None::<String>);
-    let fournisseurs = LocalResource::new(|| async {
-        session::client()
-            .ach_fournisseurs(Some("actif"), None)
-            .await
-    });
-    view! {
-        <section aria-labelledby="ach-d-nouvelle">
-            <h2 id="ach-d-nouvelle" class="vs-section-titre">"Nouvelle demande"</h2>
-            <details>
-                <summary>"Faire une demande d'achat"</summary>
-                <p class="texte-attenue">"La demande est d'abord un brouillon. Au moment de la soumettre, l'écran vous montre le disponible de l'enveloppe, les doublons probables et les devis exigés."</p>
-                <ChampTexte id="ach-d-objet" libelle="Objet" valeur=objet requis=true/>
-                {move || {
-                    let options: Vec<(String, String)> = std::iter::once((String::new(), "Aucun (à suggérer ci-dessous)".to_string()))
-                        .chain(
-                            fournisseurs.get().and_then(Result::ok).unwrap_or_default().into_iter()
-                                .map(|f| (f.id.to_string(), format!("{} · {}", f.numero, f.raison_sociale))),
-                        )
-                        .collect();
-                    view! { <Selection id="ach-d-fournisseur" libelle="Fournisseur connu" valeur=fournisseur options=options/> }
-                }}
-                <ChampTexte id="ach-d-suggere" libelle="Fournisseur suggéré (s'il n'est pas dans la liste)" valeur=suggere/>
-                <ChampTexte id="ach-d-date" libelle="Date souhaitée" valeur=souhaitee genre="date"/>
-                <ChampTexte id="ach-d-lieu" libelle="Lieu de livraison" valeur=lieu/>
-                <ChampTexte id="ach-d-justif" libelle="Justification" valeur=justification/>
-                <EditeurLignes prefixe="ach-d-l" lignes=lignes/>
-                <p aria-live="polite">{move || format!("Total HT indicatif : {}", euros(total_ht_saisi(&lignes.saisies())))}</p>
-                {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
-                <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                    match composer_demande(
-                        &objet.get_untracked(), &fournisseur.get_untracked(), &suggere.get_untracked(), &souhaitee.get_untracked(),
-                        &lieu.get_untracked(), &justification.get_untracked(), &lignes.saisies_sans_suivi(),
-                    ) {
-                        Err(m) => erreur.set(Some(m)),
-                        Ok(b) => {
-                            erreur.set(None);
-                            ecriture.lancer(async move {
-                                let d = session::client().ach_creer_demande(&b).await?;
-                                Ok(format!("Demande {} enregistrée en brouillon.", d.demande.numero))
-                            })
-                        }
-                    }
-                })>"Enregistrer le brouillon"</Bouton>
-            </details>
-        </section>
-    }
-}
-
-#[component]
-fn FicheDemande(
-    id: Uuid,
-    version: RwSignal<u32>,
-    ecriture: Ecriture,
-    choisie: RwSignal<Option<Uuid>>,
-) -> impl IntoView {
-    let detail = LocalResource::new(move || {
-        let _ = version.get();
-        async move { session::client().ach_demande(id).await }
-    });
-    view! {
-        <section aria-labelledby="ach-d-fiche">
-            <h2 id="ach-d-fiche" class="vs-section-titre">"Demande"</h2>
-            <Bouton variante=Variante::Discret on_click=Callback::new(move |_| choisie.set(None))>"Fermer"</Bouton>
-            {move || match detail.get() {
-                None => view! { <Squelette lignes=4 libelle="Chargement de la demande…"/> }.into_any(),
-                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| detail.refetch())/> }.into_any(),
-                Some(Ok(d)) => view! { <DetailDemande d=d ecriture=ecriture/> }.into_any(),
-            }}
-        </section>
-    }
-}
-
-#[component]
-fn DetailDemande(d: DemandeDetailDto, ecriture: Ecriture) -> impl IntoView {
-    let moteur = use_droits_moteur();
-    let a = actions_demande(&d.demande.etat);
-    let id = d.demande.id;
-    let entete = phrase_demande(&d.demande);
-    let circuit = phrase_circuit(&d.demande);
-    let avertissements = avertissements_controle(&d.controles);
-    let disponibles: Vec<String> = d
-        .controles
-        .disponibles
-        .iter()
-        .map(phrase_disponible)
-        .collect();
-    let totaux = format!(
-        "{} HT · TVA {} · {} TTC",
-        euros(d.demande.total_ht_centimes),
-        euros(d.demande.total_tva_centimes),
-        euros(d.demande.total_ttc_centimes)
-    );
-    let derogation = d.demande.derogation_devis_motif.clone();
-    view! {
-        <p>{entete}</p>
-        <p class="texte-attenue">{totaux}</p>
-        {(!circuit.is_empty()).then(|| view! { <p>{circuit}</p> })}
-        {derogation.map(|m| view! { <p role="status">{format!("Dérogation à la règle des deux devis : {m}")}</p> })}
-        <h3>"Lignes"</h3>
-        <ul class="voy-liste voy-liste--simple">
-            {d.lignes.iter().map(|l| view! {
-                <li class="voy-ligne">{format!("{} × {} {} à {} HT · compte {} · {} HT", l.designation, l.quantite, l.unite, euros(l.pu_ht_centimes), l.compte_numero, euros(l.total_ht_centimes))}</li>
-            }).collect_view()}
-        </ul>
-        <h3>"Contrôles"</h3>
-        {(!disponibles.is_empty()).then(|| view! {
-            <ul class="voy-liste voy-liste--simple">
-                {disponibles.into_iter().map(|t| view! { <li>{t}</li> }).collect_view()}
-            </ul>
+        {move || moteur.get().a("achats.valider").then(|| view! {
+            <section aria-labelledby="ac-valider">
+                <h2 id="ac-valider" class="vs-section-titre">"À valider"</h2>
+                <ListeDemandes ressource=a_valider choisie=demande_choisie vide="Aucune demande n'attend votre validation."/>
+            </section>
         })}
-        {(!avertissements.is_empty()).then(|| view! {
-            <ul class="voy-liste voy-liste--simple" role="status">
-                {avertissements.into_iter().map(|t| view! { <li>{t}</li> }).collect_view()}
-            </ul>
-        })}
-        <h3>"Devis"</h3>
-        {if d.devis.is_empty() {
-            view! { <p class="texte-attenue">"Aucun devis joint."</p> }.into_any()
-        } else {
-            view! {
-                <ul class="voy-liste voy-liste--simple">
-                    {d.devis.iter().map(|v| view! {
-                        <li class="voy-ligne">{format!("{} · {} TTC{}{}", v.libelle, euros(v.montant_ttc_centimes), if v.retenu { " · retenu" } else { "" }, v.piece_reference.as_ref().map(|p| format!(" · pièce {p}")).unwrap_or_default())}</li>
-                    }).collect_view()}
-                </ul>
-            }.into_any()
+        {move || match detail_demande.get() {
+            None => view! { <Squelette lignes=3 libelle="Chargement de la demande…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| detail_demande.refetch())/> }.into_any(),
+            Some(Ok(None)) => ().into_any(),
+            Some(Ok(Some(d))) => view! { <DetailDemande detail=d ecriture=ecriture/> }.into_any(),
         }}
-        {move || (a.devis && moteur.get().a("achats.demander")).then(|| view! { <AjouterDevis id=id ecriture=ecriture/> })}
-        <h3>"Historique"</h3>
-        <ul class="voy-liste voy-liste--simple">
-            {d.validations.iter().map(|v| view! {
-                <li class="voy-ligne">{format!("{} : {}{}", libelle_etape_decision(&v.etape), v.decision.replace('_', " "), v.motif.as_ref().map(|m| format!(" ({m})")).unwrap_or_default())}</li>
-            }).collect_view()}
-        </ul>
-        <div class="ach-actions">
-            {move || (a.soumettre && moteur.get().a("achats.demander")).then(|| view! { <Soumettre id=id ecriture=ecriture/> })}
-            {move || (a.decider && a_un(&moteur.get(), &["achats.valider", "budget.voter"])).then(|| view! {
-                <ValiderDemande id=id ecriture=ecriture/>
-                <ActionMotif id=format!("ach-d-refuser-{id}") libelle="Refuser" variante=Variante::Danger ecriture=ecriture
-                    on_valider=Callback::new(move |m: String| {
-                        ecriture.lancer(async move {
-                            session::client().ach_decider_demande(id, "refuser", Some(&m)).await?;
-                            Ok("Demande refusée.".to_string())
-                        })
-                    })/>
-                <ActionMotif id=format!("ach-d-renvoyer-{id}") libelle="Renvoyer pour complément" variante=Variante::Secondaire ecriture=ecriture
-                    on_valider=Callback::new(move |m: String| {
-                        ecriture.lancer(async move {
-                            session::client().ach_decider_demande(id, "renvoyer", Some(&m)).await?;
-                            Ok("Demande renvoyée au demandeur.".to_string())
-                        })
-                    })/>
-            })}
-            {move || (a.annuler && a_un(&moteur.get(), &["achats.demander", "achats.valider"])).then(|| view! {
-                <ActionMotif id=format!("ach-d-annuler-{id}") libelle="Annuler la demande" variante=Variante::Discret ecriture=ecriture
-                    on_valider=Callback::new(move |m: String| {
-                        ecriture.lancer(async move {
-                            session::client().ach_decider_demande(id, "annuler", Some(&m)).await?;
-                            Ok("Demande annulée.".to_string())
-                        })
-                    })/>
-            })}
-        </div>
-    }
-}
-
-#[component]
-fn AjouterDevis(id: Uuid, ecriture: Ecriture) -> impl IntoView {
-    let libelle = RwSignal::new(String::new());
-    let montant = RwSignal::new(String::new());
-    let piece = RwSignal::new(String::new());
-    let retenu = RwSignal::new(false);
-    let erreur = RwSignal::new(None::<String>);
-    view! {
-        <details>
-            <summary>"Joindre un devis"</summary>
-            <ChampTexte id=format!("ach-dv-lib-{id}") libelle="Fournisseur ou libellé du devis" valeur=libelle/>
-            <ChampTexte id=format!("ach-dv-mt-{id}") libelle="Montant TTC (€)" valeur=montant inputmode="decimal"/>
-            <ChampTexte id=format!("ach-dv-piece-{id}") libelle="Référence de la pièce (facultatif)" valeur=piece/>
-            <Case id=format!("ach-dv-retenu-{id}") libelle="Devis retenu" coche=retenu/>
-            {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
-            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                match composer_devis(&libelle.get_untracked(), &montant.get_untracked(), &piece.get_untracked(), retenu.get_untracked()) {
-                    Err(m) => erreur.set(Some(m)),
-                    Ok(b) => {
-                        erreur.set(None);
-                        ecriture.lancer(async move {
-                            session::client().ach_ajouter_devis(id, &b).await?;
-                            Ok("Devis ajouté.".to_string())
-                        })
-                    }
-                }
-            })>"Ajouter le devis"</Bouton>
-        </details>
-    }
-}
-
-#[component]
-fn Soumettre(id: Uuid, ecriture: Ecriture) -> impl IntoView {
-    let derogation = RwSignal::new(String::new());
-    view! {
-        <details>
-            <summary>"Soumettre à validation"</summary>
-            <p class="texte-attenue">"Au-delà du seuil, deux devis sont exigés. Pour passer outre, expliquez pourquoi (fournisseur unique, urgence…)."</p>
-            <ChampTexte id=format!("ach-s-derog-{id}") libelle="Motif de dérogation (facultatif)" valeur=derogation/>
-            <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                let b = composer_soumission(&derogation.get_untracked());
-                ecriture.lancer(async move {
-                    session::client().ach_soumettre_demande(id, &b).await?;
-                    Ok("Demande soumise.".to_string())
-                })
-            })>"Soumettre"</Bouton>
-        </details>
-    }
-}
-
-#[component]
-fn ValiderDemande(id: Uuid, ecriture: Ecriture) -> impl IntoView {
-    let motif = RwSignal::new(String::new());
-    view! {
-        <details>
-            <summary>"Valider"</summary>
-            <p class="texte-attenue">"Vous ne pouvez pas valider votre propre demande. En cas de dépassement du disponible, la décision se motive : elle est tracée."</p>
-            <ChampTexte id=format!("ach-v-motif-{id}") libelle="Motif (obligatoire en cas de dépassement)" valeur=motif/>
-            <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                let m = motif.get_untracked().trim().to_string();
-                ecriture.lancer(async move {
-                    let motif = (!m.is_empty()).then_some(m);
-                    session::client().ach_decider_demande(id, "valider", motif.as_deref()).await?;
-                    Ok("Demande validée.".to_string())
-                })
-            })>"Valider la demande"</Bouton>
-        </details>
-    }
-}
-
-// ───────────────────────── commandes ─────────────────────────
-
-#[component]
-fn Commandes(version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
-    let moteur = use_droits_moteur();
-    let etat = RwSignal::new(String::new());
-    let choisie = RwSignal::new(None::<Uuid>);
-    let liste = LocalResource::new(move || {
-        let _ = version.get();
-        let e = etat.get();
-        async move { session::client().ach_commandes(Some(e.as_str())).await }
-    });
-    let etats = vec![
-        (String::new(), "Tous les états".to_string()),
-        ("emise".to_string(), "Émises".to_string()),
-        ("partielle".to_string(), "Reçues en partie".to_string()),
-        ("recue".to_string(), "Reçues".to_string()),
-        ("close".to_string(), "Closes".to_string()),
-        ("annulee".to_string(), "Annulées".to_string()),
-    ];
-    view! {
-        {move || moteur.get().a("achats.commander").then(|| view! {
-            <CommanderDemandes version=version ecriture=ecriture/>
-            <CommandeUrgence ecriture=ecriture/>
-        })}
-        <section aria-labelledby="ach-c-liste">
-            <h2 id="ach-c-liste" class="vs-section-titre">"Commandes"</h2>
-            <Selection id="ach-c-etat" libelle="État" valeur=etat options=etats/>
-            {move || match liste.get() {
-                None => view! { <Squelette lignes=3 libelle="Chargement des commandes…"/> }.into_any(),
-                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
-                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucune commande" message="Les demandes validées se transforment en bons de commande numérotés."/> }.into_any(),
-                Some(Ok(l)) => view! { <ListeCommandes commandes=l choisie=choisie/> }.into_any(),
-            }}
-        </section>
-        {move || choisie.get().map(|id| view! { <FicheCommande id=id version=version ecriture=ecriture choisie=choisie/> })}
-    }
-}
-
-#[component]
-fn ListeCommandes(commandes: Vec<CommandeDto>, choisie: RwSignal<Option<Uuid>>) -> impl IntoView {
-    view! {
-        <ul class="voy-liste voy-liste--simple">
-            {commandes.into_iter().map(|c| {
-                let id = c.id;
-                let texte = phrase_commande(&c);
-                view! {
-                    <li class="voy-ligne">
-                        <span>{texte}</span>
-                        {c.depassement.then(|| view! { <span role="status">"Dépassement du disponible décidé"</span> })}
-                        {c.motif_sans_demande.clone().map(|m| view! { <span class="texte-attenue">{format!("Sans demande : {m}")}</span> })}
-                        <Bouton variante=Variante::Secondaire libelle_accessible=format!("Ouvrir la commande {}", c.numero) on_click=Callback::new(move |_| choisie.set(Some(id)))>"Ouvrir"</Bouton>
-                    </li>
-                }
-            }).collect_view()}
-        </ul>
-    }
-}
-
-#[component]
-fn CommanderDemandes(version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
-    let validees = LocalResource::new(move || {
-        let _ = version.get();
-        async {
-            session::client()
-                .ach_demandes(Some("toutes"), Some("validee"))
-                .await
-        }
-    });
-    let cochees = RwSignal::new(Vec::<Uuid>::new());
-    let livraison = RwSignal::new(String::new());
-    let lieu = RwSignal::new(String::new());
-    let erreur = RwSignal::new(None::<String>);
-    view! {
-        <section aria-labelledby="ach-c-depuis">
-            <h2 id="ach-c-depuis" class="vs-section-titre">"Commander des demandes validées"</h2>
-            {move || match validees.get() {
-                None => view! { <Squelette lignes=2 libelle="Chargement des demandes validées…"/> }.into_any(),
-                Some(Err(e)) => view! { <p class="texte-attenue">{message_section("Demandes validées", &e)}</p> }.into_any(),
-                Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucune demande validée à commander."</p> }.into_any(),
-                Some(Ok(l)) => view! {
-                    <p class="texte-attenue">"Cochez des demandes d'un même fournisseur : elles forment une commande. L'engagement budgétaire est pris à la création."</p>
-                    <ul class="voy-liste voy-liste--simple">
-                        {l.into_iter().map(|d| {
-                            let id = d.id;
-                            let coche = RwSignal::new(false);
-                            Effect::new(move |_| {
-                                let c = coche.get();
-                                cochees.update(|v| {
-                                    v.retain(|x| *x != id);
-                                    if c { v.push(id); }
-                                });
-                            });
-                            let texte = format!("{} · {} · {}", phrase_demande(&d), d.fournisseur_numero.clone().unwrap_or_else(|| d.fournisseur_suggere.clone().unwrap_or_else(|| "fournisseur à préciser".to_string())), d.date_souhaitee.map(|j| format!("souhaitée le {}", jour(j))).unwrap_or_default());
-                            view! {
-                                <li class="voy-ligne">
-                                    <Case id=format!("ach-c-sel-{id}") libelle=texte coche=coche/>
-                                </li>
-                            }
-                        }).collect_view()}
-                    </ul>
-                }.into_any(),
-            }}
-            <ChampTexte id="ach-c-livraison" libelle="Livraison prévue" valeur=livraison genre="date"/>
-            <ChampTexte id="ach-c-lieu" libelle="Lieu de livraison" valeur=lieu/>
-            {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
-            <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                match composer_commande_demandes(&cochees.get_untracked(), &livraison.get_untracked(), &lieu.get_untracked()) {
-                    Err(m) => erreur.set(Some(m)),
-                    Ok(b) => {
-                        erreur.set(None);
-                        ecriture.lancer(async move {
-                            let c = session::client().ach_creer_commande(&b).await?;
-                            Ok(format!("Commande {} créée.", c.commande.numero))
-                        })
-                    }
-                }
-            })>"Créer la commande"</Bouton>
-        </section>
-    }
-}
-
-#[component]
-fn CommandeUrgence(ecriture: Ecriture) -> impl IntoView {
-    let fournisseur = RwSignal::new(String::new());
-    let objet = RwSignal::new(String::new());
-    let motif = RwSignal::new(String::new());
-    let livraison = RwSignal::new(String::new());
-    let lieu = RwSignal::new(String::new());
-    let lignes = Lignes::nouveau();
-    let erreur = RwSignal::new(None::<String>);
-    let fournisseurs = LocalResource::new(|| async {
-        session::client()
-            .ach_fournisseurs(Some("actif"), None)
-            .await
-    });
-    view! {
-        <section aria-labelledby="ach-u">
-            <h2 id="ach-u" class="vs-section-titre">"Commande sans demande"</h2>
-            <details>
-                <summary>"Commande d'urgence"</summary>
-                <p class="texte-attenue">"Réservée aux urgences : le motif est visible du responsable de l'enveloppe."</p>
-                {move || {
-                    let options: Vec<(String, String)> = std::iter::once((String::new(), "Choisir…".to_string()))
-                        .chain(
-                            fournisseurs.get().and_then(Result::ok).unwrap_or_default().into_iter()
-                                .map(|f| (f.id.to_string(), format!("{} · {}", f.numero, f.raison_sociale))),
-                        )
-                        .collect();
-                    view! { <Selection id="ach-u-fournisseur" libelle="Fournisseur" valeur=fournisseur options=options/> }
+        {move || (moteur.get().a("achats.commander") || moteur.get().a("achats.receptionner")).then(|| view! {
+            <section aria-labelledby="ac-commandes">
+                <h2 id="ac-commandes" class="vs-section-titre">"Commandes"</h2>
+                {move || match commandes.get() {
+                    None => view! { <Squelette lignes=3 libelle="Chargement des commandes…"/> }.into_any(),
+                    Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| commandes.refetch())/> }.into_any(),
+                    Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucune commande" message="Une commande naît d'une ou plusieurs demandes validées d'un même fournisseur."/> }.into_any(),
+                    Some(Ok(l)) => view! { <ListeCommandes liste=l choisie=commande_choisie/> }.into_any(),
                 }}
-                <ChampTexte id="ach-u-objet" libelle="Objet" valeur=objet/>
-                <ChampTexte id="ach-u-motif" libelle="Motif de l'urgence" valeur=motif/>
-                <ChampTexte id="ach-u-livraison" libelle="Livraison prévue" valeur=livraison genre="date"/>
-                <ChampTexte id="ach-u-lieu" libelle="Lieu de livraison" valeur=lieu/>
-                <EditeurLignes prefixe="ach-u-l" lignes=lignes/>
-                {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
-                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                    match composer_commande_urgence(
-                        &fournisseur.get_untracked(), &objet.get_untracked(), &motif.get_untracked(),
-                        &livraison.get_untracked(), &lieu.get_untracked(), &lignes.saisies_sans_suivi(),
-                    ) {
-                        Err(m) => erreur.set(Some(m)),
-                        Ok(b) => {
-                            erreur.set(None);
-                            ecriture.lancer(async move {
-                                let c = session::client().ach_creer_commande(&b).await?;
-                                Ok(format!("Commande d'urgence {} créée.", c.commande.numero))
-                            })
-                        }
-                    }
-                })>"Créer la commande d'urgence"</Bouton>
-            </details>
-        </section>
-    }
-}
-
-#[component]
-fn FicheCommande(
-    id: Uuid,
-    version: RwSignal<u32>,
-    ecriture: Ecriture,
-    choisie: RwSignal<Option<Uuid>>,
-) -> impl IntoView {
-    let detail = LocalResource::new(move || {
-        let _ = version.get();
-        async move { session::client().ach_commande(id).await }
-    });
-    view! {
-        <section aria-labelledby="ach-c-fiche">
-            <h2 id="ach-c-fiche" class="vs-section-titre">"Commande"</h2>
-            <Bouton variante=Variante::Discret on_click=Callback::new(move |_| choisie.set(None))>"Fermer"</Bouton>
-            {move || match detail.get() {
-                None => view! { <Squelette lignes=4 libelle="Chargement de la commande…"/> }.into_any(),
-                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| detail.refetch())/> }.into_any(),
-                Some(Ok(d)) => view! { <DetailCommande d=d ecriture=ecriture/> }.into_any(),
-            }}
-        </section>
-    }
-}
-
-#[component]
-fn DetailCommande(d: CommandeDetailDto, ecriture: Ecriture) -> impl IntoView {
-    let moteur = use_droits_moteur();
-    let a = actions_commande(&d.commande);
-    let id = d.commande.id;
-    let entete = phrase_commande(&d.commande);
-    let lieu = d.commande.lieu_livraison.clone();
-    let prevue = d.commande.date_livraison_prevue.map(jour);
-    view! {
-        <p>{entete}</p>
-        <p class="texte-attenue">{format!(
-            "{}{}{}",
-            if d.demandes.is_empty() { "Commande d'urgence".to_string() } else { format!("Demandes : {}", d.demandes.join(", ")) },
-            prevue.map(|p| format!(" · livraison prévue le {p}")).unwrap_or_default(),
-            lieu.map(|l| format!(" · {l}")).unwrap_or_default()
-        )}</p>
-        {d.commande.envoyee_le.is_some().then(|| view! { <p>"Envoyée au fournisseur."</p> })}
-        <h3>"Lignes"</h3>
-        <ul class="voy-liste voy-liste--simple">
-            {d.lignes.iter().map(|l| view! { <li class="voy-ligne">{phrase_ligne_commande(l)}</li> }).collect_view()}
-        </ul>
-        <h3>"Engagement budgétaire"</h3>
-        <ul class="voy-liste voy-liste--simple">
-            {d.engagements.iter().map(|e| view! {
-                <li class="voy-ligne">{format!(
-                    "Compte {} : engagé {} (initial {}){}",
-                    e.compte_numero, euros(e.montant_courant_centimes), euros(e.montant_initial_centimes),
-                    e.libere_motif.as_ref().map(|m| format!(" · libéré ({m})")).unwrap_or_default()
-                )}</li>
-            }).collect_view()}
-        </ul>
-        <h3>"Réceptions"</h3>
-        {if d.receptions.is_empty() {
-            view! { <p class="texte-attenue">"Aucune réception."</p> }.into_any()
-        } else {
-            view! {
-                <ul class="voy-liste voy-liste--simple">
-                    {d.receptions.iter().map(|r| view! {
-                        <li class="voy-ligne">{format!(
-                            "{} · {} le {}{}{}",
-                            r.numero,
-                            if r.nature == "service_fait" { "service fait" } else { "livraison" },
-                            jour(r.date_reception),
-                            r.bon_livraison_reference.as_ref().map(|b| format!(" · BL {b}")).unwrap_or_default(),
-                            if r.lignes.iter().any(|l| l.quantite_ecart > 0) { " · avec écart" } else { "" }
-                        )}</li>
-                    }).collect_view()}
-                </ul>
-            }.into_any()
+            </section>
+        })}
+        {move || moteur.get().a("achats.commander").then(|| view! { <NouvelleCommande validees=validees ecriture=ecriture/> })}
+        {move || match detail_commande.get() {
+            None => view! { <Squelette lignes=3 libelle="Chargement de la commande…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| detail_commande.refetch())/> }.into_any(),
+            Some(Ok(None)) => ().into_any(),
+            Some(Ok(Some(c))) => view! { <DetailCommande detail=c ecriture=ecriture/> }.into_any(),
         }}
-        <div class="ach-actions">
-            {move || (a.envoyer && moteur.get().a("achats.commander")).then(|| view! {
-                <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                    ecriture.lancer(async move {
-                        session::client().ach_envoyer_commande(id).await?;
-                        Ok("Commande envoyée au fournisseur.".to_string())
-                    })
-                })>"Envoyer au fournisseur"</Bouton>
-            })}
-            {move || (a.solder && moteur.get().a("achats.commander")).then(|| view! {
-                <ActionMotif id=format!("ach-c-solder-{id}") libelle="Solder la commande" variante=Variante::Secondaire ecriture=ecriture
-                    on_valider=Callback::new(move |m: String| {
-                        ecriture.lancer(async move {
-                            session::client().ach_decider_commande(id, "solder", Some(&m)).await?;
-                            Ok("Commande soldée : l'engagement restant est libéré.".to_string())
-                        })
-                    })/>
-            })}
-            {move || (a.annuler && moteur.get().a("achats.commander")).then(|| view! {
-                <ActionMotif id=format!("ach-c-annuler-{id}") libelle="Annuler la commande" variante=Variante::Danger ecriture=ecriture
-                    on_valider=Callback::new(move |m: String| {
-                        ecriture.lancer(async move {
-                            session::client().ach_decider_commande(id, "annuler", Some(&m)).await?;
-                            Ok("Commande annulée : l'engagement est libéré.".to_string())
-                        })
-                    })/>
-            })}
-        </div>
-        {move || (a.receptionner && a_un(&moteur.get(), &["achats.commander", "achats.receptionner", "achats.demander"])).then(|| view! { <Reception d=d.clone() ecriture=ecriture/> })}
-    }
-}
-
-/// Ligne de commande, libellé et zones saisies (conforme, écart, nature de l'écart, commentaire).
-type ChampsReception = (
-    Uuid,
-    String,
-    RwSignal<String>,
-    RwSignal<String>,
-    RwSignal<String>,
-    RwSignal<String>,
-);
-
-/// Saisie d'une réception : quantités conformes et en écart par ligne, ou « service fait » pour une prestation.
-#[component]
-fn Reception(d: CommandeDetailDto, ecriture: Ecriture) -> impl IntoView {
-    let id = d.commande.id;
-    let nature = RwSignal::new("livraison".to_string());
-    let jour_reception = RwSignal::new(String::new());
-    let bon = RwSignal::new(String::new());
-    let commentaire = RwSignal::new(String::new());
-    let erreur = RwSignal::new(None::<String>);
-    let alertes = RwSignal::new(Vec::<String>::new());
-    // Un jeu de signaux par ligne de commande.
-    let champs: Vec<ChampsReception> = d
-        .lignes
-        .iter()
-        .map(|l| {
-            (
-                l.id,
-                format!("{} (reste {})", l.designation, l.reste_a_recevoir),
-                RwSignal::new(String::new()),
-                RwSignal::new(String::new()),
-                RwSignal::new(String::new()),
-                RwSignal::new(String::new()),
-            )
-        })
-        .collect();
-    let champs = StoredValue::new(champs);
-    let natures = vec![
-        ("livraison".to_string(), "Livraison".to_string()),
-        (
-            "service_fait".to_string(),
-            "Service fait (prestation)".to_string(),
-        ),
-    ];
-    let natures_ecart: Vec<(String, String)> = std::iter::once((String::new(), "—".to_string()))
-        .chain(
-            NATURES_ECART
-                .iter()
-                .map(|(c, l)| (c.to_string(), l.to_string())),
-        )
-        .collect();
-    view! {
-        <details>
-            <summary>"Enregistrer une réception"</summary>
-            <p class="texte-attenue">"Seules les commandes dont vous êtes le demandeur se réceptionnent sans le droit de réception. Une quantité reçue au-delà du commandé lève une alerte."</p>
-            <Selection id=format!("ach-r-nature-{id}") libelle="Nature" valeur=nature options=natures/>
-            <ChampTexte id=format!("ach-r-date-{id}") libelle="Date de réception" valeur=jour_reception genre="date"/>
-            <ChampTexte id=format!("ach-r-bl-{id}") libelle="Référence du bon de livraison" valeur=bon/>
-            <ChampTexte id=format!("ach-r-comm-{id}") libelle="Commentaire" valeur=commentaire/>
-            {move || (nature.get() == "livraison").then(|| view! {
-                <ul class="voy-liste">
-                    {champs.get_value().into_iter().map(|(lid, libelle, conforme, ecart, nat, com)| view! {
-                        <li class="ach-ligne">
-                            <p>{libelle}</p>
-                            <ChampTexte id=format!("ach-r-conf-{lid}") libelle="Quantité conforme" valeur=conforme inputmode="numeric"/>
-                            <ChampTexte id=format!("ach-r-ecart-{lid}") libelle="Quantité en écart" valeur=ecart inputmode="numeric"/>
-                            <Selection id=format!("ach-r-nat-{lid}") libelle="Nature de l'écart" valeur=nat options=natures_ecart.clone()/>
-                            <ChampTexte id=format!("ach-r-lc-{lid}") libelle="Commentaire de la ligne" valeur=com/>
-                        </li>
-                    }).collect_view()}
-                </ul>
-            })}
-            {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
-            <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                let saisies: Vec<LigneReceptionSaisie> = champs.get_value().into_iter().map(|(lid, _, c, e, n, k)| LigneReceptionSaisie {
-                    ligne_id: Some(lid),
-                    conforme: c.get_untracked(),
-                    ecart: e.get_untracked(),
-                    nature_ecart: n.get_untracked(),
-                    commentaire: k.get_untracked(),
-                }).collect();
-                match composer_reception(&nature.get_untracked(), &jour_reception.get_untracked(), &bon.get_untracked(), &commentaire.get_untracked(), &saisies) {
-                    Err(m) => erreur.set(Some(m)),
-                    Ok(b) => {
-                        erreur.set(None);
-                        ecriture.lancer(async move {
-                            let r = session::client().ach_enregistrer_reception(id, &b).await?;
-                            alertes.set(r.alertes.clone());
-                            Ok(format!("Réception {} enregistrée : commande {}.", r.reception.numero, libelle_etat_commande(&r.commande_etat).to_lowercase()))
-                        })
-                    }
-                }
-            })>"Enregistrer la réception"</Bouton>
-            {move || {
-                let a = alertes.get();
-                (!a.is_empty()).then(|| view! {
-                    <ul class="voy-liste voy-liste--simple" role="status">
-                        {a.into_iter().map(|t| view! { <li>{t}</li> }).collect_view()}
-                    </ul>
-                })
-            }}
-        </details>
-    }
-}
-
-// ───────────────────────── livraisons attendues et contrats ─────────────────────────
-
-#[component]
-fn Reliquats(version: RwSignal<u32>) -> impl IntoView {
-    let liste = LocalResource::new(move || {
-        let _ = version.get();
-        async { session::client().ach_reliquats().await }
-    });
-    view! {
-        <section aria-labelledby="ach-rq">
-            <h2 id="ach-rq" class="vs-section-titre">"Livraisons attendues"</h2>
-            <p class="texte-attenue">"Ce qui reste à recevoir. Une relance au fournisseur est proposée quand la date prévue est dépassée."</p>
-            {move || match liste.get() {
-                None => view! { <Squelette lignes=3 libelle="Chargement des livraisons attendues…"/> }.into_any(),
-                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
-                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Rien à recevoir" message="Toutes les commandes envoyées sont livrées."/> }.into_any(),
+        <section aria-labelledby="ac-reliquats">
+            <h2 id="ac-reliquats" class="vs-section-titre">"Reliquats à recevoir"</h2>
+            {move || match reliquats.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement des reliquats…"/> }.into_any(),
+                // Sans droit de lecture des commandes, la section reste muette plutôt que d'alarmer.
+                Some(Err(ent_web_api::ApiError::Interdit(_))) => ().into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| reliquats.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Rien n'est en attente de livraison."</p> }.into_any(),
                 Some(Ok(l)) => view! {
                     <ul class="voy-liste voy-liste--simple">
                         {l.iter().map(|r| view! { <li class="voy-ligne">{phrase_reliquat(r)}</li> }).collect_view()}
@@ -785,46 +126,488 @@ fn Reliquats(version: RwSignal<u32>) -> impl IntoView {
 }
 
 #[component]
-fn Contrats(version: RwSignal<u32>) -> impl IntoView {
-    let liste = LocalResource::new(move || {
-        let _ = version.get();
-        async { session::client().ach_contrats().await }
-    });
-    let a_echoir = LocalResource::new(move || {
-        let _ = version.get();
-        async { session::client().ach_contrats_a_echoir(None).await }
-    });
+fn ListeDemandes(
+    ressource: LocalResource<Result<Vec<DemandeDto>, ent_web_api::ApiError>>,
+    choisie: RwSignal<Option<Uuid>>,
+    #[prop(into)] vide: String,
+) -> impl IntoView {
     view! {
-        <section aria-labelledby="ach-ct">
-            <h2 id="ach-ct" class="vs-section-titre">"Contrats et abonnements"</h2>
-            {move || match a_echoir.get() {
-                Some(Ok(l)) if !l.is_empty() => view! {
-                    <p role="status">"Reconduction tacite proche : dernier jour pour résilier"</p>
+        {move || match ressource.get() {
+            None => view! { <Squelette lignes=2 libelle="Chargement des demandes…"/> }.into_any(),
+            Some(Err(ent_web_api::ApiError::Interdit(_))) => ().into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ressource.refetch())/> }.into_any(),
+            Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">{vide.clone()}</p> }.into_any(),
+            Some(Ok(l)) => view! {
+                <ul class="voy-liste voy-liste--simple">
+                    {l.into_iter().map(|d| {
+                        let (id, texte, etat, ton) = (d.id, phrase_demande(&d), libelle_etat_demande(&d.etat), ton_demande(&d.etat));
+                        view! {
+                            <li class="voy-ligne">
+                                <span>{texte}</span>
+                                <Badge libelle=etat ton=ton/>
+                                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| choisie.set(Some(id)))>"Ouvrir"</Bouton>
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+            }.into_any(),
+        }}
+    }
+}
+
+/// Une ligne en cours de saisie : un signal par champ, clé croissante.
+#[derive(Clone, Copy)]
+struct LigneSaisie {
+    cle: u32,
+    designation: RwSignal<String>,
+    quantite: RwSignal<String>,
+    pu: RwSignal<String>,
+    tva: RwSignal<String>,
+    compte: RwSignal<String>,
+    categorie: RwSignal<String>,
+}
+
+impl LigneSaisie {
+    fn nouvelle(cle: u32) -> Self {
+        Self {
+            cle,
+            designation: RwSignal::new(String::new()),
+            quantite: RwSignal::new("1".to_string()),
+            pu: RwSignal::new(String::new()),
+            tva: RwSignal::new("20".to_string()),
+            compte: RwSignal::new(String::new()),
+            categorie: RwSignal::new(String::new()),
+        }
+    }
+    fn composer(&self) -> Result<LigneDemandeBody, String> {
+        let mut l = composer_ligne_demande(
+            &self.designation.get_untracked(),
+            &self.quantite.get_untracked(),
+            &self.pu.get_untracked(),
+            &self.tva.get_untracked(),
+            &self.compte.get_untracked(),
+        )?;
+        let cat = self.categorie.get_untracked();
+        if l.compte_numero.is_none() && cat.is_empty() {
+            return Err("Choisissez une catégorie d'achat ou saisissez un compte.".into());
+        }
+        l.categorie_code = Some(cat).filter(|c| !c.is_empty());
+        Ok(l)
+    }
+}
+
+#[component]
+fn NouvelleDemande(ecriture: Ecriture) -> impl IntoView {
+    let objet = RwSignal::new(String::new());
+    let suggere = RwSignal::new(String::new());
+    let date = RwSignal::new(String::new());
+    let lieu = RwSignal::new(String::new());
+    let justification = RwSignal::new(String::new());
+    let lignes = RwSignal::new(vec![LigneSaisie::nouvelle(0)]);
+    let prochaine = RwSignal::new(1u32);
+    let erreur = RwSignal::new(None::<String>);
+    let categories = LocalResource::new(|| async { session::client().cg_categories_achat().await });
+    view! {
+        <section aria-labelledby="ac-nouvelle">
+            <h2 id="ac-nouvelle" class="vs-section-titre">"Nouvelle demande"</h2>
+            <p class="texte-attenue">"La demande reste en brouillon jusqu'à sa soumission ; vous y verrez le disponible de votre enveloppe et ce que la validation exigera."</p>
+            <ChampTexte id="ac-objet" libelle="Objet" valeur=objet requis=true/>
+            <ChampTexte id="ac-suggere" libelle="Fournisseur suggéré" valeur=suggere/>
+            <ChampTexte id="ac-date" libelle="Date souhaitée" valeur=date genre="date"/>
+            <ChampTexte id="ac-lieu" libelle="Lieu de livraison" valeur=lieu/>
+            <ZoneTexte id="ac-justif" libelle="Justification" valeur=justification/>
+            <h3>"Lignes"</h3>
+            <For each=move || lignes.get() key=|l| l.cle let:l>
+                <fieldset class="ui-champ">
+                    <legend class="ui-champ__libelle">{format!("Ligne {}", l.cle + 1)}</legend>
+                    <ChampTexte id=format!("ac-l-des-{}", l.cle) libelle="Désignation" valeur=l.designation/>
+                    <ChampTexte id=format!("ac-l-q-{}", l.cle) libelle="Quantité" valeur=l.quantite inputmode="numeric"/>
+                    <ChampTexte id=format!("ac-l-pu-{}", l.cle) libelle="Prix unitaire HT (€)" valeur=l.pu inputmode="decimal"/>
+                    <ChampTexte id=format!("ac-l-tva-{}", l.cle) libelle="TVA (%)" valeur=l.tva inputmode="decimal"/>
+                    {move || {
+                        let mut options = vec![(String::new(), "— choisir —".to_string())];
+                        if let Some(Ok(c)) = categories.get() {
+                            options.extend(c.into_iter().filter(|c| c.actif).map(|c| (c.code, c.libelle)));
+                        }
+                        view! { <Selection id=format!("ac-l-cat-{}", l.cle) libelle="Catégorie d'achat" valeur=l.categorie options=options/> }
+                    }}
+                    <ChampTexte id=format!("ac-l-cpt-{}", l.cle) libelle="Compte (facultatif)" valeur=l.compte inputmode="numeric"
+                        aide="Prime sur la catégorie si vous le saisissez."/>
+                </fieldset>
+            </For>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                let k = prochaine.get_untracked();
+                prochaine.set(k + 1);
+                lignes.update(|v| v.push(LigneSaisie::nouvelle(k)));
+            })>"Ajouter une ligne"</Bouton>
+            {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
+            <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                let mut composees = Vec::new();
+                for l in lignes.get_untracked() {
+                    match l.composer() {
+                        Ok(c) => composees.push(c),
+                        Err(m) => { erreur.set(Some(format!("Ligne {} : {m}", l.cle + 1))); return; }
+                    }
+                }
+                match composer_demande(
+                    &objet.get_untracked(), None, &suggere.get_untracked(), &date.get_untracked(),
+                    &lieu.get_untracked(), &justification.get_untracked(), composees,
+                ) {
+                    Err(m) => erreur.set(Some(m)),
+                    Ok(b) => {
+                        erreur.set(None);
+                        ecriture.lancer(async move {
+                            let d = session::client().cg_creer_demande(&b).await?;
+                            objet.set(String::new());
+                            Ok(format!("Demande {} enregistrée en brouillon.", d.demande.numero))
+                        })
+                    }
+                }
+            })>"Enregistrer le brouillon"</Bouton>
+        </section>
+    }
+}
+
+#[component]
+fn DetailDemande(detail: DemandeDetailDto, ecriture: Ecriture) -> impl IntoView {
+    let d = detail.demande.clone();
+    let id = d.id;
+    let alertes = alertes_controle(&detail.controles);
+    let depassement = d.depassement || detail.controles.depassement;
+    let actions = actions_demande(&d);
+    let devis_libelle = RwSignal::new(String::new());
+    let devis_montant = RwSignal::new(String::new());
+    let devis_retenu = RwSignal::new(false);
+    let erreur = RwSignal::new(None::<String>);
+    let peut_devis = matches!(d.etat.as_str(), "brouillon" | "a_completer");
+    view! {
+        <section aria-labelledby="ac-detail">
+            <h2 id="ac-detail" class="vs-section-titre">{format!("Demande {}", d.numero)}</h2>
+            <p>{phrase_demande(&d)}</p>
+            {d.justification.clone().map(|j| view! { <p class="texte-attenue">{format!("Justification : {j}")}</p> })}
+            <ul class="voy-liste voy-liste--simple">
+                {detail.lignes.iter().map(|l| view! {
+                    <li class="voy-ligne">{format!("{} × {} à {} HT (compte {}) : {} HT", l.quantite, l.designation,
+                        euros(l.pu_ht_centimes), l.compte_numero, euros(l.total_ht_centimes))}</li>
+                }).collect_view()}
+            </ul>
+            {alertes.into_iter().map(|a| view! { <Alerte niveau=Niveau::Avertissement titre=a/> }).collect_view()}
+            <h3>"Disponible des enveloppes concernées"</h3>
+            <ul class="voy-liste voy-liste--simple">
+                {detail.controles.disponibles.iter().map(|x| view! { <li class="voy-ligne">{phrase_disponible(x)}</li> }).collect_view()}
+            </ul>
+            <h3>"Devis"</h3>
+            {if detail.devis.is_empty() {
+                view! { <p class="texte-attenue">"Aucun devis joint."</p> }.into_any()
+            } else {
+                view! {
                     <ul class="voy-liste voy-liste--simple">
-                        {l.iter().map(|c| view! { <li class="voy-ligne">{format!("{} · {} : avant le {}", c.numero, c.objet, jour(c.date_limite_resiliation))}</li> }).collect_view()}
-                    </ul>
-                }.into_any(),
-                Some(Err(e)) => view! { <p class="texte-attenue">{message_section("Contrats à échéance", &e)}</p> }.into_any(),
-                _ => view! { <span></span> }.into_any(),
-            }}
-            {move || match liste.get() {
-                None => view! { <Squelette lignes=3 libelle="Chargement des contrats…"/> }.into_any(),
-                Some(Err(ApiError::Interdit(m))) => view! { <p class="texte-attenue">{format!("Contrats : non accessibles ({m}).")}</p> }.into_any(),
-                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
-                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun contrat" message="Les contrats pluriannuels et leurs échéances apparaissent ici."/> }.into_any(),
-                Some(Ok(l)) => view! {
-                    <ul class="voy-liste voy-liste--simple">
-                        {l.iter().map(|c| view! {
-                            <li class="voy-ligne">{format!(
-                                "{} · {} · {} · {} HT par échéance · du {} au {}{} · {}",
-                                c.numero, c.fournisseur_numero, c.objet, euros(c.montant_echeance_ht_centimes), jour(c.date_debut), jour(c.date_fin),
-                                if c.reconduction_tacite { " · reconduction tacite" } else { "" },
-                                if c.etat == "resilie" { "résilié" } else { "actif" }
-                            )}</li>
+                        {detail.devis.iter().map(|x| view! {
+                            <li class="voy-ligne">{format!("{} : {} TTC{}", x.libelle, euros(x.montant_ttc_centimes), if x.retenu { " (retenu)" } else { "" })}</li>
                         }).collect_view()}
                     </ul>
-                }.into_any(),
+                }.into_any()
             }}
+            {peut_devis.then(|| view! {
+                <details>
+                    <summary>"Joindre un devis"</summary>
+                    <ChampTexte id="ac-devis-lib" libelle="Fournisseur ou référence du devis" valeur=devis_libelle/>
+                    <ChampTexte id="ac-devis-mnt" libelle="Montant TTC (€)" valeur=devis_montant inputmode="decimal"/>
+                    <Case id="ac-devis-retenu" libelle="Devis retenu" coche=devis_retenu/>
+                    {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                        match composer_devis(&devis_libelle.get_untracked(), &devis_montant.get_untracked(), devis_retenu.get_untracked()) {
+                            Err(m) => erreur.set(Some(m)),
+                            Ok(b) => {
+                                erreur.set(None);
+                                ecriture.lancer(async move {
+                                    session::client().cg_ajouter_devis(id, &b).await?;
+                                    Ok("Devis joint.".to_string())
+                                })
+                            }
+                        }
+                    })>"Joindre"</Bouton>
+                </details>
+            })}
+            <h3>"Historique"</h3>
+            <ul class="voy-liste voy-liste--simple">
+                {detail.validations.iter().map(|v| view! {
+                    <li class="voy-ligne">{format!("{} le {} : {}{}", v.etape, v.le.format("%d/%m/%Y %H:%M"), v.decision,
+                        v.motif.as_deref().map(|m| format!(" — {m}")).unwrap_or_default())}</li>
+                }).collect_view()}
+            </ul>
+            <div class="voy-ligne">
+                {actions.iter().map(|a| {
+                    let a: &'static str = a;
+                    view! { <ActionDemande id=id action=a depassement=depassement ecriture=ecriture/> }
+                }).collect_view()}
+            </div>
+        </section>
+    }
+}
+
+#[component]
+fn ActionDemande(
+    id: Uuid,
+    action: &'static str,
+    depassement: bool,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let libelle = libelle_action_demande(action);
+    let message = format!("Demande : {}.", libelle.to_lowercase());
+    if motif_requis(action, depassement) {
+        view! {
+            <ActionMotif id=format!("ac-{action}-{id}") libelle_bouton=libelle libelle_motif="Motif" ecriture=ecriture
+                action=Callback::new(move |m: String| {
+                    let message = message.clone();
+                    ecriture.lancer(async move {
+                        session::client().cg_decider_demande(id, action, Some(m)).await?;
+                        Ok(message)
+                    })
+                })/>
+        }.into_any()
+    } else if action == "soumettre" {
+        let derogation = RwSignal::new(String::new());
+        view! {
+            <details>
+                <summary>{libelle}</summary>
+                <ChampTexte id=format!("ac-derog-{id}") libelle="Dérogation à la règle des deux devis (facultatif)" valeur=derogation/>
+                <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    let m = Some(derogation.get_untracked().trim().chars().take(300).collect::<String>()).filter(|m| !m.is_empty());
+                    ecriture.lancer(async move {
+                        session::client().cg_soumettre_demande(id, m).await?;
+                        Ok("Demande soumise à validation.".to_string())
+                    })
+                })>"Soumettre à validation"</Bouton>
+            </details>
+        }.into_any()
+    } else {
+        view! {
+            <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                let message = message.clone();
+                ecriture.lancer(async move {
+                    session::client().cg_decider_demande(id, action, None).await?;
+                    Ok(message)
+                })
+            })>{libelle}</Bouton>
+        }
+        .into_any()
+    }
+}
+
+#[component]
+fn ListeCommandes(liste: Vec<CommandeDto>, choisie: RwSignal<Option<Uuid>>) -> impl IntoView {
+    view! {
+        <ul class="voy-liste voy-liste--simple">
+            {liste.into_iter().map(|c| {
+                let (id, texte, etat, ton) = (c.id, phrase_commande(&c), libelle_etat_commande(&c.etat), ton_commande(&c.etat));
+                view! {
+                    <li class="voy-ligne">
+                        <span>{texte}</span>
+                        <Badge libelle=etat ton=ton/>
+                        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| choisie.set(Some(id)))>"Ouvrir"</Bouton>
+                    </li>
+                }
+            }).collect_view()}
+        </ul>
+    }
+}
+
+#[component]
+fn NouvelleCommande(
+    validees: LocalResource<Result<Vec<DemandeDto>, ent_web_api::ApiError>>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let cochees = RwSignal::new(Vec::<Uuid>::new());
+    let erreur = RwSignal::new(None::<String>);
+    view! {
+        <section aria-labelledby="ac-cmd-nouvelle">
+            <h2 id="ac-cmd-nouvelle" class="vs-section-titre">"Passer commande"</h2>
+            <p class="texte-attenue">"Cochez une ou plusieurs demandes validées du même fournisseur. L'engagement budgétaire naît avec la commande."</p>
+            {move || match validees.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement des demandes validées…"/> }.into_any(),
+                Some(Err(ent_web_api::ApiError::Interdit(_))) => ().into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| validees.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucune demande validée à commander."</p> }.into_any(),
+                Some(Ok(l)) => {
+                    cochees.set(Vec::new());
+                    view! {
+                    <ul class="voy-liste voy-liste--simple">
+                        {l.into_iter().map(|d| {
+                            let (id, texte) = (d.id, phrase_demande(&d));
+                            let coche = RwSignal::new(false);
+                            Effect::new(move |_| {
+                                let c = coche.get();
+                                cochees.update(|v| {
+                                    v.retain(|x| *x != id);
+                                    if c { v.push(id); }
+                                });
+                            });
+                            view! { <li class="voy-ligne"><Case id=format!("ac-cmd-{id}") libelle=texte coche=coche/></li> }
+                        }).collect_view()}
+                    </ul>
+                }.into_any() }
+            }}
+            {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
+            <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                let ids = cochees.get_untracked();
+                if ids.is_empty() {
+                    erreur.set(Some("Cochez au moins une demande validée.".into()));
+                    return;
+                }
+                erreur.set(None);
+                ecriture.lancer(async move {
+                    let c = session::client()
+                        .cg_creer_commande(&CreerCommandeBody { demande_ids: ids, ..Default::default() })
+                        .await?;
+                    Ok(format!("Commande {} créée.", c.commande.numero))
+                })
+            })>"Créer la commande"</Bouton>
+        </section>
+    }
+}
+
+/// Une ligne de réception en cours de saisie.
+#[derive(Clone)]
+struct SaisieChamps {
+    ligne: Uuid,
+    designation: String,
+    conforme: RwSignal<String>,
+    ecart: RwSignal<String>,
+    nature: RwSignal<String>,
+}
+
+#[component]
+fn DetailCommande(detail: CommandeDetailDto, ecriture: Ecriture) -> impl IntoView {
+    let moteur = use_droits_moteur();
+    let c = detail.commande.clone();
+    let id = c.id;
+    let ouverte = matches!(c.etat.as_str(), "emise" | "partielle");
+    let envoyee = c.envoyee_le.is_some();
+    let emise = c.etat == "emise";
+    let soldable = !matches!(c.etat.as_str(), "close" | "annulee");
+    let receptionnable = ouverte;
+    let saisies: Vec<SaisieChamps> = detail
+        .lignes
+        .iter()
+        .map(|l| SaisieChamps {
+            ligne: l.id,
+            designation: l.designation.clone(),
+            conforme: RwSignal::new(String::new()),
+            ecart: RwSignal::new(String::new()),
+            nature: RwSignal::new(String::new()),
+        })
+        .collect();
+    let date = RwSignal::new(String::new());
+    let bl = RwSignal::new(String::new());
+    let commentaire = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let saisies_envoi = saisies.clone();
+    let nature_options = vec![
+        (String::new(), "—".to_string()),
+        (
+            "manquant".to_string(),
+            libelle_ecart("manquant").to_string(),
+        ),
+        ("abime".to_string(), libelle_ecart("abime").to_string()),
+        (
+            "non_conforme".to_string(),
+            libelle_ecart("non_conforme").to_string(),
+        ),
+    ];
+    view! {
+        <section aria-labelledby="ac-cmd-detail">
+            <h2 id="ac-cmd-detail" class="vs-section-titre">{format!("Commande {}", c.numero)}</h2>
+            <p>{phrase_commande(&c)}</p>
+            {(!detail.demandes.is_empty()).then(|| view! { <p class="texte-attenue">{format!("Demandes réunies : {}.", detail.demandes.join(", "))}</p> })}
+            <ul class="voy-liste voy-liste--simple">
+                {detail.lignes.iter().map(|l| view! { <li class="voy-ligne">{phrase_ligne_commande(l)}</li> }).collect_view()}
+            </ul>
+            <h3>"Engagements"</h3>
+            <ul class="voy-liste voy-liste--simple">
+                {detail.engagements.iter().map(|e| view! {
+                    <li class="voy-ligne">{format!("Compte {} : engagé {} (initial {}){}", e.compte_numero, euros(e.montant_courant_centimes),
+                        euros(e.montant_initial_centimes), if e.libere_le.is_some() { ", libéré" } else { "" })}</li>
+                }).collect_view()}
+            </ul>
+            <h3>"Réceptions"</h3>
+            {if detail.receptions.is_empty() {
+                view! { <p class="texte-attenue">"Rien n'a encore été reçu."</p> }.into_any()
+            } else {
+                view! {
+                    <ul class="voy-liste voy-liste--simple">
+                        {detail.receptions.iter().map(|r| view! {
+                            <li class="voy-ligne">{format!("{} du {}{}", r.numero, r.date_reception.format("%d/%m/%Y"),
+                                r.bon_livraison_reference.as_deref().map(|b| format!(", bon de livraison {b}")).unwrap_or_default())}</li>
+                        }).collect_view()}
+                    </ul>
+                }.into_any()
+            }}
+            {move || (moteur.get().a("achats.commander") && soldable).then(|| view! {
+                <div class="voy-ligne">
+                    {(!envoyee && emise).then(|| view! {
+                        <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                            ecriture.lancer(async move {
+                                session::client().cg_envoyer_commande(id).await?;
+                                Ok("Commande envoyée au fournisseur.".to_string())
+                            })
+                        })>"Envoyer au fournisseur"</Bouton>
+                    })}
+                    {emise.then(|| view! {
+                    <ActionMotif id="ac-cmd-annuler" libelle_bouton="Annuler la commande" libelle_motif="Motif de l'annulation (l'engagement est libéré)" ecriture=ecriture
+                        action=Callback::new(move |m: String| {
+                            ecriture.lancer(async move {
+                                session::client().cg_cloturer_commande(id, "annuler", &m).await?;
+                                Ok("Commande annulée, engagement libéré.".to_string())
+                            })
+                        })/>
+                    })}
+                    <ActionMotif id="ac-cmd-solder" libelle_bouton="Solder le reliquat" libelle_motif="Motif (le reste ne sera pas livré)" ecriture=ecriture
+                        action=Callback::new(move |m: String| {
+                            ecriture.lancer(async move {
+                                session::client().cg_cloturer_commande(id, "solder", &m).await?;
+                                Ok("Commande soldée.".to_string())
+                            })
+                        })/>
+                </div>
+            })}
+            {move || (moteur.get().a("achats.receptionner") && receptionnable).then(|| {
+                let saisies = saisies.clone();
+                let saisies_envoi = saisies_envoi.clone();
+                let nature_options = nature_options.clone();
+                view! {
+                    <details>
+                        <summary>"Enregistrer une réception"</summary>
+                        <ChampTexte id="ac-rec-date" libelle="Date de réception" valeur=date genre="date"/>
+                        <ChampTexte id="ac-rec-bl" libelle="Référence du bon de livraison" valeur=bl/>
+                        {saisies.into_iter().map(|SaisieChamps { ligne: lid, designation: nom, conforme, ecart, nature }| view! {
+                            <fieldset class="ui-champ">
+                                <legend class="ui-champ__libelle">{nom}</legend>
+                                <ChampTexte id=format!("ac-rec-c-{lid}") libelle="Quantité conforme reçue" valeur=conforme inputmode="numeric"/>
+                                <ChampTexte id=format!("ac-rec-e-{lid}") libelle="Quantité en écart" valeur=ecart inputmode="numeric"/>
+                                <Selection id=format!("ac-rec-n-{lid}") libelle="Nature de l'écart" valeur=nature options=nature_options.clone()/>
+                            </fieldset>
+                        }).collect_view()}
+                        <ChampTexte id="ac-rec-com" libelle="Commentaire" valeur=commentaire/>
+                        {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
+                        <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                            let s: Vec<SaisieReception> = saisies_envoi.iter().map(|x| SaisieReception {
+                                ligne: x.ligne, conforme: x.conforme.get_untracked(), ecart: x.ecart.get_untracked(), nature: x.nature.get_untracked(),
+                            }).collect();
+                            match composer_reception(&date.get_untracked(), &bl.get_untracked(), &commentaire.get_untracked(), &s) {
+                                Err(m) => erreur.set(Some(m)),
+                                Ok(b) => {
+                                    erreur.set(None);
+                                    ecriture.lancer(async move {
+                                        let r = session::client().cg_enregistrer_reception(id, &b).await?;
+                                        Ok(phrase_resultat_reception(&r))
+                                    })
+                                }
+                            }
+                        })>"Enregistrer la réception"</Bouton>
+                    </details>
+                }
+            })}
         </section>
     }
 }

@@ -253,6 +253,21 @@ class TransportHttps(
             }
             val statut = c.responseCode
             val flux = if (statut >= 400) c.errorStream else c.inputStream
+            if (requete.binaire && statut in 200..299) {
+                // Fichier (PDF) : octets tels quels, plafonnés pour ne pas saturer la mémoire.
+                val octets = flux?.use { f ->
+                    val sortie = java.io.ByteArrayOutputStream()
+                    val tampon = ByteArray(16 * 1024)
+                    while (true) {
+                        val n = f.read(tampon)
+                        if (n < 0) break
+                        if (sortie.size() + n > PLAFOND_FICHIER_OCTETS) throw IOException("Fichier trop volumineux.")
+                        sortie.write(tampon, 0, n)
+                    }
+                    sortie.toByteArray()
+                } ?: ByteArray(0)
+                return@withContext ReponseHttp(statut, "", octets)
+            }
             val texte = flux?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
             ReponseHttp(statut, texte)
         } finally {
@@ -262,6 +277,7 @@ class TransportHttps(
 
     private companion object {
         val METHODES = setOf("GET", "POST", "PUT", "DELETE")
+        const val PLAFOND_FICHIER_OCTETS = 25 * 1024 * 1024
     }
 }
 

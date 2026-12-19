@@ -82,6 +82,18 @@ impl Date {
         ((self.jours_civils() + 3).rem_euclid(7)) as u8
     }
 
+    /// Ajoute des mois en ramenant le jour à la fin du mois d'arrivée si besoin (31 janvier + 1 mois = 28 ou 29 février).
+    pub fn ajouter_mois(&self, n: i32) -> Date {
+        let total = self.annee * 12 + i32::from(self.mois) - 1 + n.clamp(-12_000, 12_000);
+        let annee = total.div_euclid(12);
+        let mois = (total.rem_euclid(12) + 1) as u8;
+        Date {
+            annee,
+            mois,
+            jour: self.jour.min(jours_dans_mois(annee, mois)),
+        }
+    }
+
     pub fn dernier_jour_du_mois(&self) -> Date {
         Date {
             annee: self.annee,

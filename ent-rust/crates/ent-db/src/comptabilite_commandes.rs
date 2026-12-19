@@ -968,8 +968,7 @@ impl PgEnt {
         }
         let mut dates = Vec::new();
         let mut k = 0u32;
-        loop {
-            let Some(d) = b.date_debut.checked_add_months(Months::new(k * pas)) else { break };
+        while let Some(d) = b.date_debut.checked_add_months(Months::new(k * pas)) {
             if d > b.date_fin {
                 break;
             }

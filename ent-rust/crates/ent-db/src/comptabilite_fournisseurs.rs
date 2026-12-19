@@ -101,7 +101,7 @@ fn luhn_valide(s: &str, n: usize) -> bool {
             d
         })
         .sum();
-    somme % 10 == 0
+    somme.is_multiple_of(10)
 }
 
 fn chiffres(t: &str) -> String {

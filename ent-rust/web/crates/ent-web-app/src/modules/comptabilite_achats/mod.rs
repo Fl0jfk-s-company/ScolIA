@@ -1,22 +1,47 @@
-//! Achats de la comptabilité (socle 48, lots CG5 à CG7a) : fournisseurs, demandes d'achat, commandes et réceptions, factures
-//! fournisseurs et lots de paiement SEPA.
-//!
-//! Routes : `/web/comptabilite/fournisseurs`, `/web/comptabilite/achats`, `/web/comptabilite/factures-fournisseurs`,
-//! `/web/comptabilite/paiements-fournisseurs`. **L'écran n'ajoute aucune règle** : droits (`fournisseurs.*`, `achats.*`,
-//! `factures_fournisseurs.*`, `paiements_fournisseurs.*`), séparation des tâches (personne ne valide sa propre demande, le
-//! second valideur d'un IBAN ou d'un lot n'est pas le préparateur), seuils, rapprochement et double validation sont ceux du
-//! serveur. Montants en centimes ; **aucun IBAN complet** : seuls des masques sont affichés.
+//! Comptabilité, achats (socle 48, écrans CG-W1 et CG-W2) : `/web/comptabilite/fournisseurs` (fiches, IBAN avec contre-appel et
+//! second valideur, vigilance, blocage) et `/web/comptabilite/achats` (mes demandes, file du valideur, commandes, réceptions,
+//! reliquats). L'écran n'ajoute aucune règle : droits `fournisseurs.*` et `achats.*`, séparation des tâches, seuils, carence d'IBAN et
+//! disponible budgétaire sont ceux du serveur. **Aucun IBAN complet n'est jamais affiché** (masque seulement) ; aucun nom d'élève
+//! ni de famille (R-CG21).
 
 mod achats;
-mod commun;
-mod factures;
 mod fournisseurs;
-mod lots;
-mod modele;
+pub(crate) mod modele;
 
 pub use achats::PageAchats;
-pub use commun::{a_un, message_section, ActionMotif, EditeurLignes, Lignes};
-pub use factures::PageFacturesFournisseurs;
 pub use fournisseurs::PageFournisseurs;
-pub use lots::PagePaiementsFournisseurs;
-pub use modele::composer_facture_piece;
+
+use leptos::prelude::*;
+
+use crate::noyau::ecriture::Ecriture;
+
+/// Motif saisi puis action : le bouton reste inactif tant que le motif manque (le serveur le refuserait de toute façon).
+#[component]
+pub(crate) fn ActionMotif(
+    #[prop(into)] id: String,
+    #[prop(into)] libelle_bouton: String,
+    #[prop(into)] libelle_motif: String,
+    ecriture: Ecriture,
+    action: Callback<String>,
+) -> impl IntoView {
+    use ent_web_ui::{Bouton, ChampTexte, Variante};
+    let motif = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let champ = id.clone();
+    view! {
+        <details>
+            <summary>{libelle_bouton.clone()}</summary>
+            <ChampTexte id=champ libelle=libelle_motif valeur=motif/>
+            {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                match modele::motif_obligatoire(&motif.get_untracked()) {
+                    Err(m) => erreur.set(Some(m)),
+                    Ok(m) => {
+                        erreur.set(None);
+                        action.run(m);
+                    }
+                }
+            })>{libelle_bouton}</Bouton>
+        </details>
+    }
+}

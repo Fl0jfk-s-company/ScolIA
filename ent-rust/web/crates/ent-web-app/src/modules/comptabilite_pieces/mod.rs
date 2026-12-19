@@ -6,6 +6,7 @@
 //! contrôles sont ceux du serveur. Rien n'est validé sans un geste humain ; la valeur lue par la machine et la valeur validée sont deux
 //! choses séparées ; l'IBAN imprimé n'est jamais affiché en clair ni utilisé pour payer. Sans OCR : un scan sans texte se saisit à la main.
 
+mod commun;
 mod ecran;
 mod modele;
 

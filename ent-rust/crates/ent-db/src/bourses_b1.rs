@@ -79,16 +79,9 @@ pub struct DossierFamilleVue {
     pub decide_le: Option<DateTime<Utc>>,
 }
 
-/// Avis de décision aux responsables de l'élève et à l'élève majeur : **aucun montant ni motif** dans le texte (il est lu dans
-/// l'ENT, derrière les droits). Idempotent par événement. Appelée dans la transaction de la décision.
-pub(crate) async fn notifier_decision(
-    conn: &mut sqlx::PgConnection,
-    etab: Uuid,
-    dossier: Uuid,
-    eleve: Uuid,
-    evenement: Uuid,
-    accord: bool,
-) -> Result<(), EntDbError> {
+/// Prénom de l'élève et destinataires d'un message de bourse : responsables (autorité parentale ou payeur, `true` = lien) et élève
+/// majeur (`false`). Une seule requête par liste.
+pub(crate) async fn destinataires_famille(conn: &mut sqlx::PgConnection, etab: Uuid, eleve: Uuid) -> Result<(String, Vec<(Uuid, bool)>), EntDbError> {
     let prenom: Option<(String,)> = sqlx::query_as("SELECT prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
         .bind(etab)
         .bind(eleve)
@@ -103,13 +96,27 @@ pub(crate) async fn notifier_decision(
          UNION
          SELECT ec.user_id, false FROM ent_eleve_compte ec JOIN ent_eleve m ON m.etablissement_id = ec.etablissement_id AND m.id = ec.eleve_id
           WHERE ec.etablissement_id = $1 AND ec.eleve_id = $2
-            AND m.date_naissance IS NOT NULL AND m.date_naissance <= (ent_aujourdhui() - interval '18 years')::date",
+            AND ent_eleve_est_majeur(m.date_naissance, m.date_naissance_precision, m.date_naissance_statut, ent_aujourdhui())",
     )
     .bind(etab)
     .bind(eleve)
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
+    Ok((prenom, destinataires))
+}
+
+/// Avis de décision aux responsables de l'élève et à l'élève majeur : **aucun montant ni motif** dans le texte (il est lu dans
+/// l'ENT, derrière les droits). Idempotent par événement. Appelée dans la transaction de la décision.
+pub(crate) async fn notifier_decision(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    dossier: Uuid,
+    eleve: Uuid,
+    evenement: Uuid,
+    accord: bool,
+) -> Result<(), EntDbError> {
+    let (prenom, destinataires) = destinataires_famille(conn, etab, eleve).await?;
     let titre = if accord { "Bourse : décision" } else { "Bourse : réponse à la demande" };
     let corps = format!("La décision sur la demande de bourse de {prenom} est disponible. Ouvrez « Bourses » pour la lire.");
     let maintenant = Utc::now();
@@ -159,7 +166,7 @@ impl PgEnt {
                      OR EXISTS (SELECT 1 FROM ent_eleve_compte ec
                                   JOIN ent_eleve m ON m.etablissement_id = ec.etablissement_id AND m.id = ec.eleve_id
                                  WHERE ec.etablissement_id = d.etablissement_id AND ec.eleve_id = d.eleve_id AND ec.user_id = $2
-                                   AND m.date_naissance IS NOT NULL AND m.date_naissance <= (ent_aujourdhui() - interval '18 years')::date))
+                                   AND ent_eleve_est_majeur(m.date_naissance, m.date_naissance_precision, m.date_naissance_statut, ent_aujourdhui())))
               ORDER BY c.annee_scolaire DESC, e.nom, e.prenom, d.id
               LIMIT 200",
         )

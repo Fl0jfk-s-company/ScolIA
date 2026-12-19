@@ -5,7 +5,7 @@ use uuid::Uuid;
 use crate::tenant_tx::TenantTx;
 
 /// Paramètres de [`PgEleveRepo::rechercher`] : tout ce que l'appelant a le droit de voir.
-pub(crate) struct ParamsRecherche<'a> {
+pub struct ParamsRecherche<'a> {
     pub etablissement_id: Uuid,
     pub q: &'a str,
     pub limit: i64,
@@ -197,7 +197,7 @@ impl PgEleveRepo {
     /// et prénoms d'état civil seulement avec G2 partout). Un identifiant complet (INE, badge)
     /// ou un début de numéro d'élève retrouve l'élève seulement avec les droits correspondants :
     /// jamais de recherche par préfixe d'INE (pas d'énumération).
-    pub(crate) async fn rechercher(
+    pub async fn rechercher(
         conn: &mut PgConnection,
         p: &ParamsRecherche<'_>,
     ) -> Result<Vec<Eleve>, sqlx::Error> {

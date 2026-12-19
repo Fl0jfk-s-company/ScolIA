@@ -16,9 +16,7 @@ use super::modele::*;
 use crate::modules::cahier::fichiers::{
     lire_fichier_choisi, ouvrir_adresse, FichierChoisi, Lecture,
 };
-use crate::modules::comptabilite_achats::{
-    a_un, message_section, ActionMotif, EditeurLignes, Lignes,
-};
+use super::commun::{a_un, composer_facture_piece, message_section, ActionMotif, EditeurLignes, Lignes};
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -417,7 +415,7 @@ fn Validation(d: PieceDetailDto, ecriture: Ecriture) -> impl IntoView {
     let erreur = RwSignal::new(None::<String>);
     let fournisseurs = LocalResource::new(|| async {
         session::client()
-            .ach_fournisseurs(Some("actif"), None)
+            .cg_fournisseurs(Some("actif"), None)
             .await
     });
     let classes = vec![
@@ -460,7 +458,7 @@ fn Validation(d: PieceDetailDto, ecriture: Ecriture) -> impl IntoView {
             })}
             {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
             <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                match crate::modules::comptabilite_achats::composer_facture_piece(
+                match composer_facture_piece(
                     &fournisseur.get_untracked(), &reference.get_untracked(), &jour_facture.get_untracked(), &echeance.get_untracked(),
                     &iban.get_untracked(), &lignes.saisies_sans_suivi(),
                 ) {
