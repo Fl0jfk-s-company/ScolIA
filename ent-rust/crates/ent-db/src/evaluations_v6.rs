@@ -519,6 +519,55 @@ impl PgEnt {
         jour: NaiveDate,
         body: &SaisirAppreciationBody,
     ) -> Result<SaisieAppreciationDto, EntDbError> {
+        let (appreciation, texte, s) = self
+            .eva_v6_enregistrer(etab, acteur, role, jour, body)
+            .await?;
+        let ctx = self
+            .eva_v6_contexte(
+                etab,
+                acteur,
+                role,
+                body.eleve_id,
+                body.periode_id,
+                body.type_appreciation.as_str(),
+                body.cours_id,
+                &texte,
+                &s,
+            )
+            .await?;
+        Ok(SaisieAppreciationDto {
+            controles: controler(&texte, &ctx),
+            appreciation,
+        })
+    }
+
+    /// Même écriture que [`Self::eva_v6_saisir_for_actor`] (mêmes droits, même fenêtre, même verrou de l'état de la
+    /// classe, même contrainte d'unicité), SANS le calcul des avertissements de cohérence : ils ne servent qu'à
+    /// l'écran de saisie (moyenne du cours, prénoms voisins, textes identiques) et coûtent plusieurs requêtes par
+    /// appréciation. Pour les chargements en série (chargeur de démonstration, imports) qui n'affichent rien.
+    pub async fn eva_v6_saisir_sans_controles_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        jour: NaiveDate,
+        body: &SaisirAppreciationBody,
+    ) -> Result<AppreciationV6Dto, EntDbError> {
+        Ok(self
+            .eva_v6_enregistrer(etab, acteur, role, jour, body)
+            .await?
+            .0)
+    }
+
+    /// Écriture commune : rend l'appréciation enregistrée, son texte normalisé et la situation de l'élève.
+    async fn eva_v6_enregistrer(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        jour: NaiveDate,
+        body: &SaisirAppreciationBody,
+    ) -> Result<(AppreciationV6Dto, String, Situation), EntDbError> {
         Self::exiger_staff(role)?;
         let t = body.type_appreciation.as_str();
         if !TYPES_APPRECIATION.contains(&t) {
@@ -701,23 +750,7 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         let appreciation = lue(&row, acteur)?.dto;
-        let ctx = self
-            .eva_v6_contexte(
-                etab,
-                acteur,
-                role,
-                body.eleve_id,
-                body.periode_id,
-                t,
-                body.cours_id,
-                &texte,
-                &s,
-            )
-            .await?;
-        Ok(SaisieAppreciationDto {
-            controles: controler(&texte, &ctx),
-            appreciation,
-        })
+        Ok((appreciation, texte, s))
     }
 
     /// Jette un brouillon (son auteur seulement). Rien ne se supprime : l'état devient `jete`.

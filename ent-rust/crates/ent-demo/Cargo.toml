@@ -13,6 +13,7 @@ thiserror = { workspace = true }
 ent-db = { path = "../ent-db" }
 domain-eleve = { path = "../domain-eleve" }
 uuid = { workspace = true }
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 chrono = { workspace = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 ent-auth = { path = "../ent-auth" }

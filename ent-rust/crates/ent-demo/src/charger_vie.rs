@@ -11,6 +11,7 @@
 use crate::{ErreurDemo, Jeu};
 use chrono::{DateTime, NaiveDate, Utc};
 use ent_db::PgEnt;
+use futures_util::StreamExt;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
@@ -21,6 +22,16 @@ pub(crate) fn etape<E: std::fmt::Display>(nom: &'static str) -> impl FnOnce(E) -
 pub(crate) fn date(v: &str) -> Result<NaiveDate, ErreurDemo> {
     NaiveDate::parse_from_str(v, "%Y-%m-%d")
         .map_err(|e| ErreurDemo::Ecriture(format!("date « {v} » : {e}")))
+}
+
+/// Nombre de professeurs servis en même temps par les paliers qui écrivent « comme chaque professeur » (notes,
+/// appréciations). Chacun écrit dans ses propres cours : les écritures ne se marchent pas dessus, seule la base est
+/// sollicitée en parallèle. `SCOLIA_DEMO_PARALLELISME=1` rétablit le passage strictement séquentiel.
+pub(crate) fn parallelisme() -> usize {
+    std::env::var("SCOLIA_DEMO_PARALLELISME")
+        .ok()
+        .and_then(|x| x.parse::<usize>().ok())
+        .map_or(4, |n| n.clamp(1, 8))
 }
 
 /// Compte connecté : utilisateur et rôle de session.
@@ -194,15 +205,24 @@ pub async fn charger_notes(v: &mut Vie<'_>) -> Result<(usize, usize), ErreurDemo
     for (i, p) in prof.iter().enumerate() {
         par_prof.entry(p).or_default().push(i);
     }
-    let (mut crees, mut ecrites) = (0, 0);
+    // Connexions d'abord (une par professeur, mises en cache), puis écritures : professeurs en parallèle (chacun crée
+    // ses évaluations dans ses propres cours), chaque écriture passant par les services de l'écran de saisie.
+    let mut comptes = Vec::new();
     for (pers, lignes) in par_prof {
-        let c = v.personnel(pers).await?;
+        comptes.push((pers.to_string(), v.personnel(pers).await?, lignes));
+    }
+    let (v, matieres, notes_de) = (&*v, &matieres, &notes_de);
+    let (id, cible, mat, jour, titre, coef, bareme) =
+        (&id, &cible, &mat, &jour, &titre, &coef, &bareme);
+    let (n_eleve, n_val, n_statut) = (&n_eleve, &n_val, &n_statut);
+    let travail = move |(pers, c, lignes): (String, Compte, Vec<usize>)| async move {
         let ens = v
             .ent
             .eva_v3_enseignements_for_actor(v.etab, c.user, &c.role, v.jour)
             .await
             .map_err(etape("enseignements"))?;
         // Grille déjà vue par (cours, période) : titres et dates des évaluations existantes.
+        let (mut crees, mut ecrites) = (0usize, 0usize);
         let mut existantes: BTreeMap<Uuid, Vec<(String, NaiveDate)>> = BTreeMap::new();
         for i in lignes {
             let base = mat[i].strip_suffix("_SPE").unwrap_or(mat[i]);
@@ -326,6 +346,16 @@ pub async fn charger_notes(v: &mut Vie<'_>) -> Result<(usize, usize), ErreurDemo
                 )));
             }
         }
+        Ok::<(usize, usize), ErreurDemo>((crees, ecrites))
+    };
+    let mut flux = futures_util::stream::iter(comptes)
+        .map(travail)
+        .buffer_unordered(parallelisme());
+    let (mut crees, mut ecrites) = (0, 0);
+    while let Some(r) = flux.next().await {
+        let (c, e) = r?;
+        crees += c;
+        ecrites += e;
     }
     Ok((crees, ecrites))
 }
@@ -528,8 +558,8 @@ pub async fn charger_appreciations(v: &mut Vie<'_>) -> Result<usize, ErreurDemo>
         apps.colonne("matiere"),
         apps.colonne("appreciation"),
     );
-    // Chaque saisie recalcule les moyennes de la classe (≈ 0,5 s) : par défaut, les trois matières principales de chaque
-    // élève ; `SCOLIA_DEMO_APPRECIATIONS=toutes` charge tout le fichier (une heure environ).
+    // Par défaut, les trois matières principales de chaque élève ; `SCOLIA_DEMO_APPRECIATIONS=toutes` charge tout le
+    // fichier (la saisie sans avertissements et les professeurs en parallèle ramènent cela à quelques minutes).
     let toutes = std::env::var("SCOLIA_DEMO_APPRECIATIONS").is_ok_and(|x| x == "toutes");
     const PRINCIPALES: [&str; 3] = ["FR", "MA", "HG"];
     let mut par_prof: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
@@ -541,14 +571,21 @@ pub async fn charger_appreciations(v: &mut Vie<'_>) -> Result<usize, ErreurDemo>
             par_prof.entry(prof).or_default().push(i);
         }
     }
-    let mut ecrites = 0;
+    // Connexions d'abord (une par professeur, mises en cache), puis écritures : professeurs en parallèle (chacun écrit
+    // dans ses propres cours), chaque appréciation passant par le même service que l'écran de saisie.
+    let mut comptes = Vec::new();
     for (pers, lignes) in par_prof {
-        let c = v.personnel(pers).await?;
+        comptes.push((v.personnel(pers).await?, lignes));
+    }
+    let (v, matieres, qui) = (&*v, &matieres, &qui);
+    let (a_eleve, a_mat, a_texte) = (&a_eleve, &a_mat, &a_texte);
+    let travail = move |(c, lignes): (Compte, Vec<usize>)| async move {
         let ens = v
             .ent
             .eva_v3_enseignements_for_actor(v.etab, c.user, &c.role, v.jour)
             .await
             .map_err(etape("enseignements"))?;
+        let mut ecrites = 0;
         let mut periode_t1: BTreeMap<Uuid, Uuid> = BTreeMap::new();
         for i in lignes {
             let (_, cible) = qui[&(a_eleve[i], a_mat[i])];
@@ -574,9 +611,10 @@ pub async fn charger_appreciations(v: &mut Vie<'_>) -> Result<usize, ErreurDemo>
                 };
                 periode_t1.insert(cours.cours_id, p.id);
             }
+            // Sans les avertissements de cohérence du texte : ils ne servent qu'à l'écran de saisie.
             let res = v
                 .ent
-                .eva_v6_saisir_for_actor(
+                .eva_v6_saisir_sans_controles_for_actor(
                     v.etab,
                     c.user,
                     &c.role,
@@ -600,6 +638,14 @@ pub async fn charger_appreciations(v: &mut Vie<'_>) -> Result<usize, ErreurDemo>
                 Err(e) => return Err(etape::<ent_db::EntDbError>("appréciation")(e)),
             }
         }
+        Ok::<usize, ErreurDemo>(ecrites)
+    };
+    let mut flux = futures_util::stream::iter(comptes)
+        .map(travail)
+        .buffer_unordered(parallelisme());
+    let mut ecrites = 0;
+    while let Some(r) = flux.next().await {
+        ecrites += r?;
     }
     Ok(ecrites)
 }

@@ -1146,3 +1146,113 @@ async fn f2_l_auteur_ne_relit_plus_l_historique_d_un_eleve_devenu_protege() {
         .unwrap();
     assert_eq!(h.iter().map(|x| x.version).collect::<Vec<_>>(), [1]);
 }
+
+/// Chargements en série (chargeur de démonstration) : la saisie SANS avertissements écrit exactement comme la saisie
+/// de l'écran (mêmes versions, mêmes états, même brouillon privé) et refuse exactement les mêmes accès ; seuls les
+/// avertissements de cohérence du texte ne sont pas calculés.
+#[tokio::test]
+async fn saisie_sans_controles_meme_ecriture_et_memes_refus() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let w = monde_v1(&ent, &cast).await;
+    let (e1, e2) = (w.eleves_a[0], w.eleves_a[1]);
+    let maths = Some(w.cours_maths);
+    let autre = autre_prof(&cast, &w);
+
+    // Première écriture : brouillon version 1, puis validation version 2 (version attendue), comme à l'écran.
+    let b = ent
+        .eva_v6_saisir_sans_controles_for_actor(
+            w.etab,
+            w.prof,
+            PROF,
+            jour(),
+            &corps(&w, e1, "cours", maths, "Bon début.", false, None),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (b.etat.as_str(), b.version, b.de_moi, b.limite),
+        ("brouillon", 1, true, 400)
+    );
+    let v = ent
+        .eva_v6_saisir_sans_controles_for_actor(
+            w.etab,
+            w.prof,
+            PROF,
+            jour(),
+            &corps(&w, e1, "cours", maths, "Bon début.", true, Some(1)),
+        )
+        .await
+        .unwrap();
+    assert_eq!((v.etat.as_str(), v.version, v.id), ("validee", 2, b.id));
+    // Conflit de version : même refus que la saisie de l'écran.
+    est_conflit(
+        ent.eva_v6_saisir_sans_controles_for_actor(
+            w.etab,
+            w.prof,
+            PROF,
+            jour(),
+            &corps(&w, e1, "cours", maths, "Autre texte.", true, Some(1)),
+        )
+        .await,
+    );
+    // La saisie de l'écran sur un autre élève donne la même forme d'appréciation.
+    let avec = ent
+        .eva_v6_saisir_for_actor(
+            w.etab,
+            w.prof,
+            PROF,
+            jour(),
+            &corps(&w, e2, "cours", maths, "Bon début.", false, None),
+        )
+        .await
+        .unwrap()
+        .appreciation;
+    assert_eq!(
+        (avec.etat.as_str(), avec.version, avec.de_moi, avec.limite),
+        (b.etat.as_str(), b.version, b.de_moi, b.limite)
+    );
+
+    // Mêmes accès refusés : professeur d'un autre cours, élève hors du cours, famille, cours inconnu.
+    est_interdit(
+        ent.eva_v6_saisir_sans_controles_for_actor(
+            w.etab,
+            autre,
+            PROF,
+            jour(),
+            &corps(&w, e1, "cours", maths, "Texte.", true, None),
+        )
+        .await,
+    );
+    est_interdit(
+        ent.eva_v6_saisir_sans_controles_for_actor(
+            w.etab,
+            w.prof,
+            PROF,
+            jour(),
+            &corps(&w, w.eleves_d[0], "cours", maths, "Texte.", true, None),
+        )
+        .await,
+    );
+    est_interdit(
+        ent.eva_v6_saisir_sans_controles_for_actor(
+            w.etab,
+            cast.parent_lea.user_id,
+            "parent",
+            jour(),
+            &corps(&w, e1, "cours", maths, "Texte.", true, None),
+        )
+        .await,
+    );
+    est_interdit(
+        ent.eva_v6_saisir_sans_controles_for_actor(
+            w.etab,
+            w.prof,
+            PROF,
+            jour(),
+            &corps(&w, e1, "cours", Some(Uuid::new_v4()), "Texte.", true, None),
+        )
+        .await,
+    );
+}

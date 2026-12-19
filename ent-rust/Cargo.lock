@@ -686,6 +686,7 @@ dependencies = [
  "ent-auth",
  "ent-db",
  "ent-types",
+ "futures-util",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
