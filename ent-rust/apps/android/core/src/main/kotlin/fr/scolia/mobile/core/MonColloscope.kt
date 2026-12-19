@@ -44,7 +44,7 @@ data class JourColloscope(val jour: String, val libelle: String, val colles: Lis
 
 /** Logique d'écran pure (testée hors Android). Aucune règle métier : le serveur décide. */
 object MonColloscope {
-    val MODULE = Module("MON_COLLOSCOPE", "Mon colloscope", 247, "colles")
+    val MODULE = Module("MON_COLLOSCOPE", "Mon colloscope", 191, "colles")
 
     /** Visible de l'étudiant (profil élève) ; le serveur renvoie un colloscope vide à un compte sans trinôme. */
     val DECLARATION: DeclarationModule = declarer(MODULE) { it.profil == Profil.ELEVE }

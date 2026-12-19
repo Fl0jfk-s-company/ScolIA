@@ -152,7 +152,7 @@ public extension ApiClient {
 
 extension Module {
     /// « Mon colloscope » (socle 51, PBA4) : l'étudiant de CPGE voit ses colles, sa note et ses crédits.
-    public static let monColloscope = Module(id: "mon_colloscope", titre: "Mon colloscope", ordre: 247, symbole: "calendar.badge.clock")
+    public static let monColloscope = Module(id: "mon_colloscope", titre: "Mon colloscope", ordre: 191, symbole: "calendar.badge.clock")
 }
 
 extension MonColloscope {
