@@ -57,9 +57,8 @@ async fn droits_du_registre() {
     let r = ent
         .copilote_repondre(etab, parent, "parent", "combien d'élèves au total ?")
         .await;
-    match r {
-        Ok(rep) => assert!(rep.refusee),
-        Err(_) => {}
+    if let Ok(rep) = r {
+        assert!(rep.refusee);
     }
     assert!(ent
         .copilote_capacite_autorisee(etab, cast.direction.user_id, "direction", "copilote.effectif.lire", false)
