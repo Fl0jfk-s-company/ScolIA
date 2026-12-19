@@ -103,6 +103,14 @@ pub fn motif_valide(m: &str) -> bool {
     (5..=300).contains(&m.trim().chars().count())
 }
 
+/// Compte rendu de la transmission du journal de paie : une écriture en brouillard, jamais validée par la paie.
+pub fn phrase_journal(e: &ent_types::paie_rh19c::EcriturePaieDto) -> String {
+    format!(
+        "Journal de paie transmis : écriture en brouillard ({} ligne(s)) dans la comptabilité, à valider là-bas.",
+        e.lignes.len()
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,5 +171,16 @@ mod tests {
         assert!(!motif_valide("abc"));
         assert!(motif_valide("erreur de saisie"));
         assert!(!motif_valide(&"x".repeat(301)));
+    }
+
+    #[test]
+    fn phrase_du_journal() {
+        let e = ent_types::paie_rh19c::EcriturePaieDto {
+            lignes: Vec::new(),
+            ecart_centimes: 0,
+            comptes_manquants: Vec::new(),
+            ecriture_id: None,
+        };
+        assert!(phrase_journal(&e).contains("brouillard (0 ligne(s))"));
     }
 }
