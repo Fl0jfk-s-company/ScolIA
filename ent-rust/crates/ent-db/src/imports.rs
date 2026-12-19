@@ -404,6 +404,30 @@ impl PgEnt {
         })
     }
 
+    /// Contexte des garde-fous d'un import SIECLE (R-X5, R-X6) : UAI des sites et millésime de
+    /// l'année courante. Exige le même droit que l'import lui-même.
+    pub async fn contexte_import_siecle_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<(Vec<String>, Option<i32>), EntDbError> {
+        use chrono::Datelike;
+        self.exiger_import(etab, actor, role).await?;
+        let uai: Vec<(String,)> = sqlx::query_as(
+            "SELECT uai FROM ent_site WHERE etablissement_id = $1 AND actif AND uai IS NOT NULL AND btrim(uai) <> ''",
+        )
+        .bind(etab)
+        .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await.map_err(db)?)
+        .await
+        .map_err(db)?;
+        let annee = self
+            .referentiel_annee_courante(etab)
+            .await?
+            .map(|a| a.date_debut.year());
+        Ok((uai.into_iter().map(|(u,)| u).collect(), annee))
+    }
+
     /// IOP-01 : prévisualiser un fichier (aucun élève écrit).
     pub async fn previsualiser_import_for_actor(
         &self,
