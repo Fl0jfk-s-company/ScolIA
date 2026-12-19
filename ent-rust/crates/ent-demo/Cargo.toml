@@ -17,3 +17,4 @@ chrono = { workspace = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 ent-auth = { path = "../ent-auth" }
 ent-types = { path = "../ent-types" }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "chrono"] }

@@ -1274,3 +1274,135 @@ pub async fn charger_roles_paie(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid)
     let _ = ent.attribuer_role_for_actor(etab, admin, "admin", role, admin, None).await;
     Ok(n)
 }
+
+/// Suites de jours fermés → périodes `(type, premier jour de semaine, dernier jour de semaine)` : trois jours de
+/// semaine ou plus = « vacances », moins = « ferie ». Une suite sans jour de semaine (week-end seul) est ignorée.
+pub fn periodes_de_fermeture(mut fermes: Vec<NaiveDate>) -> Vec<(&'static str, NaiveDate, NaiveDate)> {
+    use chrono::{Datelike, Weekday};
+    fermes.sort();
+    fermes.dedup();
+    let mut suites: Vec<Vec<NaiveDate>> = Vec::new();
+    for j in fermes {
+        match suites.last_mut() {
+            Some(s) if s.last().is_some_and(|d| (j - *d).num_days() == 1) => s.push(j),
+            _ => suites.push(vec![j]),
+        }
+    }
+    let semaine = |d: &&NaiveDate| !matches!(d.weekday(), Weekday::Sat | Weekday::Sun);
+    suites
+        .iter()
+        .filter_map(|s| {
+            let (du, au) = (s.iter().find(semaine)?, s.iter().rev().find(semaine)?);
+            let nb = s.iter().filter(semaine).count();
+            Some((if nb >= 3 { "vacances" } else { "ferie" }, *du, *au))
+        })
+        .collect()
+}
+
+/// Palier 13 : vacances et jours fériés (fichier `02b_calendrier`), dans le référentiel que lit le moteur d'EDT.
+///
+/// Chaque suite de jours fermés qui contient au moins un jour de semaine devient une période (`ref_creer_vacances`),
+/// bornée à son premier et à son dernier jour de semaine : le week-end est déjà fermé par la grille. Trois jours de
+/// semaine ou plus : « vacances » ; moins : « ferie ». Sans ce palier, le moteur génère des séances (donc des appels)
+/// pendant les vacances. Rejouable : si une période de ce palier existe, rien n'est recréé.
+/// Retourne le nombre de périodes créées.
+pub async fn charger_calendrier(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> Result<usize, ErreurDemo> {
+    const PREFIXE: &str = "(démo) ";
+    let t = jeu.tables.get("02b_calendrier").ok_or(ErreurDemo::Lecture("02b_calendrier".into()))?;
+    let acteur = Acteur { etablissement_id: etab, user_id: admin, role: "admin" };
+    let deja = ent.list_periodes_vacances_for_actor(etab, "admin").await.map_err(etape("vacances"))?;
+    if deja.iter().any(|p| p.libelle.starts_with(PREFIXE)) {
+        return Ok(0);
+    }
+    let (jours, ouvres) = (t.colonne("jour"), t.colonne("ouvre"));
+    let mut fermes: Vec<NaiveDate> = Vec::new();
+    for (j, o) in jours.iter().zip(ouvres.iter()) {
+        if *o == "0" {
+            fermes.push(NaiveDate::parse_from_str(j, "%Y-%m-%d").map_err(|_| ErreurDemo::Manifeste)?);
+        }
+    }
+    let mut n = 0;
+    for (kind, du, au) in periodes_de_fermeture(fermes) {
+        let nom = if kind == "vacances" { "Vacances" } else { "Jour férié ou pont" };
+        ent.ref_creer_vacances(&acteur, &format!("{PREFIXE}{nom}"), kind, du, au)
+            .await
+            .map_err(etape("période de vacances"))?;
+        n += 1;
+    }
+    Ok(n)
+}
+
+/// Palier 14 : séances passées, de la rentrée à la veille du jour du chargement, à partir de l'EDT publié.
+///
+/// Le moteur d'EDT ne publie jamais une version avec effet dans le passé : celle du palier 10 prend effet le jour du
+/// chargement, et la version « reprise » qu'il ouvre pour le passé est vide. Sans toucher au moteur, ce palier (labo
+/// seulement, base du jeu) range la version « reprise » (état « remplacée ») et fait valoir la version publiée dès la
+/// rentrée, puis appelle la génération normale (`ref_generer_seances`) de la rentrée à la veille, et régénère la suite
+/// de l'année pour tenir compte du calendrier (à lancer après `charger_edt` et `charger_calendrier`). L'assiduité et le
+/// cahier de textes du jeu s'appuient alors sur des séances datées de l'historique.
+/// Rejouable (rien à créer au second passage). Retourne `(séances passées créées, séances futures retirées ou créées)`.
+pub async fn charger_seances_passees(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    admin: Uuid,
+    url_base: &str,
+) -> Result<(i64, i64), ErreurDemo> {
+    use sqlx::postgres::PgPoolOptions;
+    let acteur = Acteur { etablissement_id: etab, user_id: admin, role: "admin" };
+    let libelle = champ(jeu, "02_annees_periodes", "annee").first().copied().unwrap_or("2026-2027").to_string();
+    let annees = ent.ref_annees(&acteur).await.map_err(etape("années"))?;
+    let annee = annees.into_iter().find(|a| a.libelle == libelle).ok_or(ErreurDemo::Manifeste)?;
+
+    // La version publiée doit valoir dès la rentrée (le moteur la fait valoir dès le jour du chargement).
+    let pool = PgPoolOptions::new().max_connections(1).connect(url_base).await.map_err(etape("connexion"))?;
+    let mut tx = pool.begin().await.map_err(etape("transaction"))?;
+    sqlx::query("SELECT set_config('app.etablissement_id', $1, true)")
+        .bind(etab.to_string())
+        .execute(&mut *tx)
+        .await
+        .map_err(etape("contexte d'établissement"))?;
+    // Les versions « reprise » publiées (vides : le jeu n'a aucun créneau historique) laissent la place.
+    sqlx::query(
+        "UPDATE ent_edt_version v SET etat = 'remplacee', remplace_etat_avant = 'publiee'
+          WHERE v.etablissement_id = $1 AND v.annee_id = $2 AND v.origine = 'reprise' AND v.nature = 'base'
+            AND v.etat = 'publiee'
+            AND NOT EXISTS (SELECT 1 FROM ent_edt_placement p WHERE p.etablissement_id = v.etablissement_id AND p.version_id = v.id)",
+    )
+    .bind(etab)
+    .bind(annee.id)
+    .execute(&mut *tx)
+    .await
+    .map_err(etape("version de reprise"))?;
+    sqlx::query(
+        "UPDATE ent_edt_version SET valable_du = $3
+          WHERE etablissement_id = $1 AND annee_id = $2 AND origine = 'saisie' AND nature = 'base'
+            AND etat = 'publiee' AND valable_du > $3",
+    )
+    .bind(etab)
+    .bind(annee.id)
+    .bind(annee.date_debut)
+    .execute(&mut *tx)
+    .await
+    .map_err(etape("validité de la version publiée"))?;
+    tx.commit().await.map_err(etape("validation"))?;
+    pool.close().await;
+
+    let aujourdhui = ent.aujourdhui_etablissement(etab).await.map_err(etape("jour de l'établissement"))?;
+    let passees = match aujourdhui.pred_opt() {
+        Some(veille) if veille >= annee.date_debut => {
+            let r = ent
+                .ref_generer_seances(&acteur, annee.id, Some(annee.date_debut), Some(veille.min(annee.date_fin)))
+                .await
+                .map_err(etape("séances passées"))?;
+            r.creees
+        }
+        _ => 0,
+    };
+    // La suite de l'année : les séances posées pendant les vacances (calendrier chargé après) sont retirées.
+    let r = ent
+        .ref_generer_seances(&acteur, annee.id, Some(aujourdhui.max(annee.date_debut)), Some(annee.date_fin))
+        .await
+        .map_err(etape("séances à venir"))?;
+    Ok((passees, r.creees + r.supprimees + r.retirees))
+}
