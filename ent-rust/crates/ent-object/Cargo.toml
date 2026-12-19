@@ -15,7 +15,7 @@ sha2 = "0.10"
 thiserror = { workspace = true }
 tracing = "0.1"
 # Client HTTP synchrone minimal (rustls, sans runtime async) : l'API du magasin est synchrone.
-ureq = { version = "3", default-features = false, features = ["rustls"] }
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 uuid = { workspace = true }
 
 [dev-dependencies]

@@ -22,7 +22,7 @@ uuid = { workspace = true }
 
 # Client HTTP dédié au SSO (échange code → tokens, JWKS). TLS rustls : pas
 # d'OpenSSL système requis pour le transport chiffré.
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots-no-provider"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
