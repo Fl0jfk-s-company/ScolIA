@@ -269,22 +269,18 @@ async fn est_lie_au_foyer(conn: &mut PgConnection, etab: Uuid, foyer: Uuid, user
     Ok(b)
 }
 
+/// Avis au payeur (mandat à signer, mandat qui expire…) : ENT puis e-mail et push (neutres : `canal_externe_neutre`).
 async fn notifier(conn: &mut PgConnection, etab: Uuid, user: Uuid, event: Uuid, kind: &str, titre: &str, corps: &str) -> Result<(), EntDbError> {
-    sqlx::query(
-        "INSERT INTO ent_notification (id, etablissement_id, destinataire_user_id, kind, titre, corps, source_event_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
-         ON CONFLICT (source_event_id, destinataire_user_id, kind) DO NOTHING",
-    )
-    .bind(Uuid::new_v4())
-    .bind(etab)
-    .bind(user)
-    .bind(kind)
-    .bind(titre)
-    .bind(corps)
-    .bind(event)
-    .execute(&mut *conn)
-    .await
-    .map_err(db)?;
+    let avis = crate::notif_modules::Avis {
+        etablissement_id: etab,
+        kind,
+        titre,
+        corps,
+        eleve_id: None,
+        objet_id: event,
+        cle: format!("paiements:{event}:{kind}"),
+    };
+    crate::notif_modules::notifier_comptes(conn, &avis, &[user]).await?;
     Ok(())
 }
 
