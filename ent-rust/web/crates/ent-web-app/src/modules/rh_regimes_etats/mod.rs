@@ -19,8 +19,8 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 use modele::{
-    libelle_controle, libelle_etat, libelle_motif, libelle_nature, libelle_traitement,
-    mois_decale, phrase_effectif, phrase_mois, ton_etat,
+    libelle_controle, libelle_etat, libelle_motif, libelle_nature, libelle_traitement, mois_decale,
+    phrase_effectif, phrase_mois, ton_etat,
 };
 
 #[component]
@@ -88,7 +88,9 @@ fn ligne_a_revoir(e: EngagementARevoirDto, ecriture: Ecriture) -> impl IntoView 
         ecriture.lancer(async move {
             let regimes = session::client().rh_regimes_engagement(engagement).await?;
             let Some(r) = regimes.iter().find(|r| r.etat == "propose") else {
-                return Err(ApiError::Invalide("Aucun régime proposé à confirmer.".into()));
+                return Err(ApiError::Invalide(
+                    "Aucun régime proposé à confirmer.".into(),
+                ));
             };
             session::client().rh_confirmer_regime(r.id).await?;
             Ok("Régime confirmé.".to_string())
@@ -107,7 +109,11 @@ fn ligne_a_revoir(e: EngagementARevoirDto, ecriture: Ecriture) -> impl IntoView 
 
 #[component]
 fn Effectifs() -> impl IntoView {
-    let liste = LocalResource::new(|| async { session::client().rh_effectifs_par_regime(aujourdhui()).await });
+    let liste = LocalResource::new(|| async {
+        session::client()
+            .rh_effectifs_par_regime(aujourdhui())
+            .await
+    });
     view! {
         <section class="rhe-section" aria-labelledby="reg-effectifs">
             <h2 id="reg-effectifs" class="vs-section-titre">"Effectifs par régime"</h2>
@@ -166,8 +172,16 @@ fn carte_etat(e: EtatPayeurDto, ecriture: Ecriture) -> impl IntoView {
         ecriture.lancer(async move {
             let c = session::client().rh_controler_etat(id).await?;
             let n = c.len();
-            controles.set(Some(c.iter().map(|x| libelle_controle(&x.code).to_string()).collect()));
-            Ok(if n == 0 { "Aucune anomalie.".to_string() } else { format!("{n} anomalie(s) à examiner.") })
+            controles.set(Some(
+                c.iter()
+                    .map(|x| libelle_controle(&x.code).to_string())
+                    .collect(),
+            ));
+            Ok(if n == 0 {
+                "Aucune anomalie.".to_string()
+            } else {
+                format!("{n} anomalie(s) à examiner.")
+            })
         });
     });
     let arreter = Callback::new(move |_| {
@@ -182,7 +196,11 @@ fn carte_etat(e: EtatPayeurDto, ecriture: Ecriture) -> impl IntoView {
             Ok("Remise au payeur notée.".to_string())
         });
     });
-    let rang = if e.rang > 1 { format!(" (rectificatif n° {})", e.rang - 1) } else { String::new() };
+    let rang = if e.rang > 1 {
+        format!(" (rectificatif n° {})", e.rang - 1)
+    } else {
+        String::new()
+    };
     let nb: NaiveDate = e.mois;
     view! {
         <li class="rhe-ligne">
