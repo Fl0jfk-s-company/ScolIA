@@ -110,6 +110,31 @@ impl DroitsMoteur {
         self.a("rh.dossier.gerer")
     }
 
+    /// Lire les salariés et leurs contrats, sans la rémunération (`rh.dossier.lire`, socle 49).
+    pub fn peut_lire_salaries_rh(&self) -> bool {
+        self.a("rh.dossier.lire")
+    }
+
+    /// Préparer un contrat, sans le signer (`rh.contrat.preparer`, socle 49).
+    pub fn peut_preparer_contrats(&self) -> bool {
+        self.a("rh.contrat.preparer")
+    }
+
+    /// Attester la signature d'un contrat, au nom de la direction (`rh.contrat.signer`, socle 49).
+    pub fn peut_signer_contrats(&self) -> bool {
+        self.a("rh.contrat.signer")
+    }
+
+    /// Lire la rémunération de référence, avec journalisation (`paie.lire_remunerations`, socle 49).
+    pub fn peut_lire_remunerations(&self) -> bool {
+        self.a("paie.lire_remunerations")
+    }
+
+    /// Fixer la rémunération de référence (`paie.remunerations.gerer`, socle 49).
+    pub fn peut_fixer_remunerations(&self) -> bool {
+        self.a("paie.remunerations.gerer")
+    }
+
     /// Paramétrer la paie : campagne de fin d'année, notes de version (`rh.parametrer`, socle 49).
     pub fn peut_parametrer_paie(&self) -> bool {
         self.a("rh.parametrer")

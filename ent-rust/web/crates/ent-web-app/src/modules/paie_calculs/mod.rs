@@ -21,7 +21,7 @@ use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 use modele::{
     euros, libelle_etat, motif_valide, periode, peut_annuler, peut_valider, phrase_autre_compte,
-    phrase_depot, phrase_totaux, ton_etat,
+    phrase_depot, phrase_journal, phrase_totaux, ton_etat,
 };
 
 #[component]
@@ -246,6 +246,14 @@ fn ligne(
                         Ok(phrase_depot(&d))
                     });
                 })>"Redéposer les bulletins"</Bouton>
+            })}
+            {redeposer.then(|| view! {
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    ecriture.lancer(async move {
+                        let e = session::client().paie_transmettre_journal(id).await?;
+                        Ok(phrase_journal(&e))
+                    });
+                })>"Transmettre le journal à la comptabilité"</Bouton>
             })}
         </li>
     }
