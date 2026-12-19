@@ -24,6 +24,7 @@ enum RegistreEcrans {
             ecranFinSeance,
             ecranInternatFamille,
             ecranInternatNuit,
+            ecranPilotage,
             ecranParler,
             ecranSuiviPersonnel,
             ecranPersonnesAutorisees,
