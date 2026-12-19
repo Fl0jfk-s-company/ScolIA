@@ -84,7 +84,7 @@ async fn cg20_depot_original_doublon_desarmement_recherche() {
     assert_eq!((p.etat.as_str(), p.numero.as_str(), p.canal.as_str(), p.texte_natif, p.nb_pages), ("a_valider", "PE-2026-00001", "web", true, 1));
     assert_eq!(p.sha256, ent_object::sha256_hex(&original));
     assert_eq!((p.fournisseur_id, p.mime.as_str()), (Some(f.id), "application/pdf"));
-    let (cle, cle_aff): (String, String) = sqlx::query_as("SELECT cle_objet, cle_affichage FROM ent_cg_piece_entrante WHERE id = $1").bind(p.id).fetch_one(ent.pool_verif()).await.unwrap();
+    let (cle, _cle_aff): (String, String) = sqlx::query_as("SELECT cle_objet, cle_affichage FROM ent_cg_piece_entrante WHERE id = $1").bind(p.id).fetch_one(ent.pool_verif()).await.unwrap();
     assert_eq!(ent.objet_get(&cle).await.unwrap(), original, "l'original est conservé tel quel");
     // Même fichier : refusé, la première pièce est désignée (CCG-95) ; une seule pièce, un seul original.
     let doublon = deposer(&ent, &c, original.clone(), None).await;
