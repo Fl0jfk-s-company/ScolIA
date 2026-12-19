@@ -310,7 +310,7 @@ pub use finances_comptes::{
 };
 pub use inscriptions::ClientPreinscription;
 pub use postbac::{
-    lien_attestation_bts, AttestationBts, BeneficeBts, BeneficeMonBts, CandidatBts,
+    lien_attestation_bts, lien_releve_notes_postbac, AttestationBts, BeneficeBts, BeneficeMonBts, CandidatBts,
     CandidatureMonBts, CcfMonBts, CfaPartenaire, Choix, ClasseBts, Colle, Colloscope,
     ConventionCpge, CreditBts, CreditsEleveBts, DetailReferentielBts, EffectifStatut, EpreuveBts,
     EtudiantNonInscrit, HabilitationBts, HeuresColleur, MembreTrinome, ModeApercuBts, ModeMonBts,

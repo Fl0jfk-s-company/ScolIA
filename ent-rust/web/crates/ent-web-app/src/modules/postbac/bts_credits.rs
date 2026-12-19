@@ -8,7 +8,7 @@
 
 use chrono::NaiveDate;
 use ent_web_api::{
-    lien_attestation_bts, ApiError, AttestationBts, CandidatureMonBts, CreditBts, MonBts,
+    lien_attestation_bts, lien_releve_notes_postbac, ApiError, AttestationBts, CandidatureMonBts, CreditBts, MonBts,
     ReferencesPostbac, StageControleBts, TuileBts,
 };
 use ent_web_ui::{
@@ -267,6 +267,29 @@ fn CreditsEtudiant(eleve: Uuid, referentiel: Uuid) -> impl IntoView {
             Some(Ok(l)) if !l.is_empty() => view! { <ListeAttestations attestations=l/> }.into_any(),
             _ => ().into_any(),
         }}
+        <RelevesNotes eleve=eleve/>
+    }
+}
+
+/// Relevés de notes (PDF) par période de notes : moyennes, évaluations publiées et, en CPGE, colles. Le serveur juge le droit.
+#[component]
+pub fn RelevesNotes(eleve: Uuid) -> impl IntoView {
+    let periodes = LocalResource::new(move || async move { session::client().periodes_notes().await });
+    view! {
+        {move || match periodes.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <section class="fgc-section" aria-labelledby="rel-notes">
+                    <h3 id="rel-notes">"Relevés de notes"</h3>
+                    <ul>{l.into_iter().map(|p| view! {
+                        <li>
+                            {format!("{} ", p.libelle)}
+                            <a class="ui-bouton ui-bouton-secondaire" download="releve-notes.pdf" href=lien_releve_notes_postbac(eleve, p.id)>"Télécharger le relevé (PDF)"</a>
+                        </li>
+                    }).collect_view()}</ul>
+                </section>
+            }.into_any(),
+            _ => ().into_any(),
+        }}
     }
 }
 
@@ -392,6 +415,7 @@ pub fn PageMonBts() -> impl IntoView {
 
 #[component]
 fn ContenuMonBts(vue: MonBts) -> impl IntoView {
+    let eleve = vue.eleve_id;
     view! {
         {vue.candidatures.into_iter().map(|c| view! { <Candidature c=c/> }).collect_view()}
         {(!vue.benefices.is_empty()).then(|| view! {
@@ -416,6 +440,7 @@ fn ContenuMonBts(vue: MonBts) -> impl IntoView {
                 <ListeAttestations attestations=vue.attestations/>
             </section>
         })}
+        <RelevesNotes eleve=eleve/>
     }
 }
 
