@@ -20,7 +20,10 @@ La compréhension déterministe (raccourcis, questions fréquentes, commande dir
 ## P12 : garde
 Aucun geste interdit n'existe au registre : valider un lot, imputer, rembourser, envoyer une relance, choisir une situation, noter un risque, lire un IBAN (test `p12_aucun_geste_interdit`). Brouillons sans repli sans modèle ; relance réservée au personnel, plan réservé au profil payeur.
 
+## Branchement (fait)
+`structure.classe.lire` est servie par l'exécuteur (`ia_taches.rs`) avec le **même périmètre que les écrans** (`classes_dans_perimetre`), via la tâche locale `classes.lister`. Effectifs seulement, aucune liste nominative.
+
 ## Reste à faire (hors de cette PR)
-- Branchement des services : chaque lecture appelle le **même service que la route** du socle (l'exécuteur `ia_taches.rs` refuse tout identifiant non servi : refus par défaut, rien n'est exposé tant qu'il n'est pas branché).
+- Branchement des autres capacités : elles exigent une **cible** (élève, classe, filtre) que l'exécuteur actuel (`POST /ia/taches/{tache}`, sans corps) ne porte pas, ou n'ont pas encore de service de route (`notifications.a_faire.lire`). Elles suivent l'exécuteur paramétré (CH4/CH5). Chaque lecture appelle le **même service que la route** du socle (l'exécuteur `ia_taches.rs` refuse tout identifiant non servi : refus par défaut, rien n'est exposé tant qu'il n'est pas branché).
 - Les droits `paiements.*` (PR 643) remplaceront `facturation.*` dans les capacités 25 ; `paiements.expliquer_rejet` et `preparer_plan` ne portent que `ia.utiliser` car le droit réel (payeur du dossier) est jugé par le serveur.
 - Jeux d'évaluation par lecture (≥ 10 questions) et équivalence écran/IA : avec le branchement.

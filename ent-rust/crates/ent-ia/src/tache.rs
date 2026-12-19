@@ -98,6 +98,17 @@ pub const TACHES: &[Tache] = &[
     },
     // ───────── Socle 30, lot CH6a : tâches de compréhension et d'aide, puis socle 25 (P12). Jamais de question libre. ─────────
     Tache {
+        code: "classes.lister",
+        capacites: &["structure.classe.lire"],
+        classe: ClasseTraitement::Local,
+        avec_modele: false,
+        degradable: false,
+        profils: &[Profil::Personnel],
+        budget_appels_capacites: 1,
+        budget_jetons: 0,
+        version_consignes: 1,
+    },
+    Tache {
         code: "liste.filtrer",
         capacites: &["eleve.liste.filtrer"],
         classe: ClasseTraitement::Local,

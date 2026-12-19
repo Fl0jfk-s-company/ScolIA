@@ -72,6 +72,11 @@ impl PgEnt {
             let (texte, nb) = match *id {
                 "assistant.etat.lire" => lire_etat(&mut tx, etab, profil).await?,
                 "assistant.journal.resumer" => resumer_journal(&mut tx, etab).await?,
+                // CH6a : même périmètre que les écrans (`classes_dans_perimetre`), jamais celui du modèle.
+                "structure.classe.lire" => {
+                    let perimetre = self.classes_dans_perimetre(etab, acteur, role).await?;
+                    lire_classes(&mut tx, etab, perimetre).await?
+                }
                 _ => return Err(EntDbError::Forbidden),
             };
             capacites.push(CapaciteJournal {
@@ -209,4 +214,31 @@ async fn resumer_journal(
         })
         .collect();
     Ok((format!("Sur les 7 derniers jours : {total} demande(s), dont {refus} refusée(s) ou coupée(s). {}.", detail.join(" ; ")), lignes.len() as u32))
+}
+
+/// Classes et effectifs (socle 5), **dans le périmètre de la personne** : `None` = aucune restriction, sinon seulement ces classes.
+/// Aucune liste nominative. Volume borné par le registre (100).
+async fn lire_classes(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    perimetre: Option<std::collections::HashSet<String>>,
+) -> Result<(String, u32), EntDbError> {
+    let mut lignes: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT classe, count(*)::bigint FROM ent_eleve
+          WHERE etablissement_id = $1 AND classe IS NOT NULL
+          GROUP BY classe ORDER BY classe LIMIT 500",
+    )
+    .bind(etab)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    if let Some(p) = &perimetre {
+        lignes.retain(|(c, _)| p.contains(c));
+    }
+    lignes.truncate(100);
+    if lignes.is_empty() {
+        return Ok(("Aucune classe dans votre périmètre.".to_owned(), 0));
+    }
+    let detail: Vec<String> = lignes.iter().map(|(c, n)| format!("{c} : {n} élève(s)")).collect();
+    Ok((format!("Classes de votre périmètre : {}.", detail.join(" ; ")), lignes.len() as u32))
 }
