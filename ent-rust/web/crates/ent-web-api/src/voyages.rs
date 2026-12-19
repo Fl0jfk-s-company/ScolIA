@@ -9,7 +9,7 @@ use ent_types::voyages::{
     ParamsBudgetDto, ParamsCommandeDto, ParticipantDto, RappelDto, RemiseSaisieDto,
     RepercussionDto, ResultatAjoutDto, ResultatAttributionDto, ResultatDepartDto,
     ResultatRetourDto, SortieDetailDto, SortieDto, SortieModifDto, SortieResumeDto,
-    SortieSaisieDto, TableauDirectionDto, TerrainSaisieDto, TerrainVueDto, TirageInscriptionDto,
+    SortieSaisieDto, TableauDirectionDto, TerrainSaisieDto, TerrainVueDto,
     VoyageFamilleDto,
 };
 use ent_types::voyages::{
@@ -605,30 +605,16 @@ impl ApiClient {
         .await
     }
 
-    /// `POST /voyages/{id}/inscription/tirage` : tirage au sort (graine choisie par le serveur).
-    pub async fn voyage_inscription_tirer(
-        &self,
-        id: Uuid,
-    ) -> Result<TirageInscriptionDto, ApiError> {
-        self.appel(
-            Methode::Post,
-            &format!("/voyages/{id}/inscription/tirage"),
-            Some(json!({})),
-        )
-        .await
-    }
-
-    /// `POST /voyages/{id}/inscription/attribution` : `date`, `pedagogique` ou `tirage` (avec le tirage retenu).
+    /// `POST /voyages/{id}/inscription/attribution` : `date` ou `pedagogique`.
     pub async fn voyage_inscription_attribuer(
         &self,
         id: Uuid,
         mode: &str,
-        tirage: Option<Uuid>,
     ) -> Result<ResultatAttributionDto, ApiError> {
         self.appel(
             Methode::Post,
             &format!("/voyages/{id}/inscription/attribution"),
-            Some(json!({ "mode": mode, "tirage_id": tirage })),
+            Some(json!({ "mode": mode })),
         )
         .await
     }

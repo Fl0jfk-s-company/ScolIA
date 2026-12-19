@@ -1,5 +1,5 @@
 //! Inscription des familles (lot V14a), vue du porteur : lecture lisible. **Aucune règle métier** : places, critère,
-//! ordre, tirage au sort, liste d'attente et promotion sont ceux du serveur ; l'écran ne fait que transmettre.
+//! ordre, liste d'attente et promotion sont ceux du serveur ; l'écran ne fait que transmettre.
 
 use ent_types::voyages::{InscriptionDto, OuvertureInscriptionSaisieDto};
 
@@ -20,7 +20,6 @@ pub fn libelle_mode(m: &str) -> &'static str {
     match m {
         "date" => "ordre des candidatures",
         "pedagogique" => "classement pédagogique",
-        "tirage" => "tirage au sort",
         _ => "mode inconnu",
     }
 }
@@ -101,8 +100,8 @@ mod tests {
     fn phrase_attribuee() {
         let mut v = vue();
         v.attribuee = true;
-        v.attribuee_mode = Some("tirage".into());
-        assert!(phrase_etat(&v).contains("tirage au sort"));
+        v.attribuee_mode = Some("pedagogique".into());
+        assert!(phrase_etat(&v).contains("classement pédagogique"));
     }
 
     #[test]

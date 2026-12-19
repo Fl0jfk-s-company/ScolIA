@@ -1887,7 +1887,6 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_sortie_serie_exclusion", "sorties_voyages", Portee::Etablissement),
     t("ent_sortie_signature", "sorties_voyages", Portee::Etablissement).perso(),
     t("ent_sortie_terrain", "sorties_voyages", Portee::Etablissement).perso(),
-    t("ent_sortie_tirage", "sorties_voyages", Portee::Etablissement),
     t("ent_sortie_transmission", "sorties_voyages", Portee::Etablissement).perso(),
     t("ent_sortie_transmission_champ", "sorties_voyages", Portee::Etablissement),
     t("ent_sortie_versement", "sorties_voyages", Portee::Etablissement).perso(),

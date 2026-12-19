@@ -1,8 +1,8 @@
-//! Socle 42, lot V14a (migration 738) : inscription des familles, places, liste d'attente, tirage au sort.
+//! Socle 42, lot V14a (migration 738) : inscription des familles, places, liste d'attente (sans tirage au sort).
 //! Contre la base locale de test (feature `labo`). Sans `ENT_DATABASE_URL` : ignorés en local et **en échec en CI**.
 
 use crate::tests_voyages_v0a::Cadre;
-use crate::voyages_inscription::{AttributionSaisie, CandidatureSaisie, ClassementSaisie, OuvertureSaisie, TirageSaisie};
+use crate::voyages_inscription::{AttributionSaisie, CandidatureSaisie, ClassementSaisie, OuvertureSaisie};
 use ent_auth::Role;
 use uuid::Uuid;
 
@@ -89,14 +89,14 @@ async fn inscription_par_date_liste_d_attente_et_promotion() {
     b.c.ent.voyage_candidature_retirer(&b.famille(0), b.sortie, b.c.eleves[0]).await.unwrap();
     b.candidater(0).await.unwrap();
     // L'attribution attend la fermeture.
-    assert!(b.c.ent.voyage_inscription_attribuer(&b.porteur(), b.sortie, AttributionSaisie { mode: "date".into(), tirage_id: None }).await.is_err());
+    assert!(b.c.ent.voyage_inscription_attribuer(&b.porteur(), b.sortie, AttributionSaisie { mode: "date".into() }).await.is_err());
     assert!(b.c.ent.voyage_inscription_fermer(&b.famille(0), b.sortie).await.is_err());
     let v = b.c.ent.voyage_inscription_fermer(&b.porteur(), b.sortie).await.unwrap();
     assert_eq!((v.candidats, v.places - v.occupees as i32), (3, 2));
     assert!(b.candidater(1).await.is_err(), "fermée");
-    assert!(b.c.ent.voyage_inscription_attribuer(&b.famille(0), b.sortie, AttributionSaisie { mode: "date".into(), tirage_id: None }).await.is_err());
-    assert!(b.c.ent.voyage_inscription_attribuer(&b.porteur(), b.sortie, AttributionSaisie { mode: "pedagogique".into(), tirage_id: None }).await.is_err(), "critère date");
-    let r = b.c.ent.voyage_inscription_attribuer(&b.porteur(), b.sortie, AttributionSaisie { mode: "date".into(), tirage_id: None }).await.unwrap();
+    assert!(b.c.ent.voyage_inscription_attribuer(&b.famille(0), b.sortie, AttributionSaisie { mode: "date".into() }).await.is_err());
+    assert!(b.c.ent.voyage_inscription_attribuer(&b.porteur(), b.sortie, AttributionSaisie { mode: "pedagogique".into() }).await.is_err(), "critère date");
+    let r = b.c.ent.voyage_inscription_attribuer(&b.porteur(), b.sortie, AttributionSaisie { mode: "date".into() }).await.unwrap();
     assert_eq!((r.retenus, r.en_liste_attente), (2, 1));
     // Premiers arrivés : élèves 1 et 2 (l'élève 0 a repris sa candidature en dernier) ; l'élève 0 est en liste d'attente.
     assert_eq!(b.etat(1).await.as_deref(), Some("inscrit"));
@@ -112,38 +112,18 @@ async fn inscription_par_date_liste_d_attente_et_promotion() {
     assert!(b.c.ent.voyage_inscription_promouvoir(&b.porteur(), b.sortie).await.is_err(), "plus de place");
 }
 
-/// Tirage au sort : déterministe pour une graine (rejouable), conservé, ajout seul ; il faut la fermeture ; l'attribution le suit.
+/// Aucun tirage au sort (décision de Florian, 2026-12-19) : seuls les modes `date` et `pedagogique` existent.
 #[tokio::test]
-async fn tirage_au_sort_rejouable() {
+async fn aucun_tirage_au_sort() {
     let Some(b) = banc(1).await else { return };
     b.ouvrir("date", None).await.unwrap();
     for i in 0..3 {
         b.candidater(i).await.unwrap();
     }
-    assert!(b.c.ent.voyage_inscription_tirer(&b.porteur(), b.sortie, TirageSaisie { graine: Some("graine-fixe-1".into()) }).await.is_err(), "avant la fermeture");
     b.c.ent.voyage_inscription_fermer(&b.porteur(), b.sortie).await.unwrap();
-    assert!(b.c.ent.voyage_inscription_tirer(&b.famille(0), b.sortie, TirageSaisie { graine: None }).await.is_err());
-    assert!(b.c.ent.voyage_inscription_tirer(&b.porteur(), b.sortie, TirageSaisie { graine: Some("court".into()) }).await.is_err(), "graine trop courte");
-    let t1 = b.c.ent.voyage_inscription_tirer(&b.porteur(), b.sortie, TirageSaisie { graine: Some("graine-fixe-1".into()) }).await.unwrap();
-    let t2 = b.c.ent.voyage_inscription_tirer(&b.porteur(), b.sortie, TirageSaisie { graine: Some("graine-fixe-1".into()) }).await.unwrap();
-    assert_eq!(t1.ordre, t2.ordre, "même graine, même ordre");
-    assert_eq!(t1.ordre.len(), 3);
-    assert!(b.c.ent.voyage_inscription_tirage_verifier(&b.porteur(), b.sortie, t1.id).await.unwrap(), "rejouable devant la famille");
-    let r = sqlx::query("DELETE FROM ent_sortie_tirage WHERE etablissement_id = $1").bind(b.c.etab).execute(b.c.ent.pool_verif()).await;
-    assert!(r.is_err(), "ajout seul");
-    assert!(b.c.ent.voyage_inscription_attribuer(&b.porteur(), b.sortie, AttributionSaisie { mode: "tirage".into(), tirage_id: None }).await.is_err(), "tirage à désigner");
-    assert!(b.c.ent.voyage_inscription_attribuer(&b.porteur(), b.sortie, AttributionSaisie { mode: "tirage".into(), tirage_id: Some(Uuid::new_v4()) }).await.is_err());
-    let r = b.c.ent.voyage_inscription_attribuer(&b.porteur(), b.sortie, AttributionSaisie { mode: "tirage".into(), tirage_id: Some(t1.id) }).await.unwrap();
+    assert!(b.c.ent.voyage_inscription_attribuer(&b.porteur(), b.sortie, AttributionSaisie { mode: "tirage".into() }).await.is_err());
+    let r = b.c.ent.voyage_inscription_attribuer(&b.porteur(), b.sortie, AttributionSaisie { mode: "date".into() }).await.unwrap();
     assert_eq!((r.retenus, r.en_liste_attente), (1, 2));
-    // Le premier du tirage est inscrit, les deux autres attendent dans l'ordre du tirage.
-    let rang = |e: Uuid| t1.ordre.iter().position(|x| *x == e).unwrap();
-    let mut inscrits = 0;
-    for i in 0..3 {
-        let etat = b.etat(i).await.unwrap();
-        assert_eq!(etat == "inscrit", rang(b.c.eleves[i]) == 0);
-        inscrits += i32::from(etat == "inscrit");
-    }
-    assert_eq!(inscrits, 1);
 }
 
 /// Critère pédagogique déclaré : classement de l'organisateur, les non classés passent après.
@@ -159,7 +139,7 @@ async fn classement_pedagogique() {
     assert!(b.c.ent.voyage_inscription_classer(&b.porteur(), b.sortie, ClassementSaisie { ordre: vec![b.c.eleves[2], b.c.eleves[2]] }).await.is_err(), "doublon");
     assert!(b.c.ent.voyage_inscription_classer(&b.porteur(), b.sortie, ClassementSaisie { ordre: vec![Uuid::new_v4()] }).await.is_err(), "inconnu");
     b.c.ent.voyage_inscription_classer(&b.porteur(), b.sortie, ClassementSaisie { ordre: vec![b.c.eleves[2], b.c.eleves[0]] }).await.unwrap();
-    let r = b.c.ent.voyage_inscription_attribuer(&b.porteur(), b.sortie, AttributionSaisie { mode: "pedagogique".into(), tirage_id: None }).await.unwrap();
+    let r = b.c.ent.voyage_inscription_attribuer(&b.porteur(), b.sortie, AttributionSaisie { mode: "pedagogique".into() }).await.unwrap();
     assert_eq!((r.retenus, r.en_liste_attente), (1, 2));
     assert_eq!(b.etat(2).await.as_deref(), Some("inscrit"));
     assert_eq!(b.etat(0).await.as_deref(), Some("liste_attente"));

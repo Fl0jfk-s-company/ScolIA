@@ -1,12 +1,12 @@
 //! Socle 42, lot V14a (migration 738) : inscription des familles à une sortie à places limitées (conception §9.1, VOY-141, VOY-144,
-//! CV-19, CV-20).
+//! CV-19).
 //!
 //! - **Ouvrir** (organisateur) : sortie **facultative**, `ouverte`, avec un nombre de **places** ; critère de classement `date` ou
 //!   `pedagogique` (libellé déclaré obligatoire).
 //! - **Candidater** (famille : titulaire ayant l'autorité parentale, ou élève majeur avec son compte) : un élève, une candidature,
 //!   tant que l'inscription est ouverte et non fermée ; se retire avant l'attribution.
-//! - **Fermer** les candidatures, puis **attribuer** les places : par date, par classement pédagogique, ou par **tirage au sort** —
-//!   proposé, **rejouable** (la graine et l'ordre sont conservés), jamais fait par l'IA. Les retenus deviennent participants
+//! - **Fermer** les candidatures, puis **attribuer** les places : par date ou par classement pédagogique. **Aucun tirage au sort**
+//!   (décision de Florian, 2026-12-19). Les retenus deviennent participants
 //!   `inscrit`, les autres `liste_attente` avec un rang. Les places déjà occupées sont comptées.
 //! - **Promouvoir** le suivant quand une place se libère (CV-19). Le délai de réponse de la famille et la proposition automatique
 //!   relèvent du socle 19 (non fait ici).
@@ -17,7 +17,6 @@ use std::collections::HashSet;
 use chrono::{DateTime, Utc};
 use ent_auth::Action;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 
@@ -49,29 +48,9 @@ pub struct ClassementSaisie {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-pub struct TirageSaisie {
-    /// Graine (générée par le serveur si absente).
-    #[serde(default)]
-    pub graine: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
 pub struct AttributionSaisie {
-    /// `date`, `pedagogique` ou `tirage`.
+    /// `date` ou `pedagogique`.
     pub mode: String,
-    /// Obligatoire pour `tirage` : le tirage retenu.
-    #[serde(default)]
-    pub tirage_id: Option<Uuid>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct TirageVue {
-    pub id: Uuid,
-    pub graine: String,
-    pub nb_candidats: i32,
-    /// Élèves candidats dans l'ordre du tirage (identifiants).
-    pub ordre: Vec<Uuid>,
-    pub fait_le: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -124,16 +103,6 @@ struct CandidatLigne {
 
 fn organise(acces: &Acces) -> bool {
     acces.gere(Action::VoyagesParticipants)
-}
-
-/// Ordre d'un tirage : tri par l'empreinte SHA-256 de « graine | identifiant de candidature » — déterministe, rejouable.
-fn ordre_du_tirage(graine: &str, candidats: &[(Uuid, Uuid)]) -> Vec<Uuid> {
-    let mut v: Vec<(String, Uuid)> = candidats
-        .iter()
-        .map(|(cand, eleve)| (format!("{:x}", Sha256::digest(format!("{graine}|{cand}").as_bytes())), *eleve))
-        .collect();
-    v.sort();
-    v.into_iter().map(|(_, e)| e).collect()
 }
 
 async fn inscription_de(conn: &mut PgConnection, a: &Acteur<'_>, sortie: Uuid, verrou: bool) -> Result<Option<InscriptionLigne>, EntDbError> {
@@ -468,86 +437,9 @@ impl PgEnt {
         Ok(())
     }
 
-    /// VOY-144 : proposer un tirage au sort (candidatures fermées) ; la graine et l'ordre sont conservés.
-    pub async fn voyage_inscription_tirer(&self, a: &Acteur<'_>, id: Uuid, saisie: TirageSaisie) -> Result<TirageVue, EntDbError> {
-        let graine = saisie.graine.as_deref().map(str::trim).filter(|g| !g.is_empty()).map(str::to_string).unwrap_or_else(|| Uuid::new_v4().to_string());
-        if !(8..=100).contains(&graine.chars().count()) {
-            return Err(invalide());
-        }
-        let mut t = tx(self, a).await?;
-        crate::voyages_argent_repo::verrou_sortie(&mut t, id).await?;
-        let (_, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
-        if !(organise(&acces) || acces.a(Action::VoyagesValider)) {
-            return Err(interdit());
-        }
-        let i = inscription_de(&mut t, a, id, false).await?.ok_or_else(conflit)?;
-        if i.ferme_le.is_none() || i.attribuee_le.is_some() {
-            return Err(conflit());
-        }
-        let candidats: Vec<(Uuid, Uuid)> = sqlx::query_as(
-            "SELECT id, eleve_id FROM ent_sortie_candidature WHERE etablissement_id = $1 AND sortie_id = $2 AND statut = 'en_attente'",
-        )
-        .bind(a.etablissement_id)
-        .bind(id)
-        .fetch_all(&mut *t)
-        .await
-        .map_err(db)?;
-        let ordre = ordre_du_tirage(&graine, &candidats);
-        let tid = Uuid::new_v4();
-        let fait_le: DateTime<Utc> = sqlx::query_scalar(
-            "INSERT INTO ent_sortie_tirage (id, etablissement_id, sortie_id, graine, nb_candidats, ordre, fait_par_user_id)
-             VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING fait_le",
-        )
-        .bind(tid)
-        .bind(a.etablissement_id)
-        .bind(id)
-        .bind(&graine)
-        .bind(ordre.len() as i32)
-        .bind(sqlx::types::Json(&ordre))
-        .bind(a.user_id)
-        .fetch_one(&mut *t)
-        .await
-        .map_err(db)?;
-        journaliser(&mut t, a, id, Fait { apres: Some(format!("{} candidats", ordre.len())), ..Fait::simple("inscription_tirage") }).await?;
-        t.commit().await.map_err(db)?;
-        Ok(TirageVue { id: tid, graine, nb_candidats: ordre.len() as i32, ordre, fait_le })
-    }
-
-    /// CV-20 : rejouer un tirage contesté — l'ordre recalculé depuis la graine doit être celui qui est conservé.
-    pub async fn voyage_inscription_tirage_verifier(&self, a: &Acteur<'_>, id: Uuid, tirage: Uuid) -> Result<bool, EntDbError> {
-        let mut t = tx(self, a).await?;
-        let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
-        if !(organise(&acces) || acces.a(Action::VoyagesValider)) {
-            return Err(interdit());
-        }
-        let (graine, ordre): (String, sqlx::types::Json<Vec<Uuid>>) = sqlx::query_as(
-            "SELECT graine, ordre FROM ent_sortie_tirage WHERE etablissement_id = $1 AND sortie_id = $2 AND id = $3",
-        )
-        .bind(a.etablissement_id)
-        .bind(id)
-        .bind(tirage)
-        .fetch_optional(&mut *t)
-        .await
-        .map_err(db)?
-        .ok_or_else(crate::ref_commun::introuvable)?;
-        // Les candidatures retenues par ce tirage sont les mêmes que celles qui l'ont produit : on rejoue sur les candidatures dont
-        // l'élève figure dans l'ordre conservé.
-        let candidats: Vec<(Uuid, Uuid)> = sqlx::query_as(
-            "SELECT id, eleve_id FROM ent_sortie_candidature WHERE etablissement_id = $1 AND sortie_id = $2 AND eleve_id = ANY($3)",
-        )
-        .bind(a.etablissement_id)
-        .bind(id)
-        .bind(&ordre.0)
-        .fetch_all(&mut *t)
-        .await
-        .map_err(db)?;
-        t.commit().await.map_err(db)?;
-        Ok(ordre_du_tirage(&graine, &candidats) == ordre.0)
-    }
-
     /// Attribuer les places : retenus → participants `inscrit` ; les autres → `liste_attente` ordonnée.
     pub async fn voyage_inscription_attribuer(&self, a: &Acteur<'_>, id: Uuid, saisie: AttributionSaisie) -> Result<ResultatAttribution, EntDbError> {
-        if !matches!(saisie.mode.as_str(), "date" | "pedagogique" | "tirage") || (saisie.mode == "tirage") != saisie.tirage_id.is_some() {
+        if !matches!(saisie.mode.as_str(), "date" | "pedagogique") {
             return Err(invalide());
         }
         let mut t = tx(self, a).await?;
@@ -572,25 +464,7 @@ impl PgEnt {
         match saisie.mode.as_str() {
             "date" => candidats.sort_by_key(|c| (c.candidate_le, c.id)),
             "pedagogique" => candidats.sort_by_key(|c| (c.rang_pedagogique.is_none(), c.rang_pedagogique, c.candidate_le, c.id)),
-            _ => {
-                let tid = saisie.tirage_id.ok_or_else(invalide)?;
-                let ordre: sqlx::types::Json<Vec<Uuid>> = sqlx::query_scalar(
-                    "SELECT ordre FROM ent_sortie_tirage WHERE etablissement_id = $1 AND sortie_id = $2 AND id = $3",
-                )
-                .bind(a.etablissement_id)
-                .bind(id)
-                .bind(tid)
-                .fetch_optional(&mut *t)
-                .await
-                .map_err(db)?
-                .ok_or_else(invalide)?;
-                let pos = |e: Uuid| ordre.0.iter().position(|x| *x == e).unwrap_or(usize::MAX);
-                // Le tirage doit couvrir toutes les candidatures en attente (aucune n'a pu arriver après la fermeture).
-                if candidats.iter().any(|c| pos(c.eleve_id) == usize::MAX) {
-                    return Err(conflit());
-                }
-                candidats.sort_by_key(|c| pos(c.eleve_id));
-            }
+            _ => return Err(invalide()),
         }
         let libres = (i64::from(s.places.unwrap_or(0)) - occupees(&mut t, a, id).await?).max(0) as usize;
         let (mut retenus, mut attente) = (0i64, 0i64);
@@ -656,14 +530,13 @@ impl PgEnt {
             }
         }
         sqlx::query(
-            "UPDATE ent_sortie_inscription SET attribuee_le = now(), attribuee_par_user_id = $3, attribuee_mode = $4, tirage_id = $5
+            "UPDATE ent_sortie_inscription SET attribuee_le = now(), attribuee_par_user_id = $3, attribuee_mode = $4
               WHERE etablissement_id = $1 AND sortie_id = $2",
         )
         .bind(a.etablissement_id)
         .bind(id)
         .bind(a.user_id)
         .bind(&saisie.mode)
-        .bind(saisie.tirage_id)
         .execute(&mut *t)
         .await
         .map_err(db)?;

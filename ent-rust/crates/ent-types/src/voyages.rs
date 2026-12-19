@@ -690,15 +690,6 @@ pub struct OuvertureInscriptionSaisieDto {
     pub critere_libelle: Option<String>,
 }
 
-/// `POST /voyages/{id}/inscription/tirage`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TirageInscriptionDto {
-    pub id: Uuid,
-    pub graine: String,
-    pub nb_candidats: i32,
-    pub fait_le: DateTime<Utc>,
-}
-
 /// `POST /voyages/{id}/inscription/attribution`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResultatAttributionDto {

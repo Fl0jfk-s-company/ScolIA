@@ -88,15 +88,13 @@ pub fn routes() -> Router<AppState> {
         .route("/voyages/{id}/bilan/cout-reel", post(bilan_cout_reel))
         .route("/voyages/{id}/bilan/decision", post(bilan_decision))
         .route("/voyages/{id}/cloture", post(cloture))
-        // Lot V14a : inscription des familles (places, candidatures, tirage au sort, liste d'attente).
+        // Lot V14a : inscription des familles (places, candidatures, liste d'attente ; aucun tirage au sort).
         .route("/voyages-inscriptions-ouvertes", get(inscriptions_ouvertes))
         .route("/voyages/{id}/inscription", get(inscription).post(inscription_ouvrir))
         .route("/voyages/{id}/inscription/candidature", post(candidater))
         .route("/voyages/{id}/inscription/candidature/{eleve}/retrait", post(candidature_retirer))
         .route("/voyages/{id}/inscription/fermeture", post(inscription_fermer))
         .route("/voyages/{id}/inscription/classement", post(inscription_classer))
-        .route("/voyages/{id}/inscription/tirage", post(inscription_tirer))
-        .route("/voyages/{id}/inscription/tirage/{tid}/verification", get(tirage_verifier))
         .route("/voyages/{id}/inscription/attribution", post(inscription_attribuer))
         .route("/voyages/{id}/inscription/promotion", post(inscription_promouvoir))
         // Lot V15a : conservation et purge (direction).
@@ -1108,20 +1106,6 @@ async fn inscription_classer(
 ) -> Res<StatusCode> {
     s.ent.voyage_inscription_classer(&acteur(&session), id, b).await.map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
-}
-
-async fn inscription_tirer(
-    State(s): State<AppState>,
-    session: EntSession,
-    Path(id): Path<Uuid>,
-    Json(b): Json<ent_db::voyages_inscription::TirageSaisie>,
-) -> Res<(StatusCode, Json<ent_db::voyages_inscription::TirageVue>)> {
-    let v = s.ent.voyage_inscription_tirer(&acteur(&session), id, b).await.map_err(map_db)?;
-    Ok((StatusCode::CREATED, Json(v)))
-}
-
-async fn tirage_verifier(State(s): State<AppState>, session: EntSession, Path((id, tid)): Path<(Uuid, Uuid)>) -> Res<Json<bool>> {
-    Ok(Json(s.ent.voyage_inscription_tirage_verifier(&acteur(&session), id, tid).await.map_err(map_db)?))
 }
 
 async fn inscription_attribuer(

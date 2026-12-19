@@ -1,11 +1,10 @@
-//! Inscription des familles (lot V14a), côté porteur : ouvrir, fermer, tirer au sort, attribuer les places, promouvoir
-//! le premier de la liste d'attente. L'écran n'ajoute aucune règle (droit, états, ordre, tirage : serveur) ; rien n'est
+//! Inscription des familles (lot V14a), côté porteur : ouvrir, fermer, attribuer les places, promouvoir
+//! le premier de la liste d'attente. L'écran n'ajoute aucune règle (droit, états, ordre : serveur) ; rien n'est
 //! envoyé aux familles.
 
 use ent_types::voyages::SortieDetailDto;
 use ent_web_ui::{Bouton, ChampTexte, Selection, Squelette, Variante};
 use leptos::prelude::*;
-use uuid::Uuid;
 
 use super::modele_inscription::{composer_ouverture, phrase_etat, CRITERES};
 use crate::noyau::ecriture::Ecriture;
@@ -19,7 +18,6 @@ pub fn Inscription(d: SortieDetailDto, ecriture: Ecriture) -> impl IntoView {
         let critere = RwSignal::new("date".to_string());
         let libelle = RwSignal::new(String::new());
         let erreur = RwSignal::new(None::<String>);
-        let tirage = RwSignal::new(None::<Uuid>);
         let options: Vec<(String, String)> = CRITERES.iter().map(|(c, l)| ((*c).to_string(), (*l).to_string())).collect();
         view! {
             <section aria-labelledby="voy-inscription">
@@ -66,30 +64,14 @@ pub fn Inscription(d: SortieDetailDto, ecriture: Ecriture) -> impl IntoView {
                                 {(ferme && !attribuee).then(|| {
                                     let m = mode.clone();
                                     view! {
-                                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                                            ecriture.lancer(async move {
-                                                let t = session::client().voyage_inscription_tirer(id).await?;
-                                                tirage.set(Some(t.id));
-                                                Ok(format!("Tirage au sort fait ({} candidats). Vous pouvez l'attribuer.", t.nb_candidats))
-                                            })
-                                        })>"Tirer au sort"</Bouton>
                                         <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                                             let m = m.clone();
                                             ecriture.lancer(async move {
-                                                let r = session::client().voyage_inscription_attribuer(id, &m, None).await?;
+                                                let r = session::client().voyage_inscription_attribuer(id, &m).await?;
                                                 etat.refetch();
                                                 Ok(format!("{} retenu(s), {} en liste d'attente.", r.retenus, r.en_liste_attente))
                                             })
                                         })>"Attribuer selon le critère"</Bouton>
-                                        {move || tirage.get().map(|t| view! {
-                                            <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                                                ecriture.lancer(async move {
-                                                    let r = session::client().voyage_inscription_attribuer(id, "tirage", Some(t)).await?;
-                                                    etat.refetch();
-                                                    Ok(format!("{} retenu(s), {} en liste d'attente.", r.retenus, r.en_liste_attente))
-                                                })
-                                            })>"Attribuer selon le tirage"</Bouton>
-                                        })}
                                     }
                                 })}
                                 {attribuee.then(|| view! {
