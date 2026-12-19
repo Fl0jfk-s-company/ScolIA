@@ -1,0 +1,22 @@
+{
+  "corps": {
+    "a_chercher": [
+      "00000000-0000-0000-0000-00000000000b",
+      "00000000-0000-0000-0000-00000000000c"
+    ],
+    "alerte": {
+      "declenchee_le": "2027-03-08T09:00:00Z",
+      "exercice": true,
+      "id": "00000000-0000-0000-0000-000000000001",
+      "kind": "confinement",
+      "levee_le": null
+    },
+    "eleves_en_classe": 212,
+    "en_securite": 150,
+    "internes": 18,
+    "produite_le": "2027-03-08T09:05:00Z",
+    "visiteurs": 3
+  },
+  "route": "GET /accueil/alerte/presents",
+  "statut": 200
+}
