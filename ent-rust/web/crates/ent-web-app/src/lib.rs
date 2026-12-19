@@ -308,14 +308,6 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("rgpd/violations") view=modules::rgpd_violations::PageRegistreViolations/>
                     <Route path=path!("rgpd/violations/saisir") view=modules::rgpd_violations::PageSaisirViolation/>
                     <Route path=path!("rgpd/violations/:id") view=modules::rgpd_violations::PageViolation/>
-                    // Socle 30 : assistant IA (reformuler un texte) et réglages de l'établissement.
-                    <Route path=path!("assistant") view=modules::ia::PageAssistant/>
-                    <Route path=path!("assistant/reglages") view=modules::ia::PageReglagesIa/>
-                    <Route path=path!("assistant/conversations") view=modules::ia::PageConversationsIa/>
-                    <Route path=path!("assistant/brouillons/:id") view=modules::ia::PageBrouillonIa/>
-                    <Route path=path!("assistant/message") view=modules::ia::PageMessageIa/>
-                    <Route path=path!("assistant/incidents") view=modules::ia::PageIncidentsIa/>
-                    <Route path=path!("assistant/documents") view=modules::ia::PageDocumentsIa/>
                     // Socle 13, lot D1 : discipline (déclarer, file de traitement, fiche d'un incident).
                     <Route path=path!("discipline") view=modules::discipline::PageFileDiscipline/>
                     <Route path=path!("discipline/declarer") view=modules::discipline::PageDeclarerIncident/>
@@ -376,6 +368,14 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("direction/roles/nouveau") view=modules::roles::PageNouveauRole/>
                         <Route path=path!("direction/roles/groupes") view=modules::roles::PageResponsables/>
                         <Route path=path!("direction/roles/:id") view=modules::roles::PageRole/>
+                        // Socle 30 : assistant IA (reformuler un texte) et réglages de l'établissement.
+                        <Route path=path!("assistant") view=modules::ia::PageAssistant/>
+                        <Route path=path!("assistant/reglages") view=modules::ia::PageReglagesIa/>
+                        <Route path=path!("assistant/conversations") view=modules::ia::PageConversationsIa/>
+                        <Route path=path!("assistant/brouillons/:id") view=modules::ia::PageBrouillonIa/>
+                        <Route path=path!("assistant/message") view=modules::ia::PageMessageIa/>
+                        <Route path=path!("assistant/incidents") view=modules::ia::PageIncidentsIa/>
+                        <Route path=path!("assistant/documents") view=modules::ia::PageDocumentsIa/>
                     </ParentRoute>
                 </ParentRoute>
             </Routes>
