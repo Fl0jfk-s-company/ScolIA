@@ -228,3 +228,227 @@ pub struct PreteDto {
 
 /// Erreur d'API des demandes : une phrase fixe, sans identifiant ni donnée (NJ-93).
 pub const MESSAGE_INTROUVABLE: &str = "Demande introuvable.";
+
+#[cfg(test)]
+mod tests_contrat_mobile {
+    use super::*;
+    use chrono::TimeZone;
+    use std::path::PathBuf;
+
+    /// Les fixtures lues par les applis (Kotlin et Swift) sont exactement ce que ces types sérialisent.
+    /// `ENT_ECRIRE_FIXTURES=1` les réécrit.
+    fn verifier(module: &str, nom: &str, route: &str, statut: u16, corps: serde_json::Value) {
+        let attendu = serde_json::json!({ "route": route, "statut": statut, "corps": corps });
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../contrat/mobile/{module}/{nom}.json"));
+        if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
+        }
+        let lu: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}")),
+        )
+        .unwrap();
+        assert_eq!(lu, attendu, "fixture {module}/{nom}");
+    }
+
+    fn ma_demande(statut: &str) -> MaDemande {
+        MaDemande {
+            id: Uuid::from_u128(1),
+            numero: "DEM-2027-0042".into(),
+            nature_code: "secretariat.attestation".into(),
+            statut: statut.into(),
+            issue: None,
+            objet: Some("Attestation de scolarité".into()),
+            depose_le: Some(Utc.with_ymd_and_hms(2027, 3, 8, 9, 30, 0).unwrap()),
+            clos_le: None,
+            version: 2,
+        }
+    }
+
+    fn hse() -> LigneHseDto {
+        LigneHseDto {
+            demande_id: Uuid::from_u128(5),
+            numero: "DEM-2027-0050".into(),
+            statut: "en_validation".into(),
+            motif: "Remplacement de collègue".into(),
+            volume_demande_quarts: 8,
+            volume_accorde_quarts: None,
+            fait_quarts: 0,
+            transmis_quarts: 0,
+            decision: None,
+            periode_au: NaiveDate::from_ymd_opt(2027, 3, 31).unwrap(),
+        }
+    }
+
+    #[test]
+    fn fixtures_mobiles_identiques_aux_types() {
+        let g = Guichet {
+            natures: vec![
+                NatureGuichet {
+                    code: "secretariat.attestation".into(),
+                    libelle: "Attestation de scolarité".into(),
+                    mots_cles: vec!["certificat".into()],
+                    eleve_requis: false,
+                    role_traitant: Some("secretariat".into()),
+                    message_accueil: Some("Délivrée sous deux jours.".into()),
+                    delai_traitement_jours: 2,
+                    formulaire: None,
+                },
+                NatureGuichet {
+                    code: "rh.hse".into(),
+                    libelle: "Heures supplémentaires".into(),
+                    mots_cles: vec![],
+                    eleve_requis: false,
+                    role_traitant: None,
+                    message_accueil: None,
+                    delai_traitement_jours: 5,
+                    formulaire: Some("/web/demandes/hse".into()),
+                },
+            ],
+            raccourcis: vec![RaccourciGuichet {
+                code: "absence".into(),
+                libelle: "Signaler une absence".into(),
+                lien: "/web/absences".into(),
+            }],
+            signalement_grave: "Pour un danger immédiat, appelez les secours.".into(),
+            numeros_urgence: vec!["15".into(), "17".into(), "18".into()],
+        };
+        verifier(
+            "demandes",
+            "guichet",
+            "GET /demandes/guichet",
+            200,
+            serde_json::to_value(g).unwrap(),
+        );
+        verifier(
+            "demandes",
+            "mes_demandes",
+            "GET /demandes/mes",
+            200,
+            serde_json::to_value(vec![ma_demande("deposee"), ma_demande("close")]).unwrap(),
+        );
+        verifier(
+            "demandes",
+            "detail",
+            "GET /demandes/{id}",
+            200,
+            serde_json::to_value(ma_demande("prise")).unwrap(),
+        );
+        verifier(
+            "demandes",
+            "file",
+            "GET /demandes/file",
+            200,
+            serde_json::to_value(vec![DemandeFile {
+                id: Uuid::from_u128(1),
+                numero: "DEM-2027-0042".into(),
+                nature_code: "secretariat.attestation".into(),
+                statut: "deposee".into(),
+                confidentialite: "C0".into(),
+                urgence: "normale".into(),
+                objet: Some("Attestation de scolarité".into()),
+                depose_le: Some(Utc.with_ymd_and_hms(2027, 3, 8, 9, 30, 0).unwrap()),
+                prise: false,
+                version: 1,
+            }])
+            .unwrap(),
+        );
+        let etat = EtatDemandeDto {
+            id: Uuid::from_u128(1),
+            numero: "DEM-2027-0042".into(),
+            statut: "deposee".into(),
+            version: 1,
+        };
+        verifier(
+            "demandes",
+            "deposer",
+            "POST /demandes",
+            201,
+            serde_json::to_value(&etat).unwrap(),
+        );
+        verifier(
+            "demandes",
+            "annuler",
+            "POST /demandes/{id}/annuler",
+            200,
+            serde_json::to_value(EtatDemandeDto {
+                statut: "annulee".into(),
+                version: 2,
+                ..etat.clone()
+            })
+            .unwrap(),
+        );
+
+        verifier(
+            "demandes_a_valider",
+            "hse",
+            "GET /demandes/hse/a-decider",
+            200,
+            serde_json::to_value(vec![hse()]).unwrap(),
+        );
+        verifier(
+            "demandes_a_valider",
+            "enveloppe",
+            "GET /demandes/hse/enveloppe",
+            200,
+            serde_json::to_value(EnveloppeHseDto {
+                saisie: true,
+                total_quarts: 400,
+                engage_quarts: 120,
+                fait_quarts: 60,
+                restant_quarts: 280,
+            })
+            .unwrap(),
+        );
+        verifier(
+            "demandes_a_valider",
+            "decider_hse",
+            "POST /demandes/hse/{id}/decider",
+            200,
+            serde_json::to_value(ResultatDecisionHseDto {
+                decision: "accordee".into(),
+                volume_accorde_quarts: 8,
+                seances_transmises: 2,
+                depassement_enveloppe: false,
+            })
+            .unwrap(),
+        );
+        let copies = LigneCopiesDto {
+            demande_id: Uuid::from_u128(7),
+            numero: "DEM-2027-0060".into(),
+            site_id: Uuid::from_u128(8),
+            etat: "a_valider".into(),
+            format: "A4".into(),
+            couleur: true,
+            recto_verso: true,
+            agrafage: false,
+            copies_total: 120,
+            exemplaires_total: 30,
+            pour_le: NaiveDate::from_ymd_opt(2027, 3, 12).unwrap(),
+            avertissement_delai: true,
+            demandeur_nom: Some("Martin Claire".into()),
+            retrait_lieu: None,
+        };
+        verifier(
+            "demandes_a_valider",
+            "copies",
+            "GET /demandes/copies/a-valider",
+            200,
+            serde_json::to_value(vec![copies]).unwrap(),
+        );
+        verifier(
+            "demandes_a_valider",
+            "valider_copies",
+            "POST /demandes/copies/{id}/valider",
+            200,
+            serde_json::to_value(EtatDemandeDto {
+                id: Uuid::from_u128(7),
+                numero: "DEM-2027-0060".into(),
+                statut: "prise".into(),
+                version: 3,
+            })
+            .unwrap(),
+        );
+    }
+}
