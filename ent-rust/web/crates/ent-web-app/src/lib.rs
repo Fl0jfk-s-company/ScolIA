@@ -376,6 +376,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("assistant/message") view=modules::ia::PageMessageIa/>
                         <Route path=path!("assistant/incidents") view=modules::ia::PageIncidentsIa/>
                         <Route path=path!("assistant/documents") view=modules::ia::PageDocumentsIa/>
+                        <Route path=path!("assistant/journal") view=modules::ia::PageJournalIa/>
                     </ParentRoute>
                 </ParentRoute>
             </Routes>

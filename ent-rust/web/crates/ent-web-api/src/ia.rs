@@ -16,6 +16,26 @@ impl ApiClient {
         self.appel(Methode::Get, "/ia/etat", None).await
     }
 
+    /// `GET /ia/journal` : journal de l'IA de l'établissement (`ia.journal.lire`), jamais de contenu.
+    pub async fn ia_journal(
+        &self,
+        limite: i64,
+        avant: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> Result<Vec<LigneJournalIaDto>, ApiError> {
+        let mut chemin = format!("/ia/journal?limite={limite}");
+        if let Some(a) = avant {
+            // Horodatage RFC 3339 : le « + » du fuseau serait lu comme une espace, on le code.
+            let t = a.to_rfc3339_opts(chrono::SecondsFormat::Micros, true);
+            chemin.push_str(&format!("&avant={}", t.replace('+', "%2B")));
+        }
+        self.appel(Methode::Get, &chemin, None).await
+    }
+
+    /// `GET /ia/retours/synthese` : retours « utile / pas utile » par tâche, sans identité ni contenu.
+    pub async fn ia_retours_synthese(&self) -> Result<Vec<SyntheseRetoursIaDto>, ApiError> {
+        self.appel(Methode::Get, "/ia/retours/synthese", None).await
+    }
+
     /// `GET /ia/reglages`.
     pub async fn ia_reglages(&self) -> Result<ReglagesIaDto, ApiError> {
         self.appel(Methode::Get, "/ia/reglages", None).await

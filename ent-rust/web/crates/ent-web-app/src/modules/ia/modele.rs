@@ -206,6 +206,67 @@ pub fn entree_document_recevable(titre: &str, texte: &str) -> Result<(), &'stati
     Ok(())
 }
 
+// ── Journal de l'assistant (ia.journal.lire) et panneau latéral ────────────────────────────────────────────────
+
+/// Nombre de lignes du journal demandées à chaque page (le serveur borne à 200).
+pub const JOURNAL_PAGE: usize = 50;
+
+pub fn decision_lisible(code: &str) -> &'static str {
+    match code {
+        "repondu" => "Répondu",
+        "partiel" => "Réponse partielle",
+        "refuse" => "Refusé",
+        "indisponible" => "Indisponible",
+        _ => "Décision inconnue",
+    }
+}
+
+pub fn mode_lisible(code: &str) -> &'static str {
+    match code {
+        "avec_modele" => "Avec modèle de langage",
+        "sans_modele" => "Sans modèle",
+        _ => "Mode inconnu",
+    }
+}
+
+/// Mesure d'une demande : « 120 → 80 jetons », ou un tiret quand aucun modèle n'a été appelé.
+pub fn jetons_lisibles(entree: Option<i32>, sortie: Option<i32>) -> String {
+    match (entree, sortie) {
+        (Some(e), Some(s)) => format!("{e} → {s} jetons"),
+        _ => "—".to_string(),
+    }
+}
+
+/// Une page pleine laisse supposer qu'il y en a une autre : on propose « Charger la suite ».
+pub fn page_suivante_possible(recues: usize) -> bool {
+    recues >= JOURNAL_PAGE
+}
+
+/// Part de retours « utile » en pourcentage entier ; `None` sans aucun retour.
+pub fn part_utile(utiles: i64, pas_utiles: i64) -> Option<i64> {
+    let total = utiles + pas_utiles;
+    (total > 0).then(|| (utiles * 100 + total / 2) / total)
+}
+
+/// Les liens du panneau latéral selon les droits (le serveur reste juge) : (libellé, adresse).
+pub fn liens_panneau(
+    peut_journal: bool,
+    peut_parametrer: bool,
+) -> Vec<(&'static str, &'static str)> {
+    let mut v = vec![
+        ("Toutes mes conversations", "/web/assistant/conversations"),
+        ("Reformuler un texte en pleine page", "/web/assistant"),
+        ("Documents de l'établissement", "/web/assistant/documents"),
+    ];
+    if peut_journal {
+        v.push(("Journal de l'assistant", "/web/assistant/journal"));
+    }
+    if peut_parametrer {
+        v.push(("Réglages de l'assistant", "/web/assistant/reglages"));
+    }
+    v
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -293,5 +354,22 @@ mod tests {
         assert_eq!(libelle_tache("inconnue.x"), "inconnue.x");
         assert_eq!(euros(5000), "50,00 €");
         assert_eq!(euros(1205), "12,05 €");
+    }
+
+    #[test]
+    fn journal_et_panneau() {
+        assert_eq!(decision_lisible("repondu"), "Répondu");
+        assert_eq!(decision_lisible("zzz"), "Décision inconnue");
+        assert_eq!(mode_lisible("sans_modele"), "Sans modèle");
+        assert_eq!(jetons_lisibles(Some(120), Some(80)), "120 → 80 jetons");
+        assert_eq!(jetons_lisibles(None, None), "—");
+        assert!(page_suivante_possible(JOURNAL_PAGE) && !page_suivante_possible(JOURNAL_PAGE - 1));
+        assert_eq!(part_utile(0, 0), None);
+        assert_eq!(part_utile(3, 1), Some(75));
+        assert_eq!(part_utile(0, 4), Some(0));
+        assert_eq!(liens_panneau(false, false).len(), 3);
+        let tous = liens_panneau(true, true);
+        assert!(tous.iter().any(|(_, a)| a.ends_with("/journal")));
+        assert!(tous.iter().any(|(_, a)| a.ends_with("/reglages")));
     }
 }

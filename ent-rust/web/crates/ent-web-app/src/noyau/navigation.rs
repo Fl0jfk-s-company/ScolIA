@@ -193,6 +193,7 @@ pub const ASSISTANT_REGLAGES: &str = "/web/assistant/reglages";
 pub const ASSISTANT_CONVERSATIONS: &str = "/web/assistant/conversations";
 pub const ASSISTANT_DOCUMENTS: &str = "/web/assistant/documents";
 pub const ASSISTANT_INCIDENTS: &str = "/web/assistant/incidents";
+pub const ASSISTANT_JOURNAL: &str = "/web/assistant/journal";
 pub const FORMULAIRES: &str = "/web/formulaires";
 /// Socle 18 : moteur de formulaires (création par les personnels, réponse des familles et des élèves).
 pub const FORMULAIRES_FRM: &str = "/web/frm";
@@ -756,6 +757,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         ));
     }
     if moteur.a("ia.journal.lire") {
+        v.push(entree(
+            "Journal de l'assistant",
+            ASSISTANT_JOURNAL,
+            NomIcone::Passkey,
+        ));
         v.push(entree(
             "Incidents de l'assistant",
             ASSISTANT_INCIDENTS,
