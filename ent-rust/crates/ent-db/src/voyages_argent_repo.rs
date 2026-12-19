@@ -2297,3 +2297,15 @@ async fn construire_csv(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne
     }
     Ok(Csv { texte: out, lignes: n })
 }
+
+/// Total couvert par les familles et les aides pour une sortie (la somme des « versé » de chaque part), pour le bilan financier
+/// (V11a) : un seul nombre, sans nom, quel que soit l'effectif (aucun masquage : l'appelant a déjà son droit).
+pub(crate) async fn recettes_totales(conn: &mut PgConnection, s: &SortieLigne, etab: Uuid) -> Result<i64, EntDbError> {
+    let jour = jour_etab(conn, etab).await?;
+    let (lignes, _) = calculer(conn, etab, s, jour).await?;
+    let mut total = 0i64;
+    for l in &lignes {
+        total = somme(total, l.sit.verse_centimes)?;
+    }
+    Ok(total)
+}

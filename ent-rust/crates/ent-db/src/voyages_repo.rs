@@ -1995,6 +1995,8 @@ impl PgEnt {
                 if !acces.a(Action::VoyagesAutoriser) {
                     return Err(interdit());
                 }
+                // V8a : public, un voyage ne s'autorise qu'avec une délibération du CA favorable et exécutoire (VOY-118).
+                crate::voyages_deliberation::exiger_executoire(&mut t, a, &s).await?;
                 // V0b : un budget validé est exigé, et le prix annoncé aux familles est figé (NX-55).
                 if ctx.a_budget() {
                     if let Some(ev) = crate::voyages_budget_repo::figer_a_l_autorisation(
@@ -2007,6 +2009,10 @@ impl PgEnt {
                     {
                         extra.push(ev);
                     }
+                }
+                if s.liste_confirmee_le.is_some() {
+                    // V9a (R-SV10) : la liste déjà confirmée ferait passer la sortie « prête ».
+                    crate::voyages_ariane::exiger_declaration(&mut t, a, &s).await?;
                 }
                 etat = crate::voyages::apres_autorisation(s.liste_confirmee_le.is_some()).into();
                 evenement = "voyages.autorisee";
@@ -2025,6 +2031,8 @@ impl PgEnt {
                 }
                 liste = (Some(Utc::now()), Some(a.user_id));
                 if s.etat == "ouverte" {
+                    // V9a (R-SV10) : à l'étranger, pas de « prête » sans déclaration Ariane.
+                    crate::voyages_ariane::exiger_declaration(&mut t, a, &s).await?;
                     etat = "prete".into();
                 }
                 evenement = "voyages.liste_confirmee";

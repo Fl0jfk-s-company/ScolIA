@@ -2,10 +2,20 @@
 //! les états et les préconditions sont vérifiés par le serveur ; ce client n'en suppose aucun.
 
 use ent_types::voyages::{
-    BudgetDto, CandidatsClasseDto, CirculaireDto, DocumentDto, EncadrantDto, EtapeDto,
-    EtapeSaisieDto, JournalDto, LigneBudgetSaisieDto, ParamsBudgetDto, ParamsCommandeDto,
-    ParticipantDto, RappelDto, ResultatAjoutDto, SortieDetailDto, SortieDto, SortieModifDto,
-    SortieResumeDto, SortieSaisieDto, TableauDirectionDto, VoyageFamilleDto,
+    AlerteRemiseDto, AppelDepartSaisieDto, AppelEtapeResultatDto, AppelEtapeSaisieDto,
+    AppelEtapeVueDto, BilanDecisionSaisieDto, BilanDto, BilanPedagogiqueSaisieDto, BudgetDto,
+    CandidatsClasseDto, CirculaireDto, DocumentDto, EncadrantDto, EtapeDto, EtapeSaisieDto,
+    JournalDto, LigneBudgetSaisieDto, ParamsBudgetDto, ParamsCommandeDto, ParticipantDto, RappelDto, RemiseSaisieDto,
+    RepercussionDto, ResultatAjoutDto, ResultatDepartDto,
+    ResultatRetourDto, SortieDetailDto, SortieDto, SortieModifDto, SortieResumeDto,
+    SortieSaisieDto, TableauDirectionDto, TerrainSaisieDto, TerrainVueDto,
+    VoyageFamilleDto,
+};
+use ent_types::voyages::{
+    ArianeDto, ArianeSaisieDto, ConservationEcheanceDto, ConservationPurgeDto,
+    ConservationPurgeResultatDto, ConservationRegleDto, DeliberationDto, DeliberationSaisieDto,
+    IndicateursDto, ProgrammationDecisionDto, ProgrammationDto,
+    ProgrammationListeDto, ProgrammationSaisieDto,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -400,6 +410,326 @@ impl ApiClient {
                 String::from_utf8_lossy(&octets).into_owned(),
             ))
         }
+    }
+}
+
+impl ApiClient {
+    /// `POST /voyages/{id}/appel-depart` : appel de départ (sortie prête → en cours).
+    pub async fn voyage_appel_depart(
+        &self,
+        id: Uuid,
+        saisie: &AppelDepartSaisieDto,
+    ) -> Result<ResultatDepartDto, ApiError> {
+        let corps = serde_json::to_value(saisie).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/appel-depart"),
+            Some(corps),
+        )
+        .await
+    }
+
+    /// `POST /voyages/{id}/retour` : constat du retour et remise, par lots.
+    pub async fn voyage_retour(
+        &self,
+        id: Uuid,
+        lot: &[RemiseSaisieDto],
+    ) -> Result<ResultatRetourDto, ApiError> {
+        let corps = serde_json::to_value(lot).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(Methode::Post, &format!("/voyages/{id}/retour"), Some(corps))
+            .await
+    }
+
+    /// `POST /voyages/{id}/appels-etape` : enregistre ou synchronise des appels d'étape (la clé d'appareil
+    /// rend le renvoi sans effet).
+    pub async fn voyage_appels_etape_envoyer(
+        &self,
+        id: Uuid,
+        lot: &[AppelEtapeSaisieDto],
+    ) -> Result<Vec<AppelEtapeResultatDto>, ApiError> {
+        let corps = serde_json::to_value(lot).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/appels-etape"),
+            Some(corps),
+        )
+        .await
+    }
+
+    /// `GET /voyages/{id}/appels-etape`.
+    pub async fn voyage_appels_etape(&self, id: Uuid) -> Result<Vec<AppelEtapeVueDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/voyages/{id}/appels-etape"), None)
+            .await
+    }
+}
+
+impl ApiClient {
+    /// `GET /voyages/{id}/terrain` : points de situation, retards et incidents, du plus ancien au plus récent.
+    pub async fn voyage_terrain(&self, id: Uuid) -> Result<Vec<TerrainVueDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/voyages/{id}/terrain"), None)
+            .await
+    }
+
+    /// `POST /voyages/{id}/terrain` : déclare un événement de terrain (rien n'est envoyé aux familles).
+    pub async fn voyage_terrain_declarer(
+        &self,
+        id: Uuid,
+        saisie: &TerrainSaisieDto,
+    ) -> Result<TerrainVueDto, ApiError> {
+        let corps = serde_json::to_value(saisie).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/terrain"),
+            Some(corps),
+        )
+        .await
+    }
+
+    /// `GET /voyages/{id}/alerte-remise` : alerte « non remis » (nombres seulement).
+    pub async fn voyage_alerte_remise(&self, id: Uuid) -> Result<AlerteRemiseDto, ApiError> {
+        self.appel(Methode::Get, &format!("/voyages/{id}/alerte-remise"), None)
+            .await
+    }
+}
+
+impl ApiClient {
+    /// `GET /voyages/{id}/bilan`.
+    pub async fn voyage_bilan(&self, id: Uuid) -> Result<BilanDto, ApiError> {
+        self.appel(Methode::Get, &format!("/voyages/{id}/bilan"), None)
+            .await
+    }
+
+    /// `POST /voyages/{id}/bilan/pedagogique`.
+    pub async fn voyage_bilan_pedagogique(
+        &self,
+        id: Uuid,
+        saisie: &BilanPedagogiqueSaisieDto,
+    ) -> Result<BilanDto, ApiError> {
+        let corps = serde_json::to_value(saisie).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/bilan/pedagogique"),
+            Some(corps),
+        )
+        .await
+    }
+
+    /// `POST /voyages/{id}/bilan/cout-reel` : coût réel total, en euros (« 12500,50 »), contrôlé par le serveur.
+    pub async fn voyage_bilan_cout_reel(
+        &self,
+        id: Uuid,
+        cout_reel: &str,
+    ) -> Result<BilanDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/bilan/cout-reel"),
+            Some(json!({ "cout_reel": cout_reel })),
+        )
+        .await
+    }
+
+    /// `POST /voyages/{id}/bilan/decision` : décision sur l'excédent ou le déficit.
+    pub async fn voyage_bilan_decision(
+        &self,
+        id: Uuid,
+        saisie: &BilanDecisionSaisieDto,
+    ) -> Result<BilanDto, ApiError> {
+        let corps = serde_json::to_value(saisie).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/bilan/decision"),
+            Some(corps),
+        )
+        .await
+    }
+
+    /// `POST /voyages/{id}/cloture` : clôture la sortie (bilan terminé, coût réel saisi, solde traité).
+    pub async fn voyage_cloture(&self, id: Uuid) -> Result<BilanDto, ApiError> {
+        self.appel(Methode::Post, &format!("/voyages/{id}/cloture"), None)
+            .await
+    }
+}
+
+impl ApiClient {
+    /// `GET /voyages/{id}/repercussions` : ce que le cœur a changé pour la sortie (départ, décès, changement de classe).
+    pub async fn voyage_repercussions(&self, id: Uuid) -> Result<Vec<RepercussionDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/voyages/{id}/repercussions"), None)
+            .await
+    }
+
+    /// `POST /voyages/{id}/repercussions/{rid}/decision` : `garder`, `retirer` ou `ecarter`.
+    pub async fn voyage_repercussion_decider(
+        &self,
+        id: Uuid,
+        rid: Uuid,
+        decision: &str,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/repercussions/{rid}/decision"),
+            Some(json!({ "decision": decision })),
+        )
+        .await
+    }
+}
+
+impl ApiClient {
+}
+
+impl ApiClient {
+    /// `GET /voyages-programmation` : projets de l'année et budget validé.
+    pub async fn voyage_programmation(&self) -> Result<ProgrammationListeDto, ApiError> {
+        self.appel(Methode::Get, "/voyages-programmation", None)
+            .await
+    }
+
+    /// `POST /voyages-programmation` : propose un projet.
+    pub async fn voyage_programmation_proposer(
+        &self,
+        s: &ProgrammationSaisieDto,
+    ) -> Result<ProgrammationDto, ApiError> {
+        self.appel(Methode::Post, "/voyages-programmation", Some(corps(s)?))
+            .await
+    }
+
+    /// `POST /voyages-programmation/{id}/decision` : valider ou refuser.
+    pub async fn voyage_programmation_decider(
+        &self,
+        id: Uuid,
+        s: &ProgrammationDecisionDto,
+    ) -> Result<ProgrammationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages-programmation/{id}/decision"),
+            Some(corps(s)?),
+        )
+        .await
+    }
+
+    /// `POST /voyages-programmation/{id}/retrait`.
+    pub async fn voyage_programmation_retirer(
+        &self,
+        id: Uuid,
+    ) -> Result<ProgrammationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages-programmation/{id}/retrait"),
+            Some(json!({})),
+        )
+        .await
+    }
+
+    /// `GET /voyages-indicateurs` : indicateurs de pilotage de l'année.
+    pub async fn voyage_indicateurs(&self) -> Result<IndicateursDto, ApiError> {
+        self.appel(Methode::Get, "/voyages-indicateurs", None).await
+    }
+}
+
+impl ApiClient {
+}
+
+impl ApiClient {
+    /// `GET /voyages/{id}/deliberation`.
+    pub async fn voyage_deliberation(&self, id: Uuid) -> Result<DeliberationDto, ApiError> {
+        self.appel(Methode::Get, &format!("/voyages/{id}/deliberation"), None)
+            .await
+    }
+
+    /// `POST /voyages/{id}/deliberation`.
+    pub async fn voyage_deliberation_enregistrer(
+        &self,
+        id: Uuid,
+        s: &DeliberationSaisieDto,
+    ) -> Result<DeliberationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/deliberation"),
+            Some(corps(s)?),
+        )
+        .await
+    }
+
+    /// `GET /voyages/{id}/ariane`.
+    pub async fn voyage_ariane(&self, id: Uuid) -> Result<ArianeDto, ApiError> {
+        self.appel(Methode::Get, &format!("/voyages/{id}/ariane"), None)
+            .await
+    }
+
+    /// `POST /voyages/{id}/ariane` : déclare.
+    pub async fn voyage_ariane_declarer(
+        &self,
+        id: Uuid,
+        s: &ArianeSaisieDto,
+    ) -> Result<ArianeDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/ariane"),
+            Some(corps(s)?),
+        )
+        .await
+    }
+
+    /// `POST /voyages/{id}/ariane/retrait` : retire la déclaration (motif obligatoire).
+    pub async fn voyage_ariane_retirer(
+        &self,
+        id: Uuid,
+        motif: &str,
+    ) -> Result<ArianeDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/ariane/retrait"),
+            Some(json!({ "motif": motif })),
+        )
+        .await
+    }
+}
+
+impl ApiClient {
+    /// `GET /voyages-conservation` : durées de conservation par catégorie.
+    pub async fn voyage_conservation(&self) -> Result<Vec<ConservationRegleDto>, ApiError> {
+        self.appel(Methode::Get, "/voyages-conservation", None)
+            .await
+    }
+
+    /// `GET /voyages-conservation/echeances` : ce qui est à purger.
+    pub async fn voyage_conservation_echeances(
+        &self,
+    ) -> Result<Vec<ConservationEcheanceDto>, ApiError> {
+        self.appel(Methode::Get, "/voyages-conservation/echeances", None)
+            .await
+    }
+
+    /// `GET /voyages-conservation/purges` : historique des purges.
+    pub async fn voyage_conservation_purges(&self) -> Result<Vec<ConservationPurgeDto>, ApiError> {
+        self.appel(Methode::Get, "/voyages-conservation/purges", None)
+            .await
+    }
+
+    /// `PUT /voyages-conservation/{categorie}` : raccourcit la durée (jamais l'allonger : serveur).
+    pub async fn voyage_conservation_regler(
+        &self,
+        categorie: &str,
+        jours: i32,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/voyages-conservation/{categorie}"),
+            Some(json!({ "duree_jours": jours })),
+        )
+        .await
+    }
+
+    /// `POST /voyages-conservation/{categorie}/purge`.
+    pub async fn voyage_conservation_purger(
+        &self,
+        categorie: &str,
+    ) -> Result<ConservationPurgeResultatDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages-conservation/{categorie}/purge"),
+            Some(json!({})),
+        )
+        .await
     }
 }
 
