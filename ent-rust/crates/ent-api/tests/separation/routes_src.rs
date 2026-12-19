@@ -22,6 +22,7 @@ const METHODES: [(&str, &str); 5] = [
 /// vie scolaire, personnels, services d'enseignement). Une nouvelle source de routes doit être ajoutée ici (le test d'inventaire compare avec les fichiers de `src/`).
 pub const SOURCES: &[&str] = &[
     include_str!("../../src/routes.rs"),
+    include_str!("../../src/ia.rs"),
     include_str!("../../src/cdi.rs"),
     include_str!("../../src/materiel.rs"),
     include_str!("../../src/messagerie_m3.rs"),
@@ -229,6 +230,7 @@ pub const SOURCES: &[&str] = &[
 /// Fichiers de `src/` contenant `.route(` : doit être couvert par `SOURCES`.
 pub const NOMS_SOURCES: &[&str] = &[
     "routes.rs",
+    "ia.rs",
     "cdi.rs",
     "comptabilite.rs",
     "comptabilite_achats.rs",
