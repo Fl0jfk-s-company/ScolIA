@@ -6,9 +6,17 @@ import ScolIACore
 enum RegistreEcrans {
     private static let declares: [EcranDeclare] =
         ecransHistoriques + [
+            ecranRepas,
+            ecranVoyages,
+            ecranMaPartVoyage,
+            ecranInfirmerie,
+            ecranMonPai,
+            ecranReleve,
+            ecranCalendrier,
             ecranAbsencesEquipe,
             ecranMesAbsences,
             ecranAnnuaire,
+            ecranCdi,
             ecranMonService,
             ecranAnnonces,
             ecranCantine,
