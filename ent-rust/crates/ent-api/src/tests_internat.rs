@@ -267,6 +267,7 @@ async fn internat_api_aucune_route_sans_session() {
         ("GET", format!("/internat/installation/campagnes/{id}/creneaux")),
         ("GET", format!("/internat/installation/campagnes/{id}/reservations")),
         ("GET", "/internat/installation/famille".into()),
+        ("GET", "/internat/rentree/voeux/famille/annees".into()),
         ("POST", "/internat/installation/reservations".into()),
         ("POST", format!("/internat/installation/reservations/{id}/annuler")),
         ("GET", format!("/internat/installation/reservations/{id}/ics")),

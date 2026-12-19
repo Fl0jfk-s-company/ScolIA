@@ -36,6 +36,8 @@ enum RegistreEcrans {
             ecranInternatFamille,
             ecranInternatNuit,
             ecranInternatInstallation,
+            ecranInternatVoeux,
+            ecranSortiesAutorisation,
             ecranParler,
             ecranSuiviPersonnel,
             ecranPersonnesAutorisees,

@@ -1,0 +1,17 @@
+{
+  "corps": [
+  {
+    "sortie_id": "00000000-0000-4000-8000-000000000051",
+    "participant_id": "00000000-0000-4000-8000-000000000052",
+    "titre": "Visite du musée",
+    "debut": "2026-10-15T07:30:00Z",
+    "fin": "2026-10-15T15:00:00Z",
+    "point_rendez_vous": "Cour du collège",
+    "enfant_prenom": "Léa",
+    "decision": null,
+    "signable": true
+  }
+  ],
+  "route": "GET /voyages-engagements",
+  "statut": 200
+}
