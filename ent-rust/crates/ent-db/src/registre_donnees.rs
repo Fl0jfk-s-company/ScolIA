@@ -1210,10 +1210,33 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_habilitation_signature", "personnels", Portee::Etablissement).perso().export(),
     // Socle 30 (assistant IA), lot CH1 (2600) : réglages de l'IA de l'établissement (coupe-circuit, fournisseurs autorisés, tâches ouvertes,
     // ouverture aux familles et aux élèves, langues). Aucun contenu d'échange ici (conversations : CH5).
+    // CH4b (2605) : marque « hors IA » d'un élève (R-CH31) ; suit l'élève, exportée avec son dossier.
+    // CH6b (2603) : plans à étapes (codes seulement) et file volatile des tâches longues (vidée à la restauration).
+    // CH10 (2608) : retours utile / pas utile avec motif de liste fermée, jamais de texte libre.
+    // CH7b (2635) : entrées de documentation publique de l'établissement ; seuls l'auteur et le validateur sont des données de personne.
+    // CH11 (2604) : compteurs de consommation du modèle (jour, personne, tâche), reconstructibles depuis le journal.
+    // CH5a (2606, 2607) : conversations (texte scellé, propriétaire seul), préférences typées, trace de formation.
+    // CH2 (2601) : journal de l'IA, ajout seul, sans contenu d'échange (acteur, tâche, mode, décision, mesure).
+    t("ent_ia_consommation", "conformite", Portee::Etablissement).perso().exc(Exception::SansHorodatage, "compteur journalier par établissement, jour, personne et tâche : le jour est la date du compteur, pas d'horodatage de création"),
+    t("ent_ia_conversation", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_documentation", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_exclusion", "dossier_eleve", Portee::Etablissement).perso().export(),
+    t("ent_ia_formation", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_fournisseur_autorise", "conformite", Portee::Etablissement),
+    t("ent_ia_incident", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_incident_acces", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_journal", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_journal_capacite", "conformite", Portee::Etablissement),
+    t("ent_ia_journal_donnee", "conformite", Portee::Etablissement),
     t("ent_ia_langue", "conformite", Portee::Etablissement),
+    t("ent_ia_message", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_ouverture", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_plan", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_plan_etape", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_preference", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_reglage", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_retour", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_tache_file", "conformite", Portee::Etablissement).perso().neutralise(N_PURGE),
     t("ent_ia_tache_ouverte", "conformite", Portee::Etablissement),
     // MB1 (2227) : registre d'idempotence des écritures (réponses rejouées 24 h) ; jamais exporté (réponses d'API,
     // pas des données de la personne), vidé à la restauration (une écriture non rejouée est réémise par l'appareil).

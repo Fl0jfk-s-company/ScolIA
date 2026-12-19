@@ -368,6 +368,14 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("direction/roles/nouveau") view=modules::roles::PageNouveauRole/>
                         <Route path=path!("direction/roles/groupes") view=modules::roles::PageResponsables/>
                         <Route path=path!("direction/roles/:id") view=modules::roles::PageRole/>
+                        // Socle 30 : assistant IA (reformuler un texte) et réglages de l'établissement.
+                        <Route path=path!("assistant") view=modules::ia::PageAssistant/>
+                        <Route path=path!("assistant/reglages") view=modules::ia::PageReglagesIa/>
+                        <Route path=path!("assistant/conversations") view=modules::ia::PageConversationsIa/>
+                        <Route path=path!("assistant/brouillons/:id") view=modules::ia::PageBrouillonIa/>
+                        <Route path=path!("assistant/message") view=modules::ia::PageMessageIa/>
+                        <Route path=path!("assistant/incidents") view=modules::ia::PageIncidentsIa/>
+                        <Route path=path!("assistant/documents") view=modules::ia::PageDocumentsIa/>
                     </ParentRoute>
                 </ParentRoute>
             </Routes>
