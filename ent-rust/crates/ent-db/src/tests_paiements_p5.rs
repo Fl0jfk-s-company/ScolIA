@@ -451,7 +451,8 @@ async fn frais_bancaires_vont_au_48_une_seule_ecriture_equilibree() {
     }
     // 3. Un nouveau relevé de frais : l'écriture est produite, équilibrée, et la reprise couvre les frais restés sans écriture.
     let seq2 = format!("{}", Uuid::new_v4().as_u128() % 90_000_000 + 1000);
-    let doc2 = camt(&seq2, "NOTPROVIDED", 8000, 12_000, "F9999-000001", 1750);
+    // Frais d'un autre montant : un relevé qui recouvre le premier avec la même ligne de frais est un rejeu (dédoublonné à l'import).
+    let doc2 = camt(&seq2, "NOTPROVIDED", 8000, 12_000, "F9999-000001", 1760);
     let imp2 = ent.importer_releve_for_actor(etab, u, r, &ImporterReleveBody { format: "camt".into(), contenu: doc2, profil_id: None }).await.unwrap();
     ent.rapprocher_for_actor(etab, u, r, &RapprocherBody { releve_id: Some(imp2.releves[0].id) }).await.unwrap();
     let (ecr, deb, cre): (Option<Uuid>, i64, i64) = sqlx::query_as(
@@ -467,7 +468,7 @@ async fn frais_bancaires_vont_au_48_une_seule_ecriture_equilibree() {
     .await
     .unwrap();
     assert!(ecr.is_some(), "écriture produite par le port comptabiliser");
-    assert_eq!((deb, cre), (1750, 1750), "écriture équilibrée");
+    assert_eq!((deb, cre), (1760, 1760), "écriture équilibrée");
     assert!(sans_ecriture().await <= initial, "la reprise ne laisse pas de frais sans écriture quand la comptabilité est prête");
     assert_eq!(sans_ecriture().await, 0);
     // Une seule écriture par fait : rejeu sans effet.

@@ -1,0 +1,9 @@
+{
+  "corps": {
+    "en_cours": 2,
+    "en_retard": 1,
+    "prochaine_echeance": "2026-12-22"
+  },
+  "route": "GET /cdi/enfants/{id}/prets",
+  "statut": 200
+}

@@ -1,0 +1,6 @@
+# Relevé expliqué (socle 21, V7), élève et famille, lecture seule : périodes, relevé d'une période, ce qui vient
+# (évaluations annoncées, rattrapages, dispenses) et glossaire. Aucun calcul côté appli ; rien n'est mis en cache.
+GET /evaluations/periodes
+GET /eva/v7/eleves/{id}/releve
+GET /eva/v7/eleves/{id}/a-venir
+GET /eva/v7/glossaire

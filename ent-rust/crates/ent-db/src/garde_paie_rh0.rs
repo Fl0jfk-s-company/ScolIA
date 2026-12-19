@@ -48,6 +48,16 @@ pub(crate) fn dans_la_brique(table: &str) -> bool {
 /// Exceptions motivées : (table, colonne, raison). Ce ne sont jamais des données de salarié.
 pub(crate) const EXCEPTIONS: &[(&str, &str, &str)] = &[
     (
+        "ent_pay_creancier",
+        "iban",
+        "IBAN scellé du compte créancier de l'établissement pour les prélèvements SEPA (paiements, socle 25)",
+    ),
+    (
+        "ent_pay_creancier",
+        "iban_empreinte",
+        "empreinte de l'IBAN créancier de l'établissement (paiements, socle 25)",
+    ),
+    (
         "ent_cg_virement_emetteur",
         "iban_chiffre",
         "IBAN scellé du compte émetteur de l'établissement (comptabilité)",
