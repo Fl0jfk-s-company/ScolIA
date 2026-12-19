@@ -1,0 +1,142 @@
+//! Socle 50 (premier degré) : contrat des routes `/ecoles/*`. Types partagés par `ent-api` et le frontend ;
+//! aucune logique métier.
+
+use chrono::{NaiveDate, NaiveTime};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+/// Jours de classe d'une école.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JoursEcoleDto {
+    pub lun: bool,
+    pub mar: bool,
+    pub mer: bool,
+    pub jeu: bool,
+    pub ven: bool,
+    pub sam: bool,
+    pub dim: bool,
+}
+
+/// Profil d'une école (`GET /ecoles`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EcoleProfilDto {
+    pub id: Uuid,
+    pub site_id: Uuid,
+    /// `maternelle`, `elementaire` ou `primaire`.
+    pub type_ecole: String,
+    pub uai_ecole: Option<String>,
+    pub directeur_user_id: Option<Uuid>,
+    pub jours: JoursEcoleDto,
+    pub seuil_signalement: i16,
+    /// `civil` ou `glissant`.
+    pub mois_signalement: String,
+}
+
+/// Une ligne de l'appel d'une demi-journée (`GET /ecoles/appels/{id}`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneAppelEcoleDto {
+    pub eleve_id: Uuid,
+    /// `present`, `absent` ou `retard`.
+    pub statut: String,
+    pub heure_arrivee: Option<NaiveTime>,
+    /// Motif codé (`inconnu` par défaut).
+    pub motif: String,
+}
+
+/// Appel d'une classe pour une demi-journée : lignes saisies et élèves attendus.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppelEcoleDto {
+    pub id: Uuid,
+    pub classe_id: Uuid,
+    pub jour: NaiveDate,
+    /// `matin` ou `apres_midi`.
+    pub demi_journee: String,
+    pub cloture: bool,
+    pub lignes: Vec<LigneAppelEcoleDto>,
+    pub attendus: Vec<Uuid>,
+}
+
+/// Ligne envoyée à `POST /ecoles/appels/{id}/lignes`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneAppelEcoleSaisieDto {
+    pub eleve_id: Uuid,
+    pub statut: String,
+    pub heure_arrivee: Option<NaiveTime>,
+    pub motif: Option<String>,
+}
+
+/// Entrée du cahier journal (`GET /ecoles/classes/{classe}/cahier-journal/{jour}`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntreeCahierJournalDto {
+    pub rang: i16,
+    /// `matin` ou `apres_midi`.
+    pub demi_journee: String,
+    pub domaine: String,
+    pub contenu: String,
+}
+
+/// Entrée envoyée en écriture (le rang suit l'ordre d'envoi).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntreeCahierJournalSaisieDto {
+    pub demi_journee: String,
+    pub domaine: String,
+    pub contenu: String,
+}
+
+/// Page du cahier journal d'une classe pour un jour.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PageCahierJournalDto {
+    pub id: Uuid,
+    pub classe_id: Uuid,
+    pub jour: NaiveDate,
+    pub visee: bool,
+    pub entrees: Vec<EntreeCahierJournalDto>,
+}
+
+/// Position d'un élève dans un domaine du livret.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PositionLivretDto {
+    pub domaine: String,
+    /// `non_atteints`, `partiellement_atteints`, `atteints` ou `depasses`.
+    pub maitrise: String,
+}
+
+/// Livret d'un élève pour une période.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LivretPeriodeDto {
+    pub eleve_id: Uuid,
+    pub annee_id: Uuid,
+    pub periode: String,
+    pub domaines_attendus: Vec<String>,
+    pub positions: Vec<PositionLivretDto>,
+    pub appreciation: Option<String>,
+    pub vise: bool,
+}
+
+/// Anomalie d'un export ONDE (aucune identité).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnomalieOndeDto {
+    pub ligne: usize,
+    pub code: String,
+}
+
+/// Export ONDE d'une école.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportOndeDto {
+    pub version: String,
+    pub nature: String,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    pub nb_lignes: usize,
+    pub anomalies: Vec<AnomalieOndeDto>,
+    pub csv: String,
+}
+
+/// Liste à destination de la commune.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListeCommuneDto {
+    pub version: String,
+    pub au: NaiveDate,
+    pub nb_lignes: usize,
+    pub csv: String,
+}

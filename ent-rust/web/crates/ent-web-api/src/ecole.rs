@@ -1,0 +1,220 @@
+//! Service du premier degré (socle 50) : routes `/ecoles/*` d'`ent-api`.
+
+use chrono::NaiveDate;
+use uuid::Uuid;
+
+use crate::{
+    ApiClient, ApiError, AppelEcoleApi, EcoleProfilApi, EntreeCahierJournalSaisieApi,
+    ExportOndeApi, LigneAppelEcoleSaisieApi, ListeCommuneApi, LivretPeriodeApi, Methode,
+    PageCahierJournalApi, PositionLivretApi,
+};
+
+impl ApiClient {
+    /// `GET /ecoles` : profils des écoles de l'établissement.
+    pub async fn ecoles(&self) -> Result<Vec<EcoleProfilApi>, ApiError> {
+        self.appel(Methode::Get, "/ecoles", None).await
+    }
+
+    /// `POST /ecoles/appels` : ouvre (ou retrouve) l'appel d'une classe pour une demi-journée.
+    pub async fn ouvrir_appel_ecole(
+        &self,
+        classe_id: Uuid,
+        jour: NaiveDate,
+        demi_journee: &str,
+    ) -> Result<AppelEcoleApi, ApiError> {
+        let corps = serde_json::json!({ "classe_id": classe_id, "jour": jour, "demi_journee": demi_journee });
+        self.appel(Methode::Post, "/ecoles/appels", Some(corps))
+            .await
+    }
+
+    /// `POST /ecoles/appels/{id}/lignes` : saisit les statuts des élèves.
+    pub async fn saisir_appel_ecole(
+        &self,
+        appel: Uuid,
+        lignes: &[LigneAppelEcoleSaisieApi],
+    ) -> Result<AppelEcoleApi, ApiError> {
+        let corps = serde_json::json!({ "lignes": lignes });
+        self.appel(
+            Methode::Post,
+            &format!("/ecoles/appels/{appel}/lignes"),
+            Some(corps),
+        )
+        .await
+    }
+
+    /// `POST /ecoles/appels/{id}/cloturer`.
+    pub async fn cloturer_appel_ecole(&self, appel: Uuid) -> Result<AppelEcoleApi, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/ecoles/appels/{appel}/cloturer"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /ecoles/appels/{id}/rouvrir` : correction motivée d'un appel clôturé.
+    pub async fn rouvrir_appel_ecole(
+        &self,
+        appel: Uuid,
+        motif: &str,
+    ) -> Result<AppelEcoleApi, ApiError> {
+        let corps = serde_json::json!({ "motif": motif });
+        self.appel(
+            Methode::Post,
+            &format!("/ecoles/appels/{appel}/rouvrir"),
+            Some(corps),
+        )
+        .await
+    }
+
+    /// `GET /ecoles/classes/{classe}/cahier-journal/{jour}` : `None` si la page n'existe pas encore.
+    pub async fn cahier_journal_ecole(
+        &self,
+        classe: Uuid,
+        jour: NaiveDate,
+    ) -> Result<Option<PageCahierJournalApi>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/ecoles/classes/{classe}/cahier-journal/{jour}"),
+            None,
+        )
+        .await
+    }
+
+    /// `PUT /ecoles/classes/{classe}/cahier-journal/{jour}` : remplace les entrées de la page.
+    pub async fn ecrire_cahier_journal_ecole(
+        &self,
+        classe: Uuid,
+        jour: NaiveDate,
+        entrees: &[EntreeCahierJournalSaisieApi],
+    ) -> Result<PageCahierJournalApi, ApiError> {
+        let corps = serde_json::json!({ "entrees": entrees });
+        self.appel(
+            Methode::Put,
+            &format!("/ecoles/classes/{classe}/cahier-journal/{jour}"),
+            Some(corps),
+        )
+        .await
+    }
+
+    /// `POST /ecoles/cahier-journal/{id}/viser`.
+    pub async fn viser_cahier_journal_ecole(
+        &self,
+        id: Uuid,
+    ) -> Result<PageCahierJournalApi, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/ecoles/cahier-journal/{id}/viser"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /ecoles/cahier-journal/{id}/rouvrir`.
+    pub async fn rouvrir_cahier_journal_ecole(
+        &self,
+        id: Uuid,
+    ) -> Result<PageCahierJournalApi, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/ecoles/cahier-journal/{id}/rouvrir"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /ecoles/livret/{annee}/{eleve}/{periode}`.
+    pub async fn livret_ecole(
+        &self,
+        annee: Uuid,
+        eleve: Uuid,
+        periode: &str,
+    ) -> Result<LivretPeriodeApi, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/ecoles/livret/{annee}/{eleve}/{periode}"),
+            None,
+        )
+        .await
+    }
+
+    /// `PUT …/positions`.
+    pub async fn positionner_livret_ecole(
+        &self,
+        annee: Uuid,
+        eleve: Uuid,
+        periode: &str,
+        positions: &[PositionLivretApi],
+    ) -> Result<LivretPeriodeApi, ApiError> {
+        let corps = serde_json::json!({ "positions": positions });
+        self.appel(
+            Methode::Put,
+            &format!("/ecoles/livret/{annee}/{eleve}/{periode}/positions"),
+            Some(corps),
+        )
+        .await
+    }
+
+    /// `PUT …/appreciation`.
+    pub async fn apprecier_livret_ecole(
+        &self,
+        annee: Uuid,
+        eleve: Uuid,
+        periode: &str,
+        appreciation: &str,
+    ) -> Result<LivretPeriodeApi, ApiError> {
+        let corps = serde_json::json!({ "appreciation": appreciation });
+        self.appel(
+            Methode::Put,
+            &format!("/ecoles/livret/{annee}/{eleve}/{periode}/appreciation"),
+            Some(corps),
+        )
+        .await
+    }
+
+    /// `POST …/viser` ou `…/rouvrir` du livret.
+    pub async fn viser_livret_ecole(
+        &self,
+        annee: Uuid,
+        eleve: Uuid,
+        periode: &str,
+        viser: bool,
+    ) -> Result<LivretPeriodeApi, ApiError> {
+        let geste = if viser { "viser" } else { "rouvrir" };
+        self.appel(
+            Methode::Post,
+            &format!("/ecoles/livret/{annee}/{eleve}/{periode}/{geste}"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /ecoles/onde/{site}/{nature}?au=…`.
+    pub async fn export_onde_ecole(
+        &self,
+        site: Uuid,
+        nature: &str,
+        au: NaiveDate,
+    ) -> Result<ExportOndeApi, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/ecoles/onde/{site}/{nature}?au={au}"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /ecoles/commune/{site}/liste?jour=…`.
+    pub async fn liste_commune_ecole(
+        &self,
+        site: Uuid,
+        jour: NaiveDate,
+    ) -> Result<ListeCommuneApi, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/ecoles/commune/{site}/liste?jour={jour}"),
+            None,
+        )
+        .await
+    }
+}

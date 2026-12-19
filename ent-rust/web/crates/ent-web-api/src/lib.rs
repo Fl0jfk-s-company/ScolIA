@@ -54,6 +54,7 @@ mod documents_coffre;
 mod documents_courrier;
 mod dossier;
 mod droits_moteur;
+mod ecole;
 mod edt;
 mod edt_s2;
 mod eleves;
@@ -276,6 +277,15 @@ pub use ent_types::dossier::{
     LienEnAttenteEleveDto, MasquageDto, MonLienEnAttenteDto, PersonneBody, PersonneDto,
     ProtectionADeclarerDto, ProtectionFicheDto, ReponseLienBody, ResponsableDto, ResumeSectionsDto,
     SectionsDto,
+};
+pub use ent_types::ecole::{
+    AppelEcoleDto as AppelEcoleApi, EcoleProfilDto as EcoleProfilApi,
+    EntreeCahierJournalDto as EntreeCahierJournalApi,
+    EntreeCahierJournalSaisieDto as EntreeCahierJournalSaisieApi, ExportOndeDto as ExportOndeApi,
+    JoursEcoleDto as JoursEcoleApi, LigneAppelEcoleDto as LigneAppelEcoleApi,
+    LigneAppelEcoleSaisieDto as LigneAppelEcoleSaisieApi, ListeCommuneDto as ListeCommuneApi,
+    LivretPeriodeDto as LivretPeriodeApi, PageCahierJournalDto as PageCahierJournalApi,
+    PositionLivretDto as PositionLivretApi,
 };
 pub use ent_types::edt::EdtCreneauDto as Creneau;
 /// Types des finances (S2-9), partagés avec `ent-api`.
