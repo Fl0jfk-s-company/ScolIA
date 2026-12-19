@@ -9,6 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub mod charger;
+pub mod charger_modules;
+pub mod charger_vie;
 
 use thiserror::Error;
 
@@ -237,6 +239,7 @@ pub fn controler(jeu: &Jeu) -> Vec<String> {
             ));
         }
     }
+    a.extend(charger_modules::controler_modules(jeu));
     a
 }
 
