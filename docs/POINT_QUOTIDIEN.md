@@ -6,6 +6,26 @@ Légende des étapes d'un socle (D-021) : C = conception Opus, Pe = passe person
 
 ---
 
+## 2026-12-19 (samedi soir, 18 h 45 Paris) — point du jour
+
+Point court (consigne d'économie du quota). Verdicts relevés sur les runs « ENT Rust » (push, `schedule` et `merge_group`).
+
+**Sur ENT.** ENT = **cd6ca35e** (PR 669, mobile : parité Android/iOS, bulletin de paie en PDF ; 9 h 02 UTC). **Pas de verdict sur cette tête** : son run « ENT Rust » est en file depuis 17 h 44 UTC. **Dernier verdict vert sur la lignée d'ENT : 4e26cd15** (run planifié de 14 h 29 UTC, PR 660, mobile paie). Têtes d'hier à aujourd'hui : vertes 3d8c01ff, 0408de33, 20e1d698 ; rouge 49b839d9 (PR 624, examens web, 6 h 36 UTC, puis run planifié vert à 8 h 26) ; annulées par le push suivant fad7d795, 87cd9d1c, 4e26cd15 (push). **ENT est donc revenu au vert** après les deux rouges de vendredi matin (disque), et la CI tourne maintenant aussi en run planifié toutes les quelques heures. Versées depuis hier soir : 648 (registre des migrations généré par `build.rs`, plus de conflits sur `migrate.rs`), 654 (PostgreSQL 18 installé sur le runner), 632, 633, 640, 659, 660, 666, 669 (mobile : agenda, CDI, colles, paie, réceptions, visa des factures fournisseurs), 624 (examens web), 239 (voyages V7b).
+
+**Prêt mais pas encore sur ENT.** **100 PR ouvertes vers ENT affichées, dont 89 hors brouillon** (67 et 41 hier : une vingtaine de PR de plus en un jour, surtout mobile et web). La **619** (caches écrits par ENT seulement, doc de la file) est toujours ouverte. File de versement : trois runs `merge_group` en cours ou en file (631, 677, 662). Échecs du jour dans la file : 666 et 669 (rouges le matin, puis verts à 15 h 44 UTC), 643 (rouge à 12 h 03).
+
+**En cours** : fils de code et de CI qui alimentent la file ; ce fil tient le point.
+
+**Conçu mais pas codé** : la file écrite sur ent-mc0hoe n'a pas été remise à jour depuis le 26 novembre.
+
+**Décisions attendues de Florian** : aucune.
+
+**À fournir par Florian plus tard** : rien de nouveau (F-09 comptes Apple et Google Play avant mars 2027, exports anonymisés Charlemagne ; voir `A_FOURNIR_PAR_FLORIAN.md`).
+
+**Ce qui a coincé** : le nombre de PR ouvertes remonte (89 hors brouillon) alors que la file verse environ dix PR par jour. Quelques rouges dans la file (643, 666, 669 le matin) se sont corrigés ensuite. Premier verdict à relever demain : le run de cd6ca35e et les runs de la file pour 631, 677 et 662.
+
+---
+
 ## 2026-12-18 (vendredi soir, 18 h 45 Paris) — point du jour
 
 Point court (consigne d'économie du quota). Verdicts relevés sur les runs « ENT Rust » (push et `merge_group`).
