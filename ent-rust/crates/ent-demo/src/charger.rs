@@ -3,7 +3,7 @@
 //!
 //! Hors de ce palier (paliers suivants) : périodes et ouverture de l'année, personnels, élèves, EDT, notes…
 
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use domain_eleve::CreerSalle;
 use ent_db::{Acteur, CreateMatiere, PeriodeSaisie, PgEnt};
 use uuid::Uuid;
@@ -2161,4 +2161,575 @@ fn iban_fr_fictif(rang: u64) -> String {
     let nombre: u128 = format!("{bban}152700").parse().unwrap_or(0);
     let cle = 98 - (nombre % 97);
     format!("FR{cle:02}{bban}")
+}
+
+/// Résultat du chargement de la facturation des familles (fichiers 30 à 35).
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct RapportFacturation {
+    pub articles: usize,
+    pub lignes: usize,
+    pub factures_emises: usize,
+    pub avoirs: usize,
+    pub reglements: usize,
+    pub mandats: usize,
+    pub rejets: usize,
+    pub refus: Vec<String>,
+}
+
+/// Modèle d'article du catalogue livré (nature légale et TVA exigées avant toute émission) pour un article du jeu.
+fn modele_article(code: &str) -> Option<&'static str> {
+    match code {
+        "A-CONTRIB-C" | "A-CONTRIB-L" => Some("CONTRIBUTION"),
+        "A-REPAS" => Some("DEMI_PENSION_REPAS"),
+        "A-INTERNAT" => Some("INTERNAT"),
+        "A-DOSSIER" => Some("FRAIS_DOSSIER"),
+        _ => None,
+    }
+}
+
+fn moyen_reglement(m: &str) -> (&'static str, Option<&'static str>) {
+    match m {
+        "Chèque" => ("cheque", None),
+        "Virement" => ("virement", None),
+        _ => ("autre", Some("Prélèvement SEPA")),
+    }
+}
+
+/// Facturation des familles (fichiers 30 à 35), **par le moteur de facturation** : une facture émise ne se réécrit pas
+/// (R-F2) et les services datent les pièces du jour du chargement. Ce que le moteur permet est donc chargé ; les écarts
+/// avec le jeu sont les suivants :
+///
+/// * articles (30) : créés depuis les modèles du catalogue livré (nature légale et TVA exigées), le prix est celui des
+///   lignes (32) ; fratrie et bourse n'ont pas d'article de vente : elles passent par des avoirs ;
+/// * factures (31) et lignes (32) : une facture par foyer et par mois, émise mois par mois (numéros du moteur, date du
+///   jour de chargement) ; les lignes négatives (fratrie, bourse) deviennent un **avoir** émis sur la facture ;
+/// * règlements (33) : saisis à leur date réelle, imputés par le moteur aux plus anciennes factures du foyer ; quand le jeu
+///   laisse une facture ouverte avant une facture réglée (109 foyers), le règlement est porté sur sa facture et daté du
+///   jour du chargement (seul chemin qui vise une facture) ; le prélèvement SEPA
+///   exécuté est saisi en moyen « autre » (le moteur ne constate une exécution que par un fichier exporté) ; les deux
+///   prélèvements du jeu marqués `rejete` ne sont pas des règlements ;
+/// * rejets (34) : le foyer reçoit son mandat, un prélèvement est préparé, exporté puis rejeté par le moteur (retour
+///   au paiement manuel compris) ; la date du rejet est celle du chargement, et les frais de rejet du jeu (8 €) ne sont
+///   pas facturés : le moteur interdit tout frais de recouvrement à la famille (décision juridique requise) ;
+/// * mandats (35) : mandat actif par foyer, IBAN fictif de forme valide (ceux du fichier n'ont pas la bonne longueur).
+///
+/// Rejouable : chaque palier se reconnaît à ce qu'il a déjà posé et ne recrée rien.
+pub async fn charger_facturation_familles(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    admin: Uuid,
+) -> Result<RapportFacturation, ErreurDemo> {
+    use ent_types::finances::{
+        AvoirBody, ConsommationBody, EmissionBody, ExportPrelevementsBody, ParametresFinancesBody, PreparationBody,
+        ReglementBody, RejetBody,
+    };
+    use ent_types::finances_grilles::ArticleDepuisModeleBody;
+    use std::collections::BTreeMap;
+
+    let mut rap = RapportFacturation::default();
+    let (Some(t_art), Some(t_fac), Some(t_lig)) = (
+        jeu.tables.get("30_facturation_articles"),
+        jeu.tables.get("31_factures"),
+        jeu.tables.get("32_lignes_facture"),
+    ) else {
+        return Ok(rap);
+    };
+    let role = "admin";
+    let aujourd_hui = chrono::Utc::now().date_naive();
+
+    // -- Articles (30) ------------------------------------------------------------------------------------------------
+    let existants = ent.articles_for_actor(etab, admin, role).await.map_err(etape("articles"))?;
+    let mut article_id: BTreeMap<String, Uuid> = existants.iter().map(|a| (a.code.clone(), a.id)).collect();
+    let (codes, libelles, comptes) = (t_art.colonne("code"), t_art.colonne("libelle"), t_art.colonne("compte_produit"));
+    for i in 0..codes.len() {
+        // Les réductions (fratrie, bourse) passent par des avoirs : pas d'article de vente.
+        let Some(modele) = modele_article(codes[i]) else { continue };
+        if article_id.contains_key(codes[i]) {
+            continue;
+        }
+        let a = ent
+            .article_depuis_modele_for_actor(
+                etab,
+                admin,
+                role,
+                &ArticleDepuisModeleBody {
+                    modele_code: modele.to_string(),
+                    code: Some(codes[i].to_string()),
+                    libelle: Some(libelles[i].to_string()),
+                    compte_produit: Some(comptes[i].to_string()),
+                },
+            )
+            .await
+            .map_err(etape("article"))?;
+        article_id.insert(a.code, a.id);
+        rap.articles += 1;
+    }
+
+    // -- Comptes famille : responsable du jeu -> compte utilisateur -> foyer réel ---------------------------------------
+    let comptes_jeu = jeu.tables.get("14_comptes").ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let (c_mail, c_mdp, c_sujet) =
+        (comptes_jeu.colonne("courriel"), comptes_jeu.colonne("mot_de_passe_demo"), comptes_jeu.colonne("sujet_id"));
+    let resp = jeu.tables.get("10_responsables").ok_or(ErreurDemo::Lecture("10_responsables".into()))?;
+    let (r_id, r_prenom, r_nom, r_foyer) =
+        (resp.colonne("id"), resp.colonne("prenom"), resp.colonne("nom"), resp.colonne("foyer_id"));
+    let mut foyer_reel: BTreeMap<String, Uuid> = BTreeMap::new(); // foyer du jeu -> foyer réel
+    let resolu = |foyer_jeu: &str, resp_pref: Option<&str>| -> Option<(String, String)> {
+        // Un responsable du foyer qui a un compte : le payeur de la facture en premier.
+        let mut candidats: Vec<usize> = (0..r_id.len()).filter(|&k| r_foyer[k] == foyer_jeu).collect();
+        if let Some(p) = resp_pref {
+            candidats.sort_by_key(|&k| r_id[k] != p);
+        }
+        candidats.into_iter().find_map(|k| {
+            (0..c_sujet.len()).find(|&c| c_sujet[c] == r_id[k]).map(|c| (c_mail[c].to_string(), c_mdp[c].to_string()))
+        })
+    };
+    // Résout le foyer réel d'un foyer du jeu par le compte famille d'un de ses responsables.
+    async fn foyer_de(
+        ent: &PgEnt,
+        etab: Uuid,
+        cache: &mut BTreeMap<String, Uuid>,
+        foyer_jeu: &str,
+        compte: Option<(String, String)>,
+    ) -> Result<Option<Uuid>, ErreurDemo> {
+        if let Some(f) = cache.get(foyer_jeu) {
+            return Ok(Some(*f));
+        }
+        let Some((mail, mdp)) = compte else { return Ok(None) };
+        let s = ent.login(&mail, &mdp, etab).await.map_err(etape("connexion d'un payeur"))?;
+        let esp = ent.espace_finances_famille(etab, s.user_id).await.map_err(etape("espace famille"))?;
+        let Some(c) = esp.comptes.first() else { return Ok(None) };
+        cache.insert(foyer_jeu.to_string(), c.foyer_id);
+        Ok(Some(c.foyer_id))
+    }
+
+    // -- Factures (31) et lignes (32), mois par mois --------------------------------------------------------------------
+    let deja = ent
+        .factures_for_actor(etab, admin, role, Some("emise".into()), None, None)
+        .await
+        .map_err(etape("factures"))?;
+    let facturation_deja_chargee = !deja.is_empty();
+    // Négatifs (fratrie, bourse) par facture du jeu : (montant, libellé).
+    let (l_id, l_fac, l_art, l_lib, l_qte, l_pu, l_mt, l_el) = (
+        t_lig.colonne("id"),
+        t_lig.colonne("facture_id"),
+        t_lig.colonne("article"),
+        t_lig.colonne("libelle"),
+        t_lig.colonne("quantite"),
+        t_lig.colonne("prix_unitaire_centimes"),
+        t_lig.colonne("montant_centimes"),
+        t_lig.colonne("eleve_id"),
+    );
+    let mut lignes_de: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for i in 0..l_id.len() {
+        lignes_de.entry(l_fac[i]).or_default().push(i);
+    }
+    let (f_id, f_emission) = (t_fac.colonne("id"), t_fac.colonne("date_emission"));
+    let f_num = t_fac.colonne("numero");
+    if !facturation_deja_chargee {
+        // Élève du jeu -> élève réel (numéro interne).
+        let eleves = jeu.tables.get("11_eleves").ok_or(ErreurDemo::Lecture("11_eleves".into()))?;
+        let mut eleve_reel: BTreeMap<&str, Uuid> = BTreeMap::new();
+        for (id, badge) in eleves.colonne("id").into_iter().zip(eleves.colonne("numero_interne")) {
+            let trouves = ent
+                .search_eleves(etab, badge, 5, domain_eleve::NiveauIdentite::Complet)
+                .await
+                .map_err(etape("recherche d'élève"))?;
+            if let Some(e) = trouves.into_iter().find(|e| e.numero_badge.as_deref() == Some(badge)) {
+                eleve_reel.insert(id, e.id);
+            }
+        }
+        let mut mois: Vec<&str> = f_emission.iter().map(|d| &d[..7]).collect();
+        mois.sort();
+        mois.dedup();
+        for m in mois {
+            let debut = NaiveDate::parse_from_str(&format!("{m}-01"), "%Y-%m-%d").map_err(refus)?;
+            let fin = {
+                let (a, mo) = (debut.year(), debut.month());
+                let (a2, m2) = if mo == 12 { (a + 1, 1) } else { (a, mo + 1) };
+                NaiveDate::from_ymd_opt(a2, m2, 1).and_then(|d| d.pred_opt()).unwrap_or(debut)
+            };
+            let mut factures_du_mois: Vec<usize> = (0..f_id.len()).filter(|&i| f_emission[i].starts_with(m)).collect();
+            factures_du_mois.sort_by_key(|&i| f_num[i]);
+            let mut moteur: BTreeMap<&str, Uuid> = BTreeMap::new(); // facture du jeu -> pièce du moteur
+            let mut negatifs: BTreeMap<&str, (i64, Vec<String>)> = BTreeMap::new();
+            for &i in &factures_du_mois {
+                for &k in lignes_de.get(f_id[i]).map(Vec::as_slice).unwrap_or(&[]) {
+                    let pu: i64 = l_pu[k].parse().unwrap_or(0);
+                    let mt: i64 = l_mt[k].parse().unwrap_or(0);
+                    if mt < 0 {
+                        let e = negatifs.entry(f_id[i]).or_default();
+                        e.0 += -mt;
+                        e.1.push(l_lib[k].split(" — ").next().unwrap_or(l_lib[k]).to_string());
+                        continue;
+                    }
+                    let (Some(&art), Some(&eleve)) = (article_id.get(l_art[k]), eleve_reel.get(l_el[k])) else {
+                        if rap.refus.len() < 12 {
+                            rap.refus.push(format!("ligne {} : article ou élève introuvable", l_id[k]));
+                        }
+                        continue;
+                    };
+                    let r = ent
+                        .facturer_consommation_for_actor(
+                            etab,
+                            admin,
+                            role,
+                            &ConsommationBody {
+                                source: format!("demo:{}", l_id[k]),
+                                eleve_id: eleve,
+                                article_id: art,
+                                libelle: l_lib[k].to_string(),
+                                quantite: l_qte[k].parse().unwrap_or(1),
+                                montant_unitaire_centimes: pu,
+                                periode_debut: Some(debut),
+                                periode_fin: Some(fin),
+                            },
+                        )
+                        .await;
+                    match r {
+                        Ok(r) => {
+                            rap.lignes += r.lignes_creees as usize;
+                            if let Some(&p) = r.factures.first() {
+                                moteur.entry(f_id[i]).or_insert(p);
+                            }
+                        }
+                        Err(e) => {
+                            if rap.refus.len() < 12 {
+                                rap.refus.push(format!("ligne {} ({}) : {e}", l_id[k], l_art[k]));
+                            }
+                        }
+                    }
+                }
+            }
+            // Émission du mois (par paquets : 500 pièces au plus).
+            let brouillons = ent
+                .factures_for_actor(etab, admin, role, Some("brouillon".into()), None, None)
+                .await
+                .map_err(etape("brouillons"))?;
+            let ids: Vec<Uuid> = brouillons.iter().filter(|f| f.type_piece == "facture").map(|f| f.id).collect();
+            for lot in ids.chunks(500) {
+                let r = ent
+                    .emettre_for_actor(etab, admin, role, &EmissionBody { factures: lot.to_vec() })
+                    .await
+                    .map_err(etape("émission"))?;
+                rap.factures_emises += r.emises.len();
+                for x in r.refus.iter().take(4) {
+                    rap.refus.push(format!("émission : {}", x.motif));
+                }
+            }
+            // Réductions (fratrie, bourse) : un avoir sur la facture du mois, émis aussitôt.
+            let mut avoirs: Vec<Uuid> = Vec::new();
+            for (jeu_fac, (montant, motifs)) in negatifs {
+                let Some(&piece) = moteur.get(jeu_fac) else { continue };
+                let mut motifs = motifs;
+                motifs.sort();
+                motifs.dedup();
+                match ent
+                    .creer_avoir_for_actor(
+                        etab,
+                        admin,
+                        role,
+                        piece,
+                        &AvoirBody { motif: motifs.join(", "), montant_centimes: Some(montant) },
+                    )
+                    .await
+                {
+                    Ok(d) => avoirs.push(d.facture.id),
+                    Err(e) => {
+                        if rap.refus.len() < 12 {
+                            rap.refus.push(format!("avoir sur {jeu_fac} : {e}"));
+                        }
+                    }
+                }
+            }
+            for lot in avoirs.chunks(500) {
+                match ent.emettre_for_actor(etab, admin, role, &EmissionBody { factures: lot.to_vec() }).await {
+                    Ok(r) => rap.avoirs += r.emises.len(),
+                    Err(e) => rap.refus.push(format!("émission des avoirs : {e}")),
+                }
+            }
+        }
+    }
+
+    // -- Règlements (33) ------------------------------------------------------------------------------------------------
+    // Une facture (pas un avoir) soldée prouve que les règlements sont passés : les avoirs réduisent le reste mais ne soldent jamais
+    // une facture du jeu.
+    let deja_regle = ent
+        .factures_for_actor(etab, admin, role, Some("soldee".into()), None, None)
+        .await
+        .map_err(etape("factures soldées"))?
+        .iter()
+        .any(|f| f.type_piece == "facture");
+    if !deja_regle {
+        if let Some(t_reg) = jeu.tables.get("33_reglements") {
+            let (g_id, g_fac, g_foyer, g_date, g_mt, g_moyen, g_rapp) = (
+                t_reg.colonne("id"),
+                t_reg.colonne("facture_id"),
+                t_reg.colonne("foyer_id"),
+                t_reg.colonne("date"),
+                t_reg.colonne("montant_centimes"),
+                t_reg.colonne("moyen"),
+                t_reg.colonne("rapprochement"),
+            );
+            let payeur_de: BTreeMap<&str, &str> =
+                f_id.iter().copied().zip(t_fac.colonne("responsable_payeur_id")).collect();
+            let (f_foyer, f_numero) = (t_fac.colonne("foyer_id"), t_fac.colonne("numero"));
+            // Règlements du jeu par foyer (les deux prélèvements `rejete` n'ont rien encaissé).
+            let mut par_foyer: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+            for i in 0..g_fac.len() {
+                if g_rapp[i] != "rejete" {
+                    par_foyer.entry(g_foyer[i]).or_default().push(i);
+                }
+            }
+            for (fj, mut regs) in par_foyer {
+                regs.sort_by_key(|&i| g_date[i]);
+                // Les factures du foyer dans l'ordre d'émission, et lesquelles le jeu a réglées.
+                let mut factures_jeu: Vec<usize> = (0..f_id.len()).filter(|&i| f_foyer[i] == fj).collect();
+                factures_jeu.sort_by_key(|&i| (f_emission[i], f_numero[i]));
+                let payee = |i: usize| regs.iter().any(|&r| g_fac[r] == f_id[i]);
+                // Imputation du moteur : toujours la plus ancienne facture ouverte. Elle ne reproduit le jeu que si aucune
+                // facture non réglée ne précède une facture réglée ; sinon on encaisse facture par facture.
+                let (mut ouverte_vue, mut trou) = (false, false);
+                for &i in &factures_jeu {
+                    if !payee(i) {
+                        ouverte_vue = true;
+                    } else if ouverte_vue {
+                        trou = true;
+                    }
+                }
+                let compte = resolu(fj, regs.first().and_then(|&r| payeur_de.get(g_fac[r]).copied()));
+                let Some(foyer) = foyer_de(ent, etab, &mut foyer_reel, fj, compte).await? else {
+                    if rap.refus.len() < 12 {
+                        rap.refus.push(format!("règlements du foyer {fj} : aucun compte famille"));
+                    }
+                    continue;
+                };
+                let pieces: Vec<Uuid> = if trou {
+                    let mut v = ent
+                        .factures_for_actor(etab, admin, role, None, None, Some(foyer))
+                        .await
+                        .map_err(etape("factures du foyer"))?;
+                    v.retain(|f| f.type_piece == "facture");
+                    v.sort_by(|a, b| a.numero.cmp(&b.numero));
+                    v.into_iter().map(|f| f.id).collect()
+                } else {
+                    Vec::new()
+                };
+                if trou && pieces.len() != factures_jeu.len() {
+                    if rap.refus.len() < 12 {
+                        rap.refus.push(format!("foyer {fj} : {} factures du jeu pour {} du moteur", factures_jeu.len(), pieces.len()));
+                    }
+                    continue;
+                }
+                for i in regs {
+                    let Ok(date) = NaiveDate::parse_from_str(g_date[i], "%Y-%m-%d") else { continue };
+                    let montant: i64 = g_mt[i].parse().unwrap_or(0);
+                    let resultat = if trou {
+                        let rang = factures_jeu.iter().position(|&k| f_id[k] == g_fac[i]);
+                        match rang.and_then(|r| pieces.get(r)) {
+                            Some(&piece) => ent
+                                .encaisser_facture_for_actor(
+                                    role,
+                                    domain_eleve::EncaisserFacture {
+                                        etablissement_id: etab,
+                                        facture_id: piece,
+                                        montant_centimes: montant,
+                                        moyen: match g_moyen[i] {
+                                            "Chèque" => domain_eleve::MoyenPaiement::Cheque,
+                                            "Virement" => domain_eleve::MoyenPaiement::Virement,
+                                            _ => domain_eleve::MoyenPaiement::Prelevement,
+                                        },
+                                        reference: Some(format!("DEMO-{}", g_id[i])),
+                                        actor_user_id: admin,
+                                    },
+                                )
+                                .await
+                                .map(|_| ())
+                                .map_err(|e| e.to_string()),
+                            None => Err("facture introuvable".to_string()),
+                        }
+                    } else {
+                        let (moyen, ref_pref) = moyen_reglement(g_moyen[i]);
+                        ent.enregistrer_reglement_for_actor(
+                            etab,
+                            admin,
+                            role,
+                            &ReglementBody {
+                                foyer_id: foyer,
+                                montant_centimes: montant,
+                                moyen: moyen.to_string(),
+                                reference: Some(format!("{} {} {}", ref_pref.unwrap_or("Démo"), date.format("%m/%Y"), &g_id[i][..8])),
+                                recu_le: Some(date.min(aujourd_hui)),
+                            },
+                        )
+                        .await
+                        .map(|_| ())
+                        .map_err(|e| e.to_string())
+                    };
+                    match resultat {
+                        Ok(()) => rap.reglements += 1,
+                        Err(e) => {
+                            if rap.refus.len() < 12 {
+                                rap.refus.push(format!("règlement {} : {e}", g_fac[i]));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // -- Mandats (35) et rejets (34) ------------------------------------------------------------------------------------
+    let Some(t_man) = jeu.tables.get("35_mandats_sepa") else { return Ok(rap) };
+    let (m_foyer, m_resp, m_statut) = (t_man.colonne("foyer_id"), t_man.colonne("responsable_id"), t_man.colonne("statut"));
+    let deja_mandats = ent
+        .list_mandats_sepa_for_actor(etab, admin, role)
+        .await
+        .map_err(etape("mandats"))?;
+    let foyers_avec_mandat: std::collections::BTreeSet<Uuid> = deja_mandats.iter().map(|m| m.foyer_id).collect();
+    let mut rang: u64 = 100;
+
+    // Rejets : le foyer concerné reçoit d'abord son mandat, puis le moteur prépare, exporte et rejette.
+    if let Some(t_rej) = jeu.tables.get("34_rejets_prelevement") {
+        let deja_rejets = ent.rejets_for_actor(etab, admin, role).await.map_err(etape("rejets"))?;
+        if deja_rejets.is_empty() && !t_rej.lignes.is_empty() {
+            let (j_foyer, j_mt, j_motif) = (
+                t_rej.colonne("foyer_id"),
+                t_rej.colonne("montant_centimes"),
+                t_rej.colonne("motif"),
+            );
+            ent.modifier_parametres_finances_for_actor(
+                etab,
+                admin,
+                role,
+                &ParametresFinancesBody {
+                    crediteur_nom: Some("OGEC Sainte-Aurore (fictif)".into()),
+                    crediteur_ics: Some("FR00ZZZ000000".into()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .map_err(etape("paramètres de facturation"))?;
+            let mut foyers_rejet: Vec<&str> = j_foyer.clone();
+            foyers_rejet.sort();
+            foyers_rejet.dedup();
+            let mut reels: Vec<(&str, Uuid)> = Vec::new();
+            for fj in foyers_rejet {
+                let compte = resolu(fj, None);
+                let Some(foyer) = foyer_de(ent, etab, &mut foyer_reel, fj, compte).await? else { continue };
+                if !foyers_avec_mandat.contains(&foyer) {
+                    let k = (0..m_foyer.len()).find(|&k| m_foyer[k] == fj && m_statut[k] != "actif").or_else(|| (0..m_foyer.len()).find(|&k| m_foyer[k] == fj));
+                    if let Some(k) = k {
+                        let (iban, titulaire) = (iban_fr_fictif(900 + reels.len() as u64), {
+                            (0..r_id.len())
+                                .find(|&r| r_id[r] == m_resp[k])
+                                .map(|r| format!("{} {}", r_prenom[r], r_nom[r]))
+                                .unwrap_or_else(|| "Titulaire fictif".into())
+                        });
+                        ent.creer_mandat_sepa_for_actor(
+                            role,
+                            admin,
+                            domain_eleve::CreerMandatSepa {
+                                etablissement_id: etab,
+                                foyer_id: foyer,
+                                rum: String::new(),
+                                iban,
+                                bic: Some("BNPAFRPP".into()),
+                                titulaire,
+                                signe_at: chrono::Utc::now() - chrono::Duration::days(110),
+                                actor_user_id: admin,
+                            },
+                        )
+                        .await
+                        .map_err(etape("mandat du foyer en rejet"))?;
+                        rap.mandats += 1;
+                    }
+                }
+                reels.push((fj, foyer));
+            }
+            let execution = aujourd_hui + chrono::Duration::days(30);
+            let prep = ent
+                .preparer_prelevements_for_actor(etab, admin, role, &PreparationBody { date_execution: execution })
+                .await
+                .map_err(etape("préparation des prélèvements"))?;
+            for e in prep.ecartes.iter().take(4) {
+                rap.refus.push(format!("prélèvement écarté ({}) : {}", e.foyer, e.motif));
+            }
+            ent.exporter_prelevements_for_actor(
+                etab,
+                admin,
+                role,
+                &ExportPrelevementsBody { date_execution: execution, format: Some("csv".into()) },
+            )
+            .await
+            .map_err(etape("export des prélèvements"))?;
+            let exportes = ent
+                .prelevements_for_actor(etab, admin, role, Some("exporte".into()), Some(execution))
+                .await
+                .map_err(etape("prélèvements exportés"))?;
+            for i in 0..j_foyer.len() {
+                let Some(&(_, foyer)) = reels.iter().find(|(fj, _)| *fj == j_foyer[i]) else { continue };
+                let montant: i64 = j_mt[i].parse().unwrap_or(0);
+                let code = j_motif[i].split_whitespace().next().unwrap_or("AM04");
+                let Some(p) = exportes.iter().find(|p| p.foyer_id == foyer && p.montant_centimes == montant) else {
+                    rap.refus.push(format!("rejet {} : aucun prélèvement de {} centimes", j_foyer[i], montant));
+                    continue;
+                };
+                match ent
+                    .traiter_rejet_for_actor(etab, admin, role, p.id, &RejetBody { code: code.to_string() })
+                    .await
+                {
+                    Ok(_) => rap.rejets += 1,
+                    Err(e) => rap.refus.push(format!("rejet {code} : {e}")),
+                }
+            }
+        }
+    }
+
+    // Les autres mandats actifs du jeu.
+    let deja_mandats = ent.list_mandats_sepa_for_actor(etab, admin, role).await.map_err(etape("mandats"))?;
+    let mut foyers_avec_mandat: std::collections::BTreeSet<Uuid> = deja_mandats.iter().map(|m| m.foyer_id).collect();
+    for k in 0..m_foyer.len() {
+        if m_statut[k] != "actif" {
+            continue;
+        }
+        let compte = resolu(m_foyer[k], Some(m_resp[k]));
+        let Some(foyer) = foyer_de(ent, etab, &mut foyer_reel, m_foyer[k], compte).await? else { continue };
+        if foyers_avec_mandat.contains(&foyer) {
+            continue;
+        }
+        rang += 1;
+        let titulaire = (0..r_id.len())
+            .find(|&r| r_id[r] == m_resp[k])
+            .map(|r| format!("{} {}", r_prenom[r], r_nom[r]))
+            .unwrap_or_else(|| "Titulaire fictif".into());
+        let r = ent
+            .creer_mandat_sepa_for_actor(
+                role,
+                admin,
+                domain_eleve::CreerMandatSepa {
+                    etablissement_id: etab,
+                    foyer_id: foyer,
+                    rum: String::new(),
+                    iban: iban_fr_fictif(rang),
+                    bic: Some("BNPAFRPP".into()),
+                    titulaire,
+                    signe_at: chrono::Utc::now() - chrono::Duration::days(110),
+                    actor_user_id: admin,
+                },
+            )
+            .await;
+        match r {
+            Ok(_) => {
+                rap.mandats += 1;
+                foyers_avec_mandat.insert(foyer);
+            }
+            Err(e) => {
+                if rap.refus.len() < 12 {
+                    rap.refus.push(format!("mandat du foyer {} : {e}", m_foyer[k]));
+                }
+            }
+        }
+    }
+    Ok(rap)
 }

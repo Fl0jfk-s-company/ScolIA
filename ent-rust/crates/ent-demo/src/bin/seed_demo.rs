@@ -205,6 +205,19 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger::charger_facturation_familles(&ent, &jeu, etab, admin).await {
+                        Ok(r) => {
+                            println!(
+                                "facturation des familles : {} article(s), {} ligne(s), {} facture(s) émise(s), {} avoir(s), {} règlement(s), {} mandat(s), {} rejet(s)",
+                                r.articles, r.lignes, r.factures_emises, r.avoirs, r.reglements, r.mandats, r.rejets
+                            );
+                            r.refus.iter().for_each(|x| println!("  refus : {x}"));
+                        }
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                 }
                 ExitCode::SUCCESS
             }
