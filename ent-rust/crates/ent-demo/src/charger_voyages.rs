@@ -18,7 +18,7 @@ use ent_db::voyages_argent_repo::VersementSaisie;
 use ent_db::voyages_budget_repo::LigneSaisie;
 use ent_db::voyages_exigences::AUTORISATION;
 use ent_db::voyages_exigences_repo::{CampagneSaisie, GuichetSaisie};
-use ent_db::voyages_prestataires_repo::{DemandeSaisie, DevisSaisie, PrestataireSaisie};
+use ent_db::voyages_prestataires_repo::{DevisSaisie, PrestataireSaisie};
 use ent_db::voyages_repo::{FiltreVoyages, ParamsCommande, SortieSaisie};
 use ent_db::{Acteur, PgEnt};
 use uuid::Uuid;
