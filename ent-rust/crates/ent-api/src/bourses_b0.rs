@@ -36,6 +36,11 @@ pub fn routes() -> Router<AppState> {
         .route("/bourses/fonds", get(fonds).post(creer_fonds))
         .route("/bourses/fonds/{id}/plafond", post(plafond_fonds))
         .route("/bourses/fonds/{id}/deliberations", get(deliberations_fonds).post(enregistrer_deliberation_fonds))
+        .route("/bourses/fonds/{id}/membres", get(membres_fonds).post(ajouter_membre_fonds))
+        .route("/bourses/fonds/membres/{id}/retrait", post(retirer_membre_fonds))
+        .route("/bourses/fonds/{id}/consultations", get(consultations_fonds))
+        .route("/moi/commission/fonds", get(mes_fonds_commission))
+        .route("/moi/commission/fonds/{id}/demandes", get(commission_membre))
         .route("/bourses/fonds/{id}/demandes", get(demandes_fonds))
         .route("/bourses/fonds/{id}/commission", get(commission_fonds))
         .route("/bourses/fonds/demandes", post(deposer_demande_fonds))
@@ -196,6 +201,35 @@ async fn enregistrer_deliberation_fonds(
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
+}
+
+async fn membres_fonds(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ent_db::bourses_b5::MembreCommissionVue>>> {
+    json(st.ent.bourses_fonds_membres_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+/// Désigne un compte existant comme membre de la commission (aucun compte ni rôle créé).
+async fn ajouter_membre_fonds(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<ent_db::bourses_b5::AjouterMembre>) -> Res<(StatusCode, Json<ent_db::bourses_b5::MembreCommissionVue>)> {
+    st.ent.bourses_fonds_membre_ajouter_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await
+        .map(|v| (StatusCode::CREATED, Json(v)))
+        .map_err(map_db)
+}
+
+async fn retirer_membre_fonds(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ent_db::bourses_b5::MembreCommissionVue>> {
+    json(st.ent.bourses_fonds_membre_retirer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn consultations_fonds(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ent_db::bourses_b5::ConsultationCommissionVue>>> {
+    json(st.ent.bourses_fonds_consultations_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+/// Fonds dont je suis membre de la commission (`bourses.commission_lire`, donné par l'appartenance).
+async fn mes_fonds_commission(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_db::bourses_b5::FondsCommissionVue>>> {
+    json(st.ent.bourses_mes_fonds_commission_for_actor(s.etablissement_id, s.user_id).await)
+}
+
+/// Lecture pseudonymisée par un membre : journalisée, sans export, jamais mise en cache.
+async fn commission_membre(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Query(f): Query<FiltreFonds>) -> Res<Json<Vec<ent_db::bourses_b5::DemandeCommissionVue>>> {
+    json(st.ent.bourses_fonds_commission_membre_for_actor(s.etablissement_id, s.user_id, id, f.statut).await)
 }
 
 #[derive(Deserialize)]

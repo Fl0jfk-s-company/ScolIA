@@ -564,6 +564,24 @@ pub struct DeliberationFonds {
     pub plafond_vote_centimes: i64,
 }
 
+/// Membre de la commission d'un fonds (compte existant de l'établissement).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct MembreCommission {
+    pub id: Uuid,
+    pub fonds_id: Uuid,
+    pub user_id: Uuid,
+    pub debut: NaiveDate,
+    pub fin: Option<NaiveDate>,
+}
+
+/// Une lecture de la commission par un membre (journal, jamais le contenu lu).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ConsultationCommission {
+    pub user_id: Uuid,
+    pub nb_lignes: i32,
+    pub cree_le: DateTime<Utc>,
+}
+
 /// Une demande au fonds telle que la gestion la lit (identité comprise).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct DemandeFonds {
@@ -647,6 +665,56 @@ impl ApiClient {
             Some(serde_json::json!({
                 "numero": numero, "seance_le": seance_le, "plafond_vote_centimes": plafond_vote_centimes,
             })),
+        )
+        .await
+    }
+
+    /// `GET /bourses/fonds/{id}/membres`.
+    pub async fn bourses_fonds_membres(
+        &self,
+        fonds: Uuid,
+    ) -> Result<Vec<MembreCommission>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/bourses/fonds/{fonds}/membres"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /bourses/fonds/{id}/membres` : un compte existant de l'établissement (aucun compte créé).
+    pub async fn bourses_ajouter_membre(
+        &self,
+        fonds: Uuid,
+        user_id: Uuid,
+    ) -> Result<MembreCommission, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/bourses/fonds/{fonds}/membres"),
+            Some(serde_json::json!({ "user_id": user_id })),
+        )
+        .await
+    }
+
+    /// `POST /bourses/fonds/membres/{id}/retrait` : définitif.
+    pub async fn bourses_retirer_membre(&self, membre: Uuid) -> Result<MembreCommission, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/bourses/fonds/membres/{membre}/retrait"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
+    /// `GET /bourses/fonds/{id}/consultations` : journal des lectures de la commission.
+    pub async fn bourses_consultations_commission(
+        &self,
+        fonds: Uuid,
+    ) -> Result<Vec<ConsultationCommission>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/bourses/fonds/{fonds}/consultations"),
+            None,
         )
         .await
     }

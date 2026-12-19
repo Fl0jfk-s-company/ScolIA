@@ -1,7 +1,7 @@
 //! Socle 26, lot B5 : fonds social et fonds des cantines. Tests d'attaque contre la base locale de test (feature `labo`).
 
 use super::*;
-use crate::bourses_b5::{AccorderDemande, AjusterPlafond, CreerFonds, DeposerDemande, EnregistrerDeliberation, GesteVersion, MotiverDemande};
+use crate::bourses_b5::{AccorderDemande, AjusterPlafond, CreerFonds, DeposerDemande, AjouterMembre, EnregistrerDeliberation, GesteVersion, MotiverDemande};
 use crate::service::PgEnt;
 use crate::tests_evaluations::labo;
 use uuid::Uuid;
@@ -149,4 +149,49 @@ async fn le_fonds_des_cantines_n_accorde_rien_sans_deliberation_du_conseil_d_adm
     let s = deposer(&ent, etab, compta, social.id, cast.eleve_lea_id, "scolarite", 1_000).await.unwrap();
     let s = ent.bourses_fonds_demande_commission_for_actor(etab, compta, "compta", s.id, GesteVersion { version: 1 }).await.unwrap();
     assert_eq!(ent.bourses_fonds_demande_accorder_for_actor(etab, compta, "compta", s.id, AccorderDemande { version: 2, montant_accorde_centimes: 1_000 }).await.unwrap().statut, "accordee");
+}
+
+#[tokio::test]
+async fn un_membre_de_la_commission_lit_la_vue_pseudonymisee_et_chaque_lecture_est_journalisee() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let (etab, compta) = (cast.etablissement_id, cast.compta.user_id);
+    let membre = cast.parent_lea.user_id;
+    let annee = annee_libre();
+    let social = ent.bourses_fonds_creer_for_actor(etab, compta, "compta", fonds(&annee, "social", 100_000)).await.unwrap();
+    let d = deposer(&ent, etab, compta, social.id, cast.eleve_lea_id, "scolarite", 10_000).await.unwrap();
+
+    // Sans désignation : introuvable (pas d'indice d'existence), aucune lecture journalisée.
+    assert!(matches!(ent.bourses_fonds_commission_membre_for_actor(etab, membre, social.id, None).await, Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))));
+    assert!(ent.bourses_mes_fonds_commission_for_actor(etab, membre).await.unwrap().is_empty());
+
+    // Désigner : réservé à la gestion ; un compte inexistant est refusé ; pas de doublon actif.
+    assert!(matches!(ent.bourses_fonds_membre_ajouter_for_actor(etab, membre, "parent", social.id, AjouterMembre { user_id: membre }).await, Err(EntDbError::Forbidden)));
+    assert!(matches!(ent.bourses_fonds_membre_ajouter_for_actor(etab, compta, "compta", social.id, AjouterMembre { user_id: Uuid::new_v4() }).await, Err(EntDbError::Refus(RefusMetier::Invalide, _))));
+    let m = ent.bourses_fonds_membre_ajouter_for_actor(etab, compta, "compta", social.id, AjouterMembre { user_id: membre }).await.unwrap();
+    assert!(matches!(ent.bourses_fonds_membre_ajouter_for_actor(etab, compta, "compta", social.id, AjouterMembre { user_id: membre }).await, Err(EntDbError::Refus(RefusMetier::Conflit, _))));
+
+    // Lecture : pseudonymisée (aucune identité), journalisée ; un autre fonds reste fermé au membre.
+    let autre = ent.bourses_fonds_creer_for_actor(etab, compta, "compta", fonds(&annee, "cantine", 5_000)).await.unwrap();
+    assert!(matches!(ent.bourses_fonds_commission_membre_for_actor(etab, membre, autre.id, None).await, Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))));
+    assert_eq!(ent.bourses_mes_fonds_commission_for_actor(etab, membre).await.unwrap().len(), 1);
+    let vue = ent.bourses_fonds_commission_membre_for_actor(etab, membre, social.id, None).await.unwrap();
+    assert_eq!(vue.len(), 1);
+    assert_eq!(vue[0].id, d.id);
+    let texte = serde_json::to_string(&vue).unwrap();
+    for interdit in ["eleve", "nom", "prenom", &cast.eleve_lea_id.to_string()] {
+        assert!(!texte.contains(interdit), "la vue du membre ne doit pas contenir « {interdit} »");
+    }
+    let j = ent.bourses_fonds_consultations_for_actor(etab, compta, "compta", social.id).await.unwrap();
+    assert_eq!((j.len(), j[0].user_id, j[0].nb_lignes), (1, membre, 1));
+    assert!(matches!(ent.bourses_fonds_consultations_for_actor(etab, membre, "parent", social.id).await, Err(EntDbError::Forbidden)));
+    assert!(sqlx::query("DELETE FROM brs_fonds_consultation WHERE fonds_id = $1").bind(social.id).execute(ent.pool_verif()).await.is_err());
+
+    // Retrait : définitif, la lecture se ferme ; la base refuse l'effacement et toute autre modification.
+    assert!(sqlx::query("DELETE FROM brs_fonds_membre WHERE id = $1").bind(m.id).execute(ent.pool_verif()).await.is_err());
+    assert!(sqlx::query("UPDATE brs_fonds_membre SET user_id = $2 WHERE id = $1").bind(m.id).bind(compta).execute(ent.pool_verif()).await.is_err());
+    let r = ent.bourses_fonds_membre_retirer_for_actor(etab, compta, "compta", m.id).await.unwrap();
+    assert!(r.fin.is_some());
+    assert!(matches!(ent.bourses_fonds_membre_retirer_for_actor(etab, compta, "compta", m.id).await, Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))));
+    assert!(matches!(ent.bourses_fonds_commission_membre_for_actor(etab, membre, social.id, None).await, Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))));
+    assert_eq!(ent.bourses_fonds_membres_for_actor(etab, compta, "compta", social.id).await.unwrap().len(), 1);
 }
