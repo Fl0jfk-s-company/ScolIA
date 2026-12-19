@@ -1,0 +1,34 @@
+{
+  "corps": [
+    {
+      "accompagne_par": "delegue",
+      "appel_id": "00000000-0000-0000-0000-000000000020",
+      "arrivee_le": null,
+      "classe": "4A",
+      "eleve_id": "00000000-0000-0000-0000-000000000021",
+      "eleve_nom": "Martin Léa",
+      "exclu_le": "2027-03-08T09:12:00Z",
+      "exclu_par": "00000000-0000-0000-0000-000000000022",
+      "numero": "PUN-2027-0042",
+      "punition_id": "00000000-0000-0000-0000-00000000001f",
+      "rapport_rendu": false,
+      "travail": "Exercices 4 à 6"
+    },
+    {
+      "accompagne_par": "seul",
+      "appel_id": "00000000-0000-0000-0000-00000000002a",
+      "arrivee_le": "2027-03-08T08:09:00Z",
+      "classe": null,
+      "eleve_id": "00000000-0000-0000-0000-00000000002b",
+      "eleve_nom": "Durand Tom",
+      "exclu_le": "2027-03-08T08:05:00Z",
+      "exclu_par": "00000000-0000-0000-0000-000000000022",
+      "numero": "PUN-2027-0043",
+      "punition_id": "00000000-0000-0000-0000-000000000029",
+      "rapport_rendu": true,
+      "travail": null
+    }
+  ],
+  "route": "GET /discipline/exclusions",
+  "statut": 200
+}
