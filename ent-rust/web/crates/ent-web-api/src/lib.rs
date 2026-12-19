@@ -310,10 +310,13 @@ pub use finances_comptes::{
 };
 pub use inscriptions::ClientPreinscription;
 pub use postbac::{
-    BeneficeBts, CandidatBts, CfaPartenaire, Choix, ClasseBts, Colle, Colloscope, ConventionCpge,
-    DetailReferentielBts, EffectifStatut, EpreuveBts, EtudiantNonInscrit, HabilitationBts,
-    HeuresColleur, MembreTrinome, ModeApercuBts, NoteColle, OffreRotation, PublicationBts,
-    ReferencesPostbac, ReferentielBts, SousPublic, Trinome, UnitePostbac,
+    lien_attestation_bts, AttestationBts, BeneficeBts, BeneficeMonBts, CandidatBts,
+    CandidatureMonBts, CcfMonBts, CfaPartenaire, Choix, ClasseBts, Colle, Colloscope,
+    ConventionCpge, CreditBts, CreditsEleveBts, DetailReferentielBts, EffectifStatut, EpreuveBts,
+    EtudiantNonInscrit, HabilitationBts, HeuresColleur, MembreTrinome, ModeApercuBts, ModeMonBts,
+    MonBts, NoteColle, OffreRotation, PonderationBts, PonderationLigneBts, PublicationBts,
+    ReferencesPostbac, ReferentielBts, SousPublic, StageControleBts, StageMonBts, Trinome,
+    TuileBts, UnitePostbac,
 };
 pub use suivi::{
     AAppliquerDto, AccesMajeurDto, AdulteProposableDto, BudgetFondsDto, CommunicationRecueDto,

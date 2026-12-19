@@ -523,6 +523,7 @@ pub mod postbac_pba1;
 pub mod postbac_pba2;
 pub mod postbac_pba4;
 pub mod postbac_bts;
+pub mod postbac_bts_credits;
 pub mod postbac_ref;
 /// Socle 36, lot SO1 : niveaux d'activation, cercles, cellule protection, empêchements, journal des accès.
 pub mod suivi_so1;
@@ -1401,6 +1402,8 @@ mod tests_postbac_pba1;
 mod tests_postbac_pba2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba3b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba4;
 #[cfg(all(test, feature = "labo"))]

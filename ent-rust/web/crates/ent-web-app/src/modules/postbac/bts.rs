@@ -73,12 +73,12 @@ pub fn libelle_etat(e: &str) -> &'static str {
 
 #[component]
 pub fn SectionsBts(unite: Uuid, refs: ReferencesPostbac) -> impl IntoView {
-    let _ = &refs;
     view! {
         <Referentiels unite=unite/>
         <Habilitations unite=unite/>
         <Classes unite=unite/>
         <Benefices/>
+        <super::bts_credits::SectionsBtsSuivi unite=unite refs=refs/>
     }
 }
 

@@ -738,6 +738,233 @@ impl ApiClient {
     }
 }
 
+// ───────────────────────────── PBA3-b : crédits, attestation, stages, pondération, « Mon BTS » ─────────────────────────────
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct CreditBts {
+    pub epreuve_id: Uuid,
+    pub code: String,
+    pub unite_code: String,
+    pub libelle: String,
+    pub coefficient_centiemes: i32,
+    pub credits: i16,
+    pub facultative: bool,
+    pub acquis: Option<bool>,
+    pub fondement: Option<String>,
+    pub version: Option<i32>,
+    pub motif: Option<String>,
+    pub propose: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct CreditsEleveBts {
+    pub eleve_id: Uuid,
+    pub referentiel_id: Uuid,
+    pub lignes: Vec<CreditBts>,
+    pub total_acquis: i32,
+    pub total_possible: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct AttestationBts {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub referentiel_id: Uuid,
+    pub total_credits: i16,
+    pub conseil_consulte_le: NaiveDate,
+    pub delivree_le: DateTime<Utc>,
+    pub remplace_id: Option<Uuid>,
+    pub remplacee: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct StageControleBts {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub voie: String,
+    pub statut: Option<String>,
+    pub jours_planifies: i32,
+    pub jours_min: i32,
+    pub semaines_min: i32,
+    pub plus_longue_periode_jours: i32,
+    pub alertes: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct PonderationLigneBts {
+    pub agent_id: Uuid,
+    pub nom: String,
+    pub prenom: Option<String>,
+    pub heures_dixiemes: i64,
+    pub ponderees_dixiemes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct PonderationBts {
+    pub annee_id: Uuid,
+    pub coefficient_centiemes: i64,
+    pub source: String,
+    pub lignes: Vec<PonderationLigneBts>,
+    pub total_dixiemes: i64,
+    pub total_ponderees_dixiemes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct TuileBts {
+    pub code: String,
+    pub libelle: String,
+    pub nombre: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ModeMonBts {
+    pub epreuve_code: String,
+    pub mode: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct CcfMonBts {
+    pub epreuve_code: String,
+    pub libelle: String,
+    pub prevue_le: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct CandidatureMonBts {
+    pub specialite_code: String,
+    pub libelle: String,
+    pub session: i16,
+    pub voie: String,
+    pub forme: String,
+    pub modes: Vec<ModeMonBts>,
+    pub ccf_a_venir: Vec<CcfMonBts>,
+    pub credits: Vec<CreditBts>,
+    pub total_credits: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct BeneficeMonBts {
+    pub epreuve_code: String,
+    pub valable_jusqu_session: i16,
+    pub renonce: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct StageMonBts {
+    pub libelle: String,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct MonBts {
+    pub eleve_id: Uuid,
+    pub candidatures: Vec<CandidatureMonBts>,
+    pub benefices: Vec<BeneficeMonBts>,
+    pub attestations: Vec<AttestationBts>,
+    pub stages: Vec<StageMonBts>,
+}
+
+/// Adresse du PDF d'une attestation (ouverture dans le navigateur : le serveur juge le droit de lecture).
+pub fn lien_attestation_bts(id: Uuid) -> String {
+    format!(
+        "{}/postbac/bts/attestations/{id}/pdf",
+        crate::PREFIXE_RELAIS
+    )
+}
+
+impl ApiClient {
+    pub async fn bts_credits(
+        &self,
+        eleve: Uuid,
+        referentiel: Uuid,
+    ) -> Result<CreditsEleveBts, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/postbac/bts/eleves/{eleve}/credits?referentiel_id={referentiel}"),
+            None,
+        )
+        .await
+    }
+
+    /// Un retrait de crédits (motif obligatoire) ou l'attribution d'un crédit proposé par un bénéfice valide.
+    pub async fn bts_decider_credit(
+        &self,
+        eleve: Uuid,
+        referentiel: Uuid,
+        epreuve: Uuid,
+        acquis: bool,
+        motif: &str,
+    ) -> Result<usize, ApiError> {
+        let fondement = if acquis { "benefice" } else { "retrait" };
+        let corps = serde_json::json!({
+            "referentiel_id": referentiel,
+            "decisions": [{ "epreuve_id": epreuve, "acquis": acquis, "fondement": fondement, "motif": non_vide(motif) }],
+        });
+        self.appel(
+            Methode::Post,
+            &format!("/postbac/bts/eleves/{eleve}/credits"),
+            Some(corps),
+        )
+        .await
+    }
+
+    pub async fn bts_attestations(&self, eleve: Uuid) -> Result<Vec<AttestationBts>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/postbac/bts/eleves/{eleve}/attestations"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn bts_delivrer_attestation(
+        &self,
+        eleve: Uuid,
+        referentiel: Uuid,
+        conseil: NaiveDate,
+    ) -> Result<AttestationBts, ApiError> {
+        let corps =
+            serde_json::json!({ "referentiel_id": referentiel, "conseil_consulte_le": conseil });
+        self.appel(
+            Methode::Post,
+            &format!("/postbac/bts/eleves/{eleve}/attestations"),
+            Some(corps),
+        )
+        .await
+    }
+
+    pub async fn bts_stages_controle(
+        &self,
+        classe_bts: Uuid,
+    ) -> Result<Vec<StageControleBts>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/postbac/bts/stages/controle?classe_bts_id={classe_bts}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn bts_ponderation(&self, annee: Uuid) -> Result<PonderationBts, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/postbac/bts/ponderation?annee_id={annee}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn bts_tableau(&self) -> Result<Vec<TuileBts>, ApiError> {
+        self.appel(Methode::Get, "/postbac/bts/tableau", None).await
+    }
+
+    pub async fn bts_moi(&self) -> Result<MonBts, ApiError> {
+        self.appel(Methode::Get, "/postbac/bts/moi", None).await
+    }
+}
+
 fn non_vide(s: &str) -> Option<&str> {
     let t = s.trim();
     (!t.is_empty()).then_some(t)

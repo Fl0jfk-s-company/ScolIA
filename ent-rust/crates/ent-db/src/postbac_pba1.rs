@@ -114,7 +114,7 @@ async fn journaliser(
 }
 
 /// Statut au jour `jour` (R-PBA3 : les règles se déduisent du statut À LA DATE DU FAIT).
-async fn statut_au(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, jour: NaiveDate) -> Result<Option<String>, EntDbError> {
+pub(crate) async fn statut_au(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, jour: NaiveDate) -> Result<Option<String>, EntDbError> {
     let r: Option<(String,)> = sqlx::query_as(
         "SELECT statut FROM ent_eleve_statut WHERE etablissement_id = $1 AND eleve_id = $2 \
            AND du <= $3 AND (au IS NULL OR au > $3)",

@@ -7,17 +7,17 @@ use crate::tests_paie_rh1::donner;
 use chrono::{Duration, NaiveDate};
 use uuid::Uuid;
 
-async fn labo() -> Option<(PgEnt, LaboCast)> {
+pub(crate) async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
     let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {}).await;
     Some((ent, cast))
 }
 
-fn aujourdhui() -> NaiveDate {
+pub(crate) fn aujourdhui() -> NaiveDate {
     domain_eleve::horloge::jour_paris()
 }
 
-async fn etudiant(ent: &PgEnt, etab: Uuid) -> Uuid {
+pub(crate) async fn etudiant(ent: &PgEnt, etab: Uuid) -> Uuid {
     let nom = Uuid::new_v4().simple().to_string()[..6].replace(char::is_numeric, "x");
     ent.create_eleve(domain_eleve::CreateEleve {
         etablissement_id: etab,
@@ -46,7 +46,7 @@ fn code(p: &str) -> String {
     format!("{p}{}", Uuid::new_v4().simple().to_string()[..8].to_uppercase())
 }
 
-async fn unite_bts(ent: &PgEnt, etab: Uuid, dir: Uuid) -> Uuid {
+pub(crate) async fn unite_bts(ent: &PgEnt, etab: Uuid, dir: Uuid) -> Uuid {
     ent.unite_creer(
         etab,
         dir,
@@ -66,7 +66,7 @@ async fn unite_bts(ent: &PgEnt, etab: Uuid, dir: Uuid) -> Uuid {
     .unwrap()
 }
 
-fn epreuve(c: &str, u: &str, credits: i16, facultative: bool, forme: &str) -> NouvelleEpreuveBts {
+pub(crate) fn epreuve(c: &str, u: &str, credits: i16, facultative: bool, forme: &str) -> NouvelleEpreuveBts {
     NouvelleEpreuveBts {
         code: c.into(),
         unite_code: u.into(),
@@ -82,7 +82,7 @@ fn epreuve(c: &str, u: &str, credits: i16, facultative: bool, forme: &str) -> No
     }
 }
 
-async fn referentiel(ent: &PgEnt, etab: Uuid, dir: Uuid, unite: Uuid, spec: &str) -> Uuid {
+pub(crate) async fn referentiel(ent: &PgEnt, etab: Uuid, dir: Uuid, unite: Uuid, spec: &str) -> Uuid {
     ent.bts_referentiel_creer(
         etab,
         dir,
