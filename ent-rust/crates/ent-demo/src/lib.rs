@@ -11,6 +11,7 @@ use std::path::Path;
 pub mod charger;
 pub mod charger_modules;
 pub mod charger_vie;
+pub mod paie_referentiel;
 
 use thiserror::Error;
 
