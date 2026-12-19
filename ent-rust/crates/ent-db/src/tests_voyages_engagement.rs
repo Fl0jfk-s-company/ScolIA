@@ -133,7 +133,8 @@ async fn ve_a2_un_titulaire_s_oppose_depuis_son_espace_seulement_apres_l_accord_
     let (pere_user, _) = c.titulaire_de(c.eleves[0]).await;
     let pere = c.a(pere_user, Role::Parent);
     // Personne n'a signé : s'opposer n'a pas de sens (refuser directement).
-    assert!(est_refus(&c.ent.voyage_engagement_opposer(&pere, s.id, p0).await.unwrap_err()));
+    let avant_signature = c.ent.voyage_engagement_opposer(&pere, s.id, p0).await.unwrap_err();
+    assert!(est_refus(&avant_signature));
     // La mère accepte ; le père s'oppose.
     c.ent.voyage_engagement_signer(&parent_a(&c), s.id, p0, "accepte").await.unwrap();
     // Le personnel n'a pas d'engagement ; un autre enfant n'est pas atteignable.
@@ -142,7 +143,12 @@ async fn ve_a2_un_titulaire_s_oppose_depuis_son_espace_seulement_apres_l_accord_
     c.ent.voyage_engagement_opposer(&pere, s.id, p0).await.unwrap();
     assert_eq!(c.etat_participant(s.id, c.eleves[0]).await, "bloque");
     // Pas de doublon ; la direction le voit et le tranche ; la mère n'est pas notifiée de la position du père.
-    assert!(est_refus(&c.ent.voyage_engagement_opposer(&pere, s.id, p0).await.unwrap_err()));
+    let doublon = c.ent.voyage_engagement_opposer(&pere, s.id, p0).await.unwrap_err();
+    assert!(est_refus(&doublon));
+    // Tous les refus disent la même chose : jamais la position de l'autre titulaire.
+    let (m1, m2) = (format!("{avant_signature:?}"), format!("{doublon:?}"));
+    assert_eq!(m1, m2);
+    assert!(!m1.contains("accept"), "{m1}");
     let l = c.ent.voyage_desaccords_en_attente(&c.dir_a(), s.id).await.unwrap();
     assert_eq!(l.len(), 1);
     let apres: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1").bind(c.parent).fetch_one(c.ent.pool()).await.unwrap();
