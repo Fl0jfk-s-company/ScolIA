@@ -63,6 +63,8 @@ pub mod invitation_personnel;
 pub mod journee_vs;
 pub mod liens_en_attente;
 pub mod mandats;
+pub mod recouvrement;
+pub mod remboursements;
 pub mod materiel;
 pub mod matieres_offre;
 pub mod mes_files;

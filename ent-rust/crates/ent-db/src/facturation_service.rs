@@ -48,6 +48,11 @@ pub const FICHIERS_DU_SERVICE: &[&str] = &[
     "iban_histo_repo.rs",
     // Socle 25, lot P2 : mandats SEPA électroniques et papier (même domaine que `facturation_mandats.rs`).
     "paiements_mandats.rs",
+    // Socle 25, lots P6 et P7 : relances, situations, plans d'apurement signés, remboursements et lots sortants.
+    "paiements_plans.rs",
+    "paiements_recouvrement.rs",
+    "paiements_remboursements.rs",
+    "paiements_signature.rs",
 ];
 
 /// Chemin par lequel un geste est arrivé (colonne `ent_fin_journal.chemin`).

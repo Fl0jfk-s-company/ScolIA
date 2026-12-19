@@ -646,6 +646,10 @@ pub(crate) use ent_db_noyau::recuperation_repo;
 mod perimetre;
 pub mod acces;
 pub mod paiements_mandats;
+pub mod paiements_plans;
+pub mod paiements_recouvrement;
+pub mod paiements_remboursements;
+mod paiements_signature;
 pub mod personnels;
 pub mod personnels_acces;
 mod personnels_fiche;
@@ -1132,6 +1136,10 @@ mod tests_personnels_p10;
 mod tests_personnels_p7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paiements_p2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p8;
 #[cfg(all(test, feature = "labo"))]

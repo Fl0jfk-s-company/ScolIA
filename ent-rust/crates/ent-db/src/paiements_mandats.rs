@@ -269,7 +269,7 @@ async fn est_lie_au_foyer(conn: &mut PgConnection, etab: Uuid, foyer: Uuid, user
     Ok(b)
 }
 
-async fn notifier(conn: &mut PgConnection, etab: Uuid, user: Uuid, event: Uuid, kind: &str, titre: &str, corps: &str) -> Result<(), EntDbError> {
+pub(crate) async fn notifier(conn: &mut PgConnection, etab: Uuid, user: Uuid, event: Uuid, kind: &str, titre: &str, corps: &str) -> Result<(), EntDbError> {
     sqlx::query(
         "INSERT INTO ent_notification (id, etablissement_id, destinataire_user_id, kind, titre, corps, source_event_id)
          VALUES ($1, $2, $3, $4, $5, $6, $7)

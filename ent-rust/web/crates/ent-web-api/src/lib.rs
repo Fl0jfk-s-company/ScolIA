@@ -82,6 +82,8 @@ mod orientation_param;
 mod orientation_parcoursup;
 mod orientation_suivi;
 mod paiements_mandats;
+mod paiements_recouvrement;
+mod paiements_remboursements;
 mod personnels_annuaire;
 mod personnels_invitation;
 mod postbac;

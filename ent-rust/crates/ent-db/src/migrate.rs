@@ -886,6 +886,11 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     // Socle 25, lot P2 (5504, plage 5500–5599 du socle 25) : mandats électroniques et papier, versions, preuves, défis
     // (**fin de tableau**, règle 38). Ses fonctions portent leur `search_path`. Sous 6434 : `MIGRATION_TAG` inchangé.
     m!("5504_paiements_p2_mandats"),
+    // Socle 25, lot P6 (5509, plage 5500–5599 du socle 25) : dossiers de recouvrement, relances par palier, situations, plans
+    // d'apurement signés, défis et preuves de signature génériques (**fin de tableau**, règle 38). Fonctions avec `search_path`.
+    m!("5509_paiements_p6_recouvrement"),
+    // Socle 25, lot P7 (5510) : remboursements, lots de virements sortants (**fin de tableau**, règle 38).
+    m!("5510_paiements_p7_remboursements"),
     // Socle 22, lot C3a (2446 : synthèses de période et leur historique ; **fin de tableau**, règle 38 ; 2445 réservé à la suite de C2).
     m!("2446_competences_c3_syntheses"),
     // Socle 40 (restauration), lot R1 (plage 2800–2819) : services (horaires, jours d'ouverture), points de service,

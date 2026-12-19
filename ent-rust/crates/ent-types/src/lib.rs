@@ -101,6 +101,8 @@ pub mod paie_rh22;
 pub mod paie_rh6;
 pub mod paie_rh7;
 pub mod paiements_mandats;
+pub mod paiements_recouvrement;
+pub mod paiements_remboursements;
 pub mod palette;
 pub mod personnels;
 pub mod personnels_delegations;

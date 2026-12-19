@@ -101,7 +101,7 @@ pub(crate) async fn solder_si_paye(
 }
 
 /// Encaissement imputé sur une facture (+ trace d'imputation pour le lettrage).
-async fn encaisser_tx(
+pub(crate) async fn encaisser_tx(
     conn: &mut PgConnection,
     etab: Uuid,
     facture: Uuid,

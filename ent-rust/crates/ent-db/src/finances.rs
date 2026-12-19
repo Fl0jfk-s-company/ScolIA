@@ -5040,6 +5040,17 @@ pub(crate) async fn compte_tx(
     .fetch_one(&mut *conn)
     .await
     .map_err(db)?;
+    // Lot P7 : un crédit accepté, en lot ou versé (virement ou chèque) n'est plus disponible dans le compte.
+    let (rembourse,): (i64,) = sqlx::query_as(
+        "SELECT coalesce(sum(montant_centimes), 0)::BIGINT FROM ent_fin_remboursement
+          WHERE etablissement_id = $1 AND foyer_id = $2 AND source IN ('reglement', 'avoir')
+            AND etat IN ('accepte', 'en_lot', 'verse')",
+    )
+    .bind(etab)
+    .bind(foyer)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
     let mandats: Vec<(Uuid, String, String, String, String, DateTime<Utc>)> = sqlx::query_as(
         "SELECT id, rum, iban, titulaire, statut, signe_at FROM ent_fac_sepa_mandat
           WHERE etablissement_id = $1 AND foyer_id = $2 ORDER BY signe_at DESC",
@@ -5071,7 +5082,7 @@ pub(crate) async fn compte_tx(
             .unwrap_or_else(|| format!("Foyer {}", &foyer.simple().to_string()[..8])),
         mode_paiement: mode_paiement(conn, etab, foyer).await?,
         solde_centimes: solde,
-        credit_centimes: trop_percu + avoirs_libres.max(0),
+        credit_centimes: (trop_percu + avoirs_libres.max(0) - rembourse).max(0),
         factures: factures.iter().map(FactureRow::dto).collect(),
         echeances,
         mandats: ms,
