@@ -88,6 +88,8 @@ pub struct BilanPassagesQuotidiens {
     pub acomptes_alertes: usize,
     /// Fichiers d'export de l'argent des voyages détruits (30 jours).
     pub exports_purges: usize,
+    /// Publications du journal de voyage détruites à la fin du séjour + 15 jours (VOY-179 ; audit 2026-12-19, G1).
+    pub journaux_voyage_purges: usize,
     /// Objets de photo orphelins balayés.
     pub photos_orphelines: usize,
     /// Objets d'export orphelins balayés.
@@ -113,6 +115,7 @@ impl BilanPassagesQuotidiens {
     fn ajouter(&mut self, autre: &Self) {
         self.acomptes_alertes += autre.acomptes_alertes;
         self.exports_purges += autre.exports_purges;
+        self.journaux_voyage_purges += autre.journaux_voyage_purges;
         self.photos_orphelines += autre.photos_orphelines;
         self.exports_orphelins += autre.exports_orphelins;
         self.periodes_arretees += autre.periodes_arretees;
@@ -231,6 +234,14 @@ impl PgEnt {
             Err(e) => {
                 b.erreurs += 1;
                 tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : purge des exports en échec");
+            }
+        }
+        // Audit 2026-12-19 (G1) : photos d'enfants du journal de voyage, détruites à la fin du séjour + 15 jours (§21.3).
+        match self.voyages_journal_purger(etab).await {
+            Ok(n) => b.journaux_voyage_purges += n,
+            Err(e) => {
+                b.erreurs += 1;
+                tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : purge du journal de voyage en échec");
             }
         }
         // Arrêt automatique des notes à la date d'arrêt (réglage `arret_auto`), au jour de l'établissement.
