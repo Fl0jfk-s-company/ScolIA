@@ -340,6 +340,50 @@ async fn preinscription_http_anti_enumeration_droits_isolation() {
     .await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
 
+    // Import SIECLE (X5) : 403 prof, 201 administratif avec rapport, 422 UAI illisible ou XML invalide.
+    use base64::Engine as _;
+    let b64 = |x: &str| base64::engine::general_purpose::STANDARD.encode(x.as_bytes());
+    let siecle = |uai: &str| {
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><BEE_ELEVES><PARAMETRES><UAI>{uai}</UAI></PARAMETRES><DONNEES><ELEVES><ELEVE ELEVE_ID="1"><NOM_DE_FAMILLE>Siecle</NOM_DE_FAMILLE><PRENOM>Test</PRENOM><DATE_NAISS>03/04/2014</DATE_NAISS></ELEVE></ELEVES></DONNEES></BEE_ELEVES>"#
+        )
+    };
+    let corps_siecle =
+        |xml: &str| json!({ "nom_fichier": "ElevesSansAdresses.xml", "eleves_xml_b64": b64(xml) });
+    let (st, _) = appel(
+        &app,
+        "POST",
+        "/imports/siecle",
+        &[("authorization", &prof)],
+        Some(corps_siecle(&siecle("0123456A"))),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, b) = appel(
+        &app,
+        "POST",
+        "/imports/siecle",
+        &[("authorization", &adm)],
+        Some(corps_siecle(&siecle("0123456A"))),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "{b}");
+    assert!(
+        b.contains("\"nb_eleves_lus\":1") && b.contains("\"nb_a_creer\":1"),
+        "{b}"
+    );
+    for mauvais in [siecle("12"), "<a><b></a>".to_string()] {
+        let (st, _) = appel(
+            &app,
+            "POST",
+            "/imports/siecle",
+            &[("authorization", &adm)],
+            Some(corps_siecle(&mauvais)),
+        )
+        .await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
     // Invitation inconnue : 400 neutre.
     let (st, _) = appel(
         &app,

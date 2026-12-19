@@ -56,6 +56,7 @@ mod ical;
 mod finances;
 mod finances_comptes;
 mod finances_grilles;
+mod imports_siecle;
 mod inscriptions;
 mod inscriptions_decisions;
 mod inscriptions_pieces;
