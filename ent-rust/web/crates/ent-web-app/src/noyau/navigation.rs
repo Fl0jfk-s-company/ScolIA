@@ -15,6 +15,11 @@ pub const EDT_SEMAINE: &str = "/web/edt/semaine";
 pub const REMPLACEMENTS: &str = "/web/edt/remplacements";
 /// Changements d'emploi du temps vus par l'élève et sa famille : S2-5.
 pub const CHANGEMENTS_EDT: &str = "/web/changements-edt";
+/// Demandes d'emploi du temps des professeurs (T13) : les miennes (`edt.demande_faire`) et la file de l'adjoint (`edt.demande_traiter`).
+pub const EDT_DEMANDES: &str = "/web/edt/demandes";
+pub const EDT_DEMANDES_FILE: &str = "/web/edt/demandes/file";
+/// Abonnement de l'emploi du temps à un agenda (T9, `edt.abonner` ; les familles y accèdent depuis « Changements d'EDT »).
+pub const EDT_ABONNEMENTS: &str = "/web/edt/abonnements";
 /// Délégations de droits (« mes délégations » pour le personnel, gestion avec `delegations.gerer`).
 pub const DELEGATIONS: &str = "/web/delegations";
 /// Annuaire du personnel (socle 6, P11a) : ouvert à tout le personnel.
@@ -313,6 +318,24 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.personnel {
         v.push(entree("EDT de la semaine", EDT_SEMAINE, NomIcone::Agenda));
+    }
+    // Socle 10 : demandes des professeurs, file de l'adjoint, abonnement à un agenda (le serveur revérifie chaque route).
+    if moteur.a("edt.demande_faire") {
+        v.push(entree("Mes demandes d'EDT", EDT_DEMANDES, NomIcone::Agenda));
+    }
+    if moteur.a("edt.demande_traiter") {
+        v.push(entree(
+            "Demandes des professeurs",
+            EDT_DEMANDES_FILE,
+            NomIcone::Agenda,
+        ));
+    }
+    if moteur.a("edt.abonner") {
+        v.push(entree(
+            "EDT dans mon agenda",
+            EDT_ABONNEMENTS,
+            NomIcone::Agenda,
+        ));
     }
     if droits.portail_famille || droits.mes_absences {
         v.push(entree(

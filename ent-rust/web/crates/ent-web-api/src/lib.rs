@@ -56,6 +56,7 @@ mod dossier;
 mod droits_moteur;
 mod edt;
 mod edt_s2;
+mod edt_t13;
 mod eleves;
 mod eleves_qualite;
 mod evaluations;
@@ -182,6 +183,9 @@ pub use dossier_annuel::{
 pub use droits_moteur::DroitEffectif;
 pub use edt_s2::{
     chemin_semaine, conflits_de, AbsenceRhApi, CibleSemaine, DeclarationAbsenceRh, SalleApi,
+};
+pub use edt_t13::{
+    AbonnementApi, AbonnementCreeApi, ConflitDemandeApi, DemandeApi, ResultatDemandeApi,
 };
 pub use eleves::{adresse_photo_eleve, FiltreListeEleves};
 pub use eleves_qualite::chemin_propositions;

@@ -895,6 +895,21 @@ impl PgEnt {
         cmd: &CmdModifierSeance,
     ) -> Result<ResultatModif, EntDbError> {
         self.exiger_edt(a, cmd.changement.action()).await?;
+        self.edt_modifier_seance_interne(a, cmd, None).await
+    }
+
+    /// Corps de [`PgEnt::edt_modifier_seance`]. `demande` est posé seulement par le lot T13 : la modification vient d'une
+    /// demande de professeur acceptée (par l'adjoint ou par l'auto-acceptation) ; le droit a été contrôlé par l'appelant sur la
+    /// demande, la modification est journalisée avec l'origine `demande`, et le forçage d'un conflit dur est impossible.
+    pub(crate) async fn edt_modifier_seance_interne(
+        &self,
+        a: &Acteur<'_>,
+        cmd: &CmdModifierSeance,
+        demande: Option<Uuid>,
+    ) -> Result<ResultatModif, EntDbError> {
+        if demande.is_some() && (cmd.forcer.is_some() || cmd.origine.is_some()) {
+            return Err(invalide());
+        }
         let etab = a.etablissement_id;
         let (motif_public, motif_interne) = valider_motifs(
             &cmd.motif_public_code,
@@ -952,14 +967,17 @@ impl PgEnt {
                 });
             }
         }
-        let origine = cmd.origine.clone().unwrap_or_else(|| "saisie".to_string());
+        let origine = match demande {
+            Some(_) => "demande".to_string(),
+            None => cmd.origine.clone().unwrap_or_else(|| "saisie".to_string()),
+        };
         let ctx = CtxModif {
             a: *a,
             motif_code: cmd.motif_public_code.clone(),
             motif_public,
             motif_interne,
             origine,
-            origine_ref: cmd.origine_ref,
+            origine_ref: demande.or(cmd.origine_ref),
             cle: cmd.cle.clone(),
             forcer: forcer.map(str::to_string),
             apercu: cmd.apercu,
