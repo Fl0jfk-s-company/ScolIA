@@ -130,7 +130,6 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("rh/mes-variables") view=modules::paie_variables::PageMesVariables/>
                     <Route path=path!("rh/temps") view=modules::paie_variables::PageTempsRh/>
                     <Route path=path!("personnels/missions") view=modules::personnels_missions::PageMissions/>
-                    <Route path=path!("personnels/missions/types") view=modules::personnels_types_mission::PageTypesMission/>
                     <Route path=path!("personnels/repartition") view=modules::personnels_repartition::PageRepartition/>
                     <Route path=path!("personnels/revue-acces") view=modules::personnels_revue::PageRevueAcces/>
                     <Route path=path!("mes-documents") view=modules::coffre_documents::PageMesDocuments/>
@@ -369,6 +368,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("direction/roles/nouveau") view=modules::roles::PageNouveauRole/>
                         <Route path=path!("direction/roles/groupes") view=modules::roles::PageResponsables/>
                         <Route path=path!("direction/roles/:id") view=modules::roles::PageRole/>
+                        <Route path=path!("personnels/missions/types") view=modules::personnels_types_mission::PageTypesMission/>
                     </ParentRoute>
                 </ParentRoute>
             </Routes>
