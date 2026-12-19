@@ -94,9 +94,8 @@ async fn run_personas() -> Result<(), String> {
         .map_err(|_| "ENT_DATABASE_URL requis (127.0.0.1 uniquement)".to_string())?;
     assert_local_postgres_url(&url).map_err(|e| e.to_string())?;
 
-    let mut ent = PgEnt::connect(&url).await.map_err(|e| e.to_string())?;
+    let ent = PgEnt::connect(&url).await.map_err(|e| e.to_string())?;
     ent.migrate().await.map_err(|e| e.to_string())?;
-    ent.install_brain_p0();
     let cast = ent.seed_labo_cast().await.map_err(|e| e.to_string())?;
 
     let mut out = String::new();
@@ -177,7 +176,6 @@ async fn run() -> Result<(), String> {
     );
     let mut ent = PgEnt::connect(&url).await.map_err(|e| e.to_string())?;
     ent.migrate().await.map_err(|e| e.to_string())?;
-    ent.install_brain_p0();
     ent.install_mail_dry_run();
     let cast = ent.seed_labo_cast().await.map_err(|e| e.to_string())?;
     // Device push Lily (app native simulée) — pour messagerie / carnet / seuil.

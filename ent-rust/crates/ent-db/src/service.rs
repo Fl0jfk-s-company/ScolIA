@@ -164,7 +164,6 @@ use ent_auth::{
     Passkey, PasskeyAuthentication, PasskeyEngine, PasskeyError, PasskeyRegistration,
     PublicKeyCredential, RegisterPublicKeyCredential, Role, SecretBox, SecretBoxError,
 };
-use ent_brain::BrainP0;
 use crate::outbox::{Causalite, ConfigDistribution, Distributeur, Publier};
 use crate::reactions::{consommateurs_standard, NotificationInterne};
 use ent_events::{types, AggregateKind, EventHandler, MetierEvent, MetierEventDraft};
@@ -719,17 +718,6 @@ impl PgEnt {
         }
 
         Ok(sondes)
-    }
-
-    pub fn install_brain_p0(&mut self) -> &BrainP0 {
-        let brain = BrainP0::install();
-        self.events.register_handler(brain.runtime.clone());
-        self.brain = Some(brain);
-        self.brain.as_ref().expect("brain just installed")
-    }
-
-    pub fn brain(&self) -> Option<&BrainP0> {
-        self.brain.as_ref()
     }
 
     /// Distributeur de l'outbox (socle 2, S2-0) avec les consommateurs standard
