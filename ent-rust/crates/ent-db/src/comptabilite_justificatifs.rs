@@ -15,7 +15,9 @@ use chrono::{DateTime, Utc};
 use ent_auth::Action;
 use ent_object::upload::{ErreurFichier, TypeFichier, UsageFichier};
 use ent_object::ObjectStore;
+use ent_object::presign::{Disposition, LinkSpec, PresignError};
 use ent_types::comptabilite_notes_frais::JustificatifDeposeDto;
+use ent_types::comptabilite_pieces::LienAffichageDto;
 use uuid::Uuid;
 
 impl PgEnt {
@@ -95,5 +97,60 @@ impl PgEnt {
             mime: mime.to_string(),
             taille_octets: contenu.len() as i64,
         })
+    }
+
+    /// Lien pré-signé court vers le justificatif d'une ligne. La visibilité est celle de la note (R-CG54 : l'agent, le valideur, le
+    /// comptable, le règlement après comptabilisation) : `cg_note_frais_a` la décide et journalise la consultation d'un tiers.
+    pub async fn cg_lien_justificatif_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        note: Uuid,
+        ligne: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<LienAffichageDto, EntDbError> {
+        let n = self.cg_note_frais_a(etab, actor, role, note, maintenant).await?;
+        let objet = n
+            .lignes
+            .iter()
+            .find(|l| l.id == ligne)
+            .and_then(|l| l.justificatif_objet_id)
+            .ok_or(EntDbError::FichierAbsent)?;
+        if !self.presigner().is_enabled() {
+            return Err(EntDbError::LiensIndisponibles);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let (cle, mime): (String, Option<String>) =
+            sqlx::query_as("SELECT cle_objet, mime FROM ent_objet WHERE etablissement_id = $1 AND id = $2 AND supprime_le IS NULL")
+                .bind(etab)
+                .bind(objet)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?
+                .ok_or(EntDbError::FichierAbsent)?;
+        tx.commit().await.map_err(db)?;
+        if !self.objet_existe(&cle).await? {
+            return Err(EntDbError::FichierAbsent);
+        }
+        let ext = cle.rsplit_once('.').map(|(_, e)| e.to_string()).unwrap_or_else(|| "bin".into());
+        let link = self
+            .presigner()
+            .issue(
+                &LinkSpec {
+                    key: cle.clone(),
+                    user_id: actor,
+                    etablissement_id: etab,
+                    disposition: Disposition::Inline,
+                    filename: format!("{}-justificatif-{}.{ext}", n.note.numero, n.lignes.iter().find(|l| l.id == ligne).map(|l| l.ordre).unwrap_or(0)),
+                    mime: mime.unwrap_or_else(|| "application/octet-stream".into()),
+                },
+                ent_object::presign::now_unix(),
+            )
+            .map_err(|e| match e {
+                PresignError::Disabled => EntDbError::LiensIndisponibles,
+                _ => EntDbError::FichierAbsent,
+            })?;
+        Ok(LienAffichageDto { url: link.url, expires_at: link.expires_at })
     }
 }

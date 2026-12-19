@@ -16,6 +16,7 @@ public enum RegistreModules {
             AbsencesPersonnel.declarationMesAbsences,
             Annuaire.declaration,
             Achats.declaration,
+            NotesFrais.declaration,
             Annuaire.declarationService,
             Cdi.declaration,
             PaieCompteurs.declaration,

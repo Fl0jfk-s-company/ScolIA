@@ -1,6 +1,7 @@
 //! Écran des notes de frais (CG6b) : mes notes, saisie, file du valideur, du comptable et du règlement, totaux par personne.
 
 use ent_types::comptabilite_notes_frais::{LigneNoteFraisBody, NoteFraisDetailDto, NoteFraisDto};
+use ent_web_api::ApiError;
 use ent_web_ui::{
     Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette, Variante,
 };
@@ -10,7 +11,7 @@ use leptos_meta::Title;
 use uuid::Uuid;
 
 use super::modele::*;
-use crate::modules::cahier::fichiers::{lire_fichier_choisi, Lecture};
+use crate::modules::cahier::fichiers::{lire_fichier_choisi, ouvrir_adresse, Lecture};
 use crate::modules::comptabilite_achats::ActionMotif;
 use crate::modules::finances::modele::euros;
 use crate::noyau::coquille::use_droits_moteur;
@@ -363,7 +364,25 @@ fn DetailNote(
             <p>{phrase_note(&n)}</p>
             {n.tiers_numero.clone().map(|t| view! { <p class="texte-attenue">{format!("Tiers « personnel » : {t}")}</p> })}
             <ul class="voy-liste voy-liste--simple">
-                {detail.lignes.iter().map(|l| view! { <li class="voy-ligne">{phrase_ligne(l)}</li> }).collect_view()}
+                {detail.lignes.iter().map(|l| {
+                    let ligne = l.id;
+                    let joint = l.justificatif_objet_id.is_some();
+                    view! {
+                        <li class="voy-ligne">
+                            {phrase_ligne(l)}
+                            {joint.then(|| view! {
+                                " "
+                                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                                    ecriture.lancer(async move {
+                                        let lien = session::client().cg_lien_justificatif(id, ligne).await?;
+                                        ouvrir_adresse(&lien.url).map_err(ApiError::Invalide)?;
+                                        Ok("Justificatif ouvert : le lien expire dans quelques minutes.".to_string())
+                                    });
+                                })>"Voir le justificatif"</Bouton>
+                            })}
+                        </li>
+                    }
+                }).collect_view()}
             </ul>
             {detail.alertes.iter().map(|a| view! { <Alerte niveau=Niveau::Avertissement titre=a.clone()/> }).collect_view()}
             {detail.reglement.as_ref().map(|r| view! {

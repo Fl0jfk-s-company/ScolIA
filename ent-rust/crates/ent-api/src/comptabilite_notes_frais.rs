@@ -26,6 +26,7 @@ pub fn routes() -> Router<AppState> {
     let corps = DefaultBodyLimit::max(up.limite_corps_base64(ent_db::upload::UsageFichier::Document));
     Router::new()
         .route("/comptabilite/notes-frais/justificatifs", post(deposer_justificatif).layer(corps))
+        .route("/comptabilite/notes-frais/{id}/lignes/{ligne}/justificatif/lien", get(lien_justificatif))
         .route("/comptabilite/notes-frais", get(notes).post(creer))
         .route("/comptabilite/notes-frais/parametres", get(parametres).put(modifier_parametres))
         .route("/comptabilite/notes-frais/bareme", get(bareme))
@@ -59,6 +60,15 @@ async fn deposer_justificatif(
         .map_err(|_| (StatusCode::BAD_REQUEST, "contenu_base64 invalide".to_string()))?;
     let j = st.ent.cg_deposer_justificatif_a(s.etablissement_id, s.user_id, &s.role, &b.nom, octets, Utc::now()).await.map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(j)))
+}
+
+/// `GET /comptabilite/notes-frais/{id}/lignes/{ligne}/justificatif/lien` : lien court ; mêmes règles de visibilité que la note.
+async fn lien_justificatif(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path((id, ligne)): Path<(Uuid, Uuid)>,
+) -> Res<Json<ent_types::comptabilite_pieces::LienAffichageDto>> {
+    Ok(Json(st.ent.cg_lien_justificatif_a(s.etablissement_id, s.user_id, &s.role, id, ligne, Utc::now()).await.map_err(map_db)?))
 }
 
 async fn parametres(State(st): State<AppState>, s: EntSession) -> Res<Json<NoteFraisParametreDto>> {
