@@ -765,7 +765,10 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.a_etablissement("bourses.gerer") {
         v.push(entree("Bourses", BOURSES, NomIcone::Salle));
     }
-    if moteur.a_etablissement("postbac.unites") || moteur.a_etablissement("postbac.cpge") {
+    if moteur.a_etablissement("postbac.unites")
+        || moteur.a_etablissement("postbac.bts")
+        || moteur.a_etablissement("postbac.cpge")
+    {
         v.push(entree("Post-bac", POSTBAC, NomIcone::Ecole));
     }
     if moteur.a_etablissement("cpge.colles") {
