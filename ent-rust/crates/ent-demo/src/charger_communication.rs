@@ -487,17 +487,26 @@ fn a_vide() -> ent_types::agenda::ApercuPublication {
 // ───────────────────────────── Rendez-vous (28) ─────────────────────────────
 
 /// Rendez-vous parents-professeurs : le personnel crée un rendez-vous déjà convenu avec la famille de l'élève, à l'heure
-/// du fichier (heure de Paris, 20 minutes). Un créneau passé est refusé par le service et rapporté.
+/// du fichier (heure de Paris, 20 minutes). Les dates du fichier sont décalées d'un nombre constant de jours pour être futures au chargement.
 pub async fn charger_rendez_vous(ent: &PgEnt, jeu: &Jeu, etab: Uuid) -> Result<Etape, ErreurDemo> {
     use ent_types::agenda::{CreneauPropose, ProposerRdv};
     let t = table(jeu, "28_rendez_vous")?;
     let mut ctx = Contexte::new(ent, jeu, etab);
     let (mut n, mut refus) = (0, Vec::new());
+    // Les dates du fichier passent avec le temps : un décalage constant (jours entiers) amène le premier rendez-vous au
+    // lendemain du chargement, l'ordre et les écarts sont conservés.
+    let demain = Utc::now().date_naive() + Duration::days(1);
+    let decalage = lignes(t)
+        .filter_map(|l| jour(l.get("date")).ok())
+        .min()
+        .map(|d| (demain - d).num_days().max(0))
+        .unwrap_or(0);
     let enseignements = table(jeu, "08_enseignements")?;
     let eleves_jeu = table(jeu, "11_eleves")?;
     for l in lignes(t) {
         let eleve = ctx.eleve(l.get("eleve_id")).await?;
-        let debut = paris_vers_utc(jour(l.get("date"))?.and_time(heure(l.get("heure"))?));
+        let date = jour(l.get("date"))? + Duration::days(decalage);
+        let debut = paris_vers_utc(date.and_time(heure(l.get("heure"))?));
         let fin = debut + Duration::minutes(20);
         // Hôtes possibles : le professeur du fichier, puis (s'il n'a pas cet élève dans son périmètre, ce que les droits
         // refusent) le professeur principal de la classe de l'élève, puis tout professeur de cette classe.
