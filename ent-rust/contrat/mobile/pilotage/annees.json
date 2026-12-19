@@ -1,7 +1,0 @@
-{
-  "corps": [
-    { "id": "00000000-0000-4000-8000-000000000031", "libelle": "2026-2027", "date_debut": "2026-09-01", "date_fin": "2027-07-04", "courante": true, "statut": "courante" }
-  ],
-  "route": "GET /referentiel/annees-statut",
-  "statut": 200
-}

@@ -6,30 +6,19 @@ import kotlinx.serialization.builtins.ListSerializer
 
 // « Pilotage » (socle 47, lots PI1 à PI4) : le tableau de bord de la direction et des adjoints sur mobile, en lecture seule :
 // une période (mois en cours, aujourd'hui ou année scolaire), les tuiles du profil, leurs valeurs et la comparaison à la
-// même période de l'an dernier. Sources : `ent-types/src/pilotage.rs` (`TableauDto`, `TuileDto`, `ValeurDto`, `ComparaisonDto`,
-// `PeriodeDto`) et `ent-types/src/referentiel_admin.rs` (`AnneeStatutDto`) ; routes `GET /referentiel/annees-statut`,
-// `POST /pilotage/periodes` (ouvre ou retrouve la période, idempotent), `GET /pilotage/tableau?profil=&periode_id=`,
-// `GET /pilotage/comparaison?code=&periode_id=`.
+// même période de l'an dernier. Sources : `ent-types/src/pilotage.rs` (`PeriodeLueDto`, `TableauDto`, `TuileDto`, `ValeurDto`,
+// `ComparaisonDto`) ; routes `GET /pilotage/periodes?nature=` (périodes existantes, droit `pilotage.lire` : aucune n'est créée),
+// `GET /pilotage/tableau?profil=&periode_id=`, `GET /pilotage/comparaison?code=&periode_id=`.
 // Le serveur décide de tout : droits `pilotage.lire` / `pilotage.parametrer`, seuil k, masquage secondaire. Une cellule masquée
 // n'a **aucun** nombre dans la réponse (ni numérateur, ni dénominateur, ni taux) : l'appli affiche « — » et la raison, jamais
 // un zéro ni un écart chiffré (il révélerait le chiffre). Aucune donnée de personne. Jamais gardé hors ligne. Le paramétrage
 // (masque, seuil, modèles, épingles), le recalcul et le catalogue complet restent sur le web.
 
+/** Une période existante de l'établissement (`debut` et `fin` au format `AAAA-MM-JJ`, bornes comprises). */
 @Serializable
-data class AnneePilotage(
+data class PeriodePilotage(
     val id: String,
-    val libelle: String,
-    @SerialName("date_debut") val dateDebut: String,
-    @SerialName("date_fin") val dateFin: String,
-    val courante: Boolean = false,
-)
-
-@Serializable
-data class PeriodePilotage(val id: String)
-
-@Serializable
-internal data class OuvrirPeriodeCorps(
-    @SerialName("annee_id") val anneeId: String,
+    /** `jour`, `semaine`, `mois`, `trimestre`, `periode_evaluation` ou `annee`. */
     val nature: String,
     val debut: String,
     val fin: String,
@@ -79,7 +68,6 @@ object Pilotage {
 
     val DECLARATION: DeclarationModule = declarer(MODULE) { c -> c.profil == Profil.PERSONNEL && c.a("pilotage.lire") }
 
-    const val CHEMIN_ANNEES = "/referentiel/annees-statut"
     const val CHEMIN_PERIODES = "/pilotage/periodes"
 
     /** Natures de période proposées (jamais un intervalle libre) : code serveur et libellé. */
@@ -91,13 +79,14 @@ object Pilotage {
         "secretariat" to "Secrétariat", "gestion" to "Gestion", "inclusion" to "Inclusion",
     )
 
-    const val AUCUNE_ANNEE = "Aucune année scolaire courante : le pilotage n'est pas disponible."
-    const val HORS_ANNEE = "Cette période n'est pas dans l'année scolaire courante."
+    const val AUCUNE_PERIODE = "Aucune période calculée pour le moment : les chiffres sont calculés chaque nuit."
     const val TABLEAU_VIDE = "Aucune tuile pour ce profil : le modèle ne contient pas encore d'indicateur disponible."
     const val NON_DISPONIBLE = "Non disponible : masqué, absent ou pas encore calculé."
     const val NON_CALCULEE = "Non calculée"
     const val MENTION =
         "Des chiffres agrégés, jamais des personnes. Une valeur calculée sur trop peu d'élèves n'est pas diffusée : elle apparaît masquée (—), jamais à zéro. Le paramétrage et le recalcul se font sur le web."
+
+    fun cheminPeriodes(nature: String) = "$CHEMIN_PERIODES?nature=${ApiClient.q(nature)}"
 
     fun cheminTableau(profil: String, periode: String) =
         "/pilotage/tableau?profil=${ApiClient.q(profil)}&periode_id=${ApiClient.q(periode)}"
@@ -105,8 +94,16 @@ object Pilotage {
     fun cheminComparaison(code: String, periode: String) =
         "/pilotage/comparaison?code=${ApiClient.q(code)}&periode_id=${ApiClient.q(periode)}"
 
-    /** L'année scolaire courante, ou à défaut la plus récente par date de début. */
-    fun anneeCourante(l: List<AnneePilotage>): AnneePilotage? = l.firstOrNull { it.courante } ?: l.maxByOrNull { it.dateDebut }
+    /**
+     * La période de `nature` qui contient `jour` (`AAAA-MM-JJ`) : l'année scolaire ou le mois en cours, ou ce seul jour. Si plusieurs
+     * la contiennent (années voisines), la plus récente par début. `null` si le jour est illisible ou si aucune période n'est calculée
+     * (jamais une période inventée : le serveur ne crée rien pour une lecture).
+     */
+    fun periodeDuJour(l: List<PeriodePilotage>, nature: String, jour: String): PeriodePilotage? {
+        val j = jour.take(10)
+        if (j.length != 10) return null
+        return l.filter { it.nature == nature && it.debut.take(10) <= j && j <= it.fin.take(10) }.maxByOrNull { it.debut }
+    }
 
     private fun bissextile(a: Int) = (a % 4 == 0 && a % 100 != 0) || a % 400 == 0
 
@@ -125,22 +122,6 @@ object Pilotage {
         val m = p[1].toIntOrNull() ?: return null
         val j = p[2].toIntOrNull() ?: return null
         return if (m in 1..12 && j in 1..joursDuMois(a, m)) Triple(a, m, j) else null
-    }
-
-    /**
-     * Bornes (début, fin) d'une période : l'année scolaire entière, le mois civil entier de `jour`, ou ce seul `jour`.
-     * `null` si la nature est inconnue, le jour illisible ou le jour hors de l'année (le serveur revérifie).
-     */
-    fun bornes(nature: String, annee: AnneePilotage, jour: String): Pair<String, String>? {
-        val (a, m, _) = lire(jour) ?: return null
-        val j = jour.take(10)
-        if (nature != "annee" && (j < annee.dateDebut.take(10) || j > annee.dateFin.take(10))) return null
-        return when (nature) {
-            "annee" -> annee.dateDebut.take(10) to annee.dateFin.take(10)
-            "jour" -> j to j
-            "mois" -> "$a-${deux(m)}-01" to "$a-${deux(m)}-${deux(joursDuMois(a, m))}"
-            else -> null
-        }
     }
 
     fun libelleNature(code: String) = NATURES.firstOrNull { it.first == code }?.second ?: code
@@ -195,23 +176,13 @@ object Pilotage {
         return lignes
     }
 
-    fun intention(nature: String, jour: String) = "pilotage-periode:$nature:$jour"
 }
 
 // ---------- Appels ----------
 
-/** Les années scolaires de l'établissement (droit de lecture du référentiel, jugé par le serveur). */
-suspend fun ApiClient.anneesPilotage(): List<AnneePilotage> =
-    get(Pilotage.CHEMIN_ANNEES, ListSerializer(AnneePilotage.serializer()))
-
-/** Ouvre ou retrouve une période (idempotent ; droit `pilotage.parametrer`). */
-suspend fun ApiClient.ouvrirPeriodePilotage(annee: AnneePilotage, nature: String, debut: String, fin: String, cle: String? = null): PeriodePilotage =
-    post(
-        Pilotage.CHEMIN_PERIODES,
-        json.encodeToString(OuvrirPeriodeCorps.serializer(), OuvrirPeriodeCorps(annee.id, nature, debut, fin)),
-        PeriodePilotage.serializer(),
-        cle = cle,
-    )
+/** Les périodes existantes d'une nature (droit `pilotage.lire`) ; aucune n'est créée par cette lecture. */
+suspend fun ApiClient.periodesPilotage(nature: String): List<PeriodePilotage> =
+    get(Pilotage.cheminPeriodes(nature), ListSerializer(PeriodePilotage.serializer()))
 
 /** Le tableau de bord d'un profil pour une période : les tuiles et leurs valeurs diffusables. */
 suspend fun ApiClient.tableauPilotage(profil: String, periode: String): TableauPilotage =

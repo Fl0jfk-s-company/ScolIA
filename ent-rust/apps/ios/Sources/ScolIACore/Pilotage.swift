@@ -2,32 +2,19 @@ import Foundation
 
 // « Pilotage » (socle 47, lots PI1 à PI4), miroir de `Pilotage.kt` : le tableau de bord de la direction et des adjoints, en
 // lecture seule : une période (mois en cours, aujourd'hui, année scolaire), les tuiles du profil, leurs valeurs et la comparaison
-// à la même période de l'an dernier. Routes `GET /referentiel/annees-statut`, `POST /pilotage/periodes` (ouvre ou retrouve,
-// idempotent), `GET /pilotage/tableau?profil=&periode_id=`, `GET /pilotage/comparaison?code=&periode_id=`.
+// à la même période de l'an dernier. Routes `GET /pilotage/periodes?nature=` (périodes existantes, droit `pilotage.lire` : aucune n'est
+// créée), `GET /pilotage/tableau?profil=&periode_id=`, `GET /pilotage/comparaison?code=&periode_id=`.
 // Le serveur décide de tout (droits, seuil k, masquage secondaire). Une cellule masquée n'a aucun nombre dans la réponse :
 // l'appli affiche « — » et la raison, jamais un zéro ni un écart chiffré. Aucune donnée de personne. Rien hors ligne.
 
-public struct AnneePilotage: Decodable, Equatable, Sendable, Identifiable {
+/// Une période existante de l'établissement (`debut` et `fin` au format `AAAA-MM-JJ`, bornes comprises).
+public struct PeriodePilotage: Decodable, Equatable, Sendable, Identifiable {
     public let id: String
-    public let libelle: String
-    public let dateDebut: String
-    public let dateFin: String
-    public let courante: Bool?
-    public init(id: String, libelle: String, dateDebut: String, dateFin: String, courante: Bool? = false) {
-        self.id = id; self.libelle = libelle; self.dateDebut = dateDebut; self.dateFin = dateFin; self.courante = courante
-    }
-}
-
-public struct PeriodePilotage: Decodable, Equatable, Sendable {
-    public let id: String
-    public init(id: String) { self.id = id }
-}
-
-struct OuvrirPeriodeCorps: Encodable {
-    let anneeId: String
-    let nature: String
-    let debut: String
-    let fin: String
+    /// `jour`, `semaine`, `mois`, `trimestre`, `periode_evaluation` ou `annee`.
+    public let nature: String
+    public let debut: String
+    public let fin: String
+    public init(id: String, nature: String, debut: String, fin: String) { self.id = id; self.nature = nature; self.debut = debut; self.fin = fin }
 }
 
 public struct ValeurPilotage: Decodable, Equatable, Sendable {
@@ -81,14 +68,8 @@ public extension Module {
 }
 
 public extension ApiClient {
-    /// Les années scolaires de l'établissement (droit de lecture du référentiel, jugé par le serveur).
-    func anneesPilotage() async throws -> [AnneePilotage] { try await get(Pilotage.cheminAnnees) }
-
-    /// Ouvre ou retrouve une période (idempotent ; droit `pilotage.parametrer`).
-    func ouvrirPeriodePilotage(_ annee: AnneePilotage, nature: String, debut: String, fin: String, cle: String? = nil) async throws -> PeriodePilotage {
-        let corps = OuvrirPeriodeCorps(anneeId: annee.id, nature: nature, debut: debut, fin: fin)
-        return try decoder(try await envoyer("POST", Pilotage.cheminPeriodes, corps: try Self.encodeur.encode(corps), cle: cle))
-    }
+    /// Les périodes existantes d'une nature (droit `pilotage.lire`) ; aucune n'est créée par cette lecture.
+    func periodesPilotage(_ nature: String) async throws -> [PeriodePilotage] { try await get(Pilotage.cheminPeriodes(nature)) }
 
     /// Le tableau de bord d'un profil pour une période : les tuiles et leurs valeurs diffusables.
     func tableauPilotage(_ profil: String, _ periode: String) async throws -> TableauPilotage { try await get(Pilotage.cheminTableau(profil, periode)) }
@@ -101,7 +82,6 @@ public extension ApiClient {
 public enum Pilotage {
     public static let declaration = DeclarationModule(.pilotage) { $0.profil == .personnel && $0.a("pilotage.lire") }
 
-    public static let cheminAnnees = "/referentiel/annees-statut"
     public static let cheminPeriodes = "/pilotage/periodes"
 
     /// Natures de période proposées (jamais un intervalle libre) : code serveur et libellé.
@@ -113,21 +93,25 @@ public enum Pilotage {
         ("secretariat", "Secrétariat"), ("gestion", "Gestion"), ("inclusion", "Inclusion"),
     ]
 
-    public static let aucuneAnnee = "Aucune année scolaire courante : le pilotage n'est pas disponible."
-    public static let horsAnnee = "Cette période n'est pas dans l'année scolaire courante."
+    public static let aucunePeriode = "Aucune période calculée pour le moment : les chiffres sont calculés chaque nuit."
     public static let tableauVide = "Aucune tuile pour ce profil : le modèle ne contient pas encore d'indicateur disponible."
     public static let nonDisponible = "Non disponible : masqué, absent ou pas encore calculé."
     public static let nonCalculee = "Non calculée"
     public static let mention =
         "Des chiffres agrégés, jamais des personnes. Une valeur calculée sur trop peu d'élèves n'est pas diffusée : elle apparaît masquée (—), jamais à zéro. Le paramétrage et le recalcul se font sur le web."
 
+    public static func cheminPeriodes(_ nature: String) -> String { "\(cheminPeriodes)?nature=\(q(nature))" }
+
     public static func cheminTableau(_ profil: String, _ periode: String) -> String { "/pilotage/tableau?profil=\(q(profil))&periode_id=\(q(periode))" }
 
     public static func cheminComparaison(_ code: String, _ periode: String) -> String { "/pilotage/comparaison?code=\(q(code))&periode_id=\(q(periode))" }
 
-    /// L'année scolaire courante, ou à défaut la plus récente par date de début.
-    public static func anneeCourante(_ l: [AnneePilotage]) -> AnneePilotage? {
-        l.first { $0.courante == true } ?? l.max { $0.dateDebut < $1.dateDebut }
+    /// La période de `nature` qui contient `jour` (`AAAA-MM-JJ`) : l'année scolaire ou le mois en cours, ou ce seul jour ; la plus récente par
+    /// début si plusieurs la contiennent. `nil` si le jour est illisible ou si aucune période n'est calculée (jamais une période inventée).
+    public static func periodeDuJour(_ l: [PeriodePilotage], _ nature: String, _ jour: String) -> PeriodePilotage? {
+        let j = String(jour.prefix(10))
+        guard j.count == 10 else { return nil }
+        return l.filter { $0.nature == nature && String($0.debut.prefix(10)) <= j && j <= String($0.fin.prefix(10)) }.max { $0.debut < $1.debut }
     }
 
     private static func bissextile(_ a: Int) -> Bool { (a % 4 == 0 && a % 100 != 0) || a % 400 == 0 }
@@ -146,21 +130,6 @@ public enum Pilotage {
         let p = iso.prefix(10).split(separator: "-", omittingEmptySubsequences: false)
         guard p.count == 3, let a = Int(p[0]), let m = Int(p[1]), let j = Int(p[2]), (1...12).contains(m), (1...joursDuMois(a, m)).contains(j) else { return nil }
         return (a, m, j)
-    }
-
-    /// Bornes (début, fin) : l'année scolaire entière, le mois civil entier de `jour`, ou ce seul `jour`. `nil` si la nature est inconnue,
-    /// le jour illisible ou hors de l'année (le serveur revérifie).
-    public static func bornes(_ nature: String, _ annee: AnneePilotage, _ jour: String) -> (debut: String, fin: String)? {
-        guard let d = lire(jour) else { return nil }
-        let j = String(jour.prefix(10))
-        let debut = String(annee.dateDebut.prefix(10)), fin = String(annee.dateFin.prefix(10))
-        if nature != "annee" && (j < debut || j > fin) { return nil }
-        switch nature {
-        case "annee": return (debut, fin)
-        case "jour": return (j, j)
-        case "mois": return ("\(d.a)-\(deux(d.m))-01", "\(d.a)-\(deux(d.m))-\(deux(joursDuMois(d.a, d.m)))")
-        default: return nil
-        }
     }
 
     public static func libelleDiffusion(_ d: String) -> String {
@@ -213,6 +182,4 @@ public enum Pilotage {
         if c.periodePrecedenteId == nil { l.append(nonCalculee) } else { l += precedente.isEmpty ? [nonDisponible] : precedente.map(ligne) }
         return l
     }
-
-    public static func intention(_ nature: String, _ jour: String) -> String { "pilotage-periode:\(nature):\(jour)" }
 }

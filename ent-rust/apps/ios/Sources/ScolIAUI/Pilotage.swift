@@ -38,14 +38,10 @@ struct EcranPilotage: View {
 
     private struct Resultat: Equatable { let tableau: TableauPilotage?; let refus: String? }
 
-    /// Année courante, période ouverte (idempotent) puis tableau : un seul enchaînement, rechargé quand la nature ou le profil change.
+    /// Période existante du jour pour la nature choisie (lecture seule : aucune période n'est créée), puis tableau du profil.
     private func charger() async throws -> Resultat {
         let client = modele.client!
-        guard let annee = Pilotage.anneeCourante(try await client.anneesPilotage()) else { return Resultat(tableau: nil, refus: Pilotage.aucuneAnnee) }
-        guard let b = Pilotage.bornes(nature, annee, jour) else { return Resultat(tableau: nil, refus: Pilotage.horsAnnee) }
-        let periode = try await modele.cles.executer(Pilotage.intention(nature, jour)) { (k: String) async throws -> PeriodePilotage in
-            try await client.ouvrirPeriodePilotage(annee, nature: nature, debut: b.debut, fin: b.fin, cle: k)
-        }
+        guard let periode = Pilotage.periodeDuJour(try await client.periodesPilotage(nature), nature, jour) else { return Resultat(tableau: nil, refus: Pilotage.aucunePeriode) }
         return Resultat(tableau: try await client.tableauPilotage(profil, periode.id), refus: nil)
     }
 }

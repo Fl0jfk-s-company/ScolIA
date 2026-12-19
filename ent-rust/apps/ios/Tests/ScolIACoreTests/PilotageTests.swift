@@ -11,21 +11,25 @@ final class PilotageTests: XCTestCase {
         Me(userId: "u", email: "x", etablissementId: "e", role: role, eleveId: nil, passkeyCount: 1, portee: "complete")
     }
 
-    let annee = AnneePilotage(id: "a1", libelle: "2026-2027", dateDebut: "2026-09-01", dateFin: "2027-07-04", courante: true)
+    let periodes = [
+        PeriodePilotage(id: "pj", nature: "jour", debut: "2026-12-19", fin: "2026-12-19"),
+        PeriodePilotage(id: "pm", nature: "mois", debut: "2026-12-01", fin: "2026-12-31"),
+        PeriodePilotage(id: "pm0", nature: "mois", debut: "2026-11-01", fin: "2026-11-30"),
+        PeriodePilotage(id: "pa", nature: "annee", debut: "2026-09-01", fin: "2027-07-04"),
+        PeriodePilotage(id: "pa0", nature: "annee", debut: "2025-09-01", fin: "2026-07-04"),
+    ]
 
-    func testBornesDesPeriodes() {
-        XCTAssertEqual(Pilotage.bornes("mois", annee, "2026-12-19")?.fin, "2026-12-31")
-        XCTAssertEqual(Pilotage.bornes("mois", annee, "2026-12-19")?.debut, "2026-12-01")
-        XCTAssertEqual(Pilotage.bornes("mois", annee, "2027-02-10")?.fin, "2027-02-28")
-        let bissextile = AnneePilotage(id: "a2", libelle: "x", dateDebut: "2027-09-01", dateFin: "2028-07-04", courante: false)
-        XCTAssertEqual(Pilotage.bornes("mois", bissextile, "2028-02-10")?.fin, "2028-02-29")
-        XCTAssertEqual(Pilotage.bornes("jour", annee, "2026-12-19")?.debut, "2026-12-19")
-        XCTAssertEqual(Pilotage.bornes("annee", annee, "2026-12-19")?.fin, "2027-07-04")
-        XCTAssertNil(Pilotage.bornes("mois", annee, "2026-08-20"))
-        XCTAssertNil(Pilotage.bornes("semaine", annee, "2026-12-19"))
-        XCTAssertNil(Pilotage.bornes("jour", annee, "pas une date"))
-        let ancienne = AnneePilotage(id: "a0", libelle: "x", dateDebut: "2025-09-01", dateFin: "2026-07-04", courante: false)
-        XCTAssertEqual(Pilotage.anneeCourante([ancienne, annee])?.id, "a1")
+    func testPeriodeDuJour() {
+        XCTAssertEqual(Pilotage.periodeDuJour(periodes, "jour", "2026-12-19")?.id, "pj")
+        XCTAssertEqual(Pilotage.periodeDuJour(periodes, "mois", "2026-12-19")?.id, "pm")
+        XCTAssertEqual(Pilotage.periodeDuJour(periodes, "mois", "2026-11-30")?.id, "pm0")
+        XCTAssertEqual(Pilotage.periodeDuJour(periodes, "annee", "2026-12-19")?.id, "pa")
+        XCTAssertNil(Pilotage.periodeDuJour(periodes, "jour", "2026-12-20"))
+        XCTAssertNil(Pilotage.periodeDuJour(periodes, "semaine", "2026-12-19"))
+        XCTAssertNil(Pilotage.periodeDuJour(periodes, "mois", "pas une date"))
+        XCTAssertNil(Pilotage.periodeDuJour([], "mois", "2026-12-19"))
+        let voisines = [PeriodePilotage(id: "v0", nature: "annee", debut: "2025-09-01", fin: "2026-09-01"), PeriodePilotage(id: "v1", nature: "annee", debut: "2026-09-01", fin: "2027-07-04")]
+        XCTAssertEqual(Pilotage.periodeDuJour(voisines, "annee", "2026-09-01")?.id, "v1")
     }
 
     func testUneCelluleMasqueeNAfficheAucunNombre() {
@@ -48,28 +52,22 @@ final class PilotageTests: XCTestCase {
         XCTAssertFalse(Pilotage.lignesComparaison(avec).contains { $0.contains("écart") })
     }
 
-    func testParcoursAnneePeriodeTableauEtComparaison() async throws {
+    func testParcoursPeriodeTableauEtComparaison() async throws {
         let s = FauxServeur([
-            "GET /referentiel/annees-statut": (200, #"[{"id":"a1","libelle":"2026-2027","date_debut":"2026-09-01","date_fin":"2027-07-04","courante":true,"statut":"courante"}]"#),
-            "POST /pilotage/periodes": (201, #"{"id":"p1"}"#),
+            "GET /pilotage/periodes?nature=mois": (200, #"[{"id":"p1","annee_id":"a1","nature":"mois","debut":"2026-12-01","fin":"2026-12-31"},{"id":"p0","annee_id":"a1","nature":"mois","debut":"2026-11-01","fin":"2026-11-30"}]"#),
             "GET /pilotage/tableau?profil=direction&periode_id=p1": (200, #"{"profil":"direction","modele_etablissement":false,"periode_id":"p1","tuiles":[{"code":"assiduite.taux_absenteisme_depp","libelle":"Absentéisme","largeur":1,"epinglee":false,"valeurs":null},{"code":"effectifs.au_jour","libelle":"Effectifs","largeur":2,"epinglee":true,"valeurs":[{"modalite_id":null,"modalite_libelle":null,"diffusion":"publiable","numerateur":120.0,"denominateur":null,"effectif_base":null,"taux":null,"fiabilite_pct":null,"calcule_le":"2026-12-18T22:30:00Z"}]}]}"#),
             "GET /pilotage/comparaison?code=effectifs.au_jour&periode_id=p1": (200, #"{"code":"effectifs.au_jour","periode_id":"p1","actuelle":[{"diffusion":"publiable","numerateur":120.0,"calcule_le":"2026-12-18T22:30:00Z"}],"periode_precedente_id":null,"precedente":[]}"#),
         ])
         let c = client(s)
-        let a = try XCTUnwrap(Pilotage.anneeCourante(try await c.anneesPilotage()))
-        let b = try XCTUnwrap(Pilotage.bornes("mois", a, "2026-12-19"))
-        let p = try await c.ouvrirPeriodePilotage(a, nature: "mois", debut: b.debut, fin: b.fin, cle: "k1")
+        let p = try XCTUnwrap(Pilotage.periodeDuJour(try await c.periodesPilotage("mois"), "mois", "2026-12-19"))
         XCTAssertEqual(p.id, "p1")
-        let corps = String(data: s.recues.last?.corps ?? Data(), encoding: .utf8) ?? ""
-        for morceau in [#""annee_id":"a1""#, #""nature":"mois""#, #""debut":"2026-12-01""#, #""fin":"2026-12-31""#] {
-            XCTAssertTrue(corps.contains(morceau), corps)
-        }
-        let t = try await c.tableauPilotage("direction", "p1")
+        XCTAssertTrue(s.recues.allSatisfy { $0.methode == "GET" })
+        let t = try await c.tableauPilotage("direction", p.id)
         let tuiles = Pilotage.trier(t.tuiles ?? [])
         XCTAssertEqual(tuiles.map(\.code), ["effectifs.au_jour", "assiduite.taux_absenteisme_depp"])
         XCTAssertNil(tuiles[1].valeurs)
         XCTAssertEqual(Pilotage.ligne(tuiles[0].valeurs![0]), "120")
-        let cmp = try await c.comparaisonPilotage("effectifs.au_jour", "p1")
+        let cmp = try await c.comparaisonPilotage("effectifs.au_jour", p.id)
         XCTAssertEqual(Pilotage.lignesComparaison(cmp).last, Pilotage.nonCalculee)
     }
 
@@ -81,10 +79,8 @@ final class PilotageTests: XCTestCase {
     }
 
     func testFixturesDuContratDecodeesParLeVraiClient() async throws {
-        let a = AnneePilotage(id: "a1", libelle: "2026-2027", dateDebut: "2026-09-01", dateFin: "2027-07-04", courante: true)
         try await ContratModule.verifier("pilotage", cas: [
-            "annees": { _ = try await $0.anneesPilotage() },
-            "periode": { _ = try await $0.ouvrirPeriodePilotage(a, nature: "mois", debut: "2026-12-01", fin: "2026-12-31") },
+            "periodes": { _ = try await $0.periodesPilotage("mois") },
             "tableau": { _ = try await $0.tableauPilotage("direction", "p1") },
             "comparaison": { _ = try await $0.comparaisonPilotage("effectifs.au_jour", "p1") },
         ])

@@ -27,9 +27,8 @@ import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.Pilotage
 import fr.scolia.mobile.core.TableauPilotage
 import fr.scolia.mobile.core.TuilePilotage
-import fr.scolia.mobile.core.anneesPilotage
 import fr.scolia.mobile.core.comparaisonPilotage
-import fr.scolia.mobile.core.ouvrirPeriodePilotage
+import fr.scolia.mobile.core.periodesPilotage
 import fr.scolia.mobile.core.tableauPilotage
 import java.time.LocalDate
 
@@ -39,12 +38,10 @@ val ecranPilotage = EcranDeclare(Pilotage.MODULE) { m, _, _ -> EcranPilotage(m) 
 // « Pilotage » (socle 47), lecture seule : période, profil, tuiles et valeurs, comparaison à l'an dernier. Le serveur masque :
 // une cellule masquée n'a aucun nombre dans la réponse, l'appli affiche « — » et la raison. Rien en cache hors ligne.
 
-/** Année courante, période ouverte (idempotent) puis tableau : un seul enchaînement, rechargé quand la nature ou le profil change. */
+/** Période existante du jour pour la nature choisie (lecture seule : aucune période n'est créée), puis tableau du profil. */
 private suspend fun chargerTableau(modele: AppModele, nature: String, profil: String, jour: String): Pair<TableauPilotage?, String?> {
     val client = modele.client!!
-    val annee = Pilotage.anneeCourante(client.anneesPilotage()) ?: return null to Pilotage.AUCUNE_ANNEE
-    val (debut, fin) = Pilotage.bornes(nature, annee, jour) ?: return null to Pilotage.HORS_ANNEE
-    val periode = modele.cles.executer(Pilotage.intention(nature, jour)) { k -> client.ouvrirPeriodePilotage(annee, nature, debut, fin, k) }
+    val periode = Pilotage.periodeDuJour(client.periodesPilotage(nature), nature, jour) ?: return null to Pilotage.AUCUNE_PERIODE
     return client.tableauPilotage(profil, periode.id) to null
 }
 
