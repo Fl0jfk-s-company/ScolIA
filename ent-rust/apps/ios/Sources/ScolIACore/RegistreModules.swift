@@ -38,6 +38,7 @@ public enum RegistreModules {
             .personnesAutorisees,
             .sorties,
             .surveillanceExamen,
+            .ceremoniesPersonnel,
             .colles,
             .verificationAppels,
             .relancesFamilles,

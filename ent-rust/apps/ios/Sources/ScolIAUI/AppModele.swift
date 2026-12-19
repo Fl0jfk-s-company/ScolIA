@@ -51,6 +51,63 @@ public final class AppModele {
     private func effacerJournalAppel() {
         journalAppel.toutEffacer()
         cache.effacer(Self.cleJournalAppel)
+        effacerVoyages()
+    }
+
+    /// Voyages (VOY-203, CV-41) : appels d'étape pris sans réseau et fiches d'appel, gardés chiffrés jusqu'à 14 jours (un séjour
+    /// sans réseau), effacés à la fin de la session.
+    public var journalAppelsVoyage = JournalAppelsVoyage()
+
+    public func enregistrerJournalAppelsVoyage() {
+        guard journalAppelsVoyage.nbEnAttente() > 0, let data = try? journalAppelsVoyage.exporter() else {
+            cache.effacer(AppelsVoyage.cleJournal)
+            return
+        }
+        let maintenant = Date()
+        cache.ecrire(AppelsVoyage.cleJournal, EntreeCache(json: data, horodatage: maintenant,
+                                                          expire: maintenant.addingTimeInterval(DureeCache.plafondVoyage),
+                                                          plafond: DureeCache.plafondVoyage))
+    }
+
+    private func relireJournalAppelsVoyage() {
+        guard let e = cache.lire(AppelsVoyage.cleJournal) else { return }
+        if e.echue(Date()) || (try? journalAppelsVoyage.importer(e.json)) == nil { cache.effacer(AppelsVoyage.cleJournal) }
+    }
+
+    /// Fiche d'appel en cache (hors ligne), `nil` si absente ou échue : la fiche et l'instant où elle a été prise.
+    public func ficheAppelEnCache(_ sortieId: String) -> (fiche: FicheAppelVoyage, prise: Date)? {
+        guard let e = cache.lire(AppelsVoyage.cleFiche(sortieId)) else { return nil }
+        if e.echue(Date()) { cache.effacer(AppelsVoyage.cleFiche(sortieId)); return nil }
+        let d = JSONDecoder()
+        d.keyDecodingStrategy = .convertFromSnakeCase
+        guard let f = try? d.decode(FicheAppelVoyage.self, from: e.json) else {
+            cache.effacer(AppelsVoyage.cleFiche(sortieId))
+            return nil
+        }
+        return (f, e.horodatage)
+    }
+
+    public func garderFicheAppel(_ f: FicheAppelVoyage, brut: Data) {
+        let maintenant = Date()
+        cache.ecrire(AppelsVoyage.cleFiche(f.sortieId), AppelsVoyage.entreeFiche(f, brut: brut, maintenant: maintenant))
+        // Index des sorties dont la fiche est sur le téléphone : l'écran hors ligne n'a pas la liste du serveur.
+        var index = fichesAppelEnCache().filter { $0.id != f.sortieId }
+        index.append((id: f.sortieId, titre: f.titre))
+        cache.ecrire(AppelsVoyage.cleIndex, EntreeCache(json: AppelsVoyage.encoderIndex(Array(index.suffix(20))), horodatage: maintenant,
+                                                        expire: maintenant.addingTimeInterval(DureeCache.plafondVoyage),
+                                                        plafond: DureeCache.plafondVoyage))
+    }
+
+    /// Sorties dont la fiche d'appel est encore valide sur le téléphone : (identifiant, titre).
+    public func fichesAppelEnCache() -> [(id: String, titre: String)] {
+        guard let e = cache.lire(AppelsVoyage.cleIndex), !e.echue(Date()) else { return [] }
+        return AppelsVoyage.decoderIndex(e.json).filter { ficheAppelEnCache($0.id) != nil }
+    }
+
+    private func effacerVoyages() {
+        journalAppelsVoyage.toutEffacer()
+        cache.effacer(AppelsVoyage.cleJournal)
+        cache.effacer(AppelsVoyage.cleIndex)
     }
 
     @ObservationIgnored private var service: ServiceConnexion?
@@ -79,6 +136,7 @@ public final class AppModele {
         // DA1 : aucune lecture échue ne survit au démarrage.
         cache.purgerEchues(Date())
         relireJournalAppel()
+        relireJournalAppelsVoyage()
         // Le Keychain survit à la désinstallation : au premier lancement, on repart de zéro.
         if !UserDefaults.standard.bool(forKey: "deja_lance") {
             CoffreKeychain.toutEffacer()

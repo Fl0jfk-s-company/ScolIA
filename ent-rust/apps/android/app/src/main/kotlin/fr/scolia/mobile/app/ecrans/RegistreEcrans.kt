@@ -43,6 +43,7 @@ object RegistreEcrans {
         ecranPersonnesAutorisees,
         ecranSorties,
         ecranSurveillanceExamen,
+        ecranCeremoniesPersonnel,
         ecranColles,
         ecranVerificationAppels,
         ecranRelancesFamilles,

@@ -94,6 +94,7 @@ pub mod examens_ex9;
 pub mod examens_ex14;
 pub mod examens_ex15;
 pub mod examens_ex16;
+pub mod examens_errata;
 pub mod orientation_or1;
 pub mod orientation_or2;
 pub mod orientation_or3;
@@ -844,6 +845,7 @@ pub mod voyages_exigences_repo;
 pub mod voyages_missions_repo;
 pub mod voyages_courrier_repo;
 pub mod voyages_journal_repo;
+pub mod voyages_appels_repo;
 pub mod voyages_rappels;
 pub mod voyages_reactions;
 pub mod materiel_m1;
@@ -1281,6 +1283,8 @@ mod tests_examens_ex5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_examens_ex6;
 #[cfg(all(test, feature = "labo"))]
+mod tests_examens_errata;
+#[cfg(all(test, feature = "labo"))]
 mod tests_examens_ex7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_examens_ex8;
@@ -1542,6 +1546,8 @@ mod tests_materiel_m4;
 mod tests_materiel_m5;
 #[cfg(test)]
 mod tests_voyages_v7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_voyages_appels;
 #[cfg(test)]
 mod tests_voyages_v0c;
 
