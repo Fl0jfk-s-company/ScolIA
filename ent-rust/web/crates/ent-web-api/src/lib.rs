@@ -123,6 +123,7 @@ mod paie_rh;
 mod paie_rh12;
 mod paie_rh12c;
 mod paie_rh13;
+mod paie_rh16;
 mod paie_rh22;
 mod paie_rh6;
 mod paie_rh_temps;
@@ -213,6 +214,7 @@ pub use examens_speciales::{
     NouvelleFraudeDto, NouvelleNoteOralDto, NouvelleSituationDto, PassageOralDto,
     PropositionPlanningDto, SignatureFraudeDto, SituationDto, SujetOralDto,
 };
+pub use paie_rh16::lien_pdf_mon_bulletin;
 pub use registre_statistiques::{
     adresse_export_employeur, adresse_registre_csv, LigneRegistreAppel, StatClasseAssiduite,
     StatJourAssiduite, StatNiveauAssiduite, StatistiquesAssiduite,

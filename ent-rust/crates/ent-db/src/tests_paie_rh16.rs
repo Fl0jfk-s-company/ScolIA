@@ -18,16 +18,16 @@ fn jour(a: i32, m: u32, d: u32) -> NaiveDate {
 }
 
 /// Une année par exécution : la base de test garde un seul calcul vivant par employeur et par mois.
-fn annee_neuve() -> i32 {
+pub(crate) fn annee_neuve() -> i32 {
     2100 + (Uuid::new_v4().as_u128() % 90) as i32
 }
 
-struct Banc {
-    c: Cadre,
-    moi: Uuid,
-    contrat_moi: Uuid,
-    autre: Uuid,
-    contrat_autre: Uuid,
+pub(crate) struct Banc {
+    pub c: Cadre,
+    pub moi: Uuid,
+    pub contrat_moi: Uuid,
+    pub autre: Uuid,
+    pub contrat_autre: Uuid,
 }
 
 async fn contrat_de(ent: &PgEnt, c: &Cadre, salarie: Uuid) -> Uuid {
@@ -44,7 +44,7 @@ async fn contrat_de(ent: &PgEnt, c: &Cadre, salarie: Uuid) -> Uuid {
     .id
 }
 
-async fn banc(ent: &PgEnt, cast: &crate::seed::LaboCast) -> Banc {
+pub(crate) async fn banc(ent: &PgEnt, cast: &crate::seed::LaboCast) -> Banc {
     let c = cadre(ent, cast).await;
     droits_contrat(ent, cast).await;
     let a1 = agent_de(ent, c.etab, cast.prof.user_id).await;
@@ -64,7 +64,7 @@ async fn banc(ent: &PgEnt, cast: &crate::seed::LaboCast) -> Banc {
 
 /// Un calcul (validé ou seulement calculé) et un bulletin à deux lignes, insérés sans passer par le service de calcul.
 #[allow(clippy::too_many_arguments)]
-async fn bulletin(
+pub(crate) async fn bulletin(
     ent: &PgEnt,
     b: &Banc,
     annee: i32,

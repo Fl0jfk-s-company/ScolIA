@@ -10,7 +10,10 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::Utc;
 use ent_db::Acteur;
-use ent_types::paie_rh16::{DepotBulletinsDto, MonBulletinDto, MonBulletinResumeDto};
+use ent_types::paie_rh16::{
+    BulletinReferenceDto, ConsultationDirectionDto, ConsulterBulletinBody, DepotBulletinsDto,
+    MonBulletinDto, MonBulletinResumeDto,
+};
 use uuid::Uuid;
 
 use crate::auth::EntSession;
@@ -22,8 +25,14 @@ type Res<T> = Result<T, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/rh/moi/bulletins", get(mes_bulletins))
+        .route("/rh/moi/bulletins/consultations", get(mes_consultations))
         .route("/rh/moi/bulletins/{id}", get(mon_bulletin))
         .route("/rh/moi/bulletins/{id}/pdf", get(mon_bulletin_pdf))
+        .route("/paie/salaries/{id}/bulletins", get(bulletins_du_salarie))
+        .route(
+            "/paie/bulletins/{id}/consultation",
+            post(consulter_bulletin),
+        )
         .route(
             "/paie/calculs/{id}/deposer-bulletins",
             post(deposer_bulletins),
@@ -124,6 +133,52 @@ async fn deposer_bulletins(
     };
     st.ent
         .rh_deposer_bulletins_a(&acteur, id, &moteur.moteur())
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+/// `GET /rh/moi/bulletins/consultations` : qui, parmi la direction, a consulté mes bulletins, quand et pourquoi (RH16c).
+async fn mes_consultations(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<ConsultationDirectionDto>>> {
+    st.ent
+        .rh_consultations_de_mes_bulletins_a(s.etablissement_id, s.user_id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+/// `GET /paie/salaries/{id}/bulletins` : les bulletins validés d'un salarié, **sans montant** (RH16c). Droit `paie.bulletins.lire`.
+async fn bulletins_du_salarie(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<BulletinReferenceDto>>> {
+    st.ent
+        .paie_bulletins_du_salarie_a(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+/// `POST /paie/bulletins/{id}/consultation` : consulte un bulletin individuel sur motif obligatoire, journalisé (RH16c).
+async fn consulter_bulletin(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ConsulterBulletinBody>,
+) -> Res<Json<MonBulletinDto>> {
+    st.ent
+        .paie_consulter_bulletin_a(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
+            &b.motif,
+            Utc::now(),
+        )
         .await
         .map(Json)
         .map_err(map_db)
