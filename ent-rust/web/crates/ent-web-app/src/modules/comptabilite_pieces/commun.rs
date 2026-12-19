@@ -119,16 +119,6 @@ impl ChampsLigne {
             compte: RwSignal::new(String::new()),
         }
     }
-
-    pub fn saisie(&self) -> LigneSaisie {
-        LigneSaisie {
-            designation: self.designation.get(),
-            quantite: self.quantite.get(),
-            prix_ht: self.prix_ht.get(),
-            tva: self.tva.get(),
-            compte: self.compte.get(),
-        }
-    }
 }
 
 /// Liste de lignes éditable. `lignes` porte les champs ; `prochaine` donne la clé suivante.
@@ -158,10 +148,6 @@ impl Lignes {
                 v.retain(|l| l.cle != cle);
             }
         });
-    }
-
-    pub fn saisies(&self) -> Vec<LigneSaisie> {
-        self.champs.get().iter().map(ChampsLigne::saisie).collect()
     }
 
     pub fn saisies_sans_suivi(&self) -> Vec<LigneSaisie> {
