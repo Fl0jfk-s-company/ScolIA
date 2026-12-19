@@ -11,7 +11,7 @@ cd ent-rust/deploy/demo
 ./demo.sh arreter                                  # arrêter (les données restent) ; ./demo.sh reinit --oui les supprime
 ```
 
-Le jeu de données (`generateur/` et `donnees/`) n'est pas dans l'image : `--demo-dir` désigne le dossier qui les
+Le générateur est dans `demo/generateur/` (le jeu `donnees/` est régénéré avec `--jour`, jamais versé) ; `--demo-dir` désigne le dossier qui les
 contient (défaut : `demo/` à la racine du dépôt, sinon `/mnt/project-files/demo`). Documentation complète, dépannage
 et limites : `demo/README.md` du dossier partagé du projet.
 

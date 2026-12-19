@@ -13,7 +13,7 @@
 #   --jour AAAA-MM-JJ     jour de la démo pour la génération des données (défaut : aujourd'hui, ou le prochain
 #                         jour ouvré si c'est un week-end : le moteur ne génère pas de séance dans le passé)
 #   --propre              repart d'une base vierge (= reinit, puis installe) : à faire la veille et le matin
-#   --demo-dir DOSSIER    dossier contenant generateur/ et donnees/ (défaut : ./demo à la racine du dépôt,
+#   --demo-dir DOSSIER    dossier contenant generateur/ (donnees/ y est généré ; défaut : ./demo à la racine du dépôt,
 #                         sinon /mnt/project-files/demo)
 #   --tag ETIQUETTE       version des images : ENT (dernier build de la branche, défaut) ou sha-<12 premiers car.>
 #   --sans-generer        n'appelle pas le générateur : charge donnees/ tel quel
@@ -81,11 +81,11 @@ trouver_demo_dir() {
   candidats+=("$RACINE/demo" "/mnt/project-files/demo")
   local d
   for d in "${candidats[@]}"; do
-    if [ -f "$d/generateur/generer_demo.py" ] && [ -d "$d/donnees" ]; then
-      DEMO_DIR="$(cd "$d" && pwd)"; export DEMO_DIR; return 0
+    if [ -f "$d/generateur/generer_demo.py" ]; then
+      DEMO_DIR="$(cd "$d" && pwd)"; export DEMO_DIR; mkdir -p "$DEMO_DIR/donnees"; return 0
     fi
   done
-  echec "dossier de démo introuvable (il doit contenir generateur/ et donnees/) ; l'indiquer avec --demo-dir"
+  echec "dossier de démo introuvable (il doit contenir generateur/) ; l'indiquer avec --demo-dir"
 }
 
 # Jour de la démo : aujourd'hui, ou le prochain jour ouvré (GNU date ou BSD date).
