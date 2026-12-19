@@ -22,7 +22,7 @@ pub mod types {
     pub const SURVEILLANCE_MAJ: &str = "examens.surveillance_maj";
 }
 
-const ROLES: [&str; 4] = ["surveillant", "secretaire", "lecteur", "appariteur"];
+pub(crate) const ROLES: [&str; 4] = ["surveillant", "secretaire", "lecteur", "appariteur"];
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct NouvelleSurveillance {

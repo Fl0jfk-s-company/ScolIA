@@ -1,5 +1,7 @@
 # Registre des numéros de migration
 
+> **Gelé depuis le 2026-12-18** : les nouvelles notes de lot vont dans `docs/socles/migrations/<première migration>.md` (voir le README de ce répertoire) ; le tableau `MIGRATIONS` et `MIGRATION_TAG` sont générés par `ent-db-noyau/build.rs`. Ne plus ajouter de section ici.
+
 Chaque session qui écrit des migrations reçoit une plage réservée ici, pour éviter les collisions entre branches (cf. `03_INSCRIPTIONS.md` §2.2 point 22). `MIGRATION_TAG` vaut toujours la plus haute migration présente (255 après le lot 7, car 250–259 sont plus hautes que les plages 170–219 ; la liste de `migrate.rs` reste en ordre croissant).
 
 | Plage | Attribution | Branche | État (2026-11-06) |
@@ -936,11 +938,6 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 ### Socle 30, lot CH3a (2026-12-12)
 **2602** `brouillons_action` (`ent_brouillon_action` : brouillon d'action de l'assistant, de la palette, d'une règle ou d'un contrôle, état `propose` / `confirme` / `execute` / `abandonne` / `expire` / `refuse_reverification` / `echec`, empreinte SHA-256 en hexadécimal, destinataire personne ou file d'un type de mission, jamais les deux ; `ent_brouillon_parametre` : une seule colonne de valeur remplie selon le type ; `ent_brouillon_element` : 50 éléments au plus ; `ent_brouillon_evenement` : ajout seul). Gardes par déclencheur : un brouillon ne se modifie pas (seul l'état change, selon la table du domaine), le journal est en ajout seul. Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé. 4 tables d'établissement avec RLS ; neutralisées à la restauration (brouillons ouverts → `expire`).
-
-### Socle 48, lot CG9b (2026-12-12)
-**2990** `cg9b_lettrage_revision` (lots de lettrage `ent_cg_lettrage` et leurs lignes en ajout seul, code jamais réutilisé, délettrage motivé une seule fois ; import de la balance du cabinet `ent_cg_balance_cabinet` et ses lignes immuables, justifications d'écart remplaçables, annulation motivée ; statut de revue par compte `ent_cg_revision_compte`, préparé puis revu par une autre personne). Précède 2980 dans le tableau de `migrate.rs` (règle 38). Compteur RLS (règle 28) : +6 tables, déclarées au registre des données. Aucune action ajoutée à la liste fermée du journal des gestes (les tables portent leur auteur et leur date). Additive et rejouable.
-### Socle 48, lot CG19 (2026-12-12)
-**2991** `cg19_reglementation` (`ent_cg_parametre` : seuils, taux, références de texte et formats datés avec leur source, en ajout seul, une valeur passée ne se réécrit pas ; `ent_cg_note_version` : notes de version réglementaire en ajout seul). Précède 2980 dans le tableau de `migrate.rs` (règle 38). Compteur RLS (règle 28) : +2, déclarées au registre des données. Aucune action ajoutée à la liste fermée du journal des gestes. Additive et rejouable.
 **3022** `postbac_pba2_unites` (socle 51, lot PBA2 : CFA partenaires, unités post-bac à modèle M1/M2, journal des unités en ajout seul, sous-publics, périodisation ; colonne `unite_id` du contrat d'apprentissage ; RLS posée dans la migration). Compte RLS de `tests_rls.rs` : +5. Droit `postbac.unites`.
 
 ### Socle 51, lot PBA4 (2026-12-12)
