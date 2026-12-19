@@ -19,9 +19,11 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use modele::{
     analyser_date, analyser_euros, contrat_vivant, controler_enrolement, controler_fin,
-    corps_avenant, corps_preparation, euros, libelle_etat, libelle_objet, libelle_type,
-    peut_signer, phrase_date, phrase_duree, phrase_periode, phrase_quotite, ton_etat,
-    SaisieAvenant, SaisieContrat, MOTIFS_CDD, MOTIFS_FIN, OBJETS_AVENANT, TYPES_CONTRAT,
+    controler_piece, corps_avenant, corps_preparation, euros, libelle_etat, libelle_objet,
+    libelle_piece, libelle_type, peut_annuler_contrat, peut_renouveler_essai, peut_signer,
+    phrase_completude, phrase_date, phrase_duree, phrase_periode, phrase_quotite, ton_etat,
+    SaisieAvenant, SaisieContrat, MOTIFS_CDD, MOTIFS_FIN, NATURES_PIECE, OBJETS_AVENANT,
+    TYPES_CONTRAT,
 };
 
 #[component]
@@ -51,6 +53,8 @@ enum Geste {
     Avenant(Uuid),
     SignerAvenant(Uuid),
     Fin(Uuid),
+    Essai(Uuid),
+    Annuler(Uuid),
 }
 
 #[component]
@@ -131,6 +135,7 @@ fn Contrats(salarie: SalarieDto, version: RwSignal<u32>, ecriture: Ecriture) -> 
     view! {
         <section class="rhe-section" aria-labelledby="ctr-titre">
             <h2 id="ctr-titre" class="vs-section-titre">{format!("Contrats du salarié {}", salarie.matricule)}</h2>
+            {move || moteur.get().peut_lire_salaries_rh().then(|| view! { <Dossier salarie=sid version=version ecriture=ecriture/> })}
             {move || moteur.get().peut_preparer_contrats().then(|| view! { <Preparation salarie=sid ecriture=ecriture/> })}
             {move || match contrats.get() {
                 None => view! { <Squelette lignes=3 libelle="Chargement des contrats…"/> }.into_any(),
@@ -147,6 +152,8 @@ fn Contrats(salarie: SalarieDto, version: RwSignal<u32>, ecriture: Ecriture) -> 
                 Geste::Remuneration(id) => view! { <Remuneration contrat=id geste=geste version=version ecriture=ecriture/> }.into_any(),
                 Geste::Avenant(id) => view! { <Avenant contrat=id geste=geste ecriture=ecriture/> }.into_any(),
                 Geste::SignerAvenant(id) => view! { <SignatureAvenant avenant=id geste=geste ecriture=ecriture/> }.into_any(),
+                Geste::Essai(id) => view! { <Essai contrat=id geste=geste ecriture=ecriture/> }.into_any(),
+                Geste::Annuler(id) => view! { <Annulation contrat=id geste=geste ecriture=ecriture/> }.into_any(),
                 Geste::Fin(id) => view! { <Fin contrat=id geste=geste ecriture=ecriture/> }.into_any(),
             })}
         </section>
@@ -166,6 +173,8 @@ fn ligne_contrat(
     let avenant = vivant && m.peut_preparer_contrats();
     let terminer = vivant && m.peut_gerer_dossiers_rh();
     let signer_avenants = m.peut_signer_contrats();
+    let essai = peut_renouveler_essai(&c) && m.peut_gerer_dossiers_rh();
+    let annuler = peut_annuler_contrat(&c) && m.peut_preparer_contrats();
     let avenants = c.avenants.clone();
     let duree = c.duree_hebdo_minutes.map(phrase_duree);
     let signatures = match (c.signe_salarie_le, c.signe_employeur_le) {
@@ -201,6 +210,12 @@ fn ligne_contrat(
             })}
             {avenant.then(|| view! {
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| geste.set(Some(Geste::Avenant(id))))>"Préparer un avenant"</Bouton>
+            })}
+            {essai.then(|| view! {
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| geste.set(Some(Geste::Essai(id))))>"Renouveler l'essai"</Bouton>
+            })}
+            {annuler.then(|| view! {
+                <Bouton variante=Variante::Discret on_click=Callback::new(move |_| geste.set(Some(Geste::Annuler(id))))>"Annuler le contrat"</Bouton>
             })}
             {terminer.then(|| view! {
                 <Bouton variante=Variante::Discret on_click=Callback::new(move |_| geste.set(Some(Geste::Fin(id))))>"Mettre fin au contrat"</Bouton>
@@ -238,6 +253,8 @@ fn ligne_contrat(
 fn Preparation(salarie: Uuid, ecriture: Ecriture) -> impl IntoView {
     let type_contrat = RwSignal::new("cdi".to_string());
     let motif = RwSignal::new(String::new());
+    let remplace = RwSignal::new(String::new());
+    let collegues = LocalResource::new(|| async { session::client().rh_salaries().await });
     let du = RwSignal::new(String::new());
     let au = RwSignal::new(String::new());
     let quotite = RwSignal::new("100".to_string());
@@ -254,6 +271,7 @@ fn Preparation(salarie: Uuid, ecriture: Ecriture) -> impl IntoView {
         let saisie = SaisieContrat {
             type_contrat: type_contrat.get_untracked(),
             motif_cdd: motif.get_untracked(),
+            remplace: remplace.get_untracked(),
             du: du.get_untracked(),
             au: au.get_untracked(),
             quotite: quotite.get_untracked(),
@@ -273,6 +291,13 @@ fn Preparation(salarie: Uuid, ecriture: Ecriture) -> impl IntoView {
                 let mut options = vec![(String::new(), "Choisir…".to_string())];
                 options.extend(motifs.clone());
                 view! { <Selection id="ctr-motif" libelle="Motif du CDD" valeur=motif options=options requis=true/> }
+            })}
+            {move || (type_contrat.get() == "cdd" && motif.get() == "remplacement").then(|| {
+                let mut options = vec![(String::new(), "Choisir…".to_string())];
+                if let Some(Ok(l)) = collegues.get() {
+                    options.extend(l.into_iter().filter(|c| c.id != salarie).map(|c| (c.id.to_string(), format!("Salarié {}", c.matricule))));
+                }
+                view! { <Selection id="ctr-remplace" libelle="Salarié remplacé" valeur=remplace options=options requis=true/> }
             })}
             <ChampTexte id="ctr-du" libelle="Début du contrat" valeur=du genre="date" requis=true/>
             <ChampTexte id="ctr-au" libelle="Fin du contrat (CDD, alternance)" valeur=au genre="date"/>
@@ -539,6 +564,138 @@ fn Fin(contrat: Uuid, geste: RwSignal<Option<Geste>>, ecriture: Ecriture) -> imp
                 <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=terminer>"Confirmer la fin du contrat"</Bouton>
                 <Bouton variante=Variante::Discret on_click=Callback::new(move |_| geste.set(None))>"Retour"</Bouton>
             </div>
+        </section>
+    }
+}
+
+#[component]
+fn Essai(contrat: Uuid, geste: RwSignal<Option<Geste>>, ecriture: Ecriture) -> impl IntoView {
+    let fin = RwSignal::new(String::new());
+    let renouveler = Callback::new(move |_| {
+        let f = fin.get_untracked();
+        ecriture.lancer(async move {
+            let f = analyser_date(&f, "Nouvelle fin d'essai").map_err(ApiError::Invalide)?;
+            session::client().rh_renouveler_essai(contrat, f).await?;
+            geste.set(None);
+            Ok("Période d'essai renouvelée.".to_string())
+        });
+    });
+    view! {
+        <section class="rhe-preuve" aria-label="Renouveler l'essai">
+            <strong>"Renouveler la période d'essai"</strong>
+            <p>"Le serveur vérifie que le renouvellement est permis (contrat signé, essai en cours, durée maximale)."</p>
+            <ChampTexte id="essai-fin" libelle="Nouvelle fin de période d'essai" valeur=fin genre="date" requis=true/>
+            <div class="rhe-actions">
+                <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=renouveler>"Renouveler"</Bouton>
+                <Bouton variante=Variante::Discret on_click=Callback::new(move |_| geste.set(None))>"Retour"</Bouton>
+            </div>
+        </section>
+    }
+}
+
+#[component]
+fn Annulation(contrat: Uuid, geste: RwSignal<Option<Geste>>, ecriture: Ecriture) -> impl IntoView {
+    let annuler = Callback::new(move |_| {
+        ecriture.lancer(async move {
+            session::client().rh_annuler_contrat(contrat).await?;
+            geste.set(None);
+            Ok("Contrat annulé.".to_string())
+        });
+    });
+    view! {
+        <section class="rhe-preuve" aria-label="Annuler le contrat">
+            <strong>"Annuler ce contrat ?"</strong>
+            <p>"Seul un contrat encore à signer s'annule. Un contrat signé se termine par une fin de contrat."</p>
+            <div class="rhe-actions">
+                <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=annuler>"Annuler le contrat"</Bouton>
+                <Bouton variante=Variante::Discret on_click=Callback::new(move |_| geste.set(None))>"Retour"</Bouton>
+            </div>
+        </section>
+    }
+}
+
+/// Dossier d'embauche : complétude, pièces actives, retrait et dépôt (le document RH de l'agent existe déjà au socle 7).
+#[component]
+fn Dossier(salarie: Uuid, version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
+    let moteur = use_droits_moteur();
+    let dossier = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().rh_dossier(salarie).await }
+    });
+    let nature = RwSignal::new(String::new());
+    let document = RwSignal::new(String::new());
+    let valide_du = RwSignal::new(String::new());
+    let expire_le = RwSignal::new(String::new());
+    let natures: Vec<(String, String)> = std::iter::once((String::new(), "Choisir…".to_string()))
+        .chain(
+            NATURES_PIECE
+                .iter()
+                .map(|(c, l)| (c.to_string(), l.to_string())),
+        )
+        .collect();
+    let deposer = Callback::new(move |_| {
+        let (n, d, v, e) = (
+            nature.get_untracked(),
+            document.get_untracked(),
+            valide_du.get_untracked(),
+            expire_le.get_untracked(),
+        );
+        ecriture.lancer(async move {
+            let (doc, v, e) = controler_piece(&n, &d, &v, &e).map_err(ApiError::Invalide)?;
+            session::client().rh_deposer_piece(salarie, &n, doc, v, e).await?;
+            document.set(String::new());
+            Ok("Pièce rattachée au dossier ; une ancienne pièce de même nature est retirée (tracée).".to_string())
+        });
+    });
+    view! {
+        <section class="rhe-preuve" aria-label="Dossier d'embauche">
+            <strong>"Dossier d'embauche"</strong>
+            {move || match dossier.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement du dossier…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| dossier.refetch())/> }.into_any(),
+                Some(Ok(d)) => {
+                    let gerer = moteur.get_untracked().peut_gerer_dossiers_rh();
+                    let ton = if d.complet { ent_web_ui::TonEtat::Ok } else { ent_web_ui::TonEtat::Avertissement };
+                    view! {
+                        <p><Badge libelle=if d.complet { "Complet" } else { "À compléter" } ton=ton/>" "{phrase_completude(&d.manquantes, &d.expirees, d.complet)}</p>
+                        <p class="texte-attenue">"La lecture du dossier est journalisée."</p>
+                        <ul class="rhe-liste">
+                            {d.pieces.into_iter().map(|p| {
+                                let pid = p.id;
+                                let validite = match (p.valide_du, p.expire_le) {
+                                    (Some(a), Some(b)) => format!("valable du {} au {}", phrase_date(a), phrase_date(b)),
+                                    (None, Some(b)) => format!("expire le {}", phrase_date(b)),
+                                    (Some(a), None) => format!("valable depuis le {}", phrase_date(a)),
+                                    (None, None) => "sans échéance".to_string(),
+                                };
+                                view! {
+                                    <li class="rhe-ligne">
+                                        <strong>{libelle_piece(&p.nature_piece)}</strong>
+                                        <span class="texte-attenue">{validite}</span>
+                                        {gerer.then(|| view! {
+                                            <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                                ecriture.lancer(async move {
+                                                    session::client().rh_retirer_piece(salarie, pid).await?;
+                                                    Ok("Pièce retirée du dossier (la trace est conservée).".to_string())
+                                                });
+                                            })>"Retirer"</Bouton>
+                                        })}
+                                    </li>
+                                }
+                            }).collect_view()}
+                        </ul>
+                    }.into_any()
+                }
+            }}
+            {move || moteur.get().peut_gerer_dossiers_rh().then(|| view! {
+                <Selection id="piece-nature" libelle="Nature de la pièce à rattacher" valeur=nature options=natures.clone() requis=true/>
+                <ChampTexte id="piece-doc" libelle="Référence du document RH de l'agent (déposé au coffre)" valeur=document requis=true/>
+                <ChampTexte id="piece-du" libelle="Valable à partir du (facultatif)" valeur=valide_du genre="date"/>
+                <ChampTexte id="piece-fin" libelle="Expire le (facultatif)" valeur=expire_le genre="date"/>
+                <div class="rhe-actions">
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=deposer>"Rattacher la pièce"</Bouton>
+                </div>
+            })}
         </section>
     }
 }

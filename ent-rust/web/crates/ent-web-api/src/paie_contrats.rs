@@ -3,7 +3,9 @@
 //! désérialisables côté `ent-types` : le client les envoie en JSON construit à la main (mêmes noms de champs).
 
 use chrono::NaiveDate;
-use ent_types::paie_rh::{AvenantDto, ContratDto, RemunerationDto, SalarieDto};
+use ent_types::paie_rh::{
+    AvenantDto, ContratDto, DossierDto, PieceDeposeeDto, RemunerationDto, SalarieDto,
+};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -135,5 +137,75 @@ impl ApiClient {
             Some(json!({ "fin_le": fin_le, "motif": motif })),
         )
         .await
+    }
+
+    /// `POST /rh/contrats/{id}/essai-renouvele` (204) : renouvelle la période d'essai jusqu'à `nouvelle_fin` (`rh.dossier.gerer`).
+    pub async fn rh_renouveler_essai(
+        &self,
+        contrat: Uuid,
+        nouvelle_fin: NaiveDate,
+    ) -> Result<(), ApiError> {
+        let _: Value = self
+            .appel(
+                Methode::Post,
+                &format!("/rh/contrats/{contrat}/essai-renouvele"),
+                Some(json!({ "nouvelle_fin": nouvelle_fin })),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// `POST /rh/contrats/{id}/annulation` (204) : annule un contrat encore « à signer » (`rh.contrat.preparer`).
+    pub async fn rh_annuler_contrat(&self, contrat: Uuid) -> Result<(), ApiError> {
+        let _: Value = self
+            .appel(
+                Methode::Post,
+                &format!("/rh/contrats/{contrat}/annulation"),
+                Some(json!({})),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// `GET /rh/salaries/{id}/dossier` : pièces actives et complétude du dossier d'embauche (lecture journalisée).
+    pub async fn rh_dossier(&self, salarie: Uuid) -> Result<DossierDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/rh/salaries/{salarie}/dossier"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /rh/salaries/{id}/pieces` : rattache un document RH de l'agent au dossier (`rh.dossier.gerer`).
+    pub async fn rh_deposer_piece(
+        &self,
+        salarie: Uuid,
+        nature_piece: &str,
+        document_id: Uuid,
+        valide_du: Option<NaiveDate>,
+        expire_le: Option<NaiveDate>,
+    ) -> Result<PieceDeposeeDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/salaries/{salarie}/pieces"),
+            Some(json!({
+                "nature_piece": nature_piece, "document_id": document_id,
+                "valide_du": valide_du, "expire_le": expire_le,
+            })),
+        )
+        .await
+    }
+
+    /// `DELETE /rh/salaries/{id}/pieces/{piece}` (204) : retire une pièce (tracé, jamais effacé) (`rh.dossier.gerer`).
+    pub async fn rh_retirer_piece(&self, salarie: Uuid, piece: Uuid) -> Result<(), ApiError> {
+        let _: Value = self
+            .appel(
+                Methode::Delete,
+                &format!("/rh/salaries/{salarie}/pieces/{piece}"),
+                None,
+            )
+            .await?;
+        Ok(())
     }
 }

@@ -16,8 +16,9 @@ pub const TYPES_CONTRAT: [(&str, &str); 5] = [
     ("autre", "Autre"),
 ];
 
-/// Motifs de CDD proposés. « Remplacement » exige de désigner le salarié remplacé : il n'est pas proposé ici.
-pub const MOTIFS_CDD: [(&str, &str); 4] = [
+/// Motifs de CDD proposés. « Remplacement » exige de désigner le salarié remplacé.
+pub const MOTIFS_CDD: [(&str, &str); 5] = [
+    ("remplacement", "Remplacement d'un salarié"),
     (
         "accroissement_temporaire",
         "Accroissement temporaire d'activité",
@@ -194,6 +195,8 @@ pub fn analyser_date(s: &str, quoi: &str) -> Result<NaiveDate, String> {
 pub struct SaisieContrat {
     pub type_contrat: String,
     pub motif_cdd: String,
+    /// Motif « remplacement » seulement : le salarié remplacé.
+    pub remplace: String,
     pub du: String,
     pub au: String,
     pub quotite: String,
@@ -209,6 +212,15 @@ pub fn corps_preparation(s: &SaisieContrat) -> Result<Value, String> {
     if cdd && !MOTIFS_CDD.iter().any(|(c, _)| *c == s.motif_cdd) {
         return Err("Un CDD exige un motif.".to_string());
     }
+    let remplace = if cdd && s.motif_cdd == "remplacement" {
+        Some(
+            s.remplace
+                .parse::<uuid::Uuid>()
+                .map_err(|_| "Un CDD de remplacement désigne le salarié remplacé.".to_string())?,
+        )
+    } else {
+        None
+    };
     let du = analyser_date(&s.du, "Début du contrat")?;
     let au = if s.au.trim().is_empty() {
         None
@@ -225,6 +237,7 @@ pub fn corps_preparation(s: &SaisieContrat) -> Result<Value, String> {
     Ok(json!({
         "type_contrat": s.type_contrat,
         "motif_cdd": cdd.then_some(s.motif_cdd.as_str()),
+        "remplace_salarie_id": remplace,
         "du": du,
         "au": au,
         "quotite_bps": quotite,
@@ -328,6 +341,92 @@ pub fn controler_fin(fin_le: &str, motif: &str) -> Result<NaiveDate, String> {
         return Err("Choisissez le motif de fin de contrat.".to_string());
     }
     analyser_date(fin_le, "Date de fin")
+}
+
+/// Natures de pièces du dossier d'embauche (liste fermée du serveur).
+pub const NATURES_PIECE: [(&str, &str); 10] = [
+    ("identite", "Pièce d'identité"),
+    ("titre_sejour", "Titre de séjour"),
+    ("carte_vitale", "Carte vitale"),
+    ("rib", "RIB"),
+    ("diplome", "Diplôme"),
+    ("casier_b3", "Extrait de casier judiciaire (B3)"),
+    ("justificatif_domicile", "Justificatif de domicile"),
+    ("contrat_signe", "Contrat signé"),
+    ("photo_identite", "Photo d'identité"),
+    ("attestation_formation", "Attestation de formation"),
+];
+
+pub fn libelle_piece(code: &str) -> String {
+    NATURES_PIECE
+        .iter()
+        .find(|(c, _)| *c == code)
+        .map_or_else(|| "Pièce".to_string(), |(_, l)| (*l).to_string())
+}
+
+/// Résumé de complétude du dossier : ce qui manque et ce qui est échu, dit en clair.
+pub fn phrase_completude(manquantes: &[String], expirees: &[String], complet: bool) -> String {
+    if complet {
+        return "Dossier complet.".to_string();
+    }
+    let liste = |l: &[String]| {
+        l.iter()
+            .map(|c| libelle_piece(c))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let mut p = Vec::new();
+    if !manquantes.is_empty() {
+        p.push(format!("Pièces manquantes : {}.", liste(manquantes)));
+    }
+    if !expirees.is_empty() {
+        p.push(format!("Pièces échues : {}.", liste(expirees)));
+    }
+    if p.is_empty() {
+        p.push("Dossier incomplet.".to_string());
+    }
+    p.join(" ")
+}
+
+/// Dépôt d'une pièce : nature de la liste fermée, référence du document RH de l'agent, dates facultatives.
+pub fn controler_piece(
+    nature: &str,
+    document: &str,
+    valide_du: &str,
+    expire_le: &str,
+) -> Result<(uuid::Uuid, Option<NaiveDate>, Option<NaiveDate>), String> {
+    if !NATURES_PIECE.iter().any(|(c, _)| *c == nature) {
+        return Err("Choisissez la nature de la pièce.".to_string());
+    }
+    let doc = document
+        .trim()
+        .parse()
+        .map_err(|_| "Indiquez la référence du document RH de l'agent.".to_string())?;
+    let optionnelle = |s: &str, q: &str| {
+        if s.trim().is_empty() {
+            Ok(None)
+        } else {
+            analyser_date(s, q).map(Some)
+        }
+    };
+    let du = optionnelle(valide_du, "Valable à partir du")?;
+    let fin = optionnelle(expire_le, "Expire le")?;
+    if let (Some(d), Some(f)) = (du, fin) {
+        if f < d {
+            return Err("La pièce ne peut pas expirer avant d'être valable.".to_string());
+        }
+    }
+    Ok((doc, du, fin))
+}
+
+/// Un renouvellement d'essai n'a de sens que sur un contrat vivant dont l'essai est en cours et pas déjà renouvelé.
+pub fn peut_renouveler_essai(c: &ContratDto) -> bool {
+    contrat_vivant(c) && c.essai_fin.is_some() && c.essai_renouvele_fin.is_none()
+}
+
+/// Un contrat « à signer » seul s'annule.
+pub fn peut_annuler_contrat(c: &ContratDto) -> bool {
+    c.etat == "prepare"
 }
 
 #[cfg(test)]
@@ -504,5 +603,56 @@ mod tests {
         assert!(controler_fin("2027-06-30", "demission").is_ok());
         assert!(controler_fin("2027-06-30", "faute").is_err());
         assert!(controler_fin("", "demission").is_err());
+    }
+
+    #[test]
+    fn cdd_de_remplacement() {
+        let autre = "00000000-0000-0000-0000-000000000009";
+        let mut s = saisie();
+        s.type_contrat = "cdd".into();
+        s.motif_cdd = "remplacement".into();
+        s.au = "2027-06-30".into();
+        assert!(corps_preparation(&s).unwrap_err().contains("remplacé"));
+        s.remplace = autre.into();
+        let v = corps_preparation(&s).unwrap();
+        assert_eq!(v["remplace_salarie_id"], autre);
+        s.motif_cdd = "saisonnier".into();
+        assert_eq!(
+            corps_preparation(&s).unwrap()["remplace_salarie_id"],
+            Value::Null
+        );
+    }
+
+    #[test]
+    fn pieces_et_completude() {
+        let d = "00000000-0000-0000-0000-000000000001";
+        assert!(controler_piece("rib", d, "", "").is_ok());
+        assert!(controler_piece("zzz", d, "", "").is_err());
+        assert!(controler_piece("rib", "x", "", "").is_err());
+        assert!(controler_piece("rib", d, "2027-01-02", "2027-01-01").is_err());
+        assert!(controler_piece("rib", d, "2027-01-01", "2027-12-31").is_ok());
+        assert_eq!(phrase_completude(&[], &[], true), "Dossier complet.");
+        let p = phrase_completude(&["rib".into()], &["identite".into()], false);
+        assert!(p.contains("manquantes : RIB") && p.contains("échues : Pièce d'identité"));
+        assert_eq!(libelle_piece("?"), "Pièce");
+    }
+
+    #[test]
+    fn essai_et_annulation() {
+        let mut c: ContratDto = serde_json::from_value(json!({
+            "id": "00000000-0000-0000-0000-000000000001", "salarie_id": "00000000-0000-0000-0000-000000000002",
+            "type_contrat": "cdi", "motif_cdd": null, "remplace_salarie_id": null, "du": "2026-09-01", "au": null,
+            "terme_imprecis": false, "quotite_bps": 10000, "duree_hebdo_minutes": null, "anciennete_du": "2026-09-01",
+            "essai_fin": "2026-12-31", "essai_renouvele_fin": null, "document_id": null, "etat": "signe",
+            "signe_salarie_le": null, "signe_employeur_le": null, "fin_le": null, "fin_motif": null,
+            "quotite_effective_bps": 10000, "avenants": []
+        })).unwrap();
+        assert!(peut_renouveler_essai(&c));
+        assert!(!peut_annuler_contrat(&c));
+        c.essai_renouvele_fin = c.essai_fin;
+        assert!(!peut_renouveler_essai(&c));
+        c.etat = "prepare".into();
+        assert!(peut_annuler_contrat(&c));
+        assert!(!peut_renouveler_essai(&c));
     }
 }

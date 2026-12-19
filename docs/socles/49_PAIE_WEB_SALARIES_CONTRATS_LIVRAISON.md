@@ -14,9 +14,13 @@ Date : 2026-12-19. Origine : répétition de la démo compta, paie et IA (`/mnt/
 - **Avenants** : préparation (quotité, poste, classification, rémunération, durée, autre ; quotité seulement pour un avenant de quotité, terme seulement pour un avenant de durée), liste sous le contrat, attestation de signature par la direction.
 - **Fin de contrat** : date et motif (liste fermée du serveur), sur un contrat signé ou en cours.
 
+- **CDD de remplacement** : le salarié remplacé se choisit dans la liste des salariés.
+- **Renouvellement d'essai** (contrat signé dont l'essai est en cours, pas déjà renouvelé) et **annulation** d'un contrat encore « à signer ».
+- **Dossier d'embauche** : complétude (manquantes, échues, dites en clair), pièces actives avec validité, retrait (tracé) et rattachement d'une pièce ; la lecture est journalisée par le serveur.
+
 ## Limites connues
-- CDD « remplacement » non proposé à la préparation (il faut désigner le salarié remplacé).
-- Le renouvellement d'essai, l'annulation d'un contrat « à signer » et les pièces du dossier ne sont pas encore à l'écran (routes serveur existantes).
+- Le rattachement d'une pièce demande la **référence du document RH** de l'agent : il n'existe pas encore de route qui liste les documents RH d'un agent ni de téléversement dans le client web (socle 7). Tant qu'elles manquent, l'écran ne peut pas proposer un choix dans une liste.
+- Les pièces attendues par type de contrat (`PUT /rh/pieces-attendues`, `rh.parametrer`) ne se règlent pas encore à l'écran.
 
 ## Vérifications
-Tests natifs d'`ent-web-app` (1275) et d'`ent-web-api` verts ; clippy `-D warnings` SSR et wasm (`hydrate`) verts ; fmt appliqué aux crates web. Build wasm complet de release non relancé (la CI ne l'exige pas ici).
+Tests natifs d'`ent-web-app` (1278) et d'`ent-web-api` verts ; clippy `-D warnings` SSR et wasm (`hydrate`) verts ; fmt appliqué aux crates web. Build wasm complet de release non relancé (la CI ne l'exige pas ici).
