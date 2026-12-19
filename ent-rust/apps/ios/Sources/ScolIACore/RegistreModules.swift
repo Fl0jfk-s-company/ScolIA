@@ -18,6 +18,7 @@ public enum RegistreModules {
             Achats.declaration,
             SuiviEvaluations.declarationAlertes,
             SuiviEvaluations.declarationNonPubliees,
+            MesMissions.declaration,
             Annuaire.declarationService,
             Cdi.declaration,
             .annonces,

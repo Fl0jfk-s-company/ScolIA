@@ -20,6 +20,7 @@ object RegistreModules {
         Achats.DECLARATION,
         SuiviEvaluations.DECLARATION_ALERTES,
         SuiviEvaluations.DECLARATION_NON_PUBLIEES,
+        MesMissions.DECLARATION,
         Annuaire.DECLARATION_SERVICE,
         Cdi.DECLARATION,
         DECLARATION_ANNONCES,

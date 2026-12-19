@@ -27,3 +27,13 @@ Deux modules (Android Kotlin/Compose et iOS SwiftUI), registre de modules, **san
 
 **Vérifié :** tests du noyau Kotlin (suite complète) et test de contrat Rust en local. **Non compilé ici :** écrans Compose et tout
 le Swift (CI Android et Mac).
+
+## Mes missions et mes pouvoirs de signature (socle 6, lots P4 et P6)
+
+Module `MES_MISSIONS` « Missions et signatures » (ordre 332), **sans route serveur neuve** : `GET /personnels/moi/missions` et
+`GET /personnels/moi/signature`, qui ne rendent que ce qui concerne l'agent connecté. Visible au personnel qui enseigne ou qui a un
+droit à l'échelle de l'établissement (direction, secrétariat) ; un compte sans droit n'a que le socle (test de capacités). Les
+missions actives passent d'abord, les annulées sont masquées ; les pouvoirs valides passent d'abord (habilitation, délégation,
+intérim, documents concernés, période, formule). Nommer, déléguer, organiser un intérim et révoquer restent sur le web.
+Contrat : `routes.d/mes_missions.txt`, fixtures `contrat/mobile/mes_missions/` (types Rust :
+`crates/ent-types/tests/contrat_mobile_mes_missions.rs`).
