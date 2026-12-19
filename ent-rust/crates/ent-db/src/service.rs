@@ -19831,7 +19831,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     }
                 }
             }
-            copilote::Intention::AbsencesNonJustifiees { classe, jours } => {
+            copilote::Intention::AbsencesNonJustifiees { classe, jours, plus_de } => {
                 let portee = self
                     .eleves_autorises(etablissement_id, actor_user_id, role, Action::AbsencesLire)
                     .await?;
@@ -19898,11 +19898,17 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                                 None => rows,
                                 Some(ids) => rows.into_iter().filter(|r| ids.contains(&r.0)).collect(),
                             };
+                            // « plus de N absences » : seuil strict, appliqué après la portée (aucun nom hors périmètre).
+                            let rows: Vec<_> = match plus_de {
+                                Some(seuil) => rows.into_iter().filter(|r| r.3 > seuil).collect(),
+                                None => rows,
+                            };
                             let total: i64 = rows.iter().map(|(_, _, _, n)| *n).sum();
                             let contexte = match &classe_code {
                                 Some(c) => format!("classe {c}, "),
                                 None => String::new(),
                             };
+                            let seuil = plus_de.map(|s| format!(", plus de {s} par élève")).unwrap_or_default();
                             let nb_eleves = rows.len();
                             // DI-05 : plafond de la liste nominative ; le reste se lit à l'écran des absences.
                             let servis = nb_eleves.min(COPILOTE_PLAFOND_LISTE);
@@ -19922,7 +19928,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                                 })
                                 .collect();
                             let mut msg = format!(
-                                "Absences à traiter, comptées par séance ({contexte}{jours} derniers jours, depuis {depuis}) : {total} au total chez {nb_eleves} élève(s). Ce ne sont pas des demi-journées non justifiées au sens légal."
+                                "Absences à traiter, comptées par séance ({contexte}{jours} derniers jours, depuis {depuis}{seuil}) : {total} au total chez {nb_eleves} élève(s). Ce ne sont pas des demi-journées non justifiées au sens légal."
                             );
                             if !detail.is_empty() {
                                 msg.push_str(&format!(" Détail : {detail}."));

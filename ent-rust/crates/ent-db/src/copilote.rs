@@ -25,6 +25,8 @@ pub enum Intention {
     AbsencesNonJustifiees {
         classe: Option<String>,
         jours: u32,
+        /// « plus de N absences » : ne garde que les élèves au-delà de N.
+        plus_de: Option<i64>,
     },
     /// Factures non soldées (reste dû).
     Impayes,
@@ -129,7 +131,11 @@ pub fn analyser(question: &str) -> Intention {
         let jours = jours.unwrap_or(COPILOTE_JOURS_DEFAUT);
         // « justifie » seul (sans « non ») reste utile : on garde l'intention
         // absences, le libellé final précisera « non justifiées ».
-        return Intention::AbsencesNonJustifiees { classe, jours };
+        return Intention::AbsencesNonJustifiees {
+            classe,
+            jours,
+            plus_de: extraire_seuil(&q),
+        };
     }
 
     // Effectif : « combien … eleve » ou « effectif ».
@@ -217,6 +223,28 @@ pub fn ressemble_a_un_niveau(code: &str) -> bool {
     )
 }
 
+/// Détecte `plus de N` (seuil strict) ou `au moins N` (N compris, converti en `plus de N-1`).
+pub fn extraire_seuil(q_normalisee: &str) -> Option<i64> {
+    let toks: Vec<&str> = q_normalisee
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .collect();
+    for (i, tok) in toks.iter().enumerate() {
+        let n = |k: usize| toks.get(k).and_then(|t| t.parse::<i64>().ok()).filter(|n| (0..=10_000).contains(n));
+        if *tok == "plus" && toks.get(i + 1) == Some(&"de") {
+            if let Some(v) = n(i + 2) {
+                return Some(v);
+            }
+        }
+        if *tok == "moins" && i > 0 && toks[i - 1] == "au" {
+            if let Some(v) = n(i + 1) {
+                return Some(v - 1);
+            }
+        }
+    }
+    None
+}
+
 /// Détecte `depuis N jours` (ou `sur N jours`, `N derniers jours`).
 pub fn extraire_jours(q_normalisee: &str) -> Option<u32> {
     let toks: Vec<&str> = q_normalisee
@@ -264,6 +292,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn seuil_plus_de_n_absences() {
+        assert_eq!(extraire_seuil(&normaliser("plus de 10 absences")), Some(10));
+        assert_eq!(extraire_seuil(&normaliser("au moins 3 absences")), Some(2));
+        assert_eq!(extraire_seuil(&normaliser("absences en 3A")), None);
+        assert_eq!(
+            analyser("Quels élèves de 3e ont plus de 10 absences non justifiées ?"),
+            Intention::AbsencesNonJustifiees {
+                classe: Some("3E".into()),
+                jours: COPILOTE_JOURS_DEFAUT,
+                plus_de: Some(10)
+            }
+        );
+    }
+
+    #[test]
     fn niveau_ecrit_comme_une_classe() {
         assert!(ressemble_a_un_niveau("3E"));
         assert!(ressemble_a_un_niveau("3eme"));
@@ -297,14 +340,16 @@ mod tests {
             analyser("Absences non justifiées depuis 7 jours"),
             Intention::AbsencesNonJustifiees {
                 classe: None,
-                jours: 7
+                jours: 7,
+                plus_de: None
             }
         );
         assert_eq!(
             analyser("Qui a des absences non justifiees en 5A sur 30 jours ?"),
             Intention::AbsencesNonJustifiees {
                 classe: Some("5A".into()),
-                jours: 30
+                jours: 30,
+                plus_de: None
             }
         );
         // Sans nombre → fenêtre par défaut.
@@ -312,7 +357,8 @@ mod tests {
             analyser("absences"),
             Intention::AbsencesNonJustifiees {
                 classe: None,
-                jours: COPILOTE_JOURS_DEFAUT
+                jours: COPILOTE_JOURS_DEFAUT,
+                plus_de: None
             }
         );
     }
