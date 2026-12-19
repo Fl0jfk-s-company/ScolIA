@@ -66,8 +66,10 @@ mod evaluations_v15;
 mod evaluations_v3;
 mod evaluations_v7;
 mod evaluations_v8;
+mod examens;
 mod examens_centre;
 mod examens_certifs_ceremonie;
+mod examens_speciales;
 mod finances;
 mod finances_comptes;
 pub mod finances_grilles;
@@ -207,6 +209,12 @@ pub use examens_centre::{
 pub use examens_certifs_ceremonie::{
     CeremonieDto, CertificationRefDto, LigneListeDto, ListeImprimableDto, MonInvitationDto,
     MonPassageDto, NouveauPassageDto, NouvelleCeremonieDto, PassageDto,
+};
+pub use examens_speciales::{
+    ChefOeuvreDto, CritereDto, CritereGrilleDto, DemandePlanningDto, FraudeDetailDto, FraudeDto,
+    HabilitationDto, JuryDto, MonPassageOralDto, NoteOralDto, NouveauPassageOralDto,
+    NouvelleFraudeDto, NouvelleNoteOralDto, NouvelleSituationDto, PassageOralDto,
+    PropositionPlanningDto, SignatureFraudeDto, SituationDto, SujetOralDto,
 };
 pub use registre_statistiques::{
     adresse_export_employeur, adresse_registre_csv, LigneRegistreAppel, StatClasseAssiduite,
