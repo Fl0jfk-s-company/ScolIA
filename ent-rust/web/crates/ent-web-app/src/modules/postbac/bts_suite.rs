@@ -273,6 +273,32 @@ pub fn CreditsAttestations(unite: Uuid) -> impl IntoView {
     }
 }
 
+/// Relevés de notes (PDF) par période de notes : moyennes, évaluations publiées et colles. Le serveur juge le droit.
+#[component]
+fn RelevesNotes(eleve: Uuid, ecr: Ecriture) -> impl IntoView {
+    let periodes =
+        LocalResource::new(move || async move { session::client().periodes_notes().await });
+    view! {
+        {move || match periodes.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <h3>"Relevés de notes"</h3>
+                <ul>{l.into_iter().map(|p| { let pid = p.id; view! {
+                    <li>{format!("{} ", p.libelle)}
+                        <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(move |_| {
+                            ecr.lancer(async move {
+                                let o = session::client().postbac_releve_pdf(eleve, pid).await?;
+                                enregistrer_telechargement("releve-notes.pdf", "application/pdf", &o).map_err(ApiError::Invalide)?;
+                                Ok("Relevé téléchargé.".to_string())
+                            });
+                        })>"Télécharger le relevé (PDF)"</Bouton>
+                    </li>
+                }}).collect_view()}</ul>
+            }.into_any(),
+            _ => ().into_any(),
+        }}
+    }
+}
+
 #[component]
 fn Dossier(eleve: Uuid, referentiel: Uuid, specialite: String) -> impl IntoView {
     let donnees = LocalResource::new(move || async move {
@@ -373,6 +399,7 @@ fn Dossier(eleve: Uuid, referentiel: Uuid, specialite: String) -> impl IntoView 
                             }
                         }).collect_view()}</ul>
                     })}
+                    <RelevesNotes eleve=eleve ecr=ecr/>
                     <form class="fgc-formulaire" on:submit=delivrer novalidate=true>
                         <ChampTexte id="bts-att-conseil" libelle="Conseil de classe consulté le" valeur=conseil aide="AAAA-MM-JJ" requis=true/>
                         <div class="fgc-actions"><Bouton soumettre=true en_cours=ecr.en_cours>"Délivrer l'attestation"</Bouton></div>
@@ -591,6 +618,7 @@ pub fn PageMonBts() -> impl IntoView {
                                 </li>
                             }}).collect_view()}</ul>
                         })}
+                        <RelevesNotes eleve=m.eleve_id ecr=ecr/>
                         {(!m.benefices.is_empty()).then(|| view! {
                             <h3>"Notes conservées"</h3>
                             <ul>{m.benefices.into_iter().map(|b| view! { <li>{format!("{} : {} (jusqu'à la session {}){}", b.epreuve_code, centiemes(i64::from(b.note_centiemes)), b.valable_jusqu_session, if b.renonce_le.is_some() { " · renoncée" } else { "" })}</li> }).collect_view()}</ul>

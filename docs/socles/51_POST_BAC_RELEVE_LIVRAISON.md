@@ -8,10 +8,13 @@ L'audit des exports officiels (2026-12-19) a montré qu'aucun PDF de relevé de 
 - **Choix.** Un seul document par étudiant et par période de notes : moyennes par matière et détail des évaluations publiées (même moteur et mêmes droits que `releve_eleve_for_actor`), puis, s'il y en a, les colles de la période (dernière version de chaque note, colles `faite`, absences comptées à part et hors moyenne, moyenne en centièmes sans flottant).
 - **Droits.** Ceux des attestations BTS : `postbac.credits`, l'étudiant, le responsable d'un mineur seulement. Hors droit : « introuvable ».
 - **Rien n'est stocké** : rendu déterministe relu à chaque demande ; pas de signature. Mention imprimée : ni diplôme, ni attestation, ni relevé officiel de jury.
-- **Hors lot (non fait).** Écran web et mobile (bouton « Relevé PDF »), relevé annuel multi-périodes, version anglaise, dépôt au coffre (socle 7), intitulé de la formation (l'unité post-bac n'est pas liée à la classe dans le modèle actuel).
+- **Hors lot (non fait).** Écrans mobiles (Compose, SwiftUI : bouton « Relevé PDF » ; seuls les appels du noyau Android et iOS sont livrés), relevé annuel multi-périodes, version anglaise, dépôt au coffre (socle 7), intitulé de la formation (l'unité post-bac n'est pas liée à la classe dans le modèle actuel).
 
 ## Livré
 `GET /postbac/eleves/{id}/releve-notes/{periode}/pdf` (serveur : `ent-db/src/postbac_releve.rs`, route dans `ent-api/src/postbac_bts.rs`).
+
+## Web et mobile
+Web : section « Relevés de notes » (un lien PDF par période de notes) sous les attestations d'un étudiant et sur « Mon BTS ». Mobile : appels `releveNotesPostbacPdf` du noyau Android (`ReleveNotesPostbac.kt`) et iOS (`ReleveNotesPostbac.swift`), non compilés ici (pas de SDK).
 
 ## État
 Implémenté ; testé : 3 tests unitaires (moyenne au centième, PDF déterministe avec accents et colles, absence de section sans colle). **Non testé sur base** (mémoire insuffisante en local pour compiler `ent-db` avec la feature `labo`) : la requête des colles et les droits attendent la CI. Pas encore validé ni prêt pilote.
