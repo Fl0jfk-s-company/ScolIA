@@ -22,6 +22,7 @@ mod acces_traces;
 mod afaire;
 mod agenda;
 mod appel;
+mod apprentissage_imports;
 mod apprentissage_suivi;
 mod assiduite;
 mod assiduite_tableau;
@@ -63,8 +64,10 @@ mod evaluations_v15;
 mod evaluations_v3;
 mod evaluations_v7;
 mod evaluations_v8;
+mod examens;
 mod examens_centre;
 mod examens_certifs_ceremonie;
+mod examens_speciales;
 mod finances;
 mod finances_comptes;
 pub mod finances_grilles;
@@ -204,6 +207,12 @@ pub use examens_certifs_ceremonie::{
     CeremonieDto, CertificationRefDto, LigneListeDto, ListeImprimableDto, MonInvitationDto,
     MonPassageDto, NouveauPassageDto, NouvelleCeremonieDto, PassageDto,
 };
+pub use examens_speciales::{
+    ChefOeuvreDto, CritereDto, CritereGrilleDto, DemandePlanningDto, FraudeDetailDto, FraudeDto,
+    HabilitationDto, JuryDto, MonPassageOralDto, NoteOralDto, NouveauPassageOralDto,
+    NouvelleFraudeDto, NouvelleNoteOralDto, NouvelleSituationDto, PassageOralDto,
+    PropositionPlanningDto, SignatureFraudeDto, SituationDto, SujetOralDto,
+};
 pub use registre_statistiques::{
     adresse_export_employeur, adresse_registre_csv, LigneRegistreAppel, StatClasseAssiduite,
     StatJourAssiduite, StatNiveauAssiduite, StatistiquesAssiduite,
@@ -231,6 +240,7 @@ pub use vie_scolaire::DecisionApi;
 
 // Types partagés avec ent-api : crate `ent-types` (lot 1). Les noms historiques
 // du prototype sont conservés comme alias.
+pub use apprentissage_imports::{EcartImportApi, LigneImportApi, LigneImportEnvoi};
 pub use apprentissage_suivi::{
     AlerteApprentissage, ContratSuiviApi, DerogationTravaux, EchangeCfa, EcheanceDerogation,
     EssaiApprentissage, ExportCfa, IndicateurPublieApi, IndicateursCalcules, LienOuvert,

@@ -51,6 +51,14 @@ pub const REGISTRE_COURRIER: &str = "/web/documents/courrier";
 pub const MES_DOCUMENTS: &str = "/web/mes-documents";
 /// Inclusion (socle 35) : accueil du module, selon `GET /inclusion/mes-acces` (entrée proposée à qui a une capacité).
 pub const INCLUSION: &str = "/web/inclusion";
+/// Examens (socle 38, EX-W1) : tableau des sessions (`examens.session_gerer` ou `examens.parametrer`) ; calendrier
+/// national et règles s'atteignent depuis le tableau. Chemins disjoints : `lien_actif` compare par préfixe.
+pub const EXAMENS: &str = "/web/examens";
+pub const EXAMENS_CALENDRIER: &str = "/web/examens/calendrier";
+pub const EXAMENS_REGLAGES: &str = "/web/examens/reglages";
+/// Convocations aux examens (élève, responsables) et surveillances du personnel : `/web/examens/mes-…`.
+pub const EXAMENS_MES_CONVOCATIONS: &str = "/web/examens/mes-convocations";
+pub const EXAMENS_MES_SURVEILLANCES: &str = "/web/examens/mes-surveillances";
 pub const APPEL: &str = "/web/appel";
 pub const CLASSES: &str = "/web/classes";
 /// Socle 51 : suivi des apprentis et dérogations de travaux réglementés (droits `apprentissage.livret` ou `apprentissage.derogations`).
@@ -192,6 +200,9 @@ pub const ECRITURES_COMPTABLES: &str = "/web/comptabilite/ecritures";
 /// Socle 48 (CG-W1, CG-W2) : fournisseurs et achats (droits `fournisseurs.gerer`, `achats.*`).
 pub const FOURNISSEURS: &str = "/web/comptabilite/fournisseurs";
 pub const ACHATS: &str = "/web/comptabilite/achats";
+/// Socle 48 (CG-W3, CG-W4) : factures et paiements fournisseurs.
+pub const FACTURES_FOURNISSEURS: &str = "/web/comptabilite/factures";
+pub const PAIEMENTS_FOURNISSEURS: &str = "/web/comptabilite/paiements";
 pub const MES_FACTURES: &str = "/web/mes-factures";
 /// Socle 37 : orientation (droit `orientation.gerer`).
 pub const ORIENTATION: &str = "/web/orientation";
@@ -631,6 +642,23 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.a("personnels.rcd.gerer") || moteur.a("personnels.rcd.remontee") {
         v.push(entree("Plan de remplacement", RCD, NomIcone::Ecole));
     }
+    if moteur.a("examens.session_gerer") || moteur.a("examens.parametrer") {
+        v.push(entree("Examens", EXAMENS, NomIcone::Ecole));
+    }
+    if droits.personnel {
+        v.push(entree(
+            "Mes surveillances d'examen",
+            EXAMENS_MES_SURVEILLANCES,
+            NomIcone::Horloge,
+        ));
+    }
+    if droits.portail_famille || droits.mes_absences {
+        v.push(entree(
+            "Convocations aux examens",
+            EXAMENS_MES_CONVOCATIONS,
+            NomIcone::Ecole,
+        ));
+    }
     if moteur.a("personnels.absences.parametrer") {
         v.push(entree(
             "Réglages des absences",
@@ -759,6 +787,25 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     {
         v.push(entree("Achats", ACHATS, NomIcone::Salle));
     }
+    if moteur.a_etablissement("factures_fournisseurs.deposer")
+        || moteur.a_etablissement("factures_fournisseurs.gerer")
+        || moteur.a_etablissement("factures_fournisseurs.valider")
+    {
+        v.push(entree(
+            "Factures fournisseurs",
+            FACTURES_FOURNISSEURS,
+            NomIcone::Salle,
+        ));
+    }
+    if moteur.a_etablissement("paiements_fournisseurs.preparer")
+        || moteur.a_etablissement("paiements_fournisseurs.valider")
+    {
+        v.push(entree(
+            "Paiements fournisseurs",
+            PAIEMENTS_FOURNISSEURS,
+            NomIcone::Salle,
+        ));
+    }
     // Socle 24 : guichet (payeur présent) et payeurs d'un élève ; le serveur reste juge.
     if moteur.a_etablissement("facturation.guichet") || moteur.peut_lire_facturation() {
         v.push(entree(
@@ -858,6 +905,7 @@ mod tests {
                 MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
+                EXAMENS_MES_SURVEILLANCES,
                 RENDEZ_VOUS,
                 MESSAGES
             ]
@@ -891,6 +939,7 @@ mod tests {
                 MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
+                EXAMENS_MES_SURVEILLANCES,
                 MESSAGES,
                 INSCRIPTIONS
             ]
@@ -919,7 +968,8 @@ mod tests {
                 MES_VARIABLES_PAIE,
                 MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
-                MES_REMPLACEMENTS
+                MES_REMPLACEMENTS,
+                EXAMENS_MES_SURVEILLANCES
             ],
             "ni vie scolaire, ni absences, pas de messagerie"
         );
@@ -942,6 +992,7 @@ mod tests {
                 ABSENCES,
                 PROCEDURE_FAMILLE,
                 MES_DOCUMENTS,
+                EXAMENS_MES_CONVOCATIONS,
                 RENDEZ_VOUS,
                 FORMULAIRES,
                 FORMULAIRES_A_REPONDRE,
@@ -985,6 +1036,7 @@ mod tests {
                 MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
+                EXAMENS_MES_SURVEILLANCES,
                 MESSAGES
             ]
         );
@@ -1010,6 +1062,7 @@ mod tests {
                 ABSENCES,
                 PROCEDURE_FAMILLE,
                 MES_DOCUMENTS,
+                EXAMENS_MES_CONVOCATIONS,
                 FORMULAIRES,
                 FORMULAIRES_A_REPONDRE,
                 INFORMATIONS,
@@ -1221,6 +1274,23 @@ mod tests {
     }
 
     #[test]
+    fn examens_suivent_les_droits_du_moteur() {
+        for role in ["prof", "cpe", "administratif", "accueil", "direction"] {
+            let v = adresses(droits_du_role(role), &DroitsMoteur::default());
+            assert!(!v.contains(&EXAMENS.to_string()), "{role}");
+        }
+        for action in ["examens.session_gerer", "examens.parametrer"] {
+            let v = adresses(
+                droits_du_role("administratif"),
+                &DroitsMoteur::new(vec![droit(action, "etablissement")]),
+            );
+            assert!(v.contains(&EXAMENS.to_string()), "{action}");
+        }
+        // Chemins disjoints : « lien_actif » compare par préfixe, les sous-écrans n'ont pas d'entrée de menu.
+        assert!(ent_web_ui::lien_actif(EXAMENS, EXAMENS_CALENDRIER));
+    }
+
+    #[test]
     fn heures_rcd_et_reglages_suivent_les_droits_du_moteur() {
         // Aucune entrée sans droit du moteur (les rôles de base n'en voient aucune).
         for role in [
@@ -1317,6 +1387,7 @@ mod tests {
                 ABSENCES,
                 PROCEDURE_FAMILLE,
                 MES_DOCUMENTS,
+                EXAMENS_MES_CONVOCATIONS,
                 RENDEZ_VOUS,
                 FORMULAIRES,
                 FORMULAIRES_A_REPONDRE,
@@ -1476,6 +1547,29 @@ mod tests {
         assert!(v.contains(&ACHATS.to_string()));
         let v = adresses(droits_du_role("parent"), &DroitsMoteur::default());
         assert!(!v.contains(&ACHATS.to_string()));
+    }
+
+    /// Socle 48 (CG-W3, CG-W4) : factures et paiements fournisseurs selon les droits du moteur.
+    #[test]
+    fn factures_et_paiements_fournisseurs_selon_le_moteur_de_droits() {
+        let sans = adresses(droits_du_role("administratif"), &DroitsMoteur::default());
+        assert!(!sans.contains(&FACTURES_FOURNISSEURS.to_string()));
+        assert!(!sans.contains(&PAIEMENTS_FOURNISSEURS.to_string()));
+        let d = DroitsMoteur::new(vec![droit(
+            "factures_fournisseurs.deposer",
+            "etablissement",
+        )]);
+        let v = adresses(droits_du_role("administratif"), &d);
+        assert!(v.contains(&FACTURES_FOURNISSEURS.to_string()));
+        assert!(!v.contains(&PAIEMENTS_FOURNISSEURS.to_string()));
+        let p = DroitsMoteur::new(vec![droit(
+            "paiements_fournisseurs.valider",
+            "etablissement",
+        )]);
+        let v = adresses(droits_du_role("administratif"), &p);
+        assert!(v.contains(&PAIEMENTS_FOURNISSEURS.to_string()));
+        let v = adresses(droits_du_role("parent"), &DroitsMoteur::default());
+        assert!(!v.contains(&PAIEMENTS_FOURNISSEURS.to_string()));
     }
 
     /// Socle 29 (P4) : « Mes files » pour qui a un droit de file ET le droit de prendre ; la supervision
