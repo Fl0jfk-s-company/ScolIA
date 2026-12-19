@@ -37,6 +37,7 @@ private struct CarteAutorisation: View {
     let recharger: () -> Void
     @State private var geste: Geste?
     @State private var envoi = false
+    @State private var opposee = false
     @State private var message: String?
     @State private var erreur: String?
     @State private var detail: [String]?
@@ -54,7 +55,7 @@ private struct CarteAutorisation: View {
             }
             if let x = erreur { MessageErreur(texte: x) }
             if let m = message { Text(m) }
-            if SortiesAutorisation.aSigner(e) {
+            if SortiesAutorisation.aSigner(e) && !opposee {
                 Button("J'accepte") { geste = .accepter }.buttonStyle(.borderedProminent).disabled(envoi)
                 Button("Je refuse") { geste = .refuser }.disabled(envoi)
                 Button("Je ne suis pas d'accord avec l'autre responsable", role: .destructive) { geste = .opposer }.disabled(envoi)
@@ -111,6 +112,7 @@ private struct CarteAutorisation: View {
                     try await modele.client!.opposerEngagementSortie(e, cle: k)
                 }
                 message = SortiesAutorisation.oppose
+                opposee = true
             case .accepter, .refuser:
                 let decision = g == .accepter ? SortiesAutorisation.accepter : SortiesAutorisation.refuser
                 _ = try await modele.cles.executer(SortiesAutorisation.intention(decision, e)) { (k: String) async throws -> EtatEngagement in
@@ -124,7 +126,7 @@ private struct CarteAutorisation: View {
         } catch ErreurApi.appliTropAncienne(let m) {
             modele.miseAJourRequise = m
         } catch {
-            erreur = error.localizedDescription
+            erreur = g == .opposer ? SortiesAutorisation.echecOpposition : error.localizedDescription
         }
     }
 }

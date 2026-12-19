@@ -25,7 +25,6 @@ import androidx.compose.ui.unit.dp
 import fr.scolia.mobile.app.AppModele
 import fr.scolia.mobile.app.ui.Chargeur
 import fr.scolia.mobile.app.ui.DIALOGUE_SECURISE
-import fr.scolia.mobile.app.ui.Ligne
 import fr.scolia.mobile.app.ui.MessageErreur
 import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.app.ui.Titre
@@ -70,6 +69,7 @@ private fun CarteAutorisation(modele: AppModele, e: EngagementSortie, recharger:
     val cle = "${e.sortieId}-${e.participantId}"
     var geste by remember(cle) { mutableStateOf<Geste?>(null) }
     var envoi by remember(cle) { mutableStateOf(false) }
+    var opposee by remember(cle) { mutableStateOf(false) }
     var message by remember(cle) { mutableStateOf<String?>(null) }
     var erreur by remember(cle) { mutableStateOf<String?>(null) }
     var detail by remember(cle) { mutableStateOf<List<String>?>(null) }
@@ -98,13 +98,13 @@ private fun CarteAutorisation(modele: AppModele, e: EngagementSortie, recharger:
         },
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("autorisation-detail-$cle"),
     ) { Text("Voir le détail de la sortie") }
-    detail?.forEach { Ligne("", it) }
+    detail?.forEach { Text(it) }
     if (detailErreur && detail == null) Text(SortiesAutorisation.DETAIL_INDISPONIBLE)
 
     MessageErreur(erreur)
     message?.let { Text(it, Modifier.testTag("autorisation-message-$cle")) }
 
-    if (SortiesAutorisation.aSigner(e)) {
+    if (SortiesAutorisation.aSigner(e) && !opposee) {
         Button(
             enabled = !envoi, onClick = { geste = Geste.ACCEPTER },
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("autorisation-accepter-$cle"),
@@ -142,6 +142,7 @@ private fun CarteAutorisation(modele: AppModele, e: EngagementSortie, recharger:
                                 Geste.OPPOSER -> {
                                     modele.cles.executer(SortiesAutorisation.intention("opposer", e)) { k -> modele.client!!.opposerEngagementSortie(e, k) }
                                     message = SortiesAutorisation.OPPOSE
+                                    opposee = true
                                 }
                                 else -> {
                                     val decision = if (g == Geste.ACCEPTER) SortiesAutorisation.ACCEPTER else SortiesAutorisation.REFUSER
@@ -157,7 +158,7 @@ private fun CarteAutorisation(modele: AppModele, e: EngagementSortie, recharger:
                         } catch (x: kotlinx.coroutines.CancellationException) {
                             throw x
                         } catch (x: Exception) {
-                            erreur = x.message ?: "L'opération n'a pas abouti."
+                            erreur = if (g == Geste.OPPOSER) SortiesAutorisation.ECHEC_OPPOSITION else x.message ?: "L'opération n'a pas abouti."
                         } finally {
                             envoi = false
                             geste = null

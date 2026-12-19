@@ -1,7 +1,7 @@
 import Foundation
 
 // « Internat : vœux de cohabitation » (socle 41, palier I8, côté famille), miroir d'`InternatVoeux.kt` : la famille d'un interne
-// (ou l'élève majeur) choisit jusqu'à trois camarades de classe avec qui partager une chambre. C'est un souhait : l'internat
+// choisit jusqu'à trois camarades de classe avec qui partager une chambre. C'est un souhait : l'internat
 // décide de la répartition.
 // Routes : `GET /internat/rentree/voeux/famille/annees` (identifiant de l'année de répartition),
 // `GET /internat/rentree/voeux/famille?annee_id=&eleve_id=` et `PUT /internat/rentree/voeux/famille`.

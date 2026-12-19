@@ -4,7 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 
-// « Internat : vœux de cohabitation » (socle 41, palier I8, côté famille) : la famille d'un interne (ou l'élève majeur) choisit
+// « Internat : vœux de cohabitation » (socle 41, palier I8, côté famille) : la famille d'un interne choisit
 // jusqu'à trois camarades de classe avec qui partager une chambre. C'est un souhait : l'internat décide de la répartition.
 // Sources : `ent-types/src/internat_rentree.rs` (`VoeuxAnneeFamilleDto`, `VoeuxFamilleDto`, `CamaradeVoeuDto`, `VoeuxSaisieDto`) ;
 // routes `GET /internat/rentree/voeux/famille/annees` (l'identifiant de l'année de répartition, que l'API famille ne portait

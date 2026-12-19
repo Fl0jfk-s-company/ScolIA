@@ -57,6 +57,8 @@ object SortiesAutorisation {
     const val NOTE_OPPOSITION =
         "Si l'autre responsable a déjà accepté, votre opposition bloque l'inscription de votre enfant jusqu'à la décision de la " +
             "direction. L'autre responsable n'est pas prévenu de votre position."
+    /** Message unique en cas de refus de l'opposition : le texte du serveur laisserait deviner la position de l'autre responsable. */
+    const val ECHEC_OPPOSITION = "Votre opposition n'a pas pu être enregistrée. Si vous refusez la sortie, utilisez « Je refuse »."
     const val MENTION_WEB = "L'ajout au calendrier et les paiements se font sur le web."
     const val DETAIL_INDISPONIBLE = "Le détail de la sortie n'est pas disponible pour le moment."
 

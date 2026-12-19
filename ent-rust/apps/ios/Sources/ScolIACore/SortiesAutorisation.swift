@@ -73,6 +73,8 @@ public enum SortiesAutorisation {
     public static let refuse = "Votre refus est enregistré."
     public static let oppose = "Votre opposition est transmise à la direction."
     public static let noteOpposition = "Si l'autre responsable a déjà accepté, votre opposition bloque l'inscription de votre enfant jusqu'à la décision de la direction. L'autre responsable n'est pas prévenu de votre position."
+    /// Message unique en cas de refus de l'opposition : le texte du serveur laisserait deviner la position de l'autre responsable.
+    public static let echecOpposition = "Votre opposition n'a pas pu être enregistrée. Si vous refusez la sortie, utilisez « Je refuse »."
     public static let mentionWeb = "L'ajout au calendrier et les paiements se font sur le web."
     public static let detailIndisponible = "Le détail de la sortie n'est pas disponible pour le moment."
 
