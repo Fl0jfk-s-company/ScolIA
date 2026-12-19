@@ -359,9 +359,8 @@ impl PgAuthRepo {
             let mut prets: Vec<Option<Result<(String, &'static str, String), AuthError>>> =
                 (0..lot.len()).map(|_| None).collect();
             while let Some(r) = taches.join_next().await {
-                match r {
-                    Ok((i, p)) => prets[i] = Some(p),
-                    Err(_) => {}
+                if let Ok((i, p)) = r {
+                    prets[i] = Some(p);
                 }
             }
             for (i, p) in prets.into_iter().enumerate() {
