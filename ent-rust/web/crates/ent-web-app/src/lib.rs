@@ -167,6 +167,15 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("personnel/parametrage-absences") view=modules::absences_personnels::PageParametrageAbsences/>
                     <Route path=path!("accompagnement") view=modules::accompagnement::PageAccompagnement/>
                     <Route path=path!("accompagnement/eleves/:id") view=modules::accompagnement::PageAccompagnementEleve/>
+                    // Socle 38, EX-W1 : examens (tableau, session, calendrier national, règles et référentiels).
+                    <Route path=path!("examens") view=modules::examens::PageExamens/>
+                    <Route path=path!("examens/calendrier") view=modules::examens::PageCalendrierExamens/>
+                    <Route path=path!("examens/reglages") view=modules::examens::PageReglagesExamens/>
+                    <Route path=path!("examens/sessions/:id") view=modules::examens::PageSessionExamen/>
+                    <Route path=path!("examens/epreuves/:id") view=modules::examens::PageEpreuveExamen/>
+                    <Route path=path!("examens/epreuves/:id/suivi") view=modules::examens_speciales::PageSuiviEpreuve/>
+                    <Route path=path!("examens/mes-convocations") view=modules::examens::PageMesConvocationsExamens/>
+                    <Route path=path!("examens/mes-surveillances") view=modules::examens::PageMesSurveillances/>
                     <Route path=path!("inclusion") view=modules::inclusion::PageInclusion/>
                     <Route path=path!("inclusion/modeles-traduits") view=modules::inclusion::PageModelesTraduits/>
                     <Route path=path!("inclusion/mes-eleves") view=modules::inclusion::PageElevesAmenages/>
