@@ -1283,15 +1283,16 @@ jobs:
       - name: Simulateur iPhone disponible
         id: simulateur
         run: |
-          # Premier iPhone listé par le simulateur de l'image (le nom varie avec la version d'Xcode).
-          xcrun simctl list devices available | grep -m1 -E "iPhone" || { echo "::error::aucun simulateur iPhone"; exit 1; }
-          nom=$(xcrun simctl list devices available | grep -m1 -E "^\s+iPhone" | sed -E 's/^\s+(.*) \([0-9A-F-]{36}\).*/\1/')
-          echo "nom=$nom" >> "$GITHUB_OUTPUT"
+          # Identifiant (UDID) du premier iPhone de l'iOS le plus récent de l'image : les noms varient avec Xcode.
+          udid=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k in sorted((k for k in d if 'iOS' in k), reverse=True) for x in d[k] if x['name'].startswith('iPhone')))") \
+            || { echo "::error::aucun simulateur iPhone"; exit 1; }
+          echo "Simulateur : $udid"
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
       - name: Captures des écrans (xcodebuild test, ScolIAUITests)
         run: |
           set -o pipefail
           mkdir -p "$SCOLIA_CAPTURES_SORTIE"
-          xcodebuild test -scheme ScolIA-Package -destination "platform=iOS Simulator,name=${{ steps.simulateur.outputs.nom }}" \
+          xcodebuild test -scheme ScolIA-Package -destination "platform=iOS Simulator,id=${{ steps.simulateur.outputs.udid }}" \
             -only-testing:ScolIAUITests -resultBundlePath "$RUNNER_TEMP/captures.xcresult" 2>&1 | tail -n 80
       - name: Compte des captures
         if: always()
