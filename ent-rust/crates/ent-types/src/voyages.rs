@@ -668,35 +668,6 @@ pub struct RepercussionDto {
     pub traitee_le: Option<DateTime<Utc>>,
 }
 
-/// `GET /voyages/{id}/inscription` : état de l'inscription des familles.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct InscriptionDto {
-    /// `date` ou `pedagogique`.
-    pub critere: String,
-    pub critere_libelle: Option<String>,
-    pub ferme: bool,
-    pub attribuee: bool,
-    pub attribuee_mode: Option<String>,
-    pub places: i32,
-    pub occupees: i64,
-    pub candidats: i64,
-    pub en_liste_attente: i64,
-}
-
-/// `POST /voyages/{id}/inscription` : ouverture.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OuvertureInscriptionSaisieDto {
-    pub critere: String,
-    pub critere_libelle: Option<String>,
-}
-
-/// `POST /voyages/{id}/inscription/attribution`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ResultatAttributionDto {
-    pub retenus: i64,
-    pub en_liste_attente: i64,
-}
-
 /// Projet de la programmation annuelle (V10a) : aucune donnée d'élève.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProgrammationDto {
@@ -758,19 +729,6 @@ pub struct IndicateursDto {
     pub programmation_proposee: i64,
     pub programmation_validee: i64,
     pub programmation_budget_valide_centimes: i64,
-}
-
-/// `GET /voyages-inscriptions-ouvertes` : sorties dont les inscriptions sont ouvertes aux familles.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct InscriptionOuverteDto {
-    pub sortie_id: Uuid,
-    pub titre: String,
-    pub debut: DateTime<Utc>,
-    pub fin: DateTime<Utc>,
-    pub destination_libelle: Option<String>,
-    pub critere: String,
-    pub critere_libelle: Option<String>,
-    pub ferme: bool,
 }
 
 /// Une délibération du conseil d'administration (V8a) : aucune donnée d'élève.

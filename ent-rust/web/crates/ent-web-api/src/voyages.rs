@@ -5,9 +5,8 @@ use ent_types::voyages::{
     AlerteRemiseDto, AppelDepartSaisieDto, AppelEtapeResultatDto, AppelEtapeSaisieDto,
     AppelEtapeVueDto, BilanDecisionSaisieDto, BilanDto, BilanPedagogiqueSaisieDto, BudgetDto,
     CandidatsClasseDto, CirculaireDto, DocumentDto, EncadrantDto, EtapeDto, EtapeSaisieDto,
-    InscriptionDto, JournalDto, LigneBudgetSaisieDto, OuvertureInscriptionSaisieDto,
-    ParamsBudgetDto, ParamsCommandeDto, ParticipantDto, RappelDto, RemiseSaisieDto,
-    RepercussionDto, ResultatAjoutDto, ResultatAttributionDto, ResultatDepartDto,
+    JournalDto, LigneBudgetSaisieDto, ParamsBudgetDto, ParamsCommandeDto, ParticipantDto, RappelDto, RemiseSaisieDto,
+    RepercussionDto, ResultatAjoutDto, ResultatDepartDto,
     ResultatRetourDto, SortieDetailDto, SortieDto, SortieModifDto, SortieResumeDto,
     SortieSaisieDto, TableauDirectionDto, TerrainSaisieDto, TerrainVueDto,
     VoyageFamilleDto,
@@ -15,7 +14,7 @@ use ent_types::voyages::{
 use ent_types::voyages::{
     ArianeDto, ArianeSaisieDto, ConservationEcheanceDto, ConservationPurgeDto,
     ConservationPurgeResultatDto, ConservationRegleDto, DeliberationDto, DeliberationSaisieDto,
-    IndicateursDto, InscriptionOuverteDto, ProgrammationDecisionDto, ProgrammationDto,
+    IndicateursDto, ProgrammationDecisionDto, ProgrammationDto,
     ProgrammationListeDto, ProgrammationSaisieDto,
 };
 use serde_json::json;
@@ -575,59 +574,6 @@ impl ApiClient {
 }
 
 impl ApiClient {
-    /// `GET /voyages/{id}/inscription`.
-    pub async fn voyage_inscription(&self, id: Uuid) -> Result<InscriptionDto, ApiError> {
-        self.appel(Methode::Get, &format!("/voyages/{id}/inscription"), None)
-            .await
-    }
-
-    /// `POST /voyages/{id}/inscription` : ouvre l'inscription des familles.
-    pub async fn voyage_inscription_ouvrir(
-        &self,
-        id: Uuid,
-        s: &OuvertureInscriptionSaisieDto,
-    ) -> Result<InscriptionDto, ApiError> {
-        self.appel(
-            Methode::Post,
-            &format!("/voyages/{id}/inscription"),
-            Some(corps(s)?),
-        )
-        .await
-    }
-
-    /// `POST /voyages/{id}/inscription/fermeture`.
-    pub async fn voyage_inscription_fermer(&self, id: Uuid) -> Result<InscriptionDto, ApiError> {
-        self.appel(
-            Methode::Post,
-            &format!("/voyages/{id}/inscription/fermeture"),
-            Some(json!({})),
-        )
-        .await
-    }
-
-    /// `POST /voyages/{id}/inscription/attribution` : `date` ou `pedagogique`.
-    pub async fn voyage_inscription_attribuer(
-        &self,
-        id: Uuid,
-        mode: &str,
-    ) -> Result<ResultatAttributionDto, ApiError> {
-        self.appel(
-            Methode::Post,
-            &format!("/voyages/{id}/inscription/attribution"),
-            Some(json!({ "mode": mode })),
-        )
-        .await
-    }
-
-    /// `POST /voyages/{id}/inscription/promotion` : promeut le premier de la liste d'attente.
-    pub async fn voyage_inscription_promouvoir(&self, id: Uuid) -> Result<Option<Uuid>, ApiError> {
-        self.appel(
-            Methode::Post,
-            &format!("/voyages/{id}/inscription/promotion"),
-            Some(json!({})),
-        )
-        .await
-    }
 }
 
 impl ApiClient {
@@ -680,33 +626,6 @@ impl ApiClient {
 }
 
 impl ApiClient {
-    /// `GET /voyages-inscriptions-ouvertes` : sorties ouvertes aux candidatures de la famille.
-    pub async fn voyages_inscriptions_ouvertes(
-        &self,
-    ) -> Result<Vec<InscriptionOuverteDto>, ApiError> {
-        self.appel(Methode::Get, "/voyages-inscriptions-ouvertes", None)
-            .await
-    }
-
-    /// `POST /voyages/{id}/inscription/candidature` : candidater pour un enfant.
-    pub async fn voyage_candidater(&self, id: Uuid, eleve: Uuid) -> Result<(), ApiError> {
-        self.appel(
-            Methode::Post,
-            &format!("/voyages/{id}/inscription/candidature"),
-            Some(json!({ "eleve_id": eleve })),
-        )
-        .await
-    }
-
-    /// `POST /voyages/{id}/inscription/candidature/{eleve}/retrait`.
-    pub async fn voyage_candidature_retirer(&self, id: Uuid, eleve: Uuid) -> Result<(), ApiError> {
-        self.appel(
-            Methode::Post,
-            &format!("/voyages/{id}/inscription/candidature/{eleve}/retrait"),
-            Some(json!({})),
-        )
-        .await
-    }
 }
 
 impl ApiClient {

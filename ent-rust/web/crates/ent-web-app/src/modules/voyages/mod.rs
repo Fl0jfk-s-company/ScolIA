@@ -8,18 +8,15 @@
 
 mod bilan_sortie;
 mod budget;
-mod candidature;
 mod conservation;
 mod controle;
 mod edition;
-mod inscription;
 mod jour_j;
 pub mod modele;
 mod modele_bilan;
 mod modele_conservation;
 mod modele_controle;
 mod modele_edition;
-mod modele_inscription;
 mod modele_jour_j;
 mod modele_programmation;
 mod modele_programme;
@@ -226,7 +223,6 @@ fn CarteSortie(s: SortieResumeDto) -> impl IntoView {
 fn VueFamille() -> impl IntoView {
     let l = LocalResource::new(|| async { session::client().voyages_famille().await });
     view! {
-        <candidature::InscriptionsOuvertes/>
         {move || match l.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement des sorties…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) => view! { <AccesRefuse message="Cet écran est réservé aux familles et au personnel."/> }.into_any(),
@@ -484,7 +480,6 @@ fn Fiche(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
         <Encadrants d=d.clone() ecriture=ecriture/>
         <Participants d=d.clone() ecriture=ecriture/>
         <repercussions::Repercussions d=d.clone() ecriture=ecriture/>
-        <inscription::Inscription d=d.clone() ecriture=ecriture/>
         <controle::Controle d=d.clone() ecriture=ecriture/>
         <jour_j::JourJ d=d.clone() ecriture=ecriture/>
         <terrain::Terrain d=d.clone() ecriture=ecriture/>
