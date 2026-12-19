@@ -17,6 +17,7 @@ enum RegistreEcrans {
             ecranMesAbsences,
             ecranAchats,
             ecranAnnuaire,
+            ecranAssistantIa,
             ecranCdi,
             ecranMonService,
             ecranAnnonces,
