@@ -189,6 +189,45 @@ pub fn lien_telechargement(contenu: &str, type_mime: &str) -> String {
     out
 }
 
+/// Années scolaires proposées pour l'attestation d'un foyer : celles de ses pièces émises, la plus récente d'abord.
+pub fn annees_proposees(factures: &[FactureResumeDto]) -> Vec<String> {
+    let mut annees: Vec<String> = factures
+        .iter()
+        .filter(|f| f.statut != "brouillon")
+        .filter_map(|f| f.annee_scolaire.clone())
+        .filter(|a| annee_valide(a))
+        .collect();
+    annees.sort();
+    annees.dedup();
+    annees.reverse();
+    annees
+}
+
+/// Période d'une année scolaire « AAAA-AAAA » : du 1er septembre au 31 août.
+pub fn periode_annee(annee: &str) -> Option<(chrono::NaiveDate, chrono::NaiveDate)> {
+    if !annee_valide(annee) {
+        return None;
+    }
+    let (a, b) = annee.trim().split_once('-')?;
+    let (a, b) = (a.parse::<i32>().ok()?, b.parse::<i32>().ok()?);
+    Some((
+        chrono::NaiveDate::from_ymd_opt(a, 9, 1)?,
+        chrono::NaiveDate::from_ymd_opt(b, 8, 31)?,
+    ))
+}
+
+/// Moyen de paiement tel que le payeur le lit sur un reçu.
+pub fn libelle_moyen(moyen: &str) -> &'static str {
+    match moyen {
+        "especes" => "Espèces",
+        "cheque" => "Chèque",
+        "virement" => "Virement",
+        "cb" => "Carte bancaire",
+        "prelevement" => "Prélèvement",
+        _ => "Autre moyen",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,5 +312,38 @@ mod tests {
         assert_eq!(libelle_suite("manuel"), "Retour au paiement manuel");
         assert_eq!(libelle_relance("proposee"), "À confirmer");
         assert_eq!(libelle_echeance("en_retard"), "En retard");
+    }
+
+    #[test]
+    fn annees_proposees_recentes_d_abord_sans_brouillon_ni_doublon() {
+        let mut a = facture("emise", 1);
+        a.annee_scolaire = Some("2025-2026".into());
+        let mut b = facture("soldee", 2);
+        b.annee_scolaire = Some("2026-2027".into());
+        let mut c = facture("emise", 3);
+        c.annee_scolaire = Some("2025-2026".into());
+        let mut d = facture("brouillon", 4);
+        d.annee_scolaire = Some("2027-2028".into());
+        let mut e = facture("emise", 5);
+        e.annee_scolaire = Some("n'importe quoi".into());
+        assert_eq!(
+            annees_proposees(&[a, b, c, d, e, facture("emise", 6)]),
+            vec!["2026-2027".to_string(), "2025-2026".to_string()]
+        );
+    }
+
+    #[test]
+    fn periode_d_une_annee_scolaire_du_1er_septembre_au_31_aout() {
+        let (du, au) = periode_annee("2025-2026").unwrap();
+        assert_eq!(du.to_string(), "2025-09-01");
+        assert_eq!(au.to_string(), "2026-08-31");
+        assert!(periode_annee("2025-2027").is_none());
+        assert!(periode_annee("").is_none());
+    }
+
+    #[test]
+    fn moyens_lisibles() {
+        assert_eq!(libelle_moyen("cheque"), "Chèque");
+        assert_eq!(libelle_moyen("inconnu"), "Autre moyen");
     }
 }

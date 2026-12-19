@@ -9,10 +9,11 @@ public struct FactureFamille: Decodable, Equatable, Sendable, Identifiable {
     public let typePiece: String?
     public let statut: String?
     public let libelle: String?
+    public let anneeScolaire: String?
     public let totalCentimes: Int64?
     public let resteCentimes: Int64?
-    public init(id: String, numero: String? = nil, typePiece: String? = "facture", statut: String? = "emise", libelle: String? = nil, totalCentimes: Int64? = 0, resteCentimes: Int64? = 0) {
-        self.id = id; self.numero = numero; self.typePiece = typePiece; self.statut = statut; self.libelle = libelle
+    public init(id: String, numero: String? = nil, typePiece: String? = "facture", statut: String? = "emise", libelle: String? = nil, anneeScolaire: String? = nil, totalCentimes: Int64? = 0, resteCentimes: Int64? = 0) {
+        self.anneeScolaire = anneeScolaire; self.id = id; self.numero = numero; self.typePiece = typePiece; self.statut = statut; self.libelle = libelle
         self.totalCentimes = totalCentimes; self.resteCentimes = resteCentimes
     }
 }
@@ -37,15 +38,32 @@ public struct MandatFamille: Decodable, Equatable, Sendable {
     public let titulaire: String?
 }
 
+/// Un encaissement du foyer (socle 25, P10) : montants seulement, jamais d'IBAN.
+public struct PaiementFamille: Decodable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let date: String?
+    public let factureNumero: String?
+    public let libelle: String?
+    public let moyen: String?
+    public let montantCentimes: Int64?
+}
+
+public struct PaiementsFamille: Decodable, Equatable, Sendable {
+    public let foyerId: String?
+    public let totalCentimes: Int64?
+    public let paiements: [PaiementFamille]?
+}
+
 public struct CompteFamille: Decodable, Equatable, Sendable {
+    public let foyerId: String?
     public let foyer: String?
     public let soldeCentimes: Int64?
     public let creditCentimes: Int64?
     public let factures: [FactureFamille]?
     public let echeances: [EcheanceFamille]?
     public let mandats: [MandatFamille]?
-    public init(foyer: String? = nil, soldeCentimes: Int64? = 0, creditCentimes: Int64? = 0, factures: [FactureFamille]? = [], echeances: [EcheanceFamille]? = [], mandats: [MandatFamille]? = []) {
-        self.foyer = foyer; self.soldeCentimes = soldeCentimes; self.creditCentimes = creditCentimes
+    public init(foyerId: String? = nil, foyer: String? = nil, soldeCentimes: Int64? = 0, creditCentimes: Int64? = 0, factures: [FactureFamille]? = [], echeances: [EcheanceFamille]? = [], mandats: [MandatFamille]? = []) {
+        self.foyerId = foyerId; self.foyer = foyer; self.soldeCentimes = soldeCentimes; self.creditCentimes = creditCentimes
         self.factures = factures; self.echeances = echeances; self.mandats = mandats
     }
 }
@@ -122,6 +140,37 @@ public enum FacturesFamille {
         Array((c.echeances ?? []).filter { $0.echeance.etat != "payee" }.sorted { ($0.echeance.dateEcheance ?? "") < ($1.echeance.dateEcheance ?? "") }.prefix(5))
     }
 
+    /// Années scolaires « AAAA-AAAA » des pièces émises du compte, la plus récente d'abord, sans doublon.
+    public static func anneesProposees(_ c: CompteFamille) -> [String] {
+        let valides = (c.factures ?? []).filter { $0.statut != "brouillon" }.compactMap { $0.anneeScolaire }.filter { periode($0) != nil }
+        return Array(Set(valides)).sorted(by: >)
+    }
+
+    /// Période d'une année scolaire : du 1er septembre au 31 août (`nil` si l'année est mal formée).
+    public static func periode(_ annee: String) -> (du: String, au: String)? {
+        let p = annee.split(separator: "-")
+        guard p.count == 2, p[0].count == 4, p[1].count == 4, let a = Int(p[0]), let b = Int(p[1]), b == a + 1 else { return nil }
+        return ("\(a)-09-01", "\(b)-08-31")
+    }
+
+    /// `GET /finances/famille/paiements?foyer_id=…&du=…&au=…` (le serveur refuse tout autre foyer que les siens).
+    public static func cheminPaiements(foyerId: String, du: String, au: String) -> String {
+        "/finances/famille/paiements?foyer_id=\(foyerId)&du=\(du)&au=\(au)"
+    }
+
+    public static func libelleMoyen(_ m: String?) -> String {
+        switch m {
+        case "especes": return "Espèces"
+        case "cheque": return "Chèque"
+        case "virement": return "Virement"
+        case "cb": return "Carte bancaire"
+        case "prelevement": return "Prélèvement"
+        default: return "Autre moyen"
+        }
+    }
+
+    public static func detailPaiement(_ p: PaiementFamille) -> String { "\(libelleMoyen(p.moyen)) · \(p.libelle ?? "")" }
+
     public static func solde(_ c: CompteFamille) -> String {
         if (c.soldeCentimes ?? 0) > 0 { return "Reste à payer : \(euros(c.soldeCentimes ?? 0))" }
         if (c.creditCentimes ?? 0) > 0 { return "Crédit en votre faveur : \(euros(c.creditCentimes ?? 0))" }
@@ -132,6 +181,12 @@ public enum FacturesFamille {
 public extension ApiClient {
     /// `GET /finances/famille` : mes foyers payeurs, leurs factures, échéances et mandats.
     func financesFamille() async throws -> EspaceFinancesFamille { try await get(FacturesFamille.chemin) }
+
+    /// Paiements reçus d'un foyer sur une année scolaire (reçus, socle 25 P10).
+    func paiementsFamille(foyerId: String, annee: String) async throws -> PaiementsFamille {
+        guard let p = FacturesFamille.periode(annee) else { throw URLError(.badURL) }
+        return try await get(FacturesFamille.cheminPaiements(foyerId: foyerId, du: p.du, au: p.au))
+    }
 }
 
 extension Module {

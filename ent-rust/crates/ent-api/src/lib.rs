@@ -55,6 +55,7 @@ mod paie_rh_temps;
 mod ical;
 mod finances;
 mod finances_comptes;
+mod finances_famille_paiements;
 mod finances_grilles;
 mod inscriptions;
 mod inscriptions_decisions;

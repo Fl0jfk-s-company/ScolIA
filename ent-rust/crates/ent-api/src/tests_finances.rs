@@ -6,7 +6,7 @@ use super::*;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use ent_types::finances::{
-    ArticleDto, EspaceFamilleFinancesDto, EtatPaiementEnLigneDto, ParametresFinancesDto,
+    ArticleDto, EspaceFamilleFinancesDto, EtatPaiementEnLigneDto, PaiementsFamilleDto, ParametresFinancesDto,
     RapportGenerationDto,
 };
 use http_body_util::BodyExt;
@@ -326,6 +326,29 @@ async fn finances_http_droits_isolation_famille() {
         .iter()
         .flat_map(|c| &c.factures)
         .all(|f| f.statut != "brouillon"));
+    // Reçus et attestation (P10) : le payeur lit son foyer, la comptabilité et une période absurde sont refusées.
+    if let Some(c) = fam.comptes.first() {
+        let url = format!(
+            "/finances/famille/paiements?foyer_id={}&du=2020-01-01&au=2099-12-31",
+            c.foyer_id
+        );
+        let (st, _) = appel(&app, "GET", &url, Some(parent), None).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "période de plus de 18 mois");
+        let url = format!(
+            "/finances/famille/paiements?foyer_id={}&du=2020-09-01&au=2021-08-31",
+            c.foyer_id
+        );
+        let (st, corps) = appel(&app, "GET", &url, Some(parent), None).await;
+        assert_eq!(st, StatusCode::OK, "{corps}");
+        let p: PaiementsFamilleDto = serde_json::from_str(&corps).unwrap();
+        assert_eq!(p.foyer_id, c.foyer_id);
+        assert_eq!(
+            p.total_centimes,
+            p.paiements.iter().map(|x| x.montant_centimes).sum::<i64>()
+        );
+        let (st, _) = appel(&app, "GET", &url, Some(compta), None).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "un non-payeur ne lit pas les paiements du foyer");
+    }
     let (st, corps) = appel(
         &app,
         "GET",

@@ -58,4 +58,21 @@ class FacturesFamilleTest {
         assertEquals("Compte à jour", FacturesFamille.solde(CompteFamille()))
         assertEquals("Crédit en votre faveur : 20,00 €", FacturesFamille.solde(CompteFamille(creditCentimes = 2000)))
     }
+
+    @Test
+    fun recus_de_paiement_d_une_annee_scolaire() = runTest {
+        val c = client(FauxServeur(mapOf("GET /finances/famille" to ReponseHttp(200, espace)))).financesFamille().comptes.single()
+        // Le brouillon et les années mal formées n'ouvrent rien ; la plus récente d'abord.
+        assertEquals(listOf("2026-2027"), FacturesFamille.anneesProposees(c))
+        assertEquals("2026-09-01" to "2027-08-31", FacturesFamille.periode("2026-2027"))
+        assertEquals(null, FacturesFamille.periode("2026-2028"))
+        val chemin = FacturesFamille.cheminPaiements("f1", "2026-09-01", "2027-08-31")
+        val corps = """{"foyer_id":"f1","foyer":"Famille Durand","du":"2026-09-01","au":"2027-08-31","total_centimes":30000,
+          "paiements":[{"id":"p1","date":"2026-10-03","facture_numero":"F-2026-0002","libelle":"Scolarité T1","moyen":"cheque","montant_centimes":30000}]}"""
+        val s = FauxServeur(mapOf("GET $chemin" to ReponseHttp(200, corps)))
+        val p = client(s).paiementsFamille("f1", "2026-2027")
+        assertEquals(30000, p.totalCentimes)
+        assertEquals("Chèque · Scolarité T1", FacturesFamille.detailPaiement(p.paiements.single()))
+        assertEquals("Autre moyen", FacturesFamille.libelleMoyen("inconnu"))
+    }
 }

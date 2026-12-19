@@ -13,7 +13,7 @@
 mod famille;
 pub mod modele;
 
-pub use famille::PageFinancesFamille;
+pub use famille::{PageFinancesFamille, PagePaiementsFamille};
 
 use ent_web_api::types_finances::{
     ArticleBody, AvoirBody, ExecutionBody, ExportComptableBody, ExportPrelevementsBody,

@@ -701,6 +701,7 @@ pub mod facturation_service;
 mod facturation_mandats;
 pub mod finances;
 pub mod finances_calcul;
+pub mod finances_famille_paiements;
 pub mod finances_reactions;
 pub mod finances_regime;
 pub mod finances_sepa;

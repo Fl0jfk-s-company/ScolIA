@@ -47,4 +47,31 @@ final class FacturesFamilleTests: XCTestCase {
         XCTAssertEqual(FacturesFamille.solde(CompteFamille()), "Compte à jour")
         XCTAssertEqual(FacturesFamille.solde(CompteFamille(creditCentimes: 2000)), "Crédit en votre faveur : 20,00 €")
     }
+
+    func testRecusDePaiementEtAnneesScolaires() {
+        let c = CompteFamille(foyerId: "f1", factures: [
+            FactureFamille(id: "a", anneeScolaire: "2026-2027"),
+            FactureFamille(id: "b", statut: "brouillon", anneeScolaire: "2027-2028"),
+            FactureFamille(id: "c", anneeScolaire: "2025-2026"),
+            FactureFamille(id: "d", anneeScolaire: "n'importe quoi"),
+        ])
+        XCTAssertEqual(FacturesFamille.anneesProposees(c), ["2026-2027", "2025-2026"])
+        XCTAssertEqual(FacturesFamille.periode("2026-2027")?.du, "2026-09-01")
+        XCTAssertEqual(FacturesFamille.periode("2026-2027")?.au, "2027-08-31")
+        XCTAssertNil(FacturesFamille.periode("2026-2028"))
+        XCTAssertEqual(FacturesFamille.libelleMoyen("cheque"), "Chèque")
+        XCTAssertEqual(FacturesFamille.libelleMoyen(nil), "Autre moyen")
+    }
+
+    func testLecturePaiements() async throws {
+        let chemin = FacturesFamille.cheminPaiements(foyerId: "f1", du: "2026-09-01", au: "2027-08-31")
+        let corps = #"""
+        {"foyer_id":"f1","foyer":"Famille Durand","du":"2026-09-01","au":"2027-08-31","total_centimes":30000,
+         "paiements":[{"id":"p1","date":"2026-10-03","facture_numero":"F-2026-0002","libelle":"Scolarité T1","moyen":"cheque","montant_centimes":30000}]}
+        """#
+        let s = FauxServeur(["GET \(chemin)": (200, corps)])
+        let p = try await client(s).paiementsFamille(foyerId: "f1", annee: "2026-2027")
+        XCTAssertEqual(p.totalCentimes, 30000)
+        XCTAssertEqual(FacturesFamille.detailPaiement(p.paiements![0]), "Chèque · Scolarité T1")
+    }
 }

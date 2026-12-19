@@ -218,4 +218,15 @@ impl ApiClient {
     pub async fn finances_famille(&self) -> Result<EspaceFamilleFinancesDto, ApiError> {
         self.appel(Methode::Get, "/finances/famille", None).await
     }
+
+    /// Reçus et attestation de paiement d'un foyer payeur sur une période (P10).
+    pub async fn paiements_famille(
+        &self,
+        foyer: Uuid,
+        du: chrono::NaiveDate,
+        au: chrono::NaiveDate,
+    ) -> Result<PaiementsFamilleDto, ApiError> {
+        let chemin = format!("/finances/famille/paiements?foyer_id={foyer}&du={du}&au={au}");
+        self.appel(Methode::Get, &chemin, None).await
+    }
 }

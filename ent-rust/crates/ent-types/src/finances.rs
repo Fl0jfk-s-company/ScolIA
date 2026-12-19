@@ -583,3 +583,31 @@ pub struct EspaceFamilleFinancesDto {
     pub comptes: Vec<CompteFoyerDto>,
     pub paiement_en_ligne: Option<EtatPaiementEnLigneDto>,
 }
+
+// ---------------------------------------------------------------------------
+// Espace famille : reçus et attestation de paiement (socle 25, P10 / P-W6)
+// ---------------------------------------------------------------------------
+
+/// Un encaissement vu par le payeur : date (Paris), moyen, montant, pièce réglée. Jamais d'IBAN, jamais le
+/// détail d'un autre foyer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaiementFamilleDto {
+    pub id: Uuid,
+    pub date: NaiveDate,
+    pub facture_numero: String,
+    pub libelle: String,
+    pub moyen: String,
+    pub montant_centimes: i64,
+}
+
+/// Paiements d'un foyer payeur sur une période : sert aux reçus et à l'**attestation de paiement** (employeur, CE,
+/// CAF) qui ne contient que des montants. Calculé à la demande ; rien n'est stocké.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaiementsFamilleDto {
+    pub foyer_id: Uuid,
+    pub foyer: String,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    pub total_centimes: i64,
+    pub paiements: Vec<PaiementFamilleDto>,
+}

@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 // ---------- Mes factures, côté famille (socle 24, espace famille) ----------
 // Source : `ent-types/src/finances.rs` (`EspaceFamilleFinancesDto`), route `GET /finances/famille` : le serveur ne renvoie
 // que les foyers dont la personne est **payeuse** (une famille séparée ne voit jamais l'autre foyer). **Lecture seule** :
-// aucun paiement ni changement de mode de règlement depuis l'appli (ils restent sur le web). Aucun cache hors ligne
+// aucun paiement ni changement de mode de règlement depuis l'appli (ils restent sur le web) ; les reçus se lisent ici, l'attestation s'imprime sur le web. Aucun cache hors ligne
 // (données financières).
 
 @Serializable
@@ -48,6 +48,7 @@ data class MandatFamille(
 
 @Serializable
 data class CompteFamille(
+    @SerialName("foyer_id") val foyerId: String = "",
     val foyer: String = "",
     @SerialName("mode_paiement") val modePaiement: String = "",
     @SerialName("solde_centimes") val soldeCentimes: Long = 0,
@@ -55,6 +56,27 @@ data class CompteFamille(
     val factures: List<FactureFamille> = emptyList(),
     val echeances: List<EcheanceFamille> = emptyList(),
     val mandats: List<MandatFamille> = emptyList(),
+)
+
+/** Un encaissement du foyer (socle 25, P10) : montants seulement, jamais d'IBAN. */
+@Serializable
+data class PaiementFamille(
+    val id: String = "",
+    val date: String = "",
+    @SerialName("facture_numero") val factureNumero: String = "",
+    val libelle: String = "",
+    val moyen: String = "",
+    @SerialName("montant_centimes") val montantCentimes: Long = 0,
+)
+
+@Serializable
+data class PaiementsFamille(
+    @SerialName("foyer_id") val foyerId: String = "",
+    val foyer: String = "",
+    val du: String = "",
+    val au: String = "",
+    @SerialName("total_centimes") val totalCentimes: Long = 0,
+    val paiements: List<PaiementFamille> = emptyList(),
 )
 
 @Serializable
@@ -119,6 +141,36 @@ object FacturesFamille {
     fun prochaines(c: CompteFamille): List<EcheanceFamille> =
         c.echeances.filter { it.echeance.etat != "payee" }.sortedBy { it.echeance.dateEcheance }.take(5)
 
+    /** Années scolaires « AAAA-AAAA » des pièces émises du compte, la plus récente d'abord, sans doublon. */
+    fun anneesProposees(c: CompteFamille): List<String> {
+        val ok = Regex("""(\d{4})-(\d{4})""")
+        return c.factures.filter { it.statut != "brouillon" }.mapNotNull { it.anneeScolaire }
+            .filter { a -> ok.matchEntire(a)?.let { it.groupValues[2].toInt() == it.groupValues[1].toInt() + 1 } == true }
+            .distinct().sortedDescending()
+    }
+
+    /** Période d'une année scolaire : du 1er septembre au 31 août (`null` si l'année est mal formée). */
+    fun periode(annee: String): Pair<String, String>? {
+        val m = Regex("""(\d{4})-(\d{4})""").matchEntire(annee) ?: return null
+        val (a, b) = m.destructured
+        return if (b.toInt() == a.toInt() + 1) "$a-09-01" to "$b-08-31" else null
+    }
+
+    /** `GET /finances/famille/paiements?foyer_id=…&du=…&au=…` (le serveur refuse tout autre foyer que les siens). */
+    fun cheminPaiements(foyerId: String, du: String, au: String): String =
+        "/finances/famille/paiements?foyer_id=$foyerId&du=$du&au=$au"
+
+    fun libelleMoyen(m: String): String = when (m) {
+        "especes" -> "Espèces"
+        "cheque" -> "Chèque"
+        "virement" -> "Virement"
+        "cb" -> "Carte bancaire"
+        "prelevement" -> "Prélèvement"
+        else -> "Autre moyen"
+    }
+
+    fun detailPaiement(p: PaiementFamille): String = "${libelleMoyen(p.moyen)} · ${p.libelle}"
+
     /** Phrase de solde : jamais un chiffre inventé ; un crédit est dit comme tel. */
     fun solde(c: CompteFamille): String = when {
         c.soldeCentimes > 0 -> "Reste à payer : ${euros(c.soldeCentimes)}"
@@ -130,6 +182,12 @@ object FacturesFamille {
 /** `GET /finances/famille` : mes foyers payeurs, leurs factures, échéances et mandats. */
 suspend fun ApiClient.financesFamille(): EspaceFinancesFamille =
     get(FacturesFamille.CHEMIN, EspaceFinancesFamille.serializer())
+
+/** Paiements reçus d'un foyer sur une année scolaire (reçus, socle 25 P10). */
+suspend fun ApiClient.paiementsFamille(foyerId: String, annee: String): PaiementsFamille {
+    val (du, au) = FacturesFamille.periode(annee) ?: throw IllegalArgumentException("Année scolaire invalide")
+    return get(FacturesFamille.cheminPaiements(foyerId, du, au), PaiementsFamille.serializer())
+}
 
 /** Mes factures (socle 24) : lecture seule, pour les familles. */
 val MODULE_FACTURES = Module("FACTURES", "Mes factures", 198, "liste")

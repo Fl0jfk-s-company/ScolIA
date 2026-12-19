@@ -19,8 +19,9 @@ import fr.scolia.mobile.core.FacturesFamille
 import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.MODULE_FACTURES
 import fr.scolia.mobile.core.financesFamille
+import fr.scolia.mobile.core.paiementsFamille
 
-/** Mes factures (socle 24), en lecture seule : solde, factures, prochaines échéances, mandats. Rien en cache hors ligne. */
+/** Mes factures (socle 24), en lecture seule : solde, factures, prochaines échéances, reçus de paiement (socle 25 P10), mandats. Rien en cache hors ligne. */
 @Composable
 fun EcranFactures(modele: AppModele) {
     val client = modele.client!!
@@ -45,6 +46,21 @@ fun EcranFactures(modele: AppModele) {
                         modifier = Modifier.testTag("facture-${f.id}"),
                     )
                     HorizontalDivider()
+                }
+                FacturesFamille.anneesProposees(c).firstOrNull()?.let { annee ->
+                    Titre("Reçus de paiement $annee")
+                    Chargeur("paiements-${c.foyerId}-$annee", modele::sessionPerdue, {
+                        Lecture(client.paiementsFamille(c.foyerId, annee), false, System.currentTimeMillis())
+                    }) { p, _ ->
+                        if (p.paiements.isEmpty()) Text("Aucun paiement enregistré cette année.", Modifier.testTag("paiements-vide"))
+                        p.paiements.forEach { x ->
+                            Ligne(
+                                "${x.factureNumero} · ${FacturesFamille.euros(x.montantCentimes)}", FacturesFamille.detailPaiement(x),
+                                droite = FacturesFamille.date(x.date), modifier = Modifier.testTag("paiement-${x.id}"),
+                            )
+                        }
+                        if (p.paiements.isNotEmpty()) Text("Total payé : ${FacturesFamille.euros(p.totalCentimes)}", Modifier.testTag("paiements-total"))
+                    }
                 }
                 c.mandats.forEach { m ->
                     Text("Mandat ${m.rum} · ${m.ibanMasque} · ${m.titulaire}", style = MaterialTheme.typography.bodySmall)

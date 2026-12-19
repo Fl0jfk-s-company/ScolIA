@@ -8,9 +8,12 @@ use ent_web_api::ApiError;
 use ent_web_ui::{AccesRefuse, Alerte, Badge, EnTetePage, EtatVide, Niveau, Squelette};
 use leptos::prelude::*;
 use leptos_meta::Title;
+use leptos_router::hooks::use_params_map;
+use uuid::Uuid;
 
 use super::modele::{
-    euros, libelle_echeance, libelle_mode, libelle_statut, ton_echeance, ton_statut,
+    annees_proposees, euros, libelle_echeance, libelle_mode, libelle_moyen, libelle_statut,
+    periode_annee, ton_echeance, ton_statut,
 };
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -46,6 +49,7 @@ fn Compte(compte: CompteFoyerDto) -> impl IntoView {
     view! {
         <section class="pile carte" aria-labelledby=titre_ref>
             <h2 id=titre_id>{compte.foyer.clone()}</h2>
+            <p><a href=format!("/web/mes-factures/paiements/{}", compte.foyer_id)>"Mes reçus et attestation de paiement"</a></p>
             <p class="fin-solde">
                 <span>"Reste à payer : "<strong>{euros(compte.solde_centimes)}</strong></span>
                 {(compte.credit_centimes > 0).then(|| view! { <span>"Crédit en votre faveur : "<strong>{euros(compte.credit_centimes)}</strong></span> })}
@@ -95,4 +99,94 @@ fn Compte(compte: CompteFoyerDto) -> impl IntoView {
             </table></div>
         </section>
     }
+}
+
+/// `/web/mes-factures/paiements/:foyer` (socle 25, P10 / P-W6) : reçus des paiements d'un foyer et attestation de
+/// paiement imprimable (employeur, CE, CAF). Montants seulement ; rien n'est stocké, le serveur recalcule.
+#[component]
+pub fn PagePaiementsFamille() -> impl IntoView {
+    let params = use_params_map();
+    let foyer = move || {
+        params
+            .read()
+            .get("foyer")
+            .and_then(|s| Uuid::parse_str(&s).ok())
+    };
+    let espace = LocalResource::new(|| async { session::client().finances_famille().await });
+    let choix = RwSignal::new(None::<String>);
+    view! {
+        <Title text="Reçus et attestation de paiement"/>
+        <p class="sans-impression"><a href="/web/mes-factures">"← Factures et paiements"</a></p>
+        {move || match (foyer(), espace.get()) {
+            (_, None) => view! { <Squelette lignes=4 libelle="Chargement…"/> }.into_any(),
+            (_, Some(Err(ApiError::Interdit(_)))) => view! { <AccesRefuse message="Cet espace est réservé aux responsables payeurs."/> }.into_any(),
+            (_, Some(Err(e))) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| espace.refetch())/> }.into_any(),
+            (None, _) => view! { <EtatVide titre="Foyer inconnu" message="Revenez à la liste de vos comptes."/> }.into_any(),
+            (Some(id), Some(Ok(e))) => match e.comptes.into_iter().find(|c| c.foyer_id == id) {
+                None => view! { <AccesRefuse message="Vous n'êtes pas payeur de ce foyer."/> }.into_any(),
+                Some(c) => view! { <ChoixAnnee compte=c choix=choix/> }.into_any(),
+            },
+        }}
+    }
+}
+
+#[component]
+fn ChoixAnnee(compte: CompteFoyerDto, choix: RwSignal<Option<String>>) -> impl IntoView {
+    let annees = annees_proposees(&compte.factures);
+    if annees.is_empty() {
+        return view! { <EtatVide titre="Aucun paiement" message="Aucune facture émise : il n'y a encore rien à attester."/> }.into_any();
+    }
+    let foyer_id = compte.foyer_id;
+    let annees_liste = annees.clone();
+    let courante = Memo::new(move |_| choix.get().unwrap_or_else(|| annees[0].clone()));
+    let paiements = LocalResource::new(move || {
+        let a = courante.get();
+        async move {
+            let (du, au) = periode_annee(&a)
+                .ok_or_else(|| ApiError::Invalide("Année scolaire invalide.".into()))?;
+            session::client().paiements_famille(foyer_id, du, au).await
+        }
+    });
+    view! {
+        <EnTetePage titre="Reçus et attestation de paiement" sous_titre=compte.foyer.clone()/>
+        <div class="pile carte sans-impression">
+            <label for="fam-annee">"Année scolaire"</label>
+            <select id="fam-annee" on:change=move |ev| choix.set(Some(event_target_value(&ev)))>
+                {annees_liste.into_iter().map(|a| {
+                    let (v, sel) = (a.clone(), a == courante.get_untracked());
+                    view! { <option value=v selected=sel>{a}</option> }
+                }).collect_view()}
+            </select>
+            <p>"Pour une attestation papier, utilisez la fonction « Imprimer » de votre navigateur : seuls les montants figurent sur la page."</p>
+        </div>
+        {move || match paiements.get() {
+            None => view! { <Squelette lignes=4 libelle="Chargement des paiements…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| paiements.refetch())/> }.into_any(),
+            Some(Ok(p)) if p.paiements.is_empty() => view! {
+                <EtatVide titre="Aucun paiement" message="Aucun paiement enregistré sur cette année scolaire."/>
+            }.into_any(),
+            Some(Ok(p)) => view! {
+                <section class="pile carte" aria-labelledby="fam-attestation">
+                    <h2 id="fam-attestation">{format!("Attestation de paiement — {}", p.foyer)}</h2>
+                    <p>{format!("Paiements reçus du {} au {}.", p.du.format("%d/%m/%Y"), p.au.format("%d/%m/%Y"))}</p>
+                    <div class="fin-defilement"><table class="fin-tableau">
+                        <caption>"Paiements"</caption>
+                        <thead><tr><th scope="col">"Date"</th><th scope="col">"Pièce"</th><th scope="col">"Libellé"</th><th scope="col">"Moyen"</th><th scope="col">"Montant"</th></tr></thead>
+                        <tbody>
+                            {p.paiements.iter().map(|x| view! {
+                                <tr>
+                                    <th scope="row">{x.date.format("%d/%m/%Y").to_string()}</th>
+                                    <td>{x.facture_numero.clone()}</td>
+                                    <td>{x.libelle.clone()}</td>
+                                    <td>{libelle_moyen(&x.moyen)}</td>
+                                    <td class="fin-nombre">{euros(x.montant_centimes)}</td>
+                                </tr>
+                            }).collect_view()}
+                        </tbody>
+                        <tfoot><tr><th scope="row" colspan="4">"Total payé"</th><td class="fin-nombre"><strong>{euros(p.total_centimes)}</strong></td></tr></tfoot>
+                    </table></div>
+                </section>
+            }.into_any(),
+        }}
+    }.into_any()
 }

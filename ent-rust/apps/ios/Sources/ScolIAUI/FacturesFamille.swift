@@ -26,6 +26,22 @@ struct EcranFactures: View {
                         ForEach(FacturesFamille.visibles(c.factures ?? [])) { f in
                             Ligne(titre: "\(f.numero ?? "") · \(f.libelle ?? "")", detail: FacturesFamille.detailFacture(f))
                         }
+                        if let annee = FacturesFamille.anneesProposees(c).first, let foyerId = c.foyerId {
+                            Text("Reçus de paiement \(annee)").font(.headline)
+                            Chargeur(modele: modele, cle: "paiements-\(foyerId)-\(annee)", charger: {
+                                Lecture(valeur: try await modele.client!.paiementsFamille(foyerId: foyerId, annee: annee), horsLigne: false, horodatage: Date())
+                            }) { p, _ in
+                                let liste = p.paiements ?? []
+                                if liste.isEmpty { Text("Aucun paiement enregistré cette année.") }
+                                ForEach(liste) { x in
+                                    Ligne(
+                                        titre: "\(x.factureNumero ?? "") · \(FacturesFamille.euros(x.montantCentimes ?? 0))", detail: FacturesFamille.detailPaiement(x),
+                                        droite: FacturesFamille.date(x.date)
+                                    )
+                                }
+                                if !liste.isEmpty { Text("Total payé : \(FacturesFamille.euros(p.totalCentimes ?? 0))") }
+                            }
+                        }
                         ForEach(Array((c.mandats ?? []).enumerated()), id: \.offset) { _, m in
                             Text("Mandat \(m.rum ?? "") · \(m.ibanMasque ?? "") · \(m.titulaire ?? "")").font(.footnote)
                         }
