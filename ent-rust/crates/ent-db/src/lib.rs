@@ -842,6 +842,7 @@ pub mod voyages_pdf;
 pub mod voyages_prestataires;
 pub mod voyages_prestataires_repo;
 pub mod voyages_courrier_ports;
+pub mod voyages_engagement;
 pub mod voyages_exigences;
 pub mod voyages_exigences_repo;
 pub mod voyages_missions_repo;

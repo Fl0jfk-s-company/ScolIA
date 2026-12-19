@@ -495,3 +495,54 @@ pub struct RappelDto {
     pub jours_avant: i32,
     pub message: String,
 }
+
+// ───────────────────────── Engagement des familles (lot VE-A) ─────────────────────────
+
+/// Aperçu avant l'envoi des invitations d'engagement (rien n'est écrit tant que l'organisateur
+/// n'a pas confirmé).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApercuEngagementDto {
+    pub participants: i64,
+    pub a_emettre: i64,
+    pub deja_actives: i64,
+    /// Titulaires sans compte : non invités ici, à faire signer au guichet.
+    pub sans_compte: i64,
+    /// Participants sans titulaire de l'autorité parentale : à régler avant l'ouverture.
+    pub sans_titulaire: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneSuiviEngagementDto {
+    pub participant_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub invitations: i64,
+    pub ouvertes: i64,
+    pub acceptees: i64,
+    pub refusees: i64,
+}
+
+/// Ce qu'un titulaire voit d'une sortie à signer pour son enfant.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EngagementFamilleDto {
+    pub sortie_id: Uuid,
+    pub participant_id: Uuid,
+    pub titre: String,
+    pub debut: DateTime<Utc>,
+    pub fin: DateTime<Utc>,
+    pub point_rendez_vous: Option<String>,
+    pub enfant_prenom: String,
+    /// `accepte`, `refuse` ou absent tant que rien n'est signé.
+    pub decision: Option<String>,
+    pub signable: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EtatEngagementDto {
+    pub etat: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RevoqueesDto {
+    pub revoquees: u64,
+}
