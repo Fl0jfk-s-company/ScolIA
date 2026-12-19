@@ -1,0 +1,26 @@
+# Socle 30, lot CH6a (capacités des socles) et socle 25, lot P12 — livraison
+
+**Périmètre.** Déclarations au registre compilé `ent-ia` et tâches typées. Aucune migration, aucune route, aucune table.
+La compréhension déterministe (raccourcis, questions fréquentes, commande directe, filtre structuré `FiltreEleves`) est dans la pile de la PR 566 (`comprehension.rs`) : **non dupliquée ici**.
+
+## Capacités déclarées (registre)
+| Socle | Capacité | Genre | Niveau |
+|---|---|---|---|
+| 2 | `eleve.liste.filtrer`, `eleve.scolarite.lire`, `eleve.chronologie.lire` | lecture | C1/C2 |
+| 5 | `structure.classe.lire` | lecture | C0 |
+| 8 | `notifications.a_faire.lire` (aucun envoi direct) | lecture | C1 |
+| 12 | `assiduite.absences_non_justifiees.lire` ; `assiduite.absence.justifier` | lecture ; commande N2 | C2 |
+| 16 | `messagerie.reponse.preparer` | commande N3, irréversible | C2 |
+| 21 | `evaluations.moyennes_classe.lire` | lecture | C1 |
+| 25 (P12) | `paiements.expliquer_rejet`, `.suggerer_identification`, `.resume_file` ; `.preparer_relance` (N3) ; `.preparer_plan` (N2, payeur) | lectures C2, brouillons | C2 |
+
+## Tâches
+`liste.filtrer` (locale, sans modèle), `eleve.resumer`, `eleve.quoi_de_neuf`, `classe.quoi_de_neuf`, `action.preparer`, `a_faire.expliquer`, `paiements.*` (5). `naviguer` relève de la compréhension de la 566.
+
+## P12 : garde
+Aucun geste interdit n'existe au registre : valider un lot, imputer, rembourser, envoyer une relance, choisir une situation, noter un risque, lire un IBAN (test `p12_aucun_geste_interdit`). Brouillons sans repli sans modèle ; relance réservée au personnel, plan réservé au profil payeur.
+
+## Reste à faire (hors de cette PR)
+- Branchement des services : chaque lecture appelle le **même service que la route** du socle (l'exécuteur `ia_taches.rs` refuse tout identifiant non servi : refus par défaut, rien n'est exposé tant qu'il n'est pas branché).
+- Les droits `paiements.*` (PR 643) remplaceront `facturation.*` dans les capacités 25 ; `paiements.expliquer_rejet` et `preparer_plan` ne portent que `ia.utiliser` car le droit réel (payeur du dossier) est jugé par le serveur.
+- Jeux d'évaluation par lecture (≥ 10 questions) et équivalence écran/IA : avec le branchement.
