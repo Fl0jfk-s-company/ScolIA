@@ -10,7 +10,7 @@
 //! 4. un lien (`presigner()`) n'est émis qu'après `acces_element` (contrôle des droits, R-ET9) ou, pour un envoi, après la
 //!    réservation de quota ;
 //! 5. la logique n'appelle jamais l'horloge (`Utc::now`, `now()` SQL) : l'instant est un paramètre (règle 33) ;
-//! 6. les migrations 2640 à 2643 n'ont ni JSON, ni tableau, ni BYTEA (D-036), et chaque table porte la RLS d'établissement.
+//! 6. les migrations 2640 à 2644 n'ont ni JSON, ni tableau, ni BYTEA (D-036), et chaque table porte la RLS d'établissement.
 
 use std::path::{Path, PathBuf};
 
@@ -21,6 +21,7 @@ const FICHIERS_SQL_ESPACES: &[(&str, &str)] = &[
     ("espaces_partages.rs", "partages nominatifs"),
     ("espaces_quota.rs", "compteurs de quota et réservations (ET0)"),
     ("espaces_taches.rs", "analyse, expiration, purge, élagage, réconciliation"),
+    ("espaces_cours.rs", "espaces de cours : proposition, ouverture, membres, reconduction (ET2)"),
     ("registre_donnees.rs", "catalogue statique des tables"),
     ("migrate.rs", "migrations (rôle propriétaire)"),
     ("pra.rs", "sauvegarde / restauration (rôle propriétaire)"),
@@ -31,6 +32,7 @@ const FICHIERS_SQL_ESPACES: &[(&str, &str)] = &[
 const SANS_ESPACES_MOI: &[(&str, &str)] = &[
     ("espaces_analyser_versions", "tâche de fond (système) : aucun acteur humain ; analyse les versions en attente de l'établissement"),
     ("espaces_liberer_reservations_expirees", "tâche de fond (système) : libère les réservations échues de l'établissement"),
+    ("espaces_proposer_cours", "tâche de fond (système) : propose un espace par cours à la rentrée (ETR-100), idempotente"),
     ("espaces_purger_corbeille", "tâche de fond (système) : efface les éléments échus (30 jours)"),
     ("espaces_elaguer_versions", "tâche de fond (système) : élagage S-3210"),
     ("espaces_reconcilier_occupation", "tâche de fond (système) : recalcul des compteurs"),
@@ -108,7 +110,7 @@ fn fonctions(src: &str) -> Vec<(String, String)> {
 }
 
 const FICHIERS_DOMAINE: &[&str] =
-    &["espaces_service.rs", "espaces_contenu.rs", "espaces_partages.rs", "espaces_quota.rs", "espaces_taches.rs"];
+    &["espaces_service.rs", "espaces_contenu.rs", "espaces_partages.rs", "espaces_quota.rs", "espaces_taches.rs", "espaces_cours.rs"];
 
 /// 1. Le SQL des tables `ent_espace*` ne vit que dans les fichiers du domaine.
 #[test]
@@ -223,11 +225,11 @@ fn aucune_horloge_dans_la_logique_des_espaces() {
     assert!(fautes.is_empty(), "horloge dans la logique des espaces (règle 33) : {fautes:?}");
 }
 
-/// 6. Migrations 2640 à 2643 : ni JSON, ni tableau, ni BYTEA ; RLS posée sur chaque table créée.
+/// 6. Migrations 2640 à 2644 : ni JSON, ni tableau, ni BYTEA ; RLS posée sur chaque table créée.
 #[test]
 fn migrations_des_espaces_sans_json_ni_tableau_ni_bytea_et_avec_rls() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../migrations");
-    for n in ["2640_esp_et0_quotas", "2641_esp_espaces_membres", "2642_esp_dossiers_elements_versions", "2643_esp_partages_journal"] {
+    for n in ["2640_esp_et0_quotas", "2641_esp_espaces_membres", "2642_esp_dossiers_elements_versions", "2643_esp_partages_journal", "2644_esp_et2_cours"] {
         let sql = std::fs::read_to_string(dir.join(format!("{n}.sql"))).unwrap_or_else(|e| panic!("{n} : {e}"));
         let code: String = sql.lines().map(|l| l.split("--").next().unwrap_or("")).collect::<Vec<_>>().join("\n").to_ascii_lowercase();
         for interdit in ["jsonb", " json", "bytea", "[]", "array["] {
@@ -245,7 +247,8 @@ fn migrations_des_espaces_sans_json_ni_tableau_ni_bytea_et_avec_rls() {
             .skip(1)
             .map(|s| s.split(|c: char| c.is_whitespace() || c == '(').next().unwrap().to_string())
             .collect();
-        assert!(!tables.is_empty(), "{n} : aucune table");
+        // 2644 (ET2) n'ajoute aucune table : colonnes, index et une fonction seulement.
+        assert!(!tables.is_empty() || n.starts_with("2644"), "{n} : aucune table");
         for t in tables {
             assert!(code.contains(&format!("'{t}'")), "{n} : la table {t} n'est pas dans l'appel `ent_rls_poser` (RLS d'établissement)");
         }
