@@ -1,0 +1,29 @@
+{
+  "corps": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "salarie_id": "00000000-0000-4000-8000-000000000002",
+      "type_contrat": "cdd",
+      "motif_cdd": "remplacement",
+      "remplace_salarie_id": null,
+      "du": "2026-09-01",
+      "au": "2027-06-30",
+      "terme_imprecis": false,
+      "quotite_bps": 10000,
+      "duree_hebdo_minutes": 2100,
+      "anciennete_du": "2026-09-01",
+      "essai_fin": "2026-10-01",
+      "essai_renouvele_fin": null,
+      "document_id": null,
+      "etat": "en_cours",
+      "signe_salarie_le": "2026-08-25",
+      "signe_employeur_le": "2026-08-25",
+      "fin_le": null,
+      "fin_motif": null,
+      "quotite_effective_bps": 8000,
+      "avenants": []
+    }
+  ],
+  "route": "GET /rh/mes-contrats",
+  "statut": 200
+}
