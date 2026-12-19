@@ -289,6 +289,7 @@ mod frm_service;
 pub mod frm_reponse;
 mod accords_verifier;
 pub mod notifications;
+mod notif_modules;
 pub mod ntf;
 pub mod agenda;
 pub mod agenda_lieux;
@@ -1086,6 +1087,8 @@ mod tests_notifications_n3;
 mod tests_notifications_n4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_notifications_n12;
+#[cfg(all(test, feature = "labo"))]
+mod tests_notifications_modules;
 #[cfg(all(test, feature = "labo"))]
 mod tests_d022;
 #[cfg(all(test, feature = "labo"))]
