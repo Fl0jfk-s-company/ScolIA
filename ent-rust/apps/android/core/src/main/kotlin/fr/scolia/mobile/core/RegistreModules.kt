@@ -19,6 +19,7 @@ object RegistreModules {
         Annuaire.DECLARATION,
         Achats.DECLARATION,
         Annuaire.DECLARATION_SERVICE,
+        AssistantIa.DECLARATION,
         Cdi.DECLARATION,
         DECLARATION_ANNONCES,
         DECLARATION_CANTINE,

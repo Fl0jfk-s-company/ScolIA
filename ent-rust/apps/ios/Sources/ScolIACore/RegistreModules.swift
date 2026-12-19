@@ -17,6 +17,7 @@ public enum RegistreModules {
             Annuaire.declaration,
             Achats.declaration,
             Annuaire.declarationService,
+            AssistantIa.declaration,
             Cdi.declaration,
             .annonces,
             .cantine,
