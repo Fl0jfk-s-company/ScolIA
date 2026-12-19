@@ -554,6 +554,16 @@ pub struct FondsBourse {
     pub en_attente_centimes: i64,
 }
 
+/// Délibération du conseil d'administration rattachée à un fonds (exigée pour accorder sur le fonds des cantines).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DeliberationFonds {
+    pub id: Uuid,
+    pub fonds_id: Uuid,
+    pub numero: String,
+    pub seance_le: NaiveDate,
+    pub plafond_vote_centimes: i64,
+}
+
 /// Une demande au fonds telle que la gestion la lit (identité comprise).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct DemandeFonds {
@@ -608,6 +618,37 @@ impl ApiClient {
         });
         self.appel(Methode::Post, "/bourses/fonds", Some(corps))
             .await
+    }
+
+    /// `GET /bourses/fonds/{id}/deliberations` : de la plus récente à la plus ancienne.
+    pub async fn bourses_fonds_deliberations(
+        &self,
+        fonds: Uuid,
+    ) -> Result<Vec<DeliberationFonds>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/bourses/fonds/{fonds}/deliberations"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /bourses/fonds/{id}/deliberations` : numéro, date de séance et plafond voté (centimes) ; ajout seul.
+    pub async fn bourses_enregistrer_deliberation(
+        &self,
+        fonds: Uuid,
+        numero: &str,
+        seance_le: NaiveDate,
+        plafond_vote_centimes: i64,
+    ) -> Result<DeliberationFonds, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/bourses/fonds/{fonds}/deliberations"),
+            Some(serde_json::json!({
+                "numero": numero, "seance_le": seance_le, "plafond_vote_centimes": plafond_vote_centimes,
+            })),
+        )
+        .await
     }
 
     /// `POST /bourses/fonds/{id}/plafond` : jamais sous le total déjà accordé.
