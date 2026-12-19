@@ -110,6 +110,10 @@ pub const MES_HEURES: &str = "/web/personnel/mes-heures";
 pub const ETATS_HEURES: &str = "/web/personnel/etats-heures";
 pub const RCD: &str = "/web/personnel/rcd";
 pub const PARAMETRAGE_ABSENCES: &str = "/web/personnel/parametrage-absences";
+/// Rattrapages dus (A8) et grève avec tableau de crise (A9). « Mes rattrapages » et « Je me déclare gréviste » se
+/// rejoignent par « Mes remplacements » ; seuls les écrans de gestion ont une entrée de menu, selon le moteur.
+pub const RATTRAPAGES: &str = "/web/personnel/rattrapages";
+pub const GREVES: &str = "/web/personnel/greves";
 pub const CAHIER: &str = "/web/cahier";
 /// Lot C6 : reports proposés, élèves en continuité.
 pub const CONTINUITE: &str = "/web/cahier/continuite";
@@ -641,6 +645,12 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if moteur.a("personnels.rcd.gerer") || moteur.a("personnels.rcd.remontee") {
         v.push(entree("Plan de remplacement", RCD, NomIcone::Ecole));
+    }
+    if moteur.a("personnels.absences.valider") || moteur.a("personnels.absences.lire_nature") {
+        v.push(entree("Rattrapages", RATTRAPAGES, NomIcone::Horloge));
+    }
+    if moteur.a("personnels.greve.gerer") || moteur.a("personnels.absences.lire_nature") {
+        v.push(entree("Grève et crise", GREVES, NomIcone::Annonce));
     }
     if moteur.a("examens.session_gerer") || moteur.a("examens.parametrer") {
         v.push(entree("Examens", EXAMENS, NomIcone::Ecole));

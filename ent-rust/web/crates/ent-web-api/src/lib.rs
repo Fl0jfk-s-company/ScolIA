@@ -18,6 +18,7 @@ mod transport;
 // Services par domaine (méthodes de `ApiClient`).
 mod absences_personnels;
 mod absences_personnels_hrcd;
+mod absences_personnels_rattrapages;
 mod acces_traces;
 mod afaire;
 mod agenda;
