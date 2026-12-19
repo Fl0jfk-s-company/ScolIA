@@ -93,6 +93,17 @@ public final class AppModele {
         }
     }
 
+    /// Branchement sans réseau, sans Keychain ni session pour les captures d'écran de la CI (`ScolIAUITests`) :
+    /// équivalent de `brancherPourTest` côté Android. Jamais appelé par l'appli.
+    public func brancherPourCaptures(_ r: Rattachement, client c: ApiClient, lecteur l: LecteurHorsLigne, etat e: EtatConnexion, verrouille v: Bool = false) {
+        rattachements = [r]
+        actif = r
+        client = c
+        lecteur = l
+        etat = e
+        verrouille = v
+    }
+
     private func configurer(_ r: Rattachement) {
         let coffre = CoffreKeychain(etablissement: r.id)
         let c = ApiClient(baseURL: r.baseURL, transport: TransportURLSession(autoriserHttp: modeLabo), jeton: { coffre.lire() }, etablissementIdLabo: r.etablissementIdLabo, appli: appli)
