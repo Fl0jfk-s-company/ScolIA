@@ -9,8 +9,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub mod charger;
+pub mod charger_cdi_prets;
+pub mod charger_communication;
 pub mod charger_modules;
 pub mod charger_vie;
+pub mod charger_voyages;
 pub mod paie_referentiel;
 
 use thiserror::Error;

@@ -240,6 +240,10 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    // Communication : après les familles (une annonce aux familles exige des destinataires joignables).
+                    if let Err(code) = communication(&ent, &jeu, etab, admin).await {
+                        return code;
+                    }
                     match ent_demo::charger_modules::charger_bourses(&ent, &jeu, etab, admin).await {
                         Ok((c, d)) => println!("bourses : campagne créée {c}, {d} dossier(s) créé(s)"),
                         Err(e) => {
@@ -275,6 +279,26 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger_voyages::charger_voyages(&ent, &jeu, etab).await {
+                        Ok((n, v, refus)) => {
+                            println!("voyages : {n} créé(s) et ouvert(s) aux inscriptions, {v} versement(s) pointé(s)");
+                            refus.iter().for_each(|r| println!("  refus : {r}"));
+                        }
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger_cdi_prets::charger_cdi_prets(&ent, &jeu, etab, admin).await {
+                        Ok((n, refus)) => {
+                            println!("CDI : {n} prêt(s) ouvert(s) au comptoir");
+                            refus.iter().for_each(|r| println!("  refus : {r}"));
+                        }
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                 }
                 ExitCode::SUCCESS
             }
@@ -284,4 +308,35 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
             }
         }
     })
+}
+
+/// Cahier de textes, annonces, messages, agenda, rendez-vous et menus : chaque étape affiche ses créations et ses refus.
+async fn communication(
+    ent: &ent_db::PgEnt,
+    jeu: &ent_demo::Jeu,
+    etab: uuid::Uuid,
+    admin: uuid::Uuid,
+) -> Result<(), ExitCode> {
+    use ent_demo::charger_communication as c;
+    let rapport = |nom: &str, r: Result<c::Etape, ent_demo::ErreurDemo>| match r {
+        Ok((n, refus)) => {
+            println!("{nom} : {n} créé(s)");
+            refus.iter().for_each(|r| println!("  refus : {r}"));
+            Ok(())
+        }
+        Err(e) => {
+            eprintln!("{nom} : {e}");
+            Err(ExitCode::from(1))
+        }
+    };
+    rapport("annonces", c::charger_annonces(ent, jeu, etab, admin).await)?;
+    rapport("messages", c::charger_messages(ent, jeu, etab).await)?;
+    rapport("agenda", c::charger_agenda(ent, jeu, etab, admin).await)?;
+    rapport("rendez-vous", c::charger_rendez_vous(ent, jeu, etab).await)?;
+    rapport("cahier de textes", c::charger_cahier(ent, jeu, etab).await)?;
+    rapport(
+        "menus de cantine",
+        c::charger_menus(ent, jeu, etab, admin).await,
+    )?;
+    Ok(())
 }
