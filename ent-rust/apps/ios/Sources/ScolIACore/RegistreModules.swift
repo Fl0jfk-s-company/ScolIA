@@ -18,6 +18,7 @@ public enum RegistreModules {
             Achats.declaration,
             Annuaire.declarationService,
             Cdi.declaration,
+            ComptoirCdi.declaration,
             .annonces,
             .cantine,
             .competences,
