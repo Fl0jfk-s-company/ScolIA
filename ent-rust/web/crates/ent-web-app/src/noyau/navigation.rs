@@ -31,6 +31,9 @@ pub const CALCULS_PAIE: &str = "/web/paie/calculs";
 /// Recette parallèle de la paie (socle 49, RH22) : `paie.bulletins.lire` ou `paie.calculer`.
 pub const ECOLES: &str = "/web/ecoles";
 pub const APPEL_ECOLE: &str = "/web/appel-ecole";
+pub const CAHIER_JOURNAL: &str = "/web/cahier-journal";
+pub const LIVRET_ECOLE: &str = "/web/livret-ecole";
+pub const ECOLE_COMMUNE: &str = "/web/ecole-commune";
 pub const RECETTE_PAIE: &str = "/web/paie/recette";
 pub const CONGES_ARRETS_PAIE: &str = "/web/paie/conges-arrets";
 /// Variables de paie du mois (socle 49, RH4) : `paie.variables.gerer` ou `paie.arreter`.
@@ -357,6 +360,8 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if droits.mes_classes {
         v.push(entree("Mes classes", MES_CLASSES, NomIcone::Ecole));
         v.push(entree("Appel de l'école", APPEL_ECOLE, NomIcone::Ecole));
+        v.push(entree("Cahier journal", CAHIER_JOURNAL, NomIcone::Ecole));
+        v.push(entree("Livret scolaire", LIVRET_ECOLE, NomIcone::Ecole));
     }
     if droits.voir_classes {
         v.push(entree("Classes", CLASSES, NomIcone::Ecole));
@@ -366,6 +371,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.peut_gerer_referentiel() {
         v.push(entree("Référentiel", REFERENTIEL, NomIcone::Salle));
         v.push(entree("Écoles", ECOLES, NomIcone::Ecole));
+        v.push(entree("ONDE et commune", ECOLE_COMMUNE, NomIcone::Ecole));
     }
     if droits.trancher_justificatif {
         v.push(entree("Vie scolaire", VIE_SCOLAIRE, NomIcone::Personne));
@@ -898,6 +904,8 @@ mod tests {
                 PROGRESSIONS,
                 MES_CLASSES,
                 APPEL_ECOLE,
+                CAHIER_JOURNAL,
+                LIVRET_ECOLE,
                 DELEGATIONS,
                 ANNUAIRE_PERSONNEL,
                 MISSIONS_PERSONNEL,

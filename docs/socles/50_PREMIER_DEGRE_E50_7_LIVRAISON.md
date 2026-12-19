@@ -24,3 +24,10 @@ Le serveur reste seul juge des droits : l'écran n'ajoute aucune règle.
 - Vérifié en local : `cargo test -p domain-eleve` (507), `cargo clippy -D warnings` (domain-eleve, ent-db, ent-api, ent-web-app, ent-web-api), `cargo test -p ent-web-app --lib` (1269), fmt web et ent-types propres.
 - Non vérifié en local (mémoire) : tests d'intégration d'`ent-db` (CI), build wasm (CI).
 - **Reste du lot E50-7** : cahier journal, livret par période, équipe de classe, export ONDE et liste communale (routes déjà livrées).
+
+## Complément 2 (2026-12-19) : cahier journal, livret, ONDE et liste communale (web)
+- `/web/cahier-journal` : classe et jour, entrées par demi-journée et domaine, enregistrement, visa et réouverture.
+- `/web/livret-ecole` : élève et période (T1 à T3, S1, S2), maîtrise par domaine attendu (cycle déduit par le serveur), appréciation, visa et réouverture.
+- `/web/ecole-commune` (menu « ONDE et commune », gestionnaires du référentiel) : contrôle d'un export ONDE (effectifs, admissions, radiations) avec anomalies, et liste communale ; le tableur s'affiche en lecture seule.
+- Types partagés `ent-types::ecole` et client `ApiClient` correspondants ; routes ajoutées au groupe de fin de `lib.rs` (limite de 16 enfants du macro `view!`).
+- **Pas faits** : écran d'équipe de classe (E50-5, il faut un sélecteur de personnel), téléchargement du CSV en fichier, mobile (Android et iOS : non compilables dans cet environnement, donc non livrés pour ne pas pousser du code non vérifié).

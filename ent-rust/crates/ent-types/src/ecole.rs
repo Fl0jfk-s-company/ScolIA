@@ -64,3 +64,79 @@ pub struct LigneAppelEcoleSaisieDto {
     pub heure_arrivee: Option<NaiveTime>,
     pub motif: Option<String>,
 }
+
+/// Entrée du cahier journal (`GET /ecoles/classes/{classe}/cahier-journal/{jour}`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntreeCahierJournalDto {
+    pub rang: i16,
+    /// `matin` ou `apres_midi`.
+    pub demi_journee: String,
+    pub domaine: String,
+    pub contenu: String,
+}
+
+/// Entrée envoyée en écriture (le rang suit l'ordre d'envoi).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntreeCahierJournalSaisieDto {
+    pub demi_journee: String,
+    pub domaine: String,
+    pub contenu: String,
+}
+
+/// Page du cahier journal d'une classe pour un jour.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PageCahierJournalDto {
+    pub id: Uuid,
+    pub classe_id: Uuid,
+    pub jour: NaiveDate,
+    pub visee: bool,
+    pub entrees: Vec<EntreeCahierJournalDto>,
+}
+
+/// Position d'un élève dans un domaine du livret.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PositionLivretDto {
+    pub domaine: String,
+    /// `non_atteints`, `partiellement_atteints`, `atteints` ou `depasses`.
+    pub maitrise: String,
+}
+
+/// Livret d'un élève pour une période.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LivretPeriodeDto {
+    pub eleve_id: Uuid,
+    pub annee_id: Uuid,
+    pub periode: String,
+    pub domaines_attendus: Vec<String>,
+    pub positions: Vec<PositionLivretDto>,
+    pub appreciation: Option<String>,
+    pub vise: bool,
+}
+
+/// Anomalie d'un export ONDE (aucune identité).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnomalieOndeDto {
+    pub ligne: usize,
+    pub code: String,
+}
+
+/// Export ONDE d'une école.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportOndeDto {
+    pub version: String,
+    pub nature: String,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    pub nb_lignes: usize,
+    pub anomalies: Vec<AnomalieOndeDto>,
+    pub csv: String,
+}
+
+/// Liste à destination de la commune.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListeCommuneDto {
+    pub version: String,
+    pub au: NaiveDate,
+    pub nb_lignes: usize,
+    pub csv: String,
+}

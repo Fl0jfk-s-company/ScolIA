@@ -6,6 +6,8 @@
 pub mod appel;
 pub mod modele;
 pub mod modele_appel;
+pub mod modele_suivi;
+pub mod suivi;
 
 use ent_web_api::EcoleProfilApi;
 use ent_web_ui::{Badge, EnTetePage, EtatVide, Squelette, TonEtat};
