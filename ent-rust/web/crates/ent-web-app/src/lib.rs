@@ -267,10 +267,10 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("orientation") view=modules::orientation::PageOrientation/>
                     <Route path=path!("mes-mandats") view=modules::mandats::PageMandatsFamille/>
                     <Route path=path!("mandats") view=modules::mandats::PageMandatsPersonnel/>
-                    <Route path=path!("apprentissage") view=modules::apprentissage_suivi::PageApprentissageSuivi/>
-                    <Route path=path!("apprentissage/cfa") view=modules::apprentissage_cfa::PageApprentissageCfa/>
-                    <Route path=path!("apprentissage/imports") view=modules::apprentissage_imports::PageApprentissageImports/>
-                    <Route path=path!("apprentissage/contrats") view=modules::apprentissage_contrats::PageApprentissageContrats/>
+                    <Route path=path!("instances") view=modules::instances::PageInstances/>
+                    <Route path=path!("instances/:id") view=modules::instances::PageInstance/>
+                    <Route path=path!("elections/delegues") view=modules::instances::PageCampagneDelegues/>
+                    <Route path=path!("elections/delegues/:id") view=modules::instances::PageScrutin/>
                     <Route path=path!("bourses/aides") view=modules::bourses::PageAidesLocales/>
                     <Route path=path!("messages") view=modules::messagerie::PageMessages/>
                     <Route path=path!("messages/nouveau") view=modules::messagerie::PageNouveauMessage/>
@@ -368,6 +368,12 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("direction/roles/nouveau") view=modules::roles::PageNouveauRole/>
                         <Route path=path!("direction/roles/groupes") view=modules::roles::PageResponsables/>
                         <Route path=path!("direction/roles/:id") view=modules::roles::PageRole/>
+                        <Route path=path!("apprentissage") view=modules::apprentissage_suivi::PageApprentissageSuivi/>
+                        <Route path=path!("apprentissage/cfa") view=modules::apprentissage_cfa::PageApprentissageCfa/>
+                        <Route path=path!("apprentissage/imports") view=modules::apprentissage_imports::PageApprentissageImports/>
+                        <Route path=path!("apprentissage/contrats") view=modules::apprentissage_contrats::PageApprentissageContrats/>
+                        <Route path=path!("apprentissage/calendrier") view=modules::apprentissage_calendrier::PageApprentissageCalendrier/>
+                        <Route path=path!("apprentissage/qualite") view=modules::apprentissage_qualite::PageApprentissageQualite/>
                     </ParentRoute>
                 </ParentRoute>
             </Routes>

@@ -1,0 +1,64 @@
+#if os(iOS)
+import ScolIACore
+import SwiftUI
+
+private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: false, horodatage: Date()) }
+
+private func aujourdhuiIso() -> String {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.dateFormat = "yyyy-MM-dd"
+    return f.string(from: Date())
+}
+
+/// Instances (socle 46), lecture seule : mes mandats, instances de l'année et état de leur composition. Aucune saisie : tout ce qui
+/// écrit (instances, mandats, scrutins des délégués) reste sur le web (D-003). 403 et 404 sans oracle.
+struct EcranInstances: View {
+    let modele: AppModele
+
+    var body: some View {
+        List {
+            Section("Mes mandats") {
+                Chargeur(modele: modele, cle: "instances-mes-mandats", charger: {
+                    do { return direct(try await modele.client!.mesMandats()) }
+                    catch ErreurApi.interdit { return direct([MandatMobile]()) }
+                    catch ErreurApi.introuvable { return direct([MandatMobile]()) }
+                }) { liste, _ in
+                    if liste.isEmpty { Text("Vous ne siégez dans aucune instance en ce moment.") }
+                    ForEach(liste) { m in Ligne(titre: m.instanceLibelle, detail: Instances.libelleMandat(m)) }
+                }
+            }
+            Section("Instances de l'année") {
+                Chargeur(modele: modele, cle: "instances-annee", charger: {
+                    do {
+                        guard let annee = try await modele.client!.anneeCouranteInstances() else { return direct([InstanceMobile]()) }
+                        return direct(try await modele.client!.instancesDeLAnnee(annee.anneeId))
+                    }
+                    catch ErreurApi.interdit { return direct([InstanceMobile]()) }
+                    catch ErreurApi.introuvable { return direct([InstanceMobile]()) }
+                }) { liste, _ in
+                    if liste.isEmpty { Text("Aucune instance pour l'année courante.") }
+                    ForEach(liste) { i in UneInstance(modele: modele, instance: i) }
+                }
+            }
+        }
+        .navigationTitle("Instances")
+    }
+}
+
+private struct UneInstance: View {
+    let modele: AppModele
+    let instance: InstanceMobile
+
+    var body: some View {
+        Chargeur(modele: modele, cle: "instances-composition-\(instance.id)", charger: {
+            do { return direct(Optional(try await modele.client!.compositionInstance(instance.id, date: aujourdhuiIso()))) }
+            catch ErreurApi.interdit { return direct(nil as CompositionMobile?) }
+            catch ErreurApi.introuvable { return direct(nil as CompositionMobile?) }
+        }) { composition, _ in
+            Ligne(titre: instance.libelle, detail: "depuis le \(dateFr(instance.du))",
+                  droite: composition.map { Instances.libelleComposition($0) })
+        }
+    }
+}
+#endif
