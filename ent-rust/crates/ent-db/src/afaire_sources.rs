@@ -14,7 +14,7 @@
 
 use crate::afaire::{
     fin_de_journee, nature, ActionDeclaree, Destinataire, Var, FILE_COMPTA_BAP,
-    FILE_COMPTA_BAP_DIRECTION, FILE_JUSTIFICATIFS, FILE_PROTECTIONS,
+    FILE_COMPTA_BAP_DIRECTION, FILE_JUSTIFICATIFS, FILE_PROTECTIONS, FILE_VOYAGES_DIRECTION,
 };
 use crate::service::EntDbError;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -694,6 +694,37 @@ pub async fn taches_ouvertes_sql(
                         destinataires: user.map(Destinataire::Compte).into_iter().collect(),
                         echeance_le: None,
                     }
+                })
+                .collect())
+        }
+        "voyages.desaccord_a_decider" => {
+            // Socle 42 : un désaccord déclaré (ou une opposition d'un responsable) attend la décision motivée de la direction.
+            // Une tâche par participant, pour la file de la direction (droit `voyages.autoriser`, calculé) : jamais de nom
+            // d'élève ni de responsable dans l'index. Une sortie annulée, close ou refusée n'a plus rien à trancher.
+            let rows = sqlx::query(
+                "SELECT p.id, s.debut
+                   FROM ent_sortie_exigence x
+                   JOIN ent_sortie_participant p ON p.etablissement_id = x.etablissement_id AND p.id = x.participant_id
+                   JOIN ent_sortie s ON s.etablissement_id = x.etablissement_id AND s.id = x.sortie_id
+                  WHERE x.etablissement_id = $1 AND x.code = 'desaccord_titulaire' AND x.etat = 'attendue'
+                    AND p.etat IN ('inscrit', 'pret', 'bloque')
+                    AND s.etat NOT IN ('brouillon', 'close', 'refusee', 'annulee')
+                    AND ($2::uuid[] IS NULL OR p.id = ANY($2))
+                  ORDER BY s.debut, p.id",
+            )
+            .bind(etab)
+            .bind(objets)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+            Ok(rows
+                .into_iter()
+                .map(|r| TacheSource {
+                    objet_id: r.get(0),
+                    eleve_id: None,
+                    valeurs: vec![],
+                    destinataires: vec![Destinataire::File(FILE_VOYAGES_DIRECTION.into())],
+                    echeance_le: Some(r.get::<DateTime<Utc>, _>(1)),
                 })
                 .collect())
         }

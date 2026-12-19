@@ -290,6 +290,7 @@ pub mod frm_reponse;
 mod accords_verifier;
 pub mod notifications;
 mod notif_modules;
+mod voyages_desaccord_avis;
 pub mod ntf;
 pub mod agenda;
 pub mod agenda_lieux;

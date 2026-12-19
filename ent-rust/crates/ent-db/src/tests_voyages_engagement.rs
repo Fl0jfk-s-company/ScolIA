@@ -139,14 +139,47 @@ async fn ve_a2_un_titulaire_s_oppose_depuis_son_espace_seulement_apres_l_accord_
     // Le personnel n'a pas d'engagement ; un autre enfant n'est pas atteignable.
     assert!(est_introuvable(&c.ent.voyage_engagement_opposer(&prof, s.id, p0).await.unwrap_err()));
     let avant: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1").bind(c.parent).fetch_one(c.ent.pool()).await.unwrap();
+    let dir = c.dir_a();
+    let notifs_dir = |kind: &'static str| {
+        let (pool, user) = (c.ent.pool().clone(), dir.user_id);
+        async move {
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = $2")
+                .bind(user)
+                .bind(kind)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    };
+    let taches_ouvertes = || async {
+        let mut tx = crate::tenant_tx::TenantTx::begin(c.ent.pool(), dir.etablissement_id).await.unwrap();
+        let l = crate::afaire_sources::taches_ouvertes_sql(&mut tx, dir.etablissement_id, "voyages.desaccord_a_decider", Some(&[p0]))
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        l.len()
+    };
+    assert_eq!(notifs_dir("voyages.desaccord_a_decider").await, 0);
+    assert_eq!(taches_ouvertes().await, 0);
     c.ent.voyage_engagement_opposer(&pere, s.id, p0).await.unwrap();
     assert_eq!(c.etat_participant(s.id, c.eleves[0]).await, "bloque");
+    // La direction est prévenue (une fois) et a une tâche « À faire » ; le texte ne dit ni l'élève ni le responsable.
+    assert_eq!(notifs_dir("voyages.desaccord_a_decider").await, 1);
+    assert_eq!(taches_ouvertes().await, 1);
+    let corps: String = sqlx::query_scalar("SELECT corps FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'voyages.desaccord_a_decider'")
+        .bind(dir.user_id)
+        .fetch_one(c.ent.pool())
+        .await
+        .unwrap();
+    assert!(!corps.to_lowercase().contains("léa") && !corps.contains("Voyage Londres"));
     // Pas de doublon ; la direction le voit et le tranche ; la mère n'est pas notifiée de la position du père.
     assert!(est_refus(&c.ent.voyage_engagement_opposer(&pere, s.id, p0).await.unwrap_err()));
     let l = c.ent.voyage_desaccords_en_attente(&c.dir_a(), s.id).await.unwrap();
     assert_eq!(l.len(), 1);
     let apres: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1").bind(c.parent).fetch_one(c.ent.pool()).await.unwrap();
     assert_eq!(apres, avant, "la mère n'est pas informée de la position du père");
+    assert_eq!(notifs_dir("voyages.desaccord_a_decider").await, 1, "pas de doublon");
     c.ent.voyage_desaccord_decider(&c.dir_a(), s.id, p0, "Décision motivée").await.unwrap();
     assert_eq!(c.etat_participant(s.id, c.eleves[0]).await, "pret");
+    assert_eq!(taches_ouvertes().await, 0, "la tâche se ferme à la décision");
 }

@@ -202,6 +202,8 @@ pub const FILE_FACTURATION: &str = "fin.facturation";
 pub const FILE_CDI: &str = "cdi.comptoir";
 /// Post-bac (socle 51) : coordination CPGE, file de repli des colles sans colleur joignable.
 pub const FILE_CPGE: &str = "postbac.cpge";
+/// Sorties et voyages (socle 42) : désaccords entre responsables à trancher par la direction.
+pub const FILE_VOYAGES_DIRECTION: &str = "voyages.direction";
 
 /// Registre statique des natures (aucune table de définition, §22).
 pub const NATURES: &[NatureDeclaree] = &[
@@ -470,6 +472,23 @@ pub const NATURES: &[NatureDeclaree] = &[
         montee_due_heures: None,
         action: Some(ActionDeclaree::Lien { libelle: "Noter la colle", lien: "/web/postbac/colles" }),
         file_repli: FILE_CPGE,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "voyages.desaccord_a_decider",
+        socle: 42,
+        objet_type: "sortie_participant",
+        gabarit: "Sortie ou voyage : désaccord entre responsables à trancher",
+        variables: &[],
+        destinataires: "porteurs du droit d'autoriser les sorties et voyages (direction) ; la file de la direction sert aussi de repli",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: Some(48),
+        action: Some(ActionDeclaree::Lien { libelle: "Trancher le désaccord", lien: "/web/voyages" }),
+        // Ni élève, ni responsable, ni sortie dans l'index : seul l'objet suit (R-PO5, R-SV18).
+        file_repli: FILE_VOYAGES_DIRECTION,
+        sensibilite: 2,
         ..BASE
     },
 ];

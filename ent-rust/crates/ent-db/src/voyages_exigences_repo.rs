@@ -156,6 +156,7 @@ pub struct ApercuRelance {
 /// Pose le fait « désaccord » (bloquant) et recalcule : commun à la déclaration par la gestion et à
 /// l'opposition d'un titulaire depuis son espace famille.
 async fn poser_desaccord(
+    ent: &PgEnt,
     t: &mut PgConnection,
     a: &Acteur<'_>,
     s: &SortieLigne,
@@ -191,6 +192,8 @@ async fn poser_desaccord(
         recalculer(t, a.etablissement_id, Some(a.user_id), s, participant).await?;
         // Le journal de la sortie ne dit PAS qui est en désaccord, ni de qui il vient.
         journaliser(t, a, id, Fait::simple("desaccord_declare")).await?;
+    // La direction est prévenue (ENT, e-mail, push) et la tâche « À faire » s'ouvre, dans la même transaction.
+    ent.voyage_desaccord_apres_fait(t, a, participant, true).await?;
     Ok(())
 }
 
@@ -792,7 +795,7 @@ impl PgEnt {
         if !signataires_qualifies(&mut t, a.etablissement_id, eleve, majeur).await?.contains(&titulaire_personne_id) {
             return Err(refus(RefusMetier::Invalide, "Le désaccord doit venir d'un titulaire de l'autorité parentale."));
         }
-        poser_desaccord(&mut t, a, &s, id, participant, titulaire_personne_id).await?;
+        poser_desaccord(self, &mut t, a, &s, id, participant, titulaire_personne_id).await?;
         t.commit().await.map_err(db)?;
         Ok(())
     }
@@ -845,7 +848,7 @@ impl PgEnt {
         if deja.as_deref() == Some("attendue") {
             return Err(refus(RefusMetier::Conflit, "Votre désaccord est déjà porté à la connaissance de la direction."));
         }
-        poser_desaccord(&mut t, a, &s, id, participant, personne).await?;
+        poser_desaccord(self, &mut t, a, &s, id, participant, personne).await?;
         t.commit().await.map_err(db)?;
         Ok(())
     }
@@ -883,6 +886,7 @@ impl PgEnt {
         .map_err(db)?;
         recalculer(&mut t, a.etablissement_id, Some(a.user_id), &s, participant).await?;
         journaliser(&mut t, a, id, Fait::simple("desaccord_decide")).await?;
+        self.voyage_desaccord_apres_fait(&mut t, a, participant, false).await?;
         t.commit().await.map_err(db)?;
         Ok(())
     }
