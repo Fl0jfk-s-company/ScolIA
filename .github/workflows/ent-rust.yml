@@ -158,7 +158,7 @@ jobs:
       - uses: ./.github/actions/arret-rapide
         if: failure()
 
-  # Gardes statiques (2026-12-19) : tests sans base de données qui, avant, ne tournaient qu'en file de versement
+  # Gardes statiques (2026-12-19) : tests (registre sur une base PostgreSQL locale, jours UTC et écritures financières sans base) qui, avant, ne tournaient qu'en file de versement
   # (registre des données, jours UTC, écritures financières). Un défaut y éjectait la PR après 1 h 30 de file et
   # faisait retomber les PR empilées derrière elle ; sur la PR, il se voit en quelques minutes.
   backend-gardes:
@@ -169,11 +169,16 @@ jobs:
       contents: read
       actions: write
     timeout-minutes: 60
+    env:
+      ENT_DATABASE_URL: postgres://ent_ci@127.0.0.1:5432/ent_ci_test
+      ENT_ENV: test
     defaults:
       run:
         working-directory: ent-rust
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/postgres18
+      - uses: ./.github/actions/postgres-rapide
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
