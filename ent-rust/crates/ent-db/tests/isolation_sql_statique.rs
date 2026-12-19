@@ -19,6 +19,7 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
     // Sessions : adressées par `id` (déjà lu depuis la session authentifiée),
     // `token_hash` (secret 256 bits) ou `user_id` (révocation de SES sessions).
     ("auth_repo.rs", "UPDATE ent_session SET portee = 'complete'", "promotion de la session d'enrôlement par id de session authentifiée"),
+    ("mobile_appareil.rs", "UPDATE ent_session SET revoked_at = $2 WHERE id = $1 AND user_id = $3", "révocation de la session d'un appareil de la PERSONNE : id lu sur sa propre ligne d'appareil (RLS) + user_id"),
     ("auth_repo.rs", "UPDATE ent_session SET revoked_at = now() WHERE id = $1 AND user_id = $2", "révocation d'un appareil : id + user_id de la session appelante"),
     ("auth_repo.rs", "DELETE FROM ent_session WHERE expires_at < now()", "purge globale des sessions expirées (maintenance, sans lecture)"),
     ("auth_repo.rs", "UPDATE ent_session SET last_seen_at", "glissement de l'expiration par id de session déjà authentifiée"),

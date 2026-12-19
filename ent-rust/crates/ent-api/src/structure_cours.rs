@@ -167,3 +167,82 @@ async fn pourvoir(
         .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(r)))
 }
+
+#[cfg(test)]
+mod tests_alignement_web {
+    //! Garde : le JSON du serveur se lit avec les types partagés du frontend, et les corps du frontend se lisent
+    //! avec ceux du serveur.
+    use super::*;
+    use ent_types::structure_cours as dto;
+
+    fn cours() -> CoursVue {
+        CoursVue {
+            id: Uuid::nil(),
+            annee_id: Uuid::nil(),
+            libelle: "Mathématiques".into(),
+            matiere_id: None,
+            offre_id: None,
+            classe_id: Some(Uuid::nil()),
+            groupe_id: None,
+            cible_code: "6A".into(),
+            heures_hebdo: Some(4.5),
+            semaines: None,
+            ouvert_le: NaiveDate::from_ymd_opt(2026, 9, 1).unwrap(),
+            ferme_le: None,
+            source: "saisie".into(),
+            a_verifier: false,
+            nb_services: 1,
+            vacant: false,
+        }
+    }
+
+    #[test]
+    fn cours_et_detail_du_serveur_lisibles_par_le_frontend() {
+        let d = CoursDetail {
+            cours: cours(),
+            services: vec![ServiceDuCours {
+                service_id: Uuid::nil(),
+                prof_user_id: Uuid::nil(),
+                professeur_principal: true,
+            }],
+        };
+        let lu: dto::CoursDetailDto =
+            serde_json::from_value(serde_json::to_value(&d).unwrap()).unwrap();
+        assert_eq!(lu.cours.cible_code, "6A");
+        assert_eq!(lu.cours.heures_hebdo, Some(4.5));
+        assert!(lu.services[0].professeur_principal);
+        let f = CoursFerme {
+            cours: cours(),
+            creneaux_touches: 2,
+        };
+        let lu: dto::CoursFermeDto =
+            serde_json::from_value(serde_json::to_value(&f).unwrap()).unwrap();
+        assert_eq!(lu.creneaux_touches, 2);
+    }
+
+    #[test]
+    fn reprise_du_serveur_lisible_par_le_frontend() {
+        let r = EtatReprise {
+            cours_vacants: 3,
+            ..Default::default()
+        };
+        let lu: dto::EtatRepriseDto =
+            serde_json::from_value(serde_json::to_value(&r).unwrap()).unwrap();
+        assert_eq!(lu.cours_vacants, 3);
+    }
+
+    #[test]
+    fn corps_du_frontend_lisibles_par_le_serveur() {
+        let p = dto::PourvoirCoursDto {
+            prof_user_id: Uuid::nil(),
+            professeur_principal: true,
+        };
+        let lu: PourvoirBody = serde_json::from_value(serde_json::to_value(&p).unwrap()).unwrap();
+        assert!(lu.professeur_principal);
+        let f = dto::FermerCoursDto {
+            a_la_date: NaiveDate::from_ymd_opt(2027, 1, 5).unwrap(),
+        };
+        let lu: FermerBody = serde_json::from_value(serde_json::to_value(&f).unwrap()).unwrap();
+        assert_eq!(lu.a_la_date, NaiveDate::from_ymd_opt(2027, 1, 5).unwrap());
+    }
+}

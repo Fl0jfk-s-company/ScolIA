@@ -2910,7 +2910,7 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
                           JOIN ent_eleve e ON e.etablissement_id = c.etablissement_id AND e.id = c.eleve_id
                          WHERE c.etablissement_id = $1 AND c.user_id = $2
                            AND e.date_naissance IS NOT NULL
-                           AND e.date_naissance <= (now() AT TIME ZONE 'UTC')::date - interval '18 years')",
+                           AND ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab($1)))",
                 )
                 .bind(etab)
                 .bind(user_id)

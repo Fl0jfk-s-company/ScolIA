@@ -1,7 +1,8 @@
 //! Matériel (socle 44, lot M2) : inventaire, prêts en cours, demandes d'intervention et signalement d'un problème.
 //! L'écran n'ajoute aucune règle (droits, états, unicité du prêt, doublons : serveur). Rien n'est envoyé : les retards
-//! sont listés, le rappel reste un geste humain. Le prêt lui-même (choix de l'emprunteur) viendra avec le lot M2b.
+//! sont listés, le rappel reste un geste humain. Lot M3 : tout le personnel réserve le matériel mobile marqué réservable.
 
+mod inventaire;
 mod modele;
 
 use ent_web_ui::{Bouton, ChampTexte, EnTetePage, Selection, Squelette, Variante, ZoneTexte};
@@ -14,8 +15,8 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use modele::{
-    a_suivre, composer_bien, composer_pret, composer_signalement, ligne_bien, ligne_demande,
-    ligne_emprunteur, ligne_pret, CATEGORIES, NATURES, URGENCES,
+    a_suivre, composer_bien, composer_pret, composer_reservation, composer_signalement, ligne_bien,
+    ligne_demande, ligne_emprunteur, ligne_pret, ligne_reservation, CATEGORIES, NATURES, URGENCES,
 };
 
 #[component]
@@ -25,7 +26,13 @@ pub fn PageMateriel() -> impl IntoView {
     let prets = LocalResource::new(|| async { session::client().materiel_prets_ouverts().await });
     let demandes =
         LocalResource::new(|| async { session::client().materiel_interventions(false).await });
+    let reservables =
+        LocalResource::new(|| async { session::client().materiel_reservables().await });
+    let reservations =
+        LocalResource::new(|| async { session::client().materiel_reservations(false).await });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| {
+        reservables.refetch();
+        reservations.refetch();
         biens.refetch();
         prets.refetch();
         demandes.refetch();
@@ -39,6 +46,7 @@ pub fn PageMateriel() -> impl IntoView {
         />
         <RetourEcriture ecriture=ecriture/>
         <Signaler ecriture=ecriture/>
+        <Reserver reservables=reservables reservations=reservations ecriture=ecriture/>
         <section aria-labelledby="mat-demandes">
             <h2 id="mat-demandes" class="vs-section-titre">"Demandes d'intervention"</h2>
             {move || match demandes.get() {
@@ -65,7 +73,11 @@ pub fn PageMateriel() -> impl IntoView {
             }}
         </section>
         {move || moteur.get().a("agenda.lieux.gerer").then(|| view! {
+            <inventaire::Tableau ecriture=ecriture/>
             <Inventaire biens=biens ecriture=ecriture/>
+            <inventaire::ImportTableur ecriture=ecriture/>
+            <inventaire::InventairePointage ecriture=ecriture/>
+            <inventaire::Etiquettes/>
             <Preter biens=biens ecriture=ecriture/>
             <section aria-labelledby="mat-prets">
                 <h2 id="mat-prets" class="vs-section-titre">"Prêts en cours"</h2>
@@ -94,6 +106,83 @@ pub fn PageMateriel() -> impl IntoView {
                 }}
             </section>
         })}
+    }
+}
+
+#[component]
+fn Reserver(
+    reservables: LocalResource<
+        Result<Vec<ent_types::materiel::ReservableDto>, ent_web_api::ApiError>,
+    >,
+    reservations: LocalResource<
+        Result<Vec<ent_types::materiel::ReservationDto>, ent_web_api::ApiError>,
+    >,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let bien = RwSignal::new(String::new());
+    let jour = RwSignal::new(String::new());
+    let de = RwSignal::new(String::new());
+    let a = RwSignal::new(String::new());
+    let intitule = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    view! {
+        <section aria-labelledby="mat-reserver">
+            <h2 id="mat-reserver" class="vs-section-titre">"Réserver du matériel"</h2>
+            {move || match reservables.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement du matériel réservable…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| reservables.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucun matériel n'est ouvert à la réservation."</p> }.into_any(),
+                Some(Ok(l)) => {
+                    let options: Vec<(String, String)> = l
+                        .into_iter()
+                        .map(|b| (b.id.to_string(), format!("{} · {}", b.etiquette, b.libelle)))
+                        .collect();
+                    view! {
+                        <Selection id="mat-res-bien" libelle="Matériel" valeur=bien options=options/>
+                        <ChampTexte id="mat-res-jour" libelle="Jour" valeur=jour genre="date"/>
+                        <ChampTexte id="mat-res-de" libelle="De (heure de l'établissement)" valeur=de genre="time"/>
+                        <ChampTexte id="mat-res-a" libelle="À" valeur=a genre="time"/>
+                        <ChampTexte id="mat-res-intitule" libelle="Pour quel cours ou quelle activité ?" valeur=intitule/>
+                        {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
+                        <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                            match composer_reservation(&bien.get_untracked(), &jour.get_untracked(), &de.get_untracked(), &a.get_untracked(), &intitule.get_untracked()) {
+                                Err(m) => erreur.set(Some(m)),
+                                Ok(s) => {
+                                    erreur.set(None);
+                                    ecriture.lancer(async move {
+                                        session::client().materiel_reservation_creer(&s).await?;
+                                        Ok("Réservation confirmée.".to_string())
+                                    })
+                                }
+                            }
+                        })>"Réserver"</Bouton>
+                    }.into_any()
+                }
+            }}
+            {move || match reservations.get() {
+                Some(Ok(l)) if !l.is_empty() => view! {
+                    <ul class="voy-liste voy-liste--simple">
+                        {l.into_iter().map(|r| {
+                            let (id, mienne, texte) = (r.id, r.mienne, ligne_reservation(&r));
+                            view! {
+                                <li class="voy-ligne">
+                                    <span>{texte}</span>
+                                    {mienne.then(|| view! {
+                                        <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                            ecriture.lancer(async move {
+                                                session::client().materiel_reservation_annuler(id).await?;
+                                                Ok("Réservation annulée.".to_string())
+                                            })
+                                        })>"Annuler"</Bouton>
+                                    })}
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+                _ => ().into_any(),
+            }}
+        </section>
     }
 }
 
@@ -227,6 +316,17 @@ fn Inventaire(
                                                 Ok("Bien mis en réparation.".to_string())
                                             })
                                         })>"Mettre en réparation"</Bouton>
+                                    })}
+                                    {(etat == "en_service").then(|| {
+                                        let reservable = b.reservable;
+                                        view! {
+                                            <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                                ecriture.lancer(async move {
+                                                    session::client().materiel_bien_reservable(id, !reservable, version).await?;
+                                                    Ok(if reservable { "Le bien n'est plus réservable." } else { "Le bien est ouvert à la réservation." }.to_string())
+                                                })
+                                            })>{if reservable { "Ne plus réserver" } else { "Ouvrir à la réservation" }}</Bouton>
+                                        }
                                     })}
                                     {(etat == "en_reparation").then(|| view! {
                                         <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {

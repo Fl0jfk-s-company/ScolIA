@@ -103,12 +103,12 @@ Principes [R] :
 
 | Lot | Contenu | État |
 |---|---|---|
-| **M1** | Inventaire, prêts et retours, retards (liste), demandes d'intervention et suivi : base, API, tests | codé en local |
-| M2 | Écrans web Leptos : inventaire, prêts en cours, file d'interventions, signalement (codé en local) ; M2b : formulaire de prêt avec choix de l'emprunteur, « Mon matériel » élève et famille | M2 codé, M2b à faire |
-| M3 | Réservation de matériel mobile par le moteur des salles ; prêt à un groupe | à faire |
-| M4 | Import de l'inventaire existant (tableur), inventaire par pointage, étiquettes à imprimer | à faire |
-| M5 | Tableau de bord direction (parc, âge, pannes, retards), tâche de restitution au départ d'un élève (socle 3) | à faire |
-| M6 | Mobile : scan d'étiquette, signalement de panne | à faire |
+| **M1** | Inventaire, prêts et retours, retards (liste), demandes d'intervention et suivi : base, API, tests | codé (migration 4400) |
+| M2, M2b | Écrans web Leptos : inventaire, prêts en cours, file d'interventions, signalement, formulaire de prêt avec choix de l'emprunteur | codé |
+| **M3** | Réservation de matériel mobile (aucun chevauchement, y compris en concurrence) ; prêt à une classe avec responsable nommé | codé (migration 4401), écrans web : réserver, planning, marquer réservable ; choix de la classe dans le formulaire de prêt : à faire |
+| **M4** | Import de l'inventaire existant (tableur CSV, tout ou rien, simulation), inventaire par pointage, étiquettes à imprimer | codé (migration 4402), écrans web |
+| **M5** | Tableau de bord direction (parc, âge, pannes, retards), matériel à récupérer au départ d'un élève (listé, jamais bloquant) | codé (aucune migration), écrans web |
+| **M6** | Mobile (Android et iOS) : scan d'étiquette, signalement de panne, suivi de ses demandes ; route serveur de recherche par étiquette | codé (aucune migration), voir `44_MATERIEL_M6_LIVRAISON.md` |
 
 ## 11. Questions ouvertes
 

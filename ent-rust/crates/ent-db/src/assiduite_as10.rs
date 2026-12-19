@@ -1,0 +1,411 @@
+//! Socle 12, lot AS10 : **appel hors ligne**, côté serveur (`12_ASSIDUITE.md` §9.4 ; R-AS9, R-AS10, R-AS11 ; CA-06, CA-07,
+//! CA-45, CA-47). Migration 2293.
+//!
+//! Le téléphone note chaque geste comme une **opération** (`operation_id` UUID, élève, état, heure de l'appareil, version
+//! de base de la ligne) et les envoie **par lot** au retour du réseau. Le serveur :
+//! 1. **relit les droits** à la réception (la personne doit pouvoir pointer cet appel : intervenant, délégué, vie scolaire) ;
+//! 2. applique chaque opération **une seule fois** (`operation_id` unique : un lot reçu deux fois rend les mêmes résultats) ;
+//! 3. **refuse** toute opération sur un appel d'un autre jour que la veille ou le jour même (R-AS11) ;
+//! 4. ne **réécrit jamais** une ligne changée depuis la version de base : `compatible` si rien n'est à écrire (déjà dans cet
+//!    état, ou un constat d'adulte gagne sur un « absent », R-AS10), sinon `conflit` visible de la vie scolaire, qui tranche ;
+//! 5. sur un appel déjà validé par un autre intervenant, ne modifie rien : même état = `compatible`, sinon `conflit`.
+//!
+//! Un lot peut demander la **validation** de l'appel (« Appel fait ») : elle se fait après les opérations, avec le canal
+//! `hors_ligne`. Les écritures passent par le pointage ordinaire (`pointer_ligne_v2`) : historique, canal et effets sont ceux
+//! de l'appel web.
+//!
+//! **Limites** : pas de lien avec la session d'appareil (socle 11 : appareil révoqué refusé ailleurs) ; l'avis aux familles
+//! d'un appel reçu après la demi-journée ne précise pas encore l'heure de la séance ; la purge à trois mois n'est pas
+//! programmée ; le cache chiffré et le journal local sont dans les applications.
+
+use std::collections::HashMap;
+
+use chrono::{DateTime, Duration, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use sqlx::Row;
+use uuid::Uuid;
+
+use crate::assiduite_as2::{AppelV2, CorrectionLigne, SaisieLigne, ValidationAppel};
+use crate::service::{EntDbError, PgEnt};
+use crate::tenant_tx::TenantTx;
+use crate::vie_scolaire::db;
+use ent_auth::Action;
+
+/// Opérations d'un lot au plus (un appel compte rarement plus de 40 élèves ; marge pour les corrections).
+pub const MAX_OPERATIONS: usize = 200;
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct OperationHorsLigne {
+    pub operation_id: Uuid,
+    pub eleve_id: Uuid,
+    pub etat: String,
+    pub minutes: Option<i32>,
+    pub lieu_code: Option<String>,
+    pub saisie_appareil_le: DateTime<Utc>,
+    /// Version de la ligne vue par l'appareil au téléchargement ; absente : on suppose « non pointé ».
+    pub version_base: Option<i32>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct LotHorsLigne {
+    pub operations: Vec<OperationHorsLigne>,
+    /// Demande « Appel fait » après les opérations (`confirme_non_pointes` comme au web).
+    pub valider: Option<ValiderLot>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ValiderLot {
+    #[serde(default)]
+    pub confirme_non_pointes: bool,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct ResultatOperation {
+    pub operation_id: Uuid,
+    pub resultat: String,
+    pub raison_code: Option<String>,
+    /// `true` : déjà reçue dans un lot précédent (rejeu), résultat rendu tel quel.
+    pub rejouee: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ReponseLot {
+    pub resultats: Vec<ResultatOperation>,
+    pub valide: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ConflitVue {
+    pub operation_id: Uuid,
+    pub appel_id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve_nom: String,
+    pub jour: Option<NaiveDate>,
+    pub etat_propose: String,
+    pub minutes: Option<i32>,
+    pub lieu_code: Option<String>,
+    pub raison_code: String,
+    pub raison_libelle: String,
+    pub saisie_appareil_le: DateTime<Utc>,
+    pub recue_le: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct TrancherConflit {
+    /// `appliquer` (l'opération hors ligne s'écrit) ou `ecarter` (la ligne du serveur reste).
+    pub decision: String,
+    /// Motif court, obligatoire pour appliquer (correction d'un appel).
+    pub motif: Option<String>,
+}
+
+pub fn libelle_raison(code: &str) -> &'static str {
+    match code {
+        "deja_a_jour" => "La ligne était déjà dans cet état",
+        "constat_adulte_gagne" => "Un adulte a constaté la présence ou la localisation : il l'emporte sur « absent »",
+        "ligne_modifiee" => "La ligne a changé depuis le téléchargement de l'appel",
+        "appel_deja_valide" => "L'appel avait déjà été validé par un autre intervenant",
+        "trop_ancienne" => "Opération sur un appel de plus d'un jour",
+        "ligne_inconnue" => "L'élève n'est pas dans cet appel",
+        _ => "Saisie invalide",
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Decision {
+    Appliquer,
+    Compatible(&'static str),
+    Conflit(&'static str),
+}
+
+const ETATS_ADULTE: [&str; 5] = ["present", "retard", "localise", "attendu_ailleurs", "present_dispense"];
+
+/// Règle pure (R-AS10) : que faire d'une opération face à la ligne actuelle du serveur ?
+/// `modifiee` : la ligne a changé depuis la version de base de l'appareil.
+pub fn decider(appel_ouvert: bool, ligne_etat: &str, ligne_minutes: Option<i32>, modifiee: bool, op_etat: &str, op_minutes: Option<i32>) -> Decision {
+    if ligne_etat == op_etat && (op_etat != "retard" || ligne_minutes == op_minutes || op_minutes.is_none()) {
+        return Decision::Compatible("deja_a_jour");
+    }
+    if !appel_ouvert {
+        if op_etat == "absent" && ETATS_ADULTE.contains(&ligne_etat) {
+            return Decision::Compatible("constat_adulte_gagne");
+        }
+        return Decision::Conflit("appel_deja_valide");
+    }
+    if !modifiee || ligne_etat == "non_pointe" {
+        return Decision::Appliquer;
+    }
+    if op_etat == "absent" && ETATS_ADULTE.contains(&ligne_etat) {
+        return Decision::Compatible("constat_adulte_gagne");
+    }
+    Decision::Conflit("ligne_modifiee")
+}
+
+/// Un appel n'accepte d'opération que le jour même ou la veille (R-AS11).
+pub fn jour_acceptable(jour: NaiveDate, aujourdhui: NaiveDate) -> bool {
+    jour == aujourdhui || jour == aujourdhui - Duration::days(1)
+}
+
+fn resultat_de(d: &Decision) -> (&'static str, Option<&'static str>) {
+    match d {
+        Decision::Appliquer => ("appliquee", None),
+        Decision::Compatible(r) => ("compatible", Some(r)),
+        Decision::Conflit(r) => ("conflit", Some(r)),
+    }
+}
+
+impl PgEnt {
+    /// Reçoit un lot d'opérations d'appel hors ligne. Droit : pointer cet appel (relu ici).
+    pub async fn appel_lot_hors_ligne_for_actor(&self, etab: Uuid, appel_id: Uuid, acteur: Uuid, role: &str, lot: LotHorsLigne) -> Result<ReponseLot, EntDbError> {
+        if lot.operations.is_empty() || lot.operations.len() > MAX_OPERATIONS {
+            return Err(EntDbError::SaisieInvalide("lot d'opérations vide ou trop grand"));
+        }
+        // Droits relus à la réception : refus du lot entier (R-AS9).
+        let mut appel: AppelV2 = self.appel_v2_lu(etab, appel_id, acteur, role).await?;
+        let aujourdhui = self.aujourdhui_etablissement(etab).await?;
+        let acceptable = jour_acceptable(appel.jour, aujourdhui);
+        let mut ops = lot.operations;
+        ops.sort_by_key(|o| o.saisie_appareil_le);
+        let mut propres: HashMap<Uuid, i32> = HashMap::new();
+        let mut resultats = Vec::with_capacity(ops.len());
+        for op in ops {
+            if let Some(deja) = self.operation_connue(etab, op.operation_id, appel_id, op.eleve_id).await? {
+                resultats.push(ResultatOperation { operation_id: op.operation_id, resultat: deja.0, raison_code: deja.1, rejouee: true });
+                continue;
+            }
+            let ouvert = appel.etat == "en_cours";
+            let (resultat, raison): (&str, Option<&str>) = if !acceptable {
+                ("refusee", Some("trop_ancienne"))
+            } else if !matches!(op.etat.as_str(), "present" | "absent" | "retard" | "localise" | "present_dispense") {
+                ("refusee", Some("saisie_invalide"))
+            } else if let Some(ligne) = appel.lignes.iter().find(|l| l.eleve_id == op.eleve_id).cloned() {
+                let modifiee = match propres.get(&op.eleve_id) {
+                    Some(v) if *v == ligne.version => false,
+                    _ => op.version_base.map_or(ligne.etat != "non_pointe", |b| ligne.version > b),
+                };
+                let d = decider(ouvert, &ligne.etat, ligne.minutes_retard, modifiee, &op.etat, op.minutes);
+                if d == Decision::Appliquer {
+                    let saisie = SaisieLigne { etat: op.etat.clone(), minutes: op.minutes, lieu_code: op.lieu_code.clone() };
+                    match self.pointer_ligne_v2(etab, appel_id, op.eleve_id, acteur, role, saisie, "hors_ligne").await {
+                        Ok(l) => {
+                            propres.insert(op.eleve_id, l.version);
+                            if let Some(x) = appel.lignes.iter_mut().find(|x| x.eleve_id == op.eleve_id) {
+                                *x = l;
+                            }
+                            ("appliquee", None)
+                        }
+                        Err(EntDbError::SaisieInvalide(_)) => ("refusee", Some("saisie_invalide")),
+                        Err(e) => return Err(e),
+                    }
+                } else {
+                    resultat_de(&d)
+                }
+            } else {
+                ("refusee", Some("ligne_inconnue"))
+            };
+            self.operation_enregistrer(etab, appel_id, acteur, &op, resultat, raison).await?;
+            resultats.push(ResultatOperation { operation_id: op.operation_id, resultat: resultat.into(), raison_code: raison.map(String::from), rejouee: false });
+        }
+        let mut valide = false;
+        if let Some(v) = lot.valider {
+            let apres = self.appel_v2_lu(etab, appel_id, acteur, role).await?;
+            if apres.etat == "en_cours" && acceptable {
+                self.valider_appel_v2(etab, appel_id, acteur, role, ValidationAppel { confirme_non_pointes: v.confirme_non_pointes, canal: Some("hors_ligne".into()) }).await?;
+                valide = true;
+            }
+        }
+        Ok(ReponseLot { resultats, valide })
+    }
+
+    async fn operation_connue(&self, etab: Uuid, operation: Uuid, appel: Uuid, eleve: Uuid) -> Result<Option<(String, Option<String>)>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let r = sqlx::query("SELECT resultat, raison_code, appel_id, eleve_id FROM ent_appel_operation WHERE etablissement_id = $1 AND operation_id = $2")
+            .bind(etab)
+            .bind(operation)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+        tx.commit().await?;
+        match r {
+            None => Ok(None),
+            Some(r) => {
+                // Un identifiant réutilisé pour un autre appel ou un autre élève est une erreur de l'appareil, pas un rejeu.
+                if r.get::<Uuid, _>("appel_id") != appel || r.get::<Uuid, _>("eleve_id") != eleve {
+                    return Err(EntDbError::SaisieInvalide("identifiant d'opération déjà utilisé"));
+                }
+                Ok(Some((r.get("resultat"), r.get("raison_code"))))
+            }
+        }
+    }
+
+    async fn operation_enregistrer(&self, etab: Uuid, appel: Uuid, auteur: Uuid, op: &OperationHorsLigne, resultat: &str, raison: Option<&str>) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        // Les états hors liste ne passent pas la contrainte de la table : ils sont notés « present » avec le refus.
+        let etat = if matches!(op.etat.as_str(), "present" | "absent" | "retard" | "localise" | "present_dispense") { op.etat.as_str() } else { "present" };
+        let minutes = op.minutes.filter(|m| (1..=600).contains(m));
+        let lieu = op.lieu_code.as_deref().filter(|l| (1..=40).contains(&l.chars().count()));
+        sqlx::query(
+            "INSERT INTO ent_appel_operation (etablissement_id, operation_id, appel_id, eleve_id, auteur_id, etat, minutes, lieu_code,
+                    saisie_appareil_le, version_base, resultat, raison_code)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) ON CONFLICT DO NOTHING",
+        )
+        .bind(etab)
+        .bind(op.operation_id)
+        .bind(appel)
+        .bind(op.eleve_id)
+        .bind(auteur)
+        .bind(etat)
+        .bind(minutes)
+        .bind(lieu)
+        .bind(op.saisie_appareil_le)
+        .bind(op.version_base.filter(|v| *v >= 0))
+        .bind(resultat)
+        .bind(raison)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Conflits non tranchés (vie scolaire, `appel.corriger`), plus anciens d'abord.
+    pub async fn appel_conflits_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<ConflitVue>, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AppelCorriger).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let rows = sqlx::query(
+            "SELECT o.operation_id, o.appel_id, o.eleve_id, o.etat, o.minutes, o.lieu_code, o.raison_code, o.saisie_appareil_le, o.recue_le,
+                    (SELECT a.jour FROM ent_appel a WHERE a.etablissement_id = o.etablissement_id AND a.id = o.appel_id) AS jour,
+                    (SELECT trim(e.prenom || ' ' || e.nom) FROM ent_eleve e WHERE e.etablissement_id = o.etablissement_id AND e.id = o.eleve_id) AS eleve_nom
+               FROM ent_appel_operation o
+              WHERE o.etablissement_id = $1 AND o.resultat = 'conflit' AND o.tranche_decision IS NULL
+              ORDER BY o.recue_le, o.operation_id LIMIT 200",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await?;
+        Ok(rows
+            .iter()
+            .map(|r| {
+                let raison: String = r.get::<Option<String>, _>("raison_code").unwrap_or_default();
+                ConflitVue {
+                    operation_id: r.get("operation_id"),
+                    appel_id: r.get("appel_id"),
+                    eleve_id: r.get("eleve_id"),
+                    eleve_nom: r.get::<Option<String>, _>("eleve_nom").unwrap_or_default(),
+                    jour: r.get("jour"),
+                    etat_propose: r.get("etat"),
+                    minutes: r.get("minutes"),
+                    lieu_code: r.get("lieu_code"),
+                    raison_libelle: libelle_raison(&raison).to_string(),
+                    raison_code: raison,
+                    saisie_appareil_le: r.get("saisie_appareil_le"),
+                    recue_le: r.get("recue_le"),
+                }
+            })
+            .collect())
+    }
+
+    /// Tranche un conflit (AS-134). Droit `appel.corriger`. Une seule décision par conflit ; `appliquer` écrit la ligne
+    /// comme une correction de la vie scolaire (motif obligatoire, historisé).
+    pub async fn appel_conflit_trancher_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, operation: Uuid, t: TrancherConflit) -> Result<(), EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AppelCorriger).await?;
+        if t.decision != "appliquer" && t.decision != "ecarter" {
+            return Err(EntDbError::SaisieInvalide("décision inconnue"));
+        }
+        let motif = t.motif.as_deref().map(str::trim).filter(|m| !m.is_empty()).map(String::from);
+        if t.decision == "appliquer" && motif.is_none() {
+            return Err(EntDbError::SaisieInvalide("motif obligatoire pour appliquer l'opération"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let r = sqlx::query(
+            "SELECT appel_id, eleve_id, etat, minutes, lieu_code, resultat, tranche_decision FROM ent_appel_operation
+              WHERE etablissement_id = $1 AND operation_id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(operation)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or(EntDbError::Domain(domain_eleve::DomainError::NotFound))?;
+        let (resultat, deja): (String, Option<String>) = (r.get("resultat"), r.get("tranche_decision"));
+        if resultat != "conflit" || deja.is_some() {
+            tx.commit().await?;
+            return Err(EntDbError::ConflitDossier("conflit absent ou déjà tranché"));
+        }
+        let (appel, eleve): (Uuid, Uuid) = (r.get("appel_id"), r.get("eleve_id"));
+        if t.decision == "appliquer" {
+            tx.commit().await?;
+            self.corriger_ligne_for_actor(
+                etab,
+                appel,
+                eleve,
+                acteur,
+                role,
+                CorrectionLigne {
+                    etat: r.get("etat"),
+                    minutes: r.get("minutes"),
+                    lieu_code: r.get("lieu_code"),
+                    motif_code: Some("correction_vie_scolaire".into()),
+                    motif_texte: motif,
+                    version_base: None,
+                },
+                "web",
+            )
+            .await?;
+            tx = TenantTx::begin(self.pool(), etab).await?;
+        }
+        let res = sqlx::query(
+            "UPDATE ent_appel_operation SET tranche_decision = $3, tranche_par = $4, tranche_le = now()
+              WHERE etablissement_id = $1 AND operation_id = $2 AND resultat = 'conflit' AND tranche_decision IS NULL",
+        )
+        .bind(etab)
+        .bind(operation)
+        .bind(&t.decision)
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await?;
+        if res.rows_affected() == 0 {
+            return Err(EntDbError::ConflitDossier("conflit déjà tranché"));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn regle_des_conflits() {
+        use Decision::*;
+        // Ligne inchangée : on applique. Même état : rien à écrire.
+        assert_eq!(decider(true, "non_pointe", None, false, "absent", None), Appliquer);
+        assert_eq!(decider(true, "present", None, false, "absent", None), Appliquer);
+        assert_eq!(decider(true, "absent", None, true, "absent", None), Compatible("deja_a_jour"));
+        // R-AS10 : localisé ou présent constaté par un adulte l'emporte sur « absent » hors ligne.
+        assert_eq!(decider(true, "localise", None, true, "absent", None), Compatible("constat_adulte_gagne"));
+        assert_eq!(decider(true, "present", None, true, "absent", None), Compatible("constat_adulte_gagne"));
+        // Autre changement : conflit à trancher, jamais d'écrasement.
+        assert_eq!(decider(true, "absent", None, true, "present", None), Conflit("ligne_modifiee"));
+        assert_eq!(decider(true, "localise", None, true, "retard", Some(5)), Conflit("ligne_modifiee"));
+        // Un retard avec des minutes différentes n'est pas « déjà à jour ».
+        assert_eq!(decider(true, "retard", Some(5), false, "retard", Some(12)), Appliquer);
+        // Appel déjà validé par un autre : jamais d'écriture directe.
+        assert_eq!(decider(false, "present", None, false, "present", None), Compatible("deja_a_jour"));
+        assert_eq!(decider(false, "present", None, false, "absent", None), Compatible("constat_adulte_gagne"));
+        assert_eq!(decider(false, "absent", None, false, "present", None), Conflit("appel_deja_valide"));
+    }
+
+    #[test]
+    fn la_veille_et_le_jour_meme_seulement() {
+        let j = NaiveDate::from_ymd_opt(2026, 10, 12).unwrap();
+        assert!(jour_acceptable(j, j));
+        assert!(jour_acceptable(j - Duration::days(1), j));
+        assert!(!jour_acceptable(j - Duration::days(3), j));
+        assert!(!jour_acceptable(j + Duration::days(1), j));
+        assert_eq!(libelle_raison("trop_ancienne"), "Opération sur un appel de plus d'un jour");
+    }
+}

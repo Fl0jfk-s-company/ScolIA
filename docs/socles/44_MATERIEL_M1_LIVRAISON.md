@@ -3,7 +3,7 @@
 **Statut : implémenté et testé en local, non versé** (branche locale `claude/voyages-v6a`, empilée sur la pile voyages ; aucune PR). Conception : `docs/socles/44_MATERIEL.md` (rédigée par le fil 14, à valider par Florian).
 
 ## Livré
-- **Migration 743** `materiel_m1` : `ent_materiel_bien`, `ent_materiel_pret` (un seul prêt ouvert par bien, emprunteur élève OU agent), `ent_materiel_journal` et `ent_materiel_intervention_suivi` en ajout seul, `ent_materiel_intervention`. RLS posée, additive. Numéro sous 6434 : `MIGRATION_TAG` inchangé.
+- **Migration 4400** `materiel_m1` : `ent_materiel_bien`, `ent_materiel_pret` (un seul prêt ouvert par bien, emprunteur élève OU agent), `ent_materiel_journal` et `ent_materiel_intervention_suivi` en ajout seul, `ent_materiel_intervention`. RLS posée, additive. Numéro sous 6434 : `MIGRATION_TAG` inchangé.
 - **`ent-db/src/materiel_m1.rs`** : inventaire, changement d'état (réparation, perte, réforme, version obligatoire), prêt, retour (constatation d'état, jamais une facture), liste des prêts avec retards (listés, jamais notifiés), « mes prêts », ouverture d'une demande (bien ou lieu, pas de doublon sur un bien déjà signalé), file triée urgence puis ancienneté, suivi (transitions admises, refus motivé).
 - **`ent-api/src/materiel.rs`** : `/materiel/biens`, `/materiel/biens/{id}/etat`, `/materiel/prets`, `/materiel/prets/{id}/retour`, `/materiel/mes-prets`, `/materiel/interventions`, `/materiel/interventions/{id}/suivi`.
 - Registre des données (5 tables), registre de fusion des élèves (`ent_materiel_pret`, domaine « Matériel et prêts »), compteur RLS (+5), `MIGRATIONS.md`.

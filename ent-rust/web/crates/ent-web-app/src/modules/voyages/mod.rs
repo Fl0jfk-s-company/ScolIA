@@ -278,6 +278,8 @@ pub fn PageNouveauVoyage() -> impl IntoView {
     let effectif = RwSignal::new(String::new());
     let adultes = RwSignal::new(String::new());
     let rdv = RwSignal::new(String::new());
+    let limite = RwSignal::new(String::new());
+    let paiement = RwSignal::new(String::new());
     let car = RwSignal::new(false);
     let choisies = RwSignal::new(Vec::<Uuid>::new());
     let erreurs = RwSignal::new(Vec::<(String, String)>::new());
@@ -308,6 +310,8 @@ pub fn PageNouveauVoyage() -> impl IntoView {
             effectif: effectif.get_untracked(),
             adultes: adultes.get_untracked(),
             point_rendez_vous: rdv.get_untracked(),
+            limite: limite.get_untracked(),
+            paiement: paiement.get_untracked(),
             besoin_car: car.get_untracked(),
             classes: choisies.get_untracked(),
         };
@@ -355,6 +359,8 @@ pub fn PageNouveauVoyage() -> impl IntoView {
             <ChampTexte id="voy-effectif" libelle="Nombre d'élèves prévu" genre="number" valeur=effectif erreur=erreur_de("voy-effectif")/>
             <ChampTexte id="voy-adultes" libelle="Nombre d'adultes prévu" genre="number" valeur=adultes erreur=erreur_de("voy-adultes")/>
             <ChampTexte id="voy-rdv" libelle="Point de rendez-vous" valeur=rdv/>
+            <ChampTexte id="voy-limite" libelle="Date limite d'inscription" genre="date" valeur=limite erreur=erreur_de("voy-limite")/>
+            <ChampTexte id="voy-paiement" libelle="Modalités de paiement" valeur=paiement aide="Échéances, moyens acceptés, à qui remettre le règlement."/>
             <Case id="voy-car" libelle="Un car est nécessaire" coche=car/>
             <ZoneTexte id="voy-objectifs" libelle="Objectifs pédagogiques" valeur=objectifs/>
             <fieldset id="voy-classes" class="voy-classes">
@@ -467,6 +473,8 @@ fn Fiche(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
                 <dt>"Effectif prévu"</dt><dd>{match s.effectif_eleves_declare { Some(n) => format!("{n} élève(s), {} adulte(s)", s.effectif_adultes_declare.unwrap_or(0)), None => "Non précisé".into() }}</dd>
                 <dt>"Inscrits"</dt><dd>{format!("{} (désistés ou retirés : {})", d.nb_inscrits, d.nb_desistes)}</dd>
                 <dt>"Rendez-vous"</dt><dd>{s.point_rendez_vous.clone().unwrap_or_else(|| "Non précisé".into())}</dd>
+                <dt>"Date limite d'inscription"</dt><dd>{s.inscription_limite.map(|d| d.format("%d/%m/%Y").to_string()).unwrap_or_else(|| "Non fixée".into())}</dd>
+                <dt>"Modalités de paiement"</dt><dd>{s.paiement_modalites.clone().unwrap_or_else(|| "Non précisées".into())}</dd>
                 <dt>"Car"</dt><dd>{if s.besoin_car { "Nécessaire" } else { "Non" }}</dd>
                 {s.objectifs.clone().map(|o| view! { <dt>"Objectifs"</dt><dd>{o}</dd> })}
             </dl>

@@ -1,0 +1,7 @@
+# « Arrêté de la paie » (socle 49, RH4c, fiche RH-M1) : périodes, anomalies du mois, motif d'une anomalie, arrêt de la période.
+# Fixtures dans `contrat/mobile/arret_paie/`, décodées par `ArretPaieTest` (Kotlin) et `ArretPaieTests` (Swift).
+# Droit `paie.arreter` côté serveur ; refus s'il reste une anomalie bloquante non motivée et refus de toucher à sa propre paie.
+GET /paie/periodes
+GET /paie/periodes/{id}/controles
+POST /paie/periodes/{id}/anomalies-motivees
+POST /paie/periodes/{id}/arret

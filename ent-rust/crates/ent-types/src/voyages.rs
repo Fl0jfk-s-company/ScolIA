@@ -49,6 +49,12 @@ pub struct SortieSaisieDto {
     pub consignes_transport: Option<String>,
     #[serde(default)]
     pub places_encadrant_a_pourvoir: i32,
+    /// Dernier jour d'inscription (au plus tard le jour du départ).
+    #[serde(default)]
+    pub inscription_limite: Option<chrono::NaiveDate>,
+    /// Modalités de paiement annoncées aux familles (texte libre).
+    #[serde(default)]
+    pub paiement_modalites: Option<String>,
 }
 
 /// Modification : la version lue et les champs du projet.
@@ -101,6 +107,10 @@ pub struct SortieDto {
     pub point_rendez_vous: Option<String>,
     pub consignes_transport: Option<String>,
     pub places_encadrant_a_pourvoir: i32,
+    #[serde(default)]
+    pub inscription_limite: Option<chrono::NaiveDate>,
+    #[serde(default)]
+    pub paiement_modalites: Option<String>,
     pub contournement_devis_motif: Option<String>,
     pub liste_confirmee_le: Option<DateTime<Utc>>,
     pub version: i32,
