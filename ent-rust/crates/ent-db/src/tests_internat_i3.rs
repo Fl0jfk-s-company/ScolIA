@@ -4819,8 +4819,11 @@ fn p4_r8_garde_statique_le_declencheur_de_remise_des_participants_est_dans_la_mi
     ] {
         assert!(sql.contains(attendu), "la migration 2827 doit contenir : {attendu}");
     }
-    let migrate = include_str!("migrate.rs");
-    assert!(migrate.contains("m!(\"2827_internat_i3_suites\")"), "2827 est enregistrée dans migrate.rs");
+    // Le registre est généré depuis le répertoire `migrations/` (build.rs d'ent-db-noyau) : 2827 y figure si le fichier existe.
+    assert!(
+        crate::migrate::MIGRATIONS.iter().any(|(nom, _)| *nom == "2827_internat_i3_suites"),
+        "2827 est enregistrée dans le registre des migrations"
+    );
 }
 
 /// M7 — un code de classe se répète d'une année à l'autre : la messagerie retient d'abord LA SEULE classe de l'année courante,

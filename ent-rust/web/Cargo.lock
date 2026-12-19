@@ -1063,6 +1063,7 @@ dependencies = [
  "leptos_router",
  "serde",
  "serde_json",
+ "sha2",
  "uuid",
  "wasm-bindgen",
  "wasm-bindgen-futures",
