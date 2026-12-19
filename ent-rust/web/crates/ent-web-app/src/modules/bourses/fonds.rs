@@ -267,12 +267,22 @@ fn Commission(fonds: Uuid, ecriture: Ecriture) -> impl IntoView {
             .bourses_consultations_commission(fonds)
             .await
     });
+    let recherche = RwSignal::new(String::new());
     let compte = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
+    let candidats = LocalResource::new(move || {
+        let q = recherche.get();
+        async move {
+            if q.trim().chars().count() < 2 {
+                return Ok(Vec::new());
+            }
+            session::client().bourses_chercher_comptes(&q).await
+        }
+    });
     let soumettre = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let Ok(u) = compte.get_untracked().trim().parse::<Uuid>() else {
-            erreur.set(Some("Identifiant de compte invalide.".to_string()));
+            erreur.set(Some("Choisissez un compte dans la liste.".to_string()));
             return;
         };
         erreur.set(None);
@@ -314,7 +324,14 @@ fn Commission(fonds: Uuid, ecriture: Ecriture) -> impl IntoView {
                 }.into_any(),
             }}
             <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
-                <ChampTexte id=format!("brs-membre-{fonds}") libelle="Identifiant du compte" valeur=compte requis=true/>
+                <ChampTexte id=format!("brs-membre-q-{fonds}") libelle="Rechercher un compte" valeur=recherche aide="Au moins deux lettres du nom ou du courriel."/>
+                {move || match candidats.get() {
+                    Some(Ok(l)) if !l.is_empty() => {
+                        let options = l.into_iter().map(|c| (c.user_id.to_string(), format!("{} ({})", c.libelle, c.role))).collect();
+                        view! { <Selection id=format!("brs-membre-c-{fonds}") libelle="Compte" valeur=compte options=options requis=true/> }.into_any()
+                    }
+                    _ => ().into_any(),
+                }}
                 {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
                 <div class="fgc-actions">
                     <Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Désigner le membre"</Bouton>

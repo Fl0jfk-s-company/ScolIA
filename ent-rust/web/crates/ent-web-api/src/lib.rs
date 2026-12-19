@@ -248,7 +248,7 @@ pub use apprentissage_suivi::{
 };
 pub use bourses::{
     AideFamille, AidesFamille, AttributionAide, BilanRelances, CampagneBourse, DemandeFonds,
-    ConsultationCommission, DeliberationFonds, MembreCommission, DemandeFondsCommission, DemandeFondsFamille, DispositifAide, DossierBourse,
+    CompteCandidat, ConsultationCommission, DeliberationFonds, FondsCommission, MembreCommission, DemandeFondsCommission, DemandeFondsFamille, DispositifAide, DossierBourse,
     DossierBourseFamille, DossierIncomplet, EcheanceBourse, EcheanceBourseFamille, EchelonPilotage,
     FondsBourse, LigneBaremeBourse, PilotageBourses, PrimeBourse, PrimeFamille, QuotientBourse,
     RecoursBourse,

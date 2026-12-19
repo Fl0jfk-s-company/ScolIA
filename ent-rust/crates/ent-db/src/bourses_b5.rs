@@ -156,6 +156,14 @@ pub struct MembreCommissionVue {
     pub fin: Option<NaiveDate>,
 }
 
+/// Compte de l'établissement proposé à la désignation (nom ou courriel, rôle).
+#[derive(Debug, Clone, Serialize)]
+pub struct CompteCandidatVue {
+    pub user_id: Uuid,
+    pub libelle: String,
+    pub role: String,
+}
+
 /// Une lecture de la commission par un membre, telle que la gestion la relit.
 #[derive(Debug, Clone, Serialize)]
 pub struct ConsultationCommissionVue {
@@ -439,14 +447,14 @@ impl PgEnt {
         if existe.is_none() {
             return Err(introuvable());
         }
-        let compte: Option<(Uuid,)> = sqlx::query_as("SELECT user_id FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2")
+        let compte: Option<(Uuid,)> = sqlx::query_as("SELECT m.user_id FROM ent_membership m WHERE m.etablissement_id = $1 AND m.user_id = $2 AND m.etat = 'ouvert' AND (m.date_fin IS NULL OR m.date_fin >= ent_aujourdhui_etab(m.etablissement_id)) AND NOT ent_agent_acces_suspendu(m.user_id, m.etablissement_id)")
             .bind(etab)
             .bind(cmd.user_id)
             .fetch_optional(&mut *tx)
             .await
             .map_err(db)?;
         if compte.is_none() {
-            return Err(refus(RefusMetier::Invalide, "ce compte n'existe pas dans l'établissement : un membre doit déjà avoir un compte"));
+            return Err(refus(RefusMetier::Invalide, "ce compte n'existe pas (ou n'est plus actif) dans l'établissement : un membre doit déjà avoir un compte actif"));
         }
         let id = Uuid::new_v4();
         let r = sqlx::query(
@@ -467,6 +475,40 @@ impl PgEnt {
         let vue = membre_vue(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(vue)
+    }
+
+    /// Recherche par nom ou courriel (deux lettres au moins, vingt résultats au plus) parmi les comptes actifs de l'établissement,
+    /// pour désigner un membre. Gestion seulement ; ne renvoie ni élève ni donnée de dossier.
+    pub async fn bourses_fonds_comptes_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, q: &str) -> Result<Vec<CompteCandidatVue>, EntDbError> {
+        self.b0_droit(etab, acteur, role).await?;
+        let needle = q.trim();
+        if needle.chars().count() < 2 {
+            return Ok(Vec::new());
+        }
+        let motif = format!("%{}%", needle.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let rows = sqlx::query(
+            "SELECT u.id, u.email, u.display_name, m.role FROM ent_user u
+               JOIN ent_membership m ON m.user_id = u.id AND m.etablissement_id = $1
+              WHERE m.role <> 'eleve' AND m.etat = 'ouvert' AND (m.date_fin IS NULL OR m.date_fin >= ent_aujourdhui_etab(m.etablissement_id))
+                AND NOT ent_agent_acces_suspendu(m.user_id, m.etablissement_id)
+                AND (u.email ILIKE $2 OR COALESCE(u.display_name, '') ILIKE $2)
+              ORDER BY COALESCE(u.display_name, u.email) LIMIT 20",
+        )
+        .bind(etab)
+        .bind(&motif)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(rows
+            .into_iter()
+            .map(|r| {
+                let nom: Option<String> = r.get("display_name");
+                let email: String = r.get("email");
+                CompteCandidatVue { user_id: r.get("id"), libelle: nom.filter(|n| !n.trim().is_empty()).unwrap_or(email), role: r.get("role") }
+            })
+            .collect())
     }
 
     /// Retire un membre (définitif : une nouvelle désignation crée une nouvelle ligne).
@@ -508,7 +550,10 @@ impl PgEnt {
         let rows = sqlx::query(
             "SELECT f.id, f.annee_scolaire, f.nature, f.libelle FROM brs_fonds f
               WHERE f.etablissement_id = $1 AND EXISTS (SELECT 1 FROM brs_fonds_membre m WHERE m.etablissement_id = f.etablissement_id
-                    AND m.fonds_id = f.id AND m.user_id = $2 AND m.fin IS NULL)
+                    AND m.fonds_id = f.id AND m.user_id = $2 AND m.fin IS NULL
+                    AND EXISTS (SELECT 1 FROM ent_membership c WHERE c.etablissement_id = m.etablissement_id AND c.user_id = m.user_id
+                                AND c.etat = 'ouvert' AND (c.date_fin IS NULL OR c.date_fin >= ent_aujourdhui_etab(c.etablissement_id))
+                                AND NOT ent_agent_acces_suspendu(c.user_id, c.etablissement_id)))
               ORDER BY f.annee_scolaire DESC, f.nature",
         )
         .bind(etab)
@@ -532,7 +577,8 @@ impl PgEnt {
         statut_filtre(&statut)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let membre: Option<(Uuid,)> = sqlx::query_as(
-            "SELECT id FROM brs_fonds_membre WHERE etablissement_id = $1 AND fonds_id = $2 AND user_id = $3 AND fin IS NULL",
+            "SELECT b.id FROM brs_fonds_membre b JOIN ent_membership m ON m.etablissement_id = b.etablissement_id AND m.user_id = b.user_id
+              WHERE b.etablissement_id = $1 AND b.fonds_id = $2 AND b.user_id = $3 AND b.fin IS NULL AND m.etat = 'ouvert' AND (m.date_fin IS NULL OR m.date_fin >= ent_aujourdhui_etab(m.etablissement_id)) AND NOT ent_agent_acces_suspendu(m.user_id, m.etablissement_id)",
         )
         .bind(etab)
         .bind(fonds)

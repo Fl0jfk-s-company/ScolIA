@@ -38,6 +38,7 @@ pub fn routes() -> Router<AppState> {
         .route("/bourses/fonds/{id}/deliberations", get(deliberations_fonds).post(enregistrer_deliberation_fonds))
         .route("/bourses/fonds/{id}/membres", get(membres_fonds).post(ajouter_membre_fonds))
         .route("/bourses/fonds/membres/{id}/retrait", post(retirer_membre_fonds))
+        .route("/bourses/fonds/comptes", get(comptes_candidats))
         .route("/bourses/fonds/{id}/consultations", get(consultations_fonds))
         .route("/moi/commission/fonds", get(mes_fonds_commission))
         .route("/moi/commission/fonds/{id}/demandes", get(commission_membre))
@@ -201,6 +202,16 @@ async fn enregistrer_deliberation_fonds(
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
+}
+
+#[derive(Deserialize)]
+struct RechercheCompte {
+    q: Option<String>,
+}
+
+/// Recherche de comptes à désigner (gestion) : deux lettres au moins.
+async fn comptes_candidats(State(st): State<AppState>, s: EntSession, Query(r): Query<RechercheCompte>) -> Res<Json<Vec<ent_db::bourses_b5::CompteCandidatVue>>> {
+    json(st.ent.bourses_fonds_comptes_for_actor(s.etablissement_id, s.user_id, &s.role, &r.q.unwrap_or_default()).await)
 }
 
 async fn membres_fonds(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ent_db::bourses_b5::MembreCommissionVue>>> {

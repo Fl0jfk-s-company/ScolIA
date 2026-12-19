@@ -574,6 +574,24 @@ pub struct MembreCommission {
     pub fin: Option<NaiveDate>,
 }
 
+/// Compte proposé à la désignation d'un membre (nom ou courriel, rôle).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct CompteCandidat {
+    pub user_id: Uuid,
+    pub libelle: String,
+    pub role: String,
+}
+
+/// Fonds dont je suis membre de la commission.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct FondsCommission {
+    pub id: Uuid,
+    pub annee_scolaire: String,
+    pub nature: String,
+    pub nature_libelle: String,
+    pub libelle: String,
+}
+
 /// Une lecture de la commission par un membre (journal, jamais le contenu lu).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct ConsultationCommission {
@@ -704,6 +722,32 @@ impl ApiClient {
             Some(serde_json::json!({})),
         )
         .await
+    }
+
+    /// `GET /bourses/fonds/comptes?q=` : deux lettres au moins, vingt comptes au plus.
+    pub async fn bourses_chercher_comptes(&self, q: &str) -> Result<Vec<CompteCandidat>, ApiError> {
+        let q = crate::encoder_requete(q);
+        self.appel(Methode::Get, &format!("/bourses/fonds/comptes?q={q}"), None)
+            .await
+    }
+
+    /// `GET /moi/commission/fonds` : les fonds dont je suis membre de la commission.
+    pub async fn bourses_mes_fonds_commission(&self) -> Result<Vec<FondsCommission>, ApiError> {
+        self.appel(Methode::Get, "/moi/commission/fonds", None)
+            .await
+    }
+
+    /// `GET /moi/commission/fonds/{id}/demandes?statut=` : lecture pseudonymisée, journalisée côté serveur.
+    pub async fn bourses_commission_membre(
+        &self,
+        fonds: Uuid,
+        statut: &str,
+    ) -> Result<Vec<DemandeFondsCommission>, ApiError> {
+        let mut chemin = format!("/moi/commission/fonds/{fonds}/demandes");
+        if !statut.is_empty() {
+            chemin.push_str(&format!("?statut={}", crate::encoder_requete(statut)));
+        }
+        self.appel(Methode::Get, &chemin, None).await
     }
 
     /// `GET /bourses/fonds/{id}/consultations` : journal des lectures de la commission.

@@ -168,6 +168,10 @@ async fn un_membre_de_la_commission_lit_la_vue_pseudonymisee_et_chaque_lecture_e
     assert!(matches!(ent.bourses_fonds_membre_ajouter_for_actor(etab, membre, "parent", social.id, AjouterMembre { user_id: membre }).await, Err(EntDbError::Forbidden)));
     assert!(matches!(ent.bourses_fonds_membre_ajouter_for_actor(etab, compta, "compta", social.id, AjouterMembre { user_id: Uuid::new_v4() }).await, Err(EntDbError::Refus(RefusMetier::Invalide, _))));
     let m = ent.bourses_fonds_membre_ajouter_for_actor(etab, compta, "compta", social.id, AjouterMembre { user_id: membre }).await.unwrap();
+    // Recherche de comptes : gestion seulement, deux lettres au moins.
+    assert!(matches!(ent.bourses_fonds_comptes_for_actor(etab, membre, "parent", "ab").await, Err(EntDbError::Forbidden)));
+    assert!(ent.bourses_fonds_comptes_for_actor(etab, compta, "compta", "a").await.unwrap().is_empty());
+    assert!(ent.bourses_fonds_comptes_for_actor(etab, compta, "compta", "%%").await.unwrap().len() <= 20);
     assert!(matches!(ent.bourses_fonds_membre_ajouter_for_actor(etab, compta, "compta", social.id, AjouterMembre { user_id: membre }).await, Err(EntDbError::Refus(RefusMetier::Conflit, _))));
 
     // Lecture : pseudonymisée (aucune identité), journalisée ; un autre fonds reste fermé au membre.
