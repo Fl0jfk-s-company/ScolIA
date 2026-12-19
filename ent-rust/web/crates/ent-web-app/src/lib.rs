@@ -104,7 +104,6 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("examens/mes-invitations") view=modules::examens_certifs::PageMesInvitations/>
                     <Route path=path!("delegations") view=modules::delegations::PageDelegations/>
                     <Route path=path!("personnels/agents/:id/depart") view=modules::personnels_depart::PageDepartAgent/>
-                    <Route path=path!("personnels/arrivee") view=modules::personnels_arrivee::PageArriveeAgent/>
                     <Route path=path!("personnels/annuaire") view=modules::personnels_annuaire::PageAnnuaire/>
                     <Route path=path!("personnels/agents/:id") view=modules::personnels_annuaire::PageFicheAgent/>
                     <Route path=path!("personnels/mon-espace") view=modules::personnels_moi::PageMonEspace/>
@@ -369,6 +368,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("direction/roles/nouveau") view=modules::roles::PageNouveauRole/>
                         <Route path=path!("direction/roles/groupes") view=modules::roles::PageResponsables/>
                         <Route path=path!("direction/roles/:id") view=modules::roles::PageRole/>
+                        <Route path=path!("personnels/arrivee") view=modules::personnels_arrivee::PageArriveeAgent/>
                     </ParentRoute>
                 </ParentRoute>
             </Routes>
