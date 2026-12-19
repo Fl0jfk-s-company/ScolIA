@@ -1,0 +1,4 @@
+# Appels du jour (socle 12), vie scolaire : séances sans appel complet, incohérences de présence, relance du professeur.
+# Le tableau du jour, les déclarations d'absence à l'accueil, le décompte et les signalements restent sur le web (D-003).
+GET /vs/verification-appels
+POST /vs/appels/relancer

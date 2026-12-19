@@ -3576,8 +3576,8 @@ pub struct CreerAnnonceBody {
     pub audience: String,
     #[serde(default)]
     pub cible_classe: Option<String>,
-    /// M0b (D8) : `false` (défaut) = aperçu chiffré, rien n'est envoyé ; l'auteur confirme avec
-    /// `POST /annonces/{id}/confirmer`. `true` : confirmation immédiate (outils internes).
+    /// M0b (D8) : toujours l'aperçu chiffré ; l'auteur confirme avec `POST /annonces/{id}/confirmer`.
+    /// `true` est refusé (PD-01 : plus de publication sans aperçu).
     #[serde(default)]
     pub confirmer: bool,
 }

@@ -159,3 +159,74 @@ pub(crate) async fn envoyer_octets(
 ) -> Result<(u16, Vec<u8>), ApiError> {
     Err(ApiError::Indisponible)
 }
+
+/// `POST` JSON dont la réponse est un contenu binaire (PDF rendu par la requête). `(statut, octets)`.
+#[cfg(target_arch = "wasm32")]
+pub(crate) async fn envoyer_octets_post(
+    url: &str,
+    auth: Auth<'_>,
+    corps: Option<serde_json::Value>,
+) -> Result<(u16, Vec<u8>), ApiError> {
+    use gloo_net::http::Request;
+
+    let mut req = Request::post(url);
+    match auth {
+        Auth::Bearer(j) => req = req.header("Authorization", &format!("Bearer {j}")),
+        Auth::Cookie => req = req.header(EN_TETE_CSRF, "1"),
+        Auth::Preinscription(j) => req = req.header(EN_TETE_PREINSCRIPTION, j),
+        Auth::Aucun => {}
+    }
+    let reponse = match corps {
+        Some(c) => {
+            req.json(&c)
+                .map_err(|e| ApiError::Reseau(e.to_string()))?
+                .send()
+                .await
+        }
+        None => req.send().await,
+    }
+    .map_err(|e| ApiError::Reseau(e.to_string()))?;
+    let statut = reponse.status();
+    let octets = reponse
+        .binary()
+        .await
+        .map_err(|e| ApiError::Reseau(e.to_string()))?;
+    Ok((statut, octets))
+}
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "natif"))]
+pub(crate) async fn envoyer_octets_post(
+    url: &str,
+    auth: Auth<'_>,
+    corps: Option<serde_json::Value>,
+) -> Result<(u16, Vec<u8>), ApiError> {
+    let mut req = reqwest::Client::new().post(url);
+    match auth {
+        Auth::Bearer(j) => req = req.bearer_auth(j),
+        Auth::Cookie => req = req.header(EN_TETE_CSRF, "1"),
+        Auth::Preinscription(j) => req = req.header(EN_TETE_PREINSCRIPTION, j),
+        Auth::Aucun => {}
+    }
+    if let Some(c) = corps {
+        req = req.json(&c);
+    }
+    let reponse = req
+        .send()
+        .await
+        .map_err(|e| ApiError::Reseau(e.to_string()))?;
+    let statut = reponse.status().as_u16();
+    let octets = reponse
+        .bytes()
+        .await
+        .map_err(|e| ApiError::Reseau(e.to_string()))?;
+    Ok((statut, octets.to_vec()))
+}
+
+#[cfg(all(not(target_arch = "wasm32"), not(feature = "natif")))]
+pub(crate) async fn envoyer_octets_post(
+    _url: &str,
+    _auth: Auth<'_>,
+    _corps: Option<serde_json::Value>,
+) -> Result<(u16, Vec<u8>), ApiError> {
+    Err(ApiError::Indisponible)
+}
