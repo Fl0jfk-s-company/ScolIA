@@ -51,6 +51,13 @@ pub const FICHIERS_DU_SERVICE: &[&str] = &[
     "paiements_remise.rs",
     // Socle 25, lot P2 : mandats SEPA électroniques et papier (même domaine que `facturation_mandats.rs`).
     "paiements_mandats.rs",
+    // Socle 25 (P1d à P10) : même domaine financier (règlements, reçus, lots de prélèvements, relevés, attestations, porte-monnaie).
+    "paiements_attestation.rs",
+    "paiements_banque.rs",
+    "paiements_lots.rs",
+    "paiements_porte_monnaie.rs",
+    "paiements_reglement.rs",
+    "paiements_rtransactions.rs",
 ];
 
 /// Chemin par lequel un geste est arrivé (colonne `ent_fin_journal.chemin`).
