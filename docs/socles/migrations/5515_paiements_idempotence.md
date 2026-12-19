@@ -1,0 +1,2 @@
+### Socle 25, contre-revue des lots P1d et P9 (2026-12-18)
+**5515** `paiements_idempotence` : colonne facultative `cle_idempotence` (8 à 100 caractères) sur `ent_fin_reglement` et `ent_fin_porte_monnaie_mouvement`, avec index unique partiel par établissement. Un second envoi avec la même clé est refusé (409), jamais enregistré deux fois. Colonnes nullables : les lignes existantes et les clients sans clé ne changent pas. Aucune colonne JSON.
