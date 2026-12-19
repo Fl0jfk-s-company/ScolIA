@@ -1296,6 +1296,14 @@ jobs:
             -only-testing:ScolIAUITests -resultBundlePath "$RUNNER_TEMP/captures.xcresult" > "$RUNNER_TEMP/xcodebuild.log" 2>&1 \
             || { grep -nE "error:|Testing failed|Test Case .* failed|Invalid |Cannot |Missing " "$RUNNER_TEMP/xcodebuild.log" | head -60; tail -n 25 "$RUNNER_TEMP/xcodebuild.log"; exit 1; }
         # Succès : résumé des tests.
+      - name: Extraire les captures du résultat de test
+        if: always()
+        run: |
+          # Le test tourne dans le simulateur : il n'hérite pas de SCOLIA_CAPTURES_SORTIE et écrit dans son bac à sable.
+          # Les PNG sont joints au résultat (XCTAttachment) : on les en extrait.
+          if [ -d "$RUNNER_TEMP/captures.xcresult" ]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/captures.xcresult" --output-path "$SCOLIA_CAPTURES_SORTIE" || true
+          fi
       - name: Compte des captures
         if: always()
         run: |
