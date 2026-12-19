@@ -49,6 +49,7 @@ enum RegistreEcrans {
             ecranDispensesPresence,
             ecranRetards,
             EcranDeclare(.apprentissage) { EcranApprentissage(modele: $0.modele, profil: $0.espace.profil) },
+            EcranDeclare(.postbacBts) { EcranPostbacBts(modele: $0.modele) },
         ]
 
     static func pour(_ module: Module) -> EcranDeclare? {

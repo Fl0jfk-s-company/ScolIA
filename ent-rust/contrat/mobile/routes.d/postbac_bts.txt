@@ -1,0 +1,4 @@
+# Mon BTS (socle 51, lot PBA3-b), lecture seule : l'étudiant en BTS voit ses modes d'évaluation, les dates de CCF à venir (jamais
+# une note), ses bénéfices d'épreuve, ses crédits décidés, ses attestations et ses stages. Décisions, attestation, contrôle des stages
+# et pondération restent sur le web (D-003). Le serveur répond 404 « introuvable » à qui n'est pas étudiant en BTS.
+GET /postbac/bts/moi

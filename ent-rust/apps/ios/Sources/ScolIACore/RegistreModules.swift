@@ -47,6 +47,7 @@ public enum RegistreModules {
             DispensesPresenceModule.declaration,
             RetardsModule.declaration,
             Apprentissage.declaration,
+            PostbacBts.declaration,
             Orientation.declaration,
         ]
 

@@ -49,6 +49,7 @@ object RegistreModules {
         DispensesPresenceModule.declaration,
         RetardsModule.declaration,
         Apprentissage.DECLARATION,
+        PostbacBts.DECLARATION,
         Orientation.DECLARATION,
     )
 
