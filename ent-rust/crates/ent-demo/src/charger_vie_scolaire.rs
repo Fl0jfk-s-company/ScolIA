@@ -22,11 +22,11 @@ use ent_db::PgEnt;
 use ent_db::discipline_d1::{DeclarerIncidentD1, PersonneDeclaree};
 use ent_db::discipline_d2::DonnerPunitions;
 use ent_db::discipline_d3::EngagerProcedure;
-use ent_db::discipline_d5::PlanifierSeance;
+use ent_db::discipline_d5::{AjouterMembre, Convoquer, PlanifierSeance, SiegeEntree};
 use ent_db::sante_acc::{Audience, ExtrasPai, NouveauPassage, PublierContrainte};
 use ent_discipline::{
     FormationConseil, Gravite, InstanceSeance, LieuType, ModeRemise, NaturePieceProcedure,
-    NaturePunition, NatureSuite, Origine, Precision, RoleImplique,
+    NaturePunition, NatureSuite, Origine, Precision, QualiteMembre, RoleImplique,
 };
 use uuid::Uuid;
 
@@ -116,6 +116,8 @@ pub struct RapportDiscipline {
     pub punitions: usize,
     pub procedures: usize,
     pub conseil_planifie: bool,
+    /// Sièges du conseil pourvus et convoqués.
+    pub sieges: usize,
     pub refus: Vec<String>,
 }
 
@@ -444,6 +446,7 @@ pub async fn charger_discipline(
             .aujourdhui_etablissement(etab)
             .await
             .map_err(etape("jour de l'établissement"))?;
+        let conseil_procedure = conseil[0];
         let jour = jour_de_seance(aujourdhui, 21);
         let debut = Utc.from_utc_datetime(
             &jour.and_time(NaiveTime::from_hms_opt(14, 0, 0).unwrap_or_default()),
@@ -459,12 +462,31 @@ pub async fn charger_discipline(
                     debut,
                     lieu: "Salle des conseils".into(),
                     delocalisation_motif: None,
-                    procedures: conseil,
+                    procedures: conseil.clone(),
                 },
             )
             .await
         {
-            Ok(_) => r.conseil_planifie = true,
+            Ok(seance) => {
+                r.conseil_planifie = true;
+                let procedure = conseil_procedure;
+                match composer_et_convoquer(
+                    ent,
+                    jeu,
+                    etab,
+                    (*dir_user, dir_role),
+                    seance.id,
+                    procedure,
+                    &mut sessions,
+                )
+                .await
+                {
+                    Ok(n) => r.sieges = n,
+                    Err(e) => r.refus.push(format!(
+                        "composition ou convocation du conseil refusée : {e}"
+                    )),
+                }
+            }
             Err(e) => r.refus.push(format!("séance du conseil refusée : {e}")),
         }
     }
@@ -638,6 +660,185 @@ pub async fn charger_infirmerie(
         }
     }
     Ok(r)
+}
+
+/// Premiers comptes (de la liste de sujets du jeu) qui ouvrent une session : `(sujet, user, rôle)`.
+async fn premiers_comptes(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    sujets: Vec<&str>,
+    combien: usize,
+    cache: &mut HashMap<String, Option<(Uuid, String)>>,
+) -> Vec<Uuid> {
+    let mut v = Vec::new();
+    for s in sujets {
+        if v.len() == combien {
+            break;
+        }
+        if let Some((u, _)) = session_personnel(ent, jeu, etab, s, cache).await {
+            if !v.contains(&u) {
+                v.push(u);
+            }
+        }
+    }
+    v
+}
+
+/// Compose le conseil de discipline du lycée (14 sièges, D511-20) avec les comptes du jeu, arrête la composition de la
+/// séance et convoque : président (la cheffe d'établissement), adjointe du lycée, CPE du lycée, gestionnaire, quatre
+/// professeurs, l'infirmière (personnel de santé), deux parents et trois élèves d'autres foyers, jamais l'élève concerné.
+/// Rejouable : un membre déjà au conseil n'est pas ajouté deux fois. Retourne le nombre de sièges.
+async fn composer_et_convoquer(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    (dir_user, dir_role): (Uuid, &str),
+    seance: Uuid,
+    procedure: Uuid,
+    cache: &mut HashMap<String, Option<(Uuid, String)>>,
+) -> Result<usize, ErreurDemo> {
+    let pers = table(jeu, "07_personnels")?;
+    let (pid, pfon) = (pers.colonne("id"), pers.colonne("fonction"));
+    let par_fonction = |motif: &str, n: usize| -> Vec<&str> {
+        pfon.iter()
+            .enumerate()
+            .filter(|(_, f)| f.contains(motif))
+            .map(|(i, _)| pid[i])
+            .take(n)
+            .collect()
+    };
+    // Élèves et responsables du lycée, hors l'élève concerné et hors élèves déjà au dossier disciplinaire.
+    let concerne = lignes(table(jeu, "22_sanctions")?)
+        .into_iter()
+        .find(|s| s["type"] == "conseil_de_discipline")
+        .and_then(|s| s.get("incident_id").copied().map(str::to_string))
+        .and_then(|inc| {
+            lignes(jeu.tables.get("21_incidents_discipline")?)
+                .into_iter()
+                .find(|i| i["id"] == inc)
+                .map(|i| i["eleve_id"].to_string())
+        })
+        .ok_or(ErreurDemo::Manifeste)?;
+    let au_dossier: Vec<&str> = table(jeu, "21_incidents_discipline")?.colonne("eleve_id");
+    let lycee: Vec<&str> = {
+        let t = table(jeu, "11_eleves")?;
+        t.colonne("id")
+            .into_iter()
+            .zip(t.colonne("niveau"))
+            .filter(|(id, n)| {
+                matches!(*n, "2nde" | "1re" | "Tle") && *id != concerne && !au_dossier.contains(id)
+            })
+            .map(|(id, _)| id)
+            .collect()
+    };
+    let liens = lignes(table(jeu, "12_liens_responsables")?);
+    let resp_concerne: Vec<&str> = liens
+        .iter()
+        .filter(|l| l["eleve_id"] == concerne)
+        .map(|l| l["responsable_id"])
+        .collect();
+    let parents: Vec<&str> = liens
+        .iter()
+        .filter(|l| lycee.contains(&l["eleve_id"]) && !resp_concerne.contains(&l["responsable_id"]))
+        .map(|l| l["responsable_id"])
+        .collect();
+    let profs: Vec<&str> = par_fonction("Professeur", 12);
+    let grille: Vec<(QualiteMembre, Vec<Uuid>)> = vec![
+        (QualiteMembre::President, vec![dir_user]),
+        (
+            QualiteMembre::Adjoint,
+            premiers_comptes(
+                ent,
+                jeu,
+                etab,
+                par_fonction("Directrice adjointe (lycée)", 1),
+                1,
+                cache,
+            )
+            .await,
+        ),
+        (
+            QualiteMembre::Cpe,
+            premiers_comptes(ent, jeu, etab, par_fonction("CPE lycée", 1), 1, cache).await,
+        ),
+        (
+            QualiteMembre::Gestionnaire,
+            premiers_comptes(ent, jeu, etab, par_fonction("Gestionnaire", 1), 1, cache).await,
+        ),
+        (
+            QualiteMembre::PersonnelEnseignement,
+            premiers_comptes(ent, jeu, etab, profs, 4, cache).await,
+        ),
+        (
+            QualiteMembre::PersonnelAtss,
+            premiers_comptes(ent, jeu, etab, par_fonction("Infirmière", 1), 1, cache).await,
+        ),
+        (
+            QualiteMembre::Parent,
+            premiers_comptes(ent, jeu, etab, parents, 2, cache).await,
+        ),
+        (
+            QualiteMembre::Eleve,
+            premiers_comptes(ent, jeu, etab, lycee, 3, cache).await,
+        ),
+    ];
+    let existants = ent
+        .discipline_membres_conseil_for_actor(etab, dir_user, dir_role, None)
+        .await
+        .map_err(etape("membres du conseil"))?;
+    let mut entrees = Vec::new();
+    for (qualite, users) in grille {
+        for user_id in users {
+            let id = match existants
+                .iter()
+                .find(|m| m.user_id == user_id && m.qualite == qualite.code())
+            {
+                Some(m) => m.id,
+                None => {
+                    ent.discipline_ajouter_membre_conseil_for_actor(
+                        etab,
+                        dir_user,
+                        dir_role,
+                        AjouterMembre {
+                            user_id,
+                            qualite,
+                            suppleant_de: None,
+                            debut: None,
+                            fin: None,
+                        },
+                    )
+                    .await
+                    .map_err(etape("membre du conseil"))?
+                    .id
+                }
+            };
+            entrees.push(SiegeEntree {
+                membre_id: id,
+                deport: None,
+                deport_detail: None,
+            });
+        }
+    }
+    let n = entrees.len();
+    ent.discipline_arreter_composition_for_actor(etab, dir_user, dir_role, seance, entrees)
+        .await
+        .map_err(etape("composition de la séance"))?;
+    ent.discipline_convoquer_for_actor(
+        etab,
+        dir_user,
+        dir_role,
+        seance,
+        Convoquer {
+            procedure_id: procedure,
+            mode_parties: ModeRemise::RemiseMainPropre,
+            mode_membres: ModeRemise::Courriel,
+            temoins: vec![],
+        },
+    )
+    .await
+    .map_err(etape("convocation"))?;
+    Ok(n)
 }
 
 #[cfg(test)]
