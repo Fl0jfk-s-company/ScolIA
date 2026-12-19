@@ -2,8 +2,11 @@
 //! par rôle (D-009). Tant qu'un compte soumis à l'obligation n'a pas de passkey,
 //! la connexion n'ouvre qu'une session « enrôlement » (voir `auth_repo`).
 //!
-//! Défaut : obligation pour aucun rôle (déploiement par vagues décidé par
-//! l'établissement : personnels d'abord, puis familles et élèves).
+//! Défaut (audit 2026-12-19, S3 ; D-009) : tant que l'établissement n'a **jamais** fixé sa politique, la passkey est
+//! obligatoire pour `admin` et `direction` — **en production seulement** (`ENT_ENV` non explicitement labo/dev/test/démo)
+//! et **si le moteur WebAuthn est configuré** (sinon les comptes seraient verrouillés, revue E5). Dès qu'une direction
+//! enregistre sa politique (même vide), ce choix explicite prime. Déploiement par vagues ensuite : personnels, puis
+//! familles et élèves.
 
 use ent_auth::Role;
 use uuid::Uuid;
@@ -15,6 +18,30 @@ fn db(err: sqlx::Error) -> EntDbError {
     EntDbError::Domain(map_sqlx("securite_repo", err))
 }
 
+/// Pure : défaut sûr de la politique passkey (production avec moteur WebAuthn : admin et direction).
+pub(crate) fn roles_passkey_defaut(env_non_prod: bool, moteur_configure: bool) -> Vec<String> {
+    if env_non_prod || !moteur_configure {
+        return Vec::new();
+    }
+    vec![Role::Admin.as_str().to_string(), Role::Direction.as_str().to_string()]
+}
+
+#[cfg(test)]
+mod tests_defaut {
+    use super::*;
+
+    #[test]
+    fn defaut_passkey_admin_direction_en_prod_avec_moteur() {
+        assert_eq!(roles_passkey_defaut(false, true), ["admin", "direction"]);
+    }
+
+    #[test]
+    fn defaut_vide_en_labo_ou_sans_moteur() {
+        assert!(roles_passkey_defaut(true, true).is_empty());
+        assert!(roles_passkey_defaut(false, false).is_empty());
+    }
+}
+
 /// Politique lisible par la direction.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PolitiqueSecurite {
@@ -22,7 +49,7 @@ pub struct PolitiqueSecurite {
 }
 
 impl PgEnt {
-    /// Politique de l'établissement (défaut : aucune obligation).
+    /// Politique de l'établissement (défaut sûr : voir [`Self::roles_passkey_par_defaut`]).
     pub async fn politique_securite(
         &self,
         etablissement_id: Uuid,
@@ -36,8 +63,16 @@ impl PgEnt {
         .await
         .map_err(db)?;
         Ok(PolitiqueSecurite {
-            passkey_obligatoire_roles: row.map(|(r,)| r).unwrap_or_default(),
+            passkey_obligatoire_roles: match row {
+                Some((r,)) => r,
+                None => self.roles_passkey_par_defaut(),
+            },
         })
+    }
+
+    /// Rôles soumis à la passkey tant que la politique n'a jamais été fixée (audit S3).
+    fn roles_passkey_par_defaut(&self) -> Vec<String> {
+        roles_passkey_defaut(ent_auth::env_non_prod(), self.passkey_engine().is_ok())
     }
 
     /// La passkey est-elle obligatoire pour ce rôle dans cet établissement ?

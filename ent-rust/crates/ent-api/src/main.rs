@@ -290,10 +290,11 @@ async fn run_api() {
         .ok()
         .map(|e| e.trim().to_ascii_lowercase())
         .is_some_and(|v| ent_auth::ENVS_NON_PROD.contains(&v.as_str()));
-    // Audit 2026-12-11, constat S2 : en production, le mode « souple » laisse le client choisir son établissement
-    // quand l'hôte est inconnu. Avertissement seulement (réversible) ; le refus de démarrer reste à décider.
-    if !non_prod && matches!(ent_api::tenant::mode_tenant(), ent_api::tenant::ModeTenant::Souple) {
-        tracing::warn!("ENT_TENANT_PAR_HOTE n'est pas « strict » : l'établissement d'un hôte inconnu est choisi par le client");
+    // Audit 2026-12-19, constat S2 : en production, le mode « souple » laisse le client choisir son établissement
+    // quand l'hôte est inconnu : le démarrage est refusé hors `strict` (labo / démo / dev : `ENT_ENV` non productif).
+    if let Err(e) = ent_api::tenant::controle_demarrage(non_prod, ent_api::tenant::mode_tenant()) {
+        eprintln!("ent-api : {e}");
+        std::process::exit(1);
     }
     match ent_sms::SmsService::from_env_strict(non_prod) {
         Err(e) => {

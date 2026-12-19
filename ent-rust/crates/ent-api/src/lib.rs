@@ -38,6 +38,7 @@ pub mod http_garde;
 pub mod enveloppe;
 pub mod idempotence;
 mod mobile_appareils;
+pub mod mobile_gestes;
 #[cfg(feature = "labo")]
 mod mobile_labo;
 pub mod mobile_domaines;
@@ -389,6 +390,11 @@ pub fn app(state: AppState) -> Router {
             state.clone(),
             idempotence::idempotence,
         ))
+        // Audit 2026-12-19, M1 : geste ★ depuis une appli mobile = signature d'appareil avec présence (production).
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            mobile_gestes::exiger_signature_gestes,
+        ))
         // R2 (D-017) : droits effectifs de la personne, une fois par requête.
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -430,6 +436,8 @@ pub fn app(state: AppState) -> Router {
             axum::http::header::X_FRAME_OPTIONS,
             axum::http::HeaderValue::from_static("SAMEORIGIN"),
         ))
+        // Audit 2026-12-19, S4 : HSTS en production (`ENT_ENV` non explicitement labo/dev/test).
+        .layer(axum::middleware::from_fn(hsts_production))
         // Journalisation des requêtes (méthode, chemin, statut, latence) au niveau
         // INFO pour qu'elles apparaissent avec le `RUST_LOG=info` par défaut.
         .layer(
@@ -495,6 +503,21 @@ pub async fn boot_from_env() -> Result<(AppState, String), String> {
 }
 
 // Tests L6 : ceux qui exigent `/auth/register` ou le cast labo sont gatés un à un.
+/// Audit 2026-12-19, S4 : `Strict-Transport-Security` en production (absent en labo / dev / test / démo en `http`).
+async fn hsts_production(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let mut res = next.run(req).await;
+    if let Some(v) = ent_auth::hsts() {
+        res.headers_mut().insert(
+            axum::http::header::STRICT_TRANSPORT_SECURITY,
+            axum::http::HeaderValue::from_static(v),
+        );
+    }
+    res
+}
+
 #[cfg(test)]
 mod tests_l6;
 #[cfg(all(test, feature = "labo"))]
@@ -3929,3 +3952,4 @@ mod sans_labo {
         assert!(html.contains("loginForm"));
     }
 }
+
