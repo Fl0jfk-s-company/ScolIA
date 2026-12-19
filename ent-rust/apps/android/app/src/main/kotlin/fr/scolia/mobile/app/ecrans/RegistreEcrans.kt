@@ -21,6 +21,7 @@ object RegistreEcrans {
         ecranAchats,
         ecranAnnuaire,
         ecranCdi,
+        ecranConseilsClasse,
         ecranMonService,
         ecranAnnonces,
         ecranCantine,
