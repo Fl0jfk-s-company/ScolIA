@@ -33,6 +33,7 @@ pub fn routes() -> Router<AppState> {
         .route("/voyages/{id}/engagement/{participant}", get(lire))
         .route("/voyages/{id}/engagement/{participant}/calendrier", get(calendrier))
         .route("/voyages/{id}/engagement/{participant}/signer", post(signer))
+        .route("/voyages/{id}/engagement/{participant}/opposition", post(opposer))
 }
 
 async fn apercu(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<ApercuEngagement>> {
@@ -111,4 +112,11 @@ async fn signer(
 ) -> Res<Json<Etat>> {
     let etat = s.ent.voyage_engagement_signer(&acteur(&session), id, participant, &b.decision).await.map_err(map_db)?;
     Ok(Json(Etat { etat }))
+}
+
+/// Un titulaire s'oppose depuis son espace (l'autre a déjà accepté) : la direction tranche. Aucun titulaire
+/// n'est informé de la position de l'autre.
+async fn opposer(State(s): State<AppState>, session: EntSession, Path((id, participant)): Path<(Uuid, Uuid)>) -> Res<StatusCode> {
+    s.ent.voyage_engagement_opposer(&acteur(&session), id, participant).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }

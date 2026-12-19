@@ -3,7 +3,7 @@
 //! signataire, de la date du coupon et de l'état de la campagne ; un refus est affiché tel quel.
 
 use ent_types::voyages::DesaccordAttenteDto;
-use ent_web_api::ApiError;
+use ent_web_api::{depot_fichier, ApiError};
 use ent_web_ui::{Bouton, ChampTexte, EtatVide, Selection, Squelette, Variante, ZoneTexte};
 use leptos::prelude::*;
 use uuid::Uuid;
@@ -12,6 +12,7 @@ use super::modele_guichet::{
     a_recueillir, autorisation_demandee, libelle_decision_guichet, libelle_desaccord,
     libelle_eleve, libelle_signataire, lire_date, motif_renseigne, resume_matrice,
 };
+use crate::modules::absences_personnels::fichiers::{lire_piece_choisie, Lecture, PieceChoisie};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -144,6 +145,8 @@ fn FormulaireCoupon(
     let decision = RwSignal::new("accepte".to_string());
     let date = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
+    let scan = RwSignal::new(None::<PieceChoisie>);
+    let champ = NodeRef::<leptos::html::Input>::new();
     let options_eleve: Vec<(String, String)> =
         std::iter::once((String::new(), "Choisir l'élève…".to_string()))
             .chain(
@@ -187,6 +190,22 @@ fn FormulaireCoupon(
             <Selection id="voy-guichet-decision" libelle="Décision portée par le coupon" valeur=decision options=options_decision/>
             <ChampTexte id="voy-guichet-date" libelle="Date de signature du coupon" valeur=date genre="date" requis=true
                 aide="La date écrite sur le coupon, pas celle d'aujourd'hui."/>
+            <div class="ui-champ">
+                <label class="ui-champ__libelle" for="voy-guichet-scan">"Scan du coupon (facultatif)"</label>
+                <input id="voy-guichet-scan" class="ui-champ__controle" type="file" accept="application/pdf,image/*"
+                    node_ref=champ aria-describedby="voy-guichet-scan-aide"
+                    on:change=move |_| {
+                        let Some(input) = champ.get() else { return };
+                        leptos::task::spawn_local(async move {
+                            match lire_piece_choisie(&input).await {
+                                Lecture::Aucun => scan.set(None),
+                                Lecture::Fichier(f) => { erreur.set(None); scan.set(Some(f)); }
+                                Lecture::Refuse(m) => { input.set_value(""); scan.set(None); erreur.set(Some(m)); }
+                            }
+                        });
+                    }/>
+                <p id="voy-guichet-scan-aide" class="ui-champ__aide">"PDF ou image, 10 Mo au maximum ; le contenu est contrôlé par le serveur."</p>
+            </div>
             {move || erreur.get().map(|m| view! { <ent_web_ui::Alerte niveau=ent_web_ui::Niveau::Erreur titre=m/> })}
             <div class="voy-actions">
                 <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours
@@ -204,12 +223,19 @@ fn FormulaireCoupon(
                         };
                         erreur.set(None);
                         let d = decision.get_untracked();
+                        let piece = scan.get_untracked();
                         ecriture.lancer(async move {
-                            session::client().voyage_autorisation_guichet(id, p, &d, sg, jour).await?;
+                            let depot = piece.as_ref().map(|f| depot_fichier(&f.nom, &f.mime, &f.octets));
+                            let scan_envoye = depot.as_ref().map(|x| (x.nom.as_str(), x.contenu_base64.as_str()));
+                            session::client().voyage_autorisation_guichet(id, p, &d, sg, jour, scan_envoye).await?;
                             Ok("Coupon papier enregistré.".to_string())
                         });
                         eleve.set(String::new());
                         date.set(String::new());
+                        scan.set(None);
+                        if let Some(input) = champ.get_untracked() {
+                            input.set_value("");
+                        }
                     })>"Enregistrer le coupon"</Bouton>
             </div>
         </form>

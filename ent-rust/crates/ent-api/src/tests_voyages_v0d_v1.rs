@@ -79,6 +79,7 @@ async fn routes_v0d_et_v1_session_droits_cloisonnement_et_lien_public_sans_fuite
         ("POST", format!("/voyages/{fantome}/desaccords")),
         ("GET", format!("/voyages/{fantome}/desaccords/en-attente")),
         ("GET", format!("/voyages/{fantome}/signataires")),
+        ("POST", format!("/voyages/{fantome}/engagement/{pid}/opposition")),
         ("POST", format!("/voyages/{fantome}/exigences/{pid}/droit_image/derogation")),
         ("POST", format!("/voyages/{fantome}/relance")),
         ("POST", "/voyages/relances/traiter".to_string()),

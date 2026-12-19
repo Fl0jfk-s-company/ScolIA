@@ -64,7 +64,8 @@ impl ApiClient {
             .await
     }
 
-    /// `POST /voyages/{id}/autorisations/guichet` : saisie d'un coupon papier (la date est celle du coupon).
+    /// `POST /voyages/{id}/autorisations/guichet` : saisie d'un coupon papier (la date est celle du coupon ;
+    /// `scan` : nom et contenu en base64, facultatifs).
     pub async fn voyage_autorisation_guichet(
         &self,
         id: Uuid,
@@ -72,7 +73,12 @@ impl ApiClient {
         decision: &str,
         signataire: Uuid,
         signee_le: NaiveDate,
+        scan: Option<(&str, &str)>,
     ) -> Result<MatriceExigencesDto, ApiError> {
+        let (scan_nom, scan_base64) = match scan {
+            Some((n, c)) => (Some(n), Some(c)),
+            None => (None, None),
+        };
         self.appel(
             Methode::Post,
             &format!("/voyages/{id}/autorisations/guichet"),
@@ -82,6 +88,8 @@ impl ApiClient {
                 "decision": decision,
                 "signataire_personne_id": signataire,
                 "signee_le": signee_le,
+                "scan_nom": scan_nom,
+                "scan_base64": scan_base64,
             })),
         )
         .await

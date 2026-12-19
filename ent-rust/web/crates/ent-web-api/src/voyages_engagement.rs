@@ -122,4 +122,18 @@ impl ApiClient {
         )
         .await
     }
+
+    /// `POST …/opposition` : je m'oppose (l'autre responsable a déjà accepté) ; la direction tranche.
+    pub async fn voyage_engagement_opposer(
+        &self,
+        id: Uuid,
+        participant: Uuid,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/engagement/{participant}/opposition"),
+            Some(json!({})),
+        )
+        .await
+    }
 }

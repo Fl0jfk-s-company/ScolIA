@@ -29,9 +29,13 @@ personnel ni page publique**. Tout se passe dans l'espace famille (décision de 
   coupon**. L'écran propose d'ouvrir la campagne si elle ne l'est pas. Pas de scan depuis le web pour
   l'instant (facultatif côté serveur).
 - Aucune règle nouvelle : écriture par `voyage_desaccord_decider` et `voyage_autorisation_guichet` (V1).
-- **Non fait** : la déclaration du désaccord par un responsable depuis son propre espace (aujourd'hui
-  déclaré par la gestion, `POST /voyages/{id}/desaccords`) ; l'issue « en suspens » n'est pas un état
-  distinct, c'est l'absence de décision.
+- **Opposition d'un responsable depuis son espace famille** (`POST /voyages/{id}/engagement/{participant}/opposition`) :
+  possible quand l'autre titulaire a déjà accepté et que lui n'a pas répondu ; confirmation en deux temps à
+  l'écran ; l'élève est bloqué jusqu'à la décision de la direction ; aucun titulaire n'est informé de la
+  position de l'autre ; pas de doublon. Le fait posé est le même que la déclaration par la gestion.
+- **Scan du coupon** depuis le web (PDF ou image, 10 Mo) : contrôlé par le serveur (politique de dépôt commune).
+- **Non fait** : notification de la direction à l'opposition (elle voit la liste dans la fiche de la sortie) ;
+  l'issue « en suspens » n'est pas un état distinct, c'est l'absence de décision.
 
 Suite : lot VE-B (clôture, liste officielle, bon cuisine, export comptabilité, désistement, purge,
 fonction d'urgence).
