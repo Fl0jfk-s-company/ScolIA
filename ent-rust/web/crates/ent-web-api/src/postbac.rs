@@ -874,6 +874,14 @@ pub fn lien_attestation_bts(id: Uuid) -> String {
     )
 }
 
+/// Adresse du PDF du relevé de notes post-bac d'un étudiant pour une période de notes (le serveur juge le droit de lecture).
+pub fn lien_releve_notes_postbac(eleve: Uuid, periode: Uuid) -> String {
+    format!(
+        "{}/postbac/eleves/{eleve}/releve-notes/{periode}/pdf",
+        crate::PREFIXE_RELAIS
+    )
+}
+
 impl ApiClient {
     pub async fn bts_credits(
         &self,
