@@ -1,0 +1,61 @@
+//! Socle 22, lot C3c : projets (EPI, AP, parcours). Contre la base locale de test (feature `labo`).
+
+use uuid::Uuid;
+use crate::competences_c3c::{DeclarerProjet, RattacherEleve};
+use crate::tests_evaluations::{labo, monde};
+
+fn projet(m: &crate::tests_evaluations::Monde, nature: &str) -> DeclarerProjet {
+    DeclarerProjet {
+        annee_id: m.annee_eva,
+        nature: nature.into(),
+        thematique: Some("Transition écologique".into()),
+        intitule: "Potager du collège".into(),
+        description: String::new(),
+        du: chrono::NaiveDate::from_ymd_opt(2031, 9, 15).unwrap(),
+        au: None,
+        cours_ids: vec![m.cours_maths],
+    }
+}
+
+#[tokio::test]
+async fn les_projets_se_declarent_se_rattachent_et_ne_se_suppriment_pas() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let m = monde(&ent, &cast).await;
+    let (etab, prof) = (m.etab, cast.prof.user_id);
+    let p = ent.competences_projet_declarer_for_actor(etab, prof, "prof", projet(&m, "epi")).await.unwrap();
+    assert_eq!((p.nature.as_str(), p.cours_ids.len()), ("epi", 1));
+    // Nature inconnue, dates inversées, cours d'ailleurs, rôle sans droit.
+    assert!(ent.competences_projet_declarer_for_actor(etab, prof, "prof", projet(&m, "inconnu")).await.is_err());
+    let mut inv = projet(&m, "ap");
+    inv.au = Some(inv.du - chrono::Duration::days(1));
+    assert!(ent.competences_projet_declarer_for_actor(etab, prof, "prof", inv).await.is_err());
+    let mut autre = projet(&m, "ap");
+    autre.cours_ids = vec![Uuid::new_v4()];
+    assert!(ent.competences_projet_declarer_for_actor(etab, prof, "prof", autre).await.is_err());
+    assert!(ent.competences_projet_declarer_for_actor(etab, cast.parent_lea.user_id, "parent", projet(&m, "epi")).await.is_err());
+
+    // Rattachement : idempotent, borné par les dates du projet.
+    let eleve = m.eleves[0];
+    let du = p.du;
+    let r1 = ent.competences_projet_rattacher_for_actor(etab, prof, "prof", RattacherEleve { projet_id: p.id, eleve_id: eleve, du, au: None }).await.unwrap();
+    let r2 = ent.competences_projet_rattacher_for_actor(etab, prof, "prof", RattacherEleve { projet_id: p.id, eleve_id: eleve, du, au: None }).await.unwrap();
+    assert_eq!(r1.id, r2.id);
+    assert!(ent.competences_projet_rattacher_for_actor(etab, prof, "prof", RattacherEleve { projet_id: p.id, eleve_id: eleve, du: du - chrono::Duration::days(5), au: None }).await.is_err());
+    assert_eq!(ent.competences_projets_eleve_for_actor(etab, prof, "prof", eleve).await.unwrap().len(), 1);
+    assert_eq!(ent.competences_projets_annee_for_actor(etab, "prof", m.annee_eva).await.unwrap().len(), 1);
+
+    // Clôture ; après clôture, un rattachement hors dates est refusé.
+    let fin = du + chrono::Duration::days(30);
+    assert_eq!(ent.competences_projet_clore_for_actor(etab, prof, "prof", p.id, fin).await.unwrap().au, Some(fin));
+    assert!(ent.competences_projet_rattacher_for_actor(etab, prof, "prof", RattacherEleve { projet_id: p.id, eleve_id: eleve, du: fin + chrono::Duration::days(1), au: None }).await.is_err());
+
+    for sql in [
+        "DELETE FROM cmp_projet WHERE etablissement_id = $1",
+        "DELETE FROM cmp_projet_eleve WHERE etablissement_id = $1",
+        "UPDATE cmp_projet SET annee_id = gen_random_uuid() WHERE etablissement_id = $1",
+        "UPDATE cmp_projet_eleve SET eleve_id = gen_random_uuid() WHERE etablissement_id = $1",
+        "UPDATE cmp_projet_cours SET cours_id = gen_random_uuid() WHERE etablissement_id = $1",
+    ] {
+        assert!(sqlx::query(sql).bind(etab).execute(ent.pool_verif()).await.is_err(), "{sql} doit être refusé");
+    }
+}

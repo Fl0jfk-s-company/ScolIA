@@ -342,7 +342,7 @@ async fn minimisation_aucune_donnee_de_sante_dans_evenements_notifications_journ
             eleve_id: lea,
             axes_suivi: SENT_PSY.into(),
             contacts_externes: SENT_PSY.into(),
-            note_confidentielle: SENT_PSY.into(),
+            note_confidentielle: String::new(),
             suivi_actif: true,
             signale_famille: false,
             actor_user_id: cast.psys[0].user_id,

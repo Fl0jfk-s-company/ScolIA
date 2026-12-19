@@ -253,6 +253,8 @@ fn rang(nature: &str) -> u8 {
         "localisation" | "exclusion_cours" => 1,
         "sortie" | "examen" | "mission" | "pfmp" | "exclusion_inclusion" | "mobilite"
         | "dispense_presence" | "prise_en_charge_exterieure" | "exclusion_temporaire" => 2,
+        // Dispense avec présence requise : simple proposition « présent, dispensé de pratique », derrière une déclaration.
+        crate::assiduite_as8::NATURE_DISPENSE_PRATIQUE => 4,
         _ => 3,
     }
 }
@@ -277,6 +279,8 @@ pub fn etat_propose(s: &SituationAsd) -> (LigneEtat, Option<&'static str>) {
         "exclusion_inclusion" => (LigneEtat::AttenduAilleurs, Some("vie_scolaire")),
         "mobilite" => (LigneEtat::AttenduAilleurs, Some("autre_activite")),
         "dispense_presence" => (LigneEtat::AttenduAilleurs, Some("dispense")),
+        // AS8 : dispense **avec** présence requise : l'élève est attendu, proposé « présent, dispensé de pratique ».
+        crate::assiduite_as8::NATURE_DISPENSE_PRATIQUE => (LigneEtat::PresentDispense, None),
         "prise_en_charge_exterieure" => (LigneEtat::AttenduAilleurs, Some("prise_en_charge_exterieure")),
         // Socle 13, lot D4 : exclusion de l'établissement, mesure conservatoire, suspension de l'accès (R-DS19) :
         // l'élève est attendu hors de l'établissement, jamais compté absent, sans motif.
@@ -317,6 +321,7 @@ pub fn libelle_court(nature: &str, lieu: Option<&str>) -> &'static str {
         "exclusion_inclusion" => "à la vie scolaire",
         "mobilite" => "mobilité",
         "dispense_presence" => "dispensé",
+        crate::assiduite_as8::NATURE_DISPENSE_PRATIQUE => "dispensé de pratique",
         "prise_en_charge_exterieure" => "prise en charge extérieure",
         "exclusion_temporaire" => "exclu",
         _ => "prévenu",
@@ -579,11 +584,14 @@ impl PgEnt {
         let rows: Vec<(Uuid, String, Option<i32>, Option<String>, Option<Uuid>, i32, Option<String>, bool)> =
             sqlx::query_as(
                 "SELECT l.eleve_id, l.etat, l.minutes_retard, l.lieu_code, l.situation_id, l.version,
-                        s.nature,
+                        COALESCE(s.nature, CASE WHEN dp.id IS NULL THEN NULL
+                                                WHEN dp.presence_requise THEN 'dispense_pratique' ELSE 'dispense_presence' END),
                         (l.exclusion_cours_le IS NOT NULL AND l.arrivee_vs_confirmee_le IS NULL)
                    FROM ent_appel_ligne l
                    LEFT JOIN ent_asd_situation s
                      ON s.etablissement_id = l.etablissement_id AND s.id = l.situation_id
+                   LEFT JOIN ent_asd_dispense dp
+                     ON dp.etablissement_id = l.etablissement_id AND dp.id = l.situation_id
                   WHERE l.etablissement_id = $1 AND l.appel_id = $2
                   ORDER BY l.eleve_id",
             )
@@ -774,6 +782,12 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
+        // AS8 : les dispenses de présence applicables à cette séance se lisent comme des situations.
+        let mut situations = situations;
+        situations.extend(
+            self.dispenses_applicables_tx(&mut *tx, etablissement_id, appel_id, meta.creneau_id, meta.jour, &eleves)
+                .await?,
+        );
         let mut par_eleve: HashMap<Uuid, Vec<SituationAsd>> = HashMap::new();
         for s in situations {
             par_eleve.entry(s.eleve_id).or_default().push(s);

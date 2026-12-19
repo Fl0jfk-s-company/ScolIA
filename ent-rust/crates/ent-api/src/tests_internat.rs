@@ -233,6 +233,17 @@ async fn internat_api_aucune_route_sans_session() {
         ("POST", format!("/documents/courrier/{id}/suite")),
         ("POST", format!("/documents/courrier/{id}/scan")),
         ("POST", format!("/documents/courrier/{id}/avis-reception")),
+        // Socle 7, lots D4 et D12 : coffre de documents, accusés, mises à disposition.
+        ("GET", "/documents/coffre".into()),
+        ("GET", "/documents/coffre/export".into()),
+        ("GET", format!("/documents/coffre/{id}/fichier")),
+        ("GET", "/documents/non-ouverts?famille=inscriptions.".into()),
+        ("GET", "/documents/registre".into()),
+        ("GET", format!("/documents/{id}/destinataires")),
+        ("GET", format!("/documents/{id}/accuses")),
+        ("POST", format!("/documents/{id}/mises-a-disposition")),
+        ("POST", format!("/documents/mises-a-disposition/{id}/retrait")),
+        ("POST", format!("/documents/mises-a-disposition/{id}/rendre")),
         // Socle 14, lot AC0 : registre des visiteurs.
         ("POST", "/accueil/visites".into()),
         ("GET", "/accueil/visites?du=2026-01-01&au=2026-01-31".into()),
@@ -242,6 +253,14 @@ async fn internat_api_aucune_route_sans_session() {
         ("GET", "/accueil/remises?du=2026-01-01&au=2026-01-31".into()),
         ("GET", "/accueil/visites/csv?du=2026-01-01&au=2026-01-31".into()),
         ("POST", format!("/accueil/visites/{id}/depart")),
+        // Socle 33, lot VI1c : visio, salle d'un rendez-vous.
+        ("POST", format!("/visio/rdv/{id}/rejoindre")),
+        ("POST", format!("/visio/rdv/{id}/admettre")),
+        ("GET", "/accueil/alerte".into()),
+        ("POST", "/accueil/alerte".into()),
+        ("POST", format!("/accueil/alerte/{id}/lever")),
+        ("GET", "/accueil/alerte/presents".into()),
+        ("POST", "/accueil/alerte/pointages".into()),
         // Palier I8 : rentrée et installation.
         ("GET", format!("/internat/installation/campagnes?annee_id={id}")),
         ("PUT", "/internat/installation/campagnes".into()),
@@ -263,6 +282,19 @@ async fn internat_api_aucune_route_sans_session() {
         ("GET", "/internat/rentree/capacite?date=2026-09-01".into()),
         ("GET", format!("/internat/rentree/tableau?annee_id={id}")),
         ("POST", "/internat/rentree/cloture".into()),
+        // Lot I7a : bilan de la semaine.
+        ("GET", "/internat/bilans?semaine_du=2026-12-07".into()),
+        ("POST", "/internat/bilans".into()),
+        ("POST", "/internat/bilans/semaine".into()),
+        ("GET", format!("/internat/bilans/famille?eleve_id={id}")),
+        ("GET", format!("/internat/bilans/{id}")),
+        ("POST", format!("/internat/bilans/{id}/faits")),
+        ("PUT", format!("/internat/bilans/{id}/lignes/{id}")),
+        ("DELETE", format!("/internat/bilans/{id}/lignes/{id}")),
+        ("POST", format!("/internat/bilans/{id}/publier")),
+        // Lot I9a : nuits du mois.
+        ("GET", "/internat/nuits-mois?mois=2026-09-01".into()),
+        ("POST", "/internat/nuits-mois/calculer".into()),
     ];
     for (methode, uri) in routes {
         let corps = if methode == "GET" || methode == "DELETE" { None } else { Some(json!({})) };
