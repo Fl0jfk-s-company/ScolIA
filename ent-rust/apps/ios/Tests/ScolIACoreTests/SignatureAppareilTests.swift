@@ -85,6 +85,6 @@ final class SignatureAppareilTests: XCTestCase {
         let e = try XCTUnwrap(serveur.recues.first?.entetes[SignatureAppareil.enTete])
         XCTAssertTrue(e.contains("; p=0; "))
         XCTAssertEqual(sig.presences, [false])
-        XCTAssertTrue(String(decoding: serveur.recues[0].corps ?? Data(), as: UTF8.self).contains("AQID"))
+        XCTAssertTrue(String(decoding: serveur.recues[0].corps ?? Data(), as: UTF8.self).contains("\"cle_publique\":\"cle\""))
     }
 }
