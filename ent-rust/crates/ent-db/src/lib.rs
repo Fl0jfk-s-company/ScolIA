@@ -309,6 +309,7 @@ pub(crate) use ent_db_noyau::cahier_texte_repo;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::continuum_repo;
 mod copilote;
+mod copilote_agregats;
 mod copilote_garde;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::edt_repo;
