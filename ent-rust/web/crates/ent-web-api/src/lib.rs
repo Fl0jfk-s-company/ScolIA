@@ -75,6 +75,8 @@ mod frm;
 mod inclusion;
 mod individu;
 mod inscriptions;
+mod inscriptions_decisions;
+mod inscriptions_pieces;
 mod journee_vs;
 mod materiel;
 mod orientation;
@@ -284,6 +286,8 @@ pub use ent_types::finances as types_finances;
 pub use ent_types::finances_comptes as finances_comptes_types;
 /// Types des inscriptions (S2-3), partagés avec `ent-api`.
 pub use ent_types::inscriptions as types_inscriptions;
+pub use ent_types::inscriptions_decisions as types_inscriptions_decisions;
+pub use ent_types::inscriptions_pieces as types_inscriptions_pieces;
 pub use ent_types::portail as types_portail;
 pub use ent_types::referentiel::{
     ClasseDetailDto as ClasseDetailApi, ClasseDto as ClasseApi, EleveClasseDto as EleveClasseApi,
