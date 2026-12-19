@@ -686,6 +686,34 @@ pub fn router() -> Router<AppState> {
         .route("/messages/cartes/{id}/document", get(ouvrir_carte_document))
         .route("/messages/fils/{id}/lecture", get(lecture_du_fil))
         .route("/messages/fils/{id}/lu", post(marquer_fil_lu))
+        // M7a : mots du carnet et prise de connaissance signée (§18).
+        .route("/messages/mots", post(ecrire_mot))
+        // M9a : départ d'un personnel, redistribution de ses fils (MSG-182, direction).
+        .route("/messagerie/departs/{user_id}/fils", get(proposer_redistribution_depart))
+        .route("/messagerie/departs/{user_id}/redistribuer", post(redistribuer_fils_depart))
+        // M10c : signalements (MSG-220) et leur traitement par la direction (MSG-222).
+        .route("/messagerie/fils/{id}/signalements", post(signaler_fil))
+        .route("/messagerie/signalements", get(signalements_ouverts))
+        .route("/messagerie/signalements/{id}/traiter", post(traiter_signalement))
+        // M10b : gel et levée du gel d'un fil (MSG-224, MSG-225).
+        .route("/messagerie/fils/{id}/gel", post(geler_fil).delete(lever_gel_fil))
+        // M11a : conservation (clôture au départ de l'élève, lots d'élimination visés) et droit d'accès (§15).
+        .route("/messagerie/eleves/{eleve_id}/clore-fils", post(clore_fils_eleve_sorti))
+        .route("/messagerie/elimination/lots", post(proposer_lot_elimination))
+        .route("/messagerie/elimination/lots/{id}/viser", post(viser_lot_elimination))
+        .route("/messagerie/mon-export", get(exporter_mes_echanges))
+        // M10a : référents de la vigilance (désignés par la direction) et indicateur sans contenu (MSG-228).
+        .route("/messagerie/vigilance", get(vigilance_messagerie))
+        .route("/messagerie/vigilance/referents/{user_id}", post(designer_referent_vigilance).delete(retirer_referent_vigilance))
+        // M8a : gestes sur ses fils (muet, sortie de l'élève), mention d'encadrement, alerte de rédaction (majorité).
+        .route("/messages/fils/{id}/muet", post(rendre_fil_muet))
+        .route("/messages/fils/{id}/sortir", post(sortir_du_fil))
+        .route("/messages/fils/{id}/encadrement", get(encadrement_du_fil))
+        .route("/messages/fils/{id}/alerte-redaction", post(alerte_redaction))
+        .route("/messages/mots/a-signer", get(mots_a_signer))
+        .route("/messages/mots/famille", post(ecrire_mot_famille))
+        .route("/messages/mots/{id}/signer", post(signer_mot))
+        .route("/eleves/{id}/carnet-messagerie", get(carnet_messagerie))
         // M12 : flux « quelque chose a changé » (interrogation longue), identique pour le web et l'appli unique.
         .route("/messages/flux", get(flux_messagerie))
         .route(
@@ -10002,6 +10030,408 @@ async fn flux_messagerie(
     };
     place.marquer_rendu(flux.tronque, &flux.curseur);
     Json(flux).into_response()
+}
+
+/// MSG-228 : l'indicateur de vigilance, pour le seul référent désigné.
+async fn vigilance_messagerie(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Result<Json<Vec<ent_db::SignalVigilance>>, (StatusCode, String)> {
+    let v = state
+        .ent
+        .vigilance_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(v))
+}
+
+async fn designer_referent_vigilance(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(user_id): Path<Uuid>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    state
+        .ent
+        .designer_referent_vigilance_for_actor(session.etablissement_id, session.user_id, &session.role, user_id)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn retirer_referent_vigilance(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(user_id): Path<Uuid>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    state
+        .ent
+        .retirer_referent_vigilance_for_actor(session.etablissement_id, session.user_id, &session.role, user_id)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn proposer_redistribution_depart(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(user_id): Path<Uuid>,
+) -> Result<Json<Vec<ent_db::FilARedistribuer>>, (StatusCode, String)> {
+    let v = state
+        .ent
+        .proposer_redistribution_depart_for_actor(session.etablissement_id, session.user_id, &session.role, user_id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(v))
+}
+
+#[derive(serde::Deserialize)]
+struct RedistribuerBody {
+    successeur_user_id: Uuid,
+}
+
+async fn redistribuer_fils_depart(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(user_id): Path<Uuid>,
+    Json(b): Json<RedistribuerBody>,
+) -> Result<Json<ent_db::BilanRedistribution>, (StatusCode, String)> {
+    let v = state
+        .ent
+        .redistribuer_fils_depart_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            user_id,
+            b.successeur_user_id,
+        )
+        .await
+        .map_err(map_db)?;
+    Ok(Json(v))
+}
+
+#[derive(serde::Deserialize)]
+struct MotifBody {
+    motif: String,
+}
+
+#[derive(serde::Deserialize)]
+struct SignalerBody {
+    message_id: Option<Uuid>,
+    motif: String,
+}
+
+async fn signaler_fil(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<SignalerBody>,
+) -> Result<Json<ent_db::SignalementPose>, (StatusCode, String)> {
+    let v = state
+        .ent
+        .signaler_for_actor(session.etablissement_id, session.user_id, &session.role, id, b.message_id, &b.motif)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(v))
+}
+
+async fn signalements_ouverts(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Result<Json<Vec<ent_db::SignalementOuvert>>, (StatusCode, String)> {
+    let v = state
+        .ent
+        .signalements_ouverts_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(v))
+}
+
+#[derive(serde::Deserialize)]
+struct DecisionBody {
+    decision: String,
+}
+
+async fn traiter_signalement(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DecisionBody>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    state
+        .ent
+        .traiter_signalement_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b.decision)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn geler_fil(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<MotifBody>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let pose = state
+        .ent
+        .geler_fil_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b.motif)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(serde_json::json!({ "pose": pose })))
+}
+
+async fn lever_gel_fil(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<MotifBody>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let leve = state
+        .ent
+        .lever_gel_fil_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b.motif)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(serde_json::json!({ "leve": leve })))
+}
+
+async fn clore_fils_eleve_sorti(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(eleve_id): Path<Uuid>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let n = state
+        .ent
+        .clore_fils_eleve_sorti_for_actor(session.etablissement_id, session.user_id, &session.role, eleve_id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(serde_json::json!({ "clos": n })))
+}
+
+async fn proposer_lot_elimination(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Result<Json<ent_db::LotElimination>, (StatusCode, String)> {
+    let v = state
+        .ent
+        .proposer_lot_elimination_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(v))
+}
+
+#[derive(serde::Deserialize)]
+struct VisaBody {
+    visa_reference: String,
+}
+
+async fn viser_lot_elimination(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<VisaBody>,
+) -> Result<Json<ent_db::LotElimination>, (StatusCode, String)> {
+    let v = state
+        .ent
+        .viser_lot_elimination_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b.visa_reference)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(v))
+}
+
+async fn exporter_mes_echanges(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Result<Json<ent_db::ExportMessagerie>, (StatusCode, String)> {
+    let v = state
+        .ent
+        .exporter_mes_echanges_for_actor(session.etablissement_id, session.user_id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(v))
+}
+
+#[derive(serde::Deserialize)]
+struct MuetBody {
+    muet: bool,
+}
+
+/// M8a : rendre un fil muet (ou non) pour soi seul : plus d'avis, le fil reste lisible.
+async fn rendre_fil_muet(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<MuetBody>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    state
+        .ent
+        .rendre_fil_muet_for_actor(session.etablissement_id, session.user_id, &session.role, id, b.muet)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// MSG-126 : l'élève sort d'un fil d'équipe, de classe ou de délégués.
+async fn sortir_du_fil(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    state
+        .ent
+        .sortir_du_fil_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// §10.2 : le fil est-il encadré ? (mention permanente)
+async fn encadrement_du_fil(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ent_db::Encadrement>, (StatusCode, String)> {
+    let e = state
+        .ent
+        .encadrement_du_fil_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(e))
+}
+
+#[derive(serde::Deserialize)]
+struct AlerteRedactionBody {
+    brouillon: String,
+}
+
+/// R-M12 : avertissement de rédaction avant d'écrire à un parent à propos d'un élève majeur.
+async fn alerte_redaction(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<AlerteRedactionBody>,
+) -> Result<Json<Option<ent_db::AlerteRedaction>>, (StatusCode, String)> {
+    let a = state
+        .ent
+        .alerte_redaction_majeur_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b.brouillon)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(a))
+}
+
+#[derive(serde::Deserialize)]
+struct EcrireMotBody {
+    eleve_id: Uuid,
+    #[serde(rename = "type")]
+    type_mot: String,
+    categorie: Option<String>,
+    corps: String,
+    #[serde(default)]
+    signature_requise: bool,
+    #[serde(default)]
+    signature_des_deux: bool,
+    #[serde(default)]
+    responsables_seulement: bool,
+}
+
+/// MSG-241 : écrire un mot au carnet (un par foyer de l'élève). Droit « suivi.eleve » sur l'élève relu côté service.
+async fn ecrire_mot(
+    State(state): State<AppState>,
+    session: EntSession,
+    Json(b): Json<EcrireMotBody>,
+) -> Result<(StatusCode, Json<Vec<ent_db::MotEcrit>>), (StatusCode, String)> {
+    let ecrits = state
+        .ent
+        .ecrire_mot_for_actor(
+            &session.role,
+            ent_db::EcrireMot {
+                etablissement_id: session.etablissement_id,
+                eleve_id: b.eleve_id,
+                actor_user_id: session.user_id,
+                type_mot: b.type_mot,
+                categorie: b.categorie,
+                corps: b.corps,
+                signature_requise: b.signature_requise,
+                signature_des_deux: b.signature_des_deux,
+                responsables_seulement: b.responsables_seulement,
+            },
+        )
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(ecrits)))
+}
+
+#[derive(serde::Deserialize)]
+struct MotFamilleBody {
+    eleve_id: Uuid,
+    objet: String,
+    corps: String,
+}
+
+/// MSG-121 : la famille écrit un mot au carnet de son enfant.
+async fn ecrire_mot_famille(
+    State(state): State<AppState>,
+    session: EntSession,
+    Json(b): Json<MotFamilleBody>,
+) -> Result<(StatusCode, Json<ent_db::MotEcrit>), (StatusCode, String)> {
+    let m = state
+        .ent
+        .ecrire_mot_famille_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            b.eleve_id,
+            &b.objet,
+            &b.corps,
+        )
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(m)))
+}
+
+/// MSG-120, MSG-240 : le carnet d'un élève tel que ce compte le voit.
+async fn carnet_messagerie(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<ent_db::MotVue>>, (StatusCode, String)> {
+    let v = state
+        .ent
+        .carnet_de_l_eleve_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(v))
+}
+
+/// MSG-117 : signer la prise de connaissance d'un mot (titulaire, ou élève majeur).
+async fn signer_mot(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ent_db::SignatureMot>, (StatusCode, String)> {
+    let s = state
+        .ent
+        .signer_mot_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(s))
+}
+
+#[derive(serde::Deserialize)]
+struct MotsASignerQuery {
+    eleve_id: Option<Uuid>,
+}
+
+/// MSG-243 : les mots dont la signature manque.
+async fn mots_a_signer(
+    State(state): State<AppState>,
+    session: EntSession,
+    axum::extract::Query(q): axum::extract::Query<MotsASignerQuery>,
+) -> Result<Json<Vec<ent_db::MotASigner>>, (StatusCode, String)> {
+    let v = state
+        .ent
+        .mots_a_signer_for_actor(session.etablissement_id, session.user_id, &session.role, q.eleve_id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(v))
 }
 
 async fn marquer_fil_lu(

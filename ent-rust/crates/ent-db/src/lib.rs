@@ -368,6 +368,19 @@ mod msg_m12;
 pub use msg_m12::{FilActif, FluxMessagerie, ReglagesFlux, FLUX_ATTENTE_MAX_SECONDES};
 pub use msg_repo::PositionFlux;
 mod msg_m6;
+mod msg_m7;
+mod msg_m10;
+pub use msg_m10::{signaux_du_couple, SignalVigilance, HORS_PLAGE_30J_SEUIL, MESSAGES_30J_SEUIL, SIGNAUX_MINIMUM};
+mod msg_m8;
+mod msg_m9;
+pub use msg_m9::{BilanRedistribution, FilARedistribuer};
+mod msg_m10b;
+mod msg_m10c;
+pub use msg_m10c::{SignalementOuvert, SignalementPose};
+mod msg_m11;
+pub use msg_m11::{ExportMessagerie, FilExporte, LotElimination, MessageExporte};
+pub use msg_m8::{detecter_donnees_eleve, AlerteRedaction, Encadrement, MENTION_FIL_ENCADRE, NATURES_SORTIE_ELEVE};
+pub use msg_m7::{valider_mot, EcrireMot, MotASigner, MotEcrit, MotVue, SignatureMot, SignatureVue, TYPES_MOT_PERSONNEL};
 pub use msg_m6::{
     disponibilite_a, libelle_ouverture, Disponibilite, DisponibiliteVue, LectureMessage, LectureParticipant,
     PlageOuverture, PriseEnCharge, VueLecture, NON_LU_APRES_JOURS,
@@ -468,6 +481,20 @@ mod tests_messagerie_m4;
 mod tests_messagerie_m5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m10;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m9;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m11;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m10b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m10c;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_corr;
 #[cfg(all(test, feature = "labo"))]
