@@ -23,7 +23,7 @@ fn introuvable() -> EntDbError {
     EntDbError::Domain(DomainError::NotFound)
 }
 
-async fn est_moi(
+pub(crate) async fn est_moi(
     conn: &mut PgConnection,
     etab: Uuid,
     actor: Uuid,

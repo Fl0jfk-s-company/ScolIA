@@ -123,6 +123,7 @@ mod paie_rh;
 mod paie_rh12;
 mod paie_rh12c;
 mod paie_rh13;
+mod paie_rh16;
 mod paie_rh22;
 mod paie_rh6;
 mod paie_rh_temps;
@@ -174,6 +175,7 @@ pub use dispenses_presence::{
     CibleDispensePresence, DemandeDispensePresence, DispensePresence, ADRESSE_DISPENSES,
 };
 pub use documents_coffre::{lien_export_coffre, lien_fichier_coffre};
+pub use paie_rh16::lien_pdf_mon_bulletin;
 pub use dossier::ResultatLien;
 pub use dossier_annuel::{
     DossierAnnuel, EvenementDossier, TransmissionSignalement, OUTILS_TRANSMISSION,
