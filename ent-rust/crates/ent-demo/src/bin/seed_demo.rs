@@ -121,6 +121,26 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger::charger_compta_donnees(&ent, &jeu, etab, admin).await {
+                        Ok((f, e, b, refus)) => {
+                            println!("comptabilité (données) : {f} fournisseur(s), {e} écriture(s), {b} ligne(s) de budget");
+                            refus.iter().for_each(|r| println!("  refus : {r}"));
+                        }
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger::charger_achats_fournisseurs(&ent, &jeu, etab, admin).await {
+                        Ok((n, refus)) => {
+                            println!("factures fournisseurs déposées : {n}");
+                            refus.iter().for_each(|r| println!("  refus : {r}"));
+                        }
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     match ent_demo::charger::charger_sante(&ent, &jeu, etab, admin).await {
                         Ok(n) => println!("santé : {n} élément(s) créé(s) (module N-1 actif)"),
                         Err(e) => {
@@ -156,10 +176,90 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger::charger_paie_contrats(&ent, &jeu, etab, admin).await {
+                        Ok((n, refus)) => {
+                            println!("contrats de paie : {n} signé(s)");
+                            refus.iter().for_each(|r| println!("  refus : {r}"));
+                        }
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger::charger_paie_bulletins(&ent, &jeu, etab, admin).await {
+                        Ok((n, refus)) => {
+                            println!("bulletins de paie validés : {n}");
+                            refus.iter().for_each(|r| println!("  refus : {r}"));
+                        }
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     match ent_demo::charger::charger_familles(&ent, &jeu, etab).await {
                         Ok((f, c, l, e)) => println!(
                             "foyers {f}, comptes famille {c}, liens {l}, comptes élèves {e}"
                         ),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    // Communication : après les familles (une annonce aux familles exige des destinataires joignables).
+                    if let Err(code) = communication(&ent, &jeu, etab, admin).await {
+                        return code;
+                    }
+                    match ent_demo::charger_modules::charger_bourses(&ent, &jeu, etab, admin).await {
+                        Ok((c, d)) => println!("bourses : campagne créée {c}, {d} dossier(s) créé(s)"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger_modules::charger_examens(&ent, &jeu, etab, admin).await {
+                        Ok((s, e, i)) => println!("examens : {s} session(s), {e} épreuve(s), {i} inscription(s) créées"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger_modules::charger_conseils(&ent, &jeu, etab, admin).await {
+                        Ok((m, c)) => println!("conseils de classe : {m} type(s) de mention, {c} conseil(s) planifié(s)"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger_modules::charger_cpge(&ent, &jeu, etab, admin).await {
+                        Ok((e, t, c, n)) => println!("CPGE : {e} étudiant(s), {t} trinôme(s), {c} colle(s), {n} note(s)"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger_modules::charger_cdi(&ent, &jeu, etab, admin).await {
+                        Ok((n, x)) => println!("CDI : {n} notice(s), {x} exemplaire(s) créé(s)"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger_cdi_prets::charger_cdi_prets(&ent, &jeu, etab, admin).await {
+                        Ok((n, refus)) => {
+                            println!("CDI : {n} prêt(s) ouvert(s) au comptoir");
+                            refus.iter().for_each(|r| println!("  refus : {r}"));
+                        }
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    // Le voyage en dernier : ses versements exigent les comptes de facturation des foyers.
+                    match ent_demo::charger_voyages::charger_voyages(&ent, &jeu, etab, admin).await {
+                        Ok((n, v, refus)) => {
+                            println!("voyages : {n} créé(s) et ouvert(s) aux inscriptions, {v} versement(s) pointé(s)");
+                            refus.iter().for_each(|r| println!("  refus : {r}"));
+                        }
                         Err(e) => {
                             eprintln!("{e}");
                             return ExitCode::from(1);
@@ -174,4 +274,35 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
             }
         }
     })
+}
+
+/// Cahier de textes, annonces, messages, agenda, rendez-vous et menus : chaque étape affiche ses créations et ses refus.
+async fn communication(
+    ent: &ent_db::PgEnt,
+    jeu: &ent_demo::Jeu,
+    etab: uuid::Uuid,
+    admin: uuid::Uuid,
+) -> Result<(), ExitCode> {
+    use ent_demo::charger_communication as c;
+    let rapport = |nom: &str, r: Result<c::Etape, ent_demo::ErreurDemo>| match r {
+        Ok((n, refus)) => {
+            println!("{nom} : {n} créé(s)");
+            refus.iter().for_each(|r| println!("  refus : {r}"));
+            Ok(())
+        }
+        Err(e) => {
+            eprintln!("{nom} : {e}");
+            Err(ExitCode::from(1))
+        }
+    };
+    rapport("annonces", c::charger_annonces(ent, jeu, etab, admin).await)?;
+    rapport("messages", c::charger_messages(ent, jeu, etab).await)?;
+    rapport("agenda", c::charger_agenda(ent, jeu, etab, admin).await)?;
+    rapport("rendez-vous", c::charger_rendez_vous(ent, jeu, etab).await)?;
+    rapport("cahier de textes", c::charger_cahier(ent, jeu, etab).await)?;
+    rapport(
+        "menus de cantine",
+        c::charger_menus(ent, jeu, etab, admin).await,
+    )?;
+    Ok(())
 }

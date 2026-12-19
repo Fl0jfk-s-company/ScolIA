@@ -55,3 +55,53 @@ Groupes de spécialités (08b, 13), grille horaire, emploi du temps publié (06)
 ## Palier 12 : rôle paie et RH
 
 `charger_roles_paie` : rôle « Paie et RH (démo) » (16 droits RH et paie, aucun profil ne les a par défaut, D-017) attribué à la gestionnaire RH et paie, à la cheffe d'établissement et à l'admin. Rejouable. Pas de rôle RGPD dédié : la déléguée à la protection des données a déjà son rôle « DPO (démo) » (palier 8a). Les données de paie (fichiers 50 à 52) et la vie scolaire (notes, absences, discipline, messagerie, facturation) restent à charger.
+
+## Paliers 13 à 15 : comptabilité, contrats et bulletins de paie (répétition du 2026-12-19)
+
+* **Palier 13 `charger_compta_donnees`** : 12 fournisseurs (fichier 41), budget 2026-2027 proposé puis voté (fichier 44, 15 lignes), écritures du fichier 45 saisies en brouillard puis validées quand le jeu les donne validées. Le rôle « Comptable (démo) » reçoit aussi les droits fournisseurs, factures fournisseurs, paiements fournisseurs et achats. **Constat** : seules 4 écritures sur 97 passent. Le journal `BQ` du jeu s'appelle `BQ1` sur ENT (mappé) ; les journaux de ventes et de paie refusent l'opération diverse (repli sur `OD`) ; toute ligne sur un compte collectif (411, 401) exige un tiers, et un tiers « famille » est interdit en opération diverse (R-CG12). Ces écritures doivent venir de la facturation, des factures fournisseurs et du journal de paie, pas d'une saisie.
+* **Palier 14 `charger_paie_contrats`** : employeur « OGEC Sainte-Aurore (fictif) », 24 salariés enrôlés (NIR fictif de forme valide, matricule `DEMO-nnn`), contrats préparés par l'administrateur et **signés par la direction**. Durée hebdomadaire proratisée à la quotité (35 h x quotité), sinon un temps partiel passe sous le SMIC horaire. Le « CDD de remplacement » est chargé en CDD d'accroissement temporaire (le salarié remplacé n'est pas dans le jeu).
+* **Palier 15 `charger_paie_bulletins`** : référentiel national **illustratif** (`paie_referentiel.rs`, valeurs d'essai du lot RH12b, jamais celles du droit) saisi par « Équipe paie A » et validé par « Équipe paie B », paramètres de l'employeur saisis par la gestionnaire et validés par la direction, rémunération et profil de cotisation de chaque contrat, puis calcul et validation de septembre, octobre et novembre (72 bulletins). Les bulletins sont **recalculés** par le moteur, pas copiés du fichier 51. Les salaires du fichier 50 sous le minimum conventionnel illustratif (a1 : 1 825 €, b2 : 2 100 €) sont relevés à ce minimum (anomalie bloquante sinon). `paie_parametre_saisir` et `paie_parametre_valider` (`ent-db`) deviennent publics : il n'existe pas encore de console plateforme pour le référentiel national.
+* Ordre dans `seed_demo` : rôles paie (palier 12) avant contrats et bulletins.
+
+* **Palier 16 `charger_achats_fournisseurs`** : compte émetteur, contact puis IBAN fictif de forme valide proposé, contre-appel et validation par la comptable (11 fournisseurs ; NetPropre garde son IBAN en attente), 48 factures déposées, écart accepté avec motif (une facture sans commande n'est jamais « rapprochable »), bon à payer par la comptable puis la direction. Les 48 écritures d'achats (journal `HA`) sont produites par le moteur, plus par la saisie : les journaux `VT`, `HA` et `PA` du fichier 45 ne sont plus saisis. Le journal de paie des trois mois est transmis à la comptabilité en brouillard. Les IBAN du fichier 41 (33 caractères) ne sont pas des IBAN français : remplacés. Les paiements (lots) attendent la fin de la carence de l'IBAN (R-CG26).
+* **Relecture des bulletins** : `ContexteControle::rejeu` — la relecture d'un bulletin conservé ne signale plus « minimum conventionnel absent » (le référentiel conservé ne contient que les valeurs lues par le calcul).
+* **Copilote** : « 3e » (niveau) lit les classes du niveau (3A, 3B…) pour les absences à traiter ; pour l'effectif, il demande la classe.
+* **Copilote, seuil** : « plus de 10 absences » filtre strictement (> 10) ; « au moins 10 » vaut ≥ 10 ; la réponse rappelle le seuil.
+
+## Palier 13 : modules récents (bourses, CDI) et contrôles hors ligne (2026-12-19)
+
+Le générateur (hors dépôt, dossier `demo/generateur` du projet) produit désormais, après les fichiers 01 à 74 (inchangés à graine égale), les fichiers des modules récents : examens (80 à 82), CPGE (75 à 75g), bourses (85 à 85d), conseils de classe (18b à 18e), CDI comptoir (61b à 61f), IA (90 à 90d), notes de frais (91 à 91c), régies (92 à 92c) et premier degré (95 à 95h). `verifier_demo.py` passe de 31 à 94 contrôles (3 jours de référence testés).
+
+Dans le chargeur (`crates/ent-demo/src/charger_modules.rs`) :
+
+- `controler_modules` (appelé par `controler`, donc par `seed_demo --verifier` et `--charger`) : clés étrangères vers les élèves, cohérence des dossiers de bourse (échelon, montant et mode si et seulement si accordée ; motif d'un refus), épreuves ↔ sessions, exemplaires ↔ notices et ouvrages, premier degré ↔ classes et foyers, régisseur ≠ suppléant. Un fichier absent est ignoré.
+- `charger_bourses` : rôle « Bourses (démo) », campagne de l'année, 43 dossiers avec leurs gestes (instruction, accord, refus, annulation) par les services du lot B0. Rejouable.
+- `charger_cdi` : rôle « CDI (démo) », une localisation par genre, 20 notices, 120 exemplaires (autant que d'ouvrages portant le titre). Prêts, cartes et réservations ne sont pas chargés ici (ils passent par le comptoir). Rejouable.
+
+**Non branché en base** (fichiers prêts, contrôlés hors ligne seulement) : examens, CPGE, conseils de classe, IA, notes de frais, régies et premier degré. Raisons : tables absentes de `ENT` (notes de frais, régies, premier degré, journal IA) ou services à brancher avec leurs droits propres (examens, CPGE, conseils). Le chargement en base de `charger_bourses` et `charger_cdi` a été exécuté ensuite contre un PostgreSQL local (voir le palier 14).
+
+## Palier 14 : examens et conseils de classe, vérification sur une vraie base (2026-12-19)
+
+- `charger_examens` : rôle « Examens (démo) », 7 sessions, 17 épreuves (horaires locaux convertis en UTC, public = classes), 172 inscriptions DNB et bac (options et spécialités ; « confirmée » et « déposée » du jeu sont chargées « saisie » : la confirmation Cyclades est un fichier signé, déposé en séance de démo ; un élève sorti est « retirée » avec motif). Aménagements, placements, surveillances et certifications restent contrôlés hors ligne.
+- `charger_conseils` : rôle « Conseils de classe (démo) », 5 types de mention, 52 conseils (T1 et T2) avec président et secrétaire. Un conseil refusé par les règles de dates est signalé sur la sortie d'erreur et ignoré.
+- **Vérifié** : `seed_demo --charger` du jeu complet sur un PostgreSQL 16 local (base vide) : 43 dossiers de bourse, 7 sessions, 17 épreuves, 172 inscriptions, 52 conseils, 20 notices et 120 exemplaires ; second passage : rien de nouveau. Test d'intégration `tests/charger_modules_db.rs` (jeu mini, rejeu) pour la CI.
+- **Pas chargés** : CPGE et BTS (étudiants hors fiches élèves, trinômes et colloscope : services post-bac à brancher), IA (journal), notes de frais, régies, premier degré (tables absentes de `ENT` ; premier degré une fois la PR 667 versée).
+
+## Palier 15 : CPGE (2026-12-19)
+
+`charger_cpge` : rôle « Post-bac (démo) », unité CPGE, convention universitaire, 64 étudiants (fiches élèves sans classe, badge `CPGE00001`…), inscriptions parallèles (numéro étudiant ; les attestations CVEC, qui sont des documents, ne sont pas chargées), 22 trinômes, colloscope publié (198 colles, colleurs retrouvés par leur compte) et 576 notes de colles. Vérifié sur PostgreSQL 16 local, jeu complet, second passage sans rien recréer. Le générateur veille à ce qu'un trinôme compte 2 ou 3 étudiants (un trinôme d'un seul étudiant est refusé par le service).
+
+Restent : BTS (après la PR 631) et premier degré (après la PR 667).
+
+## Palier 16 : communication, CDI (prêts) et voyage (2026-12-19)
+
+Fichiers `charger_communication.rs`, `charger_cdi_prets.rs`, `charger_voyages.rs` ; branchés dans `seed_demo --charger` après les familles. Tout passe par les services, avec le compte de l'auteur du jeu. **Vérifié** sur PostgreSQL 16 local, jeu complet : second passage sans rien recréer.
+
+* **Annonces (26)** : 6, publiées par leur auteur (aperçu puis confirmation) ; auteur sans droit : l'administrateur. « élèves » devient « tous » (pas d'audience élèves). Date de publication non reproduite.
+* **Messages (27)** : 4 fils, ouverts par l'expéditeur à propos d'un enfant du responsable (prénom cité, sinon premier lien). État lu/non lu non reproduit.
+* **Agenda (29)** : 6 événements publiés vers leur public (aperçu, puis confirmation par empreinte) ; « direction » invite nommément les comptes de direction.
+* **Rendez-vous (28)** : 13 sur 14, dates **décalées d'un nombre constant de jours** pour être futures (premier au lendemain du chargement). Le professeur du fichier n'enseigne pas à l'élève (droits refusés) : repli sur le professeur principal de la classe. Un créneau en conflit pour l'hôte est refusé et rapporté.
+* **Cahier de textes (25)** : 34 travaux, échéances décalées d'un nombre constant de jours (première au jour du chargement) ; titre vide → « Travail de la séance ».
+* **Menus (63)** : 11 jours publiés, allergènes dans les notes.
+* **Prêts CDI (60, 61)** : après `charger_cdi` ; ouvrage → exemplaire par titre et rang ; 56 prêts ouverts au comptoir (carte émise à une fiche emprunteur), dont 25 rendus aussitôt (historique) ; 4 refusés (exemplaire déjà prêté dans le jeu). Dates du comptoir = jour du chargement ; les retards du jeu ne sont pas reproduits.
+* **Voyage (62, 62b)** : circuit complet de l'autorisation, car compris : création par un professeur d'anglais, 5 encadrants, 36 élèves, soumission, validation pédagogique, prestataire de l'annuaire (créé par le secrétariat), devis du car (fictif, 6 000 €) choisi puis signé par la direction, budget validé par la comptabilité (devis + ligne « séjour » pour le reste du prix du fichier), autorisation par la direction : le voyage est « ouvert ». **Autorisations parentales** : campagne ouverte puis coupon papier au guichet pour les 23 participants dont l'autorisation est signée dans le fichier ; le voyage étant à l'étranger, tous les titulaires de l'autorité parentale signent (règle du service). **Versements** (acompte 30 %, payé 100 %) : exigent les comptes de facturation des foyers, donc l'appel de `charger_voyages` est le **dernier** de `seed_demo` (la facturation doit être chargée avant) ; sans eux, refus rapporté, et un rejeu les pose. Pas de scan de coupon.

@@ -85,6 +85,38 @@ impl PgEnt {
         })
     }
 
+    /// Classes de l'année en cours d'un niveau de collège écrit « 3e » (codes `3A`, `3B`…) : (identifiant, code).
+    pub(crate) async fn copilote_classes_du_niveau(
+        &self,
+        etablissement_id: Uuid,
+        niveau: &str,
+        jour: NaiveDate,
+    ) -> Result<Vec<(Uuid, String)>, EntDbError> {
+        let Some(chiffre) = niveau.chars().next().filter(|c| ('3'..='6').contains(c)) else {
+            return Ok(Vec::new());
+        };
+        let motif = format!("^{chiffre}[A-Z]{{1,2}}$");
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let rows: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT c.id, c.code
+               FROM ent_classe c
+               JOIN ent_annee_scolaire a ON a.id = c.annee_id AND a.etablissement_id = c.etablissement_id
+              WHERE c.etablissement_id = $1
+                AND a.date_debut <= $2 AND a.date_fin >= $2
+                AND c.archivee_le IS NULL
+                AND upper(regexp_replace(c.code, '[^[:alnum:]]', '', 'g')) ~ $3
+              ORDER BY c.code",
+        )
+        .bind(etablissement_id)
+        .bind(jour)
+        .bind(&motif)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(rows)
+    }
+
     /// DI-02 : élèves présents dans la classe `classe_id` au `jour` (par identifiant de classe).
     pub(crate) async fn copilote_eleves_de_classe(
         &self,
