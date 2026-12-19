@@ -1110,3 +1110,138 @@ pub struct FichierVirementDto {
     pub sha256: String,
     pub contenu: String,
 }
+
+#[cfg(test)]
+mod tests_contrat_mobile {
+    use super::*;
+    use chrono::TimeZone;
+    use std::path::PathBuf;
+
+    /// Les fixtures lues par les applis (Kotlin et Swift) sont exactement ce que ces types sérialisent.
+    /// `ENT_ECRIRE_FIXTURES=1` les réécrit.
+    fn verifier(module: &str, nom: &str, route: &str, statut: u16, corps: serde_json::Value) {
+        let attendu = serde_json::json!({ "route": route, "statut": statut, "corps": corps });
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../contrat/mobile/{module}/{nom}.json"));
+        if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
+        }
+        let lu: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}")),
+        )
+        .unwrap();
+        assert_eq!(lu, attendu, "fixture {module}/{nom}");
+    }
+
+    fn demande(etat: &str) -> DemandeDto {
+        DemandeDto {
+            id: Uuid::from_u128(1),
+            numero: "DA-2027-0012".into(),
+            objet: "Ramettes de papier A4".into(),
+            demandeur_user_id: Uuid::from_u128(2),
+            etat: etat.into(),
+            fournisseur_id: None,
+            fournisseur_numero: None,
+            fournisseur_suggere: Some("Bureau Vallée".into()),
+            date_souhaitee: NaiveDate::from_ymd_opt(2027, 3, 20),
+            lieu_livraison: Some("Secrétariat".into()),
+            justification: Some("Stock épuisé".into()),
+            total_ht_centimes: 10000,
+            total_tva_centimes: 2000,
+            total_ttc_centimes: 12000,
+            niveau_requis: Some("responsable".into()),
+            etape_attendue: Some("responsable".into()),
+            depassement: false,
+            derogation_devis_motif: None,
+            soumise_le: Some(Utc.with_ymd_and_hms(2027, 3, 8, 9, 0, 0).unwrap()),
+            valide_1_par_user_id: None,
+            valide_1_le: None,
+            valide_2_par_user_id: None,
+            valide_2_le: None,
+            motif_decision: None,
+            annulee_motif: None,
+            cree_le: Utc.with_ymd_and_hms(2027, 3, 8, 8, 45, 0).unwrap(),
+            nb_devis: 0,
+        }
+    }
+
+    fn detail(etat: &str) -> DemandeDetailDto {
+        DemandeDetailDto {
+            demande: demande(etat),
+            lignes: vec![LigneDemandeDto {
+                id: Uuid::from_u128(10),
+                ordre: 1,
+                designation: "Ramette A4 80 g".into(),
+                quantite: 20,
+                unite: "ramette".into(),
+                pu_ht_centimes: 500,
+                tva_bp: 2000,
+                total_ht_centimes: 10000,
+                total_tva_centimes: 2000,
+                compte_numero: "606400".into(),
+                categorie_code: Some("fournitures".into()),
+                article_code: None,
+            }],
+            devis: vec![],
+            validations: vec![ValidationDemandeDto {
+                etape: "soumission".into(),
+                decision: "soumise".into(),
+                par_user_id: Uuid::from_u128(2),
+                le: Utc.with_ymd_and_hms(2027, 3, 8, 9, 0, 0).unwrap(),
+                motif: None,
+            }],
+            controles: ControleDemandeDto {
+                disponibles: vec![DisponibleCompteDto {
+                    compte_numero: "606400".into(),
+                    compte_libelle: "Fournitures administratives".into(),
+                    budgete: true,
+                    vote_centimes: 200000,
+                    realise_centimes: 50000,
+                    reserve_centimes: 20000,
+                    demande_centimes: 10000,
+                    disponible_apres_centimes: 120000,
+                }],
+                depassement: false,
+                doublon_probable: None,
+                devis_requis: false,
+                devis_fournis: 0,
+                seuil_devis_centimes: 150000,
+                seuil_direction_centimes: 500000,
+                niveau_requis: "responsable".into(),
+            },
+        }
+    }
+
+    #[test]
+    fn fixtures_mobiles_identiques_aux_types() {
+        verifier(
+            "demandes_achat",
+            "mes_demandes",
+            "GET /comptabilite/achats/demandes",
+            200,
+            serde_json::to_value(vec![demande("soumise"), demande("brouillon")]).unwrap(),
+        );
+        verifier(
+            "demandes_achat",
+            "detail",
+            "GET /comptabilite/achats/demandes/{id}",
+            200,
+            serde_json::to_value(detail("soumise")).unwrap(),
+        );
+        verifier(
+            "demandes_achat",
+            "creer",
+            "POST /comptabilite/achats/demandes",
+            201,
+            serde_json::to_value(detail("brouillon")).unwrap(),
+        );
+        verifier(
+            "demandes_achat",
+            "valider",
+            "POST /comptabilite/achats/demandes/{id}/valider",
+            200,
+            serde_json::to_value(detail("validee")).unwrap(),
+        );
+    }
+}

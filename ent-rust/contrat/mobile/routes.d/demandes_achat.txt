@@ -1,0 +1,11 @@
+# Comptabilité (socle 48, CG3) : demandes d'achat sur mobile : créer une demande courte, la soumettre, l'annuler, et pour un
+# responsable valider, refuser ou renvoyer avec les contrôles (disponible, doublon, devis).
+# Le catalogue, les devis joints, les commandes, la réception, les factures et les lots restent sur le web (D-003).
+GET /comptabilite/achats/demandes
+POST /comptabilite/achats/demandes
+GET /comptabilite/achats/demandes/{id}
+POST /comptabilite/achats/demandes/{id}/soumettre
+POST /comptabilite/achats/demandes/{id}/valider
+POST /comptabilite/achats/demandes/{id}/refuser
+POST /comptabilite/achats/demandes/{id}/renvoyer
+POST /comptabilite/achats/demandes/{id}/annuler
