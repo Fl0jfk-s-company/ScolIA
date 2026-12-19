@@ -1,7 +1,7 @@
 //! Socle 26, lot B5 : fonds social et fonds des cantines. Tests d'attaque contre la base locale de test (feature `labo`).
 
 use super::*;
-use crate::bourses_b5::{AccorderDemande, AjusterPlafond, CreerFonds, DeposerDemande, GesteVersion, MotiverDemande};
+use crate::bourses_b5::{AccorderDemande, AjusterPlafond, CreerFonds, DeposerDemande, EnregistrerDeliberation, GesteVersion, MotiverDemande};
 use crate::service::PgEnt;
 use crate::tests_evaluations::labo;
 use uuid::Uuid;
@@ -96,4 +96,57 @@ async fn le_fonds_tient_son_plafond_la_commission_ne_voit_pas_l_eleve_et_chaque_
     assert!(sqlx::query("DELETE FROM brs_fonds_historique WHERE demande_id = $1").bind(d1.id).execute(ent.pool_verif()).await.is_err());
     assert!(sqlx::query("DELETE FROM brs_fonds_demande WHERE id = $1").bind(d1.id).execute(ent.pool_verif()).await.is_err());
     assert!(sqlx::query("DELETE FROM brs_fonds WHERE id = $1").bind(social.id).execute(ent.pool_verif()).await.is_err());
+}
+
+#[tokio::test]
+async fn le_fonds_des_cantines_n_accorde_rien_sans_deliberation_du_conseil_d_administration() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let (etab, compta) = (cast.etablissement_id, cast.compta.user_id);
+    let annee = annee_libre();
+    let cantine = ent.bourses_fonds_creer_for_actor(etab, compta, "compta", fonds(&annee, "cantine", 50_000)).await.unwrap();
+    let social = ent.bourses_fonds_creer_for_actor(etab, compta, "compta", fonds(&annee, "social", 50_000)).await.unwrap();
+    let delib = |numero: &str, vote: i64| EnregistrerDeliberation { numero: numero.into(), seance_le: chrono::NaiveDate::from_ymd_opt(2026, 11, 20).unwrap(), plafond_vote_centimes: vote };
+
+    // Droit : jamais la famille ; entrées invalides ; fonds inconnu.
+    assert!(matches!(ent.bourses_fonds_deliberation_enregistrer_for_actor(etab, cast.parent_lea.user_id, "parent", cantine.id, delib("CA-1", 50_000)).await, Err(EntDbError::Forbidden)));
+    assert!(matches!(ent.bourses_fonds_deliberations_for_actor(etab, cast.parent_lea.user_id, "parent", cantine.id).await, Err(EntDbError::Forbidden)));
+    for (n, v) in [("", 50_000), ("CA-1\nX", 50_000), ("CA-1", 0)] {
+        assert!(matches!(ent.bourses_fonds_deliberation_enregistrer_for_actor(etab, compta, "compta", cantine.id, delib(n, v)).await, Err(EntDbError::Refus(RefusMetier::Invalide, _))));
+    }
+    assert!(matches!(ent.bourses_fonds_deliberation_enregistrer_for_actor(etab, compta, "compta", Uuid::new_v4(), delib("CA-1", 50_000)).await, Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))));
+
+    // Sans délibération : demande déposée et passée en commission, mais accord refusé (service puis base).
+    let d = deposer(&ent, etab, compta, cantine.id, cast.eleve_lea_id, "restauration", 20_000).await.unwrap();
+    let d = ent.bourses_fonds_demande_commission_for_actor(etab, compta, "compta", d.id, GesteVersion { version: 1 }).await.unwrap();
+    let accord = AccorderDemande { version: 2, montant_accorde_centimes: 20_000 };
+    assert!(matches!(ent.bourses_fonds_demande_accorder_for_actor(etab, compta, "compta", d.id, accord.clone()).await, Err(EntDbError::Refus(RefusMetier::Conflit, _))));
+    assert!(sqlx::query("UPDATE brs_fonds_demande SET statut = 'accordee', montant_accorde_centimes = 20000, decide_par = $2, decide_le = now(), version = version + 1 WHERE id = $1")
+        .bind(d.id).bind(compta).execute(ent.pool_verif()).await.is_err());
+
+    // Une délibération trop basse ne couvre pas le plafond ; une délibération qui le couvre débloque l'accord.
+    ent.bourses_fonds_deliberation_enregistrer_for_actor(etab, compta, "compta", cantine.id, delib("CA-1", 30_000)).await.unwrap();
+    assert!(matches!(ent.bourses_fonds_demande_accorder_for_actor(etab, compta, "compta", d.id, accord.clone()).await, Err(EntDbError::Refus(RefusMetier::Conflit, _))));
+    assert!(matches!(ent.bourses_fonds_deliberation_enregistrer_for_actor(etab, compta, "compta", cantine.id, delib("CA-1", 60_000)).await, Err(EntDbError::Refus(RefusMetier::Conflit, _))));
+    let v = ent.bourses_fonds_deliberation_enregistrer_for_actor(etab, compta, "compta", cantine.id, delib("CA-2", 50_000)).await.unwrap();
+    assert_eq!((v.numero.as_str(), v.plafond_vote_centimes), ("CA-2", 50_000));
+    let d = ent.bourses_fonds_demande_accorder_for_actor(etab, compta, "compta", d.id, accord).await.unwrap();
+    assert_eq!(d.statut, "accordee");
+
+    // Monter le plafond au-delà du vote bloque les accords suivants jusqu'à une nouvelle délibération.
+    ent.bourses_fonds_plafond_for_actor(etab, compta, "compta", cantine.id, AjusterPlafond { plafond_annuel_centimes: 80_000 }).await.unwrap();
+    let d2 = deposer(&ent, etab, compta, cantine.id, cast.eleve_tom_id, "restauration", 5_000).await.unwrap();
+    let d2 = ent.bourses_fonds_demande_commission_for_actor(etab, compta, "compta", d2.id, GesteVersion { version: 1 }).await.unwrap();
+    let a2 = AccorderDemande { version: 2, montant_accorde_centimes: 5_000 };
+    assert!(matches!(ent.bourses_fonds_demande_accorder_for_actor(etab, compta, "compta", d2.id, a2.clone()).await, Err(EntDbError::Refus(RefusMetier::Conflit, _))));
+    ent.bourses_fonds_deliberation_enregistrer_for_actor(etab, compta, "compta", cantine.id, delib("CA-3", 80_000)).await.unwrap();
+    assert_eq!(ent.bourses_fonds_demande_accorder_for_actor(etab, compta, "compta", d2.id, a2).await.unwrap().statut, "accordee");
+
+    // Lecture : trois délibérations, la plus récente d'abord ; ajout seul ; le fonds social n'est pas concerné.
+    let l = ent.bourses_fonds_deliberations_for_actor(etab, compta, "compta", cantine.id).await.unwrap();
+    assert_eq!(l.len(), 3);
+    assert!(sqlx::query("UPDATE brs_fonds_deliberation SET plafond_vote_centimes = 1 WHERE id = $1").bind(v.id).execute(ent.pool_verif()).await.is_err());
+    assert!(sqlx::query("DELETE FROM brs_fonds_deliberation WHERE id = $1").bind(v.id).execute(ent.pool_verif()).await.is_err());
+    let s = deposer(&ent, etab, compta, social.id, cast.eleve_lea_id, "scolarite", 1_000).await.unwrap();
+    let s = ent.bourses_fonds_demande_commission_for_actor(etab, compta, "compta", s.id, GesteVersion { version: 1 }).await.unwrap();
+    assert_eq!(ent.bourses_fonds_demande_accorder_for_actor(etab, compta, "compta", s.id, AccorderDemande { version: 2, montant_accorde_centimes: 1_000 }).await.unwrap().statut, "accordee");
 }

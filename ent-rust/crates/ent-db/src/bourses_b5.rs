@@ -8,10 +8,13 @@
 //!   jamais l'élève, son nom ni sa classe. L'identité n'est lue que par la gestion (`bourses.gerer`) pour déposer et notifier.
 //! - **Historique** : un état par version, en ajout seul. Modification concurrente refusée (version lue).
 //!
-//! Droit : `bourses.gerer`. Hors de ce lot : membres externes de la commission avec droit propre, avis du conseil d'administration,
-//! versement effectif (socle 25), lecture par la famille.
+//! - **Délibération du conseil d'administration (B5b, migration 2524)** : le fonds des cantines n'accorde rien sans une délibération
+//!   (numéro, date de séance, plafond voté) couvrant son plafond annuel ; ajout seul, garde de la base et du service.
+//!
+//! Droit : `bourses.gerer`. Hors de ce lot : membres externes de la commission avec droit propre (décision de droit à prendre),
+//! versement effectif (socle 25).
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use ent_events::{AggregateKind, MetierEventDraft};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, Row};
@@ -32,6 +35,7 @@ const LIBELLE_MAX: usize = 120;
 const PLAFOND_MAX: i64 = 100_000_000;
 const MONTANT_MAX: i64 = 5_000_000;
 const LISTE_MAX: i64 = 1000;
+const NUMERO_MAX: usize = 40;
 
 pub const NATURES: [&str; 2] = ["social", "cantine"];
 pub const CIBLES: [(&str, &str); 5] = [
@@ -129,6 +133,17 @@ pub struct DemandeVue {
     pub version: i32,
 }
 
+/// Délibération du conseil d'administration rattachée à un fonds (aucune identité d'élève).
+#[derive(Debug, Clone, Serialize)]
+pub struct DeliberationVue {
+    pub id: Uuid,
+    pub fonds_id: Uuid,
+    pub numero: String,
+    pub seance_le: NaiveDate,
+    pub plafond_vote_centimes: i64,
+    pub cree_le: DateTime<Utc>,
+}
+
 /// Demande lue par la commission : **aucune identité**.
 #[derive(Debug, Clone, Serialize)]
 pub struct DemandeCommissionVue {
@@ -168,6 +183,13 @@ pub struct CreerFonds {
 #[derive(Debug, Clone, Deserialize)]
 pub struct AjusterPlafond {
     pub plafond_annuel_centimes: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct EnregistrerDeliberation {
+    pub numero: String,
+    pub seance_le: NaiveDate,
+    pub plafond_vote_centimes: i64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -298,6 +320,74 @@ impl PgEnt {
         let vue = b5_fonds(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(vue)
+    }
+
+    /// Enregistre une délibération du conseil d'administration pour un fonds (ajout seul). Le plafond voté doit être positif ; il
+    /// n'a pas à égaler le plafond du fonds, mais le fonds des cantines n'accorde que si le plus haut plafond voté le couvre.
+    pub async fn bourses_fonds_deliberation_enregistrer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, fonds: Uuid, cmd: EnregistrerDeliberation) -> Result<DeliberationVue, EntDbError> {
+        self.b0_droit(etab, acteur, role).await?;
+        let numero = cmd.numero.trim().to_string();
+        if !texte_ligne(&numero, 1, NUMERO_MAX) || !(1..=PLAFOND_MAX).contains(&cmd.plafond_vote_centimes) {
+            return Err(refus(RefusMetier::Invalide, "numéro de délibération ou plafond voté invalides"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let existe: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM brs_fonds WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+            .bind(etab)
+            .bind(fonds)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+        if existe.is_none() {
+            return Err(introuvable());
+        }
+        let id = Uuid::new_v4();
+        let r = sqlx::query(
+            "INSERT INTO brs_fonds_deliberation (id, etablissement_id, fonds_id, numero, seance_le, plafond_vote_centimes, saisi_par)
+             VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (etablissement_id, fonds_id, numero) DO NOTHING",
+        )
+        .bind(id)
+        .bind(etab)
+        .bind(fonds)
+        .bind(&numero)
+        .bind(cmd.seance_le)
+        .bind(cmd.plafond_vote_centimes)
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        if r.rows_affected() == 0 {
+            return Err(refus(RefusMetier::Conflit, "ce numéro de délibération est déjà enregistré pour ce fonds"));
+        }
+        let vue = b5_deliberation(&mut tx, etab, id).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(vue)
+    }
+
+    /// Délibérations d'un fonds, de la plus récente à la plus ancienne.
+    pub async fn bourses_fonds_deliberations_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, fonds: Uuid) -> Result<Vec<DeliberationVue>, EntDbError> {
+        self.b0_droit(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let existe: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM brs_fonds WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(fonds)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+        if existe.is_none() {
+            return Err(introuvable());
+        }
+        let rows = sqlx::query(
+            "SELECT id, fonds_id, numero, seance_le, plafond_vote_centimes, cree_le FROM brs_fonds_deliberation
+              WHERE etablissement_id = $1 AND fonds_id = $2 ORDER BY seance_le DESC, cree_le DESC LIMIT $3",
+        )
+        .bind(etab)
+        .bind(fonds)
+        .bind(LISTE_MAX)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(rows.into_iter().map(deliberation_ligne).collect())
     }
 
     pub async fn bourses_fonds_demande_deposer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: DeposerDemande) -> Result<DemandeVue, EntDbError> {
@@ -511,6 +601,21 @@ impl PgEnt {
             if engage + m > plafond {
                 return Err(refus(RefusMetier::Conflit, "le plafond annuel du fonds serait dépassé"));
             }
+            // Fonds des cantines : une délibération du conseil d'administration doit couvrir le plafond (même règle que la base).
+            let (nature, vote): (String, i64) = sqlx::query_as(
+                "SELECT f.nature, COALESCE((SELECT MAX(v.plafond_vote_centimes) FROM brs_fonds_deliberation v
+                                              WHERE v.etablissement_id = f.etablissement_id AND v.fonds_id = f.id), 0)::bigint
+                   FROM brs_fonds f JOIN brs_fonds_demande d ON d.etablissement_id = f.etablissement_id AND d.fonds_id = f.id
+                  WHERE d.etablissement_id = $1 AND d.id = $2",
+            )
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if nature == "cantine" && vote < plafond {
+                return Err(refus(RefusMetier::Conflit, "le fonds des cantines exige une délibération du conseil d'administration couvrant son plafond"));
+            }
         }
         let decide = matches!(geste, "accord" | "refus" | "annulation");
         sqlx::query(
@@ -573,6 +678,28 @@ async fn b5_fonds(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Fonds
         reste_centimes: plafond - accorde,
         en_attente_centimes: r.get("attente"),
     })
+}
+
+fn deliberation_ligne(r: sqlx::postgres::PgRow) -> DeliberationVue {
+    DeliberationVue {
+        id: r.get("id"),
+        fonds_id: r.get("fonds_id"),
+        numero: r.get("numero"),
+        seance_le: r.get("seance_le"),
+        plafond_vote_centimes: r.get("plafond_vote_centimes"),
+        cree_le: r.get("cree_le"),
+    }
+}
+
+async fn b5_deliberation(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<DeliberationVue, EntDbError> {
+    let r = sqlx::query("SELECT id, fonds_id, numero, seance_le, plafond_vote_centimes, cree_le FROM brs_fonds_deliberation WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(conn)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+    Ok(deliberation_ligne(r))
 }
 
 async fn b5_demande(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<DemandeVue, EntDbError> {

@@ -345,6 +345,7 @@ pub const REGISTRE: &[ClasseTable] = &[
         .hors_export_par_eleve("états successifs d'un dossier de bourse, sans eleve_id : l'extrait d'un élève lit le dossier et son historique par le dossier, jamais cette table seule"),
     t("brs_echeance", "finances", Portee::Etablissement).perso().export(),
     t("brs_fonds", "finances", Portee::Etablissement),
+    t("brs_fonds_deliberation", "finances", Portee::Etablissement),
     t("brs_fonds_demande", "finances", Portee::Etablissement).perso().export(),
     t("brs_fonds_historique", "finances", Portee::Etablissement).perso().export()
         .hors_export_par_eleve("états successifs d'une demande de fonds social, sans eleve_id : l'extrait d'un élève lit la demande et son historique par la demande, jamais cette table seule"),

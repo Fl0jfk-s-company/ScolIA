@@ -247,8 +247,8 @@ pub use apprentissage_suivi::{
     ReferentApprentissage, StatutEffectif, TauxCentreApi,
 };
 pub use bourses::{
-    AideFamille, AidesFamille, AttributionAide, BilanRelances, CampagneBourse, DemandeFonds,
-    DemandeFondsCommission, DemandeFondsFamille, DispositifAide, DossierBourse,
+    AideFamille, AidesFamille, AttributionAide, BilanRelances, CampagneBourse, DeliberationFonds,
+    DemandeFonds, DemandeFondsCommission, DemandeFondsFamille, DispositifAide, DossierBourse,
     DossierBourseFamille, DossierIncomplet, EcheanceBourse, EcheanceBourseFamille, EchelonPilotage,
     FondsBourse, LigneBaremeBourse, PilotageBourses, PrimeBourse, PrimeFamille, QuotientBourse,
     RecoursBourse,

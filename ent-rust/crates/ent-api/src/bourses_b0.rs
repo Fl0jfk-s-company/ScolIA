@@ -35,6 +35,7 @@ pub fn routes() -> Router<AppState> {
         .route("/bourses/pieces/{id}/retrait", post(retirer_piece))
         .route("/bourses/fonds", get(fonds).post(creer_fonds))
         .route("/bourses/fonds/{id}/plafond", post(plafond_fonds))
+        .route("/bourses/fonds/{id}/deliberations", get(deliberations_fonds).post(enregistrer_deliberation_fonds))
         .route("/bourses/fonds/{id}/demandes", get(demandes_fonds))
         .route("/bourses/fonds/{id}/commission", get(commission_fonds))
         .route("/bourses/fonds/demandes", post(deposer_demande_fonds))
@@ -177,6 +178,24 @@ async fn generer_echeances(State(st): State<AppState>, s: EntSession, Path(id): 
 
 async fn plafond_fonds(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<ent_db::bourses_b5::AjusterPlafond>) -> Res<Json<ent_db::bourses_b5::FondsVue>> {
     json(st.ent.bourses_fonds_plafond_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
+}
+
+async fn deliberations_fonds(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ent_db::bourses_b5::DeliberationVue>>> {
+    json(st.ent.bourses_fonds_deliberations_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+/// Délibération du conseil d'administration (fonds des cantines : exigée avant tout accord).
+async fn enregistrer_deliberation_fonds(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(c): Json<ent_db::bourses_b5::EnregistrerDeliberation>,
+) -> Res<(StatusCode, Json<ent_db::bourses_b5::DeliberationVue>)> {
+    st.ent
+        .bourses_fonds_deliberation_enregistrer_for_actor(s.etablissement_id, s.user_id, &s.role, id, c)
+        .await
+        .map(|v| (StatusCode::CREATED, Json(v)))
+        .map_err(map_db)
 }
 
 #[derive(Deserialize)]
