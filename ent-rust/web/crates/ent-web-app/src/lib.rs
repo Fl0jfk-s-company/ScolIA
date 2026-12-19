@@ -122,6 +122,9 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("suivi/psy") view=modules::suivi_protection::PagePsychologue/>
                     <Route path=path!("suivi/communications") view=modules::suivi_protection::PageCommunications/>
                     <Route path=path!("rh/echeances") view=modules::paie_echeances::PageEcheances/>
+                    <Route path=path!("rh/recrutement") view=modules::rh_recrutement::PageRecrutement/>
+                    <Route path=path!("rh/entretiens") view=modules::rh_entretiens::PageEntretiens/>
+                    <Route path=path!("paie/dsn") view=modules::paie_dsn::PageDsn/>
                     <Route path=path!("rh/sante-securite") view=modules::paie_sante_securite::PageSanteSecurite/>
                     <Route path=path!("rh/mon-espace") view=modules::paie_mon_espace::PageMonEspaceSalarie/>
                     <Route path=path!("paie/recette") view=modules::paie_recette::PageRecettePaie/>
