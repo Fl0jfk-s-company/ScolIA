@@ -1,0 +1,36 @@
+{
+  "corps": {
+    "absences": [
+      {
+        "agent_id": "00000000-0000-4000-8000-000000000001",
+        "agent_label": "Severus Rogue",
+        "circuit": [
+          {
+            "agent_id": "00000000-0000-4000-8000-000000000002",
+            "rang": 1,
+            "role": "valideur",
+            "source": "defaut"
+          },
+          {
+            "agent_id": "00000000-0000-4000-8000-000000000003",
+            "rang": 1,
+            "role": "valideur",
+            "source": "defaut"
+          }
+        ],
+        "confirmee_par": "agent",
+        "debut": "2027-03-08T09:00:00Z",
+        "decision": "interne",
+        "etat": "declaree",
+        "fin": "2027-03-08T09:00:00Z",
+        "fin_provisoire": true,
+        "id": "00000000-0000-4000-8000-000000000004",
+        "nature_code": "asa_service",
+        "nature_libelle": "Autorisation d'absence (nécessités du service)"
+      }
+    ],
+    "chevauchements": []
+  },
+  "route": "POST /personnels/absences",
+  "statut": 201
+}

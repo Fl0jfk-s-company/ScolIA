@@ -7,6 +7,7 @@ pub mod classes;
 pub mod confirmation_detaillee;
 pub mod declaration;
 pub mod nom_eleve;
+pub mod personnes_recuperation;
 pub mod recherche_eleve;
 pub mod recherche_personnel;
 pub mod sante;
