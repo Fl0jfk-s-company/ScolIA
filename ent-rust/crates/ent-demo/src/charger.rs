@@ -1691,8 +1691,7 @@ pub async fn charger_paie_bulletins(
 ) -> Result<(usize, Vec<String>), ErreurDemo> {
     use crate::paie_referentiel::{EMP, NAT};
     use ent_types::paie_rh::{
-        AffecterProfilBody, CalculerPaieBody, FixerRemunerationBody, SaisirParamEmployeurBody,
-        SaisirParametreBody,
+        AffecterProfilBody, FixerRemunerationBody, SaisirParamEmployeurBody, SaisirParametreBody,
     };
     let mut refus_vus: Vec<String> = Vec::new();
     let Some(contrats) = jeu.tables.get("50_paie_contrats") else {
@@ -1805,15 +1804,19 @@ pub async fn charger_paie_bulletins(
     let ts = comptes.colonne("type_sujet");
     let jour = ent_demo_jour();
     let debut = NaiveDate::from_ymd_opt(2026, 9, 1).ok_or(ErreurDemo::Manifeste)?;
+    let personnels = jeu.tables.get("07_personnels");
+    let mut agents: std::collections::HashMap<String, (Uuid, Uuid, String)> =
+        std::collections::HashMap::new();
+    let mut salaries: std::collections::HashMap<String, Uuid> = std::collections::HashMap::new();
     for i in 0..pid.len() {
         let Some(c) = (0..mail.len()).find(|&k| ts[k] == "personnel" && sujet[k] == pid[i]) else {
             continue;
         };
-        let user = ent
+        let session = ent
             .login(mail[c], mdp[c], etab)
             .await
-            .map_err(etape("connexion du salarié"))?
-            .user_id;
+            .map_err(etape("connexion du salarié"))?;
+        let user = session.user_id;
         let Some(agent) = ent
             .agent_du_compte(etab, user, jour)
             .await
@@ -1830,6 +1833,52 @@ pub async fn charger_paie_bulletins(
         else {
             continue;
         };
+        // Le compte du personnel crée un engagement « à préciser / employeur inconnu » : on le qualifie (organisme de
+        // gestion, nature du fichier 07), sans quoi les absences suivraient le circuit de l'État (pas d'éléments de paie).
+        if let Some(eng) = agent
+            .engagements
+            .iter()
+            .find(|e| e.employeur_type == "inconnu")
+        {
+            let nature = personnels
+                .and_then(|t| {
+                    let ids = t.colonne("id");
+                    let nat = t.colonne("nature_engagement");
+                    (0..ids.len())
+                        .find(|&n| ids[n] == pid[i])
+                        .map(|n| nat[n].to_string())
+                })
+                .filter(|n| ent_db::personnels::NATURES_ENGAGEMENT.contains(&n.as_str()))
+                .unwrap_or_else(|| "salarie_organisme".to_string());
+            // L'engagement créé avec le compte commence à la date du chargement : il est annulé (jamais supprimé) et
+            // remplacé par un engagement daté de la rentrée, pour que les absences de septembre à novembre le rencontrent.
+            let corps = ent_types::personnels::EngagementBody {
+                du: Some(debut),
+                au: None,
+                nature,
+                employeur_type: "organisme_gestion".into(),
+                quotite_pct: qt[i].parse::<f64>().ok(),
+                ..Default::default()
+            };
+            let resultat = match ent
+                .corriger_engagement_for_actor(etab, admin, "admin", eng.id)
+                .await
+            {
+                Ok(()) => ent
+                    .ajouter_engagement_for_actor(etab, admin, "admin", agent.agent_id, &corps)
+                    .await
+                    .map(|_| ()),
+                Err(e) => Err(e),
+            };
+            if let Err(e) = resultat {
+                refus_vus.push(format!("engagement de {} : {e}", pid[i]));
+            }
+        }
+        agents.insert(
+            pid[i].to_string(),
+            (agent.agent_id, user, session.role.clone()),
+        );
+        salaries.insert(pid[i].to_string(), sal.id);
         let Some(contrat) = ent
             .rh_contrats_a(etab, admin, "admin", sal.id, jour)
             .await
@@ -1894,25 +1943,221 @@ pub async fn charger_paie_bulletins(
         }
     }
 
-    // Calcul puis validation des mois clos.
+    let perso_de = |debut: &str| compte(debut).map(|k| sujet[k].to_string());
+    let valides = charger_paie_mois(
+        ent,
+        etab,
+        employeur,
+        (gest.user_id, rg),
+        (dir.user_id, rd),
+        &agents,
+        &salaries,
+        [
+            perso_de("joel.fabien@"),
+            perso_de("melanie.couturier@"),
+            perso_de("karim.ouedraogo@"),
+            perso_de("olivier.bremond@"),
+            perso_de("nadia.berthier@"),
+        ],
+        &mut refus_vus,
+    )
+    .await?;
+    Ok((valides, refus_vus))
+}
+
+/// Paie de septembre à novembre par le flux réel des variables, puis décembre « en préparation ».
+///
+/// * Les absences sans solde du jeu (générateur : Joël Fabien 2 j en octobre, Mélanie Couturier 3 j et Karim Ouedraogo 8 j
+///   en novembre) sont **déclarées** par la direction (nature « convenance », sans solde), **confirmées** par l'agent, puis
+///   **validées** par la direction (jamais par l'intéressé) ; la nature est liée au traitement « non rémunérée » (retenue au jour ouvré) ; les éléments de paie sont
+///   préparés, la période du mois est ouverte, les variables importées, validées, la période arrêtée par la direction, la paie
+///   calculée par la gestionnaire puis validée par la direction : la retenue d'absence figure donc sur le bulletin.
+/// * Décembre : période ouverte, trois primes (gestionnaire, CPE collège, CPE lycée) **décidées par la direction** (jamais
+///   pour soi-même : la prime de la cheffe d'établissement du fichier 51 n'est pas chargée) et posées **en brouillon** par la
+///   gestionnaire : « primes à valider ». La période n'est pas arrêtée.
+///
+/// Rejouable : une période déjà ouverte n'est pas reprise (ni absences, ni primes), un mois déjà calculé est refusé et
+/// signalé dans les refus.
+#[allow(clippy::too_many_arguments)]
+async fn charger_paie_mois(
+    ent: &PgEnt,
+    etab: Uuid,
+    employeur: Uuid,
+    gest: (Uuid, &str),
+    dir: (Uuid, &str),
+    agents: &std::collections::HashMap<String, (Uuid, Uuid, String)>,
+    salaries: &std::collections::HashMap<String, Uuid>,
+    [joel, melanie, karim, gestionnaire, cpe2]: [Option<String>; 5],
+    refus_vus: &mut Vec<String>,
+) -> Result<usize, ErreurDemo> {
+    use ent_types::absences_personnels::{
+        ConfirmerBody, DecisionBody, DeclarerAbsenceBody, PreparerPaieBody,
+    };
+    use ent_types::paie_rh::{OuvrirPeriodeBody, PoserVariableBody, PrendreDecisionBody};
+    use ent_types::paie_rh12c::DefinirLiaisonBody;
+    use ent_types::paie_rh13a::DefinirRegleBody;
+    let now = chrono::Utc::now();
+    let jour = |m: u32, j: u32| NaiveDate::from_ymd_opt(2026, m, j).ok_or(ErreurDemo::Manifeste);
+    let (gu, gr) = gest;
+    let (du, dr) = dir;
+    // Nature sans solde : retenue au jour ouvré, aucun maintien de salaire.
+    if let Err(e) = ent
+        .paie_definir_liaison_absence_a(
+            etab,
+            gu,
+            gr,
+            "convenance",
+            &DefinirLiaisonBody {
+                traitement: "non_remuneree".into(),
+            },
+            now,
+        )
+        .await
+    {
+        refus_vus.push(format!("liaison de la nature « convenance » : {e}"));
+    }
+    if let Err(e) = ent
+        .paie_definir_regle_absence_a(
+            etab,
+            gu,
+            gr,
+            "convenance",
+            &DefinirRegleBody {
+                methode_retenue: "jours_ouvres".into(),
+                maintien: "aucun".into(),
+            },
+            now,
+        )
+        .await
+    {
+        refus_vus.push(format!("règle de la nature « convenance » : {e}"));
+    }
+    // (mois, personnel, premier jour, dernier jour) : 2 + 3 + 8 jours ouvrés.
+    let absences = [
+        (10u32, &joel, jour(10, 12)?, jour(10, 13)?),
+        (11, &melanie, jour(11, 3)?, jour(11, 5)?),
+        (11, &karim, jour(11, 16)?, jour(11, 25)?),
+    ];
     let mut valides = 0;
     for mois in [9u32, 10, 11] {
-        let corps = CalculerPaieBody {
-            employeur_id: employeur,
-            annee: 2026,
-            mois,
-            variables: vec![],
-        };
+        let debut = jour(mois, 1)?;
+        let deja = ent
+            .rh_periodes_a(etab, du, dr)
+            .await
+            .map_err(etape("périodes de paie"))?
+            .into_iter()
+            .any(|p| p.mois == debut);
+        if !deja {
+            for (m, perso, d, f) in &absences {
+                if *m != mois {
+                    continue;
+                }
+                let Some((agent, user_agent, role_agent)) =
+                    perso.as_ref().and_then(|p| agents.get(p)).cloned()
+                else {
+                    continue;
+                };
+                let cree = ent
+                    .declarer_absence_for_actor(
+                        etab,
+                        du,
+                        dr,
+                        &DeclarerAbsenceBody {
+                            agent_id: Some(agent),
+                            nature_code: Some("convenance".into()),
+                            debut: *d,
+                            fin: *f,
+                            ..Default::default()
+                        },
+                    )
+                    .await;
+                match cree {
+                    Ok(dec) => {
+                        for a in dec.absences {
+                            // Déclarée par un tiers : l'absence reste « signalée » tant que l'agent ne l'a pas confirmée.
+                            if let Err(e) = ent
+                                .confirmer_absence_for_actor(
+                                    etab,
+                                    user_agent,
+                                    &role_agent,
+                                    a.id,
+                                    &ConfirmerBody {
+                                        nature_code: Some("convenance".into()),
+                                    },
+                                    false,
+                                )
+                                .await
+                            {
+                                refus_vus.push(format!("confirmation de l'absence {d} : {e}"));
+                            }
+                            if let Err(e) = ent
+                                .valider_absence_for_actor(
+                                    etab,
+                                    du,
+                                    dr,
+                                    a.id,
+                                    &DecisionBody::default(),
+                                )
+                                .await
+                            {
+                                refus_vus.push(format!("validation de l'absence {d} : {e}"));
+                            }
+                        }
+                    }
+                    Err(e) => refus_vus.push(format!("déclaration de l'absence du {d} : {e}")),
+                }
+            }
+            if let Err(e) = ent
+                .preparer_elements_paie_for_actor(etab, gu, gr, &PreparerPaieBody { mois: debut })
+                .await
+            {
+                refus_vus.push(format!("éléments de paie {mois}/2026 : {e}"));
+            }
+        }
+        let periode = ent
+            .rh_ouvrir_periode_a(
+                etab,
+                gu,
+                gr,
+                &OuvrirPeriodeBody {
+                    employeur_id: employeur,
+                    mois: debut,
+                },
+                now,
+            )
+            .await
+            .map_err(etape("ouverture de la période de paie"))?;
+        if !deja {
+            if let Err(e) = ent
+                .rh_importer_variables_a(etab, gu, gr, periode.id, now)
+                .await
+            {
+                refus_vus.push(format!("variables {mois}/2026 : {e}"));
+            }
+            if let Err(e) = ent
+                .rh_valider_variables_a(etab, gu, gr, periode.id, now)
+                .await
+            {
+                refus_vus.push(format!("validation des variables {mois}/2026 : {e}"));
+            }
+            if let Err(e) = ent
+                .rh_arreter_periode_a(etab, du, dr, periode.id, now)
+                .await
+            {
+                refus_vus.push(format!("arrêté de la période {mois}/2026 : {e}"));
+                continue;
+            }
+        }
         match ent
-            .paie_calculer_a(etab, gest.user_id, rg, &corps, now)
+            .paie_calculer_periode_a(etab, gu, gr, periode.id, now)
             .await
         {
-            Ok(c) => match ent.paie_valider_a(etab, dir.user_id, rd, c.id, now).await {
+            Ok(c) => match ent.paie_valider_a(etab, du, dr, c.id, now).await {
                 Ok(v) => {
                     valides += v.bulletins.len();
                     // Journal de paie passé en comptabilité (brouillard à valider par la comptable).
                     if let Err(e) = ent
-                        .paie_ecriture_journal_transmettre_a(etab, dir.user_id, rd, c.id, now)
+                        .paie_ecriture_journal_transmettre_a(etab, du, dr, c.id, now)
                         .await
                     {
                         refus_vus.push(format!("journal de paie {mois}/2026 : {e}"));
@@ -1923,7 +2168,90 @@ pub async fn charger_paie_bulletins(
             Err(e) => refus_vus.push(format!("calcul de la paie {mois}/2026 : {e}")),
         }
     }
-    Ok((valides, refus_vus))
+
+    // Décembre : période ouverte, primes décidées par la direction et posées en brouillon.
+    let dec = jour(12, 1)?;
+    let existe = ent
+        .rh_periodes_a(etab, du, dr)
+        .await
+        .map_err(etape("périodes de paie"))?
+        .into_iter()
+        .any(|p| p.mois == dec);
+    let periode = ent
+        .rh_ouvrir_periode_a(
+            etab,
+            gu,
+            gr,
+            &OuvrirPeriodeBody {
+                employeur_id: employeur,
+                mois: dec,
+            },
+            now,
+        )
+        .await
+        .map_err(etape("ouverture de la période de décembre"))?;
+    if !existe {
+        // (personnel, montant en centimes, motif) : fichier 51, primes de fonction ; hors cheffe d'établissement.
+        for (perso, montant, motif) in [
+            (
+                &gestionnaire,
+                15_000,
+                "Prime de fonction (jeu de démonstration)",
+            ),
+            (&karim, 8_000, "Prime de fonction (jeu de démonstration)"),
+            (&cpe2, 8_000, "Prime de fonction (jeu de démonstration)"),
+        ] {
+            let Some(salarie) = perso.as_ref().and_then(|p| salaries.get(p)).copied() else {
+                continue;
+            };
+            let decision = ent
+                .rh_prendre_decision_a(
+                    etab,
+                    du,
+                    dr,
+                    &PrendreDecisionBody {
+                        salarie_id: salarie,
+                        nature: "prime".into(),
+                        montant_centimes: montant,
+                        motif: motif.into(),
+                    },
+                    now,
+                )
+                .await;
+            match decision {
+                Ok(d) => {
+                    if let Err(e) = ent
+                        .rh_poser_variable_a(
+                            etab,
+                            gu,
+                            gr,
+                            periode.id,
+                            &PoserVariableBody {
+                                salarie_id: salarie,
+                                rubrique: "prime".into(),
+                                montant_centimes: None,
+                                decision_id: Some(d.id),
+                                motif: None,
+                            },
+                            now,
+                        )
+                        .await
+                    {
+                        refus_vus.push(format!("prime de décembre : {e}"));
+                    }
+                }
+                Err(e) => refus_vus.push(format!("décision de prime de décembre : {e}")),
+            }
+        }
+        // Les absences déjà passées en paie ne se retrouvent pas en décembre : l'import ne ramène que ce qui reste.
+        if let Err(e) = ent
+            .rh_importer_variables_a(etab, gu, gr, periode.id, now)
+            .await
+        {
+            refus_vus.push(format!("variables de décembre : {e}"));
+        }
+    }
+    Ok(valides)
 }
 
 /// Palier 16 : achats fournisseurs (fichiers 41 et 42) par le flux réel : IBAN proposé (admin), contre-appel puis
