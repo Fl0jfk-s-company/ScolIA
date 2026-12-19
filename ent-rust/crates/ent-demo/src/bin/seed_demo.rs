@@ -169,6 +169,20 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger::charger_calendrier(&ent, &jeu, etab, admin).await {
+                        Ok(n) => println!("calendrier : {n} événement(s) (vacances, fériés)"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger::charger_seances_passees(&ent, &jeu, etab, admin, url).await {
+                        Ok((p, f)) => println!("séances : {p} passée(s) créée(s) depuis la rentrée ; {f} à venir ajustée(s)"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     match ent_demo::charger::charger_roles_paie(&ent, &jeu, etab, admin).await {
                         Ok(n) => println!("rôle paie et RH : {n} créé(s)"),
                         Err(e) => {
