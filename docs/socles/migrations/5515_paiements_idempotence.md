@@ -1,2 +1,5 @@
 ### Socle 25, contre-revue des lots P1d et P9 (2026-12-18)
 **5515** `paiements_idempotence` : colonne facultative `cle_idempotence` (8 à 100 caractères) sur `ent_fin_reglement` et `ent_fin_porte_monnaie_mouvement`, avec index unique partiel par établissement. Un second envoi avec la même clé est refusé (409), jamais enregistré deux fois. Colonnes nullables : les lignes existantes et les clients sans clé ne changent pas. Aucune colonne JSON.
+
+### Socle 25, lot P7b (2026-12-19)
+**5516** `paiements_p7b_iban_saisi_lots` : `ent_pay_iban_saisi` (IBAN, BIC et titulaire scellés, empreinte HMAC, masque, signature par passkey posée une fois), `ent_pay_signature_defi` et `ent_pay_signature_preuve` (défi à usage unique et preuve en ajout seul), `ent_pay_lot_remboursement` (lot de virements sortants à double validation, fichier pain.001 scellé). `ent_pay_remboursement` reçoit `iban_saisi_id`, `lot_id` et `end_to_end_id` ; la contrainte « mandat ou IBAN signé, jamais les deux » et le déclencheur de garde sont refaits (`CREATE OR REPLACE`, contrainte remplacée). Colonnes nullables : les lignes existantes ne changent pas. RLS posée, aucun JSON, aucun CASCADE.

@@ -1,0 +1,300 @@
+//! Socle 25, lot P7b : IBAN de remboursement saisi et signé par passkey, lot de virements sortants (migration 5516).
+//! Sans `ENT_DATABASE_URL` : ignorés en local et **en échec en CI**.
+
+use super::*;
+use crate::finances::aujourd_hui;
+use crate::tests_paiements_p3::{annee_alea, compta, d, famille, labo, PARENT};
+use crate::tests_paiements_p6a_p7::{credit_prepare, exporteurs};
+use ent_types::paiements_recouvrement::DemanderRemboursementBody;
+use ent_types::paiements_virements::*;
+use uuid::Uuid;
+use webauthn_authenticator_rs::prelude::WebauthnAuthenticator;
+use webauthn_authenticator_rs::softpasskey::SoftPasskey;
+
+fn origine() -> url::Url {
+    url::Url::parse("http://localhost:3000").unwrap()
+}
+
+async fn enroler(ent: &PgEnt, etab: Uuid, user: Uuid) -> WebauthnAuthenticator<SoftPasskey> {
+    let mut dev = WebauthnAuthenticator::new(SoftPasskey::new(true));
+    let (token, options) = ent
+        .passkey_register_start_for_actor(etab, user)
+        .await
+        .expect("start enrôlement");
+    let ccr: ent_auth::CreationChallengeResponse = serde_json::from_value(options).unwrap();
+    let reg = dev.do_registration(origine(), ccr).unwrap();
+    ent.passkey_register_finish_for_actor(etab, user, &token, &reg, Some("Clé".into()))
+        .await
+        .expect("enrôlement");
+    dev
+}
+
+/// IBAN français valide (clé modulo 97) tiré au hasard : la base de labo est partagée entre les tests.
+fn iban_alea() -> String {
+    let bban: String = Uuid::new_v4()
+        .as_u128()
+        .to_string()
+        .chars()
+        .cycle()
+        .take(23)
+        .collect();
+    let mut reste = 0_u32;
+    for c in format!("{bban}152700").chars() {
+        reste = (reste * 10 + c.to_digit(10).unwrap()) % 97;
+    }
+    format!("FR{:02}{bban}", 98 - reste)
+}
+
+fn declarer(foyer: Uuid, iban: &str) -> DeclarerIbanBody {
+    DeclarerIbanBody {
+        foyer_id: foyer,
+        iban: iban.into(),
+        bic: None,
+        titulaire: "Lily Potter".into(),
+    }
+}
+
+#[tokio::test]
+async fn iban_saisi_declare_et_signe_par_le_payeur_seul_jamais_celui_d_un_autre_foyer() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (gu, gr) = compta(&c);
+    let (lea, tom) = (c.parent_lea.user_id, c.parent_tom.user_id);
+    let (f, credit) = credit_prepare(&ent, &c, 6_000).await;
+    let autre = famille(&ent, &c, lea, &[(1, 1_000, d(annee_alea(), 4, 5))]).await;
+    let iban = iban_alea();
+
+    // Ni un payeur d'un autre foyer ni la comptabilité ne déclarent un compte pour ce foyer ; IBAN invalide refusé.
+    assert!(matches!(
+        ent.declarer_iban_for_actor(etab, tom, PARENT, &declarer(f.foyer, &iban))
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+    assert!(matches!(
+        ent.declarer_iban_for_actor(etab, gu, gr, &declarer(f.foyer, &iban))
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+    assert!(matches!(
+        ent.declarer_iban_for_actor(
+            etab,
+            lea,
+            PARENT,
+            &declarer(f.foyer, "FR14 2004 1010 0505 0001 3M02 607")
+        )
+        .await,
+        Err(EntDbError::SaisieInvalide(_))
+    ));
+    let i = ent
+        .declarer_iban_for_actor(etab, lea, PARENT, &declarer(f.foyer, &iban))
+        .await
+        .expect("déclaration");
+    assert!(!i.signe && !i.iban_masque.replace(' ', "").contains(&iban[4..14]));
+    // En base : scellé, jamais en clair ; empreinte HMAC.
+    let (stocke, emp): (String, String) =
+        sqlx::query_as("SELECT iban, iban_empreinte FROM ent_pay_iban_saisi WHERE id = $1")
+            .bind(i.id)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
+    assert!(ent_auth::is_sealed(&stocke) && !stocke.contains(&iban[4..14]) && emp.len() == 64);
+    // L'IBAN d'un autre foyer est refusé (même payeur, autre foyer, même compte).
+    assert!(matches!(
+        ent.declarer_iban_for_actor(etab, lea, PARENT, &declarer(autre.foyer, &iban))
+            .await,
+        Err(EntDbError::ConflitDossier(_))
+    ));
+
+    // Non signé : aucun virement n'y part.
+    let corps = DemanderRemboursementIbanBody {
+        iban_saisi_id: i.id,
+        montant_centimes: Some(4_000),
+    };
+    assert!(matches!(
+        ent.demander_remboursement_iban_famille(etab, lea, PARENT, credit, &corps)
+            .await,
+        Err(EntDbError::ConflitDossier(_))
+    ));
+
+    // Signature : sans passkey, repli expliqué ; seul le payeur reçoit le défi ; rejeu refusé ; preuve en ajout seul.
+    assert!(matches!(
+        ent.demarrer_signature_iban_for_actor(etab, lea, i.id).await,
+        Err(EntDbError::ConflitDossier(_))
+    ));
+    let mut dev = enroler(&ent, etab, lea).await;
+    assert!(ent
+        .demarrer_signature_iban_for_actor(etab, tom, i.id)
+        .await
+        .is_err());
+    let defi = ent
+        .demarrer_signature_iban_for_actor(etab, lea, i.id)
+        .await
+        .expect("défi");
+    assert!(
+        defi.texte.contains("Compte à créditer")
+            && !defi.texte.replace(' ', "").contains(&iban[4..14])
+    );
+    let rcr: ent_auth::RequestChallengeResponse =
+        serde_json::from_value(defi.options.clone()).unwrap();
+    let assertion = dev.do_authentication(origine(), rcr).unwrap();
+    let corps_sig = SignerBody {
+        defi_id: defi.defi_id,
+        credential: serde_json::to_value(&assertion).unwrap(),
+    };
+    assert!(ent
+        .signer_iban_for_actor(etab, tom, PARENT, i.id, &corps_sig, &assertion)
+        .await
+        .is_err());
+    let signe = ent
+        .signer_iban_for_actor(etab, lea, PARENT, i.id, &corps_sig, &assertion)
+        .await
+        .expect("signature");
+    assert!(signe.signe && signe.signe_le.is_some());
+    assert!(ent
+        .signer_iban_for_actor(etab, lea, PARENT, i.id, &corps_sig, &assertion)
+        .await
+        .is_err());
+    let (n,): (i64,) =
+        sqlx::query_as("SELECT count(*) FROM ent_pay_signature_preuve WHERE objet_id = $1")
+            .bind(i.id)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
+    assert_eq!(n, 1);
+    assert!(
+        sqlx::query("UPDATE ent_pay_signature_preuve SET nonce = 'x' WHERE objet_id = $1")
+            .bind(i.id)
+            .execute(ent.pool_verif())
+            .await
+            .is_err()
+    );
+    assert!(
+        sqlx::query("UPDATE ent_pay_iban_saisi SET titulaire = 'x' WHERE id = $1")
+            .bind(i.id)
+            .execute(ent.pool_verif())
+            .await
+            .is_err()
+    );
+
+    // Désormais, le payeur demande le virement sur ce compte ; un autre payeur ne le peut pas ; un crédit d'un autre foyer non plus.
+    assert!(ent
+        .demander_remboursement_iban_famille(etab, tom, PARENT, credit, &corps)
+        .await
+        .is_err());
+    let dem = ent
+        .demander_remboursement_iban_famille(etab, lea, PARENT, credit, &corps)
+        .await
+        .expect("demande");
+    assert_eq!(
+        (dem.statut.as_str(), dem.mode.as_str()),
+        ("a_valider", "virement")
+    );
+    let credits = ent
+        .credits_for_actor(etab, gu, gr, Some(f.foyer), false)
+        .await
+        .unwrap();
+    let r = &credits[0].remboursements[0];
+    assert_eq!(r.iban_masque.as_deref(), Some(signe.iban_masque.as_str()));
+    let (mandat, saisi): (Option<Uuid>, Option<Uuid>) =
+        sqlx::query_as("SELECT mandat_id, iban_saisi_id FROM ent_pay_remboursement WHERE id = $1")
+            .bind(r.id)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
+    assert_eq!((mandat, saisi), (None, Some(i.id)));
+    // Le compte d'un autre foyer est refusé par le service comme par la base.
+    let autre_iban = ent
+        .declarer_iban_for_actor(etab, lea, PARENT, &declarer(autre.foyer, &iban_alea()))
+        .await
+        .unwrap();
+    let corps2 = DemanderRemboursementIbanBody {
+        iban_saisi_id: autre_iban.id,
+        montant_centimes: Some(1_000),
+    };
+    assert!(ent
+        .demander_remboursement_iban_famille(etab, lea, PARENT, credit, &corps2)
+        .await
+        .is_err());
+
+    // La validation reste celle de P7 (N3) ; la remise individuelle reste possible hors lot.
+    let ex = exporteurs(&ent, &c).await;
+    let (vu, vr) = ex[0];
+    let v = ent
+        .valider_remboursement_for_actor(etab, vu, vr, r.id)
+        .await
+        .expect("validation");
+    assert_eq!(v.statut, "valide");
+    assert!(!v.en_lot);
+    let _ = aujourd_hui();
+}
+
+#[tokio::test]
+async fn lot_de_virements_droits_et_refus_des_remboursements_non_valides() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (gu, gr) = compta(&c);
+    let lea = c.parent_lea.user_id;
+    let (f, credit) = credit_prepare(&ent, &c, 3_000).await;
+    let dem = ent
+        .demander_remboursement_famille(
+            etab,
+            lea,
+            PARENT,
+            credit,
+            &DemanderRemboursementBody {
+                mode: "cheque".into(),
+                montant_centimes: Some(1_000),
+            },
+        )
+        .await
+        .unwrap();
+    let jour = crate::comptabilite_paiements::jour_ouvre(aujourd_hui() + chrono::Duration::days(3));
+    let b = PreparerLotRemboursementBody {
+        remboursement_ids: vec![dem.id],
+        date_execution: jour,
+    };
+    // La famille ne prépare ni ne lit les lots ; lot vide, doublon et remboursement inconnu refusés.
+    assert!(matches!(
+        ent.preparer_lot_remboursements_for_actor(etab, lea, PARENT, &b)
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+    assert!(matches!(
+        ent.lots_remboursement_for_actor(etab, lea, PARENT).await,
+        Err(EntDbError::Forbidden)
+    ));
+    let vide = PreparerLotRemboursementBody {
+        remboursement_ids: vec![],
+        date_execution: jour,
+    };
+    assert!(matches!(
+        ent.preparer_lot_remboursements_for_actor(etab, gu, gr, &vide)
+            .await,
+        Err(EntDbError::SaisieInvalide(_))
+    ));
+    let doublon = PreparerLotRemboursementBody {
+        remboursement_ids: vec![dem.id, dem.id],
+        date_execution: jour,
+    };
+    assert!(matches!(
+        ent.preparer_lot_remboursements_for_actor(etab, gu, gr, &doublon)
+            .await,
+        Err(EntDbError::SaisieInvalide(_))
+    ));
+    // Un chèque, ou un remboursement non validé, n'entre pas dans un lot (le compte émetteur manquant refuse aussi).
+    assert!(ent
+        .preparer_lot_remboursements_for_actor(etab, gu, gr, &b)
+        .await
+        .is_err());
+    assert!(ent.lots_remboursement_for_actor(etab, gu, gr).await.is_ok());
+    // La base garde : un remboursement non validé ne reçoit pas de lot.
+    assert!(
+        sqlx::query("UPDATE ent_pay_remboursement SET lot_id = $2 WHERE id = $1")
+            .bind(dem.id)
+            .bind(Uuid::new_v4())
+            .execute(ent.pool_verif())
+            .await
+            .is_err()
+    );
+    let _ = f;
+}

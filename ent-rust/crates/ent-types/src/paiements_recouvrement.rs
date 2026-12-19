@@ -133,6 +133,9 @@ pub struct RemboursementDto {
     pub statut: String,
     /// IBAN du mandat, **masqué**.
     pub iban_masque: Option<String>,
+    /// Placé dans un lot de virements (P7b) : il se remet et s'annule par le lot.
+    #[serde(default)]
+    pub en_lot: bool,
     pub seconde_validation_requise: bool,
     pub demande_le: DateTime<Utc>,
     pub valide_1_le: Option<DateTime<Utc>>,

@@ -94,6 +94,7 @@ mod paiements_recouvrement;
 mod paiements_reglement;
 mod paiements_rtransactions;
 mod paiements_surendettement;
+mod paiements_virements;
 mod personnels_annuaire;
 mod personnels_invitation;
 mod postbac;
