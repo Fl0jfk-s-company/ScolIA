@@ -162,8 +162,6 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("personnel/etats-heures") view=modules::absences_personnels::PageEtatsHeures/>
                     <Route path=path!("personnel/rcd") view=modules::absences_personnels::PageRcd/>
                     <Route path=path!("personnel/parametrage-absences") view=modules::absences_personnels::PageParametrageAbsences/>
-                    <Route path=path!("personnel/rattrapages") view=modules::absences_personnels::PageRattrapages/>
-                    <Route path=path!("personnel/greves") view=modules::absences_personnels::PageGreves/>
                     <Route path=path!("accompagnement") view=modules::accompagnement::PageAccompagnement/>
                     <Route path=path!("accompagnement/eleves/:id") view=modules::accompagnement::PageAccompagnementEleve/>
                     // Socle 38, EX-W1 : examens (tableau, session, calendrier national, règles et référentiels).
@@ -370,6 +368,8 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("direction/roles/nouveau") view=modules::roles::PageNouveauRole/>
                         <Route path=path!("direction/roles/groupes") view=modules::roles::PageResponsables/>
                         <Route path=path!("direction/roles/:id") view=modules::roles::PageRole/>
+                        <Route path=path!("personnel/rattrapages") view=modules::absences_personnels::PageRattrapages/>
+                        <Route path=path!("personnel/greves") view=modules::absences_personnels::PageGreves/>
                     </ParentRoute>
                 </ParentRoute>
             </Routes>
