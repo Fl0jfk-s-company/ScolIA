@@ -53,6 +53,7 @@ mod discipline_vs;
 mod documents_coffre;
 mod documents_courrier;
 mod dossier;
+mod dossier_moi;
 mod droits_moteur;
 mod edt;
 mod edt_s2;
@@ -169,7 +170,7 @@ pub use communication::{
     base64_encoder, encoder_requete, Annonce, DetailFil, EleveTrouve, EnfantFamille, FilBoite,
     FilMessages, LibelleEleve, MessageFil, ModeleMessage, PieceMessage,
 };
-pub use communication_suivi::{FilNonTraite, LienAVerifier, ReglagePlageCalme};
+pub use communication_suivi::{FilNonTraite, LienAVerifier, NotificationRecue, ReglagePlageCalme};
 pub use dispenses_presence::{
     CibleDispensePresence, DemandeDispensePresence, DispensePresence, ADRESSE_DISPENSES,
 };

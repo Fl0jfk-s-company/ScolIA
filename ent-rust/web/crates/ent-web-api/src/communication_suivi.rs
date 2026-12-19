@@ -40,6 +40,19 @@ pub struct LienAVerifier {
     pub cree_le: DateTime<Utc>,
 }
 
+/// Notification interne reçue (`NotificationDto` d'ent-api).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct NotificationRecue {
+    pub id: Uuid,
+    #[serde(default)]
+    pub eleve_id: Option<Uuid>,
+    pub kind: String,
+    pub titre: String,
+    pub corps: String,
+    pub lu: bool,
+    pub created_at: DateTime<Utc>,
+}
+
 #[derive(Serialize)]
 struct VerifierLienBody<'a> {
     interdiction_id: Uuid,
@@ -52,6 +65,11 @@ fn corps<T: Serialize>(valeur: &T) -> Result<serde_json::Value, ApiError> {
 }
 
 impl ApiClient {
+    /// `GET /notifications` : mes notifications dans l'ENT (les 100 plus récentes).
+    pub async fn mes_notifications_recues(&self) -> Result<Vec<NotificationRecue>, ApiError> {
+        self.appel(Methode::Get, "/notifications", None).await
+    }
+
     /// `GET /messages/non-traites` : messages des familles sans réponse, du plus ancien au plus récent.
     pub async fn messages_non_traites(&self, limite: u32) -> Result<Vec<FilNonTraite>, ApiError> {
         self.appel(

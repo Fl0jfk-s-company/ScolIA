@@ -633,7 +633,7 @@ impl PgEnt {
             l.len() as i64,
             ("proposition à traiter", "propositions à traiter"),
             "Aucune proposition en attente",
-            action("Voir les propositions", "/web/eleves"),
+            action("Voir les propositions", "/web/fiches/propositions"),
         )))
     }
 
