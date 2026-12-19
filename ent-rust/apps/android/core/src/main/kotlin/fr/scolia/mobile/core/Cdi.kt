@@ -1,0 +1,130 @@
+package fr.scolia.mobile.core
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+
+// ---------- CDI : mes prêts, réservations, prolongation (socle 45, lot BIB3) ----------
+// Sources : `ent-db/src/cdi_reservation.rs` (`MesPrets`, `ReservationVue`, `PretsEnfant`), `cdi_pret.rs` (`PretVue`),
+// `cdi.rs` (`NoticeVue`) et `ent-api/src/cdi.rs`. L'emprunteur est toujours celui de la session : aucune route ne reçoit
+// d'identifiant de personne (R-CDI1). La famille voit des nombres et une échéance, **jamais un titre** (R-CDI3). Le
+// comptoir (prêt, retour, catalogage) reste sur le web. Rien n'est gardé hors ligne (`/cdi/`).
+
+@Serializable
+data class PretCdi(
+    val id: String,
+    val titre: String? = null,
+    @SerialName("code_barres") val codeBarres: String = "",
+    /** Date `AAAA-MM-JJ`. */
+    val echeance: String,
+    val prolongations: Int = 0,
+    @SerialName("en_retard") val enRetard: Boolean = false,
+)
+
+@Serializable
+data class ReservationCdi(
+    val id: String,
+    @SerialName("notice_id") val noticeId: String,
+    val titre: String? = null,
+    /** `en_attente` ou `disponible`. */
+    val etat: String,
+    val rang: Long? = null,
+    @SerialName("expire_le") val expireLe: String? = null,
+)
+
+/** `GET /cdi/moi/prets`. */
+@Serializable
+data class MesPretsCdi(
+    val prets: List<PretCdi> = emptyList(),
+    val reservations: List<ReservationCdi> = emptyList(),
+)
+
+/** `GET /cdi/enfants/{eleve_id}/prets` : des nombres et une échéance, aucun titre. */
+@Serializable
+data class PretsEnfantCdi(
+    @SerialName("en_cours") val enCours: Long = 0,
+    @SerialName("en_retard") val enRetard: Long = 0,
+    @SerialName("prochaine_echeance") val prochaineEcheance: String? = null,
+)
+
+@Serializable
+data class AuteurCdi(val nom: String, val prenom: String? = null)
+
+/** `GET /cdi/notices?q=` : une notice du catalogue, avec la disponibilité des exemplaires. */
+@Serializable
+data class NoticeCdi(
+    val id: String,
+    val titre: String,
+    @SerialName("sous_titre") val sousTitre: String? = null,
+    val auteurs: List<AuteurCdi> = emptyList(),
+    val exemplaires: Long = 0,
+    val disponibles: Long = 0,
+)
+
+@Serializable
+data class ReserverCdiBody(@SerialName("notice_id") val noticeId: String)
+
+/** Logique d'écran pure (testée hors Android). Aucune règle métier : le serveur décide (maximum, retards, file). */
+object Cdi {
+    const val PREFIXE_CHEMINS = "/cdi/"
+
+    val MODULE = Module("CDI", "CDI", 185, "liste")
+
+    val DECLARATION: DeclarationModule = declarer(MODULE) { c -> c.profil == Profil.ELEVE || c.profil == Profil.FAMILLE }
+
+    fun jour(iso: String): String = if (iso.length >= 10) "${iso.substring(8, 10)}/${iso.substring(5, 7)}/${iso.substring(0, 4)}" else iso
+
+    fun libellePret(p: PretCdi): String = (p.titre?.takeIf { it.isNotBlank() } ?: "Document") + if (p.enRetard) " (en retard)" else ""
+
+    fun libelleEcheance(p: PretCdi): String = "à rendre le ${jour(p.echeance)}" + if (p.prolongations > 0) " · prolongé ${p.prolongations} fois" else ""
+
+    fun libelleReservation(r: ReservationCdi): String = when (r.etat) {
+        "disponible" -> "Disponible" + (r.expireLe?.let { " jusqu'au ${jour(it)}" } ?: "")
+        "en_attente" -> "En attente" + (r.rang?.let { " · rang $it" } ?: "")
+        else -> r.etat
+    }
+
+    /** Les prêts en retard d'abord, puis par échéance. */
+    fun pretsTries(l: List<PretCdi>): List<PretCdi> = l.sortedWith(compareByDescending<PretCdi> { it.enRetard }.thenBy { it.echeance })
+
+    fun libelleDisponibilite(n: NoticeCdi): String = when {
+        n.exemplaires == 0L -> "Aucun exemplaire"
+        n.disponibles > 0 -> "${n.disponibles} disponible${if (n.disponibles > 1) "s" else ""} sur ${n.exemplaires}"
+        else -> "Tout est sorti : tu peux réserver"
+    }
+
+    /** Une réservation n'a de sens que si tous les exemplaires sont sortis (le serveur refuse sinon). */
+    fun reservable(n: NoticeCdi): Boolean = n.exemplaires > 0 && n.disponibles == 0L
+
+    fun libelleFamille(p: PretsEnfantCdi): String = when {
+        p.enCours == 0L -> "Aucun prêt en cours"
+        p.enRetard > 0 -> "${p.enCours} prêt${if (p.enCours > 1) "s" else ""} en cours, dont ${p.enRetard} en retard"
+        else -> "${p.enCours} prêt${if (p.enCours > 1) "s" else ""} en cours"
+    }
+
+    fun intentionProlongation(pretId: String): String = "cdi-prolonge:$pretId"
+
+    fun intentionReservation(noticeId: String): String = "cdi-reserve:$noticeId"
+
+    fun intentionAnnulation(reservationId: String): String = "cdi-annule:$reservationId"
+}
+
+// ---------- Appels ----------
+
+suspend fun ApiClient.mesPretsCdi(): MesPretsCdi = get("/cdi/moi/prets", MesPretsCdi.serializer())
+
+suspend fun ApiClient.pretsEnfantCdi(eleveId: String): PretsEnfantCdi =
+    get("/cdi/enfants/${ApiClient.seg(eleveId)}/prets", PretsEnfantCdi.serializer())
+
+suspend fun ApiClient.chercherNoticesCdi(q: String): List<NoticeCdi> =
+    get("/cdi/notices?q=${ApiClient.q(q)}&limite=20", ListSerializer(NoticeCdi.serializer()))
+
+suspend fun ApiClient.prolongerPretCdi(pretId: String, cle: String? = null): PretCdi =
+    post("/cdi/moi/prets/${ApiClient.seg(pretId)}/prolongation", "{}", PretCdi.serializer(), cle = cle)
+
+suspend fun ApiClient.reserverNoticeCdi(noticeId: String, cle: String? = null): ReservationCdi =
+    post("/cdi/moi/reservations", json.encodeToString(ReserverCdiBody.serializer(), ReserverCdiBody(noticeId)), ReservationCdi.serializer(), cle = cle)
+
+suspend fun ApiClient.annulerReservationCdi(reservationId: String, cle: String? = null) {
+    envoyerSansReponse("POST", "/cdi/moi/reservations/${ApiClient.seg(reservationId)}/annulation", "{}", cle)
+}
