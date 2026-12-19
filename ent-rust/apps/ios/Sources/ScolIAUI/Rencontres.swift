@@ -55,9 +55,12 @@ private struct CreneauxRencontre: View {
     @State private var envoi = false
     @State private var erreur: String?
     @State private var resultat: String?
+    @State private var entree: EntreeSalle?
+    @State private var attente: String?
 
     var body: some View {
         List {
+            if let m = attente { Section { Text(m).accessibilityIdentifier("visio-attente") } }
             if let m = resultat {
                 Section { Text(m).font(.headline).accessibilityAddTraits(.updatesFrequently) }
             }
@@ -86,7 +89,13 @@ private struct CreneauxRencontre: View {
                                 if Rencontres.reserverPossible(c) {
                                     Button("Réserver") { action = .reserver(e, c) }.buttonStyle(.bordered).disabled(envoi)
                                 } else if Rencontres.annulerPossible(c) {
-                                    Button("Annuler", role: .destructive) { action = .annuler(e, c) }.buttonStyle(.bordered).disabled(envoi)
+                                    HStack {
+                                        if VisioRdv.rejoignable(c, maintenant: Date()) {
+                                            Button("Rejoindre") { Task { await rejoindre(c) } }.buttonStyle(.borderedProminent).disabled(envoi)
+                                                .accessibilityIdentifier("rejoindre-\(c.id)")
+                                        }
+                                        Button("Annuler", role: .destructive) { action = .annuler(e, c) }.buttonStyle(.bordered).disabled(envoi)
+                                    }
                                 }
                             }
                         }
@@ -102,6 +111,9 @@ private struct CreneauxRencontre: View {
         .navigationTitle(r.titre)
         .navigationBarTitleDisplayMode(.inline)
         .masqueSiCapture()
+        .fullScreenCover(item: $entree) { e in
+            SalleVisioHote(url: e.url, jeton: e.jeton) { entree = nil }
+        }
         .confirmationDialog(titreConfirmation, isPresented: Binding(get: { action != nil }, set: { if !$0 { action = nil } }), titleVisibility: .visible, presenting: action) { a in
             switch a {
             case .reserver(_, let c):
@@ -121,6 +133,30 @@ private struct CreneauxRencontre: View {
     private var titreConfirmation: String {
         if case .annuler = action { return "Annuler ce rendez-vous ?" }
         return "Réserver ce rendez-vous ?"
+    }
+
+    /// Demande l'entrée en visio : le serveur juge (salle d'attente, fenêtre, droit) et ne rend le jeton qu'une fois admis.
+    @MainActor
+    private func rejoindre(_ c: CreneauVu) async {
+        envoi = true
+        erreur = nil
+        attente = nil
+        defer { envoi = false }
+        do {
+            switch VisioRdv.issue(try await modele.client!.rejoindreVisio(c.id)) {
+            case .enAttente: attente = VisioRdv.messageAttente
+            case .entree(let url, let jeton): entree = EntreeSalle(url: url, jeton: jeton)
+            case .refus(let m): erreur = m
+            }
+        } catch ErreurApi.nonAuthentifie {
+            modele.sessionPerdue()
+        } catch ErreurApi.appliTropAncienne(let m) {
+            modele.miseAJourRequise = m
+        } catch ErreurApi.horsLigne {
+            erreur = Rencontres.messageCoupure
+        } catch {
+            erreur = VisioRdv.messageErreur(error)
+        }
     }
 
     @MainActor
