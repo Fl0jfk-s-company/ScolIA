@@ -88,6 +88,7 @@ mod paiements_pilotage;
 mod paiements_plans;
 mod paiements_porte_monnaie;
 mod paiements_prelevements;
+mod paiements_public;
 mod paiements_recouvrement;
 mod paiements_reglement;
 mod paiements_rtransactions;

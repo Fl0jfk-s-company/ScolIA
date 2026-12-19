@@ -647,6 +647,7 @@ mod perimetre;
 pub mod acces;
 pub mod paiements_banque;
 pub mod paiements_pilotage;
+pub mod paiements_public;
 pub mod paiements_surendettement;
 pub mod paiements_mandats;
 pub mod paiements_creancier;

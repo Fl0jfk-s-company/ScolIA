@@ -373,6 +373,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("plans-apurement") view=modules::plans_apurement::PagePlansApurement/>
                         <Route path=path!("pilotage-paiements") view=modules::pilotage_paiements::PagePilotagePaiements/>
                         <Route path=path!("surendettement") view=modules::surendettement::PageSurendettement/>
+                        <Route path=path!("regie-publique") view=modules::regie_publique::PageRegiePublique/>
                     </ParentRoute>
                 </ParentRoute>
             </Routes>
