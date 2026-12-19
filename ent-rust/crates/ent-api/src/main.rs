@@ -451,6 +451,21 @@ async fn run_api() {
             }
         });
     }
+    // Socle 48, lot CG3b : brouillons des demandes d'achat récurrentes arrivées à échéance (idempotent : une échéance, une issue)
+    // et relances des demandes soumises sans décision. Toutes les heures, au jour de Paris.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                match ent.cg_achats_tache().await {
+                    Ok((g, r)) if g + r > 0 => tracing::info!(brouillons = g, relances = r, "achats récurrents et relances"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("achats récurrents et relances : {e}"),
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
     // Socle 13, lot D10 (DIS-238) : évaluation des règles de vigilance actives, au jour métier de chaque
     // établissement. Toutes les heures ; idempotente (une alerte non close par élève et par règle, un fait compté une
     // fois). Une alerte n'est jamais une sanction (R-DS14).
