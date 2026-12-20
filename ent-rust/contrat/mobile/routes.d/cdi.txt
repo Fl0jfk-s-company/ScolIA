@@ -1,0 +1,8 @@
+# CDI (socle 45, BIB3) : mes prêts, réservations et prolongation pour l'élève ; nombres et échéance pour la famille
+# (jamais un titre, R-CDI3). Le comptoir (prêt, retour) et le catalogage restent sur le web (D-003).
+GET /cdi/moi/prets
+POST /cdi/moi/prets/{id}/prolongation
+POST /cdi/moi/reservations
+POST /cdi/moi/reservations/{id}/annulation
+GET /cdi/enfants/{id}/prets
+GET /cdi/notices

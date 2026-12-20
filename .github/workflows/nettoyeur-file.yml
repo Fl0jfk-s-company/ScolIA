@@ -1,0 +1,41 @@
+# Annule les runs `merge_group` fantômes de la file de versement (18-12).
+# GitHub n'annule pas les runs d'une entrée retirée ou reconstruite : ils restent « queued » pendant des heures,
+# puis consomment des runners gratuits pour rien (23 fantômes mesurés pour 4 entrées vivantes). Une entrée vivante
+# a sa branche `gh-readonly-queue/ENT/pr-N-<sha>` ; sans branche, le run est un fantôme.
+name: Nettoyeur de la file de versement
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: nettoyeur-file
+  cancel-in-progress: false
+
+jobs:
+  nettoyer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Annuler les runs sans entrée vivante
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          vivantes=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/gh-readonly-queue" --paginate --jq '.[].ref | sub("^refs/heads/"; "")')
+          echo "entrées vivantes :"; echo "$vivantes"
+          for etat in queued in_progress; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs?event=merge_group&status=$etat&per_page=100" \
+              --jq '.workflow_runs[] | [.id, .head_branch] | @tsv' |
+            while IFS=$'\t' read -r id branche; do
+              if ! grep -qxF "$branche" <<< "$vivantes"; then
+                echo "fantôme $id ($branche) : annulé"
+                gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/cancel" > /dev/null || true
+              fi
+            done
+          done

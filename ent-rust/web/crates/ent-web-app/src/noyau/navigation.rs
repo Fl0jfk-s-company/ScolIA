@@ -55,6 +55,14 @@ pub const ACTIVITES_ENFANT: &str = "/web/activites-enfant";
 pub const TRANSPORTS: &str = "/web/transports";
 /// Inclusion (socle 35) : accueil du module, selon `GET /inclusion/mes-acces` (entrée proposée à qui a une capacité).
 pub const INCLUSION: &str = "/web/inclusion";
+/// Examens (socle 38, EX-W1) : tableau des sessions (`examens.session_gerer` ou `examens.parametrer`) ; calendrier
+/// national et règles s'atteignent depuis le tableau. Chemins disjoints : `lien_actif` compare par préfixe.
+pub const EXAMENS: &str = "/web/examens";
+pub const EXAMENS_CALENDRIER: &str = "/web/examens/calendrier";
+pub const EXAMENS_REGLAGES: &str = "/web/examens/reglages";
+/// Convocations aux examens (élève, responsables) et surveillances du personnel : `/web/examens/mes-…`.
+pub const EXAMENS_MES_CONVOCATIONS: &str = "/web/examens/mes-convocations";
+pub const EXAMENS_MES_SURVEILLANCES: &str = "/web/examens/mes-surveillances";
 pub const APPEL: &str = "/web/appel";
 pub const CLASSES: &str = "/web/classes";
 /// Socle 51 : suivi des apprentis et dérogations de travaux réglementés (droits `apprentissage.livret` ou `apprentissage.derogations`).
@@ -644,6 +652,23 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.a("personnels.rcd.gerer") || moteur.a("personnels.rcd.remontee") {
         v.push(entree("Plan de remplacement", RCD, NomIcone::Ecole));
     }
+    if moteur.a("examens.session_gerer") || moteur.a("examens.parametrer") {
+        v.push(entree("Examens", EXAMENS, NomIcone::Ecole));
+    }
+    if droits.personnel {
+        v.push(entree(
+            "Mes surveillances d'examen",
+            EXAMENS_MES_SURVEILLANCES,
+            NomIcone::Horloge,
+        ));
+    }
+    if droits.portail_famille || droits.mes_absences {
+        v.push(entree(
+            "Convocations aux examens",
+            EXAMENS_MES_CONVOCATIONS,
+            NomIcone::Ecole,
+        ));
+    }
     if moteur.a("personnels.absences.parametrer") {
         v.push(entree(
             "Réglages des absences",
@@ -888,6 +913,7 @@ mod tests {
                 MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
+                EXAMENS_MES_SURVEILLANCES,
                 RENDEZ_VOUS,
                 MESSAGES
             ]
@@ -921,6 +947,7 @@ mod tests {
                 MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
+                EXAMENS_MES_SURVEILLANCES,
                 MESSAGES,
                 INSCRIPTIONS
             ]
@@ -949,7 +976,8 @@ mod tests {
                 MES_VARIABLES_PAIE,
                 MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
-                MES_REMPLACEMENTS
+                MES_REMPLACEMENTS,
+                EXAMENS_MES_SURVEILLANCES
             ],
             "ni vie scolaire, ni absences, pas de messagerie"
         );
@@ -972,6 +1000,7 @@ mod tests {
                 ABSENCES,
                 PROCEDURE_FAMILLE,
                 MES_DOCUMENTS,
+                EXAMENS_MES_CONVOCATIONS,
                 RENDEZ_VOUS,
                 FORMULAIRES,
                 FORMULAIRES_A_REPONDRE,
@@ -1016,6 +1045,7 @@ mod tests {
                 MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
+                EXAMENS_MES_SURVEILLANCES,
                 MESSAGES
             ]
         );
@@ -1041,6 +1071,7 @@ mod tests {
                 ABSENCES,
                 PROCEDURE_FAMILLE,
                 MES_DOCUMENTS,
+                EXAMENS_MES_CONVOCATIONS,
                 FORMULAIRES,
                 FORMULAIRES_A_REPONDRE,
                 INFORMATIONS,
@@ -1252,6 +1283,23 @@ mod tests {
     }
 
     #[test]
+    fn examens_suivent_les_droits_du_moteur() {
+        for role in ["prof", "cpe", "administratif", "accueil", "direction"] {
+            let v = adresses(droits_du_role(role), &DroitsMoteur::default());
+            assert!(!v.contains(&EXAMENS.to_string()), "{role}");
+        }
+        for action in ["examens.session_gerer", "examens.parametrer"] {
+            let v = adresses(
+                droits_du_role("administratif"),
+                &DroitsMoteur::new(vec![droit(action, "etablissement")]),
+            );
+            assert!(v.contains(&EXAMENS.to_string()), "{action}");
+        }
+        // Chemins disjoints : « lien_actif » compare par préfixe, les sous-écrans n'ont pas d'entrée de menu.
+        assert!(ent_web_ui::lien_actif(EXAMENS, EXAMENS_CALENDRIER));
+    }
+
+    #[test]
     fn heures_rcd_et_reglages_suivent_les_droits_du_moteur() {
         // Aucune entrée sans droit du moteur (les rôles de base n'en voient aucune).
         for role in [
@@ -1348,6 +1396,7 @@ mod tests {
                 ABSENCES,
                 PROCEDURE_FAMILLE,
                 MES_DOCUMENTS,
+                EXAMENS_MES_CONVOCATIONS,
                 RENDEZ_VOUS,
                 FORMULAIRES,
                 FORMULAIRES_A_REPONDRE,

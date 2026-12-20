@@ -1,5 +1,7 @@
 # Registre des numéros de migration
 
+> **Gelé depuis le 2026-12-18** : les nouvelles notes de lot vont dans `docs/socles/migrations/<première migration>.md` (voir le README de ce répertoire) ; le tableau `MIGRATIONS` et `MIGRATION_TAG` sont générés par `ent-db-noyau/build.rs`. Ne plus ajouter de section ici.
+
 Chaque session qui écrit des migrations reçoit une plage réservée ici, pour éviter les collisions entre branches (cf. `03_INSCRIPTIONS.md` §2.2 point 22). `MIGRATION_TAG` vaut toujours la plus haute migration présente (255 après le lot 7, car 250–259 sont plus hautes que les plages 170–219 ; la liste de `migrate.rs` reste en ordre croissant).
 
 | Plage | Attribution | Branche | État (2026-11-06) |
@@ -921,6 +923,9 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 **6435** `audit_vues_security_invoker` (constat R1 de l'audit : `ALTER VIEW … SET (security_invoker = true)` sur six vues — `ent_dossier_orphelins_v`, `ent_eleve_lien_actif`, `ent_eleve_lien_communicant`, `ent_eleve_lien_sollicitable`, `ent_inscription_offre_occupation`, `ent_personne_divergence_compte_v` — pour que la RLS d'établissement s'applique avec les droits de l'appelant). Idempotente, sans effet sur les colonnes, sans nouvelle table. Au-dessus de 6434 ; ajoutée **à la fin** du tableau de `migrate.rs` (règle 38) ; **`MIGRATION_TAG` passe à 6435**.
 
 **6436** `audit_majorite_precision_29_fevrier` (constat P2-1 de la passe 2 : `ent_eleve_majorite_le` donne le 1er mars pour un 29 février ; nouvelle fonction `ent_eleve_est_majeur(naissance, précision, statut, jour)` qui remplace les 14 calculs `date_naissance + 18 ans` bruts ; date imprécise, contestée ou inconnue => mineur). Ajoutée **à la fin** de `migrate.rs` (règle 38) ; **`MIGRATION_TAG` passe à 6436**. Sans table.
+
+### Socle 48, lot CG7b (2026-12-12)
+**2973** `cg7b_tresorerie` (comptes bancaires à IBAN masqué et empreinte, relevés importés par fichier en ajout seul, mouvements idempotents par empreinte, rapprochement mouvement ↔ lignes du compte 512 avec défaite motivée, état de rapprochement mensuel signé par une autre personne que le préparateur, caisse : opérations, comptages vérifiés, prévisions manuelles ; gestes ajoutés à la liste fermée du journal en relisant la contrainte courante). Précède 2980 dans le tableau de `migrate.rs` (règle 38). Compteur RLS (règle 28) : +9. Additive et rejouable.
 
 ### Socle 26, lot B0 (2026-12-06)
 **2610** `bourses_b0_campagnes_dossiers` (campagnes par année scolaire, dossiers de bourse avec statuts `demande` / `instruction` / `accordee` / `refusee` / `annulee`, un seul dossier actif par élève et par campagne, historique en ajout seul ; gardes : jamais de suppression, élève et campagne figés, refusé et annulé définitifs, accordé seulement annulable, version +1). Plage 2600–2619 du socle 26. Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé. 3 tables d'établissement avec RLS (+3 au compteur du test RLS). `brs_dossier` est classée `Reste` au registre de fusion des élèves.
