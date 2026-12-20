@@ -243,3 +243,104 @@ async fn le_journal_des_repercussions_est_en_ajout_seul() {
     let upd = sqlx::query("UPDATE ent_sortie_repercussion SET effet = 'garder_ou_retirer' WHERE etablissement_id = $1").bind(x.c.etab).execute(x.c.ent.pool_verif()).await;
     assert!(upd.is_err(), "modification refusée");
 }
+
+async fn journal(x: &Suivi, action: &str) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM ent_sortie_journal WHERE etablissement_id = $1 AND sortie_id = $2 AND action = $3")
+        .bind(x.c.etab)
+        .bind(x.s.id)
+        .bind(action)
+        .fetch_one(x.c.ent.pool_verif())
+        .await
+        .unwrap()
+}
+
+/// V7b : un encadrant dont l'engagement est suspendu pendant la sortie : le porteur est prévenu, une seule fois, sans motif ;
+/// un autre agent n'est pas concerné.
+#[tokio::test]
+async fn engagement_suspendu_previent_le_porteur_une_seule_fois() {
+    let Some(x) = suivi().await else { return };
+    let enc = crate::tests_voyages_v0a::compte(&x.c.ent, x.c.etab, "prof").await;
+    let agent = crate::tests_voyages_v0a::agent_de(&x.c.ent, x.c.etab, enc).await;
+    x.c.ent.voyage_encadrant_ajouter(&x.porteur(), x.s.id, agent, "encadrant").await.expect("encadrant");
+    // Un agent qui n'encadre pas cette sortie (le second professeur du cadre en est le responsable).
+    let tiers = crate::tests_voyages_v0a::compte(&x.c.ent, x.c.etab, "prof").await;
+    let autre = crate::tests_voyages_v0a::agent_de(&x.c.ent, x.c.etab, tiers).await;
+    let (debut, fin): (chrono::NaiveDate, chrono::NaiveDate) = sqlx::query_as(
+        "SELECT (debut AT TIME ZONE 'Europe/Paris')::date, (fin AT TIME ZONE 'Europe/Paris')::date FROM ent_sortie WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(x.c.etab)
+    .bind(x.s.id)
+    .fetch_one(x.c.ent.pool_verif())
+    .await
+    .unwrap();
+    let suspension = |a: Uuid| json!({ "agent_id": a, "du": debut.to_string(), "au": fin.to_string(), "acces_suspendu": false });
+    let mut tx = TenantTx::begin(x.c.ent.pool(), x.c.etab).await.unwrap();
+    for a in [autre, agent] {
+        tx.publier(MetierEventDraft {
+            etablissement_id: x.c.etab,
+            type_name: "personnel.engagement_suspendu".into(),
+            aggregate: AggregateKind::Personne,
+            aggregate_id: a,
+            eleve_id: None,
+            payload: suspension(a),
+            actor_user_id: Some(x.c.dir.to_string()),
+        })
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    distribuer(&x).await;
+    assert_eq!(journal(&x, "repercussion_encadrant_indisponible").await, 1, "seul l'encadrant de la sortie est concerné");
+    let avis: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'voyages_repercussion_encadrant'",
+    )
+    .bind(x.c.etab)
+    .bind(x.c.prof)
+    .fetch_one(x.c.ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(avis, 1);
+    x.c.ent
+        .distributeur(config(x.c.etab))
+        .rejouer_consommateur(crate::voyages_repercussions::CONSOMMATEUR_REPERCUSSIONS, x.c.etab, 0)
+        .await
+        .unwrap();
+    distribuer(&x).await;
+    assert_eq!(journal(&x, "repercussion_encadrant_indisponible").await, 1, "rejeu sans doublon");
+}
+
+/// V7b : année clôturée : les sorties non closes de l'année sont signalées à la direction, une fois.
+#[tokio::test]
+async fn annee_cloturee_signale_les_sorties_non_closes_a_la_direction() {
+    let Some(x) = suivi().await else { return };
+    let annee: Uuid = sqlx::query_scalar("SELECT annee_id FROM ent_sortie WHERE etablissement_id = $1 AND id = $2")
+        .bind(x.c.etab)
+        .bind(x.s.id)
+        .fetch_one(x.c.ent.pool_verif())
+        .await
+        .unwrap();
+    let mut tx = TenantTx::begin(x.c.ent.pool(), x.c.etab).await.unwrap();
+    tx.publier(MetierEventDraft {
+        etablissement_id: x.c.etab,
+        type_name: "referentiel.annee_cloturee".into(),
+        aggregate: AggregateKind::Referentiel,
+        aggregate_id: annee,
+        eleve_id: None,
+        payload: json!({ "par": "ouverture", "forcer": false }),
+        actor_user_id: Some(x.c.dir.to_string()),
+    })
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    distribuer(&x).await;
+    assert_eq!(journal(&x, "repercussion_annee_cloturee").await, 1);
+    let avis: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'voyages_repercussion_annee'",
+    )
+    .bind(x.c.etab)
+    .bind(x.c.dir)
+    .fetch_one(x.c.ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(avis, 1);
+}
