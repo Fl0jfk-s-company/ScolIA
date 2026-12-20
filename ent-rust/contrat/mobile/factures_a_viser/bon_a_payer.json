@@ -1,0 +1,65 @@
+{
+  "corps": {
+    "decisions": [],
+    "facture": {
+      "annulee_motif": null,
+      "bap_1_le": null,
+      "bap_1_par_user_id": null,
+      "bap_2_le": null,
+      "bap_2_par_user_id": null,
+      "blocage_detail": null,
+      "blocage_motif": null,
+      "commande_id": "00000000-0000-4000-8000-000000000104",
+      "contrat_id": null,
+      "date_echeance": "2027-01-31",
+      "date_facture": "2026-12-15",
+      "depose_le": "2026-12-15T09:00:00Z",
+      "depose_par_user_id": "00000000-0000-4000-8000-000000000102",
+      "ecriture_id": null,
+      "etat": "bon_a_payer",
+      "facture_origine_id": null,
+      "fournisseur_id": "00000000-0000-4000-8000-000000000105",
+      "fournisseur_nom": "Papeterie du centre",
+      "fournisseur_numero": "F-0001",
+      "iban_imprime_masque": null,
+      "id": "00000000-0000-4000-8000-000000000106",
+      "nature": "facture",
+      "niveau_bap": "comptable",
+      "numero": "FF-2026-0012",
+      "piece_reference": null,
+      "reference_fournisseur": "F-9981",
+      "total_ht_centimes": 12504,
+      "total_ttc_centimes": 15005,
+      "total_tva_centimes": 2501
+    },
+    "lignes": [
+      {
+        "commande_ligne_id": null,
+        "compte_numero": "606400",
+        "designation": "Ramettes de papier",
+        "id": "00000000-0000-4000-8000-000000000107",
+        "ordre": 1,
+        "prix_unitaire_ht_centimes": 1250,
+        "quantite": 10,
+        "total_ht_centimes": 12500,
+        "total_tva_centimes": 2500,
+        "tva_bp": 2000
+      }
+    ],
+    "litiges": [],
+    "rapprochement": {
+      "accepte_le": null,
+      "accepte_motif": null,
+      "accepte_par_user_id": null,
+      "calcule_le": "2026-12-15T09:01:00Z",
+      "dans_tolerance": true,
+      "ecart_prix_centimes": 4,
+      "lignes_hors_commande": 0,
+      "lignes_non_recues": 0,
+      "resultat": "ecart",
+      "tolerance_centimes": 50
+    }
+  },
+  "route": "POST /comptabilite/achats/factures/{id}/bon-a-payer",
+  "statut": 200
+}
