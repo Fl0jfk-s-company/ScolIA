@@ -19,6 +19,7 @@ async fn livret_positions_domaines_du_cycle_visa_et_gel() {
     ent.ecole_profil_poser_for_actor(etab, "direction", saisie(s, "elementaire")).await.unwrap();
     let c = classe(&ent, etab, s).await;
     let annee: Uuid = sqlx::query_scalar("SELECT annee_id FROM ent_classe WHERE id = $1").bind(c).fetch_one(ent.pool_verif()).await.unwrap();
+    crate::tests_ecole_e0::annee_depuis_2000(&ent, annee).await;
     sqlx::query(
         "INSERT INTO ent_affectation (id, etablissement_id, annee_id, eleve_id, classe_id, date_debut)
          VALUES (gen_random_uuid(), $1, $2, $3, $4, '2000-01-01')",
