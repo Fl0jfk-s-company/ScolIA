@@ -48,6 +48,10 @@ pub const REVUE_ACCES_PERSONNEL: &str = "/web/personnels/revue-acces";
 /// Registre du courrier (socle 7, D12) : « Mon courrier » pour tout le personnel, registre selon `documents.courrier.gerer`.
 pub const REGISTRE_COURRIER: &str = "/web/documents/courrier";
 /// Coffre de documents (socle 7, D12c) : famille, élève et agent ; chemin disjoint du registre du courrier.
+/// Mouvements de l'infirmerie (socle 34, SW1) : envois, file, présents ; selon `sante.envoyer`, `sante.registre.saisir`, `sante.mouvements.lire`.
+pub const MOUVEMENTS_SANTE: &str = "/web/sante/mouvements";
+/// Registre des mouvements et fermetures de l'infirmerie (socle 34, SW2) : cercle de soins et direction.
+pub const REGISTRE_SANTE: &str = "/web/sante/registre";
 pub const MES_DOCUMENTS: &str = "/web/mes-documents";
 /// Inclusion (socle 35) : accueil du module, selon `GET /inclusion/mes-acces` (entrée proposée à qui a une capacité).
 pub const INCLUSION: &str = "/web/inclusion";
@@ -501,6 +505,23 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Inaptitudes à l'EPS",
             INAPTITUDES_EPS,
+            NomIcone::Personne,
+        ));
+    }
+    if moteur.peut_envoyer_sante()
+        || moteur.peut_saisir_registre_sante()
+        || moteur.peut_lire_mouvements_sante()
+    {
+        v.push(entree(
+            "Envois à l'infirmerie",
+            MOUVEMENTS_SANTE,
+            NomIcone::Personne,
+        ));
+    }
+    if moteur.peut_lire_registre_sante() || moteur.peut_fermer_infirmerie() {
+        v.push(entree(
+            "Registre de l'infirmerie",
+            REGISTRE_SANTE,
             NomIcone::Personne,
         ));
     }

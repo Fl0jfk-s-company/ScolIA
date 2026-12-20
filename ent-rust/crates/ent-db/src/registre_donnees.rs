@@ -1765,8 +1765,13 @@ pub const REGISTRE: &[ClasseTable] = &[
     // Socle 34, lot S2c (6412) : consignes fonctionnelles (codes, audiences, dates ; aucun texte libre).
     t("ent_san_consigne", "sante", Portee::Etablissement).perso().sante().export(),
     t("ent_san_consigne_audience", "sante", Portee::Etablissement).perso().sante().export(),
+    // Socle 34, lot S8 (6440) : situations sanitaires, cas, évictions, exports de contacts pour l'ARS.
+    t("ent_san_crise", "sante", Portee::Etablissement).perso(),
+    t("ent_san_crise_cas", "sante", Portee::Etablissement).perso().sante().export(),
+    t("ent_san_crise_contacts", "sante", Portee::Etablissement).perso(),
     // Socle 34, lot S2a (6410) : fermetures de l'infirmerie, registre des mouvements (sans motif ni soin),
     // corrections en ajout seul, mesures de premiers secours.
+    t("ent_san_eviction", "sante", Portee::Etablissement).perso().sante().export(),
     t("ent_san_fermeture", "sante", Portee::Etablissement).perso(),
     // Socle 34, lot S4 (6415) : inaptitudes à l'EPS.
     t("ent_san_inaptitude", "sante", Portee::Etablissement).perso().sante().export(),
@@ -1801,6 +1806,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_san_trousse_evenement", "sante", Portee::Etablissement).perso().sante().export(),
     t("ent_san_trousse_inventaire", "sante", Portee::Etablissement).perso(),
     t("ent_san_trousse_manque", "sante", Portee::Etablissement),
+    // Socle 34, lot S6 (6441) : statut vaccinal d'admission (sans valence ni date de vaccin).
+    t("ent_san_vaccination_admission", "sante", Portee::Etablissement).perso().sante().export(),
     t("ent_sante_protocole", "sante", Portee::Etablissement),
     t("ent_seance_contenu", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_semaine", "evaluations_pedagogie", Portee::Etablissement),

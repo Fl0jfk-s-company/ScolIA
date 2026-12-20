@@ -1404,10 +1404,10 @@ mod tests {
             assert!(sql.contains(&format!("'{m}'")), "{m} absent de la migration 6410");
         }
         assert!(issue_s2a("domicile").is_err() && issue_s2a("retour_classe").is_ok() && issue_s2a("x").is_err());
-        // La contrainte des catégories est reposée par chaque lot : la dernière (6412, lot S2c) fait foi.
-        let derniere = include_str!("../../../migrations/6412_sante_s2c_consignes_trousses.sql");
+        // La contrainte des catégories est reposée par chaque lot : la dernière (6441, lot S6) fait foi.
+        let derniere = include_str!("../../../migrations/6441_sante_s6_vaccination_admission.sql");
         for c in crate::sante_s1::CATEGORIES_ACCES {
-            assert!(derniere.contains(&format!("'{c}'")), "catégorie {c} absente de la contrainte de 6412");
+            assert!(derniere.contains(&format!("'{c}'")), "catégorie {c} absente de la contrainte de 6441");
         }
     }
 }

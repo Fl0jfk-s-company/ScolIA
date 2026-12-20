@@ -970,6 +970,9 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::sante_s3::routes());
     let r = r.merge(crate::sante_s4::routes());
     let r = r.merge(crate::sante_s7::routes());
+    let r = r.merge(crate::sante_s8::routes());
+    let r = r.merge(crate::sante_s6::routes());
+    let r = r.merge(crate::sante_s10::routes());
     let r = r.merge(crate::inclusion_in1::routes());
     let r = r.merge(crate::inclusion_in2::routes());
     let r = r.merge(crate::inclusion_in2b::routes());
