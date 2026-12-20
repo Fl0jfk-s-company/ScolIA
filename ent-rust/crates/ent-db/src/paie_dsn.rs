@@ -337,7 +337,7 @@ impl PgEnt {
         }
         // La date de dépôt est une pièce probante : jamais avant le début du mois déclaré, jamais dans le futur (un jour de tolérance).
         let debut = chrono::NaiveDate::from_ymd_opt(annee, u32::try_from(mois).unwrap_or(0), 1);
-        let limite = chrono::Utc::now().date_naive() + chrono::Duration::days(1);
+        let limite = domain_eleve::horloge::jour_paris() + chrono::Duration::days(1);
         if debut.is_none_or(|d| s.deposee_le < d) || s.deposee_le > limite {
             return Err(refus(
                 "date de dépôt : après le début du mois déclaré et au plus tard demain",
