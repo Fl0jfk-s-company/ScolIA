@@ -336,6 +336,12 @@ pub enum Action {
     BudgetPreparer,
     /// Budget : enregistrer le vote (fige la version). AUCUN rôle par défaut.
     BudgetVoter,
+    /// Trésorerie (socle 48, CG7b) : lire comptes bancaires, relevés, rapprochements, caisse, prévisionnel.
+    TresorerieLire,
+    /// Trésorerie : importer les relevés, rapprocher, tenir la caisse, saisir les prévisions, préparer l'état mensuel. AUCUN rôle par défaut.
+    TresorerieGerer,
+    /// Trésorerie : signer l'état de rapprochement mensuel et vérifier un comptage de caisse (autre que le préparateur). AUCUN rôle par défaut.
+    TresorerieSigner,
     // ── Socle 51, lot PBA6 : alternance (`51_POST_BAC_APPRENTISSAGE.md` §22.1). AUCUN rôle par défaut. ──
     /// Apprentissage : tenir les calendriers d'alternance (création, exceptions individuelles, publication).
     ApprentissageCalendrier,
@@ -1448,6 +1454,9 @@ impl Action {
         BudgetLire,
         BudgetPreparer,
         BudgetVoter,
+        TresorerieLire,
+        TresorerieGerer,
+        TresorerieSigner,
         // Socle 51, lot PBA6 (sans rôle par défaut).
         ApprentissageCalendrier,
         PaiementsFournisseursPreparer,
@@ -1741,6 +1750,9 @@ impl Action {
             Self::BudgetLire => "budget.lire",
             Self::BudgetPreparer => "budget.preparer",
             Self::BudgetVoter => "budget.voter",
+            Self::TresorerieLire => "tresorerie.lire",
+            Self::TresorerieGerer => "tresorerie.gerer",
+            Self::TresorerieSigner => "tresorerie.signer",
             Self::ApprentissageCalendrier => "apprentissage.calendrier",
             Self::PaiementsFournisseursPreparer => "paiements_fournisseurs.preparer",
             Self::PaiementsFournisseursValider => "paiements_fournisseurs.valider",
@@ -2201,6 +2213,9 @@ impl Action {
             Self::BudgetLire => "Lire les budgets et le suivi voté, réalisé, disponible",
             Self::BudgetPreparer => "Préparer un budget : versions, lignes, proposition à l'instance",
             Self::BudgetVoter => "Enregistrer le vote d'un budget (la version votée est figée)",
+            Self::TresorerieLire => "Lire la trésorerie : comptes bancaires, relevés, rapprochements, caisse, prévisionnel",
+            Self::TresorerieGerer => "Tenir la trésorerie : importer les relevés, rapprocher, caisse, prévisions, préparer l'état mensuel",
+            Self::TresorerieSigner => "Signer l'état de rapprochement mensuel et vérifier un comptage de caisse",
             Self::ApprentissageCalendrier => "Apprentissage : calendriers d'alternance, exceptions individuelles, publication",
             Self::PaiementsFournisseursPreparer => "Préparer les lots de paiement fournisseurs",
             Self::PaiementsFournisseursValider => "Valider et remettre les lots de paiement fournisseurs",
@@ -2552,6 +2567,8 @@ impl Action {
             ],
             // Socle 48, CG2 : préparer ou voter un budget suppose de le lire ; le vote ne s'obtient par aucun autre droit.
             Self::BudgetLire => &[Self::BudgetPreparer, Self::BudgetVoter],
+            // Socle 48, CG7b : gérer ou signer suppose de lire ; la signature ne s'obtient par aucun autre droit.
+            Self::TresorerieLire => &[Self::TresorerieGerer, Self::TresorerieSigner],
             // Socle 5, S6 (§13.2) : `referentiel.gerer` reste un raccourci qui les couvre toutes ; composer son
             // groupe et créer une activité sont aussi couverts par les droits de gestion correspondants.
             Self::StructureGerer | Self::AffectationsGerer => &[Self::ReferentielGerer],
@@ -2752,6 +2769,9 @@ impl Action {
             | Self::BudgetLire
             | Self::BudgetPreparer
             | Self::BudgetVoter
+            | Self::TresorerieLire
+            | Self::TresorerieGerer
+            | Self::TresorerieSigner
             | Self::ApprentissageCalendrier
             | Self::PaiementsFournisseursPreparer
             | Self::PaiementsFournisseursValider
@@ -5987,6 +6007,16 @@ mod f1_droits_fins {
         assert_eq!(Action::BudgetLire.accordee_par(), &[Action::BudgetPreparer, Action::BudgetVoter]);
         assert!(Action::BudgetPreparer.accordee_par().is_empty());
         assert!(Action::BudgetVoter.accordee_par().is_empty());
+        // Socle 48, CG7b : droits de trésorerie, aucun rôle par défaut, lecture incluse dans gérer et signer.
+        for a in [Action::TresorerieLire, Action::TresorerieGerer, Action::TresorerieSigner] {
+            assert_eq!(Action::parse(a.code()), Some(a));
+            assert_eq!(a.portees_admises(), &[Portee::Etablissement]);
+            for r in [Role::Admin, Role::Direction, Role::Administratif, Role::Cpe, Role::Compta, Role::Prof, Role::Parent, Role::Eleve] {
+                assert!(!modele_par_defaut(r).iter().any(|(x, _)| *x == a), "{r:?} ne détient pas {} par défaut", a.code());
+            }
+        }
+        assert_eq!(Action::TresorerieLire.accordee_par(), &[Action::TresorerieGerer, Action::TresorerieSigner]);
+        assert!(Action::TresorerieSigner.accordee_par().is_empty());
     }
 
     /// Socle 30, lot CH1 : les quatre droits d'usage de l'IA existent, n'admettent que l'établissement ; aucune inclusion par un droit voisin ;
