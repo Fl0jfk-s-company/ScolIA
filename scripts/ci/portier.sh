@@ -17,7 +17,7 @@
 #     --tout-labo       joue tous les tests des crates touchés (sinon : modules touchés + contrôles toujours joués)
 #     --sans-tests      s'arrête après fusion, contrôles statiques et `cargo check --tests` (≈ 5-15 min)
 #     --garder          ne supprime pas l'arbre de travail ni la base à la fin
-# Variables : PORTIER_DIR (défaut /tmp/portier), PORTIER_PG_PORT (5433), PORTIER_THREADS (1), GRAPPE_REPO.
+# Variables : PORTIER_PG_EXTERNE (+ ENT_DATABASE_URL : utilise ce PostgreSQL au lieu d'en lancer un), PORTIER_DIR (défaut /tmp/portier), PORTIER_PG_PORT (5433), PORTIER_THREADS (1), GRAPPE_REPO.
 # Sortie : code 0 = paquet sain ; 1 = PR fautive ou contrôle rouge (nommé) ; 2 = usage/environnement.
 # Jamais : push, auto-merge, accès à une base distante. Tout est local et jetable.
 set -euo pipefail
@@ -122,16 +122,23 @@ lourd=("$depot/scripts/ci/plafond.sh")
 [ "$sans_tests" -eq 0 ] || { echo "paquet sain (compilation seulement)"; exit 0; }
 
 # --- 4. PostgreSQL local jetable ----------------------------------------------------------------------------------------
-etape "PostgreSQL local (port $port, données en mémoire)"
-[ -n "$pg_bin" ] || { echo "PostgreSQL absent (postgresql-server requis)" >&2; exit 2; }
+etape "PostgreSQL local"
 command -v cargo-nextest >/dev/null || { echo "cargo-nextest absent : cargo install cargo-nextest --locked --version 0.9.150" >&2; exit 2; }
-if [ "$(id -u)" -eq 0 ]; then echo "initdb refuse root : lancer le portier sous un utilisateur normal" >&2; exit 2; fi
-locale_pg="en_US.UTF-8"
-locale -a | grep -qi '^en_US.utf-\?8$' || { locale_pg="C.UTF-8"; echo "ATTENTION : locale en_US.UTF-8 absente, tri des textes différent de la CI (C.UTF-8)"; }
-"$pg_bin/initdb" -D "$pgdata" -A trust -U postgres --locale="$locale_pg" >/dev/null
-"$pg_bin/pg_ctl" -D "$pgdata" -o "-p $port -k /tmp -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=300 -c listen_addresses=127.0.0.1" -l "$pgdata/log" -w start >/dev/null
-psql -h 127.0.0.1 -p "$port" -U postgres -v ON_ERROR_STOP=1 -qc "CREATE ROLE ent_ci SUPERUSER LOGIN" -c "CREATE DATABASE ent_ci_test OWNER ent_ci"
-export ENT_DATABASE_URL="postgres://ent_ci@127.0.0.1:$port/ent_ci_test"
+if [ -n "${PORTIER_PG_EXTERNE:-}" ]; then
+  # Job GitHub Actions : l'action postgres18 a déjà démarré le PostgreSQL de la CI (ENT_DATABASE_URL fourni).
+  : "${ENT_DATABASE_URL:?PORTIER_PG_EXTERNE exige ENT_DATABASE_URL}"
+  echo "PostgreSQL externe (celui de la CI)"
+else
+  [ -n "$pg_bin" ] || { echo "PostgreSQL absent (postgresql-server requis)" >&2; exit 2; }
+  if [ "$(id -u)" -eq 0 ]; then echo "initdb refuse root : lancer le portier sous un utilisateur normal" >&2; exit 2; fi
+  locale_pg="en_US.UTF-8"
+  locale -a | grep -qi '^en_US.utf-\?8$' || { locale_pg="C.UTF-8"; echo "ATTENTION : locale en_US.UTF-8 absente, tri des textes différent de la CI (C.UTF-8)"; }
+  "$pg_bin/initdb" -D "$pgdata" -A trust -U postgres --locale="$locale_pg" >/dev/null
+  "$pg_bin/pg_ctl" -D "$pgdata" -o "-p $port -k /tmp -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=300 -c listen_addresses=127.0.0.1" -l "$pgdata/log" -w start >/dev/null
+  psql -h 127.0.0.1 -p "$port" -U postgres -v ON_ERROR_STOP=1 -qc "CREATE ROLE ent_ci SUPERUSER LOGIN" -c "CREATE DATABASE ent_ci_test OWNER ent_ci"
+  export ENT_DATABASE_URL="postgres://ent_ci@127.0.0.1:$port/ent_ci_test"
+fi
+export ENT_ENV=test
 
 # --- 5. Tests ciblés (aucun test n'est exclu ni assoupli) ---------------------------------------------------------------
 etape "Sélection des tests"
