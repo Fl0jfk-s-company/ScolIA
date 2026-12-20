@@ -1342,6 +1342,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_internat_appel", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_internat_appel_attendu", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_internat_appel_rappel", "vie_pratique", Portee::Etablissement),
+    t("ent_internat_astreinte", "vie_pratique", Portee::Etablissement).perso(),
+    t("ent_internat_besoin_encadrement", "vie_pratique", Portee::Etablissement),
     // Passe 2 (M5) : la nature « interdiction_auteur » et la note de clôture révèlent la cause d'un blocage (donnée de protection).
     t("ent_internat_bilan", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_internat_bilan_ligne", "vie_pratique", Portee::Etablissement).perso(),
@@ -1388,6 +1390,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_internat_rythme", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_internat_sejour", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_internat_separation_rentree", "vie_pratique", Portee::Etablissement).perso(),
+    t("ent_internat_service_nuit", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_internat_sortie", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_internat_sortie_groupe", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_internat_sortie_groupe_accord_hors_ligne", "vie_pratique", Portee::Etablissement).perso().export(),
