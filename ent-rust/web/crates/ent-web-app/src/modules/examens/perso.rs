@@ -20,6 +20,11 @@ pub fn PageMesConvocationsExamens() -> impl IntoView {
     view! {
         <Title text="Mes convocations aux examens"/>
         <EnTetePage titre="Mes convocations" sous_titre="Les épreuves à venir : jour, heure, salle, table, matériel."/>
+        <nav class="exa-liens" aria-label="Autres pages d'examens">
+            <a href="/web/examens/mes-certifications">"Mes certifications (Pix, ASSR, PSC1…)"</a>
+            " · "
+            <a href="/web/examens/mes-invitations">"Cérémonie de remise"</a>
+        </nav>
         {move || match liste.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement des convocations…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),

@@ -142,13 +142,142 @@ async fn comptabilite_http_sans_session_et_sans_droit() {
             "/comptabilite/faits/finances".into(),
             Some(json!({ "du": "2026-09-01", "au": "2026-09-30" })),
         ),
+        ("GET", "/comptabilite/tresorerie/comptes".into(), None),
+        (
+            "POST",
+            "/comptabilite/tresorerie/comptes".into(),
+            Some(
+                json!({ "libelle": "B", "compte_numero": "512000", "iban": "FR1420041010050500013M02606", "date_depart": "2026-09-01", "solde_depart_centimes": 0 }),
+            ),
+        ),
+        (
+            "POST",
+            format!("/comptabilite/tresorerie/comptes/{id}/desactiver"),
+            None,
+        ),
+        (
+            "POST",
+            format!("/comptabilite/tresorerie/comptes/{id}/releves"),
+            Some(json!({ "format": "csv", "contenu": "2026-09-03;x;1" })),
+        ),
+        (
+            "GET",
+            format!("/comptabilite/tresorerie/comptes/{id}/mouvements"),
+            None,
+        ),
+        (
+            "GET",
+            format!("/comptabilite/tresorerie/comptes/{id}/lignes"),
+            None,
+        ),
+        (
+            "POST",
+            format!("/comptabilite/tresorerie/comptes/{id}/rapprocher-auto"),
+            None,
+        ),
+        (
+            "GET",
+            format!("/comptabilite/tresorerie/comptes/{id}/etats"),
+            None,
+        ),
+        (
+            "POST",
+            format!("/comptabilite/tresorerie/comptes/{id}/etats"),
+            Some(json!({ "mois": "2026-09-01" })),
+        ),
+        (
+            "POST",
+            format!("/comptabilite/tresorerie/etats/{id}/signer"),
+            None,
+        ),
+        (
+            "GET",
+            format!("/comptabilite/tresorerie/mouvements/{id}/candidats"),
+            None,
+        ),
+        (
+            "POST",
+            format!("/comptabilite/tresorerie/mouvements/{id}/rapprocher"),
+            Some(json!({ "ligne_ids": [id] })),
+        ),
+        (
+            "POST",
+            format!("/comptabilite/tresorerie/mouvements/{id}/defaire"),
+            Some(json!({ "motif": "x" })),
+        ),
+        (
+            "POST",
+            format!("/comptabilite/tresorerie/mouvements/{id}/ignorer"),
+            Some(json!({ "motif": "x" })),
+        ),
+        (
+            "POST",
+            format!("/comptabilite/tresorerie/mouvements/{id}/rouvrir"),
+            None,
+        ),
+        ("GET", "/comptabilite/tresorerie/caisses".into(), None),
+        (
+            "POST",
+            "/comptabilite/tresorerie/caisses".into(),
+            Some(json!({ "libelle": "C", "compte_numero": "530000", "plafond_centimes": 100 })),
+        ),
+        (
+            "GET",
+            format!("/comptabilite/tresorerie/caisses/{id}/operations"),
+            None,
+        ),
+        (
+            "POST",
+            format!("/comptabilite/tresorerie/caisses/{id}/operations"),
+            Some(
+                json!({ "date_operation": "2026-09-03", "sens": "entree", "montant_centimes": 100, "libelle": "x" }),
+            ),
+        ),
+        (
+            "GET",
+            format!("/comptabilite/tresorerie/caisses/{id}/comptages"),
+            None,
+        ),
+        (
+            "POST",
+            format!("/comptabilite/tresorerie/caisses/{id}/comptages"),
+            Some(json!({ "date_comptage": "2026-09-03", "solde_compte_centimes": 0 })),
+        ),
+        (
+            "POST",
+            format!("/comptabilite/tresorerie/operations/{id}/annuler"),
+            Some(json!({ "motif": "x" })),
+        ),
+        (
+            "POST",
+            format!("/comptabilite/tresorerie/comptages/{id}/verifier"),
+            None,
+        ),
+        ("GET", "/comptabilite/tresorerie/previsions".into(), None),
+        (
+            "POST",
+            "/comptabilite/tresorerie/previsions".into(),
+            Some(
+                json!({ "date_prevue": "2026-10-01", "montant_centimes": 100, "nature": "autre", "libelle": "x" }),
+            ),
+        ),
+        (
+            "DELETE",
+            format!("/comptabilite/tresorerie/previsions/{id}"),
+            None,
+        ),
+        ("GET", "/comptabilite/tresorerie/previsionnel".into(), None),
         ("GET", format!("/comptabilite/budgets?{exercice}"), None),
         (
             "POST",
             "/comptabilite/budgets".into(),
             Some(json!({ "exercice_id": id, "libelle": "Budget" })),
         ),
-        ("GET", format!("/comptabilite/budgets/suivi?{exercice}"), None),
+        (
+            "GET",
+            format!("/comptabilite/budgets/suivi?{exercice}"),
+            None,
+        ),
         ("GET", format!("/comptabilite/budgets/{id}"), None),
         ("DELETE", format!("/comptabilite/budgets/{id}"), None),
         (
