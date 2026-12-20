@@ -459,7 +459,7 @@ impl PgEnt {
         let id = Uuid::new_v4();
         let r = sqlx::query(
             "INSERT INTO brs_fonds_membre (id, etablissement_id, fonds_id, user_id, debut, ajoute_par)
-             VALUES ($1, $2, $3, $4, CURRENT_DATE, $5) ON CONFLICT (etablissement_id, fonds_id, user_id) WHERE fin IS NULL DO NOTHING",
+             VALUES ($1, $2, $3, $4, ent_aujourdhui_etab($2), $5) ON CONFLICT (etablissement_id, fonds_id, user_id) WHERE fin IS NULL DO NOTHING",
         )
         .bind(id)
         .bind(etab)
@@ -515,7 +515,7 @@ impl PgEnt {
     pub async fn bourses_fonds_membre_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, membre: Uuid) -> Result<MembreCommissionVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let r = sqlx::query("UPDATE brs_fonds_membre SET fin = CURRENT_DATE, retire_par = $3 WHERE etablissement_id = $1 AND id = $2 AND fin IS NULL")
+        let r = sqlx::query("UPDATE brs_fonds_membre SET fin = ent_aujourdhui_etab($1), retire_par = $3 WHERE etablissement_id = $1 AND id = $2 AND fin IS NULL")
             .bind(etab)
             .bind(membre)
             .bind(acteur)
