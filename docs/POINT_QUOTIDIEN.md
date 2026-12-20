@@ -6,6 +6,26 @@ Légende des étapes d'un socle (D-021) : C = conception Opus, Pe = passe person
 
 ---
 
+## 2026-12-20 (dimanche soir, 18 h 45 Paris) — point du jour
+
+Point court (consigne d'économie du quota). Verdicts relevés sur les runs « ENT Rust » (push, `schedule` et `merge_group`).
+
+**Sur ENT.** ENT = **cd80d9c5** (PR 672, socle 48 CG7b : trésorerie et rapprochement bancaire). **« ENT Rust » vert sur cette tête** : run de push de 12 h 19 UTC et run planifié de 15 h 52 UTC, tous deux verts. **ENT est vert sur les cinq têtes d'hier soir à aujourd'hui** (cd6ca35e, dff7d0af, f7c730d1, cd80d9c5, et les runs planifiés intermédiaires), avec un seul rouge, 25967280 (PR 677, démo : contrôles hors ligne, 21 h 23 UTC hier), réparé par la tête suivante. Versées depuis hier soir : 677, 662 (oraux d'examens sur mobile et raccords famille), 318 (socle 41 I6, encadrement de nuit, migration 2836), 370 (socle 9 X2b, différence à trois voies), 672.
+
+**Prêt mais pas encore sur ENT.** **100 PR ouvertes vers ENT, dont 86 hors brouillon** (102 et au moins 89 hier : la pile se stabilise). La **619** (caches écrits par ENT seulement, doc de la file) est toujours ouverte. File de versement : trois runs `merge_group` en cours (645, 649, 651, lancés à 16 h 52–16 h 57 UTC). Échecs du jour dans la file : 671 (deux fois, 12 h 30 et 15 h 04 UTC), 645 (15 h 04), 651 (12 h 30, puis annulé).
+
+**En cours** : fils de code et de CI qui alimentent la file ; ce fil tient le point.
+
+**Conçu mais pas codé** : la file écrite sur ent-mc0hoe n'a pas été remise à jour depuis le 26 novembre.
+
+**Décisions attendues de Florian** : aucune.
+
+**À fournir par Florian plus tard** : rien de nouveau (F-09 comptes Apple et Google Play avant mars 2027, exports anonymisés Charlemagne ; voir `A_FOURNIR_PAR_FLORIAN.md`).
+
+**Ce qui a coincé** : le débit de versement a ralenti (cinq PR versées en un jour, dimanche) ; la 671 échoue deux fois de suite dans la file, la 645 et la 651 une fois chacune. Premier verdict à relever demain : les runs de la file pour 645, 649 et 651, et la cause des échecs de la 671.
+
+---
+
 ## 2026-12-19 (samedi soir, 18 h 45 Paris) — point du jour
 
 Point court (consigne d'économie du quota). Verdicts relevés sur les runs « ENT Rust » (push, `schedule` et `merge_group`).
