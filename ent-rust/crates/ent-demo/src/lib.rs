@@ -10,6 +10,7 @@ use std::path::Path;
 
 pub mod charger;
 pub mod paie_referentiel;
+pub mod charger_modules;
 
 use thiserror::Error;
 
@@ -238,6 +239,7 @@ pub fn controler(jeu: &Jeu) -> Vec<String> {
             ));
         }
     }
+    a.extend(charger_modules::controler_modules(jeu));
     a
 }
 
