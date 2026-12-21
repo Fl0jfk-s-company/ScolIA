@@ -6,6 +6,26 @@ Légende des étapes d'un socle (D-021) : C = conception Opus, Pe = passe person
 
 ---
 
+## 2026-12-21 (lundi soir, 18 h 45 Paris) — point du jour
+
+Point court (consigne d'économie du quota). Verdicts relevés sur les runs « ENT Rust » (push, `schedule` et `merge_group`).
+
+**Sur ENT.** ENT = **cd80d9c5** (PR 672, trésorerie et rapprochement bancaire) : **inchangé depuis hier**, aucune PR versée aujourd'hui. **« ENT Rust » vert sur cette tête** : quatre runs planifiés verts depuis hier soir (19 h 47, 23 h 04, 2 h 03 et 8 h 52 UTC), après le push vert de 12 h 19 UTC hier.
+
+**Prêt mais pas encore sur ENT.** **103 PR ouvertes vers ENT, dont 89 hors brouillon** (100 et 86 hier : la pile regrossit). La **619** (caches écrits par ENT seulement, doc de la file) est toujours ouverte. File de versement : trois runs `merge_group` en attente (628, 688, 700), lancés à 16 h 14 UTC et pas encore démarrés à 17 h 45. Les groupes lancés vers 12 h 40 UTC (628, 670, 683, 688) ont tous été annulés en cascade, ce qui explique l'absence de versement depuis hier.
+
+**En cours** : fils de code et de CI qui alimentent la file ; ce fil tient le point.
+
+**Conçu mais pas codé** : la file écrite sur ent-mc0hoe n'a pas été remise à jour depuis le 26 novembre.
+
+**Décisions attendues de Florian** : aucune.
+
+**À fournir par Florian plus tard** : rien de nouveau (F-09 comptes Apple et Google Play avant mars 2027, exports anonymisés Charlemagne ; voir `A_FOURNIR_PAR_FLORIAN.md`).
+
+**Ce qui a coincé** : zéro versement en 24 heures. Les runs de la file de 12 h 40 UTC se sont annulés les uns les autres (reconstruction du groupe à chaque éjection) ; le nouveau groupe de 16 h 14 UTC attend encore un runner. Cause non établie par ce point (hypothèse : engorgement des runners, à confirmer par le fil CI). Premier verdict à relever demain : les runs de la file pour 628, 688 et 700.
+
+---
+
 ## 2026-12-20 (dimanche soir, 18 h 45 Paris) — point du jour
 
 Point court (consigne d'économie du quota). Verdicts relevés sur les runs « ENT Rust » (push, `schedule` et `merge_group`).
