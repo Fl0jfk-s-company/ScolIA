@@ -18,6 +18,7 @@ object RegistreModules {
         AbsencesPersonnel.DECLARATION_MES_ABSENCES,
         Annuaire.DECLARATION,
         Achats.DECLARATION,
+        FacturesAViser.DECLARATION,
         Annuaire.DECLARATION_SERVICE,
         Cdi.DECLARATION,
         PaieCompteurs.DECLARATION,
