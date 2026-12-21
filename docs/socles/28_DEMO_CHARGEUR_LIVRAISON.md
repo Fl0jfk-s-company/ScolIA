@@ -66,4 +66,36 @@ Dans le chargeur (`crates/ent-demo/src/charger_modules.rs`) :
 - `charger_bourses` : rôle « Bourses (démo) », campagne de l'année, 43 dossiers avec leurs gestes (instruction, accord, refus, annulation) par les services du lot B0. Rejouable.
 - `charger_cdi` : rôle « CDI (démo) », une localisation par genre, 20 notices, 120 exemplaires (autant que d'ouvrages portant le titre). Prêts, cartes et réservations ne sont pas chargés ici (ils passent par le comptoir). Rejouable.
 
-**Non branché en base** (fichiers prêts, contrôlés hors ligne seulement) : examens, CPGE, conseils de classe, IA, notes de frais, régies et premier degré. Raisons : tables absentes de `ENT` (notes de frais, régies, premier degré, journal IA) ou services à brancher avec leurs droits propres (examens, CPGE, conseils). Le chargement en base de `charger_bourses` et `charger_cdi` n'a **pas** été exécuté contre une vraie base dans cette livraison (pas de PostgreSQL local) : à lancer sur un labo (`SCOLA_ENV=lab`) avant de s'y fier.
+**Non branché en base** (fichiers prêts, contrôlés hors ligne seulement) : examens, CPGE, conseils de classe, IA, notes de frais, régies et premier degré. Raisons : tables absentes de `ENT` (notes de frais, régies, premier degré, journal IA) ou services à brancher avec leurs droits propres (examens, CPGE, conseils). Le chargement en base de `charger_bourses` et `charger_cdi` a été exécuté ensuite contre un PostgreSQL local (voir le palier 14).
+
+## Palier 14 : examens et conseils de classe, vérification sur une vraie base (2026-12-19)
+
+- `charger_examens` : rôle « Examens (démo) », 7 sessions, 17 épreuves (horaires locaux convertis en UTC, public = classes), 172 inscriptions DNB et bac (options et spécialités ; « confirmée » et « déposée » du jeu sont chargées « saisie » : la confirmation Cyclades est un fichier signé, déposé en séance de démo ; un élève sorti est « retirée » avec motif). Aménagements, placements, surveillances et certifications restent contrôlés hors ligne.
+- `charger_conseils` : rôle « Conseils de classe (démo) », 5 types de mention, 52 conseils (T1 et T2) avec président et secrétaire. Un conseil refusé par les règles de dates est signalé sur la sortie d'erreur et ignoré.
+- **Vérifié** : `seed_demo --charger` du jeu complet sur un PostgreSQL 16 local (base vide) : 43 dossiers de bourse, 7 sessions, 17 épreuves, 172 inscriptions, 52 conseils, 20 notices et 120 exemplaires ; second passage : rien de nouveau. Test d'intégration `tests/charger_modules_db.rs` (jeu mini, rejeu) pour la CI.
+- **Pas chargés** : CPGE et BTS (étudiants hors fiches élèves, trinômes et colloscope : services post-bac à brancher), IA (journal), notes de frais, régies, premier degré (tables absentes de `ENT` ; premier degré une fois la PR 667 versée).
+
+## Palier 15 : CPGE (2026-12-19)
+
+`charger_cpge` : rôle « Post-bac (démo) », unité CPGE, convention universitaire, 64 étudiants (fiches élèves sans classe, badge `CPGE00001`…), inscriptions parallèles (numéro étudiant ; les attestations CVEC, qui sont des documents, ne sont pas chargées), 22 trinômes, colloscope publié (198 colles, colleurs retrouvés par leur compte) et 576 notes de colles. Vérifié sur PostgreSQL 16 local, jeu complet, second passage sans rien recréer. Le générateur veille à ce qu'un trinôme compte 2 ou 3 étudiants (un trinôme d'un seul étudiant est refusé par le service).
+
+Restent : BTS (après la PR 631) et premier degré (après la PR 667).
+
+## Palier 16 : notes, appréciations, conseils T1, absences et retards en base (fichiers 15 à 20, 2026-12-19)
+
+Constat de la répétition profs/familles : le chargeur ne mettait pas en base les évaluations, notes, appréciations, absences et retards. Le module `crates/ent-demo/src/charger_vie.rs` les charge, **chaque palier agissant comme la personne qui le ferait** (connexion avec le compte du fichier 14, puis services métier : droits, historique et événements posés par les services). Tous les paliers sont rejouables (le second passage ne crée rien).
+
+| Palier | Fichiers | Acteur | Service | Résultat sur le jeu complet |
+|---|---|---|---|---|
+| `charger_notes` | 15, 16 | le professeur de l'évaluation | `eva_v3_creer_evaluation`, `eva_v3_saisir_lot` | 950 évaluations, 22 796 notes (558 absents) |
+| `charger_appreciations` | 17 | le professeur qui a évalué l'élève | `eva_v6_saisir` (validée) | T1, FR/MA/HG de chaque élève par défaut ; `SCOLIA_DEMO_APPRECIATIONS=toutes` pour les 6 372 |
+| `charger_conseils_t1` | 18 | le professeur principal de la classe | `creer_conseil_eva`, `decider_conseil_eva` | 26 conseils T1, 632 décisions (mention du jeu) |
+| `charger_absences_retards` | 19, 20 | la CPE | `declare_absence`, `accepter/refuser_justificatif`, `declarer_retard` | 508 jours d'absence (justifiés, refusés ou à traiter), 478 retards |
+
+Les périodes de notes T1 à T3 sont créées si besoin (même service que le palier 13 de `charger`, sans conflit).
+
+**Limites connues (faits)**
+- **Durée** : chaque saisie d'appréciation recalcule les moyennes de la classe (≈ 0,5 s). Le chargement complet prend environ 16 minutes à chaque passage (rejeu compris, car une appréciation déjà écrite est détectée par le refus du service) ; avec `toutes`, environ une heure.
+- **Absences** : une absence par élève et par jour (le service ne porte pas d'horaires) ; motifs du jeu ramenés aux motifs de l'ENT (`maladie`, `familial`, `autre`, `appel`). Dates : l'absence porte la date du jeu ; elles doivent viser des jours ouvrés du calendrier du fichier 02b.
+- **Décisions de conseil** : réécrites à chaque passage (même contenu). L'orientation et les décisions de passage ne sont pas chargées.
+- **Non chargés ici** : cahier de textes, annonces, messages, rendez-vous, agenda (25 à 29), discipline et santé (21 à 24), facturation (30 à 35) : repris par d'autres fils. Le code d'un premier jet (cahier, annonces, messages, facturation par le moteur : articles depuis les modèles, consommations mois par mois, émission, règlements) est conservé dans `/mnt/project-files/demo/code_fils/` pour ces fils.
