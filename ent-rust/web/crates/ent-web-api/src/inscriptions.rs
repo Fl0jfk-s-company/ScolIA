@@ -180,6 +180,15 @@ impl ApiClient {
             .await
     }
 
+    /// Import SIECLE BEE (X5, expérimental) : rapport de lecture + lot prévisualisé.
+    pub async fn previsualiser_import_siecle(
+        &self,
+        b: &ImportSiecleBody,
+    ) -> Result<ApercuSiecleDto, ApiError> {
+        self.appel(Methode::Post, "/imports/siecle", Some(corps(b)?))
+            .await
+    }
+
     pub async fn appliquer_import(&self, lot_id: Uuid) -> Result<LotImportDto, ApiError> {
         self.appel(Methode::Post, &format!("/imports/{lot_id}/appliquer"), None)
             .await

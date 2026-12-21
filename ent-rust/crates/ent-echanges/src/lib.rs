@@ -13,6 +13,7 @@ pub mod differences;
 pub mod garde_fous;
 pub mod memoire_source;
 pub mod rapprochement;
+pub mod siecle;
 
 pub use catalogue::{
     Canal, Catalogue, ConnecteurDecl, ErreurCatalogue, Famille, ProfilEtab, Sens, StatutConnecteur,
