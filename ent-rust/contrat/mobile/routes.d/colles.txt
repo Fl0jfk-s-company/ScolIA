@@ -1,0 +1,6 @@
+# Colles du jour (socle 51, PBA4), colleur de CPGE : lecture des colles du jour et de leur trinôme, saisie des notes.
+# Le report d'une colle, le colloscope et les heures de colle restent sur le web (D-003).
+GET /postbac/cpge/colles
+GET /postbac/cpge/colles/{id}/membres
+GET /postbac/cpge/colles/{id}/notes
+POST /postbac/cpge/colles/{id}/notes
