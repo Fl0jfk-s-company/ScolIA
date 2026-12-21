@@ -92,6 +92,19 @@ class ExamensTest {
     }
 
     @Test
+    fun passages_oraux_tries_et_libelles() = runTest {
+        val s = FauxServeur(mapOf("GET /examens/oral/mes-passages" to ReponseHttp(200, """[
+          {"epreuve_id":"p1","candidat_id":"k1","jury":"Jury 2","debut":"2026-06-22T08:30:00Z","fin":"2026-06-22T08:50:00Z","salle_epreuve_id":null,"etat":"planifie"},
+          {"epreuve_id":"p1","candidat_id":"k1","jury":"Jury 1","debut":"2026-06-21T08:00:00Z","fin":"2026-06-21T08:20:00Z","salle_epreuve_id":"s1","etat":"passe"}]""")))
+        val l = Examens.ordonnerPassagesOraux(client(s).mesPassagesOraux())
+        assertEquals(listOf("Jury 1", "Jury 2"), l.map { it.jury })
+        assertEquals("21/06/2026 à 10:00 – 10:20 · Jury 1", Examens.detailPassageOral(l[0]))
+        assertEquals("Passé", Examens.libelleEtatPassageOral("passe"))
+        assertEquals("Planifié", Examens.libelleEtatPassageOral("planifie"))
+        assertEquals("Absent", Examens.libelleEtatPassageOral("absent"))
+    }
+
+    @Test
     fun resultats_publies_filtres_par_enfant() = runTest {
         val s = FauxServeur(mapOf("GET /examens/mes-resultats" to ReponseHttp(200, """[
           {"eleve_id":"e1","examen_code":"DNB","session_libelle":"2025","decision":"ajourne","mention":null,"moyenne":null,"date_resultat":"2025-07-05"},

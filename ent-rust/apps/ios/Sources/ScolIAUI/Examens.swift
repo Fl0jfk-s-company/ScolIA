@@ -63,6 +63,17 @@ private struct SectionsExamens: View {
                 }
             }
             if famille {
+                Section("Oraux") {
+                    Chargeur(modele: modele, cle: "oraux-examens", charger: {
+                        Lecture(valeur: Examens.ordonnerPassagesOraux(try await modele.client!.mesPassagesOraux()), horsLigne: false, horodatage: Date())
+                    }) { passages, _ in
+                        if passages.isEmpty { Text("Aucun passage d'oral prévu.") }
+                        ForEach(Array(passages.enumerated()), id: \.offset) { _, p in
+                            Ligne(titre: "Passage d'oral", detail: Examens.detailPassageOral(p), droite: Examens.libelleEtatPassageOral(p.etat))
+                        }
+                        if !passages.isEmpty { Text(Examens.mentionOraux).font(.footnote).foregroundStyle(.secondary) }
+                    }
+                }
                 Section("Certifications") {
                     Chargeur(modele: modele, cle: "certifications-\(eleveId)", charger: {
                         Lecture(valeur: Examens.ordonnerPassages(try await modele.client!.certificationsEleve(eleveId)), horsLigne: false, horodatage: Date())

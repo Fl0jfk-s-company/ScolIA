@@ -87,6 +87,21 @@ public struct InvitationCeremonie: Decodable, Equatable, Identifiable, Sendable 
     }
 }
 
+/// Un passage d'oral (`GET /examens/oral/mes-passages`, EX10) ; ne porte pas l'élève, le serveur ne renvoie que ceux de la famille.
+public struct PassageOral: Decodable, Equatable, Sendable {
+    public let epreuveId: String
+    public let candidatId: String
+    public let jury: String
+    public let debut: String
+    public let fin: String
+    public let salleEpreuveId: String?
+    public let etat: String
+    public init(epreuveId: String, candidatId: String, jury: String, debut: String, fin: String, salleEpreuveId: String? = nil, etat: String = "planifie") {
+        self.epreuveId = epreuveId; self.candidatId = candidatId; self.jury = jury; self.debut = debut; self.fin = fin
+        self.salleEpreuveId = salleEpreuveId; self.etat = etat
+    }
+}
+
 /// Un résultat officiel **publié** (`GET /examens/mes-resultats`, EX13) : décision, mention et moyenne si communiquée.
 public struct ResultatExamen: Decodable, Equatable, Identifiable, Sendable {
     public let eleveId: String
@@ -109,6 +124,8 @@ public enum Examens {
     public static let prefixeChemins = "/examens/"
 
     public static let mentionWeb = "L'accord de publication, l'opposition au droit à l'image et la réponse à l'invitation se font sur le web."
+
+    public static let mentionOraux = "Les passages d'oral concernent tous vos enfants ; le serveur n'indique pas lequel. Aucune note n'est affichée ici."
 
     private static func instant(_ iso: String) -> Date? {
         let avecFraction = ISO8601DateFormatter()
@@ -158,6 +175,29 @@ public enum Examens {
         if let m = c.materiel, !m.trimmingCharacters(in: .whitespaces).isEmpty { r.append("Matériel : \(m)") }
         if !c.mesures.isEmpty { r.append("Aménagements prévus : " + c.mesures.joined(separator: ", ")) }
         return r
+    }
+
+    /// Passages d'oral dans l'ordre chronologique (ordre stable à égalité).
+    public static func ordonnerPassagesOraux(_ l: [PassageOral]) -> [PassageOral] {
+        l.enumerated().sorted { a, b in
+            let da = instant(a.element.debut) ?? Date(timeIntervalSince1970: 0)
+            let db = instant(b.element.debut) ?? Date(timeIntervalSince1970: 0)
+            return da != db ? da < db : a.offset < b.offset
+        }.map(\.element)
+    }
+
+    public static func detailPassageOral(_ p: PassageOral) -> String {
+        let fin = dateHeure(p.fin).components(separatedBy: " à ").last ?? ""
+        let creneau = fin.isEmpty ? dateHeure(p.debut) : "\(dateHeure(p.debut)) – \(fin)"
+        return "\(creneau) · \(p.jury)"
+    }
+
+    public static func libelleEtatPassageOral(_ e: String) -> String {
+        switch e {
+        case "passe": return "Passé"
+        case "absent": return "Absent"
+        default: return "Planifié"
+        }
     }
 
     public static func libelleResultat(_ r: String) -> String {
@@ -263,6 +303,9 @@ public enum Examens {
 public extension ApiClient {
     /// `GET /examens/mes-convocations` : les convocations de l'élève ou de tous les enfants du responsable.
     func mesConvocationsExamens() async throws -> [ConvocationExamen] { try await get("/examens/mes-convocations") }
+    /// `GET /examens/oral/mes-passages` : les passages d'oral de l'élève ou de tous ses enfants (aucune note).
+    func mesPassagesOraux() async throws -> [PassageOral] { try await get("/examens/oral/mes-passages") }
+
     /// `GET /examens/mes-resultats` : les résultats publiés de l'élève ou de tous les enfants du responsable (le serveur filtre).
     func mesResultatsExamens() async throws -> [ResultatExamen] { try await get("/examens/mes-resultats") }
     func certificationsEleve(_ eleveId: String) async throws -> [PassageCertification] { try await get("/examens/eleves/\(seg(eleveId))/certifications") }

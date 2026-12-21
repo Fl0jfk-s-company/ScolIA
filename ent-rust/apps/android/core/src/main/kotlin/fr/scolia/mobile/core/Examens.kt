@@ -58,6 +58,18 @@ data class InvitationCeremonie(
     val majeur: Boolean = false,
 )
 
+/** Un passage d'oral à venir ou de la veille (`GET /examens/oral/mes-passages`, EX10) ; ne porte pas l'élève : le serveur ne renvoie que ceux de la famille. */
+@Serializable
+data class PassageOral(
+    @SerialName("epreuve_id") val epreuveId: String,
+    @SerialName("candidat_id") val candidatId: String,
+    val jury: String,
+    val debut: String,
+    val fin: String,
+    @SerialName("salle_epreuve_id") val salleEpreuveId: String? = null,
+    val etat: String = "planifie",
+)
+
 /** Un résultat officiel **publié** (`GET /examens/mes-resultats`, EX13) : décision, mention et moyenne si communiquée. */
 @Serializable
 data class ResultatExamen(
@@ -77,6 +89,8 @@ object Examens {
     const val PREFIXE_CHEMINS = "/examens/"
 
     const val MENTION_WEB = "L'accord de publication, l'opposition au droit à l'image et la réponse à l'invitation se font sur le web."
+
+    const val MENTION_ORAUX = "Les passages d'oral concernent tous vos enfants ; le serveur n'indique pas lequel. Aucune note n'est affichée ici."
 
     private val PARIS: ZoneId = ZoneId.of("Europe/Paris")
     private val FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy 'à' HH:mm").withZone(PARIS)
@@ -105,6 +119,22 @@ object Examens {
         if (c.modifiee) add("Modifiée depuis la première publication")
         c.materiel?.takeIf { it.isNotBlank() }?.let { add("Matériel : $it") }
         if (c.mesures.isNotEmpty()) add("Aménagements prévus : ${c.mesures.joinToString(", ")}")
+    }
+
+    /** Passages d'oral dans l'ordre chronologique (ordre stable à égalité). */
+    fun ordonnerPassagesOraux(l: List<PassageOral>): List<PassageOral> =
+        l.sortedBy { runCatching { Instant.parse(it.debut) }.getOrDefault(Instant.EPOCH) }
+
+    fun detailPassageOral(p: PassageOral): String {
+        val fin = runCatching { dateHeure(p.fin).substringAfter(" à ") }.getOrDefault("")
+        val creneau = if (fin.isBlank()) dateHeure(p.debut) else "${dateHeure(p.debut)} – $fin"
+        return "$creneau · ${p.jury}"
+    }
+
+    fun libelleEtatPassageOral(e: String) = when (e) {
+        "passe" -> "Passé"
+        "absent" -> "Absent"
+        else -> "Planifié"
     }
 
     fun libelleResultat(r: String) = when (r) {
@@ -192,6 +222,10 @@ object Examens {
 /** `GET /examens/mes-convocations` : les convocations de l'élève ou de tous les enfants du responsable. */
 suspend fun ApiClient.mesConvocationsExamens(): List<ConvocationExamen> =
     get("/examens/mes-convocations", ListSerializer(ConvocationExamen.serializer()))
+
+/** `GET /examens/oral/mes-passages` : les passages d'oral de l'élève ou de tous ses enfants (aucune note, aucune question tirée). */
+suspend fun ApiClient.mesPassagesOraux(): List<PassageOral> =
+    get("/examens/oral/mes-passages", ListSerializer(PassageOral.serializer()))
 
 /** `GET /examens/mes-resultats` : les résultats publiés de l'élève ou de tous les enfants du responsable (le serveur filtre). */
 suspend fun ApiClient.mesResultatsExamens(): List<ResultatExamen> =
