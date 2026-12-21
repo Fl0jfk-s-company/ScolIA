@@ -555,6 +555,7 @@ struct ColleDto {
     id: Uuid,
     trinome_id: Uuid,
     matiere_id: Uuid,
+    matiere_libelle: Option<String>,
     colleur_agent_id: Uuid,
     creneau_debut: DateTime<Utc>,
     duree_minutes: i32,
@@ -566,7 +567,7 @@ async fn colles_du_jour(State(st): State<AppState>, s: EntSession, Query(q): Que
     let v = st.ent.cpge_colles_du_jour(s.etablissement_id, s.user_id, &s.role, jour_defaut(q.jour)).await.map_err(map_db)?;
     Ok(Json(
         v.into_iter()
-            .map(|c| ColleDto { id: c.id, trinome_id: c.trinome_id, matiere_id: c.matiere_id, colleur_agent_id: c.colleur_agent_id, creneau_debut: c.creneau_debut, duree_minutes: c.duree_minutes, salle_id: c.salle_id, etat: c.etat })
+            .map(|c| ColleDto { id: c.id, trinome_id: c.trinome_id, matiere_id: c.matiere_id, matiere_libelle: c.matiere_libelle, colleur_agent_id: c.colleur_agent_id, creneau_debut: c.creneau_debut, duree_minutes: c.duree_minutes, salle_id: c.salle_id, etat: c.etat })
             .collect(),
     ))
 }
