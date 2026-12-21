@@ -1,0 +1,650 @@
+//! Paliers des modules récents du jeu de démonstration (fichiers 18b à 95h du générateur), par les services métier :
+//! bourses (campagne, dossiers, gestes) et CDI (localisations, notices, exemplaires).
+//!
+//! Les autres fichiers du jeu (examens, CPGE, conseils de classe, IA, notes de frais, régies, premier degré) sont
+//! **contrôlés hors ligne** (`controler_modules`) mais pas encore écrits en base : leurs services ne sont pas tous
+//! versés sur `ENT` ou demandent des droits que la démo n'a pas encore. Un fichier absent du jeu est ignoré.
+//! Les identifiants du jeu ne sont jamais conservés par les services : les élèves sont retrouvés par leur numéro interne
+//! (badge), comme aux autres paliers. Chaque palier est rejouable (rien n'est recréé au second passage).
+
+use crate::{ErreurDemo, Jeu};
+use ent_auth::{Action, Portee};
+use ent_db::bourses_b0::{
+    AccorderDossier, CreerCampagne, InstruireDossier, MotiverDossier, OuvrirDossier,
+};
+use ent_db::cdi::{CreerExemplaires, NoticeSaisie, PoserLocalisationCdi, RechercheNotices};
+use ent_db::{Droit, PgEnt, RoleSaisie};
+use std::collections::{BTreeMap, BTreeSet};
+use uuid::Uuid;
+
+fn etape<E: std::fmt::Display>(nom: &'static str) -> impl FnOnce(E) -> ErreurDemo {
+    move |e| ErreurDemo::Ecriture(format!("{nom} : {e}"))
+}
+
+/// Crée (si besoin) un rôle de démonstration avec ces droits d'établissement et l'attribue à l'administrateur.
+async fn role_demo(
+    ent: &PgEnt,
+    etab: Uuid,
+    admin: Uuid,
+    nom: &'static str,
+    actions: Vec<Action>,
+) -> Result<usize, ErreurDemo> {
+    let roles = ent
+        .list_roles_for_actor(etab, admin, "admin")
+        .await
+        .map_err(etape("rôles"))?;
+    let (id, cree) = match roles.iter().find(|r| r.nom == nom) {
+        Some(r) => (r.id, 0),
+        None => {
+            let droits = actions
+                .into_iter()
+                .map(|action| Droit {
+                    action,
+                    portee: Portee::Etablissement,
+                    cibles: vec![],
+                })
+                .collect();
+            let r = ent
+                .creer_role_for_actor(
+                    etab,
+                    admin,
+                    "admin",
+                    RoleSaisie {
+                        nom: nom.into(),
+                        description: Some("Rôle de démonstration".into()),
+                        modele: None,
+                        droits,
+                    },
+                )
+                .await
+                .map_err(etape("création du rôle"))?;
+            (r.id, 1)
+        }
+    };
+    // Déjà attribué : l'erreur est sans effet (rejeu).
+    let _ = ent
+        .attribuer_role_for_actor(etab, admin, "admin", id, admin, None)
+        .await;
+    Ok(cree)
+}
+
+/// Identifiant du jeu → identifiant réel des élèves (par numéro interne, utilisé comme badge).
+async fn eleves_reels(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+) -> Result<BTreeMap<String, Uuid>, ErreurDemo> {
+    let t = jeu
+        .tables
+        .get("11_eleves")
+        .ok_or(ErreurDemo::Lecture("11_eleves".into()))?;
+    let (ids, badges) = (t.colonne("id"), t.colonne("numero_interne"));
+    let mut m = BTreeMap::new();
+    for i in 0..ids.len() {
+        let trouves = ent
+            .search_eleves(etab, badges[i], 5, domain_eleve::NiveauIdentite::Complet)
+            .await
+            .map_err(etape("recherche d'élève"))?;
+        if let Some(e) = trouves
+            .iter()
+            .find(|e| e.numero_badge.as_deref() == Some(badges[i]))
+        {
+            m.insert(ids[i].to_string(), e.id);
+        }
+    }
+    Ok(m)
+}
+
+fn date(v: &str) -> Result<chrono::NaiveDate, ErreurDemo> {
+    chrono::NaiveDate::parse_from_str(v, "%Y-%m-%d")
+        .map_err(|e| ErreurDemo::Ecriture(format!("date « {v} » : {e}")))
+}
+
+/// Gestes à rejouer sur un dossier de bourse pour atteindre son statut final (le service journalise chacun).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Geste {
+    Instruire,
+    Accorder,
+    Refuser,
+    Annuler,
+}
+
+pub fn gestes_pour(statut: &str) -> Option<Vec<Geste>> {
+    match statut {
+        "demande" => Some(vec![]),
+        "instruction" => Some(vec![Geste::Instruire]),
+        "accordee" => Some(vec![Geste::Instruire, Geste::Accorder]),
+        "refusee" => Some(vec![Geste::Instruire, Geste::Refuser]),
+        "annulee" => Some(vec![Geste::Annuler]),
+        _ => None,
+    }
+}
+
+/// Palier bourses : la campagne de l'année, puis chaque dossier avec ses gestes (instruction, accord, refus, annulation).
+/// Retourne `(campagne créée ?, dossiers créés)`. Rejouable : une campagne ou un dossier existant est conservé.
+pub async fn charger_bourses(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    admin: Uuid,
+) -> Result<(bool, usize), ErreurDemo> {
+    let (Some(camps), Some(doss)) = (
+        jeu.tables.get("85_bourses_campagne"),
+        jeu.tables.get("85b_bourses_dossiers"),
+    ) else {
+        return Ok((false, 0));
+    };
+    role_demo(
+        ent,
+        etab,
+        admin,
+        "Bourses (démo)",
+        vec![Action::BoursesGerer],
+    )
+    .await?;
+    let existantes = ent
+        .bourses_campagnes_for_actor(etab, admin, "admin")
+        .await
+        .map_err(etape("campagnes"))?;
+    let (annee, libelle, ouv, clo) = (
+        camps.colonne("annee_scolaire"),
+        camps.colonne("libelle"),
+        camps.colonne("ouverture"),
+        camps.colonne("cloture_prevue"),
+    );
+    if annee.is_empty() {
+        return Ok((false, 0));
+    }
+    let (campagne, cree) = match existantes.iter().find(|c| c.annee_scolaire == annee[0]) {
+        Some(c) => (c.id, false),
+        None => {
+            let c = ent
+                .bourses_campagne_creer_for_actor(
+                    etab,
+                    admin,
+                    "admin",
+                    CreerCampagne {
+                        annee_scolaire: annee[0].into(),
+                        libelle: libelle[0].into(),
+                        ouverture: date(ouv[0])?,
+                        cloture_prevue: date(clo[0])?,
+                    },
+                )
+                .await
+                .map_err(etape("campagne"))?;
+            (c.id, true)
+        }
+    };
+    let reels = eleves_reels(ent, jeu, etab).await?;
+    let (eleve, statut, ech, mnt, mode, motif, refe) = (
+        doss.colonne("eleve_id"),
+        doss.colonne("statut"),
+        doss.colonne("echelon"),
+        doss.colonne("montant_annuel_centimes"),
+        doss.colonne("mode_versement"),
+        doss.colonne("motif"),
+        doss.colonne("reference_externe"),
+    );
+    let deja: BTreeSet<Uuid> = ent
+        .bourses_dossiers_for_actor(etab, admin, "admin", campagne, None)
+        .await
+        .map_err(etape("dossiers existants"))?
+        .into_iter()
+        .map(|d| d.eleve_id)
+        .collect();
+    let mut crees = 0;
+    for i in 0..eleve.len() {
+        let Some(&eid) = reels.get(eleve[i]) else {
+            continue;
+        };
+        if deja.contains(&eid) {
+            continue;
+        }
+        let gestes = gestes_pour(statut[i]).ok_or_else(|| {
+            ErreurDemo::Ecriture(format!("statut de bourse inconnu : {}", statut[i]))
+        })?;
+        let mut d = ent
+            .bourses_dossier_ouvrir_for_actor(
+                etab,
+                admin,
+                "admin",
+                OuvrirDossier {
+                    campagne_id: campagne,
+                    eleve_id: eid,
+                    reference_externe: Some(refe[i].to_string()).filter(|r| !r.is_empty()),
+                },
+            )
+            .await
+            .map_err(etape("ouverture de dossier"))?;
+        for g in gestes {
+            d = match g {
+                Geste::Instruire => {
+                    ent.bourses_dossier_instruire_for_actor(
+                        etab,
+                        admin,
+                        "admin",
+                        d.id,
+                        InstruireDossier { version: d.version },
+                    )
+                    .await
+                }
+                Geste::Accorder => {
+                    let cmd = AccorderDossier {
+                        version: d.version,
+                        echelon: ech[i]
+                            .parse()
+                            .map_err(|_| ErreurDemo::Ecriture("échelon illisible".into()))?,
+                        montant_annuel_centimes: mnt[i]
+                            .parse()
+                            .map_err(|_| ErreurDemo::Ecriture("montant illisible".into()))?,
+                        mode_versement: mode[i].into(),
+                    };
+                    ent.bourses_dossier_accorder_for_actor(etab, admin, "admin", d.id, cmd)
+                        .await
+                }
+                Geste::Refuser => {
+                    ent.bourses_dossier_refuser_for_actor(
+                        etab,
+                        admin,
+                        "admin",
+                        d.id,
+                        MotiverDossier {
+                            version: d.version,
+                            motif: motif[i].into(),
+                            motif_code: None,
+                        },
+                    )
+                    .await
+                }
+                Geste::Annuler => {
+                    ent.bourses_dossier_annuler_for_actor(
+                        etab,
+                        admin,
+                        "admin",
+                        d.id,
+                        MotiverDossier {
+                            version: d.version,
+                            motif: motif[i].into(),
+                            motif_code: None,
+                        },
+                    )
+                    .await
+                }
+            }
+            .map_err(etape("geste sur dossier"))?;
+        }
+        crees += 1;
+    }
+    Ok((cree, crees))
+}
+
+/// Palier CDI : une localisation par genre (« Rayon roman »…), une notice par titre, ses exemplaires (autant que
+/// d'ouvrages portant ce titre dans le fichier 60, tous en bon état). Les prêts, cartes et réservations ne sont pas
+/// chargés ici (ils passent par le comptoir). Retourne `(notices créées, exemplaires créés)`. Rejouable.
+pub async fn charger_cdi(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    admin: Uuid,
+) -> Result<(usize, usize), ErreurDemo> {
+    let (Some(notices), Some(ouvrages)) = (
+        jeu.tables.get("61b_cdi_notices"),
+        jeu.tables.get("60_cdi_ouvrages"),
+    ) else {
+        return Ok((0, 0));
+    };
+    role_demo(
+        ent,
+        etab,
+        admin,
+        "CDI (démo)",
+        vec![
+            Action::CdiLire,
+            Action::CdiParametrer,
+            Action::CdiCataloguer,
+            Action::CdiExemplaires,
+        ],
+    )
+    .await?;
+    let locs = ent
+        .cdi_localisations_for_actor(etab, admin, "admin")
+        .await
+        .map_err(etape("localisations"))?;
+    let mut loc_de: BTreeMap<String, Uuid> = BTreeMap::new();
+    let genres: BTreeSet<&str> = notices.colonne("genre").into_iter().collect();
+    for g in genres {
+        let libelle = format!("Rayon {g}");
+        let id = match locs.iter().find(|l| l.libelle == libelle) {
+            Some(l) => l.id,
+            None => {
+                ent.cdi_localisation_poser_for_actor(
+                    etab,
+                    admin,
+                    "admin",
+                    PoserLocalisationCdi {
+                        id: None,
+                        libelle,
+                        site_id: None,
+                        salle_id: None,
+                        actif: true,
+                    },
+                )
+                .await
+                .map_err(etape("localisation"))?
+                .id
+            }
+        };
+        loc_de.insert(g.to_string(), id);
+    }
+    let mut copies: BTreeMap<&str, i32> = BTreeMap::new();
+    for t in ouvrages.colonne("titre") {
+        *copies.entry(t).or_default() += 1;
+    }
+    let (titres, genre) = (notices.colonne("titre"), notices.colonne("genre"));
+    let (mut n_notices, mut n_ex) = (0, 0);
+    for i in 0..titres.len() {
+        let trouvees = ent
+            .cdi_notices_chercher_for_actor(
+                etab,
+                admin,
+                "admin",
+                RechercheNotices {
+                    q: Some(titres[i].into()),
+                    nature: None,
+                    avec_retirees: false,
+                    limite: Some(10),
+                    decalage: None,
+                },
+            )
+            .await
+            .map_err(etape("recherche de notice"))?;
+        let notice = match trouvees.iter().find(|n| n.titre == titres[i]) {
+            Some(n) => n.id,
+            None => {
+                n_notices += 1;
+                let saisie = NoticeSaisie {
+                    nature: "livre".into(),
+                    titre: titres[i].into(),
+                    sous_titre: None,
+                    serie_id: None,
+                    rang_serie: None,
+                    editeur: None,
+                    collection: None,
+                    annee: None,
+                    isbn: None,
+                    issn: None,
+                    langue: Some("fre".into()),
+                    pages: None,
+                    niveau: None,
+                    genre_code: Some(genre[i].into()),
+                    resume: None,
+                    cote: None,
+                    adaptation: None,
+                    avertissement: None,
+                    lien_ressource: None,
+                    origine: None,
+                    date_parution: None,
+                    auteurs: vec![],
+                    sujets: vec![],
+                    confirmer_doublon: false,
+                    version: None,
+                };
+                ent.cdi_notice_creer_for_actor(etab, admin, "admin", saisie)
+                    .await
+                    .map_err(etape("notice"))?
+                    .id
+            }
+        };
+        let deja = ent
+            .cdi_exemplaires_lister_for_actor(etab, admin, "admin", notice)
+            .await
+            .map_err(etape("exemplaires"))?
+            .len() as i32;
+        let voulus = copies.get(titres[i]).copied().unwrap_or(1);
+        if voulus > deja {
+            let lot = CreerExemplaires {
+                notice_id: notice,
+                nombre: voulus - deja,
+                localisation_id: loc_de[genre[i]],
+                etat: None,
+                acquisition_mode: None,
+                acquis_le: None,
+                prix_centimes: None,
+                cote: None,
+                code_barres: None,
+            };
+            n_ex += ent
+                .cdi_exemplaires_creer_for_actor(etab, admin, "admin", lot)
+                .await
+                .map_err(etape("création d'exemplaires"))?
+                .len();
+        }
+    }
+    Ok((n_notices, n_ex))
+}
+
+/// Contrôles hors ligne des fichiers des modules récents : clés étrangères vers le socle et règles propres à chaque
+/// module (même esprit que `controler`). Un fichier absent n'est pas une anomalie.
+pub fn controler_modules(jeu: &Jeu) -> Vec<String> {
+    let mut a = Vec::new();
+    let ids = |f: &str, c: &str| -> BTreeSet<&str> { jeu.colonne(f, c).into_iter().collect() };
+    let eleves = ids("11_eleves", "id");
+    let mut vers_eleves = |fichier: &str, col: &str| {
+        if !jeu.tables.contains_key(fichier) {
+            return;
+        }
+        let n = jeu
+            .colonne(fichier, col)
+            .into_iter()
+            .filter(|v| !eleves.contains(v))
+            .count();
+        if n > 0 {
+            a.push(format!(
+                "{fichier}.{col} : {n} valeur(s) absente(s) de 11_eleves.id"
+            ));
+        }
+    };
+    for (f, c) in [
+        ("81_exa_inscriptions", "eleve_id"),
+        ("80d_exa_amenagements", "eleve_id"),
+        ("80e_exa_placements", "eleve_id"),
+        ("82_exa_certifications", "eleve_id"),
+        ("85b_bourses_dossiers", "eleve_id"),
+        ("85d_bourses_fonds_social", "eleve_id"),
+        ("18d_conseils_delegues", "eleve_id"),
+        ("18e_conseils_orientation", "eleve_id"),
+        ("61f_cdi_reservations", "eleve_id"),
+        ("90d_ia_brouillons_appreciation", "eleve_id"),
+    ] {
+        vers_eleves(f, c);
+    }
+    // Bourses : un dossier accordé porte échelon, montant et mode ; un refus ou une annulation, un motif.
+    if let Some(t) = jeu.tables.get("85b_bourses_dossiers") {
+        let (st, ec, mo, mv, mt) = (
+            t.colonne("statut"),
+            t.colonne("echelon"),
+            t.colonne("montant_annuel_centimes"),
+            t.colonne("mode_versement"),
+            t.colonne("motif"),
+        );
+        for i in 0..st.len() {
+            let accorde = st[i] == "accordee";
+            if accorde != (!ec[i].is_empty() && !mo[i].is_empty() && !mv[i].is_empty()) {
+                a.push(format!("85b_bourses_dossiers ligne {} : échelon, montant et mode exigés si et seulement si accordée", i + 2));
+            }
+            if matches!(st[i], "refusee" | "annulee") && mt[i].is_empty() {
+                a.push(format!(
+                    "85b_bourses_dossiers ligne {} : motif obligatoire",
+                    i + 2
+                ));
+            }
+            if gestes_pour(st[i]).is_none() {
+                a.push(format!(
+                    "85b_bourses_dossiers ligne {} : statut inconnu « {} »",
+                    i + 2,
+                    st[i]
+                ));
+            }
+        }
+    }
+    // Examens : chaque épreuve appartient à une session du jeu.
+    if jeu.tables.contains_key("80c_exa_epreuves") {
+        let sessions = ids("80b_exa_sessions", "id");
+        let n = jeu
+            .colonne("80c_exa_epreuves", "session_id")
+            .into_iter()
+            .filter(|s| !sessions.contains(s))
+            .count();
+        if n > 0 {
+            a.push(format!(
+                "80c_exa_epreuves.session_id : {n} valeur(s) absente(s) de 80b_exa_sessions.id"
+            ));
+        }
+    }
+    // CDI : chaque exemplaire vise une notice et un ouvrage du jeu.
+    if jeu.tables.contains_key("61c_cdi_exemplaires") {
+        let (notices, ouvrages) = (ids("61b_cdi_notices", "id"), ids("60_cdi_ouvrages", "id"));
+        let n = jeu
+            .colonne("61c_cdi_exemplaires", "notice_id")
+            .into_iter()
+            .filter(|v| !notices.contains(v))
+            .count();
+        let o = jeu
+            .colonne("61c_cdi_exemplaires", "ouvrage_id")
+            .into_iter()
+            .filter(|v| !ouvrages.contains(v))
+            .count();
+        if n + o > 0 {
+            a.push(format!(
+                "61c_cdi_exemplaires : {n} notice(s) et {o} ouvrage(s) absents du jeu"
+            ));
+        }
+    }
+    // Premier degré : chaque élève vise une classe de l'école et un foyer de l'école ou du collège-lycée.
+    if jeu.tables.contains_key("95f_pd_eleves") {
+        let classes = ids("95c_pd_classes", "code");
+        let mut foyers = ids("95d_pd_foyers", "id");
+        foyers.extend(ids("09_foyers", "id"));
+        let c = jeu
+            .colonne("95f_pd_eleves", "classe")
+            .into_iter()
+            .filter(|v| !classes.contains(v))
+            .count();
+        let f = jeu
+            .colonne("95f_pd_eleves", "foyer_id")
+            .into_iter()
+            .filter(|v| !foyers.contains(v))
+            .count();
+        if c + f > 0 {
+            a.push(format!(
+                "95f_pd_eleves : {c} classe(s) et {f} foyer(s) inconnus"
+            ));
+        }
+    }
+    // Régies : le régisseur et son suppléant sont deux personnes.
+    if let Some(t) = jeu.tables.get("92_regies") {
+        let (r, s) = (t.colonne("regisseur_id"), t.colonne("suppleant_id"));
+        if (0..r.len()).any(|i| r[i] == s[i]) {
+            a.push("92_regies : le régisseur est son propre suppléant".into());
+        }
+    }
+    a
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Table;
+
+    fn t(s: &str) -> Table {
+        Table::lire_texte(s).unwrap()
+    }
+
+    fn jeu() -> Jeu {
+        let mut j = Jeu::default();
+        j.tables
+            .insert("11_eleves".into(), t("id;prenom\ne1;Léa\ne2;Tom\n"));
+        j.tables.insert(
+            "85b_bourses_dossiers".into(),
+            t("id;eleve_id;statut;echelon;montant_annuel_centimes;mode_versement;motif\nd1;e1;accordee;2;29100;famille;\nd2;e2;refusee;;;;Revenus au-dessus du plafond\n"),
+        );
+        j
+    }
+
+    #[test]
+    fn gestes_par_statut() {
+        assert_eq!(gestes_pour("demande"), Some(vec![]));
+        assert_eq!(
+            gestes_pour("accordee"),
+            Some(vec![Geste::Instruire, Geste::Accorder])
+        );
+        assert_eq!(gestes_pour("annulee"), Some(vec![Geste::Annuler]));
+        assert_eq!(gestes_pour("inconnu"), None);
+    }
+
+    #[test]
+    fn jeu_sain_sans_anomalie() {
+        assert_eq!(controler_modules(&jeu()), Vec::<String>::new());
+        assert_eq!(
+            controler_modules(&Jeu::default()),
+            Vec::<String>::new(),
+            "fichiers absents ignorés"
+        );
+    }
+
+    #[test]
+    fn anomalies_detectees() {
+        let mut j = jeu();
+        j.tables.insert(
+            "85b_bourses_dossiers".into(),
+            t("id;eleve_id;statut;echelon;montant_annuel_centimes;mode_versement;motif\nd1;eX;accordee;;;;\nd2;e2;refusee;;;;\nd3;e1;bizarre;;;;\n"),
+        );
+        j.tables.insert(
+            "92_regies".into(),
+            t("id;regisseur_id;suppleant_id\nr1;p1;p1\n"),
+        );
+        let a = controler_modules(&j);
+        assert!(
+            a.iter().any(|l| l.contains("absente(s) de 11_eleves")),
+            "{a:?}"
+        );
+        assert!(
+            a.iter()
+                .any(|l| l.contains("ligne 2") && l.contains("échelon")),
+            "{a:?}"
+        );
+        assert!(
+            a.iter()
+                .any(|l| l.contains("ligne 3") && l.contains("motif")),
+            "{a:?}"
+        );
+        assert!(a.iter().any(|l| l.contains("statut inconnu")), "{a:?}");
+        assert!(a.iter().any(|l| l.contains("propre suppléant")), "{a:?}");
+    }
+
+    #[test]
+    fn exemplaires_et_premier_degre() {
+        let mut j = Jeu::default();
+        j.tables.insert("61b_cdi_notices".into(), t("id\nn1\n"));
+        j.tables.insert("60_cdi_ouvrages".into(), t("id\no1\n"));
+        j.tables.insert(
+            "61c_cdi_exemplaires".into(),
+            t("notice_id;ouvrage_id\nn1;o1\nn2;o9\n"),
+        );
+        j.tables.insert("95c_pd_classes".into(), t("code\nCP\n"));
+        j.tables.insert("95d_pd_foyers".into(), t("id\nf1\n"));
+        j.tables.insert(
+            "95f_pd_eleves".into(),
+            t("classe;foyer_id\nCP;f1\nCE9;fX\n"),
+        );
+        let a = controler_modules(&j);
+        assert!(
+            a.iter().any(|l| l.contains("1 notice(s) et 1 ouvrage(s)")),
+            "{a:?}"
+        );
+        assert!(
+            a.iter().any(|l| l.contains("1 classe(s) et 1 foyer(s)")),
+            "{a:?}"
+        );
+    }
+}
