@@ -443,6 +443,7 @@ async fn droits_du_moteur_navigation_et_refus() {
             navigation::SANTE_ENFANT,
             navigation::VOYAGES,
             navigation::INTERNAT_FAMILLE,
+            navigation::CDI_FAMILLE,
             navigation::MESSAGES,
             navigation::REINSCRIPTION,
             navigation::MES_FACTURES,
