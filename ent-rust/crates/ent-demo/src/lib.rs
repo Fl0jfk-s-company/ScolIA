@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub mod charger;
+pub mod paie_referentiel;
 pub mod charger_modules;
 pub mod charger_vie;
 
