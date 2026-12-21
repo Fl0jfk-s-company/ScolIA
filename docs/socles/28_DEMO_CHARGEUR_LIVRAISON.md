@@ -71,3 +71,15 @@ Groupes de spécialités (08b, 13), grille horaire, emploi du temps publié (06)
 **Jeu** : par défaut `tests/donnees_parcours` (jeu réduit : tout le personnel, les classes, l'EDT et les groupes, mais 67 élèves seulement : les 15 personas et 2 par classe ; 269 comptes), produit par `scripts/extraire_jeu_ci.py <demo/donnees> <sortie>` (à relancer quand le jeu complet change ; contrôlé par `seed_demo --verifier`). `ENT_DEMO_DONNEES=<dossier>` rejoue la même suite sur le jeu complet (632 élèves, environ 4 min de chargement). Durée mesurée en local, build de développement, 4 cœurs : environ 95 s dont 65 s de chargement (hachage Argon2id des 269 comptes). Le test est un test `nextest` ordinaire : il tourne dans les tranches `tests-labo` de `ent-rust.yml`, sans job ni service de plus, et ne touche pas la base partagée des autres tests.
 
 **Limites connues** : aucun écran daté n'est exigé « plein » (EDT de la semaine, appels du jour) car les séances générées dépendent du jour d'exécution et des vacances ; `/eleves/liste` et `/personnels/annuaire` sont paginés à 50 ; la connexion web à double facteur (TOTP) n'est pas rejouée (c'est la connexion API par mot de passe) ; les écrans web (Leptos, rendu navigateur) ne sont pas couverts.
+
+## Palier 13 : modules récents (bourses, CDI) et contrôles hors ligne (2026-12-19)
+
+Le générateur (hors dépôt, dossier `demo/generateur` du projet) produit désormais, après les fichiers 01 à 74 (inchangés à graine égale), les fichiers des modules récents : examens (80 à 82), CPGE (75 à 75g), bourses (85 à 85d), conseils de classe (18b à 18e), CDI comptoir (61b à 61f), IA (90 à 90d), notes de frais (91 à 91c), régies (92 à 92c) et premier degré (95 à 95h). `verifier_demo.py` passe de 31 à 94 contrôles (3 jours de référence testés).
+
+Dans le chargeur (`crates/ent-demo/src/charger_modules.rs`) :
+
+- `controler_modules` (appelé par `controler`, donc par `seed_demo --verifier` et `--charger`) : clés étrangères vers les élèves, cohérence des dossiers de bourse (échelon, montant et mode si et seulement si accordée ; motif d'un refus), épreuves ↔ sessions, exemplaires ↔ notices et ouvrages, premier degré ↔ classes et foyers, régisseur ≠ suppléant. Un fichier absent est ignoré.
+- `charger_bourses` : rôle « Bourses (démo) », campagne de l'année, 43 dossiers avec leurs gestes (instruction, accord, refus, annulation) par les services du lot B0. Rejouable.
+- `charger_cdi` : rôle « CDI (démo) », une localisation par genre, 20 notices, 120 exemplaires (autant que d'ouvrages portant le titre). Prêts, cartes et réservations ne sont pas chargés ici (ils passent par le comptoir). Rejouable.
+
+**Non branché en base** (fichiers prêts, contrôlés hors ligne seulement) : examens, CPGE, conseils de classe, IA, notes de frais, régies et premier degré. Raisons : tables absentes de `ENT` (notes de frais, régies, premier degré, journal IA) ou services à brancher avec leurs droits propres (examens, CPGE, conseils). Le chargement en base de `charger_bourses` et `charger_cdi` n'a **pas** été exécuté contre une vraie base dans cette livraison (pas de PostgreSQL local) : à lancer sur un labo (`SCOLA_ENV=lab`) avant de s'y fier.
