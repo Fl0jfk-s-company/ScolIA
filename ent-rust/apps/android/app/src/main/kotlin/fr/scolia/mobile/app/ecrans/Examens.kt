@@ -20,6 +20,7 @@ import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.MODULE_EXAMENS
 import fr.scolia.mobile.core.certificationsEleve
 import fr.scolia.mobile.core.invitationsEleve
+import fr.scolia.mobile.core.mesPassagesOraux
 import fr.scolia.mobile.core.mesConvocationsExamens
 
 /**
@@ -46,6 +47,18 @@ fun EcranExamens(modele: AppModele) {
                     }
                     HorizontalDivider()
                 }
+            }
+
+            Titre("Oraux")
+            Chargeur("oraux-examens", modele::sessionPerdue, {
+                Lecture(Examens.ordonnerPassagesOraux(client.mesPassagesOraux()), false, System.currentTimeMillis())
+            }) { passages, _ ->
+                if (passages.isEmpty()) Text("Aucun passage d'oral prévu.", Modifier.testTag("examens-oraux-vide"))
+                passages.forEach { p ->
+                    Ligne("Passage d'oral", Examens.detailPassageOral(p), droite = Examens.libelleEtatPassageOral(p.etat), modifier = Modifier.testTag("oral-${p.candidatId}-${p.debut}"))
+                    HorizontalDivider()
+                }
+                if (passages.isNotEmpty()) Text(Examens.MENTION_ORAUX, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             Titre("Certifications")
