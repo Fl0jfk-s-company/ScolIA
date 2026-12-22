@@ -104,7 +104,7 @@ fn CarteEngagement(e: EngagementFamilleDto, ecriture: Ecriture) -> impl IntoView
                 <div class="voy-opposition">
                     {move || if opposition.get() {
                         view! {
-                            <p class="voy-note">"Si l'autre responsable a déjà accepté, votre opposition bloque l'inscription de votre enfant jusqu'à la décision de la direction. L'autre responsable n'est pas prévenu de votre position."</p>
+                            <p class="voy-note">"Votre opposition bloque l'inscription de votre enfant jusqu'à la décision de la direction. L'autre responsable n'est pas prévenu de votre position."</p>
                             <div class="voy-actions">
                                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
                                     libelle_accessible=format!("Confirmer mon opposition pour {}", e.enfant_prenom)
@@ -123,7 +123,7 @@ fn CarteEngagement(e: EngagementFamilleDto, ecriture: Ecriture) -> impl IntoView
                         view! {
                             <Bouton variante=Variante::Discret
                                 libelle_accessible=format!("Je ne suis pas d'accord avec l'autre responsable pour {}", e.enfant_prenom)
-                                on_click=Callback::new(move |_| opposition.set(true))>"Je ne suis pas d'accord avec l'autre responsable"</Bouton>
+                                on_click=Callback::new(move |_| opposition.set(true))>"Je m'oppose à cette sortie"</Bouton>
                         }.into_any()
                     }}
                 </div>

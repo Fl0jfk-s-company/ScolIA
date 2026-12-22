@@ -121,7 +121,7 @@ pub fn PanneauGuichet(id: Uuid) -> impl IntoView {
                         view! {
                             <p class="texte-attenue">{resume_matrice(&m)}</p>
                             {if restants.is_empty() {
-                                view! { <EtatVide titre="Rien à recueillir" message="Toutes les autorisations de participation sont enregistrées."/> }.into_any()
+                                view! { <EtatVide titre="Rien à recueillir" message="Aucun coupon papier à saisir pour cette sortie."/> }.into_any()
                             } else {
                                 view! { <FormulaireCoupon id=id restants=restants ecriture=ecriture/> }.into_any()
                             }}

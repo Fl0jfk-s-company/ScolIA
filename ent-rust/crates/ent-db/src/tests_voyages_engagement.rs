@@ -123,7 +123,7 @@ async fn ve_b_desaccords_en_attente_direction_seule_et_signataires_qualifies() {
 }
 
 #[tokio::test]
-async fn ve_a2_un_titulaire_s_oppose_depuis_son_espace_seulement_apres_l_accord_de_l_autre() {
+async fn ve_a2_un_titulaire_s_oppose_depuis_son_espace() {
     let Some(c) = cadre().await else { return };
     let s = c.facultative("Voyage Prague").await;
     let prof = c.prof_a();
@@ -132,8 +132,6 @@ async fn ve_a2_un_titulaire_s_oppose_depuis_son_espace_seulement_apres_l_accord_
     let p0 = c.participant(s.id, c.eleves[0]).await;
     let (pere_user, _) = c.titulaire_de(c.eleves[0]).await;
     let pere = c.a(pere_user, Role::Parent);
-    // Personne n'a signé : s'opposer n'a pas de sens (refuser directement).
-    assert!(est_refus(&c.ent.voyage_engagement_opposer(&pere, s.id, p0).await.unwrap_err()));
     // La mère accepte ; le père s'oppose.
     c.ent.voyage_engagement_signer(&parent_a(&c), s.id, p0, "accepte").await.unwrap();
     // Le personnel n'a pas d'engagement ; un autre enfant n'est pas atteignable.
@@ -163,6 +161,23 @@ async fn ve_a2_un_titulaire_s_oppose_depuis_son_espace_seulement_apres_l_accord_
     assert_eq!(taches_ouvertes().await, 0);
     c.ent.voyage_engagement_opposer(&pere, s.id, p0).await.unwrap();
     assert_eq!(c.etat_participant(s.id, c.eleves[0]).await, "bloque");
+    // Ni le journal (porteur, direction) ni la base ne gardent le nom ou le compte du père hors du fait d'exigence.
+    for lecteur in [c.prof_a(), c.dir_a()] {
+        let journal = c.ent.voyage_journal(&lecteur, s.id).await.unwrap();
+        let ligne = journal.iter().find(|j| j.action == "desaccord_declare").unwrap();
+        assert!(ligne.acteur_nom.is_none(), "{:?}", ligne.acteur_nom);
+    }
+    let traces: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM ent_sortie_journal WHERE sortie_id = $1 AND action = 'desaccord_declare' AND acteur_user_id = $2)
+              + (SELECT count(*) FROM ent_sortie_participant_fait WHERE participant_id = $3 AND acteur_user_id = $2)",
+    )
+    .bind(s.id)
+    .bind(pere_user)
+    .bind(p0)
+    .fetch_one(c.ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(traces, 0);
     // La direction est prévenue (une fois) et a une tâche « À faire » ; le texte ne dit ni l'élève ni le responsable.
     assert_eq!(notifs_dir("voyages.desaccord_a_decider").await, 1);
     assert_eq!(taches_ouvertes().await, 1);
@@ -172,8 +187,20 @@ async fn ve_a2_un_titulaire_s_oppose_depuis_son_espace_seulement_apres_l_accord_
         .await
         .unwrap();
     assert!(!corps.to_lowercase().contains("léa") && !corps.contains("Voyage Londres"));
-    // Pas de doublon ; la direction le voit et le tranche ; la mère n'est pas notifiée de la position du père.
-    assert!(est_refus(&c.ent.voyage_engagement_opposer(&pere, s.id, p0).await.unwrap_err()));
+    // Recommencer ne change rien et reçoit la même réponse ; la mère n'est pas notifiée de la position du père.
+    c.ent.voyage_engagement_opposer(&pere, s.id, p0).await.unwrap();
+    let declarations: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_sortie_exigence x JOIN ent_sortie_exigence_fait f ON f.exigence_id = x.id
+          WHERE x.participant_id = $1 AND f.type = 'declaration_desaccord'",
+    )
+    .bind(p0)
+    .fetch_one(c.ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(declarations, 1);
+    // La famille ne lit ni « prêt » ni « bloqué ».
+    let vus = c.ent.voyages_famille(&pere).await.unwrap();
+    assert!(vus.iter().all(|v| v.etat_participant == "inscrit"), "{vus:?}");
     let l = c.ent.voyage_desaccords_en_attente(&c.dir_a(), s.id).await.unwrap();
     assert_eq!(l.len(), 1);
     let apres: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1").bind(c.parent).fetch_one(c.ent.pool()).await.unwrap();
@@ -182,6 +209,9 @@ async fn ve_a2_un_titulaire_s_oppose_depuis_son_espace_seulement_apres_l_accord_
     c.ent.voyage_desaccord_decider(&c.dir_a(), s.id, p0, "Décision motivée").await.unwrap();
     assert_eq!(c.etat_participant(s.id, c.eleves[0]).await, "pret");
     assert_eq!(taches_ouvertes().await, 0, "la tâche se ferme à la décision");
+    // Une opposition tranchée ne se rejoue pas.
+    assert!(est_refus(&c.ent.voyage_engagement_opposer(&pere, s.id, p0).await.unwrap_err()));
+    assert_eq!(c.etat_participant(s.id, c.eleves[0]).await, "pret");
 }
 
 #[tokio::test]

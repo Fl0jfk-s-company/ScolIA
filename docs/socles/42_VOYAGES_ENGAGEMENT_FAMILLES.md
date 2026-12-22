@@ -30,9 +30,15 @@ personnel ni page publique**. Tout se passe dans l'espace famille (décision de 
   l'instant (facultatif côté serveur).
 - Aucune règle nouvelle : écriture par `voyage_desaccord_decider` et `voyage_autorisation_guichet` (V1).
 - **Opposition d'un responsable depuis son espace famille** (`POST /voyages/{id}/engagement/{participant}/opposition`) :
-  possible quand l'autre titulaire a déjà accepté et que lui n'a pas répondu ; confirmation en deux temps à
-  l'écran ; l'élève est bloqué jusqu'à la décision de la direction ; aucun titulaire n'est informé de la
-  position de l'autre ; pas de doublon. Le fait posé est le même que la déclaration par la gestion.
+  possible tant que l'on n'a pas soi-même signé, que l'autre titulaire ait accepté, refusé ou rien répondu (même
+  réponse dans tous les cas, pour ne rien révéler de sa position) ; confirmation en deux temps à l'écran ; l'élève
+  est bloqué jusqu'à la décision de la direction ; aucun titulaire n'est informé de la position de l'autre. La
+  répéter ne change rien ; une opposition déjà tranchée ne se rejoue pas. Le journal de la sortie et l'historique
+  du participant ne nomment pas le titulaire qui s'oppose. La liste des sorties de la famille ne dit ni « prêt »
+  ni « bloqué » (cela dirait ce que l'autre a fait).
+- **Signatures contradictoires** : la dernière du signataire est celle datée le plus récemment (date de signature,
+  puis date de saisie) : un vieux coupon saisi en retard n'efface pas un refus plus récent. Le guichet propose
+  aussi les élèves dont l'autorisation est déjà remplie, pour saisir le refus papier du second responsable.
 - **Scan du coupon** depuis le web (PDF ou image, 10 Mo) : contrôlé par le serveur (politique de dépôt commune).
 - **Non fait** : l'issue « en suspens » n'est pas un état distinct, c'est l'absence de décision.
 

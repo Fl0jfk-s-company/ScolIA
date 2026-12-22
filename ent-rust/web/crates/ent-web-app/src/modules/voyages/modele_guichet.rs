@@ -39,7 +39,8 @@ pub fn libelle_signataire(s: &SignataireDto) -> String {
     }
 }
 
-/// Élèves dont l'autorisation de participation reste à recueillir (ni remplie, ni dérogée, ni levée).
+/// Élèves pour qui un coupon peut encore compter : ni dérogée, ni levée. « Remplie » reste proposée, car le refus
+/// papier du second responsable doit pouvoir être saisi après l'accord du premier.
 pub fn a_recueillir<'a>(
     m: &MatriceExigencesDto,
     signataires: &'a [SignatairesParticipantDto],
@@ -51,7 +52,7 @@ pub fn a_recueillir<'a>(
                 .iter()
                 .find(|l| l.participant_id == s.participant_id)
                 .and_then(|l| l.cellules.iter().find(|c| c.code == AUTORISATION))
-                .is_some_and(|c| !matches!(c.etat.as_str(), "remplie" | "derogee" | "levee"))
+                .is_some_and(|c| !matches!(c.etat.as_str(), "derogee" | "levee"))
         })
         .collect()
 }
@@ -188,7 +189,7 @@ mod tests {
             .iter()
             .map(|x| x.participant_id)
             .collect();
-        assert_eq!(ids, vec![id(1), id(3)]);
+        assert_eq!(ids, vec![id(1), id(2), id(3)]);
     }
 
     #[test]

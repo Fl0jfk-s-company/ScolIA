@@ -43,10 +43,12 @@ use crate::voyages_exigences::{
 };
 use crate::voyages_prestataires::ligne_propre;
 use crate::voyages_repo::{
-    charger_avec_acces, interdit, journaliser, publier, refus, texte, tx, Acces, Fait, SortieLigne,
+    charger_avec_acces, interdit, journaliser, journaliser_par, publier, refus, texte, tx, Acces, Fait, SortieLigne,
 };
 
 const ETATS_CAMPAGNE: [&str; 3] = ["ouverte", "prete", "en_cours"];
+/// Message **unique** de tout refus d'opposition : il ne dit jamais si l'autre titulaire a signé.
+pub const MESSAGE_OPPOSITION_IMPOSSIBLE: &str = "Votre opposition ne peut pas être enregistrée pour cette sortie.";
 const GUICHET_MASSE_MAX: usize = 200;
 
 // ───────────────────────── Types ─────────────────────────
@@ -163,6 +165,7 @@ async fn poser_desaccord(
     id: Uuid,
     participant: Uuid,
     titulaire_personne_id: Uuid,
+    par_le_titulaire: bool,
 ) -> Result<(), EntDbError> {
         sqlx::query(
             "INSERT INTO ent_sortie_exigence (id, etablissement_id, sortie_id, participant_id, code, bloquante)
@@ -189,9 +192,11 @@ async fn poser_desaccord(
         .execute(&mut *t)
         .await
         .map_err(db)?;
-        recalculer(t, a.etablissement_id, Some(a.user_id), s, participant).await?;
-        // Le journal de la sortie ne dit PAS qui est en désaccord, ni de qui il vient.
-        journaliser(t, a, id, Fait::simple("desaccord_declare")).await?;
+        // Quand l'acte vient d'un titulaire, son identité ne sort pas du fait d'exigence (lu par la direction) :
+        // ni l'historique du participant ni le journal de la sortie, lus par l'organisateur, ne la portent.
+        let acteur = (!par_le_titulaire).then_some(a.user_id);
+        recalculer(t, a.etablissement_id, acteur, s, participant).await?;
+        journaliser_par(t, a.etablissement_id, acteur, id, Fait::simple("desaccord_declare")).await?;
     // La direction est prévenue (ENT, e-mail, push) et la tâche « À faire » s'ouvre, dans la même transaction.
     ent.voyage_desaccord_apres_fait(t, a, participant, true).await?;
     Ok(())
@@ -350,7 +355,7 @@ async fn recalculer(
                 "SELECT DISTINCT ON (signataire_personne_id) signataire_personne_id, decision
                    FROM ent_sortie_exigence_fait
                   WHERE etablissement_id = $1 AND exigence_id = $2 AND type IN ('formulaire', 'guichet', 'attestation_reprise')
-                  ORDER BY signataire_personne_id, cree_le DESC, id DESC",
+                  ORDER BY signataire_personne_id, signee_le DESC NULLS LAST, cree_le DESC, id DESC",
             )
             .bind(etab)
             .bind(x.id)
@@ -377,7 +382,7 @@ async fn recalculer(
         // Dernière acceptation encore valable : source, signataire et date (affichage de la gestion).
         let derniere: Option<(String, Uuid, NaiveDate)> = sqlx::query_as(
             "SELECT type, signataire_personne_id, signee_le FROM ent_sortie_exigence_fait
-              WHERE etablissement_id = $1 AND exigence_id = $2 AND decision = 'accepte' ORDER BY cree_le DESC, id DESC LIMIT 1",
+              WHERE etablissement_id = $1 AND exigence_id = $2 AND decision = 'accepte' ORDER BY signee_le DESC NULLS LAST, cree_le DESC, id DESC LIMIT 1",
         )
         .bind(etab)
         .bind(x.id)
@@ -800,14 +805,14 @@ impl PgEnt {
         if !signataires_qualifies(&mut t, a.etablissement_id, eleve, majeur).await?.contains(&titulaire_personne_id) {
             return Err(refus(RefusMetier::Invalide, "Le désaccord doit venir d'un titulaire de l'autorité parentale."));
         }
-        poser_desaccord(self, &mut t, a, &s, id, participant, titulaire_personne_id).await?;
+        poser_desaccord(self, &mut t, a, &s, id, participant, titulaire_personne_id, false).await?;
         t.commit().await.map_err(db)?;
         Ok(())
     }
 
-    /// Un titulaire **s'oppose** depuis son espace famille : possible seulement quand l'autre titulaire a signé
-    /// « oui » (l'autorisation est remplie) et que lui n'a pas répondu. Le participant est bloqué jusqu'à la
-    /// décision de la direction ; **aucun titulaire n'est informé** de la position de l'autre.
+    /// Un titulaire **s'oppose** depuis son espace famille, tant qu'il n'a pas lui-même signé : que l'autre titulaire
+    /// ait accepté, refusé ou rien répondu, la réponse est la même. Le participant est bloqué jusqu'à la décision de la
+    /// direction ; **aucun titulaire n'est informé** de la position de l'autre.
     pub async fn voyage_engagement_opposer(&self, a: &Acteur<'_>, id: Uuid, participant: Uuid) -> Result<(), EntDbError> {
         let mut t = tx(self, a).await?;
         let personne = crate::voyages_repo::personne_de(&mut t, a).await?.ok_or_else(introuvable)?;
@@ -831,29 +836,31 @@ impl PgEnt {
         if !signataires_qualifies(&mut t, a.etablissement_id, eleve, majeur).await?.contains(&personne) {
             return Err(refus(RefusMetier::Invalide, "Seul un titulaire de l'autorité parentale peut s'opposer."));
         }
-        let (autorisation, _) = exigence_de(&mut t, a.etablissement_id, id, participant, AUTORISATION).await?;
-        let etat: String = sqlx::query_scalar("SELECT etat FROM ent_sortie_exigence WHERE etablissement_id = $1 AND id = $2")
-            .bind(a.etablissement_id)
-            .bind(autorisation)
-            .fetch_one(&mut *t)
-            .await
-            .map_err(db)?;
-        if etat != "remplie" {
-            return Err(refus(RefusMetier::Conflit, "Vous pouvez vous opposer quand l'autre responsable a déjà accepté ; sinon, refusez directement."));
-        }
-        let deja: Option<String> = sqlx::query_scalar(
-            "SELECT etat FROM ent_sortie_exigence WHERE etablissement_id = $1 AND participant_id = $2 AND code = $3",
+        // Il n'y a d'opposition que là où une autorisation est demandée.
+        exigence_de(&mut t, a.etablissement_id, id, participant, AUTORISATION).await?;
+        // Mon opposition précédente : en attente, rien à refaire ; déjà tranchée, elle ne se rejoue pas. La réponse ne
+        // dépend jamais de ce que l'autre titulaire a fait.
+        let (declaree, tranchee): (Option<DateTime<Utc>>, Option<DateTime<Utc>>) = sqlx::query_as(
+            "SELECT max(f.cree_le) FILTER (WHERE f.type = 'declaration_desaccord' AND f.signataire_personne_id = $4),
+                    max(f.cree_le) FILTER (WHERE f.type = 'decision_desaccord')
+               FROM ent_sortie_exigence x
+               JOIN ent_sortie_exigence_fait f ON f.etablissement_id = x.etablissement_id AND f.exigence_id = x.id
+              WHERE x.etablissement_id = $1 AND x.participant_id = $2 AND x.code = $3",
         )
         .bind(a.etablissement_id)
         .bind(participant)
         .bind(DESACCORD)
-        .fetch_optional(&mut *t)
+        .bind(personne)
+        .fetch_one(&mut *t)
         .await
         .map_err(db)?;
-        if deja.as_deref() == Some("attendue") {
-            return Err(refus(RefusMetier::Conflit, "Votre désaccord est déjà porté à la connaissance de la direction."));
+        if let Some(mienne) = declaree {
+            if tranchee.is_some_and(|d| d >= mienne) {
+                return Err(refus(RefusMetier::Conflit, MESSAGE_OPPOSITION_IMPOSSIBLE));
+            }
+            return Ok(());
         }
-        poser_desaccord(self, &mut t, a, &s, id, participant, personne).await?;
+        poser_desaccord(self, &mut t, a, &s, id, participant, personne, true).await?;
         t.commit().await.map_err(db)?;
         Ok(())
     }

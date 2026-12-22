@@ -122,7 +122,7 @@ async fn signer(
     Ok(Json(Etat { etat }))
 }
 
-/// Un titulaire s'oppose depuis son espace (l'autre a déjà accepté) : la direction tranche. Aucun titulaire
+/// Un titulaire s'oppose depuis son espace, tant qu'il n'a pas signé : la direction tranche. Aucun titulaire
 /// n'est informé de la position de l'autre.
 async fn opposer(State(s): State<AppState>, session: EntSession, Path((id, participant)): Path<(Uuid, Uuid)>) -> Res<StatusCode> {
     s.ent.voyage_engagement_opposer(&acteur(&session), id, participant).await.map_err(map_db)?;
