@@ -249,6 +249,9 @@ impl PgEnt {
         }
         sqlx::query("UPDATE ent_per_activite SET etat = $3 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(id).bind(etat).execute(&mut *tx).await.map_err(ecriture)?;
+        if etat == "annulee" {
+            solder_activite_annulee_tx(&mut tx, etab, &a).await?;
+        }
         journal_tx(&mut tx, etab, None, "activite_etat", "État d'activité changé", json!({ "activite_id": id, "etat": etat }), actor).await?;
         let a = activite_tx(&mut tx, etab, id, false).await?;
         let dto = dto_activite_tx(&mut tx, etab, a).await?;
@@ -373,7 +376,7 @@ impl PgEnt {
     }
 
     pub async fn inscriptions_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, activite_id: Uuid) -> Result<Vec<InscriptionDto>, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::PeriscolaireLire).await?;
+        self.exiger_lecture_activite(etab, actor, role, activite_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         activite_tx(&mut tx, etab, activite_id, false).await?;
         let l: Vec<LigneInscription> = sqlx::query_as(&format!(
@@ -432,10 +435,29 @@ impl PgEnt {
     }
 
     pub async fn seances_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, activite_id: Uuid) -> Result<Vec<SeanceDto>, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::PeriscolaireLire).await?;
+        self.exiger_lecture_activite(etab, actor, role, activite_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         activite_tx(&mut tx, etab, activite_id, false).await?;
         seances_tx(&mut tx, etab, activite_id).await
+    }
+
+    /// Lire les inscrits et les séances : droit de lecture, ou responsable / suppléant de l'activité (R-PS11).
+    async fn exiger_lecture_activite(&self, etab: Uuid, actor: Uuid, role: &str, activite_id: Uuid) -> Result<(), EntDbError> {
+        {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let jour = aujourdhui_tx(&mut tx, etab).await?;
+            if let Some(agent) = agent_du_compte_tx(&mut tx, etab, actor, jour).await?.map(|x| x.agent_id) {
+                let sien: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM ent_per_activite WHERE etablissement_id = $1 AND id = $2 AND responsable_agent_id = $3)
+                         OR EXISTS (SELECT 1 FROM ent_per_seance WHERE etablissement_id = $1 AND activite_id = $2 AND suppleant_agent_id = $3 AND jour >= $4)",
+                )
+                .bind(etab).bind(activite_id).bind(agent).bind(jour).fetch_one(&mut *tx).await.map_err(db)?;
+                if sien {
+                    return Ok(());
+                }
+            }
+        }
+        self.exiger_personnels(etab, actor, role, Action::PeriscolaireLire).await
     }
 
     /// Le responsable désigné de l'activité, ou un droit de gestion.
@@ -674,7 +696,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, Uuid, Uuid, Uuid)> = sqlx::query_as(
             "SELECT eleve_id, id, arret_montee_id, arret_descente_id FROM ent_transport_abonnement
-              WHERE etablissement_id = $1 AND ligne_id = $2 AND clos_le IS NULL AND du <= $3 AND (au IS NULL OR au >= $3)
+              WHERE etablissement_id = $1 AND ligne_id = $2 AND du <= $3 AND (au IS NULL OR au >= $3)
                 AND $4 = ANY(jours) AND ($5::uuid IS NULL OR arret_montee_id = $5) ORDER BY id",
         )
         .bind(etab).bind(ligne_id).bind(jour).bind(wd).bind(arret_id).fetch_all(&mut *tx).await.map_err(db)?;
@@ -685,6 +707,26 @@ impl PgEnt {
             })
             .collect())
     }
+}
+
+/// Annulation d'une activité : les familles des inscrits sont prévenues, les lignes non facturées sont annulées,
+/// les séances à venir annulées et les inscriptions en cours closes (`fin_activite`). Les lignes déjà facturées
+/// restent (un avoir se fait côté finances).
+async fn solder_activite_annulee_tx(conn: &mut PgConnection, etab: Uuid, a: &LigneActivite) -> Result<(), EntDbError> {
+    let inscrits: Vec<(Uuid,)> = sqlx::query_as("SELECT eleve_id FROM ent_per_inscription WHERE etablissement_id = $1 AND activite_id = $2 AND etat <> 'retire'")
+        .bind(etab).bind(a.id).fetch_all(&mut *conn).await.map_err(db)?;
+    crate::periscolaire_suites::prevenir_familles_tx(
+        &mut *conn, etab, &inscrits.iter().map(|x| x.0).collect::<Vec<_>>(), a.id, "periscolaire.activite_annulee", "Activité annulée",
+        &format!("L'activité « {} » est annulée.", a.libelle),
+    ).await?;
+    sqlx::query("UPDATE ent_per_a_facturer SET annule_le = now() WHERE etablissement_id = $1 AND activite_id = $2 AND consomme_le IS NULL AND annule_le IS NULL")
+        .bind(etab).bind(a.id).execute(&mut *conn).await.map_err(ecriture)?;
+    let jour = aujourdhui_tx(&mut *conn, etab).await?;
+    sqlx::query("UPDATE ent_per_seance SET etat = 'annulee', annulation_motif = 'autre' WHERE etablissement_id = $1 AND activite_id = $2 AND etat = 'prevue' AND jour >= $3")
+        .bind(etab).bind(a.id).bind(jour).execute(&mut *conn).await.map_err(ecriture)?;
+    sqlx::query("UPDATE ent_per_inscription SET etat = 'retire', rang_attente = NULL, retire_motif = 'fin_activite', retire_le = now() WHERE etablissement_id = $1 AND activite_id = $2 AND etat <> 'retire'")
+        .bind(etab).bind(a.id).execute(&mut *conn).await.map_err(ecriture)?;
+    Ok(())
 }
 
 /// « Prénom Nom » des élèves d'une liste (le cloisonnement est celui de la transaction).
@@ -733,8 +775,9 @@ async fn ligne_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Ligne
         "SELECT id, ordre, libelle, heure_matin, heure_soir FROM ent_transport_arret WHERE etablissement_id = $1 AND ligne_id = $2 ORDER BY ordre",
     )
     .bind(etab).bind(id).fetch_all(&mut *conn).await.map_err(db)?;
-    let (abonnes,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_transport_abonnement WHERE etablissement_id = $1 AND ligne_id = $2 AND clos_le IS NULL")
-        .bind(etab).bind(id).fetch_one(conn).await.map_err(db)?;
+    let aujourdhui = aujourdhui_tx(&mut *conn, etab).await?;
+    let (abonnes,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_transport_abonnement WHERE etablissement_id = $1 AND ligne_id = $2 AND (au IS NULL OR au >= $3)")
+        .bind(etab).bind(id).bind(aujourdhui).fetch_one(conn).await.map_err(db)?;
     Ok(LigneDto {
         id, code, libelle, organisateur, ferme_le, abonnes,
         arrets: arrets.into_iter().map(|(id, ordre, libelle, heure_matin, heure_soir)| ArretDto { id, ordre, libelle, heure_matin, heure_soir }).collect(),

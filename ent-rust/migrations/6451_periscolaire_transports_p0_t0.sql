@@ -173,7 +173,7 @@ CREATE EXTENSION IF NOT EXISTS btree_gist;
 DO $$ BEGIN
     ALTER TABLE public.ent_transport_abonnement ADD CONSTRAINT ent_transport_abonnement_sans_chevauchement
         EXCLUDE USING gist (etablissement_id WITH =, ligne_id WITH =, eleve_id WITH =,
-                            daterange(du, au, '[]') WITH &&) WHERE (clos_le IS NULL);
+                            daterange(du, au, '[]') WITH &&);
 EXCEPTION WHEN duplicate_object OR duplicate_table THEN NULL; END $$;
 
 -- Gardes : les faits ne se suppriment pas ; contenu figé là où l'historique l'exige.

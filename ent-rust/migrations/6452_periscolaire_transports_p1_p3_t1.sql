@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS public.ent_transport_avis (
     cree_par UUID NOT NULL,
     cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_transport_avis_uq UNIQUE (etablissement_id, id),
-    CONSTRAINT ent_transport_avis_jour_uq UNIQUE (etablissement_id, ligne_id, jour, nature),
+    CONSTRAINT ent_transport_avis_jour_uq UNIQUE NULLS NOT DISTINCT (etablissement_id, ligne_id, jour, nature, arret_id, retard_minutes),
     CONSTRAINT ent_transport_avis_retard_chk CHECK ((nature = 'retard') = (retard_minutes IS NOT NULL)),
     CONSTRAINT ent_transport_avis_ligne_fk FOREIGN KEY (etablissement_id, ligne_id)
         REFERENCES public.ent_transport_ligne (etablissement_id, id),

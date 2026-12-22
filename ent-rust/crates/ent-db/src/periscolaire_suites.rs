@@ -226,21 +226,18 @@ impl PgEnt {
             sqlx::query_as(
                 "SELECT f.id, f.eleve_id, f.montant_centimes, a.libelle, a.du, a.au
                    FROM ent_per_a_facturer f JOIN ent_per_activite a ON a.etablissement_id = f.etablissement_id AND a.id = f.activite_id
-                  WHERE f.etablissement_id = $1 AND f.consomme_le IS NULL AND f.annule_le IS NULL ORDER BY f.cree_le, f.id",
+                  WHERE f.etablissement_id = $1 AND f.consomme_le IS NULL AND f.annule_le IS NULL AND a.etat <> 'annulee' ORDER BY f.cree_le, f.id",
             )
             .bind(etab).fetch_all(&mut *tx).await.map_err(db)?
         };
         let (mut facturees, mut deja, mut refusees) = (0, 0, Vec::new());
         for (id, eleve, montant, libelle, du, au) in lignes {
-            // On réserve la ligne d'abord : un retrait concurrent n'annule plus une ligne en cours de facturation.
-            let reservee = {
-                let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-                let r = sqlx::query("UPDATE ent_per_a_facturer SET consomme_le = now() WHERE etablissement_id = $1 AND id = $2 AND consomme_le IS NULL AND annule_le IS NULL")
-                    .bind(etab).bind(id).execute(&mut *tx).await.map_err(ecriture)?;
-                tx.commit().await.map_err(db)?;
-                r.rows_affected() == 1
-            };
-            if !reservee {
+            // La ligne reste verrouillée pendant la facturation (idempotente par `per:<id>`) et n'est consommée
+            // qu'après : un arrêt au milieu la laisse en attente, un retrait concurrent attend le verrou.
+            let mut verrou = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let libre: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_per_a_facturer WHERE etablissement_id = $1 AND id = $2 AND consomme_le IS NULL AND annule_le IS NULL FOR UPDATE SKIP LOCKED")
+                .bind(etab).bind(id).fetch_optional(&mut *verrou).await.map_err(db)?;
+            if libre.is_none() {
                 continue;
             }
             let corps = ent_types::finances::ConsommationBody {
@@ -255,14 +252,13 @@ impl PgEnt {
             };
             match self.facturer_consommation_for_actor(etab, actor, role, &corps).await {
                 Ok(r) => {
+                    sqlx::query("UPDATE ent_per_a_facturer SET consomme_le = now() WHERE etablissement_id = $1 AND id = $2")
+                        .bind(etab).bind(id).execute(&mut *verrou).await.map_err(ecriture)?;
+                    verrou.commit().await.map_err(db)?;
                     if r.lignes_creees > 0 { facturees += 1 } else { deja += 1 }
                 }
                 Err(e) => {
-                    // La ligne repart en attente (aucune facturation n'a eu lieu).
-                    let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-                    sqlx::query("UPDATE ent_per_a_facturer SET consomme_le = NULL WHERE etablissement_id = $1 AND id = $2")
-                        .bind(etab).bind(id).execute(&mut *tx).await.map_err(ecriture)?;
-                    tx.commit().await.map_err(db)?;
+                    verrou.rollback().await.map_err(db)?;
                     let code = match e {
                         EntDbError::ConflitDossier(_) => "payeur_manquant",
                         EntDbError::Domain(domain_eleve::DomainError::NotFound) => "eleve_inconnu",
@@ -285,16 +281,21 @@ impl PgEnt {
         let noms = libelles_eleves_tx(&mut tx, etab, &[eleve]).await?;
         let libelle = noms.get(&eleve).cloned().ok_or_else(introuvable)?;
         let l: Vec<(String, String, i64, i64, i64, i64)> = sqlx::query_as(
+            // Les présences (inscription retirée comprise) et, quand l'appel est fait dans l'assiduité, ses lignes.
             "SELECT a.libelle, a.nature,
-                    count(DISTINCT s.id) FILTER (WHERE s.etat = 'tenue'),
-                    count(p.id) FILTER (WHERE p.statut = 'present'),
-                    count(p.id) FILTER (WHERE p.statut = 'absent'),
-                    count(p.id) FILTER (WHERE p.statut = 'excuse')
-               FROM ent_per_inscription i
-               JOIN ent_per_activite a ON a.etablissement_id = i.etablissement_id AND a.id = i.activite_id
-               JOIN ent_per_seance s ON s.etablissement_id = a.etablissement_id AND s.activite_id = a.id AND s.jour BETWEEN $3 AND $4
-          LEFT JOIN ent_per_presence p ON p.etablissement_id = s.etablissement_id AND p.seance_id = s.id AND p.eleve_id = i.eleve_id
-              WHERE i.etablissement_id = $1 AND i.eleve_id = $2 AND i.etat <> 'retire'
+                    count(*) FILTER (WHERE s.etat = 'tenue' OR ap.etat = 'valide'),
+                    count(*) FILTER (WHERE p.statut = 'present' OR (ap.etat = 'valide' AND l.etat IN ('present', 'retard'))),
+                    count(*) FILTER (WHERE p.statut = 'absent' OR (ap.etat = 'valide' AND l.etat = 'absent')),
+                    count(*) FILTER (WHERE p.statut = 'excuse')
+               FROM ent_per_seance s
+               JOIN ent_per_activite a ON a.etablissement_id = s.etablissement_id AND a.id = s.activite_id
+          LEFT JOIN ent_per_presence p ON p.etablissement_id = s.etablissement_id AND p.seance_id = s.id AND p.eleve_id = $2
+          LEFT JOIN ent_appel ap ON ap.etablissement_id = s.etablissement_id AND ap.id = s.appel_id
+          LEFT JOIN ent_appel_ligne l ON l.etablissement_id = ap.etablissement_id AND l.appel_id = ap.id AND l.eleve_id = $2
+              WHERE s.etablissement_id = $1 AND s.jour BETWEEN $3 AND $4
+                AND (p.id IS NOT NULL OR l.id IS NOT NULL OR EXISTS (
+                      SELECT 1 FROM ent_per_inscription i WHERE i.etablissement_id = s.etablissement_id
+                         AND i.activite_id = s.activite_id AND i.eleve_id = $2 AND i.etat = 'inscrit'))
            GROUP BY a.id, a.libelle, a.nature ORDER BY a.libelle",
         )
         .bind(etab).bind(eleve).bind(du).bind(au).fetch_all(&mut *tx).await.map_err(db)?;
@@ -309,7 +310,7 @@ impl PgEnt {
     // ---- T1 : avis de transport ------------------------------------------------------------------------------------
 
     /// Prévient les familles des abonnés de la ligne (ligne annulée, retard, grève, intempéries, déviation) : une
-    /// notification par compte, un avis par (ligne, jour, nature) — un second envoi identique est refusé (409).
+    /// notification par compte, un avis par (ligne, jour, nature, arrêt, minutes) — seul un envoi identique est refusé (409).
     pub async fn avis_transport_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, ligne_id: Uuid, b: &AvisTransportBody) -> Result<AvisTransportDto, EntDbError> {
         self.exiger_personnels(etab, actor, role, Action::TransportGerer).await?;
         const NATURES: [&str; 5] = ["annulee", "retard", "greve", "intemperies", "deviation"];
@@ -337,7 +338,7 @@ impl PgEnt {
         let wd = chrono::Datelike::weekday(&jour).number_from_monday() as i16;
         let eleves: Vec<(Uuid,)> = sqlx::query_as(
             "SELECT DISTINCT eleve_id FROM ent_transport_abonnement
-              WHERE etablissement_id = $1 AND ligne_id = $2 AND clos_le IS NULL AND du <= $3 AND (au IS NULL OR au >= $3)
+              WHERE etablissement_id = $1 AND ligne_id = $2 AND du <= $3 AND (au IS NULL OR au >= $3)
                 AND $4 = ANY(jours) AND ($5::uuid IS NULL OR arret_montee_id = $5)",
         )
         .bind(etab).bind(ligne_id).bind(jour).bind(wd).bind(b.arret_id).fetch_all(&mut *tx).await.map_err(db)?;
@@ -360,7 +361,7 @@ impl PgEnt {
         .bind(id).bind(etab).bind(ligne_id).bind(b.arret_id).bind(jour).bind(&b.nature).bind(b.retard_minutes).bind(n as i32).bind(actor)
         .execute(&mut *tx).await
         .map_err(|e| {
-            if matches!(&e, sqlx::Error::Database(d) if d.is_unique_violation()) { conflit("Un avis de cette nature a déjà été envoyé pour ce jour.") } else { ecriture(e) }
+            if matches!(&e, sqlx::Error::Database(d) if d.is_unique_violation()) { conflit("Ce même avis a déjà été envoyé pour ce jour.") } else { ecriture(e) }
         })?;
         tx.commit().await.map_err(db)?;
         Ok(AvisTransportDto { id, ligne_id, jour, nature: b.nature.clone(), retard_minutes: b.retard_minutes, familles_prevenues: n as i32 })
@@ -378,8 +379,7 @@ impl PgEnt {
         let l: Vec<(Uuid, Uuid, String, String, Option<i16>, i64)> = sqlx::query_as(
             "SELECT v.id, v.ligne_id, l.libelle, v.nature, v.retard_minutes,
                     (SELECT count(DISTINCT a.eleve_id) FROM ent_transport_abonnement a
-                      WHERE a.etablissement_id = v.etablissement_id AND a.ligne_id = v.ligne_id AND a.clos_le IS NULL
-                        AND a.du <= v.jour AND (a.au IS NULL OR a.au >= v.jour) AND $3 = ANY(a.jours)
+                      WHERE a.etablissement_id = v.etablissement_id AND a.ligne_id = v.ligne_id AND a.du <= v.jour AND (a.au IS NULL OR a.au >= v.jour) AND $3 = ANY(a.jours)
                         AND (v.arret_id IS NULL OR a.arret_montee_id = v.arret_id))
                FROM ent_transport_avis v JOIN ent_transport_ligne l ON l.etablissement_id = v.etablissement_id AND l.id = v.ligne_id
               WHERE v.etablissement_id = $1 AND v.jour = $2 ORDER BY l.libelle, v.nature",
@@ -436,10 +436,13 @@ impl PgEnt {
     /// aujourd'hui.
     pub async fn remettre_eleve_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, seance_id: Uuid, b: &RemiseBody) -> Result<RemiseDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (activite_id, _) = seance_et_inscrit_tx(&mut tx, etab, seance_id, b.eleve_id).await?;
+        let (activite_id, jour_seance) = seance_et_inscrit_tx(&mut tx, etab, seance_id, b.eleve_id).await?;
         let a = activite_tx(&mut tx, etab, activite_id, false).await?;
         self.exiger_responsable_ou_gestion(&mut tx, etab, actor, role, &a, Some(seance_id)).await?;
         let jour = aujourdhui_tx(&mut tx, etab).await?;
+        if jour_seance != jour {
+            return Err(conflit("La remise s'enregistre le jour de la séance."));
+        }
         let Some(relation) = remise_autorisee_tx(&mut tx, etab, b.eleve_id, b.personne_id, jour).await? else {
             return Err(conflit("Cette personne n'est pas habilitée à reprendre l'enfant aujourd'hui."));
         };

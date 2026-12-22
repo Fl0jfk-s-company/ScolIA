@@ -329,7 +329,7 @@ public struct PersonneHabilitee: Decodable, Equatable, Identifiable, Sendable {
     }
 }
 
-public struct RemiseEleve: Decodable, Equatable, Sendable {
+public struct RemisePeriscolaire: Decodable, Equatable, Sendable {
     public let id: String
     public let personneId: String
     public let relation: String
@@ -340,7 +340,7 @@ public extension ApiClient {
         try await get("/periscolaire/seances/\(seg(seanceId))/remise/\(seg(eleveId))")
     }
 
-    func remettreEleve(_ seanceId: String, eleveId: String, personneId: String, cle: String? = nil) async throws -> RemiseEleve {
+    func remettreEleve(_ seanceId: String, eleveId: String, personneId: String, cle: String? = nil) async throws -> RemisePeriscolaire {
         try await post("/periscolaire/seances/\(seg(seanceId))/remise", ["eleve_id": eleveId, "personne_id": personneId], cle: cle)
     }
 }

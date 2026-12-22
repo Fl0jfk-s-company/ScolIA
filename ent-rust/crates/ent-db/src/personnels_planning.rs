@@ -580,14 +580,15 @@ impl PgEnt {
     }
 
     /// Met fin à un cycle : `au` (dernier jour tenu) ; sans date, la règle est annulée en entier.
-    pub async fn annuler_regle_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
+    pub async fn annuler_regle_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid, au: Option<NaiveDate>) -> Result<(), EntDbError> {
         self.exiger_personnels(etab, actor, role, Action::PlanningGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r: Option<(Uuid,)> = sqlx::query_as(
-            "UPDATE ent_planning_regle SET annule_le = now()
+            "UPDATE ent_planning_regle SET au = CASE WHEN $3::date IS NULL THEN au ELSE greatest($3, du) END,
+                    annule_le = CASE WHEN $3::date IS NULL OR $3 < du THEN now() END
               WHERE etablissement_id = $1 AND id = $2 AND annule_le IS NULL RETURNING agent_id",
         )
-        .bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(ecriture)?;
+        .bind(etab).bind(id).bind(au).fetch_optional(&mut *tx).await.map_err(ecriture)?;
         let (agent,) = r.ok_or_else(introuvable)?;
         let payload = json!({ "regle_id": id, "agent_id": agent });
         journal_tx(&mut tx, etab, "planning_regle_annulee", "Cycle de service annulé", payload.clone(), actor).await?;

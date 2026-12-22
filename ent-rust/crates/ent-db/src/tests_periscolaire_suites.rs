@@ -194,8 +194,8 @@ async fn avis_de_transport_previent_les_familles_une_fois() {
     assert_eq!((pert.len(), pert[0].eleves_concernes, pert[0].nature.as_str()), (1, 2, "retard"));
     assert_eq!(notifs(&c.ent, c.etab, p1, "transport.avis").await, 1);
     assert_eq!(notifs(&c.ent, c.etab, p2, "transport.avis").await, 1);
-    // Même avis le même jour : refusé (pas de doublon) ; une autre nature passe.
-    assert!(c.ent.avis_transport_for_actor(c.etab, c.direction, "direction", l.id, &avis("retard", Some(20), None)).await.is_err());
+    // Avis identique le même jour : refusé (pas de doublon) ; un retard aggravé ou une autre nature passe.
+    assert!(c.ent.avis_transport_for_actor(c.etab, c.direction, "direction", l.id, &avis("retard", Some(15), None)).await.is_err());
     c.ent.avis_transport_for_actor(c.etab, c.direction, "direction", l.id, &avis("intemperies", None, None)).await.unwrap();
     // Un avis envoyé ne se modifie pas.
     let e = sqlx::query("UPDATE ent_transport_avis SET nature = 'greve' WHERE id = $1").bind(r.id).execute(c.ent.pool_verif()).await;
@@ -310,4 +310,19 @@ async fn suppleance_ouvre_l_appel_de_la_seance_seulement() {
     // Retrait de la suppléance.
     let r = c.ent.poser_suppleant_for_actor(c.etab, c.direction, "direction", s[2].id, &PoserSuppleantBody { agent_id: None }).await.unwrap();
     assert_eq!(r.suppleant_agent_id, None);
+}
+
+/// Annuler une activité ne laisse ni ligne facturable ni séance « prévue » au calendrier, et prévient la famille.
+#[tokio::test]
+async fn annuler_une_activite_solde_les_lignes_les_seances_et_previent() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let a = c.activite("club", Some(10), Some(5000)).await;
+    let e = eleve(&c.ent, c.etab).await;
+    let p = parent_de(&c.ent, c.etab, e).await;
+    c.ent.demander_inscription_famille_for_actor(c.etab, p, a.id, &DemandeInscriptionBody { eleve_id: e }).await.unwrap();
+    c.seances(a.id, 1, 3).await;
+    c.ent.changer_etat_activite_for_actor(c.etab, c.direction, "direction", a.id, "annulee").await.unwrap();
+    assert!(c.ent.calendrier_famille_for_actor(c.etab, p).await.unwrap().is_empty());
+    assert!(c.ent.lignes_a_facturer_for_actor(c.etab, c.direction, "direction").await.unwrap().iter().all(|l| l.activite_id != a.id));
+    assert_eq!(notifs(&c.ent, c.etab, p, "periscolaire.activite_annulee").await, 1);
 }

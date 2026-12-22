@@ -182,7 +182,7 @@ data class PersonneHabilitee(
 data class RemiseBody(@SerialName("eleve_id") val eleveId: String, @SerialName("personne_id") val personneId: String)
 
 @Serializable
-data class RemiseEleve(
+data class RemisePeriscolaire(
     val id: String,
     @SerialName("personne_id") val personneId: String,
     val relation: String,
@@ -191,11 +191,11 @@ data class RemiseEleve(
 suspend fun ApiClient.personnesHabilitees(seanceId: String, eleveId: String): List<PersonneHabilitee> =
     get("/periscolaire/seances/${ApiClient.seg(seanceId)}/remise/${ApiClient.seg(eleveId)}", ListSerializer(PersonneHabilitee.serializer()))
 
-suspend fun ApiClient.remettreEleve(seanceId: String, corps: RemiseBody, cle: String? = null): RemiseEleve =
+suspend fun ApiClient.remettreEleve(seanceId: String, corps: RemiseBody, cle: String? = null): RemisePeriscolaire =
     post(
         "/periscolaire/seances/${ApiClient.seg(seanceId)}/remise",
         json.encodeToString(RemiseBody.serializer(), corps),
-        RemiseEleve.serializer(),
+        RemisePeriscolaire.serializer(),
         cle = cle,
     )
 

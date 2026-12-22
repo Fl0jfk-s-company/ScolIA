@@ -53,8 +53,15 @@ async fn poser_regle(State(s): State<AppState>, se: EntSession, Json(b): Json<Po
     s.ent.poser_regle_for_actor(se.etablissement_id, se.user_id, &se.role, &b).await.map(|r| (StatusCode::CREATED, Json(r))).map_err(map_db)
 }
 
-async fn annuler_regle(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
-    s.ent.annuler_regle_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+async fn annuler_regle(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, b: Option<Json<FinRegleBody>>) -> Res<StatusCode> {
+    let au = b.and_then(|Json(b)| b.au);
+    s.ent.annuler_regle_for_actor(se.etablissement_id, se.user_id, &se.role, id, au).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+/// Corps facultatif : `au` = dernier jour tenu ; sans date, le cycle est annulé en entier.
+#[derive(serde::Deserialize)]
+struct FinRegleBody {
+    au: Option<chrono::NaiveDate>,
 }
 
 async fn poser_exception(State(s): State<AppState>, se: EntSession, Json(b): Json<PoserExceptionBody>) -> Res<(StatusCode, Json<Option<ExceptionDto>>)> {
