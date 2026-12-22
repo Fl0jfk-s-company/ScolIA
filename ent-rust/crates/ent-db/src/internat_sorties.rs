@@ -555,6 +555,21 @@ async fn remise_possible_tx(
     remise_pour_tx(conn, etab, None, eleve, personne, jour).await
 }
 
+/// Pont du socle 43 (remise en fin de garderie) : `Some(relation)` si la personne peut reprendre l'élève ce jour,
+/// `None` sinon (non autorisée, interdite, ou interdiction sans personne identifiée : on ne devine rien).
+pub(crate) async fn remise_autorisee_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    personne: Uuid,
+    jour: NaiveDate,
+) -> Result<Option<String>, EntDbError> {
+    Ok(match remise_possible_tx(conn, etab, eleve, personne, jour).await? {
+        Remise::Autorisee(relation) => Some(relation),
+        _ => None,
+    })
+}
+
 /// Comme [`remise_possible_tx`], pour une absence ou une sortie précise : une interdiction **sans personne identifiée**
 /// ne bloque plus la remise si la **direction l'a levée explicitement pour ce cas** (décision tracée, postérieure à la
 /// pose de l'interdiction : levée ponctuelle). Une interdiction nominative ne se lève jamais ainsi.

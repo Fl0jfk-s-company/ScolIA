@@ -85,6 +85,8 @@ pub const FOURNISSEURS: &[Fournisseur] = &[
     f("sorties_voyages", "42", &["sorties_voyages"]),
     f("stages", "39", &["stages"]),
     f("vie_pratique", "41", &["vie_pratique"]),
+    // Socle 43 : activités périscolaires (inscriptions, présences, remises) et abonnements de transport de l'élève.
+    f("periscolaire", "43", &["periscolaire", "transports"]),
     f("sante", "34", &["sante"]),
     fp("comptes", "1", &["identite_acces"]),
     fp("documents", "7", &["documents"]),
