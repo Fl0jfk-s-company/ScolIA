@@ -1,7 +1,7 @@
 -- 2772 — Socle 38 examens, lot EX13 (allégé) « résultats officiels et remise des diplômes » (`38_EXAMENS.md` §13.5 ; EXA-340, 341, 344 à 346 ; R-EX25, CEX-41, CEX-42, CEX-44).
 --
 -- 1. `ent_exa_resultat_officiel` : le résultat officiel d'un élève à un examen national (décision, mention, moyenne si communiquée),
---    rapatrié par le secrétariat (saisie ou tableur). Il n'est visible de l'élève et de ses titulaires qu'une fois **publié**, et la
+--    rapatrié par le secrétariat (saisie ou tableur). Il n'est visible de l'élève et des titulaires d'un mineur qu'une fois **publié**, et la
 --    publication n'a lieu qu'à partir de la date nationale du calendrier (R-EX25, gardée côté service). Une fois publié, il ne se
 --    corrige plus, sauf le passage du second groupe à sa décision finale.
 -- 2. `ent_exa_diplome` : la réception d'un diplôme (admis publié) et sa remise (main propre, cérémonie, courrier, mandataire),
@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS public.ent_exa_diplome (
         REFERENCES public.ent_exa_resultat_officiel (etablissement_id, id) ON DELETE RESTRICT
 );
 
--- Résultat : jamais supprimé ; identité figée (sauf l'élève pendant une fusion de fiches, seul champ changé) ; une fois publié, seul le second groupe se règle (décision finale), la publication ne se défait pas.
+-- Résultat : jamais supprimé ; identité figée (sauf l'élève pendant une fusion de fiches, seul champ changé) ; une fois publié, seul le second groupe se règle (décision finale, jamais datée du futur), la publication ne se défait pas.
 CREATE OR REPLACE FUNCTION public.ent_exa_resultat_garde() RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, public, pg_temp
@@ -71,6 +71,9 @@ BEGIN
     IF NEW.id IS DISTINCT FROM OLD.id OR NEW.etablissement_id IS DISTINCT FROM OLD.etablissement_id OR NEW.eleve_id IS DISTINCT FROM OLD.eleve_id
        OR NEW.examen_code IS DISTINCT FROM OLD.examen_code OR NEW.session_libelle IS DISTINCT FROM OLD.session_libelle THEN
         RAISE EXCEPTION 'ent_exa_resultat_officiel : l''élève, l''examen et la session ne changent pas' USING ERRCODE = '23514';
+    END IF;
+    IF NEW.publie_le IS NOT NULL AND NEW.date_resultat > public.ent_aujourdhui_etab(NEW.etablissement_id) THEN
+        RAISE EXCEPTION 'ent_exa_resultat_officiel : un résultat publié n''est pas daté du futur' USING ERRCODE = '23514';
     END IF;
     IF OLD.publie_le IS NOT NULL THEN
         IF NEW.publie_le IS DISTINCT FROM OLD.publie_le OR NEW.publie_par IS DISTINCT FROM OLD.publie_par THEN

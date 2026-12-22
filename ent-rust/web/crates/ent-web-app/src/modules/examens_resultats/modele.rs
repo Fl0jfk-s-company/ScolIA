@@ -145,7 +145,7 @@ pub fn valider_session(s: &str) -> Result<String, String> {
 
 /// Ce que l'utilisateur confirme avant une publication, qui ne se défait pas.
 pub fn message_publication(examen: &str, session: &str, nombre: usize) -> String {
-    format!("Examen « {examen} », session « {session} » : {nombre} résultat(s) seront visibles des élèves et de leurs responsables. La publication est définitive et les résultats publiés ne se corrigent plus, sauf le second groupe.")
+    format!("Examen « {examen} », session « {session} » : {nombre} résultat(s) seront visibles des élèves et des responsables des élèves mineurs. La publication est définitive et les résultats publiés ne se corrigent plus, sauf le second groupe.")
 }
 
 pub fn valider_remise(mode: &str, tiers: &str) -> Result<(String, Option<String>), String> {

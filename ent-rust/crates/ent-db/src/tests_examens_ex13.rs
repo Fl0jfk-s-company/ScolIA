@@ -3,7 +3,7 @@
 use super::tests_sante_s3::{interdit, labo, refus};
 use crate::examens_ex1::NouvelleDate;
 use crate::examens_ex13::{LigneResultat, LotResultats, RemiseDiplome};
-use crate::service::{EntDbError, RefusMetier};
+use crate::service::{EntDbError, PgEnt, RefusMetier};
 use chrono::{Duration, NaiveDate};
 use uuid::Uuid;
 
@@ -15,6 +15,21 @@ fn ligne(ine: &str, decision: &str, mention: Option<&str>, moyenne: Option<f64>)
     LigneResultat { ine: Some(ine.into()), eleve_id: None, decision: decision.into(), mention: mention.map(Into::into), moyenne }
 }
 
+/// Date de naissance posée sans passer par le circuit d'identité (hors du périmètre testé).
+async fn naitre(ent: &PgEnt, etab: Uuid, eleve: Uuid, naissance: NaiveDate) {
+    let mut tx = ent.pool_verif().begin().await.unwrap();
+    sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await.unwrap();
+    let n = sqlx::query("UPDATE ent_eleve SET date_naissance = $3 WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(eleve).bind(naissance).execute(&mut *tx).await.unwrap();
+    assert_eq!(n.rows_affected(), 1);
+    tx.commit().await.unwrap();
+}
+
+/// Nombre de résultats de cet élève et de cette session lus par l'acteur dans « mes résultats ».
+async fn lus(ent: &PgEnt, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid, session: &str) -> usize {
+    let l = ent.examens_mes_resultats_for_actor(etab, acteur, role).await.unwrap();
+    l.iter().filter(|r| r.eleve_id == eleve && r.session_libelle == session).count()
+}
+
 #[tokio::test]
 async fn ex13_resultats_publication_diplomes() {
     let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
@@ -24,6 +39,7 @@ async fn ex13_resultats_publication_diplomes() {
     ent.referentiel_annee_courante_assuree(etab).await.unwrap();
     let pool = ent.pool_verif();
     let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(pool).await.unwrap();
+    naitre(&ent, etab, lea, jour - Duration::days(16 * 366)).await;
     let sfx = Uuid::new_v4().simple().to_string()[..8].to_string();
     let ine_de = |e: Uuid| {
         let sfx = sfx.clone();
@@ -94,9 +110,53 @@ async fn ex13_resultats_publication_diplomes() {
     assert_eq!(ent.examens_resultats_importer_for_actor(etab, adm, "administratif", lot_futur).await.unwrap().crees, 1);
     assert!(conflit(ent.examens_resultats_publier_for_actor(etab, adm, "administratif", "brevet", &session_future).await), "résultat daté du futur");
 
-    // La famille voit le résultat de son enfant, jamais celui d'un autre élève.
+    // Année finie début juillet, date nationale quatre jours après sa fin : la date et le résultat restent ceux de cette année.
+    let courte = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_annee_scolaire (id, etablissement_id, libelle, date_debut, date_fin) VALUES ($1, $2, $3, $4, $5)")
+        .bind(courte).bind(etab).bind(format!("Courte {sfx}")).bind(debut - Duration::days(731)).bind(debut - Duration::days(423)).execute(pool).await.unwrap();
+    let nationale = debut - Duration::days(419);
+    let session_courte = format!("{session}-c");
+    let lot_court = LotResultats { session_libelle: session_courte.clone(), date_resultat: nationale, ..lot(vec![ligne(&ine_lea, "admis", None, None)]) };
+    assert_eq!(ent.examens_resultats_importer_for_actor(etab, adm, "administratif", lot_court).await.unwrap().crees, 1);
+    assert!(conflit(ent.examens_resultats_publier_for_actor(etab, adm, "administratif", "brevet", &session_courte).await), "les dates des années suivantes n'ouvrent pas celle-ci");
+    ent.examens_date_ajouter_for_actor(etab, adm, "administratif", NouvelleDate { annee_id: Some(courte), ..date(nationale) }).await.unwrap();
+    assert_eq!(ent.examens_resultats_publier_for_actor(etab, adm, "administratif", "brevet", &session_courte).await.unwrap(), 1, "date nationale après la fin de l'année");
+
+    // La famille voit le résultat de son enfant mineur, jamais celui d'un autre élève.
     let mes: Vec<_> = ent.examens_mes_resultats_for_actor(etab, par, "parent").await.unwrap().into_iter().filter(|r| r.session_libelle == session).collect();
     assert!(mes.iter().all(|r| r.eleve_id == lea) && mes.iter().any(|r| r.decision == "admis" && r.mention.as_deref() == Some("tres_bien")));
+
+    // Lien sans droit aux notes, puis élève majeur, puis émancipé (CEX-39) : le titulaire ne lit rien, l'élève lit toujours.
+    let u_lea = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_user (id, email, password_hash, display_name, created_at, updated_at) VALUES ($1, $2, 'x', 'Élève', now(), now())")
+        .bind(u_lea).bind(format!("ex13-{}@ent.lab", u_lea.simple())).execute(pool).await.unwrap();
+    sqlx::query("INSERT INTO ent_membership (user_id, etablissement_id, role, created_at) VALUES ($1, $2, 'eleve', now())").bind(u_lea).bind(etab).execute(pool).await.unwrap();
+    sqlx::query("DELETE FROM ent_eleve_compte WHERE etablissement_id = $1 AND eleve_id = $2").bind(etab).bind(lea).execute(pool).await.unwrap();
+    sqlx::query("INSERT INTO ent_eleve_compte (etablissement_id, eleve_id, user_id, created_at) VALUES ($1, $2, $3, now())").bind(etab).bind(lea).bind(u_lea).execute(pool).await.unwrap();
+    let droit_notes = |ouvert: bool| async move {
+        let n = sqlx::query("UPDATE ent_eleve_lien SET peut_voir_notes = $4 WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3").bind(etab).bind(lea).bind(par).bind(ouvert).execute(pool).await.unwrap();
+        assert_eq!(n.rows_affected(), 1);
+    };
+    droit_notes(false).await;
+    assert_eq!(lus(&ent, etab, par, "parent", lea, &session).await, 0, "lien sans droit aux notes");
+    droit_notes(true).await;
+    assert_eq!(lus(&ent, etab, par, "parent", lea, &session).await, 1);
+    naitre(&ent, etab, lea, jour - Duration::days(19 * 366)).await;
+    assert_eq!(lus(&ent, etab, par, "parent", lea, &session).await, 0, "élève majeur");
+    assert_eq!(lus(&ent, etab, u_lea, "eleve", lea, &session).await, 1, "le majeur lit son résultat");
+    naitre(&ent, etab, lea, jour - Duration::days(16 * 366)).await;
+    assert_eq!(lus(&ent, etab, par, "parent", lea, &session).await, 1);
+    sqlx::query("INSERT INTO ent_eleve_capacite (id, etablissement_id, eleve_id, nature, du, piece_document_id) VALUES ($1, $2, $3, 'emancipation', $4, $5)")
+        .bind(Uuid::new_v4()).bind(etab).bind(lea).bind(jour - Duration::days(1)).bind(Uuid::new_v4()).execute(pool).await.unwrap();
+    assert_eq!(lus(&ent, etab, par, "parent", lea, &session).await, 0, "élève émancipé");
+    assert_eq!(lus(&ent, etab, u_lea, "eleve", lea, &session).await, 1, "l'émancipé lit son résultat");
+
+    // Second groupe déjà publié : la décision finale, visible aussitôt, ne peut pas être datée du futur.
+    let lot_final = LotResultats { date_resultat: jour + Duration::days(10), ..lot(vec![ligne(&ine_tom, "admis_apres_second_groupe", None, None)]) };
+    let b = ent.examens_resultats_importer_for_actor(etab, adm, "administratif", lot_final).await.unwrap();
+    assert_eq!((b.crees, b.mis_a_jour, b.rejetes.len()), (0, 0, 1), "décision finale datée du futur");
+    assert!(sqlx::query("UPDATE ent_exa_resultat_officiel SET decision = 'admis_apres_second_groupe', date_resultat = $3 WHERE eleve_id = $1 AND session_libelle = $2")
+        .bind(tom).bind(&session).bind(jour + Duration::days(10)).execute(pool).await.is_err(), "garde SQL : publié et daté du futur");
 
     // Après publication : plus de correction, sauf le second groupe.
     let b = ent.examens_resultats_importer_for_actor(etab, adm, "administratif", lot(vec![

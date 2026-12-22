@@ -3,7 +3,7 @@
 //! La RLS est posée par chaque migration (`ent_rls_poser`) ; ce lot la **vérifie** pour l'ensemble des tables d'examens, avec
 //! un rôle applicatif non propriétaire, sans BYPASSRLS, en mode strict (même mécanique que `tests_rls_lots`) :
 //! - la liste des tables est **lue dans les migrations 2760 à 2778** et comparée à celle de la base : une table d'examens
-//!   ajoutée sans RLS (ou absente de la liste) fait échouer le test ;
+//!   ajoutée sans RLS (ou créée hors de ces migrations) fait échouer le test ; les tables connues sont nommées (`TABLES_ATTENDUES`) ;
 //! - pour chaque table : RLS activée et forcée, politique `ent_rls_etablissement`, lecture sous un établissement inconnu ou sans
 //!   contexte : 0 ligne, sous le propriétaire : exactement ses lignes ;
 //! - sur une table réelle (`ent_exa_indisponibilite`), lecture, UPDATE et DELETE sans filtre n'atteignent que l'établissement du
@@ -15,6 +15,70 @@
 
 use super::tests_rls_lots::{preparer, verifier_isolation_concrete, verifier_tables};
 use std::collections::BTreeSet;
+
+/// Tables d'examens connues : chacune doit rester présente (et donc vérifiée). Une nouvelle table s'y ajoute sans changer de total.
+const TABLES_ATTENDUES: &[&str] = &[
+    "ent_exa_amenagement_decision",
+    "ent_exa_amenagement_lecture",
+    "ent_exa_amenagement_mesure",
+    "ent_exa_anonymat_levee",
+    "ent_exa_calendrier_date",
+    "ent_exa_candidat",
+    "ent_exa_ccf_critere",
+    "ent_exa_ccf_evaluateur",
+    "ent_exa_ccf_evaluation",
+    "ent_exa_ccf_evaluation_critere",
+    "ent_exa_ccf_habilitation",
+    "ent_exa_ccf_pv_signature",
+    "ent_exa_ccf_situation",
+    "ent_exa_centre_bordereau",
+    "ent_exa_centre_candidat",
+    "ent_exa_centre_ouverture",
+    "ent_exa_centre_reception",
+    "ent_exa_centre_surveillant",
+    "ent_exa_ceremonie",
+    "ent_exa_ceremonie_invite",
+    "ent_exa_ceremonie_opposition",
+    "ent_exa_certification_attestation",
+    "ent_exa_certification_passage",
+    "ent_exa_certification_ref",
+    "ent_exa_copie",
+    "ent_exa_diplome",
+    "ent_exa_emargement",
+    "ent_exa_epreuve",
+    "ent_exa_epreuve_public",
+    "ent_exa_fraude",
+    "ent_exa_fraude_signature",
+    "ent_exa_fraude_temoin",
+    "ent_exa_incident",
+    "ent_exa_indisponibilite",
+    "ent_exa_inscription",
+    "ent_exa_inscription_confirmation",
+    "ent_exa_inscription_correction",
+    "ent_exa_inscription_option",
+    "ent_exa_inscription_signature",
+    "ent_exa_mesure_application",
+    "ent_exa_mesure_ref",
+    "ent_exa_oral_jury",
+    "ent_exa_oral_jury_membre",
+    "ent_exa_oral_note",
+    "ent_exa_oral_note_critere",
+    "ent_exa_oral_passage",
+    "ent_exa_oral_question",
+    "ent_exa_oral_sujet",
+    "ent_exa_place",
+    "ent_exa_purge_rapport",
+    "ent_exa_regle",
+    "ent_exa_resultat_officiel",
+    "ent_exa_salle",
+    "ent_exa_session",
+    "ent_exa_sujet",
+    "ent_exa_sujet_acces",
+    "ent_exa_sujet_auteur",
+    "ent_exa_sujet_impression",
+    "ent_exa_surveillance",
+    "ent_exa_voisin_separe",
+];
 
 /// Tables `ent_exa_*` créées par les migrations 2760 à 2778.
 fn tables_des_migrations() -> BTreeSet<String> {
@@ -43,7 +107,8 @@ async fn ex18_toutes_les_tables_d_examens_sont_isolees() {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
     let des_migrations = tables_des_migrations();
-    assert_eq!(des_migrations.len(), 60, "60 tables d'examens attendues (2760 à 2775)");
+    let absentes: Vec<&str> = TABLES_ATTENDUES.iter().copied().filter(|t| !des_migrations.contains(*t)).collect();
+    assert!(absentes.is_empty(), "tables d'examens attendues, absentes des migrations 2760 à 2778 : {absentes:?}");
     // Les tables de la base, sans RLS ou non listées, sont détectées dans les deux sens.
     let en_base: Vec<(String,)> = sqlx::query_as(
         "SELECT relname::text FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' \

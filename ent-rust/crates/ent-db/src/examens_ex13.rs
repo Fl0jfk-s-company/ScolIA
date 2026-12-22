@@ -4,13 +4,14 @@
 //! - **Rapatriement** (EXA-340) : le secrétariat saisit ou importe (tableur) les résultats officiels d'un examen national : décision,
 //!   mention, moyenne si communiquée. Un élève se désigne par son **INE** ou son identifiant ; un INE inconnu est une ligne rejetée,
 //!   jamais un élève créé (CEX-41). Rejouable : tant que le résultat n'est pas publié, il se corrige.
-//! - **Publication** (EXA-341, R-EX25) : à l'élève et à ses titulaires, **à partir de la date nationale** du calendrier (nature
+//! - **Publication** (EXA-341, R-EX25) : à l'élève et, s'il est mineur, à ses titulaires, **à partir de la date nationale** du calendrier (nature
 //!   `resultats_dnb` pour le brevet, `resultats_bac` pour le baccalauréat) **de l'année scolaire du résultat** : la date d'une année
-//!   passée n'ouvre pas la session suivante. Avant, la publication est refusée (CEX-42). Seuls le brevet
+//!   passée n'ouvre pas la session suivante. Une date appartient à la dernière année commencée ce jour-là, même après sa fin (début juillet). Avant, la publication est refusée (CEX-42). Seuls le brevet
 //!   et le baccalauréat ont une date nationale ici. Une fois publié, un résultat ne se corrige plus, sauf le second groupe.
 //! - **Diplômes** (EXA-344 à 346) : réception en lot des diplômes des admis publiés, remise tracée (main propre, cérémonie, courrier,
 //!   mandataire nommé, CEX-44), liste des non retirés.
-//! - **Mes résultats** : l'élève et ses titulaires voient les résultats **publiés** seulement.
+//! - **Mes résultats** : résultats **publiés** seulement. L'élève voit les siens ; un titulaire, ceux d'un enfant **mineur non émancipé**
+//!   (CEX-39) dont le lien ouvre les notes (`peut_voir_notes`).
 //!
 //! Choix par défaut (D-069) : l'heure de la date nationale n'est pas contrôlée (le jour suffit) ; la signature de la remise et le mandat
 //! signé (socle 7), l'envoi au dossier (2), au socle 37 et au 47, et le format officiel (D-2, bloqué) arrivent avec ces socles.
@@ -19,7 +20,9 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::eleve_photo::majeur_ou_emancipe_tx;
 use crate::examens_ex1::exa_evenement;
+use crate::examens_ex12::aujourdhui;
 use crate::ref_commun::db;
 use crate::sante_s1::{introuvable, refus};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
@@ -157,6 +160,7 @@ impl PgEnt {
         let existants: Vec<(Uuid, String, bool)> = sqlx::query_as(
             "SELECT eleve_id, decision, publie_le IS NOT NULL FROM ent_exa_resultat_officiel WHERE etablissement_id = $1 AND examen_code = $2 AND session_libelle = $3")
             .bind(etab).bind(&lot.examen_code).bind(&session).fetch_all(&mut *tx).await.map_err(db)?;
+        let jour = aujourdhui(&mut tx, etab).await?;
         let mut bilan = BilanLot { crees: 0, mis_a_jour: 0, rejetes: vec![] };
         let mut vus: Vec<Uuid> = Vec::new();
         let source = if lot.tableur { "tableur" } else { "saisie" };
@@ -206,6 +210,11 @@ impl PgEnt {
                     rejet("après publication, le second groupe se règle en admis après second groupe, ajourné ou absent");
                     continue;
                 }
+                // Déjà publié, le résultat final est visible aussitôt : il ne peut pas être daté du futur (R-EX25).
+                if lot.date_resultat > jour {
+                    rejet("résultat déjà publié : la décision finale ne peut pas être datée du futur");
+                    continue;
+                }
             }
             let cree: bool = sqlx::query_scalar(
                 "INSERT INTO ent_exa_resultat_officiel (id, etablissement_id, eleve_id, examen_code, session_libelle, decision, mention, moyenne, date_resultat, source, saisi_par)
@@ -226,7 +235,8 @@ impl PgEnt {
     }
 
     /// Publie les résultats d'un examen et d'une session à l'élève et à ses titulaires (EXA-341), à partir de la date nationale (R-EX25).
-    /// La date nationale qui compte est celle de l'année scolaire de `date_resultat` ; un résultat daté du futur ne se publie pas.
+    /// La date nationale qui compte est celle de l'année scolaire de `date_resultat`. L'année d'une date est la dernière commencée ce
+    /// jour-là : une année qui finit début juillet garde les résultats qui tombent juste après sa fin. Un résultat daté du futur ne se publie pas.
     /// Rend le nombre de résultats publiés ; rejouable (les déjà publiés ne comptent pas).
     pub async fn examens_resultats_publier_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, examen_code: &str, session: &str) -> Result<i64, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
@@ -237,9 +247,10 @@ impl PgEnt {
         // Lignes à publier, verrouillées : seules celles qui viennent d'être contrôlées sont publiées (un import simultané attend).
         let a_publier: Vec<(Uuid, bool)> = sqlx::query_as(
             "SELECT r.id, r.date_resultat <= ent_aujourdhui_etab($1) AND EXISTS (
-                        SELECT 1 FROM ent_annee_scolaire a JOIN ent_exa_calendrier_date c ON c.etablissement_id = a.etablissement_id
-                         WHERE a.etablissement_id = $1 AND r.date_resultat BETWEEN a.date_debut AND a.date_fin
-                           AND c.nature = $4 AND c.retire_le IS NULL AND c.le BETWEEN a.date_debut AND a.date_fin AND c.le <= ent_aujourdhui_etab($1))
+                        SELECT 1 FROM ent_exa_calendrier_date c
+                         WHERE c.etablissement_id = $1 AND c.nature = $4 AND c.retire_le IS NULL AND c.le <= ent_aujourdhui_etab($1)
+                           AND (SELECT max(a.date_debut) FROM ent_annee_scolaire a WHERE a.etablissement_id = $1 AND a.date_debut <= c.le)
+                             = (SELECT max(a.date_debut) FROM ent_annee_scolaire a WHERE a.etablissement_id = $1 AND a.date_debut <= r.date_resultat))
                FROM ent_exa_resultat_officiel r
               WHERE r.etablissement_id = $1 AND r.examen_code = $2 AND r.session_libelle = $3 AND r.publie_le IS NULL ORDER BY r.id FOR UPDATE OF r")
             .bind(etab).bind(examen_code).bind(session.trim()).bind(nature).fetch_all(&mut *tx).await.map_err(db)?;
@@ -276,22 +287,30 @@ impl PgEnt {
         Ok(v)
     }
 
-    /// Résultats **publiés** de l'élève connecté ou des enfants du titulaire connecté.
+    /// Résultats **publiés** de l'élève connecté, ou des enfants mineurs du titulaire connecté dont le lien ouvre les notes.
+    /// Le titulaire d'un élève majeur ou émancipé n'y a pas accès (CEX-39).
     pub async fn examens_mes_resultats_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<MonResultat>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let eleves: Vec<Uuid> = match ent_auth::Role::parse(role) {
-            Some(ent_auth::Role::Parent) => self.eleves_lies(etab, acteur).await?,
-            Some(ent_auth::Role::Eleve) => {
-                let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-                let v: Vec<Uuid> = sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2").bind(etab).bind(acteur).fetch_all(&mut *tx).await.map_err(db)?;
-                tx.commit().await.map_err(db)?;
-                v
+            Some(ent_auth::Role::Parent) => {
+                let lies: Vec<Uuid> = sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_lien_actif WHERE etablissement_id = $1 AND user_id = $2 AND peut_voir_notes")
+                    .bind(etab).bind(acteur).fetch_all(&mut *tx).await.map_err(db)?;
+                let jour = aujourdhui(&mut tx, etab).await?;
+                let mut mineurs = vec![];
+                for e in lies {
+                    if !majeur_ou_emancipe_tx(&mut tx, etab, e, jour).await? {
+                        mineurs.push(e);
+                    }
+                }
+                mineurs
             }
+            Some(ent_auth::Role::Eleve) => sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2").bind(etab).bind(acteur).fetch_all(&mut *tx).await.map_err(db)?,
             _ => return Err(EntDbError::Forbidden),
         };
         if eleves.is_empty() {
+            tx.commit().await.map_err(db)?;
             return Ok(vec![]);
         }
-        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, String, String, String, Option<String>, Option<f64>, NaiveDate)> = sqlx::query_as(
             "SELECT eleve_id, examen_code, session_libelle, decision, mention, moyenne::float8, date_resultat FROM ent_exa_resultat_officiel
               WHERE etablissement_id = $1 AND eleve_id = ANY($2) AND publie_le IS NOT NULL ORDER BY date_resultat DESC, examen_code LIMIT 200")
