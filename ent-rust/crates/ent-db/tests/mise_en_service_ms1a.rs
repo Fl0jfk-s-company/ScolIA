@@ -533,3 +533,239 @@ async fn premier_admin_refuse_si_un_administrateur_existe() {
             .unwrap();
     assert_eq!(invitations, 0);
 }
+
+/// Jetons des liens envoyés (messagerie d'essai, en mémoire), dans l'ordre d'envoi, pour cette adresse.
+fn jetons_envoyes(ent: &PgEnt, adresse: &str) -> Vec<String> {
+    ent.mailer()
+        .dry_run_corps()
+        .into_iter()
+        .filter(|(a, _, _)| a == adresse)
+        .map(|(_, _, corps)| {
+            let suite = corps.split("token=").nth(1).expect("lien d'invitation");
+            suite.split_whitespace().next().unwrap().to_string()
+        })
+        .collect()
+}
+
+/// Fiche visée par le seul lien valable : (agent, personne, nom, prénom, e-mail de la fiche, adresse du lien).
+type FicheInvitee = (Uuid, Uuid, String, Option<String>, Option<String>, String);
+
+async fn fiche_invitee(pool: &PgPool, etab: Uuid) -> FicheInvitee {
+    let mut l: Vec<FicheInvitee> = sqlx::query_as(
+        "SELECT i.agent_id, p.id, p.nom, p.prenom, p.email, i.email_cible
+           FROM ent_agent_invitation i
+           JOIN ent_agent a ON a.etablissement_id = i.etablissement_id AND a.id = i.agent_id
+           JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
+          WHERE i.etablissement_id = $1 AND i.annulee_le IS NULL AND i.utilisee_le IS NULL",
+    )
+    .bind(etab)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(l.len(), 1, "un seul lien valable");
+    l.remove(0)
+}
+
+#[tokio::test]
+async fn premier_admin_remplace_la_fiche_suit_la_personne() {
+    let Some((ent, pool)) = base().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let slug = format!("ms1b-{}", suffixe());
+    let info = ent
+        .creer_etablissement_complet(&demande(&slug, None), BASE)
+        .await
+        .unwrap();
+    let url = format!("https://{slug}.{BASE}");
+    let op = operateur(&pool, "operateur", true).await;
+    let personne = |nom: &str, prenom: Option<&str>, email: &str| PremierAdministrateur {
+        nom: nom.into(),
+        prenom: prenom.map(Into::into),
+        email: email.into(),
+    };
+
+    // L'opérateur ne s'invite pas lui-même.
+    let email_op: String = sqlx::query_scalar("SELECT email FROM ent_user WHERE id = $1")
+        .bind(op)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let r = ent
+        .inviter_premier_administrateur(info.id, op, &personne("Moi", None, &email_op), &url)
+        .await;
+    assert!(matches!(r, Err(ent_db::EntDbError::Forbidden)), "{r:?}");
+
+    let e1 = format!("claire-{}@exemple.test", suffixe());
+    ent.inviter_premier_administrateur(info.id, op, &personne("Durand", Some("Claire"), &e1), &url)
+        .await
+        .unwrap();
+    let f1 = fiche_invitee(&pool, info.id).await;
+    let j1 = jetons_envoyes(&ent, &e1).remove(0);
+    ent.invitation_personnel_apercu(&j1)
+        .await
+        .expect("premier lien valable");
+
+    // Autre personne, fiche sans compte : la même fiche porte désormais la nouvelle identité, l'ancien lien est mort.
+    let e2 = format!("paul-{}@exemple.test", suffixe());
+    ent.inviter_premier_administrateur(info.id, op, &personne("Martin", Some("Paul"), &e2), &url)
+        .await
+        .unwrap();
+    let f2 = fiche_invitee(&pool, info.id).await;
+    assert_eq!((f2.0, f2.1), (f1.0, f1.1), "pas de seconde fiche");
+    assert_eq!(
+        (f2.2.as_str(), f2.3.as_deref(), f2.4.as_deref()),
+        ("Martin", Some("Paul"), Some(e2.as_str())),
+        "la fiche suit la personne invitée"
+    );
+    assert_eq!(f2.5, e2);
+    assert!(
+        ent.invitation_personnel_apercu(&j1).await.is_err(),
+        "l'ancien lien ne sert plus"
+    );
+    let j2 = jetons_envoyes(&ent, &e2).remove(0);
+    ent.invitation_personnel_apercu(&j2)
+        .await
+        .expect("nouveau lien valable");
+
+    // La fiche reçoit un compte (invitation acceptée puis accès retiré) : une autre personne a sa propre fiche.
+    let u = compte(&pool).await;
+    sqlx::query("UPDATE ent_personne SET user_id = $3 WHERE etablissement_id = $1 AND id = $2")
+        .bind(info.id)
+        .bind(f2.1)
+        .bind(u)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let e3 = format!("lea-{}@exemple.test", suffixe());
+    ent.inviter_premier_administrateur(info.id, op, &personne("Petit", Some("Léa"), &e3), &url)
+        .await
+        .unwrap();
+    let f3 = fiche_invitee(&pool, info.id).await;
+    assert!(f3.0 != f2.0 && f3.1 != f2.1, "nouvelle fiche, nouvel agent");
+    assert_eq!((f3.2.as_str(), f3.5.as_str()), ("Petit", e3.as_str()));
+    assert!(
+        ent.invitation_personnel_apercu(&j2).await.is_err(),
+        "le lien vers l'ancienne fiche ne sert plus"
+    );
+    let ancienne: (String, Option<Uuid>) =
+        sqlx::query_as("SELECT nom, user_id FROM ent_personne WHERE id = $1")
+            .bind(f2.1)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        ancienne,
+        ("Martin".to_string(), Some(u)),
+        "la fiche liée à un compte n'est pas réécrite"
+    );
+
+    // Renvoi à la même personne sans prénom : même fiche, rien n'est perdu.
+    ent.inviter_premier_administrateur(info.id, op, &personne("Petit", None, &e3), &url)
+        .await
+        .unwrap();
+    let f4 = fiche_invitee(&pool, info.id).await;
+    assert_eq!((f4.0, f4.3.as_deref()), (f3.0, Some("Léa")));
+}
+
+#[tokio::test]
+async fn premier_admin_deux_lancements_simultanes_un_seul_lien() {
+    let Some((ent, pool)) = base().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let slug = format!("ms1b-{}", suffixe());
+    let info = ent
+        .creer_etablissement_complet(&demande(&slug, None), BASE)
+        .await
+        .unwrap();
+    let url = format!("https://{slug}.{BASE}");
+    let op = operateur(&pool, "operateur", true).await;
+    let a = admin(&format!("dir-{}@exemple.test", suffixe()));
+    let (r1, r2) = tokio::join!(
+        ent.inviter_premier_administrateur(info.id, op, &a, &url),
+        ent.inviter_premier_administrateur(info.id, op, &a, &url)
+    );
+    assert!(r1.is_ok() && r2.is_ok(), "{r1:?} {r2:?}");
+    fiche_invitee(&pool, info.id).await;
+    let agents: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM ent_agent WHERE etablissement_id = $1")
+            .bind(info.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(agents, 1);
+}
+
+#[tokio::test]
+async fn operateur_ajoute_puis_desactive() {
+    let Some((ent, pool)) = base().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let email = format!("op-{}@exemple.test", suffixe());
+    let le = chrono::NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
+
+    // Compte absent, rôle inconnu, engagement daté du futur : refusés, rien n'est écrit.
+    assert!(ent
+        .ajouter_operateur_plateforme(&email, "operateur", le, false)
+        .await
+        .is_err());
+    assert!(ent
+        .ajouter_operateur_plateforme(&email, "admin", le, true)
+        .await
+        .is_err());
+    let futur = chrono::NaiveDate::from_ymd_opt(2999, 1, 1).unwrap();
+    assert!(ent
+        .ajouter_operateur_plateforme(&email, "operateur", futur, true)
+        .await
+        .is_err());
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_user WHERE email = $1")
+        .bind(&email)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 0);
+
+    let o = ent
+        .ajouter_operateur_plateforme(&email, "operateur", le, true)
+        .await
+        .unwrap();
+    assert!(o.compte_cree);
+    let roles: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_membership WHERE user_id = $1")
+        .bind(o.user_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(roles, 0, "aucun rôle d'établissement");
+    // Rejouable : même compte, une seule ligne.
+    let o2 = ent
+        .ajouter_operateur_plateforme(&email, "operateur", le, true)
+        .await
+        .unwrap();
+    assert_eq!((o2.user_id, o2.compte_cree), (o.user_id, false));
+
+    // Il peut inviter ; une fois désactivé, il ne le peut plus.
+    let slug = format!("ms1b-{}", suffixe());
+    let info = ent
+        .creer_etablissement_complet(&demande(&slug, None), BASE)
+        .await
+        .unwrap();
+    let url = format!("https://{slug}.{BASE}");
+    let a = admin(&format!("dir-{}@exemple.test", suffixe()));
+    ent.inviter_premier_administrateur(info.id, o.user_id, &a, &url)
+        .await
+        .unwrap();
+    assert!(ent
+        .desactiver_operateur_plateforme(o.user_id)
+        .await
+        .unwrap());
+    let r = ent
+        .inviter_premier_administrateur(info.id, o.user_id, &a, &url)
+        .await;
+    assert!(matches!(r, Err(ent_db::EntDbError::Forbidden)), "{r:?}");
+    assert!(!ent
+        .desactiver_operateur_plateforme(Uuid::new_v4())
+        .await
+        .unwrap());
+}

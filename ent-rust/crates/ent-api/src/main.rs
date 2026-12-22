@@ -76,9 +76,15 @@ ent-api plateforme-domaine <commande>
       options : --slug=<id> --nom=<nom> --domaine-base=<hôte> --degres=premier,second,post_bac
                 [--uai=0761234A] [--secteur=public|prive_sous_contrat|prive_hors_contrat] [--fuseau=Europe/Paris]
                 [--contrat=pilote|essai|actif] [--offre=<code>] [--sous-traitance=absent|en_cours|signe]
+  operateur-ajouter <email> <operateur|support|equipe> <confidentialite AAAA-MM-JJ> [--creer-compte]
+                                            MS1b : donne un rôle de PLATEFORME à un compte (aucun rôle d'établissement) ;
+                                            la date est celle de la signature de l'engagement de confidentialité ;
+                                            --creer-compte : crée le compte absent, SANS mot de passe utilisable
+                                            (à choisir par « mot de passe oublié ») ; affiche l'UUID de l'opérateur
+  operateur-desactiver <operateur-uuid>     retire ce rôle (la ligne reste, pour la traçabilité)
   inviter-admin <etablissement-uuid> <operateur-uuid> <email> <nom> [prenom]
                                             MS1b : invite (ou ré-invite, l'ancien lien est annulé) le premier
-                                            administrateur ; le lien pointe vers le domaine de l'établissement ;
+                                            administrateur ; autre personne : la fiche la suit ; le lien pointe vers le domaine de l'établissement ;
                                             l'opérateur doit être actif dans plt_operateur ; refusé si un
                                             administrateur existe déjà
   declarer <etablissement-uuid> <slug> <nom>  déclare un établissement ou change son slug/nom
@@ -118,6 +124,38 @@ async fn plateforme_domaine(args: &[String]) -> i32 {
             .await
             .map(|i| format!("établissement {} créé : {} ({})", i.id, i.slug, i.nom))
             .map_err(|e| e.to_string()),
+        ("operateur-ajouter", 4 | 5) => {
+            let creer_compte = args.len() == 5;
+            if creer_compte && args[4] != "--creer-compte" {
+                Err("option inconnue (attendu : --creer-compte)".into())
+            } else {
+                match chrono::NaiveDate::parse_from_str(&args[3], "%Y-%m-%d") {
+                    Err(_) => Err("date de confidentialité invalide (AAAA-MM-JJ)".into()),
+                    Ok(le) => ent
+                        .ajouter_operateur_plateforme(&args[1], &args[2], le, creer_compte)
+                        .await
+                        .map(|o| {
+                            let compte = if o.compte_cree { " (compte créé, sans mot de passe utilisable)" } else { "" };
+                            format!("opérateur {} actif{compte}", o.user_id)
+                        })
+                        .map_err(|e| e.to_string()),
+                }
+            }
+        }
+        ("operateur-desactiver", 2) => match etab(1) {
+            Some(id) => ent
+                .desactiver_operateur_plateforme(id)
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|fait| {
+                    if fait {
+                        Ok(format!("opérateur {id} désactivé"))
+                    } else {
+                        Err("aucun opérateur de la plateforme avec cet identifiant".into())
+                    }
+                }),
+            None => Err("UUID d'opérateur invalide".into()),
+        },
         ("inviter-admin", 5 | 6) => match (etab(1), etab(2)) {
             (Some(id), Some(operateur)) => {
                 let domaine = ent
@@ -197,6 +235,15 @@ async fn plateforme_domaine(args: &[String]) -> i32 {
 /// MS1a : `preparer` / `creer-complet`. Options `--clé=valeur` ; aucune donnée personnelle n'est lue ni écrite.
 async fn cli_creation(ent: &ent_db::PgEnt, commande: &str, opts: &[String]) -> Result<String, String> {
     use ent_db::mise_en_service::{DemandeCreation, EtatContrat, Secteur, SousTraitance};
+    const OPTIONS: [&str; 9] = [
+        "slug", "nom", "uai", "secteur", "contrat", "sous-traitance", "degres", "fuseau", "offre",
+    ];
+    for o in opts {
+        let cle = o.strip_prefix("--").and_then(|o| o.split_once('=')).map(|(c, _)| c);
+        if !cle.is_some_and(|c| c == "domaine-base" || OPTIONS.contains(&c)) {
+            return Err(format!("option inconnue : {o} (voir --aide)"));
+        }
+    }
     let get = |cle: &str| -> Option<String> {
         let prefixe = format!("--{cle}=");
         opts.iter().find_map(|o| o.strip_prefix(&prefixe).map(str::to_string))

@@ -25,9 +25,11 @@ use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use domain_eleve::DomainError;
 
-use crate::dossier_personnes::{creer_personne_tx, PersonneSaisie, SourceLien};
+use crate::dossier_personnes::{
+    creer_personne_tx, modifier_personne_tx, personne_tx, PersonneSaisie, SourceLien,
+};
 use crate::personnels_acces::InvitationEmise;
-use ent_auth::{normalize_email, Role};
+use ent_auth::{hash_password, normalize_email, Role};
 
 fn db(err: sqlx::Error) -> EntDbError {
     EntDbError::Domain(map_sqlx("mise_en_service", err))
@@ -497,9 +499,12 @@ impl PgEnt {
     /// * réservé à un compte **opérateur actif** de la plateforme (`plt_operateur`, rôle `operateur`) ; l'opérateur n'obtient
     ///   aucun rôle dans l'établissement ;
     /// * refusé (`Conflit`) si l'établissement a déjà un administrateur : ce n'est plus une mise en service ;
-    /// * la première fois : la personne et l'agent sont créés puis l'invitation émise, **en une transaction** ; ensuite : la
-    ///   même fiche est réutilisée et l'ancien lien est annulé avant l'émission (jamais deux liens valables), avec une
-    ///   adresse éventuellement **remplacée** ;
+    /// * refusé (`Forbidden`) si l'adresse est celle de l'opérateur : il n'obtient jamais de rôle dans l'établissement ;
+    /// * la première fois : la personne et l'agent sont créés puis l'invitation émise, **en une transaction** ;
+    /// * ensuite, toute invitation d'administrateur en attente est annulée avant l'émission (jamais deux liens valables),
+    ///   et la fiche **suit la personne invitée** : même adresse, la fiche est réutilisée (nom et prénom corrigés) ; autre
+    ///   personne et fiche sans compte, son identité et son adresse sont remplacées (anciennes valeurs dans les
+    ///   versions) ; autre personne et fiche déjà liée à un compte, une **nouvelle fiche** est créée ;
     /// * l'envoi suit la validation ; un envoi qui échoue annule l'invitation (le jeton n'a jamais quitté le serveur).
     pub async fn inviter_premier_administrateur(
         &self,
@@ -534,6 +539,24 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etablissement_id)
             .await
             .map_err(db)?;
+        // Un seul lancement à la fois par établissement : deux invitations simultanées ne créent ni deux fiches ni deux liens.
+        sqlx::query("SELECT id FROM ent_etablissement WHERE id = $1 FOR NO KEY UPDATE")
+            .bind(etablissement_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        // L'ancien lien d'abord : si son titulaire est en train de l'accepter, cette écriture attend la fin de son
+        // acceptation, et le contrôle « déjà un administrateur » qui suit la voit. Un refus annule tout.
+        sqlx::query(
+            "UPDATE ent_agent_invitation SET annulee_le = now(), annulee_par_user_id = $2
+              WHERE etablissement_id = $1 AND profil_base = 'admin'
+                AND utilisee_le IS NULL AND annulee_le IS NULL",
+        )
+        .bind(etablissement_id)
+        .bind(operateur)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         let (admins,): (i64,) = sqlx::query_as(
             "SELECT count(*) FROM ent_membership WHERE etablissement_id = $1 AND role = 'admin'",
         )
@@ -544,26 +567,72 @@ impl PgEnt {
         if admins > 0 {
             return Err(EntDbError::Domain(DomainError::Conflit));
         }
-        // Une compte qui porte déjà cette adresse dans un autre établissement n'est pas un obstacle (identité partagée,
+        let (soi_meme,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM ent_user WHERE id = $1 AND lower(email) = $2)",
+        )
+        .bind(operateur)
+        .bind(&email)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if soi_meme {
+            return Err(EntDbError::Forbidden);
+        }
+        let saisie = PersonneSaisie {
+            nom: nom.to_string(),
+            prenom: admin.prenom.clone(),
+            email: Some(email.clone()),
+            ..Default::default()
+        }
+        .normaliser()?;
+        // Un compte qui porte déjà cette adresse dans un autre établissement n'est pas un obstacle (identité partagée,
         // D-013) : l'acceptation demandera la confirmation explicite prévue par le socle 6.
-        let precedent: Option<(Uuid,)> = sqlx::query_as(
-            "SELECT agent_id FROM ent_agent_invitation
-              WHERE etablissement_id = $1 AND profil_base = 'admin' ORDER BY cree_le LIMIT 1",
+        //
+        // Dernière fiche invitée **par la plateforme** (une fiche invitée par un ancien administrateur de l'établissement
+        // appartient à son dossier du personnel : la plateforme ne la réécrit jamais).
+        let precedent: Option<(Uuid, Uuid, bool)> = sqlx::query_as(
+            "SELECT i.agent_id, a.personne_id,
+                    COALESCE(lower(p.email) = $2, false) OR COALESCE(lower(u.email) = $2, false)
+               FROM ent_agent_invitation i
+               JOIN ent_agent a ON a.etablissement_id = i.etablissement_id AND a.id = i.agent_id
+               JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
+               LEFT JOIN ent_user u ON u.id = p.user_id
+              WHERE i.etablissement_id = $1 AND i.profil_base = 'admin'
+                AND a.fusionne_dans_agent_id IS NULL AND p.fusionnee_dans IS NULL
+                AND EXISTS (SELECT 1 FROM plt_operateur o WHERE o.user_id = i.cree_par_user_id)
+              ORDER BY i.cree_le DESC, i.id LIMIT 1",
         )
         .bind(etablissement_id)
+        .bind(&email)
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let agent_id = match precedent {
-            Some((agent,)) => agent,
-            None => {
-                let saisie = PersonneSaisie {
-                    nom: nom.to_string(),
-                    prenom: admin.prenom.clone(),
-                    email: Some(email.clone()),
-                    ..Default::default()
+        let mut reutilise: Option<Uuid> = None;
+        if let Some((agent, personne_id, meme_personne)) = precedent {
+            let avant = personne_tx(&mut tx, etablissement_id, personne_id, true)
+                .await?
+                .ok_or(EntDbError::Domain(DomainError::NotFound))?;
+            if avant.user_id.is_none() {
+                let mut nouvelle = saisie.clone();
+                if meme_personne {
+                    // Même personne : on corrige son nom, on ne perd rien de ce que la fiche porte déjà.
+                    nouvelle.prenom = nouvelle.prenom.or_else(|| avant.prenom.clone());
+                    nouvelle.civilite = avant.civilite.clone();
+                    nouvelle.telephone = avant.telephone.clone();
+                    nouvelle.telephone_2 = avant.telephone_2.clone();
+                    nouvelle.adresse = avant.adresse.clone();
                 }
-                .normaliser()?;
+                modifier_personne_tx(&mut tx, etablissement_id, operateur, &avant, &nouvelle)
+                    .await?;
+                reutilise = Some(agent);
+            } else if meme_personne {
+                // Fiche déjà liée au compte de cette même personne : elle en est maîtresse, rien n'y est réécrit.
+                reutilise = Some(agent);
+            }
+        }
+        let agent_id = match reutilise {
+            Some(agent) => agent,
+            None => {
                 let personne_id = creer_personne_tx(
                     &mut tx,
                     etablissement_id,
@@ -588,7 +657,7 @@ impl PgEnt {
             }
         };
         let (brut, ligne) = self
-            .emettre_invitation_tx(
+            .preparer_et_emettre_tx(
                 &mut tx,
                 etablissement_id,
                 operateur,
@@ -604,7 +673,7 @@ impl PgEnt {
             etablissement_id,
             "premier_admin_invite",
             "Premier administrateur invité par la plateforme",
-            serde_json::json!({ "acteur": "plateforme", "renvoi": precedent.is_some() }),
+            serde_json::json!({ "acteur": "plateforme", "renvoi": reutilise.is_some(), "remplacement": precedent.is_some_and(|(_, _, meme)| !meme) }),
         )
         .await;
         self.livrer_invitation(
@@ -616,5 +685,106 @@ impl PgEnt {
             public_base_url,
         )
         .await
+    }
+}
+
+/// Rôles d'un compte de la plateforme (contrainte de `plt_operateur`) ; seul `operateur` peut inviter un administrateur.
+pub const ROLES_PLATEFORME: &[&str] = &["operateur", "support", "equipe"];
+
+/// Résultat de [`PgEnt::ajouter_operateur_plateforme`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OperateurAjoute {
+    pub user_id: Uuid,
+    /// Le compte n'existait pas et a été créé (sans mot de passe utilisable).
+    pub compte_cree: bool,
+}
+
+impl PgEnt {
+    /// Donne (ou rend) à un compte un rôle de **plateforme**, avec la date de signature de son engagement de
+    /// confidentialité. Réservé à l'outil d'exploitation (accès direct à la base) : aucune route HTTP.
+    ///
+    /// * Compte absent : `NotFound`, sauf `creer_compte` (première mise en service, aucun compte n'existe encore). Le
+    ///   compte créé porte le condensat d'un secret aléatoire **jamais rendu, écrit ni journalisé** : aucun mot de passe ne
+    ///   permet de s'y connecter tant que son titulaire n'en a pas choisi un par « mot de passe oublié ».
+    /// * Aucun rôle dans aucun établissement n'est donné (D-013).
+    /// * Rejouable : le même compte garde une seule ligne ; rôle, date et état sont mis à jour.
+    pub async fn ajouter_operateur_plateforme(
+        &self,
+        email: &str,
+        role: &str,
+        confidentialite_le: NaiveDate,
+        creer_compte: bool,
+    ) -> Result<OperateurAjoute, EntDbError> {
+        let invalide = || EntDbError::Domain(DomainError::ValeurInvalide);
+        let email = normalize_email(email).map_err(|_| invalide())?;
+        if !ROLES_PLATEFORME.contains(&role) {
+            return Err(invalide());
+        }
+        let mut tx = self.pool().begin().await.map_err(db)?;
+        // Un engagement se constate, il ne s'anticipe pas (jour de la plateforme : Europe/Paris).
+        let (futur,): (bool,) =
+            sqlx::query_as("SELECT $1::date > (now() AT TIME ZONE 'Europe/Paris')::date")
+                .bind(confidentialite_le)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+        if futur {
+            return Err(invalide());
+        }
+        let existant: Option<(Uuid,)> =
+            sqlx::query_as("SELECT id FROM ent_user WHERE lower(email) = $1")
+                .bind(&email)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
+        let (user_id, compte_cree) = match existant {
+            Some((u,)) => (u, false),
+            None if creer_compte => {
+                let secret = format!("{}{}", Uuid::new_v4(), Uuid::new_v4());
+                let condensat = hash_password(&secret)
+                    .map_err(|_| EntDbError::Domain(DomainError::Infrastructure))?;
+                let u = Uuid::new_v4();
+                sqlx::query("INSERT INTO ent_user (id, email, password_hash) VALUES ($1, $2, $3)")
+                    .bind(u)
+                    .bind(&email)
+                    .bind(condensat)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db)?;
+                (u, true)
+            }
+            None => return Err(EntDbError::Domain(DomainError::NotFound)),
+        };
+        sqlx::query(
+            "INSERT INTO plt_operateur (user_id, role, confidentialite_signee_le, actif)
+             VALUES ($1, $2, $3::date::timestamp AT TIME ZONE 'Europe/Paris', true)
+             ON CONFLICT (user_id) DO UPDATE
+                SET role = EXCLUDED.role, confidentialite_signee_le = EXCLUDED.confidentialite_signee_le,
+                    actif = true, modifie_le = now()",
+        )
+        .bind(user_id)
+        .bind(role)
+        .bind(confidentialite_le)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(OperateurAjoute {
+            user_id,
+            compte_cree,
+        })
+    }
+
+    /// Désactive un compte de la plateforme : il ne peut plus inviter ; la ligne et le compte restent (traçabilité).
+    /// `false` si aucun compte de plateforme n'a cet identifiant.
+    pub async fn desactiver_operateur_plateforme(&self, user_id: Uuid) -> Result<bool, EntDbError> {
+        let r = sqlx::query(
+            "UPDATE plt_operateur SET actif = false, modifie_le = now() WHERE user_id = $1",
+        )
+        .bind(user_id)
+        .execute(self.pool())
+        .await
+        .map_err(db)?;
+        Ok(r.rows_affected() == 1)
     }
 }

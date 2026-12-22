@@ -25,9 +25,10 @@ Le lot remplace le squelette `creer_etablissement_plateforme` (MS0) par la vraie
 
 - Réservé à un compte **opérateur actif** de `plt_operateur` (rôle `operateur`, compte réel : clé étrangère vers `ent_user` ajoutée à la migration 2561) ; un support, un opérateur désactivé ou inconnu sont refusés. L'opérateur n'obtient **aucun rôle** dans l'établissement.
 - Première invitation : la fiche de personne, l'agent et l'invitation (profil `admin`, lien à usage unique de 7 jours, jeton jamais stocké) sont créés **en une transaction** ; l'envoi suit la validation et un envoi raté annule l'invitation. À l'acceptation, la politique du socle 1 s'applique (passkey obligatoire).
-- Renvoi ou remplacement (MSE-105) : la même fiche est réutilisée, l'ancien lien est annulé avant l'émission (jamais deux liens valables) et l'adresse peut changer.
+- Opérateurs : `ent-api plateforme-domaine operateur-ajouter <e-mail> <operateur|support|equipe> <date de confidentialité> [--creer-compte]` et `operateur-desactiver <uuid>`. Aucun rôle d'établissement n'est donné ; un compte créé par `--creer-compte` n'a aucun mot de passe utilisable (secret aléatoire jamais rendu).
+- Renvoi ou remplacement (MSE-105) : toute invitation d'administrateur en attente est annulée avant l'émission (jamais deux liens valables, un seul lancement à la fois par établissement). Même adresse : la même fiche est réutilisée. Autre personne : si la fiche n'a pas de compte, son nom, son prénom et son adresse suivent la nouvelle personne (anciennes valeurs dans les versions) ; si elle a déjà un compte, une nouvelle fiche est créée et l'ancienne n'est pas touchée. L'opérateur ne peut pas s'inviter lui-même.
 - Refusé (`Conflit`) si l'établissement a déjà un administrateur : ce n'est plus de la mise en service. Adresse invalide, URL vide ou messagerie absente : refus avant toute écriture.
-- Réutilise l'émission du socle 6 (`emettre_invitation_tx`, `livrer_invitation`, rendues `pub(crate)`) : aucune seconde mécanique d'invitation.
+- Réutilise l'émission du socle 6 (`preparer_et_emettre_tx`, avec ses contrôles, et `livrer_invitation`, rendues `pub(crate)`) : aucune seconde mécanique d'invitation.
 
 ## Reste de MS1 (lots suivants)
 
@@ -40,6 +41,7 @@ Un seul fichier d'intégration, `ent-rust/crates/ent-db/tests/mise_en_service_ms
 
 - sans base (8) : demande valide, identifiants refusés, UAI, tous les problèmes listés, contrat commercial, pilote sans sous-traitance, domaine de base, codes stables ;
 - base locale MS1a (3) : création complète et ses effets (domaine, fuseau, profil dédoublonné, contrat, santé fermée, aucun compte) ; conflits (slug, domaine, UAI), identifiant réservé et fuseau inconnu sans effet de bord ; contrat jamais supprimé ni rouvert, opérateur actif sans confidentialité refusé.
+- ajoutés à la contre-revue du 22/12 (3, pas encore exécutés en local) : remplacement (fiche, anciens liens inutilisables, fiche avec compte intacte), deux lancements simultanés, opérateur ajouté puis désactivé ;
 - base locale MS1b (2) : opérateur (support, désactivé, inconnu refusés), refus sans écriture, première invitation, renvoi avec une autre adresse (un seul lien valable, une seule fiche d'agent, l'opérateur sans rôle), refus quand un administrateur existe.
 
 Les tests sont en dehors du crate (test d'intégration) : le binaire de test unitaire d'`ent-db` dépasse la mémoire de la machine de rédaction (15 Go) ; les gardes du crate (registre des données, compteur RLS) n'ont donc **pas** été exécutées ici, seulement relues (liste triée, `avec_etab` sur les deux tables portant `etablissement_id`). La CI doit les confirmer.

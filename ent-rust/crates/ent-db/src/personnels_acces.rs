@@ -289,7 +289,7 @@ impl PgEnt {
     /// Émet une invitation dans la transaction : annule l'éventuelle invitation en attente de
     /// l'agent (relancer = annuler + émettre), écrit l'empreinte, journalise, publie.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) async fn emettre_invitation_tx(
+    async fn emettre_invitation_tx(
         &self,
         tx: &mut PgConnection,
         etab: Uuid,
@@ -429,7 +429,7 @@ impl PgEnt {
 
     /// Contrôles propres à une cible, puis émission (partagé par l'invitation simple, le lot et la relance).
     #[allow(clippy::too_many_arguments)]
-    async fn preparer_et_emettre_tx(
+    pub(crate) async fn preparer_et_emettre_tx(
         &self,
         tx: &mut PgConnection,
         etab: Uuid,
