@@ -47,6 +47,8 @@ use crate::voyages_repo::{
 };
 
 const ETATS_CAMPAGNE: [&str; 3] = ["ouverte", "prete", "en_cours"];
+/// Message **unique** de tout refus d'opposition : il ne dit jamais si l'autre titulaire a signé.
+pub const MESSAGE_OPPOSITION_IMPOSSIBLE: &str = "Votre opposition ne peut pas être enregistrée pour cette sortie.";
 const GUICHET_MASSE_MAX: usize = 200;
 
 // ───────────────────────── Types ─────────────────────────
@@ -831,7 +833,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
         if etat != "remplie" {
-            return Err(refus(RefusMetier::Conflit, "Vous pouvez vous opposer quand l'autre responsable a déjà accepté ; sinon, refusez directement."));
+            return Err(refus(RefusMetier::Conflit, MESSAGE_OPPOSITION_IMPOSSIBLE));
         }
         let deja: Option<String> = sqlx::query_scalar(
             "SELECT etat FROM ent_sortie_exigence WHERE etablissement_id = $1 AND participant_id = $2 AND code = $3",
@@ -843,7 +845,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if deja.as_deref() == Some("attendue") {
-            return Err(refus(RefusMetier::Conflit, "Votre désaccord est déjà porté à la connaissance de la direction."));
+            return Err(refus(RefusMetier::Conflit, MESSAGE_OPPOSITION_IMPOSSIBLE));
         }
         poser_desaccord(&mut t, a, &s, id, participant, personne).await?;
         t.commit().await.map_err(db)?;
