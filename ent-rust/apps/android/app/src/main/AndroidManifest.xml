@@ -43,6 +43,17 @@
             </intent-filter>
         </activity>
 
+        <!-- Remet à l'appareil photo un fichier privé du cache pour la photo de facture (accès temporaire, à ce seul fichier). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.photos"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/chemins_photo" />
+        </provider>
+
         <!-- Écran de scan zxing (orientation libre). -->
         <activity
             android:name="com.journeyapps.barcodescanner.CaptureActivity"
