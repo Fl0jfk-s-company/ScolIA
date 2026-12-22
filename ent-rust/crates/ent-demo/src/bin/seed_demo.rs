@@ -345,7 +345,7 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                         }
                     }
                     // Voyage en dernier : ses versements exigent la facturation des familles.
-                    match ent_demo::charger_voyages::charger_voyages(&ent, &jeu, etab).await {
+                    match ent_demo::charger_voyages::charger_voyages(&ent, &jeu, etab, admin).await {
                         Ok((n, v, refus)) => {
                             println!("voyages : {n} créé(s) et ouvert(s) aux inscriptions, {v} versement(s) pointé(s)");
                             refus.iter().for_each(|r| println!("  refus : {r}"));
