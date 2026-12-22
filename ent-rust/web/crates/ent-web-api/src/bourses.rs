@@ -570,6 +570,7 @@ pub struct MembreCommission {
     pub id: Uuid,
     pub fonds_id: Uuid,
     pub user_id: Uuid,
+    pub libelle: String,
     pub debut: NaiveDate,
     pub fin: Option<NaiveDate>,
 }
@@ -596,6 +597,7 @@ pub struct FondsCommission {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct ConsultationCommission {
     pub user_id: Uuid,
+    pub libelle: String,
     pub nb_lignes: i32,
     pub cree_le: DateTime<Utc>,
 }

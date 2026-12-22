@@ -316,7 +316,7 @@ fn Commission(fonds: Uuid, ecriture: Ecriture) -> impl IntoView {
                             let id = m.id;
                             view! {
                                 <li>
-                                    {format!("Compte {} depuis le {}", m.user_id, m.debut.format("%d/%m/%Y"))}
+                                    {format!("{} depuis le {}", m.libelle, m.debut.format("%d/%m/%Y"))}
                                     {m.fin.map(|f| format!(" — retiré le {}", f.format("%d/%m/%Y")))}
                                     {actif.then(|| view! {
                                         <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
@@ -351,7 +351,7 @@ fn Commission(fonds: Uuid, ecriture: Ecriture) -> impl IntoView {
                 Some(Ok(l)) if !l.is_empty() => view! {
                     <ul>
                         {l.into_iter().take(20).map(|c| view! {
-                            <li>{format!("{} — compte {} — {} demande(s) lue(s)", c.cree_le.format("%d/%m/%Y %H:%M"), c.user_id, c.nb_lignes)}</li>
+                            <li>{format!("{} — {} — {} demande(s) lue(s)", c.cree_le.format("%d/%m/%Y %H:%M"), c.libelle, c.nb_lignes)}</li>
                         }).collect_view()}
                     </ul>
                 }.into_any(),
@@ -447,6 +447,11 @@ fn Deposer(fonds: Uuid, cantine: bool, ecriture: Ecriture) -> impl IntoView {
             session::client().eleves_liste(&f).await.map(|r| r.eleves)
         }
     });
+    // Une nouvelle recherche oublie l'élève choisi.
+    Effect::new(move |_| {
+        recherche.track();
+        eleve.set(String::new());
+    });
     let soumettre = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let Ok(e) = eleve.get_untracked().parse::<Uuid>() else {
@@ -482,7 +487,9 @@ fn Deposer(fonds: Uuid, cantine: bool, ecriture: Ecriture) -> impl IntoView {
                 <ChampTexte id="brs-fd-q" libelle="Rechercher l'élève" valeur=recherche aide="Au moins deux lettres du nom ou du prénom."/>
                 {move || match candidats.get() {
                     Some(Ok(l)) if !l.is_empty() => {
-                        let options = l.into_iter().map(|e| (e.id.to_string(), format!("{} {} {}", e.prenom, e.nom, e.classe.unwrap_or_default()))).collect();
+                        let options = std::iter::once((String::new(), "Choisir un élève".to_string()))
+                            .chain(l.into_iter().map(|e| (e.id.to_string(), format!("{} {} {}", e.prenom, e.nom, e.classe.unwrap_or_default()))))
+                            .collect();
                         view! { <Selection id="brs-fd-eleve" libelle="Élève" valeur=eleve options=options requis=true/> }.into_any()
                     }
                     _ => ().into_any(),

@@ -199,6 +199,9 @@ async fn un_membre_de_la_commission_lit_la_vue_pseudonymisee_et_chaque_lecture_e
     // Désigner : réservé à la gestion ; un compte inexistant est refusé ; pas de doublon actif.
     assert!(matches!(ent.bourses_fonds_membre_ajouter_for_actor(etab, membre, "parent", social.id, AjouterMembre { user_id: membre }).await, Err(EntDbError::Forbidden)));
     assert!(matches!(ent.bourses_fonds_membre_ajouter_for_actor(etab, compta, "compta", social.id, AjouterMembre { user_id: Uuid::new_v4() }).await, Err(EntDbError::Refus(RefusMetier::Invalide, _))));
+    // Un compte d'élève ne siège pas à la commission.
+    let eleve = cast.eleves.iter().find_map(|e| e.compte.as_ref()).expect("un compte élève au labo").user_id;
+    assert!(matches!(ent.bourses_fonds_membre_ajouter_for_actor(etab, compta, "compta", social.id, AjouterMembre { user_id: eleve }).await, Err(EntDbError::Refus(RefusMetier::Invalide, _))));
     let m = ent.bourses_fonds_membre_ajouter_for_actor(etab, compta, "compta", social.id, AjouterMembre { user_id: membre }).await.unwrap();
     // Recherche de comptes : gestion seulement, deux lettres au moins.
     assert!(matches!(ent.bourses_fonds_comptes_for_actor(etab, membre, "parent", "ab").await, Err(EntDbError::Forbidden)));

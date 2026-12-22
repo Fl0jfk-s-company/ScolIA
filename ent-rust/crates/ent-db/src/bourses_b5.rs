@@ -153,6 +153,8 @@ pub struct MembreCommissionVue {
     pub id: Uuid,
     pub fonds_id: Uuid,
     pub user_id: Uuid,
+    /// Nom affiché du compte, à défaut son courriel.
+    pub libelle: String,
     pub debut: NaiveDate,
     pub fin: Option<NaiveDate>,
 }
@@ -169,6 +171,7 @@ pub struct CompteCandidatVue {
 #[derive(Debug, Clone, Serialize)]
 pub struct ConsultationCommissionVue {
     pub user_id: Uuid,
+    pub libelle: String,
     pub nb_lignes: i32,
     pub cree_le: DateTime<Utc>,
 }
@@ -453,14 +456,14 @@ impl PgEnt {
         if existe.is_none() {
             return Err(introuvable());
         }
-        let compte: Option<(Uuid,)> = sqlx::query_as("SELECT m.user_id FROM ent_membership m WHERE m.etablissement_id = $1 AND m.user_id = $2 AND m.etat = 'ouvert' AND (m.date_fin IS NULL OR m.date_fin >= ent_aujourdhui_etab(m.etablissement_id)) AND NOT ent_agent_acces_suspendu(m.user_id, m.etablissement_id)")
+        let compte: Option<(Uuid,)> = sqlx::query_as("SELECT m.user_id FROM ent_membership m WHERE m.etablissement_id = $1 AND m.user_id = $2 AND m.role <> 'eleve' AND m.etat = 'ouvert' AND (m.date_fin IS NULL OR m.date_fin >= ent_aujourdhui_etab(m.etablissement_id)) AND NOT ent_agent_acces_suspendu(m.user_id, m.etablissement_id)")
             .bind(etab)
             .bind(cmd.user_id)
             .fetch_optional(&mut *tx)
             .await
             .map_err(db)?;
         if compte.is_none() {
-            return Err(refus(RefusMetier::Invalide, "ce compte n'existe pas (ou n'est plus actif) dans l'établissement : un membre doit déjà avoir un compte actif"));
+            return Err(refus(RefusMetier::Invalide, "compte introuvable, inactif ou d'élève : un membre doit déjà avoir un compte d'adulte actif dans l'établissement"));
         }
         let id = Uuid::new_v4();
         let r = sqlx::query(
@@ -539,7 +542,11 @@ impl PgEnt {
     pub async fn bourses_fonds_membres_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, fonds: Uuid) -> Result<Vec<MembreCommissionVue>, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let rows = sqlx::query("SELECT id, fonds_id, user_id, debut, fin FROM brs_fonds_membre WHERE etablissement_id = $1 AND fonds_id = $2 ORDER BY debut DESC, cree_le DESC LIMIT $3")
+        let rows = sqlx::query(
+            "SELECT b.id, b.fonds_id, b.user_id, b.debut, b.fin, COALESCE(NULLIF(btrim(u.display_name), ''), u.email, '') AS libelle
+               FROM brs_fonds_membre b LEFT JOIN ent_user u ON u.id = b.user_id
+              WHERE b.etablissement_id = $1 AND b.fonds_id = $2 ORDER BY b.debut DESC, b.cree_le DESC LIMIT $3",
+        )
             .bind(etab)
             .bind(fonds)
             .bind(LISTE_MAX)
@@ -624,7 +631,11 @@ impl PgEnt {
     pub async fn bourses_fonds_consultations_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, fonds: Uuid) -> Result<Vec<ConsultationCommissionVue>, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let rows = sqlx::query("SELECT user_id, nb_lignes, cree_le FROM brs_fonds_consultation WHERE etablissement_id = $1 AND fonds_id = $2 ORDER BY cree_le DESC LIMIT $3")
+        let rows = sqlx::query(
+            "SELECT c.user_id, c.nb_lignes, c.cree_le, COALESCE(NULLIF(btrim(u.display_name), ''), u.email, '') AS libelle
+               FROM brs_fonds_consultation c LEFT JOIN ent_user u ON u.id = c.user_id
+              WHERE c.etablissement_id = $1 AND c.fonds_id = $2 ORDER BY c.cree_le DESC LIMIT $3",
+        )
             .bind(etab)
             .bind(fonds)
             .bind(LISTE_MAX)
@@ -632,7 +643,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(rows.into_iter().map(|r| ConsultationCommissionVue { user_id: r.get("user_id"), nb_lignes: r.get("nb_lignes"), cree_le: r.get("cree_le") }).collect())
+        Ok(rows.into_iter().map(|r| ConsultationCommissionVue { user_id: r.get("user_id"), libelle: r.get("libelle"), nb_lignes: r.get("nb_lignes"), cree_le: r.get("cree_le") }).collect())
     }
 
     pub async fn bourses_fonds_demande_deposer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: DeposerDemande) -> Result<DemandeVue, EntDbError> {
@@ -926,11 +937,14 @@ fn commission_ligne(r: sqlx::postgres::PgRow) -> DemandeCommissionVue {
 }
 
 fn membre_ligne(r: sqlx::postgres::PgRow) -> MembreCommissionVue {
-    MembreCommissionVue { id: r.get("id"), fonds_id: r.get("fonds_id"), user_id: r.get("user_id"), debut: r.get("debut"), fin: r.get("fin") }
+    MembreCommissionVue { id: r.get("id"), fonds_id: r.get("fonds_id"), user_id: r.get("user_id"), libelle: r.get("libelle"), debut: r.get("debut"), fin: r.get("fin") }
 }
 
 async fn membre_vue(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<MembreCommissionVue, EntDbError> {
-    let r = sqlx::query("SELECT id, fonds_id, user_id, debut, fin FROM brs_fonds_membre WHERE etablissement_id = $1 AND id = $2")
+    let r = sqlx::query(
+        "SELECT b.id, b.fonds_id, b.user_id, b.debut, b.fin, COALESCE(NULLIF(btrim(u.display_name), ''), u.email, '') AS libelle
+           FROM brs_fonds_membre b LEFT JOIN ent_user u ON u.id = b.user_id WHERE b.etablissement_id = $1 AND b.id = $2",
+    )
         .bind(etab)
         .bind(id)
         .fetch_optional(conn)
