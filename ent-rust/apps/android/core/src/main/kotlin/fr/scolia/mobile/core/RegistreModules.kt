@@ -20,6 +20,7 @@ object RegistreModules {
         Achats.DECLARATION,
         FacturesAViser.DECLARATION,
         Annuaire.DECLARATION_SERVICE,
+        CourrierPersonnel.DECLARATION,
         Cdi.DECLARATION,
         ExamensCentre.DECLARATION,
         PaieCompteurs.DECLARATION,
@@ -55,6 +56,8 @@ object RegistreModules {
         RetardsModule.declaration,
         Apprentissage.DECLARATION,
         Orientation.DECLARATION,
+        Reinscription.DECLARATION,
+        RemiseCopie.DECLARATION,
     )
 
     fun priorite(m: Module): Int? = declarations.firstOrNull { it.module == m }?.priorite

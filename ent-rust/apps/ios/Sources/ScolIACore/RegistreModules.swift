@@ -18,6 +18,7 @@ public enum RegistreModules {
             Achats.declaration,
             FacturesAViser.declaration,
             Annuaire.declarationService,
+            CourrierPersonnel.declaration,
             Cdi.declaration,
             ExamensCentre.declaration,
             PaieCompteurs.declaration,
@@ -53,6 +54,8 @@ public enum RegistreModules {
             RetardsModule.declaration,
             Apprentissage.declaration,
             Orientation.declaration,
+            Reinscription.declaration,
+            RemiseCopie.declaration,
         ]
 
     public static func priorite(_ m: Module) -> Int? {
