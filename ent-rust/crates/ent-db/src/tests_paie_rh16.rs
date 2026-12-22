@@ -422,7 +422,7 @@ async fn liste_des_calculs_pour_le_gestionnaire() {
         return;
     };
     let b = banc(&ent, &cast).await;
-    donner(&ent, b.c.etab, b.c.valid, &["paie.bulletins.lire"]).await;
+    donner(&ent, b.c.etab, b.c.valid, &["paie.bulletins.lire", "paie.valider"]).await;
     let annee = annee_neuve();
     let id = bulletin(&ent, &b, annee, 12, true, b.moi, b.contrat_moi, 152_000).await;
     let calcul: Uuid = sqlx::query_scalar("SELECT calcul_id FROM ent_paie_bulletin WHERE id = $1")

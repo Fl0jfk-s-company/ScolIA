@@ -984,7 +984,16 @@ impl PgEnt {
         Ok(())
     }
 
-    /// Lit un calcul et ses bulletins (`paie.bulletins.lire`).
+    /// Les lectures qui rendent le net ou l'impôt de tous les salariés sont réservées à qui établit la paie (`paie.calculer` ou
+    /// `paie.valider`) : `paie.bulletins.lire` seul (direction) passe par la consultation motivée, sans rien sur l'impôt (R-RH58).
+    pub(crate) async fn paie_exiger_montants(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
+        if self.fin_exiger(etab, actor, role, Action::PaieCalculer).await.is_ok() {
+            return Ok(());
+        }
+        self.fin_exiger(etab, actor, role, Action::PaieValider).await
+    }
+
+    /// Lit un calcul et ses bulletins (`paie.calculer` ou `paie.valider`).
     pub async fn paie_calcul_a(
         &self,
         etab: Uuid,
@@ -992,8 +1001,7 @@ impl PgEnt {
         role: &str,
         calcul_id: Uuid,
     ) -> Result<CalculPaieDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::PaieBulletinsLire)
-            .await?;
+        self.paie_exiger_montants(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = lire_calcul(&mut tx, etab, calcul_id).await?;
         tx.commit().await.map_err(db)?;

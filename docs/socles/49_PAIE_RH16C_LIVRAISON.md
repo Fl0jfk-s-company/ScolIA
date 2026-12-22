@@ -19,3 +19,5 @@
 - Archive remise au départ du salarié (RHP-195) et accès après départ (Q-RH9) ; dépôt « le jour du paiement » sans opposition (existe côté RH16b, pas d'écran d'opposition).
 - Vérification en navigateur (axe-core, 375 px) : à passer à la première recette.
 - Mobile : « Mes bulletins » existe déjà (RH16) ; la consultation par la direction reste au web (tâche exceptionnelle, jamais mobile).
+
+**Lectures de masse (contre-revue du 22/12)** : les bulletins d’un calcul, la liste des calculs, le journal de paie et les comparaisons exigent `paie.calculer` ou `paie.valider`. Le droit `paie.bulletins.lire` seul n’ouvre que la consultation motivée.

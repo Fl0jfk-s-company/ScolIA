@@ -145,7 +145,7 @@ async fn jamais_en_masse() {
         .unwrap();
     }
     invalide(
-        ent.paie_consulter_bulletin_a(b.c.etab, b.c.valid, COMPTA, id, MOTIF, t(9, 10))
+        ent.paie_consulter_bulletin_a(b.c.etab, b.c.valid, COMPTA, id, MOTIF, t(9, 9) + chrono::Duration::minutes(30))
             .await,
     );
     // Une heure plus tard, la fenêtre glissante s'est vidée.
@@ -170,7 +170,7 @@ async fn le_salarie_voit_les_consultations() {
     donner(&ent, b.c.etab, b.c.valid, &["paie.bulletins.lire"]).await;
     let a = annee_neuve();
     let mien = bulletin(&ent, &b, a, 11, true, b.moi, b.contrat_moi, 150_000).await;
-    let autrui = bulletin(&ent, &b, a, 11, true, b.autre, b.contrat_autre, 150_000).await;
+    let autrui = bulletin(&ent, &b, a, 10, true, b.autre, b.contrat_autre, 150_000).await;
     ent.paie_consulter_bulletin_a(b.c.etab, b.c.valid, COMPTA, mien, MOTIF, t(9, 9))
         .await
         .unwrap();
