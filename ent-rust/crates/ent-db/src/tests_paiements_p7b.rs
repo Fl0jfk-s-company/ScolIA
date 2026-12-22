@@ -371,3 +371,121 @@ async fn lot_au_fichier_produit_exige_la_declaration_fichier_non_depose_pour_etr
     .unwrap();
     assert!(decl);
 }
+
+/// B3 (argent qui sort) : un remboursement par virement déjà dans un lot validé ne s'annule pas par un chèque impayé : le constat
+/// est refusé, la base refuse aussi, et le virement ne part jamais sans crédit. Le lot annulé, l'impayé passe et le crédit est repris.
+/// (La production du fichier refuse un lot dont une ligne n'est plus validée : gardée par le code, non rejouée ici faute de
+/// compte émetteur dans ce jeu.)
+#[tokio::test]
+async fn un_cheque_impaye_ne_retire_pas_un_virement_d_un_lot_valide() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (gu, gr) = compta(&c);
+    let (du, dr) = crate::tests_paiements_p3::direction(&c);
+    let (f, cheque, credit) =
+        crate::tests_paiements_contre_revue::cheque_et_prelevement(&ent, &c).await;
+    ent.creer_remise_for_actor(
+        etab,
+        gu,
+        gr,
+        &ent_types::paiements_caisse::CreerRemiseBody {
+            reglement_ids: vec![cheque],
+        },
+    )
+    .await
+    .unwrap();
+    let dem = ent
+        .demander_remboursement_for_actor(
+            etab,
+            gu,
+            gr,
+            credit.id,
+            &DemanderRemboursementBody {
+                mode: "virement".into(),
+                montant_centimes: None,
+            },
+        )
+        .await
+        .expect("demande");
+    let v = ent
+        .valider_remboursement_for_actor(etab, du, dr, dem.id)
+        .await
+        .expect("validation");
+    assert_eq!(v.statut, "valide");
+    // Le lot validé (posé en base : le compte émetteur et les deux validations ne sont pas l'objet de ce test).
+    let lot = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_pay_lot_remboursement (id, etablissement_id, numero, etat, date_execution, total_centimes, nb_paiements,
+         emetteur_id, prepare_par_user_id, prepare_le) VALUES ($1, $2, 'B3', 'valide', $5, $6, 1, $3, $4, now())",
+    )
+    .bind(lot)
+    .bind(etab)
+    .bind(Uuid::new_v4())
+    .bind(Uuid::new_v4())
+    .bind(aujourd_hui())
+    .bind(v.montant_centimes)
+    .execute(ent.pool_verif())
+    .await
+    .expect("lot de test");
+    sqlx::query("UPDATE ent_pay_remboursement SET lot_id = $2, end_to_end_id = 'B3-001', iban_fige_empreinte = repeat('a', 64) WHERE id = $1")
+        .bind(dem.id)
+        .bind(lot)
+        .execute(ent.pool_verif())
+        .await
+        .expect("remboursement au lot");
+
+    // Le constat d'impayé demande d'abord de traiter le lot ; rien n'a bougé.
+    assert!(crate::tests_paiements_contre_revue::est_conflit(
+        ent.annuler_reglement_for_actor(
+            etab,
+            gu,
+            gr,
+            cheque,
+            &crate::tests_paiements_contre_revue::cheque_impaye()
+        )
+        .await
+    ));
+    assert_eq!(statut_remb(&ent, dem.id).await, "valide");
+    // La base refuse aussi, hors du service.
+    assert!(
+        sqlx::query("UPDATE ent_pay_remboursement SET statut = 'annule' WHERE id = $1")
+            .bind(dem.id)
+            .execute(ent.pool_verif())
+            .await
+            .is_err()
+    );
+    // Lot annulé (droit de valider et déposer requis), remboursement libre : l'impayé passe, le remboursement est annulé.
+    donner(&ent, etab, gu, &["paiements_fournisseurs.valider"]).await;
+    ent.annuler_lot_remboursements_for_actor(
+        etab,
+        gu,
+        gr,
+        lot,
+        &AnnulerLotRemboursementsBody {
+            motif: Some("impayé constaté".into()),
+            fichier_non_depose: None,
+        },
+    )
+    .await
+    .expect("lot annulé");
+    ent.annuler_reglement_for_actor(
+        etab,
+        gu,
+        gr,
+        cheque,
+        &crate::tests_paiements_contre_revue::cheque_impaye(),
+    )
+    .await
+    .expect("impayé constaté");
+    assert_eq!(statut_remb(&ent, dem.id).await, "annule");
+    let _ = f;
+}
+
+async fn statut_remb(ent: &PgEnt, id: Uuid) -> String {
+    let (s,): (String,) = sqlx::query_as("SELECT statut FROM ent_pay_remboursement WHERE id = $1")
+        .bind(id)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    s
+}

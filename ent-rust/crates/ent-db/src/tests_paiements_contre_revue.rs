@@ -48,7 +48,7 @@ fn erreur_de_saisie() -> AnnulerReglementBody {
     }
 }
 
-fn est_conflit<T>(r: Result<T, EntDbError>) -> bool {
+pub(crate) fn est_conflit<T>(r: Result<T, EntDbError>) -> bool {
     matches!(
         r,
         Err(EntDbError::ConflitDossier(_) | EntDbError::ConflitDossierDetail(_))
@@ -1073,7 +1073,7 @@ async fn le_guichet_ne_lit_que_le_compte_ouvert() {
 
 /// Facture de 100 €, fichier de prélèvement déposé, chèque de 100 € saisi et remis en banque, prélèvement passé quand même : le
 /// foyer a un crédit de 100 €. Rend la famille, le règlement en chèque et le crédit.
-async fn cheque_et_prelevement(ent: &PgEnt, c: &LaboCast) -> (Famille, Uuid, CreditDto) {
+pub(crate) async fn cheque_et_prelevement(ent: &PgEnt, c: &LaboCast) -> (Famille, Uuid, CreditDto) {
     let etab = c.etablissement_id;
     creancier_pret(ent, c, "FR14 2004 1010 0505 0001 3M02 606").await;
     let (_, (vu, vr)) = couple_n3(ent, c).await;
@@ -1153,7 +1153,7 @@ async fn rembourser(ent: &PgEnt, c: &LaboCast, credit: Uuid) {
     .unwrap();
 }
 
-fn cheque_impaye() -> AnnulerReglementBody {
+pub(crate) fn cheque_impaye() -> AnnulerReglementBody {
     AnnulerReglementBody {
         nature: "cheque_impaye".into(),
         motif: "sans provision".into(),
