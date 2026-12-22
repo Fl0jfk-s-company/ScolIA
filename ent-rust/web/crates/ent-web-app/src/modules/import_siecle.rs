@@ -341,6 +341,8 @@ mod tests {
 
     fn lot(lignes: Vec<LigneImportDto>, statut: &str, a_creer: i32) -> LotImportDto {
         LotImportDto {
+            responsables_legaux: "fichier".into(),
+            avertissements: Vec::new(),
             id: Uuid::nil(),
             format: "scolia_eleves_v1".into(),
             nom_fichier: "f".into(),

@@ -433,6 +433,51 @@ async fn preinscription_http_anti_enumeration_droits_isolation() {
         ]
     );
 
+    // PA-10 : CSV sans colonne « responsable légal » : aucun droit par défaut, signalé ; les
+    // droits ne viennent que du choix explicite, conservé sur le lot.
+    for (nom, choix, attendu) in [("Sanschoix", false, false), ("Choisi", true, true)] {
+        let csv = format!(
+            "nom;prenom;date_naissance;resp1_nom\n{nom};Ana;07/08/2014;Parent{nom}\n"
+        );
+        let mut corps = json!({ "nom_fichier": "f.csv", "contenu": csv });
+        if choix {
+            corps["tous_responsables_legaux"] = json!(true);
+        }
+        let (st, b) = appel(
+            &app,
+            "POST",
+            "/imports/eleves",
+            &[("authorization", &adm)],
+            Some(corps),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED, "{b}");
+        let lot: Value = serde_json::from_str(&b).unwrap();
+        let code = if choix { "tous_legaux" } else { "aucun_droit" };
+        assert_eq!(lot["responsables_legaux"], code, "{b}");
+        assert_eq!(lot["avertissements"].as_array().map(Vec::len), Some(1), "{b}");
+        let (st, b) = appel(
+            &app,
+            "POST",
+            &format!("/imports/{}/appliquer", lot["id"].as_str().expect("lot")),
+            &[("authorization", &adm)],
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        let (autorite, notes): (bool, bool) = sqlx::query_as(
+            "SELECT l.autorite_parentale, l.peut_voir_notes FROM ent_eleve_lien l
+               JOIN ent_eleve e ON e.id = l.eleve_id
+              WHERE e.etablissement_id = $1 AND e.nom = $2",
+        )
+        .bind(cast.etablissement_id)
+        .bind(nom)
+        .fetch_one(&verif)
+        .await
+        .unwrap();
+        assert_eq!((autorite, notes), (attendu, attendu), "{nom}");
+    }
+
     // Invitation inconnue : 400 neutre.
     let (st, _) = appel(
         &app,

@@ -110,6 +110,7 @@ pub async fn previsualiser(
             s.user_id,
             &s.role,
             &ImportBody {
+                tous_responsables_legaux: false,
                 nom_fichier: format!("SIECLE – {}", b.nom_fichier.trim()),
                 contenu: vers_csv_scolia(&lecture.eleves),
             },

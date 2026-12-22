@@ -670,6 +670,10 @@ pub struct ImportBody {
     pub nom_fichier: String,
     /// Contenu CSV (UTF-8, séparateur `;`, en-tête obligatoire) — format `scolia_eleves_v1`.
     pub contenu: String,
+    /// PA-10 : choix de la personne qui importe quand le fichier n'a pas la colonne « responsable
+    /// légal ». Faux (défaut) : aucun droit, à vérifier. Vrai : tous considérés légaux.
+    #[serde(default)]
+    pub tous_responsables_legaux: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -695,6 +699,13 @@ pub struct LotImportDto {
     pub nb_rejets: i32,
     pub nb_creees: i32,
     pub lignes: Vec<LigneImportDto>,
+    /// D'où vient « responsable légal » : `fichier`, ou, colonne absente, le choix fait à
+    /// l'aperçu (`aucun_droit`, `tous_legaux`).
+    #[serde(default)]
+    pub responsables_legaux: String,
+    /// Points à lire avant d'appliquer (colonne absente…).
+    #[serde(default)]
+    pub avertissements: Vec<String>,
 }
 
 /// `POST /imports/siecle` : exports XML de SIECLE BEE déposés par l'établissement (lot X5,
