@@ -57,3 +57,4 @@ Non concernés par ces lots : NJ-23 (internat, socle 41).
 - Règle : toute **nouvelle** version de la règle d'assiduité porte un seuil de **1 à 4** demi-journées par mois ; au-delà, refus. Source : code de l'éducation, article L131-8 (saisine de l'autorité académique à partir de quatre demi-journées sans motif légitime dans le mois).
 - Une règle existante au-dessus de 4 reste lue et n'est pas modifiée en base ; les mois arrêtés gardent leur seuil ; l'écran « Signalements d'assiduité » demande à la direction de la corriger.
 - Défaut : 4. Réglage : « Seuil de signalement » sur ce même écran (route `PUT /vs/regle-assiduite`, version datée et historisée), droit `assiduite.regle_gerer`. Aucune migration.
+- À faire : la PR 667 (profil « école ») accepte un seuil de 1 à 31 (`ecole_e0.rs:112` et migration `3000_ecole_e0_profil.sql`) ; la loi est la même, il faudra ramener la borne à **1-4** après son versement.

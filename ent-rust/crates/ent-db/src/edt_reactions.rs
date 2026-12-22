@@ -15,7 +15,7 @@
 //! (`source_event_id`, destinataire, kind). Consommateur **non rejouable** (l'état courant prime) ;
 //! aucun envoi externe.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::{NaiveDate, NaiveTime};
 use sqlx::PgConnection;
@@ -68,18 +68,51 @@ pub(crate) async fn familles_a_prevenir(tx: &mut PgConnection, etab: Uuid) -> Re
     .map_err(|e| e.to_string())
 }
 
+/// RH01 : ceux à qui un changement de ce créneau à ce jour (ou de son lot) a été annoncé et n'a pas été rétabli depuis.
+/// Eux apprennent toujours le rétablissement ou la correction, même interrupteur éteint : sinon l'élève ne vient pas.
+pub(crate) async fn deja_avertis(
+    tx: &mut PgConnection,
+    etab: Uuid,
+    creneau: Option<Uuid>,
+    jour: NaiveDate,
+    lot: Option<Uuid>,
+) -> Result<BTreeSet<Uuid>, String> {
+    let v: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT a.destinataire_user_id
+           FROM ent_notification a
+           JOIN ent_metier_event ea ON ea.id = a.source_event_id AND ea.etablissement_id = a.etablissement_id
+          WHERE a.etablissement_id = $1 AND a.kind <> 'edt_retabli' AND ea.type <> $4
+            AND ((ea.payload->>'creneau_id' = $2 AND ea.payload->>'jour' = $3)
+                 OR (ea.payload->>'lot_id' = $5 AND ea.payload->>'action' = 'pose'))
+            AND NOT EXISTS (
+                SELECT 1 FROM ent_notification r
+                  JOIN ent_metier_event er ON er.id = r.source_event_id AND er.etablissement_id = r.etablissement_id
+                 WHERE r.etablissement_id = a.etablissement_id AND r.destinataire_user_id = a.destinataire_user_id
+                   AND r.kind = 'edt_retabli' AND r.created_at > a.created_at
+                   AND er.payload->>'creneau_id' = $2 AND er.payload->>'jour' = $3)",
+    )
+    .bind(etab)
+    .bind(creneau.map(|c| c.to_string()).unwrap_or_default())
+    .bind(jour.to_string())
+    .bind(crate::edt_modif::EVT_SEANCE_RETABLIE)
+    .bind(lot.map(|l| l.to_string()))
+    .fetch_all(tx)
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(v.into_iter().collect())
+}
+
 /// (user, élève) des élèves d'un cours : comptes élèves et responsables au lien ACTIF.
-/// Premier élève rencontré par destinataire (une notification par destinataire).
+/// Premier élève rencontré par destinataire (une notification par destinataire). Interrupteur éteint (RH01) : seuls ceux
+/// déjà avertis d'un changement de ce créneau à ce jour restent destinataires.
 pub(crate) async fn destinataires(
     tx: &mut PgConnection,
     etab: Uuid,
     classe_code: &str,
     groupe_id: Option<Uuid>,
+    creneau: Option<Uuid>,
     jour: NaiveDate,
 ) -> Result<BTreeMap<Uuid, Uuid>, String> {
-    if !familles_a_prevenir(&mut *tx, etab).await? {
-        return Ok(BTreeMap::new());
-    }
     let eleves: Vec<(Uuid,)> = sqlx::query_as(
         "SELECT DISTINCT e.id
            FROM ent_eleve e
@@ -129,6 +162,10 @@ pub(crate) async fn destinataires(
     .map_err(|e| e.to_string())?;
     for (u, e) in comptes.into_iter().chain(parents) {
         out.entry(u).or_insert(e);
+    }
+    if !familles_a_prevenir(&mut *tx, etab).await? {
+        let avertis = deja_avertis(&mut *tx, etab, creneau, jour, None).await?;
+        out.retain(|u, _| avertis.contains(u));
     }
     Ok(out)
 }
@@ -198,9 +235,7 @@ async fn traiter_edt(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<
     // Alias des anciens noms (§18.1) : un événement qui porte le `modification_id` (ou `lot_edt_id`) du journal du
     // réel est traité par `d4.notifications_edt_t4` sous son nouveau nom ; ici il ne produirait qu'un doublon.
     let p = &evt.event().payload;
-    if p.get("modification_id").is_some_and(|v| !v.is_null())
-        || p.get("lot_edt_id").is_some_and(|v| !v.is_null())
-    {
+    if p.get("modification_id").is_some_and(|v| !v.is_null()) || p.get("lot_edt_id").is_some_and(|v| !v.is_null()) {
         return Ok(());
     }
     let etab = evt.etablissement_id();
@@ -329,7 +364,7 @@ async fn traiter_edt(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<
         }
         _ => return Ok(()),
     };
-    let dest = destinataires(tx, etab, &cours.classe, cours.groupe_id, jour).await?;
+    let dest = destinataires(tx, etab, &cours.classe, cours.groupe_id, Some(creneau), jour).await?;
     for (user, eleve) in dest {
         inserer(
             tx,
@@ -380,7 +415,7 @@ async fn traiter_masse(
     .map_err(|e| e.to_string())?;
     let mut par_user: HashMap<Uuid, (Uuid, i64)> = HashMap::new();
     for (classe, groupe, premier_jour, n) in groupes {
-        for (user, eleve) in destinataires(tx, etab, &classe, groupe, premier_jour).await? {
+        for (user, eleve) in destinataires(tx, etab, &classe, groupe, None, premier_jour).await? {
             let e = par_user.entry(user).or_insert((eleve, 0));
             e.1 += n;
         }

@@ -22,14 +22,7 @@ use ent_auth::Action;
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
-pub const CHAMPS_ECHANGE: [&str; 6] = [
-    "jours_centre_attendus",
-    "jours_absents",
-    "heures_realisees",
-    "etat_contrat",
-    "dates_contrat",
-    "moyennes_matieres",
-];
+pub const CHAMPS_ECHANGE: [&str; 6] = ["jours_centre_attendus", "jours_absents", "heures_realisees", "etat_contrat", "dates_contrat", "moyennes_matieres"];
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct Echange {
@@ -115,13 +108,7 @@ pub struct Ecart {
 }
 
 /// Événement d'outbox du module apprentissage, dans la transaction du fait. Charge utile : identifiants seulement (E14).
-pub(crate) async fn evenement_apprentissage(
-    conn: &mut sqlx::PgConnection,
-    etab: Uuid,
-    type_name: &str,
-    aggregate_id: Uuid,
-    acteur: Option<Uuid>,
-) -> Result<(), EntDbError> {
+pub(crate) async fn evenement_apprentissage(conn: &mut sqlx::PgConnection, etab: Uuid, type_name: &str, aggregate_id: Uuid, acteur: Option<Uuid>) -> Result<(), EntDbError> {
     use crate::outbox::Publier;
     conn.publier(ent_events::MetierEventDraft {
         etablissement_id: etab,
@@ -146,20 +133,13 @@ fn premier_du_mois(d: NaiveDate) -> NaiveDate {
 
 fn dernier_du_mois(d: NaiveDate) -> NaiveDate {
     let p = premier_du_mois(d);
-    let suivant = if p.month() == 12 {
-        NaiveDate::from_ymd_opt(p.year() + 1, 1, 1)
-    } else {
-        NaiveDate::from_ymd_opt(p.year(), p.month() + 1, 1)
-    };
+    let suivant = if p.month() == 12 { NaiveDate::from_ymd_opt(p.year() + 1, 1, 1) } else { NaiveDate::from_ymd_opt(p.year(), p.month() + 1, 1) };
     suivant.map_or(p, |s| s - Duration::days(1))
 }
 
 impl PgEnt {
     async fn cfa_exiger(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        if self
-            .a_action_etablissement(etab, acteur, role, Action::InteropCfa)
-            .await?
-        {
+        if self.a_action_etablissement(etab, acteur, role, Action::InteropCfa).await? {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -180,9 +160,7 @@ impl PgEnt {
         self.cfa_exiger(etab, acteur, role).await?;
         let (cfa, ad) = (cfa_libelle.trim(), adaptateur_code.trim());
         if cfa.is_empty() || cfa.chars().count() > 200 || ad.is_empty() || ad.chars().count() > 40 {
-            return Err(refus(
-                "CFA (200 caractères au plus) et adaptateur (40 au plus) requis",
-            ));
+            return Err(refus("CFA (200 caractères au plus) et adaptateur (40 au plus) requis"));
         }
         if !["mensuelle", "semestrielle", "a_la_demande"].contains(&frequence) {
             return Err(refus("fréquence inconnue"));
@@ -212,24 +190,12 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         }
-        crate::postbac_pba8::evenement_apprentissage(
-            &mut tx,
-            etab,
-            "interop.echange_declare",
-            id,
-            Some(acteur),
-        )
-        .await?;
+        crate::postbac_pba8::evenement_apprentissage(&mut tx, etab, "interop.echange_declare", id, Some(acteur)).await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
 
-    pub async fn echanges_cfa(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<Echange>, EntDbError> {
+    pub async fn echanges_cfa(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<Echange>, EntDbError> {
         self.cfa_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_as("SELECT id, cfa_libelle, adaptateur_code, frequence, actif FROM ent_apprentissage_echange WHERE etablissement_id = $1 ORDER BY cfa_libelle, id")
@@ -239,19 +205,13 @@ impl PgEnt {
             .map_err(db)
     }
 
-    async fn echange_actif(
-        conn: &mut sqlx::PgConnection,
-        etab: Uuid,
-        echange: Uuid,
-    ) -> Result<BTreeSet<String>, EntDbError> {
-        let a: Option<(bool,)> = sqlx::query_as(
-            "SELECT actif FROM ent_apprentissage_echange WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(echange)
-        .fetch_optional(&mut *conn)
-        .await
-        .map_err(db)?;
+    async fn echange_actif(conn: &mut sqlx::PgConnection, etab: Uuid, echange: Uuid) -> Result<BTreeSet<String>, EntDbError> {
+        let a: Option<(bool,)> = sqlx::query_as("SELECT actif FROM ent_apprentissage_echange WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(echange)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?;
         if !a.ok_or_else(introuvable)?.0 {
             return Err(conflit("cet échange est désactivé"));
         }
@@ -266,14 +226,7 @@ impl PgEnt {
 
     /// PBA-211 : arrête et fige l'export de l'assiduité en centre du mois de `mois`. Chaque contrat en cours dans le mois donne une
     /// ligne ; les champs non déclarés dans l'échange sont à zéro.
-    pub async fn export_assiduite_arreter(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        echange: Uuid,
-        mois: NaiveDate,
-    ) -> Result<ExportArrete, EntDbError> {
+    pub async fn export_assiduite_arreter(&self, etab: Uuid, acteur: Uuid, role: &str, echange: Uuid, mois: NaiveDate) -> Result<ExportArrete, EntDbError> {
         self.cfa_exiger(etab, acteur, role).await?;
         let (du, au) = (premier_du_mois(mois), dernier_du_mois(mois));
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -298,30 +251,13 @@ impl PgEnt {
                 contrat_id: contrat,
                 eleve_id: eleve,
                 reference_source: reference,
-                jours_centre_attendus: if champs.contains("jours_centre_attendus") {
-                    attendus
-                } else {
-                    0
-                },
-                jours_absents: if champs.contains("jours_absents") {
-                    absents
-                } else {
-                    0
-                },
+                jours_centre_attendus: if champs.contains("jours_centre_attendus") { attendus } else { 0 },
+                jours_absents: if champs.contains("jours_absents") { absents } else { 0 },
             });
         }
         let contenu: String = lignes
             .iter()
-            .map(|l| {
-                format!(
-                    "{}|{}|{}|{}|{}\n",
-                    l.contrat_id,
-                    l.eleve_id,
-                    l.reference_source.as_deref().unwrap_or(""),
-                    l.jours_centre_attendus,
-                    l.jours_absents
-                )
-            })
+            .map(|l| format!("{}|{}|{}|{}|{}\n", l.contrat_id, l.eleve_id, l.reference_source.as_deref().unwrap_or(""), l.jours_centre_attendus, l.jours_absents))
             .collect();
         let emp = empreinte(&format!("{du}|{au}|{contenu}"));
         let id = Uuid::new_v4();
@@ -357,33 +293,14 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        crate::postbac_pba8::evenement_apprentissage(
-            &mut tx,
-            etab,
-            "interop.envoi",
-            id,
-            Some(acteur),
-        )
-        .await?;
+        crate::postbac_pba8::evenement_apprentissage(&mut tx, etab, "interop.envoi", id, Some(acteur)).await?;
         tx.commit().await.map_err(db)?;
-        Ok(ExportArrete {
-            id,
-            empreinte: emp,
-            lignes,
-        })
+        Ok(ExportArrete { id, empreinte: emp, lignes })
     }
 
     /// PBA-212 : arrête et fige l'export des évaluations d'une période (semestre) : une ligne par contrat en cours dans la période et
     /// par matière notée (moyenne des notes publiées ramenées sur 20). L'échange doit déclarer le champ `moyennes_matieres`.
-    pub async fn export_evaluations_arreter(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        echange: Uuid,
-        du: NaiveDate,
-        au: NaiveDate,
-    ) -> Result<ExportEvaluations, EntDbError> {
+    pub async fn export_evaluations_arreter(&self, etab: Uuid, acteur: Uuid, role: &str, echange: Uuid, du: NaiveDate, au: NaiveDate) -> Result<ExportEvaluations, EntDbError> {
         self.cfa_exiger(etab, acteur, role).await?;
         if au < du || (au - du).num_days() > 400 {
             return Err(conflit("période invalide"));
@@ -412,17 +329,7 @@ impl PgEnt {
         .map_err(db)?;
         let contenu: String = lignes
             .iter()
-            .map(|l| {
-                format!(
-                    "{}|{}|{}|{}|{}|{}\n",
-                    l.contrat_id,
-                    l.eleve_id,
-                    l.reference_source.as_deref().unwrap_or(""),
-                    l.matiere_code,
-                    l.moyenne_sur_20,
-                    l.nb_notes
-                )
-            })
+            .map(|l| format!("{}|{}|{}|{}|{}|{}\n", l.contrat_id, l.eleve_id, l.reference_source.as_deref().unwrap_or(""), l.matiere_code, l.moyenne_sur_20, l.nb_notes))
             .collect();
         let emp = empreinte(&format!("{du}|{au}|{contenu}"));
         let id = Uuid::new_v4();
@@ -460,30 +367,13 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        crate::postbac_pba8::evenement_apprentissage(
-            &mut tx,
-            etab,
-            "interop.envoi",
-            id,
-            Some(acteur),
-        )
-        .await?;
+        crate::postbac_pba8::evenement_apprentissage(&mut tx, etab, "interop.envoi", id, Some(acteur)).await?;
         tx.commit().await.map_err(db)?;
-        Ok(ExportEvaluations {
-            id,
-            empreinte: emp,
-            lignes,
-        })
+        Ok(ExportEvaluations { id, empreinte: emp, lignes })
     }
 
     /// Relit un export d'évaluations figé.
-    pub async fn export_evaluations_lire(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        export: Uuid,
-    ) -> Result<ExportEvaluations, EntDbError> {
+    pub async fn export_evaluations_lire(&self, etab: Uuid, acteur: Uuid, role: &str, export: Uuid) -> Result<ExportEvaluations, EntDbError> {
         self.cfa_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e: Option<(String,)> = sqlx::query_as("SELECT empreinte FROM ent_apprentissage_export WHERE etablissement_id = $1 AND id = $2 AND nature = 'evaluations'")
@@ -502,27 +392,13 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        Ok(ExportEvaluations {
-            id: export,
-            empreinte: emp,
-            lignes,
-        })
+        Ok(ExportEvaluations { id: export, empreinte: emp, lignes })
     }
 
     /// Jours en centre attendus et, parmi eux, jours avec au moins une absence (R-PBA10, R-PBA11).
-    pub(crate) async fn assiduite_centre(
-        conn: &mut sqlx::PgConnection,
-        etab: Uuid,
-        eleve: Uuid,
-        du: NaiveDate,
-        au: NaiveDate,
-    ) -> Result<(i32, i32), EntDbError> {
+    pub(crate) async fn assiduite_centre(conn: &mut sqlx::PgConnection, etab: Uuid, eleve: Uuid, du: NaiveDate, au: NaiveDate) -> Result<(i32, i32), EntDbError> {
         let lieux = lieux_sur(conn, etab, eleve, du, au).await?;
-        let centre: BTreeSet<NaiveDate> = lieux
-            .into_iter()
-            .filter(|(_, l)| l == "centre")
-            .map(|(j, _)| j)
-            .collect();
+        let centre: BTreeSet<NaiveDate> = lieux.into_iter().filter(|(_, l)| l == "centre").map(|(j, _)| j).collect();
         let abs: Vec<(NaiveDate,)> = sqlx::query_as(
             "SELECT DISTINCT a.jour FROM ent_appel_ligne l JOIN ent_appel a ON a.etablissement_id = l.etablissement_id AND a.id = l.appel_id \
               WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.etat = 'absent' AND a.jour BETWEEN $3 AND $4",
@@ -539,13 +415,7 @@ impl PgEnt {
     }
 
     /// Relit un export figé.
-    pub async fn export_assiduite_lire(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        export: Uuid,
-    ) -> Result<ExportArrete, EntDbError> {
+    pub async fn export_assiduite_lire(&self, etab: Uuid, acteur: Uuid, role: &str, export: Uuid) -> Result<ExportArrete, EntDbError> {
         self.cfa_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e: Option<(String,)> = sqlx::query_as("SELECT empreinte FROM ent_apprentissage_export WHERE etablissement_id = $1 AND id = $2")
@@ -564,23 +434,11 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        Ok(ExportArrete {
-            id: export,
-            empreinte: emp,
-            lignes,
-        })
+        Ok(ExportArrete { id: export, empreinte: emp, lignes })
     }
 
     /// PBA-213 : reçoit un fichier du CFA. Toutes les lignes sont des **propositions** ; rien n'est créé ni modifié.
-    pub async fn import_cfa_recevoir(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        echange: Uuid,
-        nature: &str,
-        lignes: &[LigneImport],
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn import_cfa_recevoir(&self, etab: Uuid, acteur: Uuid, role: &str, echange: Uuid, nature: &str, lignes: &[LigneImport]) -> Result<Uuid, EntDbError> {
         self.cfa_exiger(etab, acteur, role).await?;
         if !["contrats", "assiduite"].contains(&nature) {
             return Err(refus("nature d'import inconnue (contrats ou assiduite)"));
@@ -590,9 +448,7 @@ impl PgEnt {
         }
         for l in lignes {
             if l.reference.trim().is_empty() || l.reference.chars().count() > 120 {
-                return Err(refus(
-                    "référence du contrat requise (120 caractères au plus)",
-                ));
+                return Err(refus("référence du contrat requise (120 caractères au plus)"));
             }
             if let Some(s) = &l.siret {
                 if !domain_eleve::siret_cle_valide(s) {
@@ -600,21 +456,12 @@ impl PgEnt {
                 }
             }
             match nature {
-                "contrats"
-                    if l.debut.is_none()
-                        || l.fin.is_none()
-                        || l.diplome_code.is_none()
-                        || l.siret.is_none() =>
-                {
+                "contrats" if l.debut.is_none() || l.fin.is_none() || l.diplome_code.is_none() || l.siret.is_none() => {
                     return Err(refus("ligne de contrat incomplète (SIRET, diplôme, dates)"))
                 }
-                "contrats" if l.fin <= l.debut => {
-                    return Err(refus("la fin du contrat doit suivre son début"))
-                }
+                "contrats" if l.fin <= l.debut => return Err(refus("la fin du contrat doit suivre son début")),
                 "assiduite" if l.mois.is_none() || l.jours_absents_cfa.is_none_or(|j| j < 0) => {
-                    return Err(refus(
-                        "ligne d'assiduité incomplète (mois, jours d'absence)",
-                    ))
+                    return Err(refus("ligne d'assiduité incomplète (mois, jours d'absence)"))
                 }
                 _ => {}
             }
@@ -650,25 +497,12 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        crate::postbac_pba8::evenement_apprentissage(
-            &mut tx,
-            etab,
-            "interop.reception",
-            id,
-            Some(acteur),
-        )
-        .await?;
+        crate::postbac_pba8::evenement_apprentissage(&mut tx, etab, "interop.reception", id, Some(acteur)).await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
 
-    pub async fn import_cfa_lignes(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        import: Uuid,
-    ) -> Result<Vec<LigneImportee>, EntDbError> {
+    pub async fn import_cfa_lignes(&self, etab: Uuid, acteur: Uuid, role: &str, import: Uuid) -> Result<Vec<LigneImportee>, EntDbError> {
         self.cfa_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_as(
@@ -685,20 +519,10 @@ impl PgEnt {
     /// PBA-213 : valide une ligne de contrat. La personne choisit l'élève et l'employeur ; le contrat est enregistré comme copie du
     /// CFA (état initial « projet » : la signature, la transmission et le dépôt suivent par leurs pièces). Exige aussi le droit
     /// `apprentissage.contrats`.
-    pub async fn import_cfa_valider_contrat(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        ligne: Uuid,
-        eleve: Uuid,
-        employeur: Uuid,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn import_cfa_valider_contrat(&self, etab: Uuid, acteur: Uuid, role: &str, ligne: Uuid, eleve: Uuid, employeur: Uuid) -> Result<Uuid, EntDbError> {
         self.cfa_exiger(etab, acteur, role).await?;
         let l = self.ligne_proposee(etab, ligne).await?;
-        let (Some(siret), Some(diplome), Some(debut), Some(fin)) =
-            (l.siret.clone(), l.diplome_code.clone(), l.debut, l.fin)
-        else {
+        let (Some(siret), Some(diplome), Some(debut), Some(fin)) = (l.siret.clone(), l.diplome_code.clone(), l.debut, l.fin) else {
             return Err(refus("cette ligne n'est pas une ligne de contrat"));
         };
         let contrat = self
@@ -724,22 +548,14 @@ impl PgEnt {
                 },
             )
             .await?;
-        self.ligne_traiter(etab, acteur, ligne, "validee", Some(contrat))
-            .await?;
+        self.ligne_traiter(etab, acteur, ligne, "validee", Some(contrat)).await?;
         Ok(contrat)
     }
 
-    pub async fn import_cfa_rejeter(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        ligne: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn import_cfa_rejeter(&self, etab: Uuid, acteur: Uuid, role: &str, ligne: Uuid) -> Result<(), EntDbError> {
         self.cfa_exiger(etab, acteur, role).await?;
         self.ligne_proposee(etab, ligne).await?;
-        self.ligne_traiter(etab, acteur, ligne, "rejetee", None)
-            .await
+        self.ligne_traiter(etab, acteur, ligne, "rejetee", None).await
     }
 
     async fn ligne_proposee(&self, etab: Uuid, ligne: Uuid) -> Result<LigneImportee, EntDbError> {
@@ -760,14 +576,7 @@ impl PgEnt {
         Ok(l)
     }
 
-    async fn ligne_traiter(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        ligne: Uuid,
-        statut: &str,
-        contrat: Option<Uuid>,
-    ) -> Result<(), EntDbError> {
+    async fn ligne_traiter(&self, etab: Uuid, acteur: Uuid, ligne: Uuid, statut: &str, contrat: Option<Uuid>) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = sqlx::query(
             "UPDATE ent_apprentissage_import_ligne SET statut = $3, contrat_id = $4, traite_par_user_id = $5, traite_le = now() \
@@ -790,13 +599,7 @@ impl PgEnt {
 
     /// PBA-214 (CPB-44) : écarts entre un import et ScolIA. Un contrat inconnu, un SIRET, un diplôme ou des dates différents, un
     /// nombre de jours d'absence différent. **Aucune valeur n'est écrasée** : ScolIA reste la source de l'assiduité en centre.
-    pub async fn import_cfa_ecarts(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        import: Uuid,
-    ) -> Result<Vec<Ecart>, EntDbError> {
+    pub async fn import_cfa_ecarts(&self, etab: Uuid, acteur: Uuid, role: &str, import: Uuid) -> Result<Vec<Ecart>, EntDbError> {
         self.cfa_exiger(etab, acteur, role).await?;
         let lignes = self.import_cfa_lignes(etab, acteur, role, import).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -812,25 +615,11 @@ impl PgEnt {
             .await
             .map_err(db)?;
             let Some((contrat, eleve, siret, diplome, debut, fin)) = c else {
-                ecarts.push(Ecart {
-                    ligne_id: l.id,
-                    reference: l.reference,
-                    contrat_id: None,
-                    nature: "contrat_inconnu",
-                    valeur_cfa: "présent chez le CFA".into(),
-                    valeur_scolia: "absent de ScolIA".into(),
-                });
+                ecarts.push(Ecart { ligne_id: l.id, reference: l.reference, contrat_id: None, nature: "contrat_inconnu", valeur_cfa: "présent chez le CFA".into(), valeur_scolia: "absent de ScolIA".into() });
                 continue;
             };
             let mut ajout = |nature: &'static str, cfa: String, sco: String| {
-                ecarts.push(Ecart {
-                    ligne_id: l.id,
-                    reference: l.reference.clone(),
-                    contrat_id: Some(contrat),
-                    nature,
-                    valeur_cfa: cfa,
-                    valeur_scolia: sco,
-                });
+                ecarts.push(Ecart { ligne_id: l.id, reference: l.reference.clone(), contrat_id: Some(contrat), nature, valeur_cfa: cfa, valeur_scolia: sco });
             };
             if let Some(s) = &l.siret {
                 if *s != siret {
@@ -853,14 +642,7 @@ impl PgEnt {
                 }
             }
             if let (Some(mois), Some(cfa)) = (l.mois, l.jours_absents_cfa) {
-                let (_, absents) = Self::assiduite_centre(
-                    &mut tx,
-                    etab,
-                    eleve,
-                    premier_du_mois(mois),
-                    dernier_du_mois(mois),
-                )
-                .await?;
+                let (_, absents) = Self::assiduite_centre(&mut tx, etab, eleve, premier_du_mois(mois), dernier_du_mois(mois)).await?;
                 if absents != cfa {
                     ajout("absences", cfa.to_string(), absents.to_string());
                 }
@@ -871,37 +653,11 @@ impl PgEnt {
 
     /// PBA-198 : resynchronise un contrat avec une ligne importée **validée** : consigne le constat (fait `resynchronisation`) avec
     /// la liste des écarts, sans modifier le contrat (R-PBA6 : une copie de lecture ne change que par fait daté et pièce).
-    pub async fn contrat_resynchroniser(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        contrat: Uuid,
-        import: Uuid,
-        date_effet: NaiveDate,
-    ) -> Result<usize, EntDbError> {
+    pub async fn contrat_resynchroniser(&self, etab: Uuid, acteur: Uuid, role: &str, contrat: Uuid, import: Uuid, date_effet: NaiveDate) -> Result<usize, EntDbError> {
         self.cfa_exiger(etab, acteur, role).await?;
-        let ecarts: Vec<Ecart> = self
-            .import_cfa_ecarts(etab, acteur, role, import)
-            .await?
-            .into_iter()
-            .filter(|e| e.contrat_id == Some(contrat))
-            .collect();
-        let detail = ecarts
-            .iter()
-            .map(|e| {
-                format!(
-                    "{} : CFA {} / ScolIA {}",
-                    e.nature, e.valeur_cfa, e.valeur_scolia
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(" ; ");
-        let detail: String = if detail.is_empty() {
-            "aucun écart".into()
-        } else {
-            detail.chars().take(500).collect()
-        };
+        let ecarts: Vec<Ecart> = self.import_cfa_ecarts(etab, acteur, role, import).await?.into_iter().filter(|e| e.contrat_id == Some(contrat)).collect();
+        let detail = ecarts.iter().map(|e| format!("{} : CFA {} / ScolIA {}", e.nature, e.valeur_cfa, e.valeur_scolia)).collect::<Vec<_>>().join(" ; ");
+        let detail: String = if detail.is_empty() { "aucun écart".into() } else { detail.chars().take(500).collect() };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let etat: Option<(String,)> = sqlx::query_as("SELECT etat FROM ent_apprentissage_contrat WHERE etablissement_id = $1 AND id = $2 AND source = 'cfa_externe'")
             .bind(etab)
@@ -910,19 +666,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
         let (etat,) = etat.ok_or_else(introuvable)?;
-        ecrire_fait(
-            &mut tx,
-            etab,
-            contrat,
-            "resynchronisation",
-            date_effet,
-            None,
-            None,
-            acteur,
-            Some(&detail),
-            &etat,
-        )
-        .await?;
+        ecrire_fait(&mut tx, etab, contrat, "resynchronisation", date_effet, None, None, acteur, Some(&detail), &etat).await?;
         tx.commit().await.map_err(db)?;
         Ok(ecarts.len())
     }

@@ -4,12 +4,12 @@
 
 ALTER TABLE eva_reglage ADD COLUMN IF NOT EXISTS arret_auto_publie_suspendues BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE eva_reglage_historique ADD COLUMN IF NOT EXISTS arret_auto_publie_suspendues BOOLEAN NOT NULL DEFAULT false;
--- Décision prise À L'ARRÊT de la classe (un changement ultérieur du réglage ne la modifie pas) : tant qu'elles ne sont pas
--- publiées, les évaluations retirées ou en correction ne comptent ni dans les moyennes ni dans l'instantané.
-ALTER TABLE eva_periode_etat ADD COLUMN IF NOT EXISTS exclut_suspendues BOOLEAN NOT NULL DEFAULT false;
+-- Liste fixée À L'ARRÊT automatique de la classe (ni le réglage ni un retrait ultérieur ne la modifient) : les évaluations
+-- alors retirées ou en correction ne comptent ni dans les moyennes ni dans l'instantané tant qu'elles ne sont pas publiées.
+ALTER TABLE eva_periode_etat ADD COLUMN IF NOT EXISTS evaluations_suspendues UUID[] NOT NULL DEFAULT '{}';
 
 -- L'historique des règles (461) reprend la nouvelle colonne.
-CREATE OR REPLACE FUNCTION ent_trg_eva_reglage_historique() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION ent_trg_eva_reglage_historique() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     INSERT INTO eva_reglage_historique (
         id, etablissement_id, reglage_id, version, echelle, pas_saisie, arrondi_precision, arrondi_mode,
