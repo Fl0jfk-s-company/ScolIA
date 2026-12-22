@@ -236,6 +236,9 @@ fn analyser(contenu: &str) -> Result<Document<'_>, ErreurSiecle> {
         allow_dtd: false,
         nodes_limit: NOEUDS_MAX,
     };
+    // Borne la profondeur avant l'analyseur, qui est récursif.
+    crate::xml_sur::verifier_forme(contenu)
+        .map_err(|m| ErreurSiecle::XmlInvalide(format!("XML refusé : {m}")))?;
     Document::parse_with_options(contenu, options).map_err(|e| {
         ErreurSiecle::XmlInvalide(format!(
             "XML illisible (ligne {}) : {}",

@@ -159,7 +159,6 @@ fn Import() -> impl IntoView {
 fn Depot(apercu: RwSignal<Option<ApercuSiecleDto>>) -> impl IntoView {
     let champ_eleves = NodeRef::<leptos::html::Input>::new();
     let champ_resp = NodeRef::<leptos::html::Input>::new();
-    let autre_annee = RwSignal::new(false);
     let erreur = RwSignal::new(None::<String>);
     let ecr = Ecriture::nouveau(Callback::new(|_| {}));
     let envoyer = move |ev: leptos::ev::SubmitEvent| {
@@ -173,7 +172,6 @@ fn Depot(apercu: RwSignal<Option<ApercuSiecleDto>>) -> impl IntoView {
         }
         erreur.set(None);
         ecr.en_cours.set(true);
-        let autre = autre_annee.get_untracked();
         spawn_local(async move {
             let resultat = async {
                 let (nom, eleves) = octets_choisis(&ce).await?.ok_or_else(|| {
@@ -185,7 +183,6 @@ fn Depot(apercu: RwSignal<Option<ApercuSiecleDto>>) -> impl IntoView {
                     nom_fichier: nom,
                     eleves_xml_b64: b64.encode(eleves),
                     responsables_xml_b64: resp.map(|(_, o)| b64.encode(o)),
-                    annee_differente_autorisee: autre,
                 };
                 session::client()
                     .previsualiser_import_siecle(&corps)
@@ -211,7 +208,7 @@ fn Depot(apercu: RwSignal<Option<ApercuSiecleDto>>) -> impl IntoView {
         <RetourEcriture ecriture=ecr/>
         <section class="fgc-section" aria-labelledby="sie-depot">
             <h2 id="sie-depot" class="vs-section-titre">"Déposer les fichiers"</h2>
-            <p>"Exports XML de SIECLE BEE, décompressés. Lecteur expérimental : relisez l'aperçu avant de valider."</p>
+            <p>"Exports XML de SIECLE BEE de l'année en cours, décompressés. Lecteur expérimental : relisez l'aperçu avant de valider."</p>
             <form class="fgc-formulaire" on:submit=envoyer novalidate=true>
                 <div class="ui-champ">
                     <label class="ui-champ__libelle" for="sie-eleves">"Élèves (ElevesSansAdresses.xml)"</label>
@@ -221,7 +218,6 @@ fn Depot(apercu: RwSignal<Option<ApercuSiecleDto>>) -> impl IntoView {
                     <label class="ui-champ__libelle" for="sie-resp">"Responsables (ResponsablesAvecAdresses.xml), facultatif"</label>
                     <input id="sie-resp" class="ui-champ__controle" type="file" accept=".xml,text/xml,application/xml" node_ref=champ_resp/>
                 </div>
-                <Case id="sie-annee" libelle="Je prépare une autre année scolaire que l'année courante" coche=autre_annee/>
                 {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
                 <div class="fgc-actions"><Bouton variante=Variante::Primaire soumettre=true en_cours=ecr.en_cours>"Lire les fichiers"</Bouton></div>
             </form>

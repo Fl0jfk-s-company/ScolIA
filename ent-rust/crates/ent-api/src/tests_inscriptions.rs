@@ -372,7 +372,8 @@ async fn preinscription_http_anti_enumeration_droits_isolation() {
         b.contains("\"nb_eleves_lus\":1") && b.contains("\"nb_a_creer\":1"),
         "{b}"
     );
-    for mauvais in [siecle("12"), "<a><b></a>".to_string()] {
+    // Trop imbriqué : refusé avant l'analyseur (qui est récursif).
+    for mauvais in [siecle("12"), "<a><b></a>".to_string(), "<a>".repeat(500_000)] {
         let (st, _) = appel(
             &app,
             "POST",
@@ -382,6 +383,30 @@ async fn preinscription_http_anti_enumeration_droits_isolation() {
         )
         .await;
         assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    // Une autre année que l'année courante : refusée, même si le client le demande.
+    let annee = ent
+        .referentiel_annee_courante(cast.etablissement_id)
+        .await
+        .expect("référentiel");
+    assert!(annee.is_some(), "le labo doit avoir une année courante");
+    {
+        let autre_annee = siecle("0123456A").replace(
+            "</UAI>",
+            "</UAI><ANNEE_SCOLAIRE>1990</ANNEE_SCOLAIRE>",
+        );
+        let mut corps = corps_siecle(&autre_annee);
+        corps["annee_differente_autorisee"] = json!(true);
+        let (st, b) = appel(
+            &app,
+            "POST",
+            "/imports/siecle",
+            &[("authorization", &adm)],
+            Some(corps),
+        )
+        .await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
     }
 
     // PA-10 : un responsable non légal est créé sans autorité parentale ni aucun droit.

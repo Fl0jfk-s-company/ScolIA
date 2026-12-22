@@ -56,20 +56,30 @@ pub async fn previsualiser(
         .contexte_import_siecle_for_actor(s.etablissement_id, s.user_id, &s.role)
         .await
         .map_err(crate::inscriptions::map)?;
-    let eleves = xml(&b.eleves_xml_b64, "fichier des élèves")?;
-    let responsables = match b
-        .responsables_xml_b64
-        .as_deref()
-        .filter(|r| !r.trim().is_empty())
-    {
-        Some(r) => Some(xml(r, "fichier des responsables")?),
-        None => None,
-    };
-    let lecture = lire(&FichiersSiecle {
-        eleves: &eleves,
-        responsables: responsables.as_deref(),
+    // Décodage et analyse hors des fils du serveur : plusieurs mégaoctets de XML.
+    let (eleves_b64, responsables_b64) = (b.eleves_xml_b64, b.responsables_xml_b64);
+    let lecture = tokio::task::spawn_blocking(move || {
+        let eleves = xml(&eleves_b64, "fichier des élèves")?;
+        let responsables = match responsables_b64
+            .as_deref()
+            .filter(|r| !r.trim().is_empty())
+        {
+            Some(r) => Some(xml(r, "fichier des responsables")?),
+            None => None,
+        };
+        lire(&FichiersSiecle {
+            eleves: &eleves,
+            responsables: responsables.as_deref(),
+        })
+        .map_err(|e| refus(e.to_string()))
     })
-    .map_err(|e| refus(e.to_string()))?;
+    .await
+    .map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "lecture du fichier interrompue".to_string(),
+        )
+    })??;
     let mut rapport = lecture.rapport;
 
     let uai_confirmee = match controler_uai(rapport.uai.as_deref(), &uai_sites) {
@@ -92,15 +102,23 @@ pub async fn previsualiser(
                 .into(),
         );
     }
+    // Le lot ne porte pas d'année : le moteur affecte les élèves aux classes de l'année courante,
+    // dès le jour même, et un lot appliqué ne s'annule pas. Toute autre année est donc refusée.
     if let (Some(fichier), Some(courante)) = (rapport.annee, annee_courante) {
-        if fichier != courante && !b.annee_differente_autorisee {
+        if fichier != courante {
             return Err(refus(format!(
-                "refusé : le fichier est de l'année {fichier}-{}, l'année courante est {courante}-{}. \
-                 Choisissez « préparer une autre année » pour continuer.",
+                "refusé : le fichier est de l'année {fichier}-{}, seule l'année courante \
+                 ({courante}-{}) peut être importée pour le moment. Rien n'a été conservé.",
                 fichier + 1,
                 courante + 1
             )));
         }
+    }
+    if rapport.annee.is_none() {
+        rapport.notes.push(
+            "Le fichier n'indique pas son année scolaire : vérifiez qu'il s'agit bien de l'année courante."
+                .into(),
+        );
     }
 
     let lot = state

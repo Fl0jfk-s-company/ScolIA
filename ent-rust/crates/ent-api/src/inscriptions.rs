@@ -127,7 +127,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route(
             "/imports/siecle",
-            post(crate::imports_siecle::previsualiser).layer(DefaultBodyLimit::max(12 * 1024 * 1024)),
+            post(crate::imports_siecle::previsualiser).layer(DefaultBodyLimit::max(17 * 1024 * 1024)),
         )
         .route("/imports/{id}", get(lot_import))
         .route("/imports/{id}/appliquer", post(appliquer_import))
