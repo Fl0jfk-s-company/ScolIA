@@ -237,7 +237,7 @@ pub use annonce::{
 pub use retard::{plan_declarer_retard, DeclarerRetard, Retard};
 pub use conseil_classe::{
     plan_ajouter_dossier_conseil, plan_creer_conseil_classe, plan_decider_dossier_conseil,
-    plan_tenir_conseil, AjouterDossierConseil, ConseilClasse, ConseilClasseDossier,
+    AjouterDossierConseil, ConseilClasse, ConseilClasseDossier,
     ConseilClasseStatut, CreerConseilClasse, DeciderDossierConseil, MentionConseil,
 };
 pub use info_comp::{

@@ -298,7 +298,19 @@ pub struct PreparationConseilDto {
     pub appreciations_generales_manquantes: u32,
     /// L'acteur peut saisir les décisions (direction ou professeur principal).
     pub peut_decider: bool,
+    /// Instant de la dernière décision enregistrée (élèves partis compris) : à renvoyer dans [`TenirConseilBody`].
+    /// Donné seulement à qui peut décider.
+    #[serde(default)]
+    pub decisions_le: Option<DateTime<Utc>>,
     pub eleves: Vec<PreparationEleveDto>,
+}
+
+/// « Conseil tenu » : fige les décisions que l'acteur a sous les yeux.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TenirConseilBody {
+    /// `PreparationConseilDto::decisions_le` au moment de l'affichage (`None` : aucune décision). Une décision
+    /// enregistrée depuis par quelqu'un d'autre donne un conflit au lieu d'être figée sans avoir été lue.
+    pub decisions_le: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -440,6 +452,10 @@ pub struct RapportBulletinsDto {
     /// (leurs résultats ne sont pas dans les moyennes imprimées), une ligne par évaluation (titre, date).
     #[serde(default)]
     pub alertes: Vec<String>,
+    /// Génération : aucun conseil **tenu** pour la classe et la période, donc bulletins sans rubrique du conseil (BD2).
+    /// Une information pour l'écran, jamais un blocage.
+    #[serde(default)]
+    pub conseil_non_tenu: bool,
 }
 
 // ───────────────────────────── Consultation famille / élève ─────────────────────────────

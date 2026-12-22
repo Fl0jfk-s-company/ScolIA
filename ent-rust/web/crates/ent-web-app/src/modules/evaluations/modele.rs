@@ -3,7 +3,10 @@
 //! le serveur les fournit, arrondies selon la règle de l'établissement.
 
 use chrono::NaiveDate;
-use ent_types::evaluations::{PeriodeNotesDto, SaisieResultatBody, ServiceEvaluationDto};
+use ent_types::evaluations::{
+    ConseilDto, PeriodeNotesDto, PreparationConseilDto, PreparationEleveDto, SaisieResultatBody,
+    ServiceEvaluationDto,
+};
 use ent_types::referentiel::EnseignementDto;
 use uuid::Uuid;
 
@@ -226,6 +229,61 @@ pub fn libelle_code(liste: &[(&str, &'static str)], code: Option<&str>) -> &'sta
         .unwrap_or("—")
 }
 
+/// Une décision a-t-elle été prise pour cet élève ?
+pub fn decision_prise(e: &PreparationEleveDto) -> bool {
+    e.decision.as_ref().is_some_and(|d| d.decided_at.is_some())
+}
+
+/// Le formulaire de décision d'un élève est-il encore utile ? Le serveur refuse toute écriture sur un conseil
+/// annulé et toute modification d'une décision déjà prise d'un conseil tenu.
+pub fn decision_modifiable(statut_conseil: &str, e: &PreparationEleveDto) -> bool {
+    match statut_conseil {
+        "annule" => false,
+        "tenu" => !decision_prise(e),
+        _ => true,
+    }
+}
+
+/// Message de confirmation de « Conseil tenu ».
+pub fn message_tenir(p: &PreparationConseilDto) -> String {
+    let sans = p.eleves.iter().filter(|e| !decision_prise(e)).count();
+    let manque = match sans {
+        0 => "Tous les élèves ont une décision.".to_string(),
+        1 => "Attention : 1 élève n'a pas de décision enregistrée.".to_string(),
+        n => format!("Attention : {n} élèves n'ont pas de décision enregistrée."),
+    };
+    format!(
+        "Conseil de {} du {}. {manque} Les décisions enregistrées ne se modifieront plus et figureront sur les \
+         bulletins. Une saisie en cours non enregistrée sera perdue : enregistrez-la d'abord.",
+        p.conseil.classe,
+        p.conseil.jour.format("%d/%m/%Y")
+    )
+}
+
+/// Avertissement avant de générer les bulletins (`None` : un conseil de la classe est tenu pour la période).
+pub fn avertissement_conseil(
+    conseils: &[ConseilDto],
+    classe: Uuid,
+    periode: Uuid,
+) -> Option<&'static str> {
+    let mut planifie = false;
+    for c in conseils
+        .iter()
+        .filter(|c| c.classe_id == Some(classe) && c.periode_id == Some(periode))
+    {
+        match c.statut.as_str() {
+            "tenu" => return None,
+            "planifie" => planifie = true,
+            _ => {}
+        }
+    }
+    Some(if planifie {
+        "Le conseil est planifié mais n'est pas marqué « tenu » : les bulletins sortiront sans mention, décision ni appréciation du conseil."
+    } else {
+        "Aucun conseil tenu trouvé pour cette classe et cette période : les bulletins sortiront sans mention, décision ni appréciation du conseil."
+    })
+}
+
 /// Option vide → `None` (pour l'API).
 pub fn option_code(v: &str) -> Option<String> {
     let v = v.trim();
@@ -331,6 +389,94 @@ mod tests {
     }
 
     use super::*;
+
+    fn conseil(statut: &str) -> ConseilDto {
+        ConseilDto {
+            id: Uuid::from_u128(1),
+            classe_id: Some(Uuid::from_u128(2)),
+            classe: "4B".into(),
+            periode_id: Some(Uuid::from_u128(3)),
+            periode_libelle: "Trimestre 1".into(),
+            jour: NaiveDate::from_ymd_opt(2026, 12, 15).unwrap(),
+            heure: chrono::NaiveTime::from_hms_opt(17, 0, 0).unwrap(),
+            lieu: String::new(),
+            statut: statut.into(),
+        }
+    }
+
+    fn eleve(decide: bool) -> PreparationEleveDto {
+        PreparationEleveDto {
+            eleve_id: Uuid::from_u128(4),
+            nom: "Martin".into(),
+            prenom: "Léa".into(),
+            moyenne_generale: None,
+            appreciations_manquantes: vec![],
+            appreciation_generale: None,
+            absences: None,
+            absences_non_justifiees: None,
+            retards: None,
+            sanctions: None,
+            decision: Some(ent_types::evaluations::DecisionConseilDto {
+                appreciation: String::new(),
+                mention: None,
+                decision_code: None,
+                avis_orientation: None,
+                decided_at: decide
+                    .then(|| chrono::DateTime::from_timestamp(1_800_000_000, 0).expect("instant")),
+            }),
+            voeux: vec![],
+        }
+    }
+
+    #[test]
+    fn conseil_tenu_fige_seulement_les_decisions_prises() {
+        assert!(decision_modifiable("planifie", &eleve(true)));
+        assert!(!decision_modifiable("tenu", &eleve(true)));
+        assert!(decision_modifiable("tenu", &eleve(false)));
+        assert!(!decision_modifiable("annule", &eleve(false)));
+    }
+
+    #[test]
+    fn confirmation_de_tenue_compte_les_eleves_sans_decision() {
+        let mut p = PreparationConseilDto {
+            conseil: conseil("planifie"),
+            periode: None,
+            arrondi: "centieme".into(),
+            moyenne_classe: None,
+            appreciations_manquantes: 0,
+            appreciations_generales_manquantes: 0,
+            peut_decider: true,
+            decisions_le: None,
+            eleves: vec![eleve(true), eleve(false), eleve(false)],
+        };
+        let m = message_tenir(&p);
+        assert!(
+            m.contains("2 élèves n'ont pas de décision") && m.contains("15/12/2026"),
+            "{m}"
+        );
+        assert!(m.contains("ne se modifieront plus"), "{m}");
+        p.eleves.truncate(1);
+        assert!(message_tenir(&p).contains("Tous les élèves ont une décision"));
+    }
+
+    #[test]
+    fn bulletins_avertissement_tant_que_le_conseil_n_est_pas_tenu() {
+        let (c, p) = (Uuid::from_u128(2), Uuid::from_u128(3));
+        assert_eq!(
+            avertissement_conseil(&[conseil("planifie"), conseil("tenu")], c, p),
+            None
+        );
+        assert!(avertissement_conseil(&[conseil("planifie")], c, p)
+            .unwrap()
+            .contains("planifié"));
+        for l in [vec![], vec![conseil("annule")]] {
+            assert!(avertissement_conseil(&l, c, p)
+                .unwrap()
+                .contains("Aucun conseil tenu"));
+        }
+        // Le conseil d'une autre période ne compte pas.
+        assert!(avertissement_conseil(&[conseil("tenu")], c, Uuid::from_u128(9)).is_some());
+    }
 
     #[test]
     fn lecture_des_cellules() {

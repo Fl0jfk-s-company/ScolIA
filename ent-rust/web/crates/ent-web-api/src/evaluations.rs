@@ -9,7 +9,7 @@ use ent_types::evaluations::{
     DemandeATraiterDto, DemandeExplicationDto, DemandeExplicationSaisieDto, DevoirGrilleDto,
     ExportLivretDto, GenererBulletinsBody, GrilleDto, PeriodeNotesDto, PreparationConseilDto,
     PublierBulletinsBody, RapportBulletinsDto, RapportSaisieDto, ReleveEleveDto, ReponseDemandeDto,
-    SaisieGrilleBody, ServiceEvaluationDto, VoeuAvisDto, VueClasseDto,
+    SaisieGrilleBody, ServiceEvaluationDto, TenirConseilBody, VoeuAvisDto, VueClasseDto,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -163,6 +163,20 @@ impl ApiClient {
         self.appel(
             Methode::Put,
             &format!("/evaluations/conseils/{conseil}/decisions"),
+            Some(corps(body)?),
+        )
+        .await
+    }
+
+    /// `POST /evaluations/conseils/{id}/tenir` : fige les décisions (sans effet si le conseil est déjà tenu).
+    pub async fn tenir_conseil(
+        &self,
+        conseil: Uuid,
+        body: &TenirConseilBody,
+    ) -> Result<ConseilDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/evaluations/conseils/{conseil}/tenir"),
             Some(corps(body)?),
         )
         .await

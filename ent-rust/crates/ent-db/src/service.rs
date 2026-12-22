@@ -126,7 +126,7 @@ use domain_eleve::{
     plan_annuler_doc_a_signer, plan_publier_doc_a_signer, plan_signer_doc_a_signer, DocASigner,
     PublierDocASigner, SignerDocASigner,
     plan_ajouter_dossier_conseil, plan_creer_conseil_classe, plan_decider_dossier_conseil,
-    plan_tenir_conseil, AjouterDossierConseil, ConseilClasse, ConseilClasseDossier,
+    AjouterDossierConseil, ConseilClasse, ConseilClasseDossier,
     CreerConseilClasse, DeciderDossierConseil,
     plan_creer_info_comp_champ, plan_upsert_info_comp_valeur, CreerInfoCompChamp, InfoCompChamp,
     InfoCompValeur, UpsertInfoCompValeur,
@@ -13094,20 +13094,14 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         conseil_id: Uuid,
         actor_user_id: Uuid,
     ) -> Result<ConseilClasse, EntDbError> {
-        if !Self::role_can_gerer_conseil_classe(role) {
-            return Err(EntDbError::Forbidden);
-        }
-        let current = self
+        // Tenir fige les décisions : même droit et même commande que la route EVA, jamais `conseils.gerer` seul.
+        self.tenir_conseil(etablissement_id, actor_user_id, role, conseil_id, None)
+            .await?;
+        Ok(self
             .conseils
             .get_conseil(etablissement_id, conseil_id)
             .await?
-            .ok_or(DomainError::NotFound)?;
-        self.exiger_classe_dans_perimetre(etablissement_id, actor_user_id, role, &current.classe)
-            .await?;
-        let held = plan_tenir_conseil(current, etablissement_id)?;
-        self.conseils.update_statut(&held).await?;
-        let _ = actor_user_id;
-        Ok(held)
+            .ok_or(DomainError::NotFound)?)
     }
 
     pub async fn ajouter_dossier_conseil_for_actor(

@@ -525,7 +525,17 @@ impl PgEnt {
         let alertes = self
             .eva_alertes_jamais_publiees(etab, body.classe_id, periode.date_debut, periode.date_fin)
             .await?;
-        Ok(RapportBulletinsDto { bulletins, inchanges, alertes })
+        let (conseil_tenu,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM ent_conseil_classe
+                             WHERE etablissement_id = $1 AND classe_id = $2 AND periode_id = $3 AND statut = 'tenu')",
+        )
+        .bind(etab)
+        .bind(body.classe_id)
+        .bind(body.periode_id)
+        .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
+        .await
+        .map_err(db)?;
+        Ok(RapportBulletinsDto { bulletins, inchanges, alertes, conseil_non_tenu: !conseil_tenu })
     }
 
     async fn eva_bulletins_par_ids(&self, etab: Uuid, ids: &[Uuid]) -> Result<Vec<BulletinDto>, EntDbError> {
@@ -671,6 +681,7 @@ impl PgEnt {
             inchanges: total.saturating_sub(bulletins.len() as u32),
             bulletins,
             alertes: Vec::new(),
+            conseil_non_tenu: false,
         })
     }
 
