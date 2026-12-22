@@ -2649,8 +2649,8 @@ pub async fn charger_facturation_familles(
         t_lig.colonne("eleve_id"),
     );
     let mut lignes_de: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
-    for i in 0..l_id.len() {
-        lignes_de.entry(l_fac[i]).or_default().push(i);
+    for (i, fac) in l_fac.iter().enumerate() {
+        lignes_de.entry(fac).or_default().push(i);
     }
     let (f_id, f_emission) = (t_fac.colonne("id"), t_fac.colonne("date_emission"));
     let f_num = t_fac.colonne("numero");
