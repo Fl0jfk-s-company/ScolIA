@@ -262,7 +262,7 @@ async fn responsable_interdit_http_et_reglage_de_la_direction() {
 
     let (_, txt) = appel(&app, "GET", &format!("/dossier/eleves/{eleve}/fiche"), dir, None).await;
     let fiche: FicheEleveDto = serde_json::from_str(&txt).unwrap();
-    let personne = fiche.responsables.iter().find(|r| r.user_id == Some(cast.parent_lea.user_id)).expect("parent").personne.id;
+    let personne = fiche.responsables.iter().find(|r| r.personne.email.as_deref() == Some(cast.parent_lea.email.as_str())).expect("parent").personne.id;
     let corps = json!({ "personne_id": personne, "objet": ["remise"], "fondement": "decision_justice", "consigne": "Prévenir" });
     let (st, txt) = appel(&app, "POST", &format!("/dossier/eleves/{eleve}/interdictions"), dir, Some(corps)).await;
     assert_eq!(st, StatusCode::CREATED, "{txt}");
