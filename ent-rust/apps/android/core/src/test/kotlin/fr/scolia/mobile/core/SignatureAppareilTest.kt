@@ -37,6 +37,8 @@ class SignatureAppareilTest {
         assertTrue(SignatureAppareil.estGesteSensible("POST", "/comptabilite/achats/lots/abc/valider"))
         assertTrue(SignatureAppareil.estGesteSensible("post", "/paiements/mandats/abc/revocation?x=1"))
         assertTrue(SignatureAppareil.estGesteSensible("POST", "/paie/periodes/x/arreter"))
+        assertTrue(SignatureAppareil.estGesteSensible("POST", "/rh/salaries/s1/iban"))
+        assertTrue(SignatureAppareil.estGesteSensible("POST", "/comptabilite/fournisseurs/f1/iban"))
         assertFalse(SignatureAppareil.estGesteSensible("GET", "/paiements/mandats/abc"))
         assertFalse(SignatureAppareil.estGesteSensible("POST", "/messages"))
         assertFalse(SignatureAppareil.estGesteSensible("POST", "/comptabilite/achats/lots/abc/autre"))

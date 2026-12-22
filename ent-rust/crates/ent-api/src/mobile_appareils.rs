@@ -147,6 +147,10 @@ async fn enroler(
             &saisie.plateforme,
             &saisie.cle_publique,
             maintenant,
+            crate::mobile_gestes::garde_active(
+                std::env::var("ENT_ENV").ok().as_deref(),
+                std::env::var("ENT_MOBILE_SIGNATURE").ok().as_deref(),
+            ),
         )
         .await
     {
@@ -158,6 +162,10 @@ async fn enroler(
         Err(ErreurAppareil::TropDAppareils) => avec_code(
             CodeErreur::RegleNonRespectee,
             "Trop d'appareils associés : retirez-en un dans « Mes appareils ».",
+        ),
+        Err(ErreurAppareil::PreuveInsuffisante) => avec_code(
+            CodeErreur::AppareilNonLie,
+            "Reconnectez-vous avec votre passkey pour associer cet appareil.",
         ),
         Err(ErreurAppareil::Db(e)) => panne(e),
     }

@@ -29,6 +29,8 @@ final class SignatureAppareilTests: XCTestCase {
         XCTAssertTrue(e("POST", "/comptabilite/achats/lots/abc/valider"))
         XCTAssertTrue(e("post", "/paiements/mandats/abc/revocation?x=1"))
         XCTAssertTrue(e("POST", "/paie/periodes/x/arreter"))
+        XCTAssertTrue(e("POST", "/rh/salaries/s1/iban"))
+        XCTAssertTrue(e("POST", "/comptabilite/fournisseurs/f1/iban"))
         XCTAssertFalse(e("GET", "/paiements/mandats/abc"))
         XCTAssertFalse(e("POST", "/messages"))
         XCTAssertFalse(e("POST", "/comptabilite/achats/lots/abc/autre"))

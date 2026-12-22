@@ -2,6 +2,7 @@ package fr.scolia.mobile.app.securite
 
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
@@ -65,8 +66,11 @@ class SignataireKeystore(private val activite: () -> FragmentActivity) : Signata
         val sig = Signature.getInstance("SHA256withECDSA")
         try {
             sig.initSign(cle)
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            effacer() // biométries modifiées : une clé neuve sera créée à la prochaine connexion
+            return null
         } catch (e: Exception) {
-            return null // clé invalidée (biométries modifiées) : l'appareil devra être de nouveau lié
+            return null // clé inutilisable : le geste part sans signature et le serveur le refuse
         }
         val authentifie = suspendCancellableCoroutine<Signature?> { cont ->
             val a = activite()

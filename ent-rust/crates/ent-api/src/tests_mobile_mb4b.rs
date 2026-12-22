@@ -448,3 +448,75 @@ async fn mb4b_une_session_un_appareil_et_plafond() {
         (StatusCode::UNPROCESSABLE_ENTITY, "regle.non_respectee")
     );
 }
+
+/// Audit 2026-12-22, PA-01 (règle de production, `strict`) : un jeton volé ne lie pas la clé du voleur.
+#[tokio::test]
+async fn mb4c_strict_un_jeton_vole_ne_remplace_pas_la_cle() {
+    use ent_db::mobile_appareil::ErreurAppareil;
+    let Some(url) = std::env::var("ENT_DATABASE_URL")
+        .ok()
+        .filter(|u| !u.trim().is_empty())
+    else {
+        return eprintln!("skip MB4c : ENT_DATABASE_URL");
+    };
+    let b = banc().await.expect("banc");
+    let ent = Arc::new(PgEnt::connect(&url).await.expect("connect"));
+    let email = inscrire(&b).await;
+    let jeton = connecter(&b, &email, "mobile").await;
+    let moi = envoyer(&b, "GET", "/auth/me", Some(&jeton), &[APPLI], None)
+        .await
+        .json();
+    let user: Uuid = moi["user_id"].as_str().unwrap().parse().unwrap();
+    let info = ent
+        .resolve_session(&format!("Bearer {jeton}"))
+        .await
+        .expect("session");
+    let (etab, session) = (info.etablissement_id, info.session_id);
+    let pool = sqlx::PgPool::connect(&url).await.unwrap();
+    let assurance = |a: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query("UPDATE ent_session SET assurance = $2 WHERE id = $1")
+                .bind(session)
+                .bind(a)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+    };
+    let (victime, voleur) = (appareil().cle(), appareil().cle());
+    let enroler = |cle: String, quand: chrono::DateTime<Utc>| {
+        let ent = ent.clone();
+        async move {
+            ent.mob_appareil_enroler(etab, user, session, "Tel", "android", &cle, quand, true)
+                .await
+        }
+    };
+
+    // Session ouverte par mot de passe : aucune clé nouvelle.
+    assert!(matches!(
+        enroler(victime.clone(), Utc::now()).await,
+        Err(ErreurAppareil::PreuveInsuffisante)
+    ));
+    // Passkey, mais trop ancienne.
+    assurance("passkey").await;
+    assert!(matches!(
+        enroler(victime.clone(), Utc::now() + Duration::minutes(16)).await,
+        Err(ErreurAppareil::PreuveInsuffisante)
+    ));
+    // Passkey récente : premier enrôlement accepté ; la même clé se représente sans effet de bord.
+    let premier = enroler(victime.clone(), Utc::now()).await.expect("premier");
+    let encore = enroler(victime.clone(), Utc::now())
+        .await
+        .expect("même clé");
+    assert_eq!(premier.id, encore.id);
+    // Le jeton volé (même session) présente une autre clé : refus, la clé de la victime reste liée.
+    assert!(matches!(
+        enroler(voleur, Utc::now()).await,
+        Err(ErreurAppareil::PreuveInsuffisante)
+    ));
+    assert_eq!(
+        ent.mob_cle_de_session(etab, session).await.unwrap(),
+        Some(victime)
+    );
+}

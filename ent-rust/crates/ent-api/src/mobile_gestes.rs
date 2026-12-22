@@ -13,7 +13,9 @@
 
 use crate::auth::SessionPreResolue;
 use crate::enveloppe::avec_code;
-use crate::mobile_signature::{controler, ErreurSignature, TOLERANCE_S};
+use crate::mobile_signature::{
+    analyser_en_tete, controler, message_signe, ErreurSignature, TOLERANCE_S,
+};
 use crate::AppState;
 use axum::body::{Body, Bytes};
 use axum::extract::{Request, State};
@@ -31,6 +33,12 @@ pub const GESTES_SENSIBLES: &[&str] = &[
     "/comptabilite/achats/demandes/*/valider",
     "/comptabilite/ecritures/valider",
     "/comptabilite/fournisseurs/iban/**",
+    "/comptabilite/fournisseurs/*/iban",
+    "/comptabilite/achats/factures/*/bon-a-payer",
+    "/finances/factures/*/avoir",
+    "/rh/salaries/*/iban",
+    "/rh/iban-demandes",
+    "/rh/iban-demandes/*/decision",
     "/paiements/mandats/**",
     "/finances/foyers/*/mode-paiement",
     "/finances/paiement-en-ligne",
@@ -70,16 +78,26 @@ pub fn garde_active(env: Option<&str>, forcage: Option<&str>) -> bool {
         || !ent_auth::env_non_prod_from(env)
 }
 
-fn vus() -> &'static Mutex<HashMap<(uuid::Uuid, String), i64>> {
-    static V: OnceLock<Mutex<HashMap<(uuid::Uuid, String), i64>>> = OnceLock::new();
+type Empreinte = (uuid::Uuid, i64, [u8; 32]);
+
+fn vus() -> &'static Mutex<HashMap<Empreinte, i64>> {
+    static V: OnceLock<Mutex<HashMap<Empreinte, i64>>> = OnceLock::new();
     V.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Mémorise la signature ; `false` si elle a déjà été vue dans la fenêtre (rejeu).
-fn premiere_fois(session: uuid::Uuid, signature: &str, maintenant: i64) -> bool {
+/// Clé d'anti-rejeu (audit PA-03) : la requête **signée** (instant et empreinte du message), jamais le texte de l'en-tête,
+/// qui admet des variantes (espaces, ordre des champs) portant la même signature.
+fn empreinte_rejeu(session: uuid::Uuid, instant: i64, message: &[u8]) -> Empreinte {
+    let mut h = [0u8; 32];
+    h.copy_from_slice(ring::digest::digest(&ring::digest::SHA256, message).as_ref());
+    (session, instant, h)
+}
+
+/// Mémorise la requête signée ; `false` si elle a déjà été vue dans la fenêtre (rejeu).
+fn premiere_fois(empreinte: Empreinte, maintenant: i64) -> bool {
     let mut v = vus().lock().unwrap_or_else(|e| e.into_inner());
     v.retain(|_, t| maintenant - *t <= 2 * TOLERANCE_S);
-    match v.entry((session, signature.to_string())) {
+    match v.entry(empreinte) {
         std::collections::hash_map::Entry::Occupied(_) => false,
         std::collections::hash_map::Entry::Vacant(e) => {
             e.insert(maintenant);
@@ -161,7 +179,21 @@ pub async fn exiger_signature_gestes(
             _ => CodeErreur::AppareilNonLie,
         });
     }
-    if !premiere_fois(info.session_id, &signature, maintenant) {
+    let Ok(lue) = analyser_en_tete(&signature) else {
+        return refus(CodeErreur::AppareilNonLie);
+    };
+    let message = message_signe(
+        parts.method.as_str(),
+        &chemin,
+        &octets,
+        cle_idem,
+        lue.instant,
+        lue.presence,
+    );
+    if !premiere_fois(
+        empreinte_rejeu(info.session_id, lue.instant, &message),
+        maintenant,
+    ) {
         return refus(CodeErreur::AppareilNonLie);
     }
     next.run(Request::from_parts(parts, Body::from(octets)))
@@ -200,8 +232,61 @@ mod tests {
     #[test]
     fn rejeu_refuse() {
         let s = uuid::Uuid::new_v4();
-        assert!(premiere_fois(s, "sig", 1000));
-        assert!(!premiere_fois(s, "sig", 1010));
-        assert!(premiere_fois(s, "sig", 1000 + 2 * TOLERANCE_S + 1));
+        let e = empreinte_rejeu(s, 1000, b"message");
+        assert!(premiere_fois(e, 1000));
+        assert!(!premiere_fois(e, 1010));
+        assert!(premiere_fois(e, 1000 + 2 * TOLERANCE_S + 1));
+    }
+
+    #[test]
+    fn rejeu_refuse_meme_avec_en_tete_reecrit() {
+        let a = analyser_en_tete("v1; t=1000; p=1; s=AQID").unwrap();
+        let b = analyser_en_tete("v1;s=AQID;  p=1;t=1000").unwrap();
+        let s = uuid::Uuid::new_v4();
+        let empreinte = |e: &crate::mobile_signature::EnTeteSignature| {
+            let m = message_signe("POST", "/paie/x", b"{}", None, e.instant, e.presence);
+            empreinte_rejeu(s, e.instant, &m)
+        };
+        assert!(premiere_fois(empreinte(&a), 1000));
+        assert!(!premiere_fois(empreinte(&b), 1001));
+    }
+
+    #[test]
+    fn iban_et_bons_a_payer_sont_des_gestes() {
+        for c in [
+            "/comptabilite/fournisseurs/f1/iban",
+            "/comptabilite/achats/factures/f1/bon-a-payer",
+            "/finances/factures/f1/avoir",
+            "/rh/salaries/s1/iban",
+            "/rh/iban-demandes",
+            "/rh/iban-demandes/d1/decision",
+        ] {
+            assert!(est_geste_sensible(&Method::POST, c), "{c}");
+        }
+    }
+
+    /// Chaque gabarit désigne au moins une route déclarée (une faute de chemin laisserait le geste sans garde).
+    #[test]
+    fn chaque_gabarit_correspond_a_une_route() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut routes = Vec::new();
+        for f in std::fs::read_dir(src).unwrap() {
+            let p = f.unwrap().path();
+            if p.extension().is_some_and(|e| e == "rs") && !p.ends_with("mobile_gestes.rs") {
+                let texte = std::fs::read_to_string(p).unwrap();
+                routes.extend(
+                    texte
+                        .split('"')
+                        .filter(|s| s.starts_with('/') && !s.contains(char::is_whitespace))
+                        .map(str::to_owned),
+                );
+            }
+        }
+        for g in GESTES_SENSIBLES {
+            assert!(
+                routes.iter().any(|r| gabarit_ok(g, r)),
+                "aucune route pour {g}"
+            );
+        }
     }
 }
