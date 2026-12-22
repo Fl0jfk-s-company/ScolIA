@@ -1834,7 +1834,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_sortie_frais_reel", "sorties_voyages", Portee::Etablissement).perso(),
     t("ent_sortie_internat_retrait", "sorties_voyages", Portee::Etablissement).perso(),
     t("ent_sortie_internat_retrait_fin", "sorties_voyages", Portee::Etablissement).perso(),
-    t("ent_sortie_invitation", "sorties_voyages", Portee::Etablissement).perso(),
+    t("ent_sortie_invitation", "sorties_voyages", Portee::Etablissement).perso().neutralise(Neutralisation::JournalSeul("suivi des invitations dans l'espace famille (ouverture, décision), sans jeton ni file : l'e-mail et le push passent par ent_notification_envoi (neutralisé)")),
     t("ent_sortie_journal", "sorties_voyages", Portee::Etablissement).perso(),
     t("ent_sortie_journal_delegue", "sorties_voyages", Portee::Etablissement).perso(),
     t("ent_sortie_journal_lien", "sorties_voyages", Portee::Etablissement).perso(),
