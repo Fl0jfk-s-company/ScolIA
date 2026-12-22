@@ -210,6 +210,7 @@ mod tests {
             prenom: "Léa".into(),
             classe: None,
             etat: etat.into(),
+            en_attente_direction: false,
         }
     }
 
