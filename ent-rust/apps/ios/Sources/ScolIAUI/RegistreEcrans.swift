@@ -42,6 +42,7 @@ enum RegistreEcrans {
             ecranSorties,
             ecranSurveillanceExamen,
             ecranColles,
+            ecranMonColloscope,
             ecranVerificationAppels,
             ecranRelancesFamilles,
             ecranVisiteurs,
