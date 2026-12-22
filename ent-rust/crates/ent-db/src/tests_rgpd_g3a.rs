@@ -1475,7 +1475,11 @@ async fn g3a_alerte_avant_echeance_idempotente() {
         v
     };
     assert_eq!((v.echeance_effective - jour).num_days(), 10);
-    let n1 = ent.droits_alerter_echeances(etab).await.expect("alertes");
+    // TR33 : par la tâche de fond du planificateur.
+    let n1 = ent
+        .droits_echeances_tache_filtre(Some(&[etab]))
+        .await
+        .expect("alertes");
     assert!(n1 >= 1, "au moins une personne habilitée est alertée");
     let n2 = ent.droits_alerter_echeances(etab).await.expect("rejeu");
     assert_eq!(n2, 0, "une seule alerte par palier (idempotent)");

@@ -28,7 +28,7 @@
 use crate::acces::EtatAcces;
 use crate::notifications::{notifier_personne, EnvoiAPlanifier};
 use crate::service::{EntDbError, PgEnt};
-use crate::tenant_tx::TenantTx;
+use crate::tenant_tx::{etablissements_systeme, ContexteSysteme, TenantTx};
 use chrono::{DateTime, Datelike, Months, NaiveDate, Utc};
 use domain_eleve::DomainError;
 use ent_auth::Action;
@@ -2951,6 +2951,36 @@ parviendra au plus tard le {}. Le motif de cette prolongation vous est donné da
         let jour = self.aujourdhui_etablissement(etab).await?;
         self.droits_alerter_echeances_a(etab, jour, Utc::now())
             .await
+    }
+
+    /// Tâche de fond : alertes de **tous** les établissements, au jour de chacun ; un établissement en échec n'empêche pas
+    /// les suivants. Idempotente (une alerte par palier et par demande).
+    pub async fn droits_echeances_tache(&self) -> Result<usize, EntDbError> {
+        self.droits_echeances_tache_filtre(None).await
+    }
+
+    /// Comme [`Self::droits_echeances_tache`], restreinte à des établissements donnés (tests : ne pas émettre les alertes
+    /// que d'autres tests attendent en parallèle). `None` : tous.
+    pub(crate) async fn droits_echeances_tache_filtre(
+        &self,
+        filtre: Option<&[Uuid]>,
+    ) -> Result<usize, EntDbError> {
+        let mut total = 0;
+        for etab in etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("droits_echeances"))
+            .await
+            .map_err(db)?
+        {
+            if filtre.is_some_and(|f| !f.contains(&etab)) {
+                continue;
+            }
+            match self.droits_alerter_echeances(etab).await {
+                Ok(n) => total += n,
+                Err(e) => {
+                    tracing::warn!(error = %e, "alertes d'échéance des demandes de droits non exécutées pour un établissement")
+                }
+            }
+        }
+        Ok(total)
     }
 
     /// Variante à horloge injectée (Pf8) : `jour` est le jour de l'établissement, `maintenant` l'instant

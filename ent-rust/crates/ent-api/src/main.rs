@@ -731,6 +731,23 @@ async fn run_api() {
         })
     });
 
+    // Socle 27 (G3a, RGP-169) : alertes J-10 et J-3 avant l'échéance légale d'une demande de droits (un mois). Chaque
+    // heure (le jour dépend du fuseau de l'établissement), idempotente. Désactivable (`ENT_TACHES_DROITS=0`).
+    let droits_echeances = (!valeur_desactivante(&std::env::var("ENT_TACHES_DROITS").unwrap_or_default())).then(|| {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(80)).await;
+            loop {
+                match ent.droits_echeances_tache().await {
+                    Ok(n) if n > 0 => tracing::info!(n, "alertes d'échéance des demandes de droits envoyées"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("alertes d'échéance des demandes de droits : {e}"),
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        })
+    });
+
     // Socle 15 (A5) : état du remplacement des absences longues (« nommé » → « en cours » → « terminé »), une
     // seule notification par étape. Chaque minute, idempotente.
     let remplacements_absences = (std::env::var("ENT_TACHES_ABSENCES").unwrap_or_default() != "0").then(|| {
@@ -981,6 +998,9 @@ async fn run_api() {
     if let Some(t) = violations_echeances {
         t.abort();
     }
+    if let Some(t) = droits_echeances {
+        t.abort();
+    }
     if let Some(t) = remplacements_absences {
         t.abort();
     }
@@ -1086,12 +1106,12 @@ mod tests_planificateur {
         }
     }
 
-    /// CO04 : une tâche écrite mais jamais lancée ne se voit pas (la publication programmée ne partait jamais). La partie
+    /// CO04, TR33 : une tâche écrite mais jamais lancée ne se voit pas (la publication programmée ne partait jamais). La partie
     /// exécutée de ce fichier, avant les tests, doit appeler chacune.
     #[test]
     fn les_taches_a_echeance_sont_lancees_par_le_planificateur() {
         let execute = include_str!("main.rs").split("#[cfg(test)]").next().unwrap();
-        for tache in ["pub_echeances_tache"] {
+        for tache in ["pub_echeances_tache", "droits_echeances_tache"] {
             assert!(execute.contains(&format!("ent.{tache}(")), "{tache} n'est jamais lancée");
         }
     }
