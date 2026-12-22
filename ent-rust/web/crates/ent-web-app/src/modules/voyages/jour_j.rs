@@ -24,6 +24,7 @@ use crate::noyau::temps::date_heure_paris;
 pub fn JourJ(d: SortieDetailDto, ecriture: Ecriture) -> impl IntoView {
     let id = d.sortie.id;
     let etat = d.sortie.etat.clone();
+    let obligatoire = d.sortie.nature != "facultative";
     let peut = d.acces.porteur || d.acces.encadrant || d.acces.valider || d.acces.participants;
     let visible = peut && matches!(etat.as_str(), "prete" | "en_cours" | "rentree");
     let etapes = d.etapes.clone();
@@ -37,7 +38,7 @@ pub fn JourJ(d: SortieDetailDto, ecriture: Ecriture) -> impl IntoView {
                     Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
                     Some(Ok(l)) => {
                         let (etat, etapes) = (etat.clone(), etapes.clone());
-                        view! { <JourJListe id=id etat=etat etapes=etapes liste=l ecriture=ecriture/> }.into_any()
+                        view! { <JourJListe id=id etat=etat obligatoire=obligatoire etapes=etapes liste=l ecriture=ecriture/> }.into_any()
                     }
                 }}
             </section>
@@ -49,12 +50,13 @@ pub fn JourJ(d: SortieDetailDto, ecriture: Ecriture) -> impl IntoView {
 fn JourJListe(
     id: Uuid,
     etat: String,
+    obligatoire: bool,
     etapes: Vec<EtapeDto>,
     liste: Vec<ParticipantDto>,
     ecriture: Ecriture,
 ) -> impl IntoView {
     view! {
-        {(etat == "prete").then(|| view! { <AppelDepart id=id liste=liste.clone() ecriture=ecriture/> })}
+        {(etat == "prete").then(|| view! { <AppelDepart id=id obligatoire=obligatoire liste=liste.clone() ecriture=ecriture/> })}
         {matches!(etat.as_str(), "en_cours" | "rentree").then(|| view! {
             <AppelsEtape id=id etapes=etapes.clone() liste=liste.clone() ecriture=ecriture/>
         })}
@@ -63,8 +65,13 @@ fn JourJListe(
 }
 
 #[component]
-fn AppelDepart(id: Uuid, liste: Vec<ParticipantDto>, ecriture: Ecriture) -> impl IntoView {
-    let attendus: Vec<(Uuid, String, RwSignal<bool>)> = prets(&liste)
+fn AppelDepart(
+    id: Uuid,
+    obligatoire: bool,
+    liste: Vec<ParticipantDto>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let attendus: Vec<(Uuid, String, RwSignal<bool>)> = prets(&liste, obligatoire)
         .into_iter()
         .map(|p| (p.id, nom_complet(p), RwSignal::new(true)))
         .collect();
@@ -210,11 +217,10 @@ fn Retour(id: Uuid, liste: Vec<ParticipantDto>, ecriture: Ecriture) -> impl Into
                 let nom = nom_complet(&p);
                 let (a, b) = (nom.clone(), nom.clone());
                 let rentre = p.etat == "rentre";
-                let eleve = p.eleve_id;
                 view! {
                     <li class="voy-ligne">
                         <span>{nom}" · "{libelle_etat_participant(&p.etat)}</span>
-                        {rentre.then(|| view! { <Remise id=id participant=pid eleve=eleve nom=a.clone() ecriture=ecriture/> })}
+                        {rentre.then(|| view! { <Remise id=id participant=pid nom=a.clone() ecriture=ecriture/> })}
                         {(!rentre).then(|| view! { <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours libelle_accessible=format!("{a} est rentré")
                             on_click=Callback::new(move |_| ecriture.lancer(async move {
                                 let r = session::client().voyage_retour(id, &[composer_retour(pid, false)]).await?;
@@ -236,21 +242,17 @@ fn Retour(id: Uuid, liste: Vec<ParticipantDto>, ecriture: Ecriture) -> impl Into
 /// Remise d'un élève rentré à une personne autorisée : la liste vient de la porte unique de l'accueil, le serveur
 /// revérifie l'autorisation (interdiction prioritaire).
 #[component]
-fn Remise(
-    id: Uuid,
-    participant: Uuid,
-    eleve: Uuid,
-    nom: String,
-    ecriture: Ecriture,
-) -> impl IntoView {
+fn Remise(id: Uuid, participant: Uuid, nom: String, ecriture: Ecriture) -> impl IntoView {
     let personnes = LocalResource::new(move || async move {
-        session::client().voyage_personnes_autorisees(eleve).await
+        session::client()
+            .voyage_personnes_autorisees(id, participant)
+            .await
     });
     let choix = RwSignal::new(String::new());
     view! {
         {move || match personnes.get() {
             None => view! { <span class="texte-attenue">"Chargement des personnes autorisées…"</span> }.into_any(),
-            Some(Err(_)) => view! { <span class="texte-attenue">"La remise se fait à l'accueil."</span> }.into_any(),
+            Some(Err(e)) => view! { <span class="texte-attenue">{e.message_utilisateur()}</span> }.into_any(),
             Some(Ok(p)) if p.autorisees.is_empty() || p.interdiction_sans_cible => view! {
                 <span class="texte-attenue">"Aucune remise possible ici : voir l'accueil ou la direction."</span>
             }.into_any(),

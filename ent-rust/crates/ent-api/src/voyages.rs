@@ -76,6 +76,7 @@ pub fn routes() -> Router<AppState> {
         .route("/voyages/{id}/ariane/retrait", post(ariane_retirer))
         .route("/voyages/{id}/appel-depart", post(appel_depart))
         .route("/voyages/{id}/retour", post(retour))
+        .route("/voyages/{id}/participants/{pid}/personnes-autorisees", get(personnes_autorisees))
         // Lot V6a : appels d'étape, saisis hors ligne puis synchronisés par lots (clé d'appareil, heure du geste).
         .route("/voyages/{id}/appels-etape", get(appels_etape_lister).post(appels_etape_synchroniser))
         // Lot V5a : événements de terrain (points de situation, retard, incidents), alerte « non remis », réunion des parents.
@@ -618,6 +619,15 @@ async fn ariane_retirer(
     Json(b): Json<ent_db::voyages_ariane::ArianeRetrait>,
 ) -> Res<Json<ent_db::voyages_ariane::ArianeEtat>> {
     Ok(Json(s.ent.voyage_ariane_retirer(&acteur(&session), id, b).await.map_err(map_db)?))
+}
+
+async fn personnes_autorisees(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path((id, pid)): Path<(Uuid, Uuid)>,
+) -> Res<axum::response::Response> {
+    let p = s.ent.voyage_personnes_autorisees(&acteur(&session), id, pid).await.map_err(map_db)?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(p)).into_response())
 }
 
 async fn appel_depart(

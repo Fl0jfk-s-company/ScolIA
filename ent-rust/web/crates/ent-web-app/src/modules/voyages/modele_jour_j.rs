@@ -37,13 +37,12 @@ pub fn nouvelle_cle() -> Uuid {
     }
 }
 
-/// Participants prêts : ce sont eux qui sont attendus au départ (présélection de l'appel).
-pub fn prets(liste: &[ParticipantDto]) -> Vec<&ParticipantDto> {
-    // Un `inscrit` est présélectionné aussi : sans campagne d'autorisations aucun élève n'est `pret`. Le serveur
-    // refuse ou signale (`non_prets_presents`) ceux dont une exigence bloquante est en suspens.
+/// Participants attendus au départ (présélection de l'appel). Un `inscrit` ne l'est que pour une sortie obligatoire
+/// (aucune autorisation à recueillir) : pour une sortie facultative il faut l'autorisation (`pret`). Le serveur fait foi.
+pub fn prets(liste: &[ParticipantDto], obligatoire: bool) -> Vec<&ParticipantDto> {
     liste
         .iter()
-        .filter(|p| matches!(p.etat.as_str(), "pret" | "inscrit"))
+        .filter(|p| p.etat == "pret" || (obligatoire && p.etat == "inscrit"))
         .collect()
 }
 
@@ -231,8 +230,9 @@ mod tests {
             p(4, "remis"),
             p(5, "absent_depart"),
         ];
-        // `inscrit` est présélectionné : le serveur dit s'il peut partir.
-        assert_eq!(prets(&l).len(), 2);
+        // `inscrit` n'est présélectionné que pour une sortie obligatoire.
+        assert_eq!(prets(&l, true).len(), 2);
+        assert_eq!(prets(&l, false).len(), 1);
         assert_eq!(
             partis(&l).iter().map(|x| x.id).collect::<Vec<_>>(),
             vec![Uuid::from_u128(3), Uuid::from_u128(4)]

@@ -79,6 +79,31 @@ pub(crate) async fn exiger_declaration(conn: &mut PgConnection, a: &Acteur<'_>, 
     }
 }
 
+/// Le pays ou la destination change : la déclaration déjà faite ne vaut plus, elle est retirée (ajout seul).
+/// Rend vrai si une déclaration a été retirée.
+pub(crate) async fn retirer_pour_changement(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sortie: Uuid,
+    user: Uuid,
+) -> Result<bool, EntDbError> {
+    if !declaree(&historique(conn, etab, sortie).await?) {
+        return Ok(false);
+    }
+    sqlx::query(
+        "INSERT INTO ent_sortie_ariane (id, etablissement_id, sortie_id, action, motif, cree_par_user_id)
+         VALUES ($1,$2,$3,'retiree','Destination ou pays modifié',$4)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(sortie)
+    .bind(user)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(true)
+}
+
 impl PgEnt {
     /// VOY-125 : déclare la sortie sur Ariane (ou corrige la déclaration par une nouvelle ligne).
     pub async fn voyage_ariane_declarer(&self, a: &Acteur<'_>, id: Uuid, saisie: ArianeSaisie) -> Result<ArianeEtat, EntDbError> {

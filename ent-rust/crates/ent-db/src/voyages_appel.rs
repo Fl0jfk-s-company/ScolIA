@@ -85,6 +85,7 @@ impl PgEnt {
         // les gardes de l'étranger (R-SV10) et du conseil d'administration avant de laisser partir un groupe.
         crate::voyages_ariane::exiger_declaration(&mut t, a, &s).await?;
         crate::voyages_deliberation::exiger_executoire(&mut t, a, &s).await?;
+        crate::voyages_exigences_repo::actualiser(&mut t, a.etablissement_id, Some(a.user_id), &s).await?;
         let lignes: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT id, etat FROM ent_sortie_participant WHERE etablissement_id = $1 AND sortie_id = $2 FOR UPDATE",
         )
@@ -97,17 +98,19 @@ impl PgEnt {
         if saisie.presents.iter().any(|p| !lignes.iter().any(|(i, _)| i == p)) {
             return Err(invalide());
         }
-        // Un élève `inscrit` n'a aucun état `pret` tant qu'aucune campagne n'a été ouverte (sortie obligatoire
-        // sans image ni soins : rien à recueillir). Il part dès qu'aucune exigence bloquante n'est en suspens.
+        // Sortie obligatoire sans image ni soins : aucune campagne possible, donc aucun élève n'est `pret`. Il part
+        // dès qu'aucune exigence bloquante n'est en suspens. Une sortie **facultative** exige au contraire
+        // l'autorisation : seul un élève `pret` (recalculé ci-dessus) part.
         let sans_blocage: Vec<Uuid> = sqlx::query_scalar(
             "SELECT sp.id FROM ent_sortie_participant sp
-              WHERE sp.etablissement_id = $1 AND sp.sortie_id = $2 AND sp.etat = 'inscrit'
+              WHERE sp.etablissement_id = $1 AND sp.sortie_id = $2 AND sp.etat = 'inscrit' AND $3 <> 'facultative'
                 AND NOT EXISTS (SELECT 1 FROM ent_sortie_exigence x
                                  WHERE x.etablissement_id = sp.etablissement_id AND x.participant_id = sp.id
                                    AND x.bloquante AND x.etat NOT IN ('remplie', 'derogee', 'levee'))",
         )
         .bind(a.etablissement_id)
         .bind(id)
+        .bind(&s.nature)
         .fetch_all(&mut *t)
         .await
         .map_err(db)?;
@@ -377,5 +380,39 @@ impl PgEnt {
         }
         t.commit().await.map_err(db)?;
         Ok(ResultatRetour { constates, restants, terminee })
+    }
+}
+
+impl PgEnt {
+    /// Personnes autorisées à reprendre un participant au retour : réservé à qui fait l'appel de la sortie (le
+    /// porteur n'a pas le droit de l'accueil). La liste des personnes interdites n'est pas rendue.
+    pub async fn voyage_personnes_autorisees(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        participant: Uuid,
+    ) -> Result<ent_types::accueil::PersonnesAutoriseesDto, EntDbError> {
+        let mut t = tx(self, a).await?;
+        let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
+        if !peut_appeler(&acces).await {
+            return Err(interdit());
+        }
+        let eleve: Uuid = sqlx::query_scalar(
+            "SELECT eleve_id FROM ent_sortie_participant
+              WHERE etablissement_id = $1 AND sortie_id = $2 AND id = $3 AND etat IN ('parti', 'rentre')",
+        )
+        .bind(a.etablissement_id)
+        .bind(id)
+        .bind(participant)
+        .fetch_optional(&mut *t)
+        .await
+        .map_err(db)?
+        .ok_or_else(crate::ref_commun::introuvable)?;
+        t.commit().await.map_err(db)?;
+        let mut p = self
+            .personnes_autorisees_sans_droit(a.etablissement_id, a.user_id, a.role, eleve, Utc::now())
+            .await?;
+        p.interdites.clear();
+        Ok(p)
     }
 }

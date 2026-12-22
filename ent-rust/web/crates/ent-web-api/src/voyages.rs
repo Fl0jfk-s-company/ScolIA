@@ -209,14 +209,15 @@ impl ApiClient {
         self.appel(Methode::Get, "/voyages/famille", None).await
     }
 
-    /// `GET /accueil/eleves/{id}/personnes-autorisees` : qui peut reprendre l'élève aujourd'hui (remise au retour).
+    /// `GET /voyages/{id}/participants/{pid}/personnes-autorisees` : à qui remettre l'élève au retour.
     pub async fn voyage_personnes_autorisees(
         &self,
-        eleve: Uuid,
+        id: Uuid,
+        participant: Uuid,
     ) -> Result<ent_types::accueil::PersonnesAutoriseesDto, ApiError> {
         self.appel(
             Methode::Get,
-            &format!("/accueil/eleves/{eleve}/personnes-autorisees"),
+            &format!("/voyages/{id}/participants/{participant}/personnes-autorisees"),
             None,
         )
         .await

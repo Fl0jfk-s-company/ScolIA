@@ -1646,8 +1646,12 @@ impl PgEnt {
                 o(&v.paiement_modalites),
             ),
         ];
+        // Un changement de pays (ou de destination) rend la déclaration Ariane à refaire.
+        let declaration_retiree = (s.pays != v.pays || s.destination != saisie.destination)
+            && crate::voyages_ariane::retirer_pour_changement(&mut t, a.etablissement_id, id, a.user_id).await?;
         let reset_liste = s.liste_confirmee_le.is_some()
             && (publics_changent
+                || (declaration_retiree && saisie.destination == "etranger")
                 || s.effectif_eleves_declare != saisie.effectif_eleves_declare
                 || s.effectif_mode != v.effectif_mode
                 || s.debut != saisie.debut
