@@ -87,7 +87,10 @@ Relecture du document d'écarts du 2026-12-19 contre ENT. Plusieurs écarts clas
 - **Rappels** : le passage quotidien des établissements (`passages_quotidiens`, boucle horaire d'`ent-api`) appelle maintenant
   `voyages_rappels_traiter` ; avant, seul le déclenchement manuel de la direction existait.
 - **Réouverture** refusée si la date limite est dépassée (elle ne rouvrait que la clôture anticipée, en laissant « closes »).
-- **Élève majeur** : l'invitation, la lecture et la signature passent par son propre compte (comme le moteur d'exigences), plus par ses parents.
+- **Élève majeur** : l'invitation, la lecture et la signature passent par son **compte élève** (`ent_eleve_compte` ; sa fiche de personne,
+  créée au besoin à l'envoi, ne porte aucun compte), plus par ses parents. Sans compte élève, il compte dans « sans compte » (guichet).
+- Le contrôle d'état de la signature en ligne ne vise que la **participation** : le droit à l'image et les soins se retirent encore
+  pendant le séjour (CV-26).
 - **Sortie annulée, refusée, close ou partie** : plus proposée dans « Sorties à signer » et plus signable en ligne (le guichet reste ouvert).
 - **Reprise Next.js** : `INSCRIPTIONS_OUVERTES` est repris en « ouverte » (« close » si le retour est passé) ; migration 749.
 

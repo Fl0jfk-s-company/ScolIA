@@ -259,3 +259,37 @@ async fn ve_a5_une_sortie_annulee_n_est_plus_a_signer_ni_signable() {
     assert!(c.ent.voyages_engagements_famille(&parent).await.unwrap().is_empty(), "plus proposée");
     assert!(c.ent.voyage_engagement_signer(&parent, s.id, p0, "accepte").await.is_err(), "plus signable");
 }
+
+#[tokio::test]
+async fn ve_a6_un_eleve_majeur_est_invite_et_repond_avec_son_compte() {
+    let Some(c) = cadre().await else { return };
+    let s = c.facultative("Voyage Berlin").await;
+    let prof = c.prof_a();
+    maj_identite(&c, c.eleves[0], "date_naissance = (ent_aujourdhui_etab(etablissement_id) - interval '19 years')::date").await;
+    let eleve_user = compte(&c.ent, c.etab, "eleve").await;
+    sqlx::query("INSERT INTO ent_eleve_compte (etablissement_id, eleve_id, user_id) VALUES ($1,$2,$3)")
+        .bind(c.etab)
+        .bind(c.eleves[0])
+        .bind(eleve_user)
+        .execute(c.ent.pool())
+        .await
+        .unwrap();
+    c.campagne(s.id, false, false).await;
+    c.ent.voyage_engagement_envoyer(&prof, s.id, true).await.unwrap();
+    let p0 = c.participant(s.id, c.eleves[0]).await;
+    let invites: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT p.eleve_id FROM ent_sortie_invitation i JOIN ent_personne p ON p.id = i.personne_id WHERE i.participant_id = $1",
+    )
+    .bind(p0)
+    .fetch_all(c.ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(invites, vec![c.eleves[0]], "l'élève majeur seul, pas ses parents");
+    let eleve = c.a(eleve_user, Role::Eleve);
+    let mes = c.ent.voyages_engagements_famille(&eleve).await.unwrap();
+    assert!(mes.iter().any(|e| e.participant_id == p0 && e.signable));
+    assert!(c.ent.voyages_engagements_famille(&parent_a(&c)).await.unwrap().iter().all(|e| e.participant_id != p0));
+    c.ent.voyage_engagement_lire(&eleve, s.id, p0).await.unwrap();
+    assert_eq!(c.ent.voyage_engagement_signer(&eleve, s.id, p0, "accepte").await.unwrap(), "remplie");
+    assert_eq!(c.etat_participant(s.id, c.eleves[0]).await, "pret");
+}
