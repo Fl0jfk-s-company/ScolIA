@@ -20,6 +20,7 @@ object RegistreEcrans {
         ecranMesAbsences,
         ecranAchats,
         ecranNotesFrais,
+        ecranFacturesAViser,
         ecranAnnuaire,
         ecranCdi,
         ecranPaieCompteurs,

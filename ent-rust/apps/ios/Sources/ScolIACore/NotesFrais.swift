@@ -87,7 +87,7 @@ public struct LienJustificatif: Codable, Equatable, Sendable {
 }
 
 public extension Module {
-    static let notesFrais = Module(id: "notesFrais", titre: "Notes de frais", ordre: 156, symbole: "receipt")
+    static let notesFrais = Module(id: "notesFrais", titre: "Notes de frais", ordre: 157, symbole: "receipt")
 }
 
 public enum NotesFrais {

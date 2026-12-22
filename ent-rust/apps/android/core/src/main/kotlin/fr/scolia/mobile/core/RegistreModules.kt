@@ -19,6 +19,7 @@ object RegistreModules {
         Annuaire.DECLARATION,
         Achats.DECLARATION,
         NotesFrais.DECLARATION,
+        FacturesAViser.DECLARATION,
         Annuaire.DECLARATION_SERVICE,
         Cdi.DECLARATION,
         PaieCompteurs.DECLARATION,

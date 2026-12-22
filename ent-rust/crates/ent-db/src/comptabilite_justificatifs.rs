@@ -86,7 +86,7 @@ impl PgEnt {
             actor,
             "note_frais_modifiee",
             Some(objet_id),
-            Some("justificatif déposé"),
+            Some("justificatif_depose"),
             maintenant,
         )
         .await?;

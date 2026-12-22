@@ -79,7 +79,7 @@ data class LienJustificatif(val url: String, @SerialName("expires_at") val expir
 data class DecisionNoteFraisBody(val motif: String? = null)
 
 object NotesFrais {
-    val MODULE = Module("NOTES_FRAIS", "Notes de frais", 156, "liste")
+    val MODULE = Module("NOTES_FRAIS", "Notes de frais", 157, "liste")
 
     /** Agent (dépose) ou valideur (`achats.valider`, direction) : le serveur juge chaque geste. */
     val DECLARATION: DeclarationModule = declarer(MODULE) { c ->

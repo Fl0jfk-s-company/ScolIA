@@ -17,6 +17,7 @@ public enum RegistreModules {
             Annuaire.declaration,
             Achats.declaration,
             NotesFrais.declaration,
+            FacturesAViser.declaration,
             Annuaire.declarationService,
             Cdi.declaration,
             PaieCompteurs.declaration,

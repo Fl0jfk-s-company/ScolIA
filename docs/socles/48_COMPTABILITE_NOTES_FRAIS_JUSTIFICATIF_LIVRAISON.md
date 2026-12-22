@@ -15,7 +15,7 @@ Date : 2026-12-19. Lot CG6b (suite). **Empilée sur les PR 653 (notes de frais) 
 - Téléchargement : `GET /comptabilite/notes-frais/{id}/lignes/{ligne}/justificatif/lien` rend un lien pré-signé court. La visibilité est celle
   de la note (R-CG54 : l'agent, le valideur, le comptable, le règlement après comptabilisation) : le serveur réutilise `cg_note_frais_a`, qui
   journalise la consultation d'un tiers (`note_frais_consultee`). Web : bouton « Voir le justificatif » sur chaque ligne.
-- Mobile (module « Notes de frais », Android Kotlin/Compose et iOS SwiftUI, ordre 156, visible avec `achats.demander`, `achats.valider` ou
+- Mobile (module « Notes de frais », Android Kotlin/Compose et iOS SwiftUI, ordre 157, visible avec `achats.demander`, `achats.valider` ou
   `budget.voter`, sans route neuve hors celles ci-dessus) :
   - « Mes notes » (liste, détail, soumettre, annuler avec motif) et « À valider » (voir le justificatif, valider, renvoyer, refuser avec motif) ;
   - « Nouvelle » : une dépense (nature, date, libellé, montant TTC, TVA) avec **photo du ticket** (appareil photo, photothèque ou fichier PDF) ;
