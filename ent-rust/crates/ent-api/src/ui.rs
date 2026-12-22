@@ -9950,7 +9950,7 @@ function eleveSanteTipDenseHtml(meta) {
         <a class="stat-tile bento-span-4" href="${santeHref}" style="text-decoration:none;border-color:var(--accent,#0071e3)">
           <strong>Fiche</strong><span>Santé · dispenses · PDF</span></a>
         <a class="stat-tile bento-span-4" href="${santeHref}#eleve-sec-dispenses" style="text-decoration:none">
-          <strong>EPS</strong><span>Demander une dispense sport</span></a>
+          <strong>EPS</strong><span>Voir mes dispenses</span></a>
         <a class="stat-tile bento-span-4" href="/eleve/messages" style="text-decoration:none">
           <strong>→</strong><span>Infirmerie · messages</span></a>
       </div>`;
@@ -9967,45 +9967,6 @@ function refreshEleveSantePageTip(meta) {
   const el = document.getElementById('eleveSantePageTip');
   if (!el) return;
   el.innerHTML = eleveSanteTipDenseHtml({ ...(meta || {}), onPage: true });
-}
-
-/** Portail /eleve/sante — demande dispense EPS (toast bento sur le flux). */
-function toastEleveDispenseDemandee(d, opts) {
-  const o = opts || {};
-  const motifRaw = (d && (d.commentaire || d.motif)) || 'EPS';
-  const motif = esc(String(motifRaw).trim().slice(0, 32));
-  const debRaw = d && d.debut ? String(d.debut).slice(0, 10) : '';
-  const finRaw = d && d.fin ? String(d.fin).slice(0, 10) : debRaw;
-  const deb = debRaw ? esc(debRaw) : '—';
-  const fin = finRaw ? esc(finRaw) : deb;
-  let periode = deb;
-  if (debRaw && finRaw && debRaw !== finRaw) periode = `${deb} → ${fin}`;
-  const st = esc(String((d && d.statut) || 'demandee').trim());
-  const foot = `<p style="margin:.35rem 0 0;font-size:.85rem">`
-    + `<a href="/eleve/sante#eleve-sec-dispenses">Historique dispenses</a> · `
-    + `<a href="/eleve/vie-scolaire">Vie scolaire</a> · `
-    + `<a href="/eleve">Accueil</a></p>`;
-  const simple = () => showEntToast(
-    `<strong>Dispense demandée</strong> — ${motif} · ${periode}. `
-    + 'La vie scolaire traitera votre demande. '
-    + `<a href="/eleve/sante">Suivi santé</a>`,
-    8500,
-  );
-  if (!isEleveSanteFlux() && !o.dense) {
-    simple();
-    return;
-  }
-  const tiles = `<div class="stat-tile bento-span-4" style="border-color:var(--ok,#16a34a)">
-      <strong class="ok">Envoyée</strong><span>Statut ${st} · file VS</span>
-    </div>
-    <div class="stat-tile bento-span-4"><strong>${motif}</strong><span>Motif · dispense sport</span></div>
-    <div class="stat-tile bento-span-4"><strong>${periode}</strong><span>Période demandée</span></div>`;
-  showEntToast(
-    `<strong>Dispense EPS demandée</strong>`
-    + `<div class="bento" style="margin:.4rem 0 0">${tiles}</div>`
-    + `${foot}<p class="muted" style="margin:.25rem 0 0;font-size:.82rem">Réponse vie scolaire · pas de modification directe.</p>`,
-    9500,
-  );
 }
 
 /** Accueil /eleve — PAI actif (GET /eleves/:id/pai si autorisé). */
@@ -10094,7 +10055,7 @@ function eleveHomeDispensesTipDenseHtml(vsList, vsApiOk, repasList, jour) {
   const detailTile = firstVs
     ? `<div class="stat-tile bento-span-4"><strong>${vsMotif}</strong><span>${vsPeriode}</span></div>`
     : `<a class="stat-tile bento-span-4" href="${santeHref}" style="text-decoration:none">
-        <strong>→</strong><span>Demander une dispense EPS</span>
+        <strong>→</strong><span>Voir mes dispenses</span>
       </a>`;
   return `<div class="bento" style="margin:0 0 .55rem">${vsTile}${repasTile}${detailTile}</div>`;
 }
@@ -11550,7 +11511,7 @@ function famHomeSanteBxBActifTipDenseHtml(list, ficheList, paiList, dispenseList
         <strong>${st.nDispActif}</strong><span>Dispense(s) EPS active(s)</span>
       </button>`
     : `<button type="button" class="stat-tile bento-span-4" data-fam-bx-go="${esc(pageHref)}" style="cursor:pointer;text-align:left">
-        <strong>EPS</strong><span>Demander une dispense sport</span>
+        <strong>EPS</strong><span>Voir mes dispenses</span>
       </button>`;
   const auditTile = `<div class="stat-tile bento-span-4"><strong class="muted">BX-B</strong><span>/famille/sante · PAI</span></div>`;
   return `<div class="bento" data-ui-audit="BX-B" style="margin:0 0 .55rem">${paiTile}${alTile}${dispTile}${auditTile}</div>`;
@@ -26344,15 +26305,7 @@ function viewEleveSante() {
     </div>
     <div class="panel" id="eleve-sec-dispenses">
       <h2>Dispenses EPS</h2>
-      <p class="muted">Demander une dispense (sport) — traitée par la vie scolaire.</p>
-      <div class="row">
-        <label>Début <input id="eleveDvDebut" type="date" value="${today()}"/></label>
-        <label>Fin <input id="eleveDvFin" type="date" value="${today()}"/></label>
-        <label>Motif <select id="eleveDvMotif"><option value="eps" selected>EPS</option><option value="autre">Autre</option></select></label>
-        <label>Commentaire <input id="eleveDvCom" value="Demande élève" style="min-width:10rem"/></label>
-        <button type="button" class="primary" id="btnEleveDvPose">Demander</button>
-      </div>
-      <div id="eleveDvMsg" class="muted"></div>
+      <p class="muted">Une dispense est décidée par l’établissement : adressez votre demande à la vie scolaire.</p>
       <div id="eleveDispVsOut" class="muted" style="margin-top:.5rem">Chargement…</div>
     </div>
     <div class="panel" id="eleve-sec-infirmerie">
@@ -26464,28 +26417,6 @@ async function bindEleveSante() {
     }
   }
   await loadEleveDispVs();
-  const btnDv = document.getElementById('btnEleveDvPose');
-  if (btnDv) {
-    btnDv.onclick = async () => {
-      const msg = document.getElementById('eleveDvMsg');
-      try {
-        const d = await api('/eleves/' + eid + '/dispenses-vs', {
-          method: 'POST',
-          body: JSON.stringify({
-            motif: (document.getElementById('eleveDvMotif') || {}).value || 'eps',
-            debut: (document.getElementById('eleveDvDebut') || {}).value || today(),
-            fin: (document.getElementById('eleveDvFin') || {}).value || today(),
-            commentaire: ((document.getElementById('eleveDvCom') || {}).value || '').trim() || 'Demande élève',
-          }),
-        });
-        if (msg) msg.innerHTML = `<span class="ok">Dispense ${esc(d.motif)} demandée</span>`;
-        toastEleveDispenseDemandee(d, { dense: true });
-        await loadEleveDispVs();
-      } catch (err) {
-        if (msg) msg.innerHTML = `<span class="bad">${esc(err.message)}</span>`;
-      }
-    };
-  }
   const infOut = document.getElementById('eleveInfOut');
   if (infOut) {
     try {
@@ -30083,13 +30014,7 @@ async function bindFamilleEnfant(id) {
     }
     html += `<h3>Dispenses VS (EPS)</h3>`;
     if (e.peut_voir_vs) {
-      html += `<div class="row">
-        <label>Début <input id="dvFamDebut" type="date" value="${today()}"/></label>
-        <label>Fin <input id="dvFamFin" type="date" value="${today()}"/></label>
-        <label>Commentaire <input id="dvFamCom" value="blessure légère" style="min-width:10rem"/></label>
-        <button type="button" class="primary" id="btnDvFamPose">Déclarer EPS</button>
-      </div>
-      <div id="dvFamMsg" class="muted"></div>`;
+      html += `<p class="muted">Une dispense est décidée par l’établissement : adressez votre demande à la vie scolaire.</p>`;
     }
     html += `<div id="dvFamOut" class="muted">Chargement…</div>`;
     html += `<h3>Moyennes</h3><div id="moyFamOut" class="muted">Chargement…</div>`;
@@ -31254,27 +31179,6 @@ async function bindFamilleEnfant(id) {
                 `<li><span class="pill">${esc(d.motif)}</span> ${esc(d.debut)} → ${esc(d.fin)} · ${esc(d.statut)}${d.commentaire ? ' — ' + esc(d.commentaire) : ''}</li>`
               ).join('')}</ul>`;
         }
-      }
-      const btn = document.getElementById('btnDvFamPose');
-      if (btn && e.peut_voir_vs) {
-        btn.onclick = async () => {
-          const msg = document.getElementById('dvFamMsg');
-          try {
-            const d = await api('/eleves/' + id + '/dispenses-vs', {
-              method: 'POST',
-              body: JSON.stringify({
-                motif: 'eps',
-                debut: document.getElementById('dvFamDebut').value || today(),
-                fin: document.getElementById('dvFamFin').value || today(),
-                commentaire: document.getElementById('dvFamCom').value.trim() || 'EPS',
-              }),
-            });
-            msg.innerHTML = `<span class="ok">Dispense ${esc(d.motif)} posée</span>`;
-            await bindFamilleEnfant(id);
-          } catch (err) {
-            msg.innerHTML = `<span class="bad">${esc(err.message)}</span>`;
-          }
-        };
       }
     } catch (err) {
       const box = document.getElementById('dvFamOut');
@@ -50663,13 +50567,7 @@ async function bindFamilleSante() {
             `<li>${esc(p.jour)} — ${esc(p.motif_libelle || p.motif)}${p.note_soins ? ' · ' + esc(p.note_soins) : ''}</li>`
           ).join('')}</ul>`);
       html += `<h3 style="margin-top:1rem">Dispenses EPS</h3>
-        <div class="row">
-          <label>Début <input id="pageDvDebut" type="date" value="${today()}"/></label>
-          <label>Fin <input id="pageDvFin" type="date" value="${today()}"/></label>
-          <label>Commentaire <input id="pageDvCom" value="EPS" style="min-width:8rem"/></label>
-          <button type="button" class="primary" id="btnPageDvPose">Demander</button>
-        </div>
-        <div id="pageDvMsg" class="muted"></div>` + (!(dispenses || []).length
+        <p class="muted">Une dispense est décidée par l’établissement : adressez votre demande à la vie scolaire.</p>` + (!(dispenses || []).length
         ? famSantePageEmptyDispensesDenseHtml(id, prenomSel)
         : `<ul>${dispenses.map(d =>
             `<li>${esc(d.debut || '—')} → ${esc(d.fin || '—')} · ${esc(d.commentaire || d.motif || '—')} · ${esc(d.statut || '—')}</li>`
@@ -50758,27 +50656,6 @@ async function bindFamilleSante() {
           catch (err) { alert(err.message); }
         };
       });
-      const btnDv = document.getElementById('btnPageDvPose');
-      if (btnDv) {
-        btnDv.onclick = async () => {
-          const msg = document.getElementById('pageDvMsg');
-          try {
-            const d = await api('/eleves/' + id + '/dispenses-vs', {
-              method: 'POST',
-              body: JSON.stringify({
-                motif: 'eps',
-                debut: (document.getElementById('pageDvDebut') || {}).value || today(),
-                fin: (document.getElementById('pageDvFin') || {}).value || today(),
-                commentaire: ((document.getElementById('pageDvCom') || {}).value || '').trim() || 'EPS',
-              }),
-            });
-            if (msg) msg.innerHTML = `<span class="ok">Dispense ${esc(d.motif)} posée</span>`;
-            await load();
-          } catch (err) {
-            if (msg) msg.innerHTML = `<span class="bad">${esc(err.message)}</span>`;
-          }
-        };
-      }
     } catch (e) {
       out.innerHTML = `<div class="errbox">${esc(e.message)}</div>`;
     }

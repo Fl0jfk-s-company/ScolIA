@@ -6173,7 +6173,7 @@ async fn explorer_dispenses_vs(
     }
     r.geste("prof refusé sur pose dispense VS (attendu)");
 
-    let d = ent
+    let refuse_lily = ent
         .poser_dispense_vs_for_actor(
             Role::Parent.as_str(),
             PoserDispenseVs {
@@ -6181,15 +6181,34 @@ async fn explorer_dispenses_vs(
                 eleve_id: harry.id,
                 motif: "eps".into(),
                 debut: jour,
+                fin: jour,
+                commentaire: "sans décision".into(),
+                actor_user_id: lily,
+            },
+        )
+        .await;
+    if refuse_lily.is_ok() {
+        return Err("une famille ne pose pas une dispense active : elle la demande".into());
+    }
+    r.geste("Lily refusée sur pose directe (attendu : demande à décider)");
+
+    let d = ent
+        .poser_dispense_vs_for_actor(
+            Role::Cpe.as_str(),
+            PoserDispenseVs {
+                etablissement_id: cast.etablissement_id,
+                eleve_id: harry.id,
+                motif: "eps".into(),
+                debut: jour,
                 fin: jour + Duration::days(10),
                 commentaire: "entorse cheville".into(),
-                actor_user_id: lily,
+                actor_user_id: cpe,
             },
         )
         .await
         .map_err(|e| e.to_string())?;
     r.geste(format!(
-        "Lily pose dispense EPS Harry {} → {}",
+        "CPE pose dispense EPS Harry {} → {}",
         d.debut, d.fin
     ));
 
@@ -6332,7 +6351,7 @@ async fn explorer_dispenses_vs(
     r.geste(format!("CPE lit journal Harry — {} entrée(s)", journal_staff.len()));
 
     r.trou(
-        "dispenses VS + journal: EPS parent + médical + appel + clôture + journal famille OK — UI /famille + natives EPS + staff /app/dispenses",
+        "dispenses VS + journal: EPS vie scolaire + médical + appel + clôture + journal famille OK — UI /famille + natives EPS + staff /app/dispenses",
     );
     Ok(())
 }

@@ -441,3 +441,51 @@ async fn as8_demande_de_dispense_par_la_famille() {
         assert_eq!((r.etat.as_str(), r.dispense_id), ("refusee", None));
     }
 }
+
+/// VS31 : l'ancienne pose directe (`POST /eleves/{id}/dispenses-vs`) rend la dispense active aussitôt : ni un parent, même
+/// habilité, ni un élève ne la pose. Ils passent par une demande, décidée par l'établissement ; la vie scolaire pose toujours.
+#[tokio::test]
+async fn vs31_ni_parent_ni_eleve_ne_posent_une_dispense_active() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let eleve = cast
+        .eleves
+        .iter()
+        .find(|e| e.compte.is_some())
+        .expect("un élève avec compte au labo");
+    let compte = eleve.compte.as_ref().unwrap().user_id;
+    let commande = |acteur: Uuid| domain_eleve::PoserDispenseVs {
+        etablissement_id: etab,
+        eleve_id: eleve.id,
+        motif: "eps".into(),
+        debut: jour + Duration::days(40),
+        fin: jour + Duration::days(41),
+        commentaire: "VS31".into(),
+        actor_user_id: acteur,
+    };
+    for (role, acteur) in [("parent", eleve.parent.user_id), ("eleve", compte)] {
+        assert!(
+            matches!(
+                ent.poser_dispense_vs_for_actor(role, commande(acteur))
+                    .await,
+                Err(EntDbError::Forbidden)
+            ),
+            "{role} pose une dispense active sans décision"
+        );
+    }
+    ent.poser_dispense_vs_for_actor("cpe", commande(cast.cpe.user_id))
+        .await
+        .expect("la vie scolaire pose");
+    let posees: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_dispense_vs WHERE etablissement_id = $1 AND eleve_id = $2 AND commentaire = 'VS31'",
+    )
+    .bind(etab)
+    .bind(eleve.id)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(posees, 1, "seule celle de la vie scolaire existe");
+}
