@@ -311,8 +311,8 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                     match ent_demo::charger_vie_scolaire::charger_discipline(&ent, &jeu, etab, admin).await {
                         Ok(r) => {
                             println!(
-                                "discipline : {} incident(s) ({} déjà là), {} punition(s), {} procédure(s), conseil planifié : {}",
-                                r.incidents, r.deja_la, r.punitions, r.procedures, r.conseil_planifie
+                                "discipline : {} incident(s) ({} déjà là), {} punition(s), {} procédure(s), conseil planifié : {} ({} sièges convoqués)",
+                                r.incidents, r.deja_la, r.punitions, r.procedures, r.conseil_planifie, r.sieges
                             );
                             r.refus.iter().for_each(|x| println!("  refus : {x}"));
                         }
