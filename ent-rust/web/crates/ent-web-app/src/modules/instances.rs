@@ -525,6 +525,7 @@ fn DetailScrutin(d: ScrutinDetailApi, ecriture: Ecriture) -> impl IntoView {
             {(!d.resultats.is_empty()).then(|| view! {
                 <h3>"Résultats"</h3>
                 <table class="fgc-tableau">
+                    <caption class="ui-sr">"Élus du scrutin"</caption>
                     <thead><tr><th scope="col">"Élu"</th><th scope="col">"Qualité"</th><th scope="col">"Rang"</th><th scope="col">"Voix"</th><th scope="col">"Étape"</th></tr></thead>
                     <tbody>{d.resultats.iter().map(|r| view! {
                         <tr><td>{r.nom.clone()}</td><td>{libelle_qualite(&r.qualite)}</td><td>{r.rang}</td><td>{r.voix}</td><td>{r.etape.clone()}</td></tr>
