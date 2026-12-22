@@ -6,7 +6,7 @@
 use chrono::NaiveDate;
 use ent_web_api::{
     libelle_etat_scrutin, libelle_fondement, libelle_qualite, ApiError, CompositionApi,
-    InstanceApi, LigneCampagne, MandatApi, ScrutinDetailApi, TypeInstance,
+    InstanceApi, LigneCampagne, MandatApi, ScrutinApi, ScrutinDetailApi, TypeInstance,
 };
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
@@ -52,6 +52,15 @@ pub fn texte_college(sieges: u32, pourvus: u32, vacants: u32) -> String {
         s(pourvus, "pourvu", "pourvus"),
         s(vacants, "vacant", "vacants")
     )
+}
+
+pub fn libelle_etat_instance(etat: &str) -> &'static str {
+    match etat {
+        "preparation" => "En préparation",
+        "active" => "En cours",
+        "close" => "Close",
+        _ => "État à préciser",
+    }
 }
 
 /// Ton du badge d'état d'un scrutin.
@@ -145,7 +154,7 @@ fn LigneInstance(i: InstanceApi, types: Vec<TypeInstance>) -> impl IntoView {
         .and_then(|c| types.iter().find(|t| &t.code == c))
         .map(|t| t.libelle.clone())
         .unwrap_or_else(|| "Instance libre".to_string());
-    let ton = if i.etat == "ouverte" {
+    let ton = if i.etat == "active" {
         TonEtat::Ok
     } else {
         TonEtat::Info
@@ -153,7 +162,7 @@ fn LigneInstance(i: InstanceApi, types: Vec<TypeInstance>) -> impl IntoView {
     view! {
         <li class="pile carte">
             <a href=format!("{ADRESSE_INSTANCES}/{}", i.id)>{i.libelle.clone()}</a>
-            " "<Badge libelle=i.etat.clone() ton=ton/>
+            " "<Badge libelle=libelle_etat_instance(&i.etat) ton=ton/>
             <p>{type_libelle}" · depuis le "{i.du.to_string()}</p>
         </li>
     }
@@ -522,8 +531,49 @@ fn DetailScrutin(d: ScrutinDetailApi, ecriture: Ecriture) -> impl IntoView {
                     }).collect_view()}</tbody>
                 </table>
             })}
+            {(etat == "second_tour" && s.tour == 1).then(|| view! { <SecondTour scrutin=s.clone() ecriture=ecriture/> })}
             <ActionsScrutin scrutin=id etat=etat candidats=actifs ecriture=ecriture/>
         </section>
+    }
+}
+
+/// Après un premier tour incomplet : lien vers le second tour s'il existe, sinon formulaire de date pour l'organiser.
+#[component]
+fn SecondTour(scrutin: ScrutinApi, ecriture: Ecriture) -> impl IntoView {
+    let (id, instance, classe) = (scrutin.id, scrutin.instance_id, scrutin.classe_id);
+    let campagne =
+        LocalResource::new(
+            move || async move { session::client().campagne_delegues(instance).await },
+        );
+    let jour = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let d = match date_saisie(&jour.get_untracked()) {
+            Ok(d) => d,
+            Err(m) => return erreur.set(Some(m)),
+        };
+        erreur.set(None);
+        ecriture.lancer(async move {
+            session::client().scrutin_second_tour(id, d).await?;
+            Ok("Second tour organisé.".to_string())
+        });
+    };
+    view! {
+        {move || match campagne.get() {
+            None => view! { <Squelette lignes=1 libelle="Chargement…"/> }.into_any(),
+            Some(r) => match r.ok().and_then(|l| l.into_iter().find(|x| x.scrutin.classe_id == classe && x.scrutin.tour == 2)) {
+                Some(t) => view! { <p><a href=format!("{ADRESSE_CAMPAGNE_DELEGUES}/{}", t.scrutin.id)>"Ouvrir le second tour"</a></p> }.into_any(),
+                None => view! {
+                    <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
+                        <p>"Des sièges restent à pourvoir : organisez le second tour."</p>
+                        <ChampTexte id="tour2-d" libelle="Date du second tour" valeur=jour aide="AAAA-MM-JJ" requis=true/>
+                        {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+                        <div class="fgc-actions"><Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Organiser le second tour"</Bouton></div>
+                    </form>
+                }.into_any(),
+            },
+        }}
     }
 }
 
@@ -554,9 +604,16 @@ fn ActionsScrutin(
     candidats: Vec<ent_web_api::CandidatApi>,
     ecriture: Ecriture,
 ) -> impl IntoView {
+    // Clore et proclamer ne se défont pas : un premier clic demande confirmation.
+    let confirmer = RwSignal::new(None::<u8>);
     let simple = move |nom: &'static str, ok: &'static str, variante: Variante, geste: u8| {
         view! {
+            {move || (confirmer.get() == Some(geste)).then(|| view! { <p role="alert">"Ce geste ne se défait pas : cliquez de nouveau pour confirmer."</p> })}
             <Bouton variante=variante en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                if geste != 1 && confirmer.get_untracked() != Some(geste) {
+                    return confirmer.set(Some(geste));
+                }
+                confirmer.set(None);
                 ecriture.lancer(async move {
                     let c = session::client();
                     match geste {

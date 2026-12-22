@@ -44,6 +44,13 @@ async fn personne(ent: &PgEnt, etab: Uuid, nom: &str) -> Uuid {
         .execute(ent.pool_verif())
         .await
         .unwrap();
+    sqlx::query("INSERT INTO ent_agent (id, etablissement_id, personne_id, source) VALUES ($1, $2, $3, 'saisie')")
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
     id
 }
 

@@ -4,6 +4,7 @@
 
 pub mod modele;
 
+use chrono::NaiveDate;
 use ent_web_api::{ApiError, CalendrierAlternanceApi};
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
@@ -239,6 +240,7 @@ fn UnCalendrier(
     let taux = RwSignal::new(None::<String>);
     let confirmer = RwSignal::new(false);
     let semaines = par_semaine(&calendrier.jours);
+    let enregistres: Vec<NaiveDate> = calendrier.jours.iter().map(|j| j.jour).collect();
     let periode = etendue(&calendrier.jours)
         .map(|(a, b)| format!("du {a} au {b}"))
         .unwrap_or_default();
@@ -249,6 +251,14 @@ fn UnCalendrier(
             Ok(j) => j,
             Err(m) => return erreur.set(Some(m)),
         };
+        if let Some(j) = enregistres
+            .iter()
+            .find(|d| !jours.iter().any(|x| x.jour == **d))
+        {
+            return erreur.set(Some(format!(
+                "Le {j} est déjà enregistré : effacer sa ligne ne le retire pas. Remettez-la et indiquez « congé » si le jour n'est pas travaillé."
+            )));
+        }
         erreur.set(None);
         ecr.lancer(async move {
             session::client()

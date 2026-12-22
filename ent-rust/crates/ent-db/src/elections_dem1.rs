@@ -87,23 +87,31 @@ pub mod calcul {
         exprimes > 0 && u64::from(voix) * 2 > u64::from(exprimes)
     }
 
-    /// Ordre de classement : voix décroissantes, puis plus jeune, puis rang de tirage. `None` = non départagés.
-    fn departage(a: &CandidatVoix, b: &CandidatVoix) -> Option<std::cmp::Ordering> {
-        use std::cmp::Ordering::*;
-        match b.voix.cmp(&a.voix) {
-            Equal => {}
-            o => return Some(o),
-        }
-        if let (Some(na), Some(nb)) = (a.naissance, b.naissance) {
+    /// Classement : voix décroissantes, puis, **si l'âge de tous les ex aequo est connu**, le plus jeune d'abord (sinon
+    /// l'âge ne sépare personne : le résultat ne doit pas dépendre de l'ordre d'entrée), puis rang de tirage. Rend le
+    /// classement et les candidats à tirer au sort : tout le groupe non départagé qui commence avant la barre des sièges.
+    fn classer(candidats: &[CandidatVoix], sieges: usize) -> (Vec<&CandidatVoix>, Vec<Uuid>) {
+        let mut c: Vec<&CandidatVoix> = candidats.iter().collect();
+        c.sort_by(|a, b| b.voix.cmp(&a.voix).then(a.id.cmp(&b.id)));
+        let mut classement: Vec<&CandidatVoix> = Vec::with_capacity(c.len());
+        let mut a_departager = Vec::new();
+        for meme_voix in c.chunk_by(|a, b| a.voix == b.voix) {
+            let mut g = meme_voix.to_vec();
+            let ages_connus = g.iter().all(|x| x.naissance.is_some());
+            let age = |x: &CandidatVoix| if ages_connus { x.naissance } else { None };
             // Le plus jeune (naissance la plus récente) passe devant.
-            if na != nb {
-                return Some(nb.cmp(&na));
+            g.sort_by(|a, b| age(b).cmp(&age(a)).then(a.rang_tirage.cmp(&b.rang_tirage)).then(a.id.cmp(&b.id)));
+            for meme_age in g.chunk_by(|a, b| age(a) == age(b)) {
+                let mut rangs: Vec<_> = meme_age.iter().filter_map(|x| x.rang_tirage).collect();
+                rangs.sort_unstable();
+                rangs.dedup();
+                if meme_age.len() > 1 && rangs.len() < meme_age.len() && classement.len() < sieges {
+                    a_departager.extend(meme_age.iter().map(|x| x.id));
+                }
+                classement.extend_from_slice(meme_age);
             }
         }
-        match (a.rang_tirage, b.rang_tirage) {
-            (Some(ra), Some(rb)) if ra != rb => Some(ra.cmp(&rb)),
-            _ => None,
-        }
+        (classement, a_departager)
     }
 
     pub fn calculer(e: &Entree) -> Sortie {
@@ -116,23 +124,8 @@ pub mod calcul {
             ex.push("Aucun candidat : carence, les sièges restent vacants.".into());
             return Sortie { issue: Issue::Carence, attributions: vec![], a_departager: vec![], explication: ex };
         }
-        // Classement. Un tri stable avec comparaison partielle : on classe, puis on cherche les égalités non départagées.
-        let mut c: Vec<&CandidatVoix> = e.candidats.iter().collect();
-        c.sort_by(|a, b| departage(a, b).unwrap_or_else(|| a.id.cmp(&b.id)));
-        // Égalités non départagées qui touchent un siège (position < sièges) : tirage requis.
-        let mut a_departager: Vec<Uuid> = Vec::new();
-        for i in 0..c.len().saturating_sub(1) {
-            if departage(c[i], c[i + 1]).is_none() {
-                let touche = i < sieges as usize;
-                if touche {
-                    for x in [c[i].id, c[i + 1].id] {
-                        if !a_departager.contains(&x) {
-                            a_departager.push(x);
-                        }
-                    }
-                }
-            }
-        }
+        let (c, a_egalite) = classer(&e.candidats, sieges as usize);
+        let mut a_departager = a_egalite;
         // Au premier tour, aucune égalité ne change l'issue : deux candidats à égalité de voix n'ont jamais tous deux la
         // majorité absolue ; le classement n'est utilisé qu'au second tour.
         if e.tour == 1 {
@@ -398,6 +391,22 @@ impl PgEnt {
             return Err(refus(RefusMetier::Invalide, "seuls les élèves de la classe sont éligibles"));
         }
         let personne = personne_de_eleve(&mut tx, etab, eleve_id).await?;
+        if let Some(precedent) = l.precedent {
+            let (deja_elu,): (bool,) = sqlx::query_as(
+                "SELECT EXISTS (SELECT 1 FROM ent_scrutin_resultat r JOIN ent_scrutin_candidat c
+                        ON c.etablissement_id = r.etablissement_id AND c.id = r.candidat_id
+                  WHERE r.etablissement_id = $1 AND r.scrutin_id = $2 AND c.personne_id = $3)",
+            )
+            .bind(etab)
+            .bind(precedent)
+            .bind(personne)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if deja_elu {
+                return Err(refus(RefusMetier::Conflit, "cet élève est déjà élu au premier tour"));
+            }
+        }
         let existant: Option<(Uuid, Option<chrono::DateTime<chrono::Utc>>)> =
             sqlx::query_as("SELECT id, retire_le FROM ent_scrutin_candidat WHERE etablissement_id = $1 AND scrutin_id = $2 AND personne_id = $3")
                 .bind(etab)
@@ -706,6 +715,18 @@ impl PgEnt {
             offset_titulaires += nb_tit;
         }
         let jour = domain_eleve::horloge::jour_paris();
+        // Le mandat de délégué s'arrête avec l'année scolaire de l'instance (borne de fin exclue).
+        let (au_prevu,): (NaiveDate,) = sqlx::query_as(
+            "SELECT GREATEST(a.date_fin + 1, $3::date + 1) FROM ent_instance i
+               JOIN ent_annee_scolaire a ON a.etablissement_id = i.etablissement_id AND a.id = i.annee_id
+              WHERE i.etablissement_id = $1 AND i.id = $2",
+        )
+        .bind(etab)
+        .bind(l.instance_id)
+        .bind(jour)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         let mut sieges_tit: BTreeMap<i32, Uuid> = BTreeMap::new();
         for rang in 1..=i32::from(racine.st) {
             let id = creer_siege(&mut tx, etab, l.instance_id, l.classe_id, "titulaire", None, &format!("{libelle_classe} : délégué titulaire {rang}")).await?;
@@ -725,8 +746,8 @@ impl PgEnt {
             };
             let mandat = Uuid::new_v4();
             sqlx::query(
-                "INSERT INTO ent_mandat (id, etablissement_id, instance_id, siege_id, personne_id, fondement, scrutin_id, du, saisi_par)
-                 VALUES ($1, $2, $3, $4, $5, 'election', $6, $7, $8)",
+                "INSERT INTO ent_mandat (id, etablissement_id, instance_id, siege_id, personne_id, fondement, scrutin_id, du, saisi_par, au_prevu)
+                 VALUES ($1, $2, $3, $4, $5, 'election', $6, $7, $8, $9)",
             )
             .bind(mandat)
             .bind(etab)
@@ -736,6 +757,7 @@ impl PgEnt {
             .bind(scrutin_id)
             .bind(jour)
             .bind(acteur)
+            .bind(au_prevu)
             .execute(&mut *tx)
             .await
             .map_err(|e| match &e {
@@ -1194,6 +1216,32 @@ mod tests {
         let s = calculer(&e);
         assert_eq!(s.issue, Issue::Pourvu);
         assert_eq!(s.attributions[0].candidat_id, Uuid::from_u128(2));
+    }
+
+    #[test]
+    fn egalite_a_trois_ou_quatre_tire_tout_le_groupe() {
+        for n in [3u128, 4] {
+            let candidats: Vec<_> = (1..=n).map(|i| c(i, 8, j(2012, 3, 1))).collect();
+            let mut e = entree(2, 30, candidats);
+            (e.sieges_titulaires, e.sieges_suppleants) = (1, 0);
+            let s = calculer(&e);
+            assert_eq!((s.issue, s.a_departager.len()), (Issue::TirageRequis, n as usize));
+            // Après tirage, n'importe lequel du groupe peut être élu : ici le dernier.
+            for (i, cand) in e.candidats.iter_mut().enumerate() {
+                cand.rang_tirage = Some((n as usize - i) as _);
+            }
+            assert_eq!(calculer(&e).attributions[0].candidat_id, Uuid::from_u128(n));
+        }
+    }
+
+    #[test]
+    fn un_age_inconnu_ne_departage_personne_dans_le_groupe() {
+        let mut inconnu = c(3, 8, j(2012, 3, 1));
+        inconnu.naissance = None;
+        let mut e = entree(2, 30, vec![c(1, 8, j(2012, 9, 1)), c(2, 8, j(2012, 3, 1)), inconnu]);
+        (e.sieges_titulaires, e.sieges_suppleants) = (1, 0);
+        let s = calculer(&e);
+        assert_eq!((s.issue, s.a_departager.len()), (Issue::TirageRequis, 3));
     }
 
     #[test]

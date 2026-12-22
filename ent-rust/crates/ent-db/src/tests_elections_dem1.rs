@@ -137,6 +137,7 @@ async fn parcours_deux_tours_double_saisie_tirage_proclamation_et_delegues() {
     assert_eq!((s2.tour, s2.sieges_titulaires, s2.sieges_suppleants), (2, 1, 2));
     let det2 = ent.scrutin_detail_for_actor(etab, dir, "direction", s2.id).await.unwrap();
     assert_eq!(det2.candidats.len(), 4, "les quatre non élus se représentent");
+    assert!(ent.scrutin_candidat_deposer_for_actor(etab, cpe, "cpe", s2.id, d.eleves[0]).await.is_err(), "déjà élu au premier tour");
     let id_de = |nom: &str| det2.candidats.iter().find(|c| c.nom.starts_with(nom)).unwrap().id;
     let (b, c, dd, e) = (id_de("CandidatB"), id_de("CandidatC"), id_de("CandidatD"), id_de("CandidatE"));
     ent.scrutin_clore_for_actor(etab, cpe, "cpe", s2.id).await.unwrap();
@@ -182,6 +183,8 @@ async fn parcours_deux_tours_double_saisie_tirage_proclamation_et_delegues() {
     // Les mandats portent leur scrutin ; la composition de l'assemblée les voit.
     let lies: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_mandat WHERE scrutin_id = $1 AND fondement = 'election'").bind(s2.id).fetch_one(ent.pool_verif()).await.unwrap();
     assert_eq!(lies, 4);
+    let bornes: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_mandat WHERE scrutin_id = $1 AND au_prevu IS NOT NULL").bind(s2.id).fetch_one(ent.pool_verif()).await.unwrap();
+    assert_eq!(bornes, 4, "le mandat s'arrête avec l'année scolaire");
     let compo = ent.instance_composition_for_actor(etab, dir, "direction", d.ag, domain_eleve::horloge::jour_paris()).await.unwrap();
     assert!(compo.complete, "quatre sièges, quatre mandats");
     assert_eq!(ent.delegues_for_actor(etab, cast.prof.user_id, "prof", d.classe, domain_eleve::horloge::jour_paris()).await.unwrap().len(), 4);

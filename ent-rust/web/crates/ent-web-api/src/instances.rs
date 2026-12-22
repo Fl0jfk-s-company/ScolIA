@@ -330,6 +330,20 @@ impl ApiClient {
         .await
     }
 
+    /// Organise le second tour (sièges restants, candidats non élus au premier).
+    pub async fn scrutin_second_tour(
+        &self,
+        scrutin: Uuid,
+        date: NaiveDate,
+    ) -> Result<ScrutinApi, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/scrutins/{scrutin}/second-tour"),
+            Some(serde_json::json!({ "date_scrutin": date })),
+        )
+        .await
+    }
+
     pub async fn scrutin_proclamer(&self, scrutin: Uuid) -> Result<ScrutinApi, ApiError> {
         self.appel(
             Methode::Post,

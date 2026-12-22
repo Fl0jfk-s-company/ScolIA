@@ -534,10 +534,11 @@ impl PgEnt {
         if !ouverte {
             return Err(self.reunion_refus(&mut tx, etab, reunion).await);
         }
-        // R-PBA38 : ni un apprenant, ni un responsable d'élève, ni une personne fusionnée dans une autre.
+        // R-PBA38 : un membre du personnel (fiche agent), jamais un apprenant. Un personnel parent d'élève reste convocable.
         let (eligible,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_personne p WHERE p.etablissement_id = $1 AND p.id = $2 AND p.eleve_id IS NULL \
-               AND p.fusionnee_dans IS NULL AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien l WHERE l.personne_id = p.id))",
+               AND p.fusionnee_dans IS NULL AND EXISTS (SELECT 1 FROM ent_agent a WHERE a.etablissement_id = p.etablissement_id \
+               AND a.personne_id = p.id AND a.fusionne_dans_agent_id IS NULL))",
         )
         .bind(etab)
         .bind(personne)
@@ -566,7 +567,7 @@ impl PgEnt {
     }
 
     /// Convoque d'un geste les membres en exercice, à la date de la réunion, de l'instance du socle 46 rattachée à la réunion.
-    /// Les personnes déjà convoquées ou non convocables (apprenant, responsable d'élève) sont ignorées et comptées. Rend
+    /// Les personnes déjà convoquées ou non convocables (apprenant, personne sans fiche de personnel) sont ignorées et comptées. Rend
     /// (convoquées, ignorées).
     pub async fn perfectionnement_convoquer_instance(
         &self,
