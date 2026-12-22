@@ -1135,7 +1135,8 @@ impl PgEnt {
         cle: &str,
         defaut: i32,
     ) -> Result<i32, EntDbError> {
-        let v: Option<Option<i32>> = sqlx::query_scalar(
+        // `valeur_entier` est un BIGINT (migration 663) : le lire en i32 échoue dès que le paramètre est modifié.
+        let v: Option<Option<i64>> = sqlx::query_scalar(
             "SELECT valeur_entier FROM ent_parametre WHERE etablissement_id = $1 AND cle = $2",
         )
         .bind(etab)
@@ -1143,7 +1144,9 @@ impl PgEnt {
         .fetch_optional(&mut **tx)
         .await
         .map_err(db)?;
-        Ok(v.flatten().unwrap_or(defaut))
+        Ok(v.flatten()
+            .and_then(|x| i32::try_from(x).ok())
+            .unwrap_or(defaut))
     }
 
     // ───────────────────────────── EDT-150 : contrôler ─────────────────────────────

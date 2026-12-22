@@ -1224,6 +1224,50 @@ async fn t5_effet_force_le_jour_meme_par_la_direction_avec_motif() {
     assert_eq!(passe, 0);
 }
 
+/// ST08 : un établissement qui change le délai entre la publication interne et l'envoi aux familles publie toujours, et le
+/// délai choisi est appliqué.
+#[tokio::test]
+async fn t5_st08_le_delai_de_diffusion_modifie_est_applique() {
+    let Some((ent, cast)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let c = cadre(&ent, &cast).await;
+    let a = adm(&cast);
+    ent.structure_parametre_definir(
+        &a,
+        "edt.publication_delai_jours_ouvres",
+        serde_json::json!(4),
+        None,
+    )
+    .await
+    .expect("délai réglé à 4 jours ouvrés");
+    let v = brouillon(&ent, &cast, &c, "Délai réglé", false, true).await;
+    let r = ent
+        .edt_publier(
+            &a,
+            &CmdPublier {
+                version_id: v,
+                a_partir_du: Some(jour_paris() + Duration::days(10)),
+                provisoire: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("la publication part avec un délai modifié");
+    let diffusion = r.diffusion_le.expect("deux temps : une date de diffusion");
+    let jour: NaiveDate =
+        sqlx::query_scalar("SELECT ($1::timestamptz AT TIME ZONE 'Europe/Paris')::date")
+            .bind(diffusion)
+            .fetch_one(ent.pool())
+            .await
+            .unwrap();
+    assert_eq!(
+        jour,
+        crate::edt_publication::ajouter_jours_ouvres(jour_paris(), 4)
+    );
+}
+
 #[tokio::test]
 async fn t5_deux_temps_figee_puis_diffusion_avancee_ou_echue_et_un_message_par_personne() {
     let Some((ent, cast)) = labo().await else {
