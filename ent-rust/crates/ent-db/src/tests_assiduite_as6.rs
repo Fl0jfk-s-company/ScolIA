@@ -212,6 +212,11 @@ async fn as6_relance_automatique_unique_a_debut_plus_delai() {
     // 14 minutes après le début : trop tôt.
     ent.verifier_jour_systeme(etab, instant(&ent, &cast, jour, 8, 14).await).await.unwrap();
     assert_eq!(relances_auto(&ent, &cast, c).await, 0, "avant début + délai : aucune relance");
+    // Coupée par l'établissement : rien, même passé le délai.
+    ent.regler_automatisme_for_actor(etab, cast.direction.user_id, "direction", "assiduite.relance_appel", &ent_types::automatismes::ReglerAutomatismeBody { actif: Some(false), params: vec![] }).await.unwrap();
+    ent.verifier_jour_systeme(etab, instant(&ent, &cast, jour, 8, 15).await).await.unwrap();
+    assert_eq!(relances_auto(&ent, &cast, c).await, 0, "automatisme coupé : aucune relance");
+    ent.regler_automatisme_for_actor(etab, cast.direction.user_id, "direction", "assiduite.relance_appel", &ent_types::automatismes::ReglerAutomatismeBody { actif: Some(true), params: vec![] }).await.unwrap();
     // À début + 15 : une relance.
     let b = ent.verifier_jour_systeme(etab, instant(&ent, &cast, jour, 8, 15).await).await.unwrap();
     assert!(b.relances >= 1);

@@ -656,12 +656,20 @@ impl PgEnt {
             .await
             .map_err(db)?
         {
-            match self.discipline_vigilance_evaluer_systeme(etab).await {
+            match self.discipline_vigilance_tache_etablissement(etab).await {
                 Ok(n) => total += n,
                 Err(e) => tracing::warn!(%etab, "vigilance : {e}"),
             }
         }
         Ok(total)
+    }
+
+    /// Passage planifié d'un établissement : rien s'il a coupé l'automatisme (l'évaluation à la main reste possible).
+    async fn discipline_vigilance_tache_etablissement(&self, etab: Uuid) -> Result<usize, EntDbError> {
+        if !self.automatisme_actif(etab, "discipline.vigilance").await? {
+            return Ok(0);
+        }
+        self.discipline_vigilance_evaluer_systeme(etab).await
     }
 
     // ── Alertes (DIS-238) ──────────────────────────────────────────────────────────────────────────────────

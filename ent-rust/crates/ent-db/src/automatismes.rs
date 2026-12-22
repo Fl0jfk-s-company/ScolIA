@@ -16,7 +16,6 @@ use uuid::Uuid;
 pub enum Mode {
     Obligatoire,
     Reglable,
-    Desactivable,
 }
 
 impl Mode {
@@ -24,7 +23,6 @@ impl Mode {
         match self {
             Mode::Obligatoire => "obligatoire",
             Mode::Reglable => "reglable",
-            Mode::Desactivable => "desactivable",
         }
     }
 }
@@ -76,16 +74,8 @@ const fn a(
     }
 }
 
-const P_DELAI_APPEL: &[ParamDeclare] = &[ParamDeclare {
-    code: "delai_minutes",
-    libelle: "Délai après le début du cours (minutes)",
-    type_valeur: "duree_minutes",
-    min: 5,
-    max: 60,
-    defaut: 15,
-}];
-
-/// Catalogue des automatismes intégrés connus (§8.3 de la conception). Trié par code.
+/// Catalogue des automatismes intégrés connus (§8.3 de la conception). Trié par code. Un automatisme n'est **réglable**
+/// que s'il consulte [`PgEnt::automatisme_actif`] là où il agit, avec un test : sinon il n'entre pas ici.
 pub const AUTOMATISMES: &[AutomatismeDeclare] = &[
     a(
         "afaire.reconstruction",
@@ -105,18 +95,15 @@ pub const AUTOMATISMES: &[AutomatismeDeclare] = &[
         Mode::Obligatoire,
         Some("assiduite.arret_mois"),
     ),
-    AutomatismeDeclare {
-        params: P_DELAI_APPEL,
-        ..a(
-            "assiduite.relance_appel",
-            12,
-            "Relance d'un appel non fait",
-            "Rappelle au professeur un appel non validé après le début du cours.",
-            false,
-            Mode::Reglable,
-            Some("assiduite.verification"),
-        )
-    },
+    a(
+        "assiduite.relance_appel",
+        12,
+        "Relance d'un appel non fait",
+        "Rappelle au professeur un appel non validé après le délai réglé pour l'assiduité.",
+        false,
+        Mode::Reglable,
+        Some("assiduite.verification"),
+    ),
     a(
         "assiduite.verification",
         12,
@@ -181,15 +168,6 @@ pub const AUTOMATISMES: &[AutomatismeDeclare] = &[
         Some("eleve.tache_quotidienne"),
     ),
     a(
-        "formulaires.relances",
-        18,
-        "Relances de formulaires",
-        "Relance les destinataires d'un formulaire sans réponse.",
-        true,
-        Mode::Reglable,
-        None,
-    ),
-    a(
         "inscriptions.envois",
         3,
         "Envois d'inscription",
@@ -206,15 +184,6 @@ pub const AUTOMATISMES: &[AutomatismeDeclare] = &[
         false,
         Mode::Reglable,
         Some("internat.rappels"),
-    ),
-    a(
-        "internat.resume_familles",
-        41,
-        "Résumé hebdomadaire de l'internat",
-        "Envoie un résumé hebdomadaire aux familles des internes.",
-        true,
-        Mode::Desactivable,
-        None,
     ),
     a(
         "notifications.expedition",
@@ -408,27 +377,6 @@ impl PgEnt {
         let a: Option<bool> = sqlx::query_scalar("SELECT actif FROM ent_auto_reglage WHERE etablissement_id = $1 AND automatisme_code = $2")
             .bind(etab).bind(code).fetch_optional(&mut *tx).await.map_err(db)?;
         Ok(a.unwrap_or(true))
-    }
-
-    /// Valeur d'un paramètre (réglée ou défaut déclaré).
-    pub async fn automatisme_param(
-        &self,
-        etab: Uuid,
-        code: &str,
-        param: &str,
-    ) -> Result<i32, EntDbError> {
-        let x = automatisme_declare(code).ok_or_else(introuvable)?;
-        let p = x
-            .params
-            .iter()
-            .find(|p| p.code == param)
-            .ok_or_else(introuvable)?;
-        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (_, valeurs) = reglages_tx(&mut tx, etab).await?;
-        Ok(valeurs
-            .get(&(code.to_string(), param.to_string()))
-            .copied()
-            .unwrap_or(p.defaut))
     }
 }
 

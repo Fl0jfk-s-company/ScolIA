@@ -345,6 +345,19 @@ impl PgEnt {
         r.map(Some)
     }
 
+    /// Purge du journal des passages : sans elle il grossit sans fin (les tâches à la seconde près écrivent des
+    /// dizaines de milliers de lignes par jour). Les échecs sont gardés 90 jours, le reste 7 jours.
+    pub async fn purger_passages_taches(&self) -> Result<u64, EntDbError> {
+        let r = sqlx::query(
+            "DELETE FROM ent_plateforme_tache_passage
+              WHERE debut < now() - interval '90 days' OR (resultat <> 'echec' AND debut < now() - interval '7 days')",
+        )
+        .execute(self.pool())
+        .await
+        .map_err(db)?;
+        Ok(r.rows_affected())
+    }
+
     async fn ecrire_passage(
         conn: &mut sqlx::PgConnection,
         code: &str,

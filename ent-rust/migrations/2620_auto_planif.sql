@@ -20,7 +20,7 @@ SET search_path = pg_catalog, public, pg_temp
 AS $$
 BEGIN
     IF TG_OP = 'DELETE' THEN
-        RETURN OLD;  -- la purge à 90 jours est faite par la tâche de nettoyage ; elle supprime
+        RETURN OLD;  -- la suppression reste permise : purge régulière (échecs 90 jours, reste 7 jours)
     END IF;
     RAISE EXCEPTION 'ent_plateforme_tache_passage : un passage enregistré ne se modifie pas' USING ERRCODE = '23514';
 END;

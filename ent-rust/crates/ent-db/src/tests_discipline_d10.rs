@@ -105,6 +105,11 @@ async fn d10_vigilance_alertes_suivi_synthese() {
     }).await.unwrap();
     assert!(!r.actif && r.sensibilite.is_none());
 
+    // Automatisme coupé : le passage planifié ne crée aucune alerte chez cet établissement.
+    ent.regler_automatisme_for_actor(etab, dir.0, "direction", "discipline.vigilance", &ent_types::automatismes::ReglerAutomatismeBody { actif: Some(false), params: vec![] }).await.unwrap();
+    ent.discipline_vigilance_tache().await.unwrap();
+    assert_eq!(compter(&ent, "SELECT count(*) FROM ent_dis_alerte WHERE etablissement_id = $1", etab).await, 0);
+    ent.regler_automatisme_for_actor(etab, dir.0, "direction", "discipline.vigilance", &ent_types::automatismes::ReglerAutomatismeBody { actif: Some(true), params: vec![] }).await.unwrap();
     // Évaluation : une alerte pour Léa ; idempotente.
     assert_eq!(ent.discipline_vigilance_evaluer_systeme(etab).await.unwrap(), 1);
     assert_eq!(ent.discipline_vigilance_evaluer_systeme(etab).await.unwrap(), 0, "idempotente");

@@ -74,6 +74,32 @@ async fn tache_de_fond_verrou_passage_et_refus_non_declaree() {
 }
 
 #[tokio::test]
+async fn journal_des_passages_purge() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let marque = format!("purge-{}", Uuid::new_v4().simple());
+    for (resultat, age) in [("succes", 1), ("succes", 8), ("echec", 8), ("echec", 91)] {
+        sqlx::query(
+            "INSERT INTO ent_plateforme_tache_passage (id, tache_code, debut, fin, resultat, instance)
+             VALUES ($1, 'delegation.balayage', now() - make_interval(days => $2), now(), $3, $4)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(age)
+        .bind(resultat)
+        .bind(&marque)
+        .execute(c.ent.pool_verif())
+        .await
+        .unwrap();
+    }
+    c.ent.purger_passages_taches().await.unwrap();
+    let restants: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_plateforme_tache_passage WHERE instance = $1")
+        .bind(&marque)
+        .fetch_one(c.ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(restants, 2, "un succès récent et un échec de moins de 90 jours");
+}
+
+#[tokio::test]
 async fn automatismes_page_reglage_bornes_et_obligatoires() {
     let Some(c) = Cadre::nouveau().await else { return };
     let prof = compte(&c.ent, c.etab, "prof").await;
@@ -81,24 +107,21 @@ async fn automatismes_page_reglage_bornes_et_obligatoires() {
     assert!(c.ent.automatismes_for_actor(c.etab, prof, "prof").await.is_err());
     let l = c.ent.automatismes_for_actor(c.etab, c.direction, "direction").await.unwrap();
     let relance = l.iter().find(|x| x.code == "assiduite.relance_appel").unwrap();
-    assert_eq!((relance.mode.as_str(), relance.actif, relance.params[0].valeur), ("reglable", true, 15));
+    assert_eq!((relance.mode.as_str(), relance.actif, relance.params.len()), ("reglable", true, 0));
     use ent_types::automatismes::*;
     let corps = |actif: Option<bool>, v: Option<i32>| ReglerAutomatismeBody { actif, params: v.map(|valeur| vec![ValeurParamBody { code: "delai_minutes".into(), valeur }]).unwrap_or_default() };
-    // Bornes (5 à 60) et paramètre inconnu.
-    assert!(c.ent.regler_automatisme_for_actor(c.etab, c.direction, "direction", "assiduite.relance_appel", &corps(None, Some(4))).await.is_err());
-    assert!(c.ent.regler_automatisme_for_actor(c.etab, c.direction, "direction", "assiduite.relance_appel", &corps(None, Some(61))).await.is_err());
+    // Paramètre inconnu et code inconnu.
+    assert!(c.ent.regler_automatisme_for_actor(c.etab, c.direction, "direction", "assiduite.relance_appel", &corps(None, Some(20))).await.is_err());
     assert!(c.ent.regler_automatisme_for_actor(c.etab, c.direction, "direction", "inconnu.code", &corps(None, None)).await.is_err());
-    // Obligatoire : jamais désactivable. Réglable : désactivé puis réglé.
+    // Obligatoire : jamais désactivable. Réglable : désactivé.
     assert!(c.ent.regler_automatisme_for_actor(c.etab, c.direction, "direction", "delegation.balayage", &corps(Some(false), None)).await.is_err());
-    c.ent.regler_automatisme_for_actor(c.etab, c.direction, "direction", "assiduite.relance_appel", &corps(Some(false), Some(30))).await.unwrap();
+    c.ent.regler_automatisme_for_actor(c.etab, c.direction, "direction", "assiduite.relance_appel", &corps(Some(false), None)).await.unwrap();
     assert!(!c.ent.automatisme_actif(c.etab, "assiduite.relance_appel").await.unwrap());
-    assert_eq!(c.ent.automatisme_param(c.etab, "assiduite.relance_appel", "delai_minutes").await.unwrap(), 30);
     assert!(c.ent.automatisme_actif(c.etab, "delegation.balayage").await.unwrap());
     // Un autre établissement garde les défauts.
-    let autre = Uuid::new_v4();
-    assert_eq!(c.ent.automatisme_param(autre, "assiduite.relance_appel", "delai_minutes").await.unwrap(), 15);
+    assert!(c.ent.automatisme_actif(Uuid::new_v4(), "assiduite.relance_appel").await.unwrap());
     // Réglage sans changer `actif` : conservé.
-    c.ent.regler_automatisme_for_actor(c.etab, c.direction, "direction", "assiduite.relance_appel", &corps(None, Some(20))).await.unwrap();
+    c.ent.regler_automatisme_for_actor(c.etab, c.direction, "direction", "assiduite.relance_appel", &corps(None, None)).await.unwrap();
     assert!(!c.ent.automatisme_actif(c.etab, "assiduite.relance_appel").await.unwrap());
 }
 

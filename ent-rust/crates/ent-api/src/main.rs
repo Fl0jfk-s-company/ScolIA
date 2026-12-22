@@ -368,6 +368,9 @@ async fn run_api() {
                 {
                     tracing::warn!("balayage des délégations : {e}");
                 }
+                if let Err(e) = ent.purger_passages_taches().await {
+                    tracing::warn!("purge du journal des passages : {e}");
+                }
                 tokio::time::sleep(std::time::Duration::from_secs(600)).await;
             }
         });

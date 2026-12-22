@@ -657,6 +657,15 @@ async fn d2_retenue_planifiee_pointee_sans_absence() {
         .await
         .expect("préavis court décidé par la vie scolaire");
 
+    // Rappel de la veille : coupé par l'établissement, rien ne part ; rétabli, il part (la veille exacte seulement).
+    ent.regler_automatisme_for_actor(etab, cast.direction.user_id, "direction", "discipline.rappels_retenue", &ent_types::automatismes::ReglerAutomatismeBody { actif: Some(false), params: vec![] }).await.unwrap();
+    assert_eq!(ent.discipline_rappels_retenue_systeme(etab).await.unwrap(), 0, "automatisme coupé");
+    ent.regler_automatisme_for_actor(etab, cast.direction.user_id, "direction", "discipline.rappels_retenue", &ent_types::automatismes::ReglerAutomatismeBody { actif: Some(true), params: vec![] }).await.unwrap();
+    let rappels = ent.discipline_rappels_retenue_systeme(etab).await.unwrap();
+    if demain == ent.aujourdhui_etablissement(etab).await.unwrap() + Duration::days(1) {
+        assert!(rappels >= 1, "rappel de la veille");
+    }
+
     // Un professeur de l'élève lit « retenue prévue » d'un collègue, sans motif.
     if let Ok(v) = ent
         .discipline_punitions_eleve_for_actor(etab, surveillant, "prof", lea)
