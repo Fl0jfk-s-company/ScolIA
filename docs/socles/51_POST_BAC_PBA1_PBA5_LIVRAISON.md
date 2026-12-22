@@ -14,7 +14,8 @@
 
 ## Web (`/web/postbac/statut`, `/web/postbac/crous`)
 Historique daté d'un élève et changement de statut, reprise de l'existant ; boursiers et dispenses, procédure contradictoire,
-liste CROUS. Entrées de navigation selon les droits `eleves.scolarite.gerer` et `postbac.crous`.
+liste CROUS. L'écran CROUS travaille sur l'année courante : étudiants cherchés par leur nom, demandes de justificatif listées (réponse
+reçue puis conclusion), noms sur la liste, signature et transmission confirmées. Entrées de navigation selon les droits `eleves.scolarite.gerer` et `postbac.crous`.
 
 ## Mobile
 Android et iOS : section « Mon statut » dans le module Apprentissage (lecture seule, apprenti). Le reste (changements, liste
@@ -22,4 +23,4 @@ CROUS) est une tâche d'administration et reste sur le web (D-003). Aucun nouvea
 
 ## Hors lot
 Seuil d'assiduité (S-5100), alerte « boursier passé en apprentissage » (PBA-159), réponse de l'étudiant en libre-service (PBA-154),
-événements `postbac.*`, listes de boursiers et de demandes en attente (les écrans saisissent des identifiants copiés des fiches).
+événements `postbac.*`, liste des boursiers déclarés, réouverture d'une liste signée après rechargement de la page.

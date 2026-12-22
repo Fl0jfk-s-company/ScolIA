@@ -524,9 +524,29 @@ pub struct DemandeJustificatifApi {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct AnneeCrousApi {
+    pub id: Option<Uuid>,
+    pub libelle: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DemandeSuivieApi {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub echeance: NaiveDate,
+    pub repondue: bool,
+    pub echue: bool,
+    pub issue: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct LigneCrousApi {
     pub id: Uuid,
     pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
     pub nature: String,
     pub date_fait: NaiveDate,
     pub demande_id: Option<Uuid>,
@@ -642,6 +662,32 @@ impl ApiClient {
             serde_json::json!({ "eleve_id": eleve, "annee_id": annee, "delai_jours": delai });
         self.appel(Methode::Post, "/postbac/crous/justificatifs", Some(corps))
             .await
+    }
+
+    pub async fn postbac_crous_annee(&self) -> Result<AnneeCrousApi, ApiError> {
+        self.appel(Methode::Get, "/postbac/crous/annee", None).await
+    }
+
+    pub async fn postbac_justificatifs(
+        &self,
+        annee: Uuid,
+    ) -> Result<Vec<DemandeSuivieApi>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/postbac/crous/justificatifs?annee_id={annee}"),
+            None,
+        )
+        .await
+    }
+
+    /// Note qu'une réponse de l'étudiant a été reçue (ne conclut pas).
+    pub async fn postbac_justificatif_reponse(&self, demande: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/postbac/crous/justificatifs/{demande}/reponse"),
+            Some(serde_json::json!({ "objet_id": null })),
+        )
+        .await
     }
 
     pub async fn postbac_justificatif_conclure(

@@ -2,7 +2,7 @@
 //! CROUS signée puis figée ; PBA-151, 153 à 158). Aucune règle ici : droits (`postbac.crous`, `postbac.crous.signer`), délai d'un
 //! mois, dispenses, procédure contradictoire et figement de la liste sont contrôlés dans `ent-db`.
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -22,7 +22,8 @@ pub fn routes() -> Router<AppState> {
         .route("/postbac/crous/boursiers", post(boursier_declarer))
         .route("/postbac/crous/boursiers/retirer", post(boursier_retirer))
         .route("/postbac/crous/dispenses", post(dispense))
-        .route("/postbac/crous/justificatifs", post(justificatif_demander))
+        .route("/postbac/crous/annee", get(annee_courante))
+        .route("/postbac/crous/justificatifs", get(justificatif_lister).post(justificatif_demander))
         .route("/postbac/crous/justificatifs/{id}/reponse", post(justificatif_reponse))
         .route("/postbac/crous/justificatifs/{id}/conclure", post(justificatif_conclure))
         .route("/postbac/crous/listes", post(liste_preparer))
@@ -67,6 +68,29 @@ async fn dispense(State(st): State<AppState>, s: EntSession, Json(b): Json<Dispe
         .await
         .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(id)))
+}
+
+async fn annee_courante(State(st): State<AppState>, s: EntSession) -> Res<Json<Value>> {
+    let a = st.ent.postbac_crous_annee(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    let (id, libelle) = a.unzip();
+    Ok(Json(json!({"id": id, "libelle": libelle})))
+}
+
+#[derive(Deserialize)]
+struct AnneeQuery {
+    annee_id: Uuid,
+}
+
+async fn justificatif_lister(State(st): State<AppState>, s: EntSession, Query(q): Query<AnneeQuery>) -> Res<Json<Vec<Value>>> {
+    let d = st.ent.postbac_justificatif_lister(s.etablissement_id, s.user_id, &s.role, q.annee_id).await.map_err(map_db)?;
+    Ok(Json(
+        d.iter()
+            .map(|x| {
+                json!({"id": x.id, "eleve_id": x.eleve_id, "nom": x.nom, "prenom": x.prenom, "echeance": x.echeance,
+                       "repondue": x.repondue, "echue": x.echue, "issue": x.issue})
+            })
+            .collect(),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -119,7 +143,7 @@ async fn liste_lire(State(st): State<AppState>, s: EntSession, Path(id): Path<Uu
     let (l, lignes) = st.ent.postbac_liste_lire(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
     let lignes: Vec<Value> = lignes
         .iter()
-        .map(|x| json!({"id": x.id, "eleve_id": x.eleve_id, "nature": x.nature, "date_fait": x.date_fait, "demande_id": x.demande_id}))
+        .map(|x| json!({"id": x.id, "eleve_id": x.eleve_id, "nom": x.nom, "prenom": x.prenom, "nature": x.nature, "date_fait": x.date_fait, "demande_id": x.demande_id}))
         .collect();
     Ok(Json(json!({"id": l.id, "annee_id": l.annee_id, "signee": l.signee, "transmise": l.transmise, "lignes": lignes})))
 }
