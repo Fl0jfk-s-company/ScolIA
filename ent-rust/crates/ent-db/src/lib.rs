@@ -309,6 +309,13 @@ pub(crate) use ent_db_noyau::cahier_texte_repo;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::continuum_repo;
 mod copilote;
+/// Socle 35, IN0 : la question porte-t-elle sur les besoins particuliers (jamais envoyée à un modèle) ?
+pub fn question_besoins_particuliers(texte: &str) -> bool {
+    matches!(
+        copilote::analyser(texte),
+        copilote::Intention::BesoinsParticuliers
+    )
+}
 mod copilote_garde;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::edt_repo;
@@ -519,12 +526,12 @@ pub mod ia_conversations;
 pub mod ia_commandes;
 pub mod ia_documentation;
 pub mod ia_incidents;
-pub mod ia_confirmation;
 pub mod ia_exclusion;
 pub mod ia_journal;
 pub mod ia_plans;
 pub mod ia_repo;
 pub mod ia_retours;
+pub mod ia_taches;
 pub mod pilotage_pi1;
 pub mod pilotage_pi2;
 pub mod pilotage_pi3;
@@ -1399,11 +1406,11 @@ mod tests_ia_copilote;
 #[cfg(all(test, feature = "labo"))]
 mod tests_ia_incidents;
 #[cfg(all(test, feature = "labo"))]
-mod tests_ia_confirmation;
-#[cfg(all(test, feature = "labo"))]
 mod tests_ia_consommation;
 #[cfg(all(test, feature = "labo"))]
 mod tests_ia_exclusion;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ia_ch2_ch3b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_accueil_ac1;
 #[cfg(all(test, feature = "labo"))]

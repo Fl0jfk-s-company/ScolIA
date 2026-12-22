@@ -1226,7 +1226,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     // CH11 (2604) : compteurs de consommation du modèle (jour, personne, tâche), reconstructibles depuis le journal.
     // CH5a (2606, 2607) : conversations (texte scellé, propriétaire seul), préférences typées, trace de formation.
     // CH2 (2601) : journal de l'IA, ajout seul, sans contenu d'échange (acteur, tâche, mode, décision, mesure).
-    t("ent_ia_consommation", "conformite", Portee::Etablissement).perso().exc(Exception::SansHorodatage, "compteur journalier par établissement, jour, personne et tâche : le jour est la date du compteur, pas d'horodatage de création"),
+    t("ent_ia_consommation", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_conversation", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_documentation", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_exclusion", "dossier_eleve", Portee::Etablissement).perso().export(),
@@ -1235,8 +1235,9 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_ia_incident", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_incident_acces", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_journal", "conformite", Portee::Etablissement).perso(),
-    t("ent_ia_journal_capacite", "conformite", Portee::Etablissement),
-    t("ent_ia_journal_donnee", "conformite", Portee::Etablissement),
+    t("ent_ia_journal_alerte", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_journal_capacite", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_journal_donnee", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_langue", "conformite", Portee::Etablissement),
     t("ent_ia_message", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_ouverture", "conformite", Portee::Etablissement).perso(),

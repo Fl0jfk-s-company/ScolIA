@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS public.ent_ia_message (
     auteur            TEXT NOT NULL,
     contenu           TEXT NOT NULL,
     cree_le           TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- Vrai seulement pour un tour traité par le modèle : seul celui-là peut lui être renvoyé (jamais une réponse déterministe ni un refus).
+    au_modele         BOOLEAN NOT NULL DEFAULT false,
     CONSTRAINT ent_ia_message_auteur_chk CHECK (auteur IN ('personne', 'assistant')),
     CONSTRAINT ent_ia_message_rang_chk CHECK (rang >= 1),
     CONSTRAINT ent_ia_message_fk FOREIGN KEY (etablissement_id, conversation_id)

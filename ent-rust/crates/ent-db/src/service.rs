@@ -19719,16 +19719,36 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?;
         // CH4c : une question fréquente est une tâche **sans modèle** du registre ; le journal de l'IA la trace à chaque question
         // (acteur, tâche, mode, issue : jamais le texte). Elle ne dépend ni de l'activation de l'assistant ni du modèle (R-CH25).
-        if let Err(e) = self
-            .ia_tracer_demande(
-                etablissement_id,
-                actor_user_id,
-                crate::copilote_garde::TACHE_QUESTION_FREQUENTE,
-                false,
-                !reponse.refusee,
-                crate::ia_repo::MesureIa::default(),
-            )
-            .await
+        // Le journal dit ce qui a réellement été lu : la capacité de l'intention, sa classe de données et le volume.
+        let mut entree = crate::ia_journal::EntreeJournal::simple(
+            actor_user_id,
+            ent_ia::Profil::Personnel,
+            crate::copilote_garde::TACHE_QUESTION_FREQUENTE,
+            if reponse.refusee {
+                crate::ia_journal::DecisionJournal::RefuseSensibilite
+            } else {
+                crate::ia_journal::DecisionJournal::Autorise
+            },
+        );
+        if let Some(c) = crate::copilote_garde::capacite_de(&copilote::analyser(question))
+            .and_then(ent_ia::capacite)
+        {
+            let n = u32::try_from(volume.max(0)).unwrap_or(u32::MAX);
+            entree.capacites = vec![crate::ia_journal::CapaciteJournal {
+                capacite_id: c.id,
+                decision: if reponse.refusee {
+                    crate::ia_journal::DecisionJournal::RefuseDroit
+                } else {
+                    crate::ia_journal::DecisionJournal::Autorise
+                },
+                nb_resultats: n,
+                cible: None,
+            }];
+            if !reponse.refusee && c.sensibilite <= ent_ia::Sensibilite::C2 {
+                entree.donnees = vec![(c.sensibilite, n)];
+            }
+        }
+        if let Err(e) = self.ia_tracer_entree(etablissement_id, &entree).await
         {
             // Le journal est une trace, pas une condition de la réponse : la panne est signalée à l'exploitation, jamais à la personne.
             tracing::warn!(erreur = %e, "copilote : journal de l'IA non écrit");

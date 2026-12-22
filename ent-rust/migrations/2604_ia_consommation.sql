@@ -1,21 +1,24 @@
--- 2604 — Socle 30 (assistant IA), lot CH11 : compteurs de consommation du modèle (quotas du jour, plafond du mois).
+-- 2604 — Socle 30 (assistant IA), lot CH2 : compteurs de consommation de l'IA, une ligne par jour, personne et tâche.
 --
--- Une ligne par jour (heure de Paris) × personne × tâche, mise à jour **atomiquement** par `INSERT … ON CONFLICT DO UPDATE` dans la transaction
--- de la demande. Les compteurs sont **reconstructibles** depuis le journal de l'IA (2601) : la table peut être supprimée volontairement et
--- reconstruite (`ia_consommation_reconstruire`). Seules les demandes **avec modèle** sont comptées ; le déterministe n'a ni quota ni plafond
--- (R-CH25). Aucune colonne JSON, aucun tableau, aucun BYTEA. Additive ; fin de tableau (règle 38).
+-- Créée ici, remplie par le lot CH11 (quotas et coûts). **Reconstructible** depuis `ent_ia_journal` : aucune vérité propre.
+-- Aucune colonne JSON, aucun tableau, aucun BYTEA (D-036). Additive ; fin de tableau (règle 38).
 
 CREATE TABLE IF NOT EXISTS public.ent_ia_consommation (
     etablissement_id  UUID NOT NULL,
     jour              DATE NOT NULL,
     user_id           UUID NOT NULL,
     tache_code        TEXT NOT NULL,
-    nb_appels         INTEGER NOT NULL DEFAULT 0,
+    nb_demandes       INTEGER NOT NULL DEFAULT 0,
+    nb_avec_modele    INTEGER NOT NULL DEFAULT 0,
     jetons_entree     BIGINT NOT NULL DEFAULT 0,
     jetons_sortie     BIGINT NOT NULL DEFAULT 0,
+    cout_micro_euros  BIGINT NOT NULL DEFAULT 0,
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (etablissement_id, jour, user_id, tache_code),
-    CONSTRAINT ent_ia_consommation_positif_chk CHECK (nb_appels >= 0 AND jetons_entree >= 0 AND jetons_sortie >= 0),
-    CONSTRAINT ent_ia_consommation_tache_chk CHECK (char_length(tache_code) BETWEEN 1 AND 80)
+    CONSTRAINT ent_ia_consommation_tache_chk CHECK (tache_code ~ '^[a-z][a-z0-9_.]{1,79}$'),
+    CONSTRAINT ent_ia_consommation_valeurs_chk CHECK (
+        nb_demandes >= 0 AND nb_avec_modele >= 0 AND nb_avec_modele <= nb_demandes
+        AND jetons_entree >= 0 AND jetons_sortie >= 0 AND cout_micro_euros >= 0)
 );
 CREATE INDEX IF NOT EXISTS ent_ia_consommation_jour_idx ON public.ent_ia_consommation (etablissement_id, jour);
 

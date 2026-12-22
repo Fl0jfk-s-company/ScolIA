@@ -57,7 +57,7 @@ impl PgEnt {
         valider_retour(utile, motif)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let tache: Option<String> = sqlx::query_scalar(
-            "SELECT tache_code FROM ent_ia_journal WHERE etablissement_id = $1 AND id = $2 AND acteur_user_id = $3",
+            "SELECT tache_code FROM ent_ia_journal WHERE etablissement_id = $1 AND id = $2 AND user_id = $3",
         )
         .bind(etab)
         .bind(journal_id)

@@ -5,15 +5,14 @@
 //! | Un message préparé ne part pas sans confirmation ; N3 exige une session passkey ; la confirmation l'envoie une fois, journal `assistant:<id>` | `message_prepare_part_a_la_confirmation` |
 //! | Brouillon modifié après l'aperçu : `refuse_reverification`, rien n'est envoyé ; autrui ne peut ni confirmer ni cibler un fil qu'il ne lit pas | `message_modifie_ou_hors_droits_ne_part_pas` |
 
-use crate::ia_commandes::{CibleMessage, EnvoyerBrouillonMessage};
-use crate::ia_confirmation::IssueConfirmation;
+use crate::ia_commandes::{CibleMessage, IssueConfirmation};
+use crate::ia_exclusion::DemandePar;
 use crate::ia_repo::IaReglageModif;
 use crate::msg_m4::BrouillonSaisie;
 use crate::service::PgEnt;
 use crate::tests_messagerie_m1::{labo, ouvrir_un, role};
 use crate::tests_paie_rh1::donner;
 use ent_auth::Role;
-use std::sync::Arc;
 use uuid::Uuid;
 
 async fn activer(ent: &PgEnt, etab: Uuid, adm: Uuid, cpe: Uuid) {
@@ -45,7 +44,6 @@ async fn message_prepare_part_a_la_confirmation() {
     let Some((ent, cast)) = labo().await else {
         return;
     };
-    let ent = Arc::new(ent);
     let etab = cast.etablissement_id;
     let (adm, cpe) = (cast.admin.user_id, cast.cpe.user_id);
     activer(&ent, etab, adm, cpe).await;
@@ -60,7 +58,6 @@ async fn message_prepare_part_a_la_confirmation() {
     .await
     .fil
     .id;
-    let cmd = EnvoyerBrouillonMessage::new(ent.clone());
     let texte = "Bonjour, la sortie de jeudi est maintenue.";
     let carte = ent
         .ia_message_preparer(
@@ -81,7 +78,7 @@ async fn message_prepare_part_a_la_confirmation() {
         .any(|c| c == texte));
     // N3 : sans passkey, refusé et rien ne part.
     assert!(ent
-        .ia_brouillon_confirmer(etab, cpe, "cpe", carte, false, &cmd)
+        .ia_brouillon_confirmer(etab, cpe, "cpe", carte, false)
         .await
         .is_err());
     assert!(!messages(&ent, etab, cpe, fil)
@@ -90,10 +87,13 @@ async fn message_prepare_part_a_la_confirmation() {
         .any(|c| c == texte));
     // Avec passkey : envoyé une fois.
     assert_eq!(
-        ent.ia_brouillon_confirmer(etab, cpe, "cpe", carte, true, &cmd)
+        ent.ia_brouillon_confirmer(etab, cpe, "cpe", carte, true)
             .await
             .unwrap(),
-        IssueConfirmation::Execute
+        IssueConfirmation::Execute {
+            rejeu: false,
+            resume: "Message envoyé.".to_owned()
+        }
     );
     let n = messages(&ent, etab, cpe, fil)
         .await
@@ -101,11 +101,13 @@ async fn message_prepare_part_a_la_confirmation() {
         .filter(|c| *c == texte)
         .count();
     assert_eq!(n, 1);
-    // Rejeu : refusé, pas de second envoi.
-    assert!(ent
-        .ia_brouillon_confirmer(etab, cpe, "cpe", carte, true, &cmd)
-        .await
-        .is_err());
+    // Rejeu : même issue annoncée, pas de second envoi.
+    assert!(matches!(
+        ent.ia_brouillon_confirmer(etab, cpe, "cpe", carte, true)
+            .await
+            .unwrap(),
+        IssueConfirmation::Execute { rejeu: true, .. }
+    ));
     let n = messages(&ent, etab, cpe, fil)
         .await
         .iter()
@@ -119,7 +121,6 @@ async fn message_modifie_ou_hors_droits_ne_part_pas() {
     let Some((ent, cast)) = labo().await else {
         return;
     };
-    let ent = Arc::new(ent);
     let etab = cast.etablissement_id;
     let (adm, cpe) = (cast.admin.user_id, cast.cpe.user_id);
     activer(&ent, etab, adm, cpe).await;
@@ -134,7 +135,6 @@ async fn message_modifie_ou_hors_droits_ne_part_pas() {
     .await
     .fil
     .id;
-    let cmd = EnvoyerBrouillonMessage::new(ent.clone());
     let carte = ent
         .ia_message_preparer(
             etab,
@@ -170,12 +170,12 @@ async fn message_modifie_ou_hors_droits_ne_part_pas() {
     .await
     .unwrap();
     let issue = ent
-        .ia_brouillon_confirmer(etab, cpe, "cpe", carte, true, &cmd)
+        .ia_brouillon_confirmer(etab, cpe, "cpe", carte, true)
         .await
         .unwrap();
     assert!(matches!(
         issue,
-        IssueConfirmation::RefuseReverification { .. }
+        IssueConfirmation::ReverificationRefusee { .. }
     ));
     assert!(messages(&ent, etab, cpe, fil)
         .await
@@ -195,4 +195,41 @@ async fn message_modifie_ou_hors_droits_ne_part_pas() {
         )
         .await
         .is_err());
+}
+
+/// PA-06 : avant tout appel au modèle, accès à la cible puis marque « hors IA » de l'élève visé ou d'un élève du fil.
+#[tokio::test]
+async fn cible_hors_ia_ou_illisible_refusee_avant_envoi() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let (adm, cpe, lea) = (cast.admin.user_id, cast.cpe.user_id, cast.eleve_lea_id);
+    activer(&ent, etab, adm, cpe).await;
+    let fil = ouvrir_un(
+        &ent,
+        etab,
+        Role::Parent,
+        cast.parent_lea.user_id,
+        lea,
+        "Question",
+    )
+    .await
+    .fil
+    .id;
+    let ouverte = |fil, eleve| ent.ia_cible_message_ouverte(etab, cpe, "cpe", fil, eleve);
+    assert!(ouverte(None, Some(lea)).await.unwrap());
+    assert!(ouverte(Some(fil), None).await.unwrap());
+    // Accès : un professeur qui ne lit pas ce fil n'a pas de réponse sur la cible.
+    donner(&ent, etab, cast.prof.user_id, &["ia.utiliser"]).await;
+    assert!(ent
+        .ia_cible_message_ouverte(etab, cast.prof.user_id, "prof", Some(fil), None)
+        .await
+        .is_err());
+    ent.ia_exclusion_poser(etab, adm, "admin", lea, DemandePar::Responsable)
+        .await
+        .unwrap();
+    // Élève visé, puis élève du fil.
+    assert!(!ouverte(None, Some(lea)).await.unwrap());
+    assert!(!ouverte(Some(fil), None).await.unwrap());
 }

@@ -18,6 +18,7 @@ pub mod capacite;
 pub mod comprehension;
 pub mod contexte;
 pub mod encadrement;
+pub mod envoi;
 pub mod evals;
 pub mod fournisseur;
 pub mod identifiants;
@@ -31,6 +32,7 @@ pub mod validation_sortie;
 pub mod vocab;
 
 pub use capacite::{valider, Capacite, Violation};
+pub use envoi::{envoyer, DemandeEnvoi, Personne, RefusEnvoi, SortieEnvoi};
 pub use fournisseur::{
     Fournisseur, FournisseurNul, FournisseurSimule, MessageModele, ReponseModele, RequeteModele,
     RoleModele,
