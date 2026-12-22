@@ -54,6 +54,7 @@ pub mod discipline_d10;
 pub mod discipline_d13;
 mod vie_scolaire;
 pub mod portail;
+mod portail_direction;
 pub mod portail_modes;
 /// Socle 29, lots P2 et P3 : index des tâches (kit D-026), rapprochement, à-faire famille.
 pub mod afaire;
@@ -133,6 +134,7 @@ pub mod documents_coffre;
 pub mod documents_courrier;
 pub mod publications;
 pub mod publications_an2a;
+pub mod publications_an3;
 /// Archive ZIP « stored » écrite à la main (export du coffre).
 pub mod documents_zip;
 /// Socle 7, lot D5 : pièces justificatives (catalogue, demandes, dépôt en quarantaine, contrôle, réutilisation).
@@ -155,6 +157,7 @@ pub mod sante_s2b;
 pub mod sante_s2c;
 pub mod sante_s3;
 pub mod sante_s7;
+pub mod sante_s7_pays;
 pub mod inclusion_in1;
 pub mod inclusion_in2;
 pub mod inclusion_in2b;
@@ -258,6 +261,8 @@ mod tests_publications_an1a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_publications_an2a;
 #[cfg(all(test, feature = "labo"))]
+mod tests_publications_an3;
+#[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_competences_c3;
@@ -289,6 +294,7 @@ mod frm_service;
 pub mod frm_reponse;
 mod accords_verifier;
 pub mod notifications;
+mod notif_modules;
 pub mod ntf;
 pub mod agenda;
 pub mod agenda_lieux;
@@ -654,6 +660,10 @@ pub mod personnels_acces;
 mod personnels_fiche;
 pub mod personnels_delegations;
 pub mod personnels_depart;
+pub mod periscolaire;
+pub mod periscolaire_suites;
+pub mod personnels_planning;
+pub mod personnels_renouvellement;
 pub mod personnels_revue;
 pub mod personnels_equipes;
 pub mod personnels_missions;
@@ -852,6 +862,15 @@ pub mod voyages_journal_repo;
 pub mod voyages_rappels;
 pub mod voyages_reactions;
 pub mod materiel_m1;
+pub mod voyages_appel;
+pub mod voyages_appel_etape;
+pub mod voyages_ariane;
+pub mod voyages_terrain;
+pub mod voyages_bilan;
+pub mod voyages_conservation;
+pub mod voyages_ia;
+pub mod voyages_deliberation;
+pub mod voyages_programmation;
 pub mod materiel_m3;
 pub mod materiel_m4;
 pub mod materiel_m5;
@@ -1092,6 +1111,8 @@ mod tests_notifications_n4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_notifications_n12;
 #[cfg(all(test, feature = "labo"))]
+mod tests_notifications_modules;
+#[cfg(all(test, feature = "labo"))]
 mod tests_d022;
 #[cfg(all(test, feature = "labo"))]
 mod tests_d022_bis;
@@ -1137,6 +1158,14 @@ mod tests_personnels_p10;
 mod tests_personnels_p7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paiements_p2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_periscolaire;
+#[cfg(all(test, feature = "labo"))]
+mod tests_periscolaire_suites;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p15;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p16;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p8;
 #[cfg(all(test, feature = "labo"))]
@@ -1555,6 +1584,24 @@ mod tests_materiel_m4;
 mod tests_materiel_m5;
 #[cfg(test)]
 mod tests_voyages_v7;
+#[cfg(test)]
+mod tests_voyages_v10;
+#[cfg(test)]
+mod tests_voyages_v3a;
+#[cfg(test)]
+mod tests_voyages_v6a;
+#[cfg(test)]
+mod tests_voyages_v8;
+#[cfg(test)]
+mod tests_voyages_v9;
+#[cfg(test)]
+mod tests_voyages_v5;
+#[cfg(test)]
+mod tests_voyages_v11;
+#[cfg(test)]
+mod tests_voyages_v15;
+#[cfg(test)]
+mod tests_voyages_v12;
 #[cfg(test)]
 mod tests_voyages_v0c;
 #[cfg(all(test, feature = "labo"))]

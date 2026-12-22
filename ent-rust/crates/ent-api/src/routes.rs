@@ -937,6 +937,7 @@ pub fn router() -> Router<AppState> {
     // Socle 17, lot AN1a : publications de l'établissement (`publications_an1a.rs`).
     let r = r.merge(crate::publications_an1a::routes());
     let r = r.merge(crate::publications_an2a::routes());
+    let r = r.merge(crate::publications_an3::routes());
     // Socle 18, lots FO0–FO1 : accords, autorisations et consentements (`accords_s18.rs`).
     let r = r.merge(crate::accords_s18::routes());
     // Socle 18, lots FO2–FO3 : nouveau moteur de formulaires (`/frm`), désaccords, dossier de preuve (`formulaires_s18.rs`).
@@ -1020,6 +1021,12 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::personnels_revue::routes());
     // Départ guidé d'un agent (socle 6, lot P7 : `personnels_depart.rs`).
     let r = r.merge(crate::personnels_depart::routes());
+    // Périscolaire et transports (socle 43, lots P0 et T0 : `periscolaire.rs`).
+    let r = r.merge(crate::periscolaire::routes());
+    // Planning de service des personnels non enseignants (socle 6, lot P15a : `personnels_planning.rs`).
+    let r = r.merge(crate::personnels_planning::routes());
+    // Renouvellement d'un engagement (socle 6, lot P16a : `personnels_renouvellement.rs`).
+    let r = r.merge(crate::personnels_renouvellement::routes());
     // Préparation de la répartition de N+1 (socle 6, lot P8 : `personnels_repartition.rs`).
     let r = r.merge(crate::personnels_repartition::routes());
     // Exports CSV des personnels (socle 6, lot P9 : `personnels_export.rs`).

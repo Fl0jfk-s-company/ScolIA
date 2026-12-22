@@ -570,10 +570,14 @@ const COLONNES_ENVOI_VU: &str =
 pub(crate) fn canal_externe_neutre(kind: &str) -> bool {
     // `internat_retour_demande` (contre-revue I4 suites 2, M2) : le titre de sortie est saisi librement et peut nommer un
     // élève ; l'avis externe reste neutre, le détail est dans l'ENT.
-    matches!(
-        kind,
-        "campagne" | "annonce" | "messagerie_famille" | "formulaire" | "internat_retour_demande" | "inclusion_accueil" | "inclusion_accueil_fin"
-    )
+    // Finances des familles (`fin.facture`, `fin.rejet`, `fin.recu`, `fin.relance`…) : montants, dettes et rejets de
+    // prélèvement ne s'affichent ni sur un écran verrouillé ni dans une boîte partagée ; le détail se lit dans l'ENT.
+    kind.starts_with("fin.")
+        || kind.starts_with("paiements.")
+        || matches!(
+            kind,
+            "campagne" | "annonce" | "messagerie_famille" | "formulaire" | "internat_retour_demande" | "inclusion_accueil" | "inclusion_accueil_fin"
+        )
 }
 const SUJET_NEUTRE_EMAIL: &str = "Message de l'établissement";
 const TEXTE_NEUTRE_EMAIL: &str =
