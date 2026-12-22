@@ -1,0 +1,9 @@
+{
+  "colles": [
+    {"id": "c3", "trinome_numero": 4, "matiere_libelle": "Physique", "colleur_libelle": "Durand Paul", "creneau_debut": "2027-03-17T16:00:00Z", "duree_minutes": 60, "salle_libelle": null, "etat": "prevue", "motif_report": null, "absent": null, "note": null, "appreciation": null},
+    {"id": "c1", "trinome_numero": 4, "matiere_libelle": "Mathématiques", "colleur_libelle": "Martin Claire", "creneau_debut": "2027-03-10T15:00:00Z", "duree_minutes": 60, "salle_libelle": "B12", "etat": "faite", "motif_report": null, "absent": false, "note": 14.5, "appreciation": "Bon raisonnement, rédaction à soigner."},
+    {"id": "c2", "trinome_numero": 4, "matiere_libelle": "Anglais", "colleur_libelle": null, "creneau_debut": "2027-03-10T17:00:00Z", "duree_minutes": 45, "salle_libelle": null, "etat": "reportee", "motif_report": "Colleur malade", "absent": null, "note": null, "appreciation": null}
+  ],
+  "camarades": ["Durand Zoé", "Roy Ana"],
+  "credits": 60
+}
