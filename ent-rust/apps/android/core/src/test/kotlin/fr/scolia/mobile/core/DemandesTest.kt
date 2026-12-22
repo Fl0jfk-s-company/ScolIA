@@ -25,6 +25,7 @@ class DemandesTest {
         assertTrue(Capacites.espacePour(me("direction"), listOf(Droit("demandes.hse.decider", "etablissement"))).contient(DemandesAValider.MODULE))
         assertTrue(Capacites.espacePour(me("direction"), listOf(Droit("demandes.repro.valider", "etablissement"))).contient(DemandesAValider.MODULE))
         assertTrue(Capacites.espacePour(me("prof"), listOf(Droit("stages.lire", "etablissement"))).contient(PeriodesStage.MODULE))
+        assertFalse(Capacites.espacePour(me("prof"), listOf(Droit("stages.lire", "mes_classes"))).contient(PeriodesStage.MODULE))
         assertFalse(Capacites.espacePour(me("eleve"), listOf(Droit("demandes.deposer", "etablissement"))).contient(Demandes.MODULE))
         assertFalse(Capacites.espacePour(me("prof"), emptyList()).contient(PeriodesStage.MODULE))
     }
@@ -93,6 +94,7 @@ class DemandesTest {
             assertTrue(it.confirmerDepassement); assertEquals("Remplacement urgent", it.motifDepassement); assertNull(it.motif)
         }
         assertNull(DemandesAValider.decision("refusee", 3, null, "", false, 8))
+        assertEquals("budget", assertNotNull(DemandesAValider.decision("refusee", 3, "budget", "", true, 8)).motif)
         assertNull(DemandesAValider.decision("refusee", 3, "Hors budget", "", false, 8))
         assertEquals("budget", assertNotNull(DemandesAValider.decision("refusee", 3, "budget", "", false, 8)).motif)
         assertEquals(4, assertNotNull(DemandesAValider.decision("accordee_partiellement", 3, "volume_excessif", "1", false, 8)).volumeQuarts)

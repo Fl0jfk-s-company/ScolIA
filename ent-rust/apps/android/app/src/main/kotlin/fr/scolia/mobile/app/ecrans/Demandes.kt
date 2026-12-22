@@ -326,7 +326,7 @@ fun EcranDemandesAValider(modele: AppModele) {
         } else {
             val g = geste!!
             val quartsAccordes = if (g.code == "accordee_partiellement") DemandesAValider.quartsDepuisHeures(volume) else null
-            val dep = DemandesAValider.depasse(x, enveloppe, quartsAccordes)
+            val dep = g.code != "refusee" && DemandesAValider.depasse(x, enveloppe, quartsAccordes)
             val decision = DemandesAValider.decision(g.code, 0, motif, volume, dep, x.volumeDemandeQuarts, motifDepassement)
             AlertDialog(
                 properties = DIALOGUE_SECURISE,

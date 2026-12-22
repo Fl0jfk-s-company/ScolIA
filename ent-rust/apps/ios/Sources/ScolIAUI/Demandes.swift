@@ -272,7 +272,7 @@ struct EcranDemandesAValider: View {
     }
 
     private func depasseDecision(_ g: GesteHse, _ x: LigneHse) -> Bool {
-        DemandesAValider.depasse(x, enveloppe, volumeAccordeQuarts: g.code == "accordee_partiellement" ? DemandesAValider.quartsDepuisHeures(volume) : nil)
+        g.code != "refusee" && DemandesAValider.depasse(x, enveloppe, volumeAccordeQuarts: g.code == "accordee_partiellement" ? DemandesAValider.quartsDepuisHeures(volume) : nil)
     }
 
     private func decision(_ g: GesteHse) -> DecisionHseBody? {

@@ -302,16 +302,18 @@ object DemandesAValider {
      */
     fun decision(code: String, version: Int, motifCode: String?, volume: String, depasse: Boolean, volumeDemande: Int, motifDepassement: String = ""): DecisionHseBody? {
         val md = motifDepassement.trim()
+        // Un refus n'engage aucune heure : il ne peut pas dépasser l'enveloppe.
+        val dep = depasse && code != "refusee"
         if (md.length > MAX_MOTIF) return null
-        if (depasse && md.isEmpty()) return null
-        val mdEnvoye = if (depasse) md else null
+        if (dep && md.isEmpty()) return null
+        val mdEnvoye = if (dep) md else null
         val codeOk = motifCode != null && MOTIFS_DECISION.any { it.first == motifCode }
         return when (code) {
-            "accordee" -> DecisionHseBody("accordee", null, null, depasse, mdEnvoye, version)
+            "accordee" -> DecisionHseBody("accordee", null, null, dep, mdEnvoye, version)
             "refusee" -> if (!codeOk) null else DecisionHseBody("refusee", null, motifCode, false, null, version)
             "accordee_partiellement" -> {
                 val q = quartsDepuisHeures(volume) ?: return null
-                if (!codeOk || q >= volumeDemande) null else DecisionHseBody("accordee_partiellement", q, motifCode, depasse, mdEnvoye, version)
+                if (!codeOk || q >= volumeDemande) null else DecisionHseBody("accordee_partiellement", q, motifCode, dep, mdEnvoye, version)
             }
             else -> null
         }

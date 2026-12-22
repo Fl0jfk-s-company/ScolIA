@@ -30,6 +30,7 @@ final class DemandesTests: XCTestCase {
         XCTAssertTrue(Capacites.espace(me: me("direction"), droits: [Droit(action: "demandes.hse.decider", portee: "etablissement")]).contient(.demandesAValider))
         XCTAssertTrue(Capacites.espace(me: me("direction"), droits: [Droit(action: "demandes.repro.valider", portee: "etablissement")]).contient(.demandesAValider))
         XCTAssertTrue(Capacites.espace(me: me("prof"), droits: [Droit(action: "stages.lire", portee: "etablissement")]).contient(.stages))
+        XCTAssertFalse(Capacites.espace(me: me("prof"), droits: [Droit(action: "stages.lire", portee: "mes_classes")]).contient(.stages))
         XCTAssertFalse(Capacites.espace(me: me("eleve"), droits: [Droit(action: "demandes.deposer", portee: "etablissement")]).contient(.demandes))
         XCTAssertFalse(Capacites.espace(me: me("prof"), droits: []).contient(.stages))
     }
@@ -92,6 +93,7 @@ final class DemandesTests: XCTestCase {
         XCTAssertEqual(dep.motifDepassement, "Remplacement urgent")
         XCTAssertNil(dep.motif)
         XCTAssertNil(DemandesAValider.decision(code: "refusee", version: 3, motifCode: nil, volume: "", depasse: false, volumeDemande: 8))
+        XCTAssertEqual(DemandesAValider.decision(code: "refusee", version: 3, motifCode: "budget", volume: "", depasse: true, volumeDemande: 8)?.motif, "budget")
         XCTAssertNil(DemandesAValider.decision(code: "refusee", version: 3, motifCode: "Hors budget", volume: "", depasse: false, volumeDemande: 8))
         XCTAssertEqual(DemandesAValider.decision(code: "refusee", version: 3, motifCode: "budget", volume: "", depasse: false, volumeDemande: 8)?.motif, "budget")
         XCTAssertEqual(DemandesAValider.decision(code: "accordee_partiellement", version: 3, motifCode: "volume_excessif", volume: "1", depasse: false, volumeDemande: 8)?.volumeQuarts, 4)

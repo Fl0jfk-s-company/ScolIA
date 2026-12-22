@@ -352,17 +352,19 @@ public enum DemandesAValider {
     /// `motifCode` : un code de `motifsDecision` (refus, accord partiel) ; `motifDepassement` : texte libre, seulement si l'enveloppe est dépassée.
     public static func decision(code: String, version: Int, motifCode: String?, volume: String, depasse: Bool, volumeDemande: Int, motifDepassement: String = "") -> DecisionHseBody? {
         let md = motifDepassement.trimmingCharacters(in: .whitespacesAndNewlines)
-        if md.count > maxMotif || (depasse && md.isEmpty) { return nil }
-        let mdEnvoye: String? = depasse ? md : nil
+        // Un refus n'engage aucune heure : il ne peut pas dépasser l'enveloppe.
+        let dep = depasse && code != "refusee"
+        if md.count > maxMotif || (dep && md.isEmpty) { return nil }
+        let mdEnvoye: String? = dep ? md : nil
         let codeOk = motifCode.map { c in motifsDecision.contains { $0.code == c } } ?? false
         switch code {
         case "accordee":
-            return DecisionHseBody(decision: "accordee", confirmerDepassement: depasse, motifDepassement: mdEnvoye, version: version)
+            return DecisionHseBody(decision: "accordee", confirmerDepassement: dep, motifDepassement: mdEnvoye, version: version)
         case "refusee":
             return codeOk ? DecisionHseBody(decision: "refusee", motif: motifCode, version: version) : nil
         case "accordee_partiellement":
             guard let q = quartsDepuisHeures(volume), codeOk, q < volumeDemande else { return nil }
-            return DecisionHseBody(decision: "accordee_partiellement", volumeQuarts: q, motif: motifCode, confirmerDepassement: depasse, motifDepassement: mdEnvoye, version: version)
+            return DecisionHseBody(decision: "accordee_partiellement", volumeQuarts: q, motif: motifCode, confirmerDepassement: dep, motifDepassement: mdEnvoye, version: version)
         default:
             return nil
         }

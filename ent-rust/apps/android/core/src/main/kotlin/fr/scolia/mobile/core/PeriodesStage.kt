@@ -35,7 +35,8 @@ object PeriodesStage {
     val MODULE = Module("STAGES", "Stages", 167, "valise")
 
     val DECLARATION: DeclarationModule = declarer(MODULE, 14) { c ->
-        c.profil == Profil.PERSONNEL && c.a("stages.lire")
+        // Le serveur exige la portée établissement : un professeur (« mes_classes ») recevrait un 403.
+        c.profil == Profil.PERSONNEL && c.aEtablissement("stages.lire")
     }
 
     fun libelleEtat(e: String) = when (e) {

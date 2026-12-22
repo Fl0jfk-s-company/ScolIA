@@ -38,7 +38,8 @@ public extension Module {
 
 public enum PeriodesStage {
     public static let declaration = DeclarationModule(.stages, priorite: 14) { c in
-        c.profil == .personnel && c.a("stages.lire")
+        // Le serveur exige la portée établissement : un professeur (« mes_classes ») recevrait un 403.
+        c.profil == .personnel && c.aEtablissement("stages.lire")
     }
 
     public static func libelleEtat(_ e: String) -> String {
