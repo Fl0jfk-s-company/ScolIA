@@ -94,6 +94,7 @@ mod tests {
             prenom: "Harry".into(),
             classe: None,
             etat: "inscrit".into(),
+            en_attente_direction: false,
         }];
         let t = ligne(&l[2], &p);
         assert!(t.contains("Harry Potter") && t.contains("Traitée") && t.contains("(Gardé)"));
