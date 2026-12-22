@@ -1398,9 +1398,10 @@ async fn annuler_remboursement_tx(
 ///
 /// * **Erreur de saisie** : refus, il faut d'abord rendre le crédit.
 /// * **Chèque impayé** : la banque a tranché, rien ne bloque le constat. Les remboursements pas encore remis s'annulent ; ce qui est
-///   vraiment sorti redevient dû par le foyer : encaissement négatif sur la pièce et mouvement `reprise` du crédit (5510).
+///   vraiment sorti redevient dû par le foyer : encaissement négatif sur la pièce
+///   que le crédit avait payée (à défaut, celle du chèque) et mouvement `reprise` du crédit (5510).
 ///
-/// Rend le montant redevenu dû ; ajoute à `factures` la pièce qui le porte.
+/// Rend le montant redevenu dû ; ajoute à `factures` les pièces qui le portent.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn reprendre_credits_tx(
     conn: &mut PgConnection,
@@ -1417,6 +1418,8 @@ pub(crate) async fn reprendre_credits_tx(
     let groupes: Vec<Option<Uuid>> = std::iter::once(None)
         .chain(factures.iter().copied().map(Some))
         .collect();
+    // Les pièces que payait le règlement, avant d'y ajouter celles que la reprise touche.
+    let origine = factures.clone();
     for groupe in groupes {
         let mut sorties = sorties_en_defaut(conn, etab, reglement, groupe).await?;
         if sorties.is_empty() {
@@ -1455,23 +1458,39 @@ pub(crate) async fn reprendre_credits_tx(
         if sorties.is_empty() {
             continue;
         }
-        let piece = match groupe.or_else(|| factures.iter().next().copied()) {
-            Some(f) => f,
-            None => sqlx::query_as::<_, (Uuid,)>(
-                "SELECT id FROM ent_fac_facture WHERE etablissement_id = $1 AND foyer_id = $2 AND type_piece = 'facture'
-                    AND statut IN ('emise', 'soldee') ORDER BY emise_at DESC NULLS LAST, id LIMIT 1",
-            )
-            .bind(etab)
-            .bind(foyer)
-            .fetch_optional(&mut *conn)
-            .await
-            .map_err(db)?
-            .ok_or(conflit(
-                "le trop-perçu de ce chèque a été remboursé et le compte n'a aucune facture : émettre d'abord la pièce qui portera ce montant",
-            ))?
-            .0,
-        };
+        // La part imputée se reprend sur la pièce qui en a profité (attestations et soldes par pièce restent justes) ; la part
+        // remboursée, sur la pièce que payait le chèque.
+        let mut parts: Vec<(Uuid, i64, Option<Uuid>, i64)> = Vec::new();
         for (credit, numero, montant) in sorties {
+            let mut reste = montant;
+            for (f, impute) in imputations_nettes(conn, etab, credit).await? {
+                let part = impute.min(reste);
+                if part > 0 {
+                    parts.push((credit, numero, Some(f), part));
+                    reste -= part;
+                }
+            }
+            if reste > 0 {
+                parts.push((credit, numero, None, reste));
+            }
+        }
+        for (credit, numero, cible, montant) in parts {
+            let piece = match cible.or(groupe).or_else(|| origine.iter().next().copied()) {
+                Some(f) => f,
+                None => sqlx::query_as::<_, (Uuid,)>(
+                    "SELECT id FROM ent_fac_facture WHERE etablissement_id = $1 AND foyer_id = $2 AND type_piece = 'facture'
+                        AND statut IN ('emise', 'soldee') ORDER BY emise_at DESC NULLS LAST, id LIMIT 1",
+                )
+                .bind(etab)
+                .bind(foyer)
+                .fetch_optional(&mut *conn)
+                .await
+                .map_err(db)?
+                .ok_or(conflit(
+                    "le trop-perçu de ce chèque a été remboursé et le compte n'a aucune facture : émettre d'abord la pièce qui portera ce montant",
+                ))?
+                .0,
+            };
             let enc = Uuid::new_v4();
             sqlx::query(
                 "INSERT INTO ent_fac_encaissement (id, etablissement_id, facture_id, montant_centimes, moyen, reference, encaisse_at,
@@ -1513,10 +1532,32 @@ pub(crate) async fn reprendre_credits_tx(
             )
             .await?;
             total += montant;
+            factures.insert(piece);
         }
-        factures.insert(piece);
     }
     Ok(total)
+}
+
+/// `(pièce, montant)` encore imputé par ce crédit, pièce par pièce, déduction faite de ce qui y a déjà été repris.
+async fn imputations_nettes(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    credit: Uuid,
+) -> Result<Vec<(Uuid, i64)>, EntDbError> {
+    sqlx::query_as(
+        "SELECT i.facture_id, (i.impute - COALESCE(r.repris, 0))::bigint
+           FROM (SELECT facture_id, sum(montant_centimes) AS impute, min(cree_le) AS depuis FROM ent_pay_credit_mouvement
+                  WHERE etablissement_id = $1 AND credit_id = $2 AND type = 'imputation' GROUP BY facture_id) i
+           JOIN ent_fac_facture f ON f.etablissement_id = $1 AND f.id = i.facture_id AND f.statut IN ('emise', 'soldee')
+           LEFT JOIN (SELECT facture_id, sum(montant_centimes) AS repris FROM ent_pay_credit_mouvement
+                  WHERE etablissement_id = $1 AND credit_id = $2 AND type = 'reprise' GROUP BY facture_id) r ON r.facture_id = i.facture_id
+          WHERE i.impute > COALESCE(r.repris, 0) ORDER BY i.depuis, i.facture_id",
+    )
+    .bind(etab)
+    .bind(credit)
+    .fetch_all(conn)
+    .await
+    .map_err(db)
 }
 
 /// `(crédit, numéro, sorti)` des crédits du groupe dont les sorties ne sont plus couvertes. `None` : le trop-perçu du règlement (plus

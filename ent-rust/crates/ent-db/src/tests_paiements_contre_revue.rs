@@ -1302,6 +1302,83 @@ async fn un_cheque_impaye_s_enregistre_meme_si_le_credit_est_sorti() {
     );
 }
 
+/// Le trop-perçu d'un chèque a payé une autre facture, puis le chèque revient impayé : c'est cette facture qui se rouvre, pas celle du
+/// chèque, sinon l'attestation de la catégorie payée garderait un argent jamais reçu.
+#[tokio::test]
+async fn un_credit_impute_se_reprend_sur_la_facture_qu_il_payait() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (gu, gr) = compta(&c);
+    let f = famille(
+        &ent,
+        &c,
+        c.parent_lea.user_id,
+        &[(1, 5_000, aujourd_hui() + Duration::days(30))],
+    )
+    .await;
+    let (eleve,): (Uuid,) =
+        sqlx::query_as("SELECT eleve_id FROM ent_eleve_lien WHERE foyer_id = $1")
+            .bind(f.foyer)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
+    let e = ent
+        .encaisser_for_actor(etab, gu, gr, &reglement(f.foyer, "cheque", 8_000, None))
+        .await
+        .unwrap();
+    ent.creer_remise_for_actor(
+        etab,
+        gu,
+        gr,
+        &CreerRemiseBody {
+            reglement_ids: vec![e.reglement_id],
+        },
+    )
+    .await
+    .unwrap();
+    ent.ouvrir_credits_for_actor(etab, gu, gr).await.unwrap();
+    let credit = ent
+        .credits_for_actor(etab, gu, gr, Some(f.foyer), true)
+        .await
+        .unwrap()
+        .remove(0);
+    let autre = piece(&ent, etab, f.foyer, eleve, "facture", 3_000).await;
+    ent.imputer_credit_famille(
+        etab,
+        c.parent_lea.user_id,
+        PARENT,
+        credit.id,
+        &ImputerCreditBody {
+            facture_id: autre,
+            montant_centimes: None,
+        },
+    )
+    .await
+    .unwrap();
+    let a = ent
+        .annuler_reglement_for_actor(etab, gu, gr, e.reglement_id, &cheque_impaye())
+        .await
+        .expect("impayé constaté");
+    let mut rouvertes = a.factures_rouvertes;
+    rouvertes.sort();
+    let mut attendues = vec![f.facture, autre];
+    attendues.sort();
+    assert_eq!(rouvertes, attendues);
+    assert_eq!(solde_et_credit(&ent, &c, f.foyer).await, (8_000, 0));
+    for facture in [f.facture, autre] {
+        assert_eq!(
+            compter(
+                &ent,
+                "SELECT COALESCE(sum(montant_centimes), 0)::bigint FROM ent_fac_encaissement WHERE facture_id = $1",
+                facture
+            )
+            .await,
+            0,
+            "aucun argent ne reste sur cette pièce"
+        );
+    }
+}
+
 /// R3 : mandat révoqué entre le dépôt réel du fichier et sa constatation : la banque prélève, la ligne repart avec le lot.
 #[tokio::test]
 async fn un_mandat_revoque_apres_le_depot_n_efface_pas_le_prelevement() {
