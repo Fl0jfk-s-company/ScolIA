@@ -632,6 +632,25 @@ async fn run_api() {
         })
     });
 
+    // Socle 17 (AN2a) : publications programmées à leur heure et fin d'affichage. Chaque minute, idempotente (une
+    // publication partie, expirée ou à reconfirmer n'est plus reprise). Désactivable (`ENT_TACHES_PUBLICATIONS=0`).
+    let publications_echeances = (!valeur_desactivante(&std::env::var("ENT_TACHES_PUBLICATIONS").unwrap_or_default())).then(|| {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(55)).await;
+            loop {
+                match ent.pub_echeances_tache(chrono::Utc::now()).await {
+                    Ok(b) if b.publiees + b.a_reconfirmer + b.expirees + b.echecs > 0 => {
+                        tracing::info!(?b, "échéances des publications")
+                    }
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("échéances des publications : {e}"),
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            }
+        })
+    });
+
     // Socle 29 (P2) : rapprochement de l'index des tâches (reprise initiale, appels non faits,
     // réparation des événements perdus). Idempotent, toutes les 10 minutes ; l'affichage ne dépend
     // jamais de lui (revérification à la lecture, R-PO3). Désactivable (`ENT_AFAIRE_RAPPROCHEMENT=0`).
@@ -938,6 +957,9 @@ async fn run_api() {
     if let Some(t) = publications_evaluations {
         t.abort();
     }
+    if let Some(t) = publications_echeances {
+        t.abort();
+    }
     if let Some(t) = rapprochement_afaire {
         t.abort();
     }
@@ -1061,6 +1083,16 @@ mod tests_planificateur {
         }
         for v in ["", "1", "true", "oui"] {
             assert!(!valeur_desactivante(v), "{v}");
+        }
+    }
+
+    /// CO04 : une tâche écrite mais jamais lancée ne se voit pas (la publication programmée ne partait jamais). La partie
+    /// exécutée de ce fichier, avant les tests, doit appeler chacune.
+    #[test]
+    fn les_taches_a_echeance_sont_lancees_par_le_planificateur() {
+        let execute = include_str!("main.rs").split("#[cfg(test)]").next().unwrap();
+        for tache in ["pub_echeances_tache"] {
+            assert!(execute.contains(&format!("ent.{tache}(")), "{tache} n'est jamais lancée");
         }
     }
 }

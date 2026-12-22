@@ -232,6 +232,46 @@ async fn programmation_echeance_reconfirmation_et_annulation() {
     solder(&ent, etab).await;
 }
 
+/// CO04 : la tâche de fond du planificateur, sans que personne ne nomme l'établissement, fait partir la publication dont
+/// l'heure est venue et laisse celle dont l'heure n'est pas venue.
+#[tokio::test]
+async fn co04_la_tache_de_fond_fait_partir_les_programmees_echues() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let (dir, rd) = (cast.direction.user_id, Role::Direction.as_str());
+    let c4b = classe_4b(&ent, etab).await;
+    let mut ids = Vec::new();
+    for titre in ["Fermeture échue", "Fermeture à venir"] {
+        let p = ent.pub_creer_for_actor(etab, dir, rd, cmd(titre, vec![classe(c4b)])).await.unwrap();
+        let cf = conf(&ent, etab, dir, rd, p.id).await;
+        let prog = ProgrammerPublication {
+            quand: Utc::now() + Duration::hours(2),
+            empreinte: cf.empreinte.clone(),
+            nb_destinataires: cf.nb_destinataires,
+        };
+        ent.pub_programmer_for_actor(etab, dir, rd, p.id, prog).await.unwrap();
+        ids.push(p.id);
+    }
+    // L'heure de la première est passée depuis une minute (l'horloge réelle est gardée : la tâche parcourt tous les
+    // établissements de la base, dont ceux d'autres tests).
+    sqlx::query("UPDATE ent_pub_publication SET programmee_le = now() - interval '1 minute' WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(ids[0])
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    let r = ent.pub_echeances_tache(Utc::now()).await.unwrap();
+    assert!(r.publiees >= 1, "{r:?}");
+    let echue = ent.pub_lire_une_for_actor(etab, dir, rd, ids[0]).await.unwrap();
+    assert_eq!(echue.statut, "publiee");
+    assert!(echue.nb_destinataires > 0);
+    let a_venir = ent.pub_lire_une_for_actor(etab, dir, rd, ids[1]).await.unwrap();
+    assert_eq!((a_venir.statut.as_str(), a_venir.nb_destinataires), ("programmee", 0));
+    solder(&ent, etab).await;
+}
+
 #[tokio::test]
 async fn expiration_epingle_correction_et_historique() {
     let Some((ent, cast)) = labo().await else {

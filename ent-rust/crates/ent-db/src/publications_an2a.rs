@@ -12,7 +12,8 @@
 //!   lecteurs et notifiés, la lecture est à refaire) ; l'ancienne version reste lisible dans l'historique.
 //!   Une publication validée ne se corrige pas dans ce lot (elle se retire et se republie : la correction soumise à un
 //!   second regard viendra avec AN2b).
-//! * L'exécution des échéances (`pub_executer_echeances`) est appelée par l'ordonnanceur de l'établissement.
+//! * L'exécution des échéances (`pub_executer_echeances`) est appelée pour chaque établissement par le planificateur
+//!   d'`ent-api`, chaque minute (`pub_echeances_tache`).
 use std::collections::BTreeSet;
 
 use chrono::{DateTime, NaiveDate, Utc};
@@ -29,7 +30,7 @@ use crate::publications::{
     LignePub, PublicationVue, SELECT_PUB,
 };
 use crate::service::{EntDbError, PgEnt};
-use crate::tenant_tx::TenantTx;
+use crate::tenant_tx::{etablissements_systeme, ContexteSysteme, TenantTx};
 
 pub mod types_pub_an2a {
     pub const PUBLICATION_EXPIREE: &str = "publication.expiree";
@@ -87,6 +88,8 @@ pub struct RapportEcheances {
     pub publiees: usize,
     pub a_reconfirmer: usize,
     pub expirees: usize,
+    /// Publications en échec technique : journalisées, reprises au passage suivant, sans bloquer les autres.
+    pub echecs: usize,
 }
 
 impl PgEnt {
@@ -360,9 +363,13 @@ impl PgEnt {
             .await?
         };
         for (id,) in dues {
-            match self.executer_une_programmee(etab, id, maintenant).await? {
-                true => rapport.publiees += 1,
-                false => rapport.a_reconfirmer += 1,
+            match self.executer_une_programmee(etab, id, maintenant).await {
+                Ok(true) => rapport.publiees += 1,
+                Ok(false) => rapport.a_reconfirmer += 1,
+                Err(e) => {
+                    rapport.echecs += 1;
+                    tracing::warn!(%etab, publication = %id, error = %e, "publication programmée non partie : reprise au prochain passage");
+                }
             }
         }
         let expirees: Vec<(Uuid, Uuid)> = {
@@ -397,6 +404,32 @@ impl PgEnt {
         };
         rapport.expirees = expirees.len();
         Ok(rapport)
+    }
+
+    /// Tâche de fond : échéances des publications de **tous** les établissements à l'instant fourni, au jour de chacun.
+    /// Un établissement en échec n'empêche pas les suivants. Idempotente.
+    pub async fn pub_echeances_tache(&self, maintenant: DateTime<Utc>) -> Result<RapportEcheances, EntDbError> {
+        let etabs = etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("publications_echeances")).await?;
+        let mut total = RapportEcheances::default();
+        for etab in etabs {
+            let r = match self.aujourdhui_etablissement(etab).await {
+                Ok(jour) => self.pub_executer_echeances(etab, maintenant, jour).await,
+                Err(e) => Err(e),
+            };
+            match r {
+                Ok(r) => {
+                    total.publiees += r.publiees;
+                    total.a_reconfirmer += r.a_reconfirmer;
+                    total.expirees += r.expirees;
+                    total.echecs += r.echecs;
+                }
+                Err(e) => {
+                    total.echecs += 1;
+                    tracing::warn!(%etab, error = %e, "échéances des publications non exécutées pour un établissement");
+                }
+            }
+        }
+        Ok(total)
     }
 
     /// `true` si la publication est partie, `false` si elle attend une reconfirmation.
