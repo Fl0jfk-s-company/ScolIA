@@ -170,6 +170,13 @@ object InternatInstallation {
 
     fun intention(verbe: String, cle: String): String = "internat-installation-$verbe:$cle"
 
+    /** Intentions sœurs d'un enfant : un succès oublie aussi les clés gardées d'un autre créneau (sinon A, B puis A rejouerait l'ancienne réponse). */
+    fun familleReserver(eleveId: String) = "internat-installation-reserver:$eleveId:"
+
+    /** Ce que l'annulation entraîne : fenêtre fermée, la famille ne pourra plus réserver (le serveur refuse). */
+    fun consequenceAnnulation(i: InstallationFamille): String =
+        if (i.creneaux.ouverte) "Vous pourrez choisir un autre créneau si des places restent." else "Vous ne pourrez plus réserver : contactez l'internat."
+
     fun intentionReserver(s: ReservationInstallationSaisie) = intention("reserver", "${s.eleveId}:${s.jour}:${s.debut}")
 }
 

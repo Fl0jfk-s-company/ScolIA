@@ -61,6 +61,9 @@ final class InternatInstallationTests: XCTestCase {
             reservation: ReservationInstallation(id: "r", campagneId: "c1", eleveId: "e1", jour: "2026-08-31", debut: "09:00:00", fin: "09:30:00", statut: "confirmee", parLInternat: true)
         )
         XCTAssertTrue(InternatInstallation.etat(parInternat).hasSuffix("(réservé par l'internat)."))
+        XCTAssertEqual(InternatInstallation.consequenceAnnulation(libre), "Vous pourrez choisir un autre créneau si des places restent.")
+        XCTAssertEqual(InternatInstallation.consequenceAnnulation(ferme), "Vous ne pourrez plus réserver : contactez l'internat.")
+        XCTAssertEqual(InternatInstallation.familleReserver("e1"), "internat-installation-reserver:e1:")
         let annulee = InstallationFamille(
             eleveId: "e1", prenom: "Léa", creneaux: libre.creneaux,
             reservation: ReservationInstallation(id: "r", campagneId: "c1", eleveId: "e1", jour: "2026-08-31", debut: "09:00:00", fin: "09:30:00", statut: "annulee")

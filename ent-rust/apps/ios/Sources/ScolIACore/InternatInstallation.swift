@@ -207,5 +207,13 @@ public enum InternatInstallation {
 
     public static func intention(_ verbe: String, _ cle: String) -> String { "internat-installation-\(verbe):\(cle)" }
 
+    /// Intentions sœurs d'un enfant : un succès oublie aussi les clés gardées d'un autre créneau (sinon A, B puis A rejouerait l'ancienne réponse).
+    public static func familleReserver(_ eleveId: String) -> String { "internat-installation-reserver:\(eleveId):" }
+
+    /// Ce que l'annulation entraîne : fenêtre fermée, la famille ne pourra plus réserver (le serveur refuse).
+    public static func consequenceAnnulation(_ i: InstallationFamille) -> String {
+        i.creneaux.ouverte == true ? "Vous pourrez choisir un autre créneau si des places restent." : "Vous ne pourrez plus réserver : contactez l'internat."
+    }
+
     public static func intentionReserver(_ s: ReservationInstallationSaisie) -> String { intention("reserver", "\(s.eleveId):\(s.jour):\(s.debut)") }
 }
