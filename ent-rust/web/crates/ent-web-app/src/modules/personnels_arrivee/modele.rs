@@ -224,6 +224,8 @@ pub struct SaisieEngagement {
     pub au: String,
     pub quotite: String,
     pub motif: String,
+    /// Agent référent (identifiant), pour les seules natures limitées.
+    pub referent: String,
 }
 
 impl Default for SaisieEngagement {
@@ -235,6 +237,7 @@ impl Default for SaisieEngagement {
             au: String::new(),
             quotite: String::new(),
             motif: "nomination".into(),
+            referent: String::new(),
         }
     }
 }
@@ -263,13 +266,21 @@ pub fn valider_engagement(
     let erreur_du = du
         .is_none()
         .then(|| "Indiquez le premier jour de l'engagement.".to_string());
+    let limitee = nature_limitee(&s.nature);
     let erreur_au = if s.au.trim().is_empty() {
-        None
+        limitee.then(|| "Cette nature d'engagement exige une date de fin.".to_string())
     } else {
         match (du, jour(&s.au)) {
             (_, None) => Some("Cette date de fin n'est pas valide.".to_string()),
             (Some(d), Some(a)) if a < d => {
                 Some("La fin ne peut pas précéder le début.".to_string())
+            }
+            (Some(d), Some(a))
+                if limitee
+                    && d.checked_add_months(chrono::Months::new(12))
+                        .is_some_and(|borne| a > borne) =>
+            {
+                Some("Cette nature d'engagement dure un an au plus (prolongeable).".to_string())
             }
             _ => None,
         }
@@ -277,10 +288,31 @@ pub fn valider_engagement(
     (erreur_du, erreur_au, lire_quotite(&s.quotite).err())
 }
 
+/// Les natures limitées exigent un référent (le serveur refuse l'engagement sans lui).
+pub fn valider_referent(s: &SaisieEngagement) -> Option<String> {
+    (nature_limitee(&s.nature) && Uuid::parse_str(&s.referent).is_err())
+        .then(|| "Cette nature d'engagement exige un référent.".to_string())
+}
+
+/// Ce qui est déjà écrit ne se modifie plus ; le reste se corrige, même après un refus du serveur.
+pub fn etape_modifiable(e: Etape, a: &Avancement) -> bool {
+    match e {
+        Etape::Personne => a.agent.is_none(),
+        Etape::Engagement => !a.engagement,
+        Etape::Fonction => !a.fonction,
+        Etape::Acces => !a.invitation,
+        Etape::Recapitulatif => true,
+    }
+}
+
 /// Corps de l'engagement ; `None` tant que la saisie est invalide.
 pub fn corps_engagement(s: &SaisieEngagement) -> Option<EngagementBody> {
     let du = jour(&s.du)?;
     let quotite_pct = lire_quotite(&s.quotite).ok()?;
+    let (_, erreur_au, _) = valider_engagement(s);
+    if erreur_au.is_some() || valider_referent(s).is_some() {
+        return None;
+    }
     Some(EngagementBody {
         du: Some(du),
         au: jour(&s.au),
@@ -288,6 +320,9 @@ pub fn corps_engagement(s: &SaisieEngagement) -> Option<EngagementBody> {
         employeur_type: s.employeur.clone(),
         quotite_pct,
         motif_arrivee: optionnel(&s.motif),
+        referent_agent_id: nature_limitee(&s.nature)
+            .then(|| Uuid::parse_str(&s.referent).ok())
+            .flatten(),
         ..EngagementBody::default()
     })
 }
@@ -647,5 +682,39 @@ mod tests {
             libelle_avertissement("personne_est_eleve"),
             libelle_avertissement("autre")
         );
+    }
+
+    #[test]
+    fn une_nature_limitee_exige_fin_et_referent_avant_toute_creation() {
+        let mut e = SaisieEngagement {
+            nature: "benevole".into(),
+            du: "2026-12-14".into(),
+            ..SaisieEngagement::default()
+        };
+        assert!(valider_engagement(&e).1.is_some(), "fin obligatoire");
+        e.au = "2027-12-15".into();
+        assert!(valider_engagement(&e).1.is_some(), "un an au plus");
+        e.au = "2027-12-14".into();
+        assert_eq!(valider_engagement(&e), (None, None, None));
+        assert!(valider_referent(&e).is_some() && corps_engagement(&e).is_none());
+        e.referent = Uuid::from_u128(5).to_string();
+        assert_eq!(valider_referent(&e), None);
+        let c = corps_engagement(&e).unwrap();
+        assert_eq!(c.referent_agent_id, Some(Uuid::from_u128(5)));
+        e.nature = "contractuel".into();
+        assert_eq!(corps_engagement(&e).unwrap().referent_agent_id, None);
+    }
+
+    #[test]
+    fn apres_la_creation_ce_qui_n_est_pas_ecrit_reste_modifiable() {
+        let mut a = Avancement {
+            agent: Some(Uuid::from_u128(1)),
+            ..Avancement::default()
+        };
+        assert!(!etape_modifiable(Etape::Personne, &a));
+        assert!(etape_modifiable(Etape::Engagement, &a));
+        a.engagement = true;
+        assert!(!etape_modifiable(Etape::Engagement, &a));
+        assert!(etape_modifiable(Etape::Fonction, &a));
     }
 }

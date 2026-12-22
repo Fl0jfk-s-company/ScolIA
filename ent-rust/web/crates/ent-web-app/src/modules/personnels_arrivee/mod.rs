@@ -24,11 +24,11 @@ use crate::noyau::navigation::{MISSIONS_PERSONNEL, REPARTITION_PERSONNEL};
 use crate::noyau::session;
 use ent_web_api::ResultatCreationAgent;
 use modele::{
-    actions_restantes, corps_creation, corps_engagement, corps_fonction, libelle_avertissement,
-    lignes_recapitulatif, nature_limitee, options_employeurs, options_fonctions,
-    options_motifs_arrivee, options_natures, peut_inviter, phrase_correspondance, profil_propose,
-    valider_engagement, valider_personne, Action, Avancement, ChoixPersonne, Etape,
-    SaisieEngagement, SaisiePersonne, ETAPES,
+    actions_restantes, corps_creation, corps_engagement, corps_fonction, etape_modifiable,
+    libelle_avertissement, lignes_recapitulatif, nature_limitee, options_employeurs,
+    options_fonctions, options_motifs_arrivee, options_natures, peut_inviter,
+    phrase_correspondance, profil_propose, valider_engagement, valider_personne, valider_referent,
+    Action, Avancement, ChoixPersonne, Etape, SaisieEngagement, SaisiePersonne, ETAPES,
 };
 
 #[component]
@@ -70,6 +70,7 @@ struct Etat {
     au: RwSignal<String>,
     quotite: RwSignal<String>,
     motif: RwSignal<String>,
+    referent: RwSignal<String>,
     fonction: RwSignal<String>,
     inviter: RwSignal<bool>,
     profil: RwSignal<String>,
@@ -95,6 +96,7 @@ impl Etat {
             au: RwSignal::new(e.au),
             quotite: RwSignal::new(e.quotite),
             motif: RwSignal::new(e.motif),
+            referent: RwSignal::new(e.referent),
             fonction: RwSignal::new(String::new()),
             inviter: RwSignal::new(false),
             profil: RwSignal::new("prof".to_string()),
@@ -123,6 +125,7 @@ impl Etat {
             au: self.au.get_untracked(),
             quotite: self.quotite.get_untracked(),
             motif: self.motif.get_untracked(),
+            referent: self.referent.get_untracked(),
         }
     }
 
@@ -177,10 +180,13 @@ fn Contenu(
             let fini = actions_restantes(&a, !etat.fonction.get_untracked().is_empty(), etat.inviter.get_untracked()).is_empty();
             if a.agent.is_some() && fini {
                 view! { <Termine etat=etat/> }.into_any()
-            } else if a.agent.is_some() {
-                view! { <Recapitulatif etat=etat catalogue=catalogue/> }.into_any()
             } else {
-                match etat.etape.get() {
+                // Après la création, seules les étapes pas encore écrites se rouvrent.
+                let mut etape = etat.etape.get();
+                if !etape_modifiable(etape, &a) {
+                    etape = Etape::Recapitulatif;
+                }
+                match etape {
                     Etape::Personne => view! { <EtapePersonne etat=etat/> }.into_any(),
                     Etape::Engagement => view! { <EtapeEngagement etat=etat/> }.into_any(),
                     Etape::Fonction => view! { <EtapeFonction etat=etat catalogue=catalogue/> }.into_any(),
@@ -197,7 +203,7 @@ fn Contenu(
 fn Navigation(etat: Etat, #[prop(default = "Continuer")] suivant: &'static str) -> impl IntoView {
     view! {
         <div class="arv-actions">
-            {move || etat.etape.get().precedente().map(|p| view! {
+            {move || etat.etape.get().precedente().filter(|p| etape_modifiable(*p, &etat.avancement.get())).map(|p| view! {
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
                     etat.erreur.set(None);
                     etat.etape.set(p);
@@ -258,13 +264,18 @@ fn EtapeEngagement(etat: Etat) -> impl IntoView {
     let erreur_du = RwSignal::new(None::<String>);
     let erreur_au = RwSignal::new(None::<String>);
     let erreur_quotite = RwSignal::new(None::<String>);
+    let erreur_referent = RwSignal::new(None::<String>);
+    let agents =
+        LocalResource::new(|| async { session::client().annuaire_personnel("", "actif").await });
     let soumettre = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let (d, a, q) = valider_engagement(&etat.engagement());
         erreur_du.set(d.clone());
         erreur_au.set(a.clone());
         erreur_quotite.set(q.clone());
-        if d.is_none() && a.is_none() && q.is_none() {
+        let r = valider_referent(&etat.engagement());
+        erreur_referent.set(r.clone());
+        if d.is_none() && a.is_none() && q.is_none() && r.is_none() {
             etat.etape.set(Etape::Fonction);
         }
     };
@@ -274,7 +285,21 @@ fn EtapeEngagement(etat: Etat) -> impl IntoView {
             <form class="arv-formulaire" on:submit=soumettre novalidate=true>
                 <Selection id="arv-nature" libelle="Nature de l'engagement" valeur=etat.nature options=options_natures() requis=true/>
                 {move || nature_limitee(&etat.nature.get()).then(|| view! {
-                    <Alerte niveau=Niveau::Info titre="Cette nature est limitée dans le temps : une date de fin et un référent sont exigés par le serveur. Le référent se renseigne depuis la fiche."/>
+                    <Alerte niveau=Niveau::Info titre="Cette nature est limitée dans le temps : une date de fin (un an au plus) et un référent sont exigés."/>
+                    {move || match agents.get() {
+                        None => view! { <Squelette lignes=1 libelle="Chargement des référents possibles…"/> }.into_any(),
+                        Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| agents.refetch())/> }.into_any(),
+                        Some(Ok(l)) => view! {
+                            <Selection id="arv-referent" libelle="Référent" valeur=etat.referent requis=true
+                                options=std::iter::once((String::new(), "— Choisir un référent —".to_string()))
+                                    .chain(l.into_iter().map(|x| (
+                                        x.agent_id.to_string(),
+                                        x.nom_affiche,
+                                    )))
+                                    .collect()/>
+                        }.into_any(),
+                    }}
+                    {move || erreur_referent.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
                 })}
                 <Selection id="arv-employeur" libelle="Employeur" valeur=etat.employeur options=options_employeurs() requis=true/>
                 <ChampTexte id="arv-du" libelle="Premier jour" genre="date" valeur=etat.du requis=true erreur=erreur_du aide="Peut être dans le futur : l'accès s'ouvre ce jour-là."/>
@@ -414,14 +439,14 @@ fn Recapitulatif(
             </dl>
             <p class="texte-attenue">"Les services et les missions se préparent ensuite, depuis la fiche de l'agent."</p>
             <div class="arv-actions">
-                {move || (!etat.commence()).then(|| view! {
+                {move || etape_modifiable(Etape::Acces, &etat.avancement.get()).then(|| view! {
                     <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| etat.etape.set(Etape::Acces))>"Précédent"</Bouton>
                 })}
                 <Bouton variante=Variante::Primaire en_cours=etat.en_cours on_click=Callback::new(lancer)>
                     {move || if etat.commence() { "Reprendre l'arrivée" } else { "Enregistrer l'arrivée" }}
                 </Bouton>
-                // La saisie ne se modifie plus une fois la personne créée : si une étape suivante est refusée (chevauchement
-                // d'engagement, fonction inconnue…), la fiche de l'agent est la seule voie pour la corriger à la main.
+                // La personne créée ne se modifie plus ; l'engagement et la fonction pas encore écrits se corrigent
+                // par « Précédent » après un refus. La fiche de l'agent reste accessible.
                 {move || etat.avancement.get().agent.map(|id| view! {
                     <LienBouton href=format!("/web/personnels/agents/{id}") variante=Variante::Secondaire>
                         "Terminer depuis la fiche de l'agent"
