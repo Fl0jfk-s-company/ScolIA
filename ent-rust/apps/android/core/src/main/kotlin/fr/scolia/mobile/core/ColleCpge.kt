@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -54,6 +55,20 @@ object ColleCpge {
     private val HEURE: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.of("Europe/Paris"))
 
     fun heure(iso: String): String = runCatching { HEURE.format(Instant.parse(iso)) }.getOrDefault(iso)
+
+    /** Jour de Paris d'aujourd'hui, « AAAA-MM-JJ ». */
+    fun aujourdhui(maintenant: Instant = Instant.now()): String = maintenant.atZone(ZoneId.of("Europe/Paris")).toLocalDate().toString()
+
+    /** Jour décalé de `delta` jours (« AAAA-MM-JJ ») ; le jour d'origine s'il est illisible. */
+    fun decaler(jour: String, delta: Long): String = runCatching { LocalDate.parse(jour).plusDays(delta).toString() }.getOrDefault(jour)
+
+    /** « Aujourd'hui », « Hier », « Demain » ou « Lundi 10 mars ». */
+    fun libelleJour(jour: String, aujourdhui: String): String = when (jour) {
+        aujourdhui -> "Aujourd'hui"
+        decaler(aujourdhui, -1) -> "Hier"
+        decaler(aujourdhui, 1) -> "Demain"
+        else -> MonColloscope.libelleJour(jour)
+    }
 
     /** Dans l'ordre de la journée ; une colle reportée ou annulée n'est jamais rendue par la route. */
     fun ordonner(l: List<ColleDuJour>) = l.sortedBy { runCatching { Instant.parse(it.creneauDebut) }.getOrDefault(Instant.EPOCH) }
@@ -106,9 +121,9 @@ object ColleCpge {
 
 // ---------- Appels ----------
 
-/** `GET /postbac/cpge/colles` : les colles du jour (jour de Paris par défaut côté serveur). */
-suspend fun ApiClient.mesCollesDuJour(): List<ColleDuJour> =
-    get("/postbac/cpge/colles", ListSerializer(ColleDuJour.serializer()))
+/** `GET /postbac/cpge/colles` : les colles du jour (jour de Paris par défaut côté serveur ; `jour` = « AAAA-MM-JJ » pour un autre jour). */
+suspend fun ApiClient.mesCollesDuJour(jour: String? = null): List<ColleDuJour> =
+    get(if (jour == null) "/postbac/cpge/colles" else "/postbac/cpge/colles?jour=${ApiClient.q(jour)}", ListSerializer(ColleDuJour.serializer()))
 
 suspend fun ApiClient.membresColle(colleId: String): List<MembreColle> =
     get("/postbac/cpge/colles/${ApiClient.seg(colleId)}/membres", ListSerializer(MembreColle.serializer()))
