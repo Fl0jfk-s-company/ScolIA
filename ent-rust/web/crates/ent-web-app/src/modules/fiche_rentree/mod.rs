@@ -6,14 +6,18 @@
 //! Le serveur décide de tout (droits, états, cloisonnement) ; l'écran n'affiche que ce qu'il reçoit.
 
 pub mod modele;
+#[cfg(all(test, feature = "ssr"))]
+mod tests;
+
+use std::collections::HashMap;
 
 use ent_types::fiche_rentree::{
     CampagneFicheDto, CampagneFicheSaisieDto, FicheRentreeDto, LigneFileFicheDto,
     ReponseSectionDto, SectionFicheDto,
 };
 use ent_web_ui::{
-    Alerte, Bouton, Case, ChampTexte, EnTetePage, EtatVide, GroupeChoix, Niveau, Squelette, Taille,
-    Variante, ZoneTexte,
+    Alerte, Bouton, Case, ChampTexte, Confirmation, EnTetePage, EtatVide, GroupeChoix, Niveau,
+    Squelette, Taille, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -24,16 +28,58 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use modele::{
     choix_initial, libelle_enfants, libelle_etat, libelle_etat_secretariat, libelle_section,
-    modifiable, peut_envoyer, reponse_a_envoyer, resume_restant, sections_proposees,
-    validation_ouverture,
+    modifiable, peut_envoyer, reponse_a_envoyer, resume_restant, saisie_non_enregistree,
+    sections_proposees, validation_ouverture,
 };
 
 // ---------------------------------------------------------------------------------------------
 // Famille
 // ---------------------------------------------------------------------------------------------
 
+/// Saisie d'une section. Signaux comptés (`Arc`) : ils survivent à la carte qui les affiche.
+#[derive(Clone)]
+struct Saisie {
+    choix: ArcRwSignal<String>,
+    remarque: ArcRwSignal<String>,
+}
+
+/// Saisies en cours, gardées par la page (clé : fiche et section). Enregistrer une section recharge la liste et
+/// recrée les cartes : ce que la famille a écrit ailleurs sans l'enregistrer doit rester.
+#[derive(Clone, Copy)]
+struct Brouillons(StoredValue<HashMap<(Uuid, String), (SectionFicheDto, Saisie)>>);
+
+impl Brouillons {
+    fn nouveau() -> Self {
+        Self(StoredValue::new(HashMap::new()))
+    }
+
+    /// Saisie de la section : celle en cours si la famille y a touché, sinon la réponse connue du serveur.
+    fn saisie(&self, fiche: Uuid, section: &SectionFicheDto) -> Saisie {
+        let cle = (fiche, section.section.clone());
+        let gardee = self
+            .0
+            .with_value(|b| b.get(&cle).cloned())
+            .filter(|(connue, s)| {
+                saisie_non_enregistree(
+                    connue,
+                    &s.choix.get_untracked(),
+                    &s.remarque.get_untracked(),
+                )
+            });
+        let saisie = gardee.map(|(_, s)| s).unwrap_or_else(|| Saisie {
+            choix: ArcRwSignal::new(choix_initial(section).to_string()),
+            remarque: ArcRwSignal::new(section.remarque.clone().unwrap_or_default()),
+        });
+        self.0.update_value(|b| {
+            b.insert(cle, (section.clone(), saisie.clone()));
+        });
+        saisie
+    }
+}
+
 #[component]
 pub fn PageFicheRentree() -> impl IntoView {
+    let brouillons = Brouillons::nouveau();
     let fiches = LocalResource::new(|| async { session::client().mes_fiches_rentree().await });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| fiches.refetch()));
     view! {
@@ -54,7 +100,7 @@ pub fn PageFicheRentree() -> impl IntoView {
             }.into_any(),
             Some(Ok(l)) => view! {
                 <div>
-                    {l.into_iter().map(|f| view! { <CarteFiche fiche=f ecriture=ecriture/> }).collect_view()}
+                    {l.into_iter().map(|f| view! { <CarteFiche fiche=f brouillons=brouillons ecriture=ecriture/> }).collect_view()}
                 </div>
             }.into_any(),
         }}
@@ -62,7 +108,7 @@ pub fn PageFicheRentree() -> impl IntoView {
 }
 
 #[component]
-fn CarteFiche(fiche: FicheRentreeDto, ecriture: Ecriture) -> impl IntoView {
+fn CarteFiche(fiche: FicheRentreeDto, brouillons: Brouillons, ecriture: Ecriture) -> impl IntoView {
     let id = fiche.id;
     let editable = modifiable(&fiche);
     let enfants = libelle_enfants(&fiche.enfants);
@@ -71,23 +117,39 @@ fn CarteFiche(fiche: FicheRentreeDto, ecriture: Ecriture) -> impl IntoView {
     let resume = resume_restant(&fiche);
     let envoyable = peut_envoyer(&fiche);
     let message = fiche.message.clone();
-    let sections = fiche.sections.clone();
+    let sections: Vec<(SectionFicheDto, Saisie)> = fiche
+        .sections
+        .iter()
+        .map(|s| (s.clone(), brouillons.saisie(id, s)))
+        .collect();
+    // Envoyer clôt la réponse : jamais tant qu'une saisie affichée n'est pas enregistrée.
+    let suivies = sections.clone();
+    let a_enregistrer = Memo::new(move |_| {
+        suivies
+            .iter()
+            .filter(|(s, v)| saisie_non_enregistree(s, &v.choix.get(), &v.remarque.get()))
+            .count()
+            > 0
+    });
     view! {
         <section class="ui-carte" aria-labelledby=format!("fiche-{id}")>
             <h2 id=format!("fiche-{id}")>{titre}</h2>
             <p>{format!("Pour : {enfants}. État : {etat}.")}</p>
             {message.map(|m| view! { <p class="ui-aide">{m}</p> })}
             <ul class="ui-liste">
-                {sections.into_iter().map(|s| view! {
+                {sections.into_iter().map(|(s, saisie)| view! {
                     <li class="ui-liste__element">
-                        <SectionFiche fiche_id=id section=s modifiable=editable ecriture=ecriture/>
+                        <SectionFiche fiche_id=id section=s saisie=saisie modifiable=editable ecriture=ecriture/>
                     </li>
                 }).collect_view()}
             </ul>
             {editable.then(|| view! {
                 <p>{resume}</p>
+                <Show when=move || a_enregistrer.get()>
+                    <p role="status">"Une réponse n'est pas encore enregistrée : enregistrez-la avant d'envoyer la fiche."</p>
+                </Show>
                 <Bouton variante=Variante::Primaire
-                    desactive=Signal::derive(move || !envoyable || ecriture.en_cours.get())
+                    desactive=Signal::derive(move || !envoyable || a_enregistrer.get() || ecriture.en_cours.get())
                     on_click=Callback::new(move |_| envoyer(ecriture, id))>
                     "Envoyer la fiche"
                 </Bouton>
@@ -109,6 +171,7 @@ fn envoyer(ecriture: Ecriture, fiche: Uuid) {
 fn SectionFiche(
     fiche_id: Uuid,
     section: SectionFicheDto,
+    saisie: Saisie,
     modifiable: bool,
     ecriture: Ecriture,
 ) -> impl IntoView {
@@ -131,8 +194,8 @@ fn SectionFiche(
         }
         .into_any();
     }
-    let choix = RwSignal::new(choix_initial(&section).to_string());
-    let remarque = RwSignal::new(section.remarque.clone().unwrap_or_default());
+    let choix = RwSignal::from(saisie.choix);
+    let remarque = RwSignal::from(saisie.remarque);
     let erreur = RwSignal::new(None::<String>);
     let nom = format!("choix-{fiche_id}-{code}");
     let id_remarque = format!("remarque-{fiche_id}-{code}");
@@ -312,6 +375,20 @@ fn LigneCampagne(
         campagne.nb_traitees,
         campagne.nb_dispensees
     );
+    let confirmer = RwSignal::new(false);
+    let question = format!("Clore la campagne {} ?", campagne.annee_scolaire);
+    let sans_envoi = campagne.nb_a_faire + campagne.nb_en_cours;
+    let effets = format!(
+        "La clôture est définitive : les familles ne pourront plus répondre et leurs tâches seront fermées. Fiches pas encore envoyées : {sans_envoi}. Les fiches reçues restent à traiter."
+    );
+    let clore = Callback::new(move |_| {
+        ecriture.lancer(async move {
+            session::client()
+                .clore_campagne_fiche_rentree(id)
+                .await
+                .map(|_| "Campagne close : les tâches des familles sont fermées.".to_string())
+        });
+    });
     view! {
         <li class="ui-liste__element">
             <div class="ui-liste__principal">
@@ -325,16 +402,11 @@ fn LigneCampagne(
             {ouverte.then(|| view! {
                 <Bouton variante=Variante::Secondaire taille=Taille::Compacte
                     desactive=Signal::derive(move || ecriture.en_cours.get())
-                    on_click=Callback::new(move |_| {
-                        ecriture.lancer(async move {
-                            session::client()
-                                .clore_campagne_fiche_rentree(id)
-                                .await
-                                .map(|_| "Campagne close : les tâches des familles sont fermées.".to_string())
-                        });
-                    })>
+                    on_click=Callback::new(move |_| confirmer.set(true))>
                     "Clore la campagne"
                 </Bouton>
+                <Confirmation ouvert=confirmer id=format!("clore-{id}") titre=question message=effets
+                    libelle_confirmer="Clore définitivement" danger=true on_confirmer=clore/>
             })}
         </li>
     }

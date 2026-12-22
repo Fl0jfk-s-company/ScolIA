@@ -104,6 +104,20 @@ pub fn choix_initial(s: &SectionFicheDto) -> &'static str {
     }
 }
 
+/// La saisie d'une section diffère-t-elle de la réponse connue du serveur ? (choix, et texte si « ça a changé »)
+pub fn saisie_non_enregistree(s: &SectionFicheDto, choix: &str, remarque: &str) -> bool {
+    choix != choix_initial(s)
+        || (choix == "modifie" && remarque.trim() != s.remarque.as_deref().unwrap_or("").trim())
+}
+
+/// Année scolaire « AAAA-AAAA », deux années qui se suivent (même contrôle que le serveur).
+pub fn annee_scolaire_valide(annee: &str) -> bool {
+    let chiffres = |a: &str| a.len() == 4 && a.bytes().all(|b| b.is_ascii_digit());
+    annee.split_once('-').is_some_and(|(d, f)| {
+        chiffres(d) && chiffres(f) && d.parse::<u32>().ok().map(|a| a + 1) == f.parse::<u32>().ok()
+    })
+}
+
 /// Sections cochables à l'ouverture d'une campagne, dans l'ordre du serveur.
 pub fn sections_proposees() -> Vec<(&'static str, &'static str)> {
     SECTIONS_FICHE_RENTREE
@@ -112,10 +126,10 @@ pub fn sections_proposees() -> Vec<(&'static str, &'static str)> {
         .collect()
 }
 
-/// Corps de l'ouverture : `Err` si l'année est vide ou si aucune section n'est cochée.
+/// Corps de l'ouverture : `Err` si l'année n'est pas « AAAA-AAAA » ou si aucune section n'est cochée.
 pub fn validation_ouverture(annee: &str, cochees: &[&str]) -> Result<(), &'static str> {
-    if annee.trim().len() < 4 {
-        return Err("Indiquez l'année scolaire (par exemple 2026-2027).");
+    if !annee_scolaire_valide(annee.trim()) {
+        return Err("Indiquez l'année scolaire sous la forme AAAA-AAAA (par exemple 2026-2027).");
     }
     if cochees.is_empty() {
         return Err("Cochez au moins une section à demander aux familles.");
@@ -207,6 +221,28 @@ mod tests {
     }
 
     #[test]
+    fn saisie_comparee_a_la_reponse_du_serveur() {
+        let vide = section("adresse", "a_faire");
+        assert!(!saisie_non_enregistree(&vide, "", ""));
+        assert!(saisie_non_enregistree(&vide, "inchange", ""));
+        let mut change = section("adresse", "modifie");
+        change.remarque = Some("Nouvelle rue".into());
+        assert!(!saisie_non_enregistree(
+            &change,
+            "modifie",
+            " Nouvelle rue "
+        ));
+        assert!(saisie_non_enregistree(&change, "modifie", "Autre rue"));
+        assert!(saisie_non_enregistree(&change, "inchange", "Nouvelle rue"));
+        // Texte laissé dans le champ puis « rien n'a changé » enregistré : rien à enregistrer.
+        assert!(!saisie_non_enregistree(
+            &section("adresse", "inchange"),
+            "inchange",
+            "reste"
+        ));
+    }
+
+    #[test]
     fn enfants_en_toutes_lettres() {
         let e = |p: &str| EnfantFicheDto {
             eleve_id: Uuid::nil(),
@@ -225,7 +261,10 @@ mod tests {
     fn ouverture_exige_annee_et_sections() {
         assert!(validation_ouverture("", &["adresse"]).is_err());
         assert!(validation_ouverture("2026-2027", &[]).is_err());
-        assert!(validation_ouverture("2026-2027", &["adresse"]).is_ok());
+        assert!(validation_ouverture(" 2026-2027 ", &["adresse"]).is_ok());
+        for a in ["2026", "2026/2027", "2026-2028", "26-27", "+026-0027"] {
+            assert!(validation_ouverture(a, &["adresse"]).is_err(), "{a}");
+        }
         assert_eq!(sections_proposees().len(), SECTIONS_FICHE_RENTREE.len());
     }
 

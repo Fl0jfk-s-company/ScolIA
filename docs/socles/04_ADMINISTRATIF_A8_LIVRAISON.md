@@ -13,7 +13,11 @@
 * **ADM-65** `dossier_admin.propositions.traiter` (ou `fiche_rentree.gerer`) : file des fiches par état, détail avec les remarques, traitement,
   dispense (famille injoignable, enfant parti).
 * **INS-38** à `inscription.validee`, le consommateur `d9.fiche_rentree_inscription` ajoute l'élève à la campagne ouverte de l'année cible ;
-  si le titulaire a déjà une fiche, l'enfant s'y ajoute et la fiche repart « à faire » (rejouable).
+  si le titulaire a déjà une fiche, l'enfant s'y ajoute et la fiche repart « à faire » (rejouable), même dispensée : les « rien n'a changé »
+  sont à reconfirmer, les corrections pas encore prises en compte sont gardées (sur une fiche traitée, tout repart).
+* **Année** : `AAAA-AAAA` exigé (serveur, contrainte de table, écran), comme l'année cible des inscriptions.
+* **Fusion de personnes** : la fiche garde sa personne d'origine ; lecture, réponse, file et tâche suivent `fusionnee_dans` (et la défusion).
+* **Écran** : les saisies non enregistrées survivent au rechargement et bloquent l'envoi ; la clôture d'une campagne se confirme.
 * **À-faire de la famille** (socle 29) : nature `dos.fiche_rentree`, une tâche par fiche à remplir, fermée à l'envoi, à la dispense et à la clôture.
 * Événements `fiche_rentree.ouverte`, `.close`, `.envoyee`, `.traitee` : identifiants et compteurs, jamais de nom ni de remarque.
 * Routes : `GET/POST /fiche-rentree/campagnes`, `POST …/campagnes/{id}/clore`, `GET …/campagnes/{id}/fiches`, `GET …/fiches/{id}`,

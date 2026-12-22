@@ -7,6 +7,8 @@
 //! | ADM-65 traitement par le secrétariat, file, dispense | `traitement_par_le_secretariat` |
 //! | Cloisonnement : la fiche d'un autre est introuvable ; un parent ne gère pas de campagne | `cloisonnement_et_droits` |
 //! | INS-38 un élève validé rejoint la campagne ouverte (fiche rouverte si un enfant s'ajoute) | `un_nouvel_enfant_rejoint_la_campagne` |
+//! | INS-38 l'ajout d'un enfant garde les corrections non prises en compte et lève la dispense | `un_nouvel_enfant_garde_les_corrections`, `un_nouvel_enfant_leve_la_dispense` |
+//! | La fiche suit la fusion de deux fiches personne, et la défusion | `la_fiche_suit_la_fusion_de_personnes` |
 //! | À-faire de la famille : une tâche ouverte, fermée à l'envoi | `tache_de_l_a_faire_ouverte_puis_fermee` |
 
 use super::*;
@@ -22,9 +24,11 @@ fn t() -> chrono::DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 8, 20, 9, 0, 0).unwrap()
 }
 
-/// Année propre à chaque test : le labo est partagé, une seule campagne ouverte par année.
-fn annee() -> String {
-    format!("T{}", &Uuid::new_v4().simple().to_string()[..12])
+/// Année lointaine propre à chaque test (une plage de 600 ans par `rang`, tirage dans la plage pour les rejeux) : le
+/// labo est partagé, une seule campagne ouverte par année.
+fn annee(rang: u32) -> String {
+    let debut = 3000 + rang * 600 + Uuid::new_v4().as_fields().0 % 600;
+    format!("{debut}-{}", debut + 1)
 }
 
 fn saisie(annee: &str, sections: &[&str]) -> CampagneFicheSaisieDto {
@@ -75,7 +79,7 @@ async fn campagne_unique_et_fiches_par_titulaire() {
     };
     let (etab, adm) = (cast.etablissement_id, cast.administratif.user_id);
     titulaires(&ent, &cast).await;
-    let an = annee();
+    let an = annee(0);
     let c = ent.ouvrir_campagne_fiche_a(etab, adm, ADM, &saisie(&an, &["coordonnees", "urgence"]), t()).await.unwrap();
     assert_eq!(c.statut, "ouverte");
     assert_eq!(c.sections, vec!["coordonnees".to_string(), "urgence".to_string()]);
@@ -100,7 +104,7 @@ async fn parcours_de_la_famille() {
     };
     let (etab, adm, par) = (cast.etablissement_id, cast.administratif.user_id, cast.parent_lea.user_id);
     titulaires(&ent, &cast).await;
-    let an = annee();
+    let an = annee(1);
     let c = ent.ouvrir_campagne_fiche_a(etab, adm, ADM, &saisie(&an, &["coordonnees", "urgence"]), t()).await.unwrap();
     let f = fiche_de(&ent, etab, par, &an).await;
     // Envoi refusé tant qu'une section n'a pas de réponse.
@@ -138,7 +142,7 @@ async fn traitement_par_le_secretariat() {
     };
     let (etab, adm, par) = (cast.etablissement_id, cast.administratif.user_id, cast.parent_lea.user_id);
     titulaires(&ent, &cast).await;
-    let an = annee();
+    let an = annee(2);
     let c = ent.ouvrir_campagne_fiche_a(etab, adm, ADM, &saisie(&an, &["coordonnees"]), t()).await.unwrap();
     let f = fiche_de(&ent, etab, par, &an).await;
     // Une fiche non envoyée ne se traite pas.
@@ -175,16 +179,30 @@ async fn cloisonnement_et_droits() {
     };
     let (etab, adm) = (cast.etablissement_id, cast.administratif.user_id);
     titulaires(&ent, &cast).await;
-    let an = annee();
+    let an = annee(3);
     // Un parent ne gère ni ne traite : refus avant tout effet.
     let r = ent.ouvrir_campagne_fiche_a(etab, cast.parent_lea.user_id, PAR, &saisie(&an, &["coordonnees"]), t()).await;
     assert!(matches!(r, Err(EntDbError::Forbidden)));
     let r = ent.campagnes_fiche_a(etab, cast.parent_lea.user_id, PAR).await;
     assert!(matches!(r, Err(EntDbError::Forbidden)));
     // Formes refusées.
-    for mauvaise in [saisie(&an, &[]), saisie(&an, &["inconnue"]), saisie(&an, &["adresse", "adresse"]), saisie("x", &["adresse"])] {
-        let r = ent.ouvrir_campagne_fiche_a(etab, adm, ADM, &mauvaise, t()).await;
-        assert!(matches!(r, Err(EntDbError::Refus(RefusMetier::Invalide, _))));
+    for mauvaise in [
+        saisie(&an, &[]),
+        saisie(&an, &["inconnue"]),
+        saisie(&an, &["adresse", "adresse"]),
+        saisie("x", &["adresse"]),
+        saisie("2026", &["adresse"]),
+        saisie("2026/2027", &["adresse"]),
+        saisie("2026-2028", &["adresse"]),
+        saisie("02026-2027", &["adresse"]),
+    ] {
+        let r = ent
+            .ouvrir_campagne_fiche_a(etab, adm, ADM, &mauvaise, t())
+            .await;
+        assert!(matches!(
+            r,
+            Err(EntDbError::Refus(RefusMetier::Invalide, _))
+        ));
     }
     let c = ent.ouvrir_campagne_fiche_a(etab, adm, ADM, &saisie(&an, &["coordonnees"]), t()).await.unwrap();
     let f = fiche_de(&ent, etab, cast.parent_lea.user_id, &an).await;
@@ -210,7 +228,7 @@ async fn un_nouvel_enfant_rejoint_la_campagne() {
     };
     let (etab, adm, par) = (cast.etablissement_id, cast.administratif.user_id, cast.parent_lea.user_id);
     titulaires(&ent, &cast).await;
-    let an = annee();
+    let an = annee(4);
     let c = ent.ouvrir_campagne_fiche_a(etab, adm, ADM, &saisie(&an, &["coordonnees"]), t()).await.unwrap();
     let f = fiche_de(&ent, etab, par, &an).await;
     ent.repondre_section_fiche_a(etab, par, PAR, f.id, "coordonnees", &reponse("inchange", None), t()).await.unwrap();
@@ -251,6 +269,266 @@ async fn un_nouvel_enfant_rejoint_la_campagne() {
     ent.clore_campagne_fiche_a(etab, adm, ADM, c.id, t()).await.unwrap();
 }
 
+/// Titulaire neuf (compte parent) avec un premier enfant : rien n'est partagé avec les autres tests. (personne, compte)
+async fn titulaire_neuf(ent: &PgEnt, etab: Uuid) -> (Uuid, Uuid) {
+    let email = format!("fiche-{}@test.invalid", Uuid::new_v4().simple());
+    let (personne, user) =
+        crate::tests_administratif_a0::personne_avec_compte(ent, etab, "Fiche", &email).await;
+    enfant_de(ent, etab, personne, "Aine").await;
+    (personne, user)
+}
+
+async fn enfant_de(ent: &PgEnt, etab: Uuid, personne: Uuid, nom: &str) -> Uuid {
+    let eleve = crate::tests_administratif_a0::eleve_neuf(ent, etab, nom).await;
+    sqlx::query(
+        "INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, personne_id, lien, autorite_parentale)
+         VALUES ($1, $2, $3, $4, 'mere', true)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(eleve)
+    .bind(personne)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    eleve
+}
+
+async fn rejoindre(ent: &PgEnt, etab: Uuid, eleve: Uuid, annee: &str) -> usize {
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab)
+        .await
+        .unwrap();
+    let n = crate::fiche_rentree::rejoindre_campagne_ouverte_tx(&mut tx, etab, eleve, annee, t())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    n
+}
+
+fn section<'a>(f: &'a FicheRentreeDto, code: &str) -> &'a SectionFicheDto {
+    f.sections
+        .iter()
+        .find(|s| s.section == code)
+        .expect("section demandée")
+}
+
+#[tokio::test]
+async fn un_nouvel_enfant_garde_les_corrections() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, adm) = (cast.etablissement_id, cast.administratif.user_id);
+    let (personne, user) = titulaire_neuf(&ent, etab).await;
+    let an = annee(6);
+    let c = ent
+        .ouvrir_campagne_fiche_a(
+            etab,
+            adm,
+            ADM,
+            &saisie(&an, &["coordonnees", "urgence"]),
+            t(),
+        )
+        .await
+        .unwrap();
+    let f = fiche_de(&ent, etab, user, &an).await;
+    ent.repondre_section_fiche_a(
+        etab,
+        user,
+        PAR,
+        f.id,
+        "coordonnees",
+        &reponse("modifie", Some("Nouveau numéro")),
+        t(),
+    )
+    .await
+    .unwrap();
+    ent.repondre_section_fiche_a(
+        etab,
+        user,
+        PAR,
+        f.id,
+        "urgence",
+        &reponse("inchange", None),
+        t(),
+    )
+    .await
+    .unwrap();
+    ent.envoyer_fiche_rentree_a(etab, user, PAR, f.id, t())
+        .await
+        .unwrap();
+    // Fiche envoyée, pas encore lue : la correction survit, seul « rien n'a changé » est à reconfirmer.
+    let cadet = enfant_de(&ent, etab, personne, "Cadet").await;
+    assert_eq!(rejoindre(&ent, etab, cadet, &an).await, 1);
+    let apres = fiche_de(&ent, etab, user, &an).await;
+    assert_eq!((apres.id, apres.etat.as_str()), (f.id, "a_faire"));
+    assert_eq!(section(&apres, "coordonnees").etat, "modifie");
+    assert_eq!(
+        section(&apres, "coordonnees").remarque.as_deref(),
+        Some("Nouveau numéro")
+    );
+    assert_eq!(section(&apres, "urgence").etat, "a_faire");
+    // Fiche traitée : la correction est déjà saisie, tout est à reconfirmer.
+    ent.repondre_section_fiche_a(
+        etab,
+        user,
+        PAR,
+        f.id,
+        "urgence",
+        &reponse("inchange", None),
+        t(),
+    )
+    .await
+    .unwrap();
+    ent.envoyer_fiche_rentree_a(etab, user, PAR, f.id, t())
+        .await
+        .unwrap();
+    ent.traiter_fiche_rentree_a(etab, adm, ADM, f.id, t())
+        .await
+        .unwrap();
+    let benjamin = enfant_de(&ent, etab, personne, "Benjamin").await;
+    assert_eq!(rejoindre(&ent, etab, benjamin, &an).await, 1);
+    let apres = fiche_de(&ent, etab, user, &an).await;
+    assert_eq!(apres.etat, "a_faire");
+    assert!(apres
+        .sections
+        .iter()
+        .all(|s| s.etat == "a_faire" && s.remarque.is_none()));
+    ent.clore_campagne_fiche_a(etab, adm, ADM, c.id, t())
+        .await
+        .unwrap();
+}
+
+/// Personnes à qui la tâche ouverte de la fiche est adressée.
+async fn destinataires(ent: &PgEnt, etab: Uuid, fiche: Uuid) -> Vec<Uuid> {
+    sqlx::query_scalar(
+        "SELECT d.personne_id FROM ent_afaire a
+           JOIN ent_afaire_destinataire d ON d.etablissement_id = a.etablissement_id AND d.afaire_id = a.id
+          WHERE a.etablissement_id = $1 AND a.nature_code = $2 AND a.objet_id = $3 AND a.etat = 'ouverte'
+            AND d.retire_le IS NULL AND d.personne_id IS NOT NULL",
+    )
+    .bind(etab)
+    .bind(crate::fiche_rentree::NATURE_FICHE_RENTREE)
+    .bind(fiche)
+    .fetch_all(ent.pool_verif())
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn un_nouvel_enfant_leve_la_dispense() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, adm) = (cast.etablissement_id, cast.administratif.user_id);
+    let (personne, user) = titulaire_neuf(&ent, etab).await;
+    let an = annee(7);
+    let c = ent
+        .ouvrir_campagne_fiche_a(etab, adm, ADM, &saisie(&an, &["coordonnees"]), t())
+        .await
+        .unwrap();
+    let f = fiche_de(&ent, etab, user, &an).await;
+    ent.dispenser_fiche_rentree_a(etab, adm, ADM, f.id, t())
+        .await
+        .unwrap();
+    assert!(
+        destinataires(&ent, etab, f.id).await.is_empty(),
+        "la dispense ferme la tâche"
+    );
+    let cadet = enfant_de(&ent, etab, personne, "Cadet").await;
+    assert_eq!(rejoindre(&ent, etab, cadet, &an).await, 1);
+    let apres = fiche_de(&ent, etab, user, &an).await;
+    assert_eq!((apres.id, apres.etat.as_str()), (f.id, "a_faire"));
+    assert_eq!(
+        destinataires(&ent, etab, f.id).await,
+        vec![personne],
+        "la tâche est rouverte"
+    );
+    ent.clore_campagne_fiche_a(etab, adm, ADM, c.id, t())
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn la_fiche_suit_la_fusion_de_personnes() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, adm) = (cast.etablissement_id, cast.administratif.user_id);
+    let (dir, role_dir) = (cast.direction.user_id, "direction");
+    let (personne, user) = titulaire_neuf(&ent, etab).await;
+    let an = annee(8);
+    let c = ent
+        .ouvrir_campagne_fiche_a(etab, adm, ADM, &saisie(&an, &["coordonnees"]), t())
+        .await
+        .unwrap();
+    let f = fiche_de(&ent, etab, user, &an).await;
+    // Doublon sans compte ni enfant : c'est lui que l'on garde, le compte et les liens le suivent.
+    let gardee = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom, prenom, source) VALUES ($1, $2, 'Gardee', 'Fiche', 'saisie')")
+        .bind(gardee)
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let fusion = ent
+        .fusionner_personnes_for_actor(etab, dir, role_dir, personne, gardee, "Doublon")
+        .await
+        .unwrap();
+    // La famille retrouve sa fiche et peut répondre ; la tâche et la file du secrétariat visent la personne gardée.
+    assert_eq!(fiche_de(&ent, etab, user, &an).await.id, f.id);
+    assert_eq!(destinataires(&ent, etab, f.id).await, vec![gardee]);
+    ent.repondre_section_fiche_a(
+        etab,
+        user,
+        PAR,
+        f.id,
+        "coordonnees",
+        &reponse("inchange", None),
+        t(),
+    )
+    .await
+    .unwrap();
+    let file = ent
+        .file_fiches_rentree_a(etab, adm, ADM, c.id, None)
+        .await
+        .unwrap();
+    let lignes: Vec<_> = file.iter().filter(|l| l.fiche_id == f.id).collect();
+    assert_eq!(lignes.len(), 1);
+    assert_eq!(
+        (lignes[0].personne_id, lignes[0].nom.as_str()),
+        (gardee, "Gardee")
+    );
+    assert_eq!(
+        ent.fiche_rentree_secretariat_a(etab, adm, ADM, f.id)
+            .await
+            .unwrap()
+            .personne_id,
+        gardee
+    );
+    // Un cadet rejoint la même fiche, pas une seconde.
+    let cadet = enfant_de(&ent, etab, gardee, "Cadet").await;
+    assert_eq!(rejoindre(&ent, etab, cadet, &an).await, 1);
+    let mut miennes = ent.mes_fiches_rentree_a(etab, user, PAR).await.unwrap();
+    // Les campagnes des autres tests du labo couvrent aussi cette famille.
+    miennes.retain(|x| x.annee_scolaire == an);
+    assert_eq!(miennes.iter().map(|x| x.id).collect::<Vec<_>>(), vec![f.id]);
+    assert_eq!(miennes[0].enfants.len(), 2);
+    assert_eq!(
+        rejoindre(&ent, etab, cadet, &an).await,
+        0,
+        "rejeu sans effet"
+    );
+    // Défusion : la fiche et sa tâche reviennent à la personne d'origine.
+    ent.defusionner_personnes_for_actor(etab, dir, role_dir, fusion.id)
+        .await
+        .unwrap();
+    assert_eq!(fiche_de(&ent, etab, user, &an).await.id, f.id);
+    assert_eq!(destinataires(&ent, etab, f.id).await, vec![personne]);
+    ent.clore_campagne_fiche_a(etab, adm, ADM, c.id, t())
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 async fn tache_de_l_a_faire_ouverte_puis_fermee() {
     let Some((ent, cast)) = labo().await else {
@@ -258,7 +536,7 @@ async fn tache_de_l_a_faire_ouverte_puis_fermee() {
     };
     let (etab, adm, par) = (cast.etablissement_id, cast.administratif.user_id, cast.parent_lea.user_id);
     titulaires(&ent, &cast).await;
-    let an = annee();
+    let an = annee(5);
     let c = ent.ouvrir_campagne_fiche_a(etab, adm, ADM, &saisie(&an, &["coordonnees"]), t()).await.unwrap();
     let f = fiche_de(&ent, etab, par, &an).await;
     let ouvertes = |nature: &'static str, objet: Uuid| {

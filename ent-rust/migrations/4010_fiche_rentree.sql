@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS public.ent_fiche_rentree_campagne (
     id UUID PRIMARY KEY,
     etablissement_id UUID NOT NULL
         CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
-    annee_scolaire TEXT NOT NULL CHECK (length(btrim(annee_scolaire)) BETWEEN 4 AND 20),
+    -- Même forme que `ent_inscription_campagne.annee_cible` (INS-38 les compare) : AAAA-AAAA.
+    annee_scolaire TEXT NOT NULL CHECK (annee_scolaire ~ '^[0-9]{4}-[0-9]{4}$'),
     statut TEXT NOT NULL DEFAULT 'ouverte',
     message TEXT CHECK (message IS NULL OR length(message) <= 1000),
     cloture_prevue_le DATE,
@@ -62,6 +63,10 @@ CREATE TABLE IF NOT EXISTS public.ent_fiche_rentree (
 );
 CREATE INDEX IF NOT EXISTS ent_fiche_rentree_personne_idx
     ON public.ent_fiche_rentree (etablissement_id, personne_id, etat);
+-- La fiche suit `fusionnee_dans` à la lecture (la personne d'origine n'est jamais réécrite) : retrouver les personnes
+-- fusionnées dans une autre ne doit pas parcourir tout l'établissement à l'ouverture d'une campagne.
+CREATE INDEX IF NOT EXISTS ent_personne_fusionnee_dans_idx
+    ON public.ent_personne (etablissement_id, fusionnee_dans) WHERE fusionnee_dans IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS public.ent_fiche_rentree_enfant (
     etablissement_id UUID NOT NULL

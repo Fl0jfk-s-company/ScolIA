@@ -18,6 +18,8 @@
 use crate::afaire::MotifClotureAfaire;
 use crate::afaire_service::resynchroniser_objet;
 use crate::finances::publier;
+use crate::inscriptions::annee_cible_valide;
+use crate::internat_cas::chaine_fusion_sql;
 use crate::internat_nuit::{conflit, db, refus};
 use crate::outbox::Causalite;
 use crate::service::{EntDbError, PgEnt};
@@ -40,6 +42,78 @@ fn introuvable() -> EntDbError {
 
 fn est_unique(e: &sqlx::Error) -> bool {
     matches!(e, sqlx::Error::Database(d) if d.code().as_deref() == Some("23505"))
+}
+
+/// Titulaire actuel (`p.id`, `p.nom`, `p.prenom`) de la fiche `f` : `f.personne_id` ne change jamais, mais la personne a
+/// pu être fusionnée dans une autre depuis (`fusionnee_dans`, suivie jusqu'au bout ; `UNION` : un cycle ne boucle pas).
+/// À la lecture seulement : une défusion rend la fiche à la personne d'origine sans rien réécrire.
+pub(crate) const TITULAIRE_ACTUEL: &str = "JOIN LATERAL (
+    WITH RECURSIVE suite AS (
+        SELECT q.id, q.nom, q.prenom, q.fusionnee_dans FROM ent_personne q
+         WHERE q.etablissement_id = f.etablissement_id AND q.id = f.personne_id
+        UNION
+        SELECT q.id, q.nom, q.prenom, q.fusionnee_dans FROM ent_personne q
+          JOIN suite s ON q.id = s.fusionnee_dans
+         WHERE q.etablissement_id = f.etablissement_id)
+    SELECT id, nom, prenom FROM suite WHERE fusionnee_dans IS NULL) p ON true";
+
+/// Fiche (et son état) de cette personne dans la campagne, fusions comprises, verrouillée. Si une fusion lui en a donné
+/// plusieurs : celle qui couvre déjà l'élève, sinon la sienne.
+async fn fiche_du_titulaire_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    campagne: Uuid,
+    personne: Uuid,
+    eleve: Uuid,
+) -> Result<Option<(Uuid, String)>, EntDbError> {
+    sqlx::query_as(&format!(
+        "SELECT f.id, f.etat FROM ent_fiche_rentree f
+          WHERE f.etablissement_id = $1 AND f.campagne_id = $2 AND f.personne_id IN {}
+          ORDER BY EXISTS (SELECT 1 FROM ent_fiche_rentree_enfant x
+                            WHERE x.etablissement_id = f.etablissement_id AND x.fiche_id = f.id AND x.eleve_id = $4) DESC,
+                   (f.personne_id = $3) DESC, f.id
+          LIMIT 1 FOR UPDATE OF f",
+        chaine_fusion_sql("$3")
+    ))
+    .bind(etab)
+    .bind(campagne)
+    .bind(personne)
+    .bind(eleve)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)
+}
+
+/// Après une fusion ou une défusion de `personne` : les tâches de ses fiches ouvertes suivent le titulaire actuel.
+pub(crate) async fn realigner_apres_fusion_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    personne: Uuid,
+    par: Uuid,
+    maintenant: DateTime<Utc>,
+) -> Result<(), EntDbError> {
+    let fiches: Vec<Uuid> = sqlx::query_scalar(&format!(
+        "SELECT f.id FROM ent_fiche_rentree f
+           JOIN ent_fiche_rentree_campagne c ON c.etablissement_id = f.etablissement_id AND c.id = f.campagne_id
+          WHERE f.etablissement_id = $1 AND f.personne_id IN {}
+            AND c.statut = 'ouverte' AND f.etat IN ('a_faire', 'en_cours')
+          ORDER BY f.id",
+        chaine_fusion_sql("$2")
+    ))
+    .bind(etab)
+    .bind(personne)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    synchroniser_taches_tx(
+        conn,
+        etab,
+        &fiches,
+        Some(par),
+        MotifClotureAfaire::SansObjet,
+        maintenant,
+    )
+    .await
 }
 
 /// Ajoute l'élève à la campagne : une fiche par titulaire joignable, l'enfant ajouté, les sections créées.
@@ -67,34 +141,31 @@ pub(crate) async fn inscrire_eleve_tx(
     .map_err(db)?;
     let mut touchees = Vec::new();
     for personne in titulaires {
-        let nouvelle = Uuid::new_v4();
-        let creee: Option<Uuid> = sqlx::query_scalar(
-            "INSERT INTO ent_fiche_rentree (id, etablissement_id, campagne_id, personne_id)
-             VALUES ($1, $2, $3, $4) ON CONFLICT (campagne_id, personne_id) DO NOTHING RETURNING id",
-        )
-        .bind(nouvelle)
-        .bind(etab)
-        .bind(campagne)
-        .bind(personne)
-        .fetch_optional(&mut *conn)
-        .await
-        .map_err(db)?;
-        let (fiche, neuve) = match creee {
-            Some(id) => (id, true),
-            None => {
-                let id: Uuid = sqlx::query_scalar(
-                    "SELECT id FROM ent_fiche_rentree
-                      WHERE etablissement_id = $1 AND campagne_id = $2 AND personne_id = $3 FOR UPDATE",
-                )
-                .bind(etab)
-                .bind(campagne)
-                .bind(personne)
-                .fetch_one(&mut *conn)
-                .await
-                .map_err(db)?;
-                (id, false)
-            }
-        };
+        // La fiche déjà ouverte de cette personne, ou d'une fiche personne fusionnée en elle (jamais une seconde).
+        let mut existante = fiche_du_titulaire_tx(conn, etab, campagne, personne, eleve).await?;
+        let mut neuve = false;
+        if existante.is_none() {
+            let creee: Option<Uuid> = sqlx::query_scalar(
+                "INSERT INTO ent_fiche_rentree (id, etablissement_id, campagne_id, personne_id)
+                 VALUES ($1, $2, $3, $4) ON CONFLICT (campagne_id, personne_id) DO NOTHING RETURNING id",
+            )
+            .bind(Uuid::new_v4())
+            .bind(etab)
+            .bind(campagne)
+            .bind(personne)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?;
+            existante = match creee {
+                Some(id) => {
+                    neuve = true;
+                    Some((id, "a_faire".to_string()))
+                }
+                // Créée entre-temps par une autre transaction.
+                None => fiche_du_titulaire_tx(conn, etab, campagne, personne, eleve).await?,
+            };
+        }
+        let (fiche, etat) = existante.ok_or_else(introuvable)?;
         sqlx::query(
             "INSERT INTO ent_fiche_rentree_section (etablissement_id, fiche_id, section)
              SELECT $1, $2, s.section FROM ent_fiche_rentree_campagne_section s
@@ -120,19 +191,22 @@ pub(crate) async fn inscrire_eleve_tx(
         .rows_affected()
             > 0;
         if !neuve && ajoute {
-            // Un enfant de plus : la famille reconfirme (les sections repartent à faire).
+            // Un enfant de plus : la famille reconfirme ce qu'elle avait dit inchangé. Une correction que le secrétariat
+            // n'a pas encore prise en compte est gardée ; sur une fiche traitée, elle est déjà saisie : tout repart.
             sqlx::query(
                 "UPDATE ent_fiche_rentree_section SET etat = 'a_faire', remarque = NULL, repondue_le = NULL
-                  WHERE etablissement_id = $1 AND fiche_id = $2",
+                  WHERE etablissement_id = $1 AND fiche_id = $2 AND (etat = 'inchange' OR $3)",
             )
             .bind(etab)
             .bind(fiche)
+            .bind(etat == "traitee")
             .execute(&mut *conn)
             .await
             .map_err(db)?;
+            // Une dispense valait pour les enfants d'avant : la fiche redevient à faire pour le nouveau.
             sqlx::query(
                 "UPDATE ent_fiche_rentree SET etat = 'a_faire', envoyee_le = NULL, traitee_le = NULL, traitee_par = NULL
-                  WHERE etablissement_id = $1 AND id = $2 AND etat IN ('envoyee', 'traitee')",
+                  WHERE etablissement_id = $1 AND id = $2 AND etat IN ('envoyee', 'traitee', 'dispensee')",
             )
             .bind(etab)
             .bind(fiche)
@@ -314,11 +388,12 @@ async fn fiche_ouverte_de(
     personne: Uuid,
     fiche: Uuid,
 ) -> Result<String, EntDbError> {
-    let r: Option<(String, String)> = sqlx::query_as(
+    let r: Option<(String, String)> = sqlx::query_as(&format!(
         "SELECT f.etat, c.statut FROM ent_fiche_rentree f
            JOIN ent_fiche_rentree_campagne c ON c.etablissement_id = f.etablissement_id AND c.id = f.campagne_id
-          WHERE f.etablissement_id = $1 AND f.id = $2 AND f.personne_id = $3 FOR UPDATE OF f",
-    )
+          WHERE f.etablissement_id = $1 AND f.id = $2 AND f.personne_id IN {} FOR UPDATE OF f",
+        chaine_fusion_sql("$3")
+    ))
     .bind(etab)
     .bind(fiche)
     .bind(personne)
@@ -344,8 +419,11 @@ impl PgEnt {
     ) -> Result<CampagneFicheDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FicheRentreeGerer).await?;
         let annee = b.annee_scolaire.trim();
-        if annee.len() < 4 || annee.len() > 20 {
-            return Err(refus("année scolaire invalide"));
+        // Même forme que l'année cible des inscriptions (INS-38 les compare) ; 9 caractères : ni signe ni zéro en tête.
+        if annee.len() != 9 || !annee_cible_valide(annee) {
+            return Err(refus(
+                "année scolaire invalide (attendu : AAAA-AAAA, par exemple 2026-2027)",
+            ));
         }
         if b.sections.is_empty() {
             return Err(refus("au moins une section est demandée aux familles"));
@@ -535,17 +613,17 @@ impl PgEnt {
             }
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let rows = sqlx::query(
-            "SELECT f.id, f.personne_id, p.nom, p.prenom, f.etat, f.envoyee_le,
+        let rows = sqlx::query(&format!(
+            "SELECT f.id, p.id, p.nom, p.prenom, f.etat, f.envoyee_le,
                     (SELECT count(*) FROM ent_fiche_rentree_enfant x
                       WHERE x.etablissement_id = f.etablissement_id AND x.fiche_id = f.id),
                     (SELECT count(*) FROM ent_fiche_rentree_section s
                       WHERE s.etablissement_id = f.etablissement_id AND s.fiche_id = f.id AND s.etat = 'modifie')
                FROM ent_fiche_rentree f
-               JOIN ent_personne p ON p.etablissement_id = f.etablissement_id AND p.id = f.personne_id
+               {TITULAIRE_ACTUEL}
               WHERE f.etablissement_id = $1 AND f.campagne_id = $2 AND ($3::text IS NULL OR f.etat = $3)
-              ORDER BY p.nom, p.prenom, f.id LIMIT 2000",
-        )
+              ORDER BY p.nom, p.prenom, f.id LIMIT 2000"
+        ))
         .bind(etab)
         .bind(campagne)
         .bind(etat)
@@ -578,11 +656,11 @@ impl PgEnt {
     ) -> Result<FicheSecretariatDto, EntDbError> {
         self.exiger_traitement_fiche(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (personne, nom, prenom): (Uuid, String, Option<String>) = sqlx::query_as(
+        let (personne, nom, prenom): (Uuid, String, Option<String>) = sqlx::query_as(&format!(
             "SELECT p.id, p.nom, p.prenom FROM ent_fiche_rentree f
-               JOIN ent_personne p ON p.etablissement_id = f.etablissement_id AND p.id = f.personne_id
-              WHERE f.etablissement_id = $1 AND f.id = $2",
-        )
+               {TITULAIRE_ACTUEL}
+              WHERE f.etablissement_id = $1 AND f.id = $2"
+        ))
         .bind(etab)
         .bind(fiche)
         .fetch_optional(&mut *tx)
@@ -701,12 +779,13 @@ impl PgEnt {
     ) -> Result<Vec<FicheRentreeDto>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let personne = personne_parent(&mut tx, etab, user, role).await?;
-        let ids: Vec<Uuid> = sqlx::query_scalar(
+        let ids: Vec<Uuid> = sqlx::query_scalar(&format!(
             "SELECT f.id FROM ent_fiche_rentree f
                JOIN ent_fiche_rentree_campagne c ON c.etablissement_id = f.etablissement_id AND c.id = f.campagne_id
-              WHERE f.etablissement_id = $1 AND f.personne_id = $2
+              WHERE f.etablissement_id = $1 AND f.personne_id IN {}
               ORDER BY c.ouverte_le DESC, f.id LIMIT 20",
-        )
+            chaine_fusion_sql("$2")
+        ))
         .bind(etab)
         .bind(personne)
         .fetch_all(&mut *tx)
