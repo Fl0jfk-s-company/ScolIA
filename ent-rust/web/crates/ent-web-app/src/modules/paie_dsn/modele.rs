@@ -10,6 +10,7 @@ pub fn libelle_etat(code: &str) -> &'static str {
         "deposee" => "Déposée",
         "acceptee" => "Acceptée",
         "rejetee" => "Rejetée",
+        "abandonnee" => "Abandonnée",
         _ => "État inconnu",
     }
 }

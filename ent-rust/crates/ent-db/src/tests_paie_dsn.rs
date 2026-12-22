@@ -29,6 +29,8 @@ fn corps(annee: i32, mois: i32, anomalies: Vec<AnomalieDsnBody>) -> EnregistrerD
         annee,
         mois,
         nature: "mensuelle".into(),
+        employeur_id: None,
+        salarie_id: None,
         type_declaration: "normale".into(),
         norme: "P26V01".into(),
         rang: 0,
@@ -52,6 +54,11 @@ fn anomalie(code: &str, gravite: &str) -> AnomalieDsnBody {
 fn mois_neuf() -> (i32, i32) {
     let n = (Uuid::new_v4().as_u128() % (12 * 70)) as i32;
     (2030 + n / 12, 1 + n % 12)
+}
+
+/// Mois déjà écoulé : un dépôt ne se date jamais avant le mois déclaré (une année par test, pour ne pas se gêner).
+fn mois_passe(annee: i32) -> (i32, i32) {
+    (annee, 1 + (Uuid::new_v4().as_u128() % 12) as i32)
 }
 
 async fn preparer(ent: &PgEnt, c: &Cadre) {
@@ -174,8 +181,13 @@ async fn bloquante_et_motivation() {
         .execute(ent.pool_verif())
         .await;
     assert!(r.is_err());
+    // refaire la DSN corrigée : la fautive, jamais déposée, est abandonnée
+    let refaite = ent.dsn_enregistrer_a(c.etab, c.gest, SEC, &corps(a, m, vec![]), t(8, 10)).await.unwrap();
+    assert_eq!(refaite.etat, "controlee");
+    let l = ent.dsn_lister_a(c.etab, c.gest, SEC).await.unwrap();
+    assert!(l.iter().any(|d| d.id == g.id && d.etat == "abandonnee"));
     // une non bloquante : contrôlée, mais le dépôt exige sa motivation
-    let (a2, m2) = mois_neuf();
+    let (a2, m2) = mois_passe(2024);
     let n = ent
         .dsn_enregistrer_a(
             c.etab,
@@ -307,7 +319,7 @@ async fn retours_et_taux() {
     preparer(&ent, &c).await;
     let agent = agent_de(&ent, c.etab, cast.prof.user_id).await;
     let s = salarie(&ent, &c, agent).await;
-    let (a, m) = mois_neuf();
+    let (a, m) = mois_passe(2025);
     let body = corps(a, m, vec![]);
     let d = ent
         .dsn_enregistrer_a(c.etab, c.gest, SEC, &body, t(8, 9))

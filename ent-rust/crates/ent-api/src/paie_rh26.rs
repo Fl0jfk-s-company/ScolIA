@@ -72,7 +72,7 @@ async fn h_rh_habilitations_a(
     s: EntSession,
     Query(q): Query<QRhHabilitationsA>,
 ) -> Res<Json<Vec<HabilitationDto>>> {
-    let aujourdhui = Utc::now().date_naive();
+    let aujourdhui = domain_eleve::horloge::jour_paris();
     st.ent
         .rh_habilitations_a(
             s.etablissement_id,
@@ -122,7 +122,7 @@ async fn h_rh_epi_agent_a(
     s: EntSession,
     Query(q): Query<QRhEpiAgentA>,
 ) -> Res<Json<Vec<EpiDto>>> {
-    let aujourdhui = Utc::now().date_naive();
+    let aujourdhui = domain_eleve::horloge::jour_paris();
     st.ent
         .rh_epi_agent_a(
             s.etablissement_id,
@@ -172,7 +172,7 @@ async fn h_rh_transmettre_accident_a(
     Query(q): Query<QRhTransmettreAccidentA>,
 ) -> Res<StatusCode> {
     let maintenant = Utc::now();
-    let aujourdhui = Utc::now().date_naive();
+    let aujourdhui = domain_eleve::horloge::jour_paris();
     st.ent
         .rh_transmettre_accident_a(
             s.etablissement_id,

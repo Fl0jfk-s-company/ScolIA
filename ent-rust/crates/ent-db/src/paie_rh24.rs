@@ -148,7 +148,7 @@ async fn lignes_de(conn: &mut PgConnection, etab: Uuid, etat: Uuid) -> Result<Ve
 async fn dto_etat(conn: &mut PgConnection, etab: Uuid, l: LigneEtat, maintenant: DateTime<Utc>) -> Result<EtatPayeurDto, EntDbError> {
     let lignes = lignes_de(conn, etab, l.id).await?;
     let en_retard = matches!(l.etat.as_str(), "prepare" | "controle" | "arrete")
-        && maintenant.date_naive() > date_limite(l.mois, l.jour_limite);
+        && domain_eleve::horloge::date_paris(maintenant) > date_limite(l.mois, l.jour_limite);
     Ok(EtatPayeurDto {
         id: l.id,
         payeur_id: l.payeur_id,
@@ -307,22 +307,24 @@ impl PgEnt {
         })?;
         // Absences validées des engagements suivis par ce payeur, ramenées à une catégorie non médicale.
         sqlx::query(
-            "INSERT INTO ent_rh_etat_payeur_ligne (id, etablissement_id, etat_id, engagement_id, nature_code, du, au, origine, source_id, cree_le) \
+            "WITH f AS (SELECT COALESCE((SELECT fuseau FROM ent_etablissement_parametre WHERE etablissement_id = $1), 'Europe/Paris') AS z) \
+             INSERT INTO ent_rh_etat_payeur_ligne (id, etablissement_id, etat_id, engagement_id, nature_code, du, au, origine, source_id, cree_le) \
              SELECT gen_random_uuid(), a.etablissement_id, $3, a.engagement_id, \
                     CASE n.famille WHEN 'conges' THEN 'conge_paye' WHEN 'greve' THEN 'greve' \
                          WHEN 'autorisation' THEN 'autorisation_absence' WHEN 'representation' THEN 'autorisation_absence' \
                          ELSE 'absence' END, \
-                    GREATEST((a.debut AT TIME ZONE 'UTC')::date, $4::date), \
-                    LEAST(((a.fin - interval '1 second') AT TIME ZONE 'UTC')::date, ($4::date + interval '1 month' - interval '1 day')::date), \
+                    GREATEST((a.debut AT TIME ZONE f.z)::date, $4::date), \
+                    LEAST(((a.fin - interval '1 microsecond') AT TIME ZONE f.z)::date, ($4::date + interval '1 month' - interval '1 day')::date), \
                     'absence_socle15', a.id, $5 \
                FROM ent_absp_absence a \
+               CROSS JOIN f \
                LEFT JOIN ent_absp_nature n ON n.id = a.nature_id \
-               JOIN ent_rh_regime_engagement r ON r.etablissement_id = a.etablissement_id AND r.engagement_id = a.engagement_id \
-                    AND r.etat = 'confirme' AND r.traitement = 'suivi_etat' AND r.payeur_type = $6 \
-                    AND daterange(r.du, r.au, '[]') && daterange($4::date, ($4::date + interval '1 month')::date, '[)') \
               WHERE a.etablissement_id = $1 AND a.cause = 'rh' \
                 AND a.etat IN ('validee', 'prise_en_compte', 'decision_employeur', 'traitee', 'close', 'passee') \
-                AND a.debut < ($4::date + interval '1 month') AND a.fin > $4::date",
+                AND (a.debut AT TIME ZONE f.z) < ($4::date + interval '1 month') AND (a.fin AT TIME ZONE f.z) > $4::date \
+                AND EXISTS (SELECT 1 FROM ent_rh_regime_engagement r WHERE r.etablissement_id = a.etablissement_id AND r.engagement_id = a.engagement_id \
+                    AND r.etat = 'confirme' AND r.traitement = 'suivi_etat' AND r.payeur_type = $6 \
+                    AND daterange(r.du, r.au, '[]') && daterange($4::date, ($4::date + interval '1 month')::date, '[)'))",
         )
         .bind(etab)
         .bind(actor)
@@ -706,7 +708,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        let jour = maintenant.date_naive();
+        let jour = domain_eleve::horloge::date_paris(maintenant);
         Ok(ls.into_iter().filter(|l| jour > date_limite(l.mois, l.jour_limite)).map(|l| l.id).collect())
     }
 
@@ -722,7 +724,7 @@ impl PgEnt {
         self.fin_exiger(etab, actor, role, Action::RhEtatsExporter).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = charger_etat(&mut tx, etab, etat, false).await?;
-        if !matches!(e.etat.as_str(), "prepare" | "controle" | "arrete") || maintenant.date_naive() <= date_limite(e.mois, e.jour_limite) {
+        if !matches!(e.etat.as_str(), "prepare" | "controle" | "arrete") || domain_eleve::horloge::date_paris(maintenant) <= date_limite(e.mois, e.jour_limite) {
             tx.commit().await.map_err(db)?;
             return Ok(Vec::new());
         }

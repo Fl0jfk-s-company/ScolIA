@@ -128,7 +128,7 @@ async fn h_rh_regimes_a_revoir_a(
     s: EntSession,
     Query(q): Query<QRhRegimesARevoirA>,
 ) -> Res<Json<Vec<EngagementARevoirDto>>> {
-    let aujourdhui = Utc::now().date_naive();
+    let aujourdhui = domain_eleve::horloge::jour_paris();
     st.ent
         .rh_regimes_a_revoir_a(
             s.etablissement_id,
@@ -152,7 +152,7 @@ async fn h_rh_effectifs_par_regime_a(
     s: EntSession,
     Query(q): Query<QRhEffectifsParRegimeA>,
 ) -> Res<Json<Vec<EffectifRegimeDto>>> {
-    let aujourdhui = Utc::now().date_naive();
+    let aujourdhui = domain_eleve::horloge::jour_paris();
     st.ent
         .rh_effectifs_par_regime_a(
             s.etablissement_id,
@@ -176,7 +176,7 @@ async fn h_rh_mes_engagements_a(
     s: EntSession,
     Query(q): Query<QRhMesEngagementsA>,
 ) -> Res<Json<Vec<MonEngagementDto>>> {
-    let aujourdhui = Utc::now().date_naive();
+    let aujourdhui = domain_eleve::horloge::jour_paris();
     st.ent
         .rh_mes_engagements_a(
             s.etablissement_id,

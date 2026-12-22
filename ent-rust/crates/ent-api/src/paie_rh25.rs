@@ -91,7 +91,7 @@ async fn h_rh_caps_proches_a(
     s: EntSession,
     Query(q): Query<QRhCapsProchesA>,
 ) -> Res<Json<Vec<SuiviPublicDto>>> {
-    let aujourdhui = Utc::now().date_naive();
+    let aujourdhui = domain_eleve::horloge::jour_paris();
     st.ent
         .rh_caps_proches_a(
             s.etablissement_id,

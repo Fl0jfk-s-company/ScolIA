@@ -104,7 +104,9 @@ pub fn adapter_bulletin(
                 contrat: contrat.to_string(),
             });
         }
-        if !trouve {
+        // Une part non nulle sans correspondance serait omise en silence : la rubrique est signalée comme manquante.
+        let part_couverte = |part: Part, montant: i64| montant == 0 || correspondances.iter().any(|c| c.rubrique == l.rubrique && c.part == part);
+        if !trouve || !part_couverte(Part::Salariale, l.montant_sal_centimes) || !part_couverte(Part::Patronale, l.montant_pat_centimes) {
             manquantes.push(l.rubrique.clone());
         }
     }

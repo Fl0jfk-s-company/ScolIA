@@ -232,18 +232,20 @@ impl PgEnt {
         }
         // Retour d'absence longue : seule la durée compte, jamais la nature.
         let r: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
-            "SELECT DISTINCT s.id, (a.fin AT TIME ZONE 'UTC')::date \
+            "WITH f AS (SELECT COALESCE((SELECT fuseau FROM ent_etablissement_parametre WHERE etablissement_id = $1), 'Europe/Paris') AS z) \
+             SELECT DISTINCT s.id, (a.fin AT TIME ZONE f.z)::date \
                FROM ent_absp_absence a \
+               CROSS JOIN f \
                JOIN ent_agent_engagement g ON g.etablissement_id = a.etablissement_id AND g.id = a.engagement_id \
                JOIN ent_rh_salarie s ON s.etablissement_id = g.etablissement_id AND s.agent_id = g.agent_id \
               WHERE a.etablissement_id = $1 AND a.cause = 'rh' \
                 AND a.etat IN ('validee', 'prise_en_compte', 'decision_employeur', 'traitee', 'close', 'passee') \
                 AND a.fin - a.debut >= make_interval(days => $3) \
-                AND (a.fin AT TIME ZONE 'UTC')::date <= $2::date \
-                AND (a.fin AT TIME ZONE 'UTC')::date >= ($2::date - 120) \
+                AND (a.fin AT TIME ZONE f.z)::date <= $2::date \
+                AND (a.fin AT TIME ZONE f.z)::date >= ($2::date - 120) \
                 AND NOT EXISTS (SELECT 1 FROM ent_rh_entretien e WHERE e.etablissement_id = s.etablissement_id AND e.salarie_id = s.id \
                                   AND e.type_entretien = 'retour_absence' AND e.etat <> 'annule' \
-                                  AND e.reprise_le = (a.fin AT TIME ZONE 'UTC')::date) \
+                                  AND e.reprise_le = (a.fin AT TIME ZONE f.z)::date) \
               ORDER BY 1, 2",
         )
         .bind(etab)
@@ -510,7 +512,8 @@ impl PgEnt {
         if !gere && !mine {
             return Err(EntDbError::Forbidden);
         }
-        let dto = composer(&mut tx, etab, cur, !gere).await?;
+        // Sur son propre entretien, même la direction a le regard du salarié (partie employeur non signée masquée).
+        let dto = composer(&mut tx, etab, cur, !gere || mine).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
@@ -525,7 +528,8 @@ impl PgEnt {
     ) -> Result<Vec<EntretienDto>, EntDbError> {
         let gere = self.rh_gere_entretiens(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        if !gere && !mes_salaries(&mut tx, etab, actor).await?.contains(&salarie) {
+        let mine = mes_salaries(&mut tx, etab, actor).await?.contains(&salarie);
+        if !gere && !mine {
             return Err(EntDbError::Forbidden);
         }
         let ls: Vec<LigneEntretien> = sqlx::query_as(&format!(
@@ -538,7 +542,7 @@ impl PgEnt {
         .map_err(db)?;
         let mut sortie = Vec::new();
         for l in ls {
-            sortie.push(composer(&mut tx, etab, l, !gere).await?);
+            sortie.push(composer(&mut tx, etab, l, !gere || mine).await?);
         }
         tx.commit().await.map_err(db)?;
         Ok(sortie)
@@ -763,8 +767,8 @@ impl PgEnt {
         if !gere && !(mine && cur.etat == "demandee") {
             return Err(EntDbError::Forbidden);
         }
-        if matches!(cur.etat.as_str(), "realisee" | "annulee") {
-            return Err(conflit("demande réalisée ou déjà annulée"));
+        if matches!(cur.etat.as_str(), "realisee" | "annulee" | "refusee") {
+            return Err(conflit("demande réalisée, refusée ou déjà annulée"));
         }
         sqlx::query("UPDATE ent_rh_formation_demande SET etat = 'annulee' WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)

@@ -201,7 +201,7 @@ impl PgEnt {
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (nature, employeur, du, au): (String, String, NaiveDate, Option<NaiveDate>) = sqlx::query_as(
-            "SELECT nature, employeur_type, du, au FROM ent_agent_engagement WHERE etablissement_id = $1 AND id = $2",
+            "SELECT nature, employeur_type, du, au FROM ent_agent_engagement WHERE etablissement_id = $1 AND id = $2 AND annule_le IS NULL",
         )
         .bind(etab)
         .bind(engagement)
@@ -456,7 +456,7 @@ impl PgEnt {
                FROM ent_agent_engagement e \
                LEFT JOIN ent_rh_regime_engagement r ON r.etablissement_id = e.etablissement_id AND r.engagement_id = e.id \
                     AND daterange(r.du, r.au, '[]') @> $2::date \
-              WHERE e.etablissement_id = $1 AND daterange(e.du, e.au, '[]') @> $2::date \
+              WHERE e.etablissement_id = $1 AND e.annule_le IS NULL AND daterange(e.du, e.au, '[]') @> $2::date \
                 AND (r.id IS NULL OR r.etat = 'propose') \
               ORDER BY e.nature, e.id",
         )
@@ -491,7 +491,7 @@ impl PgEnt {
                    JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id \
                    LEFT JOIN ent_rh_regime_engagement r ON r.etablissement_id = e.etablissement_id AND r.engagement_id = e.id \
                         AND daterange(r.du, r.au, '[]') @> $3::date \
-                  WHERE e.etablissement_id = $1 AND p.user_id = $2 \
+                  WHERE e.etablissement_id = $1 AND p.user_id = $2 AND e.annule_le IS NULL \
                     AND (e.au IS NULL OR e.au >= $3) \
                   ORDER BY e.du, e.id",
             )
@@ -540,7 +540,7 @@ impl PgEnt {
             "SELECT r.regime_juridique, r.traitement, count(DISTINCT e.agent_id)::BIGINT \
                FROM ent_rh_regime_engagement r \
                JOIN ent_agent_engagement e ON e.etablissement_id = r.etablissement_id AND e.id = r.engagement_id \
-              WHERE r.etablissement_id = $1 AND r.etat = 'confirme' AND daterange(r.du, r.au, '[]') @> $2::date \
+              WHERE r.etablissement_id = $1 AND e.annule_le IS NULL AND r.etat = 'confirme' AND daterange(r.du, r.au, '[]') @> $2::date \
               GROUP BY 1, 2 ORDER BY 1, 2",
         )
         .bind(etab)

@@ -5894,8 +5894,7 @@ mod f1_droits_fins {
         }
     }
 
-    /// Socle 49, lot RH0 : les 35 droits RH et paie (`49_PAIE.md` §22.1 ; 27 d'origine, 6 des lots RH23 à RH26, et paie.calculer et paie.valider du lot RH12b) existent, se relisent, n'admettent que
-    /// Socle 49, lot RH0 : les 29 droits RH et paie (`49_PAIE.md` §22.1) existent, se relisent, n'admettent que
+    /// Socle 49, lot RH0 : les droits RH et paie (`49_PAIE.md` §22.1, plus ceux des lots RH12b et RH23 à RH26) existent, se relisent, n'admettent que
     /// l'établissement, et aucun profil historique (administrateur compris) ne les détient par défaut : c'est
     /// un rôle paramétré (D-017), accordé par l'administrateur, qui les ouvre.
     #[test]
@@ -5905,8 +5904,7 @@ mod f1_droits_fins {
             .copied()
             .filter(|a| a.code().starts_with("rh.") || a.code().starts_with("paie."))
             .collect();
-        assert_eq!(rh.len(), 35, "{:?}", rh.iter().map(|a| a.code()).collect::<Vec<_>>());
-        assert_eq!(rh.len(), 29, "{:?}", rh.iter().map(|a| a.code()).collect::<Vec<_>>());
+        assert_eq!(rh.len(), 37, "{:?}", rh.iter().map(|a| a.code()).collect::<Vec<_>>());
         let mut vus = std::collections::HashSet::new();
         for a in &rh {
             assert!(vus.insert(a.code()), "doublon {}", a.code());

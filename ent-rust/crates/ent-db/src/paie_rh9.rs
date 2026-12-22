@@ -51,7 +51,10 @@ pub fn diffuser(effectifs: &[i64]) -> (Vec<bool>, bool) {
         }
     }
     let total: i64 = effectifs.iter().sum();
-    (masquees, protegee && total >= K_STANDARD)
+    // Le total moins les catégories publiées donne la somme des masquées : elle ne doit pas non plus être petite.
+    let cachees: i64 = effectifs.iter().zip(&masquees).filter(|&(_, &m)| m).map(|(&n, _)| n).sum();
+    let somme_cachee_sure = cachees == 0 || cachees >= K_STANDARD;
+    (masquees, protegee && somme_cachee_sure && total >= K_STANDARD)
 }
 
 /// Médiane entière d'une liste non vide triée.
@@ -65,6 +68,14 @@ fn mediane(v: &[i64]) -> i64 {
 }
 
 pub const CATEGORIES: [&str; 5] = ["cdi", "cdd", "alternance", "vacation", "autre"];
+
+/// Personnes distinctes par catégorie : deux contrats d'un même salarié ne font pas passer le seuil.
+fn effectifs_par_categorie(lignes: &[(String, Uuid, i64)]) -> Vec<i64> {
+    CATEGORIES
+        .iter()
+        .map(|c| lignes.iter().filter(|(t, _, _)| t == c).map(|(_, s, _)| s).collect::<std::collections::HashSet<_>>().len() as i64)
+        .collect()
+}
 
 impl PgEnt {
     /// Rapport d'effectifs et de seuils à une date (`rh.rapports`).
@@ -176,7 +187,7 @@ impl PgEnt {
     ) -> Result<MasseSalarialeDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::PaieLireAgrege).await?;
         let l = self.rh_remunerations_du_mois(etab, mois).await?;
-        let eff: Vec<i64> = CATEGORIES.iter().map(|c| l.iter().filter(|(t, _, _)| t == c).count() as i64).collect();
+        let eff = effectifs_par_categorie(&l);
         let (masquees, total_ok) = diffuser(&eff);
         let categories = CATEGORIES
             .iter()
@@ -203,7 +214,7 @@ impl PgEnt {
     ) -> Result<Vec<ComparaisonRemunerationDto>, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::PaieLireRemunerations).await?;
         let l = self.rh_remunerations_du_mois(etab, au).await?;
-        let eff: Vec<i64> = CATEGORIES.iter().map(|c| l.iter().filter(|(t, _, _)| t == c).count() as i64).collect();
+        let eff = effectifs_par_categorie(&l);
         let (masquees, _) = diffuser(&eff);
         let sortie = CATEGORIES
             .iter()
@@ -251,6 +262,10 @@ mod tests {
         // Deux catégories masquées : aucune soustraction ne retrouve l'une d'elles seule.
         let (m, _) = diffuser(&[20, 2, 3, 9, 0]);
         assert_eq!(m, vec![false, true, true, false, false]);
+        // Deux catégories masquées dont la somme reste petite : le total la révélerait.
+        let (m, total_ok) = diffuser(&[20, 1, 1, 0, 0]);
+        assert_eq!(m, vec![false, true, true, false, false]);
+        assert!(!total_ok);
         // Total sous le seuil : jamais affiché.
         let (_, total_ok) = diffuser(&[2, 1, 0, 0, 0]);
         assert!(!total_ok);

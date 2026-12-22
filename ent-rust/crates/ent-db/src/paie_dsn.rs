@@ -129,6 +129,9 @@ impl PgEnt {
         if s.type_declaration == "neant" && s.nature != "mensuelle" {
             return Err(refus("seule une DSN mensuelle peut être néant"));
         }
+        if (s.nature == "mensuelle") != s.salarie_id.is_none() {
+            return Err(refus("un signalement vise un salarié, une mensuelle aucun"));
+        }
         for a in &s.anomalies {
             if !code_anomalie_ok(&a.code)
                 || !["bloquante", "non_bloquante"].contains(&a.gravite.as_str())
@@ -150,16 +153,45 @@ impl PgEnt {
         };
         let id = Uuid::new_v4();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let employeur_id = match s.salarie_id {
+            Some(sal) => {
+                let e: Uuid = sqlx::query_scalar("SELECT employeur_id FROM ent_rh_salarie WHERE etablissement_id = $1 AND id = $2")
+                    .bind(etab)
+                    .bind(sal)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(db)?
+                    .ok_or_else(|| refus("salarié inconnu"))?;
+                if s.employeur_id.is_some_and(|x| x != e) {
+                    return Err(refus("le salarié relève d'un autre employeur"));
+                }
+                Some(e)
+            }
+            None => {
+                if let Some(emp) = s.employeur_id {
+                    let existe: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_rh_employeur WHERE etablissement_id = $1 AND id = $2)")
+                        .bind(etab)
+                        .bind(emp)
+                        .fetch_one(&mut *tx)
+                        .await
+                        .map_err(db)?;
+                    if !existe {
+                        return Err(refus("employeur inconnu"));
+                    }
+                }
+                s.employeur_id
+            }
+        };
         if let Some(cible) = s.annule_remplace_id {
-            let c: Option<(i32, i32, String, String, i32)> = sqlx::query_as(
-                "SELECT annee, mois, nature, environnement, rang FROM ent_dsn_declaration WHERE etablissement_id = $1 AND id = $2",
+            let c: Option<(i32, i32, String, String, i32, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
+                "SELECT annee, mois, nature, environnement, rang, employeur_id, salarie_id FROM ent_dsn_declaration WHERE etablissement_id = $1 AND id = $2",
             )
             .bind(etab)
             .bind(cible)
             .fetch_optional(&mut *tx)
             .await
             .map_err(db)?;
-            let Some((a, m, n, e, r)) = c else {
+            let Some((a, m, n, e, r, emp, sal)) = c else {
                 return Err(refus("la déclaration à remplacer n'existe pas"));
             };
             if a != s.annee
@@ -167,14 +199,34 @@ impl PgEnt {
                 || n != s.nature
                 || e != s.environnement
                 || s.rang != r + 1
+                || emp != employeur_id
+                || sal != s.salarie_id
             {
                 return Err(refus("l'annule et remplace doit viser le même mois, la même nature et le rang précédent"));
             }
         }
+        // Une DSN fautive jamais déposée laisse la place à sa nouvelle génération (elle reste en base, « abandonnee »).
+        sqlx::query(
+            "UPDATE ent_dsn_declaration SET etat = 'abandonnee' WHERE etablissement_id = $1 AND annee = $2 AND mois = $3 AND nature = $4 \
+             AND rang = $5 AND environnement = $6 AND employeur_id IS NOT DISTINCT FROM $7 AND salarie_id IS NOT DISTINCT FROM $8 \
+             AND etat = 'generee'",
+        )
+        .bind(etab)
+        .bind(s.annee)
+        .bind(s.mois)
+        .bind(&s.nature)
+        .bind(s.rang)
+        .bind(&s.environnement)
+        .bind(employeur_id)
+        .bind(s.salarie_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_dsn_declaration (id, etablissement_id, annee, mois, nature, type_declaration, norme, rang, annule_remplace_id, \
-             objet_id, empreinte, controle_bloquants, controle_non_bloquants, etat, environnement, generee_par_user_id, generee_le) \
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)",
+             objet_id, empreinte, controle_bloquants, controle_non_bloquants, etat, environnement, generee_par_user_id, generee_le, \
+             employeur_id, salarie_id) \
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)",
         )
         .bind(id)
         .bind(etab)
@@ -193,6 +245,8 @@ impl PgEnt {
         .bind(&s.environnement)
         .bind(actor)
         .bind(maintenant)
+        .bind(employeur_id)
+        .bind(s.salarie_id)
         .execute(&mut *tx)
         .await
         .map_err(|e| match e {

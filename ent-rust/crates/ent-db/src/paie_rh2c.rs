@@ -356,7 +356,7 @@ impl PgEnt {
         if !ok {
             return Err(refus("référence d'accusé de 3 à 40 caractères (lettres, chiffres, espace . _ / -)"));
         }
-        if s.deposee_le > maintenant.date_naive() {
+        if s.deposee_le > domain_eleve::horloge::date_paris(maintenant) {
             return Err(refus("la DPAE ne peut pas être déposée dans le futur"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;

@@ -90,7 +90,7 @@ async fn h_rh_fermer_poste_a(
     Query(q): Query<QRhFermerPosteA>,
 ) -> Res<StatusCode> {
     let maintenant = Utc::now();
-    let aujourdhui = Utc::now().date_naive();
+    let aujourdhui = domain_eleve::horloge::jour_paris();
     st.ent
         .rh_fermer_poste_a(
             s.etablissement_id,
@@ -179,13 +179,18 @@ async fn h_rh_purger_candidats_a(
     Query(q): Query<QRhPurgerCandidatsA>,
 ) -> Res<Json<i64>> {
     let maintenant = Utc::now();
-    let aujourdhui = Utc::now().date_naive();
+    let aujourdhui = domain_eleve::horloge::jour_paris();
+    // Une date future effacerait des dossiers dont le délai de conservation n'est pas écoulé.
+    let au = q.au.unwrap_or(aujourdhui);
+    if au > aujourdhui {
+        return Err((StatusCode::UNPROCESSABLE_ENTITY, "la date de purge ne peut pas être dans le futur".to_string()));
+    }
     st.ent
         .rh_purger_candidats_a(
             s.etablissement_id,
             s.user_id,
             &s.role,
-            q.au.unwrap_or(aujourdhui),
+            au,
             maintenant,
         )
         .await
@@ -226,7 +231,7 @@ async fn h_rh_dpae_manquantes_a(
     s: EntSession,
     Query(q): Query<QRhDpaeManquantesA>,
 ) -> Res<Json<Vec<DpaeManquanteDto>>> {
-    let aujourdhui = Utc::now().date_naive();
+    let aujourdhui = domain_eleve::horloge::jour_paris();
     st.ent
         .rh_dpae_manquantes_a(
             s.etablissement_id,
@@ -272,7 +277,7 @@ async fn h_rh_titres_sejour_a_echeance_a(
     s: EntSession,
     Query(q): Query<QRhTitresSejourAEcheanceA>,
 ) -> Res<Json<Vec<TitreSejourDto>>> {
-    let aujourdhui = Utc::now().date_naive();
+    let aujourdhui = domain_eleve::horloge::jour_paris();
     st.ent
         .rh_titres_sejour_a_echeance_a(
             s.etablissement_id,
@@ -296,7 +301,7 @@ async fn h_rh_alertes_requalification_a(
     s: EntSession,
     Query(q): Query<QRhAlertesRequalificationA>,
 ) -> Res<Json<Vec<AlerteRequalificationDto>>> {
-    let aujourdhui = Utc::now().date_naive();
+    let aujourdhui = domain_eleve::horloge::jour_paris();
     st.ent
         .rh_alertes_requalification_a(
             s.etablissement_id,
@@ -321,7 +326,7 @@ async fn h_rh_registre_unique_a(
     Query(q): Query<QRhRegistreUniqueA>,
 ) -> Res<Json<Vec<RegistreLigneDto>>> {
     let maintenant = Utc::now();
-    let aujourdhui = Utc::now().date_naive();
+    let aujourdhui = domain_eleve::horloge::jour_paris();
     st.ent
         .rh_registre_unique_a(
             s.etablissement_id,

@@ -23,7 +23,7 @@ pub fn PageEntretiens() -> impl IntoView {
         <EnTetePage
             surtitre="Ressources humaines".to_string()
             titre="Entretiens professionnels".to_string()
-            sous_titre="Ce qui doit être tenu : parcours tous les deux ans, bilan à huit ans, retour d'absence.".to_string()
+            sous_titre="Ce qui doit être tenu : parcours tous les quatre ans, bilan à huit ans, retour d'absence.".to_string()
         />
         {move || if droits.get().personnel && moteur.get().peut_gerer_entretiens_rh() {
             view! { <Echeances/> }.into_any()
@@ -44,6 +44,10 @@ fn Echeances() -> impl IntoView {
                 .await
         }
     });
+    // Sans le droit de lire les dossiers, la liste reste vide et les lignes gardent leur libellé.
+    let salaries = LocalResource::new(move || async move {
+        session::client().rh_salaries().await.unwrap_or_default()
+    });
     view! {
         <div class="rhe-actions">
             <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| horizon.set(30))>"30 jours"</Bouton>
@@ -61,6 +65,7 @@ fn Echeances() -> impl IntoView {
                         {l.into_iter().map(|e| view! {
                             <li class="rhe-ligne">
                                 <strong>{libelle_type(&e.type_entretien)}</strong>
+                                <span>{move || salaries.get().and_then(|s| s.iter().find(|x| x.id == e.salarie_id).map(|x| format!("Matricule {}", x.matricule)))}</span>
                                 <span>{phrase_echeance(e.echeance_le, e.en_retard)}</span>
                                 <Badge libelle=if e.en_retard { "En retard" } else { "À venir" } ton=ton(e.en_retard)/>
                             </li>

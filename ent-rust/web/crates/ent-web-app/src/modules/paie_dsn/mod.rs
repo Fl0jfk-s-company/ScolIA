@@ -4,7 +4,9 @@
 
 pub mod modele;
 
-use ent_web_ui::{AccesRefuse, Badge, Bouton, EnTetePage, EtatVide, Squelette, Variante};
+use ent_web_ui::{
+    AccesRefuse, Badge, Bouton, Confirmation, EnTetePage, EtatVide, Squelette, Variante,
+};
 use leptos::prelude::*;
 use leptos_meta::Title;
 
@@ -44,12 +46,33 @@ fn Liste() -> impl IntoView {
     let moteur = use_droits_moteur();
     let version = RwSignal::new(0u32);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let dialogue = RwSignal::new(false);
+    let a_deposer = RwSignal::new(None::<uuid::Uuid>);
+    let deposer = Callback::new(move |_| {
+        let Some(id) = a_deposer.get_untracked() else {
+            return;
+        };
+        ecriture.lancer(async move {
+            session::client()
+                .paie_dsn_deposer(id, aujourdhui(), &[])
+                .await?;
+            Ok("DSN marquée déposée.".to_string())
+        });
+    });
     let liste = LocalResource::new(move || {
         let _ = version.get();
         async move { session::client().paie_dsn_liste().await }
     });
     view! {
         <RetourEcriture ecriture=ecriture/>
+        <Confirmation
+            ouvert=dialogue
+            id="dsn-depot"
+            titre="Marquer la DSN déposée ?"
+            message="Confirmez que le fichier a bien été déposé sur net-entreprises aujourd'hui. Cette marque ne peut pas être annulée."
+            libelle_confirmer="Marquer déposée"
+            on_confirmer=deposer
+        />
         <section class="rhe-section" aria-labelledby="dsn-titre">
             <h2 id="dsn-titre" class="vs-section-titre">"Déclarations"</h2>
             {move || match liste.get() {
@@ -69,10 +92,8 @@ fn Liste() -> impl IntoView {
                                     <span class="texte-attenue">{phrase_depot(d.deposee_le)}</span>
                                     {(peut && moteur.get().peut_deposer_dsn() && d.controle_non_bloquants == 0).then(|| view! {
                                         <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                                            ecriture.lancer(async move {
-                                                session::client().paie_dsn_deposer(id, aujourdhui(), &[]).await?;
-                                                Ok("DSN marquée déposée.".to_string())
-                                            });
+                                            a_deposer.set(Some(id));
+                                            dialogue.set(true);
                                         })>"Marquer déposée aujourd'hui"</Bouton>
                                     })}
                                 </li>

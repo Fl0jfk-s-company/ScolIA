@@ -27,7 +27,7 @@ pub fn routes() -> Router<AppState> {
         .route("/rh/etats/en-retard", get(h_rh_etats_en_retard_a))
         .route("/rh/etats/{id}", get(h_rh_etat_payeur_a))
         .route("/rh/etats/{id}/lignes", post(h_rh_saisir_ligne_etat_a))
-        .route("/rh/etats/{id}/controle", get(h_rh_controler_etat_a))
+        .route("/rh/etats/{id}/controle", post(h_rh_controler_etat_a))
         .route("/rh/etats/{id}/arret", post(h_rh_arreter_etat_a))
         .route("/rh/etats/{id}/remise", post(h_rh_remettre_etat_a))
         .route("/rh/etats/{id}/accuse", post(h_rh_accuser_etat_a))
@@ -188,7 +188,7 @@ async fn h_rh_saisir_ligne_etat_a(
         .map_err(map_db)
 }
 
-/// `GET /rh/etats/{id}/controle`
+/// `POST /rh/etats/{id}/controle` (le contrôle fait avancer l'état).
 async fn h_rh_controler_etat_a(
     State(st): State<AppState>,
     s: EntSession,

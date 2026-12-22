@@ -1621,6 +1621,12 @@ pub struct EnregistrerDsnBody {
     pub mois: i32,
     /// `mensuelle`, `arret`, `reprise` ou `fin_contrat`.
     pub nature: String,
+    /// Employeur (SIRET) d'une mensuelle ; déduit du salarié pour un signalement.
+    #[serde(default)]
+    pub employeur_id: Option<Uuid>,
+    /// Salarié visé : obligatoire pour un signalement, absent d'une mensuelle.
+    #[serde(default)]
+    pub salarie_id: Option<Uuid>,
     /// `normale`, `neant` ou `annule_remplace`.
     pub type_declaration: String,
     pub norme: String,

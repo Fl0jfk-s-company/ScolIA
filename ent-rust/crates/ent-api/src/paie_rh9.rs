@@ -43,7 +43,7 @@ async fn h_rh_rapport_effectifs_a(
     s: EntSession,
     Query(q): Query<QRhRapportEffectifsA>,
 ) -> Res<Json<RapportEffectifsDto>> {
-    let aujourdhui = Utc::now().date_naive();
+    let aujourdhui = domain_eleve::horloge::jour_paris();
     st.ent
         .rh_rapport_effectifs_a(
             s.etablissement_id,
@@ -92,7 +92,7 @@ async fn h_rh_comparer_remunerations_a(
     Query(q): Query<QRhComparerRemunerationsA>,
 ) -> Res<Json<Vec<ComparaisonRemunerationDto>>> {
     let maintenant = Utc::now();
-    let aujourdhui = Utc::now().date_naive();
+    let aujourdhui = domain_eleve::horloge::jour_paris();
     st.ent
         .rh_comparer_remunerations_a(
             s.etablissement_id,

@@ -103,7 +103,7 @@ impl PgEnt {
             type_habilitation: s.type_habilitation.clone(),
             obtenue_le: s.obtenue_le,
             valide_jusqu_au: s.valide_jusqu_au,
-            expiree: s.valide_jusqu_au.is_some_and(|v| v < maintenant.date_naive()),
+            expiree: s.valide_jusqu_au.is_some_and(|v| v < domain_eleve::horloge::date_paris(maintenant)),
         })
     }
 
@@ -180,7 +180,7 @@ impl PgEnt {
             categorie: s.categorie.clone(),
             remis_le: s.remis_le,
             a_renouveler_le: s.a_renouveler_le,
-            a_renouveler: s.a_renouveler_le.is_some_and(|r| r <= maintenant.date_naive()),
+            a_renouveler: s.a_renouveler_le.is_some_and(|r| r <= domain_eleve::horloge::date_paris(maintenant)),
         })
     }
 
@@ -229,7 +229,7 @@ impl PgEnt {
         if !LIEUX.contains(&s.lieu.as_str()) || !CATEGORIES_ACCIDENT.contains(&s.categorie.as_str()) {
             return Err(refus("lieu ou catégorie d'accident inconnu"));
         }
-        if s.survenu_le > maintenant.date_naive() {
+        if s.survenu_le > domain_eleve::horloge::date_paris(maintenant) {
             return Err(refus("un accident ne se déclare pas avant d'être survenu"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -336,18 +336,20 @@ impl PgEnt {
         let fin = mois_suivant(mois);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, String, NaiveDate, NaiveDate)> = sqlx::query_as(
-            "SELECT g.agent_id, \
+            "WITH f AS (SELECT COALESCE((SELECT fuseau FROM ent_etablissement_parametre WHERE etablissement_id = $1), 'Europe/Paris') AS z) \
+             SELECT g.agent_id, \
                     CASE n.famille WHEN 'conges' THEN 'conge_paye' WHEN 'greve' THEN 'greve' \
                          WHEN 'autorisation' THEN 'autorisation_absence' WHEN 'representation' THEN 'autorisation_absence' \
                          ELSE 'absence' END, \
-                    GREATEST((a.debut AT TIME ZONE 'UTC')::date, $2::date), \
-                    LEAST(((a.fin - interval '1 second') AT TIME ZONE 'UTC')::date, ($3::date - 1)) \
+                    GREATEST((a.debut AT TIME ZONE f.z)::date, $2::date), \
+                    LEAST(((a.fin - interval '1 microsecond') AT TIME ZONE f.z)::date, ($3::date - 1)) \
                FROM ent_absp_absence a \
+               CROSS JOIN f \
                LEFT JOIN ent_absp_nature n ON n.id = a.nature_id \
                JOIN ent_agent_engagement g ON g.etablissement_id = a.etablissement_id AND g.id = a.engagement_id \
               WHERE a.etablissement_id = $1 AND a.cause = 'rh' \
                 AND a.etat IN ('validee', 'prise_en_compte', 'decision_employeur', 'traitee', 'close', 'passee') \
-                AND a.debut < $3::date AND a.fin > $2::date \
+                AND (a.debut AT TIME ZONE f.z) < $3::date AND (a.fin AT TIME ZONE f.z) > $2::date \
                 AND EXISTS (SELECT 1 FROM ent_rh_regime_engagement r WHERE r.etablissement_id = a.etablissement_id AND r.engagement_id = a.engagement_id \
                               AND r.etat = 'confirme' AND r.payeur_type = 'collectivite' \
                               AND daterange(r.du, r.au, '[]') && daterange($2::date, $3::date, '[)')) \

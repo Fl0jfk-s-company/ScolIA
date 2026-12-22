@@ -48,6 +48,9 @@ fn Contenu() -> impl IntoView {
         let _ = version.get();
         async move { session::client().rh_dpae_manquantes(aujourdhui()).await }
     });
+    let salaries = LocalResource::new(move || async move {
+        session::client().rh_salaries().await.unwrap_or_default()
+    });
     let registre = LocalResource::new(move || {
         let _ = version.get();
         async move { session::client().rh_registre_unique(aujourdhui()).await }
@@ -107,6 +110,7 @@ fn Contenu() -> impl IntoView {
                         {l.into_iter().map(|d| view! {
                             <li class="rhe-ligne">
                                 <strong>"Contrat sans accusé"</strong>
+                                <span>{move || salaries.get().and_then(|s| s.iter().find(|x| x.id == d.salarie_id).map(|x| format!("Matricule {}", x.matricule)))}</span>
                                 <span class="texte-attenue">{format!("Début le {}", d.du.format("%d/%m/%Y"))}</span>
                             </li>
                         }).collect_view()}
