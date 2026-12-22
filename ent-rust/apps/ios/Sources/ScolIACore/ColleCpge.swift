@@ -50,7 +50,7 @@ public struct NoteColleBody: Encodable, Equatable, Sendable {
 public enum ColleCpge {
     public static let appreciationMax = 600
 
-    private static func instant(_ iso: String) -> Date? {
+    static func instant(_ iso: String) -> Date? {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         if let d = f.date(from: iso) { return d }
@@ -67,6 +67,38 @@ public enum ColleCpge {
         f.timeZone = TimeZone(identifier: "Europe/Paris")
         f.dateFormat = "HH:mm"
         return f.string(from: d)
+    }
+
+    static var paris: Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "Europe/Paris")!
+        return c
+    }
+
+    private static func jourFormat() -> DateFormatter {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "Europe/Paris")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }
+
+    /// Jour de Paris d'aujourd'hui, « AAAA-MM-JJ ».
+    public static func aujourdhui(_ maintenant: Date = Date()) -> String { jourFormat().string(from: maintenant) }
+
+    /// Jour décalé de `delta` jours (« AAAA-MM-JJ ») ; le jour d'origine s'il est illisible.
+    public static func decaler(_ jour: String, _ delta: Int) -> String {
+        let f = jourFormat()
+        guard let d = f.date(from: jour), let n = paris.date(byAdding: .day, value: delta, to: d) else { return jour }
+        return f.string(from: n)
+    }
+
+    /// « Aujourd'hui », « Hier », « Demain » ou « Lundi 10 mars ».
+    public static func libelleJour(_ jour: String, aujourdhui: String) -> String {
+        if jour == aujourdhui { return "Aujourd'hui" }
+        if jour == decaler(aujourdhui, -1) { return "Hier" }
+        if jour == decaler(aujourdhui, 1) { return "Demain" }
+        return MonColloscope.libelleJour(jour)
     }
 
     /// Dans l'ordre de la journée (ordre stable à égalité).
@@ -129,8 +161,10 @@ public enum ColleCpge {
 }
 
 public extension ApiClient {
-    /// `GET /postbac/cpge/colles` : les colles du jour (jour de Paris par défaut côté serveur).
-    func mesCollesDuJour() async throws -> [ColleDuJour] { try await get("/postbac/cpge/colles") }
+    /// `GET /postbac/cpge/colles` : les colles du jour (jour de Paris par défaut côté serveur ; `jour` = « AAAA-MM-JJ » pour un autre jour).
+    func mesCollesDuJour(jour: String? = nil) async throws -> [ColleDuJour] {
+        try await get(jour.map { "/postbac/cpge/colles?jour=\(q($0))" } ?? "/postbac/cpge/colles")
+    }
     func membresColle(_ colleId: String) async throws -> [MembreColle] { try await get("/postbac/cpge/colles/\(seg(colleId))/membres") }
     func notesColle(_ colleId: String) async throws -> [NoteColle] { try await get("/postbac/cpge/colles/\(seg(colleId))/notes") }
 

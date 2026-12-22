@@ -34,6 +34,8 @@ async fn vider(ent: &PgEnt) {
     let mut c = ent.pool_verif().acquire().await.unwrap();
     sqlx::query("SET session_replication_role = replica").execute(&mut *c).await.unwrap();
     for t in [
+        "ent_cg_rapprochement_bancaire", "ent_cg_mouvement_bancaire", "ent_cg_releve", "ent_cg_etat_rapprochement", "ent_cg_compte_bancaire",
+        "ent_cg_caisse_comptage", "ent_cg_caisse_operation", "ent_cg_caisse", "ent_cg_prevision",
         "ent_cg_ecriture_ligne", "ent_cg_ecriture", "ent_cg_schema_ligne", "ent_cg_schema", "ent_cg_tiers", "ent_cg_compteur",
         "ent_cg_journal", "ent_cg_compte", "ent_cg_periode", "ent_cg_exercice", "ent_cg_geste", "ent_cg_entite",
     ] {
@@ -735,4 +737,1102 @@ async fn budget_versions_vote_et_suivi() {
         .await
         .unwrap();
     assert!(n >= 12, "{n}");
+}
+
+// ── Trésorerie (CG7b, migration 2973) ──────────────────────────────────────────────────────────────────────────
+
+const IBAN_TEST: &str = "FR14 2004 1010 0505 0001 3M02 606";
+
+fn lod(n: &str, dd: i64, cc: i64) -> LigneOdBody {
+    LigneOdBody {
+        compte_numero: n.into(),
+        section_activite_id: None,
+        tiers_id: None,
+        libelle: None,
+        debit_centimes: dd,
+        credit_centimes: cc,
+        echeance: None,
+    }
+}
+
+/// Écriture saisie par le secrétariat et validée par la comptabilité (R-CG23).
+async fn od_validee(
+    ent: &PgEnt,
+    c: &Cg,
+    date: NaiveDate,
+    piece: &str,
+    lignes: Vec<LigneOdBody>,
+) -> EcritureDto {
+    let e = ent
+        .cg_saisir_od_a(
+            c.etab,
+            c.sec,
+            SEC,
+            &SaisirOdBody {
+                journal_code: None,
+                date_ecriture: date,
+                date_piece: None,
+                piece_ref: Some(piece.into()),
+                libelle: format!("Opération {piece}"),
+                lignes,
+            },
+            t(9, 13),
+        )
+        .await
+        .unwrap();
+    ent.cg_valider_a(
+        c.etab,
+        c.compta,
+        COMPTA,
+        &ValiderBody {
+            ecriture_ids: vec![e.id],
+        },
+        t(9, 14),
+    )
+    .await
+    .unwrap();
+    e
+}
+
+async fn banque(ent: &PgEnt, c: &Cg, depart: i64) -> CompteBancaireDto {
+    ent.cg_creer_compte_bancaire_a(
+        c.etab,
+        c.sec,
+        SEC,
+        &CreerCompteBancaireBody {
+            libelle: "Compte courant".into(),
+            compte_numero: "512000".into(),
+            iban: IBAN_TEST.into(),
+            bic: Some("agrifrpp".into()),
+            date_depart: d(2026, 10, 1),
+            solde_depart_centimes: depart,
+        },
+        t(9, 10),
+    )
+    .await
+    .unwrap()
+}
+
+async fn mouvement_du(ent: &PgEnt, c: &Cg, compte: Uuid, montant: i64) -> MouvementBancaireDto {
+    ent.cg_mouvements_a(c.etab, c.sec, SEC, compte, None)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|m| m.montant_centimes == montant)
+        .unwrap()
+}
+
+/// Comptes, relevés idempotents, rapprochement automatique puis manuel, état mensuel signé, droits.
+#[tokio::test]
+async fn tresorerie_releves_rapprochement_et_etat_signe() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let c = cadre_cg(&ent, &cast).await;
+    donner(&ent, c.etab, c.sec, &["tresorerie.gerer"]).await;
+    donner(&ent, c.etab, c.compta, &["tresorerie.signer"]).await;
+
+    // Droits : le professeur n'a rien ; la signature seule ouvre la lecture mais pas la gestion.
+    assert!(matches!(
+        ent.cg_comptes_bancaires_a(c.etab, cast.prof.user_id, "prof")
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+    assert!(ent
+        .cg_comptes_bancaires_a(c.etab, c.compta, COMPTA)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(matches!(
+        ent.cg_rapprocher_auto_a(c.etab, c.compta, COMPTA, Uuid::new_v4(), t(9, 15))
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+
+    // Compte bancaire : IBAN valide, jamais en clair, un compte 512, une seule banque par compte.
+    let corps = CreerCompteBancaireBody {
+        libelle: "Compte courant".into(),
+        compte_numero: "512000".into(),
+        iban: IBAN_TEST.into(),
+        bic: None,
+        date_depart: d(2026, 10, 1),
+        solde_depart_centimes: 100_000,
+    };
+    invalide(
+        ent.cg_creer_compte_bancaire_a(
+            c.etab,
+            c.sec,
+            SEC,
+            &CreerCompteBancaireBody {
+                iban: "FR1420041010050500013M02607".into(),
+                ..corps.clone()
+            },
+            t(9, 10),
+        )
+        .await,
+    );
+    invalide(
+        ent.cg_creer_compte_bancaire_a(
+            c.etab,
+            c.sec,
+            SEC,
+            &CreerCompteBancaireBody {
+                compte_numero: "706100".into(),
+                ..corps.clone()
+            },
+            t(9, 10),
+        )
+        .await,
+    );
+    invalide(
+        ent.cg_creer_compte_bancaire_a(
+            c.etab,
+            c.sec,
+            SEC,
+            &CreerCompteBancaireBody {
+                bic: Some("x".into()),
+                ..corps.clone()
+            },
+            t(9, 10),
+        )
+        .await,
+    );
+    let b = banque(&ent, &c, 100_000).await;
+    assert!(
+        !b.iban_masque.contains("20041010")
+            && b.iban_masque.starts_with("FR14")
+            && b.iban_masque.ends_with("2606"),
+        "{}",
+        b.iban_masque
+    );
+    assert_eq!(b.bic.as_deref(), Some("AGRIFRPP"));
+    en_conflit(
+        ent.cg_creer_compte_bancaire_a(c.etab, c.sec, SEC, &corps, t(9, 10))
+            .await,
+    );
+    let clair: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_cg_compte_bancaire WHERE iban_masque LIKE '%00505000%' OR iban_empreinte LIKE 'FR%'")
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(clair, 0);
+
+    // Écritures de la comptabilité : trois encaissements, un décaissement, deux jumeaux, un chèque en transit.
+    let e1 = od_validee(
+        &ent,
+        &c,
+        d(2026, 10, 5),
+        "REF123",
+        vec![lod("512000", 12_050, 0), lod("706100", 0, 12_050)],
+    )
+    .await;
+    let e2 = od_validee(
+        &ent,
+        &c,
+        d(2026, 10, 10),
+        "P2",
+        vec![lod("512000", 80_00, 0), lod("706100", 0, 80_00)],
+    )
+    .await;
+    let _e3 = od_validee(
+        &ent,
+        &c,
+        d(2026, 10, 12),
+        "P3",
+        vec![lod("606100", 40_00, 0), lod("512000", 0, 40_00)],
+    )
+    .await;
+    let e4 = od_validee(
+        &ent,
+        &c,
+        d(2026, 10, 20),
+        "P4",
+        vec![lod("512000", 50_00, 0), lod("706100", 0, 50_00)],
+    )
+    .await;
+    let e5 = od_validee(
+        &ent,
+        &c,
+        d(2026, 10, 20),
+        "P5",
+        vec![lod("512000", 50_00, 0), lod("706100", 0, 50_00)],
+    )
+    .await;
+    let e6 = od_validee(
+        &ent,
+        &c,
+        d(2026, 10, 28),
+        "P6",
+        vec![lod("512000", 33_00, 0), lod("706100", 0, 33_00)],
+    )
+    .await;
+    let ligne512 = |e: &EcritureDto| {
+        e.lignes
+            .iter()
+            .find(|l| l.compte_numero == "512000")
+            .unwrap()
+            .id
+    };
+    assert_eq!(
+        ent.cg_comptes_bancaires_a(c.etab, c.sec, SEC)
+            .await
+            .unwrap()[0]
+            .solde_comptable_centimes,
+        100_000 + 29_350
+    );
+
+    // Relevé CSV : fichier illisible refusé ; solde final incohérent refusé ; avant le point de départ écarté.
+    let csv = "#solde_initial;1000,00\n2026-09-15;ANCIEN SOLDE;10,00\n2026-10-05;VIR DUPONT;120,50;REF123\n2026-10-11;Virement Lea;80,00\n\
+               2026-10-12;PRLV EDF;-40,00\n2026-10-20;VIR X;50,00\n2026-10-25;FRAIS;-5,00\n2026-10-31;INTERETS;1,00\n#solde_final;1216,50\n";
+    let imp = |contenu: &str| {
+        let ent = &ent;
+        let corps = ImporterReleveBody {
+            format: "csv".into(),
+            contenu: contenu.to_string(),
+        };
+        let (etab, sec, id) = (c.etab, c.sec, b.id);
+        async move {
+            ent.cg_importer_releve_a(etab, sec, SEC, id, &corps, t(9, 16))
+                .await
+        }
+    };
+    invalide(imp("2026-10-05;x;abc").await);
+    invalide(imp(&csv.replace("1216,50", "1217,50")).await);
+    invalide(
+        ent.cg_importer_releve_a(
+            c.etab,
+            c.sec,
+            SEC,
+            b.id,
+            &ImporterReleveBody {
+                format: "pdf".into(),
+                contenu: "x".into(),
+            },
+            t(9, 16),
+        )
+        .await,
+    );
+    let r = imp(csv).await.unwrap();
+    assert_eq!(
+        (
+            r.nb_mouvements,
+            r.nb_nouveaux,
+            r.nb_avant_depart,
+            r.deja_importe
+        ),
+        (7, 6, 1, false)
+    );
+    // Même fichier : idempotent. Fichier qui recouvre : seul le nouveau mouvement entre.
+    let r2 = imp(csv).await.unwrap();
+    assert!(r2.deja_importe && r2.nb_nouveaux == 0);
+    let recouvre = "#solde_initial;1000,00\n2026-10-31;INTERETS;1,00\n2026-11-02;PRLV ASSURANCE;-20,00\n#solde_final;981,00\n";
+    let r3 = imp(recouvre).await.unwrap();
+    assert_eq!(
+        (r3.nb_mouvements, r3.nb_nouveaux),
+        (2, 1),
+        "l'opération du 31/10 déjà connue n'entre pas deux fois"
+    );
+    let tous = ent
+        .cg_mouvements_a(c.etab, c.sec, SEC, b.id, None)
+        .await
+        .unwrap();
+    assert_eq!(tous.len(), 7);
+    assert_eq!(
+        tous.iter().filter(|m| m.libelle == "INTERETS").count(),
+        1,
+        "le mouvement du 31/10 n'entre qu'une fois"
+    );
+    assert_eq!(
+        ent.cg_comptes_bancaires_a(c.etab, c.sec, SEC)
+            .await
+            .unwrap()[0]
+            .nb_a_rapprocher,
+        7
+    );
+    invalide(
+        ent.cg_mouvements_a(c.etab, c.sec, SEC, b.id, Some("zzz"))
+            .await,
+    );
+
+    // Rapprochement automatique : même montant et même jour (référence) retenus ; le jumeau, l'écart d'un jour, l'inconnu restent.
+    let auto = ent
+        .cg_rapprocher_auto_a(c.etab, c.sec, SEC, b.id, t(9, 17))
+        .await
+        .unwrap();
+    assert_eq!(
+        (auto.rapproches, auto.ambigus, auto.sans_candidat),
+        (2, 2, 3),
+        "{auto:?}"
+    );
+    let m120 = mouvement_du(&ent, &c, b.id, 12_050).await;
+    assert_eq!(m120.etat, "rapproche");
+    assert_eq!(mouvement_du(&ent, &c, b.id, -40_00).await.etat, "rapproche");
+    // Rejouer ne change rien ; un mouvement rapproché ne se rapproche pas deux fois.
+    assert_eq!(
+        ent.cg_rapprocher_auto_a(c.etab, c.sec, SEC, b.id, t(9, 17))
+            .await
+            .unwrap()
+            .rapproches,
+        0
+    );
+    en_conflit(
+        ent.cg_rapprocher_a(
+            c.etab,
+            c.sec,
+            SEC,
+            m120.id,
+            &RapprocherBody {
+                ligne_ids: vec![ligne512(&e1)],
+            },
+            t(9, 18),
+        )
+        .await,
+    );
+    en_conflit(
+        ent.cg_ignorer_mouvement_a(
+            c.etab,
+            c.sec,
+            SEC,
+            m120.id,
+            &MotifTresorerieBody { motif: "x".into() },
+            t(9, 18),
+        )
+        .await,
+    );
+
+    // Manuel : candidats classés par score ; mauvais montant, ligne déjà prise ou doublon de ligne refusés.
+    let m80 = mouvement_du(&ent, &c, b.id, 80_00).await;
+    let cand = ent
+        .cg_candidats_a(c.etab, c.sec, SEC, m80.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        (cand.len(), cand[0].ligne_id, cand[0].score),
+        (1, ligne512(&e2), 82)
+    );
+    invalide(
+        ent.cg_rapprocher_a(
+            c.etab,
+            c.sec,
+            SEC,
+            m80.id,
+            &RapprocherBody {
+                ligne_ids: vec![ligne512(&e6)],
+            },
+            t(9, 18),
+        )
+        .await,
+    );
+    invalide(
+        ent.cg_rapprocher_a(
+            c.etab,
+            c.sec,
+            SEC,
+            m80.id,
+            &RapprocherBody { ligne_ids: vec![] },
+            t(9, 18),
+        )
+        .await,
+    );
+    invalide(
+        ent.cg_rapprocher_a(
+            c.etab,
+            c.sec,
+            SEC,
+            m80.id,
+            &RapprocherBody {
+                ligne_ids: vec![ligne512(&e2), ligne512(&e2)],
+            },
+            t(9, 18),
+        )
+        .await,
+    );
+    invalide(
+        ent.cg_rapprocher_a(
+            c.etab,
+            c.sec,
+            SEC,
+            m80.id,
+            &RapprocherBody {
+                ligne_ids: vec![ligne512(&e1)],
+            },
+            t(9, 18),
+        )
+        .await,
+    );
+    assert_eq!(
+        ent.cg_rapprocher_a(
+            c.etab,
+            c.sec,
+            SEC,
+            m80.id,
+            &RapprocherBody {
+                ligne_ids: vec![ligne512(&e2)]
+            },
+            t(9, 18)
+        )
+        .await
+        .unwrap()
+        .etat,
+        "rapproche"
+    );
+    let m50 = mouvement_du(&ent, &c, b.id, 50_00).await;
+    assert_eq!(
+        ent.cg_candidats_a(c.etab, c.sec, SEC, m50.id)
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
+    invalide(
+        ent.cg_rapprocher_a(
+            c.etab,
+            c.sec,
+            SEC,
+            m50.id,
+            &RapprocherBody {
+                ligne_ids: vec![ligne512(&e4), ligne512(&e5)],
+            },
+            t(9, 18),
+        )
+        .await,
+    );
+    ent.cg_rapprocher_a(
+        c.etab,
+        c.sec,
+        SEC,
+        m50.id,
+        &RapprocherBody {
+            ligne_ids: vec![ligne512(&e4)],
+        },
+        t(9, 18),
+    )
+    .await
+    .unwrap();
+    let a_pointer = ent
+        .cg_lignes_a_pointer_a(c.etab, c.sec, SEC, b.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        a_pointer.iter().map(|l| l.montant_centimes).sum::<i64>(),
+        50_00 + 33_00
+    );
+    // Le frais et les intérêts : écartés avec motif, ou laissés en attente.
+    let frais = mouvement_du(&ent, &c, b.id, -5_00).await;
+    invalide(
+        ent.cg_ignorer_mouvement_a(
+            c.etab,
+            c.sec,
+            SEC,
+            frais.id,
+            &MotifTresorerieBody { motif: " ".into() },
+            t(9, 18),
+        )
+        .await,
+    );
+    assert_eq!(
+        ent.cg_ignorer_mouvement_a(
+            c.etab,
+            c.sec,
+            SEC,
+            frais.id,
+            &MotifTresorerieBody {
+                motif: "frais comptés par OD du comptable".into()
+            },
+            t(9, 18)
+        )
+        .await
+        .unwrap()
+        .etat,
+        "ignore"
+    );
+    assert_eq!(
+        ent.cg_rouvrir_mouvement_a(c.etab, c.sec, SEC, frais.id, t(9, 18))
+            .await
+            .unwrap()
+            .etat,
+        "a_rapprocher"
+    );
+    en_conflit(
+        ent.cg_rouvrir_mouvement_a(c.etab, c.sec, SEC, frais.id, t(9, 18))
+            .await,
+    );
+
+    // État mensuel d'octobre : mois non terminé, trou de relevés, puis préparation (écart nul) et signature par un tiers.
+    let mois = |y, m| PreparerEtatBody { mois: d(y, m, 1) };
+    invalide(
+        ent.cg_preparer_etat_a(
+            c.etab,
+            c.sec,
+            SEC,
+            b.id,
+            &PreparerEtatBody {
+                mois: d(2026, 10, 2),
+            },
+            t(9, 19),
+        )
+        .await,
+    );
+    en_conflit(
+        ent.cg_preparer_etat_a(c.etab, c.sec, SEC, b.id, &mois(2026, 12), t(9, 19))
+            .await,
+    );
+    en_conflit(
+        ent.cg_preparer_etat_a(c.etab, c.sec, SEC, b.id, &mois(2026, 11), t(9, 19))
+            .await,
+    );
+    let etat = ent
+        .cg_preparer_etat_a(c.etab, c.sec, SEC, b.id, &mois(2026, 10), t(9, 19))
+        .await
+        .unwrap();
+    assert_eq!(etat.etat, "prepare");
+    assert_eq!(
+        etat.solde_releve_centimes,
+        100_000 + 12_050 + 8_000 - 4_000 + 5000 - 500 + 100
+    );
+    assert_eq!(etat.solde_comptable_centimes, 100_000 + 29_350);
+    assert_eq!(
+        (
+            etat.nb_mouvements_en_attente,
+            etat.mouvements_en_attente_centimes
+        ),
+        (2, -4_00)
+    );
+    assert_eq!(
+        (
+            etat.nb_ecritures_en_attente,
+            etat.ecritures_en_attente_centimes
+        ),
+        (2, 50_00 + 33_00)
+    );
+    assert_eq!(etat.ecart_inexplique_centimes, 0, "{etat:?}");
+    // Le préparateur ne signe pas ; sans le droit de signer non plus.
+    assert!(matches!(
+        ent.cg_signer_etat_a(c.etab, c.sec, SEC, etat.id, t(9, 20))
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+    donner(
+        &ent,
+        c.etab,
+        c.sec,
+        &["tresorerie.gerer", "tresorerie.signer"],
+    )
+    .await;
+    invalide(
+        ent.cg_signer_etat_a(c.etab, c.sec, SEC, etat.id, t(9, 20))
+            .await,
+    );
+    // La situation change entre la préparation et la signature : refus, il faut refaire l'état.
+    let m5 = mouvement_du(&ent, &c, b.id, 80_00).await;
+    ent.cg_defaire_rapprochement_a(
+        c.etab,
+        c.sec,
+        SEC,
+        m5.id,
+        &MotifTresorerieBody {
+            motif: "erreur de pointage".into(),
+        },
+        t(9, 20),
+    )
+    .await
+    .unwrap();
+    en_conflit(
+        ent.cg_signer_etat_a(c.etab, c.compta, COMPTA, etat.id, t(9, 20))
+            .await,
+    );
+    en_conflit(
+        ent.cg_defaire_rapprochement_a(
+            c.etab,
+            c.sec,
+            SEC,
+            m5.id,
+            &MotifTresorerieBody {
+                motif: "encore".into(),
+            },
+            t(9, 20),
+        )
+        .await,
+    );
+    ent.cg_rapprocher_a(
+        c.etab,
+        c.sec,
+        SEC,
+        m5.id,
+        &RapprocherBody {
+            ligne_ids: vec![ligne512(&e2)],
+        },
+        t(9, 20),
+    )
+    .await
+    .unwrap();
+    let etat = ent
+        .cg_preparer_etat_a(c.etab, c.sec, SEC, b.id, &mois(2026, 10), t(9, 21))
+        .await
+        .unwrap();
+    let signe = ent
+        .cg_signer_etat_a(c.etab, c.compta, COMPTA, etat.id, t(9, 22))
+        .await
+        .unwrap();
+    assert_eq!(
+        (signe.etat.as_str(), signe.signe_par),
+        ("signe", Some(c.compta))
+    );
+    en_conflit(
+        ent.cg_signer_etat_a(c.etab, c.compta, COMPTA, etat.id, t(9, 22))
+            .await,
+    );
+    en_conflit(
+        ent.cg_preparer_etat_a(c.etab, c.sec, SEC, b.id, &mois(2026, 10), t(9, 22))
+            .await,
+    );
+    // Pièce de clôture : un rapprochement du mois ne se défait plus ; la base refuse aussi toute altération.
+    en_conflit(
+        ent.cg_defaire_rapprochement_a(
+            c.etab,
+            c.sec,
+            SEC,
+            m120.id,
+            &MotifTresorerieBody {
+                motif: "trop tard".into(),
+            },
+            t(9, 23),
+        )
+        .await,
+    );
+    assert!(sql_echoue(
+        &ent,
+        &format!(
+            "UPDATE ent_cg_etat_rapprochement SET ecart_inexplique_centimes = 5 WHERE id = '{}'",
+            signe.id
+        )
+    )
+    .await
+    .contains("immuable"));
+    assert!(sql_echoue(
+        &ent,
+        &format!(
+            "DELETE FROM ent_cg_etat_rapprochement WHERE id = '{}'",
+            signe.id
+        )
+    )
+    .await
+    .contains("immuable"));
+    assert!(
+        sql_echoue(&ent, "UPDATE ent_cg_releve SET nb_mouvements = 0")
+            .await
+            .contains("ajout seul")
+    );
+    assert!(sql_echoue(&ent, "DELETE FROM ent_cg_mouvement_bancaire")
+        .await
+        .contains("ajout seul"));
+    assert!(sql_echoue(&ent, "DELETE FROM ent_cg_rapprochement_bancaire")
+        .await
+        .contains("ne se supprime pas"));
+    assert!(sql_echoue(
+        &ent,
+        &format!(
+            "UPDATE ent_cg_mouvement_bancaire SET etat = 'rapproche' WHERE id = '{}'",
+            frais.id
+        )
+    )
+    .await
+    .contains("ne somment pas"));
+    assert!(sql_echoue(
+        &ent,
+        &format!(
+            "UPDATE ent_cg_compte_bancaire SET date_depart = '2026-09-01' WHERE id = '{}'",
+            b.id
+        )
+    )
+    .await
+    .contains("figés"));
+    // Liste des états, journal des gestes.
+    assert_eq!(
+        ent.cg_etats_a(c.etab, c.compta, COMPTA, b.id)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    let gestes: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_cg_geste WHERE action IN ('releve_importe', 'rapprochement_auto', 'rapprochement_manuel', 'rapprochement_defait', 'etat_rapprochement_signe', 'compte_bancaire_cree')")
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(gestes >= 9, "{gestes}");
+    assert!(ent
+        .cg_desactiver_compte_bancaire_a(c.etab, c.sec, SEC, b.id, t(9, 23))
+        .await
+        .is_ok());
+    en_conflit(
+        imp(csv
+            .replace("120,50", "120,51")
+            .replace("1216,50", "1216,51")
+            .as_str())
+        .await,
+    );
+}
+
+/// Taux de rapprochement automatique sur un jeu fictif de 60 opérations aux montants distincts, dates identiques ou à un jour.
+#[tokio::test]
+async fn tresorerie_taux_de_rapprochement_automatique() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let c = cadre_cg(&ent, &cast).await;
+    donner(&ent, c.etab, c.sec, &["tresorerie.gerer"]).await;
+    let b = banque(&ent, &c, 0).await;
+    let mut csv = String::new();
+    let mut somme = 0;
+    for i in 0..60i64 {
+        let montant = 1_000 + 137 * i;
+        let jour = d(2026, 10, 1) + chrono::Duration::days(i % 28);
+        let sens = if i % 3 == 0 { -1 } else { 1 };
+        let piece = format!("PIECE{i:03}");
+        let lignes = if sens == 1 {
+            vec![lod("512000", montant, 0), lod("706100", 0, montant)]
+        } else {
+            vec![lod("606100", montant, 0), lod("512000", 0, montant)]
+        };
+        od_validee(&ent, &c, jour, &piece, lignes).await;
+        // Quatre opérations sur cinq portent la référence ; le relevé est daté du même jour.
+        let reference = if i % 5 == 4 { String::new() } else { piece };
+        csv.push_str(&format!(
+            "{jour};VIR {i};{};{reference}\n",
+            (sens * montant) as f64 / 100.0
+        ));
+        somme += sens * montant;
+    }
+    let corps = ImporterReleveBody {
+        format: "csv".into(),
+        contenu: format!(
+            "#solde_initial;0\n{csv}#solde_final;{}\n",
+            somme as f64 / 100.0
+        ),
+    };
+    let r = ent
+        .cg_importer_releve_a(c.etab, c.sec, SEC, b.id, &corps, t(9, 16))
+        .await
+        .unwrap();
+    assert_eq!(r.nb_nouveaux, 60);
+    let auto = ent
+        .cg_rapprocher_auto_a(c.etab, c.sec, SEC, b.id, t(9, 17))
+        .await
+        .unwrap();
+    assert!(auto.taux_pour_cent >= 95, "{auto:?}");
+}
+
+/// Caisse : plafond, sorties bornées par le solde, annulation motivée, comptage vérifié par un tiers ; prévisionnel de trésorerie.
+#[tokio::test]
+async fn tresorerie_caisse_et_previsionnel() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let c = cadre_cg(&ent, &cast).await;
+    donner(&ent, c.etab, c.sec, &["tresorerie.gerer"]).await;
+    donner(&ent, c.etab, c.compta, &["tresorerie.signer"]).await;
+    invalide(
+        ent.cg_creer_caisse_a(
+            c.etab,
+            c.sec,
+            SEC,
+            &CreerCaisseBody {
+                libelle: "Caisse".into(),
+                compte_numero: "512000".into(),
+                plafond_centimes: 1,
+            },
+            t(9, 10),
+        )
+        .await,
+    );
+    invalide(
+        ent.cg_creer_caisse_a(
+            c.etab,
+            c.sec,
+            SEC,
+            &CreerCaisseBody {
+                libelle: "Caisse".into(),
+                compte_numero: "530000".into(),
+                plafond_centimes: -1,
+            },
+            t(9, 10),
+        )
+        .await,
+    );
+    let k = ent
+        .cg_creer_caisse_a(
+            c.etab,
+            c.sec,
+            SEC,
+            &CreerCaisseBody {
+                libelle: "Caisse de l'accueil".into(),
+                compte_numero: "530000".into(),
+                plafond_centimes: 100_000,
+            },
+            t(9, 10),
+        )
+        .await
+        .unwrap();
+    en_conflit(
+        ent.cg_creer_caisse_a(
+            c.etab,
+            c.sec,
+            SEC,
+            &CreerCaisseBody {
+                libelle: "Autre".into(),
+                compte_numero: "530000".into(),
+                plafond_centimes: 5,
+            },
+            t(9, 10),
+        )
+        .await,
+    );
+    let op = |sens: &str, m, j| OperationCaisseBody {
+        date_operation: d(2026, 12, j),
+        sens: sens.into(),
+        montant_centimes: m,
+        libelle: "Opération".into(),
+        piece_ref: None,
+    };
+    en_conflit(
+        ent.cg_operation_caisse_a(c.etab, c.sec, SEC, k.id, &op("sortie", 100, 8), t(9, 11))
+            .await,
+    );
+    invalide(
+        ent.cg_operation_caisse_a(c.etab, c.sec, SEC, k.id, &op("sortie", 0, 8), t(9, 11))
+            .await,
+    );
+    invalide(
+        ent.cg_operation_caisse_a(c.etab, c.sec, SEC, k.id, &op("autre", 100, 8), t(9, 11))
+            .await,
+    );
+    invalide(
+        ent.cg_operation_caisse_a(c.etab, c.sec, SEC, k.id, &op("entree", 100, 20), t(9, 11))
+            .await,
+    );
+    let entree = ent
+        .cg_operation_caisse_a(c.etab, c.sec, SEC, k.id, &op("entree", 50_000, 8), t(9, 11))
+        .await
+        .unwrap();
+    ent.cg_operation_caisse_a(c.etab, c.sec, SEC, k.id, &op("sortie", 10_000, 9), t(9, 12))
+        .await
+        .unwrap();
+    assert_eq!(
+        ent.cg_caisses_a(c.etab, c.sec, SEC).await.unwrap()[0].solde_theorique_centimes,
+        40_000
+    );
+    // Annuler l'entrée rendrait le solde négatif ; une sortie annulée rend l'argent.
+    en_conflit(
+        ent.cg_annuler_operation_caisse_a(
+            c.etab,
+            c.sec,
+            SEC,
+            entree.id,
+            &MotifTresorerieBody {
+                motif: "erreur".into(),
+            },
+            t(9, 13),
+        )
+        .await,
+    );
+    invalide(
+        ent.cg_annuler_operation_caisse_a(
+            c.etab,
+            c.sec,
+            SEC,
+            entree.id,
+            &MotifTresorerieBody { motif: " ".into() },
+            t(9, 13),
+        )
+        .await,
+    );
+    // Comptage : l'écart exige un motif ; qui compte ne vérifie pas.
+    let cpt = |m, motif: Option<&str>| ComptageCaisseBody {
+        date_comptage: d(2026, 12, 9),
+        solde_compte_centimes: m,
+        motif_ecart: motif.map(str::to_string),
+    };
+    invalide(
+        ent.cg_comptage_caisse_a(c.etab, c.sec, SEC, k.id, &cpt(39_000, None), t(9, 14))
+            .await,
+    );
+    let ok = ent
+        .cg_comptage_caisse_a(
+            c.etab,
+            c.sec,
+            SEC,
+            k.id,
+            &cpt(39_000, Some("pièce de 10 € non retrouvée")),
+            t(9, 14),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (ok.solde_theorique_centimes, ok.ecart_centimes),
+        (40_000, -1_000)
+    );
+    assert!(matches!(
+        ent.cg_verifier_comptage_a(c.etab, c.sec, SEC, ok.id, t(9, 15))
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+    donner(
+        &ent,
+        c.etab,
+        c.sec,
+        &["tresorerie.gerer", "tresorerie.signer"],
+    )
+    .await;
+    invalide(
+        ent.cg_verifier_comptage_a(c.etab, c.sec, SEC, ok.id, t(9, 15))
+            .await,
+    );
+    assert_eq!(
+        ent.cg_verifier_comptage_a(c.etab, c.compta, COMPTA, ok.id, t(9, 15))
+            .await
+            .unwrap()
+            .verifie_par,
+        Some(c.compta)
+    );
+    en_conflit(
+        ent.cg_verifier_comptage_a(c.etab, c.compta, COMPTA, ok.id, t(9, 15))
+            .await,
+    );
+    assert_eq!(
+        ent.cg_comptages_caisse_a(c.etab, c.sec, SEC, k.id)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    // Au-dessus du plafond : signalé.
+    ent.cg_operation_caisse_a(c.etab, c.sec, SEC, k.id, &op("entree", 70_000, 9), t(9, 16))
+        .await
+        .unwrap();
+    assert!(ent.cg_caisses_a(c.etab, c.sec, SEC).await.unwrap()[0].au_dessus_du_plafond);
+    assert!(sql_echoue(
+        &ent,
+        &format!(
+            "UPDATE ent_cg_caisse_operation SET montant_centimes = 1 WHERE id = '{}'",
+            entree.id
+        )
+    )
+    .await
+    .contains("annulation"));
+    assert!(sql_echoue(&ent, "DELETE FROM ent_cg_caisse_comptage")
+        .await
+        .contains("ajout seul"));
+
+    // Prévisionnel (le 9 décembre 2026, mercredi) : banque 1 000 € ; fournisseur à payer le 18 ; paie et subvention saisies.
+    let b = banque(&ent, &c, 100_000).await;
+    let fou = tiers(&ent, &c, "fournisseur", None).await;
+    let mut ligne_fou = lod("401000", 0, 20_000);
+    ligne_fou.tiers_id = Some(fou.id);
+    ligne_fou.echeance = Some(d(2026, 12, 18));
+    od_validee(
+        &ent,
+        &c,
+        d(2026, 12, 2),
+        "FAC-FOU",
+        vec![lod("606100", 20_000, 0), ligne_fou],
+    )
+    .await;
+    let prev = |j: NaiveDate, m, nature: &str| PrevisionBody {
+        date_prevue: j,
+        montant_centimes: m,
+        nature: nature.into(),
+        libelle: "Prévision".into(),
+    };
+    invalide(
+        ent.cg_saisir_prevision_a(
+            c.etab,
+            c.sec,
+            SEC,
+            &prev(d(2026, 12, 15), 0, "paie"),
+            t(9, 17),
+        )
+        .await,
+    );
+    invalide(
+        ent.cg_saisir_prevision_a(
+            c.etab,
+            c.sec,
+            SEC,
+            &prev(d(2026, 12, 15), 5, "cadeau"),
+            t(9, 17),
+        )
+        .await,
+    );
+    let paie = ent
+        .cg_saisir_prevision_a(
+            c.etab,
+            c.sec,
+            SEC,
+            &prev(d(2026, 12, 15), -30_000, "paie"),
+            t(9, 17),
+        )
+        .await
+        .unwrap();
+    ent.cg_saisir_prevision_a(
+        c.etab,
+        c.sec,
+        SEC,
+        &prev(d(2026, 12, 20), 10_000, "subvention"),
+        t(9, 17),
+    )
+    .await
+    .unwrap();
+    let p = ent
+        .cg_previsionnel_a(c.etab, c.sec, SEC, 13, t(9, 18))
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            p.solde_depart_centimes,
+            p.semaines.len(),
+            p.semaines[0].debut
+        ),
+        (100_000, 13, d(2026, 12, 7))
+    );
+    assert_eq!(p.semaines[1].debut, d(2026, 12, 14));
+    assert_eq!(
+        (
+            p.semaines[1].decaissements_fournisseurs_centimes,
+            p.semaines[1].manuel_centimes,
+            p.semaines[1].solde_fin_centimes
+        ),
+        (-20_000, -20_000, 60_000)
+    );
+    assert_eq!(p.premiere_semaine_negative, None);
+    // Prévision retirée : sort du calcul ; une grosse sortie fait apparaître la première semaine négative.
+    ent.cg_retirer_prevision_a(c.etab, c.sec, SEC, paie.id, t(9, 19))
+        .await
+        .unwrap();
+    invalide(
+        ent.cg_retirer_prevision_a(c.etab, c.sec, SEC, paie.id, t(9, 19))
+            .await,
+    );
+    assert_eq!(
+        ent.cg_previsions_a(c.etab, c.sec, SEC).await.unwrap().len(),
+        1
+    );
+    ent.cg_saisir_prevision_a(
+        c.etab,
+        c.sec,
+        SEC,
+        &prev(d(2027, 1, 4), -200_000, "emprunt"),
+        t(9, 19),
+    )
+    .await
+    .unwrap();
+    let p = ent
+        .cg_previsionnel_a(c.etab, c.sec, SEC, 13, t(9, 20))
+        .await
+        .unwrap();
+    assert_eq!(p.premiere_semaine_negative, Some(d(2027, 1, 4)));
+    invalide(ent.cg_previsionnel_a(c.etab, c.sec, SEC, 0, t(9, 20)).await);
+    invalide(
+        ent.cg_previsionnel_a(c.etab, c.sec, SEC, 53, t(9, 20))
+            .await,
+    );
+    let _ = b;
 }
