@@ -142,7 +142,15 @@ async fn reglages(State(s): State<AppState>, session: EntSession) -> Res<Json<Re
         .acces_reglages_historique(e, u, r)
         .await
         .map_err(map_db)?;
+    let (retenue, suivie_le, du_jour_le) = s
+        .ent
+        .acces_trace_effacement_annonce(e, u, r)
+        .await
+        .map_err(map_db)?;
     Ok(Json(ReglagesAccesDto {
+        traces_duree_retenue: retenue,
+        traces_baisse_suivie_le: suivie_le,
+        traces_baisse_du_jour_le: Some(du_jour_le),
         lignes: lignes_reglage(lignes),
         historique: historique
             .into_iter()
@@ -171,7 +179,15 @@ async fn modifier_reglage(
             .map_err(map_db)?;
     } else {
         s.ent
-            .acces_reglage_modifier_motive(e, u, r, &b.reglage, b.valeur, b.motif.as_deref())
+            .acces_reglage_modifier_motive(
+                e,
+                u,
+                r,
+                &b.reglage,
+                b.valeur,
+                b.motif.as_deref(),
+                b.confirmer_baisse,
+            )
             .await
             .map_err(map_db)?;
     }

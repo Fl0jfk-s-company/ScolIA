@@ -86,6 +86,15 @@ pub struct ChangementReglageDto {
 pub struct ReglagesAccesDto {
     pub lignes: Vec<LigneReglageDto>,
     pub historique: Vec<ChangementReglageDto>,
+    /// Durée des traces retenue pour l'effacement (la plus longue des 30 derniers jours).
+    #[serde(default)]
+    pub traces_duree_retenue: i32,
+    /// Date à partir de laquelle une baisse récente sera suivie d'effacement.
+    #[serde(default)]
+    pub traces_baisse_suivie_le: Option<NaiveDate>,
+    /// Date qui vaudrait pour une baisse faite aujourd'hui.
+    #[serde(default)]
+    pub traces_baisse_du_jour_le: Option<NaiveDate>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,6 +104,9 @@ pub struct ReglageAccesBody {
     /// Motif écrit, exigé pour conserver les traces plus de 12 mois.
     #[serde(default)]
     pub motif: Option<String>,
+    /// Confirmation exigée pour baisser la durée de conservation des traces.
+    #[serde(default)]
+    pub confirmer_baisse: bool,
 }
 
 /// Demande d'ouverture d'un contrôle : sert au défi puis à l'ouverture (mêmes valeurs, liées par le défi).

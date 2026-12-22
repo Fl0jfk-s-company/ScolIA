@@ -75,6 +75,19 @@ $$;
 CREATE OR REPLACE TRIGGER acc_trace_ajout_seul_trg BEFORE UPDATE OR DELETE ON public.acc_trace
     FOR EACH ROW EXECUTE FUNCTION public.acc_trace_ajout_seul();
 
+-- Durée retenue pour EFFACER : la plus longue valeur en vigueur dans les 30 derniers jours (réglage du jour et anciennes
+-- valeurs du journal), jamais moins de 12 mois. Une baisse ne fait donc rien disparaître avant 30 jours. `now()` est
+-- l'horloge de la base ; droits de l'appelant (RLS).
+CREATE OR REPLACE FUNCTION public.acc_trace_duree_retenue(p_etab UUID) RETURNS INT
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+    SELECT GREATEST(
+        12,
+        (SELECT r.acces_trace_mois::int FROM public.rgp_reglage r WHERE r.etablissement_id = p_etab),
+        (SELECT max(j.ancienne_valeur::int) FROM public.rgp_reglage_journal j
+          WHERE j.etablissement_id = p_etab AND j.reglage = 'acces_trace_mois'
+            AND j.ancienne_valeur ~ '^[0-9]{1,4}$' AND j.le > now() - interval '30 days'))
+$$;
+
 -- Efface les traces d'UN établissement pour UN mois entier échu pour lui. Rend le nombre de lignes effacées, ou -1 si
 -- l'effacement est reporté (demande de droit ou contrôle ouvert, mêmes conditions que la purge par partition).
 -- L'échéance est relue dans le réglage ; `p_maintenant` ne peut que reculer l'horloge de la base, jamais l'avancer.
@@ -94,9 +107,7 @@ BEGIN
     IF p_mois IS NULL OR p_mois <> date_trunc('month', p_mois::timestamp)::date THEN
         RAISE EXCEPTION 'mois invalide' USING ERRCODE = '22023';
     END IF;
-    SELECT r.acces_trace_mois INTO v_duree FROM public.rgp_reglage r WHERE r.etablissement_id = p_etab;
-    -- Plancher de 12 mois, quel que soit le réglage (GREATEST ignore NULL : réglage absent = 12).
-    v_duree := GREATEST(v_duree, 12);
+    v_duree := public.acc_trace_duree_retenue(p_etab);
     v_debut := p_mois::timestamp AT TIME ZONE 'UTC';
     v_fin := (p_mois::timestamp + interval '1 month') AT TIME ZONE 'UTC';
     IF v_maintenant < ((p_mois::timestamp + make_interval(months => v_duree + 1)) AT TIME ZONE 'UTC') THEN
@@ -129,10 +140,10 @@ BEGIN
         -- Une ligne de registre par semaine, par établissement et par mois.
         IF NOT EXISTS (SELECT 1 FROM public.acc_purge a
                         WHERE a.etablissement_id = p_etab AND a.partition_mois = p_mois AND a.issue = 'differee'
-                          AND a.le > v_maintenant - interval '7 days') THEN
+                          AND a.le > now() - interval '7 days') THEN
             INSERT INTO public.acc_purge (id, etablissement_id, partition_mois, issue, lignes, motif, le)
             VALUES (gen_random_uuid(), p_etab, p_mois, 'differee', v_lignes,
-                    'traces d''un sujet visé par une demande ouverte ou d''un agent sous contrôle', v_maintenant);
+                    'traces d''un sujet visé par une demande ouverte ou d''un agent sous contrôle', now());
         END IF;
         RETURN -1;
     END IF;
@@ -146,28 +157,66 @@ BEGIN
     IF v_lignes > 0 THEN
         INSERT INTO public.acc_purge (id, etablissement_id, partition_mois, issue, lignes, motif, le)
         VALUES (gen_random_uuid(), p_etab, p_mois, 'purgee', v_lignes,
-                'échéance de conservation de l''établissement (S-541)', v_maintenant);
+                'échéance de conservation de l''établissement (S-541)', now());
     END IF;
     RETURN v_lignes;
 END;
 $$;
 
+-- Purge par partition (2546), refermée : elle était ouverte à PUBLIC et croyait l'horloge de l'appelant. L'échéance est
+-- désormais bornée par `now()` et le registre porte l'heure de la base. Mêmes signatures.
+CREATE OR REPLACE FUNCTION public.acc_trace_purger_partition(p_mois DATE, p_maintenant TIMESTAMPTZ, p_lignes BIGINT, p_motif TEXT)
+RETURNS BOOLEAN
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    v_nom TEXT;
+BEGIN
+    IF p_mois IS DISTINCT FROM date_trunc('month', p_mois::timestamp)::date THEN
+        RAISE EXCEPTION 'mois de partition invalide' USING ERRCODE = '22023';
+    END IF;
+    -- Plancher : aucune partition n'est supprimée avant 12 mois après sa fin, quel que soit le réglage.
+    IF LEAST(COALESCE(p_maintenant, now()), now()) < ((p_mois + interval '1 month') + interval '12 months') THEN
+        RAISE EXCEPTION 'partition trop récente pour être purgée' USING ERRCODE = '22023';
+    END IF;
+    v_nom := 'acc_trace_' || to_char(p_mois, 'YYYYMM');
+    IF to_regclass('public.' || v_nom) IS NULL THEN
+        RETURN false;
+    END IF;
+    EXECUTE format('DROP TABLE public.%I', v_nom);
+    INSERT INTO public.acc_purge (id, partition_mois, issue, lignes, motif, le)
+    VALUES (gen_random_uuid(), p_mois, 'purgee', GREATEST(p_lignes, 0), left(p_motif, 200), now());
+    RETURN true;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.acc_trace_noter_purge_differee(p_mois DATE, p_maintenant TIMESTAMPTZ, p_lignes BIGINT, p_motif TEXT)
+RETURNS VOID
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+    INSERT INTO public.acc_purge (id, partition_mois, issue, lignes, motif, le)
+    VALUES (gen_random_uuid(), p_mois, 'differee', GREATEST(p_lignes, 0), left(p_motif, 200), now())
+$$;
+
 -- Droit d'exécution : retiré à PUBLIC, donné aux seuls rôles qui écrivent déjà des traces.
-REVOKE ALL ON FUNCTION public.acc_trace_effacer_mois(UUID, DATE, TIMESTAMPTZ) FROM PUBLIC;
 DO $$
 DECLARE
     g RECORD;
+    f TEXT;
 BEGIN
-    FOR g IN
-        SELECT DISTINCT a.grantee
-          FROM pg_catalog.pg_class c
-          CROSS JOIN LATERAL pg_catalog.aclexplode(c.relacl) a
-         WHERE c.oid = 'public.acc_trace'::pg_catalog.regclass
-           AND a.grantee <> 0 AND a.grantee <> c.relowner AND a.privilege_type = 'INSERT'
+    FOREACH f IN ARRAY ARRAY[
+        'public.acc_trace_effacer_mois(uuid, date, timestamptz)',
+        'public.acc_trace_purger_partition(date, timestamptz, bigint, text)',
+        'public.acc_trace_noter_purge_differee(date, timestamptz, bigint, text)']
     LOOP
-        EXECUTE pg_catalog.format(
-            'GRANT EXECUTE ON FUNCTION public.acc_trace_effacer_mois(UUID, DATE, TIMESTAMPTZ) TO %I',
-            pg_catalog.pg_get_userbyid(g.grantee));
+        EXECUTE pg_catalog.format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', f);
+        FOR g IN
+            SELECT DISTINCT a.grantee
+              FROM pg_catalog.pg_class c
+              CROSS JOIN LATERAL pg_catalog.aclexplode(c.relacl) a
+             WHERE c.oid = 'public.acc_trace'::pg_catalog.regclass
+               AND a.grantee <> 0 AND a.grantee <> c.relowner AND a.privilege_type = 'INSERT'
+        LOOP
+            EXECUTE pg_catalog.format('GRANT EXECUTE ON FUNCTION %s TO %I', f, pg_catalog.pg_get_userbyid(g.grantee));
+        END LOOP;
     END LOOP;
 END
 $$;

@@ -1153,7 +1153,7 @@ async fn g4b_reglages_bornes_journal_et_defauts() {
         "{sans:?}"
     );
     let motif = "contentieux en cours sur l'année";
-    ent.acces_reglage_modifier_motive(etab, dir, DIR, "acces_trace_mois", 24, Some(motif))
+    ent.acces_reglage_modifier_motive(etab, dir, DIR, "acces_trace_mois", 24, Some(motif), false)
         .await
         .unwrap();
     assert!(ent
@@ -1162,9 +1162,24 @@ async fn g4b_reglages_bornes_journal_et_defauts() {
         .unwrap()
         .iter()
         .any(|h| h.motif.as_deref() == Some(motif)));
-    ent.acces_reglage_modifier(etab, dir, DIR, "acces_trace_mois", 12)
+    // TR35 : la baisse exige motif et confirmation.
+    for (m, confirme) in [(None, true), (Some(motif), false)] {
+        let r = ent
+            .acces_reglage_modifier_motive(etab, dir, DIR, "acces_trace_mois", 12, m, confirme)
+            .await;
+        assert!(matches!(r, Err(EntDbError::SaisieInvalide(_))), "{r:?}");
+    }
+    ent.acces_reglage_modifier_motive(etab, dir, DIR, "acces_trace_mois", 12, Some(motif), true)
         .await
         .unwrap();
+    let (retenue, suivie_le, _) = ent
+        .acces_trace_effacement_annonce(etab, dir, DIR)
+        .await
+        .unwrap();
+    assert!(
+        retenue >= 24 && suivie_le.is_some(),
+        "{retenue} {suivie_le:?}"
+    );
 }
 
 /// Purge par **partition** : le plancher de 12 mois tient en base, une partition d'un sujet visé par une demande ouverte est
@@ -1189,6 +1204,18 @@ async fn g4b_purge_par_partition_et_gel_par_demande_ouverte() {
         .execute(ent.pool_verif())
         .await;
     assert!(r.is_err(), "plancher de 12 mois");
+    // TR35 : un mois récent reste refusé même avec une horloge d'appelant très avancée (bornée par now()).
+    let recent = domain_eleve::horloge::jour_paris()
+        .with_day(1)
+        .unwrap()
+        .checked_sub_months(chrono::Months::new(5))
+        .unwrap();
+    let r =
+        sqlx::query("SELECT public.acc_trace_purger_partition($1::date, '2100-01-01', 0, 'test')")
+            .bind(recent)
+            .execute(ent.pool_verif())
+            .await;
+    assert!(r.is_err(), "horloge avancée");
     // Mars 2018 : consultation de Léa, sujet d'une demande ouverte → gelée. Avril 2018 : sujet sans demande → purgée.
     let d = demande(&ent, &cast, "titulaire_autorite", Some(parent)).await;
     inserer_trace(
@@ -1500,12 +1527,27 @@ async fn tr35_effacement_a_l_echeance_de_chaque_etablissement() {
     let court = etab_neuf(&ent, 12).await;
     let long = etab_neuf(&ent, 60).await;
     let gele = etab_neuf(&ent, 12).await;
+    // Durée abaissée de 60 à 12 il y a moins de 30 jours (retenue : 60), et il y a plus de 30 jours (retenue : 12).
+    let abaisse = etab_neuf(&ent, 12).await;
+    let ancien = etab_neuf(&ent, 12).await;
+    for (e, jours) in [(abaisse, 2), (ancien, 31)] {
+        sqlx::query(
+            "INSERT INTO rgp_reglage_journal (id, etablissement_id, reglage, ancienne_valeur, nouvelle_valeur, le)
+             VALUES ($1, $2, 'acces_trace_mois', '60', '12', now() - make_interval(days => $3))",
+        )
+        .bind(Uuid::new_v4())
+        .bind(e)
+        .bind(jours)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    }
     let premier = domain_eleve::horloge::jour_paris().with_day(1).unwrap();
     // 45 mois : échu à 12 mois, pas à 60.
     let mois = premier.checked_sub_months(chrono::Months::new(45)).unwrap();
     let quand = Utc.from_utc_datetime(&mois.and_hms_opt(9, 0, 0).unwrap()) + Duration::days(4);
     let agent = Uuid::new_v4();
-    for e in [court, long, gele] {
+    for e in [court, long, gele, abaisse, ancien] {
         inserer_trace(
             &ent, e, quand, agent, PROF, None, "dossier", false, false, true,
         )
@@ -1563,13 +1605,21 @@ async fn tr35_effacement_a_l_echeance_de_chaque_etablissement() {
     );
     assert_eq!(reste(court).await, 1);
 
+    assert!(
+        effacer(&ent, abaisse, abaisse, mois).await.is_err(),
+        "baisse récente"
+    );
+    assert_eq!(effacer(&ent, ancien, ancien, mois).await.unwrap(), 1);
+
     let r = ent
         .acces_purger_filtre_a(Utc::now(), Some(&[mois]))
         .await
         .unwrap();
     assert!(r.effacees.contains(&(court, mois, 1)), "{r:?}");
     assert!(
-        !r.effacees.iter().any(|x| x.0 == long || x.0 == gele),
+        !r.effacees
+            .iter()
+            .any(|x| x.0 == long || x.0 == gele || x.0 == abaisse),
         "{r:?}"
     );
     assert_eq!(
@@ -1588,6 +1638,15 @@ async fn tr35_effacement_a_l_echeance_de_chaque_etablissement() {
     assert_eq!(registre.len(), 2, "{registre:?}");
     assert!(registre.contains(&(court, "purgee".into(), 1)));
     assert!(registre.contains(&(gele, "differee".into(), 1)));
+    // Le registre porte l'heure de la base, pas celle de l'appelant.
+    let antidatees: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM acc_purge WHERE etablissement_id = $1 AND le < now() - interval '1 hour'",
+    )
+    .bind(court)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(antidatees, 0);
     assert_eq!(effacer(&ent, gele, gele, mois).await.unwrap(), -1);
     // Après un effacement, le DELETE direct échoue encore.
     assert!(

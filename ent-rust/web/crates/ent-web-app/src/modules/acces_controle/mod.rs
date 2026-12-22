@@ -11,6 +11,7 @@
 
 pub mod modele;
 
+use chrono::NaiveDate;
 use ent_web_api::acces_traces_types::{
     AlerteAccesDto, AlerteSuiteBody, ChangementReglageDto, ControleCloreBody, ControleDemandeBody,
     ControleDto, ControleOuvrirBody, DifferBody, LigneReglageDto, NomAgentBody, ReglageAccesBody,
@@ -18,8 +19,8 @@ use ent_web_api::acces_traces_types::{
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette, TonEtat,
-    Variante, ZoneTexte,
+    Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette,
+    TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -404,7 +405,10 @@ fn SectionReglages() -> impl IntoView {
                 }.into_any(),
                 Some(Ok(r)) => view! {
                     <ul class="ui-liste">
-                        {r.lignes.into_iter().map(|l| view! { <LigneReglage l=l ecriture=ecriture/> }).collect_view()}
+                        {r.lignes.into_iter().map(|l| {
+                            let annonce = (r.traces_duree_retenue, r.traces_baisse_suivie_le, r.traces_baisse_du_jour_le);
+                            view! { <LigneReglage l=l annonce=annonce ecriture=ecriture/> }
+                        }).collect_view()}
                     </ul>
                     <Historique h=r.historique/>
                 }.into_any(),
@@ -414,7 +418,26 @@ fn SectionReglages() -> impl IntoView {
 }
 
 #[component]
-fn LigneReglage(l: LigneReglageDto, ecriture: Ecriture) -> impl IntoView {
+fn LigneReglage(
+    l: LigneReglageDto,
+    annonce: (i32, Option<NaiveDate>, Option<NaiveDate>),
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let (retenue, suivie_le, du_jour_le) = annonce;
+    let actuelle = i64::from(l.valeur);
+    let confirmer = RwSignal::new(false);
+    let jj = |d: NaiveDate| d.format("%d/%m/%Y").to_string();
+    let en_attente = suivie_le.map(|d| {
+        format!(
+            "Une baisse récente n'est pas encore suivie : les traces sont gardées {retenue} mois jusqu'au {}, \
+             l'effacement à la nouvelle durée suivra à partir de cette date.",
+            jj(d)
+        )
+    });
+    let si_baisse = format!(
+        "Je confirme la baisse : les traces plus anciennes que la nouvelle durée seront effacées à partir du {}.",
+        du_jour_le.map(jj).unwrap_or_else(|| "trentième jour".to_string())
+    );
     let valeur = RwSignal::new(l.valeur.to_string());
     let code = l.code.clone();
     let (min, max) = (l.min, l.max);
@@ -434,6 +457,13 @@ fn LigneReglage(l: LigneReglageDto, ecriture: Ecriture) -> impl IntoView {
             ));
             return;
         }
+        let confirmer_baisse = confirmer.get_untracked();
+        if duree && v < actuelle && (motif.chars().count() < 10 || !confirmer_baisse) {
+            invalide.set(Some(
+                "Pour baisser la durée, écrivez le motif (10 caractères au moins) et cochez la confirmation.".to_string(),
+            ));
+            return;
+        }
         invalide.set(None);
         let code = code.clone();
         ecriture.lancer(async move {
@@ -442,6 +472,7 @@ fn LigneReglage(l: LigneReglageDto, ecriture: Ecriture) -> impl IntoView {
                     reglage: code,
                     valeur: i32::try_from(v).unwrap_or(0),
                     motif: (!motif.is_empty()).then_some(motif),
+                    confirmer_baisse,
                 })
                 .await?;
             Ok("Réglage enregistré.".to_string())
@@ -455,12 +486,16 @@ fn LigneReglage(l: LigneReglageDto, ecriture: Ecriture) -> impl IntoView {
                 <ChampTexte id=format!("acces-reglage-{}", l.code) libelle="Valeur".to_string() valeur=valeur/>
                 {duree.then(|| view! {
                     <p>
-                        "Chaque établissement voit ses traces effacées à sa propre échéance, mois entier par mois entier. \
+                        "Chaque établissement voit ses traces d'accès effacées à sa propre échéance, mois entier par mois \
+                         entier. Attention : chaque consultation est aussi copiée dans le journal des modifications de \
+                         l'établissement, et cette copie n'est pas effacée. \
                          La CNIL (délibération 2021-122) recommande six mois à un an ; trois ans au plus dans les cas \
                          courants, avec une justification écrite ; au-delà, seulement si un texte ou un risque particulier \
                          l'impose. Allonger la durée ne fait pas revenir les traces déjà effacées."
                     </p>
-                    <ChampTexte id="acces-reglage-motif" libelle="Motif (exigé au-delà de 12 mois)".to_string() valeur=motif/>
+                    {en_attente.clone().map(|m| view! { <p>{m}</p> })}
+                    <ChampTexte id="acces-reglage-motif" libelle="Motif (exigé au-delà de 12 mois et pour toute baisse)".to_string() valeur=motif/>
+                    <Case id="acces-reglage-baisse" libelle=si_baisse.clone() coche=confirmer/>
                 })}
                 {move || invalide.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
                 <Bouton variante=Variante::Secondaire

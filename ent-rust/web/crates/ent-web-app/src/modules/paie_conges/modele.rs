@@ -93,6 +93,11 @@ pub const FERIES_TRAVAILLABLES: &[(&str, &str)] = &[
     ("saint_etienne", "26 décembre (Alsace-Moselle)"),
 ];
 
+/// Limite du décompte, à dire là où un congé se saisit.
+pub const AVIS_TEMPS_PARTIEL: &str = "Temps partiel non géré par le décompte des congés : l'ENT ne connaît pas les jours \
+     travaillés. Comme premier jour d'absence, saisissez le premier jour qui aurait dû être travaillé, et faites vérifier \
+     le nombre de jours décomptés par la paie.";
+
 /// La phrase qui dit l'effet du mode de décompte.
 pub fn phrase_decompte(mode: &str) -> &'static str {
     if mode == "ouvres" {

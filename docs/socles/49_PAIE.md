@@ -1722,8 +1722,10 @@ Statut : **proposé** (non validé par Florian ni par l'expert paie).
   référentiel (30 jours, diviseur 26) est en ouvrables.
 - **Changement de mode** avec des soldes : seulement à compter du 1er juin de la période en cours, avant toute acquisition ou
   prise de la période, avec conversion confirmée (un mouvement de correction par salarié) et trace (`ent_rh_conges_mode`).
-- **Employeurs existants** : en ouvrés si la dernière règle `cp` de l'établissement donne au plus 2,2 jours par mois, sinon en
-  ouvrables. Aucun mouvement n'est réécrit.
+- **Employeurs existants** : en ouvrés si la dernière règle `cp` de l'établissement donne au plus 2,2 jours par mois ; sans
+  règle `cp`, en ouvrés si l'employeur a déjà des mouvements `cp` ; sinon en ouvrables.
+- **Temps partiel : non géré.** Les écrans de saisie d'un congé le disent (le premier jour compté est le premier jour qui aurait
+  dû être travaillé ; nombre de jours à faire vérifier par la paie). Aucun mouvement n'est réécrit.
 
 **Constat avant ce réglage** : le décompte était en ouvrés (lundi à vendredi, fériés compris) alors que l'indemnité et la
 provision supposaient des ouvrables (30 jours, diviseur 26) ; l'acquisition suivait la règle saisie. Les dates d'absence

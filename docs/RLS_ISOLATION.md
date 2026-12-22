@@ -123,6 +123,11 @@ REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON ent_msg_annulation_garde FROM ent_app
 -- l'auteur est affirmé par l'appelant (la base ne connaît pas l'utilisateur de l'application) ; seul `ent_app` peut donc
 -- ouvrir un jeton, mais il peut le faire pour tout message planifié dont il connaît l'auteur.
 GRANT EXECUTE ON FUNCTION ent_msg_annulation_ouvrir(uuid, uuid, uuid) TO ent_app;
+-- Purge des traces d'accès (migration 6465) : retirées à PUBLIC, à donner si `ent_app` est créé après les migrations.
+GRANT EXECUTE ON FUNCTION acc_trace_effacer_mois(uuid, date, timestamptz) TO ent_app;
+GRANT EXECUTE ON FUNCTION acc_trace_purger_partition(date, timestamptz, bigint, text) TO ent_app;
+GRANT EXECUTE ON FUNCTION acc_trace_noter_purge_differee(date, timestamptz, bigint, text) TO ent_app;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON acc_trace_effacement FROM ent_app;
 
 -- 4. Mode strict de la RLS au niveau du rôle (fail-closed). Voir 2.4 avant d'activer.
 ALTER ROLE ent_app SET app.rls_strict = 'on';

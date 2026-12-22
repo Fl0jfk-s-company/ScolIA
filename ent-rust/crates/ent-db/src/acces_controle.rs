@@ -484,12 +484,13 @@ impl PgEnt {
         reglage: &str,
         valeur: i32,
     ) -> Result<Vec<LigneReglage>, EntDbError> {
-        self.acces_reglage_modifier_motive(etab, acteur, role, reglage, valeur, None)
+        self.acces_reglage_modifier_motive(etab, acteur, role, reglage, valeur, None, false)
             .await
     }
 
     /// Comme [`Self::acces_reglage_modifier`], avec le motif écrit, exigé pour conserver les traces plus de 12 mois (CNIL,
-    /// délibération 2021-122 : six mois à un an recommandés, au-delà avec justification écrite).
+    /// délibération 2021-122 : six mois à un an recommandés, au-delà avec justification écrite). Baisser la durée exige
+    /// aussi un motif, et une confirmation.
     pub async fn acces_reglage_modifier_motive(
         &self,
         etab: Uuid,
@@ -498,6 +499,7 @@ impl PgEnt {
         reglage: &str,
         valeur: i32,
         motif: Option<&str>,
+        confirmer_baisse: bool,
     ) -> Result<Vec<LigneReglage>, EntDbError> {
         self.exiger_action_etab(etab, acteur, role, Action::ConformiteGerer)
             .await?;
@@ -522,6 +524,11 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let avant = valeur_de(&lire_reglage_acces(&mut tx, etab).await?, code);
+        if *code == "acces_trace_mois" && valeur < avant && (motif.is_none() || !confirmer_baisse) {
+            return Err(EntDbError::SaisieInvalide(
+                "baisser la durée de conservation demande un motif écrit et une confirmation",
+            ));
+        }
         // Colonne choisie dans la liste fermée ci-dessus : jamais d'entrée libre.
         let sql = format!(
             "INSERT INTO rgp_reglage (etablissement_id, {code}, modifie_par_compte_id) VALUES ($1, $2, $3)
@@ -553,6 +560,43 @@ impl PgEnt {
     }
 
     /// Historique des réglages RGPD (les 100 dernières modifications).
+    /// Ce que l'écran annonce sur la durée des traces : durée retenue pour l'effacement, date à partir de laquelle une
+    /// baisse récente sera suivie (s'il y en a une), date qui vaudrait pour une baisse faite aujourd'hui.
+    pub async fn acces_trace_effacement_annonce(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(i32, Option<NaiveDate>, NaiveDate), EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::ConformiteGerer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let (retenue, reglee): (i32, i32) = (
+            sqlx::query_scalar("SELECT public.acc_trace_duree_retenue($1)")
+                .bind(etab)
+                .fetch_one(&mut *tx)
+                .await?,
+            lire_reglage_acces(&mut tx, etab).await?.trace_mois,
+        );
+        let en_cours: Option<NaiveDate> = sqlx::query_scalar(
+            "SELECT CASE WHEN max(le) IS NULL THEN NULL
+                         ELSE ent_aujourdhui_etab($1, max(le) + interval '30 days') END
+               FROM rgp_reglage_journal
+              WHERE etablissement_id = $1 AND reglage = 'acces_trace_mois' AND le > now() - interval '30 days'
+                AND ancienne_valeur ~ '^[0-9]{1,4}$' AND ancienne_valeur::int > $2",
+        )
+        .bind(etab)
+        .bind(reglee)
+        .fetch_one(&mut *tx)
+        .await?;
+        let si_baisse: NaiveDate =
+            sqlx::query_scalar("SELECT ent_aujourdhui_etab($1, now() + interval '30 days')")
+                .bind(etab)
+                .fetch_one(&mut *tx)
+                .await?;
+        Ok((retenue, en_cours, si_baisse))
+    }
+
     pub async fn acces_reglages_historique(
         &self,
         etab: Uuid,
@@ -1483,7 +1527,11 @@ impl PgEnt {
         let mut durees: Vec<(Uuid, i32)> = Vec::new();
         for e in &etabs {
             let mut tx = TenantTx::begin(self.pool(), *e).await?;
-            let duree = lire_reglage_acces(&mut tx, *e).await?.trace_mois.max(12);
+            // Durée retenue : la plus longue des 30 derniers jours (la même que la fonction d'effacement).
+            let duree: i32 = sqlx::query_scalar("SELECT public.acc_trace_duree_retenue($1)")
+                .bind(*e)
+                .fetch_one(&mut *tx)
+                .await?;
             durees.push((*e, duree));
             mois_max = mois_max.max(duree);
         }
@@ -1569,11 +1617,11 @@ impl PgEnt {
             }
             // Différée : une ligne de registre par semaine et par partition, et l'alerte du DPO de chaque établissement.
             let deja: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM acc_purge WHERE partition_mois = $1 AND issue = 'differee' AND le > $2 \
-                    AND etablissement_id IS NULL)",
+                "SELECT EXISTS (SELECT 1 FROM acc_purge WHERE partition_mois = $1 AND issue = 'differee' \
+                    AND le > LEAST($2, now()) - interval '7 days' AND etablissement_id IS NULL)",
             )
             .bind(m)
-            .bind(maintenant - Duration::days(7))
+            .bind(maintenant)
             .fetch_one(&mut *conn)
             .await?;
             if !deja {

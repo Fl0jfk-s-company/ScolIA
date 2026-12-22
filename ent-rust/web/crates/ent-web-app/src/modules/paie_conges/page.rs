@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::modele::{
     jours_en_milli, lire_date, phrase_decompte, phrase_indemnite, phrase_jours,
-    phrase_regularisation, pourcent_en_pm, FERIES_TRAVAILLABLES,
+    phrase_regularisation, pourcent_en_pm, AVIS_TEMPS_PARTIEL, FERIES_TRAVAILLABLES,
 };
 use crate::modules::paie_variables::modele::{euros, montant_en_centimes};
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
@@ -432,6 +432,7 @@ fn Contenu() -> impl IntoView {
             }}
             <ChampTexte id="cg-annee" libelle="Année de juin de la période de référence (2025 = juin 2025 à mai 2026)" valeur=annee requis=true inputmode="numeric"/>
             <ChampTexte id="cg-jours" libelle="Jours de congés pris (dans le décompte de l'employeur)" valeur=jours requis=true inputmode="decimal"/>
+            <p class="texte-attenue">{AVIS_TEMPS_PARTIEL}</p>
             <div class="rh-actions">
                 <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=calculer>"Calculer l'indemnité"</Bouton>
             </div>
@@ -694,6 +695,7 @@ fn SectionDecompte(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView 
                 ("ouvres".to_string(), "Jours ouvrés (25 par an)".to_string()),
             ]/>
             <p>{move || phrase_decompte(&mode.get())}</p>
+            <p class="texte-attenue">{AVIS_TEMPS_PARTIEL}</p>
             <fieldset>
                 <legend>"Jours fériés travaillés (décomptés comme des jours ordinaires)"</legend>
                 {feries.iter().map(|(c, l, coche)| view! {

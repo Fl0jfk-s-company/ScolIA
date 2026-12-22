@@ -12,13 +12,21 @@ ALTER TABLE public.ent_rh_regle_acquisition ALTER COLUMN conges_mode SET DEFAULT
 ALTER TABLE public.ent_rh_regle_acquisition ALTER COLUMN conges_mode SET NOT NULL;
 
 -- Un employeur déjà là dont la dernière règle `cp` donne 25 jours par an reste en jours ouvrés : ses soldes ne bougent pas.
+-- Sans règle `cp` mais avec des mouvements `cp` (soldes saisis à la main, congés déjà comptés), il reste en ouvrés aussi :
+-- c'est le décompte qu'il subissait.
 ALTER TABLE public.ent_rh_employeur ADD COLUMN IF NOT EXISTS conges_mode TEXT;
 UPDATE public.ent_rh_employeur e
    SET conges_mode = COALESCE((
         SELECT r.conges_mode FROM public.ent_rh_regle_acquisition r
           JOIN public.ent_rh_compteur_type t ON t.etablissement_id = r.etablissement_id AND t.id = r.type_id
          WHERE r.etablissement_id = e.etablissement_id AND t.code = 'cp'
-         ORDER BY r.du DESC LIMIT 1), 'ouvrables')
+         ORDER BY r.du DESC LIMIT 1),
+        (SELECT 'ouvres' FROM public.ent_rh_compteur_mvt m
+           JOIN public.ent_rh_compteur_type t ON t.etablissement_id = m.etablissement_id AND t.id = m.type_id
+           JOIN public.ent_rh_salarie s ON s.etablissement_id = m.etablissement_id AND s.id = m.salarie_id
+          WHERE s.etablissement_id = e.etablissement_id AND s.employeur_id = e.id AND t.code = 'cp'
+          LIMIT 1),
+        'ouvrables')
  WHERE e.conges_mode IS NULL;
 ALTER TABLE public.ent_rh_employeur ALTER COLUMN conges_mode SET DEFAULT 'ouvrables';
 ALTER TABLE public.ent_rh_employeur ALTER COLUMN conges_mode SET NOT NULL;
