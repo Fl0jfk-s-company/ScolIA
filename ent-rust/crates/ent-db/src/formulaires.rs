@@ -706,7 +706,7 @@ impl PgEnt {
         if f.type_formulaire == "autorisation" {
             // Une autorisation ne se demande qu'aux titulaires qui ont le droit `autoriser_sorties` (FD-10).
             let ayants: Vec<(Uuid,)> = sqlx::query_as(
-                "SELECT DISTINCT k.user_id FROM ent_eleve_lien_communicant k
+                "SELECT DISTINCT k.user_id FROM ent_eleve_lien_famille k
                   WHERE k.etablissement_id = $1 AND k.eleve_id = ANY($2)
                     AND k.autorite_parentale AND k.peut_autoriser_sorties AND k.user_id IS NOT NULL",
             )
@@ -924,7 +924,7 @@ impl PgEnt {
     ) -> Result<Vec<Enfant>, EntDbError> {
         let rows: Vec<(Uuid, String, String, bool)> = sqlx::query_as(
             "SELECT e.id, e.prenom, 'responsable' AS qualite, bool_or(l.peut_autoriser_sorties)
-               FROM ent_eleve_lien_communicant l
+               FROM ent_eleve_lien_famille l
                JOIN ent_eleve e ON e.id = l.eleve_id AND e.etablissement_id = l.etablissement_id
               WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.autorite_parentale
                 AND NOT ent_eleve_decide_seul($1, e.id)

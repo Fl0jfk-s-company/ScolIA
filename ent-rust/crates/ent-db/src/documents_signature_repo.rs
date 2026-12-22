@@ -418,7 +418,7 @@ pub(crate) async fn titulaire_en_droit(
     jour: NaiveDate,
 ) -> Result<bool, EntDbError> {
     let (ok,): (bool,) = sqlx::query_as(
-        "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien l
+        "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_famille l
                          WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.personne_id = $3
                            AND l.autorite_parentale AND l.suspendu_le IS NULL
                            AND (l.date_debut IS NULL OR l.date_debut <= $4)
@@ -889,7 +889,7 @@ impl PgEnt {
                 tous.push(SignataireDemande::eleve(eleve));
             } else {
                 if n.regle != RegleAccord::Aucun {
-                    let titulaires = titulaires_destinataires(&mut tx, a.etablissement_id, eleve, jour).await?;
+                    let titulaires = titulaires_destinataires(&mut tx, a.etablissement_id, eleve, jour, crate::documents::Domaine::Scolarite).await?;
                     if titulaires.is_empty() {
                         return Err(refus(RefusMetier::Conflit, "aucun titulaire en droit de signer pour cet élève"));
                     }
@@ -1564,7 +1564,7 @@ pub(crate) async fn signataire_en_droit(
     let jour = jour_etab(conn, etab).await?;
     let (ok,): (bool,) = sqlx::query_as(
         "SELECT COALESCE((SELECT s.role <> 'titulaire' OR EXISTS (
-                    SELECT 1 FROM ent_eleve_lien l
+                    SELECT 1 FROM ent_eleve_lien_famille l
                       JOIN ent_doc_circuit c ON c.etablissement_id = s.etablissement_id AND c.id = s.circuit_id
                       JOIN ent_doc_document d ON d.etablissement_id = c.etablissement_id AND d.id = c.document_id
                      WHERE l.etablissement_id = s.etablissement_id AND l.personne_id = s.personne_id AND l.eleve_id = d.eleve_id
@@ -1599,7 +1599,7 @@ pub(crate) async fn est_signataire_du_circuit(
              WHERE s.etablissement_id = $1 AND s.circuit_id = $2
                AND COALESCE(p.user_id, ap.user_id, ec.user_id) = $3
                AND (s.role <> 'titulaire' OR EXISTS (
-                    SELECT 1 FROM ent_eleve_lien l
+                    SELECT 1 FROM ent_eleve_lien_famille l
                      WHERE l.etablissement_id = s.etablissement_id AND l.personne_id = s.personne_id AND l.eleve_id = d.eleve_id
                        AND l.autorite_parentale AND l.suspendu_le IS NULL
                        AND (l.date_debut IS NULL OR l.date_debut <= $4) AND (l.date_fin IS NULL OR l.date_fin >= $4))))",

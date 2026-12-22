@@ -43,7 +43,7 @@ fn usage(code: &str) -> NouvelUsage {
     NouvelUsage { code: code.into(), libelle: format!("Usage {code}"), mission: false }
 }
 
-fn objet_propre(code: &str, nature: &str, regle: &str, droit: Option<&str>, usages: &[&str]) -> NouvelObjet {
+pub(crate) fn objet_propre(code: &str, nature: &str, regle: &str, droit: Option<&str>, usages: &[&str]) -> NouvelObjet {
     NouvelObjet {
         code: code.into(),
         libelle: format!("Objet {code}"),
@@ -63,7 +63,7 @@ fn objet_propre(code: &str, nature: &str, regle: &str, droit: Option<&str>, usag
 }
 
 /// Crée un objet propre et publie sa version 1.
-async fn objet_publie(ent: &PgEnt, etab: Uuid, dir: Uuid, n: NouvelObjet) -> ObjetAccord {
+pub(crate) async fn objet_publie(ent: &PgEnt, etab: Uuid, dir: Uuid, n: NouvelObjet) -> ObjetAccord {
     let code = n.code.clone();
     ent.accords_creer_objet(etab, dir, DIR, n).await.unwrap();
     ent.accords_publier_version(etab, dir, DIR, &code, None).await.unwrap();

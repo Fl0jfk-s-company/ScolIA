@@ -141,6 +141,23 @@ async fn compte_eleve_et_parent_sous_interdiction_ne_lisent_pas_les_annonces_aux
     .unwrap();
     {
         let (pid,) = personne.expect("lien actif de Lily");
+        // Une interdiction de remise ferme le dossier de l'enfant, pas les annonces (D-342).
+        sqlx::query(
+            "INSERT INTO ent_eleve_interdiction
+                (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
+             VALUES ($1,$2,$3,$4, ARRAY['remise'], 'decision_justice', 'ne pas remettre',
+                     ent_aujourdhui_etab($2) - 1, $5)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(harry)
+        .bind(pid)
+        .bind(dir)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+        let vue = ent.list_annonces_famille_for_actor(etab, lily, Role::Parent.as_str(), harry).await.unwrap();
+        assert!(vue.iter().any(|a| a.id == a_tous.id), "interdiction de remise : annonces toujours lues");
         sqlx::query(
             "INSERT INTO ent_eleve_interdiction
                 (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)

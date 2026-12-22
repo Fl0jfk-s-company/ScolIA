@@ -229,10 +229,13 @@ pub(crate) async fn titulaires_destinataires(
     etab: Uuid,
     eleve: Uuid,
     jour: NaiveDate,
+    domaine: Domaine,
 ) -> Result<Vec<DestinataireDoc>, EntDbError> {
-    let lignes: Vec<(Uuid, String, Option<String>, bool)> = sqlx::query_as(
+    // D-342 : un responsable visé par une interdiction ne reçoit rien sur l'enfant, sauf ce qu'il paie.
+    let vue = if domaine == Domaine::Financier { "ent_eleve_lien_actif" } else { "ent_eleve_lien_famille" };
+    let lignes: Vec<(Uuid, String, Option<String>, bool)> = sqlx::query_as(&format!(
         "SELECT p.id, p.nom, p.prenom, p.user_id IS NOT NULL
-           FROM ent_eleve_lien l
+           FROM {vue} l
            JOIN ent_personne p ON p.etablissement_id = l.etablissement_id AND p.id = l.personne_id
           WHERE l.etablissement_id = $1 AND l.eleve_id = $2
             AND l.autorite_parentale AND l.suspendu_le IS NULL
@@ -240,7 +243,7 @@ pub(crate) async fn titulaires_destinataires(
             AND (l.date_fin IS NULL OR l.date_fin >= $3)
             AND p.fusionnee_dans IS NULL
           ORDER BY p.nom, p.id",
-    )
+    ))
     .bind(etab)
     .bind(eleve)
     .bind(jour)
@@ -476,7 +479,7 @@ impl PgEnt {
                 None => Vec::new(),
             }
         } else {
-            titulaires_destinataires(&mut tx, a.etablissement_id, eleve_id, jour).await?
+            titulaires_destinataires(&mut tx, a.etablissement_id, eleve_id, jour, Domaine::Scolarite).await?
         };
         // Signataire désigné pour la nature : si l'émetteur n'est pas lui, « par délégation » (R-D3, §9.6).
         let designe: Option<(Option<Uuid>,)> = sqlx::query_as(

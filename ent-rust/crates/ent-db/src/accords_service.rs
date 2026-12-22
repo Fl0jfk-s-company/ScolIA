@@ -1005,7 +1005,7 @@ impl PgEnt {
         }
         let cond = condition_droit_lien(objet.droit_lien_code.as_deref());
         let titulaire: Option<(i32,)> = sqlx::query_as(&format!(
-            "SELECT 1 FROM ent_eleve_lien_communicant l
+            "SELECT 1 FROM ent_eleve_lien_famille l
               WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.user_id = $3 AND l.autorite_parentale AND {cond}"
         ))
         .bind(etab)
@@ -1404,7 +1404,7 @@ impl PgEnt {
         .map_err(db)?;
         // Enfants dont je suis titulaire communicant, ou moi-même (compte élève).
         let enfants: Vec<(Uuid, String)> = sqlx::query_as(
-            "SELECT DISTINCT e.id, e.prenom FROM ent_eleve_lien_communicant l
+            "SELECT DISTINCT e.id, e.prenom FROM ent_eleve_lien_famille l
                JOIN ent_eleve e ON e.etablissement_id = l.etablissement_id AND e.id = l.eleve_id
               WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.autorite_parentale
              UNION

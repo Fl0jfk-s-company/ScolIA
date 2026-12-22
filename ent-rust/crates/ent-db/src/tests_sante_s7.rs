@@ -77,7 +77,7 @@ async fn prepare(rang: usize) -> Option<Fx> {
     sqlx::query("INSERT INTO ent_sortie_encadrant (id, etablissement_id, sortie_id, personne_id, role) VALUES ($1, $2, $3, $4, 'intervenant')")
         .bind(Uuid::new_v4()).bind(etab).bind(sortie).bind(personnes[1]).execute(pool).await.unwrap();
     for e in [el.id, autre] {
-        sqlx::query("INSERT INTO ent_sortie_participant (id, etablissement_id, sortie_id, eleve_id, etat) VALUES ($1, $2, $3, $4, 'inscrit')")
+        sqlx::query("INSERT INTO ent_sortie_participant (id, etablissement_id, sortie_id, eleve_id, etat, valide_direction) VALUES ($1, $2, $3, $4, 'inscrit', true)")
             .bind(Uuid::new_v4()).bind(etab).bind(sortie).bind(e).execute(pool).await.unwrap();
     }
     Some(Fx { parent: el.parent.user_id, el: el.id, ent, cast, etab, dir, prof, inf, sortie, trousse: tr.id })

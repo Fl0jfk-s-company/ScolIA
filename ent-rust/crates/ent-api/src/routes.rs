@@ -9836,7 +9836,7 @@ async fn put_reglage_plage_calme(
     ))
 }
 
-/// Liens créés après une interdiction de communication par libellé (D25).
+/// Liens créés après une interdiction par libellé (D25).
 async fn list_liens_a_verifier(
     State(state): State<AppState>,
     session: EntSession,

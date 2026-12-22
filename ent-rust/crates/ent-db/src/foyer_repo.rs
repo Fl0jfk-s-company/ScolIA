@@ -22,6 +22,15 @@ impl DroitLien {
         }
     }
 
+    /// Vue des liens à qui l'on écrit au sujet de l'enfant (D-342) : aucune interdiction en cours ; les notes suivent en
+    /// plus le réglage de la direction.
+    fn vue_sql(droit: Option<Self>) -> &'static str {
+        match droit {
+            Some(Self::Notes) => "ent_eleve_lien_scolarite",
+            _ => "ent_eleve_lien_famille",
+        }
+    }
+
     /// Fragment SQL (constant, jamais construit depuis une entrée) : exclut le responsable
     /// dont le compte a un lien sur l'élève avec ce droit retiré.
     pub fn filtre_sql(self) -> &'static str {
@@ -550,7 +559,34 @@ impl PgFoyerRepo {
         Ok(row.map(LienRow::into_lien))
     }
 
-    /// Liens ACTIFS d'un élève portant un compte (envois aux familles).
+    /// Comptes à qui l'établissement écrit au sujet de l'élève (hors messagerie) : aucune interdiction en cours, jamais
+    /// une personne « ne pas solliciter », avec le droit du lien demandé.
+    pub async fn comptes_famille_a_prevenir(
+        &self,
+        etablissement_id: Uuid,
+        eleve_id: Uuid,
+        droit: Option<DroitLien>,
+    ) -> Result<Vec<Uuid>, DomainError> {
+        let vue = DroitLien::vue_sql(droit);
+        let colonne = match droit {
+            Some(DroitLien::Notes) => "l.peut_voir_notes",
+            Some(DroitLien::VieScolaire) => "l.peut_voir_vs",
+            None => "true",
+        };
+        sqlx::query_scalar(&format!(
+            "SELECT DISTINCT l.user_id FROM {vue} l
+              WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.user_id IS NOT NULL AND {colonne}
+                AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve nps
+                                 WHERE nps.etablissement_id = l.etablissement_id AND nps.personne_id = l.personne_id
+                                   AND nps.ne_pas_solliciter)"
+        ))
+        .bind(etablissement_id)
+        .bind(eleve_id)
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .await
+        .map_err(map_sqlx)
+    }
+
     /// Liens à qui une communication à propos de l'élève peut être adressée (M0a, D1 et D6) :
     /// jamais une personne visée par une interdiction de communication ; avec
     /// `sollicitables_seulement`, jamais non plus une personne « ne pas solliciter »
@@ -772,10 +808,11 @@ impl PgFoyerRepo {
         droit: Option<DroitLien>,
     ) -> Result<Vec<String>, DomainError> {
         let filtre = droit.map_or("", DroitLien::filtre_sql);
+        let vue = DroitLien::vue_sql(droit);
         let sql = format!(
             r#"
             SELECT DISTINCT lower(btrim(COALESCE(NULLIF(btrim(p.email), ''), NULLIF(btrim(u.email), '')))) AS adresse
-            FROM ent_eleve_lien_communicant l
+            FROM {vue} l
             JOIN ent_personne p ON p.id = l.personne_id AND p.etablissement_id = l.etablissement_id
             LEFT JOIN ent_user u ON u.id = p.user_id
             LEFT JOIN ent_personne_preference pr ON pr.personne_id = p.id
@@ -819,10 +856,11 @@ impl PgFoyerRepo {
         droit: Option<DroitLien>,
     ) -> Result<Vec<String>, DomainError> {
         let filtre = droit.map_or("", DroitLien::filtre_sql);
+        let vue = DroitLien::vue_sql(droit);
         let sql = format!(
             r#"
             SELECT DISTINCT COALESCE(NULLIF(btrim(p.telephone), ''), NULLIF(btrim(u.telephone), '')) AS numero
-            FROM ent_eleve_lien_communicant l
+            FROM {vue} l
             JOIN ent_personne p ON p.id = l.personne_id AND p.etablissement_id = l.etablissement_id
             LEFT JOIN ent_user u ON u.id = p.user_id
             LEFT JOIN ent_personne_preference pr ON pr.personne_id = p.id

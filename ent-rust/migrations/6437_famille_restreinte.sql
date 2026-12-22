@@ -58,11 +58,13 @@ WHERE l.suspendu_le IS NULL
 
 -- Lecture de la scolarité (notes, bulletins, identité de l'enfant) : `restreint` = lien visé par une interdiction, ouvert
 -- par le seul réglage de l'établissement. Ces liens ne donnent aucun droit d'agir ni de localiser l'enfant.
+-- `restreint` reste la première colonne : une colonne ajoutée à `ent_eleve_lien` s'ajoute alors à la fin, et la migration
+-- se rejoue.
 CREATE OR REPLACE VIEW ent_eleve_lien_scolarite WITH (security_invoker = true) AS
-SELECT f.*, false AS restreint
+SELECT false AS restreint, f.*
 FROM ent_eleve_lien_famille f
 UNION ALL
-SELECT l.*, true AS restreint
+SELECT true AS restreint, l.*
 FROM ent_eleve_lien l
 JOIN ent_personne p
   ON p.id = l.personne_id AND p.etablissement_id = l.etablissement_id
@@ -77,6 +79,28 @@ WHERE l.suspendu_le IS NULL
   AND NOT EXISTS (SELECT 1 FROM ent_lien_interdictions(l.etablissement_id, l.eleve_id, l.id, l.personne_id, l.created_at) i
                    WHERE 'communication' = ANY (i.objet) OR i.fondement = 'ordonnance_protection');
 
+-- Lien famille à qui l'établissement peut écrire de lui-même : jamais une personne « ne pas solliciter » (D6).
+CREATE OR REPLACE VIEW ent_eleve_lien_famille_sollicitable WITH (security_invoker = true) AS
+SELECT f.*
+FROM ent_eleve_lien_famille f
+WHERE NOT EXISTS (SELECT 1 FROM ent_personne_reserve nps
+                   WHERE nps.etablissement_id = f.etablissement_id AND nps.personne_id = f.personne_id
+                     AND nps.ne_pas_solliciter);
+
+-- Droits de la défense : le représentant légal d'un mineur est partie à la procédure disciplinaire. Il y accède malgré une
+-- interdiction de remise, de visite ou de contact ; jamais sous interdiction de communication ni ordonnance de protection.
+CREATE OR REPLACE VIEW ent_eleve_lien_defense WITH (security_invoker = true) AS
+SELECT l.*
+FROM ent_eleve_lien l
+JOIN ent_personne p
+  ON p.id = l.personne_id AND p.etablissement_id = l.etablissement_id
+WHERE l.suspendu_le IS NULL
+  AND (l.date_debut IS NULL OR l.date_debut <= ent_aujourdhui_etab(l.etablissement_id))
+  AND (l.date_fin IS NULL OR l.date_fin >= ent_aujourdhui_etab(l.etablissement_id))
+  AND p.fusionnee_dans IS NULL
+  AND NOT EXISTS (SELECT 1 FROM ent_lien_interdictions(l.etablissement_id, l.eleve_id, l.id, l.personne_id, l.created_at) i
+                   WHERE 'communication' = ANY (i.objet) OR i.fondement = 'ordonnance_protection');
+
 -- Dossiers de réinscription déjà préparés : l'adresse d'un responsable y était recopiée et restait lisible après sa
 -- protection. Elle se relit désormais sur la fiche de la personne : les copies sont effacées.
 UPDATE ent_inscription_responsable r
@@ -87,5 +111,23 @@ UPDATE ent_inscription_responsable r
 
 -- Santé des sorties : `true` = la direction (ou une personne habilitée à gérer les participants de l'établissement) a
 -- accepté cette classe, ce groupe ou cet élève. Le porteur seul écrit `false` ; la validation du dossier remet `true`.
-ALTER TABLE ent_sortie_public ADD COLUMN IF NOT EXISTS valide_direction BOOLEAN NOT NULL DEFAULT true;
-ALTER TABLE ent_sortie_participant ADD COLUMN IF NOT EXISTS valide_direction BOOLEAN NOT NULL DEFAULT true;
+-- Reprise, à la création des colonnes seulement : une sortie déjà validée garde ses élèves acceptés ; un brouillon, une
+-- sortie soumise ou renvoyée avant toute validation attend l'accord de la direction. Ensuite, défaut fermé.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = 'public' AND table_name = 'ent_sortie_participant' AND column_name = 'valide_direction') THEN
+        ALTER TABLE ent_sortie_public ADD COLUMN valide_direction BOOLEAN NOT NULL DEFAULT true;
+        ALTER TABLE ent_sortie_participant ADD COLUMN valide_direction BOOLEAN NOT NULL DEFAULT true;
+        UPDATE ent_sortie_public x SET valide_direction = false
+          FROM ent_sortie s
+         WHERE s.etablissement_id = x.etablissement_id AND s.id = x.sortie_id
+           AND (s.etat IN ('brouillon', 'soumise') OR (s.etat = 'a_completer' AND s.etat_retour = 'soumise'));
+        UPDATE ent_sortie_participant x SET valide_direction = false
+          FROM ent_sortie s
+         WHERE s.etablissement_id = x.etablissement_id AND s.id = x.sortie_id
+           AND (s.etat IN ('brouillon', 'soumise') OR (s.etat = 'a_completer' AND s.etat_retour = 'soumise'));
+    END IF;
+END $$;
+ALTER TABLE ent_sortie_public ALTER COLUMN valide_direction SET DEFAULT false;
+ALTER TABLE ent_sortie_participant ALTER COLUMN valide_direction SET DEFAULT false;

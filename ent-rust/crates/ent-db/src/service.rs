@@ -1238,8 +1238,9 @@ impl PgEnt {
             source_aggregate,
             source_id,
             actor_user_id,
-            None,
-            true,
+            self.foyers
+                .comptes_famille_a_prevenir(etablissement_id, eleve_id, DroitLien::pour_kind(kind))
+                .await?,
         )
         .await
     }
@@ -1276,6 +1277,16 @@ impl PgEnt {
         let sollicitables_seulement = !seulement
             .as_ref()
             .is_some_and(|s| s.len() == 1 && s[0] == fil.created_by_user_id);
+        // Liens communicants seulement : une interdiction de communication ferme la messagerie (M0a, D1) ; pour un
+        // contact ouvert par l'établissement, jamais une personne « ne pas solliciter » (D6).
+        let user_ids: Vec<Uuid> = self
+            .foyers
+            .list_liens_eleve_actifs(fil.etablissement_id, fil.eleve_id, sollicitables_seulement)
+            .await?
+            .iter()
+            .map(|l| l.user_id)
+            .filter(|u| seulement.as_ref().is_none_or(|s| s.contains(u)))
+            .collect();
         self.envoyer_push_parents_vers(
             fil.etablissement_id,
             fil.eleve_id,
@@ -1285,8 +1296,7 @@ impl PgEnt {
             source_aggregate,
             source_id,
             actor_user_id,
-            seulement,
-            sollicitables_seulement,
+            user_ids,
         )
         .await
     }
@@ -1302,26 +1312,8 @@ impl PgEnt {
         source_aggregate: &str,
         source_id: Uuid,
         actor_user_id: Option<Uuid>,
-        seulement: Option<Vec<Uuid>>,
-        sollicitables_seulement: bool,
+        user_ids: Vec<Uuid>,
     ) -> Result<usize, EntDbError> {
-        // Liens ACTIFS seulement (S2-1) : un responsable suspendu n'est plus notifié ; jamais
-        // une personne visée par une interdiction de communication (M0a, D1) ni, pour un
-        // contact ouvert par l'établissement, une personne « ne pas solliciter » (D6).
-        let liens = self
-            .foyers
-            .list_liens_eleve_actifs(etablissement_id, eleve_id, sollicitables_seulement)
-            .await?;
-        let user_ids: Vec<Uuid> = liens
-            .iter()
-            .filter(|l| match DroitLien::pour_kind(kind) {
-                Some(DroitLien::Notes) => l.peut_voir_notes,
-                Some(DroitLien::VieScolaire) => l.peut_voir_vs,
-                None => true,
-            })
-            .map(|l| l.user_id)
-            .filter(|u| seulement.as_ref().is_none_or(|s| s.contains(u)))
-            .collect();
         let devices = self
             .push_devices
             .list_active_for_users(etablissement_id, &user_ids)
@@ -12820,26 +12812,29 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         role: &str,
         eleve_id: Uuid,
     ) -> Result<Vec<Annonce>, EntDbError> {
-        let eleve = self
-            .charger_eleve_si_autorise(etablissement_id, user_id, role, eleve_id)
-            .await?;
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
-        if matches!(parsed, Role::Parent) {
-            // PD-03 : un responsable visé par une interdiction de communication (ou dont le lien
-            // est suspendu / échu) ne reçoit plus les annonces de l'établissement.
-            let communicant: Option<(Uuid,)> = sqlx::query_as(
-                "SELECT l.id FROM ent_eleve_lien_communicant l
-                  WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.eleve_id = $3 LIMIT 1",
+        let eleve = if matches!(parsed, Role::Parent) {
+            // PD-03 : les annonces suivent la règle de la messagerie (D-342). Un responsable visé par une interdiction
+            // de communication n'en reçoit plus ; une autre interdiction, qui ferme le dossier de l'enfant, ne les ferme pas.
+            let communicant: Option<bool> = sqlx::query_scalar(
+                "SELECT bool_or(EXISTS (SELECT 1 FROM ent_eleve_lien_communicant c WHERE c.id = l.id))
+                   FROM ent_eleve_lien_actif l
+                  WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.eleve_id = $3",
             )
             .bind(etablissement_id)
             .bind(user_id)
             .bind(eleve_id)
-            .fetch_optional(&mut *TenantTx::begin(self.pool(), etablissement_id).await?)
+            .fetch_one(&mut *TenantTx::begin(self.pool(), etablissement_id).await?)
             .await?;
-            if communicant.is_none() {
-                return Ok(Vec::new());
+            match communicant {
+                None => return Err(EntDbError::Forbidden),
+                Some(false) => return Ok(Vec::new()),
+                Some(true) => self.eleves.get(etablissement_id, eleve_id).await?.ok_or(DomainError::NotFound)?,
             }
-        }
+        } else {
+            self.charger_eleve_si_autorise(etablissement_id, user_id, role, eleve_id)
+                .await?
+        };
         let eleve_majeur = if matches!(parsed, Role::Eleve) {
             let jour = self.aujourdhui_etablissement(etablissement_id).await?;
             let mut c = TenantTx::begin(self.pool(), etablissement_id).await?;
@@ -14880,19 +14875,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         }
         let (ok,): (bool,) = sqlx::query_as(
             r#"
-            SELECT COALESCE(bool_or(
-                l.peut_voir_vs
-                AND NOT EXISTS (
-                    SELECT 1 FROM ent_eleve_interdiction i
-                     WHERE i.etablissement_id = l.etablissement_id
-                       AND i.eleve_id = l.eleve_id
-                       AND i.personne_id = l.personne_id
-                       AND i.levee_le IS NULL
-                       AND i.du <= ent_aujourdhui_etab(l.etablissement_id)
-                       AND (i.au IS NULL OR i.au >= ent_aujourdhui_etab(l.etablissement_id))
-                       AND 'communication' = ANY (i.objet))
-            ), false)
-              FROM ent_eleve_lien_actif l
+            SELECT COALESCE(bool_or(l.peut_voir_vs), false)
+              FROM ent_eleve_lien_famille l
              WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.user_id = $3
             "#,
         )
