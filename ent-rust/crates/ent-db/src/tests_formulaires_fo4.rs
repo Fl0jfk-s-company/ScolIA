@@ -414,3 +414,65 @@ async fn fo6_resultats_suivi_export_et_publication() {
     assert!(pas_trouve(ent.frm_resultats_publies(etab, lea, id).await));
     vider_fo23(&ent, etab).await;
 }
+
+#[tokio::test]
+async fn fo6_formulaire_confidentiel_reserve_au_destinataire_et_c2() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    let prof = cast.prof.user_id;
+    vider_fo23(&ent, etab).await;
+    let mut n = nf("Confidence", "collecte", "personne");
+    n.confidentialite = Some("confidentiel".into());
+    n.destinataire_confidentiel_user_id = Some(prof);
+    let f = ent.frm_creer(etab, dir, DIR, n).await.unwrap();
+    let s = ent
+        .frm_ajouter_section(
+            etab,
+            dir,
+            DIR,
+            f.id,
+            NouvelleSection {
+                titre: "Ressenti".into(),
+                aide: None,
+            },
+        )
+        .await
+        .unwrap();
+    ent.frm_ajouter_question(etab, dir, DIR, f.id, nq(s, "oui_non", "Ça va ?", true))
+        .await
+        .unwrap();
+    let mut sensible = nq(s, "oui_non", "Suivi particulier ?", false);
+    sensible.sensibilite = Some("C2".into());
+    ent.frm_ajouter_question(etab, dir, DIR, f.id, sensible)
+        .await
+        .unwrap();
+    let c4b = classe_par_code(&ent, etab, "4B").await;
+    ent.frm_definir_audience(
+        etab,
+        dir,
+        DIR,
+        f.id,
+        vec![crit("inclure", "classe", Some(c4b))],
+    )
+    .await
+    .unwrap();
+    ent.frm_publier(etab, dir, DIR, f.id, None).await.unwrap();
+
+    // L'auteur, même habilité `formulaires.gerer`, ne lit rien.
+    assert!(pas_trouve(ent.frm_resultats(etab, dir, DIR, f.id, None).await));
+    assert!(pas_trouve(ent.frm_suivi(etab, dir, DIR, f.id).await));
+    assert!(pas_trouve(ent.frm_exporter(etab, dir, DIR, f.id).await));
+
+    // Le destinataire lit, sans la question C2 faute de `formulaires.valider`.
+    let r = ent
+        .frm_resultats(etab, prof, "prof", f.id, None)
+        .await
+        .unwrap();
+    assert_eq!(r.questions.len(), 1);
+    assert!(ent.frm_suivi(etab, prof, "prof", f.id).await.is_ok());
+    let csv = ent.frm_exporter(etab, prof, "prof", f.id).await.unwrap();
+    assert!(!csv.contenu.contains("Suivi particulier"), "{}", csv.contenu);
+    vider_fo23(&ent, etab).await;
+}

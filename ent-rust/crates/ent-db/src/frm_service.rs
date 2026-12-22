@@ -2059,6 +2059,10 @@ impl PgEnt {
                 "ce formulaire n'est pas dans l'état attendu pour cette opération",
             ));
         }
+        // Rouvrir un sondage anonyme permettrait d'isoler les réponses arrivées après une première lecture.
+        if de == "clos" && f.confidentialite == "anonyme" {
+            return Err(conflit("un sondage anonyme clos ne se rouvre pas"));
+        }
         sqlx::query(
             "UPDATE ent_frm_formulaire SET statut = $3, clos_le = CASE WHEN $4 THEN now() ELSE NULL END
               WHERE etablissement_id = $1 AND id = $2",

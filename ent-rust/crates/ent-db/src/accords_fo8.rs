@@ -87,6 +87,11 @@ pub fn statut_usage(
     }
 }
 
+/// Un objet « jusqu'à une date » dont la date est passée ne se renouvelle pas : la nouvelle décision naîtrait expirée.
+pub fn echeance_objet_passee(validite: &str, valide_jusqu_au: Option<NaiveDate>, jour: NaiveDate) -> bool {
+    validite == "jusqu_a" && valide_jusqu_au.is_some_and(|fin| fin < jour)
+}
+
 /// Raisons pour lesquelles un objet est à revoir avant la rentrée (codes courts, jamais de texte libre).
 pub fn raisons_revue(
     version_publiee: bool,
@@ -220,7 +225,7 @@ impl PgEnt {
             let mut accords = Vec::new();
             for a in s.accords {
                 let Some(o) = objet_par_code(&mut tx, etab, &a.objet_code).await? else { continue };
-                if !o.actif || o.validite == "evenement" {
+                if !o.actif || o.validite == "evenement" || echeance_objet_passee(&o.validite, o.valide_jusqu_au, jour) {
                     continue;
                 }
                 let usages: Vec<RenouvellementUsage> = a
@@ -283,7 +288,7 @@ impl PgEnt {
         let maintenant = Utc::now();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let o = objet_par_code(&mut tx, etab, &d.objet_code).await?.ok_or_else(introuvable)?;
-        if !o.actif || o.validite == "evenement" {
+        if !o.actif || o.validite == "evenement" || echeance_objet_passee(&o.validite, o.valide_jusqu_au, jour) {
             return Err(EntDbError::ConflitDossier("cet accord ne se renouvelle pas à la rentrée"));
         }
         let (_, numero, _, _, _) =
@@ -442,6 +447,9 @@ impl PgEnt {
         let mut comptes: HashMap<Uuid, (i64, i64)> = HashMap::new();
         for (objet_id, accorde, le) in &lignes {
             let Some((_, _, _, validite, jusqu)) = objets.iter().find(|o| o.0 == *objet_id) else { continue };
+            if echeance_objet_passee(validite, *jusqu, jour) {
+                continue;
+            }
             let c = comptes.entry(*objet_id).or_default();
             match statut_usage(validite, *jusqu, Some(*accorde), Some(*le), jour, maintenant) {
                 STATUT_A_REPRENDRE => c.0 += 1,
@@ -551,6 +559,15 @@ mod tests {
         // Sans terme : jamais expiré. Événement : hors renouvellement de rentrée.
         assert_eq!(statut_usage("sans_terme", None, Some(true), Some(t(2020, 1, 1)), j(2027, 9, 10), m), STATUT_VALIDE);
         assert_eq!(statut_usage("evenement", None, Some(true), Some(t(2020, 1, 1)), j(2027, 9, 10), m), STATUT_VALIDE);
+    }
+
+    #[test]
+    fn objet_a_echeance_passee() {
+        let jour = j(2026, 9, 1);
+        assert!(echeance_objet_passee("jusqu_a", Some(j(2026, 8, 31)), jour));
+        assert!(!echeance_objet_passee("jusqu_a", Some(jour), jour));
+        assert!(!echeance_objet_passee("jusqu_a", None, jour));
+        assert!(!echeance_objet_passee("annee_scolaire", Some(j(2026, 8, 31)), jour));
     }
 
     #[test]

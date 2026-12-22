@@ -333,6 +333,10 @@ fn agreger(
                                 nombre: n,
                             })
                             .collect();
+                        // Une cellule masquée : la moyenne permettrait de la retrouver.
+                        if rq.options.iter().any(|o| o.nombre.is_none()) {
+                            rq.moyenne = None;
+                        }
                     }
                 }
                 "grille" => {
@@ -437,8 +441,28 @@ impl PgEnt {
         Ok(n)
     }
 
+    /// Formulaire dont on lit les réponses : **confidentiel**, le destinataire désigné seul (ni l'auteur ni
+    /// `formulaires.gerer`, §12.2) ; sinon auteur, co-auteur ou `formulaires.gerer`. Tout autre : introuvable.
+    async fn frm_pour_resultats(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<FormRow, EntDbError> {
+        let f = charger(&mut *conn, etab, id).await?;
+        if f.confidentialite == "confidentiel" {
+            if f.destinataire_confidentiel_user_id != Some(user) {
+                return Err(introuvable());
+            }
+            return Ok(f);
+        }
+        Ok(self.frm_pour_lecture(conn, etab, user, role, id).await?.0)
+    }
+
     /// Résultats agrégés (FRM-195) : par question, au-dessus du seuil pour un sondage anonyme. Auteur, co-auteur ou
-    /// `formulaires.gerer`.
+    /// `formulaires.gerer` ; confidentiel : le destinataire seul. Questions C2 : `formulaires.valider`.
     pub async fn frm_resultats(
         &self,
         etab: Uuid,
@@ -447,9 +471,15 @@ impl PgEnt {
         id: Uuid,
         numero: Option<i32>,
     ) -> Result<ResultatsVue, EntDbError> {
+        let direction = self
+            .a_action_etablissement(etab, user, role, Action::FormulairesValider)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (f, _) = self.frm_pour_lecture(&mut tx, etab, user, role, id).await?;
-        let s = Self::frm_version_a_lire(&mut tx, etab, &f, numero).await?;
+        let f = self.frm_pour_resultats(&mut tx, etab, user, role, id).await?;
+        let mut s = Self::frm_version_a_lire(&mut tx, etab, &f, numero).await?;
+        if !direction {
+            sans_c2(&mut s);
+        }
         let anonyme = f.confidentialite == "anonyme";
         let (soums, vals) = lire_valeurs(&mut tx, etab, f.id, s.version_id, anonyme).await?;
         let seuil = anonyme.then_some(SEUIL_ANONYMAT);
@@ -490,18 +520,20 @@ impl PgEnt {
         if !matches!(par, "classe" | "niveau") {
             return Err(invalide("ventilation par « classe » ou « niveau »"));
         }
+        let direction = self
+            .a_action_etablissement(etab, user, role, Action::FormulairesValider)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (f, _) = self.frm_pour_lecture(&mut tx, etab, user, role, id).await?;
+        let f = self.frm_pour_resultats(&mut tx, etab, user, role, id).await?;
         if f.confidentialite == "anonyme" {
             return Err(conflit(
                 "un sondage anonyme ne se ventile pas : ses réponses ne portent aucune classe",
             ));
         }
-        if f.confidentialite == "confidentiel" && f.destinataire_confidentiel_user_id != Some(user)
-        {
-            return Err(introuvable());
+        let mut s = Self::frm_version_a_lire(&mut tx, etab, &f, None).await?;
+        if !direction {
+            sans_c2(&mut s);
         }
-        let s = Self::frm_version_a_lire(&mut tx, etab, &f, None).await?;
         let q = s
             .sections
             .iter()
@@ -568,7 +600,7 @@ impl PgEnt {
         id: Uuid,
     ) -> Result<SuiviVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (f, _) = self.frm_pour_lecture(&mut tx, etab, user, role, id).await?;
+        let f = self.frm_pour_resultats(&mut tx, etab, user, role, id).await?;
         acces_nominatif(&f, user)?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         let rows: Vec<(Uuid, String, String, Option<String>, Option<NaiveDate>, Option<String>)> = sqlx::query_as(
@@ -626,7 +658,7 @@ impl PgEnt {
             .a_action_etablissement(etab, user, role, Action::FormulairesValider)
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (f, _) = self.frm_pour_lecture(&mut tx, etab, user, role, id).await?;
+        let f = self.frm_pour_resultats(&mut tx, etab, user, role, id).await?;
         let s = Self::frm_version_a_lire(&mut tx, etab, &f, None).await?;
         let anonyme = f.confidentialite == "anonyme";
         let (soums, vals) = lire_valeurs(&mut tx, etab, f.id, s.version_id, anonyme).await?;
@@ -813,7 +845,7 @@ impl PgEnt {
                 "les résultats se publient une fois le formulaire clos",
             ));
         }
-        if f.confidentialite == "anonyme" {
+        if publier && f.confidentialite == "anonyme" {
             // Les dernières réponses doivent être écrites avant de publier.
             drop(tx);
             self.frm_anonyme_ecrire(etab, id, true).await?;
@@ -890,6 +922,8 @@ impl PgEnt {
         let s = Self::frm_version_a_lire(&mut tx, etab, &f, None).await?;
         let anonyme = f.confidentialite == "anonyme";
         let (soums, vals) = lire_valeurs(&mut tx, etab, f.id, s.version_id, anonyme).await?;
+        let mut s = s;
+        sans_c2(&mut s);
         let (repondants, questions) = agreger(&s, &soums, &vals, Some(SEUIL_ANONYMAT), false);
         Ok(ResultatsVue {
             formulaire_id: f.id,
@@ -928,6 +962,13 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)
+    }
+}
+
+/// Retire les questions sensibles (C2) pour qui n'a pas `formulaires.valider`.
+fn sans_c2(s: &mut StructureVue) {
+    for section in &mut s.sections {
+        section.questions.retain(|q| q.sensibilite != "C2");
     }
 }
 
