@@ -32,9 +32,31 @@ pub struct EmployeurDto {
     pub logiciel_paie: String,
     pub gestionnaire_etablissement: bool,
     pub cree_le: DateTime<Utc>,
+    /// Décompte des congés payés : `ouvrables` (défaut) ou `ouvres`.
+    #[serde(default)]
+    pub conges_mode: String,
+    /// Codes des jours fériés travaillés chez cet employeur (les autres sont chômés).
+    #[serde(default)]
+    pub feries_travailles: Vec<String>,
 }
 
 /// Corps de `POST /rh/salaries` : fait d'un agent (socle 6) un salarié d'un employeur.
+/// Corps de `PUT /rh/employeurs/{id}/conges` (`rh.parametrer`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DecompteCongesBody {
+    /// `ouvrables` ou `ouvres`.
+    pub mode: String,
+    #[serde(default)]
+    pub feries_travailles: Vec<String>,
+    /// Exigé pour changer le mode d'un employeur qui a déjà des soldes : le 1er juin de la période d'acquisition en cours.
+    #[serde(default)]
+    pub a_compter_du: Option<NaiveDate>,
+    /// Exigé pour convertir les soldes existants.
+    #[serde(default)]
+    pub confirmer_conversion: bool,
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EnrolerSalarieBody {
@@ -375,6 +397,10 @@ pub struct DefinirRegleAcquisitionBody {
     pub plafond_milli: Option<i64>,
     pub assimile_absences: bool,
     pub source_texte: String,
+    /// Compteur `cp` : mode dans lequel la quantité et le plafond sont écrits (`ouvrables` ou `ouvres`). Absent : `ouvres`
+    /// si tous les employeurs sont en jours ouvrés, sinon `ouvrables`.
+    #[serde(default)]
+    pub conges_mode: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -387,6 +413,8 @@ pub struct RegleAcquisitionDto {
     pub plafond_milli: Option<i64>,
     pub assimile_absences: bool,
     pub source_texte: String,
+    #[serde(default)]
+    pub conges_mode: String,
 }
 
 /// Résultat d'une acquisition mensuelle : rejouable sans effet (R-RH14).

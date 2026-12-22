@@ -1703,3 +1703,34 @@ RLS stricte en 2994 comme les autres tables `ent_rh_*` ; E1–E14 inchangés.
 - **Personnels de cantine, ménage, maintenance employés par un OGEC** [V-sec] : ils relèvent de la **CCN EPNL (IDCC 3218)**, strate I (entretien, restauration, accueil). La convention applicable se détermine par l'**activité principale de l'employeur** (l'enseignement), pas par le métier du salarié (C. trav. L2261-2) ; une autre convention ne s'appliquerait que pour une activité réellement distincte et autonome (cas rare, à traiter comme exception paramétrable, hors V1). Sources : legisocial.fr (texte consolidé IDCC 3218), fiches de présentation de la CCN ; **à vérifier sur Légifrance** (article « champ d'application »).
 - **Chefs d'établissement** : ils ne relèvent pas de l'EPNL mais du **statut du chef d'établissement de l'Enseignement catholique** (CNEC, 2017, dispositions transitoires distinctes premier et second degré) [V-sec]. Chez Florian : chefs du collège et du lycée **entièrement payés par l'OGEC** (paie ScolIA, profil « chef d'établissement » à part, hors grilles EPNL) ; chef du primaire **payé en partie par l'OGEC**, le reste vraisemblablement par l'État au titre de son service d'enseignement et de sa décharge de direction de maître sous contrat [H, à confirmer : Q-RH50]. Conséquence : un même salarié peut avoir **deux rémunérations de sources différentes** ; ScolIA ne paie que la part OGEC et garde la trace de l'autre (suivi seul).
 - **Q-RH50 (nouvelle)** : pour le chef d'établissement du premier degré, quelle part l'État paie-t-il (traitement de maître, décharge, indemnité de direction) et quelle part l'OGEC (complément statutaire) ? À demander au comptable de l'OGEC ou à la direction diocésaine.
+
+## Réglages proposés (22 décembre 2026)
+
+Statut : **proposé** (non validé par Florian ni par l'expert paie).
+
+### RH22. Décompte des congés payés par employeur
+
+- **Règle** : un seul mode pour l'acquisition, le décompte, le solde, l'indemnité et la provision (compteur `cp`).
+- **Défaut** : jours **ouvrables** (6 par semaine, 30 par an, 2,5 par mois ; code du travail, art. L3141-3). Autre choix : jours
+  **ouvrés** (5 par semaine, 25 par an).
+- **Réglage** : `ent_rh_employeur.conges_mode` et jours fériés travaillés (`ent_rh_ferie_travaille`), par
+  `PUT /rh/employeurs/{id}/conges` (`rh.parametrer`), écran « Arrêts et congés payés ».
+- Un férié habituellement chômé n'est pas décompté, un férié travaillé l'est (service-public.gouv.fr, F682). En ouvrables, on
+  compte du premier jour où le salarié aurait dû travailler jusqu'à la veille de la reprise, samedi compris.
+- Une règle d'acquisition `cp` porte le mode dans lequel elle est écrite ; elle est convertie au mode de l'employeur (5/6 ou
+  6/5, arrondi au millième supérieur). L'indemnité et la provision ramènent les jours ouvrés à leur équivalent ouvrable, car le
+  référentiel (30 jours, diviseur 26) est en ouvrables.
+- **Changement de mode** avec des soldes : seulement à compter du 1er juin de la période en cours, avant toute acquisition ou
+  prise de la période, avec conversion confirmée (un mouvement de correction par salarié) et trace (`ent_rh_conges_mode`).
+- **Employeurs existants** : en ouvrés si la dernière règle `cp` de l'établissement donne au plus 2,2 jours par mois, sinon en
+  ouvrables. Aucun mouvement n'est réécrit.
+
+**Constat avant ce réglage** : le décompte était en ouvrés (lundi à vendredi, fériés compris) alors que l'indemnité et la
+provision supposaient des ouvrables (30 jours, diviseur 26) ; l'acquisition suivait la règle saisie. Les dates d'absence
+étaient lues en UTC (une journée entière commençant à minuit à Paris comptait la veille) : elles sont lues à l'heure de
+l'établissement.
+
+**Hypothèses et limites, à confirmer** : semaine de travail habituelle du lundi au vendredi (le temps partiel et le travail du
+samedi ne sont pas connus du décompte) ; une absence qui s'achève avant 13 h vaut reprise le jour même ; en ouvrés, un férié
+chômé tombant un samedi de la période ramène le décompte à 5/6 de l'équivalent ouvrable, pour que le salarié n'ait pas moins.
+Le barème de l'établissement est le calendrier légal du territoire : un jour chômé par usage n'est pas connu.

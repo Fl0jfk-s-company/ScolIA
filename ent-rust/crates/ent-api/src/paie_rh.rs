@@ -9,7 +9,7 @@
 
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderName, StatusCode};
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use chrono::{NaiveDate, Utc};
 use ent_types::paie_rh::*;
@@ -26,6 +26,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         // RH1a : employeurs, salariés, identifiants scellés, IBAN à deux personnes.
         .route("/rh/employeurs", get(employeurs).post(declarer_employeur))
+        .route("/rh/employeurs/{id}/conges", put(regler_conges))
         .route("/rh/salaries", get(salaries).post(enroler_salarie))
         .route("/rh/salaries/{id}", get(salarie))
         .route("/rh/salaries/{id}/nir/lecture", post(lire_nir))
@@ -135,6 +136,21 @@ struct SignerAvenantBody {
 const SANS_CACHE: [(HeaderName, &str); 1] = [(header::CACHE_CONTROL, "no-store")];
 
 // ───────────────────────── RH1a ─────────────────────────
+
+/// `PUT /rh/employeurs/{id}/conges` (`rh.parametrer`) : décompte des congés payés et fériés travaillés.
+async fn regler_conges(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DecompteCongesBody>,
+) -> Res<Json<EmployeurDto>> {
+    Ok(Json(
+        st.ent
+            .rh_regler_decompte_conges_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
 
 async fn employeurs(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<EmployeurDto>>> {
     Ok(Json(
