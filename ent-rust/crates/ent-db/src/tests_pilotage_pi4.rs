@@ -513,6 +513,34 @@ async fn total_sans_soustraction_cellules_perimees_et_file_non_bloquee() {
     assert_eq!(v.len(), 4, "la cellule de a a disparu");
     assert!(v.iter().all(|x| x.modalite_1 != Some(a)));
 
+    // Seuil relevé **sans recalcul** : niveaux 8, 20, 30 publiés à k = 5 ; à k = 10 le 8 est masqué, et le total moins les deux autres
+    // ne doit pas le redonner (le masquage secondaire est refait à la lecture).
+    ent.pilotage_ecrire_calcul(
+        etab,
+        code,
+        p,
+        "nuit",
+        &[
+            cel(None, 58),
+            cel(Some(a), 8),
+            cel(Some(b), 20),
+            cel(Some(c), 30),
+        ],
+    )
+    .await
+    .unwrap();
+    ent.pilotage_parametrer(etab, dir, "direction", code, false, Some(10))
+        .await
+        .unwrap();
+    let v = ent
+        .pilotage_valeur(etab, dir, "direction", code, p)
+        .await
+        .unwrap();
+    let etat = |m: Option<Uuid>| v.iter().find(|x| x.modalite_1 == m).unwrap().diffusion;
+    assert_eq!(etat(Some(a)), Diffusion::MasquePrimaire);
+    assert_eq!(etat(Some(b)), Diffusion::MasqueSecondaire);
+    assert_eq!(etat(Some(c)), Diffusion::Publiable);
+
     // File : un couple sans rien à compter (mois futur) sort de la file ; un indicateur d'un autre port y reste, sans la bloquer.
     let futur = Uuid::new_v4();
     sqlx::query("INSERT INTO pil_periode (id, etablissement_id, annee_id, nature, debut, fin) VALUES ($1,$2,$3,'mois','2099-01-01','2099-01-31')")

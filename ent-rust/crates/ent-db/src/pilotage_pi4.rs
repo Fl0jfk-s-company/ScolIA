@@ -503,6 +503,10 @@ impl PgEnt {
             return Err(refus("aucun port de ce lot ne calcule cet indicateur"));
         }
         let p = self.pilotage_periode_lire(etab, periode).await?;
+        if p.debut > p.jour {
+            // Période à venir : rien à compter (jamais l'effectif du jour présenté comme celui d'une date future).
+            return Ok(None);
+        }
         let brutes = if code.starts_with("assiduite.") {
             self.pilotage_port_assiduite(etab, code, &p).await?
         } else {
