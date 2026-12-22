@@ -52,6 +52,7 @@ enum RegistreEcrans {
             ecranVisiteurs,
             ecranNotifications,
             ecranOrientation,
+            ecranDemandesAchat,
             ecranRencontres,
             ecranReinscription,
             ecranRemiseCopie,
