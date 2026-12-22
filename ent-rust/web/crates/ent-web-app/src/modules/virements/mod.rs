@@ -46,6 +46,11 @@ pub fn PageMesIbans() -> impl IntoView {
         version.get();
         async { session::client().mes_credits().await }
     });
+    // Portés par la page : la liste se recharge après chaque geste et recrée les cartes.
+    let defis = RwSignal::new(Vec::<(
+        Uuid,
+        ent_types::paiements_virements::DefiSignatureDto,
+    )>::new());
     let foyer = RwSignal::new(String::new());
     let iban = RwSignal::new(String::new());
     let titulaire = RwSignal::new(String::new());
@@ -92,7 +97,7 @@ pub fn PageMesIbans() -> impl IntoView {
                     .and_then(|r| r.ok())
                     .map(|c| c.into_iter().filter(|x| x.reste_centimes > 0).map(|x| (x.id, format!("{} — {}", euros(x.reste_centimes), x.libelle_origine))).collect())
                     .unwrap_or_default();
-                l.into_iter().map(|i| view! { <CarteIban iban=i credits=a_rembourser.clone() ecriture=ecriture/> }).collect_view().into_any()
+                l.into_iter().map(|i| view! { <CarteIban iban=i credits=a_rembourser.clone() ecriture=ecriture defis=defis/> }).collect_view().into_any()
             }
         }}
         <section class="pile carte" aria-labelledby="iban-nouveau">
@@ -122,14 +127,24 @@ fn CarteIban(
     iban: IbanSaisiDto,
     credits: Vec<(Uuid, String)>,
     ecriture: Ecriture,
+    defis: RwSignal<Vec<(Uuid, ent_types::paiements_virements::DefiSignatureDto)>>,
 ) -> impl IntoView {
     let id = iban.id;
     // Deux gestes : lire l'autorisation exacte (texte et intention), puis signer ce texte avec la passkey.
-    let defi = RwSignal::new(None::<ent_types::paiements_virements::DefiSignatureDto>);
+    let defi = Signal::derive(move || {
+        defis
+            .get()
+            .into_iter()
+            .find(|(i, _)| *i == id)
+            .map(|(_, d)| d)
+    });
     let lire = move || {
         ecriture.lancer(async move {
             let d = session::client().iban_defi(id).await?;
-            defi.set(Some(d));
+            defis.update(|v| {
+                v.retain(|(i, _)| *i != id);
+                v.push((id, d));
+            });
             Ok("Lisez l'autorisation ci-dessous, puis signez-la.".to_string())
         });
     };
@@ -143,7 +158,7 @@ fn CarteIban(
                 .await
                 .map_err(echec_navigateur)?;
             client.iban_signer(id, d.defi_id, assertion).await?;
-            defi.set(None);
+            defis.update(|v| v.retain(|(i, _)| *i != id));
             Ok("Compte signé.".to_string())
         });
     };
@@ -196,6 +211,8 @@ pub fn PageLotsRemboursement() -> impl IntoView {
         version.get();
         async { session::client().credits_registre().await }
     });
+    // Portés par la page : la liste se recharge après chaque geste et recrée les cartes.
+    let liens = RwSignal::new(Vec::<(Uuid, String, String)>::new());
     let coches = RwSignal::new(Vec::<Uuid>::new());
     let date = RwSignal::new(String::new());
     let invalide = RwSignal::new(None::<String>);
@@ -276,13 +293,17 @@ pub fn PageLotsRemboursement() -> impl IntoView {
             Some(Err(ApiError::Interdit(_))) => ().into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| lots.refetch())/> }.into_any(),
             Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun lot" message="Aucun lot de virements n'a encore été préparé."/> }.into_any(),
-            Some(Ok(l)) => l.into_iter().map(|lot| view! { <CarteLot lot=lot ecriture=ecriture/> }).collect_view().into_any(),
+            Some(Ok(l)) => l.into_iter().map(|lot| view! { <CarteLot lot=lot ecriture=ecriture liens=liens/> }).collect_view().into_any(),
         }}
     }
 }
 
 #[component]
-fn CarteLot(lot: LotRemboursementDto, ecriture: Ecriture) -> impl IntoView {
+fn CarteLot(
+    lot: LotRemboursementDto,
+    ecriture: Ecriture,
+    liens: RwSignal<Vec<(Uuid, String, String)>>,
+) -> impl IntoView {
     let id = lot.id;
     let mdp = RwSignal::new(String::new());
     let motif = RwSignal::new(String::new());
@@ -318,12 +339,22 @@ fn CarteLot(lot: LotRemboursementDto, ecriture: Ecriture) -> impl IntoView {
             Ok("Validation enregistrée.".to_string())
         });
     };
-    let lien_fichier = RwSignal::new(None::<(String, String)>);
+    let lien_fichier = Signal::derive(move || {
+        liens
+            .get()
+            .into_iter()
+            .find(|(i, _, _)| *i == id)
+            .map(|(_, l, n)| (l, n))
+    });
     let fichier = move || {
         ecriture.lancer(async move {
             let f = session::client().lot_remboursement_fichier(id).await?;
             let lien = lien_telechargement(&f.contenu, "application/xml");
-            lien_fichier.set(Some((lien, nom_fichier_virement(&f))));
+            let nom = nom_fichier_virement(&f);
+            liens.update(|v| {
+                v.retain(|(i, _, _)| *i != id);
+                v.push((id, lien, nom));
+            });
             Ok(format!(
                 "Fichier {} généré (empreinte {}…).",
                 f.nom,

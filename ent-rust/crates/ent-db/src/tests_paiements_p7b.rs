@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::finances::aujourd_hui;
+use crate::tests_paie_rh1::donner;
 use crate::tests_paiements_p3::{annee_alea, compta, d, famille, labo, PARENT};
 use crate::tests_paiements_p6a_p7::{credit_prepare, exporteurs};
 use ent_types::paiements_recouvrement::DemanderRemboursementBody;
@@ -319,6 +320,17 @@ async fn lot_au_fichier_produit_exige_la_declaration_fichier_non_depose_pour_etr
     .execute(ent.pool_verif())
     .await
     .expect("lot de test");
+    // Sans le droit de valider et déposer (PaiementsFournisseursValider), nul ne peut annuler un lot au fichier produit.
+    let b0 = AnnulerLotRemboursementsBody {
+        motif: Some("fichier jamais déposé".into()),
+        fichier_non_depose: Some(true),
+    };
+    assert!(matches!(
+        ent.annuler_lot_remboursements_for_actor(etab, gu, gr, lot, &b0)
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+    donner(&ent, etab, gu, &["paiements_fournisseurs.valider"]).await;
     // Sans déclaration (ou déclaration fausse) : refus, le lot reste « genere ».
     for declaration in [None, Some(false)] {
         let b = AnnulerLotRemboursementsBody {
