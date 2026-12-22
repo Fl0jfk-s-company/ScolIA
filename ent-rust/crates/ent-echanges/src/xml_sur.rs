@@ -9,6 +9,10 @@
 pub const PROFONDEUR_MAX: usize = 64;
 /// Nombre maximal d'attributs d'une balise.
 pub const ATTRIBUTS_MAX: usize = 64;
+/// Nombre maximal de déclarations `xmlns` dans tout le document. L'analyseur recopie les espaces
+/// de noms hérités à chaque élément qui en déclare : sans borne, un petit fichier l'occupe des
+/// minutes.
+pub const ESPACES_DE_NOMS_MAX: usize = 16;
 
 /// `Err` : motif de refus, sans rien citer du contenu. Les commentaires, sections `CDATA`,
 /// instructions de traitement et valeurs entre guillemets ne comptent pas.
@@ -16,6 +20,7 @@ pub fn verifier_forme(xml: &str) -> Result<(), &'static str> {
     let o = xml.as_bytes();
     let mut i = 0;
     let mut profondeur = 0usize;
+    let mut espaces_de_noms = 0usize;
     while i < o.len() {
         if o[i] != b'<' {
             i += 1;
@@ -42,7 +47,15 @@ pub fn verifier_forme(xml: &str) -> Result<(), &'static str> {
                     (Some(g), c) if c == g => guillemet = None,
                     (Some(_), _) => {}
                     (None, c @ (b'"' | b'\'')) => guillemet = Some(c),
-                    (None, b'=') => attributs += 1,
+                    (None, b'=') => {
+                        attributs += 1;
+                        if declare_espace_de_noms(&o[i..j]) {
+                            espaces_de_noms += 1;
+                            if espaces_de_noms > ESPACES_DE_NOMS_MAX {
+                                return Err("trop de déclarations d'espaces de noms");
+                            }
+                        }
+                    }
                     (None, b'>') => break,
                     (None, _) => {}
                 }
@@ -62,6 +75,17 @@ pub fn verifier_forme(xml: &str) -> Result<(), &'static str> {
         }
     }
     Ok(())
+}
+
+/// `avant` s'arrête juste avant un `=` : le nom de l'attribut est-il `xmlns` ou `xmlns:…` ?
+fn declare_espace_de_noms(avant: &[u8]) -> bool {
+    let nom = avant.trim_ascii_end();
+    let debut = nom
+        .iter()
+        .rposition(|c| c.is_ascii_whitespace() || matches!(c, b'"' | b'\'' | b'<' | b'/'))
+        .map_or(0, |p| p + 1);
+    let nom = &nom[debut..];
+    nom == b"xmlns" || nom.starts_with(b"xmlns:")
 }
 
 /// Position qui suit la prochaine occurrence de `fin`, ou la fin du texte.
@@ -106,6 +130,32 @@ mod tests {
         assert!(verifier_forme(&cache).is_err());
         let cache = format!("{}{}", "<a v='/'>".repeat(PROFONDEUR_MAX + 1), "");
         assert!(verifier_forme(&cache).is_err());
+    }
+
+    #[test]
+    fn espaces_de_noms_bornes_sur_tout_le_document() {
+        let n = |k: usize| "<b xmlns=''/>".repeat(k);
+        assert_eq!(
+            verifier_forme(&format!("<r>{}</r>", n(ESPACES_DE_NOMS_MAX))),
+            Ok(())
+        );
+        assert!(verifier_forme(&format!("<r>{}</r>", n(ESPACES_DE_NOMS_MAX + 1))).is_err());
+        // Le cas d'attaque : des déclarations héritées, puis des milliers de redéclarations.
+        let niveau: String = (0..64).map(|i| format!(" xmlns:p{i}='u'")).collect();
+        let attaque = format!("{}{}", format!("<a{niveau}>").repeat(63), n(5_000));
+        assert!(verifier_forme(&attaque).is_err());
+        // Variantes d'écriture ; un nom qui contient « xmlns » sans en être un ne compte pas.
+        for d in [" xmlns = 'u'", "\n\txmlns:q\n=\"u\""] {
+            let x = format!(
+                "<r>{}</r>",
+                format!("<b{d}/>").repeat(ESPACES_DE_NOMS_MAX + 1)
+            );
+            assert!(verifier_forme(&x).is_err(), "{d:?}");
+        }
+        assert_eq!(
+            verifier_forme(&"<b axmlns='u' xmlnsa='u'/>".repeat(100)),
+            Ok(())
+        );
     }
 
     #[test]
