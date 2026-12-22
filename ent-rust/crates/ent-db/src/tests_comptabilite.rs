@@ -2012,6 +2012,21 @@ async fn immobilisations_dotations_subventions_fonds_dedies() {
     let apres = ent.cg_annuler_dotation_a(c.etab, c.sec, SEC, finance.id, c.exercice, &annulation, t(10, 9)).await.unwrap();
     assert_eq!(apres.amorti_propose_centimes, 0);
     assert!(sql_echoue(&ent, "DELETE FROM ent_cg_amortissement").await.contains("ajout seul"));
+
+    // Annulation après la fin de l'exercice, le suivant ouvert : la contrepassation reste dans l'exercice de la dotation, et les
+    // quotes-parts d'un exercice postérieur ne comptent pas comme déjà virées.
+    let r5 = ent.cg_proposer_dotations_a(c.etab, c.sec, SEC, c.exercice, t(10, 10)).await.unwrap();
+    let ids: Vec<Uuid> = r5.proposees.iter().map(|p| p.ecriture_id).collect();
+    ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: ids }, t(10, 10)).await.unwrap();
+    ent.cg_proposer_dotations_a(c.etab, c.sec, SEC, suivant.id, t(10, 11)).await.unwrap();
+    let apres_fin = d(2027, 10, 15).and_hms_opt(10, 0, 0).unwrap().and_utc();
+    let dotations = |bal: Vec<BalanceLigneDto>| bal.iter().find(|l| l.compte_numero == "681100").map_or(0, |l| l.debit_centimes - l.credit_centimes);
+    let avant = dotations(ent.cg_balance_a(c.etab, c.compta, COMPTA, c.exercice).await.unwrap());
+    ent.cg_annuler_dotation_a(c.etab, c.sec, SEC, finance.id, c.exercice, &annulation, apres_fin).await.unwrap();
+    assert_eq!(dotations(ent.cg_balance_a(c.etab, c.compta, COMPTA, c.exercice).await.unwrap()), avant - 400_000);
+    assert_eq!(dotations(ent.cg_balance_a(c.etab, c.compta, COMPTA, suivant.id).await.unwrap()), 0);
+    let r6 = ent.cg_proposer_dotations_a(c.etab, c.sec, SEC, c.exercice, apres_fin).await.unwrap();
+    assert!(r6.proposees.iter().any(|p| p.nature == "quote_part" && p.montant_centimes > 0), "{r6:?}");
 }
 
 async fn plan_ecriture(ent: &PgEnt, c: &Cg, immo: Uuid) -> Option<Uuid> {

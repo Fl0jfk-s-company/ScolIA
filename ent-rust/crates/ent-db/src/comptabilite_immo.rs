@@ -156,9 +156,9 @@ async fn immobilisation_dto(
         .ok_or_else(|| refus("immobilisation inconnue"))
 }
 
-/// Section d'activité de la dotation : celle du bien, sinon « administration » (semée au besoin).
 /// Prépare l'annulation d'une écriture de dotation : rend `true` si elle est en brouillard (à supprimer une fois détachée), et
-/// contrepasse une écriture validée qui ne l'est pas déjà.
+/// contrepasse une écriture validée qui ne l'est pas déjà. La contrepassation reste dans l'exercice de la dotation (datée de sa
+/// fin) : ailleurs, les deux exercices seraient faux.
 async fn defaire_ecriture(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -166,6 +166,7 @@ async fn defaire_ecriture(
     ecriture: Uuid,
     peut_valider: bool,
     motif: &str,
+    fin_exercice: NaiveDate,
     maintenant: DateTime<Utc>,
 ) -> Result<bool, EntDbError> {
     let (etat, deja): (String, bool) = sqlx::query_as(
@@ -185,7 +186,31 @@ async fn defaire_ecriture(
         if !peut_valider {
             return Err(EntDbError::Forbidden);
         }
-        contrepasser_une(conn, etab, actor, ecriture, None, motif, maintenant).await?;
+        let inverse = contrepasser_une(
+            conn,
+            etab,
+            actor,
+            ecriture,
+            Some(fin_exercice),
+            motif,
+            maintenant,
+        )
+        .await?;
+        let meme_exercice: bool = sqlx::query_scalar(
+            "SELECT a.exercice_id = b.exercice_id FROM ent_cg_ecriture a, ent_cg_ecriture b \
+              WHERE a.etablissement_id = $1 AND b.etablissement_id = $1 AND a.id = $2 AND b.id = $3",
+        )
+        .bind(etab)
+        .bind(ecriture)
+        .bind(inverse)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+        if !meme_exercice {
+            return Err(conflit(
+                "la dernière période de l'exercice est close : la dotation ne s'annule plus",
+            ));
+        }
     }
     Ok(false)
 }
@@ -678,15 +703,16 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        let etat: Option<String> = sqlx::query_scalar(
-            "SELECT etat FROM ent_cg_exercice WHERE etablissement_id = $1 AND id = $2",
+        let ex: Option<(String, NaiveDate)> = sqlx::query_as(
+            "SELECT etat, au FROM ent_cg_exercice WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(etab)
         .bind(exercice)
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        if etat.ok_or_else(|| refus("exercice inconnu"))? != "ouvert" {
+        let (etat, au) = ex.ok_or_else(|| refus("exercice inconnu"))?;
+        if etat != "ouvert" {
             return Err(conflit(
                 "exercice non ouvert : la dotation ne s'annule plus",
             ));
@@ -710,6 +736,7 @@ impl PgEnt {
             ecriture,
             peut_valider,
             motif,
+            au,
             maintenant,
         )
         .await?;
@@ -749,6 +776,7 @@ impl PgEnt {
                 ecriture,
                 peut_valider,
                 motif,
+                au,
                 maintenant,
             )
             .await?;
@@ -833,7 +861,7 @@ impl PgEnt {
                    FROM ent_cg_immobilisation i \
                    JOIN ent_cg_compte ca ON ca.etablissement_id = i.etablissement_id AND ca.id = i.compte_amortissement_id \
                   WHERE i.etablissement_id = $1 AND i.entite_id = $2 AND i.mode = 'lineaire' AND i.mise_en_service <= $3 \
-                  ORDER BY i.numero",
+                  ORDER BY i.numero FOR UPDATE OF i",
             )
             .bind(etab)
             .bind(entite)
@@ -967,11 +995,13 @@ impl PgEnt {
             let cumul_du = (i128::from(montant) * i128::from(amorti) * 2 + i128::from(cout_total))
                 / (i128::from(cout_total) * 2);
             let deja_vire: i64 = sqlx::query_scalar(
-                "SELECT COALESCE(sum(montant_centimes), 0)::BIGINT FROM ent_cg_subvention_reprise \
-                  WHERE etablissement_id = $1 AND subvention_id = $2 AND annule_le IS NULL",
+                "SELECT COALESCE(sum(r.montant_centimes), 0)::BIGINT FROM ent_cg_subvention_reprise r \
+                   JOIN ent_cg_exercice x ON x.etablissement_id = r.etablissement_id AND x.id = r.exercice_id \
+                  WHERE r.etablissement_id = $1 AND r.subvention_id = $2 AND r.annule_le IS NULL AND x.du < $3",
             )
             .bind(etab)
             .bind(sid)
+            .bind(du)
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
