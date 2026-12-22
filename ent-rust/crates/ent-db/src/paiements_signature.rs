@@ -2,7 +2,7 @@
 //! sur IBAN saisi). Même mécanique que la signature du mandat (lot P2) : défi tiré par le serveur, lié au texte, à
 //! l'intention, au signataire et à un nonce ; **à usage unique** (brûlé avant toute vérification), cinq minutes ; vérification
 //! utilisateur exigée ; compteur appliqué ; preuve **ajoutée une fois** (déclencheur d'ajout seul) et recalculable.
-//! Tables : `ent_pay_signature_defi`, `ent_pay_signature_preuve` (migration 5516).
+//! Tables : `ent_pay_signature_defi`, `ent_pay_signature_preuve` (migration 5517).
 
 use chrono::{DateTime, Duration, Utc};
 use ent_auth::PublicKeyCredential;

@@ -1,6 +1,6 @@
 # Socle 25, lot P7b — IBAN de remboursement saisi et lot de virements sortants (livraison)
 
-**Migration :** `5516_paiements_p7b_iban_saisi_lots.sql` (plage 5500–5599). **Dépend de :** P7 (crédits et remboursements, `5510`), P2 (empreinte d'IBAN), socle 48 (moteur de double validation, `controle_validateur`). **Empilé sur** la PR 643 (`claude/paiements-p11-p13`) : la 643 couvre déjà P6a, P6b, P6c et P7 ; ce lot ferme les deux écarts que sa livraison P7 listait (IBAN saisi signé, fichier de virements pain.001).
+**Migration :** `5517_paiements_p7b_iban_saisi_lots.sql` (plage 5500–5599). **Dépend de :** P7 (crédits et remboursements, `5510`), P2 (empreinte d'IBAN), socle 48 (moteur de double validation, `controle_validateur`). **Empilé sur** la PR 643 (`claude/paiements-p11-p13`) : la 643 couvre déjà P6a, P6b, P6c et P7 ; ce lot ferme les deux écarts que sa livraison P7 listait (IBAN saisi signé, fichier de virements pain.001).
 
 ## Ce qui est livré
 

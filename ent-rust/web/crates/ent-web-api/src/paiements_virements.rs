@@ -88,6 +88,21 @@ impl ApiClient {
             .await
     }
 
+    /// `POST …/annulation` : motif obligatoire ; `fichier_non_depose` doit être vrai si le fichier du lot a déjà été produit.
+    pub async fn lot_remboursement_annuler(
+        &self,
+        id: Uuid,
+        motif: &str,
+        fichier_non_depose: bool,
+    ) -> Result<LotRemboursementDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/paiements/lots-remboursement/{id}/annulation"),
+            Some(json!({ "motif": motif, "fichier_non_depose": fichier_non_depose })),
+        )
+        .await
+    }
+
     /// Gestes d'un lot : `soumission`, `remise` (référence facultative), `annulation` (motif).
     pub async fn lot_remboursement_geste(
         &self,

@@ -1,4 +1,4 @@
-//! Socle 25, lot P7b : IBAN de remboursement saisi et signé par passkey, lot de virements sortants (migration 5516).
+//! Socle 25, lot P7b : IBAN de remboursement saisi et signé par passkey, lot de virements sortants (migration 5517).
 //! Sans `ENT_DATABASE_URL` : ignorés en local et **en échec en CI**.
 
 use super::*;
@@ -297,4 +297,64 @@ async fn lot_de_virements_droits_et_refus_des_remboursements_non_valides() {
             .is_err()
     );
     let _ = f;
+}
+
+/// PA-07 : un lot dont le fichier a été produit ne s'annule que sur déclaration « fichier non déposé » ; la base le garde
+/// (sinon les remboursements repartiraient dans un second lot et la famille serait payée deux fois).
+#[tokio::test]
+async fn lot_au_fichier_produit_exige_la_declaration_fichier_non_depose_pour_etre_annule() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (gu, gr) = compta(&c);
+    let lot = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_pay_lot_remboursement (id, etablissement_id, numero, etat, date_execution, total_centimes, nb_paiements,
+         emetteur_id, prepare_par_user_id, prepare_le, genere_le) VALUES ($1, $2, 'PA07', 'genere', CURRENT_DATE, 100, 1, $3, $4, now(), now())",
+    )
+    .bind(lot)
+    .bind(etab)
+    .bind(Uuid::new_v4())
+    .bind(Uuid::new_v4())
+    .execute(ent.pool_verif())
+    .await
+    .expect("lot de test");
+    // Sans déclaration (ou déclaration fausse) : refus, le lot reste « genere ».
+    for declaration in [None, Some(false)] {
+        let b = AnnulerLotRemboursementsBody {
+            motif: Some("erreur de saisie".into()),
+            fichier_non_depose: declaration,
+        };
+        assert!(matches!(
+            ent.annuler_lot_remboursements_for_actor(etab, gu, gr, lot, &b)
+                .await,
+            Err(EntDbError::Refus(crate::RefusMetier::Conflit, _))
+        ));
+    }
+    // La base garde aussi, hors de l'API.
+    assert!(sqlx::query(
+        "UPDATE ent_pay_lot_remboursement SET etat = 'annule', annule_motif = 'x' WHERE id = $1"
+    )
+    .bind(lot)
+    .execute(ent.pool_verif())
+    .await
+    .is_err());
+    // Déclaration explicite et motivée : le lot s'annule, la déclaration est conservée.
+    let b = AnnulerLotRemboursementsBody {
+        motif: Some("fichier jamais déposé".into()),
+        fichier_non_depose: Some(true),
+    };
+    let d = ent
+        .annuler_lot_remboursements_for_actor(etab, gu, gr, lot, &b)
+        .await
+        .expect("annulation déclarée");
+    assert_eq!(d.etat, "annule");
+    let (decl,): (bool,) = sqlx::query_as(
+        "SELECT annule_fichier_non_depose FROM ent_pay_lot_remboursement WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(lot)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(decl);
 }

@@ -64,6 +64,16 @@ pub struct PreparerLotRemboursementBody {
     pub date_execution: NaiveDate,
 }
 
+/// `POST …/annulation` : le motif est obligatoire ; si le fichier du lot a été produit, `fichier_non_depose` doit être
+/// explicitement `true` (le fichier n'a jamais été remis à la banque : sinon la famille serait payée deux fois).
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnnulerLotRemboursementsBody {
+    pub motif: Option<String>,
+    #[serde(default)]
+    pub fichier_non_depose: Option<bool>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LotRemboursementDto {
     pub id: Uuid,

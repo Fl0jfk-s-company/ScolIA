@@ -129,9 +129,15 @@ CREATE TABLE IF NOT EXISTS public.ent_pay_lot_remboursement (
     reference_remise TEXT CHECK (reference_remise IS NULL OR length(reference_remise) <= 80),
     annule_motif TEXT CHECK (annule_motif IS NULL OR length(annule_motif) <= 300),
     annule_le TIMESTAMPTZ,
+    -- Déclaration explicite faite à l'annulation d'un lot dont le fichier avait été produit (PA-07).
+    annule_fichier_non_depose BOOLEAN NOT NULL DEFAULT false,
     neutralise BOOLEAN NOT NULL DEFAULT false,
     maj_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_pay_lot_remboursement_numero_uq UNIQUE (etablissement_id, numero),
+    -- PA-07 : un lot dont le fichier est produit ne s'annule (et ses remboursements ne repartent dans un autre lot) que sur
+    -- déclaration « fichier non déposé » ; sinon la famille serait payée deux fois. La neutralisation à la restauration en est exemptée.
+    CONSTRAINT ent_pay_lot_remboursement_annul_chk CHECK (
+        etat <> 'annule' OR genere_le IS NULL OR neutralise OR (annule_fichier_non_depose AND annule_motif IS NOT NULL)),
     -- R-CG23 : le préparateur ne valide pas son propre lot, et la seconde validation est celle d'une autre personne.
     CONSTRAINT ent_pay_lot_remboursement_valideurs_chk CHECK (
         (valide_1_par_user_id IS NULL OR valide_1_par_user_id <> prepare_par_user_id)

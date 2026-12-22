@@ -8,7 +8,7 @@ mod modele;
 use ent_types::paiements_virements::{IbanSaisiDto, LotRemboursementDto};
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Squelette,
+    AccesRefuse, Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Squelette,
     Variante,
 };
 use leptos::prelude::*;
@@ -250,17 +250,30 @@ pub fn PageLotsRemboursement() -> impl IntoView {
 fn CarteLot(lot: LotRemboursementDto, ecriture: Ecriture) -> impl IntoView {
     let id = lot.id;
     let mdp = RwSignal::new(String::new());
+    let motif = RwSignal::new(String::new());
+    let non_depose = RwSignal::new(false);
     let geste = move |nom: &'static str, message: &'static str| {
         ecriture.lancer(async move {
-            let texte = if nom == "annulation" {
-                Some("Annulé par la comptabilité")
-            } else {
-                None
-            };
             session::client()
-                .lot_remboursement_geste(id, nom, texte)
+                .lot_remboursement_geste(id, nom, None)
                 .await?;
             Ok(message.to_string())
+        });
+    };
+    // Le fichier produit a pu partir à la banque : l'annulation demande un motif et la déclaration « non déposé » (PA-07).
+    let annuler = move || {
+        let m = motif.get_untracked();
+        let nd = non_depose.get_untracked();
+        ecriture.lancer(async move {
+            let m = if m.trim().is_empty() {
+                "Annulé par la comptabilité".to_string()
+            } else {
+                m
+            };
+            session::client()
+                .lot_remboursement_annuler(id, &m, nd)
+                .await?;
+            Ok("Lot annulé.".to_string())
         });
     };
     let valider = move || {
@@ -281,6 +294,7 @@ fn CarteLot(lot: LotRemboursementDto, ecriture: Ecriture) -> impl IntoView {
         });
     };
     let etat = lot.etat.clone();
+    let etat_genere = etat == "genere";
     view! {
         <section class="pile carte" aria-label=format!("Lot {}", lot.numero)>
             <h2 class="vs-section-titre">{format!("Lot {}", lot.numero)}</h2>
@@ -301,10 +315,14 @@ fn CarteLot(lot: LotRemboursementDto, ecriture: Ecriture) -> impl IntoView {
                         on_click=Callback::new(move |_| geste("remise", "Lot remis à la banque."))>"Marquer comme remis à la banque"</Bouton>
                 })}
                 {(etat != "remis" && etat != "annule").then(|| view! {
-                    <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get())
-                        on_click=Callback::new(move |_| geste("annulation", "Lot annulé."))>"Annuler le lot"</Bouton>
+                    <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get() || (etat_genere && !non_depose.get()))
+                        on_click=Callback::new(move |_| annuler())>"Annuler le lot"</Bouton>
                 })}
             </div>
+            {etat_genere.then(|| view! {
+                <ChampTexte id=format!("lot-motif-{id}") libelle="Motif de l'annulation (obligatoire)".to_string() valeur=motif requis=true/>
+                <Case id=format!("lot-nondepose-{id}") libelle="Je confirme que le fichier n'a jamais été déposé à la banque (sinon, marquer le lot comme remis)" coche=non_depose/>
+            })}
             {(etat == "a_valider").then(|| view! {
                 <ChampTexte id=format!("lot-mdp-{id}") libelle="Votre mot de passe (validation)".to_string() valeur=mdp genre="password" requis=true autocomplete="current-password"/>
                 <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get())

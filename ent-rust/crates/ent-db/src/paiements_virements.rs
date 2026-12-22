@@ -1,5 +1,5 @@
 //! Paiements, lot P7b : **IBAN de remboursement saisi** par le payeur (signé par passkey) et **lot de virements sortants**
-//! pain.001 à double validation (`25_PAIEMENTS.md` §11 ; CF-69 ; migration 5516). Complète P7 (`paiements_recouvrement.rs`).
+//! pain.001 à double validation (`25_PAIEMENTS.md` §11 ; CF-69 ; migration 5517). Complète P7 (`paiements_recouvrement.rs`).
 //!
 //! Garanties : seul **le payeur du foyer** déclare et signe un IBAN ; l'IBAN est contrôlé (modulo 97), **chiffré**, rendu
 //! **masqué** ; l'IBAN d'un **autre foyer** est refusé (empreinte HMAC comparée aux mandats et aux IBAN déjà déclarés) ; un
@@ -11,9 +11,7 @@
 
 use chrono::{Datelike, NaiveDate};
 use ent_auth::{Action, PublicKeyCredential};
-use ent_types::comptabilite_achats::{
-    AnnulerLotBody, FichierVirementDto, RemettreLotBody, ValiderLotBody,
-};
+use ent_types::comptabilite_achats::{FichierVirementDto, RemettreLotBody, ValiderLotBody};
 use ent_types::paiements_recouvrement::{DemanderRemboursementBody, RemboursementFamilleDto};
 use ent_types::paiements_virements::*;
 use sqlx::PgConnection;
@@ -1076,7 +1074,7 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
         id: Uuid,
-        b: &AnnulerLotBody,
+        b: &AnnulerLotRemboursementsBody,
     ) -> Result<LotRemboursementDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FacturationGerer)
             .await?;
@@ -1087,10 +1085,18 @@ impl PgEnt {
         if matches!(l.etat.as_str(), "remis" | "annule") {
             return Err(conflit("un lot remis ou déjà annulé ne s'annule plus"));
         }
-        sqlx::query("UPDATE ent_pay_lot_remboursement SET etat = 'annule', annule_motif = $3, annule_le = now(), maj_le = now() WHERE etablissement_id = $1 AND id = $2")
+        // PA-07 : un fichier produit a pu être déposé à la banque ; annuler le lot libère ses remboursements pour un autre lot.
+        let fichier_produit = l.etat == "genere";
+        if fichier_produit && b.fichier_non_depose != Some(true) {
+            return Err(conflit(
+                "le fichier de ce lot a été produit : l'annulation exige de déclarer explicitement qu'il n'a pas été déposé à la banque (sinon, remettre le lot)",
+            ));
+        }
+        sqlx::query("UPDATE ent_pay_lot_remboursement SET etat = 'annule', annule_motif = $3, annule_fichier_non_depose = $4, annule_le = now(), maj_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(id)
             .bind(&motif)
+            .bind(fichier_produit)
             .execute(&mut *tx)
             .await
             .map_err(db)?;
@@ -1107,7 +1113,11 @@ impl PgEnt {
                 actor,
                 role,
                 Chemin::Finances,
-                "lot_remboursement.annuler",
+                if fichier_produit {
+                    "lot_remboursement.annuler_fichier_non_depose"
+                } else {
+                    "lot_remboursement.annuler"
+                },
                 "lot_remboursement",
                 id,
             )

@@ -7,9 +7,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use ent_types::comptabilite_achats::{
-    AnnulerLotBody, FichierVirementDto, RemettreLotBody, ValiderLotBody,
-};
+use ent_types::comptabilite_achats::{FichierVirementDto, RemettreLotBody, ValiderLotBody};
 use ent_types::paiements_recouvrement::RemboursementFamilleDto;
 use ent_types::paiements_virements::*;
 use uuid::Uuid;
@@ -202,7 +200,7 @@ async fn annuler(
     State(s): State<AppState>,
     se: EntSession,
     Path(id): Path<Uuid>,
-    Json(b): Json<AnnulerLotBody>,
+    Json(b): Json<AnnulerLotRemboursementsBody>,
 ) -> Res<Json<LotRemboursementDto>> {
     s.ent
         .annuler_lot_remboursements_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b)
