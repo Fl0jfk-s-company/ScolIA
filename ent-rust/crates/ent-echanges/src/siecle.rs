@@ -61,7 +61,11 @@ pub struct ResponsableSiecle {
     pub telephone: Option<String>,
     /// `mere`, `pere`, `tuteur` ou `autre`.
     pub lien: String,
+    /// `RESP_LEGAL` vaut 1 ou 2. Faux pour toute autre valeur, absente comprise : le doute ne
+    /// donne aucun droit (PA-10).
     pub legal: bool,
+    /// `RESP_LEGAL` absent, inconnu ou contradictoire : à vérifier sur la fiche de l'élève.
+    pub legal_a_verifier: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,6 +110,9 @@ pub struct RapportSiecle {
     pub nb_mere: usize,
     pub nb_tuteur: usize,
     pub nb_autre: usize,
+    /// Responsables repris sans autorité parentale ni droits (dont ceux à vérifier).
+    pub nb_non_legaux: usize,
+    pub nb_legal_a_verifier: usize,
     /// Aucune donnée n'est signalée sans être comptée : `nb_avertissements` est exact même
     /// quand `avertissements` est tronqué à [`AVERTISSEMENTS_MAX`].
     pub nb_avertissements: usize,
@@ -504,7 +511,8 @@ fn attacher_responsables(
     rapport.nb_responsables_lus = personnes.len();
 
     // Liens : élément portant à la fois un élève et une personne (hors les fiches elles-mêmes).
-    let mut par_eleve: BTreeMap<String, Vec<(u8, usize, ResponsableSiecle)>> = BTreeMap::new();
+    let mut par_eleve: BTreeMap<String, Vec<(u8, usize, String, ResponsableSiecle)>> =
+        BTreeMap::new();
     let mut ordre = 0usize;
     for n in doc.descendants().filter(|n| {
         n.is_element()
@@ -527,16 +535,30 @@ fn attacher_responsables(
             );
             continue;
         };
-        let rang = match champ(&n, "RESP_LEGAL").as_deref() {
-            Some("1") => 1u8,
-            Some("2") => 2,
-            _ => 9,
+        // PA-10 : seules les valeurs 1 et 2 ouvrent des droits ; 0 est « non légal », tout le
+        // reste (absent compris) l'est aussi, et se signale.
+        let (rang, a_verifier) = match champ(&n, "RESP_LEGAL").as_deref() {
+            Some("1") => (1u8, false),
+            Some("2") => (2, false),
+            Some("0") => (9, false),
+            _ => (9, true),
         };
         ordre += 1;
         let lien = lien_parente(champ(&n, "CODE_PARENTE").as_deref());
-        par_eleve.entry(eid).or_default().push((
+        let liens_eleve = par_eleve.entry(eid).or_default();
+        // Même responsable cité deux fois : au moindre droit si les deux lignes divergent.
+        if let Some(deja) = liens_eleve.iter_mut().find(|l| l.2 == pid) {
+            if deja.3.legal != (rang != 9) {
+                deja.0 = 9;
+                deja.3.legal = false;
+                deja.3.legal_a_verifier = true;
+            }
+            continue;
+        }
+        liens_eleve.push((
             rang,
             ordre,
+            pid.clone(),
             ResponsableSiecle {
                 nom: p.nom.clone(),
                 prenom: p.prenom.clone(),
@@ -544,6 +566,7 @@ fn attacher_responsables(
                 telephone: p.telephone.clone(),
                 lien: lien.into(),
                 legal: rang != 9,
+                legal_a_verifier: a_verifier,
             },
         ));
     }
@@ -551,7 +574,7 @@ fn attacher_responsables(
         let Some(mut liens) = par_eleve.remove(&e.eleve_id) else {
             continue;
         };
-        liens.sort_by_key(|(r, o, _)| (*r, *o));
+        liens.sort_by_key(|(r, o, _, _)| (*r, *o));
         if liens.len() > 2 {
             rapport.nb_responsables_en_trop += liens.len() - 2;
             rapport.avertir(
@@ -563,7 +586,25 @@ fn attacher_responsables(
                 Some(&e.eleve_id),
             );
         }
-        for (_, _, r) in liens.into_iter().take(2) {
+        for (_, _, _, r) in liens.into_iter().take(2) {
+            if !r.legal {
+                rapport.nb_non_legaux += 1;
+            }
+            if r.legal_a_verifier {
+                rapport.nb_legal_a_verifier += 1;
+                rapport.avertir(
+                    "responsable_legal_a_verifier",
+                    format!(
+                        "{} {} : responsable {} {} repris sans aucun droit (« responsable légal » \
+                         absent, inconnu ou contradictoire dans SIECLE) : à vérifier",
+                        e.nom,
+                        e.prenom,
+                        r.nom,
+                        r.prenom.as_deref().unwrap_or_default()
+                    ),
+                    Some(&e.eleve_id),
+                );
+            }
             match r.lien.as_str() {
                 "pere" => rapport.nb_pere += 1,
                 "mere" => rapport.nb_mere += 1,
@@ -596,7 +637,7 @@ fn attacher_responsables(
 // ---------------------------------------------------------------------------------------
 
 /// Colonnes produites, dans l'ordre (sous-ensemble de `ent_db::imports::COLONNES`).
-pub const COLONNES_CSV: [&str; 17] = [
+pub const COLONNES_CSV: [&str; 19] = [
     "nom",
     "prenom",
     "date_naissance",
@@ -614,6 +655,8 @@ pub const COLONNES_CSV: [&str; 17] = [
     "resp2_email",
     "resp2_telephone",
     "resp2_lien",
+    "resp1_legal",
+    "resp2_legal",
 ];
 
 fn cellule(v: &str) -> String {
@@ -659,6 +702,13 @@ pub fn vers_csv_scolia(eleves: &[EleveSiecle]) -> String {
                 }
                 None => c.extend(std::iter::repeat_n(String::new(), 5)),
             }
+        }
+        for i in 0..2 {
+            c.push(match e.responsables.get(i) {
+                Some(r) if r.legal => "oui".into(),
+                Some(_) => "non".into(),
+                None => String::new(),
+            });
         }
         out.push_str(&c.iter().map(|v| cellule(v)).collect::<Vec<_>>().join(";"));
         out.push('\n');
@@ -804,6 +854,76 @@ mod tests {
             .any(|a| a.code == "responsables_sans_eleve_importe"));
     }
 
+    /// PA-10 : seules les valeurs 1 et 2 ouvrent des droits.
+    #[test]
+    fn responsable_legal_non_legal_absent_ou_inconnu() {
+        let xml = |legal: &str| {
+            format!(
+                r#"<BEE_RESPONSABLES><PARAMETRES><UAI>0123456A</UAI></PARAMETRES><DONNEES><PERSONNES>
+                <PERSONNE PERSONNE_ID="P1"><NOM_USAGE>Martin</NOM_USAGE><PRENOM>Anne</PRENOM></PERSONNE>
+                </PERSONNES><RESPONSABLES><RESPONSABLE_ELEVE><ELEVE_ID>1</ELEVE_ID><PERSONNE_ID>P1</PERSONNE_ID>{legal}</RESPONSABLE_ELEVE></RESPONSABLES></DONNEES></BEE_RESPONSABLES>"#
+            )
+        };
+        for (balise, legal, a_verifier) in [
+            ("<RESP_LEGAL>1</RESP_LEGAL>", true, false),
+            ("<RESP_LEGAL>2</RESP_LEGAL>", true, false),
+            ("<RESP_LEGAL>0</RESP_LEGAL>", false, false),
+            ("", false, true),
+            ("<RESP_LEGAL></RESP_LEGAL>", false, true),
+            ("<RESP_LEGAL>3</RESP_LEGAL>", false, true),
+            ("<RESP_LEGAL>O</RESP_LEGAL>", false, true),
+        ] {
+            let responsables = xml(balise);
+            let l = lire(&FichiersSiecle {
+                eleves: ELEVES,
+                responsables: Some(&responsables),
+            })
+            .unwrap();
+            let r = &l.eleves[0].responsables[0];
+            assert_eq!(
+                (r.legal, r.legal_a_verifier),
+                (legal, a_verifier),
+                "{balise}"
+            );
+            assert_eq!(l.rapport.nb_non_legaux, usize::from(!legal), "{balise}");
+            assert_eq!(
+                l.rapport.nb_legal_a_verifier,
+                usize::from(a_verifier),
+                "{balise}"
+            );
+            assert_eq!(
+                l.rapport
+                    .avertissements
+                    .iter()
+                    .any(|a| a.code == "responsable_legal_a_verifier"),
+                a_verifier,
+                "{balise}"
+            );
+            let csv = vers_csv_scolia(&l.eleves);
+            let ligne = csv.lines().nth(1).unwrap();
+            let attendu = if legal { ";oui;" } else { ";non;" };
+            assert!(ligne.ends_with(attendu), "{balise} : {ligne}");
+        }
+    }
+
+    /// Le même responsable cité deux fois avec des valeurs contraires : au moindre droit.
+    #[test]
+    fn responsable_contradictoire_au_moindre_droit() {
+        let responsables = r#"<BEE_RESPONSABLES><PARAMETRES><UAI>0123456A</UAI></PARAMETRES><DONNEES><PERSONNES>
+          <PERSONNE PERSONNE_ID="P1"><NOM_USAGE>Martin</NOM_USAGE></PERSONNE></PERSONNES><RESPONSABLES>
+          <RESPONSABLE_ELEVE><ELEVE_ID>1</ELEVE_ID><PERSONNE_ID>P1</PERSONNE_ID><RESP_LEGAL>1</RESP_LEGAL></RESPONSABLE_ELEVE>
+          <RESPONSABLE_ELEVE><ELEVE_ID>1</ELEVE_ID><PERSONNE_ID>P1</PERSONNE_ID><RESP_LEGAL>0</RESP_LEGAL></RESPONSABLE_ELEVE>
+          </RESPONSABLES></DONNEES></BEE_RESPONSABLES>"#;
+        let l = lire(&FichiersSiecle {
+            eleves: ELEVES,
+            responsables: Some(responsables),
+        })
+        .unwrap();
+        assert_eq!(l.eleves[0].responsables.len(), 1);
+        let r = &l.eleves[0].responsables[0];
+        assert_eq!((r.legal, r.legal_a_verifier), (false, true));
+    }
+
     #[test]
     fn csv_echappe_et_en_tete_connu() {
         let l = lire(&FichiersSiecle {
@@ -815,7 +935,7 @@ mod tests {
         let mut lignes = csv.lines();
         assert_eq!(lignes.next().unwrap(), COLONNES_CSV.join(";"));
         assert!(csv.contains("\"Durand; fils\";Tom;05/06/2013;M"));
-        assert_eq!(lignes.next().unwrap().split(';').count(), 17);
+        assert_eq!(lignes.next().unwrap().split(';').count(), 19);
     }
 
     #[test]

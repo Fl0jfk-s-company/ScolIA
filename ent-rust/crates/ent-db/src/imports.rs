@@ -35,7 +35,7 @@ use crate::tenant_tx::TenantTx;
 
 pub const FORMAT_ELEVES_V1: &str = "scolia_eleves_v1";
 /// Colonnes reconnues (en-tête obligatoire, ordre libre, `;` comme séparateur).
-pub const COLONNES: [&str; 17] = [
+pub const COLONNES: [&str; 19] = [
     "nom",
     "prenom",
     "date_naissance",
@@ -53,6 +53,8 @@ pub const COLONNES: [&str; 17] = [
     "resp2_email",
     "resp2_telephone",
     "resp2_lien",
+    "resp1_legal",
+    "resp2_legal",
 ];
 pub const LIGNES_MAX: usize = 5000;
 /// Longueur maximale d'une valeur de colonne (contrainte `ent_import_ligne_valeurs_chk`, D-036).
@@ -169,6 +171,14 @@ pub fn lire_csv(contenu: &str) -> Result<Vec<(i32, BTreeMap<String, String>)>, E
                 m.insert(c.clone(), v);
             }
         }
+        // PA-10 : colonne « responsable légal » présente mais vide pour un responsable nommé :
+        // le doute ne donne aucun droit.
+        for n in ["resp1", "resp2"] {
+            let cle = format!("{n}_legal");
+            if entete.contains(&cle) && m.contains_key(&format!("{n}_nom")) {
+                m.entry(cle).or_insert_with(|| "non".into());
+            }
+        }
         out.push((i32::try_from(i + 1).unwrap_or(i32::MAX), m));
     }
     Ok(out)
@@ -201,6 +211,9 @@ pub struct Resp {
     pub email: Option<String>,
     pub telephone: Option<String>,
     pub lien: String,
+    /// Responsable légal : autorité parentale et droits. Colonne `respN_legal` : absente du
+    /// fichier (format saisi à la main) = oui ; toute valeur autre que « oui » = non (PA-10).
+    pub legal: bool,
 }
 
 pub fn valider_ligne(m: &BTreeMap<String, String>) -> (LigneValide, Vec<String>) {
@@ -276,12 +289,22 @@ pub fn valider_ligne(m: &BTreeMap<String, String>) -> (LigneValide, Vec<String>)
         if !["mere", "pere", "tuteur", "autre"].contains(&lien.as_str()) {
             motifs.push(format!("{n} : lien inconnu (mere, pere, tuteur, autre)"));
         }
+        let legal = match g(&format!("{n}_legal")).map(|v| v.to_lowercase()) {
+            None => true,
+            Some(v) if v == "oui" => true,
+            Some(v) if v == "non" => false,
+            Some(_) => {
+                motifs.push(format!("{n} : responsable légal « oui » ou « non »"));
+                false
+            }
+        };
         responsables.push(Resp {
             nom: rnom,
             prenom: g(&format!("{n}_prenom")),
             email,
             telephone: g(&format!("{n}_telephone")),
             lien,
+            legal,
         });
     }
     (
@@ -607,6 +630,9 @@ impl PgEnt {
         }
         let mut declarations = Vec::new();
         let mut resolutions = Vec::new();
+        // PA-10 : seul un responsable légal reçoit des droits, paie et partage le foyer.
+        let payeur = l.responsables.iter().position(|r| r.legal);
+        let premier_legal = l.responsables.first().is_some_and(|r| r.legal);
         for (i, r) in l.responsables.iter().enumerate() {
             let cle = Uuid::new_v4();
             let d = dossier_personnes::DeclarationResponsable {
@@ -619,22 +645,27 @@ impl PgEnt {
                 telephone: r.telephone.clone().filter(|t| t.len() <= 40),
                 adresse: None,
                 lien: r.lien.clone(),
-                // Un seul foyer par ligne : le premier responsable le crée, les autres le partagent.
-                meme_foyer: true,
-                autorite_parentale: true,
+                // Foyer du premier responsable partagé entre responsables légaux seulement.
+                meme_foyer: r.legal && premier_legal,
+                autorite_parentale: r.legal,
                 droits: dossier_personnes::DroitsDeclares {
-                    notes: true,
-                    vs: true,
-                    justifier: true,
+                    notes: r.legal,
+                    vs: r.legal,
+                    justifier: r.legal,
                     sorties: false,
                 },
-                payeur: i == 0,
-                part_paiement: if i == 0 { Some(100) } else { None },
+                payeur: payeur == Some(i),
+                part_paiement: (payeur == Some(i)).then_some(100),
                 reserve: Default::default(),
             };
             let mut reprise: Option<(Uuid, Option<Uuid>)> = None;
             for c in dossier_personnes::correspondances_tx(conn, etab, &d).await? {
-                if c.raison != "email" || c.a_un_compte {
+                // Même e-mail sans le même nom (grand-parent, conjoint) : deux personnes, pour
+                // qu'aucune ne reçoive les droits de l'autre (PA-10).
+                let meme_nom = c.nom.to_lowercase() == r.nom.to_lowercase()
+                    && c.prenom.as_deref().map(str::to_lowercase)
+                        == r.prenom.as_deref().map(str::to_lowercase);
+                if c.raison != "email" || c.a_un_compte || !meme_nom {
                     continue;
                 }
                 let (de_import,): (bool,) = sqlx::query_as(
@@ -911,7 +942,10 @@ impl PgEnt {
                 let mut m = donnees_map(&donnees);
                 for (k, v) in &b.corrections {
                     let v = v.trim();
-                    if v.is_empty() {
+                    if v.is_empty() && k.ends_with("_legal") {
+                        // Effacer la valeur ne doit pas rendre des droits (PA-10).
+                        m.insert(k.clone(), "non".into());
+                    } else if v.is_empty() {
                         m.remove(k);
                     } else {
                         m.insert(k.clone(), v.to_string());
@@ -1014,6 +1048,29 @@ mod tests_unitaires {
         );
         assert!(lire_csv("nom;prenom;date_naissance;inconnue\n").is_err());
         assert!(lire_csv("").is_err());
+    }
+
+    /// PA-10 : la colonne « responsable légal » ne donne des droits que sur « oui ».
+    #[test]
+    fn responsable_legal() {
+        let lire = |colonne: &str, valeur: &str| {
+            let csv = format!(
+                "nom;prenom;date_naissance;resp1_nom{colonne}\nA;B;01/02/2014;C{valeur}\n"
+            );
+            let lignes = lire_csv(&csv).unwrap();
+            let (l, motifs) = valider_ligne(&lignes[0].1);
+            (l.responsables[0].legal, motifs.is_empty())
+        };
+        // Fichier saisi à la main sans la colonne : format d'origine, responsables légaux.
+        assert_eq!(lire("", ""), (true, true));
+        assert_eq!(lire(";resp1_legal", ";oui"), (true, true));
+        assert_eq!(lire(";resp1_legal", ";OUI"), (true, true));
+        assert_eq!(lire(";resp1_legal", ";non"), (false, true));
+        // Colonne présente mais vide, ou ligne trop courte : aucun droit.
+        assert_eq!(lire(";resp1_legal", ";"), (false, true));
+        assert_eq!(lire(";resp1_legal", ""), (false, true));
+        // Valeur inconnue : aucun droit, et la ligne est rejetée pour être vérifiée.
+        assert_eq!(lire(";resp1_legal", ";peut-etre"), (false, false));
     }
 
     #[test]

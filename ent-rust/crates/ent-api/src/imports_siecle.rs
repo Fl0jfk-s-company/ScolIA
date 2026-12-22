@@ -135,6 +135,8 @@ pub async fn previsualiser(
         nb_mere: n(rapport.nb_mere),
         nb_tuteur: n(rapport.nb_tuteur),
         nb_autre: n(rapport.nb_autre),
+        nb_non_legaux: n(rapport.nb_non_legaux),
+        nb_legal_a_verifier: n(rapport.nb_legal_a_verifier),
         nb_avertissements: n(rapport.nb_avertissements),
         avertissements: rapport
             .avertissements

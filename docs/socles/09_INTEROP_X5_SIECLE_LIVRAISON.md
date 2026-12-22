@@ -27,3 +27,13 @@
 
 ## Écran web (`ent-web-app/src/modules/import_siecle.rs`)
 Page `/web/imports/siecle`, entrée de menu « Importer SIECLE » selon le droit `imports.appliquer` (le serveur reste juge). Dépôt de deux fichiers XML (octets envoyés en base64, encodage conservé), case « préparer une autre année », puis **rapport** (comptes, répartition des liens de parenté à vérifier, notes, avertissements) et **aperçu** (à créer / déjà présents / rejetés ; rejets détaillés d'abord, 100 lignes au plus). Validation par une case de confirmation puis `POST /imports/{id}/appliquer` ; un nouveau dépôt remplace l'aperçu. Modèle d'écran pur testé en natif (4 tests). Vérifié : compilation SSR et wasm, clippy `-D warnings`, 1231 tests du crate. **Non vérifié** : parcours navigateur (axe, 375 px), test contre le backend (pas de base ici).
+
+## Correctif PA-10 (2026-12-22) : responsable légal
+La première version lisait `RESP_LEGAL` puis le perdait : chaque responsable recevait l'autorité parentale et les droits. Désormais :
+- `RESP_LEGAL` 1 ou 2 : responsable légal. 0 : non légal. **Absent, vide, inconnu ou contradictoire : non légal**, signalé au rapport avec le nom de l'élève et du responsable (`responsable_legal_a_verifier`).
+- La valeur passe au moteur par les colonnes `resp1_legal` / `resp2_legal` (migration 3915).
+- Un non légal est créé **sans autorité parentale, sans accès aux notes, à la vie scolaire ni aux justificatifs, non payeur, dans un foyer distinct**. Son lien avec l'élève reste enregistré (personne à connaître, sans droits). Le rapport le compte.
+- Deux responsables au même e-mail mais de noms différents restent deux personnes (aucune ne reçoit les droits de l'autre).
+
+**Reste une règle à fixer avec l'établissement** : ce que voit une personne liée mais non légale si un compte lui est ouvert plus tard (contact d'urgence, personne autorisée à récupérer l'enfant).
+
