@@ -115,9 +115,12 @@ private struct CreneauxRencontre: View {
         .masqueSiCapture()
         .task(id: attenteDe) {
             guard let id = attenteDe else { return }
-            try? await Task.sleep(nanoseconds: VisioRdv.relanceAttenteNanosecondes)
-            if Task.isCancelled { return }
-            await essai(id)
+            // Une nouvelle réponse « attente » garde le même identifiant : c'est la boucle qui relance, pas la clé de la tâche.
+            while !Task.isCancelled && attenteDe == id {
+                try? await Task.sleep(nanoseconds: VisioRdv.relanceAttenteNanosecondes)
+                if Task.isCancelled { return }
+                await essai(id)
+            }
         }
         .fullScreenCover(item: $entree) { e in
             SalleVisioHote(url: e.url, jeton: e.jeton) { entree = nil }

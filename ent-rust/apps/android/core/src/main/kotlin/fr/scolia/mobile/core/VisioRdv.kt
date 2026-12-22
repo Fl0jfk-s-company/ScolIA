@@ -20,6 +20,12 @@ object VisioRdv {
     /** En salle d'attente, on redemande à entrer toutes les 7 secondes tant que l'écran est ouvert. */
     const val RELANCE_ATTENTE_MS = 7_000L
 
+    /**
+     * Aucun écran enseignant n'ouvre encore la salle : « Rejoindre » échouerait à chaque appui. Passer à `true` quand cet écran
+     * existe et que le créneau dit s'il est en visio (aujourd'hui un rendez-vous en présence n'est pas distinguable).
+     */
+    const val ECRAN_ENSEIGNANT_LIVRE = false
+
     const val ATTENTE = "attente"
     const val ADMIS = "admis"
 
@@ -28,7 +34,8 @@ object VisioRdv {
     const val MESSAGE_ADRESSE_REFUSEE = "Le serveur de visioconférence indique une adresse non sécurisée : connexion refusée."
 
     /** Le bouton « Rejoindre » est proposé pour mon rendez-vous, de [AVANT] avant le début à [APRES] après la fin. */
-    fun rejoignable(c: CreneauVu, maintenant: Instant): Boolean {
+    fun rejoignable(c: CreneauVu, maintenant: Instant, salleOuvrable: Boolean = ECRAN_ENSEIGNANT_LIVRE): Boolean {
+        if (!salleOuvrable) return false
         if (!Rencontres.annulerPossible(c)) return false
         val debut = runCatching { Instant.parse(c.debut) }.getOrNull() ?: return false
         val fin = runCatching { Instant.parse(c.fin) }.getOrNull() ?: return false

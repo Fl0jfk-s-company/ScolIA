@@ -147,8 +147,11 @@ private fun EcranCreneaux(modele: AppModele, r: RencontreFamille, retour: () -> 
 
     LaunchedEffect(attenteDe) {
         val id = attenteDe ?: return@LaunchedEffect
-        kotlinx.coroutines.delay(VisioRdv.RELANCE_ATTENTE_MS)
-        essai(id)
+        // Une nouvelle réponse « attente » garde le même identifiant : c'est la boucle qui relance, pas la clé de l'effet.
+        while (attenteDe == id) {
+            kotlinx.coroutines.delay(VisioRdv.RELANCE_ATTENTE_MS)
+            essai(id)
+        }
     }
 
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {

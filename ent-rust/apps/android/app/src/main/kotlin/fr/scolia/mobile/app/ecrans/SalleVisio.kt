@@ -72,8 +72,8 @@ fun SalleVisio(url: String, jeton: String, quitter: () -> Unit) {
             return@LaunchedEffect
         }
         // Micro et caméra se règlent chacun à part : un refus de l'un n'empêche ni la connexion ni l'autre.
-        micro = activer(droitMicro, "Le micro n'a pas pu être activé.") { salle.localParticipant.setMicrophoneEnabled(true) } { erreur = it }
-        camera = activer(droitCamera, "La caméra n'a pas pu être activée.") { salle.localParticipant.setCameraEnabled(true) } { erreur = it }
+        micro = activer(droitMicro, "Le micro n'a pas pu être activé.", { salle.localParticipant.setMicrophoneEnabled(true) }) { erreur = it }
+        camera = activer(droitCamera, "La caméra n'a pas pu être activée.", { salle.localParticipant.setCameraEnabled(true) }) { erreur = it }
     }
     LaunchedEffect(Unit) {
         salle.events.collect { e ->

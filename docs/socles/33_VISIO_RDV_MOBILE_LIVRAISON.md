@@ -28,5 +28,4 @@
 - **Fenêtre du bouton** alignée sur le serveur : 10 minutes avant le début, jusqu'à 15 minutes après la fin.
 - **Salle d'attente** : l'appli redemande à entrer toutes les 7 secondes tant que l'écran reste ouvert, et ouvre la salle dès l'admission.
 - **Permissions** : micro et caméra sont traités séparément ; le refus de l'un laisse l'autre et la connexion, avec un message précis. Les erreurs d'activation des pistes sont capturées.
-- **Ouvert, à décider** : l'entrée et l'admission côté enseignant n'ont encore aucun écran (les routes `rejoindre` et `admettre` existent). Tant qu'il n'existe pas, un parent qui appuie sur « Rejoindre » reçoit « l'hôte n'est pas encore arrivé ». Le bouton n'est pas masqué : il sera utile dès que l'écran enseignant (web) sera livré.
-- **Ouvert, mineur** : le bouton apparaît aussi pour un rendez-vous en présence, faute de champ « mode » sur le créneau.
+- **Bouton masqué** : l'entrée et l'admission côté enseignant n'ont encore aucun écran, « Rejoindre » échouerait à chaque appui. Il reste caché (`ECRAN_ENSEIGNANT_LIVRE` à faux, deux applis) tant que cet écran n'existe pas et que le créneau ne dit pas s'il est en visio.

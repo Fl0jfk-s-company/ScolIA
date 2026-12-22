@@ -9,15 +9,19 @@ final class VisioRdvTests: XCTestCase {
 
     func instant(_ s: String) -> Date { ISO8601DateFormatter().date(from: s)! }
 
+    func testBoutonMasqueTantQuAucunEcranEnseignantNOuvreLaSalle() {
+        XCTAssertFalse(VisioRdv.rejoignable(creneau(), maintenant: instant("2026-12-21T17:05:00Z")))
+    }
+
     func testBoutonRejoindreDansLaFenetreDeMonRendezVous() {
-        XCTAssertFalse(VisioRdv.rejoignable(creneau(), maintenant: instant("2026-12-21T16:49:59Z")))
-        XCTAssertTrue(VisioRdv.rejoignable(creneau(), maintenant: instant("2026-12-21T16:50:00Z")))
-        XCTAssertTrue(VisioRdv.rejoignable(creneau(), maintenant: instant("2026-12-21T17:10:00Z")))
-        XCTAssertTrue(VisioRdv.rejoignable(creneau(), maintenant: instant("2026-12-21T17:29:59Z")))
-        XCTAssertFalse(VisioRdv.rejoignable(creneau(), maintenant: instant("2026-12-21T17:30:00Z")))
-        XCTAssertFalse(VisioRdv.rejoignable(creneau("libre"), maintenant: instant("2026-12-21T17:05:00Z")))
-        XCTAssertFalse(VisioRdv.rejoignable(creneau("reserve_pour_cet_enfant"), maintenant: instant("2026-12-21T17:05:00Z")))
-        XCTAssertFalse(VisioRdv.rejoignable(CreneauVu(id: "c1", debut: "illisible", fin: "2026-12-21T17:15:00Z", etat: "reserve_par_moi"), maintenant: instant("2026-12-21T17:05:00Z")))
+        XCTAssertFalse(VisioRdv.rejoignable(creneau(), maintenant: instant("2026-12-21T16:49:59Z"), salleOuvrable: true))
+        XCTAssertTrue(VisioRdv.rejoignable(creneau(), maintenant: instant("2026-12-21T16:50:00Z"), salleOuvrable: true))
+        XCTAssertTrue(VisioRdv.rejoignable(creneau(), maintenant: instant("2026-12-21T17:10:00Z"), salleOuvrable: true))
+        XCTAssertTrue(VisioRdv.rejoignable(creneau(), maintenant: instant("2026-12-21T17:29:59Z"), salleOuvrable: true))
+        XCTAssertFalse(VisioRdv.rejoignable(creneau(), maintenant: instant("2026-12-21T17:30:00Z"), salleOuvrable: true))
+        XCTAssertFalse(VisioRdv.rejoignable(creneau("libre"), maintenant: instant("2026-12-21T17:05:00Z"), salleOuvrable: true))
+        XCTAssertFalse(VisioRdv.rejoignable(creneau("reserve_pour_cet_enfant"), maintenant: instant("2026-12-21T17:05:00Z"), salleOuvrable: true))
+        XCTAssertFalse(VisioRdv.rejoignable(CreneauVu(id: "c1", debut: "illisible", fin: "2026-12-21T17:15:00Z", etat: "reserve_par_moi"), maintenant: instant("2026-12-21T17:05:00Z"), salleOuvrable: true))
     }
 
     func testAdresseChiffreeObligatoire() {

@@ -12,15 +12,20 @@ class VisioRdvTest {
     private fun creneau(etat: String = "reserve_par_moi") = CreneauVu("c1", "2026-12-21T17:00:00Z", "2026-12-21T17:15:00Z", etat)
 
     @Test
+    fun bouton_masque_tant_qu_aucun_ecran_enseignant_n_ouvre_la_salle() {
+        assertFalse(VisioRdv.rejoignable(creneau(), Instant.parse("2026-12-21T17:05:00Z")))
+    }
+
+    @Test
     fun bouton_rejoindre_dans_la_fenetre_de_mon_rendez_vous() {
-        assertFalse(VisioRdv.rejoignable(creneau(), Instant.parse("2026-12-21T16:49:59Z")))
-        assertTrue(VisioRdv.rejoignable(creneau(), Instant.parse("2026-12-21T16:50:00Z")))
-        assertTrue(VisioRdv.rejoignable(creneau(), Instant.parse("2026-12-21T17:10:00Z")))
-        assertTrue(VisioRdv.rejoignable(creneau(), Instant.parse("2026-12-21T17:29:59Z")))
-        assertFalse(VisioRdv.rejoignable(creneau(), Instant.parse("2026-12-21T17:30:00Z")))
-        assertFalse(VisioRdv.rejoignable(creneau("libre"), Instant.parse("2026-12-21T17:05:00Z")))
-        assertFalse(VisioRdv.rejoignable(creneau("reserve_pour_cet_enfant"), Instant.parse("2026-12-21T17:05:00Z")))
-        assertFalse(VisioRdv.rejoignable(creneau().copy(debut = "illisible"), Instant.parse("2026-12-21T17:05:00Z")))
+        assertFalse(VisioRdv.rejoignable(creneau(), Instant.parse("2026-12-21T16:49:59Z"), salleOuvrable = true))
+        assertTrue(VisioRdv.rejoignable(creneau(), Instant.parse("2026-12-21T16:50:00Z"), salleOuvrable = true))
+        assertTrue(VisioRdv.rejoignable(creneau(), Instant.parse("2026-12-21T17:10:00Z"), salleOuvrable = true))
+        assertTrue(VisioRdv.rejoignable(creneau(), Instant.parse("2026-12-21T17:29:59Z"), salleOuvrable = true))
+        assertFalse(VisioRdv.rejoignable(creneau(), Instant.parse("2026-12-21T17:30:00Z"), salleOuvrable = true))
+        assertFalse(VisioRdv.rejoignable(creneau("libre"), Instant.parse("2026-12-21T17:05:00Z"), salleOuvrable = true))
+        assertFalse(VisioRdv.rejoignable(creneau("reserve_pour_cet_enfant"), Instant.parse("2026-12-21T17:05:00Z"), salleOuvrable = true))
+        assertFalse(VisioRdv.rejoignable(creneau().copy(debut = "illisible"), Instant.parse("2026-12-21T17:05:00Z"), salleOuvrable = true))
     }
 
     @Test
