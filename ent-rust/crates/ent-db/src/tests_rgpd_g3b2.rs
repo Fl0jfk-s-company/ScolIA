@@ -551,7 +551,7 @@ async fn l_extrait_ne_donne_la_sante_qu_a_l_infirmerie() {
     for (id, c) in [(ordinaire, "false"), (confidentiel, "true")] {
         executer(
             &ent,
-            &format!("INSERT INTO ent_san_mouvement (id, etablissement_id, eleve_id, origine, confidentiel, arrivee_le, arrivee_saisie_le, arrivee_par) VALUES ($1, $2, $3, 'venu_seul', {c}, now(), now(), $4)"),
+            &format!("INSERT INTO ent_san_mouvement (id, etablissement_id, eleve_id, origine, confidentiel, arrivee_le, arrivee_saisie_le, arrivee_par, issue, issue_le, issue_saisie_le, issue_par) VALUES ($1, $2, $3, 'venu_seul', {c}, now(), now(), $4, 'retour_classe', now(), now(), $4)"),
             &[id, etab, cast.eleve_lea_id, cast.infirmieres[0].user_id],
         )
         .await;
