@@ -107,6 +107,8 @@ pub struct BilanPassagesQuotidiens {
     pub pai_soins_suspendus: usize,
     /// Avis « PAI à renouveler » émis (socle 34, lot S3b : échéance à J-30, une fois par date).
     pub pai_a_renouveler: usize,
+    /// Envois (e-mail, push) de relance de prêts du CDI en retard (socle 45, R-CDI4 : à l'emprunteur lui-même).
+    pub cdi_relances: usize,
     /// Étapes en échec (journalisées ; l'étape suivante et l'établissement suivant sont traités).
     pub erreurs: usize,
 }
@@ -124,6 +126,7 @@ impl BilanPassagesQuotidiens {
         self.trousses_a_renouveler += autre.trousses_a_renouveler;
         self.pai_soins_suspendus += autre.pai_soins_suspendus;
         self.pai_a_renouveler += autre.pai_a_renouveler;
+        self.cdi_relances += autre.cdi_relances;
         self.erreurs += autre.erreurs;
     }
 }
@@ -322,6 +325,14 @@ impl PgEnt {
                     Err(e) => {
                         b.erreurs += 1;
                         tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : renouvellements de PAI en échec");
+                    }
+                }
+                // Socle 45 (CDI) : relance des prêts en retard, à l'emprunteur lui-même (ENT, e-mail, push).
+                match self.cdi_relances_retard_au(etab, j).await {
+                    Ok(n) => b.cdi_relances += n,
+                    Err(e) => {
+                        b.erreurs += 1;
+                        tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : relances de prêts du CDI en échec");
                     }
                 }
             }

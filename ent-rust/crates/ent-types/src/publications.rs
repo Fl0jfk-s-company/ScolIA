@@ -53,6 +53,15 @@ pub struct PublicationDto {
     pub affichage_jusqu_au: Option<NaiveDate>,
     #[serde(default)]
     pub validee: bool,
+    /// AN3 : suivi (prise de connaissance demandée, information due, relances déjà faites).
+    #[serde(default)]
+    pub prise_connaissance_requise: bool,
+    #[serde(default)]
+    pub prise_connaissance_echeance: Option<NaiveDate>,
+    #[serde(default)]
+    pub information_due: bool,
+    #[serde(default)]
+    pub nb_relances: i16,
 }
 
 /// `POST /publications`.
@@ -108,6 +117,13 @@ pub struct PublicationFilDto {
     #[serde(default)]
     pub eleve_id: Option<Uuid>,
     pub lue: bool,
+    /// AN3 : prise de connaissance demandée, faite pour cette version, échéance.
+    #[serde(default)]
+    pub prise_requise: bool,
+    #[serde(default)]
+    pub prise_faite: bool,
+    #[serde(default)]
+    pub prise_echeance: Option<NaiveDate>,
 }
 
 /// `GET /publications/rubriques`.
@@ -168,4 +184,114 @@ pub struct ActePublicationDto {
 pub struct HistoriquePublicationDto {
     pub versions: Vec<VersionPublicationDto>,
     pub actes: Vec<ActePublicationDto>,
+}
+
+// ───────────── Suivi de lecture, prise de connaissance, relances (AN3) ─────────────
+
+/// `PUT /publications/{id}/suivi-reglages`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReglagesSuiviBody {
+    pub prise_connaissance_requise: bool,
+    #[serde(default)]
+    pub prise_connaissance_echeance: Option<NaiveDate>,
+    pub information_due: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SuiviClasseDto {
+    pub classe: String,
+    pub nb_eleves: i64,
+    pub touches: i64,
+    pub pleinement: i64,
+    pub non_touches: i64,
+}
+
+/// Un élève dont la famille n'est pas touchée : le nom de l'élève, jamais celui d'un parent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EleveNonToucheDto {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    #[serde(default)]
+    pub classe: Option<String>,
+    pub joignable: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersonneSansPriseDto {
+    pub user_id: Uuid,
+    pub nom: String,
+}
+
+/// `GET /publications/{id}/suivi`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SuiviPublicationDto {
+    pub publication_id: Uuid,
+    pub titre: String,
+    pub statut: String,
+    pub version: i32,
+    pub public_vise: String,
+    /// `familles` ou `personnels`.
+    pub mode: String,
+    pub prise_requise: bool,
+    #[serde(default)]
+    pub prise_echeance: Option<NaiveDate>,
+    pub nb_comptes: i64,
+    pub nb_comptes_lus: i64,
+    pub nb_comptes_prise: i64,
+    pub nb_eleves: i64,
+    pub touches: i64,
+    pub pleinement: i64,
+    pub non_touches: i64,
+    pub nb_relances: i16,
+    pub relances_max: i16,
+    pub relance_possible: bool,
+    #[serde(default)]
+    pub relance_refus: Option<String>,
+    pub canal_alternatif_propose: bool,
+    #[serde(default)]
+    pub classes: Vec<SuiviClasseDto>,
+    #[serde(default)]
+    pub non_touches_liste: Vec<EleveNonToucheDto>,
+    #[serde(default)]
+    pub sans_prise: Vec<PersonneSansPriseDto>,
+}
+
+/// `POST /publications/{id}/relance/apercu`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApercuRelanceDto {
+    pub publication_id: Uuid,
+    pub numero: i16,
+    pub relances_max: i16,
+    pub nb_destinataires: usize,
+    pub nb_eleves: usize,
+    pub empreinte: String,
+}
+
+/// `POST /publications/{id}/relance`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RelanceFaiteDto {
+    pub publication_id: Uuid,
+    pub numero: i16,
+    pub relances_restantes: i16,
+    pub nb_destinataires: usize,
+}
+
+/// `POST /publications/{id}/prise-de-connaissance`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PriseConnaissanceDto {
+    pub publication_id: Uuid,
+    pub version: i32,
+    pub pris_le: DateTime<Utc>,
+}
+
+/// `GET /publications/familles-non-touchees`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FamilleNonToucheeDto {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    #[serde(default)]
+    pub classe: Option<String>,
+    pub nb_informations_non_lues: i64,
 }
