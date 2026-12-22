@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS public.ent_cg_piece_entrante (
     entite_id UUID NOT NULL,
     numero TEXT NOT NULL CHECK (numero ~ '^PE-[0-9]{4}-[0-9]{5,}$'),
     canal TEXT NOT NULL CHECK (canal IN ('web', 'mobile')),
-    type_piece TEXT NOT NULL DEFAULT 'facture' CHECK (type_piece IN ('facture', 'releve', 'note_de_frais', 'autre')),
+    type_piece TEXT NOT NULL DEFAULT 'facture' CHECK (type_piece IN ('facture', 'releve', 'autre')),
     etat TEXT NOT NULL CHECK (etat IN ('quarantaine', 'a_lire', 'a_valider', 'validee', 'classee', 'rejetee')),
     -- Nom d'affichage assaini ; jamais utilisé comme chemin.
     nom_affiche TEXT NOT NULL CHECK (length(btrim(nom_affiche)) BETWEEN 1 AND 120),

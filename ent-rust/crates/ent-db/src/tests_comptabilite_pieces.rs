@@ -5,6 +5,7 @@
 //! |---|---|
 //! | original immuable (SHA-256), même fichier = une pièce, PDF piégé désarmé, texte natif, recherche, droits, RLS | `cg20_depot_original_doublon_desarmement_recherche` |
 //! | antivirus : quarantaine (ni lue, ni indexée, jamais d'objet) ; analyse indisponible = dépôt refusé | `cg20_quarantaine_et_analyse_indisponible` |
+//! | validation atomique : pièce rejetée pendant la validation, ou validée deux fois à la fois = aucune facture en trop | `cg21_validation_en_une_seule_transaction` |
 //! | lecture par règles, fournisseur reconnu, validation humaine séparée, ancres, fraude IBAN, texte piégé, classement | `cg21_lecture_validation_ancres_et_fraude` |
 
 use super::*;
@@ -265,8 +266,11 @@ async fn cg21_lecture_validation_ancres_et_fraude() {
     assert_eq!((releve.etat.as_str(), releve.type_piece.as_str()), ("classee", "releve"));
     assert!(ent.cg_piece_a(c.etab, c.sec, SEC, releve.id).await.unwrap().champs.is_empty());
     en_conflit(ent.cg_valider_piece_a(c.etab, c.sec, SEC, releve.id, &ValiderPieceBody { facture: facture("X-1", 10_000, None), champs: vec![] }, t(12, 16)).await);
-    let cl = ent.cg_classer_piece_a(c.etab, c.sec, SEC, p5.id, &ClasserPieceBody { type_piece: "note_de_frais".into() }, t(12, 17)).await.unwrap();
-    assert_eq!((cl.etat.as_str(), cl.type_piece.as_str()), ("classee", "note_de_frais"));
+    let cl = ent.cg_classer_piece_a(c.etab, c.sec, SEC, p5.id, &ClasserPieceBody { type_piece: "autre".into() }, t(12, 17)).await.unwrap();
+    assert_eq!((cl.etat.as_str(), cl.type_piece.as_str()), ("classee", "autre"));
+    // R-CG54 : une note de frais n'entre pas ici (tout droit « factures » la lirait), ni au dépôt ni au classement.
+    invalide(ent.cg_classer_piece_a(c.etab, c.sec, SEC, p3.id, &ClasserPieceBody { type_piece: "note_de_frais".into() }, t(12, 17)).await);
+    invalide(deposer(&ent, &c, pdf(&["NOTE DE FRAIS", "Repas : 18,00 €"]), Some("note_de_frais")).await);
     invalide(ent.cg_classer_piece_a(c.etab, c.sec, SEC, p3.id, &ClasserPieceBody { type_piece: "facture".into() }, t(12, 17)).await);
     // Filtres de liste.
     let attente = ent.cg_pieces_a(c.etab, c.sec, SEC, &FiltrePieces { etat: Some("a_valider".into()), ..Default::default() }).await.unwrap();
@@ -276,4 +280,37 @@ async fn cg21_lecture_validation_ancres_et_fraude() {
     assert_eq!(fuite, 0);
     let fuite: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_cg_lecture_champ WHERE etablissement_id = $1 AND champ = 'iban' AND valeur !~ '•'").bind(c.etab).fetch_one(ent.pool_verif()).await.unwrap();
     assert_eq!(fuite, 0, "IBAN lu conservé en clair");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cg21_validation_en_une_seule_transaction() {
+    let Some((ent, cast)) = labo().await else { return };
+    let (c, _) = cadre_factures(&ent, &cast).await;
+    let f = fournisseur(&ent, &c, "Papeterie du Port", Some(SIREN_OK)).await;
+    let corps = |reference: &str| ValiderPieceBody { facture: DeposerFactureBody { date_facture: d_(2026, 11, 15), ..corps_facture(f.id, reference, vec![lf("Fournitures", 1, 10_000, Some("606400"), None)]) }, champs: vec![] };
+    let nb_factures = || async { sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ent_cg_facture_fournisseur WHERE etablissement_id = $1").bind(c.etab).fetch_one(ent.pool_verif()).await.unwrap() };
+    // 1. Une autre personne rejette la pièce pendant la validation : la validation attend, échoue, et ne laisse aucune facture.
+    let p1 = deposer(&ent, &c, facture_pdf("FA-2026-0100", IBAN_A, "120,00"), None).await.unwrap();
+    let mut rejet = crate::tenant_tx::TenantTx::begin(ent.pool(), c.etab).await.unwrap();
+    sqlx::query("UPDATE ent_cg_piece_entrante SET etat = 'rejetee', motif_rejet = 'Déjà payée' WHERE id = $1").bind(p1.id).execute(&mut *rejet).await.unwrap();
+    let c1 = corps("FA-2026-0100");
+    let (v, ()) = tokio::join!(ent.cg_valider_piece_a(c.etab, c.sec, SEC, p1.id, &c1, t(12, 10)), async {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        rejet.commit().await.unwrap();
+    });
+    en_conflit(v);
+    assert_eq!(nb_factures().await, 0, "facture créée pour une pièce rejetée");
+    // 2. Deux validations en même temps : une seule réussit, une seule facture, liée à la pièce et non bloquée pour doublon.
+    let p2 = deposer(&ent, &c, facture_pdf("FA-2026-0101", IBAN_A, "120,00"), None).await.unwrap();
+    let c2 = corps("FA-2026-0101");
+    let (a, b) = tokio::join!(
+        ent.cg_valider_piece_a(c.etab, c.sec, SEC, p2.id, &c2, t(12, 10)),
+        ent.cg_valider_piece_a(c.etab, c.sec, SEC, p2.id, &c2, t(12, 10))
+    );
+    let (gagnee, perdue) = if a.is_ok() { (a, b) } else { (b, a) };
+    let gagnee = gagnee.unwrap();
+    en_conflit(perdue);
+    assert_eq!(nb_factures().await, 1);
+    let p = ent.cg_piece_a(c.etab, c.sec, SEC, p2.id).await.unwrap().piece;
+    assert_eq!((p.etat.as_str(), p.facture_id, gagnee.facture.blocage_motif), ("validee", Some(gagnee.facture.id), None));
 }

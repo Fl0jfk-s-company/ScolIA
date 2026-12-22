@@ -21,7 +21,6 @@ pub fn libelle_type_piece(t: &str) -> &'static str {
     match t {
         "facture" => "Facture",
         "releve" => "Relevé",
-        "note_de_frais" => "Note de frais",
         "autre" => "Autre pièce",
         _ => "Pièce",
     }

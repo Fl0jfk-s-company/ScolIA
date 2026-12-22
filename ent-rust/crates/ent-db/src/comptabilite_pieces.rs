@@ -32,7 +32,8 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 const CANAUX: &[&str] = &["web", "mobile"];
-const TYPES: &[&str] = &["facture", "releve", "note_de_frais", "autre"];
+/// Pas de note de frais ici : R-CG54 les réserve au comptable et au valideur, elles ont leur propre circuit (CG6b).
+const TYPES: &[&str] = &["facture", "releve", "autre"];
 const ACTIONS_LECTURE: &[Action] = &[Action::FacturesFournisseursDeposer, Action::FacturesFournisseursGerer, Action::FacturesFournisseursValider];
 const MAX_PIECES_ATTENTE: i64 = 2000;
 
@@ -201,7 +202,7 @@ impl PgEnt {
             return Err(refus("canal : web ou mobile"));
         }
         if !TYPES.contains(&type_piece) {
-            return Err(refus("type de pièce : facture, relevé, note de frais ou autre"));
+            return Err(refus("type de pièce : facture, relevé ou autre (une note de frais se dépose dans les notes de frais)"));
         }
         let empreinte = ent_object::sha256_hex(&octets);
         // Contrôle de forme et antivirus (échec fermé) : une menace devient une quarantaine, tout autre refus est renvoyé.
@@ -768,11 +769,11 @@ impl PgEnt {
         Ok(LienAffichageDto { url: link.url, expires_at: link.expires_at })
     }
 
-    /// Classe sans écriture une pièce qui n'est pas une facture (relevé, note de frais, autre).
+    /// Classe sans écriture une pièce qui n'est pas une facture (relevé, autre).
     pub async fn cg_classer_piece_a(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid, b: &ClasserPieceBody, maintenant: DateTime<Utc>) -> Result<PieceEntranteDto, EntDbError> {
         self.exiger_saisie_pieces(etab, actor, role).await?;
-        if !["releve", "note_de_frais", "autre"].contains(&b.type_piece.as_str()) {
-            return Err(refus("classer en relevé, note de frais ou autre"));
+        if !["releve", "autre"].contains(&b.type_piece.as_str()) {
+            return Err(refus("classer en relevé ou autre (une note de frais se dépose dans les notes de frais)"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
@@ -834,10 +835,12 @@ impl PgEnt {
             }
             confirmes.push((nom, valeur_champ_ok(nom, &c.valeur)?));
         }
-        let (numero, etat, type_piece) = {
-            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-            let entite = entite_id(&mut tx, etab).await?;
-            let r: (String, String, String) = sqlx::query_as("SELECT numero, etat, type_piece FROM ent_cg_piece_entrante WHERE etablissement_id = $1 AND id = $2 AND entite_id = $3")
+        // Une seule transaction : la pièce est verrouillée, la facture naît et la pièce la désigne ensemble, ou rien n'est écrit.
+        self.cg_exiger_un(etab, actor, role, &[Action::FacturesFournisseursDeposer]).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let entite = entite_id(&mut tx, etab).await?;
+        let (numero, etat, type_piece): (String, String, String) =
+            sqlx::query_as("SELECT numero, etat, type_piece FROM ent_cg_piece_entrante WHERE etablissement_id = $1 AND id = $2 AND entite_id = $3 FOR UPDATE")
                 .bind(etab)
                 .bind(id)
                 .bind(entite)
@@ -845,15 +848,13 @@ impl PgEnt {
                 .await
                 .map_err(db)?
                 .ok_or_else(introuvable)?;
-            r
-        };
         if etat != "a_valider" || type_piece != "facture" {
             return Err(conflit("seule une facture à valider se valide"));
         }
         // Le dépôt de la facture suit les règles de CG6 (doublon, IBAN, rapprochement) ; la pièce en est la référence.
         let mut facture = b.facture.clone();
         facture.piece_reference = Some(numero.clone());
-        let detail = self.cg_deposer_facture_a(etab, actor, role, &facture, maintenant).await?;
+        let detail = Self::deposer_facture_conn(&mut tx, etab, actor, &facture, maintenant).await?;
         let f = &detail.facture;
         // Valeurs validées : celles de la facture créée, plus les champs que la personne a confirmés explicitement.
         let mut validees: Vec<(&'static str, String)> = vec![
@@ -872,8 +873,6 @@ impl PgEnt {
                 None => validees.push((n, v)),
             }
         }
-        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let entite = entite_id(&mut tx, etab).await?;
         let n = sqlx::query(
             "UPDATE ent_cg_piece_entrante SET etat = 'validee', facture_id = $3, fournisseur_id = $4, maj_le = $5 WHERE etablissement_id = $1 AND id = $2 AND etat = 'a_valider'",
         )
@@ -887,7 +886,7 @@ impl PgEnt {
         .map_err(db)?
         .rows_affected();
         if n == 0 {
-            return Err(conflit("la pièce a été traitée entre-temps : la facture créée porte sa référence"));
+            return Err(conflit("la pièce a été traitée entre-temps"));
         }
         let passe: i16 = sqlx::query_scalar("SELECT COALESCE(max(passe), 0)::SMALLINT FROM ent_cg_lecture_champ WHERE etablissement_id = $1 AND piece_id = $2")
             .bind(etab)
@@ -948,7 +947,6 @@ impl PgEnt {
             }
         }
         geste(&mut tx, etab, actor, "piece_entrante_validee", Some(id), None, maintenant).await?;
-        let _ = entite;
         tx.commit().await.map_err(db)?;
         Ok(detail)
     }
