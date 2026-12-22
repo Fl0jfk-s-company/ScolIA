@@ -165,6 +165,7 @@ fn DetailReferentiel(id: Uuid, recharger: Callback<()>) -> impl IntoView {
     let nature = RwSignal::new("ecrit".to_string());
     let discipline = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
+    let premiere_suivante = RwSignal::new(String::new());
     let ajouter = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let (Ok(c), Ok(k)) = (
@@ -280,11 +281,19 @@ fn DetailReferentiel(id: Uuid, recharger: Callback<()>) -> impl IntoView {
                         </div>
                     })}
                     {publie.then(|| view! {
+                        <ChampTexte id="bts-ver-ses" libelle="Première session de la nouvelle version" valeur=premiere_suivante aide="Facultatif : sinon la même que la version actuelle. La version actuelle reste ouverte aux sessions antérieures."/>
                         <div class="fgc-actions">
                             <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(move |_| {
-                                ecr.lancer(async move { session::client().bts_nouvelle_version(id).await?; Ok("Nouvelle version en brouillon.".to_string()) });
+                                let saisie = premiere_suivante.get_untracked();
+                                let ses = saisie.trim();
+                                let annee = if ses.is_empty() { None } else if let Ok(a) = ses.parse::<i16>() { Some(a) } else {
+                                    erreur.set(Some("Première session : une année.".to_string()));
+                                    return;
+                                };
+                                ecr.lancer(async move { session::client().bts_nouvelle_version(id, annee).await?; Ok("Nouvelle version en brouillon.".to_string()) });
                             })>"Préparer une nouvelle version"</Bouton>
                         </div>
+                        {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
                     })}
                 }.into_any()
             }
@@ -304,6 +313,8 @@ fn Habilitations(unite: Uuid) -> impl IntoView {
     let du = RwSignal::new(String::new());
     let au = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
+    let a_retirer = RwSignal::new(None::<Uuid>);
+    let motif = RwSignal::new(String::new());
     let voies = vec![
         ("scolaire".to_string(), "Scolaire".to_string()),
         ("apprentissage".to_string(), "Apprentissage".to_string()),
@@ -368,8 +379,18 @@ fn Habilitations(unite: Uuid) -> impl IntoView {
                                 {h.retire_le.map(|r| format!(" · retirée le {r}"))}
                                 {(!retiree).then(|| view! {
                                     " "<Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(move |_| {
-                                        ecr.lancer(async move { session::client().bts_retirer_habilitation(hid, "Retrait demandé depuis l'écran").await?; Ok("Habilitation retirée.".to_string()) });
+                                        motif.set(String::new());
+                                        a_retirer.set(Some(hid));
                                     })>"Retirer"</Bouton>
+                                    {move || (a_retirer.get() == Some(hid)).then(|| view! {
+                                        <ChampTexte id="bts-hab-motif" libelle="Motif du retrait" valeur=motif requis=true/>
+                                        <Bouton variante=Variante::Primaire en_cours=ecr.en_cours desactive=Signal::derive(move || motif.get().trim().is_empty()) on_click=Callback::new(move |_| {
+                                            let m = motif.get_untracked();
+                                            a_retirer.set(None);
+                                            ecr.lancer(async move { session::client().bts_retirer_habilitation(hid, m.trim()).await?; Ok("Habilitation retirée.".to_string()) });
+                                        })>"Confirmer le retrait"</Bouton>
+                                        " "<Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| a_retirer.set(None))>"Annuler"</Bouton>
+                                    })}
                                 })}
                             </li>
                         }
@@ -447,7 +468,7 @@ fn Candidats(referentiel: Uuid) -> impl IntoView {
                     let cid = c.id;
                     view! {
                         <li>
-                            {format!("Session {} · {} · forme {}", c.session, libelle_voie(&c.voie), if c.forme == "progressive" { "progressive" } else { "globale" })}
+                            {format!("{} · session {} · {} · forme {}", c.eleve_nom, c.session, libelle_voie(&c.voie), if c.forme == "progressive" { "progressive" } else { "globale" })}
                             <ApercuModes candidat=cid ecriture=ecr version=version/>
                         </li>
                     }
@@ -495,6 +516,7 @@ fn ApercuModes(candidat: Uuid, ecriture: Ecriture, version: RwSignal<u32>) -> im
 fn Benefices() -> impl IntoView {
     let liste = LocalResource::new(move || async move { session::client().bts_benefices().await });
     let ecr = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    let a_renoncer = RwSignal::new(None::<Uuid>);
     view! {
         <RetourEcriture ecriture=ecr/>
         <section class="fgc-section" aria-labelledby="bts-ben">
@@ -508,14 +530,21 @@ fn Benefices() -> impl IntoView {
                     <ul>{l.into_iter().map(|b| {
                         let bid = b.id;
                         let actif = b.renonce_le.is_none();
+                        let nom = b.eleve_nom.clone();
                         view! {
                             <li>
-                                {format!("{} {} : {},{:02} (session {}, valable jusqu'à la session {})", b.specialite_code, b.epreuve_code, b.note_centiemes / 100, b.note_centiemes % 100, b.session_obtention, b.valable_jusqu_session)}
+                                {format!("{} — {} {} : {},{:02} (session {}, valable jusqu'à la session {})", b.eleve_nom, b.specialite_code, b.epreuve_code, b.note_centiemes / 100, b.note_centiemes % 100, b.session_obtention, b.valable_jusqu_session)}
                                 {(!actif).then_some(" · renoncé")}
                                 {actif.then(|| view! {
-                                    " "<Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(move |_| {
-                                        ecr.lancer(async move { session::client().bts_renoncer_benefice(bid).await?; Ok("Renonciation enregistrée.".to_string()) });
-                                    })>"Renoncer"</Bouton>
+                                    " "<Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(move |_| a_renoncer.set(Some(bid)))>"Renoncer"</Bouton>
+                                    {move || (a_renoncer.get() == Some(bid)).then(|| view! {
+                                        <p role="alert">{format!("La renonciation de {nom} est définitive : la note ne pourra plus être conservée.")}</p>
+                                        <Bouton variante=Variante::Primaire en_cours=ecr.en_cours on_click=Callback::new(move |_| {
+                                            a_renoncer.set(None);
+                                            ecr.lancer(async move { session::client().bts_renoncer_benefice(bid).await?; Ok("Renonciation enregistrée.".to_string()) });
+                                        })>"Confirmer la renonciation"</Bouton>
+                                        " "<Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| a_renoncer.set(None))>"Annuler"</Bouton>
+                                    })}
                                 })}
                             </li>
                         }

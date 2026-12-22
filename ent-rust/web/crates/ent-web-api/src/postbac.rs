@@ -200,6 +200,7 @@ pub struct HabilitationBts {
 pub struct CandidatBts {
     pub id: Uuid,
     pub eleve_id: Uuid,
+    pub eleve_nom: String,
     pub referentiel_id: Uuid,
     pub session: i16,
     pub voie: String,
@@ -220,6 +221,7 @@ pub struct ModeApercuBts {
 pub struct BeneficeBts {
     pub id: Uuid,
     pub eleve_id: Uuid,
+    pub eleve_nom: String,
     pub specialite_code: String,
     pub epreuve_code: String,
     pub note_centiemes: i32,
@@ -644,11 +646,15 @@ impl ApiClient {
         .await
     }
 
-    pub async fn bts_nouvelle_version(&self, id: Uuid) -> Result<Uuid, ApiError> {
+    pub async fn bts_nouvelle_version(
+        &self,
+        id: Uuid,
+        premiere_session: Option<i16>,
+    ) -> Result<Uuid, ApiError> {
         self.appel(
             Methode::Post,
             &format!("/postbac/bts/referentiels/{id}/nouvelle-version"),
-            Some(serde_json::json!({})),
+            Some(serde_json::json!({ "premiere_session": premiere_session })),
         )
         .await
     }

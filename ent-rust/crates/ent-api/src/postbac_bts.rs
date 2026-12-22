@@ -95,8 +95,14 @@ async fn referentiel_publier(State(st): State<AppState>, s: EntSession, Path(id)
     Ok(Json(st.ent.bts_referentiel_publier(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?))
 }
 
-async fn referentiel_version(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<(StatusCode, Json<Uuid>)> {
-    let n = st.ent.bts_referentiel_nouvelle_version(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+#[derive(Deserialize)]
+struct VersionBody {
+    #[serde(default)]
+    premiere_session: Option<i16>,
+}
+
+async fn referentiel_version(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<VersionBody>) -> Res<(StatusCode, Json<Uuid>)> {
+    let n = st.ent.bts_referentiel_nouvelle_version(s.etablissement_id, s.user_id, &s.role, id, b.premiere_session).await.map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(n)))
 }
 

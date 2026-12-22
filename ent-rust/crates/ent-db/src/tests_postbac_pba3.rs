@@ -128,7 +128,7 @@ async fn bts_referentiel_exige_120_credits_et_se_fige_a_la_publication() {
     assert!(ent.bts_epreuve_ajouter(etab, dir, "direction", r, &epreuve("E3", "U3", 0, false, "ponctuel")).await.is_err());
     assert!(ent.bts_epreuve_supprimer(etab, dir, "direction", e2).await.is_err());
     // Une nouvelle version repart en brouillon.
-    let v2 = ent.bts_referentiel_nouvelle_version(etab, dir, "direction", r).await.unwrap();
+    let v2 = ent.bts_referentiel_nouvelle_version(etab, dir, "direction", r, None).await.unwrap();
     let d2 = ent.bts_referentiel_lire(etab, dir, "direction", v2).await.unwrap();
     assert_eq!(d2.referentiel.version, 2);
     assert_eq!(d2.referentiel.etat, "brouillon");
@@ -185,4 +185,34 @@ async fn bts_habilitation_sans_chevauchement_et_mode_deduit_de_la_voie() {
     // Appliquer garde l'historique : une version par épreuve.
     assert_eq!(ent.bts_modes_appliquer(etab, dir, "direction", candidat, jour).await.unwrap(), 2);
     assert_eq!(ent.bts_modes(etab, dir, "direction", candidat).await.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn bts_une_version_remplacee_sert_encore_les_sessions_en_cours() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let dir = cast.direction.user_id;
+    donner(&ent, etab, dir, &["postbac.unites", "postbac.bts"]).await;
+    let unite = unite_bts(&ent, etab, dir).await;
+    let spec = format!("S{}", Uuid::new_v4().simple().to_string()[..6].to_uppercase());
+    let r = referentiel(&ent, etab, dir, unite, &spec).await;
+    ent.bts_epreuve_ajouter(etab, dir, "direction", r, &epreuve("E1", "U1", 120, false, "ponctuel")).await.unwrap();
+    ent.bts_referentiel_publier(etab, dir, "direction", r).await.unwrap();
+    let v2 = ent.bts_referentiel_nouvelle_version(etab, dir, "direction", r, Some(2028)).await.unwrap();
+    ent.bts_referentiel_publier(etab, dir, "direction", v2).await.unwrap();
+    let eleve = etudiant(&ent, etab).await;
+    let cand = |referentiel: Uuid, session: i16| NouveauCandidatBts {
+        eleve_id: eleve,
+        referentiel_id: referentiel,
+        session,
+        voie: "scolaire".into(),
+        forme: None,
+        derogation_forme_objet_id: None,
+    };
+    // L'ancienne version sert encore 2027, pas 2028 ; la nouvelle ne sert pas 2027.
+    assert!(ent.bts_candidat_creer(etab, dir, "direction", &cand(v2, 2027)).await.is_err());
+    assert!(ent.bts_candidat_creer(etab, dir, "direction", &cand(r, 2028)).await.is_err());
+    ent.bts_candidat_creer(etab, dir, "direction", &cand(r, 2027)).await.unwrap();
 }
