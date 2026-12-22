@@ -25,7 +25,7 @@ Un ordinateur quantique cryptographiquement pertinent casserait la cryptographie
 
 ## Fait (cette PR)
 - Nouveau crate `ent-tls` : installe rustls/aws-lc-rs comme fournisseur par défaut du processus ; X25519MLKEM768 est le premier groupe d'échange de clés (test unitaire qui le garantit). Repli automatique sur X25519 si le serveur distant ne sait pas faire hybride.
-- `ent-oidc`, `ent-sms` (reqwest), `ent-object` (ureq), `ent-mail` (lettre) passent en variantes « sans fournisseur » ou aws-lc-rs : tous les clients sortants utilisent ce fournisseur. `ent-api` l'installe au démarrage.
+- Les clients reqwest (`ent-oidc`, `ent-sms`) et ureq (`ent-object`) prennent le fournisseur installé et retombent sur ring s'il n'y en a pas (tests, outils) ; `ent-mail` (lettre) est compilé avec aws-lc-rs. `ent-api` et `ent-web-server` l'installent au démarrage ; les outils `ent-lab` et `ent-reprise` ne l'installent pas (échange de clés classique).
 - Dockerfile : `cmake` ajouté (compilation d'aws-lc-sys).
 - Symétrique : AES-256 / SHA-256+ partout où il est utilisé ; aucun AES-128 ni SHA-1 pour la sécurité (SHA-1 de `ent-sms` = exigence du protocole OVH, pas une protection de confidentialité).
 

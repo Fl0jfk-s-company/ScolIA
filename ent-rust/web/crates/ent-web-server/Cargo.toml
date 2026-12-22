@@ -21,6 +21,7 @@ required-features = ["labo"]
 labo = ["ent-api/labo"]
 
 [dependencies]
+ent-tls = { workspace = true }
 ent-api = { workspace = true }
 ent-db = { workspace = true }
 ent-web-session = { workspace = true }
