@@ -14,7 +14,7 @@ use super::modele::{
     construire_creation, construire_intervenant, construire_suppleant, lire_date, lire_heures,
     SaisieService, MODALITES, MOTIFS_CORRECTION, NATURES, ORIGINES_SUPPLEANCE,
 };
-use crate::noyau::ecriture::Ecriture;
+use crate::noyau::ecriture::{message_echec, Ecriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
@@ -142,6 +142,29 @@ fn jour_a_l_ouverture(ouvert: RwSignal<bool>, champ: RwSignal<String>) {
     });
 }
 
+/// Envoie la saisie d'une fenêtre : elle ne se ferme qu'au succès ; un refus s'y affiche et rien n'est à ressaisir.
+fn envoyer_saisie<F>(
+    ecriture: Ecriture,
+    ouvert: RwSignal<bool>,
+    erreur: RwSignal<Option<String>>,
+    futur: F,
+) where
+    F: std::future::Future<Output = Result<String, ApiError>> + 'static,
+{
+    ecriture.lancer(async move {
+        match futur.await {
+            Ok(message) => {
+                ouvert.try_set(false);
+                Ok(message)
+            }
+            Err(e) => {
+                erreur.try_set(Some(message_echec(e.clone())));
+                Err(e)
+            }
+        }
+    });
+}
+
 #[component]
 fn Formulaire(
     erreur: RwSignal<Option<String>>,
@@ -150,6 +173,12 @@ fn Formulaire(
     on_envoyer: Callback<()>,
     children: Children,
 ) -> impl IntoView {
+    // Une fenêtre rouverte n'affiche pas le refus de la saisie précédente.
+    Effect::new(move |_| {
+        if ouvert.get() {
+            erreur.set(None);
+        }
+    });
     view! {
         <form class="pile" on:submit=move |ev| { ev.prevent_default(); on_envoyer.run(()); }>
             {children()}
@@ -189,6 +218,11 @@ fn FormIntervenant(fenetre: Fenetre, refs: Referentiels, ecriture: Ecriture) -> 
     let au = RwSignal::new(String::new());
     let heures = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
+    Effect::new(move |_| {
+        if fenetre.ouvert.get() {
+            agent.set(String::new());
+        }
+    });
     let envoyer = Callback::new(move |_| {
         let Some(c) = fenetre.cible.get_untracked() else {
             return;
@@ -206,9 +240,7 @@ fn FormIntervenant(fenetre: Fenetre, refs: Referentiels, ecriture: Ecriture) -> 
             Err(m) => erreur.set(Some(m.to_string())),
             Ok(corps) => {
                 erreur.set(None);
-                fenetre.ouvert.set(false);
-                agent.set(String::new());
-                ecriture.lancer(async move {
+                envoyer_saisie(ecriture, fenetre.ouvert, erreur, async move {
                     session::client()
                         .ajouter_intervenant_service(c.id, &corps)
                         .await?;
@@ -281,10 +313,7 @@ fn FormSuppleant(fenetre: Fenetre, refs: Referentiels, ecriture: Ecriture) -> im
             Err(m) => erreur.set(Some(m.to_string())),
             Ok(corps) => {
                 erreur.set(None);
-                fenetre.ouvert.set(false);
-                agent.set(String::new());
-                au.set(String::new());
-                ecriture.lancer(async move {
+                envoyer_saisie(ecriture, fenetre.ouvert, erreur, async move {
                     session::client()
                         .nommer_suppleant_service(c.id, &corps)
                         .await?;
@@ -320,8 +349,7 @@ pub fn DialogueClore(fenetre: Fenetre, ecriture: Ecriture) -> impl IntoView {
             None => erreur.set(Some("Indiquez le dernier jour du service.".to_string())),
             Some(jour) => {
                 erreur.set(None);
-                fenetre.ouvert.set(false);
-                ecriture.lancer(async move {
+                envoyer_saisie(ecriture, fenetre.ouvert, erreur, async move {
                     session::client()
                         .clore_service_personnel(c.id, jour)
                         .await?;
@@ -369,8 +397,7 @@ pub fn DialogueHeures(fenetre: Fenetre, ecriture: Ecriture) -> impl IntoView {
             Ok(None) => erreur.set(Some("Indiquez les heures par semaine.".to_string())),
             Ok(Some(h)) => {
                 erreur.set(None);
-                fenetre.ouvert.set(false);
-                ecriture.lancer(async move {
+                envoyer_saisie(ecriture, fenetre.ouvert, erreur, async move {
                     let corps = ModifierServiceBody {
                         heures_hebdo: Some(h),
                         ..ModifierServiceBody::default()
@@ -412,8 +439,7 @@ pub fn DialogueTerminer(fenetre: Fenetre, ecriture: Ecriture) -> impl IntoView {
             )),
             Some(jour) => {
                 erreur.set(None);
-                fenetre.ouvert.set(false);
-                ecriture.lancer(async move {
+                envoyer_saisie(ecriture, fenetre.ouvert, erreur, async move {
                     session::client()
                         .terminer_intervention_service(c.id, jour)
                         .await?;
@@ -450,8 +476,7 @@ pub fn DialogueCorriger(fenetre: Fenetre, ecriture: Ecriture) -> impl IntoView {
             return;
         }
         erreur.set(None);
-        fenetre.ouvert.set(false);
-        ecriture.lancer(async move {
+        envoyer_saisie(ecriture, fenetre.ouvert, erreur, async move {
             session::client()
                 .corriger_intervention_service(c.id, &m)
                 .await?;
@@ -546,8 +571,7 @@ fn FormCreation(
             Err(m) => erreur.set(Some(m.to_string())),
             Ok(corps) => {
                 erreur.set(None);
-                ouvert.set(false);
-                ecriture.lancer(async move {
+                envoyer_saisie(ecriture, ouvert, erreur, async move {
                     session::client().creer_service_personnel(&corps).await?;
                     Ok("Service créé.".to_string())
                 });
@@ -564,5 +588,22 @@ fn FormCreation(
             <Selection id="srv-cre-titulaire" libelle="Titulaire" valeur=titulaire options=options_titulaire/>
             <ChampTexte id="srv-cre-du" libelle="Début du service" valeur=du genre="date" aide="Laissez vide pour le début de l'année."/>
         </Formulaire>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Un refus du serveur ne fait rien perdre : seule `envoyer_saisie` ferme une fenêtre après un envoi.
+    #[test]
+    fn une_fenetre_ne_se_ferme_qu_au_succes() {
+        let source = include_str!("dialogues.rs");
+        let code = source.split("#[cfg(test)]").next().unwrap();
+        assert_eq!(code.matches("ecriture.lancer(").count(), 1);
+        assert_eq!(
+            code.matches("ouvert.set(false)").count(),
+            1,
+            "bouton « Annuler » seulement"
+        );
+        assert_eq!(code.matches("envoyer_saisie(ecriture").count(), 7);
     }
 }
