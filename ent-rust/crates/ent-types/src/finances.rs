@@ -276,6 +276,9 @@ pub struct EcheanceDto {
     pub etat: String,
     /// Prélèvement en cours ou exécuté sur cette échéance.
     pub prelevement: Option<String>,
+    /// Le dernier prélèvement de cette échéance a été rejeté et rien ne l'a remplacé : elle reste à régler.
+    #[serde(default)]
+    pub prelevement_rejete: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

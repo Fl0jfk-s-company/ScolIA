@@ -2,7 +2,7 @@
 //! montants (centimes entiers), saisie, libellés, sélection pour l'émission,
 //! lien de téléchargement des fichiers remis par le serveur.
 
-use ent_web_api::types_finances::FactureResumeDto;
+use ent_web_api::types_finances::{EcheanceDto, FactureResumeDto};
 use ent_web_ui::TonEtat;
 use uuid::Uuid;
 
@@ -99,6 +99,16 @@ pub fn ton_echeance(etat: &str) -> TonEtat {
         "payee" => TonEtat::Ok,
         "en_retard" => TonEtat::Mal,
         _ => TonEtat::Neutre,
+    }
+}
+
+/// Pastille d'une échéance pour la famille. Un prélèvement rejeté passe avant « À venir » et « En retard » : la famille croit
+/// sinon que la somme sera prélevée, ou l'a déjà été.
+pub fn pastille_echeance(e: &EcheanceDto) -> (&'static str, TonEtat) {
+    if e.prelevement_rejete {
+        ("Prélèvement rejeté, à régler", TonEtat::Mal)
+    } else {
+        (libelle_echeance(&e.etat), ton_echeance(&e.etat))
     }
 }
 
@@ -273,5 +283,27 @@ mod tests {
         assert_eq!(libelle_suite("manuel"), "Retour au paiement manuel");
         assert_eq!(libelle_relance("proposee"), "À confirmer");
         assert_eq!(libelle_echeance("en_retard"), "En retard");
+    }
+
+    #[test]
+    fn un_prelevement_rejete_se_lit_sur_l_echeance() {
+        let e = |etat: &str, prelevement_rejete: bool| EcheanceDto {
+            id: Uuid::nil(),
+            rang: 1,
+            libelle: "Janvier".into(),
+            date_echeance: chrono::NaiveDate::from_ymd_opt(2027, 1, 5).unwrap(),
+            montant_centimes: 6_900,
+            couvert_centimes: 0,
+            etat: etat.into(),
+            prelevement: None,
+            prelevement_rejete,
+        };
+        let rejet = ("Prélèvement rejeté, à régler", TonEtat::Mal);
+        assert_eq!(pastille_echeance(&e("a_venir", true)), rejet);
+        assert_eq!(pastille_echeance(&e("en_retard", true)), rejet);
+        assert_eq!(
+            pastille_echeance(&e("a_venir", false)),
+            ("À venir", TonEtat::Neutre)
+        );
     }
 }

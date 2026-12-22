@@ -35,3 +35,7 @@ Jamais de devinette : le calcul est refusé et l'aperçu liste, en clair, ce qui
 - **Testé** : fonctions pures (`ent-paie`), écran (web, 1099 tests) ; tests `ent-db` (liaisons, blocages) et HTTP écrits, exécutés par la CI seulement.
 - **Non fait** : méthode de retenue en jours, maintien de salaire et IJSS (RH13a) ; taux de prélèvement à la source reçu (RH17) ; majorations de nuit, de dimanche et de jour férié (valeurs conventionnelles à saisir).
 - **Hypothèse à faire valider par l'expert paie** : une prime ou indemnité décidée est traitée comme soumise à cotisations ; retenue, acompte et avance sont des déductions du net.
+
+## Complément du 2026-12-22 : `POST /paie/calculs` suit la même règle
+
+Le bouton « Calculer la paie » passait par `POST /paie/calculs`, qui calculait un mois non arrêté et sans ses variables (constaté en répétant la démo : décembre à 62 463 € brut au lieu de 62 773 €). La route appelle maintenant `paie_lancer_calcul_a` : elle retrouve la période de l'employeur pour le mois, refuse (409) si elle n'existe pas ou n'est pas arrêtée, refuse (422) des variables envoyées à la main, puis calcule comme `POST /paie/periodes/{id}/calcul`. La simulation garde ses variables libres. Test : `lancer_un_calcul_exige_le_mois_arrete_et_reprend_ses_variables`.

@@ -3,6 +3,8 @@
 //! | Règle | Test |
 //! |---|---|
 //! | liaison d'une nature d'absence à un traitement : droit, valeurs permises, remplacement, journal | `liaison_des_natures_d_absence` |
+//! | `POST /paie/calculs` exige le mois arrêté et reprend ses variables | `lancer_un_calcul_exige_le_mois_arrete_et_reprend_ses_variables` |
+//! | le nom accompagne le matricule | `le_nom_du_salarie_accompagne_son_matricule` |
 //! | un mois non arrêté ne se calcule pas ; une absence non liée, en jours, ou une variable sans traitement de paie bloquent et se listent | `apercu_et_blocages_du_mois_arrete` |
 
 use super::*;
@@ -146,6 +148,231 @@ async fn variable(
     .execute(ent.pool_verif())
     .await
     .unwrap();
+}
+
+/// Le bouton « Calculer la paie » (`POST /paie/calculs`) suit la même règle que le calcul d'une période : pas de paie sans variables
+/// arrêtées, et les variables validées du mois entrent dans les bulletins. Le salarié y porte son nom.
+#[tokio::test]
+async fn lancer_un_calcul_exige_le_mois_arrete_et_reprend_ses_variables() {
+    use crate::tests_paie_rh12::*;
+    use crate::tests_paie_rh2::droits_contrat;
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    referentiel_national(&ent).await;
+    let c = cadre(&ent, &cast).await;
+    droits_contrat(&ent, &cast).await;
+    donner(&ent, c.etab, c.valid, &["rh.parametrer"]).await;
+    donner(
+        &ent,
+        c.etab,
+        c.gest,
+        &[
+            "paie.calculer",
+            "paie.bulletins.lire",
+            "paie.variables.gerer",
+        ],
+    )
+    .await;
+    let agent = agent_de(&ent, c.etab, cast.prof.user_id).await;
+    sqlx::query("UPDATE ent_personne SET nom = 'Fontaine', prenom = 'Maud' WHERE id = (SELECT personne_id FROM ent_agent WHERE id = $1)")
+        .bind(agent)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let s = salarie(&ent, &c, agent).await;
+    let k = contrat_signe(&ent, &c, s.id, jour(9, 1), 250_000).await;
+    ent.paie_profil_affecter_a(
+        c.etab,
+        c.gest,
+        SEC,
+        k,
+        &profil("non_cadre", Some("a1"), jour(9, 1)),
+        t(7, 12),
+    )
+    .await
+    .unwrap();
+    referentiel_employeur(&ent, &c, EMP).await;
+    let corps = |variables: Vec<VariablesSalarie>| CalculerPaieBody {
+        employeur_id: c.employeur,
+        annee: 2026,
+        mois: 10,
+        variables,
+    };
+    let sans_variable = ent
+        .paie_simuler_a(
+            c.etab,
+            c.gest,
+            SEC,
+            &SimulerBulletinBody {
+                employeur_id: c.employeur,
+                annee: 2026,
+                mois: 10,
+                variables: VariablesSalarie {
+                    salarie_id: s.id,
+                    ..Default::default()
+                },
+            },
+        )
+        .await
+        .unwrap();
+
+    // Aucune période pour ce mois, puis une période ouverte : refus, et rien n'est écrit.
+    en_conflit(
+        ent.paie_lancer_calcul_a(c.etab, c.gest, SEC, &corps(vec![]), t(10, 9))
+            .await,
+    );
+    let p = ent
+        .rh_ouvrir_periode_a(
+            c.etab,
+            c.gest,
+            SEC,
+            &OuvrirPeriodeBody {
+                employeur_id: c.employeur,
+                mois: jour(10, 1),
+            },
+            t(7, 13),
+        )
+        .await
+        .unwrap();
+    variable(
+        &ent,
+        &c,
+        p.id,
+        s.id,
+        "prime_test",
+        "prime",
+        "centimes",
+        10_000,
+    )
+    .await;
+    en_conflit(
+        ent.paie_lancer_calcul_a(c.etab, c.gest, SEC, &corps(vec![]), t(10, 9))
+            .await,
+    );
+    let calculs: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM ent_paie_calcul WHERE employeur_id = $1")
+            .bind(c.employeur)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
+    assert_eq!(calculs, 0);
+
+    sqlx::query(
+        "UPDATE ent_rh_periode SET etat = 'arretee', arretee_le = now(), arretee_par_user_id = $2 WHERE id = $1",
+    )
+    .bind(p.id)
+    .bind(c.gest)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    // Sans le droit de calculer : refus, même mois arrêté. Des variables envoyées à la main : refusées, jamais mêlées aux arrêtées.
+    interdit(
+        ent.paie_lancer_calcul_a(c.etab, c.valid, COMPTA, &corps(vec![]), t(10, 9))
+            .await,
+    );
+    invalide(
+        ent.paie_lancer_calcul_a(
+            c.etab,
+            c.gest,
+            SEC,
+            &corps(vec![VariablesSalarie {
+                salarie_id: s.id,
+                ..Default::default()
+            }]),
+            t(10, 9),
+        )
+        .await,
+    );
+    let k = ent
+        .paie_lancer_calcul_a(c.etab, c.gest, SEC, &corps(vec![]), t(10, 9))
+        .await
+        .unwrap();
+    assert_eq!(k.bulletins.len(), 1);
+    assert_eq!(
+        k.bulletins[0].brut_centimes,
+        sans_variable.brut_centimes + 10_000,
+        "la prime arrêtée entre dans le brut"
+    );
+}
+
+/// Un matricule seul ne suffit pas à reconnaître quelqu'un : la liste des salariés et les bulletins d'un calcul portent le nom.
+#[tokio::test]
+async fn le_nom_du_salarie_accompagne_son_matricule() {
+    use crate::tests_paie_rh12::*;
+    use crate::tests_paie_rh2::droits_contrat;
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    referentiel_national(&ent).await;
+    let c = cadre(&ent, &cast).await;
+    droits_contrat(&ent, &cast).await;
+    donner(&ent, c.etab, c.valid, &["rh.parametrer"]).await;
+    donner(
+        &ent,
+        c.etab,
+        c.gest,
+        &["paie.calculer", "paie.bulletins.lire"],
+    )
+    .await;
+    let agent = agent_de(&ent, c.etab, cast.prof.user_id).await;
+    let nommer = |nom: &'static str, prenom: &'static str| {
+        let ent = &ent;
+        async move {
+            sqlx::query("UPDATE ent_personne SET nom = $2, prenom = $3 WHERE id = (SELECT personne_id FROM ent_agent WHERE id = $1)")
+                .bind(agent)
+                .bind(nom)
+                .bind(prenom)
+                .execute(ent.pool_verif())
+                .await
+                .unwrap();
+        }
+    };
+    nommer("Fontaine", "Maud").await;
+    let s = salarie(&ent, &c, agent).await;
+    assert_eq!(s.nom.as_deref(), Some("Maud Fontaine"), "à l'enrôlement");
+    let l = ent.rh_salaries_a(c.etab, c.gest, SEC, None).await.unwrap();
+    assert_eq!(l[0].nom.as_deref(), Some("Maud Fontaine"));
+    // Personne créée depuis un compte : tout le nom est dans `nom`.
+    nommer("Maud Fontaine", "").await;
+    let un = ent.rh_salarie_a(c.etab, c.gest, SEC, s.id).await.unwrap();
+    assert_eq!(un.nom.as_deref(), Some("Maud Fontaine"));
+
+    let k = contrat_signe(&ent, &c, s.id, jour(9, 1), 250_000).await;
+    ent.paie_profil_affecter_a(
+        c.etab,
+        c.gest,
+        SEC,
+        k,
+        &profil("non_cadre", Some("a1"), jour(9, 1)),
+        t(7, 12),
+    )
+    .await
+    .unwrap();
+    referentiel_employeur(&ent, &c, EMP).await;
+    let calcul = ent
+        .paie_calculer_a(
+            c.etab,
+            c.gest,
+            SEC,
+            &CalculerPaieBody {
+                employeur_id: c.employeur,
+                annee: 2026,
+                mois: 10,
+                variables: vec![],
+            },
+            t(10, 9),
+        )
+        .await
+        .unwrap();
+    let relu = ent
+        .paie_calcul_a(c.etab, c.gest, SEC, calcul.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        relu.bulletins[0].salarie_nom.as_deref(),
+        Some("Maud Fontaine")
+    );
 }
 
 #[tokio::test]

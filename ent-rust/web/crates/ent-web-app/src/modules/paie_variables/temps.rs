@@ -16,7 +16,8 @@ use leptos_meta::Title;
 use uuid::Uuid;
 
 use super::modele::{
-    heures_en_centiemes, libelle_etat_heure, libelle_nature_heure, motif_valide, phrase_heures,
+    heures_en_centiemes, libelle_etat_heure, libelle_nature_heure, libelle_salarie, motif_valide,
+    phrase_heures,
 };
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -68,13 +69,10 @@ fn Salarie(liste: Vec<SalarieDto>) -> impl IntoView {
     let moteur = use_droits_moteur();
     let version = RwSignal::new(0u32);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
-    let noms: HashMap<Uuid, String> = liste
-        .iter()
-        .map(|s| (s.id, format!("Matricule {}", s.matricule)))
-        .collect();
+    let noms: HashMap<Uuid, String> = liste.iter().map(|s| (s.id, libelle_salarie(s))).collect();
     let options: Vec<(String, String)> = liste
         .iter()
-        .map(|s| (s.id.to_string(), format!("Matricule {}", s.matricule)))
+        .map(|s| (s.id.to_string(), libelle_salarie(s)))
         .collect();
     let salarie = RwSignal::new(liste.first().map(|s| s.id.to_string()).unwrap_or_default());
     let mois = RwSignal::new(String::new());
