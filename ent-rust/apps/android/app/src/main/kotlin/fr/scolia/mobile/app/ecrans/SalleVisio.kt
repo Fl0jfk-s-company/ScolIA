@@ -50,10 +50,12 @@ fun SalleVisio(url: String, jeton: String, quitter: () -> Unit) {
     var micro by remember { mutableStateOf(true) }
     var camera by remember { mutableStateOf(true) }
     var droitsDemandes by remember { mutableStateOf(false) }
-    var droits by remember { mutableStateOf(false) }
+    var droitMicro by remember { mutableStateOf(false) }
+    var droitCamera by remember { mutableStateOf(false) }
 
     val demande = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
-        droits = r[Manifest.permission.RECORD_AUDIO] == true
+        droitMicro = r[Manifest.permission.RECORD_AUDIO] == true
+        droitCamera = r[Manifest.permission.CAMERA] == true
         droitsDemandes = true
     }
     LaunchedEffect(Unit) { demande.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)) }
@@ -63,18 +65,15 @@ fun SalleVisio(url: String, jeton: String, quitter: () -> Unit) {
         try {
             salle.connect(url, jeton)
             connecte = true
-            if (droits) {
-                salle.localParticipant.setMicrophoneEnabled(true)
-                salle.localParticipant.setCameraEnabled(true)
-            } else {
-                micro = false
-                camera = false
-            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             erreur = "Impossible de rejoindre la salle. Réessayez dans un instant."
+            return@LaunchedEffect
         }
+        // Micro et caméra se règlent chacun à part : un refus de l'un n'empêche ni la connexion ni l'autre.
+        micro = activer(droitMicro, "Le micro n'a pas pu être activé.") { salle.localParticipant.setMicrophoneEnabled(true) } { erreur = it }
+        camera = activer(droitCamera, "La caméra n'a pas pu être activée.") { salle.localParticipant.setCameraEnabled(true) } { erreur = it }
     }
     LaunchedEffect(Unit) {
         salle.events.collect { e ->
@@ -108,16 +107,40 @@ fun SalleVisio(url: String, jeton: String, quitter: () -> Unit) {
         MessageErreur(erreur)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
-                enabled = connecte && droits,
+                enabled = connecte && droitMicro,
                 modifier = Modifier.heightIn(min = 48.dp).testTag("visio-micro"),
-                onClick = { portee.launch { micro = !micro; salle.localParticipant.setMicrophoneEnabled(micro) } },
+                onClick = {
+                    portee.launch {
+                        val voulu = !micro
+                        if (try { salle.localParticipant.setMicrophoneEnabled(voulu); true } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { false }) micro = voulu else erreur = "Le micro n'a pas pu être modifié."
+                    }
+                },
             ) { Text(if (micro) "Couper le micro" else "Activer le micro") }
             OutlinedButton(
-                enabled = connecte && droits,
+                enabled = connecte && droitCamera,
                 modifier = Modifier.heightIn(min = 48.dp).testTag("visio-camera"),
-                onClick = { portee.launch { camera = !camera; salle.localParticipant.setCameraEnabled(camera) } },
+                onClick = {
+                    portee.launch {
+                        val voulu = !camera
+                        if (try { salle.localParticipant.setCameraEnabled(voulu); true } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { false }) camera = voulu else erreur = "La caméra n'a pas pu être modifiée."
+                    }
+                },
             ) { Text(if (camera) "Couper la caméra" else "Activer la caméra") }
         }
         Button(onClick = quitter, modifier = Modifier.heightIn(min = 48.dp).testTag("visio-quitter")) { Text("Quitter la salle") }
+    }
+}
+
+/** Active une piste si le droit est accordé ; retourne l'état obtenu (faux si refusé ou en échec, avec le message d'échec). */
+private suspend fun activer(droit: Boolean, echec: String, action: suspend () -> Unit, signaler: (String) -> Unit): Boolean {
+    if (!droit) return false
+    return try {
+        action()
+        true
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        signaler(echec)
+        false
     }
 }

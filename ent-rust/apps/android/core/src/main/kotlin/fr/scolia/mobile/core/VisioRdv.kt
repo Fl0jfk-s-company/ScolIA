@@ -13,8 +13,12 @@ import java.time.Instant
  * Miroir : `VisioRdv.swift`.
  */
 object VisioRdv {
-    /** Ouverture indicative du bouton : un quart d'heure avant le début, jusqu'à la fin. Le serveur reste juge. */
-    val AVANT: Duration = Duration.ofMinutes(15)
+    /** Ouverture indicative du bouton : 10 minutes avant le début, jusqu'à 15 minutes après la fin (règles du serveur, R-VI10). Le serveur reste juge. */
+    val AVANT: Duration = Duration.ofMinutes(10)
+    val APRES: Duration = Duration.ofMinutes(15)
+
+    /** En salle d'attente, on redemande à entrer toutes les 7 secondes tant que l'écran est ouvert. */
+    const val RELANCE_ATTENTE_MS = 7_000L
 
     const val ATTENTE = "attente"
     const val ADMIS = "admis"
@@ -23,12 +27,12 @@ object VisioRdv {
     const val MESSAGE_INDISPONIBLE = "La visioconférence n'est pas disponible pour le moment."
     const val MESSAGE_ADRESSE_REFUSEE = "Le serveur de visioconférence indique une adresse non sécurisée : connexion refusée."
 
-    /** Le bouton « Rejoindre » est proposé pour mon rendez-vous, à partir de [AVANT] avant le début et jusqu'à la fin. */
+    /** Le bouton « Rejoindre » est proposé pour mon rendez-vous, de [AVANT] avant le début à [APRES] après la fin. */
     fun rejoignable(c: CreneauVu, maintenant: Instant): Boolean {
         if (!Rencontres.annulerPossible(c)) return false
         val debut = runCatching { Instant.parse(c.debut) }.getOrNull() ?: return false
         val fin = runCatching { Instant.parse(c.fin) }.getOrNull() ?: return false
-        return !maintenant.isBefore(debut.minus(AVANT)) && maintenant.isBefore(fin)
+        return !maintenant.isBefore(debut.minus(AVANT)) && maintenant.isBefore(fin.plus(APRES))
     }
 
     /** Adresse du serveur média : chiffrée (`wss://`) obligatoirement ; sinon refusée avant toute connexion. */

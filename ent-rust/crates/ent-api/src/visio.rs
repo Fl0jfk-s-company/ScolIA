@@ -12,7 +12,7 @@ use axum::routing::post;
 use axum::{Json, Router};
 use chrono::Utc;
 use ent_db::EntreeVisio;
-use ent_visio::livekit::{ConfigLiveKit, LiveKit};
+use ent_visio::livekit::{adresses_serveur_media, ConfigLiveKit, LiveKit};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -40,8 +40,10 @@ fn serveur_media() -> Result<(String, LiveKit<TransportUreq>), (StatusCode, Stri
     let url = std::env::var("ENT_LIVEKIT_URL").map_err(|_| indisponible())?;
     let cle = std::env::var("ENT_LIVEKIT_CLE_API").map_err(|_| indisponible())?;
     let secret = std::env::var("ENT_LIVEKIT_SECRET_API").map_err(|_| indisponible())?;
-    let config = ConfigLiveKit::nouvelle(&url, &cle, &secret).map_err(|_| indisponible())?;
-    Ok((url, LiveKit::new(config, TransportUreq::new())))
+    // L'API se joint en http(s), les appareils se connectent en ws(s) : on dérive les deux de l'adresse configurée.
+    let (url_api, url_publique) = adresses_serveur_media(&url).ok_or_else(indisponible)?;
+    let config = ConfigLiveKit::nouvelle(&url_api, &cle, &secret).map_err(|_| indisponible())?;
+    Ok((url_publique, LiveKit::new(config, TransportUreq::new())))
 }
 
 /// Le rendez-vous `creneau_id` vient d'être annulé : ferme sa salle de visio s'il y en a une ouverte (R-VI3).

@@ -17,6 +17,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -105,36 +106,49 @@ private fun EcranCreneaux(modele: AppModele, r: RencontreFamille, retour: () -> 
     val portee = rememberCoroutineScope()
     // Salle de visio ouverte : adresse et jeton rendus par le serveur, gardés en mémoire seulement (jamais sauvegardés).
     var entree by remember { mutableStateOf<VisioRdv.Issue.Entree?>(null) }
-    var attente by remember { mutableStateOf(false) }
+    // Salle d'attente : le rendez-vous attendu ; tant que l'écran est ouvert, on redemande à entrer à intervalle régulier.
+    var attenteDe by remember { mutableStateOf<String?>(null) }
+    val attente = attenteDe != null
     val salle = entree
     if (salle != null) {
         SalleVisio(salle.url, salle.jeton, quitter = { entree = null })
         return
     }
 
+    suspend fun essai(creneauId: String) {
+        try {
+            when (val i = VisioRdv.issue(client.rejoindreVisio(creneauId))) {
+                is VisioRdv.Issue.EnAttente -> attenteDe = creneauId
+                is VisioRdv.Issue.Entree -> { attenteDe = null; entree = i }
+                is VisioRdv.Issue.Refus -> { attenteDe = null; erreur = i.message }
+            }
+        } catch (x: ErreurApi.NonAuthentifie) {
+            attenteDe = null
+            modele.sessionPerdue()
+        } catch (x: ErreurApi.AppliTropAncienne) {
+            attenteDe = null
+            MiseAJour.exiger(x.message)
+        } catch (x: kotlinx.coroutines.CancellationException) {
+            throw x
+        } catch (x: Exception) {
+            attenteDe = null
+            erreur = VisioRdv.messageErreur(x)
+        }
+    }
+
     fun rejoindre(creneauId: String) {
         envoi = true
         erreur = null
-        attente = false
+        attenteDe = null
         portee.launch {
-            try {
-                when (val i = VisioRdv.issue(client.rejoindreVisio(creneauId))) {
-                    is VisioRdv.Issue.EnAttente -> attente = true
-                    is VisioRdv.Issue.Entree -> entree = i
-                    is VisioRdv.Issue.Refus -> erreur = i.message
-                }
-            } catch (x: ErreurApi.NonAuthentifie) {
-                modele.sessionPerdue()
-            } catch (x: ErreurApi.AppliTropAncienne) {
-                MiseAJour.exiger(x.message)
-            } catch (x: kotlinx.coroutines.CancellationException) {
-                throw x
-            } catch (x: Exception) {
-                erreur = VisioRdv.messageErreur(x)
-            } finally {
-                envoi = false
-            }
+            try { essai(creneauId) } finally { envoi = false }
         }
+    }
+
+    LaunchedEffect(attenteDe) {
+        val id = attenteDe ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(VisioRdv.RELANCE_ATTENTE_MS)
+        essai(id)
     }
 
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {

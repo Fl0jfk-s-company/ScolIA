@@ -6,8 +6,12 @@ import Foundation
 /// nulle part (ni disque, ni journal) et n'est jamais affiché. Le média passe par le SDK LiveKit natif (Apache-2.0), branché
 /// dans l'appli (`App/`), pas dans ces bibliothèques (le cœur reste testable sous Linux).
 public enum VisioRdv {
-    /// Ouverture indicative du bouton : un quart d'heure avant le début, jusqu'à la fin. Le serveur reste juge.
-    public static let avant: TimeInterval = 15 * 60
+    /// Ouverture indicative du bouton : 10 minutes avant le début, jusqu'à 15 minutes après la fin (règles du serveur, R-VI10). Le serveur reste juge.
+    public static let avant: TimeInterval = 10 * 60
+    public static let apres: TimeInterval = 15 * 60
+
+    /// En salle d'attente, on redemande à entrer toutes les 7 secondes tant que l'écran est ouvert.
+    public static let relanceAttenteNanosecondes: UInt64 = 7_000_000_000
 
     public static let messageAttente = "Vous êtes dans la salle d'attente : l'enseignant va vous admettre."
     public static let messageIndisponible = "La visioconférence n'est pas disponible pour le moment."
@@ -21,10 +25,10 @@ public enum VisioRdv {
         return f.date(from: iso)
     }
 
-    /// Le bouton « Rejoindre » est proposé pour mon rendez-vous, à partir de `avant` avant le début et jusqu'à la fin.
+    /// Le bouton « Rejoindre » est proposé pour mon rendez-vous, de `avant` avant le début à `apres` après la fin.
     public static func rejoignable(_ c: CreneauVu, maintenant: Date) -> Bool {
         guard Rencontres.annulerPossible(c), let debut = date(c.debut), let fin = date(c.fin) else { return false }
-        return maintenant >= debut.addingTimeInterval(-avant) && maintenant < fin
+        return maintenant >= debut.addingTimeInterval(-avant) && maintenant < fin.addingTimeInterval(apres)
     }
 
     /// Adresse du serveur média : chiffrée (`wss://`) obligatoirement ; sinon refusée avant toute connexion.

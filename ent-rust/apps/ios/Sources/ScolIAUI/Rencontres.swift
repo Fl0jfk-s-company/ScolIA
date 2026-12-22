@@ -57,6 +57,8 @@ private struct CreneauxRencontre: View {
     @State private var resultat: String?
     @State private var entree: EntreeSalle?
     @State private var attente: String?
+    /// Salle d'attente : le rendez-vous attendu ; on redemande à entrer à intervalle régulier tant que l'écran est ouvert.
+    @State private var attenteDe: String?
 
     var body: some View {
         List {
@@ -111,6 +113,12 @@ private struct CreneauxRencontre: View {
         .navigationTitle(r.titre)
         .navigationBarTitleDisplayMode(.inline)
         .masqueSiCapture()
+        .task(id: attenteDe) {
+            guard let id = attenteDe else { return }
+            try? await Task.sleep(nanoseconds: VisioRdv.relanceAttenteNanosecondes)
+            if Task.isCancelled { return }
+            await essai(id)
+        }
         .fullScreenCover(item: $entree) { e in
             SalleVisioHote(url: e.url, jeton: e.jeton) { entree = nil }
         }
@@ -141,20 +149,30 @@ private struct CreneauxRencontre: View {
         envoi = true
         erreur = nil
         attente = nil
+        attenteDe = nil
         defer { envoi = false }
+        await essai(c.id)
+    }
+
+    @MainActor
+    private func essai(_ creneauId: String) async {
         do {
-            switch VisioRdv.issue(try await modele.client!.rejoindreVisio(c.id)) {
-            case .enAttente: attente = VisioRdv.messageAttente
-            case .entree(let url, let jeton): entree = EntreeSalle(url: url, jeton: jeton)
-            case .refus(let m): erreur = m
+            switch VisioRdv.issue(try await modele.client!.rejoindreVisio(creneauId)) {
+            case .enAttente: attente = VisioRdv.messageAttente; attenteDe = creneauId
+            case .entree(let url, let jeton): attente = nil; attenteDe = nil; entree = EntreeSalle(url: url, jeton: jeton)
+            case .refus(let m): attente = nil; attenteDe = nil; erreur = m
             }
         } catch ErreurApi.nonAuthentifie {
+            attenteDe = nil
             modele.sessionPerdue()
         } catch ErreurApi.appliTropAncienne(let m) {
+            attenteDe = nil
             modele.miseAJourRequise = m
         } catch ErreurApi.horsLigne {
+            attente = nil; attenteDe = nil
             erreur = Rencontres.messageCoupure
         } catch {
+            attente = nil; attenteDe = nil
             erreur = VisioRdv.messageErreur(error)
         }
     }

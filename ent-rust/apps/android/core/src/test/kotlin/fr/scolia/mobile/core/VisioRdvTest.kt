@@ -13,10 +13,11 @@ class VisioRdvTest {
 
     @Test
     fun bouton_rejoindre_dans_la_fenetre_de_mon_rendez_vous() {
-        assertFalse(VisioRdv.rejoignable(creneau(), Instant.parse("2026-12-21T16:44:59Z")))
-        assertTrue(VisioRdv.rejoignable(creneau(), Instant.parse("2026-12-21T16:45:00Z")))
+        assertFalse(VisioRdv.rejoignable(creneau(), Instant.parse("2026-12-21T16:49:59Z")))
+        assertTrue(VisioRdv.rejoignable(creneau(), Instant.parse("2026-12-21T16:50:00Z")))
         assertTrue(VisioRdv.rejoignable(creneau(), Instant.parse("2026-12-21T17:10:00Z")))
-        assertFalse(VisioRdv.rejoignable(creneau(), Instant.parse("2026-12-21T17:15:00Z")))
+        assertTrue(VisioRdv.rejoignable(creneau(), Instant.parse("2026-12-21T17:29:59Z")))
+        assertFalse(VisioRdv.rejoignable(creneau(), Instant.parse("2026-12-21T17:30:00Z")))
         assertFalse(VisioRdv.rejoignable(creneau("libre"), Instant.parse("2026-12-21T17:05:00Z")))
         assertFalse(VisioRdv.rejoignable(creneau("reserve_pour_cet_enfant"), Instant.parse("2026-12-21T17:05:00Z")))
         assertFalse(VisioRdv.rejoignable(creneau().copy(debut = "illisible"), Instant.parse("2026-12-21T17:05:00Z")))

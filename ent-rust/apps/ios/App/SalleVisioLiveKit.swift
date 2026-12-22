@@ -59,10 +59,18 @@ private struct SalleVisioVue: View {
     private func entrer() async {
         do {
             try await salle.connect(url: url, token: jeton)
-            try await salle.localParticipant.setMicrophone(enabled: true)
-            try await salle.localParticipant.setCamera(enabled: true)
         } catch {
             erreur = "Connexion à la visioconférence impossible."
+            return
+        }
+        // Micro et caméra se règlent chacun à part : un refus de l'un n'empêche ni la connexion ni l'autre.
+        do { try await salle.localParticipant.setMicrophone(enabled: true) } catch {
+            micro = false
+            erreur = "Le micro n'est pas autorisé ou n'a pas pu être activé : vous êtes connecté en écoute."
+        }
+        do { try await salle.localParticipant.setCamera(enabled: true) } catch {
+            camera = false
+            erreur = (erreur == nil ? "" : erreur! + " ") + "La caméra n'est pas autorisée ou n'a pas pu être activée."
         }
     }
 

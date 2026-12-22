@@ -21,3 +21,12 @@
 ## Reste (hors périmètre)
 - Côté enseignant (admettre, couper un micro) : web. Visio de classe et d'équipe : lots suivants.
 - Essai sur appareils réels et réglage réseau (TURN) à faire avec le serveur média déployé.
+
+## Corrections après contre-revue (2026-12-22)
+
+- **Adresse du serveur média** : `ENT_LIVEKIT_URL` peut s'écrire en `https://` ou `wss://` ; le serveur en déduit l'adresse HTTP de l'API (fermeture des salles) et l'adresse WebSocket rendue à l'appli (`adresses_serveur_media`, testée).
+- **Fenêtre du bouton** alignée sur le serveur : 10 minutes avant le début, jusqu'à 15 minutes après la fin.
+- **Salle d'attente** : l'appli redemande à entrer toutes les 7 secondes tant que l'écran reste ouvert, et ouvre la salle dès l'admission.
+- **Permissions** : micro et caméra sont traités séparément ; le refus de l'un laisse l'autre et la connexion, avec un message précis. Les erreurs d'activation des pistes sont capturées.
+- **Ouvert, à décider** : l'entrée et l'admission côté enseignant n'ont encore aucun écran (les routes `rejoindre` et `admettre` existent). Tant qu'il n'existe pas, un parent qui appuie sur « Rejoindre » reçoit « l'hôte n'est pas encore arrivé ». Le bouton n'est pas masqué : il sera utile dès que l'écran enseignant (web) sera livré.
+- **Ouvert, mineur** : le bouton apparaît aussi pour un rendez-vous en présence, faute de champ « mode » sur le créneau.
