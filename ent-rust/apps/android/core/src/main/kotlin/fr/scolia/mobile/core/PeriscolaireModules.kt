@@ -6,13 +6,13 @@ package fr.scolia.mobile.core
  */
 object PeriscolaireModules {
     /** L'appel d'une activité du soir : qui lit ou gère les activités (`periscolaire.lire` ou `periscolaire.gerer`). */
-    val ACTIVITES = Module("PERISCOLAIRE", "Activités", 211, "calendrier")
+    val ACTIVITES = Module("PERISCOLAIRE", "Activités", 141, "calendrier")
 
     /** Qui monte à quel arrêt de transport (`transport.lire` ou `transport.gerer`). */
-    val TRANSPORT = Module("TRANSPORT", "Transports", 212, "liste")
+    val TRANSPORT = Module("TRANSPORT", "Transports", 142, "liste")
 
     /** Côté famille : inscrire ou retirer l'enfant d'une activité, prochaines séances. */
-    val ACTIVITES_ENFANT = Module("ACTIVITES_ENFANT", "Activités de l'enfant", 213, "calendrier")
+    val ACTIVITES_ENFANT = Module("ACTIVITES_ENFANT", "Activités de l'enfant", 143, "calendrier")
 
     val DECLARATION_ACTIVITES: DeclarationModule = declarer(ACTIVITES) { c ->
         c.profil == Profil.PERSONNEL && (c.a("periscolaire.lire") || c.a("periscolaire.gerer"))

@@ -4,9 +4,9 @@ import Foundation
 /// `PeriscolaireModules.kt` : l'appel d'une activité, « qui monte à quel arrêt » (personnel), les activités de
 /// l'enfant (famille). Le reste reste sur le web (D-003).
 public extension Module {
-    static let periscolaire = Module(id: "periscolaire", titre: "Activités", ordre: 211, symbole: "figure.run")
-    static let transport = Module(id: "transport", titre: "Transports", ordre: 212, symbole: "bus")
-    static let activitesEnfant = Module(id: "activitesEnfant", titre: "Activités de l'enfant", ordre: 213, symbole: "figure.run")
+    static let periscolaire = Module(id: "periscolaire", titre: "Activités", ordre: 141, symbole: "figure.run")
+    static let transport = Module(id: "transport", titre: "Transports", ordre: 142, symbole: "bus")
+    static let activitesEnfant = Module(id: "activitesEnfant", titre: "Activités de l'enfant", ordre: 143, symbole: "figure.run")
 }
 
 public enum PeriscolaireModules {
