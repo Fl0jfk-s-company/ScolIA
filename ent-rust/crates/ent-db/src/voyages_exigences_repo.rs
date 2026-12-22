@@ -256,6 +256,16 @@ async fn synchroniser(conn: &mut PgConnection, etab: Uuid, s: &SortieLigne, c: &
     Ok(())
 }
 
+/// Avant un départ : un participant ajouté après l'ouverture reçoit ses exigences et chaque état est recalculé.
+/// Sans campagne, rien ne change.
+pub(crate) async fn actualiser(conn: &mut PgConnection, etab: Uuid, user: Option<Uuid>, s: &SortieLigne) -> Result<(), EntDbError> {
+    let Some(c) = campagne_de(conn, etab, s.id).await? else {
+        return Ok(());
+    };
+    synchroniser(conn, etab, s, &c).await?;
+    recalculer_tous(conn, etab, user, s).await
+}
+
 #[derive(FromRow)]
 struct ExigenceLigne {
     id: Uuid,
