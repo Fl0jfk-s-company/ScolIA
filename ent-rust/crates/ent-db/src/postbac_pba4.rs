@@ -617,6 +617,8 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(erreur_ecriture)?;
+        // Étudiants et colleurs concernés prévenus (ENT, e-mail, push), dans la même transaction.
+        crate::notif_modules::colloscope_publie(&mut tx, etab, colloscope).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -950,6 +952,8 @@ impl PgEnt {
         } else {
             None
         };
+        // Le trinôme est prévenu du report (CPB-25), le colleur remplaçant de sa nouvelle colle.
+        crate::notif_modules::colle_reportee(&mut tx, etab, colle, c.trinome_id, c.creneau_debut, nouvelle.zip(remplacement.map(|r| r.1))).await?;
         tx.commit().await.map_err(db)?;
         Ok(nouvelle)
     }
