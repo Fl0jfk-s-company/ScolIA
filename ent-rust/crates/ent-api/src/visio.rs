@@ -12,7 +12,7 @@ use axum::routing::post;
 use axum::{Json, Router};
 use chrono::Utc;
 use ent_db::EntreeVisio;
-use ent_visio::livekit::{ConfigLiveKit, LiveKit};
+use ent_visio::livekit::{adresses_serveur_media, ConfigLiveKit, LiveKit};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -40,8 +40,10 @@ fn serveur_media() -> Result<(String, LiveKit<TransportUreq>), (StatusCode, Stri
     let url = std::env::var("ENT_LIVEKIT_URL").map_err(|_| indisponible())?;
     let cle = std::env::var("ENT_LIVEKIT_CLE_API").map_err(|_| indisponible())?;
     let secret = std::env::var("ENT_LIVEKIT_SECRET_API").map_err(|_| indisponible())?;
-    let config = ConfigLiveKit::nouvelle(&url, &cle, &secret).map_err(|_| indisponible())?;
-    Ok((url, LiveKit::new(config, TransportUreq::new())))
+    // L'API se joint en http(s), les appareils se connectent en ws(s) : on dérive les deux de l'adresse configurée.
+    let (url_api, url_publique) = adresses_serveur_media(&url).ok_or_else(indisponible)?;
+    let config = ConfigLiveKit::nouvelle(&url_api, &cle, &secret).map_err(|_| indisponible())?;
+    Ok((url_publique, LiveKit::new(config, TransportUreq::new())))
 }
 
 /// Le rendez-vous `creneau_id` vient d'être annulé : ferme sa salle de visio s'il y en a une ouverte (R-VI3).
@@ -140,4 +142,55 @@ async fn admettre(
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests_contrat_mobile {
+    use super::*;
+    use std::path::PathBuf;
+
+    /// Les fixtures lues par les applis (Kotlin et Swift) sont exactement ce que ce type sérialise.
+    /// `ENT_ECRIRE_FIXTURES=1` les réécrit.
+    fn verifier(nom: &str, corps: &EntreeDto) {
+        let attendu = serde_json::json!({
+            "route": "POST /visio/rdv/{creneau_id}/rejoindre",
+            "statut": 200,
+            "corps": serde_json::to_value(corps).unwrap(),
+        });
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../contrat/mobile/visio_rdv/{nom}.json"));
+        if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
+        }
+        let lu: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}")),
+        )
+        .unwrap();
+        assert_eq!(lu, attendu, "fixture {nom}");
+    }
+
+    #[test]
+    fn fixtures_mobiles_identiques_au_type() {
+        verifier(
+            "attente",
+            &EntreeDto {
+                etat: "attente",
+                url: None,
+                salle: None,
+                jeton: None,
+                role: None,
+            },
+        );
+        verifier(
+            "admis",
+            &EntreeDto {
+                etat: "admis",
+                url: Some("wss://visio.scolia.fr".into()),
+                salle: Some("rdv-00000000".into()),
+                jeton: Some("jeton-de-test".into()),
+                role: Some("participant"),
+            },
+        );
+    }
 }
