@@ -51,6 +51,8 @@ pub struct LigneLien {
     pub interdit: bool,
     /// Dont une interdiction de communication ou une ordonnance de protection.
     pub interdit_communication: bool,
+    /// L'objet « communication » figure dans une interdiction : seule règle de la messagerie (`ent_eleve_lien_communicant`).
+    pub messagerie_fermee: bool,
     /// L'établissement laisse les notes et bulletins à ce titulaire malgré une interdiction (D-342).
     pub scolarite_laissee: bool,
     /// Socle 34 S0 (contre-revue M1) : la personne reçoit-elle un avis de santé (`DroitRequis::Sante`) ?
@@ -105,7 +107,7 @@ impl LigneLien {
     /// (`ent_eleve_lien_scolarite`), jamais sous interdiction de communication.
     fn interdit_pour(&self, droit: DroitRequis) -> bool {
         match droit {
-            DroitRequis::Messagerie => self.interdit_communication,
+            DroitRequis::Messagerie => self.messagerie_fermee,
             DroitRequis::Notes => self.interdit && (self.interdit_communication || !self.scolarite_laissee),
             DroitRequis::Lien | DroitRequis::VieScolaire | DroitRequis::Sante => self.interdit,
         }
@@ -148,6 +150,9 @@ pub async fn personnes_de_l_eleve(
                 EXISTS (SELECT 1 FROM ent_lien_interdictions(l.etablissement_id, l.eleve_id, l.id, l.personne_id,
                                                              l.created_at, $3) i
                          WHERE 'communication' = ANY (i.objet) OR i.fondement = 'ordonnance_protection') AS interdit_communication,
+                EXISTS (SELECT 1 FROM ent_lien_interdictions(l.etablissement_id, l.eleve_id, l.id, l.personne_id,
+                                                             l.created_at, $3) i
+                         WHERE 'communication' = ANY (i.objet)) AS messagerie_fermee,
                 (l.autorite_parentale
                  AND EXISTS (SELECT 1 FROM ent_etablissement_parametre ep
                               WHERE ep.etablissement_id = l.etablissement_id AND ep.restreint_lit_scolarite)) AS scolarite_laissee,
@@ -349,6 +354,7 @@ mod tests {
             hors_dates: false,
             interdit: false,
             interdit_communication: false,
+            messagerie_fermee: false,
             scolarite_laissee: false,
             sante_ok: true,
             ne_pas_solliciter: false,

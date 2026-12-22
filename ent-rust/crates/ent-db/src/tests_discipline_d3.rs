@@ -788,6 +788,7 @@ async fn d3_le_parent_interdit_retrouve_sa_procedure() {
         .discipline_engager_procedure_for_actor(cast.direction.user_id, "direction", engager(&cast, lea, vec![], None))
         .await
         .unwrap();
+    assert!(trouve().await.is_none(), "engagée, rien ne lui est encore adressé");
     emettre_et_remettre(&ent, &cast, p.id, piece(NaturePieceProcedure::InformationPrealable, ModeRemise::RemiseMainPropre)).await;
     let e = trouve().await.expect("convoqué, il trouve la procédure");
     assert!(e.eleve.classe.is_none() && !e.peut_voir_notes && !e.peut_voir_vs, "le nom, et rien d'autre");

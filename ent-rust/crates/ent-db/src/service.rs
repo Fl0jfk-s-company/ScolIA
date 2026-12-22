@@ -5941,7 +5941,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     }
 
     /// `mes_enfants_for_parent`, complété des enfants qu'une interdiction retire de l'espace famille mais que cet usage laisse
-    /// ouverts (D-342) : nom et prénom seulement, aucun droit.
+    /// ouverts (D-342) : nom et prénom seulement, aucun droit, classe et statut d'inscription tus.
     pub async fn mes_enfants_pour(
         &self,
         etablissement_id: Uuid,
@@ -5967,6 +5967,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 continue;
             };
             eleve.classe = None;
+            eleve.status = EleveStatus::Actif;
             out.push(EnfantFamille {
                 eleve,
                 lien: "autre".into(),

@@ -245,8 +245,8 @@ impl PgEnt {
     // ───────────────────── Liens à vérifier (D25) ─────────────────────
 
     /// Liens créés après une interdiction saisie par libellé, quel qu'en soit l'objet : fermés à la famille tant que la
-    /// direction n'a pas décidé
-    /// (`remise.interdire`, établissement entier).
+    /// direction n'a pas décidé (`remise.interdire`, établissement entier). Une interdiction qui n'a pas commencé y figure
+    /// aussi : la santé et le suivi se ferment dès sa pose.
     pub async fn liens_a_verifier_for_actor(
         &self,
         etablissement_id: Uuid,
@@ -261,7 +261,6 @@ impl PgEnt {
                  ON i.etablissement_id = l.etablissement_id AND i.eleve_id = l.eleve_id
               WHERE l.etablissement_id = $1
                 AND i.levee_le IS NULL AND i.personne_id IS NULL AND l.created_at >= i.created_at
-                AND i.du <= ent_aujourdhui_etab($1)
                 AND (i.au IS NULL OR i.au >= ent_aujourdhui_etab($1))
                 AND NOT EXISTS (SELECT 1 FROM ent_msg_lien_decision v
                                  WHERE v.lien_id = l.id AND v.interdiction_id = i.id)
