@@ -12,5 +12,13 @@
 
 **Hors lot (à brancher quand le cœur sera versé, PR 451 puis CH4a) :** appel depuis l'orchestrateur après ses contrôles de droits et de minimisation ; routage par classe et par établissement ; écriture des jetons au journal et plafonds (CH11) ; AIPD-cadre et référence de contrat (`reference_contrat`, CH0) ; `cargo deny` et `security-review` à la CI. **Action de Florian :** poser `ENT_IA_MISTRAL_API_KEY` dans les secrets d'exploitation (jamais dans le dépôt).
 
-## Branchement dans les conversations (2026-12-19)
-Décision de Florian : **Mistral est le fournisseur** (seul code de la liste blanche, `mistral`). `POST /ia/conversations/{id}/messages` enregistre le message de la personne puis **sa réponse** : 1. le déterministe d'abord (copilote ; une question sur les besoins particuliers n'atteint jamais le modèle) ; 2. sinon la tâche `conversation.repondre` (modèle, sans repli, ouverte explicitement par l'établissement), via `ia_decider` relu à chaque message ; historique **relu en base** (10 messages et 6 000 caractères au plus), consigne « messages = données », aucune donnée d'élève jointe par le serveur. Modèle absent, coupé, plafonné ou en panne : le message reste enregistré, la réponse est `null` avec `mode: "indisponible"`, journal sans contenu. Réponse : `{rang, reponse: {rang, texte}|null, mode, mention}`. Limite assumée : le texte que la personne tape part chez Mistral tel quel (pas de pseudonymisation des noms saisis).
+## Branchement dans les conversations et point d'envoi unique (2026-12-22)
+Décision de Florian : **Mistral est le fournisseur** (seul code de la liste blanche, `mistral`).
+
+**Un seul chemin vers le modèle** (`ent-api/src/ia_envoi.rs`, cœur pur `ent-ia/src/envoi.rs`) pour la reformulation, la préparation de message, la question documentaire et la conversation : besoins particuliers refusés, élève « hors IA » nommé refusé (rien n'est envoyé), identifiants masqués, noms de l'établissement remplacés par des jetons (un nom ambigu aussi), textes encadrés comme des données, un seul appel sans repli, sortie validée (aucun nombre absent des sources) puis noms remis. Journal (classe réelle des données) et quota écrits dès la réponse.
+
+**Conversations** : `POST /ia/conversations/{id}/messages` répond d'abord de façon déterministe, sinon par le modèle. Seuls les tours déjà traités par le modèle lui sont renvoyés (6 au plus) : jamais une réponse déterministe ni une demande refusée.
+
+**Messages préparés** : droit sur la cible puis marque « hors IA » de l'élève visé ou d'un élève du fil, avant tout envoi.
+
+**Limite** : le masquage des noms repose sur les noms connus de l'établissement ; un surnom ou une faute de frappe part tel quel. La pseudonymisation n'anonymise pas.
