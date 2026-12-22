@@ -79,6 +79,18 @@ Relecture du document d'écarts du 2026-12-19 contre ENT. Plusieurs écarts clas
 - Migration 748 : colonnes de clôture, code de rappel, type de document ; garde de rejeu ajoutée dans `migrate.rs` (648).
 - Limite connue : la clôture est refusée si la sortie n'est pas facultative ; le mobile (PR 723) n'affiche pas encore l'état.
 
-## Écarts restants avec `main`
-1. Mobile : état de clôture et « tout marquer comme lu » côté appli (PR 723 pour l'engagement).
-2. Aucun autre écart du document du 2026-12-19 n'est ouvert, hors ceux écartés par décision (lien personnel, page publique).
+## Suites de la contre-revue du 2026-12-22
+
+- **Liste officielle** : les élèves « inscrit » ou « bloqué » dont une autorisation bloquante manque ou est refusée ne figurent plus parmi
+  ceux qui partent : section distincte « Autorisation manquante ou bloquée » ; `parti_seul_autorise` et `absent_depart` comptent ;
+  refusée tant que la sortie n'est pas autorisée.
+- **Rappels** : le passage quotidien des établissements (`passages_quotidiens`, boucle horaire d'`ent-api`) appelle maintenant
+  `voyages_rappels_traiter` ; avant, seul le déclenchement manuel de la direction existait.
+- **Réouverture** refusée si la date limite est dépassée (elle ne rouvrait que la clôture anticipée, en laissant « closes »).
+- **Élève majeur** : l'invitation, la lecture et la signature passent par son propre compte (comme le moteur d'exigences), plus par ses parents.
+- **Sortie annulée, refusée, close ou partie** : plus proposée dans « Sorties à signer » et plus signable en ligne (le guichet reste ouvert).
+- **Reprise Next.js** : `INSCRIPTIONS_OUVERTES` est repris en « ouverte » (« close » si le retour est passé) ; migration 749.
+
+## Écarts restants avec `main` (non codés)
+Voir `COMPARAISON_MAIN_ENT_2026-12-22_DETAIL.md` : règle J-14, élève « en sortie » à l'appel de classe, PDF signé, import des réponses
+déjà signées lors de la reprise, nature de demande par établissement (petite PR dédiée), mobile (état de clôture, messages lus).

@@ -140,9 +140,16 @@ fn requete_famille(filtre: &str) -> String {
            JOIN ent_eleve e ON e.etablissement_id = sp.etablissement_id AND e.id = sp.eleve_id
           WHERE i.etablissement_id = $1 AND i.personne_id = $2 AND i.revoque_le IS NULL
             AND sp.etat NOT IN {ETATS_ABSENTS}
-            AND EXISTS (SELECT 1 FROM ent_eleve_lien_sollicitable k
-                         WHERE k.etablissement_id = i.etablissement_id AND k.eleve_id = sp.eleve_id
-                           AND k.personne_id = i.personne_id AND k.autorite_parentale)
+            AND s.etat IN ('ouverte', 'prete') AND s.debut > now()
+            AND CASE WHEN COALESCE(ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab($1)), false)
+                     -- élève majeur : lui seul signe (comme le moteur d'exigences)
+                     THEN EXISTS (SELECT 1 FROM ent_personne pe
+                                   WHERE pe.etablissement_id = i.etablissement_id AND pe.id = i.personne_id
+                                     AND pe.eleve_id = sp.eleve_id AND pe.fusionnee_dans IS NULL)
+                     ELSE EXISTS (SELECT 1 FROM ent_eleve_lien_sollicitable k
+                                   WHERE k.etablissement_id = i.etablissement_id AND k.eleve_id = sp.eleve_id
+                                     AND k.personne_id = i.personne_id AND k.autorite_parentale)
+                END
             {filtre}
           ORDER BY s.debut, e.prenom"
     )
@@ -415,15 +422,29 @@ pub(crate) fn garde_gestion(acces: &crate::voyages_repo::Acces) -> Result<(), En
 
 /// (participant, personne, compte) pour les titulaires **avec compte** sans invitation active.
 async fn cibles_a_inviter(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<Vec<(Uuid, Uuid, Uuid)>, EntDbError> {
+    // Élève mineur : ses titulaires avec compte. Élève majeur : lui-même (le moteur d'exigences n'accepte que sa signature).
     sqlx::query_as(&format!(
         "SELECT DISTINCT sp.id, k.personne_id, k.user_id
            FROM ent_sortie_participant sp
+           JOIN ent_eleve e ON e.etablissement_id = sp.etablissement_id AND e.id = sp.eleve_id
            JOIN ent_eleve_lien_sollicitable k ON k.etablissement_id = sp.etablissement_id AND k.eleve_id = sp.eleve_id
           WHERE sp.etablissement_id = $1 AND sp.sortie_id = $2 AND sp.etat NOT IN {ETATS_ABSENTS}
+            AND NOT COALESCE(ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab($1)), false)
             AND k.autorite_parentale AND k.user_id IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM ent_sortie_invitation x
                              WHERE x.etablissement_id = sp.etablissement_id AND x.participant_id = sp.id
-                               AND x.personne_id = k.personne_id AND x.revoque_le IS NULL)"
+                               AND x.personne_id = k.personne_id AND x.revoque_le IS NULL)
+         UNION
+         SELECT sp.id, pe.id, pe.user_id
+           FROM ent_sortie_participant sp
+           JOIN ent_eleve e ON e.etablissement_id = sp.etablissement_id AND e.id = sp.eleve_id
+           JOIN ent_personne pe ON pe.etablissement_id = sp.etablissement_id AND pe.eleve_id = sp.eleve_id
+                AND pe.fusionnee_dans IS NULL AND pe.user_id IS NOT NULL
+          WHERE sp.etablissement_id = $1 AND sp.sortie_id = $2 AND sp.etat NOT IN {ETATS_ABSENTS}
+            AND COALESCE(ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab($1)), false)
+            AND NOT EXISTS (SELECT 1 FROM ent_sortie_invitation x
+                             WHERE x.etablissement_id = sp.etablissement_id AND x.participant_id = sp.id
+                               AND x.personne_id = pe.id AND x.revoque_le IS NULL)"
     ))
     .bind(etab)
     .bind(sortie)

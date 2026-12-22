@@ -624,6 +624,10 @@ impl PgEnt {
         if c.statut != "ouverte" {
             return Err(refus(RefusMetier::Conflit, "La campagne est close."));
         }
+        // Une sortie annulée, refusée, close ou déjà partie ne se signe plus en ligne (le guichet reste le recours du secrétariat).
+        if !matches!(s.etat.as_str(), "ouverte" | "prete") || s.debut <= Utc::now() {
+            return Err(refus(RefusMetier::Conflit, "Cette sortie n'est plus ouverte aux signatures."));
+        }
         let jour = aujourdhui(&mut t, etab).await?;
         if !date_signature_plausible(d.signee_le, jour) {
             return Err(invalide());

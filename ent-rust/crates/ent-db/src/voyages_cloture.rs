@@ -92,7 +92,8 @@ impl PgEnt {
         let (_, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         crate::voyages_engagement::garde_gestion(&acces)?;
         let avant = etat_inscriptions(&mut t, a.etablissement_id, id).await?;
-        if !avant.anticipee {
+        let aujourdhui = jour_de_l_etab(&mut t, a.etablissement_id).await?;
+        if !avant.anticipee || avant.limite.is_some_and(|l| l < aujourdhui) {
             return Err(refus(RefusMetier::Conflit, "La date limite est dépassée : modifiez-la avant de rouvrir les inscriptions."));
         }
         sqlx::query(
@@ -118,7 +119,33 @@ impl PgEnt {
         if !(acces.porteur || acces.a(Action::VoyagesLire) || acces.a(Action::VoyagesParticipants)) {
             return Err(interdit());
         }
-        let participants = liste_participants(&mut t, a, &s, &["inscrit", "pret", "parti", "rentre", "remis"]).await?;
+        if !matches!(s.etat.as_str(), "ouverte" | "prete" | "en_cours" | "rentree" | "close") {
+            return Err(refus(RefusMetier::Conflit, "La liste officielle se rend une fois la sortie autorisée."));
+        }
+        // Un élève « inscrit » ou « bloqué » dont une autorisation bloquante manque (ou est refusée) ne figure PAS parmi ceux qui
+        // partent : il a sa propre section, sous une marque explicite.
+        let tous = liste_participants(
+            &mut t,
+            a,
+            &s,
+            &["inscrit", "bloque", "pret", "parti", "rentre", "remis", "parti_seul_autorise", "absent_depart"],
+        )
+        .await?;
+        let en_attente: std::collections::HashSet<Uuid> = sqlx::query_scalar(
+            "SELECT DISTINCT x.participant_id FROM ent_sortie_exigence x
+              WHERE x.etablissement_id = $1 AND x.sortie_id = $2 AND x.bloquante
+                AND x.etat IN ('attendue', 'a_revoir', 'refusee')",
+        )
+        .bind(a.etablissement_id)
+        .bind(id)
+        .fetch_all(&mut *t)
+        .await
+        .map_err(db)?
+        .into_iter()
+        .collect();
+        let (manquants, participants): (Vec<_>, Vec<_>) = tous.into_iter().partition(|p| {
+            matches!(p.etat.as_str(), "inscrit" | "bloque") && (p.etat == "bloque" || en_attente.contains(&p.id))
+        });
         let adultes: Vec<(String, Option<String>, String)> = sqlx::query_as(
             "SELECT p.nom, p.prenom, se.role
                FROM ent_sortie_encadrant se
@@ -152,6 +179,17 @@ impl PgEnt {
                 droite: p.classe.clone().unwrap_or_default(),
                 gras: false,
             });
+        }
+        if !manquants.is_empty() {
+            blocs.push(Bloc::Espace);
+            blocs.push(Bloc::SousTitre(format!("Autorisation manquante ou bloquée : ne partent pas en l'état ({})", manquants.len())));
+            for p in &manquants {
+                blocs.push(Bloc::Ligne {
+                    gauche: format!("{} {}", p.nom.to_uppercase(), p.prenom),
+                    droite: p.classe.clone().unwrap_or_default(),
+                    gras: false,
+                });
+            }
         }
         blocs.push(Bloc::Espace);
         blocs.push(Bloc::SousTitre(format!("Accompagnateurs ({})", adultes.len())));
@@ -205,4 +243,8 @@ fn libelle_role(role: &str) -> &'static str {
         "intervenant" => "Intervenant",
         _ => "Adulte",
     }
+}
+
+async fn jour_de_l_etab(conn: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, EntDbError> {
+    sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(conn).await.map_err(db)
 }

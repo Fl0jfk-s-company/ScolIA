@@ -244,3 +244,18 @@ async fn ve_a4_cloture_des_inscriptions_alerte_liste_officielle_et_messages_lus(
     assert_eq!(n as i64, avant);
     assert_eq!(c.ent.voyages_messages_marquer_lus(&parent).await.unwrap(), 0);
 }
+
+#[tokio::test]
+async fn ve_a5_une_sortie_annulee_n_est_plus_a_signer_ni_signable() {
+    let Some(c) = cadre().await else { return };
+    let s = c.facultative("Voyage Madrid").await;
+    let prof = c.prof_a();
+    c.campagne(s.id, false, false).await;
+    c.ent.voyage_engagement_envoyer(&prof, s.id, true).await.unwrap();
+    let parent = parent_a(&c);
+    let p0 = c.participant(s.id, c.eleves[0]).await;
+    assert!(!c.ent.voyages_engagements_famille(&parent).await.unwrap().is_empty());
+    sqlx::query("UPDATE ent_sortie SET etat = 'annulee' WHERE id = $1").bind(s.id).execute(c.ent.pool()).await.unwrap();
+    assert!(c.ent.voyages_engagements_famille(&parent).await.unwrap().is_empty(), "plus proposée");
+    assert!(c.ent.voyage_engagement_signer(&parent, s.id, p0, "accepte").await.is_err(), "plus signable");
+}
