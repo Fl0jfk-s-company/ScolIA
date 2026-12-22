@@ -185,6 +185,7 @@ mod acces_traces;
 mod rgpd_extrait;
 // Socle 27, palier G5 : registre des violations de données (`/rgpd/violations`).
 mod rgpd_violations;
+mod internat_encadrement;
 mod eleve_propositions;
 mod eleve_fusion;
 mod eleve_garde;

@@ -1,0 +1,28 @@
+{
+  "corps": [
+    {
+      "annulee_motif": null,
+      "close_motif": null,
+      "contrat_id": null,
+      "cree_le": "2026-12-11T08:00:00Z",
+      "date_livraison_prevue": "2027-01-10",
+      "depassement": false,
+      "envoyee_le": "2026-12-11T08:00:00Z",
+      "etat": "emise",
+      "fournisseur_id": "00000000-0000-4000-8000-000000000105",
+      "fournisseur_nom": "Papeterie du centre",
+      "fournisseur_numero": "F-0001",
+      "id": "00000000-0000-4000-8000-000000000104",
+      "lieu_livraison": "Secrétariat",
+      "motif_sans_demande": null,
+      "numero": "BC-2026-0007",
+      "objet": "Ramettes de papier",
+      "passee_par_user_id": "00000000-0000-4000-8000-000000000102",
+      "total_ht_centimes": 12504,
+      "total_ttc_centimes": 15005,
+      "total_tva_centimes": 2501
+    }
+  ],
+  "route": "GET /comptabilite/achats/commandes",
+  "statut": 200
+}
