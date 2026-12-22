@@ -11,8 +11,8 @@ use axum::{Json, Router};
 use chrono::Utc;
 use ent_db::Acteur;
 use ent_types::paie_rh16::{
-    BulletinReferenceDto, ConsultationDirectionDto, ConsulterBulletinBody, DepotBulletinsDto,
-    MonBulletinDto, MonBulletinResumeDto,
+    BulletinConsulteDto, BulletinReferenceDto, ConsultationDirectionDto, ConsulterBulletinBody,
+    DepotBulletinsDto, MonBulletinDto, MonBulletinResumeDto,
 };
 use uuid::Uuid;
 
@@ -169,7 +169,7 @@ async fn consulter_bulletin(
     s: EntSession,
     Path(id): Path<Uuid>,
     Json(b): Json<ConsulterBulletinBody>,
-) -> Res<Json<MonBulletinDto>> {
+) -> Res<Json<BulletinConsulteDto>> {
     st.ent
         .paie_consulter_bulletin_a(
             s.etablissement_id,

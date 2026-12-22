@@ -1,7 +1,7 @@
 //! Page `/web/paie/bulletins` : la direction consulte **un** bulletin individuel (RHP-193). Salarié, mois, **motif obligatoire** ;
 //! chaque consultation est journalisée et visible du salarié. Jamais en masse : le serveur plafonne les consultations par heure.
 
-use ent_types::paie_rh16::{BulletinReferenceDto, MonBulletinDto};
+use ent_types::paie_rh16::{BulletinConsulteDto, BulletinReferenceDto};
 use ent_web_api::ApiError;
 use ent_web_ui::{
     AccesRefuse, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Variante,
@@ -10,8 +10,8 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
-use super::mes_bulletins::DetailBulletin;
-use super::modele::{motif_valide, phrase_mois};
+use super::mes_bulletins::TableLignes;
+use super::modele::{euros, motif_valide, phrase_mois};
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -47,7 +47,7 @@ fn Contenu() -> impl IntoView {
     let salarie = RwSignal::new(String::new());
     let bulletin = RwSignal::new(String::new());
     let motif = RwSignal::new(String::new());
-    let resultat = RwSignal::new(None::<MonBulletinDto>);
+    let resultat = RwSignal::new(None::<BulletinConsulteDto>);
     let bulletins = LocalResource::new(move || {
         let s = salarie.get();
         async move {
@@ -58,6 +58,12 @@ fn Contenu() -> impl IntoView {
         }
     });
     // Changer de salarié ou de bulletin efface le bulletin affiché : rien ne reste à l'écran sans motif.
+    // Un changement de salarié vide aussi le bulletin et le motif : l'ancien choix ne part jamais sous un autre nom.
+    Effect::new(move |_| {
+        let _ = salarie.get();
+        bulletin.set(String::new());
+        motif.set(String::new());
+    });
     Effect::new(move |_| {
         let _ = (salarie.get(), bulletin.get());
         resultat.set(None);
@@ -76,19 +82,25 @@ fn Contenu() -> impl IntoView {
         <RetourEcriture ecriture=ecriture/>
         <section class="rh-section" aria-labelledby="bd-choix">
             <h2 id="bd-choix" class="vs-section-titre">"Salarié et mois"</h2>
-            {move || {
-                let options: Vec<(String, String)> = match salaries.get() {
-                    Some(Ok(l)) => l.iter().map(|s| (s.id.to_string(), format!("Matricule {}", s.matricule))).collect(),
-                    _ => Vec::new(),
-                };
-                view! { <Selection id="bd-s" libelle="Salarié concerné" valeur=salarie options=options requis=true/> }
+            {move || match salaries.get() {
+                None => view! { <Squelette lignes=1 libelle="Chargement des salariés…"/> }.into_any(),
+                Some(Err(ApiError::Interdit(_))) => view! {
+                    <EtatVide titre="Liste des salariés indisponible" message="Choisir un salarié demande aussi le droit de lire les dossiers des ressources humaines."/>
+                }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| salaries.refetch())/> }.into_any(),
+                Some(Ok(l)) => {
+                    let mut options = vec![(String::new(), "Choisir un salarié…".to_string())];
+                    options.extend(l.iter().map(|s| (s.id.to_string(), format!("Matricule {}", s.matricule))));
+                    view! { <Selection id="bd-s" libelle="Salarié concerné" valeur=salarie options=options requis=true/> }.into_any()
+                }
             }}
             {move || match bulletins.get() {
                 None => view! { <Squelette lignes=1 libelle="Chargement des bulletins…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| bulletins.refetch())/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun bulletin" message="Aucun bulletin validé pour ce salarié (ou choisissez un salarié)."/> }.into_any(),
                 Some(Ok(l)) => {
-                    let options: Vec<(String, String)> = l.iter().map(libelle_option).collect();
+                    let mut options = vec![(String::new(), "Choisir un bulletin…".to_string())];
+                    options.extend(l.iter().map(libelle_option));
                     view! { <Selection id="bd-b" libelle="Bulletin" valeur=bulletin options=options requis=true/> }.into_any()
                 }
             }}
@@ -107,9 +119,31 @@ fn Contenu() -> impl IntoView {
         {move || resultat.get().map(|b| view! {
             <section class="rh-section" aria-labelledby="bd-resultat" aria-live="polite">
                 <h2 id="bd-resultat" class="vs-section-titre">"Bulletin consulté"</h2>
-                <DetailBulletin bulletin=b/>
+                <VueConsultee bulletin=b/>
             </section>
         })}
+    }
+}
+
+/// Ce que la direction voit : aucun impôt, aucun net à payer (R-RH58).
+#[component]
+fn VueConsultee(bulletin: BulletinConsulteDto) -> impl IntoView {
+    let titre = format!(
+        "Bulletin de {} (n° {})",
+        phrase_mois(bulletin.resume.annee, bulletin.resume.mois),
+        bulletin.resume.numero
+    );
+    let totaux = format!(
+        "Brut : {} · Cotisations salariales : {} · Net social : {}",
+        euros(bulletin.brut_centimes),
+        euros(bulletin.total_cotisations_sal_centimes),
+        euros(bulletin.net_social_centimes)
+    );
+    view! {
+        <h3 class="vs-section-titre">{titre}</h3>
+        <p>{totaux}</p>
+        <p class="texte-attenue">"L'impôt à la source et le net versé ne sont visibles que du salarié et de la gestionnaire de paie."</p>
+        <TableLignes lignes=bulletin.lignes/>
     }
 }
 

@@ -74,7 +74,8 @@ async fn motif_et_journal() {
         .await
         .unwrap();
     assert_eq!(d.resume.id, dec);
-    assert_eq!(d.resume.net_a_payer_centimes, 152_000);
+    assert_eq!(d.brut_centimes, 200_000);
+    assert!(!d.lignes.iter().any(|l| l.rubrique == "prelevement_source"));
     let (qui, motif): (Uuid, String) = sqlx::query_as(
         "SELECT consulte_par_user_id, motif FROM ent_paie_bulletin_consultation WHERE etablissement_id = $1 AND bulletin_id = $2",
     )

@@ -71,7 +71,7 @@ impl PgEnt {
         id: Uuid,
         motif: &str,
         maintenant: DateTime<Utc>,
-    ) -> Result<MonBulletinDto, EntDbError> {
+    ) -> Result<BulletinConsulteDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::PaieBulletinsLire)
             .await?;
         let motif = motif.trim();
@@ -96,6 +96,12 @@ impl PgEnt {
         if est_moi(&mut tx, etab, actor, proprietaire).await? {
             return Err(introuvable());
         }
+        // Sérialise les consultations d'un même compte : sans ce verrou, des requêtes parallèles dépassent le plafond.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(format!("paie-consultation:{etab}:{actor}"))
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         let recentes: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_paie_bulletin_consultation \
               WHERE etablissement_id = $1 AND consulte_par_user_id = $2 AND consulte_le > $3",
@@ -126,7 +132,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(b)
+        Ok(pour_la_direction(b))
     }
 
     /// Les consultations de **mes** bulletins par la direction, la plus récente d'abord (aucun droit : c'est ma transparence).
@@ -137,8 +143,11 @@ impl PgEnt {
     ) -> Result<Vec<ConsultationDirectionDto>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let salarie = mon_salarie(&mut tx, etab, actor).await?;
-        let l: Vec<(Uuid, String, DateTime<Utc>, String)> = sqlx::query_as(
-            "SELECT k.bulletin_id, b.numero, k.consulte_le, k.motif FROM ent_paie_bulletin_consultation k \
+        let l: Vec<(Uuid, String, DateTime<Utc>, String, String)> = sqlx::query_as(
+            "SELECT k.bulletin_id, b.numero, k.consulte_le, k.motif, \
+                    coalesce((SELECT nullif(btrim(coalesce(p.prenom, '') || ' ' || p.nom), '') FROM ent_personne p \
+                               WHERE p.etablissement_id = k.etablissement_id AND p.user_id = k.consulte_par_user_id LIMIT 1), \
+                             'Compte de direction') FROM ent_paie_bulletin_consultation k \
                JOIN ent_paie_bulletin b ON b.etablissement_id = k.etablissement_id AND b.id = k.bulletin_id \
               WHERE k.etablissement_id = $1 AND b.salarie_id = $2 ORDER BY k.consulte_le DESC, k.id LIMIT 200",
         )
@@ -149,14 +158,85 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
-            .map(
-                |(bulletin_id, numero, consulte_le, motif)| ConsultationDirectionDto {
+            .map(|(bulletin_id, numero, consulte_le, motif, consulte_par)| {
+                ConsultationDirectionDto {
                     bulletin_id,
                     numero,
                     consulte_le,
+                    consulte_par,
                     motif,
-                },
-            )
+                }
+            })
             .collect())
+    }
+}
+
+/// Retire tout ce qui dit l'impôt du foyer (R-RH58) avant que le bulletin ne quitte le serveur.
+pub(crate) fn pour_la_direction(b: MonBulletinDto) -> BulletinConsulteDto {
+    BulletinConsulteDto {
+        resume: BulletinReferenceDto {
+            id: b.resume.id,
+            numero: b.resume.numero,
+            annee: b.resume.annee,
+            mois: b.resume.mois,
+        },
+        brut_centimes: b.resume.brut_centimes,
+        total_cotisations_sal_centimes: b.total_cotisations_sal_centimes,
+        net_social_centimes: b.net_social_centimes,
+        lignes: b
+            .lignes
+            .into_iter()
+            .filter(|l| l.rubrique != ent_paie::catalogue::PAS)
+            .collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// R-RH58 : rien dans le JSON rendu à la direction ne dit l'impôt, ni ne permet de le retrouver par différence.
+    #[test]
+    fn la_direction_ne_recoit_rien_sur_l_impot() {
+        let ligne = |rubrique: &str, montant: i64| MaLigneBulletinDto {
+            rubrique: rubrique.into(),
+            nature: "retenue".into(),
+            base_centimes: 160_000,
+            taux_sal_pm: Some(50_000),
+            montant_sal_centimes: montant,
+        };
+        let b = MonBulletinDto {
+            resume: MonBulletinResumeDto {
+                id: Uuid::nil(),
+                numero: "202612-M1".into(),
+                annee: 2026,
+                mois: 12,
+                brut_centimes: 200_000,
+                net_a_payer_centimes: 152_000,
+            },
+            total_cotisations_sal_centimes: 40_000,
+            net_social_centimes: 160_000,
+            net_imposable_centimes: 165_000,
+            pas_centimes: 8_000,
+            pas_taux_pm: 50_000,
+            net_avant_pas_centimes: 160_000,
+            lignes: vec![
+                ligne("vieillesse_plafonnee", -13_800),
+                ligne("prelevement_source", -8_000),
+            ],
+        };
+        let json = serde_json::to_string(&pour_la_direction(b)).unwrap();
+        for interdit in [
+            "pas_",
+            "prelevement_source",
+            "net_avant",
+            "net_a_payer",
+            "net_imposable",
+            "152000",
+            "8000",
+        ] {
+            assert!(!json.contains(interdit), "{interdit} dans {json}");
+        }
+        assert!(json.contains("vieillesse_plafonnee"));
     }
 }

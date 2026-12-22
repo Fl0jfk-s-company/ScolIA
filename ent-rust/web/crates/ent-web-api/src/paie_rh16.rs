@@ -2,7 +2,8 @@
 //! direction (`/paie/salaries/{id}/bulletins`, `/paie/bulletins/{id}/consultation`) d'`ent-api`, inchangés. Types d'`ent-types::paie_rh16`.
 
 use ent_types::paie_rh16::{
-    BulletinReferenceDto, ConsultationDirectionDto, MonBulletinDto, MonBulletinResumeDto,
+    BulletinConsulteDto, BulletinReferenceDto, ConsultationDirectionDto, MonBulletinDto,
+    MonBulletinResumeDto,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -47,7 +48,7 @@ impl ApiClient {
         &self,
         id: Uuid,
         motif: &str,
-    ) -> Result<MonBulletinDto, ApiError> {
+    ) -> Result<BulletinConsulteDto, ApiError> {
         self.appel(
             Methode::Post,
             &format!("/paie/bulletins/{id}/consultation"),

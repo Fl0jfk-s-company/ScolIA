@@ -1,7 +1,9 @@
 //! Page `/web/rh/mes-bulletins` : mes bulletins validés, le détail expliqué ligne par ligne, le PDF, et qui a consulté mes bulletins.
 //! Lecture seule. L'ouverture d'un détail est journalisée par le serveur ; le bulletin d'un autre salarié répond « introuvable ».
 
-use ent_types::paie_rh16::{ConsultationDirectionDto, MonBulletinDto, MonBulletinResumeDto};
+use ent_types::paie_rh16::{
+    ConsultationDirectionDto, MaLigneBulletinDto, MonBulletinDto, MonBulletinResumeDto,
+};
 use ent_web_api::{lien_pdf_mon_bulletin, ApiError};
 use ent_web_ui::{
     classes_bouton, AccesRefuse, Bouton, EnTetePage, EtatVide, Squelette, Taille, Variante,
@@ -17,6 +19,7 @@ use super::modele::{
 use crate::noyau::coquille::use_droits;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::temps::a_paris;
 
 #[component]
 pub fn PageMesBulletins() -> impl IntoView {
@@ -107,9 +110,9 @@ fn DetailMonBulletin(id: Uuid) -> impl IntoView {
     }
 }
 
-/// Le bulletin expliqué : du brut au net, puis chaque ligne en langage simple. Partagé avec la consultation par la direction.
+/// Mon bulletin expliqué : du brut au net, puis chaque ligne en langage simple.
 #[component]
-pub fn DetailBulletin(bulletin: MonBulletinDto) -> impl IntoView {
+fn DetailBulletin(bulletin: MonBulletinDto) -> impl IntoView {
     let titre = format!(
         "Bulletin de {} (n° {})",
         phrase_mois(bulletin.resume.annee, bulletin.resume.mois),
@@ -128,6 +131,14 @@ pub fn DetailBulletin(bulletin: MonBulletinDto) -> impl IntoView {
             {parcours.into_iter().map(|p| view! { <li>{p}</li> }).collect_view()}
         </ol>
         <p class="texte-attenue">{net_social}" · "{net_imposable}" · "{impot}</p>
+        <TableLignes lignes=bulletin.lignes/>
+    }
+}
+
+/// Les lignes d'un bulletin, chacune avec son explication.
+#[component]
+pub fn TableLignes(lignes: Vec<MaLigneBulletinDto>) -> impl IntoView {
+    view! {
         <table class="ui-tableau">
             <caption class="texte-attenue">"Chaque ligne du bulletin, avec son explication"</caption>
             <thead>
@@ -140,7 +151,7 @@ pub fn DetailBulletin(bulletin: MonBulletinDto) -> impl IntoView {
                 </tr>
             </thead>
             <tbody>
-                {bulletin.lignes.iter().map(|l| {
+                {lignes.iter().map(|l| {
                     let taux = l.taux_sal_pm.map(phrase_taux).unwrap_or_else(|| "—".to_string());
                     view! {
                         <tr>
@@ -182,11 +193,13 @@ fn Consultations() -> impl IntoView {
 }
 
 fn vue_consultation(c: ConsultationDirectionDto) -> impl IntoView {
-    let quand = c.consulte_le.format("%d/%m/%Y à %H:%M").to_string();
+    let quand = a_paris(c.consulte_le)
+        .format("%d/%m/%Y à %H:%M")
+        .to_string();
     view! {
         <li class="rh-carte">
             <strong>{format!("Bulletin n° {}", c.numero)}</strong>
-            <span>{format!("Consulté le {quand}")}</span>
+            <span>{format!("Consulté le {quand} par {}", c.consulte_par)}</span>
             <span class="texte-attenue">{format!("Motif : {}", c.motif)}</span>
         </li>
     }

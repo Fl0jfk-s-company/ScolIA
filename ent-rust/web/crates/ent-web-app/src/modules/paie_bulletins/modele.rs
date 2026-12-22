@@ -120,26 +120,31 @@ pub fn libelle_nature(nature: &str) -> &'static str {
     }
 }
 
-/// Explication d'une ligne en langage simple (RHP-276). Jamais le taux d'impôt à un tiers : le détail n'est lu que par son salarié.
+/// Explication d'une ligne en langage simple (RHP-276), lue par le salarié et, sans la ligne d'impôt, par la direction.
 pub fn explication_ligne(l: &MaLigneBulletinDto) -> String {
     let taux = l
         .taux_sal_pm
         .map(|t| format!(" au taux de {}", phrase_taux(t)))
         .unwrap_or_default();
     match l.nature.as_str() {
+        "gain" if l.montant_sal_centimes < 0 => format!(
+            "{} diminue la rémunération brute de {}.",
+            libelle_rubrique(&l.rubrique),
+            euros(l.montant_sal_centimes.abs())
+        ),
         "gain" => format!(
-            "{} s'ajoute à votre rémunération brute : {}.",
+            "{} s'ajoute à la rémunération brute : {}.",
             libelle_rubrique(&l.rubrique),
             euros(l.montant_sal_centimes)
         ),
         "cotisation" => format!(
-            "{} est calculée sur {}{taux} ; elle finance votre protection sociale : {} retirés de votre brut.",
+            "{} est calculée sur {}{taux} ; elle finance la protection sociale : {} retirés du brut.",
             libelle_rubrique(&l.rubrique),
             euros(l.base_centimes),
             euros(l.montant_sal_centimes.abs())
         ),
         "reduction" => format!(
-            "{} diminue vos cotisations de {}.",
+            "{} diminue les cotisations de {}.",
             libelle_rubrique(&l.rubrique),
             euros(l.montant_sal_centimes.abs())
         ),
@@ -149,7 +154,7 @@ pub fn explication_ligne(l: &MaLigneBulletinDto) -> String {
             euros(l.montant_sal_centimes)
         ),
         "retenue" => format!(
-            "{} : {} retirés de ce que vous recevez.",
+            "{} : {} retirés de la somme versée.",
             libelle_rubrique(&l.rubrique),
             euros(l.montant_sal_centimes.abs())
         ),
@@ -163,7 +168,7 @@ pub fn explication_ligne(l: &MaLigneBulletinDto) -> String {
 
 /// Le chemin du brut au net, en phrases courtes et dans l'ordre du bulletin.
 pub fn parcours_du_net(b: &MonBulletinDto) -> Vec<String> {
-    vec![
+    let mut p = vec![
         format!("Rémunération brute : {}.", euros(b.resume.brut_centimes)),
         format!(
             "Cotisations salariales retenues : {}.",
@@ -175,8 +180,19 @@ pub fn parcours_du_net(b: &MonBulletinDto) -> Vec<String> {
             phrase_taux(b.pas_taux_pm),
             euros(b.pas_centimes)
         ),
-        format!("Net à payer : {}.", euros(b.resume.net_a_payer_centimes)),
-    ]
+    ];
+    let ecart = b.resume.net_a_payer_centimes - (b.net_avant_pas_centimes - b.pas_centimes);
+    if ecart != 0 {
+        p.push(format!(
+            "Autres sommes et retenues (acomptes, saisies, remboursements) : {}.",
+            euros(ecart)
+        ));
+    }
+    p.push(format!(
+        "Net à payer : {}.",
+        euros(b.resume.net_a_payer_centimes)
+    ));
+    p
 }
 
 /// Motif de consultation : 10 à 500 caractères après nettoyage des espaces. Renvoie le motif propre, ou le message d'erreur.
@@ -259,6 +275,8 @@ mod tests {
         );
         let r = explication_ligne(&ligne("reduction_generale", "reduction", 0, None, 5_000));
         assert!(r.contains("diminue") && r.contains("50,00 €"), "{r}");
+        let a = explication_ligne(&ligne("absence_non_remuneree", "gain", 0, None, -13_800));
+        assert!(a.contains("diminue") && !a.contains('-'), "{a}");
         let x = explication_ligne(&ligne("acompte", "retenue", 0, None, -10_000));
         assert!(x.contains("retirés") && x.contains("100,00 €"), "{x}");
     }
@@ -287,6 +305,11 @@ mod tests {
         assert!(p[0].starts_with("Rémunération brute"));
         assert!(p[3].contains("5,00 %"));
         assert!(p[4].contains("1\u{202f}520,00 €"));
+        let mut avec_acompte = b.clone();
+        avec_acompte.resume.net_a_payer_centimes = 142_000;
+        let p = parcours_du_net(&avec_acompte);
+        assert_eq!(p.len(), 6);
+        assert!(p[4].contains("-100,00 €"), "{}", p[4]);
     }
 
     #[test]
