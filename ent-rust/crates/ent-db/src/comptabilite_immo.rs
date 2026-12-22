@@ -18,7 +18,7 @@
 //! écritures des fonds dédiés (689, 194, 789), mode dégressif, composants et dépréciations (Q-CG32), reprise des amortissements
 //! antérieurs à ScolIA (CG18), inventaire en valeur contre inventaire physique du 44 (CGA-249).
 
-use crate::comptabilite::{compteur_suivant, entite_id, geste};
+use crate::comptabilite::{compteur_suivant, contrepasser_une, entite_id, geste};
 use crate::comptabilite_analytique::{poser_part, semer_axes};
 use crate::internat_nuit::{conflit, db, refus};
 use crate::service::{EntDbError, PgEnt};
@@ -44,11 +44,18 @@ pub(crate) fn comptes_categorie(categorie: &str) -> Option<(&'static str, &'stat
 /// Nombre de jours entre deux dates sur la base 30/360 (jour borné à 30).
 pub(crate) fn jours_360(a: NaiveDate, b: NaiveDate) -> i64 {
     let (da, db_) = (i64::from(a.day().min(30)), i64::from(b.day().min(30)));
-    (i64::from(b.year()) - i64::from(a.year())) * 360 + (i64::from(b.month()) - i64::from(a.month())) * 30 + (db_ - da)
+    (i64::from(b.year()) - i64::from(a.year())) * 360
+        + (i64::from(b.month()) - i64::from(a.month())) * 30
+        + (db_ - da)
 }
 
 /// Amortissement cumulé d'un bien linéaire au début du jour `jusqu_a` (exclu), arrondi au centime le plus proche.
-pub(crate) fn cumul_amorti(cout: i64, duree_mois: i32, mise_en_service: NaiveDate, jusqu_a: NaiveDate) -> i64 {
+pub(crate) fn cumul_amorti(
+    cout: i64,
+    duree_mois: i32,
+    mise_en_service: NaiveDate,
+    jusqu_a: NaiveDate,
+) -> i64 {
     let total = i128::from(duree_mois) * 30;
     if total <= 0 {
         return 0;
@@ -70,7 +77,9 @@ pub(crate) fn dotation_exercice(
     let fin = au + Duration::days(1);
     let fin = sortie.map_or(fin, |s| s.min(fin));
     let debut = sortie.map_or(du, |s| s.min(du));
-    (cumul_amorti(cout, duree, mise_en_service, fin) - cumul_amorti(cout, duree, mise_en_service, debut)).max(0)
+    (cumul_amorti(cout, duree, mise_en_service, fin)
+        - cumul_amorti(cout, duree, mise_en_service, debut))
+    .max(0)
 }
 
 #[derive(sqlx::FromRow)]
@@ -99,7 +108,7 @@ const COLONNES_IMMO: &str = "i.id, i.numero, i.libelle, i.categorie, ci.numero A
      ca.numero AS compte_amortissement, i.mise_en_service, i.cout_centimes, i.mode, \
      i.duree_mois, i.section_id, i.facture_ref, i.bien_id, i.subvention_id, \
      COALESCE((SELECT sum(a.dotation_centimes) FROM ent_cg_amortissement a \
-                WHERE a.etablissement_id = i.etablissement_id AND a.immobilisation_id = i.id), 0)::BIGINT AS amorti, \
+                WHERE a.etablissement_id = i.etablissement_id AND a.immobilisation_id = i.id AND a.annule_le IS NULL), 0)::BIGINT AS amorti, \
      i.sortie_le, i.sortie_motif, i.prix_cession_centimes";
 
 const JOINTURES_IMMO: &str = "FROM ent_cg_immobilisation i \
@@ -130,7 +139,11 @@ fn vers_dto(r: Brute) -> ImmobilisationDto {
     }
 }
 
-async fn immobilisation_dto(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<ImmobilisationDto, EntDbError> {
+async fn immobilisation_dto(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<ImmobilisationDto, EntDbError> {
     let r: Option<Brute> = sqlx::query_as(&format!(
         "SELECT {COLONNES_IMMO} {JOINTURES_IMMO} WHERE i.etablissement_id = $1 AND i.id = $2"
     ))
@@ -139,10 +152,60 @@ async fn immobilisation_dto(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Re
     .fetch_optional(conn)
     .await
     .map_err(db)?;
-    r.map(vers_dto).ok_or_else(|| refus("immobilisation inconnue"))
+    r.map(vers_dto)
+        .ok_or_else(|| refus("immobilisation inconnue"))
 }
 
 /// Section d'activité de la dotation : celle du bien, sinon « administration » (semée au besoin).
+/// Prépare l'annulation d'une écriture de dotation : rend `true` si elle est en brouillard (à supprimer une fois détachée), et
+/// contrepasse une écriture validée qui ne l'est pas déjà.
+async fn defaire_ecriture(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    actor: Uuid,
+    ecriture: Uuid,
+    peut_valider: bool,
+    motif: &str,
+    maintenant: DateTime<Utc>,
+) -> Result<bool, EntDbError> {
+    let (etat, deja): (String, bool) = sqlx::query_as(
+        "SELECT e.etat, EXISTS (SELECT 1 FROM ent_cg_ecriture c WHERE c.etablissement_id = e.etablissement_id \
+                                  AND c.contrepasse_ecriture_id = e.id) \
+           FROM ent_cg_ecriture e WHERE e.etablissement_id = $1 AND e.id = $2 FOR UPDATE",
+    )
+    .bind(etab)
+    .bind(ecriture)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    if etat == "brouillard" {
+        return Ok(true);
+    }
+    if !deja {
+        if !peut_valider {
+            return Err(EntDbError::Forbidden);
+        }
+        contrepasser_une(conn, etab, actor, ecriture, None, motif, maintenant).await?;
+    }
+    Ok(false)
+}
+
+async fn supprimer_brouillard(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    ecriture: Uuid,
+) -> Result<(), EntDbError> {
+    for requete in [
+        "DELETE FROM ent_cg_ecriture_analytique a USING ent_cg_ecriture_ligne l \
+          WHERE a.etablissement_id = $1 AND l.etablissement_id = $1 AND a.ligne_id = l.id AND l.ecriture_id = $2",
+        "DELETE FROM ent_cg_ecriture_ligne WHERE etablissement_id = $1 AND ecriture_id = $2",
+        "DELETE FROM ent_cg_ecriture WHERE etablissement_id = $1 AND id = $2",
+    ] {
+        sqlx::query(requete).bind(etab).bind(ecriture).execute(&mut *conn).await.map_err(db)?;
+    }
+    Ok(())
+}
+
 async fn section_par_defaut(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -166,7 +229,9 @@ async fn section_par_defaut(
             semer_axes(conn, etab, entite, maintenant).await?;
         }
     }
-    Err(conflit("section « administration » inactive : en choisir une pour le bien"))
+    Err(conflit(
+        "section « administration » inactive : en choisir une pour le bien",
+    ))
 }
 
 /// Répartit à 100 % la ligne de `compte` d'une écriture sur une section d'activité (sans quoi elle ne se valide pas).
@@ -183,7 +248,16 @@ async fn repartir_ligne(
         .iter()
         .find(|l| l.compte_numero == compte)
         .ok_or_else(|| refus("ligne de charge ou de produit absente du schéma"))?;
-    poser_part(conn, etab, l.id, section, l.debit_centimes + l.credit_centimes, Some("activite"), maintenant).await
+    poser_part(
+        conn,
+        etab,
+        l.id,
+        section,
+        l.debit_centimes + l.credit_centimes,
+        Some("activite"),
+        maintenant,
+    )
+    .await
 }
 
 fn libelle_borne(s: &str) -> String {
@@ -200,19 +274,27 @@ impl PgEnt {
         b: &CreerImmobilisationBody,
         maintenant: DateTime<Utc>,
     ) -> Result<ImmobilisationDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ImmobilisationsGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::ImmobilisationsGerer)
+            .await?;
         let libelle = b.libelle.trim();
         if libelle.is_empty() || libelle.chars().count() > 160 {
             return Err(refus("libellé du bien : 1 à 160 caractères"));
         }
-        let (c_immo, c_amort) = comptes_categorie(&b.categorie).ok_or_else(|| refus("catégorie inconnue"))?;
+        let (c_immo, c_amort) =
+            comptes_categorie(&b.categorie).ok_or_else(|| refus("catégorie inconnue"))?;
         if b.cout_centimes <= 0 || b.cout_centimes > 100_000_000_000 {
-            return Err(refus("coût : strictement positif, un milliard d'euros au plus"));
+            return Err(refus(
+                "coût : strictement positif, un milliard d'euros au plus",
+            ));
         }
         if b.duree_mois.is_some_and(|d| !(1..=600).contains(&d)) {
             return Err(refus("durée d'amortissement : de 1 à 600 mois"));
         }
-        let facture = b.facture_ref.as_deref().map(str::trim).filter(|f| !f.is_empty());
+        let facture = b
+            .facture_ref
+            .as_deref()
+            .map(str::trim)
+            .filter(|f| !f.is_empty());
         if facture.is_some_and(|f| f.chars().count() > 120) {
             return Err(refus("référence de facture : 120 caractères au plus"));
         }
@@ -246,7 +328,11 @@ impl PgEnt {
             match nature.as_deref() {
                 None => return Err(refus("subvention inconnue")),
                 Some("investissement") => {}
-                Some(_) => return Err(refus("seule une subvention d'investissement finance un bien")),
+                Some(_) => {
+                    return Err(refus(
+                        "seule une subvention d'investissement finance un bien",
+                    ))
+                }
             }
         }
         let mut ids = [Uuid::nil(); 2];
@@ -262,13 +348,21 @@ impl PgEnt {
             .map_err(db)?;
             match r {
                 Some((id, true)) => ids[i] = id,
-                _ => return Err(conflit("compte d'immobilisation ou d'amortissement absent ou inactif du plan")),
+                _ => {
+                    return Err(conflit(
+                        "compte d'immobilisation ou d'amortissement absent ou inactif du plan",
+                    ))
+                }
             }
         }
         let n = compteur_suivant(&mut tx, etab, entite, "immobilisation").await?;
         let numero = format!("I{n:06}");
         let id = Uuid::new_v4();
-        let mode = if b.duree_mois.is_some() { "lineaire" } else { "non_amorti" };
+        let mode = if b.duree_mois.is_some() {
+            "lineaire"
+        } else {
+            "non_amorti"
+        };
         sqlx::query(
             "INSERT INTO ent_cg_immobilisation (id, etablissement_id, entite_id, numero, libelle, categorie, compte_immobilisation_id, \
                     compte_amortissement_id, mise_en_service, cout_centimes, mode, duree_mois, section_id, facture_ref, bien_id, \
@@ -296,15 +390,30 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(&mut tx, etab, actor, "immobilisation_creee", Some(id), Some(&numero.to_lowercase()), maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "immobilisation_creee",
+            Some(id),
+            Some(&numero.to_lowercase()),
+            maintenant,
+        )
+        .await?;
         let dto = immobilisation_dto(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
 
     /// Les biens en valeur (`immobilisations.lire`), par numéro.
-    pub async fn cg_immobilisations_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<ImmobilisationDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ImmobilisationsLire).await?;
+    pub async fn cg_immobilisations_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<ImmobilisationDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ImmobilisationsLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows: Vec<Brute> = sqlx::query_as(&format!(
             "SELECT {COLONNES_IMMO} {JOINTURES_IMMO} WHERE i.etablissement_id = $1 ORDER BY i.numero LIMIT 2000"
@@ -325,7 +434,8 @@ impl PgEnt {
         role: &str,
         id: Uuid,
     ) -> Result<PlanAmortissementDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ImmobilisationsLire).await?;
+        self.fin_exiger(etab, actor, role, Action::ImmobilisationsLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let immo = immobilisation_dto(&mut tx, etab, id).await?;
         let exercices: Vec<(Uuid, NaiveDate, NaiveDate)> = sqlx::query_as(
@@ -337,7 +447,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let ecritures: Vec<(Uuid, Uuid)> = sqlx::query_as(
-            "SELECT exercice_id, ecriture_id FROM ent_cg_amortissement WHERE etablissement_id = $1 AND immobilisation_id = $2",
+            "SELECT exercice_id, ecriture_id FROM ent_cg_amortissement WHERE etablissement_id = $1 AND immobilisation_id = $2 AND annule_le IS NULL",
         )
         .bind(etab)
         .bind(id)
@@ -349,7 +459,14 @@ impl PgEnt {
         let lignes = exercices
             .into_iter()
             .map(|(ex, du, au)| {
-                let dotation = dotation_exercice(immo.cout_centimes, immo.duree_mois, immo.mise_en_service, immo.sortie_le, du, au);
+                let dotation = dotation_exercice(
+                    immo.cout_centimes,
+                    immo.duree_mois,
+                    immo.mise_en_service,
+                    immo.sortie_le,
+                    du,
+                    au,
+                );
                 cumul += dotation;
                 LignePlanAmortissementDto {
                     exercice_id: ex,
@@ -362,7 +479,10 @@ impl PgEnt {
                 }
             })
             .collect();
-        Ok(PlanAmortissementDto { immobilisation: immo, lignes })
+        Ok(PlanAmortissementDto {
+            immobilisation: immo,
+            lignes,
+        })
     }
 
     /// Enregistre la sortie d'un bien (`immobilisations.gerer`) : cession, rebut, perte ou don. L'amortissement s'arrête à la date de
@@ -376,13 +496,18 @@ impl PgEnt {
         b: &SortirImmobilisationBody,
         maintenant: DateTime<Utc>,
     ) -> Result<ImmobilisationDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ImmobilisationsGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::ImmobilisationsGerer)
+            .await?;
         if !matches!(b.motif.as_str(), "cession" | "rebut" | "perte" | "don") {
             return Err(refus("motif de sortie : cession, rebut, perte ou don"));
         }
         match (b.motif.as_str(), b.prix_cession_centimes) {
             ("cession", Some(p)) if (0..=100_000_000_000).contains(&p) => {}
-            ("cession", _) => return Err(refus("prix de cession obligatoire pour une cession (0 ou plus)")),
+            ("cession", _) => {
+                return Err(refus(
+                    "prix de cession obligatoire pour une cession (0 ou plus)",
+                ))
+            }
             (_, None) => {}
             _ => return Err(refus("un prix ne se saisit que pour une cession")),
         }
@@ -407,18 +532,17 @@ impl PgEnt {
         let proposees: Vec<(NaiveDate, NaiveDate, i64)> = sqlx::query_as(
             "SELECT e.du, e.au, a.dotation_centimes FROM ent_cg_amortissement a \
                JOIN ent_cg_exercice e ON e.etablissement_id = a.etablissement_id AND e.id = a.exercice_id \
-              WHERE a.etablissement_id = $1 AND a.immobilisation_id = $2",
+              WHERE a.etablissement_id = $1 AND a.immobilisation_id = $2 AND a.annule_le IS NULL",
         )
         .bind(etab)
         .bind(id)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        if proposees
-            .iter()
-            .any(|(du, au, d)| dotation_exercice(cout, duree, mise, Some(b.date_sortie), *du, *au) != *d)
-        {
-            return Err(conflit("une dotation déjà proposée dépasse la date de sortie : la sortie ne peut pas précéder la fin de la période déjà proposée"));
+        if proposees.iter().any(|(du, au, d)| {
+            dotation_exercice(cout, duree, mise, Some(b.date_sortie), *du, *au) != *d
+        }) {
+            return Err(conflit("une dotation déjà proposée dépasse la date de sortie : annulez-la d'abord, puis proposez les dotations de nouveau"));
         }
         sqlx::query(
             "UPDATE ent_cg_immobilisation SET sortie_le = $3, sortie_motif = $4, prix_cession_centimes = $5 \
@@ -432,7 +556,230 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(&mut tx, etab, actor, "immobilisation_sortie", Some(id), Some(&b.motif), maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "immobilisation_sortie",
+            Some(id),
+            Some(&b.motif),
+            maintenant,
+        )
+        .await?;
+        let dto = immobilisation_dto(&mut tx, etab, id).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(dto)
+    }
+
+    /// Corrige le coût, la mise en service ou la durée d'un bien (`immobilisations.gerer`), tant qu'aucune dotation n'est en
+    /// vigueur : annuler d'abord les dotations proposées.
+    pub async fn cg_corriger_immobilisation_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+        b: &CorrigerImmobilisationBody,
+        maintenant: DateTime<Utc>,
+    ) -> Result<ImmobilisationDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ImmobilisationsGerer)
+            .await?;
+        if !(1..=100_000_000_000).contains(&b.cout_centimes) {
+            return Err(refus("coût d'acquisition : plus de 0"));
+        }
+        if b.duree_mois.is_some_and(|d| !(1..=600).contains(&d)) {
+            return Err(refus("durée d'amortissement : de 1 à 600 mois"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let sortie: Option<Option<NaiveDate>> =
+            sqlx::query_scalar("SELECT sortie_le FROM ent_cg_immobilisation WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+                .bind(etab)
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
+        if sortie
+            .ok_or_else(|| refus("immobilisation inconnue"))?
+            .is_some()
+        {
+            return Err(conflit("bien sorti : il ne se corrige plus"));
+        }
+        let en_vigueur: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM ent_cg_amortissement WHERE etablissement_id = $1 AND immobilisation_id = $2 AND annule_le IS NULL",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if en_vigueur > 0 {
+            return Err(conflit(
+                "des dotations sont proposées : annulez-les avant de corriger le bien",
+            ));
+        }
+        sqlx::query(
+            "UPDATE ent_cg_immobilisation SET cout_centimes = $3, mise_en_service = $4, duree_mois = $5, mode = $6 \
+              WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(b.cout_centimes)
+        .bind(b.mise_en_service)
+        .bind(b.duree_mois)
+        .bind(if b.duree_mois.is_some() { "lineaire" } else { "non_amorti" })
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "immobilisation_corrigee",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
+        let dto = immobilisation_dto(&mut tx, etab, id).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(dto)
+    }
+
+    /// Annule la dotation d'un bien pour un exercice ouvert (`immobilisations.gerer`), et la quote-part de subvention qui la suivait.
+    /// L'écriture en brouillard est supprimée ; une écriture validée est contrepassée (`comptabilite.valider` en plus), sauf si elle
+    /// l'est déjà. La ligne reste en trace, et la dotation peut être proposée de nouveau.
+    pub async fn cg_annuler_dotation_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+        exercice: Uuid,
+        b: &AnnulerDotationBody,
+        maintenant: DateTime<Utc>,
+    ) -> Result<ImmobilisationDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ImmobilisationsGerer)
+            .await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteSaisir)
+            .await?;
+        let motif = b.motif.trim();
+        if motif.chars().count() < 3 || motif.chars().count() > 120 {
+            return Err(refus("motif de 3 à 120 caractères"));
+        }
+        let peut_valider = self
+            .fin_exiger(etab, actor, role, Action::ComptabiliteValider)
+            .await
+            .is_ok();
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('ent_cg_dotations:' || $1::TEXT, 0))",
+        )
+        .bind(exercice)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        let etat: Option<String> = sqlx::query_scalar(
+            "SELECT etat FROM ent_cg_exercice WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(exercice)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        if etat.ok_or_else(|| refus("exercice inconnu"))? != "ouvert" {
+            return Err(conflit(
+                "exercice non ouvert : la dotation ne s'annule plus",
+            ));
+        }
+        let dotation: Option<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT id, ecriture_id FROM ent_cg_amortissement \
+              WHERE etablissement_id = $1 AND immobilisation_id = $2 AND exercice_id = $3 AND annule_le IS NULL FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(exercice)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let (dotation_id, ecriture) =
+            dotation.ok_or_else(|| refus("aucune dotation en vigueur pour cet exercice"))?;
+        let detacher = defaire_ecriture(
+            &mut tx,
+            etab,
+            actor,
+            ecriture,
+            peut_valider,
+            motif,
+            maintenant,
+        )
+        .await?;
+        sqlx::query(
+            "UPDATE ent_cg_amortissement SET annule_le = $3, annule_par_user_id = $4, annulation_motif = $5, \
+                    ecriture_id = CASE WHEN $6 THEN NULL ELSE ecriture_id END \
+              WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(dotation_id)
+        .bind(maintenant)
+        .bind(actor)
+        .bind(motif)
+        .bind(detacher)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        if detacher {
+            supprimer_brouillard(&mut tx, etab, ecriture).await?;
+        }
+        let reprise: Option<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT r.id, r.ecriture_id FROM ent_cg_subvention_reprise r \
+               JOIN ent_cg_immobilisation i ON i.etablissement_id = r.etablissement_id AND i.subvention_id = r.subvention_id \
+              WHERE r.etablissement_id = $1 AND i.id = $2 AND r.exercice_id = $3 AND r.annule_le IS NULL FOR UPDATE OF r",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(exercice)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        if let Some((reprise_id, ecriture)) = reprise {
+            let detacher = defaire_ecriture(
+                &mut tx,
+                etab,
+                actor,
+                ecriture,
+                peut_valider,
+                motif,
+                maintenant,
+            )
+            .await?;
+            sqlx::query(
+                "UPDATE ent_cg_subvention_reprise SET annule_le = $3, annule_par_user_id = $4, annulation_motif = $5, \
+                        ecriture_id = CASE WHEN $6 THEN NULL ELSE ecriture_id END \
+                  WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(reprise_id)
+            .bind(maintenant)
+            .bind(actor)
+            .bind(motif)
+            .bind(detacher)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            if detacher {
+                supprimer_brouillard(&mut tx, etab, ecriture).await?;
+            }
+        }
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "dotation_annulee",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         let dto = immobilisation_dto(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
@@ -448,16 +795,20 @@ impl PgEnt {
         exercice: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<RapportDotationsDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ImmobilisationsGerer).await?;
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteSaisir).await?;
+        self.fin_exiger(etab, actor, role, Action::ImmobilisationsGerer)
+            .await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteSaisir)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         // Deux propositions simultanées pour un même exercice se succèdent.
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('ent_cg_dotations:' || $1::TEXT, 0))")
-            .bind(exercice)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('ent_cg_dotations:' || $1::TEXT, 0))",
+        )
+        .bind(exercice)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         let ex: Option<(String, NaiveDate, NaiveDate)> = sqlx::query_as(
             "SELECT etat, du, au FROM ent_cg_exercice WHERE etablissement_id = $1 AND id = $2 AND entite_id = $3",
         )
@@ -492,7 +843,7 @@ impl PgEnt {
             .map_err(db)?;
         for (id, numero, libelle, cout, duree, mise, sortie, section, compte_amort, _cat) in biens {
             let deja: Option<Uuid> = sqlx::query_scalar(
-                "SELECT id FROM ent_cg_amortissement WHERE etablissement_id = $1 AND immobilisation_id = $2 AND exercice_id = $3",
+                "SELECT id FROM ent_cg_amortissement WHERE etablissement_id = $1 AND immobilisation_id = $2 AND exercice_id = $3 AND annule_le IS NULL",
             )
             .bind(etab)
             .bind(id)
@@ -517,7 +868,10 @@ impl PgEnt {
                 date_fait: au,
                 date_piece: Some(au),
                 piece_ref: Some(format!("Plan d'amortissement {numero}")),
-                libelle: libelle_borne(&format!("Dotation {} {numero} {libelle}", au.format("%d/%m/%Y"))),
+                libelle: libelle_borne(&format!(
+                    "Dotation {} {numero} {libelle}",
+                    au.format("%d/%m/%Y")
+                )),
                 journal_code: None,
                 parallele: false,
                 imputations: vec![ImputationFait {
@@ -527,8 +881,18 @@ impl PgEnt {
                     tiers_id: None,
                 }],
             };
-            let e = self.cg_comptabiliser_conn(&mut tx, etab, actor, &fait, false, maintenant).await?;
-            repartir_ligne(&mut tx, etab, &e, "681100", section.unwrap_or(section_defaut), maintenant).await?;
+            let e = self
+                .cg_comptabiliser_conn(&mut tx, etab, actor, &fait, false, maintenant)
+                .await?;
+            repartir_ligne(
+                &mut tx,
+                etab,
+                &e,
+                "681100",
+                section.unwrap_or(section_defaut),
+                maintenant,
+            )
+            .await?;
             sqlx::query(
                 "INSERT INTO ent_cg_amortissement (id, etablissement_id, immobilisation_id, exercice_id, dotation_centimes, ecriture_id, \
                         cree_par_user_id, cree_le) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
@@ -567,7 +931,7 @@ impl PgEnt {
         .map_err(db)?;
         for (sid, numero, objet, montant) in subventions {
             let deja: Option<Uuid> = sqlx::query_scalar(
-                "SELECT id FROM ent_cg_subvention_reprise WHERE etablissement_id = $1 AND subvention_id = $2 AND exercice_id = $3",
+                "SELECT id FROM ent_cg_subvention_reprise WHERE etablissement_id = $1 AND subvention_id = $2 AND exercice_id = $3 AND annule_le IS NULL",
             )
             .bind(etab)
             .bind(sid)
@@ -600,10 +964,11 @@ impl PgEnt {
                 rapport.sans_dotation += 1;
                 continue;
             }
-            let cumul_du = (i128::from(montant) * i128::from(amorti) * 2 + i128::from(cout_total)) / (i128::from(cout_total) * 2);
+            let cumul_du = (i128::from(montant) * i128::from(amorti) * 2 + i128::from(cout_total))
+                / (i128::from(cout_total) * 2);
             let deja_vire: i64 = sqlx::query_scalar(
                 "SELECT COALESCE(sum(montant_centimes), 0)::BIGINT FROM ent_cg_subvention_reprise \
-                  WHERE etablissement_id = $1 AND subvention_id = $2",
+                  WHERE etablissement_id = $1 AND subvention_id = $2 AND annule_le IS NULL",
             )
             .bind(etab)
             .bind(sid)
@@ -623,7 +988,10 @@ impl PgEnt {
                 date_fait: au,
                 date_piece: Some(au),
                 piece_ref: Some(format!("Quote-part de la subvention {numero}")),
-                libelle: libelle_borne(&format!("Quote-part {} {numero} {objet}", au.format("%d/%m/%Y"))),
+                libelle: libelle_borne(&format!(
+                    "Quote-part {} {numero} {objet}",
+                    au.format("%d/%m/%Y")
+                )),
                 journal_code: None,
                 parallele: false,
                 imputations: vec![ImputationFait {
@@ -633,7 +1001,9 @@ impl PgEnt {
                     tiers_id: None,
                 }],
             };
-            let e = self.cg_comptabiliser_conn(&mut tx, etab, actor, &fait, false, maintenant).await?;
+            let e = self
+                .cg_comptabiliser_conn(&mut tx, etab, actor, &fait, false, maintenant)
+                .await?;
             repartir_ligne(&mut tx, etab, &e, "777000", section_defaut, maintenant).await?;
             sqlx::query(
                 "INSERT INTO ent_cg_subvention_reprise (id, etablissement_id, subvention_id, exercice_id, montant_centimes, ecriture_id, \
@@ -657,8 +1027,16 @@ impl PgEnt {
                 ecriture_id: e.id,
             });
         }
-        geste(&mut tx, etab, actor, "dotations_proposees", Some(exercice), Some(&rapport.proposees.len().to_string()), maintenant)
-            .await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "dotations_proposees",
+            Some(exercice),
+            Some(&rapport.proposees.len().to_string()),
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(rapport)
     }
@@ -674,7 +1052,8 @@ impl PgEnt {
         b: &CreerSubventionBody,
         maintenant: DateTime<Utc>,
     ) -> Result<SubventionDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ImmobilisationsGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::ImmobilisationsGerer)
+            .await?;
         let objet = b.objet.trim();
         if objet.is_empty() || objet.chars().count() > 200 {
             return Err(refus("objet : 1 à 200 caractères"));
@@ -683,7 +1062,9 @@ impl PgEnt {
             return Err(refus("nature : fonctionnement ou investissement"));
         }
         if b.montant_centimes <= 0 || b.montant_centimes > 100_000_000_000 {
-            return Err(refus("montant : strictement positif, un milliard d'euros au plus"));
+            return Err(refus(
+                "montant : strictement positif, un milliard d'euros au plus",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
@@ -698,7 +1079,9 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if type_.as_deref() != Some("financeur") {
-                return Err(refus("financeur : un tiers de type « financeur » de l'entité"));
+                return Err(refus(
+                    "financeur : un tiers de type « financeur » de l'entité",
+                ));
             }
         }
         let n = compteur_suivant(&mut tx, etab, entite, "subvention").await?;
@@ -724,15 +1107,30 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(&mut tx, etab, actor, "subvention_creee", Some(id), Some(&numero.to_lowercase()), maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "subvention_creee",
+            Some(id),
+            Some(&numero.to_lowercase()),
+            maintenant,
+        )
+        .await?;
         let dto = subvention_dto(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
 
     /// Les subventions (`immobilisations.lire`), par numéro.
-    pub async fn cg_subventions_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<SubventionDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ImmobilisationsLire).await?;
+    pub async fn cg_subventions_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<SubventionDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ImmobilisationsLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows: Vec<BruteSubvention> = sqlx::query_as(&format!(
             "SELECT {COLONNES_SUBVENTION} FROM ent_cg_subvention s WHERE s.etablissement_id = $1 ORDER BY s.numero LIMIT 2000"
@@ -756,8 +1154,10 @@ impl PgEnt {
         b: &RecevoirSubventionBody,
         maintenant: DateTime<Utc>,
     ) -> Result<SubventionDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ImmobilisationsGerer).await?;
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteSaisir).await?;
+        self.fin_exiger(etab, actor, role, Action::ImmobilisationsGerer)
+            .await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteSaisir)
+            .await?;
         let piece = b.piece_ref.trim();
         if piece.is_empty() || piece.chars().count() > 120 {
             return Err(refus("référence de la pièce : 1 à 120 caractères"));
@@ -797,7 +1197,8 @@ impl PgEnt {
                     tiers_id: None,
                 }],
             };
-            self.cg_comptabiliser_conn(&mut tx, etab, actor, &fait, false, maintenant).await?;
+            self.cg_comptabiliser_conn(&mut tx, etab, actor, &fait, false, maintenant)
+                .await?;
         }
         sqlx::query("UPDATE ent_cg_subvention SET recue_centimes = recue_centimes + $3 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -806,7 +1207,16 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        geste(&mut tx, etab, actor, "subvention_recue", Some(id), Some(&numero.to_lowercase()), maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "subvention_recue",
+            Some(id),
+            Some(&numero.to_lowercase()),
+            maintenant,
+        )
+        .await?;
         let dto = subvention_dto(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
@@ -823,7 +1233,8 @@ impl PgEnt {
         b: &FondsDedieBody,
         maintenant: DateTime<Utc>,
     ) -> Result<FondsDedieDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ImmobilisationsGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::ImmobilisationsGerer)
+            .await?;
         if b.report_centimes < 0 {
             return Err(refus("report : zéro ou plus"));
         }
@@ -840,8 +1251,14 @@ impl PgEnt {
         .map_err(db)?;
         match s {
             None => return Err(refus("subvention inconnue")),
-            Some((n, _)) if n != "fonctionnement" => return Err(refus("fonds dédiés : subvention de fonctionnement seulement")),
-            Some((_, m)) if b.report_centimes > m => return Err(refus("le report dépasse le montant de la subvention")),
+            Some((n, _)) if n != "fonctionnement" => {
+                return Err(refus(
+                    "fonds dédiés : subvention de fonctionnement seulement",
+                ))
+            }
+            Some((_, m)) if b.report_centimes > m => {
+                return Err(refus("le report dépasse le montant de la subvention"))
+            }
             _ => {}
         }
         let ex: Option<String> = sqlx::query_scalar(
@@ -872,10 +1289,21 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(&mut tx, etab, actor, "fonds_dedie_pose", Some(b.subvention_id), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "fonds_dedie_pose",
+            Some(b.subvention_id),
+            None,
+            maintenant,
+        )
+        .await?;
         let l = fonds_de(&mut tx, etab, b.exercice_id, Some(b.subvention_id)).await?;
         tx.commit().await.map_err(db)?;
-        l.into_iter().next().ok_or_else(|| conflit("fonds dédié introuvable"))
+        l.into_iter()
+            .next()
+            .ok_or_else(|| conflit("fonds dédié introuvable"))
     }
 
     /// Les fonds dédiés d'un exercice (`immobilisations.lire`) : report de l'exercice et emploi (report de l'exercice précédent).
@@ -886,7 +1314,8 @@ impl PgEnt {
         role: &str,
         exercice: Uuid,
     ) -> Result<Vec<FondsDedieDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ImmobilisationsLire).await?;
+        self.fin_exiger(etab, actor, role, Action::ImmobilisationsLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l = fonds_de(&mut tx, etab, exercice, None).await?;
         tx.commit().await.map_err(db)?;
@@ -898,7 +1327,7 @@ type BruteSubvention = (Uuid, String, String, String, bool, i64, NaiveDate, i64,
 
 const COLONNES_SUBVENTION: &str = "s.id, s.numero, s.objet, s.nature, s.publique, s.montant_centimes, s.notifiee_le, s.recue_centimes, \
      COALESCE((SELECT sum(r.montant_centimes) FROM ent_cg_subvention_reprise r \
-                WHERE r.etablissement_id = s.etablissement_id AND r.subvention_id = s.id), 0)::BIGINT";
+                WHERE r.etablissement_id = s.etablissement_id AND r.subvention_id = s.id AND r.annule_le IS NULL), 0)::BIGINT";
 
 fn vers_subvention(r: BruteSubvention) -> SubventionDto {
     SubventionDto {
@@ -914,7 +1343,11 @@ fn vers_subvention(r: BruteSubvention) -> SubventionDto {
     }
 }
 
-async fn subvention_dto(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<SubventionDto, EntDbError> {
+async fn subvention_dto(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<SubventionDto, EntDbError> {
     let r: Option<BruteSubvention> = sqlx::query_as(&format!(
         "SELECT {COLONNES_SUBVENTION} FROM ent_cg_subvention s WHERE s.etablissement_id = $1 AND s.id = $2"
     ))
@@ -923,7 +1356,8 @@ async fn subvention_dto(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result
     .fetch_optional(conn)
     .await
     .map_err(db)?;
-    r.map(vers_subvention).ok_or_else(|| refus("subvention inconnue"))
+    r.map(vers_subvention)
+        .ok_or_else(|| refus("subvention inconnue"))
 }
 
 /// Fonds dédiés d'un exercice : une ligne par subvention qui en a un cet exercice-là ou l'exercice précédent.
@@ -981,10 +1415,19 @@ mod tests_calcul {
         // Le 31 compte pour 30.
         assert_eq!(jours_360(d(2026, 1, 31), d(2026, 3, 31)), 60);
         // 12 000 € sur 3 ans, mise en service le 1er septembre : un tiers par an.
-        assert_eq!(cumul_amorti(1_200_000, 36, d(2026, 9, 1), d(2027, 9, 1)), 400_000);
-        assert_eq!(cumul_amorti(1_200_000, 36, d(2026, 9, 1), d(2029, 9, 1)), 1_200_000);
+        assert_eq!(
+            cumul_amorti(1_200_000, 36, d(2026, 9, 1), d(2027, 9, 1)),
+            400_000
+        );
+        assert_eq!(
+            cumul_amorti(1_200_000, 36, d(2026, 9, 1), d(2029, 9, 1)),
+            1_200_000
+        );
         // Jamais au-delà du coût, jamais avant la mise en service.
-        assert_eq!(cumul_amorti(1_200_000, 36, d(2026, 9, 1), d(2040, 1, 1)), 1_200_000);
+        assert_eq!(
+            cumul_amorti(1_200_000, 36, d(2026, 9, 1), d(2040, 1, 1)),
+            1_200_000
+        );
         assert_eq!(cumul_amorti(1_200_000, 36, d(2026, 9, 1), d(2026, 1, 1)), 0);
     }
 
@@ -995,15 +1438,26 @@ mod tests_calcul {
         let mut total = 0;
         let mut annee = 2025;
         while annee < 2036 {
-            total += dotation_exercice(cout, Some(duree), mise, None, d(annee, 9, 1), d(annee + 1, 8, 31));
+            total += dotation_exercice(
+                cout,
+                Some(duree),
+                mise,
+                None,
+                d(annee, 9, 1),
+                d(annee + 1, 8, 31),
+            );
             annee += 1;
         }
         assert_eq!(total, cout);
         // Première année : prorata en jours (17/03 → 31/08 = 164 jours sur 2 520).
-        let premiere = dotation_exercice(cout, Some(duree), mise, None, d(2025, 9, 1), d(2026, 8, 31));
+        let premiere =
+            dotation_exercice(cout, Some(duree), mise, None, d(2025, 9, 1), d(2026, 8, 31));
         assert_eq!(premiere, (i128::from(cout) * 164 * 2 + 2520) as i64 / 5040);
         // Bien non amorti : aucune dotation.
-        assert_eq!(dotation_exercice(cout, None, mise, None, d(2025, 9, 1), d(2026, 8, 31)), 0);
+        assert_eq!(
+            dotation_exercice(cout, None, mise, None, d(2025, 9, 1), d(2026, 8, 31)),
+            0
+        );
     }
 
     #[test]
@@ -1011,9 +1465,26 @@ mod tests_calcul {
         let (cout, duree, mise) = (1_200_000_i64, 36, d(2026, 9, 1));
         let sortie = Some(d(2027, 3, 1));
         // Six mois de la deuxième année seulement.
-        let n = dotation_exercice(cout, Some(duree), mise, sortie, d(2026, 9, 1), d(2027, 8, 31));
+        let n = dotation_exercice(
+            cout,
+            Some(duree),
+            mise,
+            sortie,
+            d(2026, 9, 1),
+            d(2027, 8, 31),
+        );
         assert_eq!(n, 200_000);
-        assert_eq!(dotation_exercice(cout, Some(duree), mise, sortie, d(2027, 9, 1), d(2028, 8, 31)), 0);
+        assert_eq!(
+            dotation_exercice(
+                cout,
+                Some(duree),
+                mise,
+                sortie,
+                d(2027, 9, 1),
+                d(2028, 8, 31)
+            ),
+            0
+        );
     }
 
     #[test]
@@ -1021,8 +1492,12 @@ mod tests_calcul {
         for c in CATEGORIES_IMMOBILISATION {
             let (i, a) = comptes_categorie(c).expect(c);
             assert!(i.starts_with('2') && !i.starts_with("28") && a.starts_with("28"));
-            assert!(crate::comptabilite_plan::PLAN_ANC.iter().any(|(n, _)| *n == i));
-            assert!(crate::comptabilite_plan::PLAN_ANC.iter().any(|(n, _)| *n == a));
+            assert!(crate::comptabilite_plan::PLAN_ANC
+                .iter()
+                .any(|(n, _)| *n == i));
+            assert!(crate::comptabilite_plan::PLAN_ANC
+                .iter()
+                .any(|(n, _)| *n == a));
         }
         assert!(comptes_categorie("terrain").is_none());
     }

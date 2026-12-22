@@ -30,3 +30,12 @@ Consommateur `d42.voyages_repercussions` (rejouable) sur trois événements du c
 ## 4. Reste à faire (V7b et suivants)
 
 Lignes du §6.4 non couvertes : `eleve.majeur`, `lien.autorite_modifiee` et `desaccord_declare`, `interdiction.creee`, `ost.connue`, `payeurs.modifies`, `aide.accordee`, `sante.pai_*`, `restauration.regime_modifie`, `edt.version_publiee`, `agent.engagement_clos`, `assurance.attestation_deposee`, `facturation.payee`, `annee.cloturee`, ainsi que « proposition d'ajout » quand l'élève rejoint la classe visée et l'avenant proposé de la cuisine et du car. Un départ **daté du futur** (`status = actif`) n'est traité qu'à l'émission d'un événement ultérieur : à brancher sur la tâche nocturne de clôture. Écran Leptos des tâches : à faire.
+
+## 5. Lot V7b (sans migration, même consommateur)
+
+| Événement | Effet | Mode |
+|---|---|---|
+| `personnel.engagement_suspendu` | si l'agent encadre une sortie à venir qui chevauche la suspension : avis interne au porteur (« encadrant indisponible »), journal de la sortie `repercussion_encadrant_indisponible` avec la source ; le motif de la suspension n'est jamais lu | tâche |
+| `referentiel.annee_cloturee` | sorties de l'année ni closes, ni refusées, ni annulées, ni en brouillon : avis à la direction (`voyages.valider`), journal `repercussion_annee_cloturee` par sortie | tâche |
+
+Idempotence : le journal de la sortie porte `type:identifiant` de l'événement ; un rejeu n'ajoute rien. Reste du §6.4 : voir §4.

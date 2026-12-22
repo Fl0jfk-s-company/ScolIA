@@ -74,10 +74,16 @@ CREATE TABLE IF NOT EXISTS public.ent_cg_amortissement (
     immobilisation_id UUID NOT NULL,
     exercice_id UUID NOT NULL,
     dotation_centimes BIGINT NOT NULL CHECK (dotation_centimes > 0),
-    ecriture_id UUID NOT NULL,
+    -- Vide seulement pour une dotation annulée dont l'écriture en brouillard a été supprimée.
+    ecriture_id UUID,
     cree_par_user_id UUID NOT NULL REFERENCES public.ent_user (id),
     cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT ent_cg_amortissement_uq UNIQUE (etablissement_id, immobilisation_id, exercice_id),
+    annule_le TIMESTAMPTZ,
+    annule_par_user_id UUID REFERENCES public.ent_user (id),
+    annulation_motif TEXT,
+    CONSTRAINT ent_cg_amortissement_annulation_chk CHECK (
+        (annule_le IS NULL) = (annule_par_user_id IS NULL) AND (annule_le IS NULL) = (annulation_motif IS NULL)
+        AND (annule_le IS NOT NULL OR ecriture_id IS NOT NULL)),
     CONSTRAINT ent_cg_amortissement_immo_fk FOREIGN KEY (etablissement_id, immobilisation_id)
         REFERENCES public.ent_cg_immobilisation (etablissement_id, id) ON DELETE RESTRICT,
     CONSTRAINT ent_cg_amortissement_exercice_fk FOREIGN KEY (etablissement_id, exercice_id)
@@ -92,10 +98,15 @@ CREATE TABLE IF NOT EXISTS public.ent_cg_subvention_reprise (
     subvention_id UUID NOT NULL,
     exercice_id UUID NOT NULL,
     montant_centimes BIGINT NOT NULL CHECK (montant_centimes > 0),
-    ecriture_id UUID NOT NULL,
+    ecriture_id UUID,
     cree_par_user_id UUID NOT NULL REFERENCES public.ent_user (id),
     cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT ent_cg_subvention_reprise_uq UNIQUE (etablissement_id, subvention_id, exercice_id),
+    annule_le TIMESTAMPTZ,
+    annule_par_user_id UUID REFERENCES public.ent_user (id),
+    annulation_motif TEXT,
+    CONSTRAINT ent_cg_subvention_reprise_annulation_chk CHECK (
+        (annule_le IS NULL) = (annule_par_user_id IS NULL) AND (annule_le IS NULL) = (annulation_motif IS NULL)
+        AND (annule_le IS NOT NULL OR ecriture_id IS NOT NULL)),
     CONSTRAINT ent_cg_subvention_reprise_sub_fk FOREIGN KEY (etablissement_id, subvention_id)
         REFERENCES public.ent_cg_subvention (etablissement_id, id) ON DELETE RESTRICT,
     CONSTRAINT ent_cg_subvention_reprise_exercice_fk FOREIGN KEY (etablissement_id, exercice_id)
@@ -103,6 +114,12 @@ CREATE TABLE IF NOT EXISTS public.ent_cg_subvention_reprise (
     CONSTRAINT ent_cg_subvention_reprise_ecriture_fk FOREIGN KEY (etablissement_id, ecriture_id)
         REFERENCES public.ent_cg_ecriture (etablissement_id, id) ON DELETE RESTRICT
 );
+
+-- Une seule dotation (ou quote-part) en vigueur par exercice ; les annulées restent en trace.
+CREATE UNIQUE INDEX IF NOT EXISTS ent_cg_amortissement_uq
+    ON public.ent_cg_amortissement (etablissement_id, immobilisation_id, exercice_id) WHERE annule_le IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS ent_cg_subvention_reprise_uq
+    ON public.ent_cg_subvention_reprise (etablissement_id, subvention_id, exercice_id) WHERE annule_le IS NULL;
 
 CREATE TABLE IF NOT EXISTS public.ent_cg_fonds_dedie (
     id UUID PRIMARY KEY,
@@ -158,7 +175,7 @@ BEGIN
         RAISE EXCEPTION 'immobilisation : numéro et entité ne changent pas';
     END IF;
     SELECT count(*) INTO v_nb FROM public.ent_cg_amortissement a
-     WHERE a.etablissement_id = OLD.etablissement_id AND a.immobilisation_id = OLD.id;
+     WHERE a.etablissement_id = OLD.etablissement_id AND a.immobilisation_id = OLD.id AND a.annule_le IS NULL;
     IF v_nb > 0 AND (NEW.cout_centimes <> OLD.cout_centimes OR NEW.mise_en_service <> OLD.mise_en_service OR NEW.mode <> OLD.mode
         OR NEW.duree_mois IS DISTINCT FROM OLD.duree_mois OR NEW.compte_immobilisation_id <> OLD.compte_immobilisation_id
         OR NEW.compte_amortissement_id <> OLD.compte_amortissement_id OR NEW.subvention_id IS DISTINCT FROM OLD.subvention_id) THEN
@@ -175,18 +192,27 @@ DROP TRIGGER IF EXISTS ent_cg_immobilisation_garde ON public.ent_cg_immobilisati
 CREATE TRIGGER ent_cg_immobilisation_garde BEFORE INSERT OR UPDATE OR DELETE ON public.ent_cg_immobilisation
     FOR EACH ROW EXECUTE FUNCTION public.ent_trg_cg_immobilisation_garde();
 
--- Dotations et quotes-parts : ajout seul (le brouillard se recalcule par le moteur, pas ici).
-CREATE OR REPLACE FUNCTION public.ent_trg_cg_ajout_seul() RETURNS trigger AS $$
+-- Dotations et quotes-parts : ajout seul, sauf leur annulation, une fois, avec motif et auteur ; le reste de la ligne ne change pas
+-- (l'écriture liée ne peut qu'être détachée, quand le brouillard est supprimé).
+CREATE OR REPLACE FUNCTION public.ent_trg_cg_annulable() RETURNS trigger AS $$
 BEGIN
+    IF TG_OP = 'UPDATE' THEN
+        IF OLD.annule_le IS NULL AND NEW.annule_le IS NOT NULL
+           AND (NEW.ecriture_id IS NULL OR NEW.ecriture_id = OLD.ecriture_id)
+           AND (to_jsonb(NEW) - ARRAY['annule_le', 'annule_par_user_id', 'annulation_motif', 'ecriture_id'])
+             = (to_jsonb(OLD) - ARRAY['annule_le', 'annule_par_user_id', 'annulation_motif', 'ecriture_id']) THEN
+            RETURN NEW;
+        END IF;
+    END IF;
     RAISE EXCEPTION '% : ajout seul', TG_TABLE_NAME;
 END
 $$ LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp;
 DROP TRIGGER IF EXISTS ent_cg_amortissement_ajout_seul ON public.ent_cg_amortissement;
 CREATE TRIGGER ent_cg_amortissement_ajout_seul BEFORE UPDATE OR DELETE ON public.ent_cg_amortissement
-    FOR EACH ROW EXECUTE FUNCTION public.ent_trg_cg_ajout_seul();
+    FOR EACH ROW EXECUTE FUNCTION public.ent_trg_cg_annulable();
 DROP TRIGGER IF EXISTS ent_cg_subvention_reprise_ajout_seul ON public.ent_cg_subvention_reprise;
 CREATE TRIGGER ent_cg_subvention_reprise_ajout_seul BEFORE UPDATE OR DELETE ON public.ent_cg_subvention_reprise
-    FOR EACH ROW EXECUTE FUNCTION public.ent_trg_cg_ajout_seul();
+    FOR EACH ROW EXECUTE FUNCTION public.ent_trg_cg_annulable();
 
 -- Subvention : le montant ne descend pas sous le reçu ; pas de suppression ; fonds dédiés seulement pour le fonctionnement.
 CREATE OR REPLACE FUNCTION public.ent_trg_cg_subvention_garde() RETURNS trigger AS $$
@@ -239,9 +265,9 @@ BEGIN
     SELECT pg_get_constraintdef(c.oid) INTO v_def FROM pg_constraint c
      WHERE c.conrelid = 'public.ent_cg_geste'::regclass AND c.conname = 'ent_cg_geste_action_check';
     SELECT COALESCE(array_agg(DISTINCT m[1]), ARRAY[]::TEXT[]) INTO v_actions
-      FROM regexp_matches(COALESCE(v_def, ''), '''([a-z_0-9]+)''', 'g') AS m;
+      FROM regexp_matches(COALESCE(v_def, ''), '([a-z][a-z0-9]*_[a-z_0-9]+)', 'g') AS m;
     v_actions := v_actions || ARRAY['immobilisation_creee', 'immobilisation_sortie', 'dotations_proposees', 'subvention_creee',
-                                    'subvention_recue', 'fonds_dedie_pose'];
+                                    'subvention_recue', 'fonds_dedie_pose', 'immobilisation_corrigee', 'dotation_annulee'];
     ALTER TABLE public.ent_cg_geste DROP CONSTRAINT IF EXISTS ent_cg_geste_action_check;
     EXECUTE format('ALTER TABLE public.ent_cg_geste ADD CONSTRAINT ent_cg_geste_action_check CHECK (action = ANY (%L::text[]))',
                    (SELECT array_agg(DISTINCT a) FROM unnest(v_actions) AS a));

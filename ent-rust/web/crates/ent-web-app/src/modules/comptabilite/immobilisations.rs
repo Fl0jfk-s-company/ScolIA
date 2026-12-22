@@ -4,9 +4,9 @@
 
 use chrono::NaiveDate;
 use ent_types::comptabilite::{
-    CreerImmobilisationBody, CreerSubventionBody, FondsDedieBody, ImmobilisationDto,
-    PlanAmortissementDto, RapportDotationsDto, RecevoirSubventionBody, SortirImmobilisationBody,
-    SubventionDto,
+    CorrigerImmobilisationBody, CreerImmobilisationBody, CreerSubventionBody, FondsDedieBody,
+    ImmobilisationDto, PlanAmortissementDto, RapportDotationsDto, RecevoirSubventionBody,
+    SortirImmobilisationBody, SubventionDto,
 };
 use ent_web_ui::{Bouton, ChampTexte, Selection, Squelette, Variante};
 use leptos::prelude::*;
@@ -147,6 +147,21 @@ pub fn composer_bien(
         facture_ref: (!f.is_empty()).then(|| f.to_string()),
         bien_id: None,
         subvention_id: None,
+    })
+}
+
+/// Correction d'un bien : mêmes contrôles de coût et de durée qu'à la création.
+pub fn composer_correction(
+    mise_en_service: &str,
+    cout: &str,
+    duree_mois: &str,
+) -> Result<CorrigerImmobilisationBody, String> {
+    // Libellé et catégorie ne se corrigent pas ici : des valeurs de forme suffisent au contrôle commun.
+    let b = composer_bien("bien", "materiel", mise_en_service, cout, duree_mois, "")?;
+    Ok(CorrigerImmobilisationBody {
+        cout_centimes: b.cout_centimes,
+        mise_en_service: b.mise_en_service,
+        duree_mois: b.duree_mois,
     })
 }
 
@@ -344,6 +359,10 @@ pub fn Immobilisations(
     let jour_sortie = RwSignal::new(String::new());
     let motif = RwSignal::new(String::new());
     let prix = RwSignal::new(String::new());
+    let motif_annulation = RwSignal::new(String::new());
+    let corr_mise = RwSignal::new(String::new());
+    let corr_cout = RwSignal::new(String::new());
+    let corr_duree = RwSignal::new(String::new());
     let objet = RwSignal::new(String::new());
     let nature = RwSignal::new(String::new());
     let montant = RwSignal::new(String::new());
@@ -411,6 +430,46 @@ pub fn Immobilisations(
                     }
                 }}
                 {move || moteur.get().a("immobilisations.gerer").then(|| view! {
+                    <details>
+                        <summary>"Annuler une dotation ou corriger un bien"</summary>
+                        <p class="texte-attenue">"Choisissez le bien dans la liste du plan et l'exercice. Une écriture en brouillard est supprimée, une écriture validée est contrepassée. Le bien se corrige ensuite, puis les dotations se proposent de nouveau."</p>
+                        <ChampTexte id="cg-immo-annul-motif" libelle="Motif de l'annulation" valeur=motif_annulation/>
+                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                            let (Ok(id), Ok(ex)) = (Uuid::parse_str(&choisi.get_untracked()), Uuid::parse_str(&exercice.get_untracked())) else {
+                                erreur.set(Some("Choisissez un bien et un exercice.".into()));
+                                return;
+                            };
+                            let m = motif_annulation.get_untracked().trim().to_string();
+                            if m.chars().count() < 3 {
+                                erreur.set(Some("Indiquez le motif de l'annulation.".into()));
+                                return;
+                            }
+                            erreur.set(None);
+                            ecriture.lancer(async move {
+                                session::client().cg_annuler_dotation(id, ex, &m).await?;
+                                Ok("Dotation annulée.".to_string())
+                            })
+                        })>"Annuler la dotation de l'exercice"</Bouton>
+                        <ChampTexte id="cg-immo-corr-mise" libelle="Mise en service corrigée" valeur=corr_mise genre="date"/>
+                        <ChampTexte id="cg-immo-corr-cout" libelle="Coût corrigé en euros" valeur=corr_cout/>
+                        <ChampTexte id="cg-immo-corr-duree" libelle="Durée corrigée en mois (vide : bien non amorti)" valeur=corr_duree/>
+                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                            let Ok(id) = Uuid::parse_str(&choisi.get_untracked()) else {
+                                erreur.set(Some("Choisissez un bien.".into()));
+                                return;
+                            };
+                            match composer_correction(&corr_mise.get_untracked(), &corr_cout.get_untracked(), &corr_duree.get_untracked()) {
+                                Err(m) => erreur.set(Some(m)),
+                                Ok(b) => {
+                                    erreur.set(None);
+                                    ecriture.lancer(async move {
+                                        session::client().cg_corriger_immobilisation(id, &b).await?;
+                                        Ok("Bien corrigé.".to_string())
+                                    })
+                                }
+                            }
+                        })>"Corriger le bien"</Bouton>
+                    </details>
                     <h3>"Dotations de l'exercice"</h3>
                     <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                         match Uuid::parse_str(&exercice.get_untracked()) {

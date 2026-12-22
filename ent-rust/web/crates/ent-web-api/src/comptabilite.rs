@@ -343,6 +343,35 @@ impl ApiClient {
         .await
     }
 
+    /// `PUT /comptabilite/immobilisations/{id}` : corrige un bien sans dotation en vigueur.
+    pub async fn cg_corriger_immobilisation(
+        &self,
+        id: Uuid,
+        b: &CorrigerImmobilisationBody,
+    ) -> Result<ImmobilisationDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/comptabilite/immobilisations/{id}"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/immobilisations/{id}/dotations/{exercice_id}/annuler`.
+    pub async fn cg_annuler_dotation(
+        &self,
+        id: Uuid,
+        exercice: Uuid,
+        motif: &str,
+    ) -> Result<ImmobilisationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/immobilisations/{id}/dotations/{exercice}/annuler"),
+            Some(json!({ "motif": motif })),
+        )
+        .await
+    }
+
     /// `POST /comptabilite/immobilisations/dotations` : dotations et quotes-parts d'un exercice, en brouillard.
     pub async fn cg_proposer_dotations(
         &self,

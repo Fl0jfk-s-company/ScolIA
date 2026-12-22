@@ -947,8 +947,12 @@ impl PgEnt {
             .await?;
 
         let debut_as = debut_annee_scolaire(jour);
+        // T1 doit toujours contenir `jour` : les notes de démo sont datées d'aujourd'hui.
+        // Sans cela (fin fixe au 20 décembre), les moyennes de période deviennent vides
+        // dès le 21 décembre (bombe à retardement du contrat mobile).
         let fin_t1 = NaiveDate::from_ymd_opt(debut_as.year(), 12, 20)
-            .unwrap_or_else(|| debut_as + Duration::days(110));
+            .unwrap_or_else(|| debut_as + Duration::days(110))
+            .max(jour + Duration::days(14));
         let periode = self
             .ensure_note_periode_t1(etab, debut_as, fin_t1, &actor_admin)
             .await?;
