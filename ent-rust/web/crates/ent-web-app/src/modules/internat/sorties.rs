@@ -236,12 +236,8 @@ fn ListeSorties(sorties: Vec<SortieDto>, ecriture: Ecriture) -> impl IntoView {
 
 #[component]
 fn RemiseDuJour() -> impl IntoView {
-    let jour_texte = RwSignal::new(String::new());
-    Effect::new(move |_| {
-        if jour_texte.get_untracked().is_empty() {
-            jour_texte.set(aujourdhui().to_string());
-        }
-    });
+    // Posé dès la création : un `Effect` arriverait après le premier chargement et l'écran resterait sur une date vide.
+    let jour_texte = RwSignal::new(aujourdhui().to_string());
     let jour =
         Memo::new(move |_| NaiveDate::parse_from_str(jour_texte.get().trim(), "%Y-%m-%d").ok());
     let liste = LocalResource::new(move || {

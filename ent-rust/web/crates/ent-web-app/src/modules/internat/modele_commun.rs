@@ -118,4 +118,16 @@ mod tests {
             assert!(!source.contains(".set(String::new())"), "{nom}");
         }
     }
+
+    /// La date d'un écran est posée à la création du signal : posée par un `Effect`, elle arrive après le premier chargement et
+    /// l'écran reste sur « Date invalide ».
+    #[test]
+    fn la_date_initiale_n_est_jamais_posee_par_un_effet() {
+        for (nom, source, debut) in [
+            ("sorties.rs", include_str!("sorties.rs"), "let jour_texte = RwSignal::new(aujourdhui()"),
+            ("vie.rs", include_str!("vie.rs"), "let nuit_texte = RwSignal::new(nuit_en_cours("),
+        ] {
+            assert!(source.contains(debut), "{nom}");
+        }
+    }
 }

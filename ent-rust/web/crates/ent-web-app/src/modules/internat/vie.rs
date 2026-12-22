@@ -47,12 +47,8 @@ fn erreur_de(
 
 #[component]
 pub fn PageInternatVie() -> impl IntoView {
-    let nuit_texte = RwSignal::new(String::new());
-    Effect::new(move |_| {
-        if nuit_texte.get_untracked().is_empty() {
-            nuit_texte.set(nuit_en_cours(Local::now().naive_local()).to_string());
-        }
-    });
+    // Posé dès la création : un `Effect` arriverait après le premier chargement et l'écran resterait sur une date vide.
+    let nuit_texte = RwSignal::new(nuit_en_cours(Local::now().naive_local()).to_string());
     let nuit =
         Memo::new(move |_| NaiveDate::parse_from_str(nuit_texte.get().trim(), "%Y-%m-%d").ok());
     let liaison = LocalResource::new(move || {
