@@ -2898,13 +2898,17 @@ impl PgEnt {
 
     // ── Famille et élève (DIS-174, DIS-277) ─────────────────────────────────────────────────────────────────
 
-    /// Élèves dont une procédure m'est adressée comme représentant légal (non retiré).
+    /// Élèves dont une procédure m'est adressée comme représentant légal (non retiré) : mêmes filtres que la liste des
+    /// procédures ci-dessous (une pièce émise, sanction non effacée).
     pub(crate) async fn eleves_en_procedure(&self, etab: Uuid, user: Uuid) -> Result<Vec<Uuid>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_scalar(
             "SELECT DISTINCT p.eleve_id FROM ent_dis_procedure p
                JOIN ent_dis_procedure_destinataire d ON d.etablissement_id = p.etablissement_id AND d.procedure_id = p.id
-              WHERE p.etablissement_id = $1 AND d.user_id = $2 AND d.qualite = $3 AND d.retire_le IS NULL",
+               JOIN ent_dis_piece_emise x ON x.etablissement_id = d.etablissement_id AND x.destinataire_id = d.id
+              WHERE p.etablissement_id = $1 AND d.user_id = $2 AND d.qualite = $3 AND d.retire_le IS NULL
+                AND NOT EXISTS (SELECT 1 FROM ent_dis_sanction s WHERE s.etablissement_id = p.etablissement_id
+                                 AND s.procedure_id = p.id AND s.etat = 'effacee')",
         )
         .bind(etab)
         .bind(user)

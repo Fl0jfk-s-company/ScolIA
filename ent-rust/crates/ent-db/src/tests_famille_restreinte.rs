@@ -354,6 +354,17 @@ async fn lien_cree_apres_une_interdiction_par_nom_est_a_verifier() {
     let ouvert = || ent.lien_parent_eleve(etab, mere, e.id);
     assert!(ouvert().await.unwrap().is_none(), "fermé en attendant la décision");
     assert_eq!(sante_suivi_avis(&ent, etab, mere, e.id).await, [false; 3], "santé, suivi psychologique, avis de santé");
+    let debut = |jours: i32| {
+        sqlx::query("UPDATE ent_eleve_interdiction SET du = ent_aujourdhui_etab($1) + $3 WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(interdiction)
+            .bind(jours)
+            .execute(ent.pool_verif())
+    };
+    debut(5).await.unwrap();
+    let file = ent.liens_a_verifier_for_actor(etab, dir, "direction").await.unwrap();
+    assert!(file.iter().any(|l| l.lien_id == lien), "visible dès la pose, avant le premier jour");
+    debut(0).await.unwrap();
     let file = ent.liens_a_verifier_for_actor(etab, dir, "direction").await.unwrap();
     assert!(
         file.iter().any(|l| l.lien_id == lien && l.interdiction_id == interdiction),
@@ -509,6 +520,14 @@ async fn messagerie_du_parent_interdit() {
         assert_eq!(enfants.iter().any(|x| x.eleve.id == e.id), ouvert);
         assert_eq!(exclusion_avis(&ent, etab, u, e.id, DroitRequis::Messagerie).await.is_none(), ouvert);
         assert_eq!(exclusion_avis(&ent, etab, u, e.id, DroitRequis::Lien).await, Some("interdiction"));
+        // L'ordonnance de protection sans interdiction de communication laisse le fil ouvert : l'avis suit.
+        sqlx::query("UPDATE ent_eleve_interdiction SET fondement = 'ordonnance_protection' WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(id)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+        assert_eq!(exclusion_avis(&ent, etab, u, e.id, DroitRequis::Messagerie).await.is_none(), ouvert);
         sqlx::query("UPDATE ent_eleve_interdiction SET objet = ARRAY['communication'] WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(id)
