@@ -54,7 +54,7 @@ async fn lancer(
     Json(b): Json<CalculerPaieBody>,
 ) -> Res<Json<CalculPaieDto>> {
     st.ent
-        .paie_calculer_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now())
+        .paie_lancer_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now())
         .await
         .map(Json)
         .map_err(map_db)

@@ -247,6 +247,43 @@ impl PgEnt {
         .await
     }
 
+    /// 08-02 : `POST /paie/calculs` calcule le mois **arrêté** de l'employeur. Des variables fournies à la main contourneraient
+    /// l'arrêté, la décision de prime et la lecture du salarié : refusées (la simulation les garde).
+    pub async fn paie_lancer_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        s: &CalculerPaieBody,
+        maintenant: DateTime<Utc>,
+    ) -> Result<CalculPaieDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::PaieCalculer)
+            .await?;
+        if !s.variables.is_empty() {
+            return Err(refus(
+                "les variables viennent du mois arrêté : les poser dans la période, puis l'arrêter",
+            ));
+        }
+        let mois = NaiveDate::from_ymd_opt(s.annee, s.mois, 1).ok_or_else(|| refus("mois inconnu"))?;
+        let periode: Option<Uuid> = {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            sqlx::query_scalar(
+                "SELECT id FROM ent_rh_periode WHERE etablissement_id = $1 AND employeur_id = $2 AND mois = $3",
+            )
+            .bind(etab)
+            .bind(s.employeur_id)
+            .bind(mois)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+        };
+        let periode = periode.ok_or_else(|| {
+            conflit("ce mois n'a pas de période de paie : l'ouvrir et l'arrêter avant de calculer")
+        })?;
+        self.paie_calculer_periode_a(etab, actor, role, periode, maintenant)
+            .await
+    }
+
     async fn assembler_periode(&self, etab: Uuid, periode: Uuid) -> Result<Assemble, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let p: Option<(Uuid, NaiveDate, String)> = sqlx::query_as(

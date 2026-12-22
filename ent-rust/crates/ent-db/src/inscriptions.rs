@@ -3327,6 +3327,8 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
 
     /// IBAN connus de la personne dans d'AUTRES établissements (mandats actifs
     /// des foyers où elle est payeuse), déchiffrés pour être masqués.
+    /// Les IBAN que la personne peut reprendre d'un autre établissement : les siens seulement (07-02). Un mandat ancien, sans
+    /// payeur enregistré, n'est proposé que si elle est l'unique payeur que ce foyer ait connu.
     async fn ibans_reprenables(
         &self,
         etab: Uuid,
@@ -3334,10 +3336,15 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
     ) -> Result<Vec<(Uuid, String, Option<String>, String)>, EntDbError> {
         let rows: Vec<(Uuid, String, Option<String>, String)> = sqlx::query_as(
             "SELECT DISTINCT m.id, m.iban, m.bic, m.titulaire
-               FROM ent_eleve_lien l
+               FROM ent_eleve_lien_actif l
                JOIN ent_fac_sepa_mandat m
                  ON m.foyer_id = l.foyer_id AND m.etablissement_id = l.etablissement_id
-              WHERE l.user_id = $1 AND l.est_payeur AND l.etablissement_id <> $2 AND m.statut = 'actif'",
+              WHERE l.user_id = $1 AND l.est_payeur AND l.etablissement_id <> $2 AND m.statut = 'actif'
+                AND (m.payeur_user_id = $1
+                     OR (m.payeur_user_id IS NULL
+                         AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien o
+                                          WHERE o.etablissement_id = m.etablissement_id AND o.foyer_id = m.foyer_id
+                                            AND o.est_payeur AND o.user_id IS DISTINCT FROM $1)))",
         )
         .bind(user_id)
         .bind(etab)

@@ -1685,17 +1685,6 @@ impl From<&domain_eleve::MandatSepa> for MandatSepaDto {
     }
 }
 
-#[derive(Debug, Deserialize)]
-pub struct CreerMandatSepaBody {
-    pub foyer_id: Uuid,
-    /// Ignorée (F0, RS3-08) : la RUM est attribuée par le serveur.
-    #[serde(default)]
-    pub rum: String,
-    pub iban: String,
-    pub bic: Option<String>,
-    pub titulaire: String,
-}
-
 #[derive(Debug, Serialize)]
 pub struct PrelevementSepaDto {
     pub id: Uuid,

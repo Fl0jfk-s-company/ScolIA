@@ -2706,7 +2706,33 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         {
             return Ok(false);
         }
+        // 01-01 : la direction déclare elle-même son fournisseur, qui affirme l'adresse qu'il veut. Un compte que la
+        // hiérarchie des comptes lui interdit de toucher, ou tenu au secret professionnel, ne se rattache jamais ainsi.
+        if matches!(
+            self.auth.role_in(etablissement_id, user_id).await?.as_deref().and_then(Role::parse),
+            None | Some(Role::Admin | Role::Direction | Role::Psy | Role::Infirmerie)
+        ) || self.porte_un_secret_professionnel(etablissement_id, user_id).await?
+        {
+            return Ok(false);
+        }
         Ok(self.passkeys.count_for_user(user_id).await? == 0)
+    }
+
+    /// Un rôle paramétrable en cours donne-t-il à ce compte un droit de santé, de psychologue ou de protection ?
+    async fn porte_un_secret_professionnel(&self, etab: Uuid, user: Uuid) -> Result<bool, EntDbError> {
+        let actions: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT d.action FROM ent_role_attribution a
+               JOIN ent_role_droit d ON d.etablissement_id = a.etablissement_id AND d.role_id = a.role_id
+              WHERE a.etablissement_id = $1 AND a.user_id = $2 AND a.clos_le IS NULL",
+        )
+        .bind(etab)
+        .bind(user)
+        .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await?)
+        .await?;
+        Ok(actions
+            .iter()
+            .filter_map(|a| Action::parse(a))
+            .any(Action::est_secret_professionnel))
     }
 
     /// Transport SSO courant (HTTP en production, simulé dans les tests).
