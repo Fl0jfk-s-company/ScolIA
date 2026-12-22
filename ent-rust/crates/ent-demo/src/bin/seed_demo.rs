@@ -234,40 +234,45 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
-                    let mut vie = match ent_demo::charger_vie::Vie::ouvrir(&ent, &jeu, etab, admin).await {
-                        Ok(v) => v,
-                        Err(e) => {
-                            eprintln!("{e}");
-                            return ExitCode::from(1);
+                    // Jeu réduit (CI) : sans évaluations ni absences, la vie scolaire est ignorée.
+                    if jeu.tables.contains_key("15_evaluations") {
+                        let mut vie = match ent_demo::charger_vie::Vie::ouvrir(&ent, &jeu, etab, admin).await {
+                            Ok(v) => v,
+                            Err(e) => {
+                                eprintln!("{e}");
+                                return ExitCode::from(1);
+                            }
+                        };
+                        match ent_demo::charger_vie::charger_notes(&mut vie).await {
+                            Ok((e, n)) => println!("notes : {e} évaluation(s), {n} note(s) écrite(s)"),
+                            Err(e) => {
+                                eprintln!("{e}");
+                                return ExitCode::from(1);
+                            }
                         }
-                    };
-                    match ent_demo::charger_vie::charger_notes(&mut vie).await {
-                        Ok((e, n)) => println!("notes : {e} évaluation(s), {n} note(s) écrite(s)"),
-                        Err(e) => {
-                            eprintln!("{e}");
-                            return ExitCode::from(1);
+                        match ent_demo::charger_vie::charger_absences_retards(&mut vie).await {
+                            Ok((a, r)) => println!("vie scolaire : {a} absence(s), {r} retard(s) créés"),
+                            Err(e) => {
+                                eprintln!("{e}");
+                                return ExitCode::from(1);
+                            }
                         }
-                    }
-                    match ent_demo::charger_vie::charger_absences_retards(&mut vie).await {
-                        Ok((a, r)) => println!("vie scolaire : {a} absence(s), {r} retard(s) créés"),
-                        Err(e) => {
-                            eprintln!("{e}");
-                            return ExitCode::from(1);
+                        match ent_demo::charger_vie::charger_appreciations(&mut vie).await {
+                            Ok(n) => println!("appréciations T1 : {n} écrite(s)"),
+                            Err(e) => {
+                                eprintln!("{e}");
+                                return ExitCode::from(1);
+                            }
                         }
-                    }
-                    match ent_demo::charger_vie::charger_appreciations(&mut vie).await {
-                        Ok(n) => println!("appréciations T1 : {n} écrite(s)"),
-                        Err(e) => {
-                            eprintln!("{e}");
-                            return ExitCode::from(1);
+                        match ent_demo::charger_vie::charger_conseils_t1(&mut vie).await {
+                            Ok((c, d)) => println!("conseils de classe T1 : {c} conseil(s) créé(s), {d} décision(s) écrite(s)"),
+                            Err(e) => {
+                                eprintln!("{e}");
+                                return ExitCode::from(1);
+                            }
                         }
-                    }
-                    match ent_demo::charger_vie::charger_conseils_t1(&mut vie).await {
-                        Ok((c, d)) => println!("conseils de classe T1 : {c} conseil(s) créé(s), {d} décision(s) écrite(s)"),
-                        Err(e) => {
-                            eprintln!("{e}");
-                            return ExitCode::from(1);
-                        }
+                    } else {
+                        println!("vie scolaire : fichiers absents du jeu, étape ignorée");
                     }
                     // Communication : après les familles (une annonce aux familles exige des destinataires joignables).
                     if let Err(code) = communication(&ent, &jeu, etab, admin).await {
@@ -275,6 +280,7 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                     }
                     match ent_demo::charger_modules::charger_bourses(&ent, &jeu, etab, admin).await {
                         Ok((c, d)) => println!("bourses : campagne créée {c}, {d} dossier(s) créé(s)"),
+                        Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
                         Err(e) => {
                             eprintln!("{e}");
                             return ExitCode::from(1);
@@ -282,6 +288,7 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                     }
                     match ent_demo::charger_modules::charger_examens(&ent, &jeu, etab, admin).await {
                         Ok((s, e, i)) => println!("examens : {s} session(s), {e} épreuve(s), {i} inscription(s) créées"),
+                        Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
                         Err(e) => {
                             eprintln!("{e}");
                             return ExitCode::from(1);
@@ -289,6 +296,7 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                     }
                     match ent_demo::charger_modules::charger_conseils(&ent, &jeu, etab, admin).await {
                         Ok((m, c)) => println!("conseils de classe : {m} type(s) de mention, {c} conseil(s) planifié(s)"),
+                        Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
                         Err(e) => {
                             eprintln!("{e}");
                             return ExitCode::from(1);
@@ -296,6 +304,7 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                     }
                     match ent_demo::charger_modules::charger_cpge(&ent, &jeu, etab, admin).await {
                         Ok((e, t, c, n)) => println!("CPGE : {e} étudiant(s), {t} trinôme(s), {c} colle(s), {n} note(s)"),
+                        Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
                         Err(e) => {
                             eprintln!("{e}");
                             return ExitCode::from(1);
@@ -303,6 +312,7 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                     }
                     match ent_demo::charger_modules::charger_cdi(&ent, &jeu, etab, admin).await {
                         Ok((n, x)) => println!("CDI : {n} notice(s), {x} exemplaire(s) créé(s)"),
+                        Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
                         Err(e) => {
                             eprintln!("{e}");
                             return ExitCode::from(1);
@@ -316,6 +326,7 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             );
                             r.refus.iter().for_each(|x| println!("  refus : {x}"));
                         }
+                        Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
                         Err(e) => {
                             eprintln!("{e}");
                             return ExitCode::from(1);
@@ -326,6 +337,7 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             println!("CDI : {n} prêt(s) ouvert(s) au comptoir");
                             refus.iter().for_each(|r| println!("  refus : {r}"));
                         }
+                        Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
                         Err(e) => {
                             eprintln!("{e}");
                             return ExitCode::from(1);
@@ -339,6 +351,7 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             );
                             r.refus.iter().for_each(|x| println!("  refus : {x}"));
                         }
+                        Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
                         Err(e) => {
                             eprintln!("{e}");
                             return ExitCode::from(1);
@@ -350,6 +363,7 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             println!("voyages : {n} créé(s) et ouvert(s) aux inscriptions, {v} versement(s) pointé(s)");
                             refus.iter().for_each(|r| println!("  refus : {r}"));
                         }
+                        Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
                         Err(e) => {
                             eprintln!("{e}");
                             return ExitCode::from(1);
@@ -378,6 +392,10 @@ async fn communication(
         Ok((n, refus)) => {
             println!("{nom} : {n} créé(s)");
             refus.iter().for_each(|r| println!("  refus : {r}"));
+            Ok(())
+        }
+        Err(ent_demo::ErreurDemo::Lecture(f)) => {
+            println!("{nom} : fichier absent du jeu ({f}), étape ignorée");
             Ok(())
         }
         Err(e) => {
