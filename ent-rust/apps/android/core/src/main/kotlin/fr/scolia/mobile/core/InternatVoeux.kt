@@ -119,8 +119,10 @@ object InternatVoeux {
 
     fun corps(a: VoeuxAnneeFamille, choix: List<String>) = VoeuxFamilleSaisie(a.anneeId, a.eleveId, choix)
 
-    fun intention(a: VoeuxAnneeFamille, choix: List<String>) =
-        "internat-voeux:${a.eleveId}:${a.anneeId}:${choix.joinToString(",")}"
+    /** Intentions sœurs d'un enfant pour une année : après un succès, les clés des anciens choix sont oubliées. */
+    fun famille(a: VoeuxAnneeFamille) = "internat-voeux:${a.eleveId}:${a.anneeId}:"
+
+    fun intention(a: VoeuxAnneeFamille, choix: List<String>) = famille(a) + choix.joinToString(",")
 }
 
 // ---------- Appels ----------

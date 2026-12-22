@@ -1254,6 +1254,13 @@ async fn annees_de_voeux_de_la_famille_par_enfant_interne() {
     assert_eq!(v.prenom, "Lou");
     assert_eq!(v.rentree.to_string(), "2026-09-01");
     assert!(!l.iter().any(|v| v.eleve_id == n3));
+    // Une fois la rentrée passée, l'année commencée n'est plus proposée aux vœux.
+    let apres = b
+        .ent
+        .voeux_annees_famille_a(b.etab, p1, PARENT, paris(10, 15, 10))
+        .await
+        .unwrap();
+    assert!(!apres.iter().any(|v| v.annee_id == annee));
     // L'identifiant servi ouvre bien la vue des vœux.
     assert!(b
         .ent

@@ -99,7 +99,7 @@ private struct Saisie: View {
         defer { envoi = false; confirmer = false }
         do {
             let corps = InternatVoeux.corps(a, choix)
-            _ = try await modele.cles.executer(InternatVoeux.intention(a, choix)) { (k: String) async throws -> VoeuxFamille in
+            _ = try await modele.cles.executer(InternatVoeux.intention(a, choix), famille: InternatVoeux.famille(a)) { (k: String) async throws -> VoeuxFamille in
                 try await modele.client!.saisirVoeuxFamille(corps, cle: k)
             }
             message = InternatVoeux.enregistre

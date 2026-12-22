@@ -44,6 +44,7 @@ final class InternatVoeuxTests: XCTestCase {
             XCTAssertTrue(corps.contains(morceau), corps)
         }
         XCTAssertEqual(InternatVoeux.intention(a, ["c2", "c1"]), "internat-voeux:e1:a1:c2,c1")
+        XCTAssertEqual(InternatVoeux.famille(a), "internat-voeux:e1:a1:")
     }
 
     func testBrouillonAjouterRetirerMonterEtMaximum() {

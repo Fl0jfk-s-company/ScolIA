@@ -124,7 +124,7 @@ private fun Saisie(modele: AppModele, a: VoeuxAnneeFamille, v: VoeuxFamille, rec
                     portee.launch {
                         try {
                             val corps = InternatVoeux.corps(a, choix)
-                            modele.cles.executer(InternatVoeux.intention(a, choix)) { k -> modele.client!!.saisirVoeuxFamille(corps, k) }
+                            modele.cles.executer(InternatVoeux.intention(a, choix), famille = InternatVoeux.famille(a)) { k -> modele.client!!.saisirVoeuxFamille(corps, k) }
                             message = InternatVoeux.ENREGISTRE
                             recharger()
                         } catch (e: ErreurApi.NonAuthentifie) {

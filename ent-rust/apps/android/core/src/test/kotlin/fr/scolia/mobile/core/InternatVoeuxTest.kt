@@ -36,6 +36,7 @@ class InternatVoeuxTest {
         assertEquals(listOf("c2", "c1"), c.saisirVoeuxFamille(saisie, "k1").choisis)
         assertEquals("""{"annee_id":"a1","eleve_id":"e1","avec":["c2","c1"]}""", s.recues.last().corps)
         assertEquals("internat-voeux:e1:a1:c2,c1", InternatVoeux.intention(a, listOf("c2", "c1")))
+        assertEquals("internat-voeux:e1:a1:", InternatVoeux.famille(a))
     }
 
     @Test

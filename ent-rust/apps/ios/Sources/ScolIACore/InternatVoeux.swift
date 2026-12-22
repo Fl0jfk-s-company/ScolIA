@@ -151,7 +151,12 @@ public enum InternatVoeux {
         VoeuxFamilleSaisie(anneeId: a.anneeId, eleveId: a.eleveId, avec: choix)
     }
 
+    /// Intentions sœurs d'un enfant pour une année : après un succès, les clés des anciens choix sont oubliées.
+    public static func famille(_ a: VoeuxAnneeFamille) -> String {
+        "internat-voeux:\(a.eleveId):\(a.anneeId):"
+    }
+
     public static func intention(_ a: VoeuxAnneeFamille, _ choix: [String]) -> String {
-        "internat-voeux:\(a.eleveId):\(a.anneeId):\(choix.joined(separator: ","))"
+        famille(a) + choix.joined(separator: ",")
     }
 }

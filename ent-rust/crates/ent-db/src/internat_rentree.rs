@@ -911,7 +911,7 @@ impl PgEnt {
     }
 
     /// Années de répartition ouvertes aux vœux pour chaque enfant interne du compte (titulaire) ou pour l'élève lui-même :
-    /// années non terminées où l'enfant est hébergé à la rentrée. Mêmes garde-fous que la saisie (`exiger_famille_voeux`) ;
+    /// rentrées à venir où l'enfant est hébergé (l'année commencée a ses chambres attribuées). Mêmes garde-fous que la saisie (`exiger_famille_voeux`) ;
     /// un enfant que le compte ne peut pas représenter n'apparaît pas. Le mobile s'en sert pour l'identifiant d'année.
     pub async fn voeux_annees_famille_a(
         &self,
@@ -942,7 +942,7 @@ impl PgEnt {
         .map_err(db)?;
         let annees: Vec<(Uuid, String, NaiveDate)> = sqlx::query_as(
             "SELECT id, libelle, date_debut FROM ent_annee_scolaire \
-              WHERE etablissement_id = $1 AND date_fin >= $2 AND cloturee_le IS NULL ORDER BY date_debut, id",
+              WHERE etablissement_id = $1 AND date_debut > $2 AND cloturee_le IS NULL ORDER BY date_debut, id",
         )
         .bind(etab)
         .bind(aujourdhui)
