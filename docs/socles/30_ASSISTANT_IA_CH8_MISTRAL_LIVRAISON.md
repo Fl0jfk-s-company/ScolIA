@@ -15,10 +15,12 @@
 ## Branchement dans les conversations et point d'envoi unique (2026-12-22)
 Décision de Florian : **Mistral est le fournisseur** (seul code de la liste blanche, `mistral`).
 
-**Un seul chemin vers le modèle** (`ent-api/src/ia_envoi.rs`, cœur pur `ent-ia/src/envoi.rs`) pour la reformulation, la préparation de message, la question documentaire et la conversation : besoins particuliers refusés, élève « hors IA » nommé refusé (rien n'est envoyé), identifiants masqués, noms de l'établissement remplacés par des jetons (un nom ambigu aussi), textes encadrés comme des données, un seul appel sans repli, sortie validée (aucun nombre absent des sources) puis noms remis. Journal (classe réelle des données) et quota écrits dès la réponse.
+**Un seul chemin vers le modèle** (`ent-api/src/ia_envoi.rs`, cœur pur `ent-ia/src/envoi.rs`) pour la reformulation, la préparation de message, la question documentaire et la conversation : besoins particuliers et termes de santé refusés (R-CH6), élève « hors IA » nommé refusé (rien n'est envoyé), identifiants masqués, noms entiers remplacés par des jetons, prénom ou nom seul remplacé par un jeton restitué tel que saisi (jamais complété), textes encadrés comme des données, un seul appel sans repli, sortie validée (aucun nombre absent des sources) puis noms remis. Journal (classe réelle des données) et quota écrits dès la réponse.
+
+**Marque « hors IA »** : `POST /ia/exclusions/{eleve_id}` (`demandee_par` : `responsable`, `eleve_majeur`, `etablissement`) et `DELETE` pour la lever, droit `ia.parametrer`. Pas encore d'écran.
 
 **Conversations** : `POST /ia/conversations/{id}/messages` répond d'abord de façon déterministe, sinon par le modèle. Seuls les tours déjà traités par le modèle lui sont renvoyés (6 au plus) : jamais une réponse déterministe ni une demande refusée.
 
 **Messages préparés** : droit sur la cible puis marque « hors IA » de l'élève visé ou d'un élève du fil, avant tout envoi.
 
-**Limite** : le masquage des noms repose sur les noms connus de l'établissement ; un surnom ou une faute de frappe part tel quel. La pseudonymisation n'anonymise pas.
+**Limites** : le masquage des noms repose sur les noms connus de l'établissement, un surnom ou une faute de frappe part tel quel ; la détection des termes de santé est une liste de mots, pas exhaustive ; les extraits de documents publiés ne passent pas ce filtre. La pseudonymisation n'anonymise pas.

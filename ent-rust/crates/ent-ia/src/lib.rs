@@ -32,7 +32,7 @@ pub mod validation_sortie;
 pub mod vocab;
 
 pub use capacite::{valider, Capacite, Violation};
-pub use envoi::{envoyer, DemandeEnvoi, Personne, RefusEnvoi, SortieEnvoi};
+pub use envoi::{envoyer, parle_de_sante, DemandeEnvoi, Personne, RefusEnvoi, SortieEnvoi};
 pub use fournisseur::{
     Fournisseur, FournisseurNul, FournisseurSimule, MessageModele, ReponseModele, RequeteModele,
     RoleModele,

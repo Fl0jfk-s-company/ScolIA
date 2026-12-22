@@ -173,6 +173,12 @@ pub(crate) async fn envoyer_au_modele(
             entree.decision = DecisionJournal::RefuseSensibilite;
             Issue::Refus("Un élève nommé est marqué « hors IA » : rien n'a été envoyé.")
         }
+        Err(RefusEnvoi::DonneeDeSante) => {
+            entree.decision = DecisionJournal::RefuseSensibilite;
+            Issue::Refus(
+                "Les informations de santé ne sont jamais transmises à l'assistant : rien n'a été envoyé.",
+            )
+        }
         Err(RefusEnvoi::Encadrement) => {
             entree.decision = DecisionJournal::Erreur;
             Issue::Indisponible
@@ -195,6 +201,18 @@ mod tests {
     /// Aucune route de l'assistant n'appelle le fournisseur hors de ce module.
     #[test]
     fn un_seul_point_d_envoi() {
-        assert!(!include_str!("ia.rs").contains(".completer("));
+        let src = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
+        let mut a_voir = vec![std::path::PathBuf::from(src)];
+        while let Some(dossier) = a_voir.pop() {
+            for f in std::fs::read_dir(dossier).unwrap() {
+                let chemin = f.unwrap().path();
+                if chemin.is_dir() {
+                    a_voir.push(chemin);
+                } else if !chemin.ends_with("ia_envoi.rs") {
+                    let code = std::fs::read_to_string(&chemin).unwrap_or_default();
+                    assert!(!code.contains(".completer("), "{}", chemin.display());
+                }
+            }
+        }
     }
 }
