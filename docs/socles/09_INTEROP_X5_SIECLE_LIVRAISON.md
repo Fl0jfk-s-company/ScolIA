@@ -33,6 +33,7 @@ La première version lisait `RESP_LEGAL` puis le perdait : chaque responsable re
 - `RESP_LEGAL` 1 ou 2 : responsable légal. 0 : non légal. **Absent, vide, inconnu ou contradictoire : non légal**, signalé au rapport avec le nom de l'élève et du responsable (`responsable_legal_a_verifier`).
 - La valeur passe au moteur par les colonnes `resp1_legal` / `resp2_legal` (migration 3915).
 - Un non légal est créé **sans autorité parentale, sans accès aux notes, à la vie scolaire ni aux justificatifs, non payeur, dans un foyer distinct**. Son lien avec l'élève reste enregistré (personne à connaître, sans droits). Le rapport le compte.
+- **CSV sans la colonne** (`POST /imports/eleves`) : aucun droit par défaut, avertissement dans l'aperçu (`avertissements`, lignes marquées « à vérifier »). `tous_responsables_legaux: true` les déclare tous légaux. Le choix est conservé sur le lot (`ent_import_lot.responsables_legaux`, avec auteur et date) et repris dans l'événement d'application. Ce format n'a pas encore d'écran web : le choix se fait par l'API.
 - Deux responsables au même e-mail mais de noms différents restent deux personnes (aucune ne reçoit les droits de l'autre).
 
 **Reste une règle à fixer avec l'établissement** : ce que voit une personne liée mais non légale si un compte lui est ouvert plus tard (contact d'urgence, personne autorisée à récupérer l'enfant).

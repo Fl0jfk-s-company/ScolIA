@@ -211,8 +211,8 @@ pub struct Resp {
     pub email: Option<String>,
     pub telephone: Option<String>,
     pub lien: String,
-    /// Responsable légal : autorité parentale et droits. Colonne `respN_legal` : absente du
-    /// fichier (format saisi à la main) = oui ; toute valeur autre que « oui » = non (PA-10).
+    /// Responsable légal : autorité parentale et droits. Toute valeur de `respN_legal` autre que
+    /// « oui », absence comprise, vaut non (PA-10) ; l'aperçu écrit le choix de l'importateur.
     pub legal: bool,
 }
 
@@ -290,8 +290,8 @@ pub fn valider_ligne(m: &BTreeMap<String, String>) -> (LigneValide, Vec<String>)
             motifs.push(format!("{n} : lien inconnu (mere, pere, tuteur, autre)"));
         }
         let legal = match g(&format!("{n}_legal")).map(|v| v.to_lowercase()) {
-            None => true,
             Some(v) if v == "oui" => true,
+            None => false,
             Some(v) if v == "non" => false,
             Some(_) => {
                 motifs.push(format!("{n} : responsable légal « oui » ou « non »"));
@@ -468,17 +468,37 @@ impl PgEnt {
         }
         let lignes = lire_csv(&b.contenu)?;
         let classes = self.classes_courantes(etab).await?;
+        // PA-10 : un responsable nommé sans colonne « responsable légal » prend le choix de la
+        // personne qui importe (défaut : aucun droit). Le choix est conservé sur le lot.
+        let mut lignes = lignes;
+        let mut sans_colonne = std::collections::HashSet::new();
+        for (numero, m) in &mut lignes {
+            for n in ["resp1", "resp2"] {
+                let cle = format!("{n}_legal");
+                if m.contains_key(&format!("{n}_nom")) && !m.contains_key(&cle) {
+                    let valeur = if b.tous_responsables_legaux { "oui" } else { "non" };
+                    m.insert(cle, valeur.into());
+                    sans_colonne.insert(*numero);
+                }
+            }
+        }
+        let choix = match (sans_colonne.is_empty(), b.tous_responsables_legaux) {
+            (true, _) => "fichier",
+            (false, true) => "tous_legaux",
+            (false, false) => "aucun_droit",
+        };
         let lot_id = Uuid::new_v4();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
-            "INSERT INTO ent_import_lot (id, etablissement_id, format, nom_fichier, cree_par)
-             VALUES ($1,$2,$3,$4,$5)",
+            "INSERT INTO ent_import_lot (id, etablissement_id, format, nom_fichier, cree_par, responsables_legaux)
+             VALUES ($1,$2,$3,$4,$5,$6)",
         )
         .bind(lot_id)
         .bind(etab)
         .bind(FORMAT_ELEVES_V1)
         .bind(nom)
         .bind(actor)
+        .bind(choix)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -493,8 +513,11 @@ impl PgEnt {
                     vus.insert(cle, numero);
                 }
             }
-            let (statut, motifs, eleve_id) =
+            let (statut, mut motifs, eleve_id) =
                 Self::classer_ligne(&mut tx, etab, &l, motifs, &classes).await?;
+            if statut == "a_creer" && choix == "aucun_droit" && sans_colonne.contains(&numero) {
+                motifs.push("à vérifier : responsable sans aucun droit (colonne absente)".into());
+            }
             let donnees: Map<String, Value> =
                 m.into_iter().map(|(k, v)| (k, Value::String(v))).collect();
             sqlx::query(&sql_insertion_ligne())
@@ -527,15 +550,15 @@ impl PgEnt {
 
     async fn lot_import(&self, etab: Uuid, lot_id: Uuid) -> Result<LotImportDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let lot: Option<(String, String, String)> = sqlx::query_as(
-            "SELECT format, nom_fichier, statut FROM ent_import_lot WHERE etablissement_id = $1 AND id = $2",
+        let lot: Option<(String, String, String, String)> = sqlx::query_as(
+            "SELECT format, nom_fichier, statut, responsables_legaux FROM ent_import_lot WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(etab)
         .bind(lot_id)
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (format, nom_fichier, statut) = lot.ok_or(EntDbError::Domain(DomainError::NotFound))?;
+        let (format, nom_fichier, statut, responsables_legaux) = lot.ok_or(EntDbError::Domain(DomainError::NotFound))?;
         let lignes = sqlx::query_as::<_, LigneRow>(
             "SELECT id, numero, ent_import_ligne_donnees(l) AS donnees, statut, motifs, eleve_id
                FROM ent_import_ligne l
@@ -549,7 +572,19 @@ impl PgEnt {
         let compte = |s: &str| {
             i32::try_from(lignes.iter().filter(|l| l.statut == s).count()).unwrap_or(i32::MAX)
         };
+        let avertissements = match responsables_legaux.as_str() {
+            "aucun_droit" => vec!["Colonne « responsable légal » absente : les responsables sont \
+                repris sans aucun droit, à vérifier. Pour les considérer tous légaux, relancez \
+                l'aperçu en le choisissant."
+                .to_string()],
+            "tous_legaux" => vec!["Colonne « responsable légal » absente : vous avez choisi de \
+                considérer tous les responsables comme légaux (autorité parentale et droits)."
+                .to_string()],
+            _ => Vec::new(),
+        };
         Ok(LotImportDto {
+            responsables_legaux,
+            avertissements,
             id: lot_id,
             format,
             nom_fichier,
@@ -732,21 +767,22 @@ impl PgEnt {
         self.exiger_import(etab, actor, role).await?;
         let classes = self.classes_courantes(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let statut: Option<(String,)> = sqlx::query_as(
-            "SELECT statut FROM ent_import_lot WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        let lot: Option<(String, String)> = sqlx::query_as(
+            "SELECT statut, responsables_legaux FROM ent_import_lot
+              WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
         )
         .bind(etab)
         .bind(lot_id)
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        match statut {
+        let choix = match lot {
             None => return Err(EntDbError::Domain(DomainError::NotFound)),
-            Some((s,)) if s != "previsualise" => {
+            Some((s, _)) if s != "previsualise" => {
                 return Err(EntDbError::ConflitDossier("lot déjà appliqué ou annulé"))
             }
-            _ => {}
-        }
+            Some((_, c)) => c,
+        };
         let lignes = sqlx::query_as::<_, LigneRow>(
             "SELECT id, numero, ent_import_ligne_donnees(l) AS donnees, statut, motifs, eleve_id
                FROM ent_import_ligne l
@@ -811,7 +847,8 @@ impl PgEnt {
             aggregate: AggregateKind::Import,
             aggregate_id: lot_id,
             eleve_id: None,
-            payload: json!({ "lot_id": lot_id, "format": FORMAT_ELEVES_V1, "creees": creees }),
+            payload: json!({ "lot_id": lot_id, "format": FORMAT_ELEVES_V1, "creees": creees,
+                "responsables_legaux": choix }),
             actor_user_id: Some(actor.to_string()),
         })
         .await?;
@@ -1061,8 +1098,8 @@ mod tests_unitaires {
             let (l, motifs) = valider_ligne(&lignes[0].1);
             (l.responsables[0].legal, motifs.is_empty())
         };
-        // Fichier saisi à la main sans la colonne : format d'origine, responsables légaux.
-        assert_eq!(lire("", ""), (true, true));
+        // Sans la colonne ni choix de l'importateur : aucun droit.
+        assert_eq!(lire("", ""), (false, true));
         assert_eq!(lire(";resp1_legal", ";oui"), (true, true));
         assert_eq!(lire(";resp1_legal", ";OUI"), (true, true));
         assert_eq!(lire(";resp1_legal", ";non"), (false, true));
