@@ -55,6 +55,7 @@ mod documents_courrier;
 mod dossier;
 mod droits_moteur;
 mod edt;
+mod edt_publication;
 mod edt_s2;
 mod eleves;
 mod eleves_qualite;
@@ -85,8 +86,10 @@ mod orientation_parcoursup;
 mod orientation_suivi;
 mod paiements_mandats;
 mod personnels_annuaire;
+mod personnels_delegations;
 mod personnels_invitation;
 mod postbac;
+mod structure_lieux;
 mod suivi;
 pub use orientation::{
     ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri,
@@ -180,6 +183,7 @@ pub use dossier_annuel::{
     TYPES_EVENEMENT_DOSSIER,
 };
 pub use droits_moteur::DroitEffectif;
+pub use edt_publication::bloquants_de;
 pub use edt_s2::{
     chemin_semaine, conflits_de, AbsenceRhApi, CibleSemaine, DeclarationAbsenceRh, SalleApi,
 };
