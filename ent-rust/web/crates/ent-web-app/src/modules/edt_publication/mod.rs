@@ -215,6 +215,9 @@ fn CorpsVersions(versions: Vec<VersionHistoriqueDto>, ecriture: Ecriture) -> imp
     let a_confirmer = RwSignal::new(None::<Confirmer>);
     let ouvert = RwSignal::new(false);
     let stock = StoredValue::new(versions.clone());
+    // Contrôles et aperçu ne font que lire : leur succès ne recharge pas la liste, ce qui reconstruirait
+    // ce composant et effacerait la version choisie, la saisie et le résultat à relire avant de publier.
+    let lecture = Ecriture::nouveau(Callback::new(|_| {}));
 
     // Changer de version efface ce qu'on avait lu pour la précédente.
     let choisir = Callback::new(move |id: Uuid| {
@@ -234,12 +237,12 @@ fn CorpsVersions(versions: Vec<VersionHistoriqueDto>, ecriture: Ecriture) -> imp
         let (debut, fin) = match fenetre(&champs.saisie(temporaire)) {
             Ok(f) => f,
             Err(m) => {
-                ecriture.erreur.set(Some(m));
+                lecture.erreur.set(Some(m));
                 return;
             }
         };
         let id = v.id;
-        ecriture.lancer(async move {
+        lecture.lancer(async move {
             let client = session::client();
             if apercu {
                 let a = client.edt_apercu_publication(id, debut, fin).await?;
@@ -359,6 +362,7 @@ fn CorpsVersions(versions: Vec<VersionHistoriqueDto>, ecriture: Ecriture) -> imp
     });
     let versions_comparables = versions.clone();
     view! {
+        <RetourEcriture ecriture=lecture/>
         <section class="epu-section" aria-labelledby="epu-historique">
             <h2 id="epu-historique" class="vs-section-titre">"Versions"</h2>
             <ul class="epu-versions">
@@ -371,6 +375,7 @@ fn CorpsVersions(versions: Vec<VersionHistoriqueDto>, ecriture: Ecriture) -> imp
                 champs=champs
                 retours=retours
                 ecriture=ecriture
+                lecture=lecture
                 lire=Callback::new(controler)
                 demander=demander
                 peut_publier=Signal::derive(move || moteur.get().peut_publier_edt())
@@ -454,6 +459,7 @@ fn PanneauVersion(
     champs: Champs,
     retours: Retours,
     ecriture: Ecriture,
+    lecture: Ecriture,
     lire: Callback<bool>,
     demander: Callback<Confirmer>,
     #[prop(into)] peut_publier: Signal<bool>,
@@ -464,7 +470,7 @@ fn PanneauVersion(
     a.revenir = a.revenir && modele::retour_possible(&version);
     let temporaire = version.nature == "temporaire";
     let titre = version.libelle.clone();
-    let occupe = Signal::derive(move || ecriture.en_cours.get());
+    let occupe = Signal::derive(move || ecriture.en_cours.get() || lecture.en_cours.get());
     view! {
         <section class="epu-section" aria-labelledby="epu-panneau">
             <h2 id="epu-panneau" class="vs-section-titre">{format!("« {titre} »")}</h2>

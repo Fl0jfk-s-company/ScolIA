@@ -594,4 +594,17 @@ mod tests {
         v.valable_au = NaiveDate::from_ymd_opt(2027, 7, 4);
         assert!(phrase_validite(&v).starts_with("Du "));
     }
+
+    #[test]
+    fn controles_et_apercu_ne_rechargent_pas_la_liste() {
+        let vue = include_str!("mod.rs");
+        let debut = vue.find("let controler = ").expect("lecture des contrôles");
+        let fin = vue
+            .find("let demander = ")
+            .expect("demande de confirmation");
+        let lecture = &vue[debut..fin];
+        assert!(lecture.contains("lecture.lancer("));
+        assert!(!lecture.contains("ecriture."));
+        assert!(vue.contains("let lecture = Ecriture::nouveau(Callback::new(|_| {}));"));
+    }
 }
