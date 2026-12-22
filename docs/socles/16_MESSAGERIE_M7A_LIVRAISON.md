@@ -6,7 +6,7 @@ Branche : `claude/project-thread-whio6w`, issue de `ENT` (be96dc230). Migration 
 ## Fait
 | Sujet | Où | Test |
 |---|---|---|
-| Un mot est un message `mot` d'un fil `carnet`, un par élève et par foyer (élève majeur : son fil, jamais lu des parents) ; fil réutilisé | `msg_m7.rs` (`ecrire_mot_for_actor`), migration 496 | `m7_mot_ecrit_lu_et_signe`, `m7_ecriture_droits_et_validation` |
+| Un mot est un message `mot` d'un fil `carnet`, un par élève et par foyer (élève majeur : son fil, jamais lu des parents) ; fil ouvert réutilisé, nouveau fil si l'ancien est clos, refus (409, aucun foyer servi) si le fil est gelé | `msg_m7.rs` (`ecrire_mot_for_actor`), migration 496 | `m7_mot_ecrit_lu_et_signe`, `m7_ecriture_droits_et_validation`, `m7_mot_refuse_si_carnet_gele_et_nouveau_fil_si_clos` |
 | Écriture : droit `suivi.eleve` sur l'élève (D7) et élève non caché ; remise suivant la plage calme ; avis neutre ; événement sans texte | idem | `m7_ecriture_droits_et_validation` |
 | Types du §18 ; observation = catégorie comportement ou travail ; « les deux » seulement avec signature | `valider_mot`, CHECK | `m7_validation_pure` |
 | Signature : titulaire avec autorité parentale, lien communicant (interdiction relue) ; élève majeur ; jamais un mineur ; une fois ; preuve (version, empreinte SHA-256) en ajout seul | `signer_mot_for_actor` | `m7_signature_refusee_mineur_tiers_interdit`, `m7_mot_ecrit_lu_et_signe` |

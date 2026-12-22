@@ -39,6 +39,40 @@ fn db(e: sqlx::Error) -> EntDbError {
     EntDbError::Sqlx(e)
 }
 
+/// Le fil carnet qui reçoit un nouveau mot, **verrouillé** jusqu'à la fin de la transaction : le fil ouvert de cette
+/// portée. Aucun fil, ou seulement des fils clos : `None` (un nouveau fil est créé ; un fil clos garde sa date de clôture
+/// et sa durée de conservation). Un fil gelé sans fil ouvert à côté : refus, le gel n'est jamais contourné. Le texte du
+/// refus ne nomme pas le gel.
+async fn fil_carnet_a_ecrire(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    portee: &PorteeFil,
+) -> Result<Option<Uuid>, EntDbError> {
+    let fil: Option<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, etat FROM ent_msg_fil
+          WHERE etablissement_id = $1 AND eleve_id = $2 AND nature = 'carnet' AND audience = $3
+            AND foyer_lecteur_id IS NOT DISTINCT FROM $4 AND prive_user_id IS NOT DISTINCT FROM $5
+            AND etat <> 'clos'
+          ORDER BY (etat = 'gele'), created_at LIMIT 1
+          FOR UPDATE",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .bind(portee.audience)
+    .bind(portee.foyer_lecteur_id)
+    .bind(portee.prive_user_id)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?;
+    match fil {
+        Some((_, etat)) if etat == "gele" => Err(EntDbError::ConflitDossier(
+            "ce carnet ne reçoit pas de nouveau mot pour le moment : voyez avec la direction de l'établissement",
+        )),
+        autre => Ok(autre.map(|(id, _)| id)),
+    }
+}
+
 /// Types qu'un personnel peut écrire (§18). `mot_famille` viendra avec M7b.
 pub const TYPES_MOT_PERSONNEL: &[&str] = &[
     "information",
@@ -229,12 +263,22 @@ impl PgEnt {
         let (remise, _) = self
             .remise_et_derogation(etab, user, role, None, maintenant, None)
             .await?;
+        let portees: Vec<PorteeFil> = portees
+            .into_iter()
+            .map(|p| PorteeFil {
+                vie_scolaire: true,
+                ..p
+            })
+            .collect();
+        // Un carnet par foyer : aucun mot n'est écrit si l'un d'eux est gelé (pas d'envoi à un seul foyer).
+        {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            for portee in &portees {
+                fil_carnet_a_ecrire(&mut tx, etab, cmd.eleve_id, portee).await?;
+            }
+        }
         let mut ecrits = Vec::with_capacity(portees.len());
         for portee in portees {
-            let portee = PorteeFil {
-                vie_scolaire: true,
-                ..portee
-            };
             let (fil_id, message_id) = self
                 .poser_mot(&cmd, &corps, portee, remise, "personnel", None)
                 .await?;
@@ -282,22 +326,9 @@ impl PgEnt {
     ) -> Result<(Uuid, Uuid), EntDbError> {
         let etab = cmd.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let existant: Option<(Uuid,)> = sqlx::query_as(
-            "SELECT id FROM ent_msg_fil
-              WHERE etablissement_id = $1 AND eleve_id = $2 AND nature = 'carnet' AND audience = $3
-                AND foyer_lecteur_id IS NOT DISTINCT FROM $4 AND prive_user_id IS NOT DISTINCT FROM $5
-              ORDER BY created_at LIMIT 1",
-        )
-        .bind(etab)
-        .bind(cmd.eleve_id)
-        .bind(portee.audience)
-        .bind(portee.foyer_lecteur_id)
-        .bind(portee.prive_user_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let existant = fil_carnet_a_ecrire(&mut tx, etab, cmd.eleve_id, &portee).await?;
         let fil_id = match existant {
-            Some((id,)) => id,
+            Some(id) => id,
             None => {
                 let id = Uuid::new_v4();
                 sqlx::query(

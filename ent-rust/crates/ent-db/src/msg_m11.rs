@@ -6,7 +6,8 @@
 //!   Jamais un fil gelé (§15.6, le gel est prioritaire), jamais C3 (règle de la profession, socles 34 et 36), jamais une boîte.
 //!   Le lot doit recevoir le **visa** du service d'archives (référence saisie, R40) ; ce lot ne **détruit rien** : l'exécution
 //!   physique (dépendances, pièces du stockage objet) reste à faire et ne partira que d'un lot visé.
-//! * **Droit d'accès** (RGPD art. 15) : chacun exporte ses propres échanges ; les auteurs tiers (autre parent, autre élève)
+//! * **Droit d'accès** (RGPD art. 15) : chacun exporte ses propres échanges, **dans les fils que l'écran lui montre** (même
+//!   contrôle de lecture, R-M2) ; un message différé non remis n'y figure pas ; les auteurs tiers (autre parent, autre élève)
 //!   sont remplacés par « autre participant », les personnels restent nommés par prénom et initiale.
 
 use ent_events::{types, AggregateKind, MetierEventDraft};
@@ -212,13 +213,15 @@ impl PgEnt {
         Ok(LotElimination { lot_id: Some(lot_id), nb_fils: n })
     }
 
-    /// RGPD art. 15 : les échanges du compte, dans les fils où il a participé, pendant sa participation.
+    /// RGPD art. 15 : les échanges du compte, dans les fils où il a participé, pendant sa participation, et que le contrôle
+    /// de lecture de l'écran (`actor_can_access_fils_lot`, donc `ent_msg_fil_lisible`) lui ouvre **aujourd'hui** : lien
+    /// suspendu, interdiction de communication ou participation suspendue, rien n'est exporté.
     pub async fn exporter_mes_echanges_for_actor(
         &self,
         etab: Uuid,
         actor: Uuid,
+        role: &str,
     ) -> Result<ExportMessagerie, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let fils: Vec<(Uuid, String, String, chrono::DateTime<chrono::Utc>, Option<chrono::DateTime<chrono::Utc>>)> =
             sqlx::query_as(
                 "SELECT f.id, f.sujet, f.nature, min(p.du) AS du,
@@ -231,11 +234,22 @@ impl PgEnt {
             )
             .bind(etab)
             .bind(actor)
-            .fetch_all(&mut *tx)
+            .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await.map_err(db)?)
             .await
             .map_err(db)?;
+        let ids: Vec<Uuid> = fils.iter().map(|f| f.0).collect();
+        let lisibles = self
+            .actor_can_access_fils_lot(
+                etab,
+                actor,
+                role,
+                &self.messages.get_fils_lot(etab, &ids).await?,
+            )
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut out = Vec::with_capacity(fils.len());
-        for (fil_id, sujet, nature, du, au) in fils {
+        for (fil_id, sujet, nature, du, au) in fils.into_iter().filter(|f| lisibles.contains(&f.0))
+        {
             let messages: Vec<MessageExporte> = sqlx::query_as(
                 "SELECT CASE WHEN m.auteur_user_id = $3 THEN 'vous'
                              WHEN m.type = 'systeme' THEN 'système'
@@ -248,7 +262,9 @@ impl PgEnt {
                         m.corps, m.created_at AS envoye_le
                    FROM ent_msg m
                   WHERE m.etablissement_id = $1 AND m.fil_id = $2 AND m.retire_le IS NULL
-                    AND m.created_at >= $4 AND ($5::timestamptz IS NULL OR m.created_at <= $5)
+                    AND (m.remise_prevue_le IS NULL OR m.remise_prevue_le <= now())
+                    AND m.created_at >= $4
+                    AND ($5::timestamptz IS NULL OR coalesce(m.remise_prevue_le, m.created_at) <= $5)
                   ORDER BY m.created_at, m.id",
             )
             .bind(etab)

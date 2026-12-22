@@ -10245,7 +10245,7 @@ async fn exporter_mes_echanges(
 ) -> Result<Json<ent_db::ExportMessagerie>, (StatusCode, String)> {
     let v = state
         .ent
-        .exporter_mes_echanges_for_actor(session.etablissement_id, session.user_id)
+        .exporter_mes_echanges_for_actor(session.etablissement_id, session.user_id, &session.role)
         .await
         .map_err(map_db)?;
     Ok(Json(v))

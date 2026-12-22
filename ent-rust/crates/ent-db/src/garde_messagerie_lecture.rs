@@ -59,7 +59,7 @@ const FICHIERS_SQL_MESSAGERIE: &[(&str, &str)] = &[
     ),
     (
         "msg_m11.rs",
-        "conservation M11a : lots d'élimination réservés à la direction (fils clos seulement, jamais gelés ni C3) ; export personnel limité aux participations du compte",
+        "conservation M11a : lots d'élimination réservés à la direction (fils clos seulement, jamais gelés ni C3) ; export personnel limité aux participations du compte et aux fils que `actor_can_access_fils_lot` lui ouvre",
     ),
     (
         "msg_m10b.rs",

@@ -335,6 +335,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     d("ent_msg_fil", &["id"]),
     d("ent_msg_fil_eleve", &["fil_id", "eleve_id"]),
     d("ent_msg_lot_eleve", &["lot_id", "eleve_id"]),
+    d("ent_msg_mot", &["message_id"]),
     d("ent_msg_participant", &["id"]),
     d("ent_note_appreciation", &["id"]),
     d("ent_note_archive", &["id"]),

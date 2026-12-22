@@ -473,3 +473,95 @@ async fn m7b_mot_famille_ecrit_lu_du_personnel_et_refus() {
         .await
         .is_err());
 }
+
+/// Un fil carnet gelé refuse tout nouveau mot (famille et personnel, aucun foyer servi à moitié) ; un fil clos n'est
+/// jamais réutilisé : le mot ouvre un nouveau fil, l'ancien garde sa date de clôture.
+#[tokio::test]
+async fn m7_mot_refuse_si_carnet_gele_et_nouveau_fil_si_clos() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let (cpe, lily, harry) = (cast.cpe.user_id, cast.parent_lea.user_id, cast.eleve_lea_id);
+    // Second foyer : un carnet par foyer.
+    let james = super::tests_messagerie_m1::nouvel_utilisateur(&ent, etab, "parent", "James").await;
+    let foyer = super::tests_messagerie_m1::nouveau_foyer(&ent, etab).await;
+    super::tests_messagerie_m1::lier(&ent, etab, harry, james, Some(foyer)).await;
+    let p = role(Role::Parent);
+    let nb_mots = || {
+        let ent = &ent;
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM ent_msg_mot WHERE etablissement_id = $1",
+            )
+            .bind(etab)
+            .fetch_one(ent.pool())
+            .await
+            .unwrap()
+        }
+    };
+    let etat = |fil: Uuid, sql: &'static str| {
+        let ent = &ent;
+        async move {
+            sqlx::query(sql)
+                .bind(fil)
+                .execute(ent.pool())
+                .await
+                .unwrap()
+        }
+    };
+    // Témoin : un mot par foyer, puis la famille écrit dans le fil de son foyer.
+    let ecrits = ent
+        .ecrire_mot_for_actor(role(Role::Cpe), mot(etab, harry, cpe, false))
+        .await
+        .expect("témoin");
+    assert_eq!(ecrits.len(), 2);
+    let ancien = ent
+        .ecrire_mot_famille_for_actor(etab, lily, p, harry, "retard", "Retard")
+        .await
+        .expect("témoin")
+        .fil_id;
+    assert!(
+        ecrits.iter().any(|m| m.fil_id == ancien),
+        "le fil du foyer est réutilisé"
+    );
+    assert_eq!(nb_mots().await, 3);
+
+    // Gelé : 409 pour la famille et pour le personnel ; rien n'est écrit, pas même à l'autre foyer.
+    etat(ancien, "UPDATE ent_msg_fil SET etat = 'gele' WHERE id = $1").await;
+    let e = ent
+        .ecrire_mot_famille_for_actor(etab, lily, p, harry, "retard", "Encore")
+        .await
+        .expect_err("gelé");
+    assert!(matches!(e, EntDbError::ConflitDossier(_)), "{e:?}");
+    let e = ent
+        .ecrire_mot_for_actor(role(Role::Cpe), mot(etab, harry, cpe, false))
+        .await
+        .expect_err("gelé");
+    assert!(matches!(e, EntDbError::ConflitDossier(_)), "{e:?}");
+    assert_eq!(nb_mots().await, 3);
+
+    // Clos : nouveau fil, réutilisé ensuite ; l'ancien ne bouge plus.
+    etat(ancien, "UPDATE ent_msg_fil SET etat = 'clos', clos_le = now() - interval '11 months' WHERE id = $1").await;
+    let neuf = ent
+        .ecrire_mot_famille_for_actor(etab, lily, p, harry, "retard", "Rentrée")
+        .await
+        .expect("clos")
+        .fil_id;
+    assert_ne!(neuf, ancien);
+    let suivant = ent
+        .ecrire_mot_famille_for_actor(etab, lily, p, harry, "retard", "Suite")
+        .await
+        .unwrap()
+        .fil_id;
+    assert_eq!(suivant, neuf);
+    let (toujours_clos, mots): (bool, i64) = sqlx::query_as(
+        "SELECT f.etat = 'clos' AND f.clos_le < now() - interval '10 months',
+                (SELECT count(*) FROM ent_msg_mot mo WHERE mo.fil_id = f.id) FROM ent_msg_fil f WHERE f.id = $1",
+    )
+    .bind(ancien)
+    .fetch_one(ent.pool())
+    .await
+    .unwrap();
+    assert_eq!((toujours_clos, mots), (true, 2));
+}

@@ -57,10 +57,119 @@ async fn m11_depart_lot_visa_gel_et_export() {
     let v3 = ent.viser_lot_elimination_for_actor(etab, dir, role(Role::Direction), l3.lot_id.unwrap(), "AD-2026-003").await.unwrap();
     assert_eq!(v3.nb_fils, 1);
     // Export de Lily : ses fils seulement, tiers masqués, aucun fil de la CPE seule.
-    let ex = ent.exporter_mes_echanges_for_actor(etab, lily).await.unwrap();
-    let fa = ex.fils.iter().find(|f| f.fil_id == a.fil.id).expect("fil A exporté");
-    assert!(fa.messages.iter().any(|m| m.auteur == "autre participant" && m.corps == "bonjour"));
+    let ex = ent
+        .exporter_mes_echanges_for_actor(etab, lily, role(Role::Parent))
+        .await
+        .unwrap();
+    let fa = ex
+        .fils
+        .iter()
+        .find(|f| f.fil_id == a.fil.id)
+        .expect("fil A exporté");
+    assert!(fa
+        .messages
+        .iter()
+        .any(|m| m.auteur == "autre participant" && m.corps == "bonjour"));
     assert!(!fa.messages.iter().any(|m| m.auteur.contains("Tom")));
-    let ex_tom_sans_fil = ent.exporter_mes_echanges_for_actor(etab, cast.eleve_tom_id).await.unwrap();
+    let ex_tom_sans_fil = ent
+        .exporter_mes_echanges_for_actor(etab, cast.eleve_tom_id, role(Role::Eleve))
+        .await
+        .unwrap();
     assert!(ex_tom_sans_fil.fils.iter().all(|f| f.fil_id != a.fil.id));
+}
+
+/// L'export suit le contrôle de lecture de l'écran : différé non remis, participation suspendue, lien suspendu.
+#[tokio::test]
+async fn m11_export_suit_la_lecture_de_l_ecran() {
+    let Some((ent, cast)) = super::tests_messagerie_m1::labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let (cpe, lily, harry) = (cast.cpe.user_id, cast.parent_lea.user_id, cast.eleve_lea_id);
+    let a = ouvrir_un(&ent, etab, Role::Cpe, cpe, harry, "Export A")
+        .await
+        .fil
+        .id;
+    let b = ouvrir_un(&ent, etab, Role::Cpe, cpe, harry, "Export B")
+        .await
+        .fil
+        .id;
+    for (corps, remise) in [
+        ("déjà remis", "- interval '1 second'"),
+        ("remis demain", "+ interval '1 day'"),
+    ] {
+        sqlx::query(&format!(
+            "INSERT INTO ent_msg (id, etablissement_id, fil_id, auteur_user_id, corps, created_at, type, remise_prevue_le)
+             VALUES ($1,$2,$3,$4,$5,clock_timestamp(),'texte', now() {remise})"
+        ))
+        .bind(uuid::Uuid::new_v4())
+        .bind(etab)
+        .bind(a)
+        .bind(cpe)
+        .bind(corps)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    }
+    // (fil, textes) de l'export d'un compte, réduit aux deux fils du test.
+    let export = |user, r: Role| {
+        let ent = &ent;
+        async move {
+            let e = ent
+                .exporter_mes_echanges_for_actor(etab, user, role(r))
+                .await
+                .expect("export");
+            e.fils
+                .into_iter()
+                .filter(|f| f.fil_id == a || f.fil_id == b)
+                .map(|f| {
+                    (
+                        f.fil_id,
+                        f.messages.into_iter().map(|m| m.corps).collect::<Vec<_>>(),
+                    )
+                })
+                .collect::<std::collections::HashMap<_, _>>()
+        }
+    };
+    // Témoin : les deux fils ; le message remis y est, le différé non (ni pour son auteur : il n'est pas échangé).
+    let e = export(lily, Role::Parent).await;
+    assert_eq!(e.len(), 2);
+    assert_eq!(e[&a].len(), 2, "ouverture et message remis : {:?}", e[&a]);
+    assert!(e[&a].iter().any(|c| c == "déjà remis"));
+    let e = export(cpe, Role::Cpe).await;
+    assert!(e[&a].iter().any(|c| c == "déjà remis") && !e[&a].iter().any(|c| c == "remis demain"));
+    // Participation suspendue sur B : B sort de l'export.
+    let n = sqlx::query(
+        "UPDATE ent_msg_participant SET suspendu_le = now() WHERE fil_id = $1 AND cote = 'famille'",
+    )
+    .bind(b)
+    .execute(ent.pool())
+    .await
+    .unwrap()
+    .rows_affected();
+    assert_eq!(n, 1);
+    let e = export(lily, Role::Parent).await;
+    assert!(e.contains_key(&a) && !e.contains_key(&b));
+    // Lien suspendu : plus rien à l'écran, plus rien à l'export (la CPE garde le sien).
+    let n = sqlx::query(
+        "UPDATE ent_eleve_lien SET suspendu_le = now(), suspension_motif = 'mesure de test'
+          WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3",
+    )
+    .bind(etab)
+    .bind(harry)
+    .bind(lily)
+    .execute(ent.pool())
+    .await
+    .unwrap()
+    .rows_affected();
+    assert_eq!(n, 1);
+    assert!(
+        !super::tests_messagerie_m1::lit(&ent, etab, lily, Role::Parent, a).await,
+        "témoin : l'écran refuse"
+    );
+    assert!(
+        export(lily, Role::Parent).await.is_empty(),
+        "lien suspendu : rien n'est exporté"
+    );
+    assert!(export(cpe, Role::Cpe).await.contains_key(&a));
 }

@@ -37,3 +37,69 @@ async fn m10b_gel_prioritaire_et_levee_par_la_direction() {
         .bind(o.fil.id).fetch_one(ent.pool()).await.unwrap();
     assert_eq!((tot, vivants), (1, 0));
 }
+
+/// §15.6 : dans un fil gelé, l'auteur ne corrige ni ne retire plus son message ; le gel levé, il le peut de nouveau.
+#[tokio::test]
+async fn m10b_fil_gele_ni_correction_ni_retrait() {
+    let Some((ent, cast)) = super::tests_messagerie_m1::labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let (dir, cpe, harry) = (cast.direction.user_id, cast.cpe.user_id, cast.eleve_lea_id);
+    let r = role(Role::Cpe);
+    let fil = ouvrir_un(&ent, etab, Role::Cpe, cpe, harry, "Preuve")
+        .await
+        .fil
+        .id;
+    let m = ent
+        .repondre_fil_for_actor(
+            r,
+            domain_eleve::RepondreFil {
+                etablissement_id: etab,
+                fil_id: fil,
+                corps: "premier jet".into(),
+                actor_user_id: cpe,
+            },
+        )
+        .await
+        .unwrap()
+        .id;
+    // Témoin : avant le gel, la correction passe.
+    ent.corriger_message_fil_for_actor(etab, cpe, r, m, "texte signalé")
+        .await
+        .expect("avant le gel");
+    assert!(ent
+        .geler_fil_for_actor(etab, dir, role(Role::Direction), fil, "harcelement")
+        .await
+        .unwrap());
+    let e = ent
+        .corriger_message_fil_for_actor(etab, cpe, r, m, "texte adouci")
+        .await
+        .expect_err("correction");
+    assert!(matches!(e, EntDbError::ConflitDossier(_)), "{e:?}");
+    let e = ent
+        .retirer_message_for_actor(etab, cpe, r, m, None)
+        .await
+        .expect_err("retrait");
+    assert!(matches!(e, EntDbError::ConflitDossier(_)), "{e:?}");
+    let (corps, version, retire, versions): (String, i32, bool, i64) = sqlx::query_as(
+        "SELECT corps, version, retire_le IS NOT NULL,
+                (SELECT count(*) FROM ent_msg_version v WHERE v.message_id = m.id) FROM ent_msg m WHERE id = $1",
+    )
+    .bind(m)
+    .fetch_one(ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        (corps.as_str(), version, retire, versions),
+        ("texte signalé", 2, false, 1),
+        "rien n'a bougé"
+    );
+    assert!(ent
+        .lever_gel_fil_for_actor(etab, dir, role(Role::Direction), fil, "erreur")
+        .await
+        .unwrap());
+    ent.retirer_message_for_actor(etab, cpe, r, m, None)
+        .await
+        .expect("gel levé : retrait permis");
+}
