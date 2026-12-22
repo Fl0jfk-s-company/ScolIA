@@ -78,6 +78,19 @@ final class ExamensTests: XCTestCase {
         XCTAssertEqual(Examens.decisionsInvitation(i[1]), ["Présence confirmée", "Accord de publication donné", "Aucune opposition déposée"])
     }
 
+    func testPassagesOrauxTriesEtLibelles() async throws {
+        let s = FauxServeur(["GET /examens/oral/mes-passages": (200, """
+        [{"epreuve_id":"p1","candidat_id":"k1","jury":"Jury 2","debut":"2026-06-22T08:30:00Z","fin":"2026-06-22T08:50:00Z","salle_epreuve_id":null,"etat":"planifie"},
+         {"epreuve_id":"p1","candidat_id":"k1","jury":"Jury 1","debut":"2026-06-21T08:00:00Z","fin":"2026-06-21T08:20:00Z","salle_epreuve_id":"s1","etat":"passe"}]
+        """)])
+        let l = Examens.ordonnerPassagesOraux(try await client(s).mesPassagesOraux())
+        XCTAssertEqual(l.map(\.jury), ["Jury 1", "Jury 2"])
+        XCTAssertEqual(Examens.detailPassageOral(l[0]), "21/06/2026 à 10:00 – 10:20 · Jury 1")
+        XCTAssertEqual(Examens.libelleEtatPassageOral("passe"), "Passé")
+        XCTAssertEqual(Examens.libelleEtatPassageOral("planifie"), "Planifié")
+        XCTAssertEqual(Examens.libelleEtatPassageOral("absent"), "Absent")
+    }
+
     func testRefusDuServeurRemonte() async {
         let s = FauxServeur(["GET /examens/eleves/e1/certifications": (403, "interdit")])
         do {
