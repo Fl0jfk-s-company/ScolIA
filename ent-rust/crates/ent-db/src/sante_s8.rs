@@ -588,6 +588,7 @@ impl PgEnt {
             "SELECT c.eleve_id, e.nom, e.prenom, c.code FROM ent_san_consigne c
                JOIN ent_eleve e ON e.etablissement_id = c.etablissement_id AND e.id = c.eleve_id
               WHERE c.etablissement_id = $1 AND c.code = ANY ($2) AND {} AND e.fusionne_dans IS NULL
+                AND (e.date_sortie IS NULL OR e.date_sortie > $3)
               ORDER BY e.nom, e.prenom, c.code", s2c::en_vigueur("$3")))
             .bind(etab)
             .bind(&codes)
@@ -595,6 +596,11 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
+        // Fiches à confidentialité renforcée : masquées comme dans la liste des consignes (S2c).
+        let tous: Vec<Uuid> = v.iter().map(|e| e.eleve_id).collect::<std::collections::HashSet<_>>().into_iter().collect();
+        let profil = self.profil_champs_conn(&mut tx, etab, acteur, role).await?;
+        let caches = self.proteges_caches_conn(&mut tx, etab, role, &profil, &tous).await?;
+        v.retain(|e| !caches.contains(&e.eleve_id));
         tx.commit().await.map_err(db)?;
         for e in &mut v {
             e.libelle = du_catalogue(&e.code).map(|c| c.libelle).unwrap_or("Consigne").to_string();
@@ -725,8 +731,10 @@ impl PgEnt {
             .map_err(db)?;
         s2c::evenement(&mut tx, etab, types::EVICTION, id, Some(e.eleve_id), Some(acteur)).await?;
         let v = Self::s8_eviction(&mut tx, etab, id).await?;
+        // L'appel ouvert est celui d'aujourd'hui, même pour une éviction antidatée.
+        let aujourdhui = s2c::jour_etab(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
-        if let Err(err) = self.s2_rafraichir(etab, e.eleve_id, Some(debut)).await {
+        if let Err(err) = self.s2_rafraichir(etab, e.eleve_id, Some(aujourdhui)).await {
             tracing::warn!(?err, "santé S8 : rafraîchissement de l'appel après éviction");
         }
         self.tracer_acces_sante(etab, acteur, role, Some(e.eleve_id), "evictions").await?;

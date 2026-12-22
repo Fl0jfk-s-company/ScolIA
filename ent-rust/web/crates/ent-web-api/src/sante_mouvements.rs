@@ -110,11 +110,7 @@ impl ApiClient {
     }
 
     /// `POST /sante/mouvements/envois` : envoie un élève à l'infirmerie.
-    pub async fn sante_envoyer(
-        &self,
-        eleve: Uuid,
-        urgent: bool,
-    ) -> Result<MouvementSante, ApiError> {
+    pub async fn sante_envoyer(&self, eleve: Uuid, urgent: bool) -> Result<EnvoiSuivi, ApiError> {
         self.appel(
             Methode::Post,
             "/sante/mouvements/envois",
@@ -186,5 +182,20 @@ impl ApiClient {
             Some(json!({})),
         )
         .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Contrat : `POST /sante/mouvements/envois` rend un billet de retour (`EnvoiSuivi`), pas un mouvement.
+    #[test]
+    fn l_envoi_se_lit_comme_un_billet_de_retour() {
+        let json = r#"{"mouvement_id":"00000000-0000-0000-0000-000000000001",
+            "eleve_id":"00000000-0000-0000-0000-000000000002","eleve_nom":"Léa M.",
+            "envoye_le":"2026-12-22T08:00:00Z","statut":"en_route","retour_le":null}"#;
+        let e: EnvoiSuivi = serde_json::from_str(json).expect("réponse du serveur");
+        assert_eq!(e.statut, "en_route");
     }
 }
