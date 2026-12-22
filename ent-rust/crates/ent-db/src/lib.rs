@@ -1553,6 +1553,8 @@ mod tests_materiel_m5;
 mod tests_voyages_v7;
 #[cfg(test)]
 mod tests_voyages_v0c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_perf_seances_comptes;
 
 /// URL de la base des tests d'intégration (`ENT_DATABASE_URL`).
 ///
