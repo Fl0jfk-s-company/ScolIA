@@ -13,6 +13,8 @@ let ecranColles = EcranDeclare(.colles) { EcranColles(modele: $0.modele) }
 struct EcranColles: View {
     let modele: AppModele
     @State private var choisie: ColleDuJour?
+    @State private var aujourdhui = ColleCpge.aujourdhui()
+    @State private var jour = ColleCpge.aujourdhui()
 
     var body: some View {
         Group {
@@ -20,11 +22,21 @@ struct EcranColles: View {
                 NotesColle(modele: modele, colle: c) { choisie = nil }
             } else {
                 List {
-                    Section("Colles du jour") {
-                        Chargeur(modele: modele, cle: "colles-du-jour", charger: {
-                            direct(ColleCpge.ordonner(try await modele.client!.mesCollesDuJour()))
+                    Section {
+                        HStack {
+                            Button("Veille") { jour = ColleCpge.decaler(jour, -1) }
+                            Spacer()
+                            if jour != aujourdhui { Button("Aujourd'hui") { jour = aujourdhui } }
+                            Spacer()
+                            Button("Lendemain") { jour = ColleCpge.decaler(jour, 1) }
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    Section(ColleCpge.libelleJour(jour, aujourdhui: aujourdhui)) {
+                        Chargeur(modele: modele, cle: "colles-du-jour-\(jour)", charger: {
+                            direct(ColleCpge.ordonner(try await modele.client!.mesCollesDuJour(jour: jour == aujourdhui ? nil : jour)))
                         }) { liste, _ in
-                            if liste.isEmpty { Text("Aucune colle aujourd'hui.") }
+                            if liste.isEmpty { Text("Aucune colle ce jour.") }
                             ForEach(liste) { c in
                                 Button { choisie = c } label: { Ligne(titre: ColleCpge.titre(c), detail: ColleCpge.detail(c)) }
                             }

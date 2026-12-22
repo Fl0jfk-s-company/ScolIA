@@ -92,6 +92,19 @@ class ExamensTest {
     }
 
     @Test
+    fun passages_oraux_tries_et_libelles() = runTest {
+        val s = FauxServeur(mapOf("GET /examens/oral/mes-passages" to ReponseHttp(200, """[
+          {"epreuve_id":"p1","candidat_id":"k1","jury":"Jury 2","debut":"2026-06-22T08:30:00Z","fin":"2026-06-22T08:50:00Z","salle_epreuve_id":null,"etat":"planifie"},
+          {"epreuve_id":"p1","candidat_id":"k1","jury":"Jury 1","debut":"2026-06-21T08:00:00Z","fin":"2026-06-21T08:20:00Z","salle_epreuve_id":"s1","etat":"passe"}]""")))
+        val l = Examens.ordonnerPassagesOraux(client(s).mesPassagesOraux())
+        assertEquals(listOf("Jury 1", "Jury 2"), l.map { it.jury })
+        assertEquals("21/06/2026 à 10:00 – 10:20 · Jury 1", Examens.detailPassageOral(l[0]))
+        assertEquals("Passé", Examens.libelleEtatPassageOral("passe"))
+        assertEquals("Planifié", Examens.libelleEtatPassageOral("planifie"))
+        assertEquals("Absent", Examens.libelleEtatPassageOral("absent"))
+    }
+
+    @Test
     fun refus_du_serveur_remonte() = runTest {
         val s = FauxServeur(mapOf("GET /examens/eleves/e1/certifications" to ReponseHttp(403, "interdit")))
         runCatching { client(s).certificationsEleve("e1") }.let { assertTrue(it.exceptionOrNull() is ErreurApi.Interdit) }
