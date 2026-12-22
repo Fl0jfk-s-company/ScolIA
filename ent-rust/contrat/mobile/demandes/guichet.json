@@ -2,6 +2,7 @@
   "corps": {
     "natures": [
       {
+        "champs_obligatoires": false,
         "code": "secretariat.attestation",
         "delai_traitement_jours": 2,
         "eleve_requis": false,
@@ -14,6 +15,7 @@
         "role_traitant": "secretariat"
       },
       {
+        "champs_obligatoires": true,
         "code": "rh.hse",
         "delai_traitement_jours": 5,
         "eleve_requis": false,

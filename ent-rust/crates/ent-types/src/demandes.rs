@@ -20,6 +20,9 @@ pub struct NatureGuichet {
     pub delai_traitement_jours: u16,
     /// Démarche à formulaire dédié (HSE, copies) : le guichet y renvoie au lieu du formulaire générique.
     pub formulaire: Option<String>,
+    /// La nature exige des informations typées (zone, urgence…) : un dépôt sans elles est refusé ; le mobile la renvoie au web.
+    #[serde(default)]
+    pub champs_obligatoires: bool,
 }
 
 /// Une démarche qui se fait chez une autre brique (lien profond interne, jamais une demande).
@@ -294,6 +297,7 @@ mod tests_contrat_mobile {
                     message_accueil: Some("Délivrée sous deux jours.".into()),
                     delai_traitement_jours: 2,
                     formulaire: None,
+                    champs_obligatoires: false,
                 },
                 NatureGuichet {
                     code: "rh.hse".into(),
@@ -304,6 +308,7 @@ mod tests_contrat_mobile {
                     message_accueil: None,
                     delai_traitement_jours: 5,
                     formulaire: Some("/web/demandes/hse".into()),
+                    champs_obligatoires: true,
                 },
             ],
             raccourcis: vec![RaccourciGuichet {

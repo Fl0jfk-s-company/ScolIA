@@ -15,10 +15,12 @@ public struct NatureGuichet: Codable, Equatable, Sendable {
     public let delaiTraitementJours: Int
     /// Lien du formulaire dédié (web) : la nature ne se dépose pas depuis ici.
     public let formulaire: String?
+    /// Le serveur exige des informations typées pour cette nature : elle se dépose sur le web.
+    public let champsObligatoires: Bool
 
-    public init(code: String, libelle: String, motsCles: [String] = [], eleveRequis: Bool = false, roleTraitant: String? = nil, messageAccueil: String? = nil, delaiTraitementJours: Int = 0, formulaire: String? = nil) {
+    public init(code: String, libelle: String, motsCles: [String] = [], eleveRequis: Bool = false, roleTraitant: String? = nil, messageAccueil: String? = nil, delaiTraitementJours: Int = 0, formulaire: String? = nil, champsObligatoires: Bool = false) {
         self.code = code; self.libelle = libelle; self.motsCles = motsCles; self.eleveRequis = eleveRequis; self.roleTraitant = roleTraitant
-        self.messageAccueil = messageAccueil; self.delaiTraitementJours = delaiTraitementJours; self.formulaire = formulaire
+        self.messageAccueil = messageAccueil; self.delaiTraitementJours = delaiTraitementJours; self.formulaire = formulaire; self.champsObligatoires = champsObligatoires
     }
 }
 
@@ -186,7 +188,7 @@ public enum Demandes {
         c.profil == .personnel && (c.a("demandes.deposer") || c.a("demandes.traiter"))
     }
 
-    public static let maxObjet = 200
+    public static let maxObjet = 140
     public static let maxTexte = 2000
 
     public static func libelleStatut(_ s: String) -> String {
@@ -236,10 +238,10 @@ public enum Demandes {
         }.map(\.element)
     }
 
-    public static func annulable(_ d: DemandeGuichet) -> Bool { ["brouillon", "deposee", "en_attente_demandeur"].contains(d.statut) }
+    public static func annulable(_ d: DemandeGuichet) -> Bool { ["brouillon", "deposee"].contains(d.statut) }
 
-    public static func nomsDeposables(_ g: GuichetDemandes) -> [NatureGuichet] { g.natures.filter { $0.formulaire == nil && !$0.eleveRequis } }
-    public static func surLeWeb(_ g: GuichetDemandes) -> [NatureGuichet] { g.natures.filter { $0.formulaire != nil || $0.eleveRequis } }
+    public static func nomsDeposables(_ g: GuichetDemandes) -> [NatureGuichet] { g.natures.filter { $0.formulaire == nil && !$0.eleveRequis && !$0.champsObligatoires } }
+    public static func surLeWeb(_ g: GuichetDemandes) -> [NatureGuichet] { g.natures.filter { $0.formulaire != nil || $0.eleveRequis || $0.champsObligatoires } }
 
     public static func descriptionNature(_ n: NatureGuichet) -> String {
         var s = ""
@@ -251,7 +253,7 @@ public enum Demandes {
     public static func corps(nature: NatureGuichet?, objet: String, texte: String) -> DepotDemandeBody? {
         let o = objet.trimmingCharacters(in: .whitespacesAndNewlines)
         let t = texte.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let n = nature, n.formulaire == nil, !n.eleveRequis, !o.isEmpty, o.count <= maxObjet, t.count <= maxTexte else { return nil }
+        guard let n = nature, n.formulaire == nil, !n.eleveRequis, !n.champsObligatoires, !o.isEmpty, o.count <= maxObjet, t.count <= maxTexte else { return nil }
         return DepotDemandeBody(natureCode: n.code, objet: o, texte: t.isEmpty ? nil : t)
     }
 
@@ -299,7 +301,15 @@ public enum DemandesAValider {
         c.profil == .personnel && (c.a("demandes.hse.decider") || c.a("demandes.repro.valider"))
     }
 
-    public static let maxMotif = 500
+    public static let maxMotif = 300
+
+    /// Motifs de refus ou d'accord partiel : les codes du serveur (jamais de texte libre).
+    public static let motifsDecision: [(code: String, libelle: String)] = [
+        ("budget", "Budget"), ("pas_besoin", "Pas de besoin"), ("hors_perimetre", "Hors périmètre"),
+        ("volume_excessif", "Volume excessif"), ("autre", "Autre"),
+    ]
+
+    public static func libelleMotif(_ code: String) -> String { motifsDecision.first { $0.code == code }?.libelle ?? code }
 
     /// 1 quart = 15 minutes : `6` → « 1 h 30 ».
     public static func duree(_ quarts: Int64) -> String {
@@ -319,7 +329,7 @@ public enum DemandesAValider {
         return Int(q)
     }
 
-    public static func titreHse(_ l: LigneHse) -> String { "\(l.numero) · \(l.motif)" }
+    public static func titreHse(_ l: LigneHse) -> String { "\(l.numero) · \(libelleMotif(l.motif))" }
 
     public static func detailHse(_ l: LigneHse) -> String {
         var s = "Demandé : " + duree(Int64(l.volumeDemandeQuarts))
@@ -333,24 +343,26 @@ public enum DemandesAValider {
         e.saisie ? "Enveloppe : \(duree(e.totalQuarts)) · engagé \(duree(e.engageQuarts)) · restant \(duree(e.restantQuarts))" : "Aucune enveloppe saisie pour cette année."
     }
 
-    /// Le volume demandé dépasse ce qui reste de l'enveloppe : la décision exige une confirmation et un motif.
-    public static func depasse(_ l: LigneHse, _ e: EnveloppeHse?) -> Bool {
-        guard let e = e else { return false }
-        return e.saisie && Int64(l.volumeDemandeQuarts) > e.restantQuarts
+    /// Le volume décidé (demandé, ou accordé en cas d'accord partiel) dépasse ce qui reste de l'enveloppe : confirmation et motif exigés.
+    public static func depasse(_ l: LigneHse, _ e: EnveloppeHse?, volumeAccordeQuarts: Int? = nil) -> Bool {
+        guard let e = e, e.saisie else { return false }
+        return Int64(volumeAccordeQuarts ?? l.volumeDemandeQuarts) > e.restantQuarts + Int64(l.volumeAccordeQuarts ?? 0)
     }
 
-    public static func decision(code: String, version: Int, motif: String, volume: String, depasse: Bool, volumeDemande: Int) -> DecisionHseBody? {
-        let m = motif.trimmingCharacters(in: .whitespacesAndNewlines)
-        if m.count > maxMotif || (depasse && m.isEmpty) { return nil }
-        let md: String? = depasse ? m : nil
+    /// `motifCode` : un code de `motifsDecision` (refus, accord partiel) ; `motifDepassement` : texte libre, seulement si l'enveloppe est dépassée.
+    public static func decision(code: String, version: Int, motifCode: String?, volume: String, depasse: Bool, volumeDemande: Int, motifDepassement: String = "") -> DecisionHseBody? {
+        let md = motifDepassement.trimmingCharacters(in: .whitespacesAndNewlines)
+        if md.count > maxMotif || (depasse && md.isEmpty) { return nil }
+        let mdEnvoye: String? = depasse ? md : nil
+        let codeOk = motifCode.map { c in motifsDecision.contains { $0.code == c } } ?? false
         switch code {
         case "accordee":
-            return DecisionHseBody(decision: "accordee", motif: m.isEmpty ? nil : m, confirmerDepassement: depasse, motifDepassement: md, version: version)
+            return DecisionHseBody(decision: "accordee", confirmerDepassement: depasse, motifDepassement: mdEnvoye, version: version)
         case "refusee":
-            return m.isEmpty ? nil : DecisionHseBody(decision: "refusee", motif: m, version: version)
+            return codeOk ? DecisionHseBody(decision: "refusee", motif: motifCode, version: version) : nil
         case "accordee_partiellement":
-            guard let q = quartsDepuisHeures(volume), !m.isEmpty, q < volumeDemande else { return nil }
-            return DecisionHseBody(decision: "accordee_partiellement", volumeQuarts: q, motif: m, confirmerDepassement: depasse, motifDepassement: md, version: version)
+            guard let q = quartsDepuisHeures(volume), codeOk, q < volumeDemande else { return nil }
+            return DecisionHseBody(decision: "accordee_partiellement", volumeQuarts: q, motif: motifCode, confirmerDepassement: depasse, motifDepassement: mdEnvoye, version: version)
         default:
             return nil
         }
@@ -379,7 +391,11 @@ public enum DemandesAValider {
         return s
     }
 
-    public static func motifCopies(_ m: String) -> Bool { m.trimmingCharacters(in: .whitespacesAndNewlines).count <= maxMotif }
+    /// Un refus de tirage s'accompagne d'une note (300 caractères au plus) ; pour une validation elle est facultative.
+    public static func noteCopies(_ note: String, accepter: Bool) -> Bool {
+        let n = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        return n.count <= maxMotif && (accepter || !n.isEmpty)
+    }
 
     public static func questionHse(_ l: LigneHse, _ libelle: String) -> String { "\(libelle) la demande d'HSE \(l.numero) ?" }
     public static func questionCopies(_ l: LigneCopies, accepter: Bool) -> String { (accepter ? "Valider" : "Refuser") + " le tirage \(l.numero) ?" }
@@ -423,6 +439,8 @@ public extension ApiClient {
         return try decoder(try await envoyer("POST", "/demandes/copies/\(seg(id))/valider", corps: try Self.encodeur.encode(corps), cle: cle))
     }
 
-    /// Version courante d'une demande, lue dans « Ma file » (le serveur la compare à l'écriture : 409 si elle a changé).
-    func versionDemande(_ id: String) async throws -> Int? { try await maFileDemandes().first { $0.id == id }?.version }
+    /// Versions des demandes de « Ma file », lues avec la liste : on décide sur ce que la personne a sous les yeux (409 si cela a changé).
+    func versionsFileDemandes() async throws -> [String: Int] {
+        Dictionary(try await maFileDemandes().map { ($0.id, $0.version) }, uniquingKeysWith: { _, dernier in dernier })
+    }
 }

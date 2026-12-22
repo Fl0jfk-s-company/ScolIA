@@ -53,6 +53,9 @@ import fr.scolia.mobile.core.LigneHse
 import fr.scolia.mobile.core.NatureGuichet
 import fr.scolia.mobile.core.PeriodesStage
 import fr.scolia.mobile.core.annulerDemande
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.semantics.Role
 import fr.scolia.mobile.core.copiesAValider
 import fr.scolia.mobile.core.deposerDemande
 import fr.scolia.mobile.core.deciderHse
@@ -65,7 +68,7 @@ import fr.scolia.mobile.core.periodesStage
 import fr.scolia.mobile.core.prendreDemandeFile
 import fr.scolia.mobile.core.VERSION_INTROUVABLE
 import fr.scolia.mobile.core.validerCopies
-import fr.scolia.mobile.core.versionDemande
+import fr.scolia.mobile.core.versionsFileDemandes
 import kotlinx.coroutines.launch
 
 /** Déclarations des écrans des modules « Demandes », « Demandes à valider » et « Stages » (une ligne chacune dans [RegistreEcrans]). */
@@ -261,8 +264,11 @@ fun EcranDemandesAValider(modele: AppModele) {
     var enveloppe by remember { mutableStateOf<EnveloppeHse?>(null) }
     var copies by remember { mutableStateOf<LigneCopies?>(null) }
     var geste by remember { mutableStateOf<GesteDemande?>(null) }
-    var motif by remember { mutableStateOf("") }
+    var motif by remember { mutableStateOf<String?>(null) }
+    var motifDepassement by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
     var volume by remember { mutableStateOf("") }
+    var versions by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Demandes à valider")
         info?.let { Card(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("valider-info")) { Text(it, Modifier.padding(16.dp)) } }
@@ -274,12 +280,13 @@ fun EcranDemandesAValider(modele: AppModele) {
         when (vue) {
             VueValidation.HSE -> Chargeur("valider-hse#$version", modele::sessionPerdue, {
                 enveloppe = try { client.enveloppeHse() } catch (x: ErreurApi.Interdit) { null }
+                versions = try { client.versionsFileDemandes() } catch (x: ErreurApi.Interdit) { emptyMap() }
                 directe(client.hseADecider())
             }) { l, recharger ->
                 enveloppe?.let { Text(DemandesAValider.resumeEnveloppe(it), style = MaterialTheme.typography.bodyMedium) }
                 if (l.isEmpty()) Text("Aucune demande d'HSE à décider.", style = MaterialTheme.typography.bodyMedium)
                 l.forEach { x ->
-                    Column(Modifier.fillMaxWidth().clickable { erreur = null; info = null; hse = x }.testTag("hse-${x.demandeId}")) {
+                    Column(Modifier.fillMaxWidth().clickable { erreur = null; info = null; motif = null; motifDepassement = ""; volume = ""; hse = x }.testTag("hse-${x.demandeId}")) {
                         Ligne(DemandesAValider.titreHse(x), DemandesAValider.detailHse(x))
                     }
                     HorizontalDivider()
@@ -289,7 +296,7 @@ fun EcranDemandesAValider(modele: AppModele) {
             VueValidation.COPIES -> Chargeur("valider-copies#$version", modele::sessionPerdue, { directe(client.copiesAValider()) }) { l, recharger ->
                 if (l.isEmpty()) Text("Aucun tirage à valider.", style = MaterialTheme.typography.bodyMedium)
                 l.forEach { x ->
-                    Column(Modifier.fillMaxWidth().clickable { erreur = null; info = null; copies = x }.testTag("copies-${x.demandeId}")) {
+                    Column(Modifier.fillMaxWidth().clickable { erreur = null; info = null; note = ""; copies = x }.testTag("copies-${x.demandeId}")) {
                         Ligne(DemandesAValider.titreCopies(x), DemandesAValider.detailCopies(x))
                     }
                     HorizontalDivider()
@@ -309,16 +316,18 @@ fun EcranDemandesAValider(modele: AppModele) {
                 confirmButton = {
                     Column {
                         val dep = DemandesAValider.depasse(x, enveloppe)
-                        TextButton({ motif = ""; volume = ""; geste = GesteDemande("accordee", "Accorder", DemandesAValider.questionHse(x, "Accorder"), dep, dep) }, Modifier.testTag("hse-accorder")) { Text("Accorder") }
-                        TextButton({ motif = ""; volume = ""; geste = GesteDemande("accordee_partiellement", "Accorder en partie", DemandesAValider.questionHse(x, "Accorder en partie"), true, true) }, Modifier.testTag("hse-partiel")) { Text("Accorder en partie") }
-                        TextButton({ motif = ""; volume = ""; geste = GesteDemande("refusee", "Refuser", DemandesAValider.questionHse(x, "Refuser"), true, true) }, Modifier.testTag("hse-refuser")) { Text("Refuser") }
+                        TextButton({ motif = null; motifDepassement = ""; volume = ""; geste = GesteDemande("accordee", "Accorder", DemandesAValider.questionHse(x, "Accorder"), dep, dep) }, Modifier.testTag("hse-accorder")) { Text("Accorder") }
+                        TextButton({ motif = null; motifDepassement = ""; volume = ""; geste = GesteDemande("accordee_partiellement", "Accorder en partie", DemandesAValider.questionHse(x, "Accorder en partie"), true, true) }, Modifier.testTag("hse-partiel")) { Text("Accorder en partie") }
+                        TextButton({ motif = null; motifDepassement = ""; volume = ""; geste = GesteDemande("refusee", "Refuser", DemandesAValider.questionHse(x, "Refuser"), true, true) }, Modifier.testTag("hse-refuser")) { Text("Refuser") }
                     }
                 },
                 dismissButton = { TextButton(onClick = { hse = null }) { Text("Retour") } },
             )
         } else {
             val g = geste!!
-            val decision = DemandesAValider.decision(g.code, 0, motif, volume, DemandesAValider.depasse(x, enveloppe), x.volumeDemandeQuarts)
+            val quartsAccordes = if (g.code == "accordee_partiellement") DemandesAValider.quartsDepuisHeures(volume) else null
+            val dep = DemandesAValider.depasse(x, enveloppe, quartsAccordes)
+            val decision = DemandesAValider.decision(g.code, 0, motif, volume, dep, x.volumeDemandeQuarts, motifDepassement)
             AlertDialog(
                 properties = DIALOGUE_SECURISE,
                 onDismissRequest = { if (!envoi) { geste = null } },
@@ -328,8 +337,18 @@ fun EcranDemandesAValider(modele: AppModele) {
                         if (g.code == "accordee_partiellement") {
                             OutlinedTextField(volume, { volume = it.take(6) }, label = { Text("Volume accordé (heures, ex. 1,5)") }, modifier = Modifier.fillMaxWidth().testTag("hse-volume"))
                         }
-                        if (g.motifAffiche) {
-                            OutlinedTextField(motif, { motif = it.take(DemandesAValider.MAX_MOTIF) }, label = { Text(if (g.motifObligatoire) "Motif (obligatoire)" else "Motif (facultatif)") }, minLines = 2, modifier = Modifier.fillMaxWidth().testTag("hse-motif"))
+                        if (g.code != "accordee") {
+                            Text("Motif (obligatoire)", style = MaterialTheme.typography.labelMedium)
+                            DemandesAValider.MOTIFS_DECISION.forEach { (code, libelle) ->
+                                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(motif == code, onClick = { motif = code }, role = Role.RadioButton).testTag("hse-motif-$code"), verticalAlignment = Alignment.CenterVertically) {
+                                    RadioButton(motif == code, onClick = null)
+                                    Text(libelle, Modifier.padding(start = 8.dp))
+                                }
+                            }
+                        }
+                        if (dep) {
+                            Text("Dépasse ce qui reste de l'enveloppe : confirmez en indiquant un motif.", style = MaterialTheme.typography.bodyMedium)
+                            OutlinedTextField(motifDepassement, { motifDepassement = it.take(DemandesAValider.MAX_MOTIF) }, label = { Text("Motif du dépassement (obligatoire)") }, minLines = 2, modifier = Modifier.fillMaxWidth().testTag("hse-motif-depassement"))
                         }
                     }
                 },
@@ -337,8 +356,8 @@ fun EcranDemandesAValider(modele: AppModele) {
                     TextButton(enabled = !envoi && decision != null, modifier = Modifier.testTag("hse-confirmer"), onClick = {
                         envoi = true
                         portee.launch {
-                            val r = ecrire(modele, DemandesAValider.intention(g.code, x.demandeId, motif), { erreur = it }) { k -> 
-                                val v = client.versionDemande(x.demandeId) ?: throw IllegalStateException(VERSION_INTROUVABLE)
+                            val r = ecrire(modele, DemandesAValider.intention(g.code, x.demandeId, (motif ?: "") + motifDepassement + volume), { erreur = it }) { k ->
+                                val v = versions[x.demandeId] ?: throw IllegalStateException(VERSION_INTROUVABLE)
                                 client.deciderHse(x.demandeId, decision!!.copy(version = v), k)
                             }
                             if (r != null) info = "Demande ${x.numero} : décision enregistrée (${DemandesAValider.duree(r.volumeAccordeQuarts.toLong())} accordées)."
@@ -366,19 +385,19 @@ fun EcranDemandesAValider(modele: AppModele) {
                         Text("Valider", Modifier.weight(1f))
                         Switch(accepter, { accepter = it }, Modifier.testTag("copies-accepter"))
                     }
-                    OutlinedTextField(motif, { motif = it.take(DemandesAValider.MAX_MOTIF) }, label = { Text("Note (facultatif)") }, modifier = Modifier.fillMaxWidth().testTag("copies-note"))
+                    OutlinedTextField(note, { note = it.take(DemandesAValider.MAX_MOTIF) }, label = { Text(if (accepter) "Note (facultatif)" else "Note (obligatoire pour un refus)") }, modifier = Modifier.fillMaxWidth().testTag("copies-note"))
                 }
             },
             confirmButton = {
-                TextButton(enabled = !envoi && DemandesAValider.motifCopies(motif), modifier = Modifier.testTag("copies-confirmer"), onClick = {
+                TextButton(enabled = !envoi && DemandesAValider.noteCopies(note, accepter), modifier = Modifier.testTag("copies-confirmer"), onClick = {
                     envoi = true
                     portee.launch {
-                        val r = ecrire(modele, DemandesAValider.intention("copies-$accepter", x.demandeId, motif), { erreur = it }) { k -> client.validerCopies(x.demandeId, accepter, motif, k) }
+                        val r = ecrire(modele, DemandesAValider.intention("copies-$accepter", x.demandeId, note), { erreur = it }) { k -> client.validerCopies(x.demandeId, accepter, note, k) }
                         if (r != null) info = "Tirage ${x.numero} : ${if (accepter) "validé" else "refusé"}."
                         version++
                         envoi = false
                         copies = null
-                        motif = ""
+                        note = ""
                     }
                 }) { Text(if (accepter) "Valider" else "Refuser") }
             },

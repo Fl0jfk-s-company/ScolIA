@@ -22,6 +22,8 @@ data class NatureGuichet(
     @SerialName("delai_traitement_jours") val delaiTraitementJours: Int = 0,
     /** Lien du formulaire dédié (web) : la nature ne se dépose pas depuis ici. */
     val formulaire: String? = null,
+    /** Le serveur exige des informations typées pour cette nature : elle se dépose sur le web. */
+    @SerialName("champs_obligatoires") val champsObligatoires: Boolean = false,
 )
 
 @Serializable
@@ -144,7 +146,7 @@ object Demandes {
         c.profil == Profil.PERSONNEL && (c.a("demandes.deposer") || c.a("demandes.traiter"))
     }
 
-    const val MAX_OBJET = 200
+    const val MAX_OBJET = 140
     const val MAX_TEXTE = 2000
 
     fun libelleStatut(s: String) = when (s) {
@@ -186,10 +188,10 @@ object Demandes {
         else -> 2
     }
 
-    fun annulable(d: DemandeGuichet) = d.statut in listOf("brouillon", "deposee", "en_attente_demandeur")
+    fun annulable(d: DemandeGuichet) = d.statut in listOf("brouillon", "deposee")
 
-    fun nomsDeposables(g: GuichetDemandes) = g.natures.filter { it.formulaire == null && !it.eleveRequis }
-    fun surLeWeb(g: GuichetDemandes) = g.natures.filter { it.formulaire != null || it.eleveRequis }
+    fun nomsDeposables(g: GuichetDemandes) = g.natures.filter { it.formulaire == null && !it.eleveRequis && !it.champsObligatoires }
+    fun surLeWeb(g: GuichetDemandes) = g.natures.filter { it.formulaire != null || it.eleveRequis || it.champsObligatoires }
 
     fun descriptionNature(n: NatureGuichet): String = buildString {
         n.messageAccueil?.takeIf { it.isNotBlank() }?.let { append(it).append(' ') }
@@ -199,7 +201,7 @@ object Demandes {
     fun corps(nature: NatureGuichet?, objet: String, texte: String): DepotDemandeBody? {
         val o = objet.trim()
         val t = texte.trim()
-        if (nature == null || nature.formulaire != null || nature.eleveRequis) return null
+        if (nature == null || nature.formulaire != null || nature.eleveRequis || nature.champsObligatoires) return null
         if (o.isEmpty() || o.length > MAX_OBJET || t.length > MAX_TEXTE) return null
         return DepotDemandeBody(nature.code, o, t.ifEmpty { null })
     }
@@ -244,7 +246,18 @@ object DemandesAValider {
         c.profil == Profil.PERSONNEL && (c.a("demandes.hse.decider") || c.a("demandes.repro.valider"))
     }
 
-    const val MAX_MOTIF = 500
+    const val MAX_MOTIF = 300
+
+    /** Motifs de refus ou d'accord partiel : les codes du serveur (jamais de texte libre). */
+    val MOTIFS_DECISION = listOf(
+        "budget" to "Budget",
+        "pas_besoin" to "Pas de besoin",
+        "hors_perimetre" to "Hors périmètre",
+        "volume_excessif" to "Volume excessif",
+        "autre" to "Autre",
+    )
+
+    fun libelleMotif(code: String) = MOTIFS_DECISION.firstOrNull { it.first == code }?.second ?: code
 
     /** 1 quart = 15 minutes : `6` → « 1 h 30 ». */
     fun duree(quarts: Long): String {
@@ -267,7 +280,7 @@ object DemandesAValider {
         return q.toInt()
     }
 
-    fun titreHse(l: LigneHse) = "${l.numero} · ${l.motif}"
+    fun titreHse(l: LigneHse) = "${l.numero} · ${libelleMotif(l.motif)}"
     fun detailHse(l: LigneHse): String = buildString {
         append("Demandé : ").append(duree(l.volumeDemandeQuarts.toLong()))
         l.volumeAccordeQuarts?.let { append(" · accordé : ").append(duree(it.toLong())) }
@@ -279,20 +292,26 @@ object DemandesAValider {
         if (!e.saisie) "Aucune enveloppe saisie pour cette année."
         else "Enveloppe : ${duree(e.totalQuarts)} · engagé ${duree(e.engageQuarts)} · restant ${duree(e.restantQuarts)}"
 
-    /** Le volume demandé dépasse ce qui reste de l'enveloppe : la décision exige une confirmation et un motif. */
-    fun depasse(l: LigneHse, e: EnveloppeHse?) = e != null && e.saisie && l.volumeDemandeQuarts > e.restantQuarts
+    /** Le volume décidé (demandé, ou accordé en cas d'accord partiel) dépasse ce qui reste de l'enveloppe : confirmation et motif exigés. */
+    fun depasse(l: LigneHse, e: EnveloppeHse?, volumeAccordeQuarts: Int? = null) =
+        e != null && e.saisie && (volumeAccordeQuarts ?: l.volumeDemandeQuarts) > e.restantQuarts + (l.volumeAccordeQuarts ?: 0)
 
-    fun decision(code: String, version: Int, motif: String, volume: String, depasse: Boolean, volumeDemande: Int): DecisionHseBody? {
-        val m = motif.trim()
-        if (m.length > MAX_MOTIF) return null
-        if (depasse && m.isEmpty()) return null
-        val md = if (depasse) m else null
+    /**
+     * `motifCode` : un des codes de [MOTIFS_DECISION] (refus, accord partiel) ; `motifDepassement` : texte libre, seulement quand
+     * l'enveloppe est dépassée. Le dépassement d'un accord partiel se calcule sur le volume accordé : `depasse` est donné par l'appelant.
+     */
+    fun decision(code: String, version: Int, motifCode: String?, volume: String, depasse: Boolean, volumeDemande: Int, motifDepassement: String = ""): DecisionHseBody? {
+        val md = motifDepassement.trim()
+        if (md.length > MAX_MOTIF) return null
+        if (depasse && md.isEmpty()) return null
+        val mdEnvoye = if (depasse) md else null
+        val codeOk = motifCode != null && MOTIFS_DECISION.any { it.first == motifCode }
         return when (code) {
-            "accordee" -> DecisionHseBody("accordee", null, m.ifEmpty { null }, depasse, md, version)
-            "refusee" -> if (m.isEmpty()) null else DecisionHseBody("refusee", null, m, false, null, version)
+            "accordee" -> DecisionHseBody("accordee", null, null, depasse, mdEnvoye, version)
+            "refusee" -> if (!codeOk) null else DecisionHseBody("refusee", null, motifCode, false, null, version)
             "accordee_partiellement" -> {
                 val q = quartsDepuisHeures(volume) ?: return null
-                if (m.isEmpty() || q >= volumeDemande) null else DecisionHseBody("accordee_partiellement", q, m, depasse, md, version)
+                if (!codeOk || q >= volumeDemande) null else DecisionHseBody("accordee_partiellement", q, motifCode, depasse, mdEnvoye, version)
             }
             else -> null
         }
@@ -318,7 +337,8 @@ object DemandesAValider {
         if (l.avertissementDelai) append(" · délai court")
     }
 
-    fun motifCopies(m: String): Boolean = m.trim().length <= MAX_MOTIF
+    /** Un refus de tirage s'accompagne d'une note (300 caractères au plus) ; pour une validation elle est facultative. */
+    fun noteCopies(note: String, accepter: Boolean): Boolean = note.trim().length <= MAX_MOTIF && (accepter || note.isNotBlank())
 
     fun questionHse(l: LigneHse, libelle: String) = "$libelle la demande d'HSE ${l.numero} ?"
     fun questionCopies(l: LigneCopies, accepter: Boolean) = (if (accepter) "Valider" else "Refuser") + " le tirage ${l.numero} ?"
@@ -361,7 +381,7 @@ suspend fun ApiClient.validerCopies(id: String, accepter: Boolean, note: String?
         cle = cle,
     )
 
-/** Version courante d'une demande, lue dans « Ma file » (le serveur la compare à l'écriture : 409 si elle a changé). */
-suspend fun ApiClient.versionDemande(id: String): Int? = maFileDemandes().firstOrNull { it.id == id }?.version
+/** Versions des demandes de « Ma file », lues avec la liste : on décide sur ce que la personne a sous les yeux (le serveur répond 409 si cela a changé). */
+suspend fun ApiClient.versionsFileDemandes(): Map<String, Int> = maFileDemandes().associate { it.id to it.version }
 
 const val VERSION_INTROUVABLE = "Cette demande n'est plus dans votre file : actualisez la liste avant de décider."

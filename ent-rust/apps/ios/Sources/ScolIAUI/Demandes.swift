@@ -202,7 +202,10 @@ struct EcranDemandesAValider: View {
     @State private var hse: LigneHse?
     @State private var choixHse = false
     @State private var geste: GesteHse?
-    @State private var motif = ""
+    @State private var motifCode: String?
+    @State private var motifDepassement = ""
+    @State private var note = ""
+    @State private var versions: [String: Int] = [:]
     @State private var volume = ""
     @State private var copies: LigneCopies?
     @State private var accepter = true
@@ -220,12 +223,13 @@ struct EcranDemandesAValider: View {
             case .hse:
                 Chargeur(modele: modele, cle: "valider-hse#\(version)", charger: {
                     enveloppe = try? await modele.client!.enveloppeHse()
+                    versions = (try? await modele.client!.versionsFileDemandes()) ?? [:]
                     return direct(try await modele.client!.hseADecider())
                 }) { l, recharger in
                     if let e = enveloppe { Text(DemandesAValider.resumeEnveloppe(e)).font(.subheadline) }
                     if l.isEmpty { Text("Aucune demande d'HSE à décider.").font(.subheadline) }
                     ForEach(l) { x in
-                        Button { erreur = nil; info = nil; hse = x; choixHse = true } label: {
+                        Button { erreur = nil; info = nil; motifCode = nil; motifDepassement = ""; volume = ""; hse = x; choixHse = true } label: {
                             Ligne(titre: DemandesAValider.titreHse(x), detail: DemandesAValider.detailHse(x))
                         }.buttonStyle(.plain)
                     }
@@ -235,7 +239,7 @@ struct EcranDemandesAValider: View {
                 Chargeur(modele: modele, cle: "valider-copies#\(version)", charger: { direct(try await modele.client!.copiesAValider()) }) { l, recharger in
                     if l.isEmpty { Text("Aucun tirage à valider.").font(.subheadline) }
                     ForEach(l) { x in
-                        Button { erreur = nil; info = nil; motif = ""; accepter = true; copies = x } label: {
+                        Button { erreur = nil; info = nil; note = ""; accepter = true; copies = x } label: {
                             Ligne(titre: DemandesAValider.titreCopies(x), detail: DemandesAValider.detailCopies(x))
                         }.buttonStyle(.plain)
                     }
@@ -261,14 +265,19 @@ struct EcranDemandesAValider: View {
     }
 
     private func ouvrir(_ g: GesteHse) {
-        motif = ""
+        motifCode = nil
+        motifDepassement = ""
         volume = ""
         geste = g
     }
 
+    private func depasseDecision(_ g: GesteHse, _ x: LigneHse) -> Bool {
+        DemandesAValider.depasse(x, enveloppe, volumeAccordeQuarts: g.code == "accordee_partiellement" ? DemandesAValider.quartsDepuisHeures(volume) : nil)
+    }
+
     private func decision(_ g: GesteHse) -> DecisionHseBody? {
         guard let x = hse else { return nil }
-        return DemandesAValider.decision(code: g.code, version: 0, motif: motif, volume: volume, depasse: DemandesAValider.depasse(x, enveloppe), volumeDemande: x.volumeDemandeQuarts)
+        return DemandesAValider.decision(code: g.code, version: 0, motifCode: motifCode, volume: volume, depasse: depasseDecision(g, x), volumeDemande: x.volumeDemandeQuarts, motifDepassement: motifDepassement)
     }
 
     private func feuilleHse(_ g: GesteHse) -> some View {
@@ -278,8 +287,18 @@ struct EcranDemandesAValider: View {
                 if g.code == "accordee_partiellement" {
                     Section("Volume accordé (heures, ex. 1,5)") { TextField("Heures", text: $volume).keyboardType(.decimalPad) }
                 }
-                if g.motifObligatoire {
-                    Section("Motif (obligatoire)") { TextField("Motif", text: $motif, axis: .vertical).lineLimit(2...6) }
+                if g.code != "accordee" {
+                    Section("Motif (obligatoire)") {
+                        Picker("Motif", selection: $motifCode) {
+                            Text("Choisir…").tag(String?.none)
+                            ForEach(DemandesAValider.motifsDecision, id: \.code) { Text($0.libelle).tag(Optional($0.code)) }
+                        }
+                    }
+                }
+                if let x = hse, depasseDecision(g, x) {
+                    Section("Dépasse ce qui reste de l'enveloppe : motif du dépassement (obligatoire)") {
+                        TextField("Motif du dépassement", text: $motifDepassement, axis: .vertical).lineLimit(2...6)
+                    }
                 }
                 Section {
                     Button(g.libelle) { Task { await decider(g) } }.disabled(envoi || decision(g) == nil)
@@ -297,9 +316,9 @@ struct EcranDemandesAValider: View {
             Form {
                 Section { Text(DemandesAValider.questionCopies(x, accepter: accepter)); Text(DemandesAValider.detailCopies(x)).font(.footnote) }
                 Section { Toggle("Valider", isOn: $accepter) }
-                Section("Note (facultatif)") { TextField("Note", text: $motif, axis: .vertical).lineLimit(1...4) }
+                Section(accepter ? "Note (facultatif)" : "Note (obligatoire pour un refus)") { TextField("Note", text: $note, axis: .vertical).lineLimit(1...4) }
                 Section {
-                    Button(accepter ? "Valider" : "Refuser") { Task { await validerCopies(x) } }.disabled(envoi || !DemandesAValider.motifCopies(motif))
+                    Button(accepter ? "Valider" : "Refuser") { Task { await validerCopies(x) } }.disabled(envoi || !DemandesAValider.noteCopies(note, accepter: accepter))
                     Button("Retour", role: .cancel) { copies = nil }.disabled(envoi)
                 }
             }
@@ -315,9 +334,10 @@ struct EcranDemandesAValider: View {
         envoi = true
         erreur = nil
         defer { envoi = false; geste = nil; hse = nil }
-        let m = motif
+        let m = (motifCode ?? "") + motifDepassement + volume
+        let versionAffichee = versions[x.demandeId]
         let r = await ecrire(modele, DemandesAValider.intention(g.code, x.demandeId, motif: m), erreur: { erreur = $0 }) { (c: ApiClient, k: String) -> ResultatDecisionHse in
-            guard let v = try await c.versionDemande(x.demandeId) else { throw ErreurDemande.versionIntrouvable }
+            guard let v = versionAffichee else { throw ErreurDemande.versionIntrouvable }
             return try await c.deciderHse(x.demandeId, d.avecVersion(v), cle: k)
         }
         if let r = r { info = "Demande \(x.numero) : décision enregistrée (\(DemandesAValider.duree(Int64(r.volumeAccordeQuarts))) accordées)." }
@@ -328,8 +348,8 @@ struct EcranDemandesAValider: View {
     private func validerCopies(_ x: LigneCopies) async {
         envoi = true
         erreur = nil
-        defer { envoi = false; copies = nil; motif = "" }
-        let (a, m) = (accepter, motif)
+        defer { envoi = false; copies = nil; note = "" }
+        let (a, m) = (accepter, note)
         let r = await ecrire(modele, DemandesAValider.intention("copies-\(a)", x.demandeId, motif: m), erreur: { erreur = $0 }) { c, k in
             try await c.validerCopies(x.demandeId, accepter: a, note: m, cle: k)
         }

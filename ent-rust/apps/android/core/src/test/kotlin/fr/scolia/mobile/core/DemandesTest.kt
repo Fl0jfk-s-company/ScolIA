@@ -15,7 +15,7 @@ class DemandesTest {
     private fun d(statut: String, objet: String? = "Objet") = DemandeGuichet("1", "DEM-1", "n", statut, objet = objet, deposeLe = "2027-03-08T09:30:00Z", version = 2)
     private fun f(statut: String = "deposee", urgence: String = "normale", prise: Boolean = false, conf: String = "C0") =
         DemandeFile("1", "DEM-1", "n", statut, conf, urgence, "Objet", "2027-03-08T09:30:00Z", prise, 1)
-    private fun nature(formulaire: String? = null, eleve: Boolean = false) = NatureGuichet("n", "Attestation", formulaire = formulaire, eleveRequis = eleve, delaiTraitementJours = 2, messageAccueil = "Sous deux jours.")
+    private fun nature(formulaire: String? = null, eleve: Boolean = false, champs: Boolean = false) = NatureGuichet("n", "Attestation", formulaire = formulaire, eleveRequis = eleve, champsObligatoires = champs, delaiTraitementJours = 2, messageAccueil = "Sous deux jours.")
 
     @Test
     fun modules_selon_les_droits() {
@@ -37,15 +37,17 @@ class DemandesTest {
         assertEquals("DEM-1 · Sans objet", Demandes.titre(d("prise", null)))
         assertEquals("Prise en charge · déposée le 08/03/2027", Demandes.detail(d("prise")))
         assertTrue(Demandes.annulable(d("deposee")))
+        assertFalse(Demandes.annulable(d("en_attente_demandeur")))
         assertFalse(Demandes.annulable(d("prise")))
         assertFalse(Demandes.annulable(d("close")))
     }
 
     @Test
     fun depot_au_guichet() {
-        val g = GuichetDemandes(listOf(nature(), nature("/web/demandes/hse"), nature(eleve = true)))
+        val g = GuichetDemandes(listOf(nature(), nature("/web/demandes/hse"), nature(eleve = true), nature(champs = true)))
         assertEquals(1, Demandes.nomsDeposables(g).size)
-        assertEquals(2, Demandes.surLeWeb(g).size)
+        assertEquals(3, Demandes.surLeWeb(g).size)
+        assertNull(Demandes.corps(nature(champs = true), "Panne", "Texte"))
         assertEquals("Sous deux jours. Délai habituel : 2 jour(s).", Demandes.descriptionNature(nature()))
         val b = assertNotNull(Demandes.corps(nature(), " Attestation ", " Pour la CAF "))
         assertEquals(DepotDemandeBody("n", "Attestation", "Pour la CAF"), b)
@@ -85,16 +87,25 @@ class DemandesTest {
         assertFalse(DemandesAValider.depasse(l, e.copy(restantQuarts = 280)))
         assertFalse(DemandesAValider.depasse(l, EnveloppeHse(saisie = false)))
         assertEquals("Enveloppe : 100 h · engagé 30 h · restant 1 h 15", DemandesAValider.resumeEnveloppe(e))
-        assertEquals("accordee", assertNotNull(DemandesAValider.decision("accordee", 3, "", "", false, 8)).decision)
-        assertNull(DemandesAValider.decision("accordee", 3, " ", "", true, 8))
-        assertNotNull(DemandesAValider.decision("accordee", 3, "Remplacement urgent", "", true, 8)).also {
-            assertTrue(it.confirmerDepassement); assertEquals("Remplacement urgent", it.motifDepassement)
+        assertEquals("accordee", assertNotNull(DemandesAValider.decision("accordee", 3, null, "", false, 8)).decision)
+        assertNull(DemandesAValider.decision("accordee", 3, null, "", true, 8, " "))
+        assertNotNull(DemandesAValider.decision("accordee", 3, null, "", true, 8, "Remplacement urgent")).also {
+            assertTrue(it.confirmerDepassement); assertEquals("Remplacement urgent", it.motifDepassement); assertNull(it.motif)
         }
-        assertNull(DemandesAValider.decision("refusee", 3, "", "", false, 8))
-        assertEquals("refusee", assertNotNull(DemandesAValider.decision("refusee", 3, "Hors budget", "", false, 8)).decision)
-        assertEquals(4, assertNotNull(DemandesAValider.decision("accordee_partiellement", 3, "Moins", "1", false, 8)).volumeQuarts)
-        assertNull(DemandesAValider.decision("accordee_partiellement", 3, "Moins", "2", false, 8))
-        assertNull(DemandesAValider.decision("accordee_partiellement", 3, "", "1", false, 8))
+        assertNull(DemandesAValider.decision("refusee", 3, null, "", false, 8))
+        assertNull(DemandesAValider.decision("refusee", 3, "Hors budget", "", false, 8))
+        assertEquals("budget", assertNotNull(DemandesAValider.decision("refusee", 3, "budget", "", false, 8)).motif)
+        assertEquals(4, assertNotNull(DemandesAValider.decision("accordee_partiellement", 3, "volume_excessif", "1", false, 8)).volumeQuarts)
+        assertNull(DemandesAValider.decision("accordee_partiellement", 3, "volume_excessif", "2", false, 8))
+        assertNull(DemandesAValider.decision("accordee_partiellement", 3, null, "1", false, 8))
+        // Accord partiel : le dépassement se juge sur le volume accordé, pas sur le volume demandé.
+        assertFalse(DemandesAValider.depasse(l, e.copy(restantQuarts = 4), 4))
+        assertTrue(DemandesAValider.depasse(l, e.copy(restantQuarts = 3), 4))
+        assertEquals("Budget", DemandesAValider.libelleMotif("budget"))
+        assertEquals("DEM-9 · Remplacement", DemandesAValider.titreHse(l.copy(motif = "Remplacement")))
+        assertFalse(DemandesAValider.noteCopies("", false))
+        assertTrue(DemandesAValider.noteCopies("", true))
+        assertFalse(DemandesAValider.noteCopies("x".repeat(301), true))
     }
 
     @Test
