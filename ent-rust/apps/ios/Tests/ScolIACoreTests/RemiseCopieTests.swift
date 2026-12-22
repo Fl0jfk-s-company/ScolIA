@@ -69,6 +69,13 @@ final class RemiseCopieTests: XCTestCase {
         XCTAssertEqual(RemiseCopie.texteInitial(sansBrouillon), "Réponse déposée")
         XCTAssertTrue(RemiseCopie.confirmationDepot(remise(nbDepots: 1)).contains("remplacera le précédent"))
         XCTAssertFalse(RemiseCopie.confirmationDepot(remise()).contains("remplacera"))
+        var avecFichiers = remise(nbDepots: 1)
+        avecFichiers = RemiseLue(travailId: avecFichiers.travailId, titre: avecFichiers.titre, etat: avecFichiers.etat, statut: avecFichiers.statut, echeanceJour: avecFichiers.echeanceJour, echeanceHeure: avecFichiers.echeanceHeure, peutDeposer: true, brouillon: avecFichiers.brouillon, depots: [AccuseCopie(numero: 1, recuJour: "2026-12-21", recuHeure: "17:42:05", nbFichiers: 2, texte: "Réponse déposée", courant: true)], nbDepots: 1)
+        XCTAssertTrue(RemiseCopie.confirmationDepot(avecFichiers).contains("2 fichier(s)"))
+        XCTAssertFalse(RemiseCopie.confirmationDepot(remise(nbDepots: 1)).contains("fichier(s)"))
+        XCTAssertTrue(RemiseCopie.brouillonPossible(remise("brouillon")))
+        XCTAssertFalse(RemiseCopie.brouillonPossible(remise("deposee")))
+        XCTAssertEqual(RemiseCopie.famille("t1"), "copie:t1:")
     }
 
     func testRetourSansNoteInventee() {

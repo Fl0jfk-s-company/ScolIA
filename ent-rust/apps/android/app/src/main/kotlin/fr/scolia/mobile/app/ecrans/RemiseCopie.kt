@@ -146,19 +146,21 @@ private fun DetailRemise(modele: AppModele, travailId: String, retour: () -> Uni
                     modifier = Modifier.fillMaxWidth().testTag("rendu-commentaire"),
                 )
                 Text("Les fichiers et photos de copie se déposent sur le site de l'établissement.", style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(
-                    enabled = !envoi,
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("rendu-brouillon"),
-                    onClick = {
-                        val corps = RemiseCopie.corps(t, c, pourDepot = false) ?: return@OutlinedButton
-                        portee.launch {
-                            executer {
-                                modele.cles.executer(RemiseCopie.intentionBrouillon(travailId, corps)) { k -> client.enregistrerBrouillon(travailId, corps, k) }
-                                resultat = "Brouillon enregistré. Il n'est pas encore déposé."
+                if (RemiseCopie.brouillonPossible(r)) {
+                    OutlinedButton(
+                        enabled = !envoi,
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("rendu-brouillon"),
+                        onClick = {
+                            val corps = RemiseCopie.corps(t, c, pourDepot = false) ?: return@OutlinedButton
+                            portee.launch {
+                                executer {
+                                    modele.cles.executer(RemiseCopie.intentionBrouillon(travailId, corps), famille = RemiseCopie.famille(travailId)) { k -> client.enregistrerBrouillon(travailId, corps, k) }
+                                    resultat = "Brouillon enregistré. Il n'est pas encore déposé."
+                                }
                             }
-                        }
-                    },
-                ) { Text("Enregistrer le brouillon") }
+                        },
+                    ) { Text("Enregistrer le brouillon") }
+                }
                 Button(
                     enabled = !envoi,
                     modifier = Modifier.heightIn(min = 48.dp).testTag("rendu-deposer"),
@@ -205,11 +207,11 @@ private fun DetailRemise(modele: AppModele, travailId: String, retour: () -> Uni
                                     executer {
                                         if (g == GesteRemise.DEPOT) {
                                             val corps = RemiseCopie.corps(t, c, pourDepot = true) ?: return@executer
-                                            val a = modele.cles.executer(RemiseCopie.intentionDepot(travailId, corps)) { k -> client.deposerCopie(travailId, corps, k) }
+                                            val a = modele.cles.executer(RemiseCopie.intentionDepot(travailId, corps), famille = RemiseCopie.famille(travailId)) { k -> client.deposerCopie(travailId, corps, k) }
                                             resultat = RemiseCopie.accuse(a) + "."
                                         } else {
                                             if (erreurMessage != null) return@executer
-                                            modele.cles.executer(RemiseCopie.intentionDelai(travailId, message)) { k -> client.demanderDelai(travailId, message, k) }
+                                            modele.cles.executer(RemiseCopie.intentionDelai(travailId, message), famille = RemiseCopie.famille(travailId)) { k -> client.demanderDelai(travailId, message, k) }
                                             resultat = "Demande de délai envoyée."
                                         }
                                         geste = null

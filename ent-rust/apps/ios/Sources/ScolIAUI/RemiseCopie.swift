@@ -104,12 +104,14 @@ private struct DetailRemise: View {
                 Text("Les fichiers et photos de copie se déposent sur le site de l'établissement.").font(.footnote)
             }
             Section {
-                Button("Enregistrer le brouillon") {
-                    guard let corps = RemiseCopie.corps(texte: t.wrappedValue, commentaire: c.wrappedValue, pourDepot: false) else { return }
-                    Task { await brouillon(corps) }
+                if RemiseCopie.brouillonPossible(r) {
+                    Button("Enregistrer le brouillon") {
+                        guard let corps = RemiseCopie.corps(texte: t.wrappedValue, commentaire: c.wrappedValue, pourDepot: false) else { return }
+                        Task { await brouillon(corps) }
+                    }
+                    .disabled(envoi)
+                    .accessibilityIdentifier("rendu-brouillon")
                 }
-                .disabled(envoi)
-                .accessibilityIdentifier("rendu-brouillon")
                 Button("Déposer") {
                     tente = true
                     if RemiseCopie.corps(texte: t.wrappedValue, commentaire: c.wrappedValue, pourDepot: true) != nil { geste = .depot }
@@ -164,7 +166,7 @@ private struct DetailRemise: View {
     private func brouillon(_ corps: CorpsCopie) async {
         let id = travailId
         await executer {
-            _ = try await modele.cles.executer(RemiseCopie.intentionBrouillon(id, corps)) { (k: String) async throws -> RemiseLue in
+            _ = try await modele.cles.executer(RemiseCopie.intentionBrouillon(id, corps), famille: RemiseCopie.famille(id)) { (k: String) async throws -> RemiseLue in
                 try await modele.client!.enregistrerBrouillon(id, corps, cle: k)
             }
             resultat = "Brouillon enregistré. Il n'est pas encore déposé."
@@ -175,7 +177,7 @@ private struct DetailRemise: View {
     private func deposer(_ corps: CorpsCopie) async {
         let id = travailId
         await executer {
-            let a = try await modele.cles.executer(RemiseCopie.intentionDepot(id, corps)) { (k: String) async throws -> AccuseCopie in
+            let a = try await modele.cles.executer(RemiseCopie.intentionDepot(id, corps), famille: RemiseCopie.famille(id)) { (k: String) async throws -> AccuseCopie in
                 try await modele.client!.deposerCopie(id, corps, cle: k)
             }
             resultat = RemiseCopie.accuse(a) + "."
@@ -189,7 +191,7 @@ private struct DetailRemise: View {
         let m = message
         guard RemiseCopie.erreurDelai(m) == nil else { return }
         await executer {
-            _ = try await modele.cles.executer(RemiseCopie.intentionDelai(id, m)) { (k: String) async throws -> DelaiCopie in
+            _ = try await modele.cles.executer(RemiseCopie.intentionDelai(id, m), famille: RemiseCopie.famille(id)) { (k: String) async throws -> DelaiCopie in
                 try await modele.client!.demanderDelai(id, message: m, cle: k)
             }
             resultat = "Demande de délai envoyée."

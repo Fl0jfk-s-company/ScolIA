@@ -73,6 +73,13 @@ class RemiseCopieTest {
         assertEquals("Réponse déposée", RemiseCopie.texteInitial(remise().copy(brouillon = null, nbDepots = 1, depots = listOf(AccuseCopie(1, courant = true, texte = "Réponse déposée")))))
         assertTrue(RemiseCopie.confirmationDepot(remise(nbDepots = 1)).contains("remplacera le précédent"))
         assertFalse(RemiseCopie.confirmationDepot(remise()).contains("remplacera"))
+        val avecFichiers = remise(nbDepots = 1).let { it.copy(depots = listOf(it.depots[0].copy(nbFichiers = 2))) }
+        assertTrue(RemiseCopie.confirmationDepot(avecFichiers).contains("2 fichier(s)"))
+        assertFalse(RemiseCopie.confirmationDepot(remise(nbDepots = 1)).contains("fichier(s)"))
+        assertTrue(RemiseCopie.brouillonPossible(remise("brouillon")))
+        assertTrue(RemiseCopie.brouillonPossible(remise("a_refaire")))
+        assertFalse(RemiseCopie.brouillonPossible(remise("deposee")))
+        assertEquals("copie:t1:", RemiseCopie.famille("t1"))
     }
 
     @Test

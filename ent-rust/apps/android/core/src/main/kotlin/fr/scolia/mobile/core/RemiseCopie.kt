@@ -13,7 +13,7 @@ import java.time.LocalDate
  * gardée hors ligne. Miroir : `RemiseCopie.swift`.
  */
 object RemiseCopie {
-    val MODULE = Module("REMISE_COPIE", "Mes rendus", 191, "modifier")
+    val MODULE = Module("REMISE_COPIE", "Mes rendus", 162, "modifier")
 
     val DECLARATION: DeclarationModule = declarer(MODULE) { c -> c.profil == Profil.ELEVE }
 
@@ -101,7 +101,18 @@ object RemiseCopie {
 
     fun confirmationDepot(r: RemiseLue): String =
         "Déposer votre réponse pour « ${r.titre} » ? Elle sera horodatée et vous recevrez un accusé de réception." +
-            if (r.nbDepots > 0) " Ce dépôt remplacera le précédent (le professeur voit le dernier)." else ""
+            if (r.nbDepots > 0) " Ce dépôt remplacera le précédent (le professeur voit le dernier)." + avertissementFichiers(r) else ""
+
+    private fun avertissementFichiers(r: RemiseLue): String {
+        val n = r.depots.firstOrNull { it.courant }?.nbFichiers ?: 0
+        return if (n > 0) " Le dépôt actuel comporte $n fichier(s) déposé(s) sur le site : ils ne seront pas repris, seul votre texte sera envoyé." else ""
+    }
+
+    /** Un brouillon n'a de sens qu'avant le dépôt, ou quand le professeur demande de refaire le travail. */
+    fun brouillonPossible(r: RemiseLue): Boolean = r.etat == "aucune" || r.etat == "brouillon" || r.etat == "a_refaire"
+
+    /** Famille de clés d'idempotence : une nouvelle action sur ce travail remplace les clés des précédentes. */
+    fun famille(travailId: String) = "copie:$travailId:"
 
     /** Accusé de réception en clair : `Dépôt n° 1 reçu le 05/12/2026 à 17h42` (+ « en retard »). */
     fun accuse(a: AccuseCopie): String =

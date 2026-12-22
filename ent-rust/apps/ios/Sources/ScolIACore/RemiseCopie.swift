@@ -7,7 +7,7 @@ import Foundation
 /// « je n'arrive pas à déposer » restent sur le web** (D-003), et la famille ne lit jamais les dépôts (R-C37) : écran réservé
 /// à l'élève. Aucune donnée gardée hors ligne.
 public extension Module {
-    static let remiseCopie = Module(id: "remiseCopie", titre: "Mes rendus", ordre: 191, symbole: "square.and.pencil")
+    static let remiseCopie = Module(id: "remiseCopie", titre: "Mes rendus", ordre: 162, symbole: "square.and.pencil")
 }
 
 public enum RemiseCopie {
@@ -122,8 +122,19 @@ public enum RemiseCopie {
 
     public static func confirmationDepot(_ r: RemiseLue) -> String {
         "Déposer votre réponse pour « \(r.titre) » ? Elle sera horodatée et vous recevrez un accusé de réception."
-            + (r.nbDepots > 0 ? " Ce dépôt remplacera le précédent (le professeur voit le dernier)." : "")
+            + (r.nbDepots > 0 ? " Ce dépôt remplacera le précédent (le professeur voit le dernier)." + avertissementFichiers(r) : "")
     }
+
+    private static func avertissementFichiers(_ r: RemiseLue) -> String {
+        let n = r.depots.first { $0.courant }?.nbFichiers ?? 0
+        return n > 0 ? " Le dépôt actuel comporte \(n) fichier(s) déposé(s) sur le site : ils ne seront pas repris, seul votre texte sera envoyé." : ""
+    }
+
+    /// Un brouillon n'a de sens qu'avant le dépôt, ou quand le professeur demande de refaire le travail.
+    public static func brouillonPossible(_ r: RemiseLue) -> Bool { ["aucune", "brouillon", "a_refaire"].contains(r.etat) }
+
+    /// Famille de clés d'idempotence : une nouvelle action sur ce travail remplace les clés des précédentes.
+    public static func famille(_ travailId: String) -> String { "copie:\(travailId):" }
 
     /// Accusé de réception en clair : `Dépôt n° 1 reçu le 21/12/2026 à 17h42` (+ « en retard »).
     public static func accuse(_ a: AccuseCopie) -> String {
