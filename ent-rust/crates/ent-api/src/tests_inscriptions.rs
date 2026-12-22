@@ -384,6 +384,55 @@ async fn preinscription_http_anti_enumeration_droits_isolation() {
         assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
     }
 
+    // PA-10 : un responsable non légal est créé sans autorité parentale ni aucun droit.
+    let eleves = r#"<BEE_ELEVES><PARAMETRES><UAI>0123456A</UAI></PARAMETRES><DONNEES><ELEVES><ELEVE ELEVE_ID="1"><NOM_DE_FAMILLE>Pasdroit</NOM_DE_FAMILLE><PRENOM>Lou</PRENOM><DATE_NAISS>05/06/2014</DATE_NAISS></ELEVE></ELEVES></DONNEES></BEE_ELEVES>"#;
+    let responsables = r#"<BEE_RESPONSABLES><PARAMETRES><UAI>0123456A</UAI></PARAMETRES><DONNEES><PERSONNES><PERSONNE PERSONNE_ID="P1"><NOM_USAGE>Legal</NOM_USAGE></PERSONNE><PERSONNE PERSONNE_ID="P2"><NOM_USAGE>Ecarte</NOM_USAGE></PERSONNE></PERSONNES><RESPONSABLES><RESPONSABLE_ELEVE><ELEVE_ID>1</ELEVE_ID><PERSONNE_ID>P2</PERSONNE_ID><RESP_LEGAL>0</RESP_LEGAL></RESPONSABLE_ELEVE><RESPONSABLE_ELEVE><ELEVE_ID>1</ELEVE_ID><PERSONNE_ID>P1</PERSONNE_ID><RESP_LEGAL>1</RESP_LEGAL></RESPONSABLE_ELEVE></RESPONSABLES></DONNEES></BEE_RESPONSABLES>"#;
+    let mut corps = corps_siecle(eleves);
+    corps["responsables_xml_b64"] = json!(b64(responsables));
+    let (st, b) = appel(
+        &app,
+        "POST",
+        "/imports/siecle",
+        &[("authorization", &adm)],
+        Some(corps),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "{b}");
+    assert!(b.contains("\"nb_non_legaux\":1"), "{b}");
+    let apercu: Value = serde_json::from_str(&b).unwrap();
+    let lot = apercu["lot"]["id"].as_str().expect("lot").to_string();
+    let (st, b) = appel(
+        &app,
+        "POST",
+        &format!("/imports/{lot}/appliquer"),
+        &[("authorization", &adm)],
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    let verif = sqlx::PgPool::connect(&ent_db::url_base_de_test().expect("base"))
+        .await
+        .expect("base de test");
+    let droits: Vec<(String, bool, bool, bool, bool, bool)> = sqlx::query_as(
+        "SELECT p.nom, l.autorite_parentale, l.peut_voir_notes, l.peut_voir_vs,
+                l.peut_justifier_absence, l.est_payeur
+           FROM ent_eleve_lien l
+           JOIN ent_eleve e ON e.id = l.eleve_id
+           JOIN ent_personne p ON p.id = l.personne_id
+          WHERE e.etablissement_id = $1 AND e.nom = 'Pasdroit' ORDER BY p.nom",
+    )
+    .bind(cast.etablissement_id)
+    .fetch_all(&verif)
+    .await
+    .unwrap();
+    assert_eq!(
+        droits,
+        vec![
+            ("Ecarte".to_string(), false, false, false, false, false),
+            ("Legal".to_string(), true, true, true, true, true),
+        ]
+    );
+
     // Invitation inconnue : 400 neutre.
     let (st, _) = appel(
         &app,

@@ -46,6 +46,14 @@ pub fn lignes_rapport(r: &RapportSiecleDto) -> Vec<(&'static str, i32)> {
             "Responsables au-delà de deux (non repris)",
             r.nb_responsables_en_trop,
         ),
+        (
+            "Responsables non légaux (repris sans aucun droit)",
+            r.nb_non_legaux,
+        ),
+        (
+            "dont « responsable légal » absent ou inconnu (à vérifier)",
+            r.nb_legal_a_verifier,
+        ),
     ]
 }
 

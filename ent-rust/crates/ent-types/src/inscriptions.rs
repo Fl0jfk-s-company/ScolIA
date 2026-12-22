@@ -741,6 +741,11 @@ pub struct RapportSiecleDto {
     pub nb_mere: i32,
     pub nb_tuteur: i32,
     pub nb_autre: i32,
+    /// Responsables repris sans autorité parentale ni droits.
+    #[serde(default)]
+    pub nb_non_legaux: i32,
+    #[serde(default)]
+    pub nb_legal_a_verifier: i32,
     pub nb_avertissements: i32,
     pub avertissements: Vec<AvertissementSiecleDto>,
     pub notes: Vec<String>,
