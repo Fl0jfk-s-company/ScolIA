@@ -109,15 +109,18 @@ pub struct ActionsLot {
     pub remettre: bool,
     pub constater: bool,
     pub annuler: bool,
+    /// Fichier déjà produit : l'annulation exige d'attester qu'il n'a pas été déposé à la banque.
+    pub attester_non_depot: bool,
 }
 
-pub fn actions_lot(statut: &str) -> ActionsLot {
+pub fn actions_lot(statut: &str, fichier_produit: bool) -> ActionsLot {
     ActionsLot {
         valider: matches!(statut, "prepare" | "attente_seconde_validation"),
         fichier: matches!(statut, "valide" | "remis"),
         remettre: statut == "valide",
         constater: statut == "remis",
         annuler: matches!(statut, "prepare" | "attente_seconde_validation" | "valide"),
+        attester_non_depot: statut == "valide" && fichier_produit,
     }
 }
 
@@ -249,17 +252,26 @@ mod tests {
     #[test]
     fn actions_selon_l_etat_du_lot() {
         assert!(
-            actions_lot("prepare").valider
-                && actions_lot("prepare").annuler
-                && !actions_lot("prepare").fichier
+            actions_lot("prepare", false).valider
+                && actions_lot("prepare", false).annuler
+                && !actions_lot("prepare", false).fichier
         );
-        let v = actions_lot("valide");
+        let v = actions_lot("valide", false);
         assert!(v.fichier && v.remettre && v.annuler && !v.valider && !v.constater);
-        let r = actions_lot("remis");
+        let r = actions_lot("remis", true);
         assert!(r.fichier && r.constater && !r.annuler && !r.remettre);
-        let e = actions_lot("execute");
+        let e = actions_lot("execute", true);
         assert!(!e.valider && !e.fichier && !e.remettre && !e.constater && !e.annuler);
-        assert!(!actions_lot("annule").annuler);
+        assert!(!actions_lot("annule", true).annuler);
+    }
+
+    /// Un lot dont le fichier existe garde une issue : annulation avec attestation, ou dépôt déclaré à sa date.
+    #[test]
+    fn fichier_produit_l_annulation_demande_une_attestation() {
+        let v = actions_lot("valide", true);
+        assert!(v.annuler && v.attester_non_depot && v.remettre);
+        assert!(!actions_lot("valide", false).attester_non_depot);
+        assert!(!actions_lot("remis", true).attester_non_depot);
     }
 
     #[test]
