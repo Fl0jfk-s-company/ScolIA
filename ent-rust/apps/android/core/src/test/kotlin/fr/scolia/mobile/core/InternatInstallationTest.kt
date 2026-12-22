@@ -59,6 +59,9 @@ class InternatInstallationTest {
         assertEquals("Choisissez un créneau pour l'installation de Léa.", InternatInstallation.etat(libre))
         val parInternat = libre.copy(reservation = ReservationInstallation("r", "c1", "e1", "2026-08-31", "09:00:00", "09:30:00", "confirmee", true))
         assertTrue(InternatInstallation.etat(parInternat).endsWith("(réservé par l'internat)."))
+        assertEquals("Vous pourrez choisir un autre créneau si des places restent.", InternatInstallation.consequenceAnnulation(libre))
+        assertEquals("Vous ne pourrez plus réserver : contactez l'internat.", InternatInstallation.consequenceAnnulation(ferme))
+        assertEquals("internat-installation-reserver:e1:", InternatInstallation.familleReserver("e1"))
         val annulee = libre.copy(reservation = ReservationInstallation("r", "c1", "e1", "2026-08-31", "09:00:00", "09:30:00", "annulee"))
         assertEquals("Choisissez un créneau pour l'installation de Léa.", InternatInstallation.etat(annulee))
     }
@@ -108,4 +111,21 @@ class InternatInstallationTest {
             ),
         )
     }
+
+    @Test
+    fun une_cle_gardee_d_un_autre_creneau_n_est_pas_rejouee() = runTest {
+        val cles = ClesIntention { "cle-" + (compteur++) }
+        val a = ReservationInstallationSaisie("c1", "e1", "2026-08-31", "09:00:00")
+        val b = ReservationInstallationSaisie("c1", "e1", "2026-08-31", "10:00:00")
+        val famille = InternatInstallation.familleReserver("e1")
+        // A : issue incertaine (réseau coupé) : la clé de A est gardée.
+        runCatching { cles.executer(InternatInstallation.intentionReserver(a), famille) { throw ErreurApi.HorsLigne(null) } }
+        // B réussit : les clés sœurs sont oubliées.
+        cles.executer(InternatInstallation.intentionReserver(b), famille) { "ok" }
+        // Revenir à A : nouvelle clé, pas la réponse périmée de la première tentative.
+        val k = cles.executer(InternatInstallation.intentionReserver(a), famille) { it }
+        assertEquals("cle-2", k)
+    }
+
+    private var compteur = 0
 }

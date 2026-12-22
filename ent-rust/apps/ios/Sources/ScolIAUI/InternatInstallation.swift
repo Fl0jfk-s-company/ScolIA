@@ -65,7 +65,7 @@ private struct InstallationEnfant: View {
         .confirmationDialog("Annuler la réservation ?", isPresented: $annuler, titleVisibility: .visible) {
             Button("Annuler la réservation", role: .destructive) { Task { await annulerReservation() } }
         } message: {
-            if let r = i.reservation { Text("\(i.prenom) : \(InternatInstallation.libelleReservation(r)). Vous pourrez choisir un autre créneau si des places restent.") }
+            if let r = i.reservation { Text("\(i.prenom) : \(InternatInstallation.libelleReservation(r)). \(InternatInstallation.consequenceAnnulation(i))") }
         }
     }
 
@@ -73,7 +73,7 @@ private struct InstallationEnfant: View {
     private func reserver(_ c: CreneauInstallation) async {
         let corps = ReservationInstallationSaisie(campagneId: i.creneaux.campagneId, eleveId: i.eleveId, jour: c.jour, debut: c.debut)
         await agir(InternatInstallation.reserve) {
-            _ = try await modele.cles.executer(InternatInstallation.intentionReserver(corps)) { (k: String) async throws -> ReservationInstallation in
+            _ = try await modele.cles.executer(InternatInstallation.intentionReserver(corps), famille: InternatInstallation.familleReserver(i.eleveId)) { (k: String) async throws -> ReservationInstallation in
                 try await modele.client!.reserverInstallation(corps, cle: k)
             }
         }

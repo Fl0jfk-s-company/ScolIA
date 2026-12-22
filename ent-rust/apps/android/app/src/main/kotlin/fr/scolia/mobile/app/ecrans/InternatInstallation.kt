@@ -130,7 +130,7 @@ private fun InstallationEnfant(modele: AppModele, i: InstallationFamille, rechar
                 TextButton(enabled = !envoi, modifier = Modifier.testTag("installation-confirmer"), onClick = {
                     val corps = ReservationInstallationSaisie(i.creneaux.campagneId, i.eleveId, c.jour, c.debut)
                     agir(InternatInstallation.RESERVE) {
-                        modele.cles.executer(InternatInstallation.intentionReserver(corps)) { k -> modele.client!!.reserverInstallation(corps, k) }
+                        modele.cles.executer(InternatInstallation.intentionReserver(corps), InternatInstallation.familleReserver(i.eleveId)) { k -> modele.client!!.reserverInstallation(corps, k) }
                     }
                 }) { Text("Confirmer") }
             },
@@ -142,7 +142,7 @@ private fun InstallationEnfant(modele: AppModele, i: InstallationFamille, rechar
             properties = DIALOGUE_SECURISE,
             onDismissRequest = { if (!envoi) annuler = false },
             title = { Text("Annuler la réservation ?") },
-            text = { Text("${i.prenom} : ${InternatInstallation.libelleReservation(r)}. Vous pourrez choisir un autre créneau si des places restent.") },
+            text = { Text("${i.prenom} : ${InternatInstallation.libelleReservation(r)}. ${InternatInstallation.consequenceAnnulation(i)}") },
             confirmButton = {
                 TextButton(enabled = !envoi, modifier = Modifier.testTag("installation-confirmer-annulation"), onClick = {
                     agir(InternatInstallation.ANNULE) {
