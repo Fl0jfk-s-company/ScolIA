@@ -21,6 +21,7 @@ object RegistreModules {
         FacturesAViser.DECLARATION,
         Annuaire.DECLARATION_SERVICE,
         Cdi.DECLARATION,
+        ExamensCentre.DECLARATION,
         PaieCompteurs.DECLARATION,
         ArretPaie.DECLARATION,
         DECLARATION_ANNONCES,
