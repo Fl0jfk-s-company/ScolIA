@@ -1,0 +1,50 @@
+{
+  "corps": {
+    "commande": {
+      "annulee_motif": null,
+      "close_motif": null,
+      "contrat_id": null,
+      "cree_le": "2026-12-11T08:00:00Z",
+      "date_livraison_prevue": "2027-01-10",
+      "depassement": false,
+      "envoyee_le": "2026-12-11T08:00:00Z",
+      "etat": "emise",
+      "fournisseur_id": "00000000-0000-4000-8000-000000000105",
+      "fournisseur_nom": "Papeterie du centre",
+      "fournisseur_numero": "F-0001",
+      "id": "00000000-0000-4000-8000-000000000104",
+      "lieu_livraison": "Secrétariat",
+      "motif_sans_demande": null,
+      "numero": "BC-2026-0007",
+      "objet": "Ramettes de papier",
+      "passee_par_user_id": "00000000-0000-4000-8000-000000000102",
+      "total_ht_centimes": 12504,
+      "total_ttc_centimes": 15005,
+      "total_tva_centimes": 2501
+    },
+    "demandes": [
+      "DA-2026-0004"
+    ],
+    "engagements": [],
+    "lignes": [
+      {
+        "compte_numero": "606400",
+        "designation": "Ramette A4 80 g",
+        "id": "00000000-0000-4000-8000-000000000106",
+        "ordre": 1,
+        "prix_unitaire_ht_centimes": 1250,
+        "quantite": 10,
+        "quantite_conforme": 0,
+        "quantite_ecart": 0,
+        "reste_a_recevoir": 10,
+        "total_ht_centimes": 12504,
+        "total_tva_centimes": 2501,
+        "tva_bp": 2000,
+        "unite": "u"
+      }
+    ],
+    "receptions": []
+  },
+  "route": "GET /comptabilite/achats/commandes/{id}",
+  "statut": 200
+}

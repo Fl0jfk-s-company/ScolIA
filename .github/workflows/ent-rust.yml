@@ -378,21 +378,12 @@ jobs:
       fail-fast: false      # voir tous les échecs d'un coup
       matrix:
         tranche: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:18  # miroir ECR Public : Docker Hub refuse (429) les pulls simultanes (16-12)
-        env:
-          POSTGRES_USER: ent_ci
-          POSTGRES_DB: ent_ci_test
-          POSTGRES_HOST_AUTH_METHOD: trust   # conteneur jetable, accessible au seul runner
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U ent_ci -d ent_ci_test" --health-interval 5s --health-timeout 5s --health-retries 20 --tmpfs /var/lib/postgresql:rw,size=3g
     env:
       ENT_DATABASE_URL: postgres://ent_ci@127.0.0.1:5432/ent_ci_test
       ENT_ENV: test   # gate_open fail-closed (1b5b1b47) : POST /auth/register des tests L2 exige un env non productif
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/postgres18   # PostgreSQL 18 local : plus de pull de registre (18-12, « Data limit exceeded »)
       - uses: ./.github/actions/postgres-rapide
       - uses: dtolnay/rust-toolchain@master
         with:
@@ -435,22 +426,13 @@ jobs:
       fail-fast: false
       matrix:
         tranche: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:18  # miroir ECR Public : Docker Hub refuse (429) les pulls simultanes (16-12)
-        env:
-          POSTGRES_USER: ent_ci
-          POSTGRES_DB: ent_ci_test
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U ent_ci -d ent_ci_test" --health-interval 5s --health-timeout 5s --health-retries 20 --tmpfs /var/lib/postgresql:rw,size=3g
     env:
       ENT_DATABASE_URL: postgres://ent_ci@127.0.0.1:5432/ent_ci_test
       ENT_ENV: test
       ENT_RLS_MODE: strict
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/postgres18   # PostgreSQL 18 local : plus de pull de registre (18-12, « Data limit exceeded »)
       - uses: ./.github/actions/postgres-rapide
       - uses: dtolnay/rust-toolchain@master
         with:
@@ -482,21 +464,12 @@ jobs:
     needs: [backend-archive, backend-lint, backend-lint-labo, backend-build]
     runs-on: ubuntu-latest
     timeout-minutes: 90 # 2026-12-14 : compilation à froid d'ent-api/ent-db > 45 min sur une grappe
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:18  # miroir ECR Public : Docker Hub refuse (429) les pulls simultanes (16-12)
-        env:
-          POSTGRES_USER: ent_ci
-          POSTGRES_DB: ent_ci_test
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U ent_ci -d ent_ci_test" --health-interval 5s --health-timeout 5s --health-retries 20 --tmpfs /var/lib/postgresql:rw,size=3g
     env:
       ENT_DATABASE_URL: postgres://ent_ci@127.0.0.1:5432/ent_ci_test
       ENT_ENV: test
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/postgres18   # PostgreSQL 18 local : plus de pull de registre (18-12, « Data limit exceeded »)
       - uses: ./.github/actions/postgres-rapide
       - uses: dtolnay/rust-toolchain@master
         with:
@@ -1027,16 +1000,6 @@ jobs:
       fail-fast: false
       matrix:
         tranche: [1, 2, 3, 4, 5, 6]
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:18  # miroir ECR Public : Docker Hub refuse (429) les pulls simultanes (16-12)
-        env:
-          POSTGRES_USER: ent_ci
-          POSTGRES_DB: ent_ci_test
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U ent_ci -d ent_ci_test" --health-interval 5s --health-timeout 5s --health-retries 20 --tmpfs /var/lib/postgresql:rw,size=3g
     env:
       ENT_DATABASE_URL: postgres://ent_ci@127.0.0.1:5432/ent_ci_test
       ENT_ENV: lab
@@ -1054,6 +1017,7 @@ jobs:
             /usr/local/.ghcup /usr/local/share/chromium /usr/lib/firefox /usr/local/graalvm /usr/share/miniconda /opt/pipx /home/linuxbrew
           # 18-12 : mesuré sur un runner, 105 Go libres -> 127 Go ; la cible frontend seule pèse 83 Go (run 50210902091).
           df -h /
+      - uses: ./.github/actions/postgres18   # PostgreSQL 18 local : plus de pull de registre (18-12, « Data limit exceeded »)
       - uses: ./.github/actions/postgres-rapide
       - uses: dtolnay/rust-toolchain@master
         with:
