@@ -39,7 +39,6 @@ import fr.scolia.mobile.core.AppelsVoyage
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.FicheAppelVoyage
 import fr.scolia.mobile.core.Voyages
-import fr.scolia.mobile.core.envoyerAppelsEtape
 import fr.scolia.mobile.core.ficheAppelVoyage
 import fr.scolia.mobile.core.voyagesAVenir
 import kotlinx.coroutines.CancellationException
@@ -79,9 +78,20 @@ fun AppelsEtapeVoyage(modele: AppModele) {
             horsLigne = true
             sorties = modele.fichesAppelEnCache()
         }
+        // Les sorties terminées qui gardent un appel restent listées : on doit pouvoir le voir, le refaire ou l'abandonner.
+        val titres = modele.fichesAppelEnCache().toMap()
+        val vues = sorties.map { it.first }.toSet()
+        sorties = sorties + modele.journalAppelsVoyage.sorties().filter { it !in vues }.map { it to (titres[it] ?: "Sortie terminée") }
+        try {
+            modele.envoyerAppelsVoyage()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Les appels restent gardés ; l'écran de la sortie dit l'erreur.
+        }
         charge = true
     }
-    if (!charge || (sorties.isEmpty() && modele.journalAppelsVoyage.nbEnAttente() == 0)) return
+    if (!charge || sorties.isEmpty()) return
     Titre("Appel d'étape")
     if (horsLigne) Text("Hors ligne : la fiche gardée sur le téléphone sert à faire l'appel.", style = MaterialTheme.typography.bodySmall)
     sorties.forEach { (id, titre) ->
@@ -105,25 +115,25 @@ private fun AppelEtape(modele: AppModele, sortieId: String) {
     var confirmer by remember { mutableStateOf(false) }
     var bilan by remember { mutableStateOf<String?>(null) }
     var aRetrouver by remember { mutableStateOf<List<String>>(emptyList()) }
-    var enAttente by remember { mutableIntStateOf(modele.journalAppelsVoyage.nbEnAttente()) }
+    // Le journal n'est pas observable : `version` fait relire ce qui en vient.
+    var version by remember { mutableIntStateOf(0) }
+    var aAbandonner by remember { mutableStateOf<String?>(null) }
 
     suspend fun envoyer() {
-        while (true) {
-            val lot = modele.journalAppelsVoyage.lot(sortieId) ?: break
-            try {
-                val r = modele.client!!.envoyerAppelsEtape(sortieId, lot)
-                val b = modele.journalAppelsVoyage.appliquerReponse(sortieId, r)
+        try {
+            val e = modele.envoyerAppelsVoyage()
+            e.bilans[sortieId]?.let { b ->
                 bilan = AppelsVoyage.libelleBilan(b)
-                val f = fiche
-                aRetrouver = f?.participants?.filter { it.participantId in b.absentsIds }?.map { "${it.prenom} ${it.nom}" } ?: emptyList()
-                if (r.isEmpty()) break
-            } catch (e: ErreurApi.HorsLigne) {
-                bilan = AppelsVoyage.MESSAGE_COUPURE
-                break
-            } finally {
-                modele.enregistrerJournalAppelsVoyage()
-                enAttente = modele.journalAppelsVoyage.nbEnAttente()
+                aRetrouver = fiche?.participants?.filter { it.participantId in b.absentsIds }?.map { "${it.prenom} ${it.nom}" } ?: emptyList()
             }
+            if (e.coupure) bilan = AppelsVoyage.MESSAGE_COUPURE
+            e.erreur?.let { bilan = "Appel gardé sur le téléphone : ${it.message}" }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            bilan = "Appel gardé sur le téléphone : ${e.message}"
+        } finally {
+            version++
         }
     }
 
@@ -152,10 +162,37 @@ private fun AppelEtape(modele: AppModele, sortieId: String) {
 
     val f = fiche
     MessageErreur(erreur)
+    val refuses = version.let { modele.journalAppelsVoyage.refuses(sortieId) }
+    val enAttente = version.let { modele.journalAppelsVoyage.enAttente(sortieId).size }
+    if (enAttente > 0 || f == null) Text(AppelsVoyage.libelleEnAttente(enAttente), style = MaterialTheme.typography.bodySmall)
+    bilan?.let { Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+    refuses.forEach { g ->
+        Text("Appel du ${Voyages.jourHeure(g.saisie.faitLe)} (UTC) refusé : ${g.refus}. Il reste sur le téléphone.", color = MaterialTheme.colorScheme.error)
+        if (f != null) {
+            OutlinedButton(
+                onClick = {
+                    modele.journalAppelsVoyage.refaire(sortieId, g.saisie.cleClient, AppelsVoyage.attendus(f))
+                    modele.enregistrerJournalAppelsVoyage(); version++; portee.launch { envoyer() }
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("appel-refaire"),
+            ) { Text("Renvoyer avec la liste à jour") }
+        }
+        TextButton(onClick = { aAbandonner = g.saisie.cleClient }, modifier = Modifier.testTag("appel-abandonner")) { Text("Abandonner cet appel") }
+    }
+    aAbandonner?.let { cle ->
+        AlertDialog(
+            properties = DIALOGUE_SECURISE,
+            onDismissRequest = { aAbandonner = null },
+            title = { Text("Abandonner l'appel") },
+            text = { Text("Cet appel sera effacé du téléphone et ne sera pas enregistré.") },
+            confirmButton = {
+                TextButton(onClick = { modele.journalAppelsVoyage.abandonner(sortieId, cle); modele.enregistrerJournalAppelsVoyage(); aAbandonner = null; version++ }) { Text("Abandonner") }
+            },
+            dismissButton = { TextButton(onClick = { aAbandonner = null }) { Text("Revenir") } },
+        )
+    }
     if (f == null) return
     vieille?.let { Text("Hors ligne : fiche du ${Voyages.jourHeure(java.time.Instant.ofEpochMilli(it).toString())}.", style = MaterialTheme.typography.bodySmall) }
-    Text(AppelsVoyage.libelleEnAttente(enAttente), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall)
-    bilan?.let { Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
     if (aRetrouver.isNotEmpty()) {
         Text("À retrouver tout de suite : " + aRetrouver.joinToString(", "), color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("appel-voyage-absents"))
     }
@@ -196,7 +233,7 @@ private fun AppelEtape(modele: AppModele, sortieId: String) {
         Button(
             onClick = { if (AppelsVoyage.confirmation(AppelsVoyage.absents(f, presents).size) != null) confirmer = true else {
                 modele.journalAppelsVoyage.noter(sortieId, choisie, presents.toList()); modele.enregistrerJournalAppelsVoyage()
-                enAttente = modele.journalAppelsVoyage.nbEnAttente(); etape = null; presents.clear(); portee.launch { envoyer() }
+                version++; etape = null; presents.clear(); portee.launch { envoyer() }
             } },
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("appel-enregistrer"),
         ) { Text("Enregistrer l'appel") }
@@ -216,7 +253,7 @@ private fun AppelEtape(modele: AppModele, sortieId: String) {
                     onClick = {
                         confirmer = false
                         modele.journalAppelsVoyage.noter(sortieId, choisie, presents.toList()); modele.enregistrerJournalAppelsVoyage()
-                        enAttente = modele.journalAppelsVoyage.nbEnAttente(); etape = null; presents.clear(); portee.launch { envoyer() }
+                        version++; etape = null; presents.clear(); portee.launch { envoyer() }
                     },
                     modifier = Modifier.testTag("appel-confirmer"),
                 ) { Text("Enregistrer") }

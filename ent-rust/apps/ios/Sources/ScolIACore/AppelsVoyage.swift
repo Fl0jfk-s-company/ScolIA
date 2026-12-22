@@ -111,10 +111,17 @@ public struct BilanAppelsEtape: Equatable, Sendable {
     }
 }
 
-/// Journal local des appels d'étape non envoyés. Logique pure (testée hors iOS) ; la persistance chiffrée est celle de
-/// l'application (`exporter` / `importer`), effacée à la fin de la session.
+/// Un appel gardé sur le téléphone. `refus` : le serveur l'a refusé ; il reste là jusqu'à être refait ou abandonné.
+public struct AppelGarde: Codable, Equatable, Sendable {
+    public let saisie: AppelEtapeSaisie
+    public let refus: String?
+    public init(saisie: AppelEtapeSaisie, refus: String? = nil) { self.saisie = saisie; self.refus = refus }
+}
+
+/// Journal local des appels d'étape non envoyés ou refusés. Logique pure (testée hors iOS) ; la persistance chiffrée est celle
+/// de l'application (`exporter` / `importer`), effacée à la fin de la session.
 public struct JournalAppelsVoyage: Sendable {
-    private var appels: [String: [AppelEtapeSaisie]] = [:]
+    private var appels: [String: [AppelGarde]] = [:]
     private var ordre: [String] = []
     private let identifiant: @Sendable () -> String
     private let maintenant: @Sendable () -> String
@@ -131,12 +138,17 @@ public struct JournalAppelsVoyage: Sendable {
         let uniques = presents.filter { vus.insert($0).inserted }
         let a = AppelEtapeSaisie(cleClient: identifiant(), etapeId: etapeId, faitLe: maintenant(), presents: uniques)
         if appels[sortieId] == nil { appels[sortieId] = []; ordre.append(sortieId) }
-        appels[sortieId]?.append(a)
+        appels[sortieId]?.append(AppelGarde(saisie: a))
         return a
     }
 
-    public func enAttente(_ sortieId: String) -> [AppelEtapeSaisie] { appels[sortieId] ?? [] }
-    public func nbEnAttente() -> Int { appels.values.reduce(0) { $0 + $1.count } }
+    /// Appels à envoyer (les refusés n'y sont pas).
+    public func enAttente(_ sortieId: String) -> [AppelEtapeSaisie] { (appels[sortieId] ?? []).filter { $0.refus == nil }.map(\.saisie) }
+    public func refuses(_ sortieId: String) -> [AppelGarde] { (appels[sortieId] ?? []).filter { $0.refus != nil } }
+    public func nbEnAttente() -> Int { ordre.reduce(0) { $0 + enAttente($1).count } }
+    /// Sorties qui ont quelque chose à envoyer ou à reprendre, même terminées.
+    public func sorties() -> [String] { ordre }
+    public func estVide() -> Bool { appels.isEmpty }
 
     /// Prochain lot à envoyer (50 au plus, dans l'ordre de saisie) ; `nil` s'il n'y a rien.
     public func lot(_ sortieId: String) -> [AppelEtapeSaisie]? {
@@ -144,11 +156,15 @@ public struct JournalAppelsVoyage: Sendable {
         return l.isEmpty ? nil : l
     }
 
-    /// Retire les appels dont le serveur a rendu un résultat (accepté ou refusé : tous sont définitifs).
+    /// Les appels acceptés quittent le téléphone ; les refusés y restent, avec la raison.
     public mutating func appliquerReponse(sortieId: String, _ resultats: [ResultatAppelEtape]) -> BilanAppelsEtape {
-        let recus = Set(resultats.map(\.cleClient))
-        appels[sortieId]?.removeAll { recus.contains($0.cleClient) }
-        if appels[sortieId]?.isEmpty == true { appels[sortieId] = nil; ordre.removeAll { $0 == sortieId } }
+        let recus = Dictionary(resultats.map { ($0.cleClient, $0) }, uniquingKeysWith: { a, _ in a })
+        if let liste = appels[sortieId] {
+            garder(sortieId, liste.compactMap { g in
+                guard let r = recus[g.saisie.cleClient] else { return g }
+                return r.accepte ? nil : AppelGarde(saisie: g.saisie, refus: AppelsVoyage.libelleErreur(r.erreur))
+            })
+        }
         let acceptes = resultats.filter(\.accepte)
         var vus = Set<String>()
         let absents = acceptes.flatMap { $0.absentsIds ?? [] }.filter { vus.insert($0).inserted }
@@ -157,6 +173,25 @@ public struct JournalAppelsVoyage: Sendable {
             differes: acceptes.filter { $0.differe ?? false }.count,
             refuses: resultats.filter { !$0.accepte }.map { AppelsVoyage.libelleErreur($0.erreur) },
             absentsIds: absents)
+    }
+
+    /// Refait un appel refusé avec la liste à jour : les présents qui ne sont plus attendus en sortent ; l'heure du geste reste.
+    public mutating func refaire(sortieId: String, cleClient: String, attendus: [String]) {
+        guard var liste = appels[sortieId],
+              let i = liste.firstIndex(where: { $0.saisie.cleClient == cleClient && $0.refus != nil }) else { return }
+        let s = liste[i].saisie
+        let ici = Set(attendus)
+        liste[i] = AppelGarde(saisie: AppelEtapeSaisie(cleClient: s.cleClient, etapeId: s.etapeId, faitLe: s.faitLe,
+                                                       presents: s.presents.filter { ici.contains($0) }))
+        appels[sortieId] = liste
+    }
+
+    public mutating func abandonner(sortieId: String, cleClient: String) {
+        garder(sortieId, (appels[sortieId] ?? []).filter { $0.saisie.cleClient != cleClient })
+    }
+
+    private mutating func garder(_ sortieId: String, _ liste: [AppelGarde]) {
+        if liste.isEmpty { appels[sortieId] = nil; ordre.removeAll { $0 == sortieId } } else { appels[sortieId] = liste }
     }
 
     public mutating func toutEffacer() { appels = [:]; ordre = [] }
@@ -171,7 +206,58 @@ public struct JournalAppelsVoyage: Sendable {
         for e in l where !e.appels.isEmpty { appels[e.sortie] = e.appels; ordre.append(e.sortie) }
     }
 
-    private struct Entree: Codable { let sortie: String; let appels: [AppelEtapeSaisie] }
+    private struct Entree: Codable { let sortie: String; let appels: [AppelGarde] }
+}
+
+extension BilanAppelsEtape {
+    public func plus(_ o: BilanAppelsEtape) -> BilanAppelsEtape {
+        var vus = Set<String>()
+        return BilanAppelsEtape(envoyes: envoyes + o.envoyes, differes: differes + o.differes, refuses: refuses + o.refuses,
+                                absentsIds: (absentsIds + o.absentsIds).filter { vus.insert($0).inserted })
+    }
+}
+
+/// Ce qu'un envoi de tout le journal a donné. `erreur` : la première erreur du serveur ; ce qui n'est pas parti reste gardé.
+public struct EnvoiAppels {
+    public var bilans: [String: BilanAppelsEtape] = [:]
+    public var coupure = false
+    public var erreur: Error?
+    public init() {}
+}
+
+/// Envoie les appels en attente de toutes les sorties (même terminées). Rien ne se perd sur erreur : une coupure ou une session
+/// finie arrête tout ; toute autre erreur laisse cette sortie de côté et passe à la suivante.
+@MainActor
+public func envoyerAppelsEnAttente(
+    journal: () -> JournalAppelsVoyage,
+    appliquer: (String, [ResultatAppelEtape]) -> BilanAppelsEtape,
+    envoyer: (String, [AppelEtapeSaisie]) async throws -> [ResultatAppelEtape]
+) async -> EnvoiAppels {
+    var e = EnvoiAppels()
+    for sortie in journal().sorties() {
+        while let lot = journal().lot(sortie) {
+            do {
+                let r = try await envoyer(sortie, lot)
+                let b = appliquer(sortie, r)
+                e.bilans[sortie] = e.bilans[sortie]?.plus(b) ?? b
+                // Aucun résultat pour ce lot : on n'insiste pas (pas de boucle).
+                if !r.contains(where: { x in lot.contains { $0.cleClient == x.cleClient } }) { break }
+            } catch ErreurApi.horsLigne {
+                e.coupure = true
+                return e
+            } catch ErreurApi.nonAuthentifie {
+                e.erreur = ErreurApi.nonAuthentifie
+                return e
+            } catch ErreurApi.appliTropAncienne(let m) {
+                e.erreur = ErreurApi.appliTropAncienne(m)
+                return e
+            } catch {
+                if e.erreur == nil { e.erreur = error }
+                break
+            }
+        }
+    }
+    return e
 }
 
 /// Index des fiches gardées sur le téléphone (identifiant, titre).
@@ -181,7 +267,7 @@ public enum AppelsVoyage {
     public static let lotMax = 50
     private static let jour: TimeInterval = 24 * 3600
 
-    public static let messageCoupure = "Pas de réseau : l'appel reste sur le téléphone et partira tout seul, sans être compté deux fois."
+    public static let messageCoupure = "Pas de réseau : l'appel reste sur le téléphone et repartira à la prochaine ouverture de l'appli avec le réseau, sans être compté deux fois."
     public static let cleJournal = "voyage.appels_etape.journal"
     public static let cleIndex = "voyage.fiche_appel.index"
 
@@ -266,8 +352,8 @@ public extension ApiClient {
         return (try decoder(brut), brut)
     }
 
-    /// Envoie un lot ; la clé d'idempotence est celle du premier appel du lot (rejeu du même lot après coupure).
+    /// Envoie un lot, avec une clé d'idempotence neuve : un lot change d'un essai à l'autre ; `cle_client` empêche tout doublon.
     func envoyerAppelsEtape(_ sortieId: String, _ lot: [AppelEtapeSaisie]) async throws -> [ResultatAppelEtape] {
-        try decoder(try await envoyer("POST", "/voyages/\(seg(sortieId))/appels-etape", corps: try Self.encodeur.encode(lot), cle: lot.first?.cleClient))
+        try decoder(try await envoyer("POST", "/voyages/\(seg(sortieId))/appels-etape", corps: try Self.encodeur.encode(lot), cle: nil))
     }
 }

@@ -15,10 +15,12 @@
 
 ## Voyages : fiche d'appel et appels d'étape hors ligne (VOY-203, CV-41)
 - **Serveur** : `GET /voyages/{id}/appel/fiche` (`voyages_appels_repo.rs`, sans migration) : porteur et encadrants de la sortie seulement (sinon « introuvable »), sortie prête ou en cours ; étapes, participants attendus (identifiants), trois contacts d'urgence validés au plus, adultes de la sortie. **Aucune donnée de santé.**
-- **Synchronisation** : elle utilise `POST /voyages/{id}/appels-etape` du lot V6a (PR « Socle 42 voyages : lots V3a à V15a »). Tant que cette PR n'est pas versée, l'envoi reçoit « introuvable » et les appels restent sur le téléphone.
-- **Mobile** : la fiche est prise tant que le réseau est là et gardée chiffrée jusqu'à la fin de la sortie + 1 jour, 14 jours au plus (`EntreeCache.plafondMs` / `plafond`, 24 h par défaut pour tout le reste). Appel sans réseau : clé d'appareil et heure du geste, journal chiffré, envoi par lots de 50 avec la clé du premier appel (rejeu sans doublon), bilan lisible, absents à retrouver tout de suite (noms pris sur la fiche). Fiche et journal sont effacés à la déconnexion et à la perte de session.
+- **Synchronisation** : elle utilise `POST /voyages/{id}/appels-etape` du lot V6a (PR 705, qui remplace la 678 ; cette PR doit être versée après elle). Tant que cette PR n'est pas versée, l'envoi reçoit « introuvable » et les appels restent sur le téléphone.
+- **Mobile** : la fiche est prise tant que le réseau est là et gardée chiffrée jusqu'à la fin de la sortie + 1 jour, 14 jours au plus (`EntreeCache.plafondMs` / `plafond`, 24 h par défaut pour tout le reste). Appel sans réseau : clé d'appareil et heure du geste, journal chiffré, envoi par lots de 50 avec une clé d'idempotence neuve par essai (`cle_client` empêche tout doublon), bilan lisible, absents à retrouver tout de suite (noms pris sur la fiche). Le journal de toutes les sorties part à l'ouverture de l'appli, au retour au premier plan et depuis l'écran Voyages ; un appel refusé reste sur le téléphone (renvoyer avec la liste à jour, ou abandonner). Fiche et journal sont effacés à la déconnexion et à la perte de session.
 
 ## Limites connues
+- Aucune notification n'est envoyée pour un erratum ni pour une cérémonie (convocation ou annulation) : les écrans le disent. Les événements métier sont publiés, sans consommateur.
+- Pas d'écoute du retour réseau appli ouverte sur un autre écran : l'envoi repart au prochain retour au premier plan ou sur l'écran Voyages.
 - Téléphone perdu (CV-40) : la fiche et le journal s'effacent au prochain contact avec le serveur, pas avant.
 - L'appel de départ (V3) n'est pas fait ici ; l'appel d'étape ne se synchronise que pour une sortie en cours ou terminée avant le retour (règle du lot V6a).
 - Un élève non pointé est compté absent (le lot V6a ne connaît que les présents).

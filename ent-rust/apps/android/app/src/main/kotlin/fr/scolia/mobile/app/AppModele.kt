@@ -15,6 +15,9 @@ import fr.scolia.mobile.app.securite.PasskeyAndroid
 import fr.scolia.mobile.core.ApiClient
 import fr.scolia.mobile.core.AppelsVoyage
 import fr.scolia.mobile.core.DureeCache
+import fr.scolia.mobile.core.EnvoiAppels
+import fr.scolia.mobile.core.envoyerAppelsEtape
+import fr.scolia.mobile.core.envoyerEnAttente
 import fr.scolia.mobile.core.FicheAppelVoyage
 import fr.scolia.mobile.core.JournalAppelsVoyage
 import fr.scolia.mobile.core.ClesIntention
@@ -154,7 +157,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     val journalAppelsVoyage = JournalAppelsVoyage()
 
     fun enregistrerJournalAppelsVoyage() {
-        if (journalAppelsVoyage.nbEnAttente() == 0) {
+        if (journalAppelsVoyage.estVide()) {
             cache.effacer(AppelsVoyage.CLE_JOURNAL)
             return
         }
@@ -175,6 +178,34 @@ class AppModele(app: Application) : AndroidViewModel(app) {
             journalAppelsVoyage.importer(e.json)
         } catch (x: Exception) {
             cache.effacer(AppelsVoyage.CLE_JOURNAL)
+        }
+    }
+
+    /**
+     * Envoie les appels en attente de **toutes** les sorties, même terminées. Appelé à l'ouverture, au retour au premier plan
+     * et par l'écran Voyages ; sur erreur, rien ne quitte le téléphone.
+     */
+    suspend fun envoyerAppelsVoyage(): EnvoiAppels {
+        val c = client ?: return EnvoiAppels()
+        if (etat !is EtatConnexion.Connecte || journalAppelsVoyage.nbEnAttente() == 0) return EnvoiAppels()
+        val e = journalAppelsVoyage.envoyerEnAttente({ sortie, lot -> c.envoyerAppelsEtape(sortie, lot) }, ::enregistrerJournalAppelsVoyage)
+        when (val x = e.erreur) {
+            is ErreurApi.NonAuthentifie -> sessionPerdue()
+            is ErreurApi.AppliTropAncienne -> fr.scolia.mobile.app.ui.MiseAJour.exiger(x.message)
+            else -> {}
+        }
+        return e
+    }
+
+    private fun envoyerAppelsVoyageEnFond() {
+        viewModelScope.launch {
+            try {
+                envoyerAppelsVoyage()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Envoi de fond : les appels restent sur le téléphone, l'écran Voyages dira l'erreur.
+            }
         }
     }
 
@@ -358,6 +389,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
             try {
                 val e = s?.reprendre() ?: EtatConnexion.Deconnecte
                 if (actif?.baseUrl == cible) etat = e
+                envoyerAppelsVoyageEnFond()
             } catch (e: ErreurApi.HorsLigne) {
                 erreur = "Pas de connexion au serveur. Réessayez quand le réseau revient."
             } catch (e: ErreurApi.AppliTropAncienne) {
@@ -371,6 +403,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     /** Retour au premier plan : purge des lectures échues (DA1 : minuit passé pendant l'arrière-plan). */
     fun auPremierPlan() {
         cache.purgerEchues(System.currentTimeMillis())
+        envoyerAppelsVoyageEnFond()
     }
 
     /** Horodatage de mise en arrière-plan (survit aux recréations de l'activité). */

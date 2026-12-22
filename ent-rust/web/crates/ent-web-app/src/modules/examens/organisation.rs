@@ -7,8 +7,8 @@ use ent_types::examens::{ControleDto, PlaceExamenDto, PlanDto, PropositionDto, S
 use ent_types::personnels::AgentResumeDto;
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    Alerte, Badge, Bouton, Case, ChampTexte, EtatVide, Niveau, OptionSegment, Segmente, Selection,
-    Squelette, TonEtat, Variante, ZoneTexte,
+    Alerte, Badge, Bouton, Case, ChampTexte, Confirmation, EtatVide, Niveau, OptionSegment,
+    Segmente, Selection, Squelette, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -635,26 +635,33 @@ fn Errata(epreuve: Uuid) -> impl IntoView {
     });
     let texte = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
+    let confirmer = RwSignal::new(false);
     let soumettre = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         match valider_erratum(&texte.get_untracked()) {
             Err(m) => erreur.set(Some(m)),
-            Ok(n) => {
+            Ok(_) => {
                 erreur.set(None);
-                ecriture.lancer(async move {
-                    session_web::client()
-                        .examens_erratum_publier(epreuve, &n)
-                        .await?;
-                    texte.set(String::new());
-                    Ok("Erratum publié aux surveillants.".to_string())
-                });
+                confirmer.set(true);
             }
         }
+    };
+    let publier = move |()| {
+        let Ok(n) = valider_erratum(&texte.get_untracked()) else {
+            return;
+        };
+        ecriture.lancer(async move {
+            session_web::client()
+                .examens_erratum_publier(epreuve, &n)
+                .await?;
+            texte.set(String::new());
+            Ok("Erratum publié.".to_string())
+        });
     };
     view! {
         <section aria-labelledby="exa-errata">
             <h2 id="exa-errata" class="vs-section-titre">"Errata du sujet"</h2>
-            <p class="texte-attenue">"Les personnes affectées aux salles reçoivent l'erratum sur l'application et accusent réception. Aucun nom de candidat ne figure dans un erratum."</p>
+            <p class="texte-attenue">"Les personnes affectées aux salles voient l'erratum dans l'application et accusent réception ; aucune notification n'est envoyée, prévenez-les. Aucun nom de candidat ne figure dans un erratum."</p>
             <RetourEcriture ecriture=ecriture/>
             <form class="exa-formulaire" on:submit=soumettre novalidate=true>
                 <ZoneTexte id="exa-errata-texte" libelle="Nouvel erratum" valeur=texte requis=true
@@ -662,6 +669,9 @@ fn Errata(epreuve: Uuid) -> impl IntoView {
                 {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
                 <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Publier l'erratum"</Bouton>
             </form>
+            <Confirmation ouvert=confirmer id="exa-errata-confirmation" titre="Publier l'erratum ?"
+                message="Un erratum publié ne se modifie ni ne se supprime : relisez-le avant de confirmer."
+                libelle_confirmer="Publier" on_confirmer=Callback::new(publier)/>
             {move || match liste.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement des errata…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),

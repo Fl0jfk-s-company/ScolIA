@@ -91,37 +91,62 @@ data class BilanAppelsEtape(
     val differes: Int,
     val refuses: List<String>,
     val absentsIds: List<String>,
-)
+) {
+    operator fun plus(o: BilanAppelsEtape) =
+        BilanAppelsEtape(envoyes + o.envoyes, differes + o.differes, refuses + o.refuses, (absentsIds + o.absentsIds).distinct())
+}
+
+/** Un appel gardé sur le téléphone. `refus` : le serveur l'a refusé ; il reste là jusqu'à être refait ou abandonné. */
+@Serializable
+data class AppelGarde(val saisie: AppelEtapeSaisie, val refus: String? = null)
 
 /**
- * Journal local des appels d'étape non envoyés. Logique pure (testée hors Android) ; la persistance chiffrée est celle de
- * l'application (`exporter` / `importer`), effacée à la fin de la session.
+ * Journal local des appels d'étape non envoyés ou refusés. Logique pure (testée hors Android) ; la persistance chiffrée est celle
+ * de l'application (`exporter` / `importer`), effacée à la fin de la session.
  */
 class JournalAppelsVoyage(
     private val identifiant: () -> String = { java.util.UUID.randomUUID().toString() },
     private val maintenant: () -> String = { java.time.Instant.now().toString() },
 ) {
-    private val appels = LinkedHashMap<String, MutableList<AppelEtapeSaisie>>()
+    private val appels = LinkedHashMap<String, MutableList<AppelGarde>>()
 
     /** Note un appel : « enregistré sur le téléphone, non envoyé ». Les présents sont dédoublonnés. */
     fun noter(sortieId: String, etapeId: String, presents: Collection<String>): AppelEtapeSaisie {
         val a = AppelEtapeSaisie(identifiant(), etapeId, maintenant(), presents.distinct())
-        appels.getOrPut(sortieId) { mutableListOf() } += a
+        appels.getOrPut(sortieId) { mutableListOf() } += AppelGarde(a)
         return a
     }
 
-    fun enAttente(sortieId: String): List<AppelEtapeSaisie> = appels[sortieId].orEmpty().toList()
+    /** Appels à envoyer (les refusés n'y sont pas). */
+    fun enAttente(sortieId: String): List<AppelEtapeSaisie> = appels[sortieId].orEmpty().filter { it.refus == null }.map { it.saisie }
 
-    fun nbEnAttente(): Int = appels.values.sumOf { it.size }
+    fun refuses(sortieId: String): List<AppelGarde> = appels[sortieId].orEmpty().filter { it.refus != null }
+
+    fun nbEnAttente(): Int = appels.keys.sumOf { enAttente(it).size }
+
+    /** Sorties qui ont quelque chose à envoyer ou à reprendre, même terminées. */
+    fun sorties(): List<String> = appels.keys.toList()
+
+    fun estVide(): Boolean = appels.isEmpty()
 
     /** Prochain lot à envoyer (50 au plus, dans l'ordre de saisie) ; `null` s'il n'y a rien. */
     fun lot(sortieId: String): List<AppelEtapeSaisie>? = enAttente(sortieId).take(AppelsVoyage.LOT_MAX).takeIf { it.isNotEmpty() }
 
-    /** Retire les appels dont le serveur a rendu un résultat (accepté ou refusé : tous sont définitifs). */
+    /** Les appels acceptés quittent le téléphone ; les refusés y restent, avec la raison. */
     fun appliquerReponse(sortieId: String, resultats: List<ResultatAppelEtape>): BilanAppelsEtape {
-        val recus = resultats.map { it.cleClient }.toSet()
-        appels[sortieId]?.removeAll { it.cleClient in recus }
-        if (appels[sortieId]?.isEmpty() == true) appels.remove(sortieId)
+        val recus = resultats.associateBy { it.cleClient }
+        val liste = appels[sortieId]
+        if (liste != null) {
+            val restants = liste.mapNotNull { g ->
+                val r = recus[g.saisie.cleClient]
+                when {
+                    r == null -> g
+                    r.accepte -> null
+                    else -> g.copy(refus = AppelsVoyage.libelleErreur(r.erreur))
+                }
+            }
+            if (restants.isEmpty()) appels.remove(sortieId) else appels[sortieId] = restants.toMutableList()
+        }
         val acceptes = resultats.filter { it.accepte }
         return BilanAppelsEtape(
             envoyes = acceptes.size,
@@ -129,6 +154,20 @@ class JournalAppelsVoyage(
             refuses = resultats.filter { !it.accepte }.map { AppelsVoyage.libelleErreur(it.erreur) },
             absentsIds = acceptes.flatMap { it.absentsIds }.distinct(),
         )
+    }
+
+    /** Refait un appel refusé avec la liste à jour : les présents qui ne sont plus attendus en sortent ; l'heure du geste reste. */
+    fun refaire(sortieId: String, cleClient: String, attendus: Collection<String>) {
+        val liste = appels[sortieId] ?: return
+        val i = liste.indexOfFirst { it.saisie.cleClient == cleClient && it.refus != null }
+        if (i < 0) return
+        val s = liste[i].saisie
+        liste[i] = AppelGarde(s.copy(presents = s.presents.filter { it in attendus.toSet() }))
+    }
+
+    fun abandonner(sortieId: String, cleClient: String) {
+        appels[sortieId]?.removeAll { it.saisie.cleClient == cleClient }
+        if (appels[sortieId]?.isEmpty() == true) appels.remove(sortieId)
     }
 
     fun toutEffacer() = appels.clear()
@@ -142,15 +181,57 @@ class JournalAppelsVoyage(
 
     private companion object {
         val json = Json { ignoreUnknownKeys = true }
-        val Carte = MapSerializer(serializer<String>(), ListSerializer(AppelEtapeSaisie.serializer()))
+        val Carte = MapSerializer(serializer<String>(), ListSerializer(AppelGarde.serializer()))
     }
+}
+
+/** Ce qu'un envoi de tout le journal a donné. `erreur` : la première erreur du serveur ; ce qui n'est pas parti reste gardé. */
+data class EnvoiAppels(
+    val bilans: Map<String, BilanAppelsEtape> = emptyMap(),
+    val coupure: Boolean = false,
+    val erreur: ErreurApi? = null,
+)
+
+/**
+ * Envoie les appels en attente de toutes les sorties (même terminées). Rien ne se perd sur erreur : une coupure ou une session
+ * finie arrête tout ; toute autre erreur laisse cette sortie de côté et passe à la suivante.
+ */
+suspend fun JournalAppelsVoyage.envoyerEnAttente(
+    envoyer: suspend (sortieId: String, lot: List<AppelEtapeSaisie>) -> List<ResultatAppelEtape>,
+    persister: () -> Unit = {},
+): EnvoiAppels {
+    val bilans = LinkedHashMap<String, BilanAppelsEtape>()
+    var erreur: ErreurApi? = null
+    for (sortieId in sorties()) {
+        while (true) {
+            val lot = lot(sortieId) ?: break
+            try {
+                val r = envoyer(sortieId, lot)
+                val b = appliquerReponse(sortieId, r)
+                persister()
+                bilans[sortieId] = bilans[sortieId]?.plus(b) ?: b
+                // Aucun résultat pour ce lot : on n'insiste pas (pas de boucle).
+                if (r.none { x -> lot.any { it.cleClient == x.cleClient } }) break
+            } catch (e: ErreurApi.HorsLigne) {
+                return EnvoiAppels(bilans, coupure = true, erreur = erreur)
+            } catch (e: ErreurApi.NonAuthentifie) {
+                return EnvoiAppels(bilans, erreur = e)
+            } catch (e: ErreurApi.AppliTropAncienne) {
+                return EnvoiAppels(bilans, erreur = e)
+            } catch (e: ErreurApi) {
+                if (erreur == null) erreur = e
+                break
+            }
+        }
+    }
+    return EnvoiAppels(bilans, erreur = erreur)
 }
 
 object AppelsVoyage {
     const val LOT_MAX = 50
     private const val JOUR_MS = 24L * 60 * 60 * 1000
 
-    const val MESSAGE_COUPURE = "Pas de réseau : l'appel reste sur le téléphone et partira tout seul, sans être compté deux fois."
+    const val MESSAGE_COUPURE = "Pas de réseau : l'appel reste sur le téléphone et repartira à la prochaine ouverture de l'appli avec le réseau, sans être compté deux fois."
 
     fun cleFiche(sortieId: String) = "voyage.fiche_appel.$sortieId"
 
@@ -228,11 +309,10 @@ suspend fun ApiClient.ficheAppelVoyage(sortieId: String): Pair<FicheAppelVoyage,
     return decoder(brut, FicheAppelVoyage.serializer()) to brut
 }
 
-/** Envoie un lot ; la clé d'idempotence est celle du premier appel du lot (rejeu du même lot après coupure). */
+/** Envoie un lot, avec une clé d'idempotence neuve : un lot change d'un essai à l'autre ; `cle_client` empêche tout doublon. */
 suspend fun ApiClient.envoyerAppelsEtape(sortieId: String, lot: List<AppelEtapeSaisie>): List<ResultatAppelEtape> =
     post(
         "/voyages/${ApiClient.seg(sortieId)}/appels-etape",
         Json.encodeToString(ListSerializer(AppelEtapeSaisie.serializer()), lot),
         ListSerializer(ResultatAppelEtape.serializer()),
-        cle = lot.first().cleClient,
     )

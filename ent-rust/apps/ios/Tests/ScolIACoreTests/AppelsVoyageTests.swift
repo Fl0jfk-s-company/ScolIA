@@ -49,6 +49,48 @@ final class AppelsVoyageTests: XCTestCase {
         XCTAssertNil(j.lot("autre"))
     }
 
+    func testUnRefusResteGardeSeRefaitOuSAbandonne() throws {
+        var j = journal()
+        let a = j.noter(sortieId: "s1", etapeId: "e1", presents: ["p1", "p2"])
+        _ = j.appliquerReponse(sortieId: "s1", [ResultatAppelEtape(cleClient: a.cleClient, accepte: false, erreur: "participant_inconnu")])
+        XCTAssertEqual(j.refuses("s1").count, 1)
+        XCTAssertEqual(j.nbEnAttente(), 0)
+        XCTAssertFalse(j.estVide())
+        XCTAssertNil(j.lot("s1"))
+        var k = journal()
+        try k.importer(try j.exporter())
+        XCTAssertEqual(j.refuses("s1"), k.refuses("s1"))
+        j.refaire(sortieId: "s1", cleClient: a.cleClient, attendus: ["p1"])
+        XCTAssertEqual(j.lot("s1")?.first?.presents, ["p1"])
+        XCTAssertEqual(j.lot("s1")?.first?.faitLe, a.faitLe)
+        j.abandonner(sortieId: "s1", cleClient: a.cleClient)
+        XCTAssertTrue(j.estVide())
+    }
+
+    @MainActor
+    func testEnvoiDeToutLeJournalGardeToutSurErreur() async {
+        var j = journal()
+        j.noter(sortieId: "s1", etapeId: "e1", presents: ["p1"])
+        j.noter(sortieId: "s2", etapeId: "e2", presents: ["p1"])
+        // La première sortie est refusée en bloc : la seconde part quand même.
+        let e = await envoyerAppelsEnAttente(
+            journal: { j },
+            appliquer: { s, r in j.appliquerReponse(sortieId: s, r) },
+            envoyer: { s, lot in
+                if s == "s1" { throw ErreurApi.format }
+                return lot.map { ResultatAppelEtape(cleClient: $0.cleClient, accepte: true) }
+            })
+        XCTAssertNotNil(e.erreur)
+        XCTAssertEqual(e.bilans["s2"]?.envoyes, 1)
+        XCTAssertEqual(j.nbEnAttente(), 1)
+        let coupure = await envoyerAppelsEnAttente(
+            journal: { j },
+            appliquer: { s, r in j.appliquerReponse(sortieId: s, r) },
+            envoyer: { _, _ in throw ErreurApi.horsLigne })
+        XCTAssertTrue(coupure.coupure)
+        XCTAssertEqual(j.nbEnAttente(), 1)
+    }
+
     func testExportImportEtEffacement() throws {
         var j = journal()
         j.noter(sortieId: "s1", etapeId: "e1", presents: ["p1"])
@@ -112,7 +154,7 @@ final class AppelsVoyageTests: XCTestCase {
         j.noter(sortieId: "s1", etapeId: "e1", presents: [])
         let lot = try XCTUnwrap(j.lot("s1"))
         let r = try await c.envoyerAppelsEtape("s1", lot)
-        XCTAssertEqual(s.recues[1].entetes["Idempotency-Key"], "cle-1")
+        XCTAssertEqual(s.recues[1].entetes["Idempotency-Key"], "cle-neuve")
         let corps = try JSONSerialization.jsonObject(with: s.recues[1].corps!) as! [[String: Any]]
         XCTAssertEqual(corps[0]["etape_id"] as? String, "e1")
         XCTAssertEqual(corps[0]["fait_le"] as? String, "2026-12-20T10:00:00Z")

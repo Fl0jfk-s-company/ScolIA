@@ -55,6 +55,43 @@ class AppelsVoyageTest {
     }
 
     @Test
+    fun unRefusResteGardeSeRefaitOuSAbandonne() {
+        val j = journal()
+        val a = j.noter("s1", "e1", listOf("p1", "p2"))
+        j.appliquerReponse("s1", listOf(ResultatAppelEtape(a.cleClient, accepte = false, erreur = "participant_inconnu")))
+        assertEquals(1, j.refuses("s1").size)
+        assertEquals(0, j.nbEnAttente())
+        assertFalse(j.estVide())
+        assertNull(j.lot("s1"))
+        val k = journal()
+        k.importer(j.exporter())
+        assertEquals(j.refuses("s1"), k.refuses("s1"))
+        j.refaire("s1", a.cleClient, listOf("p1"))
+        assertEquals(listOf("p1"), j.lot("s1")!!.single().presents)
+        assertEquals(a.faitLe, j.lot("s1")!!.single().faitLe)
+        j.abandonner("s1", a.cleClient)
+        assertTrue(j.estVide())
+    }
+
+    @Test
+    fun envoiDeToutLeJournalGardeToutSurErreur() = kotlinx.coroutines.test.runTest {
+        val j = journal()
+        j.noter("s1", "e1", listOf("p1"))
+        j.noter("s2", "e2", listOf("p1"))
+        // La première sortie est refusée en bloc (409) : la seconde part quand même.
+        val e = j.envoyerEnAttente({ sortie, lot ->
+            if (sortie == "s1") throw ErreurApi.Refus(409, "L'appel d'étape se fait pendant la sortie.")
+            lot.map { ResultatAppelEtape(it.cleClient, accepte = true) }
+        })
+        assertNotNull(e.erreur)
+        assertEquals(1, e.bilans["s2"]!!.envoyes)
+        assertEquals(1, j.nbEnAttente())
+        val coupure = j.envoyerEnAttente({ _, _ -> throw ErreurApi.HorsLigne(null) })
+        assertTrue(coupure.coupure)
+        assertEquals(1, j.nbEnAttente())
+    }
+
+    @Test
     fun exportImportRoundTripEtEffacement() {
         val j = journal()
         j.noter("s1", "e1", listOf("p1"))

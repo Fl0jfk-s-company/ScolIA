@@ -118,13 +118,13 @@ public enum CeremoniesPersonnel {
         switch etat {
         case "preparee":
             return [
-                TransitionCeremonie(vers: "convoquee", libelle: "Envoyer les convocations", confirmation: "Les familles des élèves invités seront prévenues. Envoyer maintenant ?"),
+                TransitionCeremonie(vers: "convoquee", libelle: "Envoyer les convocations", confirmation: "La convocation apparaîtra dans l'espace des familles invitées ; aucun message n'est envoyé automatiquement. Envoyer maintenant ?"),
                 TransitionCeremonie(vers: "annulee", libelle: "Annuler la cérémonie", confirmation: "L'annulation est définitive. Annuler la cérémonie ?"),
             ]
         case "convoquee":
             return [
                 TransitionCeremonie(vers: "tenue", libelle: "Marquer comme tenue", confirmation: "La cérémonie sera close et les réponses ne changeront plus. Confirmer ?"),
-                TransitionCeremonie(vers: "annulee", libelle: "Annuler la cérémonie", confirmation: "L'annulation est définitive et les familles en seront informées. Annuler ?"),
+                TransitionCeremonie(vers: "annulee", libelle: "Annuler la cérémonie", confirmation: "L'annulation est définitive. Elle apparaîtra dans l'espace des familles ; prévenez-les, aucun message n'est envoyé automatiquement. Annuler ?"),
             ]
         default: return []
         }

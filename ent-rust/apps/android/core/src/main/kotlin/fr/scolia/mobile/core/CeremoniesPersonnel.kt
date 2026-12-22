@@ -103,12 +103,12 @@ object CeremoniesPersonnel {
     /** Ce que le secrétariat peut faire ensuite ; le serveur refuse tout autre passage. Rien après « tenue » ou « annulée ». */
     fun transitions(etat: String): List<TransitionCeremonie> = when (etat) {
         "preparee" -> listOf(
-            TransitionCeremonie("convoquee", "Envoyer les convocations", "Les familles des élèves invités seront prévenues. Envoyer maintenant ?"),
+            TransitionCeremonie("convoquee", "Envoyer les convocations", "La convocation apparaîtra dans l'espace des familles invitées ; aucun message n'est envoyé automatiquement. Envoyer maintenant ?"),
             TransitionCeremonie("annulee", "Annuler la cérémonie", "L'annulation est définitive. Annuler la cérémonie ?"),
         )
         "convoquee" -> listOf(
             TransitionCeremonie("tenue", "Marquer comme tenue", "La cérémonie sera close et les réponses ne changeront plus. Confirmer ?"),
-            TransitionCeremonie("annulee", "Annuler la cérémonie", "L'annulation est définitive et les familles en seront informées. Annuler ?"),
+            TransitionCeremonie("annulee", "Annuler la cérémonie", "L'annulation est définitive. Elle apparaîtra dans l'espace des familles ; prévenez-les, aucun message n'est envoyé automatiquement. Annuler ?"),
         )
         else -> emptyList()
     }

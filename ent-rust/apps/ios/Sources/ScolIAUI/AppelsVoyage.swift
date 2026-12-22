@@ -19,7 +19,7 @@ struct AppelsEtapeVoyage: View {
 
     var body: some View {
         Group {
-            if charge && (!sorties.isEmpty || modele.journalAppelsVoyage.nbEnAttente() > 0) {
+            if charge && !sorties.isEmpty {
                 Section("Appel d'étape") {
                     if horsLigne {
                         Text("Hors ligne : la fiche gardée sur le téléphone sert à faire l'appel.").font(.footnote)
@@ -59,6 +59,12 @@ struct AppelsEtapeVoyage: View {
                 horsLigne = true
                 sorties = modele.fichesAppelEnCache().map { SortieAppel(id: $0.id, titre: $0.titre) }
             }
+            // Les sorties terminées qui gardent un appel restent listées : on doit pouvoir le voir, le refaire ou l'abandonner.
+            let titres = Dictionary(modele.fichesAppelEnCache().map { ($0.id, $0.titre) }, uniquingKeysWith: { a, _ in a })
+            let vues = Set(sorties.map(\.id))
+            sorties += modele.journalAppelsVoyage.sorties().filter { !vues.contains($0) }
+                .map { SortieAppel(id: $0, titre: titres[$0] ?? "Sortie terminée") }
+            await modele.envoyerAppelsVoyage()
             charge = true
         }
     }
@@ -75,17 +81,35 @@ private struct AppelEtapeVue: View {
     @State private var confirmer = false
     @State private var bilan: String?
     @State private var aRetrouver: [String] = []
-    @State private var enAttente = 0
+    @State private var aAbandonner: String?
 
     var body: some View {
         List {
             if let e = erreur { MessageErreur(texte: e) }
+            let enAttente = modele.journalAppelsVoyage.enAttente(sortieId).count
+            if enAttente > 0 || fiche == nil { Text(AppelsVoyage.libelleEnAttente(enAttente)).font(.footnote) }
+            if let b = bilan { Text(b).accessibilityAddTraits(.updatesFrequently) }
+            ForEach(modele.journalAppelsVoyage.refuses(sortieId), id: \.saisie.cleClient) { g in
+                VStack(alignment: .leading) {
+                    Text("Appel du \(Voyages.jourHeure(g.saisie.faitLe)) (UTC) refusé : \(g.refus ?? ""). Il reste sur le téléphone.").foregroundStyle(.red)
+                    if let f = fiche {
+                        Button("Renvoyer avec la liste à jour") {
+                            modele.journalAppelsVoyage.refaire(sortieId: sortieId, cleClient: g.saisie.cleClient, attendus: AppelsVoyage.attendus(f))
+                            modele.enregistrerJournalAppelsVoyage()
+                            Task { @MainActor in await envoyer() }
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("appel-refaire")
+                    }
+                    Button("Abandonner cet appel", role: .destructive) { aAbandonner = g.saisie.cleClient }
+                        .buttonStyle(.borderless)
+                        .accessibilityIdentifier("appel-abandonner")
+                }
+            }
             if let f = fiche {
                 if let p = prise {
                     Label("Hors ligne : fiche du \(p.formatted(date: .abbreviated, time: .shortened)).", systemImage: "wifi.slash").font(.footnote)
                 }
-                Text(AppelsVoyage.libelleEnAttente(enAttente)).font(.footnote)
-                if let b = bilan { Text(b).accessibilityAddTraits(.updatesFrequently) }
                 if !aRetrouver.isEmpty {
                     Text("À retrouver tout de suite : " + aRetrouver.joined(separator: ", "))
                         .foregroundStyle(.red)
@@ -149,8 +173,15 @@ private struct AppelEtapeVue: View {
             let n = fiche.map { AppelsVoyage.absents($0, presents: presents).count } ?? 0
             Text((AppelsVoyage.confirmation(nbAbsents: n) ?? "") + " Les élèves non comptés présents seront signalés à la direction du voyage.")
         }
+        .confirmationDialog("Abandonner l'appel", isPresented: Binding(get: { aAbandonner != nil }, set: { if !$0 { aAbandonner = nil } }), titleVisibility: .visible) {
+            Button("Abandonner", role: .destructive) {
+                if let c = aAbandonner { modele.journalAppelsVoyage.abandonner(sortieId: sortieId, cleClient: c); modele.enregistrerJournalAppelsVoyage() }
+                aAbandonner = nil
+            }
+        } message: {
+            Text("Cet appel sera effacé du téléphone et ne sera pas enregistré.")
+        }
         .task {
-            enAttente = modele.journalAppelsVoyage.nbEnAttente()
             do {
                 let (f, brut) = try await modele.client!.ficheAppelVoyage(sortieId)
                 modele.garderFicheAppel(f, brut: brut)
@@ -172,36 +203,20 @@ private struct AppelEtapeVue: View {
         guard let e = etape else { return }
         modele.journalAppelsVoyage.noter(sortieId: sortieId, etapeId: e, presents: presents)
         modele.enregistrerJournalAppelsVoyage()
-        enAttente = modele.journalAppelsVoyage.nbEnAttente()
         etape = nil
         presents = []
         Task { @MainActor in await envoyer() }
     }
 
-    /// Envoie les lots ; sans réseau, les appels restent au téléphone (rejeu sans doublon côté serveur).
+    /// Envoie tout le journal ; sans réseau ou sur erreur, les appels restent au téléphone.
     @MainActor private func envoyer() async {
-        while let lot = modele.journalAppelsVoyage.lot(sortieId) {
-            do {
-                let r = try await modele.client!.envoyerAppelsEtape(sortieId, lot)
-                let b = modele.journalAppelsVoyage.appliquerReponse(sortieId: sortieId, r)
-                bilan = AppelsVoyage.libelleBilan(b)
-                aRetrouver = (fiche?.participants ?? []).filter { b.absentsIds.contains($0.participantId) }.map { "\($0.prenom) \($0.nom)" }
-                modele.enregistrerJournalAppelsVoyage()
-                enAttente = modele.journalAppelsVoyage.nbEnAttente()
-                if r.isEmpty { break }
-            } catch ErreurApi.horsLigne {
-                bilan = AppelsVoyage.messageCoupure
-                break
-            } catch ErreurApi.nonAuthentifie {
-                modele.sessionPerdue()
-                break
-            } catch {
-                bilan = error.localizedDescription
-                break
-            }
+        let e = await modele.envoyerAppelsVoyage()
+        if let b = e.bilans[sortieId] {
+            bilan = AppelsVoyage.libelleBilan(b)
+            aRetrouver = (fiche?.participants ?? []).filter { b.absentsIds.contains($0.participantId) }.map { "\($0.prenom) \($0.nom)" }
         }
-        modele.enregistrerJournalAppelsVoyage()
-        enAttente = modele.journalAppelsVoyage.nbEnAttente()
+        if e.coupure { bilan = AppelsVoyage.messageCoupure }
+        if let err = e.erreur { bilan = "Appel gardé sur le téléphone : \(err.localizedDescription)" }
     }
 }
 #endif

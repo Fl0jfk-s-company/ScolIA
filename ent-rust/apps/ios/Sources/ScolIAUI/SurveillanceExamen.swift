@@ -97,7 +97,7 @@ private struct SalleSurveillance: View {
                                     Text("Lu").font(.footnote).foregroundStyle(.secondary)
                                 } else {
                                     Button("J'ai lu, à annoncer en salle") {
-                                        agir { try await modele.client!.accuserErratum(e.id, cle: SurveillanceExamens.intentionErratumLu(e.id)) }
+                                        agir { try await modele.cles.executer(SurveillanceExamens.intentionErratumLu(e.id)) { k in try await modele.client!.accuserErratum(e.id, cle: k) } }
                                     }
                                     .buttonStyle(.bordered)
                                     .disabled(enCours)
