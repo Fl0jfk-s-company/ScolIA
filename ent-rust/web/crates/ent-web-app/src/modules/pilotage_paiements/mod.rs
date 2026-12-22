@@ -88,7 +88,8 @@ fn Pilotage(donnees: PilotagePaiementsDto) -> impl IntoView {
         <section class="pile carte" aria-labelledby="pp-prev">
             <h2 id="pp-prev" class="vs-section-titre">"Encaissements attendus"</h2>
             <table class="ui-tableau">
-                <thead><tr><th>"Période"</th><th>"Attendu"</th><th>"Pièces"</th><th>"Déjà en prélèvement"</th></tr></thead>
+                <caption class="ui-sr">"Encaissements attendus par période"</caption>
+                <thead><tr><th scope="col">"Période"</th><th scope="col">"Attendu"</th><th scope="col">"Pièces"</th><th scope="col">"Déjà en prélèvement"</th></tr></thead>
                 <tbody>
                     {donnees.previsionnel.into_iter().map(|p| view! {
                         <tr>
@@ -118,7 +119,8 @@ fn Pilotage(donnees: PilotagePaiementsDto) -> impl IntoView {
             <h2 id="pp-imp" class="vs-section-titre">"Impayés par ancienneté"</h2>
             <p class="texte-attenue">{format!("Total : {}. Sous {seuil} pièces, le montant d'une tranche n'est pas affiché.", euros(donnees.total_impaye_centimes))}</p>
             <table class="ui-tableau">
-                <thead><tr><th>"Ancienneté"</th><th>"Pièces"</th><th>"Montant"</th></tr></thead>
+                <caption class="ui-sr">"Impayés par ancienneté"</caption>
+                <thead><tr><th scope="col">"Ancienneté"</th><th scope="col">"Pièces"</th><th scope="col">"Montant"</th></tr></thead>
                 <tbody>
                     {donnees.impayes.into_iter().map(|t| view! {
                         <tr>
