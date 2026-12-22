@@ -23,3 +23,10 @@ serveur neuve** : il consomme `ent-api/src/comptabilite_achats.rs` (CG4). Visibl
 - Reste de CG-M1 : bon à payer (web).
 
 **Vérifié :** tests du noyau Kotlin en local. **Non compilé ici :** écran Compose et tout le Swift (CI Android et Mac).
+
+## Visa des factures fournisseurs (CG-M1, tranche « visa »)
+
+- **Implémenté + testé en local (cœur Android, 396 tests verts)** ; cœur iOS et écrans Android/iOS écrits sur le modèle des réceptions, **non compilés ici** (pas de Swift ni de SDK Android dans l'environnement : la CI mobile tranche).
+- Module « Factures à viser » (ordre 156), visible avec `factures_fournisseurs.valider` ou `budget.voter` : liste des factures `rapprochee` et `bon_a_payer_1`, détail (lignes, rapprochement), **bon à payer** (confirmation, clé d'idempotence) et **ouverture d'un litige** avec motif (≥ 5 caractères). Le litige exige `factures_fournisseurs.gerer` côté serveur : sinon le serveur refuse et l'écran affiche le message.
+- Routes : `GET /comptabilite/achats/factures[/{id}]`, `POST …/bon-a-payer`, `POST …/litige` (contrat dans `contrat/mobile/routes.d/factures_a_viser.txt`, fixtures dans `contrat/mobile/factures_a_viser/`). Aucune route nouvelle : le serveur décide de tout (seuil de direction, déposant ≠ viseur, R-CG23).
+- **Reste, hors cette tranche** : photographier une facture (dépôt de pièce, dépend des routes CG20 de la PR 497, non versée) et écran de validation à deux couches (CG21b).
