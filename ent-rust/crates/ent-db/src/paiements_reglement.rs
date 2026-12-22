@@ -775,22 +775,6 @@ impl PgEnt {
             ("cheque_impaye", true) if moyen != "cheque" => return Err(invalide("seul un chèque peut être impayé")),
             _ => {}
         }
-        // Le trop-perçu ouvert en crédit : intact, l'annulation le neutralise (`ent_pay_credit_reste` rend 0) ; déjà imputé ou
-        // remboursé, il faut d'abord régler ce qui a été consommé.
-        let (credit_consomme,): (bool,) = sqlx::query_as(
-            "SELECT EXISTS (SELECT 1 FROM ent_pay_credit c WHERE c.etablissement_id = $1 AND c.source_reglement_id = $2
-                AND ent_pay_credit_reste(c.etablissement_id, c.id) <> c.montant_centimes)",
-        )
-        .bind(etab)
-        .bind(reglement)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
-        if credit_consomme {
-            return Err(conflit(
-                "le trop-perçu de ce règlement a déjà été imputé ou remboursé : annuler d'abord cette imputation ou ce remboursement",
-            ));
-        }
         // Le reçu à annuler : celui du règlement (reconstitué si le règlement date d'avant P1d).
         let existant: Option<(Uuid,)> = sqlx::query_as(
             "SELECT id FROM ent_fin_recu WHERE etablissement_id = $1 AND reglement_id = $2 AND nature = 'recu'",
@@ -869,6 +853,19 @@ impl PgEnt {
             .map_err(db)?;
             factures.insert(*facture);
         }
+        // Crédits nés de ce règlement ou d'un prélèvement qu'il rendait superflu : intacts, ils retombent d'eux-mêmes
+        // (`ent_pay_credit_reste`) ; déjà sortis, refus (erreur de saisie) ou créance sur le foyer (chèque impayé).
+        let repris = crate::paiements_recouvrement::reprendre_credits_tx(
+            &mut tx,
+            etab,
+            actor,
+            role,
+            reglement,
+            foyer,
+            &mut factures,
+            b.nature == "cheque_impaye",
+        )
+        .await?;
         let mut rouvertes = Vec::new();
         for f in factures {
             let row = facture_row(&mut tx, etab, f).await?;
@@ -1001,7 +998,11 @@ impl PgEnt {
                 .foyer(foyer)
                 .montant(montant)
                 .motif(&motif)
-                .detail(&format!("annulation {} ; pièce {}", b.nature, piece.numero)),
+                .detail(&if repris > 0 {
+                    format!("annulation {} ; pièce {} ; crédit déjà sorti redevenu dû : {}", b.nature, piece.numero, crate::finances::euros(repris))
+                } else {
+                    format!("annulation {} ; pièce {}", b.nature, piece.numero)
+                }),
         )
         .await?;
         tx.commit().await.map_err(db)?;

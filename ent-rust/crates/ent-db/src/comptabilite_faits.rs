@@ -241,15 +241,15 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        // Une contre-passation de règlement annulé (P1d) donne l'écriture inverse ; celle d'une R-transaction (P4, sans `contre_passe_id`)
-        // reste portée par son rejet.
+        // Une contre-passation de règlement annulé (P1d) et la reprise d'un crédit déjà sorti (P7) donnent l'écriture inverse ; la
+        // contre-passation d'une R-transaction (P4, `contrepasse_encaissement_id`) reste portée par son rejet.
         // (id, numéro de la facture, compte payeur, montant, date, moyen, annulation)
         let encaissements: Vec<(Uuid, String, Option<Uuid>, i64, NaiveDate, String, bool)> = sqlx::query_as(
             "SELECT e.id, f.numero, f.compte_id, abs(e.montant_centimes), (e.encaisse_at AT TIME ZONE $4)::DATE, e.moyen, \
-                    e.contre_passe_id IS NOT NULL \
+                    e.montant_centimes < 0 \
                FROM ent_fac_encaissement e \
                JOIN ent_fac_facture f ON f.id = e.facture_id AND f.etablissement_id = e.etablissement_id \
-              WHERE e.etablissement_id = $1 AND (e.montant_centimes > 0 OR e.contre_passe_id IS NOT NULL) \
+              WHERE e.etablissement_id = $1 AND (e.montant_centimes > 0 OR e.contrepasse_encaissement_id IS NULL) \
                 AND (e.encaisse_at AT TIME ZONE $4)::DATE BETWEEN $2 AND $3 \
                 AND NOT EXISTS (SELECT 1 FROM ent_cg_ecriture x WHERE x.etablissement_id = e.etablissement_id \
                                 AND (x.origine_type LIKE 'encaissement\\_%' OR x.origine_type LIKE 'annulation\\_encaissement\\_%') AND x.origine_id = e.id) \

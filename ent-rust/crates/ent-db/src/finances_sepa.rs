@@ -1194,18 +1194,35 @@ impl PgEnt {
         if confirmer && crate::paiements_rtransactions::relances_suspendues(&mut tx, etab, foyer, jour).await? {
             return Err(conflit("relances suspendues : remboursement récent (10 jours sans relance) ou situation ouverte sur ce foyer"));
         }
+        let mut du = du;
         if confirmer {
-            // La procédure a pu être déclarée (et la dette effacée) après la proposition.
+            // La procédure a pu être déclarée (et la dette effacée) après la proposition : la relance ne réclame que les échéances
+            // en retard **non gelées** ; s'il n'en reste aucune, elle s'annule.
             let f = facture_row(&mut tx, etab, facture).await?;
+            let (mut gele, mut exigible) = (false, 0_i64);
             for (e, c) in echeances_couvertes(&mut tx, etab, &f).await? {
-                if c < e.montant_centimes
-                    && e.date_echeance < jour
-                    && crate::paiements_lots::echeance_gelee(&mut tx, etab, foyer, e.date_echeance).await?
-                {
-                    return Err(conflit(
-                        "cette relance porte sur une échéance gelée par une procédure de surendettement : l'annuler",
-                    ));
+                if c < e.montant_centimes && e.date_echeance < jour {
+                    if e.gelee {
+                        gele = true;
+                    } else {
+                        exigible += e.montant_centimes - c;
+                    }
                 }
+            }
+            if gele && exigible == 0 {
+                return Err(conflit(
+                    "cette relance porte sur une échéance gelée par une procédure de surendettement : l'annuler",
+                ));
+            }
+            if gele && exigible < du {
+                du = exigible;
+                sqlx::query("UPDATE ent_fin_relance SET montant_du_centimes = $3 WHERE etablissement_id = $1 AND id = $2")
+                    .bind(etab)
+                    .bind(id)
+                    .bind(du)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db)?;
             }
         }
         if confirmer {
@@ -1367,7 +1384,8 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        // Montant négatif : contre-passation d'un règlement annulé (P1d), qui n'a pas de pièce de rejet ; elle sort en écriture inverse.
+        // Montant négatif : contre-passation d'un règlement annulé (P1d) ou reprise d'un crédit déjà sorti (P7), sans pièce de rejet :
+        // écriture inverse.
         // La contre-passation d'une R-transaction (P4) reste exclue : c'est son rejet qui la porte (KD-02).
         // (id, numéro de facture, foyer, tiers, montant, date, moyen, lettrage, date de lettrage)
         let encs: Vec<(Uuid, String, Uuid, Uuid, i64, NaiveDate, String, Option<String>, Option<NaiveDate>)> =
@@ -1381,7 +1399,7 @@ impl PgEnt {
                             AND x.facture_id = e.facture_id AND x.code IS NOT NULL LIMIT 1)
                    FROM ent_fac_encaissement e
                    JOIN ent_fac_facture f ON f.id = e.facture_id AND f.etablissement_id = e.etablissement_id
-                  WHERE e.etablissement_id = $1 AND (e.montant_centimes > 0 OR e.contre_passe_id IS NOT NULL) AND (e.encaisse_at AT TIME ZONE $4)::DATE BETWEEN $2 AND $3
+                  WHERE e.etablissement_id = $1 AND (e.montant_centimes > 0 OR e.contrepasse_encaissement_id IS NULL) AND (e.encaisse_at AT TIME ZONE $4)::DATE BETWEEN $2 AND $3
                     AND NOT EXISTS (SELECT 1 FROM ent_fin_export_piece x WHERE x.etablissement_id = e.etablissement_id
                                     AND x.piece_type = 'encaissement' AND x.piece_id = e.id AND x.annule_le IS NULL)
                   ORDER BY e.encaisse_at, e.id",

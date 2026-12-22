@@ -20,9 +20,8 @@ use ent_types::paiements_surendettement::*;
 use uuid::Uuid;
 
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
-use crate::finances::{aujourd_hui, conflit, db, introuvable, invalide, prochain_numero, verrou_foyer, FactureRow, SELECT_FACTURE};
+use crate::finances::{aujourd_hui, conflit, db, echeances_couvertes, introuvable, invalide, prochain_numero, verrou_foyer, FactureRow, SELECT_FACTURE};
 use crate::paiements_creancier::{evt, motif_valide, nom_foyer};
-use crate::paiements_pilotage::{restes_par_echeance, EcheanceLigne};
 use crate::service::{EntDbError, PgEnt};
 
 pub const EVT_SURENDETTEMENT: &str = "paiements.surendettement";
@@ -100,15 +99,7 @@ async fn etat_de_creance(
     .map_err(db)?;
     let (mut total, mut pieces) = (0i64, 0i32);
     for f in factures.iter().filter(|f| f.reste() > 0) {
-        let es: Vec<EcheanceLigne> = sqlx::query_as(
-            "SELECT facture_id, montant_centimes, date_echeance FROM ent_fac_echeance
-              WHERE etablissement_id = $1 AND facture_id = $2 ORDER BY rang",
-        )
-        .bind(etab)
-        .bind(f.id)
-        .fetch_all(&mut *conn)
-        .await
-        .map_err(db)?;
+        let es = echeances_couvertes(&mut *conn, etab, f).await?;
         let du: i64 = if es.is_empty() {
             // Sans échéancier : exigible à l'émission.
             match f.emise_at {
@@ -116,7 +107,7 @@ async fn etat_de_creance(
                 _ => 0,
             }
         } else {
-            restes_par_echeance(f.regle(), &es).into_iter().filter(|(d, r)| *d <= recevabilite && *r > 0).map(|(_, r)| r).sum()
+            es.iter().filter(|(e, _)| e.date_echeance <= recevabilite).map(|(e, couvert)| e.montant_centimes - couvert).sum()
         };
         if du > 0 {
             total += du;

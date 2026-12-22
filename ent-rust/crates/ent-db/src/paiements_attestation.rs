@@ -102,10 +102,10 @@ async fn foyers_payeur(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> Resul
 
 type LigneBrute = (Option<Uuid>, String, Option<NaiveDate>, i64);
 
-/// Encaissement `e` né de l'imputation d'un crédit dont l'argent est **déjà** compté ailleurs : avoir (payé avec la pièce d'origine),
+/// Encaissement `e` né de l'imputation (ou de la reprise, chèque impayé) d'un crédit dont l'argent est **déjà** compté ailleurs : avoir (payé avec la pièce d'origine),
 /// prélèvement en trop (encaissé en entier), bourse, voyage, caution. Le trop-perçu d'un règlement, lui, n'est compté qu'à son imputation.
 const IMPUTATION_DEJA_COMPTEE: &str = "EXISTS (SELECT 1 FROM ent_pay_credit_mouvement m JOIN ent_pay_credit c ON c.etablissement_id = m.etablissement_id AND c.id = m.credit_id
-             WHERE m.etablissement_id = e.etablissement_id AND m.type = 'imputation' AND m.encaissement_id = e.id AND c.origine <> 'trop_percu')";
+             WHERE m.etablissement_id = e.etablissement_id AND m.type IN ('imputation', 'reprise') AND m.encaissement_id = e.id AND c.origine <> 'trop_percu')";
 
 /// Argent rendu au foyer dans la période, avec la pièce dont il vient : l'avoir, ou la facture du prélèvement en trop.
 async fn remboursements(conn: &mut PgConnection, etab: Uuid, foyer: Uuid, debut: NaiveDate, fin: NaiveDate) -> Result<Vec<(Uuid, i64, NaiveDate, String)>, EntDbError> {

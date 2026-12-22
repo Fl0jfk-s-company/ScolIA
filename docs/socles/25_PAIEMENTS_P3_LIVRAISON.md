@@ -20,6 +20,7 @@
 - **Événements** `paiements.creancier_*`, `paiements.prenotification_*`, `paiements.lot_*` : identifiants seulement (ni montant, ni IBAN). Journal financier à chaque geste. Tables au registre RGPD (`ent_pay_*`).
 
 ### Web
+- Dépôt constaté après coup : les lignes annulées entre-temps par une révocation ou une caducité de mandat repartent avec le lot (la banque les prélève), sauf si leur échéance est déjà reprise ailleurs (refus).
 - `/web/prelevements` (comptabilité) : créancier (proposer, valider, refuser), pré-notifications (préparer, attester un courrier, annuler), lots (préparer, détail avec foyers écartés expliqués, valider, produire et enregistrer le fichier, attester le dépôt, constater l'exécution, annuler).
 - `/web/mes-prelevements` (famille) : les annonces reçues, avec jours et montants. **Aucun IBAN complet affiché.**
 

@@ -71,7 +71,7 @@ CREATE TABLE IF NOT EXISTS public.ent_pay_credit_mouvement (
     id UUID PRIMARY KEY,
     etablissement_id UUID NOT NULL CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     credit_id UUID NOT NULL REFERENCES public.ent_pay_credit (id),
-    type TEXT NOT NULL CHECK (type IN ('imputation', 'remboursement', 'restitution')),
+    type TEXT NOT NULL CHECK (type IN ('imputation', 'remboursement', 'restitution', 'reprise')),
     montant_centimes BIGINT NOT NULL CHECK (montant_centimes > 0),
     facture_id UUID REFERENCES public.ent_fac_facture (id),
     encaissement_id UUID REFERENCES public.ent_fac_encaissement (id),
@@ -80,12 +80,47 @@ CREATE TABLE IF NOT EXISTS public.ent_pay_credit_mouvement (
     cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_pay_credit_mouvement_lien_chk CHECK (
         (type = 'imputation' AND facture_id IS NOT NULL AND remboursement_id IS NULL)
+        OR (type = 'reprise' AND facture_id IS NOT NULL AND encaissement_id IS NOT NULL AND remboursement_id IS NULL)
         OR (type IN ('remboursement', 'restitution') AND remboursement_id IS NOT NULL AND facture_id IS NULL))
 );
 CREATE INDEX IF NOT EXISTS ent_pay_credit_mouvement_credit_idx ON public.ent_pay_credit_mouvement (etablissement_id, credit_id);
 
--- Reste d'un crédit = montant − imputations − remboursements + restitutions. Zéro si l'argent n'est finalement pas entré :
--- règlement d'origine annulé (erreur de saisie, chèque impayé) ou prélèvement d'origine rejeté.
+-- **Reprise** : un chèque revient impayé alors que le crédit qu'il avait fait naître est déjà sorti (imputé ou remboursé). La banque a
+-- tranché : l'impayé s'enregistre toujours, et ce qui est sorti redevient dû par le foyer, sous la forme d'un encaissement
+-- **négatif** porté par la pièce et désignant le crédit repris (ni frais, ni nouvelle facture).
+ALTER TABLE public.ent_fac_encaissement ADD COLUMN IF NOT EXISTS reprise_credit_id UUID REFERENCES public.ent_pay_credit (id);
+ALTER TABLE public.ent_fac_encaissement DROP CONSTRAINT IF EXISTS ent_fac_encaissement_montant_chk;
+ALTER TABLE public.ent_fac_encaissement ADD CONSTRAINT ent_fac_encaissement_montant_chk CHECK (
+    (montant_centimes > 0 AND contrepasse_encaissement_id IS NULL AND contre_passe_id IS NULL AND reprise_credit_id IS NULL)
+    OR (montant_centimes < 0 AND reprise_credit_id IS NULL AND (contrepasse_encaissement_id IS NOT NULL OR contre_passe_id IS NOT NULL))
+    OR (montant_centimes < 0 AND reprise_credit_id IS NOT NULL AND contrepasse_encaissement_id IS NULL AND contre_passe_id IS NULL));
+
+-- Ce qui est sorti d'un crédit = imputations + remboursements − restitutions − reprises.
+CREATE OR REPLACE FUNCTION public.ent_pay_credit_sorties(p_etab UUID, p_credit UUID) RETURNS BIGINT
+LANGUAGE sql STABLE
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+    SELECT COALESCE(sum(CASE WHEN m.type IN ('restitution', 'reprise') THEN -m.montant_centimes ELSE m.montant_centimes END), 0)::BIGINT
+      FROM public.ent_pay_credit_mouvement m WHERE m.etablissement_id = p_etab AND m.credit_id = p_credit;
+$$;
+
+-- Trop encaissé d'une pièce = encaissements + avoirs imputés − total (négatif : il reste à payer).
+CREATE OR REPLACE FUNCTION public.ent_fac_facture_surplus(p_etab UUID, p_facture UUID) RETURNS BIGINT
+LANGUAGE sql STABLE
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+    SELECT (COALESCE((SELECT sum(e.montant_centimes) FROM public.ent_fac_encaissement e
+                       WHERE e.etablissement_id = f.etablissement_id AND e.facture_id = f.id), 0)
+          + COALESCE((SELECT sum(x.montant_centimes) FROM public.ent_fin_lettrage x
+                       WHERE x.etablissement_id = f.etablissement_id AND x.facture_id = f.id AND x.piece = 'avoir'), 0)
+          - f.total_centimes)::BIGINT
+      FROM public.ent_fac_facture f WHERE f.etablissement_id = p_etab AND f.id = p_facture;
+$$;
+
+-- Reste d'un crédit = montant − sorties. Zéro si l'argent n'est finalement pas entré : règlement d'origine annulé (erreur de saisie,
+-- chèque impayé) ou prélèvement d'origine rejeté. Un crédit de **prélèvement en trop** ne dépasse en outre jamais le trop encaissé
+-- **actuel** de sa pièce : si le chèque qui faisait double emploi est annulé, le prélèvement ne fait plus que payer la pièce. Plusieurs
+-- crédits de la même pièce se partagent ce trop encaissé, le plus récent d'abord.
 CREATE OR REPLACE FUNCTION public.ent_pay_credit_reste(p_etab UUID, p_credit UUID) RETURNS BIGINT
 LANGUAGE sql STABLE
 SET search_path = pg_catalog, public, pg_temp
@@ -94,10 +129,21 @@ AS $$
                               WHERE a.etablissement_id = c.etablissement_id AND a.reglement_id = c.source_reglement_id)
                   OR EXISTS (SELECT 1 FROM public.ent_fac_sepa_prelevement p
                               WHERE p.etablissement_id = c.etablissement_id AND p.id = c.source_prelevement_id AND p.statut = 'rejete')
-                THEN 0 ELSE
-           c.montant_centimes - COALESCE((SELECT sum(CASE WHEN m.type = 'restitution' THEN -m.montant_centimes ELSE m.montant_centimes END)
-                                             FROM public.ent_pay_credit_mouvement m
-                                            WHERE m.etablissement_id = c.etablissement_id AND m.credit_id = c.id), 0) END
+                THEN 0
+                WHEN c.source_prelevement_id IS NULL THEN c.montant_centimes - public.ent_pay_credit_sorties(c.etablissement_id, c.id)
+                ELSE GREATEST(0, LEAST(
+                       c.montant_centimes - public.ent_pay_credit_sorties(c.etablissement_id, c.id),
+                       (SELECT public.ent_fac_facture_surplus(c.etablissement_id, p.facture_id)
+                               - COALESCE((SELECT sum(public.ent_pay_credit_sorties(k.etablissement_id, k.id)
+                                                      + CASE WHEN q.statut <> 'rejete' AND (k.cree_le, k.id) > (c.cree_le, c.id)
+                                                             THEN k.montant_centimes - public.ent_pay_credit_sorties(k.etablissement_id, k.id)
+                                                             ELSE 0 END)
+                                             FROM public.ent_pay_credit k
+                                             JOIN public.ent_fac_sepa_prelevement q ON q.etablissement_id = k.etablissement_id AND q.id = k.source_prelevement_id
+                                            WHERE k.etablissement_id = c.etablissement_id AND q.facture_id = p.facture_id), 0)
+                          FROM public.ent_fac_sepa_prelevement p
+                         WHERE p.etablissement_id = c.etablissement_id AND p.id = c.source_prelevement_id)))::BIGINT
+           END
       FROM public.ent_pay_credit c WHERE c.etablissement_id = p_etab AND c.id = p_credit;
 $$;
 
@@ -105,26 +151,26 @@ CREATE OR REPLACE FUNCTION public.ent_pay_credit_mouvement_garde() RETURNS trigg
 LANGUAGE plpgsql
 SET search_path = pg_catalog, public, pg_temp
 AS $$
-DECLARE v_foyer UUID; v_montant BIGINT; v_etab UUID; v_f_foyer UUID; v_f_etab UUID; v_reste BIGINT;
+DECLARE v_foyer UUID; v_etab UUID; v_f_foyer UUID; v_f_etab UUID; v_reste BIGINT;
 BEGIN
     IF TG_OP <> 'INSERT' THEN
         RAISE EXCEPTION 'ent_pay_credit_mouvement : ajout seul' USING ERRCODE = '23514';
     END IF;
-    SELECT foyer_id, montant_centimes, etablissement_id INTO v_foyer, v_montant, v_etab
+    SELECT foyer_id, etablissement_id INTO v_foyer, v_etab
       FROM public.ent_pay_credit WHERE id = NEW.credit_id FOR UPDATE;
     IF NOT FOUND OR v_etab <> NEW.etablissement_id THEN
         RAISE EXCEPTION 'ent_pay_credit_mouvement : crédit inconnu' USING ERRCODE = '23514';
     END IF;
-    IF NEW.type = 'imputation' THEN
+    IF NEW.type IN ('imputation', 'reprise') THEN
         SELECT foyer_id, etablissement_id INTO v_f_foyer, v_f_etab FROM public.ent_fac_facture WHERE id = NEW.facture_id;
         IF NOT FOUND OR v_f_etab <> NEW.etablissement_id OR v_f_foyer <> v_foyer THEN
-            RAISE EXCEPTION 'ent_pay_credit_mouvement : un crédit ne s''impute que sur une pièce du même foyer payeur' USING ERRCODE = '23514';
+            RAISE EXCEPTION 'ent_pay_credit_mouvement : un crédit ne s''impute et ne se reprend que sur une pièce du même foyer payeur' USING ERRCODE = '23514';
         END IF;
     END IF;
     v_reste := public.ent_pay_credit_reste(NEW.etablissement_id, NEW.credit_id);
-    IF NEW.type = 'restitution' THEN
-        IF NEW.montant_centimes > v_montant - v_reste THEN
-            RAISE EXCEPTION 'ent_pay_credit_mouvement : restitution supérieure à ce qui a été sorti' USING ERRCODE = '23514';
+    IF NEW.type IN ('restitution', 'reprise') THEN
+        IF NEW.montant_centimes > public.ent_pay_credit_sorties(NEW.etablissement_id, NEW.credit_id) THEN
+            RAISE EXCEPTION 'ent_pay_credit_mouvement : restitution ou reprise supérieure à ce qui a été sorti' USING ERRCODE = '23514';
         END IF;
     ELSIF NEW.montant_centimes > v_reste THEN
         RAISE EXCEPTION 'ent_pay_credit_mouvement : le mouvement dépasse le reste du crédit' USING ERRCODE = '23514';

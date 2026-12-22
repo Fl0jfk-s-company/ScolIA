@@ -1270,6 +1270,23 @@ impl PgEnt {
                 .map_err(db)?
                 .ok_or_else(introuvable)?
         };
+        if let (true, Some(e2e)) = (matches!(b.cible.as_str(), "reglement" | "facture"), &l.end_to_end_id) {
+            // Cet argent entre (ou est entré) par le constat du lot : un règlement de plus le compterait deux fois. Seul un prélèvement
+            // d'un lot annulé, que la banque aurait présenté quand même, s'affecte à la main.
+            let mut tx = self.fin_tx(etab).await?;
+            let (preleve,): (bool,) = sqlx::query_as(
+                "SELECT EXISTS (SELECT 1 FROM ent_fac_sepa_prelevement p LEFT JOIN ent_pay_lot t ON t.etablissement_id = p.etablissement_id AND t.id = p.lot_id
+                                 WHERE p.etablissement_id = $1 AND p.end_to_end_id = $2 AND (p.statut <> 'annule' OR coalesce(t.statut <> 'annule', false)))",
+            )
+            .bind(etab)
+            .bind(e2e)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if preleve {
+                return Err(conflit("cette ligne est un prélèvement de l'établissement : constater le lot (ou la R-transaction), jamais un nouveau règlement"));
+            }
+        }
         match b.cible.as_str() {
             "reglement" => {
                 let rid = b.objet_id.ok_or(invalide("règlement à choisir"))?;

@@ -1351,7 +1351,25 @@ impl PgEnt {
                     d.and_time(chrono::NaiveTime::MIN).and_utc() + chrono::Duration::hours(12);
                 remis_le = remis_le.max(remise.genere_le);
             }
-        } else {
+            // Un mandat révoqué ou caduc après la production du fichier a annulé ses lignes ici, pas à la banque : elle prélève quand
+            // même. Elles repartent avec le lot, pour être constatées (ou rejetées) comme les autres.
+            let (reprise,): (i64,) = sqlx::query_as(
+                "SELECT count(*) FROM ent_fac_sepa_prelevement p WHERE p.etablissement_id = $1 AND p.lot_id = $2 AND p.statut = 'annule'
+                    AND EXISTS (SELECT 1 FROM ent_fac_sepa_prelevement a WHERE a.etablissement_id = p.etablissement_id
+                                   AND a.echeance_id = p.echeance_id AND a.id <> p.id AND a.statut IN ('prevu', 'exporte', 'execute'))",
+            )
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if reprise > 0 {
+                return Err(conflit(
+                    "une échéance de ce lot est déjà reprise par un autre prélèvement : annulez-le avant de constater ce dépôt",
+                ));
+            }
+        }
+        if b.depose_le.is_none() {
             let cdtr = creancier_par_id(&mut tx, etab, l.creancier_id).await?;
             if cdtr.etat != "actif" || cdtr.utilisable_des.is_none_or(|d| d > maintenant) {
                 return Err(conflit(
@@ -1374,9 +1392,11 @@ impl PgEnt {
                 ));
             }
         }
-        sqlx::query("UPDATE ent_fac_sepa_prelevement SET statut = 'exporte' WHERE etablissement_id = $1 AND lot_id = $2 AND statut = 'prevu'")
+        // Remise du jour : toutes les lignes sont `prevu` (vérifié plus haut).
+        sqlx::query("UPDATE ent_fac_sepa_prelevement SET statut = 'exporte' WHERE etablissement_id = $1 AND lot_id = $2 AND (statut = 'prevu' OR ($3 AND statut = 'annule'))")
             .bind(etab)
             .bind(id)
+            .bind(b.depose_le.is_some())
             .execute(&mut *tx)
             .await
             .map_err(db)?;

@@ -31,7 +31,7 @@ fn cle_mois(d: NaiveDate) -> String {
 }
 
 /// Répartit ce qui est déjà réglé sur les échéances, de la plus ancienne à la plus récente (même règle que
-/// `echeances_couvertes`) et rend, pour chacune, ce qui reste dû.
+/// `echeances_couvertes` hors surendettement) et rend, pour chacune, ce qui reste dû.
 pub(crate) fn restes_par_echeance(regle: i64, echeances: &[EcheanceLigne]) -> Vec<(NaiveDate, i64)> {
     let mut pool = regle.max(0);
     echeances
