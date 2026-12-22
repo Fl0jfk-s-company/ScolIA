@@ -29,7 +29,7 @@ fn jour(offset: i64) -> NaiveDate {
     NaiveDate::from_ymd_opt(2031, 3, 10).unwrap() + chrono::Duration::days(offset)
 }
 
-fn camt(numero: &str, e2e: &str, prelev: i64, virement: i64, facture: &str, frais: i64) -> String {
+pub(crate) fn camt(numero: &str, e2e: &str, prelev: i64, virement: i64, facture: &str, frais: i64) -> String {
     let ouvert = 100_000i64;
     let cloture = ouvert + prelev + virement - frais;
     let eur = |c: i64| format!("{}.{:02}", c / 100, c % 100);

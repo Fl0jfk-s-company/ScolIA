@@ -12,6 +12,8 @@ use chrono::{Duration, NaiveDate};
 use ent_auth::Role;
 use ent_types::finances::{ExportComptableBody, PreparationBody};
 use ent_types::paiements_attestation::AttestationDemande;
+use ent_types::paiements_banque::{AffecterBody, ImporterReleveBody};
+use ent_types::paiements_caisse::CreerRemiseBody;
 use ent_types::paiements_plans::{
     EnvoyerDossierBody, MotifBody, PreparerDossierBody, ProposerPlanBody,
 };
@@ -962,14 +964,15 @@ async fn le_guichet_ne_lit_que_le_compte_ouvert() {
         &[(1, 10_000, aujourd_hui() + Duration::days(30))],
     )
     .await;
-    let (entite,): (Uuid,) = sqlx::query_as("SELECT ent_fin_entite_par_defaut($1)")
-        .bind(etab)
-        .fetch_one(ent.pool_verif())
-        .await
-        .unwrap();
-    let compte = Uuid::new_v4();
-    sqlx::query("INSERT INTO ent_fin_compte (id, etablissement_id, entite_facturation_id, type_debiteur, foyer_id, libelle_facturation, origine) VALUES ($1, $2, $3, 'foyer', $4, 'Foyer du guichet', 'manuel')")
-        .bind(compte).bind(etab).bind(entite).bind(f.foyer).execute(ent.pool_verif()).await.unwrap();
+    // La facture a ouvert le compte du foyer (déclencheur de la facturation).
+    let (compte,): (Uuid,) = sqlx::query_as(
+        "SELECT id FROM ent_fin_compte WHERE etablissement_id = $1 AND foyer_id = $2",
+    )
+    .bind(etab)
+    .bind(f.foyer)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
     // L'accueil : rien, même avec la vue guichet.
     let accueil = Role::Accueil.as_str();
     assert!(interdit(
@@ -1066,4 +1069,493 @@ async fn le_guichet_ne_lit_que_le_compte_ouvert() {
     ent.reglements_for_actor(etab, gu, gr, None)
         .await
         .expect("la comptabilité lit tout");
+}
+
+/// Facture de 100 €, fichier de prélèvement déposé, chèque de 100 € saisi et remis en banque, prélèvement passé quand même : le
+/// foyer a un crédit de 100 €. Rend la famille, le règlement en chèque et le crédit.
+async fn cheque_et_prelevement(ent: &PgEnt, c: &LaboCast) -> (Famille, Uuid, CreditDto) {
+    let etab = c.etablissement_id;
+    creancier_pret(ent, c, "FR14 2004 1010 0505 0001 3M02 606").await;
+    let (_, (vu, vr)) = couple_n3(ent, c).await;
+    let (gu, gr) = compta(c);
+    let an = annee_alea();
+    let f = famille(ent, c, c.parent_lea.user_id, &[(1, 10_000, d(an, 3, 5))]).await;
+    let lot = lot_produit(ent, c, &f, an).await;
+    let e = ent
+        .encaisser_for_actor(etab, gu, gr, &reglement(f.foyer, "cheque", 10_000, None))
+        .await
+        .unwrap();
+    let demain = d(an, 2, 11);
+    ent.remettre_lot(
+        etab,
+        vu,
+        vr,
+        lot,
+        &remise(Some(d(an, 2, 10))),
+        demain,
+        midi(demain),
+    )
+    .await
+    .unwrap();
+    ent.constater_lot(etab, vu, vr, lot, d(an, 4, 5))
+        .await
+        .unwrap();
+    let credit = ent
+        .credits_for_actor(etab, gu, gr, Some(f.foyer), true)
+        .await
+        .unwrap()
+        .remove(0);
+    assert_eq!(credit.reste_centimes, 10_000);
+    (f, e.reglement_id, credit)
+}
+
+fn par_cheque(montant: Option<i64>) -> DemanderRemboursementBody {
+    DemanderRemboursementBody {
+        mode: "cheque".into(),
+        montant_centimes: montant,
+    }
+}
+
+/// Demandé par la comptabilité, validé et remis par la direction, constaté.
+async fn rembourser(ent: &PgEnt, c: &LaboCast, credit: Uuid) {
+    let etab = c.etablissement_id;
+    let (gu, gr) = compta(c);
+    let (du, dr) = direction(c);
+    let r = ent
+        .demander_remboursement_for_actor(etab, gu, gr, credit, &par_cheque(None))
+        .await
+        .unwrap();
+    ent.valider_remboursement_for_actor(etab, du, dr, r.id)
+        .await
+        .unwrap();
+    ent.remettre_remboursement_for_actor(
+        etab,
+        du,
+        dr,
+        r.id,
+        &RemettreRemboursementBody {
+            reference: "CHQ 7".into(),
+        },
+    )
+    .await
+    .unwrap();
+    ent.executer_remboursement_for_actor(
+        etab,
+        gu,
+        gr,
+        r.id,
+        &ExecuterRemboursementBody {
+            execute_le: aujourd_hui(),
+            mention: None,
+        },
+    )
+    .await
+    .unwrap();
+}
+
+fn cheque_impaye() -> AnnulerReglementBody {
+    AnnulerReglementBody {
+        nature: "cheque_impaye".into(),
+        motif: "sans provision".into(),
+    }
+}
+
+async fn solde_et_credit(ent: &PgEnt, c: &LaboCast, foyer: Uuid) -> (i64, i64) {
+    let (gu, gr) = compta(c);
+    let v = ent
+        .compte_foyer_for_actor(c.etablissement_id, gu, gr, foyer)
+        .await
+        .unwrap();
+    (v.solde_centimes, v.credit_centimes)
+}
+
+/// R2 : le chèque annulé, le prélèvement ne fait plus que payer la pièce : le crédit retombe à zéro. Déjà réservé, l'annulation pour
+/// erreur de saisie est refusée.
+#[tokio::test]
+async fn le_credit_d_un_prelevement_en_trop_suit_l_annulation_du_cheque() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (gu, gr) = compta(&c);
+    let (f, cheque, credit) = cheque_et_prelevement(&ent, &c).await;
+    let dem = ent
+        .demander_remboursement_for_actor(etab, gu, gr, credit.id, &par_cheque(Some(4_000)))
+        .await
+        .unwrap();
+    assert!(
+        est_conflit(
+            ent.annuler_reglement_for_actor(etab, gu, gr, cheque, &erreur_de_saisie())
+                .await
+        ),
+        "crédit réservé"
+    );
+    assert_eq!(
+        solde_et_credit(&ent, &c, f.foyer).await,
+        (0, 6_000),
+        "un refus n'écrit rien"
+    );
+    ent.annuler_remboursement_for_actor(
+        etab,
+        gu,
+        gr,
+        dem.id,
+        &AnnulerRemboursementBody {
+            motif: "chèque saisi à tort".into(),
+        },
+    )
+    .await
+    .unwrap();
+    ent.annuler_reglement_for_actor(etab, gu, gr, cheque, &erreur_de_saisie())
+        .await
+        .expect("crédit rendu : annulable");
+    assert_eq!(
+        solde_et_credit(&ent, &c, f.foyer).await,
+        (0, 0),
+        "100 € versés pour 100 € dus"
+    );
+    assert!(ent
+        .demander_remboursement_for_actor(etab, gu, gr, credit.id, &par_cheque(Some(1)))
+        .await
+        .is_err());
+}
+
+/// R2 : un chèque réellement impayé s'enregistre toujours. Le remboursement pas encore parti s'annule ; l'argent déjà rendu redevient
+/// dû par le foyer, pour un prélèvement en trop comme pour le trop-perçu du chèque lui-même.
+#[tokio::test]
+async fn un_cheque_impaye_s_enregistre_meme_si_le_credit_est_sorti() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (gu, gr) = compta(&c);
+    let en_banque = |r: Uuid| CreerRemiseBody {
+        reglement_ids: vec![r],
+    };
+    // Remboursement seulement demandé.
+    let (f, cheque, credit) = cheque_et_prelevement(&ent, &c).await;
+    ent.creer_remise_for_actor(etab, gu, gr, &en_banque(cheque))
+        .await
+        .unwrap();
+    let dem = ent
+        .demander_remboursement_for_actor(etab, gu, gr, credit.id, &par_cheque(None))
+        .await
+        .unwrap();
+    ent.annuler_reglement_for_actor(etab, gu, gr, cheque, &cheque_impaye())
+        .await
+        .expect("impayé constaté");
+    assert_eq!(
+        compter(
+            &ent,
+            "SELECT count(*) FROM ent_pay_remboursement WHERE id = $1 AND statut = 'annule'",
+            dem.id
+        )
+        .await,
+        1
+    );
+    assert_eq!(solde_et_credit(&ent, &c, f.foyer).await, (0, 0));
+    // Remboursement exécuté : 100 € reçus, 100 € rendus, la facture est de nouveau due.
+    let (f, cheque, credit) = cheque_et_prelevement(&ent, &c).await;
+    ent.creer_remise_for_actor(etab, gu, gr, &en_banque(cheque))
+        .await
+        .unwrap();
+    rembourser(&ent, &c, credit.id).await;
+    let a = ent
+        .annuler_reglement_for_actor(etab, gu, gr, cheque, &cheque_impaye())
+        .await
+        .expect("impayé constaté");
+    assert_eq!(a.factures_rouvertes, vec![f.facture]);
+    assert_eq!(solde_et_credit(&ent, &c, f.foyer).await, (10_000, 0));
+    ent.encaisser_for_actor(etab, gu, gr, &reglement(f.foyer, "cheque", 10_000, None))
+        .await
+        .unwrap();
+    assert_eq!(
+        solde_et_credit(&ent, &c, f.foyer).await,
+        (0, 0),
+        "régularisé, sans crédit ressuscité"
+    );
+    // Trop-perçu du chèque lui-même : 80 € pour 50 € dus, 30 € rendus, puis chèque impayé.
+    let g = famille(
+        &ent,
+        &c,
+        c.parent_lea.user_id,
+        &[(1, 5_000, aujourd_hui() + Duration::days(30))],
+    )
+    .await;
+    let e = ent
+        .encaisser_for_actor(etab, gu, gr, &reglement(g.foyer, "cheque", 8_000, None))
+        .await
+        .unwrap();
+    ent.creer_remise_for_actor(etab, gu, gr, &en_banque(e.reglement_id))
+        .await
+        .unwrap();
+    ent.ouvrir_credits_for_actor(etab, gu, gr).await.unwrap();
+    let credit = ent
+        .credits_for_actor(etab, gu, gr, Some(g.foyer), true)
+        .await
+        .unwrap()
+        .remove(0);
+    rembourser(&ent, &c, credit.id).await;
+    ent.annuler_reglement_for_actor(etab, gu, gr, e.reglement_id, &cheque_impaye())
+        .await
+        .expect("impayé constaté");
+    assert_eq!(
+        solde_et_credit(&ent, &c, g.foyer).await,
+        (8_000, 0),
+        "50 € de facture et 30 € rendus"
+    );
+}
+
+/// R3 : mandat révoqué entre le dépôt réel du fichier et sa constatation : la banque prélève, la ligne repart avec le lot.
+#[tokio::test]
+async fn un_mandat_revoque_apres_le_depot_n_efface_pas_le_prelevement() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    creancier_pret(&ent, &c, "FR14 2004 1010 0505 0001 3M02 606").await;
+    let (_, (vu, vr)) = couple_n3(&ent, &c).await;
+    let (gu, gr) = compta(&c);
+    let an = annee_alea();
+    let f = famille(&ent, &c, c.parent_lea.user_id, &[(1, 10_000, d(an, 3, 5))]).await;
+    let lot = lot_produit(&ent, &c, &f, an).await;
+    ent.revoquer_mandat_for_actor(etab, gu, gr, f.mandat, Some("révoqué par la famille"))
+        .await
+        .unwrap();
+    let demain = d(an, 2, 11);
+    assert!(
+        est_conflit(
+            ent.remettre_lot(etab, vu, vr, lot, &remise(None), demain, midi(demain))
+                .await
+        ),
+        "pas de remise nouvelle"
+    );
+    ent.remettre_lot(
+        etab,
+        vu,
+        vr,
+        lot,
+        &remise(Some(d(an, 2, 10))),
+        demain,
+        midi(demain),
+    )
+    .await
+    .expect("dépôt constaté");
+    assert_eq!(compter(&ent, "SELECT count(*) FROM ent_fac_sepa_prelevement WHERE lot_id = $1 AND statut = 'exporte'", lot).await, 1);
+    let rap = ent
+        .constater_lot(etab, vu, vr, lot, d(an, 4, 5))
+        .await
+        .unwrap();
+    assert_eq!((rap.executes, rap.montant_centimes), (1, 10_000));
+    assert_eq!(solde_et_credit(&ent, &c, f.foyer).await, (0, 0));
+}
+
+/// Dette de 300 € effacée (échéance d'il y a 40 jours) ; l'échéance de 100 € d'il y a 31 jours, postérieure, reste due.
+async fn famille_apres_effacement(ent: &PgEnt, c: &LaboCast, avant: bool) -> (Famille, Vec<Uuid>) {
+    let etab = c.etablissement_id;
+    let (gu, gr) = compta(c);
+    let (du, dr) = direction(c);
+    let jour = |n: i64| aujourd_hui() - Duration::days(n);
+    let f = famille(
+        ent,
+        c,
+        c.parent_lea.user_id,
+        &[(1, 30_000, jour(40)), (2, 10_000, jour(31))],
+    )
+    .await;
+    let mut relances = vec![];
+    if avant {
+        relances = relances_de(ent, c, &f).await;
+        assert_eq!(relances.len(), 1);
+        assert_eq!(relances[0].1, 40_000);
+    }
+    let s = ent
+        .declarer_surendettement_for_actor(
+            etab,
+            gu,
+            gr,
+            &DeclarerSurendettementBody {
+                foyer_id: f.foyer,
+                commission: "Rouen".into(),
+                date_recevabilite: jour(35),
+                date_bodacc: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(s.creance_centimes, 30_000);
+    ent.decider_surendettement_for_actor(
+        etab,
+        du,
+        dr,
+        s.id,
+        &DecisionSurendettementBody {
+            decision: "efface".into(),
+            motif: "Effacement".into(),
+            perte_centimes: Some(30_000),
+        },
+    )
+    .await
+    .unwrap();
+    (f, relances.into_iter().map(|r| r.0).collect())
+}
+
+/// Propose les relances ; `(id, montant)` de celles de la famille.
+async fn relances_de(ent: &PgEnt, c: &LaboCast, f: &Famille) -> Vec<(Uuid, i64)> {
+    let (gu, gr) = compta(c);
+    ent.proposer_relances_for_actor(c.etablissement_id, gu, gr)
+        .await
+        .unwrap()
+        .proposees
+        .into_iter()
+        .filter(|x| x.facture_id == f.facture)
+        .map(|x| (x.id, x.montant_du_centimes))
+        .collect()
+}
+
+/// R4 : ce que la famille paie après la recevabilité couvre l'échéance encore exigible, pas la dette gelée : elle n'est ni relancée ni
+/// prélevée une seconde fois.
+#[tokio::test]
+async fn un_paiement_apres_la_recevabilite_couvre_l_echeance_exigible() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (gu, gr) = compta(&c);
+    let (f, _) = famille_apres_effacement(&ent, &c, false).await;
+    ent.encaisser_for_actor(etab, gu, gr, &reglement(f.foyer, "cheque", 10_000, None))
+        .await
+        .unwrap();
+    let vue = ent
+        .compte_foyer_for_actor(etab, gu, gr, f.foyer)
+        .await
+        .unwrap();
+    assert_eq!(
+        vue.echeances
+            .iter()
+            .map(|e| (e.echeance.id, e.echeance.couvert_centimes))
+            .collect::<Vec<_>>(),
+        vec![(f.echeances[0], 0), (f.echeances[1], 10_000)]
+    );
+    assert!(
+        relances_de(&ent, &c, &f).await.is_empty(),
+        "rien à relancer"
+    );
+    ent.preparer_prelevements_for_actor(
+        etab,
+        gu,
+        gr,
+        &PreparationBody {
+            date_execution: aujourd_hui() + Duration::days(40),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        compter(
+            &ent,
+            "SELECT count(*) FROM ent_fac_sepa_prelevement WHERE foyer_id = $1",
+            f.foyer
+        )
+        .await,
+        0,
+        "rien à prélever"
+    );
+}
+
+/// R5 : sur une facture mixte, la relance se confirme pour la seule part exigible, qu'elle ait été proposée avant ou après.
+#[tokio::test]
+async fn une_facture_en_partie_gelee_se_relance_pour_la_part_exigible() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (gu, gr) = compta(&c);
+    let jour = crate::tests_finances::jour_de_relance();
+    let (f, _) = famille_apres_effacement(&ent, &c, false).await;
+    let nouvelles = relances_de(&ent, &c, &f).await;
+    assert_eq!(nouvelles.len(), 1);
+    assert_eq!(nouvelles[0].1, 10_000);
+    let r = ent
+        .decider_relance_au(etab, gu, gr, nouvelles[0].0, true, jour)
+        .await
+        .expect("part exigible");
+    assert_eq!(
+        (r.statut.as_str(), r.montant_du_centimes),
+        ("envoyee", 10_000)
+    );
+    // Proposée pour 400 € avant la procédure : ramenée à 100 €.
+    let (_, anciennes) = famille_apres_effacement(&ent, &c, true).await;
+    let r = ent
+        .decider_relance_au(etab, gu, gr, anciennes[0], true, jour)
+        .await
+        .expect("part exigible");
+    assert_eq!(
+        (r.statut.as_str(), r.montant_du_centimes),
+        ("envoyee", 10_000)
+    );
+}
+
+/// R6 : la ligne de relevé d'un prélèvement ne devient jamais un second règlement, même demandé à la main.
+#[tokio::test]
+async fn la_ligne_d_un_prelevement_ne_devient_pas_un_reglement() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (gu, gr) = compta(&c);
+    let f = famille(
+        &ent,
+        &c,
+        c.parent_lea.user_id,
+        &[(1, 15_000, aujourd_hui() + Duration::days(30))],
+    )
+    .await;
+    let e2e = format!("SDD-{}", &Uuid::new_v4().simple().to_string()[..20]);
+    sqlx::query("INSERT INTO ent_fac_sepa_prelevement (id, etablissement_id, mandat_id, facture_id, foyer_id, montant_centimes, date_execution, end_to_end_id, statut) VALUES ($1, $2, $3, $4, $5, 10000, '2031-03-10', $6, 'exporte')")
+        .bind(Uuid::new_v4()).bind(etab).bind(f.mandat).bind(f.facture).bind(f.foyer).bind(&e2e)
+        .execute(ent.pool_verif()).await.unwrap();
+    // La pièce ne doit plus que 50 € : exception « trop perçu », la pièce est ouverte et le chèque a le montant de la ligne.
+    let cheque = ent
+        .encaisser_for_actor(etab, gu, gr, &reglement(f.foyer, "cheque", 10_000, None))
+        .await
+        .unwrap();
+    let seq = format!("{}", Uuid::new_v4().as_u128() % 90_000_000 + 1_000);
+    let imp = ent
+        .importer_releve_for_actor(
+            etab,
+            gu,
+            gr,
+            &ImporterReleveBody {
+                format: "camt".into(),
+                contenu: crate::tests_paiements_p5::camt(
+                    &seq,
+                    &e2e,
+                    10_000,
+                    5_000,
+                    "F9999-000000",
+                    1_750,
+                ),
+                profil_id: None,
+            },
+        )
+        .await
+        .unwrap();
+    let ligne = ent
+        .exceptions_for_actor(etab, gu, gr, Some(imp.releves[0].id))
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|x| x.raison == "trop_percu")
+        .expect("trop perçu")
+        .ligne
+        .id;
+    for (cible, objet) in [("facture", f.facture), ("reglement", cheque.reglement_id)] {
+        let b = AffecterBody {
+            cible: cible.into(),
+            objet_id: Some(objet),
+            motif: None,
+        };
+        assert!(
+            est_conflit(ent.affecter_ligne_for_actor(etab, gu, gr, ligne, &b).await),
+            "{cible}"
+        );
+    }
+    assert_eq!(
+        compter(
+            &ent,
+            "SELECT count(*) FROM ent_fin_reglement WHERE foyer_id = $1",
+            f.foyer
+        )
+        .await,
+        1
+    );
 }
