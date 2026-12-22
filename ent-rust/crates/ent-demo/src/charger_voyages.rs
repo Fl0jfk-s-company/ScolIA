@@ -242,7 +242,7 @@ pub async fn charger_voyages(
                         PrestataireSaisie {
                             raison_sociale: "Autocars du Bocage (fictif)".into(),
                             siren: Some("732829320".into()),
-                            telephone: Some("01 23 45 67 89".into()),
+                            telephone: Some("01 99 00 12 34".into()),
                             categories: vec!["transporteur".into()],
                             adresses: vec![format!("contact-{}@autocars-bocage.demo.scolia.invalid", &s.id.simple().to_string()[..8])],
                             version: None,

@@ -571,6 +571,34 @@ pub async fn charger_absences_retards(v: &mut Vie<'_>) -> Result<(usize, usize),
     Ok((crees_a, crees_r))
 }
 
+/// Trimestre 1 déjà clôturé par un chargement précédent (un conseil du T1 est « tenu ») : appréciations et décisions sont
+/// alors complètes (la clôture vient après elles) et la saisie est fermée, un rejeu les laisse telles quelles.
+async fn trimestre1_clos(v: &Vie<'_>) -> Result<bool, ErreurDemo> {
+    let t1 = v
+        .ent
+        .list_note_periodes(v.etab)
+        .await
+        .map_err(etape("périodes de notes"))?
+        .into_iter()
+        .find(|p| p.code == "T1");
+    let Some(t1) = t1 else { return Ok(false) };
+    let ctx = crate::charger_modules::contexte(v.ent, v.jeu, v.etab).await?;
+    for &classe in ctx.classes.values() {
+        let conseils = v
+            .ent
+            .conseils_eva_for_actor(v.etab, v.admin, "admin", Some(classe))
+            .await
+            .map_err(etape("conseils de la classe"))?;
+        if conseils
+            .iter()
+            .any(|c| c.periode_id == Some(t1.id) && c.statut == "tenu")
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Appréciations de cours du trimestre 1 (fichier 17), écrites et validées par le professeur qui a évalué l'élève dans la
 /// matière (retrouvé par les notes du fichier 16). Rejouable : une appréciation déjà écrite est laissée telle quelle.
 /// Retourne le nombre d'appréciations écrites.
@@ -583,6 +611,9 @@ pub async fn charger_appreciations(v: &mut Vie<'_>) -> Result<usize, ErreurDemo>
     ) else {
         return Ok(0);
     };
+    if trimestre1_clos(v).await? {
+        return Ok(0);
+    }
     let matieres: BTreeMap<String, Uuid> = v
         .ent
         .list_matieres(v.etab)
@@ -696,6 +727,9 @@ pub async fn charger_conseils_t1(v: &mut Vie<'_>) -> Result<(usize, usize), Erre
     let Some(dec) = v.jeu.tables.get("18_conseil_de_classe_T1") else {
         return Ok((0, 0));
     };
+    if trimestre1_clos(v).await? {
+        return Ok((0, 0));
+    }
     let ctx = crate::charger_modules::contexte(v.ent, v.jeu, v.etab).await?;
     let t1 = v
         .ent

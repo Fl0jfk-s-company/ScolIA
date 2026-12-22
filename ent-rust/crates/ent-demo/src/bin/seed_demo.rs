@@ -83,6 +83,10 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
             eprintln!("00_hooks_demo.json : mot de passe du jeu introuvable");
             return ExitCode::from(2);
         };
+        if let Err(e) = base_sans_autre_etablissement(url, &jeu).await {
+            eprintln!("{e}");
+            return ExitCode::from(2);
+        }
         let ent = match ent_db::PgEnt::connect(url).await {
             Ok(e) => e,
             Err(_) => {
@@ -403,6 +407,39 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
 }
 
 /// Cahier de textes, annonces, messages, agenda, rendez-vous et menus : chaque étape affiche ses créations et ses refus.
+/// Avant toute migration : la base ne doit contenir aucun autre établissement que celui du jeu (le mode labo accepte
+/// n'importe quel hôte ; une base réelle en contient un autre).
+async fn base_sans_autre_etablissement(url: &str, jeu: &ent_demo::Jeu) -> Result<(), String> {
+    let attendu = jeu
+        .tables
+        .get("01_etablissement")
+        .and_then(|t| t.colonne("id").first().and_then(|v| uuid::Uuid::parse_str(v).ok()))
+        .ok_or("01_etablissement : identifiant illisible")?;
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect(url)
+        .await
+        .map_err(|_| "connexion impossible")?;
+    let existe: bool = sqlx::query_scalar("SELECT to_regclass('ent_etablissement') IS NOT NULL")
+        .fetch_one(&pool)
+        .await
+        .map_err(|_| "contrôle de la base impossible")?;
+    let autres: i64 = if existe {
+        sqlx::query_scalar("SELECT count(*) FROM ent_etablissement WHERE id <> $1")
+            .bind(attendu)
+            .fetch_one(&pool)
+            .await
+            .map_err(|_| "contrôle de la base impossible")?
+    } else {
+        0
+    };
+    pool.close().await;
+    if autres > 0 {
+        return Err("base refusée : elle contient un autre établissement que celui du jeu".into());
+    }
+    Ok(())
+}
+
 async fn communication(
     ent: &ent_db::PgEnt,
     jeu: &ent_demo::Jeu,
