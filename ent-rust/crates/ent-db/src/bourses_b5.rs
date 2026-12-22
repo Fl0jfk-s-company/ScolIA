@@ -9,7 +9,8 @@
 //! - **Historique** : un état par version, en ajout seul. Modification concurrente refusée (version lue).
 //!
 //! - **Délibération du conseil d'administration (B5b, migration 2524)** : le fonds des cantines n'accorde rien sans une délibération
-//!   (numéro, date de séance, plafond voté) couvrant son plafond annuel ; ajout seul, garde de la base et du service.
+//!   (numéro, date de séance, plafond voté) couvrant son plafond annuel. Seule compte la **dernière** (séance la plus récente, passée ou
+//!   du jour ; à séance égale, la dernière saisie) ; ajout seul, garde de la base et du service.
 //!
 //! - **Membres de la commission (B5c, migration 2525)** : un compte existant désigné par la gestion lit la vue pseudonymisée de ses
 //!   fonds (`bourses.commission_lire`, donné par l'appartenance, jamais par un rôle), sans export, lecture journalisée.
@@ -366,7 +367,8 @@ impl PgEnt {
     }
 
     /// Enregistre une délibération du conseil d'administration pour un fonds (ajout seul). Le plafond voté doit être positif ; il
-    /// n'a pas à égaler le plafond du fonds, mais le fonds des cantines n'accorde que si le plus haut plafond voté le couvre.
+    /// n'a pas à égaler le plafond du fonds, mais le fonds des cantines n'accorde que si la dernière délibération le couvre.
+    /// Une séance future est refusée.
     pub async fn bourses_fonds_deliberation_enregistrer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, fonds: Uuid, cmd: EnregistrerDeliberation) -> Result<DeliberationVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let numero = cmd.numero.trim().to_string();
@@ -382,6 +384,10 @@ impl PgEnt {
             .map_err(db)?;
         if existe.is_none() {
             return Err(introuvable());
+        }
+        let aujourdhui: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(&mut *tx).await.map_err(db)?;
+        if cmd.seance_le > aujourdhui {
+            return Err(refus(RefusMetier::Invalide, "date de séance dans le futur : la délibération a eu lieu au plus tard aujourd'hui"));
         }
         let id = Uuid::new_v4();
         let r = sqlx::query(
@@ -822,10 +828,11 @@ impl PgEnt {
             if engage + m > plafond {
                 return Err(refus(RefusMetier::Conflit, "le plafond annuel du fonds serait dépassé"));
             }
-            // Fonds des cantines : une délibération du conseil d'administration doit couvrir le plafond (même règle que la base).
+            // Fonds des cantines : la dernière délibération du conseil d'administration doit couvrir le plafond (même règle que la base).
             let (nature, vote): (String, i64) = sqlx::query_as(
-                "SELECT f.nature, COALESCE((SELECT MAX(v.plafond_vote_centimes) FROM brs_fonds_deliberation v
-                                              WHERE v.etablissement_id = f.etablissement_id AND v.fonds_id = f.id), 0)::bigint
+                "SELECT f.nature, COALESCE((SELECT v.plafond_vote_centimes FROM brs_fonds_deliberation v
+                                              WHERE v.etablissement_id = f.etablissement_id AND v.fonds_id = f.id AND v.seance_le <= ent_aujourdhui_etab($1)
+                                              ORDER BY v.seance_le DESC, v.cree_le DESC LIMIT 1), 0)::bigint
                    FROM brs_fonds f JOIN brs_fonds_demande d ON d.etablissement_id = f.etablissement_id AND d.fonds_id = f.id
                   WHERE d.etablissement_id = $1 AND d.id = $2",
             )
@@ -835,7 +842,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if nature == "cantine" && vote < plafond {
-                return Err(refus(RefusMetier::Conflit, "le fonds des cantines exige une délibération du conseil d'administration couvrant son plafond"));
+                return Err(refus(RefusMetier::Conflit, "le fonds des cantines exige que la dernière délibération du conseil d'administration couvre son plafond"));
             }
         }
         let decide = matches!(geste, "accord" | "refus" | "annulation");

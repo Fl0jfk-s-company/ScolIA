@@ -13,8 +13,8 @@ use leptos_meta::Title;
 use uuid::Uuid;
 
 use super::modele::{
-    centimes_borne, euros, libelle_statut_fonds, pourcentage_engage, ton_statut_fonds,
-    CIBLES_FONDS, MOTIFS_FONDS,
+    centimes_borne, compte_retenu, euros, libelle_statut_fonds, options_comptes,
+    pourcentage_engage, ton_statut_fonds, CIBLES_FONDS, MOTIFS_FONDS,
 };
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -279,9 +279,18 @@ fn Commission(fonds: Uuid, ecriture: Ecriture) -> impl IntoView {
             session::client().bourses_chercher_comptes(&q).await
         }
     });
+    // Un compte choisi dans une liste précédente ne survit pas à une nouvelle recherche.
+    Effect::new(move |_| {
+        recherche.track();
+        compte.set(String::new());
+    });
     let soumettre = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
-        let Ok(u) = compte.get_untracked().trim().parse::<Uuid>() else {
+        let affiches = candidats
+            .get_untracked()
+            .and_then(Result::ok)
+            .unwrap_or_default();
+        let Some(u) = compte_retenu(&compte.get_untracked(), &affiches) else {
             erreur.set(Some("Choisissez un compte dans la liste.".to_string()));
             return;
         };
@@ -327,7 +336,7 @@ fn Commission(fonds: Uuid, ecriture: Ecriture) -> impl IntoView {
                 <ChampTexte id=format!("brs-membre-q-{fonds}") libelle="Rechercher un compte" valeur=recherche aide="Au moins deux lettres du nom ou du courriel."/>
                 {move || match candidats.get() {
                     Some(Ok(l)) if !l.is_empty() => {
-                        let options = l.into_iter().map(|c| (c.user_id.to_string(), format!("{} ({})", c.libelle, c.role))).collect();
+                        let options = options_comptes(&l);
                         view! { <Selection id=format!("brs-membre-c-{fonds}") libelle="Compte" valeur=compte options=options requis=true/> }.into_any()
                     }
                     _ => ().into_any(),

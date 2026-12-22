@@ -152,6 +152,38 @@ async fn le_fonds_des_cantines_n_accorde_rien_sans_deliberation_du_conseil_d_adm
 }
 
 #[tokio::test]
+async fn seule_la_derniere_deliberation_passee_compte_pour_le_fonds_des_cantines() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let (etab, compta) = (cast.etablissement_id, cast.compta.user_id);
+    let cantine = ent.bourses_fonds_creer_for_actor(etab, compta, "compta", fonds(&annee_libre(), "cantine", 50_000)).await.unwrap();
+    let jour: chrono::NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(ent.pool_verif()).await.unwrap();
+    let delib = |numero: &str, il_y_a: i64, vote: i64| EnregistrerDeliberation { numero: numero.into(), seance_le: jour - chrono::Duration::days(il_y_a), plafond_vote_centimes: vote };
+    let d = deposer(&ent, etab, compta, cantine.id, cast.eleve_lea_id, "restauration", 20_000).await.unwrap();
+    let d = ent.bourses_fonds_demande_commission_for_actor(etab, compta, "compta", d.id, GesteVersion { version: 1 }).await.unwrap();
+    let accord = AccorderDemande { version: 2, montant_accorde_centimes: 20_000 };
+    let direct = "UPDATE brs_fonds_demande SET statut = 'accordee', montant_accorde_centimes = 20000, decide_par = $2, decide_le = now(), version = version + 1 WHERE id = $1";
+
+    // Le conseil abaisse le plafond : l'ancien vote, plus haut, ne couvre plus rien (service puis base).
+    // La plus ancienne séance est saisie en dernier : c'est la date de séance qui compte, pas l'ordre de saisie.
+    ent.bourses_fonds_deliberation_enregistrer_for_actor(etab, compta, "compta", cantine.id, delib("CA-2", 10, 10_000)).await.unwrap();
+    ent.bourses_fonds_deliberation_enregistrer_for_actor(etab, compta, "compta", cantine.id, delib("CA-1", 40, 500_000)).await.unwrap();
+    assert!(matches!(ent.bourses_fonds_demande_accorder_for_actor(etab, compta, "compta", d.id, accord.clone()).await, Err(EntDbError::Refus(RefusMetier::Conflit, _))));
+    assert!(sqlx::query(direct).bind(d.id).bind(compta).execute(ent.pool_verif()).await.is_err());
+
+    // Une séance future est refusée à la saisie ; écrite directement en base, elle ne compte pas.
+    assert!(matches!(ent.bourses_fonds_deliberation_enregistrer_for_actor(etab, compta, "compta", cantine.id, delib("CA-F", -1, 500_000)).await, Err(EntDbError::Refus(RefusMetier::Invalide, _))));
+    sqlx::query("INSERT INTO brs_fonds_deliberation (id, etablissement_id, fonds_id, numero, seance_le, plafond_vote_centimes, saisi_par) VALUES ($1, $2, $3, 'CA-F', $4, 500000, $5)")
+        .bind(Uuid::new_v4()).bind(etab).bind(cantine.id).bind(jour + chrono::Duration::days(30)).bind(compta).execute(ent.pool_verif()).await.unwrap();
+    assert!(matches!(ent.bourses_fonds_demande_accorder_for_actor(etab, compta, "compta", d.id, accord.clone()).await, Err(EntDbError::Refus(RefusMetier::Conflit, _))));
+    assert!(sqlx::query(direct).bind(d.id).bind(compta).execute(ent.pool_verif()).await.is_err());
+
+    // À séance égale, la dernière saisie corrige la précédente ; une séance du jour compte.
+    ent.bourses_fonds_deliberation_enregistrer_for_actor(etab, compta, "compta", cantine.id, delib("CA-3", 0, 5_000)).await.unwrap();
+    ent.bourses_fonds_deliberation_enregistrer_for_actor(etab, compta, "compta", cantine.id, delib("CA-3 bis", 0, 50_000)).await.unwrap();
+    assert_eq!(ent.bourses_fonds_demande_accorder_for_actor(etab, compta, "compta", d.id, accord).await.unwrap().statut, "accordee");
+}
+
+#[tokio::test]
 async fn un_membre_de_la_commission_lit_la_vue_pseudonymisee_et_chaque_lecture_est_journalisee() {
     let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
     let (etab, compta) = (cast.etablissement_id, cast.compta.user_id);
