@@ -465,7 +465,8 @@ async fn destinataires(
         }
     }
     let ids: Vec<Uuid> = eleves.keys().copied().collect();
-    if ids.is_empty() {
+    // RH01 : interrupteur éteint par la direction, ni élèves ni familles ; les intervenants restent prévenus.
+    if ids.is_empty() || !crate::edt_reactions::familles_a_prevenir(&mut *conn, etab).await? {
         return Ok(out.into_values().collect());
     }
     // Comptes d'élèves : prévenus de tout.

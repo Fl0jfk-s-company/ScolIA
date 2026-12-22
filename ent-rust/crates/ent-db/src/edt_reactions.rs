@@ -54,15 +54,32 @@ fn jour_payload(evt: &EvenementDistribue, cle: &str) -> Option<NaiveDate> {
         .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
 }
 
+/// RH01 : les familles et les élèves sont-ils prévenus des changements d'emploi du temps ? Non seulement quand la
+/// direction a ÉTEINT l'interrupteur « emploi du temps de référence » (`edt_reference_pose_le` renseigné). Tant que rien
+/// n'est décidé, on continue de prévenir : couper en silence serait pire. Les intervenants sont prévenus dans tous les cas.
+pub(crate) async fn familles_a_prevenir(tx: &mut PgConnection, etab: Uuid) -> Result<bool, String> {
+    sqlx::query_scalar(
+        "SELECT NOT EXISTS (SELECT 1 FROM ent_absp_param
+                             WHERE etablissement_id = $1 AND NOT edt_reference AND edt_reference_pose_le IS NOT NULL)",
+    )
+    .bind(etab)
+    .fetch_one(tx)
+    .await
+    .map_err(|e| e.to_string())
+}
+
 /// (user, élève) des élèves d'un cours : comptes élèves et responsables au lien ACTIF.
 /// Premier élève rencontré par destinataire (une notification par destinataire).
-async fn destinataires(
+pub(crate) async fn destinataires(
     tx: &mut PgConnection,
     etab: Uuid,
     classe_code: &str,
     groupe_id: Option<Uuid>,
     jour: NaiveDate,
 ) -> Result<BTreeMap<Uuid, Uuid>, String> {
+    if !familles_a_prevenir(&mut *tx, etab).await? {
+        return Ok(BTreeMap::new());
+    }
     let eleves: Vec<(Uuid,)> = sqlx::query_as(
         "SELECT DISTINCT e.id
            FROM ent_eleve e
@@ -181,7 +198,9 @@ async fn traiter_edt(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<
     // Alias des anciens noms (§18.1) : un événement qui porte le `modification_id` (ou `lot_edt_id`) du journal du
     // réel est traité par `d4.notifications_edt_t4` sous son nouveau nom ; ici il ne produirait qu'un doublon.
     let p = &evt.event().payload;
-    if p.get("modification_id").is_some_and(|v| !v.is_null()) || p.get("lot_edt_id").is_some_and(|v| !v.is_null()) {
+    if p.get("modification_id").is_some_and(|v| !v.is_null())
+        || p.get("lot_edt_id").is_some_and(|v| !v.is_null())
+    {
         return Ok(());
     }
     let etab = evt.etablissement_id();
