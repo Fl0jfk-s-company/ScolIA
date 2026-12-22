@@ -1009,7 +1009,10 @@ impl PgEnt {
                     return Err(EntDbError::Forbidden);
                 }
             }
-            r if r.is_staff() => {}
+            r if r.is_staff() => {
+                // Élève sous confidentialité renforcée : introuvable pour un tiers, comme par `/eleves/{id}/edt`.
+                self.exiger_eleve_visible(a.etablissement_id, a.user_id, a.role, eleve_id).await?;
+            }
             Role::Parent => {
                 if self
                     .lien_parent_eleve(a.etablissement_id, a.user_id, eleve_id)

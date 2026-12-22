@@ -374,6 +374,28 @@ async fn inserer_participant(
     Ok(())
 }
 
+/// Participant au titre de responsable dont le lien ne permet plus d'être sollicité (R-AG13), rendez-vous restreint compris.
+async fn responsable_ecarte(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    rdv: &LigneRdv,
+    user: Uuid,
+) -> Result<bool, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_agenda_rdv_participant p
+                         WHERE p.etablissement_id = $1 AND p.rdv_id = $2 AND p.user_id = $3 AND p.role = 'responsable')
+            AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien_communicant c
+                             WHERE c.etablissement_id = $1 AND c.user_id = $3 AND c.eleve_id = $4 AND c.autorite_parentale)",
+    )
+    .bind(etab)
+    .bind(rdv.id)
+    .bind(user)
+    .bind(rdv.eleve_id)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)
+}
+
 /// Avis d'un rendez-vous. Aucun motif saisi n'y figure (minimisation, R-AG25).
 async fn aviser(
     conn: &mut PgConnection,
@@ -388,6 +410,9 @@ async fn aviser(
     canaux: &'static [&'static str],
 ) -> Result<(), EntDbError> {
     let eleve = if rdv.restreint { None } else { rdv.eleve_id };
+    if famille && responsable_ecarte(&mut *conn, etab, rdv, user).await? {
+        return Ok(());
+    }
     notifier_personne(
         conn,
         EnvoiAPlanifier {
@@ -477,6 +502,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if let Some(informe) = p {
+            // Un responsable écarté (lien rompu, interdiction) perd l'accès tout de suite, sans attendre la révision.
+            if responsable_ecarte(conn, e, l, a.user_id).await? {
+                return Err(introuvable());
+            }
             return Ok(Rel::Participant { informe });
         }
         // Gestionnaire de service : jamais sur une nature restreinte (R-AG7), seulement son service.
@@ -1766,7 +1795,6 @@ impl PgEnt {
                 "SELECT r.id FROM ent_agenda_rdv r
                   WHERE r.etablissement_id = $1 AND r.statut IN ('demande', 'propose', 'confirme')
                     AND (r.debut IS NULL OR r.debut > $2)
-                    AND NOT r.restreint
                   ORDER BY r.created_at LIMIT 500
                   FOR UPDATE OF r SKIP LOCKED",
             )

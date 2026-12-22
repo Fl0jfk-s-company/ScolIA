@@ -411,7 +411,7 @@ impl PgFoyerRepo {
         let res = sqlx::query(
             r#"
             DELETE FROM ent_eleve_lien
-            WHERE etablissement_id = $1 AND id = $2
+            WHERE etablissement_id = $1 AND id = $2 AND suspendu_le IS NULL
             "#,
         )
         .bind(etablissement_id)

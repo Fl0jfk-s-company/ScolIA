@@ -1192,6 +1192,8 @@ mod tests_famille_restreinte;
 #[cfg(all(test, feature = "labo"))]
 mod tests_securite_attributions;
 #[cfg(all(test, feature = "labo"))]
+mod tests_securite_lectures;
+#[cfg(all(test, feature = "labo"))]
 mod tests_inscriptions;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inscriptions_i2;

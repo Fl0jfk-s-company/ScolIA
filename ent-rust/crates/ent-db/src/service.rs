@@ -5810,6 +5810,30 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 return Err(DomainError::NotFound.into());
             }
         }
+        // Un lien suspendu ne s'efface pas : le recréer rendrait l'accès sans trace de la décision. Un lien sans
+        // autorité parentale non plus, sauf par qui peut suspendre : le recréer donnerait l'autorité par défaut.
+        let (suspendu, autorite): (bool, bool) = sqlx::query_as(
+            "SELECT suspendu_le IS NOT NULL, autorite_parentale FROM ent_eleve_lien WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etablissement_id)
+        .bind(lien_id)
+        .fetch_optional(&mut *TenantTx::begin(self.pool(), etablissement_id).await?)
+        .await?
+        .ok_or(DomainError::NotFound)?;
+        if suspendu {
+            return Err(EntDbError::ConflitDossier(
+                "ce lien est suspendu : la direction le rétablit ou le clôt depuis le dossier de l'élève",
+            ));
+        }
+        if !autorite {
+            self.exiger_action_quelconque(
+                etablissement_id,
+                actor_user_id,
+                role,
+                Action::LiensSuspendre,
+            )
+            .await?;
+        }
         self.foyers
             .delete_lien(etablissement_id, lien_id)
             .await?;
