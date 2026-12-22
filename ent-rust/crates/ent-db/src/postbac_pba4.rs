@@ -130,6 +130,32 @@ pub struct NoteColle {
     pub appreciation: Option<String>,
 }
 
+/// Une colle du colloscope **publié**, vue par l'étudiant du trinôme (`GET /postbac/cpge/mon-colloscope`) : son colleur, son créneau,
+/// et **sa** note courante (jamais celle des autres membres du trinôme).
+#[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
+pub struct MaColle {
+    pub id: Uuid,
+    pub trinome_numero: i16,
+    pub matiere_libelle: Option<String>,
+    pub colleur_libelle: Option<String>,
+    pub creneau_debut: DateTime<Utc>,
+    pub duree_minutes: i32,
+    pub salle_libelle: Option<String>,
+    pub etat: String,
+    pub motif_report: Option<String>,
+    pub absent: Option<bool>,
+    pub note: Option<f64>,
+    pub appreciation: Option<String>,
+}
+
+/// Le colloscope d'un étudiant : ses colles, ses camarades de trinôme (nom et prénom) et ses crédits de l'année.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MonColloscope {
+    pub colles: Vec<MaColle>,
+    pub camarades: Vec<String>,
+    pub credits: Option<i16>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct ConventionVue {
     pub id: Uuid,
@@ -1003,6 +1029,89 @@ impl PgEnt {
         .map_err(erreur_ecriture)?;
         tx.commit().await.map_err(db)?;
         Ok(version)
+    }
+
+    /// L'étudiant connecté (compte rattaché à l'élève) voit **son** colloscope : les colles de son trinôme appartenant à un
+    /// colloscope publié, à partir de `depuis` (colles reportées ou annulées comprises, avec le motif), sa propre note et son
+    /// appréciation, ses camarades de trinôme à la date du jour et ses crédits de l'année du colloscope. Aucun droit de catalogue :
+    /// le compte lie l'étudiant ; un compte sans élève ou sans trinôme obtient un colloscope vide. Jamais les notes des autres.
+    pub async fn cpge_mon_colloscope(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        depuis: NaiveDate,
+        aujourdhui: NaiveDate,
+    ) -> Result<MonColloscope, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let eleve: Option<(Uuid,)> =
+            sqlx::query_as("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2")
+                .bind(etab)
+                .bind(user)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
+        let Some((eleve,)) = eleve else {
+            tx.commit().await.map_err(db)?;
+            return Ok(MonColloscope { colles: Vec::new(), camarades: Vec::new(), credits: None });
+        };
+        let colles = sqlx::query_as::<_, MaColle>(
+            "SELECT c.id, t.numero AS trinome_numero, m.libelle AS matiere_libelle, \
+                    NULLIF(btrim(p.nom || ' ' || COALESCE(p.prenom, '')), '') AS colleur_libelle, \
+                    c.creneau_debut, c.duree_minutes, s.libelle AS salle_libelle, c.etat, c.motif_report, \
+                    n.absent, n.note::float8 AS note, n.appreciation \
+             FROM ent_cpge_trinome_membre tm \
+             JOIN ent_cpge_trinome t ON t.etablissement_id = tm.etablissement_id AND t.id = tm.trinome_id \
+             JOIN ent_cpge_colle c ON c.etablissement_id = tm.etablissement_id AND c.trinome_id = tm.trinome_id \
+             JOIN ent_cpge_colloscope cs ON cs.etablissement_id = c.etablissement_id AND cs.id = c.colloscope_id AND cs.etat = 'publie' \
+             LEFT JOIN ent_matiere m ON m.etablissement_id = c.etablissement_id AND m.id = c.matiere_id \
+             LEFT JOIN ent_agent a ON a.etablissement_id = c.etablissement_id AND a.id = c.colleur_agent_id \
+             LEFT JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id \
+             LEFT JOIN ent_salle s ON s.etablissement_id = c.etablissement_id AND s.id = c.salle_id \
+             LEFT JOIN LATERAL (SELECT absent, note, appreciation FROM ent_cpge_colle_note \
+                                 WHERE etablissement_id = c.etablissement_id AND colle_id = c.id AND eleve_id = tm.eleve_id \
+                                 ORDER BY version DESC LIMIT 1) n ON c.etat = 'faite' \
+             WHERE tm.etablissement_id = $1 AND tm.eleve_id = $2 \
+               AND c.etat IN ('prevue', 'faite', 'reportee', 'annulee') \
+               AND (c.creneau_debut AT TIME ZONE 'Europe/Paris')::date >= $3 \
+               AND tm.du <= (c.creneau_debut AT TIME ZONE 'Europe/Paris')::date \
+               AND (tm.au IS NULL OR tm.au > (c.creneau_debut AT TIME ZONE 'Europe/Paris')::date) \
+             ORDER BY c.creneau_debut, c.id",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .bind(depuis)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let camarades: Vec<(String,)> = sqlx::query_as(
+            "SELECT btrim(e.nom || ' ' || COALESCE(e.prenom, '')) FROM ent_cpge_trinome_membre moi \
+             JOIN ent_cpge_trinome_membre m ON m.etablissement_id = moi.etablissement_id AND m.trinome_id = moi.trinome_id \
+                  AND m.eleve_id <> moi.eleve_id AND m.du <= $3 AND (m.au IS NULL OR m.au > $3) \
+             JOIN ent_eleve e ON e.id = m.eleve_id AND e.etablissement_id = m.etablissement_id \
+             WHERE moi.etablissement_id = $1 AND moi.eleve_id = $2 AND moi.du <= $3 AND (moi.au IS NULL OR moi.au > $3) \
+             ORDER BY 1",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .bind(aujourdhui)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let credits: Option<(i16,)> = sqlx::query_as(
+            "SELECT cr.credits FROM ent_cpge_credit_annuel cr \
+             WHERE cr.etablissement_id = $1 AND cr.eleve_id = $2 \
+               AND cr.annee_id = (SELECT cs.annee_id FROM ent_cpge_colloscope cs WHERE cs.etablissement_id = $1 AND cs.etat = 'publie' \
+                                  AND cs.periode_du <= $3 ORDER BY cs.periode_au DESC LIMIT 1) \
+             ORDER BY cr.version DESC LIMIT 1",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .bind(aujourdhui)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(MonColloscope { colles, camarades: camarades.into_iter().map(|(c,)| c).collect(), credits: credits.map(|(c,)| c) })
     }
 
     /// Crédits courants (dernière décision) d'un étudiant pour une année.
