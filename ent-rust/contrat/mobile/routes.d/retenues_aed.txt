@@ -1,0 +1,6 @@
+# Discipline (socle 13, D11) : appel de retenue du surveillant (planning, liste sans motif ni donneur, pointage, clôture).
+# La création des gabarits, la génération, l'annulation et le report de séance restent sur le web (D-003).
+GET /discipline/retenues/seances
+GET /discipline/retenues/seances/{id}
+POST /discipline/retenues/seances/{id}/pointer
+POST /discipline/retenues/seances/{id}/clore
