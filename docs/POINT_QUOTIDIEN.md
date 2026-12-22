@@ -6,6 +6,26 @@ Légende des étapes d'un socle (D-021) : C = conception Opus, Pe = passe person
 
 ---
 
+## 2026-12-22 (mardi soir, 18 h 45 Paris) — point du jour
+
+Point court (consigne d'économie du quota). Verdicts relevés sur les runs « ENT Rust » (push, `schedule` et `merge_group`).
+
+**Sur ENT.** ENT = **ae9ceaff** (PR 665, mobile : centre d'examen). **Pas encore de verdict sur cette tête** : son run « ENT Rust » attend depuis 17 h 44 UTC, comme celui de la tête précédente 7c879c22 (17 h 40). **Dernier verdict vert relevé : 3975361b** (run planifié de 7 h 32 UTC ; son run de push de 6 h 57 était rouge). Versées depuis hier soir, huit PR : 729 (données de démo : la période T1 contient toujours le jour), 730 (test RGPD indépendant du jour), 711 (compilation du frontend allégée), 698 (CPGE sur mobile), 708 (nettoyeur de file toutes les 5 min), 725 (publication de l'emploi du temps et comptes famille plus rapides), 679 (sécurité : purge quotidienne du journal de voyage), 665.
+
+**Prêt mais pas encore sur ENT.** **83 PR ouvertes vers ENT, dont 73 hors brouillon** (103 et 89 hier). La baisse vient surtout de 15 PR fermées sans versement depuis hier soir, en plus des 8 versées (motif non relevé par ce point). La **619** (caches écrits par ENT seulement, doc de la file) est toujours ouverte. File de versement : elle a redémarré (runs verts à 14 h 53 UTC pour 665, 679 et 725, puis 645 et 684 à 17 h 30–17 h 40) ; des runs pour 645, 670 et 684 sont encore en attente.
+
+**En cours** : fils de code et de CI qui alimentent la file ; ce fil tient le point.
+
+**Conçu mais pas codé** : la file écrite sur ent-mc0hoe n'a pas été remise à jour depuis le 26 novembre.
+
+**Décisions attendues de Florian** : aucune.
+
+**À fournir par Florian plus tard** : rien de nouveau (F-09 comptes Apple et Google Play avant mars 2027, exports anonymisés Charlemagne ; voir `A_FOURNIR_PAR_FLORIAN.md`).
+
+**Ce qui a coincé** : la file était bloquée hier soir, elle verse de nouveau aujourd'hui. Les runners restent lents à démarrer (runs en attente en fin de journée). Premier verdict à relever demain : le run d'ae9ceaff sur ENT.
+
+---
+
 ## 2026-12-21 (lundi soir, 18 h 45 Paris) — point du jour
 
 Point court (consigne d'économie du quota). Verdicts relevés sur les runs « ENT Rust » (push, `schedule` et `merge_group`).
