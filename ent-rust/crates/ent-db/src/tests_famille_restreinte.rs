@@ -10,6 +10,7 @@ use crate::accords::Verdict;
 use crate::ntf::contrat::DroitRequis;
 use crate::seed::{LaboCast, LaboEleve};
 use crate::service::{EntDbError, PgEnt};
+use crate::tenant_tx::TenantTx;
 use crate::voyages::Commande;
 use chrono::Duration;
 use domain_eleve::UpsertAutorisationSortie;
@@ -1145,4 +1146,23 @@ async fn eleve_protege_introuvable_pour_le_porteur() {
     assert_eq!((r.ajoutes, r.refuses), (vec![c.eleves[0]], vec![e]));
     let l = c.ent.voyage_candidats(&prof, s.id, None).await.unwrap();
     assert!(l.iter().flat_map(|x| &x.eleves).all(|x| x.eleve_id != e));
+}
+
+/// Convocation d'examen : elle dit où sera l'enfant et à quelle heure. Un parent visé par une interdiction ne la lit pas, il n'est
+/// donc pas prévenu non plus ; l'élève, lui, l'est toujours.
+#[tokio::test]
+async fn convocation_d_examen_sans_avis_au_parent_interdit() {
+    let Some((ent, c)) = labo().await else { return };
+    let e = eleve_et_parent(&ent, &c, 2).await;
+    let etab = c.etablissement_id;
+    let mut tx = TenantTx::begin(ent.pool(), etab).await.unwrap();
+    let avant = crate::notif_modules::comptes_convoques(&mut tx, etab, e.id).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(avant.contains(&e.parent.user_id), "témoin : le parent est prévenu avant l'interdiction");
+    interdire(&ent, &c, &e, "remise", "decision_justice").await;
+    let mut tx = TenantTx::begin(ent.pool(), etab).await.unwrap();
+    let apres = crate::notif_modules::comptes_convoques(&mut tx, etab, e.id).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(!apres.contains(&e.parent.user_id));
+    assert_eq!(apres.len(), avant.len() - 1, "les autres comptes restent prévenus");
 }

@@ -30,7 +30,7 @@ pub(crate) async fn prevenir_familles_tx(
     let mut n = 0;
     for eleve in eleves {
         let users: Vec<(Uuid,)> = sqlx::query_as(
-            "SELECT DISTINCT user_id FROM ent_eleve_lien_actif
+            "SELECT DISTINCT user_id FROM ent_eleve_lien_famille
               WHERE etablissement_id = $1 AND eleve_id = $2 AND autorite_parentale AND user_id IS NOT NULL",
         )
         .bind(etab).bind(eleve).fetch_all(&mut *conn).await.map_err(db)?;
@@ -47,10 +47,10 @@ pub(crate) async fn prevenir_familles_tx(
     Ok(n)
 }
 
-/// Les enfants sous l'autorité du compte (lien actif avec autorité parentale), triés par libellé.
+/// Les enfants sous l'autorité du compte (autorité parentale, aucune interdiction en cours : D-342), triés par libellé.
 async fn enfants_tx(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<Vec<(Uuid, String)>, EntDbError> {
     let ids: Vec<(Uuid,)> = sqlx::query_as(
-        "SELECT DISTINCT eleve_id FROM ent_eleve_lien_actif WHERE etablissement_id = $1 AND user_id = $2 AND autorite_parentale",
+        "SELECT DISTINCT eleve_id FROM ent_eleve_lien_famille WHERE etablissement_id = $1 AND user_id = $2 AND autorite_parentale",
     )
     .bind(etab).bind(user).fetch_all(&mut *conn).await.map_err(db)?;
     let ids: Vec<Uuid> = ids.into_iter().map(|x| x.0).collect();
@@ -62,7 +62,7 @@ async fn enfants_tx(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<V
 
 async fn exiger_enfant_tx(conn: &mut PgConnection, etab: Uuid, user: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
     let ok: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_actif WHERE etablissement_id = $1 AND user_id = $2 AND eleve_id = $3 AND autorite_parentale)",
+        "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_famille WHERE etablissement_id = $1 AND user_id = $2 AND eleve_id = $3 AND autorite_parentale)",
     )
     .bind(etab).bind(user).bind(eleve).fetch_one(conn).await.map_err(db)?;
     // 404 uniforme : on ne révèle pas l'existence d'un élève qui n'est pas le sien.

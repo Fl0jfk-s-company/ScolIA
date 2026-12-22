@@ -326,3 +326,28 @@ async fn annuler_une_activite_solde_les_lignes_les_seances_et_previent() {
     assert!(c.ent.lignes_a_facturer_for_actor(c.etab, c.direction, "direction").await.unwrap().iter().all(|l| l.activite_id != a.id));
     assert_eq!(notifs(&c.ent, c.etab, p, "periscolaire.activite_annulee").await, 1);
 }
+
+/// D-342 : le parent visé par une interdiction, quel qu'en soit l'objet, ne voit plus l'enfant au périscolaire, ne l'inscrit
+/// pas et n'est plus prévenu ; l'autre parent, si.
+#[tokio::test]
+async fn parent_interdit_absent_du_periscolaire() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let a = c.activite("club", None, None).await;
+    let e = eleve(&c.ent, c.etab).await;
+    let (interdit, autre) = (parent_de(&c.ent, c.etab, e).await, parent_de(&c.ent, c.etab, e).await);
+    c.ent.demander_inscription_famille_for_actor(c.etab, interdit, a.id, &DemandeInscriptionBody { eleve_id: e }).await.unwrap();
+    let demain = c.seances(a.id, 1, 1).await[0].id;
+    assert_eq!(c.ent.calendrier_famille_for_actor(c.etab, interdit).await.unwrap().len(), 1, "témoin");
+    sqlx::query(
+        "INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
+         SELECT gen_random_uuid(), $1, $2, personne_id, ARRAY['remise'], 'decision_justice', 'Prévenir', ent_aujourdhui_etab($1), $4
+           FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3",
+    )
+    .bind(c.etab).bind(e).bind(interdit).bind(c.direction).execute(c.ent.pool_verif()).await.unwrap();
+    assert!(c.ent.activites_famille_for_actor(c.etab, interdit).await.unwrap().is_empty());
+    assert!(c.ent.calendrier_famille_for_actor(c.etab, interdit).await.unwrap().is_empty());
+    assert!(c.ent.demander_inscription_famille_for_actor(c.etab, interdit, a.id, &DemandeInscriptionBody { eleve_id: e }).await.is_err());
+    c.ent.annuler_seance_activite_for_actor(c.etab, c.direction, "direction", demain, &AnnulerSeanceBody { motif: "meteo".into() }).await.unwrap();
+    assert_eq!(notifs(&c.ent, c.etab, interdit, "periscolaire.seance_annulee").await, 0);
+    assert_eq!(notifs(&c.ent, c.etab, autre, "periscolaire.seance_annulee").await, 1);
+}
