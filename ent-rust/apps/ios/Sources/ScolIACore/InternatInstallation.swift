@@ -90,7 +90,7 @@ public struct BilanInternatPublie: Decodable, Equatable, Sendable, Identifiable 
 }
 
 public extension Module {
-    static let internatInstallation = Module(id: "internatInstallation", titre: "Internat : installation et bilan", ordre: 191, symbole: "bed.double.circle")
+    static let internatInstallation = Module(id: "internatInstallation", titre: "Internat : installation et bilan", ordre: 178, symbole: "bed.double.circle")
 }
 
 public extension ApiClient {

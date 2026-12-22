@@ -82,7 +82,7 @@ data class BilanInternatPublie(
 
 /** Logique d'écran pure (testée hors Android). Aucune règle métier : le serveur décide. */
 object InternatInstallation {
-    val MODULE = Module("INTERNAT_INSTALLATION", "Internat : installation et bilan", 191, "calendrier")
+    val MODULE = Module("INTERNAT_INSTALLATION", "Internat : installation et bilan", 178, "calendrier")
 
     val DECLARATION: DeclarationModule = declarer(MODULE) { c -> c.profil == Profil.FAMILLE }
 
