@@ -23,8 +23,11 @@ use uuid::Uuid;
 pub const ESSAI_JOURS: i64 = 45;
 /// Seuil d'alerte du coordinateur avant la fin de l'essai.
 pub const ESSAI_ALERTE_JOURS: i64 = 10;
-/// Motifs légaux de rupture après l'essai (§12.4 ; les motifs marqués [NV] y figurent sous réserve de validation).
-pub const MOTIFS_RUPTURE: [&str; 7] = ["accord", "force_majeure", "faute_grave", "inaptitude", "deces", "exclusion_cfa", "demission_mediateur"];
+/// Motifs légaux de rupture après l'essai (§12.4 ; les motifs marqués [NV] y figurent sous réserve de validation) ;
+/// `liquidation_judiciaire` : liquidation sans maintien de l'activité (C. trav. L6222-18).
+pub const MOTIFS_RUPTURE: [&str; 8] = [
+    "accord", "force_majeure", "faute_grave", "inaptitude", "deces", "exclusion_cfa", "demission_mediateur", "liquidation_judiciaire",
+];
 
 const ETATS_INITIAUX: [&str; 5] = ["projet", "signe", "transmis_opco", "depose", "en_cours"];
 pub(crate) const ETATS_OUVERTS: [&str; 6] = ["projet", "signe", "transmis_opco", "depose", "refuse_depot", "en_cours"];

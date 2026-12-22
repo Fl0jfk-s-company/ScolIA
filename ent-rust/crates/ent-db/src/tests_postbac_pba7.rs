@@ -237,3 +237,25 @@ async fn contrat_essai_rupture_maitre_et_lien() {
     assert!(ent.contrat_terminer(etab, coo, "direction", c2, apres).await.is_err(), "un contrat rompu ne se termine pas");
     assert!(ent.maitre_declarer(etab, coo, "direction", c2, personne, apres).await.is_err(), "contrat clos");
 }
+
+/// VO44 : la liquidation judiciaire de l'employeur est un motif légal de rupture (C. trav. L6222-18) : le motif saisi est gardé.
+#[tokio::test]
+async fn vo44_la_liquidation_judiciaire_est_un_motif_de_rupture() {
+    let Some((ent, cast)) = labo().await else { return };
+    let etab = cast.etablissement_id;
+    let coo = cast.direction.user_id;
+    donner(&ent, etab, coo, &["apprentissage.contrats"]).await;
+    let siret = siret_valide();
+    let employeur = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_entreprise (id, etablissement_id, raison_sociale, siret, created_by_user_id) VALUES ($1,$2,'Atelier Dupont',$3,$4)")
+        .bind(employeur).bind(etab).bind(&siret).bind(coo).execute(ent.pool_verif()).await.unwrap();
+    let debut = aujourdhui() - Duration::days(30);
+    for (motif, attendu) in [("liquidation_judiciaire", "liquidation_judiciaire"), ("inventé", "essai")] {
+        let eleve = apprenant(&ent, etab).await;
+        let numero = format!("DEP-{}", &Uuid::new_v4().simple().to_string()[..8]);
+        let c = ent.contrat_enregistrer(etab, coo, "direction", &nouveau(eleve, employeur, &siret, debut, "depose", Some(&numero))).await.unwrap();
+        ent.contrat_rompre(etab, coo, "direction", c, aujourdhui(), Some(motif), Uuid::new_v4()).await.unwrap();
+        let (_, faits) = ent.contrat_lire(etab, coo, "direction", c).await.unwrap();
+        assert!(faits.iter().any(|x| x.nature == "rupture" && x.motif_code.as_deref() == Some(attendu)), "{motif}");
+    }
+}
