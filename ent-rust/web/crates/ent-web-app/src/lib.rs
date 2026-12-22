@@ -288,18 +288,6 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("rencontres") view=modules::rendez_vous::PageRencontres/>
                     <Route path=path!("rendez-vous") view=modules::rendez_vous::PageRendezVous/>
                     <Route path=path!("formulaires") view=modules::formulaires::PageFormulaires/>
-                    // Socle 18 (FO2, FO3) : moteur de formulaires.
-                    <Route path=path!("frm") view=modules::frm::PageFrm/>
-                    <Route path=path!("frm/a-repondre") view=modules::frm::PageFrmARepondre/>
-                    <Route path=path!("frm/resultats") view=modules::frm::PageFrmResultatsPublies/>
-                    <Route path=path!("frm/renouvellement") view=modules::frm::PageRenouvellement/>
-                    <Route path=path!("frm/campagne") view=modules::frm::PageCampagne/>
-                    <Route path=path!("frm/desaccords/:eleve") view=modules::frm::PageDesaccords/>
-                    <Route path=path!("frm/:id") view=modules::frm::PageFrmFormulaire/>
-                    <Route path=path!("frm/:id/eleves/:eleve") view=modules::frm::PageFrmRepondre/>
-                    <Route path=path!("frm/:id/anonyme") view=modules::frm::PageFrmRepondreAnonyme/>
-                    <Route path=path!("frm/:id/resultats") view=modules::frm::PageFrmResultats/>
-                    <Route path=path!("frm/:id/publies") view=modules::frm::PageFrmResultatsPublie/>
                     // Socle 27, lot G3a : guichet des demandes de droits et page « Mes données ».
                     <Route path=path!("rgpd/acces") view=modules::acces_controle::PageAccesDossiers/>
                     <Route path=path!("rgpd/demandes") view=modules::rgpd_droits::PageGuichetDroits/>
@@ -351,6 +339,18 @@ pub fn App() -> impl IntoView {
                     // Le macro `view!` regroupe les enfants par 16 : au-delà de 256 enfants directs, le tuple de tête dépasse 16 et ne compile plus.
                     // Les dernières routes vivent donc dans un groupe sans mise en page propre (chemin vide, simple `Outlet`).
                     <ParentRoute path=path!("") view=GroupeRoutes>
+                        // Socle 18 (FO2, FO3) : moteur de formulaires.
+                        <Route path=path!("frm") view=modules::frm::PageFrm/>
+                        <Route path=path!("frm/a-repondre") view=modules::frm::PageFrmARepondre/>
+                        <Route path=path!("frm/resultats") view=modules::frm::PageFrmResultatsPublies/>
+                        <Route path=path!("frm/renouvellement") view=modules::frm::PageRenouvellement/>
+                        <Route path=path!("frm/campagne") view=modules::frm::PageCampagne/>
+                        <Route path=path!("frm/desaccords/:eleve") view=modules::frm::PageDesaccords/>
+                        <Route path=path!("frm/:id") view=modules::frm::PageFrmFormulaire/>
+                        <Route path=path!("frm/:id/eleves/:eleve") view=modules::frm::PageFrmRepondre/>
+                        <Route path=path!("frm/:id/anonyme") view=modules::frm::PageFrmRepondreAnonyme/>
+                        <Route path=path!("frm/:id/resultats") view=modules::frm::PageFrmResultats/>
+                        <Route path=path!("frm/:id/publies") view=modules::frm::PageFrmResultatsPublie/>
                         <Route path=path!("referentiel") view=modules::referentiel_admin::PageReferentiel/>
                         <Route path=path!("referentiel/annees") view=modules::referentiel_admin::PageAnnees/>
                         <Route path=path!("referentiel/structure") view=modules::referentiel_admin::PageStructure/>
