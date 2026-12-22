@@ -220,6 +220,16 @@ fn ContenuArret(
     let date = RwSignal::new(String::new());
     let arreter_possible = peut_arreter(&a.etat);
     let clore_possible = peut_clore_appreciations(&a.etat);
+    let publie_suspendues = a.arret_auto_publie_suspendues;
+    let regler = move |ev| {
+        let coche = event_target_checked(&ev);
+        ecriture.lancer(async move {
+            session::client()
+                .eva8_regler_arret_auto(periode, coche)
+                .await
+                .map(|_| "Réglage enregistré.".to_string())
+        });
+    };
     let arreter = move |_| {
         ouvert.set(false);
         ecriture.lancer(async move {
@@ -268,9 +278,9 @@ fn ContenuArret(
                     </p>
                     <p class="texte-attenue">
                         {format!("{} cas concerné(s), {} case(s) vide(s)", e.concernes, e.cases_vides)}
-                        {e.a_publier.then_some(" · sera publiée")}
-                        {e.retiree.then_some(" · retirée pour vérification, publiée quand même")}
-                        {e.en_cours_de_correction.then_some(" · en cours de correction, publiée quand même")}
+                        {e.a_publier.then_some(if arreter_possible { " · sera publiée" } else { " · non publiée" })}
+                        {e.retiree.then_some(" · retirée pour vérification")}
+                        {e.en_cours_de_correction.then_some(" · en cours de correction")}
                         {e.attend_autres_classes.then_some(" · attend l'arrêt des autres classes de son public")}
                     </p>
                 </li>
@@ -285,6 +295,15 @@ fn ContenuArret(
                 <Bouton variante=Variante::Danger on_click=Callback::new(move |_| ouvert_appr.set(true))>"Clore les appréciations"</Bouton>
             })}
         </div>
+        <p>
+            <label>
+                <input type="checkbox" id="fin-arret-auto-suspendues" prop:checked=publie_suspendues on:change=regler/>
+                " L'arrêt automatique publie aussi les évaluations retirées ou en correction"
+            </label>
+        </p>
+        <p class="texte-attenue">
+            "Décoché (conseillé) : à la date d'arrêt, ces évaluations restent non publiées, ne comptent pas dans les moyennes et la direction est prévenue. Quand vous arrêtez vous-même les notes, elles sont toujours publiées. Vaut pour l'année de la période, sans effet sur les classes déjà arrêtées."
+        </p>
         <Dialogue ouvert=ouvert titre="Arrêter les notes".to_string() id="fin-dialogue-arret".to_string()>
             <p>"L'arrêt publie tout : la famille et le bulletin compteront les mêmes évaluations. Les cases vides restent vides."</p>
             <div class="ui-dialogue__actions">

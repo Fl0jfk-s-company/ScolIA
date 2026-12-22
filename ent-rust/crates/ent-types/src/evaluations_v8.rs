@@ -63,6 +63,15 @@ pub struct ApercuArretDto {
     pub cases_vides: i64,
     /// Phrases d'avertissement (évaluations retirées ou en cours de correction qui seront publiées…).
     pub avertissements: Vec<String>,
+    /// Réglage de l'année : l'arrêt automatique publie aussi les évaluations retirées ou en correction.
+    #[serde(default)]
+    pub arret_auto_publie_suspendues: bool,
+}
+
+/// Réglage de l'arrêt automatique.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReglageArretAutoBody {
+    pub publie_suspendues: bool,
 }
 
 /// Arrêter les notes d'une ou plusieurs classes pour une période (EVA-180).

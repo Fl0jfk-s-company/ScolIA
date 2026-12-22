@@ -20,8 +20,8 @@
 
 use crate::notifications::{notifier_personne, EnvoiAPlanifier};
 use crate::outbox::{Consommateur, EvenementDistribue, FutureTraitement};
-use ent_events::types;
 use chrono::{DateTime, Utc};
+use ent_events::types;
 use sqlx::{PgConnection, PgPool};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -170,7 +170,9 @@ async fn notifier(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(),
     // Socle 8 N1 : quand la brique de notifications sert cette nature pour l'établissement, l'ancien chemin
     // se tait (jamais les deux). Bascule par établissement : `ent_ntf_nature_etab.via_brique`.
     if let Some(nature) = crate::ntf::catalogue::nature_de_kind_ancien(m.kind) {
-        let r = crate::ntf::service::reglage_nature(&mut *tx, etab, nature).await.map_err(|e| e.to_string())?;
+        let r = crate::ntf::service::reglage_nature(&mut *tx, etab, nature)
+            .await
+            .map_err(|e| e.to_string())?;
         if r.via_brique {
             return Ok(());
         }
@@ -290,7 +292,9 @@ impl Consommateur for ConsommateurArretDeces {
             .await
             .map_err(|err| err.to_string())?;
             // Socle 8 N2 (CN-13) : gel tracé du sujet, puis annulation des avis et remises de la brique.
-            let ok = |r: Result<sqlx::postgres::PgQueryResult, sqlx::Error>| r.map(|_| ()).map_err(|err| err.to_string());
+            let ok = |r: Result<sqlx::postgres::PgQueryResult, sqlx::Error>| {
+                r.map(|_| ()).map_err(|err| err.to_string())
+            };
             ok(sqlx::query(
                 "INSERT INTO ent_ntf_gel (id, etablissement_id, sujet_type, sujet_id, motif_code)
                  VALUES ($1, $2, 'eleve', $3, 'deces') ON CONFLICT DO NOTHING",
@@ -472,6 +476,7 @@ const TYPES_EVALUATIONS: &[&str] = &[
     crate::evaluations_v8::types_v8::RELANCE,
     crate::evaluations_v8::types_v8::RAPPEL_SAISIE,
     crate::evaluations_v8::types_v8::CORRECTION_DECIDEE,
+    crate::evaluations_v8::types_v8::ARRET_SUSPENDUES,
 ];
 
 /// Destinataires d'un élève relus au traitement : responsables au lien ACTIF avec
@@ -567,7 +572,10 @@ async fn inserer_notification_personnel(
 }
 
 /// Aucune note ni appréciation recopiée : la famille consulte le portail (droits relus).
-async fn notifier_evaluations(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), String> {
+async fn notifier_evaluations(
+    tx: &mut PgConnection,
+    evt: &EvenementDistribue,
+) -> Result<(), String> {
     let etab = evt.etablissement_id();
     let e = evt.event();
     match e.type_name.as_str() {
@@ -606,14 +614,19 @@ async fn notifier_evaluations(tx: &mut PgConnection, evt: &EvenementDistribue) -
             // ordonnance de protection, une interdiction de communication, une fiche absorbée visée, un gel : jamais
             // d'avis). Seuls les comptes ENT retenus sont avisés.
             let retenus: std::collections::HashSet<Uuid> =
-                crate::evaluations_v15::calculer_destinataires(tx, etab, eleve_id, chrono::Utc::now())
-                    .await
-                    .map_err(|e| e.to_string())?
-                    .retenus
-                    .into_iter()
-                    .filter(|d| d.canal == "ent")
-                    .filter_map(|d| d.user_id)
-                    .collect();
+                crate::evaluations_v15::calculer_destinataires(
+                    tx,
+                    etab,
+                    eleve_id,
+                    chrono::Utc::now(),
+                )
+                .await
+                .map_err(|e| e.to_string())?
+                .retenus
+                .into_iter()
+                .filter(|d| d.canal == "ent")
+                .filter_map(|d| d.user_id)
+                .collect();
             for user in destinataires_notes(tx, etab, eleve_id).await? {
                 if !retenus.contains(&user) {
                     continue;
@@ -683,7 +696,9 @@ async fn notifier_evaluations(tx: &mut PgConnection, evt: &EvenementDistribue) -
                     eleve_id,
                     "bulletin_publie",
                     &format!("Bulletin de {prenom} disponible"),
-                    &format!("Le bulletin « {periode} » de {prenom} est disponible dans ses documents."),
+                    &format!(
+                        "Le bulletin « {periode} » de {prenom} est disponible dans ses documents."
+                    ),
                     e.id,
                 )
                 .await?;
@@ -754,7 +769,8 @@ async fn notifier_evaluations(tx: &mut PgConnection, evt: &EvenementDistribue) -
         }
         // V7 (EVA-166) : demande de révision → les professeurs du cours ; réponse → le seul demandeur, s'il a encore le
         // droit de lire les notes de l'élève (lien relu au traitement). Ni note, ni message, ni réponse dans l'avis.
-        crate::evaluations_v7::types_v7::REVISION_DEMANDEE | crate::evaluations_v7::types_v7::REVISION_REPONDUE => {
+        crate::evaluations_v7::types_v7::REVISION_DEMANDEE
+        | crate::evaluations_v7::types_v7::REVISION_REPONDUE => {
             let Some(revision_id) = e
                 .payload
                 .get("revision_id")
@@ -816,7 +832,11 @@ async fn notifier_evaluations(tx: &mut PgConnection, evt: &EvenementDistribue) -
                     .await?;
                 }
             } else {
-                if etat != "repondue" || !destinataires_notes(tx, etab, eleve_id).await?.contains(&demandeur) {
+                if etat != "repondue"
+                    || !destinataires_notes(tx, etab, eleve_id)
+                        .await?
+                        .contains(&demandeur)
+                {
                     return Ok(());
                 }
                 inserer_notification(
@@ -834,8 +854,13 @@ async fn notifier_evaluations(tx: &mut PgConnection, evt: &EvenementDistribue) -
         }
         // V8 (EVA-179, EVA-239) : relance ou rappel J-7 / J-2 → le professeur visé, relu au traitement. Des nombres,
         // jamais un nom d'élève ; l'avis n'est rattaché à aucun élève.
-        crate::evaluations_v8::types_v8::RELANCE | crate::evaluations_v8::types_v8::RAPPEL_SAISIE => {
-            let Some(relance_id) = e.payload.get("relance_id").and_then(|v| v.as_str()).and_then(|s| Uuid::parse_str(s).ok())
+        crate::evaluations_v8::types_v8::RELANCE
+        | crate::evaluations_v8::types_v8::RAPPEL_SAISIE => {
+            let Some(relance_id) = e
+                .payload
+                .get("relance_id")
+                .and_then(|v| v.as_str())
+                .and_then(|s| Uuid::parse_str(s).ok())
             else {
                 return Ok(());
             };
@@ -861,16 +886,92 @@ async fn notifier_evaluations(tx: &mut PgConnection, evt: &EvenementDistribue) -
                 tx,
                 etab,
                 prof,
-                if nature == "manuelle" { "evaluations_relance" } else { "evaluations_rappel_saisie" },
+                if nature == "manuelle" {
+                    "evaluations_relance"
+                } else {
+                    "evaluations_rappel_saisie"
+                },
                 &titre,
-                message.as_deref().unwrap_or("Des évaluations restent à compléter pour cette classe."),
+                message
+                    .as_deref()
+                    .unwrap_or("Des évaluations restent à compléter pour cette classe."),
                 e.id,
             )
             .await?;
         }
+        // PE01 : évaluations non publiées par l'arrêt automatique → la direction (titres et classe, aucun élève).
+        crate::evaluations_v8::types_v8::ARRET_SUSPENDUES => {
+            let Some(classe_id) = e
+                .payload
+                .get("classe_id")
+                .and_then(|v| v.as_str())
+                .and_then(|s| Uuid::parse_str(s).ok())
+            else {
+                return Ok(());
+            };
+            let ids: Vec<Uuid> = e
+                .payload
+                .get("evaluation_ids")
+                .and_then(|v| v.as_array())
+                .map(|l| {
+                    l.iter()
+                        .filter_map(|v| v.as_str().and_then(|s| Uuid::parse_str(s).ok()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let classe: Option<String> = sqlx::query_scalar(
+                "SELECT libelle FROM ent_classe WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(classe_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| e.to_string())?;
+            let titres: Vec<String> = sqlx::query_scalar(
+                "SELECT titre FROM eva_evaluation WHERE etablissement_id = $1 AND id = ANY($2) ORDER BY date_eval, titre",
+            )
+            .bind(etab)
+            .bind(&ids)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|e| e.to_string())?;
+            let (Some(classe), false) = (classe, titres.is_empty()) else {
+                return Ok(());
+            };
+            let direction: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT m.user_id FROM ent_membership m
+                  WHERE m.etablissement_id = $1 AND m.role = 'direction' AND ent_acces_ouvert(m.user_id, $1)",
+            )
+            .bind(etab)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|e| e.to_string())?;
+            let corps = format!(
+                "{} évaluation(s) retirée(s) ou en correction n'ont pas été publiées par l'arrêt automatique : {}. \
+                 Elles ne comptent pas dans l'instantané.",
+                titres.len(),
+                titres.join(", ")
+            );
+            for dest in direction {
+                inserer_notification_personnel(
+                    tx,
+                    etab,
+                    dest,
+                    "evaluations_arret_suspendues",
+                    &format!("Arrêt des notes : évaluations non publiées ({classe})"),
+                    &corps,
+                    e.id,
+                )
+                .await?;
+            }
+        }
         // V8 (EVA-190) : décision sur une demande de correction → son demandeur.
         crate::evaluations_v8::types_v8::CORRECTION_DECIDEE => {
-            let Some(demande_id) = e.payload.get("demande_id").and_then(|v| v.as_str()).and_then(|s| Uuid::parse_str(s).ok())
+            let Some(demande_id) = e
+                .payload
+                .get("demande_id")
+                .and_then(|v| v.as_str())
+                .and_then(|s| Uuid::parse_str(s).ok())
             else {
                 return Ok(());
             };

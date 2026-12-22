@@ -1441,3 +1441,11 @@ Si Q-B2 est adoptée : **5100** V0 (RLS permissive, unicité, neutralisation du 
 - **V1 (modèle, `eva_*`)** : 30 tables (hors IA), **règles paramétrables et historisées**, **machine d'états de période en base**, **période par élève** (R-V29, CE-65 et CE-66 testés), historique en ajout seul, **plus aucune suppression physique** (D6, D7), journal des corrections (qui, quand, avant, après, motif), publication (R-V7), instantanés immuables normalisés, RLS (stricte à V13), **reprise M2 idempotente avec rapport** et **test d'or** (moyennes identiques avant et après), vues de compatibilité `…_v`.
 - **Écarts à la conception** : voir le rapport de livraison §3 (vues nommées `_v` jusqu'à M3 ; tables V4, V14, IA et `eva_evaluation_element` non créées ; coefficient d'évaluation ≥ 0 ; reprise de `fermee` vers `appreciations_closes` ; motif renforcé de 10 caractères ; notes sans devoir listées et non reprises).
 - **Reste** : V3 (grille, routes, écrans, M3 : bascule des écrivains et renommage des vues), V4, V5 à V16 ; lot « comparaison avec Charlemagne » (outil d'écarts) quand Florian aura répondu aux questions de calage.
+
+## Réglages proposés (22 décembre 2026)
+
+**PE01, arrêt automatique et évaluations retirées ou en correction (proposé).**
+- Règle : à l'arrêt **automatique**, une évaluation retirée pour vérification ou « en cours de correction » n'est pas publiée. Tant qu'elle ne l'est pas, elle ne compte ni dans les moyennes ni dans l'instantané (même calcul). La direction est prévenue (liste dans le bilan du passage, avis dans l'ENT, rappel sur l'écran « Fin de période »). L'arrêt fait par la direction les publie comme avant.
+- Défaut : non publiées. Réglage : « L'arrêt automatique publie aussi les évaluations retirées ou en correction » (`eva_reglage.arret_auto_publie_suspendues`, par année, historisé), écran « Fin de période », droit `periodes.verrouiller`.
+- La décision est figée à l'arrêt de chaque classe (`eva_periode_etat.exclut_suspendues`) : changer le réglage ne modifie aucune classe déjà arrêtée. Après vérification, la publication de l'évaluation la fait compter ; l'instantané se reprend à la main.
+- Précise R-V9 / Q-EV2 (« tout publié à l'arrêt ») pour le seul arrêt automatique. Migration 6460.

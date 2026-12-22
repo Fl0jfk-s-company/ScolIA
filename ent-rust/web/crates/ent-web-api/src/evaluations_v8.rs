@@ -88,6 +88,20 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /eva/v8/periodes/{p}/arret-auto` (204) : réglage de l'arrêt automatique.
+    pub async fn eva8_regler_arret_auto(
+        &self,
+        periode: Uuid,
+        publie_suspendues: bool,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/eva/v8/periodes/{periode}/arret-auto"),
+            corps(&ReglageArretAutoBody { publie_suspendues })?,
+        )
+        .await
+    }
+
     /// `POST /eva/v8/periodes/{p}/date-arret` (204).
     pub async fn eva8_date_arret(
         &self,
