@@ -38,6 +38,8 @@ public enum RegistreModules {
             .internatFamille,
             .internatNuit,
             .parler,
+            MiseEnSurete.declaration,
+            RemiseEleve.declaration,
             .personnesAutorisees,
             .sorties,
             .surveillanceExamen,
