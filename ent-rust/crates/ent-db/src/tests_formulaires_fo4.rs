@@ -239,9 +239,11 @@ async fn fo4_sondage_anonyme_sans_lien_et_sous_le_seuil() {
     .unwrap();
     assert_eq!(cles, 0);
 
-    // Avant l'écriture du lot : rien à montrer (même le total), et ni suivi ni ventilation (la participation se compte).
-    let r = ent.frm_resultats(etab, dir, DIR, id, None).await.unwrap();
-    assert!(r.repondants.is_none() && r.questions[0].masque);
+    // Avant la clôture : aucun résultat ni export (avant/après isolerait les dernières réponses), ni suivi ni ventilation.
+    assert!(matches!(
+        ent.frm_resultats(etab, dir, DIR, id, None).await,
+        Err(EntDbError::ConflitDossier(_))
+    ));
     assert!(matches!(
         ent.frm_suivi(etab, dir, DIR, id).await,
         Err(EntDbError::ConflitDossier(_))

@@ -89,7 +89,8 @@ pub fn statut_usage(
 
 /// Un objet « jusqu'à une date » dont la date est passée ne se renouvelle pas : la nouvelle décision naîtrait expirée.
 pub fn echeance_objet_passee(validite: &str, valide_jusqu_au: Option<NaiveDate>, jour: NaiveDate) -> bool {
-    validite == "jusqu_a" && valide_jusqu_au.is_some_and(|fin| fin < jour)
+    // Même jour d'évaluation que le statut (1er septembre pendant août), sinon l'accord serait reproposé sans fin.
+    validite == "jusqu_a" && valide_jusqu_au.is_some_and(|fin| fin < jour_d_evaluation(jour))
 }
 
 /// Raisons pour lesquelles un objet est à revoir avant la rentrée (codes courts, jamais de texte libre).
@@ -568,6 +569,10 @@ mod tests {
         assert!(!echeance_objet_passee("jusqu_a", Some(jour), jour));
         assert!(!echeance_objet_passee("jusqu_a", None, jour));
         assert!(!echeance_objet_passee("annee_scolaire", Some(j(2026, 8, 31)), jour));
+        // Le 20 août, on juge au 1er septembre.
+        let aout = j(2026, 8, 20);
+        assert!(echeance_objet_passee("jusqu_a", Some(j(2026, 8, 31)), aout));
+        assert!(!echeance_objet_passee("jusqu_a", Some(j(2026, 9, 1)), aout));
     }
 
     #[test]

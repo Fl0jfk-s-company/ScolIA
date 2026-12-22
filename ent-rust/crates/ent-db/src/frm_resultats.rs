@@ -480,6 +480,7 @@ impl PgEnt {
         if !direction {
             sans_c2(&mut s);
         }
+        anonyme_clos(&f)?;
         let anonyme = f.confidentialite == "anonyme";
         let (soums, vals) = lire_valeurs(&mut tx, etab, f.id, s.version_id, anonyme).await?;
         let seuil = anonyme.then_some(SEUIL_ANONYMAT);
@@ -660,6 +661,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let f = self.frm_pour_resultats(&mut tx, etab, user, role, id).await?;
         let s = Self::frm_version_a_lire(&mut tx, etab, &f, None).await?;
+        anonyme_clos(&f)?;
         let anonyme = f.confidentialite == "anonyme";
         let (soums, vals) = lire_valeurs(&mut tx, etab, f.id, s.version_id, anonyme).await?;
         let questions: Vec<&QuestionVue> = s
@@ -970,6 +972,16 @@ fn sans_c2(s: &mut StructureVue) {
     for section in &mut s.sections {
         section.questions.retain(|q| q.sensibilite != "C2");
     }
+}
+
+/// Sondage anonyme : ni résultat ni export avant la clôture, sinon la comparaison avant et après isole les dernières réponses.
+fn anonyme_clos(f: &FormRow) -> Result<(), EntDbError> {
+    if f.confidentialite == "anonyme" && !matches!(f.statut.as_str(), "clos" | "archive") {
+        return Err(conflit(
+            "les résultats d'un sondage anonyme se lisent après sa clôture",
+        ));
+    }
+    Ok(())
 }
 
 /// Données nominatives : formulaire nominatif (lecteur habilité), formulaire confidentiel (destinataire seul), jamais anonyme.
