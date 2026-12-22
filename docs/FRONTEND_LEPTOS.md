@@ -66,6 +66,13 @@ Dans chaque module métier :
 - Outils et sorties dans `_outils-scolia` via `. ent-rust/web/scripts/env.sh` (aucune installation globale).
 - `cargo leptos build` (debug), `cargo leptos build --release --precompress` (production : fichiers `.br`/`.gz` servis par `ServeDir::precompressed_*`).
 - Les tests (`cargo test`) et `cargo-leptos` doivent compiler **avec les mêmes options** : garder `disable-erase-components = true` dans la configuration `[[workspace.metadata.leptos]]`.
+- **Compilation allégée (2026-12-19)** : `ent-rust/web/.cargo/config.toml` impose `--cfg erase_components` à toutes les cibles et tous les profils (serveur, WebAssembly, tests, clippy, release). Les types imbriqués des vues sont effacés : `ent-web-app` (≈ 167 000 lignes en un crate) ne sature plus la mémoire. Mesuré sur une machine de 4 cœurs et 15 Go (WebAssembly, `cargo build -p ent-web-app --lib --target wasm32-unknown-unknown --features hydrate`) : **avant** tué par manque de mémoire (14 Go) après 20 min ; **après** 3 min 47 s, 9 Go (dépendances déjà compilées). Profil `wasm-release` (opt-level z, LTO complet) : **12 min, 10 Go** après, à froid (≈ 2 h avant, d'après le coordinateur). Le comportement est identique ; seul le HTML gagne des marqueurs `<!>`, de la même façon côté serveur et côté navigateur.
+  - **Ne jamais définir la variable d'environnement `RUSTFLAGS`** pour le frontend : elle remplace ce fichier (serveur et WebAssembly ne seraient plus compilés pareil, hydratation cassée). Pour ajouter une option, la mettre dans `.cargo/config.toml`.
+  - Lancer cargo **depuis `ent-rust/web`** (ou en dessous) : cargo lit `.cargo/config.toml` d'après le dossier courant, pas d'après `--manifest-path`.
+  - En mode effacé, une vue n'est plus `Clone` : ne pas faire `vue.clone()` ; utiliser une fermeture qui reconstruit la vue (`let v = move || view! {…};`) ou `.into_any()` selon le cas.
+  - Dans un test qui inspecte le HTML, ne pas comparer un texte suivi de sa balise fermante (`<legend>Texte</legend>`) : chercher `<legend>Texte`.
+  - Mémoire : sur 15 Go, lancer une seule compilation lourde à la fois (`CARGO_BUILD_JOBS=2` si besoin) ; en cas de « SIGKILL » de rustc, relancer avec `CARGO_BUILD_JOBS=1`.
+  - Profil de développement : `cargo leptos build` (sans `--release`) reste le plus rapide ; `cargo check`/`clippy` suffisent pour valider sans produire de WebAssembly.
 - `wasm-bindgen` et `wasm-opt` doivent être dans le PATH (`_outils-scolia/bin`, `_outils-scolia/binaryen/bin`), sinon `cargo-leptos` les télécharge dans `AppData`.
 
 ## 8. Pièges rencontrés (à ne pas reproduire)
@@ -73,7 +80,7 @@ Dans chaque module métier :
 | Symptôme | Cause | Règle |
 |---|---|---|
 | Hydratation figée : « expected a marker node, but found … » sur `leptos_meta/stylesheet.rs` | élément HTML placé à la racine de `App` juste après `<Stylesheet>` / `<Title>` | à la racine de `App` : seulement les balises `leptos_meta` et `<Router>` ; tout le reste dans les pages |
-| Même erreur d'hydratation après `cargo test` | `cargo-leptos` ajoute `--cfg erase_components` en debug, `cargo test` non : le serveur recompilé ne produit plus le même HTML | `disable-erase-components = true` |
+| Même erreur d'hydratation après `cargo test` | `cargo-leptos` ajoute `--cfg erase_components` en debug, `cargo test` non : le serveur recompilé ne produit plus le même HTML | `disable-erase-components = true` **et** `--cfg erase_components` partout via `ent-rust/web/.cargo/config.toml` (jamais de `RUSTFLAGS` en variable d'environnement) |
 | `queries overflow the depth limit!` (WebAssembly) | types de vues très imbriqués sans `erase_components` | `#![recursion_limit = "512"]` dans `ent-web-app` ; découper les gros composants (`.into_any()`) |
 | `the name X is defined multiple times` sur une fonction serveur | `#[server] fn config_x` génère un type `ConfigX` | ne jamais nommer une structure comme la fonction serveur en PascalCase |
 | `Several bin targets found` | crate serveur avec plusieurs binaires | `bin-target = "ent-web-server"` |
