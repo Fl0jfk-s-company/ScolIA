@@ -1,0 +1,8 @@
+{
+  "corps": [
+    { "code": "heures_manquantes", "gravite": "bloquante", "salarie_id": "00000000-0000-4000-8000-000000000021", "message": "Aucune heure déclarée ce mois.", "motivee": false },
+    { "code": "variable_tardive", "gravite": "avertissement", "salarie_id": "00000000-0000-4000-8000-000000000022", "message": "Une variable a été ajoutée après la collecte.", "motivee": true }
+  ],
+  "route": "GET /paie/periodes/{id}/controles",
+  "statut": 200
+}
