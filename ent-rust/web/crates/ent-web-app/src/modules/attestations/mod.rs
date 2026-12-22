@@ -3,7 +3,7 @@
 //! attestation ne porte que des montants ; elle est numérotée et scellée. Routes d'`ent-api` : `/paiements/attestations*`,
 //! `/paiements/mes-attestations`. Le serveur décide de tout (un payeur ne délivre que pour ses comptes).
 
-mod modele;
+pub mod modele;
 
 use ent_types::paiements_attestation::{AttestationDemande, AttestationDto};
 use ent_web_api::ApiError;
@@ -16,6 +16,7 @@ use leptos_meta::Title;
 use uuid::Uuid;
 
 use crate::modules::finances::modele::euros;
+use crate::modules::finances_comptes::{ComptesPayeurs, FoyersPayeurs};
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -48,37 +49,21 @@ pub fn PageAttestations() -> impl IntoView {
 
 #[component]
 fn Guichet() -> impl IntoView {
-    let foyer = RwSignal::new(String::new());
     let version = RwSignal::new(0u32);
-    let comptes = LocalResource::new(|| async { session::client().finances_comptes().await });
-    view! {
-        {move || match comptes.get() {
-            None => view! { <Squelette lignes=3 libelle="Chargement des comptes…"/> }.into_any(),
-            Some(Err(ApiError::Interdit(_))) => view! { <AccesRefuse message="Les comptes payeurs sont réservés à la comptabilité."/> }.into_any(),
-            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| comptes.refetch())/> }.into_any(),
-            Some(Ok(l)) => {
-                let mut foyers: Vec<(Uuid, String)> = Vec::new();
-                for c in l {
-                    if !foyers.iter().any(|f| f.0 == c.foyer_id) {
-                        foyers.push((c.foyer_id, c.libelle_facturation));
-                    }
-                }
-                foyers.sort_by_key(|f| f.1.to_lowercase());
-                let options: Vec<(String, String)> = std::iter::once((String::new(), "Choisir le foyer…".to_string()))
-                    .chain(foyers.iter().map(|f| (f.0.to_string(), f.1.clone())))
-                    .collect();
-                view! {
-                    <section class="pile carte">
-                        <Selection id="at-foyer" libelle="Foyer payeur" valeur=foyer options=options/>
-                    </section>
-                    {move || Uuid::parse_str(&foyer.get()).ok().map(|f| view! {
-                        <FormDemande foyer=Some(f) version=version/>
-                        <ListeGuichet foyer=f version=version/>
-                    })}
-                }.into_any()
-            }
-        }}
-    }
+    let rendu = Callback::new(move |c: FoyersPayeurs| {
+        let foyer = RwSignal::new(c.initial());
+        view! {
+            <section class="pile carte">
+                <Selection id="at-foyer" libelle="Foyer payeur" valeur=foyer options=c.options()/>
+            </section>
+            {move || Uuid::parse_str(&foyer.get()).ok().map(|f| view! {
+                <FormDemande foyer=Some(f) version=version/>
+                <ListeGuichet foyer=f version=version/>
+            })}
+        }
+        .into_any()
+    });
+    view! { <ComptesPayeurs rendu=rendu/> }
 }
 
 #[component]

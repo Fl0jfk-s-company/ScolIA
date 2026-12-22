@@ -495,6 +495,7 @@ pub(crate) use ent_db_noyau::tenant_tx;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::sortie_repo;
 mod internat_cas;
+pub mod internat_encadrement;
 mod internat_hebergement;
 mod internat_nuit;
 mod internat_reactions;
@@ -547,6 +548,8 @@ mod paie_rh2;
 pub mod comptabilite;
 mod comptabilite_analytique;
 mod comptabilite_budget;
+mod comptabilite_tresorerie;
+mod tresorerie_formats;
 mod comptabilite_faits;
 mod comptabilite_fec;
 mod comptabilite_commandes;
@@ -1176,6 +1179,8 @@ mod tests_personnels_p9;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paiements_p5;
 #[cfg(all(test, feature = "labo"))]
+mod tests_paiements_contre_revue;
+#[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p13;
 #[cfg(all(test, feature = "labo"))]
 mod tests_administratif_a1;
@@ -1349,6 +1354,8 @@ mod tests_inclusion_in12;
 mod tests_inclusion_in8d;
 #[cfg(test)]
 mod tests_inclusion_w2_parite;
+#[cfg(test)]
+mod tests_examens_web_parite;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in11b;
 #[cfg(all(test, feature = "labo"))]
@@ -1391,6 +1398,8 @@ mod tests_documents_d10;
 mod tests_internat;
 #[cfg(all(test, feature = "labo"))]
 mod tests_internat_i2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_internat_i6;
 #[cfg(all(test, feature = "labo"))]
 mod tests_internat_i3;
 #[cfg(all(test, feature = "labo"))]

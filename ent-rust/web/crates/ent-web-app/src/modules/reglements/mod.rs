@@ -22,13 +22,15 @@ use leptos_meta::Title;
 use uuid::Uuid;
 
 use crate::modules::finances::modele::{centimes_depuis_saisie, euros, MOYENS};
+use crate::modules::finances_comptes::{ComptesPayeurs, FoyersPayeurs};
+use crate::noyau::cle_envoi::CleEnvoi;
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use modele::{
     analyser_serie, empreinte_courte, libelle_annulation, libelle_nature, parts_designees,
-    ton_annulation,
+    resume_serie, ton_annulation,
 };
 
 pub const ADRESSE_REGLEMENTS: &str = "/web/reglements";
@@ -59,51 +61,44 @@ pub fn PageReglements() -> impl IntoView {
 fn Contenu() -> impl IntoView {
     let version = RwSignal::new(0u32);
     let recu_affiche = RwSignal::new(None::<Vec<RecuDto>>);
-    let comptes = LocalResource::new(|| async { session::client().finances_comptes().await });
-    view! {
-        {move || match comptes.get() {
-            None => view! { <Squelette lignes=3 libelle="Chargement des comptes…"/> }.into_any(),
-            Some(Err(ApiError::Interdit(_))) => view! { <AccesRefuse message="Les comptes payeurs sont réservés à la comptabilité."/> }.into_any(),
-            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| comptes.refetch())/> }.into_any(),
-            Some(Ok(l)) => {
-                let mut foyers: Vec<(Uuid, String)> = Vec::new();
-                for c in l {
-                    if !foyers.iter().any(|f| f.0 == c.foyer_id) {
-                        foyers.push((c.foyer_id, c.libelle_facturation));
-                    }
-                }
-                foyers.sort_by_key(|f| f.1.to_lowercase());
-                view! {
-                    <FormReglement foyers=foyers.clone() version=version recu_affiche=recu_affiche/>
-                    <FormSerie foyers=foyers version=version/>
-                }.into_any()
-            }
-        }}
-        <PanneauRecus recus=recu_affiche/>
-        <ListeReglements version=version recu_affiche=recu_affiche/>
-    }
+    let rendu = Callback::new(move |c: FoyersPayeurs| {
+        // Changement de payeur : le reçu du précédent ne reste pas à l'écran.
+        recu_affiche.set(None);
+        // Au guichet : le seul foyer du payeur présent ; la saisie en série et la liste entière sont à la comptabilité.
+        let perimetre = c.foyers.first().filter(|_| c.guichet).map(|f| f.0);
+        view! {
+            <FormReglement comptes=c.clone() version=version recu_affiche=recu_affiche/>
+            {(!c.guichet).then(|| view! { <FormSerie foyers=c.foyers version=version/> })}
+            <PanneauRecus recus=recu_affiche/>
+            <ListeReglements foyer=perimetre version=version recu_affiche=recu_affiche/>
+        }
+        .into_any()
+    });
+    view! { <ComptesPayeurs rendu=rendu/> }
 }
 
 #[component]
 fn FormReglement(
-    foyers: Vec<(Uuid, String)>,
+    comptes: FoyersPayeurs,
     version: RwSignal<u32>,
     recu_affiche: RwSignal<Option<Vec<RecuDto>>>,
 ) -> impl IntoView {
-    let foyer = RwSignal::new(String::new());
+    let foyer = RwSignal::new(comptes.initial());
+    let guichet = comptes.guichet;
     let moyen = RwSignal::new("cheque".to_string());
     let montant = RwSignal::new(String::new());
     let reference = RwSignal::new(String::new());
     let tiers = RwSignal::new(String::new());
     let designations = RwSignal::new(Vec::<(Uuid, RwSignal<String>)>::new());
     // Clé d'idempotence : stable tant que l'envoi n'a pas réussi (double clic, nouvel essai), renouvelée après un succès.
-    let nonce = RwSignal::new(0u32);
+    let cle = CleEnvoi::nouvelle();
     let ecriture = Ecriture::nouveau(Callback::new(move |_| {
-        nonce.update(|n| *n += 1);
+        cle.renouveler();
         version.update(|v| *v += 1);
     }));
     let compte = LocalResource::new(move || {
-        let f = Uuid::parse_str(&foyer.get()).ok();
+        // Le détail des pièces est à la comptabilité : au guichet, le règlement solde les plus anciennes d'abord.
+        let f = Uuid::parse_str(&foyer.get()).ok().filter(|_| !guichet);
         async move {
             match f {
                 Some(id) => session::client().compte_foyer(id).await.map(Some),
@@ -111,10 +106,7 @@ fn FormReglement(
             }
         }
     });
-    let options: Vec<(String, String)> =
-        std::iter::once((String::new(), "Choisir le foyer…".to_string()))
-            .chain(foyers.iter().map(|f| (f.0.to_string(), f.1.clone())))
-            .collect();
+    let options = comptes.options();
     let enregistrer = Callback::new(move |_| {
         let Ok(foyer_id) = Uuid::parse_str(&foyer.get_untracked()) else {
             return ecriture
@@ -146,7 +138,7 @@ fn FormReglement(
             reference: texte(reference),
             payeur_libelle: texte(tiers),
             imputations,
-            cle_idempotence: Some(format!("{foyer_id}-{}", nonce.get_untracked())),
+            cle_idempotence: cle.courante().map(|c| format!("{foyer_id}-{c}")),
         };
         ecriture.lancer(async move {
             let e = session::client().reglement_encaisser(&b).await?;
@@ -217,7 +209,14 @@ fn FormSerie(foyers: Vec<(Uuid, String)>, version: RwSignal<u32>) -> impl IntoVi
     let total = RwSignal::new(String::new());
     let erreurs = RwSignal::new(Vec::<String>::new());
     let exceptions = RwSignal::new(Vec::<String>::new());
+    let cle = CleEnvoi::nouvelle();
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let nouvelle_serie = Callback::new(move |_: ()| {
+        cle.renouveler();
+        texte.set(String::new());
+        total.set(String::new());
+        exceptions.set(Vec::new());
+    });
     let confirmer = RwSignal::new(false);
     let foyers = StoredValue::new(foyers);
     let valider = Callback::new(move |_| {
@@ -261,6 +260,8 @@ fn FormSerie(foyers: Vec<(Uuid, String)>, version: RwSignal<u32>) -> impl IntoVi
                 (!e.is_empty()).then(|| view! {
                     <Alerte niveau=Niveau::Avertissement titre="File d'exceptions : ces chèques n'ont pas été enregistrés".to_string()/>
                     <ul>{e.into_iter().map(|m| view! { <li>{m}</li> }).collect_view()}</ul>
+                    <p class="texte-attenue">"Corrigez ces lignes sans changer l'ordre ni retirer les autres, puis renvoyez : les chèques déjà enregistrés ne le seront pas deux fois."</p>
+                    <Bouton variante=Variante::Secondaire on_click=nouvelle_serie>"Commencer une autre série"</Bouton>
                 })
             }}
             <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=valider>"Contrôler et enregistrer"</Bouton>
@@ -270,11 +271,18 @@ fn FormSerie(foyers: Vec<(Uuid, String)>, version: RwSignal<u32>) -> impl IntoVi
                     let foyers_ref = foyers.get_value();
                     let lignes = match analyser_serie(&texte.get_untracked(), &foyers_ref) { Ok(l) => l, Err(_) => return };
                     let Ok(tot) = centimes_depuis_saisie(&total.get_untracked()) else { return };
-                    let b = SerieBody { total_bordereau_centimes: tot, recu_le: None, lignes };
+                    let b = SerieBody { total_bordereau_centimes: tot, recu_le: None, lignes, cle_idempotence: cle.courante().map(|c| c.to_string()) };
                     ecriture.lancer(async move {
                         let s = session::client().reglements_serie(&b).await?;
+                        // Série entière : la suivante est une autre série. S'il reste des exceptions, la clé et la saisie sont gardées :
+                        // on corrige les lignes refusées et on renvoie, les chèques déjà enregistrés sont reconnus.
+                        if s.exceptions.is_empty() {
+                            cle.renouveler();
+                            texte.set(String::new());
+                            total.set(String::new());
+                        }
                         exceptions.set(s.exceptions.iter().map(|x| format!("Ligne {} : {}", x.rang, x.motif)).collect());
-                        Ok(format!("{} chèque(s) enregistré(s) pour {}.", s.enregistres.len(), euros(s.total_enregistre_centimes)))
+                        Ok(resume_serie(s.enregistres.len(), s.enregistres.iter().filter(|e| e.deja).count(), s.total_enregistre_centimes))
                     });
                 })/>
             <RetourEcriture ecriture=ecriture/>
@@ -284,12 +292,13 @@ fn FormSerie(foyers: Vec<(Uuid, String)>, version: RwSignal<u32>) -> impl IntoVi
 
 #[component]
 fn ListeReglements(
+    foyer: Option<Uuid>,
     version: RwSignal<u32>,
     recu_affiche: RwSignal<Option<Vec<RecuDto>>>,
 ) -> impl IntoView {
     let liste = LocalResource::new(move || {
         version.get();
-        async { session::client().reglements_liste(None).await }
+        async move { session::client().reglements_liste(foyer).await }
     });
     let annuler_id = RwSignal::new(None::<Uuid>);
     view! {

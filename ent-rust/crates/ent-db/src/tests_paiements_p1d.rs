@@ -151,18 +151,18 @@ async fn serie_de_cheques_total_controle_et_exceptions() {
     let l = |f: Uuid, m: i64| LigneSerie { foyer_id: f, montant_centimes: m, reference: Some(format!("CHQ-{m}")), payeur_libelle: None };
     let avant: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_fin_reglement WHERE etablissement_id = $1").bind(etab).fetch_one(ent.pool_verif()).await.unwrap();
     // Total du bordereau faux : rien n'est écrit.
-    let faux = SerieBody { total_bordereau_centimes: 9_999, recu_le: None, lignes: vec![l(foyer, 1_000), l(foyer, 2_000)] };
+    let faux = SerieBody { total_bordereau_centimes: 9_999, recu_le: None, lignes: vec![l(foyer, 1_000), l(foyer, 2_000)], cle_idempotence: None };
     assert!(matches!(ent.encaisser_serie_for_actor(etab, u, r, &faux).await, Err(EntDbError::SaisieInvalide(_))));
     let apres: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_fin_reglement WHERE etablissement_id = $1").bind(etab).fetch_one(ent.pool_verif()).await.unwrap();
     assert_eq!(avant, apres);
     // Un foyer inconnu part en exceptions sans arrêter les autres chèques.
-    let b = SerieBody { total_bordereau_centimes: 6_000, recu_le: None, lignes: vec![l(foyer, 1_000), l(Uuid::new_v4(), 2_000), l(foyer, 3_000)] };
+    let b = SerieBody { total_bordereau_centimes: 6_000, recu_le: None, lignes: vec![l(foyer, 1_000), l(Uuid::new_v4(), 2_000), l(foyer, 3_000)], cle_idempotence: None };
     let s = ent.encaisser_serie_for_actor(etab, u, r, &b).await.expect("série");
     assert_eq!(s.enregistres.len(), 2);
     assert_eq!(s.exceptions.len(), 1);
     assert_eq!((s.exceptions[0].rang, s.total_enregistre_centimes), (2, 4_000));
     assert!(s.enregistres.iter().all(|x| x.recu_numero.starts_with('R')));
-    assert!(ent.encaisser_serie_for_actor(etab, u, r, &SerieBody { total_bordereau_centimes: 0, recu_le: None, lignes: vec![] }).await.is_err());
+    assert!(ent.encaisser_serie_for_actor(etab, u, r, &SerieBody { total_bordereau_centimes: 0, recu_le: None, lignes: vec![], cle_idempotence: None }).await.is_err());
 }
 
 #[tokio::test]

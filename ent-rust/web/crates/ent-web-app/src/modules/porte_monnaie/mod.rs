@@ -12,7 +12,6 @@ use ent_types::paiements_porte_monnaie::{
     AnnulerMouvementBody, EleveSansPorteMonnaieDto, MouvementDto, OuvrirPorteMonnaieBody,
     PorteMonnaieDto, RechargeBody, TarifBody,
 };
-use ent_web_api::ApiError;
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Niveau,
     Selection, Squelette, Variante,
@@ -22,6 +21,8 @@ use leptos_meta::Title;
 use uuid::Uuid;
 
 use crate::modules::finances::modele::{centimes_depuis_saisie, euros, MOYENS};
+use crate::modules::finances_comptes::{ComptesPayeurs, FoyersPayeurs};
+use crate::noyau::cle_envoi::CleEnvoi;
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -55,34 +56,19 @@ pub fn PagePorteMonnaie() -> impl IntoView {
 #[component]
 fn Contenu() -> impl IntoView {
     let version = RwSignal::new(0u32);
-    let foyer = RwSignal::new(String::new());
-    let comptes = LocalResource::new(|| async { session::client().finances_comptes().await });
-    view! {
-        <Tarifs/>
-        {move || match comptes.get() {
-            None => view! { <Squelette lignes=3 libelle="Chargement des comptes…"/> }.into_any(),
-            Some(Err(ApiError::Interdit(_))) => view! { <AccesRefuse message="Les comptes payeurs sont réservés à la comptabilité."/> }.into_any(),
-            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| comptes.refetch())/> }.into_any(),
-            Some(Ok(l)) => {
-                let mut foyers: Vec<(Uuid, String)> = Vec::new();
-                for c in l {
-                    if !foyers.iter().any(|f| f.0 == c.foyer_id) {
-                        foyers.push((c.foyer_id, c.libelle_facturation));
-                    }
-                }
-                foyers.sort_by_key(|f| f.1.to_lowercase());
-                let options: Vec<(String, String)> = std::iter::once((String::new(), "Choisir le foyer…".to_string()))
-                    .chain(foyers.iter().map(|f| (f.0.to_string(), f.1.clone())))
-                    .collect();
-                view! {
-                    <section class="pile carte">
-                        <Selection id="pm-foyer" libelle="Foyer payeur" valeur=foyer options=options/>
-                    </section>
-                    {move || Uuid::parse_str(&foyer.get()).ok().map(|f| view! { <Foyer foyer=f version=version/> })}
-                }.into_any()
-            }
-        }}
-    }
+    let rendu = Callback::new(move |c: FoyersPayeurs| {
+        let foyer = RwSignal::new(c.initial());
+        view! {
+            // Le prix du repas se lit et se fixe à la comptabilité.
+            {(!c.guichet).then(|| view! { <Tarifs/> })}
+            <section class="pile carte">
+                <Selection id="pm-foyer" libelle="Foyer payeur" valeur=foyer options=c.options()/>
+            </section>
+            {move || Uuid::parse_str(&foyer.get()).ok().map(|f| view! { <Foyer foyer=f version=version/> })}
+        }
+        .into_any()
+    });
+    view! { <ComptesPayeurs rendu=rendu/> }
 }
 
 #[component]
@@ -190,9 +176,9 @@ fn FormRecharge(id: Uuid, version: RwSignal<u32>, ouvert: RwSignal<bool>) -> imp
     let moyen = RwSignal::new("cheque".to_string());
     let montant = RwSignal::new(String::new());
     let reference = RwSignal::new(String::new());
-    let nonce = RwSignal::new(0u32);
+    let cle = CleEnvoi::nouvelle();
     let ecriture = Ecriture::nouveau(Callback::new(move |_| {
-        nonce.update(|n| *n += 1);
+        cle.renouveler();
         ouvert.set(false);
         version.update(|v| *v += 1);
     }));
@@ -207,7 +193,7 @@ fn FormRecharge(id: Uuid, version: RwSignal<u32>, ouvert: RwSignal<bool>) -> imp
             moyen: moyen.get_untracked(),
             reference: (!r.trim().is_empty()).then_some(r),
             jour: None,
-            cle_idempotence: Some(format!("{id}-{}", nonce.get_untracked())),
+            cle_idempotence: cle.courante().map(|c| format!("{id}-{c}")),
         };
         ecriture.lancer(async move {
             let m = session::client().porte_monnaie_recharger(id, &b).await?;

@@ -8,13 +8,15 @@ mod modele;
 use ent_types::paiements_virements::{IbanSaisiDto, LotRemboursementDto};
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    AccesRefuse, Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Squelette,
-    Variante,
+    AccesRefuse, Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
+    Squelette, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use crate::modules::comptabilite_factures::modele::nom_fichier_virement;
+use crate::modules::finances::modele::lien_telechargement;
 use crate::modules::recouvrement::euros;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -96,7 +98,16 @@ pub fn PageMesIbans() -> impl IntoView {
         <section class="pile carte" aria-labelledby="iban-nouveau">
             <h2 id="iban-nouveau" class="vs-section-titre">"Nouveau compte"</h2>
             <p>"Votre IBAN est chiffré et ne s'affiche plus jamais en entier. Il doit être celui de votre foyer ; la signature se fait avec votre passkey."</p>
-            <ChampTexte id="iban-foyer".to_string() libelle="Identifiant du foyer".to_string() valeur=foyer requis=true/>
+            {move || {
+                let mut options = vec![(String::new(), "— Choisir le foyer —".to_string())];
+                for c in credits.get().and_then(|r| r.ok()).unwrap_or_default() {
+                    let v = c.foyer_id.to_string();
+                    if !options.iter().any(|(o, _)| *o == v) {
+                        options.push((v, c.foyer));
+                    }
+                }
+                view! { <Selection id="iban-foyer".to_string() libelle="Foyer".to_string() valeur=foyer options=options requis=true/> }
+            }}
             <ChampTexte id="iban-iban".to_string() libelle="IBAN".to_string() valeur=iban requis=true/>
             <ChampTexte id="iban-titulaire".to_string() libelle="Titulaire du compte".to_string() valeur=titulaire requis=true/>
             {move || invalide.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
@@ -113,14 +124,26 @@ fn CarteIban(
     ecriture: Ecriture,
 ) -> impl IntoView {
     let id = iban.id;
+    // Deux gestes : lire l'autorisation exacte (texte et intention), puis signer ce texte avec la passkey.
+    let defi = RwSignal::new(None::<ent_types::paiements_virements::DefiSignatureDto>);
+    let lire = move || {
+        ecriture.lancer(async move {
+            let d = session::client().iban_defi(id).await?;
+            defi.set(Some(d));
+            Ok("Lisez l'autorisation ci-dessous, puis signez-la.".to_string())
+        });
+    };
     let signer = move || {
+        let Some(d) = defi.get_untracked() else {
+            return;
+        };
         ecriture.lancer(async move {
             let client = session::client();
-            let defi = client.iban_defi(id).await?;
-            let assertion = webauthn::signer_defi(&defi.options)
+            let assertion = webauthn::signer_defi(&d.options)
                 .await
                 .map_err(echec_navigateur)?;
-            client.iban_signer(id, defi.defi_id, assertion).await?;
+            client.iban_signer(id, d.defi_id, assertion).await?;
+            defi.set(None);
             Ok("Compte signé.".to_string())
         });
     };
@@ -138,8 +161,20 @@ fn CarteIban(
             <p>{iban.titulaire.clone()}" — "<Badge libelle=if iban.signe { "Signé" } else { "À signer" }.to_string()
                 ton=if iban.signe { ent_web_ui::TonEtat::Ok } else { ent_web_ui::TonEtat::Avertissement }/></p>
             {(!iban.signe).then(|| view! {
-                <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get())
-                    on_click=Callback::new(move |_| signer())>"Lire et signer (passkey)"</Bouton>
+                {move || match defi.get() {
+                    None => view! {
+                        <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get())
+                            on_click=Callback::new(move |_| lire())>"Lire l'autorisation à signer"</Bouton>
+                    }.into_any(),
+                    Some(d) => view! {
+                        <blockquote class="pile">
+                            <p>{d.texte.clone()}</p>
+                            <p><strong>{d.intention.clone()}</strong></p>
+                        </blockquote>
+                        <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get())
+                            on_click=Callback::new(move |_| signer())>"Signer avec ma passkey"</Bouton>
+                    }.into_any(),
+                }}
             })}
             {iban.signe.then(|| credits.into_iter().map(|(c, libelle)| view! {
                 <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get())
@@ -265,11 +300,11 @@ fn CarteLot(lot: LotRemboursementDto, ecriture: Ecriture) -> impl IntoView {
         let m = motif.get_untracked();
         let nd = non_depose.get_untracked();
         ecriture.lancer(async move {
-            let m = if m.trim().is_empty() {
-                "Annulé par la comptabilité".to_string()
-            } else {
-                m
-            };
+            if m.trim().is_empty() {
+                return Err(ApiError::Invalide(
+                    "Indiquez le motif de l'annulation.".to_string(),
+                ));
+            }
             session::client()
                 .lot_remboursement_annuler(id, &m, nd)
                 .await?;
@@ -283,9 +318,12 @@ fn CarteLot(lot: LotRemboursementDto, ecriture: Ecriture) -> impl IntoView {
             Ok("Validation enregistrée.".to_string())
         });
     };
+    let lien_fichier = RwSignal::new(None::<(String, String)>);
     let fichier = move || {
         ecriture.lancer(async move {
             let f = session::client().lot_remboursement_fichier(id).await?;
+            let lien = lien_telechargement(&f.contenu, "application/xml");
+            lien_fichier.set(Some((lien, nom_fichier_virement(&f))));
             Ok(format!(
                 "Fichier {} généré (empreinte {}…).",
                 f.nom,
@@ -319,8 +357,13 @@ fn CarteLot(lot: LotRemboursementDto, ecriture: Ecriture) -> impl IntoView {
                         on_click=Callback::new(move |_| annuler())>"Annuler le lot"</Bouton>
                 })}
             </div>
-            {etat_genere.then(|| view! {
+            {(etat != "remis" && etat != "annule").then(|| view! {
                 <ChampTexte id=format!("lot-motif-{id}") libelle="Motif de l'annulation (obligatoire)".to_string() valeur=motif requis=true/>
+            })}
+            {move || lien_fichier.get().map(|(lien, nom)| view! {
+                <p><a href=lien download=nom>"Enregistrer le fichier de virement (à déposer à la banque)"</a></p>
+            })}
+            {etat_genere.then(|| view! {
                 <Case id=format!("lot-nondepose-{id}") libelle="Je confirme que le fichier n'a jamais été déposé à la banque (sinon, marquer le lot comme remis)" coche=non_depose/>
             })}
             {(etat == "a_valider").then(|| view! {

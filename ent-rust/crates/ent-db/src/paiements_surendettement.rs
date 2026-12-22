@@ -20,9 +20,8 @@ use ent_types::paiements_surendettement::*;
 use uuid::Uuid;
 
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
-use crate::finances::{aujourd_hui, conflit, db, introuvable, invalide, prochain_numero, verrou_foyer, FactureRow, SELECT_FACTURE};
+use crate::finances::{aujourd_hui, conflit, db, echeances_couvertes, introuvable, invalide, prochain_numero, verrou_foyer, FactureRow, SELECT_FACTURE};
 use crate::paiements_creancier::{evt, motif_valide, nom_foyer};
-use crate::paiements_pilotage::{restes_par_echeance, EcheanceLigne};
 use crate::service::{EntDbError, PgEnt};
 
 pub const EVT_SURENDETTEMENT: &str = "paiements.surendettement";
@@ -100,15 +99,7 @@ async fn etat_de_creance(
     .map_err(db)?;
     let (mut total, mut pieces) = (0i64, 0i32);
     for f in factures.iter().filter(|f| f.reste() > 0) {
-        let es: Vec<EcheanceLigne> = sqlx::query_as(
-            "SELECT facture_id, montant_centimes, date_echeance FROM ent_fac_echeance
-              WHERE etablissement_id = $1 AND facture_id = $2 ORDER BY rang",
-        )
-        .bind(etab)
-        .bind(f.id)
-        .fetch_all(&mut *conn)
-        .await
-        .map_err(db)?;
+        let es = echeances_couvertes(&mut *conn, etab, f).await?;
         let du: i64 = if es.is_empty() {
             // Sans échéancier : exigible à l'émission.
             match f.emise_at {
@@ -116,7 +107,7 @@ async fn etat_de_creance(
                 _ => 0,
             }
         } else {
-            restes_par_echeance(f.regle(), &es).into_iter().filter(|(d, r)| *d <= recevabilite && *r > 0).map(|(_, r)| r).sum()
+            es.iter().filter(|(e, _)| e.date_echeance <= recevabilite).map(|(e, couvert)| e.montant_centimes - couvert).sum()
         };
         if du > 0 {
             total += du;
@@ -124,6 +115,48 @@ async fn etat_de_creance(
         }
     }
     Ok((total, pieces))
+}
+
+/// Ce qui reste dû sur des échéances **gelées** (antérieures ou égales à la dernière recevabilité, procédure close ou non) : ni plan
+/// amiable, ni mise en demeure, ni injonction ne porte dessus.
+pub(crate) async fn du_gele(conn: &mut sqlx::PgConnection, etab: Uuid, foyer: Uuid) -> Result<i64, EntDbError> {
+    let (recevabilite,): (Option<NaiveDate>,) =
+        sqlx::query_as("SELECT max(date_recevabilite) FROM ent_pay_surendettement WHERE etablissement_id = $1 AND foyer_id = $2")
+            .bind(etab)
+            .bind(foyer)
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(db)?;
+    match recevabilite {
+        Some(d) => Ok(etat_de_creance(conn, etab, foyer, d).await?.0),
+        None => Ok(0),
+    }
+}
+
+/// Refuse tout recouvrement amiable ou forcé pendant une procédure (R-P25) ; `depuis` : ni sur un acte préparé avant sa déclaration.
+pub(crate) async fn refuser_si_surendettement(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    foyer: Uuid,
+    depuis: Option<DateTime<Utc>>,
+) -> Result<(), EntDbError> {
+    let (en_cours, posterieure): (bool, bool) = sqlx::query_as(
+        "SELECT coalesce(bool_or(statut IN ('ouvert', 'plan', 'mesures')), false), coalesce(bool_or(ouvert_le > $3), false)
+           FROM ent_pay_surendettement WHERE etablissement_id = $1 AND foyer_id = $2",
+    )
+    .bind(etab)
+    .bind(foyer)
+    .bind(depuis)
+    .fetch_one(conn)
+    .await
+    .map_err(db)?;
+    if en_cours {
+        return Err(conflit("ce foyer est en procédure de surendettement : relances, plans et poursuites sont gelés"));
+    }
+    if posterieure {
+        return Err(conflit("une procédure de surendettement a été déclarée depuis : la dette a changé, clore cet acte et le refaire"));
+    }
+    Ok(())
 }
 
 impl PgEnt {

@@ -138,6 +138,18 @@ pub struct RemettreLotBody {
     pub mode: Option<String>,
     #[serde(default)]
     pub reference: Option<String>,
+    /// Dépôt **déjà fait** à cette date, constaté après coup : le lot n'est plus revérifié (la banque a le fichier).
+    #[serde(default)]
+    pub depose_le: Option<NaiveDate>,
+}
+
+/// `POST /paiements/lots/{id}/annulation`.
+#[derive(Clone, Debug, Deserialize)]
+pub struct AnnulerLotPrelevementBody {
+    pub motif: String,
+    /// Obligatoire quand le fichier a été produit : la personne atteste qu'il n'a **pas** été déposé à la banque.
+    #[serde(default)]
+    pub non_depose: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

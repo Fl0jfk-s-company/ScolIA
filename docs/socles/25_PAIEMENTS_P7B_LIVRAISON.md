@@ -31,3 +31,14 @@
 
 ## Tests
 `tests_paiements_p7b` (2 tests sur base) : IBAN déclaré par le payeur seul, scellé, jamais celui d'un autre foyer, signature et rejeu, preuve en ajout seul, virement refusé tant que non signé, validation N3 ; lot : droits, lot vide, doublon, remboursement non validé, garde de la base. Tests unitaires : texte signé sans IBAN complet, haché dépendant de l'empreinte. Web : `modules::virements::modele`. **Non couvert par un test sur base** : le parcours complet du lot en double validation (préparation, deux valideurs, fichier, remise), qui exige le jeu de rôles du socle 48 ; sa règle est la `controle_validateur` partagée et déjà testée par CG7a.
+
+## Reprises de contre-revue (2026-12-22)
+
+Faits, vérifiés en SQL sur PG16 (les tests labo d'`ent-db` ne se compilent toujours pas dans l'environnement de travail, faute de mémoire) :
+
+- **Double versement (PA-07)** : un lot dont le fichier est produit ne s'annule que sur motif et déclaration explicite « fichier non déposé » (`annule_fichier_non_depose`, `annule_par_user_id`, contrainte `ent_pay_lot_remboursement_annul_chk`, exemption de la neutralisation à la restauration), et seulement par qui détient `PaiementsFournisseursValider` dès l'état `valide`.
+- **Remboursement annulé au lot (chèque impayé)** : `exiger_hors_lot` est dans `annuler_remboursement_tx` (donc aussi pour `reprendre_credits_tx` de la PR 643 : le constat d'impayé demande d'abord de traiter le lot) ; le déclencheur de `ent_pay_remboursement` refuse le passage à `annule` tant que `lot_id` est posé ; le fichier est refusé si une ligne n'est plus `valide` ou si le nombre diffère de `nb_paiements`, ou si la date d'exécution est passée.
+- **Compte figé** : `iban_fige_empreinte` est posée à la préparation du lot, recomparée à la validation et à la production du fichier ; un avenant au mandat entre-temps oblige à refaire le lot.
+- **Web** : motif obligatoire, lien d'enregistrement du fichier pain.001, texte et intention affichés avant la signature par passkey, foyer choisi dans une liste.
+
+Reste ouvert (mineur M2) : à la restauration, la table de lots reste en `Verification` (pas d'annulation d'office, car les remboursements resteraient rattachés à un lot annulé).

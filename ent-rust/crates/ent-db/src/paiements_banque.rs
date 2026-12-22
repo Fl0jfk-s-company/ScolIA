@@ -338,6 +338,7 @@ async fn reglements_candidats(conn: &mut PgConnection, etab: Uuid, l: &LigneRow)
           WHERE r.etablissement_id = $1 AND r.montant_centimes = $2 AND r.recu_le BETWEEN $3 AND $4
             AND NOT EXISTS (SELECT 1 FROM ent_fin_rapprochement x WHERE x.etablissement_id = r.etablissement_id
                              AND x.objet_type = 'reglement' AND x.objet_id = r.id AND x.annule_le IS NULL)
+            AND NOT EXISTS (SELECT 1 FROM ent_fin_reglement_annulation a WHERE a.etablissement_id = r.etablissement_id AND a.reglement_id = r.id)
           ORDER BY r.recu_le, r.id",
     )
     .bind(etab)
@@ -415,6 +416,7 @@ fn suggestions_reglements(cands: &[ReglementCandidat]) -> Vec<SuggestionDto> {
 #[derive(sqlx::FromRow)]
 struct PrelevementLu {
     id: Uuid,
+    facture_id: Uuid,
     foyer_id: Uuid,
     montant_centimes: i64,
     statut: String,
@@ -424,7 +426,7 @@ async fn analyser(conn: &mut PgConnection, etab: Uuid, l: &LigneRow, ouvertes: &
     // 1. Prélèvement émis par l'établissement : l'identifiant de bout en bout est une certitude.
     if let Some(e2e) = &l.end_to_end_id {
         let p: Option<PrelevementLu> = sqlx::query_as(
-            "SELECT id, foyer_id, montant_centimes, statut FROM ent_fac_sepa_prelevement WHERE etablissement_id = $1 AND end_to_end_id = $2",
+            "SELECT id, facture_id, foyer_id, montant_centimes, statut FROM ent_fac_sepa_prelevement WHERE etablissement_id = $1 AND end_to_end_id = $2",
         )
         .bind(etab)
         .bind(e2e)
@@ -441,6 +443,21 @@ async fn analyser(conn: &mut PgConnection, etab: Uuid, l: &LigneRow, ouvertes: &
             }
             let (id, foyer_id) = (p.id, p.foyer_id);
             let encaissement = l.montant_centimes > 0 && !l.retour;
+            // La famille a payé entre-temps : la pièce n'accepte plus tout le prélèvement.
+            if encaissement && p.statut == "exporte" {
+                let reste = crate::finances::facture_row(conn, etab, p.facture_id).await?.reste();
+                if reste < p.montant_centimes {
+                    return Ok(exception(
+                        "trop_percu",
+                        format!(
+                            "prélèvement de {} passé alors que la pièce ne doit plus que {} : constater le lot, l'excédent devient un crédit du foyer",
+                            euros(p.montant_centimes),
+                            euros(reste)
+                        ),
+                        vec![],
+                    ));
+                }
+            }
             return Ok(match (encaissement, p.statut.as_str()) {
                 (true, "exporte") => Decision::Prelevement { id, foyer_id, action: ActionPrelevement::Executer },
                 (true, "execute") => Decision::Prelevement { id, foyer_id, action: ActionPrelevement::DejaExecute },
@@ -922,34 +939,13 @@ impl PgEnt {
                 let mut tx = self.fin_tx(etab).await?;
                 analyser(&mut tx, etab, &l, &ouvertes).await?
             };
-            match decision {
-                Decision::Exception { .. } => res.exceptions += 1,
-                Decision::Prelevement { id, foyer_id, action } => {
-                    match &action {
-                        ActionPrelevement::Executer => {
-                            self.executer_prelevement_for_actor(etab, id, role, actor).await?;
-                            res.prelevements_executes += 1;
-                        }
-                        ActionPrelevement::Rejeter(motif) => {
-                            self.rejeter_prelevement_for_actor(etab, id, role, motif, actor).await?;
-                            res.prelevements_rejetes += 1;
-                        }
-                        ActionPrelevement::DejaExecute | ActionPrelevement::DejaRejete => res.prelevements_executes += 0,
-                    }
-                    self.poser_rapprochement(etab, actor, role, &l, "prelevement", Some(id), Some(foyer_id), "auto", "e2e", None, None).await?;
+            match self.appliquer_decision(etab, actor, role, &l, decision, &mut res).await {
+                Ok(()) => {}
+                // Refus métier d'une ligne (pièce soldée entre-temps, état changé) : elle va à la file, les suivantes continuent.
+                Err(EntDbError::SaisieInvalide(_) | EntDbError::ConflitDossier(_) | EntDbError::ConflitDossierDetail(_) | EntDbError::Domain(_)) => {
+                    res.exceptions += 1
                 }
-                Decision::Reglement { id, foyer_id, regle } => {
-                    self.poser_rapprochement(etab, actor, role, &l, "reglement", Some(id), Some(foyer_id), "auto", regle, None, None).await?;
-                    res.reglements_lies += 1;
-                }
-                Decision::Virement { facture_id, foyer_id } => {
-                    self.virement_vers_facture(etab, actor, role, &l, facture_id, foyer_id, "auto", "reference_facture").await?;
-                    res.virements_imputes += 1;
-                }
-                Decision::Frais => {
-                    self.rapprocher_frais(etab, actor, role, &l, "auto").await?;
-                    res.frais_bancaires += 1;
-                }
+                Err(e) => return Err(e),
             }
         }
         garde.commit().await.map_err(db)?;
@@ -958,6 +954,51 @@ impl PgEnt {
         res.taux_auto_pct = if res.examinees == 0 { 0 } else { liees * 100 / res.examinees };
         let _ = auto;
         Ok(res)
+    }
+
+    /// Applique la décision prise pour une ligne ; chaque branche a sa propre transaction.
+    async fn appliquer_decision(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        l: &LigneRow,
+        decision: Decision,
+        res: &mut RapprochementResultatDto,
+    ) -> Result<(), EntDbError> {
+        match decision {
+            Decision::Exception { .. } => res.exceptions += 1,
+            Decision::Prelevement { id, foyer_id, action } => {
+                match &action {
+                    ActionPrelevement::Executer => {
+                        self.executer_prelevement_for_actor(etab, id, role, actor).await?;
+                    }
+                    ActionPrelevement::Rejeter(motif) => {
+                        self.rejeter_prelevement_for_actor(etab, id, role, motif, actor).await?;
+                    }
+                    ActionPrelevement::DejaExecute | ActionPrelevement::DejaRejete => {}
+                }
+                self.poser_rapprochement(etab, actor, role, l, "prelevement", Some(id), Some(foyer_id), "auto", "e2e", None, None).await?;
+                match action {
+                    ActionPrelevement::Executer => res.prelevements_executes += 1,
+                    ActionPrelevement::Rejeter(_) => res.prelevements_rejetes += 1,
+                    ActionPrelevement::DejaExecute | ActionPrelevement::DejaRejete => {}
+                }
+            }
+            Decision::Reglement { id, foyer_id, regle } => {
+                self.poser_rapprochement(etab, actor, role, l, "reglement", Some(id), Some(foyer_id), "auto", regle, None, None).await?;
+                res.reglements_lies += 1;
+            }
+            Decision::Virement { facture_id, foyer_id } => {
+                self.virement_vers_facture(etab, actor, role, l, facture_id, foyer_id, "auto", "reference_facture").await?;
+                res.virements_imputes += 1;
+            }
+            Decision::Frais => {
+                self.rapprocher_frais(etab, actor, role, l, "auto").await?;
+                res.frais_bancaires += 1;
+            }
+        }
+        Ok(())
     }
 
     /// Pose le lien (ligne ↔ objet) avec son journal et son événement, dans une transaction.
@@ -1229,6 +1270,23 @@ impl PgEnt {
                 .map_err(db)?
                 .ok_or_else(introuvable)?
         };
+        if let (true, Some(e2e)) = (matches!(b.cible.as_str(), "reglement" | "facture"), &l.end_to_end_id) {
+            // Cet argent entre (ou est entré) par le constat du lot : un règlement de plus le compterait deux fois. Seul un prélèvement
+            // d'un lot annulé, que la banque aurait présenté quand même, s'affecte à la main.
+            let mut tx = self.fin_tx(etab).await?;
+            let (preleve,): (bool,) = sqlx::query_as(
+                "SELECT EXISTS (SELECT 1 FROM ent_fac_sepa_prelevement p LEFT JOIN ent_pay_lot t ON t.etablissement_id = p.etablissement_id AND t.id = p.lot_id
+                                 WHERE p.etablissement_id = $1 AND p.end_to_end_id = $2 AND (p.statut <> 'annule' OR coalesce(t.statut <> 'annule', false)))",
+            )
+            .bind(etab)
+            .bind(e2e)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if preleve {
+                return Err(conflit("cette ligne est un prélèvement de l'établissement : constater le lot (ou la R-transaction), jamais un nouveau règlement"));
+            }
+        }
         match b.cible.as_str() {
             "reglement" => {
                 let rid = b.objet_id.ok_or(invalide("règlement à choisir"))?;
@@ -1240,6 +1298,17 @@ impl PgEnt {
                     .await
                     .map_err(db)?;
                 let (foyer, montant) = r.ok_or_else(introuvable)?;
+                verrou_foyer(&mut tx, etab, foyer).await?;
+                let (annule,): (bool,) =
+                    sqlx::query_as("SELECT EXISTS (SELECT 1 FROM ent_fin_reglement_annulation WHERE etablissement_id = $1 AND reglement_id = $2)")
+                        .bind(etab)
+                        .bind(rid)
+                        .fetch_one(&mut *tx)
+                        .await
+                        .map_err(db)?;
+                if annule {
+                    return Err(conflit("ce règlement est annulé : imputer la ligne sur la pièce"));
+                }
                 if l.montant_centimes <= 0 || montant != l.montant_centimes {
                     return Err(conflit("le montant du règlement diffère de celui de la ligne de relevé"));
                 }

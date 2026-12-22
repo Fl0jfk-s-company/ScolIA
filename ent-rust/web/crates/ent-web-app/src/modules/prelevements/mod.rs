@@ -11,13 +11,14 @@ use ent_types::paiements_prelevements::{
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Squelette,
-    Variante,
+    AccesRefuse, Alerte, Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Niveau,
+    Squelette, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use crate::modules::attestations::modele::analyser_date;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -332,10 +333,17 @@ fn CarteLot(lot: LotDto, ecriture: Ecriture, ouvert: RwSignal<Option<Uuid>>) -> 
     let numero = lot.numero;
     let motif = RwSignal::new(String::new());
     let reference = RwSignal::new(String::new());
+    let depot = RwSignal::new(String::new());
+    let attester = RwSignal::new(false);
     let fichier = RwSignal::new(None::<String>);
-    let actions = actions_lot(&lot.statut);
+    let actions = actions_lot(&lot.statut, lot.fichier.is_some());
     let geste = move |message: &'static str, quel: u8| {
         let (m, r) = (motif.get_untracked(), reference.get_untracked());
+        let depose_le = match analyser_date(&depot.get_untracked()) {
+            Ok(d) => d,
+            Err(e) if quel == 1 => return ecriture.erreur.set(Some(e)),
+            Err(_) => None,
+        };
         ecriture.lancer(async move {
             let c = session::client();
             match quel {
@@ -344,7 +352,7 @@ fn CarteLot(lot: LotDto, ecriture: Ecriture, ouvert: RwSignal<Option<Uuid>>) -> 
                 }
                 1 => {
                     let r = r.trim().to_string();
-                    c.lot_remettre(id, (!r.is_empty()).then_some(r.as_str()))
+                    c.lot_remettre(id, (!r.is_empty()).then_some(r.as_str()), depose_le)
                         .await?;
                 }
                 2 => {
@@ -361,7 +369,8 @@ fn CarteLot(lot: LotDto, ecriture: Ecriture, ouvert: RwSignal<Option<Uuid>>) -> 
                     ));
                 }
                 _ => {
-                    c.lot_annuler(id, m.trim()).await?;
+                    c.lot_annuler(id, m.trim(), actions.attester_non_depot)
+                        .await?;
                 }
             }
             Ok(message.to_string())
@@ -423,11 +432,18 @@ fn CarteLot(lot: LotDto, ecriture: Ecriture, ouvert: RwSignal<Option<Uuid>>) -> 
                 })}
                 {actions.annuler.then(|| view! {
                     <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get())
-                        on_click=Callback::new(move |_| geste("Lot annulé.", 3))>"Annuler le lot"</Bouton>
+                        on_click=Callback::new(move |_| if actions.attester_non_depot { attester.set(true) } else { geste("Lot annulé.", 3) })>"Annuler le lot"</Bouton>
                 })}
             </div>
+            {actions.attester_non_depot.then(|| view! {
+                <Confirmation ouvert=attester id=format!("prel-lot-attester-{id}") titre="Ce fichier n'a pas été déposé à la banque ?"
+                    message="Le fichier de ce lot a été produit. En annulant, vous attestez qu'il n'a pas été déposé et qu'il ne le sera pas : sinon les familles seraient prélevées deux fois. L'attestation est inscrite au journal. S'il a déjà été déposé, renoncez et indiquez la date du dépôt."
+                    libelle_confirmer="J'atteste, annuler le lot" libelle_annuler="Renoncer" danger=true
+                    on_confirmer=Callback::new(move |_| geste("Lot annulé.", 3))/>
+            })}
             {actions.remettre.then(|| view! {
                 <ChampTexte id=format!("prel-lot-ref-{id}") libelle="Référence du dépôt (facultatif)".to_string() valeur=reference requis=false/>
+                <ChampTexte id=format!("prel-lot-depot-{id}") libelle="Dépôt déjà fait le (JJ/MM/AAAA ; vide : aujourd'hui)".to_string() valeur=depot requis=false/>
             })}
             {actions.annuler.then(|| view! {
                 <ChampTexte id=format!("prel-lot-motif-{id}") libelle="Motif d'annulation".to_string() valeur=motif requis=false/>

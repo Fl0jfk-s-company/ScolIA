@@ -82,4 +82,29 @@ AS $$
                       AND u.date_recevabilite <= p_jour);
 $$;
 
+-- ── Échéance gelée (R-P25) : règle **unique**, appelée par les relances, les lots, l'ancienne préparation, les plans et les dossiers ──
+-- Une échéance antérieure ou égale à la recevabilité ne se réclame plus : ni pendant la procédure, ni après un effacement ou un
+-- rétablissement personnel, qui éteignent la dette (la pièce reste `emise` : la perte se passe au socle 48).
+CREATE OR REPLACE FUNCTION public.ent_pay_echeance_gelee(p_etab UUID, p_foyer UUID, p_echeance DATE) RETURNS boolean
+LANGUAGE sql STABLE
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+    SELECT EXISTS (SELECT 1 FROM public.ent_pay_surendettement u
+                    WHERE u.etablissement_id = p_etab AND u.foyer_id = p_foyer AND u.date_recevabilite >= p_echeance);
+$$;
+
+-- Un foyer n'est pas prélevé tant qu'une situation ouverte suspend (deuil, contestation…) ou qu'un plan d'apurement vit : code de
+-- l'écart, NULL si rien ne s'y oppose.
+CREATE OR REPLACE FUNCTION public.ent_pay_prelevement_suspendu(p_etab UUID, p_foyer UUID) RETURNS TEXT
+LANGUAGE sql STABLE
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+    SELECT CASE
+        WHEN EXISTS (SELECT 1 FROM public.ent_pay_situation s
+                      WHERE s.etablissement_id = p_etab AND s.foyer_id = p_foyer AND s.suspend_relances AND s.fin IS NULL) THEN 'dossier_suspendu'
+        WHEN EXISTS (SELECT 1 FROM public.ent_pay_plan p
+                      WHERE p.etablissement_id = p_etab AND p.foyer_id = p_foyer AND p.statut IN ('actif', 'revocation_proposee')) THEN 'plan_apurement'
+        END;
+$$;
+
 SELECT public.ent_rls_poser(ARRAY['ent_pay_surendettement']);

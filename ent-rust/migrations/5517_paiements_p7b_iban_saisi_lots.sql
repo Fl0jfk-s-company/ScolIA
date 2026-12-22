@@ -129,6 +129,7 @@ CREATE TABLE IF NOT EXISTS public.ent_pay_lot_remboursement (
     reference_remise TEXT CHECK (reference_remise IS NULL OR length(reference_remise) <= 80),
     annule_motif TEXT CHECK (annule_motif IS NULL OR length(annule_motif) <= 300),
     annule_le TIMESTAMPTZ,
+    annule_par_user_id UUID,
     -- Déclaration explicite faite à l'annulation d'un lot dont le fichier avait été produit (PA-07).
     annule_fichier_non_depose BOOLEAN NOT NULL DEFAULT false,
     neutralise BOOLEAN NOT NULL DEFAULT false,
@@ -146,6 +147,8 @@ CREATE TABLE IF NOT EXISTS public.ent_pay_lot_remboursement (
 
 ALTER TABLE public.ent_pay_remboursement ADD COLUMN IF NOT EXISTS iban_saisi_id UUID REFERENCES public.ent_pay_iban_saisi (id);
 ALTER TABLE public.ent_pay_remboursement ADD COLUMN IF NOT EXISTS lot_id UUID REFERENCES public.ent_pay_lot_remboursement (id);
+-- Empreinte HMAC du compte de destination, figée à la préparation du lot : un avenant au mandat ne change pas le compte payé.
+ALTER TABLE public.ent_pay_remboursement ADD COLUMN IF NOT EXISTS iban_fige_empreinte TEXT CHECK (iban_fige_empreinte IS NULL OR length(iban_fige_empreinte) BETWEEN 16 AND 128);
 ALTER TABLE public.ent_pay_remboursement ADD COLUMN IF NOT EXISTS end_to_end_id TEXT CHECK (end_to_end_id IS NULL OR length(end_to_end_id) <= 35);
 CREATE INDEX IF NOT EXISTS ent_pay_remboursement_lot_idx ON public.ent_pay_remboursement (etablissement_id, lot_id) WHERE lot_id IS NOT NULL;
 
@@ -192,6 +195,15 @@ BEGIN
        OR NEW.demande_par <> OLD.demande_par
        OR NEW.seuil_seconde_validation_centimes <> OLD.seuil_seconde_validation_centimes THEN
         RAISE EXCEPTION 'ent_pay_remboursement : seules les validations, le lot, la remise et l''exécution évoluent' USING ERRCODE = '23514';
+    END IF;
+    -- Un remboursement au lot ne s'annule pas (virement sans crédit) : traiter le lot d'abord.
+    IF NEW.statut = 'annule' AND NEW.lot_id IS NOT NULL THEN
+        RAISE EXCEPTION 'ent_pay_remboursement : un remboursement au lot ne s''annule pas, traiter le lot' USING ERRCODE = '23514';
+    END IF;
+    -- Le compte de destination se fige une fois au lot et ne se libère qu'avec le lot.
+    IF NEW.iban_fige_empreinte IS DISTINCT FROM OLD.iban_fige_empreinte
+       AND OLD.iban_fige_empreinte IS NOT NULL AND NEW.iban_fige_empreinte IS NOT NULL THEN
+        RAISE EXCEPTION 'ent_pay_remboursement : le compte figé ne change pas' USING ERRCODE = '23514';
     END IF;
     -- Le lot ne se pose qu'une fois, sur un remboursement validé par virement, et ne se retire qu'avec l'annulation du lot.
     IF NEW.lot_id IS DISTINCT FROM OLD.lot_id THEN

@@ -11,6 +11,8 @@
 //!
 //! Aucun IBAN n'est lu en clair en dehors du masquage. Les événements `paiements.*` ne portent que des identifiants.
 
+use std::collections::BTreeSet;
+
 use chrono::{DateTime, Datelike, NaiveDate, Utc, Weekday};
 use ent_auth::Action;
 use ent_types::paiements_recouvrement::*;
@@ -55,6 +57,7 @@ pub const ORIGINES_MANUELLES: [&str; 4] =
 pub fn libelle_origine(origine: &str) -> &'static str {
     match origine {
         "trop_percu" => "Trop-perçu",
+        "trop_percu_prelevement" => "Prélèvement en trop",
         "avoir" => "Avoir non imputé",
         "excedent_bourse" => "Excédent de bourse",
         "excedent_voyage" => "Excédent de voyage",
@@ -212,13 +215,19 @@ async fn iban_masque(
 
 /// Un remboursement vers l'IBAN d'un mandat ne se valide ni ne se remet si ce mandat n'est plus utilisable (révoqué,
 /// suspendu, caduc ou remplacé depuis la demande) : l'IBAN du valideur doit être celui qui a été vérifié.
-pub(crate) async fn exiger_mandat_utilisable(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<(), EntDbError> {
-    let r: Option<(Option<Uuid>,)> = sqlx::query_as("SELECT mandat_id FROM ent_pay_remboursement WHERE etablissement_id = $1 AND id = $2")
-        .bind(etab)
-        .bind(id)
-        .fetch_optional(&mut *conn)
-        .await
-        .map_err(db)?;
+pub(crate) async fn exiger_mandat_utilisable(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<(), EntDbError> {
+    let r: Option<(Option<Uuid>,)> = sqlx::query_as(
+        "SELECT mandat_id FROM ent_pay_remboursement WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
     if let Some((Some(mandat),)) = r {
         let (ok,): (bool,) = sqlx::query_as("SELECT ent_fin_mandat_utilisable($1, $2)")
             .bind(etab)
@@ -582,8 +591,7 @@ impl PgEnt {
             }
             let mut plus_ancienne: Option<NaiveDate> = None;
             for (e, couvert) in echeances_couvertes(&mut tx, etab, &f).await? {
-                if couvert < e.montant_centimes
-                    && plus_ancienne.is_none_or(|d| e.date_echeance < d)
+                if couvert < e.montant_centimes && plus_ancienne.is_none_or(|d| e.date_echeance < d)
                 {
                     plus_ancienne = Some(e.date_echeance);
                 }
@@ -622,7 +630,9 @@ impl PgEnt {
         let regs: Vec<(Uuid, Uuid, i64)> = sqlx::query_as(
             "SELECT r.id, r.foyer_id, r.non_impute_centimes FROM ent_fin_reglement r
               WHERE r.etablissement_id = $1 AND r.non_impute_centimes > 0
-                AND NOT EXISTS (SELECT 1 FROM ent_pay_credit c WHERE c.source_reglement_id = r.id) ORDER BY r.created_at",
+                AND NOT EXISTS (SELECT 1 FROM ent_pay_credit c WHERE c.source_reglement_id = r.id)
+                AND NOT EXISTS (SELECT 1 FROM ent_fin_reglement_annulation a WHERE a.etablissement_id = r.etablissement_id AND a.reglement_id = r.id)
+              ORDER BY r.created_at",
         )
         .bind(etab)
         .fetch_all(&mut *tx)
@@ -1326,33 +1336,49 @@ impl PgEnt {
             .await?;
         let motif = motif_valide(&b.motif)?;
         let mut tx = self.fin_tx(etab).await?;
-        let (statut, credit, montant, foyer): (String, Uuid, i64, Uuid) = sqlx::query_as(
+        annuler_remboursement_tx(&mut tx, etab, actor, role, id, &motif).await?;
+        let d = charger_remb(&mut tx, etab, id).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(d)
+    }
+}
+
+/// Annule un remboursement pas encore remis : le montant revient au crédit.
+async fn annuler_remboursement_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    actor: Uuid,
+    role: &str,
+    id: Uuid,
+    motif: &str,
+) -> Result<(), EntDbError> {
+    let (statut, credit, montant, foyer): (String, Uuid, i64, Uuid) = sqlx::query_as(
             "SELECT statut, credit_id, montant_centimes, foyer_id FROM ent_pay_remboursement WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
         )
         .bind(etab)
         .bind(id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut *conn)
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
-        if !matches!(
-            statut.as_str(),
-            "a_valider" | "attente_seconde_validation" | "valide"
-        ) {
-            return Err(conflit(
-                "un remboursement remis ou exécuté ne s'annule plus : c'est un retour bancaire",
-            ));
-        }
-        exiger_hors_lot(&mut tx, etab, id).await?;
-        sqlx::query("UPDATE ent_pay_remboursement SET statut = 'annule', annule_par = $3, annule_le = now(), motif_annulation = $4 WHERE etablissement_id = $1 AND id = $2")
+    if !matches!(
+        statut.as_str(),
+        "a_valider" | "attente_seconde_validation" | "valide"
+    ) {
+        return Err(conflit(
+            "un remboursement remis ou exécuté ne s'annule plus : c'est un retour bancaire",
+        ));
+    }
+    exiger_hors_lot(conn, etab, id).await?;
+    sqlx::query("UPDATE ent_pay_remboursement SET statut = 'annule', annule_par = $3, annule_le = now(), motif_annulation = $4 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(id)
             .bind(actor)
-            .bind(&motif)
-            .execute(&mut *tx)
+            .bind(motif)
+            .execute(&mut *conn)
             .await
             .map_err(db)?;
-        sqlx::query(
+    sqlx::query(
             "INSERT INTO ent_pay_credit_mouvement (id, etablissement_id, credit_id, type, montant_centimes, remboursement_id, cree_par)
              VALUES ($1, $2, $3, 'restitution', $4, $5, $6)",
         )
@@ -1362,36 +1388,226 @@ impl PgEnt {
         .bind(montant)
         .bind(id)
         .bind(actor)
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await
         .map_err(db)?;
-        evt(
-            &mut tx,
+    evt(
+        conn,
+        etab,
+        &format!("{EVT_REMBOURSEMENT}_annule"),
+        id,
+        Some(actor),
+        &[],
+    )
+    .await?;
+    journaliser_tx(
+        conn,
+        &Acte::new(
             etab,
-            &format!("{EVT_REMBOURSEMENT}_annule"),
-            id,
             Some(actor),
-            &[],
+            role,
+            Chemin::Finances,
+            "remboursement.annuler",
+            "remboursement",
         )
-        .await?;
-        journaliser_tx(
-            &mut tx,
-            &Acte::new(
+        .objet(id)
+        .foyer(foyer),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Annulation d'un règlement (après sa contre-passation) : que deviennent les crédits **déjà sortis** (imputés ou remboursés) dont
+/// l'argent n'est plus là ? Sont visés le trop-perçu du règlement et les crédits « prélèvement en trop » des pièces qu'il payait, quand
+/// leurs sorties dépassent ce qui reste encaissé en trop.
+///
+/// * **Erreur de saisie** : refus, il faut d'abord rendre le crédit.
+/// * **Chèque impayé** : la banque a tranché, rien ne bloque le constat. Les remboursements pas encore remis s'annulent ; ce qui est
+///   vraiment sorti redevient dû par le foyer : encaissement négatif sur la pièce
+///   que le crédit avait payée (à défaut, celle du chèque) et mouvement `reprise` du crédit (5510).
+///
+/// Rend le montant redevenu dû ; ajoute à `factures` les pièces qui le portent.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn reprendre_credits_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    actor: Uuid,
+    role: &str,
+    reglement: Uuid,
+    foyer: Uuid,
+    factures: &mut BTreeSet<Uuid>,
+    impaye: bool,
+) -> Result<i64, EntDbError> {
+    let mut total = 0_i64;
+    // D'abord le trop-perçu du règlement (`None`), puis chaque pièce qu'il payait.
+    let groupes: Vec<Option<Uuid>> = std::iter::once(None)
+        .chain(factures.iter().copied().map(Some))
+        .collect();
+    // Les pièces que payait le règlement, avant d'y ajouter celles que la reprise touche.
+    let origine = factures.clone();
+    for groupe in groupes {
+        let mut sorties = sorties_en_defaut(conn, etab, reglement, groupe).await?;
+        if sorties.is_empty() {
+            continue;
+        }
+        if !impaye {
+            return Err(conflit(
+                "un crédit né de ce règlement a déjà été imputé ou remboursé : annuler d'abord cette imputation ou ce remboursement",
+            ));
+        }
+        let credits: Vec<Uuid> = sorties.iter().map(|s| s.0).collect();
+        let en_attente: Vec<(Uuid,)> = sqlx::query_as(
+            "SELECT id FROM ent_pay_remboursement WHERE etablissement_id = $1 AND credit_id = ANY($2)
+                AND statut IN ('a_valider', 'attente_seconde_validation', 'valide') ORDER BY numero DESC FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(&credits)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+        for (r,) in en_attente {
+            if sorties.is_empty() {
+                break;
+            }
+            annuler_remboursement_tx(
+                conn,
                 etab,
-                Some(actor),
+                actor,
                 role,
-                Chemin::Finances,
-                "remboursement.annuler",
-                "remboursement",
+                r,
+                "chèque impayé : le crédit n'existe plus",
             )
-            .objet(id)
-            .foyer(foyer),
-        )
-        .await?;
-        let d = charger_remb(&mut tx, etab, id).await?;
-        tx.commit().await.map_err(db)?;
-        Ok(d)
+            .await?;
+            sorties = sorties_en_defaut(conn, etab, reglement, groupe).await?;
+        }
+        if sorties.is_empty() {
+            continue;
+        }
+        // La part imputée se reprend sur la pièce qui en a profité (attestations et soldes par pièce restent justes) ; la part
+        // remboursée, sur la pièce que payait le chèque.
+        let mut parts: Vec<(Uuid, i64, Option<Uuid>, i64)> = Vec::new();
+        for (credit, numero, montant) in sorties {
+            let mut reste = montant;
+            for (f, impute) in imputations_nettes(conn, etab, credit).await? {
+                let part = impute.min(reste);
+                if part > 0 {
+                    parts.push((credit, numero, Some(f), part));
+                    reste -= part;
+                }
+            }
+            if reste > 0 {
+                parts.push((credit, numero, None, reste));
+            }
+        }
+        for (credit, numero, cible, montant) in parts {
+            let piece = match cible.or(groupe).or_else(|| origine.iter().next().copied()) {
+                Some(f) => f,
+                None => sqlx::query_as::<_, (Uuid,)>(
+                    "SELECT id FROM ent_fac_facture WHERE etablissement_id = $1 AND foyer_id = $2 AND type_piece = 'facture'
+                        AND statut IN ('emise', 'soldee') ORDER BY emise_at DESC NULLS LAST, id LIMIT 1",
+                )
+                .bind(etab)
+                .bind(foyer)
+                .fetch_optional(&mut *conn)
+                .await
+                .map_err(db)?
+                .ok_or(conflit(
+                    "le trop-perçu de ce chèque a été remboursé et le compte n'a aucune facture : émettre d'abord la pièce qui portera ce montant",
+                ))?
+                .0,
+            };
+            let enc = Uuid::new_v4();
+            sqlx::query(
+                "INSERT INTO ent_fac_encaissement (id, etablissement_id, facture_id, montant_centimes, moyen, reference, encaisse_at,
+                        created_by_user_id, reprise_credit_id)
+                 VALUES ($1, $2, $3, $4, 'autre', $5, ($6::DATE)::TIMESTAMPTZ + interval '12 hours', $7, $8)",
+            )
+            .bind(enc)
+            .bind(etab)
+            .bind(piece)
+            .bind(-montant)
+            .bind(format!("reprise credit:{numero}"))
+            .bind(aujourd_hui())
+            .bind(actor)
+            .bind(credit)
+            .execute(&mut *conn)
+            .await
+            .map_err(db)?;
+            sqlx::query(
+                "INSERT INTO ent_pay_credit_mouvement (id, etablissement_id, credit_id, type, montant_centimes, facture_id, encaissement_id, cree_par)
+                 VALUES ($1, $2, $3, 'reprise', $4, $5, $6, $7)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(etab)
+            .bind(credit)
+            .bind(montant)
+            .bind(piece)
+            .bind(enc)
+            .bind(actor)
+            .execute(&mut *conn)
+            .await
+            .map_err(db)?;
+            evt(
+                conn,
+                etab,
+                &format!("{EVT_CREDIT}_repris"),
+                credit,
+                Some(actor),
+                &[],
+            )
+            .await?;
+            total += montant;
+            factures.insert(piece);
+        }
     }
+    Ok(total)
+}
+
+/// `(pièce, montant)` encore imputé par ce crédit, pièce par pièce, déduction faite de ce qui y a déjà été repris.
+async fn imputations_nettes(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    credit: Uuid,
+) -> Result<Vec<(Uuid, i64)>, EntDbError> {
+    sqlx::query_as(
+        "SELECT i.facture_id, (i.impute - COALESCE(r.repris, 0))::bigint
+           FROM (SELECT facture_id, sum(montant_centimes) AS impute, min(cree_le) AS depuis FROM ent_pay_credit_mouvement
+                  WHERE etablissement_id = $1 AND credit_id = $2 AND type = 'imputation' GROUP BY facture_id) i
+           JOIN ent_fac_facture f ON f.etablissement_id = $1 AND f.id = i.facture_id AND f.statut IN ('emise', 'soldee')
+           LEFT JOIN (SELECT facture_id, sum(montant_centimes) AS repris FROM ent_pay_credit_mouvement
+                  WHERE etablissement_id = $1 AND credit_id = $2 AND type = 'reprise' GROUP BY facture_id) r ON r.facture_id = i.facture_id
+          WHERE i.impute > COALESCE(r.repris, 0) ORDER BY i.depuis, i.facture_id",
+    )
+    .bind(etab)
+    .bind(credit)
+    .fetch_all(conn)
+    .await
+    .map_err(db)
+}
+
+/// `(crédit, numéro, sorti)` des crédits du groupe dont les sorties ne sont plus couvertes. `None` : le trop-perçu du règlement (plus
+/// rien ne le couvre) ; `Some(pièce)` : ses crédits « prélèvement en trop », couverts tant que la pièce reste encaissée en trop.
+async fn sorties_en_defaut(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    reglement: Uuid,
+    piece: Option<Uuid>,
+) -> Result<Vec<(Uuid, i64, i64)>, EntDbError> {
+    sqlx::query_as(
+        "WITH s AS (SELECT c.id, c.numero, ent_pay_credit_sorties(c.etablissement_id, c.id) AS sorti FROM ent_pay_credit c
+                      LEFT JOIN ent_fac_sepa_prelevement p ON p.etablissement_id = c.etablissement_id AND p.id = c.source_prelevement_id
+                     WHERE c.etablissement_id = $1
+                       AND (($3::uuid IS NULL AND c.source_reglement_id = $2) OR (p.facture_id = $3 AND p.statut <> 'rejete')))
+         SELECT id, numero, sorti FROM s
+          WHERE sorti > 0 AND ($3::uuid IS NULL OR (SELECT sum(sorti) FROM s) > GREATEST(0, ent_fac_facture_surplus($1, $3)))
+          ORDER BY numero",
+    )
+    .bind(etab)
+    .bind(reglement)
+    .bind(piece)
+    .fetch_all(conn)
+    .await
+    .map_err(db)
 }
 
 pub(crate) async fn charger_remb(
@@ -1449,6 +1665,43 @@ async fn inserer_credit(
         id,
         Some(actor),
         &[("origine", origine.to_string())],
+    )
+    .await?;
+    Ok(id)
+}
+
+/// Prélèvement passé en banque alors que la pièce avait été réglée entre-temps : l'excédent devient un crédit du foyer.
+pub(crate) async fn credit_prelevement_en_trop(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    actor: Uuid,
+    foyer: Uuid,
+    prelevement: Uuid,
+    montant: i64,
+) -> Result<Uuid, EntDbError> {
+    let id = Uuid::new_v4();
+    let numero = prochain_numero(conn, etab, "pay_credit").await?;
+    sqlx::query(
+        "INSERT INTO ent_pay_credit (id, etablissement_id, numero, foyer_id, origine, source_prelevement_id, montant_centimes, cree_par)
+         VALUES ($1, $2, $3, $4, 'trop_percu_prelevement', $5, $6, $7)",
+    )
+    .bind(id)
+    .bind(etab)
+    .bind(numero)
+    .bind(foyer)
+    .bind(prelevement)
+    .bind(montant)
+    .bind(actor)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    evt(
+        conn,
+        etab,
+        &format!("{EVT_CREDIT}_cree"),
+        id,
+        Some(actor),
+        &[("origine", "trop_percu_prelevement".to_string())],
     )
     .await?;
     Ok(id)

@@ -493,6 +493,38 @@ async fn evt_lot(
 }
 
 /// Destination d'un virement : (iban, bic, titulaire) en clair, pour le seul fichier.
+/// Empreinte HMAC du compte de destination actuel (mandat ou IBAN saisi) : figée au lot, recomparée avant validation et fichier.
+async fn empreinte_destination(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    r: Uuid,
+    champs: &ChampsSensibles,
+) -> Result<String, EntDbError> {
+    let (iban, _, _) = destination(conn, etab, r, champs).await?;
+    Ok(champs.empreinte(USAGE_EMPREINTE, &iban)?)
+}
+
+/// Le compte payé est celui qui a été figé à la préparation (un avenant au mandat n'y change rien sans refaire le lot).
+async fn exiger_destination_figee(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    r: Uuid,
+    champs: &ChampsSensibles,
+) -> Result<(), EntDbError> {
+    let fige: Option<String> = sqlx::query_scalar("SELECT iban_fige_empreinte FROM ent_pay_remboursement WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(r)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+    if fige.as_deref() != Some(empreinte_destination(conn, etab, r, champs).await?.as_str()) {
+        return Err(conflit(
+            "le compte d'un remboursement a changé depuis la préparation du lot : l'annuler et le refaire",
+        ));
+    }
+    Ok(())
+}
+
 async fn destination(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -662,12 +694,15 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        let champs = ChampsSensibles::depuis_env();
         for (i, id) in ids.iter().enumerate() {
-            sqlx::query("UPDATE ent_pay_remboursement SET lot_id = $3, end_to_end_id = $4 WHERE etablissement_id = $1 AND id = $2")
+            let fige = empreinte_destination(&mut tx, etab, *id, &champs).await?;
+            sqlx::query("UPDATE ent_pay_remboursement SET lot_id = $3, end_to_end_id = $4, iban_fige_empreinte = $5 WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab)
                 .bind(id)
                 .bind(lot)
                 .bind(format!("{numero}-{:03}", i + 1))
+                .bind(fige)
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
@@ -791,8 +826,10 @@ impl PgEnt {
                 "le lot a changé depuis sa préparation : l'annuler et le refaire",
             ));
         }
+        let champs = ChampsSensibles::depuis_env();
         for (rid, _) in &ids {
             exiger_mandat_utilisable(&mut tx, etab, *rid).await?;
+            exiger_destination_figee(&mut tx, etab, *rid, &champs).await?;
         }
         if !seconde {
             sqlx::query("UPDATE ent_pay_lot_remboursement SET valide_1_par_user_id = $3, valide_1_le = now(), etat = CASE WHEN $4 THEN 'valide' ELSE 'a_valider' END, maj_le = now() WHERE etablissement_id = $1 AND id = $2")
@@ -896,16 +933,25 @@ impl PgEnt {
             .map(|s| champs.ouvrir(T_EMETTEUR, "bic_chiffre", emetteur_id, &s))
             .transpose()?;
         let debiteur_nom = champs.ouvrir(T_EMETTEUR, "titulaire_chiffre", emetteur_id, &tit_s)?;
-        let rows: Vec<(Uuid, i64, Option<String>)> =
-            sqlx::query_as("SELECT id, montant_centimes, end_to_end_id FROM ent_pay_remboursement WHERE etablissement_id = $1 AND lot_id = $2 ORDER BY end_to_end_id")
+        if l.date_execution < aujourd_hui() {
+            return Err(conflit("la date d'exécution du lot est passée : l'annuler et le refaire"));
+        }
+        let rows: Vec<(Uuid, i64, Option<String>, String)> =
+            sqlx::query_as("SELECT id, montant_centimes, end_to_end_id, statut FROM ent_pay_remboursement WHERE etablissement_id = $1 AND lot_id = $2 ORDER BY end_to_end_id")
                 .bind(etab)
                 .bind(id)
                 .fetch_all(&mut *tx)
                 .await
                 .map_err(db)?;
+        if rows.len() != l.nb_paiements as usize || rows.iter().any(|r| r.3 != "valide") {
+            return Err(conflit(
+                "le lot a changé depuis sa validation (remboursement annulé ou retiré) : l'annuler et le refaire",
+            ));
+        }
         let mut virements = Vec::with_capacity(rows.len());
-        for (rid, montant, e2e) in rows {
+        for (rid, montant, e2e, _) in rows {
             exiger_mandat_utilisable(&mut tx, etab, rid).await?;
+            exiger_destination_figee(&mut tx, etab, rid, &champs).await?;
             let (iban, bic, nom_benef) = destination(&mut tx, etab, rid, &champs).await?;
             virements.push(LigneVirement {
                 end_to_end_id: e2e.unwrap_or_else(|| rid.simple().to_string()),
@@ -1087,20 +1133,26 @@ impl PgEnt {
         }
         // PA-07 : un fichier produit a pu être déposé à la banque ; annuler le lot libère ses remboursements pour un autre lot.
         let fichier_produit = l.etat == "genere";
+        // Annuler un lot validé ou au fichier produit relève de qui valide et dépose (le préparateur seul ne suffit pas).
+        if matches!(l.etat.as_str(), "valide" | "genere") {
+            self.cg_exiger_un(etab, actor, role, &[Action::PaiementsFournisseursValider])
+                .await?;
+        }
         if fichier_produit && b.fichier_non_depose != Some(true) {
             return Err(conflit(
                 "le fichier de ce lot a été produit : l'annulation exige de déclarer explicitement qu'il n'a pas été déposé à la banque (sinon, remettre le lot)",
             ));
         }
-        sqlx::query("UPDATE ent_pay_lot_remboursement SET etat = 'annule', annule_motif = $3, annule_fichier_non_depose = $4, annule_le = now(), maj_le = now() WHERE etablissement_id = $1 AND id = $2")
+        sqlx::query("UPDATE ent_pay_lot_remboursement SET etat = 'annule', annule_motif = $3, annule_fichier_non_depose = $4, annule_par_user_id = $5, annule_le = now(), maj_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(id)
             .bind(&motif)
             .bind(fichier_produit)
+            .bind(actor)
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        sqlx::query("UPDATE ent_pay_remboursement SET lot_id = NULL, end_to_end_id = NULL WHERE etablissement_id = $1 AND lot_id = $2")
+        sqlx::query("UPDATE ent_pay_remboursement SET lot_id = NULL, end_to_end_id = NULL, iban_fige_empreinte = NULL WHERE etablissement_id = $1 AND lot_id = $2")
             .bind(etab)
             .bind(id)
             .execute(&mut *tx)

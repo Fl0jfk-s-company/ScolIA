@@ -460,6 +460,7 @@ impl PgEnt {
         });
         Ok(GuichetCompteDto {
             compte_id: compte,
+            foyer_id: c.foyer_id,
             libelle: c.libelle_facturation,
             solde_centimes: vue.solde_centimes,
             echeances: vue

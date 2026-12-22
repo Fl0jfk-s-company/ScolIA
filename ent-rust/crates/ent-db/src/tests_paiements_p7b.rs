@@ -309,12 +309,13 @@ async fn lot_au_fichier_produit_exige_la_declaration_fichier_non_depose_pour_etr
     let lot = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_pay_lot_remboursement (id, etablissement_id, numero, etat, date_execution, total_centimes, nb_paiements,
-         emetteur_id, prepare_par_user_id, prepare_le, genere_le) VALUES ($1, $2, 'PA07', 'genere', CURRENT_DATE, 100, 1, $3, $4, now(), now())",
+         emetteur_id, prepare_par_user_id, prepare_le, genere_le) VALUES ($1, $2, 'PA07', 'genere', $5, 100, 1, $3, $4, now(), now())",
     )
     .bind(lot)
     .bind(etab)
     .bind(Uuid::new_v4())
     .bind(Uuid::new_v4())
+    .bind(aujourd_hui())
     .execute(ent.pool_verif())
     .await
     .expect("lot de test");
@@ -327,7 +328,7 @@ async fn lot_au_fichier_produit_exige_la_declaration_fichier_non_depose_pour_etr
         assert!(matches!(
             ent.annuler_lot_remboursements_for_actor(etab, gu, gr, lot, &b)
                 .await,
-            Err(EntDbError::Refus(crate::RefusMetier::Conflit, _))
+            Err(EntDbError::ConflitDossier(_))
         ));
     }
     // La base garde aussi, hors de l'API.
