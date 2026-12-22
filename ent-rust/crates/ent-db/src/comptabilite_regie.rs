@@ -114,6 +114,16 @@ struct RegieLigne {
     motif_cloture: Option<String>,
 }
 
+/// Séparation des tâches : le gestionnaire ne se désigne pas régisseur et ne manie pas sa propre régie (argent, plafonds, clôture).
+fn pas_soi_meme(actor: Uuid, regisseur: Uuid) -> Result<(), EntDbError> {
+    if actor == regisseur {
+        return Err(refus(
+            "séparation des tâches : une autre personne habilitée doit agir sur la régie dont vous êtes régisseur",
+        ));
+    }
+    Ok(())
+}
+
 const COLONNES_REGIE: &str = "id, code, libelle, regisseur_user_id, plafond_avance_centimes, plafond_depense_centimes, delai_justificatif_heures, etat, cree_le, clos_le, motif_cloture";
 
 struct Soldes {
@@ -521,6 +531,7 @@ impl PgEnt {
         if !(1..=720).contains(&delai) {
             return Err(refus("délai de justificatif : 1 à 720 heures"));
         }
+        pas_soi_meme(actor, b.regisseur_user_id)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         self.regisseur_valide(&mut tx, etab, b.regisseur_user_id)
@@ -612,6 +623,9 @@ impl PgEnt {
             return Err(refus("délai de justificatif : 1 à 720 heures"));
         }
         let regisseur = b.regisseur_user_id.unwrap_or(l.regisseur_user_id);
+        // Ni modifier sa propre régie (plafonds), ni s'en désigner régisseur.
+        pas_soi_meme(actor, l.regisseur_user_id)?;
+        pas_soi_meme(actor, regisseur)?;
         if regisseur != l.regisseur_user_id {
             let en_cours: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM ent_cg_regie_depense WHERE etablissement_id = $1 AND regie_id = $2 AND etat IN ('a_justifier', 'a_valider', 'refusee'))",
@@ -834,6 +848,7 @@ impl PgEnt {
         if l.etat != "active" {
             return Err(conflit("une régie clôturée ne change plus"));
         }
+        pas_soi_meme(actor, l.regisseur_user_id)?;
         let m = self
             .regie_mouvement(
                 &mut tx,
@@ -955,6 +970,7 @@ impl PgEnt {
         if l.etat != "active" {
             return Err(conflit("la régie est déjà clôturée"));
         }
+        pas_soi_meme(actor, l.regisseur_user_id)?;
         let s = soldes(&mut tx, etab, id, maintenant).await?;
         if s.en_attente != 0 || s.refusees != 0 {
             return Err(conflit("clôture impossible : des dépenses attendent leur justificatif, leur validation ou leur régularisation"));
@@ -1420,7 +1436,9 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (r, d) = self.depense_a_decider(&mut tx, etab, id).await?;
         if d.saisi_par_user_id == actor || r.regisseur_user_id == actor {
-            return Err(conflit("personne ne régularise sa propre dépense (séparation des tâches)"));
+            return Err(conflit(
+                "personne ne régularise sa propre dépense (séparation des tâches)",
+            ));
         }
         if d.etat != "refusee" {
             return Err(conflit("seule une dépense refusée se régularise"));
@@ -1473,8 +1491,11 @@ impl PgEnt {
         if !a.gere && d.etat == "a_justifier" && maintenant > d.echeance_justificatif {
             return Err(conflit("le délai de justificatif est dépassé : seul le comptable annule ou refuse cette dépense"));
         }
-        if a.gere && (d.saisi_par_user_id == actor || r.regisseur_user_id == actor) && !proprietaire {
-            return Err(conflit("personne n'annule sa propre dépense en tant que comptable (séparation des tâches)"));
+        if a.gere && (d.saisi_par_user_id == actor || r.regisseur_user_id == actor) && !proprietaire
+        {
+            return Err(conflit(
+                "personne n'annule sa propre dépense en tant que comptable (séparation des tâches)",
+            ));
         }
         sqlx::query("UPDATE ent_cg_regie_depense SET etat = 'annulee', motif = $3, decide_par_user_id = $4, decide_le = $5, maj_le = $5 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)

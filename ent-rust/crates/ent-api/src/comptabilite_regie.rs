@@ -4,13 +4,14 @@
 //! séparation des tâches et cloisonnement par établissement sont dans `ent-db`. Types JSON : `ent_types::comptabilite_regie`. La photo du
 //! justificatif arrive en base64 ; son type réel est décidé par le serveur (signature binaire), jamais par le client.
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::Engine;
 use chrono::Utc;
 use ent_db::cahier::FichierDepot;
+use ent_db::upload::{PolitiqueFichiers, UsageFichier};
 use ent_types::comptabilite_regie::*;
 use uuid::Uuid;
 
@@ -21,13 +22,17 @@ use crate::AppState;
 type Res<T> = Result<T, (StatusCode, String)>;
 
 pub fn routes() -> Router<AppState> {
+    // La photo du justificatif arrive en base64 dans le corps : la limite par défaut (2 Mo) la refuserait.
+    let limite = DefaultBodyLimit::max(
+        PolitiqueFichiers::depuis_env().limite_corps_base64(UsageFichier::Document),
+    );
     Router::new()
         .route("/comptabilite/regies", get(regies).post(creer))
         .route("/comptabilite/regies/relances", post(relancer))
         .route("/comptabilite/regies/depenses", get(depenses))
         .route(
             "/comptabilite/regies/depenses/{id}/justificatif",
-            post(deposer_justificatif),
+            post(deposer_justificatif).layer(limite),
         )
         .route(
             "/comptabilite/regies/depenses/{id}/justificatif/lien",
@@ -58,7 +63,10 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/comptabilite/regies/{id}/restitution", post(restituer))
         .route("/comptabilite/regies/{id}/clore", post(clore))
-        .route("/comptabilite/regies/{id}/depenses", post(saisir_depense))
+        .route(
+            "/comptabilite/regies/{id}/depenses",
+            post(saisir_depense).layer(limite),
+        )
 }
 
 fn decoder(f: FichierRegieBody) -> Result<FichierDepot, (StatusCode, String)> {

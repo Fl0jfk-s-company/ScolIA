@@ -9,7 +9,7 @@
 use super::*;
 use crate::cahier::FichierDepot;
 use crate::tests_agenda_ag0::labo;
-use crate::tests_comptabilite_achats::{cadre_achats, Ach};
+use crate::tests_comptabilite_achats::{cadre_achats, Ach, DIR};
 use crate::tests_paie_rh1::*;
 use ent_types::comptabilite_regie::*;
 use uuid::Uuid;
@@ -760,11 +760,12 @@ async fn regie_plafonds_droits_et_gardes() {
     );
     // Séparation des tâches : le secrétariat, devenu régisseur d'une autre régie, ne valide pas sa propre dépense.
     donner(&ent, c.etab, c.sec, &["regie.depenser"]).await;
+    donner(&ent, c.etab, cast.direction.user_id, &["regie.gerer"]).await;
     let r2 = ent
         .cg_creer_regie_a(
             c.etab,
-            c.sec,
-            SEC,
+            cast.direction.user_id,
+            DIR,
             &CreerRegieBody {
                 code: "SEC".into(),
                 libelle: "Secrétariat".into(),
@@ -777,9 +778,16 @@ async fn regie_plafonds_droits_et_gardes() {
         )
         .await
         .unwrap();
-    ent.cg_regie_consentir_avance_a(c.etab, c.sec, SEC, r2.id, &mouvement(10_000), t(14, 9))
-        .await
-        .unwrap();
+    ent.cg_regie_consentir_avance_a(
+        c.etab,
+        cast.direction.user_id,
+        DIR,
+        r2.id,
+        &mouvement(10_000),
+        t(14, 9),
+    )
+    .await
+    .unwrap();
     let ds = ent
         .cg_saisir_depense_a(
             c.etab,
@@ -810,11 +818,31 @@ async fn regie_plafonds_droits_et_gardes() {
         )
         .await,
     );
-    interdit(ent.cg_refuser_depense_regie_a(c.etab, c.compta, COMPTA, ds.id, &motif("test"), t(14, 11)).await);
-    en_conflit(ent.cg_regulariser_depense_regie_a(c.etab, c.sec, SEC, ds.id, &motif("moi"), t(14, 11)).await);
+    interdit(
+        ent.cg_refuser_depense_regie_a(c.etab, c.compta, COMPTA, ds.id, &motif("test"), t(14, 11))
+            .await,
+    );
+    en_conflit(
+        ent.cg_regulariser_depense_regie_a(c.etab, c.sec, SEC, ds.id, &motif("moi"), t(14, 11))
+            .await,
+    );
     // Passé le délai, le régisseur n'annule plus une dépense sans justificatif.
-    let tard = ent.cg_saisir_depense_a(c.etab, reg, CPE, r.id, &depense(1_000, "Tardive", 14), None, t(14, 10)).await.unwrap();
-    en_conflit(ent.cg_annuler_depense_regie_a(c.etab, reg, CPE, tard.id, &motif("oubli"), t(17, 10)).await);
+    let tard = ent
+        .cg_saisir_depense_a(
+            c.etab,
+            reg,
+            CPE,
+            r.id,
+            &depense(1_000, "Tardive", 14),
+            None,
+            t(14, 10),
+        )
+        .await
+        .unwrap();
+    en_conflit(
+        ent.cg_annuler_depense_regie_a(c.etab, reg, CPE, tard.id, &motif("oubli"), t(17, 10))
+            .await,
+    );
     // Isolation : le régisseur ne voit que sa régie et ses dépenses ; une autre personne n'y accède pas.
     let vues = ent.cg_regies_a(c.etab, reg, CPE, t(14, 12)).await.unwrap();
     assert_eq!(
@@ -883,4 +911,44 @@ async fn regie_plafonds_droits_et_gardes() {
         .execute(pool)
         .await
         .is_err());
+}
+
+/// Séparation des tâches : un gestionnaire ne se désigne pas régisseur, et celui qui tient la régie n'y fait aucun geste de gestion.
+#[tokio::test]
+async fn regie_le_gestionnaire_ne_manie_pas_sa_propre_regie() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (c, reg) = cadre(&ent, &cast).await;
+    let corps = |code: &str, qui: Uuid| CreerRegieBody {
+        code: code.into(),
+        libelle: "Menus frais".into(),
+        regisseur_user_id: qui,
+        plafond_avance_centimes: 20_000,
+        plafond_depense_centimes: None,
+        delai_justificatif_heures: None,
+    };
+    donner(&ent, c.etab, c.sec, &["regie.depenser"]).await;
+    invalide(
+        ent.cg_creer_regie_a(c.etab, c.sec, SEC, &corps("MOI", c.sec), t(14, 8))
+            .await,
+    );
+    let r = creer(&ent, &c, reg, "VS", 20_000).await;
+    donner(&ent, c.etab, reg, &["regie.gerer"]).await;
+    invalide(
+        ent.cg_regie_consentir_avance_a(c.etab, reg, CPE, r.id, &mouvement(10_000), t(14, 9))
+            .await,
+    );
+    invalide(
+        ent.cg_regie_reconstituer_a(c.etab, reg, CPE, r.id, &mouvement(10_000), t(14, 9))
+            .await,
+    );
+    invalide(
+        ent.cg_regie_restituer_a(c.etab, reg, CPE, r.id, &mouvement(10_000), t(14, 9))
+            .await,
+    );
+    invalide(
+        ent.cg_clore_regie_a(c.etab, reg, CPE, r.id, &motif("fin"), t(14, 9))
+            .await,
+    );
 }
