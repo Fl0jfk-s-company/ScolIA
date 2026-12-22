@@ -926,6 +926,10 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 ## Mise à jour du 2026-12-10 (paie, lots RH17c et RH18c, `claude/project-thread-cn9vgs-dbdsn`)
 **2997** `paie_rh17_dsn` (déclarations DSN `ent_dsn_declaration` à machine d'états gardée par déclencheur et contenu figé, anomalies `ent_dsn_anomalie` motivables, retours `ent_dsn_retour` en ajout seul, taux de prélèvement reçus `ent_paie_taux_pas` en ajout seul). Ajoutée **à la fin** de `migrate.rs` après 2980 (règle 38). Compteurs : le décompte RLS est désormais calculé depuis le registre ; registre des données +4 (domaine `paie_rh`) ; **+2 actions** (`paie.dsn.generer`, `paie.dsn.deposer` ; `Action::TOUTES` 382 → 384). À la fusion avec la PR 427 (2996, +2 actions, +7 tables) : additionner les compteurs (`TOUTES` 386, 31 droits RH et paie, RLS +11).
+
+### Socle 48, lot CG7b (2026-12-12)
+**2973** `cg7b_tresorerie` (comptes bancaires à IBAN masqué et empreinte, relevés importés par fichier en ajout seul, mouvements idempotents par empreinte, rapprochement mouvement ↔ lignes du compte 512 avec défaite motivée, état de rapprochement mensuel signé par une autre personne que le préparateur, caisse : opérations, comptages vérifiés, prévisions manuelles ; gestes ajoutés à la liste fermée du journal en relisant la contrainte courante). Précède 2980 dans le tableau de `migrate.rs` (règle 38). Compteur RLS (règle 28) : +9. Additive et rejouable.
+
 ### Socle 26, lot B0 (2026-12-06)
 **2610** `bourses_b0_campagnes_dossiers` (campagnes par année scolaire, dossiers de bourse avec statuts `demande` / `instruction` / `accordee` / `refusee` / `annulee`, un seul dossier actif par élève et par campagne, historique en ajout seul ; gardes : jamais de suppression, élève et campagne figés, refusé et annulé définitifs, accordé seulement annulable, version +1). Plage 2600–2619 du socle 26. Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé. 3 tables d'établissement avec RLS (+3 au compteur du test RLS). `brs_dossier` est classée `Reste` au registre de fusion des élèves.
 
