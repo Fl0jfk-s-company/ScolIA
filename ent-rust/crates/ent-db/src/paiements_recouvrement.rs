@@ -55,6 +55,7 @@ pub const ORIGINES_MANUELLES: [&str; 4] =
 pub fn libelle_origine(origine: &str) -> &'static str {
     match origine {
         "trop_percu" => "Trop-perçu",
+        "trop_percu_prelevement" => "Prélèvement en trop",
         "avoir" => "Avoir non imputé",
         "excedent_bourse" => "Excédent de bourse",
         "excedent_voyage" => "Excédent de voyage",
@@ -210,13 +211,19 @@ async fn iban_masque(
 
 /// Un remboursement vers l'IBAN d'un mandat ne se valide ni ne se remet si ce mandat n'est plus utilisable (révoqué,
 /// suspendu, caduc ou remplacé depuis la demande) : l'IBAN du valideur doit être celui qui a été vérifié.
-async fn exiger_mandat_utilisable(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<(), EntDbError> {
-    let r: Option<(Option<Uuid>,)> = sqlx::query_as("SELECT mandat_id FROM ent_pay_remboursement WHERE etablissement_id = $1 AND id = $2")
-        .bind(etab)
-        .bind(id)
-        .fetch_optional(&mut *conn)
-        .await
-        .map_err(db)?;
+async fn exiger_mandat_utilisable(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<(), EntDbError> {
+    let r: Option<(Option<Uuid>,)> = sqlx::query_as(
+        "SELECT mandat_id FROM ent_pay_remboursement WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
     if let Some((Some(mandat),)) = r {
         let (ok,): (bool,) = sqlx::query_as("SELECT ent_fin_mandat_utilisable($1, $2)")
             .bind(etab)
@@ -559,8 +566,7 @@ impl PgEnt {
             }
             let mut plus_ancienne: Option<NaiveDate> = None;
             for (e, couvert) in echeances_couvertes(&mut tx, etab, &f).await? {
-                if couvert < e.montant_centimes
-                    && plus_ancienne.is_none_or(|d| e.date_echeance < d)
+                if couvert < e.montant_centimes && plus_ancienne.is_none_or(|d| e.date_echeance < d)
                 {
                     plus_ancienne = Some(e.date_echeance);
                 }
@@ -599,7 +605,9 @@ impl PgEnt {
         let regs: Vec<(Uuid, Uuid, i64)> = sqlx::query_as(
             "SELECT r.id, r.foyer_id, r.non_impute_centimes FROM ent_fin_reglement r
               WHERE r.etablissement_id = $1 AND r.non_impute_centimes > 0
-                AND NOT EXISTS (SELECT 1 FROM ent_pay_credit c WHERE c.source_reglement_id = r.id) ORDER BY r.created_at",
+                AND NOT EXISTS (SELECT 1 FROM ent_pay_credit c WHERE c.source_reglement_id = r.id)
+                AND NOT EXISTS (SELECT 1 FROM ent_fin_reglement_annulation a WHERE a.etablissement_id = r.etablissement_id AND a.reglement_id = r.id)
+              ORDER BY r.created_at",
         )
         .bind(etab)
         .fetch_all(&mut *tx)
@@ -1424,6 +1432,43 @@ async fn inserer_credit(
         id,
         Some(actor),
         &[("origine", origine.to_string())],
+    )
+    .await?;
+    Ok(id)
+}
+
+/// Prélèvement passé en banque alors que la pièce avait été réglée entre-temps : l'excédent devient un crédit du foyer.
+pub(crate) async fn credit_prelevement_en_trop(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    actor: Uuid,
+    foyer: Uuid,
+    prelevement: Uuid,
+    montant: i64,
+) -> Result<Uuid, EntDbError> {
+    let id = Uuid::new_v4();
+    let numero = prochain_numero(conn, etab, "pay_credit").await?;
+    sqlx::query(
+        "INSERT INTO ent_pay_credit (id, etablissement_id, numero, foyer_id, origine, source_prelevement_id, montant_centimes, cree_par)
+         VALUES ($1, $2, $3, $4, 'trop_percu_prelevement', $5, $6, $7)",
+    )
+    .bind(id)
+    .bind(etab)
+    .bind(numero)
+    .bind(foyer)
+    .bind(prelevement)
+    .bind(montant)
+    .bind(actor)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    evt(
+        conn,
+        etab,
+        &format!("{EVT_CREDIT}_cree"),
+        id,
+        Some(actor),
+        &[("origine", "trop_percu_prelevement".to_string())],
     )
     .await?;
     Ok(id)

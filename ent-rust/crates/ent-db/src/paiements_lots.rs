@@ -508,15 +508,6 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-            let recevabilite: Option<NaiveDate> = sqlx::query_scalar(
-                "SELECT max(date_recevabilite) FROM ent_pay_surendettement
-                  WHERE etablissement_id = $1 AND foyer_id = $2 AND statut IN ('ouvert', 'plan', 'mesures')",
-            )
-            .bind(etab)
-            .bind(foyer)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
             // Échéances du mois (jour cible = jour annoncé, à défaut le jour ouvré de l'échéance).
             let mut du: Vec<(FactureRow, EcheanceCible)> = Vec::new();
             for f in &factures {
@@ -536,7 +527,8 @@ impl PgEnt {
                     }
                     // Surendettement : une créance née avant la recevabilité est gelée (C. consom. L.722-2) ; elle se
                     // déclare à la commission, jamais à la banque. Les échéances postérieures restent prélevables.
-                    if recevabilite.is_some_and(|d| e.date_echeance <= d) {
+                    // Vaut aussi après un effacement ou un rétablissement personnel, qui éteignent la dette (règle unique, 5514).
+                    if echeance_gelee(&mut tx, etab, foyer, e.date_echeance).await? {
                         ecartes.push(Ecarte {
                             foyer,
                             facture: Some(f.id),
@@ -621,26 +613,23 @@ impl PgEnt {
             }
             // Situation ouverte qui suspend (deuil, procédure, contestation…) ou plan d'apurement en cours :
             // le foyer n'est jamais prélevé (R-F20, fiche P3b, échéancier dérogatoire du plan).
-            let suspension: Option<(String,)> = sqlx::query_as(
-                "SELECT CASE WHEN EXISTS (SELECT 1 FROM ent_pay_situation s
-                                           WHERE s.etablissement_id = $1 AND s.foyer_id = $2 AND s.suspend_relances AND s.fin IS NULL)
-                             THEN 'dossier_suspendu' ELSE 'plan_apurement' END
-                  WHERE EXISTS (SELECT 1 FROM ent_pay_situation s
-                                 WHERE s.etablissement_id = $1 AND s.foyer_id = $2 AND s.suspend_relances AND s.fin IS NULL)
-                     OR EXISTS (SELECT 1 FROM ent_pay_plan p
-                                 WHERE p.etablissement_id = $1 AND p.foyer_id = $2 AND p.statut IN ('actif', 'revocation_proposee'))",
-            )
-            .bind(etab)
-            .bind(foyer)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
-            if let Some((code,)) = suspension {
+            let (suspension,): (Option<String>,) =
+                sqlx::query_as("SELECT public.ent_pay_prelevement_suspendu($1, $2)")
+                    .bind(etab)
+                    .bind(foyer)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(db)?;
+            if let Some(code) = suspension {
                 ecartes.push(Ecarte {
                     foyer,
                     facture: None,
                     echeance: None,
-                    code: if code == "dossier_suspendu" { "dossier_suspendu" } else { "plan_apurement" },
+                    code: if code == "dossier_suspendu" {
+                        "dossier_suspendu"
+                    } else {
+                        "plan_apurement"
+                    },
                     motif: if code == "dossier_suspendu" {
                         "une situation ouverte suspend les prélèvements de ce foyer".into()
                     } else {
@@ -1069,6 +1058,21 @@ impl PgEnt {
         id: Uuid,
         motif: &str,
     ) -> Result<LotDto, EntDbError> {
+        self.annuler_lot_atteste_for_actor(etab, actor, role, id, motif, false)
+            .await
+    }
+
+    /// Annule un lot non remis. Dès que son fichier est produit, il a pu être déposé sans que la remise soit déclarée : la personne
+    /// atteste alors (`non_depose`) qu'il ne l'a **pas** été, et l'attestation reste au journal avec l'empreinte du fichier.
+    pub async fn annuler_lot_atteste_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+        motif: &str,
+        non_depose: bool,
+    ) -> Result<LotDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FacturationExporter)
             .await?;
         let motif = motif_valide(motif)?;
@@ -1083,20 +1087,21 @@ impl PgEnt {
             ));
         }
         // Le fichier a déjà été produit : il a pu être déposé sur le portail de la banque sans que le geste « remis » soit posé.
-        // Refaire un lot du même mois risquerait un double prélèvement : on passe par la révocation (lot P4).
-        let (fichier_genere,): (bool,) = sqlx::query_as(
-            "SELECT EXISTS (SELECT 1 FROM ent_pay_remise WHERE etablissement_id = $1 AND lot_id = $2)",
-        )
-        .bind(etab)
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
-        if fichier_genere {
+        // Refaire un lot du même mois risquerait un double prélèvement : il faut attester qu'il n'a pas été déposé. S'il l'a été,
+        // la remise se constate (`depose_le`), puis le lot se révoque au besoin (lot P4).
+        let fichier = remise_du_lot(&mut tx, etab, id).await?;
+        if fichier.is_some() && !non_depose {
             return Err(conflit(
-                "le fichier de ce lot a été généré : il peut avoir été déposé à la banque, le lot ne s'annule plus (révocation, lot P4)",
+                "le fichier de ce lot a été produit : attester qu'il n'a pas été déposé à la banque pour annuler le lot, ou constater le dépôt",
             ));
         }
+        let attestation = fichier.map(|f| {
+            format!(
+                "fichier {} (empreinte {}) attesté non déposé à la banque",
+                f.nom_fichier,
+                &f.sha256[..12]
+            )
+        });
         sqlx::query("UPDATE ent_fac_sepa_prelevement SET statut = 'annule' WHERE etablissement_id = $1 AND lot_id = $2 AND statut = 'prevu'")
             .bind(etab)
             .bind(id)
@@ -1123,7 +1128,8 @@ impl PgEnt {
                 "lot",
             )
             .objet(id)
-            .motif(&motif),
+            .motif(&motif)
+            .detail(attestation.as_deref().unwrap_or("aucun fichier produit")),
         )
         .await?;
         let l = lot_verrouille(&mut tx, etab, id).await?;
@@ -1281,7 +1287,9 @@ impl PgEnt {
             .await
     }
 
-    /// Le geste de remise (dépôt sur le portail bancaire) : les prélèvements passent à `exporte`, le lot à `remis`.
+    /// Le geste de remise (dépôt sur le portail bancaire) : les prélèvements passent à `exporte`, le lot à `remis`. Avec `depose_le`,
+    /// le dépôt est **déjà fait** : la banque a le fichier, on le constate sans revérifier le lot (une famille qui a payé ou révoqué
+    /// entre-temps se traite ensuite : révocation, crédit de l'excédent).
     pub async fn remettre_lot(
         &self,
         etab: Uuid,
@@ -1330,26 +1338,41 @@ impl PgEnt {
         if remise.remis_le.is_some() {
             return Err(conflit("ce lot est déjà remis"));
         }
-        let cdtr = creancier_par_id(&mut tx, etab, l.creancier_id).await?;
-        if cdtr.etat != "actif" || cdtr.utilisable_des.is_none_or(|d| d > maintenant) {
-            return Err(conflit(
-                "le créancier du lot n'est plus actif : annulez le lot et refaites-le",
-            ));
-        }
-        verifier_lot(&mut tx, etab, &l, maintenant).await?;
-        let limite =
-            ajouter_jours_ouvres(jour_ouvre_suivant_ou_egal(jour), DELAI_DEPOT_JOURS_OUVRES);
-        let (trop_tard,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_pay_lot_ligne WHERE etablissement_id = $1 AND lot_id = $2 AND date_execution < $3")
-            .bind(etab)
-            .bind(id)
-            .bind(limite)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
-        if trop_tard > 0 {
-            return Err(conflit(
-                "une date d'exécution est dépassée pour la banque : annulez le lot et refaites-le",
-            ));
+        let mut remis_le = maintenant;
+        if let Some(d) = b.depose_le {
+            if d > jour || d < crate::finances::date_paris(remise.genere_le) {
+                return Err(invalide(
+                    "date du dépôt : entre la production du fichier et aujourd'hui",
+                ));
+            }
+            if d < jour {
+                // Midi (UTC) du jour déclaré, jamais avant la production du fichier.
+                remis_le =
+                    d.and_time(chrono::NaiveTime::MIN).and_utc() + chrono::Duration::hours(12);
+                remis_le = remis_le.max(remise.genere_le);
+            }
+        } else {
+            let cdtr = creancier_par_id(&mut tx, etab, l.creancier_id).await?;
+            if cdtr.etat != "actif" || cdtr.utilisable_des.is_none_or(|d| d > maintenant) {
+                return Err(conflit(
+                    "le créancier du lot n'est plus actif : annulez le lot et refaites-le",
+                ));
+            }
+            verifier_lot(&mut tx, etab, &l, maintenant).await?;
+            let limite =
+                ajouter_jours_ouvres(jour_ouvre_suivant_ou_egal(jour), DELAI_DEPOT_JOURS_OUVRES);
+            let (trop_tard,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_pay_lot_ligne WHERE etablissement_id = $1 AND lot_id = $2 AND date_execution < $3")
+                .bind(etab)
+                .bind(id)
+                .bind(limite)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+            if trop_tard > 0 {
+                return Err(conflit(
+                    "une date d'exécution est dépassée pour la banque : annulez le lot et refaites-le",
+                ));
+            }
         }
         sqlx::query("UPDATE ent_fac_sepa_prelevement SET statut = 'exporte' WHERE etablissement_id = $1 AND lot_id = $2 AND statut = 'prevu'")
             .bind(etab)
@@ -1361,7 +1384,7 @@ impl PgEnt {
             .bind(etab)
             .bind(id)
             .bind(actor)
-            .bind(maintenant)
+            .bind(remis_le)
             .bind(&mode)
             .bind(&reference)
             .execute(&mut *tx)
@@ -1407,7 +1430,14 @@ impl PgEnt {
             )
             .objet(id)
             .montant(l.total_centimes)
-            .detail(&format!("lot {} remis par {mode}", l.numero)),
+            .detail(&match b.depose_le {
+                Some(d) => format!(
+                    "lot {} : dépôt du {} par {mode} constaté après coup",
+                    l.numero,
+                    d.format("%d/%m/%Y")
+                ),
+                None => format!("lot {} remis par {mode}", l.numero),
+            }),
         )
         .await?;
         let l = lot_verrouille(&mut tx, etab, id).await?;
@@ -1462,6 +1492,8 @@ impl PgEnt {
                 continue;
             }
             verrou_foyer(&mut tx, etab, foyer).await?;
+            // La pièce a pu être réglée après la remise : la banque a prélevé le montant plein, l'excédent est dû au foyer.
+            let en_trop = montant - facture_row(&mut tx, etab, facture).await?.reste();
             let (enc, _) = encaisser_tx(
                 &mut tx,
                 etab,
@@ -1488,6 +1520,17 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
+            if en_trop > 0 {
+                crate::paiements_recouvrement::credit_prelevement_en_trop(
+                    &mut tx,
+                    etab,
+                    actor,
+                    foyer,
+                    prelevement,
+                    en_trop,
+                )
+                .await?;
+            }
             rapport.executes += 1;
             rapport.montant_centimes += montant;
         }
@@ -1611,8 +1654,26 @@ async fn avenant_du_mandat(
     ))
 }
 
-/// Un lot reste valable tant que ses prélèvements le sont : mandat utilisable, pré-notification prouvée qui couvre toujours
-/// le jour et le montant, prélèvement toujours `prevu`, échéance toujours due, créancier du lot actif.
+/// Règle **unique** du surendettement (5514) : une échéance antérieure ou égale à la recevabilité ne se réclame plus.
+pub(crate) async fn echeance_gelee(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    foyer: Uuid,
+    echeance: NaiveDate,
+) -> Result<bool, EntDbError> {
+    let (g,): (bool,) = sqlx::query_as("SELECT public.ent_pay_echeance_gelee($1, $2, $3)")
+        .bind(etab)
+        .bind(foyer)
+        .bind(echeance)
+        .fetch_one(conn)
+        .await
+        .map_err(db)?;
+    Ok(g)
+}
+
+/// Un lot reste valable tant que ses prélèvements le sont : mandat utilisable et dans la version préparée (sinon l'IBAN du fichier
+/// ne serait plus celui de l'avenant), pré-notification prouvée qui couvre toujours le jour et le montant, prélèvement toujours
+/// `prevu`, **échéance** toujours due en entier et non gelée, foyer non suspendu, créancier du lot actif.
 async fn verifier_lot(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -1623,9 +1684,10 @@ async fn verifier_lot(
     if cdtr.etat != "actif" || cdtr.utilisable_des.is_none_or(|d| d > maintenant) {
         return Err(conflit("le créancier du lot n'est plus actif ou pas encore utilisable : annulez le lot et refaites-le"));
     }
-    let lignes: Vec<(Uuid, Uuid, Uuid, Uuid, i64, NaiveDate, String)> = sqlx::query_as(
-        "SELECT g.mandat_id, g.echeance_id, g.facture_id, g.prelevement_id, g.montant_centimes, g.date_execution, p.statut
+    let lignes: Vec<(Uuid, Uuid, Uuid, bool, i64, NaiveDate, String)> = sqlx::query_as(
+        "SELECT g.mandat_id, g.echeance_id, g.facture_id, m.version = g.mandat_version, g.montant_centimes, g.date_execution, p.statut
            FROM ent_pay_lot_ligne g JOIN ent_fac_sepa_prelevement p ON p.id = g.prelevement_id
+           JOIN ent_fac_sepa_mandat m ON m.id = g.mandat_id AND m.etablissement_id = g.etablissement_id
           WHERE g.etablissement_id = $1 AND g.lot_id = $2",
     )
     .bind(etab)
@@ -1633,7 +1695,7 @@ async fn verifier_lot(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    for (mandat, echeance, facture, _prelevement, montant, date, statut) in lignes {
+    for (mandat, echeance, facture, meme_version, montant, date, statut) in lignes {
         let (utilisable, prenotifiee): (bool, Option<Uuid>) =
             sqlx::query_as("SELECT ent_fin_mandat_utilisable($1, $2), public.ent_pay_echeance_prenotifiee($1, $3, $4, $5)")
                 .bind(etab)
@@ -1644,9 +1706,35 @@ async fn verifier_lot(
                 .fetch_one(&mut *conn)
                 .await
                 .map_err(db)?;
-        let reste = facture_row(conn, etab, facture).await?.reste();
-        if !utilisable || prenotifiee.is_none() || statut != "prevu" || reste < montant {
+        let f = facture_row(conn, etab, facture).await?;
+        // Le reste de l'échéance, pas celui de la facture : une échéance payée au guichet ne se prélève plus.
+        let due = echeances_couvertes(conn, etab, &f)
+            .await?
+            .into_iter()
+            .find(|(e, _)| e.id == echeance);
+        let (reste, date_echeance) = due
+            .map(|(e, couvert)| (e.montant_centimes - couvert, e.date_echeance))
+            .unwrap_or((0, date));
+        if !utilisable
+            || !meme_version
+            || prenotifiee.is_none()
+            || statut != "prevu"
+            || f.reste() < montant
+            || reste < montant
+        {
             return Err(conflit("le lot n'est plus valable (mandat, pré-notification ou solde modifiés) : annulez-le et refaites-le"));
+        }
+        let (suspendu,): (Option<String>,) =
+            sqlx::query_as("SELECT public.ent_pay_prelevement_suspendu($1, $2)")
+                .bind(etab)
+                .bind(f.foyer_id)
+                .fetch_one(&mut *conn)
+                .await
+                .map_err(db)?;
+        if suspendu.is_some() || echeance_gelee(conn, etab, f.foyer_id, date_echeance).await? {
+            return Err(conflit(
+                "le lot n'est plus valable (un foyer est suspendu, en plan d'apurement ou en surendettement) : annulez-le et refaites-le",
+            ));
         }
     }
     Ok(())

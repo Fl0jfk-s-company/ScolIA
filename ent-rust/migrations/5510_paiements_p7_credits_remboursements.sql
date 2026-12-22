@@ -12,9 +12,11 @@ CREATE TABLE IF NOT EXISTS public.ent_pay_credit (
     etablissement_id UUID NOT NULL CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     numero BIGINT NOT NULL CHECK (numero >= 1),
     foyer_id UUID NOT NULL REFERENCES public.ent_foyer (id),
-    origine TEXT NOT NULL CHECK (origine IN ('trop_percu', 'avoir', 'excedent_bourse', 'excedent_voyage', 'caution', 'depart')),
+    origine TEXT NOT NULL CHECK (origine IN ('trop_percu', 'trop_percu_prelevement', 'avoir', 'excedent_bourse', 'excedent_voyage', 'caution', 'depart')),
     source_reglement_id UUID REFERENCES public.ent_fin_reglement (id),
     source_avoir_id UUID REFERENCES public.ent_fac_facture (id),
+    -- Prélèvement exécuté alors que la pièce avait été réglée entre-temps : la part en trop est due au foyer.
+    source_prelevement_id UUID REFERENCES public.ent_fac_sepa_prelevement (id),
     montant_centimes BIGINT NOT NULL CHECK (montant_centimes > 0 AND montant_centimes <= 100000000),
     motif TEXT CHECK (motif IS NULL OR length(btrim(motif)) BETWEEN 1 AND 300),
     cree_par UUID REFERENCES public.ent_user (id),
@@ -22,12 +24,15 @@ CREATE TABLE IF NOT EXISTS public.ent_pay_credit (
     dormant_depuis DATE,
     CONSTRAINT ent_pay_credit_numero_uq UNIQUE (etablissement_id, numero),
     CONSTRAINT ent_pay_credit_source_chk CHECK (
-        (origine = 'trop_percu' AND source_reglement_id IS NOT NULL AND source_avoir_id IS NULL)
-        OR (origine = 'avoir' AND source_avoir_id IS NOT NULL AND source_reglement_id IS NULL)
-        OR (origine NOT IN ('trop_percu', 'avoir') AND source_reglement_id IS NULL AND source_avoir_id IS NULL AND motif IS NOT NULL))
+        (origine = 'trop_percu' AND source_reglement_id IS NOT NULL AND source_avoir_id IS NULL AND source_prelevement_id IS NULL)
+        OR (origine = 'trop_percu_prelevement' AND source_prelevement_id IS NOT NULL AND source_reglement_id IS NULL AND source_avoir_id IS NULL)
+        OR (origine = 'avoir' AND source_avoir_id IS NOT NULL AND source_reglement_id IS NULL AND source_prelevement_id IS NULL)
+        OR (origine NOT IN ('trop_percu', 'trop_percu_prelevement', 'avoir') AND source_reglement_id IS NULL AND source_avoir_id IS NULL
+            AND source_prelevement_id IS NULL AND motif IS NOT NULL))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ent_pay_credit_reglement_uq ON public.ent_pay_credit (source_reglement_id) WHERE source_reglement_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS ent_pay_credit_avoir_uq ON public.ent_pay_credit (source_avoir_id) WHERE source_avoir_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS ent_pay_credit_prelevement_uq ON public.ent_pay_credit (source_prelevement_id) WHERE source_prelevement_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS ent_pay_credit_foyer_idx ON public.ent_pay_credit (etablissement_id, foyer_id, cree_le DESC);
 
 CREATE TABLE IF NOT EXISTS public.ent_pay_remboursement (
@@ -79,14 +84,20 @@ CREATE TABLE IF NOT EXISTS public.ent_pay_credit_mouvement (
 );
 CREATE INDEX IF NOT EXISTS ent_pay_credit_mouvement_credit_idx ON public.ent_pay_credit_mouvement (etablissement_id, credit_id);
 
--- Reste d'un crédit = montant − imputations − remboursements + restitutions.
+-- Reste d'un crédit = montant − imputations − remboursements + restitutions. Zéro si l'argent n'est finalement pas entré :
+-- règlement d'origine annulé (erreur de saisie, chèque impayé) ou prélèvement d'origine rejeté.
 CREATE OR REPLACE FUNCTION public.ent_pay_credit_reste(p_etab UUID, p_credit UUID) RETURNS BIGINT
 LANGUAGE sql STABLE
 SET search_path = pg_catalog, public, pg_temp
 AS $$
-    SELECT c.montant_centimes - COALESCE((SELECT sum(CASE WHEN m.type = 'restitution' THEN -m.montant_centimes ELSE m.montant_centimes END)
+    SELECT CASE WHEN EXISTS (SELECT 1 FROM public.ent_fin_reglement_annulation a
+                              WHERE a.etablissement_id = c.etablissement_id AND a.reglement_id = c.source_reglement_id)
+                  OR EXISTS (SELECT 1 FROM public.ent_fac_sepa_prelevement p
+                              WHERE p.etablissement_id = c.etablissement_id AND p.id = c.source_prelevement_id AND p.statut = 'rejete')
+                THEN 0 ELSE
+           c.montant_centimes - COALESCE((SELECT sum(CASE WHEN m.type = 'restitution' THEN -m.montant_centimes ELSE m.montant_centimes END)
                                              FROM public.ent_pay_credit_mouvement m
-                                            WHERE m.etablissement_id = c.etablissement_id AND m.credit_id = c.id), 0)
+                                            WHERE m.etablissement_id = c.etablissement_id AND m.credit_id = c.id), 0) END
       FROM public.ent_pay_credit c WHERE c.etablissement_id = p_etab AND c.id = p_credit;
 $$;
 
@@ -134,18 +145,24 @@ BEGIN
         RAISE EXCEPTION 'ent_pay_credit : suppression interdite' USING ERRCODE = '23514';
     END IF;
     IF TG_OP = 'INSERT' THEN
+        -- Aucun crédit ne naît d'un règlement annulé : l'argent n'est pas entré.
+        IF NEW.source_reglement_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.ent_fin_reglement_annulation a
+               WHERE a.etablissement_id = NEW.etablissement_id AND a.reglement_id = NEW.source_reglement_id) THEN
+            RAISE EXCEPTION 'ent_pay_credit : le règlement d''origine est annulé' USING ERRCODE = '23514';
+        END IF;
         RETURN NEW;
     END IF;
     IF NEW.id <> OLD.id OR NEW.etablissement_id <> OLD.etablissement_id OR NEW.numero <> OLD.numero OR NEW.foyer_id <> OLD.foyer_id
        OR NEW.origine <> OLD.origine OR NEW.montant_centimes <> OLD.montant_centimes
-       OR NEW.source_reglement_id IS DISTINCT FROM OLD.source_reglement_id OR NEW.source_avoir_id IS DISTINCT FROM OLD.source_avoir_id THEN
+       OR NEW.source_reglement_id IS DISTINCT FROM OLD.source_reglement_id OR NEW.source_avoir_id IS DISTINCT FROM OLD.source_avoir_id
+       OR NEW.source_prelevement_id IS DISTINCT FROM OLD.source_prelevement_id THEN
         RAISE EXCEPTION 'ent_pay_credit : seule la dormance évolue' USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
 END;
 $$;
 DROP TRIGGER IF EXISTS ent_pay_credit_ajout_seul_trg ON public.ent_pay_credit;
-CREATE TRIGGER ent_pay_credit_ajout_seul_trg BEFORE UPDATE OR DELETE ON public.ent_pay_credit
+CREATE TRIGGER ent_pay_credit_ajout_seul_trg BEFORE INSERT OR UPDATE OR DELETE ON public.ent_pay_credit
     FOR EACH ROW EXECUTE FUNCTION public.ent_pay_credit_ajout_seul();
 
 CREATE OR REPLACE FUNCTION public.ent_pay_remboursement_garde() RETURNS trigger

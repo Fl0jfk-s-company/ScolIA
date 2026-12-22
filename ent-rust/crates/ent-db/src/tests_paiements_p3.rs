@@ -71,7 +71,10 @@ pub(crate) fn direction(c: &LaboCast) -> (Uuid, &'static str) {
 
 /// Qui propose (`facturation.parametrer`) et qui valide en second (`facturation.exporter`, autre personne) : on cherche, parmi la
 /// direction et la comptabilité du jeu de labo, un couple (proposant, validateur) qui a les droits.
-pub(crate) async fn couple_n3(ent: &PgEnt, c: &LaboCast) -> ((Uuid, &'static str), (Uuid, &'static str)) {
+pub(crate) async fn couple_n3(
+    ent: &PgEnt,
+    c: &LaboCast,
+) -> ((Uuid, &'static str), (Uuid, &'static str)) {
     let etab = c.etablissement_id;
     let mut param = Vec::new();
     let mut export = Vec::new();
@@ -852,7 +855,8 @@ async fn prenotification_prouvee_lot_fichier_remise_et_execution() {
             lot.lot.id,
             &RemettreLotBody {
                 mode: Some("ebics".into()),
-                reference: None
+                reference: None,
+                depose_le: None,
             },
             jour,
             maintenant
@@ -869,7 +873,8 @@ async fn prenotification_prouvee_lot_fichier_remise_et_execution() {
                 lot.lot.id,
                 &RemettreLotBody {
                     mode: None,
-                    reference: None
+                    reference: None,
+                    depose_le: None,
                 },
                 jour_mars,
                 maintenant
@@ -888,6 +893,7 @@ async fn prenotification_prouvee_lot_fichier_remise_et_execution() {
             &RemettreLotBody {
                 mode: None,
                 reference: Some("dépôt portail 1".into()),
+                depose_le: None,
             },
             jour,
             maintenant + Duration::hours(4),
@@ -908,7 +914,8 @@ async fn prenotification_prouvee_lot_fichier_remise_et_execution() {
             lot.lot.id,
             &RemettreLotBody {
                 mode: None,
-                reference: None
+                reference: None,
+                depose_le: None,
             },
             jour,
             maintenant
@@ -1109,7 +1116,8 @@ async fn prenotification_prouvee_lot_fichier_remise_et_execution() {
                 mai.lot.id,
                 &RemettreLotBody {
                     mode: None,
-                    reference: None
+                    reference: None,
+                    depose_le: None,
                 },
                 jour,
                 maintenant

@@ -126,6 +126,48 @@ async fn etat_de_creance(
     Ok((total, pieces))
 }
 
+/// Ce qui reste dû sur des échéances **gelées** (antérieures ou égales à la dernière recevabilité, procédure close ou non) : ni plan
+/// amiable, ni mise en demeure, ni injonction ne porte dessus.
+pub(crate) async fn du_gele(conn: &mut sqlx::PgConnection, etab: Uuid, foyer: Uuid) -> Result<i64, EntDbError> {
+    let (recevabilite,): (Option<NaiveDate>,) =
+        sqlx::query_as("SELECT max(date_recevabilite) FROM ent_pay_surendettement WHERE etablissement_id = $1 AND foyer_id = $2")
+            .bind(etab)
+            .bind(foyer)
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(db)?;
+    match recevabilite {
+        Some(d) => Ok(etat_de_creance(conn, etab, foyer, d).await?.0),
+        None => Ok(0),
+    }
+}
+
+/// Refuse tout recouvrement amiable ou forcé pendant une procédure (R-P25) ; `depuis` : ni sur un acte préparé avant sa déclaration.
+pub(crate) async fn refuser_si_surendettement(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    foyer: Uuid,
+    depuis: Option<DateTime<Utc>>,
+) -> Result<(), EntDbError> {
+    let (en_cours, posterieure): (bool, bool) = sqlx::query_as(
+        "SELECT coalesce(bool_or(statut IN ('ouvert', 'plan', 'mesures')), false), coalesce(bool_or(ouvert_le > $3), false)
+           FROM ent_pay_surendettement WHERE etablissement_id = $1 AND foyer_id = $2",
+    )
+    .bind(etab)
+    .bind(foyer)
+    .bind(depuis)
+    .fetch_one(conn)
+    .await
+    .map_err(db)?;
+    if en_cours {
+        return Err(conflit("ce foyer est en procédure de surendettement : relances, plans et poursuites sont gelés"));
+    }
+    if posterieure {
+        return Err(conflit("une procédure de surendettement a été déclarée depuis : la dette a changé, clore cet acte et le refaire"));
+    }
+    Ok(())
+}
+
 impl PgEnt {
     /// PAY-213 et PAY-214 : déclarer la procédure et figer l'état de créance.
     pub async fn declarer_surendettement_for_actor(

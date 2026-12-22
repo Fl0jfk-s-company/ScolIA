@@ -51,7 +51,7 @@ pub struct RechargeBody {
     pub reference: Option<String>,
     #[serde(default)]
     pub jour: Option<NaiveDate>,
-    /// Clé d'idempotence : un second envoi avec la même clé est refusé (409).
+    /// Clé aléatoire de l'envoi. Même clé et même contenu : la recharge déjà enregistrée est rendue ; contenu différent : refus (409).
     #[serde(default)]
     pub cle_idempotence: Option<String>,
 }

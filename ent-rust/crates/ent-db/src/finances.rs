@@ -5037,12 +5037,13 @@ pub(crate) async fn compte_tx(
     }
     echeances.sort_by_key(|e| (e.echeance.date_echeance, e.echeance.rang));
     let solde: i64 = factures.iter().map(FactureRow::reste).sum();
-    // Crédit : trop-perçus non imputés + avoirs émis non imputés.
+    // Crédit : trop-perçus non imputés (hors règlements annulés, déjà repris ou non au registre des crédits) + avoirs émis non imputés.
     let (trop_percu,): (i64,) = sqlx::query_as(
-        "SELECT (coalesce((SELECT sum(non_impute_centimes) FROM ent_fin_reglement WHERE etablissement_id = $1 AND foyer_id = $2), 0)
-               - coalesce((SELECT sum(CASE WHEN m.type = 'restitution' THEN -m.montant_centimes ELSE m.montant_centimes END)
-                             FROM ent_pay_credit_mouvement m JOIN ent_pay_credit c ON c.id = m.credit_id
-                            WHERE c.etablissement_id = $1 AND c.foyer_id = $2 AND c.origine = 'trop_percu'), 0))::BIGINT",
+        "SELECT (coalesce((SELECT sum(r.non_impute_centimes) FROM ent_fin_reglement r WHERE r.etablissement_id = $1 AND r.foyer_id = $2
+                              AND NOT EXISTS (SELECT 1 FROM ent_pay_credit c WHERE c.source_reglement_id = r.id)
+                              AND NOT EXISTS (SELECT 1 FROM ent_fin_reglement_annulation a WHERE a.etablissement_id = r.etablissement_id AND a.reglement_id = r.id)), 0)
+               + coalesce((SELECT sum(ent_pay_credit_reste(c.etablissement_id, c.id)) FROM ent_pay_credit c
+                            WHERE c.etablissement_id = $1 AND c.foyer_id = $2 AND c.origine IN ('trop_percu', 'trop_percu_prelevement')), 0))::BIGINT",
     )
     .bind(etab)
     .bind(foyer)

@@ -33,7 +33,8 @@ pub struct EncaisserBody {
     /// Imputation désignée ; absente ou vide : les plus anciennes pièces d'abord.
     #[serde(default)]
     pub imputations: Option<Vec<ImputationDemandee>>,
-    /// Clé choisie par le client pour un envoi : un second envoi avec la même clé est refusé (409), jamais enregistré deux fois.
+    /// Clé aléatoire choisie par le client pour un envoi. Même clé et même contenu : le règlement déjà enregistré est rendu, rien
+    /// n'est écrit deux fois. Même clé et contenu différent : refus (409).
     #[serde(default)]
     pub cle_idempotence: Option<String>,
 }
@@ -104,6 +105,9 @@ pub struct SerieBody {
     #[serde(default)]
     pub recu_le: Option<NaiveDate>,
     pub lignes: Vec<LigneSerie>,
+    /// Clé de l'envoi (90 caractères au plus) : chaque chèque a la clé `{clé}-{rang}`, un nouvel essai ne double aucun chèque.
+    #[serde(default)]
+    pub cle_idempotence: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,6 +118,9 @@ pub struct SerieEnregistreeDto {
     pub recu_numero: String,
     pub montant_centimes: i64,
     pub non_impute_centimes: i64,
+    /// Déjà enregistré par un envoi précédent de la même série.
+    #[serde(default)]
+    pub deja: bool,
 }
 
 /// Une ligne refusée : elle n'empêche pas les autres, elle part dans la file d'exceptions.

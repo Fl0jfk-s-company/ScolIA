@@ -4,7 +4,7 @@
 //! |---------------|---------------------------------------------------------------------------------------------------|
 //! | `paiement`    | montants payés sur la période, **par élève et par catégorie** (employeur, comité d'entreprise, CAF)  |
 //! | `frais_garde` | montants payés pour la **garde seule** (garderie, étude, périscolaire) des enfants de moins de 6 ans ; la cantine est exclue |
-//! | `quitus`      | « aucune somme due au … » : refusé tant qu'une somme est due                                       |
+//! | `quitus`      | « aucune somme due au … » : refusé tant qu'une seule facture garde un reste dû                      |
 //! | `releve`      | factures émises et paiements de la période, dans l'ordre du temps                                  |
 //!
 //! Garanties : **montants seulement** (aucune adresse, aucun IBAN, aucune note) ; un payeur ne délivre que les attestations des
@@ -102,15 +102,41 @@ async fn foyers_payeur(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> Resul
 
 type LigneBrute = (Option<Uuid>, String, Option<NaiveDate>, i64);
 
-/// Paiements nets de la période répartis par (élève, catégorie), pièce par pièce, au prorata des lignes positives.
+/// Encaissement `e` né de l'imputation d'un crédit dont l'argent est **déjà** compté ailleurs : avoir (payé avec la pièce d'origine),
+/// prélèvement en trop (encaissé en entier), bourse, voyage, caution. Le trop-perçu d'un règlement, lui, n'est compté qu'à son imputation.
+const IMPUTATION_DEJA_COMPTEE: &str = "EXISTS (SELECT 1 FROM ent_pay_credit_mouvement m JOIN ent_pay_credit c ON c.etablissement_id = m.etablissement_id AND c.id = m.credit_id
+             WHERE m.etablissement_id = e.etablissement_id AND m.type = 'imputation' AND m.encaissement_id = e.id AND c.origine <> 'trop_percu')";
+
+/// Argent rendu au foyer dans la période, avec la pièce dont il vient : l'avoir, ou la facture du prélèvement en trop.
+async fn remboursements(conn: &mut PgConnection, etab: Uuid, foyer: Uuid, debut: NaiveDate, fin: NaiveDate) -> Result<Vec<(Uuid, i64, NaiveDate, String)>, EntDbError> {
+    sqlx::query_as(
+        "SELECT f.id, r.montant_centimes, r.execute_le, f.numero FROM ent_pay_remboursement r
+           JOIN ent_pay_credit c ON c.etablissement_id = r.etablissement_id AND c.id = r.credit_id
+           LEFT JOIN ent_fac_sepa_prelevement p ON p.etablissement_id = c.etablissement_id AND p.id = c.source_prelevement_id
+           JOIN ent_fac_facture f ON f.etablissement_id = c.etablissement_id AND f.id = COALESCE(c.source_avoir_id, p.facture_id)
+          WHERE r.etablissement_id = $1 AND r.foyer_id = $2 AND r.statut = 'execute' AND r.execute_le BETWEEN $3 AND $4
+            AND c.origine IN ('avoir', 'trop_percu_prelevement') ORDER BY r.execute_le, r.numero",
+    )
+    .bind(etab)
+    .bind(foyer)
+    .bind(debut)
+    .bind(fin)
+    .fetch_all(conn)
+    .await
+    .map_err(db)
+}
+
+/// Paiements nets de la période répartis par (élève, catégorie), pièce par pièce, au prorata des lignes : ce que le foyer a **versé**
+/// (jamais l'imputation d'un avoir), moins ce qui lui a été remboursé.
 async fn paiements_repartis(conn: &mut PgConnection, etab: Uuid, foyer: Uuid, debut: NaiveDate, fin: NaiveDate) -> Result<Vec<(Option<Uuid>, String, i64)>, EntDbError> {
-    let enc: Vec<(Uuid, i64)> = sqlx::query_as(
+    let mut flux: Vec<(Uuid, i64)> = sqlx::query_as(&format!(
         "SELECT e.facture_id, sum(e.montant_centimes)::bigint FROM ent_fac_encaissement e
            JOIN ent_fac_facture f ON f.id = e.facture_id AND f.etablissement_id = e.etablissement_id
           WHERE e.etablissement_id = $1 AND f.foyer_id = $2
             AND (e.encaisse_at AT TIME ZONE 'Europe/Paris')::date BETWEEN $3 AND $4
-          GROUP BY e.facture_id",
-    )
+            AND NOT {IMPUTATION_DEJA_COMPTEE}
+          GROUP BY e.facture_id"
+    ))
     .bind(etab)
     .bind(foyer)
     .bind(debut)
@@ -118,17 +144,21 @@ async fn paiements_repartis(conn: &mut PgConnection, etab: Uuid, foyer: Uuid, de
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
+    flux.extend(remboursements(conn, etab, foyer, debut, fin).await?.into_iter().map(|r| (r.0, -r.1)));
     let mut cumul: BTreeMap<(Option<Uuid>, String), i64> = BTreeMap::new();
-    for (facture, montant) in enc {
+    for (piece, montant) in flux {
         if montant == 0 {
             continue;
         }
+        // Les lignes d'un avoir sont négatives : leur poids est leur valeur absolue.
         let lignes: Vec<(Option<Uuid>, String, i64)> = sqlx::query_as(
-            "SELECT eleve_id, COALESCE(categorie, 'autre'), (quantite * montant_unitaire_centimes)::bigint FROM ent_fac_ligne
-              WHERE etablissement_id = $1 AND facture_id = $2 AND quantite * montant_unitaire_centimes > 0 ORDER BY id",
+            "SELECT l.eleve_id, COALESCE(l.categorie, 'autre'), abs(l.quantite * l.montant_unitaire_centimes)::bigint FROM ent_fac_ligne l
+               JOIN ent_fac_facture f ON f.id = l.facture_id AND f.etablissement_id = l.etablissement_id
+              WHERE l.etablissement_id = $1 AND l.facture_id = $2
+                AND l.quantite * l.montant_unitaire_centimes * (CASE f.type_piece WHEN 'avoir' THEN -1 ELSE 1 END) > 0 ORDER BY l.id",
         )
         .bind(etab)
-        .bind(facture)
+        .bind(piece)
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
@@ -161,7 +191,12 @@ impl PgEnt {
         if self.a_action_etablissement(etab, actor, role, action).await? {
             let f = demande.ok_or_else(|| invalide("compte (foyer) obligatoire"))?;
             foyer_existe(conn, etab, f).await?;
-            return Ok((f, true));
+            // Une attestation se lit : sans `paiements.lire`, seulement pour le compte ouvert au guichet (ou le sien, plus bas).
+            match self.exiger_lecture_paiements(etab, actor, role, Some(f)).await {
+                Ok(()) => return Ok((f, true)),
+                Err(EntDbError::Forbidden) => {}
+                Err(e) => return Err(e),
+            }
         }
         let mes = foyers_payeur(conn, etab, actor).await?;
         match demande {
@@ -211,20 +246,24 @@ impl PgEnt {
                     let n = eleve_libelles(&mut tx, etab, &ids).await?;
                     rep.retain(|r| r.0.and_then(|e| n.get(&e)).and_then(|x| x.1).is_some_and(|nais| moins_de_six_ans(nais, fin.year())));
                 }
-                if rep.is_empty() {
+                if rep.iter().map(|r| r.2).sum::<i64>() <= 0 {
                     return Err(conflit("aucun paiement correspondant sur cette période"));
                 }
                 brut = rep.into_iter().map(|r| (r.0, r.1, None, r.2)).collect();
             }
             "quitus" => {
                 let (du,): (i64,) = sqlx::query_as(
-                    "SELECT (COALESCE((SELECT sum(f.total_centimes) FROM ent_fac_facture f
-                                        WHERE f.etablissement_id = $1 AND f.foyer_id = $2 AND f.statut IN ('emise', 'soldee')
-                                          AND (f.emise_at AT TIME ZONE 'Europe/Paris')::date <= $3), 0)
-                          - COALESCE((SELECT sum(e.montant_centimes) FROM ent_fac_encaissement e
-                                        JOIN ent_fac_facture f ON f.id = e.facture_id AND f.etablissement_id = e.etablissement_id
-                                       WHERE e.etablissement_id = $1 AND f.foyer_id = $2
-                                         AND (e.encaisse_at AT TIME ZONE 'Europe/Paris')::date <= $3), 0))::bigint",
+                    // Pièce par pièce : un avoir (imputé, remboursé ou libre) ne masque jamais une autre facture impayée.
+                    "SELECT COALESCE(sum(GREATEST(f.total_centimes
+                              - COALESCE((SELECT sum(e.montant_centimes) FROM ent_fac_encaissement e
+                                           WHERE e.etablissement_id = f.etablissement_id AND e.facture_id = f.id
+                                             AND (e.encaisse_at AT TIME ZONE 'Europe/Paris')::date <= $3), 0)
+                              - COALESCE((SELECT sum(x.montant_centimes) FROM ent_fin_lettrage x
+                                           WHERE x.etablissement_id = f.etablissement_id AND x.facture_id = f.id AND x.piece = 'avoir'
+                                             AND (x.created_at AT TIME ZONE 'Europe/Paris')::date <= $3), 0), 0)), 0)::bigint
+                       FROM ent_fac_facture f
+                      WHERE f.etablissement_id = $1 AND f.foyer_id = $2 AND f.type_piece = 'facture' AND f.statut IN ('emise', 'soldee')
+                        AND (f.emise_at AT TIME ZONE 'Europe/Paris')::date <= $3",
                 )
                 .bind(etab)
                 .bind(foyer)
@@ -257,7 +296,11 @@ impl PgEnt {
                     "SELECT (e.encaisse_at AT TIME ZONE 'Europe/Paris')::date, e.montant_centimes, f.numero FROM ent_fac_encaissement e
                        JOIN ent_fac_facture f ON f.id = e.facture_id AND f.etablissement_id = e.etablissement_id
                       WHERE e.etablissement_id = $1 AND f.foyer_id = $2
-                        AND (e.encaisse_at AT TIME ZONE 'Europe/Paris')::date BETWEEN $3 AND $4 ORDER BY e.encaisse_at, e.id",
+                        AND (e.encaisse_at AT TIME ZONE 'Europe/Paris')::date BETWEEN $3 AND $4
+                        AND NOT EXISTS (SELECT 1 FROM ent_pay_credit_mouvement m
+                              JOIN ent_pay_credit c ON c.etablissement_id = m.etablissement_id AND c.id = m.credit_id
+                             WHERE m.etablissement_id = e.etablissement_id AND m.encaissement_id = e.id AND c.origine IN ('avoir', 'trop_percu_prelevement'))
+                      ORDER BY e.encaisse_at, e.id",
                 )
                 .bind(etab)
                 .bind(foyer)
@@ -271,6 +314,10 @@ impl PgEnt {
                 }
                 for e in enc {
                     brut.push((None, format!("Paiement ({})", e.2), Some(e.0), -e.1));
+                }
+                // L'avoir figure déjà parmi les pièces : son remboursement le compense, son imputation n'est pas un paiement.
+                for r in remboursements(&mut tx, etab, foyer, debut, fin).await? {
+                    brut.push((None, format!("Remboursement ({})", r.3), Some(r.2), r.1));
                 }
                 brut.sort_by_key(|a| a.2);
                 if brut.is_empty() {
@@ -417,18 +464,16 @@ impl PgEnt {
         Ok(v)
     }
 
-    /// Attestations déjà délivrées d'un compte (guichet : `paiements.lire` ; famille : ses comptes via `mes_attestations`).
+    /// Attestations déjà délivrées d'un compte (`paiements.lire`, ou le compte ouvert au guichet ; famille : ses comptes via `mes_attestations`).
     pub async fn attestations_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, foyer: Uuid) -> Result<Vec<AttestationDto>, EntDbError> {
-        if !self.a_action_etablissement(etab, actor, role, Action::PaiementsLire).await? {
-            return Err(EntDbError::Forbidden);
-        }
+        self.exiger_lecture_paiements(etab, actor, role, Some(foyer)).await?;
         let mut tx = self.fin_tx(etab).await?;
         let v = self.attestations_charger(&mut tx, etab, &[foyer], None).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
-    /// Une attestation : le guichet (`paiements.lire`) ou un payeur du compte.
+    /// Une attestation : `paiements.lire`, le guichet (compte ouvert) ou un payeur du compte.
     pub async fn attestation_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<AttestationDto, EntDbError> {
         let mut tx = self.fin_tx(etab).await?;
         let (foyer,): (Uuid,) = sqlx::query_as("SELECT foyer_id FROM ent_fin_attestation WHERE etablissement_id = $1 AND id = $2")
@@ -438,7 +483,12 @@ impl PgEnt {
             .await
             .map_err(db)?
             .ok_or_else(introuvable)?;
-        self.attestation_foyer(etab, actor, role, &mut tx, Some(foyer), Action::PaiementsLire).await?;
+        let action = if self.a_action_etablissement(etab, actor, role, Action::PaiementsLire).await? {
+            Action::PaiementsLire
+        } else {
+            Action::PaiementsAttestation
+        };
+        self.attestation_foyer(etab, actor, role, &mut tx, Some(foyer), action).await?;
         let mut v = self.attestations_charger(&mut tx, etab, &[foyer], Some(id)).await?;
         tx.commit().await.map_err(db)?;
         v.pop().ok_or_else(introuvable)
