@@ -46,3 +46,6 @@ Le serveur reste seul juge des droits : l'écran n'ajoute aucune règle.
 
 Restent ouverts (mineurs) : l'appel est accepté un jour férié ou de vacances ; l'appartenance à l'établissement de la
 personne affectée ou désignée n'est pas vérifiée ; les menus de l'école sont montrés à tous les professeurs.
+
+À la relecture : l'instituteur affecté seulement par « Équipe de classe » (sans service d'enseignement) voit sa classe
+dans « mes classes » et le nom de ses élèves ; l'ATSEM non. Les champs sensibles restent masqués par le profil.

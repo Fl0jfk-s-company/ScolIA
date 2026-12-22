@@ -47,6 +47,24 @@ async fn portee_ma_classe_pour_le_professeur_des_ecoles() {
     assert_eq!(ent.ecole_equipe_lister(etab, "direction", c).await.unwrap().len(), 3);
     assert!(matches!(ent.ecole_equipe_lister(etab, "parent", c).await, Err(EntDbError::Forbidden)));
 
+    // La classe tenue par l'équipe figure dans « mes classes », sans service d'enseignement ; pas pour l'ATSEM.
+    // Une année propre à ce test : `classes_du_prof` ne retient qu'une année, celle qui couvre le jour demandé.
+    let jour = NaiveDate::from_ymd_opt(2077, 10, 4).unwrap();
+    sqlx::query("UPDATE ent_annee_scolaire SET date_debut = '2077-09-01', date_fin = '2078-06-30' WHERE id = (SELECT annee_id FROM ent_classe WHERE id = $1)")
+        .bind(c)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(ent.classes_du_prof(etab, titulaire, jour).await.unwrap().iter().any(|k| k.id == c));
+    assert!(ent.classes_du_prof(etab, autre, jour).await.unwrap().is_empty());
+    assert!(ent.ecole_prof_tient_la_classe(etab, "prof", titulaire, c, jour).await.unwrap());
+    assert!(!ent.ecole_prof_tient_la_classe(etab, "prof", autre, c, jour).await.unwrap());
+    sqlx::query("UPDATE ent_annee_scolaire SET date_debut = '2090-09-01', date_fin = '2091-06-30' WHERE id = (SELECT annee_id FROM ent_classe WHERE id = $1)")
+        .bind(c)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+
     // Le titulaire fait l'appel et écrit le cahier journal de sa classe ; ni l'ATSEM, ni la remplaçante hors dates,
     // ni un professeur non affecté.
     let a = ent.ecole_appel_ouvrir_for_actor(etab, "prof", titulaire, c, lundi, "matin").await.unwrap();

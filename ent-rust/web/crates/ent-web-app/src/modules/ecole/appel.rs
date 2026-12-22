@@ -346,7 +346,7 @@ fn FeuilleEcole(ouvert: Ouvert, recharger: Callback<()>) -> impl IntoView {
                                                                 view! {
                                                                     <button
                                                                         type="button"
-                                                                        class=move || if v.choix.get() == Some(c) { "ui-bouton ui-bouton--primaire ui-bouton--compact" } else { "ui-bouton ui-bouton--secondaire ui-bouton--compact" }
+                                                                        class=move || if v.choix.get() == Some(c) { "ui-btn ui-btn--primaire ui-btn--compact" } else { "ui-btn ui-btn--secondaire ui-btn--compact" }
                                                                         aria-pressed=move || (v.choix.get() == Some(c)).to_string()
                                                                         disabled=cloture
                                                                         on:click=move |_| v.choix.set(Some(c))
