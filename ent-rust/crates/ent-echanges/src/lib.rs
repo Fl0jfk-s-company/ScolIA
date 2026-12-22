@@ -9,12 +9,17 @@
 //! garde-fous n'est ni lu ni conservé au-delà de la quarantaine (R-X6).
 
 pub mod catalogue;
+pub mod differences;
 pub mod garde_fous;
 pub mod memoire_source;
 pub mod rapprochement;
 
 pub use catalogue::{
     Canal, Catalogue, ConnecteurDecl, ErreurCatalogue, Famille, ProfilEtab, Sens, StatutConnecteur,
+};
+pub use differences::{
+    application_automatique, b_devient_e, classer, Action, Classe, ConditionsAuto, Decision,
+    Entrant as ValeurEntrante, Val,
 };
 pub use garde_fous::{
     empreinte_sha256, evaluer_fichier, ContexteEtablissement, Identification, Motif, Verdict,
