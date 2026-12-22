@@ -190,6 +190,7 @@ fn FormAvenant(contrat: Uuid, ecriture: Ecriture) -> impl IntoView {
     let jour = RwSignal::new(aujourdhui().to_string());
     let fin = RwSignal::new(String::new());
     let detail = RwSignal::new(String::new());
+    let derogatoire = RwSignal::new(false);
     let erreur = RwSignal::new(None::<String>);
     let soumettre = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
@@ -211,9 +212,10 @@ fn FormAvenant(contrat: Uuid, ecriture: Ecriture) -> impl IntoView {
             return erreur.set(Some("Le détail de l'avenant est obligatoire.".to_string()));
         }
         erreur.set(None);
+        let derog = derogatoire.get_untracked();
         ecriture.lancer(async move {
             session::client()
-                .apprentissage_avenant(contrat, d, nouvelle_fin, t.trim())
+                .apprentissage_avenant(contrat, d, nouvelle_fin, t.trim(), derog)
                 .await?;
             Ok("Avenant enregistré.".to_string())
         });
@@ -225,6 +227,11 @@ fn FormAvenant(contrat: Uuid, ecriture: Ecriture) -> impl IntoView {
                 <ChampTexte id=format!("av-j-{contrat}") libelle="Date d'effet" valeur=jour aide="AAAA-MM-JJ" requis=true/>
                 <ChampTexte id=format!("av-f-{contrat}") libelle="Nouvelle fin" valeur=fin aide="AAAA-MM-JJ ; facultatif."/>
                 <ChampTexte id=format!("av-d-{contrat}") libelle="Détail" valeur=detail requis=true/>
+                <label>
+                    <input type="checkbox" prop:checked=move || derogatoire.get() on:change=move |ev| derogatoire.set(event_target_checked(&ev))/>
+                    " Durée dérogatoire légale (contrat jusqu'à 4 ans au lieu de 3)"
+                </label>
+                <p class="texte-attenue">"La raison n'est ni demandée ni enregistrée."</p>
                 {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
                 <div class="fgc-actions"><Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Enregistrer l'avenant"</Bouton></div>
             </form>
