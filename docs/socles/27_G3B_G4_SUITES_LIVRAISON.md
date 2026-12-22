@@ -86,3 +86,33 @@ manuel : `rang` facultatif ; contenu : `elements_reserves_direction`).
 ## Vérification locale
 
 Voir le message de PR (exécutions sur Postgres 16 local).
+
+## Réglages proposés (22 décembre 2026)
+
+Statut : **proposé** ; revue de sécurité demandée (suppression dans une table protégée).
+
+### TR35. Durée des traces d'accès, par établissement
+
+- **Règle** : les traces d'un établissement sont effacées à SON échéance, par mois entier échu, sans attendre la plus longue
+  durée de tous. La suppression de partition reste, pour les partitions échues partout.
+- **Défaut** : 12 mois. **Réglage** : `rgp_reglage.acces_trace_mois` (12 à 60, inchangé), écran « Réglages des accès » ;
+  **au-delà de 12 mois, un motif écrit est exigé** et journalisé (`rgp_reglage_journal.motif`). Les réglages existants ne sont
+  ni réduits ni redemandés.
+- **Source** : CNIL, délibération 2021-122 (journalisation) : six mois à un an recommandés, trois ans au plus dans les cas
+  courants avec justification écrite, au-delà seulement si un texte ou un risque particulier l'impose.
+- **Mécanisme** (migration 6465) : `acc_trace_effacer_mois(établissement, mois, instant)`, `SECURITY DEFINER`, `search_path`
+  fixé, exécution retirée à `PUBLIC`. Elle exige le contexte du même établissement, relit la durée (plancher 12), n'accepte
+  pas une horloge avancée, reporte s'il y a une demande ouverte ou un contrôle ouvert, et écrit au registre `acc_purge`
+  (établissement et nombre de lignes, aucune identité). Le déclencheur d'ajout seul ne laisse passer un `DELETE` que sous
+  l'identité du propriétaire avec le laissez-passer de la transaction (`acc_trace_effacement`).
+- **Baisse de la durée** : la durée retenue pour effacer est la plus longue en vigueur dans les 30 derniers jours
+  (`acc_trace_duree_retenue`, lue dans `rgp_reglage_journal`), par l'effacement d'un établissement comme par le calcul de la
+  purge par partition. La baisse exige motif et confirmation ; l'écran annonce la date à partir de laquelle l'effacement suivra.
+- **Purge par partition (2546), refermée** : exécution retirée à `PUBLIC`, échéance bornée par `now()`, registre daté par la base.
+- **La copie n'est pas effacée** : chaque consultation est aussi écrite dans `ent_journal_modif` (même identifiant), journal en
+  ajout seul, sans purge. La durée réglée ne limite donc PAS la conservation de cette information ; l'écran le dit.
+- **Question ouverte (à trancher)** : quelle durée pour les lignes `consultation` de `ent_journal_modif`, et faut-il les purger
+  ou cesser de les y copier ? Rien n'est purgé dans ce journal par ce lot.
+- **Limites** : le propriétaire de la base reste capable de tout (il peut désactiver les déclencheurs). Les 30 jours reposent
+  sur le journal des réglages : un `UPDATE` SQL direct de `rgp_reglage` sans ligne de journal les contourne. La suppression de
+  partition reste décidée par le service (la base n'impose que le plancher de 12 mois au rôle applicatif).

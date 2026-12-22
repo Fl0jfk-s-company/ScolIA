@@ -1,5 +1,6 @@
 //! Page `/web/paie/conges-arrets` : IJSS, indemnité de congés payés, provision. Le serveur revérifie droits et règles.
 
+use ent_types::paie_rh::DecompteCongesBody;
 use ent_web_api::ApiError;
 use ent_web_ui::{
     AccesRefuse, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Variante,
@@ -9,8 +10,8 @@ use leptos_meta::Title;
 use uuid::Uuid;
 
 use super::modele::{
-    jours_en_milli, lire_date, phrase_indemnite, phrase_jours, phrase_regularisation,
-    pourcent_en_pm,
+    jours_en_milli, lire_date, phrase_decompte, phrase_indemnite, phrase_jours,
+    phrase_regularisation, pourcent_en_pm, AVIS_TEMPS_PARTIEL, FERIES_TRAVAILLABLES,
 };
 use crate::modules::paie_variables::modele::{euros, montant_en_centimes};
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
@@ -410,6 +411,7 @@ fn Contenu() -> impl IntoView {
                 <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=saisir>"Enregistrer le relevé"</Bouton>
             </div>
         </section>
+        <SectionDecompte ecriture=ecriture version=version/>
         <section class="rh-section" aria-labelledby="cg-conges">
             <h3 id="cg-conges" class="vs-section-titre">"Indemnité de congés payés"</h3>
             <p class="texte-attenue">"Le plus favorable du maintien de salaire et du dixième de la rémunération de la période de référence (juin à mai). Les valeurs doivent être validées au référentiel ; à faire confirmer par l'expert paie."</p>
@@ -429,7 +431,8 @@ fn Contenu() -> impl IntoView {
                 }.into_any(),
             }}
             <ChampTexte id="cg-annee" libelle="Année de juin de la période de référence (2025 = juin 2025 à mai 2026)" valeur=annee requis=true inputmode="numeric"/>
-            <ChampTexte id="cg-jours" libelle="Jours de congés pris" valeur=jours requis=true inputmode="decimal"/>
+            <ChampTexte id="cg-jours" libelle="Jours de congés pris (dans le décompte de l'employeur)" valeur=jours requis=true inputmode="decimal"/>
+            <p class="texte-attenue">{AVIS_TEMPS_PARTIEL}</p>
             <div class="rh-actions">
                 <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=calculer>"Calculer l'indemnité"</Bouton>
             </div>
@@ -616,6 +619,93 @@ fn Contenu() -> impl IntoView {
             <ChampTexte id="cg-t-coef" libelle="Coefficient d'assujettissement en %" valeur=coefficient requis=true inputmode="decimal"/>
             <div class="rh-actions">
                 <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=taxer>"Calculer la taxe"</Bouton>
+            </div>
+        </section>
+    }
+}
+
+/// Réglage de l'employeur : décompte des congés payés et fériés travaillés (`rh.parametrer`, revérifié par le serveur).
+#[component]
+fn SectionDecompte(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
+    let employeurs = LocalResource::new(move || {
+        let _ = version.get();
+        async { session::client().rh_employeurs().await }
+    });
+    let employeur = RwSignal::new(String::new());
+    let mode = RwSignal::new("ouvrables".to_string());
+    let feries: Vec<(&'static str, &'static str, RwSignal<bool>)> = FERIES_TRAVAILLABLES
+        .iter()
+        .map(|(c, l)| (*c, *l, RwSignal::new(false)))
+        .collect();
+    let a_compter = RwSignal::new(String::new());
+    let confirmer = RwSignal::new(false);
+    // Le formulaire reprend le réglage enregistré de l'employeur choisi.
+    let cases = feries.clone();
+    Effect::new(move |_| {
+        let id = employeur.get();
+        if let Some(Ok(l)) = employeurs.get() {
+            if let Some(e) = l.iter().find(|e| e.id.to_string() == id) {
+                mode.set(e.conges_mode.clone());
+                for (c, _, coche) in &cases {
+                    coche.set(e.feries_travailles.iter().any(|x| x == c));
+                }
+            }
+        }
+    });
+    let cases = feries.clone();
+    let enregistrer = Callback::new(move |_| {
+        let id = employeur.get_untracked();
+        let date = a_compter.get_untracked();
+        let corps = DecompteCongesBody {
+            mode: mode.get_untracked(),
+            feries_travailles: cases
+                .iter()
+                .filter(|(_, _, coche)| coche.get_untracked())
+                .map(|(c, _, _)| c.to_string())
+                .collect(),
+            a_compter_du: lire_date(&date),
+            confirmer_conversion: confirmer.get_untracked(),
+        };
+        ecriture.lancer(async move {
+            let id: Uuid = id
+                .parse()
+                .map_err(|_| invalide("Choisissez un employeur."))?;
+            if !date.trim().is_empty() && corps.a_compter_du.is_none() {
+                return Err(invalide("Date invalide (AAAA-MM-JJ)."));
+            }
+            session::client()
+                .rh_regler_decompte_conges(id, &corps)
+                .await?;
+            Ok("Décompte des congés enregistré.".to_string())
+        });
+    });
+    view! {
+        <section class="rh-section" aria-labelledby="cg-mode">
+            <h3 id="cg-mode" class="vs-section-titre">"Décompte des congés payés"</h3>
+            <p class="texte-attenue">"Le même mode vaut pour l'acquisition, le décompte, le solde et l'indemnité. Il ne change rien aux congés déjà comptés ; avec des soldes existants, il ne change qu'au 1er juin, avant toute acquisition ou prise de la période, et les soldes sont convertis."</p>
+            {move || {
+                let options: Vec<(String, String)> = match employeurs.get() {
+                    Some(Ok(l)) => l.iter().map(|e| (e.id.to_string(), e.raison_sociale.clone())).collect(),
+                    _ => Vec::new(),
+                };
+                view! { <Selection id="cg-mode-e" libelle="Employeur" valeur=employeur options=options requis=true/> }
+            }}
+            <Selection id="cg-mode-m" libelle="Mode de décompte" valeur=mode options=vec![
+                ("ouvrables".to_string(), "Jours ouvrables (30 par an)".to_string()),
+                ("ouvres".to_string(), "Jours ouvrés (25 par an)".to_string()),
+            ]/>
+            <p>{move || phrase_decompte(&mode.get())}</p>
+            <p class="texte-attenue">{AVIS_TEMPS_PARTIEL}</p>
+            <fieldset>
+                <legend>"Jours fériés travaillés (décomptés comme des jours ordinaires)"</legend>
+                {feries.iter().map(|(c, l, coche)| view! {
+                    <Case id=format!("cg-ferie-{c}") libelle=l.to_string() coche=*coche/>
+                }).collect_view()}
+            </fieldset>
+            <ChampTexte id="cg-mode-du" libelle="Changement de mode : à compter du 1er juin (AAAA-MM-JJ)" valeur=a_compter/>
+            <Case id="cg-mode-ok" libelle="Convertir les soldes existants (5/6 ou 6/5, arrondi en faveur du salarié)" coche=confirmer/>
+            <div class="rh-actions">
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=enregistrer>"Enregistrer le décompte"</Bouton>
             </div>
         </section>
     }

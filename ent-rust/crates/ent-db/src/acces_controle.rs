@@ -178,6 +178,7 @@ pub struct ChangementReglage {
     pub reglage: String,
     pub ancienne: Option<String>,
     pub nouvelle: String,
+    pub motif: Option<String>,
     pub le: DateTime<Utc>,
 }
 
@@ -368,6 +369,8 @@ pub struct AlerteVue {
 pub struct RapportPurge {
     pub purgees: Vec<NaiveDate>,
     pub differees: Vec<NaiveDate>,
+    /// Effacements à l'échéance propre d'un établissement (TR35) : (établissement, mois, lignes).
+    pub effacees: Vec<(Uuid, NaiveDate, i64)>,
 }
 
 pub fn libelle_regle(code: &str) -> &'static str {
@@ -481,6 +484,23 @@ impl PgEnt {
         reglage: &str,
         valeur: i32,
     ) -> Result<Vec<LigneReglage>, EntDbError> {
+        self.acces_reglage_modifier_motive(etab, acteur, role, reglage, valeur, None, false)
+            .await
+    }
+
+    /// Comme [`Self::acces_reglage_modifier`], avec le motif écrit, exigé pour conserver les traces plus de 12 mois (CNIL,
+    /// délibération 2021-122 : six mois à un an recommandés, au-delà avec justification écrite). Baisser la durée exige
+    /// aussi un motif, et une confirmation.
+    pub async fn acces_reglage_modifier_motive(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        reglage: &str,
+        valeur: i32,
+        motif: Option<&str>,
+        confirmer_baisse: bool,
+    ) -> Result<Vec<LigneReglage>, EntDbError> {
         self.exiger_action_etab(etab, acteur, role, Action::ConformiteGerer)
             .await?;
         let Some((code, _, min, max)) = REGLAGES.iter().find(|(c, _, _, _)| *c == reglage) else {
@@ -491,8 +511,24 @@ impl PgEnt {
                 "valeur hors des bornes du réglage",
             ));
         }
+        let motif = motif.map(str::trim).filter(|m| !m.is_empty());
+        if motif.is_some_and(|m| !(10..=500).contains(&m.chars().count())) {
+            return Err(EntDbError::SaisieInvalide(
+                "le motif compte de 10 à 500 caractères",
+            ));
+        }
+        if *code == "acces_trace_mois" && valeur > 12 && motif.is_none() {
+            return Err(EntDbError::SaisieInvalide(
+                "conserver les traces plus de 12 mois demande un motif écrit",
+            ));
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let avant = valeur_de(&lire_reglage_acces(&mut tx, etab).await?, code);
+        if *code == "acces_trace_mois" && valeur < avant && (motif.is_none() || !confirmer_baisse) {
+            return Err(EntDbError::SaisieInvalide(
+                "baisser la durée de conservation demande un motif écrit et une confirmation",
+            ));
+        }
         // Colonne choisie dans la liste fermée ci-dessus : jamais d'entrée libre.
         let sql = format!(
             "INSERT INTO rgp_reglage (etablissement_id, {code}, modifie_par_compte_id) VALUES ($1, $2, $3)
@@ -506,8 +542,9 @@ impl PgEnt {
             .execute(&mut *tx)
             .await?;
         sqlx::query(
-            "INSERT INTO rgp_reglage_journal (id, etablissement_id, reglage, ancienne_valeur, nouvelle_valeur, par_compte_id)
-             VALUES ($1, $2, $3, $4, $5, $6)",
+            "INSERT INTO rgp_reglage_journal (id, etablissement_id, reglage, ancienne_valeur, nouvelle_valeur, par_compte_id,
+                    motif)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
         )
         .bind(Uuid::new_v4())
         .bind(etab)
@@ -515,6 +552,7 @@ impl PgEnt {
         .bind(avant.to_string())
         .bind(valeur.to_string())
         .bind(acteur)
+        .bind(motif)
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
@@ -522,6 +560,43 @@ impl PgEnt {
     }
 
     /// Historique des réglages RGPD (les 100 dernières modifications).
+    /// Ce que l'écran annonce sur la durée des traces : durée retenue pour l'effacement, date à partir de laquelle une
+    /// baisse récente sera suivie (s'il y en a une), date qui vaudrait pour une baisse faite aujourd'hui.
+    pub async fn acces_trace_effacement_annonce(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(i32, Option<NaiveDate>, NaiveDate), EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::ConformiteGerer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let (retenue, reglee): (i32, i32) = (
+            sqlx::query_scalar("SELECT public.acc_trace_duree_retenue($1)")
+                .bind(etab)
+                .fetch_one(&mut *tx)
+                .await?,
+            lire_reglage_acces(&mut tx, etab).await?.trace_mois,
+        );
+        let en_cours: Option<NaiveDate> = sqlx::query_scalar(
+            "SELECT CASE WHEN max(le) IS NULL THEN NULL
+                         ELSE ent_aujourdhui_etab($1, max(le) + interval '30 days') END
+               FROM rgp_reglage_journal
+              WHERE etablissement_id = $1 AND reglage = 'acces_trace_mois' AND le > now() - interval '30 days'
+                AND ancienne_valeur ~ '^[0-9]{1,4}$' AND ancienne_valeur::int > $2",
+        )
+        .bind(etab)
+        .bind(reglee)
+        .fetch_one(&mut *tx)
+        .await?;
+        let si_baisse: NaiveDate =
+            sqlx::query_scalar("SELECT ent_aujourdhui_etab($1, now() + interval '30 days')")
+                .bind(etab)
+                .fetch_one(&mut *tx)
+                .await?;
+        Ok((retenue, en_cours, si_baisse))
+    }
+
     pub async fn acces_reglages_historique(
         &self,
         etab: Uuid,
@@ -538,20 +613,29 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let l: Vec<(String, Option<String>, String, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT reglage, ancienne_valeur, nouvelle_valeur, le FROM rgp_reglage_journal
+        let l: Vec<(
+            String,
+            Option<String>,
+            String,
+            Option<String>,
+            DateTime<Utc>,
+        )> = sqlx::query_as(
+            "SELECT reglage, ancienne_valeur, nouvelle_valeur, motif, le FROM rgp_reglage_journal
               WHERE etablissement_id = $1 ORDER BY le DESC, id LIMIT 100",
         )
         .bind(etab)
         .fetch_all(&mut *tx)
         .await?;
         Ok(l.into_iter()
-            .map(|(reglage, ancienne, nouvelle, le)| ChangementReglage {
-                reglage,
-                ancienne,
-                nouvelle,
-                le,
-            })
+            .map(
+                |(reglage, ancienne, nouvelle, motif, le)| ChangementReglage {
+                    reglage,
+                    ancienne,
+                    nouvelle,
+                    motif,
+                    le,
+                },
+            )
             .collect())
     }
 
@@ -1417,8 +1501,9 @@ impl PgEnt {
 
     // ── Purge par partition ──
 
-    /// Purge les partitions de traces échues (RGP-198, S-541). La durée retenue est la **plus longue** des réglages des
-    /// établissements (une partition couvre tous les établissements) ; un plancher de 12 mois est tenu en base. Une
+    /// Purge les traces échues (RGP-198, S-541). Une partition couvre tous les établissements : elle n'est supprimée
+    /// entière qu'après la **plus longue** des durées réglées ; avant cela, chaque établissement voit ses propres traces
+    /// effacées à SON échéance (`acc_trace_effacer_mois`, TR35). Un plancher de 12 mois est tenu en base. Une
     /// partition qui contient des traces d'un sujet visé par une demande **ouverte**, ou d'un agent sous contrôle ouvert,
     /// est **différée** et les comptes qui portent `acces.consulter_traces` de l'établissement concerné sont alertés.
     pub async fn acces_purger_a(
@@ -1439,9 +1524,16 @@ impl PgEnt {
             etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("acces_purge"))
                 .await?;
         let mut mois_max = 12;
+        let mut durees: Vec<(Uuid, i32)> = Vec::new();
         for e in &etabs {
             let mut tx = TenantTx::begin(self.pool(), *e).await?;
-            mois_max = mois_max.max(lire_reglage_acces(&mut tx, *e).await?.trace_mois);
+            // Durée retenue : la plus longue des 30 derniers jours (la même que la fonction d'effacement).
+            let duree: i32 = sqlx::query_scalar("SELECT public.acc_trace_duree_retenue($1)")
+                .bind(*e)
+                .fetch_one(&mut *tx)
+                .await?;
+            durees.push((*e, duree));
+            mois_max = mois_max.max(duree);
         }
         let premier = NaiveDate::from_ymd_opt(maintenant.year(), maintenant.month(), 1)
             .ok_or(EntDbError::Domain(DomainError::Infrastructure))?;
@@ -1525,10 +1617,11 @@ impl PgEnt {
             }
             // Différée : une ligne de registre par semaine et par partition, et l'alerte du DPO de chaque établissement.
             let deja: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM acc_purge WHERE partition_mois = $1 AND issue = 'differee' AND le > $2)",
+                "SELECT EXISTS (SELECT 1 FROM acc_purge WHERE partition_mois = $1 AND issue = 'differee' \
+                    AND le > LEAST($2, now()) - interval '7 days' AND etablissement_id IS NULL)",
             )
             .bind(m)
-            .bind(maintenant - Duration::days(7))
+            .bind(maintenant)
             .fetch_one(&mut *conn)
             .await?;
             if !deja {
@@ -1540,53 +1633,103 @@ impl PgEnt {
                     .execute(&mut *conn)
                     .await?;
                 for e in &bloquants {
-                    let mut tx = TenantTx::begin(self.pool(), *e).await?;
-                    let jour =
-                        sqlx::query_scalar::<_, NaiveDate>("SELECT ent_aujourdhui_etab($1, $2)")
-                            .bind(*e)
-                            .bind(maintenant)
-                            .fetch_one(&mut *tx)
-                            .await?;
-                    let dest =
-                        comptes_avec_action(self, &mut tx, *e, jour, Action::AccesConsulterTraces)
-                            .await?;
-                    let corps = format!(
-                        "La purge des traces d'accès de {} est reportée : une demande de droit ou un contrôle est ouvert.",
-                        m.format("%m/%Y")
-                    );
-                    let source = Uuid::new_v4();
-                    for u in dest {
-                        notifier_personne(
-                            &mut tx,
-                            EnvoiAPlanifier {
-                                etablissement_id: *e,
-                                user_id: u,
-                                kind: KIND_PURGE_DIFFEREE,
-                                titre: "Purge des traces d'accès reportée",
-                                corps: &corps,
-                                eleve_id: None,
-                                notification_id: None,
-                                source_type: "systeme",
-                                source_id: source,
-                                cle_dedup: format!(
-                                    "acces:purge:{m}:{}",
-                                    maintenant.date_naive().iso_week().week()
-                                ),
-                                droit_requis: None,
-                                regroupable: false,
-                                canaux_voulus: &["email"],
-                            },
-                            source,
-                            maintenant,
-                        )
-                        .await?;
-                    }
-                    tx.commit().await?;
+                    self.alerter_purge_differee(*e, m, maintenant).await?;
                 }
             }
             rapport.differees.push(m);
         }
+        // TR35 : sur les partitions restantes, chaque établissement dont la durée est passée efface ses seules traces.
+        let plus_tot = premier
+            .checked_sub_months(Months::new(12))
+            .ok_or(EntDbError::Domain(DomainError::Infrastructure))?;
+        let restants: Vec<NaiveDate> =
+            sqlx::query_scalar("SELECT public.acc_trace_partitions_anciennes($1)")
+                .bind(plus_tot)
+                .fetch_all(&mut *conn)
+                .await?;
+        for m in restants {
+            if filtre.is_some_and(|f| !f.contains(&m)) {
+                continue;
+            }
+            for (e, duree) in &durees {
+                let echu = premier
+                    .checked_sub_months(Months::new(u32::try_from(*duree).unwrap_or(12)))
+                    .is_some_and(|limite| m < limite);
+                // La base refuse un mois non échu à SON horloge : ne pas l'appeler pour un instant injecté dans le futur.
+                if !echu {
+                    continue;
+                }
+                let mut tx = TenantTx::begin(self.pool(), *e).await?;
+                // La fonction exige le contexte de l'établissement, que `TenantTx` ne pose pas en mode RLS `off`.
+                sqlx::query("SELECT set_config('app.etablissement_id', $1, true)")
+                    .bind(e.to_string())
+                    .execute(&mut *tx)
+                    .await?;
+                let n: i64 = sqlx::query_scalar("SELECT public.acc_trace_effacer_mois($1, $2, $3)")
+                    .bind(*e)
+                    .bind(m)
+                    .bind(maintenant)
+                    .fetch_one(&mut *tx)
+                    .await?;
+                tx.commit().await?;
+                if n > 0 {
+                    rapport.effacees.push((*e, m, n));
+                } else if n < 0 {
+                    self.alerter_purge_differee(*e, m, maintenant).await?;
+                }
+            }
+        }
         Ok(rapport)
+    }
+
+    /// Alerte les comptes qui consultent les traces d'un établissement : l'effacement d'un mois est reporté.
+    async fn alerter_purge_differee(
+        &self,
+        e: Uuid,
+        m: NaiveDate,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), e).await?;
+        let jour = sqlx::query_scalar::<_, NaiveDate>("SELECT ent_aujourdhui_etab($1, $2)")
+            .bind(e)
+            .bind(maintenant)
+            .fetch_one(&mut *tx)
+            .await?;
+        let dest =
+            comptes_avec_action(self, &mut tx, e, jour, Action::AccesConsulterTraces).await?;
+        let corps = format!(
+            "La purge des traces d'accès de {} est reportée : une demande de droit ou un contrôle est ouvert.",
+            m.format("%m/%Y")
+        );
+        let source = Uuid::new_v4();
+        for u in dest {
+            notifier_personne(
+                &mut tx,
+                EnvoiAPlanifier {
+                    etablissement_id: e,
+                    user_id: u,
+                    kind: KIND_PURGE_DIFFEREE,
+                    titre: "Purge des traces d'accès reportée",
+                    corps: &corps,
+                    eleve_id: None,
+                    notification_id: None,
+                    source_type: "systeme",
+                    source_id: source,
+                    cle_dedup: format!(
+                        "acces:purge:{m}:{}",
+                        maintenant.date_naive().iso_week().week()
+                    ),
+                    droit_requis: None,
+                    regroupable: false,
+                    canaux_voulus: &["email"],
+                },
+                source,
+                maintenant,
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
     }
 }
 

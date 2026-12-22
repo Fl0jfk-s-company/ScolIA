@@ -6,7 +6,7 @@
 use crate::droits_repo::{Droit, RoleSaisie};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tests_rgpd_g3b2::{demande, labo, DIR};
-use chrono::{DateTime, Duration, NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, TimeZone, Utc};
 use ent_auth::{Action, Portee};
 use uuid::Uuid;
 use webauthn_authenticator_rs::prelude::WebauthnAuthenticator;
@@ -1144,6 +1144,42 @@ async fn g4b_reglages_bornes_journal_et_defauts() {
         .await
         .unwrap();
     assert_eq!(nb_alertes(&ent, etab, "seuil_jour", prof).await, 0);
+    // TR35 : au-delà de 12 mois, motif exigé et journalisé.
+    let sans = ent
+        .acces_reglage_modifier(etab, dir, DIR, "acces_trace_mois", 24)
+        .await;
+    assert!(
+        matches!(sans, Err(EntDbError::SaisieInvalide(_))),
+        "{sans:?}"
+    );
+    let motif = "contentieux en cours sur l'année";
+    ent.acces_reglage_modifier_motive(etab, dir, DIR, "acces_trace_mois", 24, Some(motif), false)
+        .await
+        .unwrap();
+    assert!(ent
+        .acces_reglages_historique(etab, dir, DIR)
+        .await
+        .unwrap()
+        .iter()
+        .any(|h| h.motif.as_deref() == Some(motif)));
+    // TR35 : la baisse exige motif et confirmation.
+    for (m, confirme) in [(None, true), (Some(motif), false)] {
+        let r = ent
+            .acces_reglage_modifier_motive(etab, dir, DIR, "acces_trace_mois", 12, m, confirme)
+            .await;
+        assert!(matches!(r, Err(EntDbError::SaisieInvalide(_))), "{r:?}");
+    }
+    ent.acces_reglage_modifier_motive(etab, dir, DIR, "acces_trace_mois", 12, Some(motif), true)
+        .await
+        .unwrap();
+    let (retenue, suivie_le, _) = ent
+        .acces_trace_effacement_annonce(etab, dir, DIR)
+        .await
+        .unwrap();
+    assert!(
+        retenue >= 24 && suivie_le.is_some(),
+        "{retenue} {suivie_le:?}"
+    );
 }
 
 /// Purge par **partition** : le plancher de 12 mois tient en base, une partition d'un sujet visé par une demande ouverte est
@@ -1168,6 +1204,18 @@ async fn g4b_purge_par_partition_et_gel_par_demande_ouverte() {
         .execute(ent.pool_verif())
         .await;
     assert!(r.is_err(), "plancher de 12 mois");
+    // TR35 : un mois récent reste refusé même avec une horloge d'appelant très avancée (bornée par now()).
+    let recent = domain_eleve::horloge::jour_paris()
+        .with_day(1)
+        .unwrap()
+        .checked_sub_months(chrono::Months::new(5))
+        .unwrap();
+    let r =
+        sqlx::query("SELECT public.acc_trace_purger_partition($1::date, '2100-01-01', 0, 'test')")
+            .bind(recent)
+            .execute(ent.pool_verif())
+            .await;
+    assert!(r.is_err(), "horloge avancée");
     // Mars 2018 : consultation de Léa, sujet d'une demande ouverte → gelée. Avril 2018 : sujet sans demande → purgée.
     let d = demande(&ent, &cast, "titulaire_autorite", Some(parent)).await;
     inserer_trace(
@@ -1426,4 +1474,186 @@ async fn g4b_e2_l_agent_controle_n_agit_pas_sur_son_propre_controle() {
     ent.acces_controle_clore_a(etab, chef, DIR, c.id, "rien", t + Duration::days(1))
         .await
         .expect("clôture par le chef");
+}
+
+async fn etab_neuf(ent: &PgEnt, trace_mois: i32) -> Uuid {
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_etablissement (id, slug, nom) VALUES ($1, 'tr35-' || $1::text, 'TR35')",
+    )
+    .bind(id)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO rgp_reglage (etablissement_id, acces_trace_mois) VALUES ($1, $2)")
+        .bind(id)
+        .bind(trace_mois)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    id
+}
+
+/// Appel direct de la fonction, dans le contexte d'établissement `contexte`.
+async fn effacer(
+    ent: &PgEnt,
+    contexte: Uuid,
+    etab: Uuid,
+    mois: NaiveDate,
+) -> Result<i64, sqlx::Error> {
+    let mut tx = ent.pool_verif().begin().await?;
+    sqlx::query("SELECT set_config('app.etablissement_id', $1, true)")
+        .bind(contexte.to_string())
+        .execute(&mut *tx)
+        .await?;
+    let n = sqlx::query_scalar(
+        "SELECT public.acc_trace_effacer_mois($1, $2, now() + interval '20 years')",
+    )
+    .bind(etab)
+    .bind(mois)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(n)
+}
+
+/// TR35 : chaque établissement voit ses traces effacées à SON échéance ; un autre établissement, un mois non échu ou un
+/// appel sans contexte sont refusés ; un contrôle ouvert reporte ; un DELETE direct échoue toujours.
+#[tokio::test]
+async fn tr35_effacement_a_l_echeance_de_chaque_etablissement() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let court = etab_neuf(&ent, 12).await;
+    let long = etab_neuf(&ent, 60).await;
+    let gele = etab_neuf(&ent, 12).await;
+    // Durée abaissée de 60 à 12 il y a moins de 30 jours (retenue : 60), et il y a plus de 30 jours (retenue : 12).
+    let abaisse = etab_neuf(&ent, 12).await;
+    let ancien = etab_neuf(&ent, 12).await;
+    for (e, jours) in [(abaisse, 2), (ancien, 31)] {
+        sqlx::query(
+            "INSERT INTO rgp_reglage_journal (id, etablissement_id, reglage, ancienne_valeur, nouvelle_valeur, le)
+             VALUES ($1, $2, 'acces_trace_mois', '60', '12', now() - make_interval(days => $3))",
+        )
+        .bind(Uuid::new_v4())
+        .bind(e)
+        .bind(jours)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    }
+    let premier = domain_eleve::horloge::jour_paris().with_day(1).unwrap();
+    // 45 mois : échu à 12 mois, pas à 60.
+    let mois = premier.checked_sub_months(chrono::Months::new(45)).unwrap();
+    let quand = Utc.from_utc_datetime(&mois.and_hms_opt(9, 0, 0).unwrap()) + Duration::days(4);
+    let agent = Uuid::new_v4();
+    for e in [court, long, gele, abaisse, ancien] {
+        inserer_trace(
+            &ent, e, quand, agent, PROF, None, "dossier", false, false, true,
+        )
+        .await;
+    }
+    sqlx::query(
+        "INSERT INTO acc_controle (id, etablissement_id, agent_compte_id, motif_code, motif_texte, ouvert_par_compte_id,
+                                   ouvert_le, echeance_le)
+         VALUES ($1, $2, $3, 'plainte', 'contrôle ouvert', $4, now(), now() + interval '20 days')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(gele)
+    .bind(agent)
+    .bind(cast.direction.user_id)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let reste = |e: Uuid| {
+        let p = ent.pool_verif().clone();
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM acc_trace WHERE etablissement_id = $1",
+            )
+            .bind(e)
+            .fetch_one(&p)
+            .await
+            .unwrap()
+        }
+    };
+    // Refus : autre établissement, mois non échu (même en avançant l'horloge), sans contexte.
+    assert!(
+        effacer(&ent, long, court, mois).await.is_err(),
+        "autre établissement"
+    );
+    assert!(
+        effacer(&ent, long, long, mois).await.is_err(),
+        "mois non échu"
+    );
+    assert!(
+        sqlx::query("SELECT public.acc_trace_effacer_mois($1, $2, now())")
+            .bind(court)
+            .bind(mois)
+            .execute(ent.pool_verif())
+            .await
+            .is_err(),
+        "sans contexte"
+    );
+    assert!(
+        sqlx::query("DELETE FROM acc_trace WHERE etablissement_id = $1")
+            .bind(court)
+            .execute(ent.pool_verif())
+            .await
+            .is_err(),
+        "DELETE direct"
+    );
+    assert_eq!(reste(court).await, 1);
+
+    assert!(
+        effacer(&ent, abaisse, abaisse, mois).await.is_err(),
+        "baisse récente"
+    );
+    assert_eq!(effacer(&ent, ancien, ancien, mois).await.unwrap(), 1);
+
+    let r = ent
+        .acces_purger_filtre_a(Utc::now(), Some(&[mois]))
+        .await
+        .unwrap();
+    assert!(r.effacees.contains(&(court, mois, 1)), "{r:?}");
+    assert!(
+        !r.effacees
+            .iter()
+            .any(|x| x.0 == long || x.0 == gele || x.0 == abaisse),
+        "{r:?}"
+    );
+    assert_eq!(
+        (reste(court).await, reste(long).await, reste(gele).await),
+        (0, 1, 1)
+    );
+    let registre: Vec<(Uuid, String, i64)> = sqlx::query_as(
+        "SELECT etablissement_id, issue, lignes FROM acc_purge WHERE etablissement_id IN ($1, $2, $3)",
+    )
+    .bind(court)
+    .bind(long)
+    .bind(gele)
+    .fetch_all(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(registre.len(), 2, "{registre:?}");
+    assert!(registre.contains(&(court, "purgee".into(), 1)));
+    assert!(registre.contains(&(gele, "differee".into(), 1)));
+    // Le registre porte l'heure de la base, pas celle de l'appelant.
+    let antidatees: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM acc_purge WHERE etablissement_id = $1 AND le < now() - interval '1 hour'",
+    )
+    .bind(court)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(antidatees, 0);
+    assert_eq!(effacer(&ent, gele, gele, mois).await.unwrap(), -1);
+    // Après un effacement, le DELETE direct échoue encore.
+    assert!(
+        sqlx::query("DELETE FROM acc_trace WHERE etablissement_id = $1")
+            .bind(long)
+            .execute(ent.pool_verif())
+            .await
+            .is_err()
+    );
 }
