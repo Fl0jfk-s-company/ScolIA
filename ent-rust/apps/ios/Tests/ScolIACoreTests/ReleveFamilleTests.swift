@@ -77,10 +77,13 @@ final class ReleveFamilleTests: XCTestCase {
 
     func testLaPeriodeParDefautEstCelleDuJourSinonLaPlusRecente() async throws {
         let s = FauxServeur(["GET /evaluations/periodes": (200, """
-        [{"id":"t1","code":"T1","libelle":"Trimestre 1","date_debut":"2026-09-01","date_fin":"2026-12-18","statut":"ouverte"},
-         {"id":"t2","code":"T2","libelle":"Trimestre 2","date_debut":"2026-12-19","date_fin":"2027-03-20","statut":"ouverte"}]
+        [{"id":"n1","periode_annee_id":"t1","code":"T1","libelle":"Trimestre 1","date_debut":"2026-09-01","date_fin":"2026-12-18","statut":"ouverte"},
+         {"id":"n2","periode_annee_id":"t2","code":"T2","libelle":"Trimestre 2","date_debut":"2026-12-19","date_fin":"2027-03-20","statut":"ouverte"},
+            {"id":"n3","code":"T3","libelle":"Trimestre 3","date_debut":"2027-03-21","date_fin":"2027-07-04","statut":"ouverte"}]
         """)])
         let l = try await client(s).periodesReleve()
+        // Le relevé attend la période de l'année ; une période de notes sans correspondance n'est pas proposée.
+        XCTAssertEqual(l.map(\.id), ["t1", "t2"])
         XCTAssertEqual(FamilleEvaluations.periodeParDefaut(l, jour: "2026-12-06")?.id, "t1")
         XCTAssertEqual(FamilleEvaluations.periodeParDefaut(l, jour: "2027-07-01")?.id, "t2")
         XCTAssertNil(FamilleEvaluations.periodeParDefaut([], jour: "2026-12-06"))

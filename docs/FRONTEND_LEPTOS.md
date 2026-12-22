@@ -212,4 +212,5 @@ Dans chaque module métier :
 
 - **Deux sortes de périodes en évaluations** : la période **de notes** (`ent_note_periode` : grilles, bulletins, conseils, secrétariat V15, synthèses de compétences) se lit par `periodes_notes()` ; la période **de l'année** (`ent_periode` : relevé V7, fin de période V8, pilotage V10) par `periodes_notes_annee()`. Passer l'une pour l'autre répond 404 sur tout l'écran. Limite : la seconde rend la période de l'année liée à la période de notes ; une classe d'une autre périodisation (semestres dans un établissement en trimestres) n'y est pas encore proposée.
 - **Adresse posée dans une balise** (`<img src>`, `<a href>` d'un fichier) : le navigateur la demande seul, sans le client API ; elle passe par le relais (`PREFIXE_RELAIS`).
+- **Un prélèvement rejeté dit quoi faire** : `rejet_suite` vaut `representation` (il sera présenté à nouveau, ne rien demander) ou `manuel` (à régler). Une famille à qui l'on demande de régler une échéance représentée paierait deux fois.
 - **Un salarié s'affiche par son nom**, le matricule en complément (`libelle_salarie`). Exception voulue : les échéances RH, sans nom.

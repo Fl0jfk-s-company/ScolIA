@@ -102,13 +102,16 @@ pub fn ton_echeance(etat: &str) -> TonEtat {
     }
 }
 
-/// Pastille d'une échéance pour la famille. Un prélèvement rejeté passe avant « À venir » et « En retard » : la famille croit
-/// sinon que la somme sera prélevée, ou l'a déjà été.
+/// Pastille d'une échéance. Un prélèvement rejeté passe avant « À venir » et « En retard », et dit quoi faire : rien s'il sera
+/// présenté à nouveau (sinon la famille paierait deux fois), régler autrement sinon.
 pub fn pastille_echeance(e: &EcheanceDto) -> (&'static str, TonEtat) {
-    if e.prelevement_rejete {
-        ("Prélèvement rejeté, à régler", TonEtat::Mal)
-    } else {
-        (libelle_echeance(&e.etat), ton_echeance(&e.etat))
+    match e.rejet_suite.as_deref() {
+        Some("representation") => (
+            "Prélèvement rejeté, il sera présenté à nouveau",
+            TonEtat::Avertissement,
+        ),
+        Some(_) => ("Prélèvement rejeté, à régler", TonEtat::Mal),
+        None => (libelle_echeance(&e.etat), ton_echeance(&e.etat)),
     }
 }
 
@@ -287,7 +290,7 @@ mod tests {
 
     #[test]
     fn un_prelevement_rejete_se_lit_sur_l_echeance() {
-        let e = |etat: &str, prelevement_rejete: bool| EcheanceDto {
+        let e = |etat: &str, rejet: Option<&str>| EcheanceDto {
             id: Uuid::nil(),
             rang: 1,
             libelle: "Janvier".into(),
@@ -296,13 +299,17 @@ mod tests {
             couvert_centimes: 0,
             etat: etat.into(),
             prelevement: None,
-            prelevement_rejete,
+            rejet_suite: rejet.map(str::to_string),
         };
         let rejet = ("Prélèvement rejeté, à régler", TonEtat::Mal);
-        assert_eq!(pastille_echeance(&e("a_venir", true)), rejet);
-        assert_eq!(pastille_echeance(&e("en_retard", true)), rejet);
+        assert_eq!(pastille_echeance(&e("a_venir", Some("manuel"))), rejet);
+        assert_eq!(pastille_echeance(&e("en_retard", Some("manuel"))), rejet);
+        // Sera présenté à nouveau : surtout ne pas demander de payer.
+        let (libelle, ton) = pastille_echeance(&e("en_retard", Some("representation")));
+        assert!(libelle.contains("présenté à nouveau") && !libelle.contains("régler"));
+        assert_eq!(ton, TonEtat::Avertissement);
         assert_eq!(
-            pastille_echeance(&e("a_venir", false)),
+            pastille_echeance(&e("a_venir", None)),
             ("À venir", TonEtat::Neutre)
         );
     }

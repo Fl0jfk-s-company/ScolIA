@@ -1047,10 +1047,10 @@ async fn sepa_rejets_reglements_relances_export() {
             .comptes
             .iter()
             .flat_map(|x| &x.echeances)
-            .filter(|e| e.echeance.prelevement_rejete)
-            .count()
+            .filter_map(|e| e.echeance.rejet_suite.clone())
+            .collect::<Vec<_>>()
     };
-    assert_eq!(rejetees().await, 1, "prélèvement rejeté visible");
+    assert_eq!(rejetees().await, ["representation"], "sera présenté à nouveau, rien à payer");
     assert!(matches!(
         ent.traiter_rejet_for_actor(
             etab,
@@ -1099,7 +1099,7 @@ async fn sepa_rejets_reglements_relances_export() {
         .await
         .unwrap();
     assert!(prevs2.iter().any(|p| p.presentation == 2));
-    assert_eq!(rejetees().await, 0, "un nouveau prélèvement est en cours");
+    assert!(rejetees().await.is_empty(), "un nouveau prélèvement est en cours");
     ent.exporter_prelevements_for_actor(
         etab,
         u,
@@ -1126,7 +1126,7 @@ async fn sepa_rejets_reglements_relances_export() {
         .await
         .unwrap();
     assert_eq!(rej2.suite, "manuel");
-    assert_eq!(rejetees().await, 1, "second rejet : à régler");
+    assert_eq!(rejetees().await, ["manuel"], "second rejet : à régler");
     let compte_a = ent.compte_foyer_for_actor(etab, u, r, fa).await.unwrap();
     assert_eq!(compte_a.mode_paiement, "manuel");
     let rap3 = ent

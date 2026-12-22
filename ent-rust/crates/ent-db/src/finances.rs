@@ -2830,8 +2830,8 @@ pub(crate) struct EcheanceRow {
     pub montant_centimes: i64,
     pub date_echeance: NaiveDate,
     pub prelevement: Option<String>,
-    /// Un prélèvement de cette échéance a été rejeté.
-    pub rejete: bool,
+    /// Suite du dernier prélèvement rejeté : `representation` ou `manuel`.
+    pub rejet_suite: Option<String>,
 }
 
 /// Factures émises de l'établissement qu'il reste à régler : leur nombre et le reste dû, en centimes. Même règle que
@@ -2864,9 +2864,20 @@ pub(crate) async fn echeances_couvertes(
                 (SELECT p.statut FROM ent_fac_sepa_prelevement p
                   WHERE p.etablissement_id = e.etablissement_id AND p.echeance_id = e.id
                     AND p.statut IN ('prevu', 'exporte', 'execute') LIMIT 1) AS prelevement,
-                EXISTS (SELECT 1 FROM ent_fac_sepa_prelevement p
-                         WHERE p.etablissement_id = e.etablissement_id AND p.echeance_id = e.id
-                           AND p.statut = 'rejete') AS rejete
+                -- « representation » ne vaut que si la préparation reprendra vraiment l'échéance : foyer resté en
+                -- prélèvement et mandat actif. Sinon la famille attendrait un prélèvement qui ne viendra pas.
+                (SELECT CASE WHEN r.suite = 'representation'
+                              AND NOT EXISTS (SELECT 1 FROM ent_fin_compte_payeur cp
+                                               WHERE cp.etablissement_id = p.etablissement_id AND cp.foyer_id = p.foyer_id
+                                                 AND cp.mode_paiement = 'manuel')
+                              AND EXISTS (SELECT 1 FROM ent_fac_sepa_mandat m
+                                           WHERE m.etablissement_id = p.etablissement_id AND m.foyer_id = p.foyer_id
+                                             AND m.statut = 'actif')
+                             THEN 'representation' ELSE 'manuel' END
+                   FROM ent_fac_sepa_prelevement p
+                   LEFT JOIN ent_fin_rejet r ON r.etablissement_id = p.etablissement_id AND r.prelevement_id = p.id
+                  WHERE p.etablissement_id = e.etablissement_id AND p.echeance_id = e.id AND p.statut = 'rejete'
+                  ORDER BY p.rejete_at DESC NULLS LAST, p.presentation DESC LIMIT 1) AS rejet_suite
            FROM ent_fac_echeance e
           WHERE e.etablissement_id = $1 AND e.facture_id = $2 ORDER BY e.rang",
     )
@@ -2903,7 +2914,10 @@ pub(crate) fn echeance_dto(e: &EcheanceRow, couvert: i64, today: NaiveDate) -> E
         couvert_centimes: couvert,
         etat: etat.into(),
         prelevement: e.prelevement.clone(),
-        prelevement_rejete: e.rejete && e.prelevement.is_none() && couvert < e.montant_centimes,
+        rejet_suite: e
+            .rejet_suite
+            .clone()
+            .filter(|_| e.prelevement.is_none() && couvert < e.montant_centimes),
     }
 }
 
