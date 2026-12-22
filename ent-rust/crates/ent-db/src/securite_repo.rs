@@ -26,22 +26,6 @@ pub(crate) fn roles_passkey_defaut(env_non_prod: bool, moteur_configure: bool) -
     vec![Role::Admin.as_str().to_string(), Role::Direction.as_str().to_string()]
 }
 
-#[cfg(test)]
-mod tests_defaut {
-    use super::*;
-
-    #[test]
-    fn defaut_passkey_admin_direction_en_prod_avec_moteur() {
-        assert_eq!(roles_passkey_defaut(false, true), ["admin", "direction"]);
-    }
-
-    #[test]
-    fn defaut_vide_en_labo_ou_sans_moteur() {
-        assert!(roles_passkey_defaut(true, true).is_empty());
-        assert!(roles_passkey_defaut(false, false).is_empty());
-    }
-}
-
 /// Politique lisible par la direction.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PolitiqueSecurite {
@@ -233,5 +217,21 @@ impl PgEnt {
             .await;
         }
         Ok(ok)
+    }
+}
+
+#[cfg(test)]
+mod tests_defaut {
+    use super::*;
+
+    #[test]
+    fn defaut_passkey_admin_direction_en_prod_avec_moteur() {
+        assert_eq!(roles_passkey_defaut(false, true), ["admin", "direction"]);
+    }
+
+    #[test]
+    fn defaut_vide_en_labo_ou_sans_moteur() {
+        assert!(roles_passkey_defaut(true, true).is_empty());
+        assert!(roles_passkey_defaut(false, false).is_empty());
     }
 }
