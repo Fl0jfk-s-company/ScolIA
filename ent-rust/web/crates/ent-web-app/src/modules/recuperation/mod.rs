@@ -251,11 +251,13 @@ fn PageLien(etape: EtapeLien) -> impl IntoView {
     });
 
     let utilisable = jeton.get_value().is_some();
-    let explications = etape
-        .explications()
-        .iter()
-        .map(|p| view! { <p>{*p}</p> })
-        .collect_view();
+    let explications = move || {
+        etape
+            .explications()
+            .iter()
+            .map(|p| view! { <p>{*p}</p> })
+            .collect_view()
+    };
 
     view! {
         <Title text=etape.titre()/>
@@ -303,7 +305,7 @@ fn PageLien(etape: EtapeLien) -> impl IntoView {
                             view! {
                                 {if utilisable {
                                     view! {
-                                        {explications.clone()}
+                                        {explications()}
                                         {echec.map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
                                         <p>
                                             <Bouton

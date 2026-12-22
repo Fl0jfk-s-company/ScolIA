@@ -291,6 +291,7 @@ fn segmente_radios_natives_et_legende() {
         }
     });
     assert!(html.contains("<fieldset"), "{html}");
-    assert!(html.contains("<legend>Affichage</legend>"), "{html}");
+    // Préfixe seul : en mode erase_components Leptos ajoute un marqueur `<!>` après le texte.
+    assert!(html.contains("<legend>Affichage"), "{html}");
     assert_eq!(html.matches(r#"type="radio""#).count(), 2, "{html}");
 }
