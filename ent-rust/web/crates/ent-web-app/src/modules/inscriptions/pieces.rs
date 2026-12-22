@@ -16,7 +16,7 @@ use uuid::Uuid;
 use super::modele_pieces::{
     controlable, corps_controle, corps_desaccord, corps_dispense, corps_levee, corps_papier,
     dispensable, libelle_moyen, libelle_piece, libelle_reponse_accord, phrase_accords,
-    phrase_pieces, relancable, ton_accord, ton_piece,
+    phrase_pieces, relancable, ton_accord, ton_piece, MOTIFS_REFUS,
 };
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -61,17 +61,19 @@ fn LignePiece(p: PieceAttendueDto, dossier_id: Uuid, apres: Callback<()>) -> imp
     let code = StoredValue::new(p.code.clone());
     let motif = RwSignal::new(String::new());
     let validite = RwSignal::new(String::new());
+    let motif_refus = RwSignal::new(String::new());
+    let commentaire = RwSignal::new(String::new());
     let ecriture = Ecriture::nouveau(apres);
     let a_controler = controlable(&p);
     let a_dispenser = dispensable(&p);
     let geste = move |decision: &'static str| {
         Callback::new(move |_| {
-            let corps = match corps_controle(
-                decision,
-                &motif.get_untracked(),
-                "",
-                &validite.get_untracked(),
-            ) {
+            let (saisi, note) = if decision == "refuser" {
+                (motif_refus.get_untracked(), commentaire.get_untracked())
+            } else {
+                (motif.get_untracked(), String::new())
+            };
+            let corps = match corps_controle(decision, &saisi, &note, &validite.get_untracked()) {
                 Ok(c) => c,
                 Err(m) => {
                     ecriture.erreur.set(Some(m));
@@ -108,7 +110,15 @@ fn LignePiece(p: PieceAttendueDto, dossier_id: Uuid, apres: Callback<()>) -> imp
             {(a_controler || a_dispenser).then(|| {
                 let id = code.get_value();
                 view! {
-                    <ChampTexte id=format!("ins-piece-motif-{id}") libelle="Motif (refus ou dispense)".to_string() valeur=motif/>
+                    {a_controler.then(|| view! {
+                        <Selection id=format!("ins-piece-refus-{id}") libelle="Motif du refus".to_string() valeur=motif_refus
+                            options=std::iter::once((String::new(), "Choisir…".to_string()))
+                                .chain(MOTIFS_REFUS.iter().map(|(c, l)| (c.to_string(), l.to_string())))
+                                .collect()/>
+                        <ChampTexte id=format!("ins-piece-commentaire-{id}")
+                            libelle="Commentaire du refus (obligatoire pour « autre »)".to_string() valeur=commentaire/>
+                    })}
+                    <ChampTexte id=format!("ins-piece-motif-{id}") libelle="Motif de la dispense".to_string() valeur=motif/>
                     {a_controler.then(|| view! {
                         <ChampTexte id=format!("ins-piece-valide-{id}") libelle="Valable jusqu'au (facultatif)".to_string()
                             valeur=validite genre="date"/>
@@ -257,8 +267,12 @@ fn LigneAccord(x: AccordDto, dossier_id: Uuid, apres: Callback<()>) -> impl Into
             </p>
             <RetourEcriture ecriture=ecriture/>
             <ChampTexte id=format!("ins-acc-motif-{rang}") libelle="Motif (désaccord, dispense ou levée)".to_string() valeur=motif/>
-            <ChampTexte id=format!("ins-acc-piece-{rang}") libelle="Code de la pièce justificative".to_string() valeur=piece
-                aide="Obligatoire pour un accord papier, une levée ; facultatif pour une dispense.".to_string()/>
+            <Selection id=format!("ins-acc-piece-{rang}") libelle="Pièce justificative".to_string() valeur=piece
+                options=vec![
+                    (String::new(), "Aucune".to_string()),
+                    ("accord_responsable".to_string(), "Accord d'un responsable (scanné)".to_string()),
+                    ("decision_justice".to_string(), "Décision de justice".to_string()),
+                ]/>
             {refuse.then(|| view! {
                 <Selection id=format!("ins-acc-issue-{rang}") libelle="Issue du désaccord".to_string() valeur=issue
                     options=vec![

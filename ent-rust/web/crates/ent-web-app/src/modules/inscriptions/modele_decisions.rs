@@ -86,6 +86,15 @@ pub fn phrase_publication(d: &DecisionDto) -> String {
     }
 }
 
+/// La saisie d'une décision est-elle possible dans cet état du dossier ? (`decider_tx` : états initiaux, ou
+/// révision d'une décision prise sur un dossier admis, confirmé ou refusé.)
+pub fn saisie_possible(etat: &str, deja_decide: bool) -> bool {
+    matches!(
+        etat,
+        "deposee" | "en_instruction" | "attente_famille" | "liste_attente"
+    ) || (deja_decide && matches!(etat, "admis" | "confirme" | "refuse"))
+}
+
 /// Saisie brute de la décision.
 #[derive(Clone, Debug, Default)]
 pub struct SaisieDecision {
@@ -144,6 +153,10 @@ pub fn corps_decision(
         return Err(format!(
             "Le motif interne est trop long ({n} caractères, {MOTIF_INTERNE_MAX} au plus)."
         ));
+    }
+    // Sans offre désignée, le serveur garderait le premier vœu et tracerait une fausse alternative.
+    if s.alternative && s.offre_id.is_none() {
+        return Err("Une offre alternative doit désigner l'offre proposée.".into());
     }
     let reserve = non_vide(&s.reserve);
     if s.sens == "admis_sous_reserve" && reserve.is_none() {
@@ -205,6 +218,25 @@ mod tests {
             motif_interne: "Dossier complet, place disponible.".into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn une_alternative_sans_offre_ne_part_pas() {
+        let mut s = saisie("admis");
+        s.alternative = true;
+        assert!(corps_decision(&s, utc).is_err());
+        s.offre_id = Some(Uuid::nil());
+        assert!(corps_decision(&s, utc).unwrap().alternative);
+    }
+
+    #[test]
+    fn une_decision_prise_reste_revisable() {
+        assert!(saisie_possible("en_instruction", false));
+        assert!(saisie_possible("admis", true));
+        assert!(saisie_possible("refuse", true));
+        assert!(!saisie_possible("admis", false));
+        assert!(!saisie_possible("validee", true));
+        assert!(!saisie_possible("incomplet", false));
     }
 
     #[test]
@@ -281,5 +313,16 @@ mod tests {
         assert_eq!(libelle_sens("admis_sous_reserve"), "Admis sous réserve");
         assert_eq!(libelle_sens("x"), "Décision inconnue");
         assert_eq!(ton_sens("refuse"), TonEtat::Mal);
+    }
+
+    #[test]
+    fn relire_le_courrier_ne_recharge_pas_la_liste() {
+        let vue = include_str!("decisions.rs");
+        assert!(vue.contains("let lecture = Ecriture::nouveau(Callback::new(|_| {}));"));
+        let debut = vue
+            .find("let voir_courrier = ")
+            .expect("lecture du courrier");
+        let fin = vue.find("let publier = ").expect("publication");
+        assert!(vue[debut..fin].contains("lecture.lancer("));
     }
 }

@@ -20,16 +20,19 @@ use uuid::Uuid;
 
 use super::modele_decisions::{
     corps_decision, en_attente_de_publication, expiration_a_constater, libelle_origine,
-    libelle_sens, libelle_statut_proposition, phrase_publication, ton_proposition, ton_sens,
-    SaisieDecision, MOTIF_INTERNE_MAX, SENS,
+    libelle_sens, libelle_statut_proposition, phrase_publication, saisie_possible, ton_proposition,
+    ton_sens, SaisieDecision, MOTIF_INTERNE_MAX, SENS,
 };
+use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::{date_heure_paris, paris_vers_utc};
 
 #[component]
-pub fn PanneauDecisions(dossier_id: Uuid, recharger: Callback<()>) -> impl IntoView {
+pub fn PanneauDecisions(dossier_id: Uuid, etat: String, recharger: Callback<()>) -> impl IntoView {
+    let moteur = use_droits_moteur();
+    let etat = StoredValue::new(etat);
     let decisions = LocalResource::new(move || async move {
         session::client().inscription_decisions(dossier_id).await
     });
@@ -47,7 +50,16 @@ pub fn PanneauDecisions(dossier_id: Uuid, recharger: Callback<()>) -> impl IntoV
                 }.into_any(),
                 Some(Ok(l)) => view! {
                     <HistoriqueDecisions lignes=l.clone() apres=apres/>
-                    <FormulaireDecision dossier_id=dossier_id deja_decide=!l.is_empty() apres=apres/>
+                    {
+                        let deja = !l.is_empty();
+                        move || {
+                            (moteur.get().a("inscriptions.decider")
+                                && etat.with_value(|e| saisie_possible(e, deja)))
+                            .then(|| view! {
+                                <FormulaireDecision dossier_id=dossier_id deja_decide=deja apres=apres/>
+                            })
+                        }
+                    }
                 }.into_any(),
             }}
         </section>
@@ -73,9 +85,12 @@ fn LigneDecision(d: DecisionDto, apres: Callback<()>) -> impl IntoView {
     let id = d.id;
     let courrier = RwSignal::new(None::<(String, String)>);
     let ecriture = Ecriture::nouveau(apres);
+    // Lecture seule : un rechargement de la liste effacerait le courrier affiché.
+    let lecture = Ecriture::nouveau(Callback::new(|_| {}));
+    let moteur = use_droits_moteur();
     let a_publier = en_attente_de_publication(&d);
     let voir_courrier = move |_| {
-        ecriture.lancer(async move {
+        lecture.lancer(async move {
             session::client().inscription_courrier(id).await.map(|c| {
                 courrier.set(Some((c.objet, c.corps)));
                 "Courrier prêt à relire.".to_string()
@@ -112,12 +127,13 @@ fn LigneDecision(d: DecisionDto, apres: Callback<()>) -> impl IntoView {
             {d.motif_communique.clone().map(|m| view! { <p>"Motif communiqué à la famille : "{m}</p> })}
             <p class="texte-attenue">{phrase_publication(&d)}</p>
             <RetourEcriture ecriture=ecriture/>
+            <RetourEcriture ecriture=lecture/>
             <div class="barre-actions">
                 <Bouton taille=Taille::Compacte variante=Variante::Discret
-                    en_cours=Signal::derive(move || ecriture.en_cours.get()) on_click=Callback::new(voir_courrier)>
+                    en_cours=Signal::derive(move || lecture.en_cours.get()) on_click=Callback::new(voir_courrier)>
                     "Relire le courrier à la famille"
                 </Bouton>
-                {a_publier.then(|| view! {
+                {move || (a_publier && moteur.get().a("inscriptions.decider")).then(|| view! {
                     <Bouton taille=Taille::Compacte variante=Variante::Secondaire
                         en_cours=Signal::derive(move || ecriture.en_cours.get()) on_click=Callback::new(publier)>
                         "Publier maintenant"
@@ -141,7 +157,6 @@ fn FormulaireDecision(dossier_id: Uuid, deja_decide: bool, apres: Callback<()>) 
     let motif_interne = RwSignal::new(String::new());
     let motif_communique = RwSignal::new(String::new());
     let depassement = RwSignal::new(false);
-    let alternative = RwSignal::new(false);
     let publier_le = RwSignal::new(String::new());
     let plage_calme = RwSignal::new(false);
     let passer_devant = RwSignal::new(false);
@@ -161,7 +176,7 @@ fn FormulaireDecision(dossier_id: Uuid, deja_decide: bool, apres: Callback<()>) 
             motif_interne: motif_interne.get_untracked(),
             motif_communique: motif_communique.get_untracked(),
             confirmer_depassement: depassement.get_untracked(),
-            alternative: alternative.get_untracked(),
+            alternative: false,
             offre_id: None,
             publier_le: publier_le.get_untracked(),
             confirmer_plage_calme: plage_calme.get_untracked(),
@@ -211,7 +226,6 @@ fn FormulaireDecision(dossier_id: Uuid, deja_decide: bool, apres: Callback<()>) 
             {move || (!publier_le.get().trim().is_empty()).then(|| view! {
                 <Case id="ins-dec-calme".to_string() libelle="Je confirme une publication entre 20 h et 8 h ou un dimanche".to_string() coche=plage_calme/>
             })}
-            <Case id="ins-dec-alternative".to_string() libelle="Offre alternative : la décision porte sur une autre offre que le vœu".to_string() coche=alternative/>
             {move || (sens.get() == "admis").then(|| view! {
                 <Case id="ins-dec-depassement".to_string() libelle="Admettre au-delà de la capacité (confirmé et tracé)".to_string() coche=depassement/>
                 <Case id="ins-dec-devant".to_string() libelle="Admettre avant le premier de la liste d'attente (confirmé et tracé)".to_string() coche=passer_devant/>

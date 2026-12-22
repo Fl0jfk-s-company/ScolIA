@@ -10,6 +10,16 @@ use ent_web_ui::TonEtat;
 
 pub const MOTIF_MIN: usize = 3;
 
+/// Motifs de refus d'une pièce : liste fermée du serveur (`ent-db/src/inscriptions_pieces.rs`, `MOTIFS_REFUS`).
+pub const MOTIFS_REFUS: [(&str, &str); 6] = [
+    ("illisible", "Illisible"),
+    ("incomplet", "Incomplet"),
+    ("perime", "Périmé"),
+    ("ne_correspond_pas", "Ne correspond pas à la pièce demandée"),
+    ("mauvais_document", "Ce n'est pas le bon document"),
+    ("autre", "Autre motif (à expliquer)"),
+];
+
 pub fn libelle_piece(statut: &str) -> &'static str {
     match statut {
         "attendue" => "Attendue",
@@ -74,7 +84,8 @@ fn motif(s: &str) -> Result<String, String> {
     }
 }
 
-/// Corps d'un contrôle. `decision` : `accepter`, `refuser` ou `dispenser` ; refuser et dispenser exigent un motif.
+/// Corps d'un contrôle. `decision` : `accepter`, `refuser` ou `dispenser`. Un refus porte un code de
+/// [`MOTIFS_REFUS`] (« autre » s'explique en commentaire) ; une dispense porte un motif libre.
 pub fn corps_controle(
     decision: &str,
     motif_saisi: &str,
@@ -84,10 +95,19 @@ pub fn corps_controle(
     if !matches!(decision, "accepter" | "refuser" | "dispenser") {
         return Err("Choisissez accepter, refuser ou dispenser.".into());
     }
-    let motif = if decision == "accepter" {
-        None
-    } else {
-        Some(motif(motif_saisi)?)
+    let motif = match decision {
+        "accepter" => None,
+        "refuser" => {
+            let code = motif_saisi.trim();
+            if !MOTIFS_REFUS.iter().any(|(c, _)| *c == code) {
+                return Err("Choisissez le motif du refus.".into());
+            }
+            if code == "autre" && commentaire.trim().is_empty() {
+                return Err("Un refus « autre motif » s'explique en commentaire.".into());
+            }
+            Some(code.to_string())
+        }
+        _ => Some(motif(motif_saisi)?),
     };
     let validite = if decision == "accepter" && !valable_jusqu_au.trim().is_empty() {
         Some(
@@ -239,11 +259,11 @@ mod tests {
         assert!(corps_controle("refuser", " ", "", "").is_err());
         assert!(corps_controle("dispenser", "ok", "", "").is_err());
         assert_eq!(
-            corps_controle("refuser", "Illisible", "", "")
+            corps_controle("refuser", "illisible", "", "")
                 .unwrap()
                 .motif
                 .as_deref(),
-            Some("Illisible")
+            Some("illisible")
         );
         assert_eq!(
             corps_controle("accepter", "ignoré", "", "").unwrap().motif,
@@ -253,13 +273,23 @@ mod tests {
     }
 
     #[test]
+    fn le_refus_envoie_un_code_du_serveur() {
+        assert!(corps_controle("refuser", "Flou", "", "").is_err());
+        assert!(corps_controle("refuser", "autre", " ", "").is_err());
+        let c = corps_controle("refuser", "autre", "Page manquante", "").unwrap();
+        assert_eq!(c.motif.as_deref(), Some("autre"));
+        assert_eq!(c.commentaire.as_deref(), Some("Page manquante"));
+        assert!(corps_controle("dispenser", "Déjà au dossier", "", "").is_ok());
+    }
+
+    #[test]
     fn la_validite_se_lit_seulement_a_l_acceptation() {
         let c = corps_controle("accepter", "", "Complet", "2027-06-30").unwrap();
         assert_eq!(c.valable_jusqu_au, NaiveDate::from_ymd_opt(2027, 6, 30));
         assert_eq!(c.commentaire.as_deref(), Some("Complet"));
         assert!(corps_controle("accepter", "", "", "30/06/2027").is_err());
         assert_eq!(
-            corps_controle("refuser", "Flou", "", "2027-06-30")
+            corps_controle("refuser", "illisible", "", "2027-06-30")
                 .unwrap()
                 .valable_jusqu_au,
             None

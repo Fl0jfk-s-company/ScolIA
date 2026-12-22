@@ -437,7 +437,10 @@ fn DetailDossier(dossier: DossierDto, recharger: Callback<()>) -> impl IntoView 
             })}
         </div>
         {a("pieces").then(|| view! { <pieces::PanneauPieces dossier_id=id recharger=recharger/> <pieces::PanneauAccords dossier_id=id recharger=recharger/> })}
-        {a("decider").then(|| view! { <decisions::PanneauDecisions dossier_id=id recharger=recharger/> })}
+        // Lecture : le serveur refuse qui n'a pas le droit ; l'écriture suit le moteur, dans le panneau.
+        {(dossier.nature == "admission").then(|| view! {
+            <decisions::PanneauDecisions dossier_id=id etat=dossier.etat.clone() recharger=recharger/>
+        })}
         {a("valider").then(|| view! {
             <validation::ValidationDossier id=id noms=noms.get_value() recharger=recharger/>
         })}
