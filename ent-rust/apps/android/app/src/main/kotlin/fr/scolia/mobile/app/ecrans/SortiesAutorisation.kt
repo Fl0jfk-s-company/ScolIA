@@ -61,13 +61,13 @@ fun EcranSortiesAutorisation(modele: AppModele) {
     }
 }
 
-private enum class Geste { ACCEPTER, REFUSER, OPPOSER }
+private enum class GesteSortie { ACCEPTER, REFUSER, OPPOSER }
 
 @Composable
 private fun CarteAutorisation(modele: AppModele, e: EngagementSortie, recharger: () -> Unit) {
     val portee = rememberCoroutineScope()
     val cle = "${e.sortieId}-${e.participantId}"
-    var geste by remember(cle) { mutableStateOf<Geste?>(null) }
+    var geste by remember(cle) { mutableStateOf<GesteSortie?>(null) }
     var envoi by remember(cle) { mutableStateOf(false) }
     var opposee by remember(cle) { mutableStateOf(false) }
     var message by remember(cle) { mutableStateOf<String?>(null) }
@@ -106,15 +106,15 @@ private fun CarteAutorisation(modele: AppModele, e: EngagementSortie, recharger:
 
     if (SortiesAutorisation.aSigner(e) && !opposee) {
         Button(
-            enabled = !envoi, onClick = { geste = Geste.ACCEPTER },
+            enabled = !envoi, onClick = { geste = GesteSortie.ACCEPTER },
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("autorisation-accepter-$cle"),
         ) { Text("J'accepte") }
         OutlinedButton(
-            enabled = !envoi, onClick = { geste = Geste.REFUSER },
+            enabled = !envoi, onClick = { geste = GesteSortie.REFUSER },
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("autorisation-refuser-$cle"),
         ) { Text("Je refuse") }
         OutlinedButton(
-            enabled = !envoi, onClick = { geste = Geste.OPPOSER },
+            enabled = !envoi, onClick = { geste = GesteSortie.OPPOSER },
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("autorisation-opposer-$cle"),
         ) { Text("Je ne suis pas d'accord avec l'autre responsable") }
     }
@@ -124,11 +124,11 @@ private fun CarteAutorisation(modele: AppModele, e: EngagementSortie, recharger:
         AlertDialog(
             properties = DIALOGUE_SECURISE,
             onDismissRequest = { if (!envoi) geste = null },
-            title = { Text(if (g == Geste.OPPOSER) "S'opposer à la sortie ?" else if (g == Geste.ACCEPTER) "Accepter la sortie ?" else "Refuser la sortie ?") },
+            title = { Text(if (g == GesteSortie.OPPOSER) "S'opposer à la sortie ?" else if (g == GesteSortie.ACCEPTER) "Accepter la sortie ?" else "Refuser la sortie ?") },
             text = {
                 Text(
-                    if (g == Geste.OPPOSER) "${e.enfantPrenom} : ${SortiesAutorisation.NOTE_OPPOSITION}"
-                    else SortiesAutorisation.questionSignature(e, if (g == Geste.ACCEPTER) SortiesAutorisation.ACCEPTER else SortiesAutorisation.REFUSER),
+                    if (g == GesteSortie.OPPOSER) "${e.enfantPrenom} : ${SortiesAutorisation.NOTE_OPPOSITION}"
+                    else SortiesAutorisation.questionSignature(e, if (g == GesteSortie.ACCEPTER) SortiesAutorisation.ACCEPTER else SortiesAutorisation.REFUSER),
                 )
             },
             confirmButton = {
@@ -139,13 +139,13 @@ private fun CarteAutorisation(modele: AppModele, e: EngagementSortie, recharger:
                     portee.launch {
                         try {
                             when (g) {
-                                Geste.OPPOSER -> {
+                                GesteSortie.OPPOSER -> {
                                     modele.cles.executer(SortiesAutorisation.intention("opposer", e)) { k -> modele.client!!.opposerEngagementSortie(e, k) }
                                     message = SortiesAutorisation.OPPOSE
                                     opposee = true
                                 }
                                 else -> {
-                                    val decision = if (g == Geste.ACCEPTER) SortiesAutorisation.ACCEPTER else SortiesAutorisation.REFUSER
+                                    val decision = if (g == GesteSortie.ACCEPTER) SortiesAutorisation.ACCEPTER else SortiesAutorisation.REFUSER
                                     modele.cles.executer(SortiesAutorisation.intention(decision, e)) { k -> modele.client!!.signerEngagementSortie(e, decision, k) }
                                     message = SortiesAutorisation.messageSucces(decision)
                                 }
@@ -158,13 +158,13 @@ private fun CarteAutorisation(modele: AppModele, e: EngagementSortie, recharger:
                         } catch (x: kotlinx.coroutines.CancellationException) {
                             throw x
                         } catch (x: Exception) {
-                            erreur = if (g == Geste.OPPOSER) SortiesAutorisation.ECHEC_OPPOSITION else x.message ?: "L'opération n'a pas abouti."
+                            erreur = if (g == GesteSortie.OPPOSER) SortiesAutorisation.ECHEC_OPPOSITION else x.message ?: "L'opération n'a pas abouti."
                         } finally {
                             envoi = false
                             geste = null
                         }
                     }
-                }) { Text(if (g == Geste.OPPOSER) "Confirmer mon opposition" else "Confirmer") }
+                }) { Text(if (g == GesteSortie.OPPOSER) "Confirmer mon opposition" else "Confirmer") }
             },
             dismissButton = { TextButton(enabled = !envoi, onClick = { geste = null }) { Text("Retour") } },
         )
