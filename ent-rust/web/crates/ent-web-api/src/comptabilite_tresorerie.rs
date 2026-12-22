@@ -206,11 +206,12 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /comptabilite/tresorerie/operations/{id}/annuler` (204, sans corps).
     pub async fn tre_annuler_operation(
         &self,
         operation: Uuid,
         motif: &str,
-    ) -> Result<OperationCaisseDto, ApiError> {
+    ) -> Result<(), ApiError> {
         self.appel(
             Methode::Post,
             &format!("/comptabilite/tresorerie/operations/{operation}/annuler"),

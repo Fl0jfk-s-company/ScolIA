@@ -115,7 +115,7 @@ fn Banque(
 #[component]
 fn NouveauCompte(ecriture: Ecriture) -> impl IntoView {
     let libelle = RwSignal::new(String::new());
-    let numero = RwSignal::new("512".to_string());
+    let numero = RwSignal::new("512000".to_string());
     let iban = RwSignal::new(String::new());
     let bic = RwSignal::new(String::new());
     let depart = RwSignal::new(String::new());
@@ -217,9 +217,10 @@ fn ImportReleve(id: Uuid, ecriture: Ecriture) -> impl IntoView {
                     Err(m) => erreur.set(Some(m)),
                     Ok(b) => {
                         erreur.set(None);
-                        contenu.set(String::new());
                         ecriture.lancer(async move {
                             let r = session::client().tre_importer_releve(id, &b).await?;
+                            // Vidé seulement après succès : un refus ne fait pas recoller le relevé.
+                            contenu.try_set(String::new());
                             Ok(phrase_releve(&r))
                         })
                     }
@@ -467,7 +468,7 @@ fn Caisses(version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
 #[component]
 fn NouvelleCaisse(ecriture: Ecriture) -> impl IntoView {
     let libelle = RwSignal::new(String::new());
-    let numero = RwSignal::new("531".to_string());
+    let numero = RwSignal::new("530000".to_string());
     let plafond = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
     view! {
