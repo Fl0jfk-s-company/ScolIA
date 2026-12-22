@@ -14,11 +14,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import fr.scolia.mobile.app.AppModele
 import fr.scolia.mobile.app.ui.Chargeur
 import fr.scolia.mobile.app.ui.Ligne
@@ -31,6 +33,7 @@ import fr.scolia.mobile.core.MODULE_ANNONCES
 import fr.scolia.mobile.core.PublicationFil
 import fr.scolia.mobile.core.accuserLecture
 import fr.scolia.mobile.core.filAnnonces
+import fr.scolia.mobile.core.prendreConnaissance
 
 /**
  * Informations de l'établissement (socle 17) : le fil adressé à la personne, puis une information en entier ; l'ouverture
@@ -82,8 +85,44 @@ private fun Detail(modele: AppModele, p: PublicationFil, retour: () -> Unit) {
     }
     OutlinedButton(retour, Modifier.heightIn(min = 48.dp).testTag("annonce-retour")) { Text("Retour aux informations") }
     Titre(p.titre)
-    Text(Annonces.detail(p).replace(" · non lue", ""), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(Annonces.detail(p).replace(" · non lue", "").replace(" · à accuser", ""), color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(Annonces.texte(p), Modifier.testTag("annonce-texte"))
+    Annonces.libellePrise(p)?.let { Text(it, Modifier.testTag("annonce-prise-etat")) }
+    if (Annonces.priseAFaire(p)) PriseDeConnaissance(modele, p, retour)
+}
+
+/** Geste explicite : « j'ai pris connaissance » ; horodaté par le serveur, vaut pour cette version seulement. */
+@Composable
+private fun PriseDeConnaissance(modele: AppModele, p: PublicationFil, fait: () -> Unit) {
+    val client = modele.client!!
+    val portee = rememberCoroutineScope()
+    var envoi by remember(p.id) { mutableStateOf(false) }
+    var erreur by remember(p.id) { mutableStateOf<String?>(null) }
+    OutlinedButton(
+        {
+            envoi = true
+            erreur = null
+            portee.launch {
+                try {
+                    modele.cles.executer("annonce-prise:${p.id}:${p.version}") { k -> client.prendreConnaissance(p.id, k) }
+                    fait()
+                } catch (e: ErreurApi.NonAuthentifie) {
+                    modele.sessionPerdue()
+                } catch (e: ErreurApi.AppliTropAncienne) {
+                    MiseAJour.exiger(e.message)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    erreur = e.message ?: "Prise de connaissance non enregistrée."
+                } finally {
+                    envoi = false
+                }
+            }
+        },
+        Modifier.heightIn(min = 48.dp).testTag("annonce-prendre-connaissance"),
+        enabled = !envoi,
+    ) { Text("J'ai pris connaissance") }
+    erreur?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 }
 
 /** Écran du module (registre). */
