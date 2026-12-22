@@ -54,6 +54,8 @@ fun BoutonSanctions(modele: AppModele, appelId: String, eleveId: String, nom: St
     var gravite by remember { mutableStateOf("ordinaire") }
     var role by remember { mutableStateOf("auteur_presume") }
     var faits by remember { mutableStateOf("") }
+    // L'heure du fait est figée à l'ouverture du formulaire : un nouvel essai renvoie la même requête (même clé d'idempotence).
+    var instant by remember { mutableStateOf(java.time.Instant.now()) }
     var envoi by remember { mutableStateOf(false) }
     var erreur by remember { mutableStateOf<String?>(null) }
     var fait by remember { mutableStateOf<String?>(null) }
@@ -72,8 +74,8 @@ fun BoutonSanctions(modele: AppModele, appelId: String, eleveId: String, nom: St
     }
 
     val exclusion = SanctionsAppel.exclusion(eleveId, motif, travail, accompagne)
-    val punition = SanctionsAppel.punition(type?.id, eleveId, motif, travail, type?.dureeDefautMinutes)
-    val declaration = SanctionsAppel.incident(eleveId, role, gravite, faits)
+    val punition = SanctionsAppel.punition(type?.id, eleveId, motif, travail, type?.dureeDefautMinutes, SanctionsAppel.travailObligatoire(type))
+    val declaration = SanctionsAppel.incident(eleveId, role, gravite, faits, instant)
     val valide = when (geste) {
         GesteSanction.EXCLURE -> exclusion != null
         GesteSanction.PUNIR -> punition != null
@@ -105,7 +107,7 @@ fun BoutonSanctions(modele: AppModele, appelId: String, eleveId: String, nom: St
                         TextButton(onClick = { geste = GesteSanction.PUNIR }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("sanction-punir")) { Text("Donner une punition") }
                     }
                     if (incident) {
-                        TextButton(onClick = { geste = GesteSanction.INCIDENT }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("sanction-incident")) { Text("Déclarer un incident") }
+                        TextButton(onClick = { instant = java.time.Instant.now(); geste = GesteSanction.INCIDENT }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("sanction-incident")) { Text("Déclarer un incident") }
                     }
                 } else {
                     if (geste == GesteSanction.PUNIR) {
@@ -137,7 +139,7 @@ fun BoutonSanctions(modele: AppModele, appelId: String, eleveId: String, nom: St
                         Text(SanctionsAppel.AVERTISSEMENT_MOTIF, style = MaterialTheme.typography.bodySmall)
                         OutlinedTextField(
                             travail, { travail = it },
-                            label = { Text(if (geste == GesteSanction.EXCLURE) "Travail à faire (obligatoire)" else "Travail à faire (facultatif)") },
+                            label = { Text(if (geste == GesteSanction.EXCLURE || SanctionsAppel.travailObligatoire(type)) "Travail à faire (obligatoire)" else "Travail à faire (facultatif)") },
                             modifier = Modifier.fillMaxWidth().testTag("sanction-travail"),
                         )
                     }

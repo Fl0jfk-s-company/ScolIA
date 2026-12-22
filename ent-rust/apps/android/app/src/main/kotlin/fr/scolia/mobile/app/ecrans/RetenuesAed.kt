@@ -127,7 +127,7 @@ private fun AppelRetenue(modele: AppModele, seance: SeanceRetenue, retour: () ->
                         ligne.eleveNom + (ligne.classe?.let { " ($it)" } ?: ""),
                         listOfNotNull(ligne.travail?.takeIf { it.isNotBlank() }?.let { "Travail : $it" }, ligne.dureeMinutes?.let { "$it min" }, deja?.let { "Pointé : ${RetenuesAed.libellePresence(it)}" }).joinToString(" · "),
                     )
-                    if (pointable) {
+                    if (pointable && RetenuesAed.choisissable(ligne)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             RetenuesAed.PRESENCES.forEach { p ->
                                 FilterChip(
@@ -160,8 +160,9 @@ private fun AppelRetenue(modele: AppModele, seance: SeanceRetenue, retour: () ->
                     onClick = { erreur = null; confirmation = Confirmation.POINTER },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("retenue-enregistrer"),
                 ) { Text("Enregistrer l'appel") }
+                if (!RetenuesAed.peutClore(l)) Text(RetenuesAed.INFO_CLORE, style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(
-                    enabled = !envoi,
+                    enabled = !envoi && RetenuesAed.peutClore(l),
                     onClick = { erreur = null; confirmation = Confirmation.CLORE },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("retenue-clore"),
                 ) { Text("Clore la séance") }

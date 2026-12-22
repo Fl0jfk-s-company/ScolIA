@@ -132,7 +132,14 @@ public enum RetenuesAed {
     }
 
     public static func questionPointer(_ n: Int) -> String { n == 1 ? "Enregistrer l'appel de 1 élève ?" : "Enregistrer l'appel de \(n) élèves ?" }
-    public static let questionClore = "Clore la séance ? Les élèves non pointés seront à suivre par la vie scolaire."
+    public static let questionClore = "Clore la séance ? Tous les élèves sont pointés ; la séance ne sera plus modifiable."
+    public static let infoClore = "Pointez et enregistrez tous les élèves avant de clore la séance."
+
+    /// La clôture exige que tous les élèves soient déjà pointés (enregistrés), pas seulement choisis à l'écran.
+    public static func peutClore(_ l: ListeRetenue) -> Bool { l.lignes.allSatisfy { $0.presence != nil } }
+
+    /// Le pointage est définitif : un élève déjà pointé n'offre plus de choix.
+    public static func choisissable(_ l: LigneRetenue) -> Bool { l.presence == nil }
     public static let messageCoupure = "La connexion a échoué : l'appel n'est peut-être pas enregistré. Rouvrez la séance pour voir ce qui est pointé avant de recommencer."
     public static let infoAbsence = "Une absence à une retenue n'est pas une absence d'assiduité : la vie scolaire décide de la suite."
 

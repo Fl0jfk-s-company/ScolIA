@@ -100,8 +100,11 @@ object SanctionsAppel {
 
     private fun ok(t: String, max: Int) = t.isNotBlank() && t.trim().length <= max
 
+    /** Natures dont le travail à faire est obligatoire (règle du serveur) : l'exclusion de cours se donne depuis l'appel, pas ici. */
+    fun travailObligatoire(t: TypePunition?) = t != null && t.nature in setOf("autre", "devoir_supplementaire", "travail_reparation")
+
     /** Types actifs par ordre : le serveur n'admet que ceux du règlement intérieur. */
-    fun types(l: List<TypePunition>) = l.filter { it.actif }.sortedWith(compareBy({ it.ordre }, { it.libelle }))
+    fun types(l: List<TypePunition>) = l.filter { it.actif && it.nature != "exclusion_cours" }.sortedWith(compareBy({ it.ordre }, { it.libelle }))
 
     fun exclusion(eleveId: String, motif: String, travail: String, accompagnePar: String): ExclusionCoursBody? =
         if (ok(motif, MAX_MOTIF) && ok(travail, MAX_TRAVAIL) && accompagnePar in ACCOMPAGNEMENTS) {
@@ -110,8 +113,8 @@ object SanctionsAppel {
             null
         }
 
-    fun punition(typeId: String?, eleveId: String, motif: String, travail: String, dureeMinutes: Int?): DonnerPunitionBody? =
-        if (typeId != null && ok(motif, MAX_MOTIF) && (travail.isBlank() || travail.trim().length <= MAX_TRAVAIL) && (dureeMinutes == null || dureeMinutes in 1..480)) {
+    fun punition(typeId: String?, eleveId: String, motif: String, travail: String, dureeMinutes: Int?, travailObligatoire: Boolean = false): DonnerPunitionBody? =
+        if (typeId != null && (!travailObligatoire || travail.isNotBlank()) && ok(motif, MAX_MOTIF) && (travail.isBlank() || travail.trim().length <= MAX_TRAVAIL) && (dureeMinutes == null || dureeMinutes in 1..480)) {
             DonnerPunitionBody(typeId, listOf(EleveMotifPunition(eleveId, motif.trim())), travail.trim().ifEmpty { null }, dureeMinutes)
         } else {
             null
@@ -142,7 +145,7 @@ object SanctionsAppel {
 
     fun intentionExclusion(appelId: String, b: ExclusionCoursBody) = "exclusion:$appelId:${b.eleveId}"
     fun intentionPunition(b: DonnerPunitionBody) = "punition:${b.typeId}:${b.eleves.joinToString(",") { it.eleveId }}:${b.eleves.joinToString { it.motifFamille }.hashCode()}"
-    fun intentionIncident(b: DeclarerIncidentBody) = "incident:${b.personnes.joinToString(",") { it.eleveId }}:${b.gravite}:${b.faitsInternes.hashCode()}"
+    fun intentionIncident(b: DeclarerIncidentBody) = "incident:${b.personnes.joinToString(",") { it.eleveId }}:${b.gravite}:${b.survenuLe}:${b.faitsInternes.hashCode()}"
 }
 
 suspend fun ApiClient.typesPunition(): List<TypePunition> =

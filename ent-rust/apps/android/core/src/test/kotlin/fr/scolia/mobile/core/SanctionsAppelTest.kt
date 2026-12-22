@@ -6,6 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -65,6 +66,21 @@ class SanctionsAppelTest {
     fun types_actifs_par_ordre() {
         val l = SanctionsAppel.types(listOf(TypePunition("1", "retenue", "Retenue", null, true, 2), TypePunition("2", "devoir", "Devoir", null, false, 0), TypePunition("3", "excuse", "Excuse", null, true, 1)))
         assertEquals(listOf("3", "1"), l.map { it.id })
+    }
+
+    @Test
+    fun exclusion_hors_liste_travail_obligatoire_et_heure_figee() {
+        val l = SanctionsAppel.types(listOf(TypePunition("1", "retenue", "Retenue", null, true, 2), TypePunition("2", "exclusion_cours", "Exclusion", null, true, 1)))
+        assertEquals(listOf("1"), l.map { it.id })
+        assertTrue(SanctionsAppel.travailObligatoire(TypePunition("3", "devoir_supplementaire", "Devoir")))
+        assertFalse(SanctionsAppel.travailObligatoire(TypePunition("1", "retenue", "Retenue")))
+        assertNull(SanctionsAppel.punition("t", "e", "Motif", " ", null, travailObligatoire = true))
+        assertNotNull(SanctionsAppel.punition("t", "e", "Motif", "Exercices", null, travailObligatoire = true))
+        val t0 = java.time.Instant.parse("2026-12-21T09:15:30Z")
+        val a = SanctionsAppel.incident("e", "auteur_presume", "ordinaire", "Faits", t0)!!
+        val b = SanctionsAppel.incident("e", "auteur_presume", "ordinaire", "Faits", t0)!!
+        assertEquals(SanctionsAppel.intentionIncident(a), SanctionsAppel.intentionIncident(b))
+        assertNotEquals(SanctionsAppel.intentionIncident(a), SanctionsAppel.intentionIncident(SanctionsAppel.incident("e", "auteur_presume", "ordinaire", "Faits", t0.plusSeconds(60))!!))
     }
 
     @Test

@@ -47,6 +47,16 @@ class RetenuesAedTest {
     }
 
     @Test
+    fun un_eleve_deja_pointe_n_a_plus_de_choix_et_la_cloture_exige_tout_pointe() {
+        fun ligne(id: String, presence: String?) = LigneRetenue("a$id", "p$id", "e$id", "Léa Martin", presence = presence)
+        val libre = ListeRetenue(s("1", "2026-12-21", "17:00:00"), listOf(ligne("1", "present"), ligne("2", null)))
+        assertFalse(RetenuesAed.choisissable(libre.lignes[0]))
+        assertTrue(RetenuesAed.choisissable(libre.lignes[1]))
+        assertFalse(RetenuesAed.peutClore(libre))
+        assertTrue(RetenuesAed.peutClore(libre.copy(lignes = listOf(ligne("1", "present"), ligne("2", "absent")))))
+    }
+
+    @Test
     fun pointer_envoie_les_lignes_avec_une_cle_et_clore_un_corps_json() = runTest {
         val s = FauxServeur(mapOf("POST /discipline/retenues/seances/s1/pointer" to ReponseHttp(200, """{"pointees":1}"""), "POST /discipline/retenues/seances/s1/clore" to ReponseHttp(204, "")))
         client(s).pointerRetenue("s1", PointerRetenueBody(listOf(PointageRetenue("p1", "present", true))), "k1")

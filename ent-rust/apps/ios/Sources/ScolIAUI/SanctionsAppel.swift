@@ -46,6 +46,8 @@ private struct FormulaireSanction: View {
     @State private var gravite = "ordinaire"
     @State private var role = "auteur_presume"
     @State private var faits = ""
+    /// L'heure du fait est figée à l'ouverture du formulaire : un nouvel essai renvoie la même requête.
+    @State private var instant = Date()
     @State private var confirmer = false
     @State private var envoi = false
     @State private var erreur: String?
@@ -53,8 +55,8 @@ private struct FormulaireSanction: View {
 
     private var typeChoisi: TypePunition? { types.first { $0.id == type } }
     private var exclusion: ExclusionCoursBody? { SanctionsAppel.exclusion(eleveId: eleveId, motif: motif, travail: travail, accompagnePar: accompagne) }
-    private var punition: DonnerPunitionBody? { SanctionsAppel.punition(typeId: type, eleveId: eleveId, motif: motif, travail: travail, dureeMinutes: typeChoisi?.dureeDefautMinutes) }
-    private var declaration: DeclarerIncidentBody? { SanctionsAppel.incident(eleveId: eleveId, role: role, gravite: gravite, faits: faits) }
+    private var punition: DonnerPunitionBody? { SanctionsAppel.punition(typeId: type, eleveId: eleveId, motif: motif, travail: travail, dureeMinutes: typeChoisi?.dureeDefautMinutes, travailObligatoire: SanctionsAppel.travailObligatoire(typeChoisi)) }
+    private var declaration: DeclarerIncidentBody? { SanctionsAppel.incident(eleveId: eleveId, role: role, gravite: gravite, faits: faits, maintenant: instant) }
     private var valide: Bool {
         switch geste {
         case .exclure: return exclusion != nil
@@ -83,7 +85,7 @@ private struct FormulaireSanction: View {
                             Button("Exclure du cours") { geste = .exclure }
                             Button("Donner une punition") { geste = .punir }
                         }
-                        if incident { Button("Déclarer un incident") { geste = .incident } }
+                        if incident { Button("Déclarer un incident") { instant = Date(); geste = .incident } }
                     }
                 } else {
                     if geste == .punir {
@@ -114,7 +116,7 @@ private struct FormulaireSanction: View {
                             Text("\(motif.trimmingCharacters(in: .whitespacesAndNewlines).count)/\(SanctionsAppel.maxMotif)").font(.footnote)
                             Text(SanctionsAppel.avertissementMotif).font(.footnote)
                         }
-                        Section(geste == .exclure ? "Travail à faire (obligatoire)" : "Travail à faire (facultatif)") {
+                        Section(geste == .exclure || SanctionsAppel.travailObligatoire(typeChoisi) ? "Travail à faire (obligatoire)" : "Travail à faire (facultatif)") {
                             TextField("Travail", text: $travail, axis: .vertical).lineLimit(2...5)
                         }
                     }

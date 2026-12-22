@@ -134,9 +134,12 @@ public enum SanctionsAppel {
 
     private static func net(_ t: String) -> String { t.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    /// Natures dont le travail à faire est obligatoire (règle du serveur) : l'exclusion de cours se donne depuis l'appel, pas ici.
+    public static func travailObligatoire(_ t: TypePunition?) -> Bool { t.map { ["autre", "devoir_supplementaire", "travail_reparation"].contains($0.nature) } ?? false }
+
     /// Types actifs par ordre : le serveur n'admet que ceux du règlement intérieur.
     public static func types(_ l: [TypePunition]) -> [TypePunition] {
-        l.filter(\.actif).sorted { ($0.ordre, $0.libelle) < ($1.ordre, $1.libelle) }
+        l.filter { $0.actif && $0.nature != "exclusion_cours" }.sorted { ($0.ordre, $0.libelle) < ($1.ordre, $1.libelle) }
     }
 
     public static func exclusion(eleveId: String, motif: String, travail: String, accompagnePar: String) -> ExclusionCoursBody? {
@@ -144,9 +147,10 @@ public enum SanctionsAppel {
         return ExclusionCoursBody(eleveId: eleveId, motifFamille: net(motif), travail: net(travail), accompagnePar: accompagnePar)
     }
 
-    public static func punition(typeId: String?, eleveId: String, motif: String, travail: String, dureeMinutes: Int?) -> DonnerPunitionBody? {
+    public static func punition(typeId: String?, eleveId: String, motif: String, travail: String, dureeMinutes: Int?, travailObligatoire: Bool = false) -> DonnerPunitionBody? {
         guard let typeId, ok(motif, maxMotif) else { return nil }
         let t = net(travail)
+        if travailObligatoire && t.isEmpty { return nil }
         guard t.count <= maxTravail, dureeMinutes.map({ (1...480).contains($0) }) ?? true else { return nil }
         return DonnerPunitionBody(typeId: typeId, eleves: [EleveMotifPunition(eleveId: eleveId, motifFamille: net(motif))], travail: t.isEmpty ? nil : t, dureeMinutes: dureeMinutes)
     }
@@ -173,7 +177,7 @@ public enum SanctionsAppel {
         "punition:\(b.typeId):\(b.eleves.map(\.eleveId).joined(separator: ",")):\(b.eleves.map(\.motifFamille).joined(separator: ","))"
     }
     public static func intentionIncident(_ b: DeclarerIncidentBody) -> String {
-        "incident:\(b.personnes.map(\.eleveId).joined(separator: ",")):\(b.gravite):\(b.faitsInternes)"
+        "incident:\(b.personnes.map(\.eleveId).joined(separator: ",")):\(b.gravite):\(b.survenuLe):\(b.faitsInternes)"
     }
 }
 

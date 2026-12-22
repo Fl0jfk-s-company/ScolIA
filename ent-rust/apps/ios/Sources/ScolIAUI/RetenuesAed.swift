@@ -75,7 +75,7 @@ private struct AppelRetenue: View {
                             detail: [ligne.travail.flatMap { $0.isEmpty ? nil : "Travail : \($0)" }, ligne.dureeMinutes.map { "\($0) min" }, ligne.presence.map { "Pointé : \(RetenuesAed.libellePresence($0))" }]
                                 .compactMap { $0 }.joined(separator: " · ")
                         )
-                        if pointable {
+                        if pointable && RetenuesAed.choisissable(ligne) {
                             Picker("Présence", selection: Binding(get: { actuel ?? "" }, set: { choix[ligne.punitionId] = $0 })) {
                                 ForEach(RetenuesAed.presences, id: \.self) { Text(RetenuesAed.libellePresence($0)).tag($0) }
                             }
@@ -91,7 +91,8 @@ private struct AppelRetenue: View {
                     if restants > 0 { Text("\(restants) élève(s) sans pointage.").font(.footnote) }
                     Button("Enregistrer l'appel") { erreur = nil; confirmerPointer = true }
                         .disabled(envoi || RetenuesAed.corps(choix: choix, travail: travail) == nil)
-                    Button("Clore la séance") { erreur = nil; confirmerClore = true }.disabled(envoi)
+                    if !RetenuesAed.peutClore(l) { Text(RetenuesAed.infoClore).font(.footnote) }
+                    Button("Clore la séance") { erreur = nil; confirmerClore = true }.disabled(envoi || !RetenuesAed.peutClore(l))
                 } else {
                     Text("Séance \(RetenuesAed.libelleEtat(l.seance.etat).lowercased()) : l'appel n'est plus modifiable ici.")
                 }

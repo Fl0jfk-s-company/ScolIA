@@ -105,8 +105,15 @@ object RetenuesAed {
     fun restants(l: ListeRetenue, choix: Map<String, String>): List<LigneRetenue> =
         l.lignes.filter { it.presence == null && choix[it.punitionId] == null }
 
+    /** La clôture exige que tous les élèves soient déjà pointés (enregistrés), pas seulement choisis à l'écran. */
+    fun peutClore(l: ListeRetenue): Boolean = l.lignes.all { it.presence != null }
+
+    /** Le pointage est définitif : un élève déjà pointé n'offre plus de choix. */
+    fun choisissable(l: LigneRetenue): Boolean = l.presence == null
+
     fun questionPointer(n: Int) = if (n == 1) "Enregistrer l'appel de 1 élève ?" else "Enregistrer l'appel de $n élèves ?"
-    const val QUESTION_CLORE = "Clore la séance ? Les élèves non pointés seront à suivre par la vie scolaire."
+    const val QUESTION_CLORE = "Clore la séance ? Tous les élèves sont pointés ; la séance ne sera plus modifiable."
+    const val INFO_CLORE = "Pointez et enregistrez tous les élèves avant de clore la séance."
     const val MESSAGE_COUPURE = "La connexion a échoué : l'appel n'est peut-être pas enregistré. Rouvrez la séance pour voir ce qui est pointé avant de recommencer."
     const val INFO_ABSENCE = "Une absence à une retenue n'est pas une absence d'assiduité : la vie scolaire décide de la suite."
 

@@ -3,6 +3,20 @@ import XCTest
 
 /// Discipline D11 : exclusion, punition et incident depuis la ligne d'appel, miroir de `SanctionsAppelTest.kt`.
 final class SanctionsAppelTests: XCTestCase {
+    func testExclusionHorsListeTravailObligatoireEtHeureFigee() {
+        let l = SanctionsAppel.types([TypePunition(id: "1", nature: "retenue", libelle: "Retenue", ordre: 2), TypePunition(id: "2", nature: "exclusion_cours", libelle: "Exclusion", ordre: 1)])
+        XCTAssertEqual(l.map(\.id), ["1"])
+        XCTAssertTrue(SanctionsAppel.travailObligatoire(TypePunition(id: "3", nature: "devoir_supplementaire", libelle: "Devoir")))
+        XCTAssertFalse(SanctionsAppel.travailObligatoire(TypePunition(id: "1", nature: "retenue", libelle: "Retenue")))
+        XCTAssertNil(SanctionsAppel.punition(typeId: "t", eleveId: "e", motif: "Motif", travail: " ", dureeMinutes: nil, travailObligatoire: true))
+        XCTAssertNotNil(SanctionsAppel.punition(typeId: "t", eleveId: "e", motif: "Motif", travail: "Exercices", dureeMinutes: nil, travailObligatoire: true))
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        let a = SanctionsAppel.incident(eleveId: "e", role: "auteur_presume", gravite: "ordinaire", faits: "Faits", maintenant: t0)!
+        let b = SanctionsAppel.incident(eleveId: "e", role: "auteur_presume", gravite: "ordinaire", faits: "Faits", maintenant: t0)!
+        XCTAssertEqual(SanctionsAppel.intentionIncident(a), SanctionsAppel.intentionIncident(b))
+        XCTAssertNotEqual(SanctionsAppel.intentionIncident(a), SanctionsAppel.intentionIncident(SanctionsAppel.incident(eleveId: "e", role: "auteur_presume", gravite: "ordinaire", faits: "Faits", maintenant: t0.addingTimeInterval(60))!))
+    }
+
     func client(_ s: FauxServeur) -> ApiClient {
         ApiClient(baseURL: FauxServeur.base, transport: s, jeton: { "jeton" }, nouvelleCle: { "cle-neuve" })
     }

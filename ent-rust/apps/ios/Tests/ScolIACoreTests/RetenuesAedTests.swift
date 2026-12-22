@@ -37,6 +37,16 @@ final class RetenuesAedTests: XCTestCase {
         XCTAssertEqual(RetenuesAed.hm("17:00:00"), "17:00")
     }
 
+    func testUnEleveDejaPointeNAPlusDeChoixEtLaClotureExigeToutPointe() {
+        func ligne(_ id: String, _ presence: String?) -> LigneRetenue { LigneRetenue(affectationId: "a\(id)", punitionId: "p\(id)", eleveId: "e\(id)", eleveNom: "Léa Martin", presence: presence) }
+        let seance = SeanceRetenue(id: "1", jour: "2026-12-21", heureDebut: "17:00:00", heureFin: "19:00:00", capacite: 10, affectes: 2, etat: "planifiee")
+        let l = ListeRetenue(seance: seance, lignes: [ligne("1", "present"), ligne("2", nil)])
+        XCTAssertFalse(RetenuesAed.choisissable(l.lignes[0]))
+        XCTAssertTrue(RetenuesAed.choisissable(l.lignes[1]))
+        XCTAssertFalse(RetenuesAed.peutClore(l))
+        XCTAssertTrue(RetenuesAed.peutClore(ListeRetenue(seance: seance, lignes: [ligne("1", "present"), ligne("2", "absent")])))
+    }
+
     func testCorpsDePointageNEnvoieQueLesChoixValidesEtLeTravailDesPresents() {
         XCTAssertNil(RetenuesAed.corps(choix: [:], travail: [:]))
         XCTAssertNil(RetenuesAed.corps(choix: ["a": "inconnu"], travail: [:]))
