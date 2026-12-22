@@ -76,11 +76,23 @@ async fn ex13_resultats_publication_diplomes() {
     assert!(refus(ent.examens_resultats_publier_for_actor(etab, adm, "administratif", "bts", &session).await), "pas de date nationale pour ce diplôme");
     assert!(conflit(ent.examens_resultats_publier_for_actor(etab, adm, "administratif", "brevet", &session).await), "aucune date paramétrée");
     let date = |le: NaiveDate| NouvelleDate { annee_id: None, nature: "resultats_dnb".into(), le, heure: None, libelle: "Résultats du brevet".into(), source: "Calendrier national (test)".into(), remplace: None };
+    // La date nationale d'une année passée, restée au calendrier, n'ouvre pas la session de cette année.
+    let debut: NaiveDate = sqlx::query_scalar("SELECT min(date_debut) FROM ent_annee_scolaire WHERE etablissement_id = $1").bind(etab).fetch_one(pool).await.unwrap();
+    let passee = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_annee_scolaire (id, etablissement_id, libelle, date_debut, date_fin) VALUES ($1, $2, $3, $4, $5)")
+        .bind(passee).bind(etab).bind(format!("Passée {sfx}")).bind(debut - Duration::days(365)).bind(debut - Duration::days(1)).execute(pool).await.unwrap();
+    ent.examens_date_ajouter_for_actor(etab, adm, "administratif", NouvelleDate { annee_id: Some(passee), ..date(debut - Duration::days(55)) }).await.unwrap();
+    assert!(conflit(ent.examens_resultats_publier_for_actor(etab, adm, "administratif", "brevet", &session).await), "date nationale d'une année passée");
     let futur = ent.examens_date_ajouter_for_actor(etab, adm, "administratif", date(jour + Duration::days(20))).await.unwrap();
     assert!(conflit(ent.examens_resultats_publier_for_actor(etab, adm, "administratif", "brevet", &session).await), "date nationale dans le futur (CEX-42)");
     ent.examens_date_ajouter_for_actor(etab, adm, "administratif", NouvelleDate { remplace: Some(futur), ..date(jour) }).await.unwrap();
     assert_eq!(ent.examens_resultats_publier_for_actor(etab, adm, "administratif", "brevet", &session).await.unwrap(), 2);
     assert_eq!(ent.examens_resultats_publier_for_actor(etab, adm, "administratif", "brevet", &session).await.unwrap(), 0, "rejouable");
+    // Un résultat daté du futur ne se publie pas, même quand la date nationale est atteinte.
+    let session_future = format!("{session}-f");
+    let lot_futur = LotResultats { session_libelle: session_future.clone(), date_resultat: jour + Duration::days(10), ..lot(vec![ligne(&ine_lea, "admis", None, None)]) };
+    assert_eq!(ent.examens_resultats_importer_for_actor(etab, adm, "administratif", lot_futur).await.unwrap().crees, 1);
+    assert!(conflit(ent.examens_resultats_publier_for_actor(etab, adm, "administratif", "brevet", &session_future).await), "résultat daté du futur");
 
     // La famille voit le résultat de son enfant, jamais celui d'un autre élève.
     let mes: Vec<_> = ent.examens_mes_resultats_for_actor(etab, par, "parent").await.unwrap().into_iter().filter(|r| r.session_libelle == session).collect();
@@ -95,6 +107,17 @@ async fn ex13_resultats_publication_diplomes() {
     assert!(sqlx::query("UPDATE ent_exa_resultat_officiel SET decision = 'ajourne' WHERE eleve_id = $1 AND session_libelle = $2").bind(lea).bind(&session).execute(pool).await.is_err());
     assert!(sqlx::query("UPDATE ent_exa_resultat_officiel SET publie_le = NULL, publie_par = NULL WHERE eleve_id = $1 AND session_libelle = $2").bind(lea).bind(&session).execute(pool).await.is_err(), "la publication ne se défait pas");
     assert!(sqlx::query("DELETE FROM ent_exa_resultat_officiel WHERE eleve_id = $1").bind(lea).execute(pool).await.is_err());
+
+    // Fusion de fiches : l'élève d'un résultat publié ne change que sous le drapeau de fusion, et rien d'autre avec lui.
+    let conserve = cast.eleves.iter().find(|e| e.id != lea && e.id != tom).expect("un troisième élève").id;
+    let deplacer = "UPDATE ent_exa_resultat_officiel SET eleve_id = $1 WHERE eleve_id = $2 AND session_libelle = $3";
+    assert!(sqlx::query(deplacer).bind(conserve).bind(lea).bind(&session).execute(pool).await.is_err(), "hors fusion, l'élève ne change pas");
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('ent.fusion_eleve', 'on', true)").execute(&mut *tx).await.unwrap();
+    assert_eq!(sqlx::query(deplacer).bind(conserve).bind(lea).bind(&session).execute(&mut *tx).await.unwrap().rows_affected(), 1);
+    assert!(sqlx::query("UPDATE ent_exa_resultat_officiel SET eleve_id = $1, mention = NULL WHERE eleve_id = $2 AND session_libelle = $3")
+        .bind(lea).bind(conserve).bind(&session).execute(&mut *tx).await.is_err(), "la fusion ne corrige pas le résultat");
+    tx.rollback().await.unwrap();
 
     // Diplômes : réception des admis publiés, remise une fois, mandataire nommé (CEX-44), non retirés.
     assert!(interdit(ent.examens_diplomes_for_actor(etab, cpe, "cpe", "brevet", &session, false).await));

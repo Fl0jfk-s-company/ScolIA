@@ -258,6 +258,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_exa_certification_passage", &["id"], "passage d'un élève à une certification (socle 38, EX14) : jamais déplacé automatiquement, la direction revoit après une fusion"),
     r("ent_exa_epreuve_public", &["id"], "cible individuelle du public d'une épreuve : jamais déplacée automatiquement, la direction revoit après une fusion"),
     r("ent_exa_inscription", &["id"], "inscription d'un candidat à une épreuve d'examen : jamais déplacée automatiquement, la direction revoit après une fusion"),
+    d("ent_exa_resultat_officiel", &["id"]),
     r("ent_fac_ligne", &["id"], "ligne de facture : pièce comptable immuable une fois émise (déclencheur de la migration 520) et écriture réservée au service de facturation (R-F1, socle 24) ; elle reste sur la fiche facturée, la fusion ne réécrit jamais une pièce"),
     d("ent_fiche_sante", &["id"]),
     r("ent_fin_consequence", &["id"], "conséquence d'un changement de payeur : historique financier proposé puis décidé par la comptabilité, il reste daté sur la fiche où il a été calculé"),

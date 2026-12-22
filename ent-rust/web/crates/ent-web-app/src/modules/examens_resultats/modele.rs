@@ -143,6 +143,11 @@ pub fn valider_session(s: &str) -> Result<String, String> {
     }
 }
 
+/// Ce que l'utilisateur confirme avant une publication, qui ne se défait pas.
+pub fn message_publication(examen: &str, session: &str, nombre: usize) -> String {
+    format!("Examen « {examen} », session « {session} » : {nombre} résultat(s) seront visibles des élèves et de leurs responsables. La publication est définitive et les résultats publiés ne se corrigent plus, sauf le second groupe.")
+}
+
 pub fn valider_remise(mode: &str, tiers: &str) -> Result<(String, Option<String>), String> {
     if !options_mode().iter().any(|(m, _)| m == mode) {
         return Err("Choisissez le mode de remise.".into());
@@ -193,6 +198,13 @@ mod tests {
         assert!(valider_remise("autre", "").is_err());
         assert!(valider_remise("courrier", "M. Durand").is_err());
         assert_eq!(valider_remise("courrier", "").unwrap().1, None);
+    }
+
+    #[test]
+    fn la_confirmation_nomme_l_examen_la_session_et_le_nombre() {
+        let m = message_publication("dnb", "Session 2027", 42);
+        assert!(m.contains("« dnb »") && m.contains("« Session 2027 »") && m.contains("42"));
+        assert!(m.contains("définitive"));
     }
 
     #[test]

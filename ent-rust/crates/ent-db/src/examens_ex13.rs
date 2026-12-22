@@ -5,7 +5,8 @@
 //!   mention, moyenne si communiquée. Un élève se désigne par son **INE** ou son identifiant ; un INE inconnu est une ligne rejetée,
 //!   jamais un élève créé (CEX-41). Rejouable : tant que le résultat n'est pas publié, il se corrige.
 //! - **Publication** (EXA-341, R-EX25) : à l'élève et à ses titulaires, **à partir de la date nationale** du calendrier (nature
-//!   `resultats_dnb` pour le brevet, `resultats_bac` pour le baccalauréat). Avant, la publication est refusée (CEX-42). Seuls le brevet
+//!   `resultats_dnb` pour le brevet, `resultats_bac` pour le baccalauréat) **de l'année scolaire du résultat** : la date d'une année
+//!   passée n'ouvre pas la session suivante. Avant, la publication est refusée (CEX-42). Seuls le brevet
 //!   et le baccalauréat ont une date nationale ici. Une fois publié, un résultat ne se corrige plus, sauf le second groupe.
 //! - **Diplômes** (EXA-344 à 346) : réception en lot des diplômes des admis publiés, remise tracée (main propre, cérémonie, courrier,
 //!   mandataire nommé, CEX-44), liste des non retirés.
@@ -225,6 +226,7 @@ impl PgEnt {
     }
 
     /// Publie les résultats d'un examen et d'une session à l'élève et à ses titulaires (EXA-341), à partir de la date nationale (R-EX25).
+    /// La date nationale qui compte est celle de l'année scolaire de `date_resultat` ; un résultat daté du futur ne se publie pas.
     /// Rend le nombre de résultats publiés ; rejouable (les déjà publiés ne comptent pas).
     pub async fn examens_resultats_publier_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, examen_code: &str, session: &str) -> Result<i64, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
@@ -232,15 +234,21 @@ impl PgEnt {
             return Err(refus(RefusMetier::Invalide, "Seuls le brevet et le baccalauréat ont une date nationale de résultats."));
         };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let ouverte: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM ent_exa_calendrier_date WHERE etablissement_id = $1 AND nature = $2 AND retire_le IS NULL AND le <= ent_aujourdhui_etab($1))")
-            .bind(etab).bind(nature).fetch_one(&mut *tx).await.map_err(db)?;
-        if !ouverte {
-            return Err(refus(RefusMetier::Conflit, "La date nationale de publication des résultats n'est pas atteinte, ou n'est pas paramétrée au calendrier."));
+        // Lignes à publier, verrouillées : seules celles qui viennent d'être contrôlées sont publiées (un import simultané attend).
+        let a_publier: Vec<(Uuid, bool)> = sqlx::query_as(
+            "SELECT r.id, r.date_resultat <= ent_aujourdhui_etab($1) AND EXISTS (
+                        SELECT 1 FROM ent_annee_scolaire a JOIN ent_exa_calendrier_date c ON c.etablissement_id = a.etablissement_id
+                         WHERE a.etablissement_id = $1 AND r.date_resultat BETWEEN a.date_debut AND a.date_fin
+                           AND c.nature = $4 AND c.retire_le IS NULL AND c.le BETWEEN a.date_debut AND a.date_fin AND c.le <= ent_aujourdhui_etab($1))
+               FROM ent_exa_resultat_officiel r
+              WHERE r.etablissement_id = $1 AND r.examen_code = $2 AND r.session_libelle = $3 AND r.publie_le IS NULL ORDER BY r.id FOR UPDATE OF r")
+            .bind(etab).bind(examen_code).bind(session.trim()).bind(nature).fetch_all(&mut *tx).await.map_err(db)?;
+        if a_publier.iter().any(|(_, ouverte)| !ouverte) {
+            return Err(refus(RefusMetier::Conflit, "La date nationale de publication des résultats de cette année scolaire n'est pas atteinte, ou n'est pas paramétrée au calendrier."));
         }
-        let n = sqlx::query(
-            "UPDATE ent_exa_resultat_officiel SET publie_le = now(), publie_par = $4 WHERE etablissement_id = $1 AND examen_code = $2 AND session_libelle = $3 AND publie_le IS NULL")
-            .bind(etab).bind(examen_code).bind(session.trim()).bind(acteur).execute(&mut *tx).await.map_err(erreur_garde)?.rows_affected() as i64;
+        let ids: Vec<Uuid> = a_publier.into_iter().map(|(id, _)| id).collect();
+        let n = sqlx::query("UPDATE ent_exa_resultat_officiel SET publie_le = now(), publie_par = $3 WHERE etablissement_id = $1 AND id = ANY($2) AND publie_le IS NULL")
+            .bind(etab).bind(&ids).bind(acteur).execute(&mut *tx).await.map_err(erreur_garde)?.rows_affected() as i64;
         if n > 0 {
             exa_evenement(&mut tx, etab, types::RESULTATS_PUBLIES, etab, acteur).await?;
         }

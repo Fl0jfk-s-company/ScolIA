@@ -12,8 +12,8 @@
 pub mod modele;
 
 use ent_web_ui::{
-    Alerte, Badge, Bouton, ChampTexte, EtatVide, Niveau, Selection, Squelette, TonEtat, Variante,
-    ZoneTexte,
+    Alerte, Badge, Bouton, ChampTexte, Confirmation, EtatVide, Niveau, Selection, Squelette,
+    TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -91,6 +91,8 @@ fn Session(examen: String, session: String) -> impl IntoView {
             Ok(format!("{n} résultat(s) publié(s) aux familles."))
         });
     });
+    let confirmer = RwSignal::new(false);
+    let (e5, s5) = (examen.clone(), session.clone());
     let (e4, s4) = (examen.clone(), session.clone());
     let recevoir = Callback::new(move |_| {
         let (e, s) = (e4.clone(), s4.clone());
@@ -111,6 +113,7 @@ fn Session(examen: String, session: String) -> impl IntoView {
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun résultat" message="Importez le fichier des résultats ci-dessous."/> }.into_any(),
                 Some(Ok(l)) => {
                     let non_publies = l.iter().filter(|r| r.publie_le.is_none()).count();
+                    let message = message_publication(&e5, &s5, non_publies);
                     view! {
                         <ul class="jvs-liste">{l.into_iter().map(|r| view! {
                             <li class="jvs-ligne exa-ligne">
@@ -123,15 +126,24 @@ fn Session(examen: String, session: String) -> impl IntoView {
                             </li>
                         }).collect_view()}</ul>
                         {(non_publies > 0).then(|| view! {
-                            <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=publier>
+                            <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| confirmer.set(true))>
                                 {format!("Publier aux familles ({non_publies})")}
                             </Bouton>
+                            <Confirmation
+                                ouvert=confirmer
+                                id="exa-res-confirmer-publication"
+                                titre="Publier ces résultats aux familles ?"
+                                message=message
+                                libelle_confirmer="Publier"
+                                danger=true
+                                on_confirmer=publier
+                            />
                         })}
                     }.into_any()
                 }
             }}
         </section>
-        <ImportLot examen=examen.clone() session=session.clone() ecriture=ecriture/>
+        <ImportLot examen=examen.clone() session=session.clone() ecriture=ecriture version=version/>
         <section aria-labelledby="exa-res-dipl">
             <h3 id="exa-res-dipl" class="vs-section-titre">"Diplômes"</h3>
             <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=recevoir>"Réceptionner les diplômes des admis publiés"</Bouton>
@@ -146,7 +158,12 @@ fn Session(examen: String, session: String) -> impl IntoView {
 }
 
 #[component]
-fn ImportLot(examen: String, session: String, ecriture: Ecriture) -> impl IntoView {
+fn ImportLot(
+    examen: String,
+    session: String,
+    ecriture: Ecriture,
+    version: RwSignal<u32>,
+) -> impl IntoView {
     let date = RwSignal::new(String::new());
     let texte = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
@@ -173,6 +190,7 @@ fn ImportLot(examen: String, session: String, ecriture: Ecriture) -> impl IntoVi
                             );
                             bilan.set(Some(b));
                             ecriture.annonce.set(msg);
+                            version.update(|v| *v += 1);
                         }
                         Err(e) => erreur.set(Some(crate::noyau::ecriture::message_echec(e))),
                     }

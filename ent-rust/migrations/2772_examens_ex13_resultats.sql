@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS public.ent_exa_diplome (
         REFERENCES public.ent_exa_resultat_officiel (etablissement_id, id) ON DELETE RESTRICT
 );
 
--- Résultat : jamais supprimé ; identité figée ; une fois publié, seul le second groupe se règle (décision finale), la publication ne se défait pas.
+-- Résultat : jamais supprimé ; identité figée (sauf l'élève pendant une fusion de fiches, seul champ changé) ; une fois publié, seul le second groupe se règle (décision finale), la publication ne se défait pas.
 CREATE OR REPLACE FUNCTION public.ent_exa_resultat_garde() RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, public, pg_temp
@@ -63,6 +63,9 @@ BEGIN
         IF NEW.publie_le IS NOT NULL THEN
             RAISE EXCEPTION 'ent_exa_resultat_officiel : un résultat naît non publié' USING ERRCODE = '23514';
         END IF;
+        RETURN NEW;
+    END IF;
+    IF public.ent_fusion_en_cours() AND (to_jsonb(NEW) - 'eleve_id') = (to_jsonb(OLD) - 'eleve_id') THEN
         RETURN NEW;
     END IF;
     IF NEW.id IS DISTINCT FROM OLD.id OR NEW.etablissement_id IS DISTINCT FROM OLD.etablissement_id OR NEW.eleve_id IS DISTINCT FROM OLD.eleve_id
