@@ -2169,3 +2169,31 @@ async fn tresorerie_caisse_et_previsionnel() {
     );
     let _ = b;
 }
+
+/// La clôture écrit des à-nouveaux sur le 512 : le solde de banque de la trésorerie ne change pas.
+#[tokio::test]
+async fn cloture_ne_double_pas_le_solde_de_banque() {
+    let Some((ent, cast)) = labo().await else { return };
+    let c = cadre_cg(&ent, &cast).await;
+    banque(&ent, &c, 100_000).await;
+    let od = ent
+        .cg_saisir_od_a(
+            c.etab,
+            c.sec,
+            SEC,
+            &SaisirOdBody { journal_code: None, date_ecriture: d(2026, 10, 5), date_piece: None, piece_ref: Some("R-1".into()), libelle: "Recette".into(), lignes: vec![lod("512000", 50_000, 0), lod("706100", 0, 50_000)] },
+            t(9, 12),
+        )
+        .await
+        .unwrap();
+    ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: vec![od.id] }, t(9, 13)).await.unwrap();
+    ent.cg_ouvrir_exercice_a(c.etab, c.sec, SEC, &OuvrirExerciceBody { du: d(2027, 9, 1), au: d(2028, 8, 31) }, t(9, 14)).await.unwrap();
+    let ex = ent.cg_exercices_a(c.etab, c.compta, COMPTA).await.unwrap().into_iter().find(|e| e.id == c.exercice).unwrap();
+    for p in &ex.periodes {
+        ent.cg_cloturer_periode_a(c.etab, c.compta, COMPTA, p.id, t(9, 15)).await.unwrap();
+    }
+    let avant = ent.cg_comptes_bancaires_a(c.etab, c.sec, SEC).await.unwrap()[0].solde_comptable_centimes;
+    assert_eq!(avant, 150_000);
+    ent.cg_cloturer_exercice_a(c.etab, c.sec, SEC, c.exercice, t(9, 16)).await.unwrap();
+    assert_eq!(ent.cg_comptes_bancaires_a(c.etab, c.sec, SEC).await.unwrap()[0].solde_comptable_centimes, avant);
+}
