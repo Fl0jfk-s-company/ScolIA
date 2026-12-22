@@ -495,6 +495,7 @@ pub(crate) use ent_db_noyau::tenant_tx;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::sortie_repo;
 mod internat_cas;
+pub mod internat_encadrement;
 mod internat_hebergement;
 mod internat_nuit;
 mod internat_reactions;
@@ -547,7 +548,9 @@ mod paie_rh2;
 pub mod comptabilite;
 mod comptabilite_analytique;
 mod comptabilite_budget;
-mod comptabilite_etats;
+mod comptabilite_tresorerie;
+mod tresorerie_formats;
+mod comptabilite_controle;
 mod comptabilite_faits;
 mod comptabilite_reglementaire;
 mod comptabilite_fec;
@@ -1357,6 +1360,8 @@ mod tests_documents_d10;
 mod tests_internat;
 #[cfg(all(test, feature = "labo"))]
 mod tests_internat_i2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_internat_i6;
 #[cfg(all(test, feature = "labo"))]
 mod tests_internat_i3;
 #[cfg(all(test, feature = "labo"))]

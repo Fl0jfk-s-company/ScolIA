@@ -19,7 +19,11 @@ const MAX_LIGNES_GRAND_LIVRE: i64 = 5_000;
 
 /// Répartit les montants dus (du plus ancien au plus récent) en tranches d'ancienneté à la date `au`, après imputation des règlements
 /// sur les plus anciens. Tranches : non échu, jusqu'à 30 jours, 31 à 60, 61 à 90, plus de 90. Rend aussi l'avance (règlements en trop).
-pub(crate) fn ventiler(dus: &[(NaiveDate, i64)], reglements: i64, au: NaiveDate) -> ([i64; 5], i64) {
+pub(crate) fn ventiler(
+    dus: &[(NaiveDate, i64)],
+    reglements: i64,
+    au: NaiveDate,
+) -> ([i64; 5], i64) {
     let mut reste = reglements.max(0);
     let mut tranches = [0i64; 5];
     for (date, montant) in dus {
@@ -52,7 +56,8 @@ impl PgEnt {
         compte: &str,
         (du, au): (Option<NaiveDate>, Option<NaiveDate>),
     ) -> Result<GrandLivreDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire).await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire)
+            .await?;
         if du.zip(au).is_some_and(|(d, a)| a < d) {
             return Err(refus("période : la fin précède le début"));
         }
@@ -68,13 +73,14 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let (compte_id, libelle) = c.ok_or_else(|| refus("compte inconnu"))?;
-        let ok: Option<bool> =
-            sqlx::query_scalar("SELECT true FROM ent_cg_exercice WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(exercice)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
+        let ok: Option<bool> = sqlx::query_scalar(
+            "SELECT true FROM ent_cg_exercice WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(exercice)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         if ok.is_none() {
             return Err(refus("exercice inconnu"));
         }
@@ -124,22 +130,33 @@ impl PgEnt {
         let (mut td, mut tc) = (0i64, 0i64);
         let lignes = rows
             .into_iter()
-            .map(|(date_ecriture, journal_code, numero, piece_ref, libelle, tiers_numero, debit, credit)| {
-                solde += debit - credit;
-                td += debit;
-                tc += credit;
-                GrandLivreLigneDto {
+            .map(
+                |(
                     date_ecriture,
                     journal_code,
                     numero,
                     piece_ref,
                     libelle,
                     tiers_numero,
-                    debit_centimes: debit,
-                    credit_centimes: credit,
-                    solde_centimes: solde,
-                }
-            })
+                    debit,
+                    credit,
+                )| {
+                    solde += debit - credit;
+                    td += debit;
+                    tc += credit;
+                    GrandLivreLigneDto {
+                        date_ecriture,
+                        journal_code,
+                        numero,
+                        piece_ref,
+                        libelle,
+                        tiers_numero,
+                        debit_centimes: debit,
+                        credit_centimes: credit,
+                        solde_centimes: solde,
+                    }
+                },
+            )
             .collect();
         Ok(GrandLivreDto {
             compte_numero: compte.trim().to_string(),
@@ -162,7 +179,8 @@ impl PgEnt {
         du: Option<NaiveDate>,
         au: Option<NaiveDate>,
     ) -> Result<Vec<JournalRecapDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire).await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire)
+            .await?;
         if du.zip(au).is_some_and(|(d, a)| a < d) {
             return Err(refus("période : la fin précède le début"));
         }
@@ -208,7 +226,8 @@ impl PgEnt {
         exercice: Uuid,
         au: Option<NaiveDate>,
     ) -> Result<BalanceDetailleeDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire).await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows: Vec<(String, String, i64, i64)> = sqlx::query_as(
             "SELECT c.numero, c.libelle, COALESCE(sum(l.debit_centimes), 0)::BIGINT, COALESCE(sum(l.credit_centimes), 0)::BIGINT \
@@ -242,7 +261,12 @@ impl PgEnt {
                 }
             })
             .collect();
-        Ok(BalanceDetailleeDto { au, lignes, total_debit_centimes: td, total_credit_centimes: tc })
+        Ok(BalanceDetailleeDto {
+            au,
+            lignes,
+            total_debit_centimes: td,
+            total_credit_centimes: tc,
+        })
     }
 
     /// Balance âgée des tiers à la date `au` (`comptabilite.lire`, CGA-237) : lignes validées non lettrées ; le plus ancien est réglé en premier.
@@ -254,7 +278,8 @@ impl PgEnt {
         exercice: Uuid,
         au: NaiveDate,
     ) -> Result<BalanceAgeeDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire).await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // (numéro, type, date d'échéance ou d'écriture, débit, crédit)
         let rows: Vec<(String, String, NaiveDate, i64, i64)> = sqlx::query_as(
@@ -277,14 +302,26 @@ impl PgEnt {
         let mut par_tiers: BTreeMap<String, (String, Vec<(NaiveDate, i64)>, i64)> = BTreeMap::new();
         for (numero, type_tiers, date, debit, credit) in rows {
             let dette = type_tiers == "fournisseur";
-            let (du, reglement) = if dette { (credit, debit) } else { (debit, credit) };
-            let e = par_tiers.entry(numero).or_insert((type_tiers, Vec::new(), 0));
+            let (du, reglement) = if dette {
+                (credit, debit)
+            } else {
+                (debit, credit)
+            };
+            let e = par_tiers
+                .entry(numero)
+                .or_insert((type_tiers, Vec::new(), 0));
             if du > 0 {
                 e.1.push((date, du));
             }
             e.2 += reglement;
         }
-        let mut out = BalanceAgeeDto { au, creances: Vec::new(), dettes: Vec::new(), total_creances_centimes: 0, total_dettes_centimes: 0 };
+        let mut out = BalanceAgeeDto {
+            au,
+            creances: Vec::new(),
+            dettes: Vec::new(),
+            total_creances_centimes: 0,
+            total_dettes_centimes: 0,
+        };
         for (numero, (type_tiers, dus, reglements)) in par_tiers {
             let (t, avance) = ventiler(&dus, reglements, au);
             let total: i64 = t.iter().sum::<i64>() - avance;
@@ -327,7 +364,11 @@ mod tests {
     #[test]
     fn le_plus_ancien_est_regle_en_premier() {
         let au = d(2026, 12, 31);
-        let dus = [(d(2026, 8, 1), 10_000), (d(2026, 11, 20), 5_000), (d(2027, 1, 15), 2_000)];
+        let dus = [
+            (d(2026, 8, 1), 10_000),
+            (d(2026, 11, 20), 5_000),
+            (d(2027, 1, 15), 2_000),
+        ];
         // 12 000 réglés : le premier dû (100 €) puis 20 € du deuxième ; reste 30 € (41 jours : 31-60) et 20 € non échus.
         let (t, avance) = ventiler(&dus, 12_000, au);
         assert_eq!(t, [2_000, 0, 3_000, 0, 0]);
@@ -341,10 +382,22 @@ mod tests {
     fn bornes_des_tranches_et_avance() {
         let au = d(2026, 12, 31);
         assert_eq!(ventiler(&[(au, 100)], 0, au).0, [100, 0, 0, 0, 0]);
-        assert_eq!(ventiler(&[(d(2026, 12, 1), 100)], 0, au).0, [0, 100, 0, 0, 0]);
-        assert_eq!(ventiler(&[(d(2026, 11, 30), 100)], 0, au).0, [0, 0, 100, 0, 0]);
-        assert_eq!(ventiler(&[(d(2026, 10, 2), 100)], 0, au).0, [0, 0, 0, 100, 0]);
-        assert_eq!(ventiler(&[(d(2026, 10, 1), 100)], 0, au).0, [0, 0, 0, 0, 100]);
+        assert_eq!(
+            ventiler(&[(d(2026, 12, 1), 100)], 0, au).0,
+            [0, 100, 0, 0, 0]
+        );
+        assert_eq!(
+            ventiler(&[(d(2026, 11, 30), 100)], 0, au).0,
+            [0, 0, 100, 0, 0]
+        );
+        assert_eq!(
+            ventiler(&[(d(2026, 10, 2), 100)], 0, au).0,
+            [0, 0, 0, 100, 0]
+        );
+        assert_eq!(
+            ventiler(&[(d(2026, 10, 1), 100)], 0, au).0,
+            [0, 0, 0, 0, 100]
+        );
         // Règlement supérieur au dû : avance.
         assert_eq!(ventiler(&[(d(2026, 12, 1), 100)], 250, au), ([0; 5], 150));
         assert_eq!(ventiler(&[], 80, au), ([0; 5], 80));

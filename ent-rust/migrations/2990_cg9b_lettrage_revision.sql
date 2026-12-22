@@ -238,13 +238,45 @@ CREATE TABLE IF NOT EXISTS public.ent_cg_revision_compte (
     CONSTRAINT ent_cg_revision_compte_autre_chk CHECK (revu_par_user_id IS NULL OR revu_par_user_id <> prepare_par_user_id)
 );
 
+-- Visas remplacés : quand le solde d'un compte revu change, il se prépare de nouveau ; l'ancien visa est gardé ici.
+CREATE TABLE IF NOT EXISTS public.ent_cg_revision_visa (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    etablissement_id UUID NOT NULL CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
+    revision_id UUID NOT NULL,
+    prepare_par_user_id UUID NOT NULL REFERENCES public.ent_user (id),
+    prepare_le TIMESTAMPTZ NOT NULL,
+    revu_par_user_id UUID NOT NULL REFERENCES public.ent_user (id),
+    revu_le TIMESTAMPTZ NOT NULL,
+    solde_au_visa_centimes BIGINT NOT NULL,
+    commentaire TEXT,
+    remplace_le TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ent_cg_revision_visa_etab_id_uq UNIQUE (etablissement_id, id),
+    CONSTRAINT ent_cg_revision_visa_compte_fk FOREIGN KEY (etablissement_id, revision_id)
+        REFERENCES public.ent_cg_revision_compte (etablissement_id, id) ON DELETE RESTRICT
+);
+CREATE OR REPLACE FUNCTION public.ent_trg_cg_revision_visa_ajout_seul() RETURNS trigger AS $$
+BEGIN
+    RAISE EXCEPTION 'révision : historique des visas en ajout seul';
+END
+$$ LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp;
+DROP TRIGGER IF EXISTS ent_cg_revision_visa_ajout_seul ON public.ent_cg_revision_visa;
+CREATE TRIGGER ent_cg_revision_visa_ajout_seul BEFORE UPDATE OR DELETE ON public.ent_cg_revision_visa
+    FOR EACH ROW EXECUTE FUNCTION public.ent_trg_cg_revision_visa_ajout_seul();
+
 CREATE OR REPLACE FUNCTION public.ent_trg_cg_revision_compte_garde() RETURNS trigger AS $$
 BEGIN
     IF TG_OP = 'DELETE' THEN
         RAISE EXCEPTION 'révision : aucune suppression';
     END IF;
     IF OLD.statut = 'revu' THEN
-        RAISE EXCEPTION 'révision : compte revu, visa immuable';
+        -- Seule sortie d'un visa : une nouvelle préparation sur un solde différent ; le visa remplacé est conservé.
+        IF NEW.statut <> 'prepare' OR NEW.solde_au_visa_centimes IS NOT DISTINCT FROM OLD.solde_au_visa_centimes THEN
+            RAISE EXCEPTION 'révision : compte revu, visa immuable';
+        END IF;
+        INSERT INTO public.ent_cg_revision_visa (etablissement_id, revision_id, prepare_par_user_id, prepare_le, revu_par_user_id, revu_le,
+                                                 solde_au_visa_centimes, commentaire)
+        VALUES (OLD.etablissement_id, OLD.id, OLD.prepare_par_user_id, OLD.prepare_le, OLD.revu_par_user_id, OLD.revu_le,
+                OLD.solde_au_visa_centimes, OLD.commentaire);
     END IF;
     IF NEW.exercice_id <> OLD.exercice_id OR NEW.compte_id <> OLD.compte_id OR NEW.entite_id <> OLD.entite_id THEN
         RAISE EXCEPTION 'révision : exercice et compte ne changent pas';
@@ -257,4 +289,4 @@ CREATE TRIGGER ent_cg_revision_compte_garde BEFORE UPDATE OR DELETE ON public.en
     FOR EACH ROW EXECUTE FUNCTION public.ent_trg_cg_revision_compte_garde();
 
 SELECT ent_rls_poser(ARRAY['ent_cg_lettrage', 'ent_cg_lettrage_ligne', 'ent_cg_balance_cabinet', 'ent_cg_balance_cabinet_ligne', 'ent_cg_balance_cabinet_justification',
-                           'ent_cg_revision_compte']);
+                           'ent_cg_revision_compte', 'ent_cg_revision_visa']);
