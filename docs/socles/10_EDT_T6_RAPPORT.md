@@ -48,6 +48,7 @@ Aucune colonne JSON ni tableau (D-036). Aucune migration existante modifiée. `M
 - **Exécution locale** : la compilation de `ent-db` en mode test dépasse la mémoire de la machine (≈ 14 Go). Les 5 scénarios Postgres ont été exécutés **tels quels** par une coque d'intégration locale non versée (bibliothèque non test) : 5 verts sur PostgreSQL 16, migrations 450, 451, 456 rejouées sur la base complète. Les tests unitaires, `tests_rls.rs`, le registre, la matrice de séparation et `ent-auth` sont vérifiés par `cargo check` seulement (voir ci-dessous) : **à confirmer par la CI**.
 
 ## Limites et reports (honnêtes)
+- **Aucun écran** : contraintes d'établissement, campagnes, dépôt et arbitrage des vœux ne sont accessibles que par l'API (écrans prévus en T12e). Le lot n'est pas utilisable par un établissement en l'état.
 - Pas d'ordonnanceur : la relance « automatique avant la clôture » et l'invitation passent par l'événement ; le message (socle 8) n'est pas encore écrit.
 - Les codes de créneau des vœux ne sont pas vérifiés contre la grille ; les demi-journées sont des codes, pas des heures (pas de 12 h 30 en dur).
 - `satisfaction` et `raison_code` sont posés par la génération (T8b) : seulement lus ici.

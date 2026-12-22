@@ -16,7 +16,8 @@
 //! annulée ou refusée par le collègue (CL-59) ne change rien à l'emploi du temps. L'acceptation applique la modification par
 //! le même chemin que la saisie directe ([`PgEnt::edt_modifier_seance`]) : mêmes contrôles (§9.3), journal du réel avec
 //! l'origine `demande`, idempotence par une clé dérivée de la demande ; le forçage d'un conflit dur est impossible. Si un
-//! conflit dur subsiste, la demande reste en attente et l'adjoint reçoit les conflits.
+//! conflit dur subsiste, la demande reste en attente et l'adjoint reçoit les conflits. La demande est verrouillée et la
+//! modification validée **dans la même transaction** que la décision : jamais l'une sans l'autre.
 //! **Auto-acceptation (S-80, Q-EDT13)** : un seul interrupteur par établissement (par défaut oui) : une demande de **salle** sans
 //! aucun conflit ni avertissement est acceptée et appliquée à l'instant (`auto = true`). Les déplacements, rattrapages et
 //! échanges restent soumis à l'adjoint.
@@ -304,16 +305,29 @@ impl PgEnt {
         let Some(ch) = changement(&d, cours)? else {
             return Ok(ResultatDemande { demande: d, appliquee: false, conflits: Vec::new() });
         };
-        let apercu = self.edt_modifier_seance_interne(a, &commande(&d, ch.clone(), true), Some(d.id)).await?;
+        let e = a.etablissement_id;
+        // Demande verrouillée : la modification et l'acceptation sont validées ensemble, ou pas du tout.
+        let mut tx = TenantTx::begin(self.pool(), e).await?;
+        let d = charger(&mut tx, e, d.id, true).await?;
+        if d.etat != "en_attente_adjoint" {
+            return Ok(ResultatDemande {
+                demande: d,
+                appliquee: false,
+                conflits: Vec::new(),
+            });
+        }
+        let (apercu, _) = self
+            .edt_modifier_seance_demande(&mut tx, a, &commande(&d, ch.clone(), true), d.id)
+            .await?;
         if !apercu.conflits.is_empty() {
             return Ok(ResultatDemande { demande: d, appliquee: false, conflits: apercu.conflits });
         }
-        let r = self.edt_modifier_seance_interne(a, &commande(&d, ch, false), Some(d.id)).await?;
+        let (r, mut evs) = self
+            .edt_modifier_seance_demande(&mut tx, a, &commande(&d, ch, false), d.id)
+            .await?;
         if !r.applique {
             return Ok(ResultatDemande { demande: d, appliquee: false, conflits: r.conflits });
         }
-        let e = a.etablissement_id;
-        let mut tx = TenantTx::begin(self.pool(), e).await?;
         let sql = format!(
             "UPDATE ent_edt_demande SET etat = 'acceptee', decide_par = $3, decide_le = now(), auto = true, modification_id = $4
               WHERE etablissement_id = $1 AND id = $2 AND etat = 'en_attente_adjoint' RETURNING {COLS}"
@@ -337,7 +351,8 @@ impl PgEnt {
         )
         .await?;
         tx.commit().await.map_err(db)?;
-        self.diffuser_apres_commit(&[ev]);
+        evs.push(ev);
+        self.diffuser_apres_commit(&evs);
         Ok(ResultatDemande { demande: d2, appliquee: true, conflits: Vec::new() })
     }
 
@@ -422,21 +437,26 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         let cours: Option<Uuid> = seance(&mut tx, e, d.seance_id).await?.cours_id;
-        tx.commit().await.map_err(db)?;
+        // La demande reste verrouillée jusqu'au commit : la modification et la décision sont validées ensemble (une annulation
+        // ou une autre décision concurrente attend, puis trouve la demande décidée).
         let mut modification_id = None;
+        let mut evs = Vec::new();
         if dec.accepte {
             if let Some(ch) = changement(&d, cours)? {
-                let r = self.edt_modifier_seance_interne(a, &commande(&d, ch, false), Some(id)).await?;
+                let (r, ev) = self
+                    .edt_modifier_seance_demande(&mut tx, a, &commande(&d, ch, false), id)
+                    .await?;
                 if !r.applique {
+                    drop(tx); // rien d'appliqué ; seul le blocage est journalisé
                     let mut tx = TenantTx::begin(self.pool(), e).await?;
                     journal(&mut tx, e, id, "bloquee", a.user_id).await?;
                     tx.commit().await.map_err(db)?;
                     return Ok(ResultatDemande { demande: d, appliquee: false, conflits: r.conflits });
                 }
                 modification_id = r.modification_id;
+                evs = ev;
             }
         }
-        let mut tx = TenantTx::begin(self.pool(), e).await?;
         let sql = format!(
             "UPDATE ent_edt_demande SET etat = $3, decide_par = $4, decide_le = now(), decision_motif = $5, modification_id = $6
               WHERE etablissement_id = $1 AND id = $2 AND etat = 'en_attente_adjoint' RETURNING {COLS}"
@@ -453,7 +473,7 @@ impl PgEnt {
             .map_err(db)?
             .ok_or_else(conflit)?;
         journal(&mut tx, e, id, if dec.accepte { "acceptee" } else { "refusee" }, a.user_id).await?;
-        let mut evs = vec![
+        evs.push(
             publier_agg(
                 &mut tx,
                 a,
@@ -463,7 +483,7 @@ impl PgEnt {
                 json!({ "demande_id": id, "nature": d2.nature, "decision": if dec.accepte { "acceptee" } else { "refusee" }, "auto": false }),
             )
             .await?,
-        ];
+        );
         if dec.accepte && d2.nature == "echange" {
             evs.push(
                 publier_agg(

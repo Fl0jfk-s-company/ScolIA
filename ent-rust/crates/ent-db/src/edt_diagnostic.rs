@@ -17,13 +17,15 @@
 //! | `cours_vacant`, `cours_sans_volume`, `cours_sans_public` | avertissement | signalés, jamais bloquants |
 //!
 //! Le diagnostic ne lit que des identifiants (jamais un nom, un motif ou un commentaire de vœu) : seules les indisponibilités
-//! **dures** arbitrées (`accepte_dur`) comptent, sans leur motif. Limites : jours ouvrés 1 à 5, grille de l'établissement (ou du
+//! **dures** arbitrées (`accepte_dur`) comptent, sans leur motif, sur les seuls créneaux qu'elles nomment. Une contrainte datée ne
+//! compte que si elle couvre au moins la moitié de la période de la version : deux semaines de travaux ne rendent pas la semaine
+//! type impossible. Jours : lundi à vendredi, et le samedi (ses demi-journées) s'il est ouvré au profil de l'établissement. Limites : grille de l'établissement (ou du
 //! premier site si elle est par site) ; alignements (barrettes) et quotité des temps partiels non encore modélisés.
 //! Fonction pure ([`diagnostiquer`]) testée sans base ; chargement en lecture seule dans une transaction.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use chrono::NaiveTime;
+use chrono::{NaiveDate, NaiveTime};
 use ent_auth::Action;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -35,6 +37,7 @@ use crate::tenant_tx::TenantTx;
 /// Seuil d'avertissement : maximum de service le plus haut (20 h, EPS) + deux HSA (R-01, R-04).
 pub const SEUIL_SERVICE_HEURES: i64 = 22;
 pub const JOURS_OUVRES: [i16; 5] = [1, 2, 3, 4, 5];
+const SAMEDI: i16 = 6;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ObjetDiag {
@@ -104,6 +107,8 @@ pub struct VerrouDiag {
 
 #[derive(Debug, Clone, Default)]
 pub struct EntreeDiagnostic {
+    /// Le samedi est ouvré (ses demi-journées fermées sont dans `interdits`).
+    pub samedi: bool,
     /// Créneaux de la journée, dans l'ordre.
     pub grille: Vec<CreneauDiag>,
     pub pieces: Vec<PieceDiag>,
@@ -117,6 +122,43 @@ pub struct EntreeDiagnostic {
     pub indispos: HashMap<Uuid, HashSet<(i16, usize)>>,
     /// Indisponibilités par lieu.
     pub lieux_bloques: HashMap<Uuid, HashSet<(i16, usize)>>,
+}
+
+impl EntreeDiagnostic {
+    fn jours(&self) -> Vec<i16> {
+        JOURS_OUVRES
+            .into_iter()
+            .chain(self.samedi.then_some(SAMEDI))
+            .collect()
+    }
+}
+
+/// Créneaux visés par une indisponibilité : la plage de créneaux nommée, la demi-journée, ou toute la journée. Un code absent de
+/// la grille ne bloque rien (le diagnostic ne nomme que des impossibilités certaines).
+fn creneaux_du_voeu(
+    codes: &[String],
+    grille: &[CreneauDiag],
+    demi: Option<&str>,
+    debut: Option<&str>,
+    fin: Option<&str>,
+) -> Vec<usize> {
+    let position = |code: &str| codes.iter().position(|c| c == code);
+    let plage = match debut.or(fin) {
+        None => 0..=grille.len(),
+        Some(code) => {
+            let Some(d) = position(code) else {
+                return Vec::new();
+            };
+            let f = fin.and_then(position).unwrap_or(d);
+            d.min(f)..=d.max(f)
+        }
+    };
+    grille
+        .iter()
+        .enumerate()
+        .filter(|(i, c)| plage.contains(i) && demi.is_none_or(|x| x == c.demi_journee))
+        .map(|(i, _)| i)
+        .collect()
 }
 
 fn poids(p: &PieceDiag) -> i64 {
@@ -169,7 +211,7 @@ fn plus_longue_plage(e: &EntreeDiagnostic, jour: i16) -> usize {
 
 fn libres(e: &EntreeDiagnostic, bloques: Option<&HashSet<(i16, usize)>>) -> i64 {
     let mut n = 0;
-    for j in JOURS_OUVRES {
+    for j in e.jours() {
         for i in 0..e.grille.len() {
             if !e.interdits.contains(&(j, i)) && !bloques.is_some_and(|b| b.contains(&(j, i))) {
                 n += 1;
@@ -273,8 +315,12 @@ pub fn diagnostiquer(e: &EntreeDiagnostic) -> Vec<Probleme> {
     }
 
     // Pièces impossibles à placer, lieu imposé indisponible.
-    let plus_longue = JOURS_OUVRES.iter().map(|j| plus_longue_plage(e, *j)).max().unwrap_or(0);
-    let total_semaine = (JOURS_OUVRES.len() * e.grille.len()) as i64;
+    let plus_longue = e
+        .jours()
+        .into_iter()
+        .map(|j| plus_longue_plage(e, j))
+        .max()
+        .unwrap_or(0);
     for p in &e.pieces {
         if p.consecutif && usize::try_from(p.duree).is_ok_and(|d| d > plus_longue) {
             out.push(probleme(
@@ -287,8 +333,8 @@ pub fn diagnostiquer(e: &EntreeDiagnostic) -> Vec<Probleme> {
             ));
         }
         if let Some(l) = p.lieu_impose {
-            let bloques = e.lieux_bloques.get(&l).map_or(0, |b| b.len() as i64);
-            if total_semaine > 0 && bloques >= total_semaine {
+            let bloques = e.lieux_bloques.get(&l);
+            if !e.grille.is_empty() && bloques.is_some() && libres(e, bloques) == 0 {
                 out.push(probleme(
                     "lieu_impose_indisponible",
                     true,
@@ -361,13 +407,19 @@ impl PgEnt {
         self.exiger_edt(a, Action::EdtPublicationLire).await?;
         let e = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), e).await?;
-        let annee: Uuid = sqlx::query_scalar("SELECT annee_id FROM ent_edt_version WHERE etablissement_id = $1 AND id = $2")
-            .bind(e)
-            .bind(version_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
-            .ok_or_else(introuvable)?;
+        // Période de la version ; à défaut, l'année scolaire.
+        let (annee, debut, fin): (Uuid, NaiveDate, NaiveDate) = sqlx::query_as(
+            "SELECT v.annee_id, coalesce(v.valable_du, a.date_debut), coalesce(v.valable_au, a.date_fin)
+               FROM ent_edt_version v
+               JOIN ent_annee_scolaire a ON a.id = v.annee_id AND a.etablissement_id = v.etablissement_id
+              WHERE v.etablissement_id = $1 AND v.id = $2",
+        )
+        .bind(e)
+        .bind(version_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
 
         // Grille : celle de l'établissement, à défaut celle du premier site.
         let lignes: Vec<(String, String, NaiveTime, NaiveTime)> = sqlx::query_as(
@@ -388,6 +440,26 @@ impl PgEnt {
             grille: lignes.iter().map(|l| CreneauDiag { demi_journee: l.1.clone() }).collect(),
             ..Default::default()
         };
+        // Samedi ouvré au profil de l'établissement : ses demi-journées fermées sont interdites.
+        let samedi: Option<(bool, bool)> = sqlx::query_as(
+            "SELECT matin, apres_midi FROM ent_etablissement_jour_ouvre WHERE etablissement_id = $1 AND jour = 'sam'",
+        )
+        .bind(e)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        if let Some((matin, apres_midi)) = samedi {
+            entree.samedi = true;
+            for (i, c) in entree.grille.iter().enumerate() {
+                if !(if c.demi_journee == "matin" {
+                    matin
+                } else {
+                    apres_midi
+                }) {
+                    entree.interdits.insert((SAMEDI, i));
+                }
+            }
+        }
 
         let pieces: Vec<(Uuid, Uuid, i16, String, bool, Option<String>, Option<Uuid>)> = sqlx::query_as(
             "SELECT p.id, b.cours_id, p.duree_creneaux, p.semaine_type, p.consecutif, p.type_lieu, p.lieu_impose_id
@@ -504,16 +576,20 @@ impl PgEnt {
                     (site_id IS NULL AND niveau_id IS NULL AND classe_id IS NULL AND groupe_id IS NULL AND lieu_id IS NULL) AS globale
                FROM ent_edt_contrainte_etab
               WHERE etablissement_id = $1 AND annee_id = $2 AND retiree_le IS NULL AND force = 'dure'
-                AND nature IN ('plage_interdite', 'lieu_indisponible')",
+                AND nature IN ('plage_interdite', 'lieu_indisponible')
+                AND 2 * (least(coalesce(valable_au, $4), $4) - greatest(coalesce(valable_du, $3), $3) + 1) >= $4 - $3 + 1",
         )
         .bind(e)
         .bind(annee)
+        .bind(debut)
+        .bind(fin)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let jours_ouvres = entree.jours();
         let tous: Vec<usize> = (0..horaires.len()).collect();
         for (nature, lieu, jour, debut, fin, globale) in contraintes {
-            let jours: Vec<i16> = jour.map_or_else(|| JOURS_OUVRES.to_vec(), |j| vec![j]);
+            let jours: Vec<i16> = jour.map_or_else(|| jours_ouvres.clone(), |j| vec![j]);
             let idx = match (debut, fin) {
                 (Some(d), Some(f)) => indices_touches(&horaires, d, f),
                 _ => tous.clone(),
@@ -533,8 +609,8 @@ impl PgEnt {
         }
 
         // Indisponibilités dures d'intervenants (vœux arbitrés `accepte_dur`) : jamais le motif.
-        let voeux: Vec<(Uuid, Option<i16>, Option<String>)> = sqlx::query_as(
-            "SELECT v.agent_user_id, v.jour_semaine, v.demi_journee FROM ent_edt_voeu v
+        let voeux: Vec<(Uuid, Option<i16>, Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT v.agent_user_id, v.jour_semaine, v.demi_journee, v.creneau_code, v.creneau_fin_code FROM ent_edt_voeu v
                JOIN ent_edt_voeu_campagne c ON c.id = v.campagne_id AND c.etablissement_id = v.etablissement_id
               WHERE v.etablissement_id = $1 AND c.annee_id = $2 AND c.etat <> 'brouillon' AND v.retire_le IS NULL
                 AND v.nature = 'indisponibilite' AND v.arbitrage = 'accepte_dur'",
@@ -544,15 +620,17 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        for (agent, jour, demi) in voeux {
-            let jours: Vec<i16> = jour.map_or_else(|| JOURS_OUVRES.to_vec(), |j| vec![j]);
+        for (agent, jour, demi, code, code_fin) in voeux {
+            let jours: Vec<i16> = jour.map_or_else(|| jours_ouvres.clone(), |j| vec![j]);
             let s = entree.indispos.entry(agent).or_default();
-            for (i, c) in entree.grille.iter().enumerate() {
-                if demi.as_deref().is_none_or(|d| d == c.demi_journee) {
-                    for j in &jours {
-                        s.insert((*j, i));
-                    }
-                }
+            for i in creneaux_du_voeu(
+                &codes,
+                &entree.grille,
+                demi.as_deref(),
+                code.as_deref(),
+                code_fin.as_deref(),
+            ) {
+                s.extend(jours.iter().map(|j| (*j, i)));
             }
         }
         Ok(rapport(version_id, diagnostiquer(&entree)))
@@ -724,6 +802,47 @@ mod tests {
         assert!(!codes(&diagnostiquer(&e)).contains(&"lieu_impose_indisponible"));
         e.lieux_bloques.insert(lieu, JOURS_OUVRES.iter().flat_map(|j| (0..2).map(move |i| (*j, i))).collect());
         assert!(codes(&diagnostiquer(&e)).contains(&"lieu_impose_indisponible"));
+    }
+
+    #[test]
+    fn indisponibilite_d_un_creneau_ne_bloque_que_ce_creneau() {
+        let g = grille(2, 2);
+        let codes: Vec<String> = ["M1", "M2", "S1", "S2"].map(String::from).to_vec();
+        let c = |demi, debut, fin| creneaux_du_voeu(&codes, &g, demi, debut, fin);
+        assert_eq!(c(None, None, None), vec![0, 1, 2, 3], "toute la journée");
+        assert_eq!(c(Some("apres_midi"), None, None), vec![2, 3]);
+        assert_eq!(
+            c(None, Some("S1"), None),
+            vec![2],
+            "lundi S1 : un seul créneau"
+        );
+        assert_eq!(c(None, Some("M2"), Some("S1")), vec![1, 2]);
+        assert_eq!(c(Some("matin"), Some("M2"), Some("S1")), vec![1]);
+        assert!(
+            c(None, Some("X9"), None).is_empty(),
+            "code hors grille : rien de certain"
+        );
+    }
+
+    #[test]
+    fn samedi_ouvre_ajoute_sa_capacite() {
+        let agent = Uuid::new_v4();
+        let c = cours(Some(Uuid::new_v4()), vec![agent]);
+        let mut e = EntreeDiagnostic {
+            grille: grille(2, 2),
+            pieces: (0..22).map(|_| piece(c.id, 1)).collect(),
+            cours: vec![c],
+            ..Default::default()
+        };
+        assert!(
+            codes(&diagnostiquer(&e)).contains(&"intervenant_surcharge"),
+            "22 sur 20"
+        );
+        // Samedi matin seulement : 22 sur 22.
+        e.samedi = true;
+        e.interdits.extend([(SAMEDI, 2), (SAMEDI, 3)]);
+        assert!(!codes(&diagnostiquer(&e)).contains(&"intervenant_surcharge"));
+        assert!(!codes(&diagnostiquer(&e)).contains(&"public_surcharge"));
     }
 
     #[test]

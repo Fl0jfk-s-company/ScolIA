@@ -283,3 +283,80 @@ async fn t13_rattrapage_accepte_ajoute_une_seance_et_formes_invalides_refusees()
     assert!(est_forbidden(ent.edt_demande_deposer(&dir(&cast), &deplacement(s, &c)).await));
     assert!(est_forbidden(ent.edt_demandes_lister(&p, None).await));
 }
+
+/// Pendant que l'adjoint accepte, la demande reste verrouillée : une annulation simultanée attend et trouve la demande
+/// décidée (jamais un emploi du temps modifié avec une demande annulée).
+#[tokio::test]
+async fn t13_annulation_pendant_l_acceptation_attend_la_decision() {
+    let Some((ent, cast)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let c = cadre(&ent, &cast).await;
+    let s = seance_du(&ent, c.cr, c.lundi).await;
+    let p = prof_a(&cast);
+    let id = ent
+        .edt_demande_deposer(&p, &deplacement(s, &c))
+        .await
+        .unwrap()
+        .demande
+        .id;
+    // La séance est tenue par une autre transaction : l'acceptation s'arrête au milieu de la modification.
+    let mut tiers = ent.pool().begin().await.unwrap();
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *tiers)
+        .await
+        .unwrap();
+    sqlx::query("SELECT id FROM ent_edt_seance WHERE id = $1 FOR UPDATE")
+        .bind(s)
+        .execute(&mut *tiers)
+        .await
+        .unwrap();
+    let a = adm(&cast);
+    let decision = CmdDecision {
+        accepte: true,
+        motif: None,
+    };
+    let (t, ()) = tokio::join!(ent.edt_demande_traiter(&a, id, &decision), async {
+        let mut arretee = false;
+        for _ in 0..200 {
+            arretee = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY (pg_blocking_pids(pid)))")
+                .bind(pid)
+                .fetch_one(ent.pool())
+                .await
+                .unwrap();
+            if arretee {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert!(arretee, "témoin : l'acceptation attend la séance");
+        // Ce que ferait l'annulation : prendre la demande. Elle est tenue par l'acceptation.
+        let prise = sqlx::query("SELECT id FROM ent_edt_demande WHERE id = $1 FOR UPDATE NOWAIT")
+            .bind(id)
+            .execute(ent.pool())
+            .await;
+        let code = prise.err().and_then(|e| {
+            e.as_database_error()
+                .and_then(|d| d.code().map(|c| c.into_owned()))
+        });
+        assert_eq!(
+            code.as_deref(),
+            Some("55P03"),
+            "la demande est verrouillée pendant la modification"
+        );
+        tiers.rollback().await.unwrap();
+    });
+    let t = t.unwrap();
+    assert!(t.appliquee && t.demande.etat == "acceptee", "{t:?}");
+    assert!(est_409(ent.edt_demande_annuler(&p, id).await));
+    assert_eq!(
+        compte(
+            &ent,
+            "SELECT count(*) FROM ent_edt_modification WHERE seance_id = $1",
+            s
+        )
+        .await,
+        1
+    );
+}

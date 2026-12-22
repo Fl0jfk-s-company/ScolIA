@@ -895,22 +895,50 @@ impl PgEnt {
         cmd: &CmdModifierSeance,
     ) -> Result<ResultatModif, EntDbError> {
         self.exiger_edt(a, cmd.changement.action()).await?;
-        self.edt_modifier_seance_interne(a, cmd, None).await
+        let textes = self.verifier_modif(a, cmd).await?;
+        if let ChangementSeance::Intervenant { remplacant_user_id } = &cmd.changement {
+            return self.modifier_intervenant(a, cmd, *remplacant_user_id).await;
+        }
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await?;
+        let (res, evenements) = self
+            .edt_modifier_seance_conn(&mut tx, a, cmd, textes, None)
+            .await?;
+        if !res.applique || cmd.apercu {
+            return Ok(res); // rien d'écrit : la transaction est abandonnée
+        }
+        tx.commit().await.map_err(db)?;
+        self.diffuser_apres_commit(&evenements);
+        Ok(res)
     }
 
-    /// Corps de [`PgEnt::edt_modifier_seance`]. `demande` est posé seulement par le lot T13 : la modification vient d'une
-    /// demande de professeur acceptée (par l'adjoint ou par l'auto-acceptation) ; le droit a été contrôlé par l'appelant sur la
-    /// demande, la modification est journalisée avec l'origine `demande`, et le forçage d'un conflit dur est impossible.
-    pub(crate) async fn edt_modifier_seance_interne(
+    /// Lot T13 : la modification d'une demande de professeur acceptée (par l'adjoint ou par l'auto-acceptation), **dans la
+    /// transaction de l'appelant**, qui tient la demande verrouillée et valide les deux ensemble. Le droit a été contrôlé par
+    /// l'appelant sur la demande, la modification est journalisée avec l'origine `demande`, et le forçage d'un conflit dur est
+    /// impossible. Non appliquée : l'appelant abandonne sa transaction. Les événements se diffusent après son commit.
+    pub(crate) async fn edt_modifier_seance_demande(
+        &self,
+        tx: &mut TenantTx<'_>,
+        a: &Acteur<'_>,
+        cmd: &CmdModifierSeance,
+        demande: Uuid,
+    ) -> Result<(ResultatModif, Vec<ent_events::MetierEvent>), EntDbError> {
+        if cmd.forcer.is_some()
+            || cmd.origine.is_some()
+            || matches!(cmd.changement, ChangementSeance::Intervenant { .. })
+        {
+            return Err(invalide());
+        }
+        let textes = self.verifier_modif(a, cmd).await?;
+        self.edt_modifier_seance_conn(tx, a, cmd, textes, Some(demande))
+            .await
+    }
+
+    /// Contrôles de saisie d'une modification et droit de forçage : `(motif public, motif interne, forçage)`.
+    async fn verifier_modif(
         &self,
         a: &Acteur<'_>,
         cmd: &CmdModifierSeance,
-        demande: Option<Uuid>,
-    ) -> Result<ResultatModif, EntDbError> {
-        if demande.is_some() && (cmd.forcer.is_some() || cmd.origine.is_some()) {
-            return Err(invalide());
-        }
-        let etab = a.etablissement_id;
+    ) -> Result<TextesModif, EntDbError> {
         let (motif_public, motif_interne) = valider_motifs(
             &cmd.motif_public_code,
             cmd.motif_public.as_deref(),
@@ -938,10 +966,19 @@ impl PgEnt {
         if forcer.is_some() && !peut_forcer {
             return Err(EntDbError::Forbidden);
         }
-        if let ChangementSeance::Intervenant { remplacant_user_id } = &cmd.changement {
-            return self.modifier_intervenant(a, cmd, *remplacant_user_id).await;
-        }
-        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        Ok((motif_public, motif_interne, forcer.map(str::to_string)))
+    }
+
+    /// Corps commun d'une modification, sans commit. `demande` : voir [`PgEnt::edt_modifier_seance_demande`].
+    async fn edt_modifier_seance_conn(
+        &self,
+        tx: &mut TenantTx<'_>,
+        a: &Acteur<'_>,
+        cmd: &CmdModifierSeance,
+        (motif_public, motif_interne, forcer): TextesModif,
+        demande: Option<Uuid>,
+    ) -> Result<(ResultatModif, Vec<ent_events::MetierEvent>), EntDbError> {
+        let etab = a.etablissement_id;
         // Idempotence : la clé a déjà été appliquée.
         if let Some(cle) = cmd.cle.as_deref() {
             let deja: Option<(Uuid, Option<Uuid>, String)> = sqlx::query_as(
@@ -949,7 +986,7 @@ impl PgEnt {
             )
             .bind(etab)
             .bind(cle)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await
             .map_err(db)?;
             if let Some((id, seance, type_code)) = deja {
@@ -958,13 +995,14 @@ impl PgEnt {
                 {
                     return Err(conflit()); // même clé, autre demande
                 }
-                return Ok(ResultatModif {
+                let deja = ResultatModif {
                     applique: true,
                     deja_fait: true,
                     modification_id: Some(id),
                     seance_id: seance,
                     ..Default::default()
-                });
+                };
+                return Ok((deja, Vec::new()));
             }
         }
         let origine = match demande {
@@ -979,31 +1017,27 @@ impl PgEnt {
             origine,
             origine_ref: demande.or(cmd.origine_ref),
             cle: cmd.cle.clone(),
-            forcer: forcer.map(str::to_string),
+            forcer,
             apercu: cmd.apercu,
             lot_id: None,
             evenements: std::sync::Mutex::new(Vec::new()),
         };
         let res = match &cmd.changement {
             ChangementSeance::Ajout { .. } => {
-                self.appliquer_ajout(&mut tx, &ctx, &cmd.changement, None, true)
+                self.appliquer_ajout(tx, &ctx, &cmd.changement, None, true)
                     .await?
             }
             autre => {
                 let id = cmd.seance_id.ok_or_else(invalide)?;
-                self.appliquer_sur_seance(&mut tx, &ctx, id, autre).await?
+                self.appliquer_sur_seance(tx, &ctx, id, autre).await?
             }
         };
-        if !res.applique || ctx.apercu {
-            return Ok(res); // rien d'écrit : la transaction est abandonnée
-        }
-        tx.commit().await.map_err(db)?;
-        if let Ok(evs) = ctx.evenements.lock() {
-            self.diffuser_apres_commit(&evs);
-        }
-        Ok(res)
+        Ok((res, ctx.evenements.into_inner().unwrap_or_default()))
     }
 }
+
+/// Motif public, motif interne et motif de forçage, vérifiés.
+type TextesModif = (Option<String>, Option<String>, Option<String>);
 
 /// Contexte commun d'une modification.
 pub(crate) struct CtxModif<'a> {

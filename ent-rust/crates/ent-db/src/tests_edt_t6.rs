@@ -473,3 +473,105 @@ async fn t7_diagnostic_nomme_les_impossibilites_sans_rien_ecrire() {
     let autre = Acteur { etablissement_id: Uuid::new_v4(), user_id: cast.direction.user_id, role: "direction" };
     assert!(ent.edt_diagnostic(&autre, version).await.is_err());
 }
+
+/// Un vœu sur un créneau, une contrainte de deux semaines et le samedi ouvré : la capacité suit exactement.
+#[tokio::test]
+async fn t7_diagnostic_creneau_nomme_contrainte_datee_et_samedi() {
+    let Some((ent, cast)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let d = decor(&ent, &cast).await;
+    let e = cast.etablissement_id;
+    let p0 = prof(&cast, 0);
+    service(&ent, &cast, d.cours, p0.user_id).await;
+    let (version, besoin) = (Uuid::new_v4(), Uuid::new_v4());
+    sqlx::query("INSERT INTO ent_edt_version (id, etablissement_id, annee_id, libelle) VALUES ($1,$2,$3,'Brouillon T7 bis')")
+        .bind(version)
+        .bind(e)
+        .bind(d.annee_id)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ent_edt_besoin (id, etablissement_id, version_id, annee_id, cours_id, heures_hebdo) VALUES ($1,$2,$3,$4,$5,40)")
+        .bind(besoin)
+        .bind(e)
+        .bind(version)
+        .bind(d.annee_id)
+        .bind(d.cours)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    // Assez de pièces pour dépasser toute grille : la capacité est toujours rendue.
+    for i in 0..100 {
+        sqlx::query("INSERT INTO ent_edt_piece (id, etablissement_id, besoin_id, duree_creneaux, ordre) VALUES ($1,$2,$3,1,$4)")
+            .bind(Uuid::new_v4())
+            .bind(e)
+            .bind(besoin)
+            .bind(i + 1)
+            .execute(ent.pool())
+            .await
+            .unwrap();
+    }
+    let capacite = || {
+        let (ent, cast) = (&ent, &cast);
+        async move {
+            let r = ent.edt_diagnostic(&dir(cast), version).await.unwrap();
+            r.bloquants
+                .iter()
+                .find(|p| p.code == "intervenant_surcharge")
+                .and_then(|p| p.capacite)
+                .expect("capacité")
+        }
+    };
+    let grille: Vec<(String, String, bool)> = sqlx::query_as(
+        "SELECT code, demi_journee, heure_debut < '18:00' AND heure_fin > '13:00' FROM ent_grille_horaire
+          WHERE etablissement_id = $1 AND site_id IS NULL ORDER BY heure_debut, ordre",
+    )
+    .bind(e)
+    .fetch_all(ent.pool())
+    .await
+    .unwrap();
+    let base = capacite().await;
+    assert_eq!(base, 5 * grille.len() as i64, "témoin : cinq jours entiers");
+    // Indisponible le lundi au premier créneau : un créneau de moins, pas la journée.
+    let n = campagne_ouverte(&ent, &cast, d.annee_id, 5).await;
+    let un_creneau = CmdVoeu {
+        creneau_code: Some(grille[0].0.clone()),
+        ..indispo(1, "decharge")
+    };
+    ent.edt_voeu_poser(&p0, n, &un_creneau).await.unwrap();
+    assert_eq!(capacite().await, base - 1);
+    // Deux semaines sans mercredi après-midi : la semaine type ne change pas.
+    let mut courte = plage(d.annee_id, 3);
+    courte.valable_du = Some(d.annee_debut + chrono::Duration::days(30));
+    courte.valable_au = Some(d.annee_debut + chrono::Duration::days(43));
+    ent.edt_contrainte_etab_creer(&adm(&cast), &courte)
+        .await
+        .unwrap();
+    assert_eq!(capacite().await, base - 1);
+    // Témoin : la même plage toute l'année, un autre jour, compte.
+    ent.edt_contrainte_etab_creer(&adm(&cast), &plage(d.annee_id, 4))
+        .await
+        .unwrap();
+    let touches = grille.iter().filter(|g| g.2).count() as i64;
+    assert!(touches > 0);
+    assert_eq!(capacite().await, base - 1 - touches);
+    // Samedi matin ouvré au profil : ses créneaux du matin s'ajoutent.
+    sqlx::query("INSERT INTO ent_etablissement_profil (etablissement_id, nom_officiel) VALUES ($1, 'Lycée de test') ON CONFLICT DO NOTHING")
+        .bind(e)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_etablissement_jour_ouvre (id, etablissement_id, jour, matin, apres_midi) VALUES ($1,$2,'sam',true,false)
+         ON CONFLICT (etablissement_id, jour) DO UPDATE SET matin = true, apres_midi = false",
+    )
+    .bind(Uuid::new_v4())
+    .bind(e)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    let matin = grille.iter().filter(|g| g.1 == "matin").count() as i64;
+    assert_eq!(capacite().await, base - 1 - touches + matin);
+}
