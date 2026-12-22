@@ -1,0 +1,11 @@
+{
+  "corps": {
+    "engage_quarts": 120,
+    "fait_quarts": 60,
+    "restant_quarts": 280,
+    "saisie": true,
+    "total_quarts": 400
+  },
+  "route": "GET /demandes/hse/enveloppe",
+  "statut": 200
+}

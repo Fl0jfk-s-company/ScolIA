@@ -65,6 +65,9 @@ object RegistreModules {
         Reinscription.DECLARATION,
         RemiseCopie.DECLARATION,
         DemandesAchat.DECLARATION,
+        Demandes.DECLARATION,
+        DemandesAValider.DECLARATION,
+        PeriodesStage.DECLARATION,
     )
 
     fun priorite(m: Module): Int? = declarations.firstOrNull { it.module == m }?.priorite
