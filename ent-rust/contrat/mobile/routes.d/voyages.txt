@@ -1,0 +1,6 @@
+# Voyages (socle 42) : mes voyages à venir et détail pour l'encadrant (personnel), ma part et le journal des voyages de
+# mes enfants (élève, famille). Lecture seule : autorisation, argent, validation et pièces restent sur le web (D-003).
+GET /voyages
+GET /voyages/{id}
+GET /voyages/{id}/argent/mes-versements
+GET /voyages/journal-famille

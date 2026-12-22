@@ -1,0 +1,8 @@
+{
+  "corps": [
+    { "code": "CP", "libelle": "Congés payés", "unite": "jours", "solde_milli": 12500 },
+    { "code": "RTT", "libelle": "Repos de modulation", "unite": "heures", "solde_milli": -2000 }
+  ],
+  "route": "GET /rh/compteurs/moi",
+  "statut": 200
+}
