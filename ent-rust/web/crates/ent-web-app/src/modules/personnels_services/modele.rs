@@ -8,11 +8,12 @@ use ent_types::personnels_services::{
     LigneRemplacementDto, NommerSuppleantBody, RemplacementAgentDto, RepartitionDto, ServiceDto,
     TitulaireInitialBody,
 };
+use ent_types::referentiel_admin::AnneeStatutDto;
 use ent_web_ui::TonEtat;
 use uuid::Uuid;
 
 /// Heures hebdomadaires plausibles saisies à la main (garde-fou de saisie ; le serveur reste juge).
-const HEURES_MAX: f64 = 60.0;
+const HEURES_MAX: f64 = 40.0;
 
 pub const ETATS: [(&str, &str); 5] = [
     ("", "Tous les états"),
@@ -127,6 +128,13 @@ pub fn heures_option(h: Option<f64>) -> String {
     h.map(heures).unwrap_or_else(|| "non précisées".to_string())
 }
 
+/// Année d'un service à créer : celle choisie, sinon l'année marquée courante (le serveur l'exige hors cours).
+pub fn annee_de_creation(choisie: &str, annees: &[AnneeStatutDto]) -> Option<Uuid> {
+    Uuid::parse_str(choisie)
+        .ok()
+        .or_else(|| annees.iter().find(|a| a.courante).map(|a| a.id))
+}
+
 /// Lit une saisie d'heures : vide = non précisées, virgule ou point acceptés.
 pub fn lire_heures(saisie: &str) -> Result<Option<f64>, &'static str> {
     let s = saisie.trim().replace(',', ".");
@@ -135,7 +143,7 @@ pub fn lire_heures(saisie: &str) -> Result<Option<f64>, &'static str> {
     }
     match s.parse::<f64>() {
         Ok(h) if h.is_finite() && h > 0.0 && h <= HEURES_MAX => Ok(Some(h)),
-        Ok(_) => Err("Indiquez un nombre d'heures supérieur à 0 et d'au plus 60."),
+        Ok(_) => Err("Indiquez un nombre d'heures supérieur à 0 et d'au plus 40."),
         Err(_) => Err("Les heures doivent être un nombre, par exemple 2,5."),
     }
 }
@@ -821,5 +829,28 @@ mod tests {
         assert_eq!(periode(d, None), "depuis le 01/09/2026");
         assert_eq!(periode(None, a), "jusqu'au 30/06/2027");
         assert_eq!(periode(None, None), "toute l'année");
+    }
+
+    #[test]
+    fn la_creation_porte_l_annee_courante_par_defaut() {
+        let annee = |n: u128, courante: bool| AnneeStatutDto {
+            id: Uuid::from_u128(n),
+            libelle: "2026-2027".into(),
+            date_debut: NaiveDate::from_ymd_opt(2026, 9, 1).unwrap(),
+            date_fin: NaiveDate::from_ymd_opt(2027, 8, 31).unwrap(),
+            courante,
+            statut: "ouverte".into(),
+        };
+        let l = [annee(1, false), annee(2, true)];
+        assert_eq!(annee_de_creation("", &l), Some(Uuid::from_u128(2)));
+        let autre = Uuid::from_u128(1).to_string();
+        assert_eq!(annee_de_creation(&autre, &l), Some(Uuid::from_u128(1)));
+        assert_eq!(annee_de_creation("", &[]), None);
+    }
+
+    #[test]
+    fn les_heures_au_dela_de_quarante_sont_refusees_comme_au_serveur() {
+        assert_eq!(lire_heures("40"), Ok(Some(40.0)));
+        assert!(lire_heures("40,5").is_err());
     }
 }

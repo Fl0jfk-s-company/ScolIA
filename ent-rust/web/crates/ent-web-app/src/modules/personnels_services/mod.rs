@@ -32,10 +32,10 @@ use dialogues::{
     DialogueIntervenant, DialogueSuppleant, DialogueTerminer, Fenetres,
 };
 use modele::{
-    accepte_intervenants, heures_option, intitule, jour_semaine, libelle_alerte, libelle_etat,
-    libelle_modalite, periode, peut_annuler, peut_clore, peut_corriger, peut_ouvrir, peut_terminer,
-    phrase_couverture, phrase_intervention, ton_alerte, ton_couverture, ton_etat, tuiles, Tuile,
-    ETATS,
+    accepte_intervenants, annee_de_creation, heures_option, intitule, jour_semaine, libelle_alerte,
+    libelle_etat, libelle_modalite, periode, peut_annuler, peut_clore, peut_corriger, peut_ouvrir,
+    peut_terminer, phrase_couverture, phrase_intervention, ton_alerte, ton_couverture, ton_etat,
+    tuiles, Tuile, ETATS,
 };
 use remplacement::RemplacerAgent;
 
@@ -150,7 +150,10 @@ fn Services() -> impl IntoView {
         .map(|(c, l)| (c.to_string(), l.to_string()))
         .collect();
     let ouvert_creation = RwSignal::new(false);
-    let annee_creation = Signal::derive(move || lire_annee(&annee.get()));
+    let annee_creation = Signal::derive(move || {
+        let l = annees.get().and_then(Result::ok).unwrap_or_default();
+        annee_de_creation(&annee.get(), &l)
+    });
     let confirmer_annuler = Callback::new(move |_| {
         if let Some(c) = fenetres.annuler.cible.get_untracked() {
             ecriture.lancer(async move {
