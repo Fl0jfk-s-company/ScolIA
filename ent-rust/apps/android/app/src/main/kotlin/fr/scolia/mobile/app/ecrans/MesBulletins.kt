@@ -1,9 +1,13 @@
 package fr.scolia.mobile.app.ecrans
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.clickable
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -15,6 +19,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -24,12 +31,16 @@ import fr.scolia.mobile.app.ui.Ligne
 import fr.scolia.mobile.app.ui.MessageErreur
 import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.app.ui.Titre
+import fr.scolia.mobile.core.CoffreDocuments
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.MonBulletin
 import fr.scolia.mobile.core.MonBulletinResume
 import fr.scolia.mobile.core.PaieBulletins
 import fr.scolia.mobile.core.paieMesBulletins
 import fr.scolia.mobile.core.paieMonBulletin
+import fr.scolia.mobile.core.paieMonBulletinPdf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Ce que l'écran sait de « Mes bulletins » : chargement, pas de dossier, une erreur, ou la liste. */
 private sealed interface EtatBulletins {
@@ -93,7 +104,7 @@ fun SectionMesBulletins(modele: AppModele) {
             Titre("Mes bulletins")
             val b = ouvert
             if (b != null) {
-                DetailBulletin(b) { ouvert = null; demande = null }
+                DetailBulletin(modele, b) { ouvert = null; demande = null }
             } else {
                 MessageErreur(erreurDetail)
                 if (e.bulletins.isEmpty()) {
@@ -113,7 +124,7 @@ fun SectionMesBulletins(modele: AppModele) {
 }
 
 @Composable
-private fun DetailBulletin(b: MonBulletin, fermer: () -> Unit) {
+private fun DetailBulletin(modele: AppModele, b: MonBulletin, fermer: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("bulletin-detail")) {
         Text(
             "Bulletin de ${PaieBulletins.periode(b.resume.annee, b.resume.mois)}",
@@ -138,6 +149,50 @@ private fun DetailBulletin(b: MonBulletin, fermer: () -> Unit) {
         Ligne("Impôt à la source (${PaieBulletins.taux(b.pasTauxPm)})", null, PaieBulletins.euros(b.pasCentimes))
         Ligne("Net à payer", null, PaieBulletins.euros(b.resume.netAPayerCentimes))
         Ligne("Net imposable", null, PaieBulletins.euros(b.netImposableCentimes))
+        PdfPaie(modele, b)
         OutlinedButton(onClick = fermer) { Text("Retour à la liste") }
+    }
+}
+
+/**
+ * Le bulletin de paie en PDF (RH16b), comme sur iOS : téléchargé sur un geste explicite puis affiché dans l'appli (rendu en
+ * mémoire, aucun fichier ni partage conservé : donnée de paie). Un fichier qui n'est pas un PDF est refusé.
+ */
+@Composable
+private fun PdfPaie(modele: AppModele, b: MonBulletin) {
+    val client = modele.client ?: return
+    val id = b.resume.id
+    val contexte = LocalContext.current
+    val largeur = contexte.resources.displayMetrics.widthPixels
+    var demande by remember(id) { mutableStateOf(false) }
+    var pages by remember(id) { mutableStateOf<List<Bitmap>?>(null) }
+    var erreur by remember(id) { mutableStateOf<String?>(null) }
+    if (!demande) {
+        Button(onClick = { demande = true }, modifier = Modifier.fillMaxWidth().testTag("paie-bulletin-pdf")) { Text("Voir le bulletin en PDF") }
+        return
+    }
+    LaunchedEffect(id) {
+        try {
+            val octets = client.paieMonBulletinPdf(id)
+            if (!CoffreDocuments.estPdf(octets)) erreur = "Ce bulletin n'a pas pu être ouvert."
+            else pages = withContext(Dispatchers.IO) { rendre(contexte, octets, largeur) }
+        } catch (e: ErreurApi.NonAuthentifie) {
+            modele.sessionPerdue()
+        } catch (e: ErreurApi.AppliTropAncienne) {
+            MiseAJour.exiger(e.message)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            erreur = e.message ?: "Ce bulletin n'a pas pu être ouvert."
+        }
+    }
+    MessageErreur(erreur)
+    val p = pages
+    if (p == null && erreur == null) Text("Ouverture du bulletin…")
+    p?.forEachIndexed { i, page ->
+        Image(
+            page.asImageBitmap(), contentDescription = "Page ${i + 1} sur ${p.size}", contentScale = ContentScale.FillWidth,
+            modifier = Modifier.fillMaxWidth().testTag("paie-bulletin-page-$i"),
+        )
     }
 }
