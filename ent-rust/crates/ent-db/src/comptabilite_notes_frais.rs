@@ -11,7 +11,7 @@
 //! Le remboursement lui-même (virement à l'agent) se fait hors lot SEPA : la comptabilité ne conserve pas l'IBAN des agents ; le
 //! règlement consigne le moyen, la référence et l'écriture de banque.
 
-use crate::comptabilite::{compte_par_numero, compteur_suivant, entite_id, geste, valider_une};
+use crate::comptabilite::{date_et_exercice, compte_par_numero, compteur_suivant, entite_id, geste, valider_une};
 use crate::comptabilite_demandes::{base_engagement, introuvable};
 use crate::comptabilite_fournisseurs::{compteur, jour_paris_db};
 use crate::comptabilite_plan::{Source, SCHEMAS};
@@ -271,6 +271,55 @@ struct LigneResolue {
     justificatif: Option<Uuid>,
 }
 
+/// Un justificatif est un fichier **déposé par l'agent** pour ses notes de frais (geste `justificatif_depose`), jamais un autre
+/// objet de l'établissement ni celui d'un collègue ; et le même contenu ne sert qu'à une note (hors notes refusées ou annulées).
+/// Deux dépenses d'une même note peuvent partager une pièce.
+async fn controler_justificatif(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    agent: Uuid,
+    note: Option<Uuid>,
+    objet: Uuid,
+) -> Result<(), EntDbError> {
+    let sha: Option<String> = sqlx::query_scalar(
+        "SELECT o.sha256 FROM ent_objet o JOIN ent_cg_geste g ON g.etablissement_id = o.etablissement_id AND g.objet_id = o.id \
+          WHERE o.etablissement_id = $1 AND o.id = $2 AND g.acteur_user_id = $3 \
+            AND g.action = 'note_frais_modifiee' AND g.detail = 'justificatif_depose' LIMIT 1",
+    )
+    .bind(etab)
+    .bind(objet)
+    .bind(agent)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    let Some(sha) = sha else {
+        return Err(refus("justificatif introuvable"));
+    };
+    // Deux notes enregistrées en même temps ne se partagent pas la pièce.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::TEXT, 0))")
+        .bind(format!("nf-justificatif:{etab}:{sha}"))
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+    let deja: Option<String> = sqlx::query_scalar(
+        "SELECT n.numero FROM ent_cg_note_frais_ligne l \
+           JOIN ent_cg_note_frais n ON n.etablissement_id = l.etablissement_id AND n.id = l.note_id \
+           JOIN ent_objet o ON o.etablissement_id = l.etablissement_id AND o.id = l.justificatif_objet_id \
+          WHERE l.etablissement_id = $1 AND o.sha256 = $2 AND n.etat NOT IN ('refusee', 'annulee') \
+            AND ($3::UUID IS NULL OR n.id <> $3) LIMIT 1",
+    )
+    .bind(etab)
+    .bind(sha)
+    .bind(note)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?;
+    if deja.is_some() {
+        return Err(conflit("ce justificatif figure déjà sur une autre note de frais"));
+    }
+    Ok(())
+}
+
 /// Valide et chiffre les lignes saisies : montants, comptes de charge, barème kilométrique (cumul de l'agent), justificatifs.
 async fn resoudre_lignes(
     conn: &mut PgConnection,
@@ -315,6 +364,7 @@ async fn resoudre_lignes(
                 if ok.is_none() {
                     return Err(refus("justificatif introuvable"));
                 }
+                controler_justificatif(conn, etab, agent, note, o).await?;
                 Some(o)
             }
         };
@@ -1305,13 +1355,18 @@ impl PgEnt {
             imp.push(ImputationFait { role: "tva".into(), montant_centimes: tva_tot, compte_numero: None, tiers_id: None });
         }
         imp.push(ImputationFait { role: "ttc".into(), montant_centimes: ttc, compte_numero: None, tiers_id: Some(tiers) });
-        let date_fait = lignes.iter().map(|l| l.date_depense).max().unwrap_or(jour).min(jour);
+        // Dépense d'un exercice clos ou antérieur au premier exercice : l'écriture est datée du jour, la pièce garde sa date.
+        let date_piece = lignes.iter().map(|l| l.date_depense).max().unwrap_or(jour).min(jour);
+        let date_fait = match date_et_exercice(&mut tx, etab, entite, date_piece).await {
+            Ok(_) => date_piece,
+            Err(_) => jour,
+        };
         let fait = FaitComptable {
             type_fait: "note_frais".into(),
             fait_id: id,
             version: 1,
             date_fait,
-            date_piece: Some(date_fait),
+            date_piece: Some(date_piece),
             piece_ref: Some(n.numero.clone()),
             libelle: format!("Note de frais {} {}", n.numero, n.objet).chars().take(200).collect(),
             journal_code: None,

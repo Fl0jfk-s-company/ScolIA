@@ -23,4 +23,9 @@
 
 Corrigé après revue : brouillons invisibles aux tiers (R-CG54), verrous contre les créations concurrentes (barème, tiers « personnel »), CHECK « personne ne comptabilise sa propre note », rejet d'une ligne dont le hors-taxe tombe à 0.
 
-Restent **proposés, non implémentés** : extourne d'une note déjà comptabilisée ; unicité douce des justificatifs et contrôle de leur propriétaire (dépend de CG20) ; blocage de la comptabilisation tant que le barème livré est « à confirmer » ; date d'écriture dans une période clôturée (la date de comptabilisation serait plus sûre) ; recalcul du niveau « direction » si les droits de l'agent changent entre soumission et validation ; réponse NotFound uniforme pour les actions (valider, refuser, régler) sur une note invisible.
+Restent **proposés, non implémentés** : extourne d'une note déjà comptabilisée ; blocage de la comptabilisation tant que le barème livré est « à confirmer » ; recalcul du niveau « direction » si les droits de l'agent changent entre soumission et validation ; réponse NotFound uniforme pour les actions (valider, refuser, régler) sur une note invisible.
+
+## Corrections avant versement (2026-12-22)
+
+- **Justificatif** : une ligne n'accepte qu'un fichier déposé par l'agent lui-même (geste `note_frais_modifiee` / `justificatif_depose` sur l'objet), et le même contenu (empreinte) ne sert qu'à une note, hors notes refusées ou annulées. La route de dépôt doit écrire ce geste avec ce détail exact ; tant qu'elle n'est pas versée, aucune dépense avec pièce ne se soumet. Test `cg6b_justificatif_propre_et_unique`.
+- **Exercice clos ou absent** à la date de la dépense : l'écriture est datée du jour de comptabilisation, `date_piece` garde la date de la dépense. Test `cg6b_depense_hors_exercice_comptabilisee_au_jour`.

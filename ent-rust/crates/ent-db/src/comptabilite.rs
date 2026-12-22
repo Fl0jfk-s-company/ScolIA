@@ -276,7 +276,7 @@ async fn jour_paris(conn: &mut PgConnection, instant: DateTime<Utc>) -> Result<N
 /// Date d'écriture d'une pièce de la date `jour` (R-CG8) : le jour même si sa période est ouverte, sinon le début de la première
 /// période ouverte qui suit dans l'exercice ; renvoie aussi l'exercice. Refus si aucun exercice non clos ne contient `jour`, ou si
 /// aucune période ouverte ne reste.
-async fn date_et_exercice(
+pub(crate) async fn date_et_exercice(
     conn: &mut PgConnection,
     etab: Uuid,
     entite: Uuid,
