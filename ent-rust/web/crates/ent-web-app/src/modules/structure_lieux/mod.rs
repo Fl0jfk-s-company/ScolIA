@@ -222,11 +222,11 @@ fn CarteSite(site: SiteDetailDto, batiments: Vec<BatimentDto>, commun: Commun) -
             Err(m) => commun.ecriture.erreur.set(Some(m)),
             Ok(None) => edition.set(false),
             Ok(Some(modif)) => {
-                edition.set(false);
                 commun.ecriture.lancer(async move {
                     let s = session::client()
                         .structure_modifier_site(id, &modif)
                         .await?;
+                    edition.try_set(false);
                     Ok(format!("Site « {} » mis à jour.", s.libelle))
                 });
             }
@@ -343,12 +343,12 @@ fn AjoutBatiment(site: Uuid, commun: Commun) -> impl IntoView {
             ));
             return;
         }
-        code.set(String::new());
-        libelle.set(String::new());
         commun.ecriture.lancer(async move {
             let b = session::client()
                 .structure_creer_batiment(site, &c, &l)
                 .await?;
+            code.try_set(String::new());
+            libelle.try_set(String::new());
             Ok(format!("Bâtiment « {} » ajouté.", b.libelle))
         });
     };
@@ -553,13 +553,14 @@ fn FormulaireSalle(
                 return;
             }
         };
-        mode_signal.set(None);
+        // Le formulaire ne se ferme qu'au succès : un refus (code déjà pris…) garde la saisie.
         commun.ecriture.lancer(async move {
             let client = session::client();
             let s = match id_edition {
                 Some(id) => client.structure_modifier_salle(id, &saisie).await?,
                 None => client.structure_creer_salle(&saisie).await?,
             };
+            mode_signal.try_set(None);
             Ok(format!("Salle « {} » enregistrée.", s.libelle))
         });
     };
@@ -662,5 +663,23 @@ fn SectionImport(commun: Commun) -> impl IntoView {
                 }
             })}
         </section>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Un refus du serveur garde la saisie : les formulaires se ferment ou se vident dans le futur, après le succès.
+    #[test]
+    fn un_formulaire_ne_se_ferme_qu_au_succes() {
+        let source = include_str!("mod.rs");
+        let code = source.split("#[cfg(test)]").next().unwrap();
+        for interdit in [
+            "mode_signal.set(None);\n        commun.ecriture.lancer",
+            "libelle.set(String::new());\n        commun.ecriture.lancer",
+            "edition.set(false);\n                commun.ecriture.lancer",
+        ] {
+            assert!(!code.contains(interdit), "{interdit}");
+        }
+        assert!(code.contains("mode_signal.try_set(None)"));
     }
 }

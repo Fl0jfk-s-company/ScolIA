@@ -246,6 +246,9 @@ fn CorpsVersions(versions: Vec<VersionHistoriqueDto>, ecriture: Ecriture) -> imp
             let client = session::client();
             if apercu {
                 let a = client.edt_apercu_publication(id, debut, fin).await?;
+                if choisie.get_untracked() != Some(id) {
+                    return Ok(autre_version_ouverte());
+                }
                 if let Some(c) = &a.controles {
                     retours.bloquants.set(c.bloquants.clone());
                     retours.avertissements.set(c.avertissements.clone());
@@ -255,6 +258,9 @@ fn CorpsVersions(versions: Vec<VersionHistoriqueDto>, ecriture: Ecriture) -> imp
                 Ok("Aperçu calculé : rien n'a été écrit.".to_string())
             } else {
                 let c = client.edt_controler_version(id, debut, fin).await?;
+                if choisie.get_untracked() != Some(id) {
+                    return Ok(autre_version_ouverte());
+                }
                 let n = c.bloquants.len();
                 retours.bloquants.set(c.bloquants);
                 retours.avertissements.set(c.avertissements);
@@ -392,6 +398,11 @@ fn CorpsVersions(versions: Vec<VersionHistoriqueDto>, ecriture: Ecriture) -> imp
             on_confirmer=executer
         />
     }
+}
+
+/// Le résultat d'une version ne s'affiche jamais sous une autre, ouverte pendant le calcul.
+fn autre_version_ouverte() -> String {
+    "Une autre version a été ouverte pendant le calcul : résultat ignoré.".to_string()
 }
 
 #[component]
