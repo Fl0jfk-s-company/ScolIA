@@ -68,6 +68,16 @@ Groupes de spécialités (08b, 13), grille horaire, emploi du temps publié (06)
 * **Copilote** : « 3e » (niveau) lit les classes du niveau (3A, 3B…) pour les absences à traiter ; pour l'effectif, il demande la classe.
 * **Copilote, seuil** : « plus de 10 absences » filtre strictement (> 10) ; « au moins 10 » vaut ≥ 10 ; la réponse rappelle le seuil.
 
+## Palier 17 : variables de paie, absences sans solde, décembre en préparation (2026-12-19)
+
+`charger_paie_mois`, appelé en fin de `charger_paie_bulletins`, remplace le calcul « sans variable » des trois mois clos par le **flux réel** :
+* **Engagements** : le compte du personnel crée un engagement « employeur inconnu / à préciser » daté du jour du chargement. Les 24 salariés de l'OGEC reçoivent un engagement `organisme_gestion` (nature du fichier 07, quotité du fichier 50) **daté de la rentrée** ; l'ancien est annulé (`corriger_engagement`), jamais supprimé. Sans cela, une absence d'octobre ou de novembre ne rencontre aucun engagement et suit le circuit de l'État (aucun élément de paie).
+* **Absences sans solde** (générateur) : Joël Fabien 2 j le 12 et 13 octobre, Mélanie Couturier 3 j du 3 au 5 novembre, Karim Ouedraogo 8 j du 16 au 25 novembre. Nature `convenance` (liée au traitement « non rémunérée », règle `jours_ouvres`, maintien `aucun`), déclarées par la direction, **confirmées par l'agent** (une absence déclarée par un tiers reste « signalée »), validées par la direction.
+* Pour septembre, octobre et novembre : éléments de paie préparés, période ouverte, variables importées et validées, période arrêtée par la direction, paie calculée par la gestionnaire, validée par la direction, journal transmis en brouillard. Les bulletins d'octobre (Joël) et de novembre (Mélanie, Karim) portent la retenue (brut de Karim en novembre : 2 850,00 € → 1 764,27 €, retenue au jour ouvré du calendrier de l'établissement, non au 21,67 du générateur : les bulletins du fichier 51 ne sont pas une référence).
+* **Décembre** : période ouverte, trois primes (gestionnaire 150 €, Karim Ouedraogo 80 €, Nadia Berthier 80 €) **décidées par la direction** puis posées **en brouillon** par la gestionnaire (« primes à valider »). La prime de 400 € de la cheffe d'établissement n'est **pas** chargée : on ne décide pas de sa propre rémunération. La période reste ouverte.
+* Rejouable : une période déjà ouverte n'est pas reprise (6 variables, 3 absences, rien de plus au second passage) ; le calcul d'un mois déjà fait est refusé et signalé dans les refus, comme avant.
+* **Constat** : la fiche d'agent et l'engagement des 59 autres comptes du personnel restent « à préciser » (hors paie).
+Vérifié sur PostgreSQL 16 local (jeu du 2026-12-11) : 72 bulletins validés, 3 éléments de paie (2, 3 et 8 jours), 6 variables.
 ## Palier 13 : modules récents (bourses, CDI) et contrôles hors ligne (2026-12-19)
 
 Le générateur (hors dépôt, dossier `demo/generateur` du projet) produit désormais, après les fichiers 01 à 74 (inchangés à graine égale), les fichiers des modules récents : examens (80 à 82), CPGE (75 à 75g), bourses (85 à 85d), conseils de classe (18b à 18e), CDI comptoir (61b à 61f), IA (90 à 90d), notes de frais (91 à 91c), régies (92 à 92c) et premier degré (95 à 95h). `verifier_demo.py` passe de 31 à 94 contrôles (3 jours de référence testés).
