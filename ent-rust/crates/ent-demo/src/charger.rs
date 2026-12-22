@@ -481,20 +481,23 @@ pub async fn charger_familles(
         resp.colonne("nom"),
     );
     let rtel = resp.colonne("telephone");
+    // Les hachages Argon2id (le gros du temps) se font en parallèle : un seul appel pour tous les comptes famille.
+    let (mut positions, mut lot) = (Vec::new(), Vec::new());
     for i in 0..rid.len() {
         let Some(&c) = compte_de.get(rid[i]) else {
             continue;
         };
-        let u = ent
-            .register_user(
-                cm[c],
-                cw[c],
-                Some(&format!("{} {}", rpr[i], rnom[i])),
-                etab,
-                "parent",
-            )
-            .await
-            .map_err(etape("compte famille"))?;
+        positions.push(i);
+        lot.push((
+            cm[c].to_string(),
+            cw[c].to_string(),
+            Some(format!("{} {}", rpr[i], rnom[i])),
+            etab,
+            "parent".to_string(),
+        ));
+    }
+    for (i, u) in positions.into_iter().zip(ent.register_users(&lot).await) {
+        let u = u.map_err(etape("compte famille"))?;
         if let Some(tel) = rtel.get(i).filter(|t| !t.is_empty()) {
             ent.set_user_telephone(u.id, tel)
                 .await
