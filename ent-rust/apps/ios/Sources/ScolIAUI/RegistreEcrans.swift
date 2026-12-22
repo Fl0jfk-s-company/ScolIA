@@ -29,7 +29,6 @@ enum RegistreEcrans {
             ecranBourses,
             ecranBulletins,
             ecranAFaire,
-            ecranAssistant,
             ecranDocuments,
             ecranEcrireFamille,
             ecranExamens,

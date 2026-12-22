@@ -32,7 +32,6 @@ object RegistreEcrans {
         ecranBourses,
         ecranBulletins,
         ecranAFaire,
-        ecranAssistant,
         ecranDocuments,
         ecranEcrireFamille,
         ecranExamens,
