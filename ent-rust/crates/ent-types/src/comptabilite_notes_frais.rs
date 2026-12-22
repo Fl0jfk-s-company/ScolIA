@@ -250,3 +250,28 @@ pub struct TotalNotesFraisAgentDto {
     pub nb_notes: i64,
     pub total_ttc_centimes: i64,
 }
+
+/// Corps de `POST /comptabilite/notes-frais/justificatifs` (`achats.demander`) : la photo ou le PDF du ticket, en base64. Le type réel
+/// est déduit du contenu ; ce que déclare le client n'est jamais cru.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeposerJustificatifBody {
+    pub nom: String,
+    pub contenu_base64: String,
+}
+
+/// Justificatif déposé : `objet_id` se place dans `justificatif_objet_id` d'une ligne de note.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JustificatifDeposeDto {
+    pub objet_id: Uuid,
+    pub nom: String,
+    pub mime: String,
+    pub taille_octets: i64,
+}
+
+/// Lien pré-signé court vers un justificatif.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LienJustificatifDto {
+    pub url: String,
+    pub expires_at: i64,
+}

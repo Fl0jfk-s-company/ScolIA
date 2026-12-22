@@ -557,6 +557,7 @@ mod comptabilite_factures;
 mod comptabilite_paiements;
 mod comptabilite_demandes;
 mod comptabilite_notes_frais;
+mod comptabilite_justificatifs;
 mod comptabilite_recurrences;
 mod comptabilite_fournisseurs;
 mod comptabilite_plan;

@@ -8,6 +8,38 @@ use crate::comptabilite_achats::{avec_requete, corps};
 use crate::{ApiClient, ApiError, Methode};
 
 impl ApiClient {
+    /// `GET /comptabilite/notes-frais/{id}/lignes/{ligne}/justificatif/lien` : lien court vers le justificatif d'une ligne.
+    pub async fn cg_lien_justificatif(
+        &self,
+        note: Uuid,
+        ligne: Uuid,
+    ) -> Result<ent_types::comptabilite_notes_frais::LienJustificatifDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/notes-frais/{note}/lignes/{ligne}/justificatif/lien"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/notes-frais/justificatifs` : dépose la photo ou le PDF du ticket (base64) ; rend l'identifiant de l'objet.
+    pub async fn cg_deposer_justificatif(
+        &self,
+        nom: &str,
+        octets: &[u8],
+    ) -> Result<JustificatifDeposeDto, ApiError> {
+        let b = DeposerJustificatifBody {
+            nom: nom.to_string(),
+            contenu_base64: crate::communication::base64_encoder(octets),
+        };
+        self.appel(
+            Methode::Post,
+            "/comptabilite/notes-frais/justificatifs",
+            Some(corps(&b)?),
+        )
+        .await
+    }
+
     /// `GET /comptabilite/notes-frais?portee=mes|a_valider|a_comptabiliser|a_regler|toutes&etat=…`.
     pub async fn cg_notes_frais(
         &self,

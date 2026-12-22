@@ -526,6 +526,90 @@ async fn cg6b_gardes_de_base() {
     );
 }
 
+/// PNG de 1 × 1 pixel (signature, IHDR, IDAT, IEND valides).
+const PNG_1X1: [u8; 70] = [
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+    0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0xf0,
+    0x1f, 0x00, 0x05, 0x00, 0x01, 0xff, 0x89, 0x99, 0x3d, 0x1d, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45,
+    0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+];
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cg6b_depot_du_justificatif() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let n = cadre_notes(&ent, &cast).await;
+    let etab = n.c.etab;
+    // Le dépôt demande le droit de déposer une note : le valideur (comptabilité) et la direction ne l'ont pas.
+    interdit(
+        ent.cg_deposer_justificatif_a(
+            etab,
+            n.c.compta,
+            COMPTA,
+            "ticket.png",
+            PNG_1X1.to_vec(),
+            t(11, 9),
+        )
+        .await,
+    );
+    interdit(
+        ent.cg_deposer_justificatif_a(etab, n.c.dir, DIR, "ticket.png", PNG_1X1.to_vec(), t(11, 9))
+            .await,
+    );
+    // Un type qui n'est pas une pièce (ici du texte) est refusé, quel que soit le nom annoncé.
+    assert!(ent
+        .cg_deposer_justificatif_a(
+            etab,
+            n.prof,
+            PROF,
+            "ticket.png",
+            b"pas une image".to_vec(),
+            t(11, 9)
+        )
+        .await
+        .is_err());
+    // Dépôt par l'agent : l'objet existe au registre et sert tel quel de justificatif d'une ligne.
+    let j = ent
+        .cg_deposer_justificatif_a(
+            etab,
+            n.prof,
+            PROF,
+            "dossier/ticket midi.png",
+            PNG_1X1.to_vec(),
+            t(11, 9),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (j.nom.as_str(), j.mime.as_str()),
+        ("ticket midi.png", "image/png")
+    );
+    let present: Option<bool> =
+        sqlx::query_scalar("SELECT true FROM ent_objet WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(j.objet_id)
+            .fetch_optional(ent.pool_verif())
+            .await
+            .unwrap();
+    assert_eq!(present, Some(true));
+    let b = ent
+        .cg_creer_note_frais_a(
+            etab,
+            n.prof,
+            PROF,
+            &note(
+                "Déjeuner",
+                vec![depense("repas", "Déjeuner", 1_500, 1_000, Some(j.objet_id))],
+            ),
+            t(11, 9),
+        )
+        .await
+        .unwrap();
+    assert_eq!(b.lignes[0].justificatif_objet_id, Some(j.objet_id));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn cg6b_justificatif_propre_et_unique() {
     let Some((ent, cast)) = labo().await else { return };
