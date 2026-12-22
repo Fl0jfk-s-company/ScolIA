@@ -67,8 +67,10 @@ CREATE OR REPLACE FUNCTION public.ent_trg_cg_etat_annuel_ligne_garde() RETURNS t
 DECLARE
     v_etat TEXT;
 BEGIN
+    -- L'état d'arrivée et l'état de départ : une ligne figée ne se déplace pas non plus vers un brouillon.
     SELECT etat INTO v_etat FROM public.ent_cg_etat_annuel
-     WHERE etablissement_id = COALESCE(NEW.etablissement_id, OLD.etablissement_id) AND id = COALESCE(NEW.etat_id, OLD.etat_id);
+     WHERE etablissement_id IN (NEW.etablissement_id, OLD.etablissement_id) AND id IN (NEW.etat_id, OLD.etat_id) AND etat = 'fige'
+     LIMIT 1;
     IF v_etat = 'fige' THEN
         RAISE EXCEPTION 'comptes annuels figés : lignes immuables';
     END IF;

@@ -2,7 +2,7 @@
 //!
 //! Pré-clôture (`comptabilite.lire`) : contrôles verts ou rouges sans rien écrire (périodes closes, aucun brouillard, balance
 //! équilibrée, exercice suivant ouvert et contigu, à-nouveaux pas encore générés) et résultat provisoire. Clôture (`comptabilite.parametrer`,
-//! geste ★) : mêmes contrôles refusants, puis **une écriture d'à-nouveaux** validée, datée du premier jour de l'exercice suivant,
+//! geste ★) : mêmes contrôles refusants, puis **une écriture d'à-nouveaux** validée, datée du premier jour de la première période ouverte de l'exercice suivant,
 //! dans le journal des à-nouveaux : le solde de chaque compte de bilan (classes 1 à 5, par tiers pour les comptes collectifs)
 //! et le résultat (120 en excédent, 129 en déficit). L'exercice passe alors à `clos` : il est immuable (déclencheur de 2961),
 //! aucune écriture ne s'y date plus (période close, R-CG8). Tout se fait dans une transaction : rien ne se clôt à moitié.
@@ -24,7 +24,12 @@ use uuid::Uuid;
 const MAX_LIGNES: usize = 30_000;
 
 fn controle(code: &str, libelle: &str, ok: bool, detail: Option<String>) -> ControleClotureDto {
-    ControleClotureDto { code: code.into(), libelle: libelle.into(), ok, detail }
+    ControleClotureDto {
+        code: code.into(),
+        libelle: libelle.into(),
+        ok,
+        detail,
+    }
 }
 
 struct Etat {
@@ -34,7 +39,12 @@ struct Etat {
     du: NaiveDate,
 }
 
-async fn evaluer(conn: &mut PgConnection, etab: Uuid, entite: Uuid, exercice: Uuid) -> Result<Etat, EntDbError> {
+async fn evaluer(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    entite: Uuid,
+    exercice: Uuid,
+) -> Result<Etat, EntDbError> {
     let ex: Option<(NaiveDate, NaiveDate, String)> = sqlx::query_as(
         "SELECT du, au, etat FROM ent_cg_exercice WHERE etablissement_id = $1 AND entite_id = $2 AND id = $3",
     )
@@ -46,7 +56,12 @@ async fn evaluer(conn: &mut PgConnection, etab: Uuid, entite: Uuid, exercice: Uu
     .map_err(db)?;
     let (du, au, etat) = ex.ok_or_else(|| refus("exercice inconnu"))?;
     let mut controles = Vec::new();
-    controles.push(controle("ouvert", "Exercice non encore clos", etat != "clos", (etat == "clos").then(|| "exercice déjà clos".to_string())));
+    controles.push(controle(
+        "ouvert",
+        "Exercice non encore clos",
+        etat != "clos",
+        (etat == "clos").then(|| "exercice déjà clos".to_string()),
+    ));
     let non_closes: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM ent_cg_periode WHERE etablissement_id = $1 AND exercice_id = $2 AND etat <> 'close'",
     )
@@ -108,8 +123,13 @@ async fn evaluer(conn: &mut PgConnection, etab: Uuid, entite: Uuid, exercice: Uu
         "Exercice suivant ouvert et contigu",
         prochain.as_ref().is_some_and(|(_, e)| e == "ouvert"),
         match &prochain {
-            None => Some("aucun exercice ne commence le lendemain de la fin de celui-ci : l'ouvrir d'abord".to_string()),
-            Some((_, e)) if e != "ouvert" => Some("l'exercice suivant n'est pas ouvert".to_string()),
+            None => Some(
+                "aucun exercice ne commence le lendemain de la fin de celui-ci : l'ouvrir d'abord"
+                    .to_string(),
+            ),
+            Some((_, e)) if e != "ouvert" => {
+                Some("l'exercice suivant n'est pas ouvert".to_string())
+            }
             _ => None,
         },
     ));
@@ -121,8 +141,40 @@ async fn evaluer(conn: &mut PgConnection, etab: Uuid, entite: Uuid, exercice: Uu
     .fetch_one(&mut *conn)
     .await
     .map_err(db)?;
-    controles.push(controle("a_nouveaux_absents", "À-nouveaux pas encore générés", !deja, deja.then(|| "déjà générés".to_string())));
-    Ok(Etat { controles, resultat, prochain: prochain.map(|(id, _)| (id, au + chrono::Days::new(1))), du })
+    controles.push(controle(
+        "a_nouveaux_absents",
+        "À-nouveaux pas encore générés",
+        !deja,
+        deja.then(|| "déjà générés".to_string()),
+    ));
+    // Les à-nouveaux se datent du premier jour de la première période ouverte de l'exercice suivant (une période close ne se rouvre pas).
+    let date_an: Option<NaiveDate> = match &prochain {
+        Some((id, _)) => sqlx::query_scalar(
+            "SELECT min(debut) FROM ent_cg_periode WHERE etablissement_id = $1 AND exercice_id = $2 AND etat = 'ouverte'",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?,
+        None => None,
+    };
+    if prochain.is_some() {
+        controles.push(controle(
+            "periode_suivante_ouverte",
+            "Une période de l'exercice suivant est ouverte",
+            date_an.is_some(),
+            date_an
+                .is_none()
+                .then(|| "toutes les périodes de l'exercice suivant sont closes".to_string()),
+        ));
+    }
+    Ok(Etat {
+        controles,
+        resultat,
+        prochain: prochain.zip(date_an).map(|((id, _), date)| (id, date)),
+        du,
+    })
 }
 
 impl PgEnt {
@@ -134,13 +186,19 @@ impl PgEnt {
         role: &str,
         exercice: Uuid,
     ) -> Result<PreclotureDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire).await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let e = evaluer(&mut tx, etab, entite, exercice).await?;
         tx.commit().await.map_err(db)?;
         let pret = e.controles.iter().all(|c| c.ok);
-        Ok(PreclotureDto { exercice_id: exercice, controles: e.controles, resultat_centimes: e.resultat, pret })
+        Ok(PreclotureDto {
+            exercice_id: exercice,
+            controles: e.controles,
+            resultat_centimes: e.resultat,
+            pret,
+        })
     }
 
     /// Clôture définitive (`comptabilite.parametrer`) : à-nouveaux de l'exercice suivant puis passage à `clos`, en une transaction.
@@ -152,7 +210,8 @@ impl PgEnt {
         exercice: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<ClotureExerciceDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         // Verrou : deux clôtures simultanées se succèdent, la seconde voit l'exercice clos.
@@ -174,10 +233,13 @@ impl PgEnt {
                 "aucun_brouillard" => "clôture refusée : des écritures sont encore en brouillard",
                 "balance_equilibree" => "clôture refusée : débits et crédits diffèrent",
                 "exercice_suivant" => "clôture refusée : l'exercice suivant doit être ouvert et contigu",
+                "periode_suivante_ouverte" => "clôture refusée : aucune période ouverte dans l'exercice suivant pour les à-nouveaux",
                 _ => "clôture refusée : à-nouveaux déjà générés",
             }));
         }
-        let (prochain, date_an) = e.prochain.ok_or_else(|| conflit("exercice suivant introuvable"))?;
+        let (prochain, date_an) = e
+            .prochain
+            .ok_or_else(|| conflit("exercice suivant introuvable"))?;
         let soldes: Vec<(Uuid, Option<Uuid>, i64)> = sqlx::query_as(
             "SELECT l.compte_id, l.tiers_id, (sum(l.debit_centimes) - sum(l.credit_centimes))::BIGINT AS solde \
                FROM ent_cg_ecriture_ligne l \
@@ -201,16 +263,23 @@ impl PgEnt {
                 .map(|(c, t, s)| if s > 0 { (c, t, s, 0) } else { (c, t, 0, -s) })
                 .collect();
             if e.resultat != 0 {
-                let (numero, debit, credit) =
-                    if e.resultat > 0 { ("120000", 0, e.resultat) } else { ("129000", -e.resultat, 0) };
+                let (numero, debit, credit) = if e.resultat > 0 {
+                    ("120000", 0, e.resultat)
+                } else {
+                    ("129000", -e.resultat, 0)
+                };
                 let (compte, actif, _) = compte_par_numero(&mut tx, etab, entite, numero).await?;
                 if !actif {
-                    return Err(refus("compte de résultat inactif : l'activer avant la clôture"));
+                    return Err(refus(
+                        "compte de résultat inactif : l'activer avant la clôture",
+                    ));
                 }
                 lignes.push((compte, None, debit, credit));
             }
             if lignes.len() > MAX_LIGNES {
-                return Err(refus("trop de soldes à reporter pour une écriture d'à-nouveaux"));
+                return Err(refus(
+                    "trop de soldes à reporter pour une écriture d'à-nouveaux",
+                ));
             }
             let journal: Option<Uuid> = sqlx::query_scalar(
                 "SELECT id FROM ent_cg_journal WHERE etablissement_id = $1 AND entite_id = $2 AND type = 'a_nouveaux' ORDER BY code LIMIT 1",
@@ -258,7 +327,16 @@ impl PgEnt {
                 .map_err(db)?;
             }
             valider_une(&mut tx, etab, actor, id, maintenant).await?;
-            geste(&mut tx, etab, actor, "a_nouveaux_generes", Some(id), None, maintenant).await?;
+            geste(
+                &mut tx,
+                etab,
+                actor,
+                "a_nouveaux_generes",
+                Some(id),
+                None,
+                maintenant,
+            )
+            .await?;
             nb_lignes = lignes.len() as i64;
             ecriture_id = Some(id);
         }
@@ -272,7 +350,16 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(&mut tx, etab, actor, "exercice_cloture", Some(exercice), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "exercice_cloture",
+            Some(exercice),
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(ClotureExerciceDto {
             exercice_id: exercice,

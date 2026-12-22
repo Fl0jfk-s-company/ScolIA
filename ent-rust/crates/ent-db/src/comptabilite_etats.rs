@@ -22,7 +22,8 @@ use uuid::Uuid;
 /// Un poste calculé : (type, code, libellé, montant).
 pub(crate) type Poste = (&'static str, String, String, i64);
 
-/// Calcule les postes à partir des soldes (débit moins crédit, en centimes) de chaque compte, par numéro.
+/// Calcule les postes à partir des soldes (débit moins crédit, en centimes) de chaque compte, par numéro et par tiers : en classe 4, un
+/// tiers créditeur va aux dettes sans réduire les créances des autres.
 /// Renvoie `(postes, total actif, total passif, résultat)`.
 pub(crate) fn calculer(soldes: &[(String, i64)]) -> (Vec<Poste>, i64, i64, i64) {
     let classe = |n: &str| n.bytes().next().map(|b| b.wrapping_sub(b'0')).unwrap_or(0);
@@ -65,12 +66,30 @@ pub(crate) fn calculer(soldes: &[(String, i64)]) -> (Vec<Poste>, i64, i64, i64) 
         m
     };
     let mut total_actif = 0;
-    total_actif += actif("immobilisations", "Immobilisations (nettes)", c2.max(0), true, &mut p);
+    total_actif += actif(
+        "immobilisations",
+        "Immobilisations (nettes)",
+        c2.max(0),
+        true,
+        &mut p,
+    );
     total_actif += actif("stocks", "Stocks", c3.max(0), true, &mut p);
     total_actif += actif("creances", "Créances", cr_deb, true, &mut p);
     total_actif += actif("disponibilites", "Disponibilités", dispo, true, &mut p);
-    total_actif += actif("fonds_propres_debiteur", "Fonds propres débiteurs", c1.max(0), false, &mut p);
-    total_actif += actif("resultat_deficit", "Déficit de l'exercice", (-resultat).max(0), false, &mut p);
+    total_actif += actif(
+        "fonds_propres_debiteur",
+        "Fonds propres débiteurs",
+        c1.max(0),
+        false,
+        &mut p,
+    );
+    total_actif += actif(
+        "resultat_deficit",
+        "Déficit de l'exercice",
+        (-resultat).max(0),
+        false,
+        &mut p,
+    );
     let passif = |code: &str, libelle: &str, m: i64, toujours: bool, p: &mut Vec<Poste>| {
         if m != 0 || toujours {
             p.push(("bilan_passif", code.into(), libelle.into(), m));
@@ -79,24 +98,65 @@ pub(crate) fn calculer(soldes: &[(String, i64)]) -> (Vec<Poste>, i64, i64, i64) 
     };
     let mut total_passif = 0;
     total_passif += passif("fonds_propres", "Fonds propres", (-c1).max(0), true, &mut p);
-    total_passif += passif("resultat_excedent", "Excédent de l'exercice", resultat.max(0), true, &mut p);
+    total_passif += passif(
+        "resultat_excedent",
+        "Excédent de l'exercice",
+        resultat.max(0),
+        true,
+        &mut p,
+    );
     total_passif += passif("dettes", "Dettes", dettes, true, &mut p);
-    total_passif += passif("concours_bancaires", "Concours bancaires", concours, false, &mut p);
-    total_passif += passif("immobilisations_crediteur", "Immobilisations créditrices", (-c2).max(0), false, &mut p);
-    total_passif += passif("stocks_crediteur", "Stocks créditeurs", (-c3).max(0), false, &mut p);
+    total_passif += passif(
+        "concours_bancaires",
+        "Concours bancaires",
+        concours,
+        false,
+        &mut p,
+    );
+    total_passif += passif(
+        "immobilisations_crediteur",
+        "Immobilisations créditrices",
+        (-c2).max(0),
+        false,
+        &mut p,
+    );
+    total_passif += passif(
+        "stocks_crediteur",
+        "Stocks créditeurs",
+        (-c3).max(0),
+        false,
+        &mut p,
+    );
     for (prefixe, solde) in &gestion {
         let (code, libelle, m) = if prefixe.starts_with('7') {
-            (format!("produits_{prefixe}"), format!("Produits, comptes {prefixe}"), -solde)
+            (
+                format!("produits_{prefixe}"),
+                format!("Produits, comptes {prefixe}"),
+                -solde,
+            )
         } else {
-            (format!("charges_{prefixe}"), format!("Charges, comptes {prefixe}"), *solde)
+            (
+                format!("charges_{prefixe}"),
+                format!("Charges, comptes {prefixe}"),
+                *solde,
+            )
         };
         p.push(("resultat", code, libelle, m));
     }
-    p.push(("resultat", "resultat".into(), "Résultat de l'exercice".into(), resultat));
+    p.push((
+        "resultat",
+        "resultat".into(),
+        "Résultat de l'exercice".into(),
+        resultat,
+    ));
     (p, total_actif, total_passif, resultat)
 }
 
-async fn charger(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<EtatAnnuelDto, EntDbError> {
+async fn charger(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<EtatAnnuelDto, EntDbError> {
     let h: Option<(Uuid, i32, String, i64, i64, i64)> = sqlx::query_as(
         "SELECT exercice_id, version, etat, total_actif_centimes, total_passif_centimes, resultat_centimes \
            FROM ent_cg_etat_annuel WHERE etablissement_id = $1 AND id = $2",
@@ -106,7 +166,8 @@ async fn charger(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<EtatAn
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    let (exercice_id, version, etat, ta, tp, resultat) = h.ok_or_else(|| refus("comptes annuels inconnus"))?;
+    let (exercice_id, version, etat, ta, tp, resultat) =
+        h.ok_or_else(|| refus("comptes annuels inconnus"))?;
     let l: Vec<(String, String, String, i16, i64, Option<i64>)> = sqlx::query_as(
         "SELECT etat_type, code, libelle, ordre, montant_centimes, montant_n1_centimes FROM ent_cg_etat_annuel_ligne \
           WHERE etablissement_id = $1 AND etat_id = $2 ORDER BY ordre",
@@ -126,14 +187,18 @@ async fn charger(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<EtatAn
         resultat_centimes: resultat,
         lignes: l
             .into_iter()
-            .map(|(etat_type, code, libelle, ordre, montant_centimes, montant_n1_centimes)| EtatAnnuelLigneDto {
-                etat_type,
-                code,
-                libelle,
-                ordre,
-                montant_centimes,
-                montant_n1_centimes,
-            })
+            .map(
+                |(etat_type, code, libelle, ordre, montant_centimes, montant_n1_centimes)| {
+                    EtatAnnuelLigneDto {
+                        etat_type,
+                        code,
+                        libelle,
+                        ordre,
+                        montant_centimes,
+                        montant_n1_centimes,
+                    }
+                },
+            )
             .collect(),
     })
 }
@@ -148,7 +213,8 @@ impl PgEnt {
         exercice: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<EtatAnnuelDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteValider).await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteValider)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let ex: Option<chrono::NaiveDate> = sqlx::query_scalar(
@@ -178,7 +244,7 @@ impl PgEnt {
                JOIN ent_cg_ecriture e ON e.etablissement_id = l.etablissement_id AND e.id = l.ecriture_id \
                JOIN ent_cg_compte c ON c.etablissement_id = l.etablissement_id AND c.id = l.compte_id \
               WHERE l.etablissement_id = $1 AND e.exercice_id = $2 AND e.etat = 'validee' \
-              GROUP BY c.numero",
+              GROUP BY c.numero, l.tiers_id",
         )
         .bind(etab)
         .bind(exercice)
@@ -187,7 +253,9 @@ impl PgEnt {
         .map_err(db)?;
         let (postes, ta, tp, resultat) = calculer(&soldes);
         if ta != tp {
-            return Err(conflit("bilan déséquilibré : contrôler l'intégrité de l'exercice"));
+            return Err(conflit(
+                "bilan déséquilibré : contrôler l'intégrité de l'exercice",
+            ));
         }
         // N-1 : l'état figé de l'exercice qui précède immédiatement.
         let n1: Vec<(String, String, i64)> = sqlx::query_as(
@@ -203,7 +271,8 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let a_n1 = !n1.is_empty();
-        let n1: BTreeMap<(String, String), i64> = n1.into_iter().map(|(t, c, m)| ((t, c), m)).collect();
+        let n1: BTreeMap<(String, String), i64> =
+            n1.into_iter().map(|(t, c, m)| ((t, c), m)).collect();
         let version: i32 = sqlx::query_scalar(
             "SELECT COALESCE(max(version), 0)::INT + 1 FROM ent_cg_etat_annuel WHERE etablissement_id = $1 AND exercice_id = $2",
         )
@@ -232,7 +301,11 @@ impl PgEnt {
         .map_err(db)?;
         for (i, (type_, code, libelle, montant)) in postes.iter().enumerate() {
             // Un poste absent de N-1 vaut zéro quand un état N-1 existe.
-            let m1 = a_n1.then(|| n1.get(&(type_.to_string(), code.clone())).copied().unwrap_or(0));
+            let m1 = a_n1.then(|| {
+                n1.get(&(type_.to_string(), code.clone()))
+                    .copied()
+                    .unwrap_or(0)
+            });
             sqlx::query(
                 "INSERT INTO ent_cg_etat_annuel_ligne (id, etablissement_id, etat_id, etat_type, code, libelle, ordre, \
                         montant_centimes, montant_n1_centimes) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
@@ -250,21 +323,31 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        geste(&mut tx, etab, actor, "etats_annuels_generes", Some(id), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "etats_annuels_generes",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         let dto = charger(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
 
     /// Comptes annuels d'un exercice (`comptabilite.lire`) : l'état figé, sinon la dernière version de travail.
-    pub async fn cg_etats_a(
+    pub async fn cg_etats_annuels_a(
         &self,
         etab: Uuid,
         actor: Uuid,
         role: &str,
         exercice: Uuid,
     ) -> Result<Option<EtatAnnuelDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire).await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let id: Option<Uuid> = sqlx::query_scalar(
             "SELECT id FROM ent_cg_etat_annuel WHERE etablissement_id = $1 AND exercice_id = $2 \
@@ -292,10 +375,11 @@ impl PgEnt {
         etat: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<EtatAnnuelDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let r: Option<(Uuid, i32, String, String)> = sqlx::query_as(
-            "SELECT a.exercice_id, a.version, a.etat, x.etat FROM ent_cg_etat_annuel a \
+        let r: Option<(Uuid, i32, String, String, Option<bool>)> = sqlx::query_as(
+            "SELECT a.exercice_id, a.version, a.etat, x.etat, a.cree_le >= x.clos_le FROM ent_cg_etat_annuel a \
                JOIN ent_cg_exercice x ON x.etablissement_id = a.etablissement_id AND x.id = a.exercice_id \
               WHERE a.etablissement_id = $1 AND a.id = $2 FOR UPDATE OF a",
         )
@@ -304,12 +388,21 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (exercice, version, e, x) = r.ok_or_else(|| refus("comptes annuels inconnus"))?;
+        let (exercice, version, e, x, apres_cloture) =
+            r.ok_or_else(|| refus("comptes annuels inconnus"))?;
         if e == "fige" {
             return Err(conflit("comptes annuels déjà figés"));
         }
         if x != "clos" {
-            return Err(conflit("les comptes annuels se figent après la clôture de l'exercice"));
+            return Err(conflit(
+                "les comptes annuels se figent après la clôture de l'exercice",
+            ));
+        }
+        // Une version calculée avant la clôture peut ignorer des écritures validées depuis : un état figé ne se corrige plus.
+        if apres_cloture != Some(true) {
+            return Err(conflit(
+                "version calculée avant la clôture : recalculer les comptes annuels puis les figer",
+            ));
         }
         let derniere: i32 = sqlx::query_scalar(
             "SELECT max(version) FROM ent_cg_etat_annuel WHERE etablissement_id = $1 AND exercice_id = $2",
@@ -332,7 +425,16 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(&mut tx, etab, actor, "etats_annuels_figes", Some(etat), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "etats_annuels_figes",
+            Some(etat),
+            None,
+            maintenant,
+        )
+        .await?;
         let dto = charger(&mut tx, etab, etat).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
@@ -350,7 +452,12 @@ mod tests {
     #[test]
     fn bilan_equilibre_par_construction() {
         // Encaissement 100 € (banque contre produit), 30 € de charge payée, une créance de 50 € contre un produit.
-        let soldes = [s("512000", 7_000), s("411000", 5_000), s("706100", -15_000), s("627000", 3_000)];
+        let soldes = [
+            s("512000", 7_000),
+            s("411000", 5_000),
+            s("706100", -15_000),
+            s("627000", 3_000),
+        ];
         let (p, a, pa, r) = calculer(&soldes);
         assert_eq!((a, pa, r), (12_000, 12_000, 12_000));
         let m = |c: &str| p.iter().find(|x| x.1 == c).map(|x| x.3);
@@ -363,9 +470,25 @@ mod tests {
     }
 
     #[test]
+    fn un_payeur_crediteur_ne_reduit_pas_les_creances_des_autres() {
+        let soldes = [s("411000", 8_000), s("411000", -3_000), s("706100", -5_000)];
+        let (p, a, pa, _) = calculer(&soldes);
+        assert_eq!(a, pa);
+        let m = |c: &str| p.iter().find(|x| x.1 == c).map(|x| x.3);
+        assert_eq!((m("creances"), m("dettes")), (Some(8_000), Some(3_000)));
+    }
+
+    #[test]
     fn deficit_a_l_actif_et_amortissements_nets() {
         // Immobilisation 1000 € amortie 400 €, fonds propres 500 €, charge de 100 € payée par la banque (déficit).
-        let soldes = [s("215000", 100_000), s("281500", -40_000), s("101000", -50_000), s("512000", 10_000), s("606000", 10_000), s("164000", -20_000)];
+        let soldes = [
+            s("215000", 100_000),
+            s("281500", -40_000),
+            s("101000", -50_000),
+            s("512000", 10_000),
+            s("606000", 10_000),
+            s("164000", -30_000),
+        ];
         let (p, a, pa, r) = calculer(&soldes);
         assert_eq!(r, -10_000);
         assert_eq!(a, pa);
