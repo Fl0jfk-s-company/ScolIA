@@ -19,6 +19,7 @@ ent-auth = { path = "../ent-auth" }
 ent-types = { path = "../ent-types" }
 ent-discipline = { path = "../ent-discipline" }
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "chrono"] }
+url = "2"
 
 [dev-dependencies]
 # Parcours de démo (tests/parcours_demo.rs) : le routeur réel d'ent-api est appelé en process, après chargement
@@ -28,4 +29,3 @@ axum = "0.8"
 http-body-util = "0.1"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres"] }
 tower = { version = "0.5", features = ["util"] }
-url = "2"

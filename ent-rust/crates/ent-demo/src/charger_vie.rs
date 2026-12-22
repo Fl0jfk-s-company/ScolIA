@@ -315,16 +315,34 @@ pub async fn charger_notes(v: &mut Vie<'_>) -> Result<(usize, usize), ErreurDemo
                 .await
                 .map_err(etape("saisie des notes"))?;
             ecrites += r.cellules.iter().filter(|x| x.issue == "ecrit").count();
-            if let Some(refus) = r
+            let refus_saisie = r
                 .cellules
                 .iter()
-                .find(|x| x.issue == "refuse" || x.issue == "conflit")
-            {
+                .find(|x| x.issue == "refuse" || x.issue == "conflit");
+            if let Some(refus) = refus_saisie {
                 return Err(ErreurDemo::Ecriture(format!(
                     "note refusée : {:?}",
                     refus.message
                 )));
             }
+            // Publiée aussitôt : sans cela ni les familles ni les élèves ne voient de note.
+            v.ent
+                .eva_v3_publier_for_actor(
+                    v.etab,
+                    c.user,
+                    &c.role,
+                    v.jour,
+                    v.maintenant,
+                    col.id,
+                    &ent_types::evaluations_v3::PublierV3Body {
+                        action: "maintenant".into(),
+                        prevue_le: None,
+                        prevue_locale: None,
+                        motif: None,
+                    },
+                )
+                .await
+                .map_err(etape("publication de l'évaluation"))?;
         }
     }
     Ok((crees, ecrites))
@@ -347,6 +365,88 @@ fn libelle_retard(motif: &str) -> Option<String> {
         "" => None,
         autre => Some(autre.replace('_', " ")),
     }
+}
+
+/// Instruit les absences comme le ferait la vie scolaire à l'écran : l'épisode de chaque absence est qualifié, ce qui pose
+/// le libellé vu par la famille (« Absence excusée », « Motif non retenu ») et le statut de l'ancien circuit.
+async fn instruire_absences(
+    v: &Vie<'_>,
+    cpe: &Compte,
+    a_instruire: BTreeMap<Uuid, BTreeMap<NaiveDate, bool>>,
+) -> Result<(), ErreurDemo> {
+    use ent_db::{FiltreEpisodes, QualifierEpisode};
+    let Some((&premier, jours)) = a_instruire.iter().next() else {
+        return Ok(());
+    };
+    let jr = jours.keys().next().copied().unwrap_or(v.jour);
+    // Le décompte donne leur épisode aux absences déclarées à la journée (une fois pour tout l'établissement).
+    v.ent
+        .decompte_eleve_explique_for_actor(v.etab, cpe.user, &cpe.role, premier, jr, jr)
+        .await
+        .map_err(etape("épisodes d'absence"))?;
+    for (e, mut jours) in a_instruire {
+        let episodes = v
+            .ent
+            .episodes_for_actor(
+                v.etab,
+                cpe.user,
+                &cpe.role,
+                FiltreEpisodes {
+                    eleve_id: Some(e),
+                    depuis: None,
+                    jusqu_au: None,
+                    etat: Some("a_qualifier".into()),
+                    nature_code: None,
+                    avec_justificatif: None,
+                    source: None,
+                    limite: Some(500),
+                },
+            )
+            .await
+            .map_err(etape("épisodes à qualifier"))?;
+        for ep in episodes {
+            let Some(justifiee) = jours.remove(&ep.jour_debut) else {
+                continue;
+            };
+            v.ent
+                .qualifier_episode_for_actor(
+                    v.etab,
+                    cpe.user,
+                    &cpe.role,
+                    ep.id,
+                    QualifierEpisode {
+                        qualification: if justifiee {
+                            "excuse_valable"
+                        } else {
+                            "non_valable"
+                        }
+                        .into(),
+                        version: ep.version,
+                        nature_code: None,
+                        motif_id: None,
+                        libelle_famille_code: None,
+                        note_interne: Some(
+                            if justifiee {
+                                "Justificatif reçu"
+                            } else {
+                                "Aucun justificatif fourni"
+                            }
+                            .into(),
+                        ),
+                        proposition_id: None,
+                    },
+                )
+                .await
+                .map_err(etape("qualification d'absence"))?;
+        }
+        if !jours.is_empty() {
+            return Err(ErreurDemo::Ecriture(format!(
+                "{} absence(s) sans épisode à qualifier",
+                jours.len()
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Absences (fichier 19) et retards (fichier 20), saisis par la vie scolaire (CPE) : une absence par élève et par jour,
@@ -377,6 +477,8 @@ pub async fn charger_absences_retards(v: &mut Vie<'_>) -> Result<(usize, usize),
             .or_default()
             .push((date(jour[i])?, motif[i], statut[i]));
     }
+    // Élève → (jour, justifiée ?) des absences à instruire.
+    let mut a_instruire: BTreeMap<Uuid, BTreeMap<NaiveDate, bool>> = BTreeMap::new();
     for (e, lignes) in par_eleve {
         let existantes = v
             .ent
@@ -389,8 +491,7 @@ pub async fn charger_absences_retards(v: &mut Vie<'_>) -> Result<(usize, usize),
                 continue;
             }
             vus.push(jr);
-            let a = v
-                .ent
+            v.ent
                 .declare_absence(domain_eleve::DeclareAbsence {
                     etablissement_id: v.etab,
                     eleve_id: e,
@@ -402,35 +503,18 @@ pub async fn charger_absences_retards(v: &mut Vie<'_>) -> Result<(usize, usize),
                 .await
                 .map_err(etape("absence"))?;
             match st {
-                "justifiee" => {
-                    v.ent
-                        .accepter_justificatif_for_actor(
-                            v.etab,
-                            cpe.user,
-                            &cpe.role,
-                            a.id,
-                            Some("Justificatif reçu".into()),
-                        )
-                        .await
-                        .map_err(etape("justification d'absence"))?;
-                }
-                "non_justifiee" => {
-                    v.ent
-                        .refuser_justificatif_for_actor(
-                            v.etab,
-                            cpe.user,
-                            &cpe.role,
-                            a.id,
-                            Some("Aucun justificatif fourni".into()),
-                        )
-                        .await
-                        .map_err(etape("refus de justification"))?;
+                "justifiee" | "non_justifiee" => {
+                    a_instruire
+                        .entry(e)
+                        .or_default()
+                        .insert(jr, st == "justifiee");
                 }
                 _ => {}
             }
             crees_a += 1;
         }
     }
+    instruire_absences(v, &cpe, a_instruire).await?;
 
     let mut crees_r = 0;
     let ret = v
@@ -650,6 +734,25 @@ pub async fn charger_conseils_t1(v: &mut Vie<'_>) -> Result<(usize, usize), Erre
             par_classe.entry(cl).or_default().push(i);
         }
     }
+    // Date, heure et salle du conseil : les mêmes que dans le module conseils (fichier 18c).
+    let mut seance_de: BTreeMap<&str, (NaiveDate, chrono::NaiveTime, &str)> = BTreeMap::new();
+    if let Some(s) = v.jeu.tables.get("18c_conseils_seances") {
+        let (cl, per, deb, salle) = (
+            s.colonne("classe"),
+            s.colonne("periode"),
+            s.colonne("debut"),
+            s.colonne("salle"),
+        );
+        for i in 0..cl.len() {
+            if per[i] != "T1" {
+                continue;
+            }
+            let Ok(d) = chrono::NaiveDateTime::parse_from_str(deb[i], "%Y-%m-%dT%H:%M:%S") else {
+                continue;
+            };
+            seance_de.insert(cl[i], (d.date(), d.time(), salle[i]));
+        }
+    }
     let (mut conseils, mut decisions) = (0, 0);
     for (cl, lignes) in par_classe {
         let (Some(&classe), Some(pp)) = (ctx.classes.get(cl), pp_de.get(cl)) else {
@@ -673,9 +776,14 @@ pub async fn charger_conseils_t1(v: &mut Vie<'_>) -> Result<(usize, usize), Erre
                         &CreerConseilBody {
                             classe_id: classe,
                             periode_id: t1.id,
-                            jour: NaiveDate::from_ymd_opt(2026, 12, 15).unwrap_or(v.jour),
-                            heure: chrono::NaiveTime::from_hms_opt(17, 0, 0).unwrap_or_default(),
-                            lieu: "Salle des professeurs".into(),
+                            jour: seance_de.get(cl).map_or(v.jour, |s| s.0),
+                            heure: seance_de.get(cl).map_or_else(
+                                || chrono::NaiveTime::from_hms_opt(17, 0, 0).unwrap_or_default(),
+                                |s| s.1,
+                            ),
+                            lieu: seance_de
+                                .get(cl)
+                                .map_or_else(|| "Salle des professeurs".into(), |s| format!("Salle {}", s.2)),
                         },
                     )
                     .await
@@ -725,6 +833,90 @@ pub async fn charger_conseils_t1(v: &mut Vie<'_>) -> Result<(usize, usize), Erre
         }
     }
     Ok((conseils, decisions))
+}
+
+/// Clôture du trimestre 1, comme la direction le ferait après les conseils : chaque conseil passe à « tenu », la période est
+/// fermée, les bulletins sont générés puis publiés aux familles. Rejouable (un conseil tenu et un bulletin inchangé sont
+/// laissés tels quels). Retourne (conseils tenus, bulletins publiés).
+pub async fn charger_cloture_t1(v: &mut Vie<'_>) -> Result<(usize, usize), ErreurDemo> {
+    use ent_types::evaluations::{GenererBulletinsBody, PublierBulletinsBody};
+    if !v.jeu.tables.contains_key("18_conseil_de_classe_T1") {
+        return Ok((0, 0));
+    }
+    let ctx = crate::charger_modules::contexte(v.ent, v.jeu, v.etab).await?;
+    let t1 = v
+        .ent
+        .list_note_periodes(v.etab)
+        .await
+        .map_err(etape("périodes de notes"))?
+        .into_iter()
+        .find(|p| p.code == "T1")
+        .ok_or(ErreurDemo::Ecriture("période T1 absente".into()))?;
+    let mut tenus = 0;
+    let mut classes = Vec::new();
+    for &classe in ctx.classes.values() {
+        let conseils = v
+            .ent
+            .conseils_eva_for_actor(v.etab, v.admin, "admin", Some(classe))
+            .await
+            .map_err(etape("conseils de la classe"))?;
+        let Some(c) = conseils.into_iter().find(|c| c.periode_id == Some(t1.id)) else {
+            continue;
+        };
+        if c.statut != "tenu" {
+            v.ent
+                .tenir_conseil_classe_for_actor(v.etab, "admin", c.id, v.admin)
+                .await
+                .map_err(etape("conseil tenu"))?;
+            tenus += 1;
+        }
+        classes.push(classe);
+    }
+    if classes.is_empty() {
+        return Ok((tenus, 0));
+    }
+    if t1.statut != domain_eleve::NotePeriodeStatut::Fermee {
+        v.ent
+            .set_note_periode_statut(
+                v.etab,
+                t1.id,
+                domain_eleve::NotePeriodeStatut::Fermee,
+                Some(v.admin.to_string()),
+            )
+            .await
+            .map_err(etape("fermeture du trimestre"))?;
+    }
+    let mut publies = 0;
+    for classe in classes {
+        v.ent
+            .generer_bulletins_for_actor(
+                v.etab,
+                v.admin,
+                "admin",
+                &GenererBulletinsBody {
+                    classe_id: classe,
+                    periode_id: t1.id,
+                    motif: Some("Génération du jeu de démonstration".into()),
+                },
+            )
+            .await
+            .map_err(etape("génération des bulletins"))?;
+        let r = v
+            .ent
+            .publier_bulletins_for_actor(
+                v.etab,
+                v.admin,
+                "admin",
+                &PublierBulletinsBody {
+                    classe_id: classe,
+                    periode_id: t1.id,
+                },
+            )
+            .await
+            .map_err(etape("publication des bulletins"))?;
+        publies += r.bulletins.len();
+    }
+    Ok((tenus, publies))
 }
 
 #[cfg(test)]

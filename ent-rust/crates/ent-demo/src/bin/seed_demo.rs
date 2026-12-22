@@ -302,6 +302,20 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    // Clôture du trimestre après la planification des conseils : la date d'arrêt l'interdirait ensuite.
+                    match ent_demo::charger_vie::Vie::ouvrir(&ent, &jeu, etab, admin).await {
+                        Ok(mut vie) => match ent_demo::charger_vie::charger_cloture_t1(&mut vie).await {
+                            Ok((c, b)) => println!("clôture du 1er trimestre : {c} conseil(s) tenu(s), {b} bulletin(s) publié(s)"),
+                            Err(e) => {
+                                eprintln!("{e}");
+                                return ExitCode::from(1);
+                            }
+                        },
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     match ent_demo::charger_modules::charger_cpge(&ent, &jeu, etab, admin).await {
                         Ok((e, t, c, n)) => println!("CPGE : {e} étudiant(s), {t} trinôme(s), {c} colle(s), {n} note(s)"),
                         Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
@@ -366,6 +380,14 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                         Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
                         Err(e) => {
                             eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    // « À faire » : les données écrites d'un bloc doivent être rapprochées, sinon l'accueil des familles dit « Rien à faire ».
+                    match ent.rapprocher_afaire(etab, chrono::Utc::now()).await {
+                        Ok(_) => println!("à faire : index rapproché"),
+                        Err(e) => {
+                            eprintln!("à faire : {e}");
                             return ExitCode::from(1);
                         }
                     }

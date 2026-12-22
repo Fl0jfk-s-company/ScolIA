@@ -486,6 +486,13 @@ fn a_vide() -> ent_types::agenda::ApercuPublication {
 
 // ───────────────────────────── Rendez-vous (28) ─────────────────────────────
 
+const MOTIF_RDV: &str = "Réunion parents-professeurs";
+
+/// Décalage en semaines entières : les jours de la semaine du fichier sont conservés (jamais de report au week-end).
+fn semaines_entieres(jours: i64) -> i64 {
+    (jours.max(0) + 6) / 7 * 7
+}
+
 /// Rendez-vous parents-professeurs : le personnel crée un rendez-vous déjà convenu avec la famille de l'élève, à l'heure
 /// du fichier (heure de Paris, 20 minutes). Les dates du fichier sont décalées d'un nombre constant de jours pour être futures au chargement.
 pub async fn charger_rendez_vous(ent: &PgEnt, jeu: &Jeu, etab: Uuid) -> Result<Etape, ErreurDemo> {
@@ -499,7 +506,7 @@ pub async fn charger_rendez_vous(ent: &PgEnt, jeu: &Jeu, etab: Uuid) -> Result<E
     let decalage = lignes(t)
         .filter_map(|l| jour(l.get("date")).ok())
         .min()
-        .map(|d| (demain - d).num_days().max(0))
+        .map(|d| semaines_entieres((demain - d).num_days()))
         .unwrap_or(0);
     let enseignements = table(jeu, "08_enseignements")?;
     let eleves_jeu = table(jeu, "11_eleves")?;
@@ -538,9 +545,10 @@ pub async fn charger_rendez_vous(ent: &PgEnt, jeu: &Jeu, etab: Uuid) -> Result<E
                 .agenda_rdv_miens(&acteur)
                 .await
                 .map_err(etape("rendez-vous existants"))?;
-            if miens
-                .iter()
-                .any(|r| r.eleve_id == Some(eleve) && r.debut == Some(debut))
+            // Reconnu sans sa date : un rejeu un autre jour ne doit rien recréer.
+            if miens.iter().any(|r| {
+                r.eleve_id == Some(eleve) && r.motif_detail.as_deref() == Some(MOTIF_RDV)
+            })
             {
                 fait = true;
                 break;
@@ -549,7 +557,7 @@ pub async fn charger_rendez_vous(ent: &PgEnt, jeu: &Jeu, etab: Uuid) -> Result<E
                 eleve_id: eleve,
                 nature: None,
                 motif_categorie: "resultats".into(),
-                motif_detail: Some("Réunion parents-professeurs".into()),
+                motif_detail: Some(MOTIF_RDV.into()),
                 creneaux: vec![CreneauPropose { debut, fin }],
                 modalite: None,
                 salle_id: None,
@@ -598,7 +606,7 @@ pub async fn charger_cahier(ent: &PgEnt, jeu: &Jeu, etab: Uuid) -> Result<Etape,
         .filter_map(|l| jour(l.get("pour_le")).ok())
         .min()
         .ok_or_else(|| ErreurDemo::Lecture("25_cahier_de_textes".into()))?;
-    let decalage = (aujourdhui - plus_tot).num_days().max(0);
+    let decalage = semaines_entieres((aujourdhui - plus_tot).num_days());
     let mut ctx = Contexte::new(ent, jeu, etab);
     let mut classes: HashMap<String, Uuid> = HashMap::new();
     let (mut n, mut refus) = (0, Vec::new());

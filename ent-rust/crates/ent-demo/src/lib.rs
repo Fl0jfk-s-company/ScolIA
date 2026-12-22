@@ -140,6 +140,14 @@ pub fn exiger_base_locale(
     } else {
         hote_port.split(':').next().unwrap_or_default()
     };
+    // `?host=` et `?hostaddr=` remplacent l'hôte de l'adresse au moment de la connexion (sqlx) : refusés.
+    let parsee = url::Url::parse(url).map_err(|_| ErreurDemo::BaseRefusee("adresse illisible"))?;
+    if parsee
+        .query_pairs()
+        .any(|(k, _)| k == "host" || k == "hostaddr")
+    {
+        return Err(ErreurDemo::BaseRefusee("paramètre host dans l'adresse"));
+    }
     let local = matches!(hote, "127.0.0.1" | "localhost" | "::1");
     let labo = env_scola.is_some_and(|v| v.trim().eq_ignore_ascii_case("lab"));
     if local || labo {

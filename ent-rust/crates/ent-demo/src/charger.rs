@@ -480,6 +480,7 @@ pub async fn charger_familles(
         resp.colonne("prenom"),
         resp.colonne("nom"),
     );
+    let rtel = resp.colonne("telephone");
     for i in 0..rid.len() {
         let Some(&c) = compte_de.get(rid[i]) else {
             continue;
@@ -494,6 +495,11 @@ pub async fn charger_familles(
             )
             .await
             .map_err(etape("compte famille"))?;
+        if let Some(tel) = rtel.get(i).filter(|t| !t.is_empty()) {
+            ent.set_user_telephone(u.id, tel)
+                .await
+                .map_err(etape("téléphone du responsable"))?;
+        }
         user_resp.insert(rid[i], u.id);
         r.1 += 1;
     }
@@ -3187,6 +3193,7 @@ pub async fn charger_seances_passees(
         _ => 0,
     };
     // La suite de l'année : les séances posées pendant les vacances (calendrier chargé après) sont retirées.
+
     let r = ent
         .ref_generer_seances(&acteur, annee.id, Some(aujourdhui.max(annee.date_debut)), Some(annee.date_fin))
         .await
