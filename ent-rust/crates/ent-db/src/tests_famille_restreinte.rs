@@ -1,12 +1,15 @@
 //! Audit de sécurité du 2026-12-22 : garde unique « responsable interdit ou sans autorité », réinscription (02-01, 02-02,
 //! 02-03) et santé par les sorties (03-02). Éprouvé contre PostgreSQL (feature `labo`). Sans `ENT_DATABASE_URL`, ignoré.
 
+use super::tests_accords_fo1::{objet_propre, objet_publie};
+use super::tests_formulaires_fo0::objet_aleatoire;
 use super::tests_inscriptions::{campagne, labo};
 use super::tests_voyages_v0a::{est_conflit_detail, est_refus, Cadre};
 use crate::dossier_personnes::InterdictionSaisie;
 use crate::seed::{LaboCast, LaboEleve};
 use crate::service::{EntDbError, PgEnt};
 use crate::voyages::Commande;
+use chrono::Duration;
 use domain_eleve::UpsertAutorisationSortie;
 use ent_auth::Role;
 use uuid::Uuid;
@@ -131,10 +134,65 @@ async fn acces_ouverts(ent: &PgEnt, c: &LaboCast, e: &LaboEleve) -> Vec<&'static
     ) {
         v.push("autorisation de sortie");
     }
+    let acteur = crate::ref_commun::Acteur {
+        etablissement_id: etab,
+        user_id: u,
+        role: r,
+    };
+    if ent
+        .cdt_agenda(&acteur, Some(e.id), jour, jour + Duration::days(7))
+        .await
+        .is_ok()
+    {
+        v.push("cahier de textes");
+    }
+    if ent
+        .accords_mes_accords(etab, u)
+        .await
+        .unwrap()
+        .iter()
+        .any(|s| s.eleve_id == Some(e.id))
+    {
+        v.push("accords");
+    }
+    if ent
+        .parent_titulaire_eleve_mineur(etab, u, e.id)
+        .await
+        .unwrap()
+    {
+        v.push("aménagements");
+    }
+    if ent.parent_peut_lire_stages(etab, u, e.id).await.unwrap() {
+        v.push("stages");
+    }
+    if ent
+        .foyers
+        .comptes_famille_a_prevenir(etab, e.id, None)
+        .await
+        .unwrap()
+        .contains(&u)
+    {
+        v.push("notifications");
+    }
+    let personne = personne_du_parent(ent, c, e).await;
+    let mut conn = ent.pool_verif().acquire().await.unwrap();
+    if crate::documents_coffre::liens_autorite(&mut conn, etab, &[personne], jour)
+        .await
+        .unwrap()
+        .contains(&(personne, e.id))
+    {
+        v.push("documents");
+    }
+    if crate::documents_signature_repo::titulaire_en_droit(&mut conn, etab, personne, e.id, jour)
+        .await
+        .unwrap()
+    {
+        v.push("signature");
+    }
     v
 }
 
-const TOUT: [&str; 7] = [
+const TOUT: [&str; 14] = [
     "enfant",
     "fiche",
     "notes",
@@ -142,6 +200,13 @@ const TOUT: [&str; 7] = [
     "emploi du temps",
     "internat",
     "autorisation de sortie",
+    "cahier de textes",
+    "accords",
+    "aménagements",
+    "stages",
+    "notifications",
+    "documents",
+    "signature",
 ];
 
 /// 04-01, 04-06, 11-02, 12-03, 13-01 : quel que soit l'objet de l'interdiction, le parent visé n'est ni acteur ni lecteur ;
@@ -154,6 +219,8 @@ async fn parent_interdit_ni_acteur_ni_lecteur() {
     };
     let etab = c.etablissement_id;
     let e = eleve_et_parent(&ent, &c, 0).await;
+    let objet = objet_propre(&objet_aleatoire(), "consentement", "tous", Some("signer_documents"), &["fil_classe"]);
+    objet_publie(&ent, etab, c.direction.user_id, objet).await;
     assert_eq!(
         acces_ouverts(&ent, &c, &e).await,
         TOUT,
@@ -191,6 +258,135 @@ async fn parent_interdit_ni_acteur_ni_lecteur() {
             TOUT,
             "interdiction {objet} échue"
         );
+    }
+}
+
+/// Une interdiction pour un enfant ne ferme que cet enfant : l'emploi du temps de la fratrie reste lisible.
+#[tokio::test]
+async fn agenda_de_la_fratrie_ouvert() {
+    let Some((ent, c)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let etab = c.etablissement_id;
+    let (a, b) = (eleve_et_parent(&ent, &c, 5).await, eleve_et_parent(&ent, &c, 6).await);
+    let parent = super::tests_voyages_v0a::compte(&ent, etab, "parent").await;
+    for e in [&a, &b] {
+        lier(&ent, etab, e.id, parent).await;
+    }
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let agenda = || ent.agenda_vue(etab, parent, "parent", jour, jour + Duration::days(6), &[], None);
+    agenda().await.expect("témoin");
+    sqlx::query(
+        "INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
+         SELECT gen_random_uuid(), $1, $2, personne_id, ARRAY['remise'], 'decision_justice', 'Prévenir', ent_aujourdhui_etab($1), $4
+           FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3",
+    )
+    .bind(etab)
+    .bind(a.id)
+    .bind(parent)
+    .bind(c.direction.user_id)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    agenda().await.expect("l'autre enfant reste lisible");
+}
+
+async fn lier(ent: &PgEnt, etab: Uuid, eleve: Uuid, user: Uuid) -> Uuid {
+    ent.link_parent(crate::foyer_repo::CreateLien {
+        etablissement_id: etab,
+        eleve_id: eleve,
+        user_id: user,
+        foyer_id: None,
+        lien: "mere".into(),
+        peut_voir_notes: true,
+        peut_voir_vs: true,
+        peut_justifier_absence: true,
+        peut_autoriser_sorties: true,
+        est_payeur: false,
+        part_paiement: None,
+    })
+    .await
+    .unwrap();
+    sqlx::query_scalar(
+        "UPDATE ent_eleve_lien SET autorite_parentale = true WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3
+         RETURNING id",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .bind(user)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap()
+}
+
+/// Interdiction posée sur un simple nom, puis rattachement de la mère : l'accès attend la décision de la direction, qui
+/// voit le lien dans sa file quel que soit l'objet, et le rouvre.
+#[tokio::test]
+async fn lien_cree_apres_une_interdiction_par_nom_est_a_verifier() {
+    let Some((ent, c)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let (etab, dir) = (c.etablissement_id, c.direction.user_id);
+    let e = eleve_et_parent(&ent, &c, 7).await;
+    let interdiction = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_libelle, objet, fondement, consigne, du, decide_par)
+         VALUES ($1, $2, $3, 'Oncle Bob', ARRAY['remise'], 'decision_justice', 'Ne pas remettre', ent_aujourdhui_etab($2), $4)",
+    )
+    .bind(interdiction)
+    .bind(etab)
+    .bind(e.id)
+    .bind(dir)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let mere = super::tests_voyages_v0a::compte(&ent, etab, "parent").await;
+    let lien = lier(&ent, etab, e.id, mere).await;
+    let ouvert = || ent.lien_parent_eleve(etab, mere, e.id);
+    assert!(ouvert().await.unwrap().is_none(), "fermé en attendant la décision");
+    let file = ent.liens_a_verifier_for_actor(etab, dir, "direction").await.unwrap();
+    assert!(
+        file.iter().any(|l| l.lien_id == lien && l.interdiction_id == interdiction),
+        "la direction voit le lien à vérifier"
+    );
+    ent.verifier_lien_for_actor(etab, dir, "direction", lien, interdiction, true, Some("C'est la mère"))
+        .await
+        .unwrap();
+    assert!(ouvert().await.unwrap().is_some(), "accès rendu");
+}
+
+/// Discipline : le représentant légal reste partie à la procédure sous une interdiction de remise ; plus rien sous
+/// interdiction de communication ou ordonnance de protection.
+#[tokio::test]
+async fn droits_de_la_defense() {
+    let Some((ent, c)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let etab = c.etablissement_id;
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let e = eleve_et_parent(&ent, &c, 4).await;
+    for (objet, fondement, convoque) in [
+        ("remise", "decision_justice", true),
+        ("communication", "decision_justice", false),
+        ("contact_eleve", "ordonnance_protection", false),
+    ] {
+        let id = interdire(&ent, &c, &e, objet, fondement).await;
+        let mut conn = ent.pool_verif().acquire().await.unwrap();
+        let dus = crate::discipline_d3::destinataires_dus(&mut conn, etab, e.id, jour).await.unwrap();
+        assert_eq!(
+            dus.iter().any(|(_, u, _)| *u == Some(e.parent.user_id)),
+            convoque,
+            "{objet} / {fondement}"
+        );
+        sqlx::query("UPDATE ent_eleve_interdiction SET levee_le = now(), levee_par = decide_par, levee_motif = 'essai' WHERE id = $1 AND etablissement_id = $2")
+            .bind(id)
+            .bind(etab)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
     }
 }
 
@@ -479,6 +675,22 @@ async fn sante_fermee_au_porteur_avant_validation() {
         .await
         .unwrap_err();
     assert!(est_refus(&e) || est_conflit_detail(&e), "{e:?}");
+    // Renvoyée au porteur avant toute validation : toujours fermée, même pour un élève repris d'avant la règle.
+    sqlx::query("UPDATE ent_sortie_participant SET valide_direction = true WHERE etablissement_id = $1 AND sortie_id = $2")
+        .bind(c.etab)
+        .bind(s.id)
+        .execute(c.ent.pool_verif())
+        .await
+        .unwrap();
+    c.cmd_motif(c.dir, Role::Direction, s.id, Commande::DemanderModifications, "Préciser le transport", None)
+        .await
+        .unwrap();
+    let e = c
+        .ent
+        .sante_sortie_recapitulatif_for_actor(c.etab, c.prof, "prof", s.id)
+        .await;
+    assert!(e.is_err(), "renvoyée au porteur");
+    c.cmd(c.prof, Role::Prof, s.id, Commande::Renvoyer).await.unwrap();
     c.cmd(c.dir, Role::Direction, s.id, Commande::ValiderPedagogie)
         .await
         .unwrap();

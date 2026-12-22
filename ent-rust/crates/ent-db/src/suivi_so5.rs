@@ -754,7 +754,7 @@ impl PgEnt {
             return Err(refus("réservé à l'élève qui décide seul"));
         }
         let lie: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_actif WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3)",
+            "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_famille WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3)",
         )
         .bind(etab)
         .bind(eleve)

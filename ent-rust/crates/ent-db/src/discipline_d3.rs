@@ -631,13 +631,15 @@ pub(crate) async fn destinataires_dus(
     .map_err(db)?;
     v.push((QualiteDestinataire::Eleve, compte, "eleve_partie"));
     let majeur = crate::eleve_photo::majeur_ou_emancipe_tx(conn, etab, eleve, jour).await?;
-    // Contre-revue D3 (E1) : jamais une personne sous interdiction de communication (R-DS12, socle 4) ; la vue
-    // `ent_eleve_lien_communicant` est `ent_eleve_lien_actif` moins les interdictions actives.
-    let titulaires: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT DISTINCT user_id FROM ent_eleve_lien_communicant
+    // Contre-revue D3 (E1) : jamais une personne sous interdiction de communication (R-DS12, socle 4). Le représentant
+    // légal d'un mineur est partie à la procédure : il est convoqué même sous une autre interdiction, sauf ordonnance de
+    // protection (`ent_eleve_lien_defense`). Le parent d'un majeur n'est qu'informé : règle famille.
+    let vue = if majeur { "ent_eleve_lien_famille" } else { "ent_eleve_lien_defense" };
+    let titulaires: Vec<Uuid> = sqlx::query_scalar(&format!(
+        "SELECT DISTINCT user_id FROM {vue}
           WHERE etablissement_id = $1 AND eleve_id = $2 AND autorite_parentale AND user_id IS NOT NULL
           ORDER BY user_id",
-    )
+    ))
     .bind(etab)
     .bind(eleve)
     .fetch_all(&mut *conn)
@@ -1096,11 +1098,14 @@ async fn acces_famille(
         return Err(interdit());
     }
     if r == Some(Role::Parent) {
-        let lien: bool = sqlx::query_scalar(
-            // Contre-revue D3 (E1) : une interdiction de communication posée après l'engagement ferme aussi l'accès.
-            "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_communicant
+        // Contre-revue D3 (E1) : une interdiction posée après l'engagement ferme aussi l'accès. Le représentant légal,
+        // partie à la procédure, garde les droits de la défense (`ent_eleve_lien_defense`) ; un parent seulement informé, non.
+        let partie = QualiteDestinataire::RepresentantLegal.code();
+        let vue = if lignes.iter().any(|(_, q)| q == partie) { "ent_eleve_lien_defense" } else { "ent_eleve_lien_famille" };
+        let lien: bool = sqlx::query_scalar(&format!(
+            "SELECT EXISTS (SELECT 1 FROM {vue}
                              WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3)",
-        )
+        ))
         .bind(etab)
         .bind(p.eleve_id)
         .bind(acteur)
@@ -1665,7 +1670,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let p = lire_procedure(&mut tx, etab, procedure_id, true).await?;
         let lien: Option<bool> = sqlx::query_scalar(
-            "SELECT bool_or(autorite_parentale) FROM ent_eleve_lien_communicant
+            "SELECT bool_or(autorite_parentale) FROM ent_eleve_lien_famille
               WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3",
         )
         .bind(etab)

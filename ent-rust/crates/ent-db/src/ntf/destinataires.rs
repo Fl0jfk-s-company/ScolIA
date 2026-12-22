@@ -130,7 +130,7 @@ pub async fn personnes_de_l_eleve(
                  AND (l.date_fin IS NULL OR l.date_fin >= ent_aujourdhui_etab(l.etablissement_id, $3))) AS hors_dates,
                 EXISTS (SELECT 1 FROM ent_eleve_interdiction i
                          WHERE i.etablissement_id = l.etablissement_id AND i.eleve_id = l.eleve_id
-                           AND i.levee_le IS NULL AND 'communication' = ANY (i.objet)
+                           AND i.levee_le IS NULL
                            AND i.du <= ent_aujourdhui_etab(l.etablissement_id, $3)
                            AND (i.au IS NULL OR i.au >= ent_aujourdhui_etab(l.etablissement_id, $3))
                            AND i.personne_id IS NOT NULL

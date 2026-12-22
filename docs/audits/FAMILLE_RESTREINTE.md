@@ -13,18 +13,23 @@ Suite de l'audit de sécurité du 2026-12-22 (constats 02-01, 02-02, 02-03, 03-0
 | Idem, réglage de l'établissement ouvert, avec autorité | notes et bulletins | aucun |
 | Idem, interdiction de communication ou ordonnance de protection | rien, même si le réglage est ouvert | aucun |
 
-Restent toujours ouverts : ses propres factures et mandats, et ses demandes sur ses données personnelles. La messagerie et
+Restent toujours ouverts : ses propres factures et mandats, les documents financiers de son coffre, et ses demandes sur ses données personnelles. Représentant légal d'un mineur, il reste partie à une procédure disciplinaire, sauf interdiction de communication ou ordonnance de protection. La messagerie et
 les annonces gardent leur règle (`ent_eleve_lien_communicant` : seule l'interdiction de communication les ferme).
 
 L'interdiction s'applique du premier au dernier jour prévu, puis se rouvre seule. Une interdiction posée sur un simple nom
-vaut pour les liens créés ensuite, tant que la direction ne les a pas confirmés (règle D25 déjà en place).
+vaut pour les liens créés ensuite, quel qu'en soit l'objet, tant que la direction ne les a pas confirmés dans
+`/web/messages/liens-a-verifier` (règle D25).
 
 Réglage : `/web/parametres/responsables-interdits` (droit `remise.interdire`), motif obligatoire pour ouvrir, trace au journal.
 
 ## 2. Où est la règle
 
 - `ent_eleve_lien_famille` (migration 6437) : à utiliser pour **toute** lecture ou notification destinée à une famille.
+- `ent_eleve_lien_famille_sollicitable` : la même, sans les personnes « ne pas solliciter » (rendez-vous, rencontres, avis).
 - `ent_eleve_lien_scolarite` : notes et bulletins seulement.
+- `ent_eleve_lien_defense` : représentant légal partie à une procédure disciplinaire.
+- `ent_eleve_lien_communicant` et `ent_eleve_lien_sollicitable` : messagerie, annonces, publications ; et le décompte des
+  accords déjà donnés, pour qu'un refus antérieur du parent interdit ne disparaisse pas.
 - `ent_eleve_lien_actif` : argent et écrans du personnel seulement.
 - En Rust : `lien_parent_eleve` (lecture), `est_titulaire_autorise` (acte), `parent_lit_notes` (notes).
 
@@ -42,5 +47,7 @@ confidentialité renforcée est introuvable pour un porteur qui n'y a pas droit.
 ## 5. Limites
 
 - Le récapitulatif santé n'a pas encore d'écran : l'attente se lit dans la liste des élèves de la sortie et par l'API.
-- Les sorties déjà validées avant la migration sont réputées acceptées.
+- Les sorties déjà validées avant la migration sont réputées acceptées ; celles qui ne l'étaient pas attendent la direction.
+- Le parent interdit reste compté parmi les titulaires d'un accord (image, sortie à l'étranger) : sa réponse se recueille
+  sur papier, et un refus déjà donné reste valable.
 - « Autoriser les sorties » d'un responsable sans autorité parentale dépend toujours de la case de son lien.

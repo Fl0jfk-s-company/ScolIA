@@ -217,8 +217,8 @@ pub(crate) async fn destinataires_decision(
         ExigenceLien::Autorite | ExigenceLien::Sollicitable => "AND l.autorite_parentale",
     };
     let vue = match exigence {
-        ExigenceLien::Sollicitable => "ent_eleve_lien_sollicitable",
-        _ => "ent_eleve_lien_communicant",
+        ExigenceLien::Sollicitable => "ent_eleve_lien_famille_sollicitable",
+        _ => "ent_eleve_lien_famille",
     };
     // Élèves majeurs : la décision bascule vers l'élève (§8.8).
     let majeurs = sqlx::query(

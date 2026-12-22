@@ -1,0 +1,18 @@
+{
+  "corps": {
+    "lignes": [
+      {
+        "au": "2027-06-20",
+        "du": "2027-06-15",
+        "etat": "preparation",
+        "nature": "centre_national",
+        "prete": false,
+        "problemes": ["epreuve_sans_salle"],
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "titre": "Baccalauréat 2027"
+      }
+    ]
+  },
+  "route": "GET /examens/tableau-de-bord",
+  "statut": 200
+}

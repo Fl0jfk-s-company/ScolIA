@@ -152,7 +152,8 @@ impl PgEnt {
         exiger_n1(conn, etab).await?;
         // Écriture : la sortie est verrouillée, l'état lu est celui sur lequel on écrit (emport et clôture ne se croisent pas).
         let s: Option<SortieLigne> = sqlx::query_as(&format!(
-            "SELECT titre, forme, destination, debut, fin, etat FROM ent_sortie
+            "SELECT titre, forme, destination, debut, fin,
+                    CASE WHEN etat = 'a_completer' AND etat_retour = 'soumise' THEN 'soumise' ELSE etat END AS etat FROM ent_sortie
               WHERE etablissement_id = $1 AND id = $2{}", if ecriture { " FOR UPDATE" } else { "" }),
         )
         .bind(etab)
@@ -181,6 +182,7 @@ impl PgEnt {
         } else {
             return Err(EntDbError::Forbidden);
         };
+        // Une sortie renvoyée au porteur avant toute validation (`a_completer`, retour `soumise`) reste « soumise » ici.
         // Une sortie inconnue se confond avec une sortie interdite.
         s.map(|s| (acces, s)).ok_or(EntDbError::Forbidden)
     }

@@ -306,14 +306,86 @@ impl PgAuthRepo {
         etablissement_id: Uuid,
         role: &str,
     ) -> Result<AuthUser, AuthError> {
+        let (email, role, password_hash) =
+            Self::preparer_inscription(email, password, etablissement_id, role).await?;
+        self.inserer_inscription(email, role, password_hash, display_name, etablissement_id)
+            .await
+    }
+
+    /// Contrôles et hachage d'une inscription. Le hachage Argon2id (CPU, ≈ 20 à 400 ms) part sur un fil dédié :
+    /// il ne bloque plus le fil du runtime asynchrone (les autres requêtes continuent d'avancer) et plusieurs
+    /// inscriptions peuvent se hacher en parallèle.
+    async fn preparer_inscription(
+        email: &str,
+        password: &str,
+        etablissement_id: Uuid,
+        role: &str,
+    ) -> Result<(String, &'static str, String), AuthError> {
         let email = normalize_email(email)?;
         assert_password_policy(password)?;
         if etablissement_id.is_nil() {
             return Err(AuthError::NotMember);
         }
         let role = Role::parse(role).ok_or(AuthError::NotMember)?.as_str();
+        let mdp = password.to_owned();
+        let password_hash = tokio::task::spawn_blocking(move || hash_password(&mdp))
+            .await
+            .map_err(|_| AuthError::InvalidCredentials)??;
+        Ok((email, role, password_hash))
+    }
 
-        let password_hash = hash_password(password)?;
+    /// Inscrit plusieurs comptes (import, chargement d'un établissement) : mêmes contrôles et même résultat que
+    /// [`Self::register`] pour chacun, dans l'ordre d'entrée, mais les hachages se font en parallèle (un compte
+    /// en échec n'empêche pas les autres).
+    pub async fn register_many(
+        &self,
+        items: &[(String, String, Option<String>, Uuid, String)],
+    ) -> Vec<Result<AuthUser, AuthError>> {
+        let largeur = std::thread::available_parallelism()
+            .map_or(2, |n| n.get())
+            .max(2);
+        let mut sortie = Vec::with_capacity(items.len());
+        for lot in items.chunks(largeur * 4) {
+            let mut taches = tokio::task::JoinSet::new();
+            for (i, (email, mdp, _, etab, role)) in lot.iter().enumerate() {
+                let (email, mdp, etab, role) = (email.clone(), mdp.clone(), *etab, role.clone());
+                taches.spawn(async move {
+                    (
+                        i,
+                        Self::preparer_inscription(&email, &mdp, etab, &role).await,
+                    )
+                });
+            }
+            let mut prets: Vec<Option<Result<(String, &'static str, String), AuthError>>> =
+                (0..lot.len()).map(|_| None).collect();
+            while let Some(r) = taches.join_next().await {
+                if let Ok((i, p)) = r {
+                    prets[i] = Some(p);
+                }
+            }
+            for (i, p) in prets.into_iter().enumerate() {
+                let (_, _, nom, etab, _) = &lot[i];
+                sortie.push(match p {
+                    Some(Ok((email, role, hash))) => {
+                        self.inserer_inscription(email, role, hash, nom.as_deref(), *etab)
+                            .await
+                    }
+                    Some(Err(e)) => Err(e),
+                    None => Err(AuthError::InvalidCredentials),
+                });
+            }
+        }
+        sortie
+    }
+
+    async fn inserer_inscription(
+        &self,
+        email: String,
+        role: &'static str,
+        password_hash: String,
+        display_name: Option<&str>,
+        etablissement_id: Uuid,
+    ) -> Result<AuthUser, AuthError> {
         let user_id = Uuid::new_v4();
 
         let mut tx = self
