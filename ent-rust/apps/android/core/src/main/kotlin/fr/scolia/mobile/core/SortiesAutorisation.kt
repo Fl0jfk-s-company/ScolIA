@@ -55,7 +55,7 @@ object SortiesAutorisation {
     const val REFUSE = "Votre refus est enregistré."
     const val OPPOSE = "Votre opposition est transmise à la direction."
     const val NOTE_OPPOSITION =
-        "Si l'autre responsable a déjà accepté, votre opposition bloque l'inscription de votre enfant jusqu'à la décision de la " +
+        "Votre opposition bloque l'inscription de votre enfant jusqu'à la décision de la " +
             "direction. L'autre responsable n'est pas prévenu de votre position."
     /** Message unique en cas de refus de l'opposition : le texte du serveur laisserait deviner la position de l'autre responsable. */
     const val ECHEC_OPPOSITION = "Votre opposition n'a pas pu être enregistrée. Si vous refusez la sortie, utilisez « Je refuse »."
