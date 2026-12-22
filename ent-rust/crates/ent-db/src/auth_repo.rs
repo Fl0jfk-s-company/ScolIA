@@ -295,11 +295,33 @@ pub struct LoginIdentity {
 
 pub struct PgAuthRepo {
     pool: PgPool,
+    /// MB4c : session mobile liée à l'appareil (voir [`session_liee_demandee`]).
+    session_liee: bool,
+}
+
+/// MB4c : `ENT_MOBILE_SESSION_LIEE=1` active la session liée à l'appareil (durée du web tant qu'aucun appareil n'est
+/// inscrit, puis signature de chaque écriture). **Désactivé par défaut** : les applis ne signent pas encore toutes leurs
+/// écritures ni les lectures, et n'envoient pas `verrou_configure` ; l'activer avant couperait leurs sessions.
+fn session_liee_demandee(valeur: Option<&str>) -> bool {
+    valeur.is_some_and(|v| v.trim() == "1")
 }
 
 impl PgAuthRepo {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        let session_liee = session_liee_demandee(
+            std::env::var("ENT_MOBILE_SESSION_LIEE").ok().as_deref(),
+        );
+        Self { pool, session_liee }
+    }
+
+    /// La session liée à l'appareil (MB4c) est-elle active ?
+    pub fn session_liee(&self) -> bool {
+        self.session_liee
+    }
+
+    /// Fixe le réglage sans passer par l'environnement (tests).
+    pub fn exiger_session_liee(&mut self, actif: bool) {
+        self.session_liee = actif;
     }
 
     pub async fn register(
@@ -535,8 +557,11 @@ impl PgAuthRepo {
                     now + Duration::minutes(session_enrolement_minutes()),
                     None,
                 ),
-                // MB4 (DS2, R-MO3) : la durée mobile n'est accordée qu'**après** l'inscription de la clé d'appareil
-                // (`lier_appareil`) ; jusque-là une session mobile a la durée du web.
+                // MB4c (DS2, R-MO3), réglage actif : la durée mobile n'est accordée qu'**après** l'inscription de la clé
+                // d'appareil ; jusque-là une session mobile a la durée du web.
+                (_, ClientSession::Mobile) if !self.session_liee => {
+                    (now + Duration::days(session_mobile_jours()), None)
+                }
                 (_, ClientSession::Web | ClientSession::Mobile) => (
                     now + Duration::hours(session_web_max_heures()),
                     Some((session_web_inactivite_minutes() * 60).min(i32::MAX as i64) as i32),
@@ -599,10 +624,10 @@ impl PgAuthRepo {
             r#"
             UPDATE ent_session
                SET portee = 'complete',
-                   expires_at = CASE WHEN client = 'mobile' AND assurance = 'passkey' AND appareil_id IS NOT NULL
+                   expires_at = CASE WHEN client = 'mobile' AND assurance = 'passkey' AND (appareil_id IS NOT NULL OR NOT $5)
                        THEN now() + make_interval(days => $2)
                        ELSE now() + make_interval(hours => $3) END,
-                   inactivite_max_secs = CASE WHEN client = 'mobile' AND assurance = 'passkey' AND appareil_id IS NOT NULL
+                   inactivite_max_secs = CASE WHEN client = 'mobile' AND assurance = 'passkey' AND (appareil_id IS NOT NULL OR NOT $5)
                        THEN NULL ELSE $4 END,
                    last_seen_at = now()
              WHERE id = $1 AND portee = 'enrolement' AND revoked_at IS NULL
@@ -612,6 +637,7 @@ impl PgAuthRepo {
         .bind(session_mobile_jours() as i32)
         .bind(session_web_max_heures() as i32)
         .bind(inactivite)
+        .bind(self.session_liee)
         .execute(&self.pool)
         .await
         .map_err(|_| AuthError::InvalidSession)?;
@@ -981,7 +1007,7 @@ impl PgAuthRepo {
             let nouvelle: Option<(DateTime<Utc>,)> = sqlx::query_as(
                 r#"UPDATE ent_session
                       SET last_seen_at = $2,
-                          expires_at = CASE WHEN $4 AND appareil_id IS NOT NULL AND inactivite_max_secs IS NULL
+                          expires_at = CASE WHEN $4 AND (NOT $5 OR (appareil_id IS NOT NULL AND inactivite_max_secs IS NULL))
                                             THEN GREATEST(expires_at, $3) ELSE expires_at END
                     WHERE id = $1 AND revoked_at IS NULL
                 RETURNING expires_at"#,
@@ -990,6 +1016,7 @@ impl PgAuthRepo {
             .bind(now)
             .bind(candidate)
             .bind(prolongeable)
+            .bind(self.session_liee)
             .fetch_optional(&self.pool)
             .await
             .ok()
@@ -1011,7 +1038,8 @@ impl PgAuthRepo {
             assurance: AssuranceSession::from_db(&assurance),
             portee,
             casquette,
-            appareil_id,
+            // Réglage inactif : aucune session n'est traitée comme liée (ni signature exigée, ni présence).
+            appareil_id: appareil_id.filter(|_| self.session_liee),
             derniere_signature_le,
         })
     }
@@ -1582,5 +1610,15 @@ mod tests_ralentissement {
         assert_eq!(slowdown_calcul(i32::MAX, 5, 200, 3000), 3000);
         // Désactivable.
         assert_eq!(slowdown_calcul(50, 5, 0, 3000), 0);
+    }
+}
+
+#[cfg(test)]
+mod tests_session_liee {
+    #[test]
+    fn inactive_par_defaut() {
+        assert!(!super::session_liee_demandee(None));
+        assert!(!super::session_liee_demandee(Some("0")));
+        assert!(super::session_liee_demandee(Some("1")));
     }
 }

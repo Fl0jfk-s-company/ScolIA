@@ -2,7 +2,11 @@
 
 Conception : `11_APPLICATIONS_MOBILES.md` §5.2 et §8.4, `11_MOBILE.md` §9.4, §14, §26.1, R-MO3, R-MO5, R-MO9, R-MO48. Ce lot **remplace** la PR 434 (MB4 d'origine), réécrite sur la table `ent_mob_appareil` du lot MB4b déjà dans ENT (arbitrage du coordinateur, 2026-12-18) : plus de seconde définition de la table, aucune modification de la migration 2221.
 
-## Ce que le serveur garantit maintenant
+## Réglage : inactif par défaut
+
+`ENT_MOBILE_SESSION_LIEE=1` active tout ce qui suit. **Sans ce réglage** (défaut), rien ne change pour les applis : session mobile passkey de 90 jours glissants (D-011), aucune session traitée comme liée, aucune signature exigée par cette couche (les gestes ★ de `mobile_gestes` restent signés en production). Motif (contre-revue du 2026-12-22) : les applis signent l'enrôlement et les gestes ★, pas les autres écritures ni les lectures, et n'envoient pas `verrou_configure` ; activer maintenant couperait leurs sessions. **Avant d'activer** : les applis Android et iOS signent toute écriture (avec `Idempotency-Key`), les lectures hors de la fenêtre de 15 minutes, et envoient `verrou_configure`.
+
+## Ce que le serveur garantit maintenant (réglage actif)
 
 | Garantie | Où |
 |---|---|

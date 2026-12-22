@@ -64,6 +64,23 @@ pub enum Retention {
     ADefinir,
     /// État éphémère : jamais restauré, jamais conservé.
     Ephemere,
+    /// Durée minimale légale de conservation, en mois, **déclarée par défaut** par domaine
+    /// (audit 2026-12-19, RG1). Déclaration seulement : aucune purge n'est programmée sur
+    /// cette valeur ; la direction / le DPO peuvent la rallonger, jamais la raccourcir sous
+    /// le minimum légal.
+    DureeMois(u16),
+}
+
+/// Durée légale minimale par domaine (défaut sûr : ne jamais purger avant). Les autres
+/// domaines restent `ADefinir` (D-037).
+/// - comptabilité et finances : 10 ans (Code de commerce, art. L123-22) ;
+/// - paie / RH : 5 ans (bulletins de paie, Code du travail, art. L3243-4 et D3243-5).
+const fn retention_par_domaine(domaine: &str) -> Retention {
+    match domaine.as_bytes() {
+        b"comptabilite" | b"finances" => Retention::DureeMois(120),
+        b"paie_rh" => Retention::DureeMois(60),
+        _ => Retention::ADefinir,
+    }
 }
 
 /// Nature d'une exception déclarée.
@@ -163,7 +180,7 @@ const fn t(nom: &'static str, domaine: &'static str, portee: Portee) -> ClasseTa
         export_integral: None,
         hors_export_par_eleve: None,
         neutralisation: Neutralisation::Aucune,
-        retention: Retention::ADefinir,
+        retention: retention_par_domaine(domaine),
         exceptions: [None; 3],
     }
 }
@@ -672,12 +689,16 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_cg_axe", "comptabilite", Portee::Etablissement),
     t("ent_cg_budget", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_budget_ligne", "comptabilite", Portee::Etablissement).export(),
+    t("ent_cg_caisse", "comptabilite", Portee::Etablissement),
+    t("ent_cg_caisse_comptage", "comptabilite", Portee::Etablissement).export(),
+    t("ent_cg_caisse_operation", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_catalogue_article", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_categorie_achat", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_commande", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_commande_demande", "comptabilite", Portee::Etablissement).export().exc(Exception::SansHorodatage, "ligne figée d'une pièce : l'horodatage est porté par `ent_cg_commande`"),
     t("ent_cg_commande_ligne", "comptabilite", Portee::Etablissement).export().exc(Exception::SansHorodatage, "ligne figée d'une pièce : l'horodatage est porté par `ent_cg_commande`"),
     t("ent_cg_compte", "comptabilite", Portee::Etablissement),
+    t("ent_cg_compte_bancaire", "comptabilite", Portee::Etablissement),
     t("ent_cg_compteur", "comptabilite", Portee::Etablissement).exc(Exception::SansHorodatage, "compteur technique (numérotation), valeur seule"),
     t("ent_cg_contrat", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_contrat_echeance", "comptabilite", Portee::Etablissement).export().exc(Exception::SansHorodatage, "ligne figée d'une pièce : l'horodatage est porté par `ent_cg_contrat`"),
@@ -691,6 +712,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_cg_engagement", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_engagement_mouvement", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_entite", "comptabilite", Portee::Etablissement),
+    t("ent_cg_etat_rapprochement", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_exercice", "comptabilite", Portee::Etablissement),
     t("ent_cg_facture_decision", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_facture_fournisseur", "comptabilite", Portee::Etablissement).export(),
@@ -708,11 +730,15 @@ pub const REGISTRE: &[ClasseTable] = &[
         ou: "etat IN ('valide', 'genere')",
     }),
     t("ent_cg_lot_paiement_ligne", "comptabilite", Portee::Etablissement).export().exc(Exception::SansHorodatage, "ligne figée d'un lot : l'horodatage est porté par `ent_cg_lot_paiement`"),
+    t("ent_cg_mouvement_bancaire", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_paiement", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_periode", "comptabilite", Portee::Etablissement),
+    t("ent_cg_prevision", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_rapprochement", "comptabilite", Portee::Etablissement).export(),
+    t("ent_cg_rapprochement_bancaire", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_reception", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_reception_ligne", "comptabilite", Portee::Etablissement).export().exc(Exception::SansHorodatage, "ligne figée d'une pièce : l'horodatage est porté par `ent_cg_reception`"),
+    t("ent_cg_releve", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_schema", "comptabilite", Portee::Etablissement),
     t("ent_cg_schema_ligne", "comptabilite", Portee::Etablissement).exc(Exception::SansHorodatage, "ligne de schéma figée, en ajout seul avec la version"),
     t("ent_cg_section", "comptabilite", Portee::Etablissement),
@@ -1342,6 +1368,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_internat_appel", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_internat_appel_attendu", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_internat_appel_rappel", "vie_pratique", Portee::Etablissement),
+    t("ent_internat_astreinte", "vie_pratique", Portee::Etablissement).perso(),
+    t("ent_internat_besoin_encadrement", "vie_pratique", Portee::Etablissement),
     // Passe 2 (M5) : la nature « interdiction_auteur » et la note de clôture révèlent la cause d'un blocage (donnée de protection).
     t("ent_internat_bilan", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_internat_bilan_ligne", "vie_pratique", Portee::Etablissement).perso(),
@@ -1388,6 +1416,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_internat_rythme", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_internat_sejour", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_internat_separation_rentree", "vie_pratique", Portee::Etablissement).perso(),
+    t("ent_internat_service_nuit", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_internat_sortie", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_internat_sortie_groupe", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_internat_sortie_groupe_accord_hors_ligne", "vie_pratique", Portee::Etablissement).perso().export(),

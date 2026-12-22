@@ -20,6 +20,9 @@ pub const LECTURE_SANS_SIGNATURE_S: i64 = 900;
 /// Écriture de la dernière signature amortie : au plus une par minute et par session.
 const AMORTISSEMENT_SIGNATURE_S: i64 = 60;
 
+/// Audit 2026-12-22, PA-01 : un premier enrôlement n'est accepté que dans ce délai après l'ouverture d'une session par passkey.
+pub const ENROLEMENT_APRES_PASSKEY_MIN: i64 = 15;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppareilMobile {
     pub id: Uuid,
@@ -39,6 +42,8 @@ pub enum ErreurAppareil {
     CleDejaUtilisee,
     /// Trop d'appareils actifs pour cette personne.
     TropDAppareils,
+    /// PA-01 : remplacement de la clé liée à la session, ou nouvelle clé sans passkey récente.
+    PreuveInsuffisante,
     Db(sqlx::Error),
 }
 
@@ -46,6 +51,56 @@ impl From<sqlx::Error> for ErreurAppareil {
     fn from(e: sqlx::Error) -> Self {
         ErreurAppareil::Db(e)
     }
+}
+
+/// Session à lier à l'appareil qui vient d'être inscrit ou rattaché.
+struct Lien {
+    etablissement_id: Uuid,
+    user_id: Uuid,
+    session_id: Uuid,
+    verrou_configure: bool,
+    maintenant: DateTime<Utc>,
+}
+
+/// MB4c : une session **mobile** est liée à l'appareil (dès lors, ses requêtes sont signées). La durée longue (R-MO3,
+/// R-MO9) n'est accordée qu'à une session ouverte par passkey depuis moins de [`FRAICHEUR_PASSKEY_S`], sur un téléphone
+/// verrouillé ; sinon la session garde la durée du web.
+async fn lier_session(tx: &mut TenantTx<'_>, l: &Lien, appareil_id: Uuid) -> Result<(), sqlx::Error> {
+    let duree_longue: bool = l.verrou_configure
+        && sqlx::query_scalar::<_, bool>(
+            "SELECT assurance = 'passkey' AND created_at >= $4 - make_interval(secs => $5)
+               FROM ent_session
+              WHERE id = $1 AND etablissement_id = $2 AND user_id = $3 AND client = 'mobile' AND revoked_at IS NULL",
+        )
+        .bind(l.session_id)
+        .bind(l.etablissement_id)
+        .bind(l.user_id)
+        .bind(l.maintenant)
+        .bind(FRAICHEUR_PASSKEY_S as f64)
+        .fetch_optional(&mut **tx)
+        .await?
+        .unwrap_or(false);
+    sqlx::query(
+        "UPDATE ent_session
+            SET appareil_id = $4,
+                derniere_signature_le = $5,
+                derniere_signature_t = NULL,
+                expires_at = CASE WHEN $6 THEN LEAST(created_at + make_interval(days => $7), $5 + make_interval(days => $8))
+                                  ELSE expires_at END,
+                inactivite_max_secs = CASE WHEN $6 THEN NULL ELSE inactivite_max_secs END
+          WHERE id = $1 AND etablissement_id = $2 AND user_id = $3 AND client = 'mobile' AND revoked_at IS NULL",
+    )
+    .bind(l.session_id)
+    .bind(l.etablissement_id)
+    .bind(l.user_id)
+    .bind(appareil_id)
+    .bind(l.maintenant)
+    .bind(duree_longue)
+    .bind(crate::auth_repo::session_mobile_max_jours() as i32)
+    .bind(crate::auth_repo::session_mobile_jours() as i32)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 type Ligne = (
@@ -73,8 +128,24 @@ fn depuis_ligne(l: Ligne, session: Uuid) -> AppareilMobile {
 }
 
 impl PgEnt {
-    /// Enrôle un appareil pour la session. Un appareil actif déjà enrôlé par **cette session** est remplacé
-    /// (motif « remplace ») : une session = un appareil.
+    /// MB4c : la session liée à l'appareil est-elle active (`ENT_MOBILE_SESSION_LIEE=1`) ?
+    pub fn mob_session_liee(&self) -> bool {
+        self.auth.session_liee()
+    }
+
+    /// Fixe ce réglage sans passer par l'environnement (tests).
+    pub fn mob_avec_session_liee(mut self, actif: bool) -> Self {
+        self.auth.exiger_session_liee(actif);
+        self
+    }
+
+    /// Enrôle un appareil pour la session (une session = un appareil). La preuve de possession de `cle_publique` est
+    /// vérifiée par l'appelant.
+    ///
+    /// `strict` (production, audit PA-01) : un jeton volé ne doit pas suffire à lier la clé du voleur. La clé déjà liée à
+    /// la session ne se remplace pas, et une clé **nouvelle** n'est acceptée que dans les
+    /// [`ENROLEMENT_APRES_PASSKEY_MIN`] minutes suivant l'ouverture d'une session `passkey`. Hors `strict` (labo, démo),
+    /// l'appareil de la session est remplacé (motif « remplace »).
     #[allow(clippy::too_many_arguments)]
     pub async fn mob_appareil_enroler(
         &self,
@@ -86,18 +157,102 @@ impl PgEnt {
         cle_publique: &str,
         verrou_configure: bool,
         maintenant: DateTime<Utc>,
+        strict: bool,
     ) -> Result<AppareilMobile, ErreurAppareil> {
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+        if strict {
+            // Verrou de la session : deux enrôlements concurrents ne passent pas tous deux le contrôle.
+            let session: Option<(String, DateTime<Utc>)> = sqlx::query_as(
+                "SELECT assurance, created_at FROM ent_session
+                  WHERE id = $1 AND user_id = $2 AND etablissement_id = $3 AND revoked_at IS NULL
+                    FOR UPDATE",
+            )
+            .bind(session_id)
+            .bind(user_id)
+            .bind(etablissement_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+            let liee: Option<(String,)> = sqlx::query_as(
+                "SELECT cle_publique FROM ent_mob_appareil
+                  WHERE etablissement_id = $1 AND session_id = $2 AND revoque_le IS NULL",
+            )
+            .bind(etablissement_id)
+            .bind(session_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+            // Clé déjà connue de la personne : la signature prouve qu'elle détient l'appareil.
+            let (connue,): (bool,) = sqlx::query_as(
+                "SELECT EXISTS (SELECT 1 FROM ent_mob_appareil
+                  WHERE etablissement_id = $1 AND user_id = $2 AND cle_publique = $3 AND revoque_le IS NULL)",
+            )
+            .bind(etablissement_id)
+            .bind(user_id)
+            .bind(cle_publique)
+            .fetch_one(&mut *tx)
+            .await?;
+            let remplacement = liee.as_ref().is_some_and(|(c,)| c != cle_publique);
+            let passkey_recente = session.as_ref().is_some_and(|(assurance, ouverte)| {
+                assurance == "passkey"
+                    && maintenant - *ouverte
+                        <= chrono::Duration::minutes(ENROLEMENT_APRES_PASSKEY_MIN)
+            });
+            if remplacement || !(connue || passkey_recente) {
+                tx.rollback().await?;
+                return Err(ErreurAppareil::PreuveInsuffisante);
+            }
+        }
+        let lien = Lien {
+            etablissement_id,
+            user_id,
+            session_id,
+            verrou_configure,
+            maintenant,
+        };
+        // La même clé n'est pas « remplacée » : elle est rattachée plus bas.
         sqlx::query(
             "UPDATE ent_mob_appareil SET revoque_le = $4, revoque_motif = 'remplace'
-              WHERE etablissement_id = $1 AND user_id = $2 AND session_id = $3 AND revoque_le IS NULL",
+              WHERE etablissement_id = $1 AND user_id = $2 AND session_id = $3 AND revoque_le IS NULL
+                AND cle_publique <> $5",
         )
         .bind(etablissement_id)
         .bind(user_id)
         .bind(session_id)
         .bind(maintenant)
+        .bind(cle_publique)
         .execute(&mut *tx)
         .await?;
+        // MB4c : le même appareil (même clé) de la **même personne** se reconnecte avec une nouvelle session : la clé est
+        // rattachée à la nouvelle session (une clé = un appareil ; l'ancienne session perd son lien). Une clé active d'une
+        // autre personne reste refusée.
+        let rattache: Option<(Uuid, DateTime<Utc>)> = sqlx::query_as(
+            "UPDATE ent_mob_appareil SET session_id = $3, nom = $5, derniere_vue_le = $6
+              WHERE etablissement_id = $1 AND user_id = $2 AND cle_publique = $4 AND revoque_le IS NULL
+          RETURNING id, cree_le",
+        )
+        .bind(etablissement_id)
+        .bind(user_id)
+        .bind(session_id)
+        .bind(cle_publique)
+        .bind(nom)
+        .bind(maintenant)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some((id, cree_le)) = rattache {
+            if self.auth.session_liee() {
+                lier_session(&mut tx, &lien, id).await?;
+            }
+            tx.commit().await?;
+            return Ok(AppareilMobile {
+                id,
+                nom: nom.to_string(),
+                plateforme: plateforme.to_string(),
+                cree_le,
+                derniere_vue_le: maintenant,
+                revoque_le: None,
+                revoque_motif: None,
+                courant: true,
+            });
+        }
         let (actifs,): (i64,) = sqlx::query_as(
             "SELECT count(*) FROM ent_mob_appareil
               WHERE etablissement_id = $1 AND user_id = $2 AND revoque_le IS NULL",
@@ -111,20 +266,6 @@ impl PgEnt {
             return Err(ErreurAppareil::TropDAppareils);
         }
         let id = Uuid::new_v4();
-        let duree_longue: bool = verrou_configure
-            && sqlx::query_scalar::<_, bool>(
-                "SELECT assurance = 'passkey' AND created_at >= $4 - make_interval(secs => $5)
-                   FROM ent_session
-                  WHERE id = $1 AND etablissement_id = $2 AND user_id = $3 AND client = 'mobile' AND revoked_at IS NULL",
-            )
-            .bind(session_id)
-            .bind(etablissement_id)
-            .bind(user_id)
-            .bind(maintenant)
-            .bind(FRAICHEUR_PASSKEY_S as f64)
-            .fetch_optional(&mut *tx)
-            .await?
-            .unwrap_or(false);
         let inseree = sqlx::query(
             "INSERT INTO ent_mob_appareil
                  (id, etablissement_id, user_id, session_id, nom, plateforme, cle_publique, cree_le, derniere_vue_le)
@@ -146,29 +287,9 @@ impl PgEnt {
             tx.rollback().await?;
             return Err(ErreurAppareil::CleDejaUtilisee);
         }
-        // MB4c : une session **mobile** est liée à l'appareil (dès lors, ses requêtes sont signées). La durée longue
-        // (R-MO3, R-MO9) n'est accordée qu'à une session ouverte par passkey depuis moins de `FRAICHEUR_PASSKEY_S`, sur un
-        // téléphone verrouillé ; sinon la session garde la durée du web.
-        sqlx::query(
-            "UPDATE ent_session
-                SET appareil_id = $4,
-                    derniere_signature_le = $5,
-                    derniere_signature_t = NULL,
-                    expires_at = CASE WHEN $6 THEN LEAST(created_at + make_interval(days => $7), $5 + make_interval(days => $8))
-                                      ELSE expires_at END,
-                    inactivite_max_secs = CASE WHEN $6 THEN NULL ELSE inactivite_max_secs END
-              WHERE id = $1 AND etablissement_id = $2 AND user_id = $3 AND client = 'mobile' AND revoked_at IS NULL",
-        )
-        .bind(session_id)
-        .bind(etablissement_id)
-        .bind(user_id)
-        .bind(id)
-        .bind(maintenant)
-        .bind(duree_longue)
-        .bind(crate::auth_repo::session_mobile_max_jours() as i32)
-        .bind(crate::auth_repo::session_mobile_jours() as i32)
-        .execute(&mut *tx)
-        .await?;
+        if self.auth.session_liee() {
+            lier_session(&mut tx, &lien, id).await?;
+        }
         tx.commit().await?;
         Ok(AppareilMobile {
             id,

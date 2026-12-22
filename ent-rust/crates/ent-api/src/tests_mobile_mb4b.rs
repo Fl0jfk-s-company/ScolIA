@@ -22,10 +22,18 @@ struct Banc {
 }
 
 async fn banc() -> Option<Banc> {
+    banc_avec(true).await
+}
+
+/// `liee` : réglage `ENT_MOBILE_SESSION_LIEE` (inactif par défaut en service).
+async fn banc_avec(liee: bool) -> Option<Banc> {
     let url = std::env::var("ENT_DATABASE_URL")
         .ok()
         .filter(|u| !u.trim().is_empty())?;
-    let ent = PgEnt::connect(&url).await.expect("connect");
+    let ent = PgEnt::connect(&url)
+        .await
+        .expect("connect")
+        .mob_avec_session_liee(liee);
     ent.migrate().await.expect("migrate");
     let mut state = AppState::nouveau(ent);
     let decalage = Arc::new(AtomicI64::new(0));
@@ -391,17 +399,26 @@ async fn mb4b_refus_de_saisie_et_cle_deja_prise() {
     .await;
     assert_eq!(r.code(), "champ.invalide");
 
-    // Clé déjà active (autre session de la même personne) : conflit, sans fuite.
+    // MB4c : le même appareil (même clé) de la même personne, avec une nouvelle session : la clé suit la session
+    // (un seul appareil actif, pas de doublon). Une clé active d'une **autre** personne reste un conflit sans fuite.
     assert_eq!(
         enroler(&b, &mobile, &a, "Tel", t).await.statut,
         StatusCode::CREATED
     );
     let seconde = connecter(&b, &email, "mobile").await;
-    let r = enroler(&b, &seconde, &a, "Copie", t).await;
+    let r = enroler(&b, &seconde, &a, "Tel (nouvelle session)", t).await;
+    assert_eq!(r.statut, StatusCode::CREATED);
+    let liste = lister(&b, &seconde).await;
+    assert_eq!(liste.len(), 1, "pas de doublon : {liste:?}");
+    assert_eq!(liste[0]["courant"], true);
+    let email_autre = inscrire(&b).await;
+    let jeton_autre = connecter(&b, &email_autre, "mobile").await;
+    let r = enroler(&b, &jeton_autre, &a, "Copie", t).await;
     assert_eq!(
         (r.statut, r.code().as_str()),
         (StatusCode::CONFLICT, "objet.conflit")
     );
+    let mobile = seconde;
 
     // Un autre compte ne voit ni ne révoque cet appareil.
     let email2 = inscrire(&b).await;
@@ -711,4 +728,136 @@ async fn mb4c_enrolement_depuis_une_session_mobile_la_lie_a_l_appareil() {
     .unwrap();
     assert!(lie, "la session mobile est liée à l'appareil enrôlé");
     // (La durée longue, qui dépend de l'heure réelle de la base, est couverte par `tests_mobile_mb0`.)
+}
+
+/// Audit 2026-12-22, PA-01 (règle de production, `strict`) : un jeton volé ne lie pas la clé du voleur.
+#[tokio::test]
+async fn mb4c_strict_un_jeton_vole_ne_remplace_pas_la_cle() {
+    use ent_db::mobile_appareil::ErreurAppareil;
+    let Some(url) = std::env::var("ENT_DATABASE_URL")
+        .ok()
+        .filter(|u| !u.trim().is_empty())
+    else {
+        return eprintln!("skip MB4c : ENT_DATABASE_URL");
+    };
+    let b = banc().await.expect("banc");
+    let ent = Arc::new(PgEnt::connect(&url).await.expect("connect"));
+    let email = inscrire(&b).await;
+    let jeton = connecter(&b, &email, "mobile").await;
+    let moi = envoyer(&b, "GET", "/auth/me", Some(&jeton), &[APPLI], None)
+        .await
+        .json();
+    let user: Uuid = moi["user_id"].as_str().unwrap().parse().unwrap();
+    let info = ent
+        .resolve_session(&format!("Bearer {jeton}"))
+        .await
+        .expect("session");
+    let (etab, session) = (info.etablissement_id, info.session_id);
+    let pool = sqlx::PgPool::connect(&url).await.unwrap();
+    let assurance = |a: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query("UPDATE ent_session SET assurance = $2 WHERE id = $1")
+                .bind(session)
+                .bind(a)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+    };
+    let (victime, voleur) = (appareil().cle(), appareil().cle());
+    let enroler = |cle: String, quand: chrono::DateTime<Utc>| {
+        let ent = ent.clone();
+        async move {
+            ent.mob_appareil_enroler(etab, user, session, "Tel", "android", &cle, false, quand, true)
+                .await
+        }
+    };
+
+    // Session ouverte par mot de passe : aucune clé nouvelle.
+    assert!(matches!(
+        enroler(victime.clone(), Utc::now()).await,
+        Err(ErreurAppareil::PreuveInsuffisante)
+    ));
+    // Passkey, mais trop ancienne.
+    assurance("passkey").await;
+    assert!(matches!(
+        enroler(victime.clone(), Utc::now() + Duration::minutes(16)).await,
+        Err(ErreurAppareil::PreuveInsuffisante)
+    ));
+    // Passkey récente : premier enrôlement accepté ; la même clé se représente sans effet de bord.
+    let premier = enroler(victime.clone(), Utc::now()).await.expect("premier");
+    let encore = enroler(victime.clone(), Utc::now())
+        .await
+        .expect("même clé");
+    assert_eq!(premier.id, encore.id);
+    // Le jeton volé (même session) présente une autre clé : refus, la clé de la victime reste liée.
+    assert!(matches!(
+        enroler(voleur, Utc::now()).await,
+        Err(ErreurAppareil::PreuveInsuffisante)
+    ));
+    assert_eq!(
+        ent.mob_cle_de_session(etab, session).await.unwrap(),
+        Some(victime)
+    );
+}
+
+/// Réglage inactif (défaut) : l'enrôlement ne lie pas la session, qui écrit sans signature.
+#[tokio::test]
+async fn mb4c_reglage_inactif_la_session_n_est_pas_liee() {
+    let Some(b) = banc_avec(false).await else {
+        return eprintln!("skip MB4c : ENT_DATABASE_URL");
+    };
+    let email = inscrire(&b).await;
+    let jeton = connecter(&b, &email, "mobile").await;
+    passer_en_mobile_passkey(&email).await;
+    let r = enroler(&b, &jeton, &appareil(), "Tel", maintenant_s()).await;
+    assert_eq!(r.statut, StatusCode::CREATED, "{}", r.texte);
+    let r = envoyer(
+        &b,
+        "DELETE",
+        &format!("/mobile/appareils/{}", Uuid::new_v4()),
+        Some(&jeton),
+        &[APPLI, ("idempotency-key", &Uuid::new_v4().to_string())],
+        None,
+    )
+    .await;
+    assert_eq!(r.code(), "objet.introuvable");
+}
+
+/// La même clé, représentée par la même personne depuis une nouvelle session, lie aussi cette session.
+#[tokio::test]
+async fn mb4c_la_cle_rattachee_lie_la_nouvelle_session() {
+    let Some(b) = banc().await else {
+        return eprintln!("skip MB4c : ENT_DATABASE_URL");
+    };
+    let url = std::env::var("ENT_DATABASE_URL").unwrap();
+    let pool = sqlx::PgPool::connect(&url).await.unwrap();
+    let email = inscrire(&b).await;
+    let a = appareil();
+    for tour in 0..2 {
+        let jeton = connecter(&b, &email, "mobile").await;
+        passer_en_mobile_passkey(&email).await;
+        let r = enroler(&b, &jeton, &a, "Tel", maintenant_s()).await;
+        assert_eq!(r.statut, StatusCode::CREATED, "tour {tour} : {}", r.texte);
+        let r = envoyer(
+            &b,
+            "DELETE",
+            &format!("/mobile/appareils/{}", Uuid::new_v4()),
+            Some(&jeton),
+            &[APPLI, ("idempotency-key", &Uuid::new_v4().to_string())],
+            None,
+        )
+        .await;
+        assert_eq!(r.code(), "appareil.non_lie", "tour {tour}");
+    }
+    let (liees,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM ent_session
+          WHERE user_id = (SELECT id FROM ent_user WHERE email = $1) AND appareil_id IS NOT NULL",
+    )
+    .bind(&email)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(liees, 2);
 }
