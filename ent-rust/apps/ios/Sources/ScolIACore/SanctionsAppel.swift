@@ -124,7 +124,7 @@ public enum SanctionsAppel {
     }
 
     public static let avertissementMotif = "Ce texte sera lu par la famille : ne citez aucun autre élève, aucune information de santé, aucune insulte (le serveur refuse sinon)."
-    public static let avertissementIncident = "Les faits restent internes : la famille ne les voit pas tels quels. Une direction est prévenue si la gravité est immédiate."
+    public static let avertissementIncident = "Les faits restent internes : la famille ne les voit pas tels quels. Aucune alerte n'est envoyée : prévenez la direction vous-même si la gravité est immédiate."
     public static let messageCoupure = "La connexion a échoué : l'enregistrement n'est peut-être pas fait. Ne le renvoyez pas tout de suite : vérifiez d'abord dans la file ou sur la fiche de l'élève."
 
     private static func ok(_ t: String, _ max: Int) -> Bool {
@@ -164,13 +164,13 @@ public enum SanctionsAppel {
                                     personnes: [PersonneIncident(eleveId: eleveId, role: role)])
     }
 
-    public static func questionExclusion(_ nom: String) -> String { "Exclure \(nom) de votre cours ? Il sera attendu à la vie scolaire, la famille et la vie scolaire sont prévenues." }
-    public static func questionPunition(_ nom: String, _ libelle: String) -> String { "Donner la punition « \(libelle) » à \(nom) ? La famille sera prévenue." }
+    public static func questionExclusion(_ nom: String) -> String { "Exclure \(nom) de votre cours ? Il sera attendu à la vie scolaire. Aucun message n'est envoyé à la famille." }
+    public static func questionPunition(_ nom: String, _ libelle: String) -> String { "Donner la punition « \(libelle) » à \(nom) ? Elle apparaîtra dans l'espace de la famille ; aucun message n'est envoyé." }
     public static func questionIncident(_ nom: String) -> String { "Déclarer un incident concernant \(nom) ?" }
 
     public static func infoExclusion(_ nom: String, _ p: PunitionDonnee) -> String { "\(nom) est exclu du cours (\(p.numero)). La vie scolaire attend son arrivée." }
     public static func infoPunition(_ nom: String, _ p: PunitionDonnee) -> String { "Punition \(p.numero) donnée à \(nom)." }
-    public static func infoIncident(_ i: IncidentDeclare) -> String { "Incident \(i.numero) déclaré" + (i.gravite == "immediate" ? " : la direction est prévenue." : ".") }
+    public static func infoIncident(_ i: IncidentDeclare) -> String { "Incident \(i.numero) déclaré" + (i.gravite == "immediate" ? " : aucune alerte n'est envoyée, prévenez la direction vous-même." : ".") }
 
     public static func intentionExclusion(_ appelId: String, _ b: ExclusionCoursBody) -> String { "exclusion:\(appelId):\(b.eleveId)" }
     public static func intentionPunition(_ b: DonnerPunitionBody) -> String {

@@ -39,7 +39,7 @@ public enum EnvoiInfirmerie {
     }
 
     public static let messageCoupure = "La connexion a échoué : l'élève n'est peut-être pas parti. Regardez « Mes envois » avant de renvoyer (un second envoi du même élève est refusé), et appelez l'infirmerie si c'est urgent."
-    public static let messageUrgent = "Urgent : l'infirmerie est prévenue en priorité. En cas de danger vital, appelez aussi le 15 ou le 112 : ce bouton ne les prévient pas."
+    public static let messageUrgent = "Urgent : l'élève passe en tête de la liste de l'infirmerie. Aucune alerte ne sonne : appelez-la. En cas de danger vital, appelez le 15 ou le 112."
 
     public static func libelleStatut(_ s: String) -> String {
         switch s {

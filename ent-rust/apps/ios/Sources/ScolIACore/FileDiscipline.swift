@@ -74,7 +74,7 @@ public enum FileDiscipline {
         switch g {
         case "ordinaire": return "Ordinaire"
         case "importante": return "Importante"
-        case "immediate": return "Immédiate (direction prévenue)"
+        case "immediate": return "Immédiate (à signaler à la direction)"
         default: return g
         }
     }

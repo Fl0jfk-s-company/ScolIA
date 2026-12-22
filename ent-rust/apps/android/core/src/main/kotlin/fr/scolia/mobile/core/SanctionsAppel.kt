@@ -95,7 +95,7 @@ object SanctionsAppel {
     }
 
     const val AVERTISSEMENT_MOTIF = "Ce texte sera lu par la famille : ne citez aucun autre élève, aucune information de santé, aucune insulte (le serveur refuse sinon)."
-    const val AVERTISSEMENT_INCIDENT = "Les faits restent internes : la famille ne les voit pas tels quels. Une direction est prévenue si la gravité est immédiate."
+    const val AVERTISSEMENT_INCIDENT = "Les faits restent internes : la famille ne les voit pas tels quels. Aucune alerte n'est envoyée : prévenez la direction vous-même si la gravité est immédiate."
     const val MESSAGE_COUPURE = "La connexion a échoué : l'enregistrement n'est peut-être pas fait. Ne le renvoyez pas tout de suite : vérifiez d'abord dans la file ou sur la fiche de l'élève."
 
     private fun ok(t: String, max: Int) = t.isNotBlank() && t.trim().length <= max
@@ -135,13 +135,13 @@ object SanctionsAppel {
             null
         }
 
-    fun questionExclusion(nom: String) = "Exclure $nom de votre cours ? Il sera attendu à la vie scolaire, la famille et la vie scolaire sont prévenues."
-    fun questionPunition(nom: String, libelle: String) = "Donner la punition « $libelle » à $nom ? La famille sera prévenue."
+    fun questionExclusion(nom: String) = "Exclure $nom de votre cours ? Il sera attendu à la vie scolaire. Aucun message n'est envoyé à la famille."
+    fun questionPunition(nom: String, libelle: String) = "Donner la punition « $libelle » à $nom ? Elle apparaîtra dans l'espace de la famille ; aucun message n'est envoyé."
     fun questionIncident(nom: String) = "Déclarer un incident concernant $nom ?"
 
     fun infoExclusion(nom: String, p: PunitionDonnee) = "$nom est exclu du cours (${p.numero}). La vie scolaire attend son arrivée."
     fun infoPunition(nom: String, p: PunitionDonnee) = "Punition ${p.numero} donnée à $nom."
-    fun infoIncident(i: IncidentDeclare) = "Incident ${i.numero} déclaré" + (if (i.gravite == "immediate") " : la direction est prévenue." else ".")
+    fun infoIncident(i: IncidentDeclare) = "Incident ${i.numero} déclaré" + (if (i.gravite == "immediate") " : aucune alerte n'est envoyée, prévenez la direction vous-même." else ".")
 
     fun intentionExclusion(appelId: String, b: ExclusionCoursBody) = "exclusion:$appelId:${b.eleveId}"
     fun intentionPunition(b: DonnerPunitionBody) = "punition:${b.typeId}:${b.eleves.joinToString(",") { it.eleveId }}:${b.eleves.joinToString { it.motifFamille }.hashCode()}"

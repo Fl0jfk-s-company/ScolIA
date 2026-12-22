@@ -50,7 +50,7 @@ object FileDiscipline {
     fun libelleGravite(g: String) = when (g) {
         "ordinaire" -> "Ordinaire"
         "importante" -> "Importante"
-        "immediate" -> "Immédiate (direction prévenue)"
+        "immediate" -> "Immédiate (à signaler à la direction)"
         else -> g
     }
 
