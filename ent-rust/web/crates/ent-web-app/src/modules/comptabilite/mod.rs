@@ -441,7 +441,7 @@ fn Balance(
                 Some(Ok(l)) => {
                     let (d, c) = totaux_balance(&l);
                     view! {
-                        <div class="fin-defilement"><table class="fin-tableau">
+                        <div class="fin-defilement"><table class="fin-tableau"><caption class="ui-sr">"Balance des écritures validées"</caption>
                             <thead><tr><th scope="col">"Compte"</th><th scope="col">"Libellé"</th><th scope="col">"Débit"</th><th scope="col">"Crédit"</th></tr></thead>
                             <tbody>
                                 {l.into_iter().map(|x| view! {
