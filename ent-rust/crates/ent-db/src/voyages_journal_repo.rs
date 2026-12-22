@@ -677,12 +677,9 @@ impl PgEnt {
 // ───────────────────────── Lecture par les familles ─────────────────────────
 
 const AUDIENCE_COMPTE: &str = "
-    EXISTS (SELECT 1 FROM ent_eleve_lien l
-             WHERE l.etablissement_id = sp.etablissement_id AND l.eleve_id = sp.eleve_id AND l.user_id = $2
-               AND l.suspendu_le IS NULL
-               AND (l.date_debut IS NULL OR l.date_debut <= ent_aujourdhui_etab($1))
-               AND (l.date_fin IS NULL OR l.date_fin >= ent_aujourdhui_etab($1))
-               AND l.autorite_parentale)
+    EXISTS (SELECT 1 FROM ent_eleve_lien_famille l
+                              WHERE l.etablissement_id = sp.etablissement_id AND l.eleve_id = sp.eleve_id AND l.user_id = $2
+                                AND l.autorite_parentale)
  OR EXISTS (SELECT 1 FROM ent_eleve_compte c
              WHERE c.etablissement_id = sp.etablissement_id AND c.eleve_id = sp.eleve_id AND c.user_id = $2)";
 

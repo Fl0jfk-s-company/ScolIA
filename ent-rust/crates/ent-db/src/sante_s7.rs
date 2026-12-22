@@ -23,6 +23,7 @@ use crate::sante_s2::exiger_n1;
 use crate::sante_s2c::{self as s2c, du_catalogue, FicheUrgenceV2, SOIGNANTS};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
+use crate::voyages_repo::PARTICIPANT_ACCEPTE;
 
 pub mod types {
     pub const TROUSSE_SORTIE: &str = "sante.trousse_sortie";
@@ -107,7 +108,10 @@ pub struct RecapSortie {
     pub sortie_id: Uuid,
     pub titre: String,
     pub forme: String,
+    /// Élèves dont la santé est lisible par l'appelant.
     pub participants: usize,
+    /// Élèves ajoutés hors des classes validées : leur santé reste fermée à l'encadrement jusqu'à l'accord de la direction.
+    pub en_attente_direction: usize,
     pub trousses: Vec<TrousseDeSortie>,
     pub consignes: Vec<ConsigneDeSortie>,
     pub alertes: Vec<AlerteDeSortie>,
@@ -181,15 +185,28 @@ impl PgEnt {
         s.map(|s| (acces, s)).ok_or(EntDbError::Forbidden)
     }
 
-    async fn s7_participants(conn: &mut PgConnection, etab: Uuid, sortie_id: Uuid) -> Result<Vec<Uuid>, EntDbError> {
-        sqlx::query_scalar(&format!(
-            "SELECT eleve_id FROM ent_sortie_participant WHERE etablissement_id = $1 AND sortie_id = $2
-                AND etat IN {PARTICIPANTS} ORDER BY eleve_id"))
+    /// Participants dont la santé est lisible, et nombre de ceux qui attendent l'accord de la direction. Le cercle de
+    /// soins voit tout le monde. L'encadrement ne voit que les élèves acceptés par la direction : ceux d'une classe ou
+    /// d'un groupe qu'elle a validé, ou l'élève qu'elle a accepté (audit du 2026-12-22, 03-02 : ajouter un élève à sa
+    /// propre sortie n'ouvre pas sa santé).
+    async fn s7_participants(conn: &mut PgConnection, etab: Uuid, sortie_id: Uuid, acces: Acces)
+        -> Result<(Vec<Uuid>, usize), EntDbError> {
+        let tous: Vec<(Uuid, bool)> = sqlx::query_as(&format!(
+            "SELECT p.eleve_id,
+                    {PARTICIPANT_ACCEPTE}
+               FROM ent_sortie_participant p
+               JOIN ent_sortie s ON s.etablissement_id = p.etablissement_id AND s.id = p.sortie_id
+              WHERE p.etablissement_id = $1 AND p.sortie_id = $2 AND p.etat IN {PARTICIPANTS} ORDER BY p.eleve_id"))
             .bind(etab)
             .bind(sortie_id)
             .fetch_all(conn)
             .await
-            .map_err(db)
+            .map_err(db)?;
+        let total = tous.len();
+        let ouverts: Vec<Uuid> =
+            tous.into_iter().filter(|(_, ok)| *ok || acces == Acces::Cercle).map(|(e, _)| e).collect();
+        let en_attente = total - ouverts.len();
+        Ok((ouverts, en_attente))
     }
 
     /// Les participants et les fiches fusionnées qui les concernent (consignes et trousses restées sur l'ancienne fiche).
@@ -218,12 +235,15 @@ impl PgEnt {
     pub async fn sante_sortie_recapitulatif_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, sortie_id: Uuid)
         -> Result<RecapSortie, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (_, s) = self.s7_acces(&mut tx, etab, acteur, role, sortie_id, false).await?;
-        if matches!(s.etat.as_str(), "brouillon" | "refusee" | "annulee") {
-            return Err(refus(RefusMetier::Conflit, "Le volet santé s'ouvre quand la sortie est en préparation."));
+        let (acces, s) = self.s7_acces(&mut tx, etab, acteur, role, sortie_id, false).await?;
+        if matches!(s.etat.as_str(), "brouillon" | "refusee" | "annulee")
+            || (s.etat == "soumise" && acces == Acces::Encadrant)
+        {
+            return Err(refus(RefusMetier::Conflit,
+                "Le volet santé s'ouvre quand la direction a validé la sortie."));
         }
         let jour = s2c::jour_etab(&mut tx, etab).await?;
-        let participants = Self::s7_participants(&mut tx, etab, sortie_id).await?;
+        let (participants, en_attente_direction) = Self::s7_participants(&mut tx, etab, sortie_id, acces).await?;
         let dossiers = Self::s7_avec_dossiers(&mut tx, etab, &participants).await?;
         let mut trousses: Vec<TrousseDeSortie> = sqlx::query_as(
             "SELECT t.id AS trousse_id, t.eleve_id, e.nom, e.prenom, t.lieu, t.peremption, t.etat,
@@ -292,7 +312,8 @@ impl PgEnt {
         for e in &participants {
             self.tracer_acces_sante(etab, acteur, role, Some(*e), "trousses").await?;
         }
-        Ok(RecapSortie { sortie_id, titre: s.titre, forme: s.forme, participants: participants.len(), trousses, consignes,
+        Ok(RecapSortie { sortie_id, titre: s.titre, forme: s.forme, participants: participants.len(),
+                         en_attente_direction, trousses, consignes,
                          alertes, volet_clos })
     }
 
@@ -310,7 +331,7 @@ impl PgEnt {
         if Self::s7_volet_clos(&mut tx, etab, sortie_id).await? {
             return Err(refus(RefusMetier::Conflit, "Le volet santé de cette sortie est clos."));
         }
-        let participants = Self::s7_participants(&mut tx, etab, sortie_id).await?;
+        let (participants, _) = Self::s7_participants(&mut tx, etab, sortie_id, acces).await?;
         let participants = Self::s7_avec_dossiers(&mut tx, etab, &participants).await?;
         let t: Option<(Uuid, String, Option<NaiveDate>)> = sqlx::query_as(
             "SELECT eleve_id, etat, peremption FROM ent_san_trousse
@@ -428,7 +449,12 @@ impl PgEnt {
             if Self::s7_volet_clos(&mut tx, etab, sortie_id).await? {
                 return Err(refus(RefusMetier::Conflit, "Le volet santé de cette sortie est clos : les fiches sont effacées."));
             }
-            let p = Self::s7_participants(&mut tx, etab, sortie_id).await?;
+            let (p, en_attente) = Self::s7_participants(&mut tx, etab, sortie_id, acces).await?;
+            // Partir avec une fiche manquante serait pire que d'attendre : la direction tranche d'abord.
+            if en_attente > 0 {
+                return Err(refus(RefusMetier::Conflit,
+                    "Des élèves ajoutés hors des classes validées attendent l'accord de la direction."));
+            }
             tx.commit().await.map_err(db)?;
             (s, p)
         };

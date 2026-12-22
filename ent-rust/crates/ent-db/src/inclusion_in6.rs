@@ -590,7 +590,7 @@ impl PgEnt {
         }
         if partie == "titulaire" {
             let p: Option<Uuid> = sqlx::query_scalar(
-                "SELECT personne_id FROM ent_eleve_lien_actif WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3 AND autorite_parentale
+                "SELECT personne_id FROM ent_eleve_lien_famille WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3 AND autorite_parentale
                   ORDER BY personne_id LIMIT 1")
                 .bind(etab).bind(eleve).bind(acteur).fetch_optional(&mut *tx).await.map_err(db)?;
             let p = p.ok_or(EntDbError::Forbidden)?;

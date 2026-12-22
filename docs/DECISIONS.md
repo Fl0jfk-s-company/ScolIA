@@ -328,3 +328,10 @@ Pour chaque nouvelle décision : ID, date, sujet, contexte, options, décision, 
 - **Date :** 2026-11-08 — **Décideur :** le pilote ; Florian peut revenir dessus.
 - **Décisions :** (Q-N3) fournisseur d'e-mail : **Scaleway TEM** (cohérent avec l'hébergement français et l'existant Next.js), OVH reste le fournisseur SMS (D-004) ; (Q-N9) « ne pas solliciter » : jamais aucune sollicitation (invitation, demande d'accord, relance, diffusion, sondage) ; pour les informations dues (absence, bulletin, convocation), la direction décide pour chaque personne (courrier ou coffre sans révéler l'établissement, ou suspension) ; à défaut de décision, une tâche bloquante est créée pour la direction, rien ne part en silence ; (Q-N1) les notifications sont inscrites dans la même transaction que le fait qui les provoque et envoyées après validation (file d'envoi).
 - **En attente de Florian :** Q-N5 (SMS automatique aux familles pour les absences et les signalements de l'accueil, et délai avant envoi) et Q-N22 (SMS inclus dans l'abonnement ou facturés à l'établissement).
+
+## D-342 — Responsable visé par une interdiction : rien par défaut, réglable par la direction (proposée)
+
+- **Date :** 2026-12-22 — **Décideur :** choix par défaut du pilote, le plus protecteur ; **à confirmer par Florian**.
+- **Décision :** une interdiction en cours (remise, visite, contact avec l'élève, communication) ferme l'espace famille du responsable visé : rien sur l'enfant ni sur l'autre parent, aucun acte. Il garde ses propres factures et ses demandes sur ses données personnelles. La direction peut lui laisser les notes et les bulletins, avec un motif, s'il a l'autorité parentale ; jamais sous interdiction de communication ni ordonnance de protection.
+- **Tension connue :** le titulaire de l'autorité parentale conserve en principe un droit d'être informé de la scolarité ; c'est la raison du réglage. Lecture juridique à faire avant la mise en service.
+- **Détail :** `docs/audits/FAMILLE_RESTREINTE.md`.

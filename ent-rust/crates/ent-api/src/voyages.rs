@@ -22,6 +22,7 @@ use ent_db::voyages_repo::{
     ParamsCommande, ParticipantVue, ResultatAjout, ResultatSeance, ResultatSerie, SerieSaisie,
     SortieDetail, SortieLigne, SortieResume, SortieSaisie, TableauDirection, VoyageFamille,
 };
+use ent_types::voyages::ParticipantsAcceptesDto;
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -52,6 +53,7 @@ pub fn routes() -> Router<AppState> {
             get(participants).post(participants_ajouter),
         )
         .route("/voyages/{id}/participants.csv", get(participants_csv))
+        .route("/voyages/{id}/participants/accepter", post(participants_accepter))
         .route(
             "/voyages/{id}/participants/{pid}/desistement",
             post(desistement),
@@ -361,6 +363,20 @@ async fn participants_ajouter(
             .await
             .map_err(map_db)?,
     ))
+}
+
+/// La direction accepte les élèves et les classes ajoutés par le porteur (leur santé s'ouvre à l'encadrement).
+async fn participants_accepter(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ParticipantsAcceptesDto>> {
+    let acceptes = s
+        .ent
+        .voyage_participants_accepter(&acteur(&session), id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(ParticipantsAcceptesDto { acceptes }))
 }
 
 async fn participants_csv(

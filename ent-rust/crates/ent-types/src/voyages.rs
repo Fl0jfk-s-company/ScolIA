@@ -208,6 +208,15 @@ pub struct ParticipantDto {
     pub prenom: String,
     pub classe: Option<String>,
     pub etat: String,
+    /// Ajouté par le porteur hors des classes validées : la direction doit encore l'accepter.
+    #[serde(default)]
+    pub en_attente_direction: bool,
+}
+
+/// Réponse de `POST /voyages/{id}/participants/accepter` : nombre d'élèves qui attendaient.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParticipantsAcceptesDto {
+    pub acceptes: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

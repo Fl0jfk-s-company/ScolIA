@@ -310,12 +310,8 @@ async fn du_controle_au_lot_d_impression_sans_fuite() {
     interdire(&ent, etab, hannah, Some(lea_p), dir).await;
     // E1 : le même PDF n'est plus lisible par le dossier documentaire, ni même listé.
     assert!(!ent.actor_can_read_document(etab, lea, "parent", &doc_b).await.unwrap());
-    assert!(ent
-        .list_documents_meta_eleve_for_actor(etab, lea, "parent", hannah)
-        .await
-        .unwrap()
-        .iter()
-        .all(|(d, _)| d.source != "bulletin"));
+    // D-342 : c'est désormais tout le dossier documentaire qui se ferme, pas le seul bulletin.
+    assert!(introuvable_ou_interdit(ent.list_documents_meta_eleve_for_actor(etab, lea, "parent", hannah).await));
     assert!(introuvable_ou_interdit(ent.bulletins_eleve_for_actor(etab, cast.parent_lea.user_id, "parent", hannah).await));
     assert!(introuvable_ou_interdit(ent.bulletin_pdf_for_actor(etab, cast.parent_lea.user_id, "parent", b_h).await));
     assert!(introuvable_ou_interdit(ent.bulletin_detail_for_actor(etab, cast.parent_lea.user_id, "parent", b_h).await));

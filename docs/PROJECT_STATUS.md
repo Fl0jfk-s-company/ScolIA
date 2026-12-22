@@ -3,6 +3,10 @@
 Date : 2026-11-05 (mise à jour du 2026-11-04). Branche : `ENT` (D-001).
 Sources : audit en lecture seule du 2026-11-02 et prototype Leptos (`docs/LEPTOS_CALL_PROTOTYPE.md`).
 
+## Correction de sécurité « famille restreinte » (2026-12-22, branche `claude/project-thread-ngsacv`)
+- **Implémenté et testé en local** : garde unique du responsable interdit ou sans autorité, réinscription sans les coordonnées de l'autre parent, santé des sorties ouverte par la direction, écran de réglage. Détail : `docs/audits/FAMILLE_RESTREINTE.md` ; choix par défaut D-342 à confirmer.
+- **Pas encore** : contre-revue, CI, versement sur `ENT`.
+
 ## Socle 21 — lot V14 « cohabitation de l'an 1 » (2026-11-28, branche `claude/project-thread-llhtj5`, base `origin/ENT` 06333a59)
 - **Implémenté et testé en local** (base PostgreSQL de test) : dépôt des bulletins PDF du logiciel tiers (Charlemagne) par période, rapprochement automatique (INE, puis nom, prénom et date de naissance, jamais ambigu) ou manuel, file « à rapprocher » jamais distribuée (CE-89), contrôle avant distribution, distribution par ScolIA seule selon les droits des liens (coffre de l'élève, destinataires figés, avis), nouvelle version qui remplace, retrait motivé, export de l'assiduité d'une classe (CSV échappé, journalisé), bandeau « où sont les notes ». Migration **701** (6 tables avec RLS). Routes `/eva/v14/*`.
 - **Reste** : EVA-236 (moyennes importées, format Charlemagne inconnu), lot d'impression, écrans Leptos et applis. Détail : `docs/socles/21_EVALUATIONS_V14_LIVRAISON.md`.

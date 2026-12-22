@@ -5855,6 +5855,16 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?)
     }
 
+    /// Titulaire de l'autorité parentale, sans interdiction en cours : exigé pour agir au nom de la famille.
+    pub async fn est_titulaire_autorise(
+        &self,
+        etablissement_id: Uuid,
+        user_id: Uuid,
+        eleve_id: Uuid,
+    ) -> Result<bool, EntDbError> {
+        Ok(self.foyers.est_titulaire_autorise(etablissement_id, user_id, eleve_id).await?)
+    }
+
     /// Socle 36, SO0 (DSOC-03, R-SOC14) : seule règle d'accès d'une famille au suivi psychologique d'un élève : lien
     /// actif **avec autorité parentale**, personne non visée par une interdiction en cours, élève **mineur**. Même
     /// source de vérité que la santé (`ent_san_famille_autorisee`) ; un lien « actif » seul ne suffit plus.
@@ -5898,7 +5908,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         }
         let liens = self
             .foyers
-            .liens_for_parent(etablissement_id, parent_user_id)
+            .liens_espace_famille(etablissement_id, parent_user_id)
             .await?;
         let mut out = Vec::with_capacity(liens.len());
         for lien in liens {
@@ -6122,10 +6132,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 .await;
         }
         if parsed == Role::Parent {
-            let lien = self
-                .lien_parent_eleve(etablissement_id, actor_user_id, eleve_id)
-                .await?;
-            return Ok(lien.map(|l| l.peut_voir_notes).unwrap_or(false));
+            return Ok(self
+                .foyers
+                .parent_lit_notes(etablissement_id, actor_user_id, eleve_id)
+                .await?);
         }
         if parsed == Role::Eleve {
             let linked = self
@@ -11347,10 +11357,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if cmd.etablissement_id != etablissement_id {
             return Err(DomainError::TenantMismatch.into());
         }
-        let lien = self
-            .lien_parent_eleve(etablissement_id, parent_user_id, cmd.eleve_id)
-            .await?;
-        if lien.is_none() {
+        if !self
+            .est_titulaire_autorise(etablissement_id, parent_user_id, cmd.eleve_id)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         self.choisir_option_n1(cmd, true).await
@@ -11457,10 +11467,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         mime_type: Option<&str>,
         contenu: Option<&[u8]>,
     ) -> Result<EleveDocument, EntDbError> {
-        let lien = self
-            .lien_parent_eleve(etablissement_id, parent_user_id, eleve_id)
-            .await?;
-        if lien.is_none() {
+        if !self
+            .est_titulaire_autorise(etablissement_id, parent_user_id, eleve_id)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let camp = self
@@ -11522,10 +11532,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if cmd.etablissement_id != etablissement_id {
             return Err(DomainError::TenantMismatch.into());
         }
-        let lien = self
-            .lien_parent_eleve(etablissement_id, parent_user_id, cmd.eleve_id)
-            .await?;
-        if lien.is_none() {
+        if !self
+            .est_titulaire_autorise(etablissement_id, parent_user_id, cmd.eleve_id)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let camp = self
@@ -12400,10 +12410,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             self.exiger_perimetre_prof(etablissement_id, user_id, role, eleve_id).await?;
         }
         if parent
-            && self
-                .lien_parent_eleve(etablissement_id, user_id, eleve_id)
+            && !self
+                .est_titulaire_autorise(etablissement_id, user_id, eleve_id)
                 .await?
-                .is_none()
         {
             return Err(EntDbError::Forbidden);
         }
@@ -13306,8 +13315,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         }
         if parent {
             // V0 (D3d) : les décisions du conseil sont des données de notes (droit du lien).
-            let lien = self.lien_parent_eleve(etablissement_id, user_id, eleve_id).await?;
-            if !lien.is_some_and(|l| l.peut_voir_notes) {
+            if !self.foyers.parent_lit_notes(etablissement_id, user_id, eleve_id).await? {
                 return Err(EntDbError::Forbidden);
             }
         }

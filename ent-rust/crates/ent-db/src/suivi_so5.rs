@@ -139,7 +139,7 @@ impl PgEnt {
         user: Uuid,
     ) -> Result<bool, EntDbError> {
         sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_actif WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3 AND autorite_parentale)",
+            "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_famille WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3 AND autorite_parentale)",
         )
         .bind(etab)
         .bind(eleve)
@@ -696,7 +696,7 @@ impl PgEnt {
             "SELECT c.id, c.eleve_id, c.envoye_le, c.texte FROM ent_sui_communication c \
               WHERE c.etablissement_id = $1 AND c.destinataire_user_id = $2 AND c.cercle = 'psy' \
                 AND ((NOT ent_eleve_decide_seul(c.etablissement_id, c.eleve_id) AND EXISTS ( \
-                        SELECT 1 FROM ent_eleve_lien_actif l WHERE l.etablissement_id = c.etablissement_id AND l.eleve_id = c.eleve_id \
+                        SELECT 1 FROM ent_eleve_lien_famille l WHERE l.etablissement_id = c.etablissement_id AND l.eleve_id = c.eleve_id \
                            AND l.user_id = c.destinataire_user_id AND l.autorite_parentale)) \
                   OR (ent_eleve_decide_seul(c.etablissement_id, c.eleve_id) AND EXISTS ( \
                         SELECT 1 FROM ent_sui_acces_majeur a WHERE a.etablissement_id = c.etablissement_id AND a.eleve_id = c.eleve_id \

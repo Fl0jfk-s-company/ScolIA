@@ -4,8 +4,9 @@
 use ent_types::voyages::{
     BudgetDto, CandidatsClasseDto, CirculaireDto, DocumentDto, EncadrantDto, EtapeDto,
     EtapeSaisieDto, JournalDto, LigneBudgetSaisieDto, ParamsBudgetDto, ParamsCommandeDto,
-    ParticipantDto, RappelDto, ResultatAjoutDto, SortieDetailDto, SortieDto, SortieModifDto,
-    SortieResumeDto, SortieSaisieDto, TableauDirectionDto, VoyageFamilleDto,
+    ParticipantDto, ParticipantsAcceptesDto, RappelDto, ResultatAjoutDto, SortieDetailDto,
+    SortieDto, SortieModifDto, SortieResumeDto, SortieSaisieDto, TableauDirectionDto,
+    VoyageFamilleDto,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -135,6 +136,17 @@ impl ApiClient {
             Some(json!({ "eleve_ids": eleves })),
         )
         .await
+    }
+
+    /// `POST /voyages/{id}/participants/accepter` : la direction accepte les élèves ajoutés depuis la validation.
+    pub async fn voyage_accepter_participants(&self, id: Uuid) -> Result<u64, ApiError> {
+        self.appel::<ParticipantsAcceptesDto>(
+            Methode::Post,
+            &format!("/voyages/{id}/participants/accepter"),
+            None,
+        )
+        .await
+        .map(|r| r.acceptes)
     }
 
     /// `POST /voyages/{id}/participants/{pid}/desistement` ou `/retrait`.

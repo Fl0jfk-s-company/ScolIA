@@ -6,8 +6,8 @@ use ent_types::dossier::{
     AdresseProtegeeDto, AjoutResponsableBody, AlertesProtectionDto, ConfirmationGuichetBody,
     ConfirmationGuichetDto, ContactBody, ContactUrgenceDto, EntreeChronologieDto, FicheEleveDto,
     LienBody, LienEnAttenteDto, LienEnAttenteEleveDto, MonLienEnAttenteDto, NePasSolliciterBody,
-    PayeurPartDto, PayeursBody, PersonneBody, PersonneDto, ReponseLienBody, ResponsableDto,
-    SuspensionBody,
+    PayeurPartDto, PayeursBody, PersonneBody, PersonneDto, ReglageResponsableInterditBody,
+    ReglageResponsableInterditDto, ReponseLienBody, ResponsableDto, SuspensionBody,
 };
 use ent_types::scolarite::ScolariteDto;
 use uuid::Uuid;
@@ -46,6 +46,31 @@ impl ApiClient {
             Methode::Get,
             &format!("/dossier/eleves/{eleve_id}/fiche"),
             None,
+        )
+        .await
+    }
+
+    /// `GET /dossier/responsables-interdits/reglage` (droit `remise.interdire`).
+    pub async fn reglage_responsable_interdit(
+        &self,
+    ) -> Result<ReglageResponsableInterditDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            "/dossier/responsables-interdits/reglage",
+            None,
+        )
+        .await
+    }
+
+    /// `PUT /dossier/responsables-interdits/reglage` : motif obligatoire pour ouvrir la lecture des notes.
+    pub async fn definir_reglage_responsable_interdit(
+        &self,
+        reglage: &ReglageResponsableInterditBody,
+    ) -> Result<ReglageResponsableInterditDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            "/dossier/responsables-interdits/reglage",
+            Some(corps(reglage)?),
         )
         .await
     }

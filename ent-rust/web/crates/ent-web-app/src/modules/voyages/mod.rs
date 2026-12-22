@@ -634,6 +634,7 @@ fn Encadrants(d: SortieDetailDto, ecriture: Ecriture) -> impl IntoView {
 fn Participants(d: SortieDetailDto, ecriture: Ecriture) -> impl IntoView {
     let id = d.sortie.id;
     let peut = d.acces.participants;
+    let valide = d.acces.valider && !matches!(d.sortie.etat.as_str(), "brouillon" | "soumise");
     let liste =
         LocalResource::new(move || async move { session::client().voyage_participants(id).await });
     let motif = RwSignal::new("autre".to_string());
@@ -673,6 +674,14 @@ fn Participants(d: SortieDetailDto, ecriture: Ecriture) -> impl IntoView {
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun élève inscrit" message="Choisissez les élèves dans le registre ci-dessous."/> }.into_any(),
                 Some(Ok(l)) => view! {
+                    {(valide && l.iter().any(|p| p.en_attente_direction)).then(|| view! {
+                        <p>"Des élèves ont été ajoutés hors des classes validées. Les informations de santé utiles à la sortie restent fermées aux encadrants tant que vous ne les avez pas acceptés."</p>
+                        <Bouton en_cours=ecriture.en_cours
+                            on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                let n = session::client().voyage_accepter_participants(id).await?;
+                                Ok(format!("{n} élève(s) accepté(s)."))
+                            }))>"Accepter ces élèves"</Bouton>
+                    })}
                     <ul class="voy-liste voy-liste--simple">
                         {l.into_iter().map(|p| {
                             let pid = p.id;
@@ -681,7 +690,7 @@ fn Participants(d: SortieDetailDto, ecriture: Ecriture) -> impl IntoView {
                             let (n1, n2) = (nom.clone(), nom.clone());
                             view! {
                                 <li class="voy-ligne">
-                                    <span>{nom}{p.classe.clone().map(|c| format!(" · {c}"))}" · "{libelle_etat_participant(&p.etat)}</span>
+                                    <span>{nom}{p.classe.clone().map(|c| format!(" · {c}"))}" · "{libelle_etat_participant(&p.etat)}{p.en_attente_direction.then_some(" · en attente de la direction")}</span>
                                     {(peut && actif).then(|| view! {
                                         <Bouton variante=Variante::Discret libelle_accessible=format!("Désistement de {n1}") en_cours=ecriture.en_cours
                                             on_click=Callback::new(move |_| {

@@ -4955,6 +4955,13 @@ async fn get_recap_internat(
         .await?;
         presence_du_jour = enriched.pop();
     }
+    // La note interne et le motif d'une correction restent au personnel.
+    if session.require_staff().is_err() {
+        if let Some(p) = presence_du_jour.as_mut() {
+            p.note.clear();
+            p.motif_correction_code = None;
+        }
+    }
     if let (Some(ref mut a), Some(ch)) = (affectation.as_mut(), recap.chambre.as_ref()) {
         if a.chambre_label.is_none() {
             a.chambre_label = Some(format!("{} · {} (ét. {})", ch.code, ch.batiment, ch.etage));
@@ -10451,6 +10458,28 @@ async fn famille_resume_enfant(
     session: EntSession,
     Path(id): Path<Uuid>,
 ) -> Result<Json<FamilleResumeDto>, (StatusCode, String)> {
+    // Titulaire visé par une interdiction à qui la direction a laissé les notes : elles seules (migration 6437).
+    let lien = state
+        .ent
+        .lien_parent_eleve(session.etablissement_id, session.user_id, id)
+        .await
+        .map_err(map_db)?;
+    if session.role == "parent"
+        && lien.is_none()
+        && state
+            .ent
+            .actor_can_read_notes(session.etablissement_id, session.user_id, &session.role, id)
+            .await
+            .map_err(map_db)?
+    {
+        let notes = state.ent.notes_for_eleve(session.etablissement_id, id).await.map_err(map_db)?;
+        return Ok(Json(FamilleResumeDto {
+            eleve_id: id,
+            absences_a_justifier: Vec::new(),
+            carnet_a_signer: Vec::new(),
+            notes: enrich_notes(&state, session.etablissement_id, notes.iter().map(NoteDto::from).collect()).await?,
+        }));
+    }
     // Parent lié uniquement — get_eleve_for_actor filtre.
     state
         .ent
@@ -10459,12 +10488,7 @@ async fn famille_resume_enfant(
         .map_err(map_db)?
         .ok_or_else(|| (StatusCode::NOT_FOUND, "enfant introuvable".into()))?;
 
-    let lien = state
-        .ent
-        .lien_parent_eleve(session.etablissement_id, session.user_id, id)
-        .await
-        .map_err(map_db)?
-        .ok_or_else(|| (StatusCode::FORBIDDEN, "pas de lien famille".into()))?;
+    let lien = lien.ok_or_else(|| (StatusCode::FORBIDDEN, "pas de lien famille".into()))?;
 
     let absences = if lien.peut_justifier_absence || lien.peut_voir_vs {
         state
