@@ -997,10 +997,12 @@ impl PgEnt {
         .fetch_one(&mut **tx)
         .await
         .map_err(db)?;
+        let creees: HashSet<Uuid> = diff.creees.iter().copied().collect();
+        let a_revoir_set: HashSet<Uuid> = a_revoir.iter().copied().collect();
         let touchees: HashMap<Uuid, &LigneSeance> = avant
             .iter()
             .chain(apres.iter())
-            .filter(|s| diff.creees.contains(&s.id) || a_revoir.contains(&s.id))
+            .filter(|s| creees.contains(&s.id) || a_revoir_set.contains(&s.id))
             .map(|s| (s.id, s))
             .collect();
         let cours_touches = touchees

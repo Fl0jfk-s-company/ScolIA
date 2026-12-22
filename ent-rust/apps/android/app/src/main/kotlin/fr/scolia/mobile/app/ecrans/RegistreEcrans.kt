@@ -22,6 +22,7 @@ object RegistreEcrans {
         ecranFacturesAViser,
         ecranAnnuaire,
         ecranCdi,
+        ecranExamensCentre,
         ecranPaieCompteurs,
         ecranArretPaie,
         ecranMonService,
