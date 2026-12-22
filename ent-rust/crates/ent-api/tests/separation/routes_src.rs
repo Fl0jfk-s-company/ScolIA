@@ -22,6 +22,8 @@ const METHODES: [(&str, &str); 5] = [
 /// vie scolaire, personnels, services d'enseignement). Une nouvelle source de routes doit être ajoutée ici (le test d'inventaire compare avec les fichiers de `src/`).
 pub const SOURCES: &[&str] = &[
     include_str!("../../src/routes.rs"),
+    include_str!("../../src/ia.rs"),
+    include_str!("../../src/ia_envoi.rs"),
     include_str!("../../src/cdi.rs"),
     include_str!("../../src/materiel.rs"),
     include_str!("../../src/messagerie_m3.rs"),
@@ -231,6 +233,8 @@ pub const SOURCES: &[&str] = &[
 /// Fichiers de `src/` contenant `.route(` : doit être couvert par `SOURCES`.
 pub const NOMS_SOURCES: &[&str] = &[
     "routes.rs",
+    "ia.rs",
+    "ia_envoi.rs",
     "cdi.rs",
     "comptabilite.rs",
     "comptabilite_achats.rs",
@@ -501,7 +505,10 @@ pub fn instancier(chemin: &str) -> String {
     let mut reste = chemin;
     while let Some(d) = reste.find('{') {
         out.push_str(&reste[..d]);
-        let f = reste[d..].find('}').map(|x| d + x).unwrap_or(reste.len() - 1);
+        let f = reste[d..]
+            .find('}')
+            .map(|x| d + x)
+            .unwrap_or(reste.len() - 1);
         let nom = &reste[d + 1..f];
         out.push_str(if nom.starts_with('*') { "x" } else { neutre });
         reste = &reste[f + 1..];

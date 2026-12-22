@@ -19,6 +19,78 @@ pub const DOMAINE_JOURNAL_COPILOTE: &str = "copilote";
 /// Plafond d'une liste nominative servie par le copilote (DI-05).
 pub const COPILOTE_PLAFOND_LISTE: usize = 50;
 
+/// CH4c : identifiants des capacités du registre qui portent les questions fréquentes. Le copilote n'a **aucun contrôle de droits
+/// propre** : les droits exigés sont ceux déclarés par ces capacités (`ent_ia::registre`).
+pub const CAP_EFFECTIF: &str = "copilote.effectif.lire";
+pub const CAP_ABSENCES: &str = "copilote.absences_a_traiter.lire";
+pub const CAP_IMPAYES: &str = "copilote.impayes.compter";
+pub const CAP_SANS_COMPTE: &str = "copilote.sans_compte.compter";
+pub const CAP_ALERTES_CPE: &str = "copilote.alertes_cpe.compter";
+/// Tâche sans modèle qui regroupe ces capacités (journal IA).
+pub const TACHE_QUESTION_FREQUENTE: &str = "question.frequente";
+
+/// Le droit (le premier et seul) que déclare la capacité du registre.
+pub fn droit_de(capacite_id: &str) -> Option<ent_auth::Action> {
+    ent_ia::capacite(capacite_id).and_then(|c| c.droits.first().copied())
+}
+
+/// CH4c : la capacité du registre qui porte l'intention reconnue (aucune pour l'aide, l'inconnu et le refus des besoins particuliers,
+/// qui ne lisent rien).
+pub fn capacite_de(intention: &crate::copilote::Intention) -> Option<&'static str> {
+    use crate::copilote::Intention as I;
+    match intention {
+        I::Effectif { .. } => Some(CAP_EFFECTIF),
+        I::AbsencesNonJustifiees { .. } => Some(CAP_ABSENCES),
+        I::Impayes => Some(CAP_IMPAYES),
+        I::SansCompte => Some(CAP_SANS_COMPTE),
+        I::AlertesCpe => Some(CAP_ALERTES_CPE),
+        I::BesoinsParticuliers | I::Capacites | I::Inconnu => None,
+    }
+}
+
+/// Exécuteur des lectures du copilote pour l'orchestrateur du cœur IA : il appelle le calcul existant **avec les droits de la personne**
+/// (le service recalcule droits et portée) et garde la réponse structurée, que la façade `POST /copilote/ask` rend inchangée.
+struct ExecCopilote<'a> {
+    ent: &'a PgEnt,
+    etab: Uuid,
+    user: Uuid,
+    role: &'a str,
+    question: &'a str,
+    jour: NaiveDate,
+    reponse: tokio::sync::Mutex<Option<(crate::copilote::ReponseCopilote, i64)>>,
+    erreur: tokio::sync::Mutex<Option<EntDbError>>,
+}
+
+impl ent_ia::Executeur for ExecCopilote<'_> {
+    fn lire<'a>(
+        &'a self,
+        capacite: &'static ent_ia::Capacite,
+    ) -> ent_ia::orchestrateur::VueFuture<'a> {
+        Box::pin(async move {
+            match self
+                .ent
+                .copilote_calculer(self.etab, self.user, self.role, self.question, self.jour)
+                .await
+            {
+                Ok((rep, volume)) => {
+                    let vue = ent_ia::VueCapacite {
+                        capacite: capacite.id,
+                        texte: rep.reponse.clone(),
+                        lignes: u32::try_from(volume.max(0)).unwrap_or(u32::MAX),
+                        tronquee: false,
+                    };
+                    *self.reponse.lock().await = Some((rep, volume));
+                    Ok(vue)
+                }
+                Err(e) => {
+                    *self.erreur.lock().await = Some(e);
+                    Err(ent_ia::orchestrateur::ErreurCapacite::Indisponible)
+                }
+            }
+        })
+    }
+}
+
 /// Issue de la résolution d'une classe citée dans une question.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClasseResolue {
@@ -44,6 +116,93 @@ pub fn cle_classe(texte: &str) -> String {
 }
 
 impl PgEnt {
+    /// CH4c : une question fréquente passe par **l'orchestrateur du cœur IA** : tâche `question.frequente` restreinte à la capacité de
+    /// l'intention, décision « sans modèle » (le déterministe répond toujours, R-CH25), budget d'appels et de durée du cœur. Rend la
+    /// réponse structurée et le volume servi ; une erreur de service (base, droit) remonte telle quelle.
+    pub(crate) async fn copilote_via_orchestrateur(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        question: &str,
+        jour: NaiveDate,
+        capacite_id: &'static str,
+    ) -> Result<(crate::copilote::ReponseCopilote, i64), EntDbError> {
+        let modele = ent_ia::tache(TACHE_QUESTION_FREQUENTE)
+            .ok_or(EntDbError::Domain(domain_eleve::DomainError::Infrastructure))?;
+        // La tâche, restreinte à la seule capacité demandée (sous-tranche statique de la liste du registre).
+        let rang = modele
+            .capacites
+            .iter()
+            .position(|c| *c == capacite_id)
+            .ok_or(EntDbError::Domain(domain_eleve::DomainError::Infrastructure))?;
+        let restreinte = ent_ia::Tache {
+            capacites: &modele.capacites[rang..=rang],
+            ..*modele
+        };
+        let exec = ExecCopilote {
+            ent: self,
+            etab,
+            user,
+            role,
+            question,
+            jour,
+            reponse: tokio::sync::Mutex::new(None),
+            erreur: tokio::sync::Mutex::new(None),
+        };
+        let decision = ent_ia::Decision {
+            mode: ent_ia::Mode::SansModele,
+            plancher: None,
+        };
+        let pseudo = ent_ia::Pseudonymiseur::new();
+        let garde = ent_ia::Garde {
+            pseudo: &pseudo,
+            nonce: "00000000000000000000000000000000",
+        };
+        let _sortie = ent_ia::executer_tache(
+            &ent_ia::orchestrateur::Limites::default(),
+            &restreinte,
+            &decision,
+            "",
+            &garde,
+            &exec,
+            &ent_ia::fournisseur::FournisseurNul,
+        )
+        .await;
+        if let Some(e) = exec.erreur.into_inner() {
+            return Err(e);
+        }
+        exec.reponse
+            .into_inner()
+            .ok_or(EntDbError::Domain(domain_eleve::DomainError::Infrastructure))
+    }
+
+    /// CH4c : la personne détient-elle **tous** les droits que la capacité du registre déclare ? (`quelconque` : à n'importe quelle portée,
+    /// la portée fine étant ensuite appliquée par `eleves_autorises`.) Une capacité inconnue refuse.
+    pub(crate) async fn copilote_capacite_autorisee(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        capacite_id: &str,
+        quelconque: bool,
+    ) -> Result<bool, EntDbError> {
+        let Some(c) = ent_ia::capacite(capacite_id) else {
+            return Ok(false);
+        };
+        for d in c.droits {
+            let ok = if quelconque {
+                self.a_action_quelconque(etab, user, role, *d).await?
+            } else {
+                self.a_action_etablissement(etab, user, role, *d).await?
+            };
+            if !ok {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     /// DI-07 : classe de l'année contenant `jour`, retrouvée par son **code** exact (ou son libellé complet),
     /// jamais par fragment. Une classe archivée est ignorée. Plusieurs correspondances → choix.
     pub(crate) async fn copilote_resoudre_classe(

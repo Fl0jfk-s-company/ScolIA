@@ -96,6 +96,89 @@ pub const TACHES: &[Tache] = &[
         budget_jetons: 0,
         version_consignes: 1,
     },
+    // Rédaction : le texte tapé par la personne est reformulé. Aucune donnée d'élève n'est jointe (C0) ; seul le texte saisi part chez le
+    // fournisseur. La capacité appelée est l'état de l'assistant (C0), la seule disponible tant qu'aucun socle n'a déclaré les siennes.
+    Tache {
+        code: "texte.reformuler",
+        capacites: &["assistant.etat.lire"],
+        classe: ClasseTraitement::Standard,
+        avec_modele: true,
+        degradable: false,
+        profils: &[Profil::Personnel],
+        budget_appels_capacites: 1,
+        budget_jetons: 1500,
+        version_consignes: 1,
+    },
+    // CH7a : rédaction d'un message à partir de la consigne tapée par la personne (aucune donnée d'élève jointe : C0). Le résultat est un
+    // brouillon du socle 16 et une carte de confirmation ; rien ne part sans la confirmation de la personne.
+    Tache {
+        code: "message.preparer",
+        capacites: &["message.envoyer_brouillon"],
+        classe: ClasseTraitement::Standard,
+        avec_modele: true,
+        degradable: false,
+        profils: &[Profil::Personnel],
+        budget_appels_capacites: 1,
+        budget_jetons: 1500,
+        version_consignes: 1,
+    },
+    // Conversation : réponse du modèle à un message de la personne, quand aucune question fréquente (déterministe) ne la sert. Aucune donnée
+    // d'élève n'est jointe par le serveur (C0) ; l'historique est relu en base, jamais reçu du client. Sans repli : modèle coupé, refus.
+    Tache {
+        code: "conversation.repondre",
+        capacites: &["assistant.etat.lire"],
+        classe: ClasseTraitement::Standard,
+        avec_modele: true,
+        degradable: false,
+        profils: &[Profil::Personnel],
+        budget_appels_capacites: 1,
+        budget_jetons: 800,
+        version_consignes: 1,
+    },
+    // CH7b : répondre à une question à partir des documents publiés de l'établissement. Sans extrait trouvé, aucun appel au modèle ;
+    // modèle coupé : les sources sont servies seules (R-CH25).
+    Tache {
+        code: "document.repondre",
+        capacites: &["document.rechercher"],
+        classe: ClasseTraitement::Standard,
+        avec_modele: true,
+        degradable: true,
+        profils: &[Profil::Personnel],
+        budget_appels_capacites: 1,
+        budget_jetons: 1200,
+        version_consignes: 1,
+    },
+    // CH7b : la recherche seule, sans modèle (servie même modèle coupé).
+    Tache {
+        code: "document.rechercher",
+        capacites: &["document.rechercher"],
+        classe: ClasseTraitement::Local,
+        avec_modele: false,
+        degradable: false,
+        profils: &[Profil::Personnel],
+        budget_appels_capacites: 1,
+        budget_jetons: 0,
+        version_consignes: 1,
+    },
+    // CH4c : les questions fréquentes du copilote, **sans modèle** (déterministes, classe locale, servies même si le modèle est coupé, R-CH25).
+    // `POST /copilote/ask` reste la façade ; ses droits sont ceux de ces capacités.
+    Tache {
+        code: "question.frequente",
+        capacites: &[
+            "copilote.effectif.lire",
+            "copilote.absences_a_traiter.lire",
+            "copilote.impayes.compter",
+            "copilote.sans_compte.compter",
+            "copilote.alertes_cpe.compter",
+        ],
+        classe: ClasseTraitement::Local,
+        avec_modele: false,
+        degradable: false,
+        profils: &[Profil::Personnel],
+        budget_appels_capacites: 1,
+        budget_jetons: 0,
+        version_consignes: 1,
+    },
 ];
 
 pub fn tache(code: &str) -> Option<&'static Tache> {
