@@ -150,6 +150,7 @@ async fn reglages(State(s): State<AppState>, session: EntSession) -> Res<Json<Re
                 reglage: h.reglage,
                 ancienne: h.ancienne,
                 nouvelle: h.nouvelle,
+                motif: h.motif,
                 le: h.le,
             })
             .collect(),
@@ -170,7 +171,7 @@ async fn modifier_reglage(
             .map_err(map_db)?;
     } else {
         s.ent
-            .acces_reglage_modifier(e, u, r, &b.reglage, b.valeur)
+            .acces_reglage_modifier_motive(e, u, r, &b.reglage, b.valeur, b.motif.as_deref())
             .await
             .map_err(map_db)?;
     }

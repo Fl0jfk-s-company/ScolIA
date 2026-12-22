@@ -76,6 +76,8 @@ pub struct ChangementReglageDto {
     pub reglage: String,
     pub ancienne: Option<String>,
     pub nouvelle: String,
+    #[serde(default)]
+    pub motif: Option<String>,
     pub le: DateTime<Utc>,
 }
 
@@ -90,6 +92,9 @@ pub struct ReglagesAccesDto {
 pub struct ReglageAccesBody {
     pub reglage: String,
     pub valeur: i32,
+    /// Motif écrit, exigé pour conserver les traces plus de 12 mois.
+    #[serde(default)]
+    pub motif: Option<String>,
 }
 
 /// Demande d'ouverture d'un contrôle : sert au défi puis à l'ouverture (mêmes valeurs, liées par le défi).

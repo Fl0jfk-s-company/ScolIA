@@ -86,3 +86,24 @@ manuel : `rang` facultatif ; contenu : `elements_reserves_direction`).
 ## Vérification locale
 
 Voir le message de PR (exécutions sur Postgres 16 local).
+
+## Réglages proposés (22 décembre 2026)
+
+Statut : **proposé** ; revue de sécurité demandée (suppression dans une table protégée).
+
+### TR35. Durée des traces d'accès, par établissement
+
+- **Règle** : les traces d'un établissement sont effacées à SON échéance, par mois entier échu, sans attendre la plus longue
+  durée de tous. La suppression de partition reste, pour les partitions échues partout.
+- **Défaut** : 12 mois. **Réglage** : `rgp_reglage.acces_trace_mois` (12 à 60, inchangé), écran « Réglages des accès » ;
+  **au-delà de 12 mois, un motif écrit est exigé** et journalisé (`rgp_reglage_journal.motif`). Les réglages existants ne sont
+  ni réduits ni redemandés.
+- **Source** : CNIL, délibération 2021-122 (journalisation) : six mois à un an recommandés, trois ans au plus dans les cas
+  courants avec justification écrite, au-delà seulement si un texte ou un risque particulier l'impose.
+- **Mécanisme** (migration 6465) : `acc_trace_effacer_mois(établissement, mois, instant)`, `SECURITY DEFINER`, `search_path`
+  fixé, exécution retirée à `PUBLIC`. Elle exige le contexte du même établissement, relit la durée (plancher 12), n'accepte
+  pas une horloge avancée, reporte s'il y a une demande ouverte ou un contrôle ouvert, et écrit au registre `acc_purge`
+  (établissement et nombre de lignes, aucune identité). Le déclencheur d'ajout seul ne laisse passer un `DELETE` que sous
+  l'identité du propriétaire avec le laissez-passer de la transaction (`acc_trace_effacement`).
+- **Limites** : le propriétaire de la base reste capable de tout (il peut désactiver les déclencheurs) ; la copie historique
+  des consultations dans `ent_journal_modif` n'est pas concernée par cet effacement.

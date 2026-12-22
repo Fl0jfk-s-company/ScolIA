@@ -419,10 +419,19 @@ fn LigneReglage(l: LigneReglageDto, ecriture: Ecriture) -> impl IntoView {
     let code = l.code.clone();
     let (min, max) = (l.min, l.max);
     let invalide = RwSignal::new(None::<String>);
+    let motif = RwSignal::new(String::new());
+    let duree = l.code == "acces_trace_mois";
     let enregistrer = move || {
         let v = jours_depuis_texte(&valeur.get_untracked());
         if v < i64::from(min) || v > i64::from(max) {
             invalide.set(Some(format!("La valeur va de {min} à {max}.")));
+            return;
+        }
+        let motif = motif.get_untracked().trim().to_string();
+        if duree && v > 12 && motif.chars().count() < 10 {
+            invalide.set(Some(
+                "Au-delà de 12 mois, écrivez le motif (10 caractères au moins).".to_string(),
+            ));
             return;
         }
         invalide.set(None);
@@ -432,6 +441,7 @@ fn LigneReglage(l: LigneReglageDto, ecriture: Ecriture) -> impl IntoView {
                 .acces_reglage_modifier(&ReglageAccesBody {
                     reglage: code,
                     valeur: i32::try_from(v).unwrap_or(0),
+                    motif: (!motif.is_empty()).then_some(motif),
                 })
                 .await?;
             Ok("Réglage enregistré.".to_string())
@@ -443,6 +453,15 @@ fn LigneReglage(l: LigneReglageDto, ecriture: Ecriture) -> impl IntoView {
                 <span class="ui-liste__titre">{l.libelle.clone()}</span>
                 <span class="ui-liste__detail">{format!("Par défaut : {} — de {} à {}", l.defaut, l.min, l.max)}</span>
                 <ChampTexte id=format!("acces-reglage-{}", l.code) libelle="Valeur".to_string() valeur=valeur/>
+                {duree.then(|| view! {
+                    <p>
+                        "Chaque établissement voit ses traces effacées à sa propre échéance, mois entier par mois entier. \
+                         La CNIL (délibération 2021-122) recommande six mois à un an ; trois ans au plus dans les cas \
+                         courants, avec une justification écrite ; au-delà, seulement si un texte ou un risque particulier \
+                         l'impose. Allonger la durée ne fait pas revenir les traces déjà effacées."
+                    </p>
+                    <ChampTexte id="acces-reglage-motif" libelle="Motif (exigé au-delà de 12 mois)".to_string() valeur=motif/>
+                })}
                 {move || invalide.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
                 <Bouton variante=Variante::Secondaire
                     desactive=Signal::derive(move || ecriture.en_cours.get())
@@ -466,11 +485,12 @@ fn Historique(h: Vec<ChangementReglageDto>) -> impl IntoView {
             {h.into_iter().map(|c| view! {
                 <li class="ui-liste__element">
                     <span class="ui-liste__detail">{format!(
-                        "{} — {} : {} → {}",
+                        "{} — {} : {} → {}{}",
                         quand(c.le),
                         c.reglage,
                         c.ancienne.unwrap_or_else(|| "(défaut)".to_string()),
-                        c.nouvelle
+                        c.nouvelle,
+                        c.motif.map(|m| format!(" ({m})")).unwrap_or_default()
                     )}</span>
                 </li>
             }).collect_view()}

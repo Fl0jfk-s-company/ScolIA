@@ -37,6 +37,8 @@ pub(crate) async fn assurer_role_strict(proprietaire: &sqlx::PgPool) {
         // MB0 (M-C) : `ent_push_reaffecter` (SECURITY DEFINER) n'est plus exécutable par PUBLIC ; le rôle
         // applicatif reçoit le droit explicitement (comme `ent_app` par la migration 2220 ou l'exploitation).
         format!("GRANT EXECUTE ON FUNCTION ent_push_reaffecter(TEXT, UUID, UUID) TO {ROLE_STRICT}"),
+        // TR35 : même règle pour l'effacement des traces d'un établissement (accordé par 6465 aux rôles existants).
+        format!("GRANT EXECUTE ON FUNCTION acc_trace_effacer_mois(UUID, DATE, TIMESTAMPTZ) TO {ROLE_STRICT}"),
         // Les migrations rejouées (DROP + CREATE de vues…) ne doivent pas faire perdre les droits.
         format!(
             "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {ROLE_STRICT}"
