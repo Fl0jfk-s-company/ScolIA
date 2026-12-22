@@ -62,6 +62,8 @@ fn normaliser(s: &str) -> String {
 struct Etat {
     classes: HashMap<String, Uuid>,
     groupes: HashMap<String, Uuid>,
+    /// Codes de divisions archivées : ni réutilisées ni recréées (le code reste pris).
+    classes_archivees: HashSet<String>,
     matieres_code: HashMap<String, (Uuid, String)>,
     matieres_libelle: HashMap<String, Vec<Uuid>>,
 }
@@ -153,6 +155,18 @@ impl PgEnt {
             ));
         }
         for d in &lecture.divisions {
+            if etat.classes_archivees.contains(&d.code) {
+                let mut l = ligne(
+                    "division",
+                    &d.code,
+                    &d.libelle,
+                    false,
+                    Some("division archivée : ni réutilisée ni recréée".into()),
+                );
+                l.statut = "archivee".into();
+                structure.push(l);
+                continue;
+            }
             let existe = etat.classes.contains_key(&d.code);
             if existe {
                 bilan.divisions_existantes += 1;
@@ -180,7 +194,7 @@ impl PgEnt {
         let mut etat = etat;
         if appliquer {
             for d in &lecture.divisions {
-                if etat.classes.contains_key(&d.code) {
+                if etat.classes.contains_key(&d.code) || etat.classes_archivees.contains(&d.code) {
                     continue;
                 }
                 sqlx::query(
@@ -390,7 +404,10 @@ impl PgEnt {
             .or_else(|| {
                 // Aperçu : la division ou le groupe va être créé par cet import.
                 let prevu = match &s.cible {
-                    CibleSts::Division(c) => lecture.divisions.iter().any(|d| &d.code == c),
+                    CibleSts::Division(c) => {
+                        !etat.classes_archivees.contains(c)
+                            && lecture.divisions.iter().any(|d| &d.code == c)
+                    }
                     CibleSts::Groupe(c) => lecture.groupes.iter().any(|g| &g.code == c),
                 };
                 (prevu && !appliquer).then_some(Resolue::Future)
@@ -501,7 +518,8 @@ impl PgEnt {
 
 async fn charger(tx: &mut TenantTx<'_>, etab: Uuid, annee_id: Uuid) -> Result<Etat, EntDbError> {
     let classes: Vec<(String, Uuid)> = sqlx::query_as(
-        "SELECT code, id FROM ent_classe WHERE etablissement_id = $1 AND annee_id = $2",
+        "SELECT code, id FROM ent_classe
+          WHERE etablissement_id = $1 AND annee_id = $2 AND archivee_le IS NULL",
     )
     .bind(etab)
     .bind(annee_id)
@@ -522,7 +540,17 @@ async fn charger(tx: &mut TenantTx<'_>, etab: Uuid, annee_id: Uuid) -> Result<Et
             .fetch_all(&mut **tx)
             .await
             .map_err(db)?;
+    let archivees: Vec<(String,)> = sqlx::query_as(
+        "SELECT code FROM ent_classe
+          WHERE etablissement_id = $1 AND annee_id = $2 AND archivee_le IS NOT NULL",
+    )
+    .bind(etab)
+    .bind(annee_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db)?;
     let mut etat = Etat {
+        classes_archivees: archivees.into_iter().map(|(c,)| c).collect(),
         classes: classes.into_iter().collect(),
         groupes: groupes.into_iter().collect(),
         matieres_code: HashMap::new(),

@@ -719,9 +719,6 @@ pub struct ImportSiecleBody {
     /// `ResponsablesAvecAdresses.xml` (facultatif).
     #[serde(default)]
     pub responsables_xml_b64: Option<String>,
-    /// Accepter un fichier d'une autre année scolaire que l'année courante (préparation de rentrée).
-    #[serde(default)]
-    pub annee_differente_autorisee: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

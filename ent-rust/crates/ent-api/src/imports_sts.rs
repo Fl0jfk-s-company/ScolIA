@@ -55,17 +55,28 @@ async fn traiter(
         .contexte_import_siecle_for_actor(s.etablissement_id, s.user_id, &s.role)
         .await
         .map_err(crate::inscriptions::map)?;
-    let octets = base64::engine::general_purpose::STANDARD
-        .decode(b.sts_xml_b64.trim())
-        .map_err(|_| refus("fichier STS-web : contenu base64 invalide"))?;
-    if octets.len() > XML_MAX {
-        return Err((
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "fichier STS-web : fichier trop volumineux (6 Mo au plus)".into(),
-        ));
-    }
-    let texte = decoder_xml(&octets).map_err(|e| refus(format!("fichier STS-web : {e}")))?;
-    let lecture = lire(&texte).map_err(|e| refus(e.to_string()))?;
+    // Décodage et analyse hors des fils du serveur : plusieurs mégaoctets de XML.
+    let fichier_b64 = b.sts_xml_b64;
+    let lecture = tokio::task::spawn_blocking(move || {
+        let octets = base64::engine::general_purpose::STANDARD
+            .decode(fichier_b64.trim())
+            .map_err(|_| refus("fichier STS-web : contenu base64 invalide"))?;
+        if octets.len() > XML_MAX {
+            return Err((
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "fichier STS-web : fichier trop volumineux (6 Mo au plus)".to_string(),
+            ));
+        }
+        let texte = decoder_xml(&octets).map_err(|e| refus(format!("fichier STS-web : {e}")))?;
+        lire(&texte).map_err(|e| refus(e.to_string()))
+    })
+    .await
+    .map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "lecture du fichier interrompue".to_string(),
+        )
+    })??;
 
     let uai_confirmee = match controler_uai(lecture.rapport.uai.as_deref(), &uai_sites) {
         Ok(c) => c,
@@ -97,6 +108,14 @@ async fn traiter(
                 courante + 1
             )));
         }
+    }
+
+    // Sans année dans le fichier, « autre année » viserait en silence l'année courante.
+    if b.annee_differente_autorisee && lecture.rapport.annee.is_none() {
+        return Err(refus(
+            "refusé : le fichier n'indique pas son année scolaire. Décochez « préparer une autre \
+             année » s'il concerne bien l'année courante.",
+        ));
     }
 
     let issue = state

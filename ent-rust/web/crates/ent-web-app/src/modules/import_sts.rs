@@ -60,6 +60,7 @@ pub fn statut_ligne(statut: &str) -> (&'static str, TonEtat) {
         "a_creer" => ("À créer", TonEtat::Ok),
         "cree" => ("Créé", TonEtat::Ok),
         "existant" => ("Déjà présent (inchangé)", TonEtat::Neutre),
+        "archivee" => ("Archivée (non réutilisée)", TonEtat::Avertissement),
         "enseignant_non_rattache" => ("Enseignant à rattacher", TonEtat::Avertissement),
         "enseignant_inactif" => ("Compte sans rôle de personnel", TonEtat::Avertissement),
         "cible_impossible" => ("Impossible", TonEtat::Mal),
@@ -93,7 +94,7 @@ pub fn services_a_detailler(services: &[LigneServiceStsDto]) -> (Vec<LigneServic
 pub fn structure_a_creer(structure: &[LigneStructureStsDto]) -> Vec<&LigneStructureStsDto> {
     structure
         .iter()
-        .filter(|l| l.statut == "a_creer" || l.statut == "cree")
+        .filter(|l| matches!(l.statut.as_str(), "a_creer" | "cree" | "archivee"))
         .collect()
 }
 
