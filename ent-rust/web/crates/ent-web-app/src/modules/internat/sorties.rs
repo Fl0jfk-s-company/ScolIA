@@ -16,11 +16,11 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
-use super::modele_commun::nom_ligne;
+use super::modele_commun::{nom_ligne, use_est_direction};
 use super::modele_sorties::{
     a_arbitrer_absence, a_arbitrer_sortie, composer_arbitrage, composer_decision, consigne_remise,
-    decisions_absence, decisions_sortie, libelle_statut_absence, libelle_statut_sortie,
-    libelle_type_sortie, periode, personnes_a_proposer, ton_statut,
+    decisions_absence, decisions_sortie, libelle_statut_absence, libelle_statut_remise,
+    libelle_statut_sortie, libelle_type_sortie, periode, personnes_a_proposer, ton_statut,
 };
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -40,8 +40,6 @@ pub fn PageInternatSorties() -> impl IntoView {
         sorties.refetch();
     });
     let ecriture = Ecriture::nouveau(recharger);
-    // Motif partagé par les décisions de la page : exigé pour un refus ou un arbitrage.
-    let motif = RwSignal::new(String::new());
 
     view! {
         <Title text="Sorties et absences de l'internat"/>
@@ -54,14 +52,13 @@ pub fn PageInternatSorties() -> impl IntoView {
         <p>
             <a href=navigation::INTERNAT>"La nuit"</a>
         </p>
-        <ZoneTexte id="sor-motif" libelle="Motif de la décision (obligatoire pour un refus ou un arbitrage, lu par la famille, sans donnée de santé)" valeur=motif/>
         <section class="ra-section" aria-labelledby="sor-absences">
             <h2 id="sor-absences" class="vs-section-titre">"Absences annoncées à traiter"</h2>
             {move || match absences.get() {
                 None => view! { <Squelette lignes=3 libelle="Chargement des absences…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| absences.refetch())/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Rien à traiter" message="Aucune annonce d'absence n'attend de décision."/> }.into_any(),
-                Some(Ok(l)) => view! { <ListeAbsences absences=l ecriture=ecriture motif=motif/> }.into_any(),
+                Some(Ok(l)) => view! { <ListeAbsences absences=l ecriture=ecriture/> }.into_any(),
             }}
         </section>
         <section class="ra-section" aria-labelledby="sor-sorties">
@@ -70,7 +67,7 @@ pub fn PageInternatSorties() -> impl IntoView {
                 None => view! { <Squelette lignes=3 libelle="Chargement des sorties…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| sorties.refetch())/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Rien à traiter" message="Aucune demande de sortie n'attend de décision."/> }.into_any(),
-                Some(Ok(l)) => view! { <ListeSorties sorties=l ecriture=ecriture motif=motif/> }.into_any(),
+                Some(Ok(l)) => view! { <ListeSorties sorties=l ecriture=ecriture/> }.into_any(),
             }}
         </section>
         <RemiseDuJour/>
@@ -78,16 +75,14 @@ pub fn PageInternatSorties() -> impl IntoView {
 }
 
 #[component]
-fn ListeAbsences(
-    absences: Vec<AbsenceDto>,
-    ecriture: Ecriture,
-    motif: RwSignal<String>,
-) -> impl IntoView {
+fn ListeAbsences(absences: Vec<AbsenceDto>, ecriture: Ecriture) -> impl IntoView {
     let moteur = use_droits_moteur();
     view! {
         <ul class="jvs-liste">
             {absences.into_iter().map(|a| {
                 let id = a.id;
+                // Un motif par demande : la famille d'un enfant ne lit jamais le motif saisi pour un autre.
+                let motif = RwSignal::new(String::new());
                 let nom = nom_ligne(&a.prenom, &a.nom, a.protege);
                 let decisions = decisions_absence(&a);
                 let arbitrer = a_arbitrer_absence(&a);
@@ -98,9 +93,10 @@ fn ListeAbsences(
                         <Badge libelle=libelle_statut_absence(&a.statut) ton=ton_statut(&a.statut)/>
                         {a.tardive.then(|| view! { <Badge libelle="Annonce tardive" ton=TonEtat::Avertissement/> })}
                         {a.opposition.then(|| view! { <Badge libelle="Opposition d'un titulaire" ton=TonEtat::Mal/> })}
-                        {move || moteur.get().peut_pointer_internat().then(|| {
+                        {move || moteur.get().a("internat.sorties.decider").then(|| {
                             let nom = nom.clone();
                             view! {
+                                <ZoneTexte id=format!("sor-motif-{id}") libelle=format!("Motif pour {nom} (obligatoire pour un refus ou un arbitrage, lu par la famille, sans donnée de santé)") valeur=motif/>
                                 <div class="ra-actions">
                                     {decisions.iter().map(|(code, libelle)| {
                                         let (code, libelle) = (*code, *libelle);
@@ -113,6 +109,7 @@ fn ListeAbsences(
                                                         Err(e) => ecriture.erreur.set(e.into_iter().next().map(|(_, m)| m)),
                                                         Ok(corps) => ecriture.lancer(async move {
                                                             session::client().decider_absence_internat(id, &corps).await?;
+                                                            motif.try_set(String::new());
                                                             Ok("Décision enregistrée ; la famille est prévenue.".to_string())
                                                         }),
                                                     }
@@ -145,9 +142,9 @@ fn BoutonsArbitrage(
     motif: RwSignal<String>,
     nom: String,
 ) -> impl IntoView {
-    let moteur = use_droits_moteur();
+    let direction = use_est_direction();
     view! {
-        {move || moteur.get().peut_valider_internat().then(|| {
+        {move || direction.get().then(|| {
             let nom = nom.clone();
             [("maintenir", "Maintenir le blocage"), ("lever", "Lever le blocage")].into_iter().map(move |(code, libelle)| {
                 let nom = nom.clone();
@@ -162,6 +159,7 @@ fn BoutonsArbitrage(
                                         Cible::Absence(id) => { session::client().trancher_absence_internat(id, &corps).await?; }
                                         Cible::Sortie(id) => { session::client().trancher_sortie_internat(id, &corps).await?; }
                                     }
+                                    motif.try_set(String::new());
                                     Ok("Arbitrage enregistré et tracé.".to_string())
                                 }),
                             }
@@ -175,16 +173,14 @@ fn BoutonsArbitrage(
 }
 
 #[component]
-fn ListeSorties(
-    sorties: Vec<SortieDto>,
-    ecriture: Ecriture,
-    motif: RwSignal<String>,
-) -> impl IntoView {
+fn ListeSorties(sorties: Vec<SortieDto>, ecriture: Ecriture) -> impl IntoView {
     let moteur = use_droits_moteur();
     view! {
         <ul class="jvs-liste">
             {sorties.into_iter().map(|s| {
                 let id = s.id;
+                // Un motif par demande : la famille d'un enfant ne lit jamais le motif saisi pour un autre.
+                let motif = RwSignal::new(String::new());
                 let nom = nom_ligne(&s.prenom, &s.nom, s.protege);
                 let decisions = decisions_sortie(&s);
                 let arbitrer = a_arbitrer_sortie(&s);
@@ -198,9 +194,10 @@ fn ListeSorties(
                         {s.accord_titulaire.then(|| view! { <Badge libelle="Accord du titulaire" ton=TonEtat::Ok/> })}
                         {s.opposition.then(|| view! { <Badge libelle="Opposition d'un titulaire" ton=TonEtat::Mal/> })}
                         {retard.map(|r| view! { <Badge libelle=r ton=TonEtat::Avertissement/> })}
-                        {move || moteur.get().peut_pointer_internat().then(|| {
+                        {move || moteur.get().a("internat.sorties.decider").then(|| {
                             let nom = nom.clone();
                             view! {
+                                <ZoneTexte id=format!("sor-motif-{id}") libelle=format!("Motif pour {nom} (obligatoire pour un refus ou un arbitrage, lu par la famille, sans donnée de santé)") valeur=motif/>
                                 <div class="ra-actions">
                                     {decisions.iter().map(|(code, libelle)| {
                                         let (code, libelle) = (*code, *libelle);
@@ -213,6 +210,7 @@ fn ListeSorties(
                                                         Err(e) => ecriture.erreur.set(e.into_iter().next().map(|(_, m)| m)),
                                                         Ok(corps) => ecriture.lancer(async move {
                                                             session::client().decider_sortie_internat(id, &corps).await?;
+                                                            motif.try_set(String::new());
                                                             Ok("Décision enregistrée ; la famille est prévenue.".to_string())
                                                         }),
                                                     }
@@ -312,7 +310,7 @@ fn LigneRemise(ligne: ListeRemiseLigneDto, ecriture: Ecriture) -> impl IntoView 
             <strong>{nom.clone()}</strong>
             <span>{libelle_type_sortie(if absence_id.is_some() { "absence" } else { &ligne.type_code })}</span>
             <span class="texte-attenue">{date_heure_paris(ligne.debut)}</span>
-            <Badge libelle=libelle_statut_sortie(&ligne.statut) ton=ton_statut(&ligne.statut)/>
+            <Badge libelle=libelle_statut_remise(&ligne) ton=ton_statut(&ligne.statut)/>
             {consigne.map(|c| view! { <Alerte niveau=Niveau::Erreur titre=c/> })}
             {a_propositions.then(|| view! { <span class="texte-attenue">{format!("Peuvent le prendre : {}", propositions.join(", "))}</span> })}
             {move || moteur.get().peut_pointer_internat().then(|| {
@@ -356,5 +354,60 @@ fn LigneRemise(ligne: ListeRemiseLigneDto, ecriture: Ecriture) -> impl IntoView 
                 }
             })}
         </li>
+    }
+}
+
+#[cfg(all(test, feature = "ssr"))]
+mod tests {
+    use super::*;
+    use crate::noyau::droits_moteur::DroitsMoteur;
+    use ent_web_api::DroitEffectif;
+
+    fn absence(n: u128, prenom: &str) -> AbsenceDto {
+        serde_json::from_value(serde_json::json!({
+            "id": Uuid::from_u128(n), "eleve_id": Uuid::from_u128(n + 100), "nom": "Test", "prenom": prenom, "protege": false,
+            "du_nuit": "2026-12-08", "au_nuit": "2026-12-08", "mode": "annonce", "statut": "annoncee", "tardive": false,
+            "annonce_qualite": "titulaire", "opposition": false, "cree_le": "2026-12-07T10:00:00Z"
+        }))
+        .unwrap()
+    }
+
+    fn rendu(action: &str) -> String {
+        let droits = DroitsMoteur::new(vec![DroitEffectif {
+            action: action.into(),
+            portee: "etablissement".into(),
+            cibles: Vec::new(),
+        }]);
+        Owner::new().with(|| {
+            ent_web_ui::fournir_notifications();
+            provide_context(Signal::derive(move || droits.clone()));
+            let ecriture = Ecriture::nouveau(Callback::new(|_| ()));
+            let absences = vec![absence(1, "Anna"), absence(2, "Bilal")];
+            view! { <ListeAbsences absences=absences ecriture=ecriture/> }
+                .into_view()
+                .to_html()
+        })
+    }
+
+    #[test]
+    fn un_motif_par_demande() {
+        let html = rendu("internat.sorties.decider");
+        for (n, prenom) in [(1, "Anna"), (2, "Bilal")] {
+            let id = format!("id=\"sor-motif-{}\"", Uuid::from_u128(n));
+            assert_eq!(html.matches(&id).count(), 1, "{html}");
+            assert!(
+                html.contains(&format!("Motif pour {prenom} Test")),
+                "{html}"
+            );
+        }
+    }
+
+    #[test]
+    fn pointer_ne_suffit_pas_pour_decider() {
+        let html = rendu("internat.appel");
+        assert!(
+            !html.contains("sor-motif") && !html.contains("<button"),
+            "{html}"
+        );
     }
 }

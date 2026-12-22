@@ -240,9 +240,15 @@ impl DroitsMoteur {
         self.a("internat.appel")
     }
 
-    /// Internat : valider un appel clos.
-    pub fn peut_valider_internat(&self) -> bool {
-        self.a("internat.appel.valider")
+    /// Internat : hébergement, gestes sur la liaison, transmission à la discipline, vigilances (`internat.gerer`,
+    /// exigé sur tout l'établissement par le serveur).
+    pub fn peut_gerer_internat(&self) -> bool {
+        self.a_etablissement("internat.gerer")
+    }
+
+    /// Internat : déclarer un événement de nuit, ouvrir une préoccupation.
+    pub fn peut_declarer_evenement_internat(&self) -> bool {
+        self.a("internat.evenement.declarer")
     }
 
     /// Ouvrir et suivre les dispositifs d'accompagnement (PAP, PPS…), définir les aménagements.
@@ -376,6 +382,18 @@ mod tests {
         assert!(d.peut_lire_referentiel() && d.peut_gerer_referentiel());
         let l = DroitsMoteur::new(vec![droit("referentiel.lire", "etablissement")]);
         assert!(l.peut_lire_referentiel() && !l.peut_gerer_referentiel());
+    }
+
+    #[test]
+    fn valider_un_appel_ne_donne_pas_la_gestion_de_l_internat() {
+        let d = DroitsMoteur::new(vec![
+            droit("internat.appel", "etablissement"),
+            droit("internat.appel.valider", "etablissement"),
+        ]);
+        assert!(d.peut_pointer_internat());
+        assert!(!d.peut_gerer_internat() && !d.peut_declarer_evenement_internat());
+        let d = DroitsMoteur::new(vec![droit("internat.gerer", "etablissement")]);
+        assert!(d.peut_gerer_internat());
     }
 
     #[test]

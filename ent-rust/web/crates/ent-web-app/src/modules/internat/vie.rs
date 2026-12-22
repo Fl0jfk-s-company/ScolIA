@@ -5,17 +5,17 @@
 //! texte libre à la vie scolaire de jour, décide des droits et ne rend qu'un accusé minimal d'un
 //! événement hors périmètre. L'écran rappelle la règle ; il n'invente aucune permission.
 
-use chrono::NaiveDate;
+use chrono::{Local, NaiveDate};
 use ent_types::internat_vie::{EvenementDto, LiaisonCodeDto, LiaisonDto};
 use ent_web_ui::{
-    Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette, Taille,
-    TonEtat, Variante, ZoneTexte,
+    Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, LienBouton, Niveau, Selection,
+    Squelette, Taille, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
-use super::modele_commun::nom_ligne;
+use super::modele_commun::{nom_ligne, nuit_en_cours};
 use super::modele_vie::{
     composer_complement, composer_evenement, composer_geste, composer_liaison, gestes_possibles,
     libelle_mesure, libelle_nature, libelle_niveau, libelle_role, peut_demander_intervention,
@@ -28,7 +28,7 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
 use crate::noyau::session;
-use crate::noyau::temps::{aujourdhui, date_heure_paris};
+use crate::noyau::temps::date_heure_paris;
 
 fn options(liste: &[(&str, &str)], premier: &str) -> Vec<(String, String)> {
     std::iter::once((String::new(), premier.to_string()))
@@ -50,7 +50,7 @@ pub fn PageInternatVie() -> impl IntoView {
     let nuit_texte = RwSignal::new(String::new());
     Effect::new(move |_| {
         if nuit_texte.get_untracked().is_empty() {
-            nuit_texte.set(aujourdhui().to_string());
+            nuit_texte.set(nuit_en_cours(Local::now().naive_local()).to_string());
         }
     });
     let nuit =
@@ -94,7 +94,7 @@ pub fn PageInternatVie() -> impl IntoView {
         <div class="jvs-barre">
             <ChampTexte id="vie-nuit" libelle="Nuit (date du soir)" valeur=nuit_texte genre="date"/>
             <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| recharger.run(()))>"Actualiser"</Bouton>
-            <a class="ui-bouton ui-bouton--secondaire" href=navigation::INTERNAT>"La nuit"</a>
+            <LienBouton href=navigation::INTERNAT variante=Variante::Secondaire>"La nuit"</LienBouton>
         </div>
         <section class="ra-section" aria-labelledby="vie-liaison">
             <h2 id="vie-liaison" class="vs-section-titre">"Liaison nuit → jour"</h2>
@@ -134,7 +134,7 @@ fn ListeLiaison(faits: Vec<LiaisonDto>, ecriture: Ecriture) -> impl IntoView {
     let motif = RwSignal::new(String::new());
     let erreurs = RwSignal::new(Vec::<super::modele_commun::ErreurChamp>::new());
     view! {
-        {move || moteur.get().peut_valider_internat().then(|| view! {
+        {move || moteur.get().peut_gerer_internat().then(|| view! {
             <Selection id="liaison-motif" libelle="Motif de masquage (pour « Masquer » seulement)" valeur=motif
                 options=options(&MOTIFS_MASQUAGE, "— motif —") erreur=erreur_de(erreurs, "liaison-motif")/>
         })}
@@ -152,7 +152,7 @@ fn ListeLiaison(faits: Vec<LiaisonDto>, ecriture: Ecriture) -> impl IntoView {
                         {f.a_revoir.then(|| view! { <Badge libelle="À revoir" ton=TonEtat::Avertissement/> })}
                         {f.signale_pp.then(|| view! { <Badge libelle="Signalé au professeur principal" ton=TonEtat::Info/> })}
                         {f.masque.then(|| view! { <Badge libelle="Masqué" ton=TonEtat::Neutre/> })}
-                        {move || moteur.get().peut_valider_internat().then(|| {
+                        {move || moteur.get().peut_gerer_internat().then(|| {
                             let nom = nom.clone();
                             view! {
                                 <div class="ra-actions">
@@ -217,22 +217,23 @@ fn EcrireLiaison(
             &code.get_untracked(),
             &texte.get_untracked(),
             n,
+            nuit_en_cours(Local::now().naive_local()),
         ) {
             Err(e) => erreurs.set(e),
             Ok(corps) => {
                 erreurs.set(Vec::new());
                 ecriture.lancer(async move {
                     let l = session::client().ecrire_liaison_internat(&corps).await?;
+                    texte.try_set(String::new());
+                    eleve.try_set(None);
                     Ok(l.avertissement
                         .unwrap_or_else(|| "Fait de liaison enregistré.".to_string()))
                 });
-                texte.set(String::new());
-                eleve.set(None);
             }
         }
     };
     view! {
-        {move || moteur.get().peut_pointer_internat().then(|| {
+        {move || moteur.get().a("internat.liaison.ecrire").then(|| {
             let options_codes = options_codes.clone();
             view! {
                 <h3 class="vs-section-titre">"Écrire un fait de liaison"</h3>
@@ -288,7 +289,7 @@ fn LigneEvenement(evenement: EvenementDto, ecriture: Ecriture) -> impl IntoView 
                     <li class="texte-attenue">{format!("{} : {}", date_heure_paris(c.cree_le), c.texte)}</li>
                 }).collect_view()}
             </ul>
-            {move || (!minimal && moteur.get().peut_pointer_internat()).then(|| view! {
+            {move || (!minimal && (moteur.get().peut_declarer_evenement_internat() || moteur.get().peut_gerer_internat())).then(|| view! {
                 <ZoneTexte id=format!("evt-comp-{id}") libelle="Compléter l'événement (ajout seul)" valeur=complement/>
                 <div class="ra-actions">
                     <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours
@@ -296,16 +297,16 @@ fn LigneEvenement(evenement: EvenementDto, ecriture: Ecriture) -> impl IntoView 
                         on_click=Callback::new(move |_| match composer_complement(&complement.get_untracked()) {
                             Err(e) => ecriture.erreur.set(e.into_iter().next().map(|(_, m)| m)),
                             Ok(corps) => {
-                                complement.set(String::new());
                                 ecriture.lancer(async move {
                                     session::client().completer_evenement_internat(id, &corps).await?;
+                                    complement.try_set(String::new());
                                     Ok("Complément ajouté.".to_string())
                                 });
                             }
                         })>
                         "Ajouter le complément"
                     </Bouton>
-                    {transmissible.then(|| view! {
+                    {(transmissible && moteur.get().peut_gerer_internat()).then(|| view! {
                         <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours
                             on_click=Callback::new(move |_| ecriture.lancer(async move {
                                 session::client().transmettre_evenement_internat(id).await?;
@@ -359,16 +360,16 @@ fn DeclarerEvenement(ecriture: Ecriture) -> impl IntoView {
                     let e = session::client()
                         .declarer_evenement_internat(&corps)
                         .await?;
+                    complement.try_set(String::new());
+                    eleve.try_set(None);
                     Ok(e.avertissement
                         .unwrap_or_else(|| "Événement déclaré.".to_string()))
                 });
-                complement.set(String::new());
-                eleve.set(None);
             }
         }
     };
     view! {
-        {move || moteur.get().peut_pointer_internat().then(|| view! {
+        {move || moteur.get().peut_declarer_evenement_internat().then(|| view! {
             <h3 class="vs-section-titre">"Déclarer un événement"</h3>
             <form class="ra-formulaire" on:submit=envoyer novalidate aria-label="Déclarer un événement de nuit">
                 <Selection id="evt-nature" libelle="Nature" valeur=nature options=options(&NATURES_EVENEMENT, "— choisir —") requis=true erreur=erreur_de(erreurs, "evt-nature")/>

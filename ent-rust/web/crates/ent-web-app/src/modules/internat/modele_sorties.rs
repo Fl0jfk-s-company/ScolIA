@@ -54,6 +54,15 @@ pub fn libelle_statut_sortie(code: &str) -> &'static str {
     }
 }
 
+/// Statut d'une ligne de remise : elle vient d'une sortie ou d'une absence, qui n'ont pas les mêmes états.
+pub fn libelle_statut_remise(l: &ListeRemiseLigneDto) -> &'static str {
+    if l.absence_id.is_some() {
+        libelle_statut_absence(&l.statut)
+    } else {
+        libelle_statut_sortie(&l.statut)
+    }
+}
+
 pub fn ton_statut(code: &str) -> TonEtat {
     match code {
         "acceptee" | "autorisee" | "rentree" | "regularisee" => TonEtat::Ok,
@@ -353,6 +362,18 @@ mod tests {
         assert_eq!(libelle_type_sortie("week_end"), "Week-end");
         assert_eq!(libelle_type_sortie("autre_chose"), "autre chose");
         assert_eq!(libelle_statut_sortie("bloquee"), "Bloquée (désaccord)");
+    }
+
+    #[test]
+    fn statut_de_remise_d_une_absence() {
+        let mut l = ligne();
+        assert_eq!(libelle_statut_remise(&l), "Autorisée");
+        l.sortie_id = None;
+        l.absence_id = Some(Uuid::from_u128(1));
+        l.statut = "annoncee".into();
+        assert_eq!(libelle_statut_remise(&l), "Annoncée");
+        l.statut = "acceptee".into();
+        assert_eq!(libelle_statut_remise(&l), "Acceptée");
     }
 
     #[test]

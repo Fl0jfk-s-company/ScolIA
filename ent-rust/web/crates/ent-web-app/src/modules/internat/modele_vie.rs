@@ -126,11 +126,13 @@ pub fn composer_geste(geste: &str, motif: &str) -> Result<LiaisonGesteDto, Vec<E
     })
 }
 
+/// `en_cours` : la nuit en cours au moment de l'envoi. Un fait de cette nuit part sans date : le serveur retient la sienne.
 pub fn composer_liaison(
     eleve: Option<Uuid>,
     code: &str,
     texte: &str,
     nuit: NaiveDate,
+    en_cours: NaiveDate,
 ) -> Result<LiaisonSaisieDto, Vec<ErreurChamp>> {
     let Some(eleve) = eleve else {
         return Err(vec![(
@@ -155,7 +157,7 @@ pub fn composer_liaison(
         eleve_id: eleve,
         code: code.trim().to_string(),
         texte: (!texte.is_empty()).then(|| texte.to_string()),
-        nuit: Some(nuit),
+        nuit: (nuit != en_cours).then_some(nuit),
     })
 }
 
@@ -239,9 +241,11 @@ pub fn composer_complement(texte: &str) -> Result<ComplementSaisieDto, Vec<Erreu
 }
 
 /// Un événement n'est transmis ou signalé à l'intervention qu'une fois ; un accusé minimal
-/// (hors périmètre) n'offre aucune action.
+/// (hors périmètre) n'offre aucune action. Un malaise ou une alarme ne se transmet jamais à la discipline.
 pub fn peut_transmettre(e: &EvenementDto) -> bool {
-    !e.accuse_minimal && e.transmis_13_le.is_none()
+    !e.accuse_minimal
+        && e.transmis_13_le.is_none()
+        && !matches!(e.nature.as_str(), "malaise" | "alarme")
 }
 
 pub fn peut_demander_intervention(e: &EvenementDto) -> bool {
@@ -342,11 +346,15 @@ mod tests {
     #[test]
     fn liaison_forme() {
         let nuit = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
-        assert!(composer_liaison(None, "x", "", nuit).is_err());
-        assert!(composer_liaison(Some(id()), " ", "", nuit).is_err());
-        assert!(composer_liaison(Some(id()), "x", &"a".repeat(501), nuit).is_err());
-        let l = composer_liaison(Some(id()), "bonne_nuit", "  ", nuit).unwrap();
-        assert!(l.texte.is_none() && l.nuit == Some(nuit));
+        assert!(composer_liaison(None, "x", "", nuit, nuit).is_err());
+        assert!(composer_liaison(Some(id()), " ", "", nuit, nuit).is_err());
+        assert!(composer_liaison(Some(id()), "x", &"a".repeat(501), nuit, nuit).is_err());
+        // Nuit en cours : sans date, le serveur retient la sienne. Une nuit antérieure est nommée.
+        let l = composer_liaison(Some(id()), "bonne_nuit", "  ", nuit, nuit).unwrap();
+        assert!(l.texte.is_none() && l.nuit.is_none());
+        let suivante = nuit.succ_opt().unwrap();
+        let l = composer_liaison(Some(id()), "bonne_nuit", "", nuit, suivante).unwrap();
+        assert_eq!(l.nuit, Some(nuit));
     }
 
     #[test]
@@ -438,6 +446,13 @@ mod tests {
         assert!(peut_transmettre(&evenement(false, false, false)));
         assert!(!peut_transmettre(&evenement(false, true, false)));
         assert!(!peut_transmettre(&evenement(true, false, false)));
+        for nature in ["malaise", "alarme"] {
+            let e = EvenementDto {
+                nature: nature.into(),
+                ..evenement(false, false, false)
+            };
+            assert!(!peut_transmettre(&e), "{nature}");
+        }
         assert!(!peut_demander_intervention(&evenement(false, false, true)));
         assert_eq!(libelle_nature("objet_dangereux"), "Objet dangereux");
         assert_eq!(libelle_role("auteur_presume"), "Auteur présumé");

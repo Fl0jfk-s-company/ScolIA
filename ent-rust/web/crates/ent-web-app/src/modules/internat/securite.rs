@@ -238,14 +238,14 @@ fn NouvelExercice(batiments: Vec<(String, String)>, ecriture: Ecriture) -> impl 
                 erreurs.set(Vec::new());
                 ecriture.lancer(async move {
                     session::client().enregistrer_exercice_internat(&corps).await?;
+                    observations.try_set(String::new());
                     Ok("Exercice enregistré (ajout seul : une correction remplace la ligne, elle ne l'efface pas).".to_string())
                 });
-                observations.set(String::new());
             }
         }
     };
     view! {
-        {move || moteur.get().peut_pointer_internat().then(|| view! {
+        {move || moteur.get().a_etablissement("internat.securite").then(|| view! {
             <section class="ra-section" aria-labelledby="sec-nouvel">
                 <h2 id="sec-nouvel" class="vs-section-titre">"Enregistrer un exercice"</h2>
                 <form class="ra-formulaire" on:submit=envoyer novalidate aria-label="Enregistrer un exercice">

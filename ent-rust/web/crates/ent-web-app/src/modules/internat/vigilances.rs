@@ -110,7 +110,7 @@ pub fn PageInternatVigilances() -> impl IntoView {
                                         <strong>{libelle.clone()}</strong>
                                         <span class="texte-attenue">{format!("depuis le {}", v.du.format("%d/%m/%Y"))}{v.au.map(|a| format!(" jusqu'au {}", a.format("%d/%m/%Y")))}</span>
                                         <Badge libelle=etat ton=ton/>
-                                        {move || (agir && moteur.get().peut_pointer_internat()).then(|| {
+                                        {move || (agir && moteur.get().peut_gerer_internat()).then(|| {
                                             let (a, b) = (libelle.clone(), libelle.clone());
                                             view! {
                                                 <div class="ra-actions">
@@ -139,7 +139,7 @@ pub fn PageInternatVigilances() -> impl IntoView {
                         </ul>
                     }.into_any(),
                 }}
-                {move || moteur.get().peut_pointer_internat().then(|| {
+                {move || moteur.get().peut_gerer_internat().then(|| {
                     let codes = codes.clone();
                     view! {
                         <h2 class="vs-section-titre">"Poser une vigilance"</h2>
@@ -148,6 +148,10 @@ pub fn PageInternatVigilances() -> impl IntoView {
                             <ChampTexte id="vig-au" libelle="Jusqu'au (facultatif, sinon jusqu'à la levée)" valeur=au genre="date" erreur=erreur_de("vig-au")/>
                             <Bouton soumettre=true en_cours=ecriture.en_cours>"Poser la vigilance"</Bouton>
                         </form>
+                    }
+                })}
+                {move || moteur.get().peut_declarer_evenement_internat().then(|| {
+                    view! {
                         <h2 class="vs-section-titre">"Une préoccupation ?"</h2>
                         <Alerte niveau=Niveau::Info titre="Cela ouvre le circuit de signalement de la vie scolaire. N'écrivez rien ici : le contenu se traite dans ce circuit, pas dans l'internat.".to_string()/>
                         <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours

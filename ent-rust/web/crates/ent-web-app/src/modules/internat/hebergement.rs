@@ -13,7 +13,7 @@ use ent_web_ui::{
 use leptos::prelude::*;
 use leptos_meta::Title;
 
-use super::modele_commun::{libelle_public, ErreurChamp};
+use super::modele_commun::{libelle_public, use_est_direction, ErreurChamp};
 use super::modele_hebergement::{
     chambres_de, composer_chambre, composer_fermeture_zone, composer_neutralisation,
     composer_reglages, composer_reouverture_zone, composer_zone, libelle_etat_chambre,
@@ -86,7 +86,7 @@ pub fn PageInternatHebergement() -> impl IntoView {
 
 #[component]
 fn Reglages() -> impl IntoView {
-    let moteur = use_droits_moteur();
+    let direction = use_est_direction();
     let parametres = LocalResource::new(|| async { session::client().parametres_internat().await });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| parametres.refetch()));
     let (annonce, appel, retard, vendredi, bilan, majeur) = (
@@ -157,7 +157,7 @@ fn Reglages() -> impl IntoView {
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| parametres.refetch())/> }.into_any(),
                 Some(Ok(_)) => {
                     let majeurs = majeurs.clone();
-                    let modifiable = moteur.get().peut_valider_internat();
+                    let modifiable = direction.get();
                     view! {
                         <form class="ra-formulaire" on:submit=envoyer novalidate aria-label="Réglages de l'internat">
                             <ChampTexte id="par-annonce" libelle="Heure limite d'annonce d'une absence" valeur=annonce genre="time" erreur=erreur_de(erreurs, "par-annonce")/>
@@ -220,10 +220,10 @@ fn SectionZones(zones: Vec<ZoneDto>, ecriture: Ecriture) -> impl IntoView {
                 erreurs.set(Vec::new());
                 ecriture.lancer(async move {
                     session::client().creer_zone_internat(&corps).await?;
+                    code.try_set(String::new());
+                    libelle.try_set(String::new());
                     Ok("Zone créée.".to_string())
                 });
-                code.set(String::new());
-                libelle.set(String::new());
             }
         }
     };
@@ -242,7 +242,7 @@ fn SectionZones(zones: Vec<ZoneDto>, ecriture: Ecriture) -> impl IntoView {
                             <li class="jvs-ligne">
                                 <strong>{titre.clone()}</strong>
                                 {texte.map(|t| view! { <Badge libelle=t ton=if fermee { TonEtat::Mal } else { TonEtat::Avertissement }/> })}
-                                {move || moteur.get().peut_valider_internat().then(|| {
+                                {move || moteur.get().peut_gerer_internat().then(|| {
                                     let titre = titre.clone();
                                     view! {
                                         <div class="ra-actions">
@@ -288,7 +288,7 @@ fn SectionZones(zones: Vec<ZoneDto>, ecriture: Ecriture) -> impl IntoView {
                         }
                     }).collect_view()}
                 </ul>
-                {move || moteur.get().peut_valider_internat().then(|| view! {
+                {move || moteur.get().peut_gerer_internat().then(|| view! {
                     <div class="jvs-barre">
                         <ChampTexte id="zon-du" libelle="Fermeture : premier jour" valeur=fermer_du genre="date" erreur=erreur_de(erreurs, "zon-du")/>
                         <ChampTexte id="zon-au" libelle="Dernier jour (vide : jusqu'à nouvel ordre)" valeur=fermer_au genre="date" erreur=erreur_de(erreurs, "zon-au")/>
@@ -296,7 +296,7 @@ fn SectionZones(zones: Vec<ZoneDto>, ecriture: Ecriture) -> impl IntoView {
                 })}
             }.into_any()
         }}
-        {move || moteur.get().peut_valider_internat().then(|| {
+        {move || moteur.get().peut_gerer_internat().then(|| {
             let batiments_options = batiments_options.clone();
             view! {
                 <h3 class="vs-section-titre">"Créer une zone"</h3>
@@ -374,10 +374,10 @@ fn SectionChambres(
                 erreurs.set(Vec::new());
                 ecriture.lancer(async move {
                     session::client().creer_chambre_internat(&corps).await?;
+                    code.try_set(String::new());
+                    notes.try_set(String::new());
                     Ok("Chambre créée.".to_string())
                 });
-                code.set(String::new());
-                notes.set(String::new());
             }
         }
     };
@@ -407,7 +407,7 @@ fn SectionChambres(
                 </ul>
             }).collect_view().into_any()
         }}
-        {move || moteur.get().peut_valider_internat().then(|| {
+        {move || moteur.get().peut_gerer_internat().then(|| {
             let zone_options = zone_options.clone();
             view! {
                 <h3 class="vs-section-titre">"Créer une chambre"</h3>
@@ -464,7 +464,7 @@ fn PanneauLits(chambre: ChambreEtendueDto) -> impl IntoView {
                                     {lit.neutralise_du.map(|d| view! {
                                         <Badge libelle=format!("Neutralisé depuis le {} ({})", d.format("%d/%m/%Y"), lit.motif_code.as_deref().map(libelle_motif_lit).unwrap_or_default()) ton=TonEtat::Avertissement/>
                                     })}
-                                    {move || moteur.get().peut_valider_internat().then(|| view! {
+                                    {move || moteur.get().peut_gerer_internat().then(|| view! {
                                         {if neutralise {
                                             view! {
                                                 <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture_lits.en_cours
@@ -503,7 +503,7 @@ fn PanneauLits(chambre: ChambreEtendueDto) -> impl IntoView {
                     </ul>
                 }.into_any(),
             }}
-            {move || moteur.get().peut_valider_internat().then(|| view! {
+            {move || moteur.get().peut_gerer_internat().then(|| view! {
                 <div class="jvs-barre">
                     <ChampTexte id="lit-du" libelle="Neutraliser du" valeur=du genre="date" erreur=erreur_de(erreurs, "lit-du")/>
                     <ChampTexte id="lit-au" libelle="Au (vide : jusqu'à nouvel ordre)" valeur=au genre="date" erreur=erreur_de(erreurs, "lit-au")/>
