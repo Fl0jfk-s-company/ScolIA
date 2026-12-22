@@ -83,9 +83,10 @@ private struct NouvelleDemandeAchat: View {
     @State private var erreur: String?
     @State private var envoi = false
     @State private var confirmer = false
+    @State private var categorie: String?
 
     private var corps: CreerDemandeAchatBody? {
-        DemandesAchat.corps(objet: objet, designation: designation, quantite: quantite, prixHt: prix, fournisseur: fournisseur, lieu: lieu, justification: justification)
+        DemandesAchat.corps(objet: objet, designation: designation, quantite: quantite, prixHt: prix, fournisseur: fournisseur, lieu: lieu, justification: justification, categorie: categorie)
     }
 
     var body: some View {
@@ -94,6 +95,13 @@ private struct NouvelleDemandeAchat: View {
             TextField("Article", text: $designation)
             TextField("Quantité", text: $quantite).keyboardType(.numberPad)
             TextField("Prix HT unitaire (€)", text: $prix).keyboardType(.decimalPad)
+            Chargeur(modele: modele, cle: "achats-categories", charger: { direct(DemandesAchat.categoriesChoisissables(try await modele.client!.categoriesAchat())) }) { cats, _ in
+                Text("Catégorie d'achat").font(.headline)
+                if cats.isEmpty { Text("Aucune catégorie d'achat n'est configurée : demandez à la comptabilité.").font(.footnote) }
+                ForEach(cats) { c in
+                    Button { categorie = c.code } label: { Ligne(titre: (categorie == c.code ? "● " : "○ ") + c.libelle, detail: c.code) }.buttonStyle(.plain)
+                }
+            }
             TextField("Fournisseur suggéré (facultatif)", text: $fournisseur)
             TextField("Lieu de livraison (facultatif)", text: $lieu)
             TextField("Justification (facultatif)", text: $justification, axis: .vertical).lineLimit(2...6)
@@ -176,7 +184,7 @@ private struct DetailAchat: View {
                     Button("Soumettre") { demander(GesteAchat(code: "soumettre", libelle: "Soumettre", question: DemandesAchat.questionSoumettre(x), motifObligatoire: false)) }
                 }
                 if aValider && DemandesAchat.decidable(x) {
-                    Button("Valider") { demander(GesteAchat(code: "valider", libelle: "Valider", question: DemandesAchat.questionValider(x), motifObligatoire: det.controles.depassement)) }
+                    Button("Valider") { demander(GesteAchat(code: "valider", libelle: "Valider", question: DemandesAchat.questionValider(x), motifObligatoire: DemandesAchat.motifObligatoireValider(x, det.controles))) }
                     Button("Renvoyer") { demander(GesteAchat(code: "renvoyer", libelle: "Renvoyer", question: DemandesAchat.questionRenvoyer(x), motifObligatoire: true)) }
                     Button("Refuser", role: .destructive) { demander(GesteAchat(code: "refuser", libelle: "Refuser", question: DemandesAchat.questionRefuser(x), motifObligatoire: true)) }
                 }

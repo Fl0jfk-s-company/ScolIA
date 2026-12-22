@@ -43,6 +43,7 @@ import fr.scolia.mobile.core.DemandesAchat
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.annulerDemandeAchat
+import fr.scolia.mobile.core.categoriesAchat
 import fr.scolia.mobile.core.creerDemandeAchat
 import fr.scolia.mobile.core.demandeAchat
 import fr.scolia.mobile.core.demandesAchat
@@ -120,7 +121,8 @@ private fun NouvelleDemande(modele: AppModele, onCreee: (DemandeAchat) -> Unit) 
     var erreur by remember { mutableStateOf<String?>(null) }
     var envoi by remember { mutableStateOf(false) }
     var confirmer by remember { mutableStateOf(false) }
-    val corps = DemandesAchat.corps(objet, designation, quantite, prix, fournisseur, lieu, justification)
+    var categorie by remember { mutableStateOf<String?>(null) }
+    val corps = DemandesAchat.corps(objet, designation, quantite, prix, fournisseur, lieu, justification, categorie)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("achat-nouvelle")) {
         OutlinedTextField(objet, { objet = it.take(DemandesAchat.MAX_OBJET) }, label = { Text("Objet de la demande") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(designation, { designation = it.take(DemandesAchat.MAX_OBJET) }, label = { Text("Article") }, modifier = Modifier.fillMaxWidth())
@@ -128,9 +130,18 @@ private fun NouvelleDemande(modele: AppModele, onCreee: (DemandeAchat) -> Unit) 
             OutlinedTextField(quantite, { quantite = it.filter(Char::isDigit).take(4) }, label = { Text("Quantité") }, modifier = Modifier.weight(1f))
             OutlinedTextField(prix, { prix = it.take(12) }, label = { Text("Prix HT unitaire (€)") }, modifier = Modifier.weight(1f))
         }
-        OutlinedTextField(fournisseur, { fournisseur = it.take(DemandesAchat.MAX_TEXTE) }, label = { Text("Fournisseur suggéré (facultatif)") }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(lieu, { lieu = it.take(DemandesAchat.MAX_TEXTE) }, label = { Text("Lieu de livraison (facultatif)") }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(justification, { justification = it.take(DemandesAchat.MAX_TEXTE) }, label = { Text("Justification (facultatif)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+        Chargeur("achats-categories", modele::sessionPerdue, { directe(DemandesAchat.categoriesChoisissables(client.categoriesAchat())) }) { cats, _ ->
+            Text("Catégorie d'achat", style = MaterialTheme.typography.titleSmall)
+            if (cats.isEmpty()) Text("Aucune catégorie d'achat n'est configurée : demandez à la comptabilité.", style = MaterialTheme.typography.bodySmall)
+            cats.forEach { c ->
+                Column(Modifier.fillMaxWidth().clickable { categorie = c.code }.testTag("achat-categorie-${c.code}")) {
+                    Ligne((if (categorie == c.code) "● " else "○ ") + c.libelle, c.code)
+                }
+            }
+        }
+        OutlinedTextField(fournisseur, { fournisseur = it.take(DemandesAchat.MAX_FOURNISSEUR) }, label = { Text("Fournisseur suggéré (facultatif)") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(lieu, { lieu = it.take(DemandesAchat.MAX_LIEU) }, label = { Text("Lieu de livraison (facultatif)") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(justification, { justification = it.take(DemandesAchat.MAX_JUSTIFICATION) }, label = { Text("Justification (facultatif)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
         Text("Une demande plus détaillée (plusieurs articles, devis, pièces) se complète sur le web.", style = MaterialTheme.typography.bodySmall)
         MessageErreur(erreur)
         Button(onClick = { erreur = null; confirmer = true }, enabled = corps != null && !envoi, modifier = Modifier.heightIn(min = 48.dp).testTag("achat-creer")) { Text("Créer la demande") }
@@ -204,7 +215,7 @@ private fun DetailAchat(modele: AppModele, d: DemandeAchat, aValider: Boolean, o
                 Button(onClick = { motif = ""; geste = GesteAchat("soumettre", "Soumettre", DemandesAchat.questionSoumettre(x), false) }, modifier = Modifier.heightIn(min = 48.dp).testTag("achat-soumettre")) { Text("Soumettre") }
             }
             if (aValider && DemandesAchat.decidable(x)) {
-                Button(onClick = { motif = ""; geste = GesteAchat("valider", "Valider", DemandesAchat.questionValider(x), det.controles.depassement) }, modifier = Modifier.heightIn(min = 48.dp).testTag("achat-valider")) { Text("Valider") }
+                Button(onClick = { motif = ""; geste = GesteAchat("valider", "Valider", DemandesAchat.questionValider(x), DemandesAchat.motifObligatoireValider(x, det.controles)) }, modifier = Modifier.heightIn(min = 48.dp).testTag("achat-valider")) { Text("Valider") }
                 OutlinedButton(onClick = { motif = ""; geste = GesteAchat("renvoyer", "Renvoyer", DemandesAchat.questionRenvoyer(x), true) }, modifier = Modifier.heightIn(min = 48.dp).testTag("achat-renvoyer")) { Text("Renvoyer") }
                 OutlinedButton(onClick = { motif = ""; geste = GesteAchat("refuser", "Refuser", DemandesAchat.questionRefuser(x), true) }, modifier = Modifier.heightIn(min = 48.dp).testTag("achat-refuser")) { Text("Refuser") }
             }
@@ -225,7 +236,7 @@ private fun DetailAchat(modele: AppModele, d: DemandeAchat, aValider: Boolean, o
                     Column {
                         OutlinedTextField(
                             motif,
-                            { motif = it.take(DemandesAchat.MAX_TEXTE) },
+                            { motif = it.take(DemandesAchat.MAX_MOTIF) },
                             label = { Text(if (g.motifObligatoire) "Motif (obligatoire)" else "Motif (facultatif)") },
                             minLines = 2,
                             modifier = Modifier.fillMaxWidth().testTag("achat-motif"),

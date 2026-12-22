@@ -91,13 +91,26 @@ public struct DemandeAchatDetail: Codable, Equatable, Sendable {
     public let controles: ControleAchat
 }
 
+/// Catégorie d'achat (porte le compte d'imputation) : le serveur en exige une, ou un compte, pour chaque ligne.
+public struct CategorieAchat: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let code: String
+    public let libelle: String
+    public let actif: Bool
+
+    public init(id: String, code: String, libelle: String, actif: Bool = true) {
+        self.id = id; self.code = code; self.libelle = libelle; self.actif = actif
+    }
+}
+
 public struct LigneDemandeAchatBody: Codable, Equatable, Sendable {
     public let designation: String
     public let quantite: Int
     public let puHtCentimes: Int64
+    public let categorieCode: String?
 
-    public init(designation: String, quantite: Int, puHtCentimes: Int64) {
-        self.designation = designation; self.quantite = quantite; self.puHtCentimes = puHtCentimes
+    public init(designation: String, quantite: Int, puHtCentimes: Int64, categorieCode: String? = nil) {
+        self.designation = designation; self.quantite = quantite; self.puHtCentimes = puHtCentimes; self.categorieCode = categorieCode
     }
 }
 
@@ -126,8 +139,12 @@ public enum DemandesAchat {
         c.profil == .personnel && (c.a("achats.demander") || c.a("achats.valider") || c.a("budget.voter"))
     }
 
+    // Bornes du serveur (`comptabilite_demandes.rs`) : au-delà, le geste est refusé après la saisie.
     public static let maxObjet = 200
-    public static let maxTexte = 500
+    public static let maxFournisseur = 160
+    public static let maxLieu = 120
+    public static let maxJustification = 500
+    public static let maxMotif = 300
     public static let maxQuantite = 9999
 
     /// `12,5` ou `12.50` → 1250 centimes ; `nil` si illisible, négatif ou à plus de deux décimales.
@@ -201,8 +218,15 @@ public enum DemandesAchat {
 
     public static func motifRecevable(_ m: String) -> Bool {
         let t = m.trimmingCharacters(in: .whitespacesAndNewlines)
-        return !t.isEmpty && t.count <= maxTexte
+        return !t.isEmpty && t.count <= maxMotif
     }
+
+    /// Le motif n'est exigé qu'à l'étape de la direction, sur un dépassement ; ailleurs il est facultatif.
+    public static func motifObligatoireValider(_ d: DemandeAchat, _ c: ControleAchat) -> Bool {
+        d.etapeAttendue == "direction" && (d.depassement || c.depassement)
+    }
+
+    public static func categoriesChoisissables(_ l: [CategorieAchat]) -> [CategorieAchat] { l.filter { $0.actif } }
 
     /// Avertissements du contrôle, dans l'ordre de gravité.
     public static func alertes(_ c: ControleAchat) -> [String] {
@@ -210,7 +234,7 @@ public enum DemandesAchat {
         if c.depassement {
             let pires = c.disponibles.filter { $0.budgete && $0.disponibleApresCentimes < 0 }
             let liste = pires.isEmpty ? "" : " : " + pires.map { "\($0.compteNumero) \(euros($0.disponibleApresCentimes))" }.joined(separator: ", ")
-            a.append("Dépassement du disponible\(liste). Un motif est obligatoire pour valider.")
+            a.append("Dépassement du disponible\(liste). La direction doit motiver sa validation.")
         }
         if let d = c.doublonProbable { a.append("Une demande récente ressemble à celle-ci : \(d).") }
         if c.devisRequis { a.append("Devis requis au-delà de \(euros(c.seuilDevisCentimes)) : \(c.devisFournis) fourni(s).") }
@@ -218,15 +242,18 @@ public enum DemandesAchat {
         return a
     }
 
-    public static func corps(objet: String, designation: String, quantite: String, prixHt: String, fournisseur: String, lieu: String, justification: String) -> CreerDemandeAchatBody? {
+    public static func corps(objet: String, designation: String, quantite: String, prixHt: String, fournisseur: String, lieu: String, justification: String, categorie: String?) -> CreerDemandeAchatBody? {
         let o = objet.trimmingCharacters(in: .whitespacesAndNewlines)
         let des = designation.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !o.isEmpty, o.count <= maxObjet, !des.isEmpty, des.count <= maxObjet,
               let q = Int(quantite.trimmingCharacters(in: .whitespaces)), (1...maxQuantite).contains(q),
               let p = centimes(prixHt), p > 0,
-              [fournisseur, lieu, justification].allSatisfy({ $0.trimmingCharacters(in: .whitespacesAndNewlines).count <= maxTexte }) else { return nil }
+              let cat = categorie, !cat.trimmingCharacters(in: .whitespaces).isEmpty,
+              fournisseur.trimmingCharacters(in: .whitespacesAndNewlines).count <= maxFournisseur,
+              lieu.trimmingCharacters(in: .whitespacesAndNewlines).count <= maxLieu,
+              justification.trimmingCharacters(in: .whitespacesAndNewlines).count <= maxJustification else { return nil }
         func v(_ s: String) -> String? { let t = s.trimmingCharacters(in: .whitespacesAndNewlines); return t.isEmpty ? nil : t }
-        return CreerDemandeAchatBody(objet: o, fournisseurSuggere: v(fournisseur), lieuLivraison: v(lieu), justification: v(justification), lignes: [LigneDemandeAchatBody(designation: des, quantite: q, puHtCentimes: p)])
+        return CreerDemandeAchatBody(objet: o, fournisseurSuggere: v(fournisseur), lieuLivraison: v(lieu), justification: v(justification), lignes: [LigneDemandeAchatBody(designation: des, quantite: q, puHtCentimes: p, categorieCode: cat)])
     }
 
     public static func questionSoumettre(_ d: DemandeAchat) -> String { "Soumettre la demande \(d.numero) (\(euros(d.totalTtcCentimes)) TTC) à validation ?" }
@@ -246,6 +273,8 @@ public enum DemandesAchat {
 
 public extension ApiClient {
     func demandesAchat(portee: String) async throws -> [DemandeAchat] { try await get("/comptabilite/achats/demandes?portee=\(q(portee))") }
+
+    func categoriesAchat() async throws -> [CategorieAchat] { try await get("/comptabilite/achats/categories") }
 
     func demandeAchat(_ id: String) async throws -> DemandeAchatDetail { try await get("/comptabilite/achats/demandes/\(seg(id))") }
 

@@ -1231,6 +1231,21 @@ mod tests_contrat_mobile {
         );
         verifier(
             "demandes_achat",
+            "categories",
+            "GET /comptabilite/achats/categories",
+            200,
+            serde_json::to_value(vec![CategorieAchatDto {
+                id: Uuid::from_u128(20),
+                code: "FOURNITURES".into(),
+                libelle: "Fournitures administratives".into(),
+                compte_numero: "606400".into(),
+                immobilisation: false,
+                actif: true,
+            }])
+            .unwrap(),
+        );
+        verifier(
+            "demandes_achat",
             "creer",
             "POST /comptabilite/achats/demandes",
             201,

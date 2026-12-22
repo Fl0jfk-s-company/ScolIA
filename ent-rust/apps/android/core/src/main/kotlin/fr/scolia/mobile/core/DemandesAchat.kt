@@ -72,11 +72,16 @@ data class DemandeAchatDetail(
     val controles: ControleAchat = ControleAchat(),
 )
 
+/** Catégorie d'achat (porte le compte d'imputation) : le serveur en exige une, ou un compte, pour chaque ligne. */
+@Serializable
+data class CategorieAchat(val id: String, val code: String, val libelle: String, val actif: Boolean = true)
+
 @Serializable
 data class LigneDemandeAchatBody(
     val designation: String,
     val quantite: Int,
     @SerialName("pu_ht_centimes") val puHtCentimes: Long,
+    @SerialName("categorie_code") val categorieCode: String? = null,
 )
 
 @Serializable
@@ -99,8 +104,12 @@ object DemandesAchat {
         c.profil == Profil.PERSONNEL && (c.a("achats.demander") || c.a("achats.valider") || c.a("budget.voter"))
     }
 
+    // Bornes du serveur (`comptabilite_demandes.rs`) : au-delà, le geste est refusé après la saisie.
     const val MAX_OBJET = 200
-    const val MAX_TEXTE = 500
+    const val MAX_FOURNISSEUR = 160
+    const val MAX_LIEU = 120
+    const val MAX_JUSTIFICATION = 500
+    const val MAX_MOTIF = 300
     const val MAX_QUANTITE = 9999
 
     /** `12,5` ou `12.50` → 1250 centimes ; `null` si illisible, négatif ou à plus de deux décimales. */
@@ -153,28 +162,34 @@ object DemandesAchat {
     fun annulable(d: DemandeAchat) = d.etat in listOf("brouillon", "a_completer", "soumise")
     fun decidable(d: DemandeAchat) = d.etat == "soumise"
 
-    fun motifRecevable(m: String) = m.isNotBlank() && m.trim().length <= MAX_TEXTE
+    fun motifRecevable(m: String) = m.isNotBlank() && m.trim().length <= MAX_MOTIF
+
+    /** Le motif n'est exigé qu'à l'étape de la direction, sur un dépassement ; ailleurs il est facultatif. */
+    fun motifObligatoireValider(d: DemandeAchat, c: ControleAchat) = d.etapeAttendue == "direction" && (d.depassement || c.depassement)
+
+    fun categoriesChoisissables(l: List<CategorieAchat>) = l.filter { it.actif }
 
     /** Avertissements du contrôle, dans l'ordre de gravité. */
     fun alertes(c: ControleAchat): List<String> = buildList {
         if (c.depassement) {
             val pires = c.disponibles.filter { it.budgete && it.disponibleApresCentimes < 0 }
-            add("Dépassement du disponible" + if (pires.isEmpty()) "" else " : " + pires.joinToString(", ") { "${it.compteNumero} ${euros(it.disponibleApresCentimes)}" } + ". Un motif est obligatoire pour valider.")
+            add("Dépassement du disponible" + if (pires.isEmpty()) "" else " : " + pires.joinToString(", ") { "${it.compteNumero} ${euros(it.disponibleApresCentimes)}" } + ". La direction doit motiver sa validation.")
         }
         c.doublonProbable?.let { add("Une demande récente ressemble à celle-ci : $it.") }
         if (c.devisRequis) add("Devis requis au-delà de ${euros(c.seuilDevisCentimes)} : ${c.devisFournis} fourni(s).")
         if (c.niveauRequis == "direction") add("Validation de la direction requise.")
     }
 
-    fun corps(objet: String, designation: String, quantite: String, prixHt: String, fournisseur: String, lieu: String, justification: String): CreerDemandeAchatBody? {
+    fun corps(objet: String, designation: String, quantite: String, prixHt: String, fournisseur: String, lieu: String, justification: String, categorie: String?): CreerDemandeAchatBody? {
         val o = objet.trim()
         val q = quantite.trim().toIntOrNull()
         val p = centimes(prixHt)
         if (o.isEmpty() || o.length > MAX_OBJET || designation.isBlank() || designation.trim().length > MAX_OBJET) return null
         if (q == null || q !in 1..MAX_QUANTITE || p == null || p <= 0) return null
-        if (listOf(fournisseur, lieu, justification).any { it.trim().length > MAX_TEXTE }) return null
+        if (categorie.isNullOrBlank()) return null
+        if (fournisseur.trim().length > MAX_FOURNISSEUR || lieu.trim().length > MAX_LIEU || justification.trim().length > MAX_JUSTIFICATION) return null
         fun v(s: String) = s.trim().ifEmpty { null }
-        return CreerDemandeAchatBody(o, v(fournisseur), v(lieu), v(justification), listOf(LigneDemandeAchatBody(designation.trim(), q, p)))
+        return CreerDemandeAchatBody(o, v(fournisseur), v(lieu), v(justification), listOf(LigneDemandeAchatBody(designation.trim(), q, p, categorie)))
     }
 
     fun questionSoumettre(d: DemandeAchat) = "Soumettre la demande ${d.numero} (${euros(d.totalTtcCentimes)} TTC) à validation ?"
@@ -194,6 +209,9 @@ private fun chemin(id: String, suite: String) = "/comptabilite/achats/demandes/$
 
 suspend fun ApiClient.demandesAchat(portee: String): List<DemandeAchat> =
     get("/comptabilite/achats/demandes?portee=${ApiClient.q(portee)}", ListSerializer(DemandeAchat.serializer()))
+
+suspend fun ApiClient.categoriesAchat(): List<CategorieAchat> =
+    get("/comptabilite/achats/categories", ListSerializer(CategorieAchat.serializer()))
 
 suspend fun ApiClient.demandeAchat(id: String): DemandeAchatDetail =
     get("/comptabilite/achats/demandes/${ApiClient.seg(id)}", DemandeAchatDetail.serializer())

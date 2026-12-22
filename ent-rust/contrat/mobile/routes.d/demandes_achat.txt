@@ -9,3 +9,4 @@ POST /comptabilite/achats/demandes/{id}/valider
 POST /comptabilite/achats/demandes/{id}/refuser
 POST /comptabilite/achats/demandes/{id}/renvoyer
 POST /comptabilite/achats/demandes/{id}/annuler
+GET /comptabilite/achats/categories

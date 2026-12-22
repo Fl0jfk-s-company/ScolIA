@@ -37,17 +37,21 @@ class DemandesAchatTest {
 
     @Test
     fun saisie_validee_avant_envoi() {
-        val b = assertNotNull(DemandesAchat.corps(" Papier ", "Ramette A4", "20", "5,00", " ", "Secrétariat", ""))
+        val b = assertNotNull(DemandesAchat.corps(" Papier ", "Ramette A4", "20", "5,00", " ", "Secrétariat", "", "FOURNITURES"))
         assertEquals("Papier", b.objet)
         assertNull(b.fournisseurSuggere)
         assertEquals("Secrétariat", b.lieuLivraison)
-        assertEquals(listOf(LigneDemandeAchatBody("Ramette A4", 20, 500)), b.lignes)
-        assertNull(DemandesAchat.corps("", "x", "1", "1", "", "", ""))
-        assertNull(DemandesAchat.corps("o", "", "1", "1", "", "", ""))
-        assertNull(DemandesAchat.corps("o", "x", "0", "1", "", "", ""))
-        assertNull(DemandesAchat.corps("o", "x", "10000", "1", "", "", ""))
-        assertNull(DemandesAchat.corps("o", "x", "1", "0", "", "", ""))
-        assertNull(DemandesAchat.corps("o".repeat(201), "x", "1", "1", "", "", ""))
+        assertEquals(listOf(LigneDemandeAchatBody("Ramette A4", 20, 500, "FOURNITURES")), b.lignes)
+        assertNull(DemandesAchat.corps("", "x", "1", "1", "", "", "", "C"))
+        assertNull(DemandesAchat.corps("o", "", "1", "1", "", "", "", "C"))
+        assertNull(DemandesAchat.corps("o", "x", "0", "1", "", "", "", "C"))
+        assertNull(DemandesAchat.corps("o", "x", "10000", "1", "", "", "", "C"))
+        assertNull(DemandesAchat.corps("o", "x", "1", "0", "", "", "", "C"))
+        assertNull(DemandesAchat.corps("o".repeat(201), "x", "1", "1", "", "", "", "C"))
+        assertNull(DemandesAchat.corps("o", "x", "1", "1", "", "", "", null))
+        assertNull(DemandesAchat.corps("o", "x", "1", "1", "f".repeat(161), "", "", "C"))
+        assertNull(DemandesAchat.corps("o", "x", "1", "1", "", "l".repeat(121), "", "C"))
+        assertNotNull(DemandesAchat.corps("o", "x", "1", "1", "f".repeat(160), "l".repeat(120), "j".repeat(500), "C"))
     }
 
     @Test
@@ -64,6 +68,11 @@ class DemandesAchatTest {
         assertEquals("En attente de validation · 120,00 € TTC · chez le responsable · dépasse le disponible", DemandesAchat.detail(d("soumise", true)))
         assertFalse(DemandesAchat.motifRecevable("  "))
         assertTrue(DemandesAchat.motifRecevable("Hors budget"))
+        assertFalse(DemandesAchat.motifRecevable("m".repeat(301)))
+        val ctl = ControleAchat(depassement = true)
+        assertFalse(DemandesAchat.motifObligatoireValider(d("soumise", true), ctl))
+        assertTrue(DemandesAchat.motifObligatoireValider(d("soumise", true).copy(etapeAttendue = "direction"), ctl))
+        assertEquals(listOf("A"), DemandesAchat.categoriesChoisissables(listOf(CategorieAchat("1", "A", "a"), CategorieAchat("2", "B", "b", false))).map { it.code })
     }
 
     @Test
@@ -109,13 +118,14 @@ class DemandesAchatTest {
 
     @Test
     fun fixtures_du_contrat_decodees_par_le_vrai_client() = runTest {
-        val corps = CreerDemandeAchatBody("Papier", null, null, null, listOf(LigneDemandeAchatBody("Ramette", 20, 500)))
+        val corps = CreerDemandeAchatBody("Papier", null, null, null, listOf(LigneDemandeAchatBody("Ramette", 20, 500, "FOURNITURES")))
         ContratModule.verifier(
             "demandes_achat",
             mapOf(
                 "mes_demandes" to { c -> c.demandesAchat("mes") },
                 "detail" to { c -> c.demandeAchat("00000000-0000-0000-0000-000000000001") },
                 "creer" to { c -> c.creerDemandeAchat(corps) },
+                "categories" to { c -> c.categoriesAchat() },
                 "valider" to { c -> c.validerDemandeAchat("00000000-0000-0000-0000-000000000001") },
             ),
         )

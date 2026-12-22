@@ -35,17 +35,17 @@ final class DemandesAchatTests: XCTestCase {
     }
 
     func testSaisieValideeAvantEnvoi() throws {
-        let b = try XCTUnwrap(DemandesAchat.corps(objet: " Papier ", designation: "Ramette A4", quantite: "20", prixHt: "5,00", fournisseur: " ", lieu: "Secrétariat", justification: ""))
+        let b = try XCTUnwrap(DemandesAchat.corps(objet: " Papier ", designation: "Ramette A4", quantite: "20", prixHt: "5,00", fournisseur: " ", lieu: "Secrétariat", justification: "", categorie: "FOURNITURES"))
         XCTAssertEqual(b.objet, "Papier")
         XCTAssertNil(b.fournisseurSuggere)
         XCTAssertEqual(b.lieuLivraison, "Secrétariat")
-        XCTAssertEqual(b.lignes, [LigneDemandeAchatBody(designation: "Ramette A4", quantite: 20, puHtCentimes: 500)])
-        XCTAssertNil(DemandesAchat.corps(objet: "", designation: "x", quantite: "1", prixHt: "1", fournisseur: "", lieu: "", justification: ""))
-        XCTAssertNil(DemandesAchat.corps(objet: "o", designation: "", quantite: "1", prixHt: "1", fournisseur: "", lieu: "", justification: ""))
-        XCTAssertNil(DemandesAchat.corps(objet: "o", designation: "x", quantite: "0", prixHt: "1", fournisseur: "", lieu: "", justification: ""))
-        XCTAssertNil(DemandesAchat.corps(objet: "o", designation: "x", quantite: "10000", prixHt: "1", fournisseur: "", lieu: "", justification: ""))
-        XCTAssertNil(DemandesAchat.corps(objet: "o", designation: "x", quantite: "1", prixHt: "0", fournisseur: "", lieu: "", justification: ""))
-        XCTAssertNil(DemandesAchat.corps(objet: String(repeating: "o", count: 201), designation: "x", quantite: "1", prixHt: "1", fournisseur: "", lieu: "", justification: ""))
+        XCTAssertEqual(b.lignes, [LigneDemandeAchatBody(designation: "Ramette A4", quantite: 20, puHtCentimes: 500, categorieCode: "FOURNITURES")])
+        XCTAssertNil(DemandesAchat.corps(objet: "", designation: "x", quantite: "1", prixHt: "1", fournisseur: "", lieu: "", justification: "", categorie: "C"))
+        XCTAssertNil(DemandesAchat.corps(objet: "o", designation: "", quantite: "1", prixHt: "1", fournisseur: "", lieu: "", justification: "", categorie: "C"))
+        XCTAssertNil(DemandesAchat.corps(objet: "o", designation: "x", quantite: "0", prixHt: "1", fournisseur: "", lieu: "", justification: "", categorie: "C"))
+        XCTAssertNil(DemandesAchat.corps(objet: "o", designation: "x", quantite: "10000", prixHt: "1", fournisseur: "", lieu: "", justification: "", categorie: "C"))
+        XCTAssertNil(DemandesAchat.corps(objet: "o", designation: "x", quantite: "1", prixHt: "0", fournisseur: "", lieu: "", justification: "", categorie: "C"))
+        XCTAssertNil(DemandesAchat.corps(objet: String(repeating: "o", count: 201), designation: "x", quantite: "1", prixHt: "1", fournisseur: "", lieu: "", justification: "", categorie: "C"))
     }
 
     func testEtatsOrdreEtGestesPermis() {
@@ -61,6 +61,11 @@ final class DemandesAchatTests: XCTestCase {
         XCTAssertEqual(DemandesAchat.detail(d("soumise", true)), "En attente de validation · 120,00 € TTC · chez le responsable · dépasse le disponible")
         XCTAssertFalse(DemandesAchat.motifRecevable("  "))
         XCTAssertTrue(DemandesAchat.motifRecevable("Hors budget"))
+        XCTAssertFalse(DemandesAchat.motifRecevable(String(repeating: "m", count: 301)))
+        let ctl = ControleAchat(depassement: true)
+        XCTAssertFalse(DemandesAchat.motifObligatoireValider(d("soumise", true), ctl))
+        XCTAssertTrue(DemandesAchat.motifObligatoireValider(DemandeAchat(id: "1", numero: "DA-1", objet: "Papier", etat: "soumise", totalTtcCentimes: 12000, etapeAttendue: "direction", depassement: true), ctl))
+        XCTAssertEqual(DemandesAchat.categoriesChoisissables([CategorieAchat(id: "1", code: "A", libelle: "a"), CategorieAchat(id: "2", code: "B", libelle: "b", actif: false)]).map(\.code), ["A"])
     }
 
     func testAlertesDuControle() {
@@ -96,11 +101,12 @@ final class DemandesAchatTests: XCTestCase {
     }
 
     func testFixturesDuContratDecodeesParLeVraiClient() async throws {
-        let corps = CreerDemandeAchatBody(objet: "Papier", lignes: [LigneDemandeAchatBody(designation: "Ramette", quantite: 20, puHtCentimes: 500)])
+        let corps = CreerDemandeAchatBody(objet: "Papier", lignes: [LigneDemandeAchatBody(designation: "Ramette", quantite: 20, puHtCentimes: 500, categorieCode: "FOURNITURES")])
         try await ContratModule.verifier("demandes_achat", cas: [
             "mes_demandes": { _ = try await $0.demandesAchat(portee: "mes") },
             "detail": { _ = try await $0.demandeAchat("00000000-0000-0000-0000-000000000001") },
             "creer": { _ = try await $0.creerDemandeAchat(corps) },
+            "categories": { _ = try await $0.categoriesAchat() },
             "valider": { _ = try await $0.validerDemandeAchat("00000000-0000-0000-0000-000000000001") },
         ])
     }
