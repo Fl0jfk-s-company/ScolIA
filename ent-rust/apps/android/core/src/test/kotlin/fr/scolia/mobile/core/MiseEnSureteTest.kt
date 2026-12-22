@@ -29,6 +29,8 @@ class MiseEnSureteTest {
         val exo = DeclencherAlerteBody("incendie", true)
         assertTrue(MiseEnSurete.questionDeclencher(reelle).contains("alerte réelle"))
         assertTrue(MiseEnSurete.questionDeclencher(exo).contains("exercice"))
+        assertTrue(MiseEnSurete.avertissementDeclencher(reelle).contains("ne prévient personne"))
+        assertTrue(MiseEnSurete.avertissementDeclencher(exo).contains("Personne n'est prévenu"))
         assertEquals("Alerte réelle : incendie", MiseEnSurete.titre(AlerteSurete("a", "incendie", false, "x")))
         assertEquals("Exercice : évacuation", MiseEnSurete.titre(AlerteSurete("a", "evacuation", true, "x")))
         assertTrue(MiseEnSurete.intentionDeclencher(reelle) != MiseEnSurete.intentionDeclencher(exo))

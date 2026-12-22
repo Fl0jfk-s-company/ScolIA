@@ -26,6 +26,8 @@ final class MiseEnSureteTests: XCTestCase {
         let exo = DeclencherAlerteBody(kind: "incendie", exercice: true)
         XCTAssertTrue(MiseEnSurete.questionDeclencher(reelle).contains("alerte réelle"))
         XCTAssertTrue(MiseEnSurete.questionDeclencher(exo).contains("exercice"))
+        XCTAssertTrue(MiseEnSurete.avertissementDeclencher(reelle).contains("ne prévient personne"))
+        XCTAssertTrue(MiseEnSurete.avertissementDeclencher(exo).contains("Personne n'est prévenu"))
         XCTAssertEqual(MiseEnSurete.titre(AlerteSurete(id: "a", kind: "incendie", exercice: false, declencheeLe: "x")), "Alerte réelle : incendie")
         XCTAssertEqual(MiseEnSurete.titre(AlerteSurete(id: "a", kind: "evacuation", exercice: true, declencheeLe: "x")), "Exercice : évacuation")
         XCTAssertNotEqual(MiseEnSurete.intentionDeclencher(reelle), MiseEnSurete.intentionDeclencher(exo))

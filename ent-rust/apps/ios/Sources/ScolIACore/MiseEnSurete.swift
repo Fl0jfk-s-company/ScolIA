@@ -95,8 +95,8 @@ public enum MiseEnSurete {
 
     public static func avertissementDeclencher(_ b: DeclencherAlerteBody) -> String {
         b.exercice
-            ? "C'est un exercice : l'alerte est enregistrée comme tel. Elle se lève ici quand il est terminé."
-            : "Une alerte réelle est enregistrée avec votre nom et l'heure. Appelez aussi les secours si nécessaire (ce bouton ne les prévient pas)."
+            ? "C'est un exercice : l'alerte est enregistrée comme tel. Personne n'est prévenu par ScolIA. Elle se lève ici quand il est terminé."
+            : "L'alerte est enregistrée avec votre nom et l'heure. ScolIA ne prévient personne : ni le personnel, ni les secours. Déclenchez la sonnerie ou le signal de l'établissement et appelez le 17, le 18 ou le 112."
     }
 
     /// Heure `HH:MM` (heure de l'appareil, ou du fuseau donné) ; le texte brut si illisible.

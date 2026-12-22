@@ -79,8 +79,8 @@ object MiseEnSurete {
         if (b.exercice) "Lancer un exercice « ${libelleKind(b.kind).lowercase()} » ?" else "Déclencher une alerte réelle « ${libelleKind(b.kind).lowercase()} » ?"
 
     fun avertissementDeclencher(b: DeclencherAlerteBody): String =
-        if (b.exercice) "C'est un exercice : l'alerte est enregistrée comme tel. Elle se lève ici quand il est terminé."
-        else "Une alerte réelle est enregistrée avec votre nom et l'heure. Appelez aussi les secours si nécessaire (ce bouton ne les prévient pas)."
+        if (b.exercice) "C'est un exercice : l'alerte est enregistrée comme tel. Personne n'est prévenu par ScolIA. Elle se lève ici quand il est terminé."
+        else "L'alerte est enregistrée avec votre nom et l'heure. ScolIA ne prévient personne : ni le personnel, ni les secours. Déclenchez la sonnerie ou le signal de l'établissement et appelez le 17, le 18 ou le 112."
 
     /** Heure `HH:MM` (heure de l'appareil) ; le texte brut si illisible. */
     fun heure(iso: String, fuseau: java.time.ZoneId = java.time.ZoneId.systemDefault()): String =
