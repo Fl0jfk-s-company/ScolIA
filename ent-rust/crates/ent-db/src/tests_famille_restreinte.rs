@@ -414,7 +414,7 @@ async fn parent_interdit_retire_ou_refuse_un_accord() {
         let l = ent.accords_mes_accords(etab, u).await.unwrap();
         l.into_iter().filter(|s| s.eleve_id == Some(e.id)).flat_map(|s| s.accords).map(|a| a.objet_code).collect::<Vec<_>>()
     };
-    assert_eq!(miens().await, [donne.clone()], "seul l'accord donné reste visible, pour être retiré");
+    assert_eq!(miens().await, std::slice::from_ref(&donne), "seul l'accord donné reste visible, pour être retiré");
     assert!(ent.accords_decider(etab, u, saisie(&jamais, e.id, &["photo"], true)).await.is_err(), "plus d'accord nouveau");
     ent.accords_retirer(etab, u, &donne, Some(e.id), None).await.expect("retrait");
     assert_eq!(verdict(&ent, etab, &donne, "photo", e.id).await, Verdict::Refuse);
