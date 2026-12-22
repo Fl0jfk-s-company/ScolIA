@@ -1,6 +1,7 @@
 //! Cahier journal, livret, ONDE et liste communale (socle 50, E50-2 à E50-6) : libellés et contrôles
 //! purs, testés sans navigateur. Les règles (domaines par cycle, droits, visa) restent au serveur.
 
+use chrono::{Datelike, NaiveDate};
 use ent_web_api::{EntreeCahierJournalSaisieApi, LivretPeriodeApi, PositionLivretApi};
 
 pub fn libelle_domaine(code: &str) -> &'static str {
@@ -124,6 +125,16 @@ pub fn appreciation_valide(a: &str) -> bool {
     (1..=APPRECIATION_MAX).contains(&a.trim().chars().count())
 }
 
+/// 1er septembre de l'année scolaire en cours : début proposé pour les admissions et radiations ONDE.
+pub fn debut_annee_scolaire(jour: NaiveDate) -> NaiveDate {
+    let annee = if jour.month() >= 9 {
+        jour.year()
+    } else {
+        jour.year() - 1
+    };
+    NaiveDate::from_ymd_opt(annee, 9, 1).unwrap_or(jour)
+}
+
 pub fn libelle_nature_onde(n: &str) -> &'static str {
     match n {
         "effectifs" => "Effectifs",
@@ -165,6 +176,14 @@ mod tests {
             contenu: "x".repeat(2001),
         }];
         assert!(entrees_a_envoyer(&long).unwrap_err().contains("Ligne 1"));
+    }
+
+    #[test]
+    fn debut_de_l_annee_scolaire() {
+        let d = |a, m, j| NaiveDate::from_ymd_opt(a, m, j).unwrap();
+        assert_eq!(debut_annee_scolaire(d(2026, 12, 22)), d(2026, 9, 1));
+        assert_eq!(debut_annee_scolaire(d(2027, 8, 31)), d(2026, 9, 1));
+        assert_eq!(debut_annee_scolaire(d(2027, 9, 1)), d(2027, 9, 1));
     }
 
     #[test]

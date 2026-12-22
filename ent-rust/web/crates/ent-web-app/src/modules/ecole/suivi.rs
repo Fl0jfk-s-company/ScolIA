@@ -13,9 +13,9 @@ use leptos_meta::Title;
 use uuid::Uuid;
 
 use super::modele_suivi::{
-    appreciation_valide, entrees_a_envoyer, libelle_anomalie_onde, libelle_domaine,
-    libelle_nature_onde, maitrise_de, positions_a_envoyer, EntreeEdition, DOMAINES, MAITRISES,
-    PERIODES,
+    appreciation_valide, debut_annee_scolaire, entrees_a_envoyer, libelle_anomalie_onde,
+    libelle_domaine, libelle_nature_onde, maitrise_de, positions_a_envoyer, EntreeEdition,
+    DOMAINES, MAITRISES, PERIODES,
 };
 use crate::noyau::ecriture::message_echec;
 use crate::noyau::erreurs::ErreurChargement;
@@ -101,6 +101,8 @@ pub fn PageCahierJournalEcole() -> impl IntoView {
 
 #[derive(Clone, Copy)]
 struct EntreeVue {
+    /// Identifiant croissant, clé de la liste : un retrait ne doit jamais décaler les cartes affichées.
+    id: u32,
     demi: RwSignal<String>,
     domaine: RwSignal<String>,
     contenu: RwSignal<String>,
@@ -120,20 +122,26 @@ fn EditionPage(
         .map(|p| p.entrees)
         .unwrap_or_default()
         .into_iter()
-        .map(|e| EntreeVue {
+        .zip(0u32..)
+        .map(|(e, id)| EntreeVue {
+            id,
             demi: RwSignal::new(e.demi_journee),
             domaine: RwSignal::new(e.domaine),
             contenu: RwSignal::new(e.contenu),
         })
         .collect();
+    let prochain = StoredValue::new(u32::try_from(departs.len()).unwrap_or(u32::MAX));
     let entrees = RwSignal::new(departs);
     let erreur = RwSignal::new(None::<String>);
     let en_cours = RwSignal::new(false);
     let message = RwSignal::new(String::new());
 
     let ajouter = Callback::new(move |_| {
+        let id = prochain.get_value();
+        prochain.set_value(id.saturating_add(1));
         entrees.update(|v| {
             v.push(EntreeVue {
+                id,
                 demi: RwSignal::new("matin".into()),
                 domaine: RwSignal::new("francais".into()),
                 contenu: RwSignal::new(String::new()),
@@ -204,8 +212,6 @@ fn EditionPage(
             en_cours.set(false);
         });
     };
-    let liste =
-        move || -> Vec<(usize, EntreeVue)> { entrees.get().into_iter().enumerate().collect() };
     let demis = vec![
         ("matin".to_string(), "Matin".to_string()),
         ("apres_midi".to_string(), "Après-midi".to_string()),
@@ -222,9 +228,10 @@ fn EditionPage(
         </p>
         {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
         <For
-            each=liste
-            key=|(i, _)| *i
-            children=move |(i, e)| {
+            each=move || entrees.get()
+            key=|e| e.id
+            children=move |e| {
+                let i = e.id;
                 let demis = demis.clone();
                 view! {
                     <div class="ui-carte">
@@ -232,7 +239,7 @@ fn EditionPage(
                         <Selection id=format!("cj-dom-{i}") libelle="Domaine" valeur=e.domaine options=options_domaines() desactive=visee/>
                         <ZoneTexte id=format!("cj-txt-{i}") libelle="Contenu de la séance" valeur=e.contenu desactive=visee/>
                         {(!visee).then(|| view! {
-                            <Bouton variante=Variante::Discret on_click=Callback::new(move |_| entrees.update(|v| { if i < v.len() { v.remove(i); } }))>
+                            <Bouton variante=Variante::Discret on_click=Callback::new(move |_| entrees.update(|v| v.retain(|x| x.id != i)))>
                                 "Retirer"
                             </Bouton>
                         })}
@@ -479,6 +486,7 @@ pub fn PageCommuneOnde() -> impl IntoView {
     let site = RwSignal::new(String::new());
     let nature = RwSignal::new("effectifs".to_string());
     let au = RwSignal::new(aujourdhui().to_string());
+    let du = RwSignal::new(debut_annee_scolaire(aujourdhui()).to_string());
     let onde = RwSignal::new(None::<Result<ent_web_api::ExportOndeApi, String>>);
     let commune = RwSignal::new(None::<Result<ent_web_api::ListeCommuneApi, String>>);
     let lancer = move |vers_onde: bool| {
@@ -489,11 +497,15 @@ pub fn PageCommuneOnde() -> impl IntoView {
             return;
         };
         let n = nature.get_untracked();
+        let Ok(debut) = NaiveDate::parse_from_str(&du.get_untracked(), "%Y-%m-%d") else {
+            onde.set(Some(Err("Indiquez la date de début.".to_string())));
+            return;
+        };
         spawn_local(async move {
             if vers_onde {
                 onde.set(Some(
                     session::client()
-                        .export_onde_ecole(s, &n, j)
+                        .export_onde_ecole(s, &n, debut, j)
                         .await
                         .map_err(message_echec),
                 ));
@@ -534,6 +546,7 @@ pub fn PageCommuneOnde() -> impl IntoView {
                     <div class="ui-barre-filtres">
                         <Selection id="on-site" libelle="École" valeur=site options=opts/>
                         <Selection id="on-nature" libelle="Nature de l'export ONDE" valeur=nature options=natures.clone()/>
+                        <ChampTexte id="on-du" libelle="Mouvements depuis le" valeur=du genre="date"/>
                         <ChampTexte id="on-au" libelle="À la date du" valeur=au genre="date"/>
                     </div>
                     <div class="ui-barre-filtres">

@@ -47,6 +47,18 @@ async fn livret_positions_domaines_du_cycle_visa_et_gel() {
     assert!(ent.ecole_livret_positionner_for_actor(etab, "direction", user, annee, lea, "T1", &[pos("francais", "bien")]).await.is_err());
     assert!(ent.ecole_livret_positionner_for_actor(etab, "direction", user, annee, lea, "T1", &[pos("langage", "atteints")]).await.is_err());
 
+    // Le professeur titulaire écrit et lit le livret de sa classe ; un professeur non affecté est refusé ; aucun
+    // des deux ne vise.
+    let (titulaire, autre) = (Uuid::new_v4(), Uuid::new_v4());
+    ent.ecole_equipe_affecter_for_actor(etab, "direction", user, c, MembreEquipeSaisi { user_id: titulaire, fonction: "titulaire".into(), du: chrono::NaiveDate::from_ymd_opt(2000, 1, 1).unwrap(), au: None }).await.unwrap();
+    ent.ecole_livret_positionner_for_actor(etab, "prof", titulaire, annee, lea, "T3", &[pos("francais", "atteints")]).await.unwrap();
+    ent.ecole_livret_apprecier_for_actor(etab, "prof", titulaire, annee, lea, "T3", "Bon trimestre.").await.unwrap();
+    assert!(ent.ecole_livret_lire(etab, "prof", titulaire, annee, lea, "T3").await.is_ok());
+    assert!(matches!(ent.ecole_livret_positionner_for_actor(etab, "prof", autre, annee, lea, "T3", &[pos("arts", "atteints")]).await, Err(EntDbError::Forbidden)));
+    assert!(matches!(ent.ecole_livret_apprecier_for_actor(etab, "prof", autre, annee, lea, "T3", "x").await, Err(EntDbError::Forbidden)));
+    assert!(matches!(ent.ecole_livret_lire(etab, "prof", autre, annee, lea, "T3").await, Err(EntDbError::Forbidden)));
+    assert!(matches!(ent.ecole_livret_viser_for_actor(etab, "prof", titulaire, annee, lea, "T3").await, Err(EntDbError::Forbidden)));
+
     // Domaines attendus au cycle 2 ; visa refusé tant que c'est incomplet.
     let l = ent.ecole_livret_positionner_for_actor(etab, "direction", user, annee, lea, "T1", &[pos("francais", "partiellement_atteints")]).await.unwrap();
     assert!(l.domaines_attendus.contains(&"francais".to_string()) && !l.domaines_attendus.contains(&"langage".to_string()));

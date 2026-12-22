@@ -38,6 +38,16 @@ pub fn domaine_du_niveau(niveau: &str, domaine: &str) -> bool {
     cycle_niveau(niveau).is_some_and(|c| domaines_livret(c).contains(&domaine))
 }
 
+/// Le livret d'une période peut-il être visé ? Il faut que tous les domaines d'un des cycles de la classe soient
+/// positionnés : le niveau de l'élève n'étant pas enregistré, une classe à deux cycles (GS-CP) ne doit pas exiger
+/// les deux.
+pub fn livret_complet(niveaux: &[String], positionnes: &[&str]) -> bool {
+    niveaux.iter().filter_map(|n| cycle_niveau(n)).any(|c| {
+        let attendus = domaines_livret(c);
+        !attendus.is_empty() && attendus.iter().all(|d| positionnes.contains(d))
+    })
+}
+
 pub fn appreciation_valide(a: &str) -> bool {
     (1..=APPRECIATION_MAX).contains(&a.trim().chars().count())
 }
@@ -45,6 +55,16 @@ pub fn appreciation_valide(a: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn visa_possible_sur_un_cycle_complet() {
+        let gs_cp = vec!["GS".to_string(), "CP".to_string()];
+        assert!(livret_complet(&gs_cp, domaines_livret(1)));
+        assert!(livret_complet(&gs_cp, domaines_livret(2)));
+        assert!(!livret_complet(&gs_cp, &["langage", "francais", "eps"]));
+        assert!(!livret_complet(&["CE2".to_string()], domaines_livret(1)));
+        assert!(!livret_complet(&[], domaines_livret(2)));
+    }
 
     #[test]
     fn domaines_par_cycle() {

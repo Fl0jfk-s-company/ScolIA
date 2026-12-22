@@ -13750,6 +13750,31 @@ struct OndeEcoleQuery {
     au: Option<NaiveDate>,
 }
 
+/// Les admissions et radiations portent sur une période : sans date de début, un export d'un seul jour
+/// paraîtrait vide et sans anomalie. Les effectifs sont une photo à la date `au`.
+fn debut_export_onde(nature: &str, du: Option<NaiveDate>, au: NaiveDate) -> Result<NaiveDate, (StatusCode, String)> {
+    match du {
+        Some(du) => Ok(du),
+        None if nature == "effectifs" => Ok(au),
+        None => Err((StatusCode::BAD_REQUEST, "date de début « du » obligatoire pour les admissions et les radiations".into())),
+    }
+}
+
+#[cfg(test)]
+mod tests_export_onde {
+    use super::*;
+
+    #[test]
+    fn debut_obligatoire_pour_les_mouvements() {
+        let au = NaiveDate::from_ymd_opt(2026, 12, 22).unwrap();
+        let du = NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
+        assert_eq!(debut_export_onde("effectifs", None, au), Ok(au));
+        assert_eq!(debut_export_onde("admissions", Some(du), au), Ok(du));
+        assert!(debut_export_onde("admissions", None, au).is_err());
+        assert!(debut_export_onde("radiations", None, au).is_err());
+    }
+}
+
 async fn exporter_onde_ecole_e4(
     State(state): State<AppState>,
     session: EntSession,
@@ -13757,7 +13782,7 @@ async fn exporter_onde_ecole_e4(
     Query(q): Query<OndeEcoleQuery>,
 ) -> Result<Json<ent_db::ExportOnde>, (StatusCode, String)> {
     let au = q.au.unwrap_or_else(domain_eleve::horloge::jour_paris);
-    let du = q.du.unwrap_or(au);
+    let du = debut_export_onde(&nature, q.du, au)?;
     Ok(Json(
         state
             .ent

@@ -349,6 +349,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("appel-ecole") view=modules::ecole::appel::PageAppelEcole/>
                         <Route path=path!("cahier-journal") view=modules::ecole::suivi::PageCahierJournalEcole/>
                         <Route path=path!("livret-ecole") view=modules::ecole::suivi::PageLivretEcole/>
+                        <Route path=path!("equipe-ecole") view=modules::ecole::equipe::PageEquipeEcole/>
                         <Route path=path!("ecole-commune") view=modules::ecole::suivi::PageCommuneOnde/>
                         <Route path=path!("referentiel") view=modules::referentiel_admin::PageReferentiel/>
                         <Route path=path!("referentiel/annees") view=modules::referentiel_admin::PageAnnees/>

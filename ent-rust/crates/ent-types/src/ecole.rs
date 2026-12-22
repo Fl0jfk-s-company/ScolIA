@@ -140,3 +140,45 @@ pub struct ListeCommuneDto {
     pub nb_lignes: usize,
     pub csv: String,
 }
+
+/// Membre de l'équipe d'une classe (`GET /ecoles/classes/{classe}/equipe`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MembreEquipeClasseDto {
+    pub id: Uuid,
+    /// Compte de la personne (le nom se lit à l'annuaire du personnel).
+    pub user_id: Uuid,
+    /// `titulaire`, `remplacant`, `decloisonne`, `decharge` ou `atsem`.
+    pub fonction: String,
+    pub du: NaiveDate,
+    pub au: Option<NaiveDate>,
+}
+
+/// Corps de `POST /ecoles/classes/{classe}/equipe`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MembreEquipeSaisiDto {
+    pub user_id: Uuid,
+    pub fonction: String,
+    pub du: NaiveDate,
+    pub au: Option<NaiveDate>,
+}
+
+/// Profil d'école envoyé à `POST /ecoles` (crée ou remplace le profil du site).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EcoleProfilSaisiDto {
+    pub site_id: Uuid,
+    pub type_ecole: String,
+    pub uai_ecole: Option<String>,
+    pub directeur_user_id: Option<Uuid>,
+    pub jours: JoursEcoleDto,
+    pub seuil_signalement: Option<i16>,
+    pub mois_signalement: Option<String>,
+}
+
+/// Niveau posé sur une classe d'école (`GET /classes/{classe}/niveaux-ecole`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClasseNiveauDto {
+    pub niveau_id: Uuid,
+    pub code: String,
+    pub libelle: String,
+    pub cycle: Option<i16>,
+}

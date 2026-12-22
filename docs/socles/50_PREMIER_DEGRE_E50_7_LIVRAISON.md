@@ -31,3 +31,18 @@ Le serveur reste seul juge des droits : l'écran n'ajoute aucune règle.
 - `/web/ecole-commune` (menu « ONDE et commune », gestionnaires du référentiel) : contrôle d'un export ONDE (effectifs, admissions, radiations) avec anomalies, et liste communale ; le tableur s'affiche en lecture seule.
 - Types partagés `ent-types::ecole` et client `ApiClient` correspondants ; routes ajoutées au groupe de fin de `lib.rs` (limite de 16 enfants du macro `view!`).
 - **Pas faits** : écran d'équipe de classe (E50-5, il faut un sélecteur de personnel), téléchargement du CSV en fichier, mobile (Android et iOS : non compilables dans cet environnement, donc non livrés pour ne pas pousser du code non vérifié).
+
+## Corrections après contre-revue (2026-12-22)
+
+- **Livret** : le professeur affecté à la classe lit, positionne et apprécie (avant : refus 403, contrairement à ce
+  qu'annonçait E50-5). Viser et rouvrir restent à la direction.
+- **Classe à deux cycles** (GS-CP) : le visa demande tous les domaines d'un des deux cycles, le niveau de l'élève
+  n'étant pas enregistré.
+- **Réouverture d'un appel** : motif choisi dans la liste du serveur, bouton réservé à `appel.corriger`.
+- **ONDE** : date de début obligatoire pour les admissions et les radiations.
+- **Cahier journal** : « Retirer » enlève bien l'entrée visée.
+- **Mise en route depuis l'interface** : profil d'école et niveaux des classes sur l'écran « Écoles », écran « Équipe
+  de classe », menus de l'école ouverts à la direction.
+
+Restent ouverts (mineurs) : l'appel est accepté un jour férié ou de vacances ; l'appartenance à l'établissement de la
+personne affectée ou désignée n'est pas vérifiée ; les menus de l'école sont montrés à tous les professeurs.

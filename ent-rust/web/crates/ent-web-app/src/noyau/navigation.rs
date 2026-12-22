@@ -33,6 +33,7 @@ pub const ECOLES: &str = "/web/ecoles";
 pub const APPEL_ECOLE: &str = "/web/appel-ecole";
 pub const CAHIER_JOURNAL: &str = "/web/cahier-journal";
 pub const LIVRET_ECOLE: &str = "/web/livret-ecole";
+pub const EQUIPE_ECOLE: &str = "/web/equipe-ecole";
 pub const ECOLE_COMMUNE: &str = "/web/ecole-commune";
 pub const RECETTE_PAIE: &str = "/web/paie/recette";
 pub const CONGES_ARRETS_PAIE: &str = "/web/paie/conges-arrets";
@@ -362,6 +363,14 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree("Appel de l'école", APPEL_ECOLE, NomIcone::Ecole));
         v.push(entree("Cahier journal", CAHIER_JOURNAL, NomIcone::Ecole));
         v.push(entree("Livret scolaire", LIVRET_ECOLE, NomIcone::Ecole));
+        v.push(entree("Équipe de classe", EQUIPE_ECOLE, NomIcone::Ecole));
+    }
+    // La direction vise le cahier journal et le livret, et corrige l'appel : elle ouvre les mêmes écrans que le
+    // professeur, sur toutes les classes.
+    if !droits.mes_classes && droits.personnel && moteur.a("cahier.viser") {
+        v.push(entree("Appel de l'école", APPEL_ECOLE, NomIcone::Ecole));
+        v.push(entree("Cahier journal", CAHIER_JOURNAL, NomIcone::Ecole));
+        v.push(entree("Livret scolaire", LIVRET_ECOLE, NomIcone::Ecole));
     }
     if droits.voir_classes {
         v.push(entree("Classes", CLASSES, NomIcone::Ecole));
@@ -371,6 +380,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.peut_gerer_referentiel() {
         v.push(entree("Référentiel", REFERENTIEL, NomIcone::Salle));
         v.push(entree("Écoles", ECOLES, NomIcone::Ecole));
+        if !droits.mes_classes {
+            v.push(entree("Équipe de classe", EQUIPE_ECOLE, NomIcone::Ecole));
+        }
         v.push(entree("ONDE et commune", ECOLE_COMMUNE, NomIcone::Ecole));
     }
     if droits.trancher_justificatif {
@@ -906,6 +918,7 @@ mod tests {
                 APPEL_ECOLE,
                 CAHIER_JOURNAL,
                 LIVRET_ECOLE,
+                EQUIPE_ECOLE,
                 DELEGATIONS,
                 ANNUAIRE_PERSONNEL,
                 MISSIONS_PERSONNEL,

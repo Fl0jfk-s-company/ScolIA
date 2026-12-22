@@ -4,9 +4,10 @@ use chrono::NaiveDate;
 use uuid::Uuid;
 
 use crate::{
-    ApiClient, ApiError, AppelEcoleApi, EcoleProfilApi, EntreeCahierJournalSaisieApi,
-    ExportOndeApi, LigneAppelEcoleSaisieApi, ListeCommuneApi, LivretPeriodeApi, Methode,
-    PageCahierJournalApi, PositionLivretApi,
+    ApiClient, ApiError, AppelEcoleApi, ClasseNiveauApi, EcoleProfilApi, EcoleProfilSaisiApi,
+    EntreeCahierJournalSaisieApi, ExportOndeApi, LigneAppelEcoleSaisieApi, ListeCommuneApi,
+    LivretPeriodeApi, MembreEquipeClasseApi, MembreEquipeSaisiApi, Methode, PageCahierJournalApi,
+    PositionLivretApi,
 };
 
 impl ApiClient {
@@ -189,16 +190,17 @@ impl ApiClient {
         .await
     }
 
-    /// `GET /ecoles/onde/{site}/{nature}?au=…`.
+    /// `GET /ecoles/onde/{site}/{nature}?du=…&au=…` (`du` obligatoire hors effectifs).
     pub async fn export_onde_ecole(
         &self,
         site: Uuid,
         nature: &str,
+        du: NaiveDate,
         au: NaiveDate,
     ) -> Result<ExportOndeApi, ApiError> {
         self.appel(
             Methode::Get,
-            &format!("/ecoles/onde/{site}/{nature}?au={au}"),
+            &format!("/ecoles/onde/{site}/{nature}?du={du}&au={au}"),
             None,
         )
         .await
@@ -214,6 +216,79 @@ impl ApiClient {
             Methode::Get,
             &format!("/ecoles/commune/{site}/liste?jour={jour}"),
             None,
+        )
+        .await
+    }
+
+    /// `GET /ecoles/classes/{classe}/equipe` : équipe de la classe (portée jugée par le serveur).
+    pub async fn equipe_classe_ecole(
+        &self,
+        classe: Uuid,
+    ) -> Result<Vec<MembreEquipeClasseApi>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/ecoles/classes/{classe}/equipe"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /ecoles/classes/{classe}/equipe` : affecte une personne (gestion du référentiel).
+    pub async fn affecter_equipe_ecole(
+        &self,
+        classe: Uuid,
+        membre: &MembreEquipeSaisiApi,
+    ) -> Result<MembreEquipeClasseApi, ApiError> {
+        let corps = serde_json::to_value(membre).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            &format!("/ecoles/classes/{classe}/equipe"),
+            Some(corps),
+        )
+        .await
+    }
+
+    /// `POST /ecoles/equipe/{id}/annuler` (204) : annule une affectation, avec trace.
+    pub async fn annuler_equipe_ecole(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(Methode::Post, &format!("/ecoles/equipe/{id}/annuler"), None)
+            .await
+    }
+}
+
+impl ApiClient {
+    /// `POST /ecoles` : crée ou remplace le profil d'école d'un site.
+    pub async fn poser_ecole(
+        &self,
+        saisie: &EcoleProfilSaisiApi,
+    ) -> Result<EcoleProfilApi, ApiError> {
+        let corps = serde_json::json!(saisie);
+        self.appel(Methode::Post, "/ecoles", Some(corps)).await
+    }
+
+    /// `GET /classes/{classe}/niveaux-ecole`.
+    pub async fn niveaux_classe_ecole(
+        &self,
+        classe: Uuid,
+    ) -> Result<Vec<ClasseNiveauApi>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/classes/{classe}/niveaux-ecole"),
+            None,
+        )
+        .await
+    }
+
+    /// `PUT /classes/{classe}/niveaux-ecole` : remplace les niveaux de la classe.
+    pub async fn poser_niveaux_classe_ecole(
+        &self,
+        classe: Uuid,
+        niveaux: &[Uuid],
+    ) -> Result<Vec<ClasseNiveauApi>, ApiError> {
+        let corps = serde_json::json!({ "niveau_ids": niveaux });
+        self.appel(
+            Methode::Put,
+            &format!("/classes/{classe}/niveaux-ecole"),
+            Some(corps),
         )
         .await
     }
