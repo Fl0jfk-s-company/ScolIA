@@ -162,6 +162,28 @@ async fn absent_au_depart_et_non_pret_presents() {
     assert!(x.c.ent.voyage_retour(&prof, x.s.id, vec![RemiseSaisie { participant_id: x.p1, etat: "remis".into(), personne_id: Some(uuid::Uuid::new_v4()) }]).await.is_err());
 }
 
+/// Sortie sans campagne d'autorisations (obligatoire, rien à recueillir) : aucun élève n'est `pret`, mais ceux sans
+/// exigence en suspens partent ; personne ne part = refus. Aucun UPDATE forcé des participants.
+#[tokio::test]
+async fn depart_sans_campagne_d_autorisations() {
+    let Some(x) = suivi().await else { return };
+    sqlx::query("UPDATE ent_sortie SET etat = 'prete' WHERE etablissement_id = $1 AND id = $2")
+        .bind(x.c.etab)
+        .bind(x.s.id)
+        .execute(x.c.ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(etat(&x, x.p0).await, "inscrit");
+    let prof = x.c.a(x.c.prof, Role::Prof);
+    // Personne de présent : le départ n'est pas enregistré.
+    assert!(x.c.ent.voyage_appel_depart(&prof, x.s.id, AppelDepartSaisie { presents: vec![], trousses_absentes_confirmees: false }).await.is_err());
+    assert_eq!(etat_sortie(&x).await, "prete");
+    let r = x.c.ent.voyage_appel_depart(&prof, x.s.id, AppelDepartSaisie { presents: vec![x.p0], trousses_absentes_confirmees: false }).await.unwrap();
+    assert_eq!(r.partis, 1);
+    assert_eq!(etat(&x, x.p0).await, "parti");
+    assert_eq!(etat_sortie(&x).await, "en_cours");
+}
+
 /// VOY-191 : la trousse d'un élève présent non cochée « emportée » bloque l'appel (un nombre, jamais un nom) ; la confirmer le
 /// laisse partir, avec trace au journal ; un absent n'oblige pas à emporter sa trousse.
 #[tokio::test]

@@ -11,8 +11,8 @@ use uuid::Uuid;
 
 use super::modele::libelle_etat_participant;
 use super::modele_jour_j::{
-    composer_appel_etape, composer_depart, composer_retour, nom_complet, nouvelle_cle, partis,
-    prets, resume_appel_etape, resume_depart, resume_retour,
+    a_constater, composer_appel_etape, composer_depart, composer_remise, composer_retour,
+    nom_complet, nouvelle_cle, partis, prets, resume_appel_etape, resume_depart, resume_retour,
 };
 use crate::noyau::ecriture::Ecriture;
 use crate::noyau::erreurs::ErreurChargement;
@@ -197,7 +197,7 @@ fn AppelsEtape(
 
 #[component]
 fn Retour(id: Uuid, liste: Vec<ParticipantDto>, ecriture: Ecriture) -> impl IntoView {
-    let en_route: Vec<ParticipantDto> = liste.into_iter().filter(|p| p.etat == "parti").collect();
+    let en_route: Vec<ParticipantDto> = a_constater(&liste).into_iter().cloned().collect();
     if en_route.is_empty() {
         return ().into_any();
     }
@@ -209,14 +209,17 @@ fn Retour(id: Uuid, liste: Vec<ParticipantDto>, ecriture: Ecriture) -> impl Into
                 let pid = p.id;
                 let nom = nom_complet(&p);
                 let (a, b) = (nom.clone(), nom.clone());
+                let rentre = p.etat == "rentre";
+                let eleve = p.eleve_id;
                 view! {
                     <li class="voy-ligne">
                         <span>{nom}" · "{libelle_etat_participant(&p.etat)}</span>
-                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours libelle_accessible=format!("{a} est rentré")
+                        {rentre.then(|| view! { <Remise id=id participant=pid eleve=eleve nom=a.clone() ecriture=ecriture/> })}
+                        {(!rentre).then(|| view! { <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours libelle_accessible=format!("{a} est rentré")
                             on_click=Callback::new(move |_| ecriture.lancer(async move {
                                 let r = session::client().voyage_retour(id, &[composer_retour(pid, false)]).await?;
                                 Ok(resume_retour(&r))
-                            }))>"Rentré"</Bouton>
+                            }))>"Rentré"</Bouton> })}
                         <Bouton variante=Variante::Discret en_cours=ecriture.en_cours libelle_accessible=format!("{b} part seul, autorisé")
                             on_click=Callback::new(move |_| ecriture.lancer(async move {
                                 let r = session::client().voyage_retour(id, &[composer_retour(pid, true)]).await?;
@@ -228,4 +231,47 @@ fn Retour(id: Uuid, liste: Vec<ParticipantDto>, ecriture: Ecriture) -> impl Into
         </ul>
     }
     .into_any()
+}
+
+/// Remise d'un élève rentré à une personne autorisée : la liste vient de la porte unique de l'accueil, le serveur
+/// revérifie l'autorisation (interdiction prioritaire).
+#[component]
+fn Remise(
+    id: Uuid,
+    participant: Uuid,
+    eleve: Uuid,
+    nom: String,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let personnes = LocalResource::new(move || async move {
+        session::client().voyage_personnes_autorisees(eleve).await
+    });
+    let choix = RwSignal::new(String::new());
+    view! {
+        {move || match personnes.get() {
+            None => view! { <span class="texte-attenue">"Chargement des personnes autorisées…"</span> }.into_any(),
+            Some(Err(_)) => view! { <span class="texte-attenue">"La remise se fait à l'accueil."</span> }.into_any(),
+            Some(Ok(p)) if p.autorisees.is_empty() || p.interdiction_sans_cible => view! {
+                <span class="texte-attenue">"Aucune remise possible ici : voir l'accueil ou la direction."</span>
+            }.into_any(),
+            Some(Ok(p)) => {
+                let options: Vec<(String, String)> = p.autorisees.iter().map(|x| (
+                    x.personne_id.to_string(),
+                    format!("{} {}{}", x.prenom, x.nom, x.relation.as_deref().map(|r| format!(" ({r})")).unwrap_or_default()),
+                )).collect();
+                let nom = nom.clone();
+                view! {
+                    <Selection id=format!("voy-remise-{participant}") libelle="Remis à" valeur=choix options=options/>
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours libelle_accessible=format!("Remettre {nom}")
+                        on_click=Callback::new(move |_| {
+                            let Ok(personne) = Uuid::parse_str(&choix.get_untracked()) else { return };
+                            ecriture.lancer(async move {
+                                let r = session::client().voyage_retour(id, &[composer_remise(participant, personne)]).await?;
+                                Ok(resume_retour(&r))
+                            })
+                        })>"Remettre"</Bouton>
+                }.into_any()
+            }
+        }}
+    }
 }

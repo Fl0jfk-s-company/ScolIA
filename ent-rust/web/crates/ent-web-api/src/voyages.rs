@@ -5,17 +5,16 @@ use ent_types::voyages::{
     AlerteRemiseDto, AppelDepartSaisieDto, AppelEtapeResultatDto, AppelEtapeSaisieDto,
     AppelEtapeVueDto, BilanDecisionSaisieDto, BilanDto, BilanPedagogiqueSaisieDto, BudgetDto,
     CandidatsClasseDto, CirculaireDto, DocumentDto, EncadrantDto, EtapeDto, EtapeSaisieDto,
-    JournalDto, LigneBudgetSaisieDto, ParamsBudgetDto, ParamsCommandeDto, ParticipantDto, RappelDto, RemiseSaisieDto,
-    RepercussionDto, ResultatAjoutDto, ResultatDepartDto,
+    JournalDto, LigneBudgetSaisieDto, ParamsBudgetDto, ParamsCommandeDto, ParticipantDto,
+    RappelDto, RemiseSaisieDto, RepercussionDto, ResultatAjoutDto, ResultatDepartDto,
     ResultatRetourDto, SortieDetailDto, SortieDto, SortieModifDto, SortieResumeDto,
-    SortieSaisieDto, TableauDirectionDto, TerrainSaisieDto, TerrainVueDto,
-    VoyageFamilleDto,
+    SortieSaisieDto, TableauDirectionDto, TerrainSaisieDto, TerrainVueDto, VoyageFamilleDto,
 };
 use ent_types::voyages::{
     ArianeDto, ArianeSaisieDto, ConservationEcheanceDto, ConservationPurgeDto,
     ConservationPurgeResultatDto, ConservationRegleDto, DeliberationDto, DeliberationSaisieDto,
-    IndicateursDto, ProgrammationDecisionDto, ProgrammationDto,
-    ProgrammationListeDto, ProgrammationSaisieDto,
+    IndicateursDto, ProgrammationDecisionDto, ProgrammationDto, ProgrammationListeDto,
+    ProgrammationSaisieDto,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -208,6 +207,19 @@ impl ApiClient {
     /// `GET /voyages/famille` : sorties où mon enfant (ou moi) est inscrit.
     pub async fn voyages_famille(&self) -> Result<Vec<VoyageFamilleDto>, ApiError> {
         self.appel(Methode::Get, "/voyages/famille", None).await
+    }
+
+    /// `GET /accueil/eleves/{id}/personnes-autorisees` : qui peut reprendre l'élève aujourd'hui (remise au retour).
+    pub async fn voyage_personnes_autorisees(
+        &self,
+        eleve: Uuid,
+    ) -> Result<ent_types::accueil::PersonnesAutoriseesDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/accueil/eleves/{eleve}/personnes-autorisees"),
+            None,
+        )
+        .await
     }
 
     /// `GET /personnels/annuaire` : agents du personnel que l'on peut désigner comme encadrants.
@@ -573,8 +585,7 @@ impl ApiClient {
     }
 }
 
-impl ApiClient {
-}
+impl ApiClient {}
 
 impl ApiClient {
     /// `GET /voyages-programmation` : projets de l'année et budget validé.
@@ -625,8 +636,7 @@ impl ApiClient {
     }
 }
 
-impl ApiClient {
-}
+impl ApiClient {}
 
 impl ApiClient {
     /// `GET /voyages/{id}/deliberation`.

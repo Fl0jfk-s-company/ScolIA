@@ -81,6 +81,10 @@ impl PgEnt {
         if s.etat != "prete" {
             return Err(refus(RefusMetier::Conflit, "L'appel de départ se fait sur une sortie prête."));
         }
+        // La destination ou la déclaration ont pu changer depuis que la sortie est « prête » : on revérifie ici
+        // les gardes de l'étranger (R-SV10) et du conseil d'administration avant de laisser partir un groupe.
+        crate::voyages_ariane::exiger_declaration(&mut t, a, &s).await?;
+        crate::voyages_deliberation::exiger_executoire(&mut t, a, &s).await?;
         let lignes: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT id, etat FROM ent_sortie_participant WHERE etablissement_id = $1 AND sortie_id = $2 FOR UPDATE",
         )
@@ -93,14 +97,34 @@ impl PgEnt {
         if saisie.presents.iter().any(|p| !lignes.iter().any(|(i, _)| i == p)) {
             return Err(invalide());
         }
+        // Un élève `inscrit` n'a aucun état `pret` tant qu'aucune campagne n'a été ouverte (sortie obligatoire
+        // sans image ni soins : rien à recueillir). Il part dès qu'aucune exigence bloquante n'est en suspens.
+        let sans_blocage: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT sp.id FROM ent_sortie_participant sp
+              WHERE sp.etablissement_id = $1 AND sp.sortie_id = $2 AND sp.etat = 'inscrit'
+                AND NOT EXISTS (SELECT 1 FROM ent_sortie_exigence x
+                                 WHERE x.etablissement_id = sp.etablissement_id AND x.participant_id = sp.id
+                                   AND x.bloquante AND x.etat NOT IN ('remplie', 'derogee', 'levee'))",
+        )
+        .bind(a.etablissement_id)
+        .bind(id)
+        .fetch_all(&mut *t)
+        .await
+        .map_err(db)?;
+        let lignes: Vec<(Uuid, String)> = lignes
+            .into_iter()
+            .map(|(p, e)| if sans_blocage.contains(&p) { (p, "pret".to_string()) } else { (p, e) })
+            .collect();
         // VOY-191 : rappel bloquant, un nombre seulement (la santé reste au cercle de soins).
         let eleves_presents: Vec<Uuid> = sqlx::query_scalar(
             "SELECT eleve_id FROM ent_sortie_participant
-              WHERE etablissement_id = $1 AND sortie_id = $2 AND id = ANY ($3) AND etat = 'pret'",
+              WHERE etablissement_id = $1 AND sortie_id = $2 AND id = ANY ($3) AND etat IN ('pret', 'inscrit')
+                AND (etat = 'pret' OR id = ANY ($4))",
         )
         .bind(a.etablissement_id)
         .bind(id)
         .bind(&saisie.presents)
+        .bind(&sans_blocage)
         .fetch_all(&mut *t)
         .await
         .map_err(db)?;
@@ -118,7 +142,7 @@ impl PgEnt {
             let apres = match (etat.as_str(), present) {
                 ("pret", true) => "parti",
                 ("pret", false) => "absent_depart",
-                (_, true) if matches!(etat.as_str(), "inscrit" | "bloque") => {
+                (_, true) => {
                     non_prets_presents.push(*pid);
                     continue;
                 }
@@ -139,6 +163,12 @@ impl PgEnt {
             } else {
                 absents += 1;
             }
+        }
+        if partis == 0 {
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Personne n'est prêt à partir : le départ ne peut pas être enregistré.",
+            ));
         }
         let attendus = partis + absents;
         sqlx::query(
@@ -227,7 +257,12 @@ impl PgEnt {
         .fetch_all(&mut *t)
         .await
         .map_err(db)?;
-        let jour = self.jour_etablissement(a.etablissement_id).await?;
+        // Sur la transaction en cours : un second emprunt du pool bloquerait sous charge.
+        let (jour,): (chrono::NaiveDate,) = sqlx::query_as("SELECT ent_aujourdhui_etab($1)")
+            .bind(a.etablissement_id)
+            .fetch_one(&mut *t)
+            .await
+            .map_err(db)?;
         let mut constates = 0;
         for r in &remises {
             let Some((_, etat, eleve_id)) = lignes.iter().find(|(i, _, _)| *i == r.participant_id) else {

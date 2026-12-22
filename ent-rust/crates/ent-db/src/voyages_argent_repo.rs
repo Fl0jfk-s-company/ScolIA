@@ -2307,5 +2307,15 @@ pub(crate) async fn recettes_totales(conn: &mut PgConnection, s: &SortieLigne, e
     for l in &lignes {
         total = somme(total, l.sit.verse_centimes)?;
     }
+    // Frais retenus à un participant sorti (désisté, retiré) : le net encaissé (versé moins remboursé) reste une
+    // recette de la sortie ; sans lui le bilan montrerait un faux déficit pris en charge par l'établissement.
+    let etats = etats_participants(conn, etab, s.id).await?;
+    let cash = verses_cash(conn, etab, s.id).await?;
+    for ((participant, _compte), net) in cash {
+        let sorti = etats.get(&participant).is_some_and(|e| !ETATS_PAYANTS.contains(&e.as_str()));
+        if sorti && net > 0 {
+            total = somme(total, net)?;
+        }
+    }
     Ok(total)
 }

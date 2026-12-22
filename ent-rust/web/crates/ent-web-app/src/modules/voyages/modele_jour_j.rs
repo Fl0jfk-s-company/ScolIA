@@ -39,7 +39,29 @@ pub fn nouvelle_cle() -> Uuid {
 
 /// Participants prêts : ce sont eux qui sont attendus au départ (présélection de l'appel).
 pub fn prets(liste: &[ParticipantDto]) -> Vec<&ParticipantDto> {
-    liste.iter().filter(|p| p.etat == "pret").collect()
+    // Un `inscrit` est présélectionné aussi : sans campagne d'autorisations aucun élève n'est `pret`. Le serveur
+    // refuse ou signale (`non_prets_presents`) ceux dont une exigence bloquante est en suspens.
+    liste
+        .iter()
+        .filter(|p| matches!(p.etat.as_str(), "pret" | "inscrit"))
+        .collect()
+}
+
+/// Participants à constater ou à remettre au retour : partis, ou rentrés mais pas encore remis.
+pub fn a_constater(liste: &[ParticipantDto]) -> Vec<&ParticipantDto> {
+    liste
+        .iter()
+        .filter(|p| matches!(p.etat.as_str(), "parti" | "rentre"))
+        .collect()
+}
+
+/// Remise d'un élève rentré à une personne autorisée (la porte unique contrôle l'autorisation).
+pub fn composer_remise(participant: Uuid, personne: Uuid) -> RemiseSaisieDto {
+    RemiseSaisieDto {
+        participant_id: participant,
+        etat: "remis".into(),
+        personne_id: Some(personne),
+    }
 }
 
 /// Participants partis : ceux qu'on appelle à chaque étape.
@@ -130,7 +152,7 @@ pub fn resume_depart(r: &ResultatDepartDto) -> String {
 
 pub fn resume_retour(r: &ResultatRetourDto) -> String {
     if r.terminee {
-        "Retour constaté : tous les élèves sont rentrés, la sortie est terminée.".into()
+        "Retour constaté : chaque élève est rentré et remis, la sortie est terminée.".into()
     } else {
         format!(
             "{} constat(s) enregistré(s) ; {} élève(s) restent à constater.",
@@ -209,11 +231,21 @@ mod tests {
             p(4, "remis"),
             p(5, "absent_depart"),
         ];
-        assert_eq!(prets(&l).len(), 1);
+        // `inscrit` est présélectionné : le serveur dit s'il peut partir.
+        assert_eq!(prets(&l).len(), 2);
         assert_eq!(
             partis(&l).iter().map(|x| x.id).collect::<Vec<_>>(),
             vec![Uuid::from_u128(3), Uuid::from_u128(4)]
         );
+    }
+
+    #[test]
+    fn le_retour_liste_les_rentres_et_les_remet_a_une_personne() {
+        let l = vec![p(1, "parti"), p(2, "rentre"), p(3, "remis"), p(4, "pret")];
+        assert_eq!(a_constater(&l).len(), 2);
+        let r = composer_remise(Uuid::from_u128(2), Uuid::from_u128(9));
+        assert_eq!(r.etat, "remis");
+        assert_eq!(r.personne_id, Some(Uuid::from_u128(9)));
     }
 
     #[test]
