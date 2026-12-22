@@ -955,9 +955,19 @@ impl PgFoyerRepo {
         etablissement_id: Uuid,
         user_id: Uuid,
     ) -> Result<Vec<Uuid>, DomainError> {
-        sqlx::query_scalar(
-            "SELECT eleve_id FROM ent_eleve_lien_famille WHERE etablissement_id = $1 AND user_id = $2 ORDER BY eleve_id",
-        )
+        self.eleves_de("ent_eleve_lien_famille", etablissement_id, user_id).await
+    }
+
+    /// `eleves_lies` selon une autre règle de lien. `vue` : nom constant, jamais construit depuis une entrée.
+    pub async fn eleves_de(
+        &self,
+        vue: &'static str,
+        etablissement_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Vec<Uuid>, DomainError> {
+        sqlx::query_scalar(&format!(
+            "SELECT DISTINCT eleve_id FROM {vue} WHERE etablissement_id = $1 AND user_id = $2 ORDER BY eleve_id"
+        ))
         .bind(etablissement_id)
         .bind(user_id)
         .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)

@@ -229,10 +229,8 @@ pub(crate) async fn titulaires_destinataires(
     etab: Uuid,
     eleve: Uuid,
     jour: NaiveDate,
-    domaine: Domaine,
+    vue: &'static str,
 ) -> Result<Vec<DestinataireDoc>, EntDbError> {
-    // D-342 : un responsable visé par une interdiction ne reçoit rien sur l'enfant, sauf ce qu'il paie.
-    let vue = if domaine == Domaine::Financier { "ent_eleve_lien_actif" } else { "ent_eleve_lien_famille" };
     let lignes: Vec<(Uuid, String, Option<String>, bool)> = sqlx::query_as(&format!(
         "SELECT p.id, p.nom, p.prenom, p.user_id IS NOT NULL
            FROM {vue} l
@@ -268,6 +266,22 @@ fn nom_complet(prenom: Option<&str>, nom: &str) -> String {
     match prenom.map(str::trim).filter(|p| !p.is_empty()) {
         Some(p) => format!("{p} {}", nom.trim()),
         None => nom.trim().to_string(),
+    }
+}
+
+pub(crate) const VUE_FAMILLE: &str = "ent_eleve_lien_famille";
+pub(crate) const VUE_ARGENT: &str = "ent_eleve_lien_actif";
+pub(crate) const VUE_DEFENSE: &str = "ent_eleve_lien_defense";
+
+/// Liens qui ouvrent un document (D-342). Un titulaire de l'autorité parentale visé par une interdiction ne reçoit rien sur
+/// l'enfant, sauf les documents financiers et la convocation disciplinaire (droits de la défense).
+pub(crate) fn vue_titulaires(nature: &str, domaine: Option<Domaine>) -> &'static str {
+    if domaine == Some(Domaine::Financier) {
+        VUE_ARGENT
+    } else if nature.starts_with("discipline.convocation") {
+        VUE_DEFENSE
+    } else {
+        VUE_FAMILLE
     }
 }
 
@@ -479,7 +493,7 @@ impl PgEnt {
                 None => Vec::new(),
             }
         } else {
-            titulaires_destinataires(&mut tx, a.etablissement_id, eleve_id, jour, Domaine::Scolarite).await?
+            titulaires_destinataires(&mut tx, a.etablissement_id, eleve_id, jour, VUE_FAMILLE).await?
         };
         // Signataire désigné pour la nature : si l'émetteur n'est pas lui, « par délégation » (R-D3, §9.6).
         let designe: Option<(Option<Uuid>,)> = sqlx::query_as(

@@ -25,7 +25,9 @@ END $$;
 
 -- Interdictions en cours qui visent la personne d'un lien : par sa fiche (chaîne de fusions comprise), ou par un simple
 -- nom quand le lien a été créé après l'interdiction et que la direction ne l'a pas confirmé (D25, migration 481).
-CREATE OR REPLACE FUNCTION ent_lien_interdictions(p_etab UUID, p_eleve UUID, p_lien UUID, p_personne UUID, p_cree TIMESTAMPTZ)
+-- `p_maintenant` : instant relu (défaut : maintenant). `p_a_venir` : compte aussi une interdiction qui n'a pas commencé.
+CREATE OR REPLACE FUNCTION ent_lien_interdictions(p_etab UUID, p_eleve UUID, p_lien UUID, p_personne UUID, p_cree TIMESTAMPTZ,
+                                                  p_maintenant TIMESTAMPTZ DEFAULT now(), p_a_venir BOOLEAN DEFAULT false)
 RETURNS TABLE (objet TEXT[], fondement TEXT)
 LANGUAGE sql STABLE
 SET search_path = pg_catalog, public, pg_temp
@@ -34,8 +36,8 @@ AS $$
       FROM public.ent_eleve_interdiction i
      WHERE i.etablissement_id = p_etab AND i.eleve_id = p_eleve
        AND i.levee_le IS NULL
-       AND i.du <= public.ent_aujourdhui_etab(p_etab)
-       AND (i.au IS NULL OR i.au >= public.ent_aujourdhui_etab(p_etab))
+       AND (p_a_venir OR i.du <= public.ent_aujourdhui_etab(p_etab, p_maintenant))
+       AND (i.au IS NULL OR i.au >= public.ent_aujourdhui_etab(p_etab, p_maintenant))
        AND ((i.personne_id IS NOT NULL
              AND i.personne_id IN (SELECT public.ent_internat_personne_chaine(p_etab, p_personne)))
             OR (i.personne_id IS NULL AND p_cree >= i.created_at
@@ -100,6 +102,26 @@ WHERE l.suspendu_le IS NULL
   AND p.fusionnee_dans IS NULL
   AND NOT EXISTS (SELECT 1 FROM ent_lien_interdictions(l.etablissement_id, l.eleve_id, l.id, l.personne_id, l.created_at) i
                    WHERE 'communication' = ANY (i.objet) OR i.fondement = 'ordonnance_protection');
+
+-- Santé (720, 721) et suivi psychologique (2720, qui appelle la même fonction) : la règle ne lisait que les interdictions
+-- rattachées à une fiche. Une interdiction posée sur un simple nom ferme maintenant aussi les liens créés ensuite et non
+-- confirmés. La fermeture dès la pose, avant même le premier jour, reste.
+CREATE OR REPLACE FUNCTION public.ent_san_famille_autorisee(p_etab UUID, p_compte UUID, p_eleve UUID)
+RETURNS BOOLEAN
+LANGUAGE sql STABLE
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+    SELECT EXISTS (
+           SELECT 1 FROM public.ent_eleve_lien_actif l
+            WHERE l.etablissement_id = p_etab AND l.user_id = p_compte AND l.eleve_id = p_eleve
+              AND (CASE WHEN public.ent_internat_eleve_majeur(p_etab, p_eleve, public.ent_aujourdhui_etab(p_etab))
+                        THEN EXISTS (SELECT 1 FROM public.ent_san_acces_majeur m
+                                      WHERE m.etablissement_id = p_etab AND m.eleve_id = p_eleve
+                                        AND m.user_id = p_compte AND m.revoque_le IS NULL)
+                        ELSE l.autorite_parentale END)
+              AND NOT EXISTS (SELECT 1 FROM public.ent_lien_interdictions(l.etablissement_id, l.eleve_id, l.id, l.personne_id,
+                                                                          l.created_at, now(), true)))
+$$;
 
 -- Dossiers de réinscription déjà préparés : l'adresse d'un responsable y était recopiée et restait lisible après sa
 -- protection. Elle se relit désormais sur la fiche de la personne : les copies sont effacées.

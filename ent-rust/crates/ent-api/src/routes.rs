@@ -10441,15 +10441,30 @@ async fn famille_confirmer_reinscription(
     Ok(Json(ScolariteAnneeDto::from(&s)))
 }
 
+#[derive(serde::Deserialize)]
+struct EnfantsQuery {
+    /// `messagerie` ou `discipline` : écrans qui gardent leur propre règle sous interdiction (D-342).
+    pour: Option<String>,
+}
+
 async fn list_mes_enfants(
     State(state): State<AppState>,
     session: EntSession,
+    Query(q): Query<EnfantsQuery>,
 ) -> Result<Json<Vec<EnfantFamilleDto>>, (StatusCode, String)> {
-    let list = state
-        .ent
-        .mes_enfants_for_parent(session.etablissement_id, session.user_id, &session.role)
-        .await
-        .map_err(map_db)?;
+    use ent_db::UsageEnfants;
+    let (etab, user, role) = (session.etablissement_id, session.user_id, &session.role);
+    let usage = match q.pour.as_deref() {
+        None => None,
+        Some("messagerie") => Some(UsageEnfants::Messagerie),
+        Some("discipline") => Some(UsageEnfants::Discipline),
+        Some(_) => return Err((StatusCode::BAD_REQUEST, "usage inconnu".into())),
+    };
+    let list = match usage {
+        None => state.ent.mes_enfants_for_parent(etab, user, role).await,
+        Some(u) => state.ent.mes_enfants_pour(etab, user, role, u).await,
+    }
+    .map_err(map_db)?;
     Ok(Json(list.iter().map(EnfantFamilleDto::from).collect()))
 }
 
