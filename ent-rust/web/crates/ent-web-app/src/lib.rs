@@ -139,6 +139,8 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("classes/:id") view=modules::classes::PageClasse/>
                     <Route path=path!("mes-classes") view=modules::classes::PageMesClasses/>
                     <Route path=path!("vie-scolaire") view=modules::vie_scolaire::PageVieScolaire/>
+                    // Même groupe sans mise en page qu'en fin de liste (limite de 256 enfants directs) : une nouvelle route peut s'ajouter ici.
+                    <ParentRoute path=path!("") view=GroupeRoutes>
                     <Route path=path!("journee") view=modules::journee_vs::PageJourneeVs/>
                     <Route path=path!("assiduite") view=modules::assiduite_vs::PageAssiduite/>
                     <Route path=path!("assiduite/eleves/:id") view=modules::assiduite_vs::dossier::PageDossierAssiduite/>
@@ -211,6 +213,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("cahier/charge") view=modules::cahier::PageChargeClasses/>
                     <Route path=path!("cahier/continuite") view=modules::cahier::PageContinuite/>
                     <Route path=path!("cahier/adaptations/:id") view=modules::cahier::PageAdaptations/>
+                    </ParentRoute>
                     <Route path=path!("cahier/aesh") view=modules::cahier::PageAesh/>
                     <Route path=path!("cahier/visa") view=modules::cahier::PageTenueVisa/>
                     <Route path=path!("cahier/chronologie") view=modules::cahier::PageChronologie/>
