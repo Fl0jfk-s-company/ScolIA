@@ -1,0 +1,9 @@
+# Santé (socle 34, S11) : file de l'infirmerie (arrivées, issues) et registre des PAI pour le cercle de soins ; le PAI de
+# l'élève, en lecture, pour l'élève et la famille. Données de santé : jamais de cache hors ligne. Remise à la famille,
+# consignes et dossiers restent sur le web (D-003).
+GET /sante/infirmerie/etat
+GET /sante/mouvements/file
+POST /sante/mouvements/arrivees
+POST /sante/mouvements/{id}/issue
+GET /sante/pai-v2/registre
+GET /sante/eleves/{id}/pai-v2
