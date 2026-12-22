@@ -395,6 +395,13 @@ pub struct BankRapprochementSummary {    pub lines: usize,
     pub errors: usize,
 }
 
+/// Écran qui demande la liste des enfants et garde une règle propre sous interdiction (D-342).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UsageEnfants {
+    Messagerie,
+    Discipline,
+}
+
 /// Enfant vu depuis le portail famille (lien + flags).
 #[derive(Debug, Clone)]
 pub struct EnfantFamille {
@@ -5928,6 +5935,45 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 peut_voir_vs: lien.peut_voir_vs,
                 peut_justifier_absence: lien.peut_justifier_absence,
                 peut_autoriser_sorties: lien.peut_autoriser_sorties,
+            });
+        }
+        Ok(out)
+    }
+
+    /// `mes_enfants_for_parent`, complété des enfants qu'une interdiction retire de l'espace famille mais que cet usage laisse
+    /// ouverts (D-342) : nom et prénom seulement, aucun droit.
+    pub async fn mes_enfants_pour(
+        &self,
+        etablissement_id: Uuid,
+        parent_user_id: Uuid,
+        role: &str,
+        usage: UsageEnfants,
+    ) -> Result<Vec<EnfantFamille>, EntDbError> {
+        let mut out = self.mes_enfants_for_parent(etablissement_id, parent_user_id, role).await?;
+        let mut autres = match usage {
+            UsageEnfants::Messagerie => {
+                self.foyers.eleves_de("ent_eleve_lien_communicant", etablissement_id, parent_user_id).await?
+            }
+            UsageEnfants::Discipline => {
+                let convoque = self.eleves_en_procedure(etablissement_id, parent_user_id).await?;
+                let mut l = self.foyers.eleves_de("ent_eleve_lien_defense", etablissement_id, parent_user_id).await?;
+                l.retain(|e| convoque.contains(e));
+                l
+            }
+        };
+        autres.retain(|id| !out.iter().any(|e| e.eleve.id == *id));
+        for id in autres {
+            let Some(mut eleve) = self.eleves.get(etablissement_id, id).await? else {
+                continue;
+            };
+            eleve.classe = None;
+            out.push(EnfantFamille {
+                eleve,
+                lien: "autre".into(),
+                peut_voir_notes: false,
+                peut_voir_vs: false,
+                peut_justifier_absence: false,
+                peut_autoriser_sorties: false,
             });
         }
         Ok(out)
@@ -17462,7 +17508,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             return Ok(PageFils { fils, suivant });
         }
         if parsed == Role::Parent {
-            let lies = self.eleves_lies(etablissement_id, actor_user_id).await?;
+            let lies = self.foyers.eleves_de("ent_eleve_lien_communicant", etablissement_id, actor_user_id).await?;
             if let Some(eid) = eleve_id {
                 if !lies.contains(&eid) {
                     return Err(EntDbError::Forbidden);

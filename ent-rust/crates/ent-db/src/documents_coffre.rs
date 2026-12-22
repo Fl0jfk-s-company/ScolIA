@@ -35,7 +35,7 @@ use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 use crate::documents::*;
-use crate::documents_natures::{est_majeur, titulaires_destinataires};
+use crate::documents_natures::{est_majeur, titulaires_destinataires, vue_titulaires, VUE_ARGENT, VUE_DEFENSE, VUE_FAMILLE};
 use crate::documents_repo::{journaliser, publier, texte, DocumentLu};
 use crate::documents_zip::EcrivainZip;
 use crate::notifications::{notifier_personne, EnvoiAPlanifier};
@@ -207,8 +207,10 @@ struct ContexteCoffre {
     titulaires: TitulairesCoffre,
     /// (personne, élève) : lien portant l'autorité parentale, actif au jour, sans interdiction en cours.
     liens: HashSet<(Uuid, Uuid)>,
-    /// Les mêmes, interdictions ignorées : un payeur visé par une interdiction garde ses documents financiers.
+    /// Les mêmes, interdictions ignorées : un titulaire visé par une interdiction garde les documents financiers.
     liens_argent: HashSet<(Uuid, Uuid)>,
+    /// Droits de la défense : la convocation disciplinaire reste ouverte au titulaire visé par une interdiction de remise.
+    liens_defense: HashSet<(Uuid, Uuid)>,
     majeurs: HashSet<Uuid>,
 }
 
@@ -249,8 +251,14 @@ impl ContexteCoffre {
         match c.eleve_id {
             // Document qui parle d'un élève : le lien du jour doit porter l'autorité parentale ; passé la majorité,
             // les parents ne gardent que ce qui relève du payeur.
-            Some(e) if dom == Domaine::Financier => self.liens_argent.contains(&(p, e)),
-            Some(e) => self.liens.contains(&(p, e)) && !self.majeurs.contains(&e),
+            Some(e) => {
+                let liens = match vue_titulaires(&c.nature_code, Some(dom)) {
+                    VUE_ARGENT => return self.liens_argent.contains(&(p, e)),
+                    VUE_DEFENSE => &self.liens_defense,
+                    _ => &self.liens,
+                };
+                liens.contains(&(p, e)) && !self.majeurs.contains(&e)
+            }
             // Document « pour moi » : factures dont on est payeur, documents qui concernent la personne.
             None => true,
         }
@@ -349,7 +357,7 @@ pub(crate) async fn liens_autorite(
     personnes: &[Uuid],
     jour: NaiveDate,
 ) -> Result<HashSet<(Uuid, Uuid)>, EntDbError> {
-    liens_de(conn, "ent_eleve_lien_famille", etab, personnes, jour).await
+    liens_de(conn, VUE_FAMILLE, etab, personnes, jour).await
 }
 
 /// `vue` : nom constant, jamais construit depuis une entrée.
@@ -412,13 +420,15 @@ async fn charger(
         .into_iter()
         .collect();
     let liens = liens_autorite(&mut *conn, etab, &t.personnes, jour).await?;
-    let liens_argent = liens_de(&mut *conn, "ent_eleve_lien_actif", etab, &t.personnes, jour).await?;
+    let liens_argent = liens_de(&mut *conn, VUE_ARGENT, etab, &t.personnes, jour).await?;
+    let liens_defense = liens_de(&mut *conn, VUE_DEFENSE, etab, &t.personnes, jour).await?;
     let majeurs = majeurs_parmi(&mut *conn, etab, &eleves, jour).await?;
     Ok((
         ContexteCoffre {
             titulaires: t,
             liens,
             liens_argent,
+            liens_defense,
             majeurs,
         },
         cands,
@@ -794,7 +804,7 @@ impl PgEnt {
         let jour = jour_etab(&mut tx, a.etablissement_id).await?;
         let mut sortie = Vec::new();
         if let Some(e) = doc.eleve_id {
-            for t in titulaires_destinataires(&mut tx, a.etablissement_id, e, jour, domaine).await? {
+            for t in titulaires_destinataires(&mut tx, a.etablissement_id, e, jour, vue_titulaires(&doc.nature_code, Some(domaine))).await? {
                 if let (Some(p), Some(nom)) = (t.personne_id, t.nom) {
                     sortie.push(DestinatairePossible {
                         genre: "personne",
@@ -1293,8 +1303,8 @@ async fn destinataire_valable(
                         );
                     }
                 } else {
-                    // Un payeur visé par une interdiction garde ses documents financiers, et eux seuls (D-342).
-                    let vue = if dom == Domaine::Financier { "ent_eleve_lien_actif" } else { "ent_eleve_lien_famille" };
+                    // Un titulaire visé par une interdiction garde les documents financiers et sa convocation (D-342).
+                    let vue = vue_titulaires(&doc.nature_code, Some(dom));
                     if !liens_de(&mut *conn, vue, etab, &[p], jour).await?.contains(&(p, e)) {
                         return non("cette personne ne peut pas recevoir ce document : autorité parentale absente, lien suspendu ou interdiction en cours");
                     }
@@ -1779,6 +1789,7 @@ mod tests {
             },
             liens: liens.iter().copied().collect(),
             liens_argent: liens.iter().copied().collect(),
+            liens_defense: liens.iter().copied().collect(),
             majeurs: majeurs.iter().copied().collect(),
         }
     }

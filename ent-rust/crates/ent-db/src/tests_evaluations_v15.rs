@@ -605,3 +605,32 @@ async fn programmation_relue_a_l_heure_et_bloquants() {
         Err(EntDbError::Domain(DomainError::NotFound))
     ));
 }
+
+/// D-342 : sous interdiction de remise, le bulletin est fermé au père ; le réglage de la direction le rouvre (liste, PDF,
+/// destinataire figé), le refermer le referme. Jamais sous interdiction de communication.
+#[tokio::test]
+async fn bulletin_laisse_par_la_direction_au_responsable_interdit() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let m = monde(&ent, &cast).await;
+    let (etab, dir, lea, eleve) = (m.etab, cast.direction.user_id, cast.parent_lea.user_id, m.eleves[0]);
+    periode_prete(&ent, &cast, &m).await;
+    let lea_p = personne_du_compte(&ent, etab, eleve, lea).await;
+    exec(&ent, "UPDATE ent_eleve_lien SET autorite_parentale = true WHERE etablissement_id = $1 AND eleve_id = $2 AND personne_id = $3", &[etab, eleve, lea_p]).await;
+    interdire(&ent, etab, eleve, Some(lea_p), dir).await;
+    exec(&ent, "UPDATE ent_eleve_interdiction SET objet = ARRAY['remise'] WHERE etablissement_id = $1 AND eleve_id = $2", &[etab, eleve]).await;
+    let regler = |oui: bool| ent.definir_reglage_responsable_interdit_for_actor(etab, dir, DIR, oui, oui.then_some("Droit d'être informé"));
+    regler(true).await.unwrap();
+    ent.publier_bulletins_for_actor(etab, dir, DIR, &PublierBulletinsBody { classe_id: m.classe, periode_id: m.periode }).await.unwrap();
+    let (b, _) = bulletin_publie(&ent, etab, eleve, m.periode).await;
+    let (fige,): (i64,) = sqlx::query_as("SELECT count(*) FROM eva_v15_destinataire WHERE bulletin_id = $1 AND user_id = $2")
+        .bind(b).bind(lea).fetch_one(ent.pool_verif()).await.unwrap();
+    assert_eq!(fige, 1, "destinataire du bulletin");
+    assert_eq!(ent.bulletins_eleve_for_actor(etab, lea, "parent", eleve).await.unwrap().len(), 1);
+    ent.bulletin_pdf_for_actor(etab, lea, "parent", b).await.expect("réglage ouvert");
+    regler(false).await.unwrap();
+    assert!(introuvable_ou_interdit(ent.bulletin_pdf_for_actor(etab, lea, "parent", b).await), "réglage fermé");
+    assert!(introuvable_ou_interdit(ent.bulletins_eleve_for_actor(etab, lea, "parent", eleve).await));
+    regler(true).await.unwrap();
+    exec(&ent, "UPDATE ent_eleve_interdiction SET objet = ARRAY['communication'] WHERE etablissement_id = $1 AND eleve_id = $2", &[etab, eleve]).await;
+    assert!(introuvable_ou_interdit(ent.bulletin_pdf_for_actor(etab, lea, "parent", b).await), "communication interdite");
+}

@@ -21,7 +21,7 @@ use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 use crate::champs_chiffres::ChampsSensibles;
-use crate::documents_natures::{est_majeur, titulaires_destinataires};
+use crate::documents_natures::{est_majeur, titulaires_destinataires, vue_titulaires};
 use crate::documents_repo::{journaliser, publier, texte};
 use crate::documents_signature::*;
 use crate::ref_commun::{db, introuvable, invalide, Acteur};
@@ -409,21 +409,23 @@ async fn modes_du_signataire(
     Ok(l.into_iter().map(|x| x.0).collect())
 }
 
-/// Une famille accuse ou signe tant que son lien est actif : titulaire encore en droit à la date du jour.
+/// Une famille accuse ou signe tant que son lien est actif : titulaire encore en droit à la date du jour, pour cette nature.
 pub(crate) async fn titulaire_en_droit(
     conn: &mut PgConnection,
     etab: Uuid,
     personne_id: Uuid,
     eleve_id: Uuid,
     jour: NaiveDate,
+    nature: &str,
 ) -> Result<bool, EntDbError> {
-    let (ok,): (bool,) = sqlx::query_as(
-        "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_famille l
+    let vue = vue_titulaires(nature, None);
+    let (ok,): (bool,) = sqlx::query_as(&format!(
+        "SELECT EXISTS (SELECT 1 FROM {vue} l
                          WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.personne_id = $3
                            AND l.autorite_parentale AND l.suspendu_le IS NULL
                            AND (l.date_debut IS NULL OR l.date_debut <= $4)
                            AND (l.date_fin IS NULL OR l.date_fin >= $4))",
-    )
+    ))
     .bind(etab)
     .bind(eleve_id)
     .bind(personne_id)
@@ -889,7 +891,7 @@ impl PgEnt {
                 tous.push(SignataireDemande::eleve(eleve));
             } else {
                 if n.regle != RegleAccord::Aucun {
-                    let titulaires = titulaires_destinataires(&mut tx, a.etablissement_id, eleve, jour, crate::documents::Domaine::Scolarite).await?;
+                    let titulaires = titulaires_destinataires(&mut tx, a.etablissement_id, eleve, jour, vue_titulaires(n.code, None)).await?;
                     if titulaires.is_empty() {
                         return Err(refus(RefusMetier::Conflit, "aucun titulaire en droit de signer pour cet élève"));
                     }
@@ -916,7 +918,7 @@ impl PgEnt {
                     let (Some(p), Some(e)) = (s.personne_id, l.eleve_id) else {
                         return Err(refus(RefusMetier::Invalide, "un titulaire se désigne par sa personne, pour l'élève du document"));
                     };
-                    if !titulaire_en_droit(&mut tx, a.etablissement_id, p, e, jour).await? {
+                    if !titulaire_en_droit(&mut tx, a.etablissement_id, p, e, jour, n.code).await? {
                         return Err(refus(RefusMetier::Conflit, "cette personne n'est pas titulaire en droit de l'élève du document"));
                     }
                 }
@@ -1490,13 +1492,13 @@ impl PgEnt {
             let role: String = r.get("role");
             let personne: Option<Uuid> = r.get("personne_id");
             let eleve: Option<Uuid> = r.get("eleve_id");
+            let nature: String = r.get("nature_code");
             if role == "titulaire" {
                 match (personne, eleve) {
-                    (Some(p), Some(e)) if titulaire_en_droit(&mut tx, a.etablissement_id, p, e, jour).await? => {}
+                    (Some(p), Some(e)) if titulaire_en_droit(&mut tx, a.etablissement_id, p, e, jour, &nature).await? => {}
                     _ => continue,
                 }
             }
-            let nature: String = r.get("nature_code");
             let formule = if role == "etablissement" {
                 let pouvoir = self.peut_signer_compte(a.etablissement_id, a.user_id, &nature).await?;
                 if !pouvoir.autorise {
@@ -1562,23 +1564,24 @@ pub(crate) async fn signataire_en_droit(
     signataire_id: Uuid,
 ) -> Result<bool, EntDbError> {
     let jour = jour_etab(conn, etab).await?;
-    let (ok,): (bool,) = sqlx::query_as(
-        "SELECT COALESCE((SELECT s.role <> 'titulaire' OR EXISTS (
-                    SELECT 1 FROM ent_eleve_lien_famille l
-                      JOIN ent_doc_circuit c ON c.etablissement_id = s.etablissement_id AND c.id = s.circuit_id
-                      JOIN ent_doc_document d ON d.etablissement_id = c.etablissement_id AND d.id = c.document_id
-                     WHERE l.etablissement_id = s.etablissement_id AND l.personne_id = s.personne_id AND l.eleve_id = d.eleve_id
-                       AND l.autorite_parentale AND l.suspendu_le IS NULL
-                       AND (l.date_debut IS NULL OR l.date_debut <= $3) AND (l.date_fin IS NULL OR l.date_fin >= $3))
-                   FROM ent_doc_signataire s WHERE s.etablissement_id = $1 AND s.id = $2), false)",
+    let ligne: Option<(String, Option<Uuid>, Option<Uuid>, String)> = sqlx::query_as(
+        "SELECT s.role, s.personne_id, d.eleve_id, d.nature_code
+           FROM ent_doc_signataire s
+           JOIN ent_doc_circuit c ON c.etablissement_id = s.etablissement_id AND c.id = s.circuit_id
+           JOIN ent_doc_document d ON d.etablissement_id = c.etablissement_id AND d.id = c.document_id
+          WHERE s.etablissement_id = $1 AND s.id = $2",
     )
     .bind(etab)
     .bind(signataire_id)
-    .bind(jour)
-    .fetch_one(conn)
+    .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(ok)
+    match ligne {
+        None => Ok(false),
+        Some((role, ..)) if role != "titulaire" => Ok(true),
+        Some((_, Some(p), Some(e), nature)) => titulaire_en_droit(conn, etab, p, e, jour, &nature).await,
+        Some(_) => Ok(false),
+    }
 }
 
 pub(crate) async fn est_signataire_du_circuit(

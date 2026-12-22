@@ -2898,6 +2898,22 @@ impl PgEnt {
 
     // ── Famille et élève (DIS-174, DIS-277) ─────────────────────────────────────────────────────────────────
 
+    /// Élèves dont une procédure m'est adressée comme représentant légal (non retiré).
+    pub(crate) async fn eleves_en_procedure(&self, etab: Uuid, user: Uuid) -> Result<Vec<Uuid>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query_scalar(
+            "SELECT DISTINCT p.eleve_id FROM ent_dis_procedure p
+               JOIN ent_dis_procedure_destinataire d ON d.etablissement_id = p.etablissement_id AND d.procedure_id = p.id
+              WHERE p.etablissement_id = $1 AND d.user_id = $2 AND d.qualite = $3 AND d.retire_le IS NULL",
+        )
+        .bind(etab)
+        .bind(user)
+        .bind(QualiteDestinataire::RepresentantLegal.code())
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)
+    }
+
     /// Procédures de l'élève vues par sa famille ou par lui-même : seulement celles dont il est destinataire et qui
     /// lui ont adressé une pièce ; une procédure dont la sanction est effacée disparaît (R-DS25).
     pub async fn discipline_procedures_famille_d3_for_actor(
