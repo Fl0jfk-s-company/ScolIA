@@ -22,7 +22,7 @@ use crate::espaces_quota::occupation_assurer;
 use crate::espaces_service::*;
 use crate::notifications::db;
 use crate::service::{EntDbError, PgEnt};
-use crate::tenant_tx::TenantTx;
+use crate::tenant_tx::{etablissements_systeme, ContexteSysteme, TenantTx};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 use serde_json::json;
@@ -114,6 +114,12 @@ impl PgEnt {
     /// reprise » (hors publics) sont ignorés.
     pub async fn espaces_proposer_cours(&self, etab: Uuid, annee: Uuid, maintenant: DateTime<Utc>) -> Result<BilanProposition, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Deux passes simultanées (deux instances du serveur) : la seconde attend, relit et ne trouve plus rien à proposer.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 2644))")
+            .bind(etab)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
         let fin: Option<NaiveDate> = sqlx::query_scalar("SELECT date_fin FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -213,6 +219,50 @@ impl PgEnt {
         }
         tx.commit().await.map_err(db)?;
         Ok(bilan)
+    }
+
+    /// Passe d'ordonnanceur (ETR-100) : propose les espaces des cours de **l'année en cours** (à la date de chaque
+    /// établissement) dans tous les établissements. Rejouable à volonté : un cours créé, ou pourvu d'un professeur, en cours
+    /// d'année reçoit son espace à la passe suivante. L'échec d'un établissement n'arrête pas les autres.
+    pub async fn espaces_proposer_cours_tous_etablissements(&self, maintenant: DateTime<Utc>) -> Result<BilanProposition, EntDbError> {
+        let etabs = etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("espaces_proposition")).await.map_err(db)?;
+        let mut total = BilanProposition::default();
+        for etab in etabs {
+            match self.espaces_proposer_annee_en_cours(etab, maintenant).await {
+                Ok(b) => {
+                    total.proposes += b.proposes;
+                    total.sans_professeur += b.sans_professeur;
+                }
+                Err(e) => tracing::warn!(%etab, erreur = %e, "espaces : proposition des espaces de cours"),
+            }
+        }
+        Ok(total)
+    }
+
+    /// Propose les espaces de cours de l'année scolaire en cours d'un établissement (rien hors de l'année : vacances d'été).
+    pub async fn espaces_proposer_annee_en_cours(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<BilanProposition, EntDbError> {
+        let annees: Vec<Uuid> = {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let jour = jour_a(&mut tx, etab, maintenant).await?;
+            let l = sqlx::query_scalar(
+                "SELECT id FROM ent_annee_scolaire
+                  WHERE etablissement_id = $1 AND date_debut <= $2 AND date_fin >= $2 AND statut <> 'cloturee' ORDER BY date_debut, id",
+            )
+            .bind(etab)
+            .bind(jour)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            tx.commit().await.map_err(db)?;
+            l
+        };
+        let mut total = BilanProposition::default();
+        for annee in annees {
+            let b = self.espaces_proposer_cours(etab, annee, maintenant).await?;
+            total.proposes += b.proposes;
+            total.sans_professeur += b.sans_professeur;
+        }
+        Ok(total)
     }
 
     /// ETR-101 : ouvre un espace proposé aux élèves à la date choisie (défaut : premier jour de cours de l'année, ou
@@ -402,6 +452,24 @@ impl PgEnt {
                 if !en_cours {
                     // Même message que « inconnu » : on ne révèle pas l'existence d'un élève hors de sa portée.
                     return Err(invalide("Cet élève ne peut pas être ajouté à cet espace."));
+                }
+                // Un groupe se compose des élèves de l'espace de cours parent (ETR-103) : ajouté d'abord au parent.
+                if e.type_espace == "groupe" {
+                    let du_parent: bool = sqlx::query_scalar(
+                        "SELECT EXISTS (SELECT 1 FROM ent_espace x
+                                          JOIN LATERAL ent_espace_membres_a($1, x.parent_espace_id, $3) mp ON mp.personne_id = $4
+                                         WHERE x.etablissement_id = $1 AND x.id = $2)",
+                    )
+                    .bind(etab)
+                    .bind(espace_id)
+                    .bind(jour)
+                    .bind(m.personne_id)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(db)?;
+                    if !du_parent {
+                        return Err(invalide("Cet élève n'appartient pas à l'espace de cours du groupe."));
+                    }
                 }
             }
             None => exiger_collegue_actif(&mut tx, etab, m.personne_id, jour).await?,
@@ -693,10 +761,13 @@ impl PgEnt {
         exiger_ouvert(&ec)?;
         annee_de(&mut tx, etab, source).await?;
         annee_de(&mut tx, etab, cible).await?;
-        let (annee_s, annee_c): (Uuid, Uuid) = (
+        let (annee_s, annee_c): (Option<Uuid>, Option<Uuid>) = (
             sqlx::query_scalar("SELECT annee_id FROM ent_espace WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(source).fetch_one(&mut *tx).await.map_err(db)?,
             sqlx::query_scalar("SELECT annee_id FROM ent_espace WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(cible).fetch_one(&mut *tx).await.map_err(db)?,
         );
+        let (Some(annee_s), Some(annee_c)) = (annee_s, annee_c) else {
+            return Err(conflit("On ne reconduit qu'entre deux espaces rattachés à une année scolaire."));
+        };
         let (debut_s, debut_c): (NaiveDate, NaiveDate) = (
             sqlx::query_scalar("SELECT date_debut FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(annee_s).fetch_one(&mut *tx).await.map_err(db)?,
             sqlx::query_scalar("SELECT date_debut FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(annee_c).fetch_one(&mut *tx).await.map_err(db)?,

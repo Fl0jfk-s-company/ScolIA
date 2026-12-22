@@ -523,29 +523,65 @@ impl PgEnt {
     pub async fn espaces_lister(&self, etab: Uuid, user: Uuid, role: &str, maintenant: DateTime<Utc>) -> Result<Vec<EspaceResume>, EntDbError> {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
+        // `ent_espace_membres_a` est la seule source des droits, mais l'évaluer pour chaque espace de l'établissement coûte une
+        // seconde (des centaines d'espaces de cours). On part donc des liens de la personne (index) : `candidats` est un
+        // **sur-ensemble sans dates** (cours, classes et équipes d'hier compris, pour les espaces archivés), et la fonction ne
+        // tranche que sur ceux-là. `MATERIALIZED` : le filtre coûteux ne remonte jamais avant la présélection.
         let lignes = sqlx::query(&format!(
-            "SELECT {COLONNES_ESPACE}
-               FROM ent_espace e
+            "WITH moi AS (
+                 SELECT p.user_id, p.eleve_id FROM ent_personne p WHERE p.etablissement_id = $1 AND p.id = $2),
+             mes_services AS (
+                 SELECT s.cours_id, s.classe_id FROM moi
+                   JOIN ent_service_enseignement s ON s.etablissement_id = $1 AND s.prof_user_id = moi.user_id
+                 UNION
+                 SELECT s.cours_id, s.classe_id FROM ent_agent ag
+                   JOIN ent_service_intervenant i ON i.etablissement_id = $1 AND i.agent_id = ag.id AND i.annule_le IS NULL
+                   JOIN ent_service_enseignement s ON s.etablissement_id = $1 AND s.id = i.service_id
+                  WHERE ag.etablissement_id = $1 AND ag.personne_id = $2),
+             mes_affectations AS (
+                 SELECT af.annee_id, af.classe_id, af.groupe_id FROM moi
+                   JOIN ent_affectation af ON af.etablissement_id = $1 AND af.eleve_id = moi.eleve_id),
+             mes_cours AS (
+                 SELECT cours_id FROM mes_services
+                 UNION
+                 SELECT c.id FROM mes_affectations af
+                   JOIN ent_cours c ON c.etablissement_id = $1 AND c.annee_id = af.annee_id AND c.classe_id = af.classe_id
+                 UNION
+                 SELECT c.id FROM mes_affectations af
+                   JOIN ent_cours c ON c.etablissement_id = $1 AND c.annee_id = af.annee_id AND c.groupe_id = af.groupe_id
+                 UNION
+                 SELECT cm.cours_id FROM moi
+                   JOIN ent_cours_membre cm ON cm.etablissement_id = $1 AND cm.eleve_id = moi.eleve_id
+                    AND cm.nature = 'inclusion' AND cm.annulee_le IS NULL),
+             espaces_cours AS (
+                 SELECT a.espace_id FROM mes_cours mc
+                   JOIN ent_espace_ancrage a ON a.etablissement_id = $1 AND a.type = 'cours' AND a.cours_id = mc.cours_id),
+             candidats AS MATERIALIZED (
+                 SELECT espace_id FROM espaces_cours
+                 UNION
+                 SELECT g.id FROM espaces_cours ec
+                   JOIN ent_espace g ON g.etablissement_id = $1 AND g.parent_espace_id = ec.espace_id AND g.type = 'groupe'
+                 UNION
+                 SELECT a.espace_id FROM ent_espace_ancrage a
+                  WHERE a.etablissement_id = $1 AND a.type = 'classe'
+                    AND a.classe_id IN (SELECT classe_id FROM mes_services UNION SELECT classe_id FROM mes_affectations)
+                 UNION
+                 SELECT a.espace_id FROM ent_agent ag
+                   JOIN ent_equipe_membre em ON em.etablissement_id = $1 AND em.agent_id = ag.id
+                   JOIN ent_espace_ancrage a ON a.etablissement_id = $1 AND a.type = 'equipe' AND a.equipe_id = em.equipe_id
+                  WHERE ag.etablissement_id = $1 AND ag.personne_id = $2
+                 UNION
+                 SELECT m.espace_id FROM ent_espace_membre_ajoute m
+                  WHERE m.etablissement_id = $1 AND m.personne_id = $2 AND m.retire_le IS NULL),
+             mes_espaces AS MATERIALIZED (
+                 SELECT DISTINCT c.espace_id FROM candidats c
+                   JOIN LATERAL ent_espace_membres_a($1, c.espace_id, $3) m ON m.personne_id = $2
+                 UNION
+                 SELECT a.espace_id FROM ent_espace_ancrage a
+                  WHERE a.etablissement_id = $1 AND a.type = 'personne' AND a.personne_id = $2)
+             SELECT {COLONNES_ESPACE}
+               FROM ent_espace e JOIN mes_espaces me ON me.espace_id = e.id
               WHERE e.etablissement_id = $1 AND e.etat <> 'efface'
-                AND ((e.type = 'personnel' AND EXISTS (
-                         SELECT 1 FROM ent_espace_ancrage a
-                          WHERE a.etablissement_id = e.etablissement_id AND a.espace_id = e.id
-                            AND a.type = 'personne' AND a.personne_id = $2))
-                  OR (e.type <> 'personnel' AND EXISTS (
-                         SELECT 1 FROM ent_espace_membres_a(e.etablissement_id, e.id, $3) m
-                          WHERE m.personne_id = $2)
-                      AND (e.type NOT IN ('cours') OR EXISTS (SELECT 1 FROM ent_personne el WHERE el.etablissement_id = e.etablissement_id AND el.id = $2 AND el.eleve_id IS NOT NULL) OR EXISTS (
-                         SELECT 1 FROM ent_espace_ancrage a
-                           JOIN ent_service_enseignement s ON s.etablissement_id = a.etablissement_id AND s.cours_id = a.cours_id
-                          WHERE a.etablissement_id = e.etablissement_id AND a.espace_id = e.id
-                            AND (EXISTS (SELECT 1 FROM ent_personne pp WHERE pp.etablissement_id = a.etablissement_id
-                                           AND pp.id = $2 AND pp.user_id = s.prof_user_id)
-                              OR EXISTS (SELECT 1 FROM ent_service_intervenant i
-                                           JOIN ent_agent ag ON ag.etablissement_id = i.etablissement_id AND ag.id = i.agent_id
-                                          WHERE i.etablissement_id = a.etablissement_id AND i.service_id = s.id
-                                            AND ag.personne_id = $2))
-                         UNION ALL SELECT 1 FROM ent_espace_membre_ajoute x
-                          WHERE x.etablissement_id = e.etablissement_id AND x.espace_id = e.id AND x.personne_id = $2))))
               ORDER BY (e.type = 'personnel') DESC, e.derniere_activite_le DESC, e.libelle"
         ))
         .bind(etab)

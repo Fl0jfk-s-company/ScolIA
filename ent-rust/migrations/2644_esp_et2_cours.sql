@@ -73,12 +73,16 @@ DO $$ BEGIN
     END IF;
 END $$;
 
+-- Les espaces de groupe d'un espace de cours (liste « mes espaces », archivage qui suit le parent).
+CREATE INDEX IF NOT EXISTS ent_espace_parent_idx
+    ON ent_espace (etablissement_id, parent_espace_id) WHERE parent_espace_id IS NOT NULL;
+
 -- Membres effectifs d'un espace à une date (R-ET11). `security invoker` : la RLS d'établissement du compte s'applique.
 CREATE OR REPLACE FUNCTION ent_espace_membres_a(p_etab UUID, p_espace UUID, p_jour DATE)
 RETURNS TABLE (personne_id UUID, role TEXT, origine TEXT)
 LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
     WITH e AS (
-        SELECT x.id, x.type, x.etat, x.ouvert_eleves_le, x.contributions_eleves_ouvertes,
+        SELECT x.id, x.type, x.etat, x.parent_espace_id, x.ouvert_eleves_le, x.contributions_eleves_ouvertes,
                -- Un espace de groupe (lot ET3) a pour animateurs les professeurs du cours de son espace parent.
                COALESCE(a.cours_id, CASE WHEN x.type = 'groupe' THEN pa.cours_id END) AS cours_id,
                a.classe_id, a.equipe_id, y.date_fin AS fin_annee,
@@ -117,6 +121,8 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
           JOIN ent_service_enseignement s ON s.etablissement_id = p_etab AND s.classe_id = e.classe_id AND s.etat IN ('ouvert', 'clos')
           JOIN ent_personne pe ON pe.etablissement_id = p_etab AND pe.user_id = s.prof_user_id AND pe.fusionnee_dans IS NULL
          WHERE e.type = 'classe'
+           -- Même repli que `profs` : dès qu'une intervention existe, ce sont ses dates qui font foi (un professeur parti sort).
+           AND NOT EXISTS (SELECT 1 FROM ent_service_intervenant z WHERE z.etablissement_id = p_etab AND z.service_id = s.id)
         UNION ALL
         SELECT pe.id, CASE WHEN s.professeur_principal THEN 'animateur' ELSE 'contributeur' END
           FROM e
@@ -134,6 +140,9 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
           FROM e
           JOIN ent_affectation af ON af.etablissement_id = p_etab AND af.classe_id = e.classe_id
            AND af.date_debut <= e.jour_calcul AND (af.date_fin IS NULL OR af.date_fin >= e.jour_calcul)
+          -- Un élève sorti de l'établissement n'est plus membre, même si son affectation est restée ouverte (comme le public d'un cours).
+          JOIN ent_eleve el ON el.etablissement_id = p_etab AND el.id = af.eleve_id
+           AND (el.date_sortie IS NULL OR el.date_sortie > e.jour_calcul)
           JOIN ent_personne pe ON pe.etablissement_id = p_etab AND pe.eleve_id = af.eleve_id AND pe.fusionnee_dans IS NULL
          WHERE e.type = 'classe' AND e.etat IN ('ouvert', 'archive')
            AND e.ouvert_eleves_le IS NOT NULL AND e.ouvert_eleves_le <= p_jour
@@ -154,7 +163,8 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
           FROM e
           JOIN LATERAL ent_public_cours_jour(p_etab, e.jour_calcul, e.cours_id) pc ON true
           JOIN ent_personne pe ON pe.etablissement_id = p_etab AND pe.eleve_id = pc.eleve_id AND pe.fusionnee_dans IS NULL
-         WHERE e.type = 'cours' AND e.etat IN ('ouvert', 'archive')
+         -- Sans cours ancré, aucun élève (la fonction du socle 5 lit « aucun cours » comme « tous les cours »).
+         WHERE e.type = 'cours' AND e.cours_id IS NOT NULL AND e.etat IN ('ouvert', 'archive')
            AND e.ouvert_eleves_le IS NOT NULL AND e.ouvert_eleves_le <= p_jour
     ),
     calcules AS (
@@ -184,9 +194,23 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
     ),
     ajoutes AS (
         SELECT m.personne_id, m.role, 'ajoutee'::text AS origine
-          FROM ent_espace_membre_ajoute m
-         WHERE m.etablissement_id = p_etab AND m.espace_id = p_espace AND m.retire_le IS NULL
+          FROM e
+          JOIN ent_espace_membre_ajoute m ON m.etablissement_id = p_etab AND m.espace_id = e.id AND m.retire_le IS NULL
            AND m.debut <= p_jour AND (m.fin IS NULL OR m.fin >= p_jour)
+          LEFT JOIN ent_personne pe ON pe.etablissement_id = p_etab AND pe.id = m.personne_id
+         -- Un élève n'est dans un espace de groupe que tant qu'il est membre de l'espace de cours parent à la date (CET-01) :
+         -- public du cours et non exclu du parent, ou ajouté nominativement au parent.
+         WHERE e.type <> 'groupe' OR pe.eleve_id IS NULL
+            OR EXISTS (
+                SELECT 1 FROM ent_espace_membre_ajoute mp
+                 WHERE mp.etablissement_id = p_etab AND mp.espace_id = e.parent_espace_id AND mp.personne_id = m.personne_id
+                   AND mp.retire_le IS NULL AND mp.debut <= p_jour AND (mp.fin IS NULL OR mp.fin >= p_jour))
+            OR (e.cours_id IS NOT NULL
+                AND EXISTS (SELECT 1 FROM ent_public_cours_jour(p_etab, e.jour_calcul, e.cours_id, NULL, pe.eleve_id))
+                AND NOT EXISTS (
+                    SELECT 1 FROM ent_espace_membre_exclu xp
+                     WHERE xp.etablissement_id = p_etab AND xp.espace_id = e.parent_espace_id AND xp.personne_id = m.personne_id
+                       AND xp.debut <= p_jour AND (xp.fin IS NULL OR xp.fin >= p_jour)))
     )
     SELECT s.personne_id, s.role, s.origine FROM sans_exclus s
     UNION ALL

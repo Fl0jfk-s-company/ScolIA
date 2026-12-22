@@ -761,3 +761,160 @@ async fn et3b_espace_d_equipe_et_de_projet() {
     let el = eleve_compte(&m.eleves);
     assert!(m.ent.espaces_projet_creer(m.etab, el.user_id, el.role.as_str(), "Mon projet", m.maintenant).await.is_err());
 }
+
+// ───────────────────────── Appartenance datée (contre-revue du 22/12) ─────────────────────────
+
+/// Un professeur dont l'intervention est terminée quitte l'espace de classe (il ne garde pas l'accès aux travaux des élèves),
+/// mais en était bien membre à la date où il enseignait ; un élève sorti de l'établissement quitte aussi l'espace.
+#[tokio::test]
+async fn et3b_un_professeur_parti_et_un_eleve_sorti_quittent_l_espace_de_classe() {
+    let Some(m) = monde().await else { return };
+    let eleves = fiches_eleves(&m).await;
+    cours_de(&m, m.prof.user_id).await;
+    cours_de(&m, m.autre.user_id).await;
+    let role_autre = m.autre.role.as_str();
+    let espace = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_espace (id, etablissement_id, type, annee_id, libelle, etat, quota_octets, cree_par_personne_id, ouvert_eleves_le, contributions_eleves_ouvertes)
+         SELECT $1, $2, 'classe', $3, 'Classe datée', 'ouvert', 1073741824, $4, y.date_debut, false FROM ent_annee_scolaire y WHERE y.id = $3",
+    )
+    .bind(espace)
+    .bind(m.etab)
+    .bind(m.annee)
+    .bind(m.p_prof)
+    .execute(m.ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO ent_espace_ancrage (espace_id, etablissement_id, type, classe_id) VALUES ($1, $2, 'classe', $3)")
+        .bind(espace)
+        .bind(m.etab)
+        .bind(m.classe)
+        .execute(m.ent.pool_verif())
+        .await
+        .unwrap();
+    let liste = m.ent.espaces_lister(m.etab, m.autre.user_id, role_autre, m.maintenant).await.unwrap();
+    assert!(liste.iter().any(|e| e.id == espace), "il enseigne dans la classe : il voit l'espace");
+    // Toutes ses interventions dans la classe ont fini dix jours plus tôt.
+    let fin = m.maintenant.date_naive() - Duration::days(10);
+    let n = sqlx::query(
+        "UPDATE ent_service_intervenant i SET au = $4
+           FROM ent_service_enseignement s, ent_agent ag
+          WHERE i.etablissement_id = $1 AND s.etablissement_id = $1 AND s.id = i.service_id AND s.classe_id = $2
+            AND ag.etablissement_id = $1 AND ag.id = i.agent_id AND ag.personne_id = $3 AND i.annule_le IS NULL AND i.du <= $4",
+    )
+    .bind(m.etab)
+    .bind(m.classe)
+    .bind(m.p_autre)
+    .bind(fin)
+    .execute(m.ent.pool_verif())
+    .await
+    .unwrap()
+    .rows_affected();
+    assert!(n >= 1, "le cours neuf a créé une intervention");
+    let (sorti, p_sorti) = eleves[0];
+    sqlx::query("UPDATE ent_eleve SET date_sortie = $3 WHERE etablissement_id = $1 AND id = $2")
+        .bind(m.etab)
+        .bind(sorti)
+        .bind(fin)
+        .execute(m.ent.pool_verif())
+        .await
+        .unwrap();
+    let membres_au = |jour: NaiveDate| {
+        let pool = m.ent.pool_verif();
+        let etab = m.etab;
+        async move {
+            sqlx::query_scalar::<_, Uuid>("SELECT personne_id FROM ent_espace_membres_a($1, $2, $3)")
+                .bind(etab)
+                .bind(espace)
+                .bind(jour)
+                .fetch_all(pool)
+                .await
+                .unwrap()
+        }
+    };
+    let avant = membres_au(fin - Duration::days(1)).await;
+    assert!(avant.contains(&m.p_autre) && avant.contains(&p_sorti), "membres à la date où ils y étaient");
+    let apres = membres_au(m.maintenant.date_naive()).await;
+    assert!(!apres.contains(&m.p_autre), "un professeur parti n'est plus membre");
+    assert!(!apres.contains(&p_sorti), "un élève sorti n'est plus membre");
+    assert!(apres.contains(&m.p_prof), "le professeur resté est toujours membre");
+    assert!(introuvable(m.ent.espaces_detail(m.etab, m.autre.user_id, role_autre, espace, m.maintenant).await));
+    let liste = m.ent.espaces_lister(m.etab, m.autre.user_id, role_autre, m.maintenant).await.unwrap();
+    assert!(liste.iter().all(|e| e.id != espace));
+}
+
+/// CET-01 : un élève qui quitte le public du cours quitte aussi l'espace de groupe, à la même date ; il y revient s'il est
+/// ajouté nominativement à l'espace de cours. La liste « mes espaces » suit.
+#[tokio::test]
+async fn et3_un_eleve_sorti_du_cours_quitte_l_espace_de_groupe() {
+    let Some((m, espace, comptes)) = cours_ouvert_avec_eleves().await else { return };
+    let (etab, t) = (m.etab, m.maintenant);
+    let pr = m.prof.role.as_str();
+    fiches_eleves(&m).await;
+    let el = &comptes[0];
+    let er = el.role.as_str();
+    let (eleve, p_eleve): (Uuid, Uuid) = sqlx::query_as(
+        "SELECT p.eleve_id, p.id FROM ent_eleve_compte c JOIN ent_personne p ON p.etablissement_id = c.etablissement_id AND p.eleve_id = c.eleve_id
+          WHERE c.etablissement_id = $1 AND c.user_id = $2",
+    )
+    .bind(etab)
+    .bind(el.user_id)
+    .fetch_one(m.ent.pool_verif())
+    .await
+    .unwrap();
+    let groupe = m
+        .ent
+        .espaces_groupes_creer(etab, m.prof.user_id, pr, espace, vec![NouveauGroupe { libelle: "Exposé".into(), eleves: vec![p_eleve] }], t)
+        .await
+        .unwrap()[0];
+    assert!(m.ent.espaces_lister(etab, el.user_id, er, t).await.unwrap().iter().any(|e| e.id == groupe));
+    assert!(m.ent.espaces_lister(etab, m.prof.user_id, pr, t).await.unwrap().iter().any(|e| e.id == groupe), "animateur calculé du groupe");
+    sqlx::query("UPDATE ent_affectation SET date_fin = $3 WHERE etablissement_id = $1 AND eleve_id = $2 AND date_fin IS NULL")
+        .bind(etab)
+        .bind(eleve)
+        .bind(t.date_naive())
+        .execute(m.ent.pool_verif())
+        .await
+        .unwrap();
+    // Le jour même il est encore du cours ; le lendemain il n'est plus ni du cours ni du groupe.
+    assert!(m.ent.espaces_detail(etab, el.user_id, er, groupe, t).await.is_ok());
+    let t1 = t + Duration::days(1);
+    assert!(introuvable(m.ent.espaces_detail(etab, el.user_id, er, espace, t1).await));
+    assert!(introuvable(m.ent.espaces_detail(etab, el.user_id, er, groupe, t1).await), "sorti du cours : sorti du groupe");
+    assert!(m.ent.espaces_lister(etab, el.user_id, er, t1).await.unwrap().iter().all(|e| e.id != groupe && e.id != espace));
+    // Ajouté nominativement à l'espace de cours, il retrouve son groupe.
+    sqlx::query(
+        "INSERT INTO ent_espace_membre_ajoute (id, etablissement_id, espace_id, personne_id, role, debut, motif_code, ajoute_par_personne_id)
+         VALUES ($1, $2, $3, $4, 'contributeur', $5, 'test', $6)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(espace)
+    .bind(p_eleve)
+    .bind(t1.date_naive())
+    .bind(m.p_prof)
+    .execute(m.ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(m.ent.espaces_detail(etab, el.user_id, er, groupe, t1).await.is_ok());
+}
+
+/// ETR-100 : la passe d'ordonnanceur trouve elle-même l'année en cours, propose les cours sans espace, ne refait rien, et ne
+/// propose rien hors de l'année scolaire.
+#[tokio::test]
+async fn et2_passe_d_ordonnanceur_propose_l_annee_en_cours() {
+    let Some(m) = monde().await else { return };
+    let cours = cours_de(&m, m.prof.user_id).await;
+    let hors_annee = chrono::Utc.with_ymd_and_hms(2001, 1, 15, 11, 0, 0).unwrap();
+    assert_eq!(m.ent.espaces_proposer_annee_en_cours(m.etab, hors_annee).await.unwrap().proposes, 0);
+    let b = m.ent.espaces_proposer_annee_en_cours(m.etab, m.maintenant).await.unwrap();
+    assert!(b.proposes >= 1);
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_espace_ancrage WHERE etablissement_id = $1 AND type = 'cours' AND cours_id = $2")
+        .bind(m.etab)
+        .bind(cours)
+        .fetch_one(m.ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+    assert_eq!(m.ent.espaces_proposer_annee_en_cours(m.etab, m.maintenant).await.unwrap().proposes, 0, "idempotente");
+}

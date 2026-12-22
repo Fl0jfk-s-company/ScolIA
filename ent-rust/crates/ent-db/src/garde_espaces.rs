@@ -33,6 +33,8 @@ const SANS_ESPACES_MOI: &[(&str, &str)] = &[
     ("espaces_analyser_versions", "tâche de fond (système) : aucun acteur humain ; analyse les versions en attente de l'établissement"),
     ("espaces_liberer_reservations_expirees", "tâche de fond (système) : libère les réservations échues de l'établissement"),
     ("espaces_proposer_cours", "tâche de fond (système) : propose un espace par cours à la rentrée (ETR-100), idempotente"),
+    ("espaces_proposer_annee_en_cours", "tâche de fond (système) : appelle `espaces_proposer_cours` pour l'année en cours"),
+    ("espaces_proposer_cours_tous_etablissements", "ordonnanceur : parcourt les établissements et appelle la proposition"),
     ("espaces_purger_corbeille", "tâche de fond (système) : efface les éléments échus (30 jours)"),
     ("espaces_elaguer_versions", "tâche de fond (système) : élagage S-3210"),
     ("espaces_reconcilier_occupation", "tâche de fond (système) : recalcul des compteurs"),
@@ -252,5 +254,16 @@ fn migrations_des_espaces_sans_json_ni_tableau_ni_bytea_et_avec_rls() {
         for t in tables {
             assert!(code.contains(&format!("'{t}'")), "{n} : la table {t} n'est pas dans l'appel `ent_rls_poser` (RLS d'établissement)");
         }
+    }
+}
+
+/// 7. Les tâches de fond des espaces sont réellement lancées par le serveur : une fonction « de tâche » que personne n'appelle
+/// laisse l'établissement sans aucun espace de cours.
+#[test]
+fn les_taches_de_fond_des_espaces_sont_branchees() {
+    let main = std::fs::read_to_string(src_dir().join("../../ent-api/src/main.rs")).expect("main.rs d'ent-api");
+    let prod = production(&main);
+    for f in ["espaces_tache_tous_etablissements(", "espaces_proposer_cours_tous_etablissements("] {
+        assert!(prod.contains(f), "{f} n'est appelée par aucune tâche du serveur");
     }
 }
