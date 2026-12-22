@@ -19,8 +19,8 @@ use ent_types::assiduite::RectificationDto;
 use ent_types::discipline::{DecompteEleveDto, DecompteMoisDto, SignalementDto};
 use ent_web_api::{adresse_export_signalement, ApiError};
 use ent_web_ui::{
-    Alerte, Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Niveau, Squelette,
-    Statistique, Taille, TonEtat, Variante,
+    Alerte, Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Niveau, Selection,
+    Squelette, Statistique, Taille, TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -70,6 +70,67 @@ pub fn PageSignalements() -> impl IntoView {
             None => view! { <EtatVide titre="Mois invalide" message="Choisissez un mois."/> }.into_any(),
             Some(m) => view! { <ContenuMois mois=m/> }.into_any(),
         }}
+        <ReglageSeuil/>
+    }
+}
+
+/// Seuil de signalement de l'établissement (VS44) : 1 à 4 demi-journées pour toute nouvelle règle. Une règle antérieure
+/// plus haute reste affichée telle quelle et l'écran demande de la corriger.
+#[component]
+fn ReglageSeuil() -> impl IntoView {
+    let regle = LocalResource::new(|| async { session::client().regle_assiduite().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| regle.refetch()));
+    let moteur = use_droits_moteur();
+    let choix = RwSignal::new(String::new());
+    view! {
+        <section class="ra-section" aria-labelledby="sig-reglage">
+            <h2 id="sig-reglage" class="vs-section-titre">"Seuil de signalement"</h2>
+            <p class="texte-attenue">
+                "Nombre de demi-journées non justifiées dans le mois à partir duquel un élève est proposé au signalement. La loi fait saisir l'académie à partir de quatre (code de l'éducation, article L131-8) : le seuil va de 1 à 4. Il vaut à partir d'aujourd'hui, les mois arrêtés ne changent pas."
+            </p>
+            <RetourEcriture ecriture=ecriture/>
+            {move || match regle.get() {
+                None => view! { <Squelette lignes=1 libelle="Chargement du réglage…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| regle.refetch())/> }.into_any(),
+                Some(Ok(r)) => {
+                    choix.set(r.seuil_signalement.min(4).to_string());
+                    let actuel = r.seuil_signalement;
+                    let seuils: Vec<(String, String)> = (1..=4).map(|n| (n.to_string(), n.to_string())).collect();
+                    let enregistrer = Callback::new(move |_| {
+                        let Ok(seuil) = choix.get_untracked().parse::<i32>() else { return };
+                        let mut nouvelle = r;
+                        nouvelle.seuil_signalement = seuil;
+                        ecriture.lancer(async move {
+                            session::client()
+                                .definir_regle_assiduite(&nouvelle)
+                                .await
+                                .map(|_| "Seuil enregistré.".to_string())
+                        });
+                    });
+                    view! {
+                        <p>{format!("Seuil en vigueur : {actuel} demi-journée(s).")}</p>
+                        {(actuel > 4).then(|| view! {
+                            <Alerte
+                                niveau=Niveau::Avertissement
+                                titre="Ce seuil dépasse le maximum légal de 4 demi-journées : la direction doit le corriger.".to_string()
+                            />
+                        })}
+                        {moteur.get().a("assiduite.regle_gerer").then(|| view! {
+                            <Selection
+                                id="sig-seuil-valeur"
+                                libelle="Nouveau seuil (demi-journées par mois)"
+                                valeur=choix
+                                options=seuils.clone()
+                            />
+                            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=enregistrer>
+                                "Enregistrer le seuil"
+                            </Bouton>
+                        })}
+                    }
+                    .into_any()
+                }
+            }}
+        </section>
     }
 }
 

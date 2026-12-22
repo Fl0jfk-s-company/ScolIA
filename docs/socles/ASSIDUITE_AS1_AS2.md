@@ -50,3 +50,10 @@ Non concernés par ces lots : NJ-23 (internat, socle 41).
 - **Annulation levée** : si une exception d'annulation est remplacée par un remplacement, l'appel neutralisé le reste (à traiter avec le socle 10).
 - **Projections de transition** : `ent_vs_regle_assiduite` (écrite en double, lue par personne) ; `ent_absence_declaration` reste la source des déclarations (double écriture vers les situations).
 - **Passe personas** : AS-215 (convocation visible à l'appel suivant), AS-225/226/227 (reprise d'un appel, qui a fait l'appel en co-intervention, demande depuis l'avis) **non codés** — AS-208 et AS-218 le sont.
+
+## Réglages proposés (22 décembre 2026)
+
+**VS44, seuil de signalement d'absentéisme (proposé).**
+- Règle : toute **nouvelle** version de la règle d'assiduité porte un seuil de **1 à 4** demi-journées par mois ; au-delà, refus. Source : code de l'éducation, article L131-8 (saisine de l'autorité académique à partir de quatre demi-journées sans motif légitime dans le mois).
+- Une règle existante au-dessus de 4 reste lue et n'est pas modifiée en base ; les mois arrêtés gardent leur seuil ; l'écran « Signalements d'assiduité » demande à la direction de la corriger.
+- Défaut : 4. Réglage : « Seuil de signalement » sur ce même écran (route `PUT /vs/regle-assiduite`, version datée et historisée), droit `assiduite.regle_gerer`. Aucune migration.

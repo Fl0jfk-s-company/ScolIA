@@ -21,6 +21,16 @@ impl ApiClient {
         self.appel(Methode::Get, "/vs/regle-assiduite", None).await
     }
 
+    /// `PUT /vs/regle-assiduite` : nouvelle version datée d'aujourd'hui (direction).
+    pub async fn definir_regle_assiduite(
+        &self,
+        r: &RegleAssiduiteDto,
+    ) -> Result<RegleAssiduiteDto, ApiError> {
+        let corps = serde_json::to_value(r).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(Methode::Put, "/vs/regle-assiduite", Some(corps))
+            .await
+    }
+
     /// `GET /vs/signalements?mois=`.
     pub async fn signalements(&self, mois: NaiveDate) -> Result<Vec<SignalementDto>, ApiError> {
         self.appel(Methode::Get, &format!("/vs/signalements?mois={mois}"), None)
