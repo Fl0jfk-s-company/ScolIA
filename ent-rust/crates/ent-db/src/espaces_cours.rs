@@ -157,6 +157,8 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let mut bilan = BilanProposition::default();
+        let mut a_prevenir: std::collections::BTreeMap<Uuid, (Uuid, Uuid)> =
+            std::collections::BTreeMap::new();
         for c in &cours {
             let (cours_id, libelle): (Uuid, String) = (c.get(0), c.get(1));
             let createur: Option<Uuid> = c.get::<Option<Uuid>, _>(2).or(c.get::<Option<Uuid>, _>(3));
@@ -202,20 +204,26 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
             for a in animateurs {
-                avertir(
-                    &mut tx,
-                    etab,
-                    a,
-                    "espaces.propose",
-                    "Un espace de cours vous est proposé",
-                    "Ouvrez « Mes espaces » dans l'ENT pour le préparer et l'ouvrir à vos élèves.",
-                    id,
-                    evt,
-                    maintenant,
-                )
-                .await?;
+                a_prevenir.entry(a).or_insert((id, evt));
             }
             bilan.proposes += 1;
+        }
+        // Un seul avis par professeur et par passe, dans l'ENT seulement : à la rentrée (ou au premier démarrage), un professeur de
+        // dix cours recevrait sinon dix e-mails d'un coup.
+        for (a, (id, evt)) in a_prevenir {
+            avertir_sur(
+                &mut tx,
+                etab,
+                a,
+                "espaces.propose",
+                "Des espaces de cours vous sont proposés",
+                "Ouvrez « Mes espaces » dans l'ENT pour les préparer et les ouvrir à vos élèves.",
+                id,
+                evt,
+                maintenant,
+                &[],
+            )
+            .await?;
         }
         tx.commit().await.map_err(db)?;
         Ok(bilan)

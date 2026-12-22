@@ -369,6 +369,35 @@ pub(crate) async fn avertir(
     evenement: Uuid,
     maintenant: DateTime<Utc>,
 ) -> Result<(), EntDbError> {
+    avertir_sur(
+        conn,
+        etab,
+        destinataire,
+        kind,
+        titre,
+        corps,
+        source_id,
+        evenement,
+        maintenant,
+        &["email", "push"],
+    )
+    .await
+}
+
+/// Même avis, sur les canaux voulus seulement (`&[]` : dans l'ENT, sans e-mail ni push).
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn avertir_sur(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    destinataire: Uuid,
+    kind: &'static str,
+    titre: &'static str,
+    corps: &'static str,
+    source_id: Uuid,
+    evenement: Uuid,
+    maintenant: DateTime<Utc>,
+    canaux_voulus: &[&str],
+) -> Result<(), EntDbError> {
     let user: Option<Uuid> = sqlx::query_scalar(
         "SELECT user_id FROM ent_personne WHERE etablissement_id = $1 AND id = $2 AND user_id IS NOT NULL",
     )
@@ -393,7 +422,7 @@ pub(crate) async fn avertir(
             cle_dedup: format!("{kind}:{source_id}:{destinataire}"),
             droit_requis: None,
             regroupable: true,
-            canaux_voulus: &["email", "push"],
+            canaux_voulus,
         },
         evenement,
         maintenant,

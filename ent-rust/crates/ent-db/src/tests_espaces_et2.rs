@@ -154,9 +154,37 @@ async fn fiches_eleves(m: &Monde) -> Vec<(Uuid, Uuid)> {
 async fn et2_proposition_idempotente_et_professeurs_animateurs() {
     let Some(m) = monde().await else { return };
     let cours = cours_de(&m, m.prof.user_id).await;
-    let b1 = m.ent.espaces_proposer_cours(m.etab, m.annee, m.maintenant).await.unwrap();
-    assert!(b1.proposes >= 1);
-    let b2 = m.ent.espaces_proposer_cours(m.etab, m.annee, m.maintenant).await.unwrap();
+    cours_de(&m, m.prof.user_id).await;
+    let avis = "SELECT (SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'espaces.propose'),
+                       (SELECT count(*) FROM ent_notification_envoi WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'espaces.propose')";
+    let avant: (i64, i64) = sqlx::query_as(avis)
+        .bind(m.etab)
+        .bind(m.prof.user_id)
+        .fetch_one(m.ent.pool_verif())
+        .await
+        .unwrap();
+    let b1 = m
+        .ent
+        .espaces_proposer_cours(m.etab, m.annee, m.maintenant)
+        .await
+        .unwrap();
+    assert!(b1.proposes >= 2);
+    let apres: (i64, i64) = sqlx::query_as(avis)
+        .bind(m.etab)
+        .bind(m.prof.user_id)
+        .fetch_one(m.ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(
+        (apres.0 - avant.0, apres.1 - avant.1),
+        (1, 0),
+        "un seul avis pour plusieurs cours, sans e-mail ni push"
+    );
+    let b2 = m
+        .ent
+        .espaces_proposer_cours(m.etab, m.annee, m.maintenant)
+        .await
+        .unwrap();
     assert_eq!(b2.proposes, 0, "idempotent : un cours, un espace");
     let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_espace_ancrage WHERE etablissement_id = $1 AND cours_id = $2")
         .bind(m.etab)
