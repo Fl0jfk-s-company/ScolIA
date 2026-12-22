@@ -1,4 +1,4 @@
-# 6437 : index de `ent_edt_seance.remplacee_par_id`
+# 6438 : index de `ent_edt_seance.remplacee_par_id`
 
 Chargeur de démo (PR 731), mais le défaut touche aussi l'application : régénérer des séances après un changement de
 calendrier supprime des lignes, et la clé étrangère `remplacee_par_id` (mise à NULL) relisait toute la table à chaque
