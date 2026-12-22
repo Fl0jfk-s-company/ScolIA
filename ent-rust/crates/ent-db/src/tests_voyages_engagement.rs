@@ -142,6 +142,23 @@ async fn ve_a2_un_titulaire_s_oppose_depuis_son_espace_seulement_apres_l_accord_
     let avant: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1").bind(c.parent).fetch_one(c.ent.pool()).await.unwrap();
     c.ent.voyage_engagement_opposer(&pere, s.id, p0).await.unwrap();
     assert_eq!(c.etat_participant(s.id, c.eleves[0]).await, "bloque");
+    // Ni le journal (porteur, direction) ni la base ne gardent le nom ou le compte du père hors du fait d'exigence.
+    for lecteur in [c.prof_a(), c.dir_a()] {
+        let journal = c.ent.voyage_journal(&lecteur, s.id).await.unwrap();
+        let ligne = journal.iter().find(|j| j.action == "desaccord_declare").unwrap();
+        assert!(ligne.acteur_nom.is_none(), "{:?}", ligne.acteur_nom);
+    }
+    let traces: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM ent_sortie_journal WHERE sortie_id = $1 AND action = 'desaccord_declare' AND acteur_user_id = $2)
+              + (SELECT count(*) FROM ent_sortie_participant_fait WHERE participant_id = $3 AND acteur_user_id = $2)",
+    )
+    .bind(s.id)
+    .bind(pere_user)
+    .bind(p0)
+    .fetch_one(c.ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(traces, 0);
     // Pas de doublon ; la direction le voit et le tranche ; la mère n'est pas notifiée de la position du père.
     let doublon = c.ent.voyage_engagement_opposer(&pere, s.id, p0).await.unwrap_err();
     assert!(est_refus(&doublon));
