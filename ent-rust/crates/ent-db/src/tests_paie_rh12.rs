@@ -739,6 +739,12 @@ async fn anomalie_bloquante() {
         .anomalies
         .iter()
         .all(|a| a.gravite != "bloquante"));
+    // R-RH62 : le salarié du calcul, même habilité, ne valide pas sa propre paie (audit du 2026-12-22, 08-01).
+    donner(&ent, c.etab, cast.prof.user_id, &["paie.valider"]).await;
+    invalide(
+        ent.paie_valider_a(c.etab, cast.prof.user_id, "prof", k2.id, t(10, 13))
+            .await,
+    );
     ent.paie_valider_a(c.etab, c.valid, COMPTA, k2.id, t(10, 13))
         .await
         .unwrap();

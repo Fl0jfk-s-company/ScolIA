@@ -704,8 +704,8 @@ impl PgEnt {
             return Err(refus("dates invalides"));
         }
         // La personne doit être un compte de personnel de l'établissement.
-        let ok: Option<(String,)> = sqlx::query_as(
-            "SELECT mb.role FROM ent_personne pe
+        let ok: Option<(String, Uuid)> = sqlx::query_as(
+            "SELECT mb.role, pe.user_id FROM ent_personne pe
                JOIN ent_membership mb ON mb.user_id = pe.user_id AND mb.etablissement_id = pe.etablissement_id
               WHERE pe.etablissement_id = $1 AND pe.id = $2 AND pe.fusionnee_dans IS NULL",
         )
@@ -714,7 +714,12 @@ impl PgEnt {
         .fetch_optional(&mut *TenantTx::begin(self.pool(), etab).await?)
         .await?;
         match ok {
-            Some((r,)) if r != "parent" && r != "eleve" => {}
+            // Boîte C3 (infirmerie, psychologue, social) : la direction nomme une remplaçante, jamais elle-même ni un
+            // autre compte de direction ou d'administration (R-M11 : elle ne lit jamais ces fils).
+            Some((r, u)) if b.sensibilite == "C3" && !membre_c3 && (u == user || r == "direction" || r == "admin") => {
+                return Err(EntDbError::Forbidden);
+            }
+            Some((r, _)) if r != "parent" && r != "eleve" => {}
             _ => return Err(refus("la personne désignée doit être un personnel de l'établissement")),
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;

@@ -9811,6 +9811,14 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         {
             return Err(EntDbError::Forbidden);
         }
+        // Personne n'accepte sa propre demande ; un accès à une pièce de santé se décide par qui peut la lire (SD-05).
+        if cmd.accepter && grant.grantee_user_id == cmd.actor_user_id {
+            return Err(EntDbError::Forbidden);
+        }
+        if cmd.accepter && doc.confidentialite == DocConfidentialite::Sante {
+            self.exiger_action_quelconque(cmd.etablissement_id, cmd.actor_user_id, role, Action::DocumentsLireSante)
+                .await?;
+        }
         self.decider_grant_document(cmd).await
     }
 
