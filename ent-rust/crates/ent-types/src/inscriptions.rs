@@ -670,6 +670,10 @@ pub struct ImportBody {
     pub nom_fichier: String,
     /// Contenu CSV (UTF-8, séparateur `;`, en-tête obligatoire) — format `scolia_eleves_v1`.
     pub contenu: String,
+    /// PA-10 : choix de la personne qui importe quand le fichier n'a pas la colonne « responsable
+    /// légal ». Faux (défaut) : aucun droit, à vérifier. Vrai : tous considérés légaux.
+    #[serde(default)]
+    pub tous_responsables_legaux: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -695,6 +699,72 @@ pub struct LotImportDto {
     pub nb_rejets: i32,
     pub nb_creees: i32,
     pub lignes: Vec<LigneImportDto>,
+    /// D'où vient « responsable légal » : `fichier`, ou, colonne absente, le choix fait à
+    /// l'aperçu (`aucun_droit`, `tous_legaux`).
+    #[serde(default)]
+    pub responsables_legaux: String,
+    /// Points à lire avant d'appliquer (colonne absente…).
+    #[serde(default)]
+    pub avertissements: Vec<String>,
+}
+
+/// `POST /imports/siecle` : exports XML de SIECLE BEE déposés par l'établissement (lot X5,
+/// statut expérimental). Les fichiers voyagent en base64 pour conserver l'encodage d'origine
+/// (SIECLE produit souvent de l'ISO-8859-1) ; le serveur les décode.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportSiecleBody {
+    pub nom_fichier: String,
+    /// `ElevesSansAdresses.xml` ou `ElevesAvecAdresses.xml` (obligatoire).
+    pub eleves_xml_b64: String,
+    /// `ResponsablesAvecAdresses.xml` (facultatif).
+    #[serde(default)]
+    pub responsables_xml_b64: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AvertissementSiecleDto {
+    pub code: String,
+    pub message: String,
+    pub eleve_id: Option<String>,
+}
+
+/// Rapport de lecture d'un export SIECLE : ce qui a été lu, ignoré et signalé. Aucune donnée
+/// personnelle (ni nom, ni INE, ni date de naissance) : seul l'`ELEVE_ID` interne est cité.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RapportSiecleDto {
+    pub uai: Option<String>,
+    /// L'UAI du fichier correspond à celle d'un site de l'établissement.
+    pub uai_confirmee: bool,
+    pub annee: Option<i32>,
+    pub nb_eleves_lus: i32,
+    pub nb_sortis_ignores: i32,
+    pub nb_doublons_ignores: i32,
+    pub nb_sans_ine: i32,
+    pub nb_sans_division: i32,
+    pub nb_sans_responsable: i32,
+    pub nb_responsables_lus: i32,
+    pub nb_liens_orphelins: i32,
+    pub nb_responsables_en_trop: i32,
+    pub nb_pere: i32,
+    pub nb_mere: i32,
+    pub nb_tuteur: i32,
+    pub nb_autre: i32,
+    /// Responsables repris sans autorité parentale ni droits.
+    #[serde(default)]
+    pub nb_non_legaux: i32,
+    #[serde(default)]
+    pub nb_legal_a_verifier: i32,
+    pub nb_avertissements: i32,
+    pub avertissements: Vec<AvertissementSiecleDto>,
+    pub notes: Vec<String>,
+}
+
+/// Réponse de `POST /imports/siecle` : le rapport de lecture et le lot prévisualisé (rien n'est
+/// écrit tant que `POST /imports/{id}/appliquer` n'est pas appelé).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApercuSiecleDto {
+    pub rapport: RapportSiecleDto,
+    pub lot: LotImportDto,
 }
 
 /// `POST /imports/lignes/{id}/traiter` : `"ignorer"` ou `"corriger"` (champs remplacés).
