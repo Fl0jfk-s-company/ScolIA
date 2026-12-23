@@ -10,7 +10,7 @@ use ent_types::identite::IdentiteVersionDto;
 use uuid::Uuid;
 
 use crate::communication::encoder_requete;
-use crate::{ApiClient, ApiError, Methode};
+use crate::{ApiClient, ApiError, Methode, PREFIXE_RELAIS};
 
 /// Filtres de la liste des élèves. Une valeur vide n'est pas envoyée.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -53,9 +53,10 @@ impl FiltreListeEleves {
     }
 }
 
-/// Adresse de la photo d'un élève (GET avec le cookie de session ; 404 si absente ou masquée).
+/// Adresse de la photo d'un élève pour une balise `<img>` (GET avec le cookie de session, donc par le relais ; 404 si absente ou
+/// masquée).
 pub fn adresse_photo_eleve(eleve: Uuid) -> String {
-    format!("/eleves/{eleve}/photo")
+    format!("{PREFIXE_RELAIS}/eleves/{eleve}/photo")
 }
 
 impl ApiClient {
@@ -141,6 +142,9 @@ mod tests {
     #[test]
     fn la_photo_se_demande_par_l_identifiant_seul() {
         let id = Uuid::nil();
-        assert_eq!(adresse_photo_eleve(id), format!("/eleves/{id}/photo"));
+        assert_eq!(
+            adresse_photo_eleve(id),
+            format!("/web/api/eleves/{id}/photo")
+        );
     }
 }

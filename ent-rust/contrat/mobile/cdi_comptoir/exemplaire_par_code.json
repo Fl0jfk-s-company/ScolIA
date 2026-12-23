@@ -1,0 +1,22 @@
+{
+  "corps": {
+    "acquis_le": null,
+    "acquisition_mode": "achat",
+    "code_barres": "CDI000003",
+    "cote": "R HER",
+    "domaine": "cdi",
+    "etat": "bon",
+    "id": "00000000-0000-4000-8000-000000000007",
+    "localisation": "CDI, salle principale",
+    "localisation_id": "00000000-0000-4000-8000-000000000008",
+    "notice_id": "00000000-0000-4000-8000-000000000009",
+    "prix_centimes": null,
+    "retire_le": null,
+    "retrait_devenir": null,
+    "statut": "disponible",
+    "titre": "Dune",
+    "version": 1
+  },
+  "route": "GET /cdi/exemplaires/par-code/{code}",
+  "statut": 200
+}
