@@ -1094,3 +1094,7 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 ### Socle 26, lot B2b (2026-12-17)
 **2523** `bourses_b2b_bareme_cycle_relances` (table `brs_bareme` : montant annuel et plafond de ressources indicatif par campagne, cycle et échelon, modifiable tant que la campagne est ouverte, jamais supprimé ; colonne `brs_dossier.cycle` : cycle retenu à l'accord, collège limité à l'échelon 3 ; table `brs_relance` : relances sur dossiers incomplets, ajout seul). Ajoutée **à la fin** de `migrate.rs` (règle 38) ; plage 2520–2539 du socle 26 ; sous 6429 : `MIGRATION_TAG` inchangé.
+
+### Socle 48, lots CG20 et CG21 réduit (2026-12-12)
+**3100** `cg20_pieces_entrantes` (pièces entrantes numérotées PE- : original immuable avec empreinte SHA-256 unique par entité, copie d'affichage désarmée, quarantaine sans objet ; texte natif par page ; champs lus par la machine par passes ; contrôles de cohérence ; valeurs validées par un humain dans des lignes séparées ; ancres par fournisseur ; gestes ajoutés à la liste fermée). Placée après 2972 dans `migrate.rs` (numéro 3100 : la plage 2960–2979 est prise par la PR 490, 3100 vérifié libre sur toutes les branches et PR ouvertes). Aucune colonne binaire (D-036) ; pas d'index `pg_trgm` : la recherche compare le texte plié (casse et accents) par `LIKE` échappé.
+

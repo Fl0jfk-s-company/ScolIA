@@ -41,6 +41,12 @@ pub(crate) async fn vider_achats(ent: &PgEnt) {
     let mut c = ent.pool_verif().acquire().await.unwrap();
     sqlx::query("SET session_replication_role = replica").execute(&mut *c).await.unwrap();
     for t in [
+        "ent_cg_lecture_validee",
+        "ent_cg_lecture_controle",
+        "ent_cg_lecture_champ",
+        "ent_cg_piece_texte",
+        "ent_cg_piece_entrante",
+        "ent_cg_ancre_fournisseur",
         "ent_cg_paiement",
         "ent_cg_lot_paiement_ligne",
         "ent_cg_lot_paiement",
@@ -925,7 +931,7 @@ async fn cg3_devis_et_disponible_sous_concurrence() {
 
 // ───────────────────────── CG4 : commandes, engagements, contrats, réceptions ─────────────────────────
 
-fn d_(a: i32, m: u32, j: u32) -> NaiveDate {
+pub(crate) fn d_(a: i32, m: u32, j: u32) -> NaiveDate {
     d(a, m, j)
 }
 
@@ -1200,7 +1206,7 @@ pub(crate) async fn cadre_factures(ent: &PgEnt, cast: &crate::seed::LaboCast) ->
     (c, prof)
 }
 
-fn corps_facture(fournisseur: Uuid, reference: &str, lignes: Vec<LigneFactureBody>) -> DeposerFactureBody {
+pub(crate) fn corps_facture(fournisseur: Uuid, reference: &str, lignes: Vec<LigneFactureBody>) -> DeposerFactureBody {
     DeposerFactureBody {
         fournisseur_id: fournisseur,
         nature: None,
@@ -1216,7 +1222,7 @@ fn corps_facture(fournisseur: Uuid, reference: &str, lignes: Vec<LigneFactureBod
     }
 }
 
-fn lf(designation: &str, quantite: i32, pu: i64, compte: Option<&str>, commande_ligne: Option<Uuid>) -> LigneFactureBody {
+pub(crate) fn lf(designation: &str, quantite: i32, pu: i64, compte: Option<&str>, commande_ligne: Option<Uuid>) -> LigneFactureBody {
     LigneFactureBody { designation: designation.into(), quantite, prix_unitaire_ht_centimes: pu, tva_bp: None, compte_numero: compte.map(Into::into), commande_ligne_id: commande_ligne }
 }
 

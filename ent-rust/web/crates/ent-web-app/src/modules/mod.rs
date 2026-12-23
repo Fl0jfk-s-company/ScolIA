@@ -27,6 +27,7 @@ pub mod competences_suivi;
 pub mod comptabilite;
 pub mod comptabilite_achats;
 pub mod comptabilite_factures;
+pub mod comptabilite_pieces;
 pub mod connexion;
 pub mod consultations_dossier;
 pub mod cours_enseignement;

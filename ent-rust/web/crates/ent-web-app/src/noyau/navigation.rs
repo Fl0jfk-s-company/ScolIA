@@ -202,6 +202,8 @@ pub const FOURNISSEURS: &str = "/web/comptabilite/fournisseurs";
 pub const ACHATS: &str = "/web/comptabilite/achats";
 /// Socle 48 (CG-W3, CG-W4) : factures et paiements fournisseurs.
 pub const FACTURES_FOURNISSEURS: &str = "/web/comptabilite/factures";
+/// Socle 48 (CG20, CG21) : pièces entrantes (dépôt, lecture, validation).
+pub const PIECES_ENTRANTES: &str = "/web/comptabilite/pieces";
 pub const PAIEMENTS_FOURNISSEURS: &str = "/web/comptabilite/paiements";
 pub const MES_FACTURES: &str = "/web/mes-factures";
 /// Socle 37 : orientation (droit `orientation.gerer`).
@@ -791,6 +793,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Factures fournisseurs",
             FACTURES_FOURNISSEURS,
+            NomIcone::Salle,
+        ));
+        v.push(entree(
+            "Pièces entrantes",
+            PIECES_ENTRANTES,
             NomIcone::Salle,
         ));
     }
@@ -1567,6 +1574,22 @@ mod tests {
         assert!(v.contains(&PAIEMENTS_FOURNISSEURS.to_string()));
         let v = adresses(droits_du_role("parent"), &DroitsMoteur::default());
         assert!(!v.contains(&PAIEMENTS_FOURNISSEURS.to_string()));
+    }
+
+    /// Socle 48 (CG20) : chacun des trois droits des factures fournisseurs ouvre l'écran des pièces entrantes.
+    #[test]
+    fn pieces_entrantes_selon_le_moteur_de_droits() {
+        for code in [
+            "factures_fournisseurs.deposer",
+            "factures_fournisseurs.gerer",
+            "factures_fournisseurs.valider",
+        ] {
+            let d = DroitsMoteur::new(vec![droit(code, "etablissement")]);
+            let v = adresses(droits_du_role("administratif"), &d);
+            assert!(v.contains(&PIECES_ENTRANTES.to_string()), "{code}");
+        }
+        let sans = adresses(droits_du_role("administratif"), &DroitsMoteur::default());
+        assert!(!sans.contains(&PIECES_ENTRANTES.to_string()));
     }
 
     /// Socle 29 (P4) : « Mes files » pour qui a un droit de file ET le droit de prendre ; la supervision
