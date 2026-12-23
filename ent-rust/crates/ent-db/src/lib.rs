@@ -285,6 +285,8 @@ mod tests_restauration_r5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r5_menus;
 #[cfg(all(test, feature = "labo"))]
+mod tests_bulletins_b0;
+#[cfg(all(test, feature = "labo"))]
 mod tests_documents_d0;
 pub mod campagnes;
 pub mod formulaires;
