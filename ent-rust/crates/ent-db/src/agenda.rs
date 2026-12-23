@@ -2261,8 +2261,8 @@ impl PgEnt {
             (Role::Parent, Some(e)) => cibles.push((CibleEdt::Eleve(e), Some(e))),
             (Role::Parent, None) => {
                 let rows: Vec<(Uuid,)> = sqlx::query_as(
-                    "SELECT DISTINCT eleve_id FROM ent_eleve_lien_rubrique
-                      WHERE rubrique = 'emploi_du_temps' AND etablissement_id = $1 AND user_id = $2 AND autorite_parentale",
+                    "SELECT DISTINCT eleve_id FROM ent_eleve_lien_famille
+                      WHERE etablissement_id = $1 AND user_id = $2 AND autorite_parentale",
                 )
                 .bind(etab)
                 .bind(user)

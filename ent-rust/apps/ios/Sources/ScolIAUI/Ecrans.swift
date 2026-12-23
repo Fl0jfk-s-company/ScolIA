@@ -182,7 +182,7 @@ struct Accueil: View {
                 case .eleve:
                     if let id = me.eleveId { Annonces(modele: modele, cle: "annonces-\(id)") { try await modele.client!.annoncesEleve(id) } }
                 case .famille:
-                    AvecEnfants(modele: modele, rubrique: "annonces") { e in Annonces(modele: modele, cle: "annonces-\(e.id)") { try await modele.client!.annoncesEleve(e.id) } }
+                    AvecEnfants(modele: modele) { e in Annonces(modele: modele, cle: "annonces-\(e.id)") { try await modele.client!.annoncesEleve(e.id) } }
                 }
             }
         }
@@ -341,8 +341,6 @@ struct EcranAppel: View {
 
 struct AvecEnfants<Contenu: View>: View {
     let modele: AppModele
-    /// Rubrique de l'espace famille que l'écran montre ; fermée pour l'enfant choisi, l'écran le dit au lieu d'appeler le serveur.
-    var rubrique: String? = nil
     @ViewBuilder let contenu: (EnfantFamille) -> Contenu
     @State private var choisi: String?
 
@@ -358,11 +356,7 @@ struct AvecEnfants<Contenu: View>: View {
                         .pickerStyle(.segmented)
                         .padding(.horizontal)
                     }
-                    if rubrique.map({ e.ouvre($0) }) ?? true {
-                        contenu(e).id(e.id)
-                    } else {
-                        Text("Cette rubrique n'est pas ouverte sur votre compte pour \(e.prenom). L'établissement peut vous renseigner.")
-                    }
+                    contenu(e).id(e.id)
                 }
             } else {
                 Text("Aucun enfant rattaché à votre compte dans cet établissement.")
@@ -495,7 +489,7 @@ struct EcranAgenda: View {
         switch espace.profil {
         // Travaux à faire (socle 20) : l'élève les coche, la famille les lit ; puis le cahier de textes de la classe.
         case .eleve: CahierDeLEnfant(modele: modele, eleveId: nil, peutCocher: true)
-        case .famille: AvecEnfants(modele: modele, rubrique: "cahier") { CahierDeLEnfant(modele: modele, eleveId: $0.id, peutCocher: false) }
+        case .famille: AvecEnfants(modele: modele) { CahierDeLEnfant(modele: modele, eleveId: $0.id, peutCocher: false) }
         default: AgendaPersonnel(modele: modele)
         }
     }
@@ -562,7 +556,7 @@ struct EcranEdt: View {
         case .eleve:
             if let id = me.eleveId { ListeEdt(modele: modele, chemin: Chemins.edtEleve(id, aujourdHui()), changementsPour: id) }
         case .famille:
-            AvecEnfants(modele: modele, rubrique: "emploi_du_temps") { ListeEdt(modele: modele, chemin: Chemins.edtEleve($0.id, aujourdHui()), changementsPour: $0.id) }
+            AvecEnfants(modele: modele) { ListeEdt(modele: modele, chemin: Chemins.edtEleve($0.id, aujourdHui()), changementsPour: $0.id) }
         default:
             ListeEdt(modele: modele, chemin: Chemins.mesCreneaux(aujourdHui()))
         }

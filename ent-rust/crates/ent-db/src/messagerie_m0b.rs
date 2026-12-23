@@ -703,7 +703,7 @@ impl PgEnt {
             Some(l) => eleves.into_iter().filter(|e| l.contains(e)).collect(),
         };
         let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
-            "SELECT DISTINCT l.eleve_id, l.user_id FROM ent_eleve_lien_messagerie_sollicitable l
+            "SELECT DISTINCT l.eleve_id, l.user_id FROM ent_eleve_lien_sollicitable l
               WHERE l.etablissement_id = $1 AND l.eleve_id = ANY($2) AND l.user_id IS NOT NULL
               ORDER BY l.eleve_id, l.user_id",
         )

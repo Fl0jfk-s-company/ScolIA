@@ -466,7 +466,7 @@ impl PgEnt {
         let (ok, init): (bool, &'static str) = match Role::parse(a.role) {
             Some(Role::Parent) => (
                 sqlx::query_scalar(
-                    "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_rendez_vous
+                    "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_famille_sollicitable
                       WHERE etablissement_id = $1 AND user_id = $2 AND eleve_id = $3 AND autorite_parentale)",
                 )
                 .bind(e)

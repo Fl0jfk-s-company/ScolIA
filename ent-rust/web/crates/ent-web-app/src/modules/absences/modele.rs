@@ -149,7 +149,6 @@ mod tests {
             peut_voir_vs: voir_vs,
             peut_justifier_absence: justifier,
             peut_autoriser_sorties: false,
-            rubriques: vec![],
         }
     }
 

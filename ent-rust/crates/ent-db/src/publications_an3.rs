@@ -45,7 +45,7 @@ const ECHEANCE_MAX_JOURS: i64 = 366;
 const JOIGNABLE: &str = "(d.eleve_id IS NULL
         OR EXISTS (SELECT 1 FROM ent_eleve_compte ec WHERE ec.etablissement_id = d.etablissement_id
                       AND ec.user_id = d.user_id AND ec.eleve_id = d.eleve_id)
-        OR EXISTS (SELECT 1 FROM ent_eleve_lien_annonces c WHERE c.etablissement_id = d.etablissement_id
+        OR EXISTS (SELECT 1 FROM ent_eleve_lien_communicant c WHERE c.etablissement_id = d.etablissement_id
                       AND c.eleve_id = d.eleve_id AND c.user_id = d.user_id))";
 
 /// Compte sollicitable pour une relance : joignable **et**, pour un responsable, lien encore sollicitable
@@ -53,7 +53,7 @@ const JOIGNABLE: &str = "(d.eleve_id IS NULL
 const SOLLICITABLE: &str = "(d.eleve_id IS NULL
         OR EXISTS (SELECT 1 FROM ent_eleve_compte ec WHERE ec.etablissement_id = d.etablissement_id
                       AND ec.user_id = d.user_id AND ec.eleve_id = d.eleve_id)
-        OR EXISTS (SELECT 1 FROM ent_eleve_lien_annonces_sollicitable s WHERE s.etablissement_id = d.etablissement_id
+        OR EXISTS (SELECT 1 FROM ent_eleve_lien_sollicitable s WHERE s.etablissement_id = d.etablissement_id
                       AND s.eleve_id = d.eleve_id AND s.user_id = d.user_id AND s.autorite_parentale))";
 
 #[derive(Debug, Clone, Deserialize)]

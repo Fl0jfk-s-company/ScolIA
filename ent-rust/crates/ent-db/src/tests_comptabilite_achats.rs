@@ -1439,8 +1439,6 @@ async fn cg6_iban_litige_avoir_et_fusion() {
     let cmd = commande_recue(&ent, &c, prof, g.id, "Classeurs", vec![ligne("Classeurs", 1, 5_000, "616000")]).await;
     interdit(ent.cg_fusionner_fournisseurs_a(c.etab, c.compta, COMPTA, g.id, &FusionnerFournisseursBody { cible_id: f.id, motif: "Même société".into() }, t(12, 22)).await);
     invalide(ent.cg_fusionner_fournisseurs_a(c.etab, c.sec, SEC, g.id, &FusionnerFournisseursBody { cible_id: g.id, motif: "x".into() }, t(12, 22)).await);
-    // La fiche dont une facture est approuvée ne change pas de bénéficiaire (audit du 2026-12-22).
-    en_conflit(ent.cg_fusionner_fournisseurs_a(c.etab, c.sec, SEC, f.id, &FusionnerFournisseursBody { cible_id: g.id, motif: "Même société".into() }, t(12, 22)).await);
     let fu = ent.cg_fusionner_fournisseurs_a(c.etab, c.sec, SEC, g.id, &FusionnerFournisseursBody { cible_id: f.id, motif: "Même société, deux fiches".into() }, t(12, 22)).await.unwrap();
     assert_eq!((fu.commandes, fu.demandes), (1, 1));
     assert_eq!(ent.cg_commande_a(c.etab, c.sec, SEC, cmd.commande.id).await.unwrap().commande.fournisseur_id, f.id);

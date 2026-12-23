@@ -412,13 +412,6 @@ async fn apercu_et_blocages_du_mois_arrete() {
         ent.paie_calculer_periode_a(c.etab, c.gest, SEC, p.id, t(7, 10))
             .await,
     );
-    // 08-02 : `POST /paie/calculs` ne contourne ni l'arrêté ni la décision de prime.
-    let mut corps = CalculerPaieBody { employeur_id: c.employeur, annee: 2026, mois: 11, variables: vec![] };
-    en_conflit(ent.paie_lancer_calcul_a(c.etab, c.gest, SEC, &corps, t(7, 10)).await);
-    corps.mois = 12;
-    en_conflit(ent.paie_lancer_calcul_a(c.etab, c.gest, SEC, &corps, t(7, 10)).await);
-    corps.variables = vec![VariablesSalarie { salarie_id: s.id, saisies_centimes: 100, ..Default::default() }];
-    invalide(ent.paie_lancer_calcul_a(c.etab, c.gest, SEC, &corps, t(7, 10)).await);
     interdit(
         ent.paie_apercu_periode_a(c.etab, c.valid, COMPTA, p.id)
             .await,

@@ -234,9 +234,9 @@ impl PgEnt {
             Some(Role::Parent) => {
                 let eleve = eleve_id.ok_or_else(|| invalide("indiquez l'élève"))?;
                 let (ok,): (bool,) = sqlx::query_as(
-                    "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_rubrique l
+                    "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_famille l
                         JOIN ent_membership m ON m.user_id = l.user_id AND m.etablissement_id = l.etablissement_id
-                       WHERE l.rubrique = 'cahier' AND l.etablissement_id = $1 AND l.user_id = $2 AND l.eleve_id = $3 AND m.role = 'parent'
+                       WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.eleve_id = $3 AND m.role = 'parent'
                          AND l.autorite_parentale)
                      AND NOT ent_cdt_eleve_majeur($1, $3)",
                 )
@@ -268,9 +268,9 @@ impl PgEnt {
     /// Le responsable voit-il les notes de l'enfant (droit « voir les notes » du lien) ?
     pub(crate) async fn cdt_parent_voit_notes(&self, a: &Acteur<'_>, eleve: Uuid) -> Result<bool, EntDbError> {
         let (ok,): (bool,) = sqlx::query_as(
-            "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_rubrique l
-               WHERE l.rubrique = 'notes' AND l.etablissement_id = $1 AND l.user_id = $2 AND l.eleve_id = $3
-                 AND l.autorite_parentale)",
+            "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_famille l
+               WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.eleve_id = $3
+                 AND l.autorite_parentale AND l.peut_voir_notes)",
         )
         .bind(a.etablissement_id)
         .bind(a.user_id)

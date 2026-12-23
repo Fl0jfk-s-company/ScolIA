@@ -8,7 +8,7 @@
 //! aide, jamais une autorisation.
 //!
 //! Port du socle 4 « destinataires » : **adaptateur provisoire** sur les liens actuels
-//! (`ent_eleve_lien_messagerie_sollicitable`, `ent_eleve_lien_messagerie`), comme le prévoit le §27.1.
+//! (`ent_eleve_lien_sollicitable`, `ent_eleve_lien_communicant`), comme le prévoit le §27.1.
 //! Les ports des socles 5 (cours, fin de cours pour CM-35) et 6 (missions, équipes) sont à brancher
 //! quand ils publieront leurs services ; l'adaptateur lit aujourd'hui `autoriser_eleve` (D-022).
 
@@ -249,8 +249,9 @@ impl PgEnt {
             }
             Acteur::Famille => self
                 .foyers
-                .rubrique_ouverte(etablissement_id, actor_user_id, eleve_id, "messagerie")
-                .await?,
+                .lien_communicant(etablissement_id, actor_user_id, eleve_id)
+                .await?
+                .is_some(),
             Acteur::EleveMineur | Acteur::EleveMajeur => {
                 self.eleve_comptes
                     .eleve_id_for_user(etablissement_id, actor_user_id)
@@ -267,7 +268,7 @@ impl PgEnt {
             let (actif, communicant): (i64, i64) = sqlx::query_as(
                 "SELECT (SELECT count(*) FROM ent_eleve_lien_actif
                           WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3),
-                        (SELECT count(*) FROM ent_eleve_lien_messagerie
+                        (SELECT count(*) FROM ent_eleve_lien_communicant
                           WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3)",
             )
             .bind(etablissement_id)
@@ -281,9 +282,9 @@ impl PgEnt {
             let (actifs, communicants, sollicitables): (i64, i64, i64) = sqlx::query_as(
                 "SELECT (SELECT count(*) FROM ent_eleve_lien_actif
                           WHERE etablissement_id = $1 AND eleve_id = $2 AND ($3::uuid IS NULL OR user_id = $3)),
-                        (SELECT count(*) FROM ent_eleve_lien_messagerie
+                        (SELECT count(*) FROM ent_eleve_lien_communicant
                           WHERE etablissement_id = $1 AND eleve_id = $2 AND ($3::uuid IS NULL OR user_id = $3)),
-                        (SELECT count(*) FROM ent_eleve_lien_messagerie_sollicitable
+                        (SELECT count(*) FROM ent_eleve_lien_sollicitable
                           WHERE etablissement_id = $1 AND eleve_id = $2 AND ($3::uuid IS NULL OR user_id = $3))",
             )
             .bind(etablissement_id)
@@ -364,7 +365,7 @@ impl PgEnt {
             String,
         )> = sqlx::query_as(
             "SELECT l.foyer_id, p.civilite, p.nom, p.prenom, l.lien
-                   FROM ent_eleve_lien_messagerie_sollicitable l
+                   FROM ent_eleve_lien_sollicitable l
                    LEFT JOIN ent_personne p
                      ON p.etablissement_id = l.etablissement_id AND p.id = l.personne_id
                   WHERE l.etablissement_id = $1 AND l.eleve_id = $2
@@ -377,7 +378,7 @@ impl PgEnt {
         let (exclus,): (i64,) = sqlx::query_as(
             "SELECT count(*) FROM ent_eleve_lien_actif a
               WHERE a.etablissement_id = $1 AND a.eleve_id = $2
-                AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien_messagerie_sollicitable s
+                AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien_sollicitable s
                                  WHERE s.etablissement_id = a.etablissement_id AND s.id = a.id)",
         )
         .bind(etablissement_id)

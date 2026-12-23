@@ -1378,16 +1378,6 @@ impl PgEnt {
         if en_attente {
             return Err(conflit("un IBAN est en attente de validation sur la fiche : le refuser ou le valider d'abord"));
         }
-        // Une facture approuvée l'a été pour ce fournisseur et son IBAN : la fusion attend son paiement.
-        let approuvee: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_cg_facture_fournisseur WHERE etablissement_id = $1 AND fournisseur_id = $2 AND etat IN ('bon_a_payer_1', 'bon_a_payer'))")
-            .bind(etab)
-            .bind(source)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
-        if approuvee {
-            return Err(conflit("des factures approuvées restent à payer sur cette fiche : les payer ou retirer leur bon à payer d'abord"));
-        }
         sqlx::query("UPDATE ent_cg_fournisseur SET etat = 'fusionne', fusionne_dans_id = $3, fusionne_le = $4, maj_le = $4 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(source)

@@ -24,7 +24,7 @@ struct EcranBulletins: View {
             if let eleveId {
                 liste(eleveId: eleveId, prenom: nil)
             } else {
-                AvecEnfants(modele: modele, rubrique: "notes") { enfant in liste(eleveId: enfant.id, prenom: enfant.prenom) }
+                AvecEnfants(modele: modele) { enfant in liste(eleveId: enfant.id, prenom: enfant.prenom) }
             }
         }
         .navigationTitle("Bulletins")

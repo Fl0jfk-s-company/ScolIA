@@ -101,16 +101,6 @@ pub struct EnfantFamilleDto {
     pub peut_voir_vs: bool,
     pub peut_justifier_absence: bool,
     pub peut_autoriser_sorties: bool,
-    /// Rubriques ouvertes à ce responsable (`04_DROITS_DES_PARENTS.md`).
-    #[serde(default)]
-    pub rubriques: Vec<String>,
-}
-
-impl EnfantFamilleDto {
-    /// La rubrique est-elle ouverte pour cet enfant ? Sert à l'affichage : le serveur juge à chaque lecture.
-    pub fn ouvre(&self, code: &str) -> bool {
-        self.rubriques.iter().any(|r| r == code)
-    }
 }
 
 /// Résumé famille d'un enfant : lecture partielle (absences à justifier seulement).

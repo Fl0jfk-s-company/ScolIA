@@ -533,10 +533,6 @@ fn specs_domaine_eleve_dossier() -> Vec<Spec> {
             ecrire_sur_b("lien-decision-B", "POST", "/dossier/liens/00000000-0000-0000-0000-000000000001/decision-autorite",
                 Some(r#"{"qualite":"tuteur","reference_piece":"RG 1","motif":"Separation"}"#)),
             ecrire_sur_b("lien-clore-B", "POST", "/dossier/liens/00000000-0000-0000-0000-000000000001/clore", Some("{}")),
-            // Droits des parents : accès rubrique par rubrique (04_DROITS_DES_PARENTS.md).
-            ecrire_sur_b("lien-rubriques-lecture-B", "GET", "/dossier/liens/00000000-0000-0000-0000-000000000001/rubriques", None),
-            ecrire_sur_b("lien-rubriques-B", "PUT", "/dossier/liens/00000000-0000-0000-0000-000000000001/rubriques",
-                Some(r#"{"motif":"Separation","rubriques":[{"code":"notes","ouverte":true}]}"#)),
             ecrire_sur_b("lien-decisions-B", "GET", "/dossier/liens/00000000-0000-0000-0000-000000000001/decisions", None),
             // Socle 4 (lot A3a) : foyers datés, adresses, résidence et foyer du jour. Aucune lecture ni écriture sur
             // un foyer ou un élève d'un autre établissement ; jamais d'adresse dans un journal ni un événement.

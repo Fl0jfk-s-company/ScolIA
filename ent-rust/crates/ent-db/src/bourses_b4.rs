@@ -206,7 +206,7 @@ impl PgEnt {
         Ok(rows.iter().map(vue).collect())
     }
 
-    /// Échéances des enfants dont la personne connectée voit les montants (`ent_brs_montants_visibles`), ou les siennes si élève
+    /// Échéances des enfants dont la personne connectée est responsable (autorité parentale ou payeur), ou les siennes si élève
     /// majeure. Jamais la référence du versement.
     pub async fn bourses_mes_echeances_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<EcheanceFamilleVue>, EntDbError> {
         if !matches!(ent_auth::Role::parse(role), Some(ent_auth::Role::Parent | ent_auth::Role::Eleve)) {
@@ -218,7 +218,13 @@ impl PgEnt {
                FROM brs_echeance x
                JOIN ent_eleve e ON e.etablissement_id = x.etablissement_id AND e.id = x.eleve_id
               WHERE x.etablissement_id = $1
-                AND ent_brs_montants_visibles(x.etablissement_id, x.eleve_id, $2)
+                AND (EXISTS (SELECT 1 FROM ent_eleve_lien_actif l
+                              WHERE l.etablissement_id = x.etablissement_id AND l.eleve_id = x.eleve_id AND l.user_id = $2
+                                AND (l.est_payeur OR l.autorite_parentale))
+                     OR EXISTS (SELECT 1 FROM ent_eleve_compte ec
+                                  JOIN ent_eleve m ON m.etablissement_id = ec.etablissement_id AND m.id = ec.eleve_id
+                                 WHERE ec.etablissement_id = x.etablissement_id AND ec.eleve_id = x.eleve_id AND ec.user_id = $2
+                                   AND ent_eleve_est_majeur(m.date_naissance, m.date_naissance_precision, m.date_naissance_statut, ent_aujourdhui())))
               ORDER BY e.nom, e.prenom, x.dossier_id, x.trimestre
               LIMIT 200",
         )

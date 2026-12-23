@@ -360,7 +360,7 @@ async fn m0a_d1_parent_interdit_ne_lit_ni_n_ecrit_ni_ne_signe_ni_ne_recoit() {
 }
 
 #[tokio::test]
-async fn m0a_d1_interdiction_echue_sans_effet_et_remise_qui_ferme() {
+async fn m0a_d1_interdiction_echue_ou_autre_objet_sans_effet() {
     let Some((ent, cast)) = labo().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
@@ -383,7 +383,7 @@ async fn m0a_d1_interdiction_echue_sans_effet_et_remise_qui_ferme() {
         lit(&ent, etab, lily, Role::Parent, fil.id).await,
         "interdiction échue encore appliquée"
     );
-    // Un autre objet (remise) ferme aussi la messagerie, sauf rubrique rouverte par la direction (D-342, 2026-12-23).
+    // Un autre objet (remise) ne ferme pas la messagerie.
     sqlx::query(
         "UPDATE ent_eleve_interdiction SET au = NULL, objet = ARRAY['remise'] WHERE id = $1",
     )
@@ -392,19 +392,8 @@ async fn m0a_d1_interdiction_echue_sans_effet_et_remise_qui_ferme() {
     .await
     .unwrap();
     assert!(
-        !lit(&ent, etab, lily, Role::Parent, fil.id).await,
-        "interdiction de remise sans effet sur la messagerie"
-    );
-    // Levée : la messagerie se rouvre.
-    sqlx::query("UPDATE ent_eleve_interdiction SET levee_le = now(), levee_par = $2 WHERE id = $1")
-        .bind(id)
-        .bind(dir)
-        .execute(ent.pool_verif())
-        .await
-        .unwrap();
-    assert!(
         lit(&ent, etab, lily, Role::Parent, fil.id).await,
-        "interdiction levée encore appliquée"
+        "interdiction de remise appliquée à la messagerie"
     );
 }
 

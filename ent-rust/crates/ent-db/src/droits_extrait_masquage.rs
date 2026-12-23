@@ -111,20 +111,6 @@ const IDENTITE_RESPONSABLE: &[&str] = &[
     "eleve_id",
 ];
 
-/// Qui a déclaré, déposé, demandé ou signé : la ligne porte ses mots et ses coordonnées, pas seulement sa référence.
-const DECLARANTS: &[&str] = &["declarant", "deposant", "demandeur", "signataire", "repondant", "payeur"];
-
-/// Désigne une personne ou un compte, sous n'importe quel nom de colonne (10-01 : une liste fermée laissait passer les
-/// colonnes nouvelles).
-fn colonne_personne(nom: &str) -> bool {
-    COLONNES_PERSONNE.contains(&nom) || nom.ends_with("personne_id") || nom.ends_with("user_id")
-}
-
-/// Coordonnées d'un responsable recopiées dans une ligne d'import (`resp1_*`, `resp2_*`) : rien ne dit de quel parent.
-fn colonne_responsable_importe(nom: &str) -> bool {
-    nom.starts_with("resp1_") || nom.starts_with("resp2_")
-}
-
 fn colonne_localisation(nom: &str) -> bool {
     [
         "adresse",
@@ -309,7 +295,7 @@ fn marquer_section(
             let mut ligne_autre_parent = false;
             // Un responsable saisi au dossier d'inscription : sa ligne est marquée dès qu'elle n'est pas celle du
             // demandeur, **y compris sans fiche rapprochée** (E1).
-            if eleve && matches!(t.nom.as_str(), "ent_inscription_responsable" | "ent_inscription_declaration_responsable") {
+            if eleve && t.nom == "ent_inscription_responsable" {
                 let fiche = l
                     .valeurs
                     .iter()
@@ -317,35 +303,6 @@ fn marquer_section(
                     .and_then(|(_, v)| uuid_de(v));
                 if fiche.is_none() || fiche != f.dem_personne {
                     ligne_autre_parent = true;
-                }
-            }
-            if eleve {
-                let moi = |u: Uuid| Some(u) == f.dem_personne || Some(u) == f.dem_compte;
-                for d in DECLARANTS {
-                    let ids: Vec<Uuid> = l
-                        .valeurs
-                        .iter()
-                        .filter(|(c, _)| c.starts_with(d) && colonne_personne(c))
-                        .filter_map(|(_, v)| uuid_de(v))
-                        .collect();
-                    if ids.iter().any(|u| moi(*u)) {
-                        continue;
-                    }
-                    if ids.iter().any(|u| f.autres.contains(u)) {
-                        ligne_autre_parent = true;
-                        continue;
-                    }
-                    // Ni le demandeur, ni une personne reconnue : ce qui la décrit (nom, e-mail, qualité) est masqué.
-                    for (c, v) in &l.valeurs {
-                        if c.starts_with(d) && !v.is_empty() && !colonne_personne(c) {
-                            marque(Some(c), "autre_parent");
-                        }
-                    }
-                }
-                for (c, v) in &l.valeurs {
-                    if colonne_responsable_importe(c) && !v.is_empty() {
-                        marque(Some(c), "autre_parent");
-                    }
                 }
             }
             for (c, v) in &l.valeurs {
@@ -367,13 +324,12 @@ fn marquer_section(
                 if note && COLONNES_REDACTEUR.contains(&c.as_str()) {
                     marque(Some(c), "redacteur");
                 }
-                if eleve && colonne_personne(c) && f.autres.contains(&u) {
+                if eleve && COLONNES_PERSONNE.contains(&c.as_str()) && f.autres.contains(&u) {
                     if f.proteges.contains(&u) {
                         marque(None, "adresse_protegee");
                         ligne_autre_parent = true;
-                    } else if messagerie || !COLONNES_PERSONNE.contains(&c.as_str()) {
-                        // Un message d'un autre parent dans un fil que le demandeur partage, ou un acte sur l'élève
-                        // (absence annoncée, sortie accordée) : seul l'auteur est masqué.
+                    } else if messagerie {
+                        // Un message d'un autre parent dans un fil que le demandeur partage : l'auteur seul est masqué.
                         marque(Some(c), "autre_parent");
                     } else {
                         ligne_autre_parent = true;

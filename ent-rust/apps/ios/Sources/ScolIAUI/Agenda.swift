@@ -31,7 +31,7 @@ struct EcranCalendrier: View {
 
     var body: some View {
         switch espace.profil {
-        case .famille: AvecEnfants(modele: modele, rubrique: "emploi_du_temps") { Calendrier(modele: modele, eleveId: $0.id) }
+        case .famille: AvecEnfants(modele: modele) { Calendrier(modele: modele, eleveId: $0.id) }
         default: Calendrier(modele: modele, eleveId: nil)
         }
     }

@@ -180,7 +180,7 @@ pub enum Regroupement {
 pub enum DroitRequis {
     /// Tout responsable au lien actif (information de santé : « la famille doit savoir », sans détail).
     Lien,
-    /// Participant d'un fil : rubrique « messagerie » du lien.
+    /// Participant d'un fil : seule l'interdiction de communication l'écarte (`ent_eleve_lien_communicant`).
     Messagerie,
     VieScolaire,
     Notes,
@@ -191,13 +191,12 @@ pub enum DroitRequis {
 }
 
 impl DroitRequis {
-    /// Rubrique de l'espace famille dont dépend l'avis (migration 6455) ; `None` : le lien suffit, ou une règle propre.
-    pub fn rubrique(self) -> Option<&'static str> {
+    /// Colonne de `ent_eleve_lien` ; `None` pour le seul lien actif.
+    pub fn colonne(self) -> Option<&'static str> {
         match self {
-            DroitRequis::Lien | DroitRequis::Sante => None,
-            DroitRequis::Messagerie => Some("messagerie"),
-            DroitRequis::VieScolaire => Some("vie_scolaire"),
-            DroitRequis::Notes => Some("notes"),
+            DroitRequis::Lien | DroitRequis::Messagerie | DroitRequis::Sante => None,
+            DroitRequis::VieScolaire => Some("peut_voir_vs"),
+            DroitRequis::Notes => Some("peut_voir_notes"),
         }
     }
 }

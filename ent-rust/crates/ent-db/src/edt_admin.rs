@@ -1009,15 +1009,12 @@ impl PgEnt {
                     return Err(EntDbError::Forbidden);
                 }
             }
-            r if r.is_staff() => {
-                // Élève sous confidentialité renforcée : introuvable pour un tiers, comme par `/eleves/{id}/edt`.
-                self.exiger_eleve_visible(a.etablissement_id, a.user_id, a.role, eleve_id).await?;
-            }
+            r if r.is_staff() => {}
             Role::Parent => {
-                if !self
-                    .foyers
-                    .rubrique_ouverte(a.etablissement_id, a.user_id, eleve_id, "emploi_du_temps")
+                if self
+                    .lien_parent_eleve(a.etablissement_id, a.user_id, eleve_id)
                     .await?
+                    .is_none()
                 {
                     return Err(EntDbError::Forbidden);
                 }

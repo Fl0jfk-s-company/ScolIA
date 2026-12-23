@@ -86,28 +86,21 @@ async fn mandat_actif(m: &Monde) -> Uuid {
             }
         }
     }
-    // La route ne crée plus de mandat (audit du 2026-12-22, 07-01) : celui du test est posé par le service.
-    mandat_du_service(m, m.a.objets.foyer, "FR7630006000011234567890189", "Recette F0").await.expect("mandat").id
-}
-
-async fn mandat_du_service(m: &Monde, foyer: Uuid, iban: &str, titulaire: &str) -> Result<domain_eleve::MandatSepa, ent_db::EntDbError> {
-    let ent = ent_db::PgEnt::connect(&std::env::var("ENT_DATABASE_URL").expect("base de test")).await.expect("connexion");
-    let acteur = m.a.user_ids[&Direction];
-    ent.creer_mandat_sepa_for_actor(
-        "direction",
-        acteur,
-        domain_eleve::CreerMandatSepa {
-            etablissement_id: m.a.objets.etab,
-            foyer_id: foyer,
-            rum: "MA-RUM".into(),
-            iban: iban.into(),
-            bic: None,
-            titulaire: titulaire.into(),
-            signe_at: chrono::Utc::now(),
-            actor_user_id: acteur,
-        },
-    )
-    .await
+    let rep = m
+        .appel(
+            "POST",
+            "/facturation/sepa/mandats",
+            Some(&dir),
+            Some(&json!({
+                "foyer_id": m.a.objets.foyer,
+                "iban": "FR7630006000011234567890189",
+                "bic": "AGRIFRPP",
+                "titulaire": "Recette F0"
+            })),
+        )
+        .await;
+    assert!(rep.est_succes(), "mandat : {} {}", rep.statut, rep.texte);
+    uuid_de(&rep.json["id"])
 }
 
 fn dans_20_jours() -> String {
@@ -538,15 +531,25 @@ fn f0_rum_serveur_et_iban_modulo_97() {
             .await
             .expect("préparation");
         p.close().await;
-        // 07-01 (audit du 2026-12-22) : la route ne crée plus de mandat actif, même avec un IBAN valable.
-        let corps = json!({ "foyer_id": foyer, "rum": "MA-RUM", "iban": "FR7630006000011234567890189", "titulaire": "F0" });
-        let refuse = m.appel("POST", "/facturation/sepa/mandats", Some(&dir), Some(&corps)).await;
-        assert_eq!(refuse.statut.as_u16(), 409, "{}", refuse.texte);
-        // Le service, seul chemin de la reprise, garde ses deux règles.
-        let faux = mandat_du_service(m, foyer, "FR7630006000011234567890188", "F0").await;
-        assert!(faux.is_err(), "IBAN à clé fausse accepté");
-        let bon = mandat_du_service(m, foyer, "FR7630006000011234567890189", "F0").await.expect("mandat");
-        let rum = bon.rum.as_str();
+        let mauvais = m
+            .appel(
+                "POST",
+                "/facturation/sepa/mandats",
+                Some(&dir),
+                Some(&json!({ "foyer_id": foyer, "rum": "MA-RUM", "iban": "FR7630006000011234567890188", "titulaire": "F0" })),
+            )
+            .await;
+        assert!(!mauvais.est_succes(), "IBAN à clé fausse accepté ({})", mauvais.statut);
+        let bon = m
+            .appel(
+                "POST",
+                "/facturation/sepa/mandats",
+                Some(&dir),
+                Some(&json!({ "foyer_id": foyer, "rum": "MA-RUM", "iban": "FR7630006000011234567890189", "titulaire": "F0" })),
+            )
+            .await;
+        assert!(bon.est_succes(), "mandat : {} {}", bon.statut, bon.texte);
+        let rum = bon.json["rum"].as_str().unwrap();
         assert_ne!(rum, "MA-RUM", "RS3-08 : RUM choisie par le client");
         assert!(rum.starts_with("SCOLIA") && rum.len() <= 35, "RUM serveur attendue : {rum}");
     });

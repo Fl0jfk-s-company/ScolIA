@@ -289,64 +289,16 @@ pub struct DecisionRecours {
     pub accepte: bool,
 }
 
-/// Lien famille : responsable avec autorité parentale (sans interdiction en cours) ou payeur actif, ou l'élève majeur (même règle qu'au lot B1).
+/// Lien famille : responsable avec autorité parentale ou payeur actif, ou l'élève majeur (même règle qu'au lot B1).
 pub(crate) const LIEN_FAMILLE: &str = "(EXISTS (SELECT 1 FROM ent_eleve_lien_actif l
                               WHERE l.etablissement_id = x.etablissement_id AND l.eleve_id = x.eleve_id AND l.user_id = $2
-                                AND (l.est_payeur OR EXISTS (SELECT 1 FROM ent_eleve_lien_famille t
-                                                                WHERE t.etablissement_id = l.etablissement_id AND t.id = l.id
-                                                                  AND t.autorite_parentale)))
+                                AND (l.est_payeur OR l.autorite_parentale))
                      OR EXISTS (SELECT 1 FROM ent_eleve_compte ec
                                   JOIN ent_eleve m ON m.etablissement_id = ec.etablissement_id AND m.id = ec.eleve_id
                                  WHERE ec.etablissement_id = x.etablissement_id AND ec.eleve_id = x.eleve_id AND ec.user_id = $2
                                    AND ent_eleve_est_majeur(m.date_naissance, m.date_naissance_precision, m.date_naissance_statut, ent_aujourdhui())))";
 
-/// Lignes qui ne disent qu'un montant : payeur, partage accordé, élève majeur, ou titulaire si l'établissement l'a voulu (6456).
-pub(crate) const MONTANTS_VISIBLES: &str = "ent_brs_montants_visibles(x.etablissement_id, x.eleve_id, $2)";
-
-/// Réglage de l'établissement : les montants vont-ils aussi au titulaire de l'autorité parentale qui ne paie pas ?
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ReglageMontantsBourse {
-    pub montants_aux_titulaires: bool,
-}
-
 impl PgEnt {
-    /// Réglage de lecture des montants par les familles (`bourses.gerer`).
-    pub async fn bourses_reglage_famille_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<ReglageMontantsBourse, EntDbError> {
-        self.b0_droit(etab, acteur, role).await?;
-        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let v: Option<bool> = sqlx::query_scalar("SELECT montants_aux_titulaires FROM brs_reglage_famille WHERE etablissement_id = $1")
-            .bind(etab)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
-        tx.commit().await.map_err(db)?;
-        Ok(ReglageMontantsBourse { montants_aux_titulaires: v.unwrap_or(false) })
-    }
-
-    pub async fn bourses_regler_famille_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        r: ReglageMontantsBourse,
-    ) -> Result<ReglageMontantsBourse, EntDbError> {
-        self.b0_droit(etab, acteur, role).await?;
-        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        sqlx::query(
-            "INSERT INTO brs_reglage_famille (etablissement_id, montants_aux_titulaires, modifie_par) VALUES ($1, $2, $3)
-             ON CONFLICT (etablissement_id) DO UPDATE
-                SET montants_aux_titulaires = EXCLUDED.montants_aux_titulaires, modifie_par = EXCLUDED.modifie_par, modifie_le = now()",
-        )
-        .bind(etab)
-        .bind(r.montants_aux_titulaires)
-        .bind(acteur)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
-        tx.commit().await.map_err(db)?;
-        Ok(r)
-    }
-
     // ── Aides locales (B6) ──
 
     pub async fn bourses_dispositif_creer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: CreerDispositif) -> Result<DispositifVue, EntDbError> {
@@ -855,7 +807,7 @@ impl PgEnt {
                FROM brs_prime x JOIN brs_dossier d ON d.etablissement_id = x.etablissement_id AND d.id = x.dossier_id
                JOIN brs_campagne c ON c.etablissement_id = d.etablissement_id AND c.id = d.campagne_id
                JOIN ent_eleve e ON e.etablissement_id = x.etablissement_id AND e.id = x.eleve_id
-              WHERE x.etablissement_id = $1 AND x.statut = 'accordee' AND {MONTANTS_VISIBLES}
+              WHERE x.etablissement_id = $1 AND x.statut = 'accordee' AND {LIEN_FAMILLE}
               ORDER BY c.annee_scolaire DESC, e.prenom, x.nature LIMIT 200"
         ))
         .bind(etab)
@@ -867,7 +819,7 @@ impl PgEnt {
             "SELECT e.prenom, p.libelle, p.financeur, p.cible, x.montant_centimes, p.annee_scolaire
                FROM brs_aide_attribution x JOIN brs_aide_dispositif p ON p.etablissement_id = x.etablissement_id AND p.id = x.dispositif_id
                JOIN ent_eleve e ON e.etablissement_id = x.etablissement_id AND e.id = x.eleve_id
-              WHERE x.etablissement_id = $1 AND x.statut = 'accordee' AND p.publie_le IS NOT NULL AND {MONTANTS_VISIBLES}
+              WHERE x.etablissement_id = $1 AND x.statut = 'accordee' AND p.publie_le IS NOT NULL AND {LIEN_FAMILLE}
               ORDER BY p.annee_scolaire DESC, e.prenom, p.libelle LIMIT 200"
         ))
         .bind(etab)

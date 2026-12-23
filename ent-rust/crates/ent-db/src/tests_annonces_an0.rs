@@ -141,7 +141,7 @@ async fn compte_eleve_et_parent_sous_interdiction_ne_lisent_pas_les_annonces_aux
     .unwrap();
     {
         let (pid,) = personne.expect("lien actif de Lily");
-        // Une interdiction ferme les annonces comme le reste ; la direction peut les rouvrir (D-342, 04_DROITS_DES_PARENTS.md).
+        // Une interdiction de remise ferme le dossier de l'enfant, pas les annonces (D-342).
         sqlx::query(
             "INSERT INTO ent_eleve_interdiction
                 (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
@@ -157,21 +157,7 @@ async fn compte_eleve_et_parent_sous_interdiction_ne_lisent_pas_les_annonces_aux
         .await
         .unwrap();
         let vue = ent.list_annonces_famille_for_actor(etab, lily, Role::Parent.as_str(), harry).await.unwrap();
-        assert!(vue.is_empty(), "interdiction de remise : annonces fermées par défaut");
-        let lien: Uuid = sqlx::query_scalar("SELECT id FROM ent_eleve_lien_actif WHERE etablissement_id = $1 AND user_id = $2 AND eleve_id = $3")
-            .bind(etab)
-            .bind(lily)
-            .bind(harry)
-            .fetch_one(ent.pool())
-            .await
-            .unwrap();
-        let rouvrir = ent_types::dossier_droits_parents::ReglerRubriquesBody {
-            rubriques: vec![ent_types::dossier_droits_parents::ReglageRubrique { code: "annonces".into(), ouverte: true }],
-            motif: "Suivre la vie de l'école".into(),
-        };
-        ent.regler_rubriques_lien_for_actor(etab, dir, dir_role, lien, &rouvrir).await.unwrap();
-        let vue = ent.list_annonces_famille_for_actor(etab, lily, Role::Parent.as_str(), harry).await.unwrap();
-        assert!(vue.iter().any(|a| a.id == a_tous.id), "annonces rouvertes par la direction");
+        assert!(vue.iter().any(|a| a.id == a_tous.id), "interdiction de remise : annonces toujours lues");
         sqlx::query(
             "INSERT INTO ent_eleve_interdiction
                 (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)

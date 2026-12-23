@@ -154,20 +154,15 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query(
-            "SELECT d.id, d.eleve_id, e.nom, e.prenom, c.annee_scolaire, c.libelle, d.statut, CASE WHEN v.oui THEN d.echelon END AS echelon,
-                    CASE WHEN v.oui THEN d.montant_annuel_centimes END AS montant_annuel_centimes,
+            "SELECT d.id, d.eleve_id, e.nom, e.prenom, c.annee_scolaire, c.libelle, d.statut, d.echelon, d.montant_annuel_centimes,
                     d.mode_versement, d.motif_code, d.decide_le
                FROM brs_dossier d
                JOIN brs_campagne c ON c.etablissement_id = d.etablissement_id AND c.id = d.campagne_id
                JOIN ent_eleve e ON e.etablissement_id = d.etablissement_id AND e.id = d.eleve_id
-              -- L'échelon dit le niveau de ressources du payeur : il suit les montants.
-              CROSS JOIN LATERAL (SELECT ent_brs_montants_visibles(d.etablissement_id, d.eleve_id, $2) AS oui) v
               WHERE d.etablissement_id = $1 AND d.statut <> 'annulee'
                 AND (EXISTS (SELECT 1 FROM ent_eleve_lien_actif l
                               WHERE l.etablissement_id = d.etablissement_id AND l.eleve_id = d.eleve_id AND l.user_id = $2
-                                AND (l.est_payeur OR EXISTS (SELECT 1 FROM ent_eleve_lien_famille t
-                                                                WHERE t.etablissement_id = l.etablissement_id AND t.id = l.id
-                                                                  AND t.autorite_parentale)))
+                                AND (l.est_payeur OR l.autorite_parentale))
                      OR EXISTS (SELECT 1 FROM ent_eleve_compte ec
                                   JOIN ent_eleve m ON m.etablissement_id = ec.etablissement_id AND m.id = ec.eleve_id
                                  WHERE ec.etablissement_id = d.etablissement_id AND ec.eleve_id = d.eleve_id AND ec.user_id = $2

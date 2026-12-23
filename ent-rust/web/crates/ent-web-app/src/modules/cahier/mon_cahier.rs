@@ -57,14 +57,13 @@ fn nom_complet(e: &Enfant) -> String {
 
 #[component]
 fn VueFamille() -> impl IntoView {
-    let enfants =
-        LocalResource::new(|| async { session::client().enfants_rubrique("cahier").await });
+    let enfants = LocalResource::new(|| async { session::client().enfants_famille().await });
     view! {
         {move || match enfants.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement de vos enfants…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| enfants.refetch())/> }.into_any(),
             Some(Ok(l)) if l.is_empty() => view! {
-                <EtatVide titre="Aucun enfant à afficher" message="Aucun enfant n'est lié à votre compte, ou cette rubrique ne vous est pas ouverte. Contactez le secrétariat de l'établissement."/>
+                <EtatVide titre="Aucun enfant rattaché" message="Aucun enfant n'est lié à votre compte. Contactez le secrétariat de l'établissement."/>
             }.into_any(),
             Some(Ok(l)) => view! { <ChoixEnfant enfants=l/> }.into_any(),
         }}

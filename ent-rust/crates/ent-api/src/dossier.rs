@@ -60,7 +60,6 @@ pub fn routes() -> Router<AppState> {
         .route("/dossier/liens/{id}/decision-autorite", post(lien_decision))
         .route("/dossier/liens/{id}/clore", post(lien_clore))
         .route("/dossier/liens/{id}/decisions", get(lien_decisions))
-        .route("/dossier/liens/{id}/rubriques", get(lien_rubriques).put(regler_lien_rubriques))
         .route("/dossier/eleves/{id}/fiche", get(fiche))
         .route("/dossier/eleves/{id}/chronologie", get(chronologie))
         .route(
@@ -253,8 +252,6 @@ fn responsable_dto(r: Responsable) -> ResponsableDto {
         peut_autoriser_sorties: r.peut_autoriser_sorties,
         est_payeur: r.est_payeur,
         part_paiement: r.part_paiement,
-        paie_seul: r.paie_seul,
-        partage_finances: r.partage_finances,
         masque: r.masque.into_iter().map(masquage_dto).collect(),
     }
 }
@@ -915,17 +912,15 @@ async fn payeurs(
     Path(id): Path<Uuid>,
     Json(b): Json<PayeursBody>,
 ) -> Res<Json<Vec<ResponsableDto>>> {
-    let parts: Vec<ent_db::PayeurSaisi> =
-        b.payeurs.iter().map(|p| ent_db::PayeurSaisi { lien_id: p.lien_id, part: p.part, seul: p.seul }).collect();
+    let parts: Vec<(Uuid, i16)> = b.payeurs.iter().map(|p| (p.lien_id, p.part)).collect();
     let v = state
         .ent
-        .regler_payeurs_for_actor(
+        .definir_payeurs_for_actor(
             session.etablissement_id,
             session.user_id,
             &session.role,
             id,
             &parts,
-            b.partages.as_deref(),
         )
         .await
         .map_err(map_db)?;
@@ -2155,21 +2150,4 @@ async fn lien_clore(
 
 async fn lien_decisions(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<HistoriqueLienDto>> {
     Ok(Json(st.ent.lien_decisions_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?))
-}
-
-async fn lien_rubriques(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<ent_types::dossier_droits_parents::RubriquesLienDto>> {
-    Ok(Json(st.ent.rubriques_lien_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?))
-}
-
-async fn regler_lien_rubriques(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(b): Json<ent_types::dossier_droits_parents::ReglerRubriquesBody>,
-) -> Res<Json<ent_types::dossier_droits_parents::RubriquesLienDto>> {
-    Ok(Json(st.ent.regler_rubriques_lien_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b).await.map_err(map_db)?))
 }

@@ -78,7 +78,7 @@ private fun <T> direct(v: T): Lecture<T> = Lecture(v, false, System.currentTimeM
 @Composable
 fun EcranCalendrier(modele: AppModele, c: EtatConnexion.Connecte) {
     when (c.espace.profil) {
-        Profil.FAMILLE -> AvecEnfants(modele, "emploi_du_temps") { e -> Calendrier(modele, e.id) }
+        Profil.FAMILLE -> AvecEnfants(modele) { e -> Calendrier(modele, e.id) }
         else -> Calendrier(modele, null)
     }
 }

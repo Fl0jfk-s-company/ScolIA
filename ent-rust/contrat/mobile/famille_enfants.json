@@ -10,17 +10,6 @@
       "peut_voir_notes": true,
       "peut_voir_vs": true,
       "prenom": "Harry",
-      "rubriques": [
-        "activites",
-        "annonces",
-        "cahier",
-        "documents",
-        "emploi_du_temps",
-        "messagerie",
-        "notes",
-        "rendez_vous",
-        "vie_scolaire"
-      ],
       "status": "actif"
     }
   ],

@@ -42,14 +42,19 @@ pub struct LigneLien {
     pub personne_id: Uuid,
     pub compte_id: Option<Uuid>,
     pub foyer_id: Option<Uuid>,
+    pub peut_voir_vs: bool,
+    pub peut_voir_notes: bool,
     pub fusionnee: bool,
     pub suspendu: bool,
     pub hors_dates: bool,
     /// Au moins une interdiction en cours, quel que soit son objet.
     pub interdit: bool,
-    /// La rubrique du droit demandé est ouverte à ce responsable, interdictions comprises (`ent_lien_rubrique_ouverte`,
-    /// migration 6455) ; vrai pour un droit sans rubrique (`DroitRequis::rubrique`).
-    pub rubrique_ouverte: bool,
+    /// Dont une interdiction de communication ou une ordonnance de protection.
+    pub interdit_communication: bool,
+    /// L'objet « communication » figure dans une interdiction : seule règle de la messagerie (`ent_eleve_lien_communicant`).
+    pub messagerie_fermee: bool,
+    /// L'établissement laisse les notes et bulletins à ce titulaire malgré une interdiction (D-342).
+    pub scolarite_laissee: bool,
     /// Socle 34 S0 (contre-revue M1) : la personne reçoit-elle un avis de santé (`DroitRequis::Sante`) ?
     pub sante_ok: bool,
     pub ne_pas_solliciter: bool,
@@ -79,8 +84,9 @@ pub fn classer(l: &LigneLien, droit: DroitRequis) -> Option<&'static str> {
         return Some(NE_PAS_SOLLICITER);
     }
     let droit_ok = match droit {
-        DroitRequis::Lien => true,
-        DroitRequis::Messagerie | DroitRequis::VieScolaire | DroitRequis::Notes => l.rubrique_ouverte,
+        DroitRequis::Lien | DroitRequis::Messagerie => true,
+        DroitRequis::VieScolaire => l.peut_voir_vs,
+        DroitRequis::Notes => l.peut_voir_notes,
         DroitRequis::Sante => l.sante_ok,
     };
     if !droit_ok {
@@ -96,11 +102,14 @@ pub fn classer(l: &LigneLien, droit: DroitRequis) -> Option<&'static str> {
 }
 
 impl LigneLien {
-    /// D-342 : toute interdiction écarte, sauf pour une rubrique que la direction a rouverte à ce responsable.
+    /// D-342 : toute interdiction écarte, sauf deux règles propres. La messagerie n'est fermée que par l'interdiction de
+    /// communication ; les notes et bulletins restent ouverts si la direction les laisse au titulaire de l'autorité
+    /// (`ent_eleve_lien_scolarite`), jamais sous interdiction de communication.
     fn interdit_pour(&self, droit: DroitRequis) -> bool {
         match droit {
-            DroitRequis::Messagerie | DroitRequis::VieScolaire | DroitRequis::Notes => self.interdit && !self.rubrique_ouverte,
-            DroitRequis::Lien | DroitRequis::Sante => self.interdit,
+            DroitRequis::Messagerie => self.messagerie_fermee,
+            DroitRequis::Notes => self.interdit && (self.interdit_communication || !self.scolarite_laissee),
+            DroitRequis::Lien | DroitRequis::VieScolaire | DroitRequis::Sante => self.interdit,
         }
     }
     fn email_utile(&self) -> Option<String> {
@@ -131,19 +140,22 @@ pub async fn personnes_de_l_eleve(
     maintenant: DateTime<Utc>,
 ) -> Result<Vec<Resolu>, sqlx::Error> {
     let lignes: Vec<LigneLien> = sqlx::query_as(
-        "SELECT l.personne_id, l.user_id AS compte_id, l.foyer_id,
+        "SELECT l.personne_id, l.user_id AS compte_id, l.foyer_id, l.peut_voir_vs, l.peut_voir_notes,
                 (p.fusionnee_dans IS NOT NULL) AS fusionnee,
                 (l.suspendu_le IS NOT NULL) AS suspendu,
                 NOT ((l.date_debut IS NULL OR l.date_debut <= ent_aujourdhui_etab(l.etablissement_id, $3))
                  AND (l.date_fin IS NULL OR l.date_fin >= ent_aujourdhui_etab(l.etablissement_id, $3))) AS hors_dates,
                 EXISTS (SELECT 1 FROM ent_lien_interdictions(l.etablissement_id, l.eleve_id, l.id, l.personne_id,
                                                              l.created_at, $3)) AS interdit,
-                ($4::text IS NULL
-                 OR ent_lien_rubrique_ouverte(l.etablissement_id, l.eleve_id, l.id, l.personne_id, l.created_at,
-                                              l.autorite_parentale, $4,
-                                              CASE $4 WHEN 'notes' THEN l.peut_voir_notes
-                                                      WHEN 'vie_scolaire' THEN l.peut_voir_vs ELSE true END,
-                                              $3)) AS rubrique_ouverte,
+                EXISTS (SELECT 1 FROM ent_lien_interdictions(l.etablissement_id, l.eleve_id, l.id, l.personne_id,
+                                                             l.created_at, $3) i
+                         WHERE 'communication' = ANY (i.objet) OR i.fondement = 'ordonnance_protection') AS interdit_communication,
+                EXISTS (SELECT 1 FROM ent_lien_interdictions(l.etablissement_id, l.eleve_id, l.id, l.personne_id,
+                                                             l.created_at, $3) i
+                         WHERE 'communication' = ANY (i.objet)) AS messagerie_fermee,
+                (l.autorite_parentale
+                 AND EXISTS (SELECT 1 FROM ent_etablissement_parametre ep
+                              WHERE ep.etablissement_id = l.etablissement_id AND ep.restreint_lit_scolarite)) AS scolarite_laissee,
                 -- Socle 34 S0 (contre-revue M1) : règle de santé des familles, même définition que
                 -- `ent_san_famille_autorisee` (migration 6437), lue ici par personne (avec ou sans compte).
                 (l.autorite_parentale
@@ -171,7 +183,6 @@ pub async fn personnes_de_l_eleve(
     .bind(etablissement_id)
     .bind(eleve_id)
     .bind(maintenant)
-    .bind(droit.rubrique())
     .fetch_all(&mut *conn)
     .await?;
     Ok(lignes
@@ -336,11 +347,15 @@ mod tests {
             personne_id: Uuid::nil(),
             compte_id: Some(Uuid::nil()),
             foyer_id: None,
+            peut_voir_vs: true,
+            peut_voir_notes: true,
             fusionnee: false,
             suspendu: false,
             hors_dates: false,
             interdit: false,
-            rubrique_ouverte: true,
+            interdit_communication: false,
+            messagerie_fermee: false,
+            scolarite_laissee: false,
             sante_ok: true,
             ne_pas_solliciter: false,
             membre_parent: true,
@@ -354,7 +369,7 @@ mod tests {
     fn classement_par_gravite_et_droit_du_lien() {
         assert_eq!(classer(&ligne(), DroitRequis::VieScolaire), None);
         let mut l = ligne();
-        l.rubrique_ouverte = false;
+        l.peut_voir_vs = false;
         assert_eq!(classer(&l, DroitRequis::VieScolaire), Some("droit_insuffisant"));
         assert_eq!(classer(&l, DroitRequis::Lien), None, "le lien suffit");
         assert_eq!(classer(&l, DroitRequis::Sante), None, "avis de santé : sans `peut_voir_vs`");

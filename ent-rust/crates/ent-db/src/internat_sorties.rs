@@ -313,38 +313,6 @@ async fn desaccord_connu_tx(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) ->
     .map_err(db)
 }
 
-/// Une opposition, le refus d'un titulaire ou un refus maintenu par la direction porte-t-elle déjà sur ces jours pour l'élève, absence ou
-/// sortie, sans que la direction l'ait levée depuis ? Annuler puis annoncer de nouveau ne la contourne pas. Celui qui
-/// s'était opposé n'est pas bloqué par sa propre opposition.
-async fn opposition_anterieure_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    eleve: Uuid,
-    actor: Uuid,
-    du: NaiveDate,
-    au: NaiveDate,
-) -> Result<bool, EntDbError> {
-    sqlx::query_scalar(
-        "WITH f AS ( \
-           SELECT i.acte, i.par_user_id, i.cree_le FROM ent_internat_i3_fait i \
-             LEFT JOIN ent_internat_absence a ON a.etablissement_id = i.etablissement_id AND a.id = i.absence_id \
-             LEFT JOIN ent_internat_sortie s ON s.etablissement_id = i.etablissement_id AND s.id = i.sortie_id \
-            WHERE i.etablissement_id = $1 AND (i.acte IN ('opposition', 'tranchee_maintenue', 'tranchee_levee') OR (i.acte = 'refus' AND i.qualite = 'titulaire')) \
-              AND ((a.eleve_id = $2 AND a.du_nuit <= $5 AND a.au_nuit >= $4) \
-                OR (s.eleve_id = $2 AND ent_aujourdhui_etab($1, s.debut) <= $5 AND ent_aujourdhui_etab($1, s.fin_prevue) >= $4))) \
-         SELECT EXISTS (SELECT 1 FROM f WHERE f.acte <> 'tranchee_levee' AND f.par_user_id IS DISTINCT FROM $3 \
-           AND NOT EXISTS (SELECT 1 FROM f l WHERE l.acte = 'tranchee_levee' AND l.cree_le > f.cree_le))",
-    )
-    .bind(etab)
-    .bind(eleve)
-    .bind(actor)
-    .bind(du)
-    .bind(au)
-    .fetch_one(&mut *conn)
-    .await
-    .map_err(db)
-}
-
 /// Un fait d'opposition existe-t-il sur l'absence ou la sortie (sans dire de qui) ?
 async fn opposition_tx(conn: &mut PgConnection, etab: Uuid, cible: Cible) -> Result<bool, EntDbError> {
     let (colonne, id) = match cible {
@@ -1345,10 +1313,7 @@ impl PgEnt {
             "annoncee"
         };
         // R-IT20 : un désaccord connu des titulaires bloque l'annonce et la renvoie au CPE.
-        let bloquee = !par_cpe
-            && (desaccord_connu_tx(&mut tx, etab, b.eleve_id).await?
-                || (qualite == Qualite::Titulaire
-                    && opposition_anterieure_tx(&mut tx, etab, b.eleve_id, actor, b.du_nuit, b.au_nuit).await?));
+        let bloquee = !par_cpe && desaccord_connu_tx(&mut tx, etab, b.eleve_id).await?;
         let statut = if bloquee { "bloquee" } else { initial };
         let id = Uuid::new_v4();
         sqlx::query(
@@ -2339,10 +2304,7 @@ impl PgEnt {
             }
         }
         // Un désaccord connu entre titulaires bloque la demande et la renvoie au CPE (R-IT20).
-        let jour_fin = jour_local_tx(&mut tx, etab, b.fin_prevue).await?;
-        let bloquee = qualite != Qualite::Personnel
-            && (desaccord_connu_tx(&mut tx, etab, b.eleve_id).await?
-                || (!majeur && opposition_anterieure_tx(&mut tx, etab, b.eleve_id, actor, jour_debut, jour_fin).await?));
+        let bloquee = qualite != Qualite::Personnel && desaccord_connu_tx(&mut tx, etab, b.eleve_id).await?;
         let accord_propre = matches!(qualite, Qualite::Titulaire | Qualite::EleveMajeur);
         let accord_le = (accord_propre || accord_annuel).then_some(maintenant);
         let accord_user = accord_propre.then_some(actor);

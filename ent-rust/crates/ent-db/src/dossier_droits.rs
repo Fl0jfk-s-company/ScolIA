@@ -137,8 +137,6 @@ fn appliquer_vue(mut r: Responsable, v: &VueGroupes) -> Responsable {
     if !v.payeurs {
         r.est_payeur = false;
         r.part_paiement = None;
-        r.paie_seul = false;
-        r.partage_finances = false;
     }
     r.masque = v.masquages.clone();
     r

@@ -940,7 +940,7 @@ async fn compte_lie_a_eleve(
              WHERE c.etablissement_id = $1 AND c.id = $3
                AND ( EXISTS (SELECT 1 FROM ent_eleve_lien l
                               WHERE l.etablissement_id = c.etablissement_id AND l.eleve_id = $2
-                                AND c.foyer_id IN (l.foyer_id, ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id)))
+                                AND l.foyer_id = c.foyer_id)
                   OR EXISTS (SELECT 1 FROM ent_personne p
                               WHERE p.etablissement_id = c.etablissement_id AND p.id = c.personne_id
                                 AND p.eleve_id = $2)

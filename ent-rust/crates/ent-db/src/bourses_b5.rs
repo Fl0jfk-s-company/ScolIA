@@ -273,8 +273,7 @@ pub struct DemandeFondsFamilleVue {
     pub cible_libelle: String,
     /// `en_cours`, `accordee`, `refusee` ou `annulee` : « déposée » et « en commission » se lisent « en cours ».
     pub etat: String,
-    /// Absents pour un titulaire de l'autorité parentale qui ne paie pas (réglage de l'établissement).
-    pub montant_demande_centimes: Option<i64>,
+    pub montant_demande_centimes: i64,
     pub montant_accorde_centimes: Option<i64>,
     pub motif_libelle: Option<String>,
     pub annee_scolaire: String,
@@ -1052,12 +1051,10 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query(&format!(
             "SELECT e.prenom, x.reference, f.nature, f.annee_scolaire, x.cible, x.statut,
-                    CASE WHEN v.oui THEN x.montant_demande_centimes END AS montant_demande_centimes,
-                    CASE WHEN v.oui THEN x.montant_accorde_centimes END AS montant_accorde_centimes, x.motif_code
+                    x.montant_demande_centimes, x.montant_accorde_centimes, x.motif_code
                FROM brs_fonds_demande x
                JOIN brs_fonds f ON f.etablissement_id = x.etablissement_id AND f.id = x.fonds_id
                JOIN ent_eleve e ON e.etablissement_id = x.etablissement_id AND e.id = x.eleve_id
-              CROSS JOIN LATERAL (SELECT ent_brs_montants_visibles(x.etablissement_id, x.eleve_id, $2) AS oui) v
               WHERE x.etablissement_id = $1 AND {}
               ORDER BY f.annee_scolaire DESC, x.cree_le DESC LIMIT 200",
             crate::bourses_b6::LIEN_FAMILLE

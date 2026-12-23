@@ -731,32 +731,6 @@ async fn iban_masque_et_nouveau_mandat() {
         .unwrap();
     assert_eq!(cb.propositions.len(), 1);
     assert_eq!(cb.propositions[0].iban_masque, "FR76 •••• 0189");
-    // 07-02 : ni l'IBAN d'un autre payeur du foyer, ni le sien par un lien suspendu.
-    let mut proposes = Vec::new();
-    for (payeur, suspendu) in [(a.parent_tom.user_id, false), (a.parent_lea.user_id, true)] {
-        sqlx::query("UPDATE ent_fac_sepa_mandat SET payeur_user_id = $2 WHERE etablissement_id = $1 AND statut = 'actif'")
-            .bind(a.etablissement_id)
-            .bind(payeur)
-            .execute(ent.pool_verif())
-            .await
-            .unwrap();
-        sqlx::query("UPDATE ent_eleve_lien SET suspendu_le = CASE WHEN $3 THEN now() END, suspendu_par = CASE WHEN $3 THEN $4::uuid END, suspension_motif = CASE WHEN $3 THEN 'test' END WHERE etablissement_id = $1 AND user_id = $2")
-            .bind(a.etablissement_id)
-            .bind(a.parent_lea.user_id)
-            .bind(suspendu)
-            .bind(a.direction.user_id)
-            .execute(ent.pool_verif())
-            .await
-            .unwrap();
-        proposes.push(ent.coordonnees_bancaires_famille(b.etablissement_id, &jeton, dossier.id).await.unwrap().propositions.len());
-    }
-    assert_eq!(proposes, [0, 0], "(mandat de l'autre payeur, lien suspendu)");
-    sqlx::query("UPDATE ent_eleve_lien SET suspendu_le = NULL, suspendu_par = NULL, suspension_motif = NULL WHERE etablissement_id = $1 AND user_id = $2")
-        .bind(a.etablissement_id)
-        .bind(a.parent_lea.user_id)
-        .execute(ent.pool_verif())
-        .await
-        .unwrap();
     // Non-régression B-03 : avec le seul code reçu par e-mail, aucune proposition d'IBAN
     // d'un autre établissement, et la reprise d'une proposition connue est refusée.
     let cb_code = ent

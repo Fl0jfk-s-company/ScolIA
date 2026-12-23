@@ -85,7 +85,6 @@ mod tests {
             peut_voir_vs: false,
             peut_justifier_absence: false,
             peut_autoriser_sorties: false,
-            rubriques: vec![],
         };
         let l = [e(1), e(2)];
         assert_eq!(

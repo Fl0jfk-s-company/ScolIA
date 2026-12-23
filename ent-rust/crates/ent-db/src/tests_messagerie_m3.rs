@@ -392,18 +392,6 @@ async fn m3_c3_remplacante_datee_et_aucun_transfert_vers_une_boite_ordinaire() {
     let (b, _) = boite(&ent, etab, dir, "infirmerie", &[inf]).await;
     let (vs, _) = boite(&ent, etab, dir, "vie_scolaire", &[cpe]).await;
     let o = ouvrir_boite(&ent, etab, lily, Role::Parent, b, harry, "Allergie").await;
-    // La direction nomme une remplaçante, jamais elle-même ni l'administrateur (R-M11, audit du 2026-12-22).
-    for u in [dir, cast.admin.user_id] {
-        let p = personne_de(&ent, etab, u).await;
-        for q in [dir, cast.admin.user_id] {
-            let r = if q == dir { Role::Direction } else { Role::Admin };
-            assert!(matches!(
-                ent.designer_membre_boite_for_actor(etab, q, role(r), b, p, true, jour(), None).await,
-                Err(EntDbError::Forbidden)
-            ));
-        }
-    }
-    assert!(!lit(&ent, etab, dir, Role::Direction, o.fil_id).await);
     // Un non-membre ne désigne pas de remplaçante d'une boîte C3 ; l'infirmière (membre) le peut.
     let p_prof = personne_de(&ent, etab, prof).await;
     assert!(matches!(

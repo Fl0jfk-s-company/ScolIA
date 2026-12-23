@@ -67,7 +67,7 @@ fun EcranBulletins(modele: AppModele, eleveId: String? = null) {
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Bulletins")
         // Un compte élève lit ses propres bulletins ; une famille choisit l'enfant. Le serveur juge dans les deux cas.
-        if (eleveId != null) ListeBulletins(modele, eleveId, null) { ouvert = it } else AvecEnfants(modele, "notes") { enfant -> ListeBulletins(modele, enfant.id, enfant.prenom) { ouvert = it } }
+        if (eleveId != null) ListeBulletins(modele, eleveId, null) { ouvert = it } else AvecEnfants(modele) { enfant -> ListeBulletins(modele, enfant.id, enfant.prenom) { ouvert = it } }
     }
 }
 

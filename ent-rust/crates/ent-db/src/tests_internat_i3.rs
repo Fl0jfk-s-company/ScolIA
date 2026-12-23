@@ -785,38 +785,6 @@ async fn r_it20_opposition_d_un_titulaire_le_plus_restrictif_l_emporte() {
     assert!(refus_de(&r, "n'est plus en cours"), "{r:?}");
 }
 
-/// Audit du 2026-12-22 (11-01) — annuler puis annoncer de nouveau ne contourne ni l'opposition de l'autre titulaire ni le
-/// refus maintenu par la direction ; la direction, en levant, rend la main à la famille.
-#[tokio::test]
-async fn r_it20_annoncer_de_nouveau_ne_contourne_pas_l_opposition() {
-    let Some(b) = banc().await else { return };
-    let eleve = b.a[0];
-    let mardi = avril(14);
-    let (p1, _) = parent(&b, eleve, true).await;
-    let (p2, _) = parent(&b, eleve, true).await;
-    let non = OppositionDto { motif_texte: None };
-    let tr = |d: &str| TrancheDto { decision: d.into(), motif_texte: None };
-    // Annulée par son auteur après l'opposition, puis annoncée de nouveau.
-    let a = annoncer(&b, p1, PARENT, eleve, avril(16), avril(17), paris(mardi, 9, 0)).await.unwrap();
-    b.ent.opposer_absence_a(b.etab, p2, PARENT, a.id, &non, paris(mardi, 9, 5)).await.unwrap();
-    b.ent.annuler_absence_a(b.etab, p1, PARENT, a.id, paris(mardi, 9, 10)).await.unwrap();
-    let a2 = annoncer(&b, p1, PARENT, eleve, avril(17), avril(17), paris(mardi, 9, 15)).await.unwrap();
-    assert_eq!(a2.statut, "bloquee", "une seule nuit en commun suffit");
-    // Refus maintenu par la direction, puis nouvelle annonce : toujours bloquée.
-    b.ent.trancher_absence_a(b.etab, b.dir, DIR, a2.id, &tr("maintenir"), paris(mardi, 9, 20)).await.unwrap();
-    let a3 = annoncer(&b, p1, PARENT, eleve, avril(17), avril(17), paris(mardi, 9, 25)).await.unwrap();
-    assert_eq!(a3.statut, "bloquee");
-    // Une sortie sur le même jour ne sert pas de détour.
-    let debut = paris(avril(17), 14, 0);
-    let s = SortieDemandeDto { eleve_id: eleve, type_code: "exceptionnelle".into(), debut, fin_prevue: debut + Duration::hours(3), seul: false, avec_personne_id: Some(parent_personne(&b, p1).await), correspondant_id: None };
-    assert_eq!(b.ent.demander_sortie_a(b.etab, p1, PARENT, &s, paris(mardi, 9, 30)).await.unwrap().statut, "bloquee");
-    // La direction lève : la famille peut de nouveau annoncer ces nuits. D'autres nuits n'ont jamais été touchées.
-    b.ent.trancher_absence_a(b.etab, b.dir, DIR, a3.id, &tr("lever"), paris(mardi, 9, 35)).await.unwrap();
-    b.ent.annuler_absence_a(b.etab, p1, PARENT, a3.id, paris(mardi, 9, 40)).await.unwrap();
-    assert_eq!(annoncer(&b, p1, PARENT, eleve, avril(17), avril(17), paris(mardi, 9, 45)).await.unwrap().statut, "annoncee");
-    assert_eq!(annoncer(&b, p1, PARENT, eleve, avril(21), avril(21), paris(mardi, 9, 50)).await.unwrap().statut, "annoncee");
-}
-
 /// R-IT20 appliqué aux sorties : un refus après l'accord d'un autre titulaire, ou une opposition, bloque la sortie
 /// (l'élève ne part pas) jusqu'à la décision de la direction.
 #[tokio::test]

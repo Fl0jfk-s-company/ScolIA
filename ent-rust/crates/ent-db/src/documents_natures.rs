@@ -222,7 +222,7 @@ type LigneDepot = (
 pub const DEPOT_MAX_OCTETS: usize = 10 * 1024 * 1024;
 
 /// Adaptateur provisoire du droit de lien `recevoir_documents` (socle 4, Q-D29 : non codé) : les titulaires de
-/// l'autorité parentale (les payeurs pour un document financier) dont le lien n'est pas suspendu et est actif à `jour`, dans un ordre stable (nom, identifiant).
+/// l'autorité parentale dont le lien n'est pas suspendu et est actif à `jour`, dans un ordre stable (nom, identifiant).
 /// Le jour où le droit existera, **cette seule fonction** change.
 pub(crate) async fn titulaires_destinataires(
     conn: &mut PgConnection,
@@ -236,12 +236,11 @@ pub(crate) async fn titulaires_destinataires(
            FROM {vue} l
            JOIN ent_personne p ON p.etablissement_id = l.etablissement_id AND p.id = l.personne_id
           WHERE l.etablissement_id = $1 AND l.eleve_id = $2
-            AND l.{qualite} AND l.suspendu_le IS NULL
+            AND l.autorite_parentale AND l.suspendu_le IS NULL
             AND (l.date_debut IS NULL OR l.date_debut <= $3)
             AND (l.date_fin IS NULL OR l.date_fin >= $3)
             AND p.fusionnee_dans IS NULL
           ORDER BY p.nom, p.id",
-        qualite = qualite_exigee(vue),
     ))
     .bind(etab)
     .bind(eleve)
@@ -271,22 +270,11 @@ fn nom_complet(prenom: Option<&str>, nom: &str) -> String {
 }
 
 pub(crate) const VUE_FAMILLE: &str = "ent_eleve_lien_famille";
-/// Coffre : rubrique « documents » ouverte à ce responsable (migration 6455).
-pub(crate) const VUE_DOCUMENTS: &str = "ent_eleve_lien_documents";
 pub(crate) const VUE_ARGENT: &str = "ent_eleve_lien_actif";
 pub(crate) const VUE_DEFENSE: &str = "ent_eleve_lien_defense";
 
-/// Colonne du lien exigée par la vue : un document financier suit la personne qui paie, avec ou sans autorité parentale.
-pub(crate) fn qualite_exigee(vue: &str) -> &'static str {
-    if vue == VUE_ARGENT {
-        "est_payeur"
-    } else {
-        "autorite_parentale"
-    }
-}
-
 /// Liens qui ouvrent un document (D-342). Un titulaire de l'autorité parentale visé par une interdiction ne reçoit rien sur
-/// l'enfant, sauf les documents financiers dont il est payeur et la convocation disciplinaire (droits de la défense).
+/// l'enfant, sauf les documents financiers et la convocation disciplinaire (droits de la défense).
 pub(crate) fn vue_titulaires(nature: &str, domaine: Option<Domaine>) -> &'static str {
     if domaine == Some(Domaine::Financier) {
         VUE_ARGENT
@@ -505,7 +493,7 @@ impl PgEnt {
                 None => Vec::new(),
             }
         } else {
-            titulaires_destinataires(&mut tx, a.etablissement_id, eleve_id, jour, VUE_DOCUMENTS).await?
+            titulaires_destinataires(&mut tx, a.etablissement_id, eleve_id, jour, VUE_FAMILLE).await?
         };
         // Signataire désigné pour la nature : si l'émetteur n'est pas lui, « par délégation » (R-D3, §9.6).
         let designe: Option<(Option<Uuid>,)> = sqlx::query_as(

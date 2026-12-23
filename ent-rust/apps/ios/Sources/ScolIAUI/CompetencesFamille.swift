@@ -8,7 +8,7 @@ struct EcranCompetences: View {
     let modele: AppModele
 
     var body: some View {
-        AvecEnfants(modele: modele, rubrique: "notes") { enfant in
+        AvecEnfants(modele: modele) { enfant in
             List {
                 Chargeur(modele: modele, cle: "competences-\(enfant.id)", charger: {
                     Lecture(valeur: CompetencesFamille.ordonner(try await modele.client!.positionnementsEleve(enfant.id)), horsLigne: false, horodatage: Date())

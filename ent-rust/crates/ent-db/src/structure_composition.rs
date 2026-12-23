@@ -1760,7 +1760,7 @@ impl PgEnt {
                 groupes_a_revoir: vec![],
             });
         };
-        let mut sans_classe: Vec<Uuid> = sqlx::query_scalar(
+        let sans_classe: Vec<Uuid> = sqlx::query_scalar(
             "SELECT e.id FROM ent_eleve e
               WHERE e.etablissement_id = $1 AND e.fusionne_dans IS NULL
                 AND (e.date_entree IS NULL OR e.date_entree <= $2) AND (e.date_sortie IS NULL OR e.date_sortie > $2)
@@ -1777,7 +1777,7 @@ impl PgEnt {
         .fetch_all(&mut *t)
         .await
         .map_err(db)?;
-        let mut incoh: Vec<(String, Option<Uuid>, Uuid)> =
+        let incoh: Vec<(String, Option<Uuid>, Uuid)> =
             sqlx::query_as("SELECT cause, eleve_id, offre_id FROM ent_enseignement_incoherences($1, $2, $3) ORDER BY 1, 2, 3")
                 .bind(etab)
                 .bind(annee)
@@ -1785,7 +1785,7 @@ impl PgEnt {
                 .fetch_all(&mut *t)
                 .await
                 .map_err(db)?;
-        let mut hors: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        let hors: Vec<(Uuid, Uuid)> = sqlx::query_as(
             "SELECT m.groupe_id, m.eleve_id
                FROM ent_groupe g
                JOIN ent_groupe_membres_jour($1, $3, NULL) m ON m.groupe_id = g.id
@@ -1815,17 +1815,6 @@ impl PgEnt {
         .await
         .map_err(db)?;
         t.commit().await.map_err(db)?;
-        // Élèves sous confidentialité renforcée : absents de la file d'un tiers.
-        let ids: Vec<Uuid> = sans_classe
-            .iter()
-            .copied()
-            .chain(incoh.iter().filter_map(|i| i.1))
-            .chain(hors.iter().map(|h| h.1))
-            .collect();
-        let caches = self.eleves_caches_au_tiers(etab, a.user_id, a.role, &ids).await?;
-        sans_classe.retain(|e| !caches.contains(e));
-        incoh.retain(|i| i.1.is_none_or(|e| !caches.contains(&e)));
-        hors.retain(|h| !caches.contains(&h.1));
         Ok(AAffecter {
             jour,
             annee_id: Some(annee),

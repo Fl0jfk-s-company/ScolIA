@@ -266,7 +266,7 @@ impl PgEnt {
             return Err(invalide());
         }
         let etab = a.etablissement_id;
-        let mut lignes = sqlx::query_as::<_, EleveSansCours>(
+        sqlx::query_as::<_, EleveSansCours>(
             "SELECT DISTINCT p.eleve_id, s.classe_id, s.id AS seance_id, s.heure_debut, s.heure_fin
                FROM ent_edt_seance s
                CROSS JOIN LATERAL ent_public_cours_jour(s.etablissement_id, s.jour, s.cours_id) p
@@ -287,11 +287,7 @@ impl PgEnt {
         .bind(fin)
         .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await?)
         .await
-        .map_err(db)?;
-        let ids: Vec<Uuid> = lignes.iter().map(|l| l.eleve_id).collect();
-        let caches = self.eleves_caches_au_tiers(etab, a.user_id, a.role, &ids).await?;
-        lignes.retain(|l| !caches.contains(&l.eleve_id));
-        Ok(lignes)
+        .map_err(db)
     }
 
     /// « Maintenant » pour un élève : sa séance en cours ou « pas de cours ». **Journalisé.**

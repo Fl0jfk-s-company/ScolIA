@@ -124,8 +124,8 @@ async fn coresponsables_visibles(
 ) -> Result<Vec<Uuid>, EntDbError> {
     let rows: Vec<(Uuid,)> = sqlx::query_as(
         "SELECT DISTINCT lb.user_id
-           FROM ent_eleve_lien_rendez_vous la
-           JOIN ent_eleve_lien_rendez_vous lb
+           FROM ent_eleve_lien_sollicitable la
+           JOIN ent_eleve_lien_sollicitable lb
              ON lb.etablissement_id = la.etablissement_id AND lb.eleve_id = la.eleve_id
             AND lb.foyer_id = la.foyer_id AND lb.user_id <> la.user_id
           WHERE la.etablissement_id = $1 AND la.user_id = $2 AND la.eleve_id = $3
@@ -553,7 +553,7 @@ impl PgEnt {
     ) -> Result<Vec<RencontreFamille>, EntDbError> {
         let rows: Vec<(Uuid, String, String, Uuid, String)> = sqlx::query_as(
             "SELECT DISTINCT r.id, r.titre, c.libelle, e.id, e.prenom
-               FROM ent_eleve_lien_rendez_vous l
+               FROM ent_eleve_lien_famille_sollicitable l
                JOIN ent_eleve e ON e.id = l.eleve_id AND e.etablissement_id = l.etablissement_id
                JOIN ent_affectation a
                  ON a.eleve_id = l.eleve_id AND a.etablissement_id = l.etablissement_id
@@ -593,7 +593,7 @@ impl PgEnt {
         let r = self.rencontre(etab, rencontre_id).await?;
         let (ok,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (
-                SELECT 1 FROM ent_eleve_lien_rendez_vous l
+                SELECT 1 FROM ent_eleve_lien_famille_sollicitable l
                   JOIN ent_affectation a
                     ON a.eleve_id = l.eleve_id AND a.etablissement_id = l.etablissement_id
                    AND a.classe_id = $4
@@ -853,7 +853,7 @@ impl PgEnt {
             // RD-05 : le lien (et l'autorité parentale) doit exister AUJOURD'HUI.
             let eleve_id = eleve.ok_or_else(introuvable)?;
             let (lien,): (bool,) = sqlx::query_as(
-                "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_rendez_vous l
+                "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_famille_sollicitable l
                                  WHERE l.etablissement_id = $1 AND l.user_id = $2
                                    AND l.eleve_id = $3 AND l.autorite_parentale)",
             )
@@ -1100,7 +1100,7 @@ impl PgEnt {
                 "SELECT k.id, k.enseignant_user_id, k.eleve_id
                    FROM ent_creneau_rdv k
                   WHERE k.etablissement_id = $1 AND k.statut = 'reserve' AND k.debut > $2
-                    AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien_rendez_vous l
+                    AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien_famille_sollicitable l
                                      WHERE l.etablissement_id = k.etablissement_id
                                        AND l.user_id = k.reserve_par_user_id
                                        AND l.eleve_id = k.eleve_id AND l.autorite_parentale)

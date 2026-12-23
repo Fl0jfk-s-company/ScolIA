@@ -541,7 +541,19 @@
     "statut": 200
   },
   "liste_parent_refusee": 403,
-  "mandat_creer": 409,
+  "mandat_creer": {
+    "json": {
+      "bic": "AGRIFRPP",
+      "foyer_id": "<uuid:0>",
+      "iban": "FR76 •••• 0189",
+      "id": "<uuid:15>",
+      "rum": "<ref>",
+      "signe_at": "<ts>",
+      "statut": "actif",
+      "titulaire": "Scénario d'or"
+    },
+    "statut": 201
+  },
   "mandat_revoquer": {
     "json": {
       "bic": "AGRIFRPP",

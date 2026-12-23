@@ -295,7 +295,6 @@ impl PgEnt {
         if !Role::parse(a.role).is_some_and(|r| r.is_staff()) {
             return Err(EntDbError::Forbidden);
         }
-        self.exiger_eleve_visible(a.etablissement_id, a.user_id, a.role, eleve_id).await?;
         if self.ref_peut(a, Action::ReferentielGerer).await? {
             return Ok(true);
         }

@@ -61,8 +61,6 @@ const LIGNES_MAX_PAR_TABLE: i64 = 50_000;
 /// Tables que l'extrait ne lit **jamais** et ne nomme **jamais** : elles décrivent une protection (R-RG38, R-RG46).
 const TABLES_JAMAIS: &[&str] = &[
     "ent_adresse_protegee",
-    // L'interdiction et son fondement (ordonnance, demande de l'autre titulaire) ne se lisent pas par qui elle vise.
-    "ent_eleve_interdiction",
     "ent_personne_reserve",
     "ent_eleve_confidentialite",
     "ent_eleve_identite_scellee",
@@ -89,8 +87,6 @@ const COLONNES_JAMAIS: &[&str] = &[
     "cle_recherche_civil",
     "msg_xid",
     "retire_xid",
-    "suspension_motif",
-    "suspension_reference",
 ];
 
 /// Un nom de colonne qui contient l'un de ces fragments n'est jamais rendu (secrets, clés de stockage).
@@ -461,54 +457,7 @@ fn est_table_de_foyer_payeur(nom: &str) -> bool {
             | "ent_foyer_quotient"
             | "ent_mandat_sepa_demande"
             | "ent_bank_rapprochement"
-            | "ent_fin_designation"
-            | "ent_fin_prise_en_charge"
-            | "ent_fin_journal"
-            | "brs_quotient"
-            | "brs_dossier"
-            | "brs_fonds_demande"
     )
-}
-
-/// R-S50 : un passage confidentiel à l'infirmerie, et ce qui s'y rattache, ne sort que pour l'élève lui-même.
-fn condition_passage_confidentiel(table: &str, cols: &[(String, String)]) -> Option<String> {
-    let a = |c: &str| cols.iter().any(|(n, _)| n == c);
-    if !table.starts_with("ent_san_") || !a("eleve_id") {
-        return None;
-    }
-    if a("confidentiel") {
-        return Some("x.eleve_id = p.sujet AND (p.dem_est_sujet OR NOT x.confidentiel)".into());
-    }
-    a("mouvement_id").then(|| {
-        "x.eleve_id = p.sujet AND (p.dem_est_sujet OR NOT EXISTS (SELECT 1 FROM public.ent_san_mouvement m \
-          WHERE m.etablissement_id = p.etab AND m.id = x.mouvement_id AND m.confidentiel))"
-            .into()
-    })
-}
-
-/// Santé, aménagements et inclusion : l'agent qui instruit la demande sans droit de santé sait que la section existe,
-/// sans la lire ni savoir combien de lignes elle porte. L'infirmerie relit.
-fn cacher_sante(contenu: &mut ContenuExtrait) {
-    for s in &mut contenu.sections {
-        let mut caches: Vec<String> = Vec::new();
-        s.tables.retain(|t| {
-            let protegee = crate::registre_donnees::classer(&t.nom)
-                .is_some_and(|c| c.sante && matches!(c.domaine, "sante" | "dossier_eleve"));
-            if protegee {
-                caches.push(t.nom.clone());
-            }
-            !protegee
-        });
-        if !caches.is_empty() {
-            s.lignes = s.tables.iter().map(|t| t.lignes.len()).sum();
-            s.exclusions.extend(caches.iter().map(|t| Exclusion {
-                table: t.clone(),
-                motif: "donnée de santé : relue par l'infirmerie".into(),
-            }));
-        }
-        contenu.marquages.retain(|m| m.fournisseur != s.fournisseur || !caches.contains(&m.table));
-    }
-    contenu.nb_lignes = contenu.sections.iter().map(|s| s.lignes).sum();
 }
 
 /// Les fils de messagerie que le sujet **lit**, selon le sujet.
@@ -1049,17 +998,6 @@ async fn section_eleve(
             continue;
         }
         let cols = toutes_colonnes.get(t.nom).cloned().unwrap_or_default();
-        if let Some(cond) = condition_passage_confidentiel(t.nom, &cols) {
-            a_traiter.push((regle(t.nom, &cond), Some(*t)));
-            if t.nom == "ent_san_mouvement" && !ctx.dem_est_sujet {
-                // Toujours écrit, qu'il existe ou non un tel passage : la mention ne révèle rien.
-                exclusions.push(Exclusion {
-                    table: t.nom.to_string(),
-                    motif: "passages que l'élève a demandé de garder confidentiels, s'il y en a : à voir avec l'infirmerie".into(),
-                });
-            }
-            continue;
-        }
         if let Some(cond) = indirects.get(t.nom) {
             a_traiter.push((regle(t.nom, cond), Some(*t)));
         } else if cols.iter().any(|(n, ty)| n == "eleve_id" && ty == "uuid") {
@@ -2134,9 +2072,6 @@ impl PgEnt {
         if !traite && !arbitre {
             return Err(EntDbError::Forbidden);
         }
-        let lit_sante = self
-            .a_action_quelconque(etab, acteur, role, Action::SanteLire)
-            .await?;
         let module_sante = self.module_sante_actif(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let info = info_demande(&mut tx, etab, demande).await?;
@@ -2243,14 +2178,11 @@ impl PgEnt {
         .await?;
         let marques =
             crate::droits_extrait_masquage::marquages_de(&mut tx, etab, extrait, arbitre).await?;
-        let mut contenu = if arbitre {
+        let contenu = if arbitre {
             crate::droits_extrait_masquage::remplacer_vide(contenu, &marques)
         } else {
             crate::droits_extrait_masquage::cacher_protections(&contenu, &marques)
         };
-        if sujet_type == "eleve" && !lit_sante {
-            cacher_sante(&mut contenu);
-        }
         tx.commit().await?;
         Ok(contenu)
     }
