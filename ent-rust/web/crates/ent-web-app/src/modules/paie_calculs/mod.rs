@@ -195,7 +195,7 @@ fn Calculs() -> impl IntoView {
                                 let avert = b.anomalies.len() - bloquantes;
                                 view! {
                                     <li class="rhe-ligne">
-                                        <strong>{b.numero.clone()}</strong>
+                                        <strong>{b.salarie_nom.clone().map(|n| format!("{n} · ")).unwrap_or_default()}{b.numero.clone()}</strong>
                                         <span>{format!("Brut {} · net à payer {}", euros(b.brut_centimes), euros(b.net_a_payer_centimes))}</span>
                                         {(bloquantes > 0).then(|| view! { <Badge libelle=format!("{bloquantes} anomalie(s) bloquante(s)") ton=ent_web_ui::TonEtat::Mal/> })}
                                         {(avert > 0).then(|| view! { <Badge libelle=format!("{avert} avertissement(s)") ton=ent_web_ui::TonEtat::Avertissement/> })}

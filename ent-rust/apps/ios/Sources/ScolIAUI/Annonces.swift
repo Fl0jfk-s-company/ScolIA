@@ -46,10 +46,10 @@ private struct DetailAnnonce: View {
                 Text(ScolIACore.Annonces.detail(publication, avecEtat: false)).foregroundStyle(.secondary)
                 Text(ScolIACore.Annonces.texte(publication))
             }
-            if let etat = Annonces.libellePrise(publication) {
+            if let etat = ScolIACore.Annonces.libellePrise(publication) {
                 Section {
                     Text(etat)
-                    if Annonces.priseAFaire(publication) {
+                    if ScolIACore.Annonces.priseAFaire(publication) {
                         Button("J'ai pris connaissance") { Task { await prendreConnaissance() } }
                             .disabled(envoi)
                         if let erreur { Text(erreur).foregroundStyle(.red) }

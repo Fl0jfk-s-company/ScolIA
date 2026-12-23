@@ -58,3 +58,4 @@ uuid = { workspace = true }
 ent-db-noyau = { path = "../ent-db-noyau", features = ["test-support"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
 webauthn-authenticator-rs = { version = "0.5.5", features = ["softpasskey"] }
+ent-verif = { path = "../ent-verif" }

@@ -296,10 +296,11 @@ async fn run_api() {
         .ok()
         .map(|e| e.trim().to_ascii_lowercase())
         .is_some_and(|v| ent_auth::ENVS_NON_PROD.contains(&v.as_str()));
-    // Audit 2026-12-11, constat S2 : en production, le mode « souple » laisse le client choisir son établissement
-    // quand l'hôte est inconnu. Avertissement seulement (réversible) ; le refus de démarrer reste à décider.
-    if !non_prod && matches!(ent_api::tenant::mode_tenant(), ent_api::tenant::ModeTenant::Souple) {
-        tracing::warn!("ENT_TENANT_PAR_HOTE n'est pas « strict » : l'établissement d'un hôte inconnu est choisi par le client");
+    // Audit 2026-12-19, constat S2 : en production, le mode « souple » laisse le client choisir son établissement
+    // quand l'hôte est inconnu : le démarrage est refusé hors `strict` (labo / démo / dev : `ENT_ENV` non productif).
+    if let Err(e) = ent_api::tenant::controle_demarrage(non_prod, ent_api::tenant::mode_tenant()) {
+        eprintln!("ent-api : {e}");
+        std::process::exit(1);
     }
     match ent_sms::SmsService::from_env_strict(non_prod) {
         Err(e) => {
@@ -490,6 +491,21 @@ async fn run_api() {
             }
         });
     }
+    // Socle 48, lot CG3b : brouillons des demandes d'achat récurrentes arrivées à échéance (idempotent : une échéance, une issue)
+    // et relances des demandes soumises sans décision. Toutes les heures, au jour de Paris.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                match ent.cg_achats_tache().await {
+                    Ok((g, r)) if g + r > 0 => tracing::info!(brouillons = g, relances = r, "achats récurrents et relances"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("achats récurrents et relances : {e}"),
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
     // Socle 13, lot D10 (DIS-238) : évaluation des règles de vigilance actives, au jour métier de chaque
     // établissement. Toutes les heures ; idempotente (une alerte non close par élève et par règle, un fait compté une
     // fois). Une alerte n'est jamais une sanction (R-DS14).
@@ -638,7 +654,7 @@ async fn run_api() {
             loop {
                 if let Some(r) = ent.tache_de_fond_valeur("voyages.passages_quotidiens", &instance_id(), || ent.passages_quotidiens(None)).await.transpose() {
  match r {
-                    Ok(b) if b.acomptes_alertes + b.exports_purges + b.photos_orphelines + b.exports_orphelins + b.periodes_arretees + b.publications_automatiques + b.fin_de_periode + b.pilotage_calculs + b.erreurs > 0 => {
+                    Ok(b) if b.acomptes_alertes + b.exports_purges + b.photos_orphelines + b.exports_orphelins + b.periodes_arretees + b.publications_automatiques + b.fin_de_periode + b.regie_relances + b.pilotage_calculs + b.erreurs > 0 => {
                         tracing::info!(?b, "passages quotidiens des voyages et balayage des objets")
                     }
                     Ok(_) => {}

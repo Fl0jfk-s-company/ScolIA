@@ -212,4 +212,71 @@ public final class PasskeyApple: NSObject, AuthentificateurPasskey, ASAuthorizat
         return scenes.flatMap(\.windows).first(where: \.isKeyWindow) ?? ASPresentationAnchor()
     }
 }
+
+/// MB4c : clé d'appareil ECDSA P-256 dans la Secure Enclave, **non exportable** et **liée à la présence du titulaire** :
+/// chaque signature exige Face ID / Touch ID ou le code de l'appareil (`.userPresence`). Un jeton volé sans
+/// l'appareil ne peut donc pas faire de geste ★. La signature rendue est l'ASN.1 DER attendue par le serveur.
+/// Sans Secure Enclave (simulateur), aucune clé n'est créée : les gestes ★ sont refusés par le serveur en production.
+public final class SignataireSecureEnclave: SignataireAppareil, @unchecked Sendable {
+    private let service = "fr.scolia.mobile.appareil"
+    private let compte = "cle"
+
+    public init() {}
+
+    private var requete: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service,
+         kSecAttrAccount as String: compte]
+    }
+
+    private func donneesCle() -> Data? {
+        var q = requete
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var res: AnyObject?
+        guard SecItemCopyMatching(q as CFDictionary, &res) == errSecSuccess else { return nil }
+        return res as? Data
+    }
+
+    private func cle(contexte: LAContext? = nil) -> SecureEnclave.P256.Signing.PrivateKey? {
+        guard let d = donneesCle() else { return nil }
+        return try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: d, authenticationContext: contexte)
+    }
+
+    private static func b64url(_ d: Data) -> String {
+        d.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+
+    public func clePublique() -> String? {
+        cle().map { Self.b64url($0.publicKey.x963Representation) } // 0x04 ‖ X ‖ Y : 65 octets
+    }
+
+    public func creerCle() throws -> String {
+        guard SecureEnclave.isAvailable else { throw ErreurApi.format }
+        effacer()
+        var err: Unmanaged<CFError>?
+        guard let acces = SecAccessControlCreateWithFlags(
+            nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, [.privateKeyUsage, .userPresence], &err
+        ) else { throw ErreurApi.format }
+        let privee = try SecureEnclave.P256.Signing.PrivateKey(accessControl: acces)
+        var q = requete
+        q[kSecValueData as String] = privee.dataRepresentation
+        q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly
+        guard SecItemAdd(q as CFDictionary, nil) == errSecSuccess else { throw ErreurApi.format }
+        return Self.b64url(privee.publicKey.x963Representation)
+    }
+
+    public func signer(_ message: Data, presence: Bool) async -> Data? {
+        let contexte = LAContext()
+        contexte.localizedReason = presence ? "Confirmer cette action" : "Associer cet appareil"
+        // La Secure Enclave affiche elle-même l'invite à la signature : on sort du fil appelant.
+        return await Task.detached { [self] in
+            guard let k = cle(contexte: contexte) else { return nil }
+            return try? k.signature(for: message).derRepresentation
+        }.value
+    }
+
+    public func effacer() { SecItemDelete(requete as CFDictionary) }
+}
 #endif

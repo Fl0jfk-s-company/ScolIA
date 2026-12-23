@@ -140,7 +140,7 @@ public struct DecisionHseBody: Codable, Equatable, Sendable {
         self.confirmerDepassement = confirmerDepassement; self.motifDepassement = motifDepassement; self.version = version
     }
 
-    func avecVersion(_ v: Int) -> DecisionHseBody {
+    public func avecVersion(_ v: Int) -> DecisionHseBody {
         DecisionHseBody(decision: decision, volumeQuarts: volumeQuarts, motif: motif, confirmerDepassement: confirmerDepassement, motifDepassement: motifDepassement, version: v)
     }
 }

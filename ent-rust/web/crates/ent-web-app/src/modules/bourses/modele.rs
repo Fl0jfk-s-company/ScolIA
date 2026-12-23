@@ -1,6 +1,8 @@
 //! Présentation des bourses : textes et tons, sans accès réseau (testés ci-dessous).
 
+use ent_web_api::CompteCandidat;
 use ent_web_ui::TonEtat;
+use uuid::Uuid;
 
 pub fn euros(centimes: i64) -> String {
     crate::modules::finances::modele::euros(centimes)
@@ -271,9 +273,45 @@ pub fn ton_echeance(statut: &str) -> TonEtat {
 
 pub const NOMS_TRIMESTRES: [&str; 3] = ["1er trimestre", "2e trimestre", "3e trimestre"];
 
+/// Comptes proposés à la désignation d'un membre ; la première ligne, vide, oblige à choisir.
+pub fn options_comptes(candidats: &[CompteCandidat]) -> Vec<(String, String)> {
+    std::iter::once((String::new(), "Choisir un compte".to_string()))
+        .chain(
+            candidats
+                .iter()
+                .map(|c| (c.user_id.to_string(), format!("{} ({})", c.libelle, c.role))),
+        )
+        .collect()
+}
+
+/// Compte à désigner : seulement s'il figure dans la liste affichée (jamais un choix d'une recherche précédente).
+pub fn compte_retenu(choix: &str, candidats: &[CompteCandidat]) -> Option<Uuid> {
+    let id = choix.trim().parse::<Uuid>().ok()?;
+    candidats.iter().any(|c| c.user_id == id).then_some(id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn un_compte_d_une_recherche_precedente_n_est_pas_designe() {
+        let c = |n: u128, l: &str| CompteCandidat {
+            user_id: Uuid::from_u128(n),
+            libelle: l.into(),
+            role: "parent".into(),
+        };
+        let dupont = Uuid::from_u128(1).to_string();
+        assert_eq!(
+            compte_retenu(&dupont, &[c(1, "Dupont")]),
+            Some(Uuid::from_u128(1))
+        );
+        assert_eq!(compte_retenu(&dupont, &[c(2, "Martin")]), None);
+        assert_eq!(compte_retenu("", &[c(2, "Martin")]), None);
+        let options = options_comptes(&[c(2, "Martin")]);
+        assert_eq!(options.len(), 2);
+        assert!(options[0].0.is_empty());
+    }
 
     #[test]
     fn les_montants_en_euros_deviennent_des_centimes_exacts() {
