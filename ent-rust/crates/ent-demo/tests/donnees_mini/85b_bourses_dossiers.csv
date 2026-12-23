@@ -1,0 +1,3 @@
+id;campagne_id;eleve_id;statut;echelon;montant_annuel_centimes;mode_versement;motif;reference_externe;decide_le
+d1;c1;e1;accordee;2;29100;famille;;REF-1;2026-10-01
+d2;c1;e2;refusee;;;;Revenus supérieurs au plafond (fictif);;2026-10-02

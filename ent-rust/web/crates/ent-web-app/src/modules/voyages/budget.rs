@@ -7,7 +7,7 @@
 //! le contrôle strictement, « 1.350 » est refusé. Lecture réservée au porteur, à la comptabilité, à
 //! la direction et au secrétariat : pour les autres profils, la section n'apparaît pas.
 
-mod modele;
+pub(super) mod modele;
 
 use ent_types::voyages::{
     BudgetDto, BudgetVersionDto, DocumentDto, ParamsBudgetDto, ParamsCommandeDto,
