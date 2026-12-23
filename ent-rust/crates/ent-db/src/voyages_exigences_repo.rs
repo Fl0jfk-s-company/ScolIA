@@ -1093,7 +1093,7 @@ async fn destinataires(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Res
             continue;
         }
         let titulaires: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
-            "SELECT personne_id, user_id FROM ent_eleve_lien_famille_sollicitable
+            "SELECT personne_id, user_id FROM ent_eleve_lien_activites_sollicitable
               WHERE etablissement_id = $1 AND eleve_id = $2 AND autorite_parentale",
         )
         .bind(etab)
