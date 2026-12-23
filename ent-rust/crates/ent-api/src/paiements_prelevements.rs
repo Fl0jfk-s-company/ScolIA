@@ -223,6 +223,7 @@ async fn remettre_lot(
     let b = body.map(|j| j.0).unwrap_or(RemettreLotBody {
         mode: None,
         reference: None,
+        depose_le: None,
     });
     s.ent
         .remettre_lot_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b)
@@ -247,10 +248,17 @@ async fn annuler_lot(
     State(s): State<AppState>,
     se: EntSession,
     Path(id): Path<Uuid>,
-    Json(b): Json<MotifBody>,
+    Json(b): Json<AnnulerLotPrelevementBody>,
 ) -> Res<Json<LotDto>> {
     s.ent
-        .annuler_lot_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b.motif)
+        .annuler_lot_atteste_for_actor(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            &b.motif,
+            b.non_depose,
+        )
         .await
         .map(Json)
         .map_err(map_db)

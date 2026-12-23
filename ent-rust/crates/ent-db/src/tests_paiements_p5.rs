@@ -29,7 +29,7 @@ fn jour(offset: i64) -> NaiveDate {
     NaiveDate::from_ymd_opt(2031, 3, 10).unwrap() + chrono::Duration::days(offset)
 }
 
-fn camt(numero: &str, e2e: &str, prelev: i64, virement: i64, facture: &str, frais: i64) -> String {
+pub(crate) fn camt(numero: &str, e2e: &str, prelev: i64, virement: i64, facture: &str, frais: i64) -> String {
     let ouvert = 100_000i64;
     let cloture = ouvert + prelev + virement - frais;
     let eur = |c: i64| format!("{}.{:02}", c / 100, c % 100);
@@ -483,4 +483,82 @@ async fn frais_bancaires_vont_au_48_une_seule_ecriture_equilibree() {
         .await
         .unwrap();
     assert!(ent.annuler_rapprochement_for_actor(etab, u, r, lien, "erreur de rapprochement").await.is_err());
+}
+
+/// Contre-revue (I1, I3) : une pièce payée au guichet avant le crédit du prélèvement part en exception et n'arrête pas les lignes
+/// suivantes ; un règlement annulé n'est jamais proposé, et l'annulation d'un règlement rapproché libère sa ligne.
+#[tokio::test]
+async fn une_ligne_en_trop_n_arrete_pas_la_passe_et_un_reglement_annule_n_est_pas_candidat() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let foyer = c.foyer_lea_id;
+    let m = montant_unique();
+    let (facture, _) = facture_emise(&ent, etab, foyer, m).await;
+    let (suivante, numero) = facture_emise(&ent, etab, foyer, 7_700).await;
+    let mandat = Uuid::new_v4();
+    let champs = crate::champs_chiffres::ChampsSensibles::depuis_env();
+    sqlx::query("UPDATE ent_fac_sepa_mandat SET statut = 'revoke' WHERE etablissement_id = $1 AND foyer_id = $2").bind(etab).bind(foyer).execute(ent.pool_verif()).await.unwrap();
+    sqlx::query("INSERT INTO ent_fac_sepa_mandat (id, etablissement_id, foyer_id, rum, iban, titulaire, statut, signe_at) VALUES ($1,$2,$3,$4,$5,$6,'actif', now())")
+        .bind(mandat)
+        .bind(etab)
+        .bind(foyer)
+        .bind(format!("CR-{}", &mandat.simple().to_string()[..12]))
+        .bind(champs.sceller("ent_fac_sepa_mandat", "iban", mandat, "DE89370400440532013000").unwrap())
+        .bind(champs.sceller("ent_fac_sepa_mandat", "titulaire", mandat, "Parent test").unwrap())
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let e2e = format!("SDD-{}", &Uuid::new_v4().simple().to_string()[..20]);
+    sqlx::query(
+        "INSERT INTO ent_fac_sepa_prelevement (id, etablissement_id, mandat_id, facture_id, foyer_id, montant_centimes, date_execution, end_to_end_id, statut)
+         VALUES ($1, $2, $3, $4, $5, $6, '2031-03-10', $7, 'exporte')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(mandat)
+    .bind(facture)
+    .bind(foyer)
+    .bind(m)
+    .bind(&e2e)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    // La famille règle la pièce au guichet avant que la banque ne crédite le prélèvement.
+    let regler = |fid: Uuid, montant: i64, moyen: &str| ent_types::paiements_reglement::EncaisserBody {
+        foyer_id: foyer,
+        moyen: moyen.into(),
+        montant_centimes: montant,
+        recu_le: None,
+        reference: None,
+        payeur_libelle: None,
+        imputations: Some(vec![ent_types::paiements_reglement::ImputationDemandee { facture_id: fid, montant_centimes: montant }]),
+        cle_idempotence: None,
+    };
+    ent.encaisser_for_actor(etab, u, r, &regler(facture, m, "cheque")).await.unwrap();
+    // Un virement saisi puis annulé, du même montant que la ligne suivante du relevé, dans sa fenêtre de dates.
+    let saisi = ent.encaisser_for_actor(etab, u, r, &regler(suivante, 7_700, "virement")).await.unwrap();
+    let annuler = ent_types::paiements_reglement::AnnulerReglementBody { nature: "erreur_saisie".into(), motif: "saisi par erreur".into() };
+    ent.annuler_reglement_for_actor(etab, u, r, saisi.reglement_id, &annuler).await.unwrap();
+    sqlx::query("UPDATE ent_fin_reglement SET recu_le = '2031-03-11' WHERE id = $1").bind(saisi.reglement_id).execute(ent.pool_verif()).await.unwrap();
+
+    let seq = format!("{}", Uuid::new_v4().as_u128() % 90_000_000 + 1000);
+    let imp = ent.importer_releve_for_actor(etab, u, r, &ImporterReleveBody { format: "camt".into(), contenu: camt(&seq, &e2e, m, 7_700, &numero, 1_750), profil_id: None }).await.unwrap();
+    let releve = imp.releves[0].id;
+    let res = ent.rapprocher_for_actor(etab, u, r, &RapprocherBody { releve_id: Some(releve) }).await.expect("la passe va au bout");
+    assert_eq!((res.prelevements_executes, res.exceptions, res.virements_imputes, res.reglements_lies), (0, 1, 1, 0), "{res:?}");
+    let exc = ent.exceptions_for_actor(etab, u, r, Some(releve)).await.unwrap();
+    assert_eq!(exc.iter().map(|x| x.raison.as_str()).collect::<Vec<_>>(), vec!["trop_percu"]);
+
+    // Le règlement né du virement est annulé : sa ligne redevient à rapprocher, et le règlement annulé ne s'y affecte plus.
+    let lignes = ent.lignes_releve_for_actor(etab, u, r, releve, Some("rapprochees")).await.unwrap();
+    let (ligne, lien) = lignes.iter().find_map(|l| l.rapprochement.clone().filter(|x| x.objet_type == "reglement").map(|x| (l.id, x))).unwrap();
+    let reglement = lien.objet_id.unwrap();
+    ent.annuler_reglement_for_actor(etab, u, r, reglement, &annuler).await.unwrap();
+    let (vivants,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_fin_rapprochement WHERE objet_id = $1 AND annule_le IS NULL").bind(reglement).fetch_one(ent.pool_verif()).await.unwrap();
+    assert_eq!(vivants, 0);
+    assert!(matches!(
+        ent.affecter_ligne_for_actor(etab, u, r, ligne, &AffecterBody { cible: "reglement".into(), objet_id: Some(reglement), motif: None }).await,
+        Err(EntDbError::ConflitDossier(_))
+    ));
 }

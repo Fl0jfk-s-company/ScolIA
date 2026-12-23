@@ -424,6 +424,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
             let mut dues = Vec::new();
+            let mut gelees = 0_i64;
             for f in &factures {
                 // F0 (FD-04) : un prélèvement historique (par facture) encore ouvert sur
                 // cette facture empêche d'en préparer un second par échéance : sinon, la
@@ -457,16 +458,46 @@ impl PgEnt {
                         && couvert < e.montant_centimes
                         && e.prelevement.is_none()
                     {
+                        // Surendettement : une échéance gelée ne se prélève jamais (même règle que les lots, 5514).
+                        if crate::paiements_lots::echeance_gelee(&mut tx, etab, foyer, e.date_echeance).await? {
+                            gelees += 1;
+                            continue;
+                        }
                         dues.push((f.id, f.numero.clone(), e.id, e.montant_centimes - couvert));
                     }
                 }
             }
-            if dues.is_empty() {
-                continue;
-            }
             let nom = libelle
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or_else(|| format!("Foyer {}", &foyer.simple().to_string()[..8]));
+            if gelees > 0 {
+                rapport.ecartes.push(FoyerEcarteDto {
+                    foyer_id: foyer,
+                    foyer: nom.clone(),
+                    motif: format!("{gelees} échéance(s) antérieure(s) à la recevabilité d'une procédure de surendettement"),
+                });
+            }
+            if dues.is_empty() {
+                continue;
+            }
+            let (suspendu,): (Option<String>,) = sqlx::query_as("SELECT public.ent_pay_prelevement_suspendu($1, $2)")
+                .bind(etab)
+                .bind(foyer)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+            if let Some(code) = suspendu {
+                rapport.ecartes.push(FoyerEcarteDto {
+                    foyer_id: foyer,
+                    foyer: nom,
+                    motif: if code == "plan_apurement" {
+                        "un plan d'apurement est en cours".into()
+                    } else {
+                        "une situation ouverte suspend les prélèvements de ce foyer".into()
+                    },
+                });
+                continue;
+            }
             if mode_paiement(&mut tx, etab, foyer).await? == "manuel" {
                 rapport.ecartes.push(FoyerEcarteDto {
                     foyer_id: foyer,
@@ -704,7 +735,11 @@ impl PgEnt {
         let rows: Vec<PrelevementRow> = sqlx::query_as(&format!(
             "{SELECT_PRELEVEMENT} WHERE p.etablissement_id = $1 AND p.statut = 'prevu' AND p.date_execution = $2
                AND p.prenotification_id IS NOT NULL AND m.statut = 'actif' AND p.lot_id IS NULL
-               AND p.echeance_id IS NOT NULL ORDER BY p.created_at FOR UPDATE OF p"
+               AND p.echeance_id IS NOT NULL
+               AND public.ent_pay_prelevement_suspendu(p.etablissement_id, p.foyer_id) IS NULL
+               AND NOT EXISTS (SELECT 1 FROM ent_fac_echeance g WHERE g.etablissement_id = p.etablissement_id AND g.id = p.echeance_id
+                                AND public.ent_pay_echeance_gelee(p.etablissement_id, p.foyer_id, g.date_echeance))
+             ORDER BY p.created_at FOR UPDATE OF p"
         ))
         .bind(etab)
         .bind(b.date_execution)
@@ -854,6 +889,17 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+            // Reçu : le payeur sait que le prélèvement est passé (une notification par encaissement, rejouable sans doublon).
+            notifier_payeurs(
+                &mut tx,
+                etab,
+                foyer,
+                enc,
+                "fin.recu",
+                "Paiement reçu",
+                "Votre prélèvement a bien été encaissé. Le paiement figure dans vos factures.",
+            )
+            .await?;
             rapport.executes += 1;
             rapport.montant_centimes += montant;
         }
@@ -1020,6 +1066,8 @@ impl PgEnt {
                 if e.date_echeance < today
                     && c < e.montant_centimes
                     && !matches!(e.prelevement.as_deref(), Some("prevu") | Some("exporte"))
+                    // Une échéance gelée par un surendettement (en cours, effacée ou rétablie) ne se relance plus.
+                    && !crate::paiements_lots::echeance_gelee(&mut tx, etab, f.foyer_id, e.date_echeance).await?
                 {
                     retard_max = retard_max.max((today - e.date_echeance).num_days());
                     du += e.montant_centimes - c;
@@ -1124,6 +1172,20 @@ impl PgEnt {
         id: Uuid,
         confirmer: bool,
     ) -> Result<RelanceDto, EntDbError> {
+        self.decider_relance_au(etab, actor, role, id, confirmer, aujourd_hui()).await
+    }
+
+    /// Comme [`Self::decider_relance_for_actor`], pour un jour donné : la règle S-176 (pas de relance un vendredi ni la
+    /// veille d'un jour non ouvré) dépend du jour ; les tests le fixent au lieu de dépendre de l'horloge.
+    pub(crate) async fn decider_relance_au(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+        confirmer: bool,
+        jour: chrono::NaiveDate,
+    ) -> Result<RelanceDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FacturationGerer)
             .await?;
         let mut tx = self.fin_tx(etab).await?;
@@ -1140,15 +1202,46 @@ impl PgEnt {
         if statut != "proposee" {
             return Err(conflit("relance déjà traitée"));
         }
-        if confirmer && crate::paiements_rtransactions::relances_suspendues(&mut tx, etab, foyer, aujourd_hui()).await? {
+        if confirmer && crate::paiements_rtransactions::relances_suspendues(&mut tx, etab, foyer, jour).await? {
             return Err(conflit("relances suspendues : remboursement récent (10 jours sans relance) ou situation ouverte sur ce foyer"));
+        }
+        let mut du = du;
+        if confirmer {
+            // La procédure a pu être déclarée (et la dette effacée) après la proposition : la relance ne réclame que les échéances
+            // en retard **non gelées** ; s'il n'en reste aucune, elle s'annule.
+            let f = facture_row(&mut tx, etab, facture).await?;
+            let (mut gele, mut exigible) = (false, 0_i64);
+            for (e, c) in echeances_couvertes(&mut tx, etab, &f).await? {
+                if c < e.montant_centimes && e.date_echeance < jour {
+                    if e.gelee {
+                        gele = true;
+                    } else {
+                        exigible += e.montant_centimes - c;
+                    }
+                }
+            }
+            if gele && exigible == 0 {
+                return Err(conflit(
+                    "cette relance porte sur une échéance gelée par une procédure de surendettement : l'annuler",
+                ));
+            }
+            if gele && exigible < du {
+                du = exigible;
+                sqlx::query("UPDATE ent_fin_relance SET montant_du_centimes = $3 WHERE etablissement_id = $1 AND id = $2")
+                    .bind(etab)
+                    .bind(id)
+                    .bind(du)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db)?;
+            }
         }
         if confirmer {
             // P6a : un palier 3 ou 4 est une décision de la direction (N3) ; jamais un vendredi ni la veille d'un jour non ouvré (S-176).
             if crate::paiements_recouvrement::palier_exige_n3(palier) {
                 self.fin_exiger(etab, actor, role, Action::FacturationExporter).await?;
             }
-            if !crate::paiements_recouvrement::jour_relance_autorise(palier, aujourd_hui()) {
+            if !crate::paiements_recouvrement::jour_relance_autorise(palier, jour) {
                 return Err(conflit("pas de relance de ce palier un vendredi ni la veille d'un jour non ouvré : confirmer un autre jour"));
             }
         }
@@ -1302,6 +1395,9 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        // Montant négatif : contre-passation d'un règlement annulé (P1d) ou reprise d'un crédit déjà sorti (P7), sans pièce de rejet :
+        // écriture inverse.
+        // La contre-passation d'une R-transaction (P4) reste exclue : c'est son rejet qui la porte (KD-02).
         // (id, numéro de facture, foyer, tiers, montant, date, moyen, lettrage, date de lettrage)
         let encs: Vec<(Uuid, String, Uuid, Uuid, i64, NaiveDate, String, Option<String>, Option<NaiveDate>)> =
             sqlx::query_as(
@@ -1314,7 +1410,7 @@ impl PgEnt {
                             AND x.facture_id = e.facture_id AND x.code IS NOT NULL LIMIT 1)
                    FROM ent_fac_encaissement e
                    JOIN ent_fac_facture f ON f.id = e.facture_id AND f.etablissement_id = e.etablissement_id
-                  WHERE e.etablissement_id = $1 AND e.montant_centimes > 0 AND (e.encaisse_at AT TIME ZONE $4)::DATE BETWEEN $2 AND $3
+                  WHERE e.etablissement_id = $1 AND (e.montant_centimes > 0 OR e.contrepasse_encaissement_id IS NULL) AND (e.encaisse_at AT TIME ZONE $4)::DATE BETWEEN $2 AND $3
                     AND NOT EXISTS (SELECT 1 FROM ent_fin_export_piece x WHERE x.etablissement_id = e.etablissement_id
                                     AND x.piece_type = 'encaissement' AND x.piece_id = e.id AND x.annule_le IS NULL)
                   ORDER BY e.encaisse_at, e.id",
@@ -1436,12 +1532,15 @@ impl PgEnt {
         }
         for (_, numero, _foyer, cle, montant, le, moyen, code, date_let) in &encs {
             num += 1;
-            let libelle = format!("Règlement {numero} ({moyen})");
+            let annule = *montant < 0;
+            let montant = montant.abs();
+            let libelle = if annule { format!("Annulation du règlement {numero} ({moyen})") } else { format!("Règlement {numero} ({moyen})") };
             let tresorerie = calcul::compte_tresorerie(moyen, &p.compte_banque, &p.compte_cheques, &p.compte_caisse);
             let aux = tiers.get(cle).cloned();
+            let (d, c) = if annule { (0, montant) } else { (montant, 0) };
             for (compte, aux_, debit, credit, lettre) in [
-                (tresorerie.to_string(), None, *montant, 0, false),
-                (p.compte_clients.clone(), aux, 0, *montant, true),
+                (tresorerie.to_string(), None, d, c, false),
+                (p.compte_clients.clone(), aux, c, d, true),
             ] {
                 ecritures.push(Ecriture {
                     journal: p.journal_banque.clone(),

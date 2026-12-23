@@ -55,7 +55,7 @@ async fn lot_remis(ent: &PgEnt, c: &LaboCast, familles: &[&Famille], an: i32) ->
     assert_eq!(lot.lot.nb_lignes as usize, familles.len(), "{:?}", lot.ecartes);
     ent.valider_lot(etab, vu, vr, lot.lot.id, maintenant).await.unwrap();
     ent.fichier_lot(etab, vu, vr, lot.lot.id, maintenant).await.unwrap();
-    ent.remettre_lot(etab, vu, vr, lot.lot.id, &RemettreLotBody { mode: None, reference: Some("dépôt P4".into()) }, jour, maintenant)
+    ent.remettre_lot(etab, vu, vr, lot.lot.id, &RemettreLotBody { mode: None, reference: Some("dépôt P4".into()), depose_le: None }, jour, maintenant)
         .await
         .unwrap();
     let mut prelevements = Vec::new();

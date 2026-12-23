@@ -44,6 +44,29 @@ pub fn especes_dans_le_plafond(deja_verse_centimes: i64, montant_centimes: i64) 
     montant_centimes > 0 && deja_verse_centimes >= 0 && deja_verse_centimes + montant_centimes <= PLAFOND_ESPECES_CENTIMES
 }
 
+pub(crate) const HORS_PLAFOND_ESPECES: &str = "Espèces : 1 000 € au plus par foyer et par jour (D. 112-3) ; autre moyen de paiement.";
+
+/// Ce que le foyer a déjà versé en espèces ce jour-là : règlements **et** recharges de porte-monnaie, sans ce qui a été annulé.
+/// Seul cumul du plafond (R-P18) ; à appeler sous le verrou du foyer.
+pub(crate) async fn especes_du_jour(conn: &mut PgConnection, etab: Uuid, foyer: Uuid, jour: chrono::NaiveDate) -> Result<i64, EntDbError> {
+    let (deja,): (i64,) = sqlx::query_as(
+        "SELECT (COALESCE((SELECT sum(r.montant_centimes) FROM ent_fin_reglement r
+                WHERE r.etablissement_id = $1 AND r.foyer_id = $2 AND r.moyen = 'especes' AND r.recu_le = $3
+                  AND NOT EXISTS (SELECT 1 FROM ent_fin_reglement_annulation a WHERE a.etablissement_id = r.etablissement_id AND a.reglement_id = r.id)), 0)
+              + COALESCE((SELECT sum(m.montant_centimes) FROM ent_fin_porte_monnaie_mouvement m
+                  JOIN ent_fin_porte_monnaie p ON p.etablissement_id = m.etablissement_id AND p.id = m.porte_monnaie_id
+                WHERE m.etablissement_id = $1 AND p.foyer_id = $2 AND m.nature = 'recharge' AND m.moyen = 'especes' AND m.jour = $3
+                  AND NOT EXISTS (SELECT 1 FROM ent_fin_porte_monnaie_mouvement c WHERE c.etablissement_id = m.etablissement_id AND c.contre_passe_id = m.id)), 0))::bigint",
+    )
+    .bind(etab)
+    .bind(foyer)
+    .bind(jour)
+    .fetch_one(conn)
+    .await
+    .map_err(db)?;
+    Ok(deja)
+}
+
 /// Total d'un comptage ; `None` si une coupure est inconnue, doublonnée ou une quantité négative.
 fn total_comptage(l: &[LigneComptage]) -> Option<i64> {
     let mut vues = std::collections::BTreeSet::new();

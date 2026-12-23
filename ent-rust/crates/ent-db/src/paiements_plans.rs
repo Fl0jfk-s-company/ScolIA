@@ -24,6 +24,7 @@ use crate::finances::{
 };
 use crate::paiements_creancier::{evt, motif_valide, nom_foyer};
 use crate::paiements_rtransactions::ajouter_mois;
+use crate::paiements_surendettement::{du_gele, refuser_si_surendettement};
 use crate::service::{EntDbError, PgEnt};
 
 pub const EVT_PLAN: &str = "paiements.plan";
@@ -212,6 +213,11 @@ async fn du_du_foyer(conn: &mut PgConnection, etab: Uuid, foyer: Uuid) -> Result
     Ok(fs.iter().map(FactureRow::reste).sum())
 }
 
+/// Dû d'un foyer que l'établissement a encore le droit de réclamer : sans les échéances gelées par un surendettement.
+async fn du_exigible(conn: &mut PgConnection, etab: Uuid, foyer: Uuid) -> Result<i64, EntDbError> {
+    Ok((du_du_foyer(conn, etab, foyer).await? - du_gele(conn, etab, foyer).await?).max(0))
+}
+
 async fn situation_ouverte(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -244,7 +250,8 @@ async fn creer_plan_tx(
         return Err(invalide("la première mensualité est un jour à venir"));
     }
     verrou_foyer(conn, etab, foyer).await?;
-    let total = du_du_foyer(conn, etab, foyer).await?;
+    refuser_si_surendettement(conn, etab, foyer, None).await?;
+    let total = du_exigible(conn, etab, foyer).await?;
     if total <= 0 {
         return Err(conflit("ce foyer ne doit rien : pas de plan à faire"));
     }
@@ -629,8 +636,8 @@ impl PgEnt {
         }
         let foyers = self.foyer_ids_payeur(etab, actor).await?;
         let mut tx = self.fin_tx(etab).await?;
-        let (statut, foyer, sha): (String, Uuid, String) =
-            sqlx::query_as("SELECT statut, foyer_id, texte_sha256 FROM ent_pay_plan WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+        let (statut, foyer, sha, propose_le): (String, Uuid, String, DateTime<Utc>) =
+            sqlx::query_as("SELECT statut, foyer_id, texte_sha256, cree_le FROM ent_pay_plan WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
                 .bind(etab)
                 .bind(id)
                 .fetch_optional(&mut *tx)
@@ -649,6 +656,7 @@ impl PgEnt {
             ));
         }
         verrou_foyer(&mut tx, etab, foyer).await?;
+        refuser_si_surendettement(&mut tx, etab, foyer, Some(propose_le)).await?;
         // Le plan ouvre la situation « plan » du foyer : les relances sont suspendues tant qu'il vit.
         let sit = Uuid::new_v4();
         let numero = prochain_numero(&mut tx, etab, "pay_situation").await?;
@@ -1012,6 +1020,7 @@ impl PgEnt {
         }
         let mut tx = self.fin_tx(etab).await?;
         verrou_foyer(&mut tx, etab, b.foyer_id).await?;
+        refuser_si_surendettement(&mut tx, etab, b.foyer_id, None).await?;
         // R-F20 : jamais pour une famille en deuil ; jamais pendant un plan vivant ou une procédure déjà ouverte à part.
         if situation_ouverte(&mut tx, etab, b.foyer_id, "deuil").await? {
             return Err(conflit(
@@ -1041,7 +1050,7 @@ impl PgEnt {
                 "un dossier de cette nature est déjà ouvert pour ce foyer",
             ));
         }
-        let du = du_du_foyer(&mut tx, etab, b.foyer_id).await?;
+        let du = du_exigible(&mut tx, etab, b.foyer_id).await?;
         if du <= 0 {
             return Err(conflit("ce foyer ne doit rien"));
         }
@@ -1125,8 +1134,8 @@ impl PgEnt {
             .await?;
         let motif = motif_valide(&b.motif)?;
         let mut tx = self.fin_tx(etab).await?;
-        let (statut, prepare_par, foyer): (String, Uuid, Uuid) =
-            sqlx::query_as("SELECT statut, prepare_par, foyer_id FROM ent_pay_dossier WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+        let (statut, prepare_par, foyer, prepare_le): (String, Uuid, Uuid, DateTime<Utc>) =
+            sqlx::query_as("SELECT statut, prepare_par, foyer_id, prepare_le FROM ent_pay_dossier WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
                 .bind(etab)
                 .bind(id)
                 .fetch_optional(&mut *tx)
@@ -1141,6 +1150,7 @@ impl PgEnt {
                 "la décision vient d'une autre personne que celle qui a préparé le dossier",
             ));
         }
+        refuser_si_surendettement(&mut tx, etab, foyer, Some(prepare_le)).await?;
         if situation_ouverte(&mut tx, etab, foyer, "deuil").await? {
             return Err(conflit(
                 "ce foyer est en deuil : aucune procédure de recouvrement",
@@ -1198,8 +1208,8 @@ impl PgEnt {
             return Err(invalide("référence trop longue"));
         }
         let mut tx = self.fin_tx(etab).await?;
-        let (statut, nature, foyer): (String, String, Uuid) =
-            sqlx::query_as("SELECT statut, nature, foyer_id FROM ent_pay_dossier WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+        let (statut, nature, foyer, prepare_le): (String, String, Uuid, DateTime<Utc>) =
+            sqlx::query_as("SELECT statut, nature, foyer_id, prepare_le FROM ent_pay_dossier WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
                 .bind(etab)
                 .bind(id)
                 .fetch_optional(&mut *tx)
@@ -1208,6 +1218,13 @@ impl PgEnt {
                 .ok_or_else(introuvable)?;
         if statut != "decide" {
             return Err(conflit("seul un dossier décidé s'envoie"));
+        }
+        // La situation du foyer a pu changer depuis la décision.
+        refuser_si_surendettement(&mut tx, etab, foyer, Some(prepare_le)).await?;
+        if situation_ouverte(&mut tx, etab, foyer, "deuil").await? {
+            return Err(conflit(
+                "ce foyer est en deuil : aucune procédure de recouvrement",
+            ));
         }
         let mode = b.mode.trim();
         let (mode_ok, suite) = if nature == "injonction" {

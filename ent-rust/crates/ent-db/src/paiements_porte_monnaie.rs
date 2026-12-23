@@ -90,6 +90,57 @@ async fn verrouiller(conn: &mut PgConnection, etab: Uuid, pm: Uuid) -> Result<(U
     Ok(r)
 }
 
+const CLE_DEJA_PRISE: &str = "cette clé d'envoi a déjà servi pour une autre recharge : vérifier les mouvements avant de recommencer";
+
+/// La recharge que cette clé d'envoi a déjà enregistrée, si le contenu est le même ; contenu différent ou recharge annulée : refus.
+async fn recharge_deja_envoyee(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    pm: Uuid,
+    cle: &str,
+    b: &RechargeBody,
+    reference: Option<&str>,
+) -> Result<Option<MouvementDto>, EntDbError> {
+    type Ligne = (Uuid, String, Uuid, i64, NaiveDate, Option<String>, Option<String>, bool);
+    let r: Option<Ligne> = sqlx::query_as(
+        "SELECT m.id, m.numero, m.porte_monnaie_id, m.montant_centimes, m.jour, m.moyen, m.reference,
+                EXISTS (SELECT 1 FROM ent_fin_porte_monnaie_mouvement c WHERE c.etablissement_id = m.etablissement_id AND c.contre_passe_id = m.id)
+           FROM ent_fin_porte_monnaie_mouvement m WHERE m.etablissement_id = $1 AND m.cle_idempotence = $2",
+    )
+    .bind(etab)
+    .bind(cle)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    let Some((id, numero, porte_monnaie, montant_centimes, jour, moyen, ref_existante, annulee)) = r else {
+        return Ok(None);
+    };
+    if porte_monnaie != pm
+        || montant_centimes != b.montant_centimes
+        || moyen.as_deref() != Some(b.moyen.as_str())
+        || ref_existante.as_deref() != reference
+        || b.jour.is_some_and(|j| j != jour)
+    {
+        return Err(conflit(CLE_DEJA_PRISE));
+    }
+    if annulee {
+        return Err(conflit("cette recharge a été enregistrée puis annulée : recommencer la saisie"));
+    }
+    let solde_apres_centimes = solde(conn, etab, pm).await?;
+    Ok(Some(MouvementDto {
+        id,
+        numero,
+        nature: "recharge".into(),
+        montant_centimes,
+        jour,
+        moyen,
+        reference: ref_existante,
+        motif: None,
+        annule: false,
+        solde_apres_centimes,
+    }))
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn mouvement_insere(
     conn: &mut PgConnection,
@@ -148,7 +199,7 @@ async fn mouvement_insere_cle(
     .bind(cle)
     .execute(&mut *conn)
     .await
-    .map_err(db)?;
+    .map_err(|e| if cle.is_some() && crate::finances::est_doublon(&e) { conflit(CLE_DEJA_PRISE) } else { db(e) })?;
     Ok((id, numero))
 }
 
@@ -246,7 +297,7 @@ impl PgEnt {
 
     /// Les porte-monnaies d'un foyer ou de l'établissement, avec leur solde.
     pub async fn porte_monnaies_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, foyer: Option<Uuid>) -> Result<Vec<PorteMonnaieDto>, EntDbError> {
-        self.pm_exiger(etab, actor, role, Action::PaiementsLire).await?;
+        self.exiger_lecture_paiements(etab, actor, role, foyer).await?;
         let mut tx = self.fin_tx(etab).await?;
         let rows: Vec<LignePm> = sqlx::query_as(&format!(
             "{SELECT_PM} WHERE p.etablissement_id = $1 AND ($2::uuid IS NULL OR p.foyer_id = $2) AND p.ferme_le IS NULL
@@ -263,7 +314,7 @@ impl PgEnt {
 
     /// Les élèves rattachés au foyer qui n'ont pas encore de porte-monnaie.
     pub async fn porte_monnaie_eleves_sans_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, foyer: Uuid) -> Result<Vec<EleveSansPorteMonnaieDto>, EntDbError> {
-        self.pm_exiger(etab, actor, role, Action::PaiementsLire).await?;
+        self.exiger_lecture_paiements(etab, actor, role, Some(foyer)).await?;
         let mut tx = self.fin_tx(etab).await?;
         let rows: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT DISTINCT e.id, e.prenom || ' ' || e.nom FROM ent_eleve_lien_actif l
@@ -304,40 +355,21 @@ impl PgEnt {
         }
         let mut tx = self.fin_tx(etab).await?;
         let (foyer, seuil, plancher, ferme) = verrouiller(&mut tx, etab, pm).await?;
+        let cle = crate::paiements_reglement::cle_valide(&b.cle_idempotence)?;
+        if let Some(c) = &cle {
+            if let Some(deja) = recharge_deja_envoyee(&mut tx, etab, pm, c, b, reference).await? {
+                tx.commit().await.map_err(db)?;
+                return Ok(deja);
+            }
+        }
         if ferme {
             return Err(conflit("porte-monnaie fermé"));
         }
         // R-P18 (D. 112-3) : le plafond de 1 000 € en espèces par foyer et par jour compte aussi les recharges.
         if b.moyen == "especes" {
-            let (deja,): (i64,) = sqlx::query_as(
-                "SELECT (COALESCE((SELECT sum(r.montant_centimes) FROM ent_fin_reglement r
-                        WHERE r.etablissement_id = $1 AND r.foyer_id = $2 AND r.moyen = 'especes' AND r.recu_le = $3
-                          AND NOT EXISTS (SELECT 1 FROM ent_fin_reglement_annulation a WHERE a.etablissement_id = r.etablissement_id AND a.reglement_id = r.id)), 0)
-                      + COALESCE((SELECT sum(m.montant_centimes) FROM ent_fin_porte_monnaie_mouvement m
-                          JOIN ent_fin_porte_monnaie p ON p.etablissement_id = m.etablissement_id AND p.id = m.porte_monnaie_id
-                        WHERE m.etablissement_id = $1 AND p.foyer_id = $2 AND m.nature = 'recharge' AND m.moyen = 'especes' AND m.jour = $3
-                          AND NOT EXISTS (SELECT 1 FROM ent_fin_porte_monnaie_mouvement c WHERE c.etablissement_id = m.etablissement_id AND c.contre_passe_id = m.id)), 0))::bigint",
-            )
-            .bind(etab)
-            .bind(foyer)
-            .bind(jour)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+            let deja = crate::paiements_caisse::especes_du_jour(&mut tx, etab, foyer, jour).await?;
             if !crate::paiements_caisse::especes_dans_le_plafond(deja, b.montant_centimes) {
-                return Err(invalide("Espèces : 1 000 € au plus par foyer et par jour (D. 112-3) ; autre moyen de paiement."));
-            }
-        }
-        let cle = crate::paiements_reglement::cle_valide(&b.cle_idempotence)?;
-        if let Some(c) = &cle {
-            let (deja,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_fin_porte_monnaie_mouvement WHERE etablissement_id = $1 AND cle_idempotence = $2")
-                .bind(etab)
-                .bind(c)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)?;
-            if deja > 0 {
-                return Err(conflit("recharge déjà enregistrée (même clé d'envoi)"));
+                return Err(invalide(crate::paiements_caisse::HORS_PLAFOND_ESPECES));
             }
         }
         let (id, numero) = mouvement_insere_cle(&mut tx, etab, pm, "recharge", b.montant_centimes, jour, Some(&b.moyen), reference, None, None, None, Some(actor), cle.as_deref()).await?;
@@ -445,8 +477,14 @@ impl PgEnt {
 
     /// Les mouvements d'un porte-monnaie, les plus récents d'abord, avec le solde après chacun.
     pub async fn porte_monnaie_mouvements_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, pm: Uuid) -> Result<Vec<MouvementDto>, EntDbError> {
-        self.pm_exiger(etab, actor, role, Action::PaiementsLire).await?;
         let mut tx = self.fin_tx(etab).await?;
+        let foyer: Option<Uuid> = sqlx::query_scalar("SELECT foyer_id FROM ent_fin_porte_monnaie WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(pm)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+        self.exiger_lecture_paiements(etab, actor, role, foyer).await?;
         let v = mouvements_tx(&mut tx, etab, pm, 200).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)

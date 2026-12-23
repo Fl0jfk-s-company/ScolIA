@@ -35,6 +35,16 @@ fn distributeur(ent: &PgEnt, etab: Uuid) -> Distributeur {
     })
 }
 
+/// Jour de confirmation d'une relance de palier 2 ou plus : le jour courant, ou le premier jour suivant où la règle S-176
+/// (ni vendredi, ni veille d'un jour non ouvré) l'autorise. Sans cela, le test échouait les vendredis et samedis.
+pub(crate) fn jour_de_relance() -> NaiveDate {
+    let mut jour = crate::finances::aujourd_hui();
+    while !crate::paiements_recouvrement::jour_relance_autorise(2, jour) {
+        jour += Duration::days(1);
+    }
+    jour
+}
+
 fn d(a: i32, m: u32, j: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(a, m, j).unwrap()
 }
@@ -1179,7 +1189,7 @@ async fn sepa_rejets_reglements_relances_export() {
     let avant = compter(&ent, "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.relance'", c.parent_lea.user_id).await;
     assert_eq!(avant, 0);
     let conf = ent
-        .decider_relance_for_actor(etab, u, r, rel.proposees[0].id, true)
+        .decider_relance_au(etab, u, r, rel.proposees[0].id, true, crate::tests_finances::jour_de_relance())
         .await
         .unwrap();
     assert_eq!(conf.statut, "envoyee");
@@ -1642,7 +1652,7 @@ async fn faits_finances_comptabilises_une_fois() {
     assert!(tiers.starts_with('C') && tiers.len() == 7, "numéro lisible, sans nom : {tiers}");
 
     // Règlement par chèque : une écriture de plus ; la facture n'est pas recomptabilisée.
-    ent.enregistrer_reglement_for_actor(
+    let reg = ent.enregistrer_reglement_for_actor(
         etab,
         u,
         rl,
@@ -1658,6 +1668,23 @@ async fn faits_finances_comptabilises_une_fois() {
     // Rejouer ne recrée rien de ce qui est déjà comptabilisé (d'autres tests peuvent seulement en ajouter).
     assert!(ent.cg_ecritures_a(etab, sec, SEC, ex.id, None, None).await.unwrap().len() >= avant);
     assert_eq!(r3.factures + r3.avoirs + r3.encaissements + r3.rejets, (ent.cg_ecritures_a(etab, sec, SEC, ex.id, None, None).await.unwrap().len() - avant) as i64);
+    // Règlement annulé : l'écriture inverse (tiers au débit, chèques à encaisser au crédit), une seule fois.
+    ent.annuler_reglement_for_actor(etab, u, rl, reg.id, &ent_types::paiements_reglement::AnnulerReglementBody { nature: "erreur_saisie".into(), motif: "saisi deux fois".into() })
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        let r4 = ent.cg_comptabiliser_finances_a(etab, sec, SEC, &periode, Utc::now()).await.unwrap();
+        assert!(r4.refuses.is_empty(), "{r4:?}");
+        let ecritures = ent.cg_ecritures_a(etab, sec, SEC, ex.id, None, None).await.unwrap();
+        let sens = |t: &str| {
+            let v: Vec<_> = ecritures.iter().filter(|e| e.origine_type.as_deref() == Some(t) && e.total_centimes == total).collect();
+            assert_eq!(v.len(), 1, "{t}");
+            let l = v[0].lignes.iter().find(|l| l.tiers_numero.is_some()).expect("ligne du tiers");
+            (l.debit_centimes, l.credit_centimes)
+        };
+        assert_eq!(sens("encaissement_cheque"), (0, total));
+        assert_eq!(sens("annulation_encaissement_cheque"), (total, 0));
+    }
     // Droit : la lecture seule ne comptabilise pas.
     assert!(ent.cg_comptabiliser_finances_a(etab, c.prof.user_id, "prof", &periode, Utc::now()).await.is_err());
 }
@@ -1814,4 +1841,46 @@ async fn ba0_bd04_bourse_deux_foyers_payeurs() {
     .await
     .unwrap();
     assert_eq!(n, 1, "une tâche « bénéficiaire à désigner » ouverte");
+}
+
+/// Notifications des modules récents : un règlement enregistré prévient le payeur (reçu) dans l'ENT **et** par les canaux externes
+/// (e-mail, push), en enveloppe neutre (aucun montant sur un écran verrouillé), une seule fois même si la requête est rejouée.
+#[tokio::test]
+async fn un_reglement_enregistre_envoie_un_recu_au_payeur_par_tous_les_canaux() {
+    let Some((ent, cast)) = labo().await else { return };
+    let c = &cast;
+    let etab = c.etablissement_id;
+    let (u, r) = compta(c);
+    let eleve = eleve(&ent, etab, "Rita", d(2017, 2, 2), "externe").await;
+    let f = foyer(&ent, etab, "Foyer reçu").await;
+    payeur_compte(&ent, etab, eleve, c.parent_lea.user_id, f, 100).await;
+    let corps = ReglementBody { foyer_id: f, montant_centimes: 5_000, moyen: "especes".into(), reference: None, recu_le: None };
+    ent.enregistrer_reglement_for_actor(etab, u, r, &corps).await.unwrap();
+    assert_eq!(
+        compter(&ent, "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.recu'", c.parent_lea.user_id).await,
+        1,
+        "reçu dans l'ENT"
+    );
+    assert_eq!(
+        compter(&ent, "SELECT count(*) FROM ent_notification_envoi WHERE destinataire_user_id = $1 AND kind = 'fin.recu' AND canal = 'email'", c.parent_lea.user_id).await,
+        1,
+        "reçu par e-mail"
+    );
+    // Aucun montant dans le texte stocké ni dans l'enveloppe externe.
+    let (titre, texte): (String, String) = sqlx::query_as("SELECT titre, corps FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.recu'")
+        .bind(c.parent_lea.user_id)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(!titre.contains('€') && !texte.contains('€') && !texte.contains("50"));
+    assert!(crate::notifications::canal_externe_neutre("fin.recu"));
+    assert!(crate::notifications::canal_externe_neutre("fin.rejet"));
+    assert!(crate::notifications::canal_externe_neutre("paiements.mandat_invitation"));
+    assert!(!crate::notifications::canal_externe_neutre("compta.bap_a_donner"));
+    // Un second règlement est un autre fait : un second reçu.
+    ent.enregistrer_reglement_for_actor(etab, u, r, &corps).await.unwrap();
+    assert_eq!(
+        compter(&ent, "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.recu'", c.parent_lea.user_id).await,
+        2
+    );
 }

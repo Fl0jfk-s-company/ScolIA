@@ -147,16 +147,17 @@ impl ApiClient {
         }
     }
 
-    /// `POST /paiements/lots/{id}/remise` : la comptabilité atteste avoir déposé le fichier à la banque.
+    /// `POST /paiements/lots/{id}/remise` : la comptabilité atteste avoir déposé le fichier à la banque (`depose_le` : dépôt déjà fait).
     pub async fn lot_remettre(
         &self,
         id: Uuid,
         reference: Option<&str>,
+        depose_le: Option<chrono::NaiveDate>,
     ) -> Result<LotDto, ApiError> {
         self.appel(
             Methode::Post,
             &format!("/paiements/lots/{id}/remise"),
-            Some(serde_json::json!({ "mode": "portail", "reference": reference })),
+            Some(serde_json::json!({ "mode": "portail", "reference": reference, "depose_le": depose_le })),
         )
         .await
     }
@@ -171,12 +172,17 @@ impl ApiClient {
         .await
     }
 
-    /// `POST /paiements/lots/{id}/annulation` : annulation motivée.
-    pub async fn lot_annuler(&self, id: Uuid, motif: &str) -> Result<LotDto, ApiError> {
+    /// `POST /paiements/lots/{id}/annulation` : annulation motivée ; `non_depose` atteste qu'un fichier produit n'a pas été déposé.
+    pub async fn lot_annuler(
+        &self,
+        id: Uuid,
+        motif: &str,
+        non_depose: bool,
+    ) -> Result<LotDto, ApiError> {
         self.appel(
             Methode::Post,
             &format!("/paiements/lots/{id}/annulation"),
-            Some(serde_json::json!({ "motif": motif })),
+            Some(serde_json::json!({ "motif": motif, "non_depose": non_depose })),
         )
         .await
     }

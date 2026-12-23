@@ -55,3 +55,19 @@ Groupes de spécialités (08b, 13), grille horaire, emploi du temps publié (06)
 ## Palier 12 : rôle paie et RH
 
 `charger_roles_paie` : rôle « Paie et RH (démo) » (16 droits RH et paie, aucun profil ne les a par défaut, D-017) attribué à la gestionnaire RH et paie, à la cheffe d'établissement et à l'admin. Rejouable. Pas de rôle RGPD dédié : la déléguée à la protection des données a déjà son rôle « DPO (démo) » (palier 8a). Les données de paie (fichiers 50 à 52) et la vie scolaire (notes, absences, discipline, messagerie, facturation) restent à charger.
+
+## Palier 14 : périodes de notes
+
+`charger_periodes_notes` : les trois trimestres du fichier 02 deviennent des périodes de notes (service `creer_note_periode`, rapatriées dans le référentiel par trigger). Sans elles, l'écran « Évaluations » d'un professeur répond « Aucune période de notes » et aucune évaluation ne peut être créée (répétition profs/familles/élèves du 2026-12-19). Rejouable (un code déjà présent n'est pas recréé). Toujours pas chargés : évaluations, notes, appréciations, absences, retards, cahier de textes, messages, annonces, rendez-vous, factures (voir le bilan de la répétition).
+
+## Palier 13 : modules récents (bourses, CDI) et contrôles hors ligne (2026-12-19)
+
+Le générateur (hors dépôt, dossier `demo/generateur` du projet) produit désormais, après les fichiers 01 à 74 (inchangés à graine égale), les fichiers des modules récents : examens (80 à 82), CPGE (75 à 75g), bourses (85 à 85d), conseils de classe (18b à 18e), CDI comptoir (61b à 61f), IA (90 à 90d), notes de frais (91 à 91c), régies (92 à 92c) et premier degré (95 à 95h). `verifier_demo.py` passe de 31 à 94 contrôles (3 jours de référence testés).
+
+Dans le chargeur (`crates/ent-demo/src/charger_modules.rs`) :
+
+- `controler_modules` (appelé par `controler`, donc par `seed_demo --verifier` et `--charger`) : clés étrangères vers les élèves, cohérence des dossiers de bourse (échelon, montant et mode si et seulement si accordée ; motif d'un refus), épreuves ↔ sessions, exemplaires ↔ notices et ouvrages, premier degré ↔ classes et foyers, régisseur ≠ suppléant. Un fichier absent est ignoré.
+- `charger_bourses` : rôle « Bourses (démo) », campagne de l'année, 43 dossiers avec leurs gestes (instruction, accord, refus, annulation) par les services du lot B0. Rejouable.
+- `charger_cdi` : rôle « CDI (démo) », une localisation par genre, 20 notices, 120 exemplaires (autant que d'ouvrages portant le titre). Prêts, cartes et réservations ne sont pas chargés ici (ils passent par le comptoir). Rejouable.
+
+**Non branché en base** (fichiers prêts, contrôlés hors ligne seulement) : examens, CPGE, conseils de classe, IA, notes de frais, régies et premier degré. Raisons : tables absentes de `ENT` (notes de frais, régies, premier degré, journal IA) ou services à brancher avec leurs droits propres (examens, CPGE, conseils). Le chargement en base de `charger_bourses` et `charger_cdi` n'a **pas** été exécuté contre une vraie base dans cette livraison (pas de PostgreSQL local) : à lancer sur un labo (`SCOLA_ENV=lab`) avant de s'y fier.

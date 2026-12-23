@@ -2848,10 +2848,35 @@ pub(crate) struct EcheanceRow {
     pub montant_centimes: i64,
     pub date_echeance: NaiveDate,
     pub prelevement: Option<String>,
+    /// Antérieure à la recevabilité d'un surendettement (règle unique `ent_pay_echeance_gelee`) : ne se réclame plus.
+    pub gelee: bool,
 }
 
-/// Échéances d'une facture avec leur couverture (encaissements + avoirs imputés,
-/// dans l'ordre des rangs).
+/// Couverture de chaque échéance `(montant, date, gelée)`. `avant` : réglé avant la recevabilité, dans l'ordre des rangs, gelées
+/// comprises. `apres` : réglé depuis, d'abord sur les échéances **non gelées**, la plus ancienne en premier : la famille ne peut plus
+/// payer la dette gelée, et ce qu'elle paie ne doit être ni prélevé ni relancé une seconde fois.
+pub(crate) fn repartir_couverture(echeances: &[(i64, NaiveDate, bool)], avant: i64, apres: i64) -> Vec<i64> {
+    // Une reprise ou une contre-passation postérieure peut rendre `apres` négatif : elle se prend sur ce qui précède.
+    let (avant, apres) = if apres < 0 { (avant + apres, 0) } else { (avant, apres) };
+    let mut couvert = vec![0_i64; echeances.len()];
+    let mut verser = |pool: i64, ordre: &[usize]| {
+        let mut pool = pool.max(0);
+        for &i in ordre {
+            let c = pool.min(echeances[i].0 - couvert[i]);
+            couvert[i] += c;
+            pool -= c;
+        }
+    };
+    let rangs: Vec<usize> = (0..echeances.len()).collect();
+    let mut vives = rangs.clone();
+    vives.sort_by_key(|&i| (echeances[i].2, echeances[i].1, i));
+    verser(avant, &rangs);
+    verser(apres, &vives);
+    couvert
+}
+
+/// Échéances d'une facture avec leur couverture (encaissements + avoirs imputés), dans l'ordre des rangs ; voir
+/// [`repartir_couverture`] quand une procédure de surendettement en gèle une partie.
 pub(crate) async fn echeances_couvertes(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -2861,24 +2886,44 @@ pub(crate) async fn echeances_couvertes(
         "SELECT e.id, e.rang, e.libelle, e.montant_centimes, e.date_echeance,
                 (SELECT p.statut FROM ent_fac_sepa_prelevement p
                   WHERE p.etablissement_id = e.etablissement_id AND p.echeance_id = e.id
-                    AND p.statut IN ('prevu', 'exporte', 'execute') LIMIT 1) AS prelevement
+                    AND p.statut IN ('prevu', 'exporte', 'execute') LIMIT 1) AS prelevement,
+                public.ent_pay_echeance_gelee(e.etablissement_id, $3, e.date_echeance) AS gelee
            FROM ent_fac_echeance e
           WHERE e.etablissement_id = $1 AND e.facture_id = $2 ORDER BY e.rang",
     )
     .bind(etab)
     .bind(f.id)
+    .bind(f.foyer_id)
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    let mut pool = f.regle().max(0);
-    Ok(rows
-        .into_iter()
-        .map(|e| {
-            let c = pool.min(e.montant_centimes);
-            pool -= c;
-            (e, c)
-        })
-        .collect())
+    let regle = f.regle();
+    let avant = if rows.iter().any(|e| e.gelee) {
+        // Une contre-passation compte à la date de l'encaissement qu'elle annule.
+        let (avant,): (i64,) = sqlx::query_as(
+            "WITH u AS (SELECT max(date_recevabilite) AS jour FROM ent_pay_surendettement WHERE etablissement_id = $1 AND foyer_id = $3)
+             SELECT (coalesce((SELECT sum(e.montant_centimes) FROM ent_fac_encaissement e
+                                 LEFT JOIN ent_fac_encaissement o ON o.id = coalesce(e.contre_passe_id, e.contrepasse_encaissement_id)
+                                WHERE e.etablissement_id = $1 AND e.facture_id = $2
+                                  AND (coalesce(o.encaisse_at, e.encaisse_at) AT TIME ZONE 'Europe/Paris')::date < u.jour), 0)
+                   + coalesce((SELECT sum(x.montant_centimes) FROM ent_fin_lettrage x
+                                WHERE x.etablissement_id = $1 AND x.facture_id = $2 AND x.piece = 'avoir'
+                                  AND (x.created_at AT TIME ZONE 'Europe/Paris')::date < u.jour), 0))::BIGINT
+               FROM u",
+        )
+        .bind(etab)
+        .bind(f.id)
+        .bind(f.foyer_id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+        avant
+    } else {
+        regle
+    };
+    let montants: Vec<(i64, NaiveDate, bool)> = rows.iter().map(|e| (e.montant_centimes, e.date_echeance, e.gelee)).collect();
+    let couvert = repartir_couverture(&montants, avant, regle - avant);
+    Ok(rows.into_iter().zip(couvert).collect())
 }
 
 pub(crate) fn echeance_dto(e: &EcheanceRow, couvert: i64, today: NaiveDate) -> EcheanceDto {
@@ -2919,7 +2964,9 @@ pub(crate) async fn comptes_payeurs(
     Ok(rows.into_iter().map(|r| r.0).collect())
 }
 
-/// Notification interne (D0) aux payeurs d'un foyer, idempotente par événement.
+/// Notification aux payeurs d'un foyer, idempotente par événement : message dans l'ENT **puis e-mail et push mobile**
+/// selon leurs préférences (service de notifications, `notif_modules`). Les envois externes sont **neutres** (aucun montant
+/// ni motif : `canal_externe_neutre`, kinds `fin.*`) ; le détail se lit dans l'ENT, derrière l'authentification.
 pub(crate) async fn notifier_payeurs(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -2929,26 +2976,18 @@ pub(crate) async fn notifier_payeurs(
     titre: &str,
     corps: &str,
 ) -> Result<i64, EntDbError> {
-    let mut n = 0;
-    for user in comptes_payeurs(conn, etab, foyer).await? {
-        let r = sqlx::query(
-            "INSERT INTO ent_notification (id, etablissement_id, destinataire_user_id, kind, titre, corps, source_event_id)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)
-             ON CONFLICT (source_event_id, destinataire_user_id, kind) DO NOTHING",
-        )
-        .bind(Uuid::new_v4())
-        .bind(etab)
-        .bind(user)
-        .bind(kind)
-        .bind(titre)
-        .bind(corps)
-        .bind(evenement)
-        .execute(&mut *conn)
-        .await
-        .map_err(db)?;
-        n += r.rows_affected() as i64;
-    }
-    Ok(n)
+    let comptes = comptes_payeurs(conn, etab, foyer).await?;
+    let avis = crate::notif_modules::Avis {
+        etablissement_id: etab,
+        kind,
+        titre,
+        corps,
+        eleve_id: None,
+        objet_id: foyer,
+        cle: format!("fin:{evenement}:{kind}"),
+    };
+    crate::notif_modules::notifier_comptes(conn, &avis, &comptes).await?;
+    Ok(comptes.len() as i64)
 }
 
 pub(crate) fn euros(c: i64) -> String {
@@ -5037,12 +5076,13 @@ pub(crate) async fn compte_tx(
     }
     echeances.sort_by_key(|e| (e.echeance.date_echeance, e.echeance.rang));
     let solde: i64 = factures.iter().map(FactureRow::reste).sum();
-    // Crédit : trop-perçus non imputés + avoirs émis non imputés.
+    // Crédit : trop-perçus non imputés (hors règlements annulés, déjà repris ou non au registre des crédits) + avoirs émis non imputés.
     let (trop_percu,): (i64,) = sqlx::query_as(
-        "SELECT (coalesce((SELECT sum(non_impute_centimes) FROM ent_fin_reglement WHERE etablissement_id = $1 AND foyer_id = $2), 0)
-               - coalesce((SELECT sum(CASE WHEN m.type = 'restitution' THEN -m.montant_centimes ELSE m.montant_centimes END)
-                             FROM ent_pay_credit_mouvement m JOIN ent_pay_credit c ON c.id = m.credit_id
-                            WHERE c.etablissement_id = $1 AND c.foyer_id = $2 AND c.origine = 'trop_percu'), 0))::BIGINT",
+        "SELECT (coalesce((SELECT sum(r.non_impute_centimes) FROM ent_fin_reglement r WHERE r.etablissement_id = $1 AND r.foyer_id = $2
+                              AND NOT EXISTS (SELECT 1 FROM ent_pay_credit c WHERE c.source_reglement_id = r.id)
+                              AND NOT EXISTS (SELECT 1 FROM ent_fin_reglement_annulation a WHERE a.etablissement_id = r.etablissement_id AND a.reglement_id = r.id)), 0)
+               + coalesce((SELECT sum(ent_pay_credit_reste(c.etablissement_id, c.id)) FROM ent_pay_credit c
+                            WHERE c.etablissement_id = $1 AND c.foyer_id = $2 AND c.origine IN ('trop_percu', 'trop_percu_prelevement')), 0))::BIGINT",
     )
     .bind(etab)
     .bind(foyer)
@@ -5103,8 +5143,21 @@ pub(crate) async fn compte_tx(
 
 #[cfg(test)]
 mod tests_fuseau_f0 {
-    use super::date_paris;
+    use super::{date_paris, repartir_couverture};
     use chrono::{NaiveDate, TimeZone, Utc};
+
+    #[test]
+    fn la_couverture_evite_les_echeances_gelees() {
+        let e = |m, gelee| (100, d(2026, m, 5), gelee);
+        let mixte = [e(9, true), e(10, true), e(11, false), e(12, false)];
+        assert_eq!(repartir_couverture(&mixte, 0, 100), vec![0, 0, 100, 0], "payé après : la première exigible");
+        assert_eq!(repartir_couverture(&mixte, 100, 100), vec![100, 0, 100, 0], "payé avant : la plus ancienne");
+        assert_eq!(repartir_couverture(&mixte, 0, 250), vec![50, 0, 100, 100], "le surplus seul revient aux gelées");
+        assert_eq!(repartir_couverture(&mixte, 150, -100), vec![50, 0, 0, 0], "reprise postérieure");
+        let libre = [e(9, false), e(10, false)];
+        assert_eq!(repartir_couverture(&libre, 150, 0), vec![100, 50]);
+        assert_eq!(repartir_couverture(&libre, -5, 0), vec![0, 0]);
+    }
 
     fn d(a: i32, m: u32, j: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(a, m, j).unwrap()

@@ -20,7 +20,8 @@
 use crate::afaire::{
     ajouter_destinataire, fermer_tache, fin_de_journee, heure_locale, journaliser, nature,
     priorite_effective, version_de, Destinataire, FermetureTache, MotifClotureAfaire, FILE_ADMIN,
-    FILE_DECISIONS, FILE_JUSTIFICATIFS, FILE_PROTECTIONS, NATURES,
+    FILE_CDI, FILE_COMPTA_BAP, FILE_COMPTA_BAP_DIRECTION, FILE_CPGE, FILE_DECISIONS,
+    FILE_FACTURATION, FILE_JUSTIFICATIFS, FILE_PROTECTIONS, NATURES,
 };
 use crate::afaire_service::DEJA_TRAITEE;
 use crate::service::{EntDbError, PgEnt};
@@ -116,6 +117,46 @@ pub const FILES: &[FileDeclaree] = &[
         lien: Some("/web/a-faire"),
         service: "secretariat",
         decider: DroitFile::Action(Action::AfaireRapprocher),
+        preparer: None,
+    },
+    FileDeclaree {
+        code: FILE_COMPTA_BAP,
+        libelle: "Comptabilité : factures fournisseurs à valider",
+        lien: Some("/web/comptabilite/factures"),
+        service: "secretariat",
+        decider: DroitFile::Action(Action::FacturesFournisseursValider),
+        preparer: None,
+    },
+    FileDeclaree {
+        code: FILE_COMPTA_BAP_DIRECTION,
+        libelle: "Direction : bons à payer au-delà du seuil",
+        lien: Some("/web/comptabilite/factures"),
+        service: "secretariat",
+        decider: DroitFile::Action(Action::BudgetVoter),
+        preparer: None,
+    },
+    FileDeclaree {
+        code: FILE_FACTURATION,
+        libelle: "Facturation : paiements à régulariser",
+        lien: Some("/web/comptabilite"),
+        service: "secretariat",
+        decider: DroitFile::Action(Action::FacturationGerer),
+        preparer: None,
+    },
+    FileDeclaree {
+        code: FILE_CDI,
+        libelle: "CDI : prêts à rendre",
+        lien: None,
+        service: "secretariat",
+        decider: DroitFile::Action(Action::CdiPreter),
+        preparer: None,
+    },
+    FileDeclaree {
+        code: FILE_CPGE,
+        libelle: "CPGE : colles à noter",
+        lien: Some("/web/postbac/colles"),
+        service: "secretariat",
+        decider: DroitFile::Action(Action::PostbacCpge),
         preparer: None,
     },
 ];

@@ -23,6 +23,7 @@ pub fn libelle_raison(raison: &str) -> &'static str {
         "montant_different" => "Montant différent",
         "prelevement_inexploitable" => "Prélèvement inexploitable",
         "retour_apres_execution" => "Retour après exécution",
+        "trop_percu" => "Trop-perçu",
         "a_rapprocher" => "Certain : à rapprocher",
         _ => "À traiter",
     }
@@ -86,6 +87,7 @@ mod tests {
             "montant_different",
             "prelevement_inexploitable",
             "retour_apres_execution",
+            "trop_percu",
             "a_rapprocher",
         ] {
             assert_ne!(libelle_raison(r), "À traiter", "{r}");

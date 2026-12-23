@@ -5,7 +5,7 @@ use ent_types::paiements_reglement::{ImputationDemandee, LigneSerie};
 use ent_web_ui::TonEtat;
 use uuid::Uuid;
 
-use crate::modules::finances::modele::centimes_depuis_saisie;
+use crate::modules::finances::modele::{centimes_depuis_saisie, euros};
 
 /// Nature d'une pièce stockée.
 pub fn libelle_nature(nature: &str) -> &'static str {
@@ -31,6 +31,19 @@ pub fn ton_annulation(annule: bool) -> TonEtat {
     } else {
         TonEtat::Ok
     }
+}
+
+/// Compte rendu d'une série : ce qu'un premier envoi avait déjà enregistré est dit, pas recompté comme nouveau.
+pub fn resume_serie(enregistres: usize, deja: usize, total_centimes: i64) -> String {
+    let mut s = format!(
+        "{enregistres} chèque(s) enregistré(s) pour {}",
+        euros(total_centimes)
+    );
+    if deja > 0 {
+        s.push_str(&format!(", dont {deja} déjà par un envoi précédent"));
+    }
+    s.push('.');
+    s
 }
 
 /// Début de l'empreinte, pour l'œil ; la valeur entière se lit dans le reçu.
@@ -127,6 +140,12 @@ pub fn analyser_serie(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn serie_renvoyee_le_dit() {
+        assert!(!resume_serie(3, 0, 30_000).contains("déjà"));
+        assert!(resume_serie(3, 2, 30_000).contains("dont 2 déjà"));
+    }
 
     fn f(n: u128, nom: &str) -> (Uuid, String) {
         (Uuid::from_u128(n), nom.into())

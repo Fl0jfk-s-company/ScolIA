@@ -937,6 +937,7 @@ pub fn router() -> Router<AppState> {
     // Socle 17, lot AN1a : publications de l'établissement (`publications_an1a.rs`).
     let r = r.merge(crate::publications_an1a::routes());
     let r = r.merge(crate::publications_an2a::routes());
+    let r = r.merge(crate::publications_an3::routes());
     // Socle 18, lots FO0–FO1 : accords, autorisations et consentements (`accords_s18.rs`).
     let r = r.merge(crate::accords_s18::routes());
     // Socle 18, lots FO2–FO3 : nouveau moteur de formulaires (`/frm`), désaccords, dossier de preuve (`formulaires_s18.rs`).
@@ -949,6 +950,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::acces_traces::routes());
     // Socle 27, palier G5 : registre des violations de données (`rgpd_violations.rs`).
     let r = r.merge(crate::rgpd_violations::routes());
+    // Socle 41, lot I6 : encadrement de nuit (`internat_encadrement.rs`).
+    let r = r.merge(crate::internat_encadrement::routes());
     // Agenda : événements, séries, audience, vue calculée (socle 19, lot AG1 : `agenda.rs`).
     let r = r.merge(crate::agenda::routes());
     // Finances reliées (socle 2, S2-9 : `finances.rs`).

@@ -336,6 +336,12 @@ pub enum Action {
     BudgetPreparer,
     /// Budget : enregistrer le vote (fige la version). AUCUN rôle par défaut.
     BudgetVoter,
+    /// Trésorerie (socle 48, CG7b) : lire comptes bancaires, relevés, rapprochements, caisse, prévisionnel.
+    TresorerieLire,
+    /// Trésorerie : importer les relevés, rapprocher, tenir la caisse, saisir les prévisions, préparer l'état mensuel. AUCUN rôle par défaut.
+    TresorerieGerer,
+    /// Trésorerie : signer l'état de rapprochement mensuel et vérifier un comptage de caisse (autre que le préparateur). AUCUN rôle par défaut.
+    TresorerieSigner,
     // ── Socle 51, lot PBA6 : alternance (`51_POST_BAC_APPRENTISSAGE.md` §22.1). AUCUN rôle par défaut. ──
     /// Apprentissage : tenir les calendriers d'alternance (création, exceptions individuelles, publication).
     ApprentissageCalendrier,
@@ -1442,6 +1448,9 @@ impl Action {
         BudgetLire,
         BudgetPreparer,
         BudgetVoter,
+        TresorerieLire,
+        TresorerieGerer,
+        TresorerieSigner,
         // Socle 51, lot PBA6 (sans rôle par défaut).
         ApprentissageCalendrier,
         PaiementsFournisseursPreparer,
@@ -1740,6 +1749,9 @@ impl Action {
             Self::BudgetLire => "budget.lire",
             Self::BudgetPreparer => "budget.preparer",
             Self::BudgetVoter => "budget.voter",
+            Self::TresorerieLire => "tresorerie.lire",
+            Self::TresorerieGerer => "tresorerie.gerer",
+            Self::TresorerieSigner => "tresorerie.signer",
             Self::ApprentissageCalendrier => "apprentissage.calendrier",
             Self::PaiementsFournisseursPreparer => "paiements_fournisseurs.preparer",
             Self::PaiementsFournisseursValider => "paiements_fournisseurs.valider",
@@ -2201,6 +2213,9 @@ impl Action {
             Self::BudgetLire => "Lire les budgets et le suivi voté, réalisé, disponible",
             Self::BudgetPreparer => "Préparer un budget : versions, lignes, proposition à l'instance",
             Self::BudgetVoter => "Enregistrer le vote d'un budget (la version votée est figée)",
+            Self::TresorerieLire => "Lire la trésorerie : comptes bancaires, relevés, rapprochements, caisse, prévisionnel",
+            Self::TresorerieGerer => "Tenir la trésorerie : importer les relevés, rapprocher, caisse, prévisions, préparer l'état mensuel",
+            Self::TresorerieSigner => "Signer l'état de rapprochement mensuel et vérifier un comptage de caisse",
             Self::ApprentissageCalendrier => "Apprentissage : calendriers d'alternance, exceptions individuelles, publication",
             Self::PaiementsFournisseursPreparer => "Préparer les lots de paiement fournisseurs",
             Self::PaiementsFournisseursValider => "Valider et remettre les lots de paiement fournisseurs",
@@ -2522,12 +2537,13 @@ impl Action {
     pub fn accordee_par(self) -> &'static [Action] {
         match self {
             Self::FacturationLire => &[Self::FacturationGerer],
-            // Socle 25 (P1d) : mêmes détenteurs par défaut que la facturation (aucune rupture) ; le guichet encaisse et lit.
-            Self::PaiementsEncaisser => &[Self::FacturationGerer, Self::FacturationGuichet],
+            // Socle 25 (P1d) : mêmes détenteurs par défaut que la facturation (aucune rupture). La vue guichet n'accorde **aucun** droit
+            // de paiement (l'accueil l'a aussi) : le secrétariat reçoit `encaisser` et `attestation` par son modèle (25 §17.1).
+            Self::PaiementsEncaisser => &[Self::FacturationGerer],
             Self::PaiementsAnnuler => &[Self::FacturationGerer],
-            Self::PaiementsLire => &[Self::FacturationLire, Self::FacturationGerer, Self::FacturationGuichet],
+            Self::PaiementsLire => &[Self::FacturationLire, Self::FacturationGerer],
             Self::PaiementsParametrer => &[Self::FacturationGerer],
-            Self::PaiementsAttestation => &[Self::FacturationGerer, Self::FacturationGuichet],
+            Self::PaiementsAttestation => &[Self::FacturationGerer],
             // F1 : lire tous les comptes inclut la vue guichet d'un compte.
             Self::FacturationGuichet => &[Self::FacturationLire, Self::FacturationGerer],
             // Socle 12 : faire l'appel de tout l'établissement inclut faire celui de ses séances.
@@ -2558,6 +2574,8 @@ impl Action {
             ],
             // Socle 48, CG2 : préparer ou voter un budget suppose de le lire ; le vote ne s'obtient par aucun autre droit.
             Self::BudgetLire => &[Self::BudgetPreparer, Self::BudgetVoter],
+            // Socle 48, CG7b : gérer ou signer suppose de lire ; la signature ne s'obtient par aucun autre droit.
+            Self::TresorerieLire => &[Self::TresorerieGerer, Self::TresorerieSigner],
             // Socle 5, S6 (§13.2) : `referentiel.gerer` reste un raccourci qui les couvre toutes ; composer son
             // groupe et créer une activité sont aussi couverts par les droits de gestion correspondants.
             Self::StructureGerer | Self::AffectationsGerer => &[Self::ReferentielGerer],
@@ -2758,6 +2776,9 @@ impl Action {
             | Self::BudgetLire
             | Self::BudgetPreparer
             | Self::BudgetVoter
+            | Self::TresorerieLire
+            | Self::TresorerieGerer
+            | Self::TresorerieSigner
             | Self::ApprentissageCalendrier
             | Self::PaiementsFournisseursPreparer
             | Self::PaiementsFournisseursValider
@@ -3630,8 +3651,11 @@ fn socle_24_finances(role: Role, d: &mut Vec<(Action, Portee)>) {
         }
     }
     // Secrétariat : enregistre les engagements et les désignations (socle 4), sans toucher aux pièces.
+    // Socle 25 (§17.1) : il encaisse et atteste au guichet, sans `paiements.lire` (un compte ouvert à la fois, jamais la liste).
     if role == Role::Administratif {
         d.push(etab(FacturationEngagements));
+        d.push(etab(PaiementsEncaisser));
+        d.push(etab(PaiementsAttestation));
     }
 }
 
@@ -5824,6 +5848,25 @@ mod f1_droits_fins {
         }
     }
 
+    /// Socle 25 §17.1 : lire les paiements revient à la comptabilité et à la direction ; encaisser et attester aussi au secrétariat ;
+    /// l'accueil n'a rien, et sa vue guichet n'ouvre aucun droit de paiement.
+    #[test]
+    fn paiements_l_accueil_n_a_rien_le_secretariat_encaisse_sans_lire() {
+        let effectifs = |r: Role| -> Vec<&'static str> {
+            let d: Vec<Action> = modele_par_defaut(r).into_iter().map(|x| x.0).collect();
+            [Action::PaiementsLire, Action::PaiementsEncaisser, Action::PaiementsAttestation, Action::PaiementsAnnuler]
+                .into_iter()
+                .filter(|a| d.contains(a) || a.accordee_par().iter().any(|p| d.contains(p)))
+                .map(|a| a.code())
+                .collect()
+        };
+        assert!(effectifs(Role::Accueil).is_empty(), "{:?}", effectifs(Role::Accueil));
+        assert_eq!(effectifs(Role::Administratif), vec!["paiements.encaisser", "paiements.attestation"]);
+        for r in [Role::Compta, Role::Direction, Role::Admin] {
+            assert_eq!(effectifs(r).len(), 4, "{r:?}");
+        }
+    }
+
     /// R-F23 : la comptabilité ne vote pas ses tarifs, ne lit pas le journal ni le pilotage ; la
     /// direction et l'administrateur gardent tout ce que `facturation.gerer` leur donnait.
     #[test]
@@ -5983,6 +6026,16 @@ mod f1_droits_fins {
         assert_eq!(Action::BudgetLire.accordee_par(), &[Action::BudgetPreparer, Action::BudgetVoter]);
         assert!(Action::BudgetPreparer.accordee_par().is_empty());
         assert!(Action::BudgetVoter.accordee_par().is_empty());
+        // Socle 48, CG7b : droits de trésorerie, aucun rôle par défaut, lecture incluse dans gérer et signer.
+        for a in [Action::TresorerieLire, Action::TresorerieGerer, Action::TresorerieSigner] {
+            assert_eq!(Action::parse(a.code()), Some(a));
+            assert_eq!(a.portees_admises(), &[Portee::Etablissement]);
+            for r in [Role::Admin, Role::Direction, Role::Administratif, Role::Cpe, Role::Compta, Role::Prof, Role::Parent, Role::Eleve] {
+                assert!(!modele_par_defaut(r).iter().any(|(x, _)| *x == a), "{r:?} ne détient pas {} par défaut", a.code());
+            }
+        }
+        assert_eq!(Action::TresorerieLire.accordee_par(), &[Action::TresorerieGerer, Action::TresorerieSigner]);
+        assert!(Action::TresorerieSigner.accordee_par().is_empty());
     }
 
     /// Socle 30, lot CH1 : les quatre droits d'usage de l'IA existent, n'admettent que l'établissement ; aucune inclusion par un droit voisin ;

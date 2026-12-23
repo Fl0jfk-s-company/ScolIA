@@ -189,6 +189,7 @@ mod agenda;
 mod communication_s28;
 mod publications_an1a;
 mod publications_an2a;
+mod publications_an3;
 mod accords_s18;
 mod formulaires_s18;
 // Socle 27, lot G3a : guichet des demandes de droits (`/rgpd/demandes`).
@@ -197,6 +198,7 @@ mod acces_traces;
 mod rgpd_extrait;
 // Socle 27, palier G5 : registre des violations de données (`/rgpd/violations`).
 mod rgpd_violations;
+mod internat_encadrement;
 mod eleve_propositions;
 mod eleve_fusion;
 mod eleve_garde;

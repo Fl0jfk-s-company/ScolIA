@@ -31,8 +31,8 @@ use uuid::Uuid;
 
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
 use crate::finances::{
-    aujourd_hui, conflit, db, facture_row, foyer_existe, introuvable, invalide, opt_texte, prochain_numero, publier_finance,
-    verrou_foyer, FactureRow, SELECT_FACTURE,
+    aujourd_hui, conflit, db, facture_row, foyer_existe, introuvable, invalide, notifier_payeurs, opt_texte, prochain_numero,
+    publier_finance, verrou_foyer, FactureRow, SELECT_FACTURE,
 };
 use crate::outbox::Causalite;
 use crate::service::{EntDbError, PgEnt};
@@ -165,6 +165,87 @@ async fn recu_par_id(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Re
         .map_err(db)?
         .ok_or_else(introuvable)?;
     recu_dto(conn, etab, l).await
+}
+
+const CLE_DEJA_PRISE: &str = "cette clé d'envoi a déjà servi pour un autre règlement : vérifier la liste des règlements avant de recommencer";
+
+/// Le règlement que cette clé d'envoi a déjà enregistré, si le contenu est le même ; contenu différent ou règlement annulé : refus.
+async fn reglement_deja_envoye(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    cle: &str,
+    b: &EncaisserBody,
+    reference: Option<&str>,
+    payeur: Option<&str>,
+) -> Result<Option<EncaissementDto>, EntDbError> {
+    type Ligne = (Uuid, Uuid, i64, String, Option<String>, NaiveDate, i64, bool);
+    let r: Option<Ligne> = sqlx::query_as(
+        "SELECT r.id, r.foyer_id, r.montant_centimes, r.moyen, r.reference, r.recu_le, r.non_impute_centimes,
+                EXISTS (SELECT 1 FROM ent_fin_reglement_annulation a WHERE a.etablissement_id = r.etablissement_id AND a.reglement_id = r.id)
+           FROM ent_fin_reglement r WHERE r.etablissement_id = $1 AND r.cle_idempotence = $2",
+    )
+    .bind(etab)
+    .bind(cle)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    let Some((id, foyer_id, montant_centimes, moyen, ref_existante, recu_le, non_impute_centimes, annule)) = r else {
+        return Ok(None);
+    };
+    let imputations: Vec<ImputationDto> = sqlx::query_as::<_, (Uuid, String, i64, Option<String>)>(
+        "SELECT e.facture_id, f.numero, e.montant_centimes,
+                (SELECT x.code FROM ent_fin_lettrage x WHERE x.etablissement_id = e.etablissement_id AND x.piece = 'encaissement'
+                    AND x.piece_id = e.id AND x.facture_id = e.facture_id)
+           FROM ent_fac_encaissement e JOIN ent_fac_facture f ON f.id = e.facture_id
+          WHERE e.etablissement_id = $1 AND e.reglement_id = $2 AND e.contre_passe_id IS NULL ORDER BY e.created_at, e.id",
+    )
+    .bind(etab)
+    .bind(id)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?
+    .into_iter()
+    .map(|x| ImputationDto { facture_id: x.0, facture_numero: x.1, montant_centimes: x.2, lettrage: x.3 })
+    .collect();
+    let designees = b.imputations.as_deref().unwrap_or_default();
+    let designees_tenues = designees
+        .iter()
+        .all(|d| imputations.iter().any(|i| i.facture_id == d.facture_id && i.montant_centimes >= d.montant_centimes));
+    if foyer_id != b.foyer_id
+        || montant_centimes != b.montant_centimes
+        || moyen != b.moyen
+        || ref_existante.as_deref() != reference
+        || b.recu_le.is_some_and(|j| j != recu_le)
+        || !designees_tenues
+    {
+        return Err(conflit(CLE_DEJA_PRISE));
+    }
+    if annule {
+        return Err(conflit("ce règlement a été enregistré puis annulé : recommencer la saisie"));
+    }
+    let lignes: Vec<LigneRecu> = sqlx::query_as(&format!(
+        "{SELECT_RECU} WHERE etablissement_id = $1 AND reglement_id = $2 AND nature IN ('recu', 'quittance') ORDER BY emis_le, numero"
+    ))
+    .bind(etab)
+    .bind(id)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let mut recu = None;
+    let mut quittances = Vec::new();
+    for l in lignes {
+        let d = recu_dto(&mut *conn, etab, l).await?;
+        if d.nature == "recu" {
+            recu = Some(d);
+        } else {
+            quittances.push(d);
+        }
+    }
+    let recu = recu.ok_or_else(introuvable)?;
+    if recu.payeur_libelle.as_deref() != payeur {
+        return Err(conflit(CLE_DEJA_PRISE));
+    }
+    Ok(Some(EncaissementDto { reglement_id: id, foyer_id, montant_centimes, moyen, recu_le, non_impute_centimes, imputations, recu, quittances }))
 }
 
 struct NouveauRecu<'a> {
@@ -304,6 +385,38 @@ impl PgEnt {
         }
     }
 
+    /// Lire les paiements : `paiements.lire` (comptabilité, direction) pour tout l'établissement ; au guichet, seulement le compte que
+    /// la même personne vient d'ouvrir par la vue guichet (preuve d'identité, quota, journal), pendant deux heures.
+    pub(crate) async fn exiger_lecture_paiements(&self, etab: Uuid, actor: Uuid, role: &str, foyer: Option<Uuid>) -> Result<(), EntDbError> {
+        if self.a_action_etablissement(etab, actor, role, Action::PaiementsLire).await? {
+            return Ok(());
+        }
+        let Some(foyer) = foyer else { return Err(EntDbError::Forbidden) };
+        if !self.a_action_etablissement(etab, actor, role, Action::PaiementsEncaisser).await?
+            && !self.a_action_etablissement(etab, actor, role, Action::PaiementsAttestation).await?
+        {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = self.fin_tx(etab).await?;
+        let (ouvert,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM ent_fin_journal j JOIN ent_fin_compte c ON c.etablissement_id = j.etablissement_id AND c.id = j.compte_id
+                             WHERE j.etablissement_id = $1 AND j.acteur_user_id = $2 AND j.action = 'guichet.consulter'
+                               AND j.le > now() - interval '2 hours' AND c.foyer_id = $3)",
+        )
+        .bind(etab)
+        .bind(actor)
+        .bind(foyer)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        if ouvert {
+            Ok(())
+        } else {
+            Err(EntDbError::Forbidden)
+        }
+    }
+
     /// PAY-153 : enregistre un règlement dans **une transaction** sous le verrou du foyer, l'impute, émet son reçu et la quittance de
     /// chaque pièce qu'il solde. Chemin unique : l'ancienne route `/finances/reglements` passe aussi par ici.
     pub async fn encaisser_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, b: &EncaisserBody) -> Result<EncaissementDto, EntDbError> {
@@ -312,6 +425,11 @@ impl PgEnt {
     }
 
     pub(crate) async fn encaisser_apres_droit(&self, etab: Uuid, actor: Uuid, role: &str, b: &EncaisserBody) -> Result<EncaissementDto, EntDbError> {
+        Ok(self.encaisser_ou_relire(etab, actor, role, b).await?.0)
+    }
+
+    /// Enregistre le règlement, ou rend celui que la même clé d'envoi a déjà enregistré (`true`).
+    async fn encaisser_ou_relire(&self, etab: Uuid, actor: Uuid, role: &str, b: &EncaisserBody) -> Result<(EncaissementDto, bool), EntDbError> {
         if !moyen_valide(&b.moyen) {
             return Err(invalide("moyen : especes, cheque, virement, cb, autre"));
         }
@@ -328,22 +446,19 @@ impl PgEnt {
         let mut tx = self.fin_tx(etab).await?;
         foyer_existe(&mut tx, etab, b.foyer_id).await?;
         verrou_foyer(&mut tx, etab, b.foyer_id).await?;
+        let cle = cle_valide(&b.cle_idempotence)?;
+        if let Some(c) = &cle {
+            if let Some(deja) = reglement_deja_envoye(&mut tx, etab, c, b, reference.as_deref(), payeur.as_deref()).await? {
+                tx.commit().await.map_err(db)?;
+                return Ok((deja, true));
+            }
+        }
         // R-P18 (D. 112-3) : espèces ≤ 1 000 € par foyer et par jour, cumul compris (fractionnement artificiel interdit). Sous le
         // verrou du foyer : deux guichets simultanés ne dépassent pas. Un règlement annulé ne compte plus.
         if b.moyen == "especes" {
-            let (deja,): (i64,) = sqlx::query_as(
-                "SELECT COALESCE(sum(r.montant_centimes), 0)::bigint FROM ent_fin_reglement r
-                  WHERE r.etablissement_id = $1 AND r.foyer_id = $2 AND r.moyen = 'especes' AND r.recu_le = $3
-                    AND NOT EXISTS (SELECT 1 FROM ent_fin_reglement_annulation a WHERE a.etablissement_id = r.etablissement_id AND a.reglement_id = r.id)",
-            )
-            .bind(etab)
-            .bind(b.foyer_id)
-            .bind(recu_le)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+            let deja = crate::paiements_caisse::especes_du_jour(&mut tx, etab, b.foyer_id, recu_le).await?;
             if !crate::paiements_caisse::especes_dans_le_plafond(deja, b.montant_centimes) {
-                return Err(invalide("Espèces : 1 000 € au plus par foyer et par jour (D. 112-3) ; autre moyen de paiement."));
+                return Err(invalide(crate::paiements_caisse::HORS_PLAFOND_ESPECES));
             }
         }
         let factures: Vec<FactureRow> = sqlx::query_as(&format!(
@@ -357,18 +472,6 @@ impl PgEnt {
         .map_err(db)?;
         let restes: Vec<(Uuid, i64)> = factures.iter().map(|f| (f.id, f.reste())).filter(|x| x.1 > 0).collect();
         let parts = repartir(b.montant_centimes, &restes, &designees).map_err(invalide)?;
-        let cle = cle_valide(&b.cle_idempotence)?;
-        if let Some(c) = &cle {
-            let (deja,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_fin_reglement WHERE etablissement_id = $1 AND cle_idempotence = $2")
-                .bind(etab)
-                .bind(c)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)?;
-            if deja > 0 {
-                return Err(conflit("règlement déjà enregistré (même clé d'envoi)"));
-            }
-        }
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_fin_reglement (id, etablissement_id, foyer_id, montant_centimes, moyen, reference, recu_le,
@@ -385,7 +488,7 @@ impl PgEnt {
         .bind(&cle)
         .execute(&mut *tx)
         .await
-        .map_err(db)?;
+        .map_err(|e| if crate::finances::est_doublon(&e) { conflit(CLE_DEJA_PRISE) } else { db(e) })?;
         let mut imputations = Vec::new();
         let mut lignes = Vec::new();
         let mut soldees: Vec<(Uuid, String, i64)> = Vec::new();
@@ -469,7 +572,7 @@ impl PgEnt {
                 .await?,
             );
         }
-        publier_finance(
+        let evt_reglement = publier_finance(
             &mut tx,
             etab,
             types::FAC_REGLEMENT,
@@ -482,6 +585,17 @@ impl PgEnt {
             Causalite::default(),
         )
         .await?;
+        // Reçu : le payeur est prévenu que son règlement est enregistré (ENT, e-mail et push neutres, sans montant).
+        notifier_payeurs(
+            &mut tx,
+            etab,
+            b.foyer_id,
+            evt_reglement.id,
+            "fin.recu",
+            "Paiement reçu",
+            "Votre paiement a bien été enregistré. Il figure dans vos factures.",
+        )
+        .await?;
         journaliser_tx(
             &mut tx,
             &Acte::new(etab, Some(actor), role, Chemin::Finances, "reglement.enregistrer", "reglement")
@@ -492,7 +606,7 @@ impl PgEnt {
         )
         .await?;
         tx.commit().await.map_err(db)?;
-        Ok(EncaissementDto {
+        let dto = EncaissementDto {
             reglement_id: id,
             foyer_id: b.foyer_id,
             montant_centimes: b.montant_centimes,
@@ -502,7 +616,8 @@ impl PgEnt {
             imputations,
             recu,
             quittances,
-        })
+        };
+        Ok((dto, false))
     }
 
     /// Ancienne route `/finances/reglements` (droit `facturation.gerer`) : même chemin, imputation sur les plus anciennes.
@@ -539,7 +654,8 @@ impl PgEnt {
     }
 
     /// Chèques en série (septembre) : le total saisi doit être celui du bordereau, sinon rien n'est écrit. Chaque chèque est ensuite
-    /// enregistré seul ; ceux qui sont refusés (foyer inconnu, montant) vont dans les exceptions sans arrêter les autres.
+    /// enregistré seul ; ceux qui sont refusés (foyer inconnu, montant) vont dans les exceptions sans arrêter les autres. Avec une clé
+    /// d'envoi, un nouvel essai rend les chèques déjà enregistrés (`deja`) au lieu de les doubler.
     pub async fn encaisser_serie_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, b: &SerieBody) -> Result<SerieDto, EntDbError> {
         self.paiements_exiger(etab, actor, role, Action::PaiementsEncaisser).await?;
         if b.lignes.is_empty() || b.lignes.len() > SERIE_MAX {
@@ -552,13 +668,17 @@ impl PgEnt {
         if total != b.total_bordereau_centimes {
             return Err(invalide("le total des chèques saisis n'est pas celui du bordereau : rien n'a été enregistré"));
         }
+        let cle = cle_valide(&b.cle_idempotence)?;
+        if cle.as_ref().is_some_and(|c| c.chars().count() > 90) {
+            return Err(invalide("clé d'idempotence d'une série : 8 à 90 caractères"));
+        }
         let mut enregistres = Vec::new();
         let mut exceptions = Vec::new();
         let mut somme = 0_i64;
         for (i, l) in b.lignes.iter().enumerate() {
             let rang = i32::try_from(i + 1).unwrap_or(i32::MAX);
             let r = self
-                .encaisser_apres_droit(
+                .encaisser_ou_relire(
                     etab,
                     actor,
                     role,
@@ -570,12 +690,12 @@ impl PgEnt {
                         reference: l.reference.clone(),
                         payeur_libelle: l.payeur_libelle.clone(),
                         imputations: None,
-                        cle_idempotence: None,
+                        cle_idempotence: cle.as_ref().map(|c| format!("{c}-{rang}")),
                     },
                 )
                 .await;
             match r {
-                Ok(e) => {
+                Ok((e, deja)) => {
                     somme += e.montant_centimes;
                     enregistres.push(SerieEnregistreeDto {
                         rang,
@@ -583,6 +703,7 @@ impl PgEnt {
                         recu_numero: e.recu.numero,
                         montant_centimes: e.montant_centimes,
                         non_impute_centimes: e.non_impute_centimes,
+                        deja,
                     });
                 }
                 Err(EntDbError::SaisieInvalide(m) | EntDbError::ConflitDossier(m)) => exceptions.push(SerieExceptionDto {
@@ -743,6 +864,19 @@ impl PgEnt {
             .map_err(db)?;
             factures.insert(*facture);
         }
+        // Crédits nés de ce règlement ou d'un prélèvement qu'il rendait superflu : intacts, ils retombent d'eux-mêmes
+        // (`ent_pay_credit_reste`) ; déjà sortis, refus (erreur de saisie) ou créance sur le foyer (chèque impayé).
+        let repris = crate::paiements_recouvrement::reprendre_credits_tx(
+            &mut tx,
+            etab,
+            actor,
+            role,
+            reglement,
+            foyer,
+            &mut factures,
+            b.nature == "cheque_impaye",
+        )
+        .await?;
         let mut rouvertes = Vec::new();
         for f in factures {
             let row = facture_row(&mut tx, etab, f).await?;
@@ -755,6 +889,13 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
+                // Le lettrage posé à tort se défait, comme pour une R-transaction (l'export le relirait).
+                sqlx::query("UPDATE ent_fin_lettrage SET code = NULL WHERE etablissement_id = $1 AND facture_id = $2 AND code IS NOT NULL")
+                    .bind(etab)
+                    .bind(f)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db)?;
                 rouvertes.push(f);
             }
         }
@@ -823,6 +964,32 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
+        // La ligne de relevé adossée à ce règlement redevient à rapprocher.
+        let liens: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "UPDATE ent_fin_rapprochement SET annule_le = now(), annule_par = $3, annule_motif = $4
+              WHERE etablissement_id = $1 AND objet_type = 'reglement' AND objet_id = $2 AND annule_le IS NULL RETURNING id, ligne_id",
+        )
+        .bind(etab)
+        .bind(reglement)
+        .bind(actor)
+        .bind(format!("règlement annulé : {motif}").chars().take(300).collect::<String>())
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for (lien, ligne) in liens {
+            publier_finance(
+                &mut tx,
+                etab,
+                crate::paiements_banque::EVT_RAPPROCHEMENT_ANNULE,
+                AggregateKind::Bank,
+                lien,
+                None,
+                json!({ "rapprochement_id": lien, "ligne_id": ligne, "objet_type": "reglement" }),
+                Some(actor),
+                Causalite::default(),
+            )
+            .await?;
+        }
         publier_finance(
             &mut tx,
             etab,
@@ -842,7 +1009,11 @@ impl PgEnt {
                 .foyer(foyer)
                 .montant(montant)
                 .motif(&motif)
-                .detail(&format!("annulation {} ; pièce {}", b.nature, piece.numero)),
+                .detail(&if repris > 0 {
+                    format!("annulation {} ; pièce {} ; crédit déjà sorti redevenu dû : {}", b.nature, piece.numero, crate::finances::euros(repris))
+                } else {
+                    format!("annulation {} ; pièce {}", b.nature, piece.numero)
+                }),
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -851,7 +1022,7 @@ impl PgEnt {
 
     /// Règlements d'un foyer ou les plus récents de l'établissement, avec leur reçu et leur état.
     pub async fn reglements_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, foyer: Option<Uuid>) -> Result<Vec<ReglementListeDto>, EntDbError> {
-        self.paiements_exiger(etab, actor, role, Action::PaiementsLire).await?;
+        self.exiger_lecture_paiements(etab, actor, role, foyer).await?;
         let mut tx = self.fin_tx(etab).await?;
         let rows: Vec<(Uuid, Uuid, Option<String>, i64, String, Option<String>, NaiveDate, i64, Option<Uuid>, Option<String>, bool, Option<String>)> =
             sqlx::query_as(
@@ -895,16 +1066,17 @@ impl PgEnt {
 
     /// Un reçu, une quittance ou une pièce d'annulation, tel que stocké, avec sa conformité (PAY-165).
     pub async fn recu_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<RecuDto, EntDbError> {
-        self.paiements_exiger(etab, actor, role, Action::PaiementsLire).await?;
         let mut tx = self.fin_tx(etab).await?;
-        let r = recu_par_id(&mut tx, etab, id).await?;
+        let r = recu_par_id(&mut tx, etab, id).await;
         tx.commit().await.map_err(db)?;
+        // Le droit d'abord : un reçu inconnu ne se distingue pas d'un reçu interdit.
+        self.exiger_lecture_paiements(etab, actor, role, r.as_ref().ok().map(|r| r.foyer_id)).await?;
+        let r = r?;
         Ok(r)
     }
 
     /// Reçu, quittances et pièces d'annulation d'un règlement.
     pub async fn recus_reglement_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, reglement: Uuid) -> Result<Vec<RecuDto>, EntDbError> {
-        self.paiements_exiger(etab, actor, role, Action::PaiementsLire).await?;
         let mut tx = self.fin_tx(etab).await?;
         let rows: Vec<LigneRecu> =
             sqlx::query_as(&format!("{SELECT_RECU} WHERE etablissement_id = $1 AND reglement_id = $2 ORDER BY emis_le, numero"))
@@ -913,6 +1085,7 @@ impl PgEnt {
                 .fetch_all(&mut *tx)
                 .await
                 .map_err(db)?;
+        self.exiger_lecture_paiements(etab, actor, role, rows.first().map(|r| r.foyer_id)).await?;
         let mut v = Vec::new();
         for l in rows {
             v.push(recu_dto(&mut tx, etab, l).await?);
