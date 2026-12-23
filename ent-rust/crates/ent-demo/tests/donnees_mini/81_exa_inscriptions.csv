@@ -1,0 +1,3 @@
+id;eleve_id;examen;serie;etat;motif_retrait;options
+i1;e1;dnb;;saisie;;lv1:anglais
+i2;e2;dnb;;retiree;Départ de l'établissement;lv1:anglais

@@ -86,3 +86,17 @@ fn csv_guillemets_et_point_virgule() {
     let t = Table::lire_texte("a;b\n\"x;y\";\"il dit \"\"oui\"\"\"\n").unwrap();
     assert_eq!(t.lignes[0], vec!["x;y", "il dit \"oui\""]);
 }
+
+#[test]
+fn fermetures_en_periodes() {
+    use chrono::NaiveDate;
+    let d = |m: u32, j: u32| NaiveDate::from_ymd_opt(2026, m, j).unwrap();
+    // Toussaint : samedi 17 au dimanche 1er novembre → lundi 19 octobre au vendredi 30 octobre (le week-end est écarté).
+    let mut jours: Vec<NaiveDate> = (17..=31).map(|j| d(10, j)).collect();
+    jours.push(d(11, 1));
+    // Un férié isolé (mercredi 11 novembre), un week-end seul (28 et 29 novembre).
+    jours.extend([d(11, 11), d(11, 28), d(11, 29)]);
+    let p = crate::charger::periodes_de_fermeture(jours);
+    assert_eq!(p, vec![("vacances", d(10, 19), d(10, 30)), ("ferie", d(11, 11), d(11, 11))]);
+    assert!(crate::charger::periodes_de_fermeture(vec![]).is_empty());
+}
