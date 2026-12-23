@@ -442,6 +442,7 @@ async fn droits_du_moteur_navigation_et_refus() {
             navigation::FORMULAIRES_A_REPONDRE,
             navigation::INFORMATIONS,
             navigation::SANTE_ENFANT,
+            navigation::ACTIVITES_ENFANT,
             navigation::VOYAGES,
             navigation::INTERNAT_FAMILLE,
             navigation::MESSAGES,

@@ -78,7 +78,6 @@ public final class AppModele {
         lecteurLiens = LecteurRattachement(modeLabo: modeLabo)
         // DA1 : aucune lecture échue ne survit au démarrage.
         cache.purgerEchues(Date())
-        relireJournalAppel()
         // Le Keychain survit à la désinstallation : au premier lancement, on repart de zéro.
         if !UserDefaults.standard.bool(forKey: "deja_lance") {
             CoffreKeychain.toutEffacer()
@@ -87,10 +86,23 @@ public final class AppModele {
         let liste = (defauts.data(forKey: "rattachements")).flatMap { try? JSONDecoder().decode([Rattachement].self, from: $0) } ?? []
         rattachements = liste
         actif = liste.first { $0.id == defauts.string(forKey: "actif") } ?? liste.first
+        // Après l'initialisation de toutes les propriétés stockées (appel de méthode sur `self`).
+        relireJournalAppel()
         if let a = actif {
             configurer(a)
             reprendre()
         }
+    }
+
+    /// Branchement sans réseau, sans Keychain ni session pour les captures d'écran de la CI (`ScolIAUITests`) :
+    /// équivalent de `brancherPourTest` côté Android. Jamais appelé par l'appli.
+    public func brancherPourCaptures(_ r: Rattachement, client c: ApiClient, lecteur l: LecteurHorsLigne, etat e: EtatConnexion, verrouille v: Bool = false) {
+        rattachements = [r]
+        actif = r
+        client = c
+        lecteur = l
+        etat = e
+        verrouille = v
     }
 
     private func configurer(_ r: Rattachement) {

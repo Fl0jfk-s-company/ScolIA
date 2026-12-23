@@ -529,7 +529,7 @@ Les informations de rentrée vous seront communiquées dans votre espace."
     };
     // Responsables déjà titulaires d'un compte (lien actif, profil parent).
     let destinataires: Vec<(Uuid,)> = sqlx::query_as(
-        "SELECT DISTINCT l.user_id FROM ent_eleve_lien_actif l
+        "SELECT DISTINCT l.user_id FROM ent_eleve_lien_famille l
            JOIN ent_membership m ON m.user_id = l.user_id AND m.etablissement_id = l.etablissement_id
           WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND m.role = 'parent'",
     )

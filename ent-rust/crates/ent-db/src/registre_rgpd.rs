@@ -138,6 +138,15 @@ pub const TRAITEMENTS_BASE: &[TraitementBase] = &[
         module: None,
     },
     TraitementBase {
+        code: "periscolaire_transports",
+        libelle: "Activités périscolaires et transports",
+        finalite: "Inscrire les élèves aux activités périscolaires (clubs, études, garderie), tenir leur appel et préparer leur facturation ; connaître les abonnements de transport et qui monte à quel arrêt.",
+        personnes: &["élèves", "responsables légaux", "personnels"],
+        domaines: &["periscolaire", "transports"],
+        lecture: &[PeriscolaireLire, TransportLire],
+        module: None,
+    },
+    TraitementBase {
         code: "restauration_internat",
         libelle: "Restauration et internat",
         finalite: "Organiser la restauration, l'internat et les présences associées.",

@@ -20,6 +20,15 @@ pub fn assert_local_postgres_url(raw: &str) -> Result<Url, UrlGuardError> {
         return Err(UrlGuardError::Missing);
     }
     let parsed = Url::parse(trimmed).map_err(|e| UrlGuardError::Invalid(e.to_string()))?;
+    // `?host=` et `?hostaddr=` remplacent l'hôte de l'adresse au moment de la connexion (sqlx) : refusés.
+    if let Some((_, h)) = parsed
+        .query_pairs()
+        .find(|(k, _)| k == "host" || k == "hostaddr")
+    {
+        return Err(UrlGuardError::RemoteHost {
+            host: h.into_owned(),
+        });
+    }
     let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
     let ok = matches!(host.as_str(), "127.0.0.1" | "localhost" | "::1");
     if !ok {
@@ -65,6 +74,16 @@ mod tests {
             "postgresql://scola:pwd@localhost:5432/scola"
         )
         .is_ok());
+    }
+
+    #[test]
+    fn rejects_host_parameter() {
+        for url in [
+            "postgres://u:p@localhost/ent?host=db.exemple.invalid",
+            "postgres://u:p@127.0.0.1/ent?sslmode=require&hostaddr=192.0.2.1",
+        ] {
+            assert!(assert_local_postgres_url(url).is_err(), "{url}");
+        }
     }
 
     #[test]

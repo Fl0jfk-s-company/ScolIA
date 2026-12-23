@@ -1,0 +1,4 @@
+# Discipline (socle 13, D11) : élèves exclus de cours du jour et confirmation de leur arrivée à la vie scolaire.
+# Le rapport de l'élève exclu reste sur le web (D-003).
+GET /discipline/exclusions
+POST /discipline/exclusions/{id}/arrivee

@@ -1,0 +1,4 @@
+# Discipline (socle 13, D11) : file de traitement de la vie scolaire (incidents ouverts) et prise en charge.
+# Le détail d'un incident, les suites, les textes famille et les procédures restent sur le web (D-003).
+GET /discipline/file
+POST /discipline/incidents/{id}/prise-en-charge

@@ -1,0 +1,73 @@
+{
+  "corps": {
+    "actions": [
+      "confirmer",
+      "annoncer_depart"
+    ],
+    "campagne_id": "00000000-0000-0000-0000-0000000001f4",
+    "campagne_libelle": "Réinscription 2027-2028",
+    "classe_cible_id": null,
+    "decision_motif": null,
+    "demarche_id": null,
+    "depose_le": null,
+    "echeance_famille": "2027-05-31",
+    "eleve": {
+      "date_naissance": null,
+      "etablissement_origine": null,
+      "ine": null,
+      "niveau_demande": null,
+      "nom": "Granger",
+      "prenom": "Hermione",
+      "regime_demande": "demi_pension",
+      "sexe": null
+    },
+    "eleve_id": "00000000-0000-0000-0000-0000000002bc",
+    "etat": "deposee",
+    "fermeture": null,
+    "id": "00000000-0000-0000-0000-000000000001",
+    "nature": "reinscription",
+    "pieces": [
+      {
+        "code": "assurance",
+        "libelle": "Attestation d'assurance scolaire",
+        "motif_refus": null,
+        "nom_fichier": null,
+        "obligatoire": true,
+        "statut": "attendue"
+      },
+      {
+        "code": "photo",
+        "libelle": "Photo d'identité",
+        "motif_refus": "Photo floue",
+        "nom_fichier": "photo.jpg",
+        "obligatoire": true,
+        "statut": "refusee"
+      }
+    ],
+    "rang_attente": null,
+    "reference": "REI-2026-0042",
+    "responsables": [
+      {
+        "formulaire": {
+          "adresse": null,
+          "autorite_parentale": true,
+          "civilite": null,
+          "email": null,
+          "lien": null,
+          "meme_foyer": true,
+          "nom": "Granger",
+          "prenom": "Jean",
+          "telephone": null
+        },
+        "invitation": null,
+        "rang": 1
+      }
+    ],
+    "reutilise_identite": false,
+    "statut": "deposee",
+    "suivi": [],
+    "valide_le": null
+  },
+  "route": "POST /inscriptions/famille/reinscriptions/{id}/confirmer",
+  "statut": 200
+}

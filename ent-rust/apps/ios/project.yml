@@ -9,6 +9,10 @@ options:
 packages:
   ScolIA:
     path: .
+  # SDK LiveKit natif (Apache-2.0) : visioconférence des rendez-vous. Dans l'appli seulement, pas dans Package.swift.
+  LiveKit:
+    url: https://github.com/livekit/client-sdk-swift
+    from: 2.21.0
 targets:
   ScolIA:
     type: application
@@ -19,6 +23,8 @@ targets:
         product: ScolIAUI
       - package: ScolIA
         product: ScolIACore
+      - package: LiveKit
+        product: LiveKit
     info:
       path: App/Info.plist
     entitlements:

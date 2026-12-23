@@ -400,7 +400,7 @@ impl PgEnt {
                 let liens: Vec<Uuid> = {
                     let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
                     let l = sqlx::query_scalar(
-                        "SELECT DISTINCT eleve_id FROM ent_eleve_lien_actif WHERE etablissement_id = $1 AND user_id = $2 AND autorite_parentale")
+                        "SELECT DISTINCT eleve_id FROM ent_eleve_lien_famille WHERE etablissement_id = $1 AND user_id = $2 AND autorite_parentale")
                         .bind(etab).bind(acteur).fetch_all(&mut *tx).await.map_err(db);
                     tx.commit().await.map_err(db)?;
                     l?
@@ -490,7 +490,7 @@ impl PgEnt {
                 return Err(EntDbError::Forbidden);
             }
             let p: Option<Uuid> = sqlx::query_scalar(
-                "SELECT personne_id FROM ent_eleve_lien_actif WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3 AND autorite_parentale
+                "SELECT personne_id FROM ent_eleve_lien_famille WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3 AND autorite_parentale
                   ORDER BY personne_id LIMIT 1")
                 .bind(etab).bind(eleve).bind(acteur).fetch_optional(&mut *tx).await.map_err(db)?;
             let p = p.ok_or(EntDbError::Forbidden)?;

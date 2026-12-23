@@ -924,6 +924,8 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 **6436** `audit_majorite_precision_29_fevrier` (constat P2-1 de la passe 2 : `ent_eleve_majorite_le` donne le 1er mars pour un 29 février ; nouvelle fonction `ent_eleve_est_majeur(naissance, précision, statut, jour)` qui remplace les 14 calculs `date_naissance + 18 ans` bruts ; date imprécise, contestée ou inconnue => mineur). Ajoutée **à la fin** de `migrate.rs` (règle 38) ; **`MIGRATION_TAG` passe à 6436**. Sans table.
 
+**6437** `famille_restreinte` (audit du 2026-12-22, `docs/audits/FAMILLE_RESTREINTE.md`) : fonction `ent_lien_interdictions`, vues `ent_eleve_lien_famille`, `ent_eleve_lien_famille_sollicitable`, `ent_eleve_lien_scolarite` et `ent_eleve_lien_defense` (`security_invoker`), réglage `restreint_*` sur `ent_etablissement_parametre`, colonne `valide_direction` sur `ent_sortie_public` et `ent_sortie_participant` (vraie pour les sorties déjà validées, fausse ensuite par défaut), effacement des adresses recopiées dans les dossiers de réinscription. Sans table ; registre généré (`build.rs`).
+
 ### Socle 48, lot CG7b (2026-12-12)
 **2973** `cg7b_tresorerie` (comptes bancaires à IBAN masqué et empreinte, relevés importés par fichier en ajout seul, mouvements idempotents par empreinte, rapprochement mouvement ↔ lignes du compte 512 avec défaite motivée, état de rapprochement mensuel signé par une autre personne que le préparateur, caisse : opérations, comptages vérifiés, prévisions manuelles ; gestes ajoutés à la liste fermée du journal en relisant la contrainte courante). Précède 2980 dans le tableau de `migrate.rs` (règle 38). Compteur RLS (règle 28) : +9. Additive et rejouable.
 
@@ -1094,3 +1096,7 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 ### Socle 26, lot B2b (2026-12-17)
 **2523** `bourses_b2b_bareme_cycle_relances` (table `brs_bareme` : montant annuel et plafond de ressources indicatif par campagne, cycle et échelon, modifiable tant que la campagne est ouverte, jamais supprimé ; colonne `brs_dossier.cycle` : cycle retenu à l'accord, collège limité à l'échelon 3 ; table `brs_relance` : relances sur dossiers incomplets, ajout seul). Ajoutée **à la fin** de `migrate.rs` (règle 38) ; plage 2520–2539 du socle 26 ; sous 6429 : `MIGRATION_TAG` inchangé.
+
+## Reprise des lots voyages de la PR 320 (2026-12-19)
+
+Migrations 732 à 737 et 739 à 742 reprises telles quelles (la 738, inscription par candidature et tirage, est abandonnée) ; `731_sortie_programmation` (V10a) renumérotée **744_sortie_programmation** (le 731 était pris par `731_sortie_inscription_paiement`). La migration 743 (matériel M1) de la même PR n'est pas reprise : le socle 44 est déjà dans ENT sous d'autres identifiants.

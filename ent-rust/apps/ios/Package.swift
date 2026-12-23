@@ -3,7 +3,14 @@
 // il compile et se teste aussi sous Linux (`swift test`). L'interface (`ScolIAUI`,
 // SwiftUI + AuthenticationServices + LocalAuthentication) ne compile que pour iOS.
 // L'appli elle-même (`App/`) est générée par XcodeGen depuis `project.yml`.
+import Foundation
 import PackageDescription
+
+// Captures d'écran SwiftUI (CI `mobile-ios-captures`, simulateur iOS) : cible de test ajoutée seulement si
+// SCOLIA_CAPTURES est défini. Sans elle, `swift test` (Linux) et le build normal restent strictement inchangés.
+let cibleCaptures: [Target] = ProcessInfo.processInfo.environment["SCOLIA_CAPTURES"] != nil
+    ? [.testTarget(name: "ScolIAUITests", dependencies: ["ScolIAUI", "ScolIACore"])]
+    : []
 
 let package = Package(
     name: "ScolIA",
@@ -17,5 +24,5 @@ let package = Package(
         .target(name: "ScolIACore"),
         .target(name: "ScolIAUI", dependencies: ["ScolIACore"]),
         .testTarget(name: "ScolIACoreTests", dependencies: ["ScolIACore"]),
-    ]
+    ] + cibleCaptures
 )
