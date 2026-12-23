@@ -392,6 +392,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("inclusion/parametres") view=modules::inclusion::PageParametresInclusion/>
                         <Route path=path!("personnels/missions/types") view=modules::personnels_types_mission::PageTypesMission/>
                         <Route path=path!("personnels/equipes") view=modules::personnels_equipes::PageEquipes/>
+                        <Route path=path!("inscriptions/propositions") view=modules::inscriptions::PagePropositions/>
                     </ParentRoute>
                 </ParentRoute>
             </Routes>
