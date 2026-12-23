@@ -26,7 +26,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 /// Gabarits des gestes ★ (`*` = un segment). Écritures seulement : virements, validations comptables, mandats SEPA,
-/// IBAN fournisseur, arrêtés de période, validation d'inscription, clôture de campagne de bourses.
+/// IBAN fournisseur, notes de frais, régie d'avances, arrêtés de période, validation d'inscription, clôture de campagne de bourses.
 pub const GESTES_SENSIBLES: &[&str] = &[
     "/comptabilite/achats/lots/*/valider",
     "/comptabilite/achats/paiements/**",
@@ -35,6 +35,16 @@ pub const GESTES_SENSIBLES: &[&str] = &[
     "/comptabilite/fournisseurs/iban/**",
     "/comptabilite/fournisseurs/*/iban",
     "/comptabilite/achats/factures/*/bon-a-payer",
+    "/comptabilite/notes-frais/*/valider",
+    "/comptabilite/notes-frais/*/comptabiliser",
+    "/comptabilite/notes-frais/*/regler",
+    "/comptabilite/regies/depenses/*/valider",
+    "/comptabilite/regies/depenses/*/regulariser",
+    "/comptabilite/regies/*/avance",
+    "/comptabilite/regies/*/reconstitution",
+    "/comptabilite/regies/*/restitution",
+    "/comptabilite/pieces/*/valider",
+    "/comptabilite/exercices/*/cloturer",
     "/finances/factures/*/avoir",
     "/rh/salaries/*/iban",
     "/rh/iban-demandes",
@@ -256,6 +266,16 @@ mod tests {
         for c in [
             "/comptabilite/fournisseurs/f1/iban",
             "/comptabilite/achats/factures/f1/bon-a-payer",
+            "/comptabilite/notes-frais/x1/valider",
+            "/comptabilite/notes-frais/x1/comptabiliser",
+            "/comptabilite/notes-frais/x1/regler",
+            "/comptabilite/regies/depenses/x1/valider",
+            "/comptabilite/regies/depenses/x1/regulariser",
+            "/comptabilite/regies/x1/avance",
+            "/comptabilite/regies/x1/reconstitution",
+            "/comptabilite/regies/x1/restitution",
+            "/comptabilite/pieces/x1/valider",
+            "/comptabilite/exercices/x1/cloturer",
             "/finances/factures/f1/avoir",
             "/rh/salaries/s1/iban",
             "/rh/iban-demandes",
