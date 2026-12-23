@@ -556,17 +556,32 @@ pub mod postbac_pba13_14;
 mod paie_rh2;
 pub mod comptabilite;
 mod comptabilite_analytique;
+mod comptabilite_immo;
 mod comptabilite_budget;
 mod comptabilite_tresorerie;
 mod tresorerie_formats;
+mod comptabilite_controle;
 mod comptabilite_faits;
+mod comptabilite_reglementaire;
+mod comptabilite_cg11;
+mod comptabilite_cloture;
+mod comptabilite_etats;
 mod comptabilite_fec;
+mod comptabilite_lettrage;
 mod comptabilite_commandes;
 mod comptabilite_factures;
 mod comptabilite_paiements;
+pub mod comptabilite_regie;
 mod comptabilite_demandes;
+mod comptabilite_notes_frais;
+mod comptabilite_justificatifs;
+mod comptabilite_recurrences;
 mod comptabilite_fournisseurs;
+mod comptabilite_lecture;
+mod comptabilite_pieces;
 mod comptabilite_plan;
+mod comptabilite_reprise;
+mod comptabilite_sceau;
 mod paie_rh3;
 mod paie_rh3b;
 mod paie_rh4;
@@ -858,6 +873,7 @@ pub mod voyages_pdf;
 pub mod voyages_prestataires;
 pub mod voyages_prestataires_repo;
 pub mod voyages_courrier_ports;
+pub mod voyages_engagement;
 pub mod voyages_exigences;
 pub mod voyages_exigences_repo;
 pub mod voyages_missions_repo;
@@ -1112,6 +1128,8 @@ mod tests_notifications_n1;
 mod tests_notifications_n2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_notifications_n3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_notifications_n8;
 #[cfg(all(test, feature = "labo"))]
 mod tests_notifications_n4;
 #[cfg(all(test, feature = "labo"))]
@@ -1481,7 +1499,18 @@ mod tests_paie_rh2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_comptabilite;
 #[cfg(all(test, feature = "labo"))]
+mod tests_comptabilite_reglementaire;
+#[cfg(all(test, feature = "labo"))]
 mod tests_comptabilite_achats;
+#[cfg(all(test, feature = "labo"))]
+#[cfg(all(test, feature = "labo"))]
+mod tests_comptabilite_pieces;
+#[cfg(all(test, feature = "labo"))]
+mod tests_comptabilite_regie;
+#[cfg(all(test, feature = "labo"))]
+mod tests_comptabilite_notes_frais;
+#[cfg(all(test, feature = "labo"))]
+mod tests_comptabilite_recurrences;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh3;
 #[cfg(all(test, feature = "labo"))]

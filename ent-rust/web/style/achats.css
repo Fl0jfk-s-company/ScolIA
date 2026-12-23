@@ -1,0 +1,9 @@
+/* Achats de la comptabilité (socle 48, CG5 à CG7a). Reprend les classes communes (`voy-liste`, `voy-ligne`). */
+.ach-actions { display: flex; flex-wrap: wrap; gap: var(--esp-3); align-items: flex-start; margin-block: var(--esp-3); }
+.ach-action > summary, .ach-actions details > summary { cursor: pointer; }
+.ach-lignes { display: grid; gap: var(--esp-3); border: 1px solid var(--c-ligne); padding: var(--esp-3); }
+.ach-ligne { display: grid; gap: var(--esp-2); grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); align-items: end; padding-block: var(--esp-2); border-bottom: 1px solid var(--c-ligne); }
+@media (max-width: 640px) {
+  .ach-ligne { grid-template-columns: 1fr; }
+  .ach-actions { flex-direction: column; }
+}
