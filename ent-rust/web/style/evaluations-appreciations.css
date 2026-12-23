@@ -1,0 +1,56 @@
+/* Appréciations (socle 21, V6). */
+.eva6-ligne,
+.eva6-actions,
+.eva6-liens {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espace-3, 0.75rem);
+  align-items: flex-end;
+  margin-block: var(--espace-2, 0.5rem);
+}
+
+.eva6-serie {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: var(--espace-4, 1rem);
+}
+
+.eva6-ligne-eleve {
+  padding: var(--espace-3, 0.75rem);
+  border: 1px solid var(--bordure, #c9ced6);
+  border-radius: var(--rayon, 0.5rem);
+}
+
+.eva6-compteur {
+  margin-block: var(--espace-1, 0.25rem);
+  font-size: 0.875rem;
+}
+
+.eva6-compteur--depasse {
+  font-weight: 700;
+}
+
+.eva6-historique {
+  padding-inline-start: 1.25rem;
+  display: grid;
+  gap: var(--espace-2, 0.5rem);
+}
+
+.eva6-cellule-texte {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-inline-size: 45ch;
+}
+
+.eva6-tableau {
+  margin-block: var(--espace-3, 0.75rem);
+}
+
+@media (max-width: 640px) {
+  .eva6-ligne,
+  .eva6-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

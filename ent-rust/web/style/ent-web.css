@@ -31,6 +31,10 @@
 @import "rgpd-droits.css";
 @import "discipline.css";
 @import "evaluations-pilotage.css";
+@import "evaluations-externes.css";
+@import "evaluations-bareme.css";
+@import "evaluations-cohabitation.css";
+@import "evaluations-appreciations.css";
 @import "evaluations-secretariat.css";
 @import "examens.css";
 @import "cahier-exercices.css";
