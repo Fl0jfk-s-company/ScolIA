@@ -25,7 +25,7 @@ pub struct ReferencesPostbac {
 
 impl PgEnt {
     async fn postbac_lecteur(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        for a in [Action::PostbacUnites, Action::PostbacCpge, Action::PostbacColles] {
+        for a in [Action::PostbacUnites, Action::PostbacCpge, Action::PostbacColles, Action::PostbacBts] {
             if self.a_action_etablissement(etab, acteur, role, a).await? {
                 return Ok(());
             }

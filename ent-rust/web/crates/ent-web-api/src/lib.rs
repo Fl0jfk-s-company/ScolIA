@@ -38,6 +38,7 @@ mod cahier_c6;
 mod cahier_c7;
 mod cahier_c8;
 mod cahier_c9;
+mod cdi;
 mod communication;
 mod communication_s28;
 mod communication_suivi;
@@ -45,6 +46,12 @@ mod competences;
 mod competences_suivi;
 mod comptabilite;
 mod comptabilite_achats;
+mod comptabilite_notes_frais;
+mod comptabilite_pieces;
+mod comptabilite_recurrences;
+mod comptabilite_regie;
+mod comptabilite_reglementaire;
+mod comptabilite_tresorerie;
 mod demandes;
 mod discipline_d1;
 mod discipline_d2;
@@ -156,6 +163,7 @@ mod structure_offre;
 mod structure_periodes;
 mod vie_scolaire;
 mod voyages;
+mod voyages_engagement;
 mod voyages_series;
 
 pub use absences_boursiers::{JoursInjustifiesBourse, ADRESSE_EXPORT_BOURSES_CSV};
@@ -249,11 +257,12 @@ pub use apprentissage_suivi::{
     ReferentApprentissage, StatutEffectif, TauxCentreApi,
 };
 pub use bourses::{
-    AideFamille, AidesFamille, AttributionAide, BilanRelances, CampagneBourse, DemandeFonds,
-    DemandeFondsCommission, DemandeFondsFamille, DispositifAide, DossierBourse,
-    DossierBourseFamille, DossierIncomplet, EcheanceBourse, EcheanceBourseFamille, EchelonPilotage,
-    FondsBourse, LigneBaremeBourse, PilotageBourses, PrimeBourse, PrimeFamille, QuotientBourse,
-    RecoursBourse, ReglageMontantsBourse,
+    AideFamille, AidesFamille, AttributionAide, BilanRelances, CampagneBourse, CompteCandidat,
+    ConsultationCommission, DeliberationFonds, DemandeFonds, DemandeFondsCommission,
+    DemandeFondsFamille, DispositifAide, DossierBourse, DossierBourseFamille, DossierIncomplet,
+    EcheanceBourse, EcheanceBourseFamille, EchelonPilotage, FondsBourse, FondsCommission,
+    LigneBaremeBourse, MembreCommission, PilotageBourses, PrimeBourse, PrimeFamille,
+    QuotientBourse, RecoursBourse, ReglageMontantsBourse,
 };
 pub use ent_types::acces_traces as acces_traces_types;
 pub use ent_types::appel::{AppelDto as AppelApi, AppelLigneDto as LigneAppelApi};
@@ -316,9 +325,10 @@ pub use finances_comptes::{
 };
 pub use inscriptions::ClientPreinscription;
 pub use postbac::{
-    CfaPartenaire, Choix, Colle, Colloscope, ConventionCpge, EffectifStatut, EtudiantNonInscrit,
-    HeuresColleur, MembreTrinome, NoteColle, OffreRotation, ReferencesPostbac, SousPublic, Trinome,
-    UnitePostbac,
+    BeneficeBts, CandidatBts, CfaPartenaire, Choix, ClasseBts, Colle, Colloscope, ConventionCpge,
+    DetailReferentielBts, EffectifStatut, EpreuveBts, EtudiantNonInscrit, HabilitationBts,
+    HeuresColleur, MembreTrinome, ModeApercuBts, NoteColle, OffreRotation, PublicationBts,
+    ReferencesPostbac, ReferentielBts, SousPublic, Trinome, UnitePostbac,
 };
 pub use suivi::{
     AAppliquerDto, AccesMajeurDto, AdulteProposableDto, BudgetFondsDto, CommunicationRecueDto,

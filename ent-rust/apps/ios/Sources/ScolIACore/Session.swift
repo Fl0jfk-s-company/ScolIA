@@ -69,12 +69,16 @@ public final class ServiceConnexion: @unchecked Sendable {
     let memoirePush: MemoirePush
     let rpId: String
     let appId: String
+    /// MB4c : nom affiché dans « Mes appareils ».
+    let nomAppareil: String
 
     public init(client: ApiClient, coffre: CoffreJeton, cache: Cache, passkey: AuthentificateurPasskey,
                 push: FournisseurPush = PushInactif(), memoirePush: MemoirePush = MemoirePushMemoire(),
-                rpId: String = LecteurRattachement.domaineScolia, appId: String = "fr.scolia.mobile") {
+                rpId: String = LecteurRattachement.domaineScolia, appId: String = "fr.scolia.mobile",
+                nomAppareil: String = "iPhone") {
         self.client = client; self.coffre = coffre; self.cache = cache; self.passkey = passkey
         self.push = push; self.memoirePush = memoirePush; self.rpId = rpId; self.appId = appId
+        self.nomAppareil = nomAppareil
     }
 
     public func connexionPasskey(email: String) async throws -> EtatConnexion {
@@ -138,7 +142,13 @@ public final class ServiceConnexion: @unchecked Sendable {
                 memoirePush.ecrire(inscription.id)
             }
         }
+        await lierAppareil()
         return etat
+    }
+
+    /// MB4c : lie la clé de l'appareil à la session. Au mieux : sans lien, seuls les gestes ★ sont refusés par le serveur.
+    private func lierAppareil() async {
+        try? await client.enrolerAppareil(nom: nomAppareil, plateforme: "ios")
     }
 
     private func charger() async throws -> EtatConnexion {

@@ -47,14 +47,14 @@ async fn lister(State(st): State<AppState>, s: EntSession) -> Res<Json<CalculsPa
         .map_err(map_db)
 }
 
-/// `POST /paie/calculs` (`paie.calculer`) : calcule la paie du mois de l'employeur. Tout ou rien.
+/// `POST /paie/calculs` (`paie.calculer`) : calcule la paie du mois **arrêté** de l'employeur. Tout ou rien.
 async fn lancer(
     State(st): State<AppState>,
     s: EntSession,
     Json(b): Json<CalculerPaieBody>,
 ) -> Res<Json<CalculPaieDto>> {
     st.ent
-        .paie_lancer_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now())
+        .paie_lancer_calcul_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now())
         .await
         .map(Json)
         .map_err(map_db)

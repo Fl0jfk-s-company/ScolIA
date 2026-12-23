@@ -1075,6 +1075,19 @@ async fn f1_vue_guichet_du_secretariat() {
     let trouves = ent.guichet_rechercher_for_actor(etab, su, sr, &nom, &prenom, AuthentificationGuichet::Presentiel).await.unwrap();
     assert!(!trouves.is_empty() && trouves.len() <= 5);
     let compte = compte_du_foyer(&ent, etab, fm).await;
+    // Personne créée depuis un compte : tout le nom est dans `nom`, `prenom` est vide. Le payeur se retrouve quand même, dans les
+    // deux ordres, et toujours par son nom et son prénom exacts.
+    let guichet = |nom: &'static str, prenom: &'static str| {
+        let ent = &ent;
+        async move { ent.guichet_rechercher_for_actor(etab, su, sr, nom, prenom, AuthentificationGuichet::Presentiel).await.unwrap() }
+    };
+    for entier in ["Maud Fontaine", "FONTAINE Maud"] {
+        sqlx::query("UPDATE ent_personne p SET nom = $3, prenom = '' FROM ent_eleve_lien l WHERE l.personne_id = p.id AND l.etablissement_id = $1 AND l.foyer_id = $2 AND l.est_payeur")
+            .bind(etab).bind(fm).bind(entier).execute(ent.pool_verif()).await.unwrap();
+        assert!(guichet("Fontaine", "Maud").await.iter().any(|p| p.compte_id == compte), "{entier}");
+        assert!(guichet("Fontaine", "Mau").await.is_empty(), "prénom partiel");
+        assert!(guichet("Fontaine", "Paul").await.is_empty(), "autre prénom");
+    }
     // Vue du compte : solde = total, une échéance au moins, un document.
     let vue = ent.guichet_compte_for_actor(etab, su, sr, compte, AuthentificationGuichet::RappelNumeroEnregistre).await.unwrap();
     assert_eq!(vue.solde_centimes, 1_300_001);
@@ -1094,6 +1107,50 @@ async fn f1_vue_guichet_du_secretariat() {
     ));
     // Le secrétariat n'a pas la liste des comptes (aucune navigation entre comptes).
     assert!(matches!(ent.comptes_for_actor(etab, su, sr, &ComptesFiltre::default()).await, Err(EntDbError::Forbidden)));
+}
+
+/// « Factures impayées ? » à l'assistant : toutes les factures émises de l'établissement comptent, pas seulement les 80 dernières pièces ;
+/// un brouillon, une facture réglée ou un avoir ne comptent pas.
+#[tokio::test]
+async fn assistant_impayes_compte_toutes_les_factures() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (cu, cr) = compta(&c);
+    let compter = || async {
+        let r = ent.copilote_repondre(etab, cu, cr, "Factures impayées ?").await.unwrap();
+        assert!(!r.refusee);
+        (r.donnees["factures_non_soldees"].as_i64().unwrap(), r.donnees["reste_du_centimes"].as_i64().unwrap())
+    };
+    let avant = compter().await;
+    let fm = foyer(&ent, etab, "Foyer assistant").await;
+    let compte = compte_du_foyer(&ent, etab, fm).await;
+    let inserer = |n: i32, statut: &'static str, piece: &'static str, creee: &'static str| {
+        let ent = &ent;
+        async move {
+            sqlx::query_scalar::<_, Uuid>(
+                "INSERT INTO ent_fac_facture (id, etablissement_id, foyer_id, numero, libelle, statut, total_centimes, created_at, type_piece, compte_id)
+                 SELECT gen_random_uuid(), $1, $2, 'AS-' || gen_random_uuid(), 'Essai', $3, 1000, $5::timestamptz, $4, $6 FROM generate_series(1, $7)
+                 RETURNING id",
+            )
+            .bind(etab).bind(fm).bind(statut).bind(piece).bind(creee).bind(compte).bind(n)
+            .fetch_all(ent.pool_verif()).await.unwrap()
+        }
+    };
+    let dues = inserer(90, "emise", "facture", "2030-09-01").await;
+    // Plus récents : ils masquaient les factures dues.
+    inserer(90, "brouillon", "facture", "2030-10-01").await;
+    inserer(3, "emise", "avoir", "2030-10-02").await;
+    inserer(2, "soldee", "facture", "2030-10-02").await;
+    // Un règlement partiel réduit le reste dû ; un règlement complet retire la facture du compte.
+    for (facture, montant) in [(dues[0], 400_i64), (dues[1], 1_000)] {
+        sqlx::query("INSERT INTO ent_fac_encaissement (id, etablissement_id, facture_id, montant_centimes, moyen) VALUES (gen_random_uuid(), $1, $2, $3, 'cheque')")
+            .bind(etab).bind(facture).bind(montant).execute(ent.pool_verif()).await.unwrap();
+    }
+    // Un avoir imputé aussi.
+    sqlx::query("INSERT INTO ent_fin_lettrage (id, etablissement_id, facture_id, piece, piece_id, montant_centimes) VALUES (gen_random_uuid(), $1, $2, 'avoir', gen_random_uuid(), 250)")
+        .bind(etab).bind(dues[2]).execute(ent.pool_verif()).await.unwrap();
+    let apres = compter().await;
+    assert_eq!((apres.0 - avant.0, apres.1 - avant.1), (89, 90 * 1_000 - 400 - 1_000 - 250));
 }
 
 #[test]

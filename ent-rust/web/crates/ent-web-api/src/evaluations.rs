@@ -20,6 +20,14 @@ fn corps<T: serde::Serialize>(valeur: &T) -> Result<serde_json::Value, ApiError>
     serde_json::to_value(valeur).map_err(|e| ApiError::Decodage(e.to_string()))
 }
 
+/// Remplace l'identifiant de chaque période de notes par celui de sa période de l'année ; écarte celles qui n'en ont pas.
+fn vers_periodes_annee(periodes: Vec<PeriodeNotesDto>) -> Vec<PeriodeNotesDto> {
+    periodes
+        .into_iter()
+        .filter_map(|p| p.periode_annee_id.map(|id| PeriodeNotesDto { id, ..p }))
+        .collect()
+}
+
 impl ApiClient {
     /// `GET /evaluations/services` : services que la personne peut évaluer ou consulter.
     pub async fn services_evaluables(&self) -> Result<Vec<ServiceEvaluationDto>, ApiError> {
@@ -31,6 +39,12 @@ impl ApiClient {
     pub async fn periodes_notes(&self) -> Result<Vec<PeriodeNotesDto>, ApiError> {
         self.appel(Methode::Get, "/evaluations/periodes", None)
             .await
+    }
+
+    /// Les mêmes périodes, désignées par la **période de l'année** : ce qu'attendent les routes `/eva/v7`, `/eva/v8` et
+    /// `/eva/v10`. Leur passer l'identifiant d'une période de notes répond 404.
+    pub async fn periodes_notes_annee(&self) -> Result<Vec<PeriodeNotesDto>, ApiError> {
+        Ok(vers_periodes_annee(self.periodes_notes().await?))
     }
 
     /// `PUT /evaluations/periodes/{id}/statut` (`ouverte`, `partielle_appreciations`, `fermee`).
@@ -335,5 +349,28 @@ impl ApiClient {
             Some(corps(saisie)?),
         )
         .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::NaiveDate;
+
+    /// Le relevé, la fin de période et le pilotage lisent la période de l'année, pas la période de notes (404 sinon).
+    #[test]
+    fn les_periodes_de_l_annee_portent_leur_propre_identifiant() {
+        let p = |id: u128, annee: Option<u128>| PeriodeNotesDto {
+            id: Uuid::from_u128(id),
+            periode_annee_id: annee.map(Uuid::from_u128),
+            code: "T1".into(),
+            libelle: "Trimestre 1".into(),
+            date_debut: NaiveDate::from_ymd_opt(2026, 9, 1).unwrap(),
+            date_fin: NaiveDate::from_ymd_opt(2026, 12, 18).unwrap(),
+            statut: "ouverte".into(),
+        };
+        let l = vers_periodes_annee(vec![p(1, Some(10)), p(2, None)]);
+        assert_eq!(l.len(), 1, "sans correspondance : rien à demander");
+        assert_eq!(l[0].id, Uuid::from_u128(10));
     }
 }

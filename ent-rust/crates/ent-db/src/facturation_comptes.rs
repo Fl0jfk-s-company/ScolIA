@@ -365,7 +365,8 @@ impl PgEnt {
 
     /// Cherche le payeur présent par ses **nom et prénom complets** (correspondance exacte, sans
     /// casse) : 5 résultats au plus, aucune adresse ni aucun solde. Soumise au quota du guichet et
-    /// journalisée (le texte cherché ne l'est pas). Une recherche partielle est refusée (E3).
+    /// journalisée (le texte cherché ne l'est pas). Une recherche partielle est refusée (E3). Une personne créée depuis un
+    /// compte porte son nom entier dans `nom`, sans prénom : elle se compare au nom complet, dans les deux ordres.
     pub async fn guichet_rechercher_for_actor(
         &self,
         etab: Uuid,
@@ -388,7 +389,9 @@ impl PgEnt {
                JOIN ent_fin_payeur_compte l ON l.etablissement_id = c.etablissement_id AND l.foyer_id = c.foyer_id
                JOIN ent_personne p ON p.etablissement_id = l.etablissement_id AND p.id = l.personne_id
               WHERE c.etablissement_id = $1 AND c.etat = 'actif'
-                AND lower(p.nom) = lower($2) AND lower(p.prenom) = lower($3)
+                AND ((lower(p.nom) = lower($2) AND lower(p.prenom) = lower($3))
+                     OR (coalesce(btrim(p.prenom), '') = ''
+                         AND lower(p.nom) IN (lower($3 || ' ' || $2), lower($2 || ' ' || $3))))
               ORDER BY c.libelle_facturation, c.id LIMIT 5",
         )
         .bind(etab)
