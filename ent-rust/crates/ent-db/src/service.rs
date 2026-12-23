@@ -5869,6 +5869,27 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             )
             .await?;
         }
+        // Même garde pour les droits de parent et le payeur : le lien recréé les rouvrirait tous, sans trace.
+        let (regle,): (bool,) = sqlx::query_as(
+            "SELECT (NOT l.peut_voir_notes OR NOT l.peut_voir_vs)
+                    AND EXISTS (SELECT 1 FROM ent_eleve_lien_droit d WHERE d.etablissement_id = l.etablissement_id AND d.lien_id = l.id)
+                 OR EXISTS (SELECT 1 FROM ent_eleve_lien_droit d
+                             WHERE d.etablissement_id = l.etablissement_id AND d.lien_id = l.id AND NOT d.accorde)
+                 OR EXISTS (SELECT 1 FROM ent_eleve_lien_finance f WHERE f.etablissement_id = l.etablissement_id AND f.lien_id = l.id)
+                 OR EXISTS (SELECT 1 FROM ent_fin_payeur_compte pc
+                             WHERE pc.etablissement_id = l.etablissement_id AND pc.lien_id = l.id AND pc.ancien)
+               FROM ent_eleve_lien l WHERE l.etablissement_id = $1 AND l.id = $2",
+        )
+        .bind(etablissement_id)
+        .bind(lien_id)
+        .fetch_one(&mut *TenantTx::begin(self.pool(), etablissement_id).await?)
+        .await?;
+        if regle {
+            return Err(EntDbError::ConflitDossier(
+                "ce lien porte un réglage (rubrique fermée, « paie seul », partage) ou des factures à régler : le retirer d'abord \
+                 depuis le dossier de l'élève, ou suspendre le lien",
+            ));
+        }
         self.foyers
             .delete_lien(etablissement_id, lien_id)
             .await?;
@@ -5891,7 +5912,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     }
 
     pub async fn link_parent(&self, cmd: CreateLien) -> Result<EleveLien, EntDbError> {
-        Ok(self.foyers.link_parent(cmd).await?)
+        self.foyers.link_parent(cmd).await
     }
 
     pub(crate) fn edt_repo(&self) -> &PgEdtRepo {
@@ -16407,13 +16428,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if !can || !Role::parse(role).map(|r| r == Role::Parent).unwrap_or(false) {
             return Err(EntDbError::Forbidden);
         }
-        // M0a (D1, D7) : seul un titulaire de l'autorité parentale non visé par une interdiction
-        // de communication signe.
-        let signataire = self
-            .foyers
-            .lien_communicant(etablissement_id, actor_user_id, current.eleve_id)
-            .await?;
-        if !signataire.is_some_and(|(_, autorite)| autorite) {
+        // M0a (D1, D7), D-342 : seul un titulaire de l'autorité parentale signe, sans aucune interdiction en cours. Une
+        // rubrique « vie scolaire » rouverte sous interdiction donne la lecture, jamais la signature.
+        if !self.foyers.est_titulaire_autorise(etablissement_id, actor_user_id, current.eleve_id).await? {
             return Err(EntDbError::Forbidden);
         }
         let signed = plan_signer_carnet_entree(

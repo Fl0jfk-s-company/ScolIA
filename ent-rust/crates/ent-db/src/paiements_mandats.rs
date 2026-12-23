@@ -260,7 +260,9 @@ async fn est_lie_au_foyer(conn: &mut PgConnection, etab: Uuid, foyer: Uuid, user
     let (b,): (bool,) = sqlx::query_as(
         "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_actif l
                           WHERE l.etablissement_id = $1 AND l.user_id = $3
-                            AND $2 IN (l.foyer_id, ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id)))",
+                            AND ($2 IN (l.foyer_id, ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id))
+                                 OR EXISTS (SELECT 1 FROM ent_fin_payeur_compte pc
+                                             WHERE pc.etablissement_id = l.etablissement_id AND pc.lien_id = l.id AND pc.foyer_id = $2)))",
     )
     .bind(etab)
     .bind(foyer)

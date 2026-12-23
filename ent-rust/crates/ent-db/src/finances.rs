@@ -2886,16 +2886,15 @@ pub(crate) fn echeance_dto(e: &EcheanceRow, couvert: i64, today: NaiveDate) -> E
     }
 }
 
-/// Comptes utilisateurs des payeurs d'un foyer (liens actifs, S2-1).
+/// Comptes utilisateurs des payeurs d'un foyer (liens actifs, S2-1), ou de ses anciens payeurs s'il n'en a plus (6456).
 pub(crate) async fn comptes_payeurs(
     conn: &mut PgConnection,
     etab: Uuid,
     foyer: Uuid,
 ) -> Result<Vec<Uuid>, EntDbError> {
     let rows: Vec<(Uuid,)> = sqlx::query_as(
-        "SELECT DISTINCT l.user_id FROM ent_eleve_lien_actif l
-          WHERE l.etablissement_id = $1 AND ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) = $2
-            AND l.est_payeur AND l.user_id IS NOT NULL",
+        "SELECT DISTINCT user_id FROM ent_fin_payeur_compte
+          WHERE etablissement_id = $1 AND foyer_id = $2 AND user_id IS NOT NULL",
     )
     .bind(etab)
     .bind(foyer)
@@ -4388,9 +4387,12 @@ impl PgEnt {
     ) -> Result<EspaceFamilleFinancesDto, EntDbError> {
         let mut tx = self.fin_tx(etab).await?;
         // Payeur, ou adulte du foyer à qui le partage est accordé (il lit, il n'agit pas : aucun mandat).
-        let visibles: Vec<(Uuid, bool)> = sqlx::query_as(
-            "SELECT foyer_id, bool_or(payeur) FROM ent_eleve_lien_finances
-              WHERE etablissement_id = $1 AND user_id = $2 GROUP BY foyer_id",
+        let visibles: Vec<(Uuid, bool, bool)> = sqlx::query_as(
+            "SELECT foyer_id, bool_or(payeur), bool_or(ancien) FROM (
+                SELECT foyer_id, true AS payeur, ancien FROM ent_fin_payeur_compte WHERE etablissement_id = $1 AND user_id = $2
+                UNION ALL
+                SELECT foyer_id, payeur, false FROM ent_eleve_lien_finances WHERE etablissement_id = $1 AND user_id = $2) v
+              GROUP BY foyer_id",
         )
         .bind(etab)
         .bind(user)
@@ -4399,6 +4401,7 @@ impl PgEnt {
         .map_err(db)?;
         // F2 (FD-15) : un élève majeur payeur voit le compte de sa fiche « personne ».
         let partages: Vec<Uuid> = visibles.iter().filter(|v| !v.1).map(|v| v.0).collect();
+        let anciens: Vec<Uuid> = visibles.iter().filter(|v| v.2).map(|v| v.0).collect();
         let mut foyers: Vec<Uuid> = visibles.into_iter().map(|v| v.0).collect();
         foyers.extend(
             crate::facturation_comptes::foyers_eleve_majeur_payeur(&mut tx, etab, user).await?,
@@ -4410,6 +4413,18 @@ impl PgEnt {
             let mut compte = compte_tx(&mut tx, etab, f, false).await?;
             if partages.contains(&f) {
                 compte.mandats.clear();
+            } else if anciens.contains(&f) {
+                // Compte commun resté sans payeur : chacun règle les factures, et ne voit que son propre mandat.
+                let miens: Vec<Uuid> = sqlx::query_scalar(
+                    "SELECT id FROM ent_fac_sepa_mandat WHERE etablissement_id = $1 AND foyer_id = $2 AND payeur_user_id = $3",
+                )
+                .bind(etab)
+                .bind(f)
+                .bind(user)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(db)?;
+                compte.mandats.retain(|m| miens.contains(&m.id));
             }
             comptes.push(compte);
         }

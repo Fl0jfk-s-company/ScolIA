@@ -5,9 +5,12 @@
 //!   recomposée, ex-conjoints restés dans le même foyer). Le choix vaut pour cet enfant.
 //! * Un adulte du foyer qui ne paie pas ne voit rien, sauf **partage des données financières** : il lit, il ne règle pas et ne
 //!   voit aucun mandat.
-//! * Aucune pièce émise n'est modifiée : le nouveau compte ne reçoit que les factures à venir.
+//! * Aucune pièce émise n'est modifiée : le nouveau compte ne reçoit que les factures à venir. Un compte qui n'a plus aucun payeur
+//!   reste lu et réglé par ceux qui le payaient (`ent_fin_payeur_compte`).
+//! * Tout geste qui change un payeur passe par `avant_payeurs_tx` puis `apres_payeurs_tx`, dans la même transaction.
 
 use super::*;
+use crate::payeurs_tx::{apres_payeurs_tx, avant_payeurs_tx, compte_mele_tx};
 use crate::tenant_tx::TenantTx;
 
 /// Un payeur de l'enfant. `seul` : `None` laisse le réglage actuel.
@@ -52,36 +55,59 @@ async fn foyer_propre_tx(conn: &mut PgConnection, etab: Uuid, personne: Uuid, no
     Ok(id)
 }
 
-/// Un compte de foyer se lit en entier. Un autre payeur de ce foyer, qui ne paie pas pour cet enfant, verrait donc ses factures,
-/// et inversement : la direction doit dire qui paie seul, ou accorder le partage.
-async fn exiger_compte_lisible_de_tous_tx(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
-    let mele: bool = sqlx::query_scalar(
-        "WITH payeurs AS (
-            SELECT l.eleve_id, l.personne_id, l.foyer_id AS vie,
-                   ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) AS debiteur
-              FROM ent_eleve_lien_actif l
-             WHERE l.etablissement_id = $1 AND l.est_payeur AND l.foyer_id IS NOT NULL)
-         SELECT EXISTS (
-            SELECT 1 FROM payeurs a JOIN payeurs b ON b.debiteur = a.debiteur AND b.personne_id <> a.personne_id
-             WHERE (a.eleve_id = $2) <> (b.eleve_id = $2)
-               -- `b` lit les factures de l'enfant de `a` sans en être payeur ni destinataire du partage.
-               AND NOT EXISTS (SELECT 1 FROM payeurs m
-                                WHERE m.personne_id = b.personne_id AND m.eleve_id = a.eleve_id AND m.debiteur = a.debiteur)
-               AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien_actif s
-                                 JOIN ent_eleve_lien_finance f ON f.etablissement_id = s.etablissement_id AND f.lien_id = s.id
-                                WHERE s.etablissement_id = $1 AND s.personne_id = b.personne_id AND s.eleve_id = a.eleve_id
-                                  AND s.foyer_id = a.vie AND f.partage_finances))",
+/// Liens payeurs qu'une inscription ou une confirmation vient de créer (`None` : tous ceux de l'enfant, après un refus). Un refus bloquerait une famille qui ne peut rien y régler :
+/// si le compte du foyer montrait à l'un les factures de l'autre, chacun des nouveaux payeurs reçoit son propre compte. La
+/// direction voit « paie seul » sur la fiche et peut choisir autrement.
+pub(crate) async fn separer_nouveaux_payeurs_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    nouveaux: Option<&[Uuid]>,
+    actor: Option<Uuid>,
+) -> Result<(), EntDbError> {
+    if nouveaux.is_some_and(<[Uuid]>::is_empty) || !compte_mele_tx(conn, etab, eleve).await? {
+        return Ok(());
+    }
+    avant_payeurs_tx(conn, etab, eleve).await?;
+    let liens: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
+        "SELECT l.id, p.id, btrim(COALESCE(p.prenom || ' ', '') || p.nom) FROM ent_eleve_lien l
+           JOIN ent_personne p ON p.etablissement_id = l.etablissement_id AND p.id = l.personne_id
+          WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND ($3::uuid[] IS NULL OR l.id = ANY ($3)) AND l.est_payeur AND l.foyer_id IS NOT NULL
+          ORDER BY p.id",
     )
     .bind(etab)
     .bind(eleve)
-    .fetch_one(&mut *conn)
+    .bind(nouveaux)
+    .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    if mele {
-        return Err(EntDbError::ConflitDossier(
-            "une personne de ce foyer paie pour un enfant et pas pour un autre : elle verrait toutes les factures du foyer. \
-             Indiquez qui paie seul, ou partagez les données financières",
-        ));
+    for (lien, personne, nom) in liens {
+        let foyer = foyer_propre_tx(conn, etab, personne, &nom).await?;
+        sqlx::query(
+            "INSERT INTO ent_eleve_lien_finance (lien_id, etablissement_id, foyer_payeur_id, decide_par)
+             VALUES ($1, $2, $3, $4) ON CONFLICT (lien_id) DO NOTHING",
+        )
+        .bind(lien)
+        .bind(etab)
+        .bind(foyer)
+        .bind(actor)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+        // Refus par jeton d'invitation : pas de compte auteur, donc pas de ligne au journal (comme `refuser_liens_attente_tx`).
+        if let Some(u) = actor {
+            journal_tx(
+                conn,
+                etab,
+                Some(eleve),
+                "payeur_seul_automatique",
+                "Compte de facturation propre à un nouveau payeur",
+                json!({ "lien_id": lien }),
+                false,
+                u,
+            )
+            .await?;
+        }
     }
     Ok(())
 }
@@ -148,6 +174,7 @@ impl PgEnt {
             }
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let avant = avant_payeurs_tx(&mut tx, etab, eleve_id).await?;
         sqlx::query(
             "UPDATE ent_eleve_lien SET est_payeur = false, part_paiement = NULL, updated_at = now()
               WHERE etablissement_id = $1 AND eleve_id = $2",
@@ -218,7 +245,7 @@ impl PgEnt {
             .map_err(db)?;
         }
         verifier_parts_tx(&mut tx, etab, eleve_id).await?;
-        exiger_compte_lisible_de_tous_tx(&mut tx, etab, eleve_id).await?;
+        apres_payeurs_tx(&mut tx, etab, eleve_id, &avant, partages.is_some()).await?;
         let mut payload = json!({
             "payeurs": payeurs.iter().map(|p| json!({ "lien_id": p.lien_id, "part": p.part, "seul": p.seul })).collect::<Vec<_>>()
         });

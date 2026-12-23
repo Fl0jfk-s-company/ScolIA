@@ -136,6 +136,31 @@ async fn les_montants_vont_au_payeur_sauf_reglage() {
     ent.bourses_regler_famille_for_actor(etab, compta, "compta", regler(false)).await.unwrap();
     assert_eq!(vu(titulaire).await, rien);
 
+    // Deux comptes paient (parents séparés) : l'échelon dirait à l'un les ressources de l'autre. Le réglage ouvre à tous.
+    let second = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_foyer (id, etablissement_id, libelle) VALUES ($1, $2, 'Second foyer')")
+        .bind(second)
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE ent_eleve_lien SET est_payeur = true, part_paiement = CASE WHEN user_id = $3 THEN 70 ELSE 30 END,
+                foyer_id = CASE WHEN user_id = $3 THEN foyer_id ELSE $4 END
+          WHERE etablissement_id = $1 AND eleve_id = $2",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .bind(payeur)
+    .bind(second)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!((vu(payeur).await, vu(titulaire).await), (rien, rien));
+    ent.bourses_regler_famille_for_actor(etab, compta, "compta", regler(true)).await.unwrap();
+    assert_eq!((vu(payeur).await, vu(titulaire).await), (tout, tout));
+    ent.bourses_regler_famille_for_actor(etab, compta, "compta", regler(false)).await.unwrap();
+
     // Sans payeur connu, personne d'autre ne lirait les montants : ils vont au titulaire.
     sqlx::query("UPDATE ent_eleve_lien SET est_payeur = false, part_paiement = NULL WHERE etablissement_id = $1 AND eleve_id = $2")
         .bind(etab)

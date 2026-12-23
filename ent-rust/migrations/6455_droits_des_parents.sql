@@ -1,7 +1,7 @@
 -- 6455 — Droits des parents, lien par lien et rubrique par rubrique (`docs/socles/04_DROITS_DES_PARENTS.md`, D-342).
 --
 -- Tout est ouvert par défaut ; la table ne garde que les écarts. Un responsable visé par une interdiction en cours n'a rien,
--- sauf une rubrique rouverte APRÈS la dernière interdiction : une nouvelle interdiction referme donc tout. Jamais sous
+-- sauf une rubrique rouverte APRÈS la prise d'effet de la dernière interdiction : une nouvelle interdiction referme donc tout. Jamais sous
 -- interdiction de communication, sous ordonnance de protection, ni sans autorité parentale.
 -- L'argent n'est pas une rubrique : il suit le payeur. Additive et rejouable (après 6437).
 
@@ -40,7 +40,10 @@ AS $$
     WITH visees AS (
         SELECT i.objet, i.fondement FROM public.ent_lien_interdictions(p_etab, p_eleve, p_lien, p_personne, p_cree, p_maintenant) i
     ), posees AS (
-        SELECT i.created_at
+        -- Prise d'effet : l'heure de pose, ou le début du premier jour si l'interdiction ne court que plus tard.
+        SELECT greatest(i.created_at, i.du::timestamp AT TIME ZONE COALESCE(
+                   (SELECT ep.fuseau FROM public.ent_etablissement_parametre ep WHERE ep.etablissement_id = p_etab),
+                   'Europe/Paris')) AS effet
           FROM public.ent_eleve_interdiction i
          WHERE i.etablissement_id = p_etab AND i.eleve_id = p_eleve AND i.levee_le IS NULL
            AND i.du <= public.ent_aujourdhui_etab(p_etab, p_maintenant)
@@ -59,7 +62,7 @@ AS $$
         WHEN NOT p_autorite
           OR EXISTS (SELECT 1 FROM visees WHERE 'communication' = ANY (objet) OR fondement = 'ordonnance_protection')
           OR (SELECT count(*) FROM visees) <> (SELECT count(*) FROM posees) THEN false
-        WHEN EXISTS (SELECT 1 FROM droit WHERE sous_interdiction_le > (SELECT max(created_at) FROM posees))
+        WHEN EXISTS (SELECT 1 FROM droit WHERE sous_interdiction_le > (SELECT max(effet) FROM posees))
              THEN (SELECT sous_interdiction FROM droit)
         -- Réglage général de l'établissement (6437), pour les notes seulement ; le choix fait pour ce parent l'emporte.
         ELSE p_defaut AND p_code = 'notes'

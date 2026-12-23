@@ -1005,6 +1005,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_eleve_interdiction", "vie_scolaire", Portee::Etablissement).perso().export(),
     t("ent_eleve_invitation", "dossier_eleve", Portee::Etablissement).perso().neutralise(N_ELINV),
     t("ent_eleve_lien", "dossier_eleve", Portee::Etablissement).perso().export(),
+    t("ent_eleve_lien_ancien_compte", "dossier_personnes", Portee::Etablissement).perso().export(),
     t("ent_eleve_lien_decision", "dossier_personnes", Portee::Etablissement).perso().export(),
     t("ent_eleve_lien_droit", "dossier_personnes", Portee::Etablissement).perso().export(),
     t("ent_eleve_lien_finance", "dossier_personnes", Portee::Etablissement).perso().export(),

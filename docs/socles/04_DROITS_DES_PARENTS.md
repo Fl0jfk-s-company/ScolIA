@@ -40,10 +40,16 @@ des actes. L'argent n'est pas une rubrique : il suit le payeur (§4).
   existantes restent la source de leur rubrique hors interdiction : pas de double vérité.
 - Fonction `ent_lien_rubrique_ouverte` et vue `ent_eleve_lien_rubrique` (migration 6455) : une ligne par lien et par rubrique
   ouverte, interdictions comprises. Les lectures et les avis d'une rubrique passent par elle.
-- Une réouverture sous interdiction ne vaut que si elle est **postérieure** à toutes les interdictions en cours : une
-  nouvelle interdiction referme tout. Cela remplace la version « notes seules » de la migration 6455, jamais poussée.
+- Une réouverture sous interdiction ne vaut que si elle est **postérieure à la prise d'effet** de toutes les interdictions en
+  cours (l'heure de pose, ou le début du premier jour si elle court plus tard) : une nouvelle interdiction referme tout. Cela remplace la version « notes seules » de la migration 6455, jamais poussée.
 - Droits : `liens.juridique.gerer` pour fermer ou ouvrir ; `remise.interdire` en plus sous interdiction. Motif obligatoire,
   trace au journal, invisible des familles.
+- **Lire n'est pas agir** : signer le carnet ou demander la révision d'une note reste refusé sous interdiction, même rubrique
+  rouverte.
+- **Fils déjà commencés** : ils suivent la rubrique « messagerie », relue à chaque ouverture. Le fil de facturation suit le payeur :
+  il reste ouvert sous interdiction de remise, jamais sous interdiction de communication. Dans ce dernier cas, le payeur garde
+  ses factures et l'avis neutre de l'ENT (sans montant ni motif).
+- Un lien qui porte un réglage, ou des factures restées à son nom, ne s'efface pas : le recréer rouvrirait tout sans trace.
 - Écran : sur la fiche de l'élève, un bloc par parent, une ligne par rubrique :
   une case par rubrique, un motif. Côté parent, une rubrique fermée est remplacée par un texte neutre.
 - Mobile : le serveur rend la liste des rubriques ouvertes par enfant ; Android et iOS masquent les autres. Le serveur refuse
@@ -65,15 +71,23 @@ par enfant ; une case partage les données financières avec l'autre adulte.
   grille et quotient suivent le `foyer_id` débiteur (partie du fil de la comptabilité).
 - **Ex-conjoints restés dans le même foyer** : chacun « paie seul », donc deux comptes et deux factures. Leur foyer de vie ne change
   pas. Les pièces déjà émises restent sur le compte commun : elles ne sont ni déplacées ni réécrites.
+- **Compte resté sans payeur** : quand tous passent à « paie seul », ou reviennent ensemble, l'ancien compte reste lu, relancé et
+  réglé par ceux qui le payaient, tant qu'il porte des factures ; chacun n'y voit que son propre mandat. Dès que quelqu'un paie de
+  nouveau sur ce compte, les autres ne le lisent plus (`ent_eleve_lien_ancien_compte`, `ent_fin_payeur_compte`).
 - **Famille recomposée** : un compte de foyer se lit en entier. Le serveur refuse donc qu'une personne paie pour un enfant et pas
-  pour un autre sur le même compte, tant que la direction n'a pas dit qui paie seul ou accordé le partage.
+  pour un autre sur le même compte, tant que la direction n'a pas dit qui paie seul ou accordé le partage. Tous les gestes du
+  personnel suivent cette règle. Une inscription ou une invitation confirmée n'est pas refusée : le nouveau payeur reçoit son
+  propre compte, et la direction peut choisir autrement. Un parent invité qui n'a pas encore répondu compte comme payeur.
 - Une désignation de payeur datée (socle 24) l'emporte toujours sur les liens.
 - Le rang de fratrie se compte compte par compte.
 - **Coffre** : un document financier s'adresse à un payeur (`qualite_exigee`), et non au titulaire de l'autorité parentale.
 - **Bourses et aides** : échelon et montants au payeur, au partage et à l'élève majeur (`ent_brs_montants_visibles`). L'autre
-  titulaire suit le dossier sans les montants, sauf réglage de l'établissement (`/web/bourses`) ou élève sans payeur.
+  titulaire suit le dossier sans les montants, sauf élève sans payeur. **Si plusieurs comptes paient pour l'enfant, aucun parent ne
+  les lit** : l'échelon dirait à l'un les ressources de l'autre. Un réglage de l'établissement (`/web/bourses`) les ouvre à tous
+  les payeurs et titulaires.
 - Le partage se coche enfant par enfant, mais ouvre **tout le compte** du payeur : une facture réunit les enfants d'un compte. Une
-  interdiction en cours pour un seul de ces enfants ferme donc le partage.
+  interdiction en cours pour un seul de ces enfants ferme donc le partage, même posée sur un simple nom. Il ne s'étend pas à un
+  compte apparu ensuite : il faut le redire.
   Décochée par défaut ; l'écran dit qu'elle ouvre toutes les factures du payeur. **À prévoir** avec le fil de la comptabilité,
   dans le lot du compte propre au payeur : un partage vraiment enfant par enfant, pour qu'un conjoint ne voie pas les factures
   d'un enfant d'une première union.
@@ -87,7 +101,8 @@ Argent : 70 / 30 en deux foyers, chacun ne reçoit que sa facture, son PDF, son 
 
 ## 6. Reste à décider
 
-- Florian : les montants des bourses au seul payeur par défaut (proposé, codé avec son réglage).
+- Florian : les montants des bourses au seul payeur par défaut, et à aucun parent si deux foyers paient (proposé, codé avec son
+  réglage).
 - Rang de fratrie quand un parent paie seul : compté par compte (règle actuelle, accord du fil de la comptabilité) ; à rendre
   réglable par établissement. RIB, mandat, grille et quotient par payeur : partie de ce fil, sur le même modèle.
 - Juriste : préalable de D-342, inchangé.

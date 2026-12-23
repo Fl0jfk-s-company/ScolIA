@@ -700,6 +700,8 @@ mod liens_juridiques;
 #[path = "dossier_payeurs.rs"]
 mod payeurs;
 pub use payeurs::PayeurSaisi;
+#[cfg(all(test, feature = "labo"))]
+pub(crate) use payeurs::separer_nouveaux_payeurs_tx;
 #[path = "dossier_droits_parents.rs"]
 mod droits_parents;
 pub use droits_parents::RUBRIQUES as RUBRIQUES_PARENT;

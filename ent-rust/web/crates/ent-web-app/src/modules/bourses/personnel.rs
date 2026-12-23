@@ -66,8 +66,8 @@ fn MontantsAuxFamilles(ecriture: Ecriture) -> impl IntoView {
                     });
                 }>
                     <h2 id="brs-montants" class="vs-section-titre">"Montants montrés aux familles"</h2>
-                    <p>"Le payeur voit l'échelon et les montants. L'autre titulaire de l'autorité parentale suit le dossier sans les montants."</p>
-                    <Case id="brs-montants-titulaires" libelle="Montrer aussi les montants au titulaire qui ne paie pas" coche=coche desactive=Signal::derive(move || ecriture.en_cours.get())/>
+                    <p>"Par défaut, seul le payeur voit l'échelon et les montants. Si deux foyers paient pour l'enfant, aucun parent ne les voit : ils diraient à l'un les ressources de l'autre."</p>
+                    <Case id="brs-montants-titulaires" libelle="Montrer les montants à tous les payeurs et titulaires de l'autorité parentale" coche=coche desactive=Signal::derive(move || ecriture.en_cours.get())/>
                     <Bouton soumettre=true variante=Variante::Secondaire en_cours=Signal::derive(move || ecriture.en_cours.get())>"Enregistrer"</Bouton>
                 </form>
             }

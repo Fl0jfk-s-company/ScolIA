@@ -1,7 +1,9 @@
 use domain_eleve::{assert_parts_paiement, DomainError, LienDossier};
 use sqlx::PgPool;
 use uuid::Uuid;
+use crate::payeurs_tx::{apres_payeurs_tx, avant_payeurs_tx};
 use crate::tenant_tx::TenantTx;
+use crate::EntDbError;
 
 /// Droit du lien famille relu avant un envoi de l'ancien chemin (socle 8 N0b, E2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,7 +165,10 @@ impl PgFoyerRepo {
             FROM ent_eleve_lien l
             JOIN ent_eleve e ON e.id = l.eleve_id AND e.etablissement_id = l.etablissement_id
             LEFT JOIN ent_user u ON u.id = l.user_id
-            WHERE l.etablissement_id = $1 AND ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) = $2 AND l.user_id IS NOT NULL
+            WHERE l.etablissement_id = $1 AND l.user_id IS NOT NULL
+              AND (ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) = $2
+                   OR EXISTS (SELECT 1 FROM ent_fin_payeur_compte pc
+                               WHERE pc.etablissement_id = l.etablissement_id AND pc.lien_id = l.id AND pc.foyer_id = $2))
             ORDER BY e.nom, e.prenom, l.created_at
             "#,
         )
@@ -258,7 +263,7 @@ impl PgFoyerRepo {
         etablissement_id: Uuid,
         lien_id: Uuid,
         cmd: UpdateLien,
-    ) -> Result<EleveLien, DomainError> {
+    ) -> Result<EleveLien, EntDbError> {
         let current = self
             .get_lien(etablissement_id, lien_id)
             .await?
@@ -281,6 +286,7 @@ impl PgFoyerRepo {
             lien
         };
         let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let avant = avant_payeurs_tx(&mut tx, etablissement_id, current.eleve_id).await?;
 
         sqlx::query(
             r#"
@@ -307,11 +313,12 @@ impl PgFoyerRepo {
         .execute(&mut *tx)
         .await
         .map_err(map_sqlx)?;
+        apres_payeurs_tx(&mut tx, etablissement_id, current.eleve_id, &avant, false).await?;
         tx.commit().await.map_err(map_sqlx)?;
 
         self.get_lien(etablissement_id, lien_id)
             .await?
-            .ok_or(DomainError::NotFound)
+            .ok_or(DomainError::NotFound.into())
     }
 
     /// Mise à jour atomique de plusieurs liens d'un même élève (parts 100 % en une fois).
@@ -320,19 +327,19 @@ impl PgFoyerRepo {
         etablissement_id: Uuid,
         eleve_id: Uuid,
         cmds: Vec<(Uuid, UpdateLien)>,
-    ) -> Result<Vec<EleveLien>, DomainError> {
+    ) -> Result<Vec<EleveLien>, EntDbError> {
         if cmds.is_empty() {
-            return self.list_liens_eleve(etablissement_id, eleve_id).await;
+            return Ok(self.list_liens_eleve(etablissement_id, eleve_id).await?);
         }
         let existing = self.list_liens_eleve(etablissement_id, eleve_id).await?;
         let by_id: std::collections::HashMap<Uuid, &EleveLien> =
             existing.iter().map(|l| (l.id, l)).collect();
         for (lien_id, _) in &cmds {
             let Some(l) = by_id.get(lien_id) else {
-                return Err(DomainError::NotFound);
+                return Err(DomainError::NotFound.into());
             };
             if l.eleve_id != eleve_id {
-                return Err(DomainError::NotFound);
+                return Err(DomainError::NotFound.into());
             }
         }
         let cmd_map: std::collections::HashMap<Uuid, &UpdateLien> =
@@ -352,6 +359,7 @@ impl PgFoyerRepo {
         assert_parts_paiement(&parts)?;
 
         let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let avant = avant_payeurs_tx(&mut tx, etablissement_id, eleve_id).await?;
         for (lien_id, cmd) in &cmds {
             let current = by_id.get(lien_id).ok_or(DomainError::NotFound)?;
             let lien = cmd.lien.trim();
@@ -387,8 +395,9 @@ impl PgFoyerRepo {
             .await
             .map_err(map_sqlx)?;
         }
+        apres_payeurs_tx(&mut tx, etablissement_id, eleve_id, &avant, false).await?;
         tx.commit().await.map_err(map_sqlx)?;
-        self.list_liens_eleve(etablissement_id, eleve_id).await
+        Ok(self.list_liens_eleve(etablissement_id, eleve_id).await?)
     }
 
     pub async fn delete_lien(
@@ -449,7 +458,7 @@ impl PgFoyerRepo {
         Ok(row.map(LienRow::into_lien))
     }
 
-    pub async fn link_parent(&self, cmd: CreateLien) -> Result<EleveLien, DomainError> {
+    pub async fn link_parent(&self, cmd: CreateLien) -> Result<EleveLien, EntDbError> {
         let id = Uuid::new_v4();
         let lien = cmd.lien.trim();
         let lien = if lien.is_empty() { "autre" } else { lien };
@@ -466,6 +475,7 @@ impl PgFoyerRepo {
         assert_parts_paiement(&parts)?;
 
         let mut tx = TenantTx::begin(&self.pool, cmd.etablissement_id).await.map_err(map_sqlx)?;
+        let avant = avant_payeurs_tx(&mut tx, cmd.etablissement_id, cmd.eleve_id).await?;
         sqlx::query(
             r#"
             INSERT INTO ent_eleve_lien (
@@ -499,12 +509,13 @@ impl PgFoyerRepo {
         .execute(&mut *tx)
         .await
         .map_err(map_sqlx)?;
+        apres_payeurs_tx(&mut tx, cmd.etablissement_id, cmd.eleve_id, &avant, false).await?;
         tx.commit().await.map_err(map_sqlx)?;
 
         // Lecture brute (le lien peut être suspendu : la mise à jour reste visible).
         self.lien_compte_brut(cmd.etablissement_id, cmd.user_id, cmd.eleve_id)
             .await?
-            .ok_or(DomainError::NotFound)
+            .ok_or(DomainError::NotFound.into())
     }
 
     /// Parts de paiement de tous les liens de l'élève : (lien, compte, payeur, part).
@@ -786,7 +797,7 @@ impl PgFoyerRepo {
             .map_err(map_sqlx)
     }
 
-    /// Comptes de facturation (foyers débiteurs) du compte connecté : ceux qu'il paie, et avec `avec_partage` celui du payeur de
+    /// Comptes de facturation (foyers débiteurs) du compte connecté : ceux qu'il règle (`ent_fin_payeur_compte`), et avec `avec_partage` celui du payeur de
     /// son foyer qui lui est ouvert en lecture (`ent_eleve_lien_finances`).
     pub async fn foyers_finances(
         &self,
@@ -795,8 +806,9 @@ impl PgFoyerRepo {
         avec_partage: bool,
     ) -> Result<Vec<Uuid>, DomainError> {
         sqlx::query_scalar(
-            "SELECT DISTINCT foyer_id FROM ent_eleve_lien_finances
-              WHERE etablissement_id = $1 AND user_id = $2 AND (payeur OR $3)",
+            "SELECT foyer_id FROM ent_fin_payeur_compte WHERE etablissement_id = $1 AND user_id = $2
+             UNION
+             SELECT foyer_id FROM ent_eleve_lien_finances WHERE etablissement_id = $1 AND user_id = $2 AND $3",
         )
         .bind(etablissement_id)
         .bind(user_id)
@@ -817,8 +829,8 @@ impl PgFoyerRepo {
             SELECT DISTINCT u.email
             FROM ent_eleve_lien_communicant l
             JOIN ent_user u ON u.id = l.user_id
-            WHERE l.etablissement_id = $1 AND ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) = $2
-              AND l.est_payeur
+            JOIN ent_fin_payeur_compte pc ON pc.etablissement_id = l.etablissement_id AND pc.lien_id = l.id AND pc.foyer_id = $2
+            WHERE l.etablissement_id = $1
               AND u.email IS NOT NULL AND trim(u.email) <> ''
             ORDER BY u.email
             "#,

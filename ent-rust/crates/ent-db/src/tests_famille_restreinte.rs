@@ -1262,3 +1262,154 @@ async fn droits_regles_parent_par_parent() {
     sans_autorite(&ent, &c, &e).await;
     assert!(matches!(regler(d, "direction", lien, corps(&[("notes", true)], "x")).await, Err(EntDbError::ConflitDossier(_))), "sans autorité");
 }
+
+/// Une rubrique rouverte sous interdiction donne la lecture, jamais un acte. Une interdiction qui prend effet plus tard ferme une
+/// réouverture faite entre sa pose et son premier jour.
+#[tokio::test]
+async fn rouvrir_donne_la_lecture_jusqu_a_la_prochaine_interdiction() {
+    use ent_types::dossier_droits_parents::{ReglageRubrique, ReglerRubriquesBody};
+    let Some((ent, c)) = labo().await else { return };
+    let e = eleve_et_parent(&ent, &c, 0).await;
+    let (etab, d, u) = (c.etablissement_id, c.direction.user_id, e.parent.user_id);
+    let lien = lien_du_parent(&ent, &c, &e).await;
+    let carnet = || {
+        let ent = &ent;
+        async move {
+            let x = domain_eleve::CreerCarnetEntree {
+                etablissement_id: etab,
+                eleve_id: e.id,
+                date_entree: ent.aujourdhui_etablissement(etab).await.unwrap(),
+                categorie: domain_eleve::CarnetCategorie::Information,
+                titre: "À signer".into(),
+                corps: "Texte".into(),
+                visible_famille: true,
+                actor_user_id: d,
+            };
+            ent.creer_carnet_entree_for_actor("direction", x).await.unwrap().id
+        }
+    };
+    ent.signer_carnet_for_actor(etab, u, "parent", carnet().await).await.expect("sans interdiction, il signe");
+    interdire(&ent, &c, &e, "remise", "decision_justice").await;
+    let ouvrir = || ReglerRubriquesBody {
+        rubriques: ["notes", "vie_scolaire", "messagerie"].iter().map(|x| ReglageRubrique { code: x.to_string(), ouverte: true }).collect(),
+        motif: "Droit d'être informé".into(),
+    };
+    ent.regler_rubriques_lien_for_actor(etab, d, "direction", lien, &ouvrir()).await.unwrap();
+    ent.list_carnet_for_actor(etab, u, "parent", e.id).await.expect("il lit le carnet");
+    let acte = ent.signer_carnet_for_actor(etab, u, "parent", carnet().await).await;
+    assert!(matches!(acte, Err(EntDbError::Forbidden)), "il ne signe pas : {acte:?}");
+    let demande = ent.eva_v7_acces_echange(etab, u, "parent", e.id).await;
+    assert!(matches!(demande, Err(EntDbError::Forbidden)), "il ne demande pas de révision : {demande:?}");
+
+    // Interdiction posée hier pour aujourd'hui, réouverture faite hier après la pose : elle ferme quand même ce matin.
+    let seconde = interdire(&ent, &c, &e, "visite", "decision_justice").await;
+    sqlx::query("UPDATE ent_eleve_interdiction SET created_at = now() - interval '3 days' WHERE etablissement_id = $1 AND eleve_id = $2")
+        .bind(etab)
+        .bind(e.id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ent_eleve_interdiction SET du = ent_aujourdhui_etab($1) - 3 WHERE etablissement_id = $1 AND eleve_id = $2 AND id <> $3")
+        .bind(etab)
+        .bind(e.id)
+        .bind(seconde)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ent_eleve_lien_droit SET sous_interdiction_le = now() - interval '2 days' WHERE etablissement_id = $1 AND lien_id = $2")
+        .bind(etab)
+        .bind(lien)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(rubriques_ouvertes(&ent, &c, lien).await.is_empty(), "le premier jour de la seconde referme");
+    ent.regler_rubriques_lien_for_actor(etab, d, "direction", lien, &ouvrir()).await.unwrap();
+    assert_eq!(rubriques_ouvertes(&ent, &c, lien).await, ["messagerie", "notes", "vie_scolaire"]);
+}
+
+/// Un fil déjà commencé suit la rubrique « messagerie ». Le fil de facturation suit le payeur, même visé par une interdiction de
+/// remise. Un lien qui porte un réglage ne s'efface pas : le recréer rouvrirait tout.
+#[tokio::test]
+async fn fils_en_cours_et_suppression_d_un_lien_regle() {
+    use ent_types::dossier_droits_parents::{ReglageRubrique, ReglerRubriquesBody};
+    let Some((ent, c)) = labo().await else { return };
+    let e = eleve_et_parent(&ent, &c, 0).await;
+    let (etab, d, u) = (c.etablissement_id, c.direction.user_id, e.parent.user_id);
+    let lien = lien_du_parent(&ent, &c, &e).await;
+    let compte: Uuid = sqlx::query_scalar(
+        "UPDATE ent_eleve_lien SET est_payeur = true, part_paiement = 100 WHERE etablissement_id = $1 AND id = $2 RETURNING foyer_id",
+    )
+    .bind(etab)
+    .bind(lien)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    let mut fils = Vec::new();
+    for foyer in [None, Some(compte)] {
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO ent_msg_fil (id, etablissement_id, eleve_id, sujet, created_by_user_id, audience, foyer_id)
+             VALUES ($1, $2, $3, 'Essai', $4, 'responsables', $5)",
+        )
+        .bind(id)
+        .bind(etab)
+        .bind(e.id)
+        .bind(d)
+        .bind(foyer)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+        if foyer.is_none() {
+            sqlx::query(
+                "INSERT INTO ent_msg_participant (id, etablissement_id, fil_id, personne_id, cote, qualite, raison)
+                 SELECT gen_random_uuid(), $1, $2, l.personne_id, 'famille', 'destinataire', 'titulaire_foyer'
+                   FROM ent_eleve_lien l WHERE l.etablissement_id = $1 AND l.id = $3 ON CONFLICT DO NOTHING",
+            )
+            .bind(etab)
+            .bind(id)
+            .bind(lien)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+        } else {
+            sqlx::query("SELECT ent_msg_peupler_famille($1)").bind(id).execute(ent.pool_verif()).await.unwrap();
+        }
+        sqlx::query("INSERT INTO ent_msg (id, etablissement_id, fil_id, auteur_user_id, corps) VALUES ($1, $2, $3, $4, 'Bonjour')")
+            .bind(Uuid::new_v4())
+            .bind(etab)
+            .bind(id)
+            .bind(d)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+        fils.push(id);
+    }
+    let lus = || {
+        let (ent, fils) = (&ent, fils.clone());
+        async move {
+            let v: Vec<Uuid> = sqlx::query_scalar("SELECT fil_id FROM ent_msg_fil_lisible($1, $2) WHERE fil_id = ANY ($3)")
+                .bind(etab)
+                .bind(u)
+                .bind(&fils)
+                .fetch_all(ent.pool_verif())
+                .await
+                .unwrap();
+            [v.contains(&fils[0]), v.contains(&fils[1])]
+        }
+    };
+    assert_eq!(lus().await, [true, true]);
+    let regler = |ouverte: bool| {
+        let ent = &ent;
+        async move {
+            let b = ReglerRubriquesBody { rubriques: vec![ReglageRubrique { code: "messagerie".into(), ouverte }], motif: "Essai".into() };
+            ent.regler_rubriques_lien_for_actor(etab, d, "direction", lien, &b).await.unwrap();
+        }
+    };
+    regler(false).await;
+    assert_eq!(lus().await, [false, true], "messagerie fermée");
+    let efface = ent.delete_lien_eleve_for_actor("direction", etab, Some(e.id), lien, d).await;
+    assert!(matches!(efface, Err(EntDbError::ConflitDossier(_))), "rubrique fermée : {efface:?}");
+    regler(true).await;
+    interdire(&ent, &c, &e, "remise", "decision_justice").await;
+    assert_eq!(lus().await, [false, true], "interdiction de remise : la facturation reste");
+}

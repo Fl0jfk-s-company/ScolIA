@@ -497,6 +497,7 @@ mod restauration_r1;
 mod restauration_r5;
 mod restauration_r5_menus;
 #[allow(unused_imports)]
+pub(crate) use ent_db_noyau::payeurs_tx;
 pub(crate) use ent_db_noyau::tenant_tx;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::sortie_repo;
