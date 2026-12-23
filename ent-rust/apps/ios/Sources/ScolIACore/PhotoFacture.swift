@@ -26,7 +26,7 @@ public struct DeposerPieceMobileBody: Equatable, Sendable {
 }
 
 public extension Module {
-    static let photoFacture = Module(id: "photoFacture", titre: "Photo de facture", ordre: 157, symbole: "camera")
+    static let photoFacture = Module(id: "photoFacture", titre: "Photo de facture", ordre: 158, symbole: "camera")
 }
 
 public extension ApiClient {

@@ -37,7 +37,7 @@ object PhotoFacture {
     const val COTE_MAX = 2500
     const val OCTETS_MAX = 8 * 1024 * 1024
 
-    val MODULE = Module("PHOTO_FACTURE", "Photo de facture", 157, "liste")
+    val MODULE = Module("PHOTO_FACTURE", "Photo de facture", 158, "liste")
 
     val DECLARATION: DeclarationModule = declarer(MODULE) { c ->
         c.profil == Profil.PERSONNEL && (c.a("factures_fournisseurs.deposer") || c.a("factures_fournisseurs.gerer"))
