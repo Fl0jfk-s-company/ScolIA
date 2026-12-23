@@ -120,7 +120,7 @@ fun EcranPhotoFacture(modele: AppModele) {
             }
         }
     }
-    fun photographier() = prise.launch(FileProvider.getUriForFile(contexte, "${contexte.packageName}.photos", cible))
+    fun photographier() = prise.launch(FileProvider.getUriForFile(contexte, "${contexte.packageName}.fichiers", cible))
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { accordee ->
         if (accordee) photographier() else message = "Autorisez la caméra, ou choisissez une image existante."
     }
