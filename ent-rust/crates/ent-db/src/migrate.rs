@@ -702,6 +702,48 @@ pub fn split_statements(sql: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    /// `split_statements` coupe sur chaque `;` hors `$$ … $$` : un `;` dans une chaîne `'…'` couperait l'instruction en
+    /// deux (« unterminated quoted string », migration 3023 le 19-12 : toutes les tranches de la file en échec).
+    /// Ce garde échoue sur la PR, pas en file.
+    #[test]
+    fn aucune_migration_n_a_de_point_virgule_dans_une_chaine() {
+        let dossier = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../migrations");
+        let mut fautes = Vec::new();
+        for entree in std::fs::read_dir(&dossier).expect("dossier des migrations") {
+            let chemin = entree.expect("entrée").path();
+            if chemin.extension().and_then(|e| e.to_str()) != Some("sql") {
+                continue;
+            }
+            let sql = std::fs::read_to_string(&chemin).expect("lecture");
+            let (mut dans_chaine, mut dans_dollar, mut ligne) = (false, false, 1usize);
+            let mut rest = sql.as_str();
+            while let Some(c) = rest.chars().next() {
+                if c == '\n' {
+                    ligne += 1;
+                }
+                if !dans_chaine && rest.starts_with("$$") {
+                    dans_dollar = !dans_dollar;
+                    rest = &rest[2..];
+                    continue;
+                }
+                if !dans_dollar {
+                    if !dans_chaine && rest.starts_with("--") {
+                        let fin = rest.find('\n').unwrap_or(rest.len());
+                        rest = &rest[fin..];
+                        continue;
+                    }
+                    if c == '\'' {
+                        dans_chaine = !dans_chaine;
+                    } else if c == ';' && dans_chaine {
+                        fautes.push(format!("{}:{ligne}", chemin.file_name().and_then(|n| n.to_str()).unwrap_or("?")));
+                    }
+                }
+                rest = &rest[c.len_utf8()..];
+            }
+        }
+        assert!(fautes.is_empty(), "point-virgule dans une chaîne SQL (le découpeur de migrations couperait l'instruction) : {fautes:?}");
+    }
+
     #[test]
     fn le_rejeu_ne_tolere_que_les_ordres_exacts_attendus() {
         use super::{rejeu_tolere, ORDRE_460_DOUBLONS};

@@ -40,7 +40,8 @@ mod dto;
 pub mod http_garde;
 pub mod enveloppe;
 pub mod idempotence;
-mod mobile_appareils;
+pub mod mobile_appareils;
+pub mod mobile_gestes;
 #[cfg(feature = "labo")]
 mod mobile_labo;
 pub mod mobile_domaines;
@@ -59,6 +60,7 @@ mod ical;
 mod finances;
 mod finances_comptes;
 mod finances_grilles;
+mod imports_siecle;
 mod inscriptions;
 mod inscriptions_decisions;
 mod inscriptions_pieces;
@@ -232,6 +234,7 @@ mod competences_c3;
 mod bourses_b0;
 mod pilotage;
 mod postbac;
+mod postbac_bts;
 mod paie_rh6;
 mod paie_moi;
 mod paie_rh7;
@@ -401,6 +404,17 @@ pub fn app(state: AppState) -> Router {
             state.clone(),
             idempotence::idempotence,
         ))
+        // Audit 2026-12-19, M1 : geste ★ depuis une appli mobile = signature d'appareil avec présence (production).
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            mobile_gestes::exiger_signature_gestes,
+        ))
+        // MB4c : preuve de possession de la clé d'appareil d'une session liée ; **à l'extérieur** de l'idempotence (une
+        // requête non signée ne revendique aucune clé) et à l'intérieur de `contexte_droits` (elle lit la session).
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            mobile_appareils::signature_appareil,
+        ))
         // R2 (D-017) : droits effectifs de la personne, une fois par requête.
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -442,6 +456,8 @@ pub fn app(state: AppState) -> Router {
             axum::http::header::X_FRAME_OPTIONS,
             axum::http::HeaderValue::from_static("SAMEORIGIN"),
         ))
+        // Audit 2026-12-19, S4 : HSTS en production (`ENT_ENV` non explicitement labo/dev/test).
+        .layer(axum::middleware::from_fn(hsts_production))
         // Journalisation des requêtes (méthode, chemin, statut, latence) au niveau
         // INFO pour qu'elles apparaissent avec le `RUST_LOG=info` par défaut.
         .layer(
@@ -507,6 +523,21 @@ pub async fn boot_from_env() -> Result<(AppState, String), String> {
 }
 
 // Tests L6 : ceux qui exigent `/auth/register` ou le cast labo sont gatés un à un.
+/// Audit 2026-12-19, S4 : `Strict-Transport-Security` en production (absent en labo / dev / test / démo en `http`).
+async fn hsts_production(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let mut res = next.run(req).await;
+    if let Some(v) = ent_auth::hsts() {
+        res.headers_mut().insert(
+            axum::http::header::STRICT_TRANSPORT_SECURITY,
+            axum::http::HeaderValue::from_static(v),
+        );
+    }
+    res
+}
+
 #[cfg(test)]
 mod tests_l6;
 #[cfg(all(test, feature = "labo"))]
@@ -3945,3 +3976,4 @@ mod sans_labo {
         assert!(html.contains("loginForm"));
     }
 }
+
