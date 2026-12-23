@@ -13,6 +13,10 @@ plugins {
 //   15-robolectric-12650502 ; il est chargé quel que soit le SDK des tests.
 // « -i7 » = PREINSTRUMENTED_VERSION de Robolectric 4.14.1. Monter Robolectric ou changer @Config
 // impose de mettre cette liste à jour : en mode hors ligne, une image absente fait échouer les tests.
+// Captures d'écran (CI `mobile-android-captures`) : activées seulement par `-Pscolia.captures=true`. Sans ce
+// drapeau, ni la dépendance Roborazzi ni le dossier `src/apercus` n'entrent dans le build : la CI requise
+// (tests, lint, release) est strictement inchangée.
+val capturesActives = providers.gradleProperty("scolia.captures").orNull == "true"
 val versionsImageRobolectric = listOf("14-robolectric-10818077-i7", "15-robolectric-12650502-i7")
 // Une configuration par version : dans une seule, Gradle ne garderait que la plus haute (conflit
 // de versions du même module).
@@ -77,6 +81,15 @@ android {
             val dossier = dossierImageRobolectric.get().asFile
             t.systemProperty("robolectric.offline", "true")
             t.systemProperty("robolectric.dependency.dir", dossier.absolutePath)
+            if (capturesActives) {
+                // Fixtures dorées du contrat mobile (réponses du serveur factice) et dossier des PNG.
+                t.systemProperty("scolia.contrat", rootProject.file("../../contrat/mobile").absolutePath)
+                t.systemProperty("scolia.captures.sortie", layout.buildDirectory.dir("captures-ecrans").get().asFile.absolutePath)
+                // Roborazzi sans son plugin Gradle : on active l'enregistrement et on écrit au chemin donné.
+                t.systemProperty("roborazzi.test.record", "true")
+                t.systemProperty("roborazzi.record.filePathStrategy", "relativePathFromCurrentDirectory")
+                t.inputs.dir(rootProject.file("../../contrat/mobile")).withPropertyName("contratMobileCaptures")
+            }
             // Échec lisible plutôt que l'IllegalArgumentException muette de LocalDependencyResolver.
             t.doFirst {
                 for (v in versionsImageRobolectric) {
@@ -87,6 +100,10 @@ android {
                 }
             }
         }
+    }
+
+    if (capturesActives) {
+        sourceSets.getByName("test").java.srcDir("src/apercus/kotlin")
     }
 
     packaging {
@@ -130,4 +147,9 @@ dependencies {
     testImplementation("androidx.compose.ui:ui-test-junit4")
     testImplementation("androidx.test:core-ktx:1.6.1")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+    if (capturesActives) {
+        // Captures PNG depuis les tests Robolectric (Apache-2.0). Bibliothèque seule, sans plugin Gradle.
+        testImplementation("io.github.takahirom.roborazzi:roborazzi:1.52.0")
+        testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.52.0")
+    }
 }
