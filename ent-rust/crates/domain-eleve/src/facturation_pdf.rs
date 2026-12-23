@@ -17,8 +17,9 @@ pub fn euros_centimes(centimes: i64) -> String {
     }
 }
 
-/// PDF facture (émise ou soldée) avec lignes + soldes.
+/// PDF facture (émise ou soldée) avec lignes + soldes, à l'en-tête de l'établissement.
 pub fn render_facture_pdf(
+    etablissement: &str,
     facture: &Facture,
     lignes: &[FactureLigne],
     encaisse_centimes: i64,
@@ -27,7 +28,7 @@ pub fn render_facture_pdf(
         &format!("Facture {}", facture.numero),
         None,
     ))
-    .avec_en_tete("ScolIA — Facture")
+    .avec_en_tete(&format!("{etablissement} — Facture"))
     .avec_pied(crate::pdf_commun::pied());
     d.titre("Facture");
     d.paragraphe(&format!("Numéro : {}", facture.numero));
@@ -63,15 +64,17 @@ pub fn render_facture_pdf(
         &euros_centimes(reste_a_payer(facture.total_centimes, encaisse_centimes)),
         true,
     );
-    d.espace(10.0);
-    d.paragraphe("Document générique ENT — sans valeur fiscale OGEC.");
     d.octets()
 }
 
 /// PDF quittance (reçu de paiement).
-pub fn render_quittance_pdf(quittance: &Quittance, facture_numero: &str) -> Vec<u8> {
+pub fn render_quittance_pdf(
+    etablissement: &str,
+    quittance: &Quittance,
+    facture_numero: &str,
+) -> Vec<u8> {
     let lines = vec![
-        "ScolIA — Quittance".into(),
+        format!("{etablissement} — Quittance"),
         String::new(),
         format!("Numéro quittance : {}", quittance.numero),
         format!("Facture : {facture_numero}"),
@@ -82,7 +85,7 @@ pub fn render_quittance_pdf(quittance: &Quittance, facture_numero: &str) -> Vec<
             quittance.emise_at.format("%Y-%m-%d %H:%M UTC")
         ),
         String::new(),
-        "Reçu de paiement — document générique ENT.".into(),
+        "Reçu de paiement.".into(),
     ];
     crate::pdf_commun::rendre_lignes(&format!("Quittance {}", quittance.numero), None, &lines)
 }
@@ -120,7 +123,7 @@ mod tests {
             quantite: 20,
             montant_unitaire_centimes: 450,
         }];
-        let pdf = render_facture_pdf(&f, &lignes, 0);
+        let pdf = render_facture_pdf("Collège Test", &f, &lignes, 0);
         assert!(pdf.starts_with(b"%PDF-1.4"));
         let s = String::from_utf8_lossy(&pdf);
         assert!(s.contains("F-PDF-1"));
@@ -141,7 +144,7 @@ mod tests {
             emise_at: Utc::now(),
             created_by_user_id: None,
         };
-        let pdf = render_quittance_pdf(&q, "F-1");
+        let pdf = render_quittance_pdf("Collège Test", &q, "F-1");
         assert!(pdf.starts_with(b"%PDF-1.4"));
         assert!(String::from_utf8_lossy(&pdf).contains("Q-F-1-01"));
     }
@@ -173,7 +176,7 @@ mod tests {
             quantite: 20,
             montant_unitaire_centimes: 450,
         }];
-        let pdf = render_facture_pdf(&f, &lignes, 3000);
+        let pdf = render_facture_pdf("Collège Test", &f, &lignes, 3000);
         verifier_structure(&pdf);
         let t = texte(&pdf);
         assert!(t.contains("Numéro : F-É-1"), "{t}");
@@ -192,7 +195,7 @@ mod tests {
             emise_at: Utc::now(),
             created_by_user_id: None,
         };
-        let tq = texte(&render_quittance_pdf(&q, "F-É-1"));
+        let tq = texte(&render_quittance_pdf("Collège Test", &q, "F-É-1"));
         assert!(
             tq.contains("Reçu de paiement") && tq.contains("Émise le"),
             "{tq}"

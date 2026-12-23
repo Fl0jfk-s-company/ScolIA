@@ -11680,7 +11680,12 @@ async fn pdf_facture(
         )
         .await
         .map_err(map_db)?;
-    let bytes = render_facture_pdf(&facture, &lignes, encaisse);
+    let etab = state
+        .ent
+        .nom_etablissement_document(session.etablissement_id)
+        .await
+        .map_err(map_db)?;
+    let bytes = render_facture_pdf(&etab, &facture, &lignes, encaisse);
     pdf_response(bytes, &format!("facture-{}.pdf", facture.numero))
 }
 
@@ -11812,7 +11817,12 @@ async fn pdf_quittance(
         )
         .await
         .map_err(map_db)?;
-    let bytes = render_quittance_pdf(&q, &facture.numero);
+    let etab = state
+        .ent
+        .nom_etablissement_document(session.etablissement_id)
+        .await
+        .map_err(map_db)?;
+    let bytes = render_quittance_pdf(&etab, &q, &facture.numero);
     pdf_response(bytes, &format!("quittance-{}.pdf", q.numero))
 }
 
