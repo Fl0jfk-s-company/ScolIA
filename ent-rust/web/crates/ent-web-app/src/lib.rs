@@ -194,115 +194,6 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("competences/eleves") view=modules::competences_suivi::PageChoixEleve/>
                         <Route path=path!("competences/eleves/:id") view=modules::competences_suivi::PageSuiviEleve/>
                     </ParentRoute>
-                    <Route path=path!("a-faire") view=modules::afaire::PageAFaire/>
-                    <Route path=path!("mes-files") view=modules::mes_files::PageMesFiles/>
-                    <Route path=path!("mes-files/:code") view=modules::mes_files::PageFile/>
-                    <Route path=path!("supervision-files") view=modules::mes_files::PageSupervisionFiles/>
-                    <Route path=path!("recherche") view=modules::recherche::PageRecherche/>
-                    <Route path=path!("blocages-recherche") view=modules::recherche::PageBlocagesRecherche/>
-                    <Route path=path!("demandes") view=modules::demandes::PageDemandes/>
-                    <Route path=path!("demandes/mes") view=modules::demandes::PageMesDemandes/>
-                    <Route path=path!("demandes/file") view=modules::demandes::PageMaFile/>
-                    <Route path=path!("demandes/hse") view=modules::demandes::PageHse/>
-                    <Route path=path!("demandes/copies") view=modules::demandes::PageCopies/>
-                    <Route path=path!("mes-liens") view=modules::liens_en_attente::PageMesLiens/>
-                    <Route path=path!("emploi-du-temps") view=modules::edt::PageEmploiDuTemps/>
-                    <Route path=path!("edt/semaine") view=modules::edt_semaine::PageSemaineEdt/>
-                    <Route path=path!("edt/remplacements") view=modules::remplacements::PageRemplacements/>
-                    <Route path=path!("changements-edt") view=modules::changements_edt::PageChangementsEdt/>
-                    <Route path=path!("examens/centre") view=modules::examens_centre::PageCentreExamen/>
-                    <Route path=path!("examens/tableau-de-bord") view=modules::examens_centre::PageTableauBordExamens/>
-                    <Route path=path!("examens/certifications-passages") view=modules::examens_certifs::PageCertificationsGestion/>
-                    <Route path=path!("examens/mes-certifications") view=modules::examens_certifs::PageMesCertifications/>
-                    <Route path=path!("examens/ceremonies") view=modules::examens_certifs::PageCeremonies/>
-                    <Route path=path!("examens/mes-invitations") view=modules::examens_certifs::PageMesInvitations/>
-                    <Route path=path!("delegations") view=modules::delegations::PageDelegations/>
-                    <Route path=path!("personnels/agents/:id/depart") view=modules::personnels_depart::PageDepartAgent/>
-                    <Route path=path!("personnels/annuaire") view=modules::personnels_annuaire::PageAnnuaire/>
-                    <Route path=path!("personnels/agents/:id") view=modules::personnels_annuaire::PageFicheAgent/>
-                    <Route path=path!("personnels/mon-espace") view=modules::personnels_moi::PageMonEspace/>
-                    <Route path=path!("paie/calculs") view=modules::paie_calculs::PageCalculsPaie/>
-                    <Route path=path!("paie/campagne") view=modules::paie_campagne::PageCampagnePaie/>
-                    <Route path=path!("suivi/protection") view=modules::suivi_protection::PageProtection/>
-                    <Route path=path!("suivi/configuration") view=modules::suivi_protection::PageSuiviConfiguration/>
-                    <Route path=path!("suivi/preoccupations") view=modules::suivi_protection::PagePreoccupations/>
-                    <Route path=path!("suivi/file") view=modules::suivi_protection::PageFilePreoccupations/>
-                    <Route path=path!("suivi/parler") view=modules::suivi_protection::PageParler/>
-                    <Route path=path!("suivi/demandes") view=modules::suivi_protection::PageDemandes/>
-                    <Route path=path!("suivi/conservation") view=modules::suivi_protection::PageConservation/>
-                    <Route path=path!("suivi/fonds-social") view=modules::suivi_protection::PageFondsSocial/>
-                    <Route path=path!("suivi/aides") view=modules::suivi_protection::PageMesAides/>
-                    <Route path=path!("suivi/veille") view=modules::suivi_protection::PageVeille/>
-                    <Route path=path!("suivi/psy") view=modules::suivi_protection::PagePsychologue/>
-                    <Route path=path!("suivi/communications") view=modules::suivi_protection::PageCommunications/>
-                    <Route path=path!("rh/echeances") view=modules::paie_echeances::PageEcheances/>
-                    <Route path=path!("rh/sante-securite") view=modules::paie_sante_securite::PageSanteSecurite/>
-                    <Route path=path!("rh/mon-espace") view=modules::paie_mon_espace::PageMonEspaceSalarie/>
-                    <Route path=path!("rh/mes-bulletins") view=modules::paie_bulletins::PageMesBulletins/>
-                    <Route path=path!("paie/bulletins") view=modules::paie_bulletins::PageBulletinsDirection/>
-                    <Route path=path!("paie/recette") view=modules::paie_recette::PageRecettePaie/>
-                    <Route path=path!("paie/conges-arrets") view=modules::paie_conges::PageCongesArrets/>
-                    <Route path=path!("paie/variables") view=modules::paie_variables::PageVariablesPaie/>
-                    <Route path=path!("rh/mes-variables") view=modules::paie_variables::PageMesVariables/>
-                    <Route path=path!("rh/temps") view=modules::paie_variables::PageTempsRh/>
-                    <Route path=path!("personnels/missions") view=modules::personnels_missions::PageMissions/>
-                    <Route path=path!("personnels/repartition") view=modules::personnels_repartition::PageRepartition/>
-                    <Route path=path!("personnels/revue-acces") view=modules::personnels_revue::PageRevueAcces/>
-                    <Route path=path!("mes-documents") view=modules::coffre_documents::PageMesDocuments/>
-                    <Route path=path!("documents/courrier") view=modules::registre_courrier::PageRegistreCourrier/>
-                    <Route path=path!("appel") view=modules::appel::PageAppel/>
-                    <Route path=path!("classes") view=modules::classes::PageClasses/>
-                    <Route path=path!("classes/:id") view=modules::classes::PageClasse/>
-                    <Route path=path!("mes-classes") view=modules::classes::PageMesClasses/>
-                    <Route path=path!("vie-scolaire") view=modules::vie_scolaire::PageVieScolaire/>
-                    <Route path=path!("journee") view=modules::journee_vs::PageJourneeVs/>
-                    <Route path=path!("assiduite") view=modules::assiduite_vs::PageAssiduite/>
-                    <Route path=path!("assiduite/eleves/:id") view=modules::assiduite_vs::dossier::PageDossierAssiduite/>
-                    <Route path=path!("assiduite/alertes") view=modules::assiduite_vs::alertes::PageAlertesSuivi/>
-                    <Route path=path!("assiduite/conflits") view=modules::assiduite_vs::conflits::PageConflitsHorsLigne/>
-                    <Route path=path!("assiduite/registre") view=modules::assiduite_vs::registre::PageRegistreAppel/>
-                    <Route path=path!("assiduite/statistiques") view=modules::assiduite_vs::statistiques::PageStatistiquesAssiduite/>
-                    <Route path=path!("assiduite/dispenses") view=modules::assiduite_vs::dispenses::PageDispensesPresence/>
-                    <Route path=path!("assiduite/boursiers") view=modules::assiduite_vs::boursiers::PageAbsencesBoursiers/>
-                    <Route path=path!("assiduite/retards") view=modules::assiduite_vs::retards::PageRetards/>
-                    <Route path=path!("assiduite/accueil") view=modules::assiduite_vs::accueil::PageAccueilEleve/>
-                    <Route path=path!("absences") view=modules::absences::PageAbsences/>
-                    <Route path=path!("personnel/absences") view=modules::absences_personnels::PageMesAbsences/>
-                    <Route path=path!("personnel/absences/declarer") view=modules::absences_personnels::PageDeclarerAbsence/>
-                    <Route path=path!("personnel/instruction-absences") view=modules::absences_personnels::PageFilesAbsences/>
-                    <Route path=path!("personnel/absences/:id") view=modules::absences_personnels::PageFicheAbsence/>
-                    <Route path=path!("personnel/signaler-absence") view=modules::absences_personnels::PageSignalerAbsence/>
-                    <Route path=path!("personnel/ce-matin") view=modules::absences_personnels::PageCeMatin/>
-                    <Route path=path!("personnel/remplacements") view=modules::absences_personnels::PageMesRemplacements/>
-                    <Route path=path!("personnel/mes-heures") view=modules::absences_personnels::PageMesHeures/>
-                    <Route path=path!("personnel/etats-heures") view=modules::absences_personnels::PageEtatsHeures/>
-                    <Route path=path!("personnel/rcd") view=modules::absences_personnels::PageRcd/>
-                    <Route path=path!("personnel/parametrage-absences") view=modules::absences_personnels::PageParametrageAbsences/>
-                    <Route path=path!("accompagnement") view=modules::accompagnement::PageAccompagnement/>
-                    <Route path=path!("accompagnement/eleves/:id") view=modules::accompagnement::PageAccompagnementEleve/>
-                    // Socle 38, EX-W1 : examens (tableau, session, calendrier national, règles et référentiels).
-                    <Route path=path!("examens") view=modules::examens::PageExamens/>
-                    <Route path=path!("examens/calendrier") view=modules::examens::PageCalendrierExamens/>
-                    <Route path=path!("examens/reglages") view=modules::examens::PageReglagesExamens/>
-                    <Route path=path!("examens/sessions/:id") view=modules::examens::PageSessionExamen/>
-                    <Route path=path!("examens/epreuves/:id") view=modules::examens::PageEpreuveExamen/>
-                    <Route path=path!("examens/epreuves/:id/suivi") view=modules::examens_speciales::PageSuiviEpreuve/>
-                    <Route path=path!("examens/mes-convocations") view=modules::examens::PageMesConvocationsExamens/>
-                    <Route path=path!("examens/mes-surveillances") view=modules::examens::PageMesSurveillances/>
-                    <Route path=path!("inclusion") view=modules::inclusion::PageInclusion/>
-                    <Route path=path!("inclusion/modeles-traduits") view=modules::inclusion::PageModelesTraduits/>
-                    <Route path=path!("inclusion/mes-eleves") view=modules::inclusion::PageElevesAmenages/>
-                    <Route path=path!("inclusion/mes-accompagnes") view=modules::inclusion::PageMesAccompagnes/>
-                    <Route path=path!("inclusion/mes-amenagements") view=modules::inclusion::PageMesAmenagements/>
-                    <Route path=path!("inclusion/mes-convocations") view=modules::inclusion::PageMesConvocations/>
-                    // Socle 22, lot C1 : référentiels de compétences et paramètres de l'année.
-                    <Route path=path!("competences/referentiels") view=modules::competences::PageReferentiels/>
-                    <Route path=path!("competences/referentiels/:id") view=modules::competences::PageReferentiel/>
-                    <Route path=path!("competences/versions/:id") view=modules::competences::PageVersion/>
-                    <Route path=path!("competences/parametres") view=modules::competences::PageParametres/>
-                    // Socle 22, lots C2 et C3a : positionnements et synthèses de période d'un élève.
-                    <Route path=path!("competences/eleves") view=modules::competences_suivi::PageChoixEleve/>
-                    <Route path=path!("competences/eleves/:id") view=modules::competences_suivi::PageSuiviEleve/>
                     <Route path=path!("amenagements") view=modules::amenagements::PageAmenagements/>
                     <Route path=path!("sante-enfant") view=modules::sante_famille::PageSanteEnfant/>
                     <Route path=path!("sante/consignes") view=modules::sante_consignes::PageConsignesSante/>
@@ -355,7 +246,6 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("comptabilite/grilles") view=modules::finances_grilles::PageGrilles/>
                     <Route path=path!("comptabilite/grilles/:id") view=modules::finances_grilles::PageGrille/>
                     <Route path=path!("restauration") view=modules::restauration::PageRestauration/>
-                    <Route path=path!("repas/reglages") view=modules::restauration_reglages::PageReglagesRestauration/>
                     <Route path=path!("internat") view=modules::internat::PageInternat/>
                     <Route path=path!("internat/appels/:id") view=modules::internat::PageAppelInternat/>
                     <Route path=path!("internat/demandes") view=modules::internat::demandes::PageDemandesInternat/>
@@ -499,6 +389,9 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("direction/roles/nouveau") view=modules::roles::PageNouveauRole/>
                         <Route path=path!("direction/roles/groupes") view=modules::roles::PageResponsables/>
                         <Route path=path!("direction/roles/:id") view=modules::roles::PageRole/>
+                        <Route path=path!("rh/mes-bulletins") view=modules::paie_bulletins::PageMesBulletins/>
+                        <Route path=path!("paie/bulletins") view=modules::paie_bulletins::PageBulletinsDirection/>
+                        <Route path=path!("repas/reglages") view=modules::restauration_reglages::PageReglagesRestauration/>
                         <Route path=path!("internat/sorties") view=modules::internat::sorties::PageInternatSorties/>
                         <Route path=path!("internat/securite") view=modules::internat::securite::PageInternatSecurite/>
                         <Route path=path!("internat/vie") view=modules::internat::vie::PageInternatVie/>
