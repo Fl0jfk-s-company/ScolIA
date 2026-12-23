@@ -170,6 +170,16 @@ impl DroitsMoteur {
         self.a("missions.gerer")
     }
 
+    /// Créer un type de mission propre à l'établissement (`missions.types.gerer`).
+    pub fn peut_gerer_types_mission(&self) -> bool {
+        self.a("missions.types.gerer")
+    }
+
+    /// Constituer, modifier et clore les équipes du personnel (`equipes.gerer`).
+    pub fn peut_gerer_equipes(&self) -> bool {
+        self.a("equipes.gerer")
+    }
+
     /// Tenir le registre du courrier : enregistrer, affecter, classer, rechercher (`documents.courrier.gerer`).
     pub fn peut_gerer_courrier(&self) -> bool {
         self.a("documents.courrier.gerer")

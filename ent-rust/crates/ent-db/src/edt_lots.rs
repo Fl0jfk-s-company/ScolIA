@@ -230,8 +230,8 @@ async fn chiffrer(
                       CROSS JOIN LATERAL ent_public_cours_jour($1, x.jour, x.cours_id) p),
               u AS (SELECT c.user_id FROM ent_eleve_compte c JOIN el ON el.eleve_id = c.eleve_id
                      WHERE c.etablissement_id = $1
-                    UNION SELECT l.user_id FROM ent_eleve_lien_famille l JOIN el ON el.eleve_id = l.eleve_id
-                     WHERE l.etablissement_id = $1 AND l.user_id IS NOT NULL
+                    UNION SELECT l.user_id FROM ent_eleve_lien_rubrique l JOIN el ON el.eleve_id = l.eleve_id
+                     WHERE l.rubrique = 'emploi_du_temps' AND l.etablissement_id = $1 AND l.user_id IS NOT NULL
                     UNION SELECT coalesce(remplacant_user_id, prof_user_id) FROM ent_edt_seance
                      WHERE etablissement_id = $1 AND id = ANY($2))
          SELECT count(*) FROM u",

@@ -538,7 +538,27 @@ impl PgEnt {
         let actuel = self.role_par_id(etablissement_id, role_id).await?;
         self.exiger_couverture(etablissement_id, actor_user_id, actor_role, &actuel.droits)
             .await?;
+        // Ajouter un droit de secret professionnel à un rôle que l'on porte reviendrait à se l'accorder.
+        let ajoute_secret = saisie.droits.iter().any(|d| {
+            d.action.est_secret_professionnel()
+                && !actuel.droits.iter().any(|x| x.action == d.action && x.portee.couvre(d.portee))
+        });
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        if ajoute_secret {
+            let porte: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM ent_role_attribution
+                                 WHERE etablissement_id = $1 AND role_id = $2 AND user_id = $3 AND clos_le IS NULL)",
+            )
+            .bind(etablissement_id)
+            .bind(role_id)
+            .bind(actor_user_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if porte {
+                return Err(EntDbError::Forbidden);
+            }
+        }
         let res = sqlx::query(
             "UPDATE ent_role SET nom = $3, description = $4, updated_at = now()
               WHERE etablissement_id = $1 AND id = $2",
@@ -646,6 +666,9 @@ impl PgEnt {
         let role = self.role_par_id(etablissement_id, role_id).await?;
         self.exiger_couverture(etablissement_id, actor_user_id, actor_role, &role.droits)
             .await?;
+        if user_id == actor_user_id && role.droits.iter().any(|d| d.action.est_secret_professionnel()) {
+            return Err(EntDbError::Forbidden);
+        }
         let base = self
             .auth_repo()
             .role_in(etablissement_id, user_id)
