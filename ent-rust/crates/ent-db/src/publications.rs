@@ -215,7 +215,7 @@ pub(crate) const PRISE_A_JOUR: &str = "(l.pris_connaissance_version IS NOT NULL 
             AND vf.publication_id = p.id AND vf.type_correction = 'fond'), 1))";
 
 pub(crate) const CONDITION_LIEN: &str = "(d.eleve_id IS NULL OR $3 <> 'parent' OR EXISTS (
-        SELECT 1 FROM ent_eleve_lien_communicant c
+        SELECT 1 FROM ent_eleve_lien_annonces c
          WHERE c.etablissement_id = d.etablissement_id AND c.eleve_id = d.eleve_id AND c.user_id = d.user_id))";
 
 pub(crate) fn vue_de(l: LignePub, criteres: Vec<CritereAudience>) -> PublicationVue {
@@ -388,7 +388,7 @@ async fn resoudre_audience_pub(
         if public.touche_responsables() {
             let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
                 "SELECT DISTINCT l.user_id, l.eleve_id
-                   FROM ent_eleve_lien_sollicitable l
+                   FROM ent_eleve_lien_annonces_sollicitable l
                    JOIN ent_membership m ON m.user_id = l.user_id AND m.etablissement_id = l.etablissement_id
                   WHERE l.etablissement_id = $1 AND l.eleve_id = ANY($2)
                     AND l.user_id IS NOT NULL AND l.autorite_parentale AND m.role = 'parent'",

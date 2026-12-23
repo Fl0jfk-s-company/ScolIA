@@ -3460,8 +3460,8 @@ impl PgEnt {
               WHERE sp.etablissement_id = $1
                 AND sp.etat NOT IN ('desiste','retire')
                 AND s.etat IN ('ouverte','prete','en_cours','rentree')
-                AND (EXISTS (SELECT 1 FROM ent_eleve_lien_famille l
-                              WHERE l.etablissement_id = $1 AND l.eleve_id = sp.eleve_id AND l.user_id = $2
+                AND (EXISTS (SELECT 1 FROM ent_eleve_lien_rubrique l
+                              WHERE l.rubrique = 'activites' AND l.etablissement_id = $1 AND l.eleve_id = sp.eleve_id AND l.user_id = $2
                                 AND l.autorite_parentale)
                   OR EXISTS (SELECT 1 FROM ent_eleve_compte c
                               WHERE c.etablissement_id = $1 AND c.eleve_id = sp.eleve_id AND c.user_id = $2))
@@ -3495,8 +3495,8 @@ impl PgEnt {
                     SELECT 1 FROM ent_sortie_participant sp
                      WHERE sp.etablissement_id = $1 AND sp.sortie_id = s.id
                        AND sp.etat NOT IN ('desiste','retire')
-                       AND (EXISTS (SELECT 1 FROM ent_eleve_lien_famille l
-                              WHERE l.etablissement_id = $1 AND l.eleve_id = sp.eleve_id AND l.user_id = $2
+                       AND (EXISTS (SELECT 1 FROM ent_eleve_lien_rubrique l
+                              WHERE l.rubrique = 'activites' AND l.etablissement_id = $1 AND l.eleve_id = sp.eleve_id AND l.user_id = $2
                                 AND l.autorite_parentale)
                          OR EXISTS (SELECT 1 FROM ent_eleve_compte c
                                      WHERE c.etablissement_id = $1 AND c.eleve_id = sp.eleve_id AND c.user_id = $2)))",

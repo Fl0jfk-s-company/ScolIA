@@ -33,6 +33,31 @@ impl ApiClient {
     }
 }
 
+/// Réglage de l'établissement : montants montrés aussi au titulaire de l'autorité parentale qui ne paie pas.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub struct ReglageMontantsBourse {
+    pub montants_aux_titulaires: bool,
+}
+
+impl ApiClient {
+    /// `GET /bourses/reglage-famille` (droit `bourses.gerer`).
+    pub async fn bourses_reglage_famille(&self) -> Result<ReglageMontantsBourse, ApiError> {
+        self.appel(Methode::Get, "/bourses/reglage-famille", None)
+            .await
+    }
+
+    /// `PUT /bourses/reglage-famille`.
+    pub async fn bourses_regler_famille(
+        &self,
+        reglage: ReglageMontantsBourse,
+    ) -> Result<ReglageMontantsBourse, ApiError> {
+        let corps =
+            serde_json::json!({ "montants_aux_titulaires": reglage.montants_aux_titulaires });
+        self.appel(Methode::Put, "/bourses/reglage-famille", Some(corps))
+            .await
+    }
+}
+
 /// Une campagne de bourses (personnel).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct CampagneBourse {
@@ -876,7 +901,8 @@ pub struct DemandeFondsFamille {
     pub cible_libelle: String,
     /// `en_cours`, `accordee`, `refusee` ou `annulee`.
     pub etat: String,
-    pub montant_demande_centimes: i64,
+    /// Absents pour un titulaire de l'autorité parentale qui ne paie pas (réglage de l'établissement).
+    pub montant_demande_centimes: Option<i64>,
     pub montant_accorde_centimes: Option<i64>,
     pub motif_libelle: Option<String>,
     pub annee_scolaire: String,
