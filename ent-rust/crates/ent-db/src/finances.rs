@@ -2834,19 +2834,24 @@ pub(crate) struct EcheanceRow {
     pub rejet_suite: Option<String>,
 }
 
-/// Factures émises de l'établissement qu'il reste à régler : leur nombre et le reste dû, en centimes. Même règle que
-/// [`FactureRow::reste`] (encaissements et avoirs imputés ; ni brouillon ni avoir), calculée en base sur **toutes** les pièces.
-pub(crate) async fn impayes_etablissement(
+/// Factures émises qu'il reste à régler : leur nombre, le reste dû en centimes et le nombre de foyers concernés. Même règle
+/// que [`FactureRow::reste`] (encaissements et avoirs imputés ; ni brouillon ni avoir), calculée en base sur **toutes** les
+/// pièces. `factures` restreint le calcul à ces factures (un niveau, une classe) ; `None` : tout l'établissement.
+pub(crate) async fn impayes_des_factures(
     conn: &mut PgConnection,
     etab: Uuid,
-) -> Result<(i64, i64), EntDbError> {
+    factures: Option<&[Uuid]>,
+) -> Result<(i64, i64, i64), EntDbError> {
     sqlx::query_as(&format!(
-        "SELECT count(*)::BIGINT, coalesce(sum(x.total_centimes - x.encaisse - x.avoirs), 0)::BIGINT
+        "SELECT count(*)::BIGINT, coalesce(sum(x.total_centimes - x.encaisse - x.avoirs), 0)::BIGINT,
+                count(DISTINCT x.foyer_id)::BIGINT
            FROM ({SELECT_FACTURE}
-                  WHERE f.etablissement_id = $1 AND f.type_piece = 'facture' AND f.statut = 'emise') x
+                  WHERE f.etablissement_id = $1 AND f.type_piece = 'facture' AND f.statut = 'emise'
+                    AND ($2::uuid[] IS NULL OR f.id = ANY($2))) x
           WHERE x.total_centimes > x.encaisse + x.avoirs"
     ))
     .bind(etab)
+    .bind(factures)
     .fetch_one(&mut *conn)
     .await
     .map_err(db)
