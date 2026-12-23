@@ -297,4 +297,230 @@ impl ApiClient {
         )
         .await
     }
+
+    // ───────────── CG9b : lettrage, balance du cabinet, dossier de révision ─────────────
+
+    /// `GET /comptabilite/lettrage/lignes?compte=…&tiers=…&etat=…` : lignes validées d'un compte.
+    pub async fn cg_lignes_lettrables(
+        &self,
+        compte: &str,
+        tiers: Option<&str>,
+        etat: &str,
+    ) -> Result<Vec<LigneLettrableDto>, ApiError> {
+        let mut u = format!("/comptabilite/lettrage/lignes?compte={compte}&etat={etat}");
+        if let Some(t) = tiers.filter(|t| !t.is_empty()) {
+            u.push_str(&format!("&tiers={t}"));
+        }
+        self.appel(Methode::Get, &u, None).await
+    }
+
+    /// `GET /comptabilite/lettrage` : lots de lettrage.
+    pub async fn cg_lettrages(
+        &self,
+        compte: Option<&str>,
+        delettres: bool,
+    ) -> Result<Vec<LettrageDto>, ApiError> {
+        let mut u = format!("/comptabilite/lettrage?delettres={delettres}");
+        if let Some(c) = compte.filter(|c| !c.is_empty()) {
+            u.push_str(&format!("&compte={c}"));
+        }
+        self.appel(Methode::Get, &u, None).await
+    }
+
+    /// `POST /comptabilite/lettrage`.
+    pub async fn cg_lettrer(&self, b: &LettrerBody) -> Result<LettrageDto, ApiError> {
+        self.appel(Methode::Post, "/comptabilite/lettrage", Some(corps(b)?))
+            .await
+    }
+
+    /// `POST /comptabilite/lettrage/{id}/delettrer`.
+    pub async fn cg_delettrer(&self, id: Uuid, b: &DelettrerBody) -> Result<LettrageDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/lettrage/{id}/delettrer"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/lettrage/automatique` : propose, ou applique.
+    pub async fn cg_lettrage_auto(
+        &self,
+        b: &LettrageAutoBody,
+    ) -> Result<RapportLettrageAutoDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/comptabilite/lettrage/automatique",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/rapprochement-cabinet?exercice=…`.
+    pub async fn cg_balances_cabinet(
+        &self,
+        exercice: Uuid,
+    ) -> Result<Vec<BalanceCabinetDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/rapprochement-cabinet?exercice={exercice}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/rapprochement-cabinet` : importe la balance du cabinet.
+    pub async fn cg_importer_balance_cabinet(
+        &self,
+        b: &ImporterBalanceCabinetBody,
+    ) -> Result<BalanceCabinetDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/comptabilite/rapprochement-cabinet",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/rapprochement-cabinet/{id}` : écarts compte par compte.
+    pub async fn cg_rapprochement_cabinet(
+        &self,
+        id: Uuid,
+    ) -> Result<RapprochementCabinetDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/rapprochement-cabinet/{id}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/rapprochement-cabinet/{id}/justifier`.
+    pub async fn cg_justifier_ecart(
+        &self,
+        id: Uuid,
+        b: &JustifierEcartBody,
+    ) -> Result<RapprochementCabinetDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/rapprochement-cabinet/{id}/justifier"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/rapprochement-cabinet/{id}/annuler`.
+    pub async fn cg_annuler_balance_cabinet(
+        &self,
+        id: Uuid,
+        b: &AnnulerBalanceCabinetBody,
+    ) -> Result<BalanceCabinetDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/rapprochement-cabinet/{id}/annuler"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/revision?exercice=…`.
+    pub async fn cg_dossier_revision(
+        &self,
+        exercice: Uuid,
+    ) -> Result<DossierRevisionDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/revision?exercice={exercice}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/revision/preparer`.
+    pub async fn cg_preparer_revision(
+        &self,
+        b: &PreparerRevisionBody,
+    ) -> Result<DossierRevisionDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/comptabilite/revision/preparer",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/revision/viser`.
+    pub async fn cg_viser_revision(
+        &self,
+        b: &VisaRevisionBody,
+    ) -> Result<DossierRevisionDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/comptabilite/revision/viser",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/etats/grand-livre?exercice=…&compte=…[&du=…][&au=…]`.
+    pub async fn cg_grand_livre(
+        &self,
+        exercice: Uuid,
+        compte: &str,
+        du: Option<chrono::NaiveDate>,
+        au: Option<chrono::NaiveDate>,
+    ) -> Result<GrandLivreDto, ApiError> {
+        let mut u = format!("/comptabilite/etats/grand-livre?exercice={exercice}&compte={compte}");
+        if let Some(d) = du {
+            u.push_str(&format!("&du={d}"));
+        }
+        if let Some(a) = au {
+            u.push_str(&format!("&au={a}"));
+        }
+        self.appel(Methode::Get, &u, None).await
+    }
+
+    /// `GET /comptabilite/etats/journaux?exercice=…[&du=…][&au=…]`.
+    pub async fn cg_journaux(
+        &self,
+        exercice: Uuid,
+        du: Option<chrono::NaiveDate>,
+        au: Option<chrono::NaiveDate>,
+    ) -> Result<Vec<JournalRecapDto>, ApiError> {
+        let mut u = format!("/comptabilite/etats/journaux?exercice={exercice}");
+        if let Some(d) = du {
+            u.push_str(&format!("&du={d}"));
+        }
+        if let Some(a) = au {
+            u.push_str(&format!("&au={a}"));
+        }
+        self.appel(Methode::Get, &u, None).await
+    }
+
+    /// `GET /comptabilite/etats/balance?exercice=…[&au=…]`.
+    pub async fn cg_balance_detaillee(
+        &self,
+        exercice: Uuid,
+        au: Option<chrono::NaiveDate>,
+    ) -> Result<BalanceDetailleeDto, ApiError> {
+        let mut u = format!("/comptabilite/etats/balance?exercice={exercice}");
+        if let Some(a) = au {
+            u.push_str(&format!("&au={a}"));
+        }
+        self.appel(Methode::Get, &u, None).await
+    }
+
+    /// `GET /comptabilite/etats/balance-agee?exercice=…&au=…`.
+    pub async fn cg_balance_agee(
+        &self,
+        exercice: Uuid,
+        au: chrono::NaiveDate,
+    ) -> Result<BalanceAgeeDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/etats/balance-agee?exercice={exercice}&au={au}"),
+            None,
+        )
+        .await
+    }
 }

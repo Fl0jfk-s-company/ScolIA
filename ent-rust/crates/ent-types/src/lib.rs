@@ -40,6 +40,7 @@ pub mod comptabilite_pieces;
 pub mod comptabilite_regie;
 pub mod comptabilite_notes_frais;
 pub mod comptabilite_recurrences;
+pub mod comptabilite_reglementaire;
 pub mod conseils;
 pub mod demandes;
 pub mod discipline;

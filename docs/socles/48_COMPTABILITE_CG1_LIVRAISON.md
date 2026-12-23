@@ -33,6 +33,21 @@ Trois droits sans rôle par défaut : `budget.lire` (inclus dans les deux autres
 
 Hors de ce lot : enveloppes et crédits par discipline (CGA-131 à CGA-138), engagements (CG4), pré-remplissage depuis le simulateur du 24 et la masse salariale du 49, scénarios de simulation, document de présentation au CA, budget par section analytique. Vérification sur base laissée à la CI (la compilation des tests de `ent-db` dépasse la mémoire de l'environnement local).
 
+## Lettrage, balance du cabinet, dossier de révision (lot CG9b, migration 2990)
+
+- **Lettrage** (`/comptabilite/lettrage*`) : manuel (`comptabilite.saisir`, lignes validées d'un même compte lettrable et d'un même tiers, total débit = total crédit, sinon refus), automatique (règle de la pièce puis règle du montant ; proposition sans effet tant que `appliquer` est faux), délettrage (`comptabilite.valider`, motif obligatoire). Seules les colonnes de lettrage des lignes changent : empreintes et montants des écritures validées restent intacts.
+- **Balance du cabinet** (`/comptabilite/rapprochement-cabinet*`, `comptabilite.valider` pour importer et annuler, `saisir` pour justifier) : import en lignes ou en texte `compte;libellé;débit;crédit`, équilibre exigé, même fichier refusé deux fois, écart compte par compte avec la balance de ScolIA à la date de la balance (concorde, écart, absent d'un côté).
+- **Dossier de révision** (`/comptabilite/revision*`) : par compte, lignes, solde, lignes sans pièce, lignes non lettrées, écart avec la dernière balance du cabinet ; un compte est préparé par une personne puis revu par une autre, à condition que son solde n'ait pas bougé.
+- Écran web : trois sections ajoutées à `/web/comptabilite/ecritures` (Lettrage, Rapprochement avec la balance du cabinet, Dossier de révision). Aucun nom de famille : tiers par numéro, nom avec `facturation.lire` seulement (serveur).
+- Mobile : sans objet pour ce lot (travail de comptable, web seulement, `CG-M1` couvre les écrans mobiles de la comptabilité).
+- Vérifié en local : scénario complet sur PostgreSQL (lettrage, délettrage, auto, import, écarts, justification, annulation, revue, immuabilité) ; tests unitaires des fonctions pures ; clippy et tests de l'écran. Non exécutés en local (mémoire du bac à sable) : les tests `ent-db` et `ent-api` de ce lot, à jouer en CI.
+## Veille réglementaire (lot CG19, migration 2991)
+
+- Catalogue de paramètres datés (R-CG33) : seuils de la commande publique (40 000 € puis 60 000 € HT au 1-4-2026, travaux, seuil européen), taux de TVA, référence de texte de la TVA (CGI jusqu'au 31-12-2026, CIBS au 1-1-2027), version du plan ANC, format du FEC, formats de facture électronique. `POST /comptabilite/reglementation/initialiser` pose les valeurs de départ ; celles marquées « [V-sec] » dans leur source sont à confirmer avec le cabinet.
+- `GET /comptabilite/reglementation/parametres?date=` (valeur en vigueur et prochain changement), `.../parametres/historique?cle=`, `POST .../parametres` (nouvelle valeur strictement postérieure, source obligatoire, genre respecté), `GET/POST .../notes` (notes de version, CGA-362). Lecture `comptabilite.lire`, écriture `comptabilite.parametrer`.
+- Écran : section « Veille réglementaire » de `/web/comptabilite/ecritures`.
+- Non-régression : test `catalogue_coherent_et_fige` (clés uniques, dates croissantes, genre, valeurs clés figées) et test de la valeur en vigueur à une date.
+- Hors lot : branchement des seuils sur les contrôles d'achats (CG3/CG4, PR ouvertes) : ils liront ces paramètres.
 ## Fournisseurs (lot CG5, migration 2967)
 
 Deux droits sans rôle par défaut : `fournisseurs.gerer` (fiches, contacts, vigilance, catégories d'achat, propositions et contre-appels d'IBAN) et `fournisseurs.iban.valider` (valider ou refuser un IBAN). Les réglages des achats (seuils de devis et de direction, tolérance d'écart, carence d'un IBAN, horizon et seuil de double validation des lots) se modifient avec `comptabilite.parametrer`.
@@ -111,6 +126,9 @@ Hors de ce lot (déclaré) : lecture automatique de facture et écran à deux co
 **Tests** : `ent-db` `tests_comptabilite_pieces.rs` (4 scénarios sur Postgres, **en mode RLS stricte**), 10 tests purs des règles, 5 tests du lecteur PDF, 6 tests du modèle d'écran, 1 test du client.
 
 **Non fait, déclaré** : OCR (Q-CG47 : une page scannée donne un texte vide, la facture se saisit à la main) ; courriel dédié et plateforme agréée (CG14) ; découpage d'un PDF multi-factures ; index `pg_trgm` ; IA (CG21b, hors lot) ; rectangle d'image des zones (les zones sont des intervalles de caractères) ; parcours navigateur (axe-core, 375 px) non exécuté ici ; tests HTTP de ces routes ajoutés à la liste « sans session et sans droit » mais non exécutés localement (mémoire).
+## États de contrôle (lot CG9, sans migration)
+
+Lecture seule, droit `comptabilite.lire`, sur les écritures **validées** (le brouillard n'y figure jamais) : **grand livre** d'un compte (période facultative, report de début de période, solde progressif, tiers par numéro ; plafond de 5 000 lignes), **récapitulatif des journaux** (écritures, bornes de numérotation, totaux), **balance à une date** (totaux et soldes par compte, mention d'équilibre), **balance âgée** des tiers (créances : familles, clients, financeurs, personnel ; dettes : fournisseurs) par tranches non échu, 30, 60, 90 jours et plus, sur l'échéance ou à défaut la date d'écriture, les lignes non lettrées les plus anciennes étant réglées en premier, les règlements en trop apparaissant comme avance. Hors de ce lot : lettrage manuel et automatique (CGA-229), rapprochement avec la balance du cabinet (CGA-235), dossier de révision (CGA-239), nom du tiers avec `facturation.lire`.
 ## Trésorerie (lot CG7b, migration 2973)
 
 Trois droits sans rôle par défaut : `tresorerie.lire` (inclus dans les deux autres), `tresorerie.gerer` (comptes bancaires, import des relevés, rapprochement, caisse, prévisions, préparation de l'état mensuel) et `tresorerie.signer` (signer l'état de rapprochement, vérifier un comptage de caisse). Routes sous `/comptabilite/tresorerie/*` (`ent-api/src/comptabilite.rs`), service dans `ent-db/src/comptabilite_tresorerie.rs`, fonctions pures (lecture CAMT.053, OFX et CSV, IBAN, empreintes, score d'appariement) dans `ent-db/src/tresorerie_formats.rs`.
