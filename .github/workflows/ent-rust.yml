@@ -158,6 +158,43 @@ jobs:
       - uses: ./.github/actions/arret-rapide
         if: failure()
 
+  # Gardes statiques (2026-12-19) : tests (registre sur une base PostgreSQL locale, jours UTC et écritures financières sans base) qui, avant, ne tournaient qu'en file de versement
+  # (registre des données, jours UTC, écritures financières). Un défaut y éjectait la PR après 1 h 30 de file et
+  # faisait retomber les PR empilées derrière elle ; sur la PR, il se voit en quelques minutes.
+  backend-gardes:
+    name: Backend — gardes statiques (registre, jours UTC, écritures financières)
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    timeout-minutes: 60
+    env:
+      ENT_DATABASE_URL: postgres://ent_ci@127.0.0.1:5432/ent_ci_test
+      ENT_ENV: test
+    defaults:
+      run:
+        working-directory: ent-rust
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/postgres18
+      - uses: ./.github/actions/postgres-rapide
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
+          cache-on-failure: true
+          workspaces: "ent-rust -> target"
+          shared-key: backend-gardes
+      - name: Gardes statiques
+        run: |
+          $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo test --locked -p ent-db-noyau --lib -- registre_donnees migrate::
+          $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo test --locked -p ent-db --test jour_utc_interdit --test garde_finances_ecritures
+      - uses: ./.github/actions/arret-rapide
+        if: failure()
+
   backend-lint-labo:
     name: Backend — clippy avec la feature labo
     if: github.event.pull_request.draft != true
@@ -387,6 +424,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/postgres18   # PostgreSQL 18 local : plus de pull de registre (18-12, « Data limit exceeded »)
       - uses: ./.github/actions/postgres-rapide
+      - name: "xmllint (test de conformité SEPA au schéma officiel, libxml2-utils absent de l'image)"
+        run: sudo apt-get install -y --no-install-recommends libxml2-utils
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
@@ -436,6 +475,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/postgres18   # PostgreSQL 18 local : plus de pull de registre (18-12, « Data limit exceeded »)
       - uses: ./.github/actions/postgres-rapide
+      - name: "xmllint (test de conformité SEPA au schéma officiel, libxml2-utils absent de l'image)"
+        run: sudo apt-get install -y --no-install-recommends libxml2-utils
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
@@ -473,6 +514,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/postgres18   # PostgreSQL 18 local : plus de pull de registre (18-12, « Data limit exceeded »)
       - uses: ./.github/actions/postgres-rapide
+      - name: "xmllint (test de conformité SEPA au schéma officiel, libxml2-utils absent de l'image)"
+        run: sudo apt-get install -y --no-install-recommends libxml2-utils
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
@@ -501,7 +544,7 @@ jobs:
     # Nom conservé : c'est le contrôle que la règle 6 de PILOTAGE.md attend.
     name: Backend (clippy, compilation, tests)
     if: always() && github.event.pull_request.draft != true
-    needs: [backend-lint, backend-lint-labo, backend-build, backend-archive, tests-labo, tests-sans-labo, tests-rls-stricte, portee, frontend]
+    needs: [backend-lint, backend-gardes, backend-lint-labo, backend-build, backend-archive, tests-labo, tests-sans-labo, tests-rls-stricte, portee, frontend]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -578,7 +621,7 @@ jobs:
           set -eu
           echo "lint=${{ needs.backend-lint.result }} lint-labo=${{ needs.backend-lint-labo.result }} build=${{ needs.backend-build.result }} archive=${{ needs.backend-archive.result }} labo=${{ needs.tests-labo.result }} sans-labo=${{ needs.tests-sans-labo.result }} rls-stricte=${{ needs.tests-rls-stricte.result }} portee=${{ needs.portee.result }} frontend=${{ needs.frontend.result }} (frontend requis : ${{ needs.portee.outputs.frontend }})"
           complet=${{ (github.event_name != 'pull_request' || startsWith(github.head_ref, 'grappe/')) }}
-          for r in "${{ needs.backend-lint.result }}" "${{ needs.backend-lint-labo.result }}" "${{ needs.backend-build.result }}" "${{ needs.portee.result }}"; do
+          for r in "${{ needs.backend-lint.result }}" "${{ needs.backend-gardes.result }}" "${{ needs.backend-lint-labo.result }}" "${{ needs.backend-build.result }}" "${{ needs.portee.result }}"; do
             if [ "$r" != "success" ]; then
               echo "::error::un job requis n'est pas vert ($r) — voir les jobs ci-dessus"
               exit 1
