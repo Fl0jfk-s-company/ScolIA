@@ -221,6 +221,8 @@ pub const BOURSES: &str = "/web/bourses";
 pub const POSTBAC: &str = "/web/postbac";
 /// Socle 51 : colles du colleur (droit `cpge.colles`).
 pub const MES_COLLES: &str = "/web/postbac/colles";
+/// « Mon BTS » de l'étudiant (et des titulaires d'un étudiant mineur).
+pub const MON_BTS: &str = "/web/postbac/mon-bts";
 pub const GUICHET_FINANCIER: &str = "/web/guichet";
 pub const PAYEURS_ELEVE: &str = "/web/payeurs";
 pub const COMPTES_DEBITEURS: &str = "/web/comptes-debiteurs";
