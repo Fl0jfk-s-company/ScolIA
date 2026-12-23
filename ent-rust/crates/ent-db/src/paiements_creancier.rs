@@ -1162,7 +1162,7 @@ impl PgEnt {
         let Ok(mut tx) = self.fin_tx(etab).await else {
             return false;
         };
-        let eleve: Option<(Uuid,)> = sqlx::query_as("SELECT eleve_id FROM ent_eleve_lien_actif WHERE etablissement_id = $1 AND foyer_id = $2 AND est_payeur LIMIT 1")
+        let eleve: Option<(Uuid,)> = sqlx::query_as("SELECT eleve_id FROM ent_fin_payeur_compte WHERE etablissement_id = $1 AND foyer_id = $2 ORDER BY ancien, eleve_id LIMIT 1")
             .bind(etab)
             .bind(foyer)
             .fetch_optional(&mut *tx)

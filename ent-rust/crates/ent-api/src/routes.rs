@@ -14,7 +14,7 @@ use crate::dto::{
     FactureFamilleListItemDto,
     DecisionAbsenceBody, FactureLigneDto, FilDetailDto, JustifierAbsenceBody, MarquerAppelLigneBody,
     MatiereDto,
-    CandidatsMonteeLotDto, ConfigurerAcompteBody, CreerMandatSepaBody, DeposerDocReinscriptionBody,
+    CandidatsMonteeLotDto, ConfigurerAcompteBody, DeposerDocReinscriptionBody,
     AttacherPieceBody, MessageEnvoyeDto, ReglagePlageCalmeBody, RetirerAnnonceBody, VerifierLienBody,
     ChangerStatutRdvPsyBody, CompteProvisionneDto, CreerEntretienPsyBody,
     CreerMsgModeleBody, CreerPassageInfirmerieBody, CreerRdvPsyBody,
@@ -78,7 +78,7 @@ use domain_eleve::{
     annee_scolaire_de, annees_continuum, render_facture_pdf, render_quittance_pdf, reste_a_payer,
     today_utc, CarnetCategorie, ChangeClasse, ChangeMef, ChangeRegime, ChangeSite, ChoisirOptionN1,
     ConfigurerAcompteCampagne, ConfirmerReinscription, CreateEleve, CreerAnnonce, CreerCarnetEntree,
-    CreerFacture, CreerMandatSepa, CreerNotePeriode, DeclareAbsence, DeclarerRetard, DocTiroir, EcheanceCmd,
+    CreerFacture, CreerNotePeriode, DeclareAbsence, DeclarerRetard, DocTiroir, EcheanceCmd,
     SaisirAppreciation,
     EncaisserFacture, ExporterOgec, LigneFactureCmd, MonteeLot, MonteeRapide, MoyenPaiement,
     OptionNature, OuvrirCampagneReinscription, OuvrirFil, PlanifierPrelevement,
@@ -11469,30 +11469,13 @@ async fn list_sepa_mandats(
     Ok(Json(list.iter().map(MandatSepaDto::from).collect()))
 }
 
-async fn creer_sepa_mandat(
-    State(state): State<AppState>,
-    session: EntSession,
-    Json(body): Json<CreerMandatSepaBody>,
-) -> Result<(StatusCode, Json<MandatSepaDto>), (StatusCode, String)> {
-    let mandat = state
-        .ent
-        .creer_mandat_sepa_for_actor(
-            &session.role,
-            session.user_id,
-            CreerMandatSepa {
-                etablissement_id: session.etablissement_id,
-                foyer_id: body.foyer_id,
-                rum: body.rum,
-                iban: body.iban,
-                bic: body.bic,
-                titulaire: body.titulaire,
-                signe_at: Utc::now(),
-                actor_user_id: session.user_id,
-            },
-        )
-        .await
-        .map_err(map_db)?;
-    Ok((StatusCode::CREATED, Json(MandatSepaDto::from(&mandat))))
+/// 07-01 : un mandat naît signé par le payeur ou contrôlé par une seconde personne (`/paiements/mandats`). Cette route le
+/// créait actif d'un seul geste, sur n'importe quel IBAN : elle ne crée plus rien. Liste et révocation restent.
+async fn creer_sepa_mandat(_session: EntSession) -> (StatusCode, String) {
+    (
+        StatusCode::CONFLICT,
+        "un mandat se signe dans l'espace famille, ou s'enregistre avec le document papier signé puis contrôlé par une autre personne".into(),
+    )
 }
 
 async fn revoquer_sepa_mandat(

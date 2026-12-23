@@ -64,6 +64,7 @@ pub mod frm;
 pub mod grilles_structure;
 pub mod groupes_structure;
 pub mod import_siecle;
+pub mod import_sts;
 pub mod incidents_prelevement;
 pub mod inclusion;
 pub mod individu;

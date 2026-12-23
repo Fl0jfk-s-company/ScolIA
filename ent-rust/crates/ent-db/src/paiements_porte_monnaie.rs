@@ -245,7 +245,7 @@ impl PgEnt {
         }
         let mut tx = self.fin_tx(etab).await?;
         let lie: Option<(Uuid,)> = sqlx::query_as(
-            "SELECT l.id FROM ent_eleve_lien_actif l WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.foyer_id = $3 LIMIT 1",
+            "SELECT l.id FROM ent_eleve_lien_actif l WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) = $3 LIMIT 1",
         )
         .bind(etab)
         .bind(b.eleve_id)
@@ -319,7 +319,7 @@ impl PgEnt {
         let rows: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT DISTINCT e.id, e.prenom || ' ' || e.nom FROM ent_eleve_lien_actif l
                JOIN ent_eleve e ON e.etablissement_id = l.etablissement_id AND e.id = l.eleve_id
-              WHERE l.etablissement_id = $1 AND l.foyer_id = $2
+              WHERE l.etablissement_id = $1 AND ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) = $2
                 AND NOT EXISTS (SELECT 1 FROM ent_fin_porte_monnaie p WHERE p.etablissement_id = l.etablissement_id AND p.eleve_id = e.id AND p.categorie = 'cantine')
               ORDER BY 2",
         )
@@ -637,8 +637,8 @@ impl PgEnt {
         .map_err(db)?;
         let famille: Vec<LignePm> = sqlx::query_as(&format!(
             "{SELECT_PM} WHERE p.etablissement_id = $1 AND p.ferme_le IS NULL AND EXISTS (
-                SELECT 1 FROM ent_eleve_lien_actif l WHERE l.etablissement_id = p.etablissement_id AND l.eleve_id = p.eleve_id
-                   AND l.foyer_id = p.foyer_id AND l.user_id = $2 AND l.est_payeur)
+                SELECT 1 FROM ent_fin_payeur_compte pc WHERE pc.etablissement_id = p.etablissement_id
+                   AND pc.foyer_id = p.foyer_id AND pc.user_id = $2)
               ORDER BY e.prenom"
         ))
         .bind(etab)

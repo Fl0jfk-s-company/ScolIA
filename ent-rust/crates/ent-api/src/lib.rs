@@ -73,6 +73,7 @@ mod finances;
 mod finances_comptes;
 mod finances_grilles;
 mod imports_siecle;
+mod imports_sts;
 mod inscriptions;
 mod inscriptions_decisions;
 mod inscriptions_pieces;
@@ -2729,8 +2730,10 @@ mod tests {
         let transport = Arc::new(FakeOidcTransport::new(idp.clone()));
         state.ent.set_oidc_transport(transport.clone());
 
-        // Le compte local existe **déjà** : le SSO ne crée pas de compte.
-        let direction = register_and_login_role(&app, etab, &idp.email, "direction").await;
+        // Le compte local existe **déjà** : le SSO ne crée pas de compte. Celui de la direction, qui déclare elle-même le
+        // fournisseur, ne se rattache jamais par e-mail (audit du 2026-12-22, 01-01 ; `tests_correctif_s01`).
+        let direction = register_and_login_role(&app, etab, &format!("dir-sso-{}@ent.local", Uuid::new_v4()), "direction").await;
+        register_and_login_role(&app, etab, &idp.email, "cpe").await;
         let prof_email = format!("prof-sso-{}@ent.local", Uuid::new_v4());
         let prof = register_and_login_role(&app, etab, &prof_email, "prof").await;
         let parent_email = format!("par-sso-{}@ent.local", Uuid::new_v4());
@@ -2916,7 +2919,7 @@ mod tests {
         let session = json_body(complete).await;
         assert_eq!(session["mfa_required"], false);
         assert_eq!(session["etablissement_id"], etab.to_string());
-        assert_eq!(session["role"], "direction");
+        assert_eq!(session["role"], "cpe");
         assert_eq!(session["email"], idp.email);
         assert!(session["token"].is_string(), "session ouverte après vérification");
 
