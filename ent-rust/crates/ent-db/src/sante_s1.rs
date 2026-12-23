@@ -934,7 +934,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let eleve = self.eleve_majeur_du_compte(&mut tx, etab, acteur, role).await?;
         let lie: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_actif
+            "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_famille
                              WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3)",
         )
         .bind(etab)

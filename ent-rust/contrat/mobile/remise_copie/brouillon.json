@@ -1,0 +1,36 @@
+{
+  "corps": {
+    "brouillon": {
+      "commentaire": null,
+      "enregistre_le": null,
+      "pieces": [],
+      "texte": "Début de réponse"
+    },
+    "cloture_ramassage_le": null,
+    "delai_accorde": false,
+    "demande_delai": null,
+    "depots": [],
+    "echeance_heure": "18:00:00",
+    "echeance_jour": "2026-12-21",
+    "echeance_le": "2026-12-21T17:00:00Z",
+    "eleve_id": "00000000-0000-0000-0000-0000000002bc",
+    "etat": "brouillon",
+    "formats": [
+      "pdf"
+    ],
+    "groupe": null,
+    "nb_depots": 0,
+    "peut_deposer": true,
+    "raison_fermeture": null,
+    "remise_par_groupe": false,
+    "rendu": "en_ligne",
+    "retard_accepte": true,
+    "retour": null,
+    "signalement_le": null,
+    "statut": "a_faire",
+    "titre": "Fiche de potions",
+    "travail_id": "00000000-0000-0000-0000-000000000001"
+  },
+  "route": "PUT /cahier/c5/travaux/{id}/brouillon",
+  "statut": 200
+}

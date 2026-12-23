@@ -841,6 +841,17 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+            // Reçu : le payeur sait que le prélèvement est passé (une notification par encaissement, rejouable sans doublon).
+            notifier_payeurs(
+                &mut tx,
+                etab,
+                foyer,
+                enc,
+                "fin.recu",
+                "Paiement reçu",
+                "Votre prélèvement a bien été encaissé. Le paiement figure dans vos factures.",
+            )
+            .await?;
             rapport.executes += 1;
             rapport.montant_centimes += montant;
         }
@@ -1172,7 +1183,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        publier_finance(
+        let evt_reglement = publier_finance(
             &mut tx,
             etab,
             types::FAC_REGLEMENT,
@@ -1183,6 +1194,17 @@ impl PgEnt {
                     "moyen": b.moyen, "impute_centimes": b.montant_centimes - restant }),
             Some(actor),
             Causalite::default(),
+        )
+        .await?;
+        // Reçu : le payeur est prévenu que son règlement est enregistré (ENT, e-mail et push neutres).
+        notifier_payeurs(
+            &mut tx,
+            etab,
+            b.foyer_id,
+            evt_reglement.id,
+            "fin.recu",
+            "Paiement reçu",
+            "Votre paiement a bien été enregistré. Il figure dans vos factures.",
         )
         .await?;
         journaliser_tx(

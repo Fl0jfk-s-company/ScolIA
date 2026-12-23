@@ -1,0 +1,12 @@
+{
+  "corps": {
+    "eleve_id": "00000000-0000-0000-0000-000000000065",
+    "eleve_nom": "MARTIN Léa",
+    "envoye_le": "2027-03-08T09:05:00Z",
+    "mouvement_id": "00000000-0000-0000-0000-000000000001",
+    "retour_le": null,
+    "statut": "en_route"
+  },
+  "route": "POST /sante/mouvements/envois",
+  "statut": 201
+}

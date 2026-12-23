@@ -106,8 +106,8 @@ fn vue(s: StatistiquesAssiduite) -> impl IntoView {
             {s.effectif} " élèves"
         </p>
         <h2 class="vs-section-titre">"Par niveau"</h2>
-        <table class="jvs-tableau">
-            <thead><tr><th>"Niveau"</th><th>"Effectif"</th><th>"Absences"</th><th>"Non justifiées"</th><th>"Taux"</th></tr></thead>
+        <table class="jvs-tableau"><caption class="ui-sr">"Absences par niveau"</caption>
+            <thead><tr><th scope="col">"Niveau"</th><th scope="col">"Effectif"</th><th scope="col">"Absences"</th><th scope="col">"Non justifiées"</th><th scope="col">"Taux"</th></tr></thead>
             <tbody>
                 {s.niveaux.into_iter().map(|n| view! {
                     <tr><td>{n.niveau}</td><td>{n.effectif}</td><td>{n.demi_journees_absence}</td><td>{n.dont_non_justifiees}</td><td>{taux_texte(n.taux)}</td></tr>
@@ -115,8 +115,8 @@ fn vue(s: StatistiquesAssiduite) -> impl IntoView {
             </tbody>
         </table>
         <h2 class="vs-section-titre">"Par classe"</h2>
-        <table class="jvs-tableau">
-            <thead><tr><th>"Classe"</th><th>"Effectif"</th><th>"Demi-journées de classe"</th><th>"Absences"</th><th>"Non justifiées"</th><th>"Élèves concernés"</th><th>"Taux"</th></tr></thead>
+        <table class="jvs-tableau"><caption class="ui-sr">"Absences par classe"</caption>
+            <thead><tr><th scope="col">"Classe"</th><th scope="col">"Effectif"</th><th scope="col">"Demi-journées de classe"</th><th scope="col">"Absences"</th><th scope="col">"Non justifiées"</th><th scope="col">"Élèves concernés"</th><th scope="col">"Taux"</th></tr></thead>
             <tbody>
                 {s.classes.into_iter().map(|c| view! {
                     <tr><td>{c.classe}</td><td>{c.effectif}</td><td>{c.demi_journees_classe}</td><td>{c.demi_journees_absence}</td><td>{c.dont_non_justifiees}</td><td>{c.eleves_concernes}</td><td>{taux_texte(c.taux)}</td></tr>
@@ -124,8 +124,8 @@ fn vue(s: StatistiquesAssiduite) -> impl IntoView {
             </tbody>
         </table>
         <h2 class="vs-section-titre">"Par jour de la semaine"</h2>
-        <table class="jvs-tableau">
-            <thead><tr><th>"Jour"</th><th>"Matin"</th><th>"Après-midi"</th></tr></thead>
+        <table class="jvs-tableau"><caption class="ui-sr">"Absences par jour de la semaine"</caption>
+            <thead><tr><th scope="col">"Jour"</th><th scope="col">"Matin"</th><th scope="col">"Après-midi"</th></tr></thead>
             <tbody>
                 {s.jours.into_iter().map(|j| view! {
                     <tr><td>{jour_semaine(j.jour_semaine)}</td><td>{j.matin}</td><td>{j.apres_midi}</td></tr>

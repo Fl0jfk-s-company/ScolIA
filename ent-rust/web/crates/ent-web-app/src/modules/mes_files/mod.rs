@@ -78,7 +78,7 @@ fn Tuile(tuile: TuileFile, maintenant: chrono::DateTime<chrono::Utc>) -> impl In
                 </span>
             </div>
             {lien.map(|l| view! {
-                <a class="ui-bouton ui-bouton--secondaire" href=l aria-label=format!("Ouvrir la file : {libelle}")>"Ouvrir"</a>
+                <a class="ui-btn ui-btn--secondaire" href=l aria-label=format!("Ouvrir la file : {libelle}")>"Ouvrir"</a>
             })}
         </li>
     }
@@ -125,7 +125,7 @@ fn ContenuFile(file: FileAfaire, ecriture: Ecriture) -> impl IntoView {
             titre=libelle
             sous_titre="Une tâche prise par un collègue n'est plus à vous : première prise gagnante.".to_string()
         />
-        <p><a class="ui-bouton ui-bouton--secondaire" href="/web/mes-files">"Toutes mes files"</a></p>
+        <p><a class="ui-btn ui-btn--secondaire" href="/web/mes-files">"Toutes mes files"</a></p>
         {if vide {
             view! { <EtatVide titre="Rien à traiter dans cette file"/> }.into_any()
         } else {
@@ -204,7 +204,7 @@ fn LigneTache(
             })}
             {ouvrir.map(|a| match a {
                 ActionTache::Lien { libelle, lien } => view! {
-                    <a class="ui-bouton ui-bouton--secondaire" href=lien>{libelle}</a>
+                    <a class="ui-btn ui-btn--secondaire" href=lien>{libelle}</a>
                 }.into_any(),
                 ActionTache::Carte { .. } => ().into_any(),
             })}

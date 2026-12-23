@@ -1,0 +1,82 @@
+{
+  "corps": {
+    "controles": {
+      "depassement": false,
+      "devis_fournis": 0,
+      "devis_requis": false,
+      "disponibles": [
+        {
+          "budgete": true,
+          "compte_libelle": "Fournitures administratives",
+          "compte_numero": "606400",
+          "demande_centimes": 10000,
+          "disponible_apres_centimes": 120000,
+          "realise_centimes": 50000,
+          "reserve_centimes": 20000,
+          "vote_centimes": 200000
+        }
+      ],
+      "doublon_probable": null,
+      "niveau_requis": "responsable",
+      "seuil_devis_centimes": 150000,
+      "seuil_direction_centimes": 500000
+    },
+    "demande": {
+      "annulee_motif": null,
+      "cree_le": "2027-03-08T08:45:00Z",
+      "date_souhaitee": "2027-03-20",
+      "demandeur_user_id": "00000000-0000-0000-0000-000000000002",
+      "depassement": false,
+      "derogation_devis_motif": null,
+      "etape_attendue": "responsable",
+      "etat": "soumise",
+      "fournisseur_id": null,
+      "fournisseur_numero": null,
+      "fournisseur_suggere": "Bureau Vallée",
+      "id": "00000000-0000-0000-0000-000000000001",
+      "justification": "Stock épuisé",
+      "lieu_livraison": "Secrétariat",
+      "motif_decision": null,
+      "nb_devis": 0,
+      "niveau_requis": "responsable",
+      "numero": "DA-2027-0012",
+      "objet": "Ramettes de papier A4",
+      "soumise_le": "2027-03-08T09:00:00Z",
+      "total_ht_centimes": 10000,
+      "total_ttc_centimes": 12000,
+      "total_tva_centimes": 2000,
+      "valide_1_le": null,
+      "valide_1_par_user_id": null,
+      "valide_2_le": null,
+      "valide_2_par_user_id": null
+    },
+    "devis": [],
+    "lignes": [
+      {
+        "article_code": null,
+        "categorie_code": "fournitures",
+        "compte_numero": "606400",
+        "designation": "Ramette A4 80 g",
+        "id": "00000000-0000-0000-0000-00000000000a",
+        "ordre": 1,
+        "pu_ht_centimes": 500,
+        "quantite": 20,
+        "total_ht_centimes": 10000,
+        "total_tva_centimes": 2000,
+        "tva_bp": 2000,
+        "unite": "ramette"
+      }
+    ],
+    "validations": [
+      {
+        "decision": "soumise",
+        "etape": "soumission",
+        "le": "2027-03-08T09:00:00Z",
+        "motif": null,
+        "par_user_id": "00000000-0000-0000-0000-000000000002"
+      }
+    ]
+  },
+  "route": "GET /comptabilite/achats/demandes/{id}",
+  "statut": 200
+}
