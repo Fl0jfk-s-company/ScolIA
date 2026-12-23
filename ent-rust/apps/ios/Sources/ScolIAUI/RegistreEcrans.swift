@@ -21,6 +21,7 @@ enum RegistreEcrans {
             ecranEvaluationsNonPubliees,
             ecranMesMissions,
             ecranFacturesAViser,
+            ecranPhotoFacture,
             ecranAnnuaire,
             ecranCdi,
             ecranCdiComptoir,

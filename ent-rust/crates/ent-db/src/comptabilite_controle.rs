@@ -4,6 +4,7 @@
 //!
 //! Hors de ce lot : lettrage manuel et automatique (CGA-229), rapprochement avec la balance du cabinet (CGA-235), dossier de révision.
 
+use crate::comptabilite_cloture::DATE_COMPTABLE;
 use crate::comptabilite::entite_id;
 use crate::internat_nuit::{conflit, db, refus};
 use crate::service::{EntDbError, PgEnt};
@@ -86,11 +87,11 @@ impl PgEnt {
         }
         let report: i64 = match du {
             Some(du) => sqlx::query_scalar(
-                "SELECT COALESCE(sum(l.debit_centimes - l.credit_centimes), 0)::BIGINT \
+                &format!("SELECT COALESCE(sum(l.debit_centimes - l.credit_centimes), 0)::BIGINT \
                    FROM ent_cg_ecriture_ligne l \
                    JOIN ent_cg_ecriture e ON e.etablissement_id = l.etablissement_id AND e.id = l.ecriture_id \
-                        AND e.etat = 'validee' AND e.exercice_id = $2 AND e.date_ecriture < $4 \
-                  WHERE l.etablissement_id = $1 AND l.compte_id = $3",
+                        AND e.etat = 'validee' AND e.exercice_id = $2 AND {d} < $4 \
+                  WHERE l.etablissement_id = $1 AND l.compte_id = $3", d = DATE_COMPTABLE),
             )
             .bind(etab)
             .bind(exercice)
@@ -102,7 +103,7 @@ impl PgEnt {
             None => 0,
         };
         let rows: Vec<(NaiveDate, String, Option<i64>, Option<String>, String, Option<String>, i64, i64)> = sqlx::query_as(
-            "SELECT e.date_ecriture, j.code, e.numero, e.piece_ref, COALESCE(l.libelle, e.libelle), t.numero, \
+            &format!("SELECT {d}, j.code, e.numero, e.piece_ref, COALESCE(l.libelle, e.libelle), t.numero, \
                     l.debit_centimes, l.credit_centimes \
                FROM ent_cg_ecriture_ligne l \
                JOIN ent_cg_ecriture e ON e.etablissement_id = l.etablissement_id AND e.id = l.ecriture_id \
@@ -110,8 +111,8 @@ impl PgEnt {
                JOIN ent_cg_journal j ON j.etablissement_id = e.etablissement_id AND j.id = e.journal_id \
                LEFT JOIN ent_cg_tiers t ON t.etablissement_id = l.etablissement_id AND t.id = l.tiers_id \
               WHERE l.etablissement_id = $1 AND l.compte_id = $3 \
-                AND ($4::DATE IS NULL OR e.date_ecriture >= $4) AND ($5::DATE IS NULL OR e.date_ecriture <= $5) \
-              ORDER BY e.date_ecriture, e.numero NULLS LAST, l.ordre LIMIT $6",
+                AND ($4::DATE IS NULL OR {d} >= $4) AND ($5::DATE IS NULL OR {d} <= $5) \
+              ORDER BY {d}, e.numero NULLS LAST, l.ordre LIMIT $6", d = DATE_COMPTABLE),
         )
         .bind(etab)
         .bind(exercice)
@@ -186,14 +187,14 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows: Vec<(String, String, i64, Option<i64>, Option<i64>, i64, i64)> = sqlx::query_as(
-            "SELECT j.code, j.libelle, count(DISTINCT e.id), min(e.numero), max(e.numero), \
+            &format!("SELECT j.code, j.libelle, count(DISTINCT e.id), min(e.numero), max(e.numero), \
                     COALESCE(sum(l.debit_centimes), 0)::BIGINT, COALESCE(sum(l.credit_centimes), 0)::BIGINT \
                FROM ent_cg_ecriture e \
                JOIN ent_cg_journal j ON j.etablissement_id = e.etablissement_id AND j.id = e.journal_id \
                JOIN ent_cg_ecriture_ligne l ON l.etablissement_id = e.etablissement_id AND l.ecriture_id = e.id \
               WHERE e.etablissement_id = $1 AND e.exercice_id = $2 AND e.etat = 'validee' \
-                AND ($3::DATE IS NULL OR e.date_ecriture >= $3) AND ($4::DATE IS NULL OR e.date_ecriture <= $4) \
-              GROUP BY j.code, j.libelle ORDER BY j.code",
+                AND ($3::DATE IS NULL OR {d} >= $3) AND ($4::DATE IS NULL OR {d} <= $4) \
+              GROUP BY j.code, j.libelle ORDER BY j.code", d = DATE_COMPTABLE),
         )
         .bind(etab)
         .bind(exercice)
@@ -230,13 +231,13 @@ impl PgEnt {
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows: Vec<(String, String, i64, i64)> = sqlx::query_as(
-            "SELECT c.numero, c.libelle, COALESCE(sum(l.debit_centimes), 0)::BIGINT, COALESCE(sum(l.credit_centimes), 0)::BIGINT \
+            &format!("SELECT c.numero, c.libelle, COALESCE(sum(l.debit_centimes), 0)::BIGINT, COALESCE(sum(l.credit_centimes), 0)::BIGINT \
                FROM ent_cg_ecriture_ligne l \
                JOIN ent_cg_ecriture e ON e.etablissement_id = l.etablissement_id AND e.id = l.ecriture_id \
-                    AND e.etat = 'validee' AND e.exercice_id = $2 AND ($3::DATE IS NULL OR e.date_ecriture <= $3) \
+                    AND e.etat = 'validee' AND e.exercice_id = $2 AND ($3::DATE IS NULL OR {d} <= $3) \
                JOIN ent_cg_compte c ON c.etablissement_id = l.etablissement_id AND c.id = l.compte_id \
               WHERE l.etablissement_id = $1 \
-              GROUP BY c.numero, c.libelle ORDER BY c.numero",
+              GROUP BY c.numero, c.libelle ORDER BY c.numero", d = DATE_COMPTABLE),
         )
         .bind(etab)
         .bind(exercice)
@@ -283,13 +284,13 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // (numéro, type, date d'échéance ou d'écriture, débit, crédit)
         let rows: Vec<(String, String, NaiveDate, i64, i64)> = sqlx::query_as(
-            "SELECT t.numero, t.type, COALESCE(l.echeance, e.date_ecriture), l.debit_centimes, l.credit_centimes \
+            &format!("SELECT t.numero, t.type, COALESCE(l.echeance, {d}), l.debit_centimes, l.credit_centimes \
                FROM ent_cg_ecriture_ligne l \
                JOIN ent_cg_ecriture e ON e.etablissement_id = l.etablissement_id AND e.id = l.ecriture_id \
-                    AND e.etat = 'validee' AND e.exercice_id = $2 AND e.date_ecriture <= $3 \
+                    AND e.etat = 'validee' AND e.exercice_id = $2 AND {d} <= $3 \
                JOIN ent_cg_tiers t ON t.etablissement_id = l.etablissement_id AND t.id = l.tiers_id \
               WHERE l.etablissement_id = $1 AND l.lettrage_code IS NULL \
-              ORDER BY t.numero, COALESCE(l.echeance, e.date_ecriture), e.numero, l.ordre",
+              ORDER BY t.numero, COALESCE(l.echeance, {d}), e.numero, l.ordre", d = DATE_COMPTABLE),
         )
         .bind(etab)
         .bind(exercice)
