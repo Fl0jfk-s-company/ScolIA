@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
+use crate::evaluations_v1::{verrouiller_etat_classe_tx, PeriodeEleve};
 use crate::outbox::Publier;
 use crate::ref_commun::db;
 use crate::sante_s1::{introuvable, refus};
@@ -364,28 +365,47 @@ pub(crate) async fn c_etat_periode(conn: &mut PgConnection, etab: Uuid, periode_
     .map_err(db)
 }
 
-/// Une période arrêtée ne se modifie plus par cette voie (la demande de correction viendra avec la suite du lot) : l'état est
-/// celui de la classe de l'élève à cette date (socle 21).
-async fn c2_exiger_periode_ouverte(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, date: NaiveDate) -> Result<(), EntDbError> {
-    let periode: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_note_periode WHERE etablissement_id = $1 AND $2 BETWEEN date_debut AND date_fin ORDER BY date_debut LIMIT 1")
-        .bind(etab)
-        .bind(date)
-        .fetch_optional(&mut *conn)
-        .await
-        .map_err(db)?;
-    let Some((periode,)) = periode else { return Ok(()) };
+/// Une période arrêtée ne se modifie plus par cette voie (la demande de correction viendra avec la suite du lot). La période
+/// est celle de la périodisation de la classe de l'élève à cette date (semestres ou trimestres), et son état est lu verrouillé.
+async fn c2_exiger_periode_ouverte(tx: &mut TenantTx<'_>, etab: Uuid, eleve: Uuid, date: NaiveDate) -> Result<(), EntDbError> {
     let classe: Option<Uuid> = sqlx::query_scalar("SELECT eva_classe_rattachement($1, $2, $3, $3)")
         .bind(etab)
         .bind(eleve)
         .bind(date)
-        .fetch_one(&mut *conn)
+        .fetch_one(&mut **tx)
         .await
         .map_err(db)?;
     let Some(classe) = classe else { return Ok(()) };
-    match c_etat_periode(conn, etab, periode, classe).await?.as_deref() {
-        None | Some("ouverte") => Ok(()),
-        Some(_) => Err(refus(RefusMetier::Conflit, "période arrêtée : le positionnement ne se modifie plus (demande de correction à la direction)")),
+    let periode: Option<Option<Uuid>> = sqlx::query_scalar(
+        "SELECT ent_periode_choisir(c.etablissement_id, ent_periodisation_pour_classe(c.etablissement_id, c.id), $3, $3, c.annee_id)
+           FROM ent_classe c WHERE c.etablissement_id = $1 AND c.id = $2",
+    )
+    .bind(etab)
+    .bind(classe)
+    .bind(date)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(db)?;
+    let Some(periode_id) = periode.flatten() else { return Ok(()) };
+    let p = PeriodeEleve { classe_id: classe, periode_id, etat: "ouverte".into(), date_arret_effective: None };
+    if verrouiller_etat_classe_tx(tx, etab, p).await?.etat != "ouverte" {
+        return Err(refus(RefusMetier::Conflit, "période arrêtée : le positionnement ne se modifie plus (demande de correction à la direction)"));
     }
+    Ok(())
+}
+
+/// Comme [`c_etat_periode`], pour une écriture : l'état de la classe est verrouillé jusqu'à la fin de la transaction.
+pub(crate) async fn c_etat_periode_verrouille(tx: &mut TenantTx<'_>, etab: Uuid, periode_note: Uuid, classe: Uuid) -> Result<Option<String>, EntDbError> {
+    let periode: Option<Uuid> = sqlx::query_scalar("SELECT ent_periode_de_note_pour_classe($1, $2, $3)")
+        .bind(etab)
+        .bind(periode_note)
+        .bind(classe)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(db)?;
+    let Some(periode_id) = periode else { return Ok(None) };
+    let p = PeriodeEleve { classe_id: classe, periode_id, etat: "ouverte".into(), date_arret_effective: None };
+    Ok(Some(verrouiller_etat_classe_tx(tx, etab, p).await?.etat))
 }
 
 /// Échelle de positionnement d'un élément : celle que le référentiel lui impose (CECRL, LSL, acquis : lot C7a), à défaut

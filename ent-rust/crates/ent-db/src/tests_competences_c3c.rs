@@ -59,3 +59,100 @@ async fn les_projets_se_declarent_se_rattachent_et_ne_se_suppriment_pas() {
         assert!(sqlx::query(sql).bind(etab).execute(ent.pool_verif()).await.is_err(), "{sql} doit être refusé");
     }
 }
+
+fn rattachement(projet_id: Uuid, eleve_id: Uuid, du: chrono::NaiveDate, au: Option<chrono::NaiveDate>) -> RattacherEleve {
+    RattacherEleve { projet_id, eleve_id, du, au }
+}
+
+#[tokio::test]
+async fn la_cloture_garde_qui_et_quand_et_ne_se_rouvre_pas() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let m = monde(&ent, &cast).await;
+    let (etab, prof, dir, eleve) = (m.etab, cast.prof.user_id, cast.direction.user_id, m.eleves[0]);
+    let p = ent.competences_projet_declarer_for_actor(etab, prof, "prof", projet(&m, "epi")).await.unwrap();
+    let du = p.du;
+    let jours = chrono::Duration::days;
+    ent.competences_projet_rattacher_for_actor(etab, prof, "prof", rattachement(p.id, eleve, du, None)).await.unwrap();
+    // Un rattachement commencé après la date demandée bloque la clôture.
+    ent.competences_projet_rattacher_for_actor(etab, prof, "prof", rattachement(p.id, m.eleves[1], du + jours(20), None)).await.unwrap();
+    assert!(ent.competences_projet_clore_for_actor(etab, prof, "prof", p.id, du + jours(10)).await.is_err());
+    let fin = du + jours(30);
+    ent.competences_projet_clore_for_actor(etab, prof, "prof", p.id, fin).await.unwrap();
+    let (par, date): (Option<Uuid>, bool) = sqlx::query_as("SELECT clos_par, clos_le IS NOT NULL FROM cmp_projet WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(p.id)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!((par, date), (Some(prof), true));
+    // Pas de réouverture, même par la direction ; la même clôture répétée passe.
+    assert!(ent.competences_projet_clore_for_actor(etab, prof, "prof", p.id, fin + jours(10)).await.is_err());
+    assert!(ent.competences_projet_clore_for_actor(etab, dir, "direction", p.id, fin + jours(10)).await.is_err());
+    assert!(ent.competences_projet_clore_for_actor(etab, prof, "prof", p.id, fin).await.is_ok());
+    let r = ent.competences_projet_rattacher_for_actor(etab, prof, "prof", rattachement(p.id, eleve, du, None)).await.unwrap();
+    assert_eq!(r.au, Some(fin), "sans fin demandée, le rattachement reste borné");
+    assert!(ent.competences_projet_rattacher_for_actor(etab, prof, "prof", rattachement(p.id, eleve, du, Some(fin + jours(5)))).await.is_err());
+    for sql in [
+        "UPDATE cmp_projet SET au = au + 1 WHERE etablissement_id = $1",
+        "UPDATE cmp_projet SET clos_le = NULL, clos_par = NULL WHERE etablissement_id = $1",
+        "UPDATE cmp_projet_eleve SET au = NULL WHERE etablissement_id = $1",
+    ] {
+        assert!(sqlx::query(sql).bind(etab).execute(ent.pool_verif()).await.is_err(), "{sql} doit être refusé");
+    }
+}
+
+#[tokio::test]
+async fn un_rattachement_termine_ne_se_rouvre_pas() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let m = monde(&ent, &cast).await;
+    let (etab, prof, eleve) = (m.etab, cast.prof.user_id, m.eleves[0]);
+    let p = ent.competences_projet_declarer_for_actor(etab, prof, "prof", projet(&m, "ap")).await.unwrap();
+    let du = p.du;
+    let fin = du + chrono::Duration::days(10);
+    ent.competences_projet_rattacher_for_actor(etab, prof, "prof", rattachement(p.id, eleve, du, Some(fin))).await.unwrap();
+    assert!(ent.competences_projet_rattacher_for_actor(etab, prof, "prof", rattachement(p.id, eleve, du, None)).await.is_err());
+    assert!(ent.competences_projet_rattacher_for_actor(etab, prof, "prof", rattachement(p.id, eleve, du, Some(fin + chrono::Duration::days(1)))).await.is_err());
+}
+
+#[tokio::test]
+async fn declarer_clore_et_lire_les_projets_sont_reserves() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let m = monde(&ent, &cast).await;
+    let (etab, prof, dir, compta) = (m.etab, cast.prof.user_id, cast.direction.user_id, cast.compta.user_id);
+    assert!(ent.competences_projet_declarer_for_actor(etab, compta, "compta", projet(&m, "epi")).await.is_err());
+    let p = ent.competences_projet_declarer_for_actor(etab, dir, "direction", projet(&m, "epi")).await.unwrap();
+    let fin = p.du + chrono::Duration::days(30);
+    // Ni le comptable, ni un professeur étranger aux cours du projet.
+    assert!(ent.competences_projet_clore_for_actor(etab, compta, "compta", p.id, fin).await.is_err());
+    assert!(ent.competences_projet_clore_for_actor(etab, m.autre_prof, "prof", p.id, fin).await.is_err());
+    assert!(ent.competences_projets_eleve_for_actor(etab, compta, "compta", m.eleves[0]).await.is_err());
+    // Professeur d'un des cours, sans en être l'auteur.
+    assert!(ent.competences_projet_clore_for_actor(etab, prof, "prof", p.id, fin).await.is_ok());
+    // La direction clôt le projet d'un professeur.
+    let q = ent.competences_projet_declarer_for_actor(etab, prof, "prof", projet(&m, "ap")).await.unwrap();
+    assert!(ent.competences_projet_clore_for_actor(etab, dir, "direction", q.id, fin).await.is_ok());
+}
+
+#[tokio::test]
+async fn les_projets_d_un_eleve_sans_doublon_et_avec_les_fiches_absorbees() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let m = monde(&ent, &cast).await;
+    let (etab, prof, dir) = (m.etab, cast.prof.user_id, cast.direction.user_id);
+    let (garde, absorbe) = (m.eleves[0], m.eleves[1]);
+    let p = ent.competences_projet_declarer_for_actor(etab, prof, "prof", projet(&m, "epi")).await.unwrap();
+    let q = ent.competences_projet_declarer_for_actor(etab, prof, "prof", projet(&m, "ap")).await.unwrap();
+    let du = p.du;
+    let jours = chrono::Duration::days;
+    ent.competences_projet_rattacher_for_actor(etab, prof, "prof", rattachement(p.id, garde, du, Some(du + jours(5)))).await.unwrap();
+    ent.competences_projet_rattacher_for_actor(etab, prof, "prof", rattachement(p.id, garde, du + jours(10), None)).await.unwrap();
+    ent.competences_projet_rattacher_for_actor(etab, prof, "prof", rattachement(q.id, absorbe, du, None)).await.unwrap();
+    assert_eq!(ent.competences_projets_eleve_for_actor(etab, dir, "direction", garde).await.unwrap().len(), 1);
+    sqlx::query("UPDATE ent_eleve SET fusionne_dans = $3 WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(absorbe)
+        .bind(garde)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(ent.competences_projets_eleve_for_actor(etab, dir, "direction", garde).await.unwrap().len(), 2);
+}

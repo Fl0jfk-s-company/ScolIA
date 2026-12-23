@@ -1,9 +1,9 @@
 //! Socle 22 (compétences), lot C3c : projets du bilan périodique — EPI, AP, parcours (`22_COMPETENCES.md` §17.3 CMP-116, CMP-145).
-//! Migration 2451. Un projet de l'année, ses cours, les élèves rattachés (dates). Ni suppression ni réécriture de l'identité : on clôt.
-//! Droit : déclarer = personnel (direction, administrateur, professeurs) ; rattacher un élève = direction/administrateur, ou le
-//! personnel autorisé à évaluer cet élève ; lire les projets d'un élève = `competences.lire` sur cet élève.
+//! Migration 2453. Un projet de l'année, ses cours, les élèves rattachés (dates). Ni suppression ni réécriture de l'identité : on clôt.
+//! Droit : déclarer = `competences.projet_declare` (direction, professeurs) ; clore = l'auteur, un professeur d'un des cours du
+//! projet ou la direction ; rattacher un élève et lire ses projets = direction/administrateur ou `competences.evaluer` sur lui.
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use ent_auth::{Action, Role};
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use crate::ref_commun::db;
 use crate::sante_s1::{introuvable, refus};
+use crate::sante_s2c::jour_etab;
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
 
@@ -67,9 +68,7 @@ fn est_personnel(role: &str) -> bool {
 impl PgEnt {
     /// Déclare un projet de l'année avec les cours qui le portent (CMP-116).
     pub async fn competences_projet_declarer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: DeclarerProjet) -> Result<ProjetVue, EntDbError> {
-        if !est_personnel(role) {
-            return Err(introuvable());
-        }
+        self.c1_exiger(etab, acteur, role, Action::CompetencesProjetDeclarer).await?;
         let intitule = cmd.intitule.trim().to_string();
         let thematique = cmd.thematique.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string);
         if !NATURES.contains(&cmd.nature.as_str())
@@ -128,30 +127,80 @@ impl PgEnt {
         Ok(v)
     }
 
-    /// Clôt un projet (date de fin) ; il ne se supprime pas.
+    /// Clôt un projet (date de fin, qui et quand) ; il ne se supprime pas et ne se rouvre pas.
     pub async fn competences_projet_clore_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, projet: Uuid, au: NaiveDate) -> Result<ProjetVue, EntDbError> {
-        let _ = acteur;
-        if !est_personnel(role) {
-            return Err(introuvable());
-        }
+        self.c1_exiger(etab, acteur, role, Action::CompetencesProjetDeclarer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let n = sqlx::query("UPDATE cmp_projet SET au = $3, modifie_le = now() WHERE etablissement_id = $1 AND id = $2 AND du <= $3")
+        let ligne: Option<(NaiveDate, Option<NaiveDate>, Option<DateTime<Utc>>, Uuid)> =
+            sqlx::query_as("SELECT du, au, clos_le, cree_par FROM cmp_projet WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+                .bind(etab)
+                .bind(projet)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
+        let (du, fin_prevue, clos_le, auteur) = ligne.ok_or_else(introuvable)?;
+        if auteur != acteur && !matches!(Role::parse(role), Some(Role::Admin | Role::Direction)) {
+            let jour = jour_etab(&mut tx, etab).await?;
+            let prof: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM cmp_projet_cours pc
+                                 WHERE pc.etablissement_id = $1 AND pc.projet_id = $2 AND ent_prof_sur_cours($1, pc.cours_id, $3, $4, true))",
+            )
             .bind(etab)
             .bind(projet)
-            .bind(au)
-            .execute(&mut *tx)
+            .bind(acteur)
+            .bind(jour)
+            .fetch_one(&mut *tx)
             .await
-            .map_err(db)?
-            .rows_affected();
-        if n == 0 {
-            return Err(refus(RefusMetier::Invalide, "projet inconnu ou date de fin antérieure au début"));
+            .map_err(db)?;
+            if !prof {
+                return Err(EntDbError::Forbidden);
+            }
+        }
+        if clos_le.is_some() {
+            // La même clôture répétée ne change rien.
+            if fin_prevue != Some(au) {
+                return Err(refus(RefusMetier::Conflit, "projet déjà clos : la clôture ne se modifie plus"));
+            }
+        } else {
+            if au < du {
+                return Err(refus(RefusMetier::Invalide, "date de fin antérieure au début"));
+            }
+            if fin_prevue.is_some_and(|f| au > f) {
+                return Err(refus(RefusMetier::Conflit, "la clôture ne repousse pas la fin du projet"));
+            }
+            let apres: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM cmp_projet_eleve WHERE etablissement_id = $1 AND projet_id = $2 AND du > $3)")
+                .bind(etab)
+                .bind(projet)
+                .bind(au)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+            if apres {
+                return Err(refus(RefusMetier::Conflit, "des rattachements commencent après cette date"));
+            }
+            // Les rattachements encore ouverts au-delà s'arrêtent à la clôture.
+            sqlx::query("UPDATE cmp_projet_eleve SET au = $3, modifie_le = now() WHERE etablissement_id = $1 AND projet_id = $2 AND (au IS NULL OR au > $3)")
+                .bind(etab)
+                .bind(projet)
+                .bind(au)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+            sqlx::query("UPDATE cmp_projet SET au = $3, clos_par = $4, clos_le = now(), modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(projet)
+                .bind(au)
+                .bind(acteur)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
         }
         let v = projet_vue(&mut tx, etab, projet).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
-    /// Rattache un élève à un projet (CMP-145). Un même rattachement répété ne crée rien de plus.
+    /// Rattache un élève à un projet (CMP-145). Un même rattachement répété ne crée rien de plus ; sa fin ne recule pas.
     pub async fn competences_projet_rattacher_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: RattacherEleve) -> Result<RattachementVue, EntDbError> {
         let admin = matches!(Role::parse(role), Some(Role::Admin | Role::Direction));
         if !est_personnel(role) || (!admin && !self.autoriser_eleve(etab, acteur, role, Action::CompetencesEvaluer, cmd.eleve_id).await?) {
@@ -161,7 +210,7 @@ impl PgEnt {
             return Err(refus(RefusMetier::Invalide, "fin antérieure au début"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let projet: Option<(NaiveDate, Option<NaiveDate>)> = sqlx::query_as("SELECT du, au FROM cmp_projet WHERE etablissement_id = $1 AND id = $2")
+        let projet: Option<(NaiveDate, Option<NaiveDate>)> = sqlx::query_as("SELECT du, au FROM cmp_projet WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
             .bind(etab)
             .bind(cmd.projet_id)
             .fetch_optional(&mut *tx)
@@ -171,6 +220,21 @@ impl PgEnt {
         if cmd.du < pdu || pau.is_some_and(|a| cmd.du > a || cmd.au.is_some_and(|x| x > a)) {
             return Err(refus(RefusMetier::Invalide, "le rattachement sort des dates du projet"));
         }
+        // Sans fin demandée, le rattachement s'arrête à la fin du projet.
+        let fin = cmd.au.or(pau);
+        let existant: Option<(Option<NaiveDate>,)> = sqlx::query_as("SELECT au FROM cmp_projet_eleve WHERE etablissement_id = $1 AND projet_id = $2 AND eleve_id = $3 AND du = $4")
+            .bind(etab)
+            .bind(cmd.projet_id)
+            .bind(cmd.eleve_id)
+            .bind(cmd.du)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+        if let Some((Some(ancienne),)) = existant {
+            if fin.is_none_or(|f| f > ancienne) {
+                return Err(refus(RefusMetier::Conflit, "rattachement déjà terminé : il ne se rouvre pas"));
+            }
+        }
         let id: Uuid = sqlx::query_scalar(
             "INSERT INTO cmp_projet_eleve (etablissement_id, projet_id, eleve_id, du, au, cree_par) VALUES ($1,$2,$3,$4,$5,$6)
              ON CONFLICT (etablissement_id, projet_id, eleve_id, du) DO UPDATE SET au = EXCLUDED.au, modifie_le = now() RETURNING id",
@@ -179,7 +243,7 @@ impl PgEnt {
         .bind(cmd.projet_id)
         .bind(cmd.eleve_id)
         .bind(cmd.du)
-        .bind(cmd.au)
+        .bind(fin)
         .bind(acteur)
         .fetch_one(&mut *tx)
         .await
@@ -196,13 +260,16 @@ impl PgEnt {
 
     /// Projets d'un élève (rattachements en cours ou passés), pour le bilan périodique.
     pub async fn competences_projets_eleve_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Vec<ProjetVue>, EntDbError> {
-        if !self.autoriser_eleve(etab, acteur, role, Action::CompetencesLire, eleve).await? {
+        // Même garde élève par élève que les positionnements (C2).
+        if !est_personnel(role) || !self.autoriser_eleve(etab, acteur, role, Action::CompetencesEvaluer, eleve).await? {
             return Err(introuvable());
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ids: Vec<(Uuid,)> = sqlx::query_as(
-            "SELECT p.id FROM cmp_projet p JOIN cmp_projet_eleve e ON e.etablissement_id = p.etablissement_id AND e.projet_id = p.id
-             WHERE p.etablissement_id = $1 AND e.eleve_id = $2 ORDER BY p.du, p.intitule",
+            "SELECT p.id FROM cmp_projet p
+             WHERE p.etablissement_id = $1 AND EXISTS (SELECT 1 FROM cmp_projet_eleve e
+                    WHERE e.etablissement_id = p.etablissement_id AND e.projet_id = p.id AND e.eleve_id IN (SELECT eva_fiches_de_l_eleve($1, $2)))
+             ORDER BY p.du, p.intitule, p.id",
         )
         .bind(etab)
         .bind(eleve)

@@ -15,7 +15,9 @@ CREATE TABLE IF NOT EXISTS public.cmp_elements_travailles (
     cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     modifie_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT cmp_elements_travailles_etab_id_uq UNIQUE (etablissement_id, id),
-    CONSTRAINT cmp_elements_travailles_cle_uq UNIQUE (etablissement_id, classe_id, matiere_id, periode_id, auteur_user_id),
+    CONSTRAINT cmp_elements_travailles_cle_uq UNIQUE (etablissement_id, classe_id, matiere_id, periode_id),
+    CONSTRAINT cmp_elements_travailles_classe_fk FOREIGN KEY (classe_id, etablissement_id)
+        REFERENCES public.ent_classe (id, etablissement_id) ON DELETE RESTRICT,
     CONSTRAINT cmp_elements_travailles_matiere_fk FOREIGN KEY (etablissement_id, matiere_id)
         REFERENCES public.ent_matiere (etablissement_id, id) ON DELETE RESTRICT
 );
@@ -49,8 +51,12 @@ BEGIN
     END IF;
     IF NEW.id IS DISTINCT FROM OLD.id OR NEW.etablissement_id IS DISTINCT FROM OLD.etablissement_id
        OR NEW.classe_id IS DISTINCT FROM OLD.classe_id OR NEW.matiere_id IS DISTINCT FROM OLD.matiere_id
-       OR NEW.periode_id IS DISTINCT FROM OLD.periode_id OR NEW.auteur_user_id IS DISTINCT FROM OLD.auteur_user_id THEN
-        RAISE EXCEPTION 'cmp_elements_travailles : la classe, l''enseignement, la période et l''auteur ne changent pas' USING ERRCODE = '23514';
+       OR NEW.periode_id IS DISTINCT FROM OLD.periode_id THEN
+        RAISE EXCEPTION 'cmp_elements_travailles : la classe, l''enseignement et la période ne changent pas' USING ERRCODE = '23514';
+    END IF;
+    -- L'auteur est le dernier à avoir changé le texte : il ne change pas sans lui.
+    IF NEW.auteur_user_id IS DISTINCT FROM OLD.auteur_user_id AND NEW.texte IS NOT DISTINCT FROM OLD.texte THEN
+        RAISE EXCEPTION 'cmp_elements_travailles : l''auteur ne change qu''avec le texte' USING ERRCODE = '23514';
     END IF;
     IF NEW.version < OLD.version THEN
         RAISE EXCEPTION 'cmp_elements_travailles : la version ne recule pas' USING ERRCODE = '23514';

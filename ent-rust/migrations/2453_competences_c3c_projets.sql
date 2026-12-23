@@ -1,7 +1,7 @@
--- 2451 — Socle 22, lot C3c : projets du bilan périodique — EPI, AP, parcours (`22_COMPETENCES.md` §17.3 CMP-116, CMP-145).
+-- 2453 — Socle 22, lot C3c : projets du bilan périodique — EPI, AP, parcours (`22_COMPETENCES.md` §17.3 CMP-116, CMP-145).
 -- Un projet de l'année (nature, thématique, intitulé), les cours qui le portent et les élèves rattachés (avec dates).
--- Un projet ne se supprime pas (on le clôt par `au`) ; le rattachement d'un élève se clôt, il ne s'efface pas. Additive,
--- rejouable, RLS. Aucune colonne JSON. Numéro pris dans la réserve 2451–2456.
+-- Un projet ne se supprime pas (on le clôt par `au`, avec qui et quand) ; le rattachement d'un élève se clôt, il ne
+-- s'efface pas. Une clôture ne se rouvre pas. Additive, rejouable, RLS. Aucune colonne JSON. Réserve 2451–2456.
 
 CREATE TABLE IF NOT EXISTS public.cmp_projet (
     id UUID PRIMARY KEY,
@@ -13,11 +13,14 @@ CREATE TABLE IF NOT EXISTS public.cmp_projet (
     description TEXT NOT NULL DEFAULT '' CHECK (char_length(description) <= 600),
     du DATE NOT NULL,
     au DATE,
+    clos_par UUID,
+    clos_le TIMESTAMPTZ,
     cree_par UUID NOT NULL,
     cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     modifie_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT cmp_projet_etab_id_uq UNIQUE (etablissement_id, id),
     CONSTRAINT cmp_projet_dates_ck CHECK (au IS NULL OR au >= du),
+    CONSTRAINT cmp_projet_cloture_ck CHECK ((clos_le IS NULL) = (clos_par IS NULL) AND (clos_le IS NULL OR au IS NOT NULL)),
     CONSTRAINT cmp_projet_annee_fk FOREIGN KEY (etablissement_id, annee_id)
         REFERENCES public.ent_annee_scolaire (etablissement_id, id) ON DELETE RESTRICT
 );
@@ -31,7 +34,9 @@ CREATE TABLE IF NOT EXISTS public.cmp_projet_cours (
     cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT cmp_projet_cours_uq UNIQUE (etablissement_id, projet_id, cours_id),
     CONSTRAINT cmp_projet_cours_projet_fk FOREIGN KEY (etablissement_id, projet_id)
-        REFERENCES public.cmp_projet (etablissement_id, id) ON DELETE RESTRICT
+        REFERENCES public.cmp_projet (etablissement_id, id) ON DELETE RESTRICT,
+    CONSTRAINT cmp_projet_cours_cours_fk FOREIGN KEY (cours_id, etablissement_id)
+        REFERENCES public.ent_cours (id, etablissement_id) ON DELETE RESTRICT
 );
 
 CREATE TABLE IF NOT EXISTS public.cmp_projet_eleve (
@@ -65,7 +70,14 @@ BEGIN
        OR NEW.cree_par IS DISTINCT FROM OLD.cree_par THEN
         RAISE EXCEPTION '% : identité et auteur ne changent pas', TG_TABLE_NAME USING ERRCODE = '23514';
     END IF;
+    IF OLD.au IS NOT NULL AND (NEW.au IS NULL OR NEW.au > OLD.au) THEN
+        RAISE EXCEPTION '% : une date de fin ne recule pas (pas de réouverture)', TG_TABLE_NAME USING ERRCODE = '23514';
+    END IF;
     IF TG_TABLE_NAME = 'cmp_projet' THEN
+        IF OLD.clos_le IS NOT NULL AND (NEW.au IS DISTINCT FROM OLD.au OR NEW.clos_le IS DISTINCT FROM OLD.clos_le
+            OR NEW.clos_par IS DISTINCT FROM OLD.clos_par) THEN
+            RAISE EXCEPTION 'cmp_projet : la clôture ne change plus' USING ERRCODE = '23514';
+        END IF;
         IF NEW.annee_id IS DISTINCT FROM OLD.annee_id THEN
             RAISE EXCEPTION 'cmp_projet : l''année ne change pas' USING ERRCODE = '23514';
         END IF;

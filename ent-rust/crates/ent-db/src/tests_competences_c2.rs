@@ -128,3 +128,81 @@ async fn la_famille_ne_lit_rien_de_non_publie_et_la_base_garde_l_historique() {
         .get("n");
     assert_eq!(n, 1);
 }
+
+#[tokio::test]
+async fn la_periode_arretee_est_celle_de_la_periodisation_de_la_classe() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let m = monde(&ent, &cast).await;
+    let (etab, dir, prof, eleve) = (m.etab, cast.direction.user_id, cast.prof.user_id, m.eleves[0]);
+    let (e1, _) = referentiel(&ent, etab, dir).await;
+    let (debut, fin): (chrono::NaiveDate, chrono::NaiveDate) = sqlx::query_as("SELECT date_debut, date_fin FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(m.annee_eva)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    let jour = domain_eleve::horloge::jour_paris();
+    if jour <= debut + chrono::Duration::days(1) {
+        return eprintln!("skip: rentrée");
+    }
+    // La classe passe en semestres : S1 finit hier, S2 commence aujourd'hui.
+    let pz = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_periodisation (id, etablissement_id, annee_id, code, libelle, usage) VALUES ($1, $2, $3, $4, 'Semestres', 'evaluation')")
+        .bind(pz)
+        .bind(etab)
+        .bind(m.annee_eva)
+        .bind(format!("SEM-{}", &pz.simple().to_string()[..6]))
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ent_periodisation_cible (id, etablissement_id, annee_id, usage, periodisation_id, classe_id) VALUES ($1, $2, $3, 'evaluation', $4, $5)")
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(m.annee_eva)
+        .bind(pz)
+        .bind(m.classe)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let (s1, s2) = (Uuid::new_v4(), Uuid::new_v4());
+    for (id, code, ordre, du, au) in [(s1, "S1", 1_i32, debut, jour - chrono::Duration::days(1)), (s2, "S2", 2, jour, fin)] {
+        sqlx::query(
+            "INSERT INTO ent_periode (id, etablissement_id, annee_id, periodisation_id, code, libelle, kind, ordre,
+                                      date_debut, date_fin, date_arret_notes, origine)
+             VALUES ($1, $2, $3, $4, $5, $5, 'semestre', $6, $7, $8, $8, 'service')",
+        )
+        .bind(id)
+        .bind(etab)
+        .bind(m.annee_eva)
+        .bind(pz)
+        .bind(code)
+        .bind(ordre)
+        .bind(du)
+        .bind(au)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    }
+    // Période de notes plus ancienne, qui recouvre surtout S1 : l'ancienne règle la retenait.
+    ent.creer_note_periode(domain_eleve::CreerNotePeriode {
+        etablissement_id: etab,
+        code: format!("A{}", &pz.simple().to_string()[..6]),
+        libelle: "Depuis la rentrée".into(),
+        date_debut: debut,
+        date_fin: jour,
+        actor_user_id: None,
+    })
+    .await
+    .unwrap();
+    ent.competences_positionner_for_actor(etab, prof, "prof", pos(eleve, e1, "positionne", Some("fragile"))).await.unwrap();
+    sqlx::query("SELECT eva_etat_assurer($1, $2, $3)").bind(etab).bind(s2).bind(m.classe).execute(ent.pool_verif()).await.unwrap();
+    sqlx::query("UPDATE eva_periode_etat SET etat = 'notes_arretees', modifie_par = $4 WHERE etablissement_id = $1 AND periode_id = $2 AND classe_id = $3")
+        .bind(etab)
+        .bind(s2)
+        .bind(m.classe)
+        .bind(dir)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(ent.competences_positionner_for_actor(etab, prof, "prof", pos(eleve, e1, "positionne", Some("satisfaisante"))).await.is_err());
+}
