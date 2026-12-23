@@ -578,7 +578,7 @@ impl PgEnt {
     pub async fn cg_deposer_facture_a(&self, etab: Uuid, actor: Uuid, role: &str, b: &DeposerFactureBody, maintenant: DateTime<Utc>) -> Result<FactureDetailDto, EntDbError> {
         self.cg_exiger_un(etab, actor, role, &[Action::FacturesFournisseursDeposer]).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let d = Self::deposer_facture_conn(&mut tx, etab, actor, b, maintenant).await?;
+        let d = self.deposer_facture_conn(&mut tx, etab, actor, b, maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
     }
@@ -586,6 +586,7 @@ impl PgEnt {
     /// Dépôt d'une facture dans la transaction de l'appelant (validation d'une pièce : tout ou rien). L'appelant a déjà exigé
     /// `factures_fournisseurs.deposer` et pose l'établissement sur la connexion.
     pub(crate) async fn deposer_facture_conn(
+        &self,
         conn: &mut PgConnection,
         etab: Uuid,
         actor: Uuid,

@@ -61,6 +61,7 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/comptabilite/ecritures/{id}/contrepasser",
             post(contrepasser),
+        )
         .route(
             "/comptabilite/immobilisations",
             get(immobilisations).post(creer_immobilisation),
@@ -96,7 +97,6 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/comptabilite/fonds-dedies",
             get(fonds_dedies).put(poser_fonds_dedie),
-        )
         )
         .route("/comptabilite/faits/finances", post(faits_finances))
         .route("/comptabilite/analytique/axes", get(axes))

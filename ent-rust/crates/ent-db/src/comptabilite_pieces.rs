@@ -854,7 +854,7 @@ impl PgEnt {
         // Le dépôt de la facture suit les règles de CG6 (doublon, IBAN, rapprochement) ; la pièce en est la référence.
         let mut facture = b.facture.clone();
         facture.piece_reference = Some(numero.clone());
-        let detail = Self::deposer_facture_conn(&mut tx, etab, actor, &facture, maintenant).await?;
+        let detail = self.deposer_facture_conn(&mut tx, etab, actor, &facture, maintenant).await?;
         let f = &detail.facture;
         // Valeurs validées : celles de la facture créée, plus les champs que la personne a confirmés explicitement.
         let mut validees: Vec<(&'static str, String)> = vec![
