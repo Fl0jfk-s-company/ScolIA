@@ -149,8 +149,8 @@ mod personnels_missions;
 mod personnels_moi;
 mod personnels_repartition;
 mod personnels_revue;
-pub mod pilotage;
 mod personnels_types_mission;
+pub mod pilotage;
 mod portail;
 mod publications;
 mod referentiel;
@@ -228,13 +228,13 @@ pub use examens_certifs_ceremonie::{
     CeremonieDto, CertificationRefDto, LigneListeDto, ListeImprimableDto, MonInvitationDto,
     MonPassageDto, NouveauPassageDto, NouvelleCeremonieDto, PassageDto,
 };
-pub use personnels_arrivee::{lire_correspondances, ResultatCreationAgent};
 pub use examens_speciales::{
     ChefOeuvreDto, CritereDto, CritereGrilleDto, DemandePlanningDto, FraudeDetailDto, FraudeDto,
     HabilitationDto, JuryDto, MonPassageOralDto, NoteOralDto, NouveauPassageOralDto,
     NouvelleFraudeDto, NouvelleNoteOralDto, NouvelleSituationDto, PassageOralDto,
     PropositionPlanningDto, SignatureFraudeDto, SituationDto, SujetOralDto,
 };
+pub use personnels_arrivee::{lire_correspondances, ResultatCreationAgent};
 pub use registre_statistiques::{
     adresse_export_employeur, adresse_registre_csv, LigneRegistreAppel, StatClasseAssiduite,
     StatJourAssiduite, StatNiveauAssiduite, StatistiquesAssiduite,
