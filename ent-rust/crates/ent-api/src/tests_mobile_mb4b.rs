@@ -370,17 +370,26 @@ async fn mb4b_refus_de_saisie_et_cle_deja_prise() {
     .await;
     assert_eq!(r.code(), "champ.invalide");
 
-    // Clé déjà active (autre session de la même personne) : conflit, sans fuite.
+    // MB4c : le même appareil (même clé) de la même personne, avec une nouvelle session : la clé suit la session
+    // (un seul appareil actif, pas de doublon). Une clé active d'une **autre** personne reste un conflit sans fuite.
     assert_eq!(
         enroler(&b, &mobile, &a, "Tel", t).await.statut,
         StatusCode::CREATED
     );
     let seconde = connecter(&b, &email, "mobile").await;
-    let r = enroler(&b, &seconde, &a, "Copie", t).await;
+    let r = enroler(&b, &seconde, &a, "Tel (nouvelle session)", t).await;
+    assert_eq!(r.statut, StatusCode::CREATED);
+    let liste = lister(&b, &seconde).await;
+    assert_eq!(liste.len(), 1, "pas de doublon : {liste:?}");
+    assert_eq!(liste[0]["courant"], true);
+    let email_autre = inscrire(&b).await;
+    let jeton_autre = connecter(&b, &email_autre, "mobile").await;
+    let r = enroler(&b, &jeton_autre, &a, "Copie", t).await;
     assert_eq!(
         (r.statut, r.code().as_str()),
         (StatusCode::CONFLICT, "objet.conflit")
     );
+    let mobile = seconde;
 
     // Un autre compte ne voit ni ne révoque cet appareil.
     let email2 = inscrire(&b).await;
@@ -437,5 +446,77 @@ async fn mb4b_une_session_un_appareil_et_plafond() {
     assert_eq!(
         (r.statut, r.code().as_str()),
         (StatusCode::UNPROCESSABLE_ENTITY, "regle.non_respectee")
+    );
+}
+
+/// Audit 2026-12-22, PA-01 (règle de production, `strict`) : un jeton volé ne lie pas la clé du voleur.
+#[tokio::test]
+async fn mb4c_strict_un_jeton_vole_ne_remplace_pas_la_cle() {
+    use ent_db::mobile_appareil::ErreurAppareil;
+    let Some(url) = std::env::var("ENT_DATABASE_URL")
+        .ok()
+        .filter(|u| !u.trim().is_empty())
+    else {
+        return eprintln!("skip MB4c : ENT_DATABASE_URL");
+    };
+    let b = banc().await.expect("banc");
+    let ent = Arc::new(PgEnt::connect(&url).await.expect("connect"));
+    let email = inscrire(&b).await;
+    let jeton = connecter(&b, &email, "mobile").await;
+    let moi = envoyer(&b, "GET", "/auth/me", Some(&jeton), &[APPLI], None)
+        .await
+        .json();
+    let user: Uuid = moi["user_id"].as_str().unwrap().parse().unwrap();
+    let info = ent
+        .resolve_session(&format!("Bearer {jeton}"))
+        .await
+        .expect("session");
+    let (etab, session) = (info.etablissement_id, info.session_id);
+    let pool = sqlx::PgPool::connect(&url).await.unwrap();
+    let assurance = |a: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query("UPDATE ent_session SET assurance = $2 WHERE id = $1")
+                .bind(session)
+                .bind(a)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+    };
+    let (victime, voleur) = (appareil().cle(), appareil().cle());
+    let enroler = |cle: String, quand: chrono::DateTime<Utc>| {
+        let ent = ent.clone();
+        async move {
+            ent.mob_appareil_enroler(etab, user, session, "Tel", "android", &cle, quand, true)
+                .await
+        }
+    };
+
+    // Session ouverte par mot de passe : aucune clé nouvelle.
+    assert!(matches!(
+        enroler(victime.clone(), Utc::now()).await,
+        Err(ErreurAppareil::PreuveInsuffisante)
+    ));
+    // Passkey, mais trop ancienne.
+    assurance("passkey").await;
+    assert!(matches!(
+        enroler(victime.clone(), Utc::now() + Duration::minutes(16)).await,
+        Err(ErreurAppareil::PreuveInsuffisante)
+    ));
+    // Passkey récente : premier enrôlement accepté ; la même clé se représente sans effet de bord.
+    let premier = enroler(victime.clone(), Utc::now()).await.expect("premier");
+    let encore = enroler(victime.clone(), Utc::now())
+        .await
+        .expect("même clé");
+    assert_eq!(premier.id, encore.id);
+    // Le jeton volé (même session) présente une autre clé : refus, la clé de la victime reste liée.
+    assert!(matches!(
+        enroler(voleur, Utc::now()).await,
+        Err(ErreurAppareil::PreuveInsuffisante)
+    ));
+    assert_eq!(
+        ent.mob_cle_de_session(etab, session).await.unwrap(),
+        Some(victime)
     );
 }

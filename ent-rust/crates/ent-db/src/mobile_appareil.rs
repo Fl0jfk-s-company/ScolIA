@@ -13,6 +13,9 @@ use uuid::Uuid;
 /// Appareils actifs au plus par personne et par établissement.
 pub const APPAREILS_ACTIFS_MAX: i64 = 10;
 
+/// Audit 2026-12-22, PA-01 : un premier enrôlement n'est accepté que dans ce délai après l'ouverture d'une session par passkey.
+pub const ENROLEMENT_APRES_PASSKEY_MIN: i64 = 15;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppareilMobile {
     pub id: Uuid,
@@ -32,6 +35,8 @@ pub enum ErreurAppareil {
     CleDejaUtilisee,
     /// Trop d'appareils actifs pour cette personne.
     TropDAppareils,
+    /// PA-01 : remplacement de la clé liée à la session, ou nouvelle clé sans passkey récente.
+    PreuveInsuffisante,
     Db(sqlx::Error),
 }
 
@@ -66,8 +71,13 @@ fn depuis_ligne(l: Ligne, session: Uuid) -> AppareilMobile {
 }
 
 impl PgEnt {
-    /// Enrôle un appareil pour la session. Un appareil actif déjà enrôlé par **cette session** est remplacé
-    /// (motif « remplace ») : une session = un appareil.
+    /// Enrôle un appareil pour la session (une session = un appareil). La preuve de possession de `cle_publique` est
+    /// vérifiée par l'appelant.
+    ///
+    /// `strict` (production, audit PA-01) : un jeton volé ne doit pas suffire à lier la clé du voleur. La clé déjà liée à
+    /// la session ne se remplace pas, et une clé **nouvelle** n'est acceptée que dans les
+    /// [`ENROLEMENT_APRES_PASSKEY_MIN`] minutes suivant l'ouverture d'une session `passkey`. Hors `strict` (labo, démo),
+    /// l'appareil de la session est remplacé (motif « remplace »).
     #[allow(clippy::too_many_arguments)]
     pub async fn mob_appareil_enroler(
         &self,
@@ -78,18 +88,92 @@ impl PgEnt {
         plateforme: &str,
         cle_publique: &str,
         maintenant: DateTime<Utc>,
+        strict: bool,
     ) -> Result<AppareilMobile, ErreurAppareil> {
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+        if strict {
+            // Verrou de la session : deux enrôlements concurrents ne passent pas tous deux le contrôle.
+            let session: Option<(String, DateTime<Utc>)> = sqlx::query_as(
+                "SELECT assurance, created_at FROM ent_session
+                  WHERE id = $1 AND user_id = $2 AND etablissement_id = $3 AND revoked_at IS NULL
+                    FOR UPDATE",
+            )
+            .bind(session_id)
+            .bind(user_id)
+            .bind(etablissement_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+            let liee: Option<(String,)> = sqlx::query_as(
+                "SELECT cle_publique FROM ent_mob_appareil
+                  WHERE etablissement_id = $1 AND session_id = $2 AND revoque_le IS NULL",
+            )
+            .bind(etablissement_id)
+            .bind(session_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+            // Clé déjà connue de la personne : la signature prouve qu'elle détient l'appareil.
+            let (connue,): (bool,) = sqlx::query_as(
+                "SELECT EXISTS (SELECT 1 FROM ent_mob_appareil
+                  WHERE etablissement_id = $1 AND user_id = $2 AND cle_publique = $3 AND revoque_le IS NULL)",
+            )
+            .bind(etablissement_id)
+            .bind(user_id)
+            .bind(cle_publique)
+            .fetch_one(&mut *tx)
+            .await?;
+            let remplacement = liee.as_ref().is_some_and(|(c,)| c != cle_publique);
+            let passkey_recente = session.as_ref().is_some_and(|(assurance, ouverte)| {
+                assurance == "passkey"
+                    && maintenant - *ouverte
+                        <= chrono::Duration::minutes(ENROLEMENT_APRES_PASSKEY_MIN)
+            });
+            if remplacement || !(connue || passkey_recente) {
+                tx.rollback().await?;
+                return Err(ErreurAppareil::PreuveInsuffisante);
+            }
+        }
+        // La même clé n'est pas « remplacée » : elle est rattachée plus bas.
         sqlx::query(
             "UPDATE ent_mob_appareil SET revoque_le = $4, revoque_motif = 'remplace'
-              WHERE etablissement_id = $1 AND user_id = $2 AND session_id = $3 AND revoque_le IS NULL",
+              WHERE etablissement_id = $1 AND user_id = $2 AND session_id = $3 AND revoque_le IS NULL
+                AND cle_publique <> $5",
         )
         .bind(etablissement_id)
         .bind(user_id)
         .bind(session_id)
         .bind(maintenant)
+        .bind(cle_publique)
         .execute(&mut *tx)
         .await?;
+        // MB4c : le même appareil (même clé) de la **même personne** se reconnecte avec une nouvelle session : la clé est
+        // rattachée à la nouvelle session (une clé = un appareil ; l'ancienne session perd son lien). Une clé active d'une
+        // autre personne reste refusée.
+        let rattache: Option<(Uuid, DateTime<Utc>)> = sqlx::query_as(
+            "UPDATE ent_mob_appareil SET session_id = $3, nom = $5, derniere_vue_le = $6
+              WHERE etablissement_id = $1 AND user_id = $2 AND cle_publique = $4 AND revoque_le IS NULL
+          RETURNING id, cree_le",
+        )
+        .bind(etablissement_id)
+        .bind(user_id)
+        .bind(session_id)
+        .bind(cle_publique)
+        .bind(nom)
+        .bind(maintenant)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some((id, cree_le)) = rattache {
+            tx.commit().await?;
+            return Ok(AppareilMobile {
+                id,
+                nom: nom.to_string(),
+                plateforme: plateforme.to_string(),
+                cree_le,
+                derniere_vue_le: maintenant,
+                revoque_le: None,
+                revoque_motif: None,
+                courant: true,
+            });
+        }
         let (actifs,): (i64,) = sqlx::query_as(
             "SELECT count(*) FROM ent_mob_appareil
               WHERE etablissement_id = $1 AND user_id = $2 AND revoque_le IS NULL",

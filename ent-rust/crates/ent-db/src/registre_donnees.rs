@@ -64,6 +64,23 @@ pub enum Retention {
     ADefinir,
     /// État éphémère : jamais restauré, jamais conservé.
     Ephemere,
+    /// Durée minimale légale de conservation, en mois, **déclarée par défaut** par domaine
+    /// (audit 2026-12-19, RG1). Déclaration seulement : aucune purge n'est programmée sur
+    /// cette valeur ; la direction / le DPO peuvent la rallonger, jamais la raccourcir sous
+    /// le minimum légal.
+    DureeMois(u16),
+}
+
+/// Durée légale minimale par domaine (défaut sûr : ne jamais purger avant). Les autres
+/// domaines restent `ADefinir` (D-037).
+/// - comptabilité et finances : 10 ans (Code de commerce, art. L123-22) ;
+/// - paie / RH : 5 ans (bulletins de paie, Code du travail, art. L3243-4 et D3243-5).
+const fn retention_par_domaine(domaine: &str) -> Retention {
+    match domaine.as_bytes() {
+        b"comptabilite" | b"finances" => Retention::DureeMois(120),
+        b"paie_rh" => Retention::DureeMois(60),
+        _ => Retention::ADefinir,
+    }
 }
 
 /// Nature d'une exception déclarée.
@@ -163,7 +180,7 @@ const fn t(nom: &'static str, domaine: &'static str, portee: Portee) -> ClasseTa
         export_integral: None,
         hors_export_par_eleve: None,
         neutralisation: Neutralisation::Aucune,
-        retention: Retention::ADefinir,
+        retention: retention_par_domaine(domaine),
         exceptions: [None; 3],
     }
 }
