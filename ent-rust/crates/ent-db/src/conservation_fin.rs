@@ -637,7 +637,8 @@ impl PgEnt {
         let gel_ouvert: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM cons_gel WHERE etablissement_id = $1 AND leve_le IS NULL)
                  OR EXISTS (SELECT 1 FROM ent_dis_gel WHERE etablissement_id = $1 AND leve_le IS NULL)
-                 OR EXISTS (SELECT 1 FROM cons_requisition WHERE etablissement_id = $1 AND etat = 'recue')",
+                 OR EXISTS (SELECT 1 FROM cons_requisition WHERE etablissement_id = $1 AND etat = 'recue')
+                 OR EXISTS (SELECT 1 FROM rgp_demande WHERE etablissement_id = $1 AND etat NOT IN ('close', 'refusee'))",
         )
         .bind(etab)
         .fetch_one(&mut *tx)
@@ -645,7 +646,7 @@ impl PgEnt {
         .map_err(db)?;
         if gel_ouvert {
             return Err(EntDbError::ConflitDossier(
-                "un gel reste ouvert (réquisition, contentieux, disciplinaire…) : rien n'est supprimé",
+                "un gel ou une demande de droit reste ouvert (réquisition, contentieux, disciplinaire…) : rien n'est supprimé",
             ));
         }
         let export: String = sqlx::query_scalar(

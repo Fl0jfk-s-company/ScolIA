@@ -675,7 +675,7 @@ async fn valider_a_deux(ent: &PgEnt, cast: &LaboCast, lot: Uuid) {
 }
 
 /// Saisit au guichet une demande d'accès (ouverte, sans synchronisation des gels).
-async fn demande_ouverte(ent: &PgEnt, cast: &LaboCast, eleve: Uuid) {
+pub(crate) async fn demande_ouverte(ent: &PgEnt, cast: &LaboCast, eleve: Uuid) {
     let etab = cast.etablissement_id;
     let j = ent.aujourdhui_etablissement(etab).await.unwrap();
     ent.droits_saisir_au_guichet(
@@ -806,6 +806,33 @@ async fn g8_un_retour_apres_validation_protege_le_dossier() {
             .await
             .unwrap();
     assert_eq!(raison, "rendu");
+    // L'échéance quitte le circuit : pas de nouveau lot sans nouveau fait, et un nouveau fait la relance.
+    let etat = || async {
+        sqlx::query_scalar::<_, String>("SELECT etat FROM cons_echeance WHERE objet_id = $1")
+            .bind(ferme)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap()
+    };
+    assert_eq!(etat().await, "exclu");
+    assert!(ent
+        .conservation_proposer_lot(etab, dir, DIR, cat, j)
+        .await
+        .unwrap()
+        .is_none());
+    ent.conservation_enregistrer_fait(
+        etab,
+        FaitGenerateur {
+            categorie: cat.into(),
+            objet_type: "eleve".into(),
+            objet_id: ferme,
+            le: j,
+        },
+    )
+    .await
+    .unwrap()
+    .expect("règle validée");
+    assert_eq!(etat().await, "actif");
 }
 
 #[tokio::test]

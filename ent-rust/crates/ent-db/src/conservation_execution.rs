@@ -53,6 +53,9 @@ impl Resultat {
 
 /// Exécuteur d'un socle propriétaire. `executer` est **idempotent** ; une erreur est une raison courte
 /// (`[a-z_]{2,40}`), jamais un texte libre ni une donnée de l'objet.
+///
+/// Il est appelé pendant qu'une transaction tient les lignes de l'objet dans `cons_intermediaire` et `cons_lot_objet` : il ne
+/// touche **jamais** aux tables `cons_*` (attente sans fin, invisible pour Postgres) et se borne lui-même dans le temps.
 pub trait ExecuteurSortFinal: Sync {
     fn executer(
         &self,
@@ -199,6 +202,7 @@ impl PgEnt {
             } else {
                 Some("rendu")
             };
+            let rendu = !ouverte;
             let (resultat, raison): (Option<Resultat>, Option<String>) = match blocage {
                 Some(r) => (None, Some(r.into())),
                 None => match executeur.executer(etab, &cat, &sort, &ot, oi).await {
@@ -232,7 +236,12 @@ impl PgEnt {
             .bind(&cat)
             .bind(&ot)
             .bind(oi)
-            .bind(if resultat.is_some() { "execute" } else { "intermediaire" })
+            .bind(match (resultat.is_some(), rendu) {
+                (true, _) => "execute",
+                // Rendu à l'utilité courante : hors des lots suivants, un nouveau fait la fera repartir.
+                (false, true) => "exclu",
+                (false, false) => "intermediaire",
+            })
             .execute(&mut *tx)
             .await
             .map_err(db)?;

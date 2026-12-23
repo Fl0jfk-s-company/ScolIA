@@ -259,7 +259,7 @@ impl PgEnt {
             "SELECT objet_type, objet_id FROM cons_echeance
               WHERE etablissement_id = $1 AND categorie_code = $2 AND etat = 'intermediaire'
                 AND sort_le IS NOT NULL AND sort_le <= $3
-              ORDER BY sort_le, objet_id LIMIT $4",
+              ORDER BY sort_le, objet_id LIMIT $4 FOR UPDATE",
         )
         .bind(etab)
         .bind(categorie_code)

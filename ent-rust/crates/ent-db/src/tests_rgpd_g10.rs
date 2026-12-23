@@ -421,6 +421,19 @@ async fn g10_fin_de_contrat_refusee_sans_remise_ou_avec_un_gel_ouvert() {
         .await
         .unwrap();
 
+    // Demande de droit ouverte, sans gel synchronisé : rien n'est supprimé.
+    crate::tests_rgpd_g7::demande_ouverte(&ent, &cast, cast.eleve_lea_id).await;
+    assert!(ent
+        .conservation_supprimer_etablissement(etab, j, &p)
+        .await
+        .is_err());
+    assert_eq!(p.appels.load(Ordering::SeqCst), 0);
+    sqlx::query("UPDATE rgp_demande SET etat = 'refusee', refus_motif = 'essai', close_le = now() WHERE etablissement_id = $1")
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+
     let gel = ent
         .conservation_geler(
             etab,
