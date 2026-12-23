@@ -353,6 +353,20 @@ async fn g7_lot_soumis_a_visa_ne_s_execute_pas_sans_visa() {
         )
         .await
         .is_err());
+    // R-RG6 : la référence sans la pièce ne suffit pas.
+    assert!(ent
+        .conservation_saisir_visa(
+            etab,
+            dir,
+            DIR,
+            lot.id,
+            "V-2027-14",
+            j,
+            "Archives départementales",
+            None
+        )
+        .await
+        .is_err());
     let v = ent
         .conservation_saisir_visa(
             etab,
@@ -362,7 +376,7 @@ async fn g7_lot_soumis_a_visa_ne_s_execute_pas_sans_visa() {
             "V-2027-14",
             j,
             "Archives départementales",
-            None,
+            Some(Uuid::new_v4()),
         )
         .await
         .unwrap();
@@ -642,4 +656,252 @@ async fn g8_execution_par_objet_gel_dernier_instant_certificat_et_rejeu() {
         )
         .await
         .is_err());
+}
+
+// ─── Gardes de dernier instant ──────────────────────────────────────────────────────────────────────
+
+/// Valide un lot à deux personnes (dossiers d'élèves).
+async fn valider_a_deux(ent: &PgEnt, cast: &LaboCast, lot: Uuid) {
+    let etab = cast.etablissement_id;
+    for compte in [cast.comptas[0].user_id, cast.comptas[1].user_id] {
+        let (r, role) = relecteur(ent, cast, compte).await;
+        ent.conservation_ouvrir_echantillon(etab, r, role, lot)
+            .await
+            .unwrap();
+        ent.conservation_valider_lot(etab, r, role, lot)
+            .await
+            .unwrap();
+    }
+}
+
+/// Saisit au guichet une demande d'accès (ouverte, sans synchronisation des gels).
+async fn demande_ouverte(ent: &PgEnt, cast: &LaboCast, eleve: Uuid) {
+    let etab = cast.etablissement_id;
+    let j = ent.aujourdhui_etablissement(etab).await.unwrap();
+    ent.droits_saisir_au_guichet(
+        etab,
+        cast.direction.user_id,
+        DIR,
+        crate::droits_demandes::SaisieDemande {
+            canal: "courrier",
+            recue_le: j,
+            demandeur_compte_id: None,
+            demandeur_personne_id: None,
+            demandeur_nom_saisi: Some("Famille Granger"),
+            demandeur_contact: Some("courrier postal"),
+            qualite: "soi_meme",
+            sujet_type: "eleve",
+            sujet_id: Some(eleve),
+            sujet_nom_saisi: None,
+            droits: &["acces"],
+            perimetre_texte: Some("dossier de l'élève"),
+            perimetre_du: None,
+            perimetre_au: None,
+        },
+    )
+    .await
+    .expect("saisie");
+}
+
+struct SansEffet;
+
+impl crate::conservation_sortie::PortsSortie for SansEffet {
+    fn prevenir_famille(
+        &self,
+        _: Uuid,
+        _: Uuid,
+        _: NaiveDate,
+    ) -> crate::conservation_sortie::PortFuture<'_> {
+        Box::pin(async { Ok(()) })
+    }
+    fn couper_diffusions(&self, _: Uuid, _: Uuid) -> crate::conservation_sortie::PortFuture<'_> {
+        Box::pin(async { Ok(()) })
+    }
+    fn desactiver_compte(&self, _: Uuid, _: Uuid) -> crate::conservation_sortie::PortFuture<'_> {
+        Box::pin(async { Ok(()) })
+    }
+    fn reactiver_compte(&self, _: Uuid, _: Uuid) -> crate::conservation_sortie::PortFuture<'_> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+#[tokio::test]
+async fn g8_un_retour_apres_validation_protege_le_dossier() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    let j = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let cat = "vs.appel";
+    regles_validees(&ent, &cast, &[cat]).await;
+    let (revenu, rendu, ferme) = (
+        objet_echu(&ent, etab, cat, "eleve", j).await,
+        objet_echu(&ent, etab, cat, "eleve", j).await,
+        objet_echu(&ent, etab, cat, "eleve", j).await,
+    );
+    en_intermediaire(&ent, etab, j).await;
+    let lot = ent
+        .conservation_proposer_lot(etab, dir, DIR, cat, j)
+        .await
+        .unwrap()
+        .expect("lot");
+    valider_a_deux(&ent, &cast, lot.id).await;
+
+    ent.conservation_declarer_sortie(etab, revenu, j, j)
+        .await
+        .unwrap();
+    ent.conservation_reintegrer(etab, dir, DIR, revenu, "retour de l'élève", &SansEffet)
+        .await
+        .unwrap();
+    ent.conservation_rendre_a_utilite_courante(
+        etab,
+        dir,
+        DIR,
+        cat,
+        "eleve",
+        rendu,
+        "erreur de saisie",
+    )
+    .await
+    .unwrap();
+    // Conservation intermédiaire fermée sans passer par ces gestes : l'exécution le voit quand même.
+    sqlx::query(
+        "UPDATE cons_intermediaire SET rendu_le = now(), rendu_par_compte_id = $2, rendu_motif = 'retour'
+          WHERE objet_id = $1",
+    )
+    .bind(ferme)
+    .bind(dir)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+
+    let retires: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM cons_lot_objet WHERE lot_id = $1 AND retire_le IS NOT NULL",
+    )
+    .bind(lot.id)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(retires, 2);
+    let traces: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM cons_lot_journal WHERE lot_id = $1 AND evenement = 'objet_retire'",
+    )
+    .bind(lot.id)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(traces, 2);
+
+    let ex = Executeur::default();
+    let cr = ent
+        .conservation_executer_lot(etab, lot.id, &ex)
+        .await
+        .unwrap();
+    assert_eq!((cr.detruits, cr.refuses), (0, 1));
+    assert_eq!((ex.nb(revenu), ex.nb(rendu), ex.nb(ferme)), (0, 0, 0));
+    let raison: String =
+        sqlx::query_scalar("SELECT resultat_raison FROM cons_lot_objet WHERE objet_id = $1")
+            .bind(ferme)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
+    assert_eq!(raison, "rendu");
+}
+
+#[tokio::test]
+async fn g7_g8_une_demande_ouverte_bloque_sans_synchronisation() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    let j = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let cat = "vs.appel";
+    regles_validees(&ent, &cast, &[cat]).await;
+    let (lea, tom) = (cast.eleve_lea_id, cast.eleve_tom_id);
+    for eleve in [lea, tom] {
+        ent.conservation_enregistrer_fait(
+            etab,
+            FaitGenerateur {
+                categorie: cat.into(),
+                objet_type: "eleve".into(),
+                objet_id: eleve,
+                le: j.checked_sub_months(Months::new(140)).unwrap(),
+            },
+        )
+        .await
+        .unwrap()
+        .expect("règle validée");
+    }
+    en_intermediaire(&ent, etab, j).await;
+    demande_ouverte(&ent, &cast, lea).await;
+    assert_eq!(
+        ent.conservation_simuler_lot(etab, dir, DIR, cat, j)
+            .await
+            .unwrap(),
+        1
+    );
+    let lot = ent
+        .conservation_proposer_lot(etab, dir, DIR, cat, j)
+        .await
+        .unwrap()
+        .expect("lot");
+    assert_eq!(
+        lot.objets, 1,
+        "l'élève visé par une demande ouverte reste hors du lot"
+    );
+    valider_a_deux(&ent, &cast, lot.id).await;
+    demande_ouverte(&ent, &cast, tom).await;
+    let ex = Executeur::default();
+    let cr = ent
+        .conservation_executer_lot(etab, lot.id, &ex)
+        .await
+        .unwrap();
+    assert_eq!((cr.detruits, cr.refuses), (0, 1));
+    assert_eq!(ex.nb(tom), 0);
+    let raison: String =
+        sqlx::query_scalar("SELECT resultat_raison FROM cons_lot_objet WHERE objet_id = $1")
+            .bind(tom)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
+    assert_eq!(raison, "demande_ouverte");
+}
+
+#[tokio::test]
+async fn g8_deux_executions_concurrentes_n_eliminent_qu_une_fois() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    let j = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let cat = "fin.piece";
+    regles_validees(&ent, &cast, &[cat]).await;
+    let o = objet_echu(&ent, etab, cat, "facture", j).await;
+    en_intermediaire(&ent, etab, j).await;
+    let lot = ent
+        .conservation_proposer_lot(etab, dir, DIR, cat, j)
+        .await
+        .unwrap()
+        .expect("lot");
+    let (r, role) = relecteur(&ent, &cast, cast.comptas[0].user_id).await;
+    ent.conservation_ouvrir_echantillon(etab, r, role, lot.id)
+        .await
+        .unwrap();
+    ent.conservation_valider_lot(etab, r, role, lot.id)
+        .await
+        .unwrap();
+    let ex = Executeur::default();
+    let (a, b) = tokio::join!(
+        ent.conservation_executer_lot(etab, lot.id, &ex),
+        ent.conservation_executer_lot(etab, lot.id, &ex)
+    );
+    // La seconde peut arriver après la fin de la première : elle est alors refusée.
+    let detruits: usize = [a, b].into_iter().flatten().map(|c| c.detruits).sum();
+    assert_eq!((detruits, ex.nb(o)), (1, 1));
+    let etat: String = sqlx::query_scalar("SELECT etat FROM cons_echeance WHERE objet_id = $1")
+        .bind(o)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(etat, "execute");
 }

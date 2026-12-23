@@ -6,14 +6,16 @@
 //! ([`ExecuteurSortFinal`]), **un objet à la fois**, et note le résultat par objet.
 //!
 //! * **Reprenable** : seuls les objets sans résultat sont traités ; un lot interrompu reprend où il s'est arrêté.
-//! * **Gel respecté jusqu'au dernier instant** : un objet gelé depuis la validation est refusé (`gele`) sans
-//!   appeler l'exécuteur et retourne en conservation intermédiaire.
+//! * **Relu jusqu'au dernier instant**, dans la transaction de l'élimination : un objet gelé (`gele`), visé par
+//!   une demande ouverte (`demande_ouverte`) ou revenu à l'utilité courante (`rendu`) est refusé sans appeler
+//!   l'exécuteur.
 //! * **Preuve** : le compte rendu par objet et les nombres du certificat ne contiennent aucun nom ; le PDF signé
 //!   du certificat (RGP-268) est produit par le socle 7 à partir de [`CertificatDonnees`].
 //! * **Rejeu après restauration** (R-RG22) : les objets traités après l'instant restauré sont rejoués avant la
 //!   réouverture ; un échec interdit la réouverture.
 //! * **Contrôle** (RGP-286) : le moteur interroge les socles pour savoir si une donnée d'un lot exécuté subsiste.
 
+use crate::conservation_moteur::blocage_sort_final;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -162,18 +164,50 @@ impl PgEnt {
             let id: Uuid = o.try_get("id").map_err(db)?;
             let ot: String = o.try_get("objet_type").map_err(db)?;
             let oi: Uuid = o.try_get("objet_id").map_err(db)?;
-            let (resultat, raison): (Option<Resultat>, Option<String>) =
-                if self.objet_gele(etab, &ot, oi).await? {
-                    (None, Some("gele".into()))
-                } else {
-                    match executeur.executer(etab, &cat, &sort, &ot, oi).await {
-                        Ok(r) => (Some(r), None),
-                        Err(r) if raison_valide(&r) => (None, Some(r)),
-                        Err(_) => (None, Some("executeur".into())),
-                    }
-                };
+            // Tout se relit et s'écrit dans la MÊME transaction que l'élimination. Verrous : la conservation
+            // intermédiaire puis la ligne du lot (même ordre qu'un retour à l'utilité courante).
             let mut tx = TenantTx::begin(self.pool(), etab).await?;
-            sqlx::query(
+            let ouverte = sqlx::query(
+                "SELECT id FROM cons_intermediaire
+                  WHERE etablissement_id = $1 AND categorie_code = $2 AND objet_type = $3 AND objet_id = $4
+                    AND rendu_le IS NULL FOR UPDATE",
+            )
+            .bind(etab)
+            .bind(&cat)
+            .bind(&ot)
+            .bind(oi)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+            .is_some();
+            let (traite, retire): (bool, bool) = sqlx::query_as(
+                "SELECT resultat IS NOT NULL, retire_le IS NOT NULL FROM cons_lot_objet
+                  WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+            )
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if traite || retire {
+                cr.deja_traites += usize::from(traite);
+                tx.commit().await?;
+                continue;
+            }
+            let blocage = if ouverte {
+                blocage_sort_final(&mut tx, etab, &ot, oi).await?
+            } else {
+                Some("rendu")
+            };
+            let (resultat, raison): (Option<Resultat>, Option<String>) = match blocage {
+                Some(r) => (None, Some(r.into())),
+                None => match executeur.executer(etab, &cat, &sort, &ot, oi).await {
+                    Ok(r) => (Some(r), None),
+                    Err(r) if raison_valide(&r) => (None, Some(r)),
+                    Err(_) => (None, Some("executeur".into())),
+                },
+            };
+            let n = sqlx::query(
                 "UPDATE cons_lot_objet SET resultat = $3, resultat_raison = $4, traite_le = now()
                   WHERE etablissement_id = $1 AND id = $2 AND resultat IS NULL",
             )
@@ -183,10 +217,16 @@ impl PgEnt {
             .bind(raison.as_deref())
             .execute(&mut *tx)
             .await
-            .map_err(db)?;
+            .map_err(db)?
+            .rows_affected();
+            if n == 0 {
+                tx.commit().await?;
+                continue;
+            }
             sqlx::query(
                 "UPDATE cons_echeance SET etat = $5, modifie_le = now()
-                  WHERE etablissement_id = $1 AND categorie_code = $2 AND objet_type = $3 AND objet_id = $4",
+                  WHERE etablissement_id = $1 AND categorie_code = $2 AND objet_type = $3 AND objet_id = $4
+                    AND etat = 'dans_lot'",
             )
             .bind(etab)
             .bind(&cat)
@@ -205,7 +245,7 @@ impl PgEnt {
             }
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        sqlx::query("UPDATE cons_lot SET etat = 'execute', execute_le = now(), modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
+        sqlx::query("UPDATE cons_lot SET etat = 'execute', execute_le = now(), modifie_le = now() WHERE etablissement_id = $1 AND id = $2 AND etat = 'en_execution'")
             .bind(etab)
             .bind(lot)
             .execute(&mut *tx)

@@ -388,3 +388,81 @@ async fn g10_la_base_refuse_une_suppression_sans_double_approbation() {
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn g10_fin_de_contrat_refusee_sans_remise_ou_avec_un_gel_ouvert() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    let j = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let p = Plateforme {
+        appels: AtomicUsize::new(0),
+        en_panne: AtomicBool::new(false),
+    };
+    ent.conservation_annoncer_fin_contrat(etab, dir, DIR, j, j)
+        .await
+        .unwrap();
+    ent.conservation_verifier_export_final(etab, dir, DIR, "manifeste-2027-12-05")
+        .await
+        .unwrap();
+    for compte in [cast.comptas[0].user_id, cast.comptas[1].user_id] {
+        let (a, r) = approbateur(&ent, &cast, compte).await;
+        ent.conservation_approuver_suppression(etab, a, r)
+            .await
+            .unwrap();
+    }
+    // Aucune archive réservée : la remise est exigée quand même.
+    assert!(ent
+        .conservation_supprimer_etablissement(etab, j, &p)
+        .await
+        .is_err());
+    ent.conservation_constater_remise_archives(etab, dir, DIR, "Archives départementales", j)
+        .await
+        .unwrap();
+
+    let gel = ent
+        .conservation_geler(
+            etab,
+            dir,
+            DIR,
+            GelSaisie {
+                objet_type: "eleve".into(),
+                objet_id: Uuid::new_v4(),
+                motif: MotifGel::Contentieux,
+                reference_id: None,
+                note: Some("litige en cours".into()),
+                revue_le: j + Days::new(30),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(ent
+        .conservation_supprimer_etablissement(etab, j, &p)
+        .await
+        .is_err());
+    ent.conservation_lever_gel(etab, dir, DIR, gel.id, "litige clos")
+        .await
+        .unwrap();
+
+    ent.discipline_geler_for_actor(
+        etab,
+        dir,
+        DIR,
+        crate::discipline_d7::GelerDossier {
+            eleve_id: cast.eleve_tom_id,
+            motif: ent_discipline::MotifGel::Recours,
+            reference: None,
+            motivation: "recours contentieux de la famille".into(),
+            debut: None,
+            revue_le: None,
+        },
+    )
+    .await
+    .expect("gel discipline");
+    assert!(ent
+        .conservation_supprimer_etablissement(etab, j, &p)
+        .await
+        .is_err());
+    assert_eq!(p.appels.load(Ordering::SeqCst), 0);
+}

@@ -237,3 +237,25 @@ async fn g6b_reintegration_et_nouveau_depart() {
             .unwrap();
     assert_eq!((etat.as_str(), fait), ("actif", plus_tard));
 }
+
+#[tokio::test]
+async fn g6b_reintegration_retablit_les_diffusions_sans_compte_suspendu() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    let j = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let eleve = Uuid::new_v4();
+    let p = Double::default();
+    ent.conservation_declarer_sortie(etab, eleve, j, j + Days::new(40))
+        .await
+        .unwrap();
+    ent.conservation_executer_sorties(etab, j, &p)
+        .await
+        .unwrap();
+    assert_eq!((p.nb("diffusions"), p.nb("desactiver")), (1, 0));
+    ent.conservation_reintegrer(etab, dir, DIR, eleve, "retour de l'élève", &p)
+        .await
+        .unwrap();
+    assert_eq!(p.nb("reactiver"), 1);
+}

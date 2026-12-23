@@ -52,7 +52,7 @@ pub trait PortsSortie: Sync {
     fn couper_diffusions(&self, etab: Uuid, eleve: Uuid) -> PortFuture<'_>;
     /// Socle 2 : désactiver le compte de l'élève.
     fn desactiver_compte(&self, etab: Uuid, eleve: Uuid) -> PortFuture<'_>;
-    /// Socle 2 : réactiver le compte (réintégration).
+    /// Socle 2 : réactiver le compte et rétablir les diffusions (réintégration).
     fn reactiver_compte(&self, etab: Uuid, eleve: Uuid) -> PortFuture<'_>;
 }
 
@@ -314,7 +314,8 @@ impl PgEnt {
         .map_err(db)?
         .ok_or(EntDbError::Domain(DomainError::NotFound))?;
         let s = vue(&r)?;
-        if s.compte_desactive {
+        // Le port rétablit le compte ET les diffusions : l'un ou l'autre suffit à l'appeler.
+        if s.compte_desactive || s.diffusions_coupees {
             ports.reactiver_compte(etab, eleve_id).await.map_err(|_| {
                 EntDbError::ConflitDossier(
                     "le compte n'a pas pu être réactivé : rien n'a été changé",
@@ -344,10 +345,20 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        crate::conservation_lots::retirer_des_lots_ouverts(
+            &mut tx,
+            etab,
+            None,
+            OBJET_ELEVE,
+            eleve_id,
+            (acteur, role),
+            motif,
+        )
+        .await?;
         sqlx::query(
             "UPDATE cons_echeance SET etat = 'exclu', modifie_le = now()
               WHERE etablissement_id = $1 AND objet_type = 'eleve' AND objet_id = $2
-                AND etat IN ('actif', 'intermediaire')",
+                AND etat IN ('actif', 'intermediaire', 'dans_lot')",
         )
         .bind(etab)
         .bind(eleve_id)

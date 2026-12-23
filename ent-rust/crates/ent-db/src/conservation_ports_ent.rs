@@ -21,6 +21,22 @@ impl PortsSortieEnt {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
+
+    /// Joue les requêtes dans une seule transaction d'établissement.
+    async fn executer(&self, etab: Uuid, requetes: &[&str], eleve: Uuid) -> Result<(), String> {
+        let mut tx = TenantTx::begin(&self.pool, etab)
+            .await
+            .map_err(|_| "ouverture".to_string())?;
+        for q in requetes {
+            sqlx::query(q)
+                .bind(etab)
+                .bind(eleve)
+                .execute(&mut *tx)
+                .await
+                .map_err(|_| "requete".to_string())?;
+        }
+        tx.commit().await.map_err(|_| "validation".to_string())
+    }
 }
 
 /// Vrai si les diffusions futures vers cet élève sont coupées (à consulter avant toute notification, message
@@ -42,21 +58,6 @@ pub async fn diffusions_coupees(
     Ok(r.is_some())
 }
 
-async fn executer(pool: &PgPool, etab: Uuid, requetes: &[&str], eleve: Uuid) -> Result<(), String> {
-    let mut tx = TenantTx::begin(pool, etab)
-        .await
-        .map_err(|_| "ouverture".to_string())?;
-    for q in requetes {
-        sqlx::query(q)
-            .bind(etab)
-            .bind(eleve)
-            .execute(&mut *tx)
-            .await
-            .map_err(|_| "requete".to_string())?;
-    }
-    tx.commit().await.map_err(|_| "validation".to_string())
-}
-
 impl PortsSortie for PortsSortieEnt {
     fn prevenir_famille(
         &self,
@@ -69,8 +70,7 @@ impl PortsSortie for PortsSortieEnt {
 
     fn couper_diffusions(&self, etab: Uuid, eleve: Uuid) -> PortFuture<'_> {
         Box::pin(async move {
-            executer(
-                &self.pool,
+            self.executer(
                 etab,
                 &["INSERT INTO eleve_diffusion_coupee (etablissement_id, eleve_id) VALUES ($1, $2)
                    ON CONFLICT DO NOTHING"],
@@ -82,8 +82,7 @@ impl PortsSortie for PortsSortieEnt {
 
     fn desactiver_compte(&self, etab: Uuid, eleve: Uuid) -> PortFuture<'_> {
         Box::pin(async move {
-            executer(
-                &self.pool,
+            self.executer(
                 etab,
                 &[
                     "INSERT INTO eleve_compte_suspendu (etablissement_id, eleve_id, user_id)
@@ -100,8 +99,7 @@ impl PortsSortie for PortsSortieEnt {
 
     fn reactiver_compte(&self, etab: Uuid, eleve: Uuid) -> PortFuture<'_> {
         Box::pin(async move {
-            executer(
-                &self.pool,
+            self.executer(
                 etab,
                 &[
                     "INSERT INTO ent_eleve_compte (etablissement_id, eleve_id, user_id)

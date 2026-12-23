@@ -90,7 +90,8 @@ CREATE TABLE IF NOT EXISTS cons_visa (
     reference TEXT NOT NULL CHECK (length(btrim(reference)) BETWEEN 2 AND 120),
     date_visa DATE NOT NULL,
     service TEXT NOT NULL CHECK (length(btrim(service)) BETWEEN 2 AND 200),
-    piece_document_id UUID,
+    -- R-RG6 : référence ET pièce jointe.
+    piece_document_id UUID NOT NULL,
     saisi_par_compte_id UUID NOT NULL REFERENCES ent_user (id),
     saisi_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT cons_visa_un_par_lot_uq UNIQUE (etablissement_id, lot_id),

@@ -387,3 +387,41 @@ async fn g6d_gardes_gel_discipline_et_conservation_se_voient() {
         "un lot ne prendra pas cet élève"
     );
 }
+
+#[tokio::test]
+async fn g6c_un_gel_disciplinaire_bloque_l_effacement() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    let eleve = cast.eleve_tom_id;
+    let d = demande_effacement(&ent, &cast).await;
+    accorder(&ent, &cast, d, "accorde").await;
+    ent.discipline_geler_for_actor(
+        etab,
+        dir,
+        DIR,
+        crate::discipline_d7::GelerDossier {
+            eleve_id: eleve,
+            motif: ent_discipline::MotifGel::Recours,
+            reference: None,
+            motivation: "recours contentieux de la famille".into(),
+            debut: None,
+            revue_le: None,
+        },
+    )
+    .await
+    .expect("gel discipline");
+    let mut cible = objet(eleve);
+    cible.objet_type = "eleve".into();
+    ent.conservation_planifier_effacements(etab, d, vec![cible])
+        .await
+        .unwrap();
+    let p = Double::default();
+    let cr = ent
+        .conservation_executer_effacements(etab, &p)
+        .await
+        .unwrap();
+    assert_eq!((cr.executes, cr.refuses_geles), (0, 1));
+    assert_eq!(p.nb(eleve), 0);
+}

@@ -6,3 +6,6 @@
   * `couper_diffusions` : pose le drapeau ; les producteurs de diffusion (socles 8, 16, 17) appellent `diffusions_coupees(pool, etab, eleve)` avant toute notification nominative. Ce branchement chez eux reste à faire.
   * `prevenir_famille` : renvoie une erreur explicite tant que le socle 8 n'expose pas de prévenance ; l'étape n'est donc jamais marquée faite à tort.
 * Test : `tests_rgpd_g11` (suspension, rétablissement, idempotence).
+
+## Correctifs de revue
+* La réintégration rétablit aussi les diffusions coupées quand le compte n'était pas encore désactivé.

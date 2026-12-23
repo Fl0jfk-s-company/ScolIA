@@ -11,7 +11,6 @@
 //! Hors de ce module (couche plateforme, à faire) : tableau du DPO de plusieurs établissements, demandes éclatées
 //! par établissement, anonymisation des comptes inactifs (RGP-175), approbation côté éditeur (EDI).
 
-use crate::conservation::{self, SortFinal};
 use crate::conservation_moteur::{lever_gel_ligne, poser_gel, GelVue, MotifGel};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
@@ -595,8 +594,8 @@ impl PgEnt {
     }
 
     /// RGP-291, RGP-292 — supprime les données de l'établissement à la date convenue. Appel système (la
-    /// plateforme). Refusé sans deux approbations, sans export vérifié, avant la date, ou — **R-RG24** — tant que
-    /// des archives définitives ou des catégories à visa ne sont pas remises ou n'ont pas été exécutées. Rend
+    /// plateforme). Refusé sans deux approbations, sans export vérifié, avant la date, tant que la remise des
+    /// archives n'est pas constatée (**R-RG24**), ou tant qu'un gel ou une réquisition reste ouvert. Rend
     /// l'**attestation** (calculée avant la suppression : la table disparaît avec l'établissement).
     pub async fn conservation_supprimer_etablissement(
         &self,
@@ -622,22 +621,6 @@ impl PgEnt {
                 "la date convenue de suppression n'est pas atteinte",
             ));
         }
-        let reserve: Vec<&str> = conservation::CATALOGUE
-            .iter()
-            .filter(|c| c.visa || c.sort == SortFinal::ConservationDefinitive)
-            .map(|c| c.code)
-            .collect();
-        let reste: i64 = sqlx::query_scalar(
-            "SELECT (SELECT count(*) FROM cons_echeance WHERE etablissement_id = $1 AND categorie_code = ANY($2)
-                        AND etat <> 'execute')
-                  + (SELECT count(*) FROM cons_lot WHERE etablissement_id = $1 AND visa_exige
-                        AND etat NOT IN ('execute', 'annule'))",
-        )
-        .bind(etab)
-        .bind(&reserve)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
         let remises: Option<String> = sqlx::query_scalar(
             "SELECT archives_remises_a FROM cons_fin_contrat WHERE etablissement_id = $1 AND id = $2",
         )
@@ -646,9 +629,23 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        if reste > 0 && remises.is_none() {
+        if remises.is_none() {
             return Err(EntDbError::ConflitDossier(
-                "des archives définitives ou soumises à visa restent à remettre : jamais détruites sans visa (R-RG24)",
+                "la remise des archives n'est pas constatée (R-RG24)",
+            ));
+        }
+        let gel_ouvert: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM cons_gel WHERE etablissement_id = $1 AND leve_le IS NULL)
+                 OR EXISTS (SELECT 1 FROM ent_dis_gel WHERE etablissement_id = $1 AND leve_le IS NULL)
+                 OR EXISTS (SELECT 1 FROM cons_requisition WHERE etablissement_id = $1 AND etat = 'recue')",
+        )
+        .bind(etab)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if gel_ouvert {
+            return Err(EntDbError::ConflitDossier(
+                "un gel reste ouvert (réquisition, contentieux, disciplinaire…) : rien n'est supprimé",
             ));
         }
         let export: String = sqlx::query_scalar(

@@ -203,6 +203,40 @@ async fn journaliser_gel(
     Ok(())
 }
 
+/// Ce qui interdit le sort final d'un objet, relu dans la transaction de l'appelant : `gele` (gel du 27 ou
+/// de la discipline) ou `demande_ouverte` (demande de droit non close, sujet principal ou secondaire).
+pub(crate) async fn blocage_sort_final(
+    c: &mut PgConnection,
+    etab: Uuid,
+    objet_type: &str,
+    objet_id: Uuid,
+) -> Result<Option<&'static str>, EntDbError> {
+    let (gele, demande): (bool, bool) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM cons_gel WHERE etablissement_id = $1 AND objet_type = $2
+                         AND objet_id = $3 AND leve_le IS NULL)
+                OR ($2 = 'eleve' AND public.ent_dis_eleve_gele($1, $3)),
+                EXISTS (SELECT 1 FROM rgp_demande d WHERE d.etablissement_id = $1
+                         AND d.etat NOT IN ('close', 'refusee')
+                         AND ((d.sujet_type = $2 AND d.sujet_id = $3)
+                              OR EXISTS (SELECT 1 FROM rgp_demande_sujet s
+                                          WHERE s.etablissement_id = d.etablissement_id AND s.demande_id = d.id
+                                            AND s.sujet_type = $2 AND s.sujet_id = $3)))",
+    )
+    .bind(etab)
+    .bind(objet_type)
+    .bind(objet_id)
+    .fetch_one(&mut *c)
+    .await
+    .map_err(db)?;
+    Ok(if gele {
+        Some("gele")
+    } else if demande {
+        Some("demande_ouverte")
+    } else {
+        None
+    })
+}
+
 /// Pose un gel (idempotent : le même gel ouvert n'est pas posé deux fois). Renvoie `(gel, cree)`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn poser_gel(
@@ -234,6 +268,17 @@ pub(crate) async fn poser_gel(
     if let Some(r) = existant {
         return Ok((gel_de(&r)?, false));
     }
+    // Attend la fin d'une élimination en cours sur cet objet (même verrou que l'exécution).
+    sqlx::query(
+        "SELECT id FROM cons_intermediaire
+          WHERE etablissement_id = $1 AND objet_type = $2 AND objet_id = $3 AND rendu_le IS NULL FOR UPDATE",
+    )
+    .bind(etab)
+    .bind(objet_type)
+    .bind(objet_id)
+    .fetch_all(&mut *c)
+    .await
+    .map_err(db)?;
     let id = Uuid::new_v4();
     let r = sqlx::query(&format!(
         "INSERT INTO cons_gel (id, etablissement_id, objet_type, objet_id, motif, reference_id, note,
@@ -1107,10 +1152,20 @@ impl PgEnt {
         // et de la règle de la ligne (version conservée) ; si elle est déjà échue, la prochaine passe la
         // rouvre — ce qui rend ce geste inutile sans nouveau fait générateur. L'appelant le sait : le motif
         // d'un retour est en général un NOUVEAU fait (réintégration), à enregistrer ensuite.
+        crate::conservation_lots::retirer_des_lots_ouverts(
+            &mut tx,
+            etab,
+            Some(categorie_code),
+            objet_type,
+            objet_id,
+            (acteur, role),
+            motif,
+        )
+        .await?;
         sqlx::query(
             "UPDATE cons_echeance SET etat = 'exclu', modifie_le = now()
               WHERE etablissement_id = $1 AND categorie_code = $2 AND objet_type = $3 AND objet_id = $4
-                AND etat = 'intermediaire'",
+                AND etat IN ('intermediaire', 'dans_lot')",
         )
         .bind(etab)
         .bind(categorie_code)

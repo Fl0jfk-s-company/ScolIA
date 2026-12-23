@@ -116,6 +116,9 @@ BEGIN
                 USING ERRCODE = '42501';
         END IF;
     END IF;
+    IF NEW.etat = 'supprimee' AND NEW.etat IS DISTINCT FROM OLD.etat AND NEW.archives_remises_le IS NULL THEN
+        RAISE EXCEPTION 'cons_fin_contrat : archives non remises (R-RG24)' USING ERRCODE = '42501';
+    END IF;
     IF OLD.etat IN ('supprimee', 'annulee') AND NEW.etat IS DISTINCT FROM OLD.etat THEN
         RAISE EXCEPTION 'cons_fin_contrat : état final' USING ERRCODE = '42501';
     END IF;

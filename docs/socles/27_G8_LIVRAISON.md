@@ -13,3 +13,6 @@
 ## Limites
 - **Non fait** : anonymisation avec seuil de cinq personnes (RGP-271, R-RG20) — c'est un exécuteur de socle ; purge des fichiers orphelins (RGP-287, socle 7) ; PDF du certificat ; planification de l'exécution et du contrôle J+1 ; aucun socle n'implémente encore `ExecuteurSortFinal`.
 - La destruction dans les sauvegardes suit la rétention des sauvegardes (§8.4 point 7) : rien à coder ici.
+
+## Correctifs de revue
+- Relu dans la transaction de l'élimination : gel (`gele`), demande ouverte (`demande_ouverte`), retour à l'utilité courante (`rendu`). Une réintégration ou un retour sort l'objet des lots non exécutés (tracé). Deux exécutions concurrentes ne traitent un objet qu'une fois.

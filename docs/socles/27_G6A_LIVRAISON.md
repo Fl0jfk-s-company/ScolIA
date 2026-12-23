@@ -27,3 +27,6 @@ Droits ajoutés : `conservation.geler`, `conservation.intermediaire.lire`, `cons
 
 ## G6d : branchement du socle 13 (migration 2557)
 `ent_dis_eleve_gele` (garde unique de la tâche d'effacement des sanctions et des purges de la discipline) répond aussi « gelé » quand le moteur de conservation porte un gel ouvert sur l'élève (demande de droit ouverte, signalement, contentieux : R-RG19). Dans l'autre sens, `objet_gele(« eleve », id)` voit les gels de la discipline (`ent_dis_gel` : recours, contentieux, réquisition), pour que les lots G7 excluent « procédure disciplinaire en cours » (§8.3.4). Numéro 2557 (2556 reste réservé à `rgp_demande_sujet`). Test : `g6d_gardes_gel_discipline_et_conservation_se_voient`, plus les 11 tests de D7 rejoués.
+
+## Correctifs de revue
+- Un gel disciplinaire ouvert (`ent_dis_gel`) bloque aussi l'effacement accordé (G6c).

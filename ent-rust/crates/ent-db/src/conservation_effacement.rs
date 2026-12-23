@@ -171,9 +171,13 @@ impl PgEnt {
             // Garde : tout gel ouvert SAUF celui de la demande elle-même.
             let mut tx = TenantTx::begin(self.pool(), etab).await?;
             let autres: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM cons_gel
-                  WHERE etablissement_id = $1 AND objet_type = $2 AND objet_id = $3 AND leve_le IS NULL
-                    AND NOT (motif = 'demande_droit' AND reference_id = $4)",
+                // `ent_dis_eleve_gele` compterait aussi le gel de la demande : on lit `ent_dis_gel` seul.
+                "SELECT (SELECT count(*) FROM cons_gel
+                          WHERE etablissement_id = $1 AND objet_type = $2 AND objet_id = $3 AND leve_le IS NULL
+                            AND NOT (motif = 'demande_droit' AND reference_id = $4))
+                        + CASE WHEN $2 = 'eleve' AND EXISTS (SELECT 1 FROM ent_dis_gel
+                              WHERE etablissement_id = $1 AND eleve_id = $3 AND leve_le IS NULL)
+                          THEN 1 ELSE 0 END",
             )
             .bind(etab)
             .bind(&ot)

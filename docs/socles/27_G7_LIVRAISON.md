@@ -22,3 +22,7 @@ Droits : `conservation.lots.proposer` et `conservation.visa.saisir` à la direct
 - **Fenêtres de juillet et janvier** (S-544) et notification `conservation.lot_a_relire` : la tâche qui appelle `conservation_proposer_lot_systeme` n'est pas planifiée.
 - **Élève revenu** et « donnée référencée par une archive définitive » : la première exclusion passe par la réintégration (échéance remise à zéro) ; la seconde attend G12.
 - Migration **2550** posée en fin de tableau (règle 38) bien que hors de l'ordre numérique.
+
+## Correctifs de revue
+- Une **demande de droit ouverte** (sujet principal ou secondaire) exclut l'objet de la simulation et de la proposition, sans attendre la synchronisation des gels. La **pièce du visa** est exigée (R-RG6).
+- **Non fait** : un gel posé sur un élève ne s'étend pas à ses autres objets (dossier, facture…) : `cons_echeance` ne porte aucun lien vers l'élève.

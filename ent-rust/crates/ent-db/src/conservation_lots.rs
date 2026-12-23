@@ -6,7 +6,7 @@
 //!
 //! * **Proposition** : seulement pour une catégorie dont une règle est **validée** (R-RG1), au sort final
 //!   destruction, tri ou conservation définitive ; objets en conservation intermédiaire dont le sort est échu ;
-//!   les objets **gelés** (gels du 27 et de la discipline) n'y entrent pas ; un seul lot ouvert par catégorie.
+//!   les objets **gelés** (27, discipline) ou visés par une demande de droit ouverte n'y entrent pas ; un seul lot ouvert par catégorie.
 //! * **Échantillon** (RGP-262) : tiré par une graine notée, reproductible ; l'ouvrir est une lecture sensible,
 //!   **tracée avant d'être servie** (R-RG8), et fait passer le lot en relecture.
 //! * **Validation** (RGP-264) : droit `conservation.lots.valider`, après ouverture de l'échantillon ; **deux
@@ -19,6 +19,7 @@
 //! fournit les données (catégorie, règle, volumes, dates) sans aucun nom.
 
 use crate::conservation::categorie;
+use crate::conservation_moteur::blocage_sort_final;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use chrono::NaiveDate;
@@ -145,6 +146,40 @@ async fn journaliser(
     Ok(())
 }
 
+/// Retour d'un objet à l'utilité courante : il sort des lots non exécutés (tracé au journal du lot), même
+/// déjà validés. `categorie` à `None` : toutes les catégories.
+pub(crate) async fn retirer_des_lots_ouverts(
+    c: &mut PgConnection,
+    etab: Uuid,
+    categorie: Option<&str>,
+    objet_type: &str,
+    objet_id: Uuid,
+    par: (Uuid, &str),
+    motif: &str,
+) -> Result<(), EntDbError> {
+    let lots: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE cons_lot_objet o SET retire_motif = $5, retire_par_compte_id = $6, retire_le = now()
+           FROM cons_lot l
+          WHERE o.etablissement_id = $1 AND l.etablissement_id = o.etablissement_id AND l.id = o.lot_id
+            AND o.objet_type = $2 AND o.objet_id = $3 AND o.retire_le IS NULL AND o.resultat IS NULL
+            AND l.etat NOT IN ('execute', 'annule') AND ($4::text IS NULL OR l.categorie_code = $4)
+          RETURNING o.lot_id",
+    )
+    .bind(etab)
+    .bind(objet_type)
+    .bind(objet_id)
+    .bind(categorie)
+    .bind(motif.trim())
+    .bind(par.0)
+    .fetch_all(&mut *c)
+    .await
+    .map_err(db)?;
+    for lot in lots {
+        journaliser(c, etab, lot, "objet_retire", Some(par)).await?;
+    }
+    Ok(())
+}
+
 impl PgEnt {
     /// RGP-261 — propose un lot (appel système : la tâche des fenêtres de juillet et de janvier, S-544).
     pub async fn conservation_proposer_lot_systeme(
@@ -233,23 +268,12 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        // Exclusions (§8.3.4) : objets gelés — gels du 27 et, pour un élève, gels de la discipline.
+        // Exclusions (§8.3.4) : gels (27 et discipline) et demandes de droit ouvertes (R-RG19).
         let mut retenus: Vec<(String, Uuid)> = Vec::new();
         for r in &candidats {
             let ot: String = r.try_get("objet_type").map_err(db)?;
             let oi: Uuid = r.try_get("objet_id").map_err(db)?;
-            let gele: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM cons_gel WHERE etablissement_id = $1 AND objet_type = $2
-                                 AND objet_id = $3 AND leve_le IS NULL)
-                        OR ($2 = 'eleve' AND public.ent_dis_eleve_gele($1, $3))",
-            )
-            .bind(etab)
-            .bind(&ot)
-            .bind(oi)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
-            if !gele {
+            if blocage_sort_final(&mut tx, etab, &ot, oi).await?.is_none() {
                 retenus.push((ot, oi));
             }
         }
@@ -332,7 +356,13 @@ impl PgEnt {
                 AND e.sort_le IS NOT NULL AND e.sort_le <= $3
                 AND NOT EXISTS (SELECT 1 FROM cons_gel g WHERE g.etablissement_id = e.etablissement_id
                                  AND g.objet_type = e.objet_type AND g.objet_id = e.objet_id AND g.leve_le IS NULL)
-                AND NOT (e.objet_type = 'eleve' AND public.ent_dis_eleve_gele(e.etablissement_id, e.objet_id))",
+                AND NOT (e.objet_type = 'eleve' AND public.ent_dis_eleve_gele(e.etablissement_id, e.objet_id))
+                AND NOT EXISTS (SELECT 1 FROM rgp_demande d WHERE d.etablissement_id = e.etablissement_id
+                                 AND d.etat NOT IN ('close', 'refusee')
+                                 AND ((d.sujet_type = e.objet_type AND d.sujet_id = e.objet_id)
+                                      OR EXISTS (SELECT 1 FROM rgp_demande_sujet s
+                                                  WHERE s.etablissement_id = d.etablissement_id AND s.demande_id = d.id
+                                                    AND s.sujet_type = e.objet_type AND s.sujet_id = e.objet_id)))",
         )
         .bind(etab)
         .bind(categorie_code)
@@ -584,6 +614,9 @@ impl PgEnt {
             return Err(invalide(
                 "référence (2 à 120) et service (2 à 200 caractères) exigés",
             ));
+        }
+        if piece_document_id.is_none() {
+            return Err(invalide("la pièce du visa est exigée (R-RG6)"));
         }
         let jour = self.aujourdhui_etablissement(etab).await?;
         if date_visa > jour {
