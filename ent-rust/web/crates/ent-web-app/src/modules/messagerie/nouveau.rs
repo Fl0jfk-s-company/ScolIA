@@ -388,13 +388,13 @@ fn Formulaire(mode: Mode) -> impl IntoView {
     }
 }
 
-/// Famille : choix de l'enfant concerné parmi `/famille/enfants`.
+/// Famille : choix de l'enfant concerné parmi `/famille/enfants?pour=messagerie`.
 #[component]
 fn ChoixEnfant(
     eleve: RwSignal<Option<(Uuid, String)>>,
     erreur: RwSignal<Option<String>>,
 ) -> impl IntoView {
-    let enfants = LocalResource::new(|| async { session::client().enfants_famille().await });
+    let enfants = LocalResource::new(|| async { session::client().enfants_messagerie().await });
     let choix = RwSignal::new(String::new());
     Effect::new(move |_| {
         let id = choix.get();

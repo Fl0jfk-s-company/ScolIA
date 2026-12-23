@@ -167,6 +167,12 @@ Ne plus modifier `Capacites`, le `when` d'`EcranModule`, `icone()`, `routes.txt`
 
 Aucune modification du backend n'a été faite dans ce chantier. Depuis : enveloppe d'erreur codée et `Idempotency-Key` (MB1 serveur), désinscription push et durée mobile réservée à la passkey (MB0).
 
+## Périscolaire et transports (socle 43, E1 mobile)
+
+Deux modules pour le personnel : « Activités » (droit `periscolaire.lire` ou `periscolaire.gerer` : séances à appeler, appel présent / absent / excusé, rejouable) et « Transports » (`transport.lire` ou `transport.gerer` : qui monte à quel arrêt, par jour). API : `GET /periscolaire/activites`, `/activites/{id}/seances`, `/activites/{id}/inscriptions`, `GET`/`POST /periscolaire/seances/{id}/appel`, `GET /transports/lignes`, `/transports/lignes/{id}/montees`. Création, inscription, abonnement et import restent sur le web (D-003). Cœurs Kotlin et Swift testés ; écrans non compilés ici.
+
+Famille (lot P1, ajouté) : module « Activités de l'enfant » (profil famille) : inscrire ou retirer l'enfant (la demande vaut autorisation ; liste d'attente si complet), prochaines séances sur 30 jours avec séances annulées signalées. API : `GET /famille/periscolaire/activites`, `/calendrier`, `POST /famille/periscolaire/activites/{id}/inscription`, `/inscriptions/{id}/retrait`. Cœurs Kotlin (testé) et Swift (non exécuté ici, pas de chaîne Swift) ; écrans non compilés ici.
+
 ## 10. Vérifications (2026-11-06, conteneur Linux, deuxième passe)
 
 | Élément | Résultat |

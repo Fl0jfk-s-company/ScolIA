@@ -137,6 +137,9 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("personnels/revue-acces") view=modules::personnels_revue::PageRevueAcces/>
                         <Route path=path!("mes-documents") view=modules::coffre_documents::PageMesDocuments/>
                         <Route path=path!("documents/courrier") view=modules::registre_courrier::PageRegistreCourrier/>
+                        <Route path=path!("periscolaire") view=modules::periscolaire::PageActivites/>
+                        <Route path=path!("transports") view=modules::periscolaire::transports::PageTransports/>
+                        <Route path=path!("activites-enfant") view=modules::periscolaire::famille::PageActivitesEnfant/>
                         <Route path=path!("appel") view=modules::appel::PageAppel/>
                         <Route path=path!("classes") view=modules::classes::PageClasses/>
                         <Route path=path!("classes/:id") view=modules::classes::PageClasse/>
@@ -233,6 +236,8 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("materiel") view=modules::materiel::PageMateriel/>
                     <Route path=path!("voyages/nouveau") view=modules::voyages::PageNouveauVoyage/>
                     <Route path=path!("voyages/serie") view=modules::voyages::PageNouvelleSerie/>
+                    <Route path=path!("voyages/programmation") view=modules::voyages::PageProgrammation/>
+                    <Route path=path!("voyages/conservation") view=modules::voyages::PageConservation/>
                     <Route path=path!("voyages/:id") view=modules::voyages::PageVoyage/>
                     <Route path=path!("comptabilite") view=modules::finances::PageComptabilite/>
                     <Route path=path!("comptabilite/grilles") view=modules::finances_grilles::PageGrilles/>
@@ -282,6 +287,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("messages/non-traites") view=modules::messagerie_suivi::PageNonTraites/>
                     <Route path=path!("messages/liens-a-verifier") view=modules::messagerie_suivi::PageLiensAVerifier/>
                     <Route path=path!("parametres/messagerie") view=modules::messagerie_suivi::PagePlageCalme/>
+                    <Route path=path!("parametres/responsables-interdits") view=modules::dossier::PageResponsablesInterdits/>
                     <Route path=path!("messages/:id") view=modules::messagerie::PageConversation/>
                     <Route path=path!("securite") view=modules::securite::PageSecurite/>
                     // Transverse « individu » : mes autres comptes (tout compte), fiches reliées (direction, secrétariat).

@@ -243,3 +243,47 @@ async fn a1_http_interdictions_masquages_et_conflits() {
     let (_, txt) = appel(&app, "GET", &uri, cpe, None).await;
     assert!(!txt.contains("Ne pas remettre"), "interdiction levée encore visible : {txt}");
 }
+
+/// Audit du 2026-12-22 (HTTP) : un parent visé par une interdiction n'ouvre plus l'espace de l'enfant ; le réglage de la
+/// direction lui laisse les notes seules, et n'est ni lu ni écrit par un autre profil.
+#[tokio::test]
+async fn responsable_interdit_http_et_reglage_de_la_direction() {
+    let Some(state) = etat().await else {
+        eprintln!("skip responsable interdit HTTP: ENT_DATABASE_URL");
+        return;
+    };
+    let cast = state.ent.seed_labo_cast().await.expect("cast");
+    let app = app(state);
+    let eleve = cast.eleve_lea_id;
+    let (dir, parent) = (cast.direction.token.as_str(), cast.parent_lea.token.as_str());
+    let resume = format!("/famille/enfants/{eleve}/resume");
+    let (st, txt) = appel(&app, "GET", &resume, parent, None).await;
+    assert_eq!(st, StatusCode::OK, "témoin : {txt}");
+
+    let (_, txt) = appel(&app, "GET", &format!("/dossier/eleves/{eleve}/fiche"), dir, None).await;
+    let fiche: FicheEleveDto = serde_json::from_str(&txt).unwrap();
+    let personne = fiche.responsables.iter().find(|r| r.personne.email.as_deref() == Some(cast.parent_lea.email.as_str())).expect("parent").personne.id;
+    let corps = json!({ "personne_id": personne, "objet": ["remise"], "fondement": "decision_justice", "consigne": "Prévenir" });
+    let (st, txt) = appel(&app, "POST", &format!("/dossier/eleves/{eleve}/interdictions"), dir, Some(corps)).await;
+    assert_eq!(st, StatusCode::CREATED, "{txt}");
+    let (st, _) = appel(&app, "GET", &resume, parent, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "fermé par défaut");
+
+    let reglage = "/dossier/responsables-interdits/reglage";
+    let ouvrir = json!({ "lit_scolarite": true, "motif": "Droit d'être informé de la scolarité" });
+    for jeton in [parent, cast.cpe.token.as_str(), cast.compta.token.as_str()] {
+        assert_eq!(appel(&app, "GET", reglage, jeton, None).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(appel(&app, "PUT", reglage, jeton, Some(ouvrir.clone())).await.0, StatusCode::FORBIDDEN);
+    }
+    let (st, _) = appel(&app, "PUT", reglage, dir, Some(json!({ "lit_scolarite": true }))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "motif obligatoire");
+    let (st, txt) = appel(&app, "PUT", reglage, dir, Some(ouvrir)).await;
+    assert_eq!(st, StatusCode::OK, "{txt}");
+
+    let (st, txt) = appel(&app, "GET", &resume, parent, None).await;
+    assert_eq!(st, StatusCode::OK, "{txt}");
+    let v: serde_json::Value = serde_json::from_str(&txt).unwrap();
+    assert_eq!((v["absences_a_justifier"].clone(), v["carnet_a_signer"].clone()), (json!([]), json!([])));
+    let (st, _) = appel(&app, "GET", &format!("/dossier/eleves/{eleve}/fiche"), parent, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "la fiche reste fermée");
+}
