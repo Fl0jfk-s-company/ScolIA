@@ -64,6 +64,23 @@ pub enum Retention {
     ADefinir,
     /// État éphémère : jamais restauré, jamais conservé.
     Ephemere,
+    /// Durée minimale légale de conservation, en mois, **déclarée par défaut** par domaine
+    /// (audit 2026-12-19, RG1). Déclaration seulement : aucune purge n'est programmée sur
+    /// cette valeur ; la direction / le DPO peuvent la rallonger, jamais la raccourcir sous
+    /// le minimum légal.
+    DureeMois(u16),
+}
+
+/// Durée légale minimale par domaine (défaut sûr : ne jamais purger avant). Les autres
+/// domaines restent `ADefinir` (D-037).
+/// - comptabilité et finances : 10 ans (Code de commerce, art. L123-22) ;
+/// - paie / RH : 5 ans (bulletins de paie, Code du travail, art. L3243-4 et D3243-5).
+const fn retention_par_domaine(domaine: &str) -> Retention {
+    match domaine.as_bytes() {
+        b"comptabilite" | b"finances" => Retention::DureeMois(120),
+        b"paie_rh" => Retention::DureeMois(60),
+        _ => Retention::ADefinir,
+    }
 }
 
 /// Nature d'une exception déclarée.
@@ -163,7 +180,7 @@ const fn t(nom: &'static str, domaine: &'static str, portee: Portee) -> ClasseTa
         export_integral: None,
         hors_export_par_eleve: None,
         neutralisation: Neutralisation::Aucune,
-        retention: Retention::ADefinir,
+        retention: retention_par_domaine(domaine),
         exceptions: [None; 3],
     }
 }
@@ -578,6 +595,19 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_brouillon_element", "conformite", Portee::Etablissement).perso(),
     t("ent_brouillon_evenement", "conformite", Portee::Etablissement).perso(),
     t("ent_brouillon_parametre", "conformite", Portee::Etablissement).perso(),
+    t("ent_bts_attestation", "dossier_eleve", Portee::Etablissement).perso(),
+    t("ent_bts_attestation_ligne", "dossier_eleve", Portee::Etablissement).perso().exc(Exception::SansHorodatage, "ligne figée de l'attestation (ajout seul), datée par ent_bts_attestation (delivree_le)"),
+    t("ent_bts_benefice", "dossier_eleve", Portee::Etablissement).perso(),
+    t("ent_bts_candidat", "dossier_eleve", Portee::Etablissement).perso(),
+    t("ent_bts_ccf_lien", "structure_scolaire", Portee::Etablissement),
+    t("ent_bts_classe", "structure_scolaire", Portee::Etablissement),
+    t("ent_bts_credit", "dossier_eleve", Portee::Etablissement).perso(),
+    t("ent_bts_epreuve", "structure_scolaire", Portee::Etablissement).exc(Exception::SansHorodatage, "ligne fille d'une version de référentiel, datée par ent_bts_referentiel et figée à sa publication"),
+    t("ent_bts_exa_epreuve", "structure_scolaire", Portee::Etablissement),
+    t("ent_bts_habilitation", "structure_scolaire", Portee::Etablissement),
+    t("ent_bts_mode", "dossier_eleve", Portee::Etablissement).perso(),
+    t("ent_bts_referentiel", "structure_scolaire", Portee::Etablissement),
+    t("ent_bts_stage_exigence", "structure_scolaire", Portee::Etablissement).exc(Exception::SansHorodatage, "ligne fille d'une version de référentiel, datée par ent_bts_referentiel et figée à sa publication"),
     t("ent_bul_demande", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("ent_bulletin", "evaluations_pedagogie", Portee::Etablissement).perso().fichiers(Fichiers::Objet).export(),
     t("ent_cahier_texte", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
@@ -1462,6 +1492,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_mission_perimetre", "personnels", Portee::Etablissement).perso().export(),
     t("ent_mission_type", "personnels", Portee::Etablissement).exc(Exception::EtabNullable, "types de missions fournis par ScolIA (etablissement_id NULL autorisé), copiés ou désactivés par établissement"),
     t("ent_mob_appareil", "identite_acces", Portee::Etablissement).perso().neutralise(N_PURGE),
+    // MB4c (2223) : politique mobile de l'établissement (réglages, aucune donnée de personne).
+    t("ent_mob_politique", "identite_acces", Portee::Etablissement),
     t("ent_module_etablissement", "etablissement", Portee::Etablissement),
     t("ent_msg", "messagerie", Portee::Etablissement).perso().export(),
     t("ent_msg_accuse", "messagerie", Portee::Etablissement).perso().export(),
