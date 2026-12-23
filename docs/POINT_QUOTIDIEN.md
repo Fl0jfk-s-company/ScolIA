@@ -6,6 +6,28 @@ Légende des étapes d'un socle (D-021) : C = conception Opus, Pe = passe person
 
 ---
 
+## 2026-12-23 (mercredi soir, 18 h 45 Paris) — point du jour
+
+Point court (consigne d'économie du quota). Verdicts relevés sur les seuls runs nommés « ENT Rust » (push et `merge_group`).
+
+**Correction des points du 19 au 22.** Les « runs planifiés verts » que ces points citaient sur ENT sont ceux du **nettoyeur de la file de versement**, pas de « ENT Rust ». Ils ne prouvent rien sur la tête. Conséquences : le 19, `4e26cd15` n'était pas vert (run de push annulé) ; `49b839d9` est resté rouge ; le 22, `3975361b` était rouge et non vert (le dernier vert réel était alors `cd80d9c5`). Les verts de push cités les 20 et 21 sur `cd80d9c5` restent justes.
+
+**Sur ENT.** ENT = **2ae191e2** (grappe comptabilité #739 : PR 497, 650, 653, 508, 490, 455 ; 15 h 14 UTC). **Pas de verdict** : son run est en cours depuis 16 h 53 UTC. **Dernier « ENT Rust » vert : 0e436d00** (grappe mobile #734, 6 h 13 UTC). Les trois têtes suivantes terminées sont **rouges** (f1c17e17, c7def742, fa6279e9), mais à chaque fois **seuls les jobs de captures d'écran mobiles** sont en cause : captures iOS annulées (f1c17e17, c7def742) ; captures Android en échec sur fa6279e9 (57 jobs verts, 1 ignoré, 1 annulé, 1 en échec). Aucun job de compilation ou de test n'a échoué. Versées depuis hier soir : grappes mobile (#734), démo (#731), sécurité (#735, qui intègre notamment la 619) et comptabilité (#739), plus le socle 47 PI4 (tranche 1), le correctif de sécurité parents / réinscription / santé des sorties et les changements de CI (#728, #738).
+
+**Prêt mais pas encore sur ENT.** **48 PR ouvertes vers ENT, dont 18 hors brouillon** (83 et 73 hier). Depuis hier soir : 16 PR versées et 31 fermées sans versement direct (une partie, comme la 619, est reprise dans les grappes). Une PR (727) est en cours dans la file de versement.
+
+**En cours** : fils de grappes, de code et de CI qui alimentent la file ; ce fil tient le point.
+
+**Conçu mais pas codé** : la file écrite sur ent-mc0hoe n'a pas été remise à jour depuis le 26 novembre.
+
+**Décisions attendues de Florian** : aucune.
+
+**À fournir par Florian plus tard** : rien de nouveau (F-09 comptes Apple et Google Play avant mars 2027, exports anonymisés Charlemagne ; voir `A_FOURNIR_PAR_FLORIAN.md`).
+
+**Ce qui a coincé** : le job de captures d'écran mobiles (ajouté par la PR 696) met ENT au rouge sur les trois dernières têtes terminées, sans défaut de code relevé. À corriger ou à sortir du verdict par le fil CI.
+
+---
+
 ## 2026-12-22 (mardi soir, 18 h 45 Paris) — point du jour
 
 Point court (consigne d'économie du quota). Verdicts relevés sur les runs « ENT Rust » (push, `schedule` et `merge_group`).
