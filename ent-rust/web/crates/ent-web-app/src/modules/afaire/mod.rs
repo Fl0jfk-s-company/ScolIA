@@ -120,7 +120,7 @@ fn Carte(tache: TacheAfaire, ouverte: RwSignal<Option<Uuid>>, ecriture: Ecriture
             </div>
             {match (actionnable, action) {
                 (true, Some(ActionTache::Lien { libelle, lien })) => view! {
-                    <a class="ui-bouton ui-bouton--secondaire" href=lien>{libelle}</a>
+                    <a class="ui-btn ui-btn--secondaire" href=lien>{libelle}</a>
                 }.into_any(),
                 (true, Some(ActionTache::Carte { libelle })) => view! {
                     <Bouton variante=Variante::Secondaire taille=Taille::Compacte

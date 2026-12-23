@@ -187,6 +187,17 @@ Aucune modification du backend n'a été faite dans ce chantier. Depuis : envelo
 ### CI GitHub (palier MB1 client)
 Le workflow `ent-rust.yml` lance `mobile-android` (validation du wrapper Gradle, `:core:test`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleRelease`, SDK 36) et `mobile-ios-coeur` (`swift test` dans l'image `swift:6.1-noble`) sur ENT et sur toute branche dont le diff touche `ent-rust/apps/**`, `ent-rust/contrat/**` (fixtures MB2) ou le workflow ; leurs résultats figurent dans le commentaire de veille. L'interface SwiftUI reste en passe Mac (§11).
 
+### Captures d'écran en CI (2026-12-19, à relire à l'œil)
+Aucun écran mobile n'avait été vu sur un appareil. Deux jobs de `ent-rust.yml`, **non bloquants** (`continue-on-error`, absents de la synthèse, jamais sur `merge_group`), rendent les écrans principaux et publient les PNG en artefact (14 jours) :
+
+| Job | Artefact | Comment |
+|---|---|---|
+| `mobile-android-captures` | `captures-android` | Roborazzi 1.52.0 (bibliothèque seule, sans plugin) sur Robolectric, rendu natif, 411×891 dp. Code : `app/src/apercus/kotlin/…/CapturesEcransTest.kt`, compilé **seulement** avec `-Pscolia.captures=true` (le build requis ne change pas). |
+| `mobile-ios-captures` | `captures-ios` | `xcodebuild test` sur simulateur iPhone (runner `macos-15`), cible `ScolIAUITests` ajoutée à `Package.swift` **seulement** si `SCOLIA_CAPTURES` est défini ; vues hébergées dans une `UIWindow` 393×852 pt. `AppModele.brancherPourCaptures` est le miroir d'Android `brancherPourTest`. |
+
+Les deux rejouent les **fixtures dorées** du contrat mobile (`ent-rust/contrat/mobile`, `route` → `corps`) : mêmes JSON que le serveur, données fictives. Pour chaque persona (professeur, vie scolaire, direction, famille, élève) : la coquille puis chaque module que ses droits ouvrent, plus rattachement, connexion et verrou. Un fichier `<persona>__routes_sans_fixture.txt` liste les appels sans fixture (écran affiché en erreur 404) : ce sont les fixtures à écrire. Ce ne sont **pas** des tests de non-régression visuelle (pas de comparaison à une référence).
+**État : écrit mais jamais compilé ni exécuté** (ni SDK Android, ni Xcode dans les conteneurs de travail). Le premier run de CI fait foi ; corriger les jobs avant de les rendre bloquants.
+
 ### Lancer les vérifications
 ```
 # Android (JDK 17+, Android SDK 36 : ANDROID_HOME ou local.properties sdk.dir=…)
