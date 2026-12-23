@@ -1,0 +1,26 @@
+[
+  {
+    "id": "00000000-0000-4000-8000-000000000a11",
+    "regie_id": "00000000-0000-4000-8000-000000000a01",
+    "regie_code": "VS",
+    "numero": "RD-2026-00001",
+    "date_depense": "2026-12-14",
+    "montant_centimes": 4000,
+    "libelle": "Ruban adhésif",
+    "commercant": "Papeterie",
+    "etat": "a_justifier",
+    "saisi_par_user_id": "00000000-0000-4000-8000-000000000a02",
+    "cree_le": "2026-12-14T10:00:00Z",
+    "echeance_justificatif": "2026-12-16T10:00:00Z",
+    "a_justificatif": false,
+    "justificatif_mime": null,
+    "justificatif_depose_le": null,
+    "en_retard": true,
+    "compte_charge_numero": null,
+    "ecriture_id": null,
+    "decide_par_user_id": null,
+    "decide_le": null,
+    "motif": null,
+    "nb_relances": 1
+  }
+]

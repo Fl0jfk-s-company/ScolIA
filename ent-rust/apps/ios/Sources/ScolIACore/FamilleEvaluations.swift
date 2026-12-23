@@ -8,13 +8,15 @@ import Foundation
 
 public struct PeriodeReleve: Decodable, Equatable, Identifiable, Sendable {
     public let id: String
+    /// Période de l'année correspondante : celle qu'attend le relevé (V7), pas la période de notes `id`.
+    public let periodeAnneeId: String?
     public let code: String?
     public let libelle: String
     public let dateDebut: String
     public let dateFin: String
     public let statut: String?
-    public init(id: String, code: String? = nil, libelle: String, dateDebut: String, dateFin: String, statut: String? = nil) {
-        self.id = id; self.code = code; self.libelle = libelle; self.dateDebut = dateDebut; self.dateFin = dateFin; self.statut = statut
+    public init(id: String, periodeAnneeId: String? = nil, code: String? = nil, libelle: String, dateDebut: String, dateFin: String, statut: String? = nil) {
+        self.id = id; self.periodeAnneeId = periodeAnneeId; self.code = code; self.libelle = libelle; self.dateDebut = dateDebut; self.dateFin = dateFin; self.statut = statut
     }
 }
 
@@ -146,7 +148,15 @@ public struct EntreeGlossaire: Decodable, Equatable, Sendable {
 }
 
 public extension ApiClient {
-    func periodesReleve() async throws -> [PeriodeReleve] { try await get("/evaluations/periodes") }
+    /// Périodes du relevé, désignées par la période de l'année ; celles qui n'en ont pas n'ont pas de relevé à demander.
+    func periodesReleve() async throws -> [PeriodeReleve] {
+        let toutes: [PeriodeReleve] = try await get("/evaluations/periodes")
+        return toutes.compactMap { p in
+            p.periodeAnneeId.map {
+                PeriodeReleve(id: $0, periodeAnneeId: $0, code: p.code, libelle: p.libelle, dateDebut: p.dateDebut, dateFin: p.dateFin, statut: p.statut)
+            }
+        }
+    }
 
     func releveExplique(_ eleveId: String, periode: String) async throws -> ReleveV7 {
         try await get("/eva/v7/eleves/\(seg(eleveId))/releve?periode_id=\(q(periode))")

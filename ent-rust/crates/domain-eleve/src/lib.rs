@@ -8,6 +8,7 @@
 //! Historique daté : [`periode`] — dates d'effet classe / régime / MEF / site.
 
 pub mod brouillon;
+pub mod bts;
 mod absence;
 pub mod horloge;
 mod annonce;

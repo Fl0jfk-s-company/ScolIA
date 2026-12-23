@@ -1692,3 +1692,36 @@ Ordre recommandé : **P0** (indépendant, immédiatement utile) → P1 → (P2, 
 | Sous le rôle applicatif **strict** (non propriétaire, sans contournement) : l'annuaire et le départ planifié (écriture, déclencheur de garde compris) fonctionnent dans leur établissement ; sans contexte rien n'est visible ; depuis un autre établissement ni lecture, ni modification, ni suppression des agents, engagements et départs | `p13_commandes_personnels_et_isolation_stricte` |
 
 **Reste à faire** : conversion des suites P0 à P10 au harnais `labo_selon_mode` (elles passeraient alors dans les deux modes, `ENT_RLS_MODE=strict` compris) ; durées de conservation et purges (décision du DPO, politique à écrire dans le registre) ; les jeux de tests du socle 6 ne sont pas encore tous rejoués en mode strict.
+
+## 34. État du lot P15a « planning de service » (2026-12-05, branche `claude/project-thread-0rj35k`, issue d'`ENT`)
+
+**Niveau : implémenté + testé en local ; non validé par Florian ; pas prêt pilote ; aucun écran.** Migration **6450** (`6450_personnels_p15_planning_service.sql`, numéro haut pris à dessein pour ne pas entrer en collision avec les autres fils : à renuméroter au versement si besoin) ; `MIGRATION_TAG` passe à 6450 ; deux actions ajoutées en fin de catalogue (`planning.gerer` : Admin, Direction ; `planning.lire` : Admin, Direction, CPE, accueil ; `planning.gerer` inclut `planning.lire`).
+
+| Besoin | Réalisation | Test (`ent-db/src/tests_personnels_p15.rs`) |
+|---|---|---|
+| **PRS-133** postes | `POST/GET /planning/postes`, `POST …/{id}/fermeture` : code, nature (7), plage horaire dans la journée, jours ISO, semaine A/B (exige le calendrier de l'établissement), effectif minimal ; jamais supprimés | `postes_validation_semaine_exige_calendrier_et_fermeture` |
+| **PRS-133** cycles | `POST /planning/regles` (+ annulation) : un agent tient un poste, tous ses jours ou un sous-ensemble, entre deux dates ; pas de recouvrement pour un même couple agent-poste | `cycle_ab_jours_fermes_exceptions_et_trous` |
+| **PRS-133** exceptions | `POST /planning/exceptions` : ajout ou retrait daté, motif codé ; au plus une exception active par agent, poste et jour ; n'écrit que si l'état calculé change | idem |
+| Jours fermés, semaines A/B, absences | **lus** au socle 5 (`ent_periode_vacances`, `ent_edt_calendrier_ab`) et au socle 15 (`ent_absp_absence`), jamais recopiés ; un jour fermé n'a aucun service sauf ajout exceptionnel | `cycle_…`, `absence_du_socle_15_et_lecture_maintenant` |
+| **PRS-135** qui est de service | `GET /planning/jour?date=&heure=&maintenant=` : par poste, agents (nom seul), présents (hors absents), trou si présents < effectif minimal | `absence_du_socle_15_…` |
+| **PRS-134** échanges | `POST /planning/echanges` (le demandeur cède un service, en reçoit éventuellement un autre), acceptation ou refus par le receveur, validation ou rejet par la direction, annulation par le demandeur ; la validation écrit les exceptions dans la même transaction | `echange_demande_acceptation_validation_et_compteurs` |
+| **R-P10** compteurs | `GET /planning/compteurs?du=&au=` : heures planifiées contre heures dues (heures hebdomadaires de l'engagement ÷ 5 par jour ouvré non fermé) ; **aucune donnée de paie** | idem |
+| Mon planning | `GET /planning/moi?du=&au=` : ses propres services, sans droit à accorder | `cycle_…` |
+| **PRS-136** attendus | `GET /planning/attendus?date=` (`planning.lire`) : engagements `intervenant`, `vacataire`, `benevole`, `stagiaire_ecole`, `service_civique` en cours ce jour, avec référent et services du jour ; nom seul | `attendus_du_jour_intervenants_et_droits` |
+| Droits, RLS, gardes, événements | 4 tables sous RLS (+4) ; gardes SQL (pas de suppression, contenu figé, étapes d'échange ordonnées) ; événements `planning.modifie`, `planning.echange_valide` (identifiants seulement) | `droits_cloisonnement_et_gardes_sql` |
+
+**Décisions par défaut.** (1) Un poste tient dans une journée : la nuit d'internat se pose en deux postes (soir, matin). (2) Une absence non refusée ni annulée recouvrant le service rend l'agent « absent » (lecture prudente). (3) Heures dues : maximum des engagements courants, ÷ 5 par jour ouvré non fermé [H, à confirmer avec le DPO et la direction]. (4) Le moyen de joindre n'est pas rendu ici : il passe par l'annuaire (coordonnées professionnelles seules). (5) `planning.gerer` est de portée établissement ; la portée `mon_perimetre` (CPE sur ses AED) viendra avec la bascule des portées.
+
+**Reste à faire** : visiteurs et accès temporaires (socle 14), port « de service maintenant » pour le socle 14, rendu des trous au socle 41 (effectif minimal de l'internat) et au socle 15 (remplacement), notifications des changements aux agents, écran Leptos (P11i), mobile (P12), plafond de durée de service quotidien et repos minimal [NV].
+
+## 35. État du lot P16a « renouvellement d'un engagement » (2026-12-05, branche `claude/project-thread-0rj35k`, issue d'`ENT`)
+
+**Niveau : implémenté + testé en local ; non validé par Florian ; pas prêt pilote ; aucun écran.** Aucune migration. Route `POST /personnels/engagements/{id}/renouvellement` (`personnels.gerer`), module `ent-db/src/personnels_renouvellement.rs`.
+
+| Besoin | Réalisation | Test (`tests_personnels_p16.rs`) |
+|---|---|---|
+| **PRS-121** renouveler en un geste | nouvelle fin (strictement après l'ancienne) ; **réutilise** la prolongation existante (nature limitée à un an, journal, événement) ; `apercu` : rien n'est écrit | `renouvellement_apercu_puis_ecriture_sans_rupture` |
+| **R-P9** réouverture | accès fermé depuis 30 jours au plus : rouvert par la commande existante, sans nouvelle invitation ; plus ancien ou suspendu : non touché | `acces_ferme_depuis_moins_de_30_jours_…`, `…_plus_de_30_jours_reste_ferme` |
+| Éléments liés | interventions, missions, responsabilités de groupes et équipes qui prenaient fin à la même date sont **comptés** dans l'aperçu ; **non prolongés** automatiquement (leurs déclencheurs recalculent des droits : ils gardent leurs commandes) | idem |
+
+**Reste à faire** : prolongation en cascade des éléments liés après décision, alertes J-7 et J-1 de fin d'engagement (R-P9), PRS-116 (procès-verbal, événement `personnel.installe`), PRS-117 à 119, 122, 123, 140, 142 (dépendent du socle 7 pour les pièces et trames).

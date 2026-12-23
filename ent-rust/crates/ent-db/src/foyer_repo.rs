@@ -22,6 +22,15 @@ impl DroitLien {
         }
     }
 
+    /// Vue des liens à qui l'on écrit au sujet de l'enfant (D-342) : aucune interdiction en cours ; les notes suivent en
+    /// plus le réglage de la direction.
+    fn vue_sql(droit: Option<Self>) -> &'static str {
+        match droit {
+            Some(Self::Notes) => "ent_eleve_lien_scolarite",
+            _ => "ent_eleve_lien_famille",
+        }
+    }
+
     /// Fragment SQL (constant, jamais construit depuis une entrée) : exclut le responsable
     /// dont le compte a un lien sur l'élève avec ce droit retiré.
     pub fn filtre_sql(self) -> &'static str {
@@ -550,7 +559,34 @@ impl PgFoyerRepo {
         Ok(row.map(LienRow::into_lien))
     }
 
-    /// Liens ACTIFS d'un élève portant un compte (envois aux familles).
+    /// Comptes à qui l'établissement écrit au sujet de l'élève (hors messagerie) : aucune interdiction en cours, jamais
+    /// une personne « ne pas solliciter », avec le droit du lien demandé.
+    pub async fn comptes_famille_a_prevenir(
+        &self,
+        etablissement_id: Uuid,
+        eleve_id: Uuid,
+        droit: Option<DroitLien>,
+    ) -> Result<Vec<Uuid>, DomainError> {
+        let vue = DroitLien::vue_sql(droit);
+        let colonne = match droit {
+            Some(DroitLien::Notes) => "l.peut_voir_notes",
+            Some(DroitLien::VieScolaire) => "l.peut_voir_vs",
+            None => "true",
+        };
+        sqlx::query_scalar(&format!(
+            "SELECT DISTINCT l.user_id FROM {vue} l
+              WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.user_id IS NOT NULL AND {colonne}
+                AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve nps
+                                 WHERE nps.etablissement_id = l.etablissement_id AND nps.personne_id = l.personne_id
+                                   AND nps.ne_pas_solliciter)"
+        ))
+        .bind(etablissement_id)
+        .bind(eleve_id)
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .await
+        .map_err(map_sqlx)
+    }
+
     /// Liens à qui une communication à propos de l'élève peut être adressée (M0a, D1 et D6) :
     /// jamais une personne visée par une interdiction de communication ; avec
     /// `sollicitables_seulement`, jamais non plus une personne « ne pas solliciter »
@@ -617,9 +653,9 @@ impl PgFoyerRepo {
         Ok(row.map(|r| (LienRow::into_lien(r.lien), r.autorite_parentale)))
     }
 
-    /// **Point unique des contrôles famille** (S2-1, B7) : lien ACTIF du compte
-    /// sur l'élève (vue `ent_eleve_lien_actif` : non suspendu, dans ses dates,
-    /// personne non fusionnée). `None` = aucun accès famille.
+    /// **Point unique des contrôles famille** (S2-1, B7) : lien ACTIF du compte sur l'élève, dont la personne
+    /// n'est visée par aucune interdiction en cours (vue `ent_eleve_lien_famille`, audit du 2026-12-22 : « parent
+    /// interdit = ni acteur, ni lecteur »). `None` = aucun accès famille.
     pub async fn lien_parent_eleve(
         &self,
         etablissement_id: Uuid,
@@ -631,7 +667,7 @@ impl PgFoyerRepo {
             SELECT id, etablissement_id, eleve_id, user_id, foyer_id, lien,
                    peut_voir_notes, peut_voir_vs, peut_justifier_absence,
                    peut_autoriser_sorties, est_payeur, part_paiement
-            FROM ent_eleve_lien_actif
+            FROM ent_eleve_lien_famille
             WHERE etablissement_id = $1 AND user_id = $2 AND eleve_id = $3
             "#,
         )
@@ -642,6 +678,46 @@ impl PgFoyerRepo {
         .await
         .map_err(map_sqlx)?;
         Ok(row.map(LienRow::into_lien))
+    }
+
+    /// Le compte est-il titulaire de l'**autorité parentale** sur l'élève, sans interdiction en cours ? Exigé pour tout
+    /// acte (réinscription, départ, option, examen, avis d'orientation) et pour savoir où se trouve l'enfant.
+    pub async fn est_titulaire_autorise(
+        &self,
+        etablissement_id: Uuid,
+        user_id: Uuid,
+        eleve_id: Uuid,
+    ) -> Result<bool, DomainError> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_famille
+                             WHERE etablissement_id = $1 AND user_id = $2 AND eleve_id = $3 AND autorite_parentale)",
+        )
+        .bind(etablissement_id)
+        .bind(user_id)
+        .bind(eleve_id)
+        .fetch_one(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .await
+        .map_err(map_sqlx)
+    }
+
+    /// Le compte peut-il lire les **notes** de l'élève ? Lien famille avec « voir les notes », ou titulaire visé par une
+    /// interdiction à qui l'établissement laisse la lecture de la scolarité (vue `ent_eleve_lien_scolarite`).
+    pub async fn parent_lit_notes(
+        &self,
+        etablissement_id: Uuid,
+        user_id: Uuid,
+        eleve_id: Uuid,
+    ) -> Result<bool, DomainError> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_scolarite
+                             WHERE etablissement_id = $1 AND user_id = $2 AND eleve_id = $3 AND peut_voir_notes)",
+        )
+        .bind(etablissement_id)
+        .bind(user_id)
+        .bind(eleve_id)
+        .fetch_one(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .await
+        .map_err(map_sqlx)
     }
 
     /// Un document déposé par `createur` est-il lisible du responsable `lecteur` ? (D-014,
@@ -732,10 +808,11 @@ impl PgFoyerRepo {
         droit: Option<DroitLien>,
     ) -> Result<Vec<String>, DomainError> {
         let filtre = droit.map_or("", DroitLien::filtre_sql);
+        let vue = DroitLien::vue_sql(droit);
         let sql = format!(
             r#"
             SELECT DISTINCT lower(btrim(COALESCE(NULLIF(btrim(p.email), ''), NULLIF(btrim(u.email), '')))) AS adresse
-            FROM ent_eleve_lien_communicant l
+            FROM {vue} l
             JOIN ent_personne p ON p.id = l.personne_id AND p.etablissement_id = l.etablissement_id
             LEFT JOIN ent_user u ON u.id = p.user_id
             LEFT JOIN ent_personne_preference pr ON pr.personne_id = p.id
@@ -779,10 +856,11 @@ impl PgFoyerRepo {
         droit: Option<DroitLien>,
     ) -> Result<Vec<String>, DomainError> {
         let filtre = droit.map_or("", DroitLien::filtre_sql);
+        let vue = DroitLien::vue_sql(droit);
         let sql = format!(
             r#"
             SELECT DISTINCT COALESCE(NULLIF(btrim(p.telephone), ''), NULLIF(btrim(u.telephone), '')) AS numero
-            FROM ent_eleve_lien_communicant l
+            FROM {vue} l
             JOIN ent_personne p ON p.id = l.personne_id AND p.etablissement_id = l.etablissement_id
             LEFT JOIN ent_user u ON u.id = p.user_id
             LEFT JOIN ent_personne_preference pr ON pr.personne_id = p.id
@@ -877,11 +955,55 @@ impl PgFoyerRepo {
         etablissement_id: Uuid,
         user_id: Uuid,
     ) -> Result<Vec<Uuid>, DomainError> {
-        let liens = self.liens_for_parent(etablissement_id, user_id).await?;
-        Ok(liens.into_iter().map(|l| l.eleve_id).collect())
+        self.eleves_de("ent_eleve_lien_famille", etablissement_id, user_id).await
     }
 
-    /// Liens ACTIFS d'un responsable (parent) dans l'établissement (point unique).
+    /// `eleves_lies` selon une autre règle de lien. `vue` : nom constant, jamais construit depuis une entrée.
+    pub async fn eleves_de(
+        &self,
+        vue: &'static str,
+        etablissement_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Vec<Uuid>, DomainError> {
+        sqlx::query_scalar(&format!(
+            "SELECT DISTINCT eleve_id FROM {vue} WHERE etablissement_id = $1 AND user_id = $2 ORDER BY eleve_id"
+        ))
+        .bind(etablissement_id)
+        .bind(user_id)
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .await
+        .map_err(map_sqlx)
+    }
+
+    /// Enfants proposés à un responsable dans son espace. Un titulaire visé par une interdiction n'y trouve son enfant que
+    /// si l'établissement lui laisse la lecture de la scolarité : le lien rendu n'ouvre alors que les notes.
+    pub async fn liens_espace_famille(
+        &self,
+        etablissement_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Vec<EleveLien>, DomainError> {
+        let rows = sqlx::query_as::<_, LienRow>(
+            r#"
+            SELECT id, etablissement_id, eleve_id, user_id, foyer_id, lien, peut_voir_notes,
+                   peut_voir_vs AND NOT restreint AS peut_voir_vs,
+                   peut_justifier_absence AND NOT restreint AS peut_justifier_absence,
+                   peut_autoriser_sorties AND NOT restreint AS peut_autoriser_sorties,
+                   est_payeur, part_paiement
+            FROM ent_eleve_lien_scolarite
+            WHERE etablissement_id = $1 AND user_id = $2
+            ORDER BY eleve_id
+            "#,
+        )
+        .bind(etablissement_id)
+        .bind(user_id)
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .await
+        .map_err(map_sqlx)?;
+        Ok(rows.into_iter().map(LienRow::into_lien).collect())
+    }
+
+    /// Liens ACTIFS d'un responsable, interdictions **non lues** : réservé à l'argent (un payeur visé par une
+    /// interdiction garde l'accès à ses factures et à ses mandats). Partout ailleurs : `liens_espace_famille`.
     pub async fn liens_for_parent(
         &self,
         etablissement_id: Uuid,

@@ -1,0 +1,7 @@
+# Rendre un travail en ligne (cahier de textes, socle 20, lot C5) : l'élève lit ses travaux à rendre (agenda), rédige son
+# texte (brouillon, dépôt avec accusé), lit le retour et demande un délai. Fichiers, photos, groupes et signalement : web.
+GET /cahier/c3/agenda
+GET /cahier/c5/travaux/{id}/remise
+PUT /cahier/c5/travaux/{id}/brouillon
+POST /cahier/c5/travaux/{id}/depot
+POST /cahier/c5/travaux/{id}/delai

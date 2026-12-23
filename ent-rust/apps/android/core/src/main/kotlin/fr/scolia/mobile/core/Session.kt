@@ -91,6 +91,8 @@ class ServiceConnexion(
     private val memoirePush: MemoirePush = MemoirePushMemoire(),
     private val rpId: String = LecteurRattachement.DOMAINE_SCOLIA,
     private val appId: String = "fr.scolia.mobile",
+    /** MB4c : nom affiché dans « Mes appareils ». */
+    private val nomAppareil: String = "Appareil Android",
 ) {
     suspend fun connexionPasskey(email: String): EtatConnexion {
         val defi = client.passkeyLoginStart(email)
@@ -168,7 +170,19 @@ class ServiceConnexion(
         coffre.ecrire(jeton)
         val etat = charger()
         enregistrerPush()
+        lierAppareil()
         return etat
+    }
+
+    /** MB4c : lie la clé de l'appareil à la session. Au mieux : sans lien, seuls les gestes ★ sont refusés par le serveur. */
+    private suspend fun lierAppareil() {
+        try {
+            client.enrolerAppareil(nomAppareil, "android")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Réseau, refus du serveur, pas de biométrie enrôlée, titulaire qui annule : la session reste valable.
+        }
     }
 
     private suspend fun charger(): EtatConnexion {

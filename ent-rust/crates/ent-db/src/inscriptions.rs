@@ -495,7 +495,25 @@ const COLS_RESPONSABLE: &str = "id, rang, nom, prenom, civilite, email, telephon
     meme_foyer, autorite_parentale, personne_id, ne_pas_solliciter, ne_pas_solliciter_ref,
     adresse_a_proteger, adresse_protegee, langue, besoin_interprete, organisme, nature_code";
 
+/// Qui lit un dossier d'inscription.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LecteurDossier {
+    Personnel,
+    /// Compte de la famille ; `None` : adresse vérifiée par un code, sans compte.
+    Famille(Option<Uuid>),
+}
+
 impl ResponsableRow {
+    /// Ce qu'un responsable voit de l'autre : son nom et sa qualité, rien qui permette de le joindre ou de le trouver.
+    fn masquer_coordonnees(&mut self) {
+        self.civilite = None;
+        self.email = None;
+        self.telephone = None;
+        self.adresse = None;
+        // Valeur neutre : « même foyer » ou non renseigne déjà sur l'adresse.
+        self.meme_foyer = false;
+    }
+
     /// Déclaration remise au socle 4 (le premier responsable est payeur à 100 %, comme avant).
     /// Une adresse à protéger est descellée ici pour le seul port, qui la reparque scellée.
     fn declaration(&self) -> Result<dossier_personnes::DeclarationResponsable, EntDbError> {
@@ -1305,9 +1323,9 @@ impl PgEnt {
             }
             n += 1;
             // Responsables : autorité parentale, liens actifs, deux au plus.
-            let resp: Vec<(Uuid, String, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, String)> =
+            let resp: Vec<(Uuid, String, Option<String>, Option<String>, Option<String>, Option<String>, String)> =
                 sqlx::query_as(
-                    "SELECT p.id, p.nom, p.prenom, p.civilite, p.email, p.telephone, p.adresse, l.lien
+                    "SELECT p.id, p.nom, p.prenom, p.civilite, p.email, p.telephone, l.lien
                        FROM ent_eleve_lien_actif l
                        JOIN ent_personne p ON p.id = l.personne_id AND p.etablissement_id = l.etablissement_id
                       WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.autorite_parentale
@@ -1319,7 +1337,7 @@ impl PgEnt {
                 .fetch_all(&mut *conn)
                 .await
                 .map_err(db)?;
-            for (i, (pid, pnom, pprenom, civ, email, tel, adr, lien)) in
+            for (i, (pid, pnom, pprenom, civ, email, tel, lien)) in
                 resp.into_iter().enumerate()
             {
                 let lien = if ["mere", "pere", "tuteur"].contains(&lien.as_str()) {
@@ -1330,8 +1348,8 @@ impl PgEnt {
                 sqlx::query(
                     "INSERT INTO ent_inscription_responsable
                         (id, etablissement_id, dossier_id, rang, nom, prenom, civilite, email,
-                         telephone, adresse, lien, meme_foyer, autorite_parentale, personne_id)
-                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,true,true,$12)",
+                         telephone, lien, meme_foyer, autorite_parentale, personne_id)
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,true,true,$11)",
                 )
                 .bind(Uuid::new_v4())
                 .bind(etab)
@@ -1342,7 +1360,6 @@ impl PgEnt {
                 .bind(civ)
                 .bind(email)
                 .bind(tel)
-                .bind(adr)
                 .bind(lien)
                 .bind(pid)
                 .execute(&mut *conn)
@@ -1458,14 +1475,16 @@ impl PgEnt {
         .map_err(db)
     }
 
-    /// Dossier complet. `famille` : commentaires internes retirés.
+    /// Dossier complet. Pour une famille : commentaires internes retirés et, à la réinscription, coordonnées de l'autre
+    /// responsable retirées (audit du 2026-12-22, 02-01).
     pub(crate) async fn dossier_dto(
         &self,
         etab: Uuid,
         d: DossierRow,
-        famille: bool,
+        lecteur: LecteurDossier,
         actions: Vec<String>,
     ) -> Result<DossierDto, EntDbError> {
+        let famille = lecteur != LecteurDossier::Personnel;
         // Une seule transaction, un seul instant, **une seule connexion** (passe 4, F1) : l'état du dossier (relu ici, dans le
         // snapshot), la campagne, les responsables, les invitations, les pièces, le suivi, le rang et la fermeture se lisent
         // ensemble. Aucune lecture n'ouvre une autre connexion pendant que celle-ci est tenue.
@@ -1489,8 +1508,30 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let responsables = Self::responsables_dossier_tx(&mut tx, etab, d.id)
-            .await?
+        let mut lignes = Self::responsables_dossier_tx(&mut tx, etab, d.id).await?;
+        if d.nature == "reinscription" {
+            // Le dossier est préparé par l'établissement : chaque responsable y retrouve ses coordonnées, jamais celles de
+            // l'autre. L'adresse n'est pas recopiée dans le dossier : elle se lit sur la fiche, à jour et protégée.
+            let ids: Vec<Uuid> = lignes.iter().filter_map(|r| r.personne_id).collect();
+            let fiches: Vec<(Uuid, Option<Uuid>, Option<String>)> = sqlx::query_as(
+                "SELECT id, user_id, adresse FROM ent_personne WHERE etablissement_id = $1 AND id = ANY($2)",
+            )
+            .bind(etab)
+            .bind(&ids)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            for r in &mut lignes {
+                let fiche = fiches.iter().find(|f| Some(f.0) == r.personne_id);
+                r.adresse = fiche.and_then(|f| f.2.clone());
+                if let LecteurDossier::Famille(lecteur) = lecteur {
+                    if lecteur.is_none() || fiche.and_then(|f| f.1) != lecteur {
+                        r.masquer_coordonnees();
+                    }
+                }
+            }
+        }
+        let responsables = lignes
             .into_iter()
             .map(|r| ResponsableDossierDto {
                 rang: r.rang,
@@ -1761,7 +1802,7 @@ impl PgEnt {
             return Err(introuvable());
         }
         let actions = actions_personnel(&d.nature, &d.statut, g, dec, val);
-        let mut dto = self.dossier_dto(etab, d, false, actions).await?;
+        let mut dto = self.dossier_dto(etab, d, LecteurDossier::Personnel, actions).await?;
         // Le motif interne de la décision est réservé à `inscriptions.decider` (D-069 M8).
         if !dec {
             dto.decision_motif = None;
@@ -3191,6 +3232,17 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         if d.deposant_email.as_deref() != Some(v.email.as_str()) {
             return Err(introuvable());
         }
+        // Réinscription : l'élève est connu, l'adresse vérifiée ne suffit plus. Un lien suspendu, terminé, sans autorité
+        // parentale ou visé par une interdiction ferme le dossier (audit du 2026-12-22, 02-03).
+        if d.nature == "reinscription" {
+            let ouvert = match (v.user_id, d.eleve_id) {
+                (Some(u), Some(e)) => self.est_titulaire_autorise(etab, u, e).await?,
+                _ => false,
+            };
+            if !ouvert {
+                return Err(introuvable());
+            }
+        }
         Ok((v, d))
     }
 
@@ -3200,7 +3252,7 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         jeton: &str,
         id: Uuid,
     ) -> Result<DossierDto, EntDbError> {
-        let (_, d) = self.dossier_du_deposant(etab, jeton, id).await?;
+        let (v, d) = self.dossier_du_deposant(etab, jeton, id).await?;
         let mut actions = Vec::new();
         if matches!(
             d.statut.as_str(),
@@ -3211,7 +3263,7 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         if d.statut == "validee" {
             actions.push("coordonnees_bancaires".to_string());
         }
-        self.dossier_dto(etab, d, true, actions).await
+        self.dossier_dto(etab, d, LecteurDossier::Famille(v.user_id), actions).await
     }
 
     /// La famille déclare une pièce déposée (nom du fichier ; le stockage du
@@ -3896,9 +3948,10 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         let Some(e) = eleve_id else {
             return Err(introuvable());
         };
-        match self.lien_parent_eleve(etab, actor, e).await? {
-            Some(_) => Ok(()),
-            None => Err(introuvable()),
+        if self.est_titulaire_autorise(etab, actor, e).await? {
+            Ok(())
+        } else {
+            Err(introuvable())
         }
     }
 
@@ -3915,7 +3968,7 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         let ids: Vec<(Uuid,)> = sqlx::query_as(
             "SELECT d.id FROM ent_inscription_dossier d
                JOIN ent_inscription_campagne c ON c.id = d.campagne_id AND c.etablissement_id = d.etablissement_id
-               JOIN ent_eleve_lien_actif l ON l.eleve_id = d.eleve_id AND l.etablissement_id = d.etablissement_id
+               JOIN ent_eleve_lien_famille l ON l.eleve_id = d.eleve_id AND l.etablissement_id = d.etablissement_id
               WHERE d.etablissement_id = $1 AND d.nature = 'reinscription' AND c.statut = 'ouverte'
                 AND l.user_id = $2 AND l.autorite_parentale
               ORDER BY d.eleve_nom, d.eleve_prenom",
@@ -3933,7 +3986,7 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
                 actions.push("confirmer".into());
                 actions.push("annoncer_depart".into());
             }
-            out.push(self.dossier_dto(etab, d, true, actions).await?);
+            out.push(self.dossier_dto(etab, d, LecteurDossier::Famille(Some(actor)), actions).await?);
         }
         Ok(out)
     }
@@ -4020,7 +4073,7 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         self.dossier_dto(
             etab,
             d,
-            true,
+            LecteurDossier::Famille(Some(actor)),
             vec!["confirmer".into(), "annoncer_depart".into()],
         )
         .await
@@ -4069,7 +4122,7 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         .await?;
         commit(tx).await?;
         let d = self.dossier_row(etab, id).await?;
-        self.dossier_dto(etab, d, true, Vec::new()).await
+        self.dossier_dto(etab, d, LecteurDossier::Famille(Some(actor)), Vec::new()).await
     }
 }
 

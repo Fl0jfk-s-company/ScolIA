@@ -1020,21 +1020,12 @@ impl PgEnt {
                 Some(rows.into_iter().map(|(f,)| f).collect())
             }
         };
-        let liste = self.list_factures_famille_enriched(etablissement_id, acteur, role).await?;
-        let mut nb = 0i64;
-        let mut reste = 0i64;
-        let mut foyers: HashSet<Uuid> = HashSet::new();
-        for (f, _encaisse, reste_facture) in &liste {
-            if f.statut == domain_eleve::FactureStatut::Soldee || *reste_facture <= 0 {
-                continue;
-            }
-            if concernees.as_ref().is_some_and(|c| !c.contains(&f.id)) {
-                continue;
-            }
-            nb += 1;
-            reste += *reste_facture;
-            foyers.insert(f.foyer_id);
-        }
+        let factures: Option<Vec<Uuid>> = concernees.map(|c| c.into_iter().collect());
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        // Calcul en base sur toutes les factures émises (pas seulement les dernières pièces listées).
+        let (nb, reste, nb_foyers) =
+            crate::finances::impayes_des_factures(&mut tx, etablissement_id, factures.as_deref()).await?;
+        tx.commit().await.map_err(db)?;
         let (msg, perimetre_txt) = if ens.libelle.is_empty() {
             (format!("Factures non soldées : {nb} facture(s), reste dû {}.", copilote::format_eur(reste)), String::new())
         } else {
@@ -1042,7 +1033,7 @@ impl PgEnt {
                 format!(
                     "Factures non soldées des familles d'élèves de {} : {nb} facture(s) pour {} foyer(s), reste dû {}. Une facture de fratrie compte pour chaque niveau ou classe concerné.",
                     ens.libelle,
-                    foyers.len(),
+                    nb_foyers,
                     copilote::format_eur(reste)
                 ),
                 ens.libelle.clone(),
@@ -1056,7 +1047,7 @@ impl PgEnt {
                 json!({
                     "factures_non_soldees": nb,
                     "reste_du_centimes": reste,
-                    "foyers": foyers.len(),
+                    "foyers": nb_foyers,
                     "perimetre": perimetre_txt,
                 }),
             ),
