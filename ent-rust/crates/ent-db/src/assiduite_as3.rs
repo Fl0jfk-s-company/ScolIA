@@ -1298,8 +1298,8 @@ impl PgEnt {
     ) -> Result<Option<&'static str>, EntDbError> {
         match Role::parse(role) {
             Some(Role::Parent) => {
-                let Some(lien) = self.lien_parent_eleve(etab, acteur, eleve_id).await? else { return Ok(None) };
-                let ok = if pour_lire { lien.peut_voir_vs || lien.peut_justifier_absence } else { lien.peut_justifier_absence };
+                let justifie = self.lien_parent_eleve(etab, acteur, eleve_id).await?.is_some_and(|l| l.peut_justifier_absence);
+                let ok = justifie || (pour_lire && self.foyers.rubrique_ouverte(etab, acteur, eleve_id, "vie_scolaire").await?);
                 Ok(ok.then_some("famille"))
             }
             Some(Role::Eleve) => {

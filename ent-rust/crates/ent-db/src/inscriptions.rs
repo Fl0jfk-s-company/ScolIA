@@ -3338,12 +3338,13 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
             "SELECT DISTINCT m.id, m.iban, m.bic, m.titulaire
                FROM ent_eleve_lien_actif l
                JOIN ent_fac_sepa_mandat m
-                 ON m.foyer_id = l.foyer_id AND m.etablissement_id = l.etablissement_id
+                 ON m.foyer_id = ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) AND m.etablissement_id = l.etablissement_id
               WHERE l.user_id = $1 AND l.est_payeur AND l.etablissement_id <> $2 AND m.statut = 'actif'
                 AND (m.payeur_user_id = $1
                      OR (m.payeur_user_id IS NULL
                          AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien o
-                                          WHERE o.etablissement_id = m.etablissement_id AND o.foyer_id = m.foyer_id
+                                          WHERE o.etablissement_id = m.etablissement_id
+                                            AND ent_lien_debiteur(o.etablissement_id, o.id, o.foyer_id) = m.foyer_id
                                             AND o.est_payeur AND o.user_id IS DISTINCT FROM $1)))",
         )
         .bind(user_id)
@@ -3487,7 +3488,7 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         // Foyer payeur : celui du lien du déposant (rang 1) avec l'élève.
         let foyer: Option<(Uuid,)> = sqlx::query_as(
-            "SELECT l.foyer_id FROM ent_inscription_responsable r
+            "SELECT ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) FROM ent_inscription_responsable r
                JOIN ent_eleve_lien l ON l.personne_id = r.personne_id AND l.etablissement_id = r.etablissement_id
               WHERE r.etablissement_id = $1 AND r.dossier_id = $2 AND r.rang = 1
                 AND l.eleve_id = $3 AND l.foyer_id IS NOT NULL",

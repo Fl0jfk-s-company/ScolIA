@@ -1,6 +1,6 @@
 # Droits des parents : parent par parent, rubrique par rubrique
 
-**Niveau : proposé (conception du 2026-12-23), non codé.** Réalise ADM-33 et le §8.6 du socle 4 (`ent_eleve_lien_droit`), et
+**Niveau : implémenté le 2026-12-23 (serveur, web, Android, iOS) ; preuves au §5.** Réalise ADM-33 et le §8.6 du socle 4 (`ent_eleve_lien_droit`), et
 complète D-342. Demandes de Florian du 2026-12-23 : réglage individuel comme dans Charlemagne ; documents financiers au
 payeur ; parents séparés, chacun sa part et ses propres factures.
 
@@ -11,7 +11,7 @@ payeur ; parents séparés, chacun sa part et ses propres factures.
 | Parent, aucune interdiction | comme aujourd'hui : tout ce que son lien ouvre | fermer une rubrique, ou la rouvrir |
 | Parent visé par une interdiction en cours | tout fermé, sauf ses propres factures et ses demandes | rouvrir une rubrique, avec motif |
 | Idem, interdiction de communication ou ordonnance de protection | tout fermé, sauf ses propres factures et ses demandes | rien |
-| Beau-parent, nouveau conjoint | aucun accès (à confirmer par Florian) | ouvrir une rubrique de lecture |
+| Beau-parent, nouveau conjoint lié à l'élève | ce que son lien ouvre ; aucune facture (§4) | fermer ou rouvrir une rubrique, partager les factures |
 
 Inchangé, faute d'avis de Florian : convocation disciplinaire du représentant légal, refus ou retrait d'un accord (D-342).
 Une rubrique ouvre une **lecture**. Elle ne donne jamais un acte réservé à l'autorité parentale (signer, orienter, réinscrire).
@@ -23,8 +23,6 @@ Fermer la messagerie ou les annonces n'écarte pas une alerte de sécurité (à 
 |---|---|---|
 | `notes` | notes, bulletins, compétences | colonne `peut_voir_notes` |
 | `vie_scolaire` | absences, retards, sanctions | colonne `peut_voir_vs` |
-| `justifier_absence` | justifier | colonne |
-| `autoriser_sorties` | autoriser une sortie | colonne |
 | `emploi_du_temps` | emploi du temps, agenda, changements | pas de réglage |
 | `cahier` | cahier de textes, devoirs | pas de réglage |
 | `messagerie` | échanges avec l'équipe | pas de réglage |
@@ -33,47 +31,48 @@ Fermer la messagerie ou les annonces n'écarte pas une alerte de sécurité (à 
 | `documents` | coffre, hors argent et convocation disciplinaire | pas de réglage |
 | `activites` | périscolaire, sorties, voyages, internat | pas de réglage |
 
-L'argent n'est pas une rubrique : il suit le payeur (§4).
+« Pas de réglage » décrit l'état d'avant ce lot. Justifier une absence et autoriser une sortie restent des cases du lien : ce sont
+des actes. L'argent n'est pas une rubrique : il suit le payeur (§4).
 
 ## 3. Où est la règle
 
 - Table `ent_eleve_lien_droit` (lien, code, ouvert, motif, auteur, date) : **seulement les écarts**. Les quatre colonnes
   existantes restent la source de leur rubrique hors interdiction : pas de double vérité.
-- Fonction `ent_liens_rubrique(code)` : rend les liens ouverts pour cette rubrique, interdictions comprises. Les lectures et
-  les avis d'une rubrique passent par elle au lieu de `ent_eleve_lien_famille`.
+- Fonction `ent_lien_rubrique_ouverte` et vue `ent_eleve_lien_rubrique` (migration 6455) : une ligne par lien et par rubrique
+  ouverte, interdictions comprises. Les lectures et les avis d'une rubrique passent par elle.
 - Une réouverture sous interdiction ne vaut que si elle est **postérieure** à toutes les interdictions en cours : une
   nouvelle interdiction referme tout. Cela remplace la version « notes seules » de la migration 6455, jamais poussée.
 - Droits : `liens.juridique.gerer` pour fermer ou ouvrir ; `remise.interdire` en plus sous interdiction. Motif obligatoire,
   trace au journal, invisible des familles.
-- Écran : sur la fiche de l'élève, un bloc par parent, une ligne par rubrique, « tout ouvrir » et « tout fermer », et l'aperçu
-  « ce que voit ce parent ». Côté parent, une rubrique fermée disparaît, avec un texte neutre s'il y arrive par un lien.
+- Écran : sur la fiche de l'élève, un bloc par parent, une ligne par rubrique :
+  une case par rubrique, un motif. Côté parent, une rubrique fermée est remplacée par un texte neutre.
 - Mobile : le serveur rend la liste des rubriques ouvertes par enfant ; Android et iOS masquent les autres. Le serveur refuse
   dans tous les cas.
 
 ## 4. L'argent suit la personne qui paie
 
-**Lu dans le code le 2026-12-23, rien n'a été exécuté pour ce relevé.**
+Confirmé par Florian le 2026-12-23 : dans un foyer, soit le foyer entier paie, soit une seule personne ; le choix se fait enfant
+par enfant ; une case partage les données financières avec l'autre adulte.
 
-Existe déjà :
+| Cas, pour un enfant | Compte débiteur | Qui voit |
+|---|---|---|
+| Le foyer paie (parents ensemble) | celui du foyer | chaque payeur du foyer |
+| Une personne paie seule | un compte à son nom, le même pour tous les enfants qu'elle paie seule | elle seule |
+| Partage accordé à un adulte du foyer | celui du payeur | cet adulte lit factures, échéances et quittances ; ni mandat, ni RIB, ni quotient, aucun règlement |
 
-- répartition en pourcentage par catégorie et par date (`facturation_payeurs.rs`), une facture par compte de foyer ;
-- lecture réservée au payeur du foyer : factures et PDF, échéances, quittances, mandats, avis, relances, part d'un voyage ;
-- les applis Android et iOS lisent la même route que le web (`GET /finances/famille`).
-
-À faire :
-
-1. **Ex-conjoints restés dans le même foyer.** `payeurs_liens` additionne leurs parts : une facture, un compte, tout est
-   visible des deux. Règle proposée : un foyer commun veut dire un couple qui paie ensemble. Séparés, chacun a son foyer.
-   Alerte sur la fiche, et geste guidé pour créer le second foyer. Le sort des pièces déjà émises sur le compte commun est à
-   régler avec le fil de la comptabilité.
-2. **Coffre.** Un document financier s'ouvre à tout titulaire de l'autorité parentale. Il doit s'ouvrir au payeur à qui il est
-   adressé. S'il n'a pas de destinataire et que l'élève a plusieurs foyers payeurs, il reste au personnel jusqu'à ce qu'on
-   choisisse son destinataire.
-3. **Bourses et aides.** Montants ouverts au payeur et à tout titulaire de l'autorité parentale. Proposé : suivi du dossier
-   aux titulaires, montants au payeur, réglage par établissement.
-4. **Couple recomposé.** La conjointe non payeuse ne voit rien, même dans le foyer du payeur : déjà vrai pour les factures, à
-   protéger par un test. Si elle est payeuse pour **son** enfant dans ce même foyer, elle voit aussi le compte commun : à
-   traiter avec le point 1.
+- **Un seul modèle de payeur** : le débiteur reste un `foyer_id`. `ent_eleve_lien_finance` (migration 6456) dit qui paie seul et qui
+  partage ; `ent_lien_debiteur` rend le foyer débiteur d'un lien ; `ent_eleve_lien_finances` dit qui voit quel compte. RIB, mandat,
+  grille et quotient suivent le `foyer_id` débiteur (partie du fil de la comptabilité).
+- **Ex-conjoints restés dans le même foyer** : chacun « paie seul », donc deux comptes et deux factures. Leur foyer de vie ne change
+  pas. Les pièces déjà émises restent sur le compte commun : elles ne sont ni déplacées ni réécrites.
+- **Famille recomposée** : un compte de foyer se lit en entier. Le serveur refuse donc qu'une personne paie pour un enfant et pas
+  pour un autre sur le même compte, tant que la direction n'a pas dit qui paie seul ou accordé le partage.
+- Une désignation de payeur datée (socle 24) l'emporte toujours sur les liens.
+- Le rang de fratrie se compte compte par compte.
+- **Coffre** : un document financier s'adresse à un payeur (`qualite_exigee`), et non au titulaire de l'autorité parentale.
+- **Bourses et aides** : échelon et montants au payeur, au partage et à l'élève majeur (`ent_brs_montants_visibles`). L'autre
+  titulaire suit le dossier sans les montants, sauf réglage de l'établissement (`/web/bourses`) ou élève sans payeur.
+- Le partage ne couvre pas la part d'un voyage : seul le payeur la voit.
 
 ## 5. Preuves attendues
 
@@ -83,6 +82,7 @@ Argent : 70 / 30 en deux foyers, chacun ne reçoit que sa facture, son PDF, son 
 
 ## 6. Reste à décider
 
-- Florian : le beau-parent fermé par défaut, même dans le foyer du payeur ; les montants des bourses au seul payeur.
-- Fil de la comptabilité : qui prend le point 1 du §4, et le sort des pièces déjà émises.
+- Florian : les montants des bourses au seul payeur par défaut (proposé, codé avec son réglage).
+- Rang de fratrie quand un parent paie seul : compté par compte (règle actuelle, accord du fil de la comptabilité) ; à rendre
+  réglable par établissement. RIB, mandat, grille et quotient par payeur : partie de ce fil, sur le même modèle.
 - Juriste : préalable de D-342, inchangé.

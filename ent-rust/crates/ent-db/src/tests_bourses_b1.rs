@@ -67,3 +67,81 @@ async fn la_famille_lit_ses_dossiers_avec_le_motif_code_jamais_le_texte_libre_ni
         assert!(corps.iter().all(|c| !c.0.contains("450") && !c.0.contains("plafond") && !c.0.contains("52 000")));
     }
 }
+
+/// Échelon et montants : au payeur. L'autre titulaire de l'autorité parentale suit le dossier sans eux, sauf réglage de
+/// l'établissement, partage des données financières, ou élève sans payeur.
+#[tokio::test]
+async fn les_montants_vont_au_payeur_sauf_reglage() {
+    use crate::bourses_b6::ReglageMontantsBourse;
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let (etab, compta) = (cast.etablissement_id, cast.compta.user_id);
+    let (payeur, titulaire) = (cast.parent_lea.user_id, cast.parent_tom.user_id);
+    let (eleve, foyer) = (Uuid::new_v4(), Uuid::new_v4());
+    sqlx::query("INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status, date_naissance) VALUES ($1, $2, 'Montants', 'Enfant', 'actif', '2014-01-01')")
+        .bind(eleve)
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ent_foyer (id, etablissement_id, libelle) VALUES ($1, $2, 'Montants')")
+        .bind(foyer)
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    for (user, paie) in [(payeur, true), (titulaire, false)] {
+        sqlx::query(
+            "INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, user_id, foyer_id, lien, autorite_parentale, est_payeur, part_paiement)
+             VALUES ($1, $2, $3, $4, $5, 'autre', true, $6, CASE WHEN $6 THEN 100 END)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(eleve)
+        .bind(user)
+        .bind(foyer)
+        .bind(paie)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    }
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let cmd = CreerCampagne { annee_scolaire: annee_unique(), libelle: "Bourses montants".into(), ouverture: jour, cloture_prevue: jour + Duration::days(60) };
+    let camp = ent.bourses_campagne_creer_for_actor(etab, compta, "compta", cmd).await.unwrap();
+    let d = ent
+        .bourses_dossier_ouvrir_for_actor(etab, compta, "compta", OuvrirDossier { campagne_id: camp.id, eleve_id: eleve, reference_externe: None })
+        .await
+        .unwrap();
+    let accord = AccorderDossier { version: 1, echelon: 3, montant_annuel_centimes: 60_000, mode_versement: "famille".into() };
+    ent.bourses_dossier_accorder_for_actor(etab, compta, "compta", d.id, accord).await.unwrap();
+
+    let vu = |user: Uuid| {
+        let ent = &ent;
+        async move {
+            let v = ent.bourses_mes_dossiers_for_actor(etab, user, "parent").await.unwrap();
+            let x = v.into_iter().find(|x| x.id == d.id).expect("le titulaire suit le dossier");
+            assert_eq!(x.statut, "accordee");
+            (x.echelon, x.montant_annuel_centimes, x.trimestres_centimes.is_some())
+        }
+    };
+    let tout = (Some(3), Some(60_000), true);
+    let rien = (None, None, false);
+    assert_eq!((vu(payeur).await, vu(titulaire).await), (tout, rien));
+
+    // Réglage de l'établissement : réservé à qui gère les bourses.
+    let regler = |oui| ReglageMontantsBourse { montants_aux_titulaires: oui };
+    assert!(matches!(ent.bourses_regler_famille_for_actor(etab, titulaire, "parent", regler(true)).await, Err(EntDbError::Forbidden)));
+    ent.bourses_regler_famille_for_actor(etab, compta, "compta", regler(true)).await.unwrap();
+    assert_eq!(ent.bourses_reglage_famille_for_actor(etab, compta, "compta").await.unwrap(), regler(true));
+    assert_eq!(vu(titulaire).await, tout);
+    ent.bourses_regler_famille_for_actor(etab, compta, "compta", regler(false)).await.unwrap();
+    assert_eq!(vu(titulaire).await, rien);
+
+    // Sans payeur connu, personne d'autre ne lirait les montants : ils vont au titulaire.
+    sqlx::query("UPDATE ent_eleve_lien SET est_payeur = false, part_paiement = NULL WHERE etablissement_id = $1 AND eleve_id = $2")
+        .bind(etab)
+        .bind(eleve)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(vu(titulaire).await, tout);
+}

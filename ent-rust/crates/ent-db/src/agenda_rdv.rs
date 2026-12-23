@@ -286,7 +286,7 @@ async fn responsables_a_inviter(
     ancre: Option<Uuid>,
 ) -> Result<Invites, EntDbError> {
     let rows: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
-        "SELECT user_id, foyer_id FROM ent_eleve_lien_famille_sollicitable
+        "SELECT user_id, foyer_id FROM ent_eleve_lien_rendez_vous
           WHERE etablissement_id = $1 AND eleve_id = $2 AND autorite_parentale
           ORDER BY created_at, user_id",
     )
@@ -384,8 +384,8 @@ async fn responsable_ecarte(
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_agenda_rdv_participant p
                          WHERE p.etablissement_id = $1 AND p.rdv_id = $2 AND p.user_id = $3 AND p.role = 'responsable')
-            AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien_communicant c
-                             WHERE c.etablissement_id = $1 AND c.user_id = $3 AND c.eleve_id = $4 AND c.autorite_parentale)",
+            AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien_rubrique c
+                             WHERE c.rubrique = 'rendez_vous' AND c.etablissement_id = $1 AND c.user_id = $3 AND c.eleve_id = $4 AND c.autorite_parentale)",
     )
     .bind(etab)
     .bind(rdv.id)
@@ -967,7 +967,7 @@ impl PgEnt {
         // Qui demande, et pour quel élève ?
         let initiative = if role == Some(Role::Parent) {
             let (ok,): (bool,) = sqlx::query_as(
-                "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_famille_sollicitable
+                "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_rendez_vous
                   WHERE etablissement_id = $1 AND user_id = $2 AND eleve_id = $3 AND autorite_parentale)",
             )
             .bind(e)
@@ -1809,8 +1809,8 @@ impl PgEnt {
                 let perdus: Vec<(Uuid,)> = sqlx::query_as(
                     "SELECT p.user_id FROM ent_agenda_rdv_participant p
                       WHERE p.etablissement_id = $1 AND p.rdv_id = $2 AND p.role = 'responsable' AND p.retire_le IS NULL
-                        AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien_famille c
-                                         WHERE c.etablissement_id = p.etablissement_id AND c.user_id = p.user_id
+                        AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien_rubrique c
+                                         WHERE c.rubrique = 'rendez_vous' AND c.etablissement_id = p.etablissement_id AND c.user_id = p.user_id
                                            AND c.eleve_id = $3 AND c.autorite_parentale)",
                 )
                 .bind(e)

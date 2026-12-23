@@ -135,7 +135,7 @@ pub(crate) async fn comptes_du_user(
         "SELECT c.id, c.foyer_id FROM ent_fin_compte c
           WHERE c.etablissement_id = $1 AND c.etat = 'actif'
             AND (EXISTS (SELECT 1 FROM ent_eleve_lien_actif l
-                          WHERE l.etablissement_id = c.etablissement_id AND l.foyer_id = c.foyer_id
+                          WHERE l.etablissement_id = c.etablissement_id AND ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) = c.foyer_id
                             AND l.user_id = $2 AND l.est_payeur)
               OR EXISTS (SELECT 1 FROM ent_eleve_compte ec
                            JOIN ent_personne p ON p.etablissement_id = ec.etablissement_id AND p.eleve_id = ec.eleve_id
@@ -386,7 +386,8 @@ impl PgEnt {
         let mut tx = self.fin_tx(etab).await?;
         let rows: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT DISTINCT c.id, c.libelle_facturation FROM ent_fin_compte c
-               JOIN ent_eleve_lien l ON l.etablissement_id = c.etablissement_id AND l.foyer_id = c.foyer_id
+               JOIN ent_eleve_lien l ON l.etablissement_id = c.etablissement_id
+                                    AND ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) = c.foyer_id
                                     AND l.est_payeur AND l.suspendu_le IS NULL
                JOIN ent_personne p ON p.etablissement_id = l.etablissement_id AND p.id = l.personne_id
               WHERE c.etablissement_id = $1 AND c.etat = 'actif'

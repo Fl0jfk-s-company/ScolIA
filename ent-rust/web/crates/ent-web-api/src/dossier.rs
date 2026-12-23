@@ -6,9 +6,10 @@ use ent_types::dossier::{
     AdresseProtegeeDto, AjoutResponsableBody, AlertesProtectionDto, ConfirmationGuichetBody,
     ConfirmationGuichetDto, ContactBody, ContactUrgenceDto, EntreeChronologieDto, FicheEleveDto,
     LienBody, LienEnAttenteDto, LienEnAttenteEleveDto, MonLienEnAttenteDto, NePasSolliciterBody,
-    PayeurPartDto, PayeursBody, PersonneBody, PersonneDto, ReglageResponsableInterditBody,
+    PayeursBody, PersonneBody, PersonneDto, ReglageResponsableInterditBody,
     ReglageResponsableInterditDto, ReponseLienBody, ResponsableDto, SuspensionBody,
 };
+use ent_types::dossier_droits_parents::{ReglerRubriquesBody, RubriquesLienDto};
 use ent_types::scolarite::ScolariteDto;
 use uuid::Uuid;
 
@@ -71,6 +72,25 @@ impl ApiClient {
             Methode::Put,
             "/dossier/responsables-interdits/reglage",
             Some(corps(reglage)?),
+        )
+        .await
+    }
+
+    /// `GET /dossier/liens/{id}/rubriques` : ce que ce responsable voit de l'espace famille.
+    pub async fn rubriques_lien(&self, lien_id: Uuid) -> Result<RubriquesLienDto, ApiError> {
+        self.appel(Methode::Get, &format!("/dossier/liens/{lien_id}/rubriques"), None).await
+    }
+
+    /// `PUT /dossier/liens/{id}/rubriques` : ouvre ou ferme les rubriques citées.
+    pub async fn regler_rubriques_lien(
+        &self,
+        lien_id: Uuid,
+        demande: &ReglerRubriquesBody,
+    ) -> Result<RubriquesLienDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/dossier/liens/{lien_id}/rubriques"),
+            Some(corps(demande)?),
         )
         .await
     }
@@ -250,22 +270,16 @@ impl ApiClient {
         .await
     }
 
-    /// `PUT /dossier/eleves/{id}/payeurs` : liste complète des payeurs.
-    pub async fn definir_payeurs(
+    /// `PUT /dossier/eleves/{id}/payeurs` : payeurs, parts, « paie seul » et partage des données financières.
+    pub async fn regler_payeurs(
         &self,
         eleve_id: Uuid,
-        payeurs: Vec<(Uuid, i16)>,
+        demande: &PayeursBody,
     ) -> Result<Vec<ResponsableDto>, ApiError> {
-        let c = corps(&PayeursBody {
-            payeurs: payeurs
-                .into_iter()
-                .map(|(lien_id, part)| PayeurPartDto { lien_id, part })
-                .collect(),
-        })?;
         self.appel(
             Methode::Put,
             &format!("/dossier/eleves/{eleve_id}/payeurs"),
-            Some(c),
+            Some(corps(demande)?),
         )
         .await
     }

@@ -252,7 +252,7 @@ pub use bourses::{
     DemandeFondsCommission, DemandeFondsFamille, DispositifAide, DossierBourse,
     DossierBourseFamille, DossierIncomplet, EcheanceBourse, EcheanceBourseFamille, EchelonPilotage,
     FondsBourse, LigneBaremeBourse, PilotageBourses, PrimeBourse, PrimeFamille, QuotientBourse,
-    RecoursBourse,
+    RecoursBourse, ReglageMontantsBourse,
 };
 pub use ent_types::acces_traces as acces_traces_types;
 pub use ent_types::appel::{AppelDto as AppelApi, AppelLigneDto as LigneAppelApi};
@@ -273,10 +273,13 @@ pub use ent_types::discipline_d1 as discipline_types;
 pub use ent_types::dossier::{
     ActionFicheDto, AdresseParqueeDto, AdresseProtegeeDto, AjoutResponsableBody,
     AlertesProtectionDto, ConfirmationGuichetDto, ContactBody, ContactUrgenceDto,
-    EntreeChronologieDto, FicheEleveDto, InterdictionDto, LienBody, LienEnAttenteDto,
+    EntreeChronologieDto, FicheEleveDto, InterdictionDto, LienBody, LienEnAttenteDto, PayeurPartDto, PayeursBody,
     LienEnAttenteEleveDto, MasquageDto, MonLienEnAttenteDto, PersonneBody, PersonneDto,
     ProtectionADeclarerDto, ProtectionFicheDto, ReglageResponsableInterditBody,
     ReglageResponsableInterditDto, ReponseLienBody, ResponsableDto, ResumeSectionsDto, SectionsDto,
+};
+pub use ent_types::dossier_droits_parents::{
+    ReglageRubrique, ReglerRubriquesBody, RubriqueLienDto, RubriquesLienDto,
 };
 pub use ent_types::edt::EdtCreneauDto as Creneau;
 /// Types des finances (S2-9), partagés avec `ent-api`.

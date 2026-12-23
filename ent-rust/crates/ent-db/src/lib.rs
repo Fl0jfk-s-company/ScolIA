@@ -953,6 +953,7 @@ pub use individu::{
     MOTIFS_LIEN,
 };
 pub use dossier_personnes::{
+    PayeurSaisi,
     AjoutResponsable, LienEnAttente, LienResultat,
     ActionFiche, ContactSaisie, ContactUrgence, EntreeChronologie, FicheEleve, FusionPersonne,
     LienSaisie, Personne, PersonneSaisie, PersonneTrouvee, Responsable, ResumeSections,

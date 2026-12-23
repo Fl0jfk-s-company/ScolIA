@@ -1977,7 +1977,7 @@ impl PgEnt {
             return Err(refus("ce fil n'est pas un message entrant"));
         }
         let (ok,): (bool,) = sqlx::query_as(
-            "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_communicant l
+            "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_messagerie l
                              JOIN ent_personne pe ON pe.etablissement_id = l.etablissement_id AND pe.user_id = l.user_id
                             WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND pe.id = $3)",
         )

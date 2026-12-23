@@ -1559,3 +1559,155 @@ async fn quota_du_guichet_compte_le_jour_de_l_etablissement_autour_de_minuit() {
     let (autre, ar) = (c.direction.user_id, Role::Direction.as_str());
     ent.controler_quota_guichet_a(etab, autre, ar, instant("2026-06-20T02:50:00Z")).await.expect("autre agent");
 }
+
+// ───────────────────────── Payeur dans un foyer (migration 6456, D-342) ─────────────────────────
+
+async fn liens_de(ent: &PgEnt, etab: Uuid, eleve: Uuid) -> std::collections::HashMap<Uuid, Uuid> {
+    let l: Vec<(Uuid, Uuid)> = sqlx::query_as("SELECT user_id, id FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id IS NOT NULL")
+        .bind(etab)
+        .bind(eleve)
+        .fetch_all(ent.pool_verif())
+        .await
+        .unwrap();
+    l.into_iter().collect()
+}
+
+fn paie(lien_id: Uuid, part: i16, seul: Option<bool>) -> crate::PayeurSaisi {
+    crate::PayeurSaisi { lien_id, part, seul }
+}
+
+async fn comptes_vus(ent: &PgEnt, etab: Uuid, user: Uuid) -> Vec<Uuid> {
+    ent.espace_finances_famille(etab, user).await.unwrap().comptes.into_iter().map(|x| x.foyer_id).collect()
+}
+
+/// Deux ex-conjoints restés dans le même foyer, 70 / 30 : dès que chacun paie seul, deux comptes, deux factures, et aucun ne
+/// voit l'autre. Le retour à « le foyer paie » rend le compte commun ; les pièces émises ne bougent pas.
+#[tokio::test]
+async fn deux_payeurs_du_meme_foyer_chacun_sa_facture() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = direction(&c);
+    grille(&ent, &c).await;
+    let el = eleve(&ent, etab, "Paul", d(2018, 3, 1), "externe").await;
+    let f = foyer(&ent, etab, "Foyer commun").await;
+    let (mere, pere) = (c.parent_lea.user_id, c.parent_tom.user_id);
+    payeur_compte(&ent, etab, el, mere, f, 70).await;
+    payeur_compte(&ent, etab, el, pere, f, 30).await;
+    let l = liens_de(&ent, etab, el).await;
+    assert!(comptes_vus(&ent, etab, mere).await.contains(&f) && comptes_vus(&ent, etab, pere).await.contains(&f), "le foyer paie ensemble");
+
+    let v = ent
+        .regler_payeurs_for_actor(etab, u, r, el, &[paie(l[&mere], 70, Some(true)), paie(l[&pere], 30, Some(true))], None)
+        .await
+        .unwrap();
+    assert!(v.iter().filter(|x| x.est_payeur).all(|x| x.paie_seul && x.foyer_id == Some(f)), "le foyer de vie ne change pas");
+    facturer(&ent, etab, el).await.unwrap();
+    let (fm, fp) = (ent.foyer_ids_parent(etab, mere).await.unwrap(), ent.foyer_ids_parent(etab, pere).await.unwrap());
+    assert!(!fm.contains(&f) && !fp.contains(&f) && fm.iter().all(|x| !fp.contains(x)));
+    let somme_de = |foyers: Vec<Uuid>| {
+        let ent = &ent;
+        async move {
+            let mut s = 0;
+            for x in foyers {
+                s += somme(&lignes(ent, etab, x).await, "scolarite");
+            }
+            s
+        }
+    };
+    let (sm, sp) = (somme_de(fm.clone()).await, somme_de(fp.clone()).await);
+    assert_eq!(sm + sp, 1_000_001);
+    assert!((700_000..=700_001).contains(&sm), "70 % pour la mère : {sm}");
+    assert!(lignes(&ent, etab, f).await.is_empty(), "rien sur l'ancien compte commun");
+    let etats: Vec<(String, bool)> = sqlx::query_as("SELECT type_debiteur, a_verifier FROM ent_fin_compte WHERE etablissement_id = $1 AND foyer_id = ANY($2)")
+        .bind(etab)
+        .bind([fm.clone(), fp.clone()].concat())
+        .fetch_all(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(!etats.is_empty() && etats.iter().all(|e| e.0 == "personne" && !e.1), "compte d'une personne, sans anomalie : {etats:?}");
+    let (vm, vp) = (comptes_vus(&ent, etab, mere).await, comptes_vus(&ent, etab, pere).await);
+    assert!(vm.iter().all(|x| !vp.contains(x)), "aucun compte vu des deux");
+
+    // Sans réglage « seul » dans la demande : le choix est gardé. « Ensemble » : le foyer paie de nouveau.
+    ent.definir_payeurs_for_actor(etab, u, r, el, &[(l[&mere], 60), (l[&pere], 40)]).await.unwrap();
+    assert_eq!(ent.foyer_ids_parent(etab, mere).await.unwrap(), fm);
+    ent.regler_payeurs_for_actor(etab, u, r, el, &[paie(l[&mere], 60, Some(false)), paie(l[&pere], 40, Some(false))], None)
+        .await
+        .unwrap();
+    assert!(ent.foyer_ids_parent(etab, mere).await.unwrap().contains(&f));
+    assert_eq!(somme_de(fm).await, sm, "la facture émise reste où elle est");
+}
+
+/// Famille recomposée : le couple paie ensemble pour un enfant, le père seul pour un autre. La belle-mère ne voit rien de cet
+/// enfant, sauf partage accordé ; elle lit alors, sans payer ni voir de mandat, et une interdiction referme.
+#[tokio::test]
+async fn famille_recomposee_payeur_seul_et_partage() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = direction(&c);
+    let f = foyer(&ent, etab, "Foyer recomposé").await;
+    let (elle, lui) = (c.parent_lea.user_id, c.parent_tom.user_id);
+    let commun = eleve(&ent, etab, "Commun", d(2018, 3, 1), "externe").await;
+    payeur_compte(&ent, etab, commun, elle, f, 50).await;
+    payeur_compte(&ent, etab, commun, lui, f, 50).await;
+    let aine = eleve(&ent, etab, "Aine", d(2014, 3, 1), "externe").await;
+    payeur_compte(&ent, etab, aine, elle, f, 50).await;
+    payeur_compte(&ent, etab, aine, lui, f, 50).await;
+    let l = liens_de(&ent, etab, aine).await;
+
+    let e = ent.definir_payeurs_for_actor(etab, u, r, aine, &[(l[&lui], 100)]).await.unwrap_err();
+    assert!(matches!(e, EntDbError::ConflitDossier(_)), "le compte du foyer montrerait l'aîné à la belle-mère : {e:?}");
+    ent.regler_payeurs_for_actor(etab, u, r, aine, &[paie(l[&lui], 100, Some(true))], None).await.unwrap();
+    let seul: Vec<Uuid> = ent.foyer_ids_parent(etab, lui).await.unwrap().into_iter().filter(|x| *x != f).collect();
+    let vus = comptes_vus(&ent, etab, elle).await;
+    assert!(vus.contains(&f) && seul.iter().all(|x| !vus.contains(x)), "elle ne voit que le compte commun");
+
+    // Partage : réservé à un non-payeur du même foyer ; il ouvre la lecture seulement.
+    let refus = ent.regler_payeurs_for_actor(etab, u, r, aine, &[paie(l[&lui], 100, None)], Some(&[l[&lui]])).await;
+    assert!(refus.is_err(), "un payeur n'a pas besoin du partage");
+    let v = ent.regler_payeurs_for_actor(etab, u, r, aine, &[paie(l[&lui], 100, None)], Some(&[l[&elle]])).await.unwrap();
+    assert!(v.iter().any(|x| x.lien_id == l[&elle] && x.partage_finances && !x.est_payeur));
+    let propre: Uuid = sqlx::query_scalar("SELECT foyer_payeur_id FROM ent_eleve_lien_finance WHERE etablissement_id = $1 AND lien_id = $2")
+        .bind(etab)
+        .bind(l[&lui])
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(ent.foyer_ids_finances(etab, elle).await.unwrap().contains(&propre));
+    assert!(!ent.foyer_ids_parent(etab, elle).await.unwrap().contains(&propre), "elle ne règle pas, et ne lit ni mandat ni quotient");
+    let espace = ent.espace_finances_famille(etab, elle).await.unwrap();
+    assert!(espace.comptes.iter().any(|x| x.foyer_id == propre && x.mandats.is_empty()));
+
+    // Une interdiction referme le partage : elle ne garde que les comptes qu'elle paie.
+    let personne: Uuid = sqlx::query_scalar("SELECT personne_id FROM ent_eleve_lien WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(l[&elle])
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
+         VALUES ($1, $2, $3, $4, ARRAY['remise'], 'decision_justice', 'Consigne', ent_aujourdhui_etab($2), $5)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(aine)
+    .bind(personne)
+    .bind(u)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let vus = ent.foyer_ids_finances(etab, elle).await.unwrap();
+    assert!(vus.contains(&f) && !vus.contains(&propre), "partage fermé, son compte commun gardé");
+    sqlx::query("DELETE FROM ent_eleve_interdiction WHERE etablissement_id = $1 AND eleve_id = $2")
+        .bind(etab)
+        .bind(aine)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(ent.foyer_ids_finances(etab, elle).await.unwrap().contains(&propre));
+
+    // Partage retiré : plus rien.
+    ent.regler_payeurs_for_actor(etab, u, r, aine, &[paie(l[&lui], 100, None)], Some(&[])).await.unwrap();
+    assert!(!ent.foyer_ids_finances(etab, elle).await.unwrap().contains(&propre));
+}

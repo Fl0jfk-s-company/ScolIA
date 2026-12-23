@@ -1014,10 +1014,10 @@ impl PgEnt {
                 self.exiger_eleve_visible(a.etablissement_id, a.user_id, a.role, eleve_id).await?;
             }
             Role::Parent => {
-                if self
-                    .lien_parent_eleve(a.etablissement_id, a.user_id, eleve_id)
+                if !self
+                    .foyers
+                    .rubrique_ouverte(a.etablissement_id, a.user_id, eleve_id, "emploi_du_temps")
                     .await?
-                    .is_none()
                 {
                     return Err(EntDbError::Forbidden);
                 }

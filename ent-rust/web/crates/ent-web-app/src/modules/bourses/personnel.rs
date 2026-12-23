@@ -4,9 +4,10 @@
 use chrono::NaiveDate;
 use ent_web_api::{
     ApiError, CampagneBourse, DossierBourse, EcheanceBourse, FiltreListeEleves, LigneBaremeBourse,
+    ReglageMontantsBourse,
 };
 use ent_web_ui::{
-    AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
+    AccesRefuse, Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
     Squelette, Variante,
 };
 use leptos::prelude::*;
@@ -47,6 +48,32 @@ pub fn PageBoursesPersonnel() -> impl IntoView {
     }
 }
 
+/// Qui voit les montants, côté famille. Absent si la personne n'a pas le droit de gérer les bourses.
+#[component]
+fn MontantsAuxFamilles(ecriture: Ecriture) -> impl IntoView {
+    let reglage = LocalResource::new(|| async { session::client().bourses_reglage_famille().await });
+    view! {
+        {move || reglage.get().and_then(Result::ok).map(|r| {
+            let coche = RwSignal::new(r.montants_aux_titulaires);
+            view! {
+                <form class="fgc-section" aria-labelledby="brs-montants" on:submit=move |ev| {
+                    ev.prevent_default();
+                    let voulu = ReglageMontantsBourse { montants_aux_titulaires: coche.get_untracked() };
+                    ecriture.lancer(async move {
+                        session::client().bourses_regler_famille(voulu).await?;
+                        Ok("Réglage enregistré.".to_string())
+                    });
+                }>
+                    <h2 id="brs-montants" class="vs-section-titre">"Montants montrés aux familles"</h2>
+                    <p>"Le payeur voit l'échelon et les montants. L'autre titulaire de l'autorité parentale suit le dossier sans les montants."</p>
+                    <Case id="brs-montants-titulaires" libelle="Montrer aussi les montants au titulaire qui ne paie pas" coche=coche desactive=Signal::derive(move || ecriture.en_cours.get())/>
+                    <Bouton soumettre=true variante=Variante::Secondaire en_cours=Signal::derive(move || ecriture.en_cours.get())>"Enregistrer"</Bouton>
+                </form>
+            }
+        })}
+    }
+}
+
 #[component]
 fn Contenu() -> impl IntoView {
     let campagnes = LocalResource::new(|| async { session::client().bourses_campagnes().await });
@@ -56,6 +83,7 @@ fn Contenu() -> impl IntoView {
         <RetourEcriture ecriture=ecriture/>
         <p><a href=super::ADRESSE_FONDS>"Fonds social et fonds des cantines →"</a></p>
         <p><a href=super::ADRESSE_AIDES>"Aides locales, quotient familial et pilotage →"</a></p>
+        <MontantsAuxFamilles ecriture=ecriture/>
         {move || match campagnes.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement des campagnes…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) => view! {

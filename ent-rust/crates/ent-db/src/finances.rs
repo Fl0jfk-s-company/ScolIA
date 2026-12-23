@@ -937,17 +937,19 @@ pub(crate) async fn payeurs_liens(
     eleve: Uuid,
 ) -> Result<Vec<(Uuid, i64)>, EntDbError> {
     let rows: Vec<(Uuid, Option<i16>)> = sqlx::query_as(
-        "SELECT foyer_id, part_paiement FROM ent_eleve_lien
-          WHERE etablissement_id = $1 AND eleve_id = $2 AND est_payeur AND foyer_id IS NOT NULL
-            AND suspendu_le IS NULL
-          ORDER BY part_paiement DESC NULLS LAST, foyer_id",
+        "SELECT d.foyer_id, l.part_paiement FROM ent_eleve_lien l
+          CROSS JOIN LATERAL (SELECT ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) AS foyer_id) d
+          WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.est_payeur AND l.foyer_id IS NOT NULL
+            AND l.suspendu_le IS NULL
+          ORDER BY l.part_paiement DESC NULLS LAST, d.foyer_id",
     )
     .bind(etab)
     .bind(eleve)
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    // Deux liens payeurs dans le même foyer : parts additionnées.
+    // Deux liens payeurs dans le même foyer : ils paient ensemble, parts additionnées. Celui qui paie seul a son compte
+    // (`ent_eleve_lien_finance`, migration 6456).
     let mut out: Vec<(Uuid, i64)> = Vec::new();
     for (f, p) in rows {
         let p = p.unwrap_or(0) as i64;
@@ -979,7 +981,8 @@ async fn rang_fratrie(
     let rows: Vec<(Uuid, Option<NaiveDate>)> = sqlx::query_as(
         "SELECT DISTINCT e.id, e.date_naissance FROM ent_eleve e
            JOIN ent_eleve_lien l ON l.eleve_id = e.id AND l.etablissement_id = e.etablissement_id
-          WHERE e.etablissement_id = $1 AND l.foyer_id = $2 AND l.est_payeur AND l.suspendu_le IS NULL
+          WHERE e.etablissement_id = $1 AND ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) = $2 AND l.est_payeur
+            AND l.suspendu_le IS NULL
             AND (e.status IN ('actif', 'preinscrit') OR e.id = $3)
           ORDER BY e.date_naissance NULLS LAST, e.id",
     )
@@ -2891,7 +2894,8 @@ pub(crate) async fn comptes_payeurs(
 ) -> Result<Vec<Uuid>, EntDbError> {
     let rows: Vec<(Uuid,)> = sqlx::query_as(
         "SELECT DISTINCT l.user_id FROM ent_eleve_lien_actif l
-          WHERE l.etablissement_id = $1 AND l.foyer_id = $2 AND l.est_payeur AND l.user_id IS NOT NULL",
+          WHERE l.etablissement_id = $1 AND ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) = $2
+            AND l.est_payeur AND l.user_id IS NOT NULL",
     )
     .bind(etab)
     .bind(foyer)
@@ -4383,9 +4387,10 @@ impl PgEnt {
         user: Uuid,
     ) -> Result<EspaceFamilleFinancesDto, EntDbError> {
         let mut tx = self.fin_tx(etab).await?;
-        let foyers: Vec<(Uuid,)> = sqlx::query_as(
-            "SELECT DISTINCT l.foyer_id FROM ent_eleve_lien_actif l
-              WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.est_payeur AND l.foyer_id IS NOT NULL",
+        // Payeur, ou adulte du foyer à qui le partage est accordé (il lit, il n'agit pas : aucun mandat).
+        let visibles: Vec<(Uuid, bool)> = sqlx::query_as(
+            "SELECT foyer_id, bool_or(payeur) FROM ent_eleve_lien_finances
+              WHERE etablissement_id = $1 AND user_id = $2 GROUP BY foyer_id",
         )
         .bind(etab)
         .bind(user)
@@ -4393,7 +4398,8 @@ impl PgEnt {
         .await
         .map_err(db)?;
         // F2 (FD-15) : un élève majeur payeur voit le compte de sa fiche « personne ».
-        let mut foyers: Vec<Uuid> = foyers.into_iter().map(|f| f.0).collect();
+        let partages: Vec<Uuid> = visibles.iter().filter(|v| !v.1).map(|v| v.0).collect();
+        let mut foyers: Vec<Uuid> = visibles.into_iter().map(|v| v.0).collect();
         foyers.extend(
             crate::facturation_comptes::foyers_eleve_majeur_payeur(&mut tx, etab, user).await?,
         );
@@ -4401,7 +4407,11 @@ impl PgEnt {
         foyers.dedup();
         let mut comptes = Vec::new();
         for f in foyers {
-            comptes.push(compte_tx(&mut tx, etab, f, false).await?);
+            let mut compte = compte_tx(&mut tx, etab, f, false).await?;
+            if partages.contains(&f) {
+                compte.mandats.clear();
+            }
+            comptes.push(compte);
         }
         tx.commit().await.map_err(db)?;
         Ok(EspaceFamilleFinancesDto {

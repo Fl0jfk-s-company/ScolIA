@@ -5,8 +5,8 @@
 //! * **Lien de responsabilité** (`ent_eleve_lien`) : personne ↔ élève, autorité
 //!   parentale, garde, dates, suspension, droits fins existants.
 //! * **Point unique des contrôles famille** : la vue `ent_eleve_lien_actif`
-//!   (migration 121), lue par `PgFoyerRepo::lien_parent_eleve` /
-//!   `liens_for_parent` (donc par `PgEnt::lien_parent_eleve`, utilisé par tous les
+//!   (migration 121), lue par `PgFoyerRepo::lien_parent_eleve`
+//!   (donc par `PgEnt::lien_parent_eleve`, utilisé par tous les
 //!   contrôles famille du service), par les envois aux familles et par le
 //!   consommateur de notifications. Un lien suspendu ou hors de ses dates
 //!   n'ouvre plus rien, partout, dès la requête suivante.
@@ -184,6 +184,10 @@ pub struct Responsable {
     pub peut_autoriser_sorties: bool,
     pub est_payeur: bool,
     pub part_paiement: Option<i16>,
+    /// Payeur avec son propre compte, à part de son foyer (`ent_eleve_lien_finance`).
+    pub paie_seul: bool,
+    /// Non-payeur qui voit les factures du payeur de son foyer.
+    pub partage_finances: bool,
     /// Groupes fermés pour ce lecteur sur cette personne, avec la raison (A1) : un champ vide
     /// n'est jamais ambigu (absent ≠ masqué).
     pub masque: Vec<Masquage>,
@@ -521,6 +525,8 @@ struct ResponsableRow {
     peut_autoriser_sorties: bool,
     est_payeur: bool,
     part_paiement: Option<i16>,
+    paie_seul: bool,
+    partage_finances: bool,
     #[sqlx(flatten)]
     personne: Personne,
 }
@@ -548,6 +554,8 @@ impl From<ResponsableRow> for Responsable {
             peut_autoriser_sorties: r.peut_autoriser_sorties,
             est_payeur: r.est_payeur,
             part_paiement: r.part_paiement,
+            paie_seul: r.paie_seul,
+            partage_finances: r.partage_finances,
             masque: Vec::new(),
         }
     }
@@ -689,6 +697,12 @@ mod foyers;
 pub use foyers::foyer_du_jour_tx;
 #[path = "dossier_liens_juridiques.rs"]
 mod liens_juridiques;
+#[path = "dossier_payeurs.rs"]
+mod payeurs;
+pub use payeurs::PayeurSaisi;
+#[path = "dossier_droits_parents.rs"]
+mod droits_parents;
+pub use droits_parents::RUBRIQUES as RUBRIQUES_PARENT;
 pub use contact::*;
 
 // ---------------------------------------------------------------------------
@@ -727,10 +741,13 @@ impl PgEnt {
                     l.suspension_motif, l.suspension_reference,
                     EXISTS (SELECT 1 FROM ent_eleve_lien_actif a WHERE a.id = l.id) AS actif,
                     l.peut_voir_notes, l.peut_voir_vs, l.peut_justifier_absence,
-                    l.peut_autoriser_sorties, l.est_payeur, l.part_paiement, {COLS_PERSONNE}
+                    l.peut_autoriser_sorties, l.est_payeur, l.part_paiement,
+                    l.est_payeur AND fi.foyer_payeur_id IS NOT NULL AS paie_seul,
+                    NOT l.est_payeur AND COALESCE(fi.partage_finances, false) AS partage_finances, {COLS_PERSONNE}
                FROM ent_eleve_lien l
                JOIN ent_personne p ON p.id = l.personne_id AND p.etablissement_id = l.etablissement_id
                LEFT JOIN ent_foyer f ON f.id = l.foyer_id AND f.etablissement_id = l.etablissement_id
+               LEFT JOIN ent_eleve_lien_finance fi ON fi.lien_id = l.id AND fi.etablissement_id = l.etablissement_id
               WHERE l.etablissement_id = $1 AND l.eleve_id = $2
               ORDER BY l.autorite_parentale DESC, l.created_at, l.id"
         );
@@ -1734,96 +1751,6 @@ impl PgEnt {
         self.minimiser_pour_acteur(etab, actor, role, r).await
     }
 
-    /// DOS-07 : désigner les payeurs (parts en %, somme = 100) ; les autres liens
-    /// cessent d'être payeurs. Un payeur doit appartenir à un foyer (débiteur des
-    /// factures existantes, `ent_fac_*` par foyer).
-    pub async fn definir_payeurs_for_actor(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        eleve_id: Uuid,
-        payeurs: &[(Uuid, i16)],
-    ) -> Result<Vec<Responsable>, EntDbError> {
-        self.dossier_exiger_action(etab, actor, role, Action::PayeursDefinir)
-            .await?;
-        self.exiger_pas_de_conflit(etab, actor, role, eleve_id).await?;
-        self.dossier_exiger_eleve(etab, eleve_id).await?;
-        // RP2-05 : un élève a toujours au moins un payeur ; un changement remplace la liste.
-        if payeurs.is_empty() {
-            return Err(invalide("au moins un payeur est requis (un changement remplace la liste)"));
-        }
-        let liens = self.responsables_bruts(etab, eleve_id).await?;
-        let mut vus = std::collections::HashSet::new();
-        for (lien_id, part) in payeurs {
-            if !vus.insert(*lien_id) {
-                return Err(invalide("payeur cité deux fois"));
-            }
-            let Some(l) = liens.iter().find(|l| l.lien_id == *lien_id) else {
-                return Err(EntDbError::Domain(DomainError::NotFound));
-            };
-            if l.foyer_id.is_none() {
-                return Err(invalide("un payeur doit être rattaché à un foyer"));
-            }
-            if !(1..=100).contains(part) {
-                return Err(invalide("part de paiement entre 1 et 100 %"));
-            }
-        }
-        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        sqlx::query(
-            "UPDATE ent_eleve_lien SET est_payeur = false, part_paiement = NULL, updated_at = now()
-              WHERE etablissement_id = $1 AND eleve_id = $2",
-        )
-        .bind(etab)
-        .bind(eleve_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
-        for (lien_id, part) in payeurs {
-            sqlx::query(
-                "UPDATE ent_eleve_lien SET est_payeur = true, part_paiement = $4, updated_at = now()
-                  WHERE etablissement_id = $1 AND eleve_id = $2 AND id = $3",
-            )
-            .bind(etab)
-            .bind(eleve_id)
-            .bind(lien_id)
-            .bind(part)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
-        }
-        verifier_parts_tx(&mut tx, etab, eleve_id).await?;
-        let payload = json!({
-            "payeurs": payeurs.iter().map(|(l, p)| json!({ "lien_id": l, "part": p })).collect::<Vec<_>>()
-        });
-        journal_tx(
-            &mut tx,
-            etab,
-            Some(eleve_id),
-            "payeurs_definis",
-            "Payeurs définis",
-            payload.clone(),
-            false,
-            actor,
-        )
-        .await?;
-        publier_tx(
-            &mut tx,
-            etab,
-            types::FOYER_PAYEUR_DEFINI,
-            AggregateKind::Eleve,
-            eleve_id,
-            Some(eleve_id),
-            payload,
-            actor,
-        )
-        .await?;
-        commit(tx).await?;
-        let liens = self.responsables_bruts(etab, eleve_id).await?;
-        let (vue, _) = self.vue_groupes_eleve(etab, actor, role, eleve_id).await?;
-        Ok(liens.into_iter().map(|r| minimiser_responsable(r, &vue)).collect())
-    }
-
     // -- Contacts d'urgence -------------------------------------------------
 
     /// DOS-08 : ajouter un contact. Personnel habilité → contact validé ;
@@ -2217,6 +2144,30 @@ impl PgEnt {
         if decisions {
             return Err(EntDbError::ConflitDossier(
                 "fusion impossible : un lien en doublon porte des décisions juridiques, à traiter d'abord",
+            ));
+        }
+        // Une rubrique fermée sur le lien qui disparaît se rouvrirait par la fusion, ou par son annulation. De même, un compte
+        // de payeur propre à la fiche absorbée resterait sans titulaire.
+        let (fermees,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien l
+                              JOIN ent_eleve_lien_droit d ON d.etablissement_id = l.etablissement_id AND d.lien_id = l.id
+                              JOIN ent_eleve_lien c ON c.etablissement_id = l.etablissement_id AND c.eleve_id = l.eleve_id
+                                                   AND c.personne_id = $3
+                             WHERE l.etablissement_id = $1 AND l.personne_id = $2 AND NOT d.accorde)
+                 OR EXISTS (SELECT 1 FROM ent_eleve_lien l
+                              JOIN ent_eleve_lien_finance fi ON fi.etablissement_id = l.etablissement_id AND fi.lien_id = l.id
+                             WHERE l.etablissement_id = $1 AND l.personne_id = $2)",
+        )
+        .bind(etab)
+        .bind(source.id)
+        .bind(cible.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if fermees {
+            return Err(EntDbError::ConflitDossier(
+                "fusion impossible : la fiche en double porte un réglage (rubrique fermée, « paie seul » ou partage des données financières) ; \
+                 le reporter sur la fiche conservée, puis le retirer ici",
             ));
         }
         let fusion_id = Uuid::new_v4();
@@ -2730,6 +2681,8 @@ mod tests {
             peut_autoriser_sorties: false,
             est_payeur: false,
             part_paiement: None,
+            paie_seul: false,
+            partage_finances: false,
             masque: Vec::new(),
         }
     }
