@@ -253,6 +253,9 @@ pub const ELEVES: &str = "/web/eleves";
 /// Qualité des fiches (E9d, E9e) : propositions de modification et doublons. Chemins disjoints de `/web/eleves`
 /// (`lien_actif` fonctionne par préfixe) ; atteints depuis la liste des élèves, sans entrée de menu propre.
 pub const FICHES_PROPOSITIONS: &str = "/web/fiches/propositions";
+pub const MES_COORDONNEES: &str = "/web/mes-coordonnees";
+pub const NOTIFICATIONS_RECUES: &str = "/web/mes-notifications";
+pub const MES_INFORMATIONS: &str = "/web/mes-informations";
 pub const FICHES_DOUBLONS: &str = "/web/fiches/doublons";
 /// Suivi de la messagerie (socle 16) : atteints depuis la boîte de messages, sans entrée de menu propre.
 pub const MESSAGES_NON_TRAITES: &str = "/web/messages/non-traites";
@@ -810,6 +813,16 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             REPARTITION_PAYEURS,
             NomIcone::Annonce,
         ));
+        v.push(entree(
+            "Mes informations",
+            MES_INFORMATIONS,
+            NomIcone::Personne,
+        ));
+        v.push(entree(
+            "Mes coordonnées",
+            MES_COORDONNEES,
+            NomIcone::Personne,
+        ));
     }
     // S2-9 : comptabilité selon le moteur de droits (rôles paramétrés compris).
     if moteur.peut_lire_facturation() {
@@ -1107,7 +1120,9 @@ mod tests {
                 MESSAGES,
                 REINSCRIPTION,
                 MES_FACTURES,
-                REPARTITION_PAYEURS
+                REPARTITION_PAYEURS,
+                MES_INFORMATIONS,
+                MES_COORDONNEES
             ],
             "une famille ne voit pas l'appel"
         );
@@ -1523,7 +1538,9 @@ mod tests {
                 MESSAGES,
                 REINSCRIPTION,
                 MES_FACTURES,
-                REPARTITION_PAYEURS
+                REPARTITION_PAYEURS,
+                MES_INFORMATIONS,
+                MES_COORDONNEES
             ]
         );
         // Un parent ne voit jamais la comptabilité, même si le moteur répondait par erreur.
