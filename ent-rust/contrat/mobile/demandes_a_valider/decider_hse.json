@@ -1,0 +1,10 @@
+{
+  "corps": {
+    "decision": "accordee",
+    "depassement_enveloppe": false,
+    "seances_transmises": 2,
+    "volume_accorde_quarts": 8
+  },
+  "route": "POST /demandes/hse/{id}/decider",
+  "statut": 200
+}

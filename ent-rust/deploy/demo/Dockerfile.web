@@ -1,0 +1,48 @@
+# syntax=docker/dockerfile:1
+# Image « web » de la démo : serveur ent-web-server (ent-api + pages Leptos rendues côté serveur) et site
+# (WebAssembly, CSS, polices). Les binaires NE sont PAS compilés ici : la CI les construit une fois sur le runner
+# (cache cargo) et ce Dockerfile ne fait que les empaqueter (.github/workflows/demo-images.yml).
+#
+# Contexte attendu :  ent-web-server   binaire release (ubuntu-24.04, glibc)
+#                     site/            ent-rust/web/target/site (pkg/, polices, marque)
+#                     static/          ent-rust/crates/ent-api/static
+#
+# Piège : ent-api sert /static par un chemin ABSOLU figé à la compilation (CARGO_MANIFEST_DIR). STATIC_DIR doit donc
+# valoir le chemin du runner où le binaire a été compilé (la CI le lit dans static-dir.txt).
+ARG BASE=mirror.gcr.io/library/ubuntu:24.04
+FROM ${BASE}
+
+ARG STATIC_DIR
+ARG GIT_SHA=dev
+LABEL org.opencontainers.image.title="scolia-demo-web" \
+      org.opencontainers.image.description="ENT ScolIA : serveur web de démonstration (labo, jamais production)" \
+      org.opencontainers.image.source="https://github.com/Fl0jfk-s-company/ScolIA" \
+      org.opencontainers.image.revision="${GIT_SHA}"
+
+RUN test -n "${STATIC_DIR}" || { echo "STATIC_DIR est obligatoire (chemin de ent-api/static à la compilation)" >&2; exit 1; } \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin ent \
+    && mkdir -p /data/objets && chown ent /data/objets
+
+COPY ent-web-server /usr/local/bin/ent-web-server
+COPY site /app/site
+COPY static ${STATIC_DIR}
+
+# Mêmes variables que ent-rust/web/scripts/env.sh. Le serveur n'écoute QUE sur la boucle locale (garde du
+# prototype) : le compose place un nginx dans le même espace réseau pour publier le port.
+ENV LEPTOS_OUTPUT_NAME=ent-web \
+    LEPTOS_SITE_ROOT=/app/site \
+    LEPTOS_SITE_PKG_DIR=pkg \
+    LEPTOS_SITE_ADDR=127.0.0.1:8090 \
+    ENT_API_BIND=127.0.0.1:8090 \
+    ENT_ENV=lab \
+    RUST_MIN_STACK=16777216 \
+    RUST_LOG=info
+USER ent
+WORKDIR /app
+EXPOSE 8090
+HEALTHCHECK --interval=10s --timeout=3s --start-period=60s --retries=6 \
+    CMD curl -fsS http://127.0.0.1:8090/health || exit 1
+ENTRYPOINT ["/usr/local/bin/ent-web-server"]

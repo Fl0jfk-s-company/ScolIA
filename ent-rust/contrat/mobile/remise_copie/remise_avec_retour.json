@@ -1,0 +1,69 @@
+{
+  "corps": {
+    "brouillon": {
+      "commentaire": null,
+      "enregistre_le": null,
+      "pieces": [],
+      "texte": "Début de réponse"
+    },
+    "cloture_ramassage_le": null,
+    "delai_accorde": false,
+    "demande_delai": null,
+    "depots": [
+      {
+        "au_nom_de": false,
+        "commentaire_eleve": null,
+        "courant": true,
+        "depose_par": null,
+        "depot_id": "00000000-0000-0000-0000-000000000385",
+        "empreinte": "ab12",
+        "en_retard": false,
+        "nb_fichiers": 0,
+        "numero": 1,
+        "pieces": [],
+        "recu_heure": "17:42:05",
+        "recu_jour": "2026-12-21",
+        "recu_le": "2026-12-21T16:42:00Z",
+        "texte": "La potion de ralentissement."
+      }
+    ],
+    "echeance_heure": "18:00:00",
+    "echeance_jour": "2026-12-21",
+    "echeance_le": "2026-12-21T17:00:00Z",
+    "eleve_id": "00000000-0000-0000-0000-0000000002bc",
+    "etat": "deposee",
+    "formats": [
+      "pdf"
+    ],
+    "groupe": null,
+    "nb_depots": 1,
+    "peut_deposer": false,
+    "raison_fermeture": null,
+    "remise_par_groupe": false,
+    "rendu": "en_ligne",
+    "retard_accepte": true,
+    "retour": {
+      "commentaire": "Bon travail.",
+      "criteres": [
+        {
+          "libelle": "Méthode",
+          "niveau": "atteint"
+        }
+      ],
+      "modifie": false,
+      "note_statut": null,
+      "note_sur": 20.0,
+      "note_valeur": 15.5,
+      "pieces": [],
+      "rendu_le": null,
+      "retour_id": "00000000-0000-0000-0000-00000000004d",
+      "version": 1
+    },
+    "signalement_le": null,
+    "statut": "retour_disponible",
+    "titre": "Fiche de potions",
+    "travail_id": "00000000-0000-0000-0000-000000000001"
+  },
+  "route": "GET /cahier/c5/travaux/{id}/remise",
+  "statut": 200
+}

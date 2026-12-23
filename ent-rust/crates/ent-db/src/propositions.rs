@@ -941,7 +941,7 @@ impl PgEnt {
                 let (ok,): (bool,) = sqlx::query_as(
                     // Responsable légal : lien actif ET autorité parentale (un tiers lié à l'élève
                     // ne propose pas de modifier son état civil).
-                    "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_actif
+                    "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_famille
                                      WHERE etablissement_id = $1 AND user_id = $2 AND eleve_id = $3
                                        AND autorite_parentale)",
                 )

@@ -139,6 +139,9 @@ impl PgEnt {
         {
             return Err(EntDbError::Forbidden);
         }
+        if !profil_tableau_valide(profil) {
+            return Err(refus("profil de tableau inconnu"));
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
             "DELETE FROM pil_tableau_modele WHERE etablissement_id = $1 AND profil_code = $2",
@@ -211,13 +214,17 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        sqlx::query("DELETE FROM pil_epingle WHERE etablissement_id = $1 AND user_id = $2 AND tuile_code = $3")
+        let r = sqlx::query("DELETE FROM pil_epingle WHERE etablissement_id = $1 AND user_id = $2 AND tuile_code = $3")
             .bind(etab)
             .bind(acteur)
             .bind(code)
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+        if r.rows_affected() == 0 {
+            // Rien d'épinglé sous ce code pour cette personne : introuvable (jamais un succès sur une cible inexistante).
+            return Err(EntDbError::Domain(domain_eleve::DomainError::NotFound));
+        }
         tx.commit().await.map_err(db)
     }
 

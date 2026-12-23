@@ -43,6 +43,7 @@ pub fn routes() -> Router<AppState> {
         .route("/cdi/categories", get(categories).post(amorcer_categories))
         .route("/cdi/categories/{id}", axum::routing::put(regler_categorie))
         .route("/cdi/cartes", post(emettre_carte))
+        .route("/cdi/cartes/personnes", get(chercher_personnes))
         .route("/cdi/cartes/{personne_id}/revocation", post(revoquer_carte))
         // Le jeton d'une carte voyage dans le corps (POST), jamais dans une URL : elle finirait dans les journaux.
         .route("/cdi/comptoir/emprunteur", post(emprunteur_par_carte))
@@ -198,6 +199,10 @@ async fn regler_categorie(State(st): State<AppState>, s: EntSession, Path(id): P
 struct CarteBody {
     personne_id: Uuid,
     categorie: String,
+}
+
+async fn chercher_personnes(State(st): State<AppState>, s: EntSession, Query(r): Query<Recherche>) -> Res<Json<Vec<ent_db::cdi_pret::PersonneCarteVue>>> {
+    json(st.ent.cdi_personnes_chercher_for_actor(s.etablissement_id, s.user_id, &s.role, r.q.as_deref().unwrap_or("")).await)
 }
 
 async fn emettre_carte(State(st): State<AppState>, s: EntSession, Json(b): Json<CarteBody>) -> Res<(StatusCode, Json<CarteEmise>)> {

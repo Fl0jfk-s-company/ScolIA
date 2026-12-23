@@ -149,6 +149,7 @@ fn bulletin_dto(
     BulletinPaieDto {
         id,
         salarie_id: salarie,
+        salarie_nom: None,
         numero: numero.to_string(),
         brut_centimes: b.brut_centimes,
         total_cotisations_sal_centimes: b.total_cotisations_sal_centimes,
@@ -1327,26 +1328,33 @@ async fn lire_calcul(
     .await
     .map_err(db)?;
     let (employeur_id, annee, mois, etat) = k.ok_or_else(introuvable)?;
-    let ids: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT id, numero FROM ent_paie_bulletin WHERE etablissement_id = $1 AND calcul_id = $2 ORDER BY numero",
-    )
+    let ids: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(concat!(
+        "SELECT b.id, b.numero, ",
+        crate::paie_rh1::sql_nom_salarie!(),
+        " FROM ent_paie_bulletin b \
+          JOIN ent_rh_salarie s ON s.etablissement_id = b.etablissement_id AND s.id = b.salarie_id \
+         WHERE b.etablissement_id = $1 AND b.calcul_id = $2 ORDER BY b.numero"
+    ))
     .bind(etab)
     .bind(id)
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
     let mut bulletins = Vec::new();
-    for (bid, num) in ids {
+    for (bid, num, nom) in ids {
         let rb = relire(conn, etab, bid).await?;
-        let (r, ctx) = (&rb.referentiel, paie::ContexteControle::default());
+        let (r, ctx) = (
+            &rb.referentiel,
+            paie::ContexteControle {
+                rejeu: true,
+                ..Default::default()
+            },
+        );
         let anomalies = paie::controler(&rb.entrees, &rb.bulletin, r, &ctx);
-        bulletins.push(bulletin_dto(
-            Some(bid),
-            rb.salarie,
-            &num,
-            &rb.bulletin,
-            &anomalies,
-        ));
+        bulletins.push(BulletinPaieDto {
+            salarie_nom: nom,
+            ..bulletin_dto(Some(bid), rb.salarie, &num, &rb.bulletin, &anomalies)
+        });
     }
     Ok(CalculPaieDto {
         id,

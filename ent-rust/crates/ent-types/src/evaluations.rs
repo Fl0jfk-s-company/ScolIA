@@ -27,7 +27,12 @@ pub struct ServiceEvaluationDto {
 /// Période de notes et son verrou (`ouverte`, `partielle_appreciations`, `fermee`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PeriodeNotesDto {
+    /// Période **de notes** (`ent_note_periode`) : grilles, bulletins, conseils, secrétariat, synthèses de compétences.
     pub id: Uuid,
+    /// Période **de l'année** (`ent_periode`) à laquelle elle correspond : c'est elle qu'attendent le relevé (V7), la fin de
+    /// période (V8) et le pilotage (V10). `None` si la correspondance n'est pas établie.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub periode_annee_id: Option<Uuid>,
     pub code: String,
     pub libelle: String,
     pub date_debut: NaiveDate,

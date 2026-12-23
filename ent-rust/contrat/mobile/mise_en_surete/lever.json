@@ -1,0 +1,11 @@
+{
+  "corps": {
+    "declenchee_le": "2027-03-08T09:00:00Z",
+    "exercice": true,
+    "id": "00000000-0000-0000-0000-000000000001",
+    "kind": "confinement",
+    "levee_le": "2027-03-08T09:20:00Z"
+  },
+  "route": "POST /accueil/alerte/{id}/lever",
+  "statut": 200
+}

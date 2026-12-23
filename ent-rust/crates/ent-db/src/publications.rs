@@ -76,6 +76,11 @@ pub struct PublicationVue {
     pub affichage_jusqu_au: Option<chrono::NaiveDate>,
     /// Un second regard a validé cette version (une publication validée ne se corrige pas seule).
     pub validee: bool,
+    /// Suivi (AN3) : prise de connaissance demandée, « information due », relances déjà envoyées.
+    pub prise_connaissance_requise: bool,
+    pub prise_connaissance_echeance: Option<chrono::NaiveDate>,
+    pub information_due: bool,
+    pub nb_relances: i16,
 }
 
 /// Ce qui partirait si l'auteur confirme : chiffres et empreinte à renvoyer à la publication.
@@ -120,6 +125,10 @@ pub struct PublicationFil {
     pub publiee_le: Option<DateTime<Utc>>,
     pub eleve_id: Option<Uuid>,
     pub lue: bool,
+    /// Prise de connaissance (AN3) : demandée par l'auteur, faite pour cette version, échéance.
+    pub prise_requise: bool,
+    pub prise_faite: bool,
+    pub prise_echeance: Option<NaiveDate>,
 }
 
 pub(crate) struct Audience {
@@ -154,6 +163,10 @@ pub(crate) struct LignePub {
     epinglee_jusqu_au: Option<chrono::NaiveDate>,
     affichage_jusqu_au: Option<chrono::NaiveDate>,
     validee: bool,
+    prise_connaissance_requise: bool,
+    prise_connaissance_echeance: Option<chrono::NaiveDate>,
+    information_due: bool,
+    nb_relances: i16,
 }
 
 pub(crate) const SELECT_PUB: &str = "SELECT p.id, p.nature, p.statut, r.code AS rubrique, v.titre, v.chapeau, v.corps,
@@ -164,7 +177,8 @@ pub(crate) const SELECT_PUB: &str = "SELECT p.id, p.nature, p.statut, r.code AS 
         (SELECT count(*) FROM ent_pub_lecture l WHERE l.etablissement_id = p.etablissement_id
             AND l.publication_id = p.id) AS nb_lues,
         p.programmee_le, p.reconfirmation_requise, p.renvoi_commentaire, p.epinglee_jusqu_au, p.affichage_jusqu_au,
-        (p.valide_par_user_id IS NOT NULL) AS validee
+        (p.valide_par_user_id IS NOT NULL) AS validee,
+        p.prise_connaissance_requise, p.prise_connaissance_echeance, p.information_due, p.nb_relances
    FROM ent_pub_publication p
    JOIN ent_pub_version v ON v.etablissement_id = p.etablissement_id AND v.publication_id = p.id
                          AND v.numero = p.version_courante
@@ -184,11 +198,19 @@ struct LigneFil {
     publiee_le: Option<DateTime<Utc>>,
     eleve_id: Option<Uuid>,
     lue: bool,
+    prise_requise: bool,
+    prise_faite: bool,
+    prise_echeance: Option<NaiveDate>,
 }
 
 /// Lien « communicant » (PD-03) pour un responsable : sans lui, la ligne n'est pas lisible.
 /// Une lecture compte tant qu'aucune correction de fond n'a suivi la version lue (la personne relit ce qui a changé).
 pub(crate) const LU_A_JOUR: &str = "(l.user_id IS NOT NULL AND COALESCE(l.version_numero, 1) >= COALESCE(
+        (SELECT max(vf.numero) FROM ent_pub_version vf WHERE vf.etablissement_id = p.etablissement_id
+            AND vf.publication_id = p.id AND vf.type_correction = 'fond'), 1))";
+
+/// Prise de connaissance valable : faite pour une version qui n'a pas été suivie d'une correction de fond.
+pub(crate) const PRISE_A_JOUR: &str = "(l.pris_connaissance_version IS NOT NULL AND l.pris_connaissance_version >= COALESCE(
         (SELECT max(vf.numero) FROM ent_pub_version vf WHERE vf.etablissement_id = p.etablissement_id
             AND vf.publication_id = p.id AND vf.type_correction = 'fond'), 1))";
 
@@ -221,6 +243,10 @@ pub(crate) fn vue_de(l: LignePub, criteres: Vec<CritereAudience>) -> Publication
         epinglee_jusqu_au: l.epinglee_jusqu_au,
         affichage_jusqu_au: l.affichage_jusqu_au,
         validee: l.validee,
+        prise_connaissance_requise: l.prise_connaissance_requise,
+        prise_connaissance_echeance: l.prise_connaissance_echeance,
+        information_due: l.information_due,
+        nb_relances: l.nb_relances,
     }
 }
 
@@ -585,7 +611,7 @@ impl PgEnt {
 
     /// Une publication d'un auteur limité n'est visible que par lui ; un auteur établissement voit tout (hors brouillons
     /// d'autrui, PD-04).
-    async fn pub_visible(
+    pub(crate) async fn pub_visible(
         &self,
         etab: Uuid,
         user: Uuid,
@@ -960,7 +986,10 @@ impl PgEnt {
             "SELECT p.id, p.nature, p.statut, p.version_courante, p.importance, v.titre, v.chapeau, v.corps, p.publiee_le,
                     d.eleve_id,
                     COALESCE(p.epinglee_jusqu_au >= ent_aujourdhui_etab(p.etablissement_id), false) AS epinglee,
-                    {LU_A_JOUR} AS lue
+                    {LU_A_JOUR} AS lue,
+                    p.prise_connaissance_requise AS prise_requise,
+                    {PRISE_A_JOUR} AS prise_faite,
+                    p.prise_connaissance_echeance AS prise_echeance
                FROM ent_pub_destinataire d
                JOIN ent_pub_publication p ON p.etablissement_id = d.etablissement_id AND p.id = d.publication_id
                                          AND p.statut = 'publiee'
@@ -995,6 +1024,9 @@ impl PgEnt {
                 publiee_le: r.publiee_le,
                 eleve_id: r.eleve_id,
                 lue: r.lue,
+                prise_requise: r.prise_requise,
+                prise_faite: r.prise_faite,
+                prise_echeance: r.prise_echeance,
             })
             .collect())
     }
