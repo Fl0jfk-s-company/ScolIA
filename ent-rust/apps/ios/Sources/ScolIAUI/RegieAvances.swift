@@ -27,6 +27,7 @@ private func dateDuJour() -> String {
     return f.string(from: Date())
 }
 
+@MainActor
 private func traiter(_ error: Error, _ modele: AppModele, _ coupure: String) -> String? {
     switch error {
     case ErreurApi.nonAuthentifie: modele.sessionPerdue(); return nil
