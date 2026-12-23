@@ -37,7 +37,7 @@ jobs:
   portier:
     name: Portier — paquet ${{ inputs.prs }}
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       ENT_DATABASE_URL: postgres://ent_ci@127.0.0.1:5432/ent_ci_test
       PORTIER_PG_EXTERNE: "1"
