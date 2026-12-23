@@ -1,0 +1,7 @@
+{
+  "corps": {
+    "id": "00000000-0000-4000-8000-000000000005"
+  },
+  "route": "POST /examens/centre/epreuves/{id}/ouverture",
+  "statut": 201
+}

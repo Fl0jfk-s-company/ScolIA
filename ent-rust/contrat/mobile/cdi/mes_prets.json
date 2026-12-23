@@ -1,0 +1,28 @@
+{
+  "corps": {
+    "prets": [
+      {
+        "code_barres": "CDI000001",
+        "echeance": "2026-12-22",
+        "en_retard": false,
+        "exemplaire_id": "00000000-0000-4000-8000-000000000002",
+        "id": "00000000-0000-4000-8000-000000000001",
+        "ouvert_le": "2026-12-01T10:00:00Z",
+        "prolongations": 0,
+        "titre": "Vendredi ou la vie sauvage"
+      }
+    ],
+    "reservations": [
+      {
+        "etat": "en_attente",
+        "expire_le": null,
+        "id": "00000000-0000-4000-8000-000000000003",
+        "notice_id": "00000000-0000-4000-8000-000000000004",
+        "rang": 2,
+        "titre": "Dune"
+      }
+    ]
+  },
+  "route": "GET /cdi/moi/prets",
+  "statut": 200
+}

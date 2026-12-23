@@ -193,6 +193,15 @@ pub const FILE_PROTECTIONS: &str = "dir.protections";
 pub const FILE_DECISIONS: &str = "dir.decisions";
 /// Escalade d'une décision restée sans réponse : file d'administration (droit `afaire.rapprocher`).
 pub const FILE_ADMIN: &str = "admin.decisions";
+/// Comptabilité (socle 48) : bon à payer des factures fournisseurs, niveau comptable puis niveau direction.
+pub const FILE_COMPTA_BAP: &str = "compta.bap";
+pub const FILE_COMPTA_BAP_DIRECTION: &str = "compta.bap_direction";
+/// Facturation des familles (socle 25) : file de repli des paiements à régulariser sans payeur joignable.
+pub const FILE_FACTURATION: &str = "fin.facturation";
+/// CDI (socle 45) : file de repli technique (un prêt en retard n'est jamais mis en liste nominative, R-CDI4).
+pub const FILE_CDI: &str = "cdi.comptoir";
+/// Post-bac (socle 51) : coordination CPGE, file de repli des colles sans colleur joignable.
+pub const FILE_CPGE: &str = "postbac.cpge";
 
 /// Registre statique des natures (aucune table de définition, §22).
 pub const NATURES: &[NatureDeclaree] = &[
@@ -377,6 +386,90 @@ pub const NATURES: &[NatureDeclaree] = &[
         escalade: Some(EscaladeDeclaree { delai_heures: 168, file: FILE_ADMIN }),
         // Ouverte par l'escalade du 29 lui-même : pas de source à rapprocher.
         derivee: false,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "compta.bap_comptable",
+        socle: 48,
+        objet_type: "facture_fournisseur",
+        gabarit: "Facture fournisseur à valider (bon à payer)",
+        variables: &[],
+        destinataires: "porteurs du droit de valider les factures fournisseurs (file de la comptabilité)",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: Some(48),
+        action: Some(ActionDeclaree::Lien {
+            libelle: "Donner le bon à payer",
+            lien: "/web/comptabilite/factures",
+        }),
+        // Ni fournisseur ni montant dans l'index : seul l'objet suit (R-PO5).
+        file_repli: FILE_COMPTA_BAP,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "compta.bap_direction",
+        socle: 48,
+        objet_type: "facture_fournisseur",
+        gabarit: "Facture fournisseur : bon à payer de la direction",
+        variables: &[],
+        destinataires: "porteurs du droit de voter le budget (seuil de la direction dépassé, autre personne que le comptable)",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: Some(48),
+        action: Some(ActionDeclaree::Lien {
+            libelle: "Donner le bon à payer",
+            lien: "/web/comptabilite/factures",
+        }),
+        file_repli: FILE_COMPTA_BAP_DIRECTION,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "fin.regler_rejet",
+        socle: 25,
+        objet_type: "facture",
+        gabarit: "Prélèvement rejeté : paiement à régulariser",
+        variables: &[],
+        destinataires: "payeurs du foyer (liens actifs) ; à défaut, la file de la facturation",
+        cardinalite: Cardinalite::ParResponsable,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: None,
+        action: Some(ActionDeclaree::Lien { libelle: "Voir mes factures", lien: "/web/mes-factures" }),
+        file_repli: FILE_FACTURATION,
+        public_famille: true,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "cdi.rendre_pret",
+        socle: 45,
+        objet_type: "pret",
+        gabarit: "Ouvrage du CDI à rendre",
+        variables: &[],
+        destinataires: "l'emprunteur lui-même (jamais de liste nominative pour le personnel, R-CDI4)",
+        cardinalite: Cardinalite::ParResponsable,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: None,
+        action: Some(ActionDeclaree::Lien { libelle: "Voir mes rappels", lien: "/web/a-faire" }),
+        file_repli: FILE_CDI,
+        public_famille: true,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "postbac.colle_a_noter",
+        socle: 51,
+        objet_type: "colle",
+        gabarit: "Colle du {date} à noter",
+        variables: &[Var::Date],
+        destinataires: "le colleur de la colle ; à défaut, la coordination CPGE",
+        cardinalite: Cardinalite::ParResponsable,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: None,
+        action: Some(ActionDeclaree::Lien { libelle: "Noter la colle", lien: "/web/postbac/colles" }),
+        file_repli: FILE_CPGE,
         ..BASE
     },
 ];
