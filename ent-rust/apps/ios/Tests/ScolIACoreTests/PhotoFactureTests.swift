@@ -27,6 +27,10 @@ final class PhotoFactureTests: XCTestCase {
         XCTAssertNil(PhotoFacture.corps(nom: "a.jpg", octets: Data([1]), typePiece: "inconnu"))
     }
 
+    func testLesTypesSontCeuxQueLeServeurAccepte() {
+        XCTAssertEqual(PhotoFacture.types.map { $0.code }, ["facture", "releve", "autre"])
+    }
+
     func testLaPhotoSeMontreSelonLesDroits() {
         XCTAssertTrue(Capacites.espace(me: me("compta"), droits: [Droit(action: "factures_fournisseurs.deposer", portee: "etablissement")]).contient(.photoFacture))
         XCTAssertFalse(Capacites.espace(me: me("direction"), droits: [Droit(action: "factures_fournisseurs.valider", portee: "etablissement")]).contient(.photoFacture))

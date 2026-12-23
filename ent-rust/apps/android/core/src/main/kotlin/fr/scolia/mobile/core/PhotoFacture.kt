@@ -43,8 +43,8 @@ object PhotoFacture {
         c.profil == Profil.PERSONNEL && (c.a("factures_fournisseurs.deposer") || c.a("factures_fournisseurs.gerer"))
     }
 
-    val TYPES: List<Pair<String, String>> =
-        listOf("facture" to "Facture", "note_de_frais" to "Note de frais", "releve" to "Relevé", "autre" to "Autre pièce")
+    /** Les seuls types que le serveur accepte ; un ticket de note de frais passe par le module « Notes de frais » (R-CG54). */
+    val TYPES: List<Pair<String, String>> = listOf("facture" to "Facture", "releve" to "Relevé", "autre" to "Autre pièce")
 
     /** Facteur entier de sous-échantillonnage pour que le plus grand côté ne dépasse pas le double de [COTE_MAX]. */
     fun echantillon(largeur: Int, hauteur: Int): Int {

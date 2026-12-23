@@ -48,8 +48,9 @@ public enum PhotoFacture {
         c.profil == .personnel && (c.a("factures_fournisseurs.deposer") || c.a("factures_fournisseurs.gerer"))
     }
 
+    /// Les seuls types que le serveur accepte ; un ticket de note de frais passe par le module « Notes de frais » (R-CG54).
     public static let types: [(code: String, libelle: String)] = [
-        ("facture", "Facture"), ("note_de_frais", "Note de frais"), ("releve", "Relevé"), ("autre", "Autre pièce"),
+        ("facture", "Facture"), ("releve", "Relevé"), ("autre", "Autre pièce"),
     ]
 
     public static func nom(_ horodatage: String) -> String { "photo-\(horodatage).jpg" }

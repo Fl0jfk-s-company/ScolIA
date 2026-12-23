@@ -80,7 +80,7 @@ struct EcranPhotoFacture: View {
                 }
             }
             if let message { Text(message).font(.footnote) }
-            Text("La lecture et la validation de la facture se font sur le web.").font(.footnote)
+            Text("La lecture et la validation de la facture se font sur le web. Un ticket de note de frais se dépose dans « Notes de frais ».").font(.footnote)
         }
         .navigationTitle("Photo de facture")
         .fullScreenCover(isPresented: $appareil) {

@@ -174,6 +174,6 @@ fun EcranPhotoFacture(modele: AppModele) {
             ) { Text("Envoyer") }
         }
         message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-        Text("La lecture et la validation de la facture se font sur le web.", style = MaterialTheme.typography.bodySmall)
+        Text("La lecture et la validation de la facture se font sur le web. Un ticket de note de frais se dépose dans « Notes de frais ».", style = MaterialTheme.typography.bodySmall)
     }
 }

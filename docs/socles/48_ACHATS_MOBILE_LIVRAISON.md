@@ -34,5 +34,5 @@ serveur neuve** : il consomme `ent-api/src/comptabilite_achats.rs` (CG4). Visibl
 ## Photo de facture (CG-M1, tranche « dépôt »)
 
 - **Implémenté + cœur Android testé en local** ; écrans Android/iOS et cœur iOS **non compilés ici** (la CI mobile tranche). Parcours sur appareil (appareil photo, sélecteur) non joué.
-- Module « Photo de facture » (ordre 157), droit `factures_fournisseurs.deposer` ou `.gerer` : prendre ou choisir une image, type de pièce, envoi à `POST /comptabilite/pieces` (canal `mobile`, clé d'idempotence). L'image est redressée, réduite à 2500 px et réencodée en JPEG (sans métadonnées) ; le fichier temporaire est effacé aussitôt lu.
+- Module « Photo de facture » (ordre 158), droit `factures_fournisseurs.deposer` ou `.gerer` : prendre ou choisir une image, type de pièce, envoi à `POST /comptabilite/pieces` (canal `mobile`, clé d'idempotence). L'image est redressée, réduite à 2500 px et réencodée en JPEG (sans métadonnées) ; le fichier temporaire est effacé aussitôt lu.
 - Sans OCR (Q-CG47), une photo n'est pas lue automatiquement : la saisie se fait sur l'écran web à deux couches.

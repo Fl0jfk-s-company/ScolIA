@@ -82,7 +82,7 @@ pub fn render_quittance_pdf(
         format!("Moyen : {}", quittance.moyen.as_str()),
         format!(
             "Émise le : {}",
-            quittance.emise_at.format("%Y-%m-%d %H:%M UTC")
+            crate::repas_r0::heure_paris(quittance.emise_at).format("%d/%m/%Y à %H:%M")
         ),
         String::new(),
         "Reçu de paiement.".into(),

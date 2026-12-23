@@ -39,6 +39,11 @@ class PhotoFactureTest {
     }
 
     @Test
+    fun les_types_sont_ceux_que_le_serveur_accepte() {
+        assertEquals(listOf("facture", "releve", "autre"), PhotoFacture.TYPES.map { it.first })
+    }
+
+    @Test
     fun la_photo_se_montre_selon_les_droits() {
         fun me(role: String) = Me("u1", "x@y.fr", "e1", role, null)
         assertTrue(Capacites.espacePour(me("compta"), listOf(Droit("factures_fournisseurs.deposer", "etablissement"))).contient(PhotoFacture.MODULE))
