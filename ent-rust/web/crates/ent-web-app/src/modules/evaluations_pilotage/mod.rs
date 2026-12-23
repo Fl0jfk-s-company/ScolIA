@@ -78,7 +78,7 @@ const MENTION_JOURNAL: &str =
 
 #[component]
 pub fn PagePilotage() -> impl IntoView {
-    let periodes = LocalResource::new(|| async { session::client().periodes_notes().await });
+    let periodes = LocalResource::new(|| async { session::client().periodes_notes_annee().await });
     view! {
         <Title text="Pilotage des évaluations"/>
         <EnTetePage
