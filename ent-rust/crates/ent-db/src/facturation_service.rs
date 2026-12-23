@@ -58,6 +58,7 @@ pub const FICHIERS_DU_SERVICE: &[&str] = &[
     "paiements_porte_monnaie.rs",
     "paiements_reglement.rs",
     "paiements_rtransactions.rs",
+    "paiements_recouvrement.rs",
 ];
 
 /// Chemin par lequel un geste est arrivé (colonne `ent_fin_journal.chemin`).
