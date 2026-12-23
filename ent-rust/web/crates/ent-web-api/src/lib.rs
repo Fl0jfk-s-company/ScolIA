@@ -140,6 +140,7 @@ mod personnels_moi;
 mod personnels_repartition;
 mod personnels_revue;
 pub mod pilotage;
+mod personnels_types_mission;
 mod portail;
 mod publications;
 mod referentiel;
