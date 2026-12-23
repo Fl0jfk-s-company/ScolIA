@@ -1,0 +1,13 @@
+{
+  "corps": {
+    "categorie": "eleve_college",
+    "en_cours": 2,
+    "en_retard": 1,
+    "max_documents": 3,
+    "nom": "Martin",
+    "personne_id": "00000000-0000-4000-8000-000000000001",
+    "prenom": "Léa"
+  },
+  "route": "POST /cdi/comptoir/emprunteur",
+  "statut": 200
+}

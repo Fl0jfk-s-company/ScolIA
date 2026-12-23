@@ -34,8 +34,8 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use modele::{
-    annee_valide, centimes_depuis_saisie, emettables, euros, libelle_echeance, libelle_prelevement,
-    libelle_relance, libelle_statut, libelle_suite, lien_telechargement, ton_echeance, ton_statut,
+    annee_valide, centimes_depuis_saisie, emettables, euros, libelle_prelevement, libelle_relance,
+    libelle_statut, libelle_suite, lien_telechargement, pastille_echeance, ton_statut,
     total_selection, CODES_REJET, MOYENS,
 };
 
@@ -319,11 +319,11 @@ fn ContenuDetail(
                 <tbody>
                     {d.echeances.into_iter().map(|e| view! {
                         <tr>
-                            <th scope="row">{e.libelle}</th>
+                            <th scope="row">{e.libelle.clone()}</th>
                             <td>{e.date_echeance.format("%d/%m/%Y").to_string()}</td>
                             <td class="fin-nombre">{euros(e.montant_centimes)}</td>
                             <td class="fin-nombre">{euros(e.couvert_centimes)}</td>
-                            <td><Badge libelle=libelle_echeance(&e.etat) ton=ton_echeance(&e.etat)/>
+                            <td>{let (libelle, ton) = pastille_echeance(&e); view! { <Badge libelle=libelle ton=ton/> }}
                                 {e.prelevement.map(|p| format!(" ({})", libelle_prelevement(&p)))}</td>
                         </tr>
                     }).collect_view()}

@@ -25,6 +25,7 @@ pub use signatures::{ajouter_page_signatures, ErreurSignatures};
 mod piece_flux;
 mod qr;
 pub mod releve;
+pub mod texte_natif;
 mod sous_ensemble;
 mod ttf;
 mod winansi;

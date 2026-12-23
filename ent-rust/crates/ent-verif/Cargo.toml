@@ -1,0 +1,16 @@
+[package]
+name = "ent-verif"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Outil de vérification autonome d'une archive d'exercice comptable (socle 48, lot CG16b) : sans base de données ni serveur"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[[bin]]
+name = "ent-verif"
+path = "src/main.rs"

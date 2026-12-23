@@ -50,8 +50,8 @@ private class FauxFamille : Transport {
         lectures += "${requete.methode} $chemin"
         return when {
             requete.methode == "GET" && chemin == "/evaluations/periodes" ->
-                ReponseHttp(200, """[{"id":"t1","code":"T1","libelle":"Trimestre 1","date_debut":"2026-09-01","date_fin":"2026-12-18","statut":"ouverte"}]""")
-            requete.methode == "GET" && chemin.startsWith("/eva/v7/eleves/e1/releve") -> ReponseHttp(200, RELEVE)
+                ReponseHttp(200, """[{"id":"n1","periode_annee_id":"t1","code":"T1","libelle":"Trimestre 1","date_debut":"2026-09-01","date_fin":"2026-12-18","statut":"ouverte"}]""")
+            requete.methode == "GET" && chemin == "/eva/v7/eleves/e1/releve?periode_id=t1" -> ReponseHttp(200, RELEVE)
             requete.methode == "GET" && chemin == "/eva/v7/eleves/e1/a-venir" -> ReponseHttp(200, A_VENIR)
             requete.methode == "GET" && chemin == "/eva/v7/glossaire" ->
                 ReponseHttp(200, """[{"categorie":"statut","terme":"Absent","abreviation":"Abs","definition":"L'élève était absent."}]""")

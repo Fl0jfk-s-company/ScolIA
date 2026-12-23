@@ -402,6 +402,7 @@ mod tests {
     fn periode_proposee() {
         let p = |id: u128, d: (u32, u32), f: (u32, u32)| PeriodeNotesDto {
             id: Uuid::from_u128(id),
+            periode_annee_id: None,
             code: format!("T{id}"),
             libelle: String::new(),
             date_debut: NaiveDate::from_ymd_opt(2026, d.0, d.1).unwrap(),
