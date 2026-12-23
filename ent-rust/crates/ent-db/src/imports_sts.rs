@@ -23,8 +23,12 @@ use uuid::Uuid;
 
 use crate::evaluations::db;
 use crate::outbox::Publier;
-use crate::referentiel_repo::{niveau_de_code, role_peut_lire_referentiel};
+use crate::referentiel_repo::{
+    code_referentiel_valide, creer_classe_si_absente_tx, creer_groupe_si_absent_tx,
+    creer_service_importe_tx, role_peut_lire_referentiel, ServiceImporte,
+};
 use crate::service::{EntDbError, PgEnt};
+use crate::structure_offre::creer_matiere_si_absente_tx;
 use crate::tenant_tx::TenantTx;
 
 /// Ce que l'import a compris et (si `appliquer`) créé.
@@ -89,6 +93,16 @@ impl PgEnt {
         }
         if appliquer && !crate::referentiel_repo::role_peut_gerer_referentiel(role) {
             return Err(EntDbError::Forbidden);
+        }
+        // Code refusé par le référentiel : signalé dès l'aperçu, pas seulement à la validation.
+        let codes = lecture.divisions.iter().map(|d| &d.code);
+        if !codes
+            .chain(lecture.groupes.iter().map(|g| &g.code))
+            .all(|c| code_referentiel_valide(c))
+        {
+            return Err(EntDbError::Domain(
+                domain_eleve::DomainError::ValeurInvalide,
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
 
@@ -197,37 +211,13 @@ impl PgEnt {
                 if etat.classes.contains_key(&d.code) || etat.classes_archivees.contains(&d.code) {
                     continue;
                 }
-                sqlx::query(
-                    "INSERT INTO ent_classe (id, etablissement_id, annee_id, code, libelle, niveau)
-                     VALUES ($1,$2,$3,$4,$5,$6)
-                     ON CONFLICT (etablissement_id, annee_id, code) DO NOTHING",
-                )
-                .bind(Uuid::new_v4())
-                .bind(etab)
-                .bind(annee_id)
-                .bind(&d.code)
-                .bind(&d.libelle)
-                .bind(niveau_de_code(&d.code))
-                .execute(&mut *tx)
-                .await
-                .map_err(db)?;
+                creer_classe_si_absente_tx(&mut tx, etab, annee_id, &d.code, &d.libelle).await?;
             }
             for m in &lecture.matieres {
                 if matiere_cible.get(&m.code).copied().flatten().is_some() {
                     continue;
                 }
-                sqlx::query(
-                    "INSERT INTO ent_matiere (id, etablissement_id, code, libelle, source_nomenclature)
-                     VALUES ($1,$2,$3,$4,'sts')
-                     ON CONFLICT (etablissement_id, code) DO NOTHING",
-                )
-                .bind(Uuid::new_v4())
-                .bind(etab)
-                .bind(&m.code)
-                .bind(&m.libelle)
-                .execute(&mut *tx)
-                .await
-                .map_err(db)?;
+                creer_matiere_si_absente_tx(&mut tx, etab, &m.code, &m.libelle, "sts").await?;
             }
             // Les groupes rattachés à une division unique la suivent : relecture des classes.
             let apres = charger(&mut tx, etab, annee_id).await?;
@@ -238,20 +228,8 @@ impl PgEnt {
                 let classe = (g.divisions.len() == 1)
                     .then(|| apres.classes.get(&g.divisions[0]).copied())
                     .flatten();
-                sqlx::query(
-                    "INSERT INTO ent_groupe (id, etablissement_id, annee_id, code, libelle, classe_id)
-                     VALUES ($1,$2,$3,$4,$5,$6)
-                     ON CONFLICT (etablissement_id, annee_id, code) DO NOTHING",
-                )
-                .bind(Uuid::new_v4())
-                .bind(etab)
-                .bind(annee_id)
-                .bind(&g.code)
-                .bind(&g.libelle)
-                .bind(classe)
-                .execute(&mut *tx)
-                .await
-                .map_err(db)?;
+                creer_groupe_si_absent_tx(&mut tx, etab, annee_id, &g.code, &g.libelle, classe)
+                    .await?;
             }
             etat = charger(&mut tx, etab, annee_id).await?;
             matiere_cible.clear();
@@ -344,15 +322,7 @@ impl PgEnt {
             .map(|m| (m.code.as_str(), m.libelle.as_str()))
             .collect();
         let mut services: Vec<LigneServiceStsDto> = Vec::new();
-        let mut a_inserer: Vec<(
-            Uuid,
-            Uuid,
-            Option<Uuid>,
-            Option<Uuid>,
-            Option<Uuid>,
-            String,
-            Option<f64>,
-        )> = Vec::new();
+        let mut a_inserer: Vec<ServiceImporte> = Vec::new();
 
         for s in &lecture.services {
             let (nature, code) = match &s.cible {
@@ -441,15 +411,14 @@ impl PgEnt {
                             CibleSts::Division(_) => (Some(id), None),
                             CibleSts::Groupe(_) => (None, Some(id)),
                         };
-                        a_inserer.push((
-                            Uuid::new_v4(),
-                            prof,
+                        a_inserer.push(ServiceImporte {
+                            prof_user_id: prof,
                             matiere_id,
-                            classe,
-                            groupe,
                             matiere_libelle,
-                            heures.map(|h| f64::from(h) / 100.0),
-                        ));
+                            classe_id: classe,
+                            groupe_id: groupe,
+                            heures_hebdo: heures.map(|h| f64::from(h) / 100.0),
+                        });
                     }
                 }
                 Resolue::Future => {
@@ -461,28 +430,8 @@ impl PgEnt {
         }
 
         if appliquer {
-            for (id, prof, matiere_id, classe, groupe, libelle, h) in &a_inserer {
-                // Une concurrence éventuelle sur l'index d'unicité n'est pas une erreur : le
-                // service existe déjà.
-                sqlx::query(
-                    "INSERT INTO ent_service_enseignement
-                       (id, etablissement_id, annee_id, prof_user_id, matiere_id, matiere_libelle,
-                        classe_id, groupe_id, heures_hebdo, source)
-                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,($9::double precision)::numeric(4,2),'import_sts')
-                     ON CONFLICT DO NOTHING",
-                )
-                .bind(id)
-                .bind(etab)
-                .bind(annee_id)
-                .bind(prof)
-                .bind(matiere_id)
-                .bind(libelle)
-                .bind(classe)
-                .bind(groupe)
-                .bind(h)
-                .execute(&mut *tx)
-                .await
-                .map_err(db)?;
+            for service in &a_inserer {
+                creer_service_importe_tx(&mut tx, etab, annee_id, service).await?;
             }
             // Trace : comptes seulement, jamais de nom ni de contenu du fichier.
             tx.publier(MetierEventDraft {
