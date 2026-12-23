@@ -74,7 +74,7 @@ fn interdit<T>(r: &Result<T, ApiError>) -> bool {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn les_cinq_pages_sont_rendues_par_le_serveur_sans_style_en_ligne() {
+async fn les_huit_pages_sont_rendues_par_le_serveur_sans_style_en_ligne() {
     let Some(base) = demarrer().await else { return };
     let http = reqwest::Client::new();
     for chemin in [
@@ -83,6 +83,9 @@ async fn les_cinq_pages_sont_rendues_par_le_serveur_sans_style_en_ligne() {
         "/web/messages/non-traites",
         "/web/messages/liens-a-verifier",
         "/web/parametres/messagerie",
+        "/web/mes-informations",
+        "/web/mes-coordonnees",
+        "/web/mes-notifications",
     ] {
         let r = http.get(format!("{base}{chemin}")).send().await.unwrap();
         assert_eq!(r.status(), 200, "{chemin}");

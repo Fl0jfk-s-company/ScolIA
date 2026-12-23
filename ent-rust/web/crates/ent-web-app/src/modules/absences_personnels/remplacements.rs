@@ -46,10 +46,12 @@ fn Contenu() -> impl IntoView {
     });
     view! {
         <RetourEcriture ecriture=ecriture/>
-        // Mes heures (A11d) et le volontariat RCD (A11e) : sans entrée de menu pour tout le personnel.
+        // Mes heures (A11d), le volontariat RCD (A11e), mes rattrapages (A8) et la déclaration de grève (A9) : sans entrée de menu pour tout le personnel.
         <p class="absp-barre">
             <LienBouton href="/web/personnel/mes-heures" variante=Variante::Secondaire>"Mes heures"</LienBouton>
             <LienBouton href="/web/personnel/rcd" variante=Variante::Secondaire>"Plan de remplacement et volontariat"</LienBouton>
+            <LienBouton href="/web/personnel/rattrapages" variante=Variante::Secondaire>"Mes rattrapages"</LienBouton>
+            <LienBouton href="/web/personnel/greves" variante=Variante::Secondaire>"Grève : me déclarer"</LienBouton>
         </p>
         {move || match liste.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement de vos demandes…"/> }.into_any(),
