@@ -1,0 +1,1 @@
+**2460** `bulletins_b0_conseil_verrou_journal` (socle 23, lot B0 : journal en ajout seul des décisions du conseil remplacées, verrou d'une décision prise après la tenue, `ON DELETE RESTRICT` du vœu vers l'avis du conseil, RLS). Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé. 1 table d'établissement avec RLS (+1 au compteur du test RLS).

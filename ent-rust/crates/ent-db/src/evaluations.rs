@@ -46,6 +46,7 @@ pub mod types_eva {
     pub const APPRECIATION_GENERALE: &str = "evaluation.appreciation_generale";
     pub const REGLES_MODIFIEES: &str = "evaluation.regles_modifiees";
     pub const CONSEIL_DECISION: &str = "conseil.decision_prise";
+    pub const CONSEIL_TENU: &str = "conseil.tenu";
     pub const ORIENTATION_AVIS: &str = "orientation.avis_donne";
     pub const ORIENTATION_REPONSE: &str = "orientation.reponse_famille";
     pub const BILAN_CYCLE_SAISI: &str = "evaluation.bilan_cycle_saisi";

@@ -963,6 +963,47 @@ fn specs_domaine_edt() -> Vec<Spec> {
             ecrire_sur_b("edt-annonce-B", "DELETE", "/edt/versions/{appel}/annonce", None),
             ecrire_sur_b("edt-individuelle-B", "POST", "/edt/individuelles",
                 Some(r#"{"eleve_id":"{eleve}","motif_code":"upe2a","ajouter":["{appel}"]}"#)),
+            // Socle 10, lot T6 : contraintes d'établissement (encadrement seul) et campagne de vœux (le professeur ne
+            // lit que les siens ; aucune liste de vœux d'un collègue). Aucune ressource n'existe sous l'identifiant
+            // d'un créneau : tout est refusé ou introuvable, y compris sur la cible B.
+            Spec { b: Attendu::RefuseOuIndistinct, ..lire("edt-contraintes", "/edt/annees/{appel}/contraintes",
+                &[Direction, Administratif], &[Direction, Administratif]) },
+            Spec { b: Attendu::RefuseOuIndistinct, ..lire("edt-voeux-campagnes", "/edt/voeux/campagnes",
+                &[Direction, Administratif, Prof], &[Direction, Administratif, Prof]) },
+            lire("edt-diagnostic", "/edt/versions/{appel}/diagnostic", &[], &[]),
+            lire("edt-voeux-synthese", "/edt/voeux/campagnes/{appel}/synthese", &[], &[]),
+            lire("edt-voeux-liste", "/edt/voeux/campagnes/{appel}/voeux", &[], &[]),
+            lire("edt-voeux-mes", "/edt/voeux/campagnes/{appel}/mes-voeux", &[], &[]),
+            lire("edt-voeux-reconduction", "/edt/voeux/campagnes/{appel}/reconduction", &[], &[]),
+            ecrire_sur_b("edt-contrainte-B", "POST", "/edt/annees/{appel}/contraintes",
+                Some(r#"{"nature":"lieu_indisponible","libelle":"x","lieu_id":"{appel}"}"#)),
+            ecrire_sur_b("edt-contrainte-retrait-B", "DELETE", "/edt/contraintes/{appel}", None),
+            ecrire_sur_b("edt-campagne-ouvrir-B", "POST", "/edt/voeux/campagnes/{appel}/ouvrir", None),
+            ecrire_sur_b("edt-campagne-relancer-B", "POST", "/edt/voeux/campagnes/{appel}/relancer", None),
+            ecrire_sur_b("edt-campagne-clore-B", "POST", "/edt/voeux/campagnes/{appel}/clore", None),
+            ecrire_sur_b("edt-voeu-poser-B", "POST", "/edt/voeux/campagnes/{appel}/voeux",
+                Some(r#"{"nature":"aucun"}"#)),
+            ecrire_sur_b("edt-voeu-modifier-B", "PUT", "/edt/voeux/{appel}", Some(r#"{"nature":"aucun"}"#)),
+            ecrire_sur_b("edt-voeu-retirer-B", "DELETE", "/edt/voeux/{appel}", None),
+            ecrire_sur_b("edt-voeu-arbitrage-B", "POST", "/edt/voeux/{appel}/arbitrage",
+                Some(r#"{"decision":"souple"}"#)),
+            // Socle 10, lot T13 : demandes des professeurs. Aucune demande n'existe sous l'identifiant d'un créneau : tout est
+            // refusé ou introuvable, y compris sur la cible B ; un professeur ne voit que les siennes.
+            Spec { b: Attendu::RefuseOuIndistinct, ..lire("edt-demandes-mes", "/edt/demandes",
+                &[Prof], &[Prof]) },
+            Spec { b: Attendu::RefuseOuIndistinct, ..lire("edt-demandes-file", "/edt/demandes/file",
+                &[Direction, Administratif], &[Direction, Administratif]) },
+            Spec { b: Attendu::RefuseOuIndistinct, ..lire("edt-demandes-reglage", "/edt/demandes/reglage",
+                &[Direction, Administratif], &[Direction, Administratif]) },
+            // Socle 10, lot T9 : abonnements iCal. La liste ne rend que les abonnements du compte appelant : vie scolaire comprise
+            // (`edt.abonner`) et tout parent, quel que soit l'enfant ; les droits sur l'élève sont vérifiés à la création et au flux.
+            Spec { b: Attendu::RefuseOuIndistinct, ..lire("edt-abonnements", "/edt/abonnements",
+                &[Direction, Administratif, Cpe, Prof, Parent, ParentAutreFoyer, ParentSansDrapeaux, Eleve],
+                &[Direction, Administratif, Cpe, Prof, Parent, ParentAutreFoyer, ParentSansDrapeaux, Eleve]) },
+            ecrire_sur_b("edt-abonnement-revocation-B", "DELETE", "/edt/abonnements/{appel}", None),
+            ecrire_sur_b("edt-demande-echange-B", "POST", "/edt/demandes/{appel}/echange", Some(r#"{"accepte":true}"#)),
+            ecrire_sur_b("edt-demande-annuler-B", "POST", "/edt/demandes/{appel}/annuler", None),
+            ecrire_sur_b("edt-demande-decision-B", "POST", "/edt/demandes/{appel}/decision", Some(r#"{"accepte":false,"motif":"x"}"#)),
     ]
 }
 
@@ -1417,6 +1458,8 @@ const PUBLIQUES: &[(&str, &str)] = &[
     // le jeton de l'adresse (244 bits, haché en base, révocable) tient lieu de session, et les droits du compte abonné
     // sont relus à chaque lecture. Jeton inconnu, révoqué ou droits retirés : 404 sans rien dire de plus.
     ("GET", "/cahier/c3/calendrier/{jeton}"),
+    // Socle 10, lot T9 : flux iCal de l'emploi du temps, même principe (jeton haché, révocable, expirant, droits relus).
+    ("GET", "/edt/abonnements/flux/{jeton}"),
     ("GET", "/auth/etablissement"), // C2 : fiche publique de l'établissement de l'adresse
     ("POST", "/auth/passkey/login/start"),
     ("POST", "/auth/passkey/login/finish"),
