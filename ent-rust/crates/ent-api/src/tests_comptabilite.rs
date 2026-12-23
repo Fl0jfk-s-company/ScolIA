@@ -292,6 +292,50 @@ async fn comptabilite_http_sans_session_et_sans_droit() {
         (
             "GET",
             format!("/comptabilite/tresorerie/caisses/{id}/comptages"),
+        ("GET", "/comptabilite/immobilisations".into(), None),
+        (
+            "POST",
+            "/comptabilite/immobilisations".into(),
+            Some(json!({ "libelle": "Bien", "categorie": "materiel", "mise_en_service": "2026-09-01", "cout_centimes": 100, "duree_mois": 12 })),
+        ),
+        (
+            "POST",
+            "/comptabilite/immobilisations/dotations".into(),
+            Some(json!({ "exercice_id": id })),
+        ),
+        (
+            "PUT",
+            format!("/comptabilite/immobilisations/{id}"),
+            Some(json!({ "cout_centimes": 100, "mise_en_service": "2026-09-01", "duree_mois": 12 })),
+        ),
+        (
+            "POST",
+            format!("/comptabilite/immobilisations/{id}/dotations/{id}/annuler"),
+            Some(json!({ "motif": "coût erroné" })),
+        ),
+        ("GET", format!("/comptabilite/immobilisations/{id}/plan"), None),
+        (
+            "POST",
+            format!("/comptabilite/immobilisations/{id}/sortir"),
+            Some(json!({ "date_sortie": "2026-12-01", "motif": "rebut" })),
+        ),
+        ("GET", "/comptabilite/subventions".into(), None),
+        (
+            "POST",
+            "/comptabilite/subventions".into(),
+            Some(json!({ "objet": "Région", "nature": "investissement", "publique": true, "montant_centimes": 100, "notifiee_le": "2026-09-01" })),
+        ),
+        (
+            "POST",
+            format!("/comptabilite/subventions/{id}/recevoir"),
+            Some(json!({ "montant_centimes": 100, "date_reception": "2026-09-01", "piece_ref": "RB" })),
+        ),
+        ("GET", format!("/comptabilite/fonds-dedies?{exercice}"), None),
+        (
+            "PUT",
+            "/comptabilite/fonds-dedies".into(),
+            Some(json!({ "subvention_id": id, "exercice_id": id, "report_centimes": 0 })),
+        ),
             None,
         ),
         (

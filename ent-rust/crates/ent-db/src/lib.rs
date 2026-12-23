@@ -552,6 +552,7 @@ pub mod postbac_pba13_14;
 mod paie_rh2;
 pub mod comptabilite;
 mod comptabilite_analytique;
+mod comptabilite_immo;
 mod comptabilite_budget;
 mod comptabilite_tresorerie;
 mod tresorerie_formats;

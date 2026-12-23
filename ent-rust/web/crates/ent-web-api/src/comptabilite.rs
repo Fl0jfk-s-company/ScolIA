@@ -671,4 +671,139 @@ impl ApiClient {
         self.appel(Methode::Get, "/comptabilite/analytique/cles", None)
             .await
     }
+
+    // ── Immobilisations, subventions, fonds dédiés (lot CG10) ──
+
+    /// `GET /comptabilite/immobilisations` : les biens en valeur.
+    pub async fn cg_immobilisations(&self) -> Result<Vec<ImmobilisationDto>, ApiError> {
+        self.appel(Methode::Get, "/comptabilite/immobilisations", None)
+            .await
+    }
+
+    /// `POST /comptabilite/immobilisations`.
+    pub async fn cg_creer_immobilisation(
+        &self,
+        b: &CreerImmobilisationBody,
+    ) -> Result<ImmobilisationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/comptabilite/immobilisations",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/immobilisations/{id}/plan`.
+    pub async fn cg_plan_amortissement(&self, id: Uuid) -> Result<PlanAmortissementDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/immobilisations/{id}/plan"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/immobilisations/{id}/sortir`.
+    pub async fn cg_sortir_immobilisation(
+        &self,
+        id: Uuid,
+        b: &SortirImmobilisationBody,
+    ) -> Result<ImmobilisationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/immobilisations/{id}/sortir"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `PUT /comptabilite/immobilisations/{id}` : corrige un bien sans dotation en vigueur.
+    pub async fn cg_corriger_immobilisation(
+        &self,
+        id: Uuid,
+        b: &CorrigerImmobilisationBody,
+    ) -> Result<ImmobilisationDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/comptabilite/immobilisations/{id}"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/immobilisations/{id}/dotations/{exercice_id}/annuler`.
+    pub async fn cg_annuler_dotation(
+        &self,
+        id: Uuid,
+        exercice: Uuid,
+        motif: &str,
+    ) -> Result<ImmobilisationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/immobilisations/{id}/dotations/{exercice}/annuler"),
+            Some(json!({ "motif": motif })),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/immobilisations/dotations` : dotations et quotes-parts d'un exercice, en brouillard.
+    pub async fn cg_proposer_dotations(
+        &self,
+        exercice: Uuid,
+    ) -> Result<RapportDotationsDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/comptabilite/immobilisations/dotations",
+            Some(json!({ "exercice_id": exercice })),
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/subventions`.
+    pub async fn cg_subventions(&self) -> Result<Vec<SubventionDto>, ApiError> {
+        self.appel(Methode::Get, "/comptabilite/subventions", None)
+            .await
+    }
+
+    /// `POST /comptabilite/subventions`.
+    pub async fn cg_creer_subvention(
+        &self,
+        b: &CreerSubventionBody,
+    ) -> Result<SubventionDto, ApiError> {
+        self.appel(Methode::Post, "/comptabilite/subventions", Some(corps(b)?))
+            .await
+    }
+
+    /// `POST /comptabilite/subventions/{id}/recevoir`.
+    pub async fn cg_recevoir_subvention(
+        &self,
+        id: Uuid,
+        b: &RecevoirSubventionBody,
+    ) -> Result<SubventionDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/subventions/{id}/recevoir"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/fonds-dedies?exercice=…`.
+    pub async fn cg_fonds_dedies(&self, exercice: Uuid) -> Result<Vec<FondsDedieDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/fonds-dedies?exercice={exercice}"),
+            None,
+        )
+        .await
+    }
+
+    /// `PUT /comptabilite/fonds-dedies`.
+    pub async fn cg_poser_fonds_dedie(
+        &self,
+        b: &FondsDedieBody,
+    ) -> Result<FondsDedieDto, ApiError> {
+        self.appel(Methode::Put, "/comptabilite/fonds-dedies", Some(corps(b)?))
+            .await
+    }
 }

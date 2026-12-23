@@ -8,6 +8,7 @@ mod etats;
 mod lettrage;
 mod cloture;
 mod fec;
+mod immobilisations;
 mod modele;
 mod reglementation;
 
@@ -28,6 +29,7 @@ use etats::Etats;
 use lettrage::{BalanceCabinet, DossierRevision, Lettrage};
 use cloture::Cloture;
 use fec::FecConserves;
+use immobilisations::Immobilisations;
 use modele::{
     a_valider, composer_compte, composer_entite, composer_exercice, composer_motif, composer_od,
     composer_periode_faits, composer_section, contrepassable, libelle_anomalie,
@@ -106,6 +108,7 @@ pub fn PageEcritures() -> impl IntoView {
                 <DossierRevision exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <Cloture exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <FecConserves exercice=exercice rev=budget_rev ecriture=ecriture/>
+                <Immobilisations exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <Plan plan=plan ecriture=ecriture/>
                 <Reglementation rev=budget_rev ecriture=ecriture/>
             }.into_any(),

@@ -79,6 +79,21 @@ Hors de ce lot : enveloppes et crédits par discipline (CGA-131 à CGA-138), eng
 ## Reprise à la bascule (lot CG18, sans migration)
 
 `POST /comptabilite/exercices/{id}/reprise` (`comptabilite.parametrer`) reprend la balance d'ouverture de l'ancien outil comme **une écriture d'à-nouveaux validée**, datée du premier jour de l'exercice : comptes de bilan seulement, tiers par numéro, totaux calculés égaux aux totaux déclarés de la balance de clôture officielle (écart zéro), exercice ouvert et vierge, une seule fois. **Reste** : reprise des immobilisations en plan d'amortissement (CG10), historique N-1 des comptes annuels, import de fichier.
+## Immobilisations, subventions, fonds dédiés (lot CG10, migration 2974)
+
+Deux droits sans rôle par défaut : `immobilisations.lire` (incluse dans la gestion) et `immobilisations.gerer`.
+
+* **Biens en valeur** (`I000001`…) : catégorie (logiciel, construction, matériel, informatique, mobilier) qui fixe les comptes du plan livré (205/2805, 213/2813, 215/2815, 218300/281830, 218400/281840), coût, mise en service, durée linéaire en mois ou bien non amorti, section d'activité, référence de facture, lien facultatif vers la fiche du socle 44 (sans clé étrangère), subvention d'investissement qui l'a financé.
+* **Plan d'amortissement** : base 30/360, par **cumul arrondi** (la somme des dotations égale exactement le coût, aucune dérive d'arrondi) ; prorata en jours la première année ; arrêt à la date de sortie (exclue). Le plan se fige en base dès qu'une dotation est proposée.
+* **Dotations proposées** (`POST /comptabilite/immobilisations/dotations`) : une écriture en **brouillard** par bien et par exercice ouvert, née du schéma `dotation_amortissement` par le moteur (R-CG1) ; la ligne 681100 est répartie à 100 % sur la section d'activité du bien (« administration » par défaut) pour que le comptable puisse valider. Idempotent : un bien déjà traité est compté, pas recréé.
+* **Sortie** (cession, rebut, perte, don) : date, motif, prix de cession pour une cession ; refusée si une dotation déjà proposée dépasse la date de sortie (contrepasser d'abord). **Non couvert** : l'écriture de sortie (le plan livré n'a ni 675 ni 775 ; avis du cabinet requis).
+* **Subventions** (`S000001`…) : fonctionnement ou investissement, publique ou non, notifiée, reçue par fractions sans dépasser le notifié. La réception d'une subvention d'investissement passe par le schéma `subvention_investissement_recue` (512 / 131, brouillon, pièce obligatoire) ; celle d'une subvention de fonctionnement n'écrit rien (suivi seulement).
+* **Quote-part** : la subvention d'investissement suit l'amortissement des biens qu'elle finance (par cumul arrondi, proposée avec les dotations, schéma `quote_part_subvention` 139 / 777).
+* **Fonds dédiés** d'une subvention de fonctionnement : report posé à la clôture d'un exercice (borné par le montant), repris l'exercice suivant (emploi). **Non couvert** : les écritures 689 / 194 / 789.
+* **Écran** : section « Immobilisations, subventions et fonds dédiés » de `/web/comptabilite/ecritures` ; il n'ajoute aucune règle.
+
+Hors de ce lot : mode dégressif, composants et dépréciations (Q-CG32), reprise des amortissements antérieurs à ScolIA (CG18), comparaison inventaire en valeur / inventaire physique du 44 (CGA-249), seuil d'immobilisation S-4818, mobile. Vérification sur base laissée à la CI (la compilation des tests de `ent-db` dépasse la mémoire de l'environnement local).
+
 ## Fournisseurs (lot CG5, migration 2967)
 
 Deux droits sans rôle par défaut : `fournisseurs.gerer` (fiches, contacts, vigilance, catégories d'achat, propositions et contre-appels d'IBAN) et `fournisseurs.iban.valider` (valider ou refuser un IBAN). Les réglages des achats (seuils de devis et de direction, tolérance d'écart, carence d'un IBAN, horizon et seuil de double validation des lots) se modifient avec `comptabilite.parametrer`.

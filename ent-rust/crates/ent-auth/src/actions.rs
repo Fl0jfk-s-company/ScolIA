@@ -336,6 +336,10 @@ pub enum Action {
     BudgetPreparer,
     /// Budget : enregistrer le vote (fige la version). AUCUN rôle par défaut.
     BudgetVoter,
+    /// Immobilisations (socle 48, CG10) : lire les biens en valeur, plans d'amortissement, subventions et fonds dédiés.
+    ImmobilisationsLire,
+    /// Immobilisations : créer un bien, proposer les dotations, sortir un bien, suivre subventions et fonds dédiés. AUCUN rôle par défaut.
+    ImmobilisationsGerer,
     /// Trésorerie (socle 48, CG7b) : lire comptes bancaires, relevés, rapprochements, caisse, prévisionnel.
     TresorerieLire,
     /// Trésorerie : importer les relevés, rapprocher, tenir la caisse, saisir les prévisions, préparer l'état mensuel. AUCUN rôle par défaut.
@@ -1438,6 +1442,8 @@ impl Action {
         // Socle 48, lot CG1 (droits de la comptabilité, sans rôle par défaut).
         ComptabiliteLire,
         ComptabiliteSaisir,
+        ImmobilisationsLire,
+        ImmobilisationsGerer,
         ComptabiliteValider,
         ComptabiliteParametrer,
         ComptabiliteExporter,
@@ -1733,6 +1739,8 @@ impl Action {
             Self::PaieLireAgrege => "paie.lire_agrege",
             Self::PaieCalculer => "paie.calculer",
             Self::PaieValider => "paie.valider",
+            Self::ImmobilisationsLire => "immobilisations.lire",
+            Self::ImmobilisationsGerer => "immobilisations.gerer",
             Self::RhEtatsExporter => "rh.etats.exporter",
             Self::ComptabiliteLire => "comptabilite.lire",
             Self::ComptabiliteSaisir => "comptabilite.saisir",
@@ -2191,6 +2199,8 @@ impl Action {
             Self::PaieBulletinsLire => "Lire le bulletin individuel d'un salarié, sur motif journalisé",
             Self::PaieIbanValider => "Valider l'IBAN d'un salarié (confirmation renforcée)",
             Self::PaiePayer => "Préparer le fichier des nets à payer via la comptabilité",
+            Self::ImmobilisationsLire => "Lire les immobilisations, leurs plans d'amortissement, les subventions et les fonds dédiés",
+            Self::ImmobilisationsGerer => "Tenir les immobilisations : biens, dotations proposées, sorties, subventions et fonds dédiés",
             Self::PaieLireAgrege => "Lire la masse salariale et les coûts agrégés (jamais nominatifs)",
             Self::PaieCalculer => "Lancer le calcul de la paie du mois et simuler un bulletin",
             Self::PaieValider => "Valider la paie calculée (confirmation renforcée)",
@@ -2539,6 +2549,8 @@ impl Action {
             Self::ResponsablesJuridiqueLire => &[Self::LiensJuridiqueGerer],
             Self::RemiseLire => &[Self::RemiseGerer],
             Self::ResponsablesProtegeLire => &[Self::ResponsablesProtegeGerer],
+            // Socle 48, CG10 : gérer les immobilisations suppose de les lire.
+            Self::ImmobilisationsLire => &[Self::ImmobilisationsGerer],
             // Socle 6 (§14.2) : inclusions explicites, aucune autre.
             Self::PersonnelsLire => &[Self::PersonnelsGerer],
             Self::PersonnelsServicesLire => &[Self::ServicesGerer],
@@ -2739,6 +2751,8 @@ impl Action {
             | Self::PaieVariablesGerer
             | Self::PaieVariablesDecider
             | Self::PaieArreter
+            | Self::ImmobilisationsLire
+            | Self::ImmobilisationsGerer
             | Self::PaieExporter
             | Self::PaieRetourImporter
             | Self::PaieBulletinsLire
@@ -5991,6 +6005,26 @@ mod f1_droits_fins {
         }
         assert_eq!(Action::TresorerieLire.accordee_par(), &[Action::TresorerieGerer, Action::TresorerieSigner]);
         assert!(Action::TresorerieSigner.accordee_par().is_empty());
+    }
+
+    /// Socle 48, lot CG10 : les deux droits d'immobilisations n'admettent que l'établissement, aucun rôle ne les détient par défaut ;
+    /// la lecture est incluse dans la gestion.
+    #[test]
+    fn cg10_droits_immobilisations_vides_par_defaut() {
+        for a in [Action::ImmobilisationsLire, Action::ImmobilisationsGerer] {
+            assert_eq!(Action::parse(a.code()), Some(a));
+            assert!(a.code().starts_with("immobilisations."));
+            assert_eq!(a.portees_admises(), &[Portee::Etablissement]);
+            assert!(!a.libelle().is_empty());
+            for r in [
+                Role::Admin, Role::Direction, Role::Administratif, Role::Cpe, Role::Compta, Role::Prof, Role::Infirmerie,
+                Role::Psy, Role::Accueil, Role::Personnel, Role::Parent, Role::Eleve,
+            ] {
+                assert!(!modele_par_defaut(r).iter().any(|(x, _)| *x == a), "{r:?} ne détient pas {} par défaut", a.code());
+            }
+        }
+        assert_eq!(Action::ImmobilisationsLire.accordee_par(), &[Action::ImmobilisationsGerer]);
+        assert!(Action::ImmobilisationsGerer.accordee_par().is_empty());
     }
 
     /// Socle 30, lot CH1 : les quatre droits d'usage de l'IA existent, n'admettent que l'établissement ; aucune inclusion par un droit voisin ;
