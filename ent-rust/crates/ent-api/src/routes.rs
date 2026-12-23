@@ -937,6 +937,7 @@ pub fn router() -> Router<AppState> {
     // Socle 17, lot AN1a : publications de l'établissement (`publications_an1a.rs`).
     let r = r.merge(crate::publications_an1a::routes());
     let r = r.merge(crate::publications_an2a::routes());
+    let r = r.merge(crate::publications_an3::routes());
     // Socle 18, lots FO0–FO1 : accords, autorisations et consentements (`accords_s18.rs`).
     let r = r.merge(crate::accords_s18::routes());
     // Socle 18, lots FO2–FO3 : nouveau moteur de formulaires (`/frm`), désaccords, dossier de preuve (`formulaires_s18.rs`).

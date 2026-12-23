@@ -194,6 +194,13 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger::charger_periodes_notes(&ent, &jeu, etab).await {
+                        Ok(n) => println!("périodes de notes : {n} créée(s)"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     match ent_demo::charger::charger_paie_contrats(&ent, &jeu, etab, admin).await {
                         Ok((n, refus)) => {
                             println!("contrats de paie : {n} signé(s)");
@@ -413,7 +420,11 @@ async fn base_sans_autre_etablissement(url: &str, jeu: &ent_demo::Jeu) -> Result
     let attendu = jeu
         .tables
         .get("01_etablissement")
-        .and_then(|t| t.colonne("id").first().and_then(|v| uuid::Uuid::parse_str(v).ok()))
+        .and_then(|t| {
+            t.colonne("id")
+                .first()
+                .and_then(|v| uuid::Uuid::parse_str(v).ok())
+        })
         .ok_or("01_etablissement : identifiant illisible")?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(1)

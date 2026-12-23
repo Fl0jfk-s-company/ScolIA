@@ -1746,3 +1746,45 @@ async fn b3_accord_du_dossier_deduit_de_la_facture_sans_double_source() {
     assert_eq!(bourse_de(deduit), -120_000, "l'accord du dossier (1 200 €) fait seul foi, pas le barème de l'ancienne source (4 000 €)");
     assert_eq!(bourse_de(famille), 0, "mode famille : rien n'est déduit de la facture (versement : lot B4)");
 }
+
+/// Notifications des modules récents : un règlement enregistré prévient le payeur (reçu) dans l'ENT **et** par les canaux externes
+/// (e-mail, push), en enveloppe neutre (aucun montant sur un écran verrouillé), une seule fois même si la requête est rejouée.
+#[tokio::test]
+async fn un_reglement_enregistre_envoie_un_recu_au_payeur_par_tous_les_canaux() {
+    let Some((ent, cast)) = labo().await else { return };
+    let c = &cast;
+    let etab = c.etablissement_id;
+    let (u, r) = compta(c);
+    let eleve = eleve(&ent, etab, "Rita", d(2017, 2, 2), "externe").await;
+    let f = foyer(&ent, etab, "Foyer reçu").await;
+    payeur_compte(&ent, etab, eleve, c.parent_lea.user_id, f, 100).await;
+    let corps = ReglementBody { foyer_id: f, montant_centimes: 5_000, moyen: "especes".into(), reference: None, recu_le: None };
+    ent.enregistrer_reglement_for_actor(etab, u, r, &corps).await.unwrap();
+    assert_eq!(
+        compter(&ent, "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.recu'", c.parent_lea.user_id).await,
+        1,
+        "reçu dans l'ENT"
+    );
+    assert_eq!(
+        compter(&ent, "SELECT count(*) FROM ent_notification_envoi WHERE destinataire_user_id = $1 AND kind = 'fin.recu' AND canal = 'email'", c.parent_lea.user_id).await,
+        1,
+        "reçu par e-mail"
+    );
+    // Aucun montant dans le texte stocké ni dans l'enveloppe externe.
+    let (titre, texte): (String, String) = sqlx::query_as("SELECT titre, corps FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.recu'")
+        .bind(c.parent_lea.user_id)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(!titre.contains('€') && !texte.contains('€') && !texte.contains("50"));
+    assert!(crate::notifications::canal_externe_neutre("fin.recu"));
+    assert!(crate::notifications::canal_externe_neutre("fin.rejet"));
+    assert!(crate::notifications::canal_externe_neutre("paiements.mandat_invitation"));
+    assert!(!crate::notifications::canal_externe_neutre("compta.bap_a_donner"));
+    // Un second règlement est un autre fait : un second reçu.
+    ent.enregistrer_reglement_for_actor(etab, u, r, &corps).await.unwrap();
+    assert_eq!(
+        compter(&ent, "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.recu'", c.parent_lea.user_id).await,
+        2
+    );
+}

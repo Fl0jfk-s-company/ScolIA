@@ -404,6 +404,12 @@ impl PgEnt {
         if s.etat == "annulee" {
             return Err(refus(RefusMetier::Conflit, "Cette session est déjà annulée."));
         }
+        // Les candidats des épreuves prévues (et leurs responsables) sont prévenus avant d'être retirés.
+        let prevues: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM ent_exa_epreuve WHERE etablissement_id = $1 AND session_id = $2 AND etat = 'prevue' ORDER BY id")
+            .bind(etab).bind(id).fetch_all(&mut *tx).await.map_err(db)?;
+        for epreuve in prevues {
+            crate::notif_modules::annulation_epreuve(&mut tx, etab, epreuve).await?;
+        }
         sqlx::query("UPDATE ent_exa_candidat SET retire_le = now() WHERE etablissement_id = $1 AND retire_le IS NULL
                       AND epreuve_id IN (SELECT id FROM ent_exa_epreuve WHERE etablissement_id = $1 AND session_id = $2)")
             .bind(etab).bind(id).execute(&mut *tx).await.map_err(db)?;
@@ -469,6 +475,8 @@ impl PgEnt {
             .execute(&mut *tx).await.map_err(fk_ou_db)?;
         // R-EX4 : les candidats se calculent à la date de l'épreuve ; une date reportée les recalcule.
         recalculer_candidats(&mut tx, etab, id).await?;
+        // Heure, durée ou matériel modifiés : les candidats placés reçoivent leur convocation mise à jour.
+        crate::notif_modules::convocations_epreuve(&mut tx, etab, id, None).await?;
         exa_evenement(&mut tx, etab, types::EPREUVE_MAJ, id, acteur).await?;
         let l: LigneEpreuve = sqlx::query_as(&format!("{SELECT_EPREUVE} WHERE e.etablissement_id = $1 AND e.id = $2")).bind(etab).bind(id).fetch_one(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
@@ -486,6 +494,8 @@ impl PgEnt {
         if e.etat == "annulee" {
             return Err(refus(RefusMetier::Conflit, "Cette épreuve est déjà annulée."));
         }
+        // Les candidats inscrits (et leurs responsables) sont prévenus avant d'être retirés.
+        crate::notif_modules::annulation_epreuve(&mut tx, etab, id).await?;
         sqlx::query("UPDATE ent_exa_candidat SET retire_le = now() WHERE etablissement_id = $1 AND epreuve_id = $2 AND retire_le IS NULL").bind(etab).bind(id).execute(&mut *tx).await.map_err(db)?;
         sqlx::query("UPDATE ent_exa_epreuve SET etat = 'annulee', annulee_le = now(), annulee_motif = $3, version = version + 1, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(id).bind(m.motif.trim()).execute(&mut *tx).await.map_err(db)?;

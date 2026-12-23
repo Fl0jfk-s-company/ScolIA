@@ -103,7 +103,11 @@ Vérifié sur PostgreSQL 16 local (jeu du 2026-12-11) : 72 bulletins validés, 3
 
 **Limites connues** : aucun écran daté n'est exigé « plein » (EDT de la semaine, appels du jour) car les séances générées dépendent du jour d'exécution et des vacances ; `/eleves/liste` et `/personnels/annuaire` sont paginés à 50 ; la connexion web à double facteur (TOTP) n'est pas rejouée (c'est la connexion API par mot de passe) ; les écrans web (Leptos, rendu navigateur) ne sont pas couverts.
 
-## Palier 13 (bourses, CDI) : modules récents (bourses, CDI) et contrôles hors ligne (2026-12-19)
+## Palier 14 : périodes de notes
+
+`charger_periodes_notes` : les trois trimestres du fichier 02 deviennent des périodes de notes (service `creer_note_periode`, rapatriées dans le référentiel par trigger). Sans elles, l'écran « Évaluations » d'un professeur répond « Aucune période de notes » et aucune évaluation ne peut être créée (répétition profs/familles/élèves du 2026-12-19). Rejouable (un code déjà présent n'est pas recréé). Toujours pas chargés : évaluations, notes, appréciations, absences, retards, cahier de textes, messages, annonces, rendez-vous, factures (voir le bilan de la répétition).
+
+## Palier 13 : modules récents (bourses, CDI) et contrôles hors ligne (2026-12-19)
 
 Le générateur (hors dépôt, dossier `demo/generateur` du projet) produit désormais, après les fichiers 01 à 74 (inchangés à graine égale), les fichiers des modules récents : examens (80 à 82), CPGE (75 à 75g), bourses (85 à 85d), conseils de classe (18b à 18e), CDI comptoir (61b à 61f), IA (90 à 90d), notes de frais (91 à 91c), régies (92 à 92c) et premier degré (95 à 95h). `verifier_demo.py` passe de 31 à 94 contrôles (3 jours de référence testés).
 
