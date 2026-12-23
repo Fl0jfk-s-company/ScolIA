@@ -48,6 +48,37 @@ Hors de ce lot : enveloppes et crédits par discipline (CGA-131 à CGA-138), eng
 - Écran : section « Veille réglementaire » de `/web/comptabilite/ecritures`.
 - Non-régression : test `catalogue_coherent_et_fige` (clés uniques, dates croissantes, genre, valeurs clés figées) et test de la valeur en vigueur à une date.
 - Hors lot : branchement des seuils sur les contrôles d'achats (CG3/CG4, PR ouvertes) : ils liront ces paramètres.
+## FEC conservé (lot CG8b, migration 2975)
+
+`POST /comptabilite/exercices/{id}/fec/enregistrer` produit le FEC et le **conserve** : numéro continu par exercice, contenu à l'octet près, empreinte SHA-256, nombre d'anomalies. `GET /comptabilite/exercices/{id}/fec/exports` liste les exports, `GET /comptabilite/fec/{id}` les relit **à l'identique** (l'empreinte est revérifiée : une altération en base est refusée), `POST /comptabilite/fec/{id}/annuler` les annule avec un motif (l'export reste consultable, le suivant prend le numéro suivant). Un export ne se modifie ni ne se supprime (déclencheur). Droit `comptabilite.exporter` partout, gestes journalisés. Le validateur gagne des contrôles liés à l'exercice (date d'écriture dans l'exercice, lettrage et date de lettrage ensemble, devise vide).
+
+**Reste de CG8b** : à-nouveaux en première écriture (avec CG13a), encodage ISO 8859-15, outil « Test Compta Demat » (recette), imports du doublon (ventes Charlemagne, OD et paie, comparaison mensuelle : formats à obtenir, [NV]). Vérification sur base laissée à la CI (la compilation des tests de `ent-db` dépasse la mémoire de l'environnement local).
+
+## Clôture d'exercice et à-nouveaux (lot CG13a, migration 2976)
+
+`GET /comptabilite/exercices/{id}/preparation-cloture` (`comptabilite.lire`) rend les contrôles de pré-clôture (exercice non clos, périodes toutes closes, aucun brouillard, débits égaux aux crédits, exercice suivant ouvert et contigu, à-nouveaux pas encore générés) et le résultat provisoire. `POST /comptabilite/exercices/{id}/cloturer` (`comptabilite.parametrer`) refuse tant qu'un contrôle est rouge, puis, **en une transaction**, génère l'écriture d'à-nouveaux validée (journal des à-nouveaux, premier jour de l'exercice suivant, solde de chaque compte de bilan par tiers, résultat en 120 ou 129) et passe l'exercice à `clos` (immuable, déclencheur de 2961). Idempotente : l'écriture porte l'origine `cg_a_nouveaux` de l'exercice clos.
+
+**Reste de CG13a** : écritures d'inventaire proposées (charges à payer, produits constatés d'avance depuis le 24, provisions de congés payés depuis le 49, dotations CG10), arrêté intermédiaire, livre d'inventaire, affectation du résultat (CG13b).
+
+## Comptes annuels (lot CG13b, migration 2977)
+
+`POST /comptabilite/exercices/{id}/comptes-annuels` (`comptabilite.valider`) calcule une version de travail du bilan et du compte de résultat depuis les écritures validées (à-nouveaux compris) : postes agrégés, bilan équilibré par construction (actif = passif, contrôlé en base), résultat en excédent (passif) ou en déficit (actif), colonne N-1 reprise telle quelle de l'état figé de l'exercice précédent. `GET` rend l'état figé, sinon la dernière version. `POST /comptabilite/comptes-annuels/{id}/figer` (`comptabilite.parametrer`) fige la dernière version, seulement après la clôture de l'exercice ; un état figé est immuable (déclencheurs) et n'admet plus de nouvelle version.
+
+**Reste de CG13b** : annexe détaillée (fonds dédiés, contributions volontaires en nature classe 87), affectation du résultat par délibération, paquet de publication, validation par l'expert-comptable (K-CG3, jalon externe). Vérification sur base laissée à la CI.
+
+## Analytique : clés, unités d'œuvre, coûts de revient, synthèses (lot CG11, migration 2978)
+
+`PUT /comptabilite/analytique/cles` (`comptabilite.parametrer`) définit une clé (surface, effectifs ou manuelle) : un poids par section, toutes d'un même axe et actives. `POST /comptabilite/analytique/lignes/{id}/cle` (`comptabilite.saisir`) l'applique à une ligne de charge ou de produit en brouillard : parts au prorata des poids, **somme exacte** (plus grand reste). `PUT /comptabilite/exercices/{id}/unites` saisit une unité d'œuvre (repas, nuitée, élève, jour) d'une section ; `GET /comptabilite/analytique/synthese?exercice=&axe=` rend, par section, charges, produits, résultat et **coût de revient** par unité, avec les montants non répartis (invariant somme analytique = somme comptable). Aucune donnée nominative.
+
+**Reste de CG11** : répartition automatique des faits des socles 24 et 25 par nature d'article, indicateurs au pilotage (47) avec seuil de diffusion, emploi des contributions (APEL), écrans web (CG-W). Vérification sur base laissée à la CI.
+
+## Sceaux d'inaltérabilité (lot CG16a, migration 2979)
+
+`POST /comptabilite/exercices/{id}/sceller` (`comptabilite.parametrer`) fige la tête de chaque journal (dernier numéro et empreinte chaînée) dans un sceau numéroté dont l'empreinte globale est signée (HMAC-SHA256, secret serveur) ; refusé si l'intégrité de l'exercice n'est pas propre ou si rien n'est validé. Sceau et têtes sont en ajout seul (déclencheur). `GET /comptabilite/exercices/{id}/sceaux` (`comptabilite.lire`) contrôle chaque sceau : empreinte globale, signature, tête de chaque journal au numéro scellé, exhaustivité. **Reste** : horodatage qualifié optionnel (Q-CG31), rôle de base propriétaire distinct (infrastructure), CG16b (outil de vérification autonome, archive par exercice, numérisation conforme A102 B-2).
+
+## Reprise à la bascule (lot CG18, sans migration)
+
+`POST /comptabilite/exercices/{id}/reprise` (`comptabilite.parametrer`) reprend la balance d'ouverture de l'ancien outil comme **une écriture d'à-nouveaux validée**, datée du premier jour de l'exercice : comptes de bilan seulement, tiers par numéro, totaux calculés égaux aux totaux déclarés de la balance de clôture officielle (écart zéro), exercice ouvert et vierge, une seule fois. **Reste** : reprise des immobilisations en plan d'amortissement (CG10), historique N-1 des comptes annuels, import de fichier.
 ## Fournisseurs (lot CG5, migration 2967)
 
 Deux droits sans rôle par défaut : `fournisseurs.gerer` (fiches, contacts, vigilance, catégories d'achat, propositions et contre-appels d'IBAN) et `fournisseurs.iban.valider` (valider ou refuser un IBAN). Les réglages des achats (seuils de devis et de direction, tolérance d'écart, carence d'un IBAN, horizon et seuil de double validation des lots) se modifient avec `comptabilite.parametrer`.
@@ -129,6 +160,9 @@ Hors de ce lot (déclaré) : lecture automatique de facture et écran à deux co
 ## États de contrôle (lot CG9, sans migration)
 
 Lecture seule, droit `comptabilite.lire`, sur les écritures **validées** (le brouillard n'y figure jamais) : **grand livre** d'un compte (période facultative, report de début de période, solde progressif, tiers par numéro ; plafond de 5 000 lignes), **récapitulatif des journaux** (écritures, bornes de numérotation, totaux), **balance à une date** (totaux et soldes par compte, mention d'équilibre), **balance âgée** des tiers (créances : familles, clients, financeurs, personnel ; dettes : fournisseurs) par tranches non échu, 30, 60, 90 jours et plus, sur l'échéance ou à défaut la date d'écriture, les lignes non lettrées les plus anciennes étant réglées en premier, les règlements en trop apparaissant comme avance. Hors de ce lot : lettrage manuel et automatique (CGA-229), rapprochement avec la balance du cabinet (CGA-235), dossier de révision (CGA-239), nom du tiers avec `facturation.lire`.
+## Écrans web de la clôture, des FEC conservés et des comptes annuels (CG-W5 et CG-W6, 2026-12-12)
+
+Sur l'écran des écritures (`/web/comptabilite/ecritures`), module `comptabilite/cloture.rs` : pré-clôture (contrôles, résultat provisoire, rien n'est écrit), clôture définitive proposée seulement quand tous les contrôles sont verts et après confirmation, **comptes annuels** (bilan actif et passif, compte de résultat, colonne N-1, version de travail recalculable, figeage seulement d'un brouillon équilibré), export FEC conservé (numéro continu, empreinte), relecture à l'identique et annulation motivée. Droits : `comptabilite.lire`, `.valider` (calcul), `.parametrer` (clôture, figeage), `.exporter` ; le serveur reste juge.
 ## Trésorerie (lot CG7b, migration 2973)
 
 Trois droits sans rôle par défaut : `tresorerie.lire` (inclus dans les deux autres), `tresorerie.gerer` (comptes bancaires, import des relevés, rapprochement, caisse, prévisions, préparation de l'état mensuel) et `tresorerie.signer` (signer l'état de rapprochement, vérifier un comptage de caisse). Routes sous `/comptabilite/tresorerie/*` (`ent-api/src/comptabilite.rs`), service dans `ent-db/src/comptabilite_tresorerie.rs`, fonctions pures (lecture CAMT.053, OFX et CSV, IBAN, empreintes, score d'appariement) dans `ent-db/src/tresorerie_formats.rs`.
