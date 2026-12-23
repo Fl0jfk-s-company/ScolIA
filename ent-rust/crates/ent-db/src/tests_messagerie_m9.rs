@@ -1,7 +1,6 @@
 //! Messagerie, lot M9a (`docs/socles/16_MESSAGERIE.md` §11.2, MSG-182) : redistribution des fils d'un personnel qui part.
 
 use super::tests_messagerie_m1::{lit, ouvrir_un, role};
-use super::*;
 use ent_auth::Role;
 
 #[tokio::test]

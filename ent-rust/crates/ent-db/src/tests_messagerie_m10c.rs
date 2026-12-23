@@ -1,7 +1,6 @@
 //! Messagerie, lot M10c (`docs/socles/16_MESSAGERIE.md` §14, MSG-220, MSG-222) : signalements.
 
 use super::tests_messagerie_m1::{ouvrir_un, role};
-use super::*;
 use ent_auth::Role;
 
 #[tokio::test]

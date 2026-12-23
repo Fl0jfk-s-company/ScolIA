@@ -2,7 +2,6 @@
 //! visible du seul référent désigné, sans contenu. Un **témoin** précède chaque attaque.
 
 use super::tests_messagerie_m1::{compte_eleve, labo, ouvrir_un, role};
-use super::*;
 use ent_auth::Role;
 use uuid::Uuid;
 

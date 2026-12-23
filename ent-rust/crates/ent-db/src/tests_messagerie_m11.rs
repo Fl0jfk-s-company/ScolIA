@@ -1,7 +1,6 @@
 //! Messagerie, lot M11a (`docs/socles/16_MESSAGERIE.md` §15) : clôture au départ, lot d'élimination, export personnel.
 
 use super::tests_messagerie_m1::{ouvrir_un, role};
-use super::*;
 use ent_auth::Role;
 
 #[tokio::test]
