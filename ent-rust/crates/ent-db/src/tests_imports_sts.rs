@@ -74,7 +74,7 @@ async fn sts_structure_apercu_sans_ecriture_validation_puis_rejeu_sans_doublon()
     let dir = compte(&ent, etab, "direction").await;
     let adm = compte(&ent, etab, "administratif").await;
     let prof = compte(&ent, etab, "prof").await;
-    ent.referentiel_assurer_annee(etab, chrono::Utc::now().date_naive())
+    ent.referentiel_assurer_annee(etab, domain_eleve::horloge::jour_paris())
         .await
         .unwrap();
     // L'enseignant S77 est rattaché à l'agent du compte « prof » ; S99 ne l'est pas.
