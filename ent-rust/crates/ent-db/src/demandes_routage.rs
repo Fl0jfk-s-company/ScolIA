@@ -842,6 +842,7 @@ impl PgEnt {
                 message_accueil: file.and_then(|f| f.message_accueil.clone()),
                 delai_prise_jours: prise,
                 delai_traitement_jours: traitement,
+                champs_obligatoires: decl.champs.iter().any(|c| c.obligatoire),
             });
         }
         let raccourcis = cat::RACCOURCIS.iter().filter(|r| r.publics.contains(&public)).collect();
@@ -951,6 +952,8 @@ pub struct EntreeCatalogue {
     pub message_accueil: Option<String>,
     pub delai_prise_jours: u16,
     pub delai_traitement_jours: u16,
+    /// La nature déclare au moins un champ typé obligatoire.
+    pub champs_obligatoires: bool,
 }
 
 #[derive(Debug, Clone)]

@@ -1411,3 +1411,54 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod tests_contrat_mobile {
+    use super::*;
+    use chrono::TimeZone;
+    use std::path::PathBuf;
+
+    /// Les fixtures lues par les applis (Kotlin et Swift) sont exactement ce que ce type sérialise.
+    /// `ENT_ECRIRE_FIXTURES=1` les réécrit.
+    fn verifier(nom: &str, route: &str, statut: u16, corps: serde_json::Value) {
+        let attendu = serde_json::json!({ "route": route, "statut": statut, "corps": corps });
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../../contrat/mobile/envoi_infirmerie/{nom}.json"));
+        if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
+        }
+        let lu: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}"))).unwrap();
+        assert_eq!(lu, attendu, "fixture {nom}");
+    }
+
+    fn envoi(n: u128, statut: &str, retour: bool) -> EnvoiSuivi {
+        EnvoiSuivi {
+            mouvement_id: Uuid::from_u128(n),
+            eleve_id: Uuid::from_u128(n + 100),
+            eleve_nom: "MARTIN Léa".into(),
+            envoye_le: Utc.with_ymd_and_hms(2027, 3, 8, 9, 5, 0).unwrap(),
+            statut: statut.into(),
+            retour_le: retour.then(|| Utc.with_ymd_and_hms(2027, 3, 8, 9, 40, 0).unwrap()),
+        }
+    }
+
+    #[test]
+    fn fixtures_mobiles_identiques_aux_types() {
+        verifier(
+            "mes_envois",
+            "GET /sante/mouvements/envois",
+            200,
+            serde_json::to_value(vec![envoi(1, "en_route", false), envoi(2, "retour_en_classe", true), envoi(3, "pris_en_charge", false)]).unwrap(),
+        );
+        verifier("envoyer", "POST /sante/mouvements/envois", 201, serde_json::to_value(envoi(1, "en_route", false)).unwrap());
+    }
+
+    /// Les corps envoyés par les applis se lisent avec le type du serveur (aucun motif).
+    #[test]
+    fn corps_des_applis_lus_par_le_serveur() {
+        let e: Envoyer = serde_json::from_str(&format!(r#"{{"eleve_id":"{}","urgent":true}}"#, Uuid::from_u128(7))).unwrap();
+        assert!(e.urgent);
+        let e: Envoyer = serde_json::from_str(&format!(r#"{{"eleve_id":"{}"}}"#, Uuid::from_u128(7))).unwrap();
+        assert!(!e.urgent);
+    }
+}

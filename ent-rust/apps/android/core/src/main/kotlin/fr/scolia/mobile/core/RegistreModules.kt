@@ -23,6 +23,7 @@ object RegistreModules {
         MesMissions.DECLARATION,
         FacturesAViser.DECLARATION,
         Annuaire.DECLARATION_SERVICE,
+        CourrierPersonnel.DECLARATION,
         Cdi.DECLARATION,
         ExamensCentre.DECLARATION,
         PaieCompteurs.DECLARATION,
@@ -43,6 +44,12 @@ object RegistreModules {
         DECLARATION_INTERNAT_NUIT,
         InternatInstallation.DECLARATION,
         DECLARATION_PARLER,
+        MiseEnSurete.DECLARATION,
+        RemiseEleve.DECLARATION,
+        EnvoiInfirmerie.DECLARATION,
+        ExclusionsCours.DECLARATION,
+        FileDiscipline.DECLARATION,
+        RetenuesAed.DECLARATION,
         DECLARATION_PERSONNES_AUTORISEES,
         DECLARATION_SORTIES,
         DECLARATION_SURVEILLANCE_EXAMEN,
@@ -62,6 +69,12 @@ object RegistreModules {
         RetardsModule.declaration,
         Apprentissage.DECLARATION,
         Orientation.DECLARATION,
+        Reinscription.DECLARATION,
+        RemiseCopie.DECLARATION,
+        DemandesAchat.DECLARATION,
+        Demandes.DECLARATION,
+        DemandesAValider.DECLARATION,
+        PeriodesStage.DECLARATION,
     )
 
     fun priorite(m: Module): Int? = declarations.firstOrNull { it.module == m }?.priorite

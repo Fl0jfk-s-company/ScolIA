@@ -21,6 +21,7 @@ public enum RegistreModules {
             MesMissions.declaration,
             FacturesAViser.declaration,
             Annuaire.declarationService,
+            CourrierPersonnel.declaration,
             Cdi.declaration,
             ExamensCentre.declaration,
             PaieCompteurs.declaration,
@@ -41,6 +42,8 @@ public enum RegistreModules {
             .internatNuit,
             InternatInstallation.declaration,
             .parler,
+            MiseEnSurete.declaration,
+            RemiseEleve.declaration,
             .personnesAutorisees,
             .sorties,
             .surveillanceExamen,
@@ -60,6 +63,16 @@ public enum RegistreModules {
             RetardsModule.declaration,
             Apprentissage.declaration,
             Orientation.declaration,
+            Reinscription.declaration,
+            RemiseCopie.declaration,
+            DemandesAchat.declaration,
+            EnvoiInfirmerie.declaration,
+            ExclusionsCours.declaration,
+            FileDiscipline.declaration,
+            RetenuesAed.declaration,
+            Demandes.declaration,
+            DemandesAValider.declaration,
+            PeriodesStage.declaration,
         ]
 
     public static func priorite(_ m: Module) -> Int? {

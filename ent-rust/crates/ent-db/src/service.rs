@@ -19884,7 +19884,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     }
                 }
             }
-            copilote::Intention::AbsencesNonJustifiees { classe, jours } => {
+            copilote::Intention::AbsencesNonJustifiees { classe, jours, plus_de } => {
                 let portee = self
                     .eleves_autorises(etablissement_id, actor_user_id, role, Action::AbsencesLire)
                     .await?;
@@ -19894,13 +19894,27 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     ReponseCopilote::refus("absences_non_justifiees", question)
                 } else {
                     // DI-07 : la classe est résolue par identifiant (année en cours) avant toute lecture.
-                    let classe_code = match &classe {
-                        None => Ok(None),
+                    // « 3e » est un niveau : si aucune classe ne porte ce code, on lit les classes du niveau.
+                    let classe_code: Result<(Vec<Option<String>>, Option<String>), ReponseCopilote> = match &classe {
+                        None => Ok((vec![None], None)),
                         Some(c) => match self
                             .copilote_resoudre_classe(etablissement_id, c, jour)
                             .await?
                         {
-                            ClasseResolue::Une { code, .. } => Ok(Some(code)),
+                            ClasseResolue::Une { code, .. } => Ok((vec![Some(code.clone())], Some(code))),
+                            ClasseResolue::Aucune if copilote::ressemble_a_un_niveau(c) => {
+                                let classes = self
+                                    .copilote_classes_du_niveau(etablissement_id, c, jour)
+                                    .await?;
+                                if classes.is_empty() {
+                                    Err(self.copilote_classe_introuvable(question, c))
+                                } else {
+                                    Ok((
+                                        classes.into_iter().map(|(_, code)| Some(code)).collect(),
+                                        Some(format!("niveau {}", c.to_lowercase())),
+                                    ))
+                                }
+                            }
                             ClasseResolue::Aucune => Err(self.copilote_classe_introuvable(question, c)),
                             ClasseResolue::Ambigue(choix) => Err(ReponseCopilote::new(
                                 "precision",
@@ -19917,27 +19931,37 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     };
                     match classe_code {
                         Err(r) => r,
-                        Ok(classe_code) => {
+                        Ok((codes, classe_code)) => {
                             let depuis = jour - chrono::Duration::days(i64::from(jours));
-                            let rows = self
-                                .absences
-                                .count_a_traiter_par_eleve_depuis(
-                                    etablissement_id,
-                                    depuis,
-                                    classe_code.as_deref(),
-                                    jour,
-                                )
-                                .await?;
+                            let mut rows = Vec::new();
+                            for code in &codes {
+                                rows.extend(
+                                    self.absences
+                                        .count_a_traiter_par_eleve_depuis(
+                                            etablissement_id,
+                                            depuis,
+                                            code.as_deref(),
+                                            jour,
+                                        )
+                                        .await?,
+                                );
+                            }
                             // Même portée que `absences.lire` (D-017).
                             let rows = match &portee {
                                 None => rows,
                                 Some(ids) => rows.into_iter().filter(|r| ids.contains(&r.0)).collect(),
+                            };
+                            // « plus de N absences » : seuil strict, appliqué après la portée (aucun nom hors périmètre).
+                            let rows: Vec<_> = match plus_de {
+                                Some(seuil) => rows.into_iter().filter(|r| r.3 > seuil).collect(),
+                                None => rows,
                             };
                             let total: i64 = rows.iter().map(|(_, _, _, n)| *n).sum();
                             let contexte = match &classe_code {
                                 Some(c) => format!("classe {c}, "),
                                 None => String::new(),
                             };
+                            let seuil = plus_de.map(|s| format!(", plus de {s} par élève")).unwrap_or_default();
                             let nb_eleves = rows.len();
                             // DI-05 : plafond de la liste nominative ; le reste se lit à l'écran des absences.
                             let servis = nb_eleves.min(COPILOTE_PLAFOND_LISTE);
@@ -19957,7 +19981,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                                 })
                                 .collect();
                             let mut msg = format!(
-                                "Absences à traiter, comptées par séance ({contexte}{jours} derniers jours, depuis {depuis}) : {total} au total chez {nb_eleves} élève(s). Ce ne sont pas des demi-journées non justifiées au sens légal."
+                                "Absences à traiter, comptées par séance ({contexte}{jours} derniers jours, depuis {depuis}{seuil}) : {total} au total chez {nb_eleves} élève(s). Ce ne sont pas des demi-journées non justifiées au sens légal."
                             );
                             if !detail.is_empty() {
                                 msg.push_str(&format!(" Détail : {detail}."));
@@ -20057,12 +20081,17 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     /// Réponse commune à une classe inconnue **et** à une classe hors de la portée de la personne : les deux
     /// cas ne se distinguent pas (aucune énumération des classes).
     fn copilote_classe_introuvable(&self, question: &str, classe: &str) -> ReponseCopilote {
-        ReponseCopilote::new(
-            "classe_introuvable",
-            question,
-            format!("Je ne trouve pas de classe « {classe} » dans votre périmètre cette année."),
-            json!({ "classe": null }),
-        )
+        // « 3e » s'écrit comme un code de classe : si aucune classe ne porte ce code, c'est un niveau. On le dit, sans
+        // rien révéler de plus (même réponse que pour une classe hors périmètre quant aux données).
+        let reponse = if copilote::ressemble_a_un_niveau(classe) {
+            format!(
+                "« {classe} » désigne un niveau, pas une classe : je réponds classe par classe (par exemple la 3A). \
+                 Pour l'effectif, précisez la classe."
+            )
+        } else {
+            format!("Je ne trouve pas de classe « {classe} » dans votre périmètre cette année.")
+        };
+        ReponseCopilote::new("classe_introuvable", question, reponse, json!({ "classe": null }))
     }
 }
 

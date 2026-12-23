@@ -1343,7 +1343,13 @@ async fn lire_calcul(
     let mut bulletins = Vec::new();
     for (bid, num, nom) in ids {
         let rb = relire(conn, etab, bid).await?;
-        let (r, ctx) = (&rb.referentiel, paie::ContexteControle::default());
+        let (r, ctx) = (
+            &rb.referentiel,
+            paie::ContexteControle {
+                rejeu: true,
+                ..Default::default()
+            },
+        );
         let anomalies = paie::controler(&rb.entrees, &rb.bulletin, r, &ctx);
         bulletins.push(BulletinPaieDto {
             salarie_nom: nom,

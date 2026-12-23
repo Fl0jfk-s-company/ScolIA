@@ -3150,6 +3150,7 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     socle_15_absences_personnels(role, &mut d);
     socle_19_agenda(role, &mut d);
     socle_39_stages(role, &mut d);
+    socle_47_pilotage(role, &mut d);
     socle_12_assiduite(role, &mut d);
     socle_29_afaire(role, &mut d);
     socle_42_voyages(role, &mut d);
@@ -3951,6 +3952,17 @@ fn socle_19_agenda(role: Role, d: &mut Vec<(Action, Portee)>) {
     }
     if role == Role::Admin {
         d.push(etab(AgendaParametrer));
+    }
+}
+
+/// Socle 47 (pilotage), lot PI4 (`47_PILOTAGE.md` §22) : la direction lit les indicateurs et paramètre le pilotage ; aucun autre rôle par défaut
+/// (un rôle D-017 paramétré ouvre le tableau aux adjoints, au CPE ou à la gestion), jamais l'administrateur de plateforme. Bloc de
+/// `modele_par_defaut`, isolé pour que les fusions de branches ne s'y croisent pas.
+fn socle_47_pilotage(role: Role, d: &mut Vec<(Action, Portee)>) {
+    if role == Role::Direction {
+        for a in [Action::PilotageLire, Action::PilotageParametrer] {
+            d.push((a, Portee::Etablissement));
+        }
     }
 }
 

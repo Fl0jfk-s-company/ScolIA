@@ -158,6 +158,14 @@ if [ "$tout" -eq 0 ]; then
 fi
 echo "crates touchés : $(echo $crates | tr '\n' ' ')"
 echo "filtre nextest : $filtre"
+etape "Compilation des binaires de test"
+# Mémoire : dans le cgroup de plafond.sh, un rustc tué arrête TOUT le groupe (« Terminated ») ; comme la CI d'ENT,
+# on réessaie alors à une seule compilation à la fois (ce qui est déjà compilé est gardé).
+compiler=(cargo nextest run --no-run --locked --workspace $features)
+"${lourd[@]}" "${compiler[@]}" || {
+  echo "compilation interrompue (mémoire ?) : nouvel essai à -j1"
+  CARGO_BUILD_JOBS=1 "${lourd[@]}" "${compiler[@]}" || { echec "compilation des binaires de test"; exit 1; }
+}
 etape "cargo nextest run (--test-threads $threads, --no-fail-fast)"
 "${lourd[@]}" cargo nextest run --locked --workspace $features -E "$filtre" \
   --test-threads "$threads" --no-fail-fast --color never || { echec "tests ciblés rouges (journal ci-dessus)"; exit 1; }

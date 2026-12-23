@@ -313,6 +313,7 @@ private val ICONES: Map<String, ImageVector> = mapOf(
     "personne" to Icons.Filled.Person,
     "recherche" to Icons.Filled.Search,
     "valide" to Icons.Filled.CheckCircle,
+    "alerte" to Icons.Filled.Warning,
 )
 
 fun icone(m: Module): ImageVector = ICONES[m.icone] ?: Icons.Filled.List

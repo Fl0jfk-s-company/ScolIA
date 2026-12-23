@@ -1,0 +1,11 @@
+{
+  "corps": {
+    "etat": "admis",
+    "jeton": "jeton-de-test",
+    "role": "participant",
+    "salle": "rdv-00000000",
+    "url": "wss://visio.scolia.fr"
+  },
+  "route": "POST /visio/rdv/{creneau_id}/rejoindre",
+  "statut": 200
+}
