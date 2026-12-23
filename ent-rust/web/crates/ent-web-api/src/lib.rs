@@ -132,6 +132,7 @@ mod personnels_missions;
 mod personnels_moi;
 mod personnels_repartition;
 mod personnels_revue;
+pub mod pilotage;
 mod portail;
 mod publications;
 mod referentiel;
