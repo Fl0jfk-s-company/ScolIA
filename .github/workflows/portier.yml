@@ -37,7 +37,7 @@ jobs:
   portier:
     name: Portier — paquet ${{ inputs.prs }}
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       ENT_DATABASE_URL: postgres://ent_ci@127.0.0.1:5432/ent_ci_test
       PORTIER_PG_EXTERNE: "1"
@@ -47,7 +47,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ENT
+          # Le script vient de la branche du déclenchement (ENT par défaut) ; la base empilée reste origin/ENT.
           fetch-depth: 0
       - name: Valider la liste de PR (chiffres et espaces seulement)
         env:
