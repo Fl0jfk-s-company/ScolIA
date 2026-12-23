@@ -12,7 +12,7 @@ use super::modele::{
     jours_en_milli, lire_date, phrase_indemnite, phrase_jours, phrase_regularisation,
     pourcent_en_pm,
 };
-use crate::modules::paie_variables::modele::{euros, montant_en_centimes};
+use crate::modules::paie_variables::modele::{euros, libelle_salarie, montant_en_centimes};
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -318,7 +318,7 @@ fn Contenu() -> impl IntoView {
             <h3 id="cg-salarie" class="vs-section-titre">"Salarié"</h3>
             {move || {
                 let options: Vec<(String, String)> = match salaries.get() {
-                    Some(Ok(l)) => l.iter().map(|s| (s.id.to_string(), format!("Matricule {}", s.matricule))).collect(),
+                    Some(Ok(l)) => l.iter().map(|s| (s.id.to_string(), libelle_salarie(s))).collect(),
                     _ => Vec::new(),
                 };
                 view! { <Selection id="cg-s" libelle="Salarié concerné" valeur=salarie options=options requis=true/> }

@@ -820,6 +820,8 @@ pub fn router() -> Router<AppState> {
 
     // Socle 42, lot V1 : exigences, autorisations, relances, ordres de mission, liste nominative (`voyages_v1.rs`).
     let r = r.merge(crate::voyages_v1::routes());
+    // Socle 42, lot VE-A : engagement des familles dans leur espace (`voyages_engagement.rs`).
+    let r = r.merge(crate::voyages_engagement::routes());
 
     // Socle 42, lot V2a : l'argent des sorties en mode suivi, sans facture (`voyages_argent.rs`).
     let r = r.merge(crate::voyages_argent::routes());
@@ -958,9 +960,14 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::finances::routes());
     let r = r.merge(crate::finances_comptes::routes());
     let r = r.merge(crate::comptabilite::routes());
+    let r = r.merge(crate::comptabilite_reglementaire::routes());
     let r = r.merge(crate::comptabilite_achats::routes());
+    let r = r.merge(crate::comptabilite_regie::routes());
+    let r = r.merge(crate::comptabilite_notes_frais::routes());
+    let r = r.merge(crate::comptabilite_recurrences::routes());
     // Socle 49 (paie et personnel) : routes `/rh/*` (`paie_rh.rs`).
     let r = r.merge(crate::paie_rh::routes());
+    let r = r.merge(crate::comptabilite_pieces::routes());
     let r = r.merge(crate::finances_grilles::routes());
     // Santé et accompagnement (S2-11, module séparé : `sante.rs`).
     let r = r.merge(crate::sante::routes());

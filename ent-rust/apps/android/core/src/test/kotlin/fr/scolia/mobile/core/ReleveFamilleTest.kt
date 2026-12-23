@@ -79,9 +79,12 @@ class ReleveFamilleTest {
     @Test
     fun la_periode_par_defaut_est_celle_du_jour_sinon_la_plus_recente() = runTest {
         val s = FauxServeur(mapOf("GET /evaluations/periodes" to ReponseHttp(200,
-            """[{"id":"t1","code":"T1","libelle":"Trimestre 1","date_debut":"2026-09-01","date_fin":"2026-12-18","statut":"ouverte"},
-            {"id":"t2","code":"T2","libelle":"Trimestre 2","date_debut":"2026-12-19","date_fin":"2027-03-20","statut":"ouverte"}]""")))
+            """[{"id":"n1","periode_annee_id":"t1","code":"T1","libelle":"Trimestre 1","date_debut":"2026-09-01","date_fin":"2026-12-18","statut":"ouverte"},
+            {"id":"n2","periode_annee_id":"t2","code":"T2","libelle":"Trimestre 2","date_debut":"2026-12-19","date_fin":"2027-03-20","statut":"ouverte"},
+            {"id":"n3","code":"T3","libelle":"Trimestre 3","date_debut":"2027-03-21","date_fin":"2027-07-04","statut":"ouverte"}]""")))
         val l = client(s).periodesReleve()
+        // Le relevé attend la période de l'année ; une période de notes sans correspondance n'est pas proposée.
+        assertEquals(listOf("t1", "t2"), l.map { it.id })
         assertEquals("t1", FamilleEvaluations.periodeParDefaut(l, "2026-12-06")!!.id)
         assertEquals("t2", FamilleEvaluations.periodeParDefaut(l, "2027-07-01")!!.id)
         assertNull(FamilleEvaluations.periodeParDefaut(emptyList(), "2026-12-06"))

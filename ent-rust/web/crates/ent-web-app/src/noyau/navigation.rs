@@ -137,6 +137,11 @@ pub const MON_AGENDA: &str = "/web/mon-agenda";
 pub const VOYAGES: &str = "/web/voyages";
 /// Socle 44 : matériel (inventaire, prêts, demandes d'intervention).
 pub const MATERIEL: &str = "/web/materiel";
+/// Socle 45 : CDI du personnel (catalogue, comptoir, séries, réglages) selon le moteur de droits.
+pub const CDI: &str = "/web/cdi";
+/// Socle 45 : mes prêts du CDI (élève) et le CDI de mon enfant (famille).
+pub const CDI_MES_PRETS: &str = "/web/cdi/mes-prets";
+pub const CDI_FAMILLE: &str = "/web/famille/cdi";
 /// Internat (socle 41, lot I2) : appels de la nuit et cas ; le serveur juge le périmètre.
 pub const INTERNAT: &str = "/web/internat";
 /// Socle 41 : l'internat de mon enfant (absences, sorties, correspondants).
@@ -208,7 +213,16 @@ pub const FOURNISSEURS: &str = "/web/comptabilite/fournisseurs";
 pub const ACHATS: &str = "/web/comptabilite/achats";
 /// Socle 48 (CG-W3, CG-W4) : factures et paiements fournisseurs.
 pub const FACTURES_FOURNISSEURS: &str = "/web/comptabilite/factures";
+/// Socle 48 (CG20, CG21) : pièces entrantes (dépôt, lecture, validation).
+pub const PIECES_ENTRANTES: &str = "/web/comptabilite/pieces";
 pub const PAIEMENTS_FOURNISSEURS: &str = "/web/comptabilite/paiements";
+/// Socle 48 (CG4b) : régie d'avances (droits `regie.gerer`, `regie.depenser`).
+pub const REGIE_AVANCES: &str = "/web/comptabilite/regie";
+/// Socle 48 (CG6b) : notes de frais des agents (droits `achats.demander`, `achats.valider`, `comptabilite.saisir`…).
+pub const NOTES_FRAIS: &str = "/web/comptabilite/notes-frais";
+pub const ACHATS_RECURRENTS: &str = "/web/comptabilite/recurrences";
+/// Socle 48 (CG7b) : trésorerie (droits `tresorerie.*`).
+pub const TRESORERIE: &str = "/web/comptabilite/tresorerie";
 pub const MES_FACTURES: &str = "/web/mes-factures";
 /// Socle 37 : orientation (droit `orientation.gerer`).
 pub const ORIENTATION: &str = "/web/orientation";
@@ -746,6 +760,17 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.a("agenda.lieux.lire") {
         v.push(entree("Matériel", MATERIEL, NomIcone::Ecole));
     }
+    // Socle 45 : le CDI (catalogue, prêts) pour le personnel qui le lit ; l'élève voit ses prêts, la famille ceux de
+    // son enfant en nombres (le serveur reste juge).
+    if moteur.a("cdi.lire") {
+        v.push(entree("CDI", CDI, NomIcone::Ecole));
+    }
+    if droits.mes_absences {
+        v.push(entree("Mes prêts du CDI", CDI_MES_PRETS, NomIcone::Ecole));
+    }
+    if droits.portail_famille {
+        v.push(entree("CDI de mon enfant", CDI_FAMILLE, NomIcone::Ecole));
+    }
     if droits.messagerie {
         v.push(entree("Messages", MESSAGES, NomIcone::Messages));
     }
@@ -807,6 +832,23 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     {
         v.push(entree("Achats", ACHATS, NomIcone::Salle));
     }
+    if moteur.a_etablissement("achats.demander")
+        || moteur.a_etablissement("achats.valider")
+        || moteur.a_etablissement("comptabilite.saisir")
+        || moteur.a_etablissement("paiements_fournisseurs.valider")
+    {
+        v.push(entree("Notes de frais", NOTES_FRAIS, NomIcone::Salle));
+    }
+    if moteur.a_etablissement("achats.demander")
+        || moteur.a_etablissement("achats.valider")
+        || moteur.a_etablissement("achats.commander")
+    {
+        v.push(entree(
+            "Achats récurrents",
+            ACHATS_RECURRENTS,
+            NomIcone::Salle,
+        ));
+    }
     if moteur.a_etablissement("factures_fournisseurs.deposer")
         || moteur.a_etablissement("factures_fournisseurs.gerer")
         || moteur.a_etablissement("factures_fournisseurs.valider")
@@ -814,6 +856,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Factures fournisseurs",
             FACTURES_FOURNISSEURS,
+            NomIcone::Salle,
+        ));
+        v.push(entree(
+            "Pièces entrantes",
+            PIECES_ENTRANTES,
             NomIcone::Salle,
         ));
     }
@@ -825,6 +872,15 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             PAIEMENTS_FOURNISSEURS,
             NomIcone::Salle,
         ));
+    }
+    if moteur.a_etablissement("regie.gerer") || moteur.a_etablissement("regie.depenser") {
+        v.push(entree("Régie d'avances", REGIE_AVANCES, NomIcone::Salle));
+    }
+    if ["tresorerie.lire", "tresorerie.gerer", "tresorerie.signer"]
+        .iter()
+        .any(|a| moteur.a(a))
+    {
+        v.push(entree("Trésorerie", TRESORERIE, NomIcone::Salle));
     }
     // Socle 24 : guichet (payeur présent) et payeurs d'un élève ; le serveur reste juge.
     if moteur.a_etablissement("facturation.guichet") || moteur.peut_lire_facturation() {
@@ -1024,6 +1080,7 @@ mod tests {
                 ACTIVITES_ENFANT,
                 VOYAGES,
                 INTERNAT_FAMILLE,
+                CDI_FAMILLE,
                 MESSAGES,
                 REINSCRIPTION,
                 MES_FACTURES,
@@ -1091,6 +1148,7 @@ mod tests {
                 FORMULAIRES_A_REPONDRE,
                 INFORMATIONS,
                 VOYAGES,
+                CDI_MES_PRETS,
                 MESSAGES
             ]
         );
@@ -1394,6 +1452,24 @@ mod tests {
     }
 
     #[test]
+    fn le_cdi_suit_le_moteur_et_le_profil() {
+        // Personnel : l'entrée « CDI » n'existe que si le moteur accorde la lecture du catalogue.
+        let lecture = DroitsMoteur::new(vec![droit("cdi.lire", "etablissement")]);
+        assert!(adresses(droits_du_role("prof"), &lecture).contains(&CDI.to_string()));
+        assert!(
+            !adresses(droits_du_role("prof"), &DroitsMoteur::default()).contains(&CDI.to_string())
+        );
+        // Élève : ses prêts, jamais le catalogue du personnel ; famille : l'enfant, en nombres.
+        let eleve = adresses(droits_du_role("eleve"), &DroitsMoteur::default());
+        assert!(eleve.contains(&CDI_MES_PRETS.to_string()) && !eleve.contains(&CDI.to_string()));
+        let parent = adresses(droits_du_role("parent"), &DroitsMoteur::default());
+        assert!(
+            parent.contains(&CDI_FAMILLE.to_string())
+                && !parent.contains(&CDI_MES_PRETS.to_string())
+        );
+    }
+
+    #[test]
     fn famille_et_eleve_ne_voient_aucun_ecran_d_administration() {
         let v = adresses(droits_du_role("parent"), &DroitsMoteur::default());
         assert_eq!(
@@ -1420,6 +1496,7 @@ mod tests {
                 ACTIVITES_ENFANT,
                 VOYAGES,
                 INTERNAT_FAMILLE,
+                CDI_FAMILLE,
                 MESSAGES,
                 REINSCRIPTION,
                 MES_FACTURES,
@@ -1574,6 +1651,39 @@ mod tests {
         assert!(!v.contains(&ACHATS.to_string()));
     }
 
+    /// Socle 48 (CG6b) : notes de frais pour qui dépose, valide, comptabilise ou rembourse ; jamais pour un parent.
+    #[test]
+    fn notes_de_frais_selon_le_moteur_de_droits() {
+        let sans = adresses(droits_du_role("administratif"), &DroitsMoteur::default());
+        assert!(!sans.contains(&NOTES_FRAIS.to_string()));
+        for code in [
+            "achats.demander",
+            "achats.valider",
+            "comptabilite.saisir",
+            "paiements_fournisseurs.valider",
+        ] {
+            let m = DroitsMoteur::new(vec![droit(code, "etablissement")]);
+            let v = adresses(droits_du_role("prof"), &m);
+            assert!(v.contains(&NOTES_FRAIS.to_string()), "{code}");
+        }
+        let v = adresses(droits_du_role("parent"), &DroitsMoteur::default());
+        assert!(!v.contains(&NOTES_FRAIS.to_string()));
+    }
+
+    /// Socle 48 (CG3b) : achats récurrents pour qui demande, valide ou commande ; jamais pour un parent.
+    #[test]
+    fn achats_recurrents_selon_le_moteur_de_droits() {
+        let sans = adresses(droits_du_role("administratif"), &DroitsMoteur::default());
+        assert!(!sans.contains(&ACHATS_RECURRENTS.to_string()));
+        for code in ["achats.demander", "achats.valider", "achats.commander"] {
+            let m = DroitsMoteur::new(vec![droit(code, "etablissement")]);
+            let v = adresses(droits_du_role("prof"), &m);
+            assert!(v.contains(&ACHATS_RECURRENTS.to_string()), "{code}");
+        }
+        let v = adresses(droits_du_role("parent"), &DroitsMoteur::default());
+        assert!(!v.contains(&ACHATS_RECURRENTS.to_string()));
+    }
+
     /// Socle 48 (CG-W3, CG-W4) : factures et paiements fournisseurs selon les droits du moteur.
     #[test]
     fn factures_et_paiements_fournisseurs_selon_le_moteur_de_droits() {
@@ -1595,6 +1705,37 @@ mod tests {
         assert!(v.contains(&PAIEMENTS_FOURNISSEURS.to_string()));
         let v = adresses(droits_du_role("parent"), &DroitsMoteur::default());
         assert!(!v.contains(&PAIEMENTS_FOURNISSEURS.to_string()));
+    }
+
+    /// Socle 48 (CG20) : chacun des trois droits des factures fournisseurs ouvre l'écran des pièces entrantes.
+    #[test]
+    fn pieces_entrantes_selon_le_moteur_de_droits() {
+        for code in [
+            "factures_fournisseurs.deposer",
+            "factures_fournisseurs.gerer",
+            "factures_fournisseurs.valider",
+        ] {
+            let d = DroitsMoteur::new(vec![droit(code, "etablissement")]);
+            let v = adresses(droits_du_role("administratif"), &d);
+            assert!(v.contains(&PIECES_ENTRANTES.to_string()), "{code}");
+        }
+        let sans = adresses(droits_du_role("administratif"), &DroitsMoteur::default());
+        assert!(!sans.contains(&PIECES_ENTRANTES.to_string()));
+    }
+
+    /// Socle 48, trésorerie : l'entrée n'apparaît qu'avec un droit `tresorerie.*` (aucun rôle par défaut).
+    #[test]
+    fn tresorerie_selon_le_moteur_de_droits() {
+        let sans = adresses(droits_du_role("administratif"), &DroitsMoteur::default());
+        assert!(!sans.contains(&TRESORERIE.to_string()));
+        for action in ["tresorerie.lire", "tresorerie.gerer", "tresorerie.signer"] {
+            let moteur = DroitsMoteur::new(vec![droit(action, "etablissement")]);
+            assert!(
+                adresses(droits_du_role("administratif"), &moteur)
+                    .contains(&TRESORERIE.to_string()),
+                "{action}"
+            );
+        }
     }
 
     /// Socle 29 (P4) : « Mes files » pour qui a un droit de file ET le droit de prendre ; la supervision

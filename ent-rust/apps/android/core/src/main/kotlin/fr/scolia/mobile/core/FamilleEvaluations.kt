@@ -13,6 +13,8 @@ import kotlinx.serialization.builtins.ListSerializer
 @Serializable
 data class PeriodeReleve(
     val id: String,
+    /** Période de l'année correspondante : celle qu'attend le relevé (V7), pas la période de notes `id`. */
+    @SerialName("periode_annee_id") val periodeAnneeId: String? = null,
     val code: String = "",
     val libelle: String,
     @SerialName("date_debut") val dateDebut: String,
@@ -200,8 +202,10 @@ object FamilleEvaluations {
 
 // ---------- Appels ----------
 
+/** Périodes du relevé, désignées par la période de l'année ; celles qui n'en ont pas n'ont pas de relevé à demander. */
 suspend fun ApiClient.periodesReleve(): List<PeriodeReleve> =
     get("/evaluations/periodes", ListSerializer(PeriodeReleve.serializer()))
+        .mapNotNull { p -> p.periodeAnneeId?.let { p.copy(id = it) } }
 
 suspend fun ApiClient.releveExplique(eleveId: String, periodeId: String): ReleveV7 =
     get("/eva/v7/eleves/${ApiClient.seg(eleveId)}/releve?periode_id=${ApiClient.q(periodeId)}", ReleveV7.serializer())
