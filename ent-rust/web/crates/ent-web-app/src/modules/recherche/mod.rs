@@ -79,7 +79,7 @@ pub fn PageRecherche() -> impl IntoView {
                             <li class="ui-liste__element">
                                 <div class="ui-liste__principal"><span class="ui-liste__titre">{x.libelle}</span></div>
                                 {x.lien.map(|l| view! {
-                                    <a class="ui-bouton ui-bouton--secondaire" href=l>"Ouvrir"</a>
+                                    <a class="ui-btn ui-btn--secondaire" href=l>"Ouvrir"</a>
                                 })}
                             </li>
                         }).collect_view()}

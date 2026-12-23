@@ -124,7 +124,7 @@ fn ListeCampagnes(
     view! {
         <section aria-labelledby="ins-campagnes" class="pile">
             <h2 id="ins-campagnes">"Campagnes"</h2>
-            <table class="tableau">
+            <table class="tableau"><caption class="ui-sr">"Campagnes d'inscription"</caption>
                 <thead><tr>
                     <th scope="col">"Campagne"</th><th scope="col">"Nature"</th><th scope="col">"Année"</th>
                     <th scope="col">"État"</th><th scope="col">"Dossiers"</th><th scope="col">"Actions"</th>
@@ -252,7 +252,7 @@ fn DossiersCampagne(campagne_id: Uuid) -> impl IntoView {
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun dossier pour cette campagne"/> }.into_any(),
                 Some(Ok(l)) => view! {
-                    <table class="tableau">
+                    <table class="tableau"><caption class="ui-sr">"Dossiers de la campagne"</caption>
                         <thead><tr>
                             <th scope="col">"Élève"</th><th scope="col">"Niveau"</th><th scope="col">"État"</th>
                             <th scope="col">"Pièces manquantes"</th><th scope="col"><span class="visuellement-cache">"Ouvrir"</span></th>
@@ -394,7 +394,7 @@ fn DetailDossier(dossier: DossierDto, recharger: Callback<()>) -> impl IntoView 
             }).collect_view()}
         </ul>
         <h4>"Pièces"</h4>
-        <table class="tableau">
+        <table class="tableau"><caption class="ui-sr">"Pièces du dossier"</caption>
             <thead><tr><th scope="col">"Pièce"</th><th scope="col">"État"</th><th scope="col">"Fichier"</th><th scope="col">"Décision"</th></tr></thead>
             <tbody>
                 {dossier.pieces.iter().map(|p| {

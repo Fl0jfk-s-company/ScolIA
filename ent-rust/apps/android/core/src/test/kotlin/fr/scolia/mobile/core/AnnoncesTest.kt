@@ -42,4 +42,28 @@ class AnnoncesTest {
         val s = FauxServeur(mapOf("POST /publications/b/lue" to ReponseHttp(200, """{"lue":true}""")))
         client(s).accuserLecture("b")
     }
+
+    @Test
+    fun prise_de_connaissance_demandee_faite_ou_a_refaire() = runTest {
+        val l = """[
+          {"id":"p","nature":"note_service","importance":"normale","titre":"Règlement","corps":"Texte","publiee_le":"2026-03-05T08:00:00Z","lue":true,"prise_requise":true,"prise_faite":false,"prise_echeance":"2026-03-20"},
+          {"id":"q","nature":"annonce","importance":"normale","titre":"Sortie","corps":"Texte","publiee_le":"2026-03-04T08:00:00Z","lue":true,"prise_requise":true,"prise_faite":true,"prise_echeance":null},
+          {"id":"r","nature":"annonce","importance":"normale","titre":"Menu","corps":"Texte","publiee_le":"2026-03-03T08:00:00Z","lue":true}]"""
+        val s = FauxServeur(
+            mapOf(
+                "GET /publications/fil" to ReponseHttp(200, l),
+                "POST /publications/p/prise-de-connaissance" to ReponseHttp(200, """{"publication_id":"p","version":1,"pris_le":"2026-03-06T09:00:00Z"}"""),
+            ),
+        )
+        val c = client(s)
+        val fil = Annonces.ordonner(c.filAnnonces())
+        assertEquals(listOf(true, false, false), fil.map { Annonces.priseAFaire(it) })
+        assertEquals(1, Annonces.nonPrises(fil))
+        assertEquals("Prise de connaissance à faire avant le 20/03/2026", Annonces.libellePrise(fil[0]))
+        assertEquals("Prise de connaissance faite", Annonces.libellePrise(fil[1]))
+        assertEquals(null, Annonces.libellePrise(fil[2]))
+        assertTrue(Annonces.detail(fil[0]).endsWith("à accuser"))
+        assertEquals("/publications/p/prise-de-connaissance", Annonces.priseDeConnaissance("p"))
+        assertEquals(1, c.prendreConnaissance("p").version)
+    }
 }

@@ -54,6 +54,7 @@ pub mod discipline_d10;
 pub mod discipline_d13;
 mod vie_scolaire;
 pub mod portail;
+mod portail_direction;
 pub mod portail_modes;
 /// Socle 29, lots P2 et P3 : index des tâches (kit D-026), rapprochement, à-faire famille.
 pub mod afaire;
@@ -133,6 +134,7 @@ pub mod documents_coffre;
 pub mod documents_courrier;
 pub mod publications;
 pub mod publications_an2a;
+pub mod publications_an3;
 /// Archive ZIP « stored » écrite à la main (export du coffre).
 pub mod documents_zip;
 /// Socle 7, lot D5 : pièces justificatives (catalogue, demandes, dépôt en quarantaine, contrôle, réutilisation).
@@ -258,6 +260,8 @@ mod tests_publications_an1a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_publications_an2a;
 #[cfg(all(test, feature = "labo"))]
+mod tests_publications_an3;
+#[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_competences_c3;
@@ -289,6 +293,7 @@ mod frm_service;
 pub mod frm_reponse;
 mod accords_verifier;
 pub mod notifications;
+mod notif_modules;
 pub mod ntf;
 pub mod agenda;
 pub mod agenda_lieux;
@@ -1092,6 +1097,8 @@ mod tests_notifications_n4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_notifications_n12;
 #[cfg(all(test, feature = "labo"))]
+mod tests_notifications_modules;
+#[cfg(all(test, feature = "labo"))]
 mod tests_d022;
 #[cfg(all(test, feature = "labo"))]
 mod tests_d022_bis;
@@ -1553,6 +1560,8 @@ mod tests_materiel_m5;
 mod tests_voyages_v7;
 #[cfg(test)]
 mod tests_voyages_v0c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_perf_seances_comptes;
 
 /// URL de la base des tests d'intégration (`ENT_DATABASE_URL`).
 ///

@@ -480,20 +480,23 @@ pub async fn charger_familles(
         resp.colonne("prenom"),
         resp.colonne("nom"),
     );
+    // Les hachages Argon2id (le gros du temps) se font en parallèle : un seul appel pour tous les comptes famille.
+    let (mut positions, mut lot) = (Vec::new(), Vec::new());
     for i in 0..rid.len() {
         let Some(&c) = compte_de.get(rid[i]) else {
             continue;
         };
-        let u = ent
-            .register_user(
-                cm[c],
-                cw[c],
-                Some(&format!("{} {}", rpr[i], rnom[i])),
-                etab,
-                "parent",
-            )
-            .await
-            .map_err(etape("compte famille"))?;
+        positions.push(i);
+        lot.push((
+            cm[c].to_string(),
+            cw[c].to_string(),
+            Some(format!("{} {}", rpr[i], rnom[i])),
+            etab,
+            "parent".to_string(),
+        ));
+    }
+    for (i, u) in positions.into_iter().zip(ent.register_users(&lot).await) {
+        let u = u.map_err(etape("compte famille"))?;
         user_resp.insert(rid[i], u.id);
         r.1 += 1;
     }
@@ -1272,5 +1275,38 @@ pub async fn charger_roles_paie(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid)
         let _ = ent.attribuer_role_for_actor(etab, admin, "admin", role, u, None).await;
     }
     let _ = ent.attribuer_role_for_actor(etab, admin, "admin", role, admin, None).await;
+    Ok(n)
+}
+
+/// Palier 13 : périodes de notes (T1, T2, T3 du fichier 02). Sans elles, l'écran « Évaluations » des professeurs répond
+/// « Aucune période de notes » et aucune évaluation ne peut être créée (répétition du 2026-12-19). Passe par le service
+/// métier `creer_note_periode` ; un trigger rapatrie la période dans le référentiel. Rejouable : un code déjà présent
+/// n'est pas recréé. Retourne le nombre de périodes créées.
+pub async fn charger_periodes_notes(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+) -> Result<usize, ErreurDemo> {
+    let existantes = ent
+        .list_note_periodes(etab)
+        .await
+        .map_err(etape("périodes de notes"))?;
+    let mut n = 0;
+    for p in periodes_du_jeu(jeu)? {
+        if existantes.iter().any(|e| e.code == p.code) {
+            continue;
+        }
+        ent.creer_note_periode(ent_db::CreerNotePeriode {
+            etablissement_id: etab,
+            code: p.code,
+            libelle: p.libelle,
+            date_debut: p.date_debut,
+            date_fin: p.date_fin,
+            actor_user_id: None,
+        })
+        .await
+        .map_err(etape("période de notes"))?;
+        n += 1;
+    }
     Ok(n)
 }
