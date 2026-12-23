@@ -1,0 +1,40 @@
+id;code;libelle;type
+eba2eb1c-d9c0-52c9-ba88-6a40cfa17a70;S01;Salle 101;banalisee
+a572badf-65d8-5b55-a1d0-83e2d8fe32c9;S02;Salle 102;banalisee
+447649cd-8c70-5b95-ae7b-c7c5a26fa41e;S03;Salle 103;banalisee
+01d4a5ff-e4aa-5869-840a-b5cddbddd883;S04;Salle 104;banalisee
+561a0257-d6a7-5525-a496-83d72e2ae83a;S05;Salle 105;banalisee
+2f092f75-444d-581a-8f49-c24ee46cb01d;S06;Salle 106;banalisee
+bef673f9-e23c-515a-9b35-7b5ab6812a59;S07;Salle 107;banalisee
+12f65bf9-d884-5b21-9c94-a7a002d74df9;S08;Salle 108;banalisee
+27ecc836-b941-5469-9d02-389f1c10978e;S09;Salle 109;banalisee
+c6369ac5-6145-5b5f-ae38-12080d4c2009;S10;Salle 110;banalisee
+bd1d7248-d6e2-51ea-bbf6-ec9145fd45e4;S11;Salle 111;banalisee
+56e89398-fa24-5d65-9890-31eee9404b86;S12;Salle 112;banalisee
+3e37e2d3-a15b-54a9-8bf0-f2218c8f82d1;S13;Salle 113;banalisee
+2cada117-9828-514c-9ec7-03768f533047;S14;Salle 114;banalisee
+7b13e8d6-3257-5fe0-a570-1553750c7ada;S15;Salle 115;banalisee
+ecaecf30-102f-547e-b9e9-cf22f8430a04;S16;Salle 116;banalisee
+29bfdf18-7f68-5e5f-a04f-24ebe9bdfa97;S17;Salle 117;banalisee
+fa5c134f-4606-5cae-bf4c-338d31a3fe0c;S18;Salle 118;banalisee
+ba7774ee-f5b7-5f04-9108-b662b3aaee48;S19;Salle 119;banalisee
+3754dfc5-714a-5ab3-bcd5-92750e57716d;S20;Salle 120;banalisee
+181f3293-d3f2-576d-9a04-d6ee83dd3f1b;S21;Salle 121;banalisee
+e3b2f664-fb75-5159-b3f8-2d8003d82742;S22;Salle 122;banalisee
+f48b87a6-a3fc-57da-8017-3c908fad6380;S23;Salle 123;banalisee
+6f08daef-8b5e-5c37-a4b0-2f6ab94bebae;S24;Salle 124;banalisee
+b24dca49-68ee-5e3a-afea-9593b38ff9ae;S25;Salle 125;banalisee
+d0eb6c04-62cf-52c0-826b-adfc159ae1da;S26;Salle 126;banalisee
+0c403abd-9373-5385-b92d-2da20ebd5531;S27;Salle 127;banalisee
+7e8348fa-2bb8-5ab0-af76-7fd14cce44cb;S28;Salle 128;banalisee
+736241d7-f32e-52d9-a9bd-f8e40c2a0848;L1;Labo sciences 1;labo
+ab747ba1-29ef-518e-8336-476585ab3713;L2;Labo sciences 2;labo
+f6a57e26-4cbb-586a-89e1-452f33e921bd;L3;Labo sciences 3;labo
+b803baba-055e-53c2-8ceb-2a78c0c1dd63;I1;Salle informatique 1;info
+be3efb11-1186-5489-b1e8-ac72833fe931;I2;Salle informatique 2;info
+88ce99bc-c20f-5798-b39d-85f1e22965d5;MU;Salle de musique;musique
+a07dba64-ac1d-505a-aeea-116bdfda8a6a;AP;Salle d'arts;arts
+049f1320-dec9-56c2-84d5-203a05f5933f;TE;Salle de technologie;techno
+9b345228-c436-587c-976c-1b4f2e10ba78;G1;Gymnase;sport
+650ea007-7dc1-5b21-a228-2e673fec90a3;G2;Plateau extérieur;sport
+d143c198-8d97-57ec-bf83-082a96e9f4e6;G3;Salle de danse;sport

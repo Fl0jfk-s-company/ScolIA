@@ -1,5 +1,5 @@
 //! Messagerie, suivi de l'établissement (socle 16, lots M0b et M3) : messages des familles non traités
-//! (MSG-329), plage calme (D24) et liens à vérifier après une interdiction de communication (D25).
+//! (MSG-329), plage calme (D24) et liens à vérifier après une interdiction posée par libellé (D25).
 //! Routes `/messages/non-traites`, `/messagerie/reglage`, `/messagerie/liens-a-verifier` et
 //! `/messagerie/liens/{id}/verification` d'`ent-api` ; droits et règles restent au serveur.
 
@@ -31,7 +31,7 @@ pub struct ReglagePlageCalme {
     pub motif: Option<String>,
 }
 
-/// Lien familial créé après une interdiction de communication par libellé (`LienAVerifier`).
+/// Lien familial créé après une interdiction par libellé (`LienAVerifier`).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct LienAVerifier {
     pub lien_id: Uuid,

@@ -294,6 +294,281 @@ pub struct FecDto {
     pub contenu: String,
 }
 
+/// Un export FEC conservé (CG8b) : numéro continu par exercice, contenu et empreinte figés. Sans le contenu (liste).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FecExportDto {
+    pub id: Uuid,
+    pub exercice_id: Uuid,
+    /// Numéro continu par exercice, à partir de 1.
+    pub numero: i32,
+    pub nom_fichier: String,
+    pub provisoire: bool,
+    pub nb_ecritures: i64,
+    pub nb_lignes: i64,
+    pub nb_anomalies: i32,
+    /// SHA-256 du contenu, en hexadécimal.
+    pub empreinte: String,
+    pub produit_le: DateTime<Utc>,
+    pub annule_le: Option<DateTime<Utc>>,
+    pub annule_motif: Option<String>,
+}
+
+/// Un export FEC conservé, relu à l'identique (CG8b) : le contenu est celui de la production, vérifié contre son empreinte.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FecTelechargementDto {
+    pub export: FecExportDto,
+    pub contenu: String,
+}
+
+/// Annulation d'un export FEC conservé (motif obligatoire).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnnulerFecBody {
+    pub motif: String,
+}
+
+/// Un contrôle de pré-clôture d'un exercice (CG13a).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ControleClotureDto {
+    pub code: String,
+    pub libelle: String,
+    pub ok: bool,
+    pub detail: Option<String>,
+}
+
+/// Pré-clôture d'un exercice : contrôles et résultat provisoire (CG13a). `pret` : tous les contrôles sont verts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PreclotureDto {
+    pub exercice_id: Uuid,
+    pub controles: Vec<ControleClotureDto>,
+    /// Excédent (positif) ou déficit (négatif) : produits moins charges, en centimes.
+    pub resultat_centimes: i64,
+    pub pret: bool,
+}
+
+/// Clôture définitive d'un exercice et à-nouveaux de l'exercice suivant (CG13a).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClotureExerciceDto {
+    pub exercice_id: Uuid,
+    pub prochain_exercice_id: Uuid,
+    /// Écriture d'à-nouveaux validée (absente si l'exercice ne porte aucune écriture).
+    pub ecriture_a_nouveaux_id: Option<Uuid>,
+    pub nb_lignes: i64,
+    pub resultat_centimes: i64,
+}
+
+/// Une ligne des comptes annuels (CG13b) : un poste du bilan ou du compte de résultat, avec sa colonne N-1.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EtatAnnuelLigneDto {
+    /// `bilan_actif`, `bilan_passif` ou `resultat`.
+    pub etat_type: String,
+    pub code: String,
+    pub libelle: String,
+    pub ordre: i16,
+    pub montant_centimes: i64,
+    /// Repris tel quel de l'état figé de l'exercice précédent, s'il existe.
+    pub montant_n1_centimes: Option<i64>,
+}
+
+/// Comptes annuels d'un exercice (CG13b) : version de travail ou état figé.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EtatAnnuelDto {
+    pub id: Uuid,
+    pub exercice_id: Uuid,
+    pub version: i32,
+    /// `brouillon` ou `fige`.
+    pub etat: String,
+    pub total_actif_centimes: i64,
+    pub total_passif_centimes: i64,
+    /// Excédent (positif) ou déficit (négatif).
+    pub resultat_centimes: i64,
+    pub lignes: Vec<EtatAnnuelLigneDto>,
+}
+
+/// Poids d'une section dans une clé de répartition (CG11).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClePartBody {
+    pub section_id: Uuid,
+    pub poids: i64,
+}
+
+/// Corps de `PUT /comptabilite/analytique/cles` (`comptabilite.parametrer`) : définit ou remplace une clé.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DefinirCleBody {
+    pub code: String,
+    pub libelle: String,
+    /// `surface`, `effectifs` ou `manuelle`.
+    pub mode: String,
+    pub parts: Vec<ClePartBody>,
+}
+
+/// Une clé de répartition et ses poids (CG11).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleRepartitionDto {
+    pub id: Uuid,
+    pub code: String,
+    pub libelle: String,
+    pub mode: String,
+    pub parts: Vec<ClePartDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClePartDto {
+    pub section_id: Uuid,
+    pub section_code: String,
+    pub poids: i64,
+}
+
+/// Corps de `POST /comptabilite/analytique/lignes/{id}/cle` (`comptabilite.saisir`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AppliquerCleBody {
+    pub cle_code: String,
+}
+
+/// Corps de `PUT /comptabilite/exercices/{id}/unites` (`comptabilite.parametrer`) : quantité d'une unité d'œuvre d'une section.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SaisirUniteBody {
+    pub section_id: Uuid,
+    /// `repas`, `nuitee`, `eleve` ou `jour`.
+    pub code: String,
+    pub quantite: i64,
+}
+
+/// Coût de revient d'une unité d'œuvre d'une section : charges validées de la section divisées par la quantité.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CoutUniteDto {
+    pub unite: String,
+    pub quantite: i64,
+    pub cout_unitaire_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyntheseSectionDto {
+    pub section_code: String,
+    pub section_libelle: String,
+    pub charges_centimes: i64,
+    pub produits_centimes: i64,
+    /// Produits moins charges.
+    pub resultat_centimes: i64,
+    pub couts: Vec<CoutUniteDto>,
+}
+
+/// Synthèse d'un axe : réalisé, unités d'œuvre et coûts de revient par section (CG11).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyntheseDto {
+    pub axe_code: String,
+    pub sections: Vec<SyntheseSectionDto>,
+    pub charges_non_reparties_centimes: i64,
+    pub produits_non_repartis_centimes: i64,
+}
+
+/// Un sceau d'inaltérabilité posé sur un exercice (CG16a).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SceauDto {
+    pub id: Uuid,
+    pub exercice_id: Uuid,
+    pub numero: i32,
+    pub nb_ecritures: i64,
+    pub nb_journaux: i32,
+    pub empreinte: String,
+    pub signature: String,
+    pub scelle_le: DateTime<Utc>,
+}
+
+/// Résultat du contrôle d'un sceau (CG16a) : conforme, ou la liste des anomalies relevées.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SceauControleDto {
+    pub sceau_id: Uuid,
+    pub numero: i32,
+    pub scelle_le: DateTime<Utc>,
+    pub conforme: bool,
+    pub anomalies: Vec<String>,
+}
+
+/// Ligne de la balance d'ouverture reprise à la bascule (CG18). Le tiers se désigne par son numéro, jamais par un nom.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LigneRepriseBody {
+    pub compte_numero: String,
+    pub tiers_numero: Option<String>,
+    pub debit_centimes: i64,
+    pub credit_centimes: i64,
+}
+
+/// Corps de `POST /comptabilite/exercices/{id}/reprise` (`comptabilite.parametrer`) : balance d'ouverture et totaux déclarés de la
+/// balance de clôture officielle (l'écart doit être nul).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReprendreBalanceBody {
+    pub reference: String,
+    pub total_debit_centimes: i64,
+    pub total_credit_centimes: i64,
+    pub lignes: Vec<LigneRepriseBody>,
+}
+
+/// Résultat d'une reprise : l'écriture d'à-nouveaux validée (CG18).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepriseDto {
+    pub ecriture_id: Uuid,
+    pub nb_lignes: i64,
+    pub total_centimes: i64,
+}
+
+/// Une ligne d'une écriture de l'archive d'exercice (CG16b).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArchiveLigneDto {
+    pub ordre: i16,
+    pub compte_numero: String,
+    pub tiers_numero: Option<String>,
+    pub debit_centimes: i64,
+    pub credit_centimes: i64,
+}
+
+/// Une écriture validée de l'archive, avec son empreinte chaînée (CG16b).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArchiveEcritureDto {
+    pub journal_code: String,
+    pub numero: i64,
+    pub date_ecriture: NaiveDate,
+    pub date_piece: Option<NaiveDate>,
+    pub piece_ref: Option<String>,
+    pub libelle: String,
+    pub empreinte: String,
+    pub empreinte_precedente: Option<String>,
+    pub lignes: Vec<ArchiveLigneDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArchiveTeteDto {
+    pub journal_code: String,
+    pub dernier_numero: i64,
+    pub empreinte: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArchiveSceauDto {
+    pub numero: i32,
+    pub nb_ecritures: i64,
+    pub empreinte: String,
+    pub signature: String,
+    pub tetes: Vec<ArchiveTeteDto>,
+}
+
+/// Archive d'un exercice (CG16b) : écritures validées, empreintes et sceaux, vérifiable hors ligne avec l'outil `ent-verif`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArchiveExerciceDto {
+    pub version: u32,
+    pub etablissement_id: Uuid,
+    pub exercice_id: Uuid,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    pub ecritures: Vec<ArchiveEcritureDto>,
+    pub sceaux: Vec<ArchiveSceauDto>,
+}
+
 /// Une section d'un axe analytique (une activité, un séjour, un pôle, un site).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SectionDto {
@@ -455,4 +730,739 @@ pub struct SuiviBudgetDto {
     pub realise_charges_centimes: i64,
     pub vote_produits_centimes: i64,
     pub realise_produits_centimes: i64,
+}
+
+// ── Trésorerie (lot CG7b, §11) ──────────────────────────────────────────────────────────────────────────────────
+
+/// Corps de `POST /comptabilite/tresorerie/comptes` (`tresorerie.gerer`). L'IBAN n'est jamais conservé en clair : seule sa forme masquée et
+/// une empreinte (comparaison) le sont.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreerCompteBancaireBody {
+    pub libelle: String,
+    /// Compte comptable `512…` de la même entité.
+    pub compte_numero: String,
+    pub iban: String,
+    #[serde(default)]
+    pub bic: Option<String>,
+    /// Point de départ du rapprochement : solde de la banque (et de la comptabilité) au début de ce jour.
+    pub date_depart: NaiveDate,
+    pub solde_depart_centimes: i64,
+}
+
+/// Un compte bancaire de l'établissement.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompteBancaireDto {
+    pub id: Uuid,
+    pub libelle: String,
+    pub compte_numero: String,
+    pub iban_masque: String,
+    pub bic: Option<String>,
+    pub date_depart: NaiveDate,
+    pub solde_depart_centimes: i64,
+    pub actif: bool,
+    /// Solde du compte 512 dans les écritures validées (depuis le point de départ).
+    pub solde_comptable_centimes: i64,
+    pub nb_a_rapprocher: i64,
+}
+
+/// Corps de `POST /comptabilite/tresorerie/comptes/{id}/releves` : le **contenu** du fichier (CAMT.053, OFX ou CSV `;`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImporterReleveBody {
+    /// `camt053`, `ofx` ou `csv`.
+    pub format: String,
+    pub contenu: String,
+}
+
+/// Résultat d'un import de relevé (idempotent : le même fichier réimporté renvoie le relevé existant).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReleveDto {
+    pub id: Uuid,
+    pub format: String,
+    pub date_debut: NaiveDate,
+    pub date_fin: NaiveDate,
+    pub solde_initial_centimes: i64,
+    pub solde_final_centimes: i64,
+    pub nb_mouvements: i32,
+    pub nb_nouveaux: i32,
+    pub nb_avant_depart: i32,
+    pub deja_importe: bool,
+}
+
+/// Un mouvement du relevé : positif = encaissement.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MouvementBancaireDto {
+    pub id: Uuid,
+    pub date_operation: NaiveDate,
+    pub date_valeur: Option<NaiveDate>,
+    pub montant_centimes: i64,
+    pub libelle: String,
+    pub reference: Option<String>,
+    pub contrepartie: Option<String>,
+    /// `a_rapprocher`, `rapproche` ou `ignore`.
+    pub etat: String,
+    pub motif_ignore: Option<String>,
+}
+
+/// Corps de `POST …/mouvements/{id}/rapprocher` : les lignes d'écriture du compte 512 qui correspondent (leur somme = le montant).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RapprocherBody {
+    pub ligne_ids: Vec<Uuid>,
+}
+
+/// Corps portant un motif (ignorer un mouvement, défaire un rapprochement, annuler une opération de caisse…).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MotifTresorerieBody {
+    pub motif: String,
+}
+
+/// Une ligne d'écriture du compte bancaire, candidate (avec son score, 0 à 100) ou en attente de pointage.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneBanqueDto {
+    pub ligne_id: Uuid,
+    pub ecriture_id: Uuid,
+    pub date_ecriture: NaiveDate,
+    pub piece_ref: Option<String>,
+    pub libelle: String,
+    /// Débit − crédit : positif = encaissement.
+    pub montant_centimes: i64,
+    pub score: i16,
+}
+
+/// Bilan d'un passage de rapprochement automatique.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RapprochementAutoDto {
+    pub rapproches: i32,
+    /// Plusieurs candidats aussi bons : à trancher à la main.
+    pub ambigus: i32,
+    pub sans_candidat: i32,
+    /// Part des mouvements examinés rapprochés automatiquement, en pour cent entier.
+    pub taux_pour_cent: i32,
+}
+
+/// Corps de `POST …/etats` : prépare l'état du mois (`YYYY-MM-01`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreparerEtatBody {
+    pub mois: NaiveDate,
+}
+
+/// État de rapprochement mensuel : soldes, éléments en attente de part et d'autre et écart inexpliqué (à zéro pour être signé).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EtatRapprochementDto {
+    pub id: Uuid,
+    pub compte_bancaire_id: Uuid,
+    pub mois: NaiveDate,
+    pub solde_releve_centimes: i64,
+    pub solde_comptable_centimes: i64,
+    pub mouvements_en_attente_centimes: i64,
+    pub nb_mouvements_en_attente: i32,
+    pub ecritures_en_attente_centimes: i64,
+    pub nb_ecritures_en_attente: i32,
+    pub ecart_inexplique_centimes: i64,
+    /// `prepare` ou `signe`.
+    pub etat: String,
+    pub prepare_par: Uuid,
+    pub signe_par: Option<Uuid>,
+    pub empreinte: String,
+}
+
+/// Corps de `POST /comptabilite/tresorerie/caisses` (`tresorerie.gerer`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreerCaisseBody {
+    pub libelle: String,
+    /// Compte comptable `53…`.
+    pub compte_numero: String,
+    pub plafond_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CaisseDto {
+    pub id: Uuid,
+    pub libelle: String,
+    pub compte_numero: String,
+    pub plafond_centimes: i64,
+    pub solde_theorique_centimes: i64,
+    pub au_dessus_du_plafond: bool,
+    pub actif: bool,
+}
+
+/// Corps de `POST …/caisses/{id}/operations`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OperationCaisseBody {
+    pub date_operation: NaiveDate,
+    /// `entree` ou `sortie`.
+    pub sens: String,
+    pub montant_centimes: i64,
+    pub libelle: String,
+    #[serde(default)]
+    pub piece_ref: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OperationCaisseDto {
+    pub id: Uuid,
+    pub date_operation: NaiveDate,
+    pub sens: String,
+    pub montant_centimes: i64,
+    pub libelle: String,
+    pub piece_ref: Option<String>,
+    pub annulee: bool,
+    pub motif_annulation: Option<String>,
+}
+
+/// Corps de `POST …/caisses/{id}/comptages` : le montant réellement compté.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ComptageCaisseBody {
+    pub date_comptage: NaiveDate,
+    pub solde_compte_centimes: i64,
+    /// Obligatoire quand le compté diffère du théorique.
+    #[serde(default)]
+    pub motif_ecart: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ComptageCaisseDto {
+    pub id: Uuid,
+    pub date_comptage: NaiveDate,
+    pub solde_theorique_centimes: i64,
+    pub solde_compte_centimes: i64,
+    pub ecart_centimes: i64,
+    pub motif_ecart: Option<String>,
+    pub fait_par: Uuid,
+    pub verifie_par: Option<Uuid>,
+}
+
+/// Corps de `POST /comptabilite/tresorerie/previsions` : une entrée ou sortie attendue que la comptabilité ne connaît pas encore.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrevisionBody {
+    pub date_prevue: NaiveDate,
+    /// Positif : encaissement attendu ; négatif : décaissement attendu.
+    pub montant_centimes: i64,
+    /// `paie`, `subvention`, `impot`, `emprunt` ou `autre`.
+    pub nature: String,
+    pub libelle: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrevisionDto {
+    pub id: Uuid,
+    pub date_prevue: NaiveDate,
+    pub montant_centimes: i64,
+    pub nature: String,
+    pub libelle: String,
+}
+
+/// Une semaine du prévisionnel de trésorerie.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SemainePrevisionDto {
+    pub debut: NaiveDate,
+    /// Échéances clients non lettrées (la première semaine reprend ce qui est en retard).
+    pub encaissements_clients_centimes: i64,
+    /// Échéances fournisseurs non lettrées (négatif).
+    pub decaissements_fournisseurs_centimes: i64,
+    /// Prévisions saisies à la main.
+    pub manuel_centimes: i64,
+    pub solde_fin_centimes: i64,
+}
+
+/// Prévisionnel de trésorerie sur N semaines à partir du solde comptable des comptes bancaires actifs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrevisionnelDto {
+    pub solde_depart_centimes: i64,
+    pub semaines: Vec<SemainePrevisionDto>,
+    /// Première semaine dont le solde de fin est négatif : alerte de trésorerie.
+    pub premiere_semaine_negative: Option<NaiveDate>,
+}
+
+// ───────────────────────── Lot CG9b : lettrage, balance du cabinet, dossier de révision ─────────────────────────
+
+/// Corps de `POST /comptabilite/lettrage` (`comptabilite.saisir`) : réunit des lignes validées d'un même compte et d'un même tiers
+/// dont le total débit égale le total crédit.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LettrerBody {
+    pub ligne_ids: Vec<Uuid>,
+}
+
+/// Corps de `POST /comptabilite/lettrage/{id}/delettrer` (`comptabilite.valider`) : le motif est obligatoire.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DelettrerBody {
+    pub motif: String,
+}
+
+/// Corps de `POST /comptabilite/lettrage/automatique` (`comptabilite.saisir`). Sans `appliquer`, le serveur ne fait que proposer.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LettrageAutoBody {
+    #[serde(default)]
+    pub compte_numero: Option<String>,
+    #[serde(default)]
+    pub appliquer: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneLettrableDto {
+    pub ligne_id: Uuid,
+    pub ecriture_id: Uuid,
+    pub ecriture_numero: Option<i64>,
+    pub journal_code: String,
+    pub date_ecriture: NaiveDate,
+    pub piece_ref: Option<String>,
+    pub libelle: Option<String>,
+    pub compte_numero: String,
+    /// Numéro du tiers (`C000123`), jamais un nom (R-CG21) ; le nom d'un tiers famille n'est donné qu'avec `facturation.lire`.
+    pub tiers_numero: Option<String>,
+    pub tiers_nom: Option<String>,
+    pub debit_centimes: i64,
+    pub credit_centimes: i64,
+    pub echeance: Option<NaiveDate>,
+    pub lettrage_code: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LettrageDto {
+    pub id: Uuid,
+    pub code: String,
+    pub compte_numero: String,
+    pub tiers_numero: Option<String>,
+    /// `manuel` ou `automatique`.
+    pub mode: String,
+    /// `piece` ou `montant` (lettrage automatique seulement).
+    pub regle: Option<String>,
+    pub nb_lignes: i32,
+    pub montant_centimes: i64,
+    pub lettre_le: DateTime<Utc>,
+    pub delettre_le: Option<DateTime<Utc>>,
+    pub delettre_motif: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PropositionLettrageDto {
+    pub compte_numero: String,
+    pub tiers_numero: Option<String>,
+    pub regle: String,
+    pub ligne_ids: Vec<Uuid>,
+    pub montant_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RapportLettrageAutoDto {
+    pub appliquee: bool,
+    pub propositions: Vec<PropositionLettrageDto>,
+    /// Lots créés (vide tant que `appliquer` est faux).
+    pub lettrages: Vec<LettrageDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LigneBalanceCabinetBody {
+    pub compte_numero: String,
+    #[serde(default)]
+    pub libelle: Option<String>,
+    #[serde(default)]
+    pub debit_centimes: i64,
+    #[serde(default)]
+    pub credit_centimes: i64,
+}
+
+/// Corps de `POST /comptabilite/rapprochement-cabinet` (`comptabilite.valider`) : soit `lignes`, soit `csv` (`compte;libellé;débit;crédit`,
+/// séparateur `;` ou tabulation, virgule décimale, en-tête facultatif).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImporterBalanceCabinetBody {
+    pub exercice_id: Uuid,
+    pub date_balance: NaiveDate,
+    pub source: String,
+    #[serde(default)]
+    pub csv: Option<String>,
+    #[serde(default)]
+    pub lignes: Vec<LigneBalanceCabinetBody>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BalanceCabinetDto {
+    pub id: Uuid,
+    pub exercice_id: Uuid,
+    pub date_balance: NaiveDate,
+    pub source: String,
+    pub nb_comptes: i32,
+    pub importee_le: DateTime<Utc>,
+    pub annulee_le: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EcartCabinetDto {
+    pub compte_numero: String,
+    pub libelle: Option<String>,
+    /// Solde débiteur positif, créditeur négatif.
+    pub cabinet_solde_centimes: i64,
+    pub scolia_solde_centimes: i64,
+    pub ecart_centimes: i64,
+    /// `concordant`, `ecart`, `absent_scolia` ou `absent_cabinet`.
+    pub statut: String,
+    pub justification: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RapprochementCabinetDto {
+    pub balance: BalanceCabinetDto,
+    pub comptes: Vec<EcartCabinetDto>,
+    pub nb_ecarts: i64,
+    pub nb_ecarts_non_justifies: i64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JustifierEcartBody {
+    pub compte_numero: String,
+    pub justification: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnnulerBalanceCabinetBody {
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RevisionCompteDto {
+    pub compte_numero: String,
+    pub compte_libelle: String,
+    pub nb_lignes: i64,
+    pub solde_centimes: i64,
+    /// Lignes dont l'écriture n'a pas de pièce (justificatif manquant).
+    pub nb_lignes_sans_piece: i64,
+    /// Lignes non lettrées (comptes de tiers et comptes de classe 4 seulement).
+    pub nb_lignes_non_lettrees: i64,
+    /// `a_revoir`, `prepare` ou `revu`.
+    pub statut: String,
+    pub commentaire: Option<String>,
+    pub prepare_le: Option<DateTime<Utc>>,
+    pub revu_le: Option<DateTime<Utc>>,
+    /// Écart avec la dernière balance du cabinet non annulée, s'il y en a une.
+    pub ecart_cabinet_centimes: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DossierRevisionDto {
+    pub exercice_id: Uuid,
+    pub nb_comptes: i64,
+    pub nb_revus: i64,
+    pub comptes: Vec<RevisionCompteDto>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreparerRevisionBody {
+    pub exercice_id: Uuid,
+    pub compte_numero: String,
+    #[serde(default)]
+    pub commentaire: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VisaRevisionBody {
+    pub exercice_id: Uuid,
+    pub compte_numero: String,
+}
+
+// ── États de contrôle (lot CG9, §21.7 : CGA-236 et CGA-237) ─────────────────────────────────────────────────────
+
+/// Une ligne du grand livre d'un compte (écritures **validées** seulement).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GrandLivreLigneDto {
+    pub date_ecriture: NaiveDate,
+    pub journal_code: String,
+    pub numero: Option<i64>,
+    pub piece_ref: Option<String>,
+    pub libelle: String,
+    /// Numéro du tiers (`C000123`), jamais un nom (R-CG21).
+    pub tiers_numero: Option<String>,
+    pub debit_centimes: i64,
+    pub credit_centimes: i64,
+    /// Solde progressif après la ligne (débit − crédit), report de début de période compris.
+    pub solde_centimes: i64,
+}
+
+/// Grand livre d'un compte sur une période.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GrandLivreDto {
+    pub compte_numero: String,
+    pub compte_libelle: String,
+    /// Solde (débit − crédit) des écritures validées antérieures au début de la période.
+    pub report_centimes: i64,
+    pub lignes: Vec<GrandLivreLigneDto>,
+    pub total_debit_centimes: i64,
+    pub total_credit_centimes: i64,
+    pub solde_centimes: i64,
+}
+
+/// Récapitulatif d'un journal sur une période.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JournalRecapDto {
+    pub journal_code: String,
+    pub journal_libelle: String,
+    pub nb_ecritures: i64,
+    pub premier_numero: Option<i64>,
+    pub dernier_numero: Option<i64>,
+    pub debit_centimes: i64,
+    pub credit_centimes: i64,
+}
+
+/// Une ligne de la balance détaillée, à une date.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BalanceDetailLigneDto {
+    pub compte_numero: String,
+    pub compte_libelle: String,
+    pub debit_centimes: i64,
+    pub credit_centimes: i64,
+    pub solde_debiteur_centimes: i64,
+    pub solde_crediteur_centimes: i64,
+}
+
+/// Balance à la date `au` (toute l'ouverture de l'exercice si absente) : totaux et soldes par compte.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BalanceDetailleeDto {
+    pub au: Option<NaiveDate>,
+    pub lignes: Vec<BalanceDetailLigneDto>,
+    pub total_debit_centimes: i64,
+    pub total_credit_centimes: i64,
+}
+
+/// Solde d'un tiers par ancienneté (échéance, à défaut date d'écriture) ; les montants non lettrés les plus anciens sont réglés en premier.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BalanceAgeeLigneDto {
+    pub tiers_numero: String,
+    pub type_tiers: String,
+    pub non_echu_centimes: i64,
+    pub jusqu_a_30_centimes: i64,
+    pub de_31_a_60_centimes: i64,
+    pub de_61_a_90_centimes: i64,
+    pub plus_de_90_centimes: i64,
+    /// Règlements reçus ou versés en avance, au-delà de ce qui était dû.
+    pub avance_centimes: i64,
+    pub total_centimes: i64,
+}
+
+/// Balance âgée : créances (familles, clients, financeurs, personnel) et dettes (fournisseurs), par numéro de tiers.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BalanceAgeeDto {
+    pub au: NaiveDate,
+    pub creances: Vec<BalanceAgeeLigneDto>,
+    pub dettes: Vec<BalanceAgeeLigneDto>,
+    pub total_creances_centimes: i64,
+    pub total_dettes_centimes: i64,
+}
+
+// ── Immobilisations, subventions, fonds dédiés (lot CG10, §15) ──────────────────────────────────────────────────
+
+/// Catégories d'immobilisation : le plan livré en fixe les comptes (immobilisation, amortissement).
+pub const CATEGORIES_IMMOBILISATION: [&str; 5] = [
+    "logiciel",
+    "construction",
+    "materiel",
+    "informatique",
+    "mobilier",
+];
+
+/// Corps de `POST /comptabilite/immobilisations` (`immobilisations.gerer`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreerImmobilisationBody {
+    pub libelle: String,
+    /// `logiciel`, `construction`, `materiel`, `informatique` ou `mobilier`.
+    pub categorie: String,
+    pub mise_en_service: NaiveDate,
+    /// Coût d'acquisition hors taxe récupérable, en centimes.
+    pub cout_centimes: i64,
+    /// Durée d'amortissement linéaire en mois (1 à 600) ; absente : bien non amorti (terrain, œuvre).
+    #[serde(default)]
+    pub duree_mois: Option<i32>,
+    /// Section analytique de l'activité qui porte la dotation (sinon « administration »).
+    #[serde(default)]
+    pub section_id: Option<Uuid>,
+    /// Référence de la facture d'achat (pièce).
+    #[serde(default)]
+    pub facture_ref: Option<String>,
+    /// Fiche du bien du socle 44, si elle existe.
+    #[serde(default)]
+    pub bien_id: Option<Uuid>,
+    /// Subvention d'investissement qui a financé le bien.
+    #[serde(default)]
+    pub subvention_id: Option<Uuid>,
+}
+
+/// Corps de `POST /comptabilite/immobilisations/{id}/sortir`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SortirImmobilisationBody {
+    pub date_sortie: NaiveDate,
+    /// `cession`, `rebut`, `perte` ou `don`.
+    pub motif: String,
+    /// Prix de cession, pour une cession.
+    #[serde(default)]
+    pub prix_cession_centimes: Option<i64>,
+}
+
+/// Corps de `PUT /comptabilite/immobilisations/{id}` : corrige un bien sans dotation en vigueur.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CorrigerImmobilisationBody {
+    pub cout_centimes: i64,
+    pub mise_en_service: NaiveDate,
+    /// Vide : bien non amorti.
+    #[serde(default)]
+    pub duree_mois: Option<i32>,
+}
+
+/// Corps de `POST /comptabilite/immobilisations/{id}/dotations/{exercice_id}/annuler`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnnulerDotationBody {
+    pub motif: String,
+}
+
+/// Un bien en valeur.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImmobilisationDto {
+    pub id: Uuid,
+    /// `I000001`…
+    pub numero: String,
+    pub libelle: String,
+    pub categorie: String,
+    pub compte_immobilisation: String,
+    pub compte_amortissement: String,
+    pub mise_en_service: NaiveDate,
+    pub cout_centimes: i64,
+    /// `lineaire` ou `non_amorti`.
+    pub mode: String,
+    pub duree_mois: Option<i32>,
+    pub section_id: Option<Uuid>,
+    pub facture_ref: Option<String>,
+    pub bien_id: Option<Uuid>,
+    pub subvention_id: Option<Uuid>,
+    /// Somme des dotations déjà proposées (brouillard ou validées).
+    pub amorti_propose_centimes: i64,
+    /// Coût moins amortissements proposés.
+    pub valeur_nette_centimes: i64,
+    pub sortie_le: Option<NaiveDate>,
+    pub sortie_motif: Option<String>,
+    pub prix_cession_centimes: Option<i64>,
+}
+
+/// Une ligne du plan d'amortissement : un exercice.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LignePlanAmortissementDto {
+    pub exercice_id: Uuid,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    /// Dotation calculée de l'exercice.
+    pub dotation_centimes: i64,
+    /// Cumul à la fin de l'exercice.
+    pub cumul_centimes: i64,
+    pub valeur_nette_centimes: i64,
+    /// Écriture de dotation déjà proposée pour cet exercice.
+    pub ecriture_id: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanAmortissementDto {
+    pub immobilisation: ImmobilisationDto,
+    pub lignes: Vec<LignePlanAmortissementDto>,
+}
+
+/// Corps de `POST /comptabilite/immobilisations/dotations` : propose en brouillard les dotations d'un exercice.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProposerDotationsBody {
+    pub exercice_id: Uuid,
+}
+
+/// Une écriture proposée par `proposer_dotations`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DotationProposeeDto {
+    /// Numéro du bien (`I000001`) ou de la subvention (`S000001`).
+    pub objet: String,
+    /// `dotation` ou `quote_part`.
+    pub nature: String,
+    pub montant_centimes: i64,
+    pub ecriture_id: Uuid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RapportDotationsDto {
+    pub proposees: Vec<DotationProposeeDto>,
+    /// Biens déjà traités pour cet exercice, biens sans dotation à passer.
+    pub deja_proposees: i64,
+    pub sans_dotation: i64,
+}
+
+/// Corps de `POST /comptabilite/subventions`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreerSubventionBody {
+    pub objet: String,
+    /// `fonctionnement` ou `investissement`.
+    pub nature: String,
+    pub publique: bool,
+    pub montant_centimes: i64,
+    pub notifiee_le: NaiveDate,
+    /// Tiers « financeur » déjà créé.
+    #[serde(default)]
+    pub financeur_tiers_id: Option<Uuid>,
+}
+
+/// Corps de `POST /comptabilite/subventions/{id}/recevoir`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecevoirSubventionBody {
+    pub montant_centimes: i64,
+    pub date_reception: NaiveDate,
+    /// Référence du relevé ou de la pièce (obligatoire pour l'écriture).
+    pub piece_ref: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubventionDto {
+    pub id: Uuid,
+    /// `S000001`…
+    pub numero: String,
+    pub objet: String,
+    pub nature: String,
+    pub publique: bool,
+    pub montant_centimes: i64,
+    pub notifiee_le: NaiveDate,
+    pub recue_centimes: i64,
+    /// Quote-part déjà virée au résultat (investissement) ou fonds dédiés cumulés (fonctionnement).
+    pub reprise_centimes: i64,
+}
+
+/// Corps de `PUT /comptabilite/fonds-dedies` : fonds dédiés d'une subvention de fonctionnement à la clôture d'un exercice.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FondsDedieBody {
+    pub subvention_id: Uuid,
+    pub exercice_id: Uuid,
+    /// Montant non utilisé à reporter sur l'exercice suivant.
+    pub report_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FondsDedieDto {
+    pub subvention_id: Uuid,
+    pub subvention_numero: String,
+    pub exercice_id: Uuid,
+    /// Fonds reportés de l'exercice précédent, repris cette année.
+    pub emploi_centimes: i64,
+    pub report_centimes: i64,
 }

@@ -1039,6 +1039,18 @@ async fn sepa_rejets_reglements_relances_export() {
     assert_eq!(rej.suite, "representation");
     assert_eq!(rej.frais_centimes, 0);
     assert!(rej.facture_frais_id.is_none(), "FD-13 : facture de frais émise");
+    // La famille voit le rejet sur l'échéance rouverte, tant que rien ne l'a remplacé.
+    let rejetees = || async {
+        ent.espace_finances_famille(etab, c.parent_lea.user_id)
+            .await
+            .unwrap()
+            .comptes
+            .iter()
+            .flat_map(|x| &x.echeances)
+            .filter_map(|e| e.echeance.rejet_suite.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(rejetees().await, ["representation"], "sera présenté à nouveau, rien à payer");
     assert!(matches!(
         ent.traiter_rejet_for_actor(
             etab,
@@ -1087,6 +1099,7 @@ async fn sepa_rejets_reglements_relances_export() {
         .await
         .unwrap();
     assert!(prevs2.iter().any(|p| p.presentation == 2));
+    assert!(rejetees().await.is_empty(), "un nouveau prélèvement est en cours");
     ent.exporter_prelevements_for_actor(
         etab,
         u,
@@ -1113,6 +1126,7 @@ async fn sepa_rejets_reglements_relances_export() {
         .await
         .unwrap();
     assert_eq!(rej2.suite, "manuel");
+    assert_eq!(rejetees().await, ["manuel"], "second rejet : à régler");
     let compte_a = ent.compte_foyer_for_actor(etab, u, r, fa).await.unwrap();
     assert_eq!(compte_a.mode_paiement, "manuel");
     let rap3 = ent
@@ -1745,4 +1759,46 @@ async fn b3_accord_du_dossier_deduit_de_la_facture_sans_double_source() {
     };
     assert_eq!(bourse_de(deduit), -120_000, "l'accord du dossier (1 200 €) fait seul foi, pas le barème de l'ancienne source (4 000 €)");
     assert_eq!(bourse_de(famille), 0, "mode famille : rien n'est déduit de la facture (versement : lot B4)");
+}
+
+/// Notifications des modules récents : un règlement enregistré prévient le payeur (reçu) dans l'ENT **et** par les canaux externes
+/// (e-mail, push), en enveloppe neutre (aucun montant sur un écran verrouillé), une seule fois même si la requête est rejouée.
+#[tokio::test]
+async fn un_reglement_enregistre_envoie_un_recu_au_payeur_par_tous_les_canaux() {
+    let Some((ent, cast)) = labo().await else { return };
+    let c = &cast;
+    let etab = c.etablissement_id;
+    let (u, r) = compta(c);
+    let eleve = eleve(&ent, etab, "Rita", d(2017, 2, 2), "externe").await;
+    let f = foyer(&ent, etab, "Foyer reçu").await;
+    payeur_compte(&ent, etab, eleve, c.parent_lea.user_id, f, 100).await;
+    let corps = ReglementBody { foyer_id: f, montant_centimes: 5_000, moyen: "especes".into(), reference: None, recu_le: None };
+    ent.enregistrer_reglement_for_actor(etab, u, r, &corps).await.unwrap();
+    assert_eq!(
+        compter(&ent, "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.recu'", c.parent_lea.user_id).await,
+        1,
+        "reçu dans l'ENT"
+    );
+    assert_eq!(
+        compter(&ent, "SELECT count(*) FROM ent_notification_envoi WHERE destinataire_user_id = $1 AND kind = 'fin.recu' AND canal = 'email'", c.parent_lea.user_id).await,
+        1,
+        "reçu par e-mail"
+    );
+    // Aucun montant dans le texte stocké ni dans l'enveloppe externe.
+    let (titre, texte): (String, String) = sqlx::query_as("SELECT titre, corps FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.recu'")
+        .bind(c.parent_lea.user_id)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(!titre.contains('€') && !texte.contains('€') && !texte.contains("50"));
+    assert!(crate::notifications::canal_externe_neutre("fin.recu"));
+    assert!(crate::notifications::canal_externe_neutre("fin.rejet"));
+    assert!(crate::notifications::canal_externe_neutre("paiements.mandat_invitation"));
+    assert!(!crate::notifications::canal_externe_neutre("compta.bap_a_donner"));
+    // Un second règlement est un autre fait : un second reçu.
+    ent.enregistrer_reglement_for_actor(etab, u, r, &corps).await.unwrap();
+    assert_eq!(
+        compter(&ent, "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.recu'", c.parent_lea.user_id).await,
+        2
+    );
 }

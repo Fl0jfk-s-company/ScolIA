@@ -62,7 +62,7 @@ pub fn PageProcedureFamille() -> impl IntoView {
 
 #[component]
 fn VueFamille() -> impl IntoView {
-    let enfants = LocalResource::new(|| async { session::client().enfants_famille().await });
+    let enfants = LocalResource::new(|| async { session::client().enfants_discipline().await });
     view! {
         {move || match enfants.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement de vos enfants…"/> }.into_any(),

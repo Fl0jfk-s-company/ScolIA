@@ -677,12 +677,9 @@ impl PgEnt {
 // ───────────────────────── Lecture par les familles ─────────────────────────
 
 const AUDIENCE_COMPTE: &str = "
-    EXISTS (SELECT 1 FROM ent_eleve_lien l
-             WHERE l.etablissement_id = sp.etablissement_id AND l.eleve_id = sp.eleve_id AND l.user_id = $2
-               AND l.suspendu_le IS NULL
-               AND (l.date_debut IS NULL OR l.date_debut <= ent_aujourdhui_etab($1))
-               AND (l.date_fin IS NULL OR l.date_fin >= ent_aujourdhui_etab($1))
-               AND l.autorite_parentale)
+    EXISTS (SELECT 1 FROM ent_eleve_lien_famille l
+                              WHERE l.etablissement_id = sp.etablissement_id AND l.eleve_id = sp.eleve_id AND l.user_id = $2
+                                AND l.autorite_parentale)
  OR EXISTS (SELECT 1 FROM ent_eleve_compte c
              WHERE c.etablissement_id = sp.etablissement_id AND c.eleve_id = sp.eleve_id AND c.user_id = $2)";
 
@@ -811,7 +808,7 @@ async fn lien_valide(conn: &mut PgConnection, etab: Uuid, jeton: &str) -> Result
           WHERE l.etablissement_id = $1 AND l.jeton_hash = $2 AND l.revoque_le IS NULL AND l.expire_le > now()
             AND j.ferme_le IS NULL
             AND sp.etat NOT IN ('propose', 'liste_attente', 'desiste', 'retire', 'exclu_disciplinaire')
-            AND EXISTS (SELECT 1 FROM ent_eleve_lien_sollicitable k
+            AND EXISTS (SELECT 1 FROM ent_eleve_lien_famille_sollicitable k
                          WHERE k.etablissement_id = l.etablissement_id AND k.eleve_id = sp.eleve_id
                            AND k.personne_id = l.personne_id AND k.autorite_parentale)
           FOR UPDATE OF l",
@@ -865,7 +862,7 @@ impl PgEnt {
         let cibles: Vec<(Uuid, Uuid)> = sqlx::query_as(
             "SELECT DISTINCT sp.id, k.personne_id
                FROM ent_sortie_participant sp
-               JOIN ent_eleve_lien_sollicitable k ON k.etablissement_id = sp.etablissement_id AND k.eleve_id = sp.eleve_id
+               JOIN ent_eleve_lien_famille_sollicitable k ON k.etablissement_id = sp.etablissement_id AND k.eleve_id = sp.eleve_id
               WHERE sp.etablissement_id = $1 AND sp.sortie_id = $2
                 AND sp.etat NOT IN ('propose', 'liste_attente', 'desiste', 'retire', 'exclu_disciplinaire')
                 AND k.autorite_parentale AND k.user_id IS NULL

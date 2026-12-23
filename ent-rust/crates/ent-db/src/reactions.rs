@@ -181,7 +181,7 @@ async fn notifier(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(),
     let destinataires: Vec<(Uuid,)> = sqlx::query_as(
         r#"
         SELECT DISTINCT l.user_id
-        FROM ent_eleve_lien_sollicitable l
+        FROM ent_eleve_lien_famille_sollicitable l
         JOIN ent_membership m
           ON m.user_id = l.user_id AND m.etablissement_id = l.etablissement_id
         WHERE l.etablissement_id = $1 AND l.eleve_id = $2
@@ -484,9 +484,12 @@ async fn destinataires_notes(
     let rows: Vec<(Uuid,)> = sqlx::query_as(
         r#"
         SELECT DISTINCT l.user_id
-          FROM ent_eleve_lien_sollicitable l
+          FROM ent_eleve_lien_scolarite l
           JOIN ent_membership m ON m.user_id = l.user_id AND m.etablissement_id = l.etablissement_id
          WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.peut_voir_notes AND m.role = 'parent'
+           AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve nps
+                            WHERE nps.etablissement_id = l.etablissement_id AND nps.personne_id = l.personne_id
+                              AND nps.ne_pas_solliciter)
         UNION
         SELECT c.user_id
           FROM ent_eleve_compte c

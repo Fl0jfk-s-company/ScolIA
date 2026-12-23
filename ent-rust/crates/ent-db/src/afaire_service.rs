@@ -747,7 +747,7 @@ impl PgEnt {
             return Ok(false);
         };
         let (n,): (i64,) = sqlx::query_as(
-            "SELECT count(*) FROM ent_eleve_lien_actif l
+            "SELECT count(*) FROM ent_eleve_lien_famille l
               WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.user_id = $3",
         )
         .bind(etab)
@@ -769,7 +769,7 @@ impl PgEnt {
         let (sans, avec): (i64, i64) = sqlx::query_as(
             "SELECT count(*) FILTER (WHERE NOT (l.autorite_parentale AND l.peut_justifier_absence)),
                     count(*) FILTER (WHERE l.autorite_parentale AND l.peut_justifier_absence)
-               FROM ent_eleve_lien_actif l
+               FROM ent_eleve_lien_famille l
               WHERE l.etablissement_id = $1 AND l.user_id = $2",
         )
         .bind(etab)

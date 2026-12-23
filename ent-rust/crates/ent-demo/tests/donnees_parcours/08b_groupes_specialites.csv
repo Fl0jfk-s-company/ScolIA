@@ -1,0 +1,19 @@
+id;niveau;code;libelle;enseignant_id;heures_hebdo;bloc
+0056db70-4854-582c-9ab7-245acc4ab825;1re;MA-S;Mathématiques spé;90e65c97-627b-5043-b4af-cbba2f214d26;4;0
+9addbd27-d26a-5d11-b3c9-15a5f6f2243b;1re;HU-S;HGGSP;91d68428-8197-5243-be4f-62d6db9e615b;4;0
+efbe0790-5a74-55dc-9043-31386c52c6fd;1re;SV-S;SVT spé;2488d001-3c7e-5cd1-b51d-1f2462e91b9e;4;0
+8a9aa08f-e7ab-5ee6-b7ae-9e78cda6d5be;1re;PC-S;Physique-chimie spé;e731ae35-f67e-5385-87fc-75949428fec7;4;1
+232e960f-bd63-507d-8d44-594a9a063ac8;1re;SE-S;SES spé;35c2f0db-daa2-5cc5-89f0-d51beb8abea7;4;1
+0df4ce71-ec0e-539c-ac80-5d6196c56d3e;1re;SN-S;NSI;ec625bb2-b119-52ec-966d-d0d267c63faf;4;1
+50ea2bce-caad-59dd-b89f-a0e21f8d8d57;1re;AN-S;LLCE Anglais;dacc25d5-89b4-52b4-8a2a-b7f1c1067faa;4;2
+962b6524-a9bf-5d34-9803-87d5c6cbdf99;1re;MA-S2;Mathématiques spé (2e groupe);57fc7404-fdd8-5517-8638-2b230f8f9489;4;2
+0261a116-ed20-5243-9970-e9211f13c63b;1re;HU-S2;HGGSP (2e groupe);0953e23c-c0a5-5fb8-8542-783c395c0c67;4;2
+a11e31c0-3a0a-5c8e-8292-a708085e9498;Tle;MA-S;Mathématiques spé;90e65c97-627b-5043-b4af-cbba2f214d26;6;0
+15632d87-0910-507a-aed3-0ee15c66e612;Tle;HU-S;HGGSP;91d68428-8197-5243-be4f-62d6db9e615b;6;0
+5f38de7e-18dd-5f49-8519-4858c3497c92;Tle;SV-S;SVT spé;2488d001-3c7e-5cd1-b51d-1f2462e91b9e;6;0
+08b08a17-4106-5e49-bc46-0f8a23fc2c94;Tle;PC-S;Physique-chimie spé;e566dae0-fe11-5adb-bb27-a2281983d3d6;6;1
+ee9718a8-c51c-535f-ac21-8d3535c79732;Tle;SE-S;SES spé;4b685202-2856-52e6-915d-dabb941327e1;6;1
+5da72273-a812-5a98-a3b4-a2629aeeaf30;Tle;SN-S;NSI;10cb9cc1-b57d-5352-84ea-590acbebb7f1;6;1
+047313e1-a48b-596c-9181-05a0ded4e52e;Tle;AN-S;LLCE Anglais;dacc25d5-89b4-52b4-8a2a-b7f1c1067faa;6;2
+0b7c3879-c277-5fb1-b40f-5c726444f901;Tle;MA-S2;Mathématiques spé (2e groupe);57fc7404-fdd8-5517-8638-2b230f8f9489;6;2
+f2fa20ef-0275-5108-ac54-f617de3da9de;Tle;HU-S2;HGGSP (2e groupe);0953e23c-c0a5-5fb8-8542-783c395c0c67;6;2

@@ -1,6 +1,6 @@
 //! Liens à vérifier (`/web/messages/liens-a-verifier`, D25) : un lien familial a été créé après une
-//! interdiction de communication posée par libellé. La direction décide, pour chaque lien, si la
-//! personne liée est visée (le lien reste sans communication) ou non (il redevient communicant), avec un
+//! interdiction posée par libellé, quel qu'en soit l'objet. La direction décide, pour chaque lien, si la
+//! personne liée est visée (l'espace famille reste fermé) ou non (il s'ouvre), avec un
 //! motif conservé au journal. Seul l'élève est nommé : aucun nom de parent, aucune adresse, aucun
 //! détail de l'interdiction n'est affiché ici.
 
@@ -81,7 +81,7 @@ pub fn PageLiensAVerifier() -> impl IntoView {
         <EnTetePage
             surtitre="Messagerie".to_string()
             titre="Liens à vérifier".to_string()
-            sous_titre="Un lien a été créé après une interdiction de communication : décidez s'il est concerné.".to_string()
+            sous_titre="Un lien a été créé après une interdiction posée sur un simple nom : l'espace famille reste fermé tant que vous n'avez pas décidé s'il est concerné.".to_string()
         />
         <Annonce message=annonce/>
         <Annonce message=Signal::derive(move || ecriture.annonce.get())/>
@@ -129,7 +129,7 @@ pub fn PageLiensAVerifier() -> impl IntoView {
         }}
         <Dialogue ouvert=ouvert titre="Décider pour ce lien" id="liens-decision">
             <p>
-                "La personne liée est-elle visée par l'interdiction de communiquer ? Votre décision et son motif sont conservés au journal."
+                "La personne liée est-elle visée par l'interdiction ? Votre décision et son motif sont conservés au journal."
             </p>
             <ChampTexte id="liens-motif" libelle="Motif de la décision" valeur=motif requis=true desactive=occupe/>
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
