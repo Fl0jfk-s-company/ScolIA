@@ -26,11 +26,15 @@ pub const MON_ESPACE_SALARIE: &str = "/web/rh/mon-espace";
 /// Missions du personnel (socle 6, P11e) : lecture pour tout le personnel, écriture selon `missions.gerer`.
 /// Échéances RH (socle 49, RH-W3) : réservées à `rh.echeances.lire`.
 pub const CAMPAGNE_PAIE: &str = "/web/paie/campagne";
-/// Calculs de paie (socle 49, RH12b) : lecture `paie.bulletins.lire`, lancement `paie.calculer`.
+/// Calculs de paie (socle 49, RH12b) : `paie.calculer` ou `paie.valider`.
 pub const CALCULS_PAIE: &str = "/web/paie/calculs";
-/// Recette parallèle de la paie (socle 49, RH22) : `paie.bulletins.lire` ou `paie.calculer`.
+/// Recette parallèle de la paie (socle 49, RH22) : `paie.calculer` ou `paie.valider`.
 pub const RECETTE_PAIE: &str = "/web/paie/recette";
 pub const CONGES_ARRETS_PAIE: &str = "/web/paie/conges-arrets";
+/// Mes bulletins de paie (socle 49, RH-W4) : le salarié lit les siens, expliqués ligne par ligne.
+pub const MES_BULLETINS_PAIE: &str = "/web/rh/mes-bulletins";
+/// Consulter un bulletin individuel sur motif (socle 49, RH16c) : `paie.bulletins.lire`.
+pub const BULLETINS_DIRECTION_PAIE: &str = "/web/paie/bulletins";
 /// Variables de paie du mois (socle 49, RH4) : `paie.variables.gerer` ou `paie.arreter`.
 pub const VARIABLES_PAIE: &str = "/web/paie/variables";
 /// Mes variables de paie (socle 49, RH4b) : le salarié voit les siennes et les conteste.
@@ -566,12 +570,26 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             MES_VARIABLES_PAIE,
             NomIcone::Agenda,
         ));
+        v.push(entree(
+            "Mes bulletins de paie",
+            MES_BULLETINS_PAIE,
+            NomIcone::Agenda,
+        ));
+    }
+    if droits.personnel && moteur.peut_voir_montants_paie() {
+        v.push(entree("Recette de la paie", RECETTE_PAIE, NomIcone::Agenda));
     }
     if droits.personnel && (moteur.peut_lire_calculs_paie() || moteur.peut_calculer_paie()) {
-        v.push(entree("Recette de la paie", RECETTE_PAIE, NomIcone::Agenda));
         v.push(entree(
             "Arrêts et congés payés (paie)",
             CONGES_ARRETS_PAIE,
+            NomIcone::Agenda,
+        ));
+    }
+    if droits.personnel && moteur.peut_lire_calculs_paie() {
+        v.push(entree(
+            "Consulter un bulletin (paie)",
+            BULLETINS_DIRECTION_PAIE,
             NomIcone::Agenda,
         ));
     }
@@ -588,7 +606,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if droits.personnel && moteur.peut_lire_echeances_rh() {
         v.push(entree("Échéances RH", ECHEANCES_RH, NomIcone::Agenda));
     }
-    if droits.personnel && (moteur.peut_lire_calculs_paie() || moteur.peut_calculer_paie()) {
+    if droits.personnel && moteur.peut_voir_montants_paie() {
         v.push(entree("Calculs de paie", CALCULS_PAIE, NomIcone::Agenda));
     }
     if droits.personnel && moteur.peut_parametrer_paie() {
@@ -981,6 +999,7 @@ mod tests {
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
                 MES_VARIABLES_PAIE,
+                MES_BULLETINS_PAIE,
                 MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
@@ -1015,6 +1034,7 @@ mod tests {
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
                 MES_VARIABLES_PAIE,
+                MES_BULLETINS_PAIE,
                 MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
@@ -1045,6 +1065,7 @@ mod tests {
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
                 MES_VARIABLES_PAIE,
+                MES_BULLETINS_PAIE,
                 MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
@@ -1114,6 +1135,7 @@ mod tests {
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
                 MES_VARIABLES_PAIE,
+                MES_BULLETINS_PAIE,
                 MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
@@ -1213,6 +1235,8 @@ mod tests {
             assert!(v.contains(&MISSIONS_PERSONNEL.to_string()), "{role}");
             assert!(v.contains(&MON_ESPACE_PERSONNEL.to_string()), "{role}");
             assert!(v.contains(&MON_ESPACE_SALARIE.to_string()), "{role}");
+            assert!(v.contains(&MES_BULLETINS_PAIE.to_string()), "{role}");
+            assert!(!v.contains(&BULLETINS_DIRECTION_PAIE.to_string()), "{role}");
         }
         for role in ["parent", "eleve"] {
             let v = adresses(droits_du_role(role), &DroitsMoteur::default());
@@ -1220,7 +1244,22 @@ mod tests {
             assert!(!v.contains(&MISSIONS_PERSONNEL.to_string()), "{role}");
             assert!(!v.contains(&MON_ESPACE_PERSONNEL.to_string()), "{role}");
             assert!(!v.contains(&MON_ESPACE_SALARIE.to_string()), "{role}");
+            assert!(!v.contains(&MES_BULLETINS_PAIE.to_string()), "{role}");
         }
+    }
+
+    #[test]
+    fn la_consultation_d_un_bulletin_suit_le_droit_de_lecture_de_la_paie() {
+        let avec = DroitsMoteur::new(vec![droit("paie.bulletins.lire", "etablissement")]);
+        let v = adresses(droits_du_role("administratif"), &avec);
+        assert!(v.contains(&BULLETINS_DIRECTION_PAIE.to_string()));
+        assert!(
+            !v.contains(&CALCULS_PAIE.to_string()),
+            "la lecture seule n'ouvre pas les calculs de tous"
+        );
+        assert!(!v.contains(&RECETTE_PAIE.to_string()));
+        let v = adresses(droits_du_role("administratif"), &DroitsMoteur::default());
+        assert!(!v.contains(&BULLETINS_DIRECTION_PAIE.to_string()));
     }
 
     #[test]

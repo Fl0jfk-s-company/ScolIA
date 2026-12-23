@@ -603,6 +603,7 @@ mod paie_rh16;
 mod paie_rh12_liste;
 mod paie_rh16_depot;
 mod paie_rh16_pdf;
+mod paie_rh16c;
 mod conseils_b3;
 mod conseils_b4;
 mod accueil_ac1;
@@ -1540,6 +1541,8 @@ mod tests_paie_rh13b;
 mod tests_paie_rh13e;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh16;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh16c;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh19b;
 #[cfg(all(test, feature = "labo"))]

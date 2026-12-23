@@ -18,7 +18,10 @@ async fn journal_refus() {
         return;
     };
     let c = cadre(&ent, &cast).await;
+    // Le droit de consultation seul (direction) ne donne pas le journal : il rend l'impôt et le net (R-RH58).
     donner(&ent, c.etab, c.gest, &["paie.bulletins.lire"]).await;
+    interdit(ent.paie_journal_a(c.etab, c.gest, SEC, Uuid::new_v4()).await);
+    donner(&ent, c.etab, c.gest, &["paie.calculer"]).await;
     interdit(
         ent.paie_journal_a(c.etab, c.valid, COMPTA, Uuid::new_v4())
             .await,

@@ -501,8 +501,14 @@ async fn calcul_validation_cumuls() {
         ent.paie_calculer_a(c.etab, c.gest, SEC, &nov, t(10, 11))
             .await,
     );
-    // Lecture : droit dédié ; rejeu identique.
-    interdit(ent.paie_calcul_a(c.etab, c.gest, SEC, k_oct.id).await);
+    // Lecture réservée à qui établit la paie : un compte direction avec la seule consultation motivée n'a ni les bulletins de
+    // tous, ni la liste des calculs, ni le journal (net et impôt de chacun, R-RH58).
+    let dir = cast.direction.user_id;
+    donner(&ent, c.etab, dir, &["paie.bulletins.lire"]).await;
+    interdit(ent.paie_calcul_a(c.etab, dir, "direction", k_oct.id).await);
+    interdit(ent.paie_calculs_a(c.etab, dir, "direction").await);
+    interdit(ent.paie_journal_a(c.etab, dir, "direction", k_oct.id).await);
+    interdit(ent.paie_comparaisons_a(c.etab, dir, "direction", k_oct.id).await);
     let relu = ent
         .paie_calcul_a(c.etab, c.valid, COMPTA, k_oct.id)
         .await

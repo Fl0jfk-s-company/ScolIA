@@ -115,7 +115,12 @@ impl DroitsMoteur {
         self.a("rh.parametrer")
     }
 
-    /// Lire les calculs de paie et leurs bulletins (`paie.bulletins.lire`, socle 49).
+    /// Voir les calculs de paie, avec nets et impôt de tous (`paie.calculer` ou `paie.valider`, R-RH58).
+    pub fn peut_voir_montants_paie(&self) -> bool {
+        self.a("paie.calculer") || self.a("paie.valider")
+    }
+
+    /// Consulter un bulletin sur motif, sans rien sur l'impôt (`paie.bulletins.lire`, socle 49).
     pub fn peut_lire_calculs_paie(&self) -> bool {
         self.a("paie.bulletins.lire")
     }
