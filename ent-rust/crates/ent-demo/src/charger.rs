@@ -724,14 +724,14 @@ pub async fn charger_compta(
 }
 
 /// Palier 8 : activation du module santé (B6 de la répétition à blanc). Parcours réel : un rôle « DPO (démo) » pour la
-/// déléguée à la protection des données, qui atteste l'avis favorable N-1 ; un rôle « Santé (démo) » pour l'admin
-/// (demande, activation, cercle de soins) ; l'infirmière scolaire entre dans le cercle. Rejouable (déjà en N-1 : rien).
+/// déléguée à la protection des données, qui atteste l'avis favorable N-1 ; un rôle « Santé (démo) » pour la cheffe
+/// d'établissement (demande, activation, cercle de soins) ; l'infirmière scolaire entre dans le cercle. Rejouable (déjà en N-1 : rien).
 /// Retourne le nombre d'éléments créés.
 pub async fn charger_sante(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> Result<usize, ErreurDemo> {
     use ent_auth::{Action, Portee};
     use ent_db::sante_s1::{AjoutMembre, Attester};
     use ent_db::{Droit, RoleSaisie};
-    // Les droits de santé de l'admin viennent du rôle « Santé (démo) » : le créer d'abord si besoin.
+    // Les droits de santé de la cheffe d'établissement viennent du rôle « Santé (démo) » : le créer d'abord si besoin.
     let mut n = 0;
     let roles = ent.list_roles_for_actor(etab, admin, "admin").await.map_err(etape("rôles"))?;
     let creer = |nom: &'static str, actions: Vec<Action>| {
@@ -786,20 +786,25 @@ pub async fn charger_sante(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> R
         let j = cs.iter().position(|s| *s == pid[i])?;
         Some((cm[j], cw[j]))
     };
-    let (Some(dpo), Some(inf)) = (trouver("protection des données"), trouver("Infirmière")) else {
+    let (Some(dpo), Some(inf), Some(chef)) =
+        (trouver("protection des données"), trouver("Infirmière"), trouver("Cheffe d'établissement"))
+    else {
         return Err(ErreurDemo::Manifeste);
     };
     let dpo_s = ent.login(dpo.0, dpo.1, etab).await.map_err(etape("connexion du DPO"))?;
     let inf_s = ent.login(inf.0, inf.1, etab).await.map_err(etape("connexion de l'infirmière"))?;
-    let _ = ent.attribuer_role_for_actor(etab, admin, "admin", ids[0], admin, None).await;
+    // Personne ne s'accorde à soi-même un droit de santé : l'admin le donne à la cheffe d'établissement, qui agit.
+    let chef_s = ent.login(chef.0, chef.1, etab).await.map_err(etape("connexion de la cheffe d'établissement"))?;
+    let (chef_id, chef_role) = (chef_s.user_id, chef_s.role.as_str());
+    let _ = ent.attribuer_role_for_actor(etab, admin, "admin", ids[0], chef_id, None).await;
     let _ = ent.attribuer_role_for_actor(etab, admin, "admin", ids[1], dpo_s.user_id, None).await;
 
-    let e = ent.sante_module_etat_for_actor(etab, admin, "admin").await.map_err(etape("état du module santé"))?;
+    let e = ent.sante_module_etat_for_actor(etab, chef_id, chef_role).await.map_err(etape("état du module santé"))?;
     if e.niveau == "n1" {
         return Ok(n);
     }
     if e.demande.is_none() {
-        ent.sante_module_demander_for_actor(etab, admin, "admin", "n1").await.map_err(etape("demande N-1"))?;
+        ent.sante_module_demander_for_actor(etab, chef_id, chef_role, "n1").await.map_err(etape("demande N-1"))?;
         n += 1;
     }
     let jour = ent_demo_jour();
@@ -818,10 +823,10 @@ pub async fn charger_sante(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> R
     }
     if !e.cercle.iter().any(|m| m.user_id == inf_s.user_id) {
         let m = AjoutMembre { user_id: inf_s.user_id, fonction: "infirmier".into(), du: jour, au: None };
-        ent.sante_cercle_ajouter_for_actor(etab, admin, "admin", m).await.map_err(etape("cercle de soins"))?;
+        ent.sante_cercle_ajouter_for_actor(etab, chef_id, chef_role, m).await.map_err(etape("cercle de soins"))?;
         n += 1;
     }
-    ent.sante_module_activer_for_actor(etab, admin, "admin", "n1").await.map_err(etape("activation N-1"))?;
+    ent.sante_module_activer_for_actor(etab, chef_id, chef_role, "n1").await.map_err(etape("activation N-1"))?;
     n += 1;
     Ok(n)
 }
