@@ -292,6 +292,8 @@ async fn comptabilite_http_sans_session_et_sans_droit() {
         (
             "GET",
             format!("/comptabilite/tresorerie/caisses/{id}/comptages"),
+            None,
+        ),
         ("GET", "/comptabilite/immobilisations".into(), None),
         (
             "POST",
@@ -335,8 +337,6 @@ async fn comptabilite_http_sans_session_et_sans_droit() {
             "PUT",
             "/comptabilite/fonds-dedies".into(),
             Some(json!({ "subvention_id": id, "exercice_id": id, "report_centimes": 0 })),
-        ),
-            None,
         ),
         (
             "POST",
