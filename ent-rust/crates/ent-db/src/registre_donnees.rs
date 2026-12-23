@@ -378,7 +378,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("cmp_element_echelle", "evaluations_pedagogie", Portee::Etablissement),
     t("cmp_element_niveau", "evaluations_pedagogie", Portee::Etablissement).exc(Exception::SansHorodatage, "table de liaison (élément, niveau), figée avec la version publiée"),
     t("cmp_elements_travailles", "evaluations_pedagogie", Portee::Etablissement),
-    t("cmp_elements_travailles_historique", "evaluations_pedagogie", Portee::Etablissement).exc(Exception::SansHorodatage, "ancienne valeur copiée : horodatée par saisi_le et remplace_le"),
+    t("cmp_elements_travailles_historique", "evaluations_pedagogie", Portee::Etablissement),
     t("cmp_parametre_annee", "evaluations_pedagogie", Portee::Etablissement),
     t("cmp_parametre_annee_journal", "evaluations_pedagogie", Portee::Etablissement),
     t("cmp_positionnement", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
