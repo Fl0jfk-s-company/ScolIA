@@ -1638,6 +1638,21 @@ async fn deux_payeurs_du_meme_foyer_chacun_sa_facture() {
     assert_eq!(somme_de(fm).await, sm, "la facture émise reste où elle est");
 }
 
+async fn interdire_sur(ent: &PgEnt, etab: Uuid, eleve: Uuid, personne: Uuid, par: Uuid) {
+    sqlx::query(
+        "INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
+         VALUES ($1, $2, $3, $4, ARRAY['remise'], 'decision_justice', 'Consigne', ent_aujourdhui_etab($2), $5)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(eleve)
+    .bind(personne)
+    .bind(par)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+}
+
 /// Famille recomposée : le couple paie ensemble pour un enfant, le père seul pour un autre. La belle-mère ne voit rien de cet
 /// enfant, sauf partage accordé ; elle lit alors, sans payer ni voir de mandat, et une interdiction referme.
 #[tokio::test]
@@ -1685,18 +1700,7 @@ async fn famille_recomposee_payeur_seul_et_partage() {
         .fetch_one(ent.pool_verif())
         .await
         .unwrap();
-    sqlx::query(
-        "INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
-         VALUES ($1, $2, $3, $4, ARRAY['remise'], 'decision_justice', 'Consigne', ent_aujourdhui_etab($2), $5)",
-    )
-    .bind(Uuid::new_v4())
-    .bind(etab)
-    .bind(aine)
-    .bind(personne)
-    .bind(u)
-    .execute(ent.pool_verif())
-    .await
-    .unwrap();
+    interdire_sur(&ent, etab, aine, personne, u).await;
     let vus = ent.foyer_ids_finances(etab, elle).await.unwrap();
     assert!(vus.contains(&f) && !vus.contains(&propre), "partage fermé, son compte commun gardé");
     sqlx::query("DELETE FROM ent_eleve_interdiction WHERE etablissement_id = $1 AND eleve_id = $2")
@@ -1706,6 +1710,21 @@ async fn famille_recomposee_payeur_seul_et_partage() {
         .await
         .unwrap();
     assert!(ent.foyer_ids_finances(etab, elle).await.unwrap().contains(&propre));
+
+    // Un compte se lit en entier : interdite pour un autre enfant qu'il paie seul, elle ne lit plus ce compte non plus.
+    let cadet = eleve(&ent, etab, "Cadet", d(2016, 3, 1), "externe").await;
+    payeur_compte(&ent, etab, cadet, lui, f, 100).await;
+    let lc = liens_de(&ent, etab, cadet).await;
+    ent.regler_payeurs_for_actor(etab, u, r, cadet, &[paie(lc[&lui], 100, Some(true))], None).await.unwrap();
+    assert!(ent.foyer_ids_finances(etab, elle).await.unwrap().contains(&propre), "même compte pour ses deux enfants");
+    interdire_sur(&ent, etab, cadet, personne, u).await;
+    assert!(!ent.foyer_ids_finances(etab, elle).await.unwrap().contains(&propre));
+    sqlx::query("DELETE FROM ent_eleve_interdiction WHERE etablissement_id = $1 AND eleve_id = $2")
+        .bind(etab)
+        .bind(cadet)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
 
     // Partage retiré : plus rien.
     ent.regler_payeurs_for_actor(etab, u, r, aine, &[paie(l[&lui], 100, None)], Some(&[])).await.unwrap();

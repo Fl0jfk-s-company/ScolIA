@@ -52,9 +52,7 @@ pub fn PageChangementsEdt() -> impl IntoView {
 #[component]
 fn VueFamille() -> impl IntoView {
     let enfants = LocalResource::new(|| async {
-        session::client()
-            .enfants_rubrique("emploi_du_temps")
-            .await
+        session::client().enfants_rubrique("emploi_du_temps").await
     });
     view! {
         {move || match enfants.get() {

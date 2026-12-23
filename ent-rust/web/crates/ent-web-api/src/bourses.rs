@@ -42,7 +42,8 @@ pub struct ReglageMontantsBourse {
 impl ApiClient {
     /// `GET /bourses/reglage-famille` (droit `bourses.gerer`).
     pub async fn bourses_reglage_famille(&self) -> Result<ReglageMontantsBourse, ApiError> {
-        self.appel(Methode::Get, "/bourses/reglage-famille", None).await
+        self.appel(Methode::Get, "/bourses/reglage-famille", None)
+            .await
     }
 
     /// `PUT /bourses/reglage-famille`.
@@ -50,8 +51,10 @@ impl ApiClient {
         &self,
         reglage: ReglageMontantsBourse,
     ) -> Result<ReglageMontantsBourse, ApiError> {
-        let corps = serde_json::json!({ "montants_aux_titulaires": reglage.montants_aux_titulaires });
-        self.appel(Methode::Put, "/bourses/reglage-famille", Some(corps)).await
+        let corps =
+            serde_json::json!({ "montants_aux_titulaires": reglage.montants_aux_titulaires });
+        self.appel(Methode::Put, "/bourses/reglage-famille", Some(corps))
+            .await
     }
 }
 

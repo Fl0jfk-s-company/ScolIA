@@ -7,8 +7,8 @@
 use chrono::NaiveDate;
 use ent_web_api::{
     ActionFicheDto, AjoutResponsableBody, ContactBody, EntreeChronologieDto, FicheEleveDto,
-    LienBody, LienEnAttenteEleveDto, MasquageDto, PayeurPartDto, PayeursBody, PersonneBody, PersonneDto,
-    ReglageResponsableInterditBody, ReglageResponsableInterditDto, ReglageRubrique,
+    LienBody, LienEnAttenteEleveDto, MasquageDto, PayeurPartDto, PayeursBody, PersonneBody,
+    PersonneDto, ReglageResponsableInterditBody, ReglageResponsableInterditDto, ReglageRubrique,
     ReglerRubriquesBody, ResponsableDto, RubriqueLienDto, RubriquesLienDto,
 };
 use uuid::Uuid;
@@ -441,7 +441,10 @@ pub struct SaisiePayeur {
 
 /// Corps à envoyer : les parts, qui paie seul, et qui voit sans payer (un payeur voit déjà : sa case de partage est ignorée).
 pub fn preparer_payeurs(saisies: &[SaisiePayeur]) -> Result<PayeursBody, String> {
-    let textes: Vec<(Uuid, String)> = saisies.iter().map(|s| (s.lien_id, s.part.clone())).collect();
+    let textes: Vec<(Uuid, String)> = saisies
+        .iter()
+        .map(|s| (s.lien_id, s.part.clone()))
+        .collect();
     let parts = parts_payeurs(&textes)?;
     if parts.is_empty() {
         return Err("Indiquez au moins un payeur.".into());
@@ -470,7 +473,8 @@ pub fn mention_payeur(r: &ResponsableDto) -> Option<String> {
         let seul = if r.paie_seul { ", paie seul" } else { "" };
         return Some(format!("payeur {} %{seul}", r.part_paiement.unwrap_or(0)));
     }
-    r.partage_finances.then(|| "voit les factures du foyer".to_string())
+    r.partage_finances
+        .then(|| "voit les factures du foyer".to_string())
 }
 
 /// Pièces d'identité acceptées au guichet : (code de l'API, libellé). Seul le TYPE est enregistré
@@ -635,7 +639,11 @@ pub fn preparer_rubriques(
 ) -> Result<ReglerRubriquesBody, String> {
     let rubriques: Vec<ReglageRubrique> = voulu
         .iter()
-        .filter(|(code, ouverte)| avant.iter().any(|r| r.code == *code && r.ouverte != *ouverte))
+        .filter(|(code, ouverte)| {
+            avant
+                .iter()
+                .any(|r| r.code == *code && r.ouverte != *ouverte)
+        })
         .map(|(code, ouverte)| ReglageRubrique {
             code: code.clone(),
             ouverte: *ouverte,
@@ -1015,10 +1023,24 @@ mod tests {
     #[test]
     fn payeurs_seuls_et_partage() {
         let id = Uuid::from_u128;
-        let s = |n, part: &str, seul, partage| SaisiePayeur { lien_id: id(n), part: part.into(), seul, partage };
+        let s = |n, part: &str, seul, partage| SaisiePayeur {
+            lien_id: id(n),
+            part: part.into(),
+            seul,
+            partage,
+        };
         assert!(preparer_payeurs(&[s(1, "", false, true)]).is_err());
-        let b = preparer_payeurs(&[s(1, "70", true, true), s(2, "30 %", false, false), s(3, "", true, true)]).unwrap();
-        let vus: Vec<_> = b.payeurs.iter().map(|p| (p.lien_id, p.part, p.seul)).collect();
+        let b = preparer_payeurs(&[
+            s(1, "70", true, true),
+            s(2, "30 %", false, false),
+            s(3, "", true, true),
+        ])
+        .unwrap();
+        let vus: Vec<_> = b
+            .payeurs
+            .iter()
+            .map(|p| (p.lien_id, p.part, p.seul))
+            .collect();
         assert_eq!(vus, [(id(1), 70, Some(true)), (id(2), 30, Some(false))]);
         assert_eq!(b.partages, Some(vec![id(3)]));
         let mut r = resp();
@@ -1031,23 +1053,40 @@ mod tests {
 
     #[test]
     fn seules_les_rubriques_changees_partent_avec_un_motif() {
-        let avant: Vec<RubriqueLienDto> = [("notes", true), ("messagerie", true), ("cahier", false)]
-            .map(|(code, ouverte)| RubriqueLienDto {
-                code: code.into(),
-                libelle: code.into(),
-                ouverte,
-                motif: None,
-                decide_le: None,
-            })
-            .into();
-        let voulu = |n, m, c| vec![("notes".to_string(), n), ("messagerie".to_string(), m), ("cahier".to_string(), c)];
+        let avant: Vec<RubriqueLienDto> =
+            [("notes", true), ("messagerie", true), ("cahier", false)]
+                .map(|(code, ouverte)| RubriqueLienDto {
+                    code: code.into(),
+                    libelle: code.into(),
+                    ouverte,
+                    motif: None,
+                    decide_le: None,
+                })
+                .into();
+        let voulu = |n, m, c| {
+            vec![
+                ("notes".to_string(), n),
+                ("messagerie".to_string(), m),
+                ("cahier".to_string(), c),
+            ]
+        };
         assert!(preparer_rubriques(&avant, &voulu(true, true, false), "motif").is_err());
         assert!(preparer_rubriques(&avant, &voulu(true, false, false), " ").is_err());
-        let d = preparer_rubriques(&avant, &voulu(true, false, true), " Demande de la mère ").unwrap();
-        let codes: Vec<(&str, bool)> = d.rubriques.iter().map(|r| (r.code.as_str(), r.ouverte)).collect();
+        let d =
+            preparer_rubriques(&avant, &voulu(true, false, true), " Demande de la mère ").unwrap();
+        let codes: Vec<(&str, bool)> = d
+            .rubriques
+            .iter()
+            .map(|r| (r.code.as_str(), r.ouverte))
+            .collect();
         assert_eq!(codes, [("messagerie", false), ("cahier", true)]);
         assert_eq!(d.motif, "Demande de la mère");
-        let mut droits = RubriquesLienDto { lien_id: Uuid::nil(), interdit: true, verrouille: false, rubriques: avant };
+        let mut droits = RubriquesLienDto {
+            lien_id: Uuid::nil(),
+            interdit: true,
+            verrouille: false,
+            rubriques: avant,
+        };
         assert!(phrase_rubriques(&droits, "M. X").contains("tout est fermé"));
         droits.verrouille = true;
         assert!(phrase_rubriques(&droits, "M. X").contains("rien ne peut"));

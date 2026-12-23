@@ -11,8 +11,8 @@ use std::net::SocketAddr;
 
 use ent_web_api::{ApiClient, ApiError, ResultatLien};
 use ent_web_app::modules::dossier::modele::{
-    contact_depuis, etat_lien, peut, preparer_payeurs, EtatLien, SaisiePayeur, SaisieResponsable, ACTION_PERSONNES,
-    ACTION_SUSPENDRE,
+    contact_depuis, etat_lien, peut, preparer_payeurs, EtatLien, SaisiePayeur, SaisieResponsable,
+    ACTION_PERSONNES, ACTION_SUSPENDRE,
 };
 use ent_web_server::labo::{self, Labo};
 use uuid::Uuid;
@@ -176,7 +176,10 @@ async fn fiche_parent_sans_email_suspension_payeurs_contacts() {
         partage: false,
     };
     let demande = preparer_payeurs(&[saisie(mere.lien_id, "100"), saisie(r.lien_id, "")]).unwrap();
-    let v = compta.regler_payeurs(harry, &demande).await.expect("payeurs");
+    let v = compta
+        .regler_payeurs(harry, &demande)
+        .await
+        .expect("payeurs");
     assert!(v.iter().any(|x| x.lien_id == mere.lien_id && x.est_payeur));
 
     // La direction suspend le lien de la mère : la fiche lui devient inaccessible.

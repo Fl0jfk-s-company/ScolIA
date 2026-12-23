@@ -51,7 +51,8 @@ pub fn PageBoursesPersonnel() -> impl IntoView {
 /// Qui voit les montants, côté famille. Absent si la personne n'a pas le droit de gérer les bourses.
 #[component]
 fn MontantsAuxFamilles(ecriture: Ecriture) -> impl IntoView {
-    let reglage = LocalResource::new(|| async { session::client().bourses_reglage_famille().await });
+    let reglage =
+        LocalResource::new(|| async { session::client().bourses_reglage_famille().await });
     view! {
         {move || reglage.get().and_then(Result::ok).map(|r| {
             let coche = RwSignal::new(r.montants_aux_titulaires);

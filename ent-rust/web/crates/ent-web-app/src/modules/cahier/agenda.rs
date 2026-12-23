@@ -57,11 +57,8 @@ fn nom_complet(e: &Enfant) -> String {
 
 #[component]
 fn VueFamille() -> impl IntoView {
-    let enfants = LocalResource::new(|| async {
-        session::client()
-            .enfants_rubrique("cahier")
-            .await
-    });
+    let enfants =
+        LocalResource::new(|| async { session::client().enfants_rubrique("cahier").await });
     view! {
         {move || match enfants.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement de vos enfants…"/> }.into_any(),

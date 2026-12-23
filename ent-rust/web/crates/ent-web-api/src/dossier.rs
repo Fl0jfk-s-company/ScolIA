@@ -78,7 +78,12 @@ impl ApiClient {
 
     /// `GET /dossier/liens/{id}/rubriques` : ce que ce responsable voit de l'espace famille.
     pub async fn rubriques_lien(&self, lien_id: Uuid) -> Result<RubriquesLienDto, ApiError> {
-        self.appel(Methode::Get, &format!("/dossier/liens/{lien_id}/rubriques"), None).await
+        self.appel(
+            Methode::Get,
+            &format!("/dossier/liens/{lien_id}/rubriques"),
+            None,
+        )
+        .await
     }
 
     /// `PUT /dossier/liens/{id}/rubriques` : ouvre ou ferme les rubriques citées.

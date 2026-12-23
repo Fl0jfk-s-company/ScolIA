@@ -273,10 +273,11 @@ pub use ent_types::discipline_d1 as discipline_types;
 pub use ent_types::dossier::{
     ActionFicheDto, AdresseParqueeDto, AdresseProtegeeDto, AjoutResponsableBody,
     AlertesProtectionDto, ConfirmationGuichetDto, ContactBody, ContactUrgenceDto,
-    EntreeChronologieDto, FicheEleveDto, InterdictionDto, LienBody, LienEnAttenteDto, PayeurPartDto, PayeursBody,
-    LienEnAttenteEleveDto, MasquageDto, MonLienEnAttenteDto, PersonneBody, PersonneDto,
-    ProtectionADeclarerDto, ProtectionFicheDto, ReglageResponsableInterditBody,
-    ReglageResponsableInterditDto, ReponseLienBody, ResponsableDto, ResumeSectionsDto, SectionsDto,
+    EntreeChronologieDto, FicheEleveDto, InterdictionDto, LienBody, LienEnAttenteDto,
+    LienEnAttenteEleveDto, MasquageDto, MonLienEnAttenteDto, PayeurPartDto, PayeursBody,
+    PersonneBody, PersonneDto, ProtectionADeclarerDto, ProtectionFicheDto,
+    ReglageResponsableInterditBody, ReglageResponsableInterditDto, ReponseLienBody, ResponsableDto,
+    ResumeSectionsDto, SectionsDto,
 };
 pub use ent_types::dossier_droits_parents::{
     ReglageRubrique, ReglerRubriquesBody, RubriqueLienDto, RubriquesLienDto,

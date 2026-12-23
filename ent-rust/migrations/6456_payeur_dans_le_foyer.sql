@@ -26,30 +26,46 @@ SELECT public.ent_rls_poser(ARRAY['ent_eleve_lien_finance']);
 
 -- Foyer débiteur d'un lien payeur : le compte propre de la personne, sinon son foyer.
 CREATE OR REPLACE FUNCTION public.ent_lien_debiteur(p_etab UUID, p_lien UUID, p_foyer UUID) RETURNS uuid
-LANGUAGE sql STABLE AS $$
+LANGUAGE sql STABLE
+SET search_path = pg_catalog, public, pg_temp
+AS $$
     SELECT COALESCE((SELECT f.foyer_payeur_id FROM public.ent_eleve_lien_finance f
                       WHERE f.etablissement_id = p_etab AND f.lien_id = p_lien), p_foyer);
 $$;
 
 -- Qui VOIT quel compte : les payeurs (même visés par une interdiction : ce sont leurs factures) et l'adulte du même foyer à qui
 -- le partage est accordé, sans interdiction en cours. Seul `payeur` agit (mandat, relance, paiement).
+-- `payeurs` reprend les conditions de `ent_eleve_lien_actif` sans lire cette vue : 121 et 260 la suppriment à chaque rejeu.
 CREATE OR REPLACE VIEW public.ent_eleve_lien_finances WITH (security_invoker = true) AS
-SELECT l.etablissement_id, l.eleve_id, l.user_id, l.personne_id,
-       public.ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) AS foyer_id, true AS payeur
-  FROM public.ent_eleve_lien_actif l
- WHERE l.est_payeur AND l.foyer_id IS NOT NULL
+WITH payeurs AS (
+    SELECT l.id, l.etablissement_id, l.eleve_id, l.user_id, l.personne_id, l.foyer_id AS vie,
+           public.ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) AS debiteur
+      FROM public.ent_eleve_lien l
+      JOIN public.ent_personne p ON p.id = l.personne_id AND p.etablissement_id = l.etablissement_id
+     WHERE l.est_payeur AND l.foyer_id IS NOT NULL AND l.suspendu_le IS NULL AND p.fusionnee_dans IS NULL
+       AND (l.date_debut IS NULL OR l.date_debut <= public.ent_aujourdhui_etab(l.etablissement_id))
+       AND (l.date_fin IS NULL OR l.date_fin >= public.ent_aujourdhui_etab(l.etablissement_id)))
+SELECT etablissement_id, eleve_id, user_id, personne_id, debiteur AS foyer_id, true AS payeur FROM payeurs
 UNION ALL
-SELECT s.etablissement_id, s.eleve_id, s.user_id, s.personne_id,
-       public.ent_lien_debiteur(p.etablissement_id, p.id, p.foyer_id), false
+SELECT s.etablissement_id, s.eleve_id, s.user_id, s.personne_id, p.debiteur, false
   FROM public.ent_eleve_lien_finance f
   JOIN public.ent_eleve_lien_famille s ON s.etablissement_id = f.etablissement_id AND s.id = f.lien_id
-  JOIN public.ent_eleve_lien_actif p ON p.etablissement_id = s.etablissement_id AND p.eleve_id = s.eleve_id
-                                    AND p.foyer_id = s.foyer_id AND p.id <> s.id AND p.est_payeur
- WHERE f.partage_finances AND NOT s.est_payeur;
+  JOIN payeurs p ON p.etablissement_id = s.etablissement_id AND p.eleve_id = s.eleve_id AND p.vie = s.foyer_id AND p.id <> s.id
+ WHERE f.partage_finances AND NOT s.est_payeur
+   -- Un compte se lit en entier : une interdiction pour un autre enfant facturé sur ce compte ferme aussi le partage.
+   AND NOT EXISTS (
+        SELECT 1 FROM payeurs q
+          JOIN public.ent_eleve_interdiction i ON i.etablissement_id = q.etablissement_id AND i.eleve_id = q.eleve_id
+         WHERE q.etablissement_id = p.etablissement_id AND q.debiteur = p.debiteur
+           AND i.levee_le IS NULL AND i.du <= public.ent_aujourdhui_etab(i.etablissement_id)
+           AND (i.au IS NULL OR i.au >= public.ent_aujourdhui_etab(i.etablissement_id))
+           AND i.personne_id IN (SELECT public.ent_internat_personne_chaine(s.etablissement_id, s.personne_id)));
 
 -- Fil « facturation » : participants payeurs du compte.
 CREATE OR REPLACE FUNCTION ent_msg_peupler_famille(p_fil UUID) RETURNS INTEGER
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp
+AS $$
 DECLARE
     f ent_msg_fil%ROWTYPE;
     n INTEGER := 0;
@@ -176,7 +192,9 @@ $$;
 CREATE OR REPLACE FUNCTION ent_fin_compte_du_foyer(
     p_etab UUID, p_foyer UUID, p_par UUID DEFAULT NULL, p_origine TEXT DEFAULT 'reprise')
 RETURNS UUID
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp
+AS $$
 DECLARE
     v_compte UUID;
     v_personnes UUID[];
@@ -224,7 +242,9 @@ $$;
 CREATE OR REPLACE FUNCTION ent_fin_reprendre_comptes(p_etab UUID, p_par UUID DEFAULT NULL)
 RETURNS TABLE (comptes_crees INTEGER, pieces_rattachees INTEGER, foyers_a_verifier INTEGER,
                designations_creees INTEGER, eleves_a_verifier INTEGER)
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp
+AS $$
 DECLARE
     v_avant INTEGER;
     v_apres INTEGER;
@@ -338,7 +358,9 @@ CREATE TABLE IF NOT EXISTS public.brs_reglage_famille (
 SELECT public.ent_rls_poser(ARRAY['brs_reglage_famille']);
 
 CREATE OR REPLACE FUNCTION public.ent_brs_montants_visibles(p_etab UUID, p_eleve UUID, p_user UUID) RETURNS boolean
-LANGUAGE sql STABLE AS $$
+LANGUAGE sql STABLE
+SET search_path = pg_catalog, public, pg_temp
+AS $$
     SELECT EXISTS (SELECT 1 FROM public.ent_eleve_lien_finances f
                     WHERE f.etablissement_id = p_etab AND f.eleve_id = p_eleve AND f.user_id = p_user)
         OR EXISTS (SELECT 1 FROM public.ent_eleve_compte ec

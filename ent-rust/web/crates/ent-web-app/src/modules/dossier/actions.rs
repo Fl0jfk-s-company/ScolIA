@@ -16,8 +16,9 @@ use leptos::task::spawn_local;
 use uuid::Uuid;
 
 use super::modele::{
-    contact_depuis, libelle_demande, message_guichet, nom_personne, phrase_rubriques, piece_a_envoyer,
-    preparer_payeurs, preparer_rubriques, trier_demandes, valider_motif, SaisiePayeur, SaisieResponsable, CASE_VERIFICATION, PIECES_IDENTITE,
+    contact_depuis, libelle_demande, message_guichet, nom_personne, phrase_rubriques,
+    piece_a_envoyer, preparer_payeurs, preparer_rubriques, trier_demandes, valider_motif,
+    SaisiePayeur, SaisieResponsable, CASE_VERIFICATION, PIECES_IDENTITE,
 };
 use crate::noyau::{reconnexion, session};
 
@@ -166,7 +167,8 @@ pub fn DialoguePayeurs(
                 partage: RwSignal::new(r.partage_finances),
                 a_un_foyer: r.foyer_id.is_some(),
                 foyer_partage: r.foyer_id.is_some()
-                    && l.iter().any(|a| a.lien_id != r.lien_id && a.foyer_id == r.foyer_id),
+                    && l.iter()
+                        .any(|a| a.lien_id != r.lien_id && a.foyer_id == r.foyer_id),
             })
             .collect()
     });
@@ -220,7 +222,7 @@ pub fn DialoguePayeurs(
                             <Case id=format!("seul-{id}") libelle=format!("{nom} paie seul, avec son propre compte") coche=s.seul/>
                         </Show>
                         <Show when=move || s.foyer_partage && !paie()>
-                            <Case id=format!("partage-{id}") libelle=format!("{nom_partage} voit les factures du payeur de son foyer, sans payer") coche=s.partage/>
+                            <Case id=format!("partage-{id}") libelle=format!("{nom_partage} voit toutes les factures du compte du payeur de son foyer, sans payer") coche=s.partage/>
                         </Show>
                     }
                 }).collect_view()}
@@ -506,16 +508,22 @@ fn FormulaireRubriques(
     let erreur = RwSignal::new(None::<String>);
     let en_cours = RwSignal::new(false);
     let envoyer = Callback::new(move |_| {
-        let voulu: Vec<(String, bool)> =
-            choix.with_value(|c| c.iter().map(|(code, _, s)| (code.clone(), s.get_untracked())).collect());
-        let demande = match avant.with_value(|a| preparer_rubriques(a, &voulu, &motif.get_untracked())) {
-            Ok(d) => d,
-            Err(e) => return erreur.set(Some(e)),
-        };
+        let voulu: Vec<(String, bool)> = choix.with_value(|c| {
+            c.iter()
+                .map(|(code, _, s)| (code.clone(), s.get_untracked()))
+                .collect()
+        });
+        let demande =
+            match avant.with_value(|a| preparer_rubriques(a, &voulu, &motif.get_untracked())) {
+                Ok(d) => d,
+                Err(e) => return erreur.set(Some(e)),
+            };
         erreur.set(None);
         en_cours.set(true);
         spawn_local(async move {
-            let res = session::client().regler_rubriques_lien(lien_id, &demande).await;
+            let res = session::client()
+                .regler_rubriques_lien(lien_id, &demande)
+                .await;
             en_cours.set(false);
             match res {
                 Ok(_) => {

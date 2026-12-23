@@ -72,6 +72,8 @@ par enfant ; une case partage les données financières avec l'autre adulte.
 - **Coffre** : un document financier s'adresse à un payeur (`qualite_exigee`), et non au titulaire de l'autorité parentale.
 - **Bourses et aides** : échelon et montants au payeur, au partage et à l'élève majeur (`ent_brs_montants_visibles`). L'autre
   titulaire suit le dossier sans les montants, sauf réglage de l'établissement (`/web/bourses`) ou élève sans payeur.
+- Le partage se coche enfant par enfant, mais ouvre **tout le compte** du payeur : une facture réunit les enfants d'un compte. Une
+  interdiction en cours pour un seul de ces enfants ferme donc le partage.
 - Le partage ne couvre pas la part d'un voyage : seul le payeur la voit.
 
 ## 5. Preuves attendues
