@@ -960,6 +960,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::comptabilite::routes());
     let r = r.merge(crate::comptabilite_achats::routes());
     let r = r.merge(crate::comptabilite_regie::routes());
+    let r = r.merge(crate::comptabilite_notes_frais::routes());
+    let r = r.merge(crate::comptabilite_recurrences::routes());
     // Socle 49 (paie et personnel) : routes `/rh/*` (`paie_rh.rs`).
     let r = r.merge(crate::paie_rh::routes());
     let r = r.merge(crate::comptabilite_pieces::routes());

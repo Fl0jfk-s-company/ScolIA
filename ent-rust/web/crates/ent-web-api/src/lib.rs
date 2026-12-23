@@ -47,6 +47,8 @@ mod comptabilite;
 mod comptabilite_achats;
 mod comptabilite_pieces;
 mod comptabilite_regie;
+mod comptabilite_notes_frais;
+mod comptabilite_recurrences;
 mod demandes;
 mod discipline_d1;
 mod discipline_d2;
