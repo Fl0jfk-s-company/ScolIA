@@ -199,7 +199,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
         if let Some(classe) = classe {
-            if matches!(crate::competences_c2::c_etat_periode(&mut tx, etab, cmd.periode_id, classe).await?.as_deref(), Some("appreciations_closes" | "conseil_tenu" | "close")) {
+            if matches!(crate::competences_c2::c_etat_periode_verrouille(&mut tx, etab, cmd.periode_id, classe).await?.as_deref(), Some("appreciations_closes" | "conseil_tenu" | "close")) {
                 return Err(refus(RefusMetier::Conflit, "appréciations closes : la synthèse ne se modifie plus (correction par la direction)"));
             }
         }

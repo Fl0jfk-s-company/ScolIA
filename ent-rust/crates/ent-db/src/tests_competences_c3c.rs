@@ -2,6 +2,7 @@
 
 use uuid::Uuid;
 use crate::competences_c3c::{DeclarerProjet, RattacherEleve};
+use crate::service::{EntDbError, RefusMetier};
 use crate::tests_evaluations::{labo, monde};
 
 fn projet(m: &crate::tests_evaluations::Monde, nature: &str) -> DeclarerProjet {
@@ -11,7 +12,7 @@ fn projet(m: &crate::tests_evaluations::Monde, nature: &str) -> DeclarerProjet {
         thematique: Some("Transition écologique".into()),
         intitule: "Potager du collège".into(),
         description: String::new(),
-        du: chrono::NaiveDate::from_ymd_opt(2031, 9, 15).unwrap(),
+        du: domain_eleve::debut_annee_scolaire(domain_eleve::horloge::jour_paris()) + chrono::Duration::days(14),
         au: None,
         cours_ids: vec![m.cours_maths],
     }
@@ -155,4 +156,41 @@ async fn les_projets_d_un_eleve_sans_doublon_et_avec_les_fiches_absorbees() {
         .await
         .unwrap();
     assert_eq!(ent.competences_projets_eleve_for_actor(etab, dir, "direction", garde).await.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn les_dates_d_un_projet_restent_dans_l_annee() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let m = monde(&ent, &cast).await;
+    let (etab, prof) = (m.etab, cast.prof.user_id);
+    let (debut, fin): (chrono::NaiveDate, chrono::NaiveDate) = sqlx::query_as("SELECT date_debut, date_fin FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(m.annee_eva)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    let jour = chrono::Duration::days(1);
+    let avec = |du, au| DeclarerProjet { du, au, ..projet(&m, "epi") };
+    for (du, au) in [(debut - jour, None), (fin + jour, None), (debut, Some(fin + jour))] {
+        let r = ent.competences_projet_declarer_for_actor(etab, prof, "prof", avec(du, au)).await;
+        assert!(matches!(r, Err(EntDbError::Refus(RefusMetier::Invalide, "les dates du projet sortent de l'année scolaire"))), "{du} {au:?}");
+    }
+    assert!(ent.competences_projet_declarer_for_actor(etab, prof, "prof", avec(debut, Some(fin))).await.is_ok());
+    let p = ent.competences_projet_declarer_for_actor(etab, prof, "prof", avec(debut, None)).await.unwrap();
+    let r = ent.competences_projet_clore_for_actor(etab, prof, "prof", p.id, fin + jour).await;
+    assert!(matches!(r, Err(EntDbError::Refus(RefusMetier::Invalide, "la date de clôture sort de l'année scolaire"))));
+    assert_eq!(ent.competences_projet_clore_for_actor(etab, prof, "prof", p.id, fin).await.unwrap().au, Some(fin));
+}
+
+#[tokio::test]
+async fn la_lecture_des_projets_d_un_eleve_suit_la_garde_du_rattachement() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let m = monde(&ent, &cast).await;
+    let (etab, eleve) = (m.etab, m.eleves[0]);
+    for (acteur, role) in [(cast.cpe.user_id, "cpe"), (cast.administratif.user_id, "administratif"), (cast.parent_lea.user_id, "parent")] {
+        let r = ent.competences_projets_eleve_for_actor(etab, acteur, role, eleve).await;
+        assert!(matches!(r, Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))), "{role}");
+    }
+    assert!(ent.competences_projets_eleve_for_actor(etab, cast.direction.user_id, "direction", eleve).await.is_ok());
+    assert!(ent.competences_projets_eleve_for_actor(etab, cast.admin.user_id, "admin", eleve).await.is_ok());
 }

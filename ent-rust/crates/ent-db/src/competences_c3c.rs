@@ -81,13 +81,10 @@ impl PgEnt {
             return Err(refus(RefusMetier::Invalide, "nature, intitulé, thématique, description ou dates invalides"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let annee: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(cmd.annee_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
-        annee.ok_or_else(introuvable)?;
+        let (debut, fin) = bornes_annee(&mut tx, etab, cmd.annee_id).await?;
+        if cmd.du < debut || cmd.du > fin || cmd.au.is_some_and(|au| au > fin) {
+            return Err(refus(RefusMetier::Invalide, "les dates du projet sortent de l'année scolaire"));
+        }
         for c in &cmd.cours_ids {
             let ok: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_cours WHERE etablissement_id = $1 AND id = $2 AND annee_id = $3")
                 .bind(etab)
@@ -131,14 +128,14 @@ impl PgEnt {
     pub async fn competences_projet_clore_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, projet: Uuid, au: NaiveDate) -> Result<ProjetVue, EntDbError> {
         self.c1_exiger(etab, acteur, role, Action::CompetencesProjetDeclarer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let ligne: Option<(NaiveDate, Option<NaiveDate>, Option<DateTime<Utc>>, Uuid)> =
-            sqlx::query_as("SELECT du, au, clos_le, cree_par FROM cmp_projet WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+        let ligne: Option<(NaiveDate, Option<NaiveDate>, Option<DateTime<Utc>>, Uuid, Uuid)> =
+            sqlx::query_as("SELECT du, au, clos_le, cree_par, annee_id FROM cmp_projet WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
                 .bind(etab)
                 .bind(projet)
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(db)?;
-        let (du, fin_prevue, clos_le, auteur) = ligne.ok_or_else(introuvable)?;
+        let (du, fin_prevue, clos_le, auteur, annee) = ligne.ok_or_else(introuvable)?;
         if auteur != acteur && !matches!(Role::parse(role), Some(Role::Admin | Role::Direction)) {
             let jour = jour_etab(&mut tx, etab).await?;
             let prof: bool = sqlx::query_scalar(
@@ -164,6 +161,9 @@ impl PgEnt {
         } else {
             if au < du {
                 return Err(refus(RefusMetier::Invalide, "date de fin antérieure au début"));
+            }
+            if au > bornes_annee(&mut tx, etab, annee).await?.1 {
+                return Err(refus(RefusMetier::Invalide, "la date de clôture sort de l'année scolaire"));
             }
             if fin_prevue.is_some_and(|f| au > f) {
                 return Err(refus(RefusMetier::Conflit, "la clôture ne repousse pas la fin du projet"));
@@ -260,8 +260,10 @@ impl PgEnt {
 
     /// Projets d'un élève (rattachements en cours ou passés), pour le bilan périodique.
     pub async fn competences_projets_eleve_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Vec<ProjetVue>, EntDbError> {
-        // Même garde élève par élève que les positionnements (C2).
-        if !est_personnel(role) || !self.autoriser_eleve(etab, acteur, role, Action::CompetencesEvaluer, eleve).await? {
+        // Même garde que le rattachement : direction/administrateur, ou `competences.evaluer` sur l'élève. Plus stricte que
+        // la lecture des positionnements (C2), qui admet aussi le coordonnateur du dispositif de l'élève.
+        let admin = matches!(Role::parse(role), Some(Role::Admin | Role::Direction));
+        if !est_personnel(role) || (!admin && !self.autoriser_eleve(etab, acteur, role, Action::CompetencesEvaluer, eleve).await?) {
             return Err(introuvable());
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -303,6 +305,16 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(out)
     }
+}
+
+async fn bornes_annee(conn: &mut sqlx::PgConnection, etab: Uuid, annee: Uuid) -> Result<(NaiveDate, NaiveDate), EntDbError> {
+    sqlx::query_as("SELECT date_debut, date_fin FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(annee)
+        .fetch_optional(conn)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)
 }
 
 async fn projet_vue(conn: &mut sqlx::PgConnection, etab: Uuid, id: Uuid) -> Result<ProjetVue, EntDbError> {
