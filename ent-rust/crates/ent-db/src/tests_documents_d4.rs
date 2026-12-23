@@ -287,6 +287,52 @@ fn introuvable(e: &EntDbError) -> bool {
 
 // ───────────────────────── Coffres ─────────────────────────
 
+/// Un titulaire visé par une interdiction (ici, remise) ne lit plus les documents de l'enfant, sauf ce qu'il paie ; il ne
+/// reçoit pas les suivants ; la levée lui rend tout.
+#[tokio::test]
+async fn t_interdiction_ferme_le_coffre_sauf_l_argent() {
+    let Some(w) = W::nouveau().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let eleve = w.eleve("Durand", "Nora").await;
+    w.lier(eleve, &w.lily, true).await;
+    w.lier(eleve, &w.tom, true).await;
+    let (certificat, facture) = (w.certificat(eleve).await, w.certificat(eleve).await);
+    let poser = |sql: &'static str| {
+        sqlx::query(sql).bind(w.m.etab).bind(eleve).bind(w.tom.personne).bind(facture.document_id).execute(w.ent.pool_verif())
+    };
+    // Le domaine d'un document est immuable : gardes suspendues dans cette seule transaction pour en faire une facture.
+    let mut t = w.ent.pool_verif().begin().await.unwrap();
+    sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *t).await.unwrap();
+    sqlx::query("UPDATE ent_doc_document SET domaine = 'financier' WHERE etablissement_id = $1 AND id = $2")
+        .bind(w.m.etab)
+        .bind(facture.document_id)
+        .execute(&mut *t)
+        .await
+        .unwrap();
+    t.commit().await.unwrap();
+    let tom = w.parent(&w.tom);
+    assert_eq!(w.coffre(&tom).await.len(), 2, "témoin");
+    poser(
+        "INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
+         SELECT gen_random_uuid(), $1, $2, $3, ARRAY['remise'], 'decision_justice', 'Prévenir', ent_aujourdhui_etab($1), $3
+          WHERE $4::uuid IS NOT NULL",
+    )
+    .await
+    .unwrap();
+    let lus: Vec<Uuid> = w.coffre(&tom).await.iter().map(|l| l.document_id).collect();
+    assert_eq!(lus, [facture.document_id], "seul le document financier reste");
+    assert_ne!(certificat.document_id, facture.document_id);
+    assert_eq!(w.certificat(eleve).await.exemplaires.len(), 1, "le document suivant ne va qu'à l'autre titulaire");
+    poser(
+        "UPDATE ent_eleve_interdiction SET levee_le = now(), levee_par = decide_par, levee_motif = 'essai'
+          WHERE etablissement_id = $1 AND eleve_id = $2 AND personne_id = $3 AND $4::uuid IS NOT NULL",
+    )
+    .await
+    .unwrap();
+    assert_eq!(w.coffre(&tom).await.len(), 2, "levée");
+}
+
 #[tokio::test]
 async fn t_parents_separes_deux_coffres() {
     let Some(w) = W::nouveau().await else {

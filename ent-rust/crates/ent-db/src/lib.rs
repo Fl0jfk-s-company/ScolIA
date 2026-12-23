@@ -157,6 +157,7 @@ pub mod sante_s2b;
 pub mod sante_s2c;
 pub mod sante_s3;
 pub mod sante_s7;
+pub mod sante_s7_pays;
 pub mod inclusion_in1;
 pub mod inclusion_in2;
 pub mod inclusion_in2b;
@@ -659,6 +660,10 @@ pub mod personnels_acces;
 mod personnels_fiche;
 pub mod personnels_delegations;
 pub mod personnels_depart;
+pub mod periscolaire;
+pub mod periscolaire_suites;
+pub mod personnels_planning;
+pub mod personnels_renouvellement;
 pub mod personnels_revue;
 pub mod personnels_equipes;
 pub mod personnels_missions;
@@ -834,6 +839,8 @@ pub use edt_repo::{jour_semaine_iso, EdtCreneau};
 pub use domain_eleve::horloge::jour_paris;
 pub use domain_eleve::{EdtException, EdtExceptionKind};
 pub use domain_eleve::{Annonce, AudienceAnnonce, CreerAnnonce, StatutAnnonce};
+pub mod famille_restreinte;
+pub use famille_restreinte::ReglageResponsableInterdit;
 pub mod messagerie_m0b;
 pub mod voyages;
 pub mod voyages_argent;
@@ -856,6 +863,15 @@ pub mod voyages_journal_repo;
 pub mod voyages_rappels;
 pub mod voyages_reactions;
 pub mod materiel_m1;
+pub mod voyages_appel;
+pub mod voyages_appel_etape;
+pub mod voyages_ariane;
+pub mod voyages_terrain;
+pub mod voyages_bilan;
+pub mod voyages_conservation;
+pub mod voyages_ia;
+pub mod voyages_deliberation;
+pub mod voyages_programmation;
 pub mod materiel_m3;
 pub mod materiel_m4;
 pub mod materiel_m5;
@@ -900,7 +916,7 @@ pub use champs_chiffres::{
 };
 pub use sms_repo::SmsOutboxRow;
 pub use push_repo::PushDevice;
-pub use service::EnfantFamille;
+pub use service::{EnfantFamille, UsageEnfants};
 pub use service::CompteEleveProvisionne;
 pub use service::ReglagePool;
 pub use matiere_repo::{CreateMatiere, Matiere};
@@ -1146,6 +1162,14 @@ mod tests_personnels_p7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paiements_p2;
 #[cfg(all(test, feature = "labo"))]
+mod tests_periscolaire;
+#[cfg(all(test, feature = "labo"))]
+mod tests_periscolaire_suites;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p15;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p16;
+#[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p8;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p9;
@@ -1195,6 +1219,8 @@ mod tests_assiduite_as11b;
 mod tests_assiduite_as10;
 #[cfg(all(test, feature = "labo"))]
 mod tests_assiduite_tableau;
+#[cfg(all(test, feature = "labo"))]
+mod tests_famille_restreinte;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inscriptions;
 #[cfg(all(test, feature = "labo"))]
@@ -1557,6 +1583,24 @@ mod tests_materiel_m4;
 mod tests_materiel_m5;
 #[cfg(test)]
 mod tests_voyages_v7;
+#[cfg(test)]
+mod tests_voyages_v10;
+#[cfg(test)]
+mod tests_voyages_v3a;
+#[cfg(test)]
+mod tests_voyages_v6a;
+#[cfg(test)]
+mod tests_voyages_v8;
+#[cfg(test)]
+mod tests_voyages_v9;
+#[cfg(test)]
+mod tests_voyages_v5;
+#[cfg(test)]
+mod tests_voyages_v11;
+#[cfg(test)]
+mod tests_voyages_v15;
+#[cfg(test)]
+mod tests_voyages_v12;
 #[cfg(test)]
 mod tests_voyages_v0c;
 #[cfg(all(test, feature = "labo"))]

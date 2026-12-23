@@ -107,7 +107,8 @@ pub(crate) async fn compte_de_agent(
 }
 
 /// Comptes à prévenir d'une convocation d'examen : le compte de l'élève (quel que soit son âge) et ses responsables sollicitables
-/// avec autorité parentale ; pour un élève **majeur**, les responsables ne reçoivent la copie que si la règle de l'établissement
+/// avec autorité parentale, jamais un parent visé par une interdiction (il ne lit pas non plus la convocation) ; pour un
+/// élève **majeur**, les responsables ne reçoivent la copie que si la règle de l'établissement
 /// `copie_convocation_majeur` le veut (défaut : oui, comme la lecture des convocations).
 pub(crate) async fn comptes_convoques(
     conn: &mut PgConnection,
@@ -120,7 +121,7 @@ pub(crate) async fn comptes_convoques(
              WHERE ec.etablissement_id = $1 AND ec.eleve_id = $2 AND ec.user_id IS NOT NULL
             UNION ALL
             SELECT l.user_id
-              FROM ent_eleve_lien_sollicitable l
+              FROM ent_eleve_lien_famille_sollicitable l
               JOIN ent_eleve m ON m.etablissement_id = l.etablissement_id AND m.id = l.eleve_id
              WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.user_id IS NOT NULL AND l.autorite_parentale
                AND (NOT coalesce(ent_eleve_est_majeur(m.date_naissance, m.date_naissance_precision, m.date_naissance_statut,

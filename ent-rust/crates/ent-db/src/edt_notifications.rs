@@ -490,7 +490,7 @@ async fn destinataires(
     // Responsables au lien actif, si l'élève est mineur et sans interdiction de communication (R-E32, socle 4).
     let jour_ref = jours.first().copied().unwrap_or(s.jour);
     let parents: Vec<(Uuid, Uuid)> = sqlx::query_as(
-        "SELECT DISTINCT l.user_id, l.eleve_id FROM ent_eleve_lien_actif l
+        "SELECT DISTINCT l.user_id, l.eleve_id FROM ent_eleve_lien_famille l
            JOIN ent_membership m ON m.user_id = l.user_id AND m.etablissement_id = l.etablissement_id
            JOIN ent_eleve e ON e.id = l.eleve_id AND e.etablissement_id = l.etablissement_id
           WHERE l.etablissement_id = $1 AND l.eleve_id = ANY($2) AND m.role = 'parent' AND l.user_id IS NOT NULL

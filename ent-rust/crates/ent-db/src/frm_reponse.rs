@@ -101,7 +101,7 @@ async fn qualite_repondant(
         return Ok(None);
     }
     let tit: Option<(i32,)> = sqlx::query_as(
-        "SELECT 1 FROM ent_eleve_lien_communicant
+        "SELECT 1 FROM ent_eleve_lien_famille
           WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3 AND autorite_parentale LIMIT 1",
     )
     .bind(etab)
@@ -133,7 +133,7 @@ impl PgEnt {
                 AND (f.echeance IS NULL OR f.echeance > now())
                 AND (
                     (f.unite <> 'eleve_lui_meme' AND NOT ent_eleve_decide_seul(f.etablissement_id, c.eleve_id)
-                     AND EXISTS (SELECT 1 FROM ent_eleve_lien_communicant l
+                     AND EXISTS (SELECT 1 FROM ent_eleve_lien_famille l
                                   WHERE l.etablissement_id = f.etablissement_id AND l.eleve_id = c.eleve_id
                                     AND l.user_id = $2 AND l.autorite_parentale))
                     OR (EXISTS (SELECT 1 FROM ent_eleve_compte k
