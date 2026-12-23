@@ -37,7 +37,7 @@ $$;
 -- le partage est accordé, sans interdiction en cours. Seul `payeur` agit (mandat, relance, paiement).
 -- `payeurs` reprend les conditions de `ent_eleve_lien_actif` sans lire cette vue : 121 et 260 la suppriment à chaque rejeu.
 CREATE OR REPLACE VIEW public.ent_eleve_lien_finances WITH (security_invoker = true) AS
-WITH payeurs AS (
+WITH payeurs AS NOT MATERIALIZED (
     SELECT l.id, l.etablissement_id, l.eleve_id, l.user_id, l.personne_id, l.foyer_id AS vie,
            public.ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) AS debiteur
       FROM public.ent_eleve_lien l
