@@ -12,7 +12,8 @@
 # Options de « installer » :
 #   --jour AAAA-MM-JJ     jour de la démo pour la génération des données (défaut : aujourd'hui, ou le prochain
 #                         jour ouvré si c'est un week-end : le moteur ne génère pas de séance dans le passé)
-#   --propre              repart d'une base vierge (= reinit, puis installe) : à faire la veille et le matin
+#   --propre              repart d'une base vierge ; la base n'est supprimée qu'après le téléchargement des images
+#                         et la génération des données. Le jour de la démo, figer la version avec --tag sha-…
 #   --demo-dir DOSSIER    dossier contenant generateur/ (donnees/ y est généré ; défaut : ./demo à la racine du dépôt,
 #                         sinon /mnt/project-files/demo)
 #   --tag ETIQUETTE       version des images : ENT (dernier build de la branche, défaut) ou sha-<12 premiers car.>
@@ -103,6 +104,14 @@ jour_ouvre() {
 tirer_images() {
   info "Images (${DEMO_REGISTRY}, étiquette ${DEMO_TAG})"
   if ! compose pull; then
+    local img manque=0
+    for img in $(compose config --images); do
+      docker image inspect "$img" >/dev/null 2>&1 || manque=1
+    done
+    if [ "$manque" = 0 ]; then
+      echo "ATTENTION : téléchargement impossible ; on continue avec les images déjà présentes sur la machine."
+      return 0
+    fi
     cat >&2 <<MSG
 
 Le téléchargement des images a échoué. Causes habituelles :
@@ -126,7 +135,9 @@ diagnostic() {
 
 generer_donnees() {
   info "Génération du jeu de données pour le $JOUR"
-  compose run --rm -T seed generer --jour "$JOUR"
+  # Sans la pile (ni base ni réseau) : la génération doit réussir AVANT qu'une base existante soit supprimée.
+  docker run --rm --network none --user "$DEMO_UID:$DEMO_GID" -e PYTHONDONTWRITEBYTECODE=1 \
+    -v "$DEMO_DIR:/demo" "$DEMO_REGISTRY/scolia-demo-seed:$DEMO_TAG" generer --jour "$JOUR"
 }
 
 charger_donnees() {
@@ -143,7 +154,10 @@ verifier_roles() {
 
 resume() {
   local mdp
-  mdp="$(sed -n 's/.*"mot_de_passe_unique": *"\([^"]*\)".*/\1/p' "$DEMO_DIR/donnees/00_hooks_demo.json" 2>/dev/null | head -n1)"
+  mdp="$(sed -n 's/.*"mot_de_passe_unique": *"\([^"]*\)".*/\1/p' "$DEMO_DIR/donnees/00_hooks_demo.json" 2>/dev/null | head -n1 || true)"
+  local version
+  version="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' \
+    "$DEMO_REGISTRY/scolia-demo-web:$DEMO_TAG" 2>/dev/null || true)"
   info "Démo prête"
   cat <<MSG
 Adresse            : ${DEMO_PUBLIC_URL}   (port publié sur ${DEMO_BIND}:${DEMO_PORT})
@@ -152,6 +166,7 @@ Comptes de démo    : prénom.nom@demo.scolia.invalid   (voir demo/GUIDE_UTILISA
   administrateur   : admin@demo.scolia.invalid
 Mot de passe unique: ${mdp:-voir donnees/00_hooks_demo.json}
 Données du jour    : ${JOUR:-inchangées}
+Version des images : ${version:+sha-${version:0:12} (figer pour la démo : --tag sha-${version:0:12})}
 Revérifier         : ./demo.sh roles        Arrêter : ./demo.sh arreter        Repartir de zéro : ./demo.sh installer --propre
 MSG
 }
@@ -181,14 +196,15 @@ installer() {
   else
     JOUR=""
   fi
+  # Ordre voulu : tout ce qui peut échouer (images, génération) passe avant la suppression de la base.
+  tirer_images
+  if [ "$generer" = 1 ]; then generer_donnees; fi
   if [ "$propre" = 1 ]; then
     info "Base vierge : suppression des volumes de la démo"
     compose down -v --remove-orphans
   fi
-  tirer_images
   info "PostgreSQL et proxy"
   attendre_pile 120 reseau db
-  if [ "$generer" = 1 ]; then generer_donnees; fi
   charger_donnees
   info "Serveur web"
   attendre_pile 300 web || { diagnostic; echec "le serveur web n'est pas devenu sain"; }
@@ -237,6 +253,6 @@ case "$cmd" in
     [ "${1:-}" = "--oui" ] || echec "reinit supprime la base et les fichiers de la démo : relancer avec --oui"
     verifier_prerequis; charger_reglages; export DEMO_DIR="${DEMO_DIR:-$ICI}"; compose down -v --remove-orphans ;;
   smoke) smoke ;;
-  aide|-h|--help|--aide) sed -n '2,25p' "$0" ;;
+  aide|-h|--help|--aide) sed -n '2,24p' "$0" ;;
   *) echec "commande inconnue : $cmd (./demo.sh aide)" ;;
 esac
