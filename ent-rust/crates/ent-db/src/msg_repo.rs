@@ -650,7 +650,7 @@ impl PgMsgRepo {
                FROM ent_msg_participant p
                JOIN ent_personne pe ON pe.etablissement_id = p.etablissement_id AND pe.id = p.personne_id
               WHERE p.etablissement_id = $1 AND p.fil_id = $2 AND p.au IS NULL AND p.suspendu_le IS NULL
-                AND p.cote = 'etablissement' AND pe.user_id IS NOT NULL AND pe.user_id <> $3",
+                AND p.cote = 'etablissement' AND pe.user_id IS NOT NULL AND pe.user_id <> $3 AND NOT p.muet",
         )
         .bind(etablissement_id)
         .bind(fil_id)
@@ -701,7 +701,7 @@ impl PgMsgRepo {
                FROM ent_msg_participant p
                JOIN ent_personne pe ON pe.etablissement_id = p.etablissement_id AND pe.id = p.personne_id
               WHERE p.etablissement_id = $1 AND p.fil_id = $2 AND p.au IS NULL AND p.suspendu_le IS NULL
-                AND p.cote = 'famille' AND pe.user_id IS NOT NULL",
+                AND p.cote = 'famille' AND pe.user_id IS NOT NULL AND NOT p.muet",
         )
         .bind(etablissement_id)
         .bind(fil_id)
