@@ -22,6 +22,7 @@ public enum RegistreModules {
             FacturesAViser.declaration,
             Annuaire.declarationService,
             Cdi.declaration,
+            ComptoirCdi.declaration,
             ExamensCentre.declaration,
             PaieCompteurs.declaration,
             ArretPaie.declaration,
