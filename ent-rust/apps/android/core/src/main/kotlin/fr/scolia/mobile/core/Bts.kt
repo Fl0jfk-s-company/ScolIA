@@ -50,6 +50,7 @@ data class StageMonBts(val libelle: String, val du: String, val au: String)
 @Serializable
 data class DossierBts(
     @SerialName("candidat_id") val candidatId: String,
+    @SerialName("eleve_nom") val eleveNom: String? = null,
     val specialite: String,
     val session: Int,
     val voie: String,
@@ -67,8 +68,8 @@ data class DossierBts(
 object MonBts {
     val MODULE = Module("MON_BTS", "Mon BTS", 215, "liste")
 
-    /** Visible de l'étudiant (profil élève) ; le serveur renvoie une liste vide à qui n'est pas candidat. */
-    val DECLARATION: DeclarationModule = declarer(MODULE) { it.profil == Profil.ELEVE }
+    /** Visible de l'étudiant et des familles (le serveur ne donne aux titulaires que leurs enfants mineurs). */
+    val DECLARATION: DeclarationModule = declarer(MODULE) { it.profil == Profil.ELEVE || it.profil == Profil.FAMILLE }
 
     const val CREDITS_DIPLOME = 120
 
@@ -103,7 +104,7 @@ object MonBts {
     /** Jour « 3 juin 2027 » d'une date ou d'un instant. */
     fun jour(iso: String): String = runCatching { LocalDate.parse(iso.take(10)).format(JOUR) }.getOrDefault(iso)
 
-    fun titre(d: DossierBts) = "${d.specialite} · session ${d.session}"
+    fun titre(d: DossierBts) = (d.eleveNom?.let { "$it · " } ?: "") + "${d.specialite} · session ${d.session}"
 
     fun sousTitre(d: DossierBts) = "${libelleVoie(d.voie)}, forme ${d.forme}"
 

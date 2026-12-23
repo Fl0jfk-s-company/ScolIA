@@ -382,7 +382,7 @@ impl PgEnt {
     }
 
     pub async fn bts_referentiels(&self, etab: Uuid, acteur: Uuid, role: &str, unite: Option<Uuid>) -> Result<Vec<ReferentielVue>, EntDbError> {
-        self.bts_exiger(etab, acteur, role).await?;
+        self.bts_lecture_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query(&format!(
             "{SELECT_REF} WHERE r.etablissement_id = $1 AND ($2::uuid IS NULL OR r.unite_id = $2) ORDER BY r.specialite_code, r.version DESC LIMIT 200"
@@ -977,7 +977,7 @@ impl PgEnt {
     }
 
     pub async fn bts_candidats(&self, etab: Uuid, acteur: Uuid, role: &str, referentiel: Option<Uuid>, session: Option<i16>) -> Result<Vec<CandidatBtsVue>, EntDbError> {
-        self.bts_exiger(etab, acteur, role).await?;
+        self.bts_lecture_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query(
             "SELECT c.id, c.eleve_id, (SELECT e.nom || ' ' || e.prenom FROM ent_eleve e WHERE e.etablissement_id = c.etablissement_id AND e.id = c.eleve_id) AS eleve_nom,
@@ -1432,6 +1432,8 @@ impl PgEnt {
                JOIN ent_bts_exa_epreuve x ON x.etablissement_id = c.etablissement_id AND x.session = c.session
                JOIN ent_bts_epreuve e ON e.etablissement_id = x.etablissement_id AND e.id = x.epreuve_id AND e.referentiel_id = c.referentiel_id
               WHERE c.etablissement_id = $1 AND c.referentiel_id = $2 AND c.session = $3 AND c.etat = 'actif'
+                AND NOT EXISTS (SELECT 1 FROM ent_exa_epreuve ep JOIN ent_exa_session es ON es.etablissement_id = ep.etablissement_id AND es.id = ep.session_id
+                      WHERE ep.etablissement_id = x.etablissement_id AND ep.id = x.exa_epreuve_id AND es.etat = 'annulee')
                 AND (SELECT m.mode FROM ent_bts_mode m WHERE m.etablissement_id = c.etablissement_id AND m.candidat_id = c.id AND m.epreuve_id = e.id
                       ORDER BY m.version DESC LIMIT 1) = 'ccf'
              ON CONFLICT (etablissement_id, epreuve_id, eleve_id) WHERE retire_le IS NULL DO NOTHING",

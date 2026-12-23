@@ -95,6 +95,7 @@ pub fn Pilotage() -> impl IntoView {
             <RetourEcriture ecriture=ecr/>
             {move || match tableau.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement du tableau…"/> }.into_any(),
+                Some(Err(ApiError::Interdit(_))) => ().into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| tableau.refetch())/> }.into_any(),
                 Some(Ok(t)) => {
                     let lignes = [
@@ -534,9 +535,9 @@ pub fn PonderationSts(annee: Option<Uuid>) -> impl IntoView {
 pub fn LienMonBts() -> impl IntoView {
     let droits = crate::noyau::coquille::use_droits();
     let dossier = LocalResource::new(move || {
-        let etudiant = droits.get().mes_absences && !droits.get().portail_famille;
+        let concerne = droits.get().mes_absences || droits.get().portail_famille;
         async move {
-            etudiant
+            concerne
                 && session::client()
                     .bts_moi()
                     .await
@@ -566,7 +567,7 @@ pub fn PageMonBts() -> impl IntoView {
             Some(Ok(l)) => view! {
                 {l.into_iter().map(|m| view! {
                     <section class="fgc-section">
-                        <h2 class="vs-section-titre">{format!("{} — session {}", m.specialite, m.session)}</h2>
+                        <h2 class="vs-section-titre">{format!("{} — {}, session {}", m.eleve_nom, m.specialite, m.session)}</h2>
                         <p>{format!("{}, forme {}.", libelle_voie(&m.voie), m.forme)}</p>
                         <h3>"Mes épreuves"</h3>
                         <ul>{m.modes.into_iter().map(|e| view! { <li>{format!("{} {} : {}", e.epreuve_code, e.libelle, e.mode.as_deref().map(libelle_mode).unwrap_or("mode à fixer"))}</li> }).collect_view()}</ul>

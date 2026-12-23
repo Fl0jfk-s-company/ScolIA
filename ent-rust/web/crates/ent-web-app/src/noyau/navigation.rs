@@ -789,6 +789,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if moteur.a_etablissement("postbac.unites")
         || moteur.a_etablissement("postbac.bts")
+        || moteur.a_etablissement("postbac.credits")
         || moteur.a_etablissement("postbac.cpge")
     {
         v.push(entree("Post-bac", POSTBAC, NomIcone::Ecole));

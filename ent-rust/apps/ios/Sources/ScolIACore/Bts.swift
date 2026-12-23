@@ -45,6 +45,7 @@ public struct StageMonBts: Decodable, Equatable, Sendable {
 
 public struct DossierBts: Decodable, Equatable, Identifiable, Sendable {
     public let candidatId: String
+    public let eleveNom: String?
     public let specialite: String
     public let session: Int
     public let voie: String
@@ -109,7 +110,7 @@ public enum MonBts {
         return formateur("d MMMM yyyy").string(from: d)
     }
 
-    public static func titre(_ d: DossierBts) -> String { "\(d.specialite) · session \(d.session)" }
+    public static func titre(_ d: DossierBts) -> String { (d.eleveNom.map { "\($0) · " } ?? "") + "\(d.specialite) · session \(d.session)" }
     public static func sousTitre(_ d: DossierBts) -> String { "\(libelleVoie(d.voie)), forme \(d.forme)" }
     public static func libelleCredits(_ total: Int) -> String { "Crédits : \(total) / \(creditsDiplome)" }
 }
@@ -124,11 +125,11 @@ public extension ApiClient {
 // MARK: - Module (registre)
 
 extension Module {
-    /// « Mon BTS » (socle 51, PBA3-b) : l'étudiant de BTS voit ses épreuves, ses crédits et ses attestations.
+    /// « Mon BTS » (socle 51, PBA3-b) : l'étudiant de BTS (ou le titulaire d'un étudiant mineur) voit ses épreuves, ses crédits et ses attestations.
     public static let monBts = Module(id: "mon_bts", titre: "Mon BTS", ordre: 215, symbole: "graduationcap")
 }
 
 extension MonBts {
-    /// Visible de l'étudiant (profil élève) ; le serveur renvoie une liste vide à qui n'est pas candidat.
-    public static let declaration = DeclarationModule(.monBts) { $0.profil == .eleve }
+    /// Visible de l'étudiant et des familles (le serveur ne donne aux titulaires que leurs enfants mineurs) ; le serveur renvoie une liste vide à qui n'est pas candidat.
+    public static let declaration = DeclarationModule(.monBts) { $0.profil == .eleve || $0.profil == .famille }
 }

@@ -2,6 +2,7 @@
 //! dépôt des pièces, réglage d'échéance. Conception §5.4 à §5.6 et §6.
 
 use super::*;
+use ent_auth::Role;
 use crate::notifications::{notifier_personne, EnvoiAPlanifier};
 use crate::outbox::Publier;
 use ent_events::{AggregateKind, MetierEventDraft};
@@ -28,6 +29,9 @@ pub struct CreditPropose {
     pub fondement: Option<String>,
     /// Proposition tirée d'une preuve (bénéfice sur relevé officiel). Jamais d'une note de CCF.
     pub propose_fondement: Option<String>,
+    /// Un bénéfice de note encore valable couvre cette épreuve.
+    #[serde(skip)]
+    pub benefice_valide: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -155,6 +159,7 @@ pub struct MonStageBts {
 pub struct MonBts {
     pub candidat_id: Uuid,
     pub eleve_id: Uuid,
+    pub eleve_nom: String,
     pub specialite: String,
     pub session: i16,
     pub voie: String,
@@ -211,10 +216,11 @@ pub(super) async fn bts_notifier(
     titre: &str,
     corps: &str,
 ) -> Result<(), EntDbError> {
-    let destinataires: Vec<(Uuid,)> = sqlx::query_as(
-        "SELECT ec.user_id FROM ent_eleve_compte ec WHERE ec.etablissement_id = $1 AND ec.eleve_id = $2
+    // Le compte de l'étudiant n'a aucun lien de famille : pas de droit à exiger pour lui.
+    let destinataires: Vec<(Uuid, bool)> = sqlx::query_as(
+        "SELECT ec.user_id, false FROM ent_eleve_compte ec WHERE ec.etablissement_id = $1 AND ec.eleve_id = $2
          UNION
-         SELECT l.user_id FROM ent_eleve_lien_sollicitable l
+         SELECT l.user_id, true FROM ent_eleve_lien_sollicitable l
            JOIN ent_eleve m ON m.etablissement_id = l.etablissement_id AND m.id = l.eleve_id
           WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.user_id IS NOT NULL AND l.autorite_parentale
             AND NOT ent_eleve_est_majeur(m.date_naissance, m.date_naissance_precision, m.date_naissance_statut, ent_aujourdhui_etab($1))",
@@ -225,7 +231,7 @@ pub(super) async fn bts_notifier(
     .await
     .map_err(db)?;
     let maintenant = Utc::now();
-    for (user,) in destinataires {
+    for (user, famille) in destinataires {
         notifier_personne(
             conn,
             EnvoiAPlanifier {
@@ -239,7 +245,7 @@ pub(super) async fn bts_notifier(
                 source_type: "systeme",
                 source_id: eleve,
                 cle_dedup: format!("bts:{evenement}"),
-                droit_requis: Some("lien"),
+                droit_requis: famille.then_some("lien"),
                 regroupable: true,
                 canaux_voulus: &["email", "push"],
             },
@@ -262,7 +268,9 @@ async fn credits_lignes(
                 d.acquis, d.fondement,
                 EXISTS (SELECT 1 FROM ent_bts_benefice b JOIN ent_bts_referentiel r ON r.etablissement_id = e.etablissement_id AND r.id = e.referentiel_id
                          WHERE b.etablissement_id = e.etablissement_id AND b.eleve_id = $2 AND b.renonce_le IS NULL
-                           AND b.specialite_code = r.specialite_code AND b.epreuve_code = e.code) AS benefice
+                           AND b.specialite_code = r.specialite_code AND b.epreuve_code = e.code
+                           AND b.valable_jusqu_session >= (SELECT min(k.session) FROM ent_bts_candidat k
+                                 WHERE k.etablissement_id = e.etablissement_id AND k.eleve_id = $2 AND k.referentiel_id = e.referentiel_id AND k.etat = 'actif')) AS benefice
            FROM ent_bts_epreuve e
            LEFT JOIN LATERAL (SELECT c.acquis, c.fondement FROM ent_bts_credit c
                  WHERE c.etablissement_id = e.etablissement_id AND c.eleve_id = $2 AND c.epreuve_id = e.id
@@ -288,6 +296,7 @@ async fn credits_lignes(
                 coefficient_centiemes: r.get("coef"),
                 credits: r.get("credits"),
                 facultative,
+                benefice_valide: r.get("benefice"),
                 propose_fondement: (acquis != Some(true) && !facultative && r.get::<bool, _>("benefice")).then(|| "benefice".to_string()),
                 acquis,
                 fondement: r.get("fondement"),
@@ -300,7 +309,11 @@ async fn credits_lignes(
 async fn attestations_de(conn: &mut sqlx::PgConnection, etab: Uuid, eleve: Uuid) -> Result<Vec<AttestationVue>, EntDbError> {
     let rows = sqlx::query(
         "SELECT a.id, a.referentiel_id, r.specialite_code, a.conseil_consulte_le, a.total_credits, a.delivree_le,
-                EXISTS (SELECT 1 FROM ent_bts_attestation n WHERE n.etablissement_id = a.etablissement_id AND n.remplace_id = a.id) AS remplacee
+                EXISTS (SELECT 1 FROM ent_bts_attestation n WHERE n.etablissement_id = a.etablissement_id AND n.remplace_id = a.id)
+                OR EXISTS (SELECT 1 FROM ent_bts_attestation_ligne l
+                            WHERE l.etablissement_id = a.etablissement_id AND l.attestation_id = a.id
+                              AND NOT (SELECT c.acquis FROM ent_bts_credit c WHERE c.etablissement_id = a.etablissement_id AND c.eleve_id = a.eleve_id
+                                          AND c.epreuve_id = l.epreuve_id ORDER BY c.version DESC LIMIT 1)) AS remplacee
            FROM ent_bts_attestation a JOIN ent_bts_referentiel r ON r.etablissement_id = a.etablissement_id AND r.id = a.referentiel_id
           WHERE a.etablissement_id = $1 AND a.eleve_id = $2 ORDER BY a.delivree_le DESC, a.id",
     )
@@ -371,18 +384,25 @@ async fn stages_classe(
     .map_err(db)?;
     let mut out = Vec::new();
     for (eleve, nom, voie, apprenti) in candidats {
+        let famille = if voie == "formation_continue" { "formation_continue" } else { "scolaire" };
+        let par_annee = exigences.iter().find(|(v, a, _)| v == famille && *a == Some(annee_formation));
+        // Sans année, l'exigence porte sur toute la formation : on compte les deux années et on ne juge qu'en deuxième.
+        let total = exigences.iter().find(|(v, a, _)| v == famille && a.is_none()).filter(|_| par_annee.is_none());
         let periodes: Vec<(NaiveDate, NaiveDate)> = sqlx::query_as(
             "SELECT DISTINCT p.du, p.au FROM ent_stage_periode p
                JOIN ent_stage_periode_public x ON x.etablissement_id = p.etablissement_id AND x.periode_id = p.id
-              WHERE p.etablissement_id = $1 AND p.annee_id = $2 AND p.dispositif_code = 'stage_sts'
+              WHERE p.etablissement_id = $1 AND ($5 OR p.annee_id = $2) AND p.dispositif_code = 'stage_sts'
                 AND (x.eleve_id = $3 OR x.classe_id = $4
-                     OR x.groupe_id IN (SELECT g.groupe_id FROM ent_affectation g WHERE g.etablissement_id = $1 AND g.eleve_id = $3 AND g.groupe_id IS NOT NULL))
+                     OR ($5 AND x.classe_id IN (SELECT a.classe_id FROM ent_affectation a WHERE a.etablissement_id = $1 AND a.eleve_id = $3 AND a.date_debut <= p.au AND (a.date_fin IS NULL OR a.date_fin >= p.du)))
+                     OR x.groupe_id IN (SELECT g.groupe_id FROM ent_affectation g WHERE g.etablissement_id = $1 AND g.eleve_id = $3 AND g.groupe_id IS NOT NULL
+                                          AND g.date_debut <= p.au AND (g.date_fin IS NULL OR g.date_fin >= p.du)))
               ORDER BY p.du",
         )
         .bind(etab)
         .bind(annee)
         .bind(eleve)
         .bind(classe)
+        .bind(total.is_some())
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
@@ -396,16 +416,11 @@ async fn stages_classe(
                 couvert = Some(au);
             }
         }
-        let famille = if voie == "formation_continue" { "formation_continue" } else { "scolaire" };
         let sans_objet = apprenti || voie == "apprentissage";
         let minimum = if sans_objet || matches!(voie.as_str(), "distance" | "individuel") {
             None
         } else {
-            exigences
-                .iter()
-                .find(|(v, a, _)| v == famille && *a == Some(annee_formation))
-                .or_else(|| exigences.iter().find(|(v, a, _)| v == famille && a.is_none()))
-                .map(|(_, _, m)| *m)
+            par_annee.or(total.filter(|_| annee_formation == 2)).map(|(_, _, m)| *m)
         };
         let dixiemes = jours * 2;
         out.push(StageControleLigne {
@@ -435,7 +450,7 @@ impl PgEnt {
     }
 
     /// Lecture ouverte à la coordination ou à la direction des crédits.
-    async fn bts_lecture_exiger(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+    pub(super) async fn bts_lecture_exiger(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
         if self.a_action_etablissement(etab, acteur, role, Action::PostbacBts).await? {
             return Ok(());
         }
@@ -487,6 +502,9 @@ impl PgEnt {
             }
             if l.acquis != (l.fondement != "retrait") {
                 return Err(refus("fondement incohérent avec la décision"));
+            }
+            if l.fondement == "benefice" && !a.benefice_valide {
+                return Err(refus("aucun bénéfice de note valable pour cette épreuve"));
             }
             // Rien à écrire si la décision est déjà la même.
             if a.acquis == Some(l.acquis) && a.fondement.as_deref() == Some(l.fondement.as_str()) {
@@ -570,6 +588,23 @@ impl PgEnt {
             return Err(refus("la consultation du conseil de classe ne peut pas être dans le futur"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text || 'bts_credit' || $2::text, 0))")
+            .bind(etab)
+            .bind(eleve)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        if let Some(conseil) = n.conseil_classe_id {
+            let connu: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_conseil_classe WHERE etablissement_id = $1 AND id = $2)")
+                .bind(etab)
+                .bind(conseil)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+            if !connu {
+                return Err(introuvable());
+            }
+        }
         let lignes: Vec<CreditPropose> = credits_lignes(&mut tx, etab, eleve, n.referentiel_id).await?.into_iter().filter(|c| c.acquis == Some(true)).collect();
         if lignes.is_empty() {
             return Err(refus("aucune unité validée : rien à attester"));
@@ -702,7 +737,7 @@ impl PgEnt {
         let eleve: Uuid = r.get("eleve_id");
         tx.commit().await.map_err(db)?;
         if self.bts_lecture_exiger(etab, acteur, role).await.is_err() {
-            self.bts_eleve_lisible(etab, acteur, role, Some(eleve)).await?;
+            self.bts_eleve_lisible(etab, acteur, role, Some(eleve)).await.map_err(|_| introuvable())?;
         }
         self.lire_objet_empreinte(etab, &r.get::<String, _>("cle_objet"), Some(&r.get::<String, _>("empreinte"))).await
     }
@@ -759,7 +794,8 @@ impl PgEnt {
             "SELECT i.agent_id, COALESCE(p.nom || ' ' || p.prenom, i.agent_id::text), SUM((COALESCE(i.heures_hebdo, s.heures_hebdo, 0) * 100)::int8)::int8
                FROM ent_service_intervenant i
                JOIN ent_service_enseignement s ON s.etablissement_id = i.etablissement_id AND s.id = i.service_id AND s.annee_id = $2 AND s.etat <> 'annule'
-               LEFT JOIN ent_personne p ON p.etablissement_id = i.etablissement_id AND p.id = i.agent_id
+               LEFT JOIN ent_agent ag ON ag.etablissement_id = i.etablissement_id AND ag.id = i.agent_id
+               LEFT JOIN ent_personne p ON p.etablissement_id = ag.etablissement_id AND p.id = ag.personne_id
               WHERE i.etablissement_id = $1 AND i.nature IN ('titulaire', 'co_enseignant', 'suppleant') AND i.annule_le IS NULL
                 AND i.du <= $3 AND (i.au IS NULL OR i.au >= $3)
                 AND (EXISTS (SELECT 1 FROM ent_bts_classe c WHERE c.etablissement_id = $1 AND c.annee_id = $2 AND c.classe_id = s.classe_id)
@@ -830,6 +866,8 @@ impl PgEnt {
               (SELECT count(*) FROM ent_bts_candidat k WHERE k.etablissement_id = $1 AND k.etat = 'actif'
                   AND NOT EXISTS (SELECT 1 FROM ent_bts_mode m WHERE m.etablissement_id = $1 AND m.candidat_id = k.id)) AS sans_mode,
               (SELECT count(*) FROM ent_bts_ccf_lien l JOIN ent_exa_ccf_situation s ON s.etablissement_id = l.etablissement_id AND s.id = l.situation_id
+                    JOIN ent_exa_epreuve ep ON ep.etablissement_id = s.etablissement_id AND ep.id = s.epreuve_id
+                    JOIN ent_exa_session es ON es.etablissement_id = ep.etablissement_id AND es.id = ep.session_id AND es.etat <> 'annulee'
                   WHERE l.etablissement_id = $1 AND s.etat = 'prevue' AND s.prevue_le::date BETWEEN $2 AND $2 + 30) AS ccf,
               (SELECT count(*) FROM ent_bts_habilitation WHERE etablissement_id = $1 AND retire_le IS NULL AND au IS NOT NULL
                   AND au >= $2 AND au <= $2 + $3::int4) AS echeances,
@@ -839,9 +877,15 @@ impl PgEnt {
                     WHERE k.etablissement_id = $1 AND k.eleve_id = b.eleve_id AND k.etat = 'actif' AND f.specialite_code = b.specialite_code
                       AND k.session <= b.valable_jusqu_session
                       AND NOT EXISTS (SELECT 1 FROM ent_bts_mode m WHERE m.etablissement_id = $1 AND m.candidat_id = k.id AND m.epreuve_id = e.id AND m.mode = 'benefice'))) AS benefices,
-              (SELECT count(DISTINCT (c.eleve_id, c.referentiel_id)) FROM ent_bts_credit c WHERE c.etablissement_id = $1 AND c.acquis
-                  AND NOT EXISTS (SELECT 1 FROM ent_bts_attestation a WHERE a.etablissement_id = $1 AND a.eleve_id = c.eleve_id
-                                    AND a.referentiel_id = c.referentiel_id AND a.delivree_le >= c.decide_le)) AS attestations",
+              (SELECT count(*) FROM (
+                   SELECT d.eleve_id, d.referentiel_id, array_agg(d.epreuve_id ORDER BY d.epreuve_id) AS acquises
+                     FROM (SELECT DISTINCT ON (eleve_id, epreuve_id) eleve_id, referentiel_id, epreuve_id, acquis FROM ent_bts_credit
+                            WHERE etablissement_id = $1 ORDER BY eleve_id, epreuve_id, version DESC) d
+                    WHERE d.acquis GROUP BY d.eleve_id, d.referentiel_id) g
+                 WHERE g.acquises IS DISTINCT FROM (SELECT array_agg(l.epreuve_id ORDER BY l.epreuve_id) FROM ent_bts_attestation_ligne l
+                        WHERE l.etablissement_id = $1 AND l.attestation_id = (SELECT a.id FROM ent_bts_attestation a
+                              WHERE a.etablissement_id = $1 AND a.eleve_id = g.eleve_id AND a.referentiel_id = g.referentiel_id
+                              ORDER BY a.delivree_le DESC LIMIT 1))) AS attestations",
         )
         .bind(etab)
         .bind(jour)
@@ -877,8 +921,46 @@ impl PgEnt {
 
     /// « Mon BTS » : les dossiers de candidat actifs de l'étudiant (ou de l'enfant mineur d'un titulaire). Aucune note de CCF.
     pub async fn bts_moi(&self, etab: Uuid, user: Uuid, role: &str, eleve: Option<Uuid>, jour: NaiveDate) -> Result<Vec<MonBts>, EntDbError> {
-        let eleve = self.bts_eleve_lisible(etab, user, role, eleve).await?;
+        let eleves = match self.bts_eleve_lisible(etab, user, role, eleve).await {
+            Ok(e) => vec![e],
+            // Titulaire sans enfant désigné : tous ses enfants mineurs candidats.
+            Err(_) if eleve.is_none() && Role::parse(role) == Some(Role::Parent) => self.bts_enfants_candidats(etab, user).await?,
+            Err(e) => return Err(e),
+        };
+        let mut out = Vec::new();
+        for e in eleves {
+            out.extend(self.bts_dossiers(etab, e, jour).await?);
+        }
+        Ok(out)
+    }
+
+    async fn bts_enfants_candidats(&self, etab: Uuid, user: Uuid) -> Result<Vec<Uuid>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let v: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT DISTINCT l.eleve_id FROM ent_eleve_lien_famille l
+               JOIN ent_eleve m ON m.etablissement_id = l.etablissement_id AND m.id = l.eleve_id
+               JOIN ent_bts_candidat k ON k.etablissement_id = l.etablissement_id AND k.eleve_id = l.eleve_id AND k.etat = 'actif'
+              WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.autorite_parentale
+                AND NOT ent_eleve_est_majeur(m.date_naissance, m.date_naissance_precision, m.date_naissance_statut, ent_aujourdhui_etab($1))",
+        )
+        .bind(etab)
+        .bind(user)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(v)
+    }
+
+    /// Dossiers d'un élève dont l'accès est déjà vérifié.
+    async fn bts_dossiers(&self, etab: Uuid, eleve: Uuid, jour: NaiveDate) -> Result<Vec<MonBts>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let eleve_nom: String = sqlx::query_scalar("SELECT prenom || ' ' || nom FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(eleve)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         let candidats = sqlx::query(
             "SELECT k.id, k.referentiel_id, f.libelle, k.session, k.voie, k.forme FROM ent_bts_candidat k
                JOIN ent_bts_referentiel f ON f.etablissement_id = k.etablissement_id AND f.id = k.referentiel_id
@@ -925,7 +1007,8 @@ impl PgEnt {
                   WHERE p.etablissement_id = $1 AND p.dispositif_code = 'stage_sts' AND p.etat <> 'prevue' AND p.au >= $3
                     AND (x.eleve_id = $2
                       OR x.classe_id IN (SELECT a.classe_id FROM ent_affectation a WHERE a.etablissement_id = $1 AND a.eleve_id = $2 AND a.date_debut <= p.au AND (a.date_fin IS NULL OR a.date_fin >= p.du))
-                      OR x.groupe_id IN (SELECT g.groupe_id FROM ent_affectation g WHERE g.etablissement_id = $1 AND g.eleve_id = $2 AND g.groupe_id IS NOT NULL))
+                      OR x.groupe_id IN (SELECT g.groupe_id FROM ent_affectation g WHERE g.etablissement_id = $1 AND g.eleve_id = $2 AND g.groupe_id IS NOT NULL
+                                          AND g.date_debut <= p.au AND (g.date_fin IS NULL OR g.date_fin >= p.du)))
                   ORDER BY p.du",
             )
             .bind(etab)
@@ -937,6 +1020,7 @@ impl PgEnt {
             out.push(MonBts {
                 candidat_id: id,
                 eleve_id: eleve,
+                eleve_nom: eleve_nom.clone(),
                 specialite: k.get("libelle"),
                 session,
                 voie: k.get("voie"),

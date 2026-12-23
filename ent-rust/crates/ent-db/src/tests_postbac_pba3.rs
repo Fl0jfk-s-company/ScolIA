@@ -327,6 +327,23 @@ async fn bts_credits_attestation_tableau_et_mon_bts() {
     let t = ent.bts_tableau(etab, dir, "direction", jour).await.unwrap();
     assert_eq!(t.alerte_habilitation_jours, 90);
     assert!(t.candidats_actifs >= 1 && t.candidats_sans_mode >= 1);
+
+    // L'avis à l'étudiant n'exige aucun lien de famille.
+    ent.bts_attestation_delivrer(etab, dir, "direction", eleve, &att, jour).await.unwrap();
+    let droits: Vec<Option<String>> = sqlx::query_scalar("SELECT droit_requis FROM ent_notification_envoi WHERE etablissement_id = $1 AND destinataire_user_id = $2")
+        .bind(etab)
+        .bind(compte)
+        .fetch_all(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(!droits.is_empty() && droits.iter().all(Option::is_none));
+    // Un retrait rend les attestations concernées caduques.
+    ent.bts_credits_decider(etab, dir, "direction", eleve, &DecisionCredits { referentiel_id: r, preuve_objet_id: None, lignes: vec![LigneCredit { epreuve_id: e1, acquis: false, fondement: "retrait".into(), motif: Some("Fraude".into()) }] })
+        .await
+        .unwrap();
+    assert!(ent.bts_attestations(etab, dir, "direction", eleve).await.unwrap().iter().all(|a| a.remplacee));
+    // Un titulaire dont aucun enfant n'est candidat ne voit rien.
+    assert!(ent.bts_moi(etab, parent, "parent", None, jour).await.unwrap().is_empty());
 }
 
 const PNG_1PX: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";

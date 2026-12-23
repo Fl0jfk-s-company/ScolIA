@@ -105,6 +105,8 @@ pub struct MonStageBts {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct MonBts {
     pub candidat_id: Uuid,
+    #[serde(default)]
+    pub eleve_nom: String,
     pub specialite: String,
     pub session: i16,
     pub voie: String,
