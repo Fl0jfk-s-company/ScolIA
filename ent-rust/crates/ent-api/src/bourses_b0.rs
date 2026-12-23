@@ -60,6 +60,7 @@ pub fn routes() -> Router<AppState> {
         .route("/bourses/aides/attributions", post(attribuer_aide))
         .route("/bourses/aides/attributions/{id}/annulation", post(annuler_aide))
         .route("/bourses/quotient", post(poser_quotient))
+        .route("/bourses/reglage-famille", get(reglage_famille).put(regler_famille))
         .route("/eleves/{id}/bourses/quotient", get(quotients))
         .route("/bourses/dossiers/{id}/primes", get(primes))
         .route("/bourses/primes", post(attribuer_prime))
@@ -331,6 +332,14 @@ async fn attribuer_aide(State(st): State<AppState>, s: EntSession, Json(c): Json
 
 async fn annuler_aide(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<b6::MotiverAnnulation>) -> Res<Json<b6::AttributionVue>> {
     json(st.ent.bourses_aide_annuler_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
+}
+
+async fn reglage_famille(State(st): State<AppState>, s: EntSession) -> Res<Json<b6::ReglageMontantsBourse>> {
+    Ok(Json(st.ent.bourses_reglage_famille_for_actor(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?))
+}
+
+async fn regler_famille(State(st): State<AppState>, s: EntSession, Json(r): Json<b6::ReglageMontantsBourse>) -> Res<Json<b6::ReglageMontantsBourse>> {
+    Ok(Json(st.ent.bourses_regler_famille_for_actor(s.etablissement_id, s.user_id, &s.role, r).await.map_err(map_db)?))
 }
 
 async fn poser_quotient(State(st): State<AppState>, s: EntSession, Json(c): Json<b6::PoserQuotient>) -> Res<(StatusCode, Json<b6::QuotientVue>)> {

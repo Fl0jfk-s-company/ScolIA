@@ -182,6 +182,20 @@ impl W {
         .unwrap();
     }
 
+    /// Le lien de cette personne devient payeur.
+    async fn payeur(&self, eleve: Uuid, p: &ActeurTest) {
+        sqlx::query(
+            "UPDATE ent_eleve_lien SET est_payeur = true, part_paiement = 100
+              WHERE etablissement_id = $1 AND eleve_id = $2 AND personne_id = $3",
+        )
+        .bind(self.m.etab)
+        .bind(eleve)
+        .bind(p.personne)
+        .execute(self.ent.pool_verif())
+        .await
+        .unwrap();
+    }
+
     async fn suspendre(&self, eleve: Uuid, p: &ActeurTest, suspendre: bool) {
         sqlx::query(
             "UPDATE ent_eleve_lien SET suspendu_le = CASE WHEN $4 THEN now() ELSE NULL END,
@@ -312,7 +326,10 @@ async fn t_interdiction_ferme_le_coffre_sauf_l_argent() {
         .unwrap();
     t.commit().await.unwrap();
     let tom = w.parent(&w.tom);
-    assert_eq!(w.coffre(&tom).await.len(), 2, "témoin");
+    let lus: Vec<Uuid> = w.coffre(&tom).await.iter().map(|l| l.document_id).collect();
+    assert_eq!(lus, [certificat.document_id], "titulaire de l'autorité parentale, mais il ne paie pas");
+    w.payeur(eleve, &w.tom).await;
+    assert_eq!(w.coffre(&tom).await.len(), 2, "témoin : titulaire et payeur");
     poser(
         "INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
          SELECT gen_random_uuid(), $1, $2, $3, ARRAY['remise'], 'decision_justice', 'Prévenir', ent_aujourdhui_etab($1), $3
@@ -331,6 +348,14 @@ async fn t_interdiction_ferme_le_coffre_sauf_l_argent() {
     .await
     .unwrap();
     assert_eq!(w.coffre(&tom).await.len(), 2, "levée");
+    poser(
+        "UPDATE ent_eleve_lien SET autorite_parentale = false
+          WHERE etablissement_id = $1 AND eleve_id = $2 AND personne_id = $3 AND $4::uuid IS NOT NULL",
+    )
+    .await
+    .unwrap();
+    let lus: Vec<Uuid> = w.coffre(&tom).await.iter().map(|l| l.document_id).collect();
+    assert_eq!(lus, [facture.document_id], "payeur sans autorité parentale : l'argent, et rien d'autre");
 }
 
 #[tokio::test]

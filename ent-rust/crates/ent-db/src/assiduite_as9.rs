@@ -442,8 +442,8 @@ impl PgEnt {
         let autorise: Option<(String, String)> = sqlx::query_as(
             "SELECT e.prenom, e.nom FROM ent_eleve e
               WHERE e.etablissement_id = $1 AND e.id = $2
-                AND (EXISTS (SELECT 1 FROM ent_eleve_lien_famille l
-                              WHERE l.etablissement_id = e.etablissement_id AND l.eleve_id = e.id AND l.user_id = $3
+                AND (EXISTS (SELECT 1 FROM ent_eleve_lien_rubrique l
+                              WHERE l.rubrique = 'vie_scolaire' AND l.etablissement_id = e.etablissement_id AND l.eleve_id = e.id AND l.user_id = $3
                                 AND (l.est_payeur OR l.autorite_parentale))
                      OR EXISTS (SELECT 1 FROM ent_eleve_compte ec
                                  WHERE ec.etablissement_id = e.etablissement_id AND ec.eleve_id = e.id AND ec.user_id = $3
