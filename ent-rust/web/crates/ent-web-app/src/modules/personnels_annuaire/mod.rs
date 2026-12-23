@@ -75,6 +75,11 @@ fn Annuaire() -> impl IntoView {
             <Selection id="anp-etat" libelle="Afficher" valeur=filtre options=options_filtres()/>
             <Bouton variante=Variante::Primaire soumettre=true>"Rechercher"</Bouton>
         </form>
+        {move || moteur.get().peut_gerer_personnels().then(|| view! {
+            <div class="anp-actions">
+                <LienBouton href="/web/personnels/arrivee".to_string() variante=Variante::Secondaire>"Accueillir un nouvel agent"</LienBouton>
+            </div>
+        })}
         {move || match liste.get() {
             None => view! { <Squelette lignes=5 libelle="Chargement de l'annuaire…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),

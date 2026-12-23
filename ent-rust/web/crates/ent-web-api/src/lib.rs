@@ -95,6 +95,7 @@ mod orientation_parcoursup;
 mod orientation_suivi;
 mod paiements_mandats;
 mod personnels_annuaire;
+mod personnels_arrivee;
 mod personnels_invitation;
 mod postbac;
 mod suivi;
@@ -222,6 +223,7 @@ pub use examens_certifs_ceremonie::{
     CeremonieDto, CertificationRefDto, LigneListeDto, ListeImprimableDto, MonInvitationDto,
     MonPassageDto, NouveauPassageDto, NouvelleCeremonieDto, PassageDto,
 };
+pub use personnels_arrivee::{lire_correspondances, ResultatCreationAgent};
 pub use examens_speciales::{
     ChefOeuvreDto, CritereDto, CritereGrilleDto, DemandePlanningDto, FraudeDetailDto, FraudeDto,
     HabilitationDto, JuryDto, MonPassageOralDto, NoteOralDto, NouveauPassageOralDto,

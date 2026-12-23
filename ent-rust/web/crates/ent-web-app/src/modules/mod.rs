@@ -92,6 +92,7 @@ pub mod palette;
 pub mod periodisations_structure;
 pub mod periscolaire;
 pub mod personnels_annuaire;
+pub mod personnels_arrivee;
 pub mod personnels_depart;
 pub mod personnels_equipes;
 pub mod personnels_missions;
