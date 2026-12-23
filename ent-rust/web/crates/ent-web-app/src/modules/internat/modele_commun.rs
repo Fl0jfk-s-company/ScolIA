@@ -124,8 +124,16 @@ mod tests {
     #[test]
     fn la_date_initiale_n_est_jamais_posee_par_un_effet() {
         for (nom, source, debut) in [
-            ("sorties.rs", include_str!("sorties.rs"), "let jour_texte = RwSignal::new(aujourdhui()"),
-            ("vie.rs", include_str!("vie.rs"), "let nuit_texte = RwSignal::new(nuit_en_cours("),
+            (
+                "sorties.rs",
+                include_str!("sorties.rs"),
+                "let jour_texte = RwSignal::new(aujourdhui()",
+            ),
+            (
+                "vie.rs",
+                include_str!("vie.rs"),
+                "let nuit_texte = RwSignal::new(nuit_en_cours(",
+            ),
         ] {
             assert!(source.contains(debut), "{nom}");
         }
