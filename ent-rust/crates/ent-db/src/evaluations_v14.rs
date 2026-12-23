@@ -218,8 +218,8 @@ async fn journaliser(
     Ok(())
 }
 
-/// Destinataires d'un bulletin, relus à l'instant (EVA-235) : responsables qui lisent les notes (`ent_eleve_lien_scolarite` :
-/// aucune interdiction en cours, ou lecture laissée par la direction) avec `peut_voir_notes`, compte parent membre ; et le compte de l'élève.
+/// Destinataires d'un bulletin, relus à l'instant (EVA-235) : responsables qui lisent les notes (rubrique « notes » de
+/// `ent_eleve_lien_rubrique`), compte parent membre ; et le compte de l'élève.
 async fn destinataires(
     c: &mut PgConnection,
     etab: Uuid,
@@ -227,14 +227,10 @@ async fn destinataires(
 ) -> Result<Vec<(Uuid, &'static str)>, EntDbError> {
     let rows: Vec<(Uuid, bool)> = sqlx::query_as(
         "SELECT DISTINCT l.user_id, false
-           FROM ent_eleve_lien_scolarite l
+           FROM ent_eleve_lien_rubrique l
            JOIN ent_membership m ON m.user_id = l.user_id AND m.etablissement_id = l.etablissement_id
-          WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.peut_voir_notes AND l.user_id IS NOT NULL
+          WHERE l.rubrique = 'notes' AND l.etablissement_id = $1 AND l.eleve_id = $2 AND l.user_id IS NOT NULL
             AND m.role = 'parent'
-            -- Le même compte privé du droit sur un autre de ses liens vers cet élève n'est pas destinataire.
-            AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien x
-                             WHERE x.etablissement_id = l.etablissement_id AND x.eleve_id = l.eleve_id
-                               AND x.user_id = l.user_id AND NOT x.peut_voir_notes)
          UNION
          SELECT c.user_id, true
            FROM ent_eleve_compte c

@@ -1099,8 +1099,11 @@ impl PgEnt {
     pub async fn mes_recus(&self, etab: Uuid, user: Uuid) -> Result<Vec<RecuDto>, EntDbError> {
         let mut tx = self.fin_tx(etab).await?;
         let mut foyers: Vec<Uuid> = sqlx::query_as::<_, (Uuid,)>(
-            "SELECT DISTINCT l.foyer_id FROM ent_eleve_lien_actif l
-              WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.est_payeur AND l.foyer_id IS NOT NULL",
+            // Comptes que la personne règle (`ent_fin_payeur_compte`) et ceux dont le payeur lui ouvre la lecture
+            // (`ent_eleve_lien_finances`, droits des parents §4) : les quittances se partagent, pas les actions.
+            "SELECT foyer_id FROM ent_fin_payeur_compte WHERE etablissement_id = $1 AND user_id = $2
+             UNION
+             SELECT foyer_id FROM ent_eleve_lien_finances WHERE etablissement_id = $1 AND user_id = $2",
         )
         .bind(etab)
         .bind(user)

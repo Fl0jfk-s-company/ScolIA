@@ -497,6 +497,7 @@ mod restauration_r1;
 mod restauration_r5;
 mod restauration_r5_menus;
 #[allow(unused_imports)]
+pub(crate) use ent_db_noyau::payeurs_tx;
 pub(crate) use ent_db_noyau::tenant_tx;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::sortie_repo;
@@ -738,6 +739,7 @@ pub mod documents_pieces_dossier;
 pub mod inscriptions_accords;
 pub mod inscriptions_reactions;
 pub mod imports;
+pub mod imports_sts;
 // Finances reliées (socle 2, lot S2-9).
 pub mod facturation_comptes;
 pub mod facturation_grilles;
@@ -987,6 +989,7 @@ pub use individu::{
     MOTIFS_LIEN,
 };
 pub use dossier_personnes::{
+    PayeurSaisi,
     AjoutResponsable, LienEnAttente, LienResultat,
     ActionFiche, ContactSaisie, ContactUrgence, EntreeChronologie, FicheEleve, FusionPersonne,
     LienSaisie, Personne, PersonneSaisie, PersonneTrouvee, Responsable, ResumeSections,
@@ -1105,6 +1108,8 @@ mod tests_outbox;
 mod tests_revue_finale;
 #[cfg(all(test, feature = "labo"))]
 mod tests_stages_st0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_imports_sts;
 #[cfg(all(test, feature = "labo"))]
 mod tests_stages_st1a;
 #[cfg(all(test, feature = "labo"))]
@@ -1276,6 +1281,10 @@ mod tests_assiduite_as10;
 mod tests_assiduite_tableau;
 #[cfg(all(test, feature = "labo"))]
 mod tests_famille_restreinte;
+#[cfg(all(test, feature = "labo"))]
+mod tests_securite_attributions;
+#[cfg(all(test, feature = "labo"))]
+mod tests_securite_lectures;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inscriptions;
 #[cfg(all(test, feature = "labo"))]

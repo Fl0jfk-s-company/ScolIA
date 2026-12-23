@@ -142,6 +142,27 @@ async fn ve_a_parent_interdit_ni_invite_ni_lecteur() {
             .unwrap();
         assert!(!invite, "{objet}");
 
+        // Rubrique « activités » rouverte par la direction (6455) : il lit la sortie, il ne signe pas et n'est pas invité.
+        if objet != "communication" {
+            let lien: Uuid = sqlx::query_scalar("SELECT id FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3")
+                .bind(c.etab)
+                .bind(c.eleves[0])
+                .bind(c.parent)
+                .fetch_one(c.ent.pool())
+                .await
+                .unwrap();
+            let regler = |ouverte: bool| ent_types::dossier_droits_parents::ReglerRubriquesBody {
+                rubriques: vec![ent_types::dossier_droits_parents::ReglageRubrique { code: "activites".into(), ouverte }],
+                motif: "Droit d'être informé".into(),
+            };
+            c.ent.regler_rubriques_lien_for_actor(c.etab, c.dir, "direction", lien, &regler(true)).await.unwrap();
+            let vue = c.ent.voyage_engagement_lire(&parent, invite_avant.id, p).await.expect("rubrique rouverte : lisible");
+            assert!(!vue.signable, "{objet}");
+            assert!(c.ent.voyage_engagement_signer(&parent, invite_avant.id, p, "accepte").await.is_err(), "{objet} : ne signe pas");
+            let encore = c.ent.voyage_engagement_apercu(&prof, invite_apres.id).await.unwrap();
+            assert_eq!(encore.a_emettre, 0, "{objet} : toujours pas à inviter");
+        }
+
         // Interdiction levée : l'invitation d'origine redevient lisible.
         sqlx::query("DELETE FROM ent_eleve_interdiction WHERE id = $1").bind(interdiction).execute(c.ent.pool()).await.unwrap();
         assert!(c.ent.voyage_engagement_lire(&parent, invite_avant.id, p).await.is_ok(), "{objet}");

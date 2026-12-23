@@ -16,6 +16,7 @@ public enum RegistreModules {
             AbsencesPersonnel.declarationMesAbsences,
             Annuaire.declaration,
             Achats.declaration,
+            NotesFrais.declaration,
             SuiviEvaluations.declarationAlertes,
             SuiviEvaluations.declarationNonPubliees,
             MesMissions.declaration,

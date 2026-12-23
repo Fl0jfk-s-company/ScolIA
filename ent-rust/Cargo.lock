@@ -617,6 +617,7 @@ dependencies = [
  "ent-db-noyau",
  "ent-discipline",
  "ent-dsn",
+ "ent-echanges",
  "ent-events",
  "ent-ia",
  "ent-mail",

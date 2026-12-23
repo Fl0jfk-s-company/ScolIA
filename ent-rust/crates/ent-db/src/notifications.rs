@@ -1436,21 +1436,19 @@ impl Expediteur {
         let Some(eleve) = e.eleve_id else {
             return Ok(false);
         };
-        // Colonne choisie dans une liste fermée (jamais d'entrée libre dans le SQL).
-        let colonne = match droit {
-            "peut_voir_vs" => "l.peut_voir_vs",
-            "peut_voir_notes" => "l.peut_voir_notes",
-            "lien" => "true",
-            _ => return Ok(false),
-        };
-        // Un avis sur l'enfant suit la règle famille (aucune interdiction) ; les notes, le réglage de la direction ; un
-        // message ou une annonce, la règle de la messagerie (seule l'interdiction de communication les ferme).
+        // Rubrique choisie dans une liste fermée (jamais d'entrée libre dans le SQL). Sans rubrique : la règle famille
+        // (aucune interdiction en cours). Un message ou une annonce suit la sienne, relue à l'envoi.
         let vue = match droit {
-            "peut_voir_notes" => "ent_eleve_lien_scolarite",
-            "lien" if e.kind.starts_with("messagerie") || matches!(e.kind.as_str(), "annonce" | "campagne") => {
-                "ent_eleve_lien_sollicitable"
+            "peut_voir_vs" => "(SELECT * FROM ent_eleve_lien_rubrique WHERE rubrique = 'vie_scolaire')",
+            "peut_voir_notes" => "(SELECT * FROM ent_eleve_lien_rubrique WHERE rubrique = 'notes')",
+            "lien" if e.kind.starts_with("messagerie") => {
+                "(SELECT * FROM ent_eleve_lien_rubrique WHERE rubrique = 'messagerie')"
             }
-            _ => "ent_eleve_lien_famille",
+            "lien" if matches!(e.kind.as_str(), "annonce" | "campagne") => {
+                "(SELECT * FROM ent_eleve_lien_rubrique WHERE rubrique = 'annonces')"
+            }
+            "lien" => "ent_eleve_lien_famille",
+            _ => return Ok(false),
         };
         let ok: Option<(i32,)> = sqlx::query_as(&format!(
             "SELECT 1 FROM {vue} l
@@ -1458,7 +1456,7 @@ impl Expediteur {
                 AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve nps
                                  WHERE nps.etablissement_id = l.etablissement_id AND nps.personne_id = l.personne_id
                                    AND nps.ne_pas_solliciter)
-                AND {colonne} LIMIT 1"
+              LIMIT 1"
         ))
         .bind(e.etablissement_id)
         .bind(eleve)

@@ -99,10 +99,12 @@ async fn comptes_eleve(
         SELECT c.user_id FROM ent_eleve_compte c
          WHERE c.etablissement_id = $1 AND c.eleve_id = $2
         UNION
-        SELECT l.user_id FROM ent_eleve_lien_famille l
+        SELECT l.user_id FROM ent_eleve_lien_rubrique l
           JOIN ent_membership m ON m.user_id = l.user_id AND m.etablissement_id = l.etablissement_id
-         WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND m.role = 'parent'
-           AND l.autorite_parentale AND (NOT $3 OR l.peut_voir_notes)
+         WHERE l.rubrique = 'cahier' AND l.etablissement_id = $1 AND l.eleve_id = $2 AND m.role = 'parent'
+           AND l.autorite_parentale
+           AND (NOT $3 OR EXISTS (SELECT 1 FROM ent_eleve_lien_rubrique n
+                                   WHERE n.rubrique = 'notes' AND n.etablissement_id = l.etablissement_id AND n.id = l.id))
         "#,
     )
     .bind(etab)
