@@ -92,3 +92,58 @@ async fn ve_a_refus_bloque_revocation_et_cloisonnement() {
     assert!(c.ent.voyage_engagement_lire(&parent, s.id, p0).await.is_ok());
     assert_eq!(c.ent.voyage_engagement_apercu(&prof, s.id).await.unwrap().deja_actives, 1, "seule l'invitation signée reste active");
 }
+
+/// D-342 : la sortie dit où sera l'enfant et à quelle heure. Un parent visé par une interdiction, quel qu'en soit l'objet, n'est
+/// pas invité ; invité avant l'interdiction, il ne lit, ne télécharge et ne signe plus rien.
+#[tokio::test]
+async fn ve_a_parent_interdit_ni_invite_ni_lecteur() {
+    let Some(c) = cadre().await else { return };
+    for objet in ["remise", "visite", "contact_eleve", "communication"] {
+        let invite_avant = c.facultative("Voyage Londres").await;
+        let invite_apres = c.facultative("Voyage Rome").await;
+        c.campagne(invite_avant.id, false, false).await;
+        c.campagne(invite_apres.id, false, false).await;
+        let prof = c.prof_a();
+        let parent = parent_a(&c);
+        c.ent.voyage_engagement_envoyer(&prof, invite_avant.id, true).await.unwrap();
+        let p = c.participant(invite_avant.id, c.eleves[0]).await;
+        assert!(c.ent.voyage_engagement_lire(&parent, invite_avant.id, p).await.is_ok(), "témoin : lisible avant l'interdiction");
+        let a_emettre = c.ent.voyage_engagement_apercu(&prof, invite_apres.id).await.unwrap().a_emettre;
+
+        let interdiction = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
+             VALUES ($1,$2,$3,$4,ARRAY[$5],'decision_justice','Prévenir la direction', ent_aujourdhui_etab($2), $6)",
+        )
+        .bind(interdiction)
+        .bind(c.etab)
+        .bind(c.eleves[0])
+        .bind(c.personne(c.parent).await)
+        .bind(objet)
+        .bind(c.dir)
+        .execute(c.ent.pool())
+        .await
+        .unwrap();
+
+        let mes = c.ent.voyages_engagements_famille(&parent).await.unwrap();
+        assert!(mes.iter().all(|e| e.participant_id != p), "{objet}");
+        assert!(est_introuvable(&c.ent.voyage_engagement_lire(&parent, invite_avant.id, p).await.unwrap_err()), "{objet}");
+        assert!(est_introuvable(&c.ent.voyage_engagement_ics(&parent, invite_avant.id, p).await.unwrap_err()), "{objet}");
+        assert!(est_introuvable(&c.ent.voyage_engagement_signer(&parent, invite_avant.id, p, "accepte").await.unwrap_err()), "{objet}");
+        let apres = c.ent.voyage_engagement_apercu(&prof, invite_apres.id).await.unwrap();
+        assert_eq!(apres.a_emettre, a_emettre - 1, "{objet} : le parent interdit n'est plus à inviter");
+        c.ent.voyage_engagement_envoyer(&prof, invite_apres.id, true).await.unwrap();
+        let invite: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_sortie_invitation WHERE sortie_id = $1 AND participant_id = $2 AND personne_id = $3)")
+            .bind(invite_apres.id)
+            .bind(c.participant(invite_apres.id, c.eleves[0]).await)
+            .bind(c.personne(c.parent).await)
+            .fetch_one(c.ent.pool())
+            .await
+            .unwrap();
+        assert!(!invite, "{objet}");
+
+        // Interdiction levée : l'invitation d'origine redevient lisible.
+        sqlx::query("DELETE FROM ent_eleve_interdiction WHERE id = $1").bind(interdiction).execute(c.ent.pool()).await.unwrap();
+        assert!(c.ent.voyage_engagement_lire(&parent, invite_avant.id, p).await.is_ok(), "{objet}");
+    }
+}

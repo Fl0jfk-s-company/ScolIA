@@ -11,6 +11,8 @@
 //!   jamais de texte libre, jamais un autre élève ; l'ouverture est tracée ;
 //! * **instantané** de ce qui a été montré (empreinte) conservé avec la décision ; **calendrier ICS** de la sortie ;
 //! * un titulaire ne voit que ses propres invitations : « introuvable » pour tout le reste.
+//! * un parent visé par une interdiction en cours, quel qu'en soit l'objet (D-342), n'est pas invité et ne lit plus rien,
+//!   même invité avant : la sortie dit où sera l'enfant et à quelle heure.
 
 use chrono::{DateTime, NaiveDate, Utc};
 use ent_auth::Action;
@@ -138,7 +140,7 @@ fn requete_famille(filtre: &str) -> String {
            JOIN ent_eleve e ON e.etablissement_id = sp.etablissement_id AND e.id = sp.eleve_id
           WHERE i.etablissement_id = $1 AND i.personne_id = $2 AND i.revoque_le IS NULL
             AND sp.etat NOT IN {ETATS_ABSENTS}
-            AND EXISTS (SELECT 1 FROM ent_eleve_lien_sollicitable k
+            AND EXISTS (SELECT 1 FROM ent_eleve_lien_famille k
                          WHERE k.etablissement_id = i.etablissement_id AND k.eleve_id = sp.eleve_id
                            AND k.personne_id = i.personne_id AND k.autorite_parentale)
             {filtre}
@@ -412,7 +414,7 @@ async fn cibles_a_inviter(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> 
     sqlx::query_as(&format!(
         "SELECT DISTINCT sp.id, k.personne_id, k.user_id
            FROM ent_sortie_participant sp
-           JOIN ent_eleve_lien_sollicitable k ON k.etablissement_id = sp.etablissement_id AND k.eleve_id = sp.eleve_id
+           JOIN ent_eleve_lien_famille_sollicitable k ON k.etablissement_id = sp.etablissement_id AND k.eleve_id = sp.eleve_id
           WHERE sp.etablissement_id = $1 AND sp.sortie_id = $2 AND sp.etat NOT IN {ETATS_ABSENTS}
             AND k.autorite_parentale AND k.user_id IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM ent_sortie_invitation x
@@ -447,7 +449,7 @@ async fn apercu_de(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<
     let sans_compte: i64 = sqlx::query_scalar(&format!(
         "SELECT COUNT(DISTINCT (sp.id, k.personne_id))
            FROM ent_sortie_participant sp
-           JOIN ent_eleve_lien_sollicitable k ON k.etablissement_id = sp.etablissement_id AND k.eleve_id = sp.eleve_id
+           JOIN ent_eleve_lien_famille_sollicitable k ON k.etablissement_id = sp.etablissement_id AND k.eleve_id = sp.eleve_id
           WHERE sp.etablissement_id = $1 AND sp.sortie_id = $2 AND sp.etat NOT IN {ETATS_ABSENTS}
             AND k.autorite_parentale AND k.user_id IS NULL"
     ))
@@ -459,7 +461,7 @@ async fn apercu_de(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<
     let sans_titulaire: i64 = sqlx::query_scalar(&format!(
         "SELECT COUNT(*) FROM ent_sortie_participant sp
           WHERE sp.etablissement_id = $1 AND sp.sortie_id = $2 AND sp.etat NOT IN {ETATS_ABSENTS}
-            AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien_sollicitable k
+            AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien_famille_sollicitable k
                              WHERE k.etablissement_id = sp.etablissement_id AND k.eleve_id = sp.eleve_id AND k.autorite_parentale)"
     ))
     .bind(etab)
