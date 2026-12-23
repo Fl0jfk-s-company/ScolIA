@@ -1786,7 +1786,9 @@ impl PgEnt {
                JOIN ent_cg_ecriture e ON e.etablissement_id = l.etablissement_id AND e.id = l.ecriture_id AND e.etat = 'validee' \
                JOIN ent_cg_compte c ON c.etablissement_id = l.etablissement_id AND c.id = l.compte_id \
                     AND (c.numero LIKE '411%' OR c.numero LIKE '401%') \
-              WHERE l.etablissement_id = $1 AND l.lettrage_code IS NULL AND l.echeance IS NOT NULL AND l.echeance < $2",
+              WHERE l.etablissement_id = $1 AND l.lettrage_code IS NULL AND l.echeance IS NOT NULL AND l.echeance < $2 \
+                AND NOT EXISTS (SELECT 1 FROM ent_cg_exercice x WHERE x.etablissement_id = e.etablissement_id \
+                                   AND x.id = e.exercice_id AND x.etat = 'clos')",
         )
         .bind(etab)
         .bind(fin)
