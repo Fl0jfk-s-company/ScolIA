@@ -499,6 +499,11 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("direction/roles/nouveau") view=modules::roles::PageNouveauRole/>
                         <Route path=path!("direction/roles/groupes") view=modules::roles::PageResponsables/>
                         <Route path=path!("direction/roles/:id") view=modules::roles::PageRole/>
+                        <Route path=path!("internat/sorties") view=modules::internat::sorties::PageInternatSorties/>
+                        <Route path=path!("internat/securite") view=modules::internat::securite::PageInternatSecurite/>
+                        <Route path=path!("internat/vie") view=modules::internat::vie::PageInternatVie/>
+                        <Route path=path!("internat/hebergement") view=modules::internat::hebergement::PageInternatHebergement/>
+                        <Route path=path!("internat/vigilances") view=modules::internat::vigilances::PageInternatVigilances/>
                     </ParentRoute>
                 </ParentRoute>
             </Routes>

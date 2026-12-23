@@ -122,10 +122,15 @@ pub mod internat;
 pub mod internat_exercices;
 pub mod internat_famille;
 pub mod internat_groupes;
+mod internat_hebergement;
 pub mod internat_personnes;
 pub mod internat_rentree;
 pub mod internat_saisie;
+mod internat_securite;
+mod internat_sorties;
 pub mod internat_temps;
+mod internat_vie;
+mod internat_vigilances;
 mod paie_rh;
 mod paie_rh12;
 mod paie_rh12c;
@@ -515,6 +520,7 @@ pub(crate) enum Methode {
     Get,
     Post,
     Put,
+    Patch,
     Delete,
 }
 
