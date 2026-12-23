@@ -3,7 +3,10 @@
 //! d'`ent-api` ; droits, périmètre et règles de décision restent au serveur, ce client transporte.
 
 use ent_types::fusion::{BilanDetectionDto, DoublonDto, NonDoublonBody};
-use ent_types::propositions::{DecisionPropositionBody, PropositionDto};
+use ent_types::propositions::{
+    ChampSignalableDto, DecisionPropositionBody, DeposerPropositionBody, PropositionDto,
+    ResultatDepotDto,
+};
 use uuid::Uuid;
 
 use crate::communication::encoder_requete;
@@ -30,6 +33,52 @@ pub fn chemin_propositions(statut: &str, limite: u32) -> String {
 }
 
 impl ApiClient {
+    /// `GET /eleves/{id}/propositions` : celles du déposant (famille, élève) ou de l'élève (secrétariat).
+    pub async fn propositions_de_eleve(
+        &self,
+        eleve: Uuid,
+    ) -> Result<Vec<PropositionDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/eleves/{eleve}/propositions"), None)
+            .await
+    }
+
+    /// `GET /eleves/{id}/propositions/champs` : ce que l'établissement ouvre à la famille.
+    pub async fn champs_signalables_eleve(
+        &self,
+        eleve: Uuid,
+    ) -> Result<Vec<ChampSignalableDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/eleves/{eleve}/propositions/champs"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /eleves/{id}/propositions` : dépose une proposition (jamais une modification directe).
+    pub async fn deposer_proposition_eleve(
+        &self,
+        eleve: Uuid,
+        corps: &DeposerPropositionBody,
+    ) -> Result<ResultatDepotDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/eleves/{eleve}/propositions"),
+            Some(self::corps(corps)?),
+        )
+        .await
+    }
+
+    /// `POST /eleves/propositions/{id}/retrait` : le déposant retire sa proposition en attente (204).
+    pub async fn retirer_proposition_eleve(&self, proposition: Uuid) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/eleves/propositions/{proposition}/retrait"),
+            None,
+        )
+        .await
+    }
+
     /// `GET /eleves/propositions` : la file du secrétariat (personnel ayant le droit de traiter).
     pub async fn propositions_eleves(
         &self,
