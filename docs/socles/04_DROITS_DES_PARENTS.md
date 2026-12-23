@@ -74,6 +74,9 @@ par enfant ; une case partage les données financières avec l'autre adulte.
   titulaire suit le dossier sans les montants, sauf réglage de l'établissement (`/web/bourses`) ou élève sans payeur.
 - Le partage se coche enfant par enfant, mais ouvre **tout le compte** du payeur : une facture réunit les enfants d'un compte. Une
   interdiction en cours pour un seul de ces enfants ferme donc le partage.
+  Décochée par défaut ; l'écran dit qu'elle ouvre toutes les factures du payeur. **À prévoir** avec le fil de la comptabilité,
+  dans le lot du compte propre au payeur : un partage vraiment enfant par enfant, pour qu'un conjoint ne voie pas les factures
+  d'un enfant d'une première union.
 - Le partage ne couvre pas la part d'un voyage : seul le payeur la voit.
 
 ## 5. Preuves attendues
