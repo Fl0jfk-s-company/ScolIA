@@ -353,8 +353,7 @@ impl PgEnt {
 
     /// RHP-280, RHP-281 (**appel système**) : saisit un paramètre national ou de la convention EPNL. Il ne s'applique qu'une
     /// fois validé par une autre personne.
-    #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // console plateforme à venir
-    pub(crate) async fn paie_parametre_saisir(
+    pub async fn paie_parametre_saisir(
         &self,
         s: &SaisirParametreBody,
         par: &str,
@@ -426,8 +425,7 @@ impl PgEnt {
     }
 
     /// **Appel système** : valide une valeur saisie (double validation, R-RH53). Le validateur n'est pas le saisisseur.
-    #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))]
-    pub(crate) async fn paie_parametre_valider(
+    pub async fn paie_parametre_valider(
         &self,
         id: Uuid,
         par: &str,

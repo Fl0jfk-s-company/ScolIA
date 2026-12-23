@@ -7,7 +7,8 @@
 use chrono::NaiveDate;
 use ent_web_api::{
     ActionFicheDto, AjoutResponsableBody, ContactBody, EntreeChronologieDto, FicheEleveDto,
-    LienBody, LienEnAttenteEleveDto, MasquageDto, PersonneBody, PersonneDto, ResponsableDto,
+    LienBody, LienEnAttenteEleveDto, MasquageDto, PersonneBody, PersonneDto,
+    ReglageResponsableInterditBody, ReglageResponsableInterditDto, ResponsableDto,
 };
 use uuid::Uuid;
 
@@ -571,6 +572,31 @@ pub fn resume_scolarite(statut: &str, entree: Option<chrono::NaiveDate>) -> Stri
     }
 }
 
+/// Règle en vigueur pour un responsable visé par une interdiction.
+pub fn phrase_reglage_interdit(r: &ReglageResponsableInterditDto) -> String {
+    if r.lit_scolarite {
+        let motif = r.motif.as_deref().unwrap_or("non précisé");
+        format!("Il lit les notes et les bulletins de l'enfant s'il a l'autorité parentale. Motif : {motif}.")
+    } else {
+        "Il ne lit aucune information sur l'enfant ni sur l'autre parent.".to_string()
+    }
+}
+
+/// Corps à envoyer, ou le message à afficher : ouvrir demande un motif (le serveur le revérifie).
+pub fn preparer_reglage_interdit(
+    lit_scolarite: bool,
+    motif: &str,
+) -> Result<ReglageResponsableInterditBody, String> {
+    let motif = Some(motif.trim().to_string()).filter(|m| !m.is_empty());
+    if lit_scolarite && motif.is_none() {
+        return Err("Indiquez le motif pour ouvrir la lecture des notes.".to_string());
+    }
+    Ok(ReglageResponsableInterditBody {
+        lit_scolarite,
+        motif,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -900,5 +926,27 @@ mod tests {
         );
         assert_eq!(libelle_annee(a, &[]), "Année scolaire");
         assert!(!libelle_motif_entree("premiere_inscription").contains("_"));
+    }
+
+    #[test]
+    fn ouvrir_les_notes_a_un_responsable_interdit_demande_un_motif() {
+        assert!(preparer_reglage_interdit(true, "  ").is_err());
+        assert_eq!(
+            preparer_reglage_interdit(true, " Décision du juge ")
+                .unwrap()
+                .motif
+                .as_deref(),
+            Some("Décision du juge")
+        );
+        assert!(preparer_reglage_interdit(false, "")
+            .unwrap()
+            .motif
+            .is_none());
+        let ferme = ReglageResponsableInterditDto {
+            lit_scolarite: false,
+            motif: None,
+            modifie_le: None,
+        };
+        assert!(phrase_reglage_interdit(&ferme).contains("aucune information"));
     }
 }

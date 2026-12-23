@@ -1855,7 +1855,7 @@ impl PgEnt {
     }
 }
 
-async fn engagement_dto_tx(
+pub(crate) async fn engagement_dto_tx(
     conn: &mut PgConnection,
     etab: Uuid,
     agent_id: Uuid,

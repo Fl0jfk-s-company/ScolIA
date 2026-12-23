@@ -12,15 +12,15 @@ struct EcranAnnonces: View {
     var body: some View {
         List {
             Chargeur(modele: modele, cle: "annonces-\(version)", charger: {
-                Lecture(valeur: Annonces.ordonner(try await modele.client!.filAnnonces()), horsLigne: false, horodatage: Date())
+                Lecture(valeur: ScolIACore.Annonces.ordonner(try await modele.client!.filAnnonces()), horsLigne: false, horodatage: Date())
             }) { l, _ in
                 if let p = l.first(where: { $0.id == ouverte }) {
                     DetailAnnonce(modele: modele, publication: p) { ouverte = nil; version += 1 }
                 } else {
-                    Section { Text(Annonces.resume(l)) }
+                    Section { Text(ScolIACore.Annonces.resume(l)) }
                     Section {
                         ForEach(l) { p in
-                            Button { ouverte = p.id } label: { Ligne(titre: p.titre ?? "", detail: Annonces.detail(p)) }
+                            Button { ouverte = p.id } label: { Ligne(titre: p.titre ?? "", detail: ScolIACore.Annonces.detail(p)) }
                                 .buttonStyle(.plain)
                         }
                     }
@@ -36,16 +36,48 @@ private struct DetailAnnonce: View {
     let modele: AppModele
     let publication: PublicationFil
     let retour: () -> Void
+    @State private var envoi = false
+    @State private var erreur: String?
 
     var body: some View {
         Group {
             Section { Button("Retour aux informations", action: retour) }
             Section(publication.titre ?? "") {
-                Text(Annonces.detail(publication, avecEtat: false)).foregroundStyle(.secondary)
-                Text(Annonces.texte(publication))
+                Text(ScolIACore.Annonces.detail(publication, avecEtat: false)).foregroundStyle(.secondary)
+                Text(ScolIACore.Annonces.texte(publication))
+            }
+            if let etat = Annonces.libellePrise(publication) {
+                Section {
+                    Text(etat)
+                    if Annonces.priseAFaire(publication) {
+                        Button("J'ai pris connaissance") { Task { await prendreConnaissance() } }
+                            .disabled(envoi)
+                        if let erreur { Text(erreur).foregroundStyle(.red) }
+                    }
+                }
             }
         }
         .task { await accuser() }
+    }
+
+    /// Geste explicite, horodaté par le serveur ; vaut pour cette version seulement.
+    @MainActor
+    private func prendreConnaissance() async {
+        envoi = true
+        erreur = nil
+        defer { envoi = false }
+        do {
+            _ = try await modele.cles.executer("annonce-prise:\(publication.id)") { (k: String) async throws -> PriseConnaissance in
+                try await modele.client!.prendreConnaissance(publication.id, cle: k)
+            }
+            retour()
+        } catch ErreurApi.nonAuthentifie {
+            modele.sessionPerdue()
+        } catch ErreurApi.appliTropAncienne(let m) {
+            modele.miseAJourRequise = m
+        } catch {
+            erreur = "Prise de connaissance non enregistrée."
+        }
     }
 
     /// L'accusé est posé à l'ouverture, une seule fois ; un échec ne bloque pas la lecture.

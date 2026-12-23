@@ -377,6 +377,92 @@ pub struct CompteRenduBody {
     pub compte_rendu: String,
 }
 
+// ───────────────────────── Volet santé d'une sortie (socle 34 S7, socle 42 V4b) ─────────────────────────
+
+/// `GET /sante/sorties/{id}/recapitulatif` : jamais de diagnostic ; consignes par libellé du catalogue.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrousseSortieDto {
+    pub trousse_id: Uuid,
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub lieu: String,
+    pub peremption: Option<NaiveDate>,
+    pub etat: String,
+    pub emportee: bool,
+    pub rendue: bool,
+    pub perimee_a_la_sortie: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConsigneSortieDto {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub code: String,
+    pub libelle: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlerteSortieDto {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub nature: String,
+    pub libelle: String,
+    /// `participe`, `participe_sous_conditions` ou `ne_participe_pas` ; aucune cause.
+    pub decision: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecoursSortieDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub mesures: Vec<String>,
+    pub survenu_le: DateTime<Utc>,
+    pub famille_prevenue: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NumerosPaysDto {
+    pub pays: String,
+    pub general: String,
+    pub services: Vec<(String, String)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecapSanteSortieDto {
+    pub sortie_id: Uuid,
+    pub titre: String,
+    pub forme: String,
+    pub participants: usize,
+    pub trousses: Vec<TrousseSortieDto>,
+    pub consignes: Vec<ConsigneSortieDto>,
+    pub alertes: Vec<AlerteSortieDto>,
+    pub premiers_secours: Vec<SecoursSortieDto>,
+    pub numeros_pays: Option<NumerosPaysDto>,
+    pub volet_clos: bool,
+}
+
+/// `POST /sante/sorties/{id}/premiers-secours` : mesures par codes, aucun texte libre.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecoursSortieSaisieDto {
+    pub eleve_id: Uuid,
+    pub mesures: Vec<String>,
+    #[serde(default)]
+    pub survenu_le: Option<DateTime<Utc>>,
+    pub famille_prevenue: bool,
+}
+
+/// `POST /sante/sorties/{id}/pai-decisions`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DecisionPaiSaisieDto {
+    pub eleve_id: Uuid,
+    pub decision: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

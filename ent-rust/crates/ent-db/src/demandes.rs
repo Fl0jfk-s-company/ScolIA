@@ -1210,7 +1210,11 @@ impl PgEnt {
         user_id: Uuid,
     ) -> Result<Vec<DemandeDemandeur>, RefusDemande> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let moi = personne_du_user(&mut tx, etab, user_id).await?;
+        // Un compte sans fiche de personne (cas d'un compte élève rattaché à sa fiche d'élève seulement) n'a
+        // simplement aucune demande : « Mes demandes » s'affiche vide au lieu de répondre « Accès refusé ».
+        let Ok(moi) = personne_du_user(&mut tx, etab, user_id).await else {
+            return Ok(Vec::new());
+        };
         let lignes: Vec<LigneVueDemandeur> = sqlx::query_as(
             "SELECT id, numero, nature_code, statut, issue, decision, urgence, objet, texte, texte_scelle,
                     depose_le, clos_le, version

@@ -570,10 +570,14 @@ const COLONNES_ENVOI_VU: &str =
 pub(crate) fn canal_externe_neutre(kind: &str) -> bool {
     // `internat_retour_demande` (contre-revue I4 suites 2, M2) : le titre de sortie est saisi librement et peut nommer un
     // élève ; l'avis externe reste neutre, le détail est dans l'ENT.
-    matches!(
-        kind,
-        "campagne" | "annonce" | "messagerie_famille" | "formulaire" | "internat_retour_demande" | "inclusion_accueil" | "inclusion_accueil_fin"
-    )
+    // Finances des familles (`fin.facture`, `fin.rejet`, `fin.recu`, `fin.relance`…) : montants, dettes et rejets de
+    // prélèvement ne s'affichent ni sur un écran verrouillé ni dans une boîte partagée ; le détail se lit dans l'ENT.
+    kind.starts_with("fin.")
+        || kind.starts_with("paiements.")
+        || matches!(
+            kind,
+            "campagne" | "annonce" | "messagerie_famille" | "formulaire" | "internat_retour_demande" | "inclusion_accueil" | "inclusion_accueil_fin"
+        )
 }
 const SUJET_NEUTRE_EMAIL: &str = "Message de l'établissement";
 const TEXTE_NEUTRE_EMAIL: &str =
@@ -1439,9 +1443,21 @@ impl Expediteur {
             "lien" => "true",
             _ => return Ok(false),
         };
+        // Un avis sur l'enfant suit la règle famille (aucune interdiction) ; les notes, le réglage de la direction ; un
+        // message ou une annonce, la règle de la messagerie (seule l'interdiction de communication les ferme).
+        let vue = match droit {
+            "peut_voir_notes" => "ent_eleve_lien_scolarite",
+            "lien" if e.kind.starts_with("messagerie") || matches!(e.kind.as_str(), "annonce" | "campagne") => {
+                "ent_eleve_lien_sollicitable"
+            }
+            _ => "ent_eleve_lien_famille",
+        };
         let ok: Option<(i32,)> = sqlx::query_as(&format!(
-            "SELECT 1 FROM ent_eleve_lien_sollicitable l
+            "SELECT 1 FROM {vue} l
               WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.user_id = $3
+                AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve nps
+                                 WHERE nps.etablissement_id = l.etablissement_id AND nps.personne_id = l.personne_id
+                                   AND nps.ne_pas_solliciter)
                 AND {colonne} LIMIT 1"
         ))
         .bind(e.etablissement_id)

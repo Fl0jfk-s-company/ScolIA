@@ -18,6 +18,9 @@ pub struct ContexteControle {
     pub mois_sans_taux_pas: u32,
     pub sorti_avant_periode: bool,
     pub deja_calcule: bool,
+    /// Relecture d'un bulletin conservé : le référentiel ne contient que les valeurs lues par le calcul, pas celles que
+    /// seuls les contrôles lisent (minimum conventionnel). Ne pas signaler leur absence : ce ne serait pas une anomalie du bulletin.
+    pub rejeu: bool,
 }
 
 /// Valeurs du référentiel qui manqueraient à ce calcul (RHP-286 : « rubrique sans paramètre valide à la date »), toutes recensées.
@@ -85,6 +88,7 @@ pub fn controler(
                         );
                     }
                 }
+                _ if ctx.rejeu => {}
                 _ => ajouter(
                     "minimum_conventionnel_absent",
                     Gravite::Avertissement,

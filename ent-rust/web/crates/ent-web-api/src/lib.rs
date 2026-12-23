@@ -127,11 +127,13 @@ mod paie_rh13;
 mod paie_rh22;
 mod paie_rh6;
 mod paie_rh_temps;
+mod periscolaire;
 mod personnels_depart;
 mod personnels_missions;
 mod personnels_moi;
 mod personnels_repartition;
 mod personnels_revue;
+pub mod pilotage;
 mod portail;
 mod publications;
 mod referentiel;
@@ -275,8 +277,8 @@ pub use ent_types::dossier::{
     AlertesProtectionDto, ConfirmationGuichetDto, ContactBody, ContactUrgenceDto,
     EntreeChronologieDto, FicheEleveDto, InterdictionDto, LienBody, LienEnAttenteDto,
     LienEnAttenteEleveDto, MasquageDto, MonLienEnAttenteDto, PersonneBody, PersonneDto,
-    ProtectionADeclarerDto, ProtectionFicheDto, ReponseLienBody, ResponsableDto, ResumeSectionsDto,
-    SectionsDto,
+    ProtectionADeclarerDto, ProtectionFicheDto, ReglageResponsableInterditBody,
+    ReglageResponsableInterditDto, ReponseLienBody, ResponsableDto, ResumeSectionsDto, SectionsDto,
 };
 pub use ent_types::edt::EdtCreneauDto as Creneau;
 /// Types des finances (S2-9), partagés avec `ent-api`.
@@ -311,9 +313,10 @@ pub use finances_comptes::{
 };
 pub use inscriptions::ClientPreinscription;
 pub use postbac::{
-    CfaPartenaire, Choix, Colle, Colloscope, ConventionCpge, EffectifStatut, EtudiantNonInscrit,
-    HeuresColleur, MembreTrinome, NoteColle, OffreRotation, ReferencesPostbac, SousPublic, Trinome,
-    UnitePostbac,
+    BeneficeBts, CandidatBts, CfaPartenaire, Choix, ClasseBts, Colle, Colloscope, ConventionCpge,
+    DetailReferentielBts, EffectifStatut, EpreuveBts, EtudiantNonInscrit, HabilitationBts,
+    HeuresColleur, MembreTrinome, ModeApercuBts, NoteColle, OffreRotation, PublicationBts,
+    ReferencesPostbac, ReferentielBts, SousPublic, Trinome, UnitePostbac,
 };
 pub use suivi::{
     AAppliquerDto, AccesMajeurDto, AdulteProposableDto, BudgetFondsDto, CommunicationRecueDto,

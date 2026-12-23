@@ -891,7 +891,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let (eleve_id, voeu_id) = row.ok_or_else(introuvable)?;
-        if self.lien_parent_eleve(etab, acteur, eleve_id).await?.is_none()
+        if !self.est_titulaire_autorise(etab, acteur, eleve_id).await?
             || !self.actor_can_read_notes(etab, acteur, role, eleve_id).await?
         {
             return Err(introuvable());

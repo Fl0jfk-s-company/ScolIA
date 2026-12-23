@@ -3,9 +3,10 @@
 
 use chrono::NaiveDate;
 use ent_types::publications::{
-    ApercuPublicationDto, ConfirmationPublicationBody, CorrectionBody, HistoriquePublicationDto,
-    NouvellePublicationBody, ProgrammationBody, PublicationDto, PublicationFilDto,
-    RubriquePublicationDto,
+    ApercuPublicationDto, ApercuRelanceDto, ConfirmationPublicationBody, CorrectionBody,
+    FamilleNonToucheeDto, HistoriquePublicationDto, NouvellePublicationBody, PriseConnaissanceDto,
+    ProgrammationBody, PublicationDto, PublicationFilDto, ReglagesSuiviBody, RelanceFaiteDto,
+    RubriquePublicationDto, SuiviPublicationDto,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -232,5 +233,70 @@ impl ApiClient {
             None,
         )
         .await
+    }
+
+    // ───────────── Suivi, prise de connaissance, relances (AN3) ─────────────
+
+    /// `PUT /publications/{id}/suivi-reglages` : prise de connaissance demandée (avec échéance), information due.
+    pub async fn regler_suivi_publication(
+        &self,
+        id: Uuid,
+        b: &ReglagesSuiviBody,
+    ) -> Result<PublicationDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/publications/{id}/suivi-reglages"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /publications/{id}/prise-de-connaissance` : le geste du destinataire.
+    pub async fn prendre_connaissance_publication(
+        &self,
+        id: Uuid,
+    ) -> Result<PriseConnaissanceDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/publications/{id}/prise-de-connaissance"),
+            Some(json!({})),
+        )
+        .await
+    }
+
+    /// `GET /publications/{id}/suivi` : qui est touché, qui ne l'est pas (auteur et direction).
+    pub async fn suivi_publication(&self, id: Uuid) -> Result<SuiviPublicationDto, ApiError> {
+        self.appel(Methode::Get, &format!("/publications/{id}/suivi"), None)
+            .await
+    }
+
+    /// `POST /publications/{id}/relance/apercu` : qui serait relancé.
+    pub async fn apercu_relance_publication(&self, id: Uuid) -> Result<ApercuRelanceDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/publications/{id}/relance/apercu"),
+            Some(json!({})),
+        )
+        .await
+    }
+
+    /// `POST /publications/{id}/relance` : confirmation de l'aperçu (le serveur recalcule et compare l'empreinte).
+    pub async fn relancer_publication(
+        &self,
+        id: Uuid,
+        b: &ConfirmationPublicationBody,
+    ) -> Result<RelanceFaiteDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/publications/{id}/relance"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /publications/familles-non-touchees` : au moins trois informations dues non lues en trente jours.
+    pub async fn familles_non_touchees(&self) -> Result<Vec<FamilleNonToucheeDto>, ApiError> {
+        self.appel(Methode::Get, "/publications/familles-non-touchees", None)
+            .await
     }
 }

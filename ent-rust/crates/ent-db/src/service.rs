@@ -395,6 +395,13 @@ pub struct BankRapprochementSummary {    pub lines: usize,
     pub errors: usize,
 }
 
+/// Écran qui demande la liste des enfants et garde une règle propre sous interdiction (D-342).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UsageEnfants {
+    Messagerie,
+    Discipline,
+}
+
 /// Enfant vu depuis le portail famille (lien + flags).
 #[derive(Debug, Clone)]
 pub struct EnfantFamille {
@@ -1238,8 +1245,9 @@ impl PgEnt {
             source_aggregate,
             source_id,
             actor_user_id,
-            None,
-            true,
+            self.foyers
+                .comptes_famille_a_prevenir(etablissement_id, eleve_id, DroitLien::pour_kind(kind))
+                .await?,
         )
         .await
     }
@@ -1276,6 +1284,16 @@ impl PgEnt {
         let sollicitables_seulement = !seulement
             .as_ref()
             .is_some_and(|s| s.len() == 1 && s[0] == fil.created_by_user_id);
+        // Liens communicants seulement : une interdiction de communication ferme la messagerie (M0a, D1) ; pour un
+        // contact ouvert par l'établissement, jamais une personne « ne pas solliciter » (D6).
+        let user_ids: Vec<Uuid> = self
+            .foyers
+            .list_liens_eleve_actifs(fil.etablissement_id, fil.eleve_id, sollicitables_seulement)
+            .await?
+            .iter()
+            .map(|l| l.user_id)
+            .filter(|u| seulement.as_ref().is_none_or(|s| s.contains(u)))
+            .collect();
         self.envoyer_push_parents_vers(
             fil.etablissement_id,
             fil.eleve_id,
@@ -1285,8 +1303,7 @@ impl PgEnt {
             source_aggregate,
             source_id,
             actor_user_id,
-            seulement,
-            sollicitables_seulement,
+            user_ids,
         )
         .await
     }
@@ -1302,26 +1319,8 @@ impl PgEnt {
         source_aggregate: &str,
         source_id: Uuid,
         actor_user_id: Option<Uuid>,
-        seulement: Option<Vec<Uuid>>,
-        sollicitables_seulement: bool,
+        user_ids: Vec<Uuid>,
     ) -> Result<usize, EntDbError> {
-        // Liens ACTIFS seulement (S2-1) : un responsable suspendu n'est plus notifié ; jamais
-        // une personne visée par une interdiction de communication (M0a, D1) ni, pour un
-        // contact ouvert par l'établissement, une personne « ne pas solliciter » (D6).
-        let liens = self
-            .foyers
-            .list_liens_eleve_actifs(etablissement_id, eleve_id, sollicitables_seulement)
-            .await?;
-        let user_ids: Vec<Uuid> = liens
-            .iter()
-            .filter(|l| match DroitLien::pour_kind(kind) {
-                Some(DroitLien::Notes) => l.peut_voir_notes,
-                Some(DroitLien::VieScolaire) => l.peut_voir_vs,
-                None => true,
-            })
-            .map(|l| l.user_id)
-            .filter(|u| seulement.as_ref().is_none_or(|s| s.contains(u)))
-            .collect();
         let devices = self
             .push_devices
             .list_active_for_users(etablissement_id, &user_ids)
@@ -1560,6 +1559,20 @@ impl PgEnt {
             .auth
             .register(email, password, display_name, etablissement_id, role)
             .await?)
+    }
+
+    /// Inscrit plusieurs comptes d'un coup (hachages en parallèle) : même résultat que [`Self::register_user`] pour
+    /// chacun, dans l'ordre d'entrée. `(courriel, mot de passe, nom affiché, établissement, rôle)`.
+    pub async fn register_users(
+        &self,
+        items: &[(String, String, Option<String>, Uuid, String)],
+    ) -> Vec<Result<AuthUser, EntDbError>> {
+        self.auth
+            .register_many(items)
+            .await
+            .into_iter()
+            .map(|r| r.map_err(EntDbError::from))
+            .collect()
     }
 
     pub async fn login(
@@ -5855,6 +5868,16 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?)
     }
 
+    /// Titulaire de l'autorité parentale, sans interdiction en cours : exigé pour agir au nom de la famille.
+    pub async fn est_titulaire_autorise(
+        &self,
+        etablissement_id: Uuid,
+        user_id: Uuid,
+        eleve_id: Uuid,
+    ) -> Result<bool, EntDbError> {
+        Ok(self.foyers.est_titulaire_autorise(etablissement_id, user_id, eleve_id).await?)
+    }
+
     /// Socle 36, SO0 (DSOC-03, R-SOC14) : seule règle d'accès d'une famille au suivi psychologique d'un élève : lien
     /// actif **avec autorité parentale**, personne non visée par une interdiction en cours, élève **mineur**. Même
     /// source de vérité que la santé (`ent_san_famille_autorisee`) ; un lien « actif » seul ne suffit plus.
@@ -5898,7 +5921,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         }
         let liens = self
             .foyers
-            .liens_for_parent(etablissement_id, parent_user_id)
+            .liens_espace_famille(etablissement_id, parent_user_id)
             .await?;
         let mut out = Vec::with_capacity(liens.len());
         for lien in liens {
@@ -5912,6 +5935,46 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 peut_voir_vs: lien.peut_voir_vs,
                 peut_justifier_absence: lien.peut_justifier_absence,
                 peut_autoriser_sorties: lien.peut_autoriser_sorties,
+            });
+        }
+        Ok(out)
+    }
+
+    /// `mes_enfants_for_parent`, complété des enfants qu'une interdiction retire de l'espace famille mais que cet usage laisse
+    /// ouverts (D-342) : nom et prénom seulement, aucun droit, classe et statut d'inscription tus.
+    pub async fn mes_enfants_pour(
+        &self,
+        etablissement_id: Uuid,
+        parent_user_id: Uuid,
+        role: &str,
+        usage: UsageEnfants,
+    ) -> Result<Vec<EnfantFamille>, EntDbError> {
+        let mut out = self.mes_enfants_for_parent(etablissement_id, parent_user_id, role).await?;
+        let mut autres = match usage {
+            UsageEnfants::Messagerie => {
+                self.foyers.eleves_de("ent_eleve_lien_communicant", etablissement_id, parent_user_id).await?
+            }
+            UsageEnfants::Discipline => {
+                let convoque = self.eleves_en_procedure(etablissement_id, parent_user_id).await?;
+                let mut l = self.foyers.eleves_de("ent_eleve_lien_defense", etablissement_id, parent_user_id).await?;
+                l.retain(|e| convoque.contains(e));
+                l
+            }
+        };
+        autres.retain(|id| !out.iter().any(|e| e.eleve.id == *id));
+        for id in autres {
+            let Some(mut eleve) = self.eleves.get(etablissement_id, id).await? else {
+                continue;
+            };
+            eleve.classe = None;
+            eleve.status = EleveStatus::Actif;
+            out.push(EnfantFamille {
+                eleve,
+                lien: "autre".into(),
+                peut_voir_notes: false,
+                peut_voir_vs: false,
+                peut_justifier_absence: false,
+                peut_autoriser_sorties: false,
             });
         }
         Ok(out)
@@ -6122,10 +6185,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 .await;
         }
         if parsed == Role::Parent {
-            let lien = self
-                .lien_parent_eleve(etablissement_id, actor_user_id, eleve_id)
-                .await?;
-            return Ok(lien.map(|l| l.peut_voir_notes).unwrap_or(false));
+            return Ok(self
+                .foyers
+                .parent_lit_notes(etablissement_id, actor_user_id, eleve_id)
+                .await?);
         }
         if parsed == Role::Eleve {
             let linked = self
@@ -11347,10 +11410,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if cmd.etablissement_id != etablissement_id {
             return Err(DomainError::TenantMismatch.into());
         }
-        let lien = self
-            .lien_parent_eleve(etablissement_id, parent_user_id, cmd.eleve_id)
-            .await?;
-        if lien.is_none() {
+        if !self
+            .est_titulaire_autorise(etablissement_id, parent_user_id, cmd.eleve_id)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         self.choisir_option_n1(cmd, true).await
@@ -11457,10 +11520,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         mime_type: Option<&str>,
         contenu: Option<&[u8]>,
     ) -> Result<EleveDocument, EntDbError> {
-        let lien = self
-            .lien_parent_eleve(etablissement_id, parent_user_id, eleve_id)
-            .await?;
-        if lien.is_none() {
+        if !self
+            .est_titulaire_autorise(etablissement_id, parent_user_id, eleve_id)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let camp = self
@@ -11522,10 +11585,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if cmd.etablissement_id != etablissement_id {
             return Err(DomainError::TenantMismatch.into());
         }
-        let lien = self
-            .lien_parent_eleve(etablissement_id, parent_user_id, cmd.eleve_id)
-            .await?;
-        if lien.is_none() {
+        if !self
+            .est_titulaire_autorise(etablissement_id, parent_user_id, cmd.eleve_id)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let camp = self
@@ -12400,10 +12463,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             self.exiger_perimetre_prof(etablissement_id, user_id, role, eleve_id).await?;
         }
         if parent
-            && self
-                .lien_parent_eleve(etablissement_id, user_id, eleve_id)
+            && !self
+                .est_titulaire_autorise(etablissement_id, user_id, eleve_id)
                 .await?
-                .is_none()
         {
             return Err(EntDbError::Forbidden);
         }
@@ -12811,26 +12873,29 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         role: &str,
         eleve_id: Uuid,
     ) -> Result<Vec<Annonce>, EntDbError> {
-        let eleve = self
-            .charger_eleve_si_autorise(etablissement_id, user_id, role, eleve_id)
-            .await?;
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
-        if matches!(parsed, Role::Parent) {
-            // PD-03 : un responsable visé par une interdiction de communication (ou dont le lien
-            // est suspendu / échu) ne reçoit plus les annonces de l'établissement.
-            let communicant: Option<(Uuid,)> = sqlx::query_as(
-                "SELECT l.id FROM ent_eleve_lien_communicant l
-                  WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.eleve_id = $3 LIMIT 1",
+        let eleve = if matches!(parsed, Role::Parent) {
+            // PD-03 : les annonces suivent la règle de la messagerie (D-342). Un responsable visé par une interdiction
+            // de communication n'en reçoit plus ; une autre interdiction, qui ferme le dossier de l'enfant, ne les ferme pas.
+            let communicant: Option<bool> = sqlx::query_scalar(
+                "SELECT bool_or(EXISTS (SELECT 1 FROM ent_eleve_lien_communicant c WHERE c.id = l.id))
+                   FROM ent_eleve_lien_actif l
+                  WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.eleve_id = $3",
             )
             .bind(etablissement_id)
             .bind(user_id)
             .bind(eleve_id)
-            .fetch_optional(&mut *TenantTx::begin(self.pool(), etablissement_id).await?)
+            .fetch_one(&mut *TenantTx::begin(self.pool(), etablissement_id).await?)
             .await?;
-            if communicant.is_none() {
-                return Ok(Vec::new());
+            match communicant {
+                None => return Err(EntDbError::Forbidden),
+                Some(false) => return Ok(Vec::new()),
+                Some(true) => self.eleves.get(etablissement_id, eleve_id).await?.ok_or(DomainError::NotFound)?,
             }
-        }
+        } else {
+            self.charger_eleve_si_autorise(etablissement_id, user_id, role, eleve_id)
+                .await?
+        };
         let eleve_majeur = if matches!(parsed, Role::Eleve) {
             let jour = self.aujourdhui_etablissement(etablissement_id).await?;
             let mut c = TenantTx::begin(self.pool(), etablissement_id).await?;
@@ -13306,8 +13371,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         }
         if parent {
             // V0 (D3d) : les décisions du conseil sont des données de notes (droit du lien).
-            let lien = self.lien_parent_eleve(etablissement_id, user_id, eleve_id).await?;
-            if !lien.is_some_and(|l| l.peut_voir_notes) {
+            if !self.foyers.parent_lit_notes(etablissement_id, user_id, eleve_id).await? {
                 return Err(EntDbError::Forbidden);
             }
         }
@@ -14872,19 +14936,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         }
         let (ok,): (bool,) = sqlx::query_as(
             r#"
-            SELECT COALESCE(bool_or(
-                l.peut_voir_vs
-                AND NOT EXISTS (
-                    SELECT 1 FROM ent_eleve_interdiction i
-                     WHERE i.etablissement_id = l.etablissement_id
-                       AND i.eleve_id = l.eleve_id
-                       AND i.personne_id = l.personne_id
-                       AND i.levee_le IS NULL
-                       AND i.du <= ent_aujourdhui_etab(l.etablissement_id)
-                       AND (i.au IS NULL OR i.au >= ent_aujourdhui_etab(l.etablissement_id))
-                       AND 'communication' = ANY (i.objet))
-            ), false)
-              FROM ent_eleve_lien_actif l
+            SELECT COALESCE(bool_or(l.peut_voir_vs), false)
+              FROM ent_eleve_lien_famille l
              WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.user_id = $3
             "#,
         )
@@ -17456,7 +17509,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             return Ok(PageFils { fils, suivant });
         }
         if parsed == Role::Parent {
-            let lies = self.eleves_lies(etablissement_id, actor_user_id).await?;
+            let lies = self.foyers.eleves_de("ent_eleve_lien_communicant", etablissement_id, actor_user_id).await?;
             if let Some(eid) = eleve_id {
                 if !lies.contains(&eid) {
                     return Err(EntDbError::Forbidden);
@@ -19831,7 +19884,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     }
                 }
             }
-            copilote::Intention::AbsencesNonJustifiees { classe, jours } => {
+            copilote::Intention::AbsencesNonJustifiees { classe, jours, plus_de } => {
                 let portee = self
                     .eleves_autorises(etablissement_id, actor_user_id, role, Action::AbsencesLire)
                     .await?;
@@ -19841,13 +19894,27 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     ReponseCopilote::refus("absences_non_justifiees", question)
                 } else {
                     // DI-07 : la classe est résolue par identifiant (année en cours) avant toute lecture.
-                    let classe_code = match &classe {
-                        None => Ok(None),
+                    // « 3e » est un niveau : si aucune classe ne porte ce code, on lit les classes du niveau.
+                    let classe_code: Result<(Vec<Option<String>>, Option<String>), ReponseCopilote> = match &classe {
+                        None => Ok((vec![None], None)),
                         Some(c) => match self
                             .copilote_resoudre_classe(etablissement_id, c, jour)
                             .await?
                         {
-                            ClasseResolue::Une { code, .. } => Ok(Some(code)),
+                            ClasseResolue::Une { code, .. } => Ok((vec![Some(code.clone())], Some(code))),
+                            ClasseResolue::Aucune if copilote::ressemble_a_un_niveau(c) => {
+                                let classes = self
+                                    .copilote_classes_du_niveau(etablissement_id, c, jour)
+                                    .await?;
+                                if classes.is_empty() {
+                                    Err(self.copilote_classe_introuvable(question, c))
+                                } else {
+                                    Ok((
+                                        classes.into_iter().map(|(_, code)| Some(code)).collect(),
+                                        Some(format!("niveau {}", c.to_lowercase())),
+                                    ))
+                                }
+                            }
                             ClasseResolue::Aucune => Err(self.copilote_classe_introuvable(question, c)),
                             ClasseResolue::Ambigue(choix) => Err(ReponseCopilote::new(
                                 "precision",
@@ -19864,27 +19931,37 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     };
                     match classe_code {
                         Err(r) => r,
-                        Ok(classe_code) => {
+                        Ok((codes, classe_code)) => {
                             let depuis = jour - chrono::Duration::days(i64::from(jours));
-                            let rows = self
-                                .absences
-                                .count_a_traiter_par_eleve_depuis(
-                                    etablissement_id,
-                                    depuis,
-                                    classe_code.as_deref(),
-                                    jour,
-                                )
-                                .await?;
+                            let mut rows = Vec::new();
+                            for code in &codes {
+                                rows.extend(
+                                    self.absences
+                                        .count_a_traiter_par_eleve_depuis(
+                                            etablissement_id,
+                                            depuis,
+                                            code.as_deref(),
+                                            jour,
+                                        )
+                                        .await?,
+                                );
+                            }
                             // Même portée que `absences.lire` (D-017).
                             let rows = match &portee {
                                 None => rows,
                                 Some(ids) => rows.into_iter().filter(|r| ids.contains(&r.0)).collect(),
+                            };
+                            // « plus de N absences » : seuil strict, appliqué après la portée (aucun nom hors périmètre).
+                            let rows: Vec<_> = match plus_de {
+                                Some(seuil) => rows.into_iter().filter(|r| r.3 > seuil).collect(),
+                                None => rows,
                             };
                             let total: i64 = rows.iter().map(|(_, _, _, n)| *n).sum();
                             let contexte = match &classe_code {
                                 Some(c) => format!("classe {c}, "),
                                 None => String::new(),
                             };
+                            let seuil = plus_de.map(|s| format!(", plus de {s} par élève")).unwrap_or_default();
                             let nb_eleves = rows.len();
                             // DI-05 : plafond de la liste nominative ; le reste se lit à l'écran des absences.
                             let servis = nb_eleves.min(COPILOTE_PLAFOND_LISTE);
@@ -19904,7 +19981,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                                 })
                                 .collect();
                             let mut msg = format!(
-                                "Absences à traiter, comptées par séance ({contexte}{jours} derniers jours, depuis {depuis}) : {total} au total chez {nb_eleves} élève(s). Ce ne sont pas des demi-journées non justifiées au sens légal."
+                                "Absences à traiter, comptées par séance ({contexte}{jours} derniers jours, depuis {depuis}{seuil}) : {total} au total chez {nb_eleves} élève(s). Ce ne sont pas des demi-journées non justifiées au sens légal."
                             );
                             if !detail.is_empty() {
                                 msg.push_str(&format!(" Détail : {detail}."));
@@ -20012,12 +20089,17 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     /// Réponse commune à une classe inconnue **et** à une classe hors de la portée de la personne : les deux
     /// cas ne se distinguent pas (aucune énumération des classes).
     fn copilote_classe_introuvable(&self, question: &str, classe: &str) -> ReponseCopilote {
-        ReponseCopilote::new(
-            "classe_introuvable",
-            question,
-            format!("Je ne trouve pas de classe « {classe} » dans votre périmètre cette année."),
-            json!({ "classe": null }),
-        )
+        // « 3e » s'écrit comme un code de classe : si aucune classe ne porte ce code, c'est un niveau. On le dit, sans
+        // rien révéler de plus (même réponse que pour une classe hors périmètre quant aux données).
+        let reponse = if copilote::ressemble_a_un_niveau(classe) {
+            format!(
+                "« {classe} » désigne un niveau, pas une classe : je réponds classe par classe (par exemple la 3A). \
+                 Pour l'effectif, précisez la classe."
+            )
+        } else {
+            format!("Je ne trouve pas de classe « {classe} » dans votre périmètre cette année.")
+        };
+        ReponseCopilote::new("classe_introuvable", question, reponse, json!({ "classe": null }))
     }
 }
 
