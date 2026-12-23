@@ -995,9 +995,11 @@ fn specs_domaine_edt() -> Vec<Spec> {
                 &[Direction, Administratif], &[Direction, Administratif]) },
             Spec { b: Attendu::RefuseOuIndistinct, ..lire("edt-demandes-reglage", "/edt/demandes/reglage",
                 &[Direction, Administratif], &[Direction, Administratif]) },
-            // Socle 10, lot T9 : abonnements iCal. Aucun abonnement n'existe sous l'identifiant d'un créneau.
+            // Socle 10, lot T9 : abonnements iCal. La liste ne rend que les abonnements du compte appelant : vie scolaire comprise
+            // (`edt.abonner`) et tout parent, quel que soit l'enfant ; les droits sur l'élève sont vérifiés à la création et au flux.
             Spec { b: Attendu::RefuseOuIndistinct, ..lire("edt-abonnements", "/edt/abonnements",
-                &[Direction, Administratif, Prof, Parent, Eleve], &[Direction, Administratif, Prof, Parent, Eleve]) },
+                &[Direction, Administratif, Cpe, Prof, Parent, ParentAutreFoyer, ParentSansDrapeaux, Eleve],
+                &[Direction, Administratif, Cpe, Prof, Parent, ParentAutreFoyer, ParentSansDrapeaux, Eleve]) },
             ecrire_sur_b("edt-abonnement-revocation-B", "DELETE", "/edt/abonnements/{appel}", None),
             ecrire_sur_b("edt-demande-echange-B", "POST", "/edt/demandes/{appel}/echange", Some(r#"{"accepte":true}"#)),
             ecrire_sur_b("edt-demande-annuler-B", "POST", "/edt/demandes/{appel}/annuler", None),
