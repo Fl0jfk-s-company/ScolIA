@@ -386,6 +386,10 @@ pub enum Action {
     PostbacCpge,
     /// Post-bac (PBA4) : colleur de CPGE (ses colles du jour, notes de colle, report). AUCUN rôle par défaut ; ne voit que ses propres colles.
     PostbacColles,
+    /// Post-bac (PBA3) : BTS (référentiel des épreuves, classes, candidats, modes d'épreuve, bénéfices, stages, pondération). AUCUN rôle par défaut.
+    PostbacBts,
+    /// Post-bac (PBA3) : décider les crédits d'un étudiant de BTS et délivrer l'attestation descriptive (chef d'établissement ou délégué nommé). AUCUN rôle par défaut.
+    PostbacCredits,
     /// Socle 33, lot VI1c : entrer dans une salle de visio dont on est un participant attendu (le contexte décide, R-VI1).
     /// Droit des personnels : les familles et les élèves n'ont aucun droit de catalogue, leur accès vient du contexte.
     /// Socle 47, lot PI1 : lire les indicateurs de pilotage (agrégés, jamais nominatifs). Aucun rôle par défaut.
@@ -1500,6 +1504,8 @@ impl Action {
         PostbacUnites,
         PostbacCpge,
         PostbacColles,
+        PostbacBts,
+        PostbacCredits,
         VisioEntrer,
         VisioAnimer,
         VisioParametrer,
@@ -1788,6 +1794,8 @@ impl Action {
             Self::PostbacUnites => "postbac.unites",
             Self::PostbacCpge => "postbac.cpge",
             Self::PostbacColles => "cpge.colles",
+            Self::PostbacBts => "postbac.bts",
+            Self::PostbacCredits => "postbac.credits",
             Self::PostbacCrousSigner => "postbac.crous.signer",
             Self::ApprentissageContrats => "apprentissage.contrats",
             Self::ApprentissageLivret => "apprentissage.livret",
@@ -2214,6 +2222,8 @@ impl Action {
             Self::PilotageParametrer => "Pilotage : masquer un indicateur, relever son seuil de diffusion, ouvrir les périodes",
             Self::PostbacCpge => "Post-bac : CPGE (convention, inscriptions parallèles, trinômes, colloscope, heures de colle, crédits)",
             Self::PostbacColles => "Post-bac : colleur de CPGE (ses colles du jour, notes de colle, report)",
+            Self::PostbacBts => "Post-bac : BTS (référentiel, classes, candidats, modes d'épreuve, bénéfices de notes, stages, pondération)",
+            Self::PostbacCredits => "Post-bac : crédits d'un étudiant de BTS et attestation descriptive",
             Self::SuiviNiveauLire => "Suivi social : lire les niveaux d'activation (N-1, N-2) de l'établissement",
             Self::SuiviNiveauGerer => "Suivi social : activer ou désactiver un niveau (attestation du DPO exigée)",
             Self::SuiviNiveauAttester => "Suivi social : attester l'avis du DPO avant l'activation d'un niveau",
@@ -2765,6 +2775,8 @@ impl Action {
             | Self::PostbacUnites
             | Self::PostbacCpge
             | Self::PostbacColles
+            | Self::PostbacBts
+            | Self::PostbacCredits
             | Self::PostbacCrousSigner
             | Self::ApprentissageContrats
             | Self::ApprentissageLivret
@@ -5881,7 +5893,7 @@ mod f1_droits_fins {
     /// profil historique ne les détient par défaut (rôle paramétré, D-017).
     #[test]
     fn pba5_droits_postbac_vides_par_defaut() {
-        for a in [Action::PostbacCrous, Action::PostbacCrousSigner, Action::PostbacUnites, Action::PostbacCpge, Action::PostbacColles, Action::SuiviNiveauLire, Action::SuiviNiveauGerer, Action::SuiviNiveauAttester, Action::SuiviParametrer, Action::SuiviCelluleProtectionGerer, Action::SuiviCerclesGerer, Action::SuiviJournalLire, Action::SuiviIpRediger, Action::SuiviIpValider, Action::SuiviIpTransmettre, Action::SuiviIpLire, Action::SuiviSignalementRediger, Action::SuiviSignalementTransmettre] {
+        for a in [Action::PostbacCrous, Action::PostbacCrousSigner, Action::PostbacUnites, Action::PostbacCpge, Action::PostbacColles, Action::PostbacBts, Action::PostbacCredits, Action::SuiviNiveauLire, Action::SuiviNiveauGerer, Action::SuiviNiveauAttester, Action::SuiviParametrer, Action::SuiviCelluleProtectionGerer, Action::SuiviCerclesGerer, Action::SuiviJournalLire, Action::SuiviIpRediger, Action::SuiviIpValider, Action::SuiviIpTransmettre, Action::SuiviIpLire, Action::SuiviSignalementRediger, Action::SuiviSignalementTransmettre] {
             assert_eq!(Action::parse(a.code()), Some(a));
             assert_eq!(a.portees_admises(), &[Portee::Etablissement]);
             for r in [
