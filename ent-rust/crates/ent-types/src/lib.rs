@@ -31,6 +31,7 @@ pub mod cahier_c6;
 pub mod cahier_c7;
 pub mod cahier_c8;
 pub mod cahier_c9;
+pub mod cdi;
 pub mod communication;
 pub mod competences;
 pub mod competences_suivi;

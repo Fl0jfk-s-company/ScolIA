@@ -22,6 +22,7 @@ enum RegistreEcrans {
             ecranFacturesAViser,
             ecranAnnuaire,
             ecranCdi,
+            ecranCdiComptoir,
             ecranExamensCentre,
             ecranPaieCompteurs,
             ecranArretPaie,
