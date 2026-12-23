@@ -156,10 +156,31 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger::charger_periodes_notes(&ent, &jeu, etab).await {
+                        Ok(n) => println!("périodes de notes : {n} créée(s)"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     match ent_demo::charger::charger_familles(&ent, &jeu, etab).await {
                         Ok((f, c, l, e)) => println!(
                             "foyers {f}, comptes famille {c}, liens {l}, comptes élèves {e}"
                         ),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger_modules::charger_bourses(&ent, &jeu, etab, admin).await {
+                        Ok((c, d)) => println!("bourses : campagne créée {c}, {d} dossier(s) créé(s)"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger_modules::charger_cdi(&ent, &jeu, etab, admin).await {
+                        Ok((n, x)) => println!("CDI : {n} notice(s), {x} exemplaire(s) créé(s)"),
                         Err(e) => {
                             eprintln!("{e}");
                             return ExitCode::from(1);

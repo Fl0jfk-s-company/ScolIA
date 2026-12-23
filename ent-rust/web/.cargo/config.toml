@@ -1,0 +1,14 @@
+# Compilation allégée du frontend Leptos (tâche « Alléger la compilation du web »).
+#
+# `--cfg erase_components` (Leptos 0.8) efface les types imbriqués des vues (`view!`) : le compilateur ne
+# construit plus d'énormes types génériques. Mesuré le 2026-12-19 sur ent-web-app (167 000 lignes, un seul
+# crate), WebAssembly en profil dev : sans, rustc dépasse 14 Go de mémoire et est tué après 20 min ;
+# avec, la compilation se termine en quelques minutes. Le HTML produit et le comportement sont les mêmes.
+#
+# Appliqué à TOUTES les cibles et profils (serveur, WebAssembly, tests, clippy, release) : le serveur et le
+# WebAssembly doivent être compilés avec les mêmes options, sinon l'hydratation échoue (voir
+# docs/FRONTEND_LEPTOS.md §8). `cargo-leptos` lit ce fichier et y ajoute ses propres options ; avec
+# `disable-erase-components = true` (Cargo.toml) il n'ajoute plus rien, donc pas de doublon.
+# Ne pas définir la variable d'environnement RUSTFLAGS : elle remplacerait ce réglage.
+[build]
+rustflags = ["--cfg", "erase_components"]
