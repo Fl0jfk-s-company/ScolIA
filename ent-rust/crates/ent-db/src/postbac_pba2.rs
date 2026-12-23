@@ -112,6 +112,16 @@ fn vide_en_none(s: &Option<String>) -> Option<String> {
 }
 
 impl PgEnt {
+    /// Lecture des unités et des CFA : la coordination d'un BTS ou d'une CPGE choisit son unité sans pouvoir en créer.
+    async fn unites_lire(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+        for a in [Action::PostbacUnites, Action::PostbacBts, Action::PostbacCpge] {
+            if self.a_action_etablissement(etab, acteur, role, a).await? {
+                return Ok(());
+            }
+        }
+        Err(EntDbError::Forbidden)
+    }
+
     async fn unites_exiger(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
         if self
             .a_action_etablissement(etab, acteur, role, Action::PostbacUnites)
@@ -163,7 +173,7 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
     ) -> Result<Vec<CfaPartenaire>, EntDbError> {
-        self.unites_exiger(etab, acteur, role).await?;
+        self.unites_lire(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v = sqlx::query_as::<_, CfaPartenaire>(
             "SELECT id, raison_sociale, siret, uai, contact_nom, contact_courriel, archive_le IS NOT NULL AS archive \
@@ -268,7 +278,7 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
     ) -> Result<Vec<UnitePostbac>, EntDbError> {
-        self.unites_exiger(etab, acteur, role).await?;
+        self.unites_lire(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v = sqlx::query_as::<_, UnitePostbac>(&format!(
             "SELECT {COLONNES_UNITE} FROM ent_postbac_unite WHERE etablissement_id = $1 ORDER BY au IS NOT NULL, code"

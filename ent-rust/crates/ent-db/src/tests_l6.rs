@@ -242,6 +242,8 @@ fn debug_session_info_masque_le_jeton() {
         assurance: Default::default(),
         portee: Default::default(),
         casquette: "principale".into(),
+        appareil_id: None,
+        derniere_signature_le: None,
     };
     let d = format!("{s:?}");
     assert!(!d.contains("jeton-opaque-tres-secret"));

@@ -312,6 +312,20 @@ async fn v10_statistiques_de_periode_natures_harmonisation_et_droits() {
     // Rangées par libellé, jamais par valeur.
     assert_eq!(s.lignes[0].libelle, "Français");
 
+    // L'écran choisit une période **de notes** : elle donne la période de l'année que les statistiques attendent.
+    let np = Uuid::new_v4();
+    exec(
+        &ent,
+        "INSERT INTO ent_note_periode (id, etablissement_id, code, libelle, date_debut, date_fin, statut, periode_id)
+         VALUES ($1, $2, $3, 'Trimestre 1', '2031-09-01', '2031-12-20', 'ouverte', $4)",
+        vec![u(np), u(w.etab), t(&format!("T1-{}", &np.simple().to_string()[..6])), u(w.t1)],
+    )
+    .await;
+    let proposees = ent.periodes_notes(w.etab).await.unwrap();
+    let choisie = proposees.iter().find(|p| p.id == np).unwrap();
+    assert_eq!(choisie.periode_annee_id, Some(w.t1), "période de l'année de la période de notes");
+    ent.eva_v10_natures_for_actor(w.etab, w.direction, DIR, choisie.periode_annee_id.unwrap()).await.unwrap();
+
     // Par classe, par professeur.
     let s = ent
         .eva_v10_statistiques_for_actor(w.etab, w.direction, DIR, jour(), w.t1, AxeStatistiques::Classe)

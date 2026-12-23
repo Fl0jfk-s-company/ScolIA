@@ -47,6 +47,32 @@ pub fn mode_tenant() -> ModeTenant {
     }
 }
 
+/// Audit 2026-12-19, S2 : en production (`ENT_ENV` non explicitement labo/dev/test/démo), le démarrage est refusé hors
+/// mode `strict` : un hôte inconnu laisserait le client choisir son établissement. Pure, testée.
+pub fn controle_demarrage(non_prod: bool, mode: ModeTenant) -> Result<(), &'static str> {
+    if !non_prod && mode != ModeTenant::Strict {
+        return Err("ENT_TENANT_PAR_HOTE doit valoir « strict » en production (hôte inconnu : l'établissement serait choisi par le client). Utiliser ENT_ENV=lab|dev|local|test pour un labo ou une démo.");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests_demarrage {
+    use super::*;
+
+    #[test]
+    fn production_exige_strict() {
+        assert!(controle_demarrage(false, ModeTenant::Strict).is_ok());
+        assert!(controle_demarrage(false, ModeTenant::Souple).is_err());
+    }
+
+    #[test]
+    fn labo_et_demo_restent_souples() {
+        assert!(controle_demarrage(true, ModeTenant::Souple).is_ok());
+        assert!(controle_demarrage(true, ModeTenant::Strict).is_ok());
+    }
+}
+
 /// `ENT_TRUST_PROXY=1` : la requête arrive d'un proxy de confiance qui pose
 /// lui-même les en-têtes `X-Forwarded-*` (même règle que la garde par IP).
 ///
