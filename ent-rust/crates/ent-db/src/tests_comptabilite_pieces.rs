@@ -121,8 +121,14 @@ async fn cg20_depot_original_doublon_desarmement_recherche() {
     assert!(ent.cg_pieces_a(c.etab, c.sec, SEC, &q("introuvable")).await.unwrap().is_empty());
     assert!(ent.cg_pieces_a(c.etab, c.sec, SEC, &q("t%t")).await.unwrap().is_empty());
     // Isolation : un autre établissement ne voit aucune pièce (RLS), ni leur texte.
+    // Le rôle de la base de test est super-utilisateur (il ignore la RLS) : la lecture se fait sous le rôle applicatif strict.
     let autre = Uuid::new_v4();
-    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), autre).await.unwrap();
+    crate::tests_rls_stricte::assurer_role_strict(ent.pool_verif()).await;
+    let mut url = url::Url::parse(&crate::url_guard::url_labo_ou_echec().unwrap()).unwrap();
+    url.set_username(crate::tests_rls_stricte::ROLE_STRICT).unwrap();
+    url.set_password(Some("rls")).unwrap();
+    let strict = sqlx::postgres::PgPoolOptions::new().max_connections(1).connect(url.as_str()).await.unwrap();
+    let mut tx = crate::tenant_tx::TenantTx::begin_mode(&strict, autre, crate::tenant_tx::RlsMode::Strict).await.unwrap();
     for t in ["ent_cg_piece_entrante", "ent_cg_piece_texte", "ent_cg_lecture_champ", "ent_cg_lecture_controle"] {
         let n: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {t}")).fetch_one(&mut *tx).await.unwrap();
         assert_eq!(n, 0, "{t} visible depuis un autre établissement");

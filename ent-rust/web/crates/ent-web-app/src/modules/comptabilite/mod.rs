@@ -4,11 +4,11 @@
 //! immuabilité sont ceux du serveur. Montants en centimes ; aucun nom de famille ni d'élève (R-CG21).
 
 mod budget;
-mod etats;
-mod lettrage;
 mod cloture;
+mod etats;
 mod fec;
 mod immobilisations;
+mod lettrage;
 mod modele;
 mod reglementation;
 
@@ -25,11 +25,11 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use budget::Budget;
-use etats::Etats;
-use lettrage::{BalanceCabinet, DossierRevision, Lettrage};
 use cloture::Cloture;
+use etats::Etats;
 use fec::FecConserves;
 use immobilisations::Immobilisations;
+use lettrage::{BalanceCabinet, DossierRevision, Lettrage};
 use modele::{
     a_valider, composer_compte, composer_entite, composer_exercice, composer_motif, composer_od,
     composer_periode_faits, composer_section, contrepassable, libelle_anomalie,

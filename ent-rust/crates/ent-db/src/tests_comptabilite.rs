@@ -2494,6 +2494,7 @@ async fn etats_de_controle_sur_ecritures_validees() {
 async fn cloture_ne_double_pas_le_solde_de_banque() {
     let Some((ent, cast)) = labo().await else { return };
     let c = cadre_cg(&ent, &cast).await;
+    donner(&ent, c.etab, c.sec, &["tresorerie.gerer"]).await;
     banque(&ent, &c, 100_000).await;
     let od = ent
         .cg_saisir_od_a(
