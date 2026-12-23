@@ -481,7 +481,7 @@ impl PgEnt {
                 ReponseCopilote::new(
                     "effectif",
                     question,
-                    format!("Effectif {} : {n} élève(s) au {jour}.", c.code),
+                    format!("Effectif {} : {n} élève(s) au {jour}{}.", c.code, if ens.portee_limitee { ", dans votre périmètre" } else { "" }),
                     json!({ "classe": c.code, "classe_id": c.id, "effectif": n, "au": au }),
                 ),
                 1,
@@ -788,13 +788,12 @@ impl PgEnt {
         difficulte: Option<i64>,
     ) -> Result<(ReponseCopilote, i64), EntDbError> {
         let intention = if difficulte.is_some() { "eleves_en_difficulte" } else { "moyennes" };
-        let portee = self.eleves_autorises(etablissement_id, acteur, role, Action::NotesLire).await?;
-        if !self.a_action_quelconque(etablissement_id, acteur, role, Action::NotesLire).await?
-            || matches!(&portee, Some(ids) if ids.is_empty())
-        {
+        // Même droit que les moyennes du personnel (`eva_v1_moyennes_personnel_for_actor`) : le calcul comprend les notes non
+        // publiées de toutes les matières, qu'un professeur ne voit pas chez ses collègues (D-069).
+        if !self.a_action_etablissement(etablissement_id, acteur, role, Action::NotesLire).await? {
             return Ok((ReponseCopilote::refus(intention, question), 0));
         }
-        let ens = match self.copilote_ensemble(etablissement_id, question, perimetre, jour, &portee, false).await? {
+        let ens = match self.copilote_ensemble(etablissement_id, question, perimetre, jour, &None, false).await? {
             Ok(e) => e,
             Err(r) => return Ok((r, 0)),
         };

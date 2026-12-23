@@ -570,6 +570,9 @@ async fn copilote_agrege_les_moyennes_et_les_eleves_en_difficulte() {
 
     // Sans le droit de lire les notes : refus (la comptabilité), jamais une moyenne.
     assert!(demander(&l, &m, cast.compta.user_id, Role::Compta, "Quelle est la moyenne des 3e ?").await.refusee);
+    // Un professeur non plus, même pour sa classe : la moyenne générale contient les notes non publiées de ses collègues.
+    assert!(demander(&l, &m, prof, Role::Prof, "Quelle est la moyenne des 3e ?").await.refusee);
+    assert!(demander(&l, &m, prof, Role::Prof, "Quels élèves de 3e sont en difficulté ?").await.refusee);
     // Une demande nominative n'est pas un agrégat déguisé.
     let rep = demander(&l, &m, dir, Role::Direction, "Donne-moi les notes de Maxime Roussel.").await;
     assert_eq!(rep.intention, "inconnu");
