@@ -56,6 +56,7 @@ object RegistreEcrans {
         ecranDemandes,
         ecranDemandesAValider,
         ecranStages,
+        ecranPositionnerCompetences,
         ecranSuiviPersonnel,
         ecranPersonnesAutorisees,
         ecranSorties,
