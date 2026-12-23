@@ -109,6 +109,7 @@ pub mod registre_courrier;
 pub mod remplacements;
 pub mod rendez_vous;
 pub mod restauration;
+pub mod restauration_reglages;
 pub mod rgpd_droits;
 pub mod rgpd_violations;
 pub mod roles;

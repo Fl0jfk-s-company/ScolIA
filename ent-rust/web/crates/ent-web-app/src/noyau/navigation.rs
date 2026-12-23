@@ -210,6 +210,7 @@ pub const FORMULAIRES_A_REPONDRE: &str = "/web/frm/a-repondre";
 pub const COMPTABILITE: &str = "/web/comptabilite";
 pub const GRILLES_TARIFAIRES: &str = "/web/comptabilite/grilles";
 pub const RESTAURATION: &str = "/web/restauration";
+pub const REGLAGES_RESTAURATION: &str = "/web/repas/reglages";
 /// Socle 48 : écritures comptables (droit `comptabilite.lire`, sans rôle par défaut).
 pub const ECRITURES_COMPTABLES: &str = "/web/comptabilite/ecritures";
 /// Socle 48 (CG-W1, CG-W2) : fournisseurs et achats (droits `fournisseurs.gerer`, `achats.*`).
@@ -913,6 +914,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Comptes débiteurs",
             COMPTES_DEBITEURS,
+            NomIcone::Salle,
+        ));
+    }
+    if moteur.peut_gerer_repas() {
+        v.push(entree(
+            "Réglages de la restauration",
+            REGLAGES_RESTAURATION,
             NomIcone::Salle,
         ));
     }

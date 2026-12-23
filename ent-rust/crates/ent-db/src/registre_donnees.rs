@@ -1791,6 +1791,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_rencontre", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_repas_activite", "vie_pratique", Portee::Etablissement),
     t("ent_repas_allergene", "referentiel", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "référentiel des 14 allergènes réglementaires, évolue par migration"),
+    t("ent_repas_appareil", "vie_pratique", Portee::Etablissement),
+    t("ent_repas_badge", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_repas_consigne_lecture", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_repas_formule", "vie_pratique", Portee::Etablissement),
     t("ent_repas_label", "referentiel", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "référentiel des labels, évolue par migration"),
