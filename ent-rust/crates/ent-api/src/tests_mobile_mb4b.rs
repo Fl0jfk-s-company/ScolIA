@@ -22,10 +22,18 @@ struct Banc {
 }
 
 async fn banc() -> Option<Banc> {
+    banc_avec(true).await
+}
+
+/// `liee` : réglage `ENT_MOBILE_SESSION_LIEE` (inactif par défaut en service).
+async fn banc_avec(liee: bool) -> Option<Banc> {
     let url = std::env::var("ENT_DATABASE_URL")
         .ok()
         .filter(|u| !u.trim().is_empty())?;
-    let ent = PgEnt::connect(&url).await.expect("connect");
+    let ent = PgEnt::connect(&url)
+        .await
+        .expect("connect")
+        .mob_avec_session_liee(liee);
     ent.migrate().await.expect("migrate");
     let mut state = AppState::nouveau(ent);
     let decalage = Arc::new(AtomicI64::new(0));
@@ -77,6 +85,27 @@ impl Appareil {
         );
         let s = self.paire.sign(&self.rng, &m).unwrap();
         format!("v1; t={t}; p=0; s={}", b64().encode(s.as_ref()))
+    }
+}
+
+impl Appareil {
+    /// En-tête pour une requête quelconque (MB4c) : méthode, chemin avec requête, corps, clé d'idempotence, instant, présence.
+    fn en_tete_requete(
+        &self,
+        methode: &str,
+        chemin: &str,
+        corps: &[u8],
+        idem: Option<&str>,
+        t: i64,
+        presence: bool,
+    ) -> String {
+        let m = crate::mobile_signature::message_signe(methode, chemin, corps, idem, t, presence);
+        let s = self.paire.sign(&self.rng, &m).unwrap();
+        format!(
+            "v1; t={t}; p={}; s={}",
+            u8::from(presence),
+            b64().encode(s.as_ref())
+        )
     }
 }
 
@@ -449,6 +478,258 @@ async fn mb4b_une_session_un_appareil_et_plafond() {
     );
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// MB4c : session liée à l'appareil (signature des écritures, fenêtre de lecture, présence du titulaire, politique)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// Une connexion par mot de passe donne une session web (MB0) ; la durée et le lien d'appareil de MB4c ne concernent que
+/// les sessions mobiles ouvertes par passkey : on les pose en base pour ne tester que MB4c.
+async fn passer_en_mobile_passkey(email: &str) {
+    let url = std::env::var("ENT_DATABASE_URL").unwrap();
+    let pool = sqlx::PgPool::connect(&url).await.unwrap();
+    sqlx::query(
+        "UPDATE ent_session SET client = 'mobile', assurance = 'passkey', expires_at = created_at + interval '12 hours'
+          WHERE user_id = (SELECT id FROM ent_user WHERE email = $1) AND revoked_at IS NULL",
+    )
+    .bind(email)
+    .execute(&pool)
+    .await
+    .unwrap();
+}
+
+fn maintenant(b: &Banc) -> i64 {
+    maintenant_s() + b.decalage.load(Ordering::SeqCst)
+}
+
+/// Écriture signée (`DELETE` d'un appareil inconnu : le geste ★ le plus simple à observer).
+async fn supprimer_signe(b: &Banc, jeton: &str, a: &Appareil, id: Uuid, presence: bool) -> Reponse {
+    let chemin = format!("/mobile/appareils/{id}");
+    let idem = Uuid::new_v4().to_string();
+    let sig = a.en_tete_requete("DELETE", &chemin, b"", Some(&idem), maintenant(b), presence);
+    envoyer(
+        b,
+        "DELETE",
+        &chemin,
+        Some(jeton),
+        &[
+            APPLI,
+            ("idempotency-key", &idem),
+            ("x-scolia-signature", &sig),
+        ],
+        None,
+    )
+    .await
+}
+
+async fn lire_signe(b: &Banc, jeton: &str, a: &Appareil) -> Reponse {
+    let sig = a.en_tete_requete("GET", "/mobile/appareils", b"", None, maintenant(b), false);
+    envoyer(
+        b,
+        "GET",
+        "/mobile/appareils",
+        Some(jeton),
+        &[APPLI, ("x-scolia-signature", &sig)],
+        None,
+    )
+    .await
+}
+
+#[tokio::test]
+async fn mb4c_session_liee_ecriture_signee_et_presence() {
+    let Some(b) = banc().await else {
+        return eprintln!("skip MB4c : ENT_DATABASE_URL");
+    };
+    let email = inscrire(&b).await;
+    let jeton = connecter(&b, &email, "mobile").await;
+    passer_en_mobile_passkey(&email).await;
+    let a = appareil();
+    assert_eq!(
+        enroler(&b, &jeton, &a, "Tel", maintenant_s()).await.statut,
+        StatusCode::CREATED
+    );
+    let inconnu = Uuid::new_v4();
+
+    // Écriture sans signature : refusée, comme avec un jeton copié sans la clé.
+    let r = envoyer(
+        &b,
+        "DELETE",
+        &format!("/mobile/appareils/{inconnu}"),
+        Some(&jeton),
+        &[APPLI, ("idempotency-key", &Uuid::new_v4().to_string())],
+        None,
+    )
+    .await;
+    assert_eq!(
+        (r.statut, r.code().as_str()),
+        (StatusCode::FORBIDDEN, "appareil.non_lie")
+    );
+    // Signée par une autre clé : refusée.
+    let r = supprimer_signe(&b, &jeton, &appareil(), inconnu, true).await;
+    assert_eq!(r.code(), "appareil.non_lie");
+    // Signée par la bonne clé mais sans présence : le geste ★ la réclame.
+    let r = supprimer_signe(&b, &jeton, &a, inconnu, false).await;
+    assert_eq!(
+        (r.statut, r.code().as_str()),
+        (StatusCode::FORBIDDEN, "presence.requise")
+    );
+    // Signée avec présence : le geste passe (404 : l'appareil visé n'existe pas).
+    let r = supprimer_signe(&b, &jeton, &a, inconnu, true).await;
+    assert_eq!(
+        (r.statut, r.code().as_str()),
+        (StatusCode::NOT_FOUND, "objet.introuvable")
+    );
+    // Une écriture signée sans Idempotency-Key est refusée.
+    let chemin = format!("/mobile/appareils/{inconnu}");
+    let sig = a.en_tete_requete("DELETE", &chemin, b"", None, maintenant(&b), true);
+    let r = envoyer(
+        &b,
+        "DELETE",
+        &chemin,
+        Some(&jeton),
+        &[APPLI, ("x-scolia-signature", &sig)],
+        None,
+    )
+    .await;
+    assert_eq!(r.code(), "idempotence.requise");
+}
+
+#[tokio::test]
+async fn mb4c_fenetre_de_lecture_de_quinze_minutes() {
+    let Some(b) = banc().await else {
+        return eprintln!("skip MB4c : ENT_DATABASE_URL");
+    };
+    let email = inscrire(&b).await;
+    let jeton = connecter(&b, &email, "mobile").await;
+    passer_en_mobile_passkey(&email).await;
+    let a = appareil();
+    assert_eq!(
+        enroler(&b, &jeton, &a, "Tel", maintenant_s()).await.statut,
+        StatusCode::CREATED
+    );
+    // Juste après l'enrôlement : lecture sans signature admise (fenêtre ouverte par l'enrôlement).
+    assert_eq!(lister(&b, &jeton).await.len(), 1);
+    // 16 minutes plus tard, un jeton copié sans la clé ne lit plus.
+    b.decalage.store(16 * 60, Ordering::SeqCst);
+    let r = envoyer(&b, "GET", "/mobile/appareils", Some(&jeton), &[APPLI], None).await;
+    assert_eq!(
+        (r.statut, r.code().as_str()),
+        (StatusCode::FORBIDDEN, "appareil.non_lie")
+    );
+    // Une lecture signée passe et rouvre la fenêtre.
+    let r = lire_signe(&b, &jeton, &a).await;
+    assert_eq!(r.statut, StatusCode::OK, "{}", r.texte);
+    assert_eq!(lister(&b, &jeton).await.len(), 1);
+    // Une signature d'un autre appareil ne rouvre rien.
+    b.decalage.store(40 * 60, Ordering::SeqCst);
+    let r = lire_signe(&b, &jeton, &appareil()).await;
+    assert_eq!(r.code(), "appareil.non_lie");
+}
+
+#[tokio::test]
+async fn mb4c_session_web_et_session_mobile_non_liee_inchangees() {
+    let Some(b) = banc().await else {
+        return eprintln!("skip MB4c : ENT_DATABASE_URL");
+    };
+    let email = inscrire(&b).await;
+    // Web : écrit sans signature.
+    let web = connecter(&b, &email, "web").await;
+    let r = envoyer(
+        &b,
+        "DELETE",
+        &format!("/mobile/appareils/{}", Uuid::new_v4()),
+        Some(&web),
+        &[APPLI, ("idempotency-key", &Uuid::new_v4().to_string())],
+        None,
+    )
+    .await;
+    assert_eq!(r.code(), "objet.introuvable");
+    // Mobile pas encore liée : idem.
+    let mobile = connecter(&b, &email, "mobile").await;
+    passer_en_mobile_passkey(&email).await;
+    let r = envoyer(
+        &b,
+        "DELETE",
+        &format!("/mobile/appareils/{}", Uuid::new_v4()),
+        Some(&mobile),
+        &[APPLI, ("idempotency-key", &Uuid::new_v4().to_string())],
+        None,
+    )
+    .await;
+    assert_eq!(r.code(), "objet.introuvable");
+    // Un enrôlement depuis la session web enregistre l'appareil sans lier la session web.
+    let a = appareil();
+    assert_eq!(
+        enroler(&b, &web, &a, "Tel", maintenant_s()).await.statut,
+        StatusCode::CREATED
+    );
+    let r = envoyer(&b, "GET", "/mobile/appareils", Some(&web), &[APPLI], None).await;
+    assert_eq!(r.statut, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn mb4c_revocation_par_la_session_liee_exige_la_presence_puis_ferme_la_session() {
+    let Some(b) = banc().await else {
+        return eprintln!("skip MB4c : ENT_DATABASE_URL");
+    };
+    let email = inscrire(&b).await;
+    let jeton = connecter(&b, &email, "mobile").await;
+    passer_en_mobile_passkey(&email).await;
+    let a = appareil();
+    let r = enroler(&b, &jeton, &a, "Tel", maintenant_s()).await;
+    let id: Uuid = r.json()["id"].as_str().unwrap().parse().unwrap();
+    let r = supprimer_signe(&b, &jeton, &a, id, false).await;
+    assert_eq!(r.code(), "presence.requise");
+    let r = supprimer_signe(&b, &jeton, &a, id, true).await;
+    assert_eq!(r.statut, StatusCode::NO_CONTENT, "{}", r.texte);
+    // La session liée est fermée avec l'appareil.
+    let r = envoyer(&b, "GET", "/mobile/appareils", Some(&jeton), &[APPLI], None).await;
+    assert_eq!(r.statut, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn mb4c_politique_mobile_par_defaut() {
+    let Some(b) = banc().await else {
+        return eprintln!("skip MB4c : ENT_DATABASE_URL");
+    };
+    let email = inscrire(&b).await;
+    let jeton = connecter(&b, &email, "mobile").await;
+    let r = envoyer(&b, "GET", "/mobile/politique", Some(&jeton), &[APPLI], None).await;
+    assert_eq!(r.statut, StatusCode::OK, "{}", r.texte);
+    let j = r.json();
+    assert_eq!(j["verrouillage_min"], 5);
+    assert_eq!(j["apercus_defaut"], "deverrouille");
+    assert_eq!(j["presence_grace_familles_s"], 0);
+    assert_eq!(j["presence_grace_personnels_s"], 60);
+    let r = envoyer(&b, "GET", "/mobile/politique", None, &[APPLI], None).await;
+    assert_eq!(r.statut, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn mb4c_enrolement_depuis_une_session_mobile_la_lie_a_l_appareil() {
+    let Some(b) = banc().await else {
+        return eprintln!("skip MB4c : ENT_DATABASE_URL");
+    };
+    let url = std::env::var("ENT_DATABASE_URL").unwrap();
+    let pool = sqlx::PgPool::connect(&url).await.unwrap();
+    let email = inscrire(&b).await;
+    let jeton = connecter(&b, &email, "mobile").await;
+    passer_en_mobile_passkey(&email).await;
+    let r = enroler(&b, &jeton, &appareil(), "Tel", maintenant_s()).await;
+    assert_eq!(r.statut, StatusCode::CREATED, "{}", r.texte);
+    let id: Uuid = r.json()["id"].as_str().unwrap().parse().unwrap();
+    let (lie,): (bool,) = sqlx::query_as(
+        "SELECT appareil_id = $2 FROM ent_session
+          WHERE user_id = (SELECT id FROM ent_user WHERE email = $1) AND revoked_at IS NULL",
+    )
+    .bind(&email)
+    .bind(id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(lie, "la session mobile est liée à l'appareil enrôlé");
+    // (La durée longue, qui dépend de l'heure réelle de la base, est couverte par `tests_mobile_mb0`.)
+}
+
 /// Audit 2026-12-22, PA-01 (règle de production, `strict`) : un jeton volé ne lie pas la clé du voleur.
 #[tokio::test]
 async fn mb4c_strict_un_jeton_vole_ne_remplace_pas_la_cle() {
@@ -488,7 +769,7 @@ async fn mb4c_strict_un_jeton_vole_ne_remplace_pas_la_cle() {
     let enroler = |cle: String, quand: chrono::DateTime<Utc>| {
         let ent = ent.clone();
         async move {
-            ent.mob_appareil_enroler(etab, user, session, "Tel", "android", &cle, quand, true)
+            ent.mob_appareil_enroler(etab, user, session, "Tel", "android", &cle, false, quand, true)
                 .await
         }
     };
@@ -519,4 +800,64 @@ async fn mb4c_strict_un_jeton_vole_ne_remplace_pas_la_cle() {
         ent.mob_cle_de_session(etab, session).await.unwrap(),
         Some(victime)
     );
+}
+
+/// Réglage inactif (défaut) : l'enrôlement ne lie pas la session, qui écrit sans signature.
+#[tokio::test]
+async fn mb4c_reglage_inactif_la_session_n_est_pas_liee() {
+    let Some(b) = banc_avec(false).await else {
+        return eprintln!("skip MB4c : ENT_DATABASE_URL");
+    };
+    let email = inscrire(&b).await;
+    let jeton = connecter(&b, &email, "mobile").await;
+    passer_en_mobile_passkey(&email).await;
+    let r = enroler(&b, &jeton, &appareil(), "Tel", maintenant_s()).await;
+    assert_eq!(r.statut, StatusCode::CREATED, "{}", r.texte);
+    let r = envoyer(
+        &b,
+        "DELETE",
+        &format!("/mobile/appareils/{}", Uuid::new_v4()),
+        Some(&jeton),
+        &[APPLI, ("idempotency-key", &Uuid::new_v4().to_string())],
+        None,
+    )
+    .await;
+    assert_eq!(r.code(), "objet.introuvable");
+}
+
+/// La même clé, représentée par la même personne depuis une nouvelle session, lie aussi cette session.
+#[tokio::test]
+async fn mb4c_la_cle_rattachee_lie_la_nouvelle_session() {
+    let Some(b) = banc().await else {
+        return eprintln!("skip MB4c : ENT_DATABASE_URL");
+    };
+    let url = std::env::var("ENT_DATABASE_URL").unwrap();
+    let pool = sqlx::PgPool::connect(&url).await.unwrap();
+    let email = inscrire(&b).await;
+    let a = appareil();
+    for tour in 0..2 {
+        let jeton = connecter(&b, &email, "mobile").await;
+        passer_en_mobile_passkey(&email).await;
+        let r = enroler(&b, &jeton, &a, "Tel", maintenant_s()).await;
+        assert_eq!(r.statut, StatusCode::CREATED, "tour {tour} : {}", r.texte);
+        let r = envoyer(
+            &b,
+            "DELETE",
+            &format!("/mobile/appareils/{}", Uuid::new_v4()),
+            Some(&jeton),
+            &[APPLI, ("idempotency-key", &Uuid::new_v4().to_string())],
+            None,
+        )
+        .await;
+        assert_eq!(r.code(), "appareil.non_lie", "tour {tour}");
+    }
+    let (liees,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM ent_session
+          WHERE user_id = (SELECT id FROM ent_user WHERE email = $1) AND appareil_id IS NOT NULL",
+    )
+    .bind(&email)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(liees, 2);
 }

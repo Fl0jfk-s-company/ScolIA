@@ -1479,6 +1479,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_mission_perimetre", "personnels", Portee::Etablissement).perso().export(),
     t("ent_mission_type", "personnels", Portee::Etablissement).exc(Exception::EtabNullable, "types de missions fournis par ScolIA (etablissement_id NULL autorisé), copiés ou désactivés par établissement"),
     t("ent_mob_appareil", "identite_acces", Portee::Etablissement).perso().neutralise(N_PURGE),
+    // MB4c (2223) : politique mobile de l'établissement (réglages, aucune donnée de personne).
+    t("ent_mob_politique", "identite_acces", Portee::Etablissement),
     t("ent_module_etablissement", "etablissement", Portee::Etablissement),
     t("ent_msg", "messagerie", Portee::Etablissement).perso().export(),
     t("ent_msg_accuse", "messagerie", Portee::Etablissement).perso().export(),
