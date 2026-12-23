@@ -1014,11 +1014,18 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_ech_reception", "echanges", Portee::Etablissement).fichiers(Fichiers::Reference),
     t("ent_ech_rejet", "echanges", Portee::Etablissement),
     t("ent_ech_valeur_source", "echanges", Portee::Etablissement),
+    // Socle 10, lot T9 : abonnements iCal (empreinte du jeton seule).
+    t("ent_edt_abonnement", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_edt_annulation_masse", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_edt_besoin", "emploi_du_temps_structure", Portee::Etablissement).export(),
     t("ent_edt_calendrier_ab", "emploi_du_temps_structure", Portee::Etablissement),
     t("ent_edt_contrainte", "emploi_du_temps_structure", Portee::Etablissement),
+    t("ent_edt_contrainte_etab", "emploi_du_temps_structure", Portee::Etablissement).export(),
     t("ent_edt_creneau", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
+    // Socle 10, lot T13 : demandes des professeurs, leur journal (ajout seul) et l'interrupteur d'auto-acceptation (S-80).
+    t("ent_edt_demande", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
+    t("ent_edt_demande_journal", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
+    t("ent_edt_demande_reglage", "emploi_du_temps_structure", Portee::Etablissement),
     t("ent_edt_deplacement", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     // Archive datée des déplacements levés (A0, AR-15) : rien ne s'efface.
     t("ent_edt_deplacement_leve", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
@@ -1047,6 +1054,11 @@ pub const REGISTRE: &[ClasseTable] = &[
     // Socle 10, lot T5 : historique des faits de publication.
     t("ent_edt_version_journal", "emploi_du_temps_structure", Portee::Etablissement).export(),
     t("ent_edt_version_perimetre", "emploi_du_temps_structure", Portee::Etablissement).export(),
+    // Socle 10, lot T6 : contraintes d'établissement (aucune donnée de personne), campagnes et vœux des professeurs (le
+    // commentaire et le motif codé ne sont lus que par la direction et le secrétariat).
+    t("ent_edt_voeu", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
+    t("ent_edt_voeu_campagne", "emploi_du_temps_structure", Portee::Etablissement).export(),
+    t("ent_edt_voeu_journal", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_eleve", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_eleve_bourse", "finances", Portee::Etablissement).perso().export(),
     t("ent_eleve_capacite", "dossier_eleve", Portee::Etablissement).perso().fichiers(Fichiers::Reference).export(),

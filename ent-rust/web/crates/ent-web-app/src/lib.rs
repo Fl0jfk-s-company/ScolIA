@@ -504,6 +504,9 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("internat/vie") view=modules::internat::vie::PageInternatVie/>
                         <Route path=path!("internat/hebergement") view=modules::internat::hebergement::PageInternatHebergement/>
                         <Route path=path!("internat/vigilances") view=modules::internat::vigilances::PageInternatVigilances/>
+                        <Route path=path!("edt/demandes") view=modules::edt_demandes::PageMesDemandesEdt/>
+                        <Route path=path!("edt/demandes/file") view=modules::edt_demandes::PageFileDemandesEdt/>
+                        <Route path=path!("edt/abonnements") view=modules::edt_abonnements::PageAbonnementsEdt/>
                     </ParentRoute>
                 </ParentRoute>
             </Routes>

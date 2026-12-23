@@ -608,6 +608,17 @@
 @media (max-width: 767px) {
   .rpl-carte__actions .ui-btn, .rpl-seance__actions .ui-btn, .dlg-carte__actions .ui-btn { flex: 1 1 100%; min-height: var(--cible); }
 }
+/* Demandes d'emploi du temps et abonnements (socle 10, T13 et T9). */
+.edtd-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--esp-3); }
+.edtd-carte { display: grid; gap: var(--esp-2); padding: var(--esp-4); min-width: 0; background: var(--c-surface); border-radius: var(--rayon); box-shadow: var(--ombre-1); overflow-wrap: anywhere; }
+.edtd-carte__titre { font-weight: var(--graisse-forte); }
+.edtd-carte__resume, .edtd-carte__motif { font-size: var(--taille-s); color: var(--c-attenue); }
+.edtd-actions { display: flex; flex-wrap: wrap; gap: var(--esp-2); }
+.edtd-lien { width: 100%; font-family: monospace; }
+.edtd-reglage { margin-top: var(--esp-5); display: grid; gap: var(--esp-2); }
+@media (max-width: 767px) {
+  .edtd-actions .ui-btn { flex: 1 1 100%; min-height: var(--cible); }
+}
 /* Évaluations (S2-7) : grille, vues de classe, conseil, bulletins. */
 .eva-periode { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2); margin-bottom: var(--esp-3); }
 .eva-actions { display: flex; flex-wrap: wrap; gap: var(--esp-2); margin-block: var(--esp-3); }

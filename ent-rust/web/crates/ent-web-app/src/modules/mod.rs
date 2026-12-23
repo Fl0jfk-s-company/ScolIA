@@ -42,6 +42,8 @@ pub mod discipline;
 pub mod documents_eleve;
 pub mod dossier;
 pub mod edt;
+pub mod edt_abonnements;
+pub mod edt_demandes;
 pub mod edt_semaine;
 pub mod eleves;
 pub mod eleves_qualite;

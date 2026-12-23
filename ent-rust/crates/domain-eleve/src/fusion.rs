@@ -210,6 +210,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_doc_piece", &["id"], "pièce justificative du socle 7 : élève, déposant, original et empreinte immuables (déclencheur) et décisions en ajout seul, la pièce reste rattachée à la fiche pour laquelle elle a été déposée ; l'élève conservé redemande ou réutilise la pièce par la démarche (réutilisation confirmée), jamais par une réécriture"),
     r("ent_doc_piece_demande", &["id"], "demande de pièce du socle 7 : sujet immuable (déclencheur), la demande reste sur la fiche pour laquelle elle a été ouverte ; l'élève conservé reçoit ses propres demandes"),
     r("ent_doc_signataire", &["id"], "signataire d'un circuit de signature du socle 7 : identité, rôle et élève immuables (déclencheur), la signature chaînée est en ajout seul ; la ligne reste sur la fiche de l'élève pour laquelle le circuit a été lancé, jamais réécrite (la preuve garde ce qui a été signé, par qui)"),
+    d("ent_edt_abonnement", &["id"]),
     r("ent_edt_individuelle", &["id"], "version individuelle d'emploi du temps (socle 10, T5) : fait daté de la décision, dont l'effet est porté par `ent_cours_membre` (lui aussi immuable et laissé sur la fiche) ; elle reste sur la fiche pour laquelle elle a été décidée"),
     r("ent_edt_localisation_journal", &["id"], "journal en ajout seul (déclencheur) des lectures « où est cet élève » : trace de qui a regardé, reste sur la fiche consultée"),
     d("ent_eleve_bourse", &["id"]),
