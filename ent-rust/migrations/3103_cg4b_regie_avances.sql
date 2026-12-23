@@ -1,4 +1,4 @@
--- 2992 — Socle 48 (comptabilité), lot CG4b (suite) : régie d'avances (`48_COMPTABILITE.md` CGA-170, CGA-187, S-4815).
+-- 3103 — Socle 48 (comptabilité), lot CG4b (suite) : régie d'avances (`48_COMPTABILITE.md` CGA-170, CGA-187, S-4815).
 -- Une régie = une avance consentie à un régisseur désigné pour de petites dépenses (plafond par dépense, S-4815), chaque dépense devant
 -- être justifiée (photo du ticket) dans le délai de la régie, 48 h par défaut (CGA-187). Les mouvements d'avance et les dépenses se
 -- comptabilisent (543 « régie d'avances » / 512 banque ; charge / 543 à la validation de la dépense). Aucune suppression : une dépense

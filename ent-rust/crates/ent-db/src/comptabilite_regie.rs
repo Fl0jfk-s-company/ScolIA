@@ -1,4 +1,4 @@
-//! Socle 48 (comptabilité), lot CG4b (suite) : **régie d'avances** (CGA-170, CGA-187, S-4815, migration 2992).
+//! Socle 48 (comptabilité), lot CG4b (suite) : **régie d'avances** (CGA-170, CGA-187, S-4815, migration 3103).
 //!
 //! Une régie confie une avance à un **régisseur désigné** pour de petites dépenses en espèces. Chaque dépense est plafonnée (150 € par
 //! défaut, S-4815), ne peut dépasser les espèces attendues en caisse, et doit être **justifiée par une photo** dans le délai de la régie

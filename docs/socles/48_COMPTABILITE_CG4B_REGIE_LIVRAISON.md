@@ -1,4 +1,4 @@
-# Socle 48 — régie d'avances (CG4b, suite) : migration 2992, serveur, droits, écran web
+# Socle 48 — régie d'avances (CG4b, suite) : migration 3103, serveur, droits, écran web
 
 **Niveau : implémenté + testé en local (voir « Vérifications »). Non validé par Florian, pas prêt pilote.**
 

@@ -1,4 +1,4 @@
-//! Types JSON du socle 48 (comptabilité), lot CG4b suite : **régie d'avances** (CGA-170, CGA-187, S-4815, migration 2992).
+//! Types JSON du socle 48 (comptabilité), lot CG4b suite : **régie d'avances** (CGA-170, CGA-187, S-4815, migration 3103).
 //!
 //! Aucune règle ici : le serveur décide (droits `regie.gerer` / `regie.depenser`, régisseur désigné, plafonds, délai de justificatif,
 //! séparation des tâches). Montants en centimes, jamais de flottant. Une pièce justificative ne sort jamais en clair : un lien court
