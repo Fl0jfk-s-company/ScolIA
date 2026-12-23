@@ -295,3 +295,132 @@ fn segmente_radios_natives_et_legende() {
     assert!(html.contains("<legend>Affichage"), "{html}");
     assert_eq!(html.matches(r#"type="radio""#).count(), 2, "{html}");
 }
+
+#[test]
+fn erreur_de_champ_annoncee_et_non_portee_par_la_couleur() {
+    // RGAA 11.10 / 11.11 : l'erreur est annoncée (role=alert) et précédée de « Erreur : » pour les lecteurs d'écran.
+    let html = rendu(|| {
+        let v = RwSignal::new(String::new());
+        let e = Signal::derive(|| Some("Adresse invalide".to_string()));
+        view! { <ChampTexte id="email" libelle="Adresse e-mail" valeur=v erreur=e/> }
+    });
+    assert!(html.contains(r#"role="alert""#), "{html}");
+    assert!(html.contains("Erreur : "), "{html}");
+}
+
+mod contrastes {
+    //! RGAA 3.2 / 10.5 : contraste des couleurs des jetons de `ui.css` (texte ≥ 4,5:1, bordures de champs ≥ 3:1).
+    use std::collections::HashMap;
+
+    const CSS: &str = include_str!("../style/ui.css");
+
+    fn bloc<'a>(entete: &str) -> &'a str {
+        let debut = CSS
+            .find(entete)
+            .unwrap_or_else(|| panic!("{entete} introuvable"))
+            + entete.len();
+        let fin = CSS[debut..].find("\n}").unwrap() + debut;
+        &CSS[debut..fin]
+    }
+
+    fn jetons(corps: &str, base: &mut HashMap<String, String>) {
+        for l in corps.lines() {
+            for decl in l.split(';') {
+                let decl = decl.split("/*").next().unwrap().trim();
+                if let Some((k, v)) = decl.split_once(':') {
+                    if k.trim().starts_with("--c-") && v.trim().starts_with('#') {
+                        base.insert(k.trim().to_string(), v.trim().to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    fn luminance(hex: &str) -> f64 {
+        let h = hex.trim_start_matches('#');
+        let c: Vec<f64> = (0..3)
+            .map(|i| {
+                let v = u8::from_str_radix(&h[2 * i..2 * i + 2], 16).unwrap() as f64 / 255.0;
+                if v <= 0.03928 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            })
+            .collect();
+        0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    }
+
+    fn ratio(a: &str, b: &str) -> f64 {
+        let (x, y) = (luminance(a), luminance(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    fn verifier(theme: &HashMap<String, String>, nom: &str, fonds_doux: bool) {
+        let c = |k: &str| {
+            theme
+                .get(k)
+                .unwrap_or_else(|| panic!("{nom} : jeton {k} absent"))
+                .clone()
+        };
+        let texte = [
+            ("--c-encre", "--c-fond"),
+            ("--c-encre", "--c-surface"),
+            ("--c-attenue", "--c-fond"),
+            ("--c-attenue", "--c-surface"),
+            ("--c-attenue", "--c-remplissage"),
+            ("--c-acc", "--c-fond"),
+            ("--c-acc", "--c-surface"),
+            ("--c-ok", "--c-surface"),
+            ("--c-mal", "--c-surface"),
+            ("--c-avert", "--c-surface"),
+            ("--c-justif", "--c-surface"),
+            ("--c-bronze", "--c-surface"),
+        ];
+        let mut defauts = vec![];
+        for (t, f) in texte {
+            let r = ratio(&c(t), &c(f));
+            if r < 4.5 {
+                defauts.push(format!("{nom} : {t} sur {f} = {r:.2}:1 (< 4,5)"));
+            }
+        }
+        // Thème sombre : les fonds « doux » sont des rgba (transparence), non évaluables ici.
+        for (t, f) in [
+            ("--c-ok", "--c-ok-doux"),
+            ("--c-mal", "--c-mal-doux"),
+            ("--c-avert", "--c-avert-doux"),
+            ("--c-justif", "--c-justif-doux"),
+            ("--c-bronze", "--c-bronze-doux"),
+        ]
+        .into_iter()
+        .filter(|_| fonds_doux)
+        {
+            if let (Some(a), Some(b)) = (theme.get(t), theme.get(f)) {
+                let r = ratio(a, b);
+                if r < 4.5 {
+                    defauts.push(format!("{nom} : {t} sur {f} = {r:.2}:1 (< 4,5)"));
+                }
+            }
+        }
+        let r = ratio(&c("--c-bord-champ"), &c("--c-surface"));
+        if r < 3.0 {
+            defauts.push(format!("{nom} : bord de champ = {r:.2}:1 (< 3)"));
+        }
+        assert!(defauts.is_empty(), "{}", defauts.join("\n"));
+    }
+
+    #[test]
+    fn theme_clair() {
+        let mut t = HashMap::new();
+        jetons(bloc(":root {"), &mut t);
+        verifier(&t, "clair", true);
+    }
+
+    #[test]
+    fn theme_sombre() {
+        let mut t = HashMap::new();
+        jetons(bloc(":root {"), &mut t);
+        jetons(bloc(":root[data-theme=\"sombre\"] {"), &mut t);
+        verifier(&t, "sombre", false);
+    }
+}

@@ -36,6 +36,8 @@ private struct DetailAnnonce: View {
     let modele: AppModele
     let publication: PublicationFil
     let retour: () -> Void
+    @State private var envoi = false
+    @State private var erreur: String?
 
     var body: some View {
         Group {
@@ -44,8 +46,38 @@ private struct DetailAnnonce: View {
                 Text(Annonces.detail(publication, avecEtat: false)).foregroundStyle(.secondary)
                 Text(Annonces.texte(publication))
             }
+            if let etat = Annonces.libellePrise(publication) {
+                Section {
+                    Text(etat)
+                    if Annonces.priseAFaire(publication) {
+                        Button("J'ai pris connaissance") { Task { await prendreConnaissance() } }
+                            .disabled(envoi)
+                        if let erreur { Text(erreur).foregroundStyle(.red) }
+                    }
+                }
+            }
         }
         .task { await accuser() }
+    }
+
+    /// Geste explicite, horodaté par le serveur ; vaut pour cette version seulement.
+    @MainActor
+    private func prendreConnaissance() async {
+        envoi = true
+        erreur = nil
+        defer { envoi = false }
+        do {
+            _ = try await modele.cles.executer("annonce-prise:\(publication.id)") { (k: String) async throws -> PriseConnaissance in
+                try await modele.client!.prendreConnaissance(publication.id, cle: k)
+            }
+            retour()
+        } catch ErreurApi.nonAuthentifie {
+            modele.sessionPerdue()
+        } catch ErreurApi.appliTropAncienne(let m) {
+            modele.miseAJourRequise = m
+        } catch {
+            erreur = "Prise de connaissance non enregistrée."
+        }
     }
 
     /// L'accusé est posé à l'ouverture, une seule fois ; un échec ne bloque pas la lecture.

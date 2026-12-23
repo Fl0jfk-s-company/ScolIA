@@ -56,6 +56,10 @@ Groupes de spécialités (08b, 13), grille horaire, emploi du temps publié (06)
 
 `charger_roles_paie` : rôle « Paie et RH (démo) » (16 droits RH et paie, aucun profil ne les a par défaut, D-017) attribué à la gestionnaire RH et paie, à la cheffe d'établissement et à l'admin. Rejouable. Pas de rôle RGPD dédié : la déléguée à la protection des données a déjà son rôle « DPO (démo) » (palier 8a). Les données de paie (fichiers 50 à 52) et la vie scolaire (notes, absences, discipline, messagerie, facturation) restent à charger.
 
+## Palier 14 : périodes de notes
+
+`charger_periodes_notes` : les trois trimestres du fichier 02 deviennent des périodes de notes (service `creer_note_periode`, rapatriées dans le référentiel par trigger). Sans elles, l'écran « Évaluations » d'un professeur répond « Aucune période de notes » et aucune évaluation ne peut être créée (répétition profs/familles/élèves du 2026-12-19). Rejouable (un code déjà présent n'est pas recréé). Toujours pas chargés : évaluations, notes, appréciations, absences, retards, cahier de textes, messages, annonces, rendez-vous, factures (voir le bilan de la répétition).
+
 ## Palier 13 : modules récents (bourses, CDI) et contrôles hors ligne (2026-12-19)
 
 Le générateur (hors dépôt, dossier `demo/generateur` du projet) produit désormais, après les fichiers 01 à 74 (inchangés à graine égale), les fichiers des modules récents : examens (80 à 82), CPGE (75 à 75g), bourses (85 à 85d), conseils de classe (18b à 18e), CDI comptoir (61b à 61f), IA (90 à 90d), notes de frais (91 à 91c), régies (92 à 92c) et premier degré (95 à 95h). `verifier_demo.py` passe de 31 à 94 contrôles (3 jours de référence testés).

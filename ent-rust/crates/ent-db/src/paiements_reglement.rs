@@ -31,8 +31,8 @@ use uuid::Uuid;
 
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
 use crate::finances::{
-    aujourd_hui, conflit, db, facture_row, foyer_existe, introuvable, invalide, opt_texte, prochain_numero, publier_finance,
-    verrou_foyer, FactureRow, SELECT_FACTURE,
+    aujourd_hui, conflit, db, facture_row, foyer_existe, introuvable, invalide, notifier_payeurs, opt_texte, prochain_numero,
+    publier_finance, verrou_foyer, FactureRow, SELECT_FACTURE,
 };
 use crate::outbox::Causalite;
 use crate::service::{EntDbError, PgEnt};
@@ -572,7 +572,7 @@ impl PgEnt {
                 .await?,
             );
         }
-        publier_finance(
+        let evt_reglement = publier_finance(
             &mut tx,
             etab,
             types::FAC_REGLEMENT,
@@ -583,6 +583,17 @@ impl PgEnt {
                     "moyen": b.moyen, "impute_centimes": impute }),
             Some(actor),
             Causalite::default(),
+        )
+        .await?;
+        // Reçu : le payeur est prévenu que son règlement est enregistré (ENT, e-mail et push neutres, sans montant).
+        notifier_payeurs(
+            &mut tx,
+            etab,
+            b.foyer_id,
+            evt_reglement.id,
+            "fin.recu",
+            "Paiement reçu",
+            "Votre paiement a bien été enregistré. Il figure dans vos factures.",
         )
         .await?;
         journaliser_tx(

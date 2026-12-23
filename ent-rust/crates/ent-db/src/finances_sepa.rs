@@ -889,6 +889,17 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+            // Reçu : le payeur sait que le prélèvement est passé (une notification par encaissement, rejouable sans doublon).
+            notifier_payeurs(
+                &mut tx,
+                etab,
+                foyer,
+                enc,
+                "fin.recu",
+                "Paiement reçu",
+                "Votre prélèvement a bien été encaissé. Le paiement figure dans vos factures.",
+            )
+            .await?;
             rapport.executes += 1;
             rapport.montant_centimes += montant;
         }

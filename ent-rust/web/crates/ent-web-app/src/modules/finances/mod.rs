@@ -228,7 +228,7 @@ fn TableFactures(
     });
     view! {
         <RetourEcriture ecriture=ecriture/>
-        <div class="fin-defilement"><table class="fin-tableau">
+        <div class="fin-defilement"><table class="fin-tableau"><caption class="ui-sr">"Pièces de facturation"</caption>
             <thead><tr>
                 <th scope="col"><span class="ui-sr">"Sélection"</span></th>
                 <th scope="col">"Pièce"</th><th scope="col">"Foyer"</th><th scope="col">"Libellé"</th>
@@ -557,7 +557,7 @@ fn OngletPrelevements(gestion: Signal<bool>) -> impl IntoView {
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun prélèvement" message="Préparez un lot à une date d'exécution."/> }.into_any(),
                 Some(Ok(l)) => view! {
-                    <div class="fin-defilement"><table class="fin-tableau">
+                    <div class="fin-defilement"><table class="fin-tableau"><caption class="ui-sr">"Lot de prélèvements"</caption>
                         <thead><tr><th scope="col">"Foyer"</th><th scope="col">"Facture"</th><th scope="col">"Date"</th>
                             <th scope="col">"Montant"</th><th scope="col">"IBAN"</th><th scope="col">"État"</th><th scope="col">"Rejet"</th></tr></thead>
                         <tbody>
@@ -587,7 +587,7 @@ fn OngletPrelevements(gestion: Signal<bool>) -> impl IntoView {
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun rejet" message="Aucun rejet de prélèvement n'a été traité."/> }.into_any(),
                 Some(Ok(l)) => view! {
-                    <div class="fin-defilement"><table class="fin-tableau">
+                    <div class="fin-defilement"><table class="fin-tableau"><caption class="ui-sr">"Rejets de prélèvement"</caption>
                         <thead><tr><th scope="col">"Foyer"</th><th scope="col">"Motif"</th><th scope="col">"Montant"</th><th scope="col">"Frais"</th><th scope="col">"Suite"</th></tr></thead>
                         <tbody>
                             {l.into_iter().map(|r| view! {
@@ -663,7 +663,7 @@ fn OngletRelances(gestion: Signal<bool>) -> impl IntoView {
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
             Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucune relance" message="Aucune échéance en retard n'a été relevée."/> }.into_any(),
             Some(Ok(l)) => view! {
-                <div class="fin-defilement"><table class="fin-tableau">
+                <div class="fin-defilement"><table class="fin-tableau"><caption class="ui-sr">"Relances"</caption>
                     <thead><tr><th scope="col">"Foyer"</th><th scope="col">"Facture"</th><th scope="col">"Palier"</th>
                         <th scope="col">"Dû"</th><th scope="col">"Retard"</th><th scope="col">"État"</th><th scope="col">"Décision"</th></tr></thead>
                     <tbody>
@@ -763,7 +763,7 @@ fn OngletParametrage(gestion: Signal<bool>) -> impl IntoView {
                 None | Some(Ok(None)) => view! { <p>"Indiquez une année pour afficher sa grille."</p> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
                 Some(Ok(Some(l))) => view! {
-                    <div class="fin-defilement"><table class="fin-tableau">
+                    <div class="fin-defilement"><table class="fin-tableau"><caption class="ui-sr">"Grille tarifaire"</caption>
                         <thead><tr><th scope="col">"Article"</th><th scope="col">"Niveau"</th><th scope="col">"Régime"</th><th scope="col">"Quotient"</th><th scope="col">"Montant annuel"</th></tr></thead>
                         <tbody>{l.into_iter().map(|t| view! {
                             <tr>
@@ -990,7 +990,7 @@ fn OngletExport(gestion: Signal<bool>) -> impl IntoView {
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun export" message="Aucun export comptable n'a encore été produit."/> }.into_any(),
                 Some(Ok(l)) => view! {
-                    <div class="fin-defilement"><table class="fin-tableau">
+                    <div class="fin-defilement"><table class="fin-tableau"><caption class="ui-sr">"Exports comptables"</caption>
                         <thead><tr><th scope="col">"Export"</th><th scope="col">"Période"</th><th scope="col">"Écritures"</th><th scope="col">"Total"</th><th scope="col">"Empreinte"</th></tr></thead>
                         <tbody>{l.into_iter().map(|e| view! {
                             <tr>

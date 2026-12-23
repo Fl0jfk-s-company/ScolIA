@@ -2964,7 +2964,9 @@ pub(crate) async fn comptes_payeurs(
     Ok(rows.into_iter().map(|r| r.0).collect())
 }
 
-/// Notification interne (D0) aux payeurs d'un foyer, idempotente par événement.
+/// Notification aux payeurs d'un foyer, idempotente par événement : message dans l'ENT **puis e-mail et push mobile**
+/// selon leurs préférences (service de notifications, `notif_modules`). Les envois externes sont **neutres** (aucun montant
+/// ni motif : `canal_externe_neutre`, kinds `fin.*`) ; le détail se lit dans l'ENT, derrière l'authentification.
 pub(crate) async fn notifier_payeurs(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -2974,26 +2976,18 @@ pub(crate) async fn notifier_payeurs(
     titre: &str,
     corps: &str,
 ) -> Result<i64, EntDbError> {
-    let mut n = 0;
-    for user in comptes_payeurs(conn, etab, foyer).await? {
-        let r = sqlx::query(
-            "INSERT INTO ent_notification (id, etablissement_id, destinataire_user_id, kind, titre, corps, source_event_id)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)
-             ON CONFLICT (source_event_id, destinataire_user_id, kind) DO NOTHING",
-        )
-        .bind(Uuid::new_v4())
-        .bind(etab)
-        .bind(user)
-        .bind(kind)
-        .bind(titre)
-        .bind(corps)
-        .bind(evenement)
-        .execute(&mut *conn)
-        .await
-        .map_err(db)?;
-        n += r.rows_affected() as i64;
-    }
-    Ok(n)
+    let comptes = comptes_payeurs(conn, etab, foyer).await?;
+    let avis = crate::notif_modules::Avis {
+        etablissement_id: etab,
+        kind,
+        titre,
+        corps,
+        eleve_id: None,
+        objet_id: foyer,
+        cle: format!("fin:{evenement}:{kind}"),
+    };
+    crate::notif_modules::notifier_comptes(conn, &avis, &comptes).await?;
+    Ok(comptes.len() as i64)
 }
 
 pub(crate) fn euros(c: i64) -> String {
