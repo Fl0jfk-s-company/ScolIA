@@ -73,7 +73,7 @@ async fn st1a_dispositifs_actives_par_la_direction() {
     // D-052 : ni PFMP ni apprentissage dans les dispositifs fournis.
     let liste = ent.dispositifs_stage_for_actor(etab, dir, "direction").await.unwrap();
     let codes: Vec<&str> = liste.iter().map(|x| x.code.as_str()).collect();
-    assert_eq!(codes, ["observation_college", "seconde_gt", "immersion", "stage_individuel", "autre_encadre"]);
+    assert_eq!(codes, ["observation_college", "seconde_gt", "immersion", "stage_individuel", "autre_encadre", "stage_sts"]);
     assert!(liste.iter().all(|x| !x.actif && !x.allocation && !x.regime_at), "rien d'actif tant que la direction n'a pas choisi");
     assert!(liste[0].observation_seule && !liste[1].observation_seule);
     // Lecture : secrétariat oui, professeur / CPE non ; activation : direction seulement.
