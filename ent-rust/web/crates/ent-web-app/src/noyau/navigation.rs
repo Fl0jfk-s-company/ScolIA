@@ -647,6 +647,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             TYPES_MISSION_PERSONNEL,
             NomIcone::Personne,
         ));
+    }
     if droits.personnel && moteur.peut_gerer_equipes() {
         v.push(entree("Équipes", EQUIPES_PERSONNEL, NomIcone::Personne));
     }

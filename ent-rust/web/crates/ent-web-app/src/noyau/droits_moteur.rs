@@ -168,6 +168,8 @@ impl DroitsMoteur {
     /// Créer un type de mission propre à l'établissement (`missions.types.gerer`).
     pub fn peut_gerer_types_mission(&self) -> bool {
         self.a("missions.types.gerer")
+    }
+
     /// Constituer, modifier et clore les équipes du personnel (`equipes.gerer`).
     pub fn peut_gerer_equipes(&self) -> bool {
         self.a("equipes.gerer")
