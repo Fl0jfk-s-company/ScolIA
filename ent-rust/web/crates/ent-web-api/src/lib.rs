@@ -46,6 +46,7 @@ mod competences_suivi;
 mod comptabilite;
 mod comptabilite_achats;
 mod comptabilite_pieces;
+mod comptabilite_regie;
 mod demandes;
 mod discipline_d1;
 mod discipline_d2;

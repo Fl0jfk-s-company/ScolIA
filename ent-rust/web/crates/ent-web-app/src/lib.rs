@@ -258,6 +258,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("comptabilite/factures") view=modules::comptabilite_factures::PageFactures/>
                     <Route path=path!("comptabilite/paiements") view=modules::comptabilite_factures::PagePaiements/>
                     <Route path=path!("comptabilite/pieces") view=modules::comptabilite_pieces::PagePieces/>
+                    <Route path=path!("comptabilite/regie") view=modules::comptabilite_regie::PageRegie/>
                     <Route path=path!("guichet") view=modules::finances_comptes::PageGuichet/>
                     <Route path=path!("comptes-debiteurs") view=modules::finances_comptes::PageComptesDebiteurs/>
                     <Route path=path!("repartition-payeurs") view=modules::finances_comptes::PageRepartitionFamille/>
@@ -321,35 +322,35 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("discipline/punitions") view=modules::discipline::PageMesPunitions/>
                     <Route path=path!("discipline/punitions/a-suivre") view=modules::discipline::PageASuivre/>
                     <Route path=path!("discipline/retenues") view=modules::discipline::PagePlanningRetenues/>
-                    <Route path=path!("discipline/retenues/:id") view=modules::discipline::PageSeanceRetenue/>
-                    <Route path=path!("discipline/procedures") view=modules::discipline::PageProcedures/>
-                    <Route path=path!("discipline/procedures/:id") view=modules::discipline::PageProcedure/>
-                    <Route path=path!("discipline/remises") view=modules::discipline::PageRemises/>
-                    <Route path=path!("discipline/famille") view=modules::discipline::PageProcedureFamille/>
-                    <Route path=path!("discipline/saisines") view=modules::discipline::PageSaisines/>
-                    <Route path=path!("signalements") view=modules::assiduite_vs::signalements::PageSignalements/>
-                    <Route path=path!("evaluations") view=modules::evaluations::PageEvaluations/>
-                    <Route path=path!("evaluations/grille") view=modules::evaluations::PageGrilleV3/>
-                    <Route path=path!("evaluations/grille-historique") view=modules::evaluations::PageGrille/>
-                    <Route path=path!("evaluations/classes/:id") view=modules::evaluations::PageVueClasse/>
-                    <Route path=path!("evaluations/conseils/:id") view=modules::evaluations::PageConseil/>
-                    <Route path=path!("evaluations/bulletins") view=modules::evaluations::PageBulletins/>
-                    <Route path=path!("evaluations/demandes") view=modules::evaluations::PageDemandesBulletins/>
-                    // Socle 21, lot V10 : pilotage, évaluations communes, charge d'évaluations.
-                    <Route path=path!("evaluations/pilotage") view=modules::evaluations_pilotage::PagePilotage/>
-                    <Route path=path!("evaluations/communes") view=modules::evaluations_pilotage::PageCommunes/>
-                    <Route path=path!("evaluations/communes/:id") view=modules::evaluations_pilotage::PageCommune/>
-                    <Route path=path!("evaluations/charge") view=modules::evaluations_pilotage::PageCharge/>
-                    // Socle 21, lot V15 : secrétariat des bulletins (contrôle, programmation, lots, registre, guichet).
-                    <Route path=path!("evaluations/secretariat") view=modules::evaluations_secretariat::PageSecretariat/>
-                    <Route path=path!("evaluations/guichet-bulletins") view=modules::evaluations_secretariat::PageGuichet/>
-                    <Route path=path!("evaluations/eleves/:id") view=modules::evaluations::PageEvaluationsEleve/>
-                    <Route path=path!("evaluations/eleves/:id/detail") view=modules::evaluations_famille::PageReleveExplique/>
-                    <Route path=path!("evaluations/fin-de-periode") view=modules::evaluations_periode::PageFinDePeriode/>
-                    <Route path=path!("evaluations/corrections") view=modules::evaluations_periode::PageCorrections/>
                     // Le macro `view!` regroupe les enfants par 16 : au-delà de 256 enfants directs, le tuple de tête dépasse 16 et ne compile plus.
                     // Les dernières routes vivent donc dans un groupe sans mise en page propre (chemin vide, simple `Outlet`).
                     <ParentRoute path=path!("") view=GroupeRoutes>
+                        <Route path=path!("discipline/retenues/:id") view=modules::discipline::PageSeanceRetenue/>
+                        <Route path=path!("discipline/procedures") view=modules::discipline::PageProcedures/>
+                        <Route path=path!("discipline/procedures/:id") view=modules::discipline::PageProcedure/>
+                        <Route path=path!("discipline/remises") view=modules::discipline::PageRemises/>
+                        <Route path=path!("discipline/famille") view=modules::discipline::PageProcedureFamille/>
+                        <Route path=path!("discipline/saisines") view=modules::discipline::PageSaisines/>
+                        <Route path=path!("signalements") view=modules::assiduite_vs::signalements::PageSignalements/>
+                        <Route path=path!("evaluations") view=modules::evaluations::PageEvaluations/>
+                        <Route path=path!("evaluations/grille") view=modules::evaluations::PageGrilleV3/>
+                        <Route path=path!("evaluations/grille-historique") view=modules::evaluations::PageGrille/>
+                        <Route path=path!("evaluations/classes/:id") view=modules::evaluations::PageVueClasse/>
+                        <Route path=path!("evaluations/conseils/:id") view=modules::evaluations::PageConseil/>
+                        <Route path=path!("evaluations/bulletins") view=modules::evaluations::PageBulletins/>
+                        <Route path=path!("evaluations/demandes") view=modules::evaluations::PageDemandesBulletins/>
+                        // Socle 21, lot V10 : pilotage, évaluations communes, charge d'évaluations.
+                        <Route path=path!("evaluations/pilotage") view=modules::evaluations_pilotage::PagePilotage/>
+                        <Route path=path!("evaluations/communes") view=modules::evaluations_pilotage::PageCommunes/>
+                        <Route path=path!("evaluations/communes/:id") view=modules::evaluations_pilotage::PageCommune/>
+                        <Route path=path!("evaluations/charge") view=modules::evaluations_pilotage::PageCharge/>
+                        // Socle 21, lot V15 : secrétariat des bulletins (contrôle, programmation, lots, registre, guichet).
+                        <Route path=path!("evaluations/secretariat") view=modules::evaluations_secretariat::PageSecretariat/>
+                        <Route path=path!("evaluations/guichet-bulletins") view=modules::evaluations_secretariat::PageGuichet/>
+                        <Route path=path!("evaluations/eleves/:id") view=modules::evaluations::PageEvaluationsEleve/>
+                        <Route path=path!("evaluations/eleves/:id/detail") view=modules::evaluations_famille::PageReleveExplique/>
+                        <Route path=path!("evaluations/fin-de-periode") view=modules::evaluations_periode::PageFinDePeriode/>
+                        <Route path=path!("evaluations/corrections") view=modules::evaluations_periode::PageCorrections/>
                         <Route path=path!("referentiel") view=modules::referentiel_admin::PageReferentiel/>
                         <Route path=path!("referentiel/annees") view=modules::referentiel_admin::PageAnnees/>
                         <Route path=path!("referentiel/structure") view=modules::referentiel_admin::PageStructure/>
