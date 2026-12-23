@@ -120,7 +120,7 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        sqlx::query(
+        let retires = sqlx::query(
             "UPDATE ent_msg_referent SET au = now(), retire_par_user_id = $3
               WHERE etablissement_id = $1 AND user_id = $2 AND nature = 'vigilance' AND au IS NULL",
         )
@@ -129,7 +129,12 @@ impl PgEnt {
         .bind(actor)
         .execute(&mut *tx)
         .await
-        .map_err(db)?;
+        .map_err(db)?
+        .rows_affected();
+        // Rien à retirer dans cet établissement (cible inconnue ou d'un autre) : « introuvable », jamais un succès.
+        if retires == 0 {
+            return Err(EntDbError::Domain(domain_eleve::DomainError::NotFound));
+        }
         tx.commit().await.map_err(db)?;
         Ok(())
     }
