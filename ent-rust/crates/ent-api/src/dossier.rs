@@ -19,6 +19,7 @@ use ent_db::{
     PersonneTrouvee, Responsable,
 };
 use ent_types::dossier::{
+    ReglageResponsableInterditBody, ReglageResponsableInterditDto,
     AncienneIdentiteDto, CodeBody, ConsentementBody, ConsentementCatalogueDto, ConsentementDto,
     ConsentementsDto, CoordonneeBody, CoordonneeDto, CoordonneeRemplacementBody, CoordonneeRetraitBody,
     CoordonneeUsagesBody, CoordonneesDto, DivergenceCompteDto, DivergenceDecisionBody,
@@ -92,6 +93,10 @@ pub fn routes() -> Router<AppState> {
             get(interdictions).post(poser_interdiction),
         )
         .route("/dossier/interdictions/{id}/lever", post(lever_interdiction))
+        .route(
+            "/dossier/responsables-interdits/reglage",
+            get(reglage_responsable_interdit).put(definir_reglage_responsable_interdit),
+        )
         .route("/dossier/eleves/{id}/conflit-interet", post(declarer_conflit_interet))
         .route("/dossier/conflits-interet", get(conflits_interet))
         .route("/dossier/conflits-interet/{id}/lever", post(lever_conflit_interet))
@@ -1011,6 +1016,42 @@ async fn defusionner(
 }
 
 // -- Lot A1 : interdictions et conflits d'intérêts ----------------------------
+
+fn reglage_interdit_dto(r: ent_db::ReglageResponsableInterdit) -> ReglageResponsableInterditDto {
+    ReglageResponsableInterditDto { lit_scolarite: r.lit_scolarite, motif: r.motif, modifie_le: r.modifie_le }
+}
+
+/// Ce qu'un titulaire interdit peut encore lire (`remise.interdire`).
+async fn reglage_responsable_interdit(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Res<Json<ReglageResponsableInterditDto>> {
+    let r = state
+        .ent
+        .reglage_responsable_interdit_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(reglage_interdit_dto(r)))
+}
+
+async fn definir_reglage_responsable_interdit(
+    State(state): State<AppState>,
+    session: EntSession,
+    Json(b): Json<ReglageResponsableInterditBody>,
+) -> Res<Json<ReglageResponsableInterditDto>> {
+    let r = state
+        .ent
+        .definir_reglage_responsable_interdit_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            b.lit_scolarite,
+            b.motif.as_deref(),
+        )
+        .await
+        .map_err(map_db)?;
+    Ok(Json(reglage_interdit_dto(r)))
+}
 
 /// Interdictions actives de l'élève (consigne avec `remise.lire`, fondement avec F3, motif avec F4).
 async fn interdictions(

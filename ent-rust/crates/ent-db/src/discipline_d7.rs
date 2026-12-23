@@ -83,15 +83,15 @@ async fn exiger_eleve(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Resul
     }
 }
 
-/// Contre-revue M3 : un parent sous interdiction de communication (socle 4) n'accède à rien de la discipline de
-/// l'enfant, même s'il reste destinataire d'une procédure engagée avant l'interdiction.
+/// Contre-revue M3 : un parent sous interdiction de communication ou ordonnance de protection n'accède à rien de la
+/// discipline de l'enfant, même s'il reste destinataire d'une procédure engagée avant (`ent_eleve_lien_defense`).
 async fn exiger_communicant(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid)
     -> Result<(), EntDbError> {
     if Role::parse(role) != Some(Role::Parent) {
         return Ok(());
     }
     let ok: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_communicant WHERE etablissement_id = $1 AND eleve_id = $2
+        "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_defense WHERE etablissement_id = $1 AND eleve_id = $2
                           AND user_id = $3)",
     )
     .bind(etab)
@@ -579,7 +579,7 @@ impl PgEnt {
                 let titulaire: bool = sqlx::query_scalar(
                     // Contre-revue M3 : un titulaire sous interdiction de communication ne dépose rien (et n'apprend
                     // pas, par « rien à effacer », si l'enfant a des sanctions).
-                    "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_communicant WHERE etablissement_id = $1 AND eleve_id = $2
+                    "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_famille WHERE etablissement_id = $1 AND eleve_id = $2
                                       AND user_id = $3 AND autorite_parentale)",
                 )
                 .bind(etab)
@@ -743,7 +743,7 @@ impl PgEnt {
         sqlx::query_as(&format!(
             "SELECT {COLONNES_DEMANDE} FROM ent_dis_demande_effacement d
               WHERE etablissement_id = $1 AND demandeur_user_id = $2
-                AND (NOT $3 OR EXISTS (SELECT 1 FROM ent_eleve_lien_communicant l
+                AND (NOT $3 OR EXISTS (SELECT 1 FROM ent_eleve_lien_famille l
                                         WHERE l.etablissement_id = d.etablissement_id AND l.eleve_id = d.eleve_id
                                           AND l.user_id = $2))
               ORDER BY demandee_le DESC, id"

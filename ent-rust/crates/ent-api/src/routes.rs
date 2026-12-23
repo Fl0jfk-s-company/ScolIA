@@ -1027,6 +1027,12 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::personnels_revue::routes());
     // Départ guidé d'un agent (socle 6, lot P7 : `personnels_depart.rs`).
     let r = r.merge(crate::personnels_depart::routes());
+    // Périscolaire et transports (socle 43, lots P0 et T0 : `periscolaire.rs`).
+    let r = r.merge(crate::periscolaire::routes());
+    // Planning de service des personnels non enseignants (socle 6, lot P15a : `personnels_planning.rs`).
+    let r = r.merge(crate::personnels_planning::routes());
+    // Renouvellement d'un engagement (socle 6, lot P16a : `personnels_renouvellement.rs`).
+    let r = r.merge(crate::personnels_renouvellement::routes());
     // Préparation de la répartition de N+1 (socle 6, lot P8 : `personnels_repartition.rs`).
     let r = r.merge(crate::personnels_repartition::routes());
     // Exports CSV des personnels (socle 6, lot P9 : `personnels_export.rs`).
@@ -4961,6 +4967,13 @@ async fn get_recap_internat(
         )
         .await?;
         presence_du_jour = enriched.pop();
+    }
+    // La note interne et le motif d'une correction restent au personnel.
+    if session.require_staff().is_err() {
+        if let Some(p) = presence_du_jour.as_mut() {
+            p.note.clear();
+            p.motif_correction_code = None;
+        }
     }
     if let (Some(ref mut a), Some(ch)) = (affectation.as_mut(), recap.chambre.as_ref()) {
         if a.chambre_label.is_none() {
@@ -9836,7 +9849,7 @@ async fn put_reglage_plage_calme(
     ))
 }
 
-/// Liens créés après une interdiction de communication par libellé (D25).
+/// Liens créés après une interdiction par libellé (D25).
 async fn list_liens_a_verifier(
     State(state): State<AppState>,
     session: EntSession,
@@ -10441,15 +10454,30 @@ async fn famille_confirmer_reinscription(
     Ok(Json(ScolariteAnneeDto::from(&s)))
 }
 
+#[derive(serde::Deserialize)]
+struct EnfantsQuery {
+    /// `messagerie` ou `discipline` : écrans qui gardent leur propre règle sous interdiction (D-342).
+    pour: Option<String>,
+}
+
 async fn list_mes_enfants(
     State(state): State<AppState>,
     session: EntSession,
+    Query(q): Query<EnfantsQuery>,
 ) -> Result<Json<Vec<EnfantFamilleDto>>, (StatusCode, String)> {
-    let list = state
-        .ent
-        .mes_enfants_for_parent(session.etablissement_id, session.user_id, &session.role)
-        .await
-        .map_err(map_db)?;
+    use ent_db::UsageEnfants;
+    let (etab, user, role) = (session.etablissement_id, session.user_id, &session.role);
+    let usage = match q.pour.as_deref() {
+        None => None,
+        Some("messagerie") => Some(UsageEnfants::Messagerie),
+        Some("discipline") => Some(UsageEnfants::Discipline),
+        Some(_) => return Err((StatusCode::BAD_REQUEST, "usage inconnu".into())),
+    };
+    let list = match usage {
+        None => state.ent.mes_enfants_for_parent(etab, user, role).await,
+        Some(u) => state.ent.mes_enfants_pour(etab, user, role, u).await,
+    }
+    .map_err(map_db)?;
     Ok(Json(list.iter().map(EnfantFamilleDto::from).collect()))
 }
 
@@ -10458,6 +10486,28 @@ async fn famille_resume_enfant(
     session: EntSession,
     Path(id): Path<Uuid>,
 ) -> Result<Json<FamilleResumeDto>, (StatusCode, String)> {
+    // Titulaire visé par une interdiction à qui la direction a laissé les notes : elles seules (migration 6437).
+    let lien = state
+        .ent
+        .lien_parent_eleve(session.etablissement_id, session.user_id, id)
+        .await
+        .map_err(map_db)?;
+    if session.role == "parent"
+        && lien.is_none()
+        && state
+            .ent
+            .actor_can_read_notes(session.etablissement_id, session.user_id, &session.role, id)
+            .await
+            .map_err(map_db)?
+    {
+        let notes = state.ent.notes_for_eleve(session.etablissement_id, id).await.map_err(map_db)?;
+        return Ok(Json(FamilleResumeDto {
+            eleve_id: id,
+            absences_a_justifier: Vec::new(),
+            carnet_a_signer: Vec::new(),
+            notes: enrich_notes(&state, session.etablissement_id, notes.iter().map(NoteDto::from).collect()).await?,
+        }));
+    }
     // Parent lié uniquement — get_eleve_for_actor filtre.
     state
         .ent
@@ -10466,12 +10516,7 @@ async fn famille_resume_enfant(
         .map_err(map_db)?
         .ok_or_else(|| (StatusCode::NOT_FOUND, "enfant introuvable".into()))?;
 
-    let lien = state
-        .ent
-        .lien_parent_eleve(session.etablissement_id, session.user_id, id)
-        .await
-        .map_err(map_db)?
-        .ok_or_else(|| (StatusCode::FORBIDDEN, "pas de lien famille".into()))?;
+    let lien = lien.ok_or_else(|| (StatusCode::FORBIDDEN, "pas de lien famille".into()))?;
 
     let absences = if lien.peut_justifier_absence || lien.peut_voir_vs {
         state

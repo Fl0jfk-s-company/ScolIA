@@ -47,7 +47,14 @@ pub struct LigneLien {
     pub fusionnee: bool,
     pub suspendu: bool,
     pub hors_dates: bool,
+    /// Au moins une interdiction en cours, quel que soit son objet.
     pub interdit: bool,
+    /// Dont une interdiction de communication ou une ordonnance de protection.
+    pub interdit_communication: bool,
+    /// L'objet « communication » figure dans une interdiction : seule règle de la messagerie (`ent_eleve_lien_communicant`).
+    pub messagerie_fermee: bool,
+    /// L'établissement laisse les notes et bulletins à ce titulaire malgré une interdiction (D-342).
+    pub scolarite_laissee: bool,
     /// Socle 34 S0 (contre-revue M1) : la personne reçoit-elle un avis de santé (`DroitRequis::Sante`) ?
     pub sante_ok: bool,
     pub ne_pas_solliciter: bool,
@@ -70,14 +77,14 @@ pub fn classer(l: &LigneLien, droit: DroitRequis) -> Option<&'static str> {
     if l.hors_dates {
         return Some(LIEN_HORS_DATES);
     }
-    if l.interdit {
+    if l.interdit_pour(droit) {
         return Some(INTERDICTION);
     }
     if l.ne_pas_solliciter {
         return Some(NE_PAS_SOLLICITER);
     }
     let droit_ok = match droit {
-        DroitRequis::Lien => true,
+        DroitRequis::Lien | DroitRequis::Messagerie => true,
         DroitRequis::VieScolaire => l.peut_voir_vs,
         DroitRequis::Notes => l.peut_voir_notes,
         DroitRequis::Sante => l.sante_ok,
@@ -95,6 +102,16 @@ pub fn classer(l: &LigneLien, droit: DroitRequis) -> Option<&'static str> {
 }
 
 impl LigneLien {
+    /// D-342 : toute interdiction écarte, sauf deux règles propres. La messagerie n'est fermée que par l'interdiction de
+    /// communication ; les notes et bulletins restent ouverts si la direction les laisse au titulaire de l'autorité
+    /// (`ent_eleve_lien_scolarite`), jamais sous interdiction de communication.
+    fn interdit_pour(&self, droit: DroitRequis) -> bool {
+        match droit {
+            DroitRequis::Messagerie => self.messagerie_fermee,
+            DroitRequis::Notes => self.interdit && (self.interdit_communication || !self.scolarite_laissee),
+            DroitRequis::Lien | DroitRequis::VieScolaire | DroitRequis::Sante => self.interdit,
+        }
+    }
     fn email_utile(&self) -> Option<String> {
         self.email.as_deref().map(|e| e.trim().to_lowercase()).filter(|e| e.contains('@'))
     }
@@ -128,27 +145,24 @@ pub async fn personnes_de_l_eleve(
                 (l.suspendu_le IS NOT NULL) AS suspendu,
                 NOT ((l.date_debut IS NULL OR l.date_debut <= ent_aujourdhui_etab(l.etablissement_id, $3))
                  AND (l.date_fin IS NULL OR l.date_fin >= ent_aujourdhui_etab(l.etablissement_id, $3))) AS hors_dates,
-                EXISTS (SELECT 1 FROM ent_eleve_interdiction i
-                         WHERE i.etablissement_id = l.etablissement_id AND i.eleve_id = l.eleve_id
-                           AND i.levee_le IS NULL AND 'communication' = ANY (i.objet)
-                           AND i.du <= ent_aujourdhui_etab(l.etablissement_id, $3)
-                           AND (i.au IS NULL OR i.au >= ent_aujourdhui_etab(l.etablissement_id, $3))
-                           AND i.personne_id IS NOT NULL
-                           AND (i.personne_id = l.personne_id
-                                OR i.personne_id IN (SELECT s.id FROM ent_personne s
-                                                      WHERE s.etablissement_id = l.etablissement_id
-                                                        AND s.fusionnee_dans = l.personne_id))) AS interdit,
+                EXISTS (SELECT 1 FROM ent_lien_interdictions(l.etablissement_id, l.eleve_id, l.id, l.personne_id,
+                                                             l.created_at, $3)) AS interdit,
+                EXISTS (SELECT 1 FROM ent_lien_interdictions(l.etablissement_id, l.eleve_id, l.id, l.personne_id,
+                                                             l.created_at, $3) i
+                         WHERE 'communication' = ANY (i.objet) OR i.fondement = 'ordonnance_protection') AS interdit_communication,
+                EXISTS (SELECT 1 FROM ent_lien_interdictions(l.etablissement_id, l.eleve_id, l.id, l.personne_id,
+                                                             l.created_at, $3) i
+                         WHERE 'communication' = ANY (i.objet)) AS messagerie_fermee,
+                (l.autorite_parentale
+                 AND EXISTS (SELECT 1 FROM ent_etablissement_parametre ep
+                              WHERE ep.etablissement_id = l.etablissement_id AND ep.restreint_lit_scolarite)) AS scolarite_laissee,
                 -- Socle 34 S0 (contre-revue M1) : règle de santé des familles, même définition que
-                -- `ent_san_famille_autorisee` (migration 720), lue ici par personne (avec ou sans compte).
+                -- `ent_san_famille_autorisee` (migration 6437), lue ici par personne (avec ou sans compte).
                 (l.autorite_parentale
                  AND NOT ent_internat_eleve_majeur(l.etablissement_id, l.eleve_id,
                                                    ent_aujourdhui_etab(l.etablissement_id, $3))
-                 AND NOT EXISTS (SELECT 1 FROM ent_eleve_interdiction i2
-                                  WHERE i2.etablissement_id = l.etablissement_id AND i2.eleve_id = l.eleve_id
-                                    AND i2.levee_le IS NULL
-                                    AND (i2.au IS NULL OR i2.au >= ent_aujourdhui_etab(l.etablissement_id, $3))
-                                    AND i2.personne_id IN (SELECT ent_internat_personne_chaine(l.etablissement_id,
-                                                                                               l.personne_id)))) AS sante_ok,
+                 AND NOT EXISTS (SELECT 1 FROM ent_lien_interdictions(l.etablissement_id, l.eleve_id, l.id, l.personne_id,
+                                                                      l.created_at, $3, true))) AS sante_ok,
                 EXISTS (SELECT 1 FROM ent_personne_reserve r
                          WHERE r.etablissement_id = l.etablissement_id AND r.personne_id = l.personne_id
                            AND r.ne_pas_solliciter) AS ne_pas_solliciter,
@@ -339,6 +353,9 @@ mod tests {
             suspendu: false,
             hors_dates: false,
             interdit: false,
+            interdit_communication: false,
+            messagerie_fermee: false,
+            scolarite_laissee: false,
             sante_ok: true,
             ne_pas_solliciter: false,
             membre_parent: true,

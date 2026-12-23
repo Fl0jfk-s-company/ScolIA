@@ -87,6 +87,7 @@ pub mod paie_sante_securite;
 pub mod paie_variables;
 pub mod palette;
 pub mod periodisations_structure;
+pub mod periscolaire;
 pub mod personnels_annuaire;
 pub mod personnels_depart;
 pub mod personnels_missions;

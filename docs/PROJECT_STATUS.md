@@ -3,6 +3,10 @@
 Date : 2026-11-05 (mise à jour du 2026-11-04). Branche : `ENT` (D-001).
 Sources : audit en lecture seule du 2026-11-02 et prototype Leptos (`docs/LEPTOS_CALL_PROTOTYPE.md`).
 
+## Correction de sécurité « famille restreinte » (2026-12-22, branche `claude/project-thread-ngsacv`)
+- **Implémenté et testé en local** : garde unique du responsable interdit ou sans autorité, réinscription sans les coordonnées de l'autre parent, santé des sorties ouverte par la direction, écran de réglage. Détail : `docs/audits/FAMILLE_RESTREINTE.md` ; choix par défaut D-342 à confirmer.
+- **Pas encore** : contre-revue, CI, versement sur `ENT`.
+
 ## Socle 8 — branchement des notifications des modules récents (2026-12-19, branche `claude/project-thread-ow18rt`, base `origin/ENT`)
 - **Implémenté** : reçu et rejet de paiement et avis de mandat en e-mail et push (neutres) en plus de l'ENT ; bon à payer (compta), convocations d'examen, colloscope et reports de colles, relance des prêts du CDI en retard ; cinq natures « À faire » (bon à payer comptable et direction, paiement à régulariser après rejet, colle à noter, prêt à rendre). Paie (bulletin) et bourses (décision) étaient déjà branchées.
 - **Testé** : compilation, scénario base du reçu de paiement ; les autres scénarios base restent à écrire. **Pas encore** : contre-revue indépendante, CI, versement sur `ENT`. Détail : `docs/socles/08_NOTIFICATIONS_MODULES_LIVRAISON.md`.

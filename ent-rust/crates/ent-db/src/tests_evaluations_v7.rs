@@ -713,8 +713,8 @@ async fn e1_interdiction_de_communication_ferme_demande_et_liste_des_revisions()
     let interdiction = interdire_communication(&ent, &w, a, parent).await;
     est_interdit(ent.eva_v7_demander_revision_for_actor(w.etab, parent, "parent", &corps).await);
     est_interdit(ent.eva_v7_mes_revisions_for_actor(w.etab, parent, "parent", a).await);
-    // La lecture des notes n'est pas un échange : le relevé reste ouvert (l'interdiction ne retire pas « voir les notes »).
-    ent.eva_v7_releve_for_actor(w.etab, parent, "parent", a, w.t1, jour()).await.unwrap();
+    // Le relevé se ferme aussi (D-342, audit du 2026-12-22) : une interdiction en cours ne laisse rien lire.
+    est_interdit(ent.eva_v7_releve_for_actor(w.etab, parent, "parent", a, w.t1, jour()).await);
     // L'élève n'est pas visé : sa demande passe.
     ent.eva_v7_demander_revision_for_actor(w.etab, compte, "eleve", &corps).await.unwrap();
     let n: i64 = sqlx::query_scalar("SELECT count(*) FROM eva_revision_demande WHERE etablissement_id = $1 AND demandeur = $2")
@@ -725,7 +725,7 @@ async fn e1_interdiction_de_communication_ferme_demande_et_liste_des_revisions()
         .unwrap();
     assert_eq!(n, 0, "aucune demande écrite par le parent visé");
 
-    // Interdiction levée : le parent écrit et lit de nouveau.
+    // Interdiction levée : le parent écrit et lit de nouveau (demandes et relevé).
     sqlx::query("UPDATE ent_eleve_interdiction SET levee_le = now(), levee_par = $2 WHERE id = $1")
         .bind(interdiction)
         .bind(w.direction)
@@ -738,6 +738,7 @@ async fn e1_interdiction_de_communication_ferme_demande_et_liste_des_revisions()
         .unwrap();
     let miennes = ent.eva_v7_mes_revisions_for_actor(w.etab, parent, "parent", a).await.unwrap();
     assert_eq!(miennes.iter().map(|x| x.id).collect::<Vec<_>>(), vec![d1.id]);
+    ent.eva_v7_releve_for_actor(w.etab, parent, "parent", a, w.t1, jour()).await.unwrap();
 
     // Nouvelle interdiction après la demande : la réponse du professeur ne lui est plus lisible.
     interdire_communication(&ent, &w, a, parent).await;
