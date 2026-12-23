@@ -90,6 +90,11 @@ pub fn libelle_motif_suivi(code: &str) -> String {
     trouver(MOTIFS_SUIVI, code)
 }
 
+/// Vue famille : le serveur envoie le **libellé** de la nature (« Engagement »), pas son code.
+pub fn est_engagement_famille(nature: &str) -> bool {
+    nature == libelle_nature_entree("engagement")
+}
+
 pub fn libelle_nature_entree(code: &str) -> String {
     match code {
         "bilan" => "Bilan".to_string(),
@@ -705,5 +710,12 @@ mod tests {
         let i = corps_inscription(&Uuid::from_u128(5).to_string(), "2026-12-10", "17:30").unwrap();
         assert_eq!(i.horaire.format("%H:%M").to_string(), "16:30");
         assert!(corps_inscription("xx", "2026-12-10", "17:30").is_err());
+    }
+
+    #[test]
+    fn un_engagement_de_la_vue_famille_se_reconnait_au_libelle() {
+        assert!(est_engagement_famille("Engagement"));
+        assert!(!est_engagement_famille("engagement"));
+        assert!(!est_engagement_famille("Entretien"));
     }
 }

@@ -14,8 +14,8 @@ use ent_types::discipline_d8::{
     SuiviDto, SuiviFamilleDto,
 };
 use ent_web_ui::{
-    Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, LienBouton, Niveau, Selection,
-    Squelette, TonEtat, Variante, ZoneTexte,
+    Alerte, Badge, Bouton, Case, ChampTexte, Confirmation, EnTetePage, EtatVide, LienBouton,
+    Niveau, Selection, Squelette, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -25,15 +25,16 @@ use uuid::Uuid;
 use super::modele_d3::options;
 use super::modele_d8::{
     corps_bilan, corps_entree, corps_geste_mesure, corps_mesure, corps_ouvrir_suivi,
-    corps_signature, corps_type_mesure, gestes_mesure, jours_avant, libelle_echeance,
-    libelle_etat_mesure, libelle_etat_suivi, libelle_motif_suivi, libelle_nature_entree,
-    libelle_nature_mesure, libelle_visibilite, motif_requis, signataires_restants,
-    signature_attendue, ton_etat_mesure, SaisieMesure, SaisieSuivi, MOTIFS_LECTURE, MOTIFS_SUIVI,
-    NATURES_ENTREE, NATURES_MESURE, VISIBILITES,
+    corps_signature, corps_type_mesure, est_engagement_famille, gestes_mesure, jours_avant,
+    libelle_echeance, libelle_etat_mesure, libelle_etat_suivi, libelle_motif_suivi,
+    libelle_nature_entree, libelle_nature_mesure, libelle_visibilite, motif_requis,
+    signataires_restants, signature_attendue, ton_etat_mesure, SaisieMesure, SaisieSuivi,
+    MOTIFS_LECTURE, MOTIFS_SUIVI, NATURES_ENTREE, NATURES_MESURE, VISIBILITES,
 };
 use crate::composants_metier::nom_eleve::NomEleve;
 use crate::composants_metier::recherche_eleve::RechercheEleve;
 use crate::composants_metier::recherche_personnel::RecherchePersonnel;
+use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -67,6 +68,10 @@ fn avec_choisir(liste: &[(&str, &str)]) -> Vec<(String, String)> {
 pub fn PageSuivis() -> impl IntoView {
     let version = RwSignal::new(0u32);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    // Un référent ou un membre d'équipe sans droit de gestion ne voit que ses suivis.
+    let moteur = use_droits_moteur();
+    let gere = Memo::new(move |_| moteur.get().a("discipline.suivi.gerer"));
+    let echeances = Memo::new(move |_| gere.get() || moteur.get().a("discipline.commission.gerer"));
     view! {
         <Title text="Suivi éducatif"/>
         <EnTetePage
@@ -75,9 +80,9 @@ pub fn PageSuivis() -> impl IntoView {
             sous_titre="Accompagner un élève dans la durée : équipe, entretiens, engagements, mesures et bilan.".to_string()
         />
         <RetourEcriture ecriture=ecriture/>
-        <Echeances version=version/>
+        {move || echeances.get().then(|| view! { <Echeances version=version/> })}
         <ListeSuivis version=version/>
-        <OuvrirSuivi ecriture=ecriture/>
+        {move || gere.get().then(|| view! { <OuvrirSuivi ecriture=ecriture/> })}
         <Catalogue version=version ecriture=ecriture/>
     }
 }
@@ -539,10 +544,12 @@ fn Entrees(
                 session::client()
                     .discipline_suivi_ajouter_entree(suivi, &corps)
                     .await
-                    .map(|_| "Entrée ajoutée au suivi.".to_string())
+                    .map(|_| {
+                        let _ = contenu.try_set(String::new());
+                        let _ = presents.try_set(String::new());
+                        "Entrée ajoutée au suivi.".to_string()
+                    })
             });
-            contenu.set(String::new());
-            presents.set(String::new());
         }
         Err(m) => ecriture.erreur.set(Some(m)),
     };
@@ -767,13 +774,15 @@ fn LigneMesure(m: MesureDto, equipe: Vec<MembreSuiviDto>, ecriture: Ecriture) ->
 #[component]
 fn Cloture(suivi: Uuid, ecriture: Ecriture) -> impl IntoView {
     let bilan = RwSignal::new(String::new());
-    let clore = move |_| match corps_bilan(&bilan.get_untracked()) {
-        Ok(corps) => ecriture.lancer(async move {
+    let confirmation = RwSignal::new(false);
+    let clore = move |confirme: bool| match corps_bilan(&bilan.get_untracked()) {
+        Ok(corps) if confirme => ecriture.lancer(async move {
             session::client()
                 .discipline_clore_suivi(suivi, &corps.bilan)
                 .await
                 .map(|_| "Suivi clos.".to_string())
         }),
+        Ok(_) => confirmation.set(true),
         Err(m) => ecriture.erreur.set(Some(m)),
     };
     view! {
@@ -782,8 +791,12 @@ fn Cloture(suivi: Uuid, ecriture: Ecriture) -> impl IntoView {
             <p class="texte-attenue">"Le bilan est obligatoire. Un suivi clos ne reçoit plus d'entrée."</p>
             <ZoneTexte id="sd-bilan" libelle="Bilan du suivi" valeur=bilan requis=true/>
             <div class="dis-actions">
-                <Bouton variante=Variante::Primaire on_click=Callback::new(clore)>"Clore le suivi"</Bouton>
+                <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| clore(false))>"Clore le suivi"</Bouton>
             </div>
+            <Confirmation ouvert=confirmation id="sd-clore".to_string() titre="Clore le suivi ?".to_string()
+                message="Un suivi clos ne reçoit plus d'entrée.".to_string()
+                libelle_confirmer="Clore" libelle_annuler="Retour" danger=true
+                on_confirmer=Callback::new(move |_| clore(true))/>
         </section>
     }
 }
@@ -824,7 +837,7 @@ fn CarteSuiviFamille(s: SuiviFamilleDto) -> impl IntoView {
                     <li class="dis-personne">
                         <p><strong>{libelle_nature_entree(&e.nature)}</strong>" · "{date_longue(e.tenue_le)}</p>
                         <p>{e.texte.clone()}</p>
-                        {(e.nature == "engagement").then(|| view! {
+                        {est_engagement_famille(&e.nature).then(|| view! {
                             <p class="texte-attenue">
                                 {match e.signe_eleve_le { Some(d) => format!("Signé par l'élève le {}", date_longue(d)), None => "Pas encore signé par l'élève".to_string() }}
                                 " · "

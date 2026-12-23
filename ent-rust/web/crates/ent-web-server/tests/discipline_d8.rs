@@ -42,12 +42,13 @@ async fn suivis_educatifs_dans_la_coquille() {
     let page = html(&base, "/web/discipline/suivis").await;
     for attendu in [
         "Suivi éducatif",
-        "Chargement des échéances",
-        "Ouvrir un suivi",
+        "Les suivis",
         "Catalogue des mesures éducatives",
     ] {
         assert!(page.contains(attendu), "{attendu}");
     }
+    // Ouvrir un suivi suit le droit de gestion, inconnu au rendu serveur.
+    assert!(!page.contains("Ouvrir un suivi"));
     assert!(page.contains("Navigation principale"));
     let id = "6f1c3c80-0000-4000-8000-000000000d81";
     let page = html(&base, &format!("/web/discipline/suivis/{id}")).await;

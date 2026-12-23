@@ -85,10 +85,11 @@ async fn seances_de_rattrapage_dans_la_coquille() {
     let page = html(&base, "/web/evaluations/seances").await;
     for attendu in [
         "Séances de rattrapage",
-        "Organiser une séance",
         "Conflits d",
         "Chargement des séances",
     ] {
         assert!(page.contains(attendu), "{attendu}");
     }
+    // Organiser suit le droit du serveur, inconnu au rendu serveur.
+    assert!(!page.contains("Organiser une séance"));
 }

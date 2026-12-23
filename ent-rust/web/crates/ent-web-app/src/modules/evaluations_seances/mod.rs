@@ -15,8 +15,8 @@ use ent_types::evaluations_v4b::{
 };
 use ent_web_api::depot_fichier;
 use ent_web_ui::{
-    Alerte, Badge, Bouton, ChampTexte, Dialogue, EnTetePage, EtatVide, Niveau, Selection,
-    Squelette, TonEtat, Variante, ZoneTexte,
+    Alerte, Badge, Bouton, ChampTexte, Confirmation, Dialogue, EnTetePage, EtatVide, Niveau,
+    Selection, Squelette, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -31,10 +31,20 @@ use crate::composants_metier::recherche_eleve::RechercheEleve;
 use crate::modules::cahier::fichiers::{
     lire_fichier_choisi, ouvrir_adresse, FichierChoisi, Lecture,
 };
+use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::{aujourdhui, date_longue};
+
+/// Organiser une séance (créer, annuler, inscrire, retirer) : mêmes droits que le serveur, pour l'affichage.
+fn est_organisateur() -> Memo<bool> {
+    let moteur = use_droits_moteur();
+    Memo::new(move |_| {
+        let m = moteur.get();
+        m.a("absences.justifier") || m.a("notes.corriger")
+    })
+}
 
 /// « Prénom Nom » d'un élève (le serveur décide de ce qui est visible).
 #[component]
@@ -60,16 +70,12 @@ fn plage(du: &str, au: &str) -> Option<(NaiveDate, NaiveDate)> {
 
 #[component]
 pub fn PageSeances() -> impl IntoView {
-    let du = RwSignal::new(String::new());
-    let au = RwSignal::new(String::new());
-    Effect::new(move |_| {
-        if du.get_untracked().is_empty() {
-            let j = aujourdhui();
-            du.set(j.format("%Y-%m-%d").to_string());
-            au.set((j + Duration::days(30)).format("%Y-%m-%d").to_string());
-        }
-    });
+    // Posées à la création : le premier chargement en dépend (§15, jamais rendu côté serveur).
+    let j = aujourdhui();
+    let du = RwSignal::new(j.format("%Y-%m-%d").to_string());
+    let au = RwSignal::new((j + Duration::days(30)).format("%Y-%m-%d").to_string());
     let choisie = RwSignal::new(None::<Uuid>);
+    let organise = est_organisateur();
     view! {
         <Title text="Séances de rattrapage"/>
         <EnTetePage
@@ -81,7 +87,7 @@ pub fn PageSeances() -> impl IntoView {
             <ChampTexte id="sea-du" libelle="Du" valeur=du genre="date"/>
             <ChampTexte id="sea-au" libelle="Au" valeur=au genre="date"/>
         </div>
-        <Creer/>
+        {move || organise.get().then(|| view! { <Creer/> })}
         <Liste du=du au=au choisie=choisie/>
         {move || choisie.get().map(|id| view! { <Detail id=id choisie=choisie/> })}
         <Rappels/>
@@ -226,6 +232,7 @@ fn ContenuDetail(d: SeanceDetailDto, ecriture: Ecriture) -> impl IntoView {
         Err(m) => ecriture.erreur.set(Some(m)),
     };
     let vide = d.inscriptions.is_empty();
+    let organise = est_organisateur();
     view! {
         <p>
             <strong>{date_longue(s.jour)}</strong>" · "{phrase_horaire(s.debut, s.fin, s.lieu.as_deref())}" "
@@ -238,7 +245,7 @@ fn ContenuDetail(d: SeanceDetailDto, ecriture: Ecriture) -> impl IntoView {
         <ul class="dis-personnes">
             {d.inscriptions.into_iter().map(|i| view! { <LigneInscription i=i prevue=prevue ecriture=ecriture/> }).collect_view()}
         </ul>
-        {prevue.then(|| view! {
+        {move || (prevue && organise.get()).then(|| view! {
             <div class="dis-actions">
                 <Bouton variante=Variante::Danger on_click=Callback::new(move |_| ouvert.set(true))>"Annuler la séance"</Bouton>
             </div>
@@ -267,6 +274,8 @@ fn LigneInscription(i: InscriptionDto, prevue: bool, ecriture: Ecriture) -> impl
             Err(m) => ecriture.erreur.set(Some(m)),
         };
     };
+    let organise = est_organisateur();
+    let confirmation = RwSignal::new(false);
     let retirer = move |_| {
         ecriture.lancer(async move {
             session::client()
@@ -293,8 +302,14 @@ fn LigneInscription(i: InscriptionDto, prevue: bool, ecriture: Ecriture) -> impl
                 <div class="dis-actions">
                     <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| constater("compose"))>"Composé"</Bouton>
                     <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| constater("absent"))>"Absent"</Bouton>
-                    <Bouton variante=Variante::Secondaire on_click=Callback::new(retirer)>"Retirer de la séance"</Bouton>
+                    {move || organise.get().then(|| view! {
+                        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| confirmation.set(true))>"Retirer de la séance"</Bouton>
+                    })}
                 </div>
+                <Confirmation ouvert=confirmation id=format!("sea-ret-{id}") titre="Retirer l'élève de la séance ?".to_string()
+                    message="La convocation reste, mais l'élève ne sera plus attendu à cette séance.".to_string()
+                    libelle_confirmer="Retirer" libelle_annuler="Retour" danger=true
+                    on_confirmer=Callback::new(retirer)/>
             })}
         </li>
     }
@@ -619,16 +634,19 @@ fn Deposer(evaluation: Uuid, ecriture: Ecriture) -> impl IntoView {
             depot.contenu_base64,
         ) {
             Ok(corps) => {
-                fichier.set(None);
-                eleves.set(Vec::new());
-                if let Some(input) = champ.get_untracked() {
-                    input.set_value("");
-                }
+                let input = champ.get_untracked();
                 ecriture.lancer(async move {
                     session::client()
                         .eva4b_deposer_sujet(evaluation, &corps)
                         .await
-                        .map(|_| "Sujet déposé.".to_string())
+                        .map(|_| {
+                            let _ = fichier.try_set(None);
+                            let _ = eleves.try_set(Vec::new());
+                            if let Some(input) = input {
+                                input.set_value("");
+                            }
+                            "Sujet déposé.".to_string()
+                        })
                 });
             }
             Err(m) => ecriture.erreur.set(Some(m)),
@@ -691,8 +709,11 @@ pub fn InscrireSeance(rattrapage: Uuid, ecriture: Ecriture) -> impl IntoView {
             .erreur
             .set(Some("Choisissez une séance.".to_string())),
     };
+    let organise = est_organisateur();
     view! {
-        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.set(true))>"Inscrire à une séance"</Bouton>
+        {move || organise.get().then(|| view! {
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.set(true))>"Inscrire à une séance"</Bouton>
+        })}
         <Dialogue ouvert=ouvert titre="Inscrire à une séance de rattrapage".to_string() id=format!("ins-seance-{rattrapage}")>
             <p class="texte-attenue">"La convocation prend le jour, l'heure et le lieu de la séance ; le déplacement est tracé."</p>
             {move || match liste.get() {

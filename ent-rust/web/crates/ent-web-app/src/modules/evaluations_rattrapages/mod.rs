@@ -125,7 +125,7 @@ impl Conv {
 }
 
 #[component]
-fn ChampsConv(prefixe: &'static str, conv: Conv, avec_motif: bool) -> impl IntoView {
+fn ChampsConv(#[prop(into)] prefixe: String, conv: Conv, avec_motif: bool) -> impl IntoView {
     view! {
         <ChampTexte id=format!("{prefixe}-jour") libelle="Jour prévu" valeur=conv.prevu_le genre="date" requis=true/>
         <ChampTexte id=format!("{prefixe}-heure") libelle="Heure (facultatif)" valeur=conv.heure genre="time"/>
@@ -372,8 +372,8 @@ fn Ligne(r: RattrapageDto, ecriture: Ecriture) -> impl IntoView {
                     <Bouton variante=Variante::Primaire on_click=Callback::new(valider_note)>"Enregistrer"</Bouton>
                 </div>
             </Dialogue>
-            <Dialogue ouvert=dialogue_deplacer titre="Déplacer la convocation".to_string() id=format!("rat-depl-{id}")>
-                <ChampsConv prefixe="rat-depl" conv=conv avec_motif=true/>
+            <Dialogue ouvert=dialogue_deplacer titre="Déplacer la convocation".to_string() id=format!("rat-dlg-depl-{id}")>
+                <ChampsConv prefixe=format!("rat-depl-{id}") conv=conv avec_motif=true/>
                 <div class="ui-dialogue__actions">
                     <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| dialogue_deplacer.set(false))>"Retour"</Bouton>
                     <Bouton variante=Variante::Primaire on_click=Callback::new(valider_deplacement)>"Déplacer"</Bouton>
@@ -386,8 +386,8 @@ fn Ligne(r: RattrapageDto, ecriture: Ecriture) -> impl IntoView {
                     <Bouton variante=Variante::Danger on_click=Callback::new(valider_annulation)>"Annuler la convocation"</Bouton>
                 </div>
             </Dialogue>
-            <Dialogue ouvert=dialogue_reconvoquer titre="Convoquer de nouveau".to_string() id=format!("rat-reconv-{id}")>
-                <ChampsConv prefixe="rat-reconv" conv=conv_nouvelle avec_motif=false/>
+            <Dialogue ouvert=dialogue_reconvoquer titre="Convoquer de nouveau".to_string() id=format!("rat-dlg-reconv-{id}")>
+                <ChampsConv prefixe=format!("rat-reconv-{id}") conv=conv_nouvelle avec_motif=false/>
                 <div class="ui-dialogue__actions">
                     <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| dialogue_reconvoquer.set(false))>"Retour"</Bouton>
                     <Bouton variante=Variante::Primaire on_click=Callback::new(valider_reconvocation)>"Convoquer"</Bouton>
@@ -421,14 +421,16 @@ fn Planifier(evaluation: Uuid, ecriture: Ecriture) -> impl IntoView {
         let ids: Vec<Uuid> = eleves.get_untracked().iter().map(|(i, _)| *i).collect();
         match corps_planifier(evaluation, &ids, &conv.lire()) {
             Ok(corps) => {
-                eleves.set(Vec::new());
                 ecriture.lancer(async move {
                     let r = if remplacement {
                         session::client().eva4_convoquer_remplacement(&corps).await
                     } else {
                         session::client().eva4_planifier(&corps).await
                     };
-                    r.map(|l| format!("{} élève(s) convoqué(s).", l.len()))
+                    r.map(|l| {
+                        let _ = eleves.try_set(Vec::new());
+                        format!("{} élève(s) convoqué(s).", l.len())
+                    })
                 });
             }
             Err(m) => ecriture.erreur.set(Some(m)),
@@ -598,7 +600,7 @@ fn ContenuAmenagements(a: AmenagementsEvaluationDto) -> impl IntoView {
 pub fn PageDispenses() -> impl IntoView {
     let eleve = RwSignal::new(None::<(Uuid, String)>);
     let choisir = Callback::new(move |(id, nom): (Uuid, String)| eleve.set(Some((id, nom))));
-    let periodes = LocalResource::new(|| async { session::client().periodes_notes().await });
+    let periodes = LocalResource::new(|| async { session::client().periodes_notes_annee().await });
     let periode = RwSignal::new(String::new());
     view! {
         <Title text="Dispenses et absences aux évaluations"/>

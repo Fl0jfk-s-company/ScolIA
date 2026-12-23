@@ -63,9 +63,10 @@ async fn accueil_et_acces_dans_la_coquille() {
     for attendu in [
         "Accueil et accès",
         "Chargement de la liste du jour",
-        "Suspension conservatoire de l",
         "Remise contrôlée d",
     ] {
         assert!(page.contains(attendu), "{attendu}");
     }
+    // Réservée à la direction : rien n'est proposé avant que les droits soient connus.
+    assert!(!page.contains("Suspension conservatoire de l"));
 }

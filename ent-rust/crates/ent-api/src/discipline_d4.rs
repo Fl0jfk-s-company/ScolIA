@@ -45,7 +45,7 @@ pub fn routes() -> Router<AppState> {
         .route("/discipline/sanctions/{id}/revocation", post(revoquer_sursis))
         .route("/discipline/responsabilisations/{id}/gestes", post(geste_responsabilisation))
         // Suspension conservatoire de l'accès (R421-12-1)
-        .route("/discipline/suspensions", post(suspendre_acces))
+        .route("/discipline/suspensions", get(suspensions_en_cours).post(suspendre_acces))
         .route("/discipline/suspensions/{id}", post(geste_suspension))
         // Accueil des exclus de la classe
         .route("/discipline/accueil/seances", get(seances_accueil).post(creer_seance_accueil))
@@ -300,6 +300,15 @@ async fn revoquer_sursis(
 // ---------------------------------------------------------------------------------------------------------------
 // Suspension conservatoire de l'accès
 // ---------------------------------------------------------------------------------------------------------------
+
+async fn suspensions_en_cours(State(state): State<AppState>, session: EntSession) -> Res<Json<Vec<SuspensionVue>>> {
+    state
+        .ent
+        .discipline_suspensions_en_cours_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
 
 #[derive(Deserialize)]
 struct SuspensionEntree {

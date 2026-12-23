@@ -52,7 +52,7 @@ pub fn PageProcedureFamille() -> impl IntoView {
                     view! { <VueFamille/> }.into_any()
                 } else if d.mes_absences {
                     match moi.eleve_id {
-                        Some(id) => view! { <ProceduresEleve eleve_id=id/><SuivisFamille eleve_id=id/><SituationsFamille eleve_id=id/> }.into_any(),
+                        Some(id) => view! { <ProceduresEleve eleve_id=id/> }.into_any(),
                         None => view! {
                             <EtatVide titre="Compte non lié à une fiche élève" message="Contactez le secrétariat."/>
                         }.into_any(),

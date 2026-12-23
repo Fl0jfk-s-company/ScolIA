@@ -43,6 +43,7 @@ use leptos_meta::Title;
 use uuid::Uuid;
 
 use crate::composants_metier::recherche_eleve::RechercheEleve;
+use crate::noyau::droits::Role;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -57,7 +58,6 @@ use modele::{
 
 pub use accueil::PageAccueil;
 pub use commission::{PageCommission, PageSeanceCommission};
-pub use suivis::{PageSuivi, PageSuivis};
 pub use execution::{PageExecution, PageExecutionSanction};
 pub use famille::PageProcedureFamille;
 pub use fiche::PageIncident;
@@ -66,6 +66,7 @@ pub use procedures::{PageProcedure, PageProcedures};
 pub use punitions::{PageASuivre, PageDonnerPunition, PageMesPunitions};
 pub use remises::{PageRemises, PageSaisines};
 pub use retenues::{PagePlanningRetenues, PageSeanceRetenue};
+pub use suivis::{PageSuivi, PageSuivis};
 
 fn ton(code: &str) -> TonEtat {
     match ton_gravite(code) {
@@ -82,6 +83,17 @@ fn ton_etat(etat: &str) -> TonEtat {
         "clos" => TonEtat::Ok,
         _ => TonEtat::Neutre,
     }
+}
+
+/// La personne connectée a le profil direction (affichage seulement : le serveur revérifie).
+fn est_direction() -> Signal<bool> {
+    let ctx = session::use_session();
+    Signal::derive(move || {
+        ctx.moi
+            .get()
+            .and_then(Result::ok)
+            .is_some_and(|m| Role::depuis(&m.role) == Some(Role::Direction))
+    })
 }
 
 /// Plafond d'affichage de la file : au-delà, on le dit et on invite à filtrer.

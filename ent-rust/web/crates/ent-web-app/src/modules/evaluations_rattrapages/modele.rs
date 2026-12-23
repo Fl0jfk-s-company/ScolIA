@@ -477,4 +477,12 @@ mod tests {
             "Le 14 décembre · Non précisée"
         );
     }
+
+    /// Les routes des alertes et des absences répétées attendent la période de l'année (§20).
+    #[test]
+    fn la_periode_choisie_est_celle_de_l_annee() {
+        let source = include_str!("mod.rs");
+        assert!(source.contains("periodes_notes_annee()"));
+        assert!(!source.contains("periodes_notes()"));
+    }
 }

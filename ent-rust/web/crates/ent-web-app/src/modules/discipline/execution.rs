@@ -155,12 +155,8 @@ fn ResumeAlternative(a: AlternativeDto) -> impl IntoView {
 
 #[component]
 fn EtatsDuJour() -> impl IntoView {
-    let jour = RwSignal::new(String::new());
-    Effect::new(move |_| {
-        if jour.get_untracked().is_empty() {
-            jour.set(aujourdhui().format("%Y-%m-%d").to_string());
-        }
-    });
+    // Posé à la création : le premier chargement en dépend (§15, jamais rendu côté serveur).
+    let jour = RwSignal::new(aujourdhui().format("%Y-%m-%d").to_string());
     let etats = LocalResource::new(move || {
         let j = chrono::NaiveDate::parse_from_str(jour.get().trim(), "%Y-%m-%d").ok();
         async move {
@@ -212,13 +208,15 @@ fn Structures(version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
         &contact.get_untracked(),
     ) {
         Ok(corps) => {
-            nom.set(String::new());
-            contact.set(String::new());
             ecriture.lancer(async move {
                 session::client()
                     .discipline_enregistrer_structure(&corps)
                     .await
-                    .map(|_| "Structure enregistrée.".to_string())
+                    .map(|_| {
+                        let _ = nom.try_set(String::new());
+                        let _ = contact.try_set(String::new());
+                        "Structure enregistrée.".to_string()
+                    })
             });
         }
         Err(m) => ecriture.erreur.set(Some(m)),

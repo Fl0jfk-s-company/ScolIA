@@ -14,14 +14,15 @@ use ent_types::discipline_d8::{
     SeanceCommissionDetailDto,
 };
 use ent_web_ui::{
-    Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, LienBouton, Niveau, Selection,
-    Squelette, TonEtat, Variante, ZoneTexte,
+    Alerte, Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, LienBouton, Niveau,
+    Selection, Squelette, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
 use leptos_router::hooks::use_params_map;
 use uuid::Uuid;
 
+use super::est_direction;
 use super::modele_d3::options;
 use super::modele_d8::{
     corps_cas, corps_examen, corps_fin_membre, corps_inscription, corps_membre_commission,
@@ -32,6 +33,7 @@ use super::modele_d8::{
 use crate::composants_metier::nom_eleve::NomEleve;
 use crate::composants_metier::recherche_eleve::RechercheEleve;
 use crate::composants_metier::recherche_personnel::RecherchePersonnel;
+use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -154,14 +156,21 @@ fn CarteCasASaisir(c: CasDto, ecriture: Ecriture) -> impl IntoView {
         }),
         Err(m) => ecriture.erreur.set(Some(m)),
     };
+    // Saisir ou refuser : la direction seule, avec le droit de la commission.
+    let direction = est_direction();
+    let moteur = use_droits_moteur();
+    let decide =
+        Memo::new(move |_| direction.get() && moteur.get().a("discipline.commission.gerer"));
     view! {
         <li class="dis-personne">
             <ResumeCas c=c/>
-            <ZoneTexte id=format!("com-refus-{id}") libelle="Motif (pour refuser)" valeur=motif/>
-            <div class="dis-actions">
-                <Bouton variante=Variante::Primaire on_click=Callback::new(accepter)>"Saisir la commission"</Bouton>
-                <Bouton variante=Variante::Secondaire on_click=Callback::new(refuser)>"Refuser la saisine"</Bouton>
-            </div>
+            {move || decide.get().then(|| view! {
+                <ZoneTexte id=format!("com-refus-{id}") libelle="Motif (pour refuser)" valeur=motif/>
+                <div class="dis-actions">
+                    <Bouton variante=Variante::Primaire on_click=Callback::new(accepter)>"Saisir la commission"</Bouton>
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(refuser)>"Refuser la saisine"</Bouton>
+                </div>
+            })}
         </li>
     }
 }
@@ -182,9 +191,12 @@ fn ProposerCas(ecriture: Ecriture) -> impl IntoView {
                 session::client()
                     .discipline_proposer_cas(&corps)
                     .await
-                    .map(|_| "Cas proposé à la direction.".to_string())
+                    .map(|_| {
+                        // Vidé au succès seulement : un refus garde la saisie.
+                        let _ = expose.try_set(String::new());
+                        "Cas proposé à la direction.".to_string()
+                    })
             });
-            expose.set(String::new());
         }
         Err(m) => ecriture.erreur.set(Some(m)),
     };
@@ -390,6 +402,8 @@ pub fn PageSeanceCommission() -> impl IntoView {
 fn ContenuSeance(id: Uuid) -> impl IntoView {
     let version = RwSignal::new(0u32);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    // Au-dessus de la ressource : l'invitation survit au rechargement de la séance.
+    let invitation = RwSignal::new(None::<String>);
     let detail = LocalResource::new(move || {
         let _ = version.get();
         async move { session::client().discipline_seance_commission(id).await }
@@ -405,7 +419,7 @@ fn ContenuSeance(id: Uuid) -> impl IntoView {
         {move || match detail.get() {
             None => view! { <Squelette lignes=5 libelle="Chargement de la séance…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| detail.refetch())/> }.into_any(),
-            Some(Ok(d)) => view! { <CorpsSeance d=d version=version ecriture=ecriture/> }.into_any(),
+            Some(Ok(d)) => view! { <CorpsSeance d=d version=version ecriture=ecriture invitation=invitation/> }.into_any(),
         }}
     }
 }
@@ -415,6 +429,7 @@ fn CorpsSeance(
     d: SeanceCommissionDetailDto,
     version: RwSignal<u32>,
     ecriture: Ecriture,
+    invitation: RwSignal<Option<String>>,
 ) -> impl IntoView {
     let s = d.seance.clone();
     let id = s.id;
@@ -433,6 +448,7 @@ fn CorpsSeance(
         })
     };
     let attente = d.cas.iter().any(|c| c.etat == "inscrit");
+    let confirmation = RwSignal::new(false);
     view! {
         <section class="ra-section" aria-labelledby="se-resume">
             <h2 id="se-resume" class="vs-section-titre">{format!("Séance {}", s.numero)}</h2>
@@ -443,7 +459,7 @@ fn CorpsSeance(
             </p>
             {s.etat_motif.clone().map(|m| view! { <p class="texte-attenue">{format!("Motif : {m}")}</p> })}
         </section>
-        {planifiee.then(|| view! { <Inscrire seance=id version=version ecriture=ecriture/> })}
+        {planifiee.then(|| view! { <Inscrire seance=id version=version ecriture=ecriture invitation=invitation/> })}
         <section class="ra-section" aria-labelledby="se-cas">
             <h2 id="se-cas" class="vs-section-titre">"Cas de la séance"</h2>
             {d.cas.is_empty().then(|| view! { <p class="texte-attenue">"Aucun cas inscrit."</p> })}
@@ -453,8 +469,12 @@ fn CorpsSeance(
             {planifiee.then(|| view! {
                 {attente.then(|| view! { <p class="texte-attenue">"Des cas inscrits n'ont pas encore été examinés : la clôture sera refusée tant que le serveur l'exige."</p> })}
                 <div class="dis-actions">
-                    <Bouton variante=Variante::Primaire on_click=Callback::new(clore)>"Clore la séance"</Bouton>
+                    <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| confirmation.set(true))>"Clore la séance"</Bouton>
                 </div>
+                <Confirmation ouvert=confirmation id="se-clore".to_string() titre="Clore la séance ?".to_string()
+                    message="Une séance close ne reçoit plus de cas ni d'examen.".to_string()
+                    libelle_confirmer="Clore" libelle_annuler="Retour" danger=true
+                    on_confirmer=Callback::new(clore)/>
             })}
         </section>
         {planifiee.then(|| view! { <Annuler seance=id ecriture=ecriture/> })}
@@ -462,7 +482,12 @@ fn CorpsSeance(
 }
 
 #[component]
-fn Inscrire(seance: Uuid, version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
+fn Inscrire(
+    seance: Uuid,
+    version: RwSignal<u32>,
+    ecriture: Ecriture,
+    invitation: RwSignal<Option<String>>,
+) -> impl IntoView {
     let attente = LocalResource::new(move || {
         let _ = version.get();
         async { session::client().discipline_echeances_educatives().await }
@@ -470,7 +495,6 @@ fn Inscrire(seance: Uuid, version: RwSignal<u32>, ecriture: Ecriture) -> impl In
     let cas = RwSignal::new(String::new());
     let jour = RwSignal::new(String::new());
     let heure = RwSignal::new(String::new());
-    let invitation = RwSignal::new(None::<String>);
     let inscrire = move |_| match corps_inscription(
         &cas.get_untracked(),
         &jour.get_untracked(),
@@ -480,7 +504,7 @@ fn Inscrire(seance: Uuid, version: RwSignal<u32>, ecriture: Ecriture) -> impl In
             let i = session::client()
                 .discipline_inscrire_cas(seance, &corps)
                 .await?;
-            invitation.set(Some(i.invitation));
+            let _ = invitation.try_set(Some(i.invitation));
             Ok("Cas inscrit : la famille est invitée.".to_string())
         }),
         Err(m) => ecriture.erreur.set(Some(m)),
@@ -525,13 +549,15 @@ fn CarteCasSeance(c: CasDto, planifiee: bool, ecriture: Ecriture) -> impl IntoVi
                 .map(|_| "Cas désinscrit de la séance.".to_string())
         })
     };
-    let retirer = move |_| match motif_requis(&motif.get_untracked()) {
-        Ok(m) => ecriture.lancer(async move {
+    let confirmation = RwSignal::new(false);
+    let retirer = move |confirme: bool| match motif_requis(&motif.get_untracked()) {
+        Ok(m) if confirme => ecriture.lancer(async move {
             session::client()
                 .discipline_retirer_cas(id, &m)
                 .await
                 .map(|_| "Cas retiré.".to_string())
         }),
+        Ok(_) => confirmation.set(true),
         Err(m) => ecriture.erreur.set(Some(m)),
     };
     view! {
@@ -544,11 +570,15 @@ fn CarteCasSeance(c: CasDto, planifiee: bool, ecriture: Ecriture) -> impl IntoVi
             {c.etat_motif.clone().map(|t| view! { <p class="texte-attenue">{format!("Motif : {t}")}</p> })}
             {(planifiee && inscrit).then(|| view! {
                 <Examen cas=id ecriture=ecriture/>
-                <ZoneTexte id=format!("se-ret-{id}") libelle="Motif (pour désinscrire ou retirer le cas)" valeur=motif/>
+                <ZoneTexte id=format!("se-ret-{id}") libelle="Motif (pour retirer le cas ; désinscrire n'en demande pas)" valeur=motif/>
                 <div class="dis-actions">
                     <Bouton variante=Variante::Secondaire on_click=Callback::new(desinscrire)>"Désinscrire de la séance"</Bouton>
-                    <Bouton variante=Variante::Danger on_click=Callback::new(retirer)>"Retirer le cas"</Bouton>
+                    <Bouton variante=Variante::Danger on_click=Callback::new(move |_| retirer(false))>"Retirer le cas"</Bouton>
                 </div>
+                <Confirmation ouvert=confirmation id=format!("se-ret-conf-{id}") titre="Retirer le cas ?".to_string()
+                    message="L'élève ne sera plus examiné par la commission pour ce cas.".to_string()
+                    libelle_confirmer="Retirer le cas" libelle_annuler="Retour" danger=true
+                    on_confirmer=Callback::new(move |_| retirer(true))/>
             })}
         </li>
     }

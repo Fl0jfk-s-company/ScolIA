@@ -54,14 +54,11 @@ async fn signalement_dans_la_coquille() {
 async fn harcelement_dans_la_coquille() {
     let base = demarrer().await;
     let page = html(&base, "/web/discipline/harcelement").await;
-    for attendu in [
-        "Harcèlement",
-        "Chargement des signalements",
-        "Chargement des situations",
-        "Ouvrir une situation",
-    ] {
+    for attendu in ["Harcèlement", "Chargement des situations"] {
         assert!(page.contains(attendu), "{attendu}");
     }
+    // File et ouverture suivent le droit de gestion, inconnu au rendu serveur (un référent ne les voit pas).
+    assert!(!page.contains("Chargement des signalements"));
     let id = "6f1c3c80-0000-4000-8000-000000000d91";
     let page = html(&base, &format!("/web/discipline/harcelement/{id}")).await;
     assert!(

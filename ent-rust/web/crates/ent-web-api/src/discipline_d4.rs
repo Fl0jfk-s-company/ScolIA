@@ -126,6 +126,12 @@ impl ApiClient {
         .await
     }
 
+    /// `GET /discipline/suspensions` : les suspensions encore en cours (direction).
+    pub async fn discipline_suspensions(&self) -> Result<Vec<SuspensionDto>, ApiError> {
+        self.appel(Methode::Get, "/discipline/suspensions", None)
+            .await
+    }
+
     /// `POST /discipline/suspensions`.
     pub async fn discipline_suspendre_acces(
         &self,

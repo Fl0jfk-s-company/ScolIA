@@ -50,8 +50,10 @@ pub const MOTIFS_REMISE: &[(&str, &str)] = &[
     ("mesure_conservatoire", "Mesure conservatoire"),
     ("exclusion", "Exclusion"),
     ("suspension_acces", "Suspension de l'accès"),
-    ("retour_anticipe", "Retour anticipé d'un séjour"),
 ];
+
+/// Choix « il part seul » (le serveur ne l'admet que pour un élève majeur).
+pub const PART_SEUL: &str = "seul";
 
 pub const GESTES_RESPONSABILISATION: &[(&str, &str)] = &[
     ("accord", "Accord recueilli"),
@@ -407,12 +409,41 @@ pub fn corps_remise_eleve(
     if !MOTIFS_REMISE.iter().any(|(c, _)| *c == motif) {
         return Err("Choisissez le motif de la remise.".to_string());
     }
+    let personne_id =
+        match personne.trim() {
+            "" => return Err(
+                "Choisissez à qui l'élève est remis, ou indiquez qu'il est majeur et part seul."
+                    .to_string(),
+            ),
+            PART_SEUL => None,
+            autre => uuid_optionnel(autre).map_err(str::to_string)?,
+        };
     Ok(RemiseEleveBody {
         eleve_id: eleve,
         motif: motif.to_string(),
-        personne_id: uuid_optionnel(personne).map_err(str::to_string)?,
+        personne_id,
         sortie_id: None,
     })
+}
+
+/// Liste de « à qui » : départ seul d'un majeur, puis titulaires et personnes autorisées, sans doublon.
+pub fn options_remise(
+    titulaires: Vec<(String, String)>,
+    autorisees: Vec<(String, String)>,
+) -> Vec<(String, String)> {
+    let mut v = vec![
+        (String::new(), "Choisir…".to_string()),
+        (
+            PART_SEUL.to_string(),
+            "Personne : l'élève est majeur et part seul".to_string(),
+        ),
+    ];
+    for (id, libelle) in titulaires.into_iter().chain(autorisees) {
+        if !v.iter().any(|(i, _)| *i == id) {
+            v.push((id, libelle));
+        }
+    }
+    v
 }
 
 /// Places restantes d'une séance d'accueil (information : le serveur refuse un dépassement).
@@ -538,7 +569,22 @@ mod tests {
     fn pointage_et_remise_fermes() {
         assert!(corps_pointage("present").is_ok());
         assert!(corps_pointage("retard").is_err());
-        assert!(corps_remise_eleve(Uuid::nil(), "exclusion", "").is_ok());
+        // Personne choisie ou départ seul explicite : jamais un envoi vide.
+        assert!(corps_remise_eleve(Uuid::nil(), "exclusion", "").is_err());
+        let seul = corps_remise_eleve(Uuid::nil(), "exclusion", PART_SEUL).unwrap();
+        assert_eq!(seul.personne_id, None);
+        let id = Uuid::from_u128(7);
+        let remis = corps_remise_eleve(Uuid::nil(), "exclusion", &id.to_string()).unwrap();
+        assert_eq!(remis.personne_id, Some(id));
+        assert!(corps_remise_eleve(Uuid::nil(), "retour_anticipe", PART_SEUL).is_err());
+        let o = options_remise(
+            vec![("a".into(), "Titulaire".into())],
+            vec![("a".into(), "Doublon".into()), ("b".into(), "Oncle".into())],
+        );
+        assert_eq!(
+            o.iter().map(|(i, _)| i.as_str()).collect::<Vec<_>>(),
+            ["", PART_SEUL, "a", "b"]
+        );
         assert!(corps_remise_eleve(Uuid::nil(), "libre", "").is_err());
         assert!(corps_remise_eleve(Uuid::nil(), "exclusion", "xx").is_err());
         assert!(corps_affectation("xx", false).is_err());

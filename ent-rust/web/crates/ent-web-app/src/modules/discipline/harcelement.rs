@@ -16,8 +16,8 @@ use ent_types::discipline_d9::{
     SituationDto, SituationFamilleDto,
 };
 use ent_web_ui::{
-    Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, LienBouton, Niveau, Selection,
-    Squelette, TonEtat, Variante, ZoneTexte,
+    Alerte, Badge, Bouton, Case, ChampTexte, Confirmation, EnTetePage, EtatVide, LienBouton,
+    Niveau, Selection, Squelette, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -35,9 +35,11 @@ use super::modele_d9::{
     SaisieProtection, SaisieSituation, CADRES, DESTINATAIRES, ISSUES, LIENS, NATURES_SITUATION,
     PORTEES, PROTECTIONS, ROLES, SOURCES,
 };
+use super::suivis::RACINE_SUIVIS;
 use crate::composants_metier::nom_eleve::NomEleve;
 use crate::composants_metier::recherche_eleve::RechercheEleve;
 use crate::composants_metier::recherche_personnel::RecherchePersonnel;
+use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -74,6 +76,7 @@ fn ton(code: &str) -> TonEtat {
 pub fn PageSignaler() -> impl IntoView {
     let version = RwSignal::new(0u32);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let droits = use_droits();
     view! {
         <Title text="Signaler une situation de harcèlement"/>
         <EnTetePage
@@ -82,6 +85,12 @@ pub fn PageSignaler() -> impl IntoView {
             sous_titre="Harcèlement, violence, menace : n'importe qui peut le dire, élève, famille ou personnel.".to_string()
         />
         <RetourEcriture ecriture=ecriture/>
+        {move || droits.get().personnel.then(|| view! {
+            <p class="dis-actions">
+                <LienBouton href=RACINE_HARCELEMENT.to_string() variante=Variante::Secondaire>"Les situations dont je suis référent"</LienBouton>
+                <LienBouton href=RACINE_SUIVIS.to_string() variante=Variante::Secondaire>"Les suivis dont je fais partie"</LienBouton>
+            </p>
+        })}
         <Alerte niveau=Niveau::Info titre="En cas de danger immédiat".to_string()>
             <p>"Prévenez tout de suite un adulte de l'établissement. Le 3018 répond aux élèves, aux familles et aux professionnels."</p>
         </Alerte>
@@ -98,6 +107,9 @@ pub fn FormulaireSignalement(ecriture: Ecriture) -> impl IntoView {
     let recit = RwSignal::new(String::new());
     let eleve = RwSignal::new(None::<(Uuid, String)>);
     let choisir = Callback::new(move |c: (Uuid, String)| eleve.set(Some(c)));
+    // Un parent désigne un de ses enfants ; la recherche d'élève est réservée au personnel.
+    let enfant = RwSignal::new(String::new());
+    let droits = use_droits();
     let anonyme = RwSignal::new(false);
     let temoin = RwSignal::new(false);
     let accuse = RwSignal::new(None::<String>);
@@ -105,17 +117,20 @@ pub fn FormulaireSignalement(ecriture: Ecriture) -> impl IntoView {
         &nature.get_untracked(),
         &cadre.get_untracked(),
         &recit.get_untracked(),
-        eleve.get_untracked().map(|(u, _)| u),
+        eleve
+            .get_untracked()
+            .map(|(u, _)| u)
+            .or_else(|| Uuid::parse_str(&enfant.get_untracked()).ok()),
         anonyme.get_untracked(),
         temoin.get_untracked(),
     ) {
         Ok(corps) => {
             ecriture.lancer(async move {
                 let a = session::client().discipline_signaler(&corps).await?;
-                accuse.set(Some(format!("{} — {}", a.numero, a.texte)));
+                let _ = accuse.try_set(Some(format!("{} — {}", a.numero, a.texte)));
+                let _ = recit.try_set(String::new());
                 Ok(format!("Signalement {} reçu.", a.numero))
             });
-            recit.set(String::new());
         }
         Err(m) => ecriture.erreur.set(Some(m)),
     };
@@ -125,9 +140,20 @@ pub fn FormulaireSignalement(ecriture: Ecriture) -> impl IntoView {
             <Selection id="hs-nature" libelle="De quoi s'agit-il ?" valeur=nature options=avec_choisir(NATURES_SITUATION) requis=true/>
             <Selection id="hs-cadre" libelle="Où cela se passe-t-il ?" valeur=cadre options=avec_choisir(CADRES) requis=true/>
             <ZoneTexte id="hs-recit" libelle="Racontez ce qui s'est passé" valeur=recit requis=true aide="Qui, quoi, quand, depuis quand. Écrivez avec vos mots."/>
-            <p class="texte-attenue">"Si vous connaissez l'élève qui subit les faits, vous pouvez le chercher. Sinon, laissez vide."</p>
-            <RechercheEleve id="hs-eleve-q" libelle="Élève concerné (facultatif)" action="Désigner" on_choisir=choisir/>
-            {move || eleve.get().map(|(_, nom)| view! { <p>"Élève concerné : "<strong>{nom}</strong></p> })}
+            {move || {
+                let d = droits.get();
+                if d.personnel {
+                    view! {
+                        <p class="texte-attenue">"Si vous connaissez l'élève qui subit les faits, vous pouvez le chercher. Sinon, laissez vide."</p>
+                        <RechercheEleve id="hs-eleve-q" libelle="Élève concerné (facultatif)" action="Désigner" on_choisir=choisir/>
+                        {move || eleve.get().map(|(_, nom)| view! { <p>"Élève concerné : "<strong>{nom}</strong></p> })}
+                    }.into_any()
+                } else if d.portail_famille {
+                    view! { <ChoixEnfantConcerne valeur=enfant/> }.into_any()
+                } else {
+                    ().into_any()
+                }
+            }}
             <Case id="hs-temoin" libelle="J'ai été témoin des faits" coche=temoin/>
             <Case id="hs-anonyme" libelle="Je ne veux pas que mon nom soit montré à l'équipe qui traite le signalement" coche=anonyme/>
             <div class="dis-actions">
@@ -135,6 +161,22 @@ pub fn FormulaireSignalement(ecriture: Ecriture) -> impl IntoView {
             </div>
             {move || accuse.get().map(|t| view! { <Alerte niveau=Niveau::Info titre="Signalement reçu".to_string()><p>{t}</p></Alerte> })}
         </section>
+    }
+}
+
+#[component]
+fn ChoixEnfantConcerne(valeur: RwSignal<String>) -> impl IntoView {
+    let enfants = LocalResource::new(|| async { session::client().enfants_discipline().await });
+    view! {
+        {move || match enfants.get() {
+            None => view! { <Squelette lignes=1 libelle="Chargement de vos enfants…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| enfants.refetch())/> }.into_any(),
+            Some(Ok(l)) => {
+                let mut options = vec![(String::new(), "Je ne le précise pas".to_string())];
+                options.extend(l.into_iter().map(|e| (e.id.to_string(), format!("{} {}", e.prenom.trim(), e.nom.trim()))));
+                view! { <Selection id="hs-enfant" libelle="Votre enfant concerné (facultatif)" valeur=valeur options=options/> }.into_any()
+            }
+        }}
     }
 }
 
@@ -172,6 +214,9 @@ pub fn PageHarcelement() -> impl IntoView {
     let version = RwSignal::new(0u32);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     let depart = RwSignal::new(None::<SignalementDto>);
+    // La file des signalements et l'ouverture sont à qui gère ; un référent ne voit que ses situations.
+    let moteur = use_droits_moteur();
+    let gere = Memo::new(move |_| moteur.get().a("discipline.harcelement.gerer"));
     view! {
         <Title text="Harcèlement"/>
         <EnTetePage
@@ -181,9 +226,9 @@ pub fn PageHarcelement() -> impl IntoView {
         />
         <RetourEcriture ecriture=ecriture/>
         <p><LienBouton href=SIGNALER_HARCELEMENT.to_string() variante=Variante::Secondaire>"Faire un signalement"</LienBouton></p>
-        <Signalements version=version ecriture=ecriture depart=depart/>
+        {move || gere.get().then(|| view! { <Signalements version=version ecriture=ecriture depart=depart/> })}
         <Situations version=version/>
-        <OuvrirSituation ecriture=ecriture depart=depart/>
+        {move || gere.get().then(|| view! { <OuvrirSituation ecriture=ecriture depart=depart/> })}
     }
 }
 
@@ -227,13 +272,15 @@ fn CarteSignalement(
     let recu = s.etat == "recu";
     let motif = RwSignal::new(String::new());
     let pour_ouvrir = s.clone();
-    let non_fonde = move |_| match motif_requis(&motif.get_untracked()) {
-        Ok(m) => ecriture.lancer(async move {
+    let confirmation = RwSignal::new(false);
+    let non_fonde = move |confirme: bool| match motif_requis(&motif.get_untracked()) {
+        Ok(m) if confirme => ecriture.lancer(async move {
             session::client()
                 .discipline_signalement_non_fonde(id, &m)
                 .await
                 .map(|_| "Signalement classé non fondé.".to_string())
         }),
+        Ok(_) => confirmation.set(true),
         Err(m) => ecriture.erreur.set(Some(m)),
     };
     view! {
@@ -259,8 +306,12 @@ fn CarteSignalement(
                 </div>
                 <ZoneTexte id=format!("hs-nf-{id}") libelle="Motif (pour classer non fondé)" valeur=motif/>
                 <div class="dis-actions">
-                    <Bouton variante=Variante::Secondaire on_click=Callback::new(non_fonde)>"Classer non fondé"</Bouton>
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| non_fonde(false))>"Classer non fondé"</Bouton>
                 </div>
+                <Confirmation ouvert=confirmation id=format!("hs-nf-conf-{id}") titre="Classer non fondé ?".to_string()
+                    message="Le signalement ne donnera lieu à aucune situation.".to_string()
+                    libelle_confirmer="Classer" libelle_annuler="Retour" danger=true
+                    on_confirmer=Callback::new(move |_| non_fonde(true))/>
             })}
         </li>
     }
@@ -321,19 +372,20 @@ fn OuvrirSituation(ecriture: Ecriture, depart: RwSignal<Option<SignalementDto>>)
     let referents = RwSignal::new(Vec::<(Uuid, String)>::new());
     let personnes = RwSignal::new(Vec::<(Uuid, String, String)>::new());
     let role = RwSignal::new("cible".to_string());
-    // Un signalement choisi préremplit la nature, le cadre et l'élève concerné.
+    // Chaque changement de signalement repart d'un formulaire vide, puis préremplit source, nature et élève.
+    // Un nom vide est affiché à partir de l'identifiant de l'élève.
     Effect::new(move |_| {
-        if let Some(s) = depart.get() {
-            source.set(s.source.clone());
-            nature.set(s.nature.clone());
-            if let Some(e) = s.eleve_id {
-                personnes.update(|p| {
-                    if !p.iter().any(|(u, _, _)| *u == e) {
-                        p.push((e, "Élève concerné".to_string(), "cible".to_string()));
-                    }
-                });
-            }
-        }
+        let s = depart.get();
+        source.set(s.as_ref().map(|s| s.source.clone()).unwrap_or_default());
+        nature.set(s.as_ref().map(|s| s.nature.clone()).unwrap_or_default());
+        phare.set(true);
+        referents.set(Vec::new());
+        role.set("cible".to_string());
+        personnes.set(
+            s.and_then(|s| s.eleve_id)
+                .map(|e| vec![(e, String::new(), "cible".to_string())])
+                .unwrap_or_default(),
+        );
     });
     let ajouter_referent = Callback::new(move |c: (Uuid, String)| {
         referents.update(|r| {
@@ -368,6 +420,7 @@ fn OuvrirSituation(ecriture: Ecriture, depart: RwSignal<Option<SignalementDto>>)
                 let d = session::client()
                     .discipline_ouvrir_situation(&corps)
                     .await?;
+                let _ = depart.try_set(None);
                 Ok(format!("Situation {} ouverte.", d.situation.numero))
             }),
             Err(m) => ecriture.erreur.set(Some(m)),
@@ -398,9 +451,14 @@ fn OuvrirSituation(ecriture: Ecriture, depart: RwSignal<Option<SignalementDto>>)
                 let p = personnes.get();
                 (!p.is_empty()).then(|| view! {
                     <ul class="dis-personnes">
-                        {p.iter().enumerate().map(|(i, (_, nom, r))| view! {
+                        {p.iter().enumerate().map(|(i, (eleve, nom, r))| view! {
                             <li class="dis-personne">
-                                {format!("{nom} · {}", libelle_role(r))}
+                                {if nom.is_empty() {
+                                    view! { <NomEleve eleve=*eleve/> }.into_any()
+                                } else {
+                                    nom.clone().into_any()
+                                }}
+                                {format!(" · {}", libelle_role(r))}
                                 <div class="dis-actions">
                                     <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| personnes.update(|l| { l.remove(i); }))>"Retirer"</Bouton>
                                 </div>
@@ -444,6 +502,10 @@ fn ContenuSituation(id: Uuid) -> impl IntoView {
         let _ = version.get();
         async move { session::client().discipline_situation(id).await }
     });
+    // Résultats et lectures vivent ici : un rechargement de la situation ne les efface pas.
+    let texte_famille = RwSignal::new(None::<String>);
+    let autres = RwSignal::new(None::<(Uuid, Vec<AutreSituationDto>)>);
+    let lecture = Ecriture::nouveau(Callback::new(|_| {}));
     view! {
         <EnTetePage
             surtitre="Discipline · Harcèlement".to_string()
@@ -451,17 +513,24 @@ fn ContenuSituation(id: Uuid) -> impl IntoView {
             sous_titre="Protocole, protection de l'élève cible, famille, suites et clôture.".to_string()
         />
         <RetourEcriture ecriture=ecriture/>
+        <RetourEcriture ecriture=lecture/>
         <p><LienBouton href=RACINE_HARCELEMENT.to_string() variante=Variante::Secondaire>"Toutes les situations"</LienBouton></p>
         {move || match detail.get() {
             None => view! { <Squelette lignes=6 libelle="Chargement de la situation…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| detail.refetch())/> }.into_any(),
-            Some(Ok(d)) => view! { <CorpsSituation d=d ecriture=ecriture/> }.into_any(),
+            Some(Ok(d)) => view! { <CorpsSituation d=d ecriture=ecriture lecture=lecture texte_famille=texte_famille autres=autres/> }.into_any(),
         }}
     }
 }
 
 #[component]
-fn CorpsSituation(d: SituationDetailDto, ecriture: Ecriture) -> impl IntoView {
+fn CorpsSituation(
+    d: SituationDetailDto,
+    ecriture: Ecriture,
+    lecture: Ecriture,
+    texte_famille: RwSignal<Option<String>>,
+    autres: RwSignal<Option<(Uuid, Vec<AutreSituationDto>)>>,
+) -> impl IntoView {
     let s = d.situation.clone();
     let id = s.id;
     let ouverte = s.etat != "close";
@@ -522,10 +591,10 @@ fn CorpsSituation(d: SituationDetailDto, ecriture: Ecriture) -> impl IntoView {
         <Personnes situation=id personnes=d.personnes.clone() ouverte=ouverte ecriture=ecriture/>
         <Referents situation=id d=d.clone() ouverte=ouverte ecriture=ecriture/>
         <Etapes situation=id etapes=d.etapes.clone() ouverte=ouverte ecriture=ecriture/>
-        <Famille situation=id personnes=personnes.clone() non_informee=s.famille_non_informee ouverte=ouverte ecriture=ecriture/>
+        <Famille situation=id personnes=personnes.clone() non_informee=s.famille_non_informee ouverte=ouverte ecriture=ecriture texte=texte_famille/>
         <Protection situation=id protections=d.protections.clone() personnes=personnes.clone() ouverte=ouverte ecriture=ecriture/>
         <Eloignements situation=id eloignements=d.eloignements.clone() personnes=personnes.clone() ouverte=ouverte ecriture=ecriture/>
-        <Suites situation=id d=d.clone() ecriture=ecriture/>
+        <Suites situation=id d=d.clone() ecriture=ecriture lecture=lecture autres=autres/>
         <Transmissions situation=id d=d.clone() ouverte=ouverte ecriture=ecriture/>
         {ouverte.then(|| view! { <Cloture situation=id ecriture=ecriture/> })}
     }
@@ -580,19 +649,24 @@ fn Personnes(
                     <ul class="dis-personnes">
                         {l.into_iter().map(|p| {
                             let pid = p.id;
+                            let confirmation = RwSignal::new(false);
                             let retirer = move |_| ecriture.lancer(async move {
                                 session::client()
                                     .discipline_situation_retirer_personne(pid)
                                     .await
                                     .map(|_| "Élève retiré de la situation.".to_string())
                             });
+                            let message = format!("{} {} ne fera plus partie de la situation.", p.prenom, p.nom);
                             view! {
                                 <li class="dis-personne">
                                     <strong>{format!("{} {}", p.prenom, p.nom)}</strong>
                                     {ouverte.then(|| view! {
                                         <div class="dis-actions">
-                                            <Bouton variante=Variante::Secondaire on_click=Callback::new(retirer)>"Retirer"</Bouton>
+                                            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| confirmation.set(true))>"Retirer"</Bouton>
                                         </div>
+                                        <Confirmation ouvert=confirmation id=format!("hd-p-ret-{pid}") titre="Retirer l'élève ?".to_string()
+                                            message=message.clone() libelle_confirmer="Retirer" libelle_annuler="Retour" danger=true
+                                            on_confirmer=Callback::new(retirer)/>
                                     })}
                                 </li>
                             }
@@ -746,20 +820,22 @@ fn Famille(
     non_informee: bool,
     ouverte: bool,
     ecriture: Ecriture,
+    texte: RwSignal<Option<String>>,
 ) -> impl IntoView {
     let motif = RwSignal::new(String::new());
-    let texte = RwSignal::new(None::<String>);
+    let confirmation = RwSignal::new(false);
     let cibles: Vec<_> = personnes_du_role(&personnes, "cible")
         .into_iter()
         .cloned()
         .collect();
-    let ne_pas_informer = move |_| match motif_requis(&motif.get_untracked()) {
-        Ok(m) => ecriture.lancer(async move {
+    let ne_pas_informer = move |confirme: bool| match motif_requis(&motif.get_untracked()) {
+        Ok(m) if confirme => ecriture.lancer(async move {
             session::client()
                 .discipline_situation_famille_non_informee(situation, &m)
                 .await
                 .map(|_| "Décision de ne pas informer la famille enregistrée.".to_string())
         }),
+        Ok(_) => confirmation.set(true),
         Err(m) => ecriture.erreur.set(Some(m)),
     };
     view! {
@@ -773,15 +849,20 @@ fn Famille(
                         let eleve = p.eleve_id;
                         let informer = move |_| ecriture.lancer(async move {
                             let i = session::client().discipline_situation_informer_famille(situation, eleve).await?;
-                            texte.set(Some(i.texte));
+                            let _ = texte.try_set(Some(i.texte));
                             Ok("Information de la famille enregistrée.".to_string())
                         });
+                        let confirmer_info = RwSignal::new(false);
+                        let message = format!("La famille de {} {} recevra l'information sur la situation.", p.prenom, p.nom);
                         view! {
                             <li class="dis-personne">
                                 <strong>{format!("{} {}", p.prenom, p.nom)}</strong>
                                 <div class="dis-actions">
-                                    <Bouton variante=Variante::Primaire on_click=Callback::new(informer)>"Informer la famille"</Bouton>
+                                    <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| confirmer_info.set(true))>"Informer la famille"</Bouton>
                                 </div>
+                                <Confirmation ouvert=confirmer_info id=format!("hd-f-info-{eleve}") titre="Informer la famille ?".to_string()
+                                    message=message libelle_confirmer="Informer" libelle_annuler="Retour"
+                                    on_confirmer=Callback::new(informer)/>
                             </li>
                         }
                     }).collect_view()}
@@ -789,8 +870,12 @@ fn Famille(
                 {move || texte.get().map(|t| view! { <Alerte niveau=Niveau::Info titre="Texte adressé à la famille".to_string()><p>{t}</p></Alerte> })}
                 <ZoneTexte id="hd-f-motif" libelle="Motif (pour ne pas informer la famille : décision de la direction)" valeur=motif/>
                 <div class="dis-actions">
-                    <Bouton variante=Variante::Danger on_click=Callback::new(ne_pas_informer)>"Ne pas informer la famille"</Bouton>
+                    <Bouton variante=Variante::Danger on_click=Callback::new(move |_| ne_pas_informer(false))>"Ne pas informer la famille"</Bouton>
                 </div>
+                <Confirmation ouvert=confirmation id="hd-f-conf".to_string() titre="Ne pas informer la famille ?".to_string()
+                    message="Cette décision est enregistrée avec son motif.".to_string()
+                    libelle_confirmer="Ne pas informer" libelle_annuler="Retour" danger=true
+                    on_confirmer=Callback::new(move |_| ne_pas_informer(true))/>
             })}
         </section>
     }
@@ -1018,11 +1103,19 @@ fn LigneEloignement(
 }
 
 #[component]
-fn Suites(situation: Uuid, d: SituationDetailDto, ecriture: Ecriture) -> impl IntoView {
+fn Suites(
+    situation: Uuid,
+    d: SituationDetailDto,
+    ecriture: Ecriture,
+    lecture: Ecriture,
+    autres: RwSignal<Option<(Uuid, Vec<AutreSituationDto>)>>,
+) -> impl IntoView {
     let nature = RwSignal::new(String::new());
     let objet = RwSignal::new(String::new());
     let eleve = RwSignal::new(String::new());
-    let autres = RwSignal::new(None::<(Uuid, Vec<AutreSituationDto>)>);
+    let procedures =
+        LocalResource::new(|| async { session::client().discipline_procedures_en_cours().await });
+    let incidents = LocalResource::new(|| async { session::client().discipline_file().await });
     let auteurs: Vec<_> = personnes_du_role(&d.personnes, "auteur_presume")
         .into_iter()
         .cloned()
@@ -1081,8 +1174,34 @@ fn Suites(situation: Uuid, d: SituationDetailDto, ecriture: Ecriture) -> impl In
             </ul>
             <h3>"Lier une suite"</h3>
             <Selection id="hd-su-nature" libelle="Nature" valeur=nature options=avec_choisir(LIENS) requis=true/>
-            <ChampTexte id="hd-su-objet" libelle="Identifiant de l'incident ou de la procédure" valeur=objet requis=true/>
             <Selection id="hd-su-eleve" libelle="Auteur concerné" valeur=eleve options=options_auteurs requis=true/>
+            {move || {
+                // Liste quand le serveur la donne (incidents ouverts, procédures de l'auteur) ; sinon saisie.
+                let choix: Vec<(String, String)> = match nature.get().as_str() {
+                    "incident" => incidents
+                        .get()
+                        .and_then(Result::ok)
+                        .map(|l| l.into_iter().map(|i| (i.id.to_string(), format!("{} · {}", i.numero, date_heure_paris(i.survenu_le)))).collect())
+                        .unwrap_or_default(),
+                    "procedure" => {
+                        let auteur = Uuid::parse_str(&eleve.get()).ok();
+                        procedures
+                            .get()
+                            .and_then(Result::ok)
+                            .map(|l| l.into_iter().filter(|p| Some(p.eleve_id) == auteur).map(|p| (p.id.to_string(), p.numero)).collect())
+                            .unwrap_or_default()
+                    }
+                    _ => Vec::new(),
+                };
+                objet.set(String::new());
+                if choix.is_empty() {
+                    view! { <ChampTexte id="hd-su-objet" libelle="Identifiant de l'incident ou de la procédure" valeur=objet requis=true/> }.into_any()
+                } else {
+                    let mut o = vec![(String::new(), "Choisir…".to_string())];
+                    o.extend(choix);
+                    view! { <Selection id="hd-su-objet" libelle="Incident ou procédure" valeur=objet options=o requis=true/> }.into_any()
+                }
+            }}
             <div class="dis-actions">
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(lier)>"Lier la suite"</Bouton>
             </div>
@@ -1091,9 +1210,9 @@ fn Suites(situation: Uuid, d: SituationDetailDto, ecriture: Ecriture) -> impl In
                 <ul class="dis-personnes">
                     {auteurs.iter().map(|p| {
                         let e = p.eleve_id;
-                        let voir = move |_| ecriture.lancer(async move {
+                        let voir = move |_| lecture.lancer(async move {
                             let l = session::client().discipline_autres_situations_auteur(situation, e).await?;
-                            autres.set(Some((e, l)));
+                            let _ = autres.try_set(Some((e, l)));
                             Ok("Autres situations chargées.".to_string())
                         });
                         view! {
@@ -1183,17 +1302,19 @@ fn Cloture(situation: Uuid, ecriture: Ecriture) -> impl IntoView {
     let issue = RwSignal::new(String::new());
     let bilan = RwSignal::new(String::new());
     let point = RwSignal::new(String::new());
-    let clore = move |_| match corps_cloture(
+    let confirmation = RwSignal::new(false);
+    let clore = move |confirme: bool| match corps_cloture(
         &issue.get_untracked(),
         &bilan.get_untracked(),
         &point.get_untracked(),
     ) {
-        Ok(corps) => ecriture.lancer(async move {
+        Ok(corps) if confirme => ecriture.lancer(async move {
             session::client()
                 .discipline_situation_clore(situation, &corps)
                 .await
                 .map(|_| "Situation close.".to_string())
         }),
+        Ok(_) => confirmation.set(true),
         Err(m) => ecriture.erreur.set(Some(m)),
     };
     view! {
@@ -1204,8 +1325,12 @@ fn Cloture(situation: Uuid, ecriture: Ecriture) -> impl IntoView {
             <ZoneTexte id="hd-c-bilan" libelle="Bilan" valeur=bilan requis=true/>
             <ChampTexte id="hd-c-point" libelle="Point de suivi le" valeur=point genre="date" requis=true/>
             <div class="dis-actions">
-                <Bouton variante=Variante::Primaire on_click=Callback::new(clore)>"Clore la situation"</Bouton>
+                <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| clore(false))>"Clore la situation"</Bouton>
             </div>
+            <Confirmation ouvert=confirmation id="hd-c-conf".to_string() titre="Clore la situation ?".to_string()
+                message="La situation passera en lecture : seul le point de suivi restera à faire.".to_string()
+                libelle_confirmer="Clore" libelle_annuler="Retour" danger=true
+                on_confirmer=Callback::new(move |_| clore(true))/>
         </section>
     }
 }

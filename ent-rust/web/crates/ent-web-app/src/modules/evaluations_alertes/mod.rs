@@ -33,7 +33,7 @@ use crate::noyau::temps::{aujourdhui, date_heure_paris};
 
 #[component]
 pub fn PageAlertes() -> impl IntoView {
-    let periodes = LocalResource::new(|| async { session::client().periodes_notes().await });
+    let periodes = LocalResource::new(|| async { session::client().periodes_notes_annee().await });
     let classes = LocalResource::new(|| async { session::client().classes(aujourdhui()).await });
     let cours = LocalResource::new(|| async { session::client().eva3_enseignements().await });
     let periode = RwSignal::new(String::new());

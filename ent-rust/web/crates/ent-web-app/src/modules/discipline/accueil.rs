@@ -8,21 +8,24 @@
 use chrono::Duration;
 use ent_types::discipline_d4::{ListeAccueilDto, ListeDuJourDto, SeanceAccueilDto, SuspensionDto};
 use ent_web_ui::{
-    Alerte, Badge, Bouton, Case, ChampTexte, Dialogue, EnTetePage, EtatVide, Niveau, Selection,
-    Squelette, TonEtat, Variante,
+    Alerte, Badge, Bouton, Case, ChampTexte, Confirmation, Dialogue, EnTetePage, EtatVide, Niveau,
+    Selection, Squelette, TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use super::est_direction;
 use super::modele_d3::options;
 use super::modele_d4::{
     corps_affectation, corps_geste_suspension, corps_pointage, corps_remise_eleve,
-    corps_seance_accueil, corps_suspension, libelle_motif_suspension, places_restantes,
-    MOTIFS_REMISE, MOTIFS_SUSPENSION, QUALITES_SUSPENDU,
+    corps_seance_accueil, corps_suspension, libelle_motif_suspension, options_remise,
+    places_restantes, MOTIFS_REMISE, MOTIFS_SUSPENSION, QUALITES_SUSPENDU,
 };
 use crate::composants_metier::nom_eleve::NomEleve;
+use crate::composants_metier::personnes_recuperation::{options_personnes, options_titulaires};
 use crate::composants_metier::recherche_eleve::RechercheEleve;
+use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -30,6 +33,11 @@ use crate::noyau::temps::{aujourdhui, date_heure_paris, date_longue};
 
 #[component]
 pub fn PageAccueil() -> impl IntoView {
+    // Suspendre : direction avec le droit des mesures conservatoires (le serveur revérifie).
+    let direction = est_direction();
+    let moteur = use_droits_moteur();
+    let peut_suspendre =
+        Memo::new(move |_| direction.get() && moteur.get().a("discipline.mesures_conservatoires"));
     view! {
         <Title text="Accueil des élèves exclus"/>
         <EnTetePage
@@ -39,7 +47,7 @@ pub fn PageAccueil() -> impl IntoView {
         />
         <ListeDuJour/>
         <Seances/>
-        <Suspension/>
+        {move || peut_suspendre.get().then(|| view! { <Suspension/> })}
         <Remise/>
     }
 }
@@ -307,8 +315,12 @@ fn Suspension() -> impl IntoView {
     let debut = RwSignal::new(String::new());
     let fin = RwSignal::new(String::new());
     let saisine = RwSignal::new(String::new());
-    let derniere = RwSignal::new(None::<SuspensionDto>);
-    let suspendre = move |_| {
+    let confirmation = RwSignal::new(false);
+    let en_cours = LocalResource::new(move || {
+        let _ = version.get();
+        async { session::client().discipline_suspensions().await }
+    });
+    let suspendre = move |confirme: bool| {
         let Some((id, _)) = eleve.get_untracked() else {
             ecriture.erreur.set(Some("Choisissez l'élève.".to_string()));
             return;
@@ -321,11 +333,13 @@ fn Suspension() -> impl IntoView {
             &motif.get_untracked(),
             &saisine.get_untracked(),
         ) {
-            Ok(corps) => ecriture.lancer(async move {
-                let v = session::client().discipline_suspendre_acces(&corps).await?;
-                derniere.set(Some(v));
-                Ok("Accès suspendu.".to_string())
+            Ok(corps) if confirme => ecriture.lancer(async move {
+                session::client()
+                    .discipline_suspendre_acces(&corps)
+                    .await
+                    .map(|_| "Accès suspendu.".to_string())
             }),
+            Ok(_) => confirmation.set(true),
             Err(m) => ecriture.erreur.set(Some(m)),
         }
     };
@@ -344,43 +358,52 @@ fn Suspension() -> impl IntoView {
             <ChampTexte id="acc-susp-fin" libelle="Au" valeur=fin genre="date" requis=true/>
             <ChampTexte id="acc-susp-saisine" libelle="DASEN saisi le (facultatif)" valeur=saisine genre="date"/>
             <div class="dis-actions">
-                <Bouton variante=Variante::Danger on_click=Callback::new(suspendre)>"Suspendre l'accès"</Bouton>
+                <Bouton variante=Variante::Danger on_click=Callback::new(move |_| suspendre(false))>"Suspendre l'accès"</Bouton>
             </div>
-            {move || derniere.get().map(|s| view! { <SuiteSuspension s=s derniere=derniere ecriture=ecriture/> })}
+            <Confirmation ouvert=confirmation id="acc-susp-confirmation".to_string() titre="Suspendre l'accès ?".to_string()
+                message="La personne choisie ne pourra plus entrer dans l'établissement sur la période indiquée.".to_string()
+                libelle_confirmer="Suspendre l'accès" libelle_annuler="Retour" danger=true
+                on_confirmer=Callback::new(move |_| suspendre(true))/>
+            <h3>"Suspensions en cours"</h3>
+            {move || match en_cours.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement des suspensions…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| en_cours.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucune suspension en cours."</p> }.into_any(),
+                Some(Ok(l)) => l.into_iter().map(|s| view! { <SuiteSuspension s=s ecriture=ecriture/> }).collect_view().into_any(),
+            }}
         </section>
     }
 }
 
 #[component]
-fn SuiteSuspension(
-    s: SuspensionDto,
-    derniere: RwSignal<Option<SuspensionDto>>,
-    ecriture: Ecriture,
-) -> impl IntoView {
+fn SuiteSuspension(s: SuspensionDto, ecriture: Ecriture) -> impl IntoView {
     let id = s.id;
-    let levee = s.levee_le.is_some();
     let saisine = RwSignal::new(String::new());
     let geste = move |lever: bool| {
         match corps_geste_suspension(&saisine.get_untracked(), lever) {
             Ok(corps) => ecriture.lancer(async move {
-                let v = session::client()
+                session::client()
                     .discipline_geste_suspension(id, &corps)
-                    .await?;
-                derniere.set(Some(v));
-                Ok(if lever {
-                    "Suspension levée."
-                } else {
-                    "Saisine du DASEN enregistrée."
-                }
-                .to_string())
+                    .await
+                    .map(|_| {
+                        if lever {
+                            "Suspension levée."
+                        } else {
+                            "Saisine du DASEN enregistrée."
+                        }
+                        .to_string()
+                    })
             }),
             Err(m) => ecriture.erreur.set(Some(m)),
         };
     };
+    let a_saisir = s.saisine_dasen_le.is_none();
     view! {
-        <Alerte niveau=Niveau::Info titre="Suspension enregistrée".to_string()>
+        <Alerte niveau=Niveau::Info titre="Accès suspendu".to_string()>
             <p>
-                <NomEleve eleve=s.eleve_id/>" · "{libelle_motif_suspension(&s.motif_code)}
+                <NomEleve eleve=s.eleve_id/>
+                {(s.qualite == "parent").then_some(" (un parent)")}
+                " · "{libelle_motif_suspension(&s.motif_code)}
                 {format!(" · du {} au {}", date_longue(s.debut), date_longue(s.fin))}
             </p>
             <p class="texte-attenue">
@@ -388,15 +411,16 @@ fn SuiteSuspension(
                     Some(d) => format!("DASEN saisi le {}", date_longue(d)),
                     None => "DASEN pas encore saisi".to_string(),
                 }}
-                {levee.then_some(" · suspension levée")}
             </p>
-            {(!levee).then(|| view! {
-                <ChampTexte id="acc-susp-geste-saisine" libelle="DASEN saisi le" valeur=saisine genre="date"/>
-                <div class="dis-actions">
-                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| geste(false))>"Enregistrer la saisine"</Bouton>
-                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| geste(true))>"Lever la suspension"</Bouton>
-                </div>
+            {a_saisir.then(|| view! {
+                <ChampTexte id=format!("acc-susp-saisine-{id}") libelle="DASEN saisi le" valeur=saisine genre="date"/>
             })}
+            <div class="dis-actions">
+                {a_saisir.then(|| view! {
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| geste(false))>"Enregistrer la saisine"</Bouton>
+                })}
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| geste(true))>"Lever la suspension"</Bouton>
+            </div>
         </Alerte>
     }
 }
@@ -408,14 +432,18 @@ fn Remise() -> impl IntoView {
     let version = RwSignal::new(0u32);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     let eleve = RwSignal::new(None::<(Uuid, String)>);
-    let choisir = Callback::new(move |(id, nom): (Uuid, String)| eleve.set(Some((id, nom))));
+    let personne = RwSignal::new(String::new());
+    let choisir = Callback::new(move |(id, nom): (Uuid, String)| {
+        personne.set(String::new());
+        eleve.set(Some((id, nom)));
+    });
     let motif = RwSignal::new(String::new());
     let remettre = move |_| {
         let Some((id, _)) = eleve.get_untracked() else {
             ecriture.erreur.set(Some("Choisissez l'élève.".to_string()));
             return;
         };
-        match corps_remise_eleve(id, &motif.get_untracked(), "") {
+        match corps_remise_eleve(id, &motif.get_untracked(), &personne.get_untracked()) {
             Ok(corps) => ecriture.lancer(async move {
                 session::client()
                     .discipline_remettre_eleve(&corps)
@@ -430,14 +458,51 @@ fn Remise() -> impl IntoView {
     view! {
         <section class="ra-section" aria-labelledby="acc-remise">
             <h2 id="acc-remise" class="vs-section-titre">"Remise contrôlée d'un élève"</h2>
-            <p class="texte-attenue">"Pour un élève exclu, sous mesure conservatoire ou suspendu : le serveur contrôle à qui il peut être remis et refuse sinon."</p>
+            <p class="texte-attenue">"Pour un élève exclu, sous mesure conservatoire ou suspendu : un mineur n'est remis qu'à une personne autorisée ; seul un élève majeur part seul. Le serveur contrôle et refuse sinon."</p>
             <RetourEcriture ecriture=ecriture/>
             <RechercheEleve id="acc-remise-q" libelle="Rechercher l'élève (nom, prénom ou classe)" action="Remettre" on_choisir=choisir/>
-            {move || eleve.get().map(|(_, nom)| view! { <p>"Élève choisi : "<strong>{nom}</strong></p> })}
+            {move || eleve.get().map(|(id, nom)| view! {
+                <p>"Élève choisi : "<strong>{nom}</strong></p>
+                <ChoixPersonne eleve=id valeur=personne/>
+            })}
             <Selection id="acc-remise-motif" libelle="Motif de la remise" valeur=motif options=motifs requis=true/>
             <div class="dis-actions">
                 <Bouton variante=Variante::Primaire on_click=Callback::new(remettre)>"Enregistrer la remise"</Bouton>
             </div>
         </section>
+    }
+}
+
+/// À qui l'élève est remis : titulaires et personnes autorisées de son dossier, ou départ seul d'un majeur.
+#[component]
+fn ChoixPersonne(eleve: Uuid, valeur: RwSignal<String>) -> impl IntoView {
+    let contacts =
+        LocalResource::new(
+            move || async move { session::client().contacts_recuperation(eleve).await },
+        );
+    let responsables =
+        LocalResource::new(
+            move || async move { session::client().responsables_eleve(eleve).await },
+        );
+    view! {
+        {move || match (contacts.get(), responsables.get()) {
+            (Some(c), Some(r)) => {
+                let erreur = c.as_ref().err().or(r.as_ref().err()).cloned();
+                let options = options_remise(
+                    r.map(|l| options_titulaires(&l)).unwrap_or_default(),
+                    c.map(|l| options_personnes(&l)).unwrap_or_default(),
+                );
+                view! {
+                    {erreur.map(|e| view! {
+                        <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| {
+                            contacts.refetch();
+                            responsables.refetch();
+                        })/>
+                    })}
+                    <Selection id="acc-remise-personne" libelle="Remis à" valeur=valeur options=options requis=true/>
+                }.into_any()
+            }
+            _ => view! { <Squelette lignes=1 libelle="Chargement des personnes autorisées…"/> }.into_any(),
+        }}
     }
 }
