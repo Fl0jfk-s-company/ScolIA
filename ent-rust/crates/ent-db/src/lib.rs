@@ -279,9 +279,13 @@ mod tests_cdi_bib3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_cdi_bib4;
 #[cfg(all(test, feature = "labo"))]
+mod tests_restauration_r2;
+#[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r5_menus;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bulletins_b0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_documents_d0;
 pub mod campagnes;
@@ -374,6 +378,19 @@ mod msg_m12;
 pub use msg_m12::{FilActif, FluxMessagerie, ReglagesFlux, FLUX_ATTENTE_MAX_SECONDES};
 pub use msg_repo::PositionFlux;
 mod msg_m6;
+mod msg_m7;
+mod msg_m10;
+pub use msg_m10::{signaux_du_couple, SignalVigilance, HORS_PLAGE_30J_SEUIL, MESSAGES_30J_SEUIL, SIGNAUX_MINIMUM};
+mod msg_m8;
+mod msg_m9;
+pub use msg_m9::{BilanRedistribution, FilARedistribuer};
+mod msg_m10b;
+mod msg_m10c;
+pub use msg_m10c::{SignalementOuvert, SignalementPose};
+mod msg_m11;
+pub use msg_m11::{ExportMessagerie, FilExporte, LotElimination, MessageExporte};
+pub use msg_m8::{detecter_donnees_eleve, AlerteRedaction, Encadrement, MENTION_FIL_ENCADRE, NATURES_SORTIE_ELEVE};
+pub use msg_m7::{valider_mot, EcrireMot, MotASigner, MotEcrit, MotVue, SignatureMot, SignatureVue, TYPES_MOT_PERSONNEL};
 pub use msg_m6::{
     disponibilite_a, libelle_ouverture, Disponibilite, DisponibiliteVue, LectureMessage, LectureParticipant,
     PlageOuverture, PriseEnCharge, VueLecture, NON_LU_APRES_JOURS,
@@ -475,6 +492,20 @@ mod tests_messagerie_m5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m6;
 #[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m10;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m9;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m11;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m10b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m10c;
+#[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_corr;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m12;
@@ -494,6 +525,7 @@ mod tests_champs_chiffres;
 pub(crate) use ent_db_noyau::repas_repo;
 mod restauration_r0;
 mod restauration_r1;
+mod restauration_r2;
 mod restauration_r5;
 mod restauration_r5_menus;
 #[allow(unused_imports)]
@@ -603,6 +635,7 @@ mod paie_rh16;
 mod paie_rh12_liste;
 mod paie_rh16_depot;
 mod paie_rh16_pdf;
+mod paie_rh16c;
 mod conseils_b3;
 mod conseils_b4;
 mod accueil_ac1;
@@ -653,6 +686,11 @@ pub mod edt_demain;
 mod edt_masse;
 mod edt_materialisation;
 pub mod edt_publication;
+pub mod edt_contraintes_etab;
+pub mod edt_voeux;
+pub mod edt_abonnements;
+pub mod edt_demandes;
+pub mod edt_diagnostic;
 mod edt_publication_notifications;
 pub mod edt_ports;
 pub mod edt_versions;
@@ -992,6 +1030,7 @@ pub use referentiel_repo::{
 };
 pub use controle_demarrage::DroitAnnulation;
 pub use restauration_r0::{ConsigneAlimentaire, ConsignesPassage};
+pub use restauration_r2::{AppareilVue, BadgeEmis, BadgeVue};
 pub use restauration_r5::{PlatSaisi, PlatVue};
 pub use restauration_r5_menus::{LigneMenuSaisie, LigneMenuVue, MenuVue, PublicationMenu, VersionMenuVue};
 pub use restauration_r1::{FormuleRepas, FormuleSaisie, LigneDroit, NonRepasSaisi, PointService};
@@ -1050,6 +1089,12 @@ mod tests_edt_t3;
 mod tests_edt_t4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_edt_t5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_edt_t6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_edt_t13;
+#[cfg(all(test, feature = "labo"))]
+mod tests_edt_t9;
 
 #[cfg(all(test, feature = "labo"))]
 mod tests_socle1;
@@ -1540,6 +1585,8 @@ mod tests_paie_rh13b;
 mod tests_paie_rh13e;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh16;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh16c;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh19b;
 #[cfg(all(test, feature = "labo"))]

@@ -1,0 +1,16 @@
+/* Arrivée guidée d'un agent (socle 6, P11b). Classes préfixées `arv-`. */
+.arv-etapes { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; list-style: none; padding: 0; margin: 0 0 1rem; }
+.arv-etape { display: flex; align-items: center; gap: 0.5rem; color: var(--ui-texte-attenue, #475467); }
+.arv-etape[aria-current="step"] { color: inherit; font-weight: 600; }
+.arv-etape__numero { display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 50%; border: 1px solid var(--ui-bordure, #d0d5dd); }
+.arv-etape[aria-current="step"] .arv-etape__numero { background: var(--ui-primaire, #1d4ed8); border-color: var(--ui-primaire, #1d4ed8); color: #fff; }
+.arv-section { margin-block: 1.5rem; }
+.arv-formulaire { display: grid; gap: 1rem; max-width: 28rem; }
+.arv-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+.arv-recap { margin: 0; max-width: 40rem; }
+.arv-recap__ligne { display: flex; justify-content: space-between; gap: 1rem; padding: 0.375rem 0; border-bottom: 1px solid var(--ui-bordure, #d0d5dd); }
+.arv-recap dt { color: var(--ui-texte-attenue, #475467); }
+.arv-recap dd { margin: 0; text-align: right; font-weight: 600; }
+.arv-correspondances, .arv-suite { list-style: none; padding: 0; margin: 0 0 0.75rem; }
+.arv-correspondance { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0.5rem 0; border-bottom: 1px solid var(--ui-bordure, #d0d5dd); }
+@media (max-width: 480px) { .arv-recap__ligne { flex-direction: column; gap: 0.125rem; } .arv-recap dd { text-align: left; } }

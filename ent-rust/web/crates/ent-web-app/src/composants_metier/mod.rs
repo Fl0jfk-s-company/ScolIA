@@ -2,6 +2,7 @@
 //! jamais d'un autre module).
 
 pub mod absences;
+pub mod champs_fiche;
 pub mod choix_enfant;
 pub mod classes;
 pub mod confirmation_detaillee;

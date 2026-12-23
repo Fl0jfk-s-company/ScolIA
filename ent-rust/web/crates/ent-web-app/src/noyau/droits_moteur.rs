@@ -115,7 +115,12 @@ impl DroitsMoteur {
         self.a("rh.parametrer")
     }
 
-    /// Lire les calculs de paie et leurs bulletins (`paie.bulletins.lire`, socle 49).
+    /// Voir les calculs de paie, avec nets et impôt de tous (`paie.calculer` ou `paie.valider`, R-RH58).
+    pub fn peut_voir_montants_paie(&self) -> bool {
+        self.a("paie.calculer") || self.a("paie.valider")
+    }
+
+    /// Consulter un bulletin sur motif, sans rien sur l'impôt (`paie.bulletins.lire`, socle 49).
     pub fn peut_lire_calculs_paie(&self) -> bool {
         self.a("paie.bulletins.lire")
     }
@@ -163,6 +168,16 @@ impl DroitsMoteur {
     /// Terminer ou annuler une mission du personnel (`missions.gerer`, direction et secrétariat).
     pub fn peut_gerer_missions(&self) -> bool {
         self.a("missions.gerer")
+    }
+
+    /// Créer un type de mission propre à l'établissement (`missions.types.gerer`).
+    pub fn peut_gerer_types_mission(&self) -> bool {
+        self.a("missions.types.gerer")
+    }
+
+    /// Constituer, modifier et clore les équipes du personnel (`equipes.gerer`).
+    pub fn peut_gerer_equipes(&self) -> bool {
+        self.a("equipes.gerer")
     }
 
     /// Tenir le registre du courrier : enregistrer, affecter, classer, rechercher (`documents.courrier.gerer`).
@@ -253,6 +268,22 @@ impl DroitsMoteur {
     /// Infirmerie : saisir passages, PAI, contraintes publiées, protocoles.
     pub fn peut_saisir_sante(&self) -> bool {
         self.a("sante.saisir")
+    }
+
+    /// Internat : ouvrir un appel, pointer, clôturer, agir sur un cas.
+    pub fn peut_pointer_internat(&self) -> bool {
+        self.a("internat.appel")
+    }
+
+    /// Internat : hébergement, gestes sur la liaison, transmission à la discipline, vigilances (`internat.gerer`,
+    /// exigé sur tout l'établissement par le serveur).
+    pub fn peut_gerer_internat(&self) -> bool {
+        self.a_etablissement("internat.gerer")
+    }
+
+    /// Internat : déclarer un événement de nuit, ouvrir une préoccupation.
+    pub fn peut_declarer_evenement_internat(&self) -> bool {
+        self.a("internat.evenement.declarer")
     }
 
     /// Ouvrir et suivre les dispositifs d'accompagnement (PAP, PPS…), définir les aménagements.
@@ -386,6 +417,18 @@ mod tests {
         assert!(d.peut_lire_referentiel() && d.peut_gerer_referentiel());
         let l = DroitsMoteur::new(vec![droit("referentiel.lire", "etablissement")]);
         assert!(l.peut_lire_referentiel() && !l.peut_gerer_referentiel());
+    }
+
+    #[test]
+    fn valider_un_appel_ne_donne_pas_la_gestion_de_l_internat() {
+        let d = DroitsMoteur::new(vec![
+            droit("internat.appel", "etablissement"),
+            droit("internat.appel.valider", "etablissement"),
+        ]);
+        assert!(d.peut_pointer_internat());
+        assert!(!d.peut_gerer_internat() && !d.peut_declarer_evenement_internat());
+        let d = DroitsMoteur::new(vec![droit("internat.gerer", "etablissement")]);
+        assert!(d.peut_gerer_internat());
     }
 
     #[test]
