@@ -3,6 +3,10 @@
 Date : 2026-11-05 (mise à jour du 2026-11-04). Branche : `ENT` (D-001).
 Sources : audit en lecture seule du 2026-11-02 et prototype Leptos (`docs/LEPTOS_CALL_PROTOTYPE.md`).
 
+## Socle 8 — branchement des notifications des modules récents (2026-12-19, branche `claude/project-thread-ow18rt`, base `origin/ENT`)
+- **Implémenté** : reçu et rejet de paiement et avis de mandat en e-mail et push (neutres) en plus de l'ENT ; bon à payer (compta), convocations d'examen, colloscope et reports de colles, relance des prêts du CDI en retard ; cinq natures « À faire » (bon à payer comptable et direction, paiement à régulariser après rejet, colle à noter, prêt à rendre). Paie (bulletin) et bourses (décision) étaient déjà branchées.
+- **Testé** : compilation, scénario base du reçu de paiement ; les autres scénarios base restent à écrire. **Pas encore** : contre-revue indépendante, CI, versement sur `ENT`. Détail : `docs/socles/08_NOTIFICATIONS_MODULES_LIVRAISON.md`.
+
 ## Socle 21 — lot V14 « cohabitation de l'an 1 » (2026-11-28, branche `claude/project-thread-llhtj5`, base `origin/ENT` 06333a59)
 - **Implémenté et testé en local** (base PostgreSQL de test) : dépôt des bulletins PDF du logiciel tiers (Charlemagne) par période, rapprochement automatique (INE, puis nom, prénom et date de naissance, jamais ambigu) ou manuel, file « à rapprocher » jamais distribuée (CE-89), contrôle avant distribution, distribution par ScolIA seule selon les droits des liens (coffre de l'élève, destinataires figés, avis), nouvelle version qui remplace, retrait motivé, export de l'assiduité d'une classe (CSV échappé, journalisé), bandeau « où sont les notes ». Migration **701** (6 tables avec RLS). Routes `/eva/v14/*`.
 - **Reste** : EVA-236 (moyennes importées, format Charlemagne inconnu), lot d'impression, écrans Leptos et applis. Détail : `docs/socles/21_EVALUATIONS_V14_LIVRAISON.md`.

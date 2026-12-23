@@ -260,6 +260,26 @@ async fn rls_politiques_presentes_et_forcees() {
     nettoyer(&e).await;
 }
 
+/// Audit 2026-12-19 (suite du constat R1 du 2026-12-11) : une vue sans `security_invoker` s'évalue avec les droits de son
+/// propriétaire et contourne la RLS si celui-ci est superutilisateur ou `BYPASSRLS`. Toute vue de `public` doit donc
+/// porter `security_invoker=true` : le test échoue pour toute vue future qui l'oublierait.
+#[tokio::test]
+async fn toute_vue_publique_est_security_invoker() {
+    let Some(e) = preparer().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let sans: Vec<String> = sqlx::query_scalar(
+        "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+          WHERE n.nspname = 'public' AND c.relkind = 'v' \
+            AND NOT COALESCE('security_invoker=true' = ANY (c.reloptions), false) ORDER BY 1",
+    )
+    .fetch_all(&e.admin)
+    .await
+    .unwrap();
+    assert!(sans.is_empty(), "vues sans security_invoker=true (contournent la RLS) : {sans:?}");
+    nettoyer(&e).await;
+}
+
 #[tokio::test]
 async fn role_applicatif_ne_peut_pas_desactiver_le_trigger_du_journal() {
     let Some(e) = preparer().await else {

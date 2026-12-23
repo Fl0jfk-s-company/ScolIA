@@ -1550,6 +1550,20 @@ impl PgEnt {
             .await?)
     }
 
+    /// Inscrit plusieurs comptes d'un coup (hachages en parallèle) : même résultat que [`Self::register_user`] pour
+    /// chacun, dans l'ordre d'entrée. `(courriel, mot de passe, nom affiché, établissement, rôle)`.
+    pub async fn register_users(
+        &self,
+        items: &[(String, String, Option<String>, Uuid, String)],
+    ) -> Vec<Result<AuthUser, EntDbError>> {
+        self.auth
+            .register_many(items)
+            .await
+            .into_iter()
+            .map(|r| r.map_err(EntDbError::from))
+            .collect()
+    }
+
     pub async fn login(
         &self,
         email: &str,
