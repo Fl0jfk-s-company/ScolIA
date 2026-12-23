@@ -136,7 +136,7 @@ CREATE TABLE IF NOT EXISTS ent_edt_voeu_journal (
 CREATE INDEX IF NOT EXISTS ent_edt_voeu_journal_idx ON ent_edt_voeu_journal (etablissement_id, campagne_id, le);
 
 CREATE OR REPLACE FUNCTION ent_edt_voeu_journal_ajout_seul() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     RAISE EXCEPTION 'ent_edt_voeu_journal est en ajout seul (% interdit)', TG_OP USING ERRCODE = '23514';
 END
@@ -149,7 +149,7 @@ CREATE TRIGGER ent_edt_voeu_journal_ajout_seul_tg BEFORE UPDATE OR DELETE ON ent
 -- Une campagne close ne reçoit plus de vœu ni de modification : vœux figés pour la génération (EDT-146), sauf `satisfaction`
 -- et `raison_code` (posées après publication, §12.3).
 CREATE OR REPLACE FUNCTION ent_edt_voeu_fige_apres_cloture() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
     v_etat TEXT;
 BEGIN

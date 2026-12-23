@@ -76,7 +76,7 @@ CREATE TABLE IF NOT EXISTS ent_edt_demande_journal (
 CREATE INDEX IF NOT EXISTS ent_edt_demande_journal_idx ON ent_edt_demande_journal (etablissement_id, demande_id, le);
 
 CREATE OR REPLACE FUNCTION ent_edt_demande_journal_ajout_seul() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     RAISE EXCEPTION 'ent_edt_demande_journal est en ajout seul (% interdit)', TG_OP USING ERRCODE = '23514';
 END
