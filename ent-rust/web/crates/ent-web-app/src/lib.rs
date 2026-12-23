@@ -13,6 +13,8 @@ mod composants;
 pub mod composants_metier;
 pub mod modules;
 pub mod noyau;
+#[cfg(all(test, feature = "ssr"))]
+mod tests_droits;
 
 // Chemins historiques (tests contre le backend, serveur).
 pub use modules::appel;

@@ -19,13 +19,14 @@ use super::est_direction;
 use super::modele_d3::options;
 use super::modele_d4::{
     corps_affectation, corps_geste_suspension, corps_pointage, corps_remise_eleve,
-    corps_seance_accueil, corps_suspension, libelle_motif_suspension, options_remise,
-    places_restantes, MOTIFS_REMISE, MOTIFS_SUSPENSION, QUALITES_SUSPENDU,
+    corps_seance_accueil, corps_suspension, libelle_motif_suspension, options_parents,
+    options_remise, places_restantes, MOTIFS_REMISE, MOTIFS_SUSPENSION, QUALITES_SUSPENDU,
 };
 use crate::composants_metier::nom_eleve::NomEleve;
 use crate::composants_metier::personnes_recuperation::{options_personnes, options_titulaires};
 use crate::composants_metier::recherche_eleve::RechercheEleve;
 use crate::noyau::coquille::use_droits_moteur;
+use crate::noyau::droits_moteur::DroitsMoteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -38,6 +39,7 @@ pub fn PageAccueil() -> impl IntoView {
     let moteur = use_droits_moteur();
     let peut_suspendre =
         Memo::new(move |_| direction.get() && moteur.get().a("discipline.mesures_conservatoires"));
+    let voit_seances = Memo::new(move |_| seances_visibles(&moteur.get()));
     view! {
         <Title text="Accueil des élèves exclus"/>
         <EnTetePage
@@ -46,7 +48,7 @@ pub fn PageAccueil() -> impl IntoView {
             sous_titre="Qui n'entre pas aujourd'hui, accueil des exclus de la classe, suspension de l'accès, remise d'un élève.".to_string()
         />
         <ListeDuJour/>
-        <Seances/>
+        {move || voit_seances.get().then(|| view! { <Seances/> })}
         {move || peut_suspendre.get().then(|| view! { <Suspension/> })}
         <Remise/>
     }
@@ -99,6 +101,13 @@ fn ContenuListeDuJour(l: ListeDuJourDto) -> impl IntoView {
 
 // ═══════════════════════════ Séances d'accueil ═══════════════════════════
 
+/// Lire les séances : gérer les retenues ou suivre l'exécution (mêmes droits que le serveur).
+fn seances_visibles(m: &DroitsMoteur) -> bool {
+    m.a("discipline.retenues.gerer")
+        || m.a("discipline.execution.suivre")
+        || m.a("discipline.procedures.engager")
+}
+
 #[component]
 fn Seances() -> impl IntoView {
     let version = RwSignal::new(0u32);
@@ -133,6 +142,8 @@ fn Seances() -> impl IntoView {
         }),
         Err(m) => ecriture.erreur.set(Some(m)),
     };
+    let moteur = use_droits_moteur();
+    let cree = Memo::new(move |_| moteur.get().a("discipline.retenues.gerer"));
     view! {
         <section class="ra-section" aria-labelledby="acc-seances">
             <h2 id="acc-seances" class="vs-section-titre">"Accueil des exclus de la classe"</h2>
@@ -149,15 +160,17 @@ fn Seances() -> impl IntoView {
                 }.into_any(),
             }}
             {move || choisie.get().map(|id| view! { <Detail id=id choisie=choisie/> })}
-            <h3>"Créer une séance d'accueil"</h3>
-            <ChampTexte id="acc-jour-s" libelle="Jour" valeur=jour genre="date" requis=true/>
-            <ChampTexte id="acc-debut" libelle="Début" valeur=debut genre="time" requis=true/>
-            <ChampTexte id="acc-fin" libelle="Fin" valeur=fin genre="time" requis=true/>
-            <ChampTexte id="acc-lieu" libelle="Lieu (facultatif)" valeur=lieu/>
-            <ChampTexte id="acc-cap" libelle="Places" valeur=capacite genre="number" requis=true/>
-            <div class="dis-actions">
-                <Bouton variante=Variante::Primaire on_click=Callback::new(creer)>"Créer la séance"</Bouton>
-            </div>
+            {move || cree.get().then(|| view! {
+                <h3>"Créer une séance d'accueil"</h3>
+                <ChampTexte id="acc-jour-s" libelle="Jour" valeur=jour genre="date" requis=true/>
+                <ChampTexte id="acc-debut" libelle="Début" valeur=debut genre="time" requis=true/>
+                <ChampTexte id="acc-fin" libelle="Fin" valeur=fin genre="time" requis=true/>
+                <ChampTexte id="acc-lieu" libelle="Lieu (facultatif)" valeur=lieu/>
+                <ChampTexte id="acc-cap" libelle="Places" valeur=capacite genre="number" requis=true/>
+                <div class="dis-actions">
+                    <Bouton variante=Variante::Primaire on_click=Callback::new(creer)>"Créer la séance"</Bouton>
+                </div>
+            })}
         </section>
     }
 }
@@ -235,10 +248,12 @@ fn ContenuListeAccueil(l: ListeAccueilDto, ecriture: Ecriture) -> impl IntoView 
                             {e.travail_prevu.then_some(" · travail prévu")}
                         </p>
                         <p class="texte-attenue">{presence}</p>
-                        <div class="dis-actions">
-                            <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| pointer("present"))>"Présent"</Bouton>
-                            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| pointer("absent"))>"Absent"</Bouton>
-                        </div>
+                        {e.presence.is_none().then(|| view! {
+                            <div class="dis-actions">
+                                <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| pointer("present"))>"Présent"</Bouton>
+                                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| pointer("absent"))>"Absent"</Bouton>
+                            </div>
+                        })}
                     </li>
                 }
             }).collect_view()}
@@ -309,7 +324,11 @@ fn Suspension() -> impl IntoView {
     let version = RwSignal::new(0u32);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     let eleve = RwSignal::new(None::<(Uuid, String)>);
-    let choisir = Callback::new(move |(id, nom): (Uuid, String)| eleve.set(Some((id, nom))));
+    let parent = RwSignal::new(String::new());
+    let choisir = Callback::new(move |(id, nom): (Uuid, String)| {
+        parent.set(String::new());
+        eleve.set(Some((id, nom)));
+    });
     let qualite = RwSignal::new("eleve".to_string());
     let motif = RwSignal::new(String::new());
     let debut = RwSignal::new(String::new());
@@ -328,6 +347,7 @@ fn Suspension() -> impl IntoView {
         match corps_suspension(
             &qualite.get_untracked(),
             id,
+            &parent.get_untracked(),
             &debut.get_untracked(),
             &fin.get_untracked(),
             &motif.get_untracked(),
@@ -337,7 +357,14 @@ fn Suspension() -> impl IntoView {
                 session::client()
                     .discipline_suspendre_acces(&corps)
                     .await
-                    .map(|_| "Accès suspendu.".to_string())
+                    .map(|_| {
+                        let _ = eleve.try_set(None);
+                        let _ = qualite.try_set("eleve".to_string());
+                        for champ in [parent, motif, debut, fin, saisine] {
+                            let _ = champ.try_set(String::new());
+                        }
+                        "Accès suspendu.".to_string()
+                    })
             }),
             Ok(_) => confirmation.set(true),
             Err(m) => ecriture.erreur.set(Some(m)),
@@ -353,6 +380,10 @@ fn Suspension() -> impl IntoView {
             <RechercheEleve id="acc-susp-q" libelle="Rechercher l'élève (nom, prénom ou classe)" action="Suspendre l'accès de" on_choisir=choisir/>
             {move || eleve.get().map(|(_, nom)| view! { <p>"Élève choisi : "<strong>{nom}</strong></p> })}
             <Selection id="acc-susp-qualite" libelle="Qui est suspendu" valeur=qualite options=options(QUALITES_SUSPENDU)/>
+            {move || (qualite.get() == "parent").then(|| match eleve.get() {
+                Some((id, _)) => view! { <ChoixParent eleve=id valeur=parent/> }.into_any(),
+                None => view! { <p class="texte-attenue">"Choisissez d'abord l'élève."</p> }.into_any(),
+            })}
             <Selection id="acc-susp-motif" libelle="Motif" valeur=motif options=motifs requis=true/>
             <ChampTexte id="acc-susp-debut" libelle="Du" valeur=debut genre="date" requis=true/>
             <ChampTexte id="acc-susp-fin" libelle="Au" valeur=fin genre="date" requis=true/>
@@ -372,6 +403,24 @@ fn Suspension() -> impl IntoView {
                 Some(Ok(l)) => l.into_iter().map(|s| view! { <SuiteSuspension s=s ecriture=ecriture/> }).collect_view().into_any(),
             }}
         </section>
+    }
+}
+
+/// Le parent visé : un responsable dont le lien à l'élève est actif.
+#[component]
+fn ChoixParent(eleve: Uuid, valeur: RwSignal<String>) -> impl IntoView {
+    let responsables =
+        LocalResource::new(
+            move || async move { session::client().responsables_eleve(eleve).await },
+        );
+    view! {
+        {move || match responsables.get() {
+            None => view! { <Squelette lignes=1 libelle="Chargement des responsables…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| responsables.refetch())/> }.into_any(),
+            Some(Ok(l)) => view! {
+                <Selection id="acc-susp-parent" libelle="Parent suspendu" valeur=valeur options=options_parents(&l) requis=true/>
+            }.into_any(),
+        }}
     }
 }
 
@@ -448,7 +497,12 @@ fn Remise() -> impl IntoView {
                 session::client()
                     .discipline_remettre_eleve(&corps)
                     .await
-                    .map(|r| format!("Remise enregistrée le {}.", date_heure_paris(r.remis_le)))
+                    .map(|r| {
+                        let _ = eleve.try_set(None);
+                        let _ = personne.try_set(String::new());
+                        let _ = motif.try_set(String::new());
+                        format!("Remise enregistrée le {}.", date_heure_paris(r.remis_le))
+                    })
             }),
             Err(m) => ecriture.erreur.set(Some(m)),
         }

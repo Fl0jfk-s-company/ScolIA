@@ -15,6 +15,7 @@ use ent_types::discipline_d9::{
     AutreSituationDto, EloignementDto, EtapeDto, ProtectionDto, SignalementDto, SituationDetailDto,
     SituationDto, SituationFamilleDto,
 };
+use ent_web_api::ApiError;
 use ent_web_ui::{
     Alerte, Badge, Bouton, Case, ChampTexte, Confirmation, EnTetePage, EtatVide, LienBouton,
     Niveau, Selection, Squelette, TonEtat, Variante, ZoneTexte,
@@ -28,14 +29,16 @@ use super::modele_d3::options;
 use super::modele_d9::{
     corps_cloture, corps_eloignement, corps_faire_etape, corps_faits_etablis, corps_prevoir_etape,
     corps_protection, corps_signalement, corps_situation, corps_suite, corps_transmission,
-    date_fin, etapes_restantes, jours_avant, libelle_cadre, libelle_destinataire, libelle_etape,
-    libelle_etat_signalement, libelle_etat_situation, libelle_issue, libelle_lien, libelle_nature,
-    libelle_portee, libelle_protection, libelle_role, libelle_source, motif_requis, nom_personne,
-    personnes_du_role, portee_numerique, protection_contraint_la_cible, ton_etat_situation,
-    SaisieProtection, SaisieSituation, CADRES, DESTINATAIRES, ISSUES, LIENS, NATURES_SITUATION,
-    PORTEES, PROTECTIONS, ROLES, SOURCES,
+    date_fin, etapes_restantes, geste_dedie, jours_avant, libelle_cadre, libelle_destinataire,
+    libelle_etape, libelle_etat_signalement, libelle_etat_situation, libelle_issue, libelle_lien,
+    libelle_nature, libelle_portee, libelle_protection, libelle_role, libelle_source, motif_requis,
+    nom_personne, objet_suite, personnes_du_role, peut_ajouter_referent, peut_retirer_referent,
+    portee_numerique, protection_contraint_la_cible, ton_etat_situation, SaisieProtection,
+    SaisieSituation, AUTRE, CADRES, DESTINATAIRES, ISSUES, LIENS, NATURES_SITUATION, PORTEES,
+    PROTECTIONS, ROLES, SOURCES,
 };
 use super::suivis::RACINE_SUIVIS;
+use super::{est_direction, moi_id};
 use crate::composants_metier::nom_eleve::NomEleve;
 use crate::composants_metier::recherche_eleve::RechercheEleve;
 use crate::composants_metier::recherche_personnel::RecherchePersonnel;
@@ -703,6 +706,17 @@ fn Referents(
         .into_iter()
         .filter(|r| r.fin.is_none())
         .collect();
+    let sensible = d.situation.sensible;
+    let nb = actifs.len();
+    let ids: Vec<Uuid> = actifs.iter().map(|r| r.user_id).collect();
+    let moteur = use_droits_moteur();
+    let gere = Memo::new(move |_| moteur.get().a("discipline.harcelement.gerer"));
+    let (direction, moi) = (est_direction(), moi_id());
+    let ajoute = Memo::new(move |_| peut_ajouter_referent(gere.get(), sensible, direction.get()));
+    let retire = Memo::new(move |_| {
+        let referent = moi.get().is_some_and(|u| ids.contains(&u));
+        peut_retirer_referent(gere.get(), sensible, direction.get(), referent, nb, ouverte)
+    });
     view! {
         <section class="ra-section" aria-labelledby="hd-referents">
             <h2 id="hd-referents" class="vs-section-titre">"Référents de la situation"</h2>
@@ -719,7 +733,7 @@ fn Referents(
                     view! {
                         <li class="dis-personne">
                             <strong>{r.nom.clone().unwrap_or_else(|| "Référent".to_string())}</strong>
-                            {ouverte.then(|| view! {
+                            {move || (ouverte && retire.get()).then(|| view! {
                                 <div class="dis-actions">
                                     <Bouton variante=Variante::Secondaire on_click=Callback::new(retirer)>"Retirer"</Bouton>
                                 </div>
@@ -728,7 +742,7 @@ fn Referents(
                     }
                 }).collect_view()}
             </ul>
-            {ouverte.then(|| view! {
+            {move || (ouverte && ajoute.get()).then(|| view! {
                 <RecherchePersonnel id="hd-r-q" libelle="Ajouter un référent" action="Désigner le référent" on_choisir=choisir/>
             })}
         </section>
@@ -787,11 +801,14 @@ fn Etapes(
                                 {e.faite_le.map(|d| format!(" · faite le {}", date_longue(d)))}
                             </p>
                             {e.note.clone().map(|n| view! { <p>{n}</p> })}
-                            {(ouverte && !faite).then(|| view! {
-                                <ZoneTexte id=format!("hd-en-{}", e.id) libelle="Note (facultative)" valeur=note/>
-                                <div class="dis-actions">
-                                    <Bouton variante=Variante::Secondaire on_click=Callback::new(faire)>"Marquer comme faite"</Bouton>
-                                </div>
+                            {(ouverte && !faite).then(|| match geste_dedie(&e.etape) {
+                                Some(t) => view! { <p class="texte-attenue">{t}</p> }.into_any(),
+                                None => view! {
+                                    <ZoneTexte id=format!("hd-en-{}", e.id) libelle="Note (facultative)" valeur=note/>
+                                    <div class="dis-actions">
+                                        <Bouton variante=Variante::Secondaire on_click=Callback::new(faire)>"Marquer comme faite"</Bouton>
+                                    </div>
+                                }.into_any(),
                             })}
                         </li>
                     }
@@ -838,6 +855,7 @@ fn Famille(
         Ok(_) => confirmation.set(true),
         Err(m) => ecriture.erreur.set(Some(m)),
     };
+    let direction = est_direction();
     view! {
         <section class="ra-section" aria-labelledby="hd-famille">
             <h2 id="hd-famille" class="vs-section-titre">"Famille de l'élève cible"</h2>
@@ -868,14 +886,16 @@ fn Famille(
                     }).collect_view()}
                 </ul>
                 {move || texte.get().map(|t| view! { <Alerte niveau=Niveau::Info titre="Texte adressé à la famille".to_string()><p>{t}</p></Alerte> })}
-                <ZoneTexte id="hd-f-motif" libelle="Motif (pour ne pas informer la famille : décision de la direction)" valeur=motif/>
-                <div class="dis-actions">
-                    <Bouton variante=Variante::Danger on_click=Callback::new(move |_| ne_pas_informer(false))>"Ne pas informer la famille"</Bouton>
-                </div>
-                <Confirmation ouvert=confirmation id="hd-f-conf".to_string() titre="Ne pas informer la famille ?".to_string()
-                    message="Cette décision est enregistrée avec son motif.".to_string()
-                    libelle_confirmer="Ne pas informer" libelle_annuler="Retour" danger=true
-                    on_confirmer=Callback::new(move |_| ne_pas_informer(true))/>
+                {move || direction.get().then(|| view! {
+                    <ZoneTexte id="hd-f-motif" libelle="Motif (pour ne pas informer la famille : décision de la direction)" valeur=motif/>
+                    <div class="dis-actions">
+                        <Bouton variante=Variante::Danger on_click=Callback::new(move |_| ne_pas_informer(false))>"Ne pas informer la famille"</Bouton>
+                    </div>
+                    <Confirmation ouvert=confirmation id="hd-f-conf".to_string() titre="Ne pas informer la famille ?".to_string()
+                        message="Cette décision est enregistrée avec son motif.".to_string()
+                        libelle_confirmer="Ne pas informer" libelle_annuler="Retour" danger=true
+                        on_confirmer=Callback::new(move |_| ne_pas_informer(true))/>
+                })}
             })}
         </section>
     }
@@ -964,7 +984,8 @@ fn LigneProtection(
 ) -> impl IntoView {
     let id = p.id;
     let fin = RwSignal::new(aujourdhui_texte());
-    let terminee = p.fin.is_some_and(|f| f <= aujourdhui());
+    // Le serveur ne termine que les mesures sans fin.
+    let terminable = p.fin.is_none();
     let terminer = move |_| match date_fin(&fin.get_untracked()) {
         Ok(f) => ecriture.lancer(async move {
             session::client()
@@ -986,7 +1007,7 @@ fn LigneProtection(
                 {p.fin.map(|f| format!(" au {}", date_longue(f)))}
                 {p.accord_recueilli_le.map(|a| format!(" · accord recueilli le {}", date_longue(a)))}
             </p>
-            {(!terminee).then(|| view! {
+            {terminable.then(|| view! {
                 <ChampTexte id=format!("hd-pr-f-{id}") libelle="Terminer la mesure le" valeur=fin genre="date"/>
                 <div class="dis-actions">
                     <Bouton variante=Variante::Secondaire on_click=Callback::new(terminer)>"Terminer la mesure"</Bouton>
@@ -1111,8 +1132,21 @@ fn Suites(
     autres: RwSignal<Option<(Uuid, Vec<AutreSituationDto>)>>,
 ) -> impl IntoView {
     let nature = RwSignal::new(String::new());
-    let objet = RwSignal::new(String::new());
+    let choisi = RwSignal::new(String::new());
+    let saisi = RwSignal::new(String::new());
     let eleve = RwSignal::new(String::new());
+    // Nature ou auteur changés : le choix et la saisie ne valent plus.
+    Effect::new(move |_| {
+        nature.track();
+        eleve.track();
+        choisi.set(String::new());
+        saisi.set(String::new());
+    });
+    Effect::new(move |_| {
+        if choisi.with(|c| c != AUTRE) {
+            saisi.set(String::new());
+        }
+    });
     let procedures =
         LocalResource::new(|| async { session::client().discipline_procedures_en_cours().await });
     let incidents = LocalResource::new(|| async { session::client().discipline_file().await });
@@ -1128,7 +1162,7 @@ fn Suites(
     );
     let lier = move |_| match corps_suite(
         &nature.get_untracked(),
-        &objet.get_untracked(),
+        &objet_suite(&choisi.get_untracked(), &saisi.get_untracked()),
         &eleve.get_untracked(),
     ) {
         Ok(corps) => ecriture.lancer(async move {
@@ -1176,30 +1210,39 @@ fn Suites(
             <Selection id="hd-su-nature" libelle="Nature" valeur=nature options=avec_choisir(LIENS) requis=true/>
             <Selection id="hd-su-eleve" libelle="Auteur concerné" valeur=eleve options=options_auteurs requis=true/>
             {move || {
-                // Liste quand le serveur la donne (incidents ouverts, procédures de l'auteur) ; sinon saisie.
-                let choix: Vec<(String, String)> = match nature.get().as_str() {
-                    "incident" => incidents
-                        .get()
-                        .and_then(Result::ok)
-                        .map(|l| l.into_iter().map(|i| (i.id.to_string(), format!("{} · {}", i.numero, date_heure_paris(i.survenu_le)))).collect())
-                        .unwrap_or_default(),
+                // Liste quand le serveur la donne (incidents ouverts, procédures de l'auteur), avec saisie de secours.
+                let (choix, refus): (Vec<(String, String)>, Option<ApiError>) = match nature.get().as_str() {
+                    "incident" => match incidents.get() {
+                        Some(Ok(l)) => (l.into_iter().map(|i| (i.id.to_string(), format!("{} · {}", i.numero, date_heure_paris(i.survenu_le)))).collect(), None),
+                        Some(Err(e)) => (Vec::new(), Some(e)),
+                        None => (Vec::new(), None),
+                    },
                     "procedure" => {
                         let auteur = Uuid::parse_str(&eleve.get()).ok();
-                        procedures
-                            .get()
-                            .and_then(Result::ok)
-                            .map(|l| l.into_iter().filter(|p| Some(p.eleve_id) == auteur).map(|p| (p.id.to_string(), p.numero)).collect())
-                            .unwrap_or_default()
+                        match procedures.get() {
+                            Some(Ok(l)) => (l.into_iter().filter(|p| Some(p.eleve_id) == auteur).map(|p| (p.id.to_string(), p.numero)).collect(), None),
+                            Some(Err(e)) => (Vec::new(), Some(e)),
+                            None => (Vec::new(), None),
+                        }
                     }
-                    _ => Vec::new(),
+                    _ => (Vec::new(), None),
                 };
-                objet.set(String::new());
+                let refus = refus.map(|e| view! {
+                    <Alerte niveau=Niveau::Avertissement titre="Liste indisponible".to_string()><p>{e.message_utilisateur()}</p></Alerte>
+                });
+                let saisie = view! { <ChampTexte id="hd-su-saisie" libelle="Identifiant de l'incident ou de la procédure" valeur=saisi requis=true/> };
                 if choix.is_empty() {
-                    view! { <ChampTexte id="hd-su-objet" libelle="Identifiant de l'incident ou de la procédure" valeur=objet requis=true/> }.into_any()
+                    view! { {refus} {saisie} }.into_any()
                 } else {
                     let mut o = vec![(String::new(), "Choisir…".to_string())];
                     o.extend(choix);
-                    view! { <Selection id="hd-su-objet" libelle="Incident ou procédure" valeur=objet options=o requis=true/> }.into_any()
+                    o.push((AUTRE.to_string(), "Autre : saisir l'identifiant".to_string()));
+                    view! {
+                        <Selection id="hd-su-objet" libelle="Incident ou procédure" valeur=choisi options=o requis=true/>
+                        {move || (choisi.get() == AUTRE).then(|| view! {
+                            <ChampTexte id="hd-su-saisie" libelle="Identifiant de l'incident ou de la procédure" valeur=saisi requis=true/>
+                        })}
+                    }.into_any()
                 }
             }}
             <div class="dis-actions">
@@ -1269,6 +1312,7 @@ fn Transmissions(
         }),
         Err(m) => ecriture.erreur.set(Some(m)),
     };
+    let direction = est_direction();
     view! {
         <section class="ra-section" aria-labelledby="hd-transmissions">
             <h2 id="hd-transmissions" class="vs-section-titre">"Transmissions"</h2>
@@ -1283,7 +1327,7 @@ fn Transmissions(
                     </li>
                 }).collect_view()}
             </ul>
-            {ouverte.then(|| view! {
+            {move || (ouverte && direction.get()).then(|| view! {
                 <h3>"Enregistrer une transmission"</h3>
                 <Selection id="hd-t-dest" libelle="Destinataire" valeur=destinataire options=avec_choisir(DESTINATAIRES) requis=true/>
                 <ChampTexte id="hd-t-date" libelle="Transmise le" valeur=le genre="date" requis=true/>

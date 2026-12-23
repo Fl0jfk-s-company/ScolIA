@@ -87,13 +87,24 @@ fn ton_etat(etat: &str) -> TonEtat {
 
 /// La personne connectée a le profil direction (affichage seulement : le serveur revérifie).
 fn est_direction() -> Signal<bool> {
+    a_le_profil(Role::Direction)
+}
+
+/// La personne connectée a ce profil (affichage seulement).
+fn a_le_profil(role: Role) -> Signal<bool> {
     let ctx = session::use_session();
     Signal::derive(move || {
-        ctx.moi
-            .get()
-            .and_then(Result::ok)
-            .is_some_and(|m| Role::depuis(&m.role) == Some(Role::Direction))
+        ctx.securite.with(|s| {
+            s.as_ref()
+                .is_some_and(|m| Role::depuis(&m.role) == Some(role))
+        })
     })
+}
+
+/// Identifiant de la personne connectée (auteur, référent, responsable).
+fn moi_id() -> Signal<Option<Uuid>> {
+    let ctx = session::use_session();
+    Signal::derive(move || ctx.securite.with(|s| s.as_ref().map(|m| m.user_id)))
 }
 
 /// Plafond d'affichage de la file : au-delà, on le dit et on invite à filtrer.

@@ -76,6 +76,8 @@ pub fn PageSeances() -> impl IntoView {
     let au = RwSignal::new((j + Duration::days(30)).format("%Y-%m-%d").to_string());
     let choisie = RwSignal::new(None::<Uuid>);
     let organise = est_organisateur();
+    // Partagé : une création ou une annulation recharge la liste.
+    let version = RwSignal::new(0u32);
     view! {
         <Title text="Séances de rattrapage"/>
         <EnTetePage
@@ -87,9 +89,9 @@ pub fn PageSeances() -> impl IntoView {
             <ChampTexte id="sea-du" libelle="Du" valeur=du genre="date"/>
             <ChampTexte id="sea-au" libelle="Au" valeur=au genre="date"/>
         </div>
-        {move || organise.get().then(|| view! { <Creer/> })}
-        <Liste du=du au=au choisie=choisie/>
-        {move || choisie.get().map(|id| view! { <Detail id=id choisie=choisie/> })}
+        {move || organise.get().then(|| view! { <Creer version=version/> })}
+        <Liste du=du au=au choisie=choisie version=version/>
+        {move || choisie.get().map(|id| view! { <Detail id=id choisie=choisie version=version/> })}
         <Rappels/>
         <Conflits du=du au=au/>
         <SujetsAesh/>
@@ -97,8 +99,7 @@ pub fn PageSeances() -> impl IntoView {
 }
 
 #[component]
-fn Creer() -> impl IntoView {
-    let version = RwSignal::new(0u32);
+fn Creer(version: RwSignal<u32>) -> impl IntoView {
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     let jour = RwSignal::new(String::new());
     let debut = RwSignal::new(String::new());
@@ -114,7 +115,7 @@ fn Creer() -> impl IntoView {
             session::client()
                 .eva4b_creer_seance(&corps)
                 .await
-                .map(|_| "Séance créée. Rechargez la liste pour la voir.".to_string())
+                .map(|_| "Séance créée.".to_string())
         }),
         Err(m) => ecriture.erreur.set(Some(m)),
     };
@@ -139,8 +140,10 @@ fn Liste(
     du: RwSignal<String>,
     au: RwSignal<String>,
     choisie: RwSignal<Option<Uuid>>,
+    version: RwSignal<u32>,
 ) -> impl IntoView {
     let liste = LocalResource::new(move || {
+        let _ = version.get();
         let p = plage(&du.get(), &au.get());
         async move {
             match p {
@@ -189,8 +192,7 @@ fn LigneSeance(s: SeanceRattrapageDto, choisie: RwSignal<Option<Uuid>>) -> impl 
 }
 
 #[component]
-fn Detail(id: Uuid, choisie: RwSignal<Option<Uuid>>) -> impl IntoView {
-    let version = RwSignal::new(0u32);
+fn Detail(id: Uuid, choisie: RwSignal<Option<Uuid>>, version: RwSignal<u32>) -> impl IntoView {
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     let detail = LocalResource::new(move || {
         let _ = version.get();
@@ -276,6 +278,8 @@ fn LigneInscription(i: InscriptionDto, prevue: bool, ecriture: Ecriture) -> impl
     };
     let organise = est_organisateur();
     let confirmation = RwSignal::new(false);
+    // Le constat ne se pose qu'une fois.
+    let a_constater = i.constat.is_none();
     let retirer = move |_| {
         ecriture.lancer(async move {
             session::client()
@@ -300,8 +304,10 @@ fn LigneInscription(i: InscriptionDto, prevue: bool, ecriture: Ecriture) -> impl
             })}
             {prevue.then(|| view! {
                 <div class="dis-actions">
-                    <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| constater("compose"))>"Composé"</Bouton>
-                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| constater("absent"))>"Absent"</Bouton>
+                    {a_constater.then(|| view! {
+                        <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| constater("compose"))>"Composé"</Bouton>
+                        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| constater("absent"))>"Absent"</Bouton>
+                    })}
                     {move || organise.get().then(|| view! {
                         <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| confirmation.set(true))>"Retirer de la séance"</Bouton>
                     })}
@@ -662,7 +668,7 @@ fn Deposer(evaluation: Uuid, ecriture: Ecriture) -> impl IntoView {
         {move || (genre.get() == "adapte").then(|| view! {
             <RechercheEleve id="suj-eleve-q" libelle="Élèves destinataires (nom, prénom ou classe)" action="Destiner à" on_choisir=ajouter/>
             <ul class="dis-personnes">
-                {eleves.get().into_iter().map(|(id, nom)| view! {
+                {move || eleves.get().into_iter().map(|(id, nom)| view! {
                     <li class="dis-personne">
                         {nom}" "
                         <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| eleves.update(|v| v.retain(|(i, _)| *i != id)))>"Retirer"</Bouton>

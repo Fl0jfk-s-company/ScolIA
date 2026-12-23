@@ -447,8 +447,71 @@ pub fn jours_avant(echeance: NaiveDate, aujourdhui: NaiveDate) -> i64 {
     (echeance - aujourdhui).num_days()
 }
 
+/// Désigner un référent : qui gère ; une situation sensible reste à la direction.
+pub fn peut_ajouter_referent(gere: bool, sensible: bool, direction: bool) -> bool {
+    gere && (!sensible || direction)
+}
+
+/// Retirer un référent : qui gère et a accès à la situation ; jamais le dernier d'une situation ouverte.
+pub fn peut_retirer_referent(
+    gere: bool,
+    sensible: bool,
+    direction: bool,
+    est_referent: bool,
+    actifs: usize,
+    ouverte: bool,
+) -> bool {
+    gere && (!sensible || direction || est_referent) && (actifs > 1 || !ouverte)
+}
+
+/// Étapes que le serveur ne laisse pas cocher : le geste qui les accomplit.
+pub fn geste_dedie(etape: &str) -> Option<&'static str> {
+    match etape {
+        "information_famille_cible" => Some("Se fait par « Informer la famille »."),
+        "transmission" => Some("Se fait en enregistrant une transmission (direction)."),
+        "cloture" => Some("Se fait en clôturant la situation."),
+        _ => None,
+    }
+}
+
+/// Identifiant de la suite à lier : le choix de la liste, sinon la saisie de secours.
+pub fn objet_suite(choisi: &str, saisi: &str) -> String {
+    if choisi.is_empty() || choisi == AUTRE {
+        saisi.to_string()
+    } else {
+        choisi.to_string()
+    }
+}
+
+/// Valeur de l'option « Autre : saisir l'identifiant ».
+pub const AUTRE: &str = "autre";
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn referents_selon_les_droits() {
+        assert!(peut_ajouter_referent(true, false, false));
+        assert!(!peut_ajouter_referent(false, false, true));
+        assert!(!peut_ajouter_referent(true, true, false));
+        assert!(peut_retirer_referent(true, false, false, false, 2, true));
+        assert!(!peut_retirer_referent(true, false, false, false, 1, true));
+        assert!(peut_retirer_referent(true, false, false, false, 1, false));
+        assert!(!peut_retirer_referent(true, true, false, false, 2, true));
+        assert!(peut_retirer_referent(true, true, false, true, 2, true));
+        assert!(!peut_retirer_referent(false, false, true, true, 2, true));
+    }
+
+    #[test]
+    fn etapes_a_geste_dedie_et_saisie_de_secours() {
+        for e in ["information_famille_cible", "transmission", "cloture"] {
+            assert!(geste_dedie(e).is_some());
+        }
+        assert!(geste_dedie("mesure_protection").is_none());
+        assert_eq!(objet_suite("abc", "xyz"), "abc");
+        assert_eq!(objet_suite(AUTRE, "xyz"), "xyz");
+        assert_eq!(objet_suite("", "xyz"), "xyz");
+    }
+
     use super::*;
     use chrono::{DateTime, Utc};
 

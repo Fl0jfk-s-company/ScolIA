@@ -531,8 +531,38 @@ pub fn corps_inscription(cas: &str, jour: &str, heure: &str) -> Result<Inscripti
     })
 }
 
+/// Équipe et clôture d'un suivi : qui gère les suivis, ou son référent.
+pub fn peut_conduire(gere: bool, referent: bool) -> bool {
+    gere || referent
+}
+
+/// Agir sur une mesure : son responsable, ou qui gère les suivis ou la commission.
+pub fn peut_agir_mesure(responsable: bool, gere_suivi: bool, gere_commission: bool) -> bool {
+    responsable || gere_suivi || gere_commission
+}
+
+/// Visibilités proposées : « Auteur et CPE » seulement à un CPE (refusée aux autres).
+pub fn visibilites_pour(cpe: bool) -> Vec<(&'static str, &'static str)> {
+    VISIBILITES
+        .iter()
+        .filter(|(c, _)| cpe || *c != "cpe")
+        .copied()
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn droits_du_suivi() {
+        assert!(peut_conduire(true, false) && peut_conduire(false, true));
+        assert!(!peut_conduire(false, false));
+        assert!(peut_agir_mesure(false, false, true));
+        assert!(!peut_agir_mesure(false, false, false));
+        assert!(visibilites_pour(true).iter().any(|(c, _)| *c == "cpe"));
+        assert!(!visibilites_pour(false).iter().any(|(c, _)| *c == "cpe"));
+        assert_eq!(visibilites_pour(false).len(), VISIBILITES.len() - 1);
+    }
+
     use super::*;
 
     fn d(j: u32) -> NaiveDate {

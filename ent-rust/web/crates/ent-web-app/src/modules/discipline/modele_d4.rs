@@ -12,6 +12,7 @@ use ent_types::discipline_d4::{
     PointageAccueilBody, PrevoirResponsabilisationBody, RemiseEleveBody, RevocationBody,
     SeanceAccueilBody, StructureBody, SuspensionBody,
 };
+use ent_types::dossier::ResponsableDto;
 use uuid::Uuid;
 
 use super::modele_d3::{date_optionnelle, nombre_optionnel};
@@ -311,6 +312,7 @@ pub fn corps_revocation(
 pub fn corps_suspension(
     qualite: &str,
     eleve: Uuid,
+    parent: &str,
     debut: &str,
     fin: &str,
     motif: &str,
@@ -326,10 +328,15 @@ pub fn corps_suspension(
     if fin < debut {
         return Err("La fin ne peut pas précéder le début.".to_string());
     }
+    let personne_id = if qualite == "parent" {
+        Some(Uuid::parse_str(parent.trim()).map_err(|_| "Choisissez le parent.".to_string())?)
+    } else {
+        None
+    };
     Ok(SuspensionBody {
         qualite: qualite.to_string(),
         eleve_id: eleve,
-        personne_id: None,
+        personne_id,
         debut,
         fin,
         motif: motif.to_string(),
@@ -446,6 +453,37 @@ pub fn options_remise(
     v
 }
 
+/// Parents suspendables : les responsables au lien actif, sans doublon.
+pub fn options_parents(responsables: &[ResponsableDto]) -> Vec<(String, String)> {
+    let mut v = vec![(String::new(), "Choisir…".to_string())];
+    for r in responsables.iter().filter(|r| r.actif) {
+        let id = r.personne.id.to_string();
+        if v.iter().any(|(i, _)| *i == id) {
+            continue;
+        }
+        let nom = format!(
+            "{} {}",
+            r.personne.prenom.clone().unwrap_or_default(),
+            r.personne.nom
+        );
+        v.push((id, format!("{} ({})", nom.trim(), r.lien)));
+    }
+    v
+}
+
+/// Issues que le serveur accepte depuis l'issue actuelle ; « non respectée » est une décision de la direction.
+pub fn issues_possibles(actuelle: &str, direction: bool) -> Vec<(&'static str, &'static str)> {
+    ISSUES_ALTERNATIVE
+        .iter()
+        .filter(|(c, _)| match actuelle {
+            "proposee" => matches!(*c, "acceptee" | "refusee"),
+            "acceptee" => *c == "respectee" || (*c == "non_respectee" && direction),
+            _ => false,
+        })
+        .copied()
+        .collect()
+}
+
 /// Places restantes d'une séance d'accueil (information : le serveur refuse un dépassement).
 pub fn places_restantes(capacite: i16, accueillis: i64) -> i64 {
     (i64::from(capacite) - accueillis).max(0)
@@ -533,10 +571,32 @@ mod tests {
     #[test]
     fn suspension_et_gestes() {
         let e = Uuid::nil();
-        assert!(corps_suspension("eleve", e, "2026-12-08", "2026-12-12", "menaces", "").is_ok());
-        assert!(corps_suspension("autre", e, "2026-12-08", "2026-12-12", "menaces", "").is_err());
-        assert!(corps_suspension("eleve", e, "2026-12-12", "2026-12-08", "menaces", "").is_err());
-        assert!(corps_suspension("eleve", e, "2026-12-08", "2026-12-12", "libre", "").is_err());
+        assert!(
+            corps_suspension("eleve", e, "", "2026-12-08", "2026-12-12", "menaces", "").is_ok()
+        );
+        assert!(
+            corps_suspension("autre", e, "", "2026-12-08", "2026-12-12", "menaces", "").is_err()
+        );
+        assert!(
+            corps_suspension("eleve", e, "", "2026-12-12", "2026-12-08", "menaces", "").is_err()
+        );
+        assert!(corps_suspension("eleve", e, "", "2026-12-08", "2026-12-12", "libre", "").is_err());
+        // Un parent est désigné, jamais suspendu à vide.
+        assert!(
+            corps_suspension("parent", e, "", "2026-12-08", "2026-12-12", "menaces", "").is_err()
+        );
+        let p = Uuid::from_u128(9);
+        let b = corps_suspension(
+            "parent",
+            e,
+            &p.to_string(),
+            "2026-12-08",
+            "2026-12-12",
+            "menaces",
+            "",
+        )
+        .unwrap();
+        assert_eq!(b.personne_id, Some(p));
         assert!(corps_geste_suspension("", false).is_err());
         assert!(corps_geste_suspension("", true).is_ok());
         assert!(corps_geste_suspension("2026-12-09", false).is_ok());
@@ -552,6 +612,20 @@ mod tests {
             .unwrap()
             .nouvelle_sanction_id
             .is_none());
+    }
+
+    #[test]
+    fn issues_selon_l_etat_et_le_profil() {
+        let codes = |e, d| {
+            issues_possibles(e, d)
+                .into_iter()
+                .map(|(c, _)| c)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(codes("proposee", false), ["acceptee", "refusee"]);
+        assert_eq!(codes("acceptee", false), ["respectee"]);
+        assert_eq!(codes("acceptee", true), ["respectee", "non_respectee"]);
+        assert!(codes("respectee", true).is_empty());
     }
 
     #[test]

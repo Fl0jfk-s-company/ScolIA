@@ -20,12 +20,13 @@ use leptos_meta::Title;
 use leptos_router::hooks::use_params_map;
 use uuid::Uuid;
 
+use super::est_direction;
 use super::modele_d3::{options, CATEGORIES_SANCTION};
 use super::modele_d4::{
     corps_geste, corps_issue, corps_responsabilisation, corps_revocation, corps_structure,
-    gestes_proposes, libelle_etat_attendu, libelle_etat_responsabilisation, libelle_etat_sanction,
-    libelle_issue, libelle_nature_structure, libelle_origine_jour, ton_etat_responsabilisation,
-    SaisieResponsabilisation, ISSUES_ALTERNATIVE, NATURES_STRUCTURE,
+    gestes_proposes, issues_possibles, libelle_etat_attendu, libelle_etat_responsabilisation,
+    libelle_etat_sanction, libelle_issue, libelle_nature_structure, libelle_origine_jour,
+    ton_etat_responsabilisation, SaisieResponsabilisation, NATURES_STRUCTURE,
 };
 use crate::composants_metier::nom_eleve::NomEleve;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -336,6 +337,8 @@ fn ContenuSanction(e: ExecutionDto, ecriture: Ecriture) -> impl IntoView {
         e.categorie == "responsabilisation" || !e.responsabilisations.is_empty();
     let sans_alternative = e.alternative.is_none();
     let alternative = e.alternative.clone();
+    let issue_actuelle = e.alternative.as_ref().map(|a| a.issue.clone());
+    let direction = est_direction();
     view! {
         <section class="ra-section" aria-labelledby="exe-entete">
             <h2 id="exe-entete" class="vs-section-titre">{format!("Sanction {}", e.numero)}</h2>
@@ -398,7 +401,11 @@ fn ContenuSanction(e: ExecutionDto, ecriture: Ecriture) -> impl IntoView {
             <h2 id="exe-alt" class="vs-section-titre">"Mesure alternative à l'exclusion"</h2>
             {alternative.map(|a| view! { <ResumeAlternative a=a/> })}
             {sans_alternative.then(|| view! { <p class="texte-attenue">"Aucune mesure alternative proposée."</p> })}
-            <IssueAlternative sanction=sanction ecriture=ecriture/>
+            {move || {
+                let actuelle = issue_actuelle.as_deref()?;
+                let choix = issues_possibles(actuelle, direction.get());
+                (!choix.is_empty()).then(|| view! { <IssueAlternative sanction=sanction choix=choix ecriture=ecriture/> })
+            }}
         </section>
         {sursis_pose.then(|| view! { <Revocation sanction=sanction e=e.clone() ecriture=ecriture/> })}
         {e.revocation.clone().map(|r| view! {
@@ -537,7 +544,11 @@ fn PrevoirMesure(sanction: Uuid, ecriture: Ecriture) -> impl IntoView {
 }
 
 #[component]
-fn IssueAlternative(sanction: Uuid, ecriture: Ecriture) -> impl IntoView {
+fn IssueAlternative(
+    sanction: Uuid,
+    choix: Vec<(&'static str, &'static str)>,
+    ecriture: Ecriture,
+) -> impl IntoView {
     let ouvert = RwSignal::new(false);
     let issue = RwSignal::new(String::new());
     let engagement = RwSignal::new(String::new());
@@ -560,14 +571,14 @@ fn IssueAlternative(sanction: Uuid, ecriture: Ecriture) -> impl IntoView {
         }
         Err(m) => ecriture.erreur.set(Some(m)),
     };
-    let mut choix = vec![(String::new(), "Choisir…".to_string())];
-    choix.extend(options(ISSUES_ALTERNATIVE));
+    let mut o = vec![(String::new(), "Choisir…".to_string())];
+    o.extend(options(&choix));
     view! {
         <div class="dis-actions">
             <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.set(true))>"Enregistrer l'issue"</Bouton>
         </div>
         <Dialogue ouvert=ouvert titre="Issue de la mesure alternative".to_string() id="exe-dialogue-issue".to_string()>
-            <Selection id="exe-i-issue" libelle="Issue" valeur=issue options=choix requis=true/>
+            <Selection id="exe-i-issue" libelle="Issue" valeur=issue options=o requis=true/>
             <ChampTexte id="exe-i-eng" libelle="Engagement signé le" valeur=engagement genre="date"/>
             <ChampTexte id="exe-i-debut" libelle="Début de l'exclusion si refus ou non-respect (facultatif)" valeur=debut genre="date"/>
             <ZoneTexte id="exe-i-motif" libelle="Motif (facultatif)" valeur=motif/>
@@ -618,11 +629,12 @@ fn Revocation(sanction: Uuid, e: ExecutionDto, ecriture: Ecriture) -> impl IntoV
     };
     let mut niveaux = vec![(String::new(), "Choisir…".to_string())];
     niveaux.extend(options(CATEGORIES_SANCTION));
+    let direction = est_direction();
     view! {
         <section class="ra-section" aria-labelledby="exe-rev">
             <h2 id="exe-rev" class="vs-section-titre">"Sursis"</h2>
             <p class="texte-attenue">"Le sursis se révoque à la suite d'une nouvelle sanction pour des faits nouveaux, dans le délai fixé par le serveur."</p>
-            {(!deja).then(|| view! {
+            {move || (!deja && direction.get()).then(|| view! {
                 <div class="dis-actions">
                     <Bouton variante=Variante::Danger on_click=Callback::new(move |_| ouvert.set(true))>"Révoquer le sursis"</Bouton>
                 </div>

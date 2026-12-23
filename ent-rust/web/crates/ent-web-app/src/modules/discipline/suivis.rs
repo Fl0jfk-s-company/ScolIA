@@ -28,13 +28,16 @@ use super::modele_d8::{
     corps_signature, corps_type_mesure, est_engagement_famille, gestes_mesure, jours_avant,
     libelle_echeance, libelle_etat_mesure, libelle_etat_suivi, libelle_motif_suivi,
     libelle_nature_entree, libelle_nature_mesure, libelle_visibilite, motif_requis,
-    signataires_restants, signature_attendue, ton_etat_mesure, SaisieMesure, SaisieSuivi,
-    MOTIFS_LECTURE, MOTIFS_SUIVI, NATURES_ENTREE, NATURES_MESURE, VISIBILITES,
+    peut_agir_mesure, peut_conduire, signataires_restants, signature_attendue, ton_etat_mesure,
+    visibilites_pour, SaisieMesure, SaisieSuivi, MOTIFS_LECTURE, MOTIFS_SUIVI, NATURES_ENTREE,
+    NATURES_MESURE,
 };
+use super::{a_le_profil, est_direction, moi_id};
 use crate::composants_metier::nom_eleve::NomEleve;
 use crate::composants_metier::recherche_eleve::RechercheEleve;
 use crate::composants_metier::recherche_personnel::RecherchePersonnel;
 use crate::noyau::coquille::use_droits_moteur;
+use crate::noyau::droits::Role;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -288,6 +291,8 @@ fn Catalogue(version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
         }),
         Err(m) => ecriture.erreur.set(Some(m)),
     };
+    let moteur = use_droits_moteur();
+    let parametre = Memo::new(move |_| moteur.get().a("discipline.parametrer"));
     view! {
         <section class="ra-section" aria-labelledby="sui-cat">
             <h2 id="sui-cat" class="vs-section-titre">"Catalogue des mesures éducatives"</h2>
@@ -302,13 +307,15 @@ fn Catalogue(version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
                     </ul>
                 }.into_any(),
             }}
-            <h3>"Ajouter un type de mesure"</h3>
-            <Selection id="sui-cat-nature" libelle="Nature" valeur=nature options=avec_choisir(NATURES_MESURE) requis=true/>
-            <ChampTexte id="sui-cat-libelle" libelle="Libellé" valeur=libelle requis=true/>
-            <ChampTexte id="sui-cat-ordre" libelle="Ordre d'affichage (facultatif)" valeur=ordre genre="number"/>
-            <div class="dis-actions">
-                <Bouton variante=Variante::Secondaire on_click=Callback::new(creer)>"Ajouter au catalogue"</Bouton>
-            </div>
+            {move || parametre.get().then(|| view! {
+                <h3>"Ajouter un type de mesure"</h3>
+                <Selection id="sui-cat-nature" libelle="Nature" valeur=nature options=avec_choisir(NATURES_MESURE) requis=true/>
+                <ChampTexte id="sui-cat-libelle" libelle="Libellé" valeur=libelle requis=true/>
+                <ChampTexte id="sui-cat-ordre" libelle="Ordre d'affichage (facultatif)" valeur=ordre genre="number"/>
+                <div class="dis-actions">
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(creer)>"Ajouter au catalogue"</Bouton>
+                </div>
+            })}
         </section>
     }
 }
@@ -330,17 +337,21 @@ fn LigneType(t: MesureTypeDto, ecriture: Ecriture) -> impl IntoView {
                 })
         })
     };
+    let moteur = use_droits_moteur();
+    let parametre = Memo::new(move |_| moteur.get().a("discipline.parametrer"));
     view! {
         <li class="dis-personne">
             <p>
                 <strong>{t.libelle.clone()}</strong>" · "{libelle_nature_mesure(&t.nature)}" "
                 {(!actif).then(|| view! { <Badge libelle="Désactivé" ton=TonEtat::Neutre/> })}
             </p>
-            <div class="dis-actions">
-                <Bouton variante=Variante::Secondaire on_click=Callback::new(basculer)>
-                    {if actif { "Désactiver" } else { "Réactiver" }}
-                </Bouton>
-            </div>
+            {move || parametre.get().then(|| view! {
+                <div class="dis-actions">
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(basculer)>
+                        {if actif { "Désactiver" } else { "Réactiver" }}
+                    </Bouton>
+                </div>
+            })}
         </li>
     }
 }
@@ -379,6 +390,8 @@ fn ContenuSuivi(id: Uuid) -> impl IntoView {
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     let motif_lecture = RwSignal::new(String::new());
     let lecture_active = RwSignal::new(String::new());
+    // Hors de la ressource : après un refus, « Revenir » reste accessible.
+    let direction = est_direction();
     let detail = LocalResource::new(move || {
         let _ = version.get();
         let m = lecture_active.get();
@@ -399,23 +412,28 @@ fn ContenuSuivi(id: Uuid) -> impl IntoView {
         {move || match detail.get() {
             None => view! { <Squelette lignes=5 libelle="Chargement du suivi…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| detail.refetch())/> }.into_any(),
-            Some(Ok(d)) => view! { <CorpsSuivi d=d ecriture=ecriture motif_lecture=motif_lecture lecture_active=lecture_active/> }.into_any(),
+            Some(Ok(d)) => view! { <CorpsSuivi d=d ecriture=ecriture/> }.into_any(),
         }}
+        {move || direction.get().then(|| view! { <LectureConfidentielle motif=motif_lecture actif=lecture_active/> })}
     }
 }
 
 #[component]
-fn CorpsSuivi(
-    d: SuiviDetailDto,
-    ecriture: Ecriture,
-    motif_lecture: RwSignal<String>,
-    lecture_active: RwSignal<String>,
-) -> impl IntoView {
+fn CorpsSuivi(d: SuiviDetailDto, ecriture: Ecriture) -> impl IntoView {
     let s = d.suivi.clone();
     let ouvert = s.etat != "clos";
     let auj = aujourdhui();
     let equipe = d.equipe.clone();
     let noms = equipe.clone();
+    let moteur = use_droits_moteur();
+    let moi = moi_id();
+    let referent = s.referent_user_id;
+    let conduit = Memo::new(move |_| {
+        peut_conduire(
+            moteur.get().a("discipline.suivi.gerer"),
+            moi.get() == Some(referent),
+        )
+    });
     view! {
         <section class="ra-section" aria-labelledby="sd-resume">
             <h2 id="sd-resume" class="vs-section-titre">
@@ -436,8 +454,7 @@ fn CorpsSuivi(
             </p>
             {s.bilan.clone().map(|b| view! { <Alerte niveau=Niveau::Info titre="Bilan".to_string()><p>{b}</p></Alerte> })}
         </section>
-        <Equipe suivi=s.id equipe=equipe ouvert=ouvert ecriture=ecriture/>
-        <LectureConfidentielle motif=motif_lecture actif=lecture_active/>
+        <Equipe suivi=s.id equipe=equipe ouvert=ouvert conduit=conduit ecriture=ecriture/>
         {(d.entrees_non_lues > 0).then(|| view! {
             <Alerte niveau=Niveau::Info titre="Entrées confidentielles".to_string()>
                 <p>{format!("{} entrée(s) ne vous sont pas accessibles : vous savez qu'elles existent, pas ce qu'elles disent.", d.entrees_non_lues)}</p>
@@ -445,7 +462,7 @@ fn CorpsSuivi(
         })}
         <Entrees suivi=s.id entrees=d.entrees.clone() equipe=noms.clone() ouvert=ouvert ecriture=ecriture/>
         <Mesures suivi=s.clone() mesures=d.mesures.clone() equipe=noms ouvert=ouvert ecriture=ecriture/>
-        {ouvert.then(|| view! { <Cloture suivi=s.id ecriture=ecriture/> })}
+        {move || (ouvert && conduit.get()).then(|| view! { <Cloture suivi=s.id ecriture=ecriture/> })}
     }
 }
 
@@ -454,6 +471,7 @@ fn Equipe(
     suivi: Uuid,
     equipe: Vec<MembreSuiviDto>,
     ouvert: bool,
+    conduit: Memo<bool>,
     ecriture: Ecriture,
 ) -> impl IntoView {
     let choisir = Callback::new(move |(user, _): (Uuid, String)| {
@@ -481,7 +499,7 @@ fn Equipe(
                     view! {
                         <li class="dis-personne">
                             <strong>{m.nom.clone().unwrap_or_else(|| "Membre".to_string())}</strong>
-                            {ouvert.then(|| view! {
+                            {move || (ouvert && conduit.get()).then(|| view! {
                                 <div class="dis-actions">
                                     <Bouton variante=Variante::Secondaire on_click=Callback::new(retirer)>"Retirer de l'équipe"</Bouton>
                                 </div>
@@ -490,7 +508,7 @@ fn Equipe(
                     }
                 }).collect_view()}
             </ul>
-            {ouvert.then(|| view! {
+            {move || (ouvert && conduit.get()).then(|| view! {
                 <RecherchePersonnel id="sd-eq-q" libelle="Ajouter un membre de l'équipe" action="Ajouter à l'équipe" on_choisir=choisir/>
             })}
         </section>
@@ -532,6 +550,7 @@ fn Entrees(
     let visibilite = RwSignal::new("equipe".to_string());
     let contenu = RwSignal::new(String::new());
     let presents = RwSignal::new(String::new());
+    let cpe = a_le_profil(Role::Cpe);
     let ajouter = move |_| match corps_entree(
         &nature.get_untracked(),
         &tenue.get_untracked(),
@@ -565,7 +584,7 @@ fn Entrees(
                 <p class="texte-attenue">"Une entrée « Équipe et famille » est contrôlée avant d'être montrée à la famille : elle ne doit nommer aucun autre élève. Le bilan se pose à la clôture."</p>
                 <Selection id="sd-e-nature" libelle="Nature" valeur=nature options=avec_choisir(NATURES_ENTREE) requis=true/>
                 <ChampTexte id="sd-e-date" libelle="Date" valeur=tenue genre="date" requis=true/>
-                <Selection id="sd-e-visibilite" libelle="Qui peut lire" valeur=visibilite options=options(VISIBILITES) requis=true/>
+                {move || view! { <Selection id="sd-e-visibilite" libelle="Qui peut lire" valeur=visibilite options=options(&visibilites_pour(cpe.get())) requis=true/> }}
                 <ZoneTexte id="sd-e-texte" libelle="Texte" valeur=contenu requis=true/>
                 <ChampTexte id="sd-e-presents" libelle="Présents (facultatif)" valeur=presents/>
                 <div class="dis-actions">
@@ -615,6 +634,10 @@ fn LigneEntree(
         Err(m) => ecriture.erreur.set(Some(m)),
     };
     let auteur = nom_de(&equipe, e.auteur_user_id, "Un membre de l'équipe");
+    let (moteur, moi, auteur_id) = (use_droits_moteur(), moi_id(), e.auteur_user_id);
+    let retirable = Memo::new(move |_| {
+        ouvert && (moi.get() == Some(auteur_id) || moteur.get().a("discipline.suivi.gerer"))
+    });
     view! {
         <li class="dis-personne">
             <p>
@@ -641,7 +664,7 @@ fn LigneEntree(
                     <Bouton variante=Variante::Secondaire on_click=Callback::new(signer)>"Enregistrer la signature"</Bouton>
                 </div>
             })}
-            {ouvert.then(|| view! {
+            {move || retirable.get().then(|| view! {
                 <div class="dis-actions">
                     <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| retrait.update(|r| *r = !*r))>"Retirer cette entrée"</Bouton>
                 </div>
@@ -695,6 +718,8 @@ fn Mesures(
             Err(m) => ecriture.erreur.set(Some(m)),
         }
     };
+    let moteur = use_droits_moteur();
+    let prevoit = Memo::new(move |_| moteur.get().a("discipline.suivi.gerer"));
     view! {
         <section class="ra-section" aria-labelledby="sd-mesures">
             <h2 id="sd-mesures" class="vs-section-titre">"Mesures éducatives"</h2>
@@ -702,7 +727,7 @@ fn Mesures(
             <ul class="dis-personnes">
                 {mesures.into_iter().map(|m| view! { <LigneMesure m=m equipe=equipe.clone() ecriture=ecriture/> }).collect_view()}
             </ul>
-            {ouvert.then(|| view! {
+            {move || (ouvert && prevoit.get()).then(|| view! {
                 <h3>"Prévoir une mesure"</h3>
                 {move || match types.get() {
                     None => view! { <Squelette lignes=1 libelle="Chargement du catalogue…"/> }.into_any(),
@@ -746,6 +771,15 @@ fn LigneMesure(m: MesureDto, equipe: Vec<MembreSuiviDto>, ecriture: Ecriture) ->
         };
     };
     let responsable = nom_de(&equipe, m.responsable_user_id, "Responsable désigné");
+    let (moteur, moi, resp_id) = (use_droits_moteur(), moi_id(), m.responsable_user_id);
+    let agit = Memo::new(move |_| {
+        let d = moteur.get();
+        peut_agir_mesure(
+            moi.get() == Some(resp_id),
+            d.a("discipline.suivi.gerer"),
+            d.a("discipline.commission.gerer"),
+        )
+    });
     view! {
         <li class="dis-personne">
             <p>
@@ -759,10 +793,10 @@ fn LigneMesure(m: MesureDto, equipe: Vec<MembreSuiviDto>, ecriture: Ecriture) ->
                 {en_cours.then(|| format!(" · {}", libelle_echeance(m.echeance_bilan, auj)))}
             </p>
             {m.bilan.clone().map(|b| view! { <p>{b}</p> })}
-            {a_gestes.then(|| view! {
+            {move || (a_gestes && agit.get()).then(|| view! {
                 <ZoneTexte id=format!("sd-mg-{id}") libelle="Bilan (pour réaliser) ou motif (pour abandonner)" valeur=contenu/>
                 <div class="dis-actions">
-                    {gestes.into_iter().map(|(code, libelle)| {
+                    {gestes.clone().into_iter().map(|(code, libelle)| {
                         view! { <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| lancer(code))>{libelle}</Bouton> }
                     }).collect_view()}
                 </div>

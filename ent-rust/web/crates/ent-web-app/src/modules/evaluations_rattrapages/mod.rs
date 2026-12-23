@@ -33,6 +33,7 @@ use self::modele::{
 };
 use super::evaluations::ChoixPeriode;
 use crate::composants_metier::recherche_eleve::RechercheEleve;
+use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -436,6 +437,8 @@ fn Planifier(evaluation: Uuid, ecriture: Ecriture) -> impl IntoView {
             Err(m) => ecriture.erreur.set(Some(m)),
         }
     };
+    let moteur = use_droits_moteur();
+    let remplace = Memo::new(move |_| moteur.get().a_etablissement("notes.corriger"));
     view! {
         <section class="ra-section" aria-labelledby="rat-plan">
             <h2 id="rat-plan" class="vs-section-titre">"Convoquer"</h2>
@@ -457,7 +460,9 @@ fn Planifier(evaluation: Uuid, ecriture: Ecriture) -> impl IntoView {
             <ChampsConv prefixe="rat-plan" conv=conv avec_motif=true/>
             <div class="dis-actions">
                 <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| lancer(false))>"Planifier le rattrapage"</Bouton>
-                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| lancer(true))>"Convoquer une évaluation de remplacement"</Bouton>
+                {move || remplace.get().then(|| view! {
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| lancer(true))>"Convoquer une évaluation de remplacement"</Bouton>
+                })}
             </div>
         </section>
     }
@@ -602,6 +607,13 @@ pub fn PageDispenses() -> impl IntoView {
     let choisir = Callback::new(move |(id, nom): (Uuid, String)| eleve.set(Some((id, nom))));
     let periodes = LocalResource::new(|| async { session::client().periodes_notes_annee().await });
     let periode = RwSignal::new(String::new());
+    let moteur = use_droits_moteur();
+    // Mêmes droits que le serveur : lire ou corriger les notes de l'établissement pour les dispenses.
+    let dispenses = Memo::new(move |_| {
+        let m = moteur.get();
+        m.a_etablissement("notes.lire") || m.a_etablissement("notes.corriger")
+    });
+    let toutes = Memo::new(move |_| moteur.get().a_etablissement("notes.lire"));
     view! {
         <Title text="Dispenses et absences aux évaluations"/>
         <EnTetePage
@@ -609,11 +621,13 @@ pub fn PageDispenses() -> impl IntoView {
             titre="Dispenses et absences".to_string()
             sous_titre="Dispenses datées sans motif, absences répétées aux évaluations.".to_string()
         />
-        <section class="ra-section" aria-labelledby="dis-choix">
-            <h2 id="dis-choix" class="vs-section-titre">"Dispenses d'un élève"</h2>
-            <RechercheEleve id="dsp-eleve-q" libelle="Rechercher un élève (nom, prénom ou classe)" action="Voir les dispenses de" on_choisir=choisir/>
-            {move || eleve.get().map(|(id, nom)| view! { <DispensesEleve eleve=id nom=nom/> })}
-        </section>
+        {move || dispenses.get().then(|| view! {
+            <section class="ra-section" aria-labelledby="dis-choix">
+                <h2 id="dis-choix" class="vs-section-titre">"Dispenses d'un élève"</h2>
+                <RechercheEleve id="dsp-eleve-q" libelle="Rechercher un élève (nom, prénom ou classe)" action="Voir les dispenses de" on_choisir=choisir/>
+                {move || eleve.get().map(|(id, nom)| view! { <DispensesEleve eleve=id nom=nom/> })}
+            </section>
+        })}
         <section class="ra-section" aria-labelledby="dsp-rep">
             <h2 id="dsp-rep" class="vs-section-titre">"Absences répétées aux évaluations"</h2>
             {move || match periodes.get() {
@@ -621,7 +635,11 @@ pub fn PageDispenses() -> impl IntoView {
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| periodes.refetch())/> }.into_any(),
                 Some(Ok(l)) => view! { <div class="jvs-barre"><ChoixPeriode valeur=periode periodes=l/></div> }.into_any(),
             }}
-            {move || Uuid::parse_str(&periode.get()).ok().map(|p| view! { <AbsencesRepetees periode=p/> })}
+            {move || Uuid::parse_str(&periode.get()).ok().map(|p| if toutes.get() {
+                view! { <AbsencesRepetees periode=p cours=None/> }.into_any()
+            } else {
+                view! { <AbsencesDeMesCours periode=p/> }.into_any()
+            })}
         </section>
     }
 }
@@ -660,6 +678,8 @@ fn DispensesEleve(eleve: Uuid, nom: String) -> impl IntoView {
         .iter()
         .map(|(c, l)| (c.to_string(), l.to_string()))
         .collect();
+    let moteur = use_droits_moteur();
+    let corrige = Memo::new(move |_| moteur.get().a_etablissement("notes.corriger"));
     view! {
         <RetourEcriture ecriture=ecriture/>
         <h3>{nom}</h3>
@@ -673,23 +693,25 @@ fn DispensesEleve(eleve: Uuid, nom: String) -> impl IntoView {
                 </ul>
             }.into_any(),
         }}
-        <h3>"Déclarer une dispense"</h3>
-        <p class="texte-attenue">"Une dispense est datée et sans motif : n'écrivez aucune information de santé."</p>
-        {move || {
-            let options: Vec<(String, String)> = std::iter::once((String::new(), "Tous les enseignements".to_string()))
-                .chain(match matieres.get() {
-                    Some(Ok(l)) => l.into_iter().map(|m| (m.id.to_string(), m.libelle)).collect(),
-                    _ => Vec::new(),
-                })
-                .collect();
-            view! { <Selection id="dsp-matiere" libelle="Enseignement" valeur=matiere options=options/> }
-        }}
-        <Selection id="dsp-nature" libelle="Nature" valeur=nature options=natures/>
-        <ChampTexte id="dsp-du" libelle="À partir du" valeur=du genre="date" requis=true/>
-        <ChampTexte id="dsp-au" libelle="Jusqu'au (facultatif)" valeur=au genre="date"/>
-        <div class="dis-actions">
-            <Bouton variante=Variante::Primaire on_click=Callback::new(declarer)>"Déclarer la dispense"</Bouton>
-        </div>
+        {move || corrige.get().then(|| view! {
+            <h3>"Déclarer une dispense"</h3>
+            <p class="texte-attenue">"Une dispense est datée et sans motif : n'écrivez aucune information de santé."</p>
+            {move || {
+                let options: Vec<(String, String)> = std::iter::once((String::new(), "Tous les enseignements".to_string()))
+                    .chain(match matieres.get() {
+                        Some(Ok(l)) => l.into_iter().map(|m| (m.id.to_string(), m.libelle)).collect(),
+                        _ => Vec::new(),
+                    })
+                    .collect();
+                view! { <Selection id="dsp-matiere" libelle="Enseignement" valeur=matiere options=options/> }
+            }}
+            <Selection id="dsp-nature" libelle="Nature" valeur=nature options=natures.clone()/>
+            <ChampTexte id="dsp-du" libelle="À partir du" valeur=du genre="date" requis=true/>
+            <ChampTexte id="dsp-au" libelle="Jusqu'au (facultatif)" valeur=au genre="date"/>
+            <div class="dis-actions">
+                <Bouton variante=Variante::Primaire on_click=Callback::new(declarer)>"Déclarer la dispense"</Bouton>
+            </div>
+        })}
     }
 }
 
@@ -709,6 +731,8 @@ fn LigneDispense(d: DispenseDto, ecriture: Ecriture) -> impl IntoView {
                 .map(|()| "Dispense retirée.".to_string())
         });
     };
+    let moteur = use_droits_moteur();
+    let corrige = Memo::new(move |_| moteur.get().a_etablissement("notes.corriger"));
     view! {
         <li class="dis-personne">
             <p>
@@ -716,7 +740,7 @@ fn LigneDispense(d: DispenseDto, ecriture: Ecriture) -> impl IntoView {
                 " "{retiree.then(|| view! { <Badge libelle="Retirée" ton=TonEtat::Neutre/> })}
             </p>
             <p class="texte-attenue">{periode}</p>
-            {(!retiree).then(|| view! {
+            {move || (!retiree && corrige.get()).then(|| view! {
                 <div class="dis-actions">
                     <Bouton variante=Variante::Secondaire on_click=Callback::new(retirer)>"Retirer"</Bouton>
                 </div>
@@ -725,11 +749,31 @@ fn LigneDispense(d: DispenseDto, ecriture: Ecriture) -> impl IntoView {
     }
 }
 
+/// Sans lecture de tout l'établissement : le serveur demande un cours.
 #[component]
-fn AbsencesRepetees(periode: Uuid) -> impl IntoView {
+fn AbsencesDeMesCours(periode: Uuid) -> impl IntoView {
+    let cours = RwSignal::new(String::new());
+    let liste = LocalResource::new(|| async { session::client().eva3_enseignements().await });
+    view! {
+        {move || match liste.get() {
+            None => view! { <Squelette lignes=1 libelle="Chargement de vos cours…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+            Some(Ok(l)) => {
+                let options: Vec<(String, String)> = std::iter::once((String::new(), "Choisir…".to_string()))
+                    .chain(l.into_iter().map(|c| (c.cours_id.to_string(), format!("{} · {}", c.cible_code, c.libelle))))
+                    .collect();
+                view! { <Selection id="dsp-cours" libelle="Mon cours" valeur=cours options=options/> }.into_any()
+            }
+        }}
+        {move || Uuid::parse_str(&cours.get()).ok().map(|c| view! { <AbsencesRepetees periode=periode cours=Some(c)/> })}
+    }
+}
+
+#[component]
+fn AbsencesRepetees(periode: Uuid, cours: Option<Uuid>) -> impl IntoView {
     let liste = LocalResource::new(move || async move {
         session::client()
-            .eva4_absences_repetees(periode, None)
+            .eva4_absences_repetees(periode, cours)
             .await
     });
     view! {
