@@ -50,6 +50,10 @@ pub const REGISTRE_COURRIER: &str = "/web/documents/courrier";
 /// Coffre de documents (socle 7, D12c) : famille, élève et agent ; chemin disjoint du registre du courrier.
 pub const MES_DOCUMENTS: &str = "/web/mes-documents";
 pub const AUTOMATISMES: &str = "/web/automatismes";
+/// Activités périscolaires et transports (socle 43, lots P0 et T0).
+pub const PERISCOLAIRE: &str = "/web/periscolaire";
+pub const ACTIVITES_ENFANT: &str = "/web/activites-enfant";
+pub const TRANSPORTS: &str = "/web/transports";
 /// Inclusion (socle 35) : accueil du module, selon `GET /inclusion/mes-acces` (entrée proposée à qui a une capacité).
 pub const INCLUSION: &str = "/web/inclusion";
 /// Examens (socle 38, EX-W1) : tableau des sessions (`examens.session_gerer` ou `examens.parametrer`) ; calendrier
@@ -207,6 +211,8 @@ pub const PAIEMENTS_FOURNISSEURS: &str = "/web/comptabilite/paiements";
 pub const MES_FACTURES: &str = "/web/mes-factures";
 /// Socle 37 : orientation (droit `orientation.gerer`).
 pub const ORIENTATION: &str = "/web/orientation";
+/// Socle 47 : pilotage (droit `pilotage.lire`).
+pub const PILOTAGE: &str = "/web/pilotage";
 
 /// Socle 26 : gestion des bourses (droit `bourses.gerer`).
 pub const BOURSES: &str = "/web/bourses";
@@ -229,6 +235,8 @@ pub const FICHES_DOUBLONS: &str = "/web/fiches/doublons";
 pub const MESSAGES_NON_TRAITES: &str = "/web/messages/non-traites";
 pub const MESSAGES_LIENS: &str = "/web/messages/liens-a-verifier";
 pub const MESSAGERIE_PLAGE_CALME: &str = "/web/parametres/messagerie";
+/// Ce que lit un responsable visé par une interdiction : atteint depuis l'alerte « Interdictions en cours » d'une fiche.
+pub const RESPONSABLES_INTERDITS: &str = "/web/parametres/responsables-interdits";
 
 fn entree(libelle: &str, href: &str, icone: NomIcone) -> EntreeNav {
     EntreeNav {
@@ -603,6 +611,12 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if droits.personnel && moteur.a("automatismes.lire") {
         v.push(entree("Automatismes", AUTOMATISMES, NomIcone::Agenda));
     }
+    if droits.personnel && moteur.peut_lire_periscolaire() {
+        v.push(entree("Périscolaire", PERISCOLAIRE, NomIcone::Agenda));
+    }
+    if droits.personnel && moteur.peut_lire_transports() {
+        v.push(entree("Transports", TRANSPORTS, NomIcone::Agenda));
+    }
     // Absences des personnels (socle 15, A11) : le serveur reste juge de chaque route.
     if droits.personnel {
         v.push(entree(
@@ -712,6 +726,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.portail_famille {
         v.push(entree("Santé", SANTE_ENFANT, NomIcone::Personne));
+        v.push(entree("Activités", ACTIVITES_ENFANT, NomIcone::Agenda));
     }
     // Socle 42 : la liste minimale des sorties est ouverte au personnel (`voyages.annuaire`) ; les
     // familles et les élèves voient les sorties où l'enfant est inscrit.
@@ -762,6 +777,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // Socle 40 : restauration (self, consignes, volumes) selon le moteur de droits.
     if moteur.peut_scanner_repas() {
         v.push(entree("Restauration", RESTAURATION, NomIcone::Salle));
+    }
+    if moteur.a_etablissement("pilotage.lire") {
+        v.push(entree("Pilotage", PILOTAGE, NomIcone::Salle));
     }
     if moteur.a_etablissement("orientation.gerer") {
         v.push(entree("Orientation", ORIENTATION, NomIcone::Salle));
@@ -999,6 +1017,7 @@ mod tests {
                 FORMULAIRES_A_REPONDRE,
                 INFORMATIONS,
                 SANTE_ENFANT,
+                ACTIVITES_ENFANT,
                 VOYAGES,
                 INTERNAT_FAMILLE,
                 MESSAGES,
@@ -1394,6 +1413,7 @@ mod tests {
                 FORMULAIRES_A_REPONDRE,
                 INFORMATIONS,
                 SANTE_ENFANT,
+                ACTIVITES_ENFANT,
                 VOYAGES,
                 INTERNAT_FAMILLE,
                 MESSAGES,

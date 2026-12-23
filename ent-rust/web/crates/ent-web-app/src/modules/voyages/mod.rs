@@ -6,15 +6,33 @@
 //! (`SortieDetailDto::commandes`), qui revérifie le droit, l'étape et la version à chaque appel ;
 //! un refus (403/409/422) est affiché tel quel. Les familles ne voient que leur enfant.
 
+mod bilan_sortie;
 mod budget;
+mod conservation;
+mod controle;
 mod edition;
+mod jour_j;
 pub mod modele;
+mod modele_bilan;
+mod modele_conservation;
+mod modele_controle;
 mod modele_edition;
+mod modele_jour_j;
+mod modele_programmation;
 mod modele_programme;
+mod modele_repercussions;
+mod modele_sante_sortie;
 mod modele_serie;
+mod modele_terrain;
+mod programmation;
 mod programme;
+mod repercussions;
+mod sante_sortie;
 mod serie;
+mod terrain;
 
+pub use conservation::PageConservation;
+pub use programmation::PageProgrammation;
 pub use serie::PageNouvelleSerie;
 
 use ent_types::voyages::{
@@ -96,6 +114,8 @@ fn VuePersonnel() -> impl IntoView {
                 <LienBouton href=format!("{}/nouveau", navigation::VOYAGES)>"Nouvelle sortie"</LienBouton>
                 <LienBouton href=format!("{}/serie", navigation::VOYAGES) variante=Variante::Secondaire>"Nouvelle série hebdomadaire"</LienBouton>
             })}
+            <LienBouton href=format!("{}/programmation", navigation::VOYAGES) variante=Variante::Secondaire>"Programmation annuelle"</LienBouton>
+            {move || moteur.get().a("voyages.valider").then(|| view! { <LienBouton href=format!("{}/conservation", navigation::VOYAGES) variante=Variante::Secondaire>"Conservation des données"</LienBouton> })}
         </div>
         <Tableau/>
         <form class="voy-filtres" role="search" on:submit=move |ev| ev.prevent_default()>
@@ -459,6 +479,12 @@ fn Fiche(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
         <programme::Programme d=d.clone() recharger=recharger/>
         <Encadrants d=d.clone() ecriture=ecriture/>
         <Participants d=d.clone() ecriture=ecriture/>
+        <repercussions::Repercussions d=d.clone() ecriture=ecriture/>
+        <controle::Controle d=d.clone() ecriture=ecriture/>
+        <jour_j::JourJ d=d.clone() ecriture=ecriture/>
+        <terrain::Terrain d=d.clone() ecriture=ecriture/>
+        <sante_sortie::SanteSortie d=d.clone() ecriture=ecriture/>
+        <bilan_sortie::Bilan d=d.clone() ecriture=ecriture/>
         <budget::Budget id=id etat=s.etat.clone() version=s.version recharger=recharger/>
         <Circulaire d=d.clone()/>
         <Journal id=id/>
@@ -634,6 +660,7 @@ fn Encadrants(d: SortieDetailDto, ecriture: Ecriture) -> impl IntoView {
 fn Participants(d: SortieDetailDto, ecriture: Ecriture) -> impl IntoView {
     let id = d.sortie.id;
     let peut = d.acces.participants;
+    let valide = d.acces.valider && !matches!(d.sortie.etat.as_str(), "brouillon" | "soumise");
     let liste =
         LocalResource::new(move || async move { session::client().voyage_participants(id).await });
     let motif = RwSignal::new("autre".to_string());
@@ -673,6 +700,14 @@ fn Participants(d: SortieDetailDto, ecriture: Ecriture) -> impl IntoView {
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun élève inscrit" message="Choisissez les élèves dans le registre ci-dessous."/> }.into_any(),
                 Some(Ok(l)) => view! {
+                    {(valide && l.iter().any(|p| p.en_attente_direction)).then(|| view! {
+                        <p>"Des élèves ont été ajoutés hors des classes validées. Les informations de santé utiles à la sortie restent fermées aux encadrants tant que vous ne les avez pas acceptés."</p>
+                        <Bouton en_cours=ecriture.en_cours
+                            on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                let n = session::client().voyage_accepter_participants(id).await?;
+                                Ok(format!("{n} élève(s) accepté(s)."))
+                            }))>"Accepter ces élèves"</Bouton>
+                    })}
                     <ul class="voy-liste voy-liste--simple">
                         {l.into_iter().map(|p| {
                             let pid = p.id;
@@ -681,7 +716,7 @@ fn Participants(d: SortieDetailDto, ecriture: Ecriture) -> impl IntoView {
                             let (n1, n2) = (nom.clone(), nom.clone());
                             view! {
                                 <li class="voy-ligne">
-                                    <span>{nom}{p.classe.clone().map(|c| format!(" · {c}"))}" · "{libelle_etat_participant(&p.etat)}</span>
+                                    <span>{nom}{p.classe.clone().map(|c| format!(" · {c}"))}" · "{libelle_etat_participant(&p.etat)}{p.en_attente_direction.then_some(" · en attente de la direction")}</span>
                                     {(peut && actif).then(|| view! {
                                         <Bouton variante=Variante::Discret libelle_accessible=format!("Désistement de {n1}") en_cours=ecriture.en_cours
                                             on_click=Callback::new(move |_| {

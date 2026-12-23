@@ -172,6 +172,7 @@ pub fn libelle_journal(action: &str) -> &'static str {
         "porteur_change" => "Porteur changé",
         "programme_modifie" => "Programme modifié",
         "participant_inscrit" => "Élèves inscrits",
+        "participants_acceptes" => "Élèves acceptés par la direction",
         "participant_retire" => "Élève retiré",
         "participant_desiste" => "Désistement",
         "encadrant_ajoute" => "Encadrant ajouté",

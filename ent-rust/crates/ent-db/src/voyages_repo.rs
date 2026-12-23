@@ -311,6 +311,8 @@ pub struct ParticipantVue {
     pub prenom: String,
     pub classe: Option<String>,
     pub etat: String,
+    /// Ajouté par le porteur hors des classes validées : la direction doit encore l'accepter.
+    pub en_attente_direction: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1123,13 +1125,27 @@ async fn verifier_publics(
     Ok(())
 }
 
+/// Remplace les classes et groupes visés. `valide` : l'auteur peut valider la sortie. Sinon, seuls restent validés les
+/// classes et groupes qui l'étaient déjà (la santé de leurs élèves en dépend, socle 34 S7).
 async fn poser_publics(
     conn: &mut PgConnection,
     a: &Acteur<'_>,
     sortie: Uuid,
     classes: &[Uuid],
     groupes: &[Uuid],
+    valide: bool,
 ) -> Result<(), EntDbError> {
+    let deja: HashSet<Uuid> = sqlx::query_scalar::<_, Uuid>(
+        "SELECT coalesce(classe_id, groupe_id) FROM ent_sortie_public
+          WHERE etablissement_id = $1 AND sortie_id = $2 AND valide_direction",
+    )
+    .bind(a.etablissement_id)
+    .bind(sortie)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?
+    .into_iter()
+    .collect();
     sqlx::query("DELETE FROM ent_sortie_public WHERE etablissement_id = $1 AND sortie_id = $2")
         .bind(a.etablissement_id)
         .bind(sortie)
@@ -1138,29 +1154,50 @@ async fn poser_publics(
         .map_err(db)?;
     for c in classes {
         sqlx::query(
-            "INSERT INTO ent_sortie_public (id, etablissement_id, sortie_id, classe_id) VALUES ($1,$2,$3,$4)",
+            "INSERT INTO ent_sortie_public (id, etablissement_id, sortie_id, classe_id, valide_direction) VALUES ($1,$2,$3,$4,$5)",
         )
         .bind(Uuid::new_v4())
         .bind(a.etablissement_id)
         .bind(sortie)
         .bind(c)
+        .bind(valide || deja.contains(c))
         .execute(&mut *conn)
         .await
         .map_err(db)?;
     }
     for g in groupes {
         sqlx::query(
-            "INSERT INTO ent_sortie_public (id, etablissement_id, sortie_id, groupe_id) VALUES ($1,$2,$3,$4)",
+            "INSERT INTO ent_sortie_public (id, etablissement_id, sortie_id, groupe_id, valide_direction) VALUES ($1,$2,$3,$4,$5)",
         )
         .bind(Uuid::new_v4())
         .bind(a.etablissement_id)
         .bind(sortie)
         .bind(g)
+        .bind(valide || deja.contains(g))
         .execute(&mut *conn)
         .await
         .map_err(db)?;
     }
     Ok(())
+}
+
+/// La direction accepte les classes, groupes et élèves du dossier : elle seule ouvre leur santé à l'encadrement (S7).
+/// Rend le nombre d'élèves qui attendaient.
+async fn accepter_eleves_et_classes(conn: &mut PgConnection, a: &Acteur<'_>, sortie: Uuid) -> Result<u64, EntDbError> {
+    sqlx::query("UPDATE ent_sortie_public SET valide_direction = true WHERE etablissement_id = $1 AND sortie_id = $2 AND NOT valide_direction")
+        .bind(a.etablissement_id)
+        .bind(sortie)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+    let n = sqlx::query("UPDATE ent_sortie_participant SET valide_direction = true WHERE etablissement_id = $1 AND sortie_id = $2 AND NOT valide_direction")
+        .bind(a.etablissement_id)
+        .bind(sortie)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?
+        .rows_affected();
+    Ok(n)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1304,7 +1341,8 @@ impl PgEnt {
             &v,
         )
         .await?;
-        poser_publics(&mut t, a, s.id, &saisie.classes, &saisie.groupes).await?;
+        let valide = self.voyages_droits(a).await?.contains(&Action::VoyagesValider);
+        poser_publics(&mut t, a, s.id, &saisie.classes, &saisie.groupes, valide).await?;
         journaliser(
             &mut t,
             a,
@@ -1374,6 +1412,7 @@ impl PgEnt {
             )
         })?;
         verifier_publics(&mut t, a, &serie.modele.classes, &serie.modele.groupes).await?;
+        let valide = self.voyages_droits(a).await?.contains(&Action::VoyagesValider);
         let serie_id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_sortie_serie (id, etablissement_id, libelle, jour_semaine, heure_debut, heure_fin, du, au, cree_par_user_id)
@@ -1432,7 +1471,7 @@ impl PgEnt {
                 &v,
             )
             .await?;
-            poser_publics(&mut t, a, s.id, &m.classes, &m.groupes).await?;
+            poser_publics(&mut t, a, s.id, &m.classes, &m.groupes, valide).await?;
             journaliser(
                 &mut t,
                 a,
@@ -1646,8 +1685,12 @@ impl PgEnt {
                 o(&v.paiement_modalites),
             ),
         ];
+        // Un changement de pays (ou de destination) rend la déclaration Ariane à refaire.
+        let declaration_retiree = (s.pays != v.pays || s.destination != saisie.destination)
+            && crate::voyages_ariane::retirer_pour_changement(&mut t, a.etablissement_id, id, a.user_id).await?;
         let reset_liste = s.liste_confirmee_le.is_some()
             && (publics_changent
+                || (declaration_retiree && saisie.destination == "etranger")
                 || s.effectif_eleves_declare != saisie.effectif_eleves_declare
                 || s.effectif_mode != v.effectif_mode
                 || s.debut != saisie.debut
@@ -1698,7 +1741,7 @@ impl PgEnt {
         .fetch_one(&mut *t)
         .await
         .map_err(db)?;
-        poser_publics(&mut t, a, id, &saisie.classes, &saisie.groupes).await?;
+        poser_publics(&mut t, a, id, &saisie.classes, &saisie.groupes, acces.a(Action::VoyagesValider)).await?;
         // V3 (D-069, règle 2) : des dates modifiées déplacent les nuits retirées de l'internat, dans cette transaction.
         if s.debut != saisie.debut || s.fin != saisie.fin || etat_apres != s.etat {
             crate::voyages_argent_v3::internat_resynchroniser(&mut t, a, id, maintenant).await?;
@@ -1868,6 +1911,7 @@ impl PgEnt {
                     return Err(interdit());
                 }
                 etat = crate::voyages::apres_validation_pedagogique(&ctx).into();
+                accepter_eleves_et_classes(&mut t, a, id).await?;
                 evenement = "voyages.validee_pedagogie";
             }
             Commande::DemanderModifications => {
@@ -1995,6 +2039,8 @@ impl PgEnt {
                 if !acces.a(Action::VoyagesAutoriser) {
                     return Err(interdit());
                 }
+                // V8a : public, un voyage ne s'autorise qu'avec une délibération du CA favorable et exécutoire (VOY-118).
+                crate::voyages_deliberation::exiger_executoire(&mut t, a, &s).await?;
                 // V0b : un budget validé est exigé, et le prix annoncé aux familles est figé (NX-55).
                 if ctx.a_budget() {
                     if let Some(ev) = crate::voyages_budget_repo::figer_a_l_autorisation(
@@ -2008,7 +2054,12 @@ impl PgEnt {
                         extra.push(ev);
                     }
                 }
+                if s.liste_confirmee_le.is_some() {
+                    // V9a (R-SV10) : la liste déjà confirmée ferait passer la sortie « prête ».
+                    crate::voyages_ariane::exiger_declaration(&mut t, a, &s).await?;
+                }
                 etat = crate::voyages::apres_autorisation(s.liste_confirmee_le.is_some()).into();
+                accepter_eleves_et_classes(&mut t, a, id).await?;
                 evenement = "voyages.autorisee";
             }
             Commande::ConfirmerListe => {
@@ -2025,6 +2076,8 @@ impl PgEnt {
                 }
                 liste = (Some(Utc::now()), Some(a.user_id));
                 if s.etat == "ouverte" {
+                    // V9a (R-SV10) : à l'étranger, pas de « prête » sans déclaration Ariane.
+                    crate::voyages_ariane::exiger_declaration(&mut t, a, &s).await?;
                     etat = "prete".into();
                 }
                 evenement = "voyages.liste_confirmee";
@@ -2386,9 +2439,10 @@ impl PgEnt {
             .await
             .map_err(db)?
         };
+        let profil = self.profil_champs_conn(&mut t, a.etablissement_id, a.user_id, a.role).await?;
         let mut out = Vec::new();
         for (c, g, libelle) in cibles {
-            let eleves = sqlx::query_as::<_, Candidat>(
+            let mut eleves = sqlx::query_as::<_, Candidat>(
                 "SELECT e.id AS eleve_id, e.nom, e.prenom,
                         EXISTS (SELECT 1 FROM ent_sortie_participant sp
                                  WHERE sp.sortie_id = $2 AND sp.eleve_id = e.id
@@ -2410,6 +2464,9 @@ impl PgEnt {
             .fetch_all(&mut *t)
             .await
             .map_err(db)?;
+            let ids: Vec<Uuid> = eleves.iter().map(|e| e.eleve_id).collect();
+            let caches = self.proteges_caches_conn(&mut t, a.etablissement_id, a.role, &profil, &ids).await?;
+            eleves.retain(|e| !caches.contains(&e.eleve_id));
             out.push(CandidatsClasse {
                 classe_id: c,
                 groupe_id: g,
@@ -2481,6 +2538,11 @@ impl PgEnt {
         .map_err(db)?
         .into_iter()
         .collect();
+        // Un élève sous confidentialité renforcée est introuvable pour un tiers : il est refusé comme un inconnu.
+        let profil = self.profil_champs_conn(&mut t, a.etablissement_id, a.user_id, a.role).await?;
+        let caches = self.proteges_caches_conn(&mut t, a.etablissement_id, a.role, &profil, &eleves).await?;
+        // Ajouté par le seul porteur : inscrit, mais sa santé reste fermée hors des classes validées par la direction.
+        let accepte = acces.a(Action::VoyagesParticipants) || acces.a(Action::VoyagesValider);
         let mut res = ResultatAjout {
             ajoutes: vec![],
             deja: vec![],
@@ -2491,7 +2553,7 @@ impl PgEnt {
             if !vus.insert(e) {
                 continue;
             }
-            if !valides.contains(&e) {
+            if !valides.contains(&e) || caches.contains(&e) {
                 res.refuses.push(e);
                 continue;
             }
@@ -2510,10 +2572,11 @@ impl PgEnt {
                 }
                 Some((pid, etat)) => {
                     sqlx::query(
-                        "UPDATE ent_sortie_participant SET etat = 'inscrit', modifie_le = now() WHERE id = $1 AND etablissement_id = $2",
+                        "UPDATE ent_sortie_participant SET etat = 'inscrit', modifie_le = now(), valide_direction = $3 WHERE id = $1 AND etablissement_id = $2",
                     )
                     .bind(pid)
                     .bind(a.etablissement_id)
+                    .bind(accepte)
                     .execute(&mut *t)
                     .await
                     .map_err(db)?;
@@ -2533,14 +2596,15 @@ impl PgEnt {
                 None => {
                     let pid = Uuid::new_v4();
                     sqlx::query(
-                        "INSERT INTO ent_sortie_participant (id, etablissement_id, sortie_id, eleve_id, cree_par_user_id)
-                         VALUES ($1,$2,$3,$4,$5)",
+                        "INSERT INTO ent_sortie_participant (id, etablissement_id, sortie_id, eleve_id, cree_par_user_id, valide_direction)
+                         VALUES ($1,$2,$3,$4,$5,$6)",
                     )
                     .bind(pid)
                     .bind(a.etablissement_id)
                     .bind(id)
                     .bind(e)
                     .bind(a.user_id)
+                    .bind(accepte)
                     .execute(&mut *t)
                     .await
                     .map_err(db)?;
@@ -2560,6 +2624,30 @@ impl PgEnt {
         t.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&ev);
         Ok(res)
+    }
+
+    /// La direction accepte les élèves et les classes ajoutés par le porteur depuis la validation : leur santé s'ouvre à
+    /// l'encadrement (audit du 2026-12-22, 03-02). Rend le nombre d'élèves qui attendaient. Tracé au journal.
+    pub async fn voyage_participants_accepter(&self, a: &Acteur<'_>, id: Uuid) -> Result<u64, EntDbError> {
+        let mut t = tx(self, a).await?;
+        crate::voyages_argent_repo::verrou_sortie(&mut t, id).await?;
+        let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
+        if !acces.a(Action::VoyagesValider) {
+            return Err(interdit());
+        }
+        if matches!(s.etat.as_str(), "brouillon" | "soumise") {
+            return Err(refus(RefusMetier::Conflit, "Validez d'abord la pédagogie de la sortie."));
+        }
+        let n = accepter_eleves_et_classes(&mut t, a, id).await?;
+        journaliser(
+            &mut t,
+            a,
+            id,
+            Fait { apres: Some(format!("{n} élève(s) accepté(s)")), ..Fait::simple("participants_acceptes") },
+        )
+        .await?;
+        t.commit().await.map_err(db)?;
+        Ok(n)
     }
 
     /// VOY-145 : désistement à la demande de la famille, avec motif codé et date. La liste confirmée
@@ -2935,6 +3023,17 @@ pub(crate) async fn rouvrir_liste(
     ])
 }
 
+/// Vrai si la direction a accepté le participant `p` de la sortie `s` : lui-même, ou sa classe (son groupe) à la date de
+/// la sortie. Sinon, sa santé reste fermée à l'encadrement (S7).
+pub(crate) const PARTICIPANT_ACCEPTE: &str = "(p.valide_direction OR EXISTS (
+    SELECT 1 FROM ent_sortie_public pb
+      JOIN ent_affectation af ON af.etablissement_id = pb.etablissement_id
+                             AND (af.classe_id = pb.classe_id OR af.groupe_id = pb.groupe_id)
+     WHERE pb.etablissement_id = p.etablissement_id AND pb.sortie_id = p.sortie_id
+       AND pb.valide_direction AND af.eleve_id = p.eleve_id
+       AND af.date_debut <= (s.debut AT TIME ZONE 'Europe/Paris')::date
+       AND (af.date_fin IS NULL OR af.date_fin >= (s.debut AT TIME ZONE 'Europe/Paris')::date)))";
+
 pub(crate) async fn liste_participants(
     conn: &mut PgConnection,
     a: &Acteur<'_>,
@@ -2942,19 +3041,21 @@ pub(crate) async fn liste_participants(
     etats: &[&str],
 ) -> Result<Vec<ParticipantVue>, EntDbError> {
     let etats: Vec<String> = etats.iter().map(|x| x.to_string()).collect();
-    sqlx::query_as::<_, ParticipantVue>(
-        "SELECT sp.id, sp.eleve_id, e.nom, e.prenom, sp.etat,
+    sqlx::query_as::<_, ParticipantVue>(&format!(
+        "SELECT p.id, p.eleve_id, e.nom, e.prenom, p.etat,
                 (SELECT c.libelle FROM ent_affectation af JOIN ent_classe c ON c.id = af.classe_id
                   WHERE af.etablissement_id = e.etablissement_id AND af.eleve_id = e.id AND af.classe_id IS NOT NULL
                     AND af.date_debut <= ($3::timestamptz AT TIME ZONE 'Europe/Paris')::date
                     AND (af.date_fin IS NULL OR af.date_fin >= ($3::timestamptz AT TIME ZONE 'Europe/Paris')::date)
-                  ORDER BY af.date_debut DESC LIMIT 1) AS classe
-           FROM ent_sortie_participant sp
-           JOIN ent_eleve e ON e.etablissement_id = sp.etablissement_id AND e.id = sp.eleve_id
-          WHERE sp.etablissement_id = $1 AND sp.sortie_id = $2
-            AND (cardinality($4::text[]) = 0 OR sp.etat = ANY($4))
+                  ORDER BY af.date_debut DESC LIMIT 1) AS classe,
+                NOT {PARTICIPANT_ACCEPTE} AS en_attente_direction
+           FROM ent_sortie_participant p
+           JOIN ent_sortie s ON s.etablissement_id = p.etablissement_id AND s.id = p.sortie_id
+           JOIN ent_eleve e ON e.etablissement_id = p.etablissement_id AND e.id = p.eleve_id
+          WHERE p.etablissement_id = $1 AND p.sortie_id = $2
+            AND (cardinality($4::text[]) = 0 OR p.etat = ANY($4))
           ORDER BY e.nom, e.prenom",
-    )
+    ))
     .bind(a.etablissement_id)
     .bind(s.id)
     .bind(s.debut)
@@ -3359,11 +3460,9 @@ impl PgEnt {
               WHERE sp.etablissement_id = $1
                 AND sp.etat NOT IN ('desiste','retire')
                 AND s.etat IN ('ouverte','prete','en_cours','rentree')
-                AND (EXISTS (SELECT 1 FROM ent_eleve_lien l
+                AND (EXISTS (SELECT 1 FROM ent_eleve_lien_famille l
                               WHERE l.etablissement_id = $1 AND l.eleve_id = sp.eleve_id AND l.user_id = $2
-                                AND l.suspendu_le IS NULL
-                                AND (l.date_debut IS NULL OR l.date_debut <= ent_aujourdhui_etab($1))
-                                AND (l.date_fin IS NULL OR l.date_fin >= ent_aujourdhui_etab($1)))
+                                AND l.autorite_parentale)
                   OR EXISTS (SELECT 1 FROM ent_eleve_compte c
                               WHERE c.etablissement_id = $1 AND c.eleve_id = sp.eleve_id AND c.user_id = $2))
               ORDER BY s.debut",
@@ -3396,11 +3495,9 @@ impl PgEnt {
                     SELECT 1 FROM ent_sortie_participant sp
                      WHERE sp.etablissement_id = $1 AND sp.sortie_id = s.id
                        AND sp.etat NOT IN ('desiste','retire')
-                       AND (EXISTS (SELECT 1 FROM ent_eleve_lien l
-                                     WHERE l.etablissement_id = $1 AND l.eleve_id = sp.eleve_id AND l.user_id = $2
-                                       AND l.suspendu_le IS NULL
-                                       AND (l.date_debut IS NULL OR l.date_debut <= ent_aujourdhui_etab($1))
-                                       AND (l.date_fin IS NULL OR l.date_fin >= ent_aujourdhui_etab($1)))
+                       AND (EXISTS (SELECT 1 FROM ent_eleve_lien_famille l
+                              WHERE l.etablissement_id = $1 AND l.eleve_id = sp.eleve_id AND l.user_id = $2
+                                AND l.autorite_parentale)
                          OR EXISTS (SELECT 1 FROM ent_eleve_compte c
                                      WHERE c.etablissement_id = $1 AND c.eleve_id = sp.eleve_id AND c.user_id = $2)))",
         )
