@@ -211,7 +211,7 @@ impl PgEnt {
                 SELECT 1 FROM ent_msg_participant pe
                   JOIN ent_eleve e ON e.etablissement_id = pe.etablissement_id AND e.id = pe.eleve_id
                  WHERE pe.etablissement_id = $1 AND pe.fil_id = $2 AND pe.au IS NULL AND pe.cote = 'eleve'
-                   AND (e.date_naissance IS NULL OR e.date_naissance + INTERVAL '18 years' > ent_aujourdhui_etab($1)))
+                   AND NOT ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab($1)))
                AND EXISTS (
                 SELECT 1 FROM ent_msg_participant pa
                  WHERE pa.etablissement_id = $1 AND pa.fil_id = $2 AND pa.au IS NULL AND pa.cote = 'etablissement')",
