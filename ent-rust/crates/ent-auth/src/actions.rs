@@ -1043,6 +1043,9 @@ pub enum Action {
     /// Socle 45, lot BIB2 (CDI-150 à CDI-170) : cartes d'emprunteur, prêt, retour, prolongation au comptoir ; identité
     /// minimale de l'emprunteur (R-CDI21). Jamais la direction par défaut : les lectures d'un élève ne la regardent pas (R-CDI1).
     CdiPreter,
+    /// Socle 26, lot B5c : consulter, **sans export**, les demandes pseudonymisées du fonds social dont on est membre de la
+    /// commission (`brs_fonds_membre`). Donné par l'appartenance à la commission, jamais par un rôle ; chaque lecture est journalisée.
+    BoursesCommissionLire,
 }
 
 /// Sur quoi une action s'applique.
@@ -1574,6 +1577,8 @@ impl Action {
         SanteRegistreLire,
         SantePremiersSecours,
         SanteMouvementsLire,
+        // Socle 26, lot B5c (tout en fin de catalogue : le catalogue historique est repéré par position).
+        BoursesCommissionLire,
     }
 
     pub fn code(self) -> &'static str {
@@ -2022,6 +2027,7 @@ impl Action {
             Self::SanteRegistreLire => "sante.registre.lire",
             Self::SantePremiersSecours => "sante.premiers_secours",
             Self::SanteMouvementsLire => "sante.mouvements.lire",
+            Self::BoursesCommissionLire => "bourses.commission_lire",
             Self::EquipesGerer => "equipes.gerer",
             Self::SignatureHabiliter => "signature.habiliter",
             Self::StructureGerer => "structure.gerer",
@@ -2483,6 +2489,7 @@ impl Action {
             Self::SanteRegistreLire => "Consulter et exporter le registre des mouvements et urgences (chaque lecture est tracée)",
             Self::SantePremiersSecours => "Saisir un mouvement de premiers secours quand l'infirmerie est fermée (codes, sans texte libre)",
             Self::SanteMouvementsLire => "Voir qui est à l'infirmerie maintenant, sans motif ni soin",
+            Self::BoursesCommissionLire => "Consulter, sans export, les demandes pseudonymisées du fonds social dont on est membre de la commission",
             Self::EquipesGerer => "Constituer, modifier et clore les équipes (conseil pédagogique, cellule de veille, équipe éducative) — sans droit sur les élèves",
             Self::SignatureHabiliter => "Habiliter à signer au nom de l'établissement et organiser l'intérim de direction",
             Self::StructureGerer => "Gérer les groupes et leurs classes d'origine (créer, générer, modifier, fermer)",
@@ -2952,6 +2959,7 @@ impl Action {
             | Self::DocumentsCourrierGerer
             | Self::AutorisationsGerer
             | Self::AutorisationsParametrer
+            | Self::BoursesCommissionLire
             | Self::FormulairesValider => &[Portee::Etablissement],
             | Self::ConformiteLire
             | Self::ConformiteGerer
@@ -5767,7 +5775,9 @@ mod f1_droits_fins {
         // `cahier.exporter`) sont ajoutés après eux.
         // Socle 34, lot S1 : six droits ; avant eux, les droits du socle 13 (D0 puis D1 à D10).
         // Socle 34, lot S2a : cinq droits en fin de catalogue, après ceux de S1.
-        let n = Action::TOUTES.len() - 5;
+        // Socle 26, lot B5c : `bourses.commission_lire` ferme le catalogue, après ces cinq droits.
+        assert_eq!(Action::TOUTES[Action::TOUTES.len() - 1], Action::BoursesCommissionLire);
+        let n = Action::TOUTES.len() - 6;
         assert_eq!(Action::TOUTES[n], Action::SanteEnvoyer);
         assert_eq!(Action::TOUTES[n + 4], Action::SanteMouvementsLire);
         let n = n - 6;
