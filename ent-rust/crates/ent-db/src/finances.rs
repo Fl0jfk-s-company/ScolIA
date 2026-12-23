@@ -2830,6 +2830,26 @@ pub(crate) struct EcheanceRow {
     pub montant_centimes: i64,
     pub date_echeance: NaiveDate,
     pub prelevement: Option<String>,
+    /// Suite du dernier prélèvement rejeté : `representation` ou `manuel`.
+    pub rejet_suite: Option<String>,
+}
+
+/// Factures émises de l'établissement qu'il reste à régler : leur nombre et le reste dû, en centimes. Même règle que
+/// [`FactureRow::reste`] (encaissements et avoirs imputés ; ni brouillon ni avoir), calculée en base sur **toutes** les pièces.
+pub(crate) async fn impayes_etablissement(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<(i64, i64), EntDbError> {
+    sqlx::query_as(&format!(
+        "SELECT count(*)::BIGINT, coalesce(sum(x.total_centimes - x.encaisse - x.avoirs), 0)::BIGINT
+           FROM ({SELECT_FACTURE}
+                  WHERE f.etablissement_id = $1 AND f.type_piece = 'facture' AND f.statut = 'emise') x
+          WHERE x.total_centimes > x.encaisse + x.avoirs"
+    ))
+    .bind(etab)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)
 }
 
 /// Échéances d'une facture avec leur couverture (encaissements + avoirs imputés,
@@ -2843,7 +2863,21 @@ pub(crate) async fn echeances_couvertes(
         "SELECT e.id, e.rang, e.libelle, e.montant_centimes, e.date_echeance,
                 (SELECT p.statut FROM ent_fac_sepa_prelevement p
                   WHERE p.etablissement_id = e.etablissement_id AND p.echeance_id = e.id
-                    AND p.statut IN ('prevu', 'exporte', 'execute') LIMIT 1) AS prelevement
+                    AND p.statut IN ('prevu', 'exporte', 'execute') LIMIT 1) AS prelevement,
+                -- « representation » ne vaut que si la préparation reprendra vraiment l'échéance : foyer resté en
+                -- prélèvement et mandat actif. Sinon la famille attendrait un prélèvement qui ne viendra pas.
+                (SELECT CASE WHEN r.suite = 'representation'
+                              AND NOT EXISTS (SELECT 1 FROM ent_fin_compte_payeur cp
+                                               WHERE cp.etablissement_id = p.etablissement_id AND cp.foyer_id = p.foyer_id
+                                                 AND cp.mode_paiement = 'manuel')
+                              AND EXISTS (SELECT 1 FROM ent_fac_sepa_mandat m
+                                           WHERE m.etablissement_id = p.etablissement_id AND m.foyer_id = p.foyer_id
+                                             AND m.statut = 'actif')
+                             THEN 'representation' ELSE 'manuel' END
+                   FROM ent_fac_sepa_prelevement p
+                   LEFT JOIN ent_fin_rejet r ON r.etablissement_id = p.etablissement_id AND r.prelevement_id = p.id
+                  WHERE p.etablissement_id = e.etablissement_id AND p.echeance_id = e.id AND p.statut = 'rejete'
+                  ORDER BY p.rejete_at DESC NULLS LAST, p.presentation DESC LIMIT 1) AS rejet_suite
            FROM ent_fac_echeance e
           WHERE e.etablissement_id = $1 AND e.facture_id = $2 ORDER BY e.rang",
     )
@@ -2880,6 +2914,10 @@ pub(crate) fn echeance_dto(e: &EcheanceRow, couvert: i64, today: NaiveDate) -> E
         couvert_centimes: couvert,
         etat: etat.into(),
         prelevement: e.prelevement.clone(),
+        rejet_suite: e
+            .rejet_suite
+            .clone()
+            .filter(|_| e.prelevement.is_none() && couvert < e.montant_centimes),
     }
 }
 
@@ -2901,7 +2939,9 @@ pub(crate) async fn comptes_payeurs(
     Ok(rows.into_iter().map(|r| r.0).collect())
 }
 
-/// Notification interne (D0) aux payeurs d'un foyer, idempotente par événement.
+/// Notification aux payeurs d'un foyer, idempotente par événement : message dans l'ENT **puis e-mail et push mobile**
+/// selon leurs préférences (service de notifications, `notif_modules`). Les envois externes sont **neutres** (aucun montant
+/// ni motif : `canal_externe_neutre`, kinds `fin.*`) ; le détail se lit dans l'ENT, derrière l'authentification.
 pub(crate) async fn notifier_payeurs(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -2911,26 +2951,18 @@ pub(crate) async fn notifier_payeurs(
     titre: &str,
     corps: &str,
 ) -> Result<i64, EntDbError> {
-    let mut n = 0;
-    for user in comptes_payeurs(conn, etab, foyer).await? {
-        let r = sqlx::query(
-            "INSERT INTO ent_notification (id, etablissement_id, destinataire_user_id, kind, titre, corps, source_event_id)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)
-             ON CONFLICT (source_event_id, destinataire_user_id, kind) DO NOTHING",
-        )
-        .bind(Uuid::new_v4())
-        .bind(etab)
-        .bind(user)
-        .bind(kind)
-        .bind(titre)
-        .bind(corps)
-        .bind(evenement)
-        .execute(&mut *conn)
-        .await
-        .map_err(db)?;
-        n += r.rows_affected() as i64;
-    }
-    Ok(n)
+    let comptes = comptes_payeurs(conn, etab, foyer).await?;
+    let avis = crate::notif_modules::Avis {
+        etablissement_id: etab,
+        kind,
+        titre,
+        corps,
+        eleve_id: None,
+        objet_id: foyer,
+        cle: format!("fin:{evenement}:{kind}"),
+    };
+    crate::notif_modules::notifier_comptes(conn, &avis, &comptes).await?;
+    Ok(comptes.len() as i64)
 }
 
 pub(crate) fn euros(c: i64) -> String {

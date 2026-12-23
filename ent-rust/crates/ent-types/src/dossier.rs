@@ -750,3 +750,21 @@ pub struct SeparationsBody {
 pub struct SeparationsResultatDto {
     pub appliquees: usize,
 }
+
+/// Ce que lit un titulaire de l'autorité parentale visé par une interdiction (`GET /dossier/responsables-interdits/reglage`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReglageResponsableInterditDto {
+    /// `false` (défaut) : rien. `true` : notes et bulletins, hors interdiction de communication et ordonnance de protection.
+    pub lit_scolarite: bool,
+    pub motif: Option<String>,
+    pub modifie_le: Option<DateTime<Utc>>,
+}
+
+/// Corps de `PUT /dossier/responsables-interdits/reglage` ; motif obligatoire pour ouvrir.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReglageResponsableInterditBody {
+    pub lit_scolarite: bool,
+    #[serde(default)]
+    pub motif: Option<String>,
+}

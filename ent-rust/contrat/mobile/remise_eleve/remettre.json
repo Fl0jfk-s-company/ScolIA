@@ -1,0 +1,14 @@
+{
+  "corps": {
+    "a": "2027-03-08T14:30:00Z",
+    "eleve_id": "00000000-0000-0000-0000-000000000007",
+    "id": "00000000-0000-0000-0000-00000000001e",
+    "issue": "remis",
+    "motif": "sortie_anticipee",
+    "personne_id": "00000000-0000-0000-0000-000000000015",
+    "relation": "Père",
+    "verdict": "autorisee"
+  },
+  "route": "POST /accueil/remises",
+  "statut": 201
+}

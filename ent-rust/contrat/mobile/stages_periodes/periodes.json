@@ -1,0 +1,38 @@
+{
+  "corps": [
+    {
+      "annee_id": "00000000-0000-0000-0000-000000000002",
+      "au": "2027-02-05",
+      "dispositif_code": "stage_observation",
+      "du": "2027-02-01",
+      "etat": "publiee",
+      "id": "00000000-0000-0000-0000-000000000001",
+      "libelle": "Stage d'observation de 3e",
+      "motif": null,
+      "publics": [
+        {
+          "classe_id": "00000000-0000-0000-0000-000000000003",
+          "eleve_id": null,
+          "groupe_id": null
+        }
+      ],
+      "type": "collective",
+      "version": 2
+    },
+    {
+      "annee_id": "00000000-0000-0000-0000-000000000002",
+      "au": "2027-05-21",
+      "dispositif_code": "stage_observation",
+      "du": "2027-05-10",
+      "etat": "brouillon",
+      "id": "00000000-0000-0000-0000-000000000004",
+      "libelle": "Stage individuel de 2de",
+      "motif": "Projet d'orientation",
+      "publics": [],
+      "type": "individuelle",
+      "version": 1
+    }
+  ],
+  "route": "GET /stages/periodes",
+  "statut": 200
+}

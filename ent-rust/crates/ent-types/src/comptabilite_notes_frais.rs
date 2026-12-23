@@ -268,3 +268,10 @@ pub struct JustificatifDeposeDto {
     pub mime: String,
     pub taille_octets: i64,
 }
+
+/// Lien pré-signé court vers un justificatif.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LienJustificatifDto {
+    pub url: String,
+    pub expires_at: i64,
+}

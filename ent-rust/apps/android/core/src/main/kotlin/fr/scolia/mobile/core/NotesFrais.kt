@@ -216,7 +216,7 @@ object NotesFrais {
     fun intentionDeposer(nom: String, taille: Int) = "ndf-justificatif:$nom:$taille"
 }
 
-private fun chemin(id: String, suite: String) = "/comptabilite/notes-frais/${ApiClient.seg(id)}/$suite"
+private fun cheminNdf(id: String, suite: String) = "/comptabilite/notes-frais/${ApiClient.seg(id)}/$suite"
 
 suspend fun ApiClient.notesFrais(portee: String): List<NoteFrais> =
     get("/comptabilite/notes-frais?portee=${ApiClient.q(portee)}", ListSerializer(NoteFrais.serializer()))
@@ -236,13 +236,13 @@ suspend fun ApiClient.creerNoteFrais(corps: CreerNoteFraisBody, cle: String? = n
     post("/comptabilite/notes-frais", json.encodeToString(CreerNoteFraisBody.serializer(), corps), NoteFraisDetail.serializer(), cle = cle)
 
 suspend fun ApiClient.soumettreNoteFrais(id: String, cle: String? = null): NoteFraisDetail =
-    post(chemin(id, "soumettre"), "{}", NoteFraisDetail.serializer(), cle = cle)
+    post(cheminNdf(id, "soumettre"), "{}", NoteFraisDetail.serializer(), cle = cle)
 
 suspend fun ApiClient.validerNoteFrais(id: String, cle: String? = null): NoteFraisDetail =
-    post(chemin(id, "valider"), "{}", NoteFraisDetail.serializer(), cle = cle)
+    post(cheminNdf(id, "valider"), "{}", NoteFraisDetail.serializer(), cle = cle)
 
 private suspend fun ApiClient.deciderNote(id: String, geste: String, motif: String, cle: String?): NoteFraisDetail =
-    post(chemin(id, geste), json.encodeToString(DecisionNoteFraisBody.serializer(), DecisionNoteFraisBody(motif.trim().ifEmpty { null })), NoteFraisDetail.serializer(), cle = cle)
+    post(cheminNdf(id, geste), json.encodeToString(DecisionNoteFraisBody.serializer(), DecisionNoteFraisBody(motif.trim().ifEmpty { null })), NoteFraisDetail.serializer(), cle = cle)
 
 suspend fun ApiClient.refuserNoteFrais(id: String, motif: String, cle: String? = null) = deciderNote(id, "refuser", motif, cle)
 suspend fun ApiClient.renvoyerNoteFrais(id: String, motif: String, cle: String? = null) = deciderNote(id, "renvoyer", motif, cle)

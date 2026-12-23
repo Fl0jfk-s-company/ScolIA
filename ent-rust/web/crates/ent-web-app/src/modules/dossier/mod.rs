@@ -9,6 +9,9 @@
 
 mod actions;
 pub mod modele;
+mod responsables_interdits;
+
+pub use responsables_interdits::PageResponsablesInterdits;
 
 use ent_web_api::{ApiError, EntreeChronologieDto, FicheEleveDto, ResponsableDto};
 use ent_web_ui::{
@@ -20,7 +23,7 @@ use leptos_meta::Title;
 use leptos_router::hooks::use_params_map;
 use uuid::Uuid;
 
-use crate::noyau::coquille::use_droits;
+use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
 use crate::noyau::session;
@@ -130,6 +133,7 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
     let sections = sections_accessibles(&fiche, famille);
     let alertes = fiche.alertes.clone();
     let interdictions = fiche.interdictions.clone();
+    let moteur = use_droits_moteur();
     let protections = fiche.protections.clone();
     let contacts = fiche.contacts.clone();
     let liste_responsables = fiche.responsables.clone();
@@ -192,6 +196,10 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
                         </li>
                     }
                 }).collect_view()}</ul>
+                <p>"Un responsable visé par une interdiction ne lit rien dans son espace, sauf réglage contraire de la direction."</p>
+                <Show when=move || moteur.with(|d| d.a("remise.interdire"))>
+                    <a href=navigation::RESPONSABLES_INTERDITS>"Régler ce qu'il peut lire"</a>
+                </Show>
             </Alerte>
         })}
 

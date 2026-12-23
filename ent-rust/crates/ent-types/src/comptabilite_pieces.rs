@@ -18,7 +18,7 @@ pub struct DeposerPieceBody {
     /// `web` (défaut) ou `mobile`.
     #[serde(default)]
     pub canal: Option<String>,
-    /// `facture` (défaut), `releve`, `note_de_frais` ou `autre` : une pièce qui n'est pas une facture est classée sans écriture.
+    /// `facture` (défaut), `releve` ou `autre` : une pièce qui n'est pas une facture est classée sans écriture.
     #[serde(default)]
     pub type_piece: Option<String>,
     /// Fournisseur indiqué par la personne qui dépose (facultatif : la lecture le propose d'après le SIREN ou l'IBAN).
@@ -153,7 +153,7 @@ pub struct ValiderPieceBody {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClasserPieceBody {
-    /// `releve`, `note_de_frais` ou `autre`.
+    /// `releve` ou `autre`.
     pub type_piece: String,
 }
 

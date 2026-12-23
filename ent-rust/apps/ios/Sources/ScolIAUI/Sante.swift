@@ -24,18 +24,7 @@ private func heureHm(_ iso: String?) -> String? {
     return iso.count >= 16 ? String(iso.dropFirst(11).prefix(5)) : iso
 }
 
-private struct MasqueCapture: ViewModifier {
-    @State private var capture = UIScreen.main.isCaptured
-    func body(content: Content) -> some View {
-        content
-            .overlay { if capture { Color(.systemBackground).ignoresSafeArea().overlay { Text("Contenu masqué pendant la recopie de l'écran.").padding() } } }
-            .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in capture = UIScreen.main.isCaptured }
-    }
-}
-
-private extension View {
-    func masqueSiCapture() -> some View { modifier(MasqueCapture()) }
-}
+// `masqueSiCapture()` : défini dans Inclusion.swift (même code ; le doublon privé empêchait la compilation iOS).
 
 /// Exécute une écriture de santé : session perdue, appli trop ancienne, sinon le message du serveur (`nil` : réussi).
 @MainActor

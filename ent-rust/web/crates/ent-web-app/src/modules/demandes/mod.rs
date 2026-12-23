@@ -93,7 +93,7 @@ fn PorteUnique(guichet: Guichet) -> impl IntoView {
                 <ul class="ui-liste">
                     {raccourcis.into_iter().map(|r| view! {
                         <li class="ui-liste__element">
-                            <a class="ui-bouton ui-bouton--secondaire" href=r.lien>{r.libelle}</a>
+                            <a class="ui-btn ui-btn--secondaire" href=r.lien>{r.libelle}</a>
                         </li>
                     }).collect_view()}
                 </ul>
@@ -125,7 +125,7 @@ fn LigneNature(nature: NatureGuichet, choisie: RwSignal<Option<NatureGuichet>>) 
                 <span class="ui-liste__detail">{delai}{service}</span>
             </div>
             {match dedie {
-                Some(lien) => view! { <a class="ui-bouton ui-bouton--secondaire" href=lien aria-label=accessible>"Ouvrir le formulaire"</a> }.into_any(),
+                Some(lien) => view! { <a class="ui-btn ui-btn--secondaire" href=lien aria-label=accessible>"Ouvrir le formulaire"</a> }.into_any(),
                 None => view! {
                     <Bouton variante=Variante::Secondaire taille=Taille::Compacte libelle_accessible=accessible
                         on_click=Callback::new(move |_| choisie.set(Some(n.clone())))>
@@ -220,7 +220,7 @@ pub fn PageMesDemandes() -> impl IntoView {
             titre="Mes demandes".to_string()
             sous_titre="Où en est chacune de vos demandes.".to_string()
         >
-            <a class="ui-bouton ui-bouton--primaire" href="/web/demandes">"Faire une demande"</a>
+            <a class="ui-btn ui-btn--primaire" href="/web/demandes">"Faire une demande"</a>
         </EnTetePage>
         <RetourEcriture ecriture=ecriture/>
         {move || match liste.get() {

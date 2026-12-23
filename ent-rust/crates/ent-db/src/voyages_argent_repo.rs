@@ -2297,3 +2297,25 @@ async fn construire_csv(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne
     }
     Ok(Csv { texte: out, lignes: n })
 }
+
+/// Total couvert par les familles et les aides pour une sortie (la somme des « versé » de chaque part), pour le bilan financier
+/// (V11a) : un seul nombre, sans nom, quel que soit l'effectif (aucun masquage : l'appelant a déjà son droit).
+pub(crate) async fn recettes_totales(conn: &mut PgConnection, s: &SortieLigne, etab: Uuid) -> Result<i64, EntDbError> {
+    let jour = jour_etab(conn, etab).await?;
+    let (lignes, _) = calculer(conn, etab, s, jour).await?;
+    let mut total = 0i64;
+    for l in &lignes {
+        total = somme(total, l.sit.verse_centimes)?;
+    }
+    // Frais retenus à un participant sorti (désisté, retiré) : le net encaissé (versé moins remboursé) reste une
+    // recette de la sortie ; sans lui le bilan montrerait un faux déficit pris en charge par l'établissement.
+    let etats = etats_participants(conn, etab, s.id).await?;
+    let cash = verses_cash(conn, etab, s.id).await?;
+    for ((participant, _compte), net) in cash {
+        let sorti = etats.get(&participant).is_some_and(|e| !ETATS_PAYANTS.contains(&e.as_str()));
+        if sorti && net > 0 {
+            total = somme(total, net)?;
+        }
+    }
+    Ok(total)
+}

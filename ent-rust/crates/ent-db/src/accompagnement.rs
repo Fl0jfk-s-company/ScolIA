@@ -1029,18 +1029,15 @@ impl PgEnt {
         Ok(par_eleve.into_values().collect())
     }
 
-    /// Règle famille des besoins particuliers (IN0, DINC-03, §10 du socle 35) : lien **communicant** (actif à la date,
-    /// non suspendu, aucune interdiction de communication visant la personne), **autorité parentale**, élève **mineur**.
+    /// Règle famille des besoins particuliers (IN0, DINC-03, §10 du socle 35) : lien **famille** (actif à la date,
+    /// non suspendu, aucune interdiction visant la personne), **autorité parentale**, élève **mineur**.
     pub(crate) async fn parent_titulaire_eleve_mineur(
         &self,
         etab: Uuid,
         parent_user_id: Uuid,
         eleve_id: Uuid,
     ) -> Result<bool, EntDbError> {
-        let Some((_, autorite)) = self.foyers.lien_communicant(etab, parent_user_id, eleve_id).await? else {
-            return Ok(false);
-        };
-        if !autorite {
+        if !self.foyers.est_titulaire_autorise(etab, parent_user_id, eleve_id).await? {
             return Ok(false);
         }
         // Contre-revue IN0 (M2) : majorité **et émancipation** (l'émancipation met fin à l'autorité parentale, C. civ.

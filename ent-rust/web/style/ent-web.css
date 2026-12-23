@@ -22,6 +22,7 @@
 @import "competences.css";
 @import "competences-suivi.css";
 @import "personnels-revue.css";
+@import "periscolaire.css";
 @import "grille-notes.css";
 @import "rgpd-droits.css";
 @import "discipline.css";
@@ -34,6 +35,8 @@
 @import "finances-comptes.css";
 @import "sante-inaptitudes.css";
 @import "matieres-offre.css";
+@import "pilotage.css";
+@import "cdi.css";
 
 /* --- Commun --------------------------------------------------------------- */
 .lien-evitement {

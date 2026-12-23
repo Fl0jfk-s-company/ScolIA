@@ -229,10 +229,11 @@ pub(crate) async fn titulaires_destinataires(
     etab: Uuid,
     eleve: Uuid,
     jour: NaiveDate,
+    vue: &'static str,
 ) -> Result<Vec<DestinataireDoc>, EntDbError> {
-    let lignes: Vec<(Uuid, String, Option<String>, bool)> = sqlx::query_as(
+    let lignes: Vec<(Uuid, String, Option<String>, bool)> = sqlx::query_as(&format!(
         "SELECT p.id, p.nom, p.prenom, p.user_id IS NOT NULL
-           FROM ent_eleve_lien l
+           FROM {vue} l
            JOIN ent_personne p ON p.etablissement_id = l.etablissement_id AND p.id = l.personne_id
           WHERE l.etablissement_id = $1 AND l.eleve_id = $2
             AND l.autorite_parentale AND l.suspendu_le IS NULL
@@ -240,7 +241,7 @@ pub(crate) async fn titulaires_destinataires(
             AND (l.date_fin IS NULL OR l.date_fin >= $3)
             AND p.fusionnee_dans IS NULL
           ORDER BY p.nom, p.id",
-    )
+    ))
     .bind(etab)
     .bind(eleve)
     .bind(jour)
@@ -265,6 +266,22 @@ fn nom_complet(prenom: Option<&str>, nom: &str) -> String {
     match prenom.map(str::trim).filter(|p| !p.is_empty()) {
         Some(p) => format!("{p} {}", nom.trim()),
         None => nom.trim().to_string(),
+    }
+}
+
+pub(crate) const VUE_FAMILLE: &str = "ent_eleve_lien_famille";
+pub(crate) const VUE_ARGENT: &str = "ent_eleve_lien_actif";
+pub(crate) const VUE_DEFENSE: &str = "ent_eleve_lien_defense";
+
+/// Liens qui ouvrent un document (D-342). Un titulaire de l'autorité parentale visé par une interdiction ne reçoit rien sur
+/// l'enfant, sauf les documents financiers et la convocation disciplinaire (droits de la défense).
+pub(crate) fn vue_titulaires(nature: &str, domaine: Option<Domaine>) -> &'static str {
+    if domaine == Some(Domaine::Financier) {
+        VUE_ARGENT
+    } else if nature.starts_with("discipline.convocation") {
+        VUE_DEFENSE
+    } else {
+        VUE_FAMILLE
     }
 }
 
@@ -476,7 +493,7 @@ impl PgEnt {
                 None => Vec::new(),
             }
         } else {
-            titulaires_destinataires(&mut tx, a.etablissement_id, eleve_id, jour).await?
+            titulaires_destinataires(&mut tx, a.etablissement_id, eleve_id, jour, VUE_FAMILLE).await?
         };
         // Signataire désigné pour la nature : si l'émetteur n'est pas lui, « par délégation » (R-D3, §9.6).
         let designe: Option<(Option<Uuid>,)> = sqlx::query_as(

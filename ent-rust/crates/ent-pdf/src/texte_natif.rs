@@ -469,6 +469,9 @@ fn texte_du_flux(c: &[u8], polices: &HashMap<String, HashMap<u16, String>>) -> S
             }
         }
     }
+    // Une table ToUnicode peut associer un glyphe à U+0000 ou à un autre caractère de contrôle, que PostgreSQL refuse (0x00) ou qui ne
+    // s'affiche pas : retirés ici, les blancs restent.
+    let sortie: String = sortie.chars().filter(|c| !c.is_control() || c.is_whitespace()).collect();
     let t: String = sortie.lines().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");
     t.chars().take(MAX_CARACTERES_PAGE).collect()
 }
@@ -545,6 +548,16 @@ mod tests {
         let c = b"BT /F1 10 Tf [(\\311ch) 20 (\\351ance : 30/01/2027)] TJ ET";
         let t = texte_natif(&pdf_a_la_main(c, false));
         assert!(t.contains("Échéance : 30/01/2027"), "{t}");
+    }
+
+    #[test]
+    fn caracteres_de_controle_de_la_table_tounicode_retires() {
+        let cmap = b"1 beginbfchar\n<0001> <0000>\nendbfchar\n1 beginbfrange\n<0002> <0004> <0000>\nendbfrange\n1 beginbfchar\n<0041> <0041>\nendbfchar\n";
+        let table = lire_to_unicode(cmap);
+        assert_eq!(table.get(&1).map(String::as_str), Some("\0"), "la table porte bien un NUL");
+        let polices = HashMap::from([("F1".to_string(), table)]);
+        let t = texte_du_flux(b"BT /F1 12 Tf <0041000100410002000300040041> Tj ET", &polices);
+        assert_eq!(t, "AAA");
     }
 
     #[test]

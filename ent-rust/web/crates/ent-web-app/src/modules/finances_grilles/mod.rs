@@ -674,7 +674,7 @@ fn Publication(p: PublicationGrilleDto) -> impl IntoView {
         <section class="classe-section" aria-labelledby="grille-pub-titre">
             <h2 id="grille-pub-titre">"Grille publiée"</h2>
             <p>{format!("{} · version {} — {}", p.annee_scolaire, p.numero, p.libelle)}</p>
-            <table class="fin-tableau">
+            <table class="fin-tableau"><caption class="ui-sr">"Grille publiée"</caption>
                 <thead><tr>
                     <th scope="col">"Article"</th>
                     <th scope="col">"Concerne"</th>

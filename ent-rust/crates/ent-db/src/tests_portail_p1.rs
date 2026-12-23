@@ -146,3 +146,49 @@ async fn role_inconnu_refuse() {
     let r = ent.portail_aujourdhui(c.etablissement_id, c.direction.user_id, "pirate", instant()).await;
     assert!(matches!(r, Err(EntDbError::Forbidden)));
 }
+
+/// Tuiles de pilotage (modules récents) : codes réservés aux profils de gestion, chacune sous le droit de son module.
+const CODES_PILOTAGE: [&str; 8] = [
+    "compta.achats",
+    "compta.factures",
+    "paiements.lots",
+    "paiements.recouvrement",
+    "paie.suivi",
+    "bourses.instruction",
+    "examens.suivi",
+    "postbac.alertes",
+];
+
+#[tokio::test]
+async fn les_tuiles_de_pilotage_suivent_le_droit_de_chaque_module() {
+    let Some((ent, c)) = labo().await else { return };
+    let e = c.etablissement_id;
+
+    // Témoin : la direction organise les examens (droit d'établissement par défaut), donc reçoit la tuile.
+    let direction = page(&ent, e, c.direction.user_id, c.direction.role).await;
+    assert!(codes(&direction).contains(&"examens.suivi"), "témoin direction : {:?}", codes(&direction));
+    // Aucune source en erreur : chaque requête de pilotage est valide sur le schéma réel.
+    assert!(direction.tuiles.iter().all(|t| t.etat != EtatTuile::Indisponible), "{:?}", codes(&direction));
+    // Les tuiles de pilotage ne portent que des comptes : ni identité ni motif dans les lignes.
+    for t in direction.tuiles.iter().filter(|t| CODES_PILOTAGE.contains(&t.code.as_str())) {
+        assert!(t.lignes.len() <= 3, "{} : comptes seulement", t.code);
+    }
+
+    // Aucune tuile de pilotage pour les profils qui n'en ont pas l'usage, ni pour les familles et les élèves.
+    for (nom, user, role) in [
+        ("professeur", c.prof.user_id, c.prof.role),
+        ("CPE", c.cpe.user_id, c.cpe.role),
+        ("parent", c.parent_lea.user_id, c.parent_lea.role),
+    ] {
+        let p = page(&ent, e, user, role).await;
+        for code in CODES_PILOTAGE {
+            assert!(!codes(&p).contains(&code), "{nom} ne doit pas recevoir {code}");
+        }
+    }
+
+    // Le secrétariat n'a pas les droits financiers de la direction : pas de tuile de factures ni de paie.
+    let secr = page(&ent, e, c.administratif.user_id, c.administratif.role).await;
+    for interdit in ["compta.factures", "paiements.lots", "paie.suivi"] {
+        assert!(!codes(&secr).contains(&interdit), "le secrétariat ne doit pas recevoir {interdit}");
+    }
+}

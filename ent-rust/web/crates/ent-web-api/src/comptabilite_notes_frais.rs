@@ -13,7 +13,7 @@ impl ApiClient {
         &self,
         note: Uuid,
         ligne: Uuid,
-    ) -> Result<ent_types::comptabilite_pieces::LienAffichageDto, ApiError> {
+    ) -> Result<ent_types::comptabilite_notes_frais::LienJustificatifDto, ApiError> {
         self.appel(
             Methode::Get,
             &format!("/comptabilite/notes-frais/{note}/lignes/{ligne}/justificatif/lien"),

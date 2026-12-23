@@ -67,7 +67,7 @@ async fn lien_justificatif(
     State(st): State<AppState>,
     s: EntSession,
     Path((id, ligne)): Path<(Uuid, Uuid)>,
-) -> Res<Json<ent_types::comptabilite_pieces::LienAffichageDto>> {
+) -> Res<Json<ent_types::comptabilite_notes_frais::LienJustificatifDto>> {
     Ok(Json(st.ent.cg_lien_justificatif_a(s.etablissement_id, s.user_id, &s.role, id, ligne, Utc::now()).await.map_err(map_db)?))
 }
 
