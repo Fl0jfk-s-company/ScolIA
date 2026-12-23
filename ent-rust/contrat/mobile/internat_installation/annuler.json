@@ -1,0 +1,17 @@
+{
+  "corps": {
+    "id": "00000000-0000-4000-8000-000000000024",
+    "campagne_id": "00000000-0000-4000-8000-000000000022",
+    "eleve_id": "00000000-0000-4000-8000-000000000021",
+    "nom": "Martin",
+    "prenom": "Léa",
+    "jour": "2026-08-31",
+    "debut": "09:00:00",
+    "fin": "09:30:00",
+    "statut": "annulee",
+    "par_l_internat": false,
+    "remplace_id": null
+  },
+  "route": "POST /internat/installation/reservations/{id}/annuler",
+  "statut": 200
+}

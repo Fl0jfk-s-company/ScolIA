@@ -610,6 +610,25 @@ async fn as3_nj35_note_interne_et_texte_jamais_vus_de_la_famille() {
     assert_eq!(fam[0].libelle_code.as_deref(), Some("motif_non_retenu_piece"));
     assert_eq!(fam[0].libelle, "Motif non retenu : pièce justificative manquante");
     assert!(!fam[0].a_justifier);
+    // Épisode qualifié sans libellé enregistré (reprise de données) : le libellé par défaut de la décision, jamais « à régulariser ».
+    for (qualification, code, libelle) in [
+        ("reputee_legitime", "absence_justifiee", "Absence justifiée"),
+        ("excuse_valable", "absence_excusee", "Absence excusée"),
+        ("non_valable", "motif_non_retenu", "Motif non retenu"),
+        ("sans_motif", "motif_non_communique", "Aucun motif communiqué"),
+    ] {
+        sqlx::query(
+            "UPDATE ent_asd_absence SET libelle_famille_code = NULL, qualification = $2 WHERE id = $1",
+        )
+        .bind(ep.id)
+        .bind(qualification)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+        let sans = ent.episodes_famille_for_actor(etab, parent, "parent", lea).await.unwrap();
+        assert_eq!((sans[0].libelle_code.as_deref(), sans[0].libelle.as_str()), (Some(code), libelle), "{qualification}");
+        assert!(!sans[0].a_justifier);
+    }
     let json = serde_json::to_string(&fam).unwrap();
     for interdit in ["suspicion", "signature", "Gastro", "note", "nature", "qualification", "non_valable"] {
         assert!(!json.contains(interdit), "la famille ne doit pas voir « {interdit} » : {json}");

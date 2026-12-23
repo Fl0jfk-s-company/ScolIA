@@ -117,6 +117,8 @@ pub(crate) async fn statut_periode_tx(
 #[derive(Debug, Clone)]
 pub(crate) struct PeriodeRow {
     pub id: Uuid,
+    /// Période de l'année (`ent_periode`) correspondante.
+    pub periode_annee_id: Option<Uuid>,
     pub code: String,
     pub libelle: String,
     pub date_debut: NaiveDate,
@@ -128,6 +130,7 @@ impl PeriodeRow {
     pub(crate) fn dto(&self) -> PeriodeNotesDto {
         PeriodeNotesDto {
             id: self.id,
+            periode_annee_id: self.periode_annee_id,
             code: self.code.clone(),
             libelle: self.libelle.clone(),
             date_debut: self.date_debut,
@@ -281,8 +284,8 @@ impl PgEnt {
         etab: Uuid,
         periode_id: Uuid,
     ) -> Result<PeriodeRow, EntDbError> {
-        let row: Option<(Uuid, String, String, NaiveDate, NaiveDate, String)> = sqlx::query_as(
-            "SELECT id, code, libelle, date_debut, date_fin, statut
+        let row: Option<(Uuid, Option<Uuid>, String, String, NaiveDate, NaiveDate, String)> = sqlx::query_as(
+            "SELECT id, periode_id, code, libelle, date_debut, date_fin, statut
                FROM ent_note_periode_v WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(etab)
@@ -290,9 +293,10 @@ impl PgEnt {
         .fetch_optional(&mut *TenantTx::begin(self.pool(), etab).await?)
         .await
         .map_err(db)?;
-        let (id, code, libelle, date_debut, date_fin, statut) = row.ok_or_else(introuvable)?;
+        let (id, periode_annee_id, code, libelle, date_debut, date_fin, statut) = row.ok_or_else(introuvable)?;
         Ok(PeriodeRow {
             id,
+            periode_annee_id,
             code,
             libelle,
             date_debut,
@@ -461,8 +465,8 @@ impl PgEnt {
 
     /// Périodes de notes de l'établissement (tout membre connecté) ; le statut est celui de la machine d'états.
     pub async fn periodes_notes(&self, etab: Uuid) -> Result<Vec<PeriodeNotesDto>, EntDbError> {
-        let rows: Vec<(Uuid, String, String, NaiveDate, NaiveDate, String)> = sqlx::query_as(
-            "SELECT id, code, libelle, date_debut, date_fin, statut
+        let rows: Vec<(Uuid, Option<Uuid>, String, String, NaiveDate, NaiveDate, String)> = sqlx::query_as(
+            "SELECT id, periode_id, code, libelle, date_debut, date_fin, statut
                FROM ent_note_periode_v WHERE etablissement_id = $1 ORDER BY date_debut, code",
         )
         .bind(etab)
@@ -471,8 +475,9 @@ impl PgEnt {
         .map_err(db)?;
         Ok(rows
             .into_iter()
-            .map(|(id, code, libelle, date_debut, date_fin, statut)| PeriodeNotesDto {
+            .map(|(id, periode_annee_id, code, libelle, date_debut, date_fin, statut)| PeriodeNotesDto {
                 id,
+                periode_annee_id,
                 code,
                 libelle,
                 date_debut,
