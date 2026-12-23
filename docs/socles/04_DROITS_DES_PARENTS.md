@@ -73,11 +73,13 @@ par enfant ; une case partage les données financières avec l'autre adulte.
   pas. Les pièces déjà émises restent sur le compte commun : elles ne sont ni déplacées ni réécrites.
 - **Compte resté sans payeur** : quand tous passent à « paie seul », ou reviennent ensemble, l'ancien compte reste lu, relancé et
   réglé par ceux qui le payaient, tant qu'il porte des factures ; chacun n'y voit que son propre mandat. Dès que quelqu'un paie de
-  nouveau sur ce compte, les autres ne le lisent plus (`ent_eleve_lien_ancien_compte`, `ent_fin_payeur_compte`).
+  nouveau sur ce compte, les autres ne le lisent plus, et les anciens payeurs notés sont oubliés : seuls comptent ceux du moment
+  où le compte s'est vidé (`ent_eleve_lien_ancien_compte`, `ent_fin_payeur_compte`).
 - **Famille recomposée** : un compte de foyer se lit en entier. Le serveur refuse donc qu'une personne paie pour un enfant et pas
   pour un autre sur le même compte, tant que la direction n'a pas dit qui paie seul ou accordé le partage. Tous les gestes du
   personnel suivent cette règle. Une inscription ou une invitation confirmée n'est pas refusée : le nouveau payeur reçoit son
   propre compte, et la direction peut choisir autrement. Un parent invité qui n'a pas encore répondu compte comme payeur.
+  Un foyer déjà mélangé (données importées) ne bloque que le réglage des payeurs, pas les autres gestes sur ses liens.
 - Une désignation de payeur datée (socle 24) l'emporte toujours sur les liens.
 - Le rang de fratrie se compte compte par compte.
 - **Coffre** : un document financier s'adresse à un payeur (`qualite_exigee`), et non au titulaire de l'autorité parentale.

@@ -313,7 +313,7 @@ impl PgFoyerRepo {
         .execute(&mut *tx)
         .await
         .map_err(map_sqlx)?;
-        apres_payeurs_tx(&mut tx, etablissement_id, current.eleve_id, &avant, false).await?;
+        apres_payeurs_tx(&mut tx, etablissement_id, current.eleve_id, &avant, false, false).await?;
         tx.commit().await.map_err(map_sqlx)?;
 
         self.get_lien(etablissement_id, lien_id)
@@ -395,7 +395,7 @@ impl PgFoyerRepo {
             .await
             .map_err(map_sqlx)?;
         }
-        apres_payeurs_tx(&mut tx, etablissement_id, eleve_id, &avant, false).await?;
+        apres_payeurs_tx(&mut tx, etablissement_id, eleve_id, &avant, false, false).await?;
         tx.commit().await.map_err(map_sqlx)?;
         Ok(self.list_liens_eleve(etablissement_id, eleve_id).await?)
     }
@@ -509,7 +509,7 @@ impl PgFoyerRepo {
         .execute(&mut *tx)
         .await
         .map_err(map_sqlx)?;
-        apres_payeurs_tx(&mut tx, cmd.etablissement_id, cmd.eleve_id, &avant, false).await?;
+        apres_payeurs_tx(&mut tx, cmd.etablissement_id, cmd.eleve_id, &avant, false, false).await?;
         tx.commit().await.map_err(map_sqlx)?;
 
         // Lecture brute (le lien peut être suspendu : la mise à jour reste visible).

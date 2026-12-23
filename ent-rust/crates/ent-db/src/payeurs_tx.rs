@@ -40,9 +40,41 @@ pub async fn compte_mele_tx(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) ->
     .map_err(db)
 }
 
+/// Un compte qui a un payeur actif n'a pas d'anciens payeurs : seuls comptent ceux du moment où il s'est vidé. Sans cela, un payeur
+/// retiré il y a deux ans lirait tout le compte le jour où le dernier payeur part.
+/// `quittes` : comptes que l'enfant vient de quitter, en plus de ceux qu'il paie.
+pub async fn oublier_anciens_payeurs_tx(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, quittes: &[Uuid]) -> Result<(), EntDbError> {
+    sqlx::query(
+        "WITH vus AS (
+            SELECT ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) AS foyer_id FROM ent_eleve_lien_actif l
+             WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.est_payeur AND l.foyer_id IS NOT NULL
+            UNION SELECT unnest($3::uuid[]))
+         DELETE FROM ent_eleve_lien_ancien_compte a
+          WHERE a.etablissement_id = $1 AND a.foyer_id IN (SELECT foyer_id FROM vus)
+            AND EXISTS (SELECT 1 FROM ent_eleve_lien_actif q
+                          LEFT JOIN ent_eleve_lien_finance g ON g.etablissement_id = q.etablissement_id AND g.lien_id = q.id
+                         WHERE q.etablissement_id = $1 AND q.est_payeur AND COALESCE(g.foyer_payeur_id, q.foyer_id) = a.foyer_id)",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .bind(quittes)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
+/// Ce que payaient les liens de l'enfant avant un changement.
+pub struct AvantPayeurs {
+    pub comptes: Vec<Uuid>,
+    mele: bool,
+}
+
 /// À appeler avant un changement de payeur : note les comptes que paient les liens de l'enfant, et les rend.
-pub async fn avant_payeurs_tx(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<Vec<Uuid>, EntDbError> {
-    sqlx::query_scalar(
+pub async fn avant_payeurs_tx(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<AvantPayeurs, EntDbError> {
+    oublier_anciens_payeurs_tx(conn, etab, eleve, &[]).await?;
+    let mele = compte_mele_tx(conn, etab, eleve).await?;
+    let comptes = sqlx::query_scalar(
         "WITH c AS (
             SELECT l.id, ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) AS foyer_id FROM ent_eleve_lien l
              WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.est_payeur AND l.foyer_id IS NOT NULL
@@ -55,17 +87,21 @@ pub async fn avant_payeurs_tx(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) 
     .bind(eleve)
     .fetch_all(&mut *conn)
     .await
-    .map_err(db)
+    .map_err(db)?;
+    Ok(AvantPayeurs { comptes, mele })
 }
 
 /// À appeler après : `avant` est ce qu'a rendu [`avant_payeurs_tx`]. Un partage accordé ne vaut pas pour un compte apparu ensuite :
-/// si la demande ne redit pas les partages, celui d'un foyer qui gagne un compte se referme. Puis le compte doit être lisible de tous.
+/// si la demande ne redit pas les partages (`partages_redits`), celui d'un foyer qui gagne un compte se referme. Puis le compte doit
+/// être lisible de tous. Un foyer déjà mélangé avant ce geste (données importées) ne bloque que le réglage des payeurs (`strict`) :
+/// on doit pouvoir retirer un droit à un parent sans régler d'abord qui paie.
 pub async fn apres_payeurs_tx(
     conn: &mut PgConnection,
     etab: Uuid,
     eleve: Uuid,
-    avant: &[Uuid],
+    avant: &AvantPayeurs,
     partages_redits: bool,
+    strict: bool,
 ) -> Result<(), EntDbError> {
     if !partages_redits {
         sqlx::query(
@@ -78,12 +114,13 @@ pub async fn apres_payeurs_tx(
         )
         .bind(etab)
         .bind(eleve)
-        .bind(avant)
+        .bind(&avant.comptes)
         .execute(&mut *conn)
         .await
         .map_err(db)?;
     }
-    if compte_mele_tx(conn, etab, eleve).await? {
+    oublier_anciens_payeurs_tx(conn, etab, eleve, &avant.comptes).await?;
+    if (strict || !avant.mele) && compte_mele_tx(conn, etab, eleve).await? {
         return Err(EntDbError::ConflitDossier(
             "une personne de ce foyer paie pour un enfant et pas pour un autre : elle verrait toutes les factures du foyer. \
              Indiquez qui paie seul, ou partagez les données financières",

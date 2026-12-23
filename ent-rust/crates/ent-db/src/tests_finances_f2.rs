@@ -1947,3 +1947,87 @@ async fn compte_lisible_de_tous_par_tous_les_chemins() {
     .unwrap();
     assert_eq!(ent.foyer_ids_finances(etab, elle).await.unwrap().len(), avant - 1, "lien créé après une interdiction par nom");
 }
+
+/// Anciens payeurs : seuls ceux du moment où le compte s'est vidé. Ni un payeur retiré bien avant, ni un payeur arrivé sur le foyer
+/// et séparé aussitôt ne lisent le compte de l'autre.
+#[tokio::test]
+async fn ancien_payeur_perime_ou_jamais_payeur_ne_lit_rien() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = direction(&c);
+    grille(&ent, &c).await;
+    let (elle, lui) = (c.parent_lea.user_id, c.parent_tom.user_id);
+
+    // Payeuse retirée, puis le père continue seul sur le compte commun avant de payer à part.
+    let el = eleve(&ent, etab, "Ancienne", d(2018, 3, 1), "externe").await;
+    let f = foyer(&ent, etab, "Foyer quitté").await;
+    payeur_compte(&ent, etab, el, elle, f, 50).await;
+    payeur_compte(&ent, etab, el, lui, f, 50).await;
+    let l = liens_de(&ent, etab, el).await;
+    ent.regler_payeurs_for_actor(etab, u, r, el, &[paie(l[&lui], 100, None)], None).await.unwrap();
+    facturer(&ent, etab, el).await.unwrap();
+    emettre(&ent, etab, f).await;
+    ent.regler_payeurs_for_actor(etab, u, r, el, &[paie(l[&lui], 100, Some(true))], None).await.unwrap();
+    assert!(comptes_vus(&ent, etab, lui).await.contains(&f), "il règle encore ses factures");
+    assert!(!comptes_vus(&ent, etab, elle).await.contains(&f), "elle ne lit pas celles d'après son départ");
+
+    // Nouvelle payeuse d'un cadet dans le foyer, séparée aussitôt ; le compte commun se vide ensuite.
+    let g = foyer(&ent, etab, "Foyer rejoint").await;
+    let aine = eleve(&ent, etab, "Aine", d(2014, 3, 1), "externe").await;
+    payeur_compte(&ent, etab, aine, lui, g, 100).await;
+    facturer(&ent, etab, aine).await.unwrap();
+    emettre(&ent, etab, g).await;
+    let cadet = eleve(&ent, etab, "Cadet", d(2019, 3, 1), "externe").await;
+    payeur_compte(&ent, etab, cadet, elle, g, 100).await;
+    let lc = liens_de(&ent, etab, cadet).await;
+    let mut cx = ent.pool_verif().acquire().await.unwrap();
+    crate::dossier_personnes::separer_nouveaux_payeurs_tx(&mut cx, etab, cadet, Some(&[lc[&elle]]), Some(u)).await.unwrap();
+    drop(cx);
+    let la = liens_de(&ent, etab, aine).await;
+    ent.regler_payeurs_for_actor(etab, u, r, aine, &[paie(la[&lui], 100, Some(true))], None).await.unwrap();
+    assert!(comptes_vus(&ent, etab, lui).await.contains(&g));
+    assert!(!comptes_vus(&ent, etab, elle).await.contains(&g), "elle n'a jamais payé ce compte");
+}
+
+/// Un foyer déjà mélangé (données importées) ne bloque pas les autres gestes : retirer un droit, lier un parent qui ne paie pas.
+#[tokio::test]
+async fn foyer_deja_mele_n_empeche_pas_de_retirer_un_droit() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = direction(&c);
+    let (elle, lui) = (c.parent_lea.user_id, c.parent_tom.user_id);
+    let f = foyer(&ent, etab, "Foyer importé").await;
+    let grand = eleve(&ent, etab, "Grand", d(2014, 3, 1), "externe").await;
+    let petit = eleve(&ent, etab, "Petit", d(2018, 3, 1), "externe").await;
+    payeur_compte(&ent, etab, grand, lui, f, 100).await;
+    payeur_compte(&ent, etab, petit, elle, f, 100).await;
+    let l = liens_de(&ent, etab, petit).await;
+    let sans_notes = crate::UpdateLien {
+        lien: "mere".into(),
+        peut_voir_notes: false,
+        peut_voir_vs: true,
+        peut_justifier_absence: true,
+        peut_autoriser_sorties: true,
+        est_payeur: true,
+        part_paiement: Some(100),
+    };
+    let v = ent.foyers.update_lien(etab, l[&elle], sans_notes).await.expect("retrait des notes");
+    assert!(!v.peut_voir_notes);
+    ent.link_parent(crate::CreateLien {
+        etablissement_id: etab,
+        eleve_id: petit,
+        user_id: lui,
+        foyer_id: Some(f),
+        lien: "pere".into(),
+        peut_voir_notes: true,
+        peut_voir_vs: true,
+        peut_justifier_absence: true,
+        peut_autoriser_sorties: true,
+        est_payeur: false,
+        part_paiement: None,
+    })
+    .await
+    .expect("parent non payeur ajouté");
+    let e = ent.definir_payeurs_for_actor(etab, u, r, petit, &[(l[&elle], 100)]).await.unwrap_err();
+    assert!(matches!(e, EntDbError::ConflitDossier(_)), "le réglage des payeurs reste strict : {e:?}");
+}

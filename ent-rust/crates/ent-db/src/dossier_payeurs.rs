@@ -10,7 +10,7 @@
 //! * Tout geste qui change un payeur passe par `avant_payeurs_tx` puis `apres_payeurs_tx`, dans la même transaction.
 
 use super::*;
-use crate::payeurs_tx::{apres_payeurs_tx, avant_payeurs_tx, compte_mele_tx};
+use crate::payeurs_tx::{apres_payeurs_tx, avant_payeurs_tx, compte_mele_tx, oublier_anciens_payeurs_tx};
 use crate::tenant_tx::TenantTx;
 
 /// Un payeur de l'enfant. `seul` : `None` laisse le réglage actuel.
@@ -65,10 +65,18 @@ pub(crate) async fn separer_nouveaux_payeurs_tx(
     nouveaux: Option<&[Uuid]>,
     actor: Option<Uuid>,
 ) -> Result<(), EntDbError> {
-    if nouveaux.is_some_and(<[Uuid]>::is_empty) || !compte_mele_tx(conn, etab, eleve).await? {
+    if nouveaux.is_some_and(<[Uuid]>::is_empty) {
         return Ok(());
     }
-    avant_payeurs_tx(conn, etab, eleve).await?;
+    // Un nouveau payeur n'est jamais noté comme ancien payeur du compte commun : il ne l'a pas payé.
+    oublier_anciens_payeurs_tx(conn, etab, eleve, &[]).await?;
+    if !compte_mele_tx(conn, etab, eleve).await? {
+        return Ok(());
+    }
+    let quittes = match nouveaux {
+        None => avant_payeurs_tx(conn, etab, eleve).await?.comptes,
+        Some(_) => Vec::new(),
+    };
     let liens: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
         "SELECT l.id, p.id, btrim(COALESCE(p.prenom || ' ', '') || p.nom) FROM ent_eleve_lien l
            JOIN ent_personne p ON p.etablissement_id = l.etablissement_id AND p.id = l.personne_id
@@ -109,7 +117,7 @@ pub(crate) async fn separer_nouveaux_payeurs_tx(
             .await?;
         }
     }
-    Ok(())
+    oublier_anciens_payeurs_tx(conn, etab, eleve, &quittes).await
 }
 
 impl PgEnt {
@@ -245,7 +253,7 @@ impl PgEnt {
             .map_err(db)?;
         }
         verifier_parts_tx(&mut tx, etab, eleve_id).await?;
-        apres_payeurs_tx(&mut tx, etab, eleve_id, &avant, partages.is_some()).await?;
+        apres_payeurs_tx(&mut tx, etab, eleve_id, &avant, partages.is_some(), true).await?;
         let mut payload = json!({
             "payeurs": payeurs.iter().map(|p| json!({ "lien_id": p.lien_id, "part": p.part, "seul": p.seul })).collect::<Vec<_>>()
         });
