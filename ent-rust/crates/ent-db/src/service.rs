@@ -20018,17 +20018,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 {
                     ReponseCopilote::refus("impayes", question)
                 } else {
-                    let list = self
-                        .list_factures_famille_enriched(etablissement_id, actor_user_id, role)
-                        .await?;
-                    let mut nb = 0i64;
-                    let mut reste = 0i64;
-                    for (f, _encaisse, reste_facture) in &list {
-                        if f.statut != domain_eleve::FactureStatut::Soldee && *reste_facture > 0 {
-                            nb += 1;
-                            reste += *reste_facture;
-                        }
-                    }
+                    let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+                    let (nb, reste) = crate::finances::impayes_etablissement(&mut tx, etablissement_id).await?;
+                    tx.commit().await?;
                     volume = 1;
                     ReponseCopilote::new(
                         "impayes",

@@ -820,6 +820,8 @@ pub fn router() -> Router<AppState> {
 
     // Socle 42, lot V1 : exigences, autorisations, relances, ordres de mission, liste nominative (`voyages_v1.rs`).
     let r = r.merge(crate::voyages_v1::routes());
+    // Socle 42, lot VE-A : engagement des familles dans leur espace (`voyages_engagement.rs`).
+    let r = r.merge(crate::voyages_engagement::routes());
 
     // Socle 42, lot V2a : l'argent des sorties en mode suivi, sans facture (`voyages_argent.rs`).
     let r = r.merge(crate::voyages_argent::routes());

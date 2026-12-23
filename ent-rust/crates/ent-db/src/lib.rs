@@ -871,6 +871,7 @@ pub mod voyages_pdf;
 pub mod voyages_prestataires;
 pub mod voyages_prestataires_repo;
 pub mod voyages_courrier_ports;
+pub mod voyages_engagement;
 pub mod voyages_exigences;
 pub mod voyages_exigences_repo;
 pub mod voyages_missions_repo;
@@ -1123,6 +1124,8 @@ mod tests_notifications_n1;
 mod tests_notifications_n2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_notifications_n3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_notifications_n8;
 #[cfg(all(test, feature = "labo"))]
 mod tests_notifications_n4;
 #[cfg(all(test, feature = "labo"))]

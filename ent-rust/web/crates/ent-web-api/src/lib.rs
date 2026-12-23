@@ -163,6 +163,7 @@ mod structure_offre;
 mod structure_periodes;
 mod vie_scolaire;
 mod voyages;
+mod voyages_engagement;
 mod voyages_series;
 
 pub use absences_boursiers::{JoursInjustifiesBourse, ADRESSE_EXPORT_BOURSES_CSV};
@@ -256,11 +257,12 @@ pub use apprentissage_suivi::{
     ReferentApprentissage, StatutEffectif, TauxCentreApi,
 };
 pub use bourses::{
-    AideFamille, AidesFamille, AttributionAide, BilanRelances, CampagneBourse, DemandeFonds,
-    DemandeFondsCommission, DemandeFondsFamille, DispositifAide, DossierBourse,
-    DossierBourseFamille, DossierIncomplet, EcheanceBourse, EcheanceBourseFamille, EchelonPilotage,
-    FondsBourse, LigneBaremeBourse, PilotageBourses, PrimeBourse, PrimeFamille, QuotientBourse,
-    RecoursBourse,
+    AideFamille, AidesFamille, AttributionAide, BilanRelances, CampagneBourse, CompteCandidat,
+    ConsultationCommission, DeliberationFonds, DemandeFonds, DemandeFondsCommission,
+    DemandeFondsFamille, DispositifAide, DossierBourse, DossierBourseFamille, DossierIncomplet,
+    EcheanceBourse, EcheanceBourseFamille, EchelonPilotage, FondsBourse, FondsCommission,
+    LigneBaremeBourse, MembreCommission, PilotageBourses, PrimeBourse, PrimeFamille,
+    QuotientBourse, RecoursBourse,
 };
 pub use ent_types::acces_traces as acces_traces_types;
 pub use ent_types::appel::{AppelDto as AppelApi, AppelLigneDto as LigneAppelApi};

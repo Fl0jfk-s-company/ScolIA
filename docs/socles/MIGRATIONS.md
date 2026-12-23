@@ -1100,6 +1100,11 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 ### Socle 48, lots CG20 et CG21 réduit (2026-12-12)
 **3100** `cg20_pieces_entrantes` (pièces entrantes numérotées PE- : original immuable avec empreinte SHA-256 unique par entité, copie d'affichage désarmée, quarantaine sans objet ; texte natif par page ; champs lus par la machine par passes ; contrôles de cohérence ; valeurs validées par un humain dans des lignes séparées ; ancres par fournisseur ; gestes ajoutés à la liste fermée). Placée après 2972 dans `migrate.rs` (numéro 3100 : la plage 2960–2979 est prise par la PR 490, 3100 vérifié libre sur toutes les branches et PR ouvertes). Aucune colonne binaire (D-036) ; pas d'index `pg_trgm` : la recherche compare le texte plié (casse et accents) par `LIKE` échappé.
 
+### Socle 26, lot B5b (2026-12-19)
+**2524** `bourses_b5b_deliberation_cantines` (table `brs_fonds_deliberation` : délibération du conseil d'administration par fonds, ajout seul ; déclencheur `brs_fonds_demande_deliberation_garde` : un accord sur le fonds des cantines exige que la dernière délibération, séance passée ou du jour, couvre le plafond annuel du fonds). Fichier déposé dans `migrations/` (registre généré par `build.rs`) ; plage 2520–2539 du socle 26. Compteurs (règle 28) : **+1 table avec RLS**, registre des données **+1** (domaine `finances`), `TABLES_ELEVE` inchangé (pas d'`eleve_id`), `Action::TOUTES` inchangé.
+
+### Socle 26, lot B5c (2026-12-19)
+**2525** `bourses_b5c_commission_membres` (tables `brs_fonds_membre` : membres de la commission d'un fonds, jamais effacés, seul le retrait modifie une ligne ; `brs_fonds_consultation` : journal des lectures de la commission, ajout seul). Fichier déposé dans `migrations/` ; plage 2520–2539. Compteurs (règle 28) : **+2 tables avec RLS**, registre des données **+2** (domaine `finances`), `TABLES_ELEVE` inchangé (pas d'`eleve_id`), **`Action::TOUTES` +1** (`bourses.commission_lire`, en fin de catalogue ; aucun rôle ne la reçoit par défaut).
 
 ## Reprise des lots voyages de la PR 320 (2026-12-19)
 

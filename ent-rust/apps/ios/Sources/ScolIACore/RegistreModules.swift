@@ -41,6 +41,7 @@ public enum RegistreModules {
             .finSeance,
             .internatFamille,
             .internatNuit,
+            InternatInstallation.declaration,
             .parler,
             MiseEnSurete.declaration,
             RemiseEleve.declaration,

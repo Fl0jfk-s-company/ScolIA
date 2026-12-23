@@ -43,6 +43,7 @@ object RegistreModules {
         DECLARATION_FIN_SEANCE,
         DECLARATION_INTERNAT_FAMILLE,
         DECLARATION_INTERNAT_NUIT,
+        InternatInstallation.DECLARATION,
         DECLARATION_PARLER,
         MiseEnSurete.DECLARATION,
         RemiseEleve.DECLARATION,
