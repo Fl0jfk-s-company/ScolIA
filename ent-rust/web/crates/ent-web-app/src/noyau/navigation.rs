@@ -103,6 +103,8 @@ pub const IMPORT_STS_AGENTS: &str = "/web/imports/sts-agents";
 /// Socle 51 (post-bac) : statut d'apprenant daté (droit `eleves.scolarite.gerer`) et étudiants boursiers (droit `postbac.crous`).
 pub const POSTBAC_STATUT: &str = "/web/postbac/statut";
 pub const POSTBAC_CROUS: &str = "/web/postbac/crous";
+/// Socle 46 : instances, mandats et élection des délégués (droit `instances.lire`, accordé au personnel qui lit les notes).
+pub const INSTANCES: &str = "/web/instances";
 pub const MES_CLASSES: &str = "/web/mes-classes";
 pub const VIE_SCOLAIRE: &str = "/web/vie-scolaire";
 pub const JOURNEE: &str = "/web/journee";
@@ -1181,6 +1183,8 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             POSTBAC_CROUS,
             NomIcone::Ecole,
         ));
+    if moteur.a_etablissement("instances.lire") {
+        v.push(entree("Instances", INSTANCES, NomIcone::Personne));
     }
     // Administration des rôles : toujours en dernier.
     if droits.gerer_roles {

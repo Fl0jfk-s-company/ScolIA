@@ -1028,6 +1028,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::inclusion_in9::routes());
     let r = r.merge(crate::cdi::routes());
     let r = r.merge(crate::competences_c1::routes());
+    let r = r.merge(crate::instances_dem0::routes());
+    let r = r.merge(crate::elections_dem1::routes());
     let r = r.merge(crate::competences_c2::routes());
     let r = r.merge(crate::competences_c7::routes());
     let r = r.merge(crate::competences_c3::routes());
@@ -1119,6 +1121,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::documents_coffre::routes());
     // Socle 51, lots PBA9 et PBA10 : suivi de l'apprenti, livret, dérogations de travaux réglementés (routes avec session).
     let r = r.merge(crate::apprentissage_suivi::routes());
+    // Socle 51, lot PBA12-M1 : taxe d'apprentissage et conseil de perfectionnement du CFA partenaire (routes avec session).
+    let r = r.merge(crate::apprentissage_qualite::routes());
     let r = r.merge(crate::apprentissage_contrats::routes());
     let r = r.merge(crate::postbac_statut::routes());
     let r = r.merge(crate::postbac_crous::routes());

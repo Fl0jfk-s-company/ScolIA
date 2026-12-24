@@ -24,7 +24,9 @@ mod accords_renouvellement;
 mod afaire;
 mod agenda;
 mod appel;
+mod apprentissage_calendrier;
 mod apprentissage_imports;
+mod apprentissage_qualite;
 mod apprentissage_suivi;
 mod assiduite;
 mod assiduite_tableau;
@@ -102,6 +104,7 @@ mod individu;
 mod inscriptions;
 mod inscriptions_decisions;
 mod inscriptions_pieces;
+mod instances;
 mod journee_vs;
 mod materiel;
 mod orientation;
@@ -306,7 +309,12 @@ pub use vie_scolaire::DecisionApi;
 
 // Types partagés avec ent-api : crate `ent-types` (lot 1). Les noms historiques
 // du prototype sont conservés comme alias.
+pub use apprentissage_calendrier::{CalendrierAlternanceApi, JourAlternanceApi};
 pub use apprentissage_imports::{EcartImportApi, LigneImportApi, LigneImportEnvoi};
+pub use apprentissage_qualite::{
+    BilanTaxeApi, ConvocationInstanceApi, HabilitationTaxeApi, ParticipantPerfectionnementApi,
+    ReunionPerfectionnementApi, VersementTaxeApi,
+};
 pub use apprentissage_suivi::{
     AlerteApprentissage, ContratSuiviApi, DerogationTravaux, EchangeCfa, EcheanceDerogation,
     EssaiApprentissage, ExportCfa, IndicateurPublieApi, IndicateursCalcules, LienOuvert,
@@ -382,6 +390,12 @@ pub use finances_comptes::{
     SaisieDesignation, SaisieOrganisme, SaisiePart, SaisiePiece, SaisiePriseEnCharge,
 };
 pub use inscriptions::ClientPreinscription;
+pub use instances::{
+    libelle_etat_scrutin, libelle_fondement, libelle_qualite, AnneeCouranteApi, CandidatApi,
+    CollegeInstance, CompositionApi, DelegueApi, EtatCollege, InstanceApi, LigneCampagne,
+    LigneComposition, MandatApi, RegleInstance, ResultatApi, SaisieApi, ScrutinApi,
+    ScrutinDetailApi, SiegeInstance, TypeInstance,
+};
 pub use postbac::{
     AnneeCrousApi, BeneficeBts, CandidatBts, CandidatProposeBts, CfaPartenaire, Choix, ClasseBts,
     Colle, Colloscope, ConventionCpge, DemandeJustificatifApi, DemandeSuivieApi,

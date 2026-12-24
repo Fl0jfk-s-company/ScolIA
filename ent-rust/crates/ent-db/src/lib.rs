@@ -285,6 +285,9 @@ mod tests_cdi_bib3;
 mod tests_cdi_bib4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r2;
+mod tests_instances_dem0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_elections_dem1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r5;
 #[cfg(all(test, feature = "labo"))]
@@ -543,6 +546,8 @@ pub(crate) use ent_db_noyau::repas_repo;
 mod restauration_r0;
 mod restauration_r1;
 mod restauration_r2;
+pub mod instances_dem0;
+pub mod elections_dem1;
 mod restauration_r5;
 mod restauration_r5_menus;
 #[allow(unused_imports)]
@@ -602,6 +607,7 @@ pub mod postbac_pba7;
 pub mod postbac_pba8;
 pub mod postbac_pba9;
 pub mod postbac_pba10;
+pub mod postbac_pba12;
 pub mod postbac_pba13_14;
 mod paie_rh2;
 pub mod comptabilite;
@@ -1616,6 +1622,8 @@ mod tests_postbac_pba7;
 mod tests_postbac_pba9_pba10;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba12;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba13_14;
 #[cfg(all(test, feature = "labo"))]

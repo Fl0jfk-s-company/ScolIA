@@ -1,0 +1,82 @@
+package fr.scolia.mobile.app.ecrans
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import fr.scolia.mobile.app.AppModele
+import fr.scolia.mobile.app.ui.Chargeur
+import fr.scolia.mobile.app.ui.Ligne
+import fr.scolia.mobile.app.ui.Titre
+import fr.scolia.mobile.app.ui.dateFr
+import fr.scolia.mobile.core.ErreurApi
+import fr.scolia.mobile.core.InstanceMobile
+import fr.scolia.mobile.core.Instances
+import fr.scolia.mobile.core.Lecture
+import fr.scolia.mobile.core.MandatMobile
+import fr.scolia.mobile.core.anneeCouranteInstances
+import fr.scolia.mobile.core.compositionInstance
+import fr.scolia.mobile.core.instancesDeLAnnee
+import fr.scolia.mobile.core.mesMandats
+import java.time.LocalDate
+
+// Instances et vie démocratique (socle 46), lecture seule : mes mandats, instances de l'année et état de leur composition. Aucune
+// saisie ici : tout ce qui écrit (instances, mandats, scrutins des délégués) reste sur le web (D-003). 403 et 404 sans oracle.
+
+private fun <T> directe(v: T): Lecture<T> = Lecture(v, false, System.currentTimeMillis())
+
+private suspend fun <T> sansOracle(vide: T, lire: suspend () -> T): T = try {
+    lire()
+} catch (e: ErreurApi.Interdit) {
+    vide
+} catch (e: ErreurApi.Introuvable) {
+    vide
+}
+
+@Composable
+fun EcranInstances(modele: AppModele) {
+    val client = modele.client!!
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Titre("Instances")
+        Text("Mes mandats", style = MaterialTheme.typography.titleSmall)
+        Chargeur("instances-mes-mandats", modele::sessionPerdue, { directe(sansOracle<List<MandatMobile>>(emptyList()) { client.mesMandats() }) }) { liste, _ ->
+            if (liste.isEmpty()) Text("Vous ne siégez dans aucune instance en ce moment.")
+            liste.forEach { m -> Ligne(m.instanceLibelle, Instances.libelleMandat(m)) }
+        }
+        Text("Instances de l'année", style = MaterialTheme.typography.titleSmall)
+        Chargeur("instances-annee", modele::sessionPerdue, {
+            directe(
+                sansOracle<List<InstanceMobile>>(emptyList()) {
+                    val annee = client.anneeCouranteInstances()
+                    if (annee == null) emptyList() else client.instancesDeLAnnee(annee.anneeId)
+                },
+            )
+        }) { liste, _ ->
+            if (liste.isEmpty()) Text("Aucune instance pour l'année courante.")
+            liste.forEach { i -> UneInstance(modele, i) }
+        }
+    }
+}
+
+@Composable
+private fun UneInstance(modele: AppModele, i: InstanceMobile) {
+    val client = modele.client!!
+    Chargeur("instances-composition-${i.id}", modele::sessionPerdue, {
+        directe(
+            try {
+                client.compositionInstance(i.id, LocalDate.now().toString())
+            } catch (e: ErreurApi.Interdit) {
+                null
+            } catch (e: ErreurApi.Introuvable) {
+                null
+            },
+        )
+    }) { c, _ ->
+        Ligne(i.libelle, "depuis le ${dateFr(i.du)}", droite = c?.let { Instances.libelleComposition(it) })
+    }
+}
