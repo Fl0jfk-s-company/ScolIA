@@ -10,9 +10,8 @@ use uuid::Uuid;
 async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
     assert_local_postgres_url(&url).expect("ENT_DATABASE_URL doit être locale");
-    let mut ent = PgEnt::connect(&url).await.expect("connect");
+    let ent = PgEnt::connect(&url).await.expect("connect");
     ent.migrate().await.expect("migrate");
-    ent.install_brain_p0();
     let cast = ent.seed_labo_cast().await.expect("seed cast");
     Some((ent, cast))
 }
@@ -58,11 +57,46 @@ async fn montee_triee_controle_et_reglages_repris() {
     ] {
         sqlx::query(sql).bind(e).bind(annee.id).execute(ent.pool()).await.unwrap();
     }
+    // Une réduction du personnel et une remise exceptionnelle, avec un bénéficiaire chacune.
+    for (code, nature) in [("PERS", "personnel"), ("EXC", "autre")] {
+        let reduction: Uuid = sqlx::query_scalar(
+            "INSERT INTO ent_fin_reduction (id, etablissement_id, annee_scolaire, code, libelle, nature, taux_bps)
+             VALUES (gen_random_uuid(), $1, $2, $3, $3, $4, 1000) RETURNING id",
+        )
+        .bind(e)
+        .bind(&annee.libelle)
+        .bind(code)
+        .bind(nature)
+        .fetch_one(ent.pool())
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO ent_fin_reduction_eleve (id, etablissement_id, reduction_id, eleve_id)
+             VALUES (gen_random_uuid(), $1, $2, $3)",
+        )
+        .bind(e)
+        .bind(reduction)
+        .bind(cast.eleve_lea_id)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    }
     let (suivante, r) = ent
         .ref_preparer_annee_suivante(&dir, annee.id, false)
         .await
         .unwrap();
-    assert_eq!(r.reglages_crees, 2, "{r:?}");
+    assert_eq!(r.reglages_crees, 4, "{r:?}");
+    let reprises: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT r.code, count(b.id) FROM ent_fin_reduction r
+           LEFT JOIN ent_fin_reduction_eleve b ON b.reduction_id = r.id
+          WHERE r.etablissement_id = $1 AND r.annee_scolaire = $2 GROUP BY r.code ORDER BY r.code",
+    )
+    .bind(e)
+    .bind(&suivante.libelle)
+    .fetch_all(ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(reprises, vec![("EXC".to_string(), 0), ("PERS".to_string(), 1)]);
     let (_, encore) = ent
         .ref_preparer_annee_suivante(&dir, annee.id, false)
         .await
@@ -313,6 +347,39 @@ async fn depart_validation_groupee_et_relances() {
     ent.ouvrir_campagne_for_actor(etab, d, dr, camp.id)
         .await
         .unwrap();
+    // Reprise : un brouillon pour l'année suivante, une seule fois.
+    let copie = ent.reprendre_campagne_for_actor(etab, d, dr, camp.id).await.unwrap();
+    assert_eq!(copie.statut, "brouillon");
+    assert_ne!(copie.annee_cible, camp.annee_cible);
+    assert_eq!(copie.regles.accord_responsables, camp.regles.accord_responsables);
+    assert!(ent.reprendre_campagne_for_actor(etab, d, dr, camp.id).await.is_err());
+    // Ouverture programmée de la copie : rien avant la date, puis ouverte et refermée à ses dates.
+    let jour = domain_eleve::horloge::jour_paris();
+    sqlx::query("UPDATE ent_inscription_campagne SET date_ouverture = $2, date_cloture = $2 + 10 WHERE id = $1")
+        .bind(copie.id)
+        .bind(jour + chrono::Duration::days(1))
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    ent.changer_statut_campagne_for_actor(etab, d, dr, copie.id, "planifiee")
+        .await
+        .unwrap();
+    let statut = |id: Uuid| {
+        let pool = ent.pool().clone();
+        async move {
+            sqlx::query_scalar::<_, String>("SELECT statut FROM ent_inscription_campagne WHERE id = $1")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    };
+    ent.campagnes_programmees_tache(jour).await.unwrap();
+    assert_eq!(statut(copie.id).await, "planifiee");
+    ent.campagnes_programmees_tache(jour + chrono::Duration::days(1)).await.unwrap();
+    assert_eq!(statut(copie.id).await, "ouverte");
+    ent.campagnes_programmees_tache(jour + chrono::Duration::days(12)).await.unwrap();
+    assert_eq!(statut(copie.id).await, "fermee");
     let tom = (c.parent_tom.user_id, Role::Parent.as_str());
     let lea = (c.parent_lea.user_id, Role::Parent.as_str());
     let de = |v: Vec<DossierDto>, eleve: Uuid| v.into_iter().find(|x| x.eleve_id == Some(eleve)).unwrap();
@@ -353,6 +420,35 @@ async fn depart_validation_groupee_et_relances() {
     let fiche = ent.departs_for_actor(etab, d, dr).await.unwrap().remove(0);
     assert_eq!(fiche.statut, "confirme");
     assert!(fiche.lignes.iter().any(|l| l.code == "certificat" && l.statut == "fait"), "{fiche:?}");
+
+    // Sortie saisie sur la fiche de l'élève (sans annonce) : la liste s'ouvre aussi, une seule fois.
+    ent.sortir(domain_eleve::SortirEleve {
+        etablissement_id: etab,
+        eleve_id: c.eleve_lea_id,
+        date_sortie: domain_eleve::horloge::jour_paris(),
+        motif_sortie: Some("demenagement".into()),
+        actor_user_id: Some(d.to_string()),
+    })
+    .await
+    .unwrap();
+    for _ in 0..2 {
+        let fiches = ent.departs_for_actor(etab, d, dr).await.unwrap();
+        let lea_fiches: Vec<_> = fiches.iter().filter(|f| f.eleve_id == c.eleve_lea_id).collect();
+        assert_eq!(lea_fiches.len(), 1, "{fiches:?}");
+        assert_eq!(lea_fiches[0].statut, "confirme");
+        assert!(!lea_fiches[0].lignes.is_empty());
+    }
+    sqlx::query("UPDATE ent_eleve SET date_sortie = NULL, status = 'actif' WHERE id = $1")
+        .bind(c.eleve_lea_id)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    assert!(ent
+        .departs_for_actor(etab, d, dr)
+        .await
+        .unwrap()
+        .iter()
+        .all(|f| f.eleve_id != c.eleve_lea_id));
 
     // Validation groupée de la réinscription confirmée par l'autre famille.
     let harry = de(ent.reinscriptions_famille(etab, lea.0, lea.1).await.unwrap(), c.eleve_lea_id);

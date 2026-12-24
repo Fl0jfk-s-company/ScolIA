@@ -3983,10 +3983,15 @@ impl PgEnt {
         let annee = annee_valide(annee)?;
         let mut tx = self.fin_tx(etab).await?;
         let dates = dates_echeancier(&mut tx, etab, &annee).await?;
+        let repris = !dates.is_empty()
+            && dates_echeancier_saisies(&mut tx, etab, &annee)
+                .await?
+                .is_empty();
         tx.commit().await.map_err(db)?;
         Ok(EcheancierTypeDto {
             annee_scolaire: annee,
             dates,
+            repris,
         })
     }
 
@@ -4039,6 +4044,7 @@ impl PgEnt {
         Ok(EcheancierTypeDto {
             annee_scolaire: annee,
             dates: b.dates.clone(),
+            repris: false,
         })
     }
 
@@ -4811,7 +4817,46 @@ async fn tarifs_tx(
         .collect())
 }
 
+/// Calendrier d'échéances d'une année ; à défaut de saisie, celui de l'année précédente décalé
+/// d'un an (EQ080), pour qu'aucune rentrée ne soit facturée avec un calendrier oublié.
 pub(crate) async fn dates_echeancier(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    annee: &str,
+) -> Result<Vec<NaiveDate>, EntDbError> {
+    let saisies = dates_echeancier_saisies(conn, etab, annee).await?;
+    if !saisies.is_empty() {
+        return Ok(saisies);
+    }
+    let Some(precedente) = annee_precedente(annee) else {
+        return Ok(saisies);
+    };
+    let avant = dates_echeancier_saisies(conn, etab, &precedente).await?;
+    Ok(reporter_d_un_an(&avant))
+}
+
+fn annee_precedente(annee: &str) -> Option<String> {
+    let debut: i32 = annee.get(..4)?.parse().ok()?;
+    Some(format!("{}-{debut}", debut - 1))
+}
+
+/// Mêmes jours un an plus tard ; un week-end est reporté au lundi, et deux dates qui se
+/// rejoignent n'en font qu'une.
+fn reporter_d_un_an(dates: &[NaiveDate]) -> Vec<NaiveDate> {
+    let mut reportees: Vec<NaiveDate> = dates
+        .iter()
+        .filter_map(|d| d.checked_add_months(chrono::Months::new(12)))
+        .map(|d| match d.weekday() {
+            chrono::Weekday::Sat => d + chrono::Duration::days(2),
+            chrono::Weekday::Sun => d + chrono::Duration::days(1),
+            _ => d,
+        })
+        .collect();
+    reportees.dedup();
+    reportees
+}
+
+async fn dates_echeancier_saisies(
     conn: &mut PgConnection,
     etab: Uuid,
     annee: &str,
@@ -5371,5 +5416,21 @@ mod tests_faibles_fac_plafonnee {
         let (sortie, non_porte) = cas(true, true);
         assert!(sortie.iter().all(|l| !l.source_cle.contains(":suivant:")), "{sortie:?}");
         assert_eq!(non_porte, 3_000);
+    }
+}
+
+#[cfg(test)]
+mod tests_calendrier {
+    use super::*;
+
+    #[test]
+    fn le_calendrier_suit_d_une_annee_sur_l_autre() {
+        let d = |a, m, j| NaiveDate::from_ymd_opt(a, m, j).unwrap();
+        // 2027-09-05 est un dimanche, 2027-12-04 un samedi.
+        assert_eq!(
+            reporter_d_un_an(&[d(2026, 9, 5), d(2026, 12, 4), d(2027, 3, 5)]),
+            vec![d(2027, 9, 6), d(2027, 12, 6), d(2028, 3, 6)]
+        );
+        assert_eq!(annee_precedente("2027-2028").as_deref(), Some("2026-2027"));
     }
 }

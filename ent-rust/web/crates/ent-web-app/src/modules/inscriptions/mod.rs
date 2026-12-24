@@ -130,6 +130,41 @@ fn ListeCampagnes(
             }
         })
     });
+    // La copie est un brouillon sans effet sur les familles : pas de confirmation.
+    let reprendre = move |id: Uuid| {
+        spawn_local(async move {
+            match session::client().reprendre_campagne(id).await {
+                Ok(c) => {
+                    notifications.succes(format!(
+                        "Brouillon « {} » créé : relisez les dates avant d'ouvrir.",
+                        c.libelle
+                    ));
+                    recharger.run(());
+                }
+                Err(e) => {
+                    notifications.info(message_echec(e));
+                }
+            }
+        })
+    };
+    // Programmer n'envoie rien tout de suite : l'ouverture a lieu à la date de la campagne.
+    let programmer = move |id: Uuid, statut: &'static str| {
+        spawn_local(async move {
+            match session::client().statut_campagne(id, statut).await {
+                Ok(_) => {
+                    notifications.succes(if statut == "planifiee" {
+                        "Ouverture programmée : la campagne s'ouvrira et se fermera à ses dates."
+                    } else {
+                        "Programmation annulée."
+                    });
+                    recharger.run(());
+                }
+                Err(e) => {
+                    notifications.info(message_echec(e));
+                }
+            }
+        })
+    };
     if campagnes.is_empty() {
         return view! { <EtatVide titre="Aucune campagne" message="Créez une campagne d'admission ou de réinscription ci-dessous."/> }.into_any();
     }
@@ -161,6 +196,13 @@ fn ListeCampagnes(
                                 <td>
                                     <Bouton taille=Taille::Compacte variante=Variante::Secondaire on_click=Callback::new(move |_| choisie.set(Some(id)))>"Dossiers"</Bouton>
                                     <Bouton taille=Taille::Compacte variante=Variante::Discret on_click=basculer>{if ouverte { "Fermer" } else { "Ouvrir" }}</Bouton>
+                                    {(c.statut == "brouillon" && c.date_ouverture.is_some()).then(|| view! {
+                                        <Bouton taille=Taille::Compacte variante=Variante::Discret on_click=Callback::new(move |_| programmer(id, "planifiee"))>"Programmer l'ouverture"</Bouton>
+                                    })}
+                                    {(c.statut == "planifiee").then(|| view! {
+                                        <Bouton taille=Taille::Compacte variante=Variante::Discret on_click=Callback::new(move |_| programmer(id, "brouillon"))>"Annuler la programmation"</Bouton>
+                                    })}
+                                    <Bouton taille=Taille::Compacte variante=Variante::Discret on_click=Callback::new(move |_| reprendre(id))>"Reprendre pour l'année suivante"</Bouton>
                                 </td>
                             </tr>
                         }

@@ -37,6 +37,27 @@ impl ApiClient {
         .await
     }
 
+    /// Brouillon de l'année suivante, copié de cette campagne.
+    pub async fn reprendre_campagne(&self, id: Uuid) -> Result<CampagneDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/campagnes/{id}/reprendre"),
+            None,
+        )
+        .await
+    }
+
+    /// `planifiee` programme l'ouverture et la fermeture aux dates de la campagne ; `brouillon`
+    /// annule la programmation.
+    pub async fn statut_campagne(&self, id: Uuid, statut: &str) -> Result<CampagneDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/campagnes/{id}/statut"),
+            Some(serde_json::json!({ "statut": statut })),
+        )
+        .await
+    }
+
     pub async fn fermer_campagne(&self, id: Uuid) -> Result<CampagneDto, ApiError> {
         self.appel(
             Methode::Post,

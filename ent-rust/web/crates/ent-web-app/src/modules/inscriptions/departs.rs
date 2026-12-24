@@ -1,5 +1,6 @@
 //! Départs d'élèves (EQ029, EQ034) : fiches à confirmer, puis la liste de ce qui reste à faire.
 
+use ent_web_api::sortie_acces_types::SortieAccesDto;
 use ent_web_api::types_inscriptions::{
     DepartConfirmationBody, DepartDto, DepartEcartBody, DepartLigneBody, DepartLigneDto,
 };
@@ -31,6 +32,14 @@ pub const MOTIFS: [(&str, &str); 9] = [
 #[component]
 pub fn SectionDeparts() -> impl IntoView {
     let departs = LocalResource::new(|| async { session::client().departs().await });
+    // État des accès après la sortie ; sans le droit de le lire, la ligne n'apparaît pas.
+    let acces = LocalResource::new(|| async {
+        session::client()
+            .sorties_acces()
+            .await
+            .map(|v| v.sorties)
+            .unwrap_or_default()
+    });
     let recharger = Callback::new(move |_| departs.refetch());
     view! {
         {move || match departs.get() {
@@ -46,12 +55,40 @@ pub fn SectionDeparts() -> impl IntoView {
                         if d.statut == "prepare" {
                             view! { <FicheAConfirmer depart=d recharger=recharger/> }.into_any()
                         } else {
-                            view! { <FicheSuivie depart=d recharger=recharger/> }.into_any()
+                            let id = d.eleve_id;
+                            let etat = move || {
+                                acces.get().and_then(|l| {
+                                    l.iter().find(|s| s.eleve_id == id).map(phrase_acces)
+                                })
+                            };
+                            view! {
+                                <div class="pile">
+                                    <FicheSuivie depart=d recharger=recharger/>
+                                    {move || etat().map(|e| view! {
+                                        <p class="texte-attenue">
+                                            {e}" "<a href="/web/conservation/sorties">"Changer les dates"</a>
+                                        </p>
+                                    })}
+                                </div>
+                            }.into_any()
                         }
                     }).collect_view()}
                 </section>
             }.into_any(),
         }}
+    }
+}
+
+/// Une phrase sur les accès d'un élève parti.
+fn phrase_acces(s: &SortieAccesDto) -> String {
+    if s.compte_ferme {
+        format!("{} : compte de l'élève fermé.", s.eleve)
+    } else {
+        format!(
+            "{} : compte de l'élève ouvert jusqu'au {}.",
+            s.eleve,
+            s.compte_ferme_le.format("%d/%m/%Y")
+        )
     }
 }
 
@@ -152,6 +189,7 @@ fn FicheSuivie(depart: DepartDto, recharger: Callback<()>) -> impl IntoView {
     view! {
         <details class="carte pile">
             <summary>{format!("{} — {resume}", titre(&depart))}</summary>
+            <p><a href=format!("/web/eleves/{}", depart.eleve_id)>"Fiche de l'élève"</a></p>
             <ul class="pile">
                 {depart.lignes.into_iter().map(|l| view! { <Ligne depart=id ligne=l recharger=recharger/> }).collect_view()}
             </ul>
