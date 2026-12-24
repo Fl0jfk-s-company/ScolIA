@@ -23,6 +23,7 @@ mod assiduite_as5;
 // Socle 32 (espaces de travail), lots ET0 et ET1.
 pub mod espaces;
 mod espaces_contenu;
+pub mod espaces_cours;
 mod espaces_partages;
 mod espaces_quota;
 mod espaces_service;
@@ -193,6 +194,8 @@ pub mod bourses_b6;
 pub mod brouillons;
 pub mod bourses_b4;
 pub mod competences_c3;
+pub mod competences_c3b;
+pub mod competences_c3c;
 #[cfg(all(test, feature = "labo"))]
 mod tests_evaluations;
 #[cfg(all(test, feature = "labo"))]
@@ -287,6 +290,10 @@ mod tests_restauration_r2;
 mod tests_restauration_r5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r5_menus;
+#[cfg(all(test, feature = "labo"))]
+mod tests_competences_c3b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_competences_c3c;
 #[cfg(all(test, feature = "labo"))]
 mod tests_bulletins_b0;
 #[cfg(all(test, feature = "labo"))]
@@ -1292,6 +1299,8 @@ mod tests_assiduite_as5;
 mod tests_espaces_et0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_espaces_et1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_espaces_et2;
 #[cfg(test)]
 mod garde_espaces;
 #[cfg(test)]

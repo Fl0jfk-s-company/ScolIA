@@ -175,6 +175,7 @@ pub(crate) async fn acces_element(
     let el = element_ligne(conn, etab, element, verrou).await?.ok_or_else(introuvable)?;
     let esp = ligne_espace(conn, etab, el.espace_id, false).await?.ok_or_else(introuvable)?;
     let role = role_dans_espace(conn, etab, &esp, moi.personne, jour).await?;
+    let role = role_sous_regle(conn, etab, role, el.dossier_id, moi.personne, Some(el.auteur)).await?;
     let partage = partage_sur(conn, etab, Some(el.id), el.dossier_id, moi.personne, jour).await?;
     let acces = Acces { role, partage };
     if !acces.lit() {
@@ -209,12 +210,85 @@ pub(crate) async fn acces_dossier(
     }
     let esp = ligne_espace(conn, etab, d.espace_id, false).await?.ok_or_else(introuvable)?;
     let role = role_dans_espace(conn, etab, &esp, moi.personne, jour).await?;
+    let role = role_sous_regle(conn, etab, role, Some(d.id), moi.personne, None).await?;
     let partage = partage_sur(conn, etab, None, Some(d.id), moi.personne, jour).await?;
     let acces = Acces { role, partage };
     if !acces.lit() {
         return Err(introuvable());
     }
     Ok((d, esp, acces))
+}
+
+
+// ───────────────────────── Règles de dossier (lot ET3 : R-ET5, ETR-1xx) ─────────────────────────
+
+/// Les règles de dossier, de la moins à la plus restrictive : une règle **restreint, jamais n'élargit** (R-ET5) ; la règle
+/// effective d'un dossier est la plus restrictive de sa chaîne d'ancêtres.
+pub const REGLES_DOSSIER: &[&str] = &["aucune", "lecture_seule_eleves", "depot_sans_lecture", "animateurs_seuls"];
+
+pub(crate) async fn regle_effective(conn: &mut PgConnection, etab: Uuid, dossier: Uuid) -> Result<&'static str, EntDbError> {
+    let regles: Vec<String> = sqlx::query_scalar(
+        "WITH RECURSIVE anc AS (
+            SELECT id, parent_id, regle, 1 AS n FROM ent_espace_dossier WHERE etablissement_id = $1 AND id = $2
+            UNION ALL
+            SELECT p.id, p.parent_id, p.regle, anc.n + 1 FROM ent_espace_dossier p JOIN anc ON p.id = anc.parent_id
+             WHERE p.etablissement_id = $1 AND anc.n < 16)
+         SELECT regle FROM anc",
+    )
+    .bind(etab)
+    .bind(dossier)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let rang = |r: &str| REGLES_DOSSIER.iter().position(|x| *x == r).unwrap_or(0);
+    let pire = regles.iter().map(|r| rang(r)).max().unwrap_or(0);
+    Ok(REGLES_DOSSIER[pire])
+}
+
+pub(crate) async fn est_eleve(conn: &mut PgConnection, etab: Uuid, personne: Uuid) -> Result<bool, EntDbError> {
+    let v: Option<bool> = sqlx::query_scalar("SELECT eleve_id IS NOT NULL FROM ent_personne WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(personne)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
+    Ok(v.unwrap_or(false))
+}
+
+/// Mon rôle d'espace une fois la règle du dossier appliquée. `auteur` : l'auteur de l'élément visé (`None` pour un dossier).
+/// * `animateurs_seuls` : plus aucun accès par le rôle (un partage nominatif reste possible, il est donné par un animateur) ;
+/// * `lecture_seule_eleves` : l'élève lit, ne dépose rien ;
+/// * `depot_sans_lecture` : l'élève dépose et ne lit que ses propres dépôts.
+pub(crate) async fn role_sous_regle(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    role: Option<RoleEspace>,
+    dossier: Option<Uuid>,
+    personne: Uuid,
+    auteur: Option<Uuid>,
+) -> Result<Option<RoleEspace>, EntDbError> {
+    let (Some(r), Some(d)) = (role, dossier) else { return Ok(role) };
+    if r.est_animateur() {
+        return Ok(role);
+    }
+    let regle = regle_effective(conn, etab, d).await?;
+    if regle == "aucune" {
+        return Ok(role);
+    }
+    if regle == "animateurs_seuls" {
+        return Ok(None);
+    }
+    if !est_eleve(conn, etab, personne).await? {
+        return Ok(role);
+    }
+    Ok(match regle {
+        "lecture_seule_eleves" => Some(r.min(RoleEspace::Lecteur)),
+        "depot_sans_lecture" => match auteur {
+            Some(a) if a != personne => None,
+            _ => role,
+        },
+        _ => role,
+    })
 }
 
 /// Profondeur d'un dossier (un dossier à la racine : 1).
@@ -329,6 +403,7 @@ async fn mon_acces_espace(
 ) -> Result<(EspaceLigne, Acces), EntDbError> {
     let e = ligne_espace(conn, etab, espace_id, false).await?.ok_or_else(introuvable)?;
     let role = role_dans_espace(conn, etab, &e, moi.personne, jour).await?;
+    let role = role_sous_regle(conn, etab, role, dossier, moi.personne, None).await?;
     let partage = match dossier {
         Some(d) => partage_sur(conn, etab, None, Some(d), moi.personne, jour).await?,
         None => None,
@@ -368,6 +443,13 @@ impl PgEnt {
             (e, a)
         };
         let voit_tout = acces.anime();
+        // Règle du dossier courant : un élève ne voit, sous « dépôt sans lecture », que ses propres dépôts.
+        let seulement_les_miens = match (dossier_id, acces.role) {
+            (Some(d), Some(r)) if !r.est_animateur() => {
+                regle_effective(&mut tx, etab, d).await? == "depot_sans_lecture" && est_eleve(&mut tx, etab, moi.personne).await?
+            }
+            _ => false,
+        };
         let chemin = chemin_de(&mut tx, etab, dossier_id).await?;
         let dossiers = sqlx::query(
             "SELECT d.id, d.nom, d.parent_id,
@@ -395,6 +477,7 @@ impl PgEnt {
               WHERE el.etablissement_id = $1 AND el.espace_id = $2 AND el.dossier_id IS NOT DISTINCT FROM $3
                 AND el.etat IN ('analyse', 'disponible', 'quarantaine', 'masque')
                 AND ($4 OR el.etat = 'disponible' OR (el.auteur_personne_id = $5 AND el.etat IN ('analyse', 'quarantaine')))
+                AND (NOT $6 OR el.auteur_personne_id = $5)
               ORDER BY lower(el.nom)",
         )
         .bind(etab)
@@ -402,15 +485,24 @@ impl PgEnt {
         .bind(dossier_id)
         .bind(voit_tout)
         .bind(moi.personne)
+        .bind(seulement_les_miens)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let mut dossiers_visibles = Vec::new();
+        for r in &dossiers {
+            let id: Uuid = r.get(0);
+            if !voit_tout && acces.role.is_some() && regle_effective(&mut tx, etab, id).await? == "animateurs_seuls" {
+                continue;
+            }
+            dossiers_visibles.push(r);
+        }
         tx.commit().await.map_err(db)?;
         Ok(Contenu {
             espace_id,
             dossier_id,
             chemin,
-            dossiers: dossiers
+            dossiers: dossiers_visibles
                 .iter()
                 .map(|r| DossierVue { id: r.get(0), nom: r.get(1), parent_id: r.get(2), nb_elements: r.get(3) })
                 .collect(),
@@ -431,8 +523,47 @@ impl PgEnt {
                 })
                 .collect(),
             role: acces.role,
-            peut_ecrire: e.etat == "ouvert" && acces.ecrit(),
+            peut_ecrire: (e.etat == "ouvert" || e.etat == "propose") && acces.ecrit(),
         })
+    }
+
+
+    /// Fixe la règle d'un dossier d'un espace (lot ET3) : animateur ; la règle restreint, jamais n'élargit (R-ET5) : celle
+    /// d'un ancêtre s'applique toujours en plus. Journalisé.
+    pub async fn espaces_dossier_regle(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        dossier_id: Uuid,
+        regle: &str,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        let Some(regle) = REGLES_DOSSIER.iter().find(|r| **r == regle).copied() else {
+            return Err(invalide("Règle de dossier inconnue."));
+        };
+        let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
+        let jour = jour_a(&mut tx, etab, maintenant).await?;
+        let (d, e, acces) = acces_dossier(&mut tx, etab, dossier_id, moi, jour, true).await?;
+        if !acces.anime() {
+            return Err(introuvable());
+        }
+        exiger_ouvert(&e)?;
+        if regle != "aucune" && !espace_avec_eleves(&e.type_espace) {
+            return Err(conflit("Cette règle ne concerne que les espaces avec élèves."));
+        }
+        sqlx::query("UPDATE ent_espace_dossier SET regle = $3, modifie_le = $4 WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(d.id)
+            .bind(regle)
+            .bind(maintenant)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        toucher_activite(&mut tx, etab, e.id, maintenant).await?;
+        journaliser(&mut tx, etab, Some(e.id), None, Some(moi.personne), "dossier.regle", Some(regle), maintenant).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
     }
 
     /// Crée un dossier (ETR-112, NX32-03) : contributeur ; nom ≤ 120 caractères, profondeur ≤ 8 (R-ET25) ; un nom déjà
@@ -1042,6 +1173,24 @@ impl PgEnt {
                 return Err(EntDbError::Fichier(e));
             }
         };
+        // R-ET22 : pas d'archive ZIP dans un espace avec élèves.
+        if valide.type_fichier == ent_object::upload::TypeFichier::Zip {
+            let type_espace: Option<String> = {
+                let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+                let t = sqlx::query_scalar("SELECT type FROM ent_espace WHERE etablissement_id = $1 AND id = $2")
+                    .bind(etab)
+                    .bind(espace_id)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(db)?;
+                tx.commit().await.map_err(db)?;
+                t
+            };
+            if type_espace.as_deref().is_some_and(espace_avec_eleves) {
+                self.rejeter_depot(etab, reservation_id, &cle, espace_id, moi.personne, "refusee", "depot.refuse", maintenant).await?;
+                return Err(conflit("Les archives ZIP ne sont pas admises dans un espace avec élèves."));
+            }
+        }
         // 4. Écriture : registre d'objets, quota, élément et version, dans une seule transaction.
         let info = ObjectInfo { key: cle.clone(), taille: tete.taille, sha256 };
         let resultat = {
@@ -1126,6 +1275,8 @@ impl PgEnt {
                 return Err(conflit("Ce fichier n'est plus disponible."));
             }
             let partage = partage_sur(conn, etab, Some(el.id), el.dossier_id, moi.personne, jour).await?;
+            // La règle du dossier est relue à l'écriture (elle a pu changer entre la réservation et le dépôt).
+            let role = role_sous_regle(conn, etab, role, el.dossier_id, moi.personne, Some(el.auteur)).await?;
             if !(Acces { role, partage }).ecrit() {
                 return Err(interdit("Vous ne pouvez plus déposer de version de ce fichier."));
             }
@@ -1149,6 +1300,7 @@ impl PgEnt {
                 Some(d) => partage_sur(conn, etab, None, Some(d), moi.personne, jour).await?,
                 None => None,
             };
+            let role = role_sous_regle(conn, etab, role, dossier_id, moi.personne, None).await?;
             if !(Acces { role, partage }).ecrit() {
                 return Err(interdit("Vous ne pouvez plus déposer ici."));
             }
