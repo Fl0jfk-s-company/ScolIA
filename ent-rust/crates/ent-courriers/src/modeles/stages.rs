@@ -34,6 +34,7 @@ pub(super) const MODELES: &[Modele] = &[
             req("objectifs", "Compétences à acquérir"),
             req("activites", "Activités confiées"),
             opt("siret", "SIRET"),
+            opt("volume_horaire", "Volume horaire annuel de la formation"),
             opt("lieu", "Lieu du stage, si différent"),
             opt("gratification", "Gratification ou allocation"),
             opt("avantages", "Restauration, transport, hébergement"),
@@ -51,6 +52,7 @@ pub(super) const MODELES: &[Modele] = &[
 = Stagiaire : {eleve}
 = Né(e) le : {naissance}
 = Formation : {classe}
+= Volume horaire de la formation : {volume_horaire}
 = Représentant légal : {responsable}
 = Tuteur dans l'organisme : {tuteur}
 = Enseignant référent : {referent}
@@ -91,11 +93,11 @@ Le stagiaire bénéficie de la législation sur les accidents du travail dans le
 
 ## Article 7 — Discipline, absences, confidentialité
 
-Le stagiaire respecte le règlement intérieur de l'organisme d'accueil et le secret des informations dont il a connaissance. Toute absence est signalée le jour même à l'organisme et à l'établissement.
+Le stagiaire respecte le règlement intérieur de l'organisme d'accueil et le secret des informations dont il a connaissance. Toute absence est signalée le jour même à l'organisme et à l'établissement. Les congés et autorisations d'absence sont ceux prévus par le calendrier scolaire ou accordés par le chef d'établissement après avis du tuteur. Les clauses du règlement intérieur de l'organisme applicables au stagiaire lui sont remises à son arrivée.
 
 ## Article 8 — Suspension, résiliation, bilan
 
-En cas de manquement ou de difficulté grave, la convention peut être suspendue ou résiliée après échange entre le chef d'établissement et le responsable de l'organisme. À l'issue du stage, l'organisme d'accueil remet une attestation de stage ; l'établissement en fait le bilan avec l'élève.",
+En cas de manquement ou de difficulté grave, la convention peut être suspendue ou résiliée après échange entre le chef d'établissement et le responsable de l'organisme. Si le stage est interrompu pour un motif légitime, le chef d'établissement décide des conditions dans lesquelles il est validé ou reporté, au besoin par avenant. À l'issue du stage, l'organisme d'accueil remet une attestation de stage mentionnant sa durée effective ; l'établissement en fait le bilan avec l'élève.",
         signatures: &[
             "Chef d'établissement",
             "Organisme d'accueil",

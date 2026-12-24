@@ -273,26 +273,6 @@ pub fn lettre_a_la_famille(habillage: &Habillage, objet: &str, corps: &str) -> V
     )
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn la_lettre_reprend_le_texte_avec_une_seule_signature() {
-        let pdf = lettre_a_la_famille(
-            &Habillage::simple("Collège Test"),
-            "Dossier R-1 : décision",
-            "Madame, Monsieur,\n\nLéa est admise.\n\nCordialement,\nLa direction",
-        );
-        let t = ent_pdf::releve::texte(&pdf);
-        assert!(
-            t.contains("Léa est admise.") && t.contains("Collège Test"),
-            "{t}"
-        );
-        assert_eq!(t.matches("La direction").count(), 1, "{t}");
-    }
-}
-
 async fn ecrire_cle(
     conn: &mut PgConnection,
     a: &Acteur<'_>,
@@ -353,5 +333,25 @@ fn exemple() -> Contenu {
             nom: None,
         }],
         ..Contenu::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn la_lettre_reprend_le_texte_avec_une_seule_signature() {
+        let pdf = lettre_a_la_famille(
+            &Habillage::simple("Collège Test"),
+            "Dossier R-1 : décision",
+            "Madame, Monsieur,\n\nLéa est admise.\n\nCordialement,\nLa direction",
+        );
+        let t = ent_pdf::releve::texte(&pdf);
+        assert!(
+            t.contains("Léa est admise.") && t.contains("Collège Test"),
+            "{t}"
+        );
+        assert_eq!(t.matches("La direction").count(), 1, "{t}");
     }
 }

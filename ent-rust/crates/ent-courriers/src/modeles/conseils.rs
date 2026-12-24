@@ -135,7 +135,7 @@ Toutes nos félicitations pour le travail accompli.",
 ?motifs ## Motifs de la décision
 ?motifs {motifs}
 
-?delai_appel Si vous n'êtes pas d'accord avec cette décision, vous pouvez saisir la commission d'appel avant le {delai_appel}. Le chef d'établissement vous reçoit auparavant si vous le souhaitez.
+?delai_appel Si vous n'êtes pas d'accord avec cette décision, vous pouvez saisir la commission d'appel avant le {delai_appel}, soit dans les trois jours ouvrables suivant la réception de la présente notification.
 
 --- Réponse de la famille
 Orientation de {eleve}
@@ -143,7 +143,7 @@ Orientation de {eleve}
 Date et signature :",
         signatures: &["Chef d'établissement"],
         mentions_obligatoires: &["{voeux}", "{avis}"],
-        references: &["D331-32 à D331-37"],
+        references: &["L331-8", "D331-34", "D331-35"],
         a_relire: Some("Délais et voies d'appel à vérifier chaque année (D331-34, D331-35 et calendrier académique) ; dans le privé, commission d'appel propre à l'enseignement privé."),
     },
     Modele {

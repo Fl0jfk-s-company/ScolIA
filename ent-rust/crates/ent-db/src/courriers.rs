@@ -98,6 +98,7 @@ fn action_requise(m: &Modele) -> Action {
         (Domaine::Listes, _) => Action::ElevesAnnuaire,
         (Domaine::Scolarite, _) => Action::ElevesScolariteGerer,
         (Domaine::Finances, _) => Action::FacturationLire,
+        (Domaine::Inscription, _) => Action::InscriptionsGerer,
     }
 }
 
@@ -281,20 +282,23 @@ impl PgEnt {
         let mut p = CourrierPrepare::default();
         communs(&mut tx, etab, acteur, jour, &mut p).await?;
         if let Some(e) = c.eleve_id {
-            eleve(&mut tx, etab, e, jour, c, &mut p).await?;
+            eleve(&mut tx, m, etab, e, jour, c, &mut p).await?;
             assiduite(&mut tx, m, etab, e, jour, c, &mut p).await?;
             scolarite(&mut tx, m, etab, e, &mut p).await?;
             if m.domaine == Domaine::Finances {
-                finances(&mut tx, etab, e, jour, c, &mut p).await?;
+                finances(&mut tx, m, etab, e, jour, c, &mut p).await?;
             }
         }
-        if let (Some(id), Some(e)) = (c.punition_id, c.eleve_id) {
+        // Chaque référence n'est lue que pour un document de son domaine : le droit sur les absences, par exemple, ne
+        // donne pas à lire le motif d'une punition dans la case « Motif » d'un billet.
+        let de = |d: Domaine, id: Option<Uuid>| id.filter(|_| m.domaine == d);
+        if let (Some(id), Some(e)) = (de(Domaine::Discipline, c.punition_id), c.eleve_id) {
             punition(&mut tx, etab, e, id, &mut p).await?;
         }
-        if let (Some(id), Some(e)) = (c.convention_id, c.eleve_id) {
+        if let (Some(id), Some(e)) = (de(Domaine::Stages, c.convention_id), c.eleve_id) {
             stage(&mut tx, etab, e, id, &mut p).await?;
         }
-        if let Some(id) = c.sortie_id {
+        if let Some(id) = de(Domaine::Stages, c.sortie_id) {
             sortie(&mut tx, etab, id, &mut p).await?;
         }
         if let Some(classe) = c.classe.as_deref().filter(|x| !x.trim().is_empty()) {
@@ -307,7 +311,7 @@ impl PgEnt {
             }
             agent(&mut tx, etab, id, jour, &mut p).await?;
         }
-        if let Some(id) = c.conseil_id {
+        if let Some(id) = de(Domaine::Conseils, c.conseil_id) {
             conseil(&mut tx, etab, id, &mut p).await?;
         }
         drop(tx);
@@ -357,13 +361,14 @@ async fn communs(
         "adresse_employeur",
         adresse.unwrap_or_default().replace('\n', ", "),
     );
-    let signataire: Option<String> =
+    // Un compte peut ne pas avoir de nom affiché : on ne propose alors aucun signataire.
+    let signataire: Option<Option<String>> =
         sqlx::query_scalar("SELECT display_name FROM ent_user WHERE id = $1")
             .bind(acteur)
             .fetch_optional(&mut *conn)
             .await
             .map_err(db)?;
-    let signataire = signataire.unwrap_or_default();
+    let signataire = signataire.flatten().unwrap_or_default();
     // Le signataire proposé est la personne connectée ; elle le remplace au besoin.
     for cle in ["signataire", "chef"] {
         mettre(p, cle, signataire.clone());
@@ -376,6 +381,7 @@ async fn communs(
 
 async fn eleve(
     conn: &mut PgConnection,
+    m: &Modele,
     etab: Uuid,
     id: Uuid,
     jour: NaiveDate,
@@ -407,12 +413,18 @@ async fn eleve(
         mettre(p, "obligation", "oui");
     }
     let resp = responsables(conn, etab, id).await?;
+    // Un contrat est remis à chaque parent : l'adresse de l'un ne se lit pas sur l'exemplaire de l'autre. Seuls un foyer à
+    // adresse commune, ou un document destiné à une autorité (assiduité), portent toutes les adresses.
+    let commune = resp.windows(2).all(|x| x[0].adresse == x[1].adresse);
     mettre(
         p,
         "responsables",
         resp.iter()
             .map(|r| {
-                if r.adresse.is_empty() {
+                let visible = commune
+                    || m.domaine == Domaine::Assiduite
+                    || c.destinataire_id == Some(r.personne_id);
+                if r.adresse.is_empty() || !visible {
                     r.nom.clone()
                 } else {
                     format!("{}, {}", r.nom, r.adresse.join(", "))
@@ -446,7 +458,13 @@ async fn eleve(
     Ok(())
 }
 
-async fn scolarite(conn: &mut PgConnection, m: &Modele, etab: Uuid, eleve: Uuid, p: &mut CourrierPrepare) -> Result<(), EntDbError> {
+async fn scolarite(
+    conn: &mut PgConnection,
+    m: &Modele,
+    etab: Uuid,
+    eleve: Uuid,
+    p: &mut CourrierPrepare,
+) -> Result<(), EntDbError> {
     if m.domaine != Domaine::Scolarite {
         return Ok(());
     }
@@ -462,6 +480,10 @@ async fn scolarite(conn: &mut PgConnection, m: &Modele, etab: Uuid, eleve: Uuid,
     mettre(p, "entree", entree.map(jj).unwrap_or_default());
     mettre(p, "date_radiation", sortie.map(jj).unwrap_or_default());
     mettre(p, "motif", motif.unwrap_or_default());
+    mettre(p, "sortie", sortie.map(jj).unwrap_or_default());
+    if let Some(classe) = p.champs.get("classe").cloned() {
+        mettre(p, "derniere_classe", classe);
+    }
     Ok(())
 }
 
@@ -471,12 +493,16 @@ fn euros(centimes: i64) -> String {
     let entier = (n / 100).to_string();
     let mut groupe = String::new();
     for (i, c) in entier.chars().enumerate() {
-        if i > 0 && (entier.len() - i) % 3 == 0 {
+        if i > 0 && (entier.len() - i).is_multiple_of(3) {
             groupe.push(' ');
         }
         groupe.push(c);
     }
-    format!("{}{groupe},{:02} €", if centimes < 0 { "-" } else { "" }, n % 100)
+    format!(
+        "{}{groupe},{:02} €",
+        if centimes < 0 { "-" } else { "" },
+        n % 100
+    )
 }
 
 fn moyen_libelle(m: &str) -> &'static str {
@@ -494,6 +520,7 @@ fn moyen_libelle(m: &str) -> &'static str {
 /// Une pièce adressée à une **autre personne** que le payeur retenu (parents séparés) n'est jamais citée.
 async fn finances(
     conn: &mut PgConnection,
+    m: &Modele,
     etab: Uuid,
     eleve: Uuid,
     jour: NaiveDate,
@@ -501,18 +528,39 @@ async fn finances(
     p: &mut CourrierPrepare,
 ) -> Result<(), EntDbError> {
     use chrono::Datelike as _;
-    let payeur = c
-        .destinataire_id
-        .or_else(|| p.champs.contains_key("mineur").then(|| p.destinataires.first().map(|d| d.personne_id)).flatten());
-    if let Some(nom) = payeur.and_then(|id| p.destinataires.iter().find(|d| d.personne_id == id)).map(|d| d.nom.clone()) {
+    let payeur = match c.destinataire_id {
+        Some(d) => Some(d),
+        None if p.champs.contains_key("mineur") => p.destinataires.first().map(|d| d.personne_id),
+        // Élève majeur sans payeur choisi : lui-même ; les pièces adressées à un parent ne lui sont pas citées.
+        None => sqlx::query_scalar("SELECT id FROM ent_personne WHERE etablissement_id = $1 AND eleve_id = $2 AND fusionnee_dans IS NULL ORDER BY id LIMIT 1")
+            .bind(etab)
+            .bind(eleve)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?,
+    };
+    if let Some(d) = payeur.and_then(|id| p.destinataires.iter().find(|d| d.personne_id == id)) {
+        // Le document part à la personne dont il cite les pièces, même pour un élève majeur.
+        let (nom, adresse) = (d.nom.clone(), d.adresse.clone());
+        p.destinataire = std::iter::once(nom.clone()).chain(adresse).collect();
         mettre(p, "responsable", nom);
+    } else if c.destinataire_id.is_some() {
+        return Err(introuvable());
     }
     const FACTURES: &str = "f.etablissement_id = $1 AND f.type_piece = 'facture' AND f.statut IN ('emise', 'soldee')
         AND EXISTS (SELECT 1 FROM ent_fac_ligne l
                      WHERE l.etablissement_id = f.etablissement_id AND l.facture_id = f.id AND l.eleve_id = $2)
         AND NOT EXISTS (SELECT 1 FROM ent_fin_compte k
                          WHERE k.etablissement_id = f.etablissement_id AND k.id = f.compte_id
-                           AND k.type_debiteur = 'personne' AND $3::uuid IS NOT NULL AND k.personne_id <> $3)";
+                           AND CASE k.type_debiteur
+                                 WHEN 'personne' THEN k.personne_id IS DISTINCT FROM $3::uuid
+                                 -- Compte d'un foyer : seulement pour une personne de ce foyer (l'autre parent a le sien).
+                                 WHEN 'foyer' THEN NOT EXISTS (
+                                     SELECT 1 FROM ent_eleve_lien l
+                                      WHERE l.etablissement_id = k.etablissement_id AND l.personne_id = $3::uuid
+                                        AND k.foyer_id IN (l.foyer_id, ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id)))
+                                 ELSE true
+                               END)";
 
     let debut_annee = crate::discipline_d1::annee_scolaire(c.au.unwrap_or(jour));
     let (du, au) = (
@@ -538,16 +586,25 @@ async fn finances(
     if !echeances.is_empty() {
         mettre(p, "total_du", euros(total_du));
     }
-    p.tables.insert(
-        "echeances".into(),
-        echeances.into_iter().map(|(d, l, n, m)| vec![jj(d), l, n, euros(m)]).collect(),
-    );
+    // La table du même nom de l'accord d'étalement se remplit à la main.
+    if m.code == "echeancier_paiement" {
+        p.tables.insert(
+            "echeances".into(),
+            echeances
+                .into_iter()
+                .map(|(d, l, n, m)| vec![jj(d), l, n, euros(m)])
+                .collect(),
+        );
+    }
 
     // Une attestation sert à la déclaration de revenus : au premier semestre, l'année écoulée.
-    let civile = c
-        .au
-        .map(|d| d.year())
-        .unwrap_or_else(|| if jour.month() <= 6 { jour.year() - 1 } else { jour.year() });
+    let civile = c.au.map(|d| d.year()).unwrap_or_else(|| {
+        if jour.month() <= 6 {
+            jour.year() - 1
+        } else {
+            jour.year()
+        }
+    });
     let reglements: Vec<(NaiveDate, String, String, i64)> = sqlx::query_as(&format!(
         "SELECT (x.encaisse_at AT TIME ZONE 'Europe/Paris')::date, x.moyen, f.numero, x.montant_centimes
            FROM ent_fac_encaissement x
@@ -560,18 +617,81 @@ async fn finances(
     .bind(eleve)
     .bind(payeur)
     .bind(civile)
-    .fetch_all(conn)
+    .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
     mettre(p, "annee_civile", civile.to_string());
     // Sans règlement, pas de total : le document n'est pas produit sur une somme nulle.
     if !reglements.is_empty() {
-        mettre(p, "total_regle", euros(reglements.iter().map(|x| x.3).sum()));
+        mettre(
+            p,
+            "total_regle",
+            euros(reglements.iter().map(|x| x.3).sum()),
+        );
     }
     p.tables.insert(
         "reglements".into(),
-        reglements.into_iter().map(|(d, m, n, v)| vec![jj(d), moyen_libelle(&m).to_string(), n, euros(v)]).collect(),
+        reglements
+            .into_iter()
+            .map(|(d, m, n, v)| vec![jj(d), moyen_libelle(&m).to_string(), n, euros(v)])
+            .collect(),
     );
+    if matches!(m.code, "situation_compte" | "accord_etalement") {
+        // Même calcul que la fiche facture : règlements encaissés et avoirs imputés, y compris un avoir d'une autre facture.
+        let factures: Vec<(String, i64, i64)> = sqlx::query_as(&format!(
+            "SELECT f.numero, f.total_centimes,
+                    (COALESCE((SELECT sum(x.montant_centimes) FROM ent_fac_encaissement x
+                        WHERE x.etablissement_id = f.etablissement_id AND x.facture_id = f.id), 0)
+                     + COALESCE((SELECT sum(l.montant_centimes) FROM ent_fin_lettrage l
+                        WHERE l.etablissement_id = f.etablissement_id AND l.facture_id = f.id
+                          AND l.piece = 'avoir'), 0))::bigint
+               FROM ent_fac_facture f
+              WHERE {FACTURES}
+              ORDER BY f.numero"
+        ))
+        .bind(etab)
+        .bind(eleve)
+        .bind(payeur)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+        if !factures.is_empty() {
+            let du: i64 = factures.iter().map(|x| x.1).sum();
+            let paye: i64 = factures.iter().map(|x| x.2).sum();
+            let reste: i64 = factures.iter().map(|x| (x.1 - x.2).max(0)).sum();
+            mettre(p, "total_facture", euros(du));
+            mettre(p, "total_regle", euros(paye));
+            mettre(p, "reste", euros(reste));
+        }
+        if m.code == "situation_compte" {
+            p.tables.insert(
+                "factures".into(),
+                factures
+                    .into_iter()
+                    .map(|(n, du, paye)| vec![n, euros(du), euros(paye), euros((du - paye).max(0))])
+                    .collect(),
+            );
+        }
+    }
+    if m.code == "mandat_prelevement" {
+        let ics: Option<Option<String>> = sqlx::query_scalar(
+            "SELECT crediteur_ics FROM ent_fin_parametres WHERE etablissement_id = $1",
+        )
+        .bind(etab)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
+        mettre(p, "ics", ics.flatten().unwrap_or_default());
+        if let Some(d) = p
+            .destinataires
+            .iter()
+            .find(|d| Some(d.personne_id) == payeur)
+        {
+            let (nom, adresse) = (d.nom.clone(), d.adresse.join(", "));
+            mettre(p, "debiteur", nom);
+            mettre(p, "adresse_debiteur", adresse);
+        }
+    }
     Ok(())
 }
 
@@ -686,19 +806,37 @@ async fn punition(
     id: Uuid,
     p: &mut CourrierPrepare,
 ) -> Result<(), EntDbError> {
-    let x: Option<(
-        String,
-        NaiveDate,
-        String,
-        Option<NaiveDate>,
-        Option<i32>,
-        Option<String>,
-    )> = sqlx::query_as(
-        "SELECT t.libelle, u.jour, u.motif, u.echeance, u.duree_minutes, d.display_name
-           FROM ent_punition u
-           JOIN ent_punition_type t ON t.etablissement_id = u.etablissement_id AND t.id = u.type_id
-           LEFT JOIN ent_user d ON d.id = u.donnee_par_user_id
-          WHERE u.etablissement_id = $1 AND u.eleve_id = $2 AND u.id = $3 AND u.annulee_at IS NULL",
+    #[derive(sqlx::FromRow)]
+    struct Ligne {
+        libelle: String,
+        faits_le: NaiveDate,
+        motif: String,
+        jour: Option<NaiveDate>,
+        heure: Option<String>,
+        lieu: Option<String>,
+        travail: Option<String>,
+        echeance: Option<NaiveDate>,
+        duree_minutes: Option<i16>,
+        par: Option<String>,
+    }
+    // Socle 13 (D2) : `motif_famille` seulement, jamais le motif interne. Une retenue prend le jour et l'heure de sa séance.
+    let x: Option<Ligne> = sqlx::query_as(
+        "SELECT t.libelle, ent_aujourdhui_etab(u.etablissement_id, u.donnee_le) AS faits_le, u.motif_famille AS motif,
+                (s.debut AT TIME ZONE z.fuseau)::date AS jour, s.lieu, u.travail, u.echeance,
+                to_char(s.debut AT TIME ZONE z.fuseau, 'HH24 \"h\" MI') AS heure, u.duree_minutes, d.display_name AS par
+           FROM ent_dis_punition u
+           JOIN ent_dis_punition_type t ON t.etablissement_id = u.etablissement_id AND t.id = u.type_id
+           CROSS JOIN LATERAL (SELECT COALESCE((SELECT fuseau FROM ent_etablissement_parametre
+                                                 WHERE etablissement_id = u.etablissement_id), 'Europe/Paris') AS fuseau) z
+           LEFT JOIN LATERAL (
+                SELECT q.debut, COALESCE(sa.libelle, q.lieu_texte) AS lieu FROM ent_dis_retenue_affectation a
+                  JOIN ent_dis_retenue_seance q ON q.etablissement_id = a.etablissement_id AND q.id = a.seance_id
+                  LEFT JOIN ent_salle sa ON sa.etablissement_id = q.etablissement_id AND sa.id = q.salle_id
+                 WHERE a.etablissement_id = u.etablissement_id AND a.punition_id = u.id AND a.fin_le IS NULL
+                 ORDER BY q.debut DESC LIMIT 1) s ON true
+           LEFT JOIN ent_user d ON d.id = u.donnee_par
+          WHERE u.etablissement_id = $1 AND u.eleve_id = $2 AND u.id = $3 AND u.etat NOT IN ('annulee', 'levee')
+            AND u.purge_le IS NULL",
     )
     .bind(etab)
     .bind(eleve)
@@ -706,19 +844,23 @@ async fn punition(
     .fetch_optional(conn)
     .await
     .map_err(db)?;
-    let (libelle, jour, motif, echeance, duree, par) = x.ok_or_else(introuvable)?;
-    mettre(p, "punition", libelle);
-    mettre(p, "faits_le", jj(jour));
-    mettre(p, "motif", motif);
-    mettre(p, "date", echeance.map(jj).unwrap_or_default());
-    mettre(
-        p,
-        "heure",
-        duree
-            .map(|d| format!("durée : {d} minutes"))
-            .unwrap_or_default(),
-    );
-    mettre(p, "par", par.unwrap_or_default());
+    let x = x.ok_or_else(introuvable)?;
+    mettre(p, "punition", x.libelle);
+    mettre(p, "faits_le", jj(x.faits_le));
+    mettre(p, "motif", x.motif);
+    mettre(p, "date", x.jour.map(jj).unwrap_or_default());
+    let duree = x.duree_minutes.map(|d| format!("durée : {d} minutes"));
+    let heure: Vec<String> = x.heure.into_iter().chain(duree).collect();
+    mettre(p, "heure", heure.join(", "));
+    mettre(p, "lieu", x.lieu.unwrap_or_default());
+    let travail = match (x.travail, x.echeance) {
+        (Some(t), Some(d)) => format!("{t} (pour le {})", jj(d)),
+        (Some(t), None) => t,
+        (None, Some(d)) => format!("à rendre le {}", jj(d)),
+        (None, None) => String::new(),
+    };
+    mettre(p, "travail", travail);
+    mettre(p, "par", x.par.unwrap_or_default());
     Ok(())
 }
 
