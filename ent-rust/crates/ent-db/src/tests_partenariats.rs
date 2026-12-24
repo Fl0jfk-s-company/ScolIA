@@ -5,6 +5,7 @@ use ent_types::partenariats::*;
 use uuid::Uuid;
 
 use super::tests_inscriptions::labo;
+use super::tests_periscolaire_suites::parent_de;
 use crate::eleve_confidentialite::PoserConfidentialite;
 
 fn fiche() -> PartOffreBody {
@@ -151,4 +152,48 @@ async fn un_eleve_protege_n_est_pas_nomme_a_un_tiers_dans_les_partenariats() {
     // Une autre offre : le lot ne l'inscrit pas.
     let autre = ent.part_creer(etab, a, ar, &fiche()).await.unwrap();
     assert_eq!(ent.part_inscrire_lot(etab, a, ar, autre, &lot).await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn parents_separes_et_parent_sous_interdiction() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (a, ar) = (c.cpe.user_id, "cpe");
+    let id = ent.part_creer(etab, a, ar, &fiche()).await.unwrap();
+    ent.part_statut(etab, a, ar, id, "publie").await.unwrap();
+    let e = c.eleve_lea_id;
+    let (saisit, autre) = (parent_de(&ent, etab, e).await, parent_de(&ent, etab, e).await);
+    let demande = PartInscrireBody {
+        eleve_id: e,
+        reponses: vec!["Sans porc".into()],
+        engagement_accepte: true,
+        signature: "Parent Un".into(),
+        contact_email: "un@exemple.test".into(),
+        ..Default::default()
+    };
+    ent.part_inscrire_famille(etab, saisit, "parent", id, &demande).await.unwrap();
+
+    let sienne = ent.part_famille(etab, saisit, "parent").await.unwrap();
+    assert_eq!(sienne.inscriptions[0].contact_email, "un@exemple.test");
+    let vue = ent.part_famille(etab, autre, "parent").await.unwrap();
+    let i = &vue.inscriptions[0];
+    assert!(i.contact_email.is_empty() && i.signature.is_empty() && i.reponses.is_empty());
+
+    sqlx::query(
+        "INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
+         SELECT gen_random_uuid(), $1, $2, personne_id, ARRAY['remise'], 'decision_justice', 'Prévenir', ent_aujourdhui_etab($1), $4
+           FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3",
+    )
+    .bind(etab)
+    .bind(e)
+    .bind(autre)
+    .bind(c.direction.user_id)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let vue = ent.part_famille(etab, autre, "parent").await.unwrap();
+    assert!(vue.inscriptions.is_empty() && vue.offres.is_empty());
+    assert!(ent.part_annuler_famille(etab, autre, "parent", i.id).await.is_err());
+    assert!(ent.part_creneau_famille(etab, autre, "parent", i.id, None).await.is_err());
+    assert!(ent.part_inscrire_famille(etab, autre, "parent", id, &demande).await.is_err());
 }

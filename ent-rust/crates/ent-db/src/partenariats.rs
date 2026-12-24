@@ -199,6 +199,7 @@ struct Ligne {
     contact_email: String,
     note: String,
     cree_le: DateTime<Utc>,
+    cree_par_user_id: Uuid,
 }
 
 impl Ligne {
@@ -224,7 +225,7 @@ impl Ligne {
 
 const INSCRIPTIONS: &str = "SELECT i.id, i.offre_id, o.titre AS offre, i.eleve_id,
         btrim(e.nom || ' ' || e.prenom) AS eleve, coalesce(e.classe, '') AS classe, i.creneau_id, i.statut,
-        i.paiement, i.reponses, i.signature, i.contact_email, i.note, i.cree_le
+        i.paiement, i.reponses, i.signature, i.contact_email, i.note, i.cree_le, i.cree_par_user_id
    FROM ent_part_inscription i
    JOIN ent_part_offre o ON o.etablissement_id = i.etablissement_id AND o.id = i.offre_id
    JOIN ent_eleve e ON e.etablissement_id = i.etablissement_id AND e.id = i.eleve_id
@@ -473,19 +474,32 @@ impl PgEnt {
 
     // -- Famille ---------------------------------------------------------------
 
-    /// Enfants rattachés au compte : (identifiant, prénom).
+    /// Enfants du compte pour les offres, règle du périscolaire (D-342) : rubrique « activités » ouverte, aucune
+    /// interdiction en cours et autorité parentale. (identifiant, prénom).
     async fn part_enfants(
         &self,
         etab: Uuid,
         actor: Uuid,
         role: &str,
     ) -> Result<Vec<(Uuid, String)>, EntDbError> {
-        Ok(self
-            .mes_enfants_for_parent(etab, actor, role)
-            .await?
-            .into_iter()
-            .map(|e| (e.eleve.id, e.eleve.prenom))
-            .collect())
+        if ent_auth::Role::parse(role) != Some(ent_auth::Role::Parent) {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT DISTINCT e.id, e.prenom FROM ent_eleve_lien_rubrique r
+               JOIN ent_eleve e ON e.etablissement_id = r.etablissement_id AND e.id = r.eleve_id
+              WHERE r.rubrique = 'activites' AND NOT r.restreint AND r.autorite_parentale
+                AND r.etablissement_id = $1 AND r.user_id = $2
+              ORDER BY e.prenom, e.id",
+        )
+        .bind(etab)
+        .bind(actor)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        commit(tx).await?;
+        Ok(l)
     }
 
     /// Offres ouvertes aux enfants du compte et suivi de leurs inscriptions.
@@ -509,7 +523,14 @@ impl PgEnt {
         let inscriptions: Vec<PartInscriptionDto> = l
             .into_iter()
             .map(|l| {
+                let autre = l.cree_par_user_id != actor;
                 let mut d = l.dto();
+                // Parents séparés : ce que l'autre a saisi (adresse, signature, réponses) ne se lit pas.
+                if autre {
+                    d.contact_email = String::new();
+                    d.signature = String::new();
+                    d.reponses = Vec::new();
+                }
                 // Sous restriction, la classe n'est pas dite ; elle ne sert à rien ici.
                 d.classe = String::new();
                 d
@@ -1129,8 +1150,8 @@ impl PgEnt {
             return Err(introuvable());
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (offre, avant, creneau): (Uuid, String, Option<Uuid>) = sqlx::query_as(
-            "SELECT offre_id, statut, creneau_id FROM ent_part_inscription WHERE etablissement_id = $1 AND id = $2",
+        let offre: Uuid = sqlx::query_scalar(
+            "SELECT offre_id FROM ent_part_inscription WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(etab)
         .bind(inscription)
@@ -1139,6 +1160,16 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(introuvable)?;
         verrouiller(&mut tx, offre).await?;
+        // Statut et créneau se lisent sous le verrou : deux décisions simultanées ne dépassent pas les places.
+        let (avant, creneau): (String, Option<Uuid>) = sqlx::query_as(
+            "SELECT statut, creneau_id FROM ent_part_inscription WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(inscription)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
         let o = offre_tx(&mut tx, etab, offre).await?;
         let apres = b.statut.clone().unwrap_or_else(|| avant.clone());
         let actif = |s: &str| matches!(s, "soumise" | "validee");
