@@ -32,6 +32,7 @@ use ent_events::{types, AggregateKind, MetierEventDraft};
 use ent_types::finances::*;
 use serde_json::{json, Value};
 use sqlx::PgConnection;
+use crate::facturation_partage::{groupe_partage_tx, ouvertes_en_partage_tx};
 use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
 
@@ -451,6 +452,7 @@ async fn piece_brouillon(
     origine: &str,
     annee: Option<&str>,
     facture_origine: Option<Uuid>,
+    groupe_partage: Option<&str>,
     libelle: &str,
     actor: Option<Uuid>,
     causalite: Causalite,
@@ -459,7 +461,7 @@ async fn piece_brouillon(
         "SELECT id FROM ent_fac_facture
           WHERE etablissement_id = $1 AND foyer_id = $2 AND statut = 'brouillon' AND type_piece = $3
             AND origine = $4 AND annee_scolaire IS NOT DISTINCT FROM $5
-            AND facture_origine_id IS NOT DISTINCT FROM $6
+            AND facture_origine_id IS NOT DISTINCT FROM $6 AND groupe_partage IS NOT DISTINCT FROM $7
           ORDER BY created_at LIMIT 1 FOR UPDATE",
     )
     .bind(etab)
@@ -468,6 +470,7 @@ async fn piece_brouillon(
     .bind(origine)
     .bind(annee)
     .bind(facture_origine)
+    .bind(groupe_partage)
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
@@ -477,8 +480,8 @@ async fn piece_brouillon(
     let id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_fac_facture (id, etablissement_id, foyer_id, numero, libelle, statut, total_centimes,
-                nature, annee_scolaire, type_piece, origine, facture_origine_id, created_by_user_id, created_at)
-         VALUES ($1, $2, $3, $4, $5, 'brouillon', 0, $6, $7, $8, $6, $9, $10, now())",
+                nature, annee_scolaire, type_piece, origine, facture_origine_id, created_by_user_id, created_at, groupe_partage)
+         VALUES ($1, $2, $3, $4, $5, 'brouillon', 0, $6, $7, $8, $6, $9, $10, now(), $11)",
     )
     .bind(id)
     .bind(etab)
@@ -490,6 +493,7 @@ async fn piece_brouillon(
     .bind(type_piece)
     .bind(facture_origine)
     .bind(actor)
+    .bind(groupe_partage)
     .execute(&mut *conn)
     .await
     .map_err(db)?;
@@ -521,11 +525,15 @@ pub(crate) async fn inserer_lignes(
     causalite: Causalite,
 ) -> Result<ResultatInsertion, EntDbError> {
     let mut res = ResultatInsertion::default();
-    let mut par_foyer: BTreeMap<Uuid, Vec<LigneAFacturer>> = BTreeMap::new();
+    // Une facture par compte et par groupe de lecteurs en partage : un adulte à qui un enfant est partagé lit ses factures
+    // sans y trouver les enfants d'une autre union (6457).
+    let mut groupes = HashMap::new();
+    let mut par_foyer: BTreeMap<(Uuid, Option<String>), Vec<LigneAFacturer>> = BTreeMap::new();
     for l in lignes {
-        par_foyer.entry(l.foyer_id).or_default().push(l);
+        let g = groupe_partage_tx(conn, etab, l.foyer_id, l.eleve_id, &mut groupes).await?;
+        par_foyer.entry((l.foyer_id, g)).or_default().push(l);
     }
-    for (foyer, lignes) in par_foyer {
+    for ((foyer, groupe), lignes) in par_foyer {
         verrou_foyer(conn, etab, foyer).await?;
         let cles: Vec<String> = lignes.iter().map(|l| l.source_cle.clone()).collect();
         let deja = sources_existantes(conn, etab, &cles).await?;
@@ -545,6 +553,7 @@ pub(crate) async fn inserer_lignes(
             origine,
             annee,
             None,
+            groupe.as_deref(),
             libelle_piece,
             actor,
             causalite,
@@ -827,6 +836,7 @@ pub(crate) async fn inserer_avoirs(
             "evenement",
             annee,
             Some(facture),
+            None,
             &format!("Avoir — {motif}"),
             actor,
             causalite,
@@ -972,16 +982,22 @@ pub(crate) async fn payeurs_liens(
 
 /// Rang de l'élève dans la fratrie payée par un foyer (aîné = 1), parmi les
 /// élèves actifs ou préinscrits dont ce foyer est payeur.
-async fn rang_fratrie(
+pub(crate) async fn rang_fratrie(
     conn: &mut PgConnection,
     etab: Uuid,
     foyer: Uuid,
     eleve: Uuid,
 ) -> Result<i64, EntDbError> {
+    // Réglage « foyer de vie » (6459) : les enfants de tous les comptes du même foyer comptent, pas seulement ceux du compte.
     let rows: Vec<(Uuid, Option<NaiveDate>)> = sqlx::query_as(
-        "SELECT DISTINCT e.id, e.date_naissance FROM ent_eleve e
+        "WITH r AS (SELECT COALESCE((SELECT fratrie_par_foyer_de_vie FROM ent_fin_parametres WHERE etablissement_id = $1), false) AS vie),
+              vie AS (SELECT DISTINCT x.foyer_id FROM ent_eleve_lien x, r
+                       WHERE r.vie AND x.etablissement_id = $1 AND x.est_payeur AND x.suspendu_le IS NULL AND x.foyer_id IS NOT NULL
+                         AND ent_lien_debiteur(x.etablissement_id, x.id, x.foyer_id) = $2)
+         SELECT DISTINCT e.id, e.date_naissance FROM ent_eleve e
            JOIN ent_eleve_lien l ON l.eleve_id = e.id AND l.etablissement_id = e.etablissement_id
-          WHERE e.etablissement_id = $1 AND ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) = $2 AND l.est_payeur
+          WHERE e.etablissement_id = $1 AND l.est_payeur
+            AND (ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) = $2 OR l.foyer_id IN (SELECT foyer_id FROM vie))
             AND l.suspendu_le IS NULL
             AND (e.status IN ('actif', 'preinscrit') OR e.id = $3)
           ORDER BY e.date_naissance NULLS LAST, e.id",
@@ -1311,8 +1327,13 @@ pub(crate) async fn lignes_annuelles(
     tous_foyers.sort();
     tous_foyers.dedup();
     let qf: HashMap<Uuid, i64> = sqlx::query_as::<_, (Uuid, i64)>(
-        "SELECT foyer_id, quotient_centimes FROM ent_foyer_quotient
-          WHERE etablissement_id = $1 AND annee_scolaire = $2 AND foyer_id = ANY($3)",
+        "SELECT DISTINCT ON (foyer_id) foyer_id, quotient_centimes FROM (
+            SELECT foyer_id, quotient_centimes, 1 AS rang FROM ent_foyer_quotient
+             WHERE etablissement_id = $1 AND annee_scolaire = $2 AND foyer_id = ANY($3)
+            UNION ALL
+            SELECT foyer_id, quotient_centimes, 0 FROM ent_fin_tranche_imposee
+             WHERE etablissement_id = $1 AND annee_scolaire = $2 AND foyer_id = ANY($3) AND retire_le IS NULL) q
+          ORDER BY foyer_id, rang",
     )
     .bind(etab)
     .bind(annee)
@@ -4482,10 +4503,9 @@ impl PgEnt {
         foyers.dedup();
         let mut comptes = Vec::new();
         for f in foyers {
-            let mut compte = compte_tx(&mut tx, etab, f, false).await?;
-            if partages.contains(&f) {
-                compte.mandats.clear();
-            } else if anciens.contains(&f) {
+            let lecteur = partages.contains(&f).then_some(user);
+            let mut compte = compte_filtre_tx(&mut tx, etab, f, false, lecteur).await?;
+            if lecteur.is_none() && anciens.contains(&f) {
                 // Compte commun resté sans payeur : chacun règle les factures, et ne voit que son propre mandat.
                 let miens: Vec<Uuid> = sqlx::query_scalar(
                     "SELECT id FROM ent_fac_sepa_mandat WHERE etablissement_id = $1 AND foyer_id = $2 AND payeur_user_id = $3",
@@ -5077,6 +5097,18 @@ pub(crate) async fn compte_tx(
     foyer: Uuid,
     personnel: bool,
 ) -> Result<CompteFoyerDto, EntDbError> {
+    compte_filtre_tx(conn, etab, foyer, personnel, None).await
+}
+
+/// Comme [`compte_tx`] ; avec `partage`, la vue d'un adulte qui lit le compte en partage : les seules factures qui lui sont
+/// ouvertes, leurs échéances et leur solde, sans crédit ni mandat.
+async fn compte_filtre_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    foyer: Uuid,
+    personnel: bool,
+    partage: Option<Uuid>,
+) -> Result<CompteFoyerDto, EntDbError> {
     let libelle: Option<(Option<String>,)> =
         sqlx::query_as("SELECT libelle FROM ent_foyer WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -5094,6 +5126,14 @@ pub(crate) async fn compte_tx(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
+    let factures = match partage {
+        Some(user) => {
+            let ids: Vec<Uuid> = factures.iter().map(|f| f.id).collect();
+            let ouvertes = ouvertes_en_partage_tx(conn, etab, user, &ids).await?;
+            factures.into_iter().filter(|f| ouvertes.contains(&f.id)).collect()
+        }
+        None => factures,
+    };
     let today = aujourd_hui();
     let mut echeances = Vec::new();
     for f in factures
@@ -5154,6 +5194,10 @@ pub(crate) async fn compte_tx(
             signe_at: m.5,
         });
     }
+    let (credit, mandats_vus) = match partage {
+        Some(_) => (0, Vec::new()),
+        None => (trop_percu + avoirs_libres.max(0), ms),
+    };
     Ok(CompteFoyerDto {
         foyer_id: foyer,
         foyer: libelle
@@ -5162,10 +5206,10 @@ pub(crate) async fn compte_tx(
             .unwrap_or_else(|| format!("Foyer {}", &foyer.simple().to_string()[..8])),
         mode_paiement: mode_paiement(conn, etab, foyer).await?,
         solde_centimes: solde,
-        credit_centimes: trop_percu + avoirs_libres.max(0),
+        credit_centimes: credit,
         factures: factures.iter().map(FactureRow::dto).collect(),
         echeances,
-        mandats: ms,
+        mandats: mandats_vus,
     })
 }
 

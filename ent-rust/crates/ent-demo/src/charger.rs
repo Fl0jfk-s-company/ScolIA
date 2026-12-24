@@ -1409,6 +1409,10 @@ pub async fn charger_compta_donnees(
                     ordre.push(id);
                 }
             }
+            let aux = t.colonne("auxiliaire");
+            // Un compte collectif (401, 411, 421) exige un tiers : le jeu ne détaille pas les familles, un tiers récapitulatif
+            // par compte et par auxiliaire est créé à la demande.
+            let mut tiers: std::collections::HashMap<(String, String), Uuid> = std::collections::HashMap::new();
             let mut a_valider: Vec<Uuid> = Vec::new();
             for id in ordre {
                 let idx: Vec<usize> = (0..eid.len()).filter(|&i| eid[i] == id).collect();
@@ -1421,12 +1425,41 @@ pub async fn charger_compta_donnees(
                 if matches!(jr[i0], "VT" | "HA" | "PA") {
                     continue;
                 }
+                for &i in &idx {
+                    let type_tiers = match cp[i].get(..3) {
+                        Some("401") => "fournisseur",
+                        Some("411") => "client",
+                        Some("421") => "personnel",
+                        _ => continue,
+                    };
+                    let cle = (cp[i].to_string(), aux.get(i).map(|a| (*a).to_string()).unwrap_or_default());
+                    if tiers.contains_key(&cle) {
+                        continue;
+                    }
+                    let b = ent_types::comptabilite::CreerTiersBody {
+                        type_tiers: type_tiers.to_string(),
+                        fin_compte_id: None,
+                        compte_collectif_numero: Some(cle.0.clone()),
+                    };
+                    match ent.cg_creer_tiers_a(etab, admin, "admin", &b, maintenant).await {
+                        Ok(x) => {
+                            tiers.insert(cle, x.id);
+                        }
+                        Err(e) => {
+                            if refus_vus.len() < 12 {
+                                refus_vus.push(format!("tiers {} {} : {e}", cle.0, cle.1));
+                            }
+                        }
+                    }
+                }
                 let lignes = idx
                     .iter()
                     .map(|&i| LigneOdBody {
                         compte_numero: cp[i].to_string(),
                         section_activite_id: None,
-                        tiers_id: None,
+                        tiers_id: tiers
+                            .get(&(cp[i].to_string(), aux.get(i).map(|a| (*a).to_string()).unwrap_or_default()))
+                            .copied(),
                         libelle: None,
                         debit_centimes: de[i].parse().unwrap_or(0),
                         credit_centimes: cr[i].parse().unwrap_or(0),

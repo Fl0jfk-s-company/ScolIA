@@ -140,6 +140,26 @@ pub fn euros(centimes: i64) -> String {
     crate::modules::finances::modele::euros(centimes)
 }
 
+/// Année scolaire en cours à une date : elle commence en septembre.
+pub fn annee_scolaire_de(jour: chrono::NaiveDate) -> String {
+    use chrono::Datelike;
+    let debut = if jour.month() >= 9 {
+        jour.year()
+    } else {
+        jour.year() - 1
+    };
+    format!("{debut}-{}", debut + 1)
+}
+
+/// Moyen de paiement du compte, en mots.
+pub fn libelle_mode(mode: &str) -> &'static str {
+    match mode {
+        "prelevement" => "Prélèvement",
+        "manuel" => "Règlement à la main (chèque, virement, espèces)",
+        _ => "Autre moyen de paiement",
+    }
+}
+
 /// Solde du guichet en phrase : positif = dû, négatif = crédit du payeur.
 pub fn phrase_solde(centimes: i64) -> String {
     match centimes {

@@ -20,6 +20,7 @@
 
 #![allow(clippy::type_complexity, clippy::too_many_arguments)]
 
+use crate::facturation_comptes_eleve::mandat_a_prelever;
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use domain_eleve::{
     masquer_iban, plan_sepa_crediteur, render_sepa_csv, render_sepa_pain008, PrelevementSepa,
@@ -464,22 +465,16 @@ impl PgEnt {
                 });
                 continue;
             }
-            let mandat: Option<(Uuid, String)> = sqlx::query_as(
-                "SELECT id, rum FROM ent_fac_sepa_mandat
-                  WHERE etablissement_id = $1 AND foyer_id = $2 AND statut = 'actif'",
-            )
-            .bind(etab)
-            .bind(foyer)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
-            let Some((mandat_id, rum)) = mandat else {
-                rapport.ecartes.push(FoyerEcarteDto {
-                    foyer_id: foyer,
-                    foyer: nom,
-                    motif: "aucun mandat SEPA actif".into(),
-                });
-                continue;
+            let (mandat_id, rum) = match mandat_a_prelever(&mut tx, etab, foyer).await? {
+                Ok(m) => m,
+                Err(motif) => {
+                    rapport.ecartes.push(FoyerEcarteDto {
+                        foyer_id: foyer,
+                        foyer: nom,
+                        motif: motif.into(),
+                    });
+                    continue;
+                }
             };
             // F0 (FD-14, R-P6) : aucun prélèvement sans pré-notification remise. Sans
             // compte payeur joignable, la pré-notification ne peut pas être remise :

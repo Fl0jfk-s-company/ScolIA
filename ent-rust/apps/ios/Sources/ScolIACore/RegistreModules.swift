@@ -53,6 +53,7 @@ public enum RegistreModules {
             .surveillanceExamen,
             .colles,
             MonColloscope.declaration,
+            MonBts.declaration,
             .verificationAppels,
             .relancesFamilles,
             .suiviPersonnel,

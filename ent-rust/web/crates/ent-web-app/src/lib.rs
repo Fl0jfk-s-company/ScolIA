@@ -193,6 +193,8 @@ pub fn App() -> impl IntoView {
                         // Socle 22, lots C2 et C3a : positionnements et synthèses de période d'un élève.
                         <Route path=path!("competences/eleves") view=modules::competences_suivi::PageChoixEleve/>
                         <Route path=path!("competences/eleves/:id") view=modules::competences_suivi::PageSuiviEleve/>
+                        // Socle 31 (AU2) : ce que ScolIA fait automatiquement.
+                        <Route path=path!("automatismes") view=modules::automatismes::PageAutomatismes/>
                     </ParentRoute>
                     <Route path=path!("amenagements") view=modules::amenagements::PageAmenagements/>
                     <Route path=path!("sante-enfant") view=modules::sante_famille::PageSanteEnfant/>
@@ -281,6 +283,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("bourses") view=modules::bourses::PageBoursesPersonnel/>
                     <Route path=path!("postbac") view=modules::postbac::PagePostbac/>
                     <Route path=path!("postbac/colles") view=modules::postbac::PageMesColles/>
+                    <Route path=path!("postbac/mon-bts") view=modules::postbac::PageMonBts/>
                     <Route path=path!("bourses/fonds") view=modules::bourses::PageFondsSocial/>
                     <Route path=path!("ma-commission") view=modules::bourses::PageMaCommission/>
                     <Route path=path!("orientation") view=modules::orientation::PageOrientation/>
@@ -292,6 +295,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("apprentissage/imports") view=modules::apprentissage_imports::PageApprentissageImports/>
                     <Route path=path!("imports/siecle") view=modules::import_siecle::PageImportSiecle/>
                     <Route path=path!("imports/sts") view=modules::import_sts::PageImportSts/>
+                    <Route path=path!("imports/sts-agents") view=modules::import_sts_agents::PageImportStsAgents/>
                     <Route path=path!("apprentissage/contrats") view=modules::apprentissage_contrats::PageApprentissageContrats/>
                     <Route path=path!("bourses/aides") view=modules::bourses::PageAidesLocales/>
                     <Route path=path!("messages") view=modules::messagerie::PageMessages/>
