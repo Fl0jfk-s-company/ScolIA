@@ -116,7 +116,7 @@ fn Tableau() -> impl IntoView {
                 Some(view! { <Detail parcours=p gestionnaire=l.gestionnaire ecriture=ecriture version=version/> })
             }}
         </section>
-        <section aria-label="Nouveau parcours">
+        <section class="pile" aria-label="Nouveau parcours">
             <h2 class="vs-section-titre">"Nouveau parcours"</h2>
             <ChampTexte id="pa-nom" libelle="Nom du parcours" valeur=nom/>
             <ZoneTexte id="pa-description" libelle="Description (facultative)" valeur=description/>
@@ -194,7 +194,7 @@ fn Certificat(certificat: CertificatParcours, ecriture: Ecriture) -> impl IntoVi
         });
     });
     view! {
-        <article aria-label=titre.clone()>
+        <article class="pile" aria-label=titre.clone()>
             <h3>{titre.clone()}</h3>
             {c.motif_retour.map(|m| view! { <p class="champ-erreur">{format!("Renvoyé : {m}")}</p> })}
             <ul>
@@ -325,7 +325,7 @@ fn Detail(
         });
     });
     view! {
-        <section aria-label=parcours.nom.clone()>
+        <section class="pile" aria-label=parcours.nom.clone()>
             <h3>{parcours.nom.clone()}</h3>
             <p class="texte-attenue">{parcours.description.clone()}</p>
             <ChampTexte id="pa-classe" libelle="Inscrire une classe (ex. 3C)" valeur=classe/>
