@@ -245,7 +245,7 @@ public extension ApiClient {
 
 extension Module {
     /// Espaces de travail (personnels ayant `espaces.utiliser`).
-    public static let espaces = Module(id: "espaces", titre: "Mes espaces", ordre: 211, symbole: "folder")
+    public static let espaces = Module(id: "espaces", titre: "Mes espaces", ordre: 177, symbole: "folder")
 }
 
 extension DeclarationModule {

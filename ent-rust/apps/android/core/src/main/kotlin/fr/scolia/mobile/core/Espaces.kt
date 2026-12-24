@@ -263,7 +263,7 @@ suspend fun ApiClient.quitterEspace(espaceId: String, cle: String? = null) {
 // ---------- Module (registre) ----------
 
 /** Espaces de travail (personnels ayant `espaces.utiliser`). */
-val MODULE_ESPACES = Module("ESPACES", "Mes espaces", 211, "liste")
+val MODULE_ESPACES = Module("ESPACES", "Mes espaces", 177, "liste")
 
 val DECLARATION_ESPACES = declarer(MODULE_ESPACES) { c ->
     c.profil != Profil.FAMILLE && c.profil != Profil.ELEVE && c.a("espaces.utiliser")
