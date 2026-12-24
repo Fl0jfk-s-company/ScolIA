@@ -75,6 +75,7 @@ mod edt_publication;
 mod edt_s2;
 mod edt_t13;
 mod eleves;
+mod eleves_gestion;
 mod eleves_qualite;
 mod evaluations;
 mod evaluations_v10;
@@ -251,6 +252,7 @@ pub use edt_t13::{
     AbonnementApi, AbonnementCreeApi, ConflitDemandeApi, DemandeApi, ResultatDemandeApi,
 };
 pub use eleves::{adresse_photo_eleve, FiltreListeEleves};
+pub use eleves_gestion::{AffectationDuJour, CompositionRecue, GrilleRepasEleve, JoursGrille};
 pub use eleves_qualite::chemin_propositions;
 pub use ent_types::assiduite as assiduite_types;
 pub use ent_types::eleve_protection::ConsultationDto;
