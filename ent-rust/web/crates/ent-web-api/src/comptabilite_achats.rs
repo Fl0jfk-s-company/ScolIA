@@ -8,12 +8,12 @@ use uuid::Uuid;
 
 use crate::{ApiClient, ApiError, Methode};
 
-fn corps<T: serde::Serialize>(valeur: &T) -> Result<serde_json::Value, ApiError> {
+pub(crate) fn corps<T: serde::Serialize>(valeur: &T) -> Result<serde_json::Value, ApiError> {
     serde_json::to_value(valeur).map_err(|e| ApiError::Decodage(e.to_string()))
 }
 
 /// Chemin avec paramètres de requête simples (valeurs déjà sûres : états, identifiants, mots-clés encodés).
-fn avec_requete(chemin: &str, params: &[(&str, Option<&str>)]) -> String {
+pub(crate) fn avec_requete(chemin: &str, params: &[(&str, Option<&str>)]) -> String {
     let mut s = chemin.to_string();
     let mut sep = '?';
     for (k, v) in params {

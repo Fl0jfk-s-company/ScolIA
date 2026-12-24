@@ -1,0 +1,22 @@
+{
+  "corps": [
+    {
+      "active": true,
+      "agent_id": "00000000-0000-4000-8000-000000000302",
+      "agent_nom": "Claire Durand",
+      "au": "2027-01-31",
+      "documents": [
+        "attestation_scolarite",
+        "certificat_scolarite"
+      ],
+      "du": "2026-12-01",
+      "formule": "Par délégation du chef d'établissement",
+      "id": "00000000-0000-4000-8000-000000000306",
+      "origine": "delegation",
+      "origine_ref": null,
+      "revoquee": false
+    }
+  ],
+  "route": "GET /personnels/moi/signature",
+  "statut": 200
+}

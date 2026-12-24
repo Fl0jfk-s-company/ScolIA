@@ -240,7 +240,7 @@ async fn exiger_le_signataire(
         "titulaire" => {
             let (pers, el) = (p.personne_id, p.eleve_id);
             match (pers, el) {
-                (Some(pe), Some(el)) if titulaire_en_droit(conn, a.etablissement_id, pe, el, jour).await? => {}
+                (Some(pe), Some(el)) if titulaire_en_droit(conn, a.etablissement_id, pe, el, jour, &p.circuit.nature_code).await? => {}
                 _ => return Err(refus(RefusMetier::Conflit, "votre lien avec l'élève ne vous permet plus de signer")),
             }
             Ok(None)

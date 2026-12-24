@@ -517,8 +517,13 @@ impl PgEnt {
         .fetch_all(&mut **tx)
         .await
         .map_err(db)?;
+        // Premier changement d'horaire par (créneau, jour) : même résultat que la recherche linéaire, sans la rejouer par séance.
+        let mut horaire_de: HashMap<(Uuid, NaiveDate), (NaiveTime, NaiveTime)> = HashMap::new();
+        for (c, j, d, f) in &horaires {
+            horaire_de.entry((*c, *j)).or_insert((*d, *f));
+        }
         for p in &mut plans {
-            if let Some((_, _, d, f)) = horaires.iter().find(|(c, j, _, _)| *c == p.creneau_id && *j == p.jour) {
+            if let Some((d, f)) = horaire_de.get(&(p.creneau_id, p.jour)) {
                 p.heure_debut = *d;
                 p.heure_fin = *f;
                 p.demi_journee = if *d < NaiveTime::from_hms_opt(12, 30, 0).expect("heure") {
@@ -547,13 +552,39 @@ impl PgEnt {
         rapport.non_projetes = sources.non_projetes.len() as i64;
         let attendues: HashSet<(Uuid, NaiveDate)> =
             plans.iter().map(|p| (p.creneau_id, p.jour)).collect();
-        for p in &plans {
-            let res: Option<(bool,)> = sqlx::query_as(
+        // Écriture par lots (UNNEST) : un aller-retour par tranche de séances au lieu d'un par séance. Le plan est
+        // dédoublonné par (créneau, jour) plus haut : une tranche ne touche jamais deux fois la même ligne.
+        for lot in plans.chunks(2000) {
+            let ids: Vec<Uuid> = lot.iter().map(|_| Uuid::new_v4()).collect();
+            let creneaux: Vec<Uuid> = lot.iter().map(|p| p.creneau_id).collect();
+            let jours: Vec<NaiveDate> = lot.iter().map(|p| p.jour).collect();
+            let classe_ids: Vec<Uuid> = lot.iter().map(|p| p.classe_id).collect();
+            let classes: Vec<&str> = lot.iter().map(|p| p.classe.as_str()).collect();
+            let services: Vec<Option<Uuid>> = lot.iter().map(|p| p.service_id).collect();
+            let profs: Vec<Uuid> = lot.iter().map(|p| p.prof_user_id).collect();
+            let matieres: Vec<Option<Uuid>> = lot.iter().map(|p| p.matiere_id).collect();
+            let libelles: Vec<&str> = lot.iter().map(|p| p.matiere_libelle.as_str()).collect();
+            let salles: Vec<Option<&str>> = lot.iter().map(|p| p.salle.as_deref()).collect();
+            let debuts: Vec<NaiveTime> = lot.iter().map(|p| p.heure_debut).collect();
+            let fins: Vec<NaiveTime> = lot.iter().map(|p| p.heure_fin).collect();
+            let codes: Vec<Option<&str>> = lot.iter().map(|p| p.grille_code.as_deref()).collect();
+            let demis: Vec<&str> = lot.iter().map(|p| p.demi_journee.as_str()).collect();
+            let statuts: Vec<&str> = lot.iter().map(|p| p.statut.as_str()).collect();
+            let remplacants: Vec<Option<Uuid>> = lot.iter().map(|p| p.remplacant_user_id).collect();
+            let res: Vec<(bool,)> = sqlx::query_as(
                 "INSERT INTO ent_edt_seance
                    (id, etablissement_id, annee_id, creneau_id, jour, classe_id, classe, service_id,
                     prof_user_id, matiere_id, matiere_libelle, salle, heure_debut, heure_fin,
                     grille_code, demi_journee, statut, remplacant_user_id)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+                 SELECT t.id, $1, $2, t.creneau_id, t.jour, t.classe_id, t.classe, t.service_id,
+                        t.prof_user_id, t.matiere_id, t.matiere_libelle, t.salle, t.heure_debut, t.heure_fin,
+                        t.grille_code, t.demi_journee, t.statut, t.remplacant_user_id
+                   FROM UNNEST($3::uuid[], $4::uuid[], $5::date[], $6::uuid[], $7::text[], $8::uuid[],
+                               $9::uuid[], $10::uuid[], $11::text[], $12::text[], $13::time[], $14::time[],
+                               $15::text[], $16::text[], $17::text[], $18::uuid[])
+                        AS t(id, creneau_id, jour, classe_id, classe, service_id, prof_user_id, matiere_id,
+                             matiere_libelle, salle, heure_debut, heure_fin, grille_code, demi_journee,
+                             statut, remplacant_user_id)
                  ON CONFLICT (etablissement_id, creneau_id, jour) DO UPDATE SET
                     annee_id = EXCLUDED.annee_id, classe_id = EXCLUDED.classe_id,
                     classe = EXCLUDED.classe, service_id = EXCLUDED.service_id,
@@ -576,31 +607,33 @@ impl PgEnt {
                          EXCLUDED.statut, EXCLUDED.remplacant_user_id, EXCLUDED.annee_id)
                  RETURNING (xmax = 0)",
             )
-            .bind(Uuid::new_v4())
             .bind(e)
             .bind(annee_id)
-            .bind(p.creneau_id)
-            .bind(p.jour)
-            .bind(p.classe_id)
-            .bind(&p.classe)
-            .bind(p.service_id)
-            .bind(p.prof_user_id)
-            .bind(p.matiere_id)
-            .bind(&p.matiere_libelle)
-            .bind(&p.salle)
-            .bind(p.heure_debut)
-            .bind(p.heure_fin)
-            .bind(&p.grille_code)
-            .bind(&p.demi_journee)
-            .bind(&p.statut)
-            .bind(p.remplacant_user_id)
-            .fetch_optional(&mut **tx)
+            .bind(&ids)
+            .bind(&creneaux)
+            .bind(&jours)
+            .bind(&classe_ids)
+            .bind(&classes)
+            .bind(&services)
+            .bind(&profs)
+            .bind(&matieres)
+            .bind(&libelles)
+            .bind(&salles)
+            .bind(&debuts)
+            .bind(&fins)
+            .bind(&codes)
+            .bind(&demis)
+            .bind(&statuts)
+            .bind(&remplacants)
+            .fetch_all(&mut **tx)
             .await
             .map_err(db)?;
-            match res {
-                Some((true,)) => rapport.creees += 1,
-                Some((false,)) => rapport.mises_a_jour += 1,
-                None => {}
+            for (cree,) in res {
+                if cree {
+                    rapport.creees += 1;
+                } else {
+                    rapport.mises_a_jour += 1;
+                }
             }
         }
         // Séances générées qui ne sont plus attendues (vacances ajoutées, créneau retiré…).

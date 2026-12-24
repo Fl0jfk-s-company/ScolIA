@@ -108,6 +108,13 @@ async fn statut_date_ouvrir_changer_historique() {
     let h = ent.statut_historique(etab, admin, ADM, eleve).await.unwrap();
     assert_eq!(h.len(), 2);
     assert_eq!((h[0].statut.as_str(), h[0].au), ("scolaire", Some(signe)), "l'ancien statut est fermé, non réécrit");
+    // Libre-service : l'apprenti connecté voit ses propres périodes ; un autre compte ne voit rien.
+    let compte = cast.cpe.user_id;
+    sqlx::query("INSERT INTO ent_eleve_compte (etablissement_id, eleve_id, user_id) VALUES ($1,$2,$3)")
+        .bind(etab).bind(eleve).bind(compte).execute(ent.pool_verif()).await.unwrap();
+    let mien = ent.mon_statut_apprenant(etab, compte).await.unwrap();
+    assert_eq!(mien.iter().map(|p| p.statut.as_str()).collect::<Vec<_>>(), vec!["scolaire", "apprenti"]);
+    assert!(ent.mon_statut_apprenant(etab, Uuid::new_v4()).await.unwrap().is_empty());
     assert_eq!(ent.statut_apprenant_a(etab, eleve, signe - Duration::days(1)).await.unwrap().as_deref(), Some("scolaire"));
     assert_eq!(ent.statut_apprenant_a(etab, eleve, aujourdhui()).await.unwrap().as_deref(), Some("apprenti"));
     assert_eq!(ent.statut_apprenant_a(etab, eleve, debut - Duration::days(1)).await.unwrap(), None);

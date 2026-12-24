@@ -11,9 +11,8 @@ use uuid::Uuid;
 async fn labo() -> Option<(PgEnt, LaboCast, sqlx::PgPool)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
     assert_local_postgres_url(&url).expect("ENT_DATABASE_URL doit être locale");
-    let mut ent = PgEnt::connect(&url).await.expect("connect");
+    let ent = PgEnt::connect(&url).await.expect("connect");
     ent.migrate().await.expect("migrate");
-    ent.install_brain_p0();
     let cast = ent.seed_labo_cast().await.expect("seed cast");
     let pool = sqlx::PgPool::connect(&url).await.expect("pool");
     Some((ent, cast, pool))
@@ -73,8 +72,9 @@ async fn st1a_dispositifs_actives_par_la_direction() {
     // D-052 : ni PFMP ni apprentissage dans les dispositifs fournis.
     let liste = ent.dispositifs_stage_for_actor(etab, dir, "direction").await.unwrap();
     let codes: Vec<&str> = liste.iter().map(|x| x.code.as_str()).collect();
-    assert_eq!(codes, ["observation_college", "seconde_gt", "immersion", "stage_individuel", "autre_encadre"]);
-    assert!(liste.iter().all(|x| !x.actif && !x.allocation && !x.regime_at), "rien d'actif tant que la direction n'a pas choisi");
+    assert_eq!(codes, ["observation_college", "seconde_gt", "immersion", "stage_individuel", "autre_encadre", "stage_sts"]);
+    assert!(liste.iter().all(|x| !x.actif), "rien d'actif tant que la direction n'a pas choisi");
+    assert!(liste.iter().all(|x| x.allocation == (x.code == "stage_sts") && x.regime_at == (x.code == "stage_sts")), "seul le stage de BTS relève du régime AT et ouvre une gratification");
     assert!(liste[0].observation_seule && !liste[1].observation_seule);
     // Lecture : secrétariat oui, professeur / CPE non ; activation : direction seulement.
     assert!(ent.dispositifs_stage_for_actor(etab, cast.administratif.user_id, "administratif").await.is_ok());

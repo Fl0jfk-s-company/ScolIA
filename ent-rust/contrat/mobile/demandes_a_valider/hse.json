@@ -1,0 +1,18 @@
+{
+  "corps": [
+    {
+      "decision": null,
+      "demande_id": "00000000-0000-0000-0000-000000000005",
+      "fait_quarts": 0,
+      "motif": "Remplacement de collègue",
+      "numero": "DEM-2027-0050",
+      "periode_au": "2027-03-31",
+      "statut": "en_validation",
+      "transmis_quarts": 0,
+      "volume_accorde_quarts": null,
+      "volume_demande_quarts": 8
+    }
+  ],
+  "route": "GET /demandes/hse/a-decider",
+  "statut": 200
+}

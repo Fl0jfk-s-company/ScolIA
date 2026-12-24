@@ -65,11 +65,12 @@ fn texte_borne(s: &str, max: usize, nom: &'static str) -> Result<String, EntDbEr
     Ok(t.to_string())
 }
 
+/// Les à-nouveaux reportent un solde déjà compté : la trésorerie, qui suit le compte depuis son point de départ, les ignore.
 const LIGNES_LIBRES: &str = "SELECT l.id, e.id, e.date_ecriture, e.piece_ref, COALESCE(l.libelle, e.libelle), \
             (l.debit_centimes - l.credit_centimes)::BIGINT \
        FROM ent_cg_ecriture_ligne l \
        JOIN ent_cg_ecriture e ON e.etablissement_id = l.etablissement_id AND e.id = l.ecriture_id AND e.etat = 'validee' \
-      WHERE l.etablissement_id = $1 AND l.compte_id = $2 AND e.date_ecriture >= $3 \
+      WHERE l.etablissement_id = $1 AND l.compte_id = $2 AND e.date_ecriture >= $3 AND e.journal_id NOT IN (SELECT j.id FROM ent_cg_journal j WHERE j.etablissement_id = e.etablissement_id AND j.type = 'a_nouveaux') \
         AND NOT EXISTS (SELECT 1 FROM ent_cg_rapprochement_bancaire r WHERE r.etablissement_id = l.etablissement_id AND r.ligne_id = l.id \
                            AND r.defait_le IS NULL)";
 
@@ -143,7 +144,7 @@ async fn calculer(
     let sc: i64 = sqlx::query_scalar(
         "SELECT COALESCE(sum(l.debit_centimes - l.credit_centimes), 0)::BIGINT FROM ent_cg_ecriture_ligne l \
            JOIN ent_cg_ecriture e ON e.etablissement_id = l.etablissement_id AND e.id = l.ecriture_id AND e.etat = 'validee' \
-          WHERE l.etablissement_id = $1 AND l.compte_id = $2 AND e.date_ecriture BETWEEN $3 AND $4",
+          WHERE l.etablissement_id = $1 AND l.compte_id = $2 AND e.date_ecriture BETWEEN $3 AND $4 AND e.journal_id NOT IN (SELECT j.id FROM ent_cg_journal j WHERE j.etablissement_id = e.etablissement_id AND j.type = 'a_nouveaux')",
     )
     .bind(etab)
     .bind(compte)
@@ -170,7 +171,7 @@ async fn calculer(
     let e: (i64, i64) = sqlx::query_as(
         "SELECT COALESCE(sum(l.debit_centimes - l.credit_centimes), 0)::BIGINT, count(*) FROM ent_cg_ecriture_ligne l \
            JOIN ent_cg_ecriture e ON e.etablissement_id = l.etablissement_id AND e.id = l.ecriture_id AND e.etat = 'validee' \
-          WHERE l.etablissement_id = $1 AND l.compte_id = $2 AND e.date_ecriture BETWEEN $3 AND $4 \
+          WHERE l.etablissement_id = $1 AND l.compte_id = $2 AND e.date_ecriture BETWEEN $3 AND $4 AND e.journal_id NOT IN (SELECT j.id FROM ent_cg_journal j WHERE j.etablissement_id = e.etablissement_id AND j.type = 'a_nouveaux') \
             AND NOT EXISTS (SELECT 1 FROM ent_cg_rapprochement_bancaire r \
                               JOIN ent_cg_mouvement_bancaire mv ON mv.etablissement_id = r.etablissement_id AND mv.id = r.mouvement_id \
                              WHERE r.etablissement_id = l.etablissement_id AND r.ligne_id = l.id AND r.defait_le IS NULL \
@@ -1772,7 +1773,7 @@ impl PgEnt {
                  FROM ent_cg_ecriture_ligne l \
                  JOIN ent_cg_ecriture e ON e.etablissement_id = l.etablissement_id AND e.id = l.ecriture_id AND e.etat = 'validee' \
                  JOIN ent_cg_compte_bancaire bb ON bb.etablissement_id = l.etablissement_id AND bb.compte_id = l.compte_id AND bb.actif \
-                WHERE l.etablissement_id = $1 AND e.date_ecriture >= bb.date_depart AND e.date_ecriture <= $2), 0)::BIGINT \
+                WHERE l.etablissement_id = $1 AND e.date_ecriture >= bb.date_depart AND e.date_ecriture <= $2 AND e.journal_id NOT IN (SELECT j.id FROM ent_cg_journal j WHERE j.etablissement_id = e.etablissement_id AND j.type = 'a_nouveaux')), 0)::BIGINT \
                FROM ent_cg_compte_bancaire b WHERE b.etablissement_id = $1 AND b.actif",
         )
         .bind(etab)
@@ -1785,7 +1786,9 @@ impl PgEnt {
                JOIN ent_cg_ecriture e ON e.etablissement_id = l.etablissement_id AND e.id = l.ecriture_id AND e.etat = 'validee' \
                JOIN ent_cg_compte c ON c.etablissement_id = l.etablissement_id AND c.id = l.compte_id \
                     AND (c.numero LIKE '411%' OR c.numero LIKE '401%') \
-              WHERE l.etablissement_id = $1 AND l.lettrage_code IS NULL AND l.echeance IS NOT NULL AND l.echeance < $2",
+              WHERE l.etablissement_id = $1 AND l.lettrage_code IS NULL AND l.echeance IS NOT NULL AND l.echeance < $2 \
+                AND NOT EXISTS (SELECT 1 FROM ent_cg_exercice x WHERE x.etablissement_id = e.etablissement_id \
+                                   AND x.id = e.exercice_id AND x.etat = 'clos')",
         )
         .bind(etab)
         .bind(fin)
@@ -1866,7 +1869,7 @@ async fn comptes(
         "SELECT b.id, b.libelle, c.numero, b.iban_masque, b.bic, b.date_depart, b.solde_depart_centimes, b.actif, \
                 b.solde_depart_centimes + COALESCE((SELECT sum(l.debit_centimes - l.credit_centimes) FROM ent_cg_ecriture_ligne l \
                     JOIN ent_cg_ecriture e ON e.etablissement_id = l.etablissement_id AND e.id = l.ecriture_id AND e.etat = 'validee' \
-                   WHERE l.etablissement_id = b.etablissement_id AND l.compte_id = b.compte_id AND e.date_ecriture >= b.date_depart), 0)::BIGINT, \
+                   WHERE l.etablissement_id = b.etablissement_id AND l.compte_id = b.compte_id AND e.date_ecriture >= b.date_depart AND e.journal_id NOT IN (SELECT j.id FROM ent_cg_journal j WHERE j.etablissement_id = e.etablissement_id AND j.type = 'a_nouveaux')), 0)::BIGINT, \
                 (SELECT count(*) FROM ent_cg_mouvement_bancaire m WHERE m.etablissement_id = b.etablissement_id \
                     AND m.compte_bancaire_id = b.id AND m.etat = 'a_rapprocher') \
            FROM ent_cg_compte_bancaire b JOIN ent_cg_compte c ON c.etablissement_id = b.etablissement_id AND c.id = b.compte_id \

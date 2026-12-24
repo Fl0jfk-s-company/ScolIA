@@ -25,6 +25,31 @@ use crate::service::{EntDbError, PgEnt};
 use crate::structure_etab::{journaliser, net, publier, requis};
 use crate::tenant_tx::TenantTx;
 
+/// Commande de la nomenclature pour les reprises (STS-web) : crée la matière si son code est
+/// libre, dans la transaction de l'appelant, qui a déjà vérifié le droit.
+pub(crate) async fn creer_matiere_si_absente_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    code: &str,
+    libelle: &str,
+    source_nomenclature: &str,
+) -> Result<(), EntDbError> {
+    sqlx::query(
+        "INSERT INTO ent_matiere (id, etablissement_id, code, libelle, source_nomenclature)
+         VALUES ($1,$2,$3,$4,$5)
+         ON CONFLICT (etablissement_id, code) DO NOTHING",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(code)
+    .bind(libelle)
+    .bind(source_nomenclature)
+    .execute(&mut **tx)
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
 pub const MODALITES: [&str; 10] = [
     "commun",
     "langue_1",

@@ -305,6 +305,8 @@ impl PgEnt {
                 .execute(&mut *tx).await.map_err(erreur_garde)?;
         }
         recaler_fin_des_salles(&mut tx, etab, epreuve).await?;
+        // Convocations : chaque candidat placé (et ses responsables) est prévenu (ENT, e-mail, push).
+        crate::notif_modules::convocations_epreuve(&mut tx, etab, epreuve, None).await?;
         exa_evenement(&mut tx, etab, types::PLACEMENT_MAJ, epreuve, acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(PlanVue {
@@ -338,6 +340,7 @@ impl PgEnt {
              VALUES ($1, $2, $3, $4, $5, true, $6)")
             .bind(Uuid::new_v4()).bind(etab).bind(candidat).bind(d.salle_epreuve_id).bind(d.numero_table).bind(acteur).execute(&mut *tx).await;
         r.map_err(erreur_garde)?;
+        crate::notif_modules::convocations_epreuve(&mut tx, etab, epreuve, Some(candidat)).await?;
         exa_evenement(&mut tx, etab, types::PLACEMENT_MAJ, epreuve, acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(())

@@ -43,7 +43,7 @@ use crate::voyages_exigences::{
 };
 use crate::voyages_prestataires::ligne_propre;
 use crate::voyages_repo::{
-    charger_avec_acces, interdit, journaliser, publier, refus, texte, tx, Acces, Fait, SortieLigne,
+    charger_avec_acces, interdit, journaliser, journaliser_par, publier, refus, texte, tx, Acces, Fait, SortieLigne,
 };
 
 const ETATS_CAMPAGNE: [&str; 3] = ["ouverte", "prete", "en_cours"];
@@ -164,6 +164,7 @@ async fn poser_desaccord(
     id: Uuid,
     participant: Uuid,
     titulaire_personne_id: Uuid,
+    par_le_titulaire: bool,
 ) -> Result<(), EntDbError> {
         sqlx::query(
             "INSERT INTO ent_sortie_exigence (id, etablissement_id, sortie_id, participant_id, code, bloquante)
@@ -190,9 +191,11 @@ async fn poser_desaccord(
         .execute(&mut *t)
         .await
         .map_err(db)?;
-        recalculer(t, a.etablissement_id, Some(a.user_id), s, participant).await?;
-        // Le journal de la sortie ne dit PAS qui est en désaccord, ni de qui il vient.
-        journaliser(t, a, id, Fait::simple("desaccord_declare")).await?;
+        // Quand l'acte vient d'un titulaire, son identité ne sort pas du fait d'exigence (lu par la direction) :
+        // ni l'historique du participant ni le journal de la sortie, lus par l'organisateur, ne la portent.
+        let acteur = (!par_le_titulaire).then_some(a.user_id);
+        recalculer(t, a.etablissement_id, acteur, s, participant).await?;
+        journaliser_par(t, a.etablissement_id, acteur, id, Fait::simple("desaccord_declare")).await?;
     Ok(())
 }
 
@@ -297,6 +300,16 @@ async fn synchroniser(conn: &mut PgConnection, etab: Uuid, s: &SortieLigne, c: &
         .map_err(db)?;
     }
     Ok(())
+}
+
+/// Avant un départ : un participant ajouté après l'ouverture reçoit ses exigences et chaque état est recalculé.
+/// Sans campagne, rien ne change.
+pub(crate) async fn actualiser(conn: &mut PgConnection, etab: Uuid, user: Option<Uuid>, s: &SortieLigne) -> Result<(), EntDbError> {
+    let Some(c) = campagne_de(conn, etab, s.id).await? else {
+        return Ok(());
+    };
+    synchroniser(conn, etab, s, &c).await?;
+    recalculer_tous(conn, etab, user, s).await
 }
 
 #[derive(FromRow)]
@@ -794,7 +807,7 @@ impl PgEnt {
         if !signataires_qualifies(&mut t, a.etablissement_id, eleve, majeur).await?.contains(&titulaire_personne_id) {
             return Err(refus(RefusMetier::Invalide, "Le désaccord doit venir d'un titulaire de l'autorité parentale."));
         }
-        poser_desaccord(&mut t, a, &s, id, participant, titulaire_personne_id).await?;
+        poser_desaccord(&mut t, a, &s, id, participant, titulaire_personne_id, false).await?;
         t.commit().await.map_err(db)?;
         Ok(())
     }
@@ -847,7 +860,7 @@ impl PgEnt {
         if deja.as_deref() == Some("attendue") {
             return Err(refus(RefusMetier::Conflit, MESSAGE_OPPOSITION_IMPOSSIBLE));
         }
-        poser_desaccord(&mut t, a, &s, id, participant, personne).await?;
+        poser_desaccord(&mut t, a, &s, id, participant, personne, true).await?;
         t.commit().await.map_err(db)?;
         Ok(())
     }
@@ -1152,7 +1165,7 @@ async fn destinataires(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Res
             continue;
         }
         let titulaires: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
-            "SELECT personne_id, user_id FROM ent_eleve_lien_sollicitable
+            "SELECT personne_id, user_id FROM ent_eleve_lien_activites_sollicitable
               WHERE etablissement_id = $1 AND eleve_id = $2 AND autorite_parentale",
         )
         .bind(etab)

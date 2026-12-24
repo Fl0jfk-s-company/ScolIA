@@ -1,0 +1,16 @@
+/* Publication de l'emploi du temps (socle 10, T5). Classes préfixées `epu-`. */
+.epu-annee { max-width: 24rem; margin-block: 1rem; }
+.epu-section { margin-block: 1.5rem; }
+.epu-versions, .epu-cours { list-style: none; padding: 0; margin: 0; }
+.epu-version { border: 1px solid var(--ui-bordure, #d0d5dd); border-radius: 0.5rem; padding: 0.75rem 1rem; margin-bottom: 0.75rem; }
+.epu-version__tete { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+.epu-faits { margin-block: 0.5rem; }
+.epu-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-block: 0.75rem; }
+.epu-champs { border: 1px solid var(--ui-bordure, #d0d5dd); border-radius: 0.5rem; padding: 0.75rem 1rem; display: grid; gap: 0.75rem; max-width: 36rem; }
+.epu-apercu { border: 1px solid var(--ui-bordure, #d0d5dd); border-radius: 0.5rem; padding: 0.75rem 1rem; margin-block: 1rem; }
+.epu-chiffres { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.5rem 1rem; margin: 0.75rem 0 0; }
+.epu-chiffre { display: flex; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--ui-bordure, #d0d5dd); padding-block: 0.25rem; }
+.epu-chiffre dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 600; }
+.epu-comparer { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; }
+.epu-cours li { padding-block: 0.25rem; border-bottom: 1px solid var(--ui-bordure, #d0d5dd); }
+@media (max-width: 640px) { .epu-chiffres { grid-template-columns: 1fr; } }
