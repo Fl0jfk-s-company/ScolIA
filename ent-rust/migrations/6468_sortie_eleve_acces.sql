@@ -144,7 +144,7 @@ CREATE OR REPLACE FUNCTION public.ent_diffusion_essentielle(p_kind TEXT) RETURNS
 LANGUAGE sql IMMUTABLE
 SET search_path = pg_catalog, public, pg_temp
 AS $$
-    SELECT p_kind ~ '^(sortie_acces|rgpd|droits|fin|fac|facture|facturation|quittance|avoir|relance|paiement|paiements|compta|bourse|bulletin|livret|document|documents|doc|certificat|exeat|attestation|diplome|examens|postbac_bts|discipline|sanction|messagerie|correction|inscription|reinscription|acces|compte|securite)([._]|$)'
+    SELECT p_kind ~ '^(sortie_acces|rgpd|droits|fin|fac|facture|facturation|quittance|avoir|relance|paiement|paiements|compta|regie|bourse|bulletin|livret|document|documents|doc|certificat|exeat|attestation|diplome|examens|postbac_bts|discipline|sanction|messagerie|correction|inscription|reinscription|acces|compte|securite)([._]|$)'
 $$;
 
 CREATE OR REPLACE FUNCTION public.ent_diffusion_coupee(p_etab UUID, p_eleve UUID, p_kind TEXT, p_user UUID) RETURNS BOOLEAN

@@ -160,7 +160,7 @@ async fn montee_triee_controle_et_reglages_repris() {
     let conseil = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_conseil_classe (id, etablissement_id, classe, classe_id, periode_id, periode_libelle, jour, heure, created_by_user_id)
-         VALUES ($1,$2,'4B',$3,$4,'T1',CURRENT_DATE,'18:00',$5)",
+         VALUES ($1,$2,'4B',$3,$4,'T1',ent_aujourdhui_etab($2),'18:00',$5)",
     )
     .bind(conseil)
     .bind(e)

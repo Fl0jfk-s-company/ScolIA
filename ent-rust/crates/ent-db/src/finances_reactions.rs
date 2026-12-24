@@ -66,6 +66,10 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
             let (Some(eleve), Some(annee)) = (e.eleve_id, texte(evt, "annee_cible")) else {
                 return Ok(());
             };
+            // Famille revenue après un désistement : l'avoir de l'année est annulé ou refacturé.
+            finances::retablir_apres_desistement(tx, etab, annee, eleve, None, causalite)
+                .await
+                .map_err(err)?;
             // Entrée = jour de la validation : avant la rentrée, année entière.
             let depuis = Some(e.created_at.date_naive());
             // Élève non facturable (pas de payeur, pas de tarif) : rien ; la

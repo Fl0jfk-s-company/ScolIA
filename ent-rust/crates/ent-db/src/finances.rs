@@ -2626,16 +2626,29 @@ async fn retirer_lignes_annuelles_en_brouillon(
     annee: &str,
     eleve_id: Uuid,
 ) -> Result<i64, EntDbError> {
-    let prefixe = format!("annuel:{annee}%");
+    retirer_lignes_en_brouillon(conn, etab, eleve_id, &format!("annuel:{annee}%"), None).await
+}
+
+/// Retire les lignes **en brouillon** d'un élève dont la clé suit `prefixe` (pièces de l'année `annee` si elle est donnée),
+/// recalcule les totaux et supprime les brouillons devenus vides.
+async fn retirer_lignes_en_brouillon(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve_id: Uuid,
+    prefixe: &str,
+    annee: Option<&str>,
+) -> Result<i64, EntDbError> {
     let factures: Vec<Uuid> = sqlx::query_scalar(
         "DELETE FROM ent_fac_ligne l USING ent_fac_facture f
           WHERE f.id = l.facture_id AND f.statut = 'brouillon' AND l.etablissement_id = $1
             AND l.eleve_id = $2 AND l.source_cle LIKE $3
+            AND ($4::text IS NULL OR f.annee_scolaire = $4)
          RETURNING l.facture_id",
     )
     .bind(etab)
     .bind(eleve_id)
-    .bind(&prefixe)
+    .bind(prefixe)
+    .bind(annee)
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
@@ -2699,6 +2712,76 @@ pub(crate) async fn facturer_desistement(
         })
         .collect();
     inserer_avoirs(conn, etab, Some(annee), "désistement", avoirs, actor, causalite).await
+}
+
+/// Une famille qui s'était désistée revient et le dossier est de nouveau validé. Les lignes annuelles d'origine existent toujours :
+/// la facturation annuelle ne les reposerait pas, et l'année resterait créditée. L'avoir de désistement encore en brouillon est donc
+/// supprimé ; ce qu'un avoir **déjà émis** a rendu est refacturé (une ligne par ligne d'avoir, une seule fois).
+pub(crate) async fn retablir_apres_desistement(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    annee: &str,
+    eleve_id: Uuid,
+    actor: Option<Uuid>,
+    causalite: Causalite,
+) -> Result<(), EntDbError> {
+    retirer_lignes_en_brouillon(conn, etab, eleve_id, "desistement:%", Some(annee)).await?;
+    let rendues: Vec<LigneARetablir> = sqlx::query_as(
+        "SELECT l.id, f.foyer_id, o.article_id, COALESCE(o.categorie, l.categorie, '') AS categorie, o.libelle,
+                -(l.quantite::bigint * l.montant_unitaire_centimes) AS montant, l.periode_debut, l.periode_fin
+           FROM ent_fac_ligne l
+           JOIN ent_fac_facture f ON f.id = l.facture_id AND f.etablissement_id = l.etablissement_id
+           JOIN ent_fac_ligne o ON o.id = l.ligne_origine_id AND o.etablissement_id = l.etablissement_id
+          WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND f.annee_scolaire = $3
+            AND f.type_piece = 'avoir' AND f.statut <> 'brouillon' AND l.source_cle LIKE 'desistement:%'
+          ORDER BY f.foyer_id, l.id",
+    )
+    .bind(etab)
+    .bind(eleve_id)
+    .bind(annee)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    // Une ligne déjà refacturée garde sa clé : `inserer_lignes` ne la repose pas.
+    let lignes = rendues
+        .into_iter()
+        .map(|r| LigneAFacturer {
+            foyer_id: r.foyer_id,
+            eleve_id: Some(eleve_id),
+            article_id: r.article_id,
+            categorie: r.categorie,
+            libelle: format!("Réinscription rétablie — {}", r.libelle),
+            quantite: 1,
+            unitaire: r.montant,
+            source_cle: format!("annuel:{annee}:retabli:{}", r.id),
+            periode: r.periode_debut.zip(r.periode_fin),
+        })
+        .collect();
+    inserer_lignes(
+        conn,
+        etab,
+        Some(annee),
+        "evenement",
+        "Réinscription rétablie",
+        lignes,
+        actor,
+        causalite,
+    )
+    .await?;
+    Ok(())
+}
+
+/// Ligne d'un avoir de désistement déjà émis, à refacturer.
+#[derive(sqlx::FromRow)]
+struct LigneARetablir {
+    id: Uuid,
+    foyer_id: Uuid,
+    article_id: Option<Uuid>,
+    categorie: String,
+    libelle: String,
+    montant: i64,
+    periode_debut: Option<NaiveDate>,
+    periode_fin: Option<NaiveDate>,
 }
 
 async fn annees_facturees(
@@ -4817,6 +4900,45 @@ async fn tarifs_tx(
             montant_annuel_centimes: r.montant_annuel_centimes,
         })
         .collect())
+}
+
+/// Réductions de l'année suivante (EQ070) : définitions reprises ; les bénéficiaires encore présents suivent, sauf pour les
+/// remises exceptionnelles, à redonner. Rien si l'année cible en a déjà : une ligne retirée ne revient pas.
+pub(crate) async fn reconduire_reductions_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    source_id: Uuid,
+    cible_id: Uuid,
+) -> Result<i64, EntDbError> {
+    sqlx::query_scalar(
+        "WITH neuf AS (
+             INSERT INTO ent_fin_reduction
+             SELECT (jsonb_populate_record(s, to_jsonb(s) || jsonb_build_object(
+                        'id', md5(s.id::text || $3::text)::uuid, 'annee_scolaire', c.libelle,
+                        'created_by', NULL, 'created_at', now()))).*
+               FROM ent_fin_reduction s
+               JOIN ent_annee_scolaire a ON a.etablissement_id = $1 AND a.id = $2 AND a.libelle = s.annee_scolaire
+               JOIN ent_annee_scolaire c ON c.etablissement_id = $1 AND c.id = $3
+              WHERE s.etablissement_id = $1 AND s.actif
+                AND NOT EXISTS (SELECT 1 FROM ent_fin_reduction x
+                                 WHERE x.etablissement_id = $1 AND x.annee_scolaire = c.libelle)
+             RETURNING id, nature),
+           beneficiaires AS (
+           INSERT INTO ent_fin_reduction_eleve (id, etablissement_id, reduction_id, eleve_id)
+           SELECT gen_random_uuid(), $1, neuf.id, b.eleve_id
+             FROM neuf
+             JOIN ent_fin_reduction_eleve b ON b.etablissement_id = $1
+              AND neuf.id = md5(b.reduction_id::text || $3::text)::uuid
+             JOIN ent_eleve el ON el.id = b.eleve_id AND el.etablissement_id = $1 AND el.date_sortie IS NULL
+            WHERE neuf.nature <> 'autre')
+           SELECT count(*) FROM neuf",
+    )
+    .bind(etab)
+    .bind(source_id)
+    .bind(cible_id)
+    .fetch_one(conn)
+    .await
+    .map_err(db)
 }
 
 /// Calendrier d'échéances d'une année ; à défaut de saisie, celui de l'année précédente décalé
