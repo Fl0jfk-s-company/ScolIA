@@ -1940,3 +1940,61 @@ pub(crate) async fn ajouter_fonction_ligne_tx(
     .map_err(ecriture)?;
     Ok(id)
 }
+
+// -- Import STS-web (socle 9, lot X6) ---------------------------------------------------
+
+impl PgEnt {
+    /// Garde-fous d'un import STS-web : UAI des sites et année courante ; droit `personnels.gerer`.
+    pub async fn contexte_import_sts_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<(Vec<String>, Option<i32>), EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::PersonnelsGerer)
+            .await?;
+        self.contexte_uai_annee(etab).await
+    }
+
+    /// Pour chaque identité, les personnes de l'établissement qui pourraient être la même
+    /// (e-mail masqué, jamais de coordonnée). **Aucune écriture.**
+    pub async fn correspondances_agents_pour_import_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        personnes: &[PersonneAgentBody],
+    ) -> Result<Vec<Vec<CorrespondanceAgentDto>>, EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::PersonnelsGerer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let mut sortie = Vec::with_capacity(personnes.len());
+        for p in personnes {
+            let saisie = saisie_de(p).normaliser()?;
+            let trouves =
+                correspondances_tx(&mut tx, etab, &declaration_de_recherche(&saisie)).await?;
+            let mut out = Vec::with_capacity(trouves.len());
+            for c in trouves {
+                let (est_agent,): (bool,) = sqlx::query_as(
+                    "SELECT EXISTS (SELECT 1 FROM ent_agent WHERE etablissement_id = $1 AND personne_id = $2)",
+                )
+                .bind(etab)
+                .bind(c.personne_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+                out.push(CorrespondanceAgentDto {
+                    personne_id: c.personne_id,
+                    nom: c.nom,
+                    prenom: c.prenom,
+                    email_masque: c.email_masque,
+                    raison: c.raison.to_string(),
+                    a_un_compte: c.a_un_compte,
+                    est_agent,
+                });
+            }
+            sortie.push(out);
+        }
+        Ok(sortie)
+    }
+}
