@@ -281,20 +281,23 @@ impl PgEnt {
         let mut p = CourrierPrepare::default();
         communs(&mut tx, etab, acteur, jour, &mut p).await?;
         if let Some(e) = c.eleve_id {
-            eleve(&mut tx, etab, e, jour, c, &mut p).await?;
+            eleve(&mut tx, m, etab, e, jour, c, &mut p).await?;
             assiduite(&mut tx, m, etab, e, jour, c, &mut p).await?;
             scolarite(&mut tx, m, etab, e, &mut p).await?;
             if m.domaine == Domaine::Finances {
                 finances(&mut tx, etab, e, jour, c, &mut p).await?;
             }
         }
-        if let (Some(id), Some(e)) = (c.punition_id, c.eleve_id) {
+        // Chaque référence n'est lue que pour un document de son domaine : le droit sur les absences, par exemple, ne
+        // donne pas à lire le motif d'une punition dans la case « Motif » d'un billet.
+        let de = |d: Domaine, id: Option<Uuid>| id.filter(|_| m.domaine == d);
+        if let (Some(id), Some(e)) = (de(Domaine::Discipline, c.punition_id), c.eleve_id) {
             punition(&mut tx, etab, e, id, &mut p).await?;
         }
-        if let (Some(id), Some(e)) = (c.convention_id, c.eleve_id) {
+        if let (Some(id), Some(e)) = (de(Domaine::Stages, c.convention_id), c.eleve_id) {
             stage(&mut tx, etab, e, id, &mut p).await?;
         }
-        if let Some(id) = c.sortie_id {
+        if let Some(id) = de(Domaine::Stages, c.sortie_id) {
             sortie(&mut tx, etab, id, &mut p).await?;
         }
         if let Some(classe) = c.classe.as_deref().filter(|x| !x.trim().is_empty()) {
@@ -307,7 +310,7 @@ impl PgEnt {
             }
             agent(&mut tx, etab, id, jour, &mut p).await?;
         }
-        if let Some(id) = c.conseil_id {
+        if let Some(id) = de(Domaine::Conseils, c.conseil_id) {
             conseil(&mut tx, etab, id, &mut p).await?;
         }
         drop(tx);
@@ -377,6 +380,7 @@ async fn communs(
 
 async fn eleve(
     conn: &mut PgConnection,
+    m: &Modele,
     etab: Uuid,
     id: Uuid,
     jour: NaiveDate,
@@ -408,12 +412,18 @@ async fn eleve(
         mettre(p, "obligation", "oui");
     }
     let resp = responsables(conn, etab, id).await?;
+    // Un contrat est remis à chaque parent : l'adresse de l'un ne se lit pas sur l'exemplaire de l'autre. Seuls un foyer à
+    // adresse commune, ou un document destiné à une autorité (assiduité), portent toutes les adresses.
+    let commune = resp.windows(2).all(|x| x[0].adresse == x[1].adresse);
     mettre(
         p,
         "responsables",
         resp.iter()
             .map(|r| {
-                if r.adresse.is_empty() {
+                let visible = commune
+                    || m.domaine == Domaine::Assiduite
+                    || c.destinataire_id == Some(r.personne_id);
+                if r.adresse.is_empty() || !visible {
                     r.nom.clone()
                 } else {
                     format!("{}, {}", r.nom, r.adresse.join(", "))
@@ -512,24 +522,39 @@ async fn finances(
     p: &mut CourrierPrepare,
 ) -> Result<(), EntDbError> {
     use chrono::Datelike as _;
-    let payeur = c.destinataire_id.or_else(|| {
-        p.champs
-            .contains_key("mineur")
-            .then(|| p.destinataires.first().map(|d| d.personne_id))
-            .flatten()
-    });
-    if let Some(nom) = payeur
-        .and_then(|id| p.destinataires.iter().find(|d| d.personne_id == id))
-        .map(|d| d.nom.clone())
-    {
+    let payeur = match c.destinataire_id {
+        Some(d) => Some(d),
+        None if p.champs.contains_key("mineur") => p.destinataires.first().map(|d| d.personne_id),
+        // Élève majeur sans payeur choisi : lui-même ; les pièces adressées à un parent ne lui sont pas citées.
+        None => sqlx::query_scalar("SELECT id FROM ent_personne WHERE etablissement_id = $1 AND eleve_id = $2 AND fusionnee_dans IS NULL ORDER BY id LIMIT 1")
+            .bind(etab)
+            .bind(eleve)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?,
+    };
+    if let Some(d) = payeur.and_then(|id| p.destinataires.iter().find(|d| d.personne_id == id)) {
+        // Le document part à la personne dont il cite les pièces, même pour un élève majeur.
+        let (nom, adresse) = (d.nom.clone(), d.adresse.clone());
+        p.destinataire = std::iter::once(nom.clone()).chain(adresse).collect();
         mettre(p, "responsable", nom);
+    } else if c.destinataire_id.is_some() {
+        return Err(introuvable());
     }
     const FACTURES: &str = "f.etablissement_id = $1 AND f.type_piece = 'facture' AND f.statut IN ('emise', 'soldee')
         AND EXISTS (SELECT 1 FROM ent_fac_ligne l
                      WHERE l.etablissement_id = f.etablissement_id AND l.facture_id = f.id AND l.eleve_id = $2)
         AND NOT EXISTS (SELECT 1 FROM ent_fin_compte k
                          WHERE k.etablissement_id = f.etablissement_id AND k.id = f.compte_id
-                           AND k.type_debiteur = 'personne' AND $3::uuid IS NOT NULL AND k.personne_id <> $3)";
+                           AND CASE k.type_debiteur
+                                 WHEN 'personne' THEN k.personne_id IS DISTINCT FROM $3::uuid
+                                 -- Compte d'un foyer : seulement pour une personne de ce foyer (l'autre parent a le sien).
+                                 WHEN 'foyer' THEN NOT EXISTS (
+                                     SELECT 1 FROM ent_eleve_lien l
+                                      WHERE l.etablissement_id = k.etablissement_id AND l.personne_id = $3::uuid
+                                        AND k.foyer_id IN (l.foyer_id, ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id)))
+                                 ELSE true
+                               END)";
 
     let debut_annee = crate::discipline_d1::annee_scolaire(c.au.unwrap_or(jour));
     let (du, au) = (
