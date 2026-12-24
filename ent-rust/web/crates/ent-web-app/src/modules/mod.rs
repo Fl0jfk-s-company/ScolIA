@@ -64,6 +64,7 @@ pub mod evaluations_secretariat;
 pub mod examens;
 pub mod examens_centre;
 pub mod examens_certifs;
+pub mod examens_resultats;
 pub mod examens_speciales;
 pub mod fiche_rentree;
 pub mod finances;

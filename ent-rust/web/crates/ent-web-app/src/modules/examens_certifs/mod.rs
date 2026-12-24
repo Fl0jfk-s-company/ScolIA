@@ -68,7 +68,11 @@ fn GardePersonnel(
 
 /// Garde « famille ou élève » : rend `contenu` avec l'élève concerné (un enfant choisi, ou l'élève lui-même).
 #[component]
-fn GardeFamille<F, V>(titre: &'static str, sous_titre: &'static str, contenu: F) -> impl IntoView
+pub(crate) fn GardeFamille<F, V>(
+    titre: &'static str,
+    sous_titre: &'static str,
+    contenu: F,
+) -> impl IntoView
 where
     F: Fn(Signal<Option<Uuid>>, bool) -> V + Copy + Send + Sync + 'static,
     V: IntoView + 'static,

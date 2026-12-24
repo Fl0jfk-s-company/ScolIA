@@ -83,6 +83,7 @@ mod evaluations_v8;
 mod examens;
 mod examens_centre;
 mod examens_certifs_ceremonie;
+mod examens_resultats;
 mod examens_speciales;
 mod fiche_rentree;
 mod finances;
@@ -249,6 +250,10 @@ pub use examens_centre::{
 pub use examens_certifs_ceremonie::{
     CeremonieDto, CertificationRefDto, LigneListeDto, ListeImprimableDto, MonInvitationDto,
     MonPassageDto, NouveauPassageDto, NouvelleCeremonieDto, PassageDto,
+};
+pub use examens_resultats::{
+    BilanLotDto, DiplomeDto, LigneResultatDto, LotResultatsDto, MonResultatDto, RejetDto,
+    ResultatOfficielDto,
 };
 pub use examens_speciales::{
     ChefOeuvreDto, CritereDto, CritereGrilleDto, DemandePlanningDto, FraudeDetailDto, FraudeDto,
