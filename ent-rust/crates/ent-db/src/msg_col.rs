@@ -736,10 +736,12 @@ impl PgEnt {
             return Err(invalide("le salon Général ne se ferme pas"));
         }
         sqlx::query(
-            "UPDATE ent_col_conv SET archive_le = now() WHERE etablissement_id = $1 AND id = $2",
+            "UPDATE ent_col_conv SET archive_le = now(), ferme_par = $3
+              WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(a.etablissement_id)
         .bind(conv)
+        .bind(a.user_id)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
