@@ -22,8 +22,8 @@ use ent_web_api::types_finances::{
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    AccesRefuse, Alerte, Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Niveau,
-    OptionSegment, Segmente, Selection, Squelette, Taille, TonEtat, Variante,
+    AccesRefuse, Alerte, Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, LienBouton,
+    Niveau, OptionSegment, Segmente, Selection, Squelette, Taille, TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -52,6 +52,21 @@ pub fn PageComptabilite() -> impl IntoView {
         <Title text="Comptabilité"/>
         <EnTetePage titre="Comptabilité" sous_titre="Facturation des familles, prélèvements, relances et export comptable".to_string()/>
         <p><a href="/web/comptabilite/suivi">"Ce qui attend votre validation : brouillons, relances, contrôles"</a></p>
+        <Show when=move || gestion.get()>
+            <p>
+                <LienBouton href=crate::modules::rapprochement::ADRESSE_RAPPROCHEMENT variante=Variante::Secondaire>
+                    "Relevés bancaires et rapprochement"
+                </LienBouton>
+                " "
+                <LienBouton href=crate::modules::pilotage_paiements::ADRESSE_PILOTAGE_PAIEMENTS variante=Variante::Secondaire>
+                    "Pilotage des paiements"
+                </LienBouton>
+                " "
+                <LienBouton href=crate::modules::surendettement::ADRESSE_SURENDETTEMENT variante=Variante::Secondaire>
+                    "Surendettement"
+                </LienBouton>
+            </p>
+        </Show>
         <Segmente nom="fin-onglet" legende="Rubrique" valeur=onglet options=vec![
             OptionSegment::new("factures", "Factures"),
             OptionSegment::new("prelevements", "Prélèvements"),

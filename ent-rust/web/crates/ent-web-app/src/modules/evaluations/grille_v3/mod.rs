@@ -589,6 +589,7 @@ fn TableauV3(
         .map(|a| view! { <Alerte niveau=Niveau::Avertissement titre=a.clone()/> })
         .collect_view();
 
+    let cours_id_grille = grille.enseignement.cours_id;
     let colonnes = StoredValue::new(grille.evaluations.clone());
     let entete = move || {
         colonnes
@@ -603,6 +604,7 @@ fn TableauV3(
                     dlg_eval.set(true);
                 };
                 let stats = stats_cols.with_value(|s| s[j]);
+                let lien_rattrapage = crate::modules::evaluations_rattrapages::lien_rattrapages(e.id, Some(cours_id_grille));
                 view! {
                     <th scope="col" class="eva3-col">
                         <button type="button" class="eva3-col__titre" aria-label=titre_btn on:click=ouvrir>
@@ -613,6 +615,7 @@ fn TableauV3(
                             " · coef " {modele::moyenne_affichee(Some(e.coef_m))}
                         </span>
                         <Badge libelle=lib ton=ton/>
+                        <a class="eva3-col__meta" href=lien_rattrapage>"Rattrapages et absents"</a>
                         <span class="eva3-col__stats">
                             {move || match stats.get() {
                                 Some(s) => format!("moy. {}", moyenne_affichee(Some(s.moyenne_m))),

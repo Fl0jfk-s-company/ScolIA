@@ -71,6 +71,7 @@ fn Contenu() -> impl IntoView {
                 <li><a href="/web/examens/tableau-de-bord">"Tableau de bord"</a></li>
                 <li><a href="/web/examens/centre">"Centre d'examen"</a></li>
                 <li><a href="/web/examens/certifications-passages">"Certifications (Pix, ASSR, PSC1…)"</a></li>
+                <li><a href="/web/examens/resultats">"Résultats officiels et diplômes"</a></li>
                 <li><a href="/web/examens/ceremonies">"Cérémonies de remise"</a></li>
             </ul>
         </nav>
