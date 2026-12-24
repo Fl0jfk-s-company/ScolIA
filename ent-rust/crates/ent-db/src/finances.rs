@@ -4775,6 +4775,7 @@ impl PgEnt {
         if deja.is_some() {
             return Err(conflit("sortie déjà enregistrée"));
         }
+        Self::refuser_sortie_avant_entree(&mut tx, etab, eleve, b.date_sortie).await?;
         sqlx::query(
             "UPDATE ent_eleve SET date_sortie = $3, motif_sortie = $4, updated_at = now()
               WHERE etablissement_id = $1 AND id = $2",

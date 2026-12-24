@@ -1382,6 +1382,41 @@ async fn sortie_eleve_revoque_compte_et_grille() {
     )
     .await
     .expect("réglage de sortie");
+    // Une année tapée de travers est refusée, sur la fiche comme par la facturation : rien ne bouge.
+    let affectations = || async {
+        sqlx::query_as::<_, (Uuid, Option<chrono::NaiveDate>)>(
+            "SELECT id, date_fin FROM ent_affectation WHERE etablissement_id = $1 AND eleve_id = $2 ORDER BY id",
+        )
+        .bind(cast.etablissement_id)
+        .bind(eleve.id)
+        .fetch_all(ent.pool_verif())
+        .await
+        .unwrap()
+    };
+    let avant = affectations().await;
+    assert!(!avant.is_empty());
+    let trop_tot = chrono::NaiveDate::from_ymd_opt(2000, 1, 1).unwrap();
+    assert!(ent
+        .sortir(SortirEleve {
+            etablissement_id: cast.etablissement_id,
+            eleve_id: eleve.id,
+            date_sortie: trop_tot,
+            motif_sortie: None,
+            actor_user_id: Some(cast.administratif.user_id.to_string()),
+        })
+        .await
+        .is_err());
+    let refus = ent
+        .enregistrer_sortie_for_actor(
+            cast.etablissement_id,
+            cast.direction.user_id,
+            Role::Direction.as_str(),
+            eleve.id,
+            &ent_types::finances::SortieBody { date_sortie: trop_tot, motif: None },
+        )
+        .await;
+    assert!(matches!(refus, Err(crate::EntDbError::SaisieInvalide(_))), "{refus:?}");
+    assert_eq!(affectations().await, avant);
     let sorti = ent
         .sortir(SortirEleve {
             etablissement_id: cast.etablissement_id,

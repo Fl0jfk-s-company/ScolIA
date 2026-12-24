@@ -772,6 +772,37 @@ impl PgEnt {
         Ok(r)
     }
 
+    /// Une date de sortie antérieure à l'entrée de la dernière scolarisation est une faute de frappe : elle
+    /// retirerait les affectations des années passées. Sans scolarisation datée, la borne est le début des
+    /// affectations de la dernière année commencée.
+    pub(crate) async fn refuser_sortie_avant_entree(
+        conn: &mut sqlx::PgConnection,
+        etab: Uuid,
+        eleve: Uuid,
+        date_sortie: NaiveDate,
+    ) -> Result<(), EntDbError> {
+        let entree: Option<NaiveDate> = sqlx::query_scalar(
+            "SELECT coalesce(
+                (SELECT max(date_entree) FROM ent_eleve_scolarisation WHERE etablissement_id = $1 AND eleve_id = $2),
+                (SELECT min(a.date_debut) FROM ent_affectation a
+                  WHERE a.etablissement_id = $1 AND a.eleve_id = $2 AND a.annee_id = (
+                        SELECT b.annee_id FROM ent_affectation b
+                         WHERE b.etablissement_id = $1 AND b.eleve_id = $2
+                           AND b.date_debut <= ent_aujourdhui_etab($1)
+                         ORDER BY b.date_debut DESC LIMIT 1)))",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .fetch_one(conn)
+        .await?;
+        if entree.is_some_and(|e| date_sortie < e) {
+            return Err(EntDbError::SaisieInvalide(
+                "la date de sortie précède l'entrée de l'élève dans l'établissement : vérifiez l'année",
+            ));
+        }
+        Ok(())
+    }
+
     /// Sortie posée hors de la clôture de scolarisation (fiche de l'élève, facturation) : la classe, les
     /// groupes et une affectation déjà prévue l'an prochain s'arrêtent aussi, avec l'inscription en cours.
     pub(crate) async fn fermer_scolarite_sortie(

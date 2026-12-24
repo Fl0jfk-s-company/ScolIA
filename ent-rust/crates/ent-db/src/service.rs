@@ -4698,6 +4698,10 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         let etab = planned.eleve.etablissement_id;
         let eleve_id = planned.eleve.id;
         let actor_user_id = cmd.actor_user_id.clone();
+        if let Some(date_sortie) = planned.eleve.date_sortie {
+            let mut tx = self.ouvrir_tx_eleve(etab, eleve_id).await?;
+            Self::refuser_sortie_avant_entree(&mut tx, etab, eleve_id, date_sortie).await?;
+        }
         if let Some(fin) = planned.close_periodes_au {
             self.periodes
                 .close_open_periodes(planned.eleve.etablissement_id, planned.eleve.id, fin)
