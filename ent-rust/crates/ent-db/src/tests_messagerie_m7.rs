@@ -9,6 +9,7 @@
 //! | D7 : sans droit sur l'élève, on n'écrit pas ; validation (observation sans catégorie) | `m7_ecriture_droits_et_validation` |
 //! | un mot signé ne se corrige plus ; la signature est en ajout seul | `m7_mot_signe_fige_et_signature_ajout_seul` |
 //! | MSG-243 : signatures manquantes | `m7_signatures_manquantes` |
+//! | messagerie fermée à un parent : ni attendu pour « les deux », ni auteur d'un mot | `m7_messagerie_fermee_ni_attendue_ni_ecrite` |
 //! | séparation entre établissements (RLS) | `m7_isolation_entre_etablissements` |
 
 use super::tests_messagerie_m0a::poser_interdiction;
@@ -564,4 +565,98 @@ async fn m7_mot_refuse_si_carnet_gele_et_nouveau_fil_si_clos() {
     .await
     .unwrap();
     assert_eq!((toujours_clos, mots), (true, 2));
+}
+
+/// Un parent dont la messagerie est fermée ne lit plus le carnet : il n'est plus attendu pour « les deux signatures » et
+/// n'écrit plus de mot. Rouverte, tout revient.
+#[tokio::test]
+async fn m7_messagerie_fermee_ni_attendue_ni_ecrite() {
+    use ent_types::dossier_droits_parents::{ReglageRubrique, ReglerRubriquesBody};
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let (cpe, lily, harry) = (cast.cpe.user_id, cast.parent_lea.user_id, cast.eleve_lea_id);
+    let p = role(Role::Parent);
+    // Second titulaire dans le même foyer : un seul fil, deux signatures attendues.
+    let foyer: Option<Uuid> = sqlx::query_scalar(
+        "SELECT foyer_id FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3",
+    )
+    .bind(etab)
+    .bind(harry)
+    .bind(lily)
+    .fetch_one(ent.pool())
+    .await
+    .unwrap();
+    assert!(foyer.is_some(), "Lily a un foyer");
+    let james = super::tests_messagerie_m1::nouvel_utilisateur(&ent, etab, "parent", "James").await;
+    let lien = super::tests_messagerie_m1::lier(&ent, etab, harry, james, foyer).await;
+    let regler = |ouverte: bool| {
+        let ent = &ent;
+        let direction = cast.direction.user_id;
+        async move {
+            let b = ReglerRubriquesBody {
+                rubriques: vec![ReglageRubrique {
+                    code: "messagerie".into(),
+                    ouverte,
+                }],
+                motif: "Essai".into(),
+            };
+            ent.regler_rubriques_lien_for_actor(etab, direction, "direction", lien, &b)
+                .await
+                .expect("réglage");
+        }
+    };
+    let ecrits = ent
+        .ecrire_mot_for_actor(
+            role(Role::Cpe),
+            EcrireMot {
+                signature_des_deux: true,
+                ..mot(etab, harry, cpe, true)
+            },
+        )
+        .await
+        .expect("mot");
+    assert_eq!(ecrits.len(), 1, "un seul foyer");
+    let id = ecrits[0].message_id;
+    let complete = || {
+        let ent = &ent;
+        async move {
+            ent.carnet_de_l_eleve_for_actor(etab, cpe, role(Role::Cpe), harry)
+                .await
+                .expect("carnet")
+                .iter()
+                .find(|v| v.message_id == id)
+                .expect("mot lu")
+                .signature_complete
+        }
+    };
+
+    // Témoins : James écrit, et la signature de Lily seule ne suffit pas.
+    ent.ecrire_mot_famille_for_actor(etab, james, p, harry, "retard", "Retard")
+        .await
+        .expect("témoin");
+    let s = ent
+        .signer_mot_for_actor(etab, lily, p, id)
+        .await
+        .expect("signature");
+    assert!(!s.signature_complete, "James est encore attendu");
+    assert!(!complete().await);
+
+    regler(false).await;
+    assert!(complete().await, "James ne lit plus le mot : plus attendu");
+    assert!(ent.signer_mot_for_actor(etab, james, p, id).await.is_err());
+    let e = ent
+        .ecrire_mot_famille_for_actor(etab, james, p, harry, "retard", "Retard")
+        .await
+        .expect_err("messagerie fermée");
+    assert!(matches!(e, EntDbError::Forbidden), "{e:?}");
+
+    regler(true).await;
+    assert!(!complete().await, "rouverte : de nouveau attendu");
+    let s = ent
+        .signer_mot_for_actor(etab, james, p, id)
+        .await
+        .expect("signature de James");
+    assert!(s.signature_complete);
 }
