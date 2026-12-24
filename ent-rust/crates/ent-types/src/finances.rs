@@ -343,6 +343,24 @@ pub struct RapportPreparationDto {
     pub montant_centimes: i64,
     /// Foyers écartés (paiement manuel, sans mandat actif…).
     pub ecartes: Vec<FoyerEcarteDto>,
+    /// Familles du lot et leur montant.
+    #[serde(default)]
+    pub lignes: Vec<FoyerLotDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FoyerLotDto {
+    pub foyer_id: Uuid,
+    pub foyer: String,
+    pub montant_centimes: i64,
+}
+
+/// `POST /finances/prelevements/reporter` : la famille n'est plus prélevée jusqu'à cette date incluse.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReportLotBody {
+    pub foyer_id: Uuid,
+    pub jusqu_au: NaiveDate,
+    pub motif: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

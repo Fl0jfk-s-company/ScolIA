@@ -128,6 +128,28 @@ impl ApiClient {
         .await
     }
 
+    /// Ce que la préparation donnerait, sans rien créer.
+    pub async fn apercu_prelevements(
+        &self,
+        b: &PreparationBody,
+    ) -> Result<RapportPreparationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/finances/prelevements/apercu",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn reporter_du_lot(&self, b: &ReportLotBody) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            "/finances/prelevements/reporter",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
     /// Lignes que la création du fichier retirera ou réduira.
     pub async fn controler_lot(
         &self,

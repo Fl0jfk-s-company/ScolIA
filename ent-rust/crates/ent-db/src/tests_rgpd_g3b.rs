@@ -894,7 +894,7 @@ async fn g3b_finances_de_l_eleve_reservees_au_payeur() {
             )
             .await
             .expect("saisie");
-        ent.droits_verifier_identite(etab, dir, DIR, d.id, "mandat", true, Some("pièce vue au guichet"), None)
+        ent.droits_verifier_identite(etab, cast.administratif.user_id, "administratif", d.id, "code_courriel", true, None, None)
             .await
             .expect("identité");
         ent.droits_arbitrer_identite(etab, dir, DIR, d.id, true, "livret de famille vu au guichet")

@@ -1327,6 +1327,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_fin_credit_reserve", "finances", Portee::Etablissement),
     t("ent_fin_exception", "finances", Portee::Etablissement).perso().export(),
     t("ent_fin_relance_pause", "finances", Portee::Etablissement).perso().export(),
+    t("ent_fin_lot_report", "finances", Portee::Etablissement).perso().export(),
     t("ent_fin_relance", "finances", Portee::Etablissement).perso().neutralise(Neutralisation::JournalSeul("les relances sont proposées puis décidées par un humain : aucun envoi automatique")),
     t("ent_fin_releve", "finances", Portee::Etablissement).perso().export(),
     t("ent_fin_releve_ligne", "finances", Portee::Etablissement).perso().export().exc(Exception::SansHorodatage, "ligne d'un relevé importé (ajout seul), datée par l'import du relevé"),

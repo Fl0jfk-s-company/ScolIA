@@ -397,7 +397,7 @@ impl PgEnt {
 }
 
 /// Mandat sur lequel prélever un compte : le seul actif, sinon celui que la comptabilité a désigné. Jamais un choix
-/// arbitraire entre deux comptes bancaires.
+/// arbitraire entre deux comptes bancaires, ni un mandat suspendu ou celui d'un payeur sorti (la base le refuserait).
 pub(crate) async fn mandat_a_prelever(
     conn: &mut sqlx::PgConnection,
     etab: Uuid,
@@ -406,7 +406,8 @@ pub(crate) async fn mandat_a_prelever(
     let actifs: Vec<(Uuid, String, bool)> = sqlx::query_as(
         "SELECT m.id, m.rum, COALESCE(m.id = c.mandat_id, false) FROM ent_fac_sepa_mandat m
            LEFT JOIN ent_fin_compte_payeur c ON c.etablissement_id = m.etablissement_id AND c.foyer_id = m.foyer_id
-          WHERE m.etablissement_id = $1 AND m.foyer_id = $2 AND m.statut = 'actif'",
+          WHERE m.etablissement_id = $1 AND m.foyer_id = $2 AND m.statut = 'actif'
+            AND ent_fin_mandat_utilisable(m.etablissement_id, m.id)",
     )
     .bind(etab)
     .bind(foyer)
@@ -414,7 +415,7 @@ pub(crate) async fn mandat_a_prelever(
     .await
     .map_err(db)?;
     Ok(match actifs.as_slice() {
-        [] => Err("aucun mandat SEPA actif"),
+        [] => Err("aucun mandat actif utilisable"),
         [(id, rum, _)] => Ok((*id, rum.clone())),
         plusieurs => plusieurs
             .iter()
