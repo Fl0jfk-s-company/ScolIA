@@ -164,12 +164,6 @@ fn a_pour_ancetre(n: &Node, noms: &[&str]) -> bool {
         .any(|a| noms.iter().any(|nom| nom_est(&a, nom)))
 }
 
-fn millesime(libelle: &str) -> Option<i32> {
-    let debut: String = libelle.chars().take_while(char::is_ascii_digit).collect();
-    let a: i32 = debut.parse().ok()?;
-    (1990..=2100).contains(&a).then_some(a)
-}
-
 /// `3`, `3.5`, `3,50` → centièmes d'heure ; refuse le négatif, le non numérique, plus de 60 h.
 fn heures(brut: &str) -> Option<i32> {
     let v: f64 = brut.trim().replace(',', ".").parse().ok()?;
@@ -237,23 +231,7 @@ pub fn lire(contenu: &str) -> Result<LectureSts, ErreurSts> {
         ));
     }
 
-    rapport.uai = doc
-        .descendants()
-        .filter(|n| nom_est(n, "UAJ") || nom_est(n, "UAI"))
-        .find_map(|n| n.text().map(|t| t.trim().to_uppercase()))
-        .filter(|t| !t.is_empty())
-        .or_else(|| champ(&racine, &["UAJ", "UAI"]).map(|u| u.to_uppercase()));
-    rapport.annee = doc
-        .descendants()
-        .find(|n| nom_est(n, "ANNEE_SCOLAIRE"))
-        .and_then(|n| {
-            n.text()
-                .map(str::to_string)
-                .or_else(|| n.attribute("ANNEE").map(str::to_string))
-        })
-        .or_else(|| champ(&racine, &["ANNEE_SCOLAIRE"]))
-        .as_deref()
-        .and_then(millesime);
+    (rapport.uai, rapport.annee) = crate::sts_entete::lire_entete(&doc);
 
     // --- Matières -------------------------------------------------------------------------
     let mut matieres: BTreeMap<String, String> = BTreeMap::new();

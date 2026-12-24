@@ -503,6 +503,76 @@ async fn preinscription_http_anti_enumeration_droits_isolation() {
         assert_eq!((autorite, notes), (attendu, attendu), "{nom}");
     }
 
+    // Import STS-web des agents (X6, droit `personnels.gerer`) : 403 prof, aperçu puis création des agents sans correspondance,
+    // second passage sans doublon, 422 UAI illisible.
+    let sts = |uai: &str| {
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><STS_EDT><PARAMETRES><UAI>{uai}</UAI></PARAMETRES><DONNEES><INDIVIDUS><INDIVIDU ID="1" TYPE="epp"><CIVILITE>2</CIVILITE><NOM_USAGE>Stsimport</NOM_USAGE><PRENOM>Alpha</PRENOM></INDIVIDU><INDIVIDU ID="2" TYPE="epp"><CIVILITE>1</CIVILITE><NOM_USAGE>Stsimport</NOM_USAGE><PRENOM>Beta</PRENOM></INDIVIDU></INDIVIDUS></DONNEES></STS_EDT>"#
+        )
+    };
+    let corps_sts = |xml: &str| json!({ "nom_fichier": "sts_emp.xml", "xml_b64": b64(xml) });
+    let (st, _) = appel(
+        &app,
+        "POST",
+        "/imports/sts-agents/apercu",
+        &[("authorization", &prof)],
+        Some(corps_sts(&sts("0123456A"))),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, b) = appel(
+        &app,
+        "POST",
+        "/imports/sts-agents/apercu",
+        &[("authorization", &dir)],
+        Some(corps_sts(&sts("0123456A"))),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    assert!(b.contains("\"nb_nouveaux\":2"), "{b}");
+    let (st, b) = appel(
+        &app,
+        "POST",
+        "/imports/sts-agents/appliquer",
+        &[("authorization", &dir)],
+        Some(corps_sts(&sts("0123456A"))),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    assert!(b.contains("\"nb_crees\":2"), "{b}");
+    let (st, b) = appel(
+        &app,
+        "POST",
+        "/imports/sts-agents/appliquer",
+        &[("authorization", &dir)],
+        Some(corps_sts(&sts("0123456A"))),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    assert!(b.contains("\"nb_crees\":0"), "relance sans doublon : {b}");
+    // Agent déjà connu sous ce qui est, dans le fichier, son nom de naissance : jamais doublé.
+    let marie = r#"<?xml version="1.0" encoding="UTF-8"?><STS_EDT><INDIVIDU ID="3"><NOM_USAGE>Autrenom</NOM_USAGE><NOM_PATRONYMIQUE>Stsimport</NOM_PATRONYMIQUE><PRENOM>Alpha</PRENOM></INDIVIDU></STS_EDT>"#;
+    let (st, b) = appel(
+        &app,
+        "POST",
+        "/imports/sts-agents/appliquer",
+        &[("authorization", &dir)],
+        Some(corps_sts(marie)),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    assert!(b.contains("\"nb_crees\":0"), "{b}");
+    assert!(b.contains("\"nb_a_trancher\":1"), "{b}");
+    let (st, _) = appel(
+        &app,
+        "POST",
+        "/imports/sts-agents/apercu",
+        &[("authorization", &dir)],
+        Some(corps_sts(&sts("12"))),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+
     // Invitation inconnue : 400 neutre.
     let (st, _) = appel(
         &app,
