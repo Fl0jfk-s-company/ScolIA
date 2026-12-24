@@ -75,6 +75,7 @@ pub mod evaluations_v7;
 pub mod evaluations_v8;
 pub mod examens;
 pub mod finances;
+pub mod finances_auto;
 pub mod finances_comptes;
 pub mod finances_grilles;
 pub mod frm;

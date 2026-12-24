@@ -1008,6 +1008,7 @@ struct TarifRow {
     qf_min_centimes: Option<i64>,
     qf_max_centimes: Option<i64>,
     montant_annuel_centimes: i64,
+    precision: i32,
 }
 
 /// Prise en charge active d'un organisme qui couvre une date et une catégorie (E2, CF-83).
@@ -1191,10 +1192,24 @@ pub(crate) async fn lignes_annuelles(
     let nom = format!("{} {}", eleve.prenom, eleve.nom);
     let sql_candidats = format!(
         "SELECT t.id, t.article_id, t.niveau, t.regime, t.qf_min_centimes, t.qf_max_centimes,
-                t.montant_annuel_centimes
+                t.montant_annuel_centimes,
+                (CASE WHEN t.classe_id IS NULL THEN 0 ELSE 8 END + CASE WHEN t.mef_id IS NULL THEN 0 ELSE 4 END
+                 + CASE WHEN t.statut_apprenant IS NULL THEN 0 ELSE 2 END + CASE WHEN t.site_id IS NULL THEN 0 ELSE 1 END
+                )::INT AS precision
            FROM ent_fin_tarif t
            JOIN ent_fin_article a ON a.id = t.article_id AND a.etablissement_id = t.etablissement_id
           WHERE t.etablissement_id = $1 AND t.annee_scolaire = $2 AND t.actif AND a.actif
+            AND ((t.classe_id IS NULL AND t.mef_id IS NULL AND t.site_id IS NULL AND t.statut_apprenant IS NULL) OR EXISTS (
+                  SELECT 1 FROM ent_eleve e
+                    LEFT JOIN ent_classe c ON c.id = e.classe_id AND c.etablissement_id = e.etablissement_id
+                   WHERE e.etablissement_id = t.etablissement_id AND e.id = $4
+                     AND (t.classe_id IS NULL OR t.classe_id = e.classe_id)
+                     AND (t.mef_id IS NULL OR t.mef_id = c.mef_id)
+                     AND (t.site_id IS NULL OR t.site_id = c.site_id)
+                     AND (t.statut_apprenant IS NULL OR t.statut_apprenant = CASE WHEN EXISTS (
+                            SELECT 1 FROM ent_apprentissage_contrat k
+                             WHERE k.etablissement_id = e.etablissement_id AND k.eleve_id = e.id AND k.fin >= $3
+                               AND k.etat IN ('signe', 'transmis_opco', 'depose', 'en_cours')) THEN 'apprenti' ELSE 'scolaire' END)))
             AND {}
           ORDER BY t.id",
         sql_tarif_applicable("$3")
@@ -1224,6 +1239,7 @@ pub(crate) async fn lignes_annuelles(
                 .bind(etab)
                 .bind(annee)
                 .bind(cle.unwrap_or(premier))
+                .bind(eleve_id)
                 .fetch_all(&mut *conn)
                 .await
                 .map_err(db)?;
@@ -1234,6 +1250,7 @@ pub(crate) async fn lignes_annuelles(
                         article_id: t.article_id,
                         niveau: t.niveau,
                         regime: t.regime,
+                        precision: t.precision as u8,
                         qf_min: t.qf_min_centimes,
                         qf_max: t.qf_max_centimes,
                         montant_annuel: t.montant_annuel_centimes,
@@ -2726,6 +2743,16 @@ pub(crate) async fn facturer_absence_prolongee(
 }
 
 /// Année scolaire contenant `date` selon les paramètres de l'établissement.
+/// Date d'entrée retenue pour facturer (même règle que la génération annuelle).
+pub(crate) async fn depuis_pour_facturer(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    annee: &str,
+    eleve: Uuid,
+) -> Result<Option<NaiveDate>, EntDbError> {
+    crate::finances_regime::depuis_facturation(conn, etab, annee, eleve).await
+}
+
 pub(crate) fn annee_de(p: &Params, date: NaiveDate) -> String {
     let debut = if date.month() as i16 >= p.mois_debut {
         date.year()
@@ -3995,6 +4022,7 @@ impl PgEnt {
                 }),
             }
         }
+        crate::finances_auto::synchroniser_ajustements(&mut tx, etab, &annee, Some(actor)).await?;
         rapport.lignes_creees = total.creees;
         rapport.lignes_deja_presentes = total.deja;
         rapport.factures_touchees = total.factures.len() as i64;

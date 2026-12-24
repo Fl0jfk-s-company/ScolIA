@@ -58,6 +58,7 @@ mod paie_rh22;
 mod paie_rh_temps;
 mod ical;
 mod finances;
+mod finances_auto;
 mod finances_comptes;
 mod finances_grilles;
 mod imports_siecle;
