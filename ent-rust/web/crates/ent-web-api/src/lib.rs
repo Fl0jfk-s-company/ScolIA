@@ -365,6 +365,10 @@ pub use postbac::{
     EtudiantNonInscrit, HabilitationBts, HeuresColleur, MembreTrinome, ModeApercuBts, NoteColle,
     OffreRotation, PublicationBts, ReferencesPostbac, ReferentielBts, SousPublic, Trinome,
     UnitePostbac,
+    AnneeCrousApi, CfaPartenaire, Choix, Colle, Colloscope, ConventionCpge, DemandeJustificatifApi,
+    DemandeSuivieApi, EffectifStatut, EtudiantNonInscrit, HeuresColleur, LigneCrousApi,
+    ListeCrousApi, MembreTrinome, NoteColle, OffreRotation, PeriodeStatutApi,
+    PropositionRepriseApi, ReferencesPostbac, SousPublic, Trinome, UnitePostbac,
 };
 pub use postbac_bts::{
     AttestationBts, CreditBts, MonBts, MonCcfBts, MonCreditBts, MonModeBts, MonStageBts,

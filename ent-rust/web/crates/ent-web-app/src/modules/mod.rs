@@ -118,6 +118,8 @@ pub mod pilotage;
 pub mod personnels_signature;
 pub mod personnels_services;
 pub mod postbac;
+pub mod postbac_crous;
+pub mod postbac_statut;
 pub mod protections;
 pub mod publications;
 pub mod recherche;
