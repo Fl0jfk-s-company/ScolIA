@@ -26,7 +26,10 @@ impl PgEnt {
         geste: &str,
         acteur: Uuid,
     ) -> Result<DefiOrientationDto, EntDbError> {
-        let passkeys = PgPasskeyRepo::new(self.pool().clone()).list_passkeys(acteur).await.map_err(|_| infra())?;
+        let passkeys = PgPasskeyRepo::new(self.pool().clone())
+            .list_passkeys(acteur)
+            .await
+            .map_err(|_| infra())?;
         if passkeys.is_empty() {
             return Err(refus(
                 "aucune passkey enregistrée : ajoutez-en une dans Mon compte, ou remettez votre réponse signée au secrétariat",
@@ -42,7 +45,10 @@ impl PgEnt {
             .bind(id).bind(etab).bind(fiche).bind(decision).bind(geste).bind(acteur).bind(etat).bind(DUREE_MIN)
             .execute(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(DefiOrientationDto { defi_id: id, options })
+        Ok(DefiOrientationDto {
+            defi_id: id,
+            options,
+        })
     }
 
     /// Vérifie l'assertion. Le défi est **brûlé avant** toute vérification : un rejeu échoue toujours.
@@ -63,22 +69,37 @@ impl PgEnt {
             .fetch_optional(&mut *tx).await.map_err(db)?
             .ok_or_else(|| refus("la confirmation a expiré ou a déjà servi : recommencez"))?;
         tx.commit().await.map_err(db)?;
-        let etat: ent_auth::PasskeyAuthentication = serde_json::from_str(&d.get::<String, _>("etat_webauthn"))
-            .map_err(|_| EntDbError::Passkey(ent_auth::PasskeyError::BadState))?;
+        let etat: ent_auth::PasskeyAuthentication =
+            serde_json::from_str(&d.get::<String, _>("etat_webauthn"))
+                .map_err(|_| EntDbError::Passkey(ent_auth::PasskeyError::BadState))?;
         let credential: PublicKeyCredential = serde_json::from_value(preuve.credential.clone())
             .map_err(|_| EntDbError::Passkey(ent_auth::PasskeyError::AuthFinish))?;
-        let resultat = self.passkey_engine()?.finish_authentication(&credential, &etat)?;
-        match PgPasskeyRepo::new(self.pool().clone()).apply_authentication(&resultat).await.map_err(|_| infra())? {
+        let resultat = self
+            .passkey_engine()?
+            .finish_authentication(&credential, &etat)?;
+        match PgPasskeyRepo::new(self.pool().clone())
+            .apply_authentication(&resultat)
+            .await
+            .map_err(|_| infra())?
+        {
             CounterOutcome::Regressed { .. } => {
-                return Err(EntDbError::Passkey(ent_auth::PasskeyError::PossibleCompromise))
+                return Err(EntDbError::Passkey(
+                    ent_auth::PasskeyError::PossibleCompromise,
+                ))
             }
-            CounterOutcome::Unknown => return Err(EntDbError::Passkey(ent_auth::PasskeyError::AuthFinish)),
+            CounterOutcome::Unknown => {
+                return Err(EntDbError::Passkey(ent_auth::PasskeyError::AuthFinish))
+            }
             CounterOutcome::Updated | CounterOutcome::Unchanged => {}
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query("UPDATE orn_defi SET assertion = $3 WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab).bind(preuve.defi_id).bind(&preuve.credential)
-            .execute(&mut *tx).await.map_err(db)?;
+            .bind(etab)
+            .bind(preuve.defi_id)
+            .bind(&preuve.credential)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         tx.commit().await.map_err(db)
     }
 }

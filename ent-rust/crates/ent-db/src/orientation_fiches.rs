@@ -53,7 +53,7 @@ fn optionnel(
 
 /// Qui agit sur une fiche.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Qui {
+pub(crate) enum Qui {
     /// Responsable avec autorité parentale.
     Parent,
     Eleve,
@@ -66,23 +66,24 @@ enum Qui {
 }
 
 #[derive(sqlx::FromRow, Clone)]
-struct Fiche {
-    id: Uuid,
-    campagne_id: Uuid,
-    eleve_id: Uuid,
-    eleve_nom: String,
-    eleve_prenom: String,
-    classe: Option<String>,
-    avis_eleve: Option<String>,
-    retiree_le: Option<DateTime<Utc>>,
-    campagne: String,
-    campagne_etat: String,
-    annee_libelle: String,
-    delai_tacite_jours: i16,
-    delai_reponse_jours_ouvres: i16,
-    procedure_appel: String,
-    passkey_exigee: bool,
-    majeur: bool,
+pub(crate) struct Fiche {
+    pub id: Uuid,
+    pub campagne_id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve_nom: String,
+    pub eleve_prenom: String,
+    pub classe: Option<String>,
+    pub avis_eleve: Option<String>,
+    pub retiree_le: Option<DateTime<Utc>>,
+    pub campagne: String,
+    pub campagne_etat: String,
+    pub annee_libelle: String,
+    pub delai_tacite_jours: i16,
+    pub delai_reponse_jours_ouvres: i16,
+    pub procedure_appel: String,
+    pub passkey_exigee: bool,
+    pub lien_sans_compte: bool,
+    pub majeur: bool,
 }
 
 const SQL_FICHE: &str = "SELECT f.id, f.campagne_id, f.eleve_id, e.nom AS eleve_nom, e.prenom AS eleve_prenom, \
@@ -90,7 +91,7 @@ const SQL_FICHE: &str = "SELECT f.id, f.campagne_id, f.eleve_id, e.nom AS eleve_
       WHERE a.etablissement_id = f.etablissement_id AND a.eleve_id = f.eleve_id AND a.annee_id = c.annee_id \
       ORDER BY a.date_debut DESC LIMIT 1) AS classe, \
     f.avis_eleve, f.retiree_le, c.libelle AS campagne, c.etat AS campagne_etat, an.libelle AS annee_libelle, \
-    c.delai_tacite_jours, c.delai_reponse_jours_ouvres, c.procedure_appel, c.passkey_exigee, \
+    c.delai_tacite_jours, c.delai_reponse_jours_ouvres, c.procedure_appel, c.passkey_exigee, c.lien_sans_compte, \
     coalesce(e.date_naissance IS NOT NULL AND ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab(f.etablissement_id)), false) \
       OR EXISTS (SELECT 1 FROM ent_eleve_capacite k WHERE k.etablissement_id = f.etablissement_id AND k.eleve_id = f.eleve_id AND k.nature = 'emancipation' \
            AND k.levee_le IS NULL AND k.du <= ent_aujourdhui_etab(f.etablissement_id) AND (k.au IS NULL OR k.au > ent_aujourdhui_etab(f.etablissement_id))) AS majeur \
@@ -101,21 +102,21 @@ const SQL_FICHE: &str = "SELECT f.id, f.campagne_id, f.eleve_id, e.nom AS eleve_
     WHERE f.etablissement_id = $1";
 
 #[derive(sqlx::FromRow)]
-struct LigneDepot {
-    id: Uuid,
-    fiche_id: Uuid,
-    etape: String,
-    depose_par: Uuid,
-    signataire: String,
-    papier: bool,
-    commentaire: Option<String>,
-    depose_le: DateTime<Utc>,
-    resolution: Option<String>,
+pub(crate) struct LigneDepot {
+    pub id: Uuid,
+    pub fiche_id: Uuid,
+    pub etape: String,
+    pub depose_par: Uuid,
+    pub signataire: String,
+    pub papier: bool,
+    pub commentaire: Option<String>,
+    pub depose_le: DateTime<Utc>,
+    pub resolution: Option<String>,
 }
 
 /// Tout ce qui sert à dire où en est un lot de fiches, lu en quelques requêtes.
 #[derive(Default)]
-struct Faits {
+pub(crate) struct Faits {
     depots: Vec<LigneDepot>,
     confirmations: Vec<(Uuid, Uuid, String, Option<String>)>,
     informations: Vec<(Uuid, Uuid, DateTime<Utc>)>,
@@ -155,7 +156,7 @@ struct Faits {
 }
 
 impl Faits {
-    async fn lire(
+    pub(crate) async fn lire(
         conn: &mut PgConnection,
         etab: Uuid,
         fiches: &[Fiche],
@@ -211,7 +212,7 @@ impl Faits {
     }
 
     /// Le dépôt le plus avancé : la demande définitive l'emporte sur la provisoire.
-    fn dernier_depot(&self, fiche: Uuid) -> Option<&LigneDepot> {
+    pub(crate) fn dernier_depot(&self, fiche: Uuid) -> Option<&LigneDepot> {
         self.depot(fiche, "demande_definitive")
             .or_else(|| self.depot(fiche, "demande_provisoire"))
     }
@@ -236,7 +237,7 @@ impl Faits {
     }
 
     /// `en_attente_second`, `confirmee`, `accord_tacite`, `conflit` ou `resolue`.
-    fn etat_accord(&self, f: &Fiche, d: &LigneDepot, maintenant: DateTime<Utc>) -> &'static str {
+    pub(crate) fn etat_accord(&self, f: &Fiche, d: &LigneDepot, maintenant: DateTime<Utc>) -> &'static str {
         if d.resolution.is_some() {
             return "resolue";
         }
@@ -292,7 +293,7 @@ impl Faits {
             .collect()
     }
 
-    fn decision(
+    pub(crate) fn decision(
         &self,
         fiche: Uuid,
     ) -> Option<&(
@@ -337,7 +338,7 @@ impl Faits {
 
     /// `refuse`, `constatee` (la direction a constaté le silence), `accepte` (chacun a accepté ou retiré son refus), sinon
     /// rien : **aucune acceptation n'est déduite du seul écoulement d'un délai**.
-    fn issue(&self, f: &Fiche, decision: Uuid) -> Option<&'static str> {
+    pub(crate) fn issue(&self, f: &Fiche, decision: Uuid) -> Option<&'static str> {
         if self.refus_actifs(decision) > 0 {
             return Some("refuse");
         }
@@ -457,7 +458,7 @@ impl Faits {
     }
 }
 
-async fn charger_fiche(
+pub(crate) async fn charger_fiche(
     conn: &mut PgConnection,
     etab: Uuid,
     id: Uuid,
@@ -820,9 +821,9 @@ impl PgEnt {
             ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let n = sqlx::query("UPDATE orn_campagne SET delai_tacite_jours = $3, delai_reponse_jours_ouvres = $4, procedure_appel = $5, passkey_exigee = $6, version = version + 1, modifie_le = now() \
+        let n = sqlx::query("UPDATE orn_campagne SET delai_tacite_jours = $3, delai_reponse_jours_ouvres = $4, procedure_appel = $5, passkey_exigee = $6, lien_sans_compte = $7, version = version + 1, modifie_le = now() \
               WHERE etablissement_id = $1 AND id = $2 AND etat IN ('brouillon', 'active', 'gelee')")
-            .bind(etab).bind(campagne).bind(r.delai_tacite_jours).bind(r.delai_reponse_jours_ouvres).bind(proc).bind(r.passkey_exigee).execute(&mut *tx).await.map_err(db)?.rows_affected();
+            .bind(etab).bind(campagne).bind(r.delai_tacite_jours).bind(r.delai_reponse_jours_ouvres).bind(proc).bind(r.passkey_exigee).bind(r.lien_sans_compte).execute(&mut *tx).await.map_err(db)?.rows_affected();
         if n == 0 {
             return Err(conflit("campagne introuvable ou close"));
         }
@@ -843,13 +844,14 @@ impl PgEnt {
             self.orn_gerer(etab, acteur, role).await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let r: (i16, i16, String, bool) = sqlx::query_as("SELECT delai_tacite_jours, delai_reponse_jours_ouvres, procedure_appel, passkey_exigee FROM orn_campagne WHERE etablissement_id = $1 AND id = $2")
+        let r: (i16, i16, String, bool, bool) = sqlx::query_as("SELECT delai_tacite_jours, delai_reponse_jours_ouvres, procedure_appel, passkey_exigee, lien_sans_compte FROM orn_campagne WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(campagne).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
         Ok(ReglagesCampagneDto {
             delai_tacite_jours: r.0,
             delai_reponse_jours_ouvres: r.1,
             procedure_appel: r.2,
             passkey_exigee: r.3,
+            lien_sans_compte: r.4,
         })
     }
 
@@ -943,6 +945,9 @@ impl PgEnt {
         if n == 0 {
             return Err(introuvable());
         }
+        // La fiche retirée coupe ses liens pour de bon, même si l'élève est réinscrit ensuite.
+        sqlx::query("UPDATE orn_lien SET annule_le = now() WHERE etablissement_id = $1 AND fiche_id = $2 AND annule_le IS NULL")
+            .bind(etab).bind(fiche).execute(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)
     }
 
@@ -977,7 +982,10 @@ impl PgEnt {
         let mut r = EnvoiDto {
             envoyes: 0,
             sans_destinataire: Vec::new(),
+            liens: 0,
         };
+        let mut a_lier: Vec<Uuid> = Vec::new();
+        let mut sans_compte: Vec<(Uuid, String)> = Vec::new();
         for f in liste
             .iter()
             .filter(|f| fiches.as_ref().is_none_or(|l| l.contains(&f.id)))
@@ -995,9 +1003,9 @@ impl PgEnt {
                 continue;
             }
             let comptes = destinataires(&mut tx, etab, f.eleve_id, f.majeur).await?;
+            a_lier.push(f.id);
             if comptes.is_empty() {
-                r.sans_destinataire
-                    .push(format!("{} {}", f.eleve_nom, f.eleve_prenom));
+                sans_compte.push((f.id, format!("{} {}", f.eleve_nom, f.eleve_prenom)));
                 continue;
             }
             prevenir(
@@ -1026,6 +1034,13 @@ impl PgEnt {
         )
         .await?;
         tx.commit().await.map_err(db)?;
+        let lies = self.orn_liens_apres_geste(etab, &a_lier, acteur, maintenant).await;
+        r.liens = lies.len() as i64;
+        r.sans_destinataire = sans_compte
+            .into_iter()
+            .filter(|(id, _)| !lies.contains(id))
+            .map(|(_, nom)| nom)
+            .collect();
         Ok(r)
     }
 
@@ -1248,6 +1263,20 @@ impl PgEnt {
             self.orn_tracer_ouverture(etab, &f, acteur, maintenant)
                 .await?;
         }
+        self.orn_vue(etab, f, qui, decideur, acteur, maintenant).await
+    }
+
+    /// La fiche telle que `qui` la voit ; le contrôle d'accès est fait par l'appelant.
+    pub(crate) async fn orn_vue(
+        &self,
+        etab: Uuid,
+        f: Fiche,
+        qui: Qui,
+        decideur: bool,
+        acteur: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<FicheDto, EntDbError> {
+        let famille = matches!(qui, Qui::Parent | Qui::Eleve);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let faits = Faits::lire(&mut tx, etab, std::slice::from_ref(&f)).await?;
         let (statut, prochaine_action) = faits.statut(&f, maintenant);
@@ -1348,7 +1377,7 @@ impl PgEnt {
                 titulaires: std::mem::take(&mut titulaires),
             }
         });
-        let appel = lire_appel(&mut tx, etab, f.id).await?;
+        let appel = lire_appel(&mut tx, etab, f.id, famille.then_some(acteur)).await?;
         let entretiens = if famille {
             Vec::new()
         } else {
@@ -1640,6 +1669,8 @@ impl PgEnt {
         )
         .await?;
         tx.commit().await.map_err(db)?;
+        // Les responsables sans compte reçoivent un lien pour lire la fiche.
+        self.orn_liens_apres_geste(etab, &[f.id], acteur, maintenant).await;
         Ok(depot)
     }
 
@@ -2010,6 +2041,7 @@ impl PgEnt {
         .await?;
         evenement(&mut tx, etab, types::ORIENTATION_DECISION, &f, acteur).await?;
         tx.commit().await.map_err(db)?;
+        self.orn_liens_apres_geste(etab, &[f.id], acteur, maintenant).await;
         Ok(decision)
     }
 
@@ -2344,7 +2376,7 @@ impl PgEnt {
         sqlx::query(
             "INSERT INTO ent_eleve_document (id, etablissement_id, eleve_id, tiroir, titre, code, mime_type,
                                              storage_key, confidentialite, source, created_by_user_id)
-             VALUES ($1, $2, $3, 'famille', $4, $5, 'application/pdf', $6, 'standard', 'orientation', $7)",
+             VALUES ($1, $2, $3, 'administratif', $4, $5, 'application/pdf', $6, 'standard', 'orientation', $7)",
         )
         .bind(doc)
         .bind(etab)
@@ -2758,9 +2790,9 @@ fn lignes_pdf(f: &FicheDto, sorte: &str) -> Result<Vec<String>, EntDbError> {
             if let Some(a) = &f.appel {
                 l.push(String::new());
                 l.push(format!(
-                    "Appel reçu le {}. Motif : {}",
+                    "Appel reçu le {}.{}",
                     jour(a.demande_le),
-                    a.motif_famille
+                    if a.motif_famille.is_empty() { String::new() } else { format!(" Motif : {}", a.motif_famille) }
                 ));
                 if let Some(c) = &a.commission {
                     l.push(format!(
@@ -2797,7 +2829,7 @@ fn lignes_pdf(f: &FicheDto, sorte: &str) -> Result<Vec<String>, EntDbError> {
 }
 
 /// La première étape de saisie ouverte à l'instant donné.
-fn etape_de_saisie(faits: &Faits, campagne: Uuid, maintenant: DateTime<Utc>) -> Option<String> {
+pub(crate) fn etape_de_saisie(faits: &Faits, campagne: Uuid, maintenant: DateTime<Utc>) -> Option<String> {
     ["demande_definitive", "demande_provisoire"]
         .into_iter()
         .find(|n| {
@@ -2949,6 +2981,8 @@ async fn lire_appel(
     conn: &mut PgConnection,
     etab: Uuid,
     fiche: Uuid,
+    // Côté famille : seul l'auteur de l'appel en relit le motif. Celui d'un appel sur papier reste à l'établissement.
+    famille: Option<Uuid>,
 ) -> Result<Option<AppelDto>, EntDbError> {
     let a: Option<(Uuid, String, String, DateTime<Utc>, Option<String>, Option<NaiveDate>, Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
         "SELECT a.id, a.etat, a.motif_famille, a.demande_le, a.commission, a.commission_le, a.issue, d.libelle, a.observations FROM orn_appel a \
@@ -2957,11 +2991,14 @@ async fn lire_appel(
         .bind(etab).bind(fiche).fetch_optional(&mut *conn).await.map_err(db)?;
     let Some(a) = a else { return Ok(None) };
     let pieces: Vec<(Uuid, String, Option<NaiveDate>)> = sqlx::query_as("SELECT id, libelle, recue_le FROM orn_appel_piece WHERE etablissement_id = $1 AND appel_id = $2 ORDER BY cree_le, id")
-        .bind(etab).bind(a.0).fetch_all(conn).await.map_err(db)?;
+        .bind(etab).bind(a.0).fetch_all(&mut *conn).await.map_err(db)?;
+    let auteur: Option<Uuid> = sqlx::query_scalar("SELECT demande_par FROM orn_appel WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab).bind(a.0).fetch_one(&mut *conn).await.map_err(db)?;
+    let motif = if famille.is_none_or(|u| auteur == Some(u)) { a.2 } else { String::new() };
     Ok(Some(AppelDto {
         id: a.0,
         etat: a.1,
-        motif_famille: a.2,
+        motif_famille: motif,
         demande_le: a.3,
         commission: a.4,
         commission_le: a.5,

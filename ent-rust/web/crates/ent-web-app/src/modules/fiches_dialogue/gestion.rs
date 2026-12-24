@@ -305,7 +305,7 @@ fn Reglages(id: Uuid, ecriture: Ecriture) -> impl IntoView {
         LocalResource::new(move || async move { session::client().fdo_reglages(id).await });
     view! {
         <details>
-            <summary>"Réglages (accord tacite, délai de réponse, procédure d'appel)"</summary>
+            <summary>"Réglages (accord tacite, délai de réponse, procédure d'appel, familles sans compte)"</summary>
             {move || match reglages.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| reglages.refetch())/> }.into_any(),
@@ -314,15 +314,17 @@ fn Reglages(id: Uuid, ecriture: Ecriture) -> impl IntoView {
                     let reponse = RwSignal::new(r.delai_reponse_jours_ouvres.to_string());
                     let procedure = RwSignal::new(r.procedure_appel);
                     let passkey = RwSignal::new(r.passkey_exigee);
+                    let lien = RwSignal::new(r.lien_sans_compte);
                     view! {
                         <ChampTexte id="fdo-r-tac" libelle="Accord du second responsable réputé acquis après (jours, 0 pour jamais)" valeur=tacite genre="number"/>
                         <ChampTexte id="fdo-r-rep" libelle="Jours ouvrés pour répondre à la décision" valeur=reponse genre="number"/>
                         <ZoneTexte id="fdo-r-proc" libelle="Texte de la procédure d'appel" valeur=procedure/>
-                        <Case id="fdo-r-passkey" libelle="Accepter, faire appel ou retirer un appel exige une connexion par passkey de moins de 5 minutes" coche=passkey/>
+                        <Case id="fdo-r-passkey" libelle="Accepter, faire appel ou retirer un appel redemande la passkey" coche=passkey/>
+                        <Case id="fdo-r-lien" libelle="Envoyer aux responsables sans compte un lien pour lire la fiche" coche=lien/>
                         <div class="fgc-actions">
                             <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                                 let (Ok(t), Ok(p)) = (tacite.get_untracked().trim().parse(), reponse.get_untracked().trim().parse()) else { return };
-                                let s = ReglagesCampagneDto { delai_tacite_jours: t, delai_reponse_jours_ouvres: p, procedure_appel: procedure.get_untracked(), passkey_exigee: passkey.get_untracked() };
+                                let s = ReglagesCampagneDto { delai_tacite_jours: t, delai_reponse_jours_ouvres: p, procedure_appel: procedure.get_untracked(), passkey_exigee: passkey.get_untracked(), lien_sans_compte: lien.get_untracked() };
                                 ecriture.lancer(async move { session::client().fdo_regler(id, &s).await?; Ok("Réglages enregistrés.".to_string()) });
                             })>"Enregistrer les réglages"</Bouton>
                         </div>
@@ -522,10 +524,16 @@ fn Suivi(id: Uuid, actif: bool, gelee: bool) -> impl IntoView {
 fn envoyer(e: Ecriture, id: Uuid, tous: bool) {
     e.lancer(async move {
         let r = session::client().fdo_envoyer(id, None, tous).await?;
-        let mut m = format!("{} famille(s) prévenue(s).", r.envoyes);
+        let mut m = format!("{} famille(s) prévenue(s) sur leur compte.", r.envoyes);
+        if r.liens > 0 {
+            m.push_str(&format!(
+                " Lien de lecture envoyé pour {} fiche(s).",
+                r.liens
+            ));
+        }
         if !r.sans_destinataire.is_empty() {
             m.push_str(&format!(
-                " Sans compte, à saisir sur papier : {}.",
+                " Sans compte ni courriel, à saisir sur papier : {}.",
                 r.sans_destinataire.join(", ")
             ));
         }

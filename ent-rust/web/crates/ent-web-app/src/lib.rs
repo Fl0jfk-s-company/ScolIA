@@ -77,6 +77,8 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("/web/preinscription") view=modules::inscriptions::PagePreinscription/>
                 <Route path=path!("/web/invitation") view=modules::inscriptions::PageInvitation/>
                 // Socle 27, lot G3a (F7) : dépôt d'une demande de droits sans compte, public, hors coquille.
+                // Fiche de dialogue d'orientation : lecture par lien personnel d'un responsable sans compte.
+                <Route path=path!("/web/fiche-orientation") view=modules::fiches_dialogue::PageFicheLien/>
                 <Route path=path!("/web/demande-droits") view=modules::rgpd_droits::PageDemandeDroitsPublique/>
                 <ParentRoute path=path!("/web") view=noyau::coquille::AppCoquille>
                     <Route path=path!("") view=modules::accueil::PageAccueil/>

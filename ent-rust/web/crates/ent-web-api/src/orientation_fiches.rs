@@ -2,10 +2,11 @@
 //! Le serveur décide des droits et des actions ouvertes ; ce client ne fait qu'appeler.
 
 use ent_types::orientation::{
-    AvisSaisieDto, CampagneCopieDto, CampagneDto, CampagneSaisieDto, DefiOrientationDto,
-    DepotSaisieDto, DestinationDto, DestinationMajDto, DestinationSaisieDto, EntretienSaisieDto,
-    EnvoiDto, EtapeSaisieDto, FicheDto, FicheLigneDto, GenerationDto, MaFicheDto, PreuvePasskeyDto,
-    QuestionDto, QuestionSaisieDto, ReglagesCampagneDto, RemiseSaisieDto, ReponsePapierDto,
+    AvisSaisieDto, CampagneCopieDto, CampagneDto, CampagneSaisieDto, CodeLienBody,
+    DefiOrientationDto, DepotSaisieDto, DestinationDto, DestinationMajDto, DestinationSaisieDto,
+    EntretienSaisieDto, EnvoiDto, EtapeSaisieDto, FicheDto, FicheLigneDto, GenerationDto,
+    JetonLienBody, LienPublicDto, MaFicheDto, PreuvePasskeyDto, QuestionDto, QuestionSaisieDto,
+    ReglagesCampagneDto, RemiseSaisieDto, ReponsePapierDto,
 };
 use uuid::Uuid;
 
@@ -26,6 +27,35 @@ impl ApiClient {
 
     fn fdo_corps<T: serde::Serialize>(v: &T) -> Result<serde_json::Value, ApiError> {
         serde_json::to_value(v).map_err(|e| ApiError::Decodage(e.to_string()))
+    }
+
+    // ── Lien personnel d'un responsable sans compte : aucune session. ──
+
+    pub async fn fdo_lien_consulter(
+        &self,
+        id: Uuid,
+        b: &JetonLienBody,
+    ) -> Result<LienPublicDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/orientation/lien/{id}/consulter"),
+            Some(Self::fdo_corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn fdo_lien_code(&self, id: Uuid, b: &JetonLienBody) -> Result<(), ApiError> {
+        self.fdo_post(format!("/orientation/lien/{id}/code"), Self::fdo_corps(b)?)
+            .await
+    }
+
+    pub async fn fdo_lien_fiche(&self, id: Uuid, b: &CodeLienBody) -> Result<FicheDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/orientation/lien/{id}/fiche"),
+            Some(Self::fdo_corps(b)?),
+        )
+        .await
     }
 
     pub async fn fdo_destinations(&self) -> Result<Vec<DestinationDto>, ApiError> {

@@ -4,6 +4,7 @@
 
 mod fiche;
 mod gestion;
+mod lien;
 pub mod modele;
 mod piece;
 
@@ -18,6 +19,8 @@ use uuid::Uuid;
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+
+pub use lien::PageFicheLien;
 
 pub const ADRESSE_FICHES_DIALOGUE: &str = "/web/fiches-dialogue";
 

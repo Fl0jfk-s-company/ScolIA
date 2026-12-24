@@ -146,6 +146,20 @@ pub fn code_de(libelle: &str) -> String {
     s.trim_end_matches('_').to_string()
 }
 
+/// Lit le fragment d'un lien personnel (`#l=<lien>&j=<jeton>`, avec ou sans `#`).
+pub fn lire_lien(fragment: &str) -> Option<(uuid::Uuid, String)> {
+    let mut lien = None;
+    let mut jeton = None;
+    for morceau in fragment.trim_start_matches('#').split('&') {
+        match morceau.split_once('=') {
+            Some(("l", v)) => lien = uuid::Uuid::parse_str(v).ok(),
+            Some(("j", v)) if !v.is_empty() => jeton = Some(v.to_string()),
+            _ => {}
+        }
+    }
+    Some((lien?, jeton?))
+}
+
 /// Un texte facultatif : vide devient absent.
 pub fn facultatif(t: &str) -> Option<String> {
     Some(t.trim().to_string()).filter(|x| !x.is_empty())
@@ -171,6 +185,16 @@ mod tests {
         let (o, f) = bornes_etape("2027-03-10", "2027-03-10").unwrap();
         assert!(f > o);
         assert_eq!(o.format("%d %H:%M").to_string(), "09 23:00");
+    }
+
+    #[test]
+    fn fragment_d_un_lien_personnel() {
+        let id = uuid::Uuid::from_u128(7);
+        let attendu = Some((id, "abc".to_string()));
+        assert_eq!(lire_lien(&format!("#l={id}&j=abc")), attendu);
+        assert_eq!(lire_lien(&format!("l={id}&j=abc")), attendu);
+        assert_eq!(lire_lien(&format!("#l={id}")), None);
+        assert_eq!(lire_lien("#l=x&j=abc"), None);
     }
 
     #[test]
