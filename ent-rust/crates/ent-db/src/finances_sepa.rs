@@ -1207,6 +1207,20 @@ impl PgEnt {
         // procédure de surendettement déclarée depuis gèle des échéances : `retard_de` les écarte, la relance s'annule s'il ne reste rien.
         let piece = facture_row(&mut tx, etab, facture).await?;
         let (du_actuel, _) = retard_de(&mut tx, etab, &piece).await?;
+        if confirmer && du_actuel == 0 {
+            // La procédure a pu être déclarée (et la dette effacée) après la proposition : la relance ne réclame que les échéances
+            // en retard **non gelées**. Il n'en reste aucune par le seul effet du gel : la confirmer est refusé, il faut l'annuler
+            // (un paiement reçu depuis, lui, l'annule d'office).
+            let mut gelee = false;
+            for (e, c) in echeances_couvertes(&mut tx, etab, &piece).await? {
+                gelee |= e.gelee && c < e.montant_centimes && e.date_echeance < jour;
+            }
+            if gelee {
+                return Err(conflit(
+                    "cette relance porte sur une échéance gelée par une procédure de surendettement : l'annuler",
+                ));
+            }
+        }
         let envoyer = confirmer && du_actuel > 0;
         let du = if envoyer { du_actuel } else { du };
         if envoyer {
