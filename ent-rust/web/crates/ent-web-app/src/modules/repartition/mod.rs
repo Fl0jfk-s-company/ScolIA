@@ -212,6 +212,9 @@ fn Campagne(
         <section class="ra-section" aria-labelledby=titre_id.clone()>
             <h2 id=titre_id.clone() class="vs-section-titre">{c.libelle.clone()}</h2>
             <p><Badge libelle=etat.to_string() ton=if publiee { TonEtat::Ok } else { TonEtat::Info }/></p>
+            {(admin && c.etat == "publication").then(|| view! {
+                <p class="per-refus">"La publication s'est interrompue. Relancez-la, ou repassez la campagne en « Saisie close » dans les réglages pour corriger."</p>
+            })}
             {(admin && !avancement.is_empty()).then(|| view! { <p class="texte-attenue">{avancement.join(" · ")}</p> })}
             {(!c.bilan.is_empty()).then(|| view! {
                 <ul class="jvs-liste">

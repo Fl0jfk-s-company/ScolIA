@@ -412,8 +412,14 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let cible = id.unwrap_or_else(Uuid::new_v4);
         if let Some(c) = id {
-            if figee(&verrouiller(&mut tx, etab, c).await?.0) {
-                return Err(refus("campagne publiée ou en cours de publication"));
+            // Publication interrompue : seule sortie, revenir en « close » pour corriger puis republier.
+            // (Une publication en cours tient la ligne verrouillée : on attend ici qu'elle finisse.)
+            match verrouiller(&mut tx, etab, c).await?.0.as_str() {
+                "publiee" => return Err(refus("campagne déjà publiée")),
+                "publication" if b.etat != "close" => {
+                    return Err(refus("publication interrompue : relancez-la ou repassez la campagne en « Saisie close »"))
+                }
+                _ => {}
             }
             sqlx::query("UPDATE ent_rep_campagne SET libelle = $3, etat = $4, ouverte_familles = $5, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
         } else {
@@ -748,20 +754,16 @@ impl PgEnt {
             return Err(refus("confirmez la publication : les élèves changent de classe au registre"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        if verrouiller(&mut tx, etab, campagne).await?.0 == "publiee" {
+        let (etat, _) = verrouiller(&mut tx, etab, campagne).await?;
+        if etat == "publiee" {
             return Err(refus("campagne déjà publiée"));
         }
         if date.is_none() && annee_commencee(&mut tx, etab, campagne).await? {
             return Err(refus("l'année d'arrivée est commencée : indiquez le jour du changement de classe"));
         }
-        let tous = inscrits(&mut tx, etab, campagne).await?;
-        let notes = saisies(&mut tx, etab, campagne).await?;
-        let places: Vec<(Uuid, Uuid)> = tous
-            .iter()
-            .filter_map(|i| Some((i.eleve_id, notes.get(&i.eleve_id)?.classe_id?)))
-            .collect();
-        if places.is_empty() || places.len() < tous.len() {
-            return Err(refus("tous les élèves n'ont pas de classe : lancez le calcul"));
+        // En reprise, il peut ne rester personne à affecter.
+        if a_publier(&mut tx, etab, campagne).await?.is_empty() && etat != "publication" {
+            return Err(refus("aucun élève dans les classes de départ"));
         }
         sqlx::query("UPDATE ent_rep_campagne SET etat = 'publication', modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -769,15 +771,28 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+        tracer(&mut tx, etab, acteur, "repartition", campagne, None, "publication_lancee", "").await?;
         tx.commit().await.map_err(db)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        if verrouiller(&mut tx, etab, campagne).await?.0 == "publiee" {
-            return Err(refus("campagne déjà publiée"));
+        if verrouiller(&mut tx, etab, campagne).await?.0 != "publication" {
+            return Err(refus("la campagne a changé entre-temps : rouvrez l'écran"));
         }
+        // Relu sous verrou : la liste a pu changer depuis le premier contrôle.
+        let places = a_publier(&mut tx, etab, campagne).await?;
         for (eleve, classe) in &places {
             self.referentiel_affecter_eleve_classe(role, etab, *classe, *eleve, date).await?;
-            tracer(&mut tx, etab, acteur, "repartition", campagne, Some(*eleve), "publication", &classe.to_string()).await?;
+            // Transaction courte : la trace reste même si une affectation suivante échoue.
+            let mut trace = TenantTx::begin(self.pool(), etab).await?;
+            tracer(&mut trace, etab, acteur, "repartition", campagne, Some(*eleve), "publication", &classe.to_string()).await?;
+            trace.commit().await.map_err(db)?;
         }
+        // Les demandes de séparation et les souhaits n'ont plus d'usage une fois les classes faites : effacés.
+        sqlx::query("DELETE FROM ent_rep_lien WHERE etablissement_id = $1 AND campagne_id = $2")
+            .bind(etab)
+            .bind(campagne)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         sqlx::query("UPDATE ent_rep_campagne SET etat = 'publiee', publie_le = now(), publie_par = $3, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(campagne)
@@ -788,6 +803,20 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(places.len())
     }
+}
+
+/// Élèves restant à affecter et leur classe ; refus si l'un d'eux n'en a pas.
+async fn a_publier(conn: &mut PgConnection, etab: Uuid, campagne: Uuid) -> Result<Vec<(Uuid, Uuid)>, EntDbError> {
+    let tous = inscrits(conn, etab, campagne).await?;
+    let notes = saisies(conn, etab, campagne).await?;
+    let places: Vec<(Uuid, Uuid)> = tous
+        .iter()
+        .filter_map(|i| Some((i.eleve_id, notes.get(&i.eleve_id)?.classe_id?)))
+        .collect();
+    if places.len() < tous.len() {
+        return Err(refus("tous les élèves n'ont pas de classe : lancez le calcul"));
+    }
+    Ok(places)
 }
 
 /// Effectifs et équilibre de chaque classe d'arrivée, et ce qui n'est pas respecté.
