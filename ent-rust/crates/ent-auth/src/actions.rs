@@ -1084,6 +1084,9 @@ pub enum Action {
     /// Socle 22, lot C1 (CMP-111, CMP-112) : régler, par niveau et pour l'année, le mode (notes, positionnements), l'échelle et la
     /// méthode de synthèse ; figés au premier arrêt des notes (R-C4). Direction.
     CompetencesParametrer,
+    /// Socle 22, lot C3c (CMP-116) : déclarer les projets de l'année (EPI, AP, parcours). Direction et professeurs (dont les
+    /// professeurs principaux). Le rattachement d'un élève reste gardé élève par élève (`competences.evaluer`).
+    CompetencesProjetDeclarer,
     /// Socle 45 (CDI), lot BIB0 : consulter le catalogue, les notices et les exemplaires (aucune donnée d'emprunteur).
     CdiLire,
     /// Socle 45, lot BIB0 (CDI-100 à CDI-103) : activer le module, régler le mode, déclarer les localisations.
@@ -1216,6 +1219,7 @@ impl Action {
         OrientationParametrer,
         CompetencesLire,
         CompetencesParametrer,
+        CompetencesProjetDeclarer,
         CdiLire,
         CdiParametrer,
         CdiCataloguer,
@@ -1676,6 +1680,7 @@ impl Action {
             Self::OrientationParametrer => "orientation.parametrer",
             Self::CompetencesLire => "competences.lire",
             Self::CompetencesParametrer => "competences.parametrer",
+            Self::CompetencesProjetDeclarer => "competences.projet_declare",
             Self::CdiLire => "cdi.lire",
             Self::CdiParametrer => "cdi.parametrer",
             Self::CdiCataloguer => "cdi.cataloguer",
@@ -2165,6 +2170,7 @@ impl Action {
             Self::OrientationParametrer => "Paramétrer l'orientation de l'année (réglages, fiche Avenir, avis du chef)",
             Self::CompetencesLire => "Consulter le référentiel national et les référentiels de compétences de l'établissement",
             Self::CompetencesParametrer => "Régler le mode, l'échelle et la méthode de synthèse des compétences pour l'année",
+            Self::CompetencesProjetDeclarer => "Déclarer les projets de l'année (EPI, AP, parcours)",
             Self::CdiLire => "Consulter le catalogue et les exemplaires du CDI",
             Self::CdiParametrer => "Paramétrer le CDI (activation, mode, localisations)",
             Self::CdiCataloguer => "Cataloguer : notices, auteurs, sujets et séries du CDI",
@@ -2827,6 +2833,7 @@ impl Action {
             | Self::OrientationParametrer
             | Self::CompetencesLire
             | Self::CompetencesParametrer
+            | Self::CompetencesProjetDeclarer
             | Self::CdiLire
             | Self::CdiParametrer
             | Self::CdiCataloguer
@@ -4630,6 +4637,10 @@ fn socle_22_competences(role: Role, d: &mut Vec<(Action, Portee)>) {
     if matches!(role, Role::Admin | Role::Direction) {
         d.push((Action::CompetencesReferentielsGerer, Portee::Etablissement));
         d.push((Action::CompetencesParametrer, Portee::Etablissement));
+    }
+    // Déclarer un projet de l'année (CMP-116) : direction et professeurs.
+    if matches!(role, Role::Admin | Role::Direction | Role::Prof) {
+        d.push((Action::CompetencesProjetDeclarer, Portee::Etablissement));
     }
     // Consulter les référentiels : le personnel qui lit les notes (professeurs, vie scolaire, secrétariat, direction).
     if role.can_read_notes_staff() {
