@@ -908,6 +908,24 @@ pub enum Action {
     /// ★ Socle 27 : valider une règle de conservation. Rôle paramétrable (D-017) : le DPO en général ;
     /// aucun profil historique ne la porte, une règle non validée n'autorise aucune destruction (R-RG1).
     ConservationReglesValider,
+    /// Socle 27 (G6a, G7, G10) : Poser, revoir et lever un gel des sorts finaux sur un objet (contentieux, recours, signalement).
+    ConservationGeler,
+    /// Socle 27 (G6a, G7, G10) : Consulter les objets en conservation intermédiaire (lecture tracée).
+    ConservationIntermediaireLire,
+    /// Socle 27 (G6a, G7, G10) : Rendre un objet en conservation intermédiaire à l'utilité courante, avec motif.
+    ConservationIntermediaireRendre,
+    /// Socle 27 (G6a, G7, G10) : Proposer, simuler, amender et annuler un lot d'élimination.
+    ConservationLotsProposer,
+    /// Socle 27 (G6a, G7, G10) : Relire un lot d'élimination (échantillon) et le valider (DPO ou rôle désigné).
+    ConservationLotsValider,
+    /// Socle 27 (G6a, G7, G10) : Saisir la référence et la date du visa d'un lot et joindre la pièce.
+    ConservationVisaSaisir,
+    /// Socle 27 (G6a, G7, G10) : Enregistrer une réquisition d'autorité, tracer ses remises, la clore.
+    ConservationRequisitionGerer,
+    /// Socle 27 (G6a, G7, G10) : Préparer la fin de contrat : export final vérifié, archives remises.
+    ConservationFinContratPreparer,
+    /// Socle 27 (G6a, G7, G10) : Approuver la suppression des données de l'établissement (deux personnes).
+    ConservationFinContratApprouver,
     /// ★ Socle 27, lot G2 : valider une version du registre des traitements et publier les mentions d'information.
     ConformiteValider,
     /// Socle 27, lot G2 : déclarer les sous-traitants propres à l'établissement et objecter à une annonce de la plateforme.
@@ -1336,6 +1354,15 @@ impl Action {
         ConformiteGerer,
         ConservationReglesProposer,
         ConservationReglesValider,
+        ConservationGeler,
+        ConservationIntermediaireLire,
+        ConservationIntermediaireRendre,
+        ConservationLotsProposer,
+        ConservationLotsValider,
+        ConservationVisaSaisir,
+        ConservationRequisitionGerer,
+        ConservationFinContratPreparer,
+        ConservationFinContratApprouver,
         ConformiteValider,
         SoustraitantsGerer,
         // Socle 27, lot G3a : guichet des demandes de droits.
@@ -2075,6 +2102,15 @@ impl Action {
             Self::ConformiteGerer => "conformite.gerer",
             Self::ConservationReglesProposer => "conservation.regles.proposer",
             Self::ConservationReglesValider => "conservation.regles.valider",
+            Self::ConservationGeler => "conservation.geler",
+            Self::ConservationIntermediaireLire => "conservation.intermediaire.lire",
+            Self::ConservationIntermediaireRendre => "conservation.intermediaire.rendre",
+            Self::ConservationLotsProposer => "conservation.lots.proposer",
+            Self::ConservationLotsValider => "conservation.lots.valider",
+            Self::ConservationVisaSaisir => "conservation.visa.saisir",
+            Self::ConservationRequisitionGerer => "conservation.requisition.gerer",
+            Self::ConservationFinContratPreparer => "conservation.fin_contrat.preparer",
+            Self::ConservationFinContratApprouver => "conservation.fin_contrat.approuver",
             Self::ConformiteValider => "conformite.valider",
             Self::SoustraitantsGerer => "soustraitants.gerer",
             Self::DroitsRecevoir => "droits.recevoir",
@@ -2561,6 +2597,15 @@ impl Action {
             Self::ConformiteGerer => "Désigner le DPO, compléter le registre et les documents de conformité",
             Self::ConservationReglesProposer => "Ajuster une règle de conservation dans ses bornes, avec motif",
             Self::ConservationReglesValider => "Valider une règle de conservation (DPO ou rôle désigné par l'établissement)",
+            Self::ConservationGeler => "Poser, revoir et lever un gel des sorts finaux sur un objet (contentieux, recours, signalement)",
+            Self::ConservationIntermediaireLire => "Consulter les objets en conservation intermédiaire (lecture tracée)",
+            Self::ConservationIntermediaireRendre => "Rendre un objet en conservation intermédiaire à l'utilité courante, avec motif",
+            Self::ConservationLotsProposer => "Proposer, simuler, amender et annuler un lot d'élimination",
+            Self::ConservationLotsValider => "Relire un lot d'élimination (échantillon) et le valider (DPO ou rôle désigné)",
+            Self::ConservationVisaSaisir => "Saisir la référence et la date du visa d'un lot et joindre la pièce",
+            Self::ConservationRequisitionGerer => "Enregistrer une réquisition d'autorité, tracer ses remises, la clore",
+            Self::ConservationFinContratPreparer => "Préparer la fin de contrat : export final vérifié, archives remises",
+            Self::ConservationFinContratApprouver => "Approuver la suppression des données de l'établissement (deux personnes)",
             Self::ConformiteValider => "Valider une version du registre des traitements et publier les mentions d'information",
             Self::SoustraitantsGerer => "Déclarer les sous-traitants de l'établissement et objecter à une annonce de la plateforme",
             Self::DroitsRecevoir => "Enregistrer une demande de droit et vérifier l'identité du demandeur",
@@ -3117,6 +3162,15 @@ impl Action {
             | Self::ConformiteGerer
             | Self::ConservationReglesProposer
             | Self::ConservationReglesValider
+            | Self::ConservationGeler
+            | Self::ConservationIntermediaireLire
+            | Self::ConservationIntermediaireRendre
+            | Self::ConservationLotsProposer
+            | Self::ConservationLotsValider
+            | Self::ConservationVisaSaisir
+            | Self::ConservationRequisitionGerer
+            | Self::ConservationFinContratPreparer
+            | Self::ConservationFinContratApprouver
             | Self::ConformiteValider
             | Self::SoustraitantsGerer
             | Self::DroitsRecevoir
@@ -4256,6 +4310,13 @@ fn socle_27_rgpd(role: Role, d: &mut Vec<(Action, Portee)>) {
         d.push(etab(ConformiteLire));
         d.push(etab(ConformiteGerer));
         d.push(etab(ConservationReglesProposer));
+        d.push(etab(ConservationGeler));
+        d.push(etab(ConservationIntermediaireLire));
+        d.push(etab(ConservationIntermediaireRendre));
+        d.push(etab(ConservationLotsProposer));
+        d.push(etab(ConservationVisaSaisir));
+        d.push(etab(ConservationRequisitionGerer));
+        d.push(etab(ConservationFinContratPreparer));
         d.push(etab(ConformiteValider));
         d.push(etab(SoustraitantsGerer));
         // Lot G3a, guichet des droits (§12.1) : la direction reçoit, traite, remet et arbitre.
@@ -4737,7 +4798,7 @@ mod tests {
         ] {
             for x in [
                 ConformiteLire, ConformiteGerer, ConformiteValider, SoustraitantsGerer,
-                ConservationReglesProposer, ConservationReglesValider,
+                ConservationReglesProposer, ConservationReglesValider, ConservationGeler, ConservationIntermediaireLire, ConservationIntermediaireRendre, ConservationLotsProposer, ConservationLotsValider, ConservationVisaSaisir, ConservationRequisitionGerer, ConservationFinContratPreparer, ConservationFinContratApprouver,
             ] {
                 assert!(!a(r, x), "{r:?} ne doit pas avoir {x:?} par défaut");
             }
@@ -4782,6 +4843,10 @@ mod tests {
         assert!(a(Role::Direction, ConformiteValider));
         assert!(a(Role::Direction, SoustraitantsGerer));
         assert!(!a(Role::Direction, ConservationReglesValider), "la validation est celle du DPO");
+        for x in [ConservationGeler, ConservationIntermediaireLire, ConservationIntermediaireRendre, ConservationLotsProposer, ConservationVisaSaisir, ConservationRequisitionGerer, ConservationFinContratPreparer] {
+            assert!(a(Role::Direction, x), "la direction a {x:?} par défaut");
+        }
+        assert!(!a(Role::Direction, ConservationFinContratApprouver) && !a(Role::Direction, ConservationLotsValider));
         // Palier G5 : tout personnel déclare ; seule la direction gère et décide (le DPO par un rôle D-017).
         for r in [
             Role::Admin, Role::Direction, Role::Administratif, Role::Cpe, Role::Compta, Role::Prof, Role::Infirmerie,

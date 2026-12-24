@@ -209,6 +209,13 @@ pub struct CandidatBts {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct CandidatProposeBts {
+    pub eleve_id: Uuid,
+    pub voie: String,
+    pub deja_candidat: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct ModeApercuBts {
     pub epreuve_code: String,
     pub actuel: Option<String>,
@@ -677,6 +684,7 @@ impl ApiClient {
         .await
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn bts_declarer_habilitation(
         &self,
         unite: Uuid,
@@ -685,9 +693,10 @@ impl ApiClient {
         fondement: &str,
         du: NaiveDate,
         au: Option<NaiveDate>,
+        arrete: Option<Uuid>,
     ) -> Result<Uuid, ApiError> {
         let corps = serde_json::json!({
-            "unite_id": unite, "specialite_code": specialite, "voie": voie, "fondement": fondement, "du": du, "au": au,
+            "unite_id": unite, "specialite_code": specialite, "voie": voie, "fondement": fondement, "du": du, "au": au, "arrete_objet_id": arrete,
         });
         self.appel(Methode::Post, "/postbac/bts/habilitations", Some(corps))
             .await
@@ -727,6 +736,39 @@ impl ApiClient {
             Some(serde_json::json!({})),
         )
         .await
+    }
+
+    /// Tous les candidats de l'établissement (tous référentiels).
+    pub async fn bts_candidats_tous(&self) -> Result<Vec<CandidatBts>, ApiError> {
+        self.appel(Methode::Get, "/postbac/bts/candidats", None)
+            .await
+    }
+
+    pub async fn bts_rattacher_classe(
+        &self,
+        unite: Uuid,
+        annee: Uuid,
+        classe: Uuid,
+        annee_formation: i16,
+        referentiel: Uuid,
+    ) -> Result<Uuid, ApiError> {
+        let corps = serde_json::json!({
+            "unite_id": unite, "annee_id": annee, "classe_id": classe, "annee_formation": annee_formation, "referentiel_id": referentiel,
+        });
+        self.appel(Methode::Post, "/postbac/bts/classes", Some(corps))
+            .await
+    }
+
+    /// Candidats d'une classe entière : `appliquer = false` pour l'aperçu.
+    pub async fn bts_candidats_classe(
+        &self,
+        classe_bts: Uuid,
+        session: i16,
+        appliquer: bool,
+    ) -> Result<Vec<CandidatProposeBts>, ApiError> {
+        let corps = serde_json::json!({ "classe_bts_id": classe_bts, "session": session, "appliquer": appliquer });
+        self.appel(Methode::Post, "/postbac/bts/candidats/classe", Some(corps))
+            .await
     }
 
     pub async fn bts_benefices(&self) -> Result<Vec<BeneficeBts>, ApiError> {
