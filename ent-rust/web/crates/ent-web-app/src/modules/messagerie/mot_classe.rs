@@ -25,7 +25,10 @@ const TYPES: [(&str, &str); 7] = [
     ("oubli", "Oubli"),
     ("retard", "Retard"),
     ("observation:travail", "Observation sur le travail"),
-    ("observation:comportement", "Observation sur le comportement"),
+    (
+        "observation:comportement",
+        "Observation sur le comportement",
+    ),
 ];
 
 /// « observation:travail » devient le type « observation » et sa catégorie.
@@ -55,9 +58,8 @@ pub fn phrase_bilan(ecrits: usize, refuses: &[String]) -> String {
 
 #[component]
 pub fn PageMotDeClasse() -> impl IntoView {
-    let classes = LocalResource::new(|| async {
-        session::client().mes_classes(aujourdhui()).await
-    });
+    let classes =
+        LocalResource::new(|| async { session::client().mes_classes(aujourdhui()).await });
     let classe = RwSignal::new(String::new());
     let eleves = RwSignal::new(Vec::<(Uuid, String)>::new());
     let retenus = RwSignal::new(BTreeSet::<Uuid>::new());
@@ -224,7 +226,10 @@ mod tests {
 
     #[test]
     fn le_choix_donne_le_type_et_sa_categorie() {
-        assert_eq!(type_et_categorie("information"), ("information".into(), None));
+        assert_eq!(
+            type_et_categorie("information"),
+            ("information".into(), None)
+        );
         assert_eq!(
             type_et_categorie("observation:travail"),
             ("observation".into(), Some("travail".into()))
