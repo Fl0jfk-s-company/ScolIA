@@ -216,3 +216,183 @@ async fn bts_une_version_remplacee_sert_encore_les_sessions_en_cours() {
     assert!(ent.bts_candidat_creer(etab, dir, "direction", &cand(r, 2028)).await.is_err());
     ent.bts_candidat_creer(etab, dir, "direction", &cand(r, 2027)).await.unwrap();
 }
+
+/// Classe d'essai dans l'année courante, rattachée au BTS ; l'élève y est affecté depuis le début.
+async fn classe_bts(ent: &PgEnt, etab: Uuid, dir: Uuid, unite: Uuid, referentiel: Uuid, eleve: Uuid) -> (Uuid, Uuid) {
+    let annee: Uuid = sqlx::query_scalar("SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante")
+        .bind(etab)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    let classe = Uuid::new_v4();
+    let nom = code("C");
+    sqlx::query("INSERT INTO ent_classe (id, etablissement_id, annee_id, code, libelle) VALUES ($1, $2, $3, $4, $4)")
+        .bind(classe)
+        .bind(etab)
+        .bind(annee)
+        .bind(&nom)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ent_affectation (id, etablissement_id, eleve_id, classe_id, date_debut, annee_id) VALUES ($1, $2, $3, $4, $5, $6)")
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(eleve)
+        .bind(classe)
+        .bind(aujourdhui() - Duration::days(60))
+        .bind(annee)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let c = ent
+        .bts_classe_rattacher(etab, dir, "direction", &NouvelleClasseBts { unite_id: unite, annee_id: annee, classe_id: classe, annee_formation: 1, referentiel_id: referentiel })
+        .await
+        .unwrap();
+    (c, annee)
+}
+
+#[tokio::test]
+async fn bts_credits_attestation_tableau_et_mon_bts() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let (dir, parent) = (cast.direction.user_id, cast.parent_lea.user_id);
+    donner(&ent, etab, dir, &["postbac.unites", "postbac.bts", "postbac.credits"]).await;
+    let unite = unite_bts(&ent, etab, dir).await;
+    let spec = format!("S{}", Uuid::new_v4().simple().to_string()[..6].to_uppercase());
+    let r = referentiel(&ent, etab, dir, unite, &spec).await;
+    let e1 = ent.bts_epreuve_ajouter(etab, dir, "direction", r, &epreuve("E1", "U1", 70, false, "ccf")).await.unwrap();
+    ent.bts_epreuve_ajouter(etab, dir, "direction", r, &epreuve("E2", "U2", 50, false, "ponctuel")).await.unwrap();
+    ent.bts_referentiel_publier(etab, dir, "direction", r).await.unwrap();
+    let eleve = etudiant(&ent, etab).await;
+    ent.bts_candidat_creer(etab, dir, "direction", &NouveauCandidatBts { eleve_id: eleve, referentiel_id: r, session: 2027, voie: "scolaire".into(), forme: None, derogation_forme_objet_id: None })
+        .await
+        .unwrap();
+    let (classe, annee) = classe_bts(&ent, etab, dir, unite, r, eleve).await;
+    let jour = aujourdhui();
+
+    // Sans droit de crédits, rien.
+    assert!(matches!(ent.bts_credits_proposition(etab, parent, "parent", eleve, r).await, Err(EntDbError::Forbidden)));
+    // Rien à attester tant qu'aucune unité n'est validée.
+    let att = NouvelleAttestationBts { referentiel_id: r, conseil_consulte_le: jour, conseil_classe_id: None };
+    assert!(ent.bts_attestation_delivrer(etab, dir, "direction", eleve, &att, jour).await.is_err());
+    let p = ent.bts_credits_proposition(etab, dir, "direction", eleve, r).await.unwrap();
+    assert!(p.iter().all(|c| c.propose_fondement.is_none()));
+    // Un relevé officiel (bénéfice) propose le crédit.
+    let releve = ent
+        .bts_piece_deposer(etab, dir, "direction", &DepotPiece { nom: "releve.png".into(), mime_type: "image/png".into(), contenu_base64: PNG_1PX.into() })
+        .await
+        .unwrap();
+    ent.bts_benefice_saisir(etab, dir, "direction", &NouveauBenefice { eleve_id: eleve, specialite_code: spec.clone(), epreuve_code: "E1".into(), note_centiemes: 1200, session_obtention: 2026, forme_origine: "globale".into(), releve_objet_id: releve })
+        .await
+        .unwrap();
+    let p = ent.bts_credits_proposition(etab, dir, "direction", eleve, r).await.unwrap();
+    assert_eq!(p.iter().find(|c| c.epreuve_id == e1).unwrap().propose_fondement.as_deref(), Some("benefice"));
+    let n = ent
+        .bts_credits_decider(etab, dir, "direction", eleve, &DecisionCredits { referentiel_id: r, preuve_objet_id: Some(releve), lignes: vec![LigneCredit { epreuve_id: e1, acquis: true, fondement: "benefice".into(), motif: None }] })
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+    let a1 = ent.bts_attestation_delivrer(etab, dir, "direction", eleve, &att, jour).await.unwrap();
+    // Diplôme : les 120 crédits, puis une attestation qui remplace la première.
+    assert!(ent.bts_credits_diplome(etab, dir, "direction", eleve, &DiplomeObtenu { referentiel_id: r, preuve_objet_id: None, reference: None }).await.is_err());
+    ent.bts_credits_diplome(etab, dir, "direction", eleve, &DiplomeObtenu { referentiel_id: r, preuve_objet_id: None, reference: Some("Jury de juin".into()) })
+        .await
+        .unwrap();
+    let a2 = ent.bts_attestation_delivrer(etab, dir, "direction", eleve, &att, jour).await.unwrap();
+    let liste = ent.bts_attestations(etab, dir, "direction", eleve).await.unwrap();
+    assert_eq!(liste.iter().find(|a| a.id == a1).map(|a| (a.total_credits, a.remplacee)), Some((70, true)));
+    assert_eq!(liste.iter().find(|a| a.id == a2).map(|a| (a.total_credits, a.remplacee)), Some((120, false)));
+    let pdf = ent.bts_attestation_pdf(etab, dir, "direction", a2).await.unwrap();
+    assert!(pdf.starts_with(b"%PDF"));
+    // Un tiers ne lit pas le PDF.
+    assert!(ent.bts_attestation_pdf(etab, parent, "parent", a2).await.is_err());
+
+    // L'étudiant voit ses crédits et ses attestations ; un tiers « introuvable ».
+    let compte = compte_eleve(&ent, etab, eleve).await;
+    let moi = ent.bts_moi(etab, compte, "eleve", None, jour).await.unwrap();
+    assert_eq!(moi[0].total_credits, 120);
+    assert_eq!(moi[0].attestations.len(), 2);
+    assert!(ent.bts_attestation_pdf(etab, compte, "eleve", a2).await.is_ok());
+    assert!(ent.bts_moi(etab, parent, "parent", Some(eleve), jour).await.is_err());
+
+    // Écrans de pilotage : contrôle des stages, pondération, tableau.
+    let st = ent.bts_stages_controle(etab, dir, "direction", classe, jour).await.unwrap();
+    assert_eq!(st.len(), 1);
+    assert!(!st[0].sous_minimum);
+    let p = ent.bts_ponderation(etab, dir, "direction", annee, jour).await.unwrap();
+    assert_eq!(p.coefficient_centiemes, 125);
+    ent.bts_alerte_habilitation_regler(etab, dir, "direction", 90).await.unwrap();
+    let t = ent.bts_tableau(etab, dir, "direction", jour).await.unwrap();
+    assert_eq!(t.alerte_habilitation_jours, 90);
+    assert!(t.candidats_actifs >= 1 && t.candidats_sans_mode >= 1);
+
+    // L'avis à l'étudiant n'exige aucun lien de famille.
+    ent.bts_attestation_delivrer(etab, dir, "direction", eleve, &att, jour).await.unwrap();
+    let droits: Vec<Option<String>> = sqlx::query_scalar("SELECT droit_requis FROM ent_notification_envoi WHERE etablissement_id = $1 AND destinataire_user_id = $2")
+        .bind(etab)
+        .bind(compte)
+        .fetch_all(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(!droits.is_empty() && droits.iter().all(Option::is_none));
+    // Un retrait rend les attestations concernées caduques.
+    ent.bts_credits_decider(etab, dir, "direction", eleve, &DecisionCredits { referentiel_id: r, preuve_objet_id: None, lignes: vec![LigneCredit { epreuve_id: e1, acquis: false, fondement: "retrait".into(), motif: Some("Fraude".into()) }] })
+        .await
+        .unwrap();
+    assert!(ent.bts_attestations(etab, dir, "direction", eleve).await.unwrap().iter().all(|a| a.remplacee));
+    // Un titulaire dont aucun enfant n'est candidat ne voit rien.
+    assert!(ent.bts_moi(etab, parent, "parent", None, jour).await.unwrap().is_empty());
+
+    // Titulaire d'un étudiant mineur : il voit le dossier, sauf si la direction lui ferme la rubrique « notes ».
+    let lea = cast.eleve_lea_id;
+    ent.bts_candidat_creer(etab, dir, "direction", &NouveauCandidatBts { eleve_id: lea, referentiel_id: r, session: 2027, voie: "scolaire".into(), forme: None, derogation_forme_objet_id: None })
+        .await
+        .unwrap();
+    let vus = ent.bts_moi(etab, parent, "parent", None, jour).await.unwrap();
+    assert_eq!(vus.iter().map(|d| d.eleve_id).collect::<Vec<_>>(), vec![lea]);
+    sqlx::query(
+        "INSERT INTO ent_eleve_lien_droit (id, etablissement_id, lien_id, droit_code, accorde, motif, decide_par)
+         SELECT gen_random_uuid(), l.etablissement_id, l.id, 'notes', false, 'Essai', $3 FROM ent_eleve_lien l
+           JOIN ent_eleve_lien_rubrique v ON v.etablissement_id = l.etablissement_id AND v.id = l.id AND v.rubrique = 'notes'
+          WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND v.user_id = $4
+         ON CONFLICT (etablissement_id, lien_id, droit_code) DO UPDATE SET accorde = false",
+    )
+    .bind(etab)
+    .bind(lea)
+    .bind(dir)
+    .bind(parent)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(ent.bts_moi(etab, parent, "parent", None, jour).await.unwrap().is_empty());
+    assert!(ent.bts_moi(etab, parent, "parent", Some(lea), jour).await.is_err());
+}
+
+const PNG_1PX: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
+
+async fn compte_eleve(ent: &PgEnt, etab: Uuid, eleve: Uuid) -> Uuid {
+    let user = Uuid::new_v4();
+    let email = format!("bts-{}@test.invalid", user.simple());
+    sqlx::query("INSERT INTO ent_user (id, email, display_name, password_hash, created_at, updated_at) VALUES ($1, $2, 'Étudiante', 'x', now(), now())")
+        .bind(user)
+        .bind(&email)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ent_membership (user_id, etablissement_id, role, created_at) VALUES ($1, $2, 'eleve', now())")
+        .bind(user)
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ent_eleve_compte (etablissement_id, eleve_id, user_id) VALUES ($1, $2, $3)")
+        .bind(etab)
+        .bind(eleve)
+        .bind(user)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    user
+}

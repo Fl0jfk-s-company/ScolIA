@@ -1297,6 +1297,9 @@ impl PgEnt {
         etab: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<RappelsDto, EntDbError> {
+        if !self.automatisme_actif(etab, "internat.rappel_appel").await? {
+            return Ok(Default::default());
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut sortie = RappelsDto {
             surveillant: vec![],
