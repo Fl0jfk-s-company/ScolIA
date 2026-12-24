@@ -7,7 +7,7 @@
 //! - appréciation générale : professeur principal de la classe ou `bulletins.publier` ;
 //! - conseil : `conseils.gerer` **et** (lecture des notes de l'établissement ou
 //!   enseignement dans la classe) ; décisions, mentions, avis : direction
-//!   (`bulletins.publier`) ou professeur principal ;
+//!   (`bulletins.publier`) ou professeur principal ; « Conseil tenu » : même droit ;
 //! - réponse de la famille à un avis : responsable au lien actif, seulement après la
 //!   publication du bulletin de la période (§4.3 : pas de notification avant) ;
 //! - bilan de cycle : `competences.evaluer` sur l'élève ; validation : PP ou direction.
@@ -21,7 +21,7 @@ use ent_events::{types, AggregateKind, MetierEventDraft};
 use ent_types::evaluations::{
     AppreciationBody, AppreciationDto, AvisVoeuBody, BilanCycleBody, BilanCycleDto,
     ComposanteNiveauDto, ConseilDto, CreerConseilBody, DecisionConseilBody, DecisionConseilDto,
-    PreparationConseilDto, PreparationEleveDto, VoeuAvisDto,
+    PreparationConseilDto, PreparationEleveDto, TenirConseilBody, VoeuAvisDto,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -69,6 +69,23 @@ fn conseil_de(t: ConseilTuple) -> ConseilDto {
         lieu: t.7,
         statut: t.8,
     }
+}
+
+/// Statut du conseil, ligne verrouillée jusqu'à la fin de la transaction.
+async fn statut_conseil_verrouille(
+    tx: &mut sqlx::PgConnection,
+    etab: Uuid,
+    conseil_id: Uuid,
+) -> Result<String, EntDbError> {
+    let row: Option<(String,)> = sqlx::query_as(
+        "SELECT statut FROM ent_conseil_classe WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+    )
+    .bind(etab)
+    .bind(conseil_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db)?;
+    row.map(|(s,)| s).ok_or_else(introuvable)
 }
 
 impl PgEnt {
@@ -508,6 +525,7 @@ impl PgEnt {
             absences.into_iter().map(|(e, n, nj)| (e, (n, nj))).collect();
         let retards: HashMap<Uuid, i64> = retards.into_iter().collect();
         let sanctions: HashMap<Uuid, i64> = sanctions.into_iter().collect();
+        let decisions_le = dossiers.iter().filter_map(|d| d.5).max();
         let dossiers: HashMap<Uuid, DecisionConseilDto> = dossiers
             .into_iter()
             .map(|(e, appreciation, mention, decision_code, avis_orientation, decided_at)| {
@@ -575,6 +593,7 @@ impl PgEnt {
             appreciations_manquantes: total_manquantes,
             appreciations_generales_manquantes: generales_manquantes,
             peut_decider,
+            decisions_le: decisions_le.filter(|_| peut_decider),
             eleves,
         })
     }
@@ -618,6 +637,89 @@ impl PgEnt {
             });
         }
         Ok(out)
+    }
+
+    /// BD4 : « Conseil tenu ». Les décisions déjà prises sont figées par la base (déclencheur 2460) et deviennent
+    /// imprimables au bulletin. Déjà tenu : sans effet (double clic, deux personnes) ; annulé : conflit.
+    pub async fn tenir_conseil_eva_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        conseil_id: Uuid,
+        body: &TenirConseilBody,
+    ) -> Result<ConseilDto, EntDbError> {
+        self.tenir_conseil(etab, acteur, role, conseil_id, Some(body)).await
+    }
+
+    /// Commande commune à la route EVA et à la voie historique. `vu` : ce que l'acteur a lu avant de confirmer ;
+    /// `None` pour la voie historique, qui ne transmet pas de version.
+    pub(crate) async fn tenir_conseil(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        conseil_id: Uuid,
+        vu: Option<&TenirConseilBody>,
+    ) -> Result<ConseilDto, EntDbError> {
+        Self::exiger_staff(role)?;
+        let conseil = self.eva_conseil(etab, conseil_id).await?;
+        // Un conseil historique peut n'avoir aucune classe du référentiel : la direction seule le tient.
+        let autorise = match conseil.classe_id {
+            Some(classe) => self.eva_peut_decider(etab, acteur, role, classe).await?,
+            None => {
+                self.a_action_etablissement(etab, acteur, role, Action::BulletinsPublier)
+                    .await?
+            }
+        };
+        if !autorise {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        match statut_conseil_verrouille(&mut tx, etab, conseil_id).await?.as_str() {
+            "planifie" => {}
+            "tenu" => {
+                drop(tx);
+                return self.eva_conseil(etab, conseil_id).await;
+            }
+            _ => return Err(conflit("conseil annulé")),
+        }
+        let (decisions, derniere): (i64, Option<DateTime<Utc>>) = sqlx::query_as(
+            "SELECT count(*), max(decided_at) FROM ent_conseil_classe_dossier
+              WHERE etablissement_id = $1 AND conseil_id = $2 AND decided_at IS NOT NULL",
+        )
+        .bind(etab)
+        .bind(conseil_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if vu.is_some_and(|v| v.decisions_le != derniere) {
+            return Err(conflit(
+                "des décisions ont changé depuis l'affichage : rechargez la page, relisez-les, puis confirmez",
+            ));
+        }
+        sqlx::query("UPDATE ent_conseil_classe SET statut = 'tenu' WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(conseil_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        tx.publier(MetierEventDraft {
+            etablissement_id: etab,
+            type_name: types_eva::CONSEIL_TENU.to_string(),
+            aggregate: AggregateKind::ConseilClasse,
+            aggregate_id: conseil_id,
+            eleve_id: None,
+            payload: json!({
+                "classe_id": conseil.classe_id,
+                "periode_id": conseil.periode_id,
+                "decisions": decisions,
+            }),
+            actor_user_id: Some(acteur.to_string()),
+        })
+        .await?;
+        tx.commit().await.map_err(db)?;
+        self.eva_conseil(etab, conseil_id).await
     }
 
     /// EVA-09 : appréciation du conseil, mention, décision et avis d'orientation d'un élève.
@@ -668,15 +770,43 @@ impl PgEnt {
             None => None,
         };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Le verrou sérialise avec « Conseil tenu » et avec les autres décisions : le statut lu ici est le vrai.
+        let statut = statut_conseil_verrouille(&mut tx, etab, conseil_id).await?;
+        if statut == "annule" {
+            return Err(conflit("conseil annulé"));
+        }
+        if statut == "tenu" {
+            let (figee,): (bool,) = sqlx::query_as(
+                "SELECT EXISTS (SELECT 1 FROM ent_conseil_classe_dossier
+                                 WHERE etablissement_id = $1 AND conseil_id = $2 AND eleve_id = $3
+                                   AND decided_at IS NOT NULL
+                                   AND (appreciation, mention, decision_code, avis_orientation)
+                                       IS DISTINCT FROM ($4::text, $5::text, $6::text, $7::text))",
+            )
+            .bind(etab)
+            .bind(conseil_id)
+            .bind(body.eleve_id)
+            .bind(&appreciation)
+            .bind(&mention)
+            .bind(&decision)
+            .bind(&avis)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if figee {
+                return Err(conflit("conseil tenu : la décision enregistrée ne se modifie plus"));
+            }
+        }
+        // `clock_timestamp()` sous le verrou : `decided_at` croît d'une décision à la suivante (version de `tenir`).
         let (dossier_id, decided_at): (Uuid, DateTime<Utc>) = sqlx::query_as(
             "INSERT INTO ent_conseil_classe_dossier (id, etablissement_id, conseil_id, eleve_id, appreciation,
                                                      mention, decision_code, avis_orientation, decision_texte,
                                                      decided_at, decided_by_user_id)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'',now(),$9)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'',clock_timestamp(),$9)
              ON CONFLICT (conseil_id, eleve_id) DO UPDATE
                 SET appreciation = EXCLUDED.appreciation, mention = EXCLUDED.mention,
                     decision_code = EXCLUDED.decision_code, avis_orientation = EXCLUDED.avis_orientation,
-                    decided_at = now(), decided_by_user_id = EXCLUDED.decided_by_user_id
+                    decided_at = clock_timestamp(), decided_by_user_id = EXCLUDED.decided_by_user_id
               WHERE ent_conseil_classe_dossier.etablissement_id = EXCLUDED.etablissement_id
              RETURNING id, decided_at",
         )

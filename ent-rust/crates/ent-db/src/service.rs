@@ -126,7 +126,7 @@ use domain_eleve::{
     plan_annuler_doc_a_signer, plan_publier_doc_a_signer, plan_signer_doc_a_signer, DocASigner,
     PublierDocASigner, SignerDocASigner,
     plan_ajouter_dossier_conseil, plan_creer_conseil_classe, plan_decider_dossier_conseil,
-    plan_tenir_conseil, AjouterDossierConseil, ConseilClasse, ConseilClasseDossier,
+    AjouterDossierConseil, ConseilClasse, ConseilClasseDossier,
     CreerConseilClasse, DeciderDossierConseil,
     plan_creer_info_comp_champ, plan_upsert_info_comp_valeur, CreerInfoCompChamp, InfoCompChamp,
     InfoCompValeur, UpsertInfoCompValeur,
@@ -13191,20 +13191,14 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         conseil_id: Uuid,
         actor_user_id: Uuid,
     ) -> Result<ConseilClasse, EntDbError> {
-        if !Self::role_can_gerer_conseil_classe(role) {
-            return Err(EntDbError::Forbidden);
-        }
-        let current = self
+        // Tenir fige les décisions : même droit et même commande que la route EVA, jamais `conseils.gerer` seul.
+        self.tenir_conseil(etablissement_id, actor_user_id, role, conseil_id, None)
+            .await?;
+        Ok(self
             .conseils
             .get_conseil(etablissement_id, conseil_id)
             .await?
-            .ok_or(DomainError::NotFound)?;
-        self.exiger_classe_dans_perimetre(etablissement_id, actor_user_id, role, &current.classe)
-            .await?;
-        let held = plan_tenir_conseil(current, etablissement_id)?;
-        self.conseils.update_statut(&held).await?;
-        let _ = actor_user_id;
-        Ok(held)
+            .ok_or(DomainError::NotFound)?)
     }
 
     pub async fn ajouter_dossier_conseil_for_actor(
@@ -16798,7 +16792,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     }
 
     /// Portées des fils à créer (M0b D22, D23) : voir [`Self::ouvrir_fils_for_actor`].
-    async fn portees_ouverture(
+    pub(crate) async fn portees_ouverture(
         &self,
         role: &str,
         cmd: &OuvrirFil,
@@ -16862,7 +16856,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     /// Seul le message d'un **personnel** est différé (vers une famille ou un élève) ; la
     /// famille qui écrit est enregistrée tout de suite. La direction (`messagerie.urgence_hors_plage`)
     /// remet immédiatement avec un motif, tracé dans la ligne du message.
-    async fn remise_et_derogation(
+    pub(crate) async fn remise_et_derogation(
         &self,
         etablissement_id: Uuid,
         actor_user_id: Uuid,
@@ -16925,7 +16919,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     /// Avis au responsable (M0b D24, D14) : immédiat, ou différé à la fin de la plage calme par
     /// la chaîne S2-8 (retries, statut, relecture du droit à l'envoi). Jamais bloquant ; les
     /// erreurs sont journalisées.
-    async fn avertir_famille_message(
+    pub(crate) async fn avertir_famille_message(
         &self,
         fil: &MsgFil,
         message_id: Uuid,
@@ -17015,7 +17009,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     /// Prévient les personnels qu'une famille a écrit (M0b, D13) : dans l'ENT, et selon leurs
     /// préférences par la chaîne S2-8 (texte neutre, jamais le sujet ni le contenu). Jamais
     /// bloquant ; les erreurs sont journalisées.
-    async fn prevenir_personnels_famille(
+    pub(crate) async fn prevenir_personnels_famille(
         &self,
         fil: &MsgFil,
         msg: &Message,
