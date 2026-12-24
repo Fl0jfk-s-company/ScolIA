@@ -913,7 +913,8 @@ async fn run_api() {
 
     // Socle 32 (espaces de travail, ET0–ET1) : réservations de quota expirées, corbeille (30 jours), élagage des versions et
     // analyse antivirus des fichiers déposés. **Fermé par défaut** : sans `CLAMAV_ADDR`, rien n'est analysé et aucun fichier
-    // déposé n'est visible des autres membres. `ENT_TACHES_ESPACES=0` désactive la tâche (processus dédié).
+    // déposé n'est visible des autres membres. Une fois par heure (et au démarrage) : proposition d'un espace pour chaque cours
+    // de l'année en cours qui n'en a pas (ETR-100, idempotente). `ENT_TACHES_ESPACES=0` désactive la tâche (processus dédié).
     let taches_espaces = (std::env::var("ENT_TACHES_ESPACES").unwrap_or_default() != "0").then(|| {
         let ent = state.ent.clone();
         let antivirus = ent_db::documents_pieces_taches::antivirus_depuis_env();
@@ -921,7 +922,16 @@ async fn run_api() {
             tracing::warn!("CLAMAV_ADDR absente : les fichiers déposés dans les espaces restent invisibles des autres membres (fermé par défaut)");
         }
         tokio::spawn(async move {
+            let mut derniere_proposition: Option<std::time::Instant> = None;
             loop {
+                if derniere_proposition.is_none_or(|d| d.elapsed().as_secs() >= 3600) {
+                    derniere_proposition = Some(std::time::Instant::now());
+                    match ent.espaces_proposer_cours_tous_etablissements(chrono::Utc::now()).await {
+                        Ok(b) if b.proposes > 0 => tracing::info!(?b, "espaces : espaces de cours proposés"),
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("espaces : proposition des espaces de cours : {e}"),
+                    }
+                }
                 match ent.espaces_tache_tous_etablissements(antivirus.clone(), chrono::Utc::now()).await {
                     Ok((liberees, purge, elaguees, analyse)) => {
                         if liberees + purge.effaces + purge.gardes + elaguees + analyse.saines + analyse.infectees > 0 {

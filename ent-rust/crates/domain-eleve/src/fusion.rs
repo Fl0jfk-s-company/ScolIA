@@ -77,6 +77,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("brs_recours", &["id"], "recours après refus de bourse (socle 26, B7b) : élève immuable (garde de la base), décision définitive ; reste sur la fiche du dossier, lisible via la fusion"),
     r("brs_relance", &["id"], "relance d'un dossier de bourse incomplet (socle 26, B2b) : élève immuable (garde de l'ajout seul), journal sans modification ni suppression ; reste sur la fiche du dossier, lisible via la fusion"),
     r("cmp_positionnement", &["id"], "positionnement de compétence (socle 22 C2) : élève immuable (déclencheur de 2444), historique en ajout seul ; reste sur la fiche où il a été saisi, lisible via la fusion ; la synthèse par élève conservé est une suite du lot C3"),
+    r("cmp_projet_eleve", &["id"], "rattachement d'un élève à un projet (socle 22 C3c) : élève immuable (déclencheur de 2453), jamais supprimé ; reste sur la fiche où il a été posé, lisible via la fusion"),
     r("cmp_synthese", &["id"], "synthèse de période (socle 22 C3a) : élève immuable (déclencheur de 2446), historique en ajout seul ; reste sur la fiche où elle a été validée, lisible via la fusion"),
     r("cns_avis_professeur", &["id"], "avis et notes au président d'un conseil de classe (socle 23, B2) : l'élève et l'auteur ne changent pas (déclencheur), écriture fermée à l'ouverture de la séance ; reste sur la fiche concernée"),
     r("cns_delegues_sortie", &["id"], "trace des délégués sortis d'un conseil (socle 23, B3, CE-87) : ajout seul ; reste sur la fiche concernée"),
