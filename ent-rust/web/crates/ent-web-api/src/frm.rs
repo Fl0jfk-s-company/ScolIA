@@ -289,4 +289,93 @@ impl ApiClient {
         )
         .await
     }
+
+    /// `POST /frm/{id}/repondre-anonyme` : participation à un sondage anonyme (aucun élève, aucune correction).
+    pub async fn frm_repondre_anonyme(
+        &self,
+        id: Uuid,
+        b: &ReponseAnonymeBody,
+    ) -> Result<RecuAnonymeFrm, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/frm/{id}/repondre-anonyme"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /frm/{id}/anonymat`.
+    pub async fn frm_anonymat(&self, id: Uuid) -> Result<EtatAnonymatFrm, ApiError> {
+        self.appel(Methode::Get, &format!("/frm/{id}/anonymat"), None)
+            .await
+    }
+
+    /// `POST /frm/{id}/texte-libre` (avant la publication d'un sondage anonyme).
+    pub async fn frm_texte_libre(
+        &self,
+        id: Uuid,
+        actif: bool,
+    ) -> Result<EtatAnonymatFrm, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/frm/{id}/texte-libre"),
+            Some(serde_json::json!({ "actif": actif })),
+        )
+        .await
+    }
+
+    /// `GET /frm/{id}/resultats`.
+    pub async fn frm_resultats(&self, id: Uuid) -> Result<ResultatsFrm, ApiError> {
+        self.appel(Methode::Get, &format!("/frm/{id}/resultats"), None)
+            .await
+    }
+
+    /// `GET /frm/{id}/resultats/ventilation?question_id=&par=` (`classe` ou `niveau`).
+    pub async fn frm_ventilation(
+        &self,
+        id: Uuid,
+        question: Uuid,
+        par: &str,
+    ) -> Result<VentilationFrm, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/frm/{id}/resultats/ventilation?question_id={question}&par={par}"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /frm/{id}/suivi`.
+    pub async fn frm_suivi(&self, id: Uuid) -> Result<SuiviFrm, ApiError> {
+        self.appel(Methode::Get, &format!("/frm/{id}/suivi"), None)
+            .await
+    }
+
+    /// `GET /frm/{id}/export` : CSV journalisé côté serveur.
+    pub async fn frm_exporter(&self, id: Uuid) -> Result<ExportFrm, ApiError> {
+        self.appel(Methode::Get, &format!("/frm/{id}/export"), None)
+            .await
+    }
+
+    /// `POST /frm/{id}/resultats/publication`.
+    pub async fn frm_publier_resultats(&self, id: Uuid, publier: bool) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/frm/{id}/resultats/publication"),
+            Some(serde_json::json!({ "publier": publier })),
+        )
+        .await
+    }
+
+    /// `GET /frm/resultats-publies` : les résultats publiés dont je suis destinataire.
+    pub async fn frm_resultats_a_lire(&self) -> Result<Vec<ResultatALireFrm>, ApiError> {
+        self.appel(Methode::Get, "/frm/resultats-publies", None)
+            .await
+    }
+
+    /// `GET /frm/{id}/resultats-publies`.
+    pub async fn frm_resultats_publies(&self, id: Uuid) -> Result<ResultatsFrm, ApiError> {
+        self.appel(Methode::Get, &format!("/frm/{id}/resultats-publies"), None)
+            .await
+    }
 }

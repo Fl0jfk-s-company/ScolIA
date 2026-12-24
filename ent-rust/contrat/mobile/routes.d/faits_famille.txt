@@ -1,0 +1,2 @@
+# Discipline (socle 13, D11) : faits concernant l'enfant, vus par la famille (texte rédigé pour elle, jamais le texte interne).
+GET /eleves/{id}/discipline/faits

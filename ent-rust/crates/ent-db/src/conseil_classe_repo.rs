@@ -42,24 +42,6 @@ impl PgConseilClasseRepo {
         Ok(())
     }
 
-    pub async fn update_statut(&self, c: &ConseilClasse) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, c.etablissement_id).await.map_err(map_sqlx)?;
-        sqlx::query(
-            r#"
-            UPDATE ent_conseil_classe SET statut = $3
-            WHERE etablissement_id = $1 AND id = $2
-            "#,
-        )
-        .bind(c.etablissement_id)
-        .bind(c.id)
-        .bind(c.statut.as_str())
-        .execute(&mut *tx)
-        .await
-        .map_err(map_sqlx)?;
-        tx.commit().await.map_err(map_sqlx)?;
-        Ok(())
-    }
-
     pub async fn get_conseil(
         &self,
         etablissement_id: Uuid,

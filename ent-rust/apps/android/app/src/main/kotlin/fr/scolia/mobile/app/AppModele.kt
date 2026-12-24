@@ -12,6 +12,7 @@ import fr.scolia.mobile.app.securite.CacheChiffre
 import fr.scolia.mobile.app.securite.CoffreKeystore
 import fr.scolia.mobile.app.securite.MemoirePushPrefs
 import fr.scolia.mobile.app.securite.PasskeyAndroid
+import fr.scolia.mobile.app.securite.SignataireKeystore
 import fr.scolia.mobile.core.ApiClient
 import fr.scolia.mobile.core.ClesIntention
 import fr.scolia.mobile.core.EntreeCache
@@ -177,7 +178,10 @@ class AppModele(app: Application) : AndroidViewModel(app) {
 
     private fun configurer(r: Rattachement) {
         val coffre = CoffreKeystore(getApplication(), r.baseUrl)
-        val c = ApiClient(r.baseUrl, transport(), coffre::lire, r.etablissementIdLabo, appli)
+        val c = ApiClient(
+            r.baseUrl, transport(), coffre::lire, r.etablissementIdLabo, appli,
+            signataire = SignataireKeystore { ActiviteCourante.exiger() as androidx.fragment.app.FragmentActivity },
+        )
         client = c
         service = ServiceConnexion(
             c,
@@ -192,6 +196,9 @@ class AppModele(app: Application) : AndroidViewModel(app) {
             "${r.baseUrl}|${me?.userId}"
         })
     }
+
+    /** Signature d'un défi passkey du serveur (mandat SEPA) avec la passkey de l'appareil. */
+    suspend fun signerDefi(options: kotlinx.serialization.json.JsonObject) = service!!.signerDefi(options)
 
     /** Lien d'invitation, QR code ou saisie. Vérifie l'établissement auprès du serveur. */
     fun rattacher(saisie: String) = action {

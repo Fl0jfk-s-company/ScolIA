@@ -476,6 +476,28 @@ fn rp1_c22_conseil_borne_au_groupe() {
                 v.contains(&harry) && v.contains(&hermione) && v.contains(&ginny),
                 "la direction voit les trois : {v:?}"
             );
+            // « Conseil tenu » (socle 23, BD4) : ni un professeur du groupe, ni le CPE, par aucune des deux routes.
+            let vu = json!({ "decisions_le": d.json["decisions_le"] });
+            for qui in ["Prof 3", "CPE"] {
+                for route in ["evaluations/conseils", "conseils-classe"] {
+                    let r = s
+                        .req("POST", &format!("/{route}/{id}/tenir"), Some(qui), Some(&vu))
+                        .await;
+                    assert_eq!(r.statut, StatusCode::FORBIDDEN, "{qui} {route} : {}", r.texte);
+                }
+            }
+            for _ in 0..2 {
+                let r = s
+                    .req(
+                        "POST",
+                        &format!("/evaluations/conseils/{id}/tenir"),
+                        Some("Direction"),
+                        Some(&vu),
+                    )
+                    .await;
+                assert_eq!(r.statut, StatusCode::OK, "tenir : {}", r.texte);
+                assert_eq!(r.json["statut"], "tenu");
+            }
         }
     });
 }

@@ -186,6 +186,8 @@ pub fn aggregate_str(a: AggregateKind) -> &'static str {
         AggregateKind::Accueil => "accueil",
         AggregateKind::Conseil => "conseil",
         AggregateKind::Apprentissage => "apprentissage",
+        AggregateKind::Periscolaire => "periscolaire",
+        AggregateKind::Transport => "transport",
     }
 }
 
@@ -267,6 +269,8 @@ pub fn parse_aggregate(s: &str) -> AggregateKind {
         "accueil" => AggregateKind::Accueil,
         "conseil" => AggregateKind::Conseil,
         "apprentissage" => AggregateKind::Apprentissage,
+        "periscolaire" => AggregateKind::Periscolaire,
+        "transport" => AggregateKind::Transport,
         _ => AggregateKind::Eleve,
     }
 }

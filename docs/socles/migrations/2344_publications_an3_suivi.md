@@ -1,0 +1,2 @@
+**2344** `publications_an3_suivi` (annonces, lot AN3 : compteur de relances et date de la dernière relance sur `ent_pub_publication` (deux au plus, contrainte en base), empreinte de la prise de connaissance sur `ent_pub_lecture` (elle ne vaut que pour la version prise), actes `suivi_regle` et `relancee` au journal, index des informations dues ; aucune table nouvelle, compteur RLS inchangé). Fin de tableau (règle 38), sous 6434 : `MIGRATION_TAG` inchangé.
+

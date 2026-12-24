@@ -45,6 +45,23 @@ impl ConfigLiveKit {
     }
 }
 
+/// Une seule adresse est configurée (`ENT_LIVEKIT_URL`), mais deux protocoles s'en servent : l'API HTTP (Twirp, `http(s)://`)
+/// et la connexion des appareils (WebSocket, `ws(s)://`). Retourne `(adresse de l'API, adresse rendue aux appareils)`, quel que
+/// soit le schéma saisi (`https://`, `wss://`, `http://`, `ws://`) ; `None` si le schéma n'est pas reconnu.
+pub fn adresses_serveur_media(url: &str) -> Option<(String, String)> {
+    let url = url.trim().trim_end_matches('/');
+    let (schema, reste) = url.split_once("://")?;
+    let (api, public) = match schema.to_ascii_lowercase().as_str() {
+        "https" | "wss" => ("https", "wss"),
+        "http" | "ws" => ("http", "ws"),
+        _ => return None,
+    };
+    if reste.is_empty() {
+        return None;
+    }
+    Some((format!("{api}://{reste}"), format!("{public}://{reste}")))
+}
+
 impl fmt::Debug for ConfigLiveKit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ConfigLiveKit")
@@ -173,6 +190,34 @@ mod tests {
     use crate::vocab::RoleSalle;
     use chrono::{TimeZone, Utc};
     use std::cell::RefCell;
+
+    #[test]
+    fn une_adresse_donne_l_api_http_et_l_adresse_websocket() {
+        for saisie in [
+            "https://media.exemple.fr",
+            "wss://media.exemple.fr/",
+            "HTTPS://media.exemple.fr",
+        ] {
+            assert_eq!(
+                adresses_serveur_media(saisie),
+                Some((
+                    "https://media.exemple.fr".to_string(),
+                    "wss://media.exemple.fr".to_string()
+                )),
+                "{saisie}"
+            );
+        }
+        assert_eq!(
+            adresses_serveur_media("http://127.0.0.1:7880"),
+            Some((
+                "http://127.0.0.1:7880".to_string(),
+                "ws://127.0.0.1:7880".to_string()
+            ))
+        );
+        assert_eq!(adresses_serveur_media("media.exemple.fr"), None);
+        assert_eq!(adresses_serveur_media("ftp://media.exemple.fr"), None);
+        assert_eq!(adresses_serveur_media("https://"), None);
+    }
 
     const SECRET: &str = "0123456789abcdef0123456789abcdef";
     fn t0() -> i64 {

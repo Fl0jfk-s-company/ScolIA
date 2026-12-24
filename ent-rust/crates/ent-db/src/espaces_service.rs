@@ -94,17 +94,68 @@ fn lire_espace_ligne(r: &sqlx::postgres::PgRow) -> EspaceLigne {
 }
 
 /// La personne (fiche de l'établissement) du compte. Un compte sans fiche dans cet établissement n'a pas d'espace.
+///
+/// Un élève est reconnu par son compte d'élève (`ent_eleve_compte`), **jamais par `ent_personne.user_id`** : cette colonne
+/// ouvre les routes « soi » des responsables et des personnels (coordonnées, consentements, accords personnels). Sa fiche ne
+/// porte donc pas de compte ; elle se crée à la première utilisation, une seule fois (index unique par élève).
 pub(crate) async fn personne_du_compte(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<Uuid, EntDbError> {
-    let p: Option<Uuid> = sqlx::query_scalar(
-        "SELECT p.id FROM ent_personne p
-          WHERE p.etablissement_id = $1 AND p.user_id = $2 AND p.fusionnee_dans IS NULL",
+    const SANS_FICHE: &str = "Votre compte n'a pas de fiche de personnel dans cet établissement : contactez l'administrateur.";
+    let eleve: Option<Uuid> =
+        sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2")
+            .bind(etab)
+            .bind(user)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?;
+    let Some(eleve_id) = eleve else {
+        let p: Option<Uuid> = sqlx::query_scalar(
+            "SELECT p.id FROM ent_personne p
+              WHERE p.etablissement_id = $1 AND p.user_id = $2 AND p.fusionnee_dans IS NULL",
+        )
+        .bind(etab)
+        .bind(user)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
+        return p.ok_or_else(|| interdit(SANS_FICHE));
+    };
+    const FICHE_ELEVE: &str =
+        "SELECT id FROM ent_personne WHERE etablissement_id = $1 AND eleve_id = $2 AND fusionnee_dans IS NULL";
+    let existante: Option<Uuid> =
+        sqlx::query_scalar(FICHE_ELEVE).bind(etab).bind(eleve_id).fetch_optional(&mut *conn).await.map_err(db)?;
+    if let Some(id) = existante {
+        return Ok(id);
+    }
+    // Deux premières ouvertures simultanées : la seconde attend la première et relit sa fiche.
+    sqlx::query(
+        "INSERT INTO ent_personne (id, etablissement_id, nom, prenom, eleve_id, source)
+         SELECT $3, e.etablissement_id, e.nom, e.prenom, e.id, 'compte' FROM ent_eleve e
+          WHERE e.etablissement_id = $1 AND e.id = $2
+         ON CONFLICT DO NOTHING",
     )
     .bind(etab)
-    .bind(user)
-    .fetch_optional(&mut *conn)
+    .bind(eleve_id)
+    .bind(Uuid::new_v4())
+    .execute(&mut *conn)
     .await
     .map_err(db)?;
-    p.ok_or_else(|| interdit("Votre compte n'a pas de fiche de personnel dans cet établissement : contactez l'administrateur."))
+    sqlx::query_scalar(FICHE_ELEVE)
+        .bind(etab)
+        .bind(eleve_id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?
+        .ok_or_else(|| interdit(SANS_FICHE))
+}
+
+/// Les commandes réservées aux personnels (annuaire des collègues, espace personnel d'un adulte) : un élève est refusé (les familles n'ont pas le droit `espaces.utiliser` : elles sont refusées avant)
+/// avec le même message qu'un compte sans fiche.
+pub(crate) fn exiger_personnel(role: &str) -> Result<(), EntDbError> {
+    if role == "eleve" {
+        Err(interdit("Cette fonction est réservée aux personnels."))
+    } else {
+        Ok(())
+    }
 }
 
 /// Jour de l'établissement à l'instant donné (fuseau de l'établissement, jamais l'UTC).
@@ -154,9 +205,7 @@ pub(crate) async fn role_dans_espace(
         return Ok(proprio.map(|_| RoleEspace::Animateur));
     }
     let roles: Vec<String> = sqlx::query_scalar(
-        "SELECT role FROM ent_espace_membre_effectif
-          WHERE etablissement_id = $1 AND espace_id = $2 AND personne_id = $3
-            AND debut <= $4 AND (fin IS NULL OR fin >= $4)",
+        "SELECT role FROM ent_espace_membres_a($1, $2, $4) WHERE personne_id = $3",
     )
     .bind(etab)
     .bind(espace.id)
@@ -190,9 +239,10 @@ pub(crate) fn exiger_role(role: RoleEspace, min: RoleEspace) -> Result<(), EntDb
     }
 }
 
-/// Un espace archivé est en lecture seule (lot ET2) ; en ET1 tous les espaces sont ouverts.
+/// Un espace archivé est en lecture seule (lot ET2). Un espace **proposé** (pas encore ouvert aux élèves) se prépare : les
+/// animateurs y déposent déjà leurs documents.
 pub(crate) fn exiger_ouvert(e: &EspaceLigne) -> Result<(), EntDbError> {
-    if e.etat == "ouvert" {
+    if e.etat == "ouvert" || e.etat == "propose" {
         Ok(())
     } else {
         Err(conflit("Cet espace est en lecture seule."))
@@ -310,8 +360,39 @@ pub(crate) async fn avertir(
     evenement: Uuid,
     maintenant: DateTime<Utc>,
 ) -> Result<(), EntDbError> {
+    avertir_sur(
+        conn,
+        etab,
+        destinataire,
+        kind,
+        titre,
+        corps,
+        source_id,
+        evenement,
+        maintenant,
+        &["email", "push"],
+    )
+    .await
+}
+
+/// Même avis, sur les canaux voulus seulement (`&[]` : dans l'ENT, sans e-mail ni push).
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn avertir_sur(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    destinataire: Uuid,
+    kind: &'static str,
+    titre: &'static str,
+    corps: &'static str,
+    source_id: Uuid,
+    evenement: Uuid,
+    maintenant: DateTime<Utc>,
+    canaux_voulus: &[&str],
+) -> Result<(), EntDbError> {
     let user: Option<Uuid> = sqlx::query_scalar(
-        "SELECT user_id FROM ent_personne WHERE etablissement_id = $1 AND id = $2 AND user_id IS NOT NULL",
+        "SELECT COALESCE(p.user_id, c.user_id) FROM ent_personne p
+           LEFT JOIN ent_eleve_compte c ON c.etablissement_id = p.etablissement_id AND c.eleve_id = p.eleve_id
+          WHERE p.etablissement_id = $1 AND p.id = $2 AND COALESCE(p.user_id, c.user_id) IS NOT NULL",
     )
     .bind(etab)
     .bind(destinataire)
@@ -334,7 +415,7 @@ pub(crate) async fn avertir(
             cle_dedup: format!("{kind}:{source_id}:{destinataire}"),
             droit_requis: None,
             regroupable: true,
-            canaux_voulus: &["email", "push"],
+            canaux_voulus,
         },
         evenement,
         maintenant,
@@ -366,7 +447,7 @@ pub(crate) async fn inviter(
     .await
 }
 
-fn description_propre(d: Option<String>) -> Result<Option<String>, EntDbError> {
+pub(crate) fn description_propre(d: Option<String>) -> Result<Option<String>, EntDbError> {
     match d.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
         None => Ok(None),
         Some(s) if s.chars().count() > 500 => Err(invalide("La description est trop longue.")),
@@ -385,7 +466,7 @@ fn choix_catalogue(v: Option<&str>, catalogue: &[&str], defaut: &'static str, ms
     }
 }
 
-async fn quota_du_profil(conn: &mut PgConnection, etab: Uuid, type_espace: &str) -> Result<i64, EntDbError> {
+pub(crate) async fn quota_du_profil(conn: &mut PgConnection, etab: Uuid, type_espace: &str) -> Result<i64, EntDbError> {
     let reglage: Option<i64> = sqlx::query_scalar(
         "SELECT octets FROM ent_espace_quota_profil WHERE etablissement_id = $1 AND profil = $2",
     )
@@ -464,18 +545,65 @@ impl PgEnt {
     pub async fn espaces_lister(&self, etab: Uuid, user: Uuid, role: &str, maintenant: DateTime<Utc>) -> Result<Vec<EspaceResume>, EntDbError> {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
+        // `ent_espace_membres_a` est la seule source des droits, mais l'évaluer pour chaque espace de l'établissement coûte une
+        // seconde (des centaines d'espaces de cours). On part donc des liens de la personne (index) : `candidats` est un
+        // **sur-ensemble sans dates** (cours, classes et équipes d'hier compris, pour les espaces archivés), et la fonction ne
+        // tranche que sur ceux-là. `MATERIALIZED` : le filtre coûteux ne remonte jamais avant la présélection.
         let lignes = sqlx::query(&format!(
-            "SELECT {COLONNES_ESPACE}
-               FROM ent_espace e
+            "WITH moi AS (
+                 SELECT p.user_id, p.eleve_id FROM ent_personne p WHERE p.etablissement_id = $1 AND p.id = $2),
+             mes_services AS (
+                 SELECT s.cours_id, s.classe_id FROM moi
+                   JOIN ent_service_enseignement s ON s.etablissement_id = $1 AND s.prof_user_id = moi.user_id
+                 UNION
+                 SELECT s.cours_id, s.classe_id FROM ent_agent ag
+                   JOIN ent_service_intervenant i ON i.etablissement_id = $1 AND i.agent_id = ag.id AND i.annule_le IS NULL
+                   JOIN ent_service_enseignement s ON s.etablissement_id = $1 AND s.id = i.service_id
+                  WHERE ag.etablissement_id = $1 AND ag.personne_id = $2),
+             mes_affectations AS (
+                 SELECT af.annee_id, af.classe_id, af.groupe_id FROM moi
+                   JOIN ent_affectation af ON af.etablissement_id = $1 AND af.eleve_id = moi.eleve_id),
+             mes_cours AS (
+                 SELECT cours_id FROM mes_services
+                 UNION
+                 SELECT c.id FROM mes_affectations af
+                   JOIN ent_cours c ON c.etablissement_id = $1 AND c.annee_id = af.annee_id AND c.classe_id = af.classe_id
+                 UNION
+                 SELECT c.id FROM mes_affectations af
+                   JOIN ent_cours c ON c.etablissement_id = $1 AND c.annee_id = af.annee_id AND c.groupe_id = af.groupe_id
+                 UNION
+                 SELECT cm.cours_id FROM moi
+                   JOIN ent_cours_membre cm ON cm.etablissement_id = $1 AND cm.eleve_id = moi.eleve_id
+                    AND cm.nature = 'inclusion' AND cm.annulee_le IS NULL),
+             espaces_cours AS (
+                 SELECT a.espace_id FROM mes_cours mc
+                   JOIN ent_espace_ancrage a ON a.etablissement_id = $1 AND a.type = 'cours' AND a.cours_id = mc.cours_id),
+             candidats AS MATERIALIZED (
+                 SELECT espace_id FROM espaces_cours
+                 UNION
+                 SELECT g.id FROM espaces_cours ec
+                   JOIN ent_espace g ON g.etablissement_id = $1 AND g.parent_espace_id = ec.espace_id AND g.type = 'groupe'
+                 UNION
+                 SELECT a.espace_id FROM ent_espace_ancrage a
+                  WHERE a.etablissement_id = $1 AND a.type = 'classe'
+                    AND a.classe_id IN (SELECT classe_id FROM mes_services UNION SELECT classe_id FROM mes_affectations)
+                 UNION
+                 SELECT a.espace_id FROM ent_agent ag
+                   JOIN ent_equipe_membre em ON em.etablissement_id = $1 AND em.agent_id = ag.id
+                   JOIN ent_espace_ancrage a ON a.etablissement_id = $1 AND a.type = 'equipe' AND a.equipe_id = em.equipe_id
+                  WHERE ag.etablissement_id = $1 AND ag.personne_id = $2
+                 UNION
+                 SELECT m.espace_id FROM ent_espace_membre_ajoute m
+                  WHERE m.etablissement_id = $1 AND m.personne_id = $2 AND m.retire_le IS NULL),
+             mes_espaces AS MATERIALIZED (
+                 SELECT DISTINCT c.espace_id FROM candidats c
+                   JOIN LATERAL ent_espace_membres_a($1, c.espace_id, $3) m ON m.personne_id = $2
+                 UNION
+                 SELECT a.espace_id FROM ent_espace_ancrage a
+                  WHERE a.etablissement_id = $1 AND a.type = 'personne' AND a.personne_id = $2)
+             SELECT {COLONNES_ESPACE}
+               FROM ent_espace e JOIN mes_espaces me ON me.espace_id = e.id
               WHERE e.etablissement_id = $1 AND e.etat <> 'efface'
-                AND ((e.type = 'personnel' AND EXISTS (
-                         SELECT 1 FROM ent_espace_ancrage a
-                          WHERE a.etablissement_id = e.etablissement_id AND a.espace_id = e.id
-                            AND a.type = 'personne' AND a.personne_id = $2))
-                  OR (e.type <> 'personnel' AND EXISTS (
-                         SELECT 1 FROM ent_espace_membre_effectif m
-                          WHERE m.etablissement_id = e.etablissement_id AND m.espace_id = e.id AND m.personne_id = $2
-                            AND m.debut <= $3 AND (m.fin IS NULL OR m.fin >= $3))))
               ORDER BY (e.type = 'personnel') DESC, e.derniere_activite_le DESC, e.libelle"
         ))
         .bind(etab)
@@ -497,6 +625,7 @@ impl PgEnt {
 
     /// Ouvre mon espace personnel (idempotent) : une seule fois par personne (index unique d'ancrage).
     pub async fn espaces_ouvrir_mon_espace(&self, etab: Uuid, user: Uuid, role: &str, maintenant: DateTime<Utc>) -> Result<EspaceResume, EntDbError> {
+        exiger_personnel(role)?;
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
         let existant: Option<Uuid> = sqlx::query_scalar(
@@ -692,10 +821,9 @@ impl PgEnt {
             Vec::new()
         } else {
             let l = sqlx::query(
-                "SELECT m.personne_id, btrim(COALESCE(p.prenom || ' ', '') || p.nom), m.role, m.debut
-                   FROM ent_espace_membre_effectif m
-                   JOIN ent_personne p ON p.etablissement_id = m.etablissement_id AND p.id = m.personne_id
-                  WHERE m.etablissement_id = $1 AND m.espace_id = $2 AND m.debut <= $3 AND (m.fin IS NULL OR m.fin >= $3)
+                "SELECT m.personne_id, btrim(COALESCE(p.prenom || ' ', '') || p.nom), m.role, $3::date
+                   FROM ent_espace_membres_a($1, $2, $3) m
+                   JOIN ent_personne p ON p.etablissement_id = $1 AND p.id = m.personne_id
                   ORDER BY (m.role = 'animateur') DESC, lower(p.nom), lower(COALESCE(p.prenom, ''))",
             )
             .bind(etab)
@@ -728,6 +856,7 @@ impl PgEnt {
         q: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<Collegue>, EntDbError> {
+        exiger_personnel(role)?;
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
         let motif = {
@@ -1034,7 +1163,7 @@ impl PgEnt {
 
 // ───────────────────────── Membres (interne) ─────────────────────────
 
-async fn ajouter_membre_interne(
+pub(crate) async fn ajouter_membre_interne(
     conn: &mut PgConnection,
     etab: Uuid,
     espace: Uuid,
@@ -1096,7 +1225,7 @@ async fn ajouter_membre_interne(
 }
 
 /// Change le rôle d'un membre ajouté (retire la ligne active, en pose une nouvelle) ; ne touche pas aux avis.
-async fn changer_role_interne(
+pub(crate) async fn changer_role_interne(
     conn: &mut PgConnection,
     etab: Uuid,
     espace: Uuid,
@@ -1150,7 +1279,7 @@ async fn changer_role_interne(
     Ok(())
 }
 
-async fn retirer_membre_interne(
+pub(crate) async fn retirer_membre_interne(
     conn: &mut PgConnection,
     etab: Uuid,
     espace: &EspaceLigne,

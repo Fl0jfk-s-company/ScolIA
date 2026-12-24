@@ -22,7 +22,6 @@ async fn labo() -> Option<(PgEnt, LaboCast)> {
     assert_local_postgres_url(&url).expect("ENT_DATABASE_URL doit être locale");
     let mut ent = PgEnt::connect(&url).await.expect("connect");
     ent.migrate().await.expect("migrate");
-    ent.install_brain_p0();
     // Mail, SMS et push simulés : jamais de réseau.
     ent.install_mail_dry_run();
     let cast = ent.seed_labo_cast().await.expect("seed cast");

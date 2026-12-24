@@ -570,7 +570,7 @@ impl PgEnt {
                 // M3 : le droit de CHAQUE destinataire est relu avant l'envoi (lien communicant, interdiction de
                 // communication, retrait) ; sans droit, rien n'est envoyé.
                 if let Some((e, _)) = &eleve {
-                    if self.foyers.lien_communicant(etab, user, *e).await?.is_none() {
+                    if !self.foyers.rubrique_ouverte(etab, user, *e, "messagerie").await? {
                         continue;
                     }
                 }

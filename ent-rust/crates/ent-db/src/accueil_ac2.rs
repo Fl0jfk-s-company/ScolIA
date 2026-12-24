@@ -72,6 +72,19 @@ impl PgEnt {
     ) -> Result<PersonnesAutoriseesDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::AccueilRemise)
             .await?;
+        self.personnes_autorisees_sans_droit(etab, actor, role, eleve, maintenant)
+            .await
+    }
+
+    /// La liste elle-même : l'appelant a déjà vérifié son propre droit (accueil, ou appel d'une sortie).
+    pub(crate) async fn personnes_autorisees_sans_droit(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        eleve: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<PersonnesAutoriseesDto, EntDbError> {
         let (_, caches) = self
             .masquer_proteges(etab, actor, role, &[eleve], "accueil.remise")
             .await?;

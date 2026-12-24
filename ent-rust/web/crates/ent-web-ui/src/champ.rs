@@ -43,7 +43,11 @@ fn Habillage(
             </label>
             {children()}
             {aide.map(|a| view! { <p id=aide_id class="ui-champ__aide">{a}</p> })}
-            {move || erreur.get().map(|e| view! { <p id=erreur_id.clone() class="ui-champ__erreur">{e}</p> })}
+            {move || erreur.get().map(|e| view! {
+                <p id=erreur_id.clone() class="ui-champ__erreur" role="alert">
+                    <span class="ui-sr">"Erreur : "</span>{e}
+                </p>
+            })}
         </div>
     }
 }

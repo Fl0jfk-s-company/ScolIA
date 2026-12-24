@@ -399,14 +399,13 @@ impl PgEnt {
             Role::Parent => {
                 let enfants: Vec<(Uuid, String)> = sqlx::query_as(
                     "SELECT DISTINCT e.id, e.prenom
-                       FROM ent_eleve_lien l JOIN ent_eleve e ON e.etablissement_id = l.etablissement_id AND e.id = l.eleve_id
+                       FROM ent_eleve_lien_famille l
+                       JOIN ent_eleve e ON e.etablissement_id = l.etablissement_id AND e.id = l.eleve_id
                       WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.autorite_parentale
-                        AND l.suspendu_le IS NULL AND (l.date_debut IS NULL OR l.date_debut <= $3)
                       ORDER BY e.prenom, e.id",
                 )
                 .bind(etab)
                 .bind(acteur)
-                .bind(jour)
                 .fetch_all(&mut *tx)
                 .await?;
                 cibles.extend(enfants.into_iter().map(|(id, p)| ("eleve", id, p)));

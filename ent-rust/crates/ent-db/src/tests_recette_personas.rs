@@ -9,9 +9,8 @@ const MDP: &str = "Recette-Personas-Pass-1!";
 async fn labo() -> Option<(PgEnt, LaboCast, sqlx::PgPool)> {
     let url = std::env::var("ENT_DATABASE_URL").ok()?;
     assert_local_postgres_url(&url).expect("ENT_DATABASE_URL doit être locale");
-    let mut ent = PgEnt::connect(&url).await.expect("connect");
+    let ent = PgEnt::connect(&url).await.expect("connect");
     ent.migrate().await.expect("migrate");
-    ent.install_brain_p0();
     let cast = ent.seed_labo_cast().await.expect("seed cast");
     let pool = sqlx::PgPool::connect(&url).await.expect("pool");
     Some((ent, cast, pool))

@@ -9,11 +9,12 @@ use chrono::NaiveDate;
 use ent_types::competences::{EchelleDto, ElementDto, VersionDetailDto};
 use ent_types::competences_suivi::{
     PositionnementDto, PositionnerDto, PropositionSyntheseDto, SyntheseDto, ValiderSyntheseDto,
-    ECHELLE_SYNTHESE, MOTIFS_ANNULATION, STATUTS_POSITIONNEMENT,
+    ECHELLE_SYNTHESE, MOTIFS_ANNULATION, MOTIFS_NON_EVALUABLE, STATUTS_POSITIONNEMENT,
 };
 use uuid::Uuid;
 
 pub const STATUT_POSITIONNE: &str = "positionne";
+pub const STATUT_NON_EVALUABLE: &str = "non_evaluable";
 pub const STATUT_SYNTHESE_VALIDE: &str = "valide";
 
 pub fn libelle_statut(statut: &str) -> &'static str {
@@ -44,6 +45,26 @@ pub fn libelle_motif(motif: &str) -> &'static str {
         "autre" => "Autre motif",
         _ => "Motif inconnu",
     }
+}
+
+/// Motif interne d'un « non évaluable » (CC-17) : lu par le personnel seulement.
+pub fn libelle_motif_non_evaluable(motif: &str) -> &'static str {
+    match motif {
+        "allophone_premiere_annee" => "Élève allophone, première année en France",
+        "adaptation_dispositif" => "Adaptation liée à un dispositif",
+        "autre" => "Autre motif",
+        _ => "Motif inconnu",
+    }
+}
+
+pub fn options_motifs_non_evaluable() -> Vec<(String, String)> {
+    let mut v = vec![(String::new(), "Choisir un motif…".to_string())];
+    v.extend(
+        MOTIFS_NON_EVALUABLE
+            .iter()
+            .map(|m| ((*m).to_string(), libelle_motif_non_evaluable(m).to_string())),
+    );
+    v
 }
 
 pub fn libelle_source(source: &str) -> &'static str {
@@ -87,6 +108,27 @@ pub fn options_niveaux(echelle: &EchelleDto) -> Vec<(String, String)> {
 /// Échelle qui sert aux synthèses (quatre niveaux de maîtrise), si le référentiel national la donne.
 pub fn echelle_synthese(echelles: &[EchelleDto]) -> Option<&EchelleDto> {
     echelles.iter().find(|e| e.code == ECHELLE_SYNTHESE)
+}
+
+/// Échelle sur laquelle un élément se positionne : celle qu'il impose (CECRL, LSL, acquis), sinon celle de l'année du
+/// niveau de l'élève (le professeur choisit alors, le serveur refuse un niveau d'une autre échelle).
+pub fn echelle_imposee<'a>(
+    echelles: &'a [EchelleDto],
+    propre: Option<&str>,
+) -> Option<&'a EchelleDto> {
+    let code = propre?;
+    echelles.iter().find(|e| e.code == code)
+}
+
+/// Phrase d'aide sous le choix du niveau : dit d'où vient l'échelle.
+pub fn aide_echelle(propre: Option<&EchelleDto>) -> String {
+    match propre {
+        Some(e) => format!(
+            "Cet élément se positionne sur l'échelle « {} » : le référentiel l'impose.",
+            e.libelle
+        ),
+        None => "Cet élément suit l'échelle choisie par l'établissement pour le niveau de l'élève ; le serveur refuse un niveau d'une autre échelle.".to_string(),
+    }
 }
 
 pub fn options_echelles(echelles: &[EchelleDto]) -> Vec<(String, String)> {
@@ -138,6 +180,7 @@ pub struct ErreursPositionnement {
     pub element: Option<String>,
     pub statut: Option<String>,
     pub niveau: Option<String>,
+    pub motif: Option<String>,
     pub date: Option<String>,
 }
 
@@ -146,17 +189,20 @@ impl ErreursPositionnement {
         self.element.is_none()
             && self.statut.is_none()
             && self.niveau.is_none()
+            && self.motif.is_none()
             && self.date.is_none()
     }
 }
 
 /// Contrôle local avant l'envoi (mêmes règles que le serveur, qui revérifie tout) : un élément choisi, un statut de la
-/// liste fermée, un niveau si et seulement si « positionné », une date valide et jamais dans le futur.
+/// liste fermée, un niveau si et seulement si « positionné », un motif interne si et seulement si « non évaluable »
+/// (CC-17), une date valide et jamais dans le futur.
 pub fn verifier_positionnement(
     eleve: Uuid,
     element: &str,
     statut: &str,
     niveau: &str,
+    motif: &str,
     date: &str,
     aujourdhui: NaiveDate,
 ) -> Result<PositionnerDto, Box<ErreursPositionnement>> {
@@ -177,6 +223,17 @@ pub fn verifier_positionnement(
     }
     if statut != STATUT_POSITIONNE && !niveau.is_empty() {
         e.niveau = Some("Un statut « non évalué » ou « non évaluable » n'a pas de niveau.".into());
+    }
+    let motif = motif.trim();
+    if statut == STATUT_NON_EVALUABLE {
+        if !MOTIFS_NON_EVALUABLE.contains(&motif) {
+            e.motif = Some(
+                "Choisissez le motif : un « non évaluable » en a toujours un (il reste interne à l'équipe)."
+                    .into(),
+            );
+        }
+    } else if !motif.is_empty() {
+        e.motif = Some("Seul un « non évaluable » a un motif.".into());
     }
     let date = date.trim();
     let date = if date.is_empty() {
@@ -201,8 +258,7 @@ pub fn verifier_positionnement(
             date,
             statut: statut.to_string(),
             niveau: (!niveau.is_empty()).then(|| niveau.to_string()),
-            // Le serveur exige un motif interne pour un « non évaluable » ; le choix du motif viendra avec l'écran dédié.
-            motif: (statut == "non_evaluable").then(|| "autre".to_string()),
+            motif: (statut == STATUT_NON_EVALUABLE).then(|| motif.to_string()),
         }),
         _ => Err(Box::new(e)),
     }
@@ -235,6 +291,12 @@ pub fn phrase_positionnement(p: &PositionnementDto, echelles: &[EchelleDto]) -> 
         p.element_libelle,
         p.date.format("%d/%m/%Y")
     );
+    if let Some(m) = p.motif_non_evaluable.as_deref() {
+        s.push_str(&format!(
+            ", motif interne : {}",
+            libelle_motif_non_evaluable(m).to_lowercase()
+        ));
+    }
     if p.annule_le.is_some() {
         s.push_str(", annulé");
     }
@@ -564,14 +626,23 @@ mod tests {
 
     #[test]
     fn un_eleve_positionne_a_toujours_un_niveau() {
-        let e = verifier_positionnement(id(9), &id(5).to_string(), "positionne", "", "", jour(10))
-            .unwrap_err();
+        let e = verifier_positionnement(
+            id(9),
+            &id(5).to_string(),
+            "positionne",
+            "",
+            "",
+            "",
+            jour(10),
+        )
+        .unwrap_err();
         assert!(e.niveau.is_some());
         let ok = verifier_positionnement(
             id(9),
             &id(5).to_string(),
             "positionne",
             "satisfaisante",
+            "",
             "",
             jour(10),
         )
@@ -582,20 +653,85 @@ mod tests {
 
     #[test]
     fn un_statut_sans_niveau_refuse_un_niveau() {
-        for s in ["non_evalue", "non_evaluable"] {
-            let e = verifier_positionnement(id(9), &id(5).to_string(), s, "fragile", "", jour(10))
-                .unwrap_err();
+        for (s, motif) in [("non_evalue", ""), ("non_evaluable", "autre")] {
+            let e = verifier_positionnement(
+                id(9),
+                &id(5).to_string(),
+                s,
+                "fragile",
+                motif,
+                "",
+                jour(10),
+            )
+            .unwrap_err();
             assert!(e.niveau.is_some(), "{s}");
-            let ok =
-                verifier_positionnement(id(9), &id(5).to_string(), s, "", "", jour(10)).unwrap();
+            let ok = verifier_positionnement(id(9), &id(5).to_string(), s, "", motif, "", jour(10))
+                .unwrap();
             assert_eq!(ok.niveau, None);
         }
     }
 
     #[test]
+    fn un_non_evaluable_a_toujours_un_motif_interne() {
+        let id5 = id(5).to_string();
+        let e = verifier_positionnement(id(9), &id5, "non_evaluable", "", "", "", jour(10))
+            .unwrap_err();
+        assert!(e.motif.is_some());
+        let e = verifier_positionnement(id(9), &id5, "non_evaluable", "", "inconnu", "", jour(10))
+            .unwrap_err();
+        assert!(e.motif.is_some());
+        let ok = verifier_positionnement(
+            id(9),
+            &id5,
+            "non_evaluable",
+            "",
+            "allophone_premiere_annee",
+            "",
+            jour(10),
+        )
+        .unwrap();
+        assert_eq!(ok.motif.as_deref(), Some("allophone_premiere_annee"));
+    }
+
+    #[test]
+    fn un_motif_hors_non_evaluable_est_refuse() {
+        let id5 = id(5).to_string();
+        for (s, n) in [("positionne", "fragile"), ("non_evalue", "")] {
+            let e = verifier_positionnement(id(9), &id5, s, n, "autre", "", jour(10)).unwrap_err();
+            assert!(e.motif.is_some(), "{s}");
+        }
+    }
+
+    #[test]
+    fn l_echelle_imposee_par_l_element_prime_sur_celle_de_la_classe() {
+        let cecrl = echelle("cecrl", &[(2, "a1", "A1"), (3, "a2", "A2")]);
+        let echelles = vec![maitrise(), cecrl];
+        assert_eq!(
+            echelle_imposee(&echelles, Some("cecrl")).map(|e| e.code.as_str()),
+            Some("cecrl")
+        );
+        assert!(echelle_imposee(&echelles, None).is_none());
+        assert!(echelle_imposee(&echelles, Some("lsl")).is_none());
+        assert!(aide_echelle(echelle_imposee(&echelles, Some("cecrl"))).contains("impose"));
+    }
+
+    #[test]
+    fn le_motif_interne_est_lu_du_personnel_jamais_de_la_famille() {
+        let mut p = pos(1, "non_evaluable", None, 3, false);
+        p.motif_non_evaluable = Some("allophone_premiere_annee".into());
+        let echelles = vec![maitrise()];
+        assert!(phrase_positionnement(&p, &echelles).contains("motif interne : élève allophone"));
+        let famille = phrase_famille(&p, &echelles);
+        assert!(!famille.to_lowercase().contains("allophone"));
+        assert!(!famille.contains("motif"));
+        assert_eq!(libelle_motif_non_evaluable("autre"), "Autre motif");
+        assert_eq!(options_motifs_non_evaluable().len(), 4);
+    }
+
+    #[test]
     fn absent_et_dispense_sont_refuses_a_la_saisie() {
         for s in ["absent", "dispense", "", "autre"] {
-            let e = verifier_positionnement(id(9), &id(5).to_string(), s, "", "", jour(10))
+            let e = verifier_positionnement(id(9), &id(5).to_string(), s, "", "", "", jour(10))
                 .unwrap_err();
             assert!(e.statut.is_some(), "{s}");
         }
@@ -607,6 +743,7 @@ mod tests {
             id(9),
             &id(5).to_string(),
             "non_evalue",
+            "",
             "",
             "2026-12-11",
             jour(10),
@@ -621,6 +758,7 @@ mod tests {
             &id(5).to_string(),
             "non_evalue",
             "",
+            "",
             "hier",
             jour(10),
         )
@@ -631,6 +769,7 @@ mod tests {
             &id(5).to_string(),
             "non_evalue",
             "",
+            "",
             "2026-12-10",
             jour(10),
         )
@@ -640,7 +779,7 @@ mod tests {
 
     #[test]
     fn un_element_est_obligatoire() {
-        let e = verifier_positionnement(id(9), "", "non_evalue", "", "", jour(10)).unwrap_err();
+        let e = verifier_positionnement(id(9), "", "non_evalue", "", "", "", jour(10)).unwrap_err();
         assert!(e.element.is_some());
     }
 

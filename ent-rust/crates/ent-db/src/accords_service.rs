@@ -955,6 +955,9 @@ impl PgEnt {
     // -----------------------------------------------------------------------
 
     /// Qualité sous laquelle `user` décide pour le sujet, ou `None` (indiscernable d'un inconnu).
+    ///
+    /// `protecteur` : la décision ne fait que refuser ou retirer. Un titulaire visé par une interdiction reste compté dans la
+    /// règle « tous » : il garde donc le refus et le retrait de son accord (lien communicant), jamais l'accord (D-342).
     pub(crate) async fn qualite_decideur(
         &self,
         conn: &mut PgConnection,
@@ -963,6 +966,7 @@ impl PgEnt {
         eleve: Uuid,
         objet: &ObjetLigne,
         jour: NaiveDate,
+        protecteur: bool,
     ) -> Result<Option<&'static str>, EntDbError> {
         let naissance: Option<(Option<NaiveDate>, bool)> = sqlx::query_as(
             "SELECT date_naissance, ent_eleve_decide_seul($1, id) FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
@@ -1004,8 +1008,9 @@ impl PgEnt {
             return Ok(None);
         }
         let cond = condition_droit_lien(objet.droit_lien_code.as_deref());
+        let vue = if protecteur { "ent_eleve_lien_communicant" } else { "ent_eleve_lien_famille" };
         let titulaire: Option<(i32,)> = sqlx::query_as(&format!(
-            "SELECT 1 FROM ent_eleve_lien_communicant l
+            "SELECT 1 FROM {vue} l
               WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.user_id = $3 AND l.autorite_parentale AND {cond}"
         ))
         .bind(etab)
@@ -1086,7 +1091,7 @@ impl PgEnt {
     }
 
     /// Sujet de la décision : l'élève (objet d'élève) ou la personne du compte (objet `soi`).
-    async fn sujet_de(
+    pub(crate) async fn sujet_de(
         &self,
         conn: &mut PgConnection,
         etab: Uuid,
@@ -1130,6 +1135,22 @@ impl PgEnt {
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn decider_dans_tx(
         &self,
+        tx: TenantTx<'static>,
+        etab: Uuid,
+        user: Uuid,
+        d: DecisionSaisie,
+        preuve_demandee: Preuve<'_>,
+        retrait: bool,
+        soumission_id: Option<Uuid>,
+    ) -> Result<(TenantTx<'static>, MaDecision), EntDbError> {
+        self.decider_dans_tx_ex(tx, etab, user, d, preuve_demandee, retrait, soumission_id, false).await
+    }
+
+    /// Comme [`PgEnt::decider_dans_tx`]. `renouvellement` : une décision **identique** à la dernière est tout de même
+    /// écrite (elle porte une date nouvelle, donc une validité nouvelle : renouvellement de rentrée, FO8).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn decider_dans_tx_ex(
+        &self,
         mut tx: TenantTx<'static>,
         etab: Uuid,
         user: Uuid,
@@ -1137,6 +1158,7 @@ impl PgEnt {
         preuve_demandee: Preuve<'_>,
         retrait: bool,
         soumission_id: Option<Uuid>,
+        renouvellement: bool,
     ) -> Result<(TenantTx<'static>, MaDecision), EntDbError> {
         if d.usages.is_empty() || d.usages.len() > 40 {
             return Err(EntDbError::SaisieInvalide("au moins un usage (40 au plus)"));
@@ -1154,7 +1176,8 @@ impl PgEnt {
         let qualite: &'static str = if o.sujet_type == "personne" {
             "personne_soi"
         } else {
-            self.qualite_decideur(&mut tx, etab, user, sujet, &o, jour)
+            let protecteur = d.usages.iter().all(|u| !u.accorde);
+            self.qualite_decideur(&mut tx, etab, user, sujet, &o, jour, protecteur)
                 .await?
                 .ok_or_else(introuvable)?
         };
@@ -1211,7 +1234,7 @@ impl PgEnt {
         .map_err(db)?
         .into_iter()
         .collect();
-        let changes: Vec<&(Uuid, &str, bool)> = choix.iter().filter(|(id, _, acc)| dernieres.get(id) != Some(acc)).collect();
+        let changes: Vec<&(Uuid, &str, bool)> = choix.iter().filter(|(id, _, acc)| renouvellement || dernieres.get(id) != Some(acc)).collect();
         let usages_sortie: Vec<(String, bool)> = choix.iter().map(|(_, c, a)| (c.to_string(), *a)).collect();
         if changes.is_empty() {
             return Ok((
@@ -1333,7 +1356,7 @@ impl PgEnt {
             personne_sujet,
             user,
             Some(changes.len() as i32),
-            None,
+            renouvellement.then_some("renouvellement"),
         )
         .await?;
         let usages_changes: Vec<&str> = changes.iter().map(|(_, c, _)| *c).collect();
@@ -1402,7 +1425,8 @@ impl PgEnt {
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
-        // Enfants dont je suis titulaire communicant, ou moi-même (compte élève).
+        // Enfants dont je suis titulaire communicant, ou moi-même (compte élève). Un titulaire visé par une interdiction ne
+        // retrouve ici que les accords qu'il a donnés, pour pouvoir les retirer (voir plus bas).
         let enfants: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT DISTINCT e.id, e.prenom FROM ent_eleve_lien_communicant l
                JOIN ent_eleve e ON e.etablissement_id = l.etablissement_id AND e.id = l.eleve_id
@@ -1437,11 +1461,14 @@ impl PgEnt {
                 if (o.sujet_type == "eleve") != eleve.is_some() {
                     continue;
                 }
-                let qualite: &'static str = match eleve {
-                    None => "personne_soi",
-                    Some(e) => match self.qualite_decideur(&mut conn, etab, user, e, o, jour).await? {
-                        Some(q) => q,
-                        None => continue,
+                let (qualite, retrait_seul): (&'static str, bool) = match eleve {
+                    None => ("personne_soi", false),
+                    Some(e) => match self.qualite_decideur(&mut conn, etab, user, e, o, jour, false).await? {
+                        Some(q) => (q, false),
+                        None => match self.qualite_decideur(&mut conn, etab, user, e, o, jour, true).await? {
+                            Some(q) => (q, true),
+                            None => continue,
+                        },
                     },
                 };
                 let Some((version_id, numero, texte, _, relue)) = version_en_cours(&mut conn, etab, o.id).await? else {
@@ -1463,6 +1490,9 @@ impl PgEnt {
                 .fetch_all(&mut *conn)
                 .await
                 .map_err(db)?;
+                if retrait_seul && !mes.iter().any(|m| m.1) {
+                    continue;
+                }
                 let usages: Vec<(Uuid, String, String)> = sqlx::query_as(
                     "SELECT u.id, u.code, u.libelle FROM ent_acc_version_usage vu
                        JOIN ent_acc_usage u ON u.etablissement_id = vu.etablissement_id AND u.id = vu.usage_id

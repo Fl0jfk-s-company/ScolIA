@@ -277,6 +277,9 @@ pub fn libelle_type_fait(t: &str) -> &'static str {
         "facture_famille" => "Facture",
         "avoir_famille" => "Avoir",
         "encaissement_cheque" | "encaissement_especes" | "encaissement_banque" => "Règlement",
+        "annulation_encaissement_cheque"
+        | "annulation_encaissement_especes"
+        | "annulation_encaissement_banque" => "Annulation de règlement",
         "rejet_prelevement" => "Rejet de prélèvement",
         _ => "Fait",
     }

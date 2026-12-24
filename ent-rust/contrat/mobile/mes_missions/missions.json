@@ -1,0 +1,29 @@
+{
+  "corps": [
+    {
+      "agent": "Claire Durand",
+      "agent_id": "00000000-0000-4000-8000-000000000302",
+      "annee_id": "00000000-0000-4000-8000-000000000303",
+      "annulee": false,
+      "au": null,
+      "active": true,
+      "avertissements": [],
+      "droits_appliques": true,
+      "du": "2026-09-01",
+      "id": "00000000-0000-4000-8000-000000000301",
+      "origine": "nomination",
+      "perimetres": [
+        {
+          "cible_id": "00000000-0000-4000-8000-000000000304",
+          "discipline_code": null,
+          "nature": "groupe"
+        }
+      ],
+      "type_code": "professeur_principal",
+      "type_id": "00000000-0000-4000-8000-000000000305",
+      "type_libelle": "Professeur principal"
+    }
+  ],
+  "route": "GET /personnels/moi/missions",
+  "statut": 200
+}

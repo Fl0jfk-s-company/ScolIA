@@ -16,6 +16,10 @@ data class Espace(
     val enseigne: Boolean = false,
     /** Droit `discipline.observer` : « Noter un fait » depuis la fiche d'appel (affichage seulement, le serveur juge). */
     val observe: Boolean = false,
+    /** Droit `punitions.donner` : exclusion de cours et punition depuis la ligne d'appel (affichage seulement, le serveur juge). */
+    val punit: Boolean = false,
+    /** Droit `incidents.declarer` : déclarer un incident depuis la ligne d'appel (affichage seulement). */
+    val incident: Boolean = false,
 ) {
     /** Onglets de la barre du bas (4 au plus + « Plus »). */
     val onglets: List<Module> get() = modules.take(4)
@@ -49,7 +53,9 @@ object Capacites {
             if (d.visiblePour(ContexteModule(profil, droits, enseigne, visibles))) visibles += d.module
         }
         val observe = profil == Profil.PERSONNEL && droits.any { it.action == "discipline.observer" }
-        return Espace(profil, ordreNavigation(visibles.toList()), false, enseigne, observe)
+        val punit = profil == Profil.PERSONNEL && droits.any { it.action == "punitions.donner" }
+        val incident = profil == Profil.PERSONNEL && droits.any { it.action == "incidents.declarer" }
+        return Espace(profil, ordreNavigation(visibles.toList()), false, enseigne, observe, punit, incident)
     }
 
     /** Élève (compte lié à un élève) ou parent ; tout autre compte est du personnel. */

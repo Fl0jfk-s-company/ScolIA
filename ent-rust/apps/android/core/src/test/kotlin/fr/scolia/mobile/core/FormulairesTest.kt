@@ -120,4 +120,24 @@ class FormulairesTest {
         assertEquals(38.5, v[2].jsonObject["nombre"]!!.jsonPrimitive.content.toDouble())
         assertEquals(Formulaires.intention("f1", corps), Formulaires.intention("f1", Formulaires.corps("e1", struct(), saisies)))
     }
+
+    @Test
+    fun sondage_anonyme_sans_eleve_ni_cle() = runTest {
+        val s = FauxServeur(mapOf(
+            "GET /frm/a-repondre" to ReponseHttp(200, """[{"formulaire_id":"f9","titre":"Climat","eleve_id":"e1","echeance":null,"deja_repondu":false,"anonyme":true}]"""),
+            "POST /frm/f9/repondre-anonyme" to ReponseHttp(200, """{"enregistre":true,"notice":"..."}"""),
+        ))
+        val c = client(s)
+        val a = c.formulairesARepondre()[0]
+        assertTrue(a.anonyme)
+        assertEquals("Sondage anonyme : à remplir", Formulaires.libelleEtat(a))
+        assertEquals("Vous avez participé", Formulaires.libelleEtat(a.copy(dejaRepondu = true)))
+        val corps = Formulaires.corpsAnonyme(FrmReponseBody("e1", listOf(FrmValeurBody("q1", optionIds = listOf("o-oui")))))
+        val recu = c.repondreFormulaireAnonyme("f9", corps)
+        assertTrue(recu.anonyme)
+        assertTrue(Formulaires.libelleRecu(recu).contains("n'est pas reliée à votre nom"))
+        // Rien qui identifie : le corps envoyé ne contient ni élève ni clé d'intention.
+        val envoye = s.recues.last()
+        assertFalse(envoye.corps.orEmpty().contains("eleve_id"))
+    }
 }
