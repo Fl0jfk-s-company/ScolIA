@@ -7,8 +7,8 @@
 //! | Un appel : pointage par chambre, clôture, validation | `/web/internat/appels/:id` | `internat.appel`, `internat.appel.valider` |
 //!
 //! Routes d'`ent-api` utilisées, inchangées : `/internat/appels*`, `/internat/cas`. L'écran ne calcule aucun droit : le
-//! serveur juge (périmètre, état de l'appel, élèves protégés jamais nommés). Un appel clos ne se corrige pas ici
-//! (une correction demande un motif codé, R-IT17). Logique pure : `modele.rs`.
+//! serveur juge (périmètre, état de l'appel, élèves protégés jamais nommés). Après clôture, une correction demande un motif
+//! codé (R-IT17). Logique pure : `modele.rs`.
 
 pub mod confirme;
 pub mod demandes;
@@ -44,6 +44,7 @@ use chrono::NaiveDate;
 use ent_types::internat_nuit::{AppelDto, AppelLigneDto, AppelOuvertureDto, PointageSaisieDto};
 use ent_web_api::ApiError;
 use ent_web_ui::{
+    Alerte, ChampTexte, Niveau,
     Badge, Bouton, EnTetePage, EtatVide, LienBouton, Selection, Squelette, Statistique, Variante,
 };
 use leptos::prelude::*;
@@ -331,7 +332,9 @@ fn VueAppel(vue: ent_types::internat_nuit::AppelVueDto, version: RwSignal<u32>) 
             </Bouton>
         })}
         {(!pointable).then(|| view! {
-            <p class="texte-attenue">"Cet appel n'est plus ouvert : les pointages ne se modifient plus ici."</p>
+            <p class="texte-attenue">
+                "Cet appel n'est plus ouvert. Une correction reste possible : elle demande un motif et reste à l'historique."
+            </p>
         })}
         {groupes.into_iter().map(|(chambre, lignes)| view! {
             <section class="classe-section" aria-label=format!("Chambre {chambre}")>
@@ -388,6 +391,9 @@ fn LigneAppel(
                 </span>
                 {alertes.into_iter().map(|a| view! { <span class="ui-liste__detail">{a}</span> }).collect_view()}
             </div>
+            {(!pointable).then(|| view! {
+                <Correction appel_id=appel_id eleve_id=eleve_id ecriture=ecriture/>
+            })}
             {pointable.then(|| view! {
                 <div class="ui-liste__actions" role="group" aria-label="Pointer">
                     {MARQUES.iter().map(|(code, libelle)| {
@@ -403,5 +409,79 @@ fn LigneAppel(
                 </div>
             })}
         </li>
+    }
+}
+
+/// Correction d'un pointage après clôture (R-IT17) : nouvelle marque et motif codé ; le serveur
+/// vérifie le droit (`internat.appel.valider`), garde l'historique et prévient si l'appel est validé.
+#[component]
+fn Correction(appel_id: Uuid, eleve_id: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let moteur = crate::noyau::coquille::use_droits_moteur();
+    let ouvert = RwSignal::new(false);
+    let marque = RwSignal::new(String::new());
+    let motif = RwSignal::new(String::new());
+    let precision = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let envoyer = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        erreur.set(None);
+        let (m, code) = (marque.get_untracked(), motif.get_untracked());
+        if m.is_empty() || code.is_empty() {
+            return erreur.set(Some("Choisissez le nouveau pointage et le motif.".into()));
+        }
+        let texte = precision.get_untracked().trim().to_string();
+        if code == "autre" && texte.is_empty() {
+            return erreur.set(Some("Précisez le motif.".into()));
+        }
+        let corps = PointageSaisieDto {
+            eleve_id,
+            marque: m,
+            note: None,
+            retour_attendu: None,
+            a: None,
+            appareil_id: None,
+            motif_correction_code: Some(code),
+            motif_correction_texte: (!texte.is_empty()).then_some(texte),
+        };
+        ecriture.lancer(async move {
+            session::client().internat_pointer(appel_id, &corps).await?;
+            Ok("Pointage corrigé.".to_string())
+        });
+    };
+    let marques: Vec<(String, String)> = std::iter::once((String::new(), "Choisir…".to_string()))
+        .chain(MARQUES.iter().map(|(c, l)| (c.to_string(), l.to_string())))
+        .collect();
+    let motifs: Vec<(String, String)> = [
+        ("", "Choisir…"),
+        ("oubli", "Oubli"),
+        ("erreur_saisie", "Erreur de saisie"),
+        ("information_tardive", "Information arrivée tard"),
+        ("rattrapage", "Rattrapage"),
+        ("autre", "Autre (à préciser)"),
+    ]
+    .iter()
+    .map(|(c, l)| (c.to_string(), l.to_string()))
+    .collect();
+    let marques = StoredValue::new(marques);
+    let motifs = StoredValue::new(motifs);
+    view! {
+        {move || moteur.get().a("internat.appel.valider").then(|| view! {
+            <div class="ui-liste__actions">
+                <Bouton variante=Variante::Discret on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>
+                    {move || if ouvert.get() { "Annuler" } else { "Corriger" }}
+                </Bouton>
+                {move || ouvert.get().then(|| view! {
+                    <form class="pile" on:submit=envoyer novalidate>
+                        {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+                        <Selection id=format!("cor-marque-{eleve_id}") libelle="Nouveau pointage" valeur=marque options=marques.get_value()/>
+                        <Selection id=format!("cor-motif-{eleve_id}") libelle="Motif" valeur=motif options=motifs.get_value()/>
+                        <ChampTexte id=format!("cor-precision-{eleve_id}") libelle="Précision" valeur=precision autocomplete="off"/>
+                        <Bouton soumettre=true en_cours=Signal::derive(move || ecriture.en_cours.get())>
+                            "Enregistrer la correction"
+                        </Bouton>
+                    </form>
+                })}
+            </div>
+        })}
     }
 }

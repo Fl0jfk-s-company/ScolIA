@@ -2705,3 +2705,22 @@ async fn une_liste_ne_se_confie_qu_a_un_agent_de_l_etablissement() {
     assert!(refus_de(&b.ent.modifier_liste_a(b.etab, b.cpe, CPE, ok.id, &saisie("Mon aile", Some(etranger)), true).await, "n'appartient pas à l'établissement"));
     b.ent.modifier_liste_a(b.etab, b.cpe, CPE, ok.id, &saisie("Mon aile", None), true).await.expect("sans surveillant : permis");
 }
+
+#[tokio::test]
+async fn le_rappel_d_appel_non_termine_devient_un_avis() {
+    let Some(b) = banc().await else { return };
+    let limite = utc(2026, 3, 28, 20, 30);
+    b.ent.emettre_rappels_appels_a(b.etab, limite).await.unwrap();
+    // Les avis de plus de 24 h sont abandonnés : l'événement doit dater de maintenant.
+    super::tests_internat_i4_passe2::distribuer(&b).await;
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND kind = 'internat_appel_en_retard' \
+         AND destinataire_user_id = $2",
+    )
+    .bind(b.etab)
+    .bind(b.cpe)
+    .fetch_one(b.ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(n, 1, "le CPE, qui pointe et valide, est prévenu une fois");
+}

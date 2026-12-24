@@ -67,6 +67,7 @@ mod edt;
 mod edt_s2;
 mod edt_t13;
 mod eleves;
+mod eleves_gestion;
 mod eleves_qualite;
 mod evaluations;
 mod evaluations_v10;
@@ -204,6 +205,9 @@ pub use dispenses_presence::{
     CibleDispensePresence, DemandeDispensePresence, DispensePresence, ADRESSE_DISPENSES,
 };
 pub use documents_coffre::{lien_export_coffre, lien_fichier_coffre};
+pub use eleves_gestion::{
+    AffectationDuJour, CompositionRecue, GrilleRepasEleve, JoursGrille,
+};
 pub use dossier::ResultatLien;
 pub use dossier_annuel::{
     DossierAnnuel, EvenementDossier, TransmissionSignalement, OUTILS_TRANSMISSION,

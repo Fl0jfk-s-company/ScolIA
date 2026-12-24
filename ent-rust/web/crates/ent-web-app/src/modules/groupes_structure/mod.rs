@@ -1,7 +1,8 @@
 //! Groupes (socle 5, lot S6) : `/web/referentiel/groupes`. Enseignements en groupe, dispositifs, activités et listes :
 //! effectif, composition du jour, cours ouverts, fermeture avec aperçu. Routes `/structure/groupes*` d'`ent-api` : droits
 //! (`referentiel.lire` pour la liste ; `referentiel.gerer` ou `structure.gerer` pour le détail et la fermeture) et effets
-//! sont décidés par le serveur. Création, composition, demi-groupes et dédoublement restent à écrire.
+//! sont décidés par le serveur. Ajout et retrait d'élèves depuis la composition ; création,
+//! demi-groupes et dédoublement restent à écrire.
 
 pub mod modele;
 
@@ -16,6 +17,7 @@ use leptos::task::spawn_local;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use crate::composants_metier::recherche_eleve::RechercheEleve;
 use crate::modules::referentiel_admin::EnTeteReferentiel;
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
@@ -212,6 +214,28 @@ fn DialogueMembres(ouvert: RwSignal<bool>, cible: RwSignal<Option<GroupeDto>>) -
             }
         }
     });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| detail.refetch()));
+    let effet = RwSignal::new(String::new());
+    let date_effet = move || {
+        let t = effet.get_untracked();
+        chrono::NaiveDate::parse_from_str(t.trim(), "%Y-%m-%d").ok()
+    };
+    let ajouter = Callback::new(move |(eleve, nom): (Uuid, String)| {
+        let Some(g) = cible.get_untracked() else {
+            return;
+        };
+        let jour = date_effet();
+        ecriture.lancer(async move {
+            let r = session::client().composer_groupe(g.id, &[eleve], &[], jour).await?;
+            Ok(if !r.entrants.is_empty() {
+                format!("{nom} rejoint le groupe.")
+            } else if !r.deja_membres.is_empty() {
+                format!("{nom} est déjà dans le groupe.")
+            } else {
+                format!("{nom} n'a pas pu être ajouté : vérifiez sa classe et sa scolarité.")
+            })
+        });
+    });
     view! {
         <Dialogue ouvert=ouvert titre="Composition du groupe" id="dlg-groupe-membres">
             <p>{move || cible.get().map(|g| format!("{} — {}", g.code, g.libelle)).unwrap_or_default()}</p>
@@ -231,19 +255,42 @@ fn DialogueMembres(ouvert: RwSignal<bool>, cible: RwSignal<Option<GroupeDto>>) -
                         } else {
                             view! {
                                 <ul class="ui-liste">
-                                    {d.membres.into_iter().map(|m| view! {
+                                    {d.membres.into_iter().map(|m| {
+                                        let nom = format!("{} {}", m.prenom, m.nom);
+                                        let (id, affiche, libelle) = (m.eleve_id, nom.clone(), format!("Retirer {nom} du groupe"));
+                                        let retirer = Callback::new(move |_| {
+                                            let Some(g) = cible.get_untracked() else { return };
+                                            let jour = date_effet();
+                                            let nom = nom.clone();
+                                            ecriture.lancer(async move {
+                                                let r = session::client().composer_groupe(g.id, &[], &[id], jour).await?;
+                                                Ok(if r.sortants.is_empty() {
+                                                    format!("{nom} n'a pas pu être retiré.")
+                                                } else {
+                                                    format!("{nom} quitte le groupe.")
+                                                })
+                                            });
+                                        });
+                                        view! {
                                         <li class="ui-liste__element">
-                                            <span class="ui-liste__titre">{format!("{} {}", m.prenom, m.nom)}</span>
+                                            <span class="ui-liste__titre">{affiche}</span>
                                             <span class="texte-attenue">{format!("depuis le {}", m.depuis.format("%d/%m/%Y"))}</span>
                                             {m.jusqu_a.map(|j| view! { <span class="texte-attenue">{format!(" jusqu'au {}", j.format("%d/%m/%Y"))}</span> })}
+                                            <Bouton variante=Variante::Discret libelle_accessible=libelle
+                                                desactive=Signal::derive(move || ecriture.en_cours.get())
+                                                on_click=retirer>"Retirer"</Bouton>
                                         </li>
-                                    }).collect_view()}
+                                    }}).collect_view()}
                                 </ul>
                             }.into_any()
                         }}
                     }.into_any()
                 }
             }}
+            <RetourEcriture ecriture=ecriture/>
+            <h3>"Ajouter un élève"</h3>
+            <ChampTexte id="grp-effet" libelle="À partir du (vide : aujourd'hui)" valeur=effet genre="date"/>
+            <RechercheEleve id="grp-eleve" libelle="Nom de l'élève" action="Ajouter l'élève" on_choisir=ajouter/>
             <div class="ra-actions">
                 <Bouton variante=Variante::Discret on_click=Callback::new(move |_| ouvert.set(false))>"Retour"</Bouton>
             </div>
