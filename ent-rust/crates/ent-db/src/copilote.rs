@@ -310,14 +310,20 @@ pub fn analyser(question: &str) -> Intention {
         return Intention::AppelsManquants;
     }
 
-    let demain = q.split(|c: char| !c.is_alphanumeric()).any(|m| m == "demain");
+    let mots: Vec<&str> = q.split(|c: char| !c.is_alphanumeric()).filter(|m| !m.is_empty()).collect();
+    let demain = mots.contains(&"demain");
+    // Seuls aujourd'hui et demain sont compris : mieux vaut le dire que répondre pour un autre jour.
+    let autre_jour = mots.windows(2).any(|m| m == ["apres", "demain"])
+        || mots.iter().any(|m| {
+            matches!(*m, "hier" | "lundi" | "mardi" | "mercredi" | "jeudi" | "vendredi" | "samedi" | "dimanche")
+        });
 
     if contient_un(&q, &["salle", "salles"]) && contient_un(&q, &["libre", "disponible", "dispo"]) {
-        return Intention::SallesLibres { demain, heure: extraire_heure(&q) };
+        return if autre_jour { Intention::Inconnu } else { Intention::SallesLibres { demain, heure: extraire_heure(&q) } };
     }
 
     if contient_un(&q, &["on mange", "menu de la cantine", "menu a la cantine", "menu du jour", "menu de demain", "menu cantine", "au menu"]) {
-        return Intention::MenuCantine { demain };
+        return if autre_jour { Intention::Inconnu } else { Intention::MenuCantine { demain } };
     }
 
     if q.contains("feuille de semaine") || (q.contains("programme") && q.contains("semaine")) {
@@ -325,7 +331,7 @@ pub fn analyser(question: &str) -> Intention {
     }
 
     if contient_un(&q, &["emploi du temps", "mes cours", "les cours de la", "cours d'aujourd'hui", "cours de demain"]) {
-        return Intention::EmploiDuTemps { perimetre, demain };
+        return if autre_jour { Intention::Inconnu } else { Intention::EmploiDuTemps { perimetre, demain } };
     }
 
     if contient_un(&q, &["alerte", "alertes", "cpe"]) {
@@ -711,6 +717,10 @@ mod tests {
         assert_eq!(analyser("Qu'est-ce qu'on mange demain à la cantine ?"), Intention::MenuCantine { demain: true });
         assert_eq!(analyser("Programme de la semaine prochaine"), Intention::ProgrammeSemaine { prochaine: true });
         assert!(matches!(analyser("Emploi du temps de la 3B demain"), Intention::EmploiDuTemps { demain: true, perimetre: Perimetre::Classe(_) }));
+        // Un autre jour qu'aujourd'hui ou demain n'est pas compris : jamais la réponse d'un autre jour.
+        for q in ["Mes cours après-demain ?", "Emploi du temps de la 3B jeudi", "On mange quoi lundi ?", "Salles libres vendredi à 14h ?"] {
+            assert_eq!(analyser(q), Intention::Inconnu, "{q}");
+        }
         assert_eq!(analyser("bonjour"), Intention::Inconnu);
     }
 
