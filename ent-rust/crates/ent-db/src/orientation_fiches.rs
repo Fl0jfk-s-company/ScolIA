@@ -188,10 +188,11 @@ impl Faits {
                   JOIN orn_destination d ON d.etablissement_id = x.etablissement_id AND d.id = x.destination_id \
                   WHERE x.etablissement_id = $1 AND x.fiche_id = ANY($2) AND x.remplacee_le IS NULL")
                 .bind(etab).bind(&ids).fetch_all(&mut *conn).await.map_err(db)?,
-            reponses: sqlx::query_as("SELECT r.decision_id, coalesce(r.repondu_par, r.personne_id), r.sens, r.motif, r.retire_le IS NOT NULL FROM orn_reponse_decision r JOIN orn_decision x ON x.etablissement_id = r.etablissement_id AND x.id = r.decision_id \
+            // Un responsable qui a répondu ou été notifié sur papier, puis reçu un compte, reste la même personne.
+            reponses: sqlx::query_as("SELECT r.decision_id, coalesce(r.repondu_par, (SELECT p.user_id FROM ent_personne p WHERE p.etablissement_id = r.etablissement_id AND p.id = r.personne_id), r.personne_id), r.sens, r.motif, r.retire_le IS NOT NULL FROM orn_reponse_decision r JOIN orn_decision x ON x.etablissement_id = r.etablissement_id AND x.id = r.decision_id \
                   WHERE r.etablissement_id = $1 AND x.fiche_id = ANY($2)")
                 .bind(etab).bind(&ids).fetch_all(&mut *conn).await.map_err(db)?,
-            notifications: sqlx::query_as("SELECT n.decision_id, coalesce(n.user_id, n.personne_id), n.mode, n.notifie_le, n.date_limite, \
+            notifications: sqlx::query_as("SELECT n.decision_id, coalesce(n.user_id, (SELECT p.user_id FROM ent_personne p WHERE p.etablissement_id = n.etablissement_id AND p.id = n.personne_id), n.personne_id), n.mode, n.notifie_le, n.date_limite, \
                   ((n.date_limite + 1)::timestamp AT TIME ZONE coalesce((SELECT p.fuseau FROM ent_etablissement_parametre p WHERE p.etablissement_id = $1), 'Europe/Paris')) FROM orn_notification n JOIN orn_decision x ON x.etablissement_id = n.etablissement_id AND x.id = n.decision_id \
                   WHERE n.etablissement_id = $1 AND x.fiche_id = ANY($2)")
                 .bind(etab).bind(&ids).fetch_all(&mut *conn).await.map_err(db)?,
@@ -2554,7 +2555,8 @@ impl PgEnt {
         if !faits.appels.iter().any(|a| a.0 == f.id && a.2 == "ouvert") {
             return Err(conflit("aucun appel à retirer"));
         }
-        let n = sqlx::query("UPDATE orn_reponse_decision SET retire_le = $4 WHERE etablissement_id = $1 AND decision_id = $2 AND repondu_par = $3 AND sens = 'refuse' AND retire_le IS NULL")
+        let n = sqlx::query("UPDATE orn_reponse_decision SET retire_le = $4 WHERE etablissement_id = $1 AND decision_id = $2 AND sens = 'refuse' AND retire_le IS NULL \
+              AND (repondu_par = $3 OR personne_id IN (SELECT p.id FROM ent_personne p WHERE p.etablissement_id = $1 AND p.user_id = $3))")
             .bind(etab).bind(decision).bind(acteur).bind(maintenant).execute(&mut *tx).await.map_err(db)?.rows_affected();
         if n == 0 {
             return Err(EntDbError::Forbidden);

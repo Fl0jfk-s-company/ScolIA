@@ -14,7 +14,7 @@ use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 
 impl PgEnt {
-    /// `sorte` : `fiche`, `decision` ou `appel`. `seul` : ce compte uniquement (la procédure d'appel va à l'appelant).
+    /// `sorte` : `fiche`, `decision` ou `appel`. `seul` : ce responsable uniquement, par son compte ou, sans compte, par sa fiche (la procédure d'appel va à l'appelant).
     pub(crate) async fn orn_courrier(
         &self,
         etab: Uuid,
@@ -72,7 +72,7 @@ impl PgEnt {
                    JOIN ent_personne p ON p.etablissement_id = l.etablissement_id AND p.id = l.personne_id
                    LEFT JOIN ent_user u ON u.id = l.user_id
                   WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.autorite_parentale
-                    AND ($3::uuid IS NULL OR l.user_id = $3)
+                    AND ($3::uuid IS NULL OR coalesce(l.user_id, l.personne_id) = $3)
                     AND coalesce(nullif(btrim(p.email), ''), u.email, '') <> ''",
             )
         }
