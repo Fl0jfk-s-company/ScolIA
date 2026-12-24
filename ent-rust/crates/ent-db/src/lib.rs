@@ -109,6 +109,7 @@ pub mod orientation_or9;
 pub mod orientation_or10;
 pub mod examens_placement;
 mod evaluations_bulletin;
+mod bulletin_reglages;
 pub mod evaluations_v15;
 mod enseignements;
 pub mod cours;
@@ -209,6 +210,8 @@ mod tests_evaluations;
 mod tests_evaluations_v0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_bulletins_demande;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bulletins_reglages;
 #[cfg(all(test, feature = "labo"))]
 mod tests_evaluations_v1;
 #[cfg(all(test, feature = "labo"))]
@@ -842,6 +845,11 @@ pub mod paiements_remise;
 pub mod personnels_depart;
 pub mod auto_taches;
 pub mod automatismes;
+mod transversaux;
+mod specialites;
+mod repartition;
+mod journal_scolarite;
+mod repartition_calcul;
 pub mod regles_auto;
 pub mod regles_auto_db;
 pub mod periscolaire;
@@ -1870,6 +1878,12 @@ mod tests_eleve_e9;
 mod tests_voyages_v0a;
 #[cfg(test)]
 mod tests_automatismes;
+#[cfg(all(test, feature = "labo"))]
+mod tests_transversaux;
+#[cfg(all(test, feature = "labo"))]
+mod tests_specialites;
+#[cfg(all(test, feature = "labo"))]
+mod tests_repartition;
 #[cfg(all(test, feature = "labo"))]
 mod tests_portail_p1;
 #[cfg(all(test, feature = "labo"))]

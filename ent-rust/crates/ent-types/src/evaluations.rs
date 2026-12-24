@@ -74,6 +74,16 @@ pub struct CoefMatiereBody {
     pub coef: f64,
 }
 
+/// Une matière d'une classe et son coefficient du jour dans la moyenne générale.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CoefClasseMatiereDto {
+    pub matiere_id: Uuid,
+    pub libelle: String,
+    pub coef: f64,
+    /// `true` : posé pour cette classe ; sinon hérité du niveau, du diplôme ou du défaut (1).
+    pub propre: bool,
+}
+
 // ───────────────────────────── Grille ─────────────────────────────
 
 /// Moyenne, minimum, maximum d'une série (arrondis) ; `effectif` = élèves comptés.
@@ -377,6 +387,16 @@ pub struct BulletinLigneDto {
     pub min: Option<f64>,
     pub max: Option<f64>,
     pub appreciation: Option<String>,
+    /// Présentation réglable : absents des bulletins générés avant elle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub professeur: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub regroupement: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evolution: Option<f64>,
+    /// Éléments du programme travaillés sur la période, saisis par le professeur.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub elements: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -409,6 +429,49 @@ pub struct BulletinContenuDto {
     pub retards: i64,
     pub version: i32,
     pub motif: Option<String>,
+    /// Présentation figée à la génération. `None` : bulletin antérieur aux réglages (ancienne mise en page).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub presentation: Option<crate::bulletin_reglages::PresentationBulletinDto>,
+    /// Rubriques hors notes, figées à la génération ; chacune est vide quand il n'y a rien à montrer.
+    #[serde(default, skip_serializing_if = "RubriquesBulletinDto::est_vide")]
+    pub rubriques: RubriquesBulletinDto,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RubriquesBulletinDto {
+    pub projets: Vec<ProjetBulletinDto>,
+    pub stages: Vec<StageBulletinDto>,
+    pub attestations: Vec<String>,
+    /// Imprimés sur le seul exemplaire de la famille.
+    pub accompagnements: Vec<String>,
+    pub bilan_cycle: Option<BilanCycleBulletinDto>,
+}
+
+impl RubriquesBulletinDto {
+    pub fn est_vide(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjetBulletinDto {
+    pub genre: String,
+    pub intitule: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StageBulletinDto {
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    pub lieu: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BilanCycleBulletinDto {
+    pub cycle: String,
+    /// (domaine du socle, niveau de maîtrise en mots).
+    pub domaines: Vec<(String, String)>,
 }
 
 /// Une version de bulletin (`genere`, `publie`, `remplace`).

@@ -286,6 +286,9 @@ pub const SOURCES: &[&str] = &[
     include_str!("../../src/documents_identite.rs"),
     include_str!("../../src/parcours.rs"),
     include_str!("../../src/internat_encadrement.rs"),
+    include_str!("../../src/transversaux.rs"),
+    include_str!("../../src/specialites.rs"),
+    include_str!("../../src/repartition.rs"),
 ];
 
 /// Fichiers de `src/` contenant `.route(` : doit être couvert par `SOURCES`.
@@ -555,6 +558,9 @@ pub const NOMS_SOURCES: &[&str] = &[
     "courriers_imprimes.rs",
     "documents_identite.rs",
     "parcours.rs",
+    "transversaux.rs",
+    "specialites.rs",
+    "repartition.rs",
 ];
 
 pub fn routes() -> Vec<RouteDecl> {

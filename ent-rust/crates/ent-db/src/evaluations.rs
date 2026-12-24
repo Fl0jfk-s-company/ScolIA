@@ -24,9 +24,9 @@ use domain_eleve::{today_utc, DomainError, NotePeriodeStatut};
 use ent_auth::{Action, Role};
 use ent_events::{types, AggregateKind, MetierEventDraft};
 use ent_types::evaluations::{
-    CoefMatiereBody, LigneClasseDto, MatiereColonneDto, PeriodeNotesDto, ReglesCalculDto,
-    ReleveEleveDto, ReleveEvaluationDto, ReleveMatiereDto, ServiceEvaluationDto, StatsDto,
-    VueClasseDto,
+    CoefClasseMatiereDto, CoefMatiereBody, LigneClasseDto, MatiereColonneDto, PeriodeNotesDto,
+    ReglesCalculDto, ReleveEleveDto, ReleveEvaluationDto, ReleveMatiereDto, ServiceEvaluationDto,
+    StatsDto, VueClasseDto,
 };
 use serde_json::json;
 use sqlx::Row;
@@ -762,6 +762,68 @@ impl PgEnt {
         self.eva_v1_definir_regles_for_actor(etab, acteur, role, annee, &regles, actuelles.pas_saisie_m)
             .await?;
         self.regles_calcul_for_actor(etab, role).await
+    }
+
+    /// Matières enseignées à une classe avec leur coefficient du jour (`matieres.gerer`).
+    pub async fn coefficients_classe_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        classe_id: Uuid,
+    ) -> Result<Vec<CoefClasseMatiereDto>, EntDbError> {
+        Self::exiger_staff(role)?;
+        if !self
+            .a_action_etablissement(etab, acteur, role, Action::MatieresGerer)
+            .await?
+        {
+            return Err(EntDbError::Forbidden);
+        }
+        let jour = self.aujourdhui_etablissement(etab).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let annee: Option<Uuid> = sqlx::query_scalar(
+            "SELECT annee_id FROM ent_classe WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(classe_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let annee = annee.ok_or_else(introuvable)?;
+        let matieres: Vec<(Uuid, String, bool)> = sqlx::query_as(
+            "SELECT m.id, m.libelle,
+                    EXISTS (SELECT 1 FROM eva_coefficient_matiere x
+                             WHERE x.etablissement_id = m.etablissement_id AND x.annee_id = $3 AND x.matiere_id = m.id
+                               AND x.classe_id = $2 AND x.valable_du <= $4 AND (x.valable_au IS NULL OR x.valable_au >= $4))
+               FROM ent_matiere m
+              WHERE m.etablissement_id = $1 AND m.id IN (
+                    SELECT s.matiere_id FROM ent_service_enseignement s
+                      LEFT JOIN ent_groupe g ON g.id = s.groupe_id AND g.etablissement_id = s.etablissement_id
+                     WHERE s.etablissement_id = $1 AND (s.classe_id = $2 OR g.classe_id = $2))
+              ORDER BY m.libelle, m.code",
+        )
+        .bind(etab)
+        .bind(classe_id)
+        .bind(annee)
+        .bind(jour)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut out = Vec::with_capacity(matieres.len());
+        for (matiere_id, libelle, propre) in matieres {
+            let coef =
+                coefficient_matiere_tx(&mut tx, etab, annee, matiere_id, Some(classe_id), jour)
+                    .await?
+                    .map_or(1.0, |(m, _)| m as f64 / 1000.0);
+            out.push(CoefClasseMatiereDto {
+                matiere_id,
+                libelle,
+                coef,
+                propre,
+            });
+        }
+        tx.commit().await?;
+        Ok(out)
     }
 
     /// Coefficient d'une matière dans la moyenne générale d'une classe (`matieres.gerer`). **V3b** : il s'écrit dans

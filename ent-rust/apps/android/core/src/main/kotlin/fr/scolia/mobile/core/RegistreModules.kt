@@ -81,6 +81,7 @@ object RegistreModules {
         RetardsModule.declaration,
         Apprentissage.DECLARATION,
         Orientation.DECLARATION,
+        Specialites.DECLARATION,
         DECLARATION_REGIE_AVANCES,
         Reinscription.DECLARATION,
         RemiseCopie.DECLARATION,

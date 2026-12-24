@@ -75,6 +75,7 @@ enum RegistreEcrans {
             ecranRecus,
             ecranAttestations,
             ecranPrelevements,
+            ecranSpecialites,
             ecranRegieAvances,
             ecranDemandesAchat,
             ecranDemandes,

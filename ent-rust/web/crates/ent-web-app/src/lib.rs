@@ -199,6 +199,9 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("competences/eleves/:id") view=modules::competences_suivi::PageSuiviEleve/>
                         // Socle 31 (AU2) : ce que ScolIA fait automatiquement.
                         <Route path=path!("automatismes") view=modules::automatismes::PageAutomatismes/>
+                        <Route path=path!("repartition") view=modules::repartition::PageRepartition/>
+                        <Route path=path!("specialites") view=modules::specialites::PageSpecialites/>
+                        <Route path=path!("transversaux") view=modules::transversaux::PageTransversaux/>
                     </ParentRoute>
                     <Route path=path!("amenagements") view=modules::amenagements::PageAmenagements/>
                     <Route path=path!("sante-enfant") view=modules::sante_famille::PageSanteEnfant/>
@@ -416,6 +419,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("evaluations/classes/:id") view=modules::evaluations::PageVueClasse/>
                         <Route path=path!("evaluations/conseils/:id") view=modules::evaluations::PageConseil/>
                         <Route path=path!("evaluations/bulletins") view=modules::evaluations::PageBulletins/>
+                        <Route path=path!("evaluations/bulletins/reglages") view=modules::evaluations::PageReglagesBulletin/>
                         <Route path=path!("evaluations/demandes") view=modules::evaluations::PageDemandesBulletins/>
                         // Socle 21, lot V10 : pilotage, évaluations communes, charge d'évaluations.
                         <Route path=path!("evaluations/pilotage") view=modules::evaluations_pilotage::PagePilotage/>
