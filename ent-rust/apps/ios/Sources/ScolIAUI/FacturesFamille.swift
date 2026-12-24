@@ -1,4 +1,5 @@
 #if os(iOS)
+import PDFKit
 import ScolIACore
 import SwiftUI
 
@@ -44,6 +45,7 @@ struct EcranFactures: View {
                         }
                         ForEach(FacturesFamille.visibles(c.factures ?? [])) { f in
                             Ligne(titre: "\(f.numero ?? "") · \(f.libelle ?? "")", detail: FacturesFamille.detailFacture(f))
+                            NavigationLink("Voir en PDF") { VisionneuseFacture(modele: modele, id: f.id) }
                         }
                         ForEach(Array((c.mandats ?? []).enumerated()), id: \.offset) { _, m in
                             Text("Mandat \(m.rum ?? "") · \(m.ibanMasque ?? "") · \(m.titulaire ?? "")").font(.footnote)
@@ -74,6 +76,43 @@ struct EcranFactures: View {
             } catch {
                 erreur = error.localizedDescription
             }
+        }
+    }
+}
+
+private struct VisionneuseFacture: View {
+    let modele: AppModele
+    let id: String
+    @State private var pdf: PDFDocument?
+    @State private var erreur: String?
+
+    var body: some View {
+        Group {
+            if let p = pdf {
+                VueSurPdf(document: p)
+            } else if let e = erreur {
+                Form { MessageErreur(texte: e) }
+            } else {
+                ProgressView("Ouverture de la facture…")
+            }
+        }
+        .navigationTitle("Facture")
+        .navigationBarTitleDisplayMode(.inline)
+        .masqueSiCapture()
+        .task { await charger() }
+    }
+
+    @MainActor
+    private func charger() async {
+        do {
+            let d = try await modele.client!.facturePdf(id)
+            if let p = PDFDocument(data: d) { pdf = p } else { erreur = "Cette facture ne peut pas être affichée." }
+        } catch ErreurApi.nonAuthentifie {
+            modele.sessionPerdue()
+        } catch ErreurApi.appliTropAncienne(let m) {
+            modele.miseAJourRequise = m
+        } catch {
+            erreur = error.localizedDescription
         }
     }
 }

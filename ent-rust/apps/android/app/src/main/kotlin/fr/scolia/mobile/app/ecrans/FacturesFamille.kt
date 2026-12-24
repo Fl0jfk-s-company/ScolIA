@@ -1,5 +1,16 @@
 package fr.scolia.mobile.app.ecrans
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import fr.scolia.mobile.core.CoffreDocuments
+import fr.scolia.mobile.core.facturePdf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
@@ -59,6 +70,7 @@ fun EcranFactures(modele: AppModele) {
                         "${f.numero} · ${f.libelle}", FacturesFamille.detailFacture(f),
                         modifier = Modifier.testTag("facture-${f.id}"),
                     )
+                    PdfFacture(modele, f.id)
                     HorizontalDivider()
                 }
                 c.mandats.forEach { m ->
@@ -67,6 +79,46 @@ fun EcranFactures(modele: AppModele) {
             }
         }
         Text(FacturesFamille.MENTION_WEB, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** La facture en PDF, affichée dans l'appli (rendu en mémoire, aucune copie durable) sur un geste explicite. */
+@Composable
+private fun PdfFacture(modele: AppModele, id: String) {
+    val client = modele.client!!
+    val contexte = LocalContext.current
+    val largeur = contexte.resources.displayMetrics.widthPixels
+    var demande by remember(id) { mutableStateOf(false) }
+    var pages by remember(id) { mutableStateOf<List<Bitmap>?>(null) }
+    var erreur by remember(id) { mutableStateOf<String?>(null) }
+    OutlinedButton(onClick = { demande = !demande }, modifier = Modifier.heightIn(min = 48.dp).testTag("facture-pdf-$id")) {
+        Text(if (demande) "Fermer le PDF" else "Voir en PDF")
+    }
+    if (!demande) return
+    LaunchedEffect(id) {
+        erreur = null
+        try {
+            val octets = client.facturePdf(id)
+            if (!CoffreDocuments.estPdf(octets)) erreur = "Cette facture ne peut pas être affichée."
+            else pages = withContext(Dispatchers.IO) { rendre(contexte, octets, largeur) }
+        } catch (e: ErreurApi.NonAuthentifie) {
+            modele.sessionPerdue()
+        } catch (e: ErreurApi.AppliTropAncienne) {
+            MiseAJour.exiger(e.message)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            erreur = e.message ?: "Cette facture ne peut pas être affichée."
+        }
+    }
+    MessageErreur(erreur)
+    val p = pages
+    if (p == null && erreur == null) Text("Ouverture de la facture…")
+    p?.forEachIndexed { i, page ->
+        Image(
+            page.asImageBitmap(), contentDescription = "Page ${i + 1} sur ${p.size}", contentScale = ContentScale.FillWidth,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 

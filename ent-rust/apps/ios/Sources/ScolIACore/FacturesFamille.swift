@@ -151,6 +151,11 @@ public extension ApiClient {
     /// `GET /finances/famille` : mes foyers payeurs, leurs factures, échéances et mandats.
     func financesFamille() async throws -> EspaceFinancesFamille { try await get(FacturesFamille.chemin) }
 
+    /// La pièce en PDF ; le serveur refuse celle d'un autre foyer.
+    func facturePdf(_ id: String) async throws -> Data {
+        try await envoyer("GET", "/facturation/factures/\(seg(id))/pdf", corps: nil)
+    }
+
     func mesAccordsCredit() async throws -> [AccordCredit] { try await get(FacturesFamille.cheminAccord) }
 
     func choisirAccordCredit(_ foyerId: String, donne: Bool, cle: String? = nil) async throws {

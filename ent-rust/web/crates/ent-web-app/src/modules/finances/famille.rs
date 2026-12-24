@@ -118,7 +118,7 @@ fn Compte(compte: CompteFoyerDto) -> impl IntoView {
             }}
             <div class="fin-defilement"><table class="fin-tableau">
                 <caption>"Factures et avoirs"</caption>
-                <thead><tr><th scope="col">"Pièce"</th><th scope="col">"Libellé"</th><th scope="col">"Montant"</th><th scope="col">"Reste"</th><th scope="col">"État"</th></tr></thead>
+                <thead><tr><th scope="col">"Pièce"</th><th scope="col">"Libellé"</th><th scope="col">"Montant"</th><th scope="col">"Reste"</th><th scope="col">"État"</th><th scope="col">"Document"</th></tr></thead>
                 <tbody>
                     {compte.factures.iter().map(|f| view! {
                         <tr>
@@ -127,6 +127,10 @@ fn Compte(compte: CompteFoyerDto) -> impl IntoView {
                             <td class="fin-nombre">{euros(f.total_centimes)}</td>
                             <td class="fin-nombre">{euros(f.reste_centimes)}</td>
                             <td><Badge libelle=libelle_statut(&f.statut, &f.type_piece) ton=ton_statut(&f.statut)/></td>
+                            <td>{(f.statut != "brouillon").then(|| view! {
+                                <a href=format!("/facturation/factures/{}/pdf", f.id) download=format!("facture-{}.pdf", f.numero)
+                                    aria-label=format!("Télécharger {} en PDF", f.numero)>"Télécharger (PDF)"</a>
+                            })}</td>
                         </tr>
                     }).collect_view()}
                 </tbody>

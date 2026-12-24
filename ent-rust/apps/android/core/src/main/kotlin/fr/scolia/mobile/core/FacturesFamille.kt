@@ -146,6 +146,9 @@ object FacturesFamille {
     }
 }
 
+/** La pièce en PDF ; le serveur refuse celle d'un autre foyer. */
+suspend fun ApiClient.facturePdf(id: String): ByteArray = getOctets("/facturation/factures/${ApiClient.seg(id)}/pdf")
+
 /** `GET /finances/famille` : mes foyers payeurs, leurs factures, échéances et mandats. */
 suspend fun ApiClient.financesFamille(): EspaceFinancesFamille =
     get(FacturesFamille.CHEMIN, EspaceFinancesFamille.serializer())
