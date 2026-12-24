@@ -98,3 +98,15 @@ pub struct DpoDto {
     pub dpo_contact: Option<String>,
     pub dpo_externe: Option<bool>,
 }
+
+/// Profil de procédure disciplinaire (`/discipline/profil`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProfilDisciplineDto {
+    pub cadre: String,
+    pub delai_defense_jours: i16,
+    pub jours_mode: String,
+    pub delai_convocation_jours: i16,
+    pub conseil_consultatif: bool,
+    pub recours_interne: bool,
+    pub exclusion_cours_alerte_minutes: i16,
+}

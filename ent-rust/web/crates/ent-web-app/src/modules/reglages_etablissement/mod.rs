@@ -6,7 +6,9 @@
 
 pub mod modele;
 
-use ent_types::reglages::{ApercuPrereglageDto, DpoDto, ParametreDto, ProfilDto};
+use ent_types::reglages::{
+    ApercuPrereglageDto, DpoDto, ParametreDto, ProfilDisciplineDto, ProfilDto,
+};
 use ent_web_ui::{
     Alerte, Bouton, Case, ChampTexte, EnTetePage, Niveau, Selection, Squelette, Variante,
 };
@@ -20,8 +22,9 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::{navigation, session};
 
 use modele::{
-    mention_defaut, options_contrat, options_secteur, par_rubrique, preparer_dpo, preparer_fiche,
-    texte_valeur, valeur_saisie, SaisieFiche, DEGRES, JOURS,
+    mention_defaut, options, options_cadre, options_contrat, options_secteur, par_rubrique,
+    preparer_discipline, preparer_dpo, preparer_fiche, texte_valeur, valeur_saisie, SaisieFiche,
+    DEGRES, JOURS,
 };
 
 #[component]
@@ -36,6 +39,7 @@ pub fn PageReglagesEtablissement() -> impl IntoView {
         <SectionFiche/>
         <SectionPrereglages/>
         <SectionParametres/>
+        <SectionDiscipline/>
         <SectionDpo/>
         <SectionModules/>
     }
@@ -344,6 +348,89 @@ fn Parametre(p: ParametreDto, recharger: Callback<()>) -> impl IntoView {
                     })}
                 </div>
             </Show>
+        </form>
+    }
+}
+
+#[component]
+fn SectionDiscipline() -> impl IntoView {
+    let droits = use_droits_moteur();
+    view! {
+        <Show when=move || droits.with(|d| d.a("discipline.parametrer"))>
+            <Discipline/>
+        </Show>
+    }
+}
+
+#[component]
+fn Discipline() -> impl IntoView {
+    let profil = LocalResource::new(|| async { session::client().profil_discipline().await });
+    let recharger = Callback::new(move |_| profil.refetch());
+    view! {
+        <section class="reg-section" aria-labelledby="reg-discipline">
+            <h2 id="reg-discipline">"Procédure disciplinaire"</h2>
+            <p>"Tant que rien n'est enregistré ici, le cadre suit le secteur de la fiche établissement."</p>
+            {move || match profil.get() {
+                None => view! { <Squelette lignes=4 libelle="Chargement du profil disciplinaire…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
+                Some(Ok(p)) => view! { <FormulaireDiscipline p=p recharger=recharger/> }.into_any(),
+            }}
+        </section>
+    }
+}
+
+#[component]
+fn FormulaireDiscipline(p: ProfilDisciplineDto, recharger: Callback<()>) -> impl IntoView {
+    let cadre = RwSignal::new(p.cadre);
+    let defense = RwSignal::new(p.delai_defense_jours.to_string());
+    let jours_mode = RwSignal::new(p.jours_mode);
+    let convocation = RwSignal::new(p.delai_convocation_jours.to_string());
+    let alerte = RwSignal::new(p.exclusion_cours_alerte_minutes.to_string());
+    let conseil = RwSignal::new(p.conseil_consultatif);
+    let recours = RwSignal::new(p.recours_interne);
+    let erreur = RwSignal::new(None::<String>);
+    let ecriture = Ecriture::nouveau(recharger);
+    let envoyer = move || match preparer_discipline(
+        &cadre.get_untracked(),
+        &defense.get_untracked(),
+        &jours_mode.get_untracked(),
+        &convocation.get_untracked(),
+        &alerte.get_untracked(),
+        conseil.get_untracked(),
+        recours.get_untracked(),
+    ) {
+        Err(m) => erreur.set(Some(m)),
+        Ok(dto) => {
+            erreur.set(None);
+            ecriture.lancer(async move {
+                session::client()
+                    .definir_profil_discipline(&dto)
+                    .await
+                    .map(|_| "Procédure disciplinaire enregistrée.".to_string())
+            });
+        }
+    };
+    view! {
+        <form class="reg-formulaire" on:submit=move |ev| { ev.prevent_default(); envoyer(); }>
+            <Selection id="dis-cadre" libelle="Cadre" valeur=cadre options=options_cadre()/>
+            <ChampTexte id="dis-defense" libelle="Délai laissé à la défense (jours)" valeur=defense genre="number"/>
+            <Selection
+                id="dis-jours"
+                libelle="Jours comptés"
+                valeur=jours_mode
+                options=options(&[("ouvrables", "Ouvrables (du lundi au samedi)"), ("ouvres", "Ouvrés (du lundi au vendredi)")])
+            />
+            <ChampTexte id="dis-convocation" libelle="Délai de convocation du conseil (jours)" valeur=convocation genre="number"/>
+            <ChampTexte id="dis-alerte" libelle="Alerte si l'élève exclu de cours n'arrive pas (minutes)" valeur=alerte genre="number"/>
+            <Show when=move || cadre.get() != "eple">
+                <Case id="dis-conseil" libelle="Le conseil de discipline donne un avis, le chef d'établissement décide" coche=conseil/>
+            </Show>
+            <Case id="dis-recours" libelle="Proposer un recours interne" coche=recours/>
+            {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+            <RetourEcriture ecriture=ecriture/>
+            <div class="reg-actions">
+                <Bouton soumettre=true>"Enregistrer la procédure"</Bouton>
+            </div>
         </form>
     }
 }

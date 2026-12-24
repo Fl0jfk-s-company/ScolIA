@@ -116,3 +116,28 @@ async fn repas_formule_appliquee_et_eleve_selon_le_reglage() {
     .await
     .unwrap();
 }
+
+/// DI01 : sans profil disciplinaire enregistré, le cadre suit le secteur de la fiche établissement.
+#[tokio::test]
+async fn discipline_suit_le_secteur_de_la_fiche() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let dir = cast.direction.user_id;
+    let role = Role::Direction.as_str();
+    let p = ent.discipline_profil_for_actor(etab, dir, role).await.unwrap();
+    assert_eq!(p.cadre, "eple");
+    let a = crate::ref_commun::Acteur {
+        etablissement_id: etab,
+        user_id: dir,
+        role,
+    };
+    let fiche = serde_json::from_value(serde_json::json!({
+        "nom_officiel": "Lycée privé", "secteur": "prive_sous_contrat"
+    }))
+    .unwrap();
+    ent.structure_profil_definir(&a, fiche).await.unwrap();
+    let p = ent.discipline_profil_for_actor(etab, dir, role).await.unwrap();
+    assert_eq!(p.cadre, "prive_sous_contrat");
+}

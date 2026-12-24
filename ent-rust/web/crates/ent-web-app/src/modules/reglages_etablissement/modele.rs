@@ -1,6 +1,8 @@
 //! Logique d'écran pure des réglages de l'établissement : préparation des saisies et libellés.
 
-use ent_types::reglages::{ParametreDto, ProfilDto, ProfilSaisieDto, SemaineDto};
+use ent_types::reglages::{
+    ParametreDto, ProfilDisciplineDto, ProfilDto, ProfilSaisieDto, SemaineDto,
+};
 use serde_json::{json, Value};
 
 pub const JOURS: [(&str, &str); 7] = [
@@ -254,6 +256,44 @@ pub fn valeur_saisie(p: &ParametreDto, texte: &str, coche: bool) -> Result<Value
     }
 }
 
+pub fn options_cadre() -> Vec<(String, String)> {
+    options(&[
+        ("eple", "Établissement public (code de l'éducation)"),
+        ("prive_sous_contrat", "Privé sous contrat (règlement intérieur)"),
+        ("prive_hors_contrat", "Privé hors contrat"),
+        ("premier_degre", "Premier degré"),
+    ])
+}
+
+/// Saisie du profil disciplinaire ; les bornes sont celles que le serveur impose.
+pub fn preparer_discipline(
+    cadre: &str,
+    defense: &str,
+    jours_mode: &str,
+    convocation: &str,
+    alerte: &str,
+    conseil: bool,
+    recours: bool,
+) -> Result<ProfilDisciplineDto, String> {
+    let entier = |t: &str, min: i16, max: i16, quoi: &str| {
+        t.trim()
+            .parse::<i16>()
+            .ok()
+            .filter(|n| (min..=max).contains(n))
+            .ok_or_else(|| format!("{quoi} : un nombre de {min} à {max}."))
+    };
+    Ok(ProfilDisciplineDto {
+        cadre: cadre.to_string(),
+        delai_defense_jours: entier(defense, 2, 15, "Délai de défense")?,
+        jours_mode: jours_mode.to_string(),
+        delai_convocation_jours: entier(convocation, 5, 60, "Délai de convocation")?,
+        // Le public n'a pas de conseil consultatif.
+        conseil_consultatif: conseil && cadre != "eple",
+        recours_interne: recours,
+        exclusion_cours_alerte_minutes: entier(alerte, 5, 30, "Alerte de non-arrivée")?,
+    })
+}
+
 pub fn preparer_dpo(nom: &str, contact: &str) -> Result<(String, String), String> {
     let (nom, contact) = (nom.trim(), contact.trim());
     if nom.is_empty() {
@@ -310,6 +350,13 @@ mod tests {
         assert_eq!(e.contrat_type, None);
         assert_eq!(e.jours_ouvres.unwrap()["sam"], vec!["matin".to_string()]);
         assert_eq!(e.version_attendue, None);
+    }
+
+    #[test]
+    fn profil_discipline_borne_et_sans_conseil_consultatif_dans_le_public() {
+        let p = preparer_discipline("eple", "2", "ouvrables", "5", "10", true, false).unwrap();
+        assert!(!p.conseil_consultatif);
+        assert!(preparer_discipline("eple", "1", "ouvrables", "5", "10", false, false).is_err());
     }
 
     #[test]

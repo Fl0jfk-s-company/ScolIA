@@ -2,7 +2,8 @@
 //! par le serveur (`referentiel.lire` / `referentiel.gerer`, `conformite.lire` / `conformite.gerer`).
 
 use ent_types::reglages::{
-    ApercuPrereglageDto, DpoDto, ParametreDto, PrereglageDto, ProfilDto, ProfilSaisieDto,
+    ApercuPrereglageDto, DpoDto, ParametreDto, PrereglageDto, ProfilDisciplineDto, ProfilDto,
+    ProfilSaisieDto,
 };
 use serde_json::{json, Value};
 
@@ -63,6 +64,18 @@ impl ApiClient {
             None,
         )
         .await
+    }
+
+    pub async fn profil_discipline(&self) -> Result<ProfilDisciplineDto, ApiError> {
+        self.appel(Methode::Get, "/discipline/profil", None).await
+    }
+
+    pub async fn definir_profil_discipline(
+        &self,
+        profil: &ProfilDisciplineDto,
+    ) -> Result<ProfilDisciplineDto, ApiError> {
+        self.appel(Methode::Put, "/discipline/profil", Some(corps(profil)?))
+            .await
     }
 
     pub async fn dpo(&self) -> Result<DpoDto, ApiError> {
