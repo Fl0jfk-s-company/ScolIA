@@ -796,11 +796,24 @@ impl PgEnt {
         // publiées de toutes les matières, qu'un professeur ne voit pas chez ses collègues (D-069).
         // Seule autre porte : le professeur principal, pour **sa** classe et elle seule, comme à la préparation du conseil.
         let tout = self.a_action_etablissement(etablissement_id, acteur, role, Action::NotesLire).await?;
-        if !tout
-            && !(matches!(perimetre, Perimetre::Classe(_))
-                && self.a_action_etablissement(etablissement_id, acteur, role, Action::ConseilsGerer).await?)
-        {
-            return Ok((ReponseCopilote::refus(intention, question), 0));
+        if !tout {
+            if !self.a_action_etablissement(etablissement_id, acteur, role, Action::ConseilsGerer).await? {
+                return Ok((ReponseCopilote::refus(intention, question), 0));
+            }
+            // Un professeur principal qui n'a pas nommé de classe : on la lui demande, au lieu d'un refus qu'il ne
+            // comprendrait pas. Aucune donnée n'est lue ici.
+            if !matches!(perimetre, Perimetre::Classe(_)) {
+                return Ok((
+                    ReponseCopilote::new(
+                        "precision",
+                        question,
+                        "Précisez la classe dont vous êtes professeur principal, par exemple : « élèves en difficulté en 3B »."
+                            .to_string(),
+                        json!({}),
+                    ),
+                    0,
+                ));
+            }
         }
         let ens = match self.copilote_ensemble(etablissement_id, question, perimetre, jour, &None, false).await? {
             Ok(e) => e,
