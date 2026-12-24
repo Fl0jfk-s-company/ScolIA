@@ -1274,7 +1274,7 @@ async fn coefficients_par_niveau_et_regles_completes() {
     // Exception de classe posée il y a dix jours sur le français (aucun résultat : permis).
     sqlx::query(
         "INSERT INTO eva_coefficient_matiere (id, etablissement_id, annee_id, matiere_id, classe_id, coef, valable_du)
-         SELECT $1, $2, c.annee_id, $3, c.id, 5, current_date - 10 FROM ent_classe c WHERE c.id = $4",
+         SELECT $1, $2, c.annee_id, $3, c.id, 5, ent_aujourdhui() - 10 FROM ent_classe c WHERE c.id = $4",
     )
     .bind(Uuid::new_v4()).bind(etab).bind(m.francais).bind(m.classe)
     .execute(&mut *tx).await.unwrap();
@@ -1305,7 +1305,7 @@ async fn coefficients_par_niveau_et_regles_completes() {
         .bind(etab).bind(niveau).execute(ent.pool_verif()).await.is_err());
     // Un bulletin publié depuis la saisie fige le coefficient.
     let (periode, bulletin) = (Uuid::new_v4(), Uuid::new_v4());
-    sqlx::query("INSERT INTO ent_note_periode (id, etablissement_id, code, libelle, date_debut, date_fin) VALUES ($1, $2, $3, 'T', current_date - 30, current_date + 30)")
+    sqlx::query("INSERT INTO ent_note_periode (id, etablissement_id, code, libelle, date_debut, date_fin) VALUES ($1, $2, $3, 'T', ent_aujourdhui() - 30, ent_aujourdhui() + 30)")
         .bind(periode).bind(etab).bind(format!("C{}", &periode.simple().to_string()[..8]))
         .execute(ent.pool_verif()).await.unwrap();
     sqlx::query("INSERT INTO ent_bulletin (id, etablissement_id, eleve_id, periode_id, version, statut, contenu, empreinte, storage_key, octets, genere_par_user_id, publie_le) VALUES ($1, $2, $3, $4, 1, 'publie', '{}'::jsonb, 'x', 'x', 1, $5, now())")
