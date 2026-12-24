@@ -516,12 +516,22 @@ fn Reglages() -> impl IntoView {
                 let accord = RwSignal::new(r.accord_payeur_credit);
                 let ecart = RwSignal::new((r.ecart_a_verifier_bps / 100).to_string());
                 let seuil = RwSignal::new((r.exception_seuil_direction_centimes / 100).to_string());
+                let jour_lot = RwSignal::new(r.lot_prelevement_jour.map(|j| j.to_string()).unwrap_or_default());
                 let enregistrer = Callback::new(move |_| {
                     let (Ok(e), Ok(s)) = (ecart.get_untracked().trim().parse::<i32>(), seuil.get_untracked().trim().parse::<i64>()) else {
                         ecriture.erreur.set(Some("Saisissez des nombres entiers.".into()));
                         return;
                     };
+                    let saisie = jour_lot.get_untracked();
+                    let lot_prelevement_jour = match saisie.trim() {
+                        "" => None,
+                        j => match j.parse::<i16>() {
+                            Ok(j) => Some(j),
+                            Err(_) => return ecriture.erreur.set(Some("Jour du lot : un nombre de 1 à 28.".into())),
+                        },
+                    };
                     let body = ReglagesFacturationAutoDto {
+                        lot_prelevement_jour,
                         relances_nocturnes: nocturnes.get_untracked(),
                         aides_deduites: aides.get_untracked(),
                         accord_payeur_credit: accord.get_untracked(),
@@ -543,6 +553,7 @@ fn Reglages() -> impl IntoView {
                             " Demander l'accord du foyer avant de déduire son avance d'une facture"</label>
                         <ChampTexte id="reg-ecart" libelle="Signaler une facture qui diffère de l'an dernier de plus de (%)" valeur=ecart inputmode="numeric"/>
                         <ChampTexte id="reg-seuil" libelle="Au-delà de ce montant (€), un geste attend la direction" valeur=seuil inputmode="numeric"/>
+                        <ChampTexte id="reg-lot" libelle="Annoncer le lot de prélèvements à partir du (jour du mois, vide : jamais)" valeur=jour_lot inputmode="numeric"/>
                         <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=enregistrer>"Enregistrer"</Bouton>
                     </section>
                 }.into_any()

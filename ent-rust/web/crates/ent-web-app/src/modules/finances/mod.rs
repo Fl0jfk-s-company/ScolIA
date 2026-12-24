@@ -17,8 +17,9 @@ pub use famille::PageFinancesFamille;
 
 use ent_web_api::types_finances::{
     AjustementLotDto, ArticleBody, AvoirBody, ExecutionBody, ExportComptableBody,
-    ExportPrelevementsBody, FactureDetailDto, FactureResumeDto, FoyerEcarteDto, GenerationBody,
-    ModePaiementBody, ParametresFinancesBody, PreparationBody, ReglementBody, TarifBody,
+    ExportPrelevementsBody, FactureDetailDto, FactureResumeDto, FoyerEcarteDto, FoyerLotDto,
+    GenerationBody, ModePaiementBody, ParametresFinancesBody, PreparationBody, ReglementBody,
+    ReportLotBody, TarifBody,
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
@@ -470,6 +471,41 @@ fn OngletPrelevements(gestion: Signal<bool>) -> impl IntoView {
             Ok("Foyer remis au prélèvement : relancez la préparation.".into())
         });
     });
+    let lot = RwSignal::new(Vec::<FoyerLotDto>::new());
+    let apercu = Callback::new(move |_| {
+        let Some(d) = date(&date_exec.get_untracked()) else {
+            return ecriture
+                .erreur
+                .set(Some("Date d'exécution attendue.".into()));
+        };
+        ecriture.lancer(async move {
+            let r = session::client()
+                .apercu_prelevements(&PreparationBody { date_execution: d })
+                .await?;
+            lot.set(r.lignes.clone());
+            ecartes.set(r.ecartes.clone());
+            Ok(format!(
+                "{} famille(s), {} à prélever. Rien n'est encore créé ni envoyé.",
+                r.lignes.len(),
+                euros(r.montant_centimes)
+            ))
+        });
+    });
+    let retirer = Callback::new(move |foyer: Uuid| {
+        let Some(d) = date(&date_exec.get_untracked()) else {
+            return;
+        };
+        ecriture.lancer(async move {
+            let corps = ReportLotBody {
+                foyer_id: foyer,
+                jusqu_au: d,
+                motif: "retiré de ce lot par la comptabilité".into(),
+            };
+            session::client().reporter_du_lot(&corps).await?;
+            lot.update(|l| l.retain(|x| x.foyer_id != foyer));
+            Ok("Famille retirée de ce lot.".into())
+        });
+    });
     let preparer = Callback::new(move |_| {
         let Some(d) = date(&date_exec.get_untracked()) else {
             return ecriture
@@ -551,11 +587,24 @@ fn OngletPrelevements(gestion: Signal<bool>) -> impl IntoView {
                     ("csv".to_string(), "CSV".to_string()),
                 ]/>
                 <div class="fin-rangee">
+                    <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=apercu>"Voir le lot"</Bouton>
                     <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=preparer>"Préparer et pré-notifier"</Bouton>
                     <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=exporter>"Exporter le fichier"</Bouton>
                     <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=executer>"Constater l'exécution"</Bouton>
                 </div>
                 <RetourEcriture ecriture=ecriture/>
+                {move || (!lot.get().is_empty()).then(|| view! {
+                    <ul aria-label="Familles du lot">
+                        {lot.get().into_iter().map(|x| {
+                            let foyer = x.foyer_id;
+                            view! {
+                                <li>{format!("{} : {}", x.foyer, euros(x.montant_centimes))}
+                                    <Bouton taille=Taille::Compacte variante=Variante::Discret en_cours=ecriture.en_cours
+                                        on_click=Callback::new(move |_| retirer.run(foyer))>"Retirer de ce lot"</Bouton></li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                })}
                 {move || (!ecartes.get().is_empty()).then(|| view! {
                     <ul aria-label="Foyers écartés du lot">
                         {ecartes.get().into_iter().map(|e| {

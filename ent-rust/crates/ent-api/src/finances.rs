@@ -58,6 +58,8 @@ pub fn routes() -> Router<AppState> {
         .route("/finances/prelevements/preparer", post(preparer))
         .route("/finances/prelevements/export", post(exporter_prelevements))
         .route("/finances/prelevements/controle", post(controler_lot))
+        .route("/finances/prelevements/apercu", post(apercu_lot))
+        .route("/finances/prelevements/reporter", post(reporter_du_lot))
         .route("/finances/prelevements/execution", post(execution))
         .route("/finances/prelevements/{id}/rejet", post(rejet))
         .route("/finances/rejets", get(rejets))
@@ -426,6 +428,31 @@ async fn preparer(
             .await
             .map_err(map_db)?,
     ))
+}
+
+async fn apercu_lot(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<PreparationBody>,
+) -> Result<Json<RapportPreparationDto>, (StatusCode, String)> {
+    Ok(Json(
+        st.ent
+            .apercu_prelevements_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn reporter_du_lot(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<ent_types::finances::ReportLotBody>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    st.ent
+        .reporter_du_lot_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn controler_lot(

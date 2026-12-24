@@ -950,9 +950,9 @@ impl PgEnt {
         self.fin_exiger(etab, actor, role, Action::FacturationLire)
             .await?;
         let mut tx = self.fin_tx(etab).await?;
-        let r: Option<(bool, i32, i64, bool, bool)> = sqlx::query_as(
+        let r: Option<(bool, i32, i64, bool, bool, Option<i16>)> = sqlx::query_as(
             "SELECT relances_nocturnes, ecart_a_verifier_bps, exception_seuil_direction_centimes, aides_deduites,
-                    accord_payeur_credit
+                    accord_payeur_credit, lot_prelevement_jour
                FROM ent_fin_parametres WHERE etablissement_id = $1",
         )
         .bind(etab)
@@ -966,13 +966,15 @@ impl PgEnt {
             exception_seuil_direction_centimes,
             aides_deduites,
             accord_payeur_credit,
-        ) = r.unwrap_or((true, 2000, 15_000, true, false));
+            lot_prelevement_jour,
+        ) = r.unwrap_or((true, 2000, 15_000, true, false, None));
         Ok(ReglagesFacturationAutoDto {
             relances_nocturnes,
             ecart_a_verifier_bps,
             exception_seuil_direction_centimes,
             aides_deduites,
             accord_payeur_credit,
+            lot_prelevement_jour,
         })
     }
 
@@ -992,13 +994,16 @@ impl PgEnt {
                 "écart entre 1 % et 1000 %, seuil entre 0 et 100 000 €",
             ));
         }
+        if r.lot_prelevement_jour.is_some_and(|j| !(1..=28).contains(&j)) {
+            return Err(invalide("jour de préparation du lot entre 1 et 28"));
+        }
         let mut tx = self.fin_tx(etab).await?;
         sqlx::query(
             "INSERT INTO ent_fin_parametres (etablissement_id, relances_nocturnes, ecart_a_verifier_bps,
-                    exception_seuil_direction_centimes, aides_deduites, updated_by, accord_payeur_credit)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)
+                    exception_seuil_direction_centimes, aides_deduites, updated_by, accord_payeur_credit, lot_prelevement_jour)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
              ON CONFLICT (etablissement_id) DO UPDATE SET accord_payeur_credit = $7, relances_nocturnes = $2, ecart_a_verifier_bps = $3,
-                    exception_seuil_direction_centimes = $4, aides_deduites = $5, updated_by = $6, updated_at = now()",
+                    exception_seuil_direction_centimes = $4, aides_deduites = $5, updated_by = $6, lot_prelevement_jour = $8, updated_at = now()",
         )
         .bind(etab)
         .bind(r.relances_nocturnes)
@@ -1007,6 +1012,7 @@ impl PgEnt {
         .bind(r.aides_deduites)
         .bind(actor)
         .bind(r.accord_payeur_credit)
+        .bind(r.lot_prelevement_jour)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -1089,6 +1095,8 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
+        // Hors de la passe : l'aperçu verrouille les foyers et s'annule lui-même.
+        self.annoncer_lot_prelevement(etab, jour).await?;
         Ok(bilan)
     }
 
