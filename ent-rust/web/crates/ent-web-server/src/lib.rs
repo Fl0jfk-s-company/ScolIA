@@ -94,7 +94,10 @@ fn origine_stockage(get: impl Fn(&str) -> Option<String>) -> Option<String> {
     };
     // Rien d'autre qu'un hôte simple n'entre dans l'en-tête.
     let labo = var("ENT_ENV").is_some_and(|e| {
-        matches!(e.to_ascii_lowercase().as_str(), "lab" | "labo" | "test" | "dev")
+        matches!(
+            e.to_ascii_lowercase().as_str(),
+            "lab" | "labo" | "test" | "dev"
+        )
     });
     // En clair seulement en labo : jamais de fichier d'élève envoyé sans chiffrement.
     let schema_admis = schema == "https" || (labo && schema == "http");
