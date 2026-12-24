@@ -208,7 +208,9 @@ impl PgEnt {
         let ids: Vec<Uuid> = demandes.iter().map(|d| d.0).collect();
         let creneaux: Vec<(Uuid, Uuid, chrono::NaiveTime, chrono::NaiveTime, Option<String>)> = sqlx::query_as(
             "SELECT c.id, c.demande_id, c.debut, c.fin,
-                    (SELECT u.display_name FROM ent_user u WHERE u.id = c.retenu_user_id)
+                    CASE WHEN c.retenu_user_id IS NOT NULL THEN COALESCE((SELECT trim(concat_ws(' ', p.prenom, p.nom)) FROM ent_personne p
+                        WHERE p.etablissement_id = $1 AND p.user_id = c.retenu_user_id AND p.fusionnee_dans IS NULL LIMIT 1),
+                      (SELECT u.display_name FROM ent_user u WHERE u.id = c.retenu_user_id), 'Membre du personnel') END
                FROM ent_rsv_creneau c WHERE c.etablissement_id = $1 AND c.demande_id = ANY($2) ORDER BY c.debut, c.id",
         )
         .bind(etab)
@@ -217,10 +219,11 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let reponses: Vec<(Uuid, Uuid, String, bool)> = sqlx::query_as(
-            "SELECT r.creneau_id, r.user_id, u.display_name, r.disponible
+            "SELECT r.creneau_id, r.user_id, COALESCE((SELECT trim(concat_ws(' ', p.prenom, p.nom)) FROM ent_personne p
+                        WHERE p.etablissement_id = $1 AND p.user_id = r.user_id AND p.fusionnee_dans IS NULL LIMIT 1),
+                      (SELECT u.display_name FROM ent_user u WHERE u.id = r.user_id), 'Membre du personnel'), r.disponible
                FROM ent_rsv_reponse r
                JOIN ent_rsv_creneau c ON c.etablissement_id = r.etablissement_id AND c.id = r.creneau_id
-               JOIN ent_user u ON u.id = r.user_id
               WHERE r.etablissement_id = $1 AND c.demande_id = ANY($2) AND ($3 OR r.user_id = $4)
               ORDER BY r.repondu_le, r.user_id",
         )

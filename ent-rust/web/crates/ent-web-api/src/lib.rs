@@ -128,6 +128,7 @@ pub use personnels_invitation::SaisieAcceptation;
 mod absences_boursiers;
 mod alertes_suivi;
 mod appel_hors_ligne;
+mod automatismes;
 mod dispenses_presence;
 mod dossier_annuel;
 pub mod internat;

@@ -1027,6 +1027,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::competences_c2::routes());
     let r = r.merge(crate::competences_c7::routes());
     let r = r.merge(crate::competences_c3::routes());
+    let r = r.merge(crate::competences_c3b::routes());
+    let r = r.merge(crate::competences_c3c::routes());
     let r = r.merge(crate::bourses_b0::routes());
     let r = r.merge(crate::pilotage::routes());
     let r = r.merge(crate::postbac::routes());
@@ -1062,6 +1064,8 @@ pub fn router() -> Router<AppState> {
     // Départ guidé d'un agent (socle 6, lot P7 : `personnels_depart.rs`).
     let r = r.merge(crate::personnels_depart::routes());
     let r = r.merge(crate::remplacements_surveillants::routes());
+    // Automatismes (socle 31, lot AU2 : `automatismes.rs`).
+    let r = r.merge(crate::automatismes::routes());
     // Périscolaire et transports (socle 43, lots P0 et T0 : `periscolaire.rs`).
     let r = r.merge(crate::periscolaire::routes());
     // Planning de service des personnels non enseignants (socle 6, lot P15a : `personnels_planning.rs`).
