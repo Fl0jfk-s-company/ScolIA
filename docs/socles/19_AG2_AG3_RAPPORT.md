@@ -50,3 +50,5 @@ Remplace les limites ci-dessus sur la modification d'une réservation, l'écran 
 * **Gestionnaires** : ni délai minimal ni horizon (déjà le cas, désormais testé).
 * **Mobile** (personnel, depuis l'agenda) : planning du jour, réservation, série, collègue, mes réservations, déplacement, annulation. Grille de la semaine, règles et validation : web.
 * **Non repris** : couleurs choisies par matière, « mes salles du jour » sur l'accueil, réservation par l'assistant.
+
+**Vérifié (2026-12-24)** : compilation `ent-db` + `ent-api` ; 8 tests `tests_agenda_ag3`, 12 `tests_agenda_ag0` (rd06 et rd07 échouent en parallèle sur la base partagée, passent seuls), 11 `tests_structure_s2`, 19 tests web `agenda` (rendu serveur). **Non vérifié** : hydratation wasm, écrans dans un navigateur, compilation et tests Android et iOS, suite complète. Les tests `ent-db` ont été lancés avec une liste réduite de modules de test (mémoire de la machine), restaurée ensuite.
