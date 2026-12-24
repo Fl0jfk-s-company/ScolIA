@@ -309,7 +309,7 @@ impl Document {
             Some(Style::Classique) => {
                 self.assurer(52.0);
                 self.colonne(
-                    &texte.to_uppercase(),
+                    texte,
                     MARGE_G,
                     MARGE_D,
                     Police::TimesGras,
