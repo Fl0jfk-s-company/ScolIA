@@ -231,6 +231,55 @@ pub fn phrase_proteges(n: u32) -> Option<String> {
     }
 }
 
+/// Exemples de questions, chacun avec les droits dont **un seul** suffit à le proposer. Affichage seulement : le serveur décide.
+const SUGGESTIONS: &[(&[&str], &str)] = &[
+    (
+        &["eleves.annuaire", "eleves.lire"],
+        "Combien d'élèves par niveau ?",
+    ),
+    (
+        &["absences.lire"],
+        "Absences non justifiées des 3e depuis 7 jours ?",
+    ),
+    (
+        &["absences.lire"],
+        "Quels élèves de 4e ont le plus de retards ?",
+    ),
+    (&["notes.lire"], "Quelle est la moyenne par niveau ?"),
+    (&["notes.lire"], "Quels élèves de 3e sont en difficulté ?"),
+    (&["facturation.lire"], "Factures impayées ?"),
+    (&["eleves.gerer"], "Combien d'élèves sans compte ?"),
+    (&["discipline.alertes.lire"], "Alertes CPE ouvertes ?"),
+];
+
+pub fn suggestions(a: impl Fn(&str) -> bool) -> Vec<&'static str> {
+    SUGGESTIONS
+        .iter()
+        .filter(|(droits, _)| droits.iter().any(|d| a(d)))
+        .map(|(_, q)| *q)
+        .collect()
+}
+
+/// Élèves nommés par une réponse : (lien vers leur page, libellé). Seuls les liens internes à l'ENT web sont suivis.
+pub fn eleves_de_la_reponse(donnees: &serde_json::Value) -> Vec<(Option<String>, String)> {
+    let Some(l) = donnees.get("eleves").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    let texte =
+        |e: &serde_json::Value, c: &str| e.get(c).and_then(|v| v.as_str()).map(str::to_string);
+    l.iter()
+        .filter_map(|e| {
+            let nom = texte(e, "nom")?;
+            let prenom = texte(e, "prenom").unwrap_or_default();
+            let classe = texte(e, "classe")
+                .map(|c| format!(" ({c})"))
+                .unwrap_or_default();
+            let lien = texte(e, "lien").filter(|l| l.starts_with("/web/"));
+            Some((lien, format!("{prenom} {nom}{classe}")))
+        })
+        .collect()
+}
+
 pub fn demandeur_lisible(code: &str) -> &'static str {
     match code {
         "responsable" => "Demandée par un responsable",
@@ -401,5 +450,40 @@ mod tests {
         let tous = liens_panneau(true, true);
         assert!(tous.iter().any(|(_, a)| a.ends_with("/journal")));
         assert!(tous.iter().any(|(_, a)| a.ends_with("/reglages")));
+    }
+}
+
+#[cfg(test)]
+mod tests_questions {
+    use super::*;
+
+    #[test]
+    fn les_exemples_suivent_les_droits() {
+        assert!(suggestions(|_| false).is_empty());
+        let vs = suggestions(|d| d == "absences.lire");
+        assert!(
+            !vs.is_empty()
+                && vs
+                    .iter()
+                    .all(|q| !q.contains("Factures") && !q.contains("moyenne"))
+        );
+    }
+
+    #[test]
+    fn les_eleves_nommes_ne_suivent_que_des_liens_de_lent() {
+        let d = serde_json::json!({ "eleves": [
+            { "nom": "Martin", "prenom": "Léa", "classe": "3B", "lien": "/web/eleves/1" },
+            { "nom": "Durand", "lien": "https://exemple.invalid/x" },
+        ]});
+        let l = eleves_de_la_reponse(&d);
+        assert_eq!(
+            l[0],
+            (
+                Some("/web/eleves/1".to_string()),
+                "Léa Martin (3B)".to_string()
+            )
+        );
+        assert_eq!(l[1].0, None);
+        assert!(eleves_de_la_reponse(&serde_json::Value::Null).is_empty());
     }
 }
