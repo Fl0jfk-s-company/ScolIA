@@ -22,6 +22,15 @@ const METHODES: [(&str, &str); 5] = [
 /// vie scolaire, personnels, services d'enseignement). Une nouvelle source de routes doit être ajoutée ici (le test d'inventaire compare avec les fichiers de `src/`).
 pub const SOURCES: &[&str] = &[
     include_str!("../../src/routes.rs"),
+    include_str!("../../src/examens_errata.rs"),
+    include_str!("../../src/paie_dsn.rs"),
+    include_str!("../../src/paie_rh23.rs"),
+    include_str!("../../src/paie_rh24.rs"),
+    include_str!("../../src/paie_rh25.rs"),
+    include_str!("../../src/paie_rh26.rs"),
+    include_str!("../../src/paie_rh2c.rs"),
+    include_str!("../../src/paie_rh8.rs"),
+    include_str!("../../src/paie_rh9.rs"),
     include_str!("../../src/cdi.rs"),
     include_str!("../../src/materiel.rs"),
     include_str!("../../src/messagerie_m3.rs"),
@@ -272,6 +281,15 @@ pub const SOURCES: &[&str] = &[
 /// Fichiers de `src/` contenant `.route(` : doit être couvert par `SOURCES`.
 pub const NOMS_SOURCES: &[&str] = &[
     "routes.rs",
+    "examens_errata.rs",
+    "paie_dsn.rs",
+    "paie_rh23.rs",
+    "paie_rh24.rs",
+    "paie_rh25.rs",
+    "paie_rh26.rs",
+    "paie_rh2c.rs",
+    "paie_rh8.rs",
+    "paie_rh9.rs",
     "cdi.rs",
     "comptabilite.rs",
     "comptabilite_reglementaire.rs",
