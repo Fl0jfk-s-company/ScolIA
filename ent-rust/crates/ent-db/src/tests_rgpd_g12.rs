@@ -397,7 +397,7 @@ async fn g12_l_effacement_des_avis_garde_absences_sante_et_argent() {
     let (vise, parent) = (cast.eleve_tom_id, cast.parent_tom.user_id);
     const UN: &str = "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND eleve_id = $2 AND destinataire_user_id = $3 AND kind = ";
     let gardes = ["absence_constatee", "vie_scolaire.absence_inquietante", "retard", "sante.passage_infirmerie",
-                  "infirmerie_passage", "accueil_sortie", "regie", "facture.emise", "nature_inconnue"];
+                  "infirmerie_passage", "accueil_sortie", "regie", "postbac_bts", "facture.emise", "nature_inconnue"];
     for k in gardes.iter().chain(&["annonce", "rdv_pris", "travail_retire"]) {
         assert!(notifier_brut(&ent, etab, vise, parent, k).await, "{k}");
     }
