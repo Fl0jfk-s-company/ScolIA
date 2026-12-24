@@ -2764,7 +2764,6 @@ pub(crate) async fn facturer_absence_prolongee(
     Ok(res)
 }
 
-/// Année scolaire contenant `date` selon les paramètres de l'établissement.
 /// Date d'entrée retenue pour facturer (même règle que la génération annuelle).
 pub(crate) async fn depuis_pour_facturer(
     conn: &mut PgConnection,
@@ -2775,6 +2774,7 @@ pub(crate) async fn depuis_pour_facturer(
     crate::finances_regime::depuis_facturation(conn, etab, annee, eleve).await
 }
 
+/// Année scolaire contenant `date` selon les paramètres de l'établissement.
 pub(crate) fn annee_de(p: &Params, date: NaiveDate) -> String {
     let debut = if date.month() as i16 >= p.mois_debut {
         date.year()

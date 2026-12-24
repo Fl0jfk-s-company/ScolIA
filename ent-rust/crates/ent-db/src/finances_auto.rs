@@ -133,7 +133,20 @@ pub(crate) async fn retirer_lignes_brouillon(
     eleve: Option<Uuid>,
     foyer: Option<Uuid>,
 ) -> Result<(), EntDbError> {
-    let pieces: Vec<Uuid> = sqlx::query_scalar(
+    let pieces = effacer_lignes_brouillon(conn, etab, motif_cle, eleve, foyer).await?;
+    solder_brouillons(conn, etab, &pieces).await
+}
+
+/// Supprime les lignes et rend les brouillons touchés, sans les solder : l'appelant le fait une fois les
+/// nouvelles lignes posées, pour garder le même brouillon (et sa mise de côté).
+async fn effacer_lignes_brouillon(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    motif_cle: &str,
+    eleve: Option<Uuid>,
+    foyer: Option<Uuid>,
+) -> Result<Vec<Uuid>, EntDbError> {
+    let mut pieces: Vec<Uuid> = sqlx::query_scalar(
         "DELETE FROM ent_fac_ligne l USING ent_fac_facture f
           WHERE f.id = l.facture_id AND f.etablissement_id = l.etablissement_id AND f.statut = 'brouillon'
             AND l.etablissement_id = $1 AND l.source_cle LIKE $2
@@ -147,10 +160,9 @@ pub(crate) async fn retirer_lignes_brouillon(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    if !pieces.is_empty() {
-        solder_brouillons(conn, etab, &pieces).await?;
-    }
-    Ok(())
+    pieces.sort_unstable();
+    pieces.dedup();
+    Ok(pieces)
 }
 
 /// Recalcule le total de brouillons et supprime ceux qui n'ont plus de ligne.
@@ -260,7 +272,8 @@ async fn sources(
     Ok(out)
 }
 
-/// Montant facturé par foyer (hors gestes, aides et bourses) sur le périmètre d'une source.
+/// Montant facturé par foyer (hors gestes, aides et bourses) sur le périmètre d'une source. Le geste fait à un élève revient à
+/// sa famille : la part d'un organisme payeur n'y entre pas.
 async fn base_par_foyer(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -277,6 +290,8 @@ async fn base_par_foyer(
             AND COALESCE(ar.categorie, l.categorie, '') <> 'bourse'
             AND COALESCE(l.source_cle, '') NOT LIKE 'exc:%' AND COALESCE(l.source_cle, '') NOT LIKE 'aide:%'
             AND COALESCE(l.source_cle, '') NOT LIKE '%:bourse:%'
+            AND ($4::uuid IS NOT NULL OR NOT EXISTS (SELECT 1 FROM ent_fin_compte k
+                  WHERE k.etablissement_id = f.etablissement_id AND k.foyer_id = f.foyer_id AND k.type_debiteur = 'organisme'))
             AND ($5 = 'toutes' OR COALESCE(ar.categorie, l.categorie) = $5)
           GROUP BY f.foyer_id ORDER BY f.foyer_id",
     )
@@ -340,6 +355,27 @@ async fn cible_par_foyer(
         .collect())
 }
 
+/// Ce que chaque foyer doit pour l'année, bourses et avoirs déduits, avant gestes et aides.
+async fn nets_par_foyer(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    annee: &str,
+) -> Result<HashMap<Uuid, i64>, EntDbError> {
+    let rows: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT f.foyer_id, sum(l.quantite::bigint * l.montant_unitaire_centimes)::bigint
+           FROM ent_fac_ligne l JOIN ent_fac_facture f ON f.etablissement_id = l.etablissement_id AND f.id = l.facture_id
+          WHERE l.etablissement_id = $1 AND f.annee_scolaire = $2
+            AND COALESCE(l.source_cle, '') NOT LIKE 'exc:%' AND COALESCE(l.source_cle, '') NOT LIKE 'aide:%'
+          GROUP BY f.foyer_id",
+    )
+    .bind(etab)
+    .bind(annee)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(rows.into_iter().collect())
+}
+
 /// Aligne les lignes d'une année sur les gestes et les aides en vigueur. Ne touche jamais une pièce émise : l'écart est posé en
 /// brouillon (ligne en moins, ou complément quand un geste déjà émis est retiré).
 pub(crate) async fn synchroniser_ajustements(
@@ -357,8 +393,16 @@ pub(crate) async fn synchroniser_ajustements(
     .map_err(db)?;
     let p = params_tx(conn, etab).await?;
     let mut changes = 0;
+    let mut nets = nets_par_foyer(conn, etab, annee).await?;
     for s in sources(conn, etab, annee, aides).await? {
-        let cible = cible_par_foyer(conn, etab, &p, annee, &s).await?;
+        let mut cible = cible_par_foyer(conn, etab, &p, annee, &s).await?;
+        // Gestes, aides et bourses cumulés ne dépassent jamais ce que le foyer doit : le premier accordé passe d'abord.
+        for (foyer, montant) in &mut cible {
+            let net = nets.entry(*foyer).or_insert(0);
+            *montant = (*montant).min((*net).max(0));
+            *net -= *montant;
+        }
+        cible.retain(|_, m| *m > 0);
         let poses: Vec<(Uuid, i64, i64, i64)> = sqlx::query_as(
             "SELECT f.foyer_id,
                     COALESCE(-sum(l.quantite::bigint * l.montant_unitaire_centimes) FILTER (WHERE f.statut <> 'brouillon'), 0)::bigint,
@@ -607,13 +651,30 @@ pub(crate) async fn rafraichir_brouillons(
         if voulu == present {
             continue;
         }
+        // Un avoir (départ, régime, absence) s'appuie déjà sur une de ces lignes : les remplacer le ferait mentir, et la base
+        // l'interdit. L'avoir porte la correction ; le brouillon reste tel quel.
+        let (portees,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM ent_fac_ligne a
+                JOIN ent_fac_ligne l ON l.etablissement_id = a.etablissement_id AND l.id = a.ligne_origine_id
+                JOIN ent_fac_facture f ON f.etablissement_id = l.etablissement_id AND f.id = l.facture_id
+               WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.source_cle LIKE $3 || ':%' AND f.statut = 'brouillon')",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .bind(&prefixe)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+        if portees {
+            continue;
+        }
         let mut sp = conn.begin().await.map_err(db)?;
         let motif = if a_de_l_emis {
             format!("{prefixe}:{eleve}:bourse:%")
         } else {
             format!("{prefixe}:{eleve}:%")
         };
-        retirer_lignes_brouillon(&mut sp, etab, &motif, Some(eleve), None).await?;
+        let pieces = effacer_lignes_brouillon(&mut sp, etab, &motif, Some(eleve), None).await?;
         let refaites = if a_de_l_emis {
             let lignes = attendues
                 .iter()
@@ -646,6 +707,7 @@ pub(crate) async fn rafraichir_brouillons(
             .is_ok()
         };
         if refaites {
+            solder_brouillons(&mut sp, etab, &pieces).await?;
             sp.commit().await.map_err(db)?;
             recalcules += 1;
         } else {
@@ -1158,7 +1220,21 @@ impl PgEnt {
                 }
             }
         };
-        let statut = if direction || poids <= seuil {
+        // Plusieurs petits gestes au même élève ou au même foyer comptent ensemble : le seuil ne se contourne pas en les découpant.
+        let (deja,): (i64,) = sqlx::query_as(
+            "SELECT COALESCE(sum(montant_centimes), 0)::bigint FROM ent_fin_exception
+              WHERE etablissement_id = $1 AND annee_scolaire = $2 AND statut = 'active' AND decide_par IS NULL
+                AND eleve_id IS NOT DISTINCT FROM $3 AND foyer_id IS NOT DISTINCT FROM $4 AND cree_par = $5",
+        )
+        .bind(etab)
+        .bind(&annee)
+        .bind(b.eleve_id)
+        .bind(b.foyer_id)
+        .bind(actor)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        let statut = if direction || poids.saturating_add(deja) <= seuil {
             "active"
         } else {
             "a_valider"
@@ -1286,16 +1362,17 @@ impl PgEnt {
             .await?;
         let mut tx = self.fin_tx(etab).await?;
         let rows = sqlx::query(
-            "SELECT f.id, f.type_piece, f.foyer_id, COALESCE(NULLIF(btrim(fo.libelle), ''), 'Foyer ' || left(f.foyer_id::text, 8)) AS foyer,
+            "WITH payeurs AS MATERIALIZED (
+                SELECT DISTINCT ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) AS foyer_id FROM ent_eleve_lien l
+                 WHERE l.etablissement_id = $1 AND l.est_payeur AND l.suspendu_le IS NULL)
+             SELECT f.id, f.type_piece, f.foyer_id, COALESCE(NULLIF(btrim(fo.libelle), ''), 'Foyer ' || left(f.foyer_id::text, 8)) AS foyer,
                     f.libelle, f.annee_scolaire, f.total_centimes, f.mise_de_cote_le IS NOT NULL AS cote, f.origine,
                     (SELECT sum(a.total_centimes)::bigint FROM ent_fac_facture a
                       WHERE a.etablissement_id = f.etablissement_id AND a.foyer_id = f.foyer_id AND a.type_piece = 'facture'
                         AND a.origine = 'annuelle' AND a.statut <> 'brouillon' AND a.annee_scolaire =
                             (split_part(f.annee_scolaire, '-', 1)::int - 1)::text || '-' || split_part(f.annee_scolaire, '-', 1)
                     ) AS avant,
-                    EXISTS (SELECT 1 FROM ent_eleve_lien l WHERE l.etablissement_id = f.etablissement_id
-                              AND l.est_payeur AND l.suspendu_le IS NULL
-                              AND ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) = f.foyer_id) AS payeur,
+                    EXISTS (SELECT 1 FROM payeurs y WHERE y.foyer_id = f.foyer_id) AS payeur,
                     EXISTS (SELECT 1 FROM ent_fin_compte c WHERE c.etablissement_id = f.etablissement_id
                               AND c.foyer_id = f.foyer_id AND c.type_debiteur = 'organisme') AS organisme
                FROM ent_fac_facture f
@@ -1497,8 +1574,25 @@ impl PgEnt {
             return Err(invalide("entre 1 et 500 déductions"));
         }
         let mut tx = self.fin_tx(etab).await?;
+        let mut vues = BTreeSet::new();
         for c in &b.deductions {
             exiger_piece_connue(&mut tx, etab, "facture", c.facture_id).await?;
+            if !vues.insert((&c.piece, c.piece_id, c.facture_id)) {
+                return Err(invalide("une déduction est présente deux fois"));
+            }
+        }
+        // Comptes verrouillés avant de lire les crédits : deux validations simultanées ne déduisent pas deux fois la même somme.
+        let ids: Vec<Uuid> = b.deductions.iter().map(|c| c.facture_id).collect();
+        let foyers: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT DISTINCT foyer_id FROM ent_fac_facture WHERE etablissement_id = $1 AND id = ANY($2) ORDER BY foyer_id",
+        )
+        .bind(etab)
+        .bind(&ids)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for foyer in foyers {
+            verrou_foyer(&mut tx, etab, foyer).await?;
         }
         let proposees = credits_tx(&mut tx, etab).await?;
         let mut total = 0;
@@ -1511,7 +1605,6 @@ impl PgEnt {
             if !d.accord {
                 return Err(conflit("ce foyer n'a pas donné son accord pour déduire son avance"));
             }
-            verrou_foyer(&mut tx, etab, d.foyer_id).await?;
             crate::finances_sepa::imputer_credit_tx(
                 &mut tx,
                 etab,
