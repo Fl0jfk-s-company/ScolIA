@@ -1989,6 +1989,7 @@ async fn passe_de_facturation_cas_limites() {
     let avant = lignes_foyer(&ent, etab, reste.1).await.iter().map(|l| l.1).sum::<i64>();
     let piece = brouillons(&ent, etab, reste.1, "facture").await[0];
     ent.mettre_de_cote_for_actor(etab, u, r, piece, true).await.unwrap();
+    exec_corrige(&ent, "UPDATE ent_eleve_scolarisation SET date_sortie = '2031-01-15' WHERE eleve_id = $1 AND date_sortie IS NULL", &[part.0]).await;
     {
         let mut tx = ent.fin_tx(etab).await.unwrap();
         crate::finances::facturer_sortie(&mut tx, etab, part.0, d(2031, 1, 15), Uuid::new_v4(), None, crate::outbox::Causalite::default())
