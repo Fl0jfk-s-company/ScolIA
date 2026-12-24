@@ -758,7 +758,16 @@ async fn as3_justificatif_texte_vu_non_conserve_et_retrait() {
     assert!(introuvable(ent.retirer_justificatif_for_actor(etab, cast.parent_tom.user_id, "parent", ep.id, j.id).await));
     let r = ent.retirer_justificatif_for_actor(etab, parent, "parent", ep.id, j.id).await.unwrap();
     assert_eq!(r.presente, "retire");
-    assert_eq!(n(&ent, "SELECT count(*) FROM ent_asd_justificatif WHERE etablissement_id = $1 AND presente = 'retire'", etab, Uuid::nil()).await, 1);
+    // « À faire » : rien à redemander tant qu'un motif reste ; le dernier retiré, la famille est de nouveau invitée à justifier.
+    let absence: Uuid = sqlx::query_scalar("SELECT absence_legacy_id FROM ent_asd_absence WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab).bind(ep.id).fetch_one(ent.pool_verif()).await.unwrap();
+    const A_JUSTIFIER: &str = "SELECT count(*) FROM ent_afaire WHERE etablissement_id = $1 AND objet_id = $2
+        AND nature_code = 'vs.justifier_absence' AND close_le IS NULL";
+    assert_eq!(n(&ent, A_JUSTIFIER, etab, absence).await, 0);
+    let r2 = ent.retirer_justificatif_for_actor(etab, cpe, "cpe", ep.id, j2.id).await.unwrap();
+    assert_eq!(r2.presente, "retire");
+    assert!(n(&ent, A_JUSTIFIER, etab, absence).await > 0, "la famille est de nouveau invitée à justifier");
+    assert_eq!(n(&ent, "SELECT count(*) FROM ent_asd_justificatif WHERE etablissement_id = $1 AND presente = 'retire'", etab, Uuid::nil()).await, 2);
     // L'autre famille ne dépose pas non plus (introuvable, comme pour un épisode inexistant).
     let dep = DepotJustificatif { texte: Some("x".into()), ..Default::default() };
     assert!(introuvable(ent.deposer_justificatif_for_actor(etab, cast.parent_tom.user_id, "parent", ep.id, dep.clone(), None).await));

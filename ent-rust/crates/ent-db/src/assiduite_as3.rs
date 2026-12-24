@@ -1843,18 +1843,28 @@ impl PgEnt {
         .await?;
         let r = Self::justificatif_ligne(&mut tx, etab, id, true).await?;
         // « À faire » : la famille n'a plus rien à justifier, la vie scolaire a un motif à trancher.
-        if let Some(ancienne) = ep.absence_legacy_id {
-            for (nature, motif) in [
-                ("vs.justifier_absence", crate::afaire::MotifClotureAfaire::Faite),
-                ("vs.trancher_justificatif", crate::afaire::MotifClotureAfaire::SansObjet),
-            ] {
-                crate::afaire_service::resynchroniser_objet(&mut tx, etab, nature, ancienne, motif, Some(acteur), chrono::Utc::now())
-                    .await?;
-            }
-        }
+        Self::resynchroniser_a_faire_absence(&mut tx, etab, ep.absence_legacy_id, acteur).await?;
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&publies);
         Ok(r)
+    }
+
+    /// Remet « À faire » d'accord avec les motifs déposés : à justifier par la famille, ou à trancher par la vie scolaire.
+    async fn resynchroniser_a_faire_absence(
+        c: &mut PgConnection,
+        etab: Uuid,
+        absence_ancienne: Option<Uuid>,
+        acteur: Uuid,
+    ) -> Result<(), EntDbError> {
+        let Some(ancienne) = absence_ancienne else { return Ok(()) };
+        for (nature, motif) in [
+            ("vs.justifier_absence", crate::afaire::MotifClotureAfaire::Faite),
+            ("vs.trancher_justificatif", crate::afaire::MotifClotureAfaire::SansObjet),
+        ] {
+            crate::afaire_service::resynchroniser_objet(&mut *c, etab, nature, ancienne, motif, Some(acteur), chrono::Utc::now())
+                .await?;
+        }
+        Ok(())
     }
 
     async fn justificatif_ligne(
@@ -2026,6 +2036,15 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let r = Self::justificatif_ligne(&mut tx, etab, justificatif_id, false).await?;
+        // « À faire » : sans autre motif déposé, la famille est de nouveau invitée à justifier.
+        let (ancienne,): (Option<Uuid>,) =
+            sqlx::query_as("SELECT absence_legacy_id FROM ent_asd_absence WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(absence_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+        Self::resynchroniser_a_faire_absence(&mut tx, etab, ancienne, acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(r)
     }
