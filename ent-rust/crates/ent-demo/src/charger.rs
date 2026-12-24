@@ -831,8 +831,10 @@ pub async fn charger_sante(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> R
     Ok(n)
 }
 
+/// Jour civil de l'établissement (Paris) : une date UTC est la veille entre minuit à Paris et minuit UTC, et le cercle
+/// de soins refuse alors la désignation comme rétroactive.
 fn ent_demo_jour() -> NaiveDate {
-    chrono::Utc::now().date_naive()
+    domain_eleve::horloge::jour_paris()
 }
 
 /// Palier 9 : enseignements (fichier 08) : un cours par couple (classe, matière) et le professeur qui le tient, avec le

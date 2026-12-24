@@ -120,6 +120,49 @@ pub struct FormuleRepasDto {
     pub annulation_forfait_permise: bool,
 }
 
+/// Une ligne du calendrier des droits : un jour, un service, un droit et sa phrase fixe (jamais un motif saisi).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct LigneDroitRepasDto {
+    pub jour: NaiveDate,
+    pub activite_id: Uuid,
+    /// `du`, `non_du`, `hors_droit` ou `rien`.
+    pub statut: String,
+    #[serde(default)]
+    pub cause: Option<String>,
+    #[serde(default)]
+    pub causes: Vec<String>,
+    pub explication: String,
+}
+
+/// Horaires et jours d'ouverture d'un service ; `debut` et `fin` vont ensemble (« HH:MM:SS »).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct HorairesServiceSaisie {
+    pub debut: Option<String>,
+    pub fin: Option<String>,
+    pub lun: bool,
+    pub mar: bool,
+    pub mer: bool,
+    pub jeu: bool,
+    pub ven: bool,
+    pub sam: bool,
+    pub dim: bool,
+}
+
+/// Formule d'un service (forfait, réservation, ticket) ; heures « HH:MM:SS ».
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct FormuleRepasSaisie {
+    pub activite_id: Uuid,
+    pub code: String,
+    pub ouverte_dp: bool,
+    pub ouverte_internes: bool,
+    pub ouverte_externes: bool,
+    pub ouverte_commensaux: bool,
+    pub heure_limite_reservation: Option<String>,
+    pub veille: bool,
+    pub heure_limite_annulation: Option<String>,
+    pub annulation_forfait_permise: bool,
+}
+
 #[derive(Serialize)]
 struct ScanBody<'a> {
     badge: &'a str,
@@ -201,5 +244,79 @@ impl ApiClient {
     /// `GET /repas/formules`.
     pub async fn formules_repas(&self) -> Result<Vec<FormuleRepasDto>, ApiError> {
         self.appel(Methode::Get, "/repas/formules", None).await
+    }
+    /// `POST /repas/points-service` : crée un point de service (`id` absent) ou renomme / active-désactive.
+    pub async fn poser_point_service_repas(
+        &self,
+        id: Option<Uuid>,
+        libelle: &str,
+        actif: bool,
+    ) -> Result<PointServiceDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/repas/points-service",
+            Some(serde_json::json!({ "id": id, "libelle": libelle, "actif": actif })),
+        )
+        .await
+    }
+
+    /// `POST /repas/services/{id}/horaires` : remplace horaires et jours d'ouverture d'un service.
+    pub async fn poser_horaires_service_repas(
+        &self,
+        service: Uuid,
+        horaires: &HorairesServiceSaisie,
+    ) -> Result<(), ApiError> {
+        let corps =
+            serde_json::to_value(horaires).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            &format!("/repas/services/{service}/horaires"),
+            Some(corps),
+        )
+        .await
+    }
+
+    /// `POST /repas/formules` : crée ou met à jour la formule d'un service (un code par service).
+    pub async fn poser_formule_repas(
+        &self,
+        formule: &FormuleRepasSaisie,
+    ) -> Result<FormuleRepasDto, ApiError> {
+        let corps = serde_json::to_value(formule).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(Methode::Post, "/repas/formules", Some(corps))
+            .await
+    }
+
+    /// `GET /eleves/{id}/repas/droits?du=&au=` : calendrier des droits d'un élève (mêmes accès que la
+    /// section « repas » du dossier).
+    pub async fn droits_repas_eleve(
+        &self,
+        eleve: Uuid,
+        du: NaiveDate,
+        au: NaiveDate,
+    ) -> Result<Vec<LigneDroitRepasDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/eleves/{eleve}/repas/droits?du={du}&au={au}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /repas/non-repas` : non-repas posé par le personnel, cause codée, jamais de texte libre.
+    pub async fn poser_non_repas(
+        &self,
+        eleve: Uuid,
+        activite: Uuid,
+        jour: NaiveDate,
+        cause: &str,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            "/repas/non-repas",
+            Some(serde_json::json!({
+                "eleve_id": eleve, "activite_id": activite, "jour": jour, "cause": cause
+            })),
+        )
+        .await
     }
 }

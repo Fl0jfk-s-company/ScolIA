@@ -39,6 +39,7 @@ pub(crate) async fn envoyer(
         Methode::Get => Request::get(url),
         Methode::Post => Request::post(url),
         Methode::Put => Request::put(url),
+        Methode::Patch => Request::patch(url),
         Methode::Delete => Request::delete(url),
     };
     req = req.header("Accept", "application/json");
@@ -75,6 +76,7 @@ pub(crate) async fn envoyer(
         Methode::Get => client.get(url),
         Methode::Post => client.post(url),
         Methode::Put => client.put(url),
+        Methode::Patch => client.patch(url),
         Methode::Delete => client.delete(url),
     };
     req = req.header("Accept", "application/json");

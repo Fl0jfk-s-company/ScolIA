@@ -290,6 +290,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("apprentissage/cfa") view=modules::apprentissage_cfa::PageApprentissageCfa/>
                     <Route path=path!("apprentissage/imports") view=modules::apprentissage_imports::PageApprentissageImports/>
                     <Route path=path!("imports/siecle") view=modules::import_siecle::PageImportSiecle/>
+                    <Route path=path!("imports/sts") view=modules::import_sts::PageImportSts/>
                     <Route path=path!("apprentissage/contrats") view=modules::apprentissage_contrats::PageApprentissageContrats/>
                     <Route path=path!("bourses/aides") view=modules::bourses::PageAidesLocales/>
                     <Route path=path!("messages") view=modules::messagerie::PageMessages/>
@@ -415,6 +416,17 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("plans-apurement") view=modules::plans_apurement::PagePlansApurement/>
                         <Route path=path!("pilotage-paiements") view=modules::pilotage_paiements::PagePilotagePaiements/>
                         <Route path=path!("surendettement") view=modules::surendettement::PageSurendettement/>
+                        <Route path=path!("rh/mes-bulletins") view=modules::paie_bulletins::PageMesBulletins/>
+                        <Route path=path!("paie/bulletins") view=modules::paie_bulletins::PageBulletinsDirection/>
+                        <Route path=path!("repas/reglages") view=modules::restauration_reglages::PageReglagesRestauration/>
+                        <Route path=path!("internat/sorties") view=modules::internat::sorties::PageInternatSorties/>
+                        <Route path=path!("internat/securite") view=modules::internat::securite::PageInternatSecurite/>
+                        <Route path=path!("internat/vie") view=modules::internat::vie::PageInternatVie/>
+                        <Route path=path!("internat/hebergement") view=modules::internat::hebergement::PageInternatHebergement/>
+                        <Route path=path!("internat/vigilances") view=modules::internat::vigilances::PageInternatVigilances/>
+                        <Route path=path!("edt/demandes") view=modules::edt_demandes::PageMesDemandesEdt/>
+                        <Route path=path!("edt/demandes/file") view=modules::edt_demandes::PageFileDemandesEdt/>
+                        <Route path=path!("edt/abonnements") view=modules::edt_abonnements::PageAbonnementsEdt/>
                         <Route path=path!("inclusion/parametres") view=modules::inclusion::PageParametresInclusion/>
                         <Route path=path!("personnels/missions/types") view=modules::personnels_types_mission::PageTypesMission/>
                         <Route path=path!("personnels/equipes") view=modules::personnels_equipes::PageEquipes/>
