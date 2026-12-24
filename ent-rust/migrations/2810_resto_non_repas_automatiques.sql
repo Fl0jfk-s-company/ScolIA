@@ -28,8 +28,8 @@ SELECT x.etablissement_id, x.eleve_id, a.id, x.jour, x.cause, x.source_socle
                                         interval '1 day') j
      CROSS JOIN (VALUES ('midi', TIME '12:30'), ('soir', TIME '19:30')) k(kind, heure)
      WHERE ((s.etat = 'prete' AND sp.etat IN ('inscrit', 'pret'))
-         OR (s.etat = 'en_cours' AND sp.etat IN ('inscrit', 'pret', 'parti'))
-         OR (s.etat = 'terminee' AND sp.etat IN ('parti', 'rentre', 'remis')))
+         OR (s.etat = 'en_cours' AND sp.etat IN ('inscrit', 'pret', 'parti', 'rentre', 'remis', 'parti_seul_autorise'))
+         OR (s.etat IN ('rentree', 'close') AND sp.etat IN ('parti', 'rentre', 'remis', 'parti_seul_autorise')))
        AND (s.debut AT TIME ZONE fz.z) <= j::date + k.heure
        AND (s.fin AT TIME ZONE fz.z) >= j::date + k.heure
     UNION ALL

@@ -142,6 +142,44 @@ async fn voyage_pret_attendu_ailleurs() {
         .bind(Uuid::new_v4()).bind(etab).bind(sortie).bind(cast.eleve_lea_id)
         .execute(ent.pool_verif()).await.expect("participant");
     assert_eq!(ligne(&ent, &cast, a).await, attendu("attendu_ailleurs", "en sortie"));
+    // Voyage parti sans lui : l'élève n'est plus « en sortie », une absence en classe se voit.
+    let participant = "UPDATE ent_sortie_participant SET etat = 'absent_depart' WHERE etablissement_id = $1 AND sortie_id = $2";
+    sql(&ent, "UPDATE ent_sortie SET etat = 'en_cours' WHERE etablissement_id = $1 AND id = $2", etab, sortie).await;
+    sql(&ent, participant, etab, sortie).await;
+    assert_eq!(ligne(&ent, &cast, a).await, present());
+    sql(&ent, &participant.replace("absent_depart", "parti"), etab, sortie).await;
+    assert_eq!(ligne(&ent, &cast, a).await, attendu("attendu_ailleurs", "en sortie"));
+    // Rentré : l'appel de 8 h encore ouvert garde la sortie, et le repas reste retiré.
+    let midi = activite_midi(&ent, etab).await;
+    sqlx::query("UPDATE ent_sortie SET etat = 'rentree', debut = ($3::date - 1 + time '07:00') AT TIME ZONE 'Europe/Paris',
+                        fin = ($3::date + time '09:00') AT TIME ZONE 'Europe/Paris',
+                        rentree_le = ($3::date + time '09:00') AT TIME ZONE 'Europe/Paris' WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab).bind(sortie).bind(jour).execute(ent.pool_verif()).await.expect("retour");
+    assert_eq!(ligne(&ent, &cast, a).await, attendu("attendu_ailleurs", "en sortie"));
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_repas_non_repas_v WHERE etablissement_id = $1 AND eleve_id = $2 AND jour = $3 AND activite_id = $4 AND cause = 'sortie_scolaire'")
+        .bind(etab).bind(cast.eleve_lea_id).bind(jour - chrono::Duration::days(1)).bind(midi).fetch_one(ent.pool_verif()).await.unwrap();
+    assert_eq!(n, 1, "voyage terminé : le repas de la veille ne revient pas sur le compte");
+}
+
+#[tokio::test]
+async fn candidat_absent_a_l_examen_n_est_plus_en_examen() {
+    let Some((ent, cast)) = labo().await else { return };
+    let (a, jour) = appel(&ent, &cast, "Examen").await;
+    let etab = cast.etablissement_id;
+    let annee = ent.referentiel_annee_courante_assuree(etab).await.unwrap();
+    let (session, epreuve, candidat) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    sqlx::query("INSERT INTO ent_exa_session (id, etablissement_id, annee_id, nature, titre, du, au, etat, cree_par) VALUES ($1,$2,$3,'interne',$4,$5,$5,'planifiee',$6)")
+        .bind(session).bind(etab).bind(annee.id).bind(format!("Blanc {session}")).bind(jour).bind(cast.cpe.user_id)
+        .execute(ent.pool_verif()).await.expect("session");
+    sqlx::query("INSERT INTO ent_exa_epreuve (id, etablissement_id, session_id, libelle, nature, debut, duree_minutes, cree_par)
+                 VALUES ($1,$2,$3,'Maths','ecrit', ($4::date + time '07:30') AT TIME ZONE 'Europe/Paris', 120, $5)")
+        .bind(epreuve).bind(etab).bind(session).bind(jour).bind(cast.cpe.user_id).execute(ent.pool_verif()).await.expect("épreuve");
+    sqlx::query("INSERT INTO ent_exa_candidat (id, etablissement_id, epreuve_id, eleve_id) VALUES ($1,$2,$3,$4)")
+        .bind(candidat).bind(etab).bind(epreuve).bind(cast.eleve_lea_id).execute(ent.pool_verif()).await.expect("candidat");
+    assert_eq!(ligne(&ent, &cast, a).await, attendu("attendu_ailleurs", "examen"));
+    sqlx::query("INSERT INTO ent_exa_emargement (id, etablissement_id, candidat_id, statut, saisi_par) VALUES ($1,$2,$3,'absent',$4)")
+        .bind(Uuid::new_v4()).bind(etab).bind(candidat).bind(cast.cpe.user_id).execute(ent.pool_verif()).await.expect("émargement");
+    assert_eq!(ligne(&ent, &cast, a).await, present(), "absent à l'épreuve : l'absence n'est jamais masquée");
 }
 
 #[tokio::test]
@@ -159,12 +197,12 @@ async fn inaptitude_eps_dispense_de_pratique_en_eps_seulement() {
     assert_eq!(ligne(&ent, &cast, eps).await, attendu("present_dispense", "dispensé de pratique"));
     assert_eq!(ligne(&ent, &cast, maths).await, present());
     // La dispense suit dans les notes, et la levée la retire.
-    let actives = "SELECT count(*) FROM eva_dispense_port WHERE etablissement_id = $1 AND eleve_id = $2 AND retiree_le IS NULL AND du = current_date";
-    let n: i64 = sqlx::query_scalar(actives).bind(cast.etablissement_id).bind(cast.eleve_lea_id).fetch_one(ent.pool_verif()).await.unwrap();
+    let actives = "SELECT count(*) FROM eva_dispense_port WHERE etablissement_id = $1 AND eleve_id = $2 AND retiree_le IS NULL AND du = $3";
+    let n: i64 = sqlx::query_scalar(actives).bind(cast.etablissement_id).bind(cast.eleve_lea_id).bind(jour).fetch_one(ent.pool_verif()).await.unwrap();
     assert!(n >= 1, "dispense posée dans les notes");
     sql(&ent, "UPDATE ent_san_inaptitude SET levee_le = du, levee_par = saisie_par WHERE etablissement_id = $1 AND eleve_id = $2 AND levee_le IS NULL",
         cast.etablissement_id, cast.eleve_lea_id).await;
-    let n: i64 = sqlx::query_scalar(actives).bind(cast.etablissement_id).bind(cast.eleve_lea_id).fetch_one(ent.pool_verif()).await.unwrap();
+    let n: i64 = sqlx::query_scalar(actives).bind(cast.etablissement_id).bind(cast.eleve_lea_id).bind(jour).fetch_one(ent.pool_verif()).await.unwrap();
     assert_eq!(n, 0);
 }
 

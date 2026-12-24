@@ -42,19 +42,27 @@ heures AS (
     SELECT $4::time AS midi, $5::time AS apm, $6::time AS soir
 ),
 plages AS (
-    -- Voyage ou sortie scolaire prêt ou en cours.
+    -- Voyage ou sortie scolaire prêt, en cours ou rentré : un appel encore ouvert après le retour garde les heures
+    -- passées dehors. Rentré plus tôt que prévu, l'élève est de nouveau attendu en classe dès son retour réel.
     SELECT sp.eleve_id, 'sortie'::text AS nature, 'socle_voyage'::text AS ref_type, sp.id AS ref_id,
-           (s.debut AT TIME ZONE fz.z) AS du, (s.fin AT TIME ZONE fz.z) AS au
+           (s.debut AT TIME ZONE fz.z) AS du,
+           (LEAST(s.fin, s.rentree_le,
+                  (SELECT max(f.a) FROM ent_sortie_participant_fait f
+                    WHERE sp.etat IN ('rentre', 'remis', 'parti_seul_autorise')
+                      AND f.etablissement_id = sp.etablissement_id AND f.participant_id = sp.id
+                      AND f.etat_apres = 'rentre')) AT TIME ZONE fz.z) AS au
       FROM fz, ent_sortie s
       JOIN ent_sortie_participant sp ON sp.etablissement_id = s.etablissement_id AND sp.sortie_id = s.id
      WHERE s.etablissement_id = $1 AND sp.eleve_id = ANY($3)
        AND ((s.etat = 'prete' AND sp.etat IN ('inscrit', 'pret'))
-         OR (s.etat = 'en_cours' AND sp.etat = 'parti'))
+         OR (s.etat IN ('en_cours', 'rentree', 'close')
+             AND sp.etat IN ('parti', 'rentre', 'remis', 'parti_seul_autorise')))
     UNION ALL
-    -- Examen : de l'heure de début à l'heure de fin, temps majoré compris.
+    -- Épreuve écrite : de l'heure de début à l'heure de fin, temps majoré compris. Un candidat pointé absent n'est
+    -- plus « en examen » ; celui qui a rendu sa copie et quitté la salle ne l'est que jusqu'à sa sortie.
     SELECT c.eleve_id, 'examen', 'socle_examen', c.id,
            (e.debut AT TIME ZONE fz.z),
-           ((e.debut + make_interval(mins => ceil(e.duree_minutes * (1 + COALESCE((
+           (LEAST(g.sortie_le, e.debut + make_interval(mins => ceil(e.duree_minutes * (1 + COALESCE((
                 SELECT max(m.valeur) FROM ent_exa_mesure_application m
                   JOIN ent_exa_mesure_ref r ON r.etablissement_id = m.etablissement_id AND r.id = m.mesure_ref_id
                                            AND r.code = 'tiers_temps'
@@ -62,8 +70,22 @@ plages AS (
       FROM fz, ent_exa_candidat c
       JOIN ent_exa_epreuve e ON e.etablissement_id = c.etablissement_id AND e.id = c.epreuve_id
       JOIN ent_exa_session x ON x.etablissement_id = e.etablissement_id AND x.id = e.session_id
+      LEFT JOIN ent_exa_emargement g ON g.etablissement_id = c.etablissement_id AND g.candidat_id = c.id
      WHERE c.etablissement_id = $1 AND c.eleve_id = ANY($3) AND c.statut = 'inscrit' AND c.retire_le IS NULL
-       AND e.etat = 'prevue' AND x.etat = 'planifiee'
+       AND e.etat = 'prevue' AND x.etat = 'planifiee' AND e.nature <> 'oral'
+       AND g.statut IS DISTINCT FROM 'absent'
+    UNION ALL
+    -- Oral : l'heure de passage de l'élève, jamais toute la durée de l'épreuve.
+    SELECT c.eleve_id, 'examen', 'socle_examen', c.id, (o.debut AT TIME ZONE fz.z), (o.fin AT TIME ZONE fz.z)
+      FROM fz, ent_exa_candidat c
+      JOIN ent_exa_epreuve e ON e.etablissement_id = c.etablissement_id AND e.id = c.epreuve_id
+      JOIN ent_exa_session x ON x.etablissement_id = e.etablissement_id AND x.id = e.session_id
+      JOIN ent_exa_oral_passage o ON o.etablissement_id = c.etablissement_id AND o.candidat_id = c.id
+                                 AND o.epreuve_id = e.id AND o.etat <> 'absent'
+      LEFT JOIN ent_exa_emargement g ON g.etablissement_id = c.etablissement_id AND g.candidat_id = c.id
+     WHERE c.etablissement_id = $1 AND c.eleve_id = ANY($3) AND c.statut = 'inscrit' AND c.retire_le IS NULL
+       AND e.etat = 'prevue' AND x.etat = 'planifiee' AND e.nature = 'oral'
+       AND g.statut IS DISTINCT FROM 'absent'
 ),
 voulu AS (
     SELECT eleve_id, nature, ref_type, ref_id,
@@ -131,6 +153,8 @@ pub(crate) async fn synchroniser(
                  origine_ref_type, origine_ref_id, declarant_verifie, canal)
             SELECT gen_random_uuid(), $1, eleve_id, nature, debut_jour, debut_heure, fin_jour, fin_heure, 'socle',
                    ref_type, ref_id, true, 'systeme' FROM voulu
+             -- Même ordre pour deux appels ouverts ensemble (classe et groupe) : pas d'interblocage.
+             ORDER BY ref_type, ref_id
             ON CONFLICT (etablissement_id, origine_ref_type, origine_ref_id) WHERE origine_ref_id IS NOT NULL
             DO UPDATE SET nature = EXCLUDED.nature, debut_jour = EXCLUDED.debut_jour,
                           debut_heure = EXCLUDED.debut_heure, fin_jour = EXCLUDED.fin_jour,

@@ -245,7 +245,17 @@ pub fn situation_couvre(
         d = minuit;
         f = arrivee;
     }
-    d < fin && f > debut
+    if d >= fin || f <= debut {
+        return false;
+    }
+    // Sortie ou examen qui n'occupe que le début ou la fin de la séance : l'élève y est attendu, et l'enseignant
+    // pointe un retard ou une absence. « Ailleurs » n'est proposé que si la moitié de la séance au moins est prise.
+    // Un passage contenu dans la séance (oral de vingt minutes) la concerne toujours : l'enseignant voit l'élève partir.
+    let deborde = d < debut || f > fin;
+    if deborde && matches!(s.nature.as_str(), "sortie" | "examen") {
+        return (f.min(fin) - d.max(debut)) * 2 >= fin - debut;
+    }
+    true
 }
 
 /// Rang de priorité d'une nature : une localisation constatée l'emporte sur un « attendu ailleurs »,
@@ -2257,6 +2267,18 @@ mod tests {
         assert!(!situation_couvre(&s, d(8), t(8, 0), t(10, 0)), "la séance finit quand la déclaration commence");
         assert!(situation_couvre(&s, d(8), t(9, 0), t(11, 0)));
         assert!(!situation_couvre(&s, d(8), t(12, 0), t(13, 0)));
+    }
+
+    #[test]
+    fn une_sortie_qui_deborde_a_peine_ne_masque_pas_la_seance() {
+        let ex = sit("examen", 8, Some(t(8, 0)), 8, Some(t(10, 10)));
+        assert!(situation_couvre(&ex, d(8), t(9, 0), t(10, 0)));
+        assert!(!situation_couvre(&ex, d(8), t(10, 0), t(11, 0)), "dix minutes de retard, pas une heure d'examen");
+        let voyage = sit("sortie", 8, Some(t(10, 50)), 8, None);
+        assert!(!situation_couvre(&voyage, d(8), t(10, 0), t(11, 0)), "présent jusqu'au départ");
+        assert!(situation_couvre(&voyage, d(8), t(10, 30), t(11, 10)), "la moitié de la séance");
+        let oral = sit("examen", 8, Some(t(9, 10)), 8, Some(t(9, 30)));
+        assert!(situation_couvre(&oral, d(8), t(9, 0), t(10, 0)), "passage à l'oral pendant la séance");
     }
 
     #[test]
