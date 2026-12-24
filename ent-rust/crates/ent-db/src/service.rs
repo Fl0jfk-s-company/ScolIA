@@ -4595,6 +4595,17 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             .get(cmd.etablissement_id, cmd.eleve_id)
             .await?
             .ok_or(DomainError::NotFound)?;
+        if cmd.kind == AttributKind::Regime {
+            let mut tx = TenantTx::begin(&self.pool, cmd.etablissement_id).await?;
+            crate::bascule_regime::abandonner_apres_tx(
+                &mut tx,
+                cmd.etablissement_id,
+                cmd.eleve_id,
+                cmd.date_effet,
+            )
+            .await?;
+            tx.commit().await?;
+        }
         let open = self
             .periodes
             .open(cmd.etablissement_id, cmd.eleve_id, cmd.kind)

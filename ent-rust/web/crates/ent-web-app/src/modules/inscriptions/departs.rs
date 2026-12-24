@@ -6,7 +6,8 @@ use ent_web_api::types_inscriptions::{
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    Alerte, Badge, Bouton, ChampTexte, Niveau, Selection, Squelette, Taille, TonEtat, Variante,
+    Alerte, Badge, Bouton, Case, ChampTexte, Niveau, Selection, Squelette, Taille, TonEtat,
+    Variante,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -108,6 +109,8 @@ fn FicheAConfirmer(depart: DepartDto, recharger: Callback<()>) -> impl IntoView 
     let motif = RwSignal::new("changement_etablissement".to_string());
     let accueil = RwSignal::new(depart.etablissement_accueil.clone().unwrap_or_default());
     let ecart = RwSignal::new(String::new());
+    let accord = RwSignal::new(false);
+    let partagee = depart.autorite_partagee;
     let erreur = RwSignal::new(None::<String>);
     let confirmer = Callback::new(move |_| {
         let Ok(date_depart) = date.get_untracked().parse() else {
@@ -119,6 +122,7 @@ fn FicheAConfirmer(depart: DepartDto, recharger: Callback<()>) -> impl IntoView 
             date_depart,
             motif_code: motif.get_untracked(),
             etablissement_accueil: (!a.trim().is_empty()).then_some(a),
+            accord_autre_titulaire: accord.get_untracked(),
         };
         spawn_local(async move {
             match session::client().confirmer_depart(id, &b).await {
@@ -155,8 +159,16 @@ fn FicheAConfirmer(depart: DepartDto, recharger: Callback<()>) -> impl IntoView 
                 {format!(" {source}")}
                 {depart.motif.clone().map(|m| format!(" : « {m} »"))}
             </p>
-            {depart.autorite_partagee.then(|| view! {
-                <p class="texte-attenue">"Autorité parentale partagée : vérifiez l'accord de l'autre responsable."</p>
+            {depart.annonce_par.clone().map(|n| view! { <p class="texte-attenue">{format!("Annoncé par {n}.")}</p> })}
+            {depart.date_annoncee.filter(|d| *d != depart.date_depart).map(|d| view! {
+                <p class="texte-attenue">
+                    {format!("La famille avait annoncé le {}", d.format("%d/%m/%Y"))}
+                    {depart.motif_annonce.clone().map(|m| format!(" : « {m} »"))}
+                </p>
+            })}
+            {partagee.then(|| view! {
+                <p class="texte-attenue">"Autorité parentale partagée."</p>
+                <Case id=format!("dep-accord-{id}") libelle="Accord de l'autre titulaire vérifié" coche=accord/>
             })}
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
             <ChampTexte id=format!("dep-date-{id}") libelle="Date de sortie" valeur=date genre="date" requis=true/>

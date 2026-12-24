@@ -691,6 +691,13 @@ pub struct DepartDto {
     pub motif: Option<String>,
     pub etablissement_accueil: Option<String>,
     /// Deux responsables au moins ont l'autorité parentale : vérifier l'accord de l'autre.
+    /// Déclaration d'origine de la famille (la saisie du secrétariat ne l'efface pas).
+    #[serde(default)]
+    pub annonce_par: Option<String>,
+    #[serde(default)]
+    pub date_annoncee: Option<NaiveDate>,
+    #[serde(default)]
+    pub motif_annonce: Option<String>,
     pub autorite_partagee: bool,
     pub lignes: Vec<DepartLigneDto>,
 }
@@ -709,6 +716,9 @@ pub struct DepartConfirmationBody {
     pub date_depart: NaiveDate,
     /// Motif codé de la sortie (`changement_etablissement`, `demenagement`…).
     pub motif_code: String,
+    /// Autorité partagée : la personne atteste avoir vérifié l'accord de l'autre titulaire.
+    #[serde(default)]
+    pub accord_autre_titulaire: bool,
     #[serde(default)]
     pub etablissement_accueil: Option<String>,
 }

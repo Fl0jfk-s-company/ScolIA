@@ -280,7 +280,7 @@ impl PgEnt {
         a: &Acteur<'_>,
         annee_id: Uuid,
     ) -> Result<ControleOuvertureDto, EntDbError> {
-        self.exiger_referentiel(a, Action::ReferentielLire).await?;
+        self.exiger_referentiel(a, Action::ReferentielGerer).await?;
         let e = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), e).await.map_err(db)?;
         let annee: Option<(String, chrono::NaiveDate)> = sqlx::query_as(

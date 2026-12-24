@@ -2013,6 +2013,20 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
+            let lie: bool = sqlx::query_scalar(&format!(
+                "SELECT {SQL_DEPOSANT_LIE} FROM ent_inscription_dossier d
+                  WHERE d.etablissement_id = $1 AND d.id = $2"
+            ))
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if !lie {
+                return Err(conflit(
+                    "relance impossible : le déposant n'a pas de lien autorisé avec l'enfant",
+                ));
+            }
             if protege {
                 return Err(conflit(
                     "relance impossible : le destinataire est marqué « ne pas solliciter »",
@@ -4180,8 +4194,42 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         .await?;
         commit(tx).await?;
         let d = self.dossier_row(etab, id).await?;
+        if let Some(e) = d.eleve_id {
+            self.prevenir_autres_titulaires(
+                etab,
+                e,
+                Some(actor),
+                "Un autre responsable a annoncé à l'établissement le départ de votre enfant à la \
+rentrée. Si vous n'êtes pas d'accord, contactez le secrétariat.",
+            )
+            .await?;
+        }
         self.dossier_dto(etab, d, LecteurDossier::Famille(Some(actor)), Vec::new()).await
     }
+}
+
+/// Une fiche de départ écartée par l'établissement rouvre la réinscription.
+pub(crate) async fn rouvrir_apres_depart_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    dossier: Uuid,
+    actor: Uuid,
+) -> Result<bool, EntDbError> {
+    let d = dossier_tx(conn, etab, dossier).await?;
+    if d.etat != "non_reinscription_famille" {
+        return Ok(false);
+    }
+    transitionner_tx(
+        conn,
+        etab,
+        &d,
+        "a_confirmer",
+        Cause::Etape,
+        Some("Annonce de départ non retenue par l'établissement"),
+        Some(actor),
+    )
+    .await?;
+    Ok(true)
 }
 
 impl PgEnt {
@@ -4221,13 +4269,39 @@ impl PgEnt {
             Some(actor),
         )
         .await?;
-        commit(tx).await
+        commit(tx).await?;
+        if let Some(e) = d.eleve_id {
+            self.prevenir_autres_titulaires(
+                etab,
+                e,
+                Some(actor),
+                "Un autre responsable a annulé l'annonce de départ de votre enfant.",
+            )
+            .await?;
+        }
+        Ok(())
     }
 }
 
+/// Vrai si le déposant du dossier `d` peut recevoir le nom de l'enfant et ses pièces : enfant pas
+/// encore connu (candidature), responsable avec un lien auquel l'établissement peut écrire, ou
+/// élève majeur lui-même. Ni interdiction de communication, ni personne sans autorité parentale.
+const SQL_DEPOSANT_LIE: &str = "(d.eleve_id IS NULL
+    OR EXISTS (SELECT 1 FROM ent_eleve_lien_famille_sollicitable l
+                 JOIN ent_personne pe ON pe.id = l.personne_id AND pe.etablissement_id = l.etablissement_id
+                 LEFT JOIN ent_user u ON u.id = l.user_id
+                WHERE l.etablissement_id = d.etablissement_id AND l.eleve_id = d.eleve_id
+                  AND lower(d.deposant_email) IN (lower(pe.email), lower(u.email)))
+    OR EXISTS (SELECT 1 FROM ent_personne pe
+                 JOIN ent_eleve el ON el.id = pe.eleve_id AND el.etablissement_id = pe.etablissement_id
+                WHERE pe.etablissement_id = d.etablissement_id AND pe.eleve_id = d.eleve_id
+                  AND el.date_naissance <= CURRENT_DATE - interval '18 years'
+                  AND lower(pe.email) = lower(d.deposant_email)))";
+
 /// Dossiers d'une relance : ceux dont il manque des pièces obligatoires, pas bloqués, pas
 /// relancés depuis [`RELANCE_DELAI_JOURS`] jours, et dont le déposant peut être sollicité.
-const SQL_A_RELANCER: &str = "SELECT lower(d.deposant_email) AS email, d.id,
+fn sql_a_relancer() -> String {
+    format!("SELECT lower(d.deposant_email) AS email, d.id,
         btrim(d.eleve_prenom || ' ' || d.eleve_nom) AS eleve, p.libelle
    FROM ent_inscription_dossier d
    JOIN ent_inscription_campagne c ON c.id = d.campagne_id AND c.etablissement_id = d.etablissement_id
@@ -4244,7 +4318,9 @@ const SQL_A_RELANCER: &str = "SELECT lower(d.deposant_email) AS email, d.id,
     AND NOT EXISTS (SELECT 1 FROM ent_inscription_responsable r
                      WHERE r.etablissement_id = d.etablissement_id AND r.dossier_id = d.id
                        AND r.ne_pas_solliciter AND lower(r.email) = lower(d.deposant_email))
-  ORDER BY 1, 3, p.code";
+    AND {SQL_DEPOSANT_LIE}
+  ORDER BY 1, 3, p.code")
+}
 
 /// Une famille à relancer : ses dossiers, et les pièces par enfant.
 struct Famille {
@@ -4281,6 +4357,9 @@ impl PgEnt {
         campagne: Uuid,
     ) -> Result<Vec<DossierPretDto>, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsValider).await?;
+        let voit_finances = self
+            .a_action_etablissement(etab, actor, role, Action::FacturationLire)
+            .await?;
         let lignes: Vec<(Uuid, String, Option<String>, bool)> = sqlx::query_as(
             "SELECT d.id, btrim(d.eleve_nom || ' ' || d.eleve_prenom), d.niveau_demande,
                     EXISTS (SELECT 1 FROM ent_fac_facture f JOIN ent_fac_ligne l ON l.facture_id = f.id
@@ -4301,7 +4380,7 @@ impl PgEnt {
         .map_err(db)?;
         Ok(lignes
             .into_iter()
-            .map(|(dossier_id, eleve, niveau, impaye)| DossierPretDto { dossier_id, eleve, niveau, impaye })
+            .map(|(dossier_id, eleve, niveau, impaye)| DossierPretDto { dossier_id, eleve, niveau, impaye: impaye && voit_finances })
             .collect())
     }
 
@@ -4342,7 +4421,7 @@ impl PgEnt {
     }
 
     async fn familles_a_relancer(&self, etab: Uuid) -> Result<Vec<Famille>, EntDbError> {
-        let lignes: Vec<(String, Uuid, String, String)> = sqlx::query_as(SQL_A_RELANCER)
+        let lignes: Vec<(String, Uuid, String, String)> = sqlx::query_as(&sql_a_relancer())
             .bind(etab)
             .bind(i32::try_from(RELANCE_DELAI_JOURS).unwrap_or(7))
             .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await?)

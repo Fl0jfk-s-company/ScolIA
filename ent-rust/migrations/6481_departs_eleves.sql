@@ -11,6 +11,10 @@ CREATE TABLE IF NOT EXISTS ent_depart (
     motif TEXT CHECK (motif IS NULL OR char_length(motif) <= 1000),
     etablissement_accueil TEXT CHECK (etablissement_accueil IS NULL OR char_length(etablissement_accueil) <= 200),
     dossier_id UUID,
+    -- Déclaration d'origine de la famille : la saisie du secrétariat ne l'efface jamais.
+    date_annoncee DATE,
+    motif_annonce TEXT CHECK (motif_annonce IS NULL OR char_length(motif_annonce) <= 1000),
+    accord_autre_titulaire BOOLEAN NOT NULL DEFAULT false,
     ecarte_motif TEXT CHECK (ecarte_motif IS NULL OR char_length(ecarte_motif) <= 500),
     cree_par UUID,
     cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),

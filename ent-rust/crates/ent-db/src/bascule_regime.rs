@@ -4,8 +4,8 @@
 //! l'élève (`ent_eleve.regime`) n'est changée qu'à l'ouverture de l'année.
 //!
 //! La période garde l'identifiant du dossier : un désistement la retire et rouvre la précédente.
-//! Un changement saisi à la main après la validation l'emporte (la période programmée n'est alors
-//! plus la période ouverte : on n'y touche pas).
+//! Un changement saisi à la main après la validation l'emporte : la programmation postérieure à sa
+//! date d'effet est retirée ([`abandonner_apres_tx`]).
 
 use chrono::{Datelike, NaiveDate, Utc};
 use ent_events::types;
@@ -246,6 +246,42 @@ pub(crate) async fn retirer_tx(
     Ok(true)
 }
 
+/// Un changement saisi à la main à la date `effet` l'emporte sur les régimes programmés après
+/// elle : ils sont retirés et la période précédente rouverte. Rend `true` si quelque chose a été
+/// retiré.
+pub(crate) async fn abandonner_apres_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    effet: NaiveDate,
+) -> Result<bool, EntDbError> {
+    let retirees: Vec<(NaiveDate,)> = sqlx::query_as(
+        "DELETE FROM ent_eleve_periode
+          WHERE etablissement_id = $1 AND eleve_id = $2 AND kind = 'regime'
+            AND source_dossier_id IS NOT NULL AND date_fin IS NULL AND date_debut > $3
+          RETURNING date_debut",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .bind(effet)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    for (debut,) in &retirees {
+        sqlx::query(
+            "UPDATE ent_eleve_periode SET date_fin = NULL
+              WHERE etablissement_id = $1 AND eleve_id = $2 AND kind = 'regime' AND date_fin = $3",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .bind(debut.pred_opt().unwrap_or(*debut))
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+    }
+    Ok(!retirees.is_empty())
+}
+
 /// Ouverture d'une année : la fiche prend le régime programmé qui vaut à son premier jour.
 pub(crate) async fn appliquer_a_l_ouverture_tx(
     conn: &mut PgConnection,
@@ -257,7 +293,7 @@ pub(crate) async fn appliquer_a_l_ouverture_tx(
            FROM ent_eleve_periode p
           WHERE el.etablissement_id = $1 AND p.etablissement_id = $1 AND p.eleve_id = el.id
             AND p.kind = 'regime' AND p.source_dossier_id IS NOT NULL
-            AND p.date_debut <= $2 AND (p.date_fin IS NULL OR p.date_fin >= $2)
+            AND p.date_debut <= $2 AND p.date_fin IS NULL
             AND el.regime IS DISTINCT FROM p.valeur",
     )
     .bind(etab)

@@ -4613,7 +4613,9 @@ impl PgEnt {
         let actuel = eleve_facturable(&mut tx, etab, eleve)
             .await?
             .ok_or_else(introuvable)?;
-        if actuel.regime == b.regime {
+        let abandonne =
+            crate::bascule_regime::abandonner_apres_tx(&mut tx, etab, eleve, b.date_effet).await?;
+        if actuel.regime == b.regime && !abandonne {
             return Err(conflit("l'élève a déjà ce régime"));
         }
         sqlx::query(

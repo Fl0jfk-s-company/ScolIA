@@ -310,6 +310,21 @@ async fn regime_demande_programme_a_la_rentree() {
     assert_eq!(p.len(), 1, "{p:?}");
     assert_eq!((p[0].0.as_str(), p[0].2), ("demi_pension", None));
 
+    // Un changement saisi à la main avant la rentrée l'emporte sur la programmation.
+    programmer().await;
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), e)
+        .await
+        .unwrap();
+    let aujourdhui = domain_eleve::horloge::jour_paris();
+    assert!(
+        crate::bascule_regime::abandonner_apres_tx(&mut tx, e, eleve, aujourdhui)
+            .await
+            .unwrap()
+    );
+    tx.commit().await.unwrap();
+    let p = periodes().await;
+    assert_eq!((p.len(), p[0].2), (1, None), "{p:?}");
+
     // Reprogrammé puis année ouverte : la fiche suit.
     programmer().await;
     let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), e)
@@ -402,6 +417,7 @@ async fn depart_validation_groupee_et_relances() {
         &DepartConfirmationBody {
             date_depart: domain_eleve::horloge::jour_paris(),
             motif_code: "demenagement".into(),
+            accord_autre_titulaire: true,
             etablissement_accueil: Some("Collège voisin".into()),
         },
     )

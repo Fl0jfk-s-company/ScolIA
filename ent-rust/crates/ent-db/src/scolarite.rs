@@ -988,6 +988,9 @@ impl PgEnt {
         let courant = PgEleveRepo::get_pour_maj(&mut *tx, etab, eleve)
             .await?
             .ok_or(DomainError::NotFound)?;
+        if kind == AttributKind::Regime {
+            crate::bascule_regime::abandonner_apres_tx(&mut *tx, etab, eleve, date_effet).await?;
+        }
         let ouverte: Option<(Uuid, String, NaiveDate)> = sqlx::query_as(
             "SELECT id, valeur, date_debut FROM ent_eleve_periode
              WHERE etablissement_id = $1 AND eleve_id = $2 AND kind = $3 AND date_fin IS NULL FOR UPDATE",

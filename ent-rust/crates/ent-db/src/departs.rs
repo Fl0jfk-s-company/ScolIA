@@ -3,8 +3,9 @@
 //! faire. Les retours (CDI, matériel) et le solde se cochent seuls quand tout est rendu ou payé.
 
 use chrono::NaiveDate;
-use domain_eleve::{EtablissementScolarite, MotifSortie};
+use domain_eleve::{EnregistrerJournal, EtablissementScolarite, MotifSortie};
 use ent_auth::Action;
+use ent_mail::OutgoingMail;
 use ent_types::finances::SortieBody;
 use ent_types::inscriptions::{
     DepartConfirmationBody, DepartDto, DepartEcartBody, DepartLigneBody, DepartLigneDto,
@@ -57,11 +58,15 @@ pub(crate) async fn preparer_tx(
         .map_err(db)?,
     };
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO ent_depart (id, etablissement_id, eleve_id, source, date_depart, motif, dossier_id, cree_par)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+        "INSERT INTO ent_depart (id, etablissement_id, eleve_id, source, date_depart, motif, dossier_id, cree_par,
+                                 date_annoncee, motif_annonce)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,
+                 CASE WHEN $4 = 'famille' THEN $5::date END, CASE WHEN $4 = 'famille' THEN $6::text END)
          ON CONFLICT (etablissement_id, eleve_id) WHERE statut = 'prepare'
          DO UPDATE SET date_depart = EXCLUDED.date_depart, motif = COALESCE(EXCLUDED.motif, ent_depart.motif),
-                       dossier_id = COALESCE(EXCLUDED.dossier_id, ent_depart.dossier_id)
+                       dossier_id = COALESCE(EXCLUDED.dossier_id, ent_depart.dossier_id),
+                       date_annoncee = COALESCE(EXCLUDED.date_annoncee, ent_depart.date_annoncee),
+                       motif_annonce = COALESCE(EXCLUDED.motif_annonce, ent_depart.motif_annonce)
          RETURNING id",
     )
     .bind(Uuid::new_v4())
@@ -180,11 +185,19 @@ impl PgEnt {
         role: &str,
     ) -> Result<Vec<DepartDto>, EntDbError> {
         self.depart_exiger(etab, actor, role).await?;
+        let voit_finances = self
+            .a_action_etablissement(etab, actor, role, Action::FacturationLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         rattacher_sorties_tx(&mut tx, etab).await?;
         let lignes = sqlx::query(
             "SELECT p.id, p.eleve_id, btrim(el.nom || ' ' || el.prenom) AS eleve, el.classe, p.statut,
-                    p.source, p.date_depart, p.motif, p.etablissement_accueil,
+                    p.source, p.date_depart, p.motif, p.etablissement_accueil, p.date_annoncee, p.motif_annonce,
+                    (SELECT btrim(coalesce(pe.prenom, '') || ' ' || pe.nom)
+                       FROM ent_eleve_lien_famille l
+                       JOIN ent_personne pe ON pe.id = l.personne_id AND pe.etablissement_id = l.etablissement_id
+                      WHERE p.source = 'famille' AND l.etablissement_id = p.etablissement_id
+                        AND l.eleve_id = p.eleve_id AND l.user_id = p.cree_par LIMIT 1) AS annonce_par,
                     (SELECT count(*) FROM ent_eleve_lien_actif l
                       WHERE l.etablissement_id = p.etablissement_id AND l.eleve_id = p.eleve_id
                         AND l.autorite_parentale) > 1 AS partagee,
@@ -226,7 +239,7 @@ impl PgEnt {
                             let restant = match *code {
                                 "livres_cdi" => Some(r.get::<i64, _>("livres")),
                                 "materiel" => Some(r.get::<i64, _>("materiel")),
-                                "solde" => Some(r.get::<i64, _>("factures")),
+                                "solde" => voit_finances.then(|| r.get::<i64, _>("factures")),
                                 _ => None,
                             };
                             let (statut, detail) =
@@ -253,6 +266,9 @@ impl PgEnt {
                     date_depart: r.get("date_depart"),
                     motif: r.get("motif"),
                     etablissement_accueil: r.get("etablissement_accueil"),
+                    annonce_par: r.get("annonce_par"),
+                    date_annoncee: r.get("date_annoncee"),
+                    motif_annonce: r.get("motif_annonce"),
                     autorite_partagee: r.get("partagee"),
                     lignes: fiche,
                 }
@@ -296,7 +312,78 @@ impl PgEnt {
         )
         .await?;
         tx.commit().await.map_err(db)?;
+        self.journal_depart(etab, b.eleve_id, actor, "depart_saisi", "Départ saisi")
+            .await;
         Ok(id)
+    }
+
+    /// Prévient les autres titulaires de l'autorité parentale (message neutre, sans motif) : un
+    /// parent ne décide pas d'un départ à l'insu de l'autre.
+    pub(crate) async fn prevenir_autres_titulaires(
+        &self,
+        etab: Uuid,
+        eleve: Uuid,
+        auteur: Option<Uuid>,
+        message: &str,
+    ) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let adresses: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT lower(coalesce(u.email, pe.email))
+               FROM ent_eleve_lien_famille_sollicitable l
+               JOIN ent_personne pe ON pe.id = l.personne_id AND pe.etablissement_id = l.etablissement_id
+               LEFT JOIN ent_user u ON u.id = l.user_id
+              WHERE l.etablissement_id = $1 AND l.eleve_id = $2
+                AND ($3::uuid IS NULL OR l.user_id IS DISTINCT FROM $3)
+                AND coalesce(u.email, pe.email) IS NOT NULL",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .bind(auteur)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        drop(tx);
+        for to in adresses {
+            let envoi = self
+                .mailer()
+                .send(OutgoingMail {
+                    to,
+                    subject: "Réinscription de votre enfant".into(),
+                    body_text: format!("Bonjour,\n\n{message}\n"),
+                    attachments: vec![],
+                })
+                .await;
+            if let Err(e) = envoi {
+                tracing::warn!("départ : un responsable n'a pas pu être prévenu : {e}");
+            }
+        }
+        Ok(())
+    }
+
+    /// Trace un geste sur une fiche de départ dans le journal de l'élève (personnel seulement).
+    async fn journal_depart(
+        &self,
+        etab: Uuid,
+        eleve: Uuid,
+        actor: Uuid,
+        action: &str,
+        libelle: &str,
+    ) {
+        let trace = self
+            .enregistrer_journal_interne(EnregistrerJournal {
+                etablissement_id: etab,
+                eleve_id: Some(eleve),
+                domaine: "scolarite".into(),
+                action: action.into(),
+                libelle: libelle.into(),
+                payload: serde_json::json!({}),
+                visible_famille: false,
+                actor_user_id: Some(actor),
+            })
+            .await;
+        if let Err(e) = trace {
+            tracing::warn!("départ : geste non journalisé : {e}");
+        }
     }
 
     /// Confirme le départ : enregistre la sortie (compte, cantine, internat et classe suivent) puis
@@ -334,6 +421,21 @@ impl PgEnt {
         };
         if statut != "prepare" {
             return Err(conflit());
+        }
+        let partagee: bool = sqlx::query_scalar(
+            "SELECT count(*) > 1 FROM ent_eleve_lien_actif
+              WHERE etablissement_id = $1 AND eleve_id = $2 AND autorite_parentale",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
+        .await
+        .map_err(db)?;
+        if partagee && !b.accord_autre_titulaire {
+            return Err(EntDbError::ConflitDossier(
+                "autorité parentale partagée : vérifiez et cochez l'accord de l'autre titulaire"
+                    .into(),
+            ));
         }
         let sortie = self
             .cloturer_scolarisation(
@@ -375,7 +477,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
             "UPDATE ent_depart SET statut = 'confirme', date_depart = $3, etablissement_accueil = $4,
-                    traite_par = $5, traite_le = now()
+                    traite_par = $5, traite_le = now(), accord_autre_titulaire = $6
               WHERE etablissement_id = $1 AND id = $2 AND statut = 'prepare'",
         )
         .bind(etab)
@@ -383,10 +485,13 @@ impl PgEnt {
         .bind(b.date_depart)
         .bind(accueil)
         .bind(actor)
+        .bind(b.accord_autre_titulaire)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
+        self.journal_depart(etab, eleve, actor, "depart_confirme", "Départ confirmé")
+            .await;
         Ok(())
     }
 
@@ -404,21 +509,38 @@ impl PgEnt {
             return Err(invalide());
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let r = sqlx::query(
+        let ecartee: Option<(Uuid, String, Option<Uuid>)> = sqlx::query_as(
             "UPDATE ent_depart SET statut = 'ecarte', ecarte_motif = $3, traite_par = $4, traite_le = now()
-              WHERE etablissement_id = $1 AND id = $2 AND statut = 'prepare'",
+              WHERE etablissement_id = $1 AND id = $2 AND statut = 'prepare'
+              RETURNING eleve_id, source, dossier_id",
         )
         .bind(etab)
         .bind(id)
         .bind(motif)
         .bind(actor)
-        .execute(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        if r.rows_affected() == 0 {
+        let Some((eleve, source, dossier)) = ecartee else {
             return Err(conflit());
+        };
+        let mut rouvert = false;
+        if let Some(d) = dossier.filter(|_| source == "famille") {
+            rouvert = crate::inscriptions::rouvrir_apres_depart_tx(&mut tx, etab, d, actor).await?;
         }
         tx.commit().await.map_err(db)?;
+        self.journal_depart(etab, eleve, actor, "depart_ecarte", "Fiche de départ écartée")
+            .await;
+        if rouvert {
+            self.prevenir_autres_titulaires(
+                etab,
+                eleve,
+                None,
+                "L'établissement n'a pas retenu l'annonce de départ : la réinscription reste à \
+confirmer dans votre espace.",
+            )
+            .await?;
+        }
         Ok(())
     }
 
@@ -468,7 +590,16 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        let eleve: Uuid =
+            sqlx::query_scalar("SELECT eleve_id FROM ent_depart WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
         tx.commit().await.map_err(db)?;
+        self.journal_depart(etab, eleve, actor, "depart_liste", "Liste de départ mise à jour")
+            .await;
         Ok(())
     }
 }
