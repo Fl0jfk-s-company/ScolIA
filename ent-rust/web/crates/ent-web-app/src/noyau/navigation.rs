@@ -82,6 +82,8 @@ pub const CLASSES: &str = "/web/classes";
 pub const APPRENTISSAGE: &str = "/web/apprentissage";
 /// Socle 9 : import des exports SIECLE (droit `imports.appliquer`).
 pub const IMPORT_SIECLE: &str = "/web/imports/siecle";
+/// Socle 9 : import de la structure STS-web (droit `imports.appliquer`).
+pub const IMPORT_STS: &str = "/web/imports/sts";
 pub const MES_CLASSES: &str = "/web/mes-classes";
 pub const VIE_SCOLAIRE: &str = "/web/vie-scolaire";
 pub const JOURNEE: &str = "/web/journee";
@@ -1070,6 +1072,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if moteur.a_etablissement("imports.appliquer") {
         v.push(entree("Importer SIECLE", IMPORT_SIECLE, NomIcone::Ecole));
+        v.push(entree("Importer STS-web", IMPORT_STS, NomIcone::Ecole));
     }
     // Administration des rôles : toujours en dernier.
     if droits.gerer_roles {
