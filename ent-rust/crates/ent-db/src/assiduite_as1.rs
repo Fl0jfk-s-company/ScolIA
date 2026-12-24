@@ -775,13 +775,21 @@ impl PgEnt {
         &self,
         etablissement_id: Uuid,
     ) -> Result<Vec<ActiviteAppelee>, EntDbError> {
-        sqlx::query_as::<_, ActiviteAppelee>(
+        let mut v = sqlx::query_as::<_, ActiviteAppelee>(
             "SELECT type_activite, active FROM ent_asd_activite_appelee WHERE etablissement_id = $1",
         )
         .bind(etablissement_id)
         .fetch_all(&mut *TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?)
         .await
-        .map_err(db)
+        .map_err(db)?;
+        // Sans choix de la direction, la permanence et l'étude sont appelées (R131-5) : un établissement
+        // créé après la reprise n'a aucune ligne.
+        for t in ["permanence", "etude"] {
+            if !v.iter().any(|a| a.type_activite == t) {
+                v.push(ActiviteAppelee { type_activite: t.to_string(), active: true });
+            }
+        }
+        Ok(v)
     }
 
     /// Active ou désactive l'appel d'une activité (action `assiduite.regle_gerer`).

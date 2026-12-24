@@ -67,7 +67,7 @@ pub fn FeuilleAppel(creneau_id: Uuid, jour: NaiveDate) -> impl IntoView {
                 .get()
                 .map(|heure| {
                     view! {
-                        <Alerte niveau=Niveau::Succes titre=format!("Appel fait à {heure}")>
+                        <Alerte niveau=Niveau::Succes titre=format!("Appel fait : {heure}")>
                             <p>
                                 "Les absences et retards sont transmis à la vie scolaire ; les familles sont prévenues selon les règles de l'établissement."
                             </p>
@@ -644,6 +644,10 @@ fn EcranFeuille(
         <Dialogue ouvert=confirmation titre="Valider l'appel" id="confirmer-appel">
             <div class="dialogue__corps">
                 {move || {
+                    // `saisies()` lit sans s'abonner : sans ces deux lectures, le récapitulatif resterait
+                    // celui de l'ouverture de la page.
+                    confirmation.track();
+                    etats.track();
                     let s = saisies();
                     let r = eleves.with_value(|e| resume(e, &s));
                     view! {

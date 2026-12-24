@@ -210,6 +210,7 @@ async fn as1_activites_appelees_se_parametrent_par_la_direction() {
     let v = ent.activites_appelees_for_actor(etab, dir, "direction").await.unwrap();
     assert_eq!(v.len(), 5);
     assert!(v.iter().any(|a| a.type_activite == "cdi" && !a.active), "le CDI n'est pas appelé tant qu'on ne l'active pas");
+    assert!(ent.activite_est_appelee(etab, "permanence").await.unwrap(), "la permanence est appelée dès le départ");
     ent.definir_activite_appelee_for_actor(etab, dir, "direction", "cdi", true).await.unwrap();
     assert!(ent.activites_appelees_for_actor(etab, dir, "direction").await.unwrap().iter().any(|a| a.type_activite == "cdi" && a.active));
     ent.definir_activite_appelee_for_actor(etab, dir, "direction", "cdi", false).await.unwrap();
