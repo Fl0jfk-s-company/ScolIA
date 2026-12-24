@@ -67,6 +67,7 @@ import fr.scolia.mobile.core.EnfantFamille
 import fr.scolia.mobile.core.GenrePiece
 import fr.scolia.mobile.core.MessagerieFamille
 import fr.scolia.mobile.core.MsgPiece
+import fr.scolia.mobile.core.PhotoFacture
 import fr.scolia.mobile.core.PiecesMessage
 import fr.scolia.mobile.core.ecrireALaFamille
 import fr.scolia.mobile.core.enfantsMessagerie
@@ -291,6 +292,15 @@ private sealed interface EtatPiece {
     data class Echec(val message: String) : EtatPiece
 }
 
+/** Décodée à la taille utile : une photo de plusieurs dizaines de mégapixels ferait tomber l'appli à l'affichage. */
+private fun decoderReduite(octets: ByteArray): Bitmap? {
+    val bornes = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(octets, 0, octets.size, bornes)
+    if (bornes.outWidth <= 0 || bornes.outHeight <= 0) return null
+    val options = BitmapFactory.Options().apply { inSampleSize = PhotoFacture.echantillon(bornes.outWidth, bornes.outHeight) }
+    return BitmapFactory.decodeByteArray(octets, 0, octets.size, options)
+}
+
 @Composable
 private fun VisionneusePiece(modele: AppModele, piece: MsgPiece, retour: () -> Unit) {
     val client = modele.client!!
@@ -303,7 +313,7 @@ private fun VisionneusePiece(modele: AppModele, piece: MsgPiece, retour: () -> U
             withContext(Dispatchers.IO) {
                 when (PiecesMessage.genre(piece.mimeType)) {
                     GenrePiece.PDF -> EtatPiece.Images(rendre(contexte, octets, largeur))
-                    GenrePiece.IMAGE -> BitmapFactory.decodeByteArray(octets, 0, octets.size)
+                    GenrePiece.IMAGE -> decoderReduite(octets)
                         ?.let { EtatPiece.Images(listOf(it)) } ?: EtatPiece.Echec(PiecesMessage.ILLISIBLE)
                     GenrePiece.TEXTE -> EtatPiece.Texte(octets.decodeToString())
                     GenrePiece.AUTRE -> EtatPiece.Echec(PiecesMessage.ILLISIBLE)
