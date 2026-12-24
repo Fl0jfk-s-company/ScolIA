@@ -35,10 +35,11 @@
 //!   sensible **tracée avant d'être servie** (R-RG8) : l'échec de la trace refuse la lecture ;
 //! * aucun établissement ne fuit vers un autre : tout passe par `TenantTx` et refuse en 404 neutre.
 
+use crate::acces_controle::lire_reglage_acces;
 use crate::champs_chiffres::{ChampsSensibles, CHAMPS_CHIFFRES};
 use crate::conservation::{categorie, categorie_de_table};
 use crate::droits_demandes::{
-    db, etat_courant, exiger_ouverte, identite_etablie, invalide, journal, qualite_a_la_date,
+    db, etat_courant, exiger_ouverte, identite_etablie, identite_etablie_par_lui_seul, invalide, journal, qualite_a_la_date,
     qualite_de_soi, texte,
 };
 use crate::extrait_personne::{fournisseurs_de, hors_extrait, Fournisseur, FOURNISSEURS};
@@ -1875,6 +1876,14 @@ impl PgEnt {
         if !identite_etablie(&mut tx, etab, demande).await? {
             return Err(EntDbError::ConflitDossier(
                 "identité et qualité du demandeur à établir avant d'assembler l'extrait",
+            ));
+        }
+        // Une seule personne ne peut pas se déclarer convaincue de l'identité d'une famille puis sortir le dossier (réglage 6463).
+        if lire_reglage_acces(&mut tx, etab).await?.extrait_deux_personnes == 1
+            && identite_etablie_par_lui_seul(&mut tx, etab, demande, acteur).await?
+        {
+            return Err(EntDbError::ConflitDossier(
+                "l'extrait s'assemble par une autre personne que celle qui a vérifié l'identité du demandeur",
             ));
         }
         let info = info_demande(&mut tx, etab, demande).await?;

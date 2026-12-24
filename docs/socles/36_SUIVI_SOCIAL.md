@@ -558,7 +558,7 @@ Abréviations : PSY psychologue ; ASS assistant(e) de service social ; CP membre
 | R-SOC22 | **Remise neutre** sur facture (« aide de l'établissement ») | SO6 |
 | R-SOC23 | **Conservation bornée** (§18) ; destructions journalisées, rejouées après restauration | SO11 |
 | R-SOC24 | **Export complet sans 36** ; export particulier chiffré pour un destinataire nommé | SO11 |
-| R-SOC25 | **Cellule protection jamais vide** ; empêchement du chef géré (CSOC-02) | SO1 |
+| R-SOC25 | **Cellule protection jamais vide** ; empêchement du chef géré (CSOC-02) ; on ne s'y inscrit soi-même que pour la créer, ensuite une autre personne habilitée inscrit | SO1 |
 | R-SOC26 | **Agrégats** : < 5 masqué ; aucun chiffre d'IP par classe ou niveau hors cellule | SO11 |
 | R-SOC27 | **Clés distinctes** : « protection », « psy », « social » par établissement, identifiant de clé (E11), séquestre séparé (D-042) | SO1 |
 | R-SOC28 | **Public** : N-2 désactivé par défaut dans un EPLE (S-2720) | SO1 |

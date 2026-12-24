@@ -643,6 +643,23 @@ async fn run_api() {
         })
     });
 
+    // Socle 27 (G12) : gels des demandes de droit, retours et sorties d'élèves, reprise des effacements validés. Toutes les
+    // heures, idempotent. Désactivable (`ENT_TACHE_CONFORMITE=0`).
+    let tache_conformite = (!valeur_desactivante(&std::env::var("ENT_TACHE_CONFORMITE").unwrap_or_default())).then(|| {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(180)).await;
+            loop {
+                match ent.tache_conformite().await {
+                    Ok(b) if b != Default::default() => tracing::info!(?b, "tâche de conformité"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("tâche de conformité : {e}"),
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        })
+    });
+
     // Suites du 18 novembre : passages quotidiens des voyages (alertes d'échéance des acomptes fournisseurs, purge
     // à 30 jours des exports CSV de l'argent) et balayage borné des objets orphelins (photos d'élèves, exports),
     // sur le MÊME planificateur : idempotent, lancé toutes les heures car « le jour » dépend du fuseau de chaque
@@ -1016,6 +1033,9 @@ async fn run_api() {
         .expect("serve");
     purge_periodique.abort();
     if let Some(t) = expediteur_inscriptions {
+        t.abort();
+    }
+    if let Some(t) = tache_conformite {
         t.abort();
     }
     if let Some(t) = taches_eleves {

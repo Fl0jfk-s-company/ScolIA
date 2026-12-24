@@ -867,6 +867,13 @@ impl PgEnt {
         .await
     }
 
+    async fn diffusion_coupee(&self, etab: Uuid, eleve: Uuid, kind: &str, compte: Option<Uuid>) -> Result<bool, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let r = crate::conservation_ports_ent::diffusion_coupee(&mut tx, etab, eleve, kind, compte).await?;
+        tx.commit().await?;
+        Ok(r)
+    }
+
     /// Corps commun : envoie à tous les responsables liés à l'élève et journalise.
     #[allow(clippy::too_many_arguments)]
     async fn envoyer_mail_parents(
@@ -884,6 +891,8 @@ impl PgEnt {
     ) -> Result<usize, EntDbError> {
         let emails = match destinataires {
             Some(d) => d,
+            // Élève sorti : l'établissement n'écrit plus de lui-même sur la vie quotidienne.
+            None if self.diffusion_coupee(etablissement_id, eleve_id, kind, None).await? => Vec::new(),
             None => {
                 self.foyers
                     .emails_parents_eleve_avec_droit(
@@ -1319,6 +1328,9 @@ impl PgEnt {
         for device in devices {
             // Ne pas notifier l'auteur du geste (ex. parent qui ouvre un fil).
             if actor_user_id == Some(device.user_id) {
+                continue;
+            }
+            if self.diffusion_coupee(etablissement_id, eleve_id, kind, Some(device.user_id)).await? {
                 continue;
             }
             // Règle 1/3 : le jeton est relu sur la ligne active au moment de l'envoi ; révoquée entre-temps : rien.
@@ -2764,6 +2776,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
     pub async fn upsert_oidc_provider_for_actor(
         &self,
         etablissement_id: Uuid,
+        actor_user_id: Uuid,
         actor_role: &str,
         params: OidcProviderParams,
     ) -> Result<OidcProviderRow, EntDbError> {
@@ -2829,7 +2842,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             .await?;
         self.audit_acces(
             etablissement_id,
-            None,
+            Some(actor_user_id),
             "",
             actor_role,
             "oidc_provider_config",
@@ -4718,7 +4731,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
     /// ou bascule de statut) :
     /// - cantine : grille repas fermée la veille de la sortie ;
     /// - internat : affectation de chambre close la veille de la sortie ;
-    /// - accès : compte élève délié + sessions applicatives révoquées ;
+    /// - accès : fermeture du compte de l'élève et de l'espace famille au terme du délai réglé, avis à la famille ;
     /// - documents à signer en attente annulés.
     ///
     /// Chaque étape est idempotente (les dépôts renvoient `0` / `None` quand il n'y
@@ -4789,24 +4802,9 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         // Séjours d'hébergement : fin datée à la sortie (R-IT3, jamais de suppression).
         self.clore_sejours_internat_depart(etab, eleve_id, veille).await?;
 
-        // Accès applicatif élève : délien + sessions révoquées.
-        if let Some(user_id) = self.eleve_comptes.unlink_eleve(etab, eleve_id).await? {
-            let sessions = self.auth.revoke_all_for_user(user_id).await.unwrap_or(0);
-            self.events
-                .publish(MetierEventDraft {
-                    etablissement_id: etab,
-                    type_name: types::ELEVE_COMPTE_REVOQUE.to_string(),
-                    aggregate: AggregateKind::Eleve,
-                    aggregate_id: eleve_id,
-                    eleve_id: Some(eleve_id),
-                    payload: json!({
-                        "user_id": user_id.to_string(),
-                        "sessions_revoquees": sessions,
-                    }),
-                    actor_user_id: None,
-                })
-                .await?;
-        }
+        // Accès de l'élève et de sa famille (socle 27) : fermés au terme du délai réglé, avis à la famille, diffusions
+        // quotidiennes arrêtées. Un retour les rouvre.
+        self.sortie_declarer_acces(etab, eleve_id, date_sortie).await?;
 
         // Documents à signer en attente : plus de sens une fois l'élève parti.
         let docs_annules = self.docs_signer.annuler_pending_eleve(etab, eleve_id).await?;

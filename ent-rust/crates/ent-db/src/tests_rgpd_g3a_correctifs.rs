@@ -621,6 +621,12 @@ async fn g3a_c_m2_qualite_non_verifiable_puis_rapprochement_trace() {
         matches!(v, Err(EntDbError::SaisieInvalide(_))),
         "pièce obligatoire"
     );
+    // Un mandat « vu » sans l'écrit au dossier ne suffit pas.
+    let v = ent
+        .droits_verifier_identite(etab, dir, DIR, id, "mandat", true, Some("mandat écrit vu"), None)
+        .await;
+    assert!(matches!(v, Err(EntDbError::SaisieInvalide(_))), "mandat écrit obligatoire");
+    let (mandat, _, _) = piece_identite(&ent, &cast).await;
     let v = ent
         .droits_verifier_identite(
             etab,
@@ -630,7 +636,7 @@ async fn g3a_c_m2_qualite_non_verifiable_puis_rapprochement_trace() {
             "mandat",
             true,
             Some("mandat écrit vu"),
-            None,
+            Some(mandat),
         )
         .await
         .unwrap();
@@ -696,7 +702,7 @@ async fn g3a_c_m2_qualite_non_verifiable_puis_rapprochement_trace() {
             "mandat",
             true,
             Some("revue après rapprochement"),
-            None,
+            Some(mandat),
         )
         .await
         .unwrap();

@@ -603,6 +603,10 @@ impl PgEnt {
         jour: NaiveDate,
         suppresseur: &dyn SuppresseurEtablissement,
     ) -> Result<Attestation, EntDbError> {
+        // Cette transaction ne tient que le verrou de destruction, jusqu'à la fin de la suppression : un gel ou une demande
+        // posé entre le contrôle et la suppression attend, au lieu d'être détruit avec le reste.
+        let mut garde = TenantTx::begin(self.pool(), etab).await?;
+        crate::conservation_effacement::verrouiller_destruction(&mut garde, etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let f = self.fin_ouverte(&mut tx, etab).await?;
         let (id, etat, prevue, termine): (Uuid, String, NaiveDate, NaiveDate) = (
@@ -666,6 +670,7 @@ impl PgEnt {
                 "la plateforme n'a pas pu supprimer les données : rien n'est attesté",
             )
         })?;
+        garde.commit().await?;
         // Les lignes ont normalement disparu avec l'établissement ; si elles existent encore, on date la suppression.
         if let Ok(mut tx) = TenantTx::begin(self.pool(), etab).await {
             let _ = sqlx::query(
