@@ -14,6 +14,7 @@
 //! * Chaque lecture et chaque geste sont tracés dans `ent_sui_acces`, dans la même transaction (R-SOC17).
 //! * Droits : `suivi.preoccupation.signaler` (tout le personnel), `suivi.preoccupation.traiter` (psychologue, infirmière, cellule).
 
+use crate::notif_modules::{notifier_comptes, Avis};
 use crate::internat_nuit::{conflit, db, refus};
 use crate::service::{EntDbError, PgEnt};
 use crate::suivi_so2::PositionCellule;
@@ -186,7 +187,8 @@ impl PgEnt {
 
     // ─────────────────────────── Émetteur ───────────────────────────
 
-    /// Signale une préoccupation (SOC-120, SOC-121). Renvoie l'identifiant, l'accusé de l'émetteur. Rien n'est notifié (R-SOC6).
+    /// Signale une préoccupation (SOC-120, SOC-121). Renvoie l'identifiant, l'accusé de l'émetteur.
+    /// Seul envoi (R-SOC6 amendée) : en cas de danger immédiat, un avis sans aucun détail à la cellule.
     #[allow(clippy::too_many_arguments)]
     pub async fn preoccupation_signaler(
         &self,
@@ -266,8 +268,73 @@ impl PgEnt {
             Some(origine),
         )
         .await?;
+        if danger_immediat
+            && crate::structure_etab::structure::booleen(&mut tx, etab, "suivi.avis_danger_immediat")
+                .await?
+        {
+            self.pre_avertir_cellule(&mut tx, etab, id, eleve_id, acteur).await?;
+        }
         tx.commit().await.map_err(db)?;
         Ok(id)
+    }
+
+    /// Avis de danger immédiat : ni élève, ni auteur, ni nature des faits. Destinataires : membres actuels
+    /// de la cellule de protection qui ont le droit de traiter ; jamais l'émetteur, ni un membre déclaré
+    /// auteur présumé, ni un membre qui est responsable de l'élève concerné.
+    async fn pre_avertir_cellule(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        etab: Uuid,
+        preoccupation: Uuid,
+        eleve_id: Uuid,
+        acteur: Uuid,
+    ) -> Result<(), EntDbError> {
+        let membres: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT DISTINCT p.user_id, m.role
+               FROM ent_sui_cercle_membre c
+               JOIN ent_agent a ON a.etablissement_id = c.etablissement_id AND a.id = c.agent_id
+               JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
+               JOIN ent_membership m ON m.etablissement_id = c.etablissement_id AND m.user_id = p.user_id
+              WHERE c.etablissement_id = $1 AND c.cercle = 'protection' AND c.au IS NULL
+                AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien l
+                                 WHERE l.etablissement_id = c.etablissement_id AND l.eleve_id = $2
+                                   AND l.user_id = p.user_id)",
+        )
+        .bind(etab)
+        .bind(eleve_id)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+        let jour = self.aujourdhui_etablissement_conn(&mut *conn, etab).await?;
+        let mut comptes = Vec::new();
+        for (user, role) in membres {
+            if user == acteur
+                || Self::ip_position(&mut *conn, etab, user, jour).await?.bloque
+                || !self
+                    .a_action_etablissement_conn(
+                        conn,
+                        etab,
+                        user,
+                        &role,
+                        Action::SuiviPreoccupationTraiter,
+                    )
+                    .await?
+            {
+                continue;
+            }
+            comptes.push(user);
+        }
+        let avis = Avis {
+            etablissement_id: etab,
+            kind: "suivi.urgent",
+            titre: "Une demande urgente vous attend",
+            corps: "Ouvrez ScolIA et consultez votre file à traiter.",
+            eleve_id: None,
+            objet_id: preoccupation,
+            cle: format!("suivi:urgent:{preoccupation}"),
+        };
+        notifier_comptes(conn, &avis, &comptes).await?;
+        Ok(())
     }
 
     /// Les préoccupations que j'ai transmises et leur seul statut (SOC-127, R-SOC11).

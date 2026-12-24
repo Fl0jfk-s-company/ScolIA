@@ -3,6 +3,7 @@
 use super::*;
 use crate::tests_paie_rh1::donner;
 use crate::tests_suivi_so1::{agent, labo};
+use uuid::Uuid;
 
 /// Cellule : direction (titulaire), administratif (délégué), CPE (membre) ; le prof signale seulement.
 async fn preparer(ent: &PgEnt, cast: &LaboCast) {
@@ -232,4 +233,59 @@ async fn escalade_idempotente_et_rien_n_est_echu() {
     // Rien n'est échu : aucun palier, et le rappel ne change rien.
     assert_eq!(ent.preoccupations_escalader(etab).await.unwrap(), 0);
     assert_eq!(ent.preoccupations_escalader(etab).await.unwrap(), 0);
+}
+
+/// R-SOC6 amendée : seul un danger immédiat prévient la cellule, sans détail, et seulement si le réglage est coché.
+#[tokio::test]
+async fn danger_immediat_previent_la_cellule_sans_detail() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    preparer(&ent, &cast).await;
+    let prof = cast.prof.user_id;
+    let signaler = |danger: bool| {
+        ent.preoccupation_signaler(
+            etab,
+            prof,
+            "prof",
+            cast.eleve_lea_id,
+            "direct",
+            None,
+            "protection",
+            None,
+            danger,
+            "Elle a dit : « il me frappe ».",
+        )
+    };
+    let avis = |pre: Uuid| {
+        let pool = ent.pool_verif().clone();
+        async move {
+            sqlx::query_as::<_, (Uuid, String, String, Option<Uuid>)>(
+                "SELECT destinataire_user_id, titre, corps, eleve_id FROM ent_notification
+                  WHERE etablissement_id = $1 AND kind = 'suivi.urgent' AND source_event_id = $2",
+            )
+            .bind(etab)
+            .bind(crate::notif_modules::uuid_stable(&format!("suivi:urgent:{pre}")))
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let calme = signaler(false).await.unwrap();
+    assert!(avis(calme).await.is_empty());
+    let urgent = signaler(true).await.unwrap();
+    let recus = avis(urgent).await;
+    let destinataires: Vec<Uuid> = recus.iter().map(|r| r.0).collect();
+    for u in [cast.direction.user_id, cast.administratif.user_id, cast.cpe.user_id] {
+        assert!(destinataires.contains(&u), "membre de la cellule");
+    }
+    assert!(!destinataires.contains(&prof) && !destinataires.contains(&cast.parent_lea.user_id));
+    for (_, titre, corps, eleve) in &recus {
+        let texte = format!("{titre} {corps}").to_lowercase();
+        for mot in ["frappe", "danger", "protection", "signalement"] {
+            assert!(!texte.contains(mot), "aucun détail : {mot}");
+        }
+        assert!(eleve.is_none());
+    }
 }

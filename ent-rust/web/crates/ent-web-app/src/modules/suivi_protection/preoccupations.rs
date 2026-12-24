@@ -122,7 +122,7 @@ fn FormulaireSignalement(ecriture: Ecriture) -> impl IntoView {
         );
         ecriture.lancer(async move {
             session::client().preoccupation_signaler(id, &o, &c, d, &t).await.map(|_| {
-                "Préoccupation transmise. Le destinataire la trouvera dans sa file ; rien n'est envoyé automatiquement. Si l'élève est en danger immédiat, appelez le 17, le 15 ou le 119.".to_string()
+                "Préoccupation transmise. Le destinataire la trouvera dans sa file. Si l'élève est en danger immédiat, appelez le 17, le 15 ou le 119 : aucun avis envoyé par ScolIA ne remplace un appel.".to_string()
             })
         });
         eleve.set(None);
@@ -148,6 +148,9 @@ fn FormulaireSignalement(ecriture: Ecriture) -> impl IntoView {
                 <ZoneTexte id="pre-texte" libelle="Ce que vous avez vu ou entendu" valeur=texte requis=true erreur=erreur_texte
                     aide="Les faits, datés, et les mots exacts entre guillemets. Pas d'interprétation, pas de diagnostic."/>
                 <Case id="pre-danger" libelle="Je crains un danger immédiat (j'ai déjà appelé ou je vais appeler le 17, le 15 ou le 119)" coche=danger/>
+                <Show when=move || danger.get()>
+                    <Alerte niveau=Niveau::Avertissement titre="Appelez maintenant le 17, le 15 ou le 119 : la cellule peut recevoir un avis, qui ne remplace pas un appel."/>
+                </Show>
                 {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
                 <Bouton soumettre=true en_cours=ecriture.en_cours>"Transmettre"</Bouton>
             </form>

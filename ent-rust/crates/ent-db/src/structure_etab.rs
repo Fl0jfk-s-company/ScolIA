@@ -759,6 +759,7 @@ pub fn registre() -> Vec<DefinitionParam> {
             defaut: json!(false),
             socle_proprietaire: 5,
         },
+        booleen("suivi.avis_danger_immediat", "En cas de danger immédiat signalé, envoyer à la cellule de protection un avis sans aucun détail", true, 36),
         booleen("repas.annulation_eleve_majeur", "Un élève majeur peut lui-même annuler ou remettre son repas", true, 40),
         booleen("repas.annulation_eleve_mineur", "Un élève mineur peut lui-même annuler ou remettre son repas", false, 40),
         entier("publications.seuil_validation", "Nombre de personnes au-delà duquel une publication attend une seconde personne (0 : seulement pour tout l'établissement)", 0, 2000, 200, 17),
