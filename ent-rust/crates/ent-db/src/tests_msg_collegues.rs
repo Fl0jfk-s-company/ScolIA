@@ -524,6 +524,17 @@ async fn col_conservation_efface_retires_anciens_et_salons_fermes() {
         .await
         .unwrap();
     ent.col_fermer_salon_for_actor(prof, s.id).await.unwrap();
+    let ferme_par: Option<Uuid> =
+        sqlx::query_scalar("SELECT ferme_par FROM ent_col_conv WHERE id = $1")
+            .bind(s.id)
+            .fetch_one(ent.pool())
+            .await
+            .unwrap();
+    assert_eq!(
+        ferme_par,
+        Some(prof.user_id),
+        "la fermeture dit qui l'a faite"
+    );
 
     async fn etat(ent: &PgEnt, id: Uuid) -> Option<(String, i64, i64)> {
         sqlx::query_as(
