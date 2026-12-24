@@ -293,7 +293,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let eleves: Vec<Uuid> = match ent_auth::Role::parse(role) {
             Some(ent_auth::Role::Parent) => {
-                let lies: Vec<Uuid> = sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_lien_actif WHERE etablissement_id = $1 AND user_id = $2 AND peut_voir_notes")
+                let lies: Vec<Uuid> = sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_lien_rubrique WHERE rubrique = 'notes' AND etablissement_id = $1 AND user_id = $2")
                     .bind(etab).bind(acteur).fetch_all(&mut *tx).await.map_err(db)?;
                 let jour = aujourdhui(&mut tx, etab).await?;
                 let mut mineurs = vec![];

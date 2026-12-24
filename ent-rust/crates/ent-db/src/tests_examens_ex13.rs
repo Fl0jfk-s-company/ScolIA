@@ -141,6 +141,19 @@ async fn ex13_resultats_publication_diplomes() {
     assert_eq!(lus(&ent, etab, par, "parent", lea, &session).await, 0, "lien sans droit aux notes");
     droit_notes(true).await;
     assert_eq!(lus(&ent, etab, par, "parent", lea, &session).await, 1);
+    // Parent visé par une interdiction (D-342) : rien, comme pour les notes, sauf réglage de l'établissement.
+    let personne: Uuid = sqlx::query_scalar("SELECT personne_id FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3")
+        .bind(etab).bind(lea).bind(par).fetch_one(pool).await.unwrap();
+    let interdiction = ent.poser_interdiction_for_actor(etab, dir, "direction", lea, &crate::dossier_personnes::InterdictionSaisie {
+        personne_id: Some(personne),
+        objet: vec!["contact_eleve".into()],
+        fondement: "decision_justice".into(),
+        consigne: "Prévenir la direction".into(),
+        ..Default::default()
+    }).await.unwrap();
+    assert_eq!(lus(&ent, etab, par, "parent", lea, &session).await, 0, "parent interdit");
+    ent.lever_interdiction_for_actor(etab, dir, "direction", interdiction, "fin du test").await.unwrap();
+    assert_eq!(lus(&ent, etab, par, "parent", lea, &session).await, 1);
     naitre(&ent, etab, lea, jour - Duration::days(19 * 366)).await;
     assert_eq!(lus(&ent, etab, par, "parent", lea, &session).await, 0, "élève majeur");
     assert_eq!(lus(&ent, etab, u_lea, "eleve", lea, &session).await, 1, "le majeur lit son résultat");
