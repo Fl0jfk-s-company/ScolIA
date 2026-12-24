@@ -66,6 +66,16 @@ pub fn lisible(p: &PieceAttendueDto) -> bool {
     p.nb_pages.is_some() && !matches!(p.statut.as_str(), "attendue" | "dispensee" | "reprise")
 }
 
+/// Pourquoi le fichier reçu n'est pas (encore) lisible.
+pub fn etat_fichier(p: &PieceAttendueDto) -> Option<&'static str> {
+    match p.fichier_etat.as_deref() {
+        Some("en_quarantaine") => Some("Fichier en cours d'analyse : il sera lisible ensuite."),
+        Some("infectee") => Some("Fichier refusé par l'antivirus : demandez un nouveau dépôt."),
+        Some("rejetee") => Some("Fichier inexploitable : demandez un nouveau dépôt."),
+        _ => None,
+    }
+}
+
 /// Un fichier se dépose (ou se remplace) tant que la pièce n'est ni acceptée, ni dispensée, ni reprise.
 pub fn deposable(p: &PieceAttendueDto) -> bool {
     matches!(p.statut.as_str(), "attendue" | "refusee" | "deposee")
@@ -285,6 +295,16 @@ mod tests {
             dispense_motif: None,
             conseil: String::new(),
         }
+    }
+
+    #[test]
+    fn un_fichier_non_lisible_dit_pourquoi() {
+        let mut p = piece("deposee", true);
+        assert!(etat_fichier(&p).is_none());
+        p.fichier_etat = Some("en_quarantaine".into());
+        assert!(etat_fichier(&p).unwrap().contains("analyse"));
+        p.fichier_etat = Some("recue".into());
+        assert!(etat_fichier(&p).is_none());
     }
 
     #[test]

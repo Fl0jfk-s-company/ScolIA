@@ -3,10 +3,10 @@
 //! d'invitation dans l'adresse. Aucun appel réseau, aucune dépendance Leptos.
 
 use ent_web_api::types_inscriptions::{
-    ChoixEleve, ChoixFoyer, ChoixPersonne, CorrespondancesDto, DossierDto, EleveFormulaireDto,
-    NiveauCampagneDto, PersonneCandidateDto, PieceCampagneDto, PieceDossierDto, PreinscriptionBody,
-    ProfilDto, ReserveResponsableDto, ResolutionResponsable, ResponsableCorrespondancesDto,
-    ResponsableFormulaireDto, ValidationBody,
+    ChoixEleve, ChoixFoyer, ChoixPersonne, CorrespondancesDto, DossierDto, DossierResumeDto,
+    EleveFormulaireDto, NiveauCampagneDto, PersonneCandidateDto, PieceCampagneDto, PieceDossierDto,
+    PreinscriptionBody, ProfilDto, ReserveResponsableDto, ResolutionResponsable,
+    ResponsableCorrespondancesDto, ResponsableFormulaireDto, ValidationBody,
 };
 use ent_web_ui::TonEtat;
 use uuid::Uuid;
@@ -102,6 +102,8 @@ pub struct SaisieFormulaire {
     pub eleve_nom: String,
     pub eleve_prenom: String,
     pub eleve_naissance: String,
+    /// Établissement fréquenté cette année (facultatif).
+    pub etablissement_origine: String,
     pub niveau: String,
     pub regime: String,
     pub resp_nom: String,
@@ -145,6 +147,45 @@ pub fn pre_remplir(s: &mut SaisieFormulaire, p: &ProfilDto) {
         s.resp_adresse = a.clone();
     }
     s.utiliser_mes_infos = true;
+}
+
+/// Minuscules sans accents, pour chercher un nom comme on le tape.
+fn repli(s: &str) -> String {
+    s.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'à' | 'â' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'î' | 'ï' => 'i',
+            'ô' | 'ö' => 'o',
+            'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            autre => autre,
+        })
+        .collect()
+}
+
+/// File des préinscriptions : tous les mots tapés (nom, prénom ou numéro de dossier) et l'état choisi (vide : tous).
+pub fn filtrer_dossiers(
+    dossiers: Vec<DossierResumeDto>,
+    recherche: &str,
+    statut: &str,
+) -> Vec<DossierResumeDto> {
+    let mots: Vec<String> = repli(recherche)
+        .split_whitespace()
+        .map(str::to_string)
+        .collect();
+    dossiers
+        .into_iter()
+        .filter(|d| statut.is_empty() || d.statut == statut)
+        .filter(|d| {
+            let texte = repli(&format!(
+                "{} {} {}",
+                d.eleve_nom, d.eleve_prenom, d.reference
+            ));
+            mots.iter().all(|m| texte.contains(m))
+        })
+        .collect()
 }
 
 /// Erreurs de confort (champ, message) ; vide si l'envoi peut être tenté.
@@ -206,6 +247,7 @@ pub fn corps_preinscription(campagne_id: Uuid, s: &SaisieFormulaire) -> Preinscr
                 .ok(),
             niveau_demande: opt(&s.niveau),
             regime_demande: opt(&s.regime),
+            etablissement_origine: opt(&s.etablissement_origine),
             ..Default::default()
         },
         responsable: ResponsableFormulaireDto {
@@ -761,5 +803,35 @@ mod tests {
         assert!(!l.contains("0000"));
         assert_eq!(libelle_statut_campagne("brouillon"), "Brouillon");
         assert_eq!(libelle_statut_campagne("ouverte"), "Ouverte");
+    }
+
+    #[test]
+    fn la_file_se_filtre_par_nom_sans_accent_reference_et_etat() {
+        let d = |nom: &str, statut: &str, reference: &str| DossierResumeDto {
+            id: Uuid::from_u128(1),
+            campagne_id: Uuid::from_u128(1),
+            nature: "preinscription".into(),
+            statut: statut.into(),
+            eleve_nom: nom.into(),
+            eleve_prenom: "Zoé".into(),
+            niveau_demande: None,
+            eleve_id: None,
+            depose_le: None,
+            pieces_manquantes: 0,
+            etat: String::new(),
+            reference: reference.into(),
+        };
+        let l = vec![
+            d("Lefèvre", "deposee", "INS-12"),
+            d("Martin", "validee", "INS-13"),
+        ];
+        assert_eq!(filtrer_dossiers(l.clone(), "lefevre zoe", "").len(), 1);
+        assert_eq!(
+            filtrer_dossiers(l.clone(), "ins-13", "")[0].eleve_nom,
+            "Martin"
+        );
+        assert_eq!(filtrer_dossiers(l.clone(), "", "validee").len(), 1);
+        assert!(filtrer_dossiers(l.clone(), "martin", "deposee").is_empty());
+        assert_eq!(filtrer_dossiers(l, "  ", "").len(), 2);
     }
 }

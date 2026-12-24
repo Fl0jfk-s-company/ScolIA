@@ -39,8 +39,8 @@ use uuid::Uuid;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::{reconnexion, session};
 use modele::{
-    libelle_nature, libelle_regime, libelle_statut, libelle_statut_campagne, niveaux_depuis_texte,
-    peut, piece_a_decider, pieces_depuis_texte, ton_statut, REGIMES,
+    filtrer_dossiers, libelle_nature, libelle_regime, libelle_statut, libelle_statut_campagne,
+    niveaux_depuis_texte, peut, piece_a_decider, pieces_depuis_texte, ton_statut, REGIMES,
 };
 
 /// Message d'échec d'une écriture ; une session perdue ouvre la reconnexion.
@@ -251,6 +251,8 @@ fn DossiersCampagne(campagne_id: Uuid) -> impl IntoView {
     });
     let recharger = Callback::new(move |_| dossiers.refetch());
     let ouvert = RwSignal::new(None::<Uuid>);
+    let recherche = RwSignal::new(String::new());
+    let etat = RwSignal::new(String::new());
     view! {
         <section aria-labelledby="ins-dossiers" class="pile">
             <h2 id="ins-dossiers">"Dossiers"</h2>
@@ -258,7 +260,26 @@ fn DossiersCampagne(campagne_id: Uuid) -> impl IntoView {
                 None => view! { <Squelette lignes=4 libelle="Chargement des dossiers…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun dossier pour cette campagne"/> }.into_any(),
-                Some(Ok(l)) => view! {
+                Some(Ok(l)) => {
+                    let mut etats: Vec<String> = l.iter().map(|d| d.statut.clone()).collect();
+                    etats.sort();
+                    etats.dedup();
+                    let options: Vec<(String, String)> = std::iter::once((String::new(), "Tous les états".to_string()))
+                        .chain(etats.into_iter().map(|e| (e.clone(), libelle_statut(&e).to_string())))
+                        .collect();
+                    let tous = StoredValue::new(l);
+                    view! {
+                    <div class="barre-actions">
+                        <ChampTexte id="ins-recherche" libelle="Chercher (nom, prénom, numéro)" valeur=recherche/>
+                        <Selection id="ins-etat" libelle="État" valeur=etat options=options/>
+                    </div>
+                    {move || {
+                        let l = filtrer_dossiers(tous.get_value(), &recherche.get(), &etat.get());
+                        if l.is_empty() {
+                            return view! { <p>"Aucun dossier ne correspond."</p> }.into_any();
+                        }
+                        view! {
+                    <p class="texte-attenue">{format!("{} dossier(s)", l.len())}</p>
                     <table class="tableau"><caption class="ui-sr">"Dossiers de la campagne"</caption>
                         <thead><tr>
                             <th scope="col">"Élève"</th><th scope="col">"Niveau"</th><th scope="col">"État"</th>
@@ -279,7 +300,10 @@ fn DossiersCampagne(campagne_id: Uuid) -> impl IntoView {
                             }).collect_view()}
                         </tbody>
                     </table>
-                }.into_any(),
+                        }.into_any()
+                    }}
+                    }.into_any()
+                },
             }}
             {move || ouvert.get().map(|id| view! { <Instruction id=id apres=recharger/> })}
         </section>

@@ -254,6 +254,7 @@ fn Formulaire(
     let eleve_nom = RwSignal::new(String::new());
     let eleve_prenom = RwSignal::new(String::new());
     let naissance = RwSignal::new(String::new());
+    let origine = RwSignal::new(String::new());
     let niveau = RwSignal::new(niveaux.with_value(|n| n.first().cloned().unwrap_or_default()));
     let regime = RwSignal::new(String::new());
     let resp_nom = RwSignal::new(String::new());
@@ -294,6 +295,7 @@ fn Formulaire(
             eleve_nom: eleve_nom.get_untracked(),
             eleve_prenom: eleve_prenom.get_untracked(),
             eleve_naissance: naissance.get_untracked(),
+            etablissement_origine: origine.get_untracked(),
             niveau: niveau.get_untracked(),
             regime: regime.get_untracked(),
             resp_nom: resp_nom.get_untracked(),
@@ -370,6 +372,7 @@ fn Formulaire(
                     <Selection id="pi-niveau" libelle="Niveau demandé" valeur=niveau options=options_niveaux.clone() requis=true/>
                 })}
                 <Selection id="pi-regime" libelle="Régime souhaité" valeur=regime options=options_regimes/>
+                <ChampTexte id="pi-origine" libelle="Établissement fréquenté cette année (facultatif)" valeur=origine/>
             </fieldset>
             <fieldset class="ui-champ">
                 <legend>"Vous (responsable légal)"</legend>
@@ -414,6 +417,7 @@ fn DepotsFamille(
         client.get_untracked().pieces_attendues(dossier).await
     });
     let retour = RwSignal::new(None::<(bool, String)>);
+    let envoi = RwSignal::new(false);
     view! {
         {move || retour.get().map(|(ok, m)| view! {
             <Alerte niveau=if ok { Niveau::Succes } else { Niveau::Erreur } titre=m/>
@@ -425,9 +429,16 @@ fn DepotsFamille(
                 let code = StoredValue::new(p.code.clone());
                 view! {
                     <DepotPiece champ=format!("pi-depot-{}", p.code) libelle=p.libelle.clone()
+                        en_cours=envoi
                         envoyer=Callback::new(move |corps: DepotFichiersBody| spawn_local(async move {
+                            if envoi.get_untracked() {
+                                return;
+                            }
+                            envoi.set(true);
                             let c = code.get_value();
-                            match client.get_untracked().deposer_fichiers(dossier, &c, &corps).await {
+                            let r = client.get_untracked().deposer_fichiers(dossier, &c, &corps).await;
+                            envoi.set(false);
+                            match r {
                                 Ok(_) => {
                                     retour.set(Some((true, "Fichier reçu : il sera vérifié par l'établissement.".into())));
                                     pieces.refetch();

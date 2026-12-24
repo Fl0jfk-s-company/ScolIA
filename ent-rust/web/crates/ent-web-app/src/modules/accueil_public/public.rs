@@ -223,6 +223,14 @@ fn Formulaire(
         let client = client.get_value();
         async move { client.creneaux(&code).await }
     });
+    // Dossier exigé par la direction et aucun choisi : rien à réserver, autant le dire avant de faire saisir.
+    let bloque = Memo::new(move |_| {
+        dossier.get().is_empty()
+            && directions.with_value(|l| {
+                l.iter()
+                    .any(|d| d.code == direction.get() && d.dossier_obligatoire)
+            })
+    });
     let s = |_: ()| RwSignal::new(String::new());
     let (responsable, telephone, prenom, nom, naissance, niveau, regime, origine) =
         (s(()), s(()), s(()), s(()), s(()), s(()), s(()), s(()));
@@ -282,6 +290,10 @@ fn Formulaire(
             })}
         }))}
         <Selection id="rdv-dossier" libelle="Pour quel enfant" valeur=dossier options=choix_dossiers/>
+        {move || bloque.get().then(|| view! {
+            <p>"Choisissez le dossier de votre enfant ci-dessus, ou déposez d'abord sa préinscription."</p>
+        })}
+        <div hidden=move || bloque.get()><div class="pile">
         {move || dossier.get().is_empty().then(|| view! {
             <ChampTexte id="rdv-prenom" libelle="Prénom de l'enfant" valeur=prenom/>
             <ChampTexte id="rdv-nom" libelle="Nom de l'enfant" valeur=nom/>
@@ -305,6 +317,7 @@ fn Formulaire(
                 }.into_any()
             }
         }}
+        </div></div>
     }
     .into_any()
 }

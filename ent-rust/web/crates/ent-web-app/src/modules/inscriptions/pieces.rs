@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use super::modele_pieces::{
     chemin_fichier, controlable, corps_controle, corps_depot, corps_desaccord, corps_dispense,
-    corps_levee, corps_papier, deposable, dispensable, libelle_moyen, libelle_piece,
+    corps_levee, corps_papier, deposable, dispensable, etat_fichier, libelle_moyen, libelle_piece,
     libelle_reponse_accord, lisible, phrase_accords, phrase_pieces, relancable, ton_accord,
     ton_piece, MOTIFS_REFUS,
 };
@@ -112,6 +112,7 @@ fn LignePiece(p: PieceAttendueDto, dossier_id: Uuid, apres: Callback<()>) -> imp
             {p.dispense_motif.clone().map(|m| view! { <p>"Motif de la dispense : "{m}</p> })}
             {(!p.conseil.is_empty()).then(|| view! { <p class="texte-attenue">{p.conseil.clone()}</p> })}
             <RetourEcriture ecriture=ecriture/>
+            {etat_fichier(&p).map(|m| view! { <p class="texte-attenue">{m}</p> })}
             {lisible(&p).then(|| view! {
                 <p><a href=chemin_fichier(dossier_id, &p.code) download="piece.pdf">
                     {format!("Télécharger le fichier : {}", p.libelle)}
@@ -119,6 +120,7 @@ fn LignePiece(p: PieceAttendueDto, dossier_id: Uuid, apres: Callback<()>) -> imp
             })}
             {deposable(&p).then(|| view! {
                 <DepotPiece champ=format!("ins-piece-depot-{}", p.code) libelle=p.libelle.clone()
+                    en_cours=Signal::derive(move || ecriture.en_cours.get())
                     envoyer=Callback::new(move |corps: DepotFichiersBody| {
                         let c = code.get_value();
                         ecriture.lancer(async move {
@@ -169,6 +171,9 @@ pub fn DepotPiece(
     champ: String,
     libelle: String,
     envoyer: Callback<DepotFichiersBody>,
+    /// Envoi en cours : le bouton est bloqué (pas de double envoi).
+    #[prop(into)]
+    en_cours: Signal<bool>,
 ) -> impl IntoView {
     let entree = NodeRef::<leptos::html::Input>::new();
     let erreur = RwSignal::new(None::<String>);
@@ -181,8 +186,8 @@ pub fn DepotPiece(
             match corps_depot(lire_fichiers(&input).await) {
                 Ok(corps) => {
                     erreur.set(None);
+                    // Le champ garde les fichiers : un échec se relance sans tout rechoisir, un succès redessine la liste.
                     envoyer.run(corps);
-                    input.set_value("");
                 }
                 Err(m) => erreur.set(Some(m)),
             }
@@ -195,7 +200,7 @@ pub fn DepotPiece(
                 accept="application/pdf,image/jpeg,image/png"/>
             <p class="texte-attenue">"Un PDF, ou des photos de chaque page, 10 Mo au plus par fichier."</p>
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
-            <Bouton taille=Taille::Compacte variante=Variante::Secondaire soumettre=true>"Envoyer"</Bouton>
+            <Bouton taille=Taille::Compacte variante=Variante::Secondaire soumettre=true en_cours=en_cours>"Envoyer"</Bouton>
         </form>
     }
 }
