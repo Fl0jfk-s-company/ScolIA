@@ -1169,7 +1169,7 @@ async fn g4b_purge_par_partition_et_gel_par_demande_ouverte() {
         .await;
     assert!(r.is_err(), "plancher de 12 mois");
     // Une date reçue avancée ne suffit pas : l'horloge de la base refuse un mois encore récent.
-    let recent = Utc::now().date_naive().checked_sub_months(chrono::Months::new(3)).unwrap();
+    let recent = domain_eleve::horloge::jour_paris().checked_sub_months(chrono::Months::new(3)).unwrap();
     let r = sqlx::query("SELECT public.acc_trace_purger_partition(date_trunc('month', $1::timestamp)::date, $2, 0, 'test')")
         .bind(recent)
         .bind(le(2040, 1, 10, 9, 0))
