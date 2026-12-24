@@ -793,7 +793,7 @@ async fn permanence_se_calcule() {
         return;
     };
     let h = |h| chrono::NaiveTime::from_hms_opt(h, 0, 0).unwrap();
-    let jour = chrono::Utc::now().date_naive();
+    let jour = domain_eleve::horloge::jour_paris();
     ent.permanence_attendus_for_actor(cast.etablissement_id, cast.cpe.user_id, "cpe", jour, h(10), h(11))
         .await
         .unwrap();
