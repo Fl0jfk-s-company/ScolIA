@@ -119,7 +119,9 @@ $$;
 
 -- Corps de 298, avec cette seule exception.
 CREATE OR REPLACE FUNCTION ent_eleve_photo_garde() RETURNS TRIGGER
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp
+AS $$
 BEGIN
     IF TG_OP = 'DELETE' AND public.ent_effacement_rgpd_en_cours(OLD.etablissement_id, OLD.eleve_id, 'eleve_photo') THEN
         RETURN OLD;
@@ -138,7 +140,9 @@ BEGIN
 END $$;
 
 CREATE OR REPLACE FUNCTION ent_eleve_coordonnee_garde() RETURNS TRIGGER
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp
+AS $$
 BEGIN
     IF TG_OP = 'DELETE' AND public.ent_effacement_rgpd_en_cours(OLD.etablissement_id, OLD.eleve_id, 'eleve_coordonnees') THEN
         RETURN OLD;
