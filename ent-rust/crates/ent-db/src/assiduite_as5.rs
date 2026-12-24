@@ -1303,7 +1303,7 @@ impl PgEnt {
             .await?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        sqlx::query_as(
+        let mut liste: Vec<PauseRelance> = sqlx::query_as(
             "SELECT p.id, p.eleve_id, btrim(e.prenom || ' ' || e.nom) AS eleve_nom, p.du, p.jusqu_au, p.motif,
                     p.jusqu_au < $3 AS terminee
                FROM ent_asd_relance_pause p
@@ -1317,7 +1317,12 @@ impl PgEnt {
         .bind(jour)
         .fetch_all(&mut *tx)
         .await
-        .map_err(db)
+        .map_err(db)?;
+        drop(tx);
+        let ids: Vec<Uuid> = liste.iter().map(|p| p.eleve_id).collect();
+        let caches = self.eleves_caches_au_tiers(etab, acteur, role, &ids).await?;
+        liste.retain(|p| !caches.contains(&p.eleve_id));
+        Ok(liste)
     }
 
     /// Suspend les relances d'un élève jusqu'à une date. Une nouvelle pause remplace la précédente :

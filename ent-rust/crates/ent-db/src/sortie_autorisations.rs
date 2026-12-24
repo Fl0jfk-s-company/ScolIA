@@ -178,6 +178,7 @@ impl PgEnt {
     pub async fn autorisations_a_revoir_for_actor(
         &self,
         etab: Uuid,
+        acteur: Uuid,
         role: &str,
     ) -> Result<Vec<AutorisationARevoirDto>, EntDbError> {
         if !Self::role_can_gerer_sorties(role) {
@@ -202,8 +203,10 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let ids: Vec<Uuid> = lignes.iter().map(|l| l.eleve_id).collect();
+        let caches = self.eleves_caches_au_tiers(etab, acteur, role, &ids).await?;
         let mut out = Vec::new();
-        for l in lignes {
+        for l in lignes.into_iter().filter(|l| !caches.contains(&l.eleve_id)) {
             let niveau = niveau_depuis_classe_ou_mef(l.classe.as_deref(), l.mef.as_deref())
                 .map(|n| normalize_niveau(&n));
             let regime = l.regime.as_deref().map(normalize_sortie_regime);
@@ -242,12 +245,14 @@ impl PgEnt {
     pub async fn autorisation_fiche_for_actor(
         &self,
         etab: Uuid,
+        acteur: Uuid,
         role: &str,
         eleve_id: Uuid,
     ) -> Result<AutorisationFicheDto, EntDbError> {
         if !Self::role_can_gerer_sorties(role) {
             return Err(EntDbError::Forbidden);
         }
+        self.exiger_eleve_visible(etab, acteur, role, eleve_id).await?;
         let eleve = self.eleves.get(etab, eleve_id).await?.ok_or_else(introuvable)?;
         let a = self.sorties.get_autorisation(etab, eleve_id).await?;
         let detail = self.detail_sortie(etab, eleve_id).await?;
@@ -287,6 +292,7 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         let eleve = self.eleves.get(etab, eleve_id).await?.ok_or_else(introuvable)?;
+        self.exiger_eleve_visible(etab, acteur, role, eleve_id).await?;
         if !(0..=TOUS_LES_JOURS).contains(&b.jours) {
             return Err(EntDbError::SaisieInvalide("jours de la semaine inconnus"));
         }
@@ -313,19 +319,7 @@ impl PgEnt {
         } else {
             (None, None)
         };
-        self.upsert_autorisation_sortie_for_actor(
-            role,
-            UpsertAutorisationSortie {
-                etablissement_id: etab,
-                eleve_id,
-                matin: b.matin,
-                midi: b.midi,
-                soir: b.soir,
-                interdit_etablissement: b.interdit,
-                actor_user_id: acteur,
-            },
-        )
-        .await?;
+        // Le détail d'abord : une panne ne laisse jamais un accord élargi sans sa date de fin.
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_sortie_autorisation_detail
@@ -345,6 +339,19 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
+        self.upsert_autorisation_sortie_for_actor(
+            role,
+            UpsertAutorisationSortie {
+                etablissement_id: etab,
+                eleve_id,
+                matin: b.matin,
+                midi: b.midi,
+                soir: b.soir,
+                interdit_etablissement: b.interdit,
+                actor_user_id: acteur,
+            },
+        )
+        .await?;
         Ok(())
     }
 }

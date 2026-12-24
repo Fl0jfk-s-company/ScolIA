@@ -326,6 +326,45 @@ impl ApiClient {
             .await
     }
 
+    /// `GET /vs/permanence/attendus` : élèves sans cours à cette heure et attendus. `debut`, `fin` : `HH:MM`.
+    pub async fn permanence_attendus(
+        &self,
+        jour: NaiveDate,
+        debut: &str,
+        fin: &str,
+    ) -> Result<Vec<ent_types::sorties::PermanenceAttenduDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/vs/permanence/attendus?jour={jour}&debut={debut}:00&fin={fin}:00"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /appels/activites` : ouvre (ou retrouve) l'appel de permanence de cette heure.
+    pub async fn ouvrir_permanence(
+        &self,
+        jour: NaiveDate,
+        debut: &str,
+        fin: &str,
+        eleve_ids: &[Uuid],
+    ) -> Result<AppelV2Dto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/appels/activites",
+            Some(serde_json::json!({
+                "type_activite": "permanence",
+                "jour": jour,
+                "heure_debut": format!("{debut}:00"),
+                "heure_fin": format!("{fin}:00"),
+                "libelle": "Permanence",
+                "eleve_ids": eleve_ids,
+                "mode_pointage": "tous_presents",
+            })),
+        )
+        .await
+    }
+
     /// `GET /vs/sorties/autorisations/a-revoir`.
     pub async fn accords_sortie_a_revoir(
         &self,
