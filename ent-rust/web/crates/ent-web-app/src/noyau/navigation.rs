@@ -160,6 +160,8 @@ pub const VOYAGES: &str = "/web/voyages";
 pub const MATERIEL: &str = "/web/materiel";
 /// Socle 45 : CDI du personnel (catalogue, comptoir, séries, réglages) selon le moteur de droits.
 pub const CDI: &str = "/web/cdi";
+/// Socle 36 : l'élève demande à parler à un adulte.
+pub const PARLER: &str = "/web/suivi/parler";
 /// Socle 45 : mes prêts du CDI (élève) et le CDI de mon enfant (famille).
 pub const CDI_MES_PRETS: &str = "/web/cdi/mes-prets";
 pub const CDI_FAMILLE: &str = "/web/famille/cdi";
@@ -891,6 +893,8 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.mes_absences {
         v.push(entree("Mes prêts du CDI", CDI_MES_PRETS, NomIcone::Ecole));
+        // Élève : demander de l'aide, toujours proposé (le compte élève est le seul à avoir `mes_absences`).
+        v.push(entree("Parler à quelqu'un", PARLER, NomIcone::Personne));
     }
     if droits.portail_famille {
         v.push(entree("CDI de mon enfant", CDI_FAMILLE, NomIcone::Ecole));
@@ -1305,6 +1309,7 @@ mod tests {
                 INFORMATIONS,
                 VOYAGES,
                 CDI_MES_PRETS,
+                PARLER,
                 MESSAGES
             ]
         );

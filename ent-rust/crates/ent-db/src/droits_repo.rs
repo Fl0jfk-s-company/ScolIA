@@ -83,7 +83,13 @@ impl PgEnt {
     }
 
     fn droits_modele(base: Role) -> Vec<Droit> {
-        modele_par_defaut(base)
+        // « Parler à quelqu'un » : l'élève émet sa propre demande sans aucun réglage (le serveur l'admet déjà) ; il faut
+        // l'annoncer, sinon les applications masquent l'écran. Ce seul droit, aucun accès au suivi.
+        let mut droits = modele_par_defaut(base);
+        if base == Role::Eleve && ent_auth::suivi_defaut_hors_personnel(base, Action::SuiviDemandeEmettre) {
+            droits.push((Action::SuiviDemandeEmettre, Portee::Etablissement));
+        }
+        droits
             .into_iter()
             .map(|(action, portee)| Droit {
                 action,
