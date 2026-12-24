@@ -116,6 +116,7 @@ pub mod personnels_revue;
 pub mod personnels_types_mission;
 pub mod pilotage;
 pub mod personnels_signature;
+pub mod personnels_services;
 pub mod postbac;
 pub mod protections;
 pub mod publications;
