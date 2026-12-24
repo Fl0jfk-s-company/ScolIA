@@ -2,6 +2,7 @@
 //! proposées dont le délai de réponse approche (EQ060). Rien ne part sans qu'une personne clique.
 
 use chrono::{Duration, NaiveDate, Utc};
+use domain_eleve::EnregistrerJournal;
 use ent_auth::Action;
 use ent_mail::OutgoingMail;
 use ent_types::inscriptions::{InvitationARenvoyerDto, RenvoiInvitationBody};
@@ -33,6 +34,8 @@ const SQL_A_RENVOYER: &str = "SELECT i.id, i.dossier_id, btrim(d.eleve_prenom ||
                        AND x.eleve_id = d.eleve_id AND x.personne_id = i.personne_id AND x.levee_le IS NULL
                        AND (x.au IS NULL OR x.au >= ent_aujourdhui_etab(i.etablissement_id))
                        AND ('communication' = ANY (x.objet) OR x.fondement = 'ordonnance_protection'))
+    AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien l WHERE l.etablissement_id = i.etablissement_id
+                       AND l.eleve_id = d.eleve_id AND l.personne_id = i.personne_id AND l.suspendu_le IS NOT NULL)
   ORDER BY i.expire_le, 3";
 
 impl PgEnt {
@@ -159,8 +162,55 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        let eleve: Option<Uuid> = sqlx::query_scalar(
+            "SELECT d.eleve_id FROM ent_inscription_invitation i
+               JOIN ent_inscription_dossier d ON d.id = i.dossier_id AND d.etablissement_id = i.etablissement_id
+              WHERE i.etablissement_id = $1 AND i.id = $2",
+        )
+        .bind(etab)
+        .bind(cible)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
+        // Le lien ouvre un compte parent : qui l'a renvoyé, et si l'adresse a changé (sans la recopier).
+        self.journal_suivi(
+            etab,
+            actor,
+            eleve,
+            "invitation_renvoyee",
+            "Invitation d'un responsable renvoyée",
+            serde_json::json!({ "invitation_id": cible, "remplace": id, "adresse_changee": cible != id }),
+        )
+        .await;
         Ok(())
+    }
+
+    /// Trace un geste de suivi avec son auteur.
+    pub(crate) async fn journal_suivi(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        eleve: Option<Uuid>,
+        action: &str,
+        libelle: &str,
+        payload: serde_json::Value,
+    ) {
+        let trace = self
+            .enregistrer_journal_interne(EnregistrerJournal {
+                etablissement_id: etab,
+                eleve_id: eleve,
+                domaine: "administratif".into(),
+                action: action.into(),
+                libelle: libelle.into(),
+                payload,
+                visible_famille: false,
+                actor_user_id: Some(actor),
+            })
+            .await;
+        if let Err(e) = trace {
+            tracing::warn!("suivi des inscriptions : geste non journalisé : {e}");
+        }
     }
 
     /// Rappelle à la famille la date limite d'une place proposée sans réponse.
@@ -180,7 +230,20 @@ impl PgEnt {
                 AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve n
                       JOIN ent_personne pe ON pe.id = n.personne_id AND pe.etablissement_id = n.etablissement_id
                      WHERE n.etablissement_id = d.etablissement_id AND n.ne_pas_solliciter
-                       AND lower(pe.email) = lower(d.deposant_email))",
+                       AND lower(pe.email) = lower(d.deposant_email))
+                -- Ni interdiction de communiquer, ordonnance de protection ou lien suspendu sur cet élève.
+                AND NOT EXISTS (SELECT 1 FROM ent_personne pe
+                      LEFT JOIN ent_user u ON u.id = pe.user_id
+                     WHERE pe.etablissement_id = d.etablissement_id
+                       AND lower(d.deposant_email) IN (lower(pe.email), lower(u.email))
+                       AND (EXISTS (SELECT 1 FROM ent_eleve_interdiction x
+                                     WHERE x.etablissement_id = d.etablissement_id AND x.eleve_id = d.eleve_id
+                                       AND x.personne_id = pe.id AND x.levee_le IS NULL
+                                       AND (x.au IS NULL OR x.au >= ent_aujourdhui_etab(d.etablissement_id))
+                                       AND ('communication' = ANY (x.objet) OR x.fondement = 'ordonnance_protection'))
+                            OR EXISTS (SELECT 1 FROM ent_eleve_lien l
+                                        WHERE l.etablissement_id = d.etablissement_id AND l.eleve_id = d.eleve_id
+                                          AND l.personne_id = pe.id AND l.suspendu_le IS NOT NULL)))",
         )
         .bind(etab)
         .bind(dossier)

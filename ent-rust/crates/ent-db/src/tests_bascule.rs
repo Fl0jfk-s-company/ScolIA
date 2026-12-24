@@ -641,6 +641,38 @@ async fn depart_et_relances_respectent_autorite_et_interdictions() {
     .await
     .unwrap();
     assert!(!relance().await.contains(&mail_lea));
+    // Le rappel d'une place ne part pas non plus vers un parent écarté ; levée, il part.
+    let limite = domain_eleve::horloge::jour_paris() + Duration::days(2);
+    let envois = || {
+        ent.mailer()
+            .dry_run_corps()
+            .iter()
+            .filter(|m| m.0.eq_ignore_ascii_case(&mail_lea) && m.1.starts_with("Place proposée"))
+            .count()
+    };
+    assert!(ent.envoyer_rappel_place(etab, harry.id, limite).await.is_err());
+    assert_eq!(envois(), 0, "interdiction de communiquer");
+    sqlx::query("UPDATE ent_eleve_interdiction SET levee_le = now(), levee_par = $2 WHERE eleve_id = $1")
+        .bind(c.eleve_lea_id)
+        .bind(d)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ent_eleve_lien SET suspendu_le = now() WHERE eleve_id = $1 AND user_id = $2")
+        .bind(c.eleve_lea_id)
+        .bind(lea.0)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(ent.envoyer_rappel_place(etab, harry.id, limite).await.is_err());
+    assert_eq!(envois(), 0, "lien suspendu");
+    sqlx::query("UPDATE ent_eleve_lien SET suspendu_le = NULL WHERE eleve_id = $1")
+        .bind(c.eleve_lea_id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    ent.envoyer_rappel_place(etab, harry.id, limite).await.unwrap();
+    assert_eq!(envois(), 1);
 }
 
 /// EQ065 et EQ071 : le déménagement suit les fiches sans écraser une adresse à soi ; les options de

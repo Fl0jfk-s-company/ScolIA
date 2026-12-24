@@ -1742,7 +1742,17 @@ impl PgEnt {
         }
         self.envoyer_rappel_place(etab, dossier, limite).await?;
         let dto = proposition_tx(&mut tx, etab, id, jour, voit_motif).await?;
+        let eleve = dossier_tx(&mut tx, etab, dossier).await?.eleve_id;
         commit(tx).await?;
+        self.journal_suivi(
+            etab,
+            actor,
+            eleve,
+            "place_rappelee",
+            "Rappel envoyé pour une place proposée",
+            serde_json::json!({ "proposition_id": id, "dossier_id": dossier }),
+        )
+        .await;
         Ok(dto)
     }
 
@@ -1778,7 +1788,18 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let dto = proposition_tx(&mut tx, etab, id, jour, true).await?;
+        let dossier = dto.dossier_id;
+        let eleve = dossier_tx(&mut tx, etab, dossier).await?.eleve_id;
         commit(tx).await?;
+        self.journal_suivi(
+            etab,
+            actor,
+            eleve,
+            "place_prolongee",
+            "Délai de réponse d'une place prolongé",
+            serde_json::json!({ "proposition_id": id, "dossier_id": dossier, "avant": p.repondre_avant, "jusquau": jusquau }),
+        )
+        .await;
         Ok(dto)
     }
 

@@ -605,6 +605,23 @@ async fn parcours_famille_de_bout_en_bout() {
     let (d_inv, r_inv) = dir(&c);
     assert!(ent.invitations_a_renvoyer_for_actor(etab, d_inv, r_inv).await.unwrap().is_empty());
     finir().await;
+    // Lien suspendu sur cet élève : le parent n'est plus proposé.
+    let suspendu = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, personne_id, lien, suspendu_le)
+         SELECT $1, $2, d.eleve_id, i.personne_id, 'autre', now()
+           FROM ent_inscription_invitation i JOIN ent_inscription_dossier d ON d.id = i.dossier_id
+          WHERE i.dossier_id = $3 AND i.email = $4",
+    )
+    .bind(suspendu)
+    .bind(etab)
+    .bind(dossier.id)
+    .bind(&second_email)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(ent.invitations_a_renvoyer_for_actor(etab, d_inv, r_inv).await.unwrap().is_empty());
+    sqlx::query("DELETE FROM ent_eleve_lien WHERE id = $1").bind(suspendu).execute(ent.pool_verif()).await.unwrap();
     let liste = ent.invitations_a_renvoyer_for_actor(etab, d_inv, r_inv).await.unwrap();
     assert_eq!(liste.len(), 1, "{liste:?}");
     let avant = jeton_invitation_recu(&ent, &second_email);
