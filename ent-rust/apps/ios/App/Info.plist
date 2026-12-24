@@ -41,7 +41,7 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>La caméra sert à lire le QR code de rattachement remis par l'établissement, les étiquettes du matériel à signaler et à vous montrer en visioconférence de rendez-vous.</string>
+	<string>La caméra sert à lire le QR code de rattachement remis par l'établissement, les étiquettes du matériel à signaler, à vous montrer en visioconférence de rendez-vous et, si vous y êtes habilité, à photographier une facture à déposer.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Le micro sert uniquement à parler en visioconférence lors d'un rendez-vous avec un enseignant.</string>
 	<key>NSFaceIDUsageDescription</key>

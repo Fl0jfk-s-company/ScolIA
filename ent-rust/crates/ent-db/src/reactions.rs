@@ -181,11 +181,18 @@ async fn notifier(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(),
     let destinataires: Vec<(Uuid,)> = sqlx::query_as(
         r#"
         SELECT DISTINCT l.user_id
-        FROM ent_eleve_lien_famille_sollicitable l
+        FROM ent_eleve_lien l
         JOIN ent_membership m
           ON m.user_id = l.user_id AND m.etablissement_id = l.etablissement_id
         WHERE l.etablissement_id = $1 AND l.eleve_id = $2
-          AND (l.peut_voir_vs OR $3) AND m.role = 'parent'
+          AND m.role = 'parent'
+          AND CASE WHEN $3 THEN EXISTS (SELECT 1 FROM ent_eleve_lien_famille f
+                                         WHERE f.etablissement_id = l.etablissement_id AND f.id = l.id)
+                   ELSE EXISTS (SELECT 1 FROM ent_eleve_lien_rubrique v
+                                 WHERE v.rubrique = 'vie_scolaire' AND v.etablissement_id = l.etablissement_id AND v.id = l.id) END
+          AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve n
+                           WHERE n.etablissement_id = l.etablissement_id AND n.personne_id = l.personne_id
+                             AND n.ne_pas_solliciter)
           -- Socle 34 S0 (SD-08) : un avis de santé ne va qu'aux titulaires avec autorité, non visés par une
           -- interdiction, d'un élève mineur (même règle que la lecture, migration 720).
           AND (NOT $3 OR ent_san_famille_autorisee(l.etablissement_id, l.user_id, l.eleve_id))
@@ -484,9 +491,9 @@ async fn destinataires_notes(
     let rows: Vec<(Uuid,)> = sqlx::query_as(
         r#"
         SELECT DISTINCT l.user_id
-          FROM ent_eleve_lien_scolarite l
+          FROM ent_eleve_lien_rubrique l
           JOIN ent_membership m ON m.user_id = l.user_id AND m.etablissement_id = l.etablissement_id
-         WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.peut_voir_notes AND m.role = 'parent'
+         WHERE l.rubrique = 'notes' AND l.etablissement_id = $1 AND l.eleve_id = $2 AND m.role = 'parent'
            AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve nps
                             WHERE nps.etablissement_id = l.etablissement_id AND nps.personne_id = l.personne_id
                               AND nps.ne_pas_solliciter)

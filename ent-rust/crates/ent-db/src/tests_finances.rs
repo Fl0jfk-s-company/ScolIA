@@ -1802,3 +1802,84 @@ async fn un_reglement_enregistre_envoie_un_recu_au_payeur_par_tous_les_canaux() 
         2
     );
 }
+
+/// Une relance confirmée après un paiement ne part pas avec le montant figé à la proposition : montant recalculé, et
+/// relance annulée (ni message ni frais) si plus rien n'est en retard.
+#[tokio::test]
+async fn relance_recalculee_au_moment_de_l_envoi() {
+    let Some((ent, c)) = labo().await else {
+        return;
+    };
+    let _g = grille(&ent, &c).await;
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let eleve = eleve(&ent, etab, "Lea", d(2018, 3, 1), "externe").await;
+    let fa = foyer(&ent, etab, "Foyer A").await;
+    payeur_compte(&ent, etab, eleve, c.parent_lea.user_id, fa, 100).await;
+    inscription_validee(&ent, etab, eleve).await;
+    distributeur(&ent, etab).distribuer_tout().await.unwrap();
+    let facture = brouillons(&ent, etab, fa, "facture").await[0];
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: vec![facture] })
+        .await
+        .unwrap();
+    exec_corrige(&ent, "UPDATE ent_fac_echeance SET date_echeance = (now() - interval '40 days')::date WHERE facture_id = $1 AND rang = 1", &[facture]).await;
+    let rel = ent.proposer_relances_for_actor(etab, u, r).await.unwrap();
+    assert_eq!(rel.proposees.len(), 1);
+    let (id, du) = (rel.proposees[0].id, rel.proposees[0].montant_du_centimes);
+
+    let regler = |montant: i64| ReglementBody {
+        foyer_id: fa,
+        montant_centimes: montant,
+        moyen: "cheque".into(),
+        reference: Some("CHQ 1".into()),
+        recu_le: None,
+    };
+    // Tout le retard est réglé après la proposition : rien ne part.
+    ent.enregistrer_reglement_for_actor(etab, u, r, &regler(du)).await.unwrap();
+    let conf = ent.decider_relance_for_actor(etab, u, r, id, true).await.unwrap();
+    assert_eq!(conf.statut, "annulee");
+    assert_eq!(
+        compter(&ent, "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.relance'", c.parent_lea.user_id).await,
+        0
+    );
+}
+
+/// La sortie saisie au dossier élève (scolarité) crédite la facture comme celle saisie en finances : les deux chemins
+/// publient `eleve.sortie` avec des clés différentes (`date_sortie`, `date`).
+#[tokio::test]
+async fn sortie_saisie_au_dossier_prise_en_compte_par_la_facture() {
+    let Some((ent, c)) = labo().await else {
+        return;
+    };
+    let _g = grille(&ent, &c).await;
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let eleve = eleve(&ent, etab, "Noa", d(2018, 3, 1), "externe").await;
+    let fa = foyer(&ent, etab, "Foyer A").await;
+    payeur_compte(&ent, etab, eleve, c.parent_lea.user_id, fa, 100).await;
+    inscription_validee(&ent, etab, eleve).await;
+    let dist = distributeur(&ent, etab);
+    dist.distribuer_tout().await.unwrap();
+    let facture = brouillons(&ent, etab, fa, "facture").await[0];
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: vec![facture] })
+        .await
+        .unwrap();
+    // Sortie aujourd'hui, avant le début de l'année facturée : toute la scolarité est à créditer.
+    ent.cloturer_scolarisation(
+        Role::Administratif.as_str(),
+        crate::scolarite::ClotureScolarisation {
+            etablissement_id: etab,
+            eleve_id: eleve,
+            date_sortie: domain_eleve::horloge::jour_paris(),
+            motif: domain_eleve::MotifSortie::Demenagement,
+            motif_libre: None,
+            destination: Default::default(),
+            exeat_document_id: None,
+            acteur: Some(c.administratif.user_id),
+        },
+    )
+    .await
+    .unwrap();
+    dist.distribuer_tout().await.unwrap();
+    assert_eq!(brouillons(&ent, etab, fa, "avoir").await.len(), 1, "avoir de sortie");
+}

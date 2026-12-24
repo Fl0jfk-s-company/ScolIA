@@ -1253,20 +1253,9 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let today = aujourd_hui();
         let mut nouvelles = Vec::new();
         for f in factures {
-            let mut retard_max = 0_i64;
-            let mut du = 0_i64;
-            for (e, c) in echeances_couvertes(&mut tx, etab, &f).await? {
-                if e.date_echeance < today
-                    && c < e.montant_centimes
-                    && !matches!(e.prelevement.as_deref(), Some("prevu") | Some("exporte"))
-                {
-                    retard_max = retard_max.max((today - e.date_echeance).num_days());
-                    du += e.montant_centimes - c;
-                }
-            }
+            let (du, retard_max) = retard_de(&mut tx, etab, &f).await?;
             if du <= 0 {
                 continue;
             }
@@ -1382,7 +1371,12 @@ impl PgEnt {
         if statut != "proposee" {
             return Err(conflit("relance déjà traitée"));
         }
-        if confirmer {
+        // Le montant est recalculé à l'envoi : un paiement reçu depuis la proposition le réduit, ou annule la relance.
+        let piece = facture_row(&mut tx, etab, facture).await?;
+        let (du_actuel, _) = retard_de(&mut tx, etab, &piece).await?;
+        let envoyer = confirmer && du_actuel > 0;
+        let du = if envoyer { du_actuel } else { du };
+        if envoyer {
             let frais_facture = facturer_frais(
                 &mut tx,
                 etab,
@@ -1394,17 +1388,19 @@ impl PgEnt {
             )
             .await?;
             sqlx::query(
-                "UPDATE ent_fin_relance SET statut = 'envoyee', decide_par = $3, decide_le = now(), facture_frais_id = $4
+                "UPDATE ent_fin_relance SET statut = 'envoyee', decide_par = $3, decide_le = now(), facture_frais_id = $4,
+                        montant_du_centimes = $5
                   WHERE etablissement_id = $1 AND id = $2",
             )
             .bind(etab)
             .bind(id)
             .bind(actor)
             .bind(frais_facture)
+            .bind(du)
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-            let numero = facture_row(&mut tx, etab, facture).await?.numero;
+            let numero = piece.numero;
             let evt = publier_finance(
                 &mut tx,
                 etab,
@@ -1467,7 +1463,7 @@ impl PgEnt {
                 Some(actor),
                 role,
                 Chemin::Finances,
-                if confirmer { "relance.confirmer" } else { "relance.annuler" },
+                if envoyer { "relance.confirmer" } else { "relance.annuler" },
                 "relance",
             )
             .objet(id)
@@ -2058,6 +2054,22 @@ struct RelanceRow {
     statut: String,
     proposee_le: DateTime<Utc>,
     decide_le: Option<DateTime<Utc>>,
+}
+
+/// Montant en retard d'une facture (hors échéances en cours de prélèvement) et plus grand retard en jours.
+async fn retard_de(conn: &mut PgConnection, etab: Uuid, f: &FactureRow) -> Result<(i64, i64), EntDbError> {
+    let today = aujourd_hui();
+    let (mut du, mut retard_max) = (0_i64, 0_i64);
+    for (e, c) in echeances_couvertes(conn, etab, f).await? {
+        if e.date_echeance < today
+            && c < e.montant_centimes
+            && !matches!(e.prelevement.as_deref(), Some("prevu") | Some("exporte"))
+        {
+            retard_max = retard_max.max((today - e.date_echeance).num_days());
+            du += e.montant_centimes - c;
+        }
+    }
+    Ok((du, retard_max))
 }
 
 async fn relances_tx(

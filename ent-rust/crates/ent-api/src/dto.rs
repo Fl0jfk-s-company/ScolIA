@@ -953,6 +953,8 @@ pub struct EnfantFamilleDto {
     pub peut_voir_vs: bool,
     pub peut_justifier_absence: bool,
     pub peut_autoriser_sorties: bool,
+    /// Rubriques ouvertes à ce responsable ; les écrans masquent les autres (le serveur refuse de toute façon).
+    pub rubriques: Vec<String>,
 }
 
 impl From<&ent_db::EnfantFamille> for EnfantFamilleDto {
@@ -968,6 +970,7 @@ impl From<&ent_db::EnfantFamille> for EnfantFamilleDto {
             peut_voir_vs: e.peut_voir_vs,
             peut_justifier_absence: e.peut_justifier_absence,
             peut_autoriser_sorties: e.peut_autoriser_sorties,
+            rubriques: e.rubriques.clone(),
         }
     }
 }
@@ -1683,17 +1686,6 @@ impl From<&domain_eleve::MandatSepa> for MandatSepaDto {
             signe_at: m.signe_at.to_rfc3339(),
         }
     }
-}
-
-#[derive(Debug, Deserialize)]
-pub struct CreerMandatSepaBody {
-    pub foyer_id: Uuid,
-    /// Ignorée (F0, RS3-08) : la RUM est attribuée par le serveur.
-    #[serde(default)]
-    pub rum: String,
-    pub iban: String,
-    pub bic: Option<String>,
-    pub titulaire: String,
 }
 
 #[derive(Debug, Serialize)]
