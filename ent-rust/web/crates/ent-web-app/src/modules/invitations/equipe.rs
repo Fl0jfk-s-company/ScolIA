@@ -327,6 +327,9 @@ fn Listes(detail: InvDetailDto, relire: Callback<()>) -> impl IntoView {
         .cloned()
         .collect();
     view! {
+        {(detail.masques > 0).then(|| view! {
+            <p>{format!("{} élève(s) non affiché(s).", detail.masques)}</p>
+        })}
         <h3>{format!("Réponses ({})", detail.reponses.len())}</h3>
         <ul>
             {detail.reponses.into_iter().map(|r| {

@@ -104,6 +104,7 @@ pub mod paie_recette;
 pub mod paie_sante_securite;
 pub mod paie_variables;
 pub mod palette;
+pub mod partenariats;
 pub mod periodisations_structure;
 pub mod periscolaire;
 pub mod personnels_annuaire;

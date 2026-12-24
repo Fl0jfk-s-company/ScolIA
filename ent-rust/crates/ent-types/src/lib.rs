@@ -114,6 +114,7 @@ pub mod paie_rh6;
 pub mod paie_rh7;
 pub mod paiements_mandats;
 pub mod palette;
+pub mod partenariats;
 pub mod periscolaire;
 pub mod personnels;
 pub mod personnels_delegations;

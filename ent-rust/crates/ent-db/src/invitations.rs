@@ -1,4 +1,4 @@
-//! Invitations à un événement : page publique (réponse sans compte, identification par deux critères sur trois) et
+//! Invitations à un événement : page publique (réponse sans compte, identification par prénom et nom) et
 //! gestion par l'équipe (`agenda.evenements.publier` ou `inscriptions.gerer`). La durée de conservation est réglée
 //! par événement ; la purge est faite avec celle des rendez-vous et portes ouvertes.
 
@@ -203,6 +203,23 @@ async fn invites_tx(
     .map_err(db)
 }
 
+/// (invité, élève) des invités venus de la base des élèves.
+async fn invites_lies(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    evenement: Uuid,
+) -> Result<Vec<(Uuid, Uuid)>, EntDbError> {
+    sqlx::query_as(
+        "SELECT id, eleve_id FROM ent_inv_invite
+          WHERE etablissement_id = $1 AND evenement_id = $2 AND eleve_id IS NOT NULL",
+    )
+    .bind(etab)
+    .bind(evenement)
+    .fetch_all(conn)
+    .await
+    .map_err(db)
+}
+
 /// Les réponses et la capacité se décident une par une.
 async fn verrouiller(conn: &mut PgConnection, evenement: Uuid) -> Result<(), EntDbError> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
@@ -331,6 +348,26 @@ impl PgEnt {
             .await
     }
 
+    /// Invités d'un événement que cet acteur ne doit pas voir (élèves protégés dont il est un tiers).
+    async fn inv_caches(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        evenement: Uuid,
+    ) -> Result<std::collections::HashSet<Uuid>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let lies = invites_lies(&mut tx, etab, evenement).await?;
+        commit(tx).await?;
+        let ids: Vec<Uuid> = lies.iter().map(|x| x.1).collect();
+        let caches = self.eleves_caches_au_tiers(etab, actor, role, &ids).await?;
+        Ok(lies
+            .into_iter()
+            .filter(|l| caches.contains(&l.1))
+            .map(|l| l.0)
+            .collect())
+    }
+
     // -- Public ----------------------------------------------------------------
 
     pub async fn inv_publique(&self, etab: Uuid, slug: &str) -> Result<InvPubliqueDto, EntDbError> {
@@ -373,7 +410,12 @@ impl PgEnt {
         if !e.ouvert(Utc::now()) {
             return Err(conflit("les réponses sont closes"));
         }
-        let invites = invites_tx(&mut tx, etab, e.id).await?;
+        // Un élève protégé n'est pas sur la liste publique : même réponse qu'un inconnu (E7), protection relue ici.
+        let mut invites = invites_tx(&mut tx, etab, e.id).await?;
+        let lies = invites_lies(&mut tx, etab, e.id).await?;
+        let ids: Vec<Uuid> = lies.iter().map(|x| x.1).collect();
+        let proteges = self.eleves_proteges_parmi(etab, &ids).await?;
+        invites.retain(|i| !lies.iter().any(|l| l.0 == i.0 && proteges.contains(&l.1)));
         let invite = reconnaitre(&invites, &prenom, &nom, b.naissance);
         if invite.is_none() && e.liste_obligatoire {
             return Err(invalide(INCONNU));
@@ -481,7 +523,7 @@ impl PgEnt {
         sqlx::query(
             "INSERT INTO ent_inv_evenement (id, etablissement_id, slug, titre, introduction, theme, lieu, debut, fin,
                     cloture_le, places_max, personnes_max, liste_obligatoire, destinataires, conservation_mois,
-                    cree_par_personne_id)
+                    cree_par_user_id)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
         )
         .bind(id)
@@ -646,6 +688,7 @@ impl PgEnt {
         id: Uuid,
     ) -> Result<InvDetailDto, EntDbError> {
         self.inv_exiger(etab, actor, role).await?;
+        let caches = self.inv_caches(etab, actor, role, id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let evenement = par_id(&mut tx, etab, id).await?.dto();
         let invites: Vec<(Uuid, String, String, String, Option<bool>)> = sqlx::query_as(
@@ -694,8 +737,10 @@ impl PgEnt {
         commit(tx).await?;
         Ok(InvDetailDto {
             evenement,
+            masques: caches.len() as i64,
             invites: invites
                 .into_iter()
+                .filter(|x| !caches.contains(&x.0))
                 .map(|(id, prenom, nom, classe, presence)| InvInviteDto {
                     id,
                     prenom,
@@ -706,6 +751,7 @@ impl PgEnt {
                 .collect(),
             reponses: reponses
                 .into_iter()
+                .filter(|x| !x.1.is_some_and(|i| caches.contains(&i)))
                 .map(|x| InvReponseDto {
                     id: x.0,
                     invite_id: x.1,
@@ -804,6 +850,21 @@ impl PgEnt {
         invite: Uuid,
     ) -> Result<(), EntDbError> {
         self.inv_exiger(etab, actor, role).await?;
+        let mut lecture = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let vise: Option<(Uuid, Option<Uuid>)> = sqlx::query_as(
+            "SELECT evenement_id, id FROM ent_inv_invite WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(invite)
+        .fetch_optional(&mut *lecture)
+        .await
+        .map_err(db)?;
+        commit(lecture).await?;
+        if let Some((evenement, Some(i))) = vise {
+            if self.inv_caches(etab, actor, role, evenement).await?.contains(&i) {
+                return Err(introuvable());
+            }
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("DELETE FROM ent_inv_invite WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -842,6 +903,11 @@ impl PgEnt {
         } else {
             normaliser_email(&b.email)?
         };
+        if let Some(i) = b.invite_id {
+            if self.inv_caches(etab, actor, role, id).await?.contains(&i) {
+                return Err(introuvable());
+            }
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         verrouiller(&mut tx, id).await?;
         let e = par_id(&mut tx, etab, id).await?;
@@ -897,6 +963,21 @@ impl PgEnt {
         reponse: Uuid,
     ) -> Result<(), EntDbError> {
         self.inv_exiger(etab, actor, role).await?;
+        let mut lecture = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let vise: Option<(Uuid, Option<Uuid>)> = sqlx::query_as(
+            "SELECT evenement_id, invite_id FROM ent_inv_reponse WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(reponse)
+        .fetch_optional(&mut *lecture)
+        .await
+        .map_err(db)?;
+        commit(lecture).await?;
+        if let Some((evenement, Some(i))) = vise {
+            if self.inv_caches(etab, actor, role, evenement).await?.contains(&i) {
+                return Err(introuvable());
+            }
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("DELETE FROM ent_inv_reponse WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)

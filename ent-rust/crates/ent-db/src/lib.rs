@@ -32,6 +32,7 @@ mod assiduite_as14;
 mod assiduite_as6;
 pub mod accueil_public;
 pub mod invitations;
+pub mod partenariats;
 pub mod portes_ouvertes;
 pub mod rdv_inscription;
 pub mod assiduite_as7;
@@ -1335,6 +1336,8 @@ mod tests_securite_lectures;
 mod tests_accueil_public;
 #[cfg(all(test, feature = "labo"))]
 mod tests_invitations;
+#[cfg(all(test, feature = "labo"))]
+mod tests_partenariats;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inscriptions;
 #[cfg(all(test, feature = "labo"))]

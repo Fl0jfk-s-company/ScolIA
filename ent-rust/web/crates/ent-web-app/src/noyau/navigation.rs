@@ -229,6 +229,8 @@ pub const PREINSCRIPTION: &str = "/web/preinscription";
 pub const RENDEZ_VOUS_INSCRIPTION: &str = "/web/inscriptions/rendez-vous";
 pub const PORTES_OUVERTES: &str = "/web/portes-ouvertes-equipe";
 pub const INVITATIONS_EVENEMENTS: &str = "/web/invitations-evenements";
+pub const PARTENARIATS: &str = "/web/partenariats";
+pub const MES_PARTENARIATS: &str = "/web/mes-partenariats";
 pub const NOTIFICATIONS: &str = "/web/notifications";
 pub const CAMPAGNES: &str = "/web/campagnes";
 /// Publications de l'établissement (socle 17, AN1b) : l'auteur compose, le destinataire lit le fil.
@@ -926,7 +928,15 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Annonce,
         ));
     }
+    if moteur.a_etablissement("periscolaire.gerer") {
+        v.push(entree("Partenariats", PARTENARIATS, NomIcone::Annonce));
+    }
     if droits.portail_famille {
+        v.push(entree(
+            "Offres partenaires",
+            MES_PARTENARIATS,
+            NomIcone::Annonce,
+        ));
         v.push(entree("Réinscription", REINSCRIPTION, NomIcone::Ecole));
         v.push(entree("Factures", MES_FACTURES, NomIcone::Annonce));
         v.push(entree(
@@ -1263,6 +1273,7 @@ mod tests {
                 INTERNAT_FAMILLE,
                 CDI_FAMILLE,
                 MESSAGES,
+                MES_PARTENARIATS,
                 REINSCRIPTION,
                 MES_FACTURES,
                 REPARTITION_PAYEURS,
@@ -1700,6 +1711,7 @@ mod tests {
                 INTERNAT_FAMILLE,
                 CDI_FAMILLE,
                 MESSAGES,
+                MES_PARTENARIATS,
                 REINSCRIPTION,
                 MES_FACTURES,
                 REPARTITION_PAYEURS,

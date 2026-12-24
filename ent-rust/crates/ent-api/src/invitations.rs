@@ -1,7 +1,7 @@
 //! Invitations à un événement.
 //!
-//! **Routes publiques** (sans session) : lecture de l'invitation publiée et réponse après identification par deux
-//! critères sur trois. Établissement imposé par l'adresse (D-012) ; débit borné dans `anti_abus.rs`. L'autorité est
+//! **Routes publiques** (sans session) : lecture de l'invitation publiée et réponse après identification par
+//! prénom et nom. Établissement imposé par l'adresse (D-012) ; débit borné dans `anti_abus.rs`. L'autorité est
 //! `ent-db`.
 
 use axum::extract::{Path, Query, State};

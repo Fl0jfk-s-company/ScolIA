@@ -897,6 +897,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::inscriptions::routes());
     let r = r.merge(crate::accueil_public::routes());
     let r = r.merge(crate::invitations::routes());
+    let r = r.merge(crate::partenariats::routes());
     let r = r.merge(crate::inscriptions_pieces::routes());
     let r = r.merge(crate::inscriptions_decisions::routes());
     // EDT, remplacements, délégations (S2-5, module séparé : `edt_s2.rs`).

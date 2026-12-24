@@ -79,6 +79,8 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("/web/rendez-vous-inscription") view=modules::accueil_public::PageRendezVousInscription/>
                 <Route path=path!("/web/portes-ouvertes") view=modules::accueil_public::PagePortesOuvertes/>
                 <Route path=path!("/web/evenement/:slug") view=modules::invitations::PageInvitationPublique/>
+                <Route path=path!("/web/offres-partenaires") view=modules::partenariats::PageOffresPubliques/>
+                <Route path=path!("/web/offres-partenaires/:slug") view=modules::partenariats::PageOffrePublique/>
                 // Socle 27, lot G3a (F7) : dépôt d'une demande de droits sans compte, public, hors coquille.
                 <Route path=path!("/web/demande-droits") view=modules::rgpd_droits::PageDemandeDroitsPublique/>
                 <ParentRoute path=path!("/web") view=noyau::coquille::AppCoquille>
@@ -219,6 +221,8 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("inscriptions") view=modules::inscriptions::PageInscriptions/>
                     <Route path=path!("reinscription") view=modules::inscriptions::PageReinscription/>
                     <Route path=path!("inscriptions/rendez-vous") view=modules::accueil_public::PageEquipeRendezVous/>
+                    <Route path=path!("partenariats") view=modules::partenariats::PageEquipePartenariats/>
+                    <Route path=path!("mes-partenariats") view=modules::partenariats::PageMesPartenariats/>
                     <Route path=path!("invitations-evenements") view=modules::invitations::PageEquipeInvitations/>
                     <Route path=path!("portes-ouvertes-equipe") view=modules::accueil_public::PageEquipePortesOuvertes/>
                     <Route path=path!("cahier") view=modules::cahier::PageCahier/>

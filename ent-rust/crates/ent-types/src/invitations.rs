@@ -70,6 +70,9 @@ pub struct InvDetailDto {
     pub evenement: InvEvenementDto,
     pub invites: Vec<InvInviteDto>,
     pub reponses: Vec<InvReponseDto>,
+    /// Invités protégés que ce compte ne peut pas voir : ni nom ni réponse.
+    #[serde(default)]
+    pub masques: i64,
     /// Classes d'élèves actifs, pour remplir la liste.
     pub classes: Vec<String>,
 }
@@ -145,8 +148,9 @@ pub struct InvRepondreBody {
     pub site_web: String,
 }
 
-/// Invité reconnu : au moins deux critères sur trois (prénom, nom, date de naissance), et un seul candidat au
-/// meilleur score. `invites` : (identifiant, prénom, nom, naissance).
+/// Invité reconnu : **prénom et nom** exacts (accents et casse ignorés). La date de naissance ne sert qu'à départager
+/// des homonymes : elle ne permet pas de se faire reconnaître, ni d'être devinée par essais.
+/// `invites` : (identifiant, prénom, nom, naissance).
 pub fn reconnaitre(
     invites: &[(Uuid, String, String, Option<NaiveDate>)],
     prenom: &str,
@@ -155,15 +159,23 @@ pub fn reconnaitre(
 ) -> Option<Uuid> {
     let n = |t: &str| crate::evaluations_v6::normaliser(t).trim().to_string();
     let (prenom, nom) = (n(prenom), n(nom));
-    let score = |i: &(Uuid, String, String, Option<NaiveDate>)| {
-        u8::from(!prenom.is_empty() && n(&i.1) == prenom)
-            + u8::from(!nom.is_empty() && n(&i.2) == nom)
-            + u8::from(naissance.is_some() && i.3 == naissance)
-    };
-    let meilleur = invites.iter().map(score).max().filter(|s| *s >= 2)?;
-    let mut candidats = invites.iter().filter(|i| score(i) == meilleur);
-    let premier = candidats.next()?;
-    candidats.next().is_none().then_some(premier.0)
+    if prenom.is_empty() || nom.is_empty() {
+        return None;
+    }
+    let homonymes: Vec<_> = invites
+        .iter()
+        .filter(|i| n(&i.1) == prenom && n(&i.2) == nom)
+        .collect();
+    match homonymes.as_slice() {
+        [] => None,
+        [seul] => Some(seul.0),
+        plusieurs => {
+            naissance?;
+            let mut meme_jour = plusieurs.iter().filter(|i| i.3 == naissance);
+            let premier = meme_jour.next()?;
+            meme_jour.next().is_none().then_some(premier.0)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -171,17 +183,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn deux_criteres_sur_trois_et_jamais_en_cas_de_doute() {
+    fn prenom_et_nom_exiges_la_date_departage() {
         let jour = NaiveDate::from_ymd_opt(2010, 3, 2);
-        let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let autre = NaiveDate::from_ymd_opt(2011, 4, 5);
+        let (a, b, c) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
         let liste = vec![
             (a, "Zoé".to_string(), "Le Goff".to_string(), jour),
             (b, "Léo".to_string(), "Le Goff".to_string(), jour),
+            (c, "Léo".to_string(), "Le Goff".to_string(), autre),
         ];
         assert_eq!(reconnaitre(&liste, "ZOE", "le-goff", None), Some(a));
-        assert_eq!(reconnaitre(&liste, "Zoe", "faux", jour), Some(a));
-        // Nom et naissance communs aux jumeaux : ambigu.
+        // La date seule, avec un prénom ou un nom, ne suffit jamais.
+        assert_eq!(reconnaitre(&liste, "Zoe", "faux", jour), None);
         assert_eq!(reconnaitre(&liste, "", "Le Goff", jour), None);
-        assert_eq!(reconnaitre(&liste, "Zoé", "", None), None);
+        // Homonymes : la date les départage, sans elle on ne choisit pas.
+        assert_eq!(reconnaitre(&liste, "Léo", "Le Goff", autre), Some(c));
+        assert_eq!(reconnaitre(&liste, "Léo", "Le Goff", None), None);
     }
 }

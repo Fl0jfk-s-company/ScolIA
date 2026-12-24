@@ -449,7 +449,7 @@ fn InscriptionVisite(client: ClientAccueilPublic) -> impl IntoView {
                     <p>{p.texte_accueil.clone()}</p>
                     <p>{format!("{} {}", p.adresse, p.telephone)}</p>
                     {(!p.plan_url.is_empty()).then(|| view! {
-                        <p><a href=p.plan_url.clone() rel="noopener noreferrer" target="_blank">"Plan d'accès"</a></p>
+                        <p><a href=p.plan_url.clone() rel="noopener noreferrer" target="_blank">"Plan d'accès (nouvel onglet)"</a></p>
                     })}
                     {if complet {
                         view! { <p>"Tous les créneaux sont complets."</p> }.into_any()
@@ -463,7 +463,7 @@ fn InscriptionVisite(client: ClientAccueilPublic) -> impl IntoView {
                             <ChampTexte id="po-nb" libelle=format!("Nombre de personnes ({} au plus)", p.max_personnes) valeur=personnes genre="number"/>
                             <ChampTexte id="po-niveau" libelle="Classe envisagée pour votre enfant (facultatif)" valeur=niveau/>
                             // Piège à robots : invisible et hors du parcours clavier.
-                            <input type="text" name="site_web" class="ui-sr" tabindex="-1" autocomplete="off" aria-hidden="true"
+                            <input type="text" name="site_web" class="ui-sr" tabindex="-1" autocomplete="off" aria-hidden="true" aria-label="Ne pas remplir"
                                 prop:value=move || piege.get() on:input=move |ev| piege.set(event_target_value(&ev))/>
                             <p>"Ces informations servent seulement à organiser votre visite."</p>
                             <Bouton on_click=envoyer>"S'inscrire"</Bouton>

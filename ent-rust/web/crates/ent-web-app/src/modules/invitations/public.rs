@@ -112,7 +112,7 @@ fn Reponse(client: ClientAccueilPublic, slug: String, invitation: InvPubliqueDto
             <Alerte niveau=Niveau::Info titre="Toutes les places sont prises : seules les réponses négatives sont enregistrées."/>
         })}
         {invitation.liste_obligatoire.then(|| view! {
-            <p>"Indiquez la personne invitée (par exemple l'élève) : au moins deux informations sur les trois."</p>
+            <p>"Indiquez le prénom et le nom de la personne invitée (par exemple l'élève). La date de naissance ne sert qu'en cas d'homonymes."</p>
         })}
         <ChampTexte id="inv-prenom" libelle="Prénom de la personne invitée" valeur=prenom/>
         <ChampTexte id="inv-nom" libelle="Nom de la personne invitée" valeur=nom/>

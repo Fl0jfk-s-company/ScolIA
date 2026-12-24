@@ -1538,6 +1538,8 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/portes-ouvertes/lien/avis"),
     // Invitations à un événement : page publique d'un événement publié et réponse sans compte (identification par deux
     // critères sur trois), établissement tiré de l'adresse, débit limité ; aucune donnée personnelle en lecture.
+    ("GET", "/offres-partenaires"),
+    ("GET", "/offres-partenaires/{slug}"),
     ("GET", "/invitation-evenement/{slug}"),
     ("POST", "/invitation-evenement/{slug}/reponses"),
 ];

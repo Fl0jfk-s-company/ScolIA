@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS public.ent_inv_evenement (
     liste_obligatoire BOOLEAN NOT NULL DEFAULT TRUE,
     destinataires TEXT[] NOT NULL DEFAULT '{}',
     conservation_mois INTEGER NOT NULL DEFAULT 6 CHECK (conservation_mois BETWEEN 1 AND 60),
-    cree_par_personne_id UUID NOT NULL,
+    cree_par_user_id UUID NOT NULL,
     cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_inv_evenement_dates CHECK (fin > debut),
     CONSTRAINT ent_inv_evenement_slug_uq UNIQUE (etablissement_id, slug),

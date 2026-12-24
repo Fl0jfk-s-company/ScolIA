@@ -83,6 +83,7 @@ object RegistreModules {
         DemandesAValider.DECLARATION,
         PeriodesStage.DECLARATION,
         Invitations.DECLARATION,
+        Partenariats.DECLARATION,
     )
 
     fun priorite(m: Module): Int? = declarations.firstOrNull { it.module == m }?.priorite
