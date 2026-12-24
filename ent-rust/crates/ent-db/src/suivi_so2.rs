@@ -161,6 +161,23 @@ impl PgEnt {
         })
     }
 
+    /// Élèves dont le compte est responsable ou proche (lien de famille), sous ce compte ou sous un autre
+    /// compte de la même personne. Un membre du personnel n'accède jamais au suivi de protection de ces
+    /// élèves (préoccupations, dossiers IP, journal), même membre de la cellule. Tout lien compte, même
+    /// suspendu, échu ou visé par une interdiction.
+    pub(crate) async fn eleves_proches(conn: &mut sqlx::PgConnection, etab: Uuid, user: Uuid) -> Result<Vec<Uuid>, EntDbError> {
+        let l: Vec<(Uuid,)> = sqlx::query_as(
+            "SELECT DISTINCT eleve_id FROM ent_eleve_lien \
+              WHERE etablissement_id = $1 AND (user_id = $2 OR personne_id = ANY (ent_individu_personnes_du_compte($1, $2)))",
+        )
+        .bind(etab)
+        .bind(user)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+        Ok(l.into_iter().map(|(e,)| e).collect())
+    }
+
     async fn ip_est_redacteur(conn: &mut sqlx::PgConnection, etab: Uuid, dossier: Uuid, user: Uuid) -> Result<bool, EntDbError> {
         let (b,): (bool,) =
             sqlx::query_as("SELECT EXISTS (SELECT 1 FROM ent_ip_redacteur WHERE etablissement_id = $1 AND dossier_id = $2 AND user_id = $3)")
@@ -184,12 +201,15 @@ impl PgEnt {
         verrou: bool,
     ) -> Result<(String, String, PositionCellule, bool), EntDbError> {
         let sql = if verrou {
-            "SELECT nature, etat FROM ent_ip_dossier WHERE etablissement_id = $1 AND id = $2 FOR UPDATE"
+            "SELECT nature, etat, eleve_id FROM ent_ip_dossier WHERE etablissement_id = $1 AND id = $2 FOR UPDATE"
         } else {
-            "SELECT nature, etat FROM ent_ip_dossier WHERE etablissement_id = $1 AND id = $2"
+            "SELECT nature, etat, eleve_id FROM ent_ip_dossier WHERE etablissement_id = $1 AND id = $2"
         };
-        let d: Option<(String, String)> = sqlx::query_as(sql).bind(etab).bind(dossier).fetch_optional(&mut *conn).await.map_err(db)?;
-        let (nature, etat) = d.ok_or_else(introuvable)?;
+        let d: Option<(String, String, Uuid)> = sqlx::query_as(sql).bind(etab).bind(dossier).fetch_optional(&mut *conn).await.map_err(db)?;
+        let (nature, etat, eleve) = d.ok_or_else(introuvable)?;
+        if Self::eleves_proches(&mut *conn, etab, acteur).await?.contains(&eleve) {
+            return Err(introuvable());
+        }
         let jour = self.aujourdhui_etablissement_conn(&mut *conn, etab).await?;
         let pos = Self::ip_position(&mut *conn, etab, acteur, jour).await?;
         if pos.bloque {
@@ -227,6 +247,9 @@ impl PgEnt {
         let jour = self.aujourdhui_etablissement_conn(&mut tx, etab).await?;
         if Self::ip_position(&mut tx, etab, acteur, jour).await?.bloque {
             return Err(EntDbError::Forbidden);
+        }
+        if Self::eleves_proches(&mut tx, etab, acteur).await?.contains(&eleve_id) {
+            return Err(introuvable());
         }
         sqlx::query("INSERT INTO ent_ip_dossier (id, etablissement_id, eleve_id, nature, ouvert_par_user_id) VALUES ($1,$2,$3,$4,$5)")
             .bind(id)
@@ -272,6 +295,18 @@ impl PgEnt {
             return Err(refus("le co-rédacteur doit être un membre du personnel"));
         }
         let _ = nature;
+        let proche: (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM ent_ip_dossier WHERE etablissement_id = $1 AND id = $2 AND eleve_id = ANY ($3))",
+        )
+        .bind(etab)
+        .bind(dossier)
+        .bind(Self::eleves_proches(&mut tx, etab, user_id).await?)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if proche.0 {
+            return Err(refus("cette personne ne peut pas être désignée sur ce dossier"));
+        }
         sqlx::query(
             "INSERT INTO ent_ip_redacteur (etablissement_id, dossier_id, user_id, role_redaction, designe_par_user_id) VALUES ($1,$2,$3,'co',$4)",
         )
@@ -780,8 +815,10 @@ impl PgEnt {
         if !cellule && !redacteur {
             return Err(EntDbError::Forbidden);
         }
+        let proches = Self::eleves_proches(&mut tx, etab, acteur).await?;
         let ids: Vec<(Uuid,)> = sqlx::query_as(
             "SELECT d.id FROM ent_ip_dossier d WHERE d.etablissement_id = $1 AND ($2::uuid IS NULL OR d.eleve_id = $2) \
+               AND NOT (d.eleve_id = ANY ($5)) \
                AND ($3 OR EXISTS (SELECT 1 FROM ent_ip_redacteur r WHERE r.etablissement_id = d.etablissement_id AND r.dossier_id = d.id AND r.user_id = $4)) \
              ORDER BY d.ouvert_le DESC, d.id",
         )
@@ -789,6 +826,7 @@ impl PgEnt {
         .bind(eleve)
         .bind(cellule)
         .bind(acteur)
+        .bind(&proches)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
@@ -810,16 +848,18 @@ impl PgEnt {
         if !pos.membre {
             return Err(EntDbError::Forbidden);
         }
+        let proches = Self::eleves_proches(&mut tx, etab, acteur).await?;
         let v: Vec<(Uuid,)> = sqlx::query_as(
             "SELECT d.id FROM ent_ip_dossier d \
                LEFT JOIN ent_sui_parametre p ON p.etablissement_id = d.etablissement_id \
-              WHERE d.etablissement_id = $1 AND d.etat = 'transmise' \
+              WHERE d.etablissement_id = $1 AND d.etat = 'transmise' AND NOT (d.eleve_id = ANY ($2)) \
                 AND NOT EXISTS (SELECT 1 FROM ent_ip_retour r WHERE r.etablissement_id = d.etablissement_id AND r.dossier_id = d.id) \
                 AND (SELECT max(t.transmis_le) FROM ent_ip_transmission t WHERE t.etablissement_id = d.etablissement_id AND t.dossier_id = d.id) \
                     < now() - make_interval(days => COALESCE(p.relance_ip_jours, 15)::int) \
               ORDER BY d.ouvert_le, d.id",
         )
         .bind(etab)
+        .bind(&proches)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
