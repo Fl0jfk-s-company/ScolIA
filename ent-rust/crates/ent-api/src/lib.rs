@@ -14,6 +14,7 @@ pub mod client_ip;
 pub mod flux_limite;
 mod dossier;
 mod automatismes;
+mod transversaux;
 mod periscolaire;
 mod personnels;
 mod personnels_delegations;
