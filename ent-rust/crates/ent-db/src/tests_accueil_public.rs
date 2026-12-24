@@ -158,8 +158,25 @@ async fn rendez_vous_de_bout_en_bout() {
             .await
             .unwrap()
             .len(),
-        2
+        1,
+        "l'établissement n'est pas libre à cette heure : le créneau ne revient pas en ligne"
     );
+    // Rouvert puis pris par une autre famille : l'ancien rendez-vous ne se confirme plus à cette heure.
+    ent.fermer_rdv_insc_creneau_for_actor(etab, a, ar, libres[1].id, false)
+        .await
+        .unwrap();
+    ent.reserver_rdv_insc(etab, &j2, &demande(libres[1].id, "Sam"))
+        .await
+        .unwrap();
+    let confirmer = RdvActionBody {
+        action: "confirmer".into(),
+        ..Default::default()
+    };
+    assert!(refus(
+        ent.agir_rdv_insc_for_actor(etab, a, ar, rdv.id, &confirmer)
+            .await
+    )
+    .contains("vient d'être pris"));
     envoyer(&ent).await;
     let secret = lien(&ent, &famille);
     ent.deplacer_rdv_insc_par_lien(etab, &secret, libres[0].id)
@@ -296,6 +313,22 @@ async fn portes_ouvertes_de_bout_en_bout() {
         .await
         .unwrap()
         .contains("Durand"));
+    // La date change : les inscrits reçoivent la nouvelle.
+    envoyer(&ent).await;
+    let avant = courriels_vers(&ent, &visiteur);
+    let mut reglages = ent
+        .po_planning_for_actor(etab, a, ar, e.id)
+        .await
+        .unwrap()
+        .edition
+        .reglages;
+    reglages.jour = jour + Duration::days(7);
+    reglages.conservation_mois = 6;
+    ent.regler_po_edition_for_actor(etab, a, ar, Some(e.id), &reglages)
+        .await
+        .unwrap();
+    envoyer(&ent).await;
+    assert_eq!(courriels_vers(&ent, &visiteur), avant + 1);
     let copie = ent
         .reconduire_po_for_actor(
             etab,
@@ -310,6 +343,7 @@ async fn portes_ouvertes_de_bout_en_bout() {
         .await
         .unwrap();
     assert_eq!(copie.inscrits, 0);
+    assert_eq!(copie.reglages.conservation_mois, 6);
     assert_eq!(
         ent.po_planning_for_actor(etab, a, ar, copie.id)
             .await
