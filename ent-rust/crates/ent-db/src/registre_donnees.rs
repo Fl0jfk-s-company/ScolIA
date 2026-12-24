@@ -351,6 +351,9 @@ pub const REGISTRE: &[ClasseTable] = &[
     // chacune). Neutralisation : aucune (rien à ré-émettre). `acc_purge` est le registre de plateforme des purges.
     t("acc_alerte", "conformite", Portee::Etablissement).perso(),
     t("acc_balayage", "conformite", Portee::Etablissement),
+    t("cmp_attestation", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("cmp_attestation_historique", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("cmp_attestation_type", "evaluations_pedagogie", Portee::Etablissement),
     t("acc_controle", "conformite", Portee::Etablissement).perso(),
     t("acc_differe", "conformite", Portee::Etablissement).perso(),
     t("acc_motif", "conformite", Portee::Etablissement),
