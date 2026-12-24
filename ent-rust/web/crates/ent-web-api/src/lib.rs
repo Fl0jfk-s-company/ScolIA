@@ -205,9 +205,6 @@ pub use dispenses_presence::{
     CibleDispensePresence, DemandeDispensePresence, DispensePresence, ADRESSE_DISPENSES,
 };
 pub use documents_coffre::{lien_export_coffre, lien_fichier_coffre};
-pub use eleves_gestion::{
-    AffectationDuJour, CompositionRecue, GrilleRepasEleve, JoursGrille,
-};
 pub use dossier::ResultatLien;
 pub use dossier_annuel::{
     DossierAnnuel, EvenementDossier, TransmissionSignalement, OUTILS_TRANSMISSION,
@@ -221,6 +218,7 @@ pub use edt_t13::{
     AbonnementApi, AbonnementCreeApi, ConflitDemandeApi, DemandeApi, ResultatDemandeApi,
 };
 pub use eleves::{adresse_photo_eleve, FiltreListeEleves};
+pub use eleves_gestion::{AffectationDuJour, CompositionRecue, GrilleRepasEleve, JoursGrille};
 pub use eleves_qualite::chemin_propositions;
 pub use ent_types::assiduite as assiduite_types;
 pub use ent_types::eleve_protection::ConsultationDto;
