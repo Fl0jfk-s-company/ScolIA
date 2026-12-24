@@ -1098,6 +1098,15 @@ pub enum Action {
     /// Socle 45, lot BIB2 (CDI-150 à CDI-170) : cartes d'emprunteur, prêt, retour, prolongation au comptoir ; identité
     /// minimale de l'emprunteur (R-CDI21). Jamais la direction par défaut : les lectures d'un élève ne la regardent pas (R-CDI1).
     CdiPreter,
+    // ── Socle 31 : automatisations (`31_AUTOMATISATIONS.md` §8) ──
+    /// Voir la page « Ce que ScolIA fait automatiquement ici » (AUT-100).
+    AutomatismesLire,
+    /// Activer, désactiver et régler les automatismes réglables de l'établissement (AUT-101, AUT-102).
+    AutomatismesRegler,
+    /// Rédiger une règle de l'établissement (AUT-110).
+    AutomatismesCreer,
+    /// Valider (activer) une règle rédigée par une autre personne (AUT-111, quatre yeux).
+    AutomatismesValider,
     /// Socle 26, lot B5c : consulter, **sans export**, les demandes pseudonymisées du fonds social dont on est membre de la
     /// commission (`brs_fonds_membre`). Donné par l'appartenance à la commission, jamais par un rôle ; chaque lecture est journalisée.
     BoursesCommissionLire,
@@ -1225,6 +1234,11 @@ impl Action {
         CdiCataloguer,
         CdiExemplaires,
         CdiPreter,
+        // Socle 31.
+        AutomatismesLire,
+        AutomatismesRegler,
+        AutomatismesCreer,
+        AutomatismesValider,
         // Transverse « individu » (2026-11-27) : hors des 53 historiques et hors de la fin du tableau (positions testées).
         PersonnesIndividuRelier,
         PersonnesIndividuLever,
@@ -2144,6 +2158,10 @@ impl Action {
             Self::SanteRegistreLire => "sante.registre.lire",
             Self::SantePremiersSecours => "sante.premiers_secours",
             Self::SanteMouvementsLire => "sante.mouvements.lire",
+            Self::AutomatismesLire => "automatismes.lire",
+            Self::AutomatismesRegler => "automatismes.regler",
+            Self::AutomatismesCreer => "automatismes.creer",
+            Self::AutomatismesValider => "automatismes.valider",
             Self::BoursesCommissionLire => "bourses.commission_lire",
             Self::EquipesGerer => "equipes.gerer",
             Self::SignatureHabiliter => "signature.habiliter",
@@ -2636,6 +2654,10 @@ impl Action {
             Self::SanteRegistreLire => "Consulter et exporter le registre des mouvements et urgences (chaque lecture est tracée)",
             Self::SantePremiersSecours => "Saisir un mouvement de premiers secours quand l'infirmerie est fermée (codes, sans texte libre)",
             Self::SanteMouvementsLire => "Voir qui est à l'infirmerie maintenant, sans motif ni soin",
+            Self::AutomatismesLire => "Voir ce que ScolIA fait automatiquement dans l'établissement",
+            Self::AutomatismesRegler => "Activer, désactiver et régler les automatismes réglables",
+            Self::AutomatismesCreer => "Rédiger une règle automatique de l'établissement",
+            Self::AutomatismesValider => "Valider une règle automatique rédigée par une autre personne",
             Self::BoursesCommissionLire => "Consulter, sans export, les demandes pseudonymisées du fonds social dont on est membre de la commission",
             Self::EquipesGerer => "Constituer, modifier et clore les équipes (conseil pédagogique, cellule de veille, équipe éducative) — sans droit sur les élèves",
             Self::SignatureHabiliter => "Habiliter à signer au nom de l'établissement et organiser l'intérim de direction",
@@ -2698,6 +2720,7 @@ impl Action {
             Self::ImmobilisationsLire => &[Self::ImmobilisationsGerer],
             // Socle 6 (§14.2) : inclusions explicites, aucune autre.
             Self::PersonnelsLire => &[Self::PersonnelsGerer],
+            Self::AutomatismesLire => &[Self::AutomatismesRegler],
             Self::PersonnelsServicesLire => &[Self::ServicesGerer],
             // Socle 49 (§22.1) : gérer un dossier RH inclut le lire ; gérer la rémunération de référence inclut la comparer.
             Self::RhDossierLire => &[Self::RhDossierGerer],
@@ -3090,6 +3113,10 @@ impl Action {
             | Self::MessagerieBoiteTraiter
             | Self::MessagerieMessageTelSaisir
             | Self::MessagerieLotEnvoyer
+            | Self::AutomatismesLire
+            | Self::AutomatismesRegler
+            | Self::AutomatismesCreer
+            | Self::AutomatismesValider
             | Self::AccesRevue => &[Portee::Etablissement],
             // Socle 5, S6 : affecter peut être délégué à des classes ou groupes désignés (un adjoint « niveau 6e ») ;
             // composer son groupe : établissement, mes groupes, désignés.
@@ -3320,6 +3347,7 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     socle_n1_demandes(role, &mut d);
     socle_20_cahier(role, &mut d);
     socle_06_personnels(role, &mut d);
+    socle_31_automatismes(role, &mut d);
     socle_07_documents(role, &mut d);
     socle_18_formulaires(role, &mut d);
     socle_22_competences(role, &mut d);
@@ -4233,6 +4261,16 @@ fn socle_12_assiduite(role: Role, d: &mut Vec<(Action, Portee)>) {
 /// ne s'y croisent pas (règle 21). La direction gère le module et compose le cercle, sans aucun droit sur le contenu
 /// (R-S1) ; l'infirmerie lit le niveau et le journal des accès (titulaire du cercle, contrôlé par le service) ; la vie
 /// scolaire ouvre la fiche minimale en urgence. **Personne** n'atteste l'avis du DPO par défaut.
+/// Socle 31 : la transparence des automatismes et leur réglage appartiennent à l'administration et à la direction.
+fn socle_31_automatismes(role: Role, d: &mut Vec<(Action, Portee)>) {
+    if matches!(role, Role::Admin | Role::Direction) {
+        d.push((Action::AutomatismesLire, Portee::Etablissement));
+        d.push((Action::AutomatismesRegler, Portee::Etablissement));
+        d.push((Action::AutomatismesCreer, Portee::Etablissement));
+        d.push((Action::AutomatismesValider, Portee::Etablissement));
+    }
+}
+
 fn socle_34_sante_s1(role: Role, d: &mut Vec<(Action, Portee)>) {
     use Action::*;
     let etab = |a: Action| (a, Portee::Etablissement);
