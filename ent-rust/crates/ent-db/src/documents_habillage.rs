@@ -63,6 +63,13 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let p = lire_profil(&mut tx, etab).await?;
         let cle = lire_cle_logo(&mut tx, etab).await?;
+        // Sans profil renseigné, le nom sous lequel l'établissement a été créé vaut mieux qu'un mot générique.
+        let nom_cree: Option<String> =
+            sqlx::query_scalar("SELECT nom FROM ent_etablissement WHERE id = $1")
+                .bind(etab)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
         tx.commit().await.map_err(db)?;
         // Un logo momentanément illisible ne bloque pas l'impression : le nom reste en en-tête.
         let logo = match cle {
@@ -95,6 +102,7 @@ impl PgEnt {
                 .and_then(Couleur::depuis_hex),
             etablissement: non_vide(p.nom_usage)
                 .or_else(|| non_vide(p.nom_officiel))
+                .or_else(|| non_vide(nom_cree))
                 .unwrap_or_else(|| "Établissement".to_string()),
             coordonnees,
             logo,

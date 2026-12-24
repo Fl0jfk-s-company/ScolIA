@@ -273,7 +273,7 @@ async fn radiation_reprend_les_dates_de_la_fiche() {
     let a = Uuid::new_v4();
     let dir = compte(&ent, a, "direction").await;
     let e = eleve(&ent, a, "Durand", "4A").await;
-    sqlx::query("UPDATE ent_eleve SET date_entree = '2024-09-02', date_sortie = '2027-03-15', motif_sortie = 'Déménagement' WHERE id = $1")
+    sqlx::query("UPDATE ent_eleve SET date_entree = '2024-09-02', date_sortie = '2027-03-15', motif_sortie = 'demenagement' WHERE id = $1")
         .bind(e)
         .execute(ent.pool())
         .await
@@ -464,4 +464,20 @@ async fn un_compte_sans_nom_affiche_prepare_quand_meme() {
         .await
         .unwrap();
     assert!(!p.champs.contains_key("signataire"));
+}
+
+#[tokio::test]
+async fn sans_profil_l_en_tete_porte_le_nom_de_l_etablissement() {
+    let Some(ent) = connecter().await else { return };
+    let a = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_etablissement (id, slug, nom) VALUES ($1, $2, 'Collège Sainte-Marie')",
+    )
+    .bind(a)
+    .bind(format!("e-{}", a.simple()))
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    let h = ent.habillage_documents(a).await.unwrap();
+    assert_eq!(h.etablissement, "Collège Sainte-Marie");
 }
