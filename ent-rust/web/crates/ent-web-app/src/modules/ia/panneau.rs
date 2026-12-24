@@ -140,7 +140,7 @@ fn ContenuPanneau(
         }
         .into_any()
     } else {
-        view! { <ReformulationRapide conservation=etat.conservation_jours/> }.into_any()
+        view! { <ReformulationRapide/> }.into_any()
     };
     view! {
         {intro}
@@ -172,7 +172,7 @@ fn ContenuPanneau(
 }
 
 #[component]
-fn ReformulationRapide(conservation: u8) -> impl IntoView {
+fn ReformulationRapide() -> impl IntoView {
     let texte = RwSignal::new(String::new());
     let reponse = RwSignal::new(None::<ReponseTacheIaDto>);
     let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
@@ -204,7 +204,7 @@ fn ReformulationRapide(conservation: u8) -> impl IntoView {
         <section class="ia-panneau-section" aria-labelledby="ia-panneau-reformuler">
             <h3 id="ia-panneau-reformuler">"Reformuler un texte"</h3>
             <ZoneTexte id="ia-panneau-texte".to_string() libelle="Collez ou tapez votre texte".to_string() valeur=texte requis=true
-                aide=format!("{TEXTE_IA_MAX} caractères au plus. Aucun nom d'élève, aucune donnée de santé : l'assistant ne voit que ce texte. Trace de la demande gardée {conservation} jour(s), sans le texte.")/>
+                aide=format!("{TEXTE_IA_MAX} caractères au plus. Aucun nom d'élève, aucune donnée de santé : l'assistant ne voit que ce texte. Le texte n'est pas gardé ; la trace de la demande (qui, quand, quelle fonction) reste au journal de l'établissement.")/>
             <Bouton variante=Variante::Primaire en_cours=Signal::derive(move || ecriture.en_cours.get())
                 on_click=Callback::new(envoyer)>"Reformuler"</Bouton>
         </section>
