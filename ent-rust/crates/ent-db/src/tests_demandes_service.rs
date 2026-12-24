@@ -86,7 +86,7 @@ async fn t_ouverture_par_defaut_puis_parcours_complet() {
     // La durée choisie vaut aussi pour les fiches déjà closes.
     ent.regler_registre_for_actor(m.etab, dir.user, "direction", false, 240).await.expect("réglage");
     let (vingt_ans,): (bool,) = sqlx::query_as(
-        "SELECT conservation_jusqu_au > current_date + 7000 FROM ent_dem_demande WHERE etablissement_id = $1 AND id = $2",
+        "SELECT conservation_jusqu_au > (clos_le + interval '19 years')::date FROM ent_dem_demande WHERE etablissement_id = $1 AND id = $2",
     )
     .bind(m.etab)
     .bind(e.id)
