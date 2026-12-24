@@ -1171,6 +1171,37 @@ pub(crate) fn sql_tarif_applicable(jour: &str) -> String {
     )
 }
 
+/// Montant net, par foyer, déjà déduit sur des pièces **émises** pour l'élève et l'année au titre de bourses qui ne sont plus
+/// en vigueur (hors `actuelles`). Les avoirs et replafonnages comptent ; les brouillons non, ils sont recalculés.
+pub(crate) async fn bourses_remplacees_deduites(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    prefixe: &str,
+    eleve_id: Uuid,
+    actuelles: &[Uuid],
+) -> Result<HashMap<Uuid, i64>, EntDbError> {
+    let actuelles: Vec<String> = actuelles.iter().map(Uuid::to_string).collect();
+    let rows: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT x.foyer_id, GREATEST(-sum(x.montant), 0)::bigint
+           FROM (SELECT f.foyer_id, (l.quantite::bigint * l.montant_unitaire_centimes) AS montant,
+                        CASE WHEN l.source_cle LIKE 'bourse:replafonnage:%' THEN o.source_cle ELSE l.source_cle END AS cle
+                   FROM ent_fac_ligne l
+                   JOIN ent_fac_facture f ON f.etablissement_id = l.etablissement_id AND f.id = l.facture_id
+                   LEFT JOIN ent_fac_ligne o ON o.etablissement_id = l.etablissement_id AND o.id = l.ligne_origine_id
+                  WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND f.statut <> 'brouillon') x
+          WHERE x.cle LIKE $3 AND split_part(x.cle, ':', 5) <> ALL($4)
+          GROUP BY x.foyer_id",
+    )
+    .bind(etab)
+    .bind(eleve_id)
+    .bind(format!("{prefixe}:{eleve_id}:bourse:%"))
+    .bind(&actuelles)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(rows.into_iter().collect())
+}
+
 /// Calcule les lignes annuelles d'un élève (sans écrire).
 ///
 /// * `depuis` : date d'entrée (prorata au mois, mois commencé dû) ;
@@ -1820,7 +1851,8 @@ pub(crate) async fn lignes_annuelles(
                FROM brs_dossier d JOIN brs_campagne c ON c.etablissement_id = d.etablissement_id AND c.id = d.campagne_id
               WHERE d.etablissement_id = $1 AND d.eleve_id = $2 AND c.annee_scolaire = $3
                 AND d.statut = 'accordee' AND d.mode_versement = 'deduction'
-                AND $4::date IS NOT NULL AND $5::date IS NOT NULL",
+                AND $4::date IS NOT NULL AND $5::date IS NOT NULL
+             ORDER BY 1",
         )
         .bind(etab)
         .bind(eleve_id)
@@ -1874,6 +1906,11 @@ pub(crate) async fn lignes_annuelles(
         } else {
             bourses
         };
+        // Bourse réattribuée après émission (dossier annulé puis réaccordé) : la clé change, mais ce qui est déjà déduit
+        // au titre d'un dossier disparu ne se déduit pas une seconde fois.
+        let actuelles: Vec<Uuid> = bourses.iter().map(|b| b.0).collect();
+        let mut deja_pose =
+            bourses_remplacees_deduites(conn, etab, prefixe, eleve_id, &actuelles).await?;
         for (bourse_id, libelle, annuel) in bourses {
             let du = calcul::prorata(annuel, mois_dus, cal.nb_mois);
             for (foyer, part) in calcul::repartir(du, &parts_bourse) {
@@ -1883,6 +1920,13 @@ pub(crate) async fn lignes_annuelles(
                     continue;
                 }
                 *reste -= part;
+                let deja = deja_pose.entry(foyer).or_insert(0);
+                let couvert = part.min(*deja);
+                *deja -= couvert;
+                let part = part - couvert;
+                if part == 0 {
+                    continue;
+                }
                 lignes.push(LigneAFacturer {
                     foyer_id: foyer,
                     eleve_id: Some(eleve_id),

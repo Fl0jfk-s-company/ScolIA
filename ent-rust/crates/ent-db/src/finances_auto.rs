@@ -827,6 +827,9 @@ async fn controles_tx(
 
 /// Crédits disponibles (trop-perçus et avoirs non imputés, hors « à rembourser ») rapprochés des factures ouvertes du même
 /// foyer, du plus ancien au plus récent. Jamais d'un foyer à l'autre.
+///
+/// Une pièce reprise au registre des crédits (`ent_pay_credit`, lot P7) n'est plus déductible ici, même consommée : le registre
+/// l'impute ou la rembourse sans toucher au règlement ni lettrer l'avoir, la proposer la ferait sortir deux fois.
 async fn credits_tx(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -847,6 +850,8 @@ async fn credits_tx(
          ) c
          WHERE c.disponible > 0 AND NOT EXISTS (SELECT 1 FROM ent_fin_credit_reserve z
                WHERE z.etablissement_id = $1 AND z.piece = c.piece AND z.piece_id = c.piece_id)
+           AND NOT EXISTS (SELECT 1 FROM ent_pay_credit k
+               WHERE k.etablissement_id = $1 AND (k.source_reglement_id = c.piece_id OR k.source_avoir_id = c.piece_id))
          ORDER BY c.foyer_id, c.depuis, c.piece_id",
     )
     .bind(etab)
@@ -1125,7 +1130,7 @@ impl PgEnt {
 
     // -- Gestes (EQ009) ----------------------------------------------------------
 
-    pub async fn exceptions_for_actor(
+    pub async fn gestes_et_aides_for_actor(
         &self,
         etab: Uuid,
         actor: Uuid,

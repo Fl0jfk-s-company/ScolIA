@@ -563,6 +563,38 @@ impl PgEnt {
                     .map_err(db)?;
             }
         }
+        // Le trop-perçu né de ce prélèvement a pu servir sur une autre pièce (ou être remboursé) : il redevient dû, comme pour un
+        // chèque impayé. Une révocation n'a rien encaissé, donc rien à reprendre.
+        if type_rtr != "revocation" {
+            let mut pieces = std::collections::BTreeSet::from([p.facture_id]);
+            crate::paiements_recouvrement::reprendre_credits_prelevement_tx(
+                &mut *tx,
+                etab,
+                actor,
+                role,
+                b.prelevement_id,
+                p.foyer_id,
+                &mut pieces,
+            )
+            .await?;
+            for piece in pieces {
+                let f = facture_row(&mut *tx, etab, piece).await?;
+                if f.statut == "soldee" && f.reste() > 0 {
+                    sqlx::query("UPDATE ent_fac_facture SET statut = 'emise', soldee_at = NULL WHERE etablissement_id = $1 AND id = $2")
+                        .bind(etab)
+                        .bind(piece)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(db)?;
+                    sqlx::query("UPDATE ent_fin_lettrage SET code = NULL WHERE etablissement_id = $1 AND facture_id = $2 AND code IS NOT NULL")
+                        .bind(etab)
+                        .bind(piece)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(db)?;
+                }
+            }
+        }
         // Mandat suspendu pendant l'enquête d'un remboursement.
         let mut mandat_suspendu = false;
         if est_refund {

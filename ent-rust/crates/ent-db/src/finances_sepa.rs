@@ -546,6 +546,7 @@ impl PgEnt {
                     foyer_id: foyer,
                     foyer: nom.clone(),
                     motif: format!("{gelees} échéance(s) antérieure(s) à la recevabilité d'une procédure de surendettement"),
+                    retour_propose: false,
                 });
             }
             if dues.is_empty() {
@@ -566,6 +567,7 @@ impl PgEnt {
                     } else {
                         "une situation ouverte suspend les prélèvements de ce foyer".into()
                     },
+                    retour_propose: false,
                 });
                 continue;
             }
@@ -992,6 +994,8 @@ impl PgEnt {
         let mut rapport = RapportExecutionDto::default();
         for (id, foyer, facture, montant, e2e) in rows {
             verrou_foyer(&mut tx, etab, foyer).await?;
+            // La pièce a pu être réglée entre-temps : la banque a prélevé le montant plein, l'excédent est dû au foyer.
+            let en_trop = montant - facture_row(&mut tx, etab, facture).await?.reste();
             let (enc, _) = encaisser_tx(
                 &mut tx,
                 etab,
@@ -1014,6 +1018,12 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+            if en_trop > 0 {
+                crate::paiements_recouvrement::credit_prelevement_en_trop(
+                    &mut tx, etab, actor, foyer, id, en_trop,
+                )
+                .await?;
+            }
             // Reçu : le payeur sait que le prélèvement est passé (une notification par encaissement, rejouable sans doublon).
             notifier_payeurs(
                 &mut tx,

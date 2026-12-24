@@ -240,20 +240,76 @@ async fn exiger_mandat_utilisable(
     Ok(())
 }
 
-async fn mandat_actif(
+/// Mandat (donc IBAN) vers lequel rembourser un crédit : celui du **payeur bénéficiaire**, jamais simplement le dernier mandat
+/// du foyer (parents séparés : un mandat par payeur). `famille` = le payeur qui demande ; `None` = la comptabilité, où le
+/// bénéficiaire est le payeur du prélèvement à l'origine du crédit, sinon le titulaire du seul mandat utilisable, sinon le mandat
+/// désigné sur le compte. `Err` = raison du refus.
+async fn mandat_du_beneficiaire(
     conn: &mut PgConnection,
     etab: Uuid,
     foyer: Uuid,
-) -> Result<Option<Uuid>, EntDbError> {
-    let r: Option<(Uuid,)> = sqlx::query_as(
-        "SELECT id FROM ent_fac_sepa_mandat WHERE etablissement_id = $1 AND foyer_id = $2 AND statut = 'actif' ORDER BY signe_at DESC LIMIT 1",
+    credit: Uuid,
+    famille: Option<Uuid>,
+) -> Result<Result<Uuid, &'static str>, EntDbError> {
+    const AUCUN: &str = "aucun mandat actif dans ce foyer : l'IBAN n'est pas vérifié, choisir le chèque ou signer un mandat";
+    const INDETERMINE: &str = "plusieurs mandats actifs dans ce foyer et bénéficiaire non identifiable : désigner le mandat du compte ou rembourser par chèque";
+    const AUTRE_PAYEUR: &str = "aucun mandat actif au nom du payeur bénéficiaire : signer un mandat à son nom ou choisir le chèque";
+    let mandats: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
+        "SELECT id, payeur_user_id FROM ent_fac_sepa_mandat
+          WHERE etablissement_id = $1 AND foyer_id = $2 AND statut = 'actif' AND ent_fin_mandat_utilisable(etablissement_id, id)
+          ORDER BY signe_at DESC",
+    )
+    .bind(etab)
+    .bind(foyer)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    if mandats.is_empty() {
+        return Ok(Err(AUCUN));
+    }
+    // Payeur identifié : le demandeur de la famille, ou celui dont le prélèvement a fait naître le crédit.
+    let payeur: Option<Uuid> = match famille {
+        Some(u) => Some(u),
+        None => {
+            let r: Option<(Option<Uuid>,)> = sqlx::query_as(
+                "SELECT m.payeur_user_id FROM ent_pay_credit c
+                   JOIN ent_fac_sepa_prelevement p ON p.etablissement_id = c.etablissement_id AND p.id = c.source_prelevement_id
+                   JOIN ent_fac_sepa_mandat m ON m.etablissement_id = p.etablissement_id AND m.id = p.mandat_id
+                  WHERE c.etablissement_id = $1 AND c.id = $2",
+            )
+            .bind(etab)
+            .bind(credit)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?;
+            r.and_then(|x| x.0)
+        }
+    };
+    if let Some(u) = payeur {
+        if let Some((m, _)) = mandats.iter().find(|m| m.1 == Some(u)) {
+            return Ok(Ok(*m));
+        }
+        // Le seul mandat du foyer, sans payeur enregistré (mandat historique), reste utilisable.
+        return Ok(match mandats.as_slice() {
+            [(m, None)] => Ok(*m),
+            _ => Err(AUTRE_PAYEUR),
+        });
+    }
+    if let [(m, _)] = mandats.as_slice() {
+        return Ok(Ok(*m));
+    }
+    let designe: Option<(Option<Uuid>,)> = sqlx::query_as(
+        "SELECT mandat_id FROM ent_fin_compte_payeur WHERE etablissement_id = $1 AND foyer_id = $2",
     )
     .bind(etab)
     .bind(foyer)
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(r.map(|x| x.0))
+    Ok(designe
+        .and_then(|x| x.0)
+        .filter(|d| mandats.iter().any(|m| m.0 == *d))
+        .ok_or(INDETERMINE))
 }
 
 async fn dto_remb(
@@ -603,6 +659,23 @@ impl PgEnt {
         self.fin_exiger(etab, actor, role, Action::FacturationGerer)
             .await?;
         let mut tx = self.fin_tx(etab).await?;
+        // Comptes verrouillés avant de lire les montants libres : une déduction en cours (finances) ne se croise pas avec la
+        // reprise au registre, qui sinon ouvrirait un crédit pour une somme déjà déduite.
+        let foyers: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT r.foyer_id FROM ent_fin_reglement r WHERE r.etablissement_id = $1 AND r.non_impute_centimes > 0
+                AND NOT EXISTS (SELECT 1 FROM ent_pay_credit c WHERE c.etablissement_id = r.etablissement_id AND c.source_reglement_id = r.id)
+             UNION
+             SELECT f.foyer_id FROM ent_fac_facture f WHERE f.etablissement_id = $1 AND f.type_piece = 'avoir' AND f.statut = 'emise'
+                AND NOT EXISTS (SELECT 1 FROM ent_pay_credit c WHERE c.etablissement_id = f.etablissement_id AND c.source_avoir_id = f.id)
+             ORDER BY 1",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for foyer in foyers {
+            verrou_foyer(&mut tx, etab, foyer).await?;
+        }
         let mut ids = Vec::new();
         let regs: Vec<(Uuid, Uuid, i64)> = sqlx::query_as(
             "SELECT r.id, r.foyer_id, r.non_impute_centimes FROM ent_fin_reglement r
@@ -836,9 +909,9 @@ impl PgEnt {
         .map_err(db)?;
         let mut out = Vec::new();
         for l in ls {
-            let iban = match mandat_actif(&mut tx, etab, l.foyer_id).await? {
-                Some(m) => iban_masque(&mut tx, etab, m).await?,
-                None => None,
+            let iban = match mandat_du_beneficiaire(&mut tx, etab, l.foyer_id, l.id, Some(actor)).await? {
+                Ok(m) => iban_masque(&mut tx, etab, m).await?,
+                Err(_) => None,
             };
             let rs: Vec<LigneRemb> = sqlx::query_as(&format!(
                 "{SELECT_REMB} WHERE etablissement_id = $1 AND credit_id = $2 ORDER BY numero"
@@ -1112,6 +1185,24 @@ impl PgEnt {
         };
         if demande_par == actor {
             return Err(conflit("le demandeur ne valide pas sa propre demande"));
+        }
+        // Quatre yeux : celui qui a créé à la main le crédit ne valide pas non plus sa sortie d'argent.
+        let (createur_manuel,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM ent_pay_remboursement r
+                JOIN ent_pay_credit c ON c.etablissement_id = r.etablissement_id AND c.id = r.credit_id
+              WHERE r.etablissement_id = $1 AND r.id = $2 AND c.cree_par = $3 AND c.origine = ANY($4))",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(actor)
+        .bind(&ORIGINES_MANUELLES[..])
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if createur_manuel {
+            return Err(conflit(
+                "le créateur du crédit ne valide pas son remboursement",
+            ));
         }
         if statut == "attente_seconde_validation" {
             if v1 == Some(actor) {
@@ -1413,15 +1504,82 @@ pub(crate) async fn reprendre_credits_tx(
     factures: &mut BTreeSet<Uuid>,
     impaye: bool,
 ) -> Result<i64, EntDbError> {
-    let mut total = 0_i64;
-    // D'abord le trop-perçu du règlement (`None`), puis chaque pièce qu'il payait.
-    let groupes: Vec<Option<Uuid>> = std::iter::once(None)
-        .chain(factures.iter().copied().map(Some))
+    // D'abord le trop-perçu du règlement, puis chaque pièce qu'il payait.
+    let groupes: Vec<Defaut> = std::iter::once(Defaut::Reglement(reglement))
+        .chain(factures.iter().copied().map(Defaut::PiecePayee))
         .collect();
-    // Les pièces que payait le règlement, avant d'y ajouter celles que la reprise touche.
+    reprendre_groupes_tx(
+        conn,
+        etab,
+        actor,
+        role,
+        groupes,
+        foyer,
+        factures,
+        impaye,
+        "chèque impayé : le crédit n'existe plus",
+    )
+    .await
+}
+
+/// Prélèvement rejeté, retourné ou remboursé après son exécution (R-transaction) : la banque a tranché, ce qui est déjà sorti de son
+/// « trop-perçu » (et des autres crédits de la pièce qui ne sont plus couverts) redevient dû. À appeler **après** le passage du
+/// prélèvement à `rejete` et la contre-passation ; `factures` contient la pièce du prélèvement et reçoit les pièces touchées.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn reprendre_credits_prelevement_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    actor: Uuid,
+    role: &str,
+    prelevement: Uuid,
+    foyer: Uuid,
+    factures: &mut BTreeSet<Uuid>,
+) -> Result<i64, EntDbError> {
+    let groupes: Vec<Defaut> = std::iter::once(Defaut::Prelevement(prelevement))
+        .chain(factures.iter().copied().map(Defaut::PiecePayee))
+        .collect();
+    reprendre_groupes_tx(
+        conn,
+        etab,
+        actor,
+        role,
+        groupes,
+        foyer,
+        factures,
+        true,
+        "prélèvement rejeté : le crédit n'existe plus",
+    )
+    .await
+}
+
+/// Origine d'un défaut de couverture des crédits.
+#[derive(Clone, Copy)]
+enum Defaut {
+    /// Le trop-perçu d'un règlement annulé : plus rien ne le couvre.
+    Reglement(Uuid),
+    /// Les « prélèvement en trop » d'une pièce, couverts tant qu'elle reste encaissée en trop.
+    PiecePayee(Uuid),
+    /// Le « prélèvement en trop » d'un prélèvement rejeté : plus rien ne le couvre.
+    Prelevement(Uuid),
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn reprendre_groupes_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    actor: Uuid,
+    role: &str,
+    groupes: Vec<Defaut>,
+    foyer: Uuid,
+    factures: &mut BTreeSet<Uuid>,
+    impaye: bool,
+    motif: &str,
+) -> Result<i64, EntDbError> {
+    let mut total = 0_i64;
+    // Les pièces que payait l'argent disparu, avant d'y ajouter celles que la reprise touche.
     let origine = factures.clone();
     for groupe in groupes {
-        let mut sorties = sorties_en_defaut(conn, etab, reglement, groupe).await?;
+        let mut sorties = sorties_en_defaut(conn, etab, groupe).await?;
         if sorties.is_empty() {
             continue;
         }
@@ -1444,16 +1602,8 @@ pub(crate) async fn reprendre_credits_tx(
             if sorties.is_empty() {
                 break;
             }
-            annuler_remboursement_tx(
-                conn,
-                etab,
-                actor,
-                role,
-                r,
-                "chèque impayé : le crédit n'existe plus",
-            )
-            .await?;
-            sorties = sorties_en_defaut(conn, etab, reglement, groupe).await?;
+            annuler_remboursement_tx(conn, etab, actor, role, r, motif).await?;
+            sorties = sorties_en_defaut(conn, etab, groupe).await?;
         }
         if sorties.is_empty() {
             continue;
@@ -1475,7 +1625,11 @@ pub(crate) async fn reprendre_credits_tx(
             }
         }
         for (credit, numero, cible, montant) in parts {
-            let piece = match cible.or(groupe).or_else(|| origine.iter().next().copied()) {
+            let payee = match groupe {
+                Defaut::PiecePayee(f) => Some(f),
+                _ => None,
+            };
+            let piece = match cible.or(payee).or_else(|| origine.iter().next().copied()) {
                 Some(f) => f,
                 None => sqlx::query_as::<_, (Uuid,)>(
                     "SELECT id FROM ent_fac_facture WHERE etablissement_id = $1 AND foyer_id = $2 AND type_piece = 'facture'
@@ -1560,19 +1714,22 @@ async fn imputations_nettes(
     .map_err(db)
 }
 
-/// `(crédit, numéro, sorti)` des crédits du groupe dont les sorties ne sont plus couvertes. `None` : le trop-perçu du règlement (plus
-/// rien ne le couvre) ; `Some(pièce)` : ses crédits « prélèvement en trop », couverts tant que la pièce reste encaissée en trop.
+/// `(crédit, numéro, sorti)` des crédits du groupe dont les sorties ne sont plus couvertes (voir [`Defaut`]).
 async fn sorties_en_defaut(
     conn: &mut PgConnection,
     etab: Uuid,
-    reglement: Uuid,
-    piece: Option<Uuid>,
+    groupe: Defaut,
 ) -> Result<Vec<(Uuid, i64, i64)>, EntDbError> {
+    let (reglement, piece, prelevement) = match groupe {
+        Defaut::Reglement(r) => (Some(r), None, None),
+        Defaut::PiecePayee(f) => (None, Some(f), None),
+        Defaut::Prelevement(p) => (None, None, Some(p)),
+    };
     sqlx::query_as(
         "WITH s AS (SELECT c.id, c.numero, ent_pay_credit_sorties(c.etablissement_id, c.id) AS sorti FROM ent_pay_credit c
                       LEFT JOIN ent_fac_sepa_prelevement p ON p.etablissement_id = c.etablissement_id AND p.id = c.source_prelevement_id
                      WHERE c.etablissement_id = $1
-                       AND (($3::uuid IS NULL AND c.source_reglement_id = $2) OR (p.facture_id = $3 AND p.statut <> 'rejete')))
+                       AND (c.source_reglement_id = $2 OR c.source_prelevement_id = $4 OR (p.facture_id = $3 AND p.statut <> 'rejete')))
          SELECT id, numero, sorti FROM s
           WHERE sorti > 0 AND ($3::uuid IS NULL OR (SELECT sum(sorti) FROM s) > GREATEST(0, ent_fac_facture_surplus($1, $3)))
           ORDER BY numero",
@@ -1580,6 +1737,7 @@ async fn sorties_en_defaut(
     .bind(etab)
     .bind(reglement)
     .bind(piece)
+    .bind(prelevement)
     .fetch_all(conn)
     .await
     .map_err(db)
@@ -1707,7 +1865,12 @@ async fn demander_tx(
         return Err(invalide("montant invalide : au plus le reste du crédit"));
     }
     let mandat = if b.mode == "virement" {
-        Some(mandat_actif(conn, etab, foyer).await?.ok_or_else(|| conflit("aucun mandat actif dans ce foyer : l'IBAN n'est pas vérifié, choisir le chèque ou signer un mandat"))?)
+        let famille = est_famille(role).then_some(actor);
+        Some(
+            mandat_du_beneficiaire(conn, etab, foyer, credit, famille)
+                .await?
+                .map_err(conflit)?,
+        )
     } else {
         None
     };

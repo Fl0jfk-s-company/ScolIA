@@ -1306,6 +1306,8 @@ mod tests_paiements_p4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paiements_p6a_p7;
 #[cfg(all(test, feature = "labo"))]
+mod tests_controle_remboursements;
+#[cfg(all(test, feature = "labo"))]
 mod tests_paiements_p6bc;
 #[cfg(all(test, feature = "labo"))]
 mod tests_periscolaire;
@@ -1323,6 +1325,8 @@ mod tests_personnels_p9;
 mod tests_paiements_p5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paiements_contre_revue;
+#[cfg(all(test, feature = "labo"))]
+mod tests_controle_credits;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p13;
 #[cfg(all(test, feature = "labo"))]
@@ -1639,6 +1643,8 @@ mod tests_postbac_pba13_14;
 mod tests_paie_rh2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_comptabilite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_controle_compta;
 #[cfg(all(test, feature = "labo"))]
 mod tests_comptabilite_reglementaire;
 #[cfg(all(test, feature = "labo"))]
