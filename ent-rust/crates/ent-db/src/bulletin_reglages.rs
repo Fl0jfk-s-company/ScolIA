@@ -372,7 +372,7 @@ impl PgEnt {
             Some(t) => {
                 sqlx::query(
                     "INSERT INTO ent_bul_reglage_classe (etablissement_id, classe_id, type_classe) VALUES ($1,$2,$3)
-                     ON CONFLICT (etablissement_id, classe_id) DO UPDATE SET type_classe = EXCLUDED.type_classe",
+                     ON CONFLICT (etablissement_id, classe_id) DO UPDATE SET type_classe = EXCLUDED.type_classe, modifie_le = now()",
                 )
                 .bind(etab)
                 .bind(body.classe_id)
@@ -419,7 +419,8 @@ impl PgEnt {
             }
         }
         let contenu = contenu_fictif(&nom_etab, &r, &matieres);
-        rendre(&contenu, Exemplaire::Apercu, None)
+        let habillage = self.habillage_documents(etab).await?;
+        rendre(&contenu, Exemplaire::Apercu, None, Some(&habillage))
             .map_err(|_| refus("aperçu impossible : gardez au moins une matière affichée"))
     }
 }
@@ -611,8 +612,11 @@ pub(crate) fn rendre(
     c: &BulletinContenuDto,
     exemplaire: Exemplaire,
     mention: Option<&str>,
+    habillage: Option<&ent_pdf::Habillage>,
 ) -> Result<Vec<u8>, Vec<trame::ErreurTrame>> {
-    trame::rendre(&vers_trame(c, mention), exemplaire).map(|r| r.pdf)
+    let mut m = vers_trame(c, mention);
+    m.etablissement.habillage = habillage.cloned();
+    trame::rendre(&m, exemplaire).map(|r| r.pdf)
 }
 
 fn vers_trame(c: &BulletinContenuDto, mention: Option<&str>) -> BulletinTrame {
@@ -644,7 +648,7 @@ fn vers_trame(c: &BulletinContenuDto, mention: Option<&str>) -> BulletinTrame {
             resultat: l.moyenne.map_or(Resultat::SansMoyenne, Resultat::Moyenne),
             // Les statistiques arrivent déjà filtrées par les règles de l'établissement (seuil d'effectif) : le
             // plancher de la trame est donc satisfait quand elles sont présentes.
-            groupe: (l.moyenne_classe.is_some() || l.min.is_some()).then(|| StatsGroupe {
+            groupe: (l.moyenne_classe.is_some() || l.min.is_some()).then_some(StatsGroupe {
                 effectif: trame::SEUIL_STATS_GROUPE,
                 moyenne: l.moyenne_classe,
                 min: l.min,
@@ -719,8 +723,9 @@ fn vers_trame(c: &BulletinContenuDto, mention: Option<&str>) -> BulletinTrame {
             adresse: vec![],
             coordonnees: None,
             signataire: p.and_then(|p| p.signataire.clone()),
-            // Raccord avec l'identité des documents (logo, style) : voir `23_BULLETINS_REGLAGES.md`.
             logo_jpeg: None,
+            // Posé par `rendre` : l'identité des documents (style, couleur, logo, coordonnées).
+            habillage: None,
         },
         eleve: IdentiteEleve {
             prenom_etat_civil: c.eleve_prenom.clone(),

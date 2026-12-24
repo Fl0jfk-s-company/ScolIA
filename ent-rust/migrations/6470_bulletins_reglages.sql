@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS ent_bul_reglage_matiere (
     matiere_id UUID NOT NULL,
     affichage TEXT NOT NULL CHECK (affichage IN ('moyenne', 'sans_moyenne', 'masquee')),
     ordre INT CHECK (ordre IS NULL OR ordre BETWEEN 0 AND 999),
+    modifie_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (etablissement_id, type_classe, matiere_id),
     CONSTRAINT ent_bul_reglage_matiere_fk FOREIGN KEY (matiere_id, etablissement_id)
         REFERENCES ent_matiere (id, etablissement_id) ON DELETE CASCADE
@@ -53,6 +54,7 @@ CREATE TABLE IF NOT EXISTS ent_bul_reglage_classe (
         CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     classe_id UUID NOT NULL REFERENCES ent_classe (id) ON DELETE CASCADE,
     type_classe TEXT NOT NULL CHECK (type_classe IN ('college', 'lycee_gt', 'lycee_pro', 'post_bac')),
+    modifie_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (etablissement_id, classe_id)
 );
 

@@ -99,6 +99,8 @@ pub struct Etablissement {
     pub signataire: Option<String>,
     /// Logo JPEG (le moteur ne décode pas : il l'incorpore tel quel).
     pub logo_jpeg: Option<Vec<u8>>,
+    /// Allure des documents de l'établissement (style, couleur, logo, coordonnées). `None` : présentation simple.
+    pub habillage: Option<ent_pdf::Habillage>,
 }
 
 #[derive(Debug, Clone)]
@@ -606,18 +608,34 @@ pub fn rendre(
         e.nom.clone()
     };
     let meta = || pdf_commun::meta(&titre_doc, Some(b.date_edition));
-    // Un logo illisible ne bloque pas le bulletin : l'en-tête texte reste.
-    let avec_logo = e
-        .logo_jpeg
-        .as_ref()
-        .and_then(|l| Document::new(meta()).avec_logo(l).ok());
-    let mut d = avec_logo
-        .unwrap_or_else(|| Document::new(meta()))
-        .avec_en_tete(&en_tete);
-    d = d.avec_pied(&format!(
-        "{} — {} — version {}",
-        e.nom, b.periode, b.version
-    ));
+    let pied = format!("{} — {} — version {}", e.nom, b.periode, b.version);
+    let mut d = match &e.habillage {
+        // L'en-tête (nom, logo, coordonnées) est celui de l'habillage ; le pied garde la version du bulletin.
+        Some(h) => {
+            let mentions = h.mentions_pied.trim();
+            let pied = if mentions.is_empty() {
+                pied
+            } else {
+                format!("{pied} — {mentions}")
+            };
+            let mut d = Document::habille(meta(), h).avec_pied(&pied);
+            if exemplaire == Exemplaire::Apercu {
+                d.sous_titre("APERÇU, non publié");
+            }
+            d
+        }
+        None => {
+            // Un logo illisible ne bloque pas le bulletin : l'en-tête texte reste.
+            let avec_logo = e
+                .logo_jpeg
+                .as_ref()
+                .and_then(|l| Document::new(meta()).avec_logo(l).ok());
+            avec_logo
+                .unwrap_or_else(|| Document::new(meta()))
+                .avec_en_tete(&en_tete)
+                .avec_pied(&pied)
+        }
+    };
 
     let mut g = Glossaire::default();
 
@@ -640,10 +658,10 @@ pub fn rendre(
     if let Some(pp) = &b.professeur_principal {
         d.paragraphe(&format!("Professeur principal : {pp}"));
     }
-    for l in &e.adresse {
+    for l in e.adresse.iter().filter(|_| e.habillage.is_none()) {
         d.texte(l, Police::Helvetica, 9.0, Align::Droite);
     }
-    if let Some(c) = &e.coordonnees {
+    if let Some(c) = e.coordonnees.as_ref().filter(|_| e.habillage.is_none()) {
         d.texte(c, Police::Helvetica, 9.0, Align::Droite);
     }
     d.filet();
@@ -949,6 +967,7 @@ mod tests {
                 coordonnees: Some("02 35 00 00 00".into()),
                 signataire: Some("Mme Dupré, cheffe d'établissement".into()),
                 logo_jpeg: None,
+                habillage: None,
             },
             eleve: IdentiteEleve {
                 prenom_etat_civil: "Thị".into(),
@@ -1260,6 +1279,15 @@ mod tests {
         for attendu in ["Roux", "Lettres", "−1,5", "3 sur 24", "M. Petit", "11,2", "À conserver"] {
             assert!(avec.contains(attendu), "{attendu} absent : {avec}");
         }
+    }
+
+    #[test]
+    fn habillage_de_l_etablissement_en_tete_et_apercu() {
+        let mut b = base(Trame::College);
+        b.etablissement.habillage = Some(ent_pdf::Habillage::simple("Institut Habillé"));
+        let t = texte(&b, Exemplaire::Famille);
+        assert!(t.contains("Institut Habillé"), "{t}");
+        assert!(texte(&b, Exemplaire::Apercu).contains("non publié"));
     }
 
     #[test]

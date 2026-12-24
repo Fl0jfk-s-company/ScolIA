@@ -55,17 +55,21 @@ fn moy(x: Option<f64>) -> String {
 
 /// PDF du bulletin (le PDF ne contient que l'instantané), mis en page par la brique `ent-pdf` :
 /// accents lisibles, tableau des moyennes à en-tête répété sur chaque page.
-pub(crate) fn rendre_bulletin_pdf(c: &BulletinContenuDto) -> Vec<u8> {
-    rendre_bulletin_pdf_mention(c, None)
+pub(crate) fn rendre_bulletin_pdf(c: &BulletinContenuDto, habillage: Option<&ent_pdf::Habillage>) -> Vec<u8> {
+    rendre_bulletin_pdf_mention(c, None, habillage)
 }
 
 /// Même PDF, avec une mention en tête (lot V15 : « Duplicata délivré le … », « Bulletin rectifié »). Le fond reste
 /// l'instantané immuable : seule la mention s'ajoute.
-pub(crate) fn rendre_bulletin_pdf_mention(c: &BulletinContenuDto, mention: Option<&str>) -> Vec<u8> {
+pub(crate) fn rendre_bulletin_pdf_mention(
+    c: &BulletinContenuDto,
+    mention: Option<&str>,
+    habillage: Option<&ent_pdf::Habillage>,
+) -> Vec<u8> {
     // Présentation réglable : la trame. Sinon (bulletin antérieur), l'ancienne mise en page ci-dessous, qui sert
     // aussi de repli si la trame refusait le modèle (contrôlé à la génération).
     if c.presentation.is_some() {
-        if let Ok(pdf) = crate::bulletin_reglages::rendre(c, domain_eleve::bulletin_trame::Exemplaire::Famille, mention) {
+        if let Ok(pdf) = crate::bulletin_reglages::rendre(c, domain_eleve::bulletin_trame::Exemplaire::Famille, mention, habillage) {
             return pdf;
         }
     }
@@ -601,7 +605,7 @@ impl PgEnt {
             .await?;
         let contenus = self.eva_contenus_bulletins(etab, &calc).await?;
         for (_, c) in &contenus {
-            if let Err(erreurs) = crate::bulletin_reglages::rendre(c, domain_eleve::bulletin_trame::Exemplaire::Famille, None)
+            if let Err(erreurs) = crate::bulletin_reglages::rendre(c, domain_eleve::bulletin_trame::Exemplaire::Famille, None, None)
             {
                 tracing::warn!("bulletin refusé par la trame : {}", erreurs.iter().map(ToString::to_string).collect::<Vec<_>>().join(" ; "));
                 return Err(refus("bulletin impossible : au moins une matière doit rester affichée, et aucune appréciation ne doit dépasser sa longueur"));
@@ -636,6 +640,7 @@ impl PgEnt {
                 None => a_creer.push((eleve, contenu, emp, 1)),
             }
         }
+        let habillage = self.habillage_documents(etab).await?;
         let mut crees = Vec::new();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if statut_periode_tx(&mut tx, etab, body.periode_id).await? != NotePeriodeStatut::Fermee {
@@ -645,7 +650,7 @@ impl PgEnt {
             contenu.version = version;
             contenu.motif = if version > 1 { motif.clone() } else { None };
             let id = Uuid::new_v4();
-            let pdf = rendre_bulletin_pdf(&contenu);
+            let pdf = rendre_bulletin_pdf(&contenu, Some(&habillage));
             let key = ObjectStore::key_for(etab, "bulletins", id, "pdf");
             let info = self.objet_put(&key, &pdf).await?;
             crate::objets::enregistrer_objet(&mut *tx, etab, &info, Some("application/pdf")).await?;
@@ -1501,7 +1506,7 @@ mod tests {
     #[test]
     fn bulletin_pdf_accents_lisibles_et_tableau_sur_trois_pages() {
         use ent_pdf::releve::{texte, texte_des_pages, verifier_structure};
-        let pdf = rendre_bulletin_pdf(&contenu_test(40));
+        let pdf = rendre_bulletin_pdf(&contenu_test(40), None);
         verifier_structure(&pdf);
         let t = texte(&pdf).replace('\n', " ");
         assert!(t.contains("Collège Saint-Étienne — Bulletin scolaire"), "{t}");
@@ -1514,6 +1519,6 @@ mod tests {
             assert!(p.contains("Matière\nCoef."), "en-tête du tableau répété");
         }
         // Rendu déterministe : l'empreinte d'un même instantané ne bouge pas.
-        assert_eq!(pdf, rendre_bulletin_pdf(&contenu_test(40)));
+        assert_eq!(pdf, rendre_bulletin_pdf(&contenu_test(40), None));
     }
 }
