@@ -110,6 +110,12 @@ pub struct CompteDto {
     pub a_verifier_motif: Option<String>,
     pub entite_facturation_id: Uuid,
     pub origine: String,
+    /// Enfants pour lesquels ce compte paie (« Nom Prénom »). Rempli par la liste des comptes.
+    #[serde(default)]
+    pub eleves: Vec<String>,
+    /// Reste dû sur les factures émises. Rempli par la liste des comptes.
+    #[serde(default)]
+    pub reste_du_centimes: Option<i64>,
 }
 
 /// Mon compte, vu par la famille ou l'élève majeur (F3) : rien des champs de gestion (SIRET, état de reprise,

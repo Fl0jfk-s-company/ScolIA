@@ -2210,6 +2210,11 @@ async fn comptes_payeurs_et_tranche_imposee() {
     assert_eq!(comptes.len(), 1, "{comptes:?}");
     assert_eq!(comptes[0].foyer_id, f);
     assert!(comptes[0].manques.iter().any(|m| m.contains("mandat")), "{comptes:?}");
+    let liste = ent.comptes_for_actor(etab, u, r, &Default::default()).await.unwrap();
+    if let Some(x) = liste.iter().find(|x| x.foyer_id == f) {
+        assert_eq!(x.eleves, vec!["Testf2 Tranche".to_string()]);
+        assert_eq!(x.reste_du_centimes, Some(0));
+    }
     let incomplets = ent.comptes_incomplets_for_actor(etab, u, r, ANNEE).await.unwrap();
     assert!(incomplets.iter().any(|x| x.eleve_id == enfant && x.foyer_id == f));
 
