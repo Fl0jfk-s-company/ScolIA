@@ -139,6 +139,19 @@ async fn recap_tx(
                                AND o.du <= $3 + 1 AND (o.au IS NULL OR o.au >= $3 + 1))",
     )
     .bind(etab).bind(agent).bind(date).fetch_one(&mut *conn).await.map_err(db)?;
+    let (contrats_paie, prets_a_rendre): (i64, i64) = sqlx::query_as(
+        "SELECT
+           (SELECT count(*) FROM ent_rh_contrat c
+              JOIN ent_rh_salarie s ON s.etablissement_id = c.etablissement_id AND s.id = c.salarie_id
+             WHERE c.etablissement_id = $1 AND s.agent_id = $2 AND c.etat IN ('signe', 'en_cours')
+               AND COALESCE(c.fin_le, c.au, 'infinity'::date) > $3),
+           (SELECT count(*) FROM ent_materiel_pret m
+             WHERE m.etablissement_id = $1 AND m.user_id = $4 AND m.retour_le IS NULL)
+         + (SELECT count(*) FROM ent_pret p
+              JOIN ent_agent a ON a.etablissement_id = p.etablissement_id AND a.id = $2
+             WHERE p.etablissement_id = $1 AND p.emprunteur_personne_id = a.personne_id AND p.rendu_le IS NULL)",
+    )
+    .bind(etab).bind(agent).bind(date).bind(user).fetch_one(&mut *conn).await.map_err(db)?;
     let acces = match user {
         None => "sans_compte".to_string(),
         Some(u) => sqlx::query_as::<_, (String,)>(
@@ -155,6 +168,8 @@ async fn recap_tx(
         delegations: r.delegations.len() as i64,
         services_sans_successeur: sans_successeur,
         commencent_apres_depart: r.commencent_apres,
+        contrats_paie,
+        prets_a_rendre,
         acces,
     })
 }

@@ -294,15 +294,24 @@ fn Placement(epreuve: Uuid) -> impl IntoView {
             ))
         });
     });
+    let envoyer = Callback::new(move |_| {
+        ecriture.lancer(async move {
+            let n = session_web::client()
+                .examens_convocations_envoyer(epreuve)
+                .await?;
+            Ok(format!("Convocations envoyées : {n} candidat(s) prévenu(s)."))
+        });
+    });
     view! {
         <section aria-labelledby="exa-placement">
             <h2 id="exa-placement" class="vs-section-titre">"Placement des candidats"</h2>
-            <p class="texte-attenue">"La proposition ne change rien. L'application remplace les places non verrouillées ; une place déplacée à la main reste verrouillée."</p>
+            <p class="texte-attenue">"La proposition ne change rien. L'application remplace les places non verrouillées ; une place déplacée à la main reste verrouillée. Personne n'est prévenu avant l'envoi des convocations."</p>
             <RetourEcriture ecriture=ecriture/>
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
             {move || moteur.get().a("examens.session_gerer").then(|| view! {
                 <div class="exa-actions">
                     <Bouton variante=Variante::Secondaire en_cours=en_cours on_click=proposer>"Voir une proposition"</Bouton>
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=envoyer>"Envoyer les convocations"</Bouton>
                 </div>
             })}
             {move || proposition.get().map(|p| view! {
@@ -592,7 +601,8 @@ fn Proposition(
     };
     view! {
         <h3 class="vs-section-titre">"Répartition équitable"</h3>
-        <p class="texte-attenue">"Parmi les personnes cochées, les moins chargées dans la session passent d'abord ; les indisponibles et les déjà affectées sont écartées."</p>
+        <p class="texte-attenue">"Parmi les personnes cochées, les moins chargées dans la session passent d'abord ; les indisponibles, les absentes, les personnes en cours et les déjà affectées sont écartées."</p>
+        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| coches.with_untracked(|l| l.iter().for_each(|(_, _, c)| c.set(true))))>"Tout cocher (absents et personnes en cours seront écartés)"</Bouton>
         <fieldset class="ui-champ">
             <legend class="ui-champ__libelle">"Personnes disponibles pour surveiller"</legend>
             {move || match agents.get() {
@@ -609,6 +619,18 @@ fn Proposition(
         {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
         {move || resultat.get().map(|p| view! {
             <Alerte niveau=Niveau::Info titre=format!("Proposition : {} affectation(s), {} salle(s) sous-dotée(s).", p.affectations.len(), p.manques.len())/>
+            {(!p.ecartes.is_empty()).then(|| {
+                let noms = coches.get_untracked();
+                view! {
+                    <ul class="exa-public">
+                        {p.ecartes.iter().map(|e| {
+                            let nom = noms.iter().find(|(u, _, _)| *u == e.user_id).map(|(_, n, _)| n.clone()).unwrap_or_default();
+                            let raison = if e.motif == "absent" { "absent(e)" } else { "en cours" };
+                            view! { <li>{format!("{nom} : {raison}")}</li> }
+                        }).collect_view()}
+                    </ul>
+                }
+            })}
         })}
         <div class="exa-actions">
             <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| voir(()))>"Voir une proposition"</Bouton>

@@ -60,6 +60,9 @@ pub mod impact;
 /// Engagements hors cours touchés par une absence (rencontres, rendez-vous, surveillances).
 pub mod engagements;
 
+/// Accompagnateurs de sortie : absences « en mission » préparées, puis retirées avec la sortie.
+pub mod mission;
+
 /// Lot A4 : réponse et sollicitation (migration 2305).
 pub mod reponse;
 

@@ -206,6 +206,7 @@ pub const FILE_CPGE: &str = "postbac.cpge";
 /// Absences des personnels (socle 15) : à trancher par les valideurs, cours à couvrir par l'organisation.
 pub const FILE_ABSENCES_PERSONNEL: &str = "dir.absences";
 pub const FILE_REMPLACEMENTS: &str = "edt.remplacements";
+pub const FILE_ECHEANCES_RH: &str = "rh.echeances";
 
 /// Registre statique des natures (aucune table de définition, §22).
 pub const NATURES: &[NatureDeclaree] = &[
@@ -495,6 +496,24 @@ pub const NATURES: &[NatureDeclaree] = &[
         }),
         file_repli: FILE_REMPLACEMENTS,
         urgente: true,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "rh.echeance_proche",
+        socle: 24,
+        objet_type: "echeance_rh",
+        gabarit: "Échéance du personnel à traiter — {date}",
+        variables: &[Var::Date],
+        destinataires: "porteurs du droit de gérer les dossiers du personnel",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: Some(48),
+        action: Some(ActionDeclaree::Lien {
+            libelle: "Voir les échéances",
+            lien: "/web/rh/echeances",
+        }),
+        file_repli: FILE_ECHEANCES_RH,
         ..BASE
     },
     NatureDeclaree {

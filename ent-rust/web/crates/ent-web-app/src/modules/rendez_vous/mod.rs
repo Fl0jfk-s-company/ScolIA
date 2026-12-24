@@ -23,7 +23,7 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::{aujourdhui, date_longue};
 use modele::{
-    composer_creneaux, composer_rencontre, grouper_par_enseignant, jour_de, libelle_etat_creneau,
+    composer_creneaux, composer_plage, composer_rencontre, grouper_par_enseignant, jour_de, libelle_etat_creneau,
     libelle_statut_rencontre, peut_cloturer, peut_ouvrir, plage, qui, resume_rencontre,
     ton_statut_rencontre,
 };
@@ -192,6 +192,20 @@ fn DetailRencontre(rencontre: RencontreDto) -> impl IntoView {
     let nombre = RwSignal::new("6".to_string());
     let erreur = RwSignal::new(None::<String>);
     let ecriture_creneaux = Ecriture::nouveau(Callback::new(move |_| planning.refetch()));
+    let fin_soiree = RwSignal::new("20:00".to_string());
+    let erreur_plage = RwSignal::new(None::<String>);
+    let generer = move |_| {
+        match composer_plage(&jour.get_untracked(), &heure.get_untracked(), &fin_soiree.get_untracked(), &duree.get_untracked()) {
+            Err(m) => erreur_plage.set(Some(m)),
+            Ok(body) => {
+                erreur_plage.set(None);
+                ecriture_creneaux.lancer(async move {
+                    let n = session::client().generer_creneaux_classe(id, &body).await?;
+                    Ok(format!("{n} créneaux proposés. Relisez, puis ouvrez aux familles."))
+                });
+            }
+        }
+    };
     view! {
         <section class="ra-section" aria-labelledby="renc-detail">
             <h2 id="renc-detail" class="vs-section-titre">{format!("Créneaux — {}", rencontre.titre)}</h2>
@@ -234,6 +248,13 @@ fn DetailRencontre(rencontre: RencontreDto) -> impl IntoView {
                     "Ajouter les créneaux"
                 </Bouton>
             </form>
+            <h3>"Ou toute la classe d'un coup"</h3>
+            <p class="texte-attenue">"Jour, première heure et durée ci-dessus. Les cours, absences et créneaux déjà posés de chaque enseignant sont évités."</p>
+            <ChampTexte id="cren-fin" libelle="Fin de la soirée" valeur=fin_soiree genre="time"/>
+            {move || erreur_plage.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}
+            <Bouton variante=Variante::Secondaire en_cours=ecriture_creneaux.en_cours on_click=Callback::new(generer)>
+                "Proposer les créneaux de tous les enseignants"
+            </Bouton>
             {move || match planning.get() {
                 None => view! { <Squelette lignes=3 libelle="Chargement du planning…"/> }.into_any(),
                 Some(Err(e)) => view! {

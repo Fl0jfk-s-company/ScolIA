@@ -31,6 +31,12 @@ pub struct RecapDepartDto {
     pub services_sans_successeur: i64,
     /// Éléments qui COMMENCENT après la date de départ : à corriger avant l'exécution.
     pub commencent_apres_depart: i64,
+    /// Contrats de paie encore ouverts après la date de départ : à terminer aux mêmes date et motif.
+    #[serde(default)]
+    pub contrats_paie: i64,
+    /// Matériel et ouvrages prêtés à l'agent, pas encore rendus.
+    #[serde(default)]
+    pub prets_a_rendre: i64,
     /// État de l'accès au compte : `ouvert`, `suspendu`, `ferme` ou `sans_compte`.
     pub acces: String,
 }

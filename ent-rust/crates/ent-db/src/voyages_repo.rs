@@ -2179,6 +2179,9 @@ impl PgEnt {
         if signature_faite {
             self.voyages_envois_apres_signature(a.etablissement_id).await;
         }
+        if evenement == "voyages.annulee" {
+            self.absences_mission_retirer(a.etablissement_id, a.user_id, a.role, id).await;
+        }
         Ok(maj)
     }
 

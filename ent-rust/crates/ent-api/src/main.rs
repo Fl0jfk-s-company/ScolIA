@@ -666,6 +666,21 @@ async fn run_api() {
         })
     });
 
+    // Personnel : échéances (fins d'essai, de CDD, visites) recalculées et avenants échus appliqués, toutes les
+    // six heures car « le jour » dépend du fuseau. Idempotent. Désactivable (`ENT_TACHES_RH=0`).
+    let _echeances_rh = (std::env::var("ENT_TACHES_RH").unwrap_or_default() != "0").then(|| {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(180)).await;
+            loop {
+                if let Err(e) = ent.rh_passage_nocturne(chrono::Utc::now()).await {
+                    tracing::warn!("échéances du personnel : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(6 * 3600)).await;
+            }
+        })
+    });
+
     // Socle 15 (A2) : purge programmée des pièces et du fil des absences de personnel à leur date de
     // conservation (jamais sous gel), une fois par heure et par établissement (le jour dépend du fuseau de
     // chaque établissement). Idempotente. Désactivable (`ENT_TACHES_ABSENCES=0`).

@@ -97,6 +97,8 @@ pub fn lignes_recap(r: &RecapDepartDto) -> Vec<LigneRecap> {
             r.services_sans_successeur,
             false,
         ),
+        ligne("Contrats de paie à terminer", r.contrats_paie, true),
+        ligne("Matériel et ouvrages à rendre", r.prets_a_rendre, true),
     ]
 }
 
@@ -171,7 +173,7 @@ mod tests {
     #[test]
     fn le_recapitulatif_signale_ce_qui_reste_ouvert() {
         let l = lignes_recap(&depart("planifie", 0).recap);
-        assert_eq!(l.len(), 6);
+        assert_eq!(l.len(), 8);
         assert!(l[0].a_traiter && l[0].valeur == 2);
         assert!(!l[1].a_traiter);
         // Les services vacants sont une information, pas une action demandée ici.

@@ -392,6 +392,16 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /examens/epreuves/{id}/convocations/envoi` : prévient les candidats placés et leurs responsables.
+    pub async fn examens_convocations_envoyer(&self, epreuve: Uuid) -> Result<usize, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/epreuves/{epreuve}/convocations/envoi"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
     /// `GET /examens/epreuves/{id}/places`.
     pub async fn examens_places(&self, epreuve: Uuid) -> Result<Vec<PlaceExamenDto>, ApiError> {
         self.appel(

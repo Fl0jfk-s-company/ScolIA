@@ -20,7 +20,7 @@
 use crate::afaire::{
     ajouter_destinataire, fermer_tache, fin_de_journee, heure_locale, journaliser, nature,
     priorite_effective, version_de, Destinataire, FermetureTache, MotifClotureAfaire, FILE_ADMIN,
-    FILE_ABSENCES_PERSONNEL, FILE_CDI, FILE_COMPTA_BAP, FILE_COMPTA_BAP_DIRECTION, FILE_CPGE, FILE_DECISIONS,
+    FILE_ABSENCES_PERSONNEL, FILE_CDI, FILE_COMPTA_BAP, FILE_COMPTA_BAP_DIRECTION, FILE_CPGE, FILE_DECISIONS, FILE_ECHEANCES_RH,
     FILE_FACTURATION, FILE_JUSTIFICATIFS, FILE_PROTECTIONS, FILE_REMPLACEMENTS, NATURES,
 };
 use crate::afaire_service::DEJA_TRAITEE;
@@ -117,6 +117,14 @@ pub const FILES: &[FileDeclaree] = &[
         lien: Some("/web/edt/remplacements"),
         service: "secretariat",
         decider: DroitFile::Action(Action::EdtGerer),
+        preparer: None,
+    },
+    FileDeclaree {
+        code: FILE_ECHEANCES_RH,
+        libelle: "Personnel : échéances proches",
+        lien: Some("/web/rh/echeances"),
+        service: "secretariat",
+        decider: DroitFile::Action(Action::RhDossierGerer),
         preparer: None,
     },
     FileDeclaree {

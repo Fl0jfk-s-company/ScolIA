@@ -305,7 +305,7 @@ impl PgEnt {
                 .execute(&mut *tx).await.map_err(erreur_garde)?;
         }
         recaler_fin_des_salles(&mut tx, etab, epreuve).await?;
-        // Convocations : chaque candidat placé (et ses responsables) est prévenu (ENT, e-mail, push).
+        // Convocations : préparées, elles ne partent qu'à la demande (puis les changements sont signalés).
         crate::notif_modules::convocations_epreuve(&mut tx, etab, epreuve, None).await?;
         exa_evenement(&mut tx, etab, types::PLACEMENT_MAJ, epreuve, acteur).await?;
         tx.commit().await.map_err(db)?;
@@ -314,6 +314,27 @@ impl PgEnt {
             sans_place: p.sans_place,
             voisins_restants: p.voisins_restants,
         })
+    }
+
+    /// Envoie les convocations de l'épreuve (ENT, e-mail, push). Ensuite, un changement de salle, de table ou
+    /// d'horaire prévient les seuls candidats concernés. Rend le nombre de candidats prévenus.
+    pub async fn examens_convocations_envoyer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, epreuve: Uuid) -> Result<usize, EntDbError> {
+        self.exa_gestion(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        epreuve_prevue(&mut tx, etab, epreuve).await?;
+        sqlx::query("UPDATE ent_exa_epreuve SET convocations_envoyees_le = now() WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab).bind(epreuve).execute(&mut *tx).await.map_err(db)?;
+        let n = crate::notif_modules::convocations_epreuve(&mut tx, etab, epreuve, None).await?;
+        if n == 0 {
+            let places: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_exa_place p JOIN ent_exa_salle s ON s.etablissement_id = p.etablissement_id AND s.id = p.salle_epreuve_id WHERE p.etablissement_id = $1 AND s.epreuve_id = $2)")
+                .bind(etab).bind(epreuve).fetch_one(&mut *tx).await.map_err(db)?;
+            if !places {
+                return Err(refus(RefusMetier::Conflit, "Aucun candidat n'est placé : appliquez d'abord un plan de salle."));
+            }
+        }
+        exa_evenement(&mut tx, etab, types::PLACEMENT_MAJ, epreuve, acteur).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(n)
     }
 
     /// Place un candidat à la main (dans une salle, à une table) : la place est **verrouillée**.

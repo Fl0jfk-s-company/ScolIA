@@ -14,7 +14,7 @@
 
 use crate::afaire::{
     fin_de_journee, nature, ActionDeclaree, Destinataire, Var, FILE_ABSENCES_PERSONNEL,
-    FILE_REMPLACEMENTS, FILE_COMPTA_BAP,
+    FILE_REMPLACEMENTS, FILE_ECHEANCES_RH, FILE_COMPTA_BAP,
     FILE_COMPTA_BAP_DIRECTION, FILE_JUSTIFICATIFS, FILE_PROTECTIONS,
 };
 use crate::service::EntDbError;
@@ -713,7 +713,7 @@ pub async fn taches_ouvertes_sql(
             .fetch_all(&mut *conn)
             .await
             .map_err(db)?;
-            taches_absence(conn, etab, lignes, FILE_ABSENCES_PERSONNEL).await
+            taches_datees(conn, etab, lignes, FILE_ABSENCES_PERSONNEL).await
         }
         "rh.cours_a_couvrir" => {
             // Absences (confirmées, non annulées) qui laissent un cours sans réponse aujourd'hui ou demain.
@@ -733,14 +733,30 @@ pub async fn taches_ouvertes_sql(
             .fetch_all(&mut *conn)
             .await
             .map_err(db)?;
-            taches_absence(conn, etab, lignes, FILE_REMPLACEMENTS).await
+            taches_datees(conn, etab, lignes, FILE_REMPLACEMENTS).await
+        }
+        "rh.echeance_proche" => {
+            // Dépassée ou à moins de 30 jours. Ni nom ni nature dans l'index.
+            let lignes: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+                "SELECT e.id, e.date_echeance FROM ent_rh_echeance e
+                  WHERE e.etablissement_id = $1 AND e.etat = 'ouverte'
+                    AND e.date_echeance <= ent_aujourdhui_etab($1) + 30
+                    AND ($2::uuid[] IS NULL OR e.id = ANY($2))
+                  ORDER BY e.date_echeance, e.id LIMIT 500",
+            )
+            .bind(etab)
+            .bind(objets)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+            taches_datees(conn, etab, lignes, FILE_ECHEANCES_RH).await
         }
         _ => Err(EntDbError::SaisieInvalide("nature sans lecture SQL")),
     }
 }
 
-/// Tâches collectives d'une absence de personnel : échéance à la fin du premier jour touché.
-async fn taches_absence(
+/// Tâches collectives datées : à traiter avant la fin du jour donné.
+async fn taches_datees(
     conn: &mut PgConnection,
     etab: Uuid,
     lignes: Vec<(Uuid, NaiveDate)>,
