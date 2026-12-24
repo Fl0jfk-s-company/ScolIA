@@ -40,6 +40,8 @@ fn motif(code: &str, nature: &str) -> SaisieMotif {
         libelle_famille: Some("Rendez-vous médical".into()),
         visible_famille: true,
         actif: true,
+        piece_demandee: false,
+        sans_piece_jours: 0,
     }
 }
 

@@ -142,6 +142,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     d("ent_cdt_amenagement_simule", &["id"]),
     d("ent_cdt_coche", &["travail_id", "eleve_id"]),
     d("ent_cdt_continuite", &["id"]),
+    d("ent_cdt_continuite_refus", &["etablissement_id", "eleve_id", "du"]),
     // Suites 2 (faible 8, D-069) : comme les notes d'accompagnement, seules les demandes de délai d'une année NON figée suivent
     // l'élève conservé (le gel de 2420 refuserait le déplacement d'une année close et ferait échouer toute la fusion).
     // Contre-revue du pilote (moyen 1, D-069) : seules les demandes encore OUVERTES suivent ; une demande décidée reste avec

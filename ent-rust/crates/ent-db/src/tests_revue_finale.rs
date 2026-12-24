@@ -866,6 +866,7 @@ async fn permanence_se_calcule() {
                 let nomme = l.eleves.iter().any(|e| e.eleve_id == lea);
                 assert_eq!(nomme, l.non_affiches == 0, "{role} : nommé ou compté, jamais ni l'un ni l'autre");
             }
+            Err(e) => panic!("{role} : {e}"),
         }
     }
     let prof = ent
@@ -922,4 +923,36 @@ async fn mot_de_classe_un_par_eleve() {
         .ecrire_mot_classe_for_actor("cpe", modele, &[])
         .await
         .is_err());
+}
+
+/// Longue absence (EQ104) : proposée à la vie scolaire, écartée une fois elle ne revient pas.
+#[tokio::test]
+async fn longue_absence_propose_un_suivi() {
+    let Some((ent, cast, _)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let lea = cast.eleve_lea_id;
+    let du = domain_eleve::horloge::jour_paris();
+    let au = du + chrono::Duration::days(20);
+    sqlx::query(
+        "INSERT INTO ent_asd_situation (id, etablissement_id, eleve_id, nature, debut_jour, fin_jour, source, etat)
+         VALUES ($1,$2,$3,'declaration',$4,$5,'vie_scolaire','active')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(lea)
+    .bind(du)
+    .bind(au)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    let cpe = crate::ref_commun::Acteur { etablissement_id: etab, user_id: cast.cpe.user_id, role: "cpe" };
+    let l = ent.cdt_continuite_propositions(&cpe).await.unwrap();
+    assert!(l.iter().any(|p| p.eleve_id == lea && p.du == du));
+    let famille = crate::ref_commun::Acteur { etablissement_id: etab, user_id: cast.parent_lea.user_id, role: "parent" };
+    assert!(ent.cdt_continuite_propositions(&famille).await.is_err());
+    ent.cdt_continuite_proposition_decider(&cpe, lea, du, false).await.unwrap();
+    let l = ent.cdt_continuite_propositions(&cpe).await.unwrap();
+    assert!(!l.iter().any(|p| p.eleve_id == lea));
 }

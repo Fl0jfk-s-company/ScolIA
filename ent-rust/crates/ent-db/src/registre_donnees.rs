@@ -680,6 +680,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_cdt_consultation", "cahier_textes", Portee::Etablissement).perso().export(),
     t("ent_cdt_continuite", "cahier_textes", Portee::Etablissement).perso(),
     t("ent_cdt_continuite_cours", "cahier_textes", Portee::Etablissement).perso(),
+    t("ent_cdt_continuite_refus", "cahier_textes", Portee::Etablissement).perso(),
     t("ent_cdt_contribution", "cahier_textes", Portee::Etablissement).perso().export(),
     t("ent_cdt_contribution_version", "cahier_textes", Portee::Etablissement).perso().export(),
     t("ent_cdt_copies_decision", "cahier_textes", Portee::Etablissement),

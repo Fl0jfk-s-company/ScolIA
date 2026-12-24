@@ -4,6 +4,7 @@
 //! Rien n'est avancé sans accord : une échéance qui serait avancée se confirme explicitement ; une proposition sans séance
 //! d'arrivée se décide à part. Aucun motif d'absence ni d'exclusion n'existe ici.
 
+use ent_types::cahier_c6::DeciderContinuiteBody;
 use ent_web_api::cahier_c6_types::{ContinuiteDto, ReportDto};
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, EnTetePage, EtatVide, Niveau, Squelette, Taille, TonEtat,
@@ -49,6 +50,7 @@ fn Contenu() -> impl IntoView {
             sous_titre="Séances annulées, élèves en continuité à distance : rien ne disparaît, rien n'est avancé sans votre accord.".to_string()
         />
         <Reports/>
+        <Propositions/>
         <Continuites/>
     }
 }
@@ -138,6 +140,48 @@ fn LigneReport(report: ReportDto, ecriture: Ecriture) -> impl IntoView {
                 </div>
             })}
         </article>
+    }
+}
+
+/// EQ104 : absences de deux semaines et plus sans suivi. Muet quand il n'y a rien ou sans droit.
+#[component]
+fn Propositions() -> impl IntoView {
+    let liste = LocalResource::new(|| async { session::client().cdt_continuite_propositions().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        {move || liste.get().and_then(Result::ok).filter(|l| !l.is_empty()).map(|l| view! {
+            <section class="cdt-seance" aria-label="Suivis proposés">
+                <h2 class="cdt-travail__titre">"Longues absences sans suivi"</h2>
+                <ul class="cdt-liste">
+                    {l.into_iter().map(|p| {
+                        let (eleve_id, du) = (p.eleve_id, p.du);
+                        let decider = move |ouvrir: bool| {
+                            ecriture.lancer(async move {
+                                session::client()
+                                    .cdt_continuite_decider(&DeciderContinuiteBody { eleve_id, du, ouvrir })
+                                    .await?;
+                                Ok(if ouvrir {
+                                    "Suivi ouvert avec tous les cours de l'élève.".to_string()
+                                } else {
+                                    "Proposition écartée pour cette absence.".to_string()
+                                })
+                            });
+                        };
+                        view! {
+                            <li><article class="cdt-travail">
+                                <p class="cdt-travail__titre">{format!("{} {}", p.prenom, p.nom)}</p>
+                                <p class="cdt-travail__detail">{format!("Absent du {} au {}", date_longue(p.du), date_longue(p.au))}</p>
+                                <div class="cdt-actions">
+                                    <Bouton taille=Taille::Compacte en_cours=ecriture.en_cours on_click=Callback::new(move |_| decider(true))>"Ouvrir le suivi"</Bouton>
+                                    <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours on_click=Callback::new(move |_| decider(false))>"Pas de suivi"</Bouton>
+                                </div>
+                            </article></li>
+                        }
+                    }).collect_view()}
+                </ul>
+            </section>
+        })}
     }
 }
 
