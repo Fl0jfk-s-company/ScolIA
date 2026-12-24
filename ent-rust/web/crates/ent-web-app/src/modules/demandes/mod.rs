@@ -764,4 +764,30 @@ mod tests_page_web {
         );
         assert_eq!(page_web("/restauration/regime"), None);
     }
+
+    /// Chaque raccourci du catalogue mène à une page qui existe, ou n'est pas proposé (liste fermée ci-dessous).
+    #[test]
+    fn chaque_raccourci_du_catalogue_mene_a_une_route_declaree() {
+        const SANS_PAGE: [&str; 2] = ["/restauration/regime", "/examens/amenagement"];
+        let catalogue = include_str!("../../../../../../crates/ent-db/src/demandes_catalogue.rs");
+        let routes = include_str!("../../lib.rs");
+        let liens: Vec<&str> = catalogue
+            .split("lien: \"")
+            .skip(1)
+            .filter_map(|reste| reste.split('"').next())
+            .collect();
+        assert!(liens.len() >= 11);
+        for lien in liens {
+            let Some(page) = page_web(lien) else {
+                assert!(SANS_PAGE.contains(&lien), "raccourci sans page : {lien}");
+                continue;
+            };
+            let chemin = page.trim_start_matches("/web/");
+            assert!(
+                routes.contains(&format!("path!(\"{chemin}\")"))
+                    || routes.contains(&format!("path!(\"{page}\")")),
+                "{lien} mène à une page absente : {page}"
+            );
+        }
+    }
 }

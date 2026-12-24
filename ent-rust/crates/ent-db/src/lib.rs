@@ -1333,7 +1333,7 @@ mod tests_securite_attributions;
 mod tests_securite_lectures;
 #[cfg(all(test, feature = "labo"))]
 mod tests_accueil_public;
-#[cfg(test)]
+#[cfg(all(test, feature = "labo"))]
 mod tests_invitations;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inscriptions;
