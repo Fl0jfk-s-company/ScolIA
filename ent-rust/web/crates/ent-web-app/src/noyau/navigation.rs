@@ -68,6 +68,7 @@ pub const IMPRIMES: &str = "/web/documents/imprimes";
 pub const MES_DOCUMENTS: &str = "/web/mes-documents";
 /// Style, couleur et logo des documents (socle 7) : `documents.modeles.parametrer`.
 pub const IDENTITE_DOCUMENTS: &str = "/web/documents/identite";
+pub const AUTOMATISMES: &str = "/web/automatismes";
 /// Activités périscolaires et transports (socle 43, lots P0 et T0).
 pub const PERISCOLAIRE: &str = "/web/periscolaire";
 pub const ACTIVITES_ENFANT: &str = "/web/activites-enfant";
@@ -744,6 +745,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             IMPRIMES,
             NomIcone::Messages,
         ));
+    }
+    if droits.personnel && moteur.a("automatismes.lire") {
+        v.push(entree("Automatismes", AUTOMATISMES, NomIcone::Agenda));
     }
     if droits.personnel && moteur.peut_lire_periscolaire() {
         v.push(entree("Périscolaire", PERISCOLAIRE, NomIcone::Agenda));
