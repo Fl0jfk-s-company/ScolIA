@@ -140,7 +140,10 @@ pub struct DepotAutorise {
 #[serde(tag = "resultat", rename_all = "snake_case")]
 pub enum ReponseDepot {
     Autorise(DepotAutorise),
-    NomDejaPris { element_id: Uuid, nom_propose: String },
+    NomDejaPris {
+        element_id: Uuid,
+        nom_propose: String,
+    },
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
@@ -275,9 +278,7 @@ impl ApiClient {
         element: Uuid,
         version: Option<i32>,
     ) -> Result<Lien, ApiError> {
-        let q = version
-            .map(|v| format!("?version={v}"))
-            .unwrap_or_default();
+        let q = version.map(|v| format!("?version={v}")).unwrap_or_default();
         self.appel(
             Methode::Get,
             &format!("/espaces/elements/{element}/telechargement{q}"),
@@ -446,12 +447,8 @@ impl ApiClient {
         } else {
             "element_id"
         };
-        self.appel(
-            Methode::Get,
-            &format!("/espaces/partages?{cle}={id}"),
-            None,
-        )
-        .await
+        self.appel(Methode::Get, &format!("/espaces/partages?{cle}={id}"), None)
+            .await
     }
 
     pub async fn espaces_partager(

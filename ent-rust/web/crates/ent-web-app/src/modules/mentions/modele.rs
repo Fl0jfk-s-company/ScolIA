@@ -84,7 +84,10 @@ mod tests {
             siret: Some("   ".into()),
             ..Default::default()
         };
-        assert_eq!(lignes_editeur(&m), vec![("Éditeur", "Lycée de test".to_string())]);
+        assert_eq!(
+            lignes_editeur(&m),
+            vec![("Éditeur", "Lycée de test".to_string())]
+        );
         assert!(lignes_hebergeur(&m).is_empty());
     }
 

@@ -33,7 +33,8 @@ pub fn PageDocuments() -> impl IntoView {
         session::client().espaces_ouvrir_mon_espace().await?;
         session::client().espaces().await
     });
-    let partages = LocalResource::new(|| async { session::client().espaces_partages_avec_moi().await });
+    let partages =
+        LocalResource::new(|| async { session::client().espaces_partages_avec_moi().await });
     let nouveau = RwSignal::new(false);
     let libelle = RwSignal::new(String::new());
     let ecriture = Ecriture::nouveau(Callback::new(move |_| espaces.refetch()));

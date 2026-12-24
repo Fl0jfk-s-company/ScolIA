@@ -93,7 +93,11 @@ impl PgEnt {
     }
 
     /// Adresse personnelle connue de l'élève (sa fiche « personne »), jamais celle d'un responsable.
-    async fn adresse_de_l_eleve(&self, etab: Uuid, eleve: Uuid) -> Result<Option<String>, EntDbError> {
+    async fn adresse_de_l_eleve(
+        &self,
+        etab: Uuid,
+        eleve: Uuid,
+    ) -> Result<Option<String>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Option<(Option<String>, bool)> = sqlx::query_as(
             "SELECT email, ne_pas_solliciter FROM ent_personne
@@ -105,9 +109,11 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.and_then(|(e, refus)| {
-            e.filter(|e| !refus && !e.trim().is_empty() && e.contains('@'))
-        }))
+        Ok(
+            l.and_then(|(e, refus)| {
+                e.filter(|e| !refus && !e.trim().is_empty() && e.contains('@'))
+            }),
+        )
     }
 
     /// Le compte élève visé est-il visible de l'acteur (confidentialité renforcée) ?
@@ -254,7 +260,11 @@ impl PgEnt {
         eleve: Uuid,
         url: &str,
     ) -> Result<&'static str, EntDbError> {
-        if self.exiger_eleve_visible(etab, acteur, role, eleve).await.is_err() {
+        if self
+            .exiger_eleve_visible(etab, acteur, role, eleve)
+            .await
+            .is_err()
+        {
             return Ok("refusee");
         }
         let Some(adresse) = self.adresse_de_l_eleve(etab, eleve).await? else {
@@ -266,14 +276,16 @@ impl PgEnt {
             email: Some(adresse),
             actor_user_id: acteur,
         };
-        Ok(match self.inviter_compte_eleve_for_actor(role, cmd, url).await {
-            Ok(c) if c.lien_envoye => "envoyee",
-            Ok(_) => "echec",
-            Err(EntDbError::Domain(domain_eleve::DomainError::InvitationCompteDejaLie)) => {
-                "deja_active"
-            }
-            Err(_) => "echec",
-        })
+        Ok(
+            match self.inviter_compte_eleve_for_actor(role, cmd, url).await {
+                Ok(c) if c.lien_envoye => "envoyee",
+                Ok(_) => "echec",
+                Err(EntDbError::Domain(domain_eleve::DomainError::InvitationCompteDejaLie)) => {
+                    "deja_active"
+                }
+                Err(_) => "echec",
+            },
+        )
     }
 
     /// Envoie les invitations des lignes demandées (cinquante au plus par appel).

@@ -42,7 +42,11 @@ async fn publiques(
             "établissement non reconnu à cette adresse".into(),
         ));
     };
-    s.ent.mentions_publiques(etab).await.map(Json).map_err(map_db)
+    s.ent
+        .mentions_publiques(etab)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 fn acteur(se: &EntSession) -> Acteur<'_> {

@@ -17,7 +17,11 @@ pub async fn lire_fichiers(input: &web_sys::HtmlInputElement) -> Lus {
             continue;
         }
         match wasm_bindgen_futures::JsFuture::from(f.array_buffer()).await {
-            Ok(t) => sortie.push(Ok((nom, f.type_(), web_sys::js_sys::Uint8Array::new(&t).to_vec()))),
+            Ok(t) => sortie.push(Ok((
+                nom,
+                f.type_(),
+                web_sys::js_sys::Uint8Array::new(&t).to_vec(),
+            ))),
             Err(_) => sortie.push(Err(format!("« {nom} » n'a pas pu être lu."))),
         }
     }

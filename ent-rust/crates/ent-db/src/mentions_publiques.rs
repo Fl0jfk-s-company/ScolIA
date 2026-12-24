@@ -43,10 +43,7 @@ fn valider(s: &MentionsSaisieDto) -> Result<MentionsSaisieDto, EntDbError> {
     })
 }
 
-async fn lire(
-    conn: &mut PgConnection,
-    etab: Uuid,
-) -> Result<(MentionsSaisieDto, i32), EntDbError> {
+async fn lire(conn: &mut PgConnection, etab: Uuid) -> Result<(MentionsSaisieDto, i32), EntDbError> {
     let l = sqlx::query(
         "SELECT editeur_nom, forme_juridique, siret, directeur_publication, hebergeur_nom, hebergeur_adresse,
                 hebergeur_telephone, complement_mentions, complement_confidentialite, version
@@ -241,7 +238,10 @@ mod tests {
 
     #[test]
     fn un_siret_a_quatorze_chiffres_espaces_toleres() {
-        assert_eq!(siret(Some("123 456 789 00012")).unwrap().as_deref(), Some("12345678900012"));
+        assert_eq!(
+            siret(Some("123 456 789 00012")).unwrap().as_deref(),
+            Some("12345678900012")
+        );
         assert_eq!(siret(Some("  ")).unwrap(), None);
         assert!(siret(Some("1234")).is_err());
         assert!(siret(Some("1234567890001A")).is_err());
@@ -249,7 +249,10 @@ mod tests {
 
     #[test]
     fn ce_qui_manque_est_dit_et_rien_n_est_suppose() {
-        let vide = manquants(&MentionsSaisieDto::default(), &MentionsPubliquesDto::default());
+        let vide = manquants(
+            &MentionsSaisieDto::default(),
+            &MentionsPubliquesDto::default(),
+        );
         assert_eq!(vide.len(), 5);
         let s = MentionsSaisieDto {
             directeur_publication: Some("Camille Martin".into()),

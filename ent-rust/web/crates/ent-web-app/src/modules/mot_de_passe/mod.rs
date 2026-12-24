@@ -13,9 +13,7 @@ use leptos_meta::{Meta, Title};
 use leptos_router::hooks::use_query_map;
 
 use crate::noyau::session;
-use modele::{
-    jeton_valide, message_refus, valider_email, valider_nouveau, MESSAGE_DEMANDE_NEUTRE,
-};
+use modele::{jeton_valide, message_refus, valider_email, valider_nouveau, MESSAGE_DEMANDE_NEUTRE};
 
 /// Cadre commun des pages publiques de compte : marque, titre, carte.
 #[component]
@@ -156,7 +154,9 @@ pub fn PageNouveauMotDePasse() -> impl IntoView {
         erreur.set(None);
         en_cours.set(true);
         spawn_local(async move {
-            let r = session::client().reinitialiser_mot_de_passe(&j, &saisie).await;
+            let r = session::client()
+                .reinitialiser_mot_de_passe(&j, &saisie)
+                .await;
             en_cours.set(false);
             match r {
                 Ok(()) => {

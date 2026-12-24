@@ -92,7 +92,9 @@ pub fn SectionPersonnel() -> impl IntoView {
                 Ok(l) => {
                     let n = l
                         .iter()
-                        .filter(|(_, x)| x.resultat == if est_apercu { "a_envoyer" } else { "envoyee" })
+                        .filter(|(_, x)| {
+                            x.resultat == if est_apercu { "a_envoyer" } else { "envoyee" }
+                        })
                         .count();
                     annonce.set(if est_apercu {
                         format!("Aperçu : {n} agent(s) à inviter.")

@@ -446,8 +446,16 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // reste accessible à tout le personnel par « Classes » ; l'adresse directe consulte sans écrire.
     if moteur.peut_gerer_referentiel() {
         v.push(entree("Référentiel", REFERENTIEL, NomIcone::Salle));
-        v.push(entree("Mentions légales", MENTIONS_REGLAGE, NomIcone::Ecole));
-        v.push(entree("Comptes à inviter", COMPTES_A_INVITER, NomIcone::Personne));
+        v.push(entree(
+            "Mentions légales",
+            MENTIONS_REGLAGE,
+            NomIcone::Ecole,
+        ));
+        v.push(entree(
+            "Comptes à inviter",
+            COMPTES_A_INVITER,
+            NomIcone::Personne,
+        ));
     }
     if droits.trancher_justificatif {
         v.push(entree("Vie scolaire", VIE_SCOLAIRE, NomIcone::Personne));

@@ -4,8 +4,8 @@ use ent_web_api::{
     ApercuCorbeilleDossier, Collegue, Contenu, DossierVue, ElementVue, ReponseDepot,
 };
 use ent_web_ui::{
-    Alerte, Badge, Bouton, ChampTexte, Dialogue, EnTetePage, EtatVide, Niveau,
-    Selection, Squelette, Taille, TonEtat, Variante,
+    Alerte, Badge, Bouton, ChampTexte, Dialogue, EnTetePage, EtatVide, Niveau, Selection,
+    Squelette, Taille, TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -124,7 +124,8 @@ pub fn PageEspace() -> impl IntoView {
 
 #[component]
 fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
-    let detail = LocalResource::new(move || async move { session::client().espace_detail(id).await });
+    let detail =
+        LocalResource::new(move || async move { session::client().espace_detail(id).await });
     let contenu = LocalResource::new(move || {
         let d = dossier.get();
         async move { session::client().espace_contenu(id, d).await }
@@ -160,7 +161,9 @@ fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
                     .espaces_demander_depot(id, dossier, &nom, octets.len(), &mime, choix.take())
                     .await;
                 let resultat = match demande {
-                    Ok(ReponseDepot::Autorise(d)) => client.espaces_envoyer(&d, &octets).await.map(|_| ()),
+                    Ok(ReponseDepot::Autorise(d)) => {
+                        client.espaces_envoyer(&d, &octets).await.map(|_| ())
+                    }
                     Ok(ReponseDepot::NomDejaPris { .. }) => {
                         conflit.set(Some(nom));
                         conflit_ouvert.set(true);
@@ -175,7 +178,9 @@ fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
                 match resultat {
                     Ok(()) => faits += 1,
                     Err(e) => {
-                        ecriture.erreur.set(Some(format!("« {nom} » : {}", message_echec(e))));
+                        ecriture
+                            .erreur
+                            .set(Some(format!("« {nom} » : {}", message_echec(e))));
                     }
                 }
             }
@@ -230,7 +235,9 @@ fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
         nouveau_dossier.set(false);
         let parent = dossier.get_untracked();
         ecriture.lancer(async move {
-            session::client().espace_creer_dossier(id, parent, &nom).await?;
+            session::client()
+                .espace_creer_dossier(id, parent, &nom)
+                .await?;
             Ok("Dossier créé.".to_string())
         });
     });
@@ -241,7 +248,9 @@ fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
         };
         renommer_ouvert.set(false);
         ecriture.lancer(async move {
-            session::client().espaces_renommer(c.genre, c.id, &nom).await?;
+            session::client()
+                .espaces_renommer(c.genre, c.id, &nom)
+                .await?;
             Ok("Renommé.".to_string())
         });
     });
@@ -252,7 +261,9 @@ fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
         let vers = destination.get_untracked().parse::<Uuid>().ok();
         deplacer_ouvert.set(false);
         ecriture.lancer(async move {
-            session::client().espaces_deplacer(c.genre, c.id, vers).await?;
+            session::client()
+                .espaces_deplacer(c.genre, c.id, vers)
+                .await?;
             Ok("Déplacé.".to_string())
         });
     });
@@ -514,7 +525,11 @@ fn LigneDossier(
     membre: bool,
     actions: Actions,
 ) -> impl IntoView {
-    let cible = Cible { genre: "dossiers", id: d.id, nom: d.nom.clone() };
+    let cible = Cible {
+        genre: "dossiers",
+        id: d.id,
+        nom: d.nom.clone(),
+    };
     view! {
         <li>
             <A href=format!("{ADRESSE}/{espace}?dossier={}", d.id)><strong>{d.nom.clone()}"/"</strong></A>
@@ -528,7 +543,11 @@ fn LigneDossier(
 
 #[component]
 fn LigneFichier(e: ElementVue, ecrire: bool, membre: bool, actions: Actions) -> impl IntoView {
-    let cible = Cible { genre: "elements", id: e.id, nom: e.nom.clone() };
+    let cible = Cible {
+        genre: "elements",
+        id: e.id,
+        nom: e.nom.clone(),
+    };
     let c2 = cible.clone();
     let en_analyse = e.etat == "analyse";
     view! {
@@ -553,20 +572,26 @@ fn LigneFichier(e: ElementVue, ecrire: bool, membre: bool, actions: Actions) -> 
 #[component]
 fn Partage(cible: Cible) -> impl IntoView {
     let (genre, id) = (cible.genre, cible.id);
-    let partages = LocalResource::new(move || async move { session::client().espaces_partages_de(genre, id).await });
+    let partages = LocalResource::new(move || async move {
+        session::client().espaces_partages_de(genre, id).await
+    });
     let choisi = RwSignal::new(None::<Collegue>);
     let droit = RwSignal::new("lecture".to_string());
     let fin = RwSignal::new(String::new());
     let ecriture = Ecriture::nouveau(Callback::new(move |_| partages.refetch()));
     let ajouter = move |_| {
         let Some(c) = choisi.get_untracked() else {
-            ecriture.erreur.set(Some("Cherchez puis choisissez un collègue.".into()));
+            ecriture
+                .erreur
+                .set(Some("Cherchez puis choisissez un collègue.".into()));
             return;
         };
         let droit = droit.get_untracked();
         let fin = fin.get_untracked().parse().ok();
         ecriture.lancer(async move {
-            session::client().espaces_partager(genre, id, c.personne_id, &droit, fin).await?;
+            session::client()
+                .espaces_partager(genre, id, c.personne_id, &droit, fin)
+                .await?;
             choisi.set(None);
             Ok(format!("Partagé avec {}.", c.nom_affiche))
         });
@@ -610,7 +635,8 @@ fn Partage(cible: Cible) -> impl IntoView {
 #[component]
 fn Versions(cible: Cible, apres: Callback<()>) -> impl IntoView {
     let id = cible.id;
-    let versions = LocalResource::new(move || async move { session::client().espaces_versions(id).await });
+    let versions =
+        LocalResource::new(move || async move { session::client().espaces_versions(id).await });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| {
         versions.refetch();
         apres.run(());
@@ -651,7 +677,11 @@ fn Versions(cible: Cible, apres: Callback<()>) -> impl IntoView {
 }
 
 #[component]
-fn Membres(detail: ent_web_api::EspaceDetail, apres: Callback<()>, quitte: Callback<()>) -> impl IntoView {
+fn Membres(
+    detail: ent_web_api::EspaceDetail,
+    apres: Callback<()>,
+    quitte: Callback<()>,
+) -> impl IntoView {
     let id = detail.espace.id;
     let animateur = detail.espace.role == "animateur";
     let personnel = detail.espace.type_espace == "personnel";
@@ -660,12 +690,16 @@ fn Membres(detail: ent_web_api::EspaceDetail, apres: Callback<()>, quitte: Callb
     let ecriture = Ecriture::nouveau(apres);
     let ajouter = move |_| {
         let Some(c) = choisi.get_untracked() else {
-            ecriture.erreur.set(Some("Cherchez puis choisissez un collègue.".into()));
+            ecriture
+                .erreur
+                .set(Some("Cherchez puis choisissez un collègue.".into()));
             return;
         };
         let role = role.get_untracked();
         ecriture.lancer(async move {
-            session::client().espaces_ajouter_membre(id, c.personne_id, &role).await?;
+            session::client()
+                .espaces_ajouter_membre(id, c.personne_id, &role)
+                .await?;
             choisi.set(None);
             Ok(format!("{} a été invité(e).", c.nom_affiche))
         });
@@ -712,7 +746,10 @@ fn Membres(detail: ent_web_api::EspaceDetail, apres: Callback<()>, quitte: Callb
 
 #[component]
 fn Corbeille(espace: Uuid, animateur: bool, apres: Callback<()>) -> impl IntoView {
-    let lignes = LocalResource::new(move || async move { session::client().espaces_corbeille(espace).await });
+    let lignes =
+        LocalResource::new(
+            move || async move { session::client().espaces_corbeille(espace).await },
+        );
     let confirme = RwSignal::new(false);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| {
         lignes.refetch();

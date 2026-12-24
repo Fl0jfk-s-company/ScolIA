@@ -178,6 +178,9 @@ mod tests {
             resultat: c.into(),
         };
         let t = bilan(&[r("envoyee"), r("envoyee"), r("echec")], 3);
-        assert_eq!(t, "2 invitation(s) envoyée(s), 1 en échec (à retenter), 3 non tentée(s).");
+        assert_eq!(
+            t,
+            "2 invitation(s) envoyée(s), 1 en échec (à retenter), 3 non tentée(s)."
+        );
     }
 }

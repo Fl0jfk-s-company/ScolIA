@@ -52,7 +52,8 @@ pub fn message_refus(e: &ApiError) -> String {
         }
         ApiError::Invalide(m) if m.contains("trop long") => "Ce mot de passe est trop long.".into(),
         ApiError::Invalide(_) | ApiError::NonConnecte | ApiError::Introuvable(_) => {
-            "Ce lien n'est plus valable : il a déjà servi ou il a expiré. Demandez-en un nouveau.".into()
+            "Ce lien n'est plus valable : il a déjà servi ou il a expiré. Demandez-en un nouveau."
+                .into()
         }
         autre => autre.message_utilisateur(),
     }
@@ -75,7 +76,10 @@ mod tests {
 
     #[test]
     fn une_adresse_incomplete_est_refusee() {
-        assert_eq!(valider_email("  a.b@exemple.fr "), Ok("a.b@exemple.fr".into()));
+        assert_eq!(
+            valider_email("  a.b@exemple.fr "),
+            Ok("a.b@exemple.fr".into())
+        );
         for mauvaise in ["", "a", "a@b", "@exemple.fr", "a b@exemple.fr"] {
             assert!(valider_email(mauvaise).is_err(), "{mauvaise}");
         }

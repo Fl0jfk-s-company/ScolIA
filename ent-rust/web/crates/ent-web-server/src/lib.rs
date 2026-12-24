@@ -84,8 +84,8 @@ fn origine_stockage(get: impl Fn(&str) -> Option<String>) -> Option<String> {
     };
     let seau = var("ENT_OBJECT_S3_BUCKET")?;
     let region = var("ENT_OBJECT_S3_REGION").unwrap_or_else(|| "fr-par".into());
-    let point = var("ENT_OBJECT_S3_ENDPOINT")
-        .unwrap_or_else(|| format!("https://s3.{region}.scw.cloud"));
+    let point =
+        var("ENT_OBJECT_S3_ENDPOINT").unwrap_or_else(|| format!("https://s3.{region}.scw.cloud"));
     let (schema, hote) = point.trim_end_matches('/').split_once("://")?;
     let sur = |s: &str| {
         !s.is_empty()
@@ -96,9 +96,8 @@ fn origine_stockage(get: impl Fn(&str) -> Option<String>) -> Option<String> {
     if !matches!(schema, "https" | "http") || !sur(hote) || !sur(&seau) {
         return None;
     }
-    let virtuel = var("ENT_OBJECT_S3_VIRTUAL_HOST").is_some_and(|v| {
-        matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes")
-    });
+    let virtuel = var("ENT_OBJECT_S3_VIRTUAL_HOST")
+        .is_some_and(|v| matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes"));
     Some(if virtuel {
         format!("{schema}://{seau}.{hote}")
     } else {

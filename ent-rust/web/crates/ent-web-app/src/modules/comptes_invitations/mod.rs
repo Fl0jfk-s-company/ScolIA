@@ -33,7 +33,9 @@ const AFFICHEES: usize = 300;
 /// Message d'un envoi impossible (messagerie non configurée : 503).
 fn message_envoi(e: &ApiError) -> String {
     match e {
-        ApiError::Serveur(503, _) => "La messagerie de l'établissement n'est pas prête : aucun envoi possible.".into(),
+        ApiError::Serveur(503, _) => {
+            "La messagerie de l'établissement n'est pas prête : aucun envoi possible.".into()
+        }
         autre => autre.message_utilisateur(),
     }
 }
@@ -86,7 +88,8 @@ fn SectionFamilles() -> impl IntoView {
         }
         confirmation.set(false);
         let l = lignes.get_untracked();
-        let envois = exclues.with_untracked(|x| paquets(&selection(&l, &filtre.get_untracked(), x)));
+        let envois =
+            exclues.with_untracked(|x| paquets(&selection(&l, &filtre.get_untracked(), x)));
         if envois.is_empty() {
             return;
         }
@@ -94,7 +97,10 @@ fn SectionFamilles() -> impl IntoView {
         erreur.set(None);
         compte_rendu.set(None);
         spawn_local(async move {
-            let total: usize = envois.iter().map(|d| d.comptes.len() + d.eleves.len()).sum();
+            let total: usize = envois
+                .iter()
+                .map(|d| d.comptes.len() + d.eleves.len())
+                .sum();
             let mut resultats: Vec<ResultatInvitationDto> = Vec::new();
             for d in envois {
                 avancement.set(format!("Envoi en cours : {} sur {total}…", resultats.len()));
