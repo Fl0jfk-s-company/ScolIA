@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 
 use ent_web_api::{CibleCourrier, DemandeCourrier, ModeleCourrier};
 use ent_web_ui::{
-    AccesRefuse, Alerte, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette, Variante, ZoneTexte,
+    AccesRefuse, Alerte, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette,
+    Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -84,12 +85,20 @@ fn Preparation(modele: ModeleCourrier) -> impl IntoView {
     let a_relire = modele.a_relire.clone();
     let code = StoredValue::new(modele.code.clone());
     let m = StoredValue::new(modele);
-    let champs: StoredValue<BTreeMap<String, RwSignal<String>>> = StoredValue::new(m.with_value(|m| {
-        m.champs.iter().map(|c| (c.cle.clone(), RwSignal::new(String::new()))).collect()
-    }));
-    let tableaux: StoredValue<BTreeMap<String, RwSignal<String>>> = StoredValue::new(m.with_value(|m| {
-        m.tables.iter().map(|t| (t.cle.clone(), RwSignal::new(String::new()))).collect()
-    }));
+    let champs: StoredValue<BTreeMap<String, RwSignal<String>>> =
+        StoredValue::new(m.with_value(|m| {
+            m.champs
+                .iter()
+                .map(|c| (c.cle.clone(), RwSignal::new(String::new())))
+                .collect()
+        }));
+    let tableaux: StoredValue<BTreeMap<String, RwSignal<String>>> =
+        StoredValue::new(m.with_value(|m| {
+            m.tables
+                .iter()
+                .map(|t| (t.cle.clone(), RwSignal::new(String::new())))
+                .collect()
+        }));
     let recherche = RwSignal::new(String::new());
     let eleve = RwSignal::new(String::new());
     let agent = RwSignal::new(String::new());
@@ -152,8 +161,11 @@ fn Preparation(modele: ModeleCourrier) -> impl IntoView {
 
     let produire = Callback::new(move |_| {
         lien.set(None);
-        let saisie: BTreeMap<String, String> =
-            champs.with_value(|s| s.iter().map(|(k, v)| (k.clone(), v.get_untracked())).collect());
+        let saisie: BTreeMap<String, String> = champs.with_value(|s| {
+            s.iter()
+                .map(|(k, v)| (k.clone(), v.get_untracked()))
+                .collect()
+        });
         let vides = m.with_value(|m| manquants(&m.champs, &saisie));
         if !vides.is_empty() {
             erreur.set(Some(format!("À remplir : {}.", vides.join(", "))));
@@ -170,10 +182,19 @@ fn Preparation(modele: ModeleCourrier) -> impl IntoView {
                 })
                 .collect()
         });
-        let d = DemandeCourrier { cible: cible_saisie(), champs: saisie, tables };
+        let d = DemandeCourrier {
+            cible: cible_saisie(),
+            champs: saisie,
+            tables,
+        };
         ecriture.lancer(async move {
-            let a = session::client().produire_courrier(&code.get_value(), &d).await?;
-            lien.set(Some((format!("data:application/pdf;base64,{}", a.pdf_base64), a.nom)));
+            let a = session::client()
+                .produire_courrier(&code.get_value(), &d)
+                .await?;
+            lien.set(Some((
+                format!("data:application/pdf;base64,{}", a.pdf_base64),
+                a.nom,
+            )));
             Ok("Document prêt.".to_string())
         });
     });
@@ -243,7 +264,9 @@ fn Preparation(modele: ModeleCourrier) -> impl IntoView {
 #[component]
 fn Reglage(code: String) -> impl IntoView {
     let code = StoredValue::new(code);
-    let lu = LocalResource::new(move || async move { session::client().reglage_courrier(&code.get_value()).await });
+    let lu = LocalResource::new(move || async move {
+        session::client().reglage_courrier(&code.get_value()).await
+    });
     let corps = RwSignal::new(String::new());
     let ajout = RwSignal::new(String::new());
     let ecriture = Ecriture::nouveau(Callback::new(move |_| lu.refetch()));
@@ -254,12 +277,19 @@ fn Reglage(code: String) -> impl IntoView {
         }
     });
     let enregistrer = Callback::new(move |_| {
-        let fourni = lu.get_untracked().and_then(Result::ok).map(|r| r.texte_fourni.clone()).unwrap_or_default();
+        let fourni = lu
+            .get_untracked()
+            .and_then(Result::ok)
+            .map(|r| r.texte_fourni.clone())
+            .unwrap_or_default();
         let c = corps.get_untracked();
-        let c = (!c.trim().is_empty() && c.replace("\r\n", "\n").trim() != fourni.trim()).then_some(c);
+        let c =
+            (!c.trim().is_empty() && c.replace("\r\n", "\n").trim() != fourni.trim()).then_some(c);
         let a = Some(ajout.get_untracked()).filter(|a| !a.trim().is_empty());
         ecriture.lancer(async move {
-            session::client().regler_courrier(&code.get_value(), c.as_deref(), a.as_deref()).await?;
+            session::client()
+                .regler_courrier(&code.get_value(), c.as_deref(), a.as_deref())
+                .await?;
             Ok("Texte enregistré pour les prochains documents.".to_string())
         });
     });

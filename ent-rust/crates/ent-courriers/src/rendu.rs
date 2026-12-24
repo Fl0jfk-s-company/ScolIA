@@ -30,7 +30,9 @@ fn poids(colonne: &str) -> f32 {
     match colonne {
         "" => 0.6,
         "N°" => 0.5,
-        "Date" | "Heure" | "Créneau" | "Minutes" | "Du" | "Au" | "Entrée" | "Sortie" | "Jour" => 1.0,
+        "Date" | "Heure" | "Créneau" | "Minutes" | "Du" | "Au" | "Entrée" | "Sortie" | "Jour" => {
+            1.0
+        }
         "Présent" | "Absent" | "Aller" | "Retour" | "Justifiée" | "Classe" => 0.9,
         _ => 2.0,
     }
@@ -38,7 +40,12 @@ fn poids(colonne: &str) -> f32 {
 
 fn tableau(colonnes: Vec<String>, lignes: Vec<Vec<String>>) -> Tableau {
     let n = colonnes.len();
-    let mut t = Tableau::new(colonnes.iter().map(|c| Colonne::new(c, poids(c), Align::Gauche)).collect());
+    let mut t = Tableau::new(
+        colonnes
+            .iter()
+            .map(|c| Colonne::new(c, poids(c), Align::Gauche))
+            .collect(),
+    );
     t.lignes = lignes
         .into_iter()
         .map(|mut l| {
@@ -82,7 +89,10 @@ pub fn contenu(c: Compose, e: Entete) -> Contenu {
         signatures: c
             .signatures
             .into_iter()
-            .map(|qualite| Signature { qualite, nom: e.signataire.clone().filter(|_| premier) })
+            .map(|qualite| Signature {
+                qualite,
+                nom: e.signataire.clone().filter(|_| premier),
+            })
             .collect(),
         mention: None,
     }
@@ -103,7 +113,10 @@ pub fn contenu_fige(titre: &str, texte: &str, forme: Forme, e: Entete) -> Conten
         lieu_date: e.lieu_date,
         destinataire: e.destinataire,
         blocs,
-        signatures: vec![Signature { qualite: "Le chef d'établissement".into(), nom: e.signataire }],
+        signatures: vec![Signature {
+            qualite: "Le chef d'établissement".into(),
+            nom: e.signataire,
+        }],
         ..Contenu::default()
     }
 }

@@ -181,6 +181,22 @@ impl DroitsMoteur {
     }
 
     /// Tenir le registre du courrier : enregistrer, affecter, classer, rechercher (`documents.courrier.gerer`).
+    /// Au moins un des courriers ou listes à produire (le serveur décide document par document).
+    pub fn peut_produire_courriers(&self) -> bool {
+        [
+            "absences.justifier",
+            "discipline.incidents.traiter",
+            "conseils.planifier",
+            "eleves.scolarite.gerer",
+            "sorties.gerer",
+            "documents.personnels.lire",
+            "documents.emettre",
+            "facturation.lire",
+        ]
+        .iter()
+        .any(|a| self.a(a))
+    }
+
     pub fn peut_gerer_courrier(&self) -> bool {
         self.a("documents.courrier.gerer")
     }

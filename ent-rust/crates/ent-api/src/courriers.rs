@@ -11,9 +11,12 @@ use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use ent_courriers::{composer, contenu, contenu_fige, modele, Entete, Erreur, Forme, Modele, Reglage, Valeurs, MODELES};
+use ent_courriers::{
+    composer, contenu, contenu_fige, modele, Entete, Erreur, Forme, Modele, Reglage, Valeurs,
+    MODELES,
+};
 use ent_db::courriers::CibleCourrier;
-use ent_pdf::{rendre_document, Habillage, Meta};
+use ent_pdf::{rendre_document, Meta};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -35,7 +38,10 @@ pub fn routes() -> Router<AppState> {
         // Même document, rendu en base64 : le navigateur en fait un lien à enregistrer.
         .route("/courriers/{code}/apercu", post(apercu))
         .route("/courriers/{code}/reglage", get(lire_reglage).put(regler))
-        .route("/courriers/discipline/{procedure}/pieces/{piece}", get(piece_pdf))
+        .route(
+            "/courriers/discipline/{procedure}/pieces/{piece}",
+            get(piece_pdf),
+        )
 }
 
 fn connu(code: &str) -> Res<&'static Modele> {
@@ -50,7 +56,10 @@ fn fichier(nom: &str, octets: Vec<u8>) -> Response {
     (
         [
             (header::CONTENT_TYPE, "application/pdf".to_string()),
-            (header::CONTENT_DISPOSITION, format!("inline; filename=\"{nom}.pdf\"")),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("inline; filename=\"{nom}.pdf\""),
+            ),
             (header::CACHE_CONTROL, "no-store".to_string()),
         ],
         octets,
@@ -104,11 +113,18 @@ struct Demande {
 fn borner(d: &Demande) -> Res<()> {
     let trop = d.champs.values().any(|v| v.chars().count() > VALEUR_MAX)
         || d.tables.values().any(|t| {
-            t.len() > LIGNES_MAX || t.iter().any(|l| l.len() > 12 || l.iter().any(|c| c.chars().count() > 300))
+            t.len() > LIGNES_MAX
+                || t.iter()
+                    .any(|l| l.len() > 12 || l.iter().any(|c| c.chars().count() > 300))
         })
-        || d.destinataire.as_ref().is_some_and(|a| a.len() > 8 || a.iter().any(|l| l.chars().count() > 120));
+        || d.destinataire
+            .as_ref()
+            .is_some_and(|a| a.len() > 8 || a.iter().any(|l| l.chars().count() > 120));
     if trop {
-        return Err((StatusCode::UNPROCESSABLE_ENTITY, "saisie trop longue".into()));
+        return Err((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "saisie trop longue".into(),
+        ));
     }
     Ok(())
 }
@@ -160,7 +176,10 @@ async fn produire(s: &AppState, se: &EntSession, m: &'static Modele, d: Demande)
         .courrier_reglage_for_actor(se.etablissement_id, se.user_id, &se.role, m)
         .await
         .map_err(map_db)?;
-    let mut v = Valeurs { champs: p.champs, tables: p.tables };
+    let mut v = Valeurs {
+        champs: p.champs,
+        tables: p.tables,
+    };
     for (k, val) in d.champs {
         if val.trim().is_empty() {
             v.champs.remove(&k);
@@ -181,9 +200,18 @@ async fn produire(s: &AppState, se: &EntSession, m: &'static Modele, d: Demande)
         },
         signataire: None,
     };
+    let habillage = s
+        .ent
+        .habillage_documents(se.etablissement_id)
+        .await
+        .map_err(map_db)?;
     let octets = rendre_document(
-        Meta { titre: m.titre.into(), auteur: p.etablissement.clone(), creation: None },
-        &Habillage::simple(&p.etablissement),
+        Meta {
+            titre: m.titre.into(),
+            auteur: p.etablissement,
+            creation: None,
+        },
+        &habillage,
         &contenu(compose, entete),
     );
     Ok(octets)
@@ -203,7 +231,11 @@ struct ReglageLu {
     mentions_obligatoires: &'static [&'static str],
 }
 
-async fn lire_reglage(State(s): State<AppState>, se: EntSession, Path(code): Path<String>) -> Res<Response> {
+async fn lire_reglage(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(code): Path<String>,
+) -> Res<Response> {
     let m = connu(&code)?;
     let r = s
         .ent
@@ -211,7 +243,10 @@ async fn lire_reglage(State(s): State<AppState>, se: EntSession, Path(code): Pat
         .await
         .map_err(map_db)?;
     Ok(sans_cache(Json(ReglageLu {
-        reglage: ReglageCorps { corps: r.corps, ajout: r.ajout },
+        reglage: ReglageCorps {
+            corps: r.corps,
+            ajout: r.ajout,
+        },
         texte_fourni: m.corps,
         mentions_obligatoires: m.mentions_obligatoires,
     })))
@@ -224,7 +259,10 @@ async fn regler(
     Json(c): Json<ReglageCorps>,
 ) -> Res<StatusCode> {
     let m = connu(&code)?;
-    let r = Reglage { corps: c.corps, ajout: c.ajout };
+    let r = Reglage {
+        corps: c.corps,
+        ajout: c.ajout,
+    };
     s.ent
         .courrier_regler_for_actor(se.etablissement_id, se.user_id, &se.role, m, &r)
         .await
@@ -257,9 +295,9 @@ async fn piece_pdf(
         "classement" => ("Fin de la procédure", Forme::Lettre),
         _ => ("Courrier de procédure disciplinaire", Forme::Lettre),
     };
-    let etablissement = s
+    let habillage = s
         .ent
-        .courrier_nom_etablissement(se.etablissement_id)
+        .habillage_documents(se.etablissement_id)
         .await
         .map_err(map_db)?;
     let entete = Entete {
@@ -269,8 +307,12 @@ async fn piece_pdf(
         signataire: None,
     };
     let octets = rendre_document(
-        Meta { titre: titre.into(), auteur: etablissement.clone(), creation: None },
-        &Habillage::simple(&etablissement),
+        Meta {
+            titre: titre.into(),
+            auteur: habillage.etablissement.clone(),
+            creation: None,
+        },
+        &habillage,
         &contenu_fige(titre, &x.contenu, forme, entete),
     );
     Ok(fichier("piece-disciplinaire", octets))

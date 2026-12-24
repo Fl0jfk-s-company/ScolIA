@@ -18,8 +18,13 @@ pub fn cible_de(domaine: &str, code: &str) -> Cible {
         ("listes", "liste_classe" | "appel_secours" | "etiquettes_adresses") => Cible::Classe,
         ("listes", _) => Cible::Aucune,
         ("personnel", _) => Cible::Agent,
-        ("conseils", "convocation_conseil_classe" | "pv_conseil_classe" | "convocation_rencontre_parents") => Cible::Aucune,
-        ("stages", "circulaire_sortie" | "emargement_epreuve" | "ordre_mission_accompagnateur") => Cible::Aucune,
+        (
+            "conseils",
+            "convocation_conseil_classe" | "pv_conseil_classe" | "convocation_rencontre_parents",
+        ) => Cible::Aucune,
+        ("stages", "circulaire_sortie" | "emargement_epreuve" | "ordre_mission_accompagnateur") => {
+            Cible::Aucune
+        }
         _ => Cible::Eleve,
     }
 }
@@ -32,17 +37,21 @@ pub fn libelle_domaine(d: &str) -> &'static str {
         "stages" => "Stages, sorties et examens",
         "personnel" => "Personnel",
         "listes" => "Listes et impressions",
-        "scolarite" => "Scolarité et courrier",
-        "finances" => "Frais de scolarité",
         _ => "Autres",
     }
 }
 
 /// Documents groupés par domaine, dans l'ordre du serveur, filtrés par un mot du titre.
-pub fn grouper<'a>(modeles: &'a [ModeleCourrier], recherche: &str) -> Vec<(&'static str, Vec<&'a ModeleCourrier>)> {
+pub fn grouper<'a>(
+    modeles: &'a [ModeleCourrier],
+    recherche: &str,
+) -> Vec<(&'static str, Vec<&'a ModeleCourrier>)> {
     let q = recherche.trim().to_lowercase();
     let mut out: Vec<(&'static str, Vec<&ModeleCourrier>)> = Vec::new();
-    for m in modeles.iter().filter(|m| q.is_empty() || m.titre.to_lowercase().contains(&q)) {
+    for m in modeles
+        .iter()
+        .filter(|m| q.is_empty() || m.titre.to_lowercase().contains(&q))
+    {
         let d = libelle_domaine(&m.domaine);
         match out.iter_mut().find(|(x, _)| *x == d) {
             Some((_, l)) => l.push(m),
@@ -56,9 +65,31 @@ pub fn grouper<'a>(modeles: &'a [ModeleCourrier], recherche: &str) -> Vec<(&'sta
 pub fn est_long(cle: &str) -> bool {
     matches!(
         cle,
-        "motif" | "motifs" | "objectifs" | "activites" | "taches" | "modifications" | "ordre_du_jour" | "situation"
-            | "decisions" | "bilan" | "delegues" | "parents" | "observations" | "parole_eleve" | "parole_famille"
-            | "texte" | "modalites" | "options" | "aides" | "presents" | "membres" | "responsables" | "quotite" | "remuneration" | "recours"
+        "motif"
+            | "motifs"
+            | "objectifs"
+            | "activites"
+            | "taches"
+            | "modifications"
+            | "ordre_du_jour"
+            | "situation"
+            | "decisions"
+            | "bilan"
+            | "delegues"
+            | "parents"
+            | "observations"
+            | "parole_eleve"
+            | "parole_famille"
+            | "texte"
+            | "modalites"
+            | "options"
+            | "aides"
+            | "presents"
+            | "membres"
+            | "responsables"
+            | "quotite"
+            | "remuneration"
+            | "recours"
     )
 }
 
@@ -73,7 +104,11 @@ pub fn manquants(champs: &[ChampCourrier], saisie: &BTreeMap<String, String>) ->
 
 /// Tableau affiché en texte : une ligne par rang, colonnes séparées par « ; ».
 pub fn tableau_en_texte(lignes: &[Vec<String>]) -> String {
-    lignes.iter().map(|l| l.join(" ; ")).collect::<Vec<_>>().join("\n")
+    lignes
+        .iter()
+        .map(|l| l.join(" ; "))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 pub fn texte_en_tableau(texte: &str, colonnes: usize) -> Vec<Vec<String>> {
@@ -105,7 +140,11 @@ mod tests {
 
     #[test]
     fn groupes_et_recherche() {
-        let l = vec![m("a", "assiduite", "Avis d'absence"), m("b", "listes", "Liste de classe"), m("c", "assiduite", "Billet")];
+        let l = vec![
+            m("a", "assiduite", "Avis d'absence"),
+            m("b", "listes", "Liste de classe"),
+            m("c", "assiduite", "Billet"),
+        ];
         let g = grouper(&l, "");
         assert_eq!(g.len(), 2);
         assert_eq!(g[0].1.len(), 2);
@@ -122,7 +161,11 @@ mod tests {
 
     #[test]
     fn champs_obligatoires_et_tableaux() {
-        let c = vec![ChampCourrier { cle: "date".into(), libelle: "Date".into(), requis: true }];
+        let c = vec![ChampCourrier {
+            cle: "date".into(),
+            libelle: "Date".into(),
+            requis: true,
+        }];
         assert_eq!(manquants(&c, &BTreeMap::new()), vec!["Date".to_string()]);
         let t = texte_en_tableau("a ; b\n\nc", 3);
         assert_eq!(t, vec![vec!["a", "b", ""], vec!["c", "", ""]]);

@@ -67,7 +67,9 @@ fn mettre(p: &mut CourrierPrepare, cle: &str, v: impl Into<String>) {
 }
 
 fn nom_complet(prenom: &str, nom: &str) -> String {
-    format!("{prenom} {}", nom.to_uppercase()).trim().to_string()
+    format!("{prenom} {}", nom.to_uppercase())
+        .trim()
+        .to_string()
 }
 
 fn civilite(c: Option<&str>) -> &'static str {
@@ -84,8 +86,12 @@ fn action_requise(m: &Modele) -> Action {
         (Domaine::Assiduite, _) => Action::AbsencesJustifier,
         (Domaine::Discipline, _) => Action::DisciplineIncidentsTraiter,
         (Domaine::Conseils, _) => Action::ConseilsPlanifier,
-        (Domaine::Stages, "convention_stage" | "avenant_stage" | "attestation_fin_stage") => Action::ElevesScolariteGerer,
-        (Domaine::Stages, "convocation_examen_blanc" | "emargement_epreuve") => Action::ElevesScolariteGerer,
+        (Domaine::Stages, "convention_stage" | "avenant_stage" | "attestation_fin_stage") => {
+            Action::ElevesScolariteGerer
+        }
+        (Domaine::Stages, "convocation_examen_blanc" | "emargement_epreuve") => {
+            Action::ElevesScolariteGerer
+        }
         (Domaine::Stages, _) => Action::SortiesGerer,
         (Domaine::Personnel, _) => Action::DocumentsPersonnelsLire,
         (Domaine::Listes, "etiquettes_adresses") => Action::ElevesExporter,
@@ -95,8 +101,19 @@ fn action_requise(m: &Modele) -> Action {
     }
 }
 
-async fn responsables(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<Vec<DestinataireCourrier>, EntDbError> {
-    let lignes: Vec<(Uuid, Option<String>, Option<String>, String, Option<String>, bool)> = sqlx::query_as(
+async fn responsables(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+) -> Result<Vec<DestinataireCourrier>, EntDbError> {
+    let lignes: Vec<(
+        Uuid,
+        Option<String>,
+        Option<String>,
+        String,
+        Option<String>,
+        bool,
+    )> = sqlx::query_as(
         "SELECT p.id, p.civilite, p.prenom, p.nom, p.adresse,
                 EXISTS (SELECT 1 FROM ent_adresse_protegee a
                          WHERE a.etablissement_id = p.etablissement_id AND a.personne_id = p.id)
@@ -112,12 +129,22 @@ async fn responsables(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Resul
     .map_err(db)?;
     Ok(lignes
         .into_iter()
-        .map(|(id, civ, prenom, nom, adresse, protegee)| DestinataireCourrier {
-            personne_id: id,
-            nom: format!("{}{}", civilite(civ.as_deref()), nom_complet(prenom.as_deref().unwrap_or(""), &nom)),
-            adresse: if protegee { Vec::new() } else { lignes_adresse(adresse.as_deref()) },
-            adresse_protegee: protegee,
-        })
+        .map(
+            |(id, civ, prenom, nom, adresse, protegee)| DestinataireCourrier {
+                personne_id: id,
+                nom: format!(
+                    "{}{}",
+                    civilite(civ.as_deref()),
+                    nom_complet(prenom.as_deref().unwrap_or(""), &nom)
+                ),
+                adresse: if protegee {
+                    Vec::new()
+                } else {
+                    lignes_adresse(adresse.as_deref())
+                },
+                adresse_protegee: protegee,
+            },
+        )
         .collect())
 }
 
@@ -132,11 +159,24 @@ fn lignes_adresse(a: Option<&str>) -> Vec<String> {
 
 impl PgEnt {
     /// L'acteur peut-il voir et produire ce document ?
-    pub async fn courrier_autorise(&self, etab: Uuid, acteur: Uuid, role: &str, m: &Modele) -> Result<bool, EntDbError> {
-        self.a_action_etablissement(etab, acteur, role, action_requise(m)).await
+    pub async fn courrier_autorise(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        m: &Modele,
+    ) -> Result<bool, EntDbError> {
+        self.a_action_etablissement(etab, acteur, role, action_requise(m))
+            .await
     }
 
-    async fn courrier_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, m: &Modele) -> Result<(), EntDbError> {
+    async fn courrier_exiger(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        m: &Modele,
+    ) -> Result<(), EntDbError> {
         if self.courrier_autorise(etab, acteur, role, m).await? {
             Ok(())
         } else {
@@ -144,17 +184,14 @@ impl PgEnt {
         }
     }
 
-    /// Nom officiel de l'établissement, pour l'en-tête d'un document.
-    pub async fn courrier_nom_etablissement(&self, etab: Uuid) -> Result<String, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let mut p = CourrierPrepare::default();
-        let jour = self.aujourdhui_etablissement(etab).await?;
-        communs(&mut tx, etab, Uuid::nil(), jour, &mut p).await?;
-        Ok(p.etablissement)
-    }
-
     /// Réglage de l'établissement pour ce document (vide : texte fourni).
-    pub async fn courrier_reglage_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, m: &Modele) -> Result<Reglage, EntDbError> {
+    pub async fn courrier_reglage_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        m: &Modele,
+    ) -> Result<Reglage, EntDbError> {
         self.courrier_exiger(etab, acteur, role, m).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r: Option<(Option<String>, Option<String>)> =
@@ -164,30 +201,52 @@ impl PgEnt {
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(db)?;
-        Ok(r.map(|(corps, ajout)| Reglage { corps, ajout }).unwrap_or_default())
+        Ok(r.map(|(corps, ajout)| Reglage { corps, ajout })
+            .unwrap_or_default())
     }
 
     /// Enregistre (ou efface) le texte propre à l'établissement : mêmes personnes que les modèles de documents.
-    pub async fn courrier_regler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, m: &Modele, r: &Reglage) -> Result<(), EntDbError> {
-        if !self.a_action_etablissement(etab, acteur, role, Action::DocumentsModelesParametrer).await? {
+    pub async fn courrier_regler_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        m: &Modele,
+        r: &Reglage,
+    ) -> Result<(), EntDbError> {
+        if !self
+            .a_action_etablissement(etab, acteur, role, Action::DocumentsModelesParametrer)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         ent_courriers::controler_reglage(m, r).map_err(|_| {
-            EntDbError::SaisieInvalide("texte refusé : mention obligatoire retirée ou champ inconnu")
+            EntDbError::SaisieInvalide(
+                "texte refusé : mention obligatoire retirée ou champ inconnu",
+            )
         })?;
-        let net = |v: &Option<String>| v.as_deref().map(str::trim).filter(|v| !v.is_empty()).map(String::from);
+        let net = |v: &Option<String>| {
+            v.as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(String::from)
+        };
         let (corps, ajout) = (net(&r.corps), net(&r.ajout));
-        if corps.as_ref().is_some_and(|c| c.chars().count() > 8000) || ajout.as_ref().is_some_and(|a| a.chars().count() > 1500) {
+        if corps.as_ref().is_some_and(|c| c.chars().count() > 8000)
+            || ajout.as_ref().is_some_and(|a| a.chars().count() > 1500)
+        {
             return Err(EntDbError::SaisieInvalide("texte trop long"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if corps.is_none() && ajout.is_none() {
-            sqlx::query("DELETE FROM ent_courrier_reglage WHERE etablissement_id = $1 AND code = $2")
-                .bind(etab)
-                .bind(m.code)
-                .execute(&mut *tx)
-                .await
-                .map_err(db)?;
+            sqlx::query(
+                "DELETE FROM ent_courrier_reglage WHERE etablissement_id = $1 AND code = $2",
+            )
+            .bind(etab)
+            .bind(m.code)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         } else {
             sqlx::query(
                 "INSERT INTO ent_courrier_reglage (etablissement_id, code, corps, ajout, modifie_par)
@@ -272,7 +331,13 @@ impl PgEnt {
     }
 }
 
-async fn communs(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, jour: NaiveDate, p: &mut CourrierPrepare) -> Result<(), EntDbError> {
+async fn communs(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    acteur: Uuid,
+    jour: NaiveDate,
+    p: &mut CourrierPrepare,
+) -> Result<(), EntDbError> {
     let (nom, adresse): (String, Option<String>) = sqlx::query_as(
         "SELECT COALESCE(NULLIF(btrim(pr.nom_officiel), ''), e.nom), pr.adresse
            FROM ent_etablissement e
@@ -287,12 +352,17 @@ async fn communs(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, jour: NaiveD
     p.etablissement = nom.clone();
     mettre(p, "etablissement", nom.clone());
     mettre(p, "employeur", nom);
-    mettre(p, "adresse_employeur", adresse.unwrap_or_default().replace('\n', ", "));
-    let signataire: Option<String> = sqlx::query_scalar("SELECT display_name FROM ent_user WHERE id = $1")
-        .bind(acteur)
-        .fetch_optional(&mut *conn)
-        .await
-        .map_err(db)?;
+    mettre(
+        p,
+        "adresse_employeur",
+        adresse.unwrap_or_default().replace('\n', ", "),
+    );
+    let signataire: Option<String> =
+        sqlx::query_scalar("SELECT display_name FROM ent_user WHERE id = $1")
+            .bind(acteur)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?;
     let signataire = signataire.unwrap_or_default();
     // Le signataire proposé est la personne connectée ; elle le remplace au besoin.
     for cle in ["signataire", "chef"] {
@@ -330,7 +400,10 @@ async fn eleve(
     if !majeur {
         mettre(p, "mineur", "oui");
     }
-    if naissance.and_then(|n| n.checked_add_months(chrono::Months::new(16 * 12))).is_some_and(|s| s > jour) {
+    if naissance
+        .and_then(|n| n.checked_add_months(chrono::Months::new(16 * 12)))
+        .is_some_and(|s| s > jour)
+    {
         mettre(p, "obligation", "oui");
     }
     let resp = responsables(conn, etab, id).await?;
@@ -356,11 +429,17 @@ async fn eleve(
         p.destinataire = vec![complet];
     } else {
         let choisi = match c.destinataire_id {
-            Some(d) => Some(resp.iter().find(|r| r.personne_id == d).ok_or_else(introuvable)?),
+            Some(d) => Some(
+                resp.iter()
+                    .find(|r| r.personne_id == d)
+                    .ok_or_else(introuvable)?,
+            ),
             None => resp.first(),
         };
         if let Some(r) = choisi {
-            p.destinataire = std::iter::once(r.nom.clone()).chain(r.adresse.clone()).collect();
+            p.destinataire = std::iter::once(r.nom.clone())
+                .chain(r.adresse.clone())
+                .collect();
         }
     }
     p.destinataires = resp;
@@ -526,12 +605,19 @@ async fn assiduite(
             statut != "annulee_present" && !(seules_injustifiees && statut == "justifiee")
         })
         .map(|(d, f, motif, statut)| {
-            let quand = if d == f { jj(*d) } else { format!("du {} au {}", jj(*d), jj(*f)) };
+            let quand = if d == f {
+                jj(*d)
+            } else {
+                format!("du {} au {}", jj(*d), jj(*f))
+            };
             BTreeMap::from([
                 ("Date", quand),
                 ("Motif", motif.clone().unwrap_or_default()),
                 ("Motif reçu", motif.clone().unwrap_or_default()),
-                ("Justifiée", if statut == "justifiee" { "oui" } else { "non" }.to_string()),
+                (
+                    "Justifiée",
+                    if statut == "justifiee" { "oui" } else { "non" }.to_string(),
+                ),
             ])
         })
         .collect();
@@ -570,7 +656,12 @@ fn ranger(m: &Modele, cle: &str, lignes: Vec<BTreeMap<&str, String>>, p: &mut Co
     };
     let v = lignes
         .into_iter()
-        .map(|l| t.colonnes.iter().map(|c| l.get(c).cloned().unwrap_or_default()).collect())
+        .map(|l| {
+            t.colonnes
+                .iter()
+                .map(|c| l.get(c).cloned().unwrap_or_default())
+                .collect()
+        })
         .collect();
     p.tables.insert(cle.into(), v);
 }
@@ -578,15 +669,31 @@ fn ranger(m: &Modele, cle: &str, lignes: Vec<BTreeMap<&str, String>>, p: &mut Co
 /// Sans période : depuis le début du mois (le seuil légal se compte dans le mois).
 fn periode(jour: NaiveDate, c: &CibleCourrier) -> Result<(NaiveDate, NaiveDate), EntDbError> {
     let au = c.au.unwrap_or(jour);
-    let du = c.du.unwrap_or_else(|| au - chrono::Days::new(u64::from(chrono::Datelike::day0(&au))));
+    let du =
+        c.du.unwrap_or_else(|| au - chrono::Days::new(u64::from(chrono::Datelike::day0(&au))));
     if du > au || (au - du).num_days() > 400 {
-        return Err(EntDbError::SaisieInvalide("période inversée ou trop longue"));
+        return Err(EntDbError::SaisieInvalide(
+            "période inversée ou trop longue",
+        ));
     }
     Ok((du, au))
 }
 
-async fn punition(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, id: Uuid, p: &mut CourrierPrepare) -> Result<(), EntDbError> {
-    let x: Option<(String, NaiveDate, String, Option<NaiveDate>, Option<i32>, Option<String>)> = sqlx::query_as(
+async fn punition(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    id: Uuid,
+    p: &mut CourrierPrepare,
+) -> Result<(), EntDbError> {
+    let x: Option<(
+        String,
+        NaiveDate,
+        String,
+        Option<NaiveDate>,
+        Option<i32>,
+        Option<String>,
+    )> = sqlx::query_as(
         "SELECT t.libelle, u.jour, u.motif, u.echeance, u.duree_minutes, d.display_name
            FROM ent_punition u
            JOIN ent_punition_type t ON t.etablissement_id = u.etablissement_id AND t.id = u.type_id
@@ -604,12 +711,24 @@ async fn punition(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, id: Uuid, p:
     mettre(p, "faits_le", jj(jour));
     mettre(p, "motif", motif);
     mettre(p, "date", echeance.map(jj).unwrap_or_default());
-    mettre(p, "heure", duree.map(|d| format!("durée : {d} minutes")).unwrap_or_default());
+    mettre(
+        p,
+        "heure",
+        duree
+            .map(|d| format!("durée : {d} minutes"))
+            .unwrap_or_default(),
+    );
     mettre(p, "par", par.unwrap_or_default());
     Ok(())
 }
 
-async fn stage(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, id: Uuid, p: &mut CourrierPrepare) -> Result<(), EntDbError> {
+async fn stage(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    id: Uuid,
+    p: &mut CourrierPrepare,
+) -> Result<(), EntDbError> {
     let x: Option<(String, Option<String>, String, NaiveDate, NaiveDate, Option<String>, DateTime<Utc>)> = sqlx::query_as(
         "SELECT e.raison_sociale, e.siret, e.adresse, s.debut, s.fin, s.tuteur_nom, s.created_at
            FROM ent_convention_stage s
@@ -633,7 +752,12 @@ async fn stage(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, id: Uuid, p: &m
     Ok(())
 }
 
-async fn sortie(conn: &mut PgConnection, etab: Uuid, id: Uuid, p: &mut CourrierPrepare) -> Result<(), EntDbError> {
+async fn sortie(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    p: &mut CourrierPrepare,
+) -> Result<(), EntDbError> {
     let x: Option<(String, String, Option<String>, Option<String>, DateTime<Utc>, DateTime<Utc>, Option<String>, Option<String>, String)> =
         sqlx::query_as(
             "SELECT s.titre, s.nature, s.destination_libelle, s.pays, s.debut, s.fin, pe.prenom, pe.nom, s.destination
@@ -658,15 +782,36 @@ async fn sortie(conn: &mut PgConnection, etab: Uuid, id: Uuid, p: &mut CourrierP
         .await
         .map_err(db)?;
     mettre(p, "intitule", titre);
-    mettre(p, "destination", [lieu, pays].into_iter().flatten().collect::<Vec<_>>().join(", "));
+    mettre(
+        p,
+        "destination",
+        [lieu, pays]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(", "),
+    );
     mettre(p, "depart", fuseau.clone());
     mettre(p, "retour", retour);
     mettre(p, "date", fuseau);
-    mettre(p, if nature == "obligatoire" { "obligatoire" } else { "facultative" }, "oui");
+    mettre(
+        p,
+        if nature == "obligatoire" {
+            "obligatoire"
+        } else {
+            "facultative"
+        },
+        "oui",
+    );
     if zone == "etranger" || zone == "frontalier" {
         mettre(p, "etranger", "oui");
     }
-    mettre(p, "responsable", nom.map(|n| nom_complet(prenom.as_deref().unwrap_or(""), &n)).unwrap_or_default());
+    mettre(
+        p,
+        "responsable",
+        nom.map(|n| nom_complet(prenom.as_deref().unwrap_or(""), &n))
+            .unwrap_or_default(),
+    );
     let participants: Vec<(String, String, Option<String>)> = sqlx::query_as(
         "SELECT e.nom, e.prenom, e.classe FROM ent_sortie_participant x
            JOIN ent_eleve e ON e.etablissement_id = x.etablissement_id AND e.id = x.eleve_id
@@ -688,7 +833,15 @@ async fn sortie(conn: &mut PgConnection, etab: Uuid, id: Uuid, p: &mut CourrierP
         "participants".into(),
         participants
             .into_iter()
-            .map(|(n, pr, cl)| vec![n.to_uppercase(), pr, cl.unwrap_or_default(), String::new(), String::new()])
+            .map(|(n, pr, cl)| {
+                vec![
+                    n.to_uppercase(),
+                    pr,
+                    cl.unwrap_or_default(),
+                    String::new(),
+                    String::new(),
+                ]
+            })
             .collect(),
     );
     Ok(())
@@ -722,7 +875,12 @@ async fn liste_classe(
         if m.code == "appel_secours" {
             l.remove(0);
         }
-        let n = m.tables.iter().find(|t| t.cle == "eleves").map(|t| t.colonnes.len()).unwrap_or(l.len());
+        let n = m
+            .tables
+            .iter()
+            .find(|t| t.cle == "eleves")
+            .map(|t| t.colonnes.len())
+            .unwrap_or(l.len());
         l.resize(n, String::new());
         l
     });
@@ -748,7 +906,13 @@ async fn liste_classe(
     Ok(())
 }
 
-async fn agent(conn: &mut PgConnection, etab: Uuid, id: Uuid, jour: NaiveDate, p: &mut CourrierPrepare) -> Result<(), EntDbError> {
+async fn agent(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    jour: NaiveDate,
+    p: &mut CourrierPrepare,
+) -> Result<(), EntDbError> {
     let x: Option<(Option<String>, Option<String>, String, Option<String>, bool)> = sqlx::query_as(
         "SELECT pe.civilite, pe.prenom, pe.nom, pe.adresse,
                 EXISTS (SELECT 1 FROM ent_adresse_protegee a
@@ -762,10 +926,18 @@ async fn agent(conn: &mut PgConnection, etab: Uuid, id: Uuid, jour: NaiveDate, p
     .await
     .map_err(db)?;
     let (civ, prenom, nom, adresse, protegee) = x.ok_or_else(introuvable)?;
-    let complet = format!("{}{}", civilite(civ.as_deref()), nom_complet(prenom.as_deref().unwrap_or(""), &nom));
+    let complet = format!(
+        "{}{}",
+        civilite(civ.as_deref()),
+        nom_complet(prenom.as_deref().unwrap_or(""), &nom)
+    );
     mettre(p, "agent", complet.clone());
     mettre(p, "accompagnateur", complet.clone());
-    let lignes = if protegee { Vec::new() } else { lignes_adresse(adresse.as_deref()) };
+    let lignes = if protegee {
+        Vec::new()
+    } else {
+        lignes_adresse(adresse.as_deref())
+    };
     mettre(p, "adresse_agent", lignes.join(", "));
     p.destinataire = std::iter::once(complet).chain(lignes).collect();
     let engagements: Vec<(NaiveDate, Option<NaiveDate>, String)> = sqlx::query_as(
@@ -776,7 +948,10 @@ async fn agent(conn: &mut PgConnection, etab: Uuid, id: Uuid, jour: NaiveDate, p
     .fetch_all(conn)
     .await
     .map_err(db)?;
-    let en_cours = engagements.iter().rev().find(|(du, au, _)| *du <= jour && au.is_none_or(|a| a >= jour));
+    let en_cours = engagements
+        .iter()
+        .rev()
+        .find(|(du, au, _)| *du <= jour && au.is_none_or(|a| a >= jour));
     if let Some((du, au, _)) = en_cours.or(engagements.last()) {
         mettre(p, "depuis", jj(*du));
         mettre(p, "jusqu_au", au.map(jj).unwrap_or_default());
@@ -799,7 +974,12 @@ async fn agent(conn: &mut PgConnection, etab: Uuid, id: Uuid, jour: NaiveDate, p
     Ok(())
 }
 
-async fn conseil(conn: &mut PgConnection, etab: Uuid, id: Uuid, p: &mut CourrierPrepare) -> Result<(), EntDbError> {
+async fn conseil(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    p: &mut CourrierPrepare,
+) -> Result<(), EntDbError> {
     let x: Option<(String, String, NaiveDate, Option<String>, Option<String>)> = sqlx::query_as(
         "SELECT c.classe, c.periode_libelle, c.jour, c.heure::text, c.lieu FROM ent_conseil_classe c
           WHERE c.etablissement_id = $1 AND c.id = $2",
@@ -813,7 +993,15 @@ async fn conseil(conn: &mut PgConnection, etab: Uuid, id: Uuid, p: &mut Courrier
     mettre(p, "classe", classe);
     mettre(p, "periode", periode);
     mettre(p, "date", jj(jour));
-    mettre(p, "heure", heure.unwrap_or_default().chars().take(5).collect::<String>());
+    mettre(
+        p,
+        "heure",
+        heure
+            .unwrap_or_default()
+            .chars()
+            .take(5)
+            .collect::<String>(),
+    );
     mettre(p, "lieu", lieu.unwrap_or_default());
     Ok(())
 }
