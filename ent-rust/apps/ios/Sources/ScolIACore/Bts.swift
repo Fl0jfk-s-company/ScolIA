@@ -126,7 +126,7 @@ public extension ApiClient {
 
 extension Module {
     /// « Mon BTS » (socle 51, PBA3-b) : l'étudiant de BTS (ou le titulaire d'un étudiant mineur) voit ses épreuves, ses crédits et ses attestations.
-    public static let monBts = Module(id: "mon_bts", titre: "Mon BTS", ordre: 215, symbole: "graduationcap")
+    public static let monBts = Module(id: "mon_bts", titre: "Mon BTS", ordre: 179, symbole: "graduationcap")
 }
 
 extension MonBts {

@@ -66,7 +66,7 @@ data class DossierBts(
 
 /** Logique d'écran pure (testée hors Android). Aucune règle métier : le serveur décide. */
 object MonBts {
-    val MODULE = Module("MON_BTS", "Mon BTS", 215, "liste")
+    val MODULE = Module("MON_BTS", "Mon BTS", 179, "liste")
 
     /** Visible de l'étudiant et des familles (le serveur ne donne aux titulaires que leurs enfants mineurs). */
     val DECLARATION: DeclarationModule = declarer(MODULE) { it.profil == Profil.ELEVE || it.profil == Profil.FAMILLE }
