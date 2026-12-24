@@ -1196,6 +1196,8 @@ mod tests_stages_st0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_imports_sts;
 #[cfg(all(test, feature = "labo"))]
+mod tests_imports_epreuves_csv;
+#[cfg(all(test, feature = "labo"))]
 mod tests_stages_st1a;
 #[cfg(all(test, feature = "labo"))]
 #[cfg(all(test, feature = "labo"))]
@@ -1374,6 +1376,10 @@ mod tests_securite_attributions;
 mod tests_securite_lectures;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inscriptions;
+#[cfg(all(test, feature = "labo"))]
+mod tests_imports_epreuves_familles;
+#[cfg(all(test, feature = "labo"))]
+mod tests_imports_epreuves_reprise;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inscriptions_i2;
 #[cfg(all(test, feature = "labo"))]

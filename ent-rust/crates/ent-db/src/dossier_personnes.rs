@@ -705,6 +705,7 @@ pub(crate) use payeurs::separer_nouveaux_payeurs_tx;
 #[path = "dossier_droits_parents.rs"]
 mod droits_parents;
 pub use droits_parents::RUBRIQUES as RUBRIQUES_PARENT;
+pub(crate) use droits_parents::fermer_rubriques_tx;
 pub use contact::*;
 
 // ---------------------------------------------------------------------------
