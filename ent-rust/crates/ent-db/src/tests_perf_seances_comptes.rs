@@ -13,9 +13,8 @@ async fn la_generation_par_lots_cree_puis_ne_change_plus_rien() {
         return;
     };
     assert_local_postgres_url(&url).expect("ENT_DATABASE_URL doit être locale");
-    let mut ent = PgEnt::connect(&url).await.expect("connect");
+    let ent = PgEnt::connect(&url).await.expect("connect");
     ent.migrate().await.expect("migrate");
-    ent.install_brain_p0();
     let cast = ent.seed_labo_cast().await.expect("seed cast");
     let e = cast.etablissement_id;
     let a = Acteur {
@@ -83,9 +82,8 @@ async fn l_inscription_en_lot_garde_l_ordre_et_isole_les_echecs() {
         return;
     };
     assert_local_postgres_url(&url).expect("ENT_DATABASE_URL doit être locale");
-    let mut ent = PgEnt::connect(&url).await.expect("connect");
+    let ent = PgEnt::connect(&url).await.expect("connect");
     ent.migrate().await.expect("migrate");
-    ent.install_brain_p0();
     let cast = ent.seed_labo_cast().await.expect("seed cast");
     let e = cast.etablissement_id;
     let sel = Uuid::new_v4().simple().to_string();

@@ -182,15 +182,26 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let periode: Option<(String,)> = sqlx::query_as("SELECT statut FROM ent_note_periode WHERE etablissement_id = $1 AND id = $2")
+        let per: Option<(NaiveDate, NaiveDate)> = sqlx::query_as("SELECT date_debut, date_fin FROM ent_note_periode WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(cmd.periode_id)
             .fetch_optional(&mut *tx)
             .await
             .map_err(db)?;
-        let (etat,) = periode.ok_or_else(introuvable)?;
-        if etat == "fermee" {
-            return Err(refus(RefusMetier::Conflit, "période fermée : la synthèse ne se modifie plus (correction par la direction)"));
+        let (debut, fin) = per.ok_or_else(introuvable)?;
+        // Les synthèses se valident jusqu'à la clôture des appréciations de la classe de l'élève (§8.1, socle 21).
+        let classe: Option<Uuid> = sqlx::query_scalar("SELECT eva_classe_rattachement($1, $2, $3, $4)")
+            .bind(etab)
+            .bind(cmd.eleve_id)
+            .bind(debut)
+            .bind(fin)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if let Some(classe) = classe {
+            if matches!(crate::competences_c2::c_etat_periode_verrouille(&mut tx, etab, cmd.periode_id, classe).await?.as_deref(), Some("appreciations_closes" | "conseil_tenu" | "close")) {
+                return Err(refus(RefusMetier::Conflit, "appréciations closes : la synthèse ne se modifie plus (correction par la direction)"));
+            }
         }
         let matiere: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_matiere WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)

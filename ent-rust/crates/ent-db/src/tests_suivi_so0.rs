@@ -17,9 +17,7 @@ const SO0_AXES: &str = "SO0-axes-anxiete-scolaire";
 
 async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
-    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |e| {
-        e.install_brain_p0();
-    })
+    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {})
     .await;
     ent.activer_module_sante_test(cast.etablissement_id).await;
     Some((ent, cast))
