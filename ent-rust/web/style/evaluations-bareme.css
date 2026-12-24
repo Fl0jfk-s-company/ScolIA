@@ -1,0 +1,35 @@
+/* Barème détaillé (socle 21, V3f). */
+.evb-ligne,
+.evb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espace-3, 0.75rem);
+  align-items: flex-end;
+  margin-block: var(--espace-2, 0.5rem);
+}
+
+.evb-exercices {
+  list-style: none;
+  padding: 0;
+}
+
+.evb-defilement {
+  overflow-x: auto;
+  max-inline-size: 100%;
+}
+
+.evb-tableau {
+  margin-block: var(--espace-3, 0.75rem);
+}
+
+.evb-points {
+  inline-size: 5rem;
+  min-block-size: 2.25rem;
+}
+
+@media (max-width: 640px) {
+  .evb-ligne {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

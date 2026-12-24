@@ -2717,3 +2717,215 @@ async fn plan_ecriture(ent: &PgEnt, c: &Cg, immo: Uuid) -> Option<Uuid> {
         .await
         .unwrap()
 }
+
+async fn clore_periodes(ent: &PgEnt, c: &Cg, exercice: Uuid, combien: usize, instant: chrono::DateTime<chrono::Utc>) {
+    let ex = ent
+        .cg_exercices_a(c.etab, c.compta, COMPTA)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|e| e.id == exercice)
+        .unwrap();
+    for p in ex.periodes.iter().take(combien) {
+        ent.cg_cloturer_periode_a(c.etab, c.compta, COMPTA, p.id, instant)
+            .await
+            .unwrap();
+    }
+}
+
+/// À-nouveaux des tiers ligne à ligne (pièce, échéance), lettrage à cheval sur la clôture, exercice clos figé, états datés au
+/// premier jour de l'exercice.
+#[tokio::test]
+async fn a_nouveaux_des_tiers_ligne_a_ligne() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let c = cadre_cg(&ent, &cast).await;
+    donner(&ent, c.etab, c.sec, &["tresorerie.lire"]).await;
+    let fam = tiers(&ent, &c, "famille", Some(c.fin_compte)).await;
+    jeu_lettrage(&ent, &c, &fam).await;
+    let four = tiers(&ent, &c, "fournisseur", None).await;
+    let od = |compte: &str, tiers_id, debit, credit, echeance| LigneOdBody {
+        compte_numero: compte.into(),
+        section_activite_id: None,
+        tiers_id,
+        libelle: None,
+        debit_centimes: debit,
+        credit_centimes: credit,
+        echeance,
+    };
+    let e = ent
+        .cg_saisir_od_a(
+            c.etab,
+            c.sec,
+            SEC,
+            &SaisirOdBody {
+                journal_code: None,
+                date_ecriture: d(2026, 11, 3),
+                date_piece: None,
+                piece_ref: Some("F-700".into()),
+                libelle: "Voyage".into(),
+                lignes: vec![
+                    od("606100", None, 700, 0, None),
+                    od("401000", Some(four.id), 0, 700, Some(d(2027, 1, 15))),
+                ],
+            },
+            t(9, 14),
+        )
+        .await
+        .unwrap();
+    ent.cg_valider_a(
+        c.etab,
+        c.compta,
+        COMPTA,
+        &ValiderBody {
+            ecriture_ids: vec![e.id],
+        },
+        t(9, 16),
+    )
+    .await
+    .unwrap();
+    let l = lignes_411(&ent, &c, &fam, "non_lettrees").await;
+    let f1 = ligne_de(&l, 10_000, 0).ligne_id;
+    let f2 = ligne_de(&l, 50_00, 0).ligne_id;
+    let e1 = ligne_de(&l, 0, 10_000).ligne_id;
+    let lettrer = |ids: Vec<Uuid>| LettrerBody { ligne_ids: ids };
+    let interne = ent
+        .cg_lettrer_a(c.etab, c.sec, SEC, &lettrer(vec![f1, e1]), t(9, 17))
+        .await
+        .unwrap();
+
+    let suivant = ent
+        .cg_ouvrir_exercice_a(
+            c.etab,
+            c.sec,
+            SEC,
+            &OuvrirExerciceBody {
+                du: d(2027, 9, 1),
+                au: d(2028, 8, 31),
+            },
+            t(9, 18),
+        )
+        .await
+        .unwrap();
+    // L'exercice précédent se clôt d'abord.
+    let pre = ent
+        .cg_preparer_cloture_a(c.etab, c.compta, COMPTA, suivant.id)
+        .await
+        .unwrap();
+    assert!(pre
+        .controles
+        .iter()
+        .any(|x| x.code == "exercice_precedent" && !x.ok));
+    // Un règlement de N+1 lettré avec une facture de N avant la clôture de N.
+    let reg = ent
+        .cg_comptabiliser(
+            c.etab,
+            c.sec,
+            &encaissement(Uuid::new_v4(), d(2027, 9, 5), fam.id, 50_00, "REG-N1"),
+            false,
+            t(9, 19),
+        )
+        .await
+        .unwrap();
+    ent.cg_valider_a(
+        c.etab,
+        c.compta,
+        COMPTA,
+        &ValiderBody {
+            ecriture_ids: vec![reg.id],
+        },
+        t(9, 19),
+    )
+    .await
+    .unwrap();
+    let l = lignes_411(&ent, &c, &fam, "non_lettrees").await;
+    let p = l
+        .iter()
+        .find(|x| x.credit_centimes == 50_00)
+        .unwrap()
+        .ligne_id;
+    let a_cheval = ent
+        .cg_lettrer_a(c.etab, c.sec, SEC, &lettrer(vec![f2, p]), t(9, 20))
+        .await
+        .unwrap();
+    // La première période de N+1 est déjà close : les à-nouveaux sont datés d'octobre.
+    clore_periodes(&ent, &c, suivant.id, 1, t(9, 21)).await;
+    clore_periodes(&ent, &c, c.exercice, usize::MAX, t(9, 22)).await;
+    ent.cg_cloturer_exercice_a(c.etab, c.sec, SEC, c.exercice, t(9, 23))
+        .await
+        .unwrap();
+
+    let tous = lignes_411(&ent, &c, &fam, "toutes").await;
+    let an: Vec<&LigneLettrableDto> = tous
+        .iter()
+        .filter(|x| x.date_ecriture >= d(2027, 10, 1))
+        .collect();
+    // Non lettrée : l'avance de 30 € ; lettrée à cheval : la facture de 50 €.
+    assert_eq!(an.len(), 2, "{an:?}");
+    let dettes = ent
+        .cg_lignes_lettrables_a(c.etab, c.sec, SEC, "401000", Some(four.numero.as_str()), "non_lettrees")
+        .await
+        .unwrap();
+    let voyage = dettes
+        .iter()
+        .find(|x| x.date_ecriture >= d(2027, 10, 1))
+        .unwrap();
+    assert_eq!(voyage.credit_centimes, 700);
+    assert_eq!(voyage.echeance, Some(d(2027, 1, 15)));
+    assert!(voyage.libelle.as_deref().is_some_and(|x| x.contains("F-700")), "{voyage:?}");
+    let avance = an.iter().find(|x| x.credit_centimes == 30_00).unwrap();
+    assert_eq!(avance.echeance, Some(d(2026, 10, 13)));
+    assert!(avance.libelle.as_deref().is_some_and(|x| x.contains("REG-2")), "{avance:?}");
+    let reportee = an.iter().find(|x| x.debit_centimes == 50_00).unwrap();
+    assert_eq!(reportee.lettrage_code.as_deref(), Some(a_cheval.code.as_str()));
+
+    // La balance âgée de N+1 ouvre au premier jour, même avant la date d'écriture des à-nouveaux.
+    let agee = ent
+        .cg_balance_agee_a(c.etab, c.compta, COMPTA, suivant.id, d(2027, 9, 15))
+        .await
+        .unwrap();
+    assert_eq!(
+        (agee.total_creances_centimes, agee.total_dettes_centimes),
+        (-30_00, 700),
+        "{agee:?}"
+    );
+
+    // Exercice clos : ni lettrage ni délettrage.
+    let l = lignes_411(&ent, &c, &fam, "non_lettrees").await;
+    let closes: Vec<Uuid> = l
+        .iter()
+        .filter(|x| x.date_ecriture < d(2027, 9, 1))
+        .map(|x| x.ligne_id)
+        .collect();
+    assert_eq!(closes.len(), 1);
+    let avance_reportee = l
+        .iter()
+        .find(|x| x.date_ecriture >= d(2027, 9, 1) && x.credit_centimes == 30_00)
+        .unwrap()
+        .ligne_id;
+    en_conflit(
+        ent.cg_lettrer_a(c.etab, c.sec, SEC, &lettrer(vec![closes[0], avance_reportee]), t(9, 23))
+            .await,
+    );
+    let motif = DelettrerBody {
+        motif: "erreur de lettrage".into(),
+    };
+    en_conflit(
+        ent.cg_delettrer_a(c.etab, c.compta, COMPTA, interne.id, &motif, t(9, 23))
+            .await,
+    );
+
+    // Le prévisionnel ne compte pas deux fois l'échéance reportée.
+    let prev = ent
+        .cg_previsionnel_a(c.etab, c.sec, SEC, 12, t(9, 23))
+        .await
+        .unwrap();
+    let (clients, fournisseurs) = prev.semaines.iter().fold((0, 0), |a, s| {
+        (
+            a.0 + s.encaissements_clients_centimes,
+            a.1 + s.decaissements_fournisseurs_centimes,
+        )
+    });
+    assert_eq!((clients, fournisseurs), (-30_00, -700), "{prev:?}");
+}

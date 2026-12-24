@@ -5,3 +5,7 @@
 .mis-ligne__tete { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
 .mis-avertissements { margin: 0.5rem 0 0; padding-left: 1.25rem; }
 .mis-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
+.mis-formulaire { display: grid; gap: 0.75rem; max-width: 32rem; }
+.mis-erreur { color: var(--couleur-danger, #b00020); margin: 0; }
+.mis-formulaire--large { max-width: 48rem; }
+.mis-pp-ligne { display: grid; gap: 0.25rem; padding-block: 0.5rem; border-block-end: 1px solid var(--couleur-bordure, #ddd); }

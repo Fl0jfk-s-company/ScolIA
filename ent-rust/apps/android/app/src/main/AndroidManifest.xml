@@ -43,6 +43,18 @@
             </intent-filter>
         </activity>
 
+        <!-- Photos prises par l'appli (ticket de note de frais, facture) : l'appareil photo écrit dans un fichier privé du cache,
+             avec un accès temporaire à ce seul fichier. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fichiers"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- Écran de scan zxing (orientation libre). -->
         <activity
             android:name="com.journeyapps.barcodescanner.CaptureActivity"

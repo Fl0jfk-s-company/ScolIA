@@ -52,6 +52,7 @@ pub mod discipline_d3;
 pub mod documents_coffre;
 pub mod documents_courrier;
 pub mod dossier;
+pub mod dossier_droits_parents;
 pub mod dossier_foyers;
 pub mod dossier_liens_juridiques;
 pub mod edt;
