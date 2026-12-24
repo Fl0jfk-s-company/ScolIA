@@ -8,12 +8,17 @@ use std::collections::HashMap;
 use ent_auth::Action;
 use uuid::Uuid;
 
-use crate::service::{EntDbError, PgEnt};
+use crate::sante_s2::exiger_n1;
+use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
 use crate::vie_scolaire::db;
 
 /// Une classe au plus par impression.
 pub const FICHES_MAX: usize = 45;
+
+const MODULE_INACTIF: &str = "Les fiches d'urgence ne sont pas disponibles : le module santé n'est pas activé. \
+    La direction l'active, après l'avis favorable du délégué à la protection des données (attesté par la personne \
+    désignée) et la désignation d'une infirmière ou d'un référent PAI.";
 
 pub struct CarteClasse {
     pub nom: String,
@@ -163,6 +168,16 @@ impl PgEnt {
         if liste.len() > FICHES_MAX {
             return Err(EntDbError::Forbidden);
         }
+        // Module non activé : le dire tel quel ici, avec qui peut l'ouvrir, plutôt que la consigne de l'infirmerie.
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        match exiger_n1(&mut tx, etab).await {
+            Ok(()) => {}
+            Err(EntDbError::Refus(RefusMetier::Conflit, _)) => {
+                return Err(EntDbError::Refus(RefusMetier::Conflit, MODULE_INACTIF));
+            }
+            Err(e) => return Err(e),
+        }
+        tx.commit().await.map_err(db)?;
         let (mut fiches, mut refusees) = (Vec::new(), 0);
         for e in liste {
             match self

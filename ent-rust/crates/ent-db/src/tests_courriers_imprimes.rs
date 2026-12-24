@@ -76,6 +76,12 @@ async fn impression_de_classe_cloisonnee_et_reservee_au_personnel() {
         .fiches_urgence_classe_for_actor(a, famille, "parent", "3C", "sortie")
         .await
         .is_err());
+    // Module santé non activé : le refus le dit et nomme qui l'ouvre.
+    let e = ent
+        .fiches_urgence_classe_for_actor(a, dir, "direction", "3C", "sortie")
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("La direction l'active"), "{e}");
 }
 
 #[tokio::test]
