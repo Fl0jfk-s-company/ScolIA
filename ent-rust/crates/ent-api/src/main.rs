@@ -359,6 +359,9 @@ async fn run_api() {
                     Ok(_) => {}
                     Err(e) => tracing::warn!("reconfirmation des rendez-vous : {e}"),
                 }
+                if let Err(e) = ent.purger_accueil_public().await {
+                    tracing::warn!("purge des rendez-vous et visiteurs : {e}");
+                }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         });

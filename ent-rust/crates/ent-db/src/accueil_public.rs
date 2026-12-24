@@ -10,7 +10,10 @@ use uuid::Uuid;
 use crate::inscriptions::{commit, db};
 use crate::inscriptions_reactions::base_publique;
 use crate::service::{EntDbError, PgEnt};
-use crate::tenant_tx::TenantTx;
+use crate::tenant_tx::{etablissements_systeme, ContexteSysteme, TenantTx};
+
+/// Lecture de l'établissement d'un lien secret, avant tout contexte.
+const CONTEXTE_LIEN: ContexteSysteme = ContexteSysteme::JobPlanifie("lien_accueil_public");
 
 /// Essais avant d'abandonner un message (le corps, qui porte le lien, est alors effacé).
 const ESSAIS_MAX: i16 = 5;
@@ -127,14 +130,26 @@ impl PgEnt {
         if jeton.trim().is_empty() || jeton.len() > 256 {
             return Ok(None);
         }
-        let r: Option<(Uuid,)> = sqlx::query_as(
-            "SELECT etablissement_id FROM ent_accueil_public_jeton WHERE jeton_hash = $1",
-        )
-        .bind(hash_token(jeton.trim()))
-        .fetch_optional(self.pool())
-        .await
-        .map_err(db)?;
-        Ok(r.map(|r| r.0))
+        let empreinte = hash_token(jeton.trim());
+        for etab in etablissements_systeme(self.pool(), CONTEXTE_LIEN)
+            .await
+            .map_err(db)?
+        {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let trouve: Option<(Uuid,)> = sqlx::query_as(
+                "SELECT objet_id FROM ent_accueil_public_jeton
+                  WHERE jeton_hash = $1 AND etablissement_id = $2",
+            )
+            .bind(&empreinte)
+            .bind(etab)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+            if trouve.is_some() {
+                return Ok(Some(etab));
+            }
+        }
+        Ok(None)
     }
 
     /// Objet désigné par un lien valable de cet établissement. Inconnu et périmé : même réponse.
@@ -165,19 +180,34 @@ impl PgEnt {
 
     /// Expédie les messages en file. Un échec repousse l'essai ; après cinq essais le message est abandonné.
     pub async fn expedier_envois_accueil_public(&self, limite: i64) -> Result<usize, EntDbError> {
-        let lignes: Vec<(Uuid, Uuid, String, String, String, Option<String>)> = sqlx::query_as(
-            "UPDATE ent_accueil_public_envoi
-                SET tentatives = tentatives + 1,
-                    prochain_essai = now() + make_interval(mins => 5 * (tentatives + 1))
-              WHERE id IN (SELECT id FROM ent_accueil_public_envoi
-                            WHERE statut = 'a_envoyer' AND prochain_essai <= now()
-                            ORDER BY prochain_essai LIMIT $1 FOR UPDATE SKIP LOCKED)
-          RETURNING id, etablissement_id, destinataire, sujet, corps, ics",
-        )
-        .bind(limite)
-        .fetch_all(self.pool())
-        .await
-        .map_err(db)?;
+        let mut lignes: Vec<(Uuid, Uuid, String, String, String, Option<String>)> = Vec::new();
+        for etab in etablissements_systeme(self.pool(), ContexteSysteme::WorkerEnvoi)
+            .await
+            .map_err(db)?
+        {
+            let reste = limite - lignes.len() as i64;
+            if reste <= 0 {
+                break;
+            }
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let lot: Vec<(Uuid, Uuid, String, String, String, Option<String>)> = sqlx::query_as(
+                "UPDATE ent_accueil_public_envoi
+                    SET tentatives = tentatives + 1,
+                        prochain_essai = now() + make_interval(mins => 5 * (tentatives + 1))
+                  WHERE etablissement_id = $2
+                    AND id IN (SELECT id FROM ent_accueil_public_envoi
+                                WHERE etablissement_id = $2 AND statut = 'a_envoyer' AND prochain_essai <= now()
+                                ORDER BY prochain_essai LIMIT $1 FOR UPDATE SKIP LOCKED)
+              RETURNING id, etablissement_id, destinataire, sujet, corps, ics",
+            )
+            .bind(reste)
+            .bind(etab)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            commit(tx).await?;
+            lignes.extend(lot);
+        }
         let mut envoyes = 0;
         for (id, etab, to, subject, body_text, ics) in lignes {
             let attachments = ics
@@ -208,6 +238,9 @@ impl PgEnt {
             sqlx::query(
                 "UPDATE ent_accueil_public_envoi
                     SET statut = CASE WHEN $3 THEN 'envoye' WHEN tentatives >= $4 THEN 'echec' ELSE statut END,
+                        destinataire = CASE WHEN $3 OR tentatives >= $4 THEN '' ELSE destinataire END,
+                        sujet = CASE WHEN $3 OR tentatives >= $4 THEN '' ELSE sujet END,
+                        ics = CASE WHEN $3 OR tentatives >= $4 THEN NULL ELSE ics END,
                         envoye_le = CASE WHEN $3 THEN now() END,
                         corps = CASE WHEN $3 OR tentatives >= $4 THEN '' ELSE corps END
                   WHERE id = $1 AND etablissement_id = $2",
@@ -223,4 +256,71 @@ impl PgEnt {
         }
         Ok(envoyes)
     }
+
+    /// Efface ce qui a dépassé sa durée de conservation (réglée par direction et par édition), les liens périmés et
+    /// les messages traités depuis plus de 30 jours. Le dossier d'inscription n'est pas touché.
+    pub async fn purger_accueil_public(&self) -> Result<u64, EntDbError> {
+        const PURGES: [&str; 5] = [
+            "DELETE FROM ent_rdv_insc r USING ent_rdv_insc_direction d
+              WHERE r.etablissement_id = $1 AND d.etablissement_id = r.etablissement_id AND d.id = r.direction_id
+                AND r.fin < now() - make_interval(months => d.conservation_mois)",
+            "DELETE FROM ent_po_visite v USING ent_po_edition e
+              WHERE v.etablissement_id = $1 AND e.etablissement_id = v.etablissement_id AND e.id = v.edition_id
+                AND e.jour < (now() - make_interval(months => e.conservation_mois))::date",
+            "DELETE FROM ent_po_affectation a USING ent_po_creneau c, ent_po_edition e
+              WHERE a.etablissement_id = $1 AND c.etablissement_id = a.etablissement_id AND c.id = a.creneau_id
+                AND e.etablissement_id = c.etablissement_id AND e.id = c.edition_id
+                AND e.jour < (now() - make_interval(months => e.conservation_mois))::date",
+            "DELETE FROM ent_accueil_public_jeton j
+              WHERE j.etablissement_id = $1 AND (j.expire_le < now()
+                 OR (j.objet = 'rdv' AND NOT EXISTS (SELECT 1 FROM ent_rdv_insc r
+                        WHERE r.etablissement_id = j.etablissement_id AND r.id = j.objet_id))
+                 OR (j.objet = 'visite' AND NOT EXISTS (SELECT 1 FROM ent_po_visite v
+                        WHERE v.etablissement_id = j.etablissement_id AND v.id = j.objet_id)))",
+            "DELETE FROM ent_accueil_public_envoi
+              WHERE etablissement_id = $1 AND statut <> 'a_envoyer' AND cree_le < now() - interval '30 days'",
+        ];
+        let mut total = 0;
+        let contexte = ContexteSysteme::JobPlanifie("purge_accueil_public");
+        for etab in etablissements_systeme(self.pool(), contexte)
+            .await
+            .map_err(db)?
+        {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            for requete in PURGES {
+                total += sqlx::query(requete)
+                    .bind(etab)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db)?
+                    .rows_affected();
+            }
+            commit(tx).await?;
+        }
+        Ok(total)
+    }
+}
+
+/// Trace au journal d'audit, dans la transaction du geste. Libellé sans donnée personnelle.
+pub(crate) async fn tracer(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    acteur: Uuid,
+    role: &str,
+    action: &str,
+    libelle: &str,
+) -> Result<(), EntDbError> {
+    crate::eleve_confidentialite::journaliser_tx(
+        conn,
+        etab,
+        None,
+        acteur,
+        "inscriptions",
+        action,
+        libelle,
+        role,
+        chrono::Utc::now(),
+    )
+    .await
+    .map(|_| ())
 }

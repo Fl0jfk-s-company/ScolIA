@@ -34,6 +34,14 @@ pub struct RdvDirectionBody {
     pub annulation_min_heures: i32,
     pub reconfirmation_jours: i32,
     pub dossier_obligatoire: bool,
+    /// Mois de conservation des rendez-vous passés (1 à 60).
+    #[serde(default = "conservation_par_defaut")]
+    pub conservation_mois: i32,
+}
+
+/// Conservation par défaut des rendez-vous et des visiteurs.
+pub fn conservation_par_defaut() -> i32 {
+    12
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -203,6 +211,9 @@ pub struct PoEditionBody {
     pub texte_accueil: String,
     pub destinataires: Vec<String>,
     pub max_personnes: i32,
+    /// Mois de conservation des visiteurs après le jour J (1 à 60).
+    #[serde(default = "conservation_par_defaut")]
+    pub conservation_mois: i32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

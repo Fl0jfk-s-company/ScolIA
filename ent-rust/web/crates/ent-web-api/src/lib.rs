@@ -20,6 +20,7 @@ mod absences_personnels;
 mod absences_personnels_hrcd;
 mod absences_personnels_rattrapages;
 mod acces_traces;
+mod accueil_public;
 mod afaire;
 mod agenda;
 mod appel;
@@ -89,7 +90,6 @@ mod frm;
 mod imports_sts;
 mod inclusion;
 mod individu;
-mod accueil_public;
 mod inscriptions;
 mod inscriptions_decisions;
 mod inscriptions_pieces;
@@ -276,6 +276,10 @@ pub use vie_scolaire::DecisionApi;
 
 // Types partagés avec ent-api : crate `ent-types` (lot 1). Les noms historiques
 // du prototype sont conservés comme alias.
+/// Types des inscriptions (S2-3), partagés avec `ent-api`.
+pub use accueil_public::{
+    adresse_export_portes_ouvertes, adresse_planning_portes_ouvertes, ClientAccueilPublic,
+};
 pub use apprentissage_imports::{EcartImportApi, LigneImportApi, LigneImportEnvoi};
 pub use apprentissage_suivi::{
     AlerteApprentissage, ContratSuiviApi, DerogationTravaux, EchangeCfa, EcheanceDerogation,
@@ -291,6 +295,7 @@ pub use bourses::{
     QuotientBourse, RecoursBourse, ReglageMontantsBourse,
 };
 pub use ent_types::acces_traces as acces_traces_types;
+pub use ent_types::accueil_public as types_accueil_public;
 pub use ent_types::appel::{AppelDto as AppelApi, AppelLigneDto as LigneAppelApi};
 pub use ent_types::auth::{
     AuthSessionDto as Session, LoginResponseDto, MeDto as Moi, PasskeyChallengeDto,
@@ -323,9 +328,6 @@ pub use ent_types::edt::EdtCreneauDto as Creneau;
 pub use ent_types::finances as types_finances;
 /// Types des comptes payeurs (socle 24, F1 et F2), partagés avec `ent-api`.
 pub use ent_types::finances_comptes as finances_comptes_types;
-/// Types des inscriptions (S2-3), partagés avec `ent-api`.
-pub use accueil_public::{adresse_export_portes_ouvertes, adresse_planning_portes_ouvertes, ClientAccueilPublic};
-pub use ent_types::accueil_public as types_accueil_public;
 pub use ent_types::inscriptions as types_inscriptions;
 pub use ent_types::inscriptions_decisions as types_inscriptions_decisions;
 pub use ent_types::inscriptions_pieces as types_inscriptions_pieces;

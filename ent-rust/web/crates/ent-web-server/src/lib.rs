@@ -220,6 +220,9 @@ async fn routeur_complet_avec(taches: bool) -> Result<(Router, SocketAddr), Stri
                     if let Err(e) = ent.demander_reconfirmations_rdv_insc().await {
                         eprintln!("reconfirmation des rendez-vous d'inscription : {e}");
                     }
+                    if let Err(e) = ent.purger_accueil_public().await {
+                        eprintln!("purge des rendez-vous et visiteurs : {e}");
+                    }
                 }
                 tour = tour.wrapping_add(1);
                 if let Err(e) = ent.expedier_envois_accueil_public(50).await {

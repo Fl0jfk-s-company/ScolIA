@@ -5,6 +5,7 @@
 //! d'un rendez-vous exige une adresse vérifiée (en-tête `X-Preinscription`). Établissement imposé par l'adresse
 //! (D-012) ; débit borné dans `anti_abus.rs`. L'autorité est `ent-db`.
 
+use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::IntoResponse;
@@ -217,10 +218,18 @@ async fn reserver(
     State(s): State<AppState>,
     t: TenantHote,
     h: HeaderMap,
-    Json(b): Json<RdvReserverBody>,
+    corps: Result<Json<RdvReserverBody>, JsonRejection>,
 ) -> Res<Json<AccuseDto>> {
     let j = jeton_famille(&h)?;
     let e = etab_famille(&s, &t, &j).await?;
+    let Ok(Json(b)) = corps else {
+        // Le jeton d'abord : sans session valable, rien sur la forme attendue.
+        s.ent.rdv_insc_espace(e, &j).await.map_err(map)?;
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "demande de rendez-vous illisible".into(),
+        ));
+    };
     s.ent.reserver_rdv_insc(e, &j, &b).await.map_err(map)?;
     Ok(accuse(
         "Rendez-vous confirmé. Un courriel vient de vous être envoyé.",

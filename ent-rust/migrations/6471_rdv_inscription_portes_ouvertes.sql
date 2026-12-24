@@ -1,4 +1,4 @@
--- 6470 — Rendez-vous d'inscription et portes ouvertes (socle 3, INS-20 à INS-24 ; reprise des modules de l'existant
+-- 6471 — Rendez-vous d'inscription et portes ouvertes (socle 3, INS-20 à INS-24 ; reprise des modules de l'existant
 -- sans agenda externe). Migration additive et rejouable.
 --
 -- * Les créneaux et réservations vivent dans ScolIA (§10.3) ; les invitations partent en iCal.
@@ -52,6 +52,8 @@ CREATE TABLE IF NOT EXISTS ent_rdv_insc_direction (
     annulation_min_heures INTEGER NOT NULL DEFAULT 48 CHECK (annulation_min_heures BETWEEN 0 AND 336),
     reconfirmation_jours INTEGER NOT NULL DEFAULT 7 CHECK (reconfirmation_jours BETWEEN 0 AND 30),
     dossier_obligatoire BOOLEAN NOT NULL DEFAULT TRUE,
+    -- Durée de conservation des rendez-vous passés (purge quotidienne).
+    conservation_mois INTEGER NOT NULL DEFAULT 12 CHECK (conservation_mois BETWEEN 1 AND 60),
     cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (etablissement_id, code),
     UNIQUE (etablissement_id, id)
@@ -66,6 +68,7 @@ CREATE TABLE IF NOT EXISTS ent_rdv_insc_creneau (
     capacite INTEGER NOT NULL DEFAULT 1 CHECK (capacite BETWEEN 1 AND 50),
     hote TEXT NOT NULL DEFAULT '' CHECK (length(hote) <= 120),
     ferme BOOLEAN NOT NULL DEFAULT FALSE,
+    cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     FOREIGN KEY (etablissement_id, direction_id) REFERENCES ent_rdv_insc_direction (etablissement_id, id) ON DELETE CASCADE,
     UNIQUE (etablissement_id, direction_id, debut, hote),
     UNIQUE (etablissement_id, id)
@@ -117,6 +120,8 @@ CREATE TABLE IF NOT EXISTS ent_po_edition (
     texte_accueil TEXT NOT NULL DEFAULT '' CHECK (length(texte_accueil) <= 2000),
     destinataires TEXT[] NOT NULL DEFAULT '{}',
     max_personnes INTEGER NOT NULL DEFAULT 4 CHECK (max_personnes BETWEEN 1 AND 20),
+    -- Durée de conservation des visiteurs après le jour des portes ouvertes.
+    conservation_mois INTEGER NOT NULL DEFAULT 12 CHECK (conservation_mois BETWEEN 1 AND 60),
     cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (etablissement_id, id)
 );
@@ -129,6 +134,7 @@ CREATE TABLE IF NOT EXISTS ent_po_creneau (
     debut TIME NOT NULL,
     duree_min INTEGER NOT NULL CHECK (duree_min BETWEEN 5 AND 480),
     places INTEGER NOT NULL CHECK (places BETWEEN 0 AND 500),
+    cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     FOREIGN KEY (etablissement_id, edition_id) REFERENCES ent_po_edition (etablissement_id, id) ON DELETE CASCADE,
     UNIQUE (etablissement_id, edition_id, cycle, debut),
     UNIQUE (etablissement_id, id)
@@ -166,6 +172,7 @@ CREATE TABLE IF NOT EXISTS ent_po_affectation (
     creneau_id UUID NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('ambassadeur', 'professeur', 'personnel')),
     nom TEXT NOT NULL CHECK (length(nom) BETWEEN 1 AND 120),
+    cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     FOREIGN KEY (etablissement_id, creneau_id) REFERENCES ent_po_creneau (etablissement_id, id) ON DELETE CASCADE,
     UNIQUE (etablissement_id, creneau_id, role, nom)
 );
@@ -184,7 +191,7 @@ SELECT ent_rls_poser(ARRAY[
 
 -- Fuseau de l'établissement (même règle que ent_aujourdhui_etab) : jours et heures saisis ↔ instants.
 CREATE OR REPLACE FUNCTION ent_accueil_fuseau(etab UUID) RETURNS TEXT
-LANGUAGE sql STABLE
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp
 AS $$
     SELECT COALESCE((SELECT p.fuseau FROM ent_etablissement_parametre p WHERE p.etablissement_id = etab), 'Europe/Paris')
 $$;

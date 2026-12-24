@@ -171,6 +171,7 @@ fn Reglages(direction: Option<RdvDirectionDto>, recharger: Callback<()>) -> impl
         annulation_min_heures: 48,
         reconfirmation_jours: 7,
         dossier_obligatoire: true,
+        conservation_mois: 12,
         ..Default::default()
     });
     let t = |v: String| RwSignal::new(v);
@@ -181,6 +182,7 @@ fn Reglages(direction: Option<RdvDirectionDto>, recharger: Callback<()>) -> impl
     let delai = t(d.delai_min_heures.to_string());
     let annulation = t(d.annulation_min_heures.to_string());
     let reconfirmation = t(d.reconfirmation_jours.to_string());
+    let conservation = t(d.conservation_mois.to_string());
     let actif = RwSignal::new(d.actif);
     let obligatoire = RwSignal::new(d.dossier_obligatoire);
     let enregistrer = Callback::new(move |_| {
@@ -199,6 +201,7 @@ fn Reglages(direction: Option<RdvDirectionDto>, recharger: Callback<()>) -> impl
             annulation_min_heures: nombre_saisi(&annulation.get_untracked(), 48),
             reconfirmation_jours: nombre_saisi(&reconfirmation.get_untracked(), 7),
             dossier_obligatoire: obligatoire.get_untracked(),
+            conservation_mois: nombre_saisi(&conservation.get_untracked(), 12),
         };
         geste(notifications, recharger, async move {
             session::client()
@@ -226,6 +229,7 @@ fn Reglages(direction: Option<RdvDirectionDto>, recharger: Callback<()>) -> impl
             <ChampTexte id="d-delai" libelle="Au plus tard avant le créneau (heures)" valeur=delai genre="number"/>
             <ChampTexte id="d-annul" libelle="Annulation tardive sous (heures) : le créneau n'est pas remis en ligne" valeur=annulation genre="number"/>
             <ChampTexte id="d-reconf" libelle="Demander confirmation (jours avant, 0 = jamais)" valeur=reconfirmation genre="number"/>
+            <ChampTexte id="d-conserv" libelle="Effacer les rendez-vous passés après (mois)" valeur=conservation genre="number"/>
             <Bouton on_click=enregistrer>"Enregistrer"</Bouton>
         </details>
     }

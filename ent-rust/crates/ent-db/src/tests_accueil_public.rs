@@ -175,6 +175,18 @@ async fn rendez_vous_de_bout_en_bout() {
         .rdv_insc_par_lien(Uuid::new_v4(), &secret)
         .await
         .is_err());
+    // Passé la durée de conservation, les rendez-vous et leurs liens sont effacés.
+    sqlx::query(
+        "UPDATE ent_rdv_insc SET debut = now() - interval '2 years', fin = now() - interval '2 years'
+          WHERE etablissement_id = $1 AND direction_id = $2",
+    )
+    .bind(etab)
+    .bind(d.id)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(ent.purger_accueil_public().await.unwrap() >= 1);
+    assert!(ent.rdv_insc_par_lien(etab, &secret).await.is_err());
     // Un professeur ne gère rien.
     assert!(matches!(
         ent.rdv_insc_liste_for_actor(etab, c.prof.user_id, "prof", "", false)

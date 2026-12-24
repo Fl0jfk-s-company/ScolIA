@@ -8,7 +8,7 @@ use ent_types::accueil_public::*;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::accueil_public::{invitation_ics, mettre_en_file, nouveau_lien, Message};
+use crate::accueil_public::{invitation_ics, mettre_en_file, nouveau_lien, tracer, Message};
 use crate::inscriptions::{commit, db, invalide, normaliser_email};
 use crate::rdv_inscription::{destinataires, heure, texte};
 use crate::service::{EntDbError, PgEnt};
@@ -41,10 +41,12 @@ struct Edition {
     texte_accueil: String,
     destinataires: Vec<String>,
     max_personnes: i32,
+    conservation_mois: i32,
 }
 
 const COLS_ED: &str =
-    "id, titre, jour, statut, adresse, plan_url, telephone, texte_accueil, destinataires, max_personnes";
+    "id, titre, jour, statut, adresse, plan_url, telephone, texte_accueil, destinataires, max_personnes, \
+     conservation_mois";
 
 impl Edition {
     fn reglages(&self) -> PoEditionBody {
@@ -57,6 +59,7 @@ impl Edition {
             texte_accueil: self.texte_accueil.clone(),
             destinataires: self.destinataires.clone(),
             max_personnes: self.max_personnes,
+            conservation_mois: self.conservation_mois,
         }
     }
 }
@@ -626,16 +629,19 @@ impl PgEnt {
         if !(1..=20).contains(&max) {
             return Err(invalide("de 1 à 20 personnes par inscription"));
         }
+        if !(0..=60).contains(&b.conservation_mois) {
+            return Err(invalide("conservation : de 1 à 60 mois"));
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let requete = match id {
             None => format!(
                 "INSERT INTO ent_po_edition (id, etablissement_id, titre, jour, adresse, plan_url, telephone,
-                     texte_accueil, destinataires, max_personnes)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING {COLS_ED}"
+                     texte_accueil, destinataires, max_personnes, conservation_mois)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING {COLS_ED}"
             ),
             Some(_) => format!(
                 "UPDATE ent_po_edition SET titre = $3, jour = $4, adresse = $5, plan_url = $6, telephone = $7,
-                        texte_accueil = $8, destinataires = $9, max_personnes = $10
+                        texte_accueil = $8, destinataires = $9, max_personnes = $10, conservation_mois = $11
                   WHERE id = $1 AND etablissement_id = $2 AND statut <> 'archivee' RETURNING {COLS_ED}"
             ),
         };
@@ -650,11 +656,24 @@ impl PgEnt {
             .bind(texte(&b.texte_accueil, 2000, "texte d'accueil trop long")?)
             .bind(destinataires(&b.destinataires)?)
             .bind(max)
+            .bind(match b.conservation_mois {
+                0 => conservation_par_defaut(),
+                m => m,
+            })
             .fetch_optional(&mut *tx)
             .await
             .map_err(db)?;
         let e = e.ok_or_else(introuvable)?;
         let dto = self.po_edition_dto(&mut tx, etab, &e).await?;
+        tracer(
+            &mut tx,
+            etab,
+            actor,
+            role,
+            "portes_ouvertes_reglage",
+            "Réglage d'une édition de portes ouvertes",
+        )
+        .await?;
         commit(tx).await?;
         Ok(dto)
     }
@@ -687,6 +706,15 @@ impl PgEnt {
         if n == 0 {
             return Err(invalide("édition archivée ou introuvable"));
         }
+        tracer(
+            &mut tx,
+            etab,
+            actor,
+            role,
+            "portes_ouvertes_statut",
+            &format!("Portes ouvertes passées en « {statut} »"),
+        )
+        .await?;
         commit(tx).await
     }
 
@@ -790,6 +818,11 @@ impl PgEnt {
         edition: Uuid,
     ) -> Result<PoPlanningDto, EntDbError> {
         self.po_exiger_jour_j(etab, actor, role).await?;
+        // Les avis des familles ne regardent que ceux qui gèrent les inscriptions, pas l'accueil du jour.
+        let voit_avis = self
+            .ins_exiger(etab, actor, role, Action::InscriptionsGerer)
+            .await
+            .is_ok();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = edition_tx(&mut tx, etab, edition).await?;
         #[derive(sqlx::FromRow)]
@@ -855,8 +888,8 @@ impl PgEnt {
                     niveau_enfant: v.niveau_enfant,
                     origine: v.origine,
                     statut: v.statut,
-                    avis_note: v.avis_note,
-                    avis_commentaire: v.avis_commentaire,
+                    avis_note: v.avis_note.filter(|_| voit_avis),
+                    avis_commentaire: v.avis_commentaire.filter(|_| voit_avis),
                 });
             }
         }
@@ -901,6 +934,18 @@ impl PgEnt {
         let s = saisie(b, 20)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let edition = prendre_creneau_tx(&mut tx, etab, b.creneau_id, Some(visite), false).await?;
+        // Adresse corrigée : les liens partis à l'ancienne ne doivent plus rien ouvrir.
+        sqlx::query(
+            "DELETE FROM ent_accueil_public_jeton j USING ent_po_visite v
+              WHERE j.etablissement_id = $1 AND j.objet = 'visite' AND j.objet_id = $2
+                AND v.etablissement_id = j.etablissement_id AND v.id = j.objet_id AND lower(v.email) <> lower($3)",
+        )
+        .bind(etab)
+        .bind(visite)
+        .bind(&s.email)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         let n = sqlx::query(
             "UPDATE ent_po_visite SET creneau_id = $3, nom = $4, prenom = $5, email = $6, telephone = $7,
                     nb_personnes = $8, niveau_enfant = $9
@@ -1019,12 +1064,16 @@ impl PgEnt {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        sqlx::query("DELETE FROM ent_po_affectation WHERE etablissement_id = $1 AND id = $2")
+        let n = sqlx::query("DELETE FROM ent_po_affectation WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(id)
             .execute(&mut *tx)
             .await
-            .map_err(db)?;
+            .map_err(db)?
+            .rows_affected();
+        if n == 0 {
+            return Err(introuvable());
+        }
         commit(tx).await
     }
 
@@ -1177,6 +1226,17 @@ impl PgEnt {
     ) -> Result<String, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
             .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        tracer(
+            &mut tx,
+            etab,
+            actor,
+            role,
+            "portes_ouvertes_export",
+            "Export CSV des visiteurs des portes ouvertes",
+        )
+        .await?;
+        commit(tx).await?;
         let p = self
             .po_planning_for_actor(etab, actor, role, edition)
             .await?;

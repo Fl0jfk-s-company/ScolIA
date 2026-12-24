@@ -8,7 +8,7 @@ use ent_types::accueil_public::*;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::accueil_public::{invitation_ics, mettre_en_file, nouveau_lien, Message};
+use crate::accueil_public::{invitation_ics, mettre_en_file, nouveau_lien, tracer, Message};
 use crate::inscriptions::{commit, db, invalide, normaliser_email};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
@@ -63,10 +63,12 @@ struct Direction {
     annulation_min_heures: i32,
     reconfirmation_jours: i32,
     dossier_obligatoire: bool,
+    conservation_mois: i32,
 }
 
 const COLS_DIR: &str = "id, code, libelle, actif, motif, lieu, adresse, telephone, texte_accueil, destinataires, \
-     horizon_jours, delai_min_heures, annulation_min_heures, reconfirmation_jours, dossier_obligatoire";
+     horizon_jours, delai_min_heures, annulation_min_heures, reconfirmation_jours, dossier_obligatoire, \
+     conservation_mois";
 
 impl Direction {
     fn dto(self) -> RdvDirectionDto {
@@ -87,6 +89,7 @@ impl Direction {
                 annulation_min_heures: self.annulation_min_heures,
                 reconfirmation_jours: self.reconfirmation_jours,
                 dossier_obligatoire: self.dossier_obligatoire,
+                conservation_mois: self.conservation_mois,
             },
         }
     }
@@ -360,6 +363,7 @@ impl PgEnt {
             || !(0..=720).contains(&b.delai_min_heures)
             || !(0..=336).contains(&b.annulation_min_heures)
             || !(0..=30).contains(&b.reconfirmation_jours)
+            || !(0..=60).contains(&b.conservation_mois)
         {
             return Err(invalide("délai hors des bornes"));
         }
@@ -367,12 +371,12 @@ impl PgEnt {
         let d: Direction = sqlx::query_as(&format!(
             "INSERT INTO ent_rdv_insc_direction (id, etablissement_id, code, libelle, actif, motif, lieu, adresse,
                  telephone, texte_accueil, destinataires, horizon_jours, delai_min_heures, annulation_min_heures,
-                 reconfirmation_jours, dossier_obligatoire)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+                 reconfirmation_jours, dossier_obligatoire, conservation_mois)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
              ON CONFLICT (etablissement_id, code) DO UPDATE SET libelle = $4, actif = $5, motif = $6, lieu = $7,
                  adresse = $8, telephone = $9, texte_accueil = $10, destinataires = $11, horizon_jours = $12,
                  delai_min_heures = $13, annulation_min_heures = $14, reconfirmation_jours = $15,
-                 dossier_obligatoire = $16
+                 dossier_obligatoire = $16, conservation_mois = $17
              RETURNING {COLS_DIR}"
         ))
         .bind(Uuid::new_v4())
@@ -391,9 +395,22 @@ impl PgEnt {
         .bind(b.annulation_min_heures)
         .bind(b.reconfirmation_jours)
         .bind(b.dossier_obligatoire)
+        .bind(match b.conservation_mois {
+            0 => conservation_par_defaut(),
+            m => m,
+        })
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
+        tracer(
+            &mut tx,
+            etab,
+            actor,
+            role,
+            "rdv_inscription_reglage",
+            "Réglage des rendez-vous d'inscription",
+        )
+        .await?;
         commit(tx).await?;
         Ok(d.dto())
     }
@@ -931,6 +948,7 @@ impl PgEnt {
             regime: String,
             etablissement_origine: String,
             dossier_id: Option<Uuid>,
+            fratrie_ids: Vec<Uuid>,
             fratrie: Vec<String>,
             note_interne: String,
             mot_famille: String,
@@ -951,12 +969,20 @@ impl PgEnt {
             "SELECT r.id, r.direction_id, d.libelle AS direction, r.debut, r.fin, r.statut, r.email,
                     r.responsable_nom, r.telephone, r.eleve_prenom, r.eleve_nom, r.eleve_naissance, r.niveau,
                     r.regime, r.etablissement_origine, r.dossier_id,
-                    ARRAY(SELECT DISTINCT e.prenom || ' ' || e.nom
+                    ARRAY(SELECT e.id
                             FROM ent_personne p
                             JOIN ent_eleve_lien_actif l ON l.etablissement_id = p.etablissement_id AND l.personne_id = p.id
                             JOIN ent_eleve e ON e.etablissement_id = l.etablissement_id AND e.id = l.eleve_id
                            WHERE p.etablissement_id = r.etablissement_id AND lower(p.email) = r.email
-                             AND lower(e.prenom) <> lower(r.eleve_prenom)) AS fratrie,
+                             AND lower(e.prenom) <> lower(r.eleve_prenom)
+                           GROUP BY e.id ORDER BY e.id) AS fratrie_ids,
+                    ARRAY(SELECT e.prenom || ' ' || e.nom
+                            FROM ent_personne p
+                            JOIN ent_eleve_lien_actif l ON l.etablissement_id = p.etablissement_id AND l.personne_id = p.id
+                            JOIN ent_eleve e ON e.etablissement_id = l.etablissement_id AND e.id = l.eleve_id
+                           WHERE p.etablissement_id = r.etablissement_id AND lower(p.email) = r.email
+                             AND lower(e.prenom) <> lower(r.eleve_prenom)
+                           GROUP BY e.id, e.prenom, e.nom ORDER BY e.id) AS fratrie,
                     r.note_interne, r.mot_famille, r.reconfirme_le IS NOT NULL AS reconfirme
                FROM ent_rdv_insc r
                JOIN ent_rdv_insc_direction d ON d.etablissement_id = r.etablissement_id AND d.id = r.direction_id
@@ -971,6 +997,10 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        drop(tx);
+        // Les fiches protégées ne se devinent pas par une fratrie.
+        let lies: Vec<Uuid> = l.iter().flat_map(|l| l.fratrie_ids.clone()).collect();
+        let caches = self.eleves_caches_au_tiers(etab, actor, role, &lies).await?;
         Ok(l.into_iter()
             .map(|l| RdvGestionDto {
                 id: l.id,
@@ -989,7 +1019,13 @@ impl PgEnt {
                 regime: l.regime,
                 etablissement_origine: l.etablissement_origine,
                 dossier_id: l.dossier_id,
-                fratrie: l.fratrie,
+                fratrie: l
+                    .fratrie_ids
+                    .iter()
+                    .zip(l.fratrie)
+                    .filter(|(id, _)| !caches.contains(id))
+                    .map(|(_, nom)| nom)
+                    .collect(),
                 note_interne: l.note_interne,
                 mot_famille: l.mot_famille,
                 reconfirme: l.reconfirme,
@@ -1129,12 +1165,25 @@ impl PgEnt {
             }
             _ => return Err(invalide("action inconnue")),
         }
+        if matches!(b.action.as_str(), "annuler" | "replanifier" | "deplacer") {
+            tracer(
+                &mut tx,
+                etab,
+                actor,
+                role,
+                &format!("rdv_inscription_{}", b.action),
+                "Rendez-vous d'inscription modifié par l'établissement",
+            )
+            .await?;
+        }
         commit(tx).await
     }
 
     /// Tâche horaire : demande de reconfirmation N jours avant (réglage de la direction), une seule fois.
     pub async fn demander_reconfirmations_rdv_insc(&self) -> Result<usize, EntDbError> {
-        let lignes: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        let lignes: Vec<(Uuid, Uuid)> = crate::tenant_tx::lire_par_etablissement(
+            self.pool(),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("reconfirmation_rdv_inscription"),
             "SELECT r.etablissement_id, r.id FROM ent_rdv_insc r
                JOIN ent_rdv_insc_direction d ON d.etablissement_id = r.etablissement_id AND d.id = r.direction_id
               WHERE r.statut = 'confirme' AND r.reconfirmation_demandee_le IS NULL AND r.reconfirme_le IS NULL
@@ -1143,7 +1192,6 @@ impl PgEnt {
                 AND r.cree_le < r.debut - make_interval(days => d.reconfirmation_jours)
               LIMIT 200",
         )
-        .fetch_all(self.pool())
         .await
         .map_err(db)?;
         let mut n = 0;

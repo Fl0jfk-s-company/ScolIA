@@ -260,6 +260,7 @@ fn Reglages(edition: Option<PoEditionDto>, recharger: Callback<()>) -> impl Into
     let d = edition.map(|e| e.reglages).unwrap_or(PoEditionBody {
         titre: "Portes ouvertes".into(),
         max_personnes: 4,
+        conservation_mois: 12,
         ..Default::default()
     });
     let t = |v: String| RwSignal::new(v);
@@ -268,6 +269,7 @@ fn Reglages(edition: Option<PoEditionDto>, recharger: Callback<()>) -> impl Into
     let (telephone, accueil) = (t(d.telephone), t(d.texte_accueil));
     let destinataires = t(d.destinataires.join(", "));
     let max = t(d.max_personnes.to_string());
+    let conservation = t(d.conservation_mois.to_string());
     let enregistrer = Callback::new(move |_| {
         let Some(j) = jour_saisi(&jour.get_untracked()) else {
             notifications.info("Choisissez la date.");
@@ -282,6 +284,7 @@ fn Reglages(edition: Option<PoEditionDto>, recharger: Callback<()>) -> impl Into
             texte_accueil: accueil.get_untracked(),
             destinataires: adresses_saisies(&destinataires.get_untracked()),
             max_personnes: nombre_saisi(&max.get_untracked(), 4),
+            conservation_mois: nombre_saisi(&conservation.get_untracked(), 12),
         };
         geste(notifications, recharger, async move {
             session::client()
@@ -303,6 +306,7 @@ fn Reglages(edition: Option<PoEditionDto>, recharger: Callback<()>) -> impl Into
             <ZoneTexte id="e-texte" libelle="Texte d'accueil" valeur=accueil/>
             <ChampTexte id="e-dest" libelle="Prévenir à chaque inscription (adresses séparées par des virgules)" valeur=destinataires/>
             <ChampTexte id="e-max" libelle="Personnes au plus par inscription" valeur=max genre="number"/>
+            <ChampTexte id="e-conserv" libelle="Effacer les visiteurs après (mois)" valeur=conservation genre="number"/>
             <Bouton on_click=enregistrer>"Enregistrer"</Bouton>
         </details>
     }
