@@ -100,9 +100,9 @@ pub fn PagePlanningService() -> impl IntoView {
             <h2 id="pl-moi">{move || format!("Semaine du {}", date_longue(semaine.get()).to_lowercase())}</h2>
             <div class="anp-actions">
                 <Bouton variante=Variante::Secondaire taille=Taille::Compacte
-                    on_click=Callback::new(move |_| semaine.update(|d| *d = *d - Duration::days(7)))>"Semaine précédente"</Bouton>
+                    on_click=Callback::new(move |_| semaine.update(|d| *d -= Duration::days(7)))>"Semaine précédente"</Bouton>
                 <Bouton variante=Variante::Secondaire taille=Taille::Compacte
-                    on_click=Callback::new(move |_| semaine.update(|d| *d = *d + Duration::days(7)))>"Semaine suivante"</Bouton>
+                    on_click=Callback::new(move |_| semaine.update(|d| *d += Duration::days(7)))>"Semaine suivante"</Bouton>
             </div>
             {move || match mien.get() {
                 None => view! { <Squelette lignes=3 libelle="Chargement de vos services…"/> }.into_any(),

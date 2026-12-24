@@ -66,6 +66,15 @@ async fn suites_d_absence_et_manques_du_personnel() {
     let (st, b) = appel(&app, "POST", &format!("{rsv}/{did}/annulation"), Some(&dir.jeton), None).await;
     assert_eq!(st, StatusCode::OK, "{b}");
 
+    // Conservation des demandes : réglable par la direction, une demande ancienne est purgée.
+    let reglage = format!("{rsv}/reglage");
+    let (st, _) = appel(&app, "PUT", &reglage, Some(&prof.jeton), Some(json!({"annees_apres": 0}))).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, b) = appel(&app, "GET", &reglage, Some(&dir.jeton), None).await;
+    assert_eq!((st, b["annees_apres"].as_i64()), (StatusCode::OK, Some(1)), "{b}");
+    let (st, b) = appel(&app, "PUT", &reglage, Some(&dir.jeton), Some(json!({"annees_apres": 2}))).await;
+    assert_eq!((st, b["annees_apres"].as_i64()), (StatusCode::OK, Some(2)), "{b}");
+
     // Import de la liste du personnel : aperçu sans écriture, création, puis rien à refaire.
     let tableau = "Nom;Prénom;Courriel\nImport;Alice;alice.import@ent.lab\n;Sans;x@ent.lab";
     let (st, _) = appel(&app, "POST", "/personnels/import", Some(&prof.jeton), Some(json!({"contenu": tableau}))).await;

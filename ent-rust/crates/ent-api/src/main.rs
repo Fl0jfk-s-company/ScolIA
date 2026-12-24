@@ -748,6 +748,9 @@ async fn run_api() {
                     Err(e) => tracing::warn!("recalcul des impacts d'absences : {e}"),
                 }
  }
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("remplacements.purge", &instance_id(), || ent.purger_remplacements_echus()).await.transpose() {
+                    tracing::warn!("purge des demandes de remplacement : {e}");
+                }
                 if let Some(r) = ent.tache_de_fond_valeur("absences.purge_pieces", &instance_id(), || ent.purger_echeances(None)).await.transpose() {
  match r {
                     Ok(b) if b.pieces_purgees > 0 || b.messages_supprimes > 0 => {

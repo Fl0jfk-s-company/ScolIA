@@ -28,6 +28,8 @@ pub const ANNUAIRE_PERSONNEL: &str = "/web/personnels/annuaire";
 pub const QUI_APPELER: &str = "/web/personnels/telephones";
 /// Planning de service des personnels et échanges.
 pub const PLANNING_SERVICE: &str = "/web/personnels/planning";
+/// Habilitations et arrivées, pour qui gère les personnels.
+pub const SUIVI_AGENTS: &str = "/web/personnels/suivi";
 /// Organigramme calculé à partir de l'annuaire.
 pub const ORGANIGRAMME: &str = "/web/personnels/organigramme";
 /// Mon espace du personnel (socle 6, P11f) : notifications, photo, contacts d'urgence.
@@ -644,6 +646,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             PLANNING_SERVICE,
             NomIcone::Agenda,
         ));
+        if moteur.peut_gerer_personnels() {
+            v.push(entree("Suivi des agents", SUIVI_AGENTS, NomIcone::Personne));
+        }
         v.push(entree("Missions", MISSIONS_PERSONNEL, NomIcone::Personne));
         v.push(entree(
             "Mon espace",

@@ -124,6 +124,7 @@ pub mod personnels_renouvellement;
 pub mod personnels_repartition;
 pub mod personnels_revue;
 pub mod personnels_services;
+pub mod personnels_suivi;
 pub mod pilotage;
 pub mod portail;
 pub mod propositions;

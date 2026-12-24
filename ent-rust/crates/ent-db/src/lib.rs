@@ -741,6 +741,7 @@ pub mod personnels_import;
 pub mod remplacements_surveillants;
 /// Annuaire téléphonique « Qui appeler ? » (numéros professionnels).
 pub mod annuaire_telephones;
+pub mod personnels_suivi;
 pub mod personnels_delegations;
 pub mod personnels_depart;
 pub mod auto_taches;

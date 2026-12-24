@@ -114,6 +114,7 @@ pub mod personnels_missions;
 pub mod personnels_moi;
 pub mod personnels_repartition;
 pub mod personnels_revue;
+pub mod personnels_suivi;
 pub mod personnels_types_mission;
 pub mod pilotage;
 pub mod planning_service;

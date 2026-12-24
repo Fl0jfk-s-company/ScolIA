@@ -19,6 +19,7 @@ mod personnels;
 mod personnels_delegations;
 mod personnels_depart;
 mod annuaire_telephones;
+mod personnels_suivi;
 mod remplacements_surveillants;
 mod personnels_planning;
 mod personnels_renouvellement;
