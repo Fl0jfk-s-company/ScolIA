@@ -720,7 +720,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree("Courrier", REGISTRE_COURRIER, NomIcone::Messages));
     }
     // Courriers et listes : le serveur ne propose à chacun que ce qu'il peut produire.
-    if droits.personnel {
+    if droits.personnel && moteur.peut_produire_courriers() {
         v.push(entree("Courriers et listes", COURRIERS, NomIcone::Messages));
     }
     if droits.personnel && moteur.peut_lire_periscolaire() {

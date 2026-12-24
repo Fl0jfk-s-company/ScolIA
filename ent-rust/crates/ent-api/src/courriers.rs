@@ -13,7 +13,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use ent_courriers::{composer, contenu, contenu_fige, modele, Entete, Erreur, Forme, Modele, Reglage, Valeurs, MODELES};
 use ent_db::courriers::CibleCourrier;
-use ent_pdf::{rendre_document, Habillage, Meta};
+use ent_pdf::{rendre_document, Meta};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -181,9 +181,10 @@ async fn produire(s: &AppState, se: &EntSession, m: &'static Modele, d: Demande)
         },
         signataire: None,
     };
+    let habillage = s.ent.habillage_documents(se.etablissement_id).await.map_err(map_db)?;
     let octets = rendre_document(
-        Meta { titre: m.titre.into(), auteur: p.etablissement.clone(), creation: None },
-        &Habillage::simple(&p.etablissement),
+        Meta { titre: m.titre.into(), auteur: p.etablissement, creation: None },
+        &habillage,
         &contenu(compose, entete),
     );
     Ok(octets)
@@ -257,11 +258,7 @@ async fn piece_pdf(
         "classement" => ("Fin de la procédure", Forme::Lettre),
         _ => ("Courrier de procédure disciplinaire", Forme::Lettre),
     };
-    let etablissement = s
-        .ent
-        .courrier_nom_etablissement(se.etablissement_id)
-        .await
-        .map_err(map_db)?;
+    let habillage = s.ent.habillage_documents(se.etablissement_id).await.map_err(map_db)?;
     let entete = Entete {
         reference: Some(proc.numero.clone()),
         lieu_date: Some(format!("Le {}", x.emise_le.format("%d/%m/%Y"))),
@@ -269,8 +266,8 @@ async fn piece_pdf(
         signataire: None,
     };
     let octets = rendre_document(
-        Meta { titre: titre.into(), auteur: etablissement.clone(), creation: None },
-        &Habillage::simple(&etablissement),
+        Meta { titre: titre.into(), auteur: habillage.etablissement.clone(), creation: None },
+        &habillage,
         &contenu_fige(titre, &x.contenu, forme, entete),
     );
     Ok(fichier("piece-disciplinaire", octets))

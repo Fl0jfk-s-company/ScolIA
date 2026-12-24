@@ -142,15 +142,6 @@ impl PgEnt {
         }
     }
 
-    /// Nom officiel de l'établissement, pour l'en-tête d'un document.
-    pub async fn courrier_nom_etablissement(&self, etab: Uuid) -> Result<String, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let mut p = CourrierPrepare::default();
-        let jour = self.aujourdhui_etablissement(etab).await?;
-        communs(&mut tx, etab, Uuid::nil(), jour, &mut p).await?;
-        Ok(p.etablissement)
-    }
-
     /// Réglage de l'établissement pour ce document (vide : texte fourni).
     pub async fn courrier_reglage_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, m: &Modele) -> Result<Reglage, EntDbError> {
         self.courrier_exiger(etab, acteur, role, m).await?;
