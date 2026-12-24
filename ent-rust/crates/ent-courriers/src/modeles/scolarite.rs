@@ -353,7 +353,7 @@ Nom et signature :",
             opt("classe", "Classe"),
             opt("responsable", "Payeur"),
         ],
-        tables: &[tab("factures", &["Facture", "Montant", "Réglé", "Reste"])],
+        tables: &[tab("factures", &["Facture", "Montant", "Réglé ou déduit", "Reste"])],
         corps: "= Élève : {eleve}
 = Classe : {classe}
 = Payeur : {responsable}
@@ -361,7 +361,7 @@ Nom et signature :",
 @table factures
 
 = Total facturé : {total_facture}
-= Total réglé : {total_regle}
+= Total réglé ou déduit (avoirs) : {total_regle}
 
 > Reste à payer à ce jour : {reste}.
 

@@ -182,7 +182,7 @@ Nous prenons acte de votre décision de ne pas réinscrire {eleve} pour l'année
 
 ?demande_le Votre demande est datée du {demande_le}.
 
-Le certificat de radiation vous sera remis à la fin de la scolarité dans notre établissement, sur demande de l'établissement d'accueil. Les sommes restant dues le demeurent selon le contrat de scolarisation.
+Le certificat de radiation vous sera remis à la fin de la scolarité dans notre établissement. Les sommes restant dues le demeurent selon le contrat de scolarisation.
 
 Nous souhaitons à {eleve} une bonne continuation.
 

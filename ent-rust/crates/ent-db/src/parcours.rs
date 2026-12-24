@@ -7,7 +7,7 @@
 
 use std::collections::BTreeSet;
 
-use chrono::{NaiveDate, Utc};
+use chrono::NaiveDate;
 use ent_auth::Action;
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
@@ -278,7 +278,7 @@ impl PgEnt {
             ids.insert(*e);
         }
         if let Some(c) = classe.map(str::trim).filter(|c| !c.is_empty()) {
-            let jour = Utc::now().date_naive();
+            let jour = self.aujourdhui_etablissement(a.etablissement_id).await?;
             let liste = self
                 .list_trombi_classe_for_actor(a.etablissement_id, a.user_id, a.role, c, jour)
                 .await?;
@@ -783,13 +783,7 @@ impl PgEnt {
             donnees.push(donnee(format!("{PREFIXE_SIGNATAIRE}{i:02}"), s.nom));
         }
         // Élève majeur : son propre exemplaire ; sinon les titulaires de l'autorité parentale.
-        let majeur: bool =
-            sqlx::query_scalar("SELECT ($1::date + INTERVAL '18 years') <= $2::date")
-                .bind(naissance)
-                .bind(jour)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)?;
+        let majeur = crate::eleve_photo::majeur_ou_emancipe_tx(&mut tx, a.etablissement_id, eleve, jour).await?;
         let destinataires: Vec<DestinataireDoc> = if majeur {
             let p: Option<(Uuid, bool)> = sqlx::query_as(
                 "SELECT id, user_id IS NOT NULL FROM ent_personne

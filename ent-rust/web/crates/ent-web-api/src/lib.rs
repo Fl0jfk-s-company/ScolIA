@@ -53,14 +53,12 @@ mod comptabilite_recurrences;
 mod comptabilite_regie;
 mod comptabilite_reglementaire;
 mod comptabilite_tresorerie;
+mod courriers;
 mod demandes;
 mod discipline_d1;
 mod discipline_d2;
 mod discipline_d3;
 mod discipline_vs;
-mod courriers;
-mod imprimes;
-mod parcours;
 mod documents_coffre;
 mod documents_courrier;
 mod documents_identite;
@@ -91,6 +89,7 @@ mod finances_comptes;
 pub mod finances_grilles;
 mod frm;
 mod imports_sts;
+mod imprimes;
 mod inclusion;
 mod individu;
 mod inscriptions;
@@ -105,6 +104,7 @@ mod orientation_param;
 mod orientation_parcoursup;
 mod orientation_suivi;
 mod paiements_mandats;
+mod parcours;
 mod personnels_annuaire;
 mod personnels_arrivee;
 mod personnels_invitation;
@@ -205,17 +205,12 @@ pub use communication::{
     FilMessages, LibelleEleve, MessageFil, ModeleMessage, PieceMessage,
 };
 pub use communication_suivi::{FilNonTraite, LienAVerifier, NotificationRecue, ReglagePlageCalme};
+pub use courriers::{
+    ApercuCourrier, ChampCourrier, CibleCourrier, CourrierPrepare, DemandeCourrier,
+    DestinataireCourrier, ModeleCourrier, ReglageCourrier, TableCourrier,
+};
 pub use dispenses_presence::{
     CibleDispensePresence, DemandeDispensePresence, DispensePresence, ADRESSE_DISPENSES,
-};
-pub use imprimes::Imprime;
-pub use parcours::{
-    BilanParcours, CertificatParcours, LigneParcours, LigneSaisie, ListeParcours, Parcours,
-    SignataireParcours,
-};
-pub use courriers::{
-    ApercuCourrier, ChampCourrier, CibleCourrier, CourrierPrepare, DemandeCourrier, DestinataireCourrier,
-    ModeleCourrier, ReglageCourrier, TableCourrier,
 };
 pub use documents_coffre::{lien_export_coffre, lien_fichier_coffre};
 pub use dossier::ResultatLien;
@@ -260,7 +255,12 @@ pub use examens_speciales::{
     NouvelleFraudeDto, NouvelleNoteOralDto, NouvelleSituationDto, PassageOralDto,
     PropositionPlanningDto, SignatureFraudeDto, SituationDto, SujetOralDto,
 };
+pub use imprimes::Imprime;
 pub use paie_rh16::lien_pdf_mon_bulletin;
+pub use parcours::{
+    BilanParcours, CertificatParcours, LigneParcours, LigneSaisie, ListeParcours, Parcours,
+    SignataireParcours,
+};
 pub use personnels_arrivee::{lire_correspondances, ResultatCreationAgent};
 pub use registre_statistiques::{
     adresse_export_employeur, adresse_registre_csv, LigneRegistreAppel, StatClasseAssiduite,

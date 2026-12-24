@@ -25,7 +25,7 @@ impl PgEnt {
         role: &str,
         classe: &str,
     ) -> Result<Vec<PortraitClasse>, EntDbError> {
-        let jour = chrono::Utc::now().date_naive();
+        let jour = self.aujourdhui_etablissement(etab).await?;
         let mut liste = self
             .list_trombi_classe_for_actor(etab, acteur, role, classe, jour)
             .await?;
@@ -62,7 +62,7 @@ impl PgEnt {
         classe: &str,
         contexte: &str,
     ) -> Result<(Vec<crate::sante_s2c::FicheUrgenceV2>, usize), EntDbError> {
-        let jour = chrono::Utc::now().date_naive();
+        let jour = self.aujourdhui_etablissement(etab).await?;
         let liste = self
             .list_trombi_classe_for_actor(etab, acteur, role, classe, jour)
             .await?;
