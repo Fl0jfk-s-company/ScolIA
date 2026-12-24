@@ -306,6 +306,22 @@ pub const NATURES: &[NatureDeclaree] = &[
         ..BASE
     },
     NatureDeclaree {
+        code: "dos.fiche_rentree",
+        socle: 4,
+        objet_type: "fiche_rentree",
+        gabarit: "Fiche de rentrée à remplir",
+        variables: &[],
+        destinataires: "le titulaire de l'autorité parentale dont c'est la fiche (une tâche par titulaire, tous ses enfants)",
+        cardinalite: Cardinalite::ParResponsable,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: Some(72),
+        action: Some(ActionDeclaree::Lien { libelle: "Remplir la fiche", lien: "/web/fiche-rentree" }),
+        file_repli: FILE_JUSTIFICATIFS,
+        public_famille: true,
+        ..BASE
+    },
+    NatureDeclaree {
         code: "vs.trancher_justificatif",
         socle: 12,
         objet_type: "absence",

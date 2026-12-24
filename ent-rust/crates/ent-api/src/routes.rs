@@ -838,6 +838,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::messagerie_m2_m4::routes());
     let r = r.merge(crate::internat::routes());
     let r = r.merge(crate::accueil::routes());
+    // Socle 4, lot A8 : fiche de rentrée des familles (`fiche_rentree.rs`).
+    let r = r.merge(crate::fiche_rentree::routes());
     // Socle 33, lot VI1c : visio, salle d'un rendez-vous (`visio.rs`).
     let r = r.merge(crate::visio::routes());
     // Socle 42, lot V0c : prestataires, devis, commandes, avenants, boîte de réception (`voyages_achats.rs`).
@@ -946,6 +948,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::examens_ex14::routes());
     let r = r.merge(crate::examens_ex15::routes());
     let r = r.merge(crate::examens_ex16::routes());
+    let r = r.merge(crate::examens_ex13::routes());
     let r = r.merge(crate::orientation_or1::routes());
     let r = r.merge(crate::orientation_or2::routes());
     let r = r.merge(crate::orientation_or3::routes());
@@ -1076,8 +1079,29 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::personnels_repartition::routes());
     // Exports CSV des personnels (socle 6, lot P9 : `personnels_export.rs`).
     let r = r.merge(crate::personnels_export::routes());
+    // Relevés bancaires et rapprochement (socle 25, lots P5a et P5b : `paiements_banque.rs`).
+    let r = r.merge(crate::paiements_banque::routes());
+    // Pilotage agrégé des paiements (socle 25, lot P11 : `paiements_pilotage.rs`).
+    let r = r.merge(crate::paiements_pilotage::routes());
+    // Procédures de surendettement (socle 25, lot P13 : `paiements_surendettement.rs`).
+    let r = r.merge(crate::paiements_surendettement::routes());
+    // Caisses (socle 25, lot P1a : `paiements_caisse.rs`).
+    let r = r.merge(crate::paiements_caisse::routes());
+    // Règlements, reçus et quittances (socle 25, lot P1d : `paiements_reglement.rs`).
+    let r = r.merge(crate::paiements_reglement::routes());
+    // Porte-monnaie de cantine (P9) et attestations (P10).
+    let r = r.merge(crate::paiements_porte_monnaie::routes());
+    let r = r.merge(crate::paiements_attestation::routes());
     // Mandats SEPA électroniques et papier (socle 25, lot P2 : `paiements_mandats.rs`).
     let r = r.merge(crate::paiements_mandats::routes());
+    // Créancier, pré-notifications et lots de prélèvements (socle 25, lots P3a et P3b : `paiements_prelevements.rs`).
+    let r = r.merge(crate::paiements_prelevements::routes());
+    // R-transactions SEPA (socle 25, lot P4 : `paiements_rtransactions.rs`).
+    let r = r.merge(crate::paiements_rtransactions::routes());
+    // Situations de recouvrement, crédits et remboursements (socle 25, lots P6a et P7 : `paiements_recouvrement.rs`).
+    let r = r.merge(crate::paiements_recouvrement::routes());
+    // Plans d'apurement, dossiers de recouvrement, tableau des impayés (socle 25, lots P6b et P6c : `paiements_plans.rs`).
+    let r = r.merge(crate::paiements_plans::routes());
     // Stages (socle 39, lot ST1 (a) : `stages.rs`).
     let r = r.merge(crate::stages::routes());
     // Socle 7, lot D3 : vérification publique des documents (routes SANS session, liste fermée de la matrice).
@@ -1088,6 +1112,8 @@ pub fn router() -> Router<AppState> {
     // Socle 51, lots PBA9 et PBA10 : suivi de l'apprenti, livret, dérogations de travaux réglementés (routes avec session).
     let r = r.merge(crate::apprentissage_suivi::routes());
     let r = r.merge(crate::apprentissage_contrats::routes());
+    let r = r.merge(crate::postbac_statut::routes());
+    let r = r.merge(crate::postbac_crous::routes());
     // Socle 51, PBA9 : routes PUBLIQUES du maître d'apprentissage (jeton de lien nominatif ; liste fermée de la matrice).
     let r = r.merge(crate::apprentissage_maitre::routes());
     // Socle 11, lot MB3a : associations de domaine des applis mobiles (production comprise).

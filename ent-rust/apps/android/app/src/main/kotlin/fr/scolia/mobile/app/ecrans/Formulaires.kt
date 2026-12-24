@@ -54,6 +54,7 @@ import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.formulairePourRepondre
 import fr.scolia.mobile.core.formulairesARepondre
 import fr.scolia.mobile.core.repondreFormulaire
+import fr.scolia.mobile.core.repondreFormulaireAnonyme
 import kotlinx.coroutines.launch
 
 /**
@@ -107,6 +108,9 @@ private fun EcranRemplir(modele: AppModele, a: ARepondre, retour: () -> Unit) {
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(onClick = retour, modifier = Modifier.heightIn(min = 48.dp)) { Text("‹ Formulaires") }
         Titre(a.titre)
+        if (a.anonyme) {
+            Text(Formulaires.NOTICE_ANONYME, Modifier.testTag("formulaire-anonyme"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         val r = recu
         if (r != null) {
             Card(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("formulaire-recu")) {
@@ -145,9 +149,9 @@ private fun EcranRemplir(modele: AppModele, a: ARepondre, retour: () -> Unit) {
                     tente = true
                     if (erreurs.isEmpty() && web.isEmpty()) confirmer = true
                 },
-                enabled = !envoi && web.isEmpty(),
+                enabled = !envoi && web.isEmpty() && !(a.anonyme && a.dejaRepondu),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("formulaire-envoyer"),
-            ) { Text(if (a.dejaRepondu) "Remplacer ma réponse" else "Envoyer") }
+            ) { Text(if (a.anonyme) "Envoyer ma participation" else if (a.dejaRepondu) "Remplacer ma réponse" else "Envoyer") }
 
             if (confirmer) {
                 val corps = Formulaires.corps(a.eleveId, st, etat)
@@ -165,8 +169,12 @@ private fun EcranRemplir(modele: AppModele, a: ARepondre, retour: () -> Unit) {
                                 portee.launch {
                                     erreur = null
                                     try {
-                                        recu = modele.cles.executer(Formulaires.intention(a.formulaireId, corps)) { k ->
-                                            client.repondreFormulaire(a.formulaireId, corps, k)
+                                        recu = if (a.anonyme) {
+                                            client.repondreFormulaireAnonyme(a.formulaireId, Formulaires.corpsAnonyme(corps))
+                                        } else {
+                                            modele.cles.executer(Formulaires.intention(a.formulaireId, corps)) { k ->
+                                                client.repondreFormulaire(a.formulaireId, corps, k)
+                                            }
                                         }
                                     } catch (e: ErreurApi.NonAuthentifie) {
                                         modele.sessionPerdue()

@@ -115,7 +115,7 @@ async fn exceptions(
     Query(q): Query<Annee>,
 ) -> Res<Json<Vec<ExceptionDto>>> {
     st.ent
-        .exceptions_for_actor(s.etablissement_id, s.user_id, &s.role, q.annee_scolaire)
+        .exceptions_facturation_for_actor(s.etablissement_id, s.user_id, &s.role, q.annee_scolaire)
         .await
         .map(Json)
         .map_err(map_db)

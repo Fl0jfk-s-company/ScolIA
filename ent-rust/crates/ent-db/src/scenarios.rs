@@ -2801,11 +2801,13 @@ async fn facture_et_bourse_notifient_les_responsables() {
             .any(|m| m.kind == "quittance" && m.source_id == Some(quittance.id)),
         "l'encaissement doit notifier la quittance à la famille"
     );
+    // Socle 26, BA0 (BD-03) : plus aucun courriel ni push aux responsables sur une décision de bourse (fuite à l'autre
+    // parent, au tiers lié, sur un écran verrouillé) ; l'information passera par `aide.decision` (lot BA2).
     assert!(
-        mails
+        !mails
             .iter()
-            .any(|m| m.kind == "bourse_acceptee" && m.source_id == Some(bourse.id)),
-        "la décision de bourse doit être notifiée aux responsables"
+            .any(|m| m.kind.starts_with("bourse_") && m.source_id == Some(bourse.id)),
+        "la décision de bourse ne doit plus être notifiée aux responsables (BD-03)"
     );
 }
 

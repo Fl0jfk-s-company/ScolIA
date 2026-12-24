@@ -1096,7 +1096,10 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         // Hors de la passe : l'aperçu verrouille les foyers et s'annule lui-même.
-        self.annoncer_lot_prelevement(etab, jour).await?;
+        // La passe est déjà enregistrée : une annonce en échec se note sans la faire échouer.
+        if let Err(e) = self.annoncer_lot_prelevement(etab, jour).await {
+            tracing::warn!(%etab, "annonce du lot de prélèvements : {e}");
+        }
         Ok(bilan)
     }
 
@@ -1133,7 +1136,7 @@ impl PgEnt {
 
     // -- Gestes (EQ009) ----------------------------------------------------------
 
-    pub async fn exceptions_for_actor(
+    pub async fn exceptions_facturation_for_actor(
         &self,
         etab: Uuid,
         actor: Uuid,

@@ -105,6 +105,15 @@ public struct JourAlternance: Decodable, Equatable, Identifiable, Sendable {
     public init(jour: String, lieu: String) { self.jour = jour; self.lieu = lieu }
 }
 
+/// `GET /postbac/mon-statut` : une période du statut d'apprenant de l'apprenti (`au` absent tant qu'elle est ouverte).
+public struct PeriodeStatutMobile: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let statut: String
+    public let du: String
+    public let au: String?
+    public init(id: String, statut: String, du: String, au: String?) { self.id = id; self.statut = statut; self.du = du; self.au = au }
+}
+
 public extension Module {
     static let apprentissage = Module(id: "apprentissage", titre: "Apprentissage", ordre: 192, symbole: "list.bullet")
 }
@@ -116,6 +125,7 @@ public enum CheminsApprentissage {
     public static func monCalendrier(du: String, au: String) -> String {
         "/apprentissage/mon-calendrier?du=\(seg(du))&au=\(seg(au))"
     }
+    public static let monStatut = "/postbac/mon-statut"
     public static func monLivret(_ id: String) -> String { "/apprentissage/mon-livret/\(seg(id))" }
 }
 
@@ -125,6 +135,7 @@ public extension ApiClient {
     func monCalendrierAlternance(du: String, au: String) async throws -> [JourAlternance] {
         try await get(CheminsApprentissage.monCalendrier(du: du, au: au))
     }
+    func monStatutApprenant() async throws -> [PeriodeStatutMobile] { try await get(CheminsApprentissage.monStatut) }
     func contratsSuivis() async throws -> [ContratSuiviMobile] { try await get(CheminsApprentissage.contrats) }
     func alertesApprentissage() async throws -> [AlerteMobile] { try await get(CheminsApprentissage.alertes) }
 }
@@ -179,6 +190,22 @@ public enum Apprentissage {
         case "conge": return "Congé"
         default: return lieu
         }
+    }
+
+    public static func libelleStatut(_ statut: String) -> String {
+        switch statut {
+        case "scolaire": return "Élève"
+        case "etudiant": return "Étudiant"
+        case "apprenti": return "Apprenti"
+        case "apprenti_sans_contrat": return "Apprenti sans contrat"
+        case "stagiaire_formation_continue": return "Stagiaire de la formation continue"
+        default: return "Autre"
+        }
+    }
+
+    public static func libellePeriode(du: String, au: String?) -> String {
+        if let au { return "du \(du) au \(au) (exclu)" }
+        return "depuis le \(du)"
     }
 
     public static func libelleRole(_ role: String) -> String { role == "apprenti" ? "Vous" : "Formateur" }

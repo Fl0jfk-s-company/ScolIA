@@ -2386,7 +2386,9 @@ async fn deux_mandats_actifs_exigent_une_designation() {
     let (u, r) = compta(&c);
     let f = foyer(&ent, etab, "Compte à deux mandats").await;
     let enfant = eleve(&ent, etab, "Mandats", d(2015, 3, 1), "externe").await;
-    payeur_compte(&ent, etab, enfant, c.parent_lea.user_id, f, 100).await;
+    // Tous deux payeurs du compte : un mandat dont le titulaire n'y paie plus ne compte pas.
+    payeur_compte(&ent, etab, enfant, c.parent_lea.user_id, f, 50).await;
+    payeur_compte(&ent, etab, enfant, c.parent_tom.user_id, f, 50).await;
     let choix = || async {
         let mut conn = ent.pool_verif().acquire().await.unwrap();
         crate::facturation_comptes_eleve::mandat_a_prelever(&mut conn, etab, f).await.unwrap()

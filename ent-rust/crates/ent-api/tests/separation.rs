@@ -633,6 +633,12 @@ fn specs_domaine_eleve_dossier() -> Vec<Spec> {
 
 #[test]
 fn domaine_eleve_dossier() {
+    // L'élève ouvre d'abord « Mes espaces », qui crée sa fiche de personne : elle ne doit pas lui ouvrir `/dossier/moi/*`.
+    // Sans cet appel, le résultat dépendait de l'ordre des tests (fiche créée ou non par `domaine_espaces`).
+    if let Some(m) = monde() {
+        let rep = rt().block_on(m.appel("GET", "/espaces", Some(m.jeton(Eleve)), None));
+        assert!(rep.est_succes(), "l'élève ouvre ses espaces : {}", rep.statut);
+    }
     jouer("élève / dossier", &specs_domaine_eleve_dossier());
 }
 
@@ -757,6 +763,12 @@ fn specs_domaine_accords() -> Vec<Spec> {
             "POST",
             "/accords/retirer",
             Some(r#"{"objet_code":"droit_image","eleve_id":"{eleve}"}"#),
+        ),
+        ecrire_sur_b(
+            "accords-reprendre-B",
+            "POST",
+            "/accords/renouvellement/reprendre",
+            Some(r#"{"objet_code":"droit_image","eleve_id":"{eleve}","version_vue":1,"usages":["fil_classe"]}"#),
         ),
         ecrire_sur_b("accords-decisions-B", "GET", "/accords/objets/droit_image/eleves/{eleve}/decisions", None),
     ]
@@ -937,6 +949,9 @@ fn specs_domaine_finances_auto() -> Vec<Spec> {
         refuse_sur_b("fauto-forcer-B", "POST", "/finances/auto/tarifs/forcer",
             Some(r#"{"annee_scolaire":"2030-2031","eleve_id":"{compte}","article_id":"{compte}","montant_annuel_centimes":100,"motif":"test"}"#)),
         refuse_sur_b("fauto-forcer-retirer-B", "DELETE", "/finances/auto/tarifs/forcer/{compte}", None),
+        refuse_sur_b("lot-reporter-B", "POST", "/finances/prelevements/reporter",
+            Some(r#"{"foyer_id":"{compte}","jusqu_au":"2030-10-31","motif":"essai de separation"}"#)),
+        borne_a("lot-apercu", "POST", "/finances/prelevements/apercu", Some(r#"{"date_execution":"2030-10-30"}"#), &[]),
         refuse_sur_b("fauto-repas-B", "POST", "/finances/auto/repas",
             Some(r#"{"annee_scolaire":"2030-2031","article_id":"{compte}","du":"2030-10-01","au":"2030-10-31","apercu":true}"#)),
         refuse_sur_b("fauto-preparer-B", "POST", "/finances/auto/ecarts/preparer",

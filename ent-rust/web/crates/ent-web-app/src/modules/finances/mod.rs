@@ -23,8 +23,8 @@ use ent_web_api::types_finances::{
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    AccesRefuse, Alerte, Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Niveau,
-    OptionSegment, Segmente, Selection, Squelette, Taille, TonEtat, Variante,
+    AccesRefuse, Alerte, Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, LienBouton,
+    Niveau, OptionSegment, Segmente, Selection, Squelette, Taille, TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -53,6 +53,21 @@ pub fn PageComptabilite() -> impl IntoView {
         <Title text="Comptabilité"/>
         <EnTetePage titre="Comptabilité" sous_titre="Facturation des familles, prélèvements, relances et export comptable".to_string()/>
         <p><a href="/web/comptabilite/suivi">"Ce qui attend votre validation : brouillons, relances, contrôles"</a></p>
+        <Show when=move || gestion.get()>
+            <p>
+                <LienBouton href=crate::modules::rapprochement::ADRESSE_RAPPROCHEMENT variante=Variante::Secondaire>
+                    "Relevés bancaires et rapprochement"
+                </LienBouton>
+                " "
+                <LienBouton href=crate::modules::pilotage_paiements::ADRESSE_PILOTAGE_PAIEMENTS variante=Variante::Secondaire>
+                    "Pilotage des paiements"
+                </LienBouton>
+                " "
+                <LienBouton href=crate::modules::surendettement::ADRESSE_SURENDETTEMENT variante=Variante::Secondaire>
+                    "Surendettement"
+                </LienBouton>
+            </p>
+        </Show>
         <Segmente nom="fin-onglet" legende="Rubrique" valeur=onglet options=vec![
             OptionSegment::new("factures", "Factures"),
             OptionSegment::new("prelevements", "Prélèvements"),
@@ -471,7 +486,14 @@ fn OngletPrelevements(gestion: Signal<bool>) -> impl IntoView {
             Ok("Foyer remis au prélèvement : relancez la préparation.".into())
         });
     });
+    // La liste vaut pour la date de l'aperçu : elle se vide dès que la date change.
     let lot = RwSignal::new(Vec::<FoyerLotDto>::new());
+    let date_lot = RwSignal::new(None);
+    Effect::new(move |_| {
+        if date(&date_exec.get()) != date_lot.get_untracked() {
+            lot.set(Vec::new());
+        }
+    });
     let apercu = Callback::new(move |_| {
         let Some(d) = date(&date_exec.get_untracked()) else {
             return ecriture
@@ -482,6 +504,7 @@ fn OngletPrelevements(gestion: Signal<bool>) -> impl IntoView {
             let r = session::client()
                 .apercu_prelevements(&PreparationBody { date_execution: d })
                 .await?;
+            date_lot.set(Some(d));
             lot.set(r.lignes.clone());
             ecartes.set(r.ecartes.clone());
             Ok(format!(
@@ -492,7 +515,7 @@ fn OngletPrelevements(gestion: Signal<bool>) -> impl IntoView {
         });
     });
     let retirer = Callback::new(move |foyer: Uuid| {
-        let Some(d) = date(&date_exec.get_untracked()) else {
+        let Some(d) = date_lot.get_untracked() else {
             return;
         };
         ecriture.lancer(async move {
@@ -513,6 +536,8 @@ fn OngletPrelevements(gestion: Signal<bool>) -> impl IntoView {
                 .set(Some("Date d'exécution attendue.".into()));
         };
         ecriture.lancer(async move {
+            // Le lot est créé : le retrait depuis l'aperçu n'a plus de sens.
+            lot.set(Vec::new());
             let r = session::client().preparer_prelevements(&PreparationBody { date_execution: d }).await?;
             ecartes.set(r.ecartes.clone());
             Ok(format!(
