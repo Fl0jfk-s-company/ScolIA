@@ -5,7 +5,7 @@
 //! `TenantTx`. Une adresse signalée « protégée » n'est jamais écrite ; les liens visés par une interdiction
 //! n'apparaissent pas (`ent_eleve_lien_famille`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use ent_auth::Action;
@@ -277,7 +277,12 @@ impl PgEnt {
         c: &CibleCourrier,
     ) -> Result<CourrierPrepare, EntDbError> {
         self.courrier_exiger(etab, acteur, role, m).await?;
+        // E7 : un élève protégé n'existe pas pour un tiers, ni nommé ici, ni dans les listes plus bas.
+        if let Some(e) = c.eleve_id {
+            self.exiger_eleve_visible(etab, acteur, role, e).await?;
+        }
         let jour = self.aujourdhui_etablissement(etab).await?;
+        let profil = self.profil_champs(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut p = CourrierPrepare::default();
         communs(&mut tx, etab, acteur, jour, &mut p).await?;
@@ -299,10 +304,32 @@ impl PgEnt {
             stage(&mut tx, etab, e, id, &mut p).await?;
         }
         if let Some(id) = de(Domaine::Stages, c.sortie_id) {
-            sortie(&mut tx, etab, id, &mut p).await?;
+            let ids: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT eleve_id FROM ent_sortie_participant WHERE etablissement_id = $1 AND sortie_id = $2",
+            )
+            .bind(etab)
+            .bind(id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            let caches = self
+                .proteges_caches_conn(&mut tx, etab, role, &profil, &ids)
+                .await?;
+            sortie(&mut tx, etab, id, &caches, &mut p).await?;
         }
         if let Some(classe) = c.classe.as_deref().filter(|x| !x.trim().is_empty()) {
-            liste_classe(&mut tx, etab, classe.trim(), jour, m, &mut p).await?;
+            let ids: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND classe = $2",
+            )
+            .bind(etab)
+            .bind(classe.trim())
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            let caches = self
+                .proteges_caches_conn(&mut tx, etab, role, &profil, &ids)
+                .await?;
+            liste_classe(&mut tx, etab, classe.trim(), jour, m, &caches, &mut p).await?;
         }
         if let Some(id) = c.agent_id {
             // Jamais de dossier d'agent sans le droit dédié, quel que soit le document demandé.
@@ -549,7 +576,22 @@ async fn finances(
     use chrono::Datelike as _;
     let payeur = match c.destinataire_id {
         Some(d) => Some(d),
-        None if p.champs.contains_key("mineur") => p.destinataires.first().map(|d| d.personne_id),
+        // Sans choix : le responsable qui paie, à défaut le premier.
+        None if p.champs.contains_key("mineur") => {
+            let payeurs: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT personne_id FROM ent_fin_payeur_compte WHERE etablissement_id = $1 AND eleve_id = $2",
+            )
+            .bind(etab)
+            .bind(eleve)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+            p.destinataires
+                .iter()
+                .find(|d| payeurs.contains(&d.personne_id))
+                .or_else(|| p.destinataires.first())
+                .map(|d| d.personne_id)
+        }
         // Élève majeur sans payeur choisi : lui-même ; les pièces adressées à un parent ne lui sont pas citées.
         None => sqlx::query_scalar("SELECT id FROM ent_personne WHERE etablissement_id = $1 AND eleve_id = $2 AND fusionnee_dans IS NULL ORDER BY id LIMIT 1")
             .bind(etab)
@@ -573,11 +615,24 @@ async fn finances(
                          WHERE k.etablissement_id = f.etablissement_id AND k.id = f.compte_id
                            AND CASE k.type_debiteur
                                  WHEN 'personne' THEN k.personne_id IS DISTINCT FROM $3::uuid
-                                 -- Compte d'un foyer : seulement pour une personne de ce foyer (l'autre parent a le sien).
+                                 -- Compte d'un foyer : être du foyer ne suffit pas. Il faut le payer, ou avoir le partage de
+                                 -- chacun des enfants cités sur la pièce (comptes propres et partages : migration 6456).
                                  WHEN 'foyer' THEN NOT EXISTS (
-                                     SELECT 1 FROM ent_eleve_lien l
-                                      WHERE l.etablissement_id = k.etablissement_id AND l.personne_id = $3::uuid
-                                        AND k.foyer_id IN (l.foyer_id, ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id)))
+                                     SELECT 1 FROM ent_fin_payeur_compte y
+                                      WHERE y.etablissement_id = k.etablissement_id AND y.personne_id = $3::uuid
+                                        AND y.foyer_id = k.foyer_id)
+                                     AND (NOT EXISTS (
+                                            SELECT 1 FROM ent_eleve_lien_finances v
+                                             WHERE v.etablissement_id = k.etablissement_id AND v.personne_id = $3::uuid
+                                               AND v.foyer_id = k.foyer_id AND v.eleve_id = $2)
+                                          OR EXISTS (
+                                            SELECT 1 FROM ent_fac_ligne o
+                                             WHERE o.etablissement_id = f.etablissement_id AND o.facture_id = f.id
+                                               AND NOT EXISTS (
+                                                    SELECT 1 FROM ent_eleve_lien_finances w
+                                                     WHERE w.etablissement_id = k.etablissement_id
+                                                       AND w.personne_id = $3::uuid AND w.foyer_id = k.foyer_id
+                                                       AND w.eleve_id = o.eleve_id)))
                                  ELSE true
                                END)";
 
@@ -917,6 +972,7 @@ async fn sortie(
     conn: &mut PgConnection,
     etab: Uuid,
     id: Uuid,
+    caches: &HashSet<Uuid>,
     p: &mut CourrierPrepare,
 ) -> Result<(), EntDbError> {
     let x: Option<(String, String, Option<String>, Option<String>, DateTime<Utc>, DateTime<Utc>, Option<String>, Option<String>, String)> =
@@ -973,8 +1029,8 @@ async fn sortie(
         nom.map(|n| nom_complet(prenom.as_deref().unwrap_or(""), &n))
             .unwrap_or_default(),
     );
-    let participants: Vec<(String, String, Option<String>)> = sqlx::query_as(
-        "SELECT e.nom, e.prenom, e.classe FROM ent_sortie_participant x
+    let participants: Vec<(Uuid, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT e.id, e.nom, e.prenom, e.classe FROM ent_sortie_participant x
            JOIN ent_eleve e ON e.etablissement_id = x.etablissement_id AND e.id = x.eleve_id
           WHERE x.etablissement_id = $1 AND x.sortie_id = $2
             AND x.etat IN ('inscrit', 'pret', 'bloque', 'parti', 'rentre', 'remis', 'parti_seul_autorise')
@@ -985,27 +1041,38 @@ async fn sortie(
     .fetch_all(conn)
     .await
     .map_err(db)?;
+    // L'effectif compte tout le monde : personne ne doit être oublié au départ ni au retour.
     mettre(p, "effectif", participants.len().to_string());
-    let mut classes: Vec<String> = participants.iter().filter_map(|x| x.2.clone()).collect();
+    let (masques, participants): (Vec<_>, Vec<_>) = participants
+        .into_iter()
+        .partition(|x| caches.contains(&x.0));
+    let mut classes: Vec<String> = participants.iter().filter_map(|x| x.3.clone()).collect();
     classes.sort();
     classes.dedup();
     mettre(p, "classe", classes.join(", "));
-    p.tables.insert(
-        "participants".into(),
-        participants
-            .into_iter()
-            .map(|(n, pr, cl)| {
-                vec![
-                    n.to_uppercase(),
-                    pr,
-                    cl.unwrap_or_default(),
-                    String::new(),
-                    String::new(),
-                ]
-            })
-            .collect(),
-    );
+    let mut lignes: Vec<Vec<String>> = participants
+        .into_iter()
+        .map(|(_, n, pr, cl)| {
+            vec![
+                n.to_uppercase(),
+                pr,
+                cl.unwrap_or_default(),
+                String::new(),
+                String::new(),
+            ]
+        })
+        .collect();
+    if !masques.is_empty() {
+        let mut l = vec![String::new(); 5];
+        l[0] = non_affiches(masques.len());
+        lignes.push(l);
+    }
+    p.tables.insert("participants".into(), lignes);
     Ok(())
+}
+
+fn non_affiches(n: usize) -> String {
+    format!("{n} élève(s) non affiché(s), voir la direction")
 }
 
 async fn liste_classe(
@@ -1014,9 +1081,10 @@ async fn liste_classe(
     classe: &str,
     jour: NaiveDate,
     m: &Modele,
+    caches: &HashSet<Uuid>,
     p: &mut CourrierPrepare,
 ) -> Result<(), EntDbError> {
-    let eleves: Vec<(Uuid, String, String)> = sqlx::query_as(
+    let mut eleves: Vec<(Uuid, String, String)> = sqlx::query_as(
         "SELECT id, nom, prenom FROM ent_eleve
           WHERE etablissement_id = $1 AND classe = $2 AND status = 'actif' ORDER BY nom, prenom, id",
     )
@@ -1025,9 +1093,19 @@ async fn liste_classe(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
+    // Élèves protégés : leur nom ne s'imprime pas pour un tiers. Sur la liste d'appel de secours, leur nombre reste compté
+    // et signalé (une évacuation ne doit oublier personne) ; sur les autres listes ils sont simplement absents.
+    let total = eleves.len();
+    eleves.retain(|e| !caches.contains(&e.0));
+    let masques = total - eleves.len();
+    let secours = m.code == "appel_secours";
     mettre(p, "classe", classe);
     mettre(p, "selection", format!("Classe {classe}"));
-    mettre(p, "effectif", eleves.len().to_string());
+    mettre(
+        p,
+        "effectif",
+        (if secours { total } else { eleves.len() }).to_string(),
+    );
     if m.code == "appel_secours" {
         mettre(p, "date", jj(jour));
     }
@@ -1045,7 +1123,19 @@ async fn liste_classe(
         l.resize(n, String::new());
         l
     });
-    p.tables.insert("eleves".into(), lignes.collect());
+    let mut lignes: Vec<Vec<String>> = lignes.collect();
+    if secours && masques > 0 {
+        let colonnes = m
+            .tables
+            .iter()
+            .find(|t| t.cle == "eleves")
+            .map(|t| t.colonnes.len())
+            .unwrap_or(1);
+        let mut l = vec![String::new(); colonnes];
+        l[0] = non_affiches(masques);
+        lignes.push(l);
+    }
+    p.tables.insert("eleves".into(), lignes);
     if m.code == "etiquettes_adresses" {
         let mut adresses: Vec<Vec<String>> = Vec::new();
         for (id, _, _) in &eleves {
