@@ -26344,15 +26344,7 @@ function viewEleveSante() {
     </div>
     <div class="panel" id="eleve-sec-dispenses">
       <h2>Dispenses EPS</h2>
-      <p class="muted">Demander une dispense (sport) — traitée par la vie scolaire.</p>
-      <div class="row">
-        <label>Début <input id="eleveDvDebut" type="date" value="${today()}"/></label>
-        <label>Fin <input id="eleveDvFin" type="date" value="${today()}"/></label>
-        <label>Motif <select id="eleveDvMotif"><option value="eps" selected>EPS</option><option value="autre">Autre</option></select></label>
-        <label>Commentaire <input id="eleveDvCom" value="Demande élève" style="min-width:10rem"/></label>
-        <button type="button" class="primary" id="btnEleveDvPose">Demander</button>
-      </div>
-      <div id="eleveDvMsg" class="muted"></div>
+      <p class="muted">Pour demander une dispense (sport), adressez-vous à la vie scolaire.</p>
       <div id="eleveDispVsOut" class="muted" style="margin-top:.5rem">Chargement…</div>
     </div>
     <div class="panel" id="eleve-sec-infirmerie">
@@ -30083,13 +30075,7 @@ async function bindFamilleEnfant(id) {
     }
     html += `<h3>Dispenses VS (EPS)</h3>`;
     if (e.peut_voir_vs) {
-      html += `<div class="row">
-        <label>Début <input id="dvFamDebut" type="date" value="${today()}"/></label>
-        <label>Fin <input id="dvFamFin" type="date" value="${today()}"/></label>
-        <label>Commentaire <input id="dvFamCom" value="blessure légère" style="min-width:10rem"/></label>
-        <button type="button" class="primary" id="btnDvFamPose">Déclarer EPS</button>
-      </div>
-      <div id="dvFamMsg" class="muted"></div>`;
+      html += `<p class="muted">Pour demander une dispense, adressez-vous à la vie scolaire.</p>`;
     }
     html += `<div id="dvFamOut" class="muted">Chargement…</div>`;
     html += `<h3>Moyennes</h3><div id="moyFamOut" class="muted">Chargement…</div>`;
