@@ -121,7 +121,7 @@ fn SectionFamilles() -> impl IntoView {
             avancement.set(String::new());
             annonce.set(message.clone());
             compte_rendu.set(Some(message));
-            exclues.set(BTreeSet::new());
+            // Les personnes décochées le restent : un second envoi ne doit pas les inviter.
             en_cours.set(false);
             version.update(|v| *v += 1);
         });

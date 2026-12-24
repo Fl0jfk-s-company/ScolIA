@@ -3331,7 +3331,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             Err(e) => return Err(e.into()),
         };
 
-        self.marquer_activation_attendue(user.id).await?;
+        self.auth.marquer_activation_attendue(user.id).await?;
 
         let _ = self
             .enregistrer_journal_interne(EnregistrerJournal {
@@ -3462,16 +3462,6 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             MailSendStatus::DryRun => self.mail_dry_run_accepte,
             MailSendStatus::SkippedNoConfig | MailSendStatus::Failed => false,
         }
-    }
-
-    /// Le compte vient d'être ouvert avec un secret que personne ne connaît : il reste à activer par son titulaire.
-    pub(crate) async fn marquer_activation_attendue(&self, user_id: Uuid) -> Result<(), EntDbError> {
-        sqlx::query("UPDATE ent_user SET activation_attendue = true WHERE id = $1")
-            .bind(user_id)
-            .execute(self.pool())
-            .await
-            .map_err(crate::ref_commun::db)?;
-        Ok(())
     }
 
     /// Crée un jeton de réinitialisation à usage unique et envoie le lien.
@@ -5649,7 +5639,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     Role::Parent.as_str(),
                 )
                 .await?;
-            self.marquer_activation_attendue(created.id).await?;
+            self.auth.marquer_activation_attendue(created.id).await?;
             compte_cree = true;
             created.id
         };
@@ -9282,7 +9272,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 Role::Eleve.as_str(),
             )
             .await?;
-        self.marquer_activation_attendue(user.id).await?;
+        self.auth.marquer_activation_attendue(user.id).await?;
         self.link_eleve_compte(
             plan.invitation.etablissement_id,
             plan.invitation.eleve_id,
