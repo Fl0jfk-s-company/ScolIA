@@ -592,19 +592,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ent-brain"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "domain-eleve",
- "ent-events",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "uuid",
-]
-
-[[package]]
 name = "ent-db"
 version = "0.1.0"
 dependencies = [
@@ -612,7 +599,6 @@ dependencies = [
  "domain-eleve",
  "ent-auth",
  "ent-bank",
- "ent-brain",
  "ent-db-noyau",
  "ent-discipline",
  "ent-dsn",
@@ -651,7 +637,6 @@ dependencies = [
  "domain-eleve",
  "ent-auth",
  "ent-bank",
- "ent-brain",
  "ent-discipline",
  "ent-dsn",
  "ent-events",
