@@ -13,7 +13,6 @@
 //!   avec réexport des noms dans `ent-api/src/dto.rs` et un trait de conversion local
 //!   (`VersDto`), voir la proposition.
 
-pub mod reglages;
 pub mod absences_personnels;
 pub mod acces_traces;
 pub mod accueil;
@@ -130,6 +129,7 @@ pub mod publications;
 pub mod recherche;
 pub mod referentiel;
 pub mod referentiel_admin;
+pub mod reglages;
 pub mod rgpd_droits;
 pub mod rgpd_extrait;
 pub mod rgpd_violations;

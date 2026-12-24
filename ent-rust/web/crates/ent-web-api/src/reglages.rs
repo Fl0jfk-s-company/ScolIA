@@ -115,7 +115,11 @@ impl ApiClient {
     }
 
     pub async fn definir_coefficient(&self, saisie: &CoefMatiereBody) -> Result<(), ApiError> {
-        self.appel(Methode::Put, "/evaluations/coefficients", Some(corps(saisie)?))
-            .await
+        self.appel(
+            Methode::Put,
+            "/evaluations/coefficients",
+            Some(corps(saisie)?),
+        )
+        .await
     }
 }

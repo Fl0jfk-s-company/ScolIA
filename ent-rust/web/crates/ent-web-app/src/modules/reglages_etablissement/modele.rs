@@ -259,7 +259,10 @@ pub fn valeur_saisie(p: &ParametreDto, texte: &str, coche: bool) -> Result<Value
 pub fn options_cadre() -> Vec<(String, String)> {
     options(&[
         ("eple", "Établissement public (code de l'éducation)"),
-        ("prive_sous_contrat", "Privé sous contrat (règlement intérieur)"),
+        (
+            "prive_sous_contrat",
+            "Privé sous contrat (règlement intérieur)",
+        ),
         ("prive_hors_contrat", "Privé hors contrat"),
         ("premier_degre", "Premier degré"),
     ])

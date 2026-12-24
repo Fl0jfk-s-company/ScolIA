@@ -533,7 +533,10 @@ fn SectionModules() -> impl IntoView {
             "Absences des personnels et remplacements",
             navigation::PARAMETRAGE_ABSENCES,
         ),
-        ("Notes, moyennes et coefficients", navigation::REGLAGES_NOTES),
+        (
+            "Notes, moyennes et coefficients",
+            navigation::REGLAGES_NOTES,
+        ),
         ("Examens", navigation::EXAMENS_REGLAGES),
         ("Restauration", navigation::REGLAGES_RESTAURATION),
         ("Sécurité et clés d'accès", navigation::SECURITE),
