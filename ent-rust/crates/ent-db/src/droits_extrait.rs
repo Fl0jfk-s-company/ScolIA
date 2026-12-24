@@ -471,6 +471,22 @@ fn est_table_de_foyer_payeur(nom: &str) -> bool {
     )
 }
 
+/// Tables de finances portées par l'élève mais qui décrivent **qui paie et à quelles conditions** (montants, motifs) :
+/// une ligne ne sort, dans l'extrait de l'élève, que si le demandeur est payeur — et du compte de la ligne quand elle en
+/// a un. Un parent non payeur, ou l'élève lui-même, n'en reçoit rien.
+fn condition_payeur(table: &str) -> Option<String> {
+    let compte = match table {
+        "ent_fac_ligne" => "AND public.ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) = \
+             (SELECT f.foyer_id FROM public.ent_fac_facture f WHERE f.etablissement_id = x.etablissement_id AND f.id = x.facture_id)",
+        "ent_fin_reduction_eleve" | "ent_fin_tache" => "",
+        _ => return None,
+    };
+    Some(format!(
+        "x.eleve_id = p.sujet AND EXISTS (SELECT 1 FROM public.ent_eleve_lien l WHERE l.etablissement_id = p.etab \
+             AND l.eleve_id = p.sujet AND l.personne_id = p.dem_personne AND l.est_payeur AND l.suspendu_le IS NULL {compte})"
+    ))
+}
+
 /// R-S50 : un passage confidentiel à l'infirmerie, et ce qui s'y rattache, ne sort que pour l'élève lui-même.
 fn condition_passage_confidentiel(table: &str, cols: &[(String, String)]) -> Option<String> {
     let a = |c: &str| cols.iter().any(|(n, _)| n == c);
@@ -1059,6 +1075,14 @@ async fn section_eleve(
                     motif: "passages que l'élève a demandé de garder confidentiels, s'il y en a : à voir avec l'infirmerie".into(),
                 });
             }
+            continue;
+        }
+        if let Some(cond) = condition_payeur(t.nom) {
+            a_traiter.push((regle(t.nom, &cond), Some(*t)));
+            exclusions.push(Exclusion {
+                table: t.nom.to_string(),
+                motif: "lignes d'un compte dont le demandeur n'est pas payeur : elles relèvent de l'extrait de la personne payeuse".into(),
+            });
             continue;
         }
         if let Some(cond) = indirects.get(t.nom) {
