@@ -2217,7 +2217,6 @@ async fn comptes_payeurs_et_tranche_imposee() {
     }
     let incomplets = ent.comptes_incomplets_for_actor(etab, u, r, ANNEE).await.unwrap();
     assert!(incomplets.iter().any(|x| x.eleve_id == enfant && x.foyer_id == f));
-
     let corps = |q: i64, motif: &str| TrancheImposeeBody {
         annee_scolaire: ANNEE.into(),
         quotient_centimes: q,
@@ -2255,6 +2254,34 @@ async fn comptes_payeurs_et_tranche_imposee() {
     .await
     .unwrap();
     assert_eq!(traces, 2, "rien n'est supprimé");
+
+    // Un quotient saisi l'an dernier et pas cette année se distingue : le foyer est à relancer avant la facture.
+    let (an, _) = ANNEE.split_once('-').unwrap();
+    let dernier = format!("{}-{an}", an.parse::<u16>().unwrap() - 1);
+    sqlx::query(
+        "INSERT INTO ent_foyer_quotient (id, etablissement_id, foyer_id, annee_scolaire, quotient_centimes, parts_x100, updated_by_user_id)
+         VALUES ($1, $2, $3, $4, 50000, 200, $5)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(f)
+    .bind(&dernier)
+    .bind(u)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    // Il faut une grille à tranches pour que le quotient compte.
+    sqlx::query(
+        "INSERT INTO ent_fin_tarif (id, etablissement_id, annee_scolaire, article_id, qf_max_centimes, montant_annuel_centimes)
+         SELECT gen_random_uuid(), $1, $2, id, 100000, 1000 FROM ent_fin_article WHERE etablissement_id = $1 LIMIT 1",
+    )
+    .bind(etab)
+    .bind(ANNEE)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let apres = ent.comptes_de_l_eleve_for_actor(etab, u, r, enfant, ANNEE).await.unwrap().remove(0);
+    assert!(apres.manques.iter().any(|m| m.contains("à renouveler")), "{apres:?}");
 }
 
 /// La tranche imposée s'applique au calcul à la place du quotient saisi.

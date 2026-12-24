@@ -29,6 +29,7 @@ struct Ligne {
     mandat_designe: bool,
     mode: String,
     quotient: Option<i64>,
+    quotient_an_dernier: bool,
     impose: Option<i64>,
     impose_motif: Option<String>,
     impose_le: Option<DateTime<Utc>>,
@@ -52,7 +53,11 @@ fn manques(l: &Ligne) -> Vec<String> {
         });
     }
     if l.grille_a_tranches && l.quotient.is_none() && l.impose.is_none() {
-        m.push("quotient familial (plein tarif appliqué)");
+        m.push(if l.quotient_an_dernier {
+            "quotient familial à renouveler (saisi l'an dernier, plein tarif appliqué)"
+        } else {
+            "quotient familial (plein tarif appliqué)"
+        });
     }
     if !l.payeur_connecte {
         m.push("aucun payeur avec un compte de connexion");
@@ -67,6 +72,15 @@ fn annee_valide(annee: &str) -> Result<(), EntDbError> {
         });
     ok.then_some(())
         .ok_or_else(|| refus("année scolaire attendue sous la forme 2026-2027"))
+}
+
+/// « 2030-2031 » → « 2029-2030 » ; vide si la forme est inattendue (aucun quotient ne correspond alors).
+fn annee_precedente(annee: &str) -> String {
+    annee
+        .split_once('-')
+        .and_then(|(a, _)| a.parse::<u16>().ok())
+        .map(|a| format!("{}-{a}", a.saturating_sub(1)))
+        .unwrap_or_default()
 }
 
 /// Comptes payeurs des enfants : d'un enfant (`eleve`), sinon de tous les enfants présents ou préinscrits.
@@ -95,6 +109,8 @@ async fn lignes(
                            WHERE c.etablissement_id = $1 AND c.foyer_id = b.foyer_id), 'prelevement') AS mode,
                 (SELECT q.quotient_centimes FROM ent_foyer_quotient q
                   WHERE q.etablissement_id = $1 AND q.foyer_id = b.foyer_id AND q.annee_scolaire = $2) AS quotient,
+                EXISTS (SELECT 1 FROM ent_foyer_quotient q
+                         WHERE q.etablissement_id = $1 AND q.foyer_id = b.foyer_id AND q.annee_scolaire = $4) AS quotient_an_dernier,
                 t.quotient_centimes AS impose, t.motif AS impose_motif, t.created_at AS impose_le,
                 EXISTS (SELECT 1 FROM ent_fin_tarif r WHERE r.etablissement_id = $1 AND r.annee_scolaire = $2 AND r.actif
                            AND (r.qf_min_centimes IS NOT NULL OR r.qf_max_centimes IS NOT NULL)) AS grille_a_tranches,
@@ -118,6 +134,7 @@ async fn lignes(
     .bind(etab)
     .bind(annee)
     .bind(eleve)
+    .bind(annee_precedente(annee))
     .fetch_all(conn)
     .await
     .map_err(db)
