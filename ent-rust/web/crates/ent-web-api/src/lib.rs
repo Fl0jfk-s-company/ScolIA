@@ -107,6 +107,7 @@ mod personnels_annuaire;
 mod personnels_arrivee;
 mod personnels_invitation;
 mod postbac;
+mod postbac_bts;
 mod suivi;
 pub use orientation::{
     ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri,
@@ -357,10 +358,15 @@ pub use finances_comptes::{
 };
 pub use inscriptions::ClientPreinscription;
 pub use postbac::{
-    BeneficeBts, CandidatBts, CfaPartenaire, Choix, ClasseBts, Colle, Colloscope, ConventionCpge,
-    DetailReferentielBts, EffectifStatut, EpreuveBts, EtudiantNonInscrit, HabilitationBts,
-    HeuresColleur, MembreTrinome, ModeApercuBts, NoteColle, OffreRotation, PublicationBts,
-    ReferencesPostbac, ReferentielBts, SousPublic, Trinome, UnitePostbac,
+    BeneficeBts, CandidatBts, CandidatProposeBts, CfaPartenaire, Choix, ClasseBts, Colle,
+    Colloscope, ConventionCpge, DetailReferentielBts, EffectifStatut, EpreuveBts,
+    EtudiantNonInscrit, HabilitationBts, HeuresColleur, MembreTrinome, ModeApercuBts, NoteColle,
+    OffreRotation, PublicationBts, ReferencesPostbac, ReferentielBts, SousPublic, Trinome,
+    UnitePostbac,
+};
+pub use postbac_bts::{
+    AttestationBts, CreditBts, MonBts, MonCcfBts, MonCreditBts, MonModeBts, MonStageBts,
+    PonderationBts, PonderationLigneBts, StageControleBts, TableauBts,
 };
 pub use suivi::{
     AAppliquerDto, AccesMajeurDto, AdulteProposableDto, BudgetFondsDto, CommunicationRecueDto,

@@ -68,6 +68,23 @@ impl ApiClient {
         .await
     }
 
+    /// `GET /inscriptions/decisions/{id}/courrier.pdf` : le courrier à l'en-tête de l'établissement.
+    pub async fn inscription_courrier_pdf(&self, decision: Uuid) -> Result<Vec<u8>, ApiError> {
+        let (statut, octets) = crate::transport::envoyer_octets(
+            &self.url(&format!("/inscriptions/decisions/{decision}/courrier.pdf")),
+            self.auth(),
+        )
+        .await?;
+        if (200..300).contains(&statut) {
+            Ok(octets)
+        } else {
+            Err(ApiError::depuis_statut(
+                statut,
+                String::from_utf8_lossy(&octets).into_owned(),
+            ))
+        }
+    }
+
     /// `GET /inscriptions/decisions/{id}/courrier` : l'objet et le corps du courrier à la famille.
     pub async fn inscription_courrier(&self, decision: Uuid) -> Result<CourrierDto, ApiError> {
         self.appel(

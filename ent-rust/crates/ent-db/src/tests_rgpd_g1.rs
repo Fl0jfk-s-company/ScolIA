@@ -22,7 +22,7 @@ async fn labo() -> Option<(PgEnt, LaboCast)> {
 const DIR: &str = "direction";
 
 /// Un rôle paramétré « DPO » (droit de valider) attribué à un compte du personnel.
-async fn donner_role_dpo(ent: &PgEnt, cast: &LaboCast) -> (Uuid, &'static str) {
+pub(crate) async fn donner_role_dpo(ent: &PgEnt, cast: &LaboCast) -> (Uuid, &'static str) {
     let etab = cast.etablissement_id;
     // Seul l'administrateur technique (qui couvre tous les droits) crée un rôle porteur de la validation :
     // la direction ne se l'attribue pas (`exiger_couverture`).
