@@ -96,11 +96,13 @@ $$;
 -- Avis qu'un effacement accordé peut détruire : une liste FERMÉE, car la suppression est définitive. Tout ce qui n'y est pas
 -- reste : absences et retards (preuve que la famille a été avertie), santé, accueil et remise de l'enfant, argent, discipline,
 -- documents, demandes de droits, et toute nature ajoutée plus tard tant que personne ne l'a inscrite ici.
+-- Un avis essentiel (6468) ne s'efface jamais, même si son préfixe est dans la liste (`postbac_bts`).
 CREATE OR REPLACE FUNCTION public.ent_avis_effacable(p_kind TEXT) RETURNS BOOLEAN
 LANGUAGE sql IMMUTABLE
 SET search_path = pg_catalog, public, pg_temp
 AS $$
     SELECT p_kind ~ '^(annonce|campagne|agenda|rdv|rencontre|rendezvous|travail|copie|cahier|edt|emploi_du_temps|cdi|postbac|remplacement)([._]|$)'
+       AND NOT public.ent_diffusion_essentielle(p_kind)
 $$;
 
 -- ───────────────────────── 3. Lignes qui ne se suppriment jamais, sauf effacement validé ─────────────────────────
