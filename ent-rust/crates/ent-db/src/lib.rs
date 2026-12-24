@@ -20,6 +20,7 @@ mod assiduite_as2;
 mod assiduite_as3;
 mod assiduite_as4;
 mod assiduite_as5;
+mod sortie_autorisations;
 // Socle 32 (espaces de travail), lots ET0 et ET1.
 pub mod espaces;
 mod espaces_contenu;

@@ -724,6 +724,15 @@ pub fn registre() -> Vec<DefinitionParam> {
             socle_proprietaire: 12,
         },
         DefinitionParam {
+            cle: "sorties.autorisation_annuelle",
+            libelle: "Les autorisations de sortie se reconfirment à chaque année scolaire",
+            type_param: TypeParam::Booleen,
+            min: None,
+            max: None,
+            defaut: json!(true),
+            socle_proprietaire: 12,
+        },
+        DefinitionParam {
             cle: "edt.heure_message_veille",
             libelle: "Heure du message de la veille (changements d'emploi du temps du lendemain matin)",
             type_param: TypeParam::Heure,

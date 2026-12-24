@@ -415,6 +415,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     d("ent_signalement_assiduite", &["id"]),
     r("ent_sms_outbox", &["id"], "file d'envoi : SMS déjà adressés"),
     d("ent_sortie_autorisation", &["id"]),
+    d("ent_sortie_autorisation_detail", &["etablissement_id", "eleve_id"]),
     d("ent_sortie_controle", &["id"]),
     d("ent_sortie_demande", &["id"]),
     d("ent_sortie_participant", &["id"]),

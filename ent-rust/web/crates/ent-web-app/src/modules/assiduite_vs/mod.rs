@@ -9,6 +9,7 @@
 //! qui serait refusé. Une qualification n'est jamais posée d'office : elle est confirmée par une
 //! personne, avec la version lue (conflit si l'épisode a changé).
 
+pub mod accords_sortie;
 pub mod accueil;
 pub mod alertes;
 pub mod boursiers;
@@ -82,6 +83,7 @@ pub fn PageAssiduite() -> impl IntoView {
             " · " <a href="/web/assiduite/registre">"Registre d'appel"</a>
             " · " <a href="/web/assiduite/statistiques">"Statistiques"</a>
             " · " <a href="/web/assiduite/dispenses">"Dispenses de présence"</a>
+            " · " <a href="/web/assiduite/sorties">"Autorisations de sortie"</a>
             " · " <a href="/web/assiduite/boursiers">"Absences des boursiers"</a>
             " · " <a href="/web/assiduite/retards">"Retards et billets d'entrée"</a>
             " · " <a href="/web/signalements">"Signalements"</a>

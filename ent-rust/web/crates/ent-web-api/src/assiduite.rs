@@ -326,6 +326,41 @@ impl ApiClient {
             .await
     }
 
+    /// `GET /vs/sorties/autorisations/a-revoir`.
+    pub async fn accords_sortie_a_revoir(
+        &self,
+    ) -> Result<Vec<ent_types::sorties::AutorisationARevoirDto>, ApiError> {
+        self.appel(Methode::Get, "/vs/sorties/autorisations/a-revoir", None)
+            .await
+    }
+
+    /// `GET /vs/sorties/autorisations/{eleve}`.
+    pub async fn accord_sortie(
+        &self,
+        eleve_id: Uuid,
+    ) -> Result<ent_types::sorties::AutorisationFicheDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/vs/sorties/autorisations/{eleve_id}"),
+            None,
+        )
+        .await
+    }
+
+    /// `PUT /vs/sorties/autorisations/{eleve}`.
+    pub async fn enregistrer_accord_sortie(
+        &self,
+        eleve_id: Uuid,
+        corps_accord: &ent_types::sorties::EnregistrerAutorisationBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/vs/sorties/autorisations/{eleve_id}"),
+            Some(serde_json::json!(corps_accord)),
+        )
+        .await
+    }
+
     /// `GET /assiduite/relances/pauses` : pauses en cours ou terminées depuis peu.
     pub async fn pauses_relance(
         &self,
