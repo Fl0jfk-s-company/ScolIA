@@ -535,6 +535,30 @@ pub(crate) struct DroitsAppel {
     pub tout: bool,
 }
 
+#[cfg(all(test, feature = "labo"))]
+thread_local! {
+    static ETABS_DU_TEST: std::cell::RefCell<Vec<Uuid>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Tests : la base est commune et les tâches de fond (file des messages d'inscription, publication
+/// des décisions échues) traitent tous les établissements ; sans cette borne, un test fait le travail
+/// d'un test lancé en parallèle. Chaque test tourne sur son fil : `labo()` y inscrit ses établissements.
+#[cfg(all(test, feature = "labo"))]
+pub(crate) fn borner_au_test(etab: Uuid) {
+    ETABS_DU_TEST.with(|e| e.borrow_mut().push(etab));
+}
+
+pub(crate) fn etablissements_du_test() -> Option<Vec<Uuid>> {
+    #[cfg(all(test, feature = "labo"))]
+    {
+        let l = ETABS_DU_TEST.with(|e| e.borrow().clone());
+        if !l.is_empty() {
+            return Some(l);
+        }
+    }
+    None
+}
+
 /// Façade métier : l'état partagé (`PgEntCore`, dans `ent-db-noyau`) plus les dépôts qui dépendent
 /// encore du code resté dans `ent-db`. Elle se déréférence vers le noyau : `pg.pool`, `pg.eleves`,
 /// `pg.mailer()`… s'écrivent comme avant.
@@ -585,6 +609,7 @@ impl PgEnt {
             &self.mailer,
             self.mail_dry_run_accepte,
             limite,
+            etablissements_du_test(),
         )
         .await?)
     }

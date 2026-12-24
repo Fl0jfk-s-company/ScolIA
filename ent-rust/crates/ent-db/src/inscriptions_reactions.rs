@@ -111,6 +111,8 @@ pub async fn expedier_envois(
     mailer: &MailService,
     dry_run_accepte: bool,
     limite: i64,
+    // `None` en service : toute la file. Les tests la bornent à leurs établissements.
+    seulement: Option<Vec<Uuid>>,
 ) -> Result<usize, sqlx::Error> {
     let envoi = Envoi {
         mailer: mailer.clone(),
@@ -129,6 +131,7 @@ pub async fn expedier_envois(
                     accord_demande_id, cle
                FROM ent_inscription_envoi
               WHERE statut = 'a_envoyer' AND prochain_essai <= now()
+                AND ($2::uuid[] IS NULL OR etablissement_id = ANY($2))
                 AND (invitation_id IS NULL OR EXISTS (
                       SELECT 1 FROM ent_inscription_invitation i
                        WHERE i.id = ent_inscription_envoi.invitation_id
@@ -139,6 +142,7 @@ pub async fn expedier_envois(
               FOR UPDATE SKIP LOCKED",
         )
         .bind(limite)
+        .bind(seulement)
         .fetch_all(&mut *tx)
         .await?;
     // Une demande d'accord annulée, répondue ou expirée ne part plus (ni son code). `ent_inscription_accord_demande`
