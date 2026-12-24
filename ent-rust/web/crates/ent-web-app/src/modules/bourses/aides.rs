@@ -105,7 +105,7 @@ fn Pilotage() -> impl IntoView {
                     <TableauPilotage p=p/>
                     <p>
                         <a class="ui-btn ui-btn--secondaire"
-                           href=format!("/web/api/bourses/campagnes/{}/pilotage.csv", choisie.get())
+                           href=format!("/bourses/campagnes/{}/pilotage.csv", choisie.get())
                            download="pilotage-bourses.csv">"Exporter en CSV (sans aucun nom)"</a>
                     </p>
                 }.into_any(),

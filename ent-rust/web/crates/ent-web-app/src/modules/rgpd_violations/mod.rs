@@ -232,7 +232,7 @@ pub fn PageRegistreViolations() -> impl IntoView {
                 <LienBouton href="/web/rgpd/violations/saisir" variante=Variante::Primaire>
                     "Saisir une violation signalée"
                 </LienBouton>
-                <a class="ui-btn ui-btn--secondaire" href="/web/api/rgpd/violations/export.csv" download="registre-violations.csv">
+                <a class="ui-btn ui-btn--secondaire" href="/rgpd/violations/export.csv" download="registre-violations.csv">
                     "Exporter le registre (CSV)"
                 </a>
                 <a class="ui-btn ui-btn--secondaire" download="registre-violations.pdf"

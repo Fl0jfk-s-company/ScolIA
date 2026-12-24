@@ -7,7 +7,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::communication::encoder_requete;
-use crate::{ApiClient, ApiError, Methode, PREFIXE_RELAIS};
+use crate::{ApiClient, ApiError, Methode};
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct LigneRegistreAppel {
@@ -76,14 +76,14 @@ pub struct StatistiquesAssiduite {
 /// Adresse de l'export CSV du registre d'une classe.
 pub fn adresse_registre_csv(classe: &str, du: NaiveDate, au: NaiveDate) -> String {
     format!(
-        "{PREFIXE_RELAIS}/assiduite/registre.csv?classe={}&du={du}&au={au}",
+        "/assiduite/registre.csv?classe={}&du={du}&au={au}",
         encoder_requete(classe.trim())
     )
 }
 
 /// Adresse de l'export des absences d'un apprenti pour son employeur.
 pub fn adresse_export_employeur(eleve: Uuid, du: NaiveDate, au: NaiveDate) -> String {
-    format!("{PREFIXE_RELAIS}/assiduite/eleves/{eleve}/export-employeur.csv?du={du}&au={au}")
+    format!("/assiduite/eleves/{eleve}/export-employeur.csv?du={du}&au={au}")
 }
 
 impl ApiClient {
@@ -126,7 +126,7 @@ mod tests {
         let f = NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
         assert_eq!(
             adresse_registre_csv("2nde 3", d, f),
-            "/web/api/assiduite/registre.csv?classe=2nde%203&du=2026-12-01&au=2026-12-20"
+            "/assiduite/registre.csv?classe=2nde%203&du=2026-12-01&au=2026-12-20"
         );
         assert!(adresse_export_employeur(Uuid::nil(), d, f)
             .ends_with("export-employeur.csv?du=2026-12-01&au=2026-12-20"));

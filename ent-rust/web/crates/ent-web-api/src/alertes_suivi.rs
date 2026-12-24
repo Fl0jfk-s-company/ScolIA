@@ -5,7 +5,7 @@ use chrono::NaiveDate;
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::{ApiClient, ApiError, Methode, PREFIXE_RELAIS};
+use crate::{ApiClient, ApiError, Methode};
 
 /// Issues d'une alerte (code, libellé), liste fermée.
 pub const ISSUES_ALERTE_SUIVI: [(&str, &str); 4] = [
@@ -38,7 +38,7 @@ pub struct BilanRecalculAlertes {
 
 /// Adresse de l'export d'un signalement (`csv` ou `pdf`) : un lien de téléchargement, jamais d'appel JSON.
 pub fn adresse_export_signalement(signalement: Uuid, format: &str) -> String {
-    format!("{PREFIXE_RELAIS}/vs/signalements/{signalement}/export.{format}")
+    format!("/vs/signalements/{signalement}/export.{format}")
 }
 
 impl ApiClient {
@@ -91,7 +91,7 @@ mod tests {
         let id = Uuid::nil();
         assert_eq!(
             adresse_export_signalement(id, "pdf"),
-            "/web/api/vs/signalements/00000000-0000-0000-0000-000000000000/export.pdf"
+            "/vs/signalements/00000000-0000-0000-0000-000000000000/export.pdf"
         );
         assert_eq!(ISSUES_ALERTE_SUIVI.len(), 4);
     }
