@@ -1181,10 +1181,10 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        // Les liens des signataires externes suivent l'échéance (jamais raccourcis : garde de la base).
+        // Les liens (externes et liens personnels) suivent l'échéance (jamais raccourcis : garde de la base).
         sqlx::query(
             "UPDATE ent_doc_signataire SET lien_expire_le = GREATEST(lien_expire_le, ($3::date + 1)::timestamptz)
-              WHERE etablissement_id = $1 AND circuit_id = $2 AND role = 'externe' AND lien_expire_le IS NOT NULL
+              WHERE etablissement_id = $1 AND circuit_id = $2 AND lien_expire_le IS NOT NULL
                 AND etat IN ('attendu', 'invite', 'papier_depose')",
         )
         .bind(a.etablissement_id)

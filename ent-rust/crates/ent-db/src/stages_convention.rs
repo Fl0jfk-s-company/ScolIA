@@ -42,6 +42,8 @@ type R<T> = Result<T, EntDbError>;
 
 const EV_CONVENTION: &str = "stages.convention_emise";
 const EV_SIGNEE: &str = "stages.convention_signee";
+/// Délai laissé pour signer, au lancement comme à chaque renvoi d'un lien échu.
+const DELAI_SIGNATURE_JOURS: i64 = 21;
 const PAPIER_MAX_BASE64: usize = 21 * 1024 * 1024;
 
 fn refus(nature: RefusMetier, message: &'static str) -> EntDbError {
@@ -274,6 +276,44 @@ async fn encore_en_droit(
     titulaire_en_droit(conn, etab, pe, el, jour, &nature).await
 }
 
+/// Un lien renvoyé doit s'ouvrir : s'il expire dans les deux jours, le circuit et les liens demandés repartent pour un délai
+/// entier. Jamais raccourcis (garde de la base).
+async fn prolonger_si_echu(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    circuit_id: Uuid,
+    cibles: &[Uuid],
+) -> R<()> {
+    let echeance = jour_etab(conn, etab).await? + chrono::Duration::days(DELAI_SIGNATURE_JOURS);
+    let n = sqlx::query(
+        "UPDATE ent_doc_signataire SET lien_expire_le = GREATEST(lien_expire_le, ($4::date + 1)::timestamptz)
+          WHERE etablissement_id = $1 AND circuit_id = $2 AND id = ANY($3) AND etat = 'invite'
+            AND lien_expire_le < now() + interval '2 days'",
+    )
+    .bind(etab)
+    .bind(circuit_id)
+    .bind(cibles)
+    .bind(echeance)
+    .execute(&mut *conn)
+    .await
+    .map_err(ecriture)?
+    .rows_affected();
+    // L'établissement n'a pas de lien : son tour vient parfois après l'échéance.
+    sqlx::query(
+        "UPDATE ent_doc_circuit SET echeance = $3
+          WHERE etablissement_id = $1 AND id = $2 AND etat = 'ouvert' AND echeance < $3
+            AND ($4 OR echeance < $3 - 19)",
+    )
+    .bind(etab)
+    .bind(circuit_id)
+    .bind(echeance)
+    .bind(n > 0)
+    .execute(&mut *conn)
+    .await
+    .map_err(ecriture)?;
+    Ok(())
+}
+
 /// Ceux qui n'ont pas encore signé et dont on attend la signature.
 fn attendu(d: &Destinataire) -> bool {
     d.etat == "invite" && d.requis
@@ -370,6 +410,22 @@ impl PgEnt {
             )
         })?
         .clone();
+
+        // Un double clic n'émet pas deux conventions : la seconde validation est refusée tant que la première dure.
+        let mut garde = tenant(self.pool(), etab).await?;
+        let (seul,): (bool,) = sqlx::query_as(
+            "SELECT pg_try_advisory_xact_lock(hashtextextended('stage-valider:' || $1::text, 0))",
+        )
+        .bind(stage_id)
+        .fetch_one(&mut *garde)
+        .await
+        .map_err(ecriture)?;
+        if !seul {
+            return Err(refus(
+                RefusMetier::Conflit,
+                "cette convention est déjà en cours de validation",
+            ));
+        }
 
         // Lecture du dossier sous verrou de version ; l'émission suit, puis l'état change en revérifiant la version.
         let mut tx = tenant(self.pool(), etab).await?;
@@ -470,6 +526,7 @@ impl PgEnt {
         .await
         .map_err(ecriture)?;
         let (assureur, contrat, chef_en_dernier) = params.unwrap_or((None, None, true));
+        let jour = jour_etab(&mut tx, etab).await?;
         tx.commit().await.map_err(|_| introuvable())?;
 
         let eleve = format!("{} {}", dossier.eleve_prenom, dossier.eleve_nom);
@@ -597,9 +654,7 @@ impl PgEnt {
                 DemandeCircuit {
                     document_id: document.document_id,
                     ordre: Some(Ordre::Parallele),
-                    echeance: Some(
-                        du.max(chrono::Utc::now().date_naive() + chrono::Duration::days(21)),
-                    ),
+                    echeance: Some(du.max(jour + chrono::Duration::days(DELAI_SIGNATURE_JOURS))),
                     titulaires_de_l_eleve: true,
                     signataires: autres,
                 },
@@ -616,8 +671,54 @@ impl PgEnt {
             }
         };
 
+        if let Err(e) = self
+            .enregistrer_convention_stage(a, stage_id, b.version, document.document_id, lance.circuit_id)
+            .await
+        {
+            // Dossier renvoyé ou annulé pendant l'émission : ni liens valables ni convention orpheline.
+            let mut tx = tenant(self.pool(), etab).await?;
+            let circuit = charger_circuit(&mut tx, etab, lance.circuit_id, true).await?;
+            clore_circuit(
+                &mut tx,
+                a,
+                &circuit,
+                "annule",
+                "dossier modifié pendant la validation",
+                Some(dossier.eleve_id),
+            )
+            .await?;
+            fin(tx).await?;
+            let _ = self
+                .annuler_document_for_actor(a, document.document_id, "signatures non lancées")
+                .await;
+            return Err(e);
+        }
+        drop(garde);
+
+        let cibles: Vec<Uuid> = {
+            let mut tx = tenant(self.pool(), etab).await?;
+            signataires(&mut tx, etab, lance.circuit_id)
+                .await?
+                .into_iter()
+                .filter(|s| attendu(s) && !(chef_en_dernier && s.role == "etablissement"))
+                .map(|s| s.id)
+                .collect()
+        };
+        self.envoyer_liens_stage(etab, stage_id, lance.circuit_id, &cibles, base_url)
+            .await
+    }
+
+    async fn enregistrer_convention_stage(
+        &self,
+        a: &Acteur<'_>,
+        stage_id: Uuid,
+        version: i32,
+        document_id: Uuid,
+        circuit_id: Uuid,
+    ) -> R<()> {
+        let etab = a.etablissement_id;
         let mut tx = tenant(self.pool(), etab).await?;
-        verrouiller(&mut tx, etab, stage_id, b.version).await?;
+        verrouiller(&mut tx, etab, stage_id, version).await?;
         let personne = personne_de(&mut tx, etab, a.user_id).await?;
         sqlx::query(
             "INSERT INTO ent_stage_convention (id, etablissement_id, stage_id, document_id, circuit_id, cree_par_personne_id)
@@ -626,8 +727,8 @@ impl PgEnt {
         .bind(Uuid::new_v4())
         .bind(etab)
         .bind(stage_id)
-        .bind(document.document_id)
-        .bind(lance.circuit_id)
+        .bind(document_id)
+        .bind(circuit_id)
         .bind(personne)
         .execute(&mut *tx)
         .await
@@ -661,19 +762,7 @@ impl PgEnt {
             json!({ "stage_id": stage_id }),
         )
         .await?;
-        fin(tx).await?;
-
-        let cibles: Vec<Uuid> = {
-            let mut tx = tenant(self.pool(), etab).await?;
-            signataires(&mut tx, etab, lance.circuit_id)
-                .await?
-                .into_iter()
-                .filter(|s| attendu(s) && !(chef_en_dernier && s.role == "etablissement"))
-                .map(|s| s.id)
-                .collect()
-        };
-        self.envoyer_liens_stage(etab, stage_id, lance.circuit_id, &cibles, base_url)
-            .await
+        fin(tx).await
     }
 
     /// Envoie à chaque signataire son lien personnel. Une adresse manquante n'arrête rien : elle est signalée.
@@ -690,6 +779,7 @@ impl PgEnt {
         let d = charger(&mut tx, etab, stage_id).await?;
         let mut envois = Vec::new();
         let mut bilan = EnvoisConventionDto::default();
+        prolonger_si_echu(&mut tx, etab, circuit_id, cibles).await?;
         for s in signataires(&mut tx, etab, circuit_id).await? {
             if !cibles.contains(&s.id) || !encore_en_droit(&mut tx, etab, s.id).await? {
                 continue;
@@ -932,6 +1022,20 @@ impl PgEnt {
                 je_signe: false,
             });
         };
+        // Dernière signature posée hors de ce module (compte ENT, parapheur) : le dossier suit ici.
+        let mut c = c;
+        if c.etat == "a_signer"
+            && charger_circuit(&mut tx, etab, c.circuit_id, false).await?.etat == "complet"
+        {
+            fin(tx).await?;
+            if let Err(e) = self.suites_signature_stage(etab, c.circuit_id, "").await {
+                tracing::warn!("stages : suites de signature en échec : {e}");
+            }
+            tx = tenant(self.pool(), etab).await?;
+            c = convention_active(&mut tx, etab, stage_id)
+                .await?
+                .ok_or_else(introuvable)?;
+        }
         let numero: Option<(Option<String>,)> = sqlx::query_as(
             "SELECT concat(numero_annee, '-', serie_code, '-', lpad(numero::text, 6, '0')) FROM ent_doc_document
               WHERE etablissement_id = $1 AND id = $2",

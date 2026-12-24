@@ -410,18 +410,19 @@ async fn st1c_liens_coupes_et_chef_signe_avec_sa_passkey() {
         moteur: moteur(),
         horodatage: &HorodatageAucun,
     };
-    ent.valider_stage_for_actor(
-        &adm,
-        stage,
-        ValiderStageBody {
-            version,
-            signataire_agent_id: None,
-        },
-        &ctx,
-        BASE,
-    )
-    .await
-    .expect("validation");
+    // Double clic : une seule convention, un seul circuit.
+    let corps = || ValiderStageBody { version, signataire_agent_id: None };
+    let (un, deux) = tokio::join!(
+        ent.valider_stage_for_actor(&adm, stage, corps(), &ctx, BASE),
+        ent.valider_stage_for_actor(&adm, stage, corps(), &ctx, BASE)
+    );
+    assert!(un.is_ok() != deux.is_ok(), "{un:?} {deux:?}");
+    let ouverts: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_doc_circuit WHERE etablissement_id = $1 AND etat = 'ouvert'")
+        .bind(etab)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(ouverts, 1);
 
     // Le chef n'a aucun lien, ni ne signe tant que les autres n'ont pas signé.
     assert!(jeton_de(&pool, etab, "etablissement").await.1.is_none());
@@ -471,6 +472,20 @@ async fn st1c_liens_coupes_et_chef_signe_avec_sa_passkey() {
         .execute(&pool)
         .await
         .unwrap();
+
+    // Un lien échu ne s'ouvre plus ; la relance le rend de nouveau valable.
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE ent_doc_signataire SET lien_expire_le = now() - interval '1 day' WHERE id = $1")
+        .bind(parent)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert!(ent.lien_signature_stage(etab, &jp).await.is_err());
+    let cible = RelanceConventionBody { signataire_id: Some(parent) };
+    ent.relancer_convention_stage_for_actor(&adm, stage, cible, BASE).await.unwrap();
+    assert!(ent.lien_signature_stage(etab, &jp).await.is_ok());
 
     // Les autres signent sur papier, puis le chef avec sa passkey.
     let attendus: Vec<Uuid> = ent
@@ -530,4 +545,15 @@ async fn st1c_liens_coupes_et_chef_signe_avec_sa_passkey() {
             .etat,
         "signee"
     );
+
+    // Circuit complété hors de ce module : la lecture du suivi met le dossier à jour.
+    for sql in [
+        "UPDATE ent_stage_convention SET etat = 'a_signer', signee_le = NULL WHERE etablissement_id = $1",
+        "UPDATE ent_stage SET etat = 'a_signer' WHERE etablissement_id = $1",
+    ] {
+        sqlx::query(sql).bind(etab).execute(&pool).await.unwrap();
+    }
+    assert_eq!(ent.convention_stage_for_actor(&adm, stage).await.unwrap().etat, "signee");
+    let d = ent.dossier_stage_for_actor(etab, adm.user_id, adm.role, stage).await.unwrap();
+    assert_eq!(d.etat, "signe");
 }
