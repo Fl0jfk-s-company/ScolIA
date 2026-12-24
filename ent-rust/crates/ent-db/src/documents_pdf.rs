@@ -4,10 +4,10 @@
 //!
 //! Le moteur ne reçoit que des **valeurs** : aucun texte venant des données n'est interprété. Le rendu est déterministe
 //! (aucune date de création dans les métadonnées : même données, même fichier). Limites du moteur D1, reprises ici :
-//! police TrueType incorporée en sous-ensemble (D1b : tout nom latin, grec ou cyrillique ; pas de PDF/A ni de PDF/UA), pas de couleur, pas de logo (le style et la couleur
-//! principale de l'identité sont transmis mais pas encore appliqués), français seul.
+//! police TrueType incorporée en sous-ensemble (D1b : tout nom latin, grec ou cyrillique ; pas de PDF/A ni de PDF/UA),
+//! français seul. Style, couleur et logo viennent de l'habillage de l'établissement (`documents_habillage`).
 
-use ent_pdf::{Align, Colonne, Document, Ligne, Meta, Tableau};
+use ent_pdf::{Bloc, Contenu, Couleur, Gabarit, Habillage, Meta, Style};
 
 use crate::documents::*;
 use crate::documents_natures::{
@@ -53,22 +53,18 @@ impl RenduDocument for RenduPdfAttestation {
             auteur: d.entite_raison_sociale.to_string(),
             creation: None,
         };
-        let mut pied = d.mentions_pied.unwrap_or("").to_string();
-        if !pied.is_empty() {
-            pied.push_str(" — ");
-        }
-        pied.push_str(&format!("N° {}", d.numero_affiche));
-        let mut doc = Document::new(meta)
-            .avec_en_tete(d.entite_raison_sociale)
-            .avec_pied(&pied);
-        doc.titre(d.nature.libelle);
-        doc.texte(
-            &format!("N° {} — version {}", d.numero_affiche, d.numero_version),
-            ent_pdf::Police::Helvetica,
-            9.5,
-            Align::Gauche,
-        );
-        doc.espace(14.0);
+        let mut h = match d.habillage {
+            Some(h) => h.clone(),
+            None => {
+                let mut h = Habillage::simple(d.entite_raison_sociale);
+                h.style = Style::depuis_code(d.style);
+                h.couleur = d.couleur_principale.and_then(Couleur::depuis_hex);
+                h.mentions_pied = d.mentions_pied.unwrap_or("").to_string();
+                h
+            }
+        };
+        // L'entité qui émet (établissement ou organisme de gestion) signe l'en-tête.
+        h.etablissement = d.entite_raison_sociale.to_string();
         let phrase = if d.nature.code == ATTESTATION_INSCRIPTION.code {
             format!(
                 "Nous attestons que {prenom} {} est inscrit(e) dans notre établissement.",
@@ -77,59 +73,63 @@ impl RenduDocument for RenduPdfAttestation {
         } else {
             format!("Nous certifions que {prenom} {} est scolarisé(e) dans notre établissement à la date de ce document.", nom.to_uppercase())
         };
-        doc.paragraphe(&phrase);
-        doc.espace(10.0);
-        let mut t = Tableau::new(vec![
-            Colonne::new("Information", 1.0, Align::Gauche),
-            Colonne::new("Valeur", 2.0, Align::Gauche),
-        ]);
-        t.lignes
-            .push(Ligne::new(vec!["Nom".to_string(), nom.to_uppercase()]));
-        t.lignes
-            .push(Ligne::new(vec!["Prénom".to_string(), prenom.to_string()]));
-        t.lignes
-            .push(Ligne::new(vec!["Date de naissance".to_string(), naissance]));
+        let mut champs = vec![
+            ("Nom".to_string(), nom.to_uppercase()),
+            ("Prénom".to_string(), prenom.to_string()),
+            ("Date de naissance".to_string(), naissance),
+        ];
         if let Some(n) = valeur(d, CLE_NIVEAU) {
-            t.lignes
-                .push(Ligne::new(vec!["Niveau".to_string(), n.to_string()]));
+            champs.push(("Niveau".to_string(), n.to_string()));
         }
         if let Some(a) = valeur(d, CLE_ANNEE) {
-            t.lignes.push(Ligne::new(vec![
-                "Année scolaire".to_string(),
-                a.to_string(),
-            ]));
+            champs.push(("Année scolaire".to_string(), a.to_string()));
         }
         if let Some(e) = valeur(d, CLE_ENTREE) {
-            t.lignes
-                .push(Ligne::new(vec!["Date d'entrée".to_string(), date_fr(e)]));
+            champs.push(("Date d'entrée".to_string(), date_fr(e)));
         }
-        doc.tableau(&t);
-        for (_, texte) in d.textes_encadres {
-            doc.espace(8.0);
-            doc.paragraphe(texte);
-        }
-        doc.espace(14.0);
-        doc.paragraphe(&format!("Établi le {}.", date_fr(d.date_emission)));
+        let mut blocs = vec![Bloc::Paragraphe(phrase), Bloc::Champs(champs)];
+        blocs.extend(
+            d.textes_encadres
+                .iter()
+                .map(|(_, t)| Bloc::Paragraphe(t.clone())),
+        );
         if let Some(m) = d.motif {
-            doc.paragraphe(&format!(
+            blocs.push(Bloc::Paragraphe(format!(
                 "Cette version remplace la précédente. Motif : {m}."
-            ));
+            )));
         }
         if let Some(p) = d.par_delegation_de {
-            doc.paragraphe(&format!("Par délégation de {p}."));
+            blocs.push(Bloc::Paragraphe(format!("Par délégation de {p}.")));
         }
         if let Some(n) = d.destinataire_nom {
-            doc.paragraphe(&format!("Exemplaire remis à : {n}."));
+            blocs.push(Bloc::Paragraphe(format!("Exemplaire remis à : {n}.")));
         }
         if let (Some(code), Some(url)) = (d.code_verification, d.url_verification) {
-            doc.espace(14.0);
-            doc.paragraphe(&format!(
-                "Vérifier l'authenticité de ce document : {url} — code {code}."
-            ));
-            doc.qr(url, 90.0, Align::Gauche)
-                .map_err(|e| ErreurRendu::Impossible(e.to_string()))?;
+            // Refusé ici plutôt qu'omis : un document à QR ne sort pas sans lui.
+            ent_pdf::Qr::encoder(url.as_bytes())
+                .map_err(|e| ErreurRendu::Impossible(ent_pdf::PdfErreur::from(e).to_string()))?;
+            blocs.push(Bloc::Qr {
+                donnees: url.to_string(),
+                legende: format!("Vérifier l'authenticité de ce document : {url} — code {code}."),
+            });
         }
-        let octets = doc.octets();
+        let contenu = Contenu {
+            gabarit: Gabarit::Attestation,
+            titre: d.nature.libelle.to_string(),
+            reference: Some(format!(
+                "N° {} — version {}",
+                d.numero_affiche, d.numero_version
+            )),
+            lieu_date: Some(format!("Établi le {}.", date_fr(d.date_emission))),
+            blocs,
+            ..Contenu::default()
+        };
+        h.mentions_pied = if h.mentions_pied.is_empty() {
+            format!("N° {}", d.numero_affiche)
+        } else {
+            format!("{} — N° {}", h.mentions_pied, d.numero_affiche)
+        };
+        let octets = ent_pdf::rendre_document(meta, &h, &contenu);
         let nb_pages = compter_pages(&octets);
         Ok(DocumentRendu {
             octets,
@@ -202,6 +202,7 @@ mod tests {
                 destinataire_nom: None,
                 destinataire_adresse: None,
                 langue: "fr",
+                habillage: None,
             };
             let pdf = RenduPdfAttestation.rendre(&d).unwrap().octets;
             verifier_structure(&pdf);
