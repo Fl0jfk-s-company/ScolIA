@@ -173,6 +173,18 @@ pub struct EchangeDto {
     pub jour_rendu: Option<NaiveDate>,
     /// `demande`, `accepte`, `valide`, `refuse` ou `annule`.
     pub etat: String,
+    /// Noms et postes en clair, renseignés par la liste (`GET /planning/echanges`).
+    #[serde(default)]
+    pub demandeur_nom: String,
+    #[serde(default)]
+    pub receveur_nom: String,
+    #[serde(default)]
+    pub poste_cede: String,
+    #[serde(default)]
+    pub poste_rendu: Option<String>,
+    /// Ma place dans l'échange : `demandeur`, `receveur`, ou absent (vu en gestion).
+    #[serde(default)]
+    pub ma_place: Option<String>,
 }
 
 /// Personne extérieure ou temporaire attendue un jour (PRS-136). Nom et nature d'engagement seulement.

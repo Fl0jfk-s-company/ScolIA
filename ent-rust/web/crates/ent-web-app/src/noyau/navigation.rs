@@ -26,6 +26,8 @@ pub const DELEGATIONS: &str = "/web/delegations";
 pub const ANNUAIRE_PERSONNEL: &str = "/web/personnels/annuaire";
 /// « Qui appeler ? » : numéros de l'établissement, ouverts à tout le personnel.
 pub const QUI_APPELER: &str = "/web/personnels/telephones";
+/// Planning de service des personnels et échanges.
+pub const PLANNING_SERVICE: &str = "/web/personnels/planning";
 /// Organigramme calculé à partir de l'annuaire.
 pub const ORGANIGRAMME: &str = "/web/personnels/organigramme";
 /// Mon espace du personnel (socle 6, P11f) : notifications, photo, contacts d'urgence.
@@ -637,6 +639,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         ));
         v.push(entree("Qui appeler ?", QUI_APPELER, NomIcone::Personne));
         v.push(entree("Organigramme", ORGANIGRAMME, NomIcone::Personne));
+        v.push(entree(
+            "Planning de service",
+            PLANNING_SERVICE,
+            NomIcone::Agenda,
+        ));
         v.push(entree("Missions", MISSIONS_PERSONNEL, NomIcone::Personne));
         v.push(entree(
             "Mon espace",
@@ -1126,6 +1133,7 @@ mod tests {
                 ANNUAIRE_PERSONNEL,
                 QUI_APPELER,
                 ORGANIGRAMME,
+                PLANNING_SERVICE,
                 MISSIONS_PERSONNEL,
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
@@ -1164,6 +1172,7 @@ mod tests {
                 ANNUAIRE_PERSONNEL,
                 QUI_APPELER,
                 ORGANIGRAMME,
+                PLANNING_SERVICE,
                 MISSIONS_PERSONNEL,
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
@@ -1198,6 +1207,7 @@ mod tests {
                 ANNUAIRE_PERSONNEL,
                 QUI_APPELER,
                 ORGANIGRAMME,
+                PLANNING_SERVICE,
                 MISSIONS_PERSONNEL,
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
@@ -1273,6 +1283,7 @@ mod tests {
                 ANNUAIRE_PERSONNEL,
                 QUI_APPELER,
                 ORGANIGRAMME,
+                PLANNING_SERVICE,
                 MISSIONS_PERSONNEL,
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,

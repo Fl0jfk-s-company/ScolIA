@@ -162,6 +162,7 @@ mod personnels_repartition;
 mod personnels_revue;
 mod personnels_types_mission;
 pub mod pilotage;
+mod planning_service;
 mod portail;
 mod publications;
 mod referentiel;

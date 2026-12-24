@@ -398,6 +398,11 @@ impl LigneEchange {
             poste_rendu_id: self.poste_rendu_id,
             jour_rendu: self.jour_rendu,
             etat: self.etat.clone(),
+            demandeur_nom: String::new(),
+            receveur_nom: String::new(),
+            poste_cede: String::new(),
+            poste_rendu: None,
+            ma_place: None,
         }
     }
 }
@@ -866,7 +871,33 @@ impl PgEnt {
               ORDER BY demande_le DESC, id LIMIT 200"
         ))
         .bind(etab).bind(etat).bind(gere).bind(propre).fetch_all(&mut *tx).await.map_err(db)?;
-        Ok(l.iter().map(LigneEchange::dto).collect())
+        let agents: Vec<Uuid> = l.iter().flat_map(|e| [e.demandeur_agent_id, e.receveur_agent_id]).collect();
+        let noms = noms_tx(&mut tx, etab, &agents).await?;
+        let postes: HashMap<Uuid, String> = sqlx::query_as("SELECT id, libelle FROM ent_poste_service WHERE etablissement_id = $1")
+            .bind(etab)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?
+            .into_iter()
+            .collect();
+        let nom = |id: &Uuid| noms.get(id).cloned().unwrap_or_default();
+        let poste = |id: &Uuid| postes.get(id).cloned().unwrap_or_default();
+        Ok(l.iter()
+            .map(|e| EchangeDto {
+                demandeur_nom: nom(&e.demandeur_agent_id),
+                receveur_nom: nom(&e.receveur_agent_id),
+                poste_cede: poste(&e.poste_cede_id),
+                poste_rendu: e.poste_rendu_id.map(|p| poste(&p)),
+                ma_place: if propre == Some(e.receveur_agent_id) {
+                    Some("receveur".to_string())
+                } else if propre == Some(e.demandeur_agent_id) {
+                    Some("demandeur".to_string())
+                } else {
+                    None
+                },
+                ..e.dto()
+            })
+            .collect())
     }
 
     /// Le receveur accepte ou refuse (`accepter` = false : refus).

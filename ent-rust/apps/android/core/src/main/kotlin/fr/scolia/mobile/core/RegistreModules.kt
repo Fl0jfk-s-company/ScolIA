@@ -18,6 +18,7 @@ object RegistreModules {
         AbsencesPersonnel.DECLARATION_MES_ABSENCES,
         Annuaire.DECLARATION,
         QuiAppeler.DECLARATION,
+        PlanningService.DECLARATION,
         Achats.DECLARATION,
         NotesFrais.DECLARATION,
         SuiviEvaluations.DECLARATION_ALERTES,

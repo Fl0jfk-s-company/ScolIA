@@ -25,6 +25,7 @@ enum RegistreEcrans {
             ecranPhotoFacture,
             ecranAnnuaire,
             ecranQuiAppeler,
+            ecranPlanningService,
             ecranCdi,
             ecranCdiComptoir,
             ecranExamensCentre,
