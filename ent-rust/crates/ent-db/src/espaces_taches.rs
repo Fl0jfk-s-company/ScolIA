@@ -187,11 +187,12 @@ impl PgEnt {
                         // Auteur et animateurs prévenus (CET-14), sans nom de fichier.
                         let mut a_prevenir = vec![auteur];
                         let animateurs: Vec<Uuid> = sqlx::query_scalar(
-                            "SELECT personne_id FROM ent_espace_membre_effectif
-                              WHERE etablissement_id = $1 AND espace_id = $2 AND role = 'animateur'",
+                            "SELECT personne_id FROM ent_espace_membres_a($1, $2, ent_aujourdhui_etab($1, $3))
+                              WHERE role = 'animateur'",
                         )
                         .bind(etab)
                         .bind(espace_id)
+                        .bind(maintenant)
                         .fetch_all(&mut *tx)
                         .await
                         .map_err(db)?;

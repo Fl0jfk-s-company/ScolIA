@@ -23,6 +23,7 @@ mod assiduite_as5;
 // Socle 32 (espaces de travail), lots ET0 et ET1.
 pub mod espaces;
 mod espaces_contenu;
+pub mod espaces_cours;
 mod espaces_partages;
 mod espaces_quota;
 mod espaces_service;
@@ -1341,6 +1342,8 @@ mod tests_assiduite_as5;
 mod tests_espaces_et0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_espaces_et1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_espaces_et2;
 #[cfg(test)]
 mod garde_espaces;
 #[cfg(test)]
