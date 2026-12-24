@@ -25,6 +25,8 @@ pub struct RapportReconductionDto {
     pub groupes_crees: i64,
     pub periodes_creees: i64,
     pub services_crees: i64,
+    #[serde(default)]
+    pub reglages_crees: i64,
 }
 
 /// Réponse de `POST /referentiel/annees/{id}/preparer-suivante`.

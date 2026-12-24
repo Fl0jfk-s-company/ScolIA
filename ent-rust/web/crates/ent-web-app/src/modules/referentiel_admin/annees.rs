@@ -18,6 +18,7 @@ use super::modele::{
     lire_date, lot_applicable, proposer_correspondances, resume_lot, resume_ouverture,
     resume_reconduction, ton_statut_annee, trier_annees, EtatEtape,
 };
+use super::montee::{lire_choix, preparer_choix, ControleAvantOuverture, LignesChoix, ListeSituations};
 use super::{peut_gerer, Ecriture, EnTeteReferentiel, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
@@ -107,7 +108,11 @@ fn ContenuAnnees(annees: Vec<AnneeStatutDto>, recharger: Callback<()>) -> impl I
         </section>
         {montee
             .map(|(source, cible)| {
-                view! { <MonteeEleves source=source cible=cible/> }
+                let (cible_id, libelle) = (cible.id, cible.libelle.clone());
+                view! {
+                    <MonteeEleves source=source cible=cible/>
+                    <ControleAvantOuverture annee_id=cible_id libelle=libelle/>
+                }
             })}
         {move || {
             gerer
@@ -453,10 +458,12 @@ fn TableauMontee(
         })
     };
     let apercu = RwSignal::new(None::<RapportLotDto>);
+    let eleves = RwSignal::new(None::<LignesChoix>);
     // Toute modification des choix invalide l'aperçu : on n'applique que ce qui a été prévisualisé.
     Effect::new(move |_| {
         valeurs.track();
         apercu.set(None);
+        eleves.set(None);
     });
     let confirmer = RwSignal::new(false);
     let lancer_apercu = Callback::new(move |_| {
@@ -470,11 +477,17 @@ fn TableauMontee(
         ecriture.erreur.set(None);
         ecriture.en_cours.set(true);
         leptos::task::spawn_local(async move {
-            match session::client()
-                .monter_eleves(cible_id, source_id, &c, true)
-                .await
-            {
-                Ok(r) => apercu.set(Some(r)),
+            let client = session::client();
+            let lus = async {
+                let lignes = client.apercu_montee(cible_id, source_id, &c).await?;
+                let r = client.monter_eleves(cible_id, source_id, &c, true).await?;
+                Ok::<_, ent_web_api::ApiError>((lignes, r))
+            };
+            match lus.await {
+                Ok((lignes, r)) => {
+                    eleves.set(Some(preparer_choix(lignes)));
+                    apercu.set(Some(r));
+                }
                 Err(e) => ecriture.erreur.set(Some(super::message_echec(e))),
             }
             ecriture.en_cours.set(false);
@@ -482,9 +495,10 @@ fn TableauMontee(
     });
     let appliquer = Callback::new(move |_| {
         let c = correspondances_choisies(&valeurs.get_untracked());
+        let choix = eleves.with_untracked(|l| l.as_ref().map(lire_choix).unwrap_or_default());
         ecriture.lancer(async move {
             let r = session::client()
-                .monter_eleves(cible_id, source_id, &c, false)
+                .monter_eleves_avec_choix(cible_id, source_id, &c, &choix, false)
                 .await?;
             Ok(format!(
                 "Montée appliquée : {} affectation(s) créée(s).",
@@ -492,7 +506,21 @@ fn TableauMontee(
             ))
         });
         apercu.set(None);
+        eleves.set(None);
     });
+    let annuler_ouvert = RwSignal::new(false);
+    let annuler = Callback::new(move |_| {
+        ecriture.lancer(async move {
+            let r = session::client().annuler_montee(cible_id).await?;
+            Ok(format!(
+                "Montée annulée : {} affectation(s) retirée(s).",
+                r.get("retirees").and_then(serde_json::Value::as_i64).unwrap_or(0)
+            ))
+        });
+        apercu.set(None);
+        eleves.set(None);
+    });
+    let cibles_choix = cibles.clone();
     view! {
         <RetourEcriture ecriture=ecriture/>
         <ul class="ra-liste">
@@ -524,6 +552,13 @@ fn TableauMontee(
             >
                 "Appliquer la montée"
             </Bouton>
+            <Bouton
+                variante=Variante::Secondaire
+                en_cours=ecriture.en_cours
+                on_click=Callback::new(move |_| annuler_ouvert.set(true))
+            >
+                "Annuler la montée"
+            </Bouton>
         </div>
         {move || {
             apercu
@@ -542,11 +577,25 @@ fn TableauMontee(
                     }
                 })
         }}
+        {move || {
+            eleves
+                .get()
+                .map(|lignes| view! { <ListeSituations lignes=lignes cibles=cibles_choix.clone()/> })
+        }}
+        <Confirmation
+            ouvert=annuler_ouvert
+            id="conf-annuler-montee"
+            titre="Annuler la montée ?"
+            message="Les affectations créées par la montée dans l'année cible sont retirées. Celles saisies autrement restent."
+            libelle_confirmer="Annuler la montée"
+            danger=true
+            on_confirmer=annuler
+        />
         <Confirmation
             ouvert=confirmer
             id="conf-montee"
             titre="Appliquer la montée ?"
-            message="Les affectations prévisualisées seront créées dans l'année cible. Les élèves déjà affectés ailleurs ne sont pas modifiés."
+            message="Les affectations proposées, avec vos corrections, seront créées dans l'année cible. Les partants et les cas à décider ne sont pas déplacés. Les élèves déjà affectés ailleurs ne sont pas modifiés."
             libelle_confirmer="Appliquer"
             on_confirmer=appliquer
         />
