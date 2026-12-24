@@ -114,3 +114,22 @@ CREATE TRIGGER ent_sortie_participant_situations AFTER INSERT OR UPDATE OF etat,
 
 -- Sorties déjà prêtes ou parties quand la migration passe (rejeu sans effet).
 SELECT public.ent_sortie_situer(etablissement_id, id) FROM public.ent_sortie WHERE etat IN ('prete', 'en_cours');
+
+-- L'internat a sa propre lecture des sorties (branche « sejour_scolaire » de `ent_internat_attendu_calcule` : seul le
+-- départ constaté retire l'élève, et une annulation du CPE est respectée — 654). Les situations posées ci-dessus, faites
+-- pour l'appel en classe dès que la sortie est prête, ne doivent pas la court-circuiter.
+DO $$
+DECLARE
+    def text := pg_get_functiondef('public.ent_internat_attendu_calcule(uuid, date)'::regprocedure);
+    cible constant text := 'AND sit.nature IN (';
+    exclusion constant text := 'AND sit.origine_ref_type IS DISTINCT FROM ''ent_sortie_participant'' ';
+BEGIN
+    IF position(exclusion IN def) > 0 THEN
+        RETURN;
+    END IF;
+    IF position(cible IN def) = 0 THEN
+        RAISE EXCEPTION 'ent_internat_attendu_calcule : lecture des situations introuvable';
+    END IF;
+    EXECUTE replace(def, cible, exclusion || cible);
+END
+$$;

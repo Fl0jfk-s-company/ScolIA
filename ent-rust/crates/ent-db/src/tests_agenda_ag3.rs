@@ -736,10 +736,10 @@ async fn deplacer_une_reservation_ou_sa_serie() {
         .await
         .unwrap();
     assert!(rap.ecrit && rap.occurrences.len() == 3, "{rap:?}");
-    // Une seule occurrence change de jour et de bénéficiaire.
+    // Une seule occurrence change de jour et de bénéficiaire (geste de gestionnaire par défaut).
     let rap = ent
         .agenda_modifier_reservation(
-            &p0,
+            &adm(&cast),
             id,
             ModificationReservation {
                 jour: Some(j + Duration::days(2)),

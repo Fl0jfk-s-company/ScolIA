@@ -7,7 +7,6 @@ use crate::tests_voyages_v0d::{cadre, recus_vers};
 use crate::voyages_repo::ParamsCommande;
 use crate::voyages_restauration_repo::{CalculSaisie, PanierVoulu};
 use chrono::Utc;
-use ent_auth::Role;
 use uuid::Uuid;
 
 fn calcul(rev: Option<i32>, personnes: Vec<PanierVoulu>) -> CalculSaisie {
