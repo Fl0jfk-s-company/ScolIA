@@ -57,6 +57,7 @@ object RegistreModules {
         DECLARATION_PERSONNES_AUTORISEES,
         DECLARATION_SORTIES,
         DECLARATION_SURVEILLANCE_EXAMEN,
+        CeremoniesPersonnel.DECLARATION,
         DECLARATION_COLLES,
         MonColloscope.DECLARATION,
         MonBts.DECLARATION,

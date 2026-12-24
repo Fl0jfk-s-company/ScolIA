@@ -64,6 +64,7 @@ object RegistreEcrans {
         ecranPersonnesAutorisees,
         ecranSorties,
         ecranSurveillanceExamen,
+        ecranCeremoniesPersonnel,
         ecranColles,
         ecranMonColloscope,
         ecranMonBts,

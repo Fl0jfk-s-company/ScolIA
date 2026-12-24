@@ -51,6 +51,7 @@ public enum RegistreModules {
             .personnesAutorisees,
             .sorties,
             .surveillanceExamen,
+            .ceremoniesPersonnel,
             .colles,
             MonColloscope.declaration,
             MonBts.declaration,

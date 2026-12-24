@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import fr.scolia.mobile.core.Cache
 import fr.scolia.mobile.core.CoffreJeton
+import fr.scolia.mobile.core.DureeCache
 import fr.scolia.mobile.core.EntreeCache
 import fr.scolia.mobile.core.MemoirePush
 import java.io.File
@@ -104,9 +105,12 @@ class CacheChiffre(context: Context) : Cache {
         if (!f.exists()) return null
         return try {
             val clair = String(chiffreur.dechiffrer(f.readBytes()), Charsets.UTF_8)
-            val lignes = clair.split('\n', limit = 4)
-            require(lignes.size == 4 && lignes[0] == "v2")
-            EntreeCache(lignes[3], lignes[1].toLong(), lignes[2].toLong())
+            // v2 : sans plafond propre (24 h) ; v3 : plafond de durée de vie après l'écriture (séjour sans réseau).
+            val v3 = clair.startsWith("v3\n")
+            val lignes = clair.split('\n', limit = if (v3) 5 else 4)
+            require(lignes.size == (if (v3) 5 else 4) && (lignes[0] == "v2" || v3))
+            if (v3) EntreeCache(lignes[4], lignes[1].toLong(), lignes[2].toLong(), lignes[3].toLong())
+            else EntreeCache(lignes[3], lignes[1].toLong(), lignes[2].toLong())
         } catch (e: Exception) {
             f.delete()
             null
@@ -114,7 +118,10 @@ class CacheChiffre(context: Context) : Cache {
     }
 
     override fun ecrire(cle: String, entree: EntreeCache) {
-        val clair = "v2\n${entree.horodatageMs}\n${entree.expireMs}\n${entree.json}".toByteArray(Charsets.UTF_8)
+        val clair = (
+            if (entree.plafondMs == DureeCache.MAX_MS) "v2\n${entree.horodatageMs}\n${entree.expireMs}\n${entree.json}"
+            else "v3\n${entree.horodatageMs}\n${entree.expireMs}\n${entree.plafondMs}\n${entree.json}"
+        ).toByteArray(Charsets.UTF_8)
         // Écriture atomique : fichier temporaire puis renommage (pas d'entrée à moitié écrite).
         val cible = File(dossier, empreinte(cle))
         val tmp = File(dossier, cible.name + ".tmp")

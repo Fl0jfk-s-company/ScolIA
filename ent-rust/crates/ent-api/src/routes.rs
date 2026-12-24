@@ -873,6 +873,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::voyages_v1::routes());
     // Socle 42, lot VE-A : engagement des familles dans leur espace (`voyages_engagement.rs`).
     let r = r.merge(crate::voyages_engagement::routes());
+    let r = r.merge(crate::voyages_appels::routes());
 
     // Socle 42, lot V2a : l'argent des sorties en mode suivi, sans facture (`voyages_argent.rs`).
     let r = r.merge(crate::voyages_argent::routes());
@@ -970,6 +971,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::examens_ex15::routes());
     let r = r.merge(crate::examens_ex16::routes());
     let r = r.merge(crate::examens_ex13::routes());
+    let r = r.merge(crate::examens_errata::routes());
     let r = r.merge(crate::orientation_or1::routes());
     let r = r.merge(crate::orientation_or2::routes());
     let r = r.merge(crate::orientation_or3::routes());

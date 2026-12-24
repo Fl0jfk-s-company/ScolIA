@@ -57,6 +57,7 @@ enum RegistreEcrans {
             ecranPersonnesAutorisees,
             ecranSorties,
             ecranSurveillanceExamen,
+            ecranCeremoniesPersonnel,
             ecranColles,
             ecranMonColloscope,
             ecranMonBts,
