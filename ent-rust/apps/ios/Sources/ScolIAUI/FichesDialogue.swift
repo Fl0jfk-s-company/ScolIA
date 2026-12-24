@@ -112,7 +112,7 @@ private struct VueFicheDialogue: View {
             if let m = d.motivation { Text("Motivation : \(m)") }
             Text("Réponse attendue avant le \(dateFr(d.limiteReponse)).")
             if let r = d.reponse {
-                Text(r == "accepte" ? "Décision acceptée." : r == "refuse" ? "Décision refusée." : "Délai passé sans réponse : la décision est réputée acceptée.")
+                Text(r == "accepte" ? "Décision acceptée." : r == "refuse" ? "Décision refusée." : "Décision définitive : la direction a constaté l'absence de réponse.")
             }
             if fiche.actions.repondreDecision {
                 Button("J'accepte la décision") {
@@ -180,7 +180,6 @@ private struct SaisieDialogue: View {
     @State private var coches: Set<String> = []
     @State private var textes: [String: String] = [:]
     @State private var commentaire = ""
-    @State private var signature = ""
 
     private var nombre: Int { min(fiche.destinations.count, FichesDialogue.voeuxMax) }
     private func voeu(_ i: Int) -> Binding<String> {
@@ -219,9 +218,9 @@ private struct SaisieDialogue: View {
                 }
             }
             TextField("Commentaire (facultatif)", text: $commentaire, axis: .vertical)
-            TextField("Signature : votre nom et prénom", text: $signature)
+            Text("L'envoi est signé avec l'identité de votre compte.")
             Button("Signer et envoyer") { envoyer() }
-                .disabled(envoi || !FichesDialogue.saisieValide(voeux, signature: signature))
+                .disabled(envoi || !FichesDialogue.saisieValide(voeux))
         }
     }
 
@@ -237,7 +236,7 @@ private struct SaisieDialogue: View {
         }
         let c = commentaire.trimmingCharacters(in: .whitespacesAndNewlines)
         let corps = DepotDialogueBody(etape: etape, voeux: liste, commentaire: c.isEmpty ? nil : c,
-                                      signature: signature.trimmingCharacters(in: .whitespacesAndNewlines))
+                                      signature: "")
         let intention = "fiche-voeux:\(fiche.id):\(voeux.joined(separator: ",")):\(coches.sorted().joined()):\(textes.values.sorted().joined()):\(c)"
         lancer(intention) { client, k in try await client.deposerVoeuxDialogue(fiche.id, corps, cle: k) }
     }

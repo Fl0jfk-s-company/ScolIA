@@ -1,7 +1,7 @@
 //! Fiches de dialogue d'orientation (socle 23, lots B8a à B9). L'autorité est `ent-db` (`orientation_b8a.rs`,
 //! `orientation_fiches.rs`) : **aucun contrôle de rôle ici**. Aucune réponse n'est mise en cache.
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::{delete, get, post};
@@ -76,7 +76,7 @@ pub fn routes() -> Router<AppState> {
         .route("/orientation/dialogue/mes-fiches", get(mes_fiches))
         .route("/orientation/dialogue/fiches/{id}", get(fiche))
         .route("/orientation/dialogue/fiches/{id}/retrait", post(retirer))
-        .route("/orientation/dialogue/fiches/{id}/voeux", post(deposer))
+        .route("/orientation/dialogue/fiches/{id}/voeux", post(deposer).layer(DefaultBodyLimit::max(CORPS_PIECE_MAX)))
         .route(
             "/orientation/dialogue/fiches/{id}/confirmation",
             post(confirmer),
@@ -96,6 +96,15 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/orientation/dialogue/fiches/{id}/decision", post(decider))
         .route("/orientation/dialogue/fiches/{id}/reponse", post(repondre))
+        .route(
+            "/orientation/dialogue/fiches/{id}/remise",
+            post(remise).layer(DefaultBodyLimit::max(CORPS_PIECE_MAX)),
+        )
+        .route(
+            "/orientation/dialogue/fiches/{id}/reponse-papier",
+            post(reponse_papier).layer(DefaultBodyLimit::max(CORPS_PIECE_MAX)),
+        )
+        .route("/orientation/dialogue/fiches/{id}/constat", post(constat))
         .route(
             "/orientation/dialogue/fiches/{id}/appel/retrait",
             post(appel_retirer),
@@ -655,10 +664,65 @@ async fn repondre(
     Path(id): Path<Uuid>,
     Json(b): Json<Reponse>,
 ) -> Res<StatusCode> {
+    let forte = st
+        .ent
+        .orientation_reauth_recente(s.etablissement_id, s.session_id, s.user_id)
+        .await
+        .map_err(map_db)?;
     let (e, a, r) = qui!(s);
     vide(
         st.ent
-            .orientation_repondre_decision_for_actor(e, a, r, id, b.accepte, b.motif, Utc::now())
+            .orientation_repondre_decision_for_actor(e, a, r, id, b.accepte, b.motif, forte, Utc::now())
+            .await,
+    )
+}
+
+/// Un PDF de 10 Mo, encodé en base64, et le reste du formulaire.
+const CORPS_PIECE_MAX: usize = 15 * 1024 * 1024;
+
+async fn remise(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<RemiseSaisieDto>,
+) -> Res<StatusCode> {
+    let (e, a, r) = qui!(s);
+    vide(
+        st.ent
+            .orientation_remise_main_propre_for_actor(e, a, r, id, b, Utc::now())
+            .await,
+    )
+}
+
+async fn reponse_papier(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ReponsePapierDto>,
+) -> Res<StatusCode> {
+    let (e, a, r) = qui!(s);
+    vide(
+        st.ent
+            .orientation_reponse_papier_for_actor(e, a, r, id, b, Utc::now())
+            .await,
+    )
+}
+
+#[derive(Deserialize)]
+struct Constat {
+    motif: String,
+}
+
+async fn constat(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<Constat>,
+) -> Res<StatusCode> {
+    let (e, a, r) = qui!(s);
+    vide(
+        st.ent
+            .orientation_constater_for_actor(e, a, r, id, b.motif, Utc::now())
             .await,
     )
 }
@@ -668,10 +732,15 @@ async fn appel_retirer(
     s: EntSession,
     Path(id): Path<Uuid>,
 ) -> Res<StatusCode> {
+    let forte = st
+        .ent
+        .orientation_reauth_recente(s.etablissement_id, s.session_id, s.user_id)
+        .await
+        .map_err(map_db)?;
     let (e, a, r) = qui!(s);
     vide(
         st.ent
-            .orientation_appel_retirer_for_actor(e, a, r, id, Utc::now())
+            .orientation_appel_retirer_for_actor(e, a, r, id, forte, Utc::now())
             .await,
     )
 }

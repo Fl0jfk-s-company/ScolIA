@@ -153,6 +153,8 @@ object FichesDialogue {
         "attente_conseil" -> "Attente du conseil de classe"
         "attente_decision" -> "Attente de la décision"
         "attente_reponse" -> "Attente de la réponse à la décision"
+        "a_notifier" -> "Décision à notifier"
+        "delai_passe" -> "Délai passé, à constater"
         "refusee" -> "Décision refusée"
         "appel" -> "Appel en cours"
         "definitive" -> "Orientation définitive"
@@ -182,10 +184,10 @@ object FichesDialogue {
         else -> ""
     }
 
-    /** Un envoi exige au moins un vœu, sans doublon, et une signature tapée. */
-    fun saisieValide(destinations: List<String?>, signature: String): Boolean {
+    /** Un envoi exige au moins un vœu, sans doublon ; la signature est celle du compte, posée par le serveur. */
+    fun saisieValide(destinations: List<String?>): Boolean {
         val choisies = destinations.filterNotNull()
-        return choisies.isNotEmpty() && choisies.size == choisies.distinct().size && signature.isNotBlank()
+        return choisies.isNotEmpty() && choisies.size == choisies.distinct().size
     }
 
     /** Questions à poser pour la destination choisie : les générales et les siennes. */

@@ -4,10 +4,9 @@ import XCTest
 /// Fiches de dialogue : miroir de `FichesDialogueTest.kt`.
 final class FichesDialogueTests: XCTestCase {
     func testSaisieExigeVoeuSansDoublonEtSignature() {
-        XCTAssertFalse(FichesDialogue.saisieValide(["", ""], signature: "A"))
-        XCTAssertFalse(FichesDialogue.saisieValide(["x", "x"], signature: "A"))
-        XCTAssertFalse(FichesDialogue.saisieValide(["x"], signature: "  "))
-        XCTAssertTrue(FichesDialogue.saisieValide(["x", "", "y"], signature: "Parent Test"))
+        XCTAssertFalse(FichesDialogue.saisieValide(["", ""]))
+        XCTAssertFalse(FichesDialogue.saisieValide(["x", "x"]))
+        XCTAssertTrue(FichesDialogue.saisieValide(["x", "", "y"]))
     }
 
     func testQuestionsGeneralesEtPropresALaDestination() {

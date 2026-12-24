@@ -150,6 +150,13 @@ pub struct ReglagesCampagneDto {
     pub delai_tacite_jours: i16,
     pub delai_reponse_jours_ouvres: i16,
     pub procedure_appel: String,
+    /// Accepter, faire appel ou retirer un appel exige une connexion par passkey de moins de cinq minutes (R-B27).
+    #[serde(default = "oui")]
+    pub passkey_exigee: bool,
+}
+
+fn oui() -> bool {
+    true
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -205,8 +212,14 @@ pub struct DepotSaisieDto {
     pub voeux: Vec<VoeuSaisieDto>,
     #[serde(default)]
     pub commentaire: Option<String>,
-    /// Nom tapé par le signataire : la signature.
+    /// Saisie papier seulement : le nom porté sur le formulaire. En ligne, le serveur signe avec l'identité du compte.
     pub signature: String,
+    /// Saisie papier : le formulaire signé, PDF en base64 (obligatoire).
+    #[serde(default)]
+    pub piece: Option<String>,
+    /// Saisie papier : remplacer des vœux déposés en ligne, après vérification.
+    #[serde(default)]
+    pub remplace_en_ligne: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -267,9 +280,46 @@ pub struct DecisionDto {
     pub motif_avenant: Option<String>,
     pub decide_le: DateTime<Utc>,
     pub limite_reponse: NaiveDate,
-    /// `accepte`, `refuse`, `repute` (délai passé sans réponse) ou absente.
+    /// `accepte`, `refuse`, `constatee` (silence constaté par la direction) ou absente. Rien n'est déduit d'un délai.
     pub reponse: Option<String>,
     pub reponse_motif: Option<String>,
+    /// La date limite de la personne qui lit, une fois notifiée.
+    #[serde(default)]
+    pub ma_limite: Option<NaiveDate>,
+    #[serde(default)]
+    pub ma_reponse: Option<String>,
+    /// Personnel seulement : chaque responsable, sa notification et sa réponse.
+    #[serde(default)]
+    pub titulaires: Vec<TitulaireDecisionDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TitulaireDecisionDto {
+    pub id: Uuid,
+    pub nom: String,
+    pub a_un_compte: bool,
+    pub notifie_le: Option<DateTime<Utc>>,
+    /// `ouverture_authentifiee` ou `main_propre`.
+    pub mode: Option<String>,
+    pub date_limite: Option<NaiveDate>,
+    pub reponse: Option<String>,
+}
+
+/// Remise en main propre de la décision, contre émargement (PDF en base64).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RemiseSaisieDto {
+    pub titulaire: Uuid,
+    pub piece: String,
+}
+
+/// Réponse d'un responsable reçue sur papier signé.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReponsePapierDto {
+    pub titulaire: Uuid,
+    pub accepte: bool,
+    #[serde(default)]
+    pub motif: Option<String>,
+    pub piece: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -315,6 +365,9 @@ pub struct ActionsFicheDto {
     pub decider: bool,
     pub resoudre_conflit: bool,
     pub gerer: bool,
+    /// La direction peut constater que le délai est passé sans réponse.
+    #[serde(default)]
+    pub constater: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

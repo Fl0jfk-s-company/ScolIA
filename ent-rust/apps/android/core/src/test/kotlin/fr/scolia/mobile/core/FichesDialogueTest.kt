@@ -7,11 +7,10 @@ import kotlin.test.assertTrue
 
 class FichesDialogueTest {
     @Test
-    fun saisieExigeVoeuSansDoublonEtSignature() {
-        assertFalse(FichesDialogue.saisieValide(listOf(null, null), "A"))
-        assertFalse(FichesDialogue.saisieValide(listOf("x", "x"), "A"))
-        assertFalse(FichesDialogue.saisieValide(listOf("x"), "  "))
-        assertTrue(FichesDialogue.saisieValide(listOf("x", null, "y"), "Parent Test"))
+    fun saisieExigeUnVoeuSansDoublon() {
+        assertFalse(FichesDialogue.saisieValide(listOf(null, null)))
+        assertFalse(FichesDialogue.saisieValide(listOf("x", "x")))
+        assertTrue(FichesDialogue.saisieValide(listOf("x", null, "y")))
     }
 
     @Test

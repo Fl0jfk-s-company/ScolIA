@@ -2,8 +2,8 @@
 
 use chrono::NaiveDate;
 use ent_types::orientation::{
-    AppelDto, AvisSaisieDto, DepotSaisieDto, EntretienSaisieDto, FicheDto,
-    ReponseQuestionSaisieDto, VoeuSaisieDto,
+    AppelDto, AvisSaisieDto, DepotSaisieDto, EntretienSaisieDto, FicheDto, RemiseSaisieDto,
+    ReponsePapierDto, ReponseQuestionSaisieDto, TitulaireDecisionDto, VoeuSaisieDto,
 };
 use ent_web_ui::{
     Alerte, Badge, Bouton, Case, ChampTexte, Niveau, Selection, Squelette, TonEtat, Variante,
@@ -17,6 +17,7 @@ use super::modele::{
     date_fr, facultatif, libelle_accord, libelle_avis, libelle_etape, libelle_etat_appel,
     libelle_statut, AVIS,
 };
+use super::piece::ChampPdf;
 use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -161,6 +162,10 @@ fn Saisie(f: FicheDto, etape: String, ecriture: Ecriture) -> impl IntoView {
     let etats = StoredValue::new(voeux.clone());
     let commentaire = RwSignal::new(String::new());
     let signature = RwSignal::new(String::new());
+    // La gestion saisit d'après un papier signé ; la famille signe avec son compte.
+    let papier = f.actions.gerer;
+    let piece = RwSignal::new(None::<String>);
+    let remplacer = RwSignal::new(false);
     let manque = RwSignal::new(None::<String>);
     let options: Vec<(String, String)> =
         std::iter::once((String::new(), "— choisir —".to_string()))
@@ -208,8 +213,8 @@ fn Saisie(f: FicheDto, etape: String, ecriture: Ecriture) -> impl IntoView {
             return;
         }
         let nom = signature.get_untracked().trim().to_string();
-        if nom.is_empty() {
-            manque.set(Some("Tapez votre nom pour signer.".into()));
+        if papier && (nom.is_empty() || piece.get_untracked().is_none()) {
+            manque.set(Some("Indiquez le signataire et joignez le formulaire signé.".into()));
             return;
         }
         manque.set(None);
@@ -218,6 +223,8 @@ fn Saisie(f: FicheDto, etape: String, ecriture: Ecriture) -> impl IntoView {
             voeux: saisis,
             commentaire: facultatif(&commentaire.get_untracked()),
             signature: nom,
+            piece: piece.get_untracked(),
+            remplace_en_ligne: remplacer.get_untracked(),
         };
         ecriture.lancer(async move {
             session::client().fdo_deposer(id, &saisie).await?;
@@ -261,7 +268,15 @@ fn Saisie(f: FicheDto, etape: String, ecriture: Ecriture) -> impl IntoView {
                 }
             }).collect_view()}
             <ZoneTexte id="fdo-commentaire" libelle="Commentaire (facultatif)" valeur=commentaire/>
-            <ChampTexte id="fdo-signature" libelle="Signature : tapez votre nom et prénom" valeur=signature requis=true/>
+            {if papier {
+                view! {
+                    <ChampTexte id="fdo-signature" libelle="Nom porté sur le formulaire" valeur=signature requis=true/>
+                    <ChampPdf id="fdo-piece".to_string() libelle="Formulaire signé (PDF)" piece=piece/>
+                    <Case id="fdo-remplacer" libelle="Remplacer des vœux déposés en ligne, après vérification" coche=remplacer/>
+                }.into_any()
+            } else {
+                view! { <p>"L'envoi est signé avec l'identité de votre compte."</p> }.into_any()
+            }}
             {move || manque.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
             <div class="fgc-actions">
                 <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(envoyer)>"Signer et envoyer"</Bouton>
@@ -459,6 +474,8 @@ fn Conseil(f: FicheDto, ecriture: Ecriture) -> impl IntoView {
 fn Decision(f: FicheDto, ecriture: Ecriture) -> impl IntoView {
     let id = f.id;
     let repondre = f.actions.repondre_decision;
+    let constater = f.actions.constater;
+    let gerer = f.actions.gerer;
     let decider = f.actions.decider;
     let motif = RwSignal::new(String::new());
     let destination = RwSignal::new(String::new());
@@ -480,13 +497,20 @@ fn Decision(f: FicheDto, ecriture: Ecriture) -> impl IntoView {
                 <p><strong>{d.destination}</strong> " · le " {date_heure_paris(d.decide_le)}</p>
                 {d.motivation.map(|m| view! { <p>"Motivation : " {m}</p> })}
                 {d.motif_avenant.map(|m| view! { <p>"Avenant : " {m}</p> })}
-                <p>"Réponse attendue avant le " {date_fr(d.limite_reponse)} "."</p>
+                {d.ma_limite.map(|l| view! { <p>"Votre réponse est attendue avant le " {date_fr(l)} "."</p> })}
+                {d.ma_reponse.map(|r| view! { <p>{if r == "accepte" { "Vous avez accepté la décision." } else { "Vous avez refusé la décision." }}</p> })}
                 {d.reponse.map(|r| view! {
                     <p>
-                        {match r.as_str() { "accepte" => "Décision acceptée.", "refuse" => "Décision refusée.", _ => "Délai passé sans réponse : la décision est réputée acceptée." }}
+                        {match r.as_str() {
+                            "accepte" => "Décision acceptée.",
+                            "constatee" => "Décision définitive : la direction a constaté l'absence de réponse.",
+                            _ => "Décision refusée.",
+                        }}
                         {d.reponse_motif.map(|m| format!(" Motif : {m}"))}
                     </p>
                 })}
+                {(!d.titulaires.is_empty()).then(|| view! { <Titulaires id=id titulaires=d.titulaires gerer=gerer ecriture=ecriture/> })}
+                {constater.then(|| view! { <Constat id=id ecriture=ecriture/> })}
                 {repondre.then(|| view! {
                     <ZoneTexte id="fdo-refus" libelle="Motif en cas de refus (ouvre l'appel)" valeur=motif/>
                     <p>"Refuser la décision ouvre un appel devant la commission."</p>
@@ -526,6 +550,91 @@ fn Decision(f: FicheDto, ecriture: Ecriture) -> impl IntoView {
                 </div>
             </details>
         })}
+    }
+}
+
+/// Chaque responsable : notification, date limite, réponse ; la gestion y ajoute la remise en main propre et le papier.
+#[component]
+fn Titulaires(
+    id: Uuid,
+    titulaires: Vec<TitulaireDecisionDto>,
+    gerer: bool,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    view! {
+        <ul class="fgc-liste">
+            {titulaires.into_iter().map(|t| {
+                let piece = RwSignal::new(None::<String>);
+                let motif = RwSignal::new(String::new());
+                let tid = t.id;
+                let notifie = t.notifie_le.is_some();
+                let repondu = t.reponse.is_some();
+                let repondre = move |accepte: bool| {
+                    let Some(p) = piece.get_untracked() else {
+                        ecriture.erreur.set(Some("Joignez la réponse signée (PDF).".into()));
+                        return;
+                    };
+                    let s = ReponsePapierDto { titulaire: tid, accepte, motif: facultatif(&motif.get_untracked()), piece: p };
+                    ecriture.lancer(async move {
+                        session::client().fdo_reponse_papier(id, &s).await?;
+                        Ok("Réponse sur papier enregistrée.".to_string())
+                    });
+                };
+                view! {
+                    <li>
+                        <strong>{t.nom}</strong>
+                        {(!t.a_un_compte).then_some(" (sans compte)")}
+                        " · " {t.date_limite.map(|d| format!("notifié, réponse avant le {}", date_fr(d))).unwrap_or_else(|| "pas encore notifié".into())}
+                        {t.reponse.map(|r| if r == "accepte" { " · a accepté" } else { " · a refusé" })}
+                        {(gerer && !repondu).then(|| view! {
+                            <details>
+                                <summary>"Remise en main propre ou réponse sur papier"</summary>
+                                <ChampPdf id=format!("fdo-t-{tid}") libelle="Document signé (PDF)" piece=piece/>
+                                <ZoneTexte id=format!("fdo-t-m-{tid}") libelle="Motif en cas de refus" valeur=motif/>
+                                <div class="fgc-actions">
+                                    {(!notifie).then(|| view! {
+                                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                            let Some(p) = piece.get_untracked() else {
+                                                ecriture.erreur.set(Some("Joignez l'émargement (PDF).".into()));
+                                                return;
+                                            };
+                                            let s = RemiseSaisieDto { titulaire: tid, piece: p };
+                                            ecriture.lancer(async move {
+                                                session::client().fdo_remise(id, &s).await?;
+                                                Ok("Remise en main propre enregistrée.".to_string())
+                                            });
+                                        })>"Décision remise en main propre"</Bouton>
+                                    })}
+                                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| repondre(true))>"Accepte, sur papier"</Bouton>
+                                    <Bouton variante=Variante::Danger en_cours=ecriture.en_cours on_click=Callback::new(move |_| repondre(false))>"Refuse, sur papier"</Bouton>
+                                </div>
+                            </details>
+                        })}
+                    </li>
+                }
+            }).collect_view()}
+        </ul>
+    }
+}
+
+#[component]
+fn Constat(id: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let motif = RwSignal::new(String::new());
+    view! {
+        <details>
+            <summary>"Constater l'absence de réponse"</summary>
+            <p>"Les délais sont passés sans réponse. Rien n'est acquis sans votre constat."</p>
+            <ZoneTexte id="fdo-constat" libelle="Motif (obligatoire)" valeur=motif/>
+            <div class="fgc-actions">
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    let m = motif.get_untracked().trim().to_string();
+                    ecriture.lancer(async move {
+                        session::client().fdo_constater(id, &m).await?;
+                        Ok("Absence de réponse constatée.".to_string())
+                    });
+                })>"Constater"</Bouton>
+            </div>
+        </details>
     }
 }
 

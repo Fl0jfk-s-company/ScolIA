@@ -282,7 +282,10 @@ pub fn categorie_de_table(t: &ClasseTable) -> &'static str {
             }
         }
         "evaluations_pedagogie" => {
-            if has("bulletin") || has("conseil") || has("orientation") || has("bilan") {
+            // Fiches d'orientation et appels : dossier scolaire (instruction de 2005, R-B14), pas les notes.
+            if n.starts_with("orn_") {
+                "scol.dossier"
+            } else if has("bulletin") || has("conseil") || has("orientation") || has("bilan") {
                 "scol.bulletin"
             } else if has("cahier_texte") || has("cdt") || has("seance_contenu") || has("travail") {
                 "cdt.contenu"

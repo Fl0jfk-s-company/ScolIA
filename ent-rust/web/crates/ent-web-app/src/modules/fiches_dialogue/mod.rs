@@ -5,6 +5,7 @@
 mod fiche;
 mod gestion;
 pub mod modele;
+mod piece;
 
 use ent_web_ui::{
     AccesRefuse, Badge, Bouton, EnTetePage, EtatVide, OptionSegment, Segmente, Squelette, TonEtat,

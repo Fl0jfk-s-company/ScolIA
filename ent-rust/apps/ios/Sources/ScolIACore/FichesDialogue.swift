@@ -143,6 +143,8 @@ public enum FichesDialogue {
         case "attente_conseil": return "Attente du conseil de classe"
         case "attente_decision": return "Attente de la décision"
         case "attente_reponse": return "Attente de la réponse à la décision"
+        case "a_notifier": return "Décision à notifier"
+        case "delai_passe": return "Délai passé, à constater"
         case "refusee": return "Décision refusée"
         case "appel": return "Appel en cours"
         case "definitive": return "Orientation définitive"
@@ -179,10 +181,10 @@ public enum FichesDialogue {
         }
     }
 
-    /// Un envoi exige au moins un vœu, sans doublon, et une signature tapée.
-    public static func saisieValide(_ destinations: [String], signature: String) -> Bool {
+    /// Un envoi exige au moins un vœu, sans doublon ; la signature est celle du compte, posée par le serveur.
+    public static func saisieValide(_ destinations: [String]) -> Bool {
         let choisies = destinations.filter { !$0.isEmpty }
-        return !choisies.isEmpty && Set(choisies).count == choisies.count && !signature.trimmingCharacters(in: .whitespaces).isEmpty
+        return !choisies.isEmpty && Set(choisies).count == choisies.count
     }
 
     /// Questions à poser pour la destination choisie : les générales et les siennes.

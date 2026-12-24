@@ -5,7 +5,7 @@ use ent_types::orientation::{
     AvisSaisieDto, CampagneCopieDto, CampagneDto, CampagneSaisieDto, DepotSaisieDto,
     DestinationDto, DestinationMajDto, DestinationSaisieDto, EntretienSaisieDto, EnvoiDto,
     EtapeSaisieDto, FicheDto, FicheLigneDto, GenerationDto, MaFicheDto, QuestionDto,
-    QuestionSaisieDto, ReglagesCampagneDto,
+    QuestionSaisieDto, ReglagesCampagneDto, RemiseSaisieDto, ReponsePapierDto,
 };
 use uuid::Uuid;
 
@@ -313,6 +313,31 @@ impl ApiClient {
         self.fdo_post(
             format!("{BASE}/fiches/{id}/reponse"),
             serde_json::json!({ "accepte": accepte, "motif": motif }),
+        )
+        .await
+    }
+
+    pub async fn fdo_remise(&self, id: Uuid, s: &RemiseSaisieDto) -> Result<(), ApiError> {
+        self.fdo_post(format!("{BASE}/fiches/{id}/remise"), Self::fdo_corps(s)?)
+            .await
+    }
+
+    pub async fn fdo_reponse_papier(
+        &self,
+        id: Uuid,
+        s: &ReponsePapierDto,
+    ) -> Result<(), ApiError> {
+        self.fdo_post(
+            format!("{BASE}/fiches/{id}/reponse-papier"),
+            Self::fdo_corps(s)?,
+        )
+        .await
+    }
+
+    pub async fn fdo_constater(&self, id: Uuid, motif: &str) -> Result<(), ApiError> {
+        self.fdo_post(
+            format!("{BASE}/fiches/{id}/constat"),
+            serde_json::json!({ "motif": motif }),
         )
         .await
     }

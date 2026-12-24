@@ -185,6 +185,8 @@ fn depot(c: &Cadre, destination: Uuid, choix: &[Uuid]) -> DepotSaisieDto {
         }],
         commentaire: Some("Projet".into()),
         signature: "Parent Un".into(),
+        piece: None,
+        remplace_en_ligne: false,
     }
 }
 
@@ -418,7 +420,7 @@ async fn circuit_complet_jusqu_a_l_appel() {
 
     // Refus : ouvre l'appel ; une seule réponse.
     assert!(refus(
-        ent.orientation_repondre_decision_for_actor(etab, p2, PAR, c.fiche, false, None, now)
+        ent.orientation_repondre_decision_for_actor(etab, p2, PAR, c.fiche, false, None, true, now)
             .await
     ));
     ent.orientation_repondre_decision_for_actor(
@@ -428,14 +430,26 @@ async fn circuit_complet_jusqu_a_l_appel() {
         c.fiche,
         false,
         Some("Nous contestons".into()),
+        true,
         now,
     )
     .await
     .unwrap();
-    assert!(refus(
-        ent.orientation_repondre_decision_for_actor(etab, p1, PAR, c.fiche, true, None, now)
+    // L'accord d'un responsable ne ferme pas l'appel de l'autre, et personne ne retire l'appel d'autrui.
+    assert!(interdit(
+        ent.orientation_appel_retirer_for_actor(etab, p1, PAR, c.fiche, true, now)
             .await
     ));
+    ent.orientation_repondre_decision_for_actor(etab, p1, PAR, c.fiche, true, None, true, now)
+        .await
+        .unwrap();
+    assert_eq!(
+        ent.orientation_dialogue_fiche_for_actor(etab, p1, PAR, c.fiche, now)
+            .await
+            .unwrap()
+            .statut,
+        "appel"
+    );
     assert!(
         refus(
             ent.orientation_decider_for_actor(
@@ -563,7 +577,19 @@ async fn accord_tacite_et_decision_conforme() {
     )
     .await
     .unwrap();
-    // Le second responsable a été informé : tacite après 10 jours, pas avant.
+    // Sans ouverture de la fiche par le second responsable, aucun accord tacite, même longtemps après.
+    assert_eq!(
+        ent.orientation_dialogue_fiche_for_actor(etab, adm, ADM, c.fiche, now + Duration::days(25))
+            .await
+            .unwrap()
+            .depots[0]
+            .etat_accord,
+        "en_attente_second"
+    );
+    ent.orientation_dialogue_fiche_for_actor(etab, p2, PAR, c.fiche, now)
+        .await
+        .unwrap();
+    // Il a ouvert la fiche : tacite après 10 jours pleins, pas avant.
     let tard = now + Duration::days(11);
     assert_eq!(
         ent.orientation_dialogue_fiche_for_actor(etab, adm, ADM, c.fiche, now + Duration::days(9))
@@ -605,7 +631,24 @@ async fn accord_tacite_et_decision_conforme() {
             .unwrap(),
         1
     );
-    ent.orientation_repondre_decision_for_actor(etab, p1, PAR, c.fiche, true, None, tard)
+    // La passkey récente est exigée par défaut.
+    assert!(
+        ent.orientation_repondre_decision_for_actor(etab, p1, PAR, c.fiche, true, None, false, tard)
+            .await
+            .is_err()
+    );
+    ent.orientation_repondre_decision_for_actor(etab, p1, PAR, c.fiche, true, None, true, tard)
+        .await
+        .unwrap();
+    // Un seul responsable a répondu : rien n'est définitif, et le temps n'y change rien.
+    assert_eq!(
+        ent.orientation_dialogue_fiche_for_actor(etab, adm, ADM, c.fiche, tard)
+            .await
+            .unwrap()
+            .statut,
+        "attente_reponse"
+    );
+    ent.orientation_repondre_decision_for_actor(etab, p2, PAR, c.fiche, true, None, true, tard)
         .await
         .unwrap();
     assert_eq!(
@@ -650,4 +693,108 @@ async fn accord_tacite_et_decision_conforme() {
             .await
             .is_err());
     }
+}
+
+const PDF: &str = "JVBERi0xLjQKJSVFT0YK";
+
+/// Un second responsable sans compte compte comme les autres : il n'est ni ignoré ni réputé d'accord, et le silence ne
+/// vaut jamais acceptation sans le constat de la direction.
+#[tokio::test]
+async fn responsable_sans_compte_et_silence_constate() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir, adm, p1, p2) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.administratif.user_id,
+        cast.parent_lea.user_id,
+        cast.parent_tom.user_id,
+    );
+    let t = Utc::now();
+    let c = cadre(&ent, etab, dir, p1, p2, t).await;
+    let pool = ent.pool_verif();
+    let personne = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom, prenom, email) VALUES ($1,$2,'Dialogue','Alex',$3)")
+        .bind(personne).bind(etab).bind(format!("alex.{}@example.test", &personne.simple().to_string()[..8]))
+        .execute(pool).await.unwrap();
+    sqlx::query("INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, personne_id, lien, autorite_parentale) VALUES ($1,$2,$3,$4,'tuteur',true)")
+        .bind(Uuid::new_v4()).bind(etab).bind(c.eleve).bind(personne).execute(pool).await.unwrap();
+
+    ent.orientation_deposer_for_actor(etab, p1, PAR, c.fiche, depot(&c, c.d_pro, &[]), t)
+        .await
+        .unwrap();
+    ent.orientation_confirmer_for_actor(etab, p2, PAR, c.fiche, true, None, t)
+        .await
+        .unwrap();
+    let f = ent
+        .orientation_dialogue_fiche_for_actor(etab, adm, ADM, c.fiche, t + Duration::days(20))
+        .await
+        .unwrap();
+    assert_eq!(f.depots[0].etat_accord, "en_attente_second");
+    // La signature vient du compte, pas du champ saisi.
+    assert_ne!(f.depots[0].signataire, "Parent Un");
+    // L'empreinte se recalcule à partir de ce qui est conservé.
+    let ok: bool = sqlx::query_scalar(&format!(
+        "SELECT bool_and(d.empreinte = encode(sha256(convert_to({}, 'UTF8')), 'hex')) FROM orn_depot d WHERE d.fiche_id = $1",
+        crate::orientation_fiches::SQL_SOURCE_EMPREINTE
+    ))
+    .bind(c.fiche)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert!(ok);
+
+    // Le papier exige la pièce signée et ne remplace pas en silence un dépôt en ligne.
+    let mut papier = depot(&c, c.d_pro, &[]);
+    papier.signature = "Alex Dialogue".into();
+    assert!(ent.orientation_deposer_for_actor(etab, adm, ADM, c.fiche, papier.clone(), t).await.is_err());
+    papier.piece = Some(PDF.into());
+    assert!(ent.orientation_deposer_for_actor(etab, adm, ADM, c.fiche, papier.clone(), t).await.is_err());
+    papier.remplace_en_ligne = true;
+    ent.orientation_deposer_for_actor(etab, adm, ADM, c.fiche, papier, t).await.unwrap();
+
+    ent.orientation_decider_for_actor(etab, dir, DIR, c.fiche, c.d_pro, None, None, t)
+        .await
+        .unwrap();
+    let longtemps = t + Duration::days(30);
+    let vu = |quand| ent.orientation_dialogue_fiche_for_actor(etab, dir, DIR, c.fiche, quand);
+    assert_eq!(vu(longtemps).await.unwrap().statut, "a_notifier", "rien n'est réputé sans notification");
+    assert!(ent.orientation_constater_for_actor(etab, dir, DIR, c.fiche, "Silence".into(), longtemps).await.is_err());
+    ent.orientation_remise_main_propre_for_actor(etab, adm, ADM, c.fiche, RemiseSaisieDto { titulaire: personne, piece: PDF.into() }, t)
+        .await
+        .unwrap();
+    let f = vu(longtemps).await.unwrap();
+    assert_eq!(f.statut, "delai_passe");
+    assert!(f.actions.constater);
+    assert_eq!(f.decision.unwrap().titulaires.len(), 3);
+    ent.orientation_constater_for_actor(etab, dir, DIR, c.fiche, "Aucune réponse".into(), longtemps)
+        .await
+        .unwrap();
+    assert_eq!(vu(longtemps).await.unwrap().statut, "definitive");
+}
+
+/// Le motif d'un désaccord n'est pas montré à l'autre responsable, et une nouvelle version ne l'efface pas.
+#[tokio::test]
+async fn desaccord_conserve_et_motif_protege() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir, adm, p1, p2) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.administratif.user_id,
+        cast.parent_lea.user_id,
+        cast.parent_tom.user_id,
+    );
+    let t = Utc::now();
+    let c = cadre(&ent, etab, dir, p1, p2, t).await;
+    ent.orientation_deposer_for_actor(etab, p1, PAR, c.fiche, depot(&c, c.d_pro, &[]), t).await.unwrap();
+    ent.orientation_confirmer_for_actor(etab, p2, PAR, c.fiche, false, Some("Motif secret".into()), t).await.unwrap();
+    ent.orientation_deposer_for_actor(etab, p1, PAR, c.fiche, depot(&c, c.d_pro, &[]), t + Duration::minutes(1)).await.unwrap();
+    let autre = ent.orientation_dialogue_fiche_for_actor(etab, p1, PAR, c.fiche, t).await.unwrap();
+    assert_eq!(autre.depots[0].etat_accord, "conflit");
+    assert!(!format!("{:?}", autre.depots).contains("Motif secret"));
+    let ecole = ent.orientation_dialogue_fiche_for_actor(etab, adm, ADM, c.fiche, t).await.unwrap();
+    assert!(format!("{:?}", ecole.depots).contains("Motif secret"));
 }

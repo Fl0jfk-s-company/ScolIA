@@ -166,7 +166,7 @@ private fun Fiche(modele: AppModele, f: FicheDialogue, apres: () -> Unit) {
                 when (it) {
                     "accepte" -> "Décision acceptée."
                     "refuse" -> "Décision refusée."
-                    else -> "Délai passé sans réponse : la décision est réputée acceptée."
+                    else -> "Décision définitive : la direction a constaté l'absence de réponse."
                 },
             )
         }
@@ -205,7 +205,6 @@ private fun Saisie(modele: AppModele, f: FicheDialogue, etape: String, envoi: En
     var cases by remember(f.id) { mutableStateOf(setOf<Pair<Int, String>>()) }
     var textes by remember(f.id) { mutableStateOf(mapOf<Pair<Int, String>, String>()) }
     var commentaire by remember(f.id) { mutableStateOf("") }
-    var signature by remember(f.id) { mutableStateOf("") }
 
     HorizontalDivider()
     Text(FichesDialogue.etape(etape), style = MaterialTheme.typography.titleSmall)
@@ -239,7 +238,7 @@ private fun Saisie(modele: AppModele, f: FicheDialogue, etape: String, envoi: En
         }
     }
     OutlinedTextField(commentaire, { commentaire = it }, label = { Text("Commentaire (facultatif)") }, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(signature, { signature = it }, label = { Text("Signature : votre nom et prénom") }, modifier = Modifier.fillMaxWidth().testTag("fiche-signature"))
+    Text("L'envoi est signé avec l'identité de votre compte.")
     Button(
         onClick = {
             val liste = voeux.mapIndexedNotNull { i, d ->
@@ -252,10 +251,10 @@ private fun Saisie(modele: AppModele, f: FicheDialogue, etape: String, envoi: En
                     VoeuDialogueBody(destination, null, reponses)
                 }
             }
-            val corps = DepotDialogueBody(etape, liste, commentaire.trim().ifEmpty { null }, signature.trim())
+            val corps = DepotDialogueBody(etape, liste, commentaire.trim().ifEmpty { null }, "")
             envoi.lancer("fiche-voeux:${f.id}:${corps.hashCode()}") { client.deposerVoeuxDialogue(f.id, corps, it) }
         },
-        enabled = !envoi.enCours && FichesDialogue.saisieValide(voeux, signature),
+        enabled = !envoi.enCours && FichesDialogue.saisieValide(voeux),
         modifier = Modifier.heightIn(min = 48.dp).testTag("fiche-signer"),
     ) { Text("Signer et envoyer") }
 }

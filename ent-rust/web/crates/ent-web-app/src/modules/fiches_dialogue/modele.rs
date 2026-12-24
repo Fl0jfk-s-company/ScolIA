@@ -13,6 +13,8 @@ pub fn libelle_statut(code: &str) -> &'static str {
         "attente_decision" => "Attente de la décision",
         "attente_reponse" => "Attente de la réponse à la décision",
         "refusee" => "Décision refusée",
+        "a_notifier" => "Décision à notifier",
+        "delai_passe" => "Délai passé, à constater",
         "appel" => "Appel en cours",
         "definitive" => "Orientation définitive",
         "retiree" => "Fiche retirée",
