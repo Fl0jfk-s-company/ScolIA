@@ -46,7 +46,7 @@ Remplace les limites ci-dessus sur la modification d'une réservation, l'écran 
 * **Série** (web, mobile) : dates en conflit listées, dates libres réservées après accord. **Pour un collègue** (web, mobile). **Déplacement / modification** d'une date ou de toute la série (`POST /agenda/reservations/{id}/modifier`, tout ou rien). « Réserver à nouveau » remplace le copier-coller.
 * **Matière et classe** facultatives, couleur par matière dans la grille.
 * **Avis** : confirmation à l'auteur (réservation, déplacement, annulation), avis au bénéficiaire et à l'autre partie.
-* **Réglages d'établissement** : `salles.reserver_pour_collegue_ouvert` (oui ; non = gestionnaires seuls), `salles.confirmation_demandeur` (oui), `salles.planning_montre_professeur` (oui). Règles par salle et demandes à valider sur `/web/salles`.
+* **Réglages d'établissement** : `salles.reserver_pour_collegue_ouvert` (non : gestionnaires seuls, comme `main` ; oui = tout le personnel), `salles.confirmation_demandeur` (oui), `salles.planning_montre_professeur` (oui). Règles par salle et demandes à valider sur `/web/salles`.
 * **Gestionnaires** : ni délai minimal ni horizon (déjà le cas, désormais testé).
 * **Mobile** (personnel, depuis l'agenda) : planning du jour, réservation, série, collègue, mes réservations, déplacement, annulation. Grille de la semaine, règles et validation : web.
 * **Non repris** : couleurs choisies par matière, « mes salles du jour » sur l'accueil, réservation par l'assistant.

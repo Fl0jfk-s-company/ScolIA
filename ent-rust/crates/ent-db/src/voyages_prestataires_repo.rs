@@ -804,22 +804,26 @@ impl PgEnt {
         for e in a_partir {
             let (statut, erreur): (&str, Option<&str>) = match (&e.adresse, &e.document) {
                 (None, _) => ("echec", Some("adresse_desactivee")),
-                (Some(_), None) => ("echec", Some("piece_illisible")),
-                (Some(adr), Some((nom, octets))) => {
+                // Seul l'avis d'annulation part sans pièce jointe.
+                (Some(_), None) if e.type_ != "annulation" => ("echec", Some("piece_illisible")),
+                (Some(adr), piece_jointe) => {
                     let mut ok = false;
                     if self.mailer().is_ready() {
-                        let piece = MailAttachment {
-                            filename: nom.clone(),
-                            mime: "application/pdf".into(),
-                            bytes: octets.clone(),
-                        };
+                        let pieces: Vec<MailAttachment> = piece_jointe
+                            .iter()
+                            .map(|(nom, octets)| MailAttachment {
+                                filename: nom.clone(),
+                                mime: "application/pdf".into(),
+                                bytes: octets.clone(),
+                            })
+                            .collect();
                         let r = self
                             .mailer()
                             .send(OutgoingMail {
                                 to: adr.clone(),
                                 subject: e.objet.clone(),
                                 body_text: e.corps.clone(),
-                                attachments: vec![piece.clone()],
+                                attachments: pieces.clone(),
                             })
                             .await;
                         ok = matches!(&r, Ok(rc) if self.envoi_reussi(rc));
@@ -832,7 +836,7 @@ impl PgEnt {
                                         to: copie.clone(),
                                         subject: e.objet.clone(),
                                         body_text: e.corps.clone(),
-                                        attachments: vec![piece],
+                                        attachments: pieces,
                                     })
                                     .await;
                             }

@@ -751,7 +751,8 @@ pub fn registre() -> Vec<DefinitionParam> {
             type_param: TypeParam::Booleen,
             min: None,
             max: None,
-            defaut: json!(true),
+            // Comme l'application d'origine : réservé aux gestionnaires, sauf choix de l'établissement.
+            defaut: json!(false),
             socle_proprietaire: 19,
         },
         DefinitionParam {

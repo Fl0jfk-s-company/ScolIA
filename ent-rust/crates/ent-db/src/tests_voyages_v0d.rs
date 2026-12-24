@@ -43,7 +43,7 @@ pub(crate) fn png() -> Vec<u8> {
 
 impl Cadre {
     /// Sortie sans nuitée autorisée (`ouverte`), avec les trois élèves inscrits.
-    async fn ouverte_avec_eleves(&self, titre: &str) -> SortieLigne {
+    pub(crate) async fn ouverte_avec_eleves(&self, titre: &str) -> SortieLigne {
         let s = self.creer(titre, "sans_nuitee").await;
         self.jusqu_a_ouverte(s.id).await;
         let r = self

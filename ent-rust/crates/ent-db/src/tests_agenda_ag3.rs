@@ -629,16 +629,23 @@ async fn non_reservable_horizon_et_reservation_pour_un_collegue() {
             .ecrit
     );
 
-    // Pour un collègue : ouvert par défaut, réservable aux seuls gestionnaires par réglage.
+    // Pour un collègue : réservé aux gestionnaires par défaut, ouvert à tout le personnel par réglage.
+    const CLE: &str = "salles.reserver_pour_collegue_ouvert";
     let p1 = prof(&cast, 1);
     let mut n = demande(salle, j, 10, 11, "Pour un collègue");
     n.pour_user_id = Some(p1.user_id);
-    assert!(
-        ent.agenda_reserver_lieu(&p0, n.clone())
-            .await
-            .unwrap()
-            .ecrit
-    );
+    let refus = ent.agenda_reserver_lieu(&p0, n.clone()).await;
+    assert!(matches!(refus, Err(EntDbError::Forbidden)), "{refus:?}");
+    let contexte = ent.agenda_contexte_lieux(&p0).await.unwrap();
+    assert!(!contexte.peut_reserver_pour_collegue && contexte.collegues.is_empty());
+    ent.structure_parametre_definir(&adm(&cast), CLE, serde_json::json!(true), None)
+        .await
+        .unwrap();
+    let accepte = ent.agenda_reserver_lieu(&p0, n).await;
+    ent.structure_parametre_definir(&adm(&cast), CLE, serde_json::json!(false), None)
+        .await
+        .unwrap();
+    assert!(accepte.unwrap().ecrit);
     assert!(!corps_notifications(
         &ent,
         cast.etablissement_id,
@@ -655,18 +662,6 @@ async fn non_reservable_horizon_et_reservation_pour_un_collegue() {
     )
     .await
     .is_empty());
-    const CLE: &str = "salles.reserver_pour_collegue_ouvert";
-    ent.structure_parametre_definir(&adm(&cast), CLE, serde_json::json!(false), None)
-        .await
-        .unwrap();
-    n.jour = j + Duration::days(1);
-    let refus = ent.agenda_reserver_lieu(&p0, n.clone()).await;
-    let contexte = ent.agenda_contexte_lieux(&p0).await.unwrap();
-    ent.structure_parametre_definir(&adm(&cast), CLE, serde_json::json!(true), None)
-        .await
-        .unwrap();
-    assert!(matches!(refus, Err(EntDbError::Forbidden)), "{refus:?}");
-    assert!(!contexte.peut_reserver_pour_collegue && contexte.collegues.is_empty());
 }
 
 /// Déplacement : mêmes contrôles qu'à la création, tout ou rien, réservé aux parties et au gestionnaire ;

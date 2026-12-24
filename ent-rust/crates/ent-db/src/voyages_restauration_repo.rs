@@ -185,6 +185,34 @@ pub struct AvisApercu {
     pub boite_configuree: bool,
 }
 
+/// Une personne et le panier voulu, pour le calcul depuis les participants.
+#[derive(Debug, Clone, Deserialize)]
+pub struct PanierVoulu {
+    #[serde(default)]
+    pub participant_id: Option<Uuid>,
+    #[serde(default)]
+    pub encadrant_id: Option<Uuid>,
+    /// `None` : pas de panier pour cette personne.
+    #[serde(default)]
+    pub variante: Option<String>,
+    #[serde(default)]
+    pub etiquette_nominative: bool,
+}
+
+/// Calcul de la commande depuis les participants. Une personne non citée garde son panier actuel ; à défaut, un
+/// panier standard.
+#[derive(Debug, Clone, Deserialize)]
+pub struct CalculSaisie {
+    #[serde(default)]
+    pub rev: Option<i32>,
+    #[serde(default)]
+    pub livraison_heure: Option<NaiveTime>,
+    #[serde(default)]
+    pub livraison_lieu: Option<String>,
+    #[serde(default)]
+    pub personnes: Vec<PanierVoulu>,
+}
+
 // ───────────────────────── Aides ─────────────────────────
 
 fn sans_acces() -> EntDbError {
@@ -454,6 +482,87 @@ fn valider_saisie(s: &RepasSaisie, du: NaiveDate, au: NaiveDate) -> Result<(), E
     Ok(())
 }
 
+/// Avis d'annulation à la cuisine (sortie annulée) : `(objet, corps)` si une commande a déjà été passée.
+pub(crate) async fn avis_annulation_prevu(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    s: &SortieLigne,
+) -> Result<Option<(String, String)>, EntDbError> {
+    let Some(cmd) = commande_de(conn, etab, s.id, false).await? else { return Ok(None) };
+    if cmd.statut != "passee" {
+        return Ok(None);
+    }
+    let nom = nom_etablissement(conn, etab).await?;
+    let (du, au) = jours_de_la_sortie(conn, s).await?;
+    let jours = if du == au {
+        format!("du {}", du.format("%d/%m/%Y"))
+    } else {
+        format!("du {} au {}", du.format("%d/%m/%Y"), au.format("%d/%m/%Y"))
+    };
+    let propre = |x: &str| x.replace(['\r', '\n'], " ");
+    let objet = format!("[{}] Restauration — ANNULATION de la commande", propre(&s.reference));
+    let corps = format!(
+        "Bonjour,\n\nLa sortie « {} » {jours} ({}) est annulée.\nMerci d'ANNULER la commande de restauration correspondante : rien n'est à préparer.\n\nÉtablissement : {}\n\nMerci de nous accuser réception de ce message.\n",
+        propre(&s.titre),
+        propre(&s.reference),
+        propre(&nom),
+    );
+    Ok(Some((objet, corps)))
+}
+
+/// Ferme la commande d'une sortie annulée et met l'avis d'annulation en file (commande déjà passée seulement).
+pub(crate) async fn annuler_commande(
+    conn: &mut PgConnection,
+    a: &Acteur<'_>,
+    s: &SortieLigne,
+) -> Result<bool, EntDbError> {
+    let avis = avis_annulation_prevu(conn, a.etablissement_id, s).await?;
+    let Some(cmd) = commande_de(conn, a.etablissement_id, s.id, true).await? else { return Ok(false) };
+    if cmd.statut == "annulee" {
+        return Ok(false);
+    }
+    let prevenir = avis.is_some();
+    if let Some((objet, corps)) = avis {
+        sqlx::query(
+            "INSERT INTO ent_sortie_repas_avis (id, etablissement_id, commande_id, numero, type, objet, corps, cree_par_user_id)
+             VALUES ($1,$2,$3,$4,'annulation',$5,$6,$7)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(a.etablissement_id)
+        .bind(cmd.id)
+        .bind(cmd.numero_avis + 1)
+        .bind(objet)
+        .bind(corps)
+        .bind(a.user_id)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+        // Un avis de commande encore en file ne doit plus partir.
+        sqlx::query(
+            "UPDATE ent_sortie_repas_avis SET statut = 'annule', modifie_le = now()
+              WHERE etablissement_id = $1 AND commande_id = $2 AND type <> 'annulation'
+                AND statut IN ('a_envoyer', 'sans_destinataire')",
+        )
+        .bind(a.etablissement_id)
+        .bind(cmd.id)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+    }
+    sqlx::query(
+        "UPDATE ent_sortie_repas_commande SET statut = 'annulee', numero_avis = numero_avis + CASE WHEN $3 THEN 1 ELSE 0 END,
+                rev = rev + 1, modifie_le = now()
+          WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(a.etablissement_id)
+    .bind(cmd.id)
+    .bind(prevenir)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(prevenir)
+}
+
 // ───────────────────────── Commandes ─────────────────────────
 
 impl PgEnt {
@@ -567,6 +676,158 @@ impl PgEnt {
             ));
         }
         journaliser(&mut t, a, id, Fait::simple("repas_modifies")).await?;
+        let ev = publier(&mut t, a, "voyages.repas_modifie", id, json!({})).await?;
+        let v = vue_de(&mut t, a, &s).await?;
+        t.commit().await.map_err(db)?;
+        self.diffuser_apres_commit(&[ev]);
+        Ok(v)
+    }
+
+    /// Calcule les paniers-repas depuis les participants inscrits et les adultes de la sortie, pour chaque jour :
+    /// attributions et lignes « panier » sont réécrites ensemble (les autres lignes et les convives extérieurs
+    /// sont conservés). Rien n'est envoyé à la cuisine.
+    pub async fn voyage_repas_calculer(&self, a: &Acteur<'_>, id: Uuid, saisie: CalculSaisie) -> Result<RepasVue, EntDbError> {
+        let lieu = texte_opt(saisie.livraison_lieu.as_deref(), 300)?;
+        let mut voulus = std::collections::HashMap::new();
+        for p in &saisie.personnes {
+            if p.participant_id.is_some() == p.encadrant_id.is_some()
+                || p.variante.as_deref().is_some_and(|v| !variante_valide(v))
+            {
+                return Err(invalide());
+            }
+            voulus.insert((p.participant_id, p.encadrant_id), (p.variante.clone(), p.etiquette_nominative));
+        }
+        let mut t = tx(self, a).await?;
+        let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
+        garde_gestion(&acces)?;
+        if est_terminal(&s.etat) {
+            return Err(refus(RefusMetier::Conflit, "Ce dossier n'est plus modifiable."));
+        }
+        let (du, au) = jours_de_la_sortie(&mut t, &s).await?;
+        let cmd_id = match commande_de(&mut t, a.etablissement_id, id, true).await? {
+            None => {
+                if saisie.rev.is_some() {
+                    return Err(conflit());
+                }
+                let cid = Uuid::new_v4();
+                sqlx::query(
+                    "INSERT INTO ent_sortie_repas_commande (id, etablissement_id, sortie_id, cree_par_user_id)
+                     VALUES ($1,$2,$3,$4)",
+                )
+                .bind(cid)
+                .bind(a.etablissement_id)
+                .bind(id)
+                .bind(a.user_id)
+                .execute(&mut *t)
+                .await
+                .map_err(db)?;
+                cid
+            }
+            Some(c) => {
+                if saisie.rev != Some(c.rev) || c.statut == "annulee" {
+                    return Err(conflit());
+                }
+                c.id
+            }
+        };
+        let avant: std::collections::HashMap<(NaiveDate, Option<Uuid>, Option<Uuid>), (String, bool)> =
+            attributions_de(&mut t, a.etablissement_id, cmd_id)
+                .await?
+                .into_iter()
+                .map(|x| ((x.jour, x.participant_id, x.encadrant_id), (x.variante, x.etiquette_nominative)))
+                .collect();
+        let mut personnes: Vec<(Option<Uuid>, Option<Uuid>)> =
+            liste_participants(&mut t, a, &s, &["inscrit", "pret", "bloque", "parti"])
+                .await?
+                .into_iter()
+                .map(|p| (Some(p.id), None))
+                .collect();
+        let adultes: Vec<Uuid> =
+            sqlx::query_scalar("SELECT id FROM ent_sortie_encadrant WHERE etablissement_id = $1 AND sortie_id = $2")
+                .bind(a.etablissement_id)
+                .bind(id)
+                .fetch_all(&mut *t)
+                .await
+                .map_err(db)?;
+        personnes.extend(adultes.into_iter().map(|e| (None, Some(e))));
+        if personnes.is_empty() {
+            return Err(refus(RefusMetier::Invalide, "Aucun participant ni adulte : rien à calculer."));
+        }
+        sqlx::query("DELETE FROM ent_sortie_repas_attribution WHERE etablissement_id = $1 AND commande_id = $2")
+            .bind(a.etablissement_id)
+            .bind(cmd_id)
+            .execute(&mut *t)
+            .await
+            .map_err(db)?;
+        let mut jour = du;
+        while jour <= au {
+            for (p, e) in &personnes {
+                let choix = match voulus.get(&(*p, *e)) {
+                    Some((v, etiquette)) => v.clone().map(|v| (v, *etiquette)),
+                    None => Some(avant.get(&(jour, *p, *e)).cloned().unwrap_or_else(|| ("standard".into(), false))),
+                };
+                let Some((variante, etiquette)) = choix else { continue };
+                sqlx::query(
+                    "INSERT INTO ent_sortie_repas_attribution
+                         (id, etablissement_id, commande_id, jour, participant_id, encadrant_id, variante, etiquette_nominative, cree_par_user_id)
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+                )
+                .bind(Uuid::new_v4())
+                .bind(a.etablissement_id)
+                .bind(cmd_id)
+                .bind(jour)
+                .bind(p)
+                .bind(e)
+                .bind(variante)
+                .bind(etiquette)
+                .bind(a.user_id)
+                .execute(&mut *t)
+                .await
+                .map_err(db)?;
+            }
+            let Some(suivant) = jour.succ_opt() else { break };
+            jour = suivant;
+        }
+        sqlx::query("DELETE FROM ent_sortie_repas_ligne WHERE etablissement_id = $1 AND commande_id = $2 AND categorie = 'panier'")
+            .bind(a.etablissement_id)
+            .bind(cmd_id)
+            .execute(&mut *t)
+            .await
+            .map_err(db)?;
+        let externes = externes_de(&mut t, a.etablissement_id, cmd_id).await?;
+        let attributions = attributions_de(&mut t, a.etablissement_id, cmd_id).await?;
+        let mut totaux_paniers = std::collections::BTreeMap::new();
+        for (j, v, n) in comptes_attribues(&attributions, &externes) {
+            *totaux_paniers.entry((j, v)).or_insert(0) += n;
+        }
+        for ((j, v), n) in totaux_paniers {
+            sqlx::query(
+                "INSERT INTO ent_sortie_repas_ligne (id, etablissement_id, commande_id, jour, categorie, variante, quantite)
+                 VALUES ($1,$2,$3,$4,'panier',$5,$6)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(a.etablissement_id)
+            .bind(cmd_id)
+            .bind(j)
+            .bind(v)
+            .bind(n)
+            .execute(&mut *t)
+            .await
+            .map_err(db)?;
+        }
+        sqlx::query(
+            "UPDATE ent_sortie_repas_commande SET rev = rev + 1, modifie_le = now(),
+                    livraison_heure = COALESCE($3, livraison_heure), livraison_lieu = COALESCE($4, livraison_lieu)
+              WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(cmd_id)
+        .bind(saisie.livraison_heure)
+        .bind(&lieu)
+        .execute(&mut *t)
+        .await
+        .map_err(db)?;
+        journaliser(&mut t, a, id, Fait::simple("repas_calcules")).await?;
         let ev = publier(&mut t, a, "voyages.repas_modifie", id, json!({})).await?;
         let v = vue_de(&mut t, a, &s).await?;
         t.commit().await.map_err(db)?;

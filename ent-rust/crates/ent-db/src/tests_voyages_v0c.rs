@@ -32,7 +32,7 @@ use chrono::Utc;
 use ent_auth::Role;
 use uuid::Uuid;
 
-async fn cadre() -> Option<Cadre> {
+pub(crate) async fn cadre() -> Option<Cadre> {
     let mut c = Cadre::nouveau().await?;
     c.ent.install_mail_dry_run();
     Some(c)
@@ -71,13 +71,13 @@ impl Cadre {
         self.a(self.sec, Role::Administratif)
     }
 
-    async fn presta(&self, nom: &str) -> PrestataireVue {
+    pub(crate) async fn presta(&self, nom: &str) -> PrestataireVue {
         let email = format!("contact-{}@cars-{}.fr", Uuid::new_v4().simple(), nom.to_lowercase());
         self.ent.prestataire_creer(&self.sec_a(), saisie_presta(nom, &email)).await.expect("prestataire")
     }
 
     /// Voyage avec car, au stade « préparation » (pédagogie validée).
-    async fn voyage_car(&self, titre: &str) -> SortieLigne {
+    pub(crate) async fn voyage_car(&self, titre: &str) -> SortieLigne {
         let mut sa = self.saisie(titre, "voyage");
         sa.besoin_car = true;
         let s = self.ent.voyage_creer(&self.a(self.prof, Role::Prof), sa).await.expect("création");
@@ -93,7 +93,7 @@ impl Cadre {
             .unwrap()
     }
 
-    async fn demander(&self, id: Uuid, presta: &[Uuid]) -> Result<Vec<crate::voyages_prestataires_repo::EnvoiVue>, EntDbError> {
+    pub(crate) async fn demander(&self, id: Uuid, presta: &[Uuid]) -> Result<Vec<crate::voyages_prestataires_repo::EnvoiVue>, EntDbError> {
         self.ent
             .voyage_devis_demander(
                 &self.a(self.prof, Role::Prof),
