@@ -12695,34 +12695,16 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .unwrap_or(false)
     }
 
+    /// Dispense posée directement : réservée au personnel habilité. Une famille ou un élève passe par la
+    /// demande (`/assiduite/...`), qui attend la décision de l'établissement.
     pub async fn poser_dispense_vs_for_actor(
         &self,
         role: &str,
         cmd: PoserDispenseVs,
     ) -> Result<DispenseVs, EntDbError> {
-        let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
-        let staff = Self::role_can_gerer_dispenses_vs(role);
-        let parent = matches!(parsed, Role::Parent);
-        let eleve = matches!(parsed, Role::Eleve);
-        if !staff && !parent && !eleve {
+        Role::parse(role).ok_or(EntDbError::Forbidden)?;
+        if !Self::role_can_gerer_dispenses_vs(role) {
             return Err(EntDbError::Forbidden);
-        }
-        if parent
-            && self
-                .lien_parent_eleve(cmd.etablissement_id, cmd.actor_user_id, cmd.eleve_id)
-                .await?
-                .is_none()
-        {
-            return Err(EntDbError::Forbidden);
-        }
-        if eleve {
-            let linked = self
-                .eleve_comptes
-                .eleve_id_for_user(cmd.etablissement_id, cmd.actor_user_id)
-                .await?;
-            if linked != Some(cmd.eleve_id) {
-                return Err(EntDbError::Forbidden);
-            }
         }
         self.eleves
             .get(cmd.etablissement_id, cmd.eleve_id)

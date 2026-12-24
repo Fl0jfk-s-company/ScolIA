@@ -163,3 +163,29 @@ async fn discipline_suit_le_secteur_de_la_fiche() {
     let p = ent.discipline_profil_for_actor(etab, dir, role).await.unwrap();
     assert_eq!(p.cadre, "prive_sous_contrat");
 }
+
+/// VS31 : ni un parent ni un élève ne pose une dispense de cours directement active.
+#[tokio::test]
+async fn une_famille_ne_pose_pas_de_dispense_sans_decision() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let jour = domain_eleve::today_utc();
+    for (role, acteur) in [(Role::Parent, cast.parent_lea.user_id), (Role::Eleve, cast.parent_lea.user_id)] {
+        let r = ent
+            .poser_dispense_vs_for_actor(
+                role.as_str(),
+                domain_eleve::PoserDispenseVs {
+                    etablissement_id: cast.etablissement_id,
+                    eleve_id: cast.eleve_lea_id,
+                    motif: "eps".into(),
+                    debut: jour,
+                    fin: jour,
+                    commentaire: "x".into(),
+                    actor_user_id: acteur,
+                },
+            )
+            .await;
+        assert!(matches!(r, Err(EntDbError::Forbidden)), "{r:?}");
+    }
+}

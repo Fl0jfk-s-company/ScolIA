@@ -785,6 +785,30 @@ async fn run_api() {
         })
     });
 
+    // Socle 17 : une publication programmée part à son heure ; une publication arrivée à sa date de fin s'éteint.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("publications.echeances", &instance_id(), || ent.pub_echeances_tache()).await.transpose() {
+                    tracing::warn!("échéances des publications : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            }
+        });
+    }
+    // Socle 27 : alertes à 10 puis 3 jours de l'échéance d'une demande de droits. Idempotent.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("droits.echeances", &instance_id(), || ent.droits_echeances_tache()).await.transpose() {
+                    tracing::warn!("alertes d'échéance des demandes de droits : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
     // Socle 27 (G5) : alertes H-24 et H-6 avant l'échéance de notification à la CNIL d'une violation non réglée.
     // Toutes les 5 minutes, idempotente (une alerte par palier et par violation).
     let violations_echeances = (std::env::var("ENT_TACHES_VIOLATIONS").unwrap_or_default() != "0").then(|| {
