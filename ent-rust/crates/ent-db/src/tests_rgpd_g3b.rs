@@ -830,7 +830,7 @@ async fn g3b_finances_de_l_eleve_reservees_au_payeur() {
     }
     sqlx::query(
         "INSERT INTO ent_fin_tache (id, etablissement_id, nature, eleve_id, categorie, depuis, detail)
-         VALUES (gen_random_uuid(), $1, 'payeur_manquant', $2, 'toutes', CURRENT_DATE, 'détail du foyer payeur')",
+         VALUES (gen_random_uuid(), $1, 'payeur_manquant', $2, 'toutes', ent_aujourdhui(), 'détail du foyer payeur')",
     )
     .bind(etab)
     .bind(lea)
