@@ -101,7 +101,7 @@ pub fn PageSuiviEleve() -> AnyView {
     let droits = use_droits();
     let famille = Memo::new(move |_| {
         let d = droits.get();
-        (d != Droits::default()).then(|| d.portail_famille || d.mes_absences)
+        (d != Droits::default()).then_some(d.portail_famille || d.mes_absences)
     });
     view! {
         {move || match famille.get() {
