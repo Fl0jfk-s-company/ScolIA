@@ -8,7 +8,7 @@ use chrono::NaiveDate;
 use ent_types::assiduite::{
     ApercuMasseDto, AppelV2Dto, AvisDemiJourneeDto, BilanMasseDto, CommunicationFamilleDto,
     ContactDto, CorrigerLigneBody, CourrierDto, DeposerJustificatifBody, DetailEpisodeDto,
-    EpisodeDto, EpisodeSansReponseDto, EpisodeVueFamilleDto, EpisodeVueProfesseurDto,
+    EpisodeDto, EpisodeSansReponseDto, PauseRelanceDto, EpisodeVueFamilleDto, EpisodeVueProfesseurDto,
     HistoLigneDto, IncoherenceV2Dto, JustificatifDto, LienJustificatifDto, MotifAsdDto,
     NatureMotifDto, ParamFamilleDto, PointerLigneBody, QualifierEpisodeBody, RectificationDto,
     RequalifierEpisodeBody, SelectionMasseBody, SituationAccueilDto, ValiderAppelBody,
@@ -323,6 +323,47 @@ impl ApiClient {
     pub async fn sans_reponse(&self) -> Result<Vec<EpisodeSansReponseDto>, ApiError> {
         self.appel(Methode::Get, "/assiduite/relances/sans-reponse", None)
             .await
+    }
+
+    /// `GET /assiduite/relances/pauses` : pauses en cours ou terminées depuis peu.
+    pub async fn pauses_relance(
+        &self,
+        eleve_id: Option<Uuid>,
+    ) -> Result<Vec<PauseRelanceDto>, ApiError> {
+        let chemin = match eleve_id {
+            Some(id) => format!("/assiduite/relances/pauses?eleve_id={id}"),
+            None => "/assiduite/relances/pauses".to_string(),
+        };
+        self.appel(Methode::Get, &chemin, None).await
+    }
+
+    /// `POST /assiduite/relances/pauses` : suspendre, ou prolonger, les relances d'un élève.
+    pub async fn poser_pause_relance(
+        &self,
+        eleve_id: Uuid,
+        jusqu_au: NaiveDate,
+        motif: &str,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            "/assiduite/relances/pauses",
+            Some(serde_json::json!({
+                "eleve_id": eleve_id,
+                "jusqu_au": jusqu_au,
+                "motif": motif,
+            })),
+        )
+        .await
+    }
+
+    /// `POST /assiduite/relances/pauses/{id}/lever`.
+    pub async fn lever_pause_relance(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/assiduite/relances/pauses/{id}/lever"),
+            None,
+        )
+        .await
     }
 
     /// `GET /assiduite/eleves/{id}/communications` : ce que la famille a reçu de la vie scolaire.

@@ -2422,6 +2422,13 @@ fn specs_domaine_assiduite_familles() -> Vec<Spec> {
         lire("assiduite-situation-accueil", "/assiduite/eleves/{eleve}/situation-accueil", GESTION_HORS_PROF, GESTION_HORS_PROF),
         lire("assiduite-sans-reponse", "/assiduite/relances/sans-reponse", GESTION_HORS_PROF, GESTION_HORS_PROF),
         lire("assiduite-numeros-faux", "/assiduite/contacts/numeros-faux", GESTION_HORS_PROF, GESTION_HORS_PROF),
+        lire("assiduite-relance-pauses", "/assiduite/relances/pauses", GESTION_HORS_PROF, GESTION_HORS_PROF),
+        ecrire_sur_b(
+            "assiduite-relance-pause-sur-B",
+            "POST",
+            "/assiduite/relances/pauses",
+            Some(r#"{"eleve_id":"{eleve}","jusqu_au":"2099-01-01","motif":"accord"}"#),
+        ),
         ecrire_sur_b(
             "assiduite-contact-sur-B",
             "POST",

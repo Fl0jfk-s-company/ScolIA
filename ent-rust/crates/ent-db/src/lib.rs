@@ -908,7 +908,7 @@ pub use assiduite_as4::{
 };
 pub use assiduite_as5::{
     delais_rythme, periode_de, AvisDemiJourneeAsd, BilanRelance, CommunicationFamille, ConsommateurFamilles, ContactAsd,
-    CourrierAsd, EpisodeSansReponse, ParamFamille, PreparerCourrier, RelanceAsd, TracerContact, ABANDONS_COURRIER,
+    CourrierAsd, EpisodeSansReponse, ParamFamille, PauseRelance, PreparerCourrier, RelanceAsd, TracerContact, ABANDONS_COURRIER,
     CANAUX_CONTACT, CONSOMMATEUR_FAMILLES, ETAPES, ISSUES_CONTACT, NATURES_COURRIER, RYTHMES,
 };
 pub use assiduite_as14::{synthese_accueil, SituationAccueil, SITUATION_ACCUEIL_LUE};

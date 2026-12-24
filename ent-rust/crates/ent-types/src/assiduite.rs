@@ -378,6 +378,18 @@ pub struct EpisodeSansReponseDto {
     pub courrier_en_cours: bool,
 }
 
+/// Pause des relances d'absence d'un élève, en cours ou terminée depuis peu.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PauseRelanceDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve_nom: String,
+    pub du: NaiveDate,
+    pub jusqu_au: NaiveDate,
+    pub motif: String,
+    pub terminee: bool,
+}
+
 /// Ce que la famille voit de ses contacts avec la vie scolaire (jamais la note, ni l'auteur).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommunicationFamilleDto {

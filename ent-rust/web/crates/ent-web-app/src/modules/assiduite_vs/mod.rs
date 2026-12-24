@@ -18,6 +18,7 @@ pub mod dossier;
 pub mod dossier_annuel;
 pub mod dossier_modele;
 pub mod modele;
+pub mod pauses;
 pub mod registre;
 pub mod retards;
 pub mod signalements;
@@ -46,9 +47,9 @@ use crate::noyau::navigation;
 use crate::noyau::session;
 use crate::noyau::temps::date_heure_paris;
 use modele::{
-    corps_masse, corps_qualification, etat_avis, libelle_cause, libelle_depose_par, libelle_ecart,
-    libelle_etape, libelle_etat_episode, libelle_famille, libelle_periode_avis,
-    libelle_presentation_justificatif, libelle_qualification, libelle_source,
+    annoncees_admises, corps_masse, corps_qualification, etat_avis, libelle_cause,
+    libelle_depose_par, libelle_ecart, libelle_etape, libelle_etat_episode, libelle_famille,
+    libelle_periode_avis, libelle_presentation_justificatif, libelle_qualification, libelle_source,
     libelles_famille_pour, natures_legitimes, nb_seances_actives, nom_eleve, trier_episodes,
     trier_sans_reponse, EtatAvis, SaisieQualification, MAX_MASSE, QUALIFICATIONS,
 };
@@ -90,7 +91,7 @@ pub fn PageAssiduite() -> impl IntoView {
         </div>
         {move || match vue.get().as_str() {
             "justificatifs" => view! { <FileEpisodes avec_justificatif=true natures=natures_liste/> }.into_any(),
-            "sans_reponse" => view! { <SansReponse/> }.into_any(),
+            "sans_reponse" => view! { <SansReponse/> <pauses::PausesRelance/> }.into_any(),
             "avis" => view! { <AvisFamilles/> }.into_any(),
             "dossier" => view! { <dossier::ChoixDossier/> }.into_any(),
             _ => view! { <FileEpisodes avec_justificatif=false natures=natures_liste/> }.into_any(),
@@ -151,6 +152,9 @@ fn TableEpisodes(
     recharger: Callback<()>,
 ) -> impl IntoView {
     let total = episodes.len();
+    let annoncees = StoredValue::new(episodes.clone());
+    let qualification = RwSignal::new("sans_motif".to_string());
+    let admises = move || annoncees_admises(&annoncees.get_value(), &natures.get());
     let ids: Vec<Uuid> = episodes.iter().map(|e| e.id).collect();
     let tous = StoredValue::new(ids);
     let noms = StoredValue::new(
@@ -163,7 +167,28 @@ fn TableEpisodes(
         <p class="asd-compte" role="status">
             {format!("{total} absence{} à qualifier", if total > 1 { "s" } else { "" })}
         </p>
-        <BarreMasse selection=selection recharger=recharger/>
+        {move || {
+            let ids = admises();
+            (!ids.is_empty()).then(|| {
+                let n = ids.len();
+                view! {
+                    <p class="asd-annoncees">
+                        {format!("{n} absence(s) annoncée(s) par la famille avec un motif admis par la loi. ")}
+                        <Bouton
+                            variante=Variante::Secondaire
+                            taille=Taille::Compacte
+                            on_click=Callback::new(move |_| {
+                                qualification.set("reputee_legitime".into());
+                                selection.set(ids.clone());
+                            })
+                        >
+                            "Les préparer comme justifiées"
+                        </Bouton>
+                    </p>
+                }
+            })
+        }}
+        <BarreMasse selection=selection qualification=qualification recharger=recharger/>
         <div class="ui-tableau-defile">
             <table class="ui-tableau asd-tableau">
                 <caption class="ui-sr">"Absences à qualifier"</caption>
@@ -272,9 +297,12 @@ fn TableEpisodes(
 
 /// Qualification en masse : aperçu (rien n'est écrit), puis confirmation avec l'empreinte.
 #[component]
-fn BarreMasse(selection: RwSignal<Vec<Uuid>>, recharger: Callback<()>) -> impl IntoView {
+fn BarreMasse(
+    selection: RwSignal<Vec<Uuid>>,
+    qualification: RwSignal<String>,
+    recharger: Callback<()>,
+) -> impl IntoView {
     let notifications = use_notifications();
-    let qualification = RwSignal::new("sans_motif".to_string());
     let apercu = RwSignal::new(None::<ApercuMasseDto>);
     let erreur = RwSignal::new(None::<String>);
     let en_cours = RwSignal::new(false);

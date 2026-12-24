@@ -602,6 +602,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_asd_rectification", "assiduite", Portee::Etablissement).perso().export(),
     t("ent_asd_regle", "assiduite", Portee::Etablissement),
     t("ent_asd_relance", "assiduite", Portee::Etablissement).perso().export(),
+    t("ent_asd_relance_pause", "assiduite", Portee::Etablissement).perso().export(),
     t("ent_asd_retard", "assiduite", Portee::Etablissement).perso().export(),
     t("ent_asd_retard_lot", "assiduite", Portee::Etablissement),
     t("ent_asd_signalement_transmission", "assiduite", Portee::Etablissement).perso().export(),
