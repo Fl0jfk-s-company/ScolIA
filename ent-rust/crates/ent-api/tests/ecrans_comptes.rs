@@ -394,3 +394,115 @@ async fn les_responsables_sans_compte_sont_invites_une_seule_fois_par_fratrie() 
     .await;
     assert_eq!(r[0]["resultat"], "refusee", "déjà un compte : {r}");
 }
+
+/// Dernier jeton de réinitialisation envoyé à cette adresse, lu dans le courriel à blanc.
+async fn jeton_recu(
+    courriels: &(impl Fn() -> Vec<(String, String, String)> + Sync),
+    email: &str,
+    deja: usize,
+) -> String {
+    for _ in 0..100 {
+        let recus: Vec<String> = courriels()
+            .into_iter()
+            .filter(|(a, _, _)| a == email)
+            .map(|(_, _, corps)| corps)
+            .collect();
+        if recus.len() > deja {
+            let corps = recus.last().unwrap();
+            let lien = corps
+                .split_whitespace()
+                .find(|m| m.contains("/reset-mot-de-passe?token="))
+                .unwrap_or_else(|| panic!("lien absent : {corps}"));
+            return lien.split("token=").nth(1).unwrap().to_string();
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("aucun courriel reçu par {email}");
+}
+
+#[tokio::test]
+async fn le_lien_de_choix_du_mot_de_passe_sert_une_fois_et_expire() {
+    let Some(url) = std::env::var("ENT_DATABASE_URL")
+        .ok()
+        .filter(|u| !u.trim().is_empty())
+    else {
+        return;
+    };
+    ent_db::assert_local_postgres_url(&url).expect("base de test locale uniquement");
+    let mut ent = ent_db::PgEnt::connect(&url).await.expect("base");
+    ent.migrate().await.expect("migrations");
+    ent.install_mail_dry_run();
+    let mailer = ent.mailer().clone();
+    let courriels = move || mailer.dry_run_corps();
+    let base = sqlx::PgPool::connect(&url).await.expect("base de test");
+    let app = ent_api::app(ent_api::AppState::nouveau(ent));
+
+    let etab = Uuid::new_v4();
+    let email = format!("lien-{}@ent.local", Uuid::new_v4().simple());
+    let corps =
+        json!({"email": email, "password": MDP, "etablissement_id": etab, "role": "parent"});
+    let (st, _) = appel(&app, "POST", "/auth/register", None, Some(corps)).await;
+    assert_eq!(st, StatusCode::CREATED);
+    let demander = || {
+        appel(
+            &app,
+            "POST",
+            "/auth/forgot-password",
+            None,
+            Some(json!({"email": email})),
+        )
+    };
+    let choisir = |jeton: String, mdp: &'static str| {
+        appel(
+            &app,
+            "POST",
+            "/auth/reset-password",
+            None,
+            Some(json!({"token": jeton, "new_password": mdp})),
+        )
+    };
+    let connecter = |mdp: &'static str| {
+        appel(
+            &app,
+            "POST",
+            "/auth/login",
+            None,
+            Some(json!({"email": email, "password": mdp, "etablissement_id": etab})),
+        )
+    };
+
+    let (st, _) = demander().await;
+    assert_eq!(st, StatusCode::ACCEPTED);
+    let jeton = jeton_recu(&courriels, &email, 0).await;
+
+    // Mot de passe trop faible : refusé, le lien reste utilisable.
+    let (st, _) = choisir(jeton.clone(), "court").await;
+    assert!(st.is_client_error(), "{st}");
+    let (st, r) = choisir(jeton.clone(), "NouveauPass2027!").await;
+    assert_eq!(st, StatusCode::NO_CONTENT, "{r}");
+    let (st, _) = connecter("NouveauPass2027!").await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _) = connecter(MDP).await;
+    assert_ne!(st, StatusCode::OK, "l'ancien mot de passe ne marche plus");
+
+    // Déjà utilisé.
+    let (st, _) = choisir(jeton, "AutrePass2027!x").await;
+    assert!(st.is_client_error(), "{st}");
+
+    // Expiré.
+    let (st, _) = demander().await;
+    assert_eq!(st, StatusCode::ACCEPTED);
+    let jeton = jeton_recu(&courriels, &email, 1).await;
+    sqlx::query(
+        "UPDATE ent_password_reset SET expires_at = now() - interval '1 minute'
+          WHERE used_at IS NULL AND user_id = (SELECT id FROM ent_user WHERE email = $1)",
+    )
+    .bind(&email)
+    .execute(&base)
+    .await
+    .unwrap();
+    let (st, _) = choisir(jeton, "AutrePass2027!x").await;
+    assert!(st.is_client_error(), "{st}");
+    let (st, _) = connecter("NouveauPass2027!").await;
+    assert_eq!(st, StatusCode::OK, "le lien expiré n'a rien changé");
+}
