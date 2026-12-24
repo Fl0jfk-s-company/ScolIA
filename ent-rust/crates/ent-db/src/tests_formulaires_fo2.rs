@@ -29,6 +29,10 @@ pub(crate) async fn vider_fo23(ent: &PgEnt, etab: Uuid) {
         .await
         .unwrap();
     for t in [
+        "ent_frm_export",
+        "ent_frm_valeur_anonyme",
+        "ent_frm_soumission_anonyme",
+        "ent_frm_participation",
         "ent_acc_preuve",
         "ent_frm_valeur",
         "ent_acc_decision_usage",
@@ -750,7 +754,7 @@ async fn fo2_modeles_types_et_sensibilite() {
     assert_eq!(c.confidentialite, "confidentiel");
     let anonyme = NouveauFormulaire {
         confidentialite: Some("anonyme".into()),
-        ..nf("Anonyme", "collecte", "personne")
+        ..nf("Anonyme", "collecte", "foyer")
     };
     assert!(
         matches!(ent.frm_creer(etab, dir, DIR, anonyme).await, Err(EntDbError::SaisieInvalide(m)) if m.contains("anonym"))

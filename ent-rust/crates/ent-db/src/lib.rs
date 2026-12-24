@@ -293,8 +293,11 @@ pub mod formulaires;
 pub mod accords;
 mod accords_service;
 pub mod accords_fo3;
+pub mod accords_fo8;
 pub mod frm_moteur;
 mod frm_service;
+pub mod frm_anonyme;
+pub mod frm_resultats;
 pub mod frm_reponse;
 mod accords_verifier;
 pub mod notifications;
@@ -463,7 +466,11 @@ mod tests_formulaires_fo0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_accords_fo1;
 #[cfg(all(test, feature = "labo"))]
+mod tests_accords_fo8;
+#[cfg(all(test, feature = "labo"))]
 mod tests_formulaires_fo2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_formulaires_fo4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_accords_fo3;
 #[cfg(all(test, feature = "labo"))]

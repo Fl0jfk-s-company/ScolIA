@@ -427,12 +427,6 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("rencontres") view=modules::rendez_vous::PageRencontres/>
                     <Route path=path!("rendez-vous") view=modules::rendez_vous::PageRendezVous/>
                     <Route path=path!("formulaires") view=modules::formulaires::PageFormulaires/>
-                    // Socle 18 (FO2, FO3) : moteur de formulaires.
-                    <Route path=path!("frm") view=modules::frm::PageFrm/>
-                    <Route path=path!("frm/a-repondre") view=modules::frm::PageFrmARepondre/>
-                    <Route path=path!("frm/desaccords/:eleve") view=modules::frm::PageDesaccords/>
-                    <Route path=path!("frm/:id") view=modules::frm::PageFrmFormulaire/>
-                    <Route path=path!("frm/:id/eleves/:eleve") view=modules::frm::PageFrmRepondre/>
                     // Socle 27, lot G3a : guichet des demandes de droits et page « Mes données ».
                     <Route path=path!("rgpd/acces") view=modules::acces_controle::PageAccesDossiers/>
                     <Route path=path!("rgpd/demandes") view=modules::rgpd_droits::PageGuichetDroits/>
@@ -499,6 +493,18 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("edt/publications") view=modules::edt_publication::PageEdtPublication/>
                         <Route path=path!("personnels/signature") view=modules::personnels_signature::PagePouvoirsSignature/>
                         <Route path=path!("structure/salles") view=modules::structure_lieux::PageStructureLieux/>
+                        // Socle 18 (FO2, FO3) : moteur de formulaires.
+                        <Route path=path!("frm") view=modules::frm::PageFrm/>
+                        <Route path=path!("frm/a-repondre") view=modules::frm::PageFrmARepondre/>
+                        <Route path=path!("frm/resultats") view=modules::frm::PageFrmResultatsPublies/>
+                        <Route path=path!("frm/renouvellement") view=modules::frm::PageRenouvellement/>
+                        <Route path=path!("frm/campagne") view=modules::frm::PageCampagne/>
+                        <Route path=path!("frm/desaccords/:eleve") view=modules::frm::PageDesaccords/>
+                        <Route path=path!("frm/:id") view=modules::frm::PageFrmFormulaire/>
+                        <Route path=path!("frm/:id/eleves/:eleve") view=modules::frm::PageFrmRepondre/>
+                        <Route path=path!("frm/:id/anonyme") view=modules::frm::PageFrmRepondreAnonyme/>
+                        <Route path=path!("frm/:id/resultats") view=modules::frm::PageFrmResultats/>
+                        <Route path=path!("frm/:id/publies") view=modules::frm::PageFrmResultatsPublie/>
                         <Route path=path!("referentiel") view=modules::referentiel_admin::PageReferentiel/>
                         <Route path=path!("referentiel/annees") view=modules::referentiel_admin::PageAnnees/>
                         <Route path=path!("referentiel/structure") view=modules::referentiel_admin::PageStructure/>
