@@ -373,6 +373,28 @@ async fn copilote_dit_les_appels_manquants_au_seul_droit_qui_les_voit() {
 }
 
 #[tokio::test]
+async fn copilote_repond_aux_questions_du_quotidien_avec_les_droits_des_ecrans() {
+    let Some((l, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let m = monde(&l, &cast).await;
+    let cpe = nouvel_utilisateur(&l, m.etab, Role::Cpe.as_str(), "CpeQuotidien").await;
+    for (question, intention) in [
+        ("Emploi du temps de la 3A demain ?", "emploi_du_temps"),
+        ("Mes cours aujourd'hui ?", "emploi_du_temps"),
+        ("Quelles salles sont libres à 14h ?", "salles_libres"),
+        ("Qu'est-ce qu'on mange à la cantine demain ?", "menu_cantine"),
+        ("Quel est le programme de la semaine ?", "programme_semaine"),
+    ] {
+        let rep = demander(&l, &m, cpe, Role::Cpe, question).await;
+        assert_eq!(rep.intention, intention, "{question}");
+        assert!(!rep.refusee, "{question} : {}", rep.reponse);
+        // Un compte de famille n'obtient rien par le copilote.
+        let parent = nouvel_utilisateur(&l, m.etab, Role::Parent.as_str(), "ParentQuotidien").await;
+        let refus = demander(&l, &m, parent, Role::Parent, question).await;
+        assert!(refus.refusee, "{question} : {}", refus.reponse);
+    }
+}
+
+#[tokio::test]
 async fn copilote_agrege_dans_la_portee_de_la_personne() {
     let Some((l, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
     let m = monde(&l, &cast).await;

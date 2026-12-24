@@ -272,6 +272,10 @@ const SUGGESTIONS: &[(Portee, &[&str], &str)] = {
         (E, &["facturation.lire"], "Factures impayées ?"),
         (E, &["eleves.gerer"], "Combien d'élèves sans compte ?"),
         (E, &["discipline.alertes.lire"], "Alertes CPE ouvertes ?"),
+        (E, &["ia.utiliser"], "Mes cours aujourd'hui ?"),
+        (E, &["agenda.lieux.lire"], "Quelles salles sont libres à 14h ?"),
+        (E, &["ia.utiliser"], "Qu'est-ce qu'on mange à la cantine demain ?"),
+        (E, &["ia.utiliser"], "Quel est le programme de la semaine ?"),
     ]
 };
 

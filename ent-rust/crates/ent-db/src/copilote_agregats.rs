@@ -137,6 +137,16 @@ impl PgEnt {
                 self.copilote_impayes(etablissement_id, acteur, role, question, jour, &perimetre).await
             }
             Intention::AppelsManquants => self.copilote_appels(etablissement_id, acteur, role, question, jour).await,
+            Intention::EmploiDuTemps { perimetre, demain } => {
+                self.copilote_edt(etablissement_id, acteur, role, question, jour, &perimetre, demain).await
+            }
+            Intention::SallesLibres { demain, heure } => {
+                self.copilote_salles(etablissement_id, acteur, role, question, jour, demain, heure).await
+            }
+            Intention::MenuCantine { demain } => self.copilote_menu(etablissement_id, acteur, role, question, jour, demain).await,
+            Intention::ProgrammeSemaine { prochaine } => {
+                self.copilote_programme(etablissement_id, acteur, role, question, jour, prochaine).await
+            }
             // Les autres intentions ne portent pas sur un périmètre : elles restent dans `copilote_calculer`.
             _ => Ok((ReponseCopilote::new("inconnu", question, "Question non prise en charge ici.", Value::Null), 0)),
         }

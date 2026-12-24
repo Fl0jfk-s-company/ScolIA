@@ -194,6 +194,14 @@ pub enum Intention {
     AlertesCpe,
     /// Séances du jour sans appel fait, ou dont l'appel n'a pas été clos.
     AppelsManquants,
+    /// Cours d'un jour : d'une classe citée, sinon les siens.
+    EmploiDuTemps { perimetre: Perimetre, demain: bool },
+    /// Salles libres ; `heure` en minutes depuis minuit quand la question la donne.
+    SallesLibres { demain: bool, heure: Option<u32> },
+    /// Menu publié de la cantine.
+    MenuCantine { demain: bool },
+    /// Feuille de semaine de l'établissement (semaine courante ou suivante).
+    ProgrammeSemaine { prochaine: bool },
     /// Besoins éducatifs particuliers (PAP, PPS, aménagements, AESH…) : toujours refusé, sans lecture
     /// (socle 35, IN0 et R-INC19 : aucune IA sur une donnée qui révèle un handicap ou un trouble).
     BesoinsParticuliers,
@@ -260,6 +268,10 @@ pub const CAPACITES: &[&str] = &[
     "Combien d'élèves sans compte ?",
     "Alertes CPE ouvertes ?",
     "Quels appels manquent aujourd'hui ?",
+    "Emploi du temps de la 3B demain ? Mes cours aujourd'hui ?",
+    "Quelles salles sont libres à 14h ?",
+    "Qu'est-ce qu'on mange à la cantine demain ?",
+    "Quel est le programme de la semaine prochaine ?",
 ];
 
 /// Analyse (pure) d'une question : accents/pluriels ignorés.
@@ -296,6 +308,24 @@ pub fn analyser(question: &str) -> Intention {
         && contient_un(&q, &["manquant", "manquants", "manquent", "manque", "pas fait", "pas faits", "non fait", "non faits", "sans appel", "oublie", "oublies", "pas encore"])
     {
         return Intention::AppelsManquants;
+    }
+
+    let demain = q.split(|c: char| !c.is_alphanumeric()).any(|m| m == "demain");
+
+    if contient_un(&q, &["salle", "salles"]) && contient_un(&q, &["libre", "disponible", "dispo"]) {
+        return Intention::SallesLibres { demain, heure: extraire_heure(&q) };
+    }
+
+    if contient_un(&q, &["on mange", "menu de la cantine", "menu a la cantine", "menu du jour", "menu de demain", "menu cantine", "au menu"]) {
+        return Intention::MenuCantine { demain };
+    }
+
+    if q.contains("feuille de semaine") || (q.contains("programme") && q.contains("semaine")) {
+        return Intention::ProgrammeSemaine { prochaine: q.contains("prochaine") };
+    }
+
+    if contient_un(&q, &["emploi du temps", "mes cours", "les cours de la", "cours d'aujourd'hui", "cours de demain"]) {
+        return Intention::EmploiDuTemps { perimetre, demain };
     }
 
     if contient_un(&q, &["alerte", "alertes", "cpe"]) {
@@ -518,6 +548,40 @@ pub fn ressemble_a_un_niveau(code: &str) -> bool {
     )
 }
 
+/// Détecte une heure écrite « 14h », « 14 h 30 », « 14:30 » ; rend des minutes depuis minuit.
+pub fn extraire_heure(q_normalisee: &str) -> Option<u32> {
+    let toks: Vec<&str> = q_normalisee
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .collect();
+    let nombre = |t: Option<&&str>, max: u32| t.and_then(|t| t.parse::<u32>().ok()).filter(|n| *n <= max);
+    for (i, tok) in toks.iter().enumerate() {
+        // « 14h » ou « 14h30 »
+        if let Some((h, m)) = tok.split_once('h') {
+            if let Ok(h) = h.parse::<u32>() {
+                let m = if m.is_empty() { nombre(toks.get(i + 1), 59).unwrap_or(0) } else { m.parse().unwrap_or(0) };
+                if h < 24 && m < 60 {
+                    return Some(h * 60 + m);
+                }
+            }
+        }
+        // « 14 h 30 » ou « à 14:30 »
+        if let Ok(h) = tok.parse::<u32>() {
+            let suivant = toks.get(i + 1).copied();
+            let heures_ecrites = matches!(suivant, Some("h" | "heure" | "heures"));
+            if h < 24 && heures_ecrites {
+                return Some(h * 60 + nombre(toks.get(i + 2), 59).unwrap_or(0));
+            }
+            if h < 24 && i > 0 && toks[i - 1] == "a" {
+                if let Some(m) = suivant.filter(|m| m.len() == 2).and_then(|m| m.parse::<u32>().ok()).filter(|m| *m < 60) {
+                    return Some(h * 60 + m);
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Détecte `plus de N` (seuil strict) ou `au moins N` (N compris, converti en `plus de N-1`).
 pub fn extraire_seuil(q_normalisee: &str) -> Option<i64> {
     let toks: Vec<&str> = q_normalisee
@@ -642,6 +706,11 @@ mod tests {
         assert_eq!(analyser("Les appels non faits ce matin ?"), Intention::AppelsManquants);
         assert_ne!(analyser("Rappel des factures non faites"), Intention::AppelsManquants);
         assert_eq!(analyser("Que peux-tu faire ?"), Intention::Capacites);
+        assert_eq!(analyser("Quelles salles sont libres à 14h30 ?"), Intention::SallesLibres { demain: false, heure: Some(870) });
+        assert_eq!(analyser("Une salle disponible demain à 9 h ?"), Intention::SallesLibres { demain: true, heure: Some(540) });
+        assert_eq!(analyser("Qu'est-ce qu'on mange demain à la cantine ?"), Intention::MenuCantine { demain: true });
+        assert_eq!(analyser("Programme de la semaine prochaine"), Intention::ProgrammeSemaine { prochaine: true });
+        assert!(matches!(analyser("Emploi du temps de la 3B demain"), Intention::EmploiDuTemps { demain: true, perimetre: Perimetre::Classe(_) }));
         assert_eq!(analyser("bonjour"), Intention::Inconnu);
     }
 
