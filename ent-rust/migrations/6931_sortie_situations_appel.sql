@@ -1,4 +1,4 @@
--- 750 — Socle 42 × socle 12 (R-SV24, NX-35, NX-82) : un élève parti en sortie ou en voyage est « en sortie » à
+-- 6931 — Socle 42 × socle 12 (R-SV24, NX-35, NX-82) : un élève parti en sortie ou en voyage est « en sortie » à
 -- l'appel, à l'accueil, à la vie scolaire et à l'internat ; jamais compté absent ni signalé à la famille.
 -- Même mécanisme que « en stage » : une situation `ent_asd_situation` (nature `sortie`, source `socle`), une par
 -- participant, qui PRÉ-REMPLIT l'appel. Tenue à jour par déclencheurs, pour couvrir tous les chemins d'écriture
@@ -117,12 +117,14 @@ SELECT public.ent_sortie_situer(etablissement_id, id) FROM public.ent_sortie WHE
 
 -- L'internat a sa propre lecture des sorties (branche « sejour_scolaire » de `ent_internat_attendu_calcule` : seul le
 -- départ constaté retire l'élève, et une annulation du CPE est respectée — 654). Les situations posées ci-dessus, faites
--- pour l'appel en classe dès que la sortie est prête, ne doivent pas la court-circuiter.
+-- pour l'appel en classe dès que la sortie est prête, ne doivent pas la court-circuiter. Elles se reconnaissent à leur
+-- nature et à leur source : le nom de la table d'origine, écrit dans le corps, passerait pour une relation non lue
+-- (`garde_search_path`).
 DO $$
 DECLARE
     def text := pg_get_functiondef('public.ent_internat_attendu_calcule(uuid, date)'::regprocedure);
     cible constant text := 'AND sit.nature IN (';
-    exclusion constant text := 'AND sit.origine_ref_type IS DISTINCT FROM ''ent_sortie_participant'' ';
+    exclusion constant text := 'AND NOT (sit.nature = ''sortie'' AND sit.source = ''socle'') ';
 BEGIN
     IF position(exclusion IN def) > 0 THEN
         RETURN;

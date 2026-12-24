@@ -1,4 +1,4 @@
--- 2388 — Réservation de salles : parité avec l'application d'origine (module « réservation de salles »).
+-- 6930 — Réservation de salles : parité avec l'application d'origine (module « réservation de salles »).
 --
 -- * Une seule réponse à « cette salle est-elle réservable ? » : `ent_salle.reservable` (écran des salles)
 --   est désormais lu par l'agenda. Toutes les salles le sont par défaut (D-058) ; le drapeau, posé à faux
