@@ -787,3 +787,118 @@ async fn g3b_pf6_fichier_partage_alerte_une_fois() {
     .unwrap();
     assert_eq!(attente, 1, "une seule ligne de journal en attente");
 }
+
+/// Les lignes de facture, réductions et tâches de facturation portent des montants et des détails du **payeur** : un parent non payeur
+/// n'en reçoit rien dans l'extrait de l'élève, le payeur les reçoit.
+#[tokio::test]
+async fn g3b_finances_de_l_eleve_reservees_au_payeur() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    let lea = cast.eleve_lea_id;
+    let p = ent.pool_verif();
+    let (payeur, autre) = (Uuid::new_v4(), Uuid::new_v4());
+    let foyer = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_foyer (id, etablissement_id, libelle) VALUES ($1, $2, 'Foyer payeur')")
+        .bind(foyer)
+        .bind(etab)
+        .execute(p)
+        .await
+        .expect("foyer");
+    for (personne, est_payeur) in [(payeur, true), (autre, false)] {
+        sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom) VALUES ($1, $2, 'Parent')")
+            .bind(personne)
+            .bind(etab)
+            .execute(p)
+            .await
+            .expect("personne");
+        sqlx::query(
+            "INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, user_id, personne_id, autorite_parentale,
+                    foyer_id, est_payeur, part_paiement)
+             VALUES ($1, $2, $3, NULL, $4, true, $5, $6, CASE WHEN $6 THEN 100 END)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(lea)
+        .bind(personne)
+        .bind(est_payeur.then_some(foyer))
+        .bind(est_payeur)
+        .execute(p)
+        .await
+        .expect("lien");
+    }
+    sqlx::query(
+        "INSERT INTO ent_fin_tache (id, etablissement_id, nature, eleve_id, categorie, depuis, detail)
+         VALUES (gen_random_uuid(), $1, 'payeur_manquant', $2, 'toutes', CURRENT_DATE, 'détail du foyer payeur')",
+    )
+    .bind(etab)
+    .bind(lea)
+    .execute(p)
+    .await
+    .expect("tâche de facturation");
+    let facture = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_fac_facture (id, etablissement_id, foyer_id, numero, libelle, statut, total_centimes, created_at)
+         VALUES ($1, $2, $3, 'RGPD-1', 'Scolarité', 'brouillon', 12300, now())",
+    )
+    .bind(facture)
+    .bind(etab)
+    .bind(foyer)
+    .execute(p)
+    .await
+    .expect("facture");
+    sqlx::query(
+        "INSERT INTO ent_fac_ligne (id, etablissement_id, facture_id, eleve_id, libelle, quantite, montant_unitaire_centimes)
+         VALUES (gen_random_uuid(), $1, $2, $3, 'Scolarité', 1, 12300)",
+    )
+    .bind(etab)
+    .bind(facture)
+    .bind(lea)
+    .execute(p)
+    .await
+    .expect("ligne");
+    for (personne, attendu) in [(autre, false), (payeur, true)] {
+        let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+        let d = ent
+            .droits_saisir_au_guichet(
+                etab,
+                dir,
+                DIR,
+                SaisieDemande {
+                    canal: "courrier",
+                    recue_le: jour,
+                    demandeur_compte_id: None,
+                    demandeur_personne_id: Some(personne),
+                    demandeur_nom_saisi: Some("Parent"),
+                    demandeur_contact: Some("courrier postal"),
+                    qualite: "titulaire_autorite",
+                    sujet_type: "eleve",
+                    sujet_id: Some(lea),
+                    sujet_nom_saisi: None,
+                    droits: &["acces"],
+                    perimetre_texte: None,
+                    perimetre_du: None,
+                    perimetre_au: None,
+                },
+            )
+            .await
+            .expect("saisie");
+        ent.droits_verifier_identite(etab, dir, DIR, d.id, "mandat", true, Some("pièce vue au guichet"), None)
+            .await
+            .expect("identité");
+        ent.droits_arbitrer_identite(etab, dir, DIR, d.id, true, "livret de famille vu au guichet")
+            .await
+            .expect("arbitrage");
+        let e = ent.droits_extrait_assembler(etab, dir, DIR, d.id, None).await.expect("assemblage");
+        let contenu = ent.droits_extrait_lire(etab, dir, DIR, d.id, e[0].id).await.expect("lecture");
+        for table in ["ent_fac_ligne", "ent_fin_tache"] {
+            let recu = contenu
+                .sections
+                .iter()
+                .flat_map(|s| s.tables.iter())
+                .any(|t| t.nom == table && !t.lignes.is_empty());
+            assert_eq!(recu, attendu, "{table}, payeur : {attendu}");
+        }
+    }
+}
