@@ -220,9 +220,9 @@ pub(super) async fn bts_notifier(
     let destinataires: Vec<(Uuid, bool)> = sqlx::query_as(
         "SELECT ec.user_id, false FROM ent_eleve_compte ec WHERE ec.etablissement_id = $1 AND ec.eleve_id = $2
          UNION
-         SELECT l.user_id, true FROM ent_eleve_lien_sollicitable l
+         SELECT l.user_id, true FROM ent_eleve_lien_rubrique l
            JOIN ent_eleve m ON m.etablissement_id = l.etablissement_id AND m.id = l.eleve_id
-          WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.user_id IS NOT NULL AND l.autorite_parentale
+          WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.user_id IS NOT NULL AND l.autorite_parentale AND l.rubrique = 'notes'
             AND NOT ent_eleve_est_majeur(m.date_naissance, m.date_naissance_precision, m.date_naissance_statut, ent_aujourdhui_etab($1))",
     )
     .bind(etab)
@@ -245,7 +245,7 @@ pub(super) async fn bts_notifier(
                 source_type: "systeme",
                 source_id: eleve,
                 cle_dedup: format!("bts:{evenement}"),
-                droit_requis: famille.then_some("lien"),
+                droit_requis: famille.then_some("peut_voir_notes"),
                 regroupable: true,
                 canaux_voulus: &["email", "push"],
             },
@@ -303,6 +303,21 @@ async fn credits_lignes(
             }
         })
         .collect())
+}
+
+/// Enfants mineurs dont le titulaire peut lire les résultats : autorité parentale et rubrique « notes » ouverte.
+async fn bts_enfants_lisibles(conn: &mut sqlx::PgConnection, etab: Uuid, user: Uuid) -> Result<Vec<Uuid>, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT DISTINCT l.eleve_id FROM ent_eleve_lien_rubrique l
+           JOIN ent_eleve m ON m.etablissement_id = l.etablissement_id AND m.id = l.eleve_id
+          WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.rubrique = 'notes' AND l.autorite_parentale
+            AND NOT ent_eleve_est_majeur(m.date_naissance, m.date_naissance_precision, m.date_naissance_statut, ent_aujourdhui_etab($1))",
+    )
+    .bind(etab)
+    .bind(user)
+    .fetch_all(conn)
+    .await
+    .map_err(db)
 }
 
 /// Attestations d'un étudiant, la plus récente d'abord.
@@ -757,16 +772,11 @@ impl PgEnt {
                 return Ok(p);
             }
         }
+        // Sinon : titulaire d'un étudiant mineur à qui la rubrique « notes » est ouverte (D-342).
         let e = demande.ok_or_else(introuvable)?;
-        let acces = self.ori_acces_eleve(&mut tx, etab, acteur, role, e).await?;
-        let mineur: bool = sqlx::query_scalar("SELECT COALESCE((SELECT NOT ent_eleve_est_majeur(date_naissance, date_naissance_precision, date_naissance_statut, ent_aujourdhui_etab($1)) FROM ent_eleve WHERE etablissement_id = $1 AND id = $2), false)")
-            .bind(etab)
-            .bind(e)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let permis = Role::parse(role) == Some(Role::Parent) && bts_enfants_lisibles(&mut tx, etab, acteur).await?.contains(&e);
         tx.commit().await.map_err(db)?;
-        if matches!(acces, crate::orientation_or3::Acces::Famille) && mineur {
+        if permis {
             Ok(e)
         } else {
             Err(introuvable())
@@ -936,18 +946,13 @@ impl PgEnt {
 
     async fn bts_enfants_candidats(&self, etab: Uuid, user: Uuid) -> Result<Vec<Uuid>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let v: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT DISTINCT l.eleve_id FROM ent_eleve_lien_famille l
-               JOIN ent_eleve m ON m.etablissement_id = l.etablissement_id AND m.id = l.eleve_id
-               JOIN ent_bts_candidat k ON k.etablissement_id = l.etablissement_id AND k.eleve_id = l.eleve_id AND k.etat = 'actif'
-              WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.autorite_parentale
-                AND NOT ent_eleve_est_majeur(m.date_naissance, m.date_naissance_precision, m.date_naissance_statut, ent_aujourdhui_etab($1))",
-        )
-        .bind(etab)
-        .bind(user)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
+        let enfants = bts_enfants_lisibles(&mut tx, etab, user).await?;
+        let v: Vec<Uuid> = sqlx::query_scalar("SELECT DISTINCT eleve_id FROM ent_bts_candidat WHERE etablissement_id = $1 AND etat = 'actif' AND eleve_id = ANY($2)")
+            .bind(etab)
+            .bind(&enfants)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }

@@ -344,6 +344,30 @@ async fn bts_credits_attestation_tableau_et_mon_bts() {
     assert!(ent.bts_attestations(etab, dir, "direction", eleve).await.unwrap().iter().all(|a| a.remplacee));
     // Un titulaire dont aucun enfant n'est candidat ne voit rien.
     assert!(ent.bts_moi(etab, parent, "parent", None, jour).await.unwrap().is_empty());
+
+    // Titulaire d'un étudiant mineur : il voit le dossier, sauf si la direction lui ferme la rubrique « notes ».
+    let lea = cast.eleve_lea_id;
+    ent.bts_candidat_creer(etab, dir, "direction", &NouveauCandidatBts { eleve_id: lea, referentiel_id: r, session: 2027, voie: "scolaire".into(), forme: None, derogation_forme_objet_id: None })
+        .await
+        .unwrap();
+    let vus = ent.bts_moi(etab, parent, "parent", None, jour).await.unwrap();
+    assert_eq!(vus.iter().map(|d| d.eleve_id).collect::<Vec<_>>(), vec![lea]);
+    sqlx::query(
+        "INSERT INTO ent_eleve_lien_droit (id, etablissement_id, lien_id, droit_code, accorde, motif, decide_par)
+         SELECT gen_random_uuid(), l.etablissement_id, l.id, 'notes', false, 'Essai', $3 FROM ent_eleve_lien l
+           JOIN ent_eleve_lien_rubrique v ON v.etablissement_id = l.etablissement_id AND v.id = l.id AND v.rubrique = 'notes'
+          WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND v.user_id = $4
+         ON CONFLICT (etablissement_id, lien_id, droit_code) DO UPDATE SET accorde = false",
+    )
+    .bind(etab)
+    .bind(lea)
+    .bind(dir)
+    .bind(parent)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(ent.bts_moi(etab, parent, "parent", None, jour).await.unwrap().is_empty());
+    assert!(ent.bts_moi(etab, parent, "parent", Some(lea), jour).await.is_err());
 }
 
 const PNG_1PX: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
