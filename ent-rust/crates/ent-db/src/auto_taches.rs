@@ -157,13 +157,6 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
-        "inscriptions.decisions_echues",
-        3,
-        "Publication des décisions d'inscription programmées",
-        5,
-        true,
-    ),
-    t(
         "inscriptions.accueil_envois",
         3,
         "Expédition des messages de rendez-vous et de portes ouvertes",
@@ -176,6 +169,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         "Purge des rendez-vous et visiteurs au terme de leur conservation",
         3600,
         false,
+    ),
+    t(
+        "inscriptions.decisions_echues",
+        3,
+        "Publication des décisions d'inscription programmées",
+        5,
+        true,
     ),
     t(
         "inscriptions.envois",
