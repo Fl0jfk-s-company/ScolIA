@@ -34,7 +34,12 @@ async fn l_eleve_peut_demander_de_l_aide_des_le_depart_sans_acces_au_suivi() {
     let eleve = eleve_compte(&ent, etab, cast.eleve_lea_id).await;
     let droits = ent.droits_effectifs(etab, eleve, "eleve").await.unwrap();
     assert_eq!(
-        droits.iter().map(|d| (d.action, d.portee)).collect::<Vec<_>>(),
+        // Hors du suivi, l'élève a d'autres droits par défaut (ses espaces de cours).
+        droits
+            .iter()
+            .filter(|d| d.action.code().starts_with("suivi."))
+            .map(|d| (d.action, d.portee))
+            .collect::<Vec<_>>(),
         [(ent_auth::Action::SuiviDemandeEmettre, ent_auth::Portee::Etablissement)]
     );
     assert!(ent.droits_effectifs(etab, eleve, "parent").await.unwrap().is_empty());
