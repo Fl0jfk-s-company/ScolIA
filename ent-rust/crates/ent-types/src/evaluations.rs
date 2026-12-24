@@ -81,6 +81,9 @@ pub struct ReglesCalculDto {
     /// Moyenne annuelle : `moyenne_periodes` ou `toutes_evaluations`.
     #[serde(default)]
     pub annuelle: Option<String>,
+    /// Arrêt automatique des notes à la date prévue (coché par défaut). Absent : inchangé.
+    #[serde(default)]
+    pub arret_auto: Option<bool>,
     /// Lecture seule : posé au premier arrêt de période, la méthode annuelle ne change plus.
     #[serde(default)]
     pub figees: bool,

@@ -1327,6 +1327,16 @@ async fn coefficients_par_niveau_et_regles_completes() {
     let lu = ent.coefficients_for_actor(etab, dir, "direction").await.unwrap();
     assert!(!lu.lignes.iter().any(|l| l.classe_id == Some(m.classe) && l.matiere_id == m.francais));
 
+    // L'arrêt automatique se coupe, et un corps sans ce champ ne le rallume pas.
+    let regles = ent.regles_calcul_for_actor(etab, "direction").await.unwrap();
+    assert_eq!(regles.arret_auto, Some(true));
+    let coupe = ReglesCalculDto { arrondi: regles.arrondi.clone(), arret_auto: Some(false), ..Default::default() };
+    let lu = ent.definir_regles_calcul_for_actor(etab, dir, "direction", &coupe).await.unwrap();
+    assert_eq!(lu.arret_auto, Some(false));
+    let muet = ReglesCalculDto { arrondi: regles.arrondi.clone(), ..Default::default() };
+    let lu = ent.definir_regles_calcul_for_actor(etab, dir, "direction", &muet).await.unwrap();
+    assert_eq!(lu.arret_auto, Some(false));
+
     // Règles : un champ absent garde sa valeur.
     let avant = ent.regles_calcul_for_actor(etab, "direction").await.unwrap();
     let saisie = |non_rendu: &str, bonus: &str, seuil: Option<f64>| ReglesCalculDto {

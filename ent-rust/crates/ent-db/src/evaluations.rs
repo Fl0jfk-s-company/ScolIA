@@ -730,6 +730,16 @@ impl PgEnt {
         Self::exiger_staff(role)?;
         let annee = self.eva_annee_courante(etab).await?;
         let r = self.eva_v1_regles(etab, annee).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let arret_auto: Option<bool> = sqlx::query_scalar(
+            "SELECT arret_auto FROM eva_reglage WHERE etablissement_id = $1 AND annee_id = $2",
+        )
+        .bind(etab)
+        .bind(annee)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await?;
         let (bonus, bonus_seuil) = match r.regles.bonus {
             TraitementBonus::Ignore => ("ignore", None),
             TraitementBonus::CommeNormale => ("comme_normale", None),
@@ -763,6 +773,7 @@ impl PgEnt {
                 }
                 .to_string(),
             ),
+            arret_auto: Some(arret_auto.unwrap_or(true)),
             figees: r.figees,
         })
     }
@@ -796,6 +807,22 @@ impl PgEnt {
         appliquer_saisie(&mut regles, body, actuelles.figees)?;
         self.eva_v1_definir_regles_for_actor(etab, acteur, role, annee, &regles, actuelles.pas_saisie_m)
             .await?;
+        // Reste modifiable après le premier arrêt : un automatisme doit pouvoir se couper.
+        if let Some(arret_auto) = body.arret_auto {
+            let mut tx = TenantTx::begin(self.pool(), etab).await?;
+            sqlx::query(
+                "UPDATE eva_reglage SET arret_auto = $3, modifie_par = $4, modifie_le = now()
+                  WHERE etablissement_id = $1 AND annee_id = $2 AND arret_auto IS DISTINCT FROM $3",
+            )
+            .bind(etab)
+            .bind(annee)
+            .bind(arret_auto)
+            .bind(acteur)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            tx.commit().await?;
+        }
         self.regles_calcul_for_actor(etab, role).await
     }
 

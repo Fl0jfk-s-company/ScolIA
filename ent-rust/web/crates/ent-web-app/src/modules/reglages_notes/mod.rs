@@ -71,6 +71,7 @@ fn FormulaireRegles(r: ReglesCalculDto, recharger: Callback<()>) -> impl IntoVie
     let seuil = RwSignal::new(s.bonus_seuil);
     let generale = RwSignal::new(s.generale);
     let annuelle = RwSignal::new(s.annuelle);
+    let arret_auto = RwSignal::new(s.arret_auto);
     let erreur = RwSignal::new(None::<String>);
     let ecriture = Ecriture::nouveau(recharger);
     let envoyer = move || match preparer_regles(&SaisieRegles {
@@ -80,6 +81,7 @@ fn FormulaireRegles(r: ReglesCalculDto, recharger: Callback<()>) -> impl IntoVie
         bonus_seuil: seuil.get_untracked(),
         generale: generale.get_untracked(),
         annuelle: annuelle.get_untracked(),
+        arret_auto: arret_auto.get_untracked(),
     }) {
         Err(m) => erreur.set(Some(m)),
         Ok(dto) => {
@@ -135,6 +137,11 @@ fn FormulaireRegles(r: ReglesCalculDto, recharger: Callback<()>) -> impl IntoVie
             {figees.then(|| view! {
                 <p class="reg-aide">"La méthode de l'année est fixée depuis le premier arrêt de période."</p>
             })}
+            <Case id="notes-arret-auto" libelle="Arrêter les notes automatiquement à la date prévue" coche=arret_auto/>
+            <p class="reg-aide">
+                "Ce jour-là, les évaluations encore cachées sont montrées aux familles, sauf celles retirées ou en cours "
+                "de correction. Décochée : la direction arrête les notes elle-même."
+            </p>
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
             <RetourEcriture ecriture=ecriture/>
             <div class="reg-actions">
@@ -156,7 +163,7 @@ fn Coefficients() -> impl IntoView {
             <h2 id="reg-coefs">"Coefficients des matières"</h2>
             <p>
                 "Réglez un niveau, puis seulement les classes qui font exception. Sans réglage, le coefficient est 1. "
-                "Un changement vaut à partir d'aujourd'hui et ne touche pas les notes déjà saisies."
+                "Un changement vaut à partir d'aujourd'hui. Une erreur saisie aujourd'hui se corrige tant qu'aucun bulletin n'est publié."
             </p>
             {move || match lus.get() {
                 None => view! { <Squelette lignes=4 libelle="Chargement des coefficients…"/> }.into_any(),

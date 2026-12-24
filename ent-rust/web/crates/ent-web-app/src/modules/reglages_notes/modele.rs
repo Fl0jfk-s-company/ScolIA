@@ -172,6 +172,7 @@ pub struct SaisieRegles {
     pub bonus_seuil: String,
     pub generale: String,
     pub annuelle: String,
+    pub arret_auto: bool,
 }
 
 impl SaisieRegles {
@@ -184,6 +185,7 @@ impl SaisieRegles {
             bonus_seuil: texte_coef(r.bonus_seuil.unwrap_or(10.0)),
             generale: ou(&r.generale, "ponderee"),
             annuelle: ou(&r.annuelle, "moyenne_periodes"),
+            arret_auto: r.arret_auto.unwrap_or(true),
         }
     }
 }
@@ -205,6 +207,7 @@ pub fn preparer_regles(s: &SaisieRegles) -> Result<ReglesCalculDto, String> {
         bonus_seuil,
         generale: Some(s.generale.clone()),
         annuelle: Some(s.annuelle.clone()),
+        arret_auto: Some(s.arret_auto),
         ..Default::default()
     })
 }
