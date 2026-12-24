@@ -170,7 +170,7 @@ fn Papier(
     let deposer = move |_| {
         let Some(input) = champ.get() else { return };
         ecriture.lancer(async move {
-            let fichier_base64 = lire_scan(input.into())
+            let fichier_base64 = lire_scan(input)
                 .await
                 .map_err(ent_web_api::ApiError::Decodage)?;
             session::client()
