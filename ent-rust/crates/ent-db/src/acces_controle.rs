@@ -38,6 +38,7 @@ use crate::tenant_tx::{etablissements_systeme, ContexteSysteme, TenantTx};
 /// Nature des notifications : **aucun nom d'agent ni d'élève** (§11.3, R-RG32).
 pub const KIND_ALERTE: &str = "acces.alerte";
 pub const KIND_PURGE_DIFFEREE: &str = "acces.purge_differee";
+pub const KIND_DUREE_RACCOURCIE: &str = "acces.duree_raccourcie";
 
 /// Durée maximale d'un contrôle (jours) et d'une consultation différée (jours).
 pub const CONTROLE_JOURS_MAX: i64 = 31;
@@ -94,7 +95,7 @@ pub struct LigneReglage {
 const REGLAGES: &[(&str, &str, i32, i32)] = &[
     (
         "acces_trace_mois",
-        "Conservation des traces d'accès (mois)",
+        "Conservation des traces d'accès (mois ; une réduction s'applique après 30 jours)",
         12,
         60,
     ),
@@ -146,6 +147,74 @@ fn valeur_de(r: &ReglageAcces, code: &str) -> i32 {
         "acces_seuil_vie_scolaire" => r.seuil_vie_scolaire,
         _ => r.seuil_administratif,
     }
+}
+
+async fn noter_effacement(
+    tx: &mut TenantTx<'_>,
+    mois: NaiveDate,
+    maintenant: DateTime<Utc>,
+    lignes: i64,
+    motif: &str,
+    etab: Uuid,
+    issue: &str,
+) -> Result<(), EntDbError> {
+    sqlx::query("SELECT public.acc_trace_noter_effacement($1, $2, $3, $4, $5, $6)")
+        .bind(mois)
+        .bind(maintenant)
+        .bind(lignes)
+        .bind(motif)
+        .bind(etab)
+        .bind(issue)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// Prévient les comptes qui portent l'une des actions (contrôle des accès, conformité).
+#[allow(clippy::too_many_arguments)]
+async fn prevenir_controle(
+    ent: &PgEnt,
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    actions: &[Action],
+    (kind, titre, corps): (&'static str, &'static str, &str),
+    cle: String,
+    source: Uuid,
+    maintenant: DateTime<Utc>,
+) -> Result<(), EntDbError> {
+    let jour = sqlx::query_scalar::<_, NaiveDate>("SELECT ent_aujourdhui_etab($1, $2)")
+        .bind(etab)
+        .bind(maintenant)
+        .fetch_one(&mut **tx)
+        .await?;
+    let mut destinataires = std::collections::BTreeSet::new();
+    for a in actions {
+        destinataires.extend(comptes_avec_action(ent, tx, etab, jour, *a).await?);
+    }
+    for u in destinataires {
+        notifier_personne(
+            tx,
+            EnvoiAPlanifier {
+                etablissement_id: etab,
+                user_id: u,
+                kind,
+                titre,
+                corps,
+                eleve_id: None,
+                notification_id: None,
+                source_type: "systeme",
+                source_id: source,
+                cle_dedup: cle.clone(),
+                droit_requis: None,
+                regroupable: false,
+                canaux_voulus: &["email"],
+            },
+            source,
+            maintenant,
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 /// Des traces de la période restent retenues : un sujet visé par une demande ouverte, ou un agent sous contrôle.
@@ -555,6 +624,28 @@ impl PgEnt {
         .bind(acteur)
         .execute(&mut *tx)
         .await?;
+        // Raccourcir la conservation efface des traces dans 30 jours : les personnes chargées du contrôle le savent tout
+        // de suite et peuvent revenir en arrière avant.
+        if *code == "acces_trace_mois" && valeur < avant {
+            let maintenant = Utc::now();
+            let corps = format!(
+                "La conservation des traces d'accès passe de {avant} à {valeur} mois. Les traces plus anciennes seront \
+                 effacées à partir du {}.",
+                (maintenant + Duration::days(30)).format("%d/%m/%Y")
+            );
+            let source = Uuid::new_v4();
+            prevenir_controle(
+                self,
+                &mut tx,
+                etab,
+                &[Action::AccesConsulterTraces, Action::ConformiteGerer],
+                (KIND_DUREE_RACCOURCIE, "Conservation des traces d'accès raccourcie", &corps),
+                format!("acces:duree:{source}"),
+                source,
+                maintenant,
+            )
+            .await?;
+        }
         tx.commit().await?;
         self.acces_reglages_lire(etab, acteur, role).await
     }
@@ -1466,6 +1557,54 @@ impl PgEnt {
         self.acces_purger_filtre_a(maintenant, None).await
     }
 
+    /// Lignes échues gardées à cause d'une demande ou d'un contrôle : notées et signalées, une fois par semaine.
+    async fn acces_noter_retenue(
+        &self,
+        tx: &mut TenantTx<'_>,
+        etab: Uuid,
+        mois: NaiveDate,
+        (d, f): (DateTime<Utc>, DateTime<Utc>),
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        let lignes: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM acc_trace WHERE etablissement_id = $1 AND le >= $2 AND le < $3",
+        )
+        .bind(etab)
+        .bind(d)
+        .bind(f)
+        .fetch_one(&mut **tx)
+        .await?;
+        let deja: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM acc_purge
+              WHERE partition_mois = $1 AND etablissement_efface_id = $2 AND issue = 'differee' AND le > $3)",
+        )
+        .bind(mois)
+        .bind(etab)
+        .bind(maintenant - Duration::days(7))
+        .fetch_one(&mut **tx)
+        .await?;
+        if lignes == 0 || deja {
+            return Ok(());
+        }
+        noter_effacement(tx, mois, maintenant, lignes, "traces retenues : demande ouverte ou agent sous contrôle", etab, "differee")
+            .await?;
+        let corps = format!(
+            "L'effacement des traces d'accès de {} est reporté : une demande de droit ou un contrôle est ouvert.",
+            mois.format("%m/%Y")
+        );
+        prevenir_controle(
+            self,
+            tx,
+            etab,
+            &[Action::AccesConsulterTraces],
+            (KIND_PURGE_DIFFEREE, "Purge des traces d'accès reportée", &corps),
+            format!("acces:purge:{mois}:{}", maintenant.date_naive().iso_week().week()),
+            Uuid::new_v4(),
+            maintenant,
+        )
+        .await
+    }
+
     /// Comme [`Self::acces_purger_a`], restreinte à des mois donnés (tests : une purge n'emporte pas les partitions que
     /// d'autres tests utilisent en parallèle). `None` : toutes les partitions échues.
     pub(crate) async fn acces_purger_filtre_a(
@@ -1480,7 +1619,11 @@ impl PgEnt {
         let mut durees = Vec::with_capacity(etabs.len());
         for e in &etabs {
             let mut tx = TenantTx::begin(self.pool(), *e).await?;
-            let duree = lire_reglage_acces(&mut tx, *e).await?.trace_mois;
+            // La règle des 30 jours est dans la base : le service lit la même durée que le déclencheur.
+            let duree: i32 = sqlx::query_scalar("SELECT public.acc_trace_mois_retenus($1)")
+                .bind(*e)
+                .fetch_one(&mut *tx)
+                .await?;
             mois_max = mois_max.max(duree);
             durees.push((*e, duree));
         }
@@ -1557,55 +1700,32 @@ impl PgEnt {
                     .await?;
                 for e in &bloquants {
                     let mut tx = TenantTx::begin(self.pool(), *e).await?;
-                    let jour =
-                        sqlx::query_scalar::<_, NaiveDate>("SELECT ent_aujourdhui_etab($1, $2)")
-                            .bind(*e)
-                            .bind(maintenant)
-                            .fetch_one(&mut *tx)
-                            .await?;
-                    let dest =
-                        comptes_avec_action(self, &mut tx, *e, jour, Action::AccesConsulterTraces)
-                            .await?;
                     let corps = format!(
                         "La purge des traces d'accès de {} est reportée : une demande de droit ou un contrôle est ouvert.",
                         m.format("%m/%Y")
                     );
-                    let source = Uuid::new_v4();
-                    for u in dest {
-                        notifier_personne(
-                            &mut tx,
-                            EnvoiAPlanifier {
-                                etablissement_id: *e,
-                                user_id: u,
-                                kind: KIND_PURGE_DIFFEREE,
-                                titre: "Purge des traces d'accès reportée",
-                                corps: &corps,
-                                eleve_id: None,
-                                notification_id: None,
-                                source_type: "systeme",
-                                source_id: source,
-                                cle_dedup: format!(
-                                    "acces:purge:{m}:{}",
-                                    maintenant.date_naive().iso_week().week()
-                                ),
-                                droit_requis: None,
-                                regroupable: false,
-                                canaux_voulus: &["email"],
-                            },
-                            source,
-                            maintenant,
-                        )
-                        .await?;
-                    }
+                    prevenir_controle(
+                        self,
+                        &mut tx,
+                        *e,
+                        &[Action::AccesConsulterTraces],
+                        (KIND_PURGE_DIFFEREE, "Purge des traces d'accès reportée", &corps),
+                        format!("acces:purge:{m}:{}", maintenant.date_naive().iso_week().week()),
+                        Uuid::new_v4(),
+                        maintenant,
+                    )
+                    .await?;
                     tx.commit().await?;
                 }
             }
             rapport.differees.push(m);
         }
-        // TR35 : entre la durée d'un établissement et la plus longue, ses seules lignes échues s'effacent.
-        for (e, duree) in durees.into_iter().filter(|(_, d)| *d < mois_max) {
+        // TR35 : les lignes échues de chaque établissement s'effacent, même quand la partition reste (un autre garde plus
+        // longtemps, ou la retient).
+        for (e, duree) in durees {
+            let mois_etab = u32::try_from(duree).unwrap_or(12).max(12);
             let seuil = premier
-                .checked_sub_months(Months::new(u32::try_from(duree).unwrap_or(12).max(12)))
+                .checked_sub_months(Months::new(mois_etab))
                 .ok_or(EntDbError::Domain(DomainError::Infrastructure))?;
             let anciens: Vec<NaiveDate> =
                 sqlx::query_scalar("SELECT public.acc_trace_partitions_anciennes($1)")
@@ -1613,7 +1733,7 @@ impl PgEnt {
                     .fetch_all(&mut *conn)
                     .await?;
             for m in anciens {
-                if m < avant || filtre.is_some_and(|f| !f.contains(&m)) {
+                if filtre.is_some_and(|f| !f.contains(&m)) {
                     continue;
                 }
                 let fin = m
@@ -1622,6 +1742,11 @@ impl PgEnt {
                 let (d, f) = (debut_de_jour(m), debut_de_jour(fin));
                 let mut tx = TenantTx::begin(self.pool(), e).await?;
                 if traces_retenues(&mut tx, e, d, f, maintenant).await? {
+                    // Partition commune déjà échue : son report vient d'être noté et signalé ci-dessus.
+                    if m >= avant {
+                        self.acces_noter_retenue(&mut tx, e, m, (d, f), maintenant).await?;
+                        tx.commit().await?;
+                    }
                     continue;
                 }
                 let n = sqlx::query(
@@ -1631,7 +1756,7 @@ impl PgEnt {
                 .bind(e)
                 .bind(d)
                 .bind(f)
-                .bind(duree.max(12))
+                .bind(i32::try_from(mois_etab).unwrap_or(i32::MAX))
                 .execute(&mut *tx)
                 .await?
                 .rows_affected();
@@ -1639,12 +1764,7 @@ impl PgEnt {
                     continue;
                 }
                 let n = i64::try_from(n).unwrap_or(i64::MAX);
-                sqlx::query("SELECT public.acc_trace_noter_effacement($1, $2, $3, $4)")
-                    .bind(m)
-                    .bind(maintenant)
-                    .bind(n)
-                    .bind("durée de conservation d'un établissement (S-541)")
-                    .execute(&mut *tx)
+                noter_effacement(&mut tx, m, maintenant, n, "durée de conservation d'un établissement (S-541)", e, "purgee")
                     .await?;
                 tx.commit().await?;
                 rapport.effacees += n;

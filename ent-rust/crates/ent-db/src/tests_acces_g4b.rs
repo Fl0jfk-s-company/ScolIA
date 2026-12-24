@@ -1470,3 +1470,91 @@ async fn g4b_une_duree_plus_courte_efface_ses_seules_lignes_echues() {
     assert!(r.effacees >= 1, "{r:?}");
     assert_eq!(compter().await, avant - 1);
 }
+
+/// TR35 : raccourcir la durée ne fait rien disparaître avant 30 jours, et les personnes chargées du contrôle sont
+/// prévenues ; le registre nomme l'établissement qui efface.
+#[tokio::test]
+async fn g4b_une_duree_raccourcie_attend_30_jours() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let prof = cast.prof.user_id;
+    let etab = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_etablissement (id, slug, nom) VALUES ($1, 'tr35-' || substr($1::text, 1, 8), 'Raccourci')")
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    // Traces de 20 mois : échues à 12 mois, pas à 36.
+    let quand = Utc::now().checked_sub_months(chrono::Months::new(20)).unwrap();
+    let mois = NaiveDate::from_ymd_opt(chrono::Datelike::year(&quand), chrono::Datelike::month(&quand), 1).unwrap();
+    inserer_trace(&ent, etab, quand, prof, PROF, Some(Uuid::new_v4()), "dossier", false, false, true).await;
+    let compter = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM acc_trace WHERE etablissement_id = $1")
+            .bind(etab)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap()
+    };
+    sqlx::query("INSERT INTO rgp_reglage (etablissement_id, acces_trace_mois) VALUES ($1, 12)")
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let journal = |jours: i32| {
+        let ent = &ent;
+        async move {
+            sqlx::query(
+                "INSERT INTO rgp_reglage_journal (id, etablissement_id, reglage, ancienne_valeur, nouvelle_valeur, le)
+                 VALUES (gen_random_uuid(), $1, 'acces_trace_mois', '36', '12', now() - make_interval(days => $2))",
+            )
+            .bind(etab)
+            .bind(jours)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+        }
+    };
+    // Raccourcie il y a 5 jours : rien ne part, et la base refuse aussi la suppression à la main.
+    journal(5).await;
+    ent.acces_purger_filtre_a(Utc::now(), Some(&[mois])).await.unwrap();
+    assert_eq!(compter().await, 1);
+    let main = sqlx::query("DELETE FROM acc_trace WHERE etablissement_id = $1")
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await;
+    assert!(main.is_err());
+
+    // Même situation, raccourcie il y a plus de 30 jours, sur un autre établissement : les lignes échues partent.
+    let ancien = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_etablissement (id, slug, nom) VALUES ($1, 'tr35-' || substr($1::text, 1, 8), 'Ancien')")
+        .bind(ancien)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    inserer_trace(&ent, ancien, quand, prof, PROF, Some(Uuid::new_v4()), "dossier", false, false, true).await;
+    sqlx::query(
+        "INSERT INTO rgp_reglage_journal (id, etablissement_id, reglage, ancienne_valeur, nouvelle_valeur, le)
+         VALUES (gen_random_uuid(), $1, 'acces_trace_mois', '36', '12', now() - interval '31 days')",
+    )
+    .bind(ancien)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    ent.acces_purger_filtre_a(Utc::now(), Some(&[mois])).await.unwrap();
+    let reste: i64 = sqlx::query_scalar("SELECT count(*) FROM acc_trace WHERE etablissement_id = $1")
+        .bind(ancien)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(reste, 0);
+    assert_eq!(compter().await, 1, "le délai de l'autre n'est pas écoulé");
+    let nommes: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM acc_purge WHERE etablissement_efface_id = $1 AND issue = 'purgee' AND lignes = 1",
+    )
+    .bind(ancien)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(nommes >= 1);
+}
