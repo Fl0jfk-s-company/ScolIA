@@ -105,6 +105,9 @@ fn CorpsPanneau(moteur: Signal<DroitsMoteur>) -> impl IntoView {
             Some(Err(e)) => view! {
                 <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| charge.refetch())/>
             }.into_any(),
+            Some(Ok((etat, _))) if etat.formation_a_suivre => view! {
+                <super::formation::CarteFormation on_suivie=Callback::new(move |_| charge.refetch())/>
+            }.into_any(),
             Some(Ok((etat, conv))) => view! { <ContenuPanneau etat=etat conversations=conv moteur=moteur/> }.into_any(),
         }}
     }
@@ -129,7 +132,7 @@ fn ContenuPanneau(
     let intro = if !etat.actif {
         view! {
             <EtatVide titre="L'assistant n'est pas activé"
-                message="La direction ou l'administration peut l'activer. L'ENT fonctionne normalement sans lui."/>
+                message=super::MESSAGE_NON_ACTIVE/>
         }
         .into_any()
     } else if !reformuler_ouvert {

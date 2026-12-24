@@ -16,6 +16,7 @@
 pub mod brouillon;
 pub mod conversations;
 pub mod documents;
+pub mod exclusions;
 pub mod formation;
 pub mod incidents;
 pub mod journal;
@@ -47,6 +48,7 @@ use crate::noyau::session;
 use modele::{libelle_tache, reformulation_recevable, TACHE_REFORMULER};
 
 /// Mention permanente, rappelée à l'écran même si le serveur n'a pas répondu.
+const MESSAGE_NON_ACTIVE: &str = "L'administrateur de l'établissement peut l'activer dans les réglages de l'assistant. L'ENT fonctionne normalement sans lui.";
 const MENTION: &str = "Vous échangez avec un assistant automatique. Vérifiez toujours ce qu'il vous répond avant de l'utiliser.";
 
 // ═══════════════════════════════════ Assistant (personnel) ═══════════════════════════════════
@@ -81,7 +83,7 @@ fn CorpsAssistant(etat: EtatIaDto) -> impl IntoView {
         return view! {
             <EtatVide
                 titre="L'assistant n'est pas activé"
-                message="L'administrateur de l'établissement peut l'activer dans les réglages de l'assistant. L'ENT fonctionne normalement sans lui."
+                message=MESSAGE_NON_ACTIVE
             />
         }
         .into_any();
@@ -186,7 +188,10 @@ pub fn PageReglagesIa() -> impl IntoView {
             Some(Err(e)) => view! {
                 <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| charge.refetch())/>
             }.into_any(),
-            Some(Ok((r, f, e))) => view! { <CorpsReglages reglages=r fournisseur=f etat=e version=version/> }.into_any(),
+            Some(Ok((r, f, e))) => view! {
+                <CorpsReglages reglages=r fournisseur=f etat=e version=version/>
+                <exclusions::ElevesHorsIa/>
+            }.into_any(),
         }}
     }
 }

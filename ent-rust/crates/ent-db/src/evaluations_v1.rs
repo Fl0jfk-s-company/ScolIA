@@ -1490,12 +1490,14 @@ pub(crate) async fn moyennes_tx_avec(
           WHERE r.etablissement_id = $1 AND r.eleve_id IN (SELECT eva_fiches_de_l_eleve($1, $2)) AND ev.mode = 'note'
             AND ev.etat IN ('ouverte', 'annulee')
             AND ($4 = false OR ev.publiee_le IS NOT NULL)
-            AND eva_periode_dans(ev.etablissement_id, $3, ev.date_eval)
           -- M-C, passe 3 : la note suit l'élève CONSERVÉ après une fusion de fiches, et une évaluation ne compte JAMAIS
           -- deux fois (fusions en chaîne : A et B absorbées dans C, chacune avec un résultat pour la même évaluation).
           -- Priorité : la fiche conservée ; à défaut, la saisie la plus récente (puis l'identifiant, pour un ordre stable).
           ORDER BY r.evaluation_id, (r.eleve_id = $2) DESC, r.saisi_le DESC, r.id
           ) q
+          -- Filtre de période HORS de la sous-requête : la fonction n'est appelée que sur les notes de l'élève, pas sur
+          -- toutes les évaluations de l'établissement (0,1 s par élève, soit la requête « élèves en difficulté » hors délai).
+          WHERE eva_periode_dans($1, $3, q.date_eval)
           ORDER BY q.date_eval, q.evaluation_id",
     )
     .bind(etab)
@@ -1609,13 +1611,15 @@ pub(crate) async fn moyennes_tx_avec(
     let mut matieres_publiees: BTreeSet<Uuid> = BTreeSet::new();
     if !publiees_seulement {
         let publiees: Vec<Option<Uuid>> = sqlx::query_scalar(
-            "SELECT co.matiere_id
-               FROM eva_resultat r
-               JOIN eva_evaluation ev ON ev.id = r.evaluation_id AND ev.etablissement_id = r.etablissement_id
-               JOIN ent_cours co ON co.id = ev.cours_id AND co.etablissement_id = ev.etablissement_id
-              WHERE r.etablissement_id = $1 AND r.eleve_id IN (SELECT eva_fiches_de_l_eleve($1, $2)) AND ev.mode = 'note'
-                AND ev.etat IN ('ouverte', 'annulee') AND ev.publiee_le IS NOT NULL
-                AND eva_periode_dans(ev.etablissement_id, $3, ev.date_eval)
+            "SELECT n.matiere_id FROM (
+                 SELECT co.matiere_id, ev.date_eval
+                   FROM eva_resultat r
+                   JOIN eva_evaluation ev ON ev.id = r.evaluation_id AND ev.etablissement_id = r.etablissement_id
+                   JOIN ent_cours co ON co.id = ev.cours_id AND co.etablissement_id = ev.etablissement_id
+                  WHERE r.etablissement_id = $1 AND r.eleve_id IN (SELECT eva_fiches_de_l_eleve($1, $2)) AND ev.mode = 'note'
+                    AND ev.etat IN ('ouverte', 'annulee') AND ev.publiee_le IS NOT NULL
+                 OFFSET 0
+               ) n WHERE eva_periode_dans($1, $3, n.date_eval)
              UNION
              SELECT co.matiere_id
                FROM eva_resultat_externe x

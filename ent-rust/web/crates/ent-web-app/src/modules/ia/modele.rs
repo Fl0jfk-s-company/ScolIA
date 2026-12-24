@@ -219,6 +219,26 @@ pub fn entree_document_recevable(titre: &str, texte: &str) -> Result<(), &'stati
 // ── Journal de l'assistant (ia.journal.lire) et panneau latéral ────────────────────────────────────────────────
 
 /// Nombre de lignes du journal demandées à chaque page (le serveur borne à 200).
+/// Qui a demandé la marque « hors IA ».
+/// Marques que ce compte ne peut pas nommer (fiches protégées) : leur nombre, pour qu'elles ne semblent pas perdues.
+pub fn phrase_proteges(n: u32) -> Option<String> {
+    match n {
+        0 => None,
+        1 => Some("1 élève à la fiche protégée est aussi hors IA.".to_string()),
+        n => Some(format!(
+            "{n} élèves à la fiche protégée sont aussi hors IA."
+        )),
+    }
+}
+
+pub fn demandeur_lisible(code: &str) -> &'static str {
+    match code {
+        "responsable" => "Demandée par un responsable",
+        "eleve_majeur" => "Demandée par l'élève majeur",
+        _ => "Décidée par l'établissement",
+    }
+}
+
 pub const JOURNAL_PAGE: usize = 50;
 
 pub fn decision_lisible(code: &str) -> &'static str {

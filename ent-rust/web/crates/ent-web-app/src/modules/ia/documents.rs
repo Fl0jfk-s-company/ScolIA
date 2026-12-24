@@ -34,7 +34,7 @@ pub fn PageDocumentsIa() -> impl IntoView {
             sous_titre="Posez une question : l'assistant s'appuie uniquement sur les documents publiés pour vous, et vous montre ses sources.".to_string()
         />
         <Alerte niveau=Niveau::Info titre=MENTION.to_string()/>
-        <Question/>
+        <super::formation::PorteIa><Question/></super::formation::PorteIa>
         <Gestion/>
     }
 }
