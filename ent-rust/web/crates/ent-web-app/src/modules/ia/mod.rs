@@ -14,6 +14,7 @@
 pub mod brouillon;
 pub mod conversations;
 pub mod documents;
+pub mod formation;
 pub mod incidents;
 pub mod message;
 pub mod modele;
@@ -60,6 +61,9 @@ pub fn PageAssistant() -> impl IntoView {
             Some(Err(e)) => view! {
                 <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| etat.refetch())/>
             }.into_any(),
+            Some(Ok(e)) if e.formation_a_suivre => view! {
+                <formation::CarteFormation on_suivie=Callback::new(move |_| etat.refetch())/>
+            }.into_any(),
             Some(Ok(e)) => view! { <CorpsAssistant etat=e/> }.into_any(),
         }}
     }
@@ -71,7 +75,7 @@ fn CorpsAssistant(etat: EtatIaDto) -> impl IntoView {
         return view! {
             <EtatVide
                 titre="L'assistant n'est pas activé"
-                message="La direction ou l'administration peut l'activer dans les réglages de l'assistant. L'ENT fonctionne normalement sans lui."
+                message="L'administrateur de l'établissement peut l'activer dans les réglages de l'assistant. L'ENT fonctionne normalement sans lui."
             />
         }
         .into_any();

@@ -157,6 +157,26 @@ impl PgEnt {
         Ok(r.conservation_jours)
     }
 
+    /// La formation est-elle exigée par l'établissement et pas encore suivie par cette personne ?
+    pub async fn ia_formation_a_suivre(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<bool, EntDbError> {
+        let r = self.ia_reglage(etab, acteur, role).await?;
+        if !(r.actif && r.formation_obligatoire) {
+            return Ok(false);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let ok: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_ia_formation WHERE etablissement_id = $1 AND user_id = $2 AND version_support >= $3)",
+        )
+        .bind(etab)
+        .bind(acteur)
+        .bind(VERSION_SUPPORT_FORMATION)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(!ok)
+    }
+
     /// Ouvre une conversation (éventuellement sur un élève : une conversation = un élève, R-CH8).
     pub async fn ia_conversation_creer(
         &self,
