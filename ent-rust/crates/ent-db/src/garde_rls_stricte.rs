@@ -68,6 +68,11 @@ const EXCEPTIONS_ACCES_DIRECTS: &[(&str, &str, &str)] = &[
     ("paie_rh11", ".fetch_all(self.pool())", "ent_paie_parametre : référentiel de plateforme sans établissement ni RLS (socle 49, RH11) ; appel système ou lecture ouverte à `rh.parametrer`"),
     ("paie_rh21", ".fetch_all(self.pool())", "ent_paie_parametre : lecture des codes validés du référentiel de plateforme sans établissement ni RLS (socle 49, RH21), après contrôle du droit `rh.parametrer`"),
     ("structure_calendrier", "self.pool().begin()", "ref_calendrier_officiel : référentiel global sans établissement (fonction de plateforme)"),
+    ("automatismes", ".fetch_optional(self.pool())", "ent_plateforme_tache_passage : journal de plateforme sans établissement ni RLS (socle 31, AU0) ; dernier passage d'une tâche"),
+    ("automatismes", ".fetch_one(self.pool())", "ent_plateforme_tache_passage : journal de plateforme sans établissement ni RLS (socle 31, AU0) ; échecs sur 30 jours"),
+    ("auto_taches", "self.pool().acquire()", "verrou consultatif d'une tâche de fond, tenu sur la connexion qui écrit son passage ; ent_plateforme_tache_passage : journal de plateforme sans établissement ni RLS (socle 31, AU0)"),
+    ("auto_taches", ".execute(self.pool())", "ent_plateforme_tache_passage : journal de plateforme sans établissement ni RLS (socle 31, AU0) ; purge"),
+    ("auto_taches", ".fetch_all(self.pool())", "ent_plateforme_tache_passage : journal de plateforme sans établissement ni RLS (socle 31, AU0) ; derniers passages"),
 ];
 
 /// Lignes de code où le pool est employé comme exécuteur sans passer par `TenantTx`, `lire_par_etablissement`
@@ -112,6 +117,11 @@ const OCCURRENCES_EXACTES: &[(&str, &str, usize)] = &[
     ("controle_demarrage", ".fetch_one(pool)", 1),
     ("controle_demarrage", "droit_annulation(self.pool())", 1),
     ("controle_demarrage", "droit_execution(pool,", 1),
+    ("automatismes", ".fetch_optional(self.pool())", 1),
+    ("automatismes", ".fetch_one(self.pool())", 1),
+    ("auto_taches", "self.pool().acquire()", 2),
+    ("auto_taches", ".execute(self.pool())", 1),
+    ("auto_taches", ".fetch_all(self.pool())", 1),
 ];
 
 /// **Aucun accès direct au pool** dans le code d'`ent-db` hors exceptions motivées : tout accès à une table
