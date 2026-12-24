@@ -1770,15 +1770,6 @@ pub async fn charger_paie_bulletins(
         .await
         .map_err(etape("connexion direction"))?;
     let (rg, rd) = (gest.role.as_str(), dir.role.as_str());
-    // R-RH41 : la rémunération ne se fixe jamais par l'intéressé. Celle de la directrice est donc fixée par un second
-    // compte de direction ; sans cela elle est refusée et plus aucune paie ne se calcule.
-    let Some(d2) = compte("bertrand.lacombe@") else {
-        return Err(ErreurDemo::Lecture("second compte de direction".into()));
-    };
-    let dir2 = ent
-        .login(mail[d2], mdp[d2], etab)
-        .await
-        .map_err(etape("connexion du second directeur"))?;
     let now = chrono::Utc::now();
     let d1 = NaiveDate::from_ymd_opt(2026, 1, 1).ok_or(ErreurDemo::Manifeste)?;
 
@@ -1958,8 +1949,10 @@ pub async fn charger_paie_bulletins(
                 salaire = plancher;
             }
         }
+        // R-RH41 : la rémunération ne se fixe jamais par l'intéressé. Celle de la directrice est fixée par le compte
+        // administrateur, qui porte aussi le rôle paie de démo ; sans cela elle est refusée et plus aucune paie ne se calcule.
         let (decideur, role_decideur) = if user == dir.user_id {
-            (dir2.user_id, dir2.role.as_str())
+            (admin, "admin")
         } else {
             (dir.user_id, rd)
         };
