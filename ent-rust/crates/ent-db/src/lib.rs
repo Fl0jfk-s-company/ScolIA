@@ -315,6 +315,7 @@ pub(crate) use ent_db_noyau::cahier_texte_repo;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::continuum_repo;
 mod copilote;
+mod copilote_agregats;
 mod copilote_garde;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::edt_repo;
@@ -740,7 +741,6 @@ pub mod documents_pieces_dossier;
 pub mod inscriptions_accords;
 pub mod inscriptions_reactions;
 pub mod imports;
-pub mod imports_sts;
 // Finances reliées (socle 2, lot S2-9).
 pub mod facturation_comptes;
 pub mod facturation_grilles;
@@ -1109,8 +1109,6 @@ mod tests_outbox;
 mod tests_revue_finale;
 #[cfg(all(test, feature = "labo"))]
 mod tests_stages_st0;
-#[cfg(all(test, feature = "labo"))]
-mod tests_imports_sts;
 #[cfg(all(test, feature = "labo"))]
 mod tests_stages_st1a;
 #[cfg(all(test, feature = "labo"))]

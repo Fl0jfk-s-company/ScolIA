@@ -81,7 +81,6 @@ pub mod frm;
 pub mod fusion;
 pub mod identifiants;
 pub mod identite;
-pub mod imports_sts;
 pub mod inclusion;
 pub mod individu;
 pub mod inscriptions;

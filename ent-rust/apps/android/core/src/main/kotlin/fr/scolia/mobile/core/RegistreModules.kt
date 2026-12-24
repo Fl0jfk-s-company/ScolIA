@@ -23,6 +23,7 @@ object RegistreModules {
         SuiviEvaluations.DECLARATION_NON_PUBLIEES,
         MesMissions.DECLARATION,
         FacturesAViser.DECLARATION,
+        PhotoFacture.DECLARATION,
         Annuaire.DECLARATION_SERVICE,
         CourrierPersonnel.DECLARATION,
         Cdi.DECLARATION,

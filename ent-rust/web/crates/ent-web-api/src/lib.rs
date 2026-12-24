@@ -18,6 +18,7 @@ mod transport;
 // Services par domaine (méthodes de `ApiClient`).
 mod absences_personnels;
 mod absences_personnels_hrcd;
+mod absences_personnels_rattrapages;
 mod acces_traces;
 mod afaire;
 mod agenda;
@@ -60,6 +61,7 @@ mod discipline_vs;
 mod documents_coffre;
 mod documents_courrier;
 mod dossier;
+mod dossier_moi;
 mod droits_moteur;
 mod edt;
 mod edt_s2;
@@ -67,8 +69,12 @@ mod eleves;
 mod eleves_qualite;
 mod evaluations;
 mod evaluations_v10;
+mod evaluations_v14;
 mod evaluations_v15;
+mod evaluations_v16;
 mod evaluations_v3;
+mod evaluations_v3f;
+mod evaluations_v6;
 mod evaluations_v7;
 mod evaluations_v8;
 mod examens;
@@ -79,10 +85,11 @@ mod finances;
 mod finances_comptes;
 pub mod finances_grilles;
 mod frm;
-mod imports_sts;
 mod inclusion;
 mod individu;
 mod inscriptions;
+mod inscriptions_decisions;
+mod inscriptions_pieces;
 mod journee_vs;
 mod materiel;
 mod orientation;
@@ -104,6 +111,7 @@ mod paiements_reglement;
 mod paiements_rtransactions;
 mod paiements_surendettement;
 mod personnels_annuaire;
+mod personnels_arrivee;
 mod personnels_invitation;
 mod postbac;
 mod suivi;
@@ -147,10 +155,12 @@ mod paie_rh6;
 mod paie_rh_temps;
 mod periscolaire;
 mod personnels_depart;
+mod personnels_equipes;
 mod personnels_missions;
 mod personnels_moi;
 mod personnels_repartition;
 mod personnels_revue;
+mod personnels_types_mission;
 pub mod pilotage;
 mod portail;
 mod publications;
@@ -191,7 +201,7 @@ pub use communication::{
     base64_encoder, encoder_requete, Annonce, DetailFil, EleveTrouve, EnfantFamille, FilBoite,
     FilMessages, LibelleEleve, MessageFil, ModeleMessage, PieceMessage,
 };
-pub use communication_suivi::{FilNonTraite, LienAVerifier, ReglagePlageCalme};
+pub use communication_suivi::{FilNonTraite, LienAVerifier, NotificationRecue, ReglagePlageCalme};
 pub use dispenses_presence::{
     CibleDispensePresence, DemandeDispensePresence, DispensePresence, ADRESSE_DISPENSES,
 };
@@ -235,6 +245,7 @@ pub use examens_speciales::{
     NouvelleFraudeDto, NouvelleNoteOralDto, NouvelleSituationDto, PassageOralDto,
     PropositionPlanningDto, SignatureFraudeDto, SituationDto, SujetOralDto,
 };
+pub use personnels_arrivee::{lire_correspondances, ResultatCreationAgent};
 pub use registre_statistiques::{
     adresse_export_employeur, adresse_registre_csv, LigneRegistreAppel, StatClasseAssiduite,
     StatJourAssiduite, StatNiveauAssiduite, StatistiquesAssiduite,
@@ -311,6 +322,8 @@ pub use ent_types::finances as types_finances;
 pub use ent_types::finances_comptes as finances_comptes_types;
 /// Types des inscriptions (S2-3), partagés avec `ent-api`.
 pub use ent_types::inscriptions as types_inscriptions;
+pub use ent_types::inscriptions_decisions as types_inscriptions_decisions;
+pub use ent_types::inscriptions_pieces as types_inscriptions_pieces;
 pub use ent_types::portail as types_portail;
 pub use ent_types::referentiel::{
     ClasseDetailDto as ClasseDetailApi, ClasseDto as ClasseApi, EleveClasseDto as EleveClasseApi,
