@@ -216,7 +216,7 @@ async fn routeur_complet_avec(taches: bool) -> Result<(Router, SocketAddr), Stri
         tokio::spawn(async move {
             let mut tour: u32 = 0;
             loop {
-                if tour % 120 == 0 {
+                if tour.is_multiple_of(120) {
                     if let Err(e) = ent.demander_reconfirmations_rdv_insc().await {
                         eprintln!("reconfirmation des rendez-vous d'inscription : {e}");
                     }
