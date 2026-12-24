@@ -3252,14 +3252,25 @@ impl Portee {
     }
 }
 
+/// Tests : le modèle par défaut sans le droit d'utiliser les espaces (seul droit propre de l'élève, lot ET2b).
+#[cfg(test)]
+fn sans_espaces(v: Vec<(Action, Portee)>) -> Vec<(Action, Portee)> {
+    v.into_iter().filter(|(a, _)| *a != Action::EspacesUtiliser).collect()
+}
+
 /// Droits du modèle par défaut d'un profil historique. Reproduit exactement les
 /// capacités de [`Role`] (`can_*`) et la règle « professeur → ses élèves ».
-/// Familles et élèves : aucun droit paramétrable (garde-fou 1).
+/// Familles et élèves : aucun droit paramétrable (garde-fou 1), sauf pour l'élève : utiliser les espaces dont il est membre.
 pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     use Action::*;
     let etab = |a: Action| (a, Portee::Etablissement);
     let mut d: Vec<(Action, Portee)> = Vec::new();
     if !role.is_staff() {
+        // Socle 32, lot ET2b : le seul droit propre de l'élève est d'utiliser les espaces dont il est membre (le rôle d'espace
+        // est relu en base dans chaque commande) ; les familles n'ont rien (R-ET33).
+        if role == Role::Eleve {
+            d.push(etab(EspacesUtiliser));
+        }
         return d;
     }
     // Référentiel scolaire : lecture pour tout le personnel, gestion Admin / Direction /
@@ -4623,6 +4634,12 @@ fn socle_07_documents(role: Role, d: &mut Vec<(Action, Portee)>) {
 fn socle_32_espaces(role: Role, d: &mut Vec<(Action, Portee)>) {
     use Action::*;
     let etab = |a: Action| (a, Portee::Etablissement);
+    // Lot ET2b : l'élève utilise les espaces de cours dont il est membre (jamais d'espace libre, de partage ni de journal) ;
+    // le rôle d'espace est relu en base dans chaque commande. Les familles n'ont rien (R-ET33).
+    if role == Role::Eleve {
+        d.push(etab(EspacesUtiliser));
+        return;
+    }
     d.push(etab(EspacesUtiliser));
     d.push(etab(EspacesCreer));
     d.push(etab(EspacesPartager));
@@ -4908,8 +4925,8 @@ mod tests {
         assert_eq!(a(Role::Cpe, InscriptionsValider), None);
         assert_eq!(a(Role::Cpe, InscriptionsGerer), None);
         assert_eq!(a(Role::Compta, ImportsAppliquer), None);
-        assert!(modele_par_defaut(Role::Parent).is_empty());
-        assert!(modele_par_defaut(Role::Eleve).is_empty());
+        assert!(sans_espaces(modele_par_defaut(Role::Parent)).is_empty());
+        assert!(sans_espaces(modele_par_defaut(Role::Eleve)).is_empty());
         // Chaque droit d'un modèle respecte les portées admises.
         for r in [
             Role::Admin,
@@ -5789,7 +5806,7 @@ mod oracle_a1 {
         }
         assert!(modele_par_defaut(Role::Direction).iter().any(|(a, _)| *a == Action::ResponsablesAccesUrgence));
         // Familles et élèves : aucun droit paramétrable.
-        assert!(modele_par_defaut(Role::Parent).is_empty() && modele_par_defaut(Role::Eleve).is_empty());
+        assert!(sans_espaces(modele_par_defaut(Role::Parent)).is_empty() && sans_espaces(modele_par_defaut(Role::Eleve)).is_empty());
     }
 
     /// Socle 19, lot AG1 : modèles par défaut des actions `agenda.*` (`19_AGENDA_RDV.md` §21.1).
@@ -5803,7 +5820,7 @@ mod oracle_a1 {
             assert!(a(r, AgendaLireStructure), "{r:?} agenda.lire_structure");
         }
         for r in [Role::Parent, Role::Eleve] {
-            assert!(modele_par_defaut(r).is_empty(), "{r:?} : aucun droit paramétrable");
+            assert!(sans_espaces(modele_par_defaut(r)).is_empty(), "{r:?} : aucun droit paramétrable");
         }
         // Publier à une audience : direction et CPE ; pas un professeur ni l'accueil.
         for (r, attendu) in [(Role::Admin, true), (Role::Direction, true), (Role::Cpe, true), (Role::Prof, false), (Role::Accueil, false), (Role::Administratif, false)] {
@@ -5961,7 +5978,7 @@ mod oracle_a1 {
             assert!(a(r, VoyagesAnnuaire), "{r:?} voyages.annuaire");
         }
         for r in [Role::Parent, Role::Eleve] {
-            assert!(modele_par_defaut(r).is_empty(), "{r:?} : aucun droit paramétrable");
+            assert!(sans_espaces(modele_par_defaut(r)).is_empty(), "{r:?} : aucun droit paramétrable");
         }
         // Création : professeurs, CPE, secrétariat, direction ; pas l'accueil ni la comptabilité.
         for (r, attendu) in [
@@ -6048,10 +6065,10 @@ mod oracle_a1 {
             }
             assert_eq!(a(r, EspacesJournalLire), r == Role::Direction, "{r:?} journal");
         }
-        for r in [Role::Parent, Role::Eleve] {
-            for x in [EspacesUtiliser, EspacesCreer, EspacesPartager, EspacesJournalLire] {
-                assert!(!a(r, x), "{r:?} {}", x.code());
-            }
+        // Lot ET2b : l'élève utilise les espaces de cours ; ni création, ni partage, ni journal. Les familles n'ont rien.
+        for x in [EspacesUtiliser, EspacesCreer, EspacesPartager, EspacesJournalLire] {
+            assert!(!a(Role::Parent, x), "Parent {}", x.code());
+            assert_eq!(a(Role::Eleve, x), x == EspacesUtiliser, "Eleve {}", x.code());
         }
         for x in [EspacesUtiliser, EspacesCreer, EspacesPartager, EspacesJournalLire] {
             assert_eq!(Action::parse(x.code()), Some(x));
