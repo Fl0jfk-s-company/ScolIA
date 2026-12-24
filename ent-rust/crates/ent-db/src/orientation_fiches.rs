@@ -2109,6 +2109,17 @@ impl PgEnt {
     ) -> Result<i64, EntDbError> {
         self.orn_decideur(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let existe: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM orn_campagne WHERE etablissement_id = $1 AND id = $2)",
+        )
+        .bind(etab)
+        .bind(campagne)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if !existe {
+            return Err(introuvable());
+        }
         let liste = fiches_de(&mut tx, etab, campagne).await?;
         let faits = Faits::lire(&mut tx, etab, &liste).await?;
         let mut eligibles = Vec::new();

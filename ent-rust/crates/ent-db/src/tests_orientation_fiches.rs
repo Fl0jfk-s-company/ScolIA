@@ -1535,4 +1535,29 @@ async fn modele_prerempli_et_regles_du_redoublement() {
         )
         .await
     ));
+    // Fiche retirée ou campagne fermée : le dossier ne se saisit plus, quelle que soit la décision.
+    let saisir = || {
+        ent.orientation_redoublement_for_actor(
+            etab,
+            dir,
+            DIR,
+            c.fiche,
+            RedoublementSaisieDto {
+                accompagnement: "Autre texte".into(),
+                accord_dasen: None,
+            },
+        )
+    };
+    sqlx::query("UPDATE orn_fiche SET retiree_le = now(), retiree_motif = 'test' WHERE id = $1")
+        .bind(c.fiche)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(refus(saisir().await), "fiche retirée");
+    assert!(
+        ent.orientation_decider_conformes_for_actor(etab, dir, DIR, Uuid::new_v4(), t)
+            .await
+            .is_err(),
+        "campagne inconnue"
+    );
 }
