@@ -787,6 +787,8 @@ dependencies = [
  "ent-db",
  "ent-discipline",
  "ent-echanges",
+ "ent-ia",
+ "ent-ia-fournisseurs",
  "ent-obs",
  "ent-sms",
  "ent-tls",
@@ -946,6 +948,18 @@ name = "ent-ia"
 version = "0.1.0"
 dependencies = [
  "ent-auth",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "ent-ia-fournisseurs"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]

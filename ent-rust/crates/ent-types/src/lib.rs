@@ -87,6 +87,7 @@ pub mod finances_comptes;
 pub mod finances_grilles;
 pub mod frm;
 pub mod fusion;
+pub mod ia;
 pub mod identifiants;
 pub mod identite;
 pub mod imports_sts;

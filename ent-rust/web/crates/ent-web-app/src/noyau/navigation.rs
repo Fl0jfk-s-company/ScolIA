@@ -269,6 +269,13 @@ pub const PUBLICATIONS: &str = "/web/publications";
 pub const INFORMATIONS: &str = "/web/informations";
 pub const RENCONTRES: &str = "/web/rencontres";
 pub const RENDEZ_VOUS: &str = "/web/rendez-vous";
+/// Socle 30 : assistant IA (personnel) et ses réglages (`ia.parametrer`).
+pub const ASSISTANT: &str = "/web/assistant";
+pub const ASSISTANT_REGLAGES: &str = "/web/assistant/reglages";
+pub const ASSISTANT_CONVERSATIONS: &str = "/web/assistant/conversations";
+pub const ASSISTANT_DOCUMENTS: &str = "/web/assistant/documents";
+pub const ASSISTANT_INCIDENTS: &str = "/web/assistant/incidents";
+pub const ASSISTANT_JOURNAL: &str = "/web/assistant/journal";
 pub const FORMULAIRES: &str = "/web/formulaires";
 /// Socle 18 : moteur de formulaires (création par les personnels, réponse des familles et des élèves).
 pub const FORMULAIRES_FRM: &str = "/web/frm";
@@ -1022,6 +1029,38 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // Socle 44 : tout le personnel signale un problème ; le gestionnaire voit l'inventaire (le serveur reste juge).
     if moteur.a("agenda.lieux.lire") {
         v.push(entree("Matériel", MATERIEL, NomIcone::Ecole));
+    }
+    if moteur.a("ia.utiliser") {
+        v.push(entree("Assistant", ASSISTANT, NomIcone::Messages));
+        v.push(entree(
+            "Mes conversations (assistant)",
+            ASSISTANT_CONVERSATIONS,
+            NomIcone::Messages,
+        ));
+        v.push(entree(
+            "Documents de l'établissement (assistant)",
+            ASSISTANT_DOCUMENTS,
+            NomIcone::Messages,
+        ));
+    }
+    if moteur.a("ia.parametrer") {
+        v.push(entree(
+            "Réglages de l'assistant",
+            ASSISTANT_REGLAGES,
+            NomIcone::Passkey,
+        ));
+    }
+    if moteur.a("ia.journal.lire") {
+        v.push(entree(
+            "Journal de l'assistant",
+            ASSISTANT_JOURNAL,
+            NomIcone::Passkey,
+        ));
+        v.push(entree(
+            "Incidents de l'assistant",
+            ASSISTANT_INCIDENTS,
+            NomIcone::Passkey,
+        ));
     }
     // Socle 45 : le CDI (catalogue, prêts) pour le personnel qui le lit ; l'élève voit ses prêts, la famille ceux de
     // son enfant en nombres (le serveur reste juge).

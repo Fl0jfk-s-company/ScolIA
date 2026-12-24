@@ -82,6 +82,7 @@ pub mod formulaires;
 pub mod frm;
 pub mod grilles_structure;
 pub mod groupes_structure;
+pub mod ia;
 pub mod import_siecle;
 pub mod import_sts;
 pub mod import_sts_agents;

@@ -19775,9 +19775,18 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         // Socle 47, PI0 : le jour est celui de l'établissement (RD-01), les droits viennent des actions du catalogue (RD-03) et un
         // rôle inconnu est refusé (RD-04) : plus de repli sur « parent ».
         let jour = self.aujourdhui_etablissement(etablissement_id).await?;
-        let (reponse, volume) = self
-            .copilote_calculer(etablissement_id, actor_user_id, role, question, jour)
-            .await?;
+        // CH4c : une question qui lit des données passe par l'orchestrateur du cœur IA (tâche sans modèle restreinte à la capacité de
+        // l'intention) ; l'aide, l'inconnu et le refus des besoins particuliers ne lisent rien et se calculent directement.
+        let (reponse, volume) = match crate::copilote_garde::capacite_de(&copilote::analyser(question)) {
+            Some(capacite) => {
+                self.copilote_via_orchestrateur(etablissement_id, actor_user_id, role, question, jour, capacite)
+                    .await?
+            }
+            None => {
+                self.copilote_calculer(etablissement_id, actor_user_id, role, question, jour)
+                    .await?
+            }
+        };
         self.copilote_journaliser(
             etablissement_id,
             actor_user_id,
@@ -19788,6 +19797,42 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         .await;
         self.copilote_tracer_pi0(etablissement_id, actor_user_id, &reponse)
             .await?;
+        // CH4c : une question fréquente est une tâche **sans modèle** du registre ; le journal de l'IA la trace à chaque question
+        // (acteur, tâche, mode, issue : jamais le texte). Elle ne dépend ni de l'activation de l'assistant ni du modèle (R-CH25).
+        // Le journal dit ce qui a réellement été lu : la capacité de l'intention, sa classe de données et le volume.
+        let mut entree = crate::ia_journal::EntreeJournal::simple(
+            actor_user_id,
+            ent_ia::Profil::Personnel,
+            crate::copilote_garde::TACHE_QUESTION_FREQUENTE,
+            if reponse.refusee {
+                crate::ia_journal::DecisionJournal::RefuseSensibilite
+            } else {
+                crate::ia_journal::DecisionJournal::Autorise
+            },
+        );
+        if let Some(c) = crate::copilote_garde::capacite_de(&copilote::analyser(question))
+            .and_then(ent_ia::capacite)
+        {
+            let n = u32::try_from(volume.max(0)).unwrap_or(u32::MAX);
+            entree.capacites = vec![crate::ia_journal::CapaciteJournal {
+                capacite_id: c.id,
+                decision: if reponse.refusee {
+                    crate::ia_journal::DecisionJournal::RefuseDroit
+                } else {
+                    crate::ia_journal::DecisionJournal::Autorise
+                },
+                nb_resultats: n,
+                cible: None,
+            }];
+            if !reponse.refusee && c.sensibilite <= ent_ia::Sensibilite::C2 {
+                entree.donnees = vec![(c.sensibilite, n)];
+            }
+        }
+        if let Err(e) = self.ia_tracer_entree(etablissement_id, &entree).await
+        {
+            // Le journal est une trace, pas une condition de la réponse : la panne est signalée à l'exploitation, jamais à la personne.
+            tracing::warn!(erreur = %e, "copilote : journal de l'IA non écrit");
+        }
         Ok(reponse)
     }
 
@@ -19817,7 +19862,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     }
 
     /// Réponse du copilote et volume servi (nombre de lignes nominatives ou de comptages), sans journal.
-    async fn copilote_calculer(
+    pub(crate) async fn copilote_calculer(
         &self,
         etablissement_id: Uuid,
         actor_user_id: Uuid,
@@ -19838,6 +19883,16 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 reponse: copilote::REPONSE_BESOINS_PARTICULIERS.to_string(),
                 ..ReponseCopilote::refus("besoins_particuliers", question)
             },
+            copilote::Intention::Sante => ReponseCopilote {
+                reponse: copilote::REPONSE_SANTE.to_string(),
+                ..ReponseCopilote::refus("sante", question)
+            },
+            copilote::Intention::CourrierFamilles => ReponseCopilote::new(
+                "courrier_familles",
+                question,
+                copilote::REPONSE_COURRIER,
+                json!({ "lien": "/web/assistant/message" }),
+            ),
             copilote::Intention::Inconnu => ReponseCopilote::new(
                 "inconnu",
                 question,
@@ -19859,7 +19914,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             }
             copilote::Intention::SansCompte => {
                 if !self
-                    .a_action_etablissement(etablissement_id, actor_user_id, role, Action::ElevesGerer)
+                    .copilote_capacite_autorisee(etablissement_id, actor_user_id, role, crate::copilote_garde::CAP_SANS_COMPTE, false)
                     .await?
                 {
                     ReponseCopilote::refus("sans_compte", question)
@@ -19880,6 +19935,12 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             // Socle 13, lot D14 : les anciennes alertes CPE sont retirées ; la question lit les alertes de vigilance
             // non closes (lot D10, `discipline.alertes.lire`), avec les droits de l'acteur.
             copilote::Intention::AlertesCpe => {
+                if !self
+                    .copilote_capacite_autorisee(etablissement_id, actor_user_id, role, crate::copilote_garde::CAP_ALERTES_CPE, true)
+                    .await?
+                {
+                    ReponseCopilote::refus("alertes_cpe", question)
+                } else {
                 match self
                     .discipline_alertes_for_actor(etablissement_id, actor_user_id, role, false, None)
                     .await
@@ -19896,6 +19957,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                             json!({ "alertes_cpe": n }),
                         )
                     }
+                }
                 }
             }
         };

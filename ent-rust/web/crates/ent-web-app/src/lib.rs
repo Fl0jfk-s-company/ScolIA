@@ -471,6 +471,15 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("plans-apurement") view=modules::plans_apurement::PagePlansApurement/>
                         <Route path=path!("pilotage-paiements") view=modules::pilotage_paiements::PagePilotagePaiements/>
                         <Route path=path!("surendettement") view=modules::surendettement::PageSurendettement/>
+                        // Socle 30 : assistant IA (reformuler un texte) et réglages de l'établissement.
+                        <Route path=path!("assistant") view=modules::ia::PageAssistant/>
+                        <Route path=path!("assistant/reglages") view=modules::ia::PageReglagesIa/>
+                        <Route path=path!("assistant/conversations") view=modules::ia::PageConversationsIa/>
+                        <Route path=path!("assistant/brouillons/:id") view=modules::ia::PageBrouillonIa/>
+                        <Route path=path!("assistant/message") view=modules::ia::PageMessageIa/>
+                        <Route path=path!("assistant/incidents") view=modules::ia::PageIncidentsIa/>
+                        <Route path=path!("assistant/documents") view=modules::ia::PageDocumentsIa/>
+                        <Route path=path!("assistant/journal") view=modules::ia::PageJournalIa/>
                         <Route path=path!("rh/mes-bulletins") view=modules::paie_bulletins::PageMesBulletins/>
                         <Route path=path!("paie/bulletins") view=modules::paie_bulletins::PageBulletinsDirection/>
                         <Route path=path!("repas/reglages") view=modules::restauration_reglages::PageReglagesRestauration/>

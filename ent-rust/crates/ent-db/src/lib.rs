@@ -355,6 +355,13 @@ pub(crate) use ent_db_noyau::cahier_texte_repo;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::continuum_repo;
 mod copilote;
+/// Socle 35, IN0 : la question porte-t-elle sur les besoins particuliers (jamais envoyée à un modèle) ?
+pub fn question_besoins_particuliers(texte: &str) -> bool {
+    matches!(
+        copilote::analyser(texte),
+        copilote::Intention::BesoinsParticuliers
+    )
+}
 mod copilote_agregats;
 mod copilote_garde;
 #[allow(unused_imports)]
@@ -618,7 +625,16 @@ mod paie_rh1b;
 /// Socle 51, lot PBA5 : boursiers, dispenses, justificatifs et liste CROUS signée.
 pub mod postbac_pba5;
 /// Socle 51, lots PBA0 et PBA1 : statut d'apprenant daté (périodes, journal, projection, reprise).
+pub mod ia_conversations;
+pub mod ia_commandes;
+pub mod ia_documentation;
+pub mod ia_incidents;
+pub mod ia_exclusion;
+pub mod ia_journal;
+pub mod ia_plans;
 pub mod ia_repo;
+pub mod ia_retours;
+pub mod ia_taches;
 pub mod pilotage_pi1;
 pub mod pilotage_pi2;
 pub mod pilotage_pi3;
@@ -1633,6 +1649,24 @@ mod tests_conseils_b4;
 mod tests_visio_vi1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_ia_ch1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ia_conversations;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ia_plans;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ia_commandes;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ia_documentation;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ia_copilote;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ia_incidents;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ia_consommation;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ia_exclusion;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ia_ch2_ch3b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_accueil_ac1;
 #[cfg(all(test, feature = "labo"))]
