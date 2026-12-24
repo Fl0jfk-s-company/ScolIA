@@ -18,7 +18,9 @@ use super::modele::{
     lire_date, lot_applicable, proposer_correspondances, resume_lot, resume_ouverture,
     resume_reconduction, ton_statut_annee, trier_annees, EtatEtape,
 };
-use super::montee::{lire_choix, preparer_choix, ControleAvantOuverture, LignesChoix, ListeSituations};
+use super::montee::{
+    lire_choix, preparer_choix, ControleAvantOuverture, LignesChoix, ListeSituations,
+};
 use super::{peut_gerer, Ecriture, EnTeteReferentiel, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
@@ -514,7 +516,9 @@ fn TableauMontee(
             let r = session::client().annuler_montee(cible_id).await?;
             Ok(format!(
                 "Montée annulée : {} affectation(s) retirée(s).",
-                r.get("retirees").and_then(serde_json::Value::as_i64).unwrap_or(0)
+                r.get("retirees")
+                    .and_then(serde_json::Value::as_i64)
+                    .unwrap_or(0)
             ))
         });
         apercu.set(None);

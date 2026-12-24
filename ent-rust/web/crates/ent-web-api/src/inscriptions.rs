@@ -194,13 +194,21 @@ impl ApiClient {
         id: Uuid,
         b: &DepartConfirmationBody,
     ) -> Result<(), ApiError> {
-        self.appel(Methode::Post, &format!("/departs/{id}/confirmer"), Some(corps(b)?))
-            .await
+        self.appel(
+            Methode::Post,
+            &format!("/departs/{id}/confirmer"),
+            Some(corps(b)?),
+        )
+        .await
     }
 
     pub async fn ecarter_depart(&self, id: Uuid, b: &DepartEcartBody) -> Result<(), ApiError> {
-        self.appel(Methode::Post, &format!("/departs/{id}/ecarter"), Some(corps(b)?))
-            .await
+        self.appel(
+            Methode::Post,
+            &format!("/departs/{id}/ecarter"),
+            Some(corps(b)?),
+        )
+        .await
     }
 
     pub async fn cocher_depart(
@@ -209,13 +217,21 @@ impl ApiClient {
         code: &str,
         b: &DepartLigneBody,
     ) -> Result<(), ApiError> {
-        self.appel(Methode::Post, &format!("/departs/{id}/lignes/{code}"), Some(corps(b)?))
-            .await
+        self.appel(
+            Methode::Post,
+            &format!("/departs/{id}/lignes/{code}"),
+            Some(corps(b)?),
+        )
+        .await
     }
 
     pub async fn dossiers_prets(&self, campagne: Uuid) -> Result<Vec<DossierPretDto>, ApiError> {
-        self.appel(Methode::Get, &format!("/inscriptions/campagnes/{campagne}/prets"), None)
-            .await
+        self.appel(
+            Methode::Get,
+            &format!("/inscriptions/campagnes/{campagne}/prets"),
+            None,
+        )
+        .await
     }
 
     pub async fn valider_lot(
@@ -240,8 +256,12 @@ impl ApiClient {
         &self,
         b: &RelanceFamillesBody,
     ) -> Result<RelanceFamillesDto, ApiError> {
-        self.appel(Methode::Post, "/inscriptions/relances-familles", Some(corps(b)?))
-            .await
+        self.appel(
+            Methode::Post,
+            "/inscriptions/relances-familles",
+            Some(corps(b)?),
+        )
+        .await
     }
 
     pub async fn previsualiser_import(&self, b: &ImportBody) -> Result<LotImportDto, ApiError> {

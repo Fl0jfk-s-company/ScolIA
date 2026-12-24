@@ -13,8 +13,8 @@
 
 mod decisions;
 mod departs;
-mod lot;
 mod famille;
+mod lot;
 pub mod modele;
 pub mod modele_decisions;
 pub mod modele_pieces;

@@ -25,7 +25,10 @@ pub fn preparer_choix(lignes: Vec<LigneMonteeDto>) -> LignesChoix {
     lignes
         .into_iter()
         .map(|l| {
-            let init = l.classe_proposee_id.map(|c| c.to_string()).unwrap_or_default();
+            let init = l
+                .classe_proposee_id
+                .map(|c| c.to_string())
+                .unwrap_or_default();
             (l, RwSignal::new(init))
         })
         .collect()
@@ -47,7 +50,11 @@ pub fn lire_choix(lignes: &LignesChoix) -> Vec<ChoixMonteeDto> {
     let v: Vec<_> = lignes
         .iter()
         .map(|(l, s)| {
-            (l.eleve_id, l.classe_proposee_id, s.get_untracked().parse::<Uuid>().ok())
+            (
+                l.eleve_id,
+                l.classe_proposee_id,
+                s.get_untracked().parse::<Uuid>().ok(),
+            )
         })
         .collect();
     choix_modifies(&v)
@@ -115,7 +122,9 @@ pub fn ListeSituations(lignes: LignesChoix, cibles: Vec<ClasseApi>) -> impl Into
 #[component]
 pub fn ControleAvantOuverture(annee_id: Uuid, libelle: String) -> impl IntoView {
     let controle =
-        LocalResource::new(move || async move { session::client().controle_ouverture(annee_id).await });
+        LocalResource::new(
+            move || async move { session::client().controle_ouverture(annee_id).await },
+        );
     view! {
         <section class="ra-section" aria-labelledby="ra-controle">
             <h2 id="ra-controle" class="vs-section-titre">{format!("Avant d'ouvrir {libelle}")}</h2>
@@ -164,10 +173,27 @@ mod tests {
 
     #[test]
     fn seuls_les_ecarts_sont_envoyes() {
-        let (e1, e2, a, b) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3), Uuid::from_u128(4));
+        let (e1, e2, a, b) = (
+            Uuid::from_u128(1),
+            Uuid::from_u128(2),
+            Uuid::from_u128(3),
+            Uuid::from_u128(4),
+        );
         let c = choix_modifies(&[(e1, Some(a), Some(a)), (e2, Some(a), Some(b))]);
-        assert_eq!(c, vec![ChoixMonteeDto { eleve_id: e2, classe_id: Some(b) }]);
+        assert_eq!(
+            c,
+            vec![ChoixMonteeDto {
+                eleve_id: e2,
+                classe_id: Some(b)
+            }]
+        );
         let c = choix_modifies(&[(e1, Some(a), None), (e2, None, None)]);
-        assert_eq!(c, vec![ChoixMonteeDto { eleve_id: e1, classe_id: None }]);
+        assert_eq!(
+            c,
+            vec![ChoixMonteeDto {
+                eleve_id: e1,
+                classe_id: None
+            }]
+        );
     }
 }
