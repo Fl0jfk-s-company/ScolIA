@@ -6,6 +6,8 @@
 //!
 //! Droit : tant que l'action dédiée du catalogue (`ia.exclusion.poser`) n'existe pas, poser ou lever demande `ia.parametrer`.
 
+use chrono::{DateTime, Utc};
+use ent_types::ia::ExclusionIaDto;
 use crate::internat_nuit::{db, refus};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
@@ -151,6 +153,45 @@ impl PgEnt {
         }
         tx.commit().await.map_err(db)?;
         Ok(levee)
+    }
+
+    /// Les élèves dont la marque est ouverte, par nom (`ia.parametrer`).
+    pub async fn ia_exclusions_lister(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<ExclusionIaDto>, EntDbError> {
+        if !self
+            .a_action_etablissement(etab, acteur, role, Action::IaParametrer)
+            .await?
+        {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let lignes: Vec<(Uuid, String, String, Option<String>, String, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT e.id, e.prenom, e.nom, e.classe, x.demandee_par, x.posee_le
+               FROM ent_ia_exclusion x
+               JOIN ent_eleve e ON e.etablissement_id = x.etablissement_id AND e.id = x.eleve_id
+              WHERE x.etablissement_id = $1 AND x.levee_le IS NULL
+              ORDER BY e.nom, e.prenom, e.id",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(lignes
+            .into_iter()
+            .map(|(eleve_id, prenom, nom, classe, demandee_par, posee_le)| ExclusionIaDto {
+                eleve_id,
+                prenom,
+                nom,
+                classe,
+                demandee_par,
+                posee_le,
+            })
+            .collect())
     }
 
     /// Parmi ces élèves, ceux qui portent une marque ouverte. Lue par la construction du contexte, **avant** toute lecture destinée au

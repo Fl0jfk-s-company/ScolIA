@@ -122,6 +122,26 @@ pub struct LigneJournalIaDto {
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
 
+/// Un élève marqué « hors IA » (`GET /ia/exclusions`, `ia.parametrer`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExclusionIaDto {
+    pub eleve_id: uuid::Uuid,
+    pub prenom: String,
+    pub nom: String,
+    pub classe: Option<String>,
+    /// `responsable`, `eleve_majeur` ou `etablissement`.
+    pub demandee_par: String,
+    pub posee_le: chrono::DateTime<chrono::Utc>,
+}
+
+/// Corps de `POST /ia/exclusions/{eleve_id}`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExclusionIaBody {
+    /// `responsable`, `eleve_majeur` ou `etablissement`.
+    pub demandee_par: String,
+}
+
 /// Filtres de `GET /ia/journal` : `limite` (200 au plus) et `avant` pour la page suivante.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FiltreJournalIaQuery {

@@ -212,6 +212,15 @@ pub fn entree_document_recevable(titre: &str, texte: &str) -> Result<(), &'stati
 // ── Journal de l'assistant (ia.journal.lire) et panneau latéral ────────────────────────────────────────────────
 
 /// Nombre de lignes du journal demandées à chaque page (le serveur borne à 200).
+/// Qui a demandé la marque « hors IA ».
+pub fn demandeur_lisible(code: &str) -> &'static str {
+    match code {
+        "responsable" => "Demandée par un responsable",
+        "eleve_majeur" => "Demandée par l'élève majeur",
+        _ => "Décidée par l'établissement",
+    }
+}
+
 pub const JOURNAL_PAGE: usize = 50;
 
 pub fn decision_lisible(code: &str) -> &'static str {

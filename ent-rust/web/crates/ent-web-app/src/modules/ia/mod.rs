@@ -16,6 +16,7 @@
 pub mod brouillon;
 pub mod conversations;
 pub mod documents;
+pub mod exclusions;
 pub mod incidents;
 pub mod journal;
 pub mod message;
@@ -182,7 +183,10 @@ pub fn PageReglagesIa() -> impl IntoView {
             Some(Err(e)) => view! {
                 <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| charge.refetch())/>
             }.into_any(),
-            Some(Ok((r, f, e))) => view! { <CorpsReglages reglages=r fournisseur=f etat=e version=version/> }.into_any(),
+            Some(Ok((r, f, e))) => view! {
+                <CorpsReglages reglages=r fournisseur=f etat=e version=version/>
+                <exclusions::ElevesHorsIa/>
+            }.into_any(),
         }}
     }
 }

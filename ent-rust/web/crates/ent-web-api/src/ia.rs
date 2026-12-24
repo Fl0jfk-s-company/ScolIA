@@ -36,6 +36,27 @@ impl ApiClient {
         self.appel(Methode::Get, "/ia/retours/synthese", None).await
     }
 
+    /// `GET /ia/exclusions` : élèves marqués « hors IA » (`ia.parametrer`).
+    pub async fn ia_exclusions(&self) -> Result<Vec<ExclusionIaDto>, ApiError> {
+        self.appel(Methode::Get, "/ia/exclusions", None).await
+    }
+
+    /// `POST /ia/exclusions/{eleve}` : pose la marque.
+    pub async fn ia_exclusion_poser(
+        &self,
+        eleve: uuid::Uuid,
+        b: &ExclusionIaBody,
+    ) -> Result<(), ApiError> {
+        self.appel(Methode::Post, &format!("/ia/exclusions/{eleve}"), corps(b)?)
+            .await
+    }
+
+    /// `DELETE /ia/exclusions/{eleve}` : lève la marque, l'historique reste.
+    pub async fn ia_exclusion_lever(&self, eleve: uuid::Uuid) -> Result<(), ApiError> {
+        self.appel(Methode::Delete, &format!("/ia/exclusions/{eleve}"), None)
+            .await
+    }
+
     /// `GET /ia/reglages`.
     pub async fn ia_reglages(&self) -> Result<ReglagesIaDto, ApiError> {
         self.appel(Methode::Get, "/ia/reglages", None).await

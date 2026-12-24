@@ -57,6 +57,7 @@ pub fn routes() -> Router<AppState> {
             "/ia/exclusions/{eleve_id}",
             post(exclusion_poser).delete(exclusion_lever),
         )
+        .route("/ia/exclusions", get(exclusions_lister))
         .route("/ia/brouillons", post(preparer_brouillon))
         .route("/ia/brouillons/{id}", get(brouillon_lire))
         .route("/ia/brouillons/{id}/confirmer", post(brouillon_confirmer))
@@ -1031,11 +1032,18 @@ async fn brouillon_lire(
     }))
 }
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ExclusionIaBody {
-    /// `responsable`, `eleve_majeur` ou `etablissement`.
-    demandee_par: String,
+/// Les élèves marqués « hors IA » (`ia.parametrer`).
+async fn exclusions_lister(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<axum::response::Response> {
+    se.require_staff()?;
+    let l = s
+        .ent
+        .ia_exclusions_lister(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map_err(map_db)?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(l)).into_response())
 }
 
 /// Marque « hors IA » d'un élève (R-CH31, `ia.parametrer`). Poser une marque déjà ouverte est sans effet.
