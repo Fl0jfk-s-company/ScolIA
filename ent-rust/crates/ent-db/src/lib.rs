@@ -271,6 +271,7 @@ mod tests_publications_an1a;
 mod tests_publications_an2a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_publications_an3;
+#[cfg(all(test, feature = "labo"))]
 mod tests_competences_c5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r0;
@@ -290,6 +291,7 @@ mod tests_cdi_bib3;
 mod tests_cdi_bib4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r2;
+#[cfg(all(test, feature = "labo"))]
 mod tests_instances_dem0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_elections_dem1;
@@ -303,6 +305,7 @@ mod tests_competences_c3b;
 mod tests_competences_c3c;
 #[cfg(all(test, feature = "labo"))]
 mod tests_bulletins_b0;
+#[cfg(all(test, feature = "labo"))]
 mod tests_ecole_e0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_ecole_e1;
@@ -1229,7 +1232,6 @@ mod tests_imports_sts;
 #[cfg(all(test, feature = "labo"))]
 mod tests_stages_st1a;
 #[cfg(all(test, feature = "labo"))]
-#[cfg(all(test, feature = "labo"))]
 mod tests_discipline_d1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_discipline_d2;
@@ -1680,7 +1682,6 @@ mod tests_comptabilite_reglementaire;
 #[cfg(all(test, feature = "labo"))]
 mod tests_comptabilite_achats;
 #[cfg(all(test, feature = "labo"))]
-#[cfg(all(test, feature = "labo"))]
 mod tests_comptabilite_pieces;
 #[cfg(all(test, feature = "labo"))]
 mod tests_comptabilite_regie;
@@ -1688,6 +1689,7 @@ mod tests_comptabilite_regie;
 mod tests_comptabilite_notes_frais;
 #[cfg(all(test, feature = "labo"))]
 mod tests_comptabilite_recurrences;
+#[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh23;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh2c;

@@ -4769,6 +4769,7 @@ fn socle_22_competences(role: Role, d: &mut Vec<(Action, Portee)>) {
     // Déclarer un projet de l'année (CMP-116) : direction et professeurs.
     if matches!(role, Role::Admin | Role::Direction | Role::Prof) {
         d.push((Action::CompetencesProjetDeclarer, Portee::Etablissement));
+    }
     // Attestations (C5) : le secrétariat et la direction saisissent et corrigent pour tout l'établissement ; le professeur
     // saisit pour les élèves de ses classes (ASSN, PSC) et ne corrige pas.
     if matches!(role, Role::Admin | Role::Direction | Role::Administratif) {

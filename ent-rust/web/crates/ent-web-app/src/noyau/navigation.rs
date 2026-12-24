@@ -37,14 +37,14 @@ pub const POUVOIRS_SIGNATURE: &str = "/web/personnels/signature";
 pub const CAMPAGNE_PAIE: &str = "/web/paie/campagne";
 /// Calculs de paie (socle 49, RH12b) : `paie.calculer` ou `paie.valider`.
 pub const CALCULS_PAIE: &str = "/web/paie/calculs";
-/// Recette parallèle de la paie (socle 49, RH22) : `paie.calculer` ou `paie.valider`.
-/// Recette parallèle de la paie (socle 49, RH22) : `paie.bulletins.lire` ou `paie.calculer`.
+/// Socle 4 : espace du premier degré.
 pub const ECOLES: &str = "/web/ecoles";
 pub const APPEL_ECOLE: &str = "/web/appel-ecole";
 pub const CAHIER_JOURNAL: &str = "/web/cahier-journal";
 pub const LIVRET_ECOLE: &str = "/web/livret-ecole";
 pub const EQUIPE_ECOLE: &str = "/web/equipe-ecole";
 pub const ECOLE_COMMUNE: &str = "/web/ecole-commune";
+/// Recette parallèle de la paie (socle 49, RH22) : `paie.calculer` ou `paie.valider`.
 pub const RECETTE_PAIE: &str = "/web/paie/recette";
 pub const CONGES_ARRETS_PAIE: &str = "/web/paie/conges-arrets";
 /// Mes bulletins de paie (socle 49, RH-W4) : le salarié lit les siens, expliqués ligne par ligne.
@@ -1227,6 +1227,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             POSTBAC_CROUS,
             NomIcone::Ecole,
         ));
+    }
     if moteur.a_etablissement("instances.lire") {
         v.push(entree("Instances", INSTANCES, NomIcone::Personne));
     }

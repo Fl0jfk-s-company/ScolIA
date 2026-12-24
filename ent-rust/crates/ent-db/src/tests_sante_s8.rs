@@ -179,7 +179,7 @@ async fn s8_eviction_dispense_sans_cause_retour_avec_certificat_et_canicule() {
 
     // Canicule : les élèves à consigne de chaleur, pour la direction comme pour l'infirmerie.
     sqlx::query("INSERT INTO ent_san_consigne (id, etablissement_id, eleve_id, code, source, du, cree_par)
-                 VALUES ($1, $2, $3, 'eviter_chaleur', 'manuelle', current_date - 1, $4)")
+                 VALUES ($1, $2, $3, 'eviter_chaleur', 'manuelle', ent_aujourdhui() - 1, $4)")
         .bind(Uuid::new_v4()).bind(etab).bind(eleve).bind(inf).execute(pool).await.ok();
     let l = ent.sante_crise_a_risque_for_actor(etab, dir, "direction", crise.id).await.unwrap();
     assert!(l.iter().all(|x| !x.libelle.is_empty()));

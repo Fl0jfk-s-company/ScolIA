@@ -67,7 +67,6 @@ const fn r(table: &'static str, cle: &'static [&'static str], raison: &'static s
 
 /// Registre de toutes les tables qui portent `eleve_id` (ordre alphabétique).
 pub const TABLES_ELEVE: &[TableEleve] = &[
-    r("cmp_attestation", &["id"], "fait daté et historisé (socle 22, C5) : l'élève d'une attestation ne change pas (garde de la base), le secrétariat l'annule et la saisit à nouveau sur la fiche conservée"),
     r("brs_aide_attribution", &["id"], "aide locale attribuée à un élève (socle 26, B6) : élève immuable (garde de la base), annulation motivée, jamais de suppression ; reste sur la fiche concernée, lisible via la fusion"),
     r("brs_dossier", &["id"], "dossier de bourse (socle 26, B0) : l'élève d'un dossier ne change pas (garde de la base) ; le dossier reste sur la fiche où il a été ouvert, lisible via la fusion"),
     r("brs_echeance", &["id"], "échéance de versement d'une bourse (socle 26, B4) : élève immuable (garde de la base), versement définitif ; reste sur la fiche du dossier, lisible via la fusion"),
@@ -77,6 +76,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("brs_quotient", &["id"], "quotient familial en ajout seul (socle 26, B6) : une ligne par version, jamais modifiée ni supprimée ; reste sur la fiche où il a été saisi, lisible via la fusion"),
     r("brs_recours", &["id"], "recours après refus de bourse (socle 26, B7b) : élève immuable (garde de la base), décision définitive ; reste sur la fiche du dossier, lisible via la fusion"),
     r("brs_relance", &["id"], "relance d'un dossier de bourse incomplet (socle 26, B2b) : élève immuable (garde de l'ajout seul), journal sans modification ni suppression ; reste sur la fiche du dossier, lisible via la fusion"),
+    r("cmp_attestation", &["id"], "fait daté et historisé (socle 22, C5) : l'élève d'une attestation ne change pas (garde de la base), le secrétariat l'annule et la saisit à nouveau sur la fiche conservée"),
     r("cmp_positionnement", &["id"], "positionnement de compétence (socle 22 C2) : élève immuable (déclencheur de 2444), historique en ajout seul ; reste sur la fiche où il a été saisi, lisible via la fusion ; la synthèse par élève conservé est une suite du lot C3"),
     r("cmp_projet_eleve", &["id"], "rattachement d'un élève à un projet (socle 22 C3c) : élève immuable (déclencheur de 2453), jamais supprimé ; reste sur la fiche où il a été posé, lisible via la fusion"),
     r("cmp_synthese", &["id"], "synthèse de période (socle 22 C3a) : élève immuable (déclencheur de 2446), historique en ajout seul ; reste sur la fiche où elle a été validée, lisible via la fusion"),
@@ -410,8 +410,8 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_rh_aesh_eleve", &["id"], "élève accompagné par un AESH sur une période (socle 49, RH25) : suivi de service daté, sans chevauchement par AESH et par élève (exclusion) ; il reste sur la fiche concernée, lisible via la fusion"),
     r("ent_san_acces", &["id"], "journal des accès santé en ajout seul (R-S8) : reste sur la fiche lue"),
     r("ent_san_acces_majeur", &["id"], "accès rouvert par l'élève majeur (R-S13) : à rouvrir par lui sur la fiche conservée"),
-    r("ent_san_crise_cas", &["id"], "cas nominatif d'une situation de crise ouverte par le cercle de soins, en ajout seul : la santé ne suit pas une fusion (SD-16), il reste sur la fiche où le cas a été ouvert"),
     r("ent_san_consigne", &["id"], "consigne de santé publiée par le cercle de soins, sans réécriture : la santé ne suit pas une fusion (SD-16), le cercle republie sur la fiche conservée"),
+    r("ent_san_crise_cas", &["id"], "cas nominatif d'une situation de crise ouverte par le cercle de soins, en ajout seul : la santé ne suit pas une fusion (SD-16), il reste sur la fiche où le cas a été ouvert"),
     r("ent_san_eviction", &["id"], "éviction scolaire décidée par l'infirmerie, datée et journalisée : la santé ne suit pas une fusion (SD-16), elle reste sur la fiche où elle a été décidée"),
     r("ent_san_inaptitude", &["id"], "inaptitude à l'EPS d'après certificat, sans réécriture : la santé ne suit pas une fusion (SD-16), l'infirmerie la reprend sur la fiche conservée"),
     r("ent_san_mouvement", &["id"], "registre des mouvements de l'infirmerie en ajout seul (R-S9) : un fait daté, il reste sur la fiche où le passage a eu lieu"),
