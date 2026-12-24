@@ -406,6 +406,21 @@ impl PgEnt {
         if prendre_creneau_tx(&mut tx, etab, b.creneau_id, None, true).await? != e.id {
             return Err(introuvable());
         }
+        // Le jour même, un créneau dont l'heure est passée n'est plus proposé à l'inscription.
+        let (passe,): (bool,) = sqlx::query_as(
+            "SELECT (e.jour + c.debut) AT TIME ZONE ent_accueil_fuseau($1) <= now()
+               FROM ent_po_creneau c JOIN ent_po_edition e
+                 ON e.etablissement_id = c.etablissement_id AND e.id = c.edition_id
+              WHERE c.etablissement_id = $1 AND c.id = $2",
+        )
+        .bind(etab)
+        .bind(b.creneau_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if passe {
+            return Err(invalide("Ce créneau est passé, choisissez-en un autre."));
+        }
         let id = inserer_visite(&mut tx, etab, e.id, b.creneau_id, &s, "web").await?;
         prevenir_visiteur(&mut tx, etab, id, Avis::Confirmation).await?;
         for d in &e.destinataires {
@@ -1109,13 +1124,14 @@ impl PgEnt {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let n = sqlx::query("DELETE FROM ent_po_affectation WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(id)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?
-            .rows_affected();
+        let n =
+            sqlx::query("DELETE FROM ent_po_affectation WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?
+                .rows_affected();
         if n == 0 {
             return Err(introuvable());
         }

@@ -4,8 +4,8 @@
 use ent_web_api::types_accueil_public::*;
 use ent_web_api::{adresse_export_portes_ouvertes, adresse_planning_portes_ouvertes, ApiError};
 use ent_web_ui::{
-    use_notifications, AccesRefuse, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection,
-    Squelette, Taille, TonEtat, Variante, ZoneTexte,
+    use_notifications, AccesRefuse, Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide,
+    Selection, Squelette, Taille, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -67,6 +67,7 @@ fn Planning(edition: PoEditionDto, recharger: Callback<()>) -> impl IntoView {
     let relire = Callback::new(move |_| planning.refetch());
     // Les créneaux dépliés le restent quand un pointage relit le planning.
     let ouverts = RwSignal::new(Vec::<Uuid>::new());
+    let archiver = RwSignal::new(false);
     let statut = move |s: &'static str| {
         Callback::new(move |_| {
             geste(notifications, recharger, async move {
@@ -134,11 +135,14 @@ fn Planning(edition: PoEditionDto, recharger: Callback<()>) -> impl IntoView {
                 <a href=adresse_planning_portes_ouvertes(id)>"Planning à imprimer (PDF)"</a>" · "
                 <a href=adresse_export_portes_ouvertes(id)>"Export tableur"</a>
             </p>
+            <Confirmation ouvert=archiver id="po-archiver" titre="Archiver ces portes ouvertes ?"
+                message="Elles ne pourront plus être rouvertes ni modifiées." libelle_confirmer="Archiver" danger=true
+                on_confirmer=Callback::new(move |()| { archiver.set(false); statut("archivee").run(()); })/>
             {(!archivee).then(|| view! {
                 <p>
                     <Bouton taille=Taille::Compacte on_click=statut("ouverte")>"Ouvrir les inscriptions"</Bouton>
                     <Bouton taille=Taille::Compacte variante=Variante::Secondaire on_click=statut("close")>"Fermer les inscriptions"</Bouton>
-                    <Bouton taille=Taille::Compacte variante=Variante::Discret on_click=statut("archivee")>"Archiver (définitif)"</Bouton>
+                    <Bouton taille=Taille::Compacte variante=Variante::Discret on_click=Callback::new(move |_| archiver.set(true))>"Archiver (définitif)"</Bouton>
                 </p>
                 <p>
                     "Demander un avis : "

@@ -7,6 +7,10 @@ use uuid::Uuid;
 use super::tests_inscriptions::{adm, courriels_vers, labo, verifier};
 use super::*;
 
+/// Les deux parcours vident la même file d'envois : l'un expédierait les messages de l'autre, et le lien attendu
+/// disparaîtrait de son carnet d'essai. Ils passent donc l'un après l'autre.
+static SERIE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 fn mail(p: &str) -> String {
     format!("{p}-{}@exemple.test", Uuid::new_v4().simple())
 }
@@ -36,6 +40,7 @@ fn refus<T: std::fmt::Debug>(r: Result<T, EntDbError>) -> String {
 
 #[tokio::test]
 async fn rendez_vous_de_bout_en_bout() {
+    let _serie = SERIE.lock().await;
     let Some((ent, c)) = labo().await else { return };
     let etab = c.etablissement_id;
     let (a, ar) = adm(&c);
@@ -214,6 +219,7 @@ async fn rendez_vous_de_bout_en_bout() {
 
 #[tokio::test]
 async fn portes_ouvertes_de_bout_en_bout() {
+    let _serie = SERIE.lock().await;
     let Some((ent, c)) = labo().await else { return };
     let etab = c.etablissement_id;
     let (a, ar) = adm(&c);
