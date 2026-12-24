@@ -65,6 +65,7 @@ pub mod examens;
 pub mod examens_centre;
 pub mod examens_certifs;
 pub mod examens_speciales;
+pub mod fiche_rentree;
 pub mod finances;
 pub mod finances_comptes;
 pub mod finances_grilles;

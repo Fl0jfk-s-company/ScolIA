@@ -521,6 +521,36 @@ pub async fn taches_ouvertes_sql(
                 })
                 .collect())
         }
+        "dos.fiche_rentree" => {
+            // Une tâche par fiche à remplir d'une campagne ouverte, pour son seul titulaire ; aucun nom, aucun enfant.
+            // Titulaire actuel : une personne fusionnée depuis passe la main à celle qui porte désormais le compte.
+            let rows = sqlx::query(&format!(
+                "SELECT f.id, p.id
+                   FROM ent_fiche_rentree f
+                   {}
+                   JOIN ent_fiche_rentree_campagne c
+                     ON c.etablissement_id = f.etablissement_id AND c.id = f.campagne_id
+                  WHERE f.etablissement_id = $1 AND c.statut = 'ouverte' AND f.etat IN ('a_faire', 'en_cours')
+                    AND ($2::uuid[] IS NULL OR f.id = ANY($2))
+                  ORDER BY c.ouverte_le, f.id",
+                crate::fiche_rentree::TITULAIRE_ACTUEL
+            ))
+            .bind(etab)
+            .bind(objets)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+            Ok(rows
+                .into_iter()
+                .map(|r| TacheSource {
+                    objet_id: r.get(0),
+                    eleve_id: None,
+                    valeurs: vec![],
+                    destinataires: vec![Destinataire::Personne(r.get(1))],
+                    echeance_le: None,
+                })
+                .collect())
+        }
         "dos.protection_a_confirmer" => {
             // Aucune identité dans l'index : seul l'identifiant de l'objet suit (R-PO5).
             let mut out = Vec::new();

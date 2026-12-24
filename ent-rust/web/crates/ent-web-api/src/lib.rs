@@ -83,6 +83,7 @@ mod examens;
 mod examens_centre;
 mod examens_certifs_ceremonie;
 mod examens_speciales;
+mod fiche_rentree;
 mod finances;
 mod finances_comptes;
 pub mod finances_grilles;

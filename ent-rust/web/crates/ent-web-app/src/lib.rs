@@ -197,6 +197,8 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("automatismes") view=modules::automatismes::PageAutomatismes/>
                     </ParentRoute>
                     <Route path=path!("a-faire") view=modules::afaire::PageAFaire/>
+                    <Route path=path!("fiche-rentree") view=modules::fiche_rentree::PageFicheRentree/>
+                    <Route path=path!("fiche-rentree/secretariat") view=modules::fiche_rentree::PageFichesRentreeSecretariat/>
                     <Route path=path!("mes-files") view=modules::mes_files::PageMesFiles/>
                     <Route path=path!("mes-files/:code") view=modules::mes_files::PageFile/>
                     <Route path=path!("supervision-files") view=modules::mes_files::PageSupervisionFiles/>

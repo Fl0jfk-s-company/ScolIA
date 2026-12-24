@@ -838,6 +838,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::messagerie_m2_m4::routes());
     let r = r.merge(crate::internat::routes());
     let r = r.merge(crate::accueil::routes());
+    // Socle 4, lot A8 : fiche de rentrée des familles (`fiche_rentree.rs`).
+    let r = r.merge(crate::fiche_rentree::routes());
     // Socle 33, lot VI1c : visio, salle d'un rendez-vous (`visio.rs`).
     let r = r.merge(crate::visio::routes());
     // Socle 42, lot V0c : prestataires, devis, commandes, avenants, boîte de réception (`voyages_achats.rs`).
