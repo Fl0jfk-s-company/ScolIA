@@ -349,7 +349,7 @@ pub const RACCOURCIS: &[RaccourciDecl] = &[
         libelle: "Réserver une salle",
         mots_cles: &["réserver", "salle", "réservation"],
         socle: "19",
-        lien: "/web/salles",
+        lien: "/agenda/reserver-salle",
         publics: PERS,
     },
     RaccourciDecl {
