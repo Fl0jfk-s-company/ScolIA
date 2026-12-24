@@ -357,15 +357,26 @@ impl PgEnt {
             }
         }
         if let Some(uai) = demande.uai.as_deref().filter(|u| uai_valide(u)) {
-            // `ent_etablissement_profil` est sous RLS : sans établissement posé, la lecture ne voit rien en mode strict ;
-            // l'index unique de la migration 2561 reste la garantie, ceci n'est que le message anticipé.
-            let pris: Option<(Uuid,)> = sqlx::query_as(
-                "SELECT etablissement_id FROM ent_etablissement_profil WHERE uai = $1",
-            )
-            .bind(uai)
-            .fetch_optional(self.pool())
-            .await
-            .map_err(db)?;
+            // `ent_etablissement_profil` est sous RLS : on le lit dans le contexte de chaque établissement (la création est
+            // rare et les établissements peu nombreux). L'index unique de la migration 2561 reste la garantie.
+            let etabs: Vec<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_etablissement")
+                .fetch_all(self.pool())
+                .await
+                .map_err(db)?;
+            let mut pris: Option<Uuid> = None;
+            for (etab,) in etabs {
+                let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+                pris = sqlx::query_scalar(
+                    "SELECT etablissement_id FROM ent_etablissement_profil WHERE uai = $1",
+                )
+                .bind(uai)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
+                if pris.is_some() {
+                    break;
+                }
+            }
             if pris.is_some() {
                 problemes.push(p("uai_pris", "Cet UAI désigne déjà un établissement."));
             }
