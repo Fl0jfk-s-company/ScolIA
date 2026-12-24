@@ -680,7 +680,7 @@ async fn avis_absence_ouverte(
     {
         Ok(c) => c,
         // Élève décédé (gel) ou nature désactivée depuis : aucun avis, rien à tracer.
-        Err(RefusAvis::SujetGele | RefusAvis::NatureDesactivee) => return Ok(()),
+        Err(RefusAvis::SujetGele | RefusAvis::DiffusionCoupee | RefusAvis::NatureDesactivee) => return Ok(()),
         Err(RefusAvis::Base(e)) => return Err(db(e)),
         Err(_) => {
             return Err(invalide(
@@ -786,7 +786,7 @@ async fn reconcilier_jour(
                 .await
                 {
                     Ok(c) => Some(c.avis_id),
-                    Err(RefusAvis::SujetGele | RefusAvis::NatureDesactivee) => None,
+                    Err(RefusAvis::SujetGele | RefusAvis::DiffusionCoupee | RefusAvis::NatureDesactivee) => None,
                     Err(RefusAvis::Base(e)) => return Err(db(e)),
                     Err(_) => {
                         return Err(invalide("démenti refusé par le moteur de notifications"))
@@ -888,7 +888,7 @@ async fn decision_modifiee(
     )
     .await
     {
-        Ok(_) | Err(RefusAvis::SujetGele | RefusAvis::NatureDesactivee) => Ok(()),
+        Ok(_) | Err(RefusAvis::SujetGele | RefusAvis::DiffusionCoupee | RefusAvis::NatureDesactivee) => Ok(()),
         Err(RefusAvis::Base(e)) => Err(db(e)),
         Err(_) => Err(invalide(
             "avis de décision refusé par le moteur de notifications",
@@ -1071,6 +1071,20 @@ impl PgEnt {
                                 prevu_derniere,
                                 "sautee",
                                 Some("sujet_gele"),
+                                None,
+                            )
+                            .await?;
+                            bilan.sautees += 1;
+                        }
+                        Err(RefusAvis::DiffusionCoupee) => {
+                            enregistrer_relance(
+                                &mut tx,
+                                etab,
+                                &c,
+                                etape,
+                                prevu_derniere,
+                                "sautee",
+                                Some("sans_destinataire"),
                                 None,
                             )
                             .await?;

@@ -157,6 +157,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "inscriptions.campagnes_programmees",
+        3,
+        "Ouverture et fermeture programmées des campagnes",
+        3600,
+        true,
+    ),
+    t(
         "inscriptions.decisions_echues",
         3,
         "Publication des décisions d'inscription programmées",

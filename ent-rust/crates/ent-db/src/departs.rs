@@ -78,6 +78,43 @@ pub(crate) async fn preparer_tx(
     Ok(id)
 }
 
+/// Toute sortie enregistrée ailleurs (fiche de l'élève, scolarité, facturation) a sa liste de ce qui
+/// reste à faire : on lit la date de sortie de l'élève, quel que soit le chemin qui l'a posée. La
+/// fiche en attente passe confirmée, la date corrigée est reprise, le décès n'a pas de liste.
+async fn rattacher_sorties_tx(conn: &mut PgConnection, etab: Uuid) -> Result<(), EntDbError> {
+    const SORTIS: &str = "el.etablissement_id = $1 AND el.date_sortie IS NOT NULL
+        AND el.date_sortie >= CURRENT_DATE - 365 AND coalesce(el.motif_sortie, '') <> 'deces'";
+    let majs = [
+        format!(
+            "UPDATE ent_depart p SET statut = 'confirme', date_depart = el.date_sortie, traite_le = now()
+               FROM ent_eleve el
+              WHERE p.etablissement_id = $1 AND p.eleve_id = el.id AND p.statut = 'prepare' AND {SORTIS}"
+        ),
+        format!(
+            "UPDATE ent_depart p SET date_depart = el.date_sortie
+               FROM ent_eleve el
+              WHERE p.etablissement_id = $1 AND p.eleve_id = el.id AND p.statut = 'confirme' AND {SORTIS}
+                AND p.date_depart <> el.date_sortie AND abs(p.date_depart - el.date_sortie) <= 90"
+        ),
+        format!(
+            "INSERT INTO ent_depart (id, etablissement_id, eleve_id, statut, source, date_depart, traite_le)
+             SELECT gen_random_uuid(), $1, el.id, 'confirme', 'secretariat', el.date_sortie, now()
+               FROM ent_eleve el
+              WHERE {SORTIS} AND NOT EXISTS (SELECT 1 FROM ent_depart p
+                    WHERE p.etablissement_id = $1 AND p.eleve_id = el.id AND p.statut = 'confirme'
+                      AND abs(p.date_depart - el.date_sortie) <= 90)"
+        ),
+    ];
+    for sql in &majs {
+        sqlx::query(sql)
+            .bind(etab)
+            .execute(&mut *conn)
+            .await
+            .map_err(db)?;
+    }
+    Ok(())
+}
+
 /// Écarte la fiche en attente d'un dossier (la famille revient sur sa réponse).
 pub(crate) async fn ecarter_du_dossier_tx(
     conn: &mut PgConnection,
@@ -170,6 +207,7 @@ impl PgEnt {
     ) -> Result<Vec<DepartDto>, EntDbError> {
         self.depart_exiger(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        rattacher_sorties_tx(&mut tx, etab).await?;
         let lignes = sqlx::query(
             "SELECT p.id, p.eleve_id, btrim(el.nom || ' ' || el.prenom) AS eleve, el.classe, p.statut,
                     p.source, p.date_depart, p.motif, p.etablissement_accueil,
@@ -186,6 +224,7 @@ impl PgEnt {
                FROM ent_depart p
                JOIN ent_eleve el ON el.id = p.eleve_id AND el.etablissement_id = p.etablissement_id
               WHERE p.etablissement_id = $1 AND p.statut <> 'ecarte'
+                AND (p.statut = 'prepare' OR el.date_sortie IS NOT NULL)
               ORDER BY (p.statut = 'prepare') DESC, p.date_depart DESC, eleve LIMIT 500",
         )
         .bind(etab)
@@ -199,6 +238,7 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        tx.commit().await.map_err(db)?;
         Ok(lignes
             .into_iter()
             .map(|r| {

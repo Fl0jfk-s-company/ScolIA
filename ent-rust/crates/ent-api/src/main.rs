@@ -506,6 +506,22 @@ async fn run_api() {
             }
         });
     }
+    // EQ100 : campagnes d'inscription programmées, ouvertes et fermées à leurs dates. Toutes les heures ; idempotent.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(r) = ent.tache_de_fond_valeur("inscriptions.campagnes_programmees", &instance_id(), || ent.campagnes_programmees_tache(domain_eleve::horloge::jour_paris())).await.transpose() {
+                    match r {
+                        Ok(n) if n > 0 => tracing::info!(campagnes = n, "campagnes programmées"),
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("campagnes programmées : {e}"),
+                    }
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
     // Socle 13, lot D10 (DIS-238) : évaluation des règles de vigilance actives, au jour métier de chaque
     // établissement. Toutes les heures ; idempotente (une alerte non close par élève et par règle, un fait compté une
     // fois). Une alerte n'est jamais une sanction (R-DS14).
@@ -638,6 +654,23 @@ async fn run_api() {
                     Err(e) => tracing::warn!("détection des doublons d'élèves : {e}"),
                 }
  }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        })
+    });
+
+    // Socle 27 (G12) : gels des demandes de droit, retours et sorties d'élèves, reprise des effacements validés. Toutes les
+    // heures, idempotent. Désactivable (`ENT_TACHE_CONFORMITE=0`).
+    let tache_conformite = (!valeur_desactivante(&std::env::var("ENT_TACHE_CONFORMITE").unwrap_or_default())).then(|| {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(180)).await;
+            loop {
+                match ent.tache_conformite().await {
+                    Ok(b) if b != Default::default() => tracing::info!(?b, "tâche de conformité"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("tâche de conformité : {e}"),
+                }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         })
@@ -1016,6 +1049,9 @@ async fn run_api() {
         .expect("serve");
     purge_periodique.abort();
     if let Some(t) = expediteur_inscriptions {
+        t.abort();
+    }
+    if let Some(t) = tache_conformite {
         t.abort();
     }
     if let Some(t) = taches_eleves {

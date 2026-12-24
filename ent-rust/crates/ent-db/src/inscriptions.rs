@@ -1212,6 +1212,16 @@ impl PgEnt {
     ) -> Result<OuvertureCampagneDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
             .await?;
+        self.ouvrir_campagne(etab, actor, id).await
+    }
+
+    /// Ouverture, droits déjà vérifiés (geste direct ou programmation validée par une personne).
+    pub(crate) async fn ouvrir_campagne(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        id: Uuid,
+    ) -> Result<OuvertureCampagneDto, EntDbError> {
         let r = self.campagne_row(etab, id).await?;
         // Une campagne fermée ou archivée ne se rouvre pas (une nouvelle campagne se crée) ; une
         // campagne suspendue reprend sans republier l'ouverture.
@@ -1391,6 +1401,16 @@ impl PgEnt {
     ) -> Result<CampagneDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
             .await?;
+        self.fermer_campagne(etab, actor, id).await
+    }
+
+    /// Fermeture, droits déjà vérifiés.
+    pub(crate) async fn fermer_campagne(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        id: Uuid,
+    ) -> Result<CampagneDto, EntDbError> {
         let r = self.campagne_row(etab, id).await?;
         if !inscriptions_modele::transition_campagne_admise(&r.statut, "fermee") {
             return Err(conflit("seule une campagne ouverte ou suspendue peut être fermée"));

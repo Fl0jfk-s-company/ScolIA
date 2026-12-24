@@ -140,6 +140,38 @@ async fn reconduire_reglages_tx(
             .map_err(db)?
             .rows_affected() as i64;
     }
+    // Réductions (EQ070) : définitions reprises ; les bénéficiaires encore présents suivent, sauf
+    // pour les remises exceptionnelles, à redonner. Une ligne retirée ensuite ne revient pas.
+    let reductions = "WITH neuf AS (
+         INSERT INTO ent_fin_reduction
+         SELECT (jsonb_populate_record(s, to_jsonb(s) || jsonb_build_object(
+                    'id', md5(s.id::text || $3::text)::uuid, 'annee_scolaire', c.libelle,
+                    'created_by', NULL, 'created_at', now()))).*
+           FROM ent_fin_reduction s
+           JOIN ent_annee_scolaire a ON a.etablissement_id = $1 AND a.id = $2 AND a.libelle = s.annee_scolaire
+           JOIN ent_annee_scolaire c ON c.etablissement_id = $1 AND c.id = $3
+          WHERE s.etablissement_id = $1 AND s.actif AND $4::date IS NOT NULL AND $5::date IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM ent_fin_reduction x
+                             WHERE x.etablissement_id = $1 AND x.annee_scolaire = c.libelle)
+         RETURNING id, nature),
+       beneficiaires AS (
+       INSERT INTO ent_fin_reduction_eleve (id, etablissement_id, reduction_id, eleve_id)
+       SELECT gen_random_uuid(), $1, neuf.id, b.eleve_id
+         FROM neuf
+         JOIN ent_fin_reduction_eleve b ON b.etablissement_id = $1
+          AND neuf.id = md5(b.reduction_id::text || $3::text)::uuid
+         JOIN ent_eleve el ON el.id = b.eleve_id AND el.etablissement_id = $1 AND el.date_sortie IS NULL
+        WHERE neuf.nature <> 'autre')
+       SELECT count(*) FROM neuf";
+    let reprises: i64 = sqlx::query_scalar(reductions)
+        .bind(etab)
+        .bind(source_id)
+        .bind(cible_id)
+        .bind(source_fin)
+        .bind(cible_debut)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
     // Compte le réglage créé, pas ses formats.
     let cahiers: i64 = sqlx::query_scalar(cahier)
         .bind(etab)
@@ -150,7 +182,7 @@ async fn reconduire_reglages_tx(
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-    Ok(total + cahiers)
+    Ok(total + cahiers + reprises)
 }
 
 impl PgEnt {

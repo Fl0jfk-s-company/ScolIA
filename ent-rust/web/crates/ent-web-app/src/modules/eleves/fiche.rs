@@ -195,6 +195,14 @@ fn ContenuFiche(fiche: EleveFicheDto) -> impl IntoView {
                 <LienBouton href=format!("{}/{id}/dossier", navigation::ELEVES) variante=Variante::Secondaire>
                     "Dossier complet"
                 </LienBouton>
+                {move || {
+                    let m = droits_moteur.get();
+                    crate::modules::eleves_gestion::ACTIONS_DE_GESTION.iter().any(|a| m.a(a)).then(|| view! {
+                        <LienBouton href=format!("{}/{id}/gerer", navigation::ELEVES) variante=Variante::Secondaire>
+                            "Gérer"
+                        </LienBouton>
+                    })
+                }}
                 {move || droits_moteur.get().peut_lire_referentiel().then(|| view! {
                     <LienBouton href=format!("{}/{id}/enseignements", navigation::ELEVES) variante=Variante::Secondaire>
                         "Enseignements suivis"

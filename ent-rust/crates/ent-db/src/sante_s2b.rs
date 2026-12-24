@@ -316,6 +316,7 @@ async fn evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, mouveme
 fn refus_avis(e: RefusAvis) -> EntDbError {
     match e {
         RefusAvis::SujetGele => refus(RefusMetier::Conflit, "Élève décédé : aucun avis n'est émis."),
+        RefusAvis::DiffusionCoupee => refus(RefusMetier::Conflit, "Élève sorti de l'établissement : les avis à sa famille sont arrêtés."),
         RefusAvis::NatureDesactivee => refus(RefusMetier::Conflit, "L'établissement a désactivé cet avis."),
         RefusAvis::Base(e) => db(e),
         _ => refus(RefusMetier::Invalide, "Avis refusé par le moteur de notifications."),
