@@ -136,6 +136,107 @@ pub struct OffreRotation {
     pub duree_minutes: i32,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ReferentielBts {
+    pub id: Uuid,
+    pub unite_id: Uuid,
+    pub specialite_code: String,
+    pub libelle: String,
+    pub arrete_reference: String,
+    pub premiere_session: i16,
+    pub version: i32,
+    pub etat: String,
+    pub total_credits_obligatoires: i32,
+    pub nb_epreuves: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct EpreuveBts {
+    pub id: Uuid,
+    pub code: String,
+    pub unite_code: String,
+    pub libelle: String,
+    pub coefficient_centiemes: i32,
+    pub credits: i16,
+    pub facultative: bool,
+    pub forme_voies_ccf: String,
+    pub nature: String,
+    pub discipline: String,
+    pub annee_formation: Option<i16>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DetailReferentielBts {
+    pub referentiel: ReferentielBts,
+    pub epreuves: Vec<EpreuveBts>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct PublicationBts {
+    pub referentiel_id: Uuid,
+    pub avertissement_moins_de_la_moitie_en_ccf: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ClasseBts {
+    pub id: Uuid,
+    pub classe_libelle: String,
+    pub annee_formation: i16,
+    pub referentiel_id: Uuid,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct HabilitationBts {
+    pub id: Uuid,
+    pub specialite_code: String,
+    pub voie: String,
+    pub fondement: String,
+    pub du: NaiveDate,
+    pub au: Option<NaiveDate>,
+    pub retire_le: Option<NaiveDate>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct CandidatBts {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve_nom: String,
+    pub referentiel_id: Uuid,
+    pub session: i16,
+    pub voie: String,
+    pub forme: String,
+    pub etat: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct CandidatProposeBts {
+    pub eleve_id: Uuid,
+    pub voie: String,
+    pub deja_candidat: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ModeApercuBts {
+    pub epreuve_code: String,
+    pub actuel: Option<String>,
+    pub propose: String,
+    pub change: bool,
+    pub verrouille: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct BeneficeBts {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve_nom: String,
+    pub specialite_code: String,
+    pub epreuve_code: String,
+    pub note_centiemes: i32,
+    pub session_obtention: i16,
+    pub valable_jusqu_session: i16,
+    pub renonce_le: Option<DateTime<Utc>>,
+}
+
 impl ApiClient {
     pub async fn postbac_references(&self) -> Result<ReferencesPostbac, ApiError> {
         self.appel(Methode::Get, "/postbac/references", None).await
@@ -472,6 +573,216 @@ impl ApiClient {
         let corps = serde_json::json!({ "eleve_id": eleve, "annee_id": annee, "credits": credits, "instance": instance });
         self.appel(Methode::Post, "/postbac/cpge/credits", Some(corps))
             .await
+    }
+    pub async fn bts_referentiels(&self, unite: Uuid) -> Result<Vec<ReferentielBts>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/postbac/bts/referentiels?unite_id={unite}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn bts_referentiel(&self, id: Uuid) -> Result<DetailReferentielBts, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/postbac/bts/referentiels/{id}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn bts_creer_referentiel(
+        &self,
+        unite: Uuid,
+        specialite: &str,
+        libelle: &str,
+        arrete: &str,
+        premiere_session: i16,
+    ) -> Result<Uuid, ApiError> {
+        let corps = serde_json::json!({
+            "unite_id": unite, "specialite_code": specialite, "libelle": libelle,
+            "arrete_reference": arrete, "premiere_session": premiere_session,
+        });
+        self.appel(Methode::Post, "/postbac/bts/referentiels", Some(corps))
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn bts_ajouter_epreuve(
+        &self,
+        referentiel: Uuid,
+        code: &str,
+        unite_code: &str,
+        libelle: &str,
+        coefficient_centiemes: i32,
+        credits: i16,
+        facultative: bool,
+        forme_voies_ccf: &str,
+        nature: &str,
+        discipline: &str,
+    ) -> Result<Uuid, ApiError> {
+        let corps = serde_json::json!({
+            "code": code, "unite_code": unite_code, "libelle": libelle, "coefficient_centiemes": coefficient_centiemes,
+            "credits": credits, "facultative": facultative, "forme_voies_ccf": forme_voies_ccf,
+            "nature": nature, "discipline": discipline,
+        });
+        self.appel(
+            Methode::Post,
+            &format!("/postbac/bts/referentiels/{referentiel}/epreuves"),
+            Some(corps),
+        )
+        .await
+    }
+
+    pub async fn bts_supprimer_epreuve(&self, epreuve: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Delete,
+            &format!("/postbac/bts/epreuves/{epreuve}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn bts_publier_referentiel(&self, id: Uuid) -> Result<PublicationBts, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/postbac/bts/referentiels/{id}/publier"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
+    pub async fn bts_nouvelle_version(
+        &self,
+        id: Uuid,
+        premiere_session: Option<i16>,
+    ) -> Result<Uuid, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/postbac/bts/referentiels/{id}/nouvelle-version"),
+            Some(serde_json::json!({ "premiere_session": premiere_session })),
+        )
+        .await
+    }
+
+    pub async fn bts_classes(&self, unite: Uuid) -> Result<Vec<ClasseBts>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/postbac/bts/classes?unite_id={unite}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn bts_habilitations(&self, unite: Uuid) -> Result<Vec<HabilitationBts>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/postbac/bts/habilitations?unite_id={unite}"),
+            None,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn bts_declarer_habilitation(
+        &self,
+        unite: Uuid,
+        specialite: &str,
+        voie: &str,
+        fondement: &str,
+        du: NaiveDate,
+        au: Option<NaiveDate>,
+        arrete: Option<Uuid>,
+    ) -> Result<Uuid, ApiError> {
+        let corps = serde_json::json!({
+            "unite_id": unite, "specialite_code": specialite, "voie": voie, "fondement": fondement, "du": du, "au": au, "arrete_objet_id": arrete,
+        });
+        self.appel(Methode::Post, "/postbac/bts/habilitations", Some(corps))
+            .await
+    }
+
+    pub async fn bts_retirer_habilitation(&self, id: Uuid, motif: &str) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/postbac/bts/habilitations/{id}/retirer"),
+            Some(serde_json::json!({ "motif": motif })),
+        )
+        .await
+    }
+
+    pub async fn bts_candidats(&self, referentiel: Uuid) -> Result<Vec<CandidatBts>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/postbac/bts/candidats?referentiel_id={referentiel}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn bts_apercu_modes(&self, candidat: Uuid) -> Result<Vec<ModeApercuBts>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/postbac/bts/candidats/{candidat}/modes/apercu"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn bts_appliquer_modes(&self, candidat: Uuid) -> Result<usize, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/postbac/bts/candidats/{candidat}/modes/appliquer"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
+    /// Tous les candidats de l'établissement (tous référentiels).
+    pub async fn bts_candidats_tous(&self) -> Result<Vec<CandidatBts>, ApiError> {
+        self.appel(Methode::Get, "/postbac/bts/candidats", None)
+            .await
+    }
+
+    pub async fn bts_rattacher_classe(
+        &self,
+        unite: Uuid,
+        annee: Uuid,
+        classe: Uuid,
+        annee_formation: i16,
+        referentiel: Uuid,
+    ) -> Result<Uuid, ApiError> {
+        let corps = serde_json::json!({
+            "unite_id": unite, "annee_id": annee, "classe_id": classe, "annee_formation": annee_formation, "referentiel_id": referentiel,
+        });
+        self.appel(Methode::Post, "/postbac/bts/classes", Some(corps))
+            .await
+    }
+
+    /// Candidats d'une classe entière : `appliquer = false` pour l'aperçu.
+    pub async fn bts_candidats_classe(
+        &self,
+        classe_bts: Uuid,
+        session: i16,
+        appliquer: bool,
+    ) -> Result<Vec<CandidatProposeBts>, ApiError> {
+        let corps = serde_json::json!({ "classe_bts_id": classe_bts, "session": session, "appliquer": appliquer });
+        self.appel(Methode::Post, "/postbac/bts/candidats/classe", Some(corps))
+            .await
+    }
+
+    pub async fn bts_benefices(&self) -> Result<Vec<BeneficeBts>, ApiError> {
+        self.appel(Methode::Get, "/postbac/bts/benefices", None)
+            .await
+    }
+
+    pub async fn bts_renoncer_benefice(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/postbac/bts/benefices/{id}/renoncer"),
+            Some(serde_json::json!({ "definitif": true })),
+        )
+        .await
     }
 }
 

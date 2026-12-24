@@ -9,6 +9,8 @@
 //! 5. **un** appel, sans réessai ni repli (R-CH13, R-CH21) ;
 //! 6. la sortie est validée (jetons connus, aucun nombre absent des sources, aucun lien) puis les noms sont remis (R-CH5).
 
+use unicode_normalization::UnicodeNormalization;
+
 use crate::encadrement::{consigne_donnees, encadrer, nonce_valide};
 use crate::fournisseur::{Fournisseur, MessageModele, RequeteModele, RoleModele};
 use crate::identifiants::masquer;
@@ -85,13 +87,28 @@ const SANTE: &[&str] = &[
     "allerg", "epilep", "diabet", "asthm", "handicap", "dyslex", "dyspra", "dyscalc", "tdah",
     "autis", "depressi", "anorexi", "boulimi", "suicid", "cancer", "leucemi", "grossesse",
     "enceinte", "hospitalis", "chirurgi", "medicament", "ordonnance", "maladie", "malade",
-    "psychiatr", "psycholog", "vaccin", "seropositi", "migraine", "phobi",
+    "psychiatr", "psycholog", "vaccin", "seropositi", "migraine", "phobi", "medical", "medecin",
+    "hopital", "insuline", "mucoviscidose", "sida", "schizophren", "trisomi", "scarific", "bipolair",
+    "sante",
 ];
 
+/// Forme composée (NFC) : un « é » collé depuis un PDF ou macOS arrive en deux caractères et échapperait aux filtres.
+fn nfc(texte: &str) -> String {
+    texte.nfc().collect()
+}
+
 pub fn parle_de_sante(texte: &str) -> bool {
-    normaliser(&texte.to_lowercase())
+    let texte = normaliser(&nfc(texte).to_lowercase());
+    let mut precedent = "";
+    texte
         .split(|c: char| !c.is_alphanumeric())
-        .any(|mot| SANTE.iter().any(|s| mot.starts_with(s)))
+        .filter(|m| !m.is_empty())
+        .any(|mot| {
+            // « l'enceinte du lycée » désigne les locaux, pas une grossesse.
+            let locaux = mot == "enceinte" && precedent == "l";
+            precedent = mot;
+            !locaux && SANTE.iter().any(|s| mot.starts_with(s))
+        })
 }
 
 fn non_envoye(r: RefusEnvoi) -> SortieEnvoi {
@@ -105,6 +122,26 @@ fn non_envoye(r: RefusEnvoi) -> SortieEnvoi {
 }
 
 pub async fn envoyer(d: &DemandeEnvoi<'_>, fournisseur: &dyn Fournisseur) -> SortieEnvoi {
+    let historique_nfc: Vec<(bool, String)> = d.historique.iter().map(|(a, t)| (*a, nfc(t))).collect();
+    let extraits_nfc: Vec<String> = d.extraits.iter().map(|t| nfc(t)).collect();
+    let demande_nfc = nfc(d.demande);
+    let personnes_nfc: Vec<Personne> = d
+        .personnes
+        .iter()
+        .map(|p| Personne {
+            categorie: p.categorie,
+            nom: nfc(&p.nom),
+        })
+        .collect();
+    let exclus_nfc: Vec<String> = d.exclus.iter().map(|n| nfc(n)).collect();
+    let d = &DemandeEnvoi {
+        historique: &historique_nfc,
+        extraits: &extraits_nfc,
+        demande: &demande_nfc,
+        personnes: &personnes_nfc,
+        exclus: &exclus_nfc,
+        ..*d
+    };
     let textes = || {
         d.historique
             .iter()
@@ -344,6 +381,29 @@ mod tests {
             assert_eq!(s.resultat, Err(RefusEnvoi::DonneeDeSante), "{demande}");
             assert!(!s.fournisseur_appele && envoye.is_empty());
         }
+    }
+
+    /// Un texte collé depuis un PDF ou macOS porte des accents décomposés (NFD).
+    #[test]
+    fn les_accents_decomposes_ne_contournent_rien() {
+        let (s, envoye) = lancer(&[], "Un mot pour Le\u{301}a", &[]);
+        assert!(s.resultat.is_ok() && !envoye.contains("Le\u{301}a") && !envoye.contains("Léa"), "{envoye}");
+        assert_eq!(
+            lancer(&[], "Il est e\u{301}pileptique", &[]).0.resultat,
+            Err(RefusEnvoi::DonneeDeSante)
+        );
+        assert_eq!(
+            lancer(&[], "Un mot pour Le\u{301}a", &["Léa Martin".into()]).0.resultat,
+            Err(RefusEnvoi::EleveExclu)
+        );
+    }
+
+    #[test]
+    fn les_autres_mots_de_sante_et_l_enceinte_du_lycee() {
+        for demande in ["Traitement médical à l'hôpital", "Sa dose d'insuline", "Elle est enceinte"] {
+            assert!(parle_de_sante(demande), "{demande}");
+        }
+        assert!(!parle_de_sante("Dans l'enceinte du lycée"));
     }
 
     #[test]

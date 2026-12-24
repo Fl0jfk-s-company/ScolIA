@@ -695,6 +695,26 @@ async fn conversation_ajouter(
             .ia_conversation_historique_modele(se.etablissement_id, se.user_id, &se.role, id)
             .await
             .map_err(map_db)?;
+        // PA-06 : une conversation rattachée à un élève « hors IA » n'envoie rien, même sans que son nom soit écrit.
+        let rattache = s
+            .ent
+            .ia_conversation_lire(se.etablissement_id, se.user_id, &se.role, id)
+            .await
+            .map_err(map_db)?
+            .resume
+            .eleve_id;
+        if let Some(eleve) = rattache {
+            let exclus = s
+                .ent
+                .ia_exclus_parmi(se.etablissement_id, &[eleve])
+                .await
+                .map_err(map_db)?;
+            if !exclus.is_empty() {
+                return Ok(sans_reponse(
+                    "Cet élève est marqué « hors IA » : rien n'a été envoyé à l'assistant.",
+                ));
+            }
+        }
         let demande = Demande {
             tache,
             consigne: CONSIGNE_CONVERSER,

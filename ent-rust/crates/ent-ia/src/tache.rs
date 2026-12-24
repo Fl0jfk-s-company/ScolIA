@@ -170,6 +170,7 @@ pub const TACHES: &[Tache] = &[
             "copilote.impayes.compter",
             "copilote.sans_compte.compter",
             "copilote.alertes_cpe.compter",
+            "copilote.moyennes.lire",
         ],
         classe: ClasseTraitement::Local,
         avec_modele: false,

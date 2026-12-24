@@ -111,6 +111,25 @@ impl ApiClient {
         self.appel(Methode::Get, "/famille/enfants", None).await
     }
 
+    /// Enfants dont cette rubrique est ouverte au responsable connecté (`GET /famille/enfants`).
+    pub async fn enfants_rubrique(&self, code: &str) -> Result<Vec<EnfantFamilleDto>, ApiError> {
+        let mut enfants = self.enfants_famille().await?;
+        enfants.retain(|e| e.ouvre(code));
+        Ok(enfants)
+    }
+
+    /// `GET /famille/enfants?pour=messagerie` : aussi l'enfant que seule la messagerie laisse ouvert (D-342).
+    pub async fn enfants_messagerie(&self) -> Result<Vec<EnfantFamilleDto>, ApiError> {
+        self.appel(Methode::Get, "/famille/enfants?pour=messagerie", None)
+            .await
+    }
+
+    /// `GET /famille/enfants?pour=discipline` : aussi l'enfant dont une procédure m'est adressée (droits de la défense).
+    pub async fn enfants_discipline(&self) -> Result<Vec<EnfantFamilleDto>, ApiError> {
+        self.appel(Methode::Get, "/famille/enfants?pour=discipline", None)
+            .await
+    }
+
     /// `GET /famille/enfants/{id}/resume` : absences encore sans justification (lecture partielle).
     pub async fn resume_enfant(&self, eleve_id: Uuid) -> Result<FamilleResumeDto, ApiError> {
         self.appel(

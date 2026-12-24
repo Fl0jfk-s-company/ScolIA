@@ -289,7 +289,7 @@ impl PgEnt {
         ))
     }
 
-    /// Aperçu de l'écriture d'un journal de paie (`paie.bulletins.lire`) : lignes, écart, comptes manquants, transmission.
+    /// Aperçu de l'écriture d'un journal de paie (`paie.calculer` ou `paie.valider`) : lignes, écart, comptes manquants, transmission.
     pub async fn paie_ecriture_journal_apercu_a(
         &self,
         etab: Uuid,

@@ -18,6 +18,7 @@ mod transport;
 // Services par domaine (méthodes de `ApiClient`).
 mod absences_personnels;
 mod absences_personnels_hrcd;
+mod absences_personnels_rattrapages;
 mod acces_traces;
 mod afaire;
 mod agenda;
@@ -38,6 +39,7 @@ mod cahier_c6;
 mod cahier_c7;
 mod cahier_c8;
 mod cahier_c9;
+mod cdi;
 mod communication;
 mod communication_s28;
 mod communication_suivi;
@@ -45,6 +47,12 @@ mod competences;
 mod competences_suivi;
 mod comptabilite;
 mod comptabilite_achats;
+mod comptabilite_notes_frais;
+mod comptabilite_pieces;
+mod comptabilite_recurrences;
+mod comptabilite_regie;
+mod comptabilite_reglementaire;
+mod comptabilite_tresorerie;
 mod demandes;
 mod discipline_d1;
 mod discipline_d2;
@@ -53,15 +61,21 @@ mod discipline_vs;
 mod documents_coffre;
 mod documents_courrier;
 mod dossier;
+mod dossier_moi;
 mod droits_moteur;
 mod edt;
 mod edt_s2;
+mod edt_t13;
 mod eleves;
 mod eleves_qualite;
 mod evaluations;
 mod evaluations_v10;
+mod evaluations_v14;
 mod evaluations_v15;
+mod evaluations_v16;
 mod evaluations_v3;
+mod evaluations_v3f;
+mod evaluations_v6;
 mod evaluations_v7;
 mod evaluations_v8;
 mod examens;
@@ -73,9 +87,12 @@ mod finances_comptes;
 pub mod finances_grilles;
 mod frm;
 mod ia;
+mod imports_sts;
 mod inclusion;
 mod individu;
 mod inscriptions;
+mod inscriptions_decisions;
+mod inscriptions_pieces;
 mod journee_vs;
 mod materiel;
 mod orientation;
@@ -86,8 +103,10 @@ mod orientation_parcoursup;
 mod orientation_suivi;
 mod paiements_mandats;
 mod personnels_annuaire;
+mod personnels_arrivee;
 mod personnels_invitation;
 mod postbac;
+mod postbac_bts;
 mod suivi;
 pub use orientation::{
     ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri,
@@ -116,22 +135,32 @@ pub mod internat;
 pub mod internat_exercices;
 pub mod internat_famille;
 pub mod internat_groupes;
+mod internat_hebergement;
 pub mod internat_personnes;
 pub mod internat_rentree;
 pub mod internat_saisie;
+mod internat_securite;
+mod internat_sorties;
 pub mod internat_temps;
+mod internat_vie;
+mod internat_vigilances;
 mod paie_rh;
 mod paie_rh12;
 mod paie_rh12c;
 mod paie_rh13;
+mod paie_rh16;
 mod paie_rh22;
 mod paie_rh6;
 mod paie_rh_temps;
+mod periscolaire;
 mod personnels_depart;
+mod personnels_equipes;
 mod personnels_missions;
 mod personnels_moi;
 mod personnels_repartition;
 mod personnels_revue;
+mod personnels_types_mission;
+pub mod pilotage;
 mod portail;
 mod publications;
 mod referentiel;
@@ -155,6 +184,7 @@ mod structure_offre;
 mod structure_periodes;
 mod vie_scolaire;
 mod voyages;
+mod voyages_engagement;
 mod voyages_series;
 
 pub use absences_boursiers::{JoursInjustifiesBourse, ADRESSE_EXPORT_BOURSES_CSV};
@@ -170,7 +200,7 @@ pub use communication::{
     base64_encoder, encoder_requete, Annonce, DetailFil, EleveTrouve, EnfantFamille, FilBoite,
     FilMessages, LibelleEleve, MessageFil, ModeleMessage, PieceMessage,
 };
-pub use communication_suivi::{FilNonTraite, LienAVerifier, ReglagePlageCalme};
+pub use communication_suivi::{FilNonTraite, LienAVerifier, NotificationRecue, ReglagePlageCalme};
 pub use dispenses_presence::{
     CibleDispensePresence, DemandeDispensePresence, DispensePresence, ADRESSE_DISPENSES,
 };
@@ -183,6 +213,9 @@ pub use dossier_annuel::{
 pub use droits_moteur::DroitEffectif;
 pub use edt_s2::{
     chemin_semaine, conflits_de, AbsenceRhApi, CibleSemaine, DeclarationAbsenceRh, SalleApi,
+};
+pub use edt_t13::{
+    AbonnementApi, AbonnementCreeApi, ConflitDemandeApi, DemandeApi, ResultatDemandeApi,
 };
 pub use eleves::{adresse_photo_eleve, FiltreListeEleves};
 pub use eleves_qualite::chemin_propositions;
@@ -214,6 +247,8 @@ pub use examens_speciales::{
     NouvelleFraudeDto, NouvelleNoteOralDto, NouvelleSituationDto, PassageOralDto,
     PropositionPlanningDto, SignatureFraudeDto, SituationDto, SujetOralDto,
 };
+pub use paie_rh16::lien_pdf_mon_bulletin;
+pub use personnels_arrivee::{lire_correspondances, ResultatCreationAgent};
 pub use registre_statistiques::{
     adresse_export_employeur, adresse_registre_csv, LigneRegistreAppel, StatClasseAssiduite,
     StatJourAssiduite, StatNiveauAssiduite, StatistiquesAssiduite,
@@ -248,11 +283,12 @@ pub use apprentissage_suivi::{
     ReferentApprentissage, StatutEffectif, TauxCentreApi,
 };
 pub use bourses::{
-    AideFamille, AidesFamille, AttributionAide, BilanRelances, CampagneBourse, DemandeFonds,
-    DemandeFondsCommission, DemandeFondsFamille, DispositifAide, DossierBourse,
-    DossierBourseFamille, DossierIncomplet, EcheanceBourse, EcheanceBourseFamille, EchelonPilotage,
-    FondsBourse, LigneBaremeBourse, PilotageBourses, PrimeBourse, PrimeFamille, QuotientBourse,
-    RecoursBourse,
+    AideFamille, AidesFamille, AttributionAide, BilanRelances, CampagneBourse, CompteCandidat,
+    ConsultationCommission, DeliberationFonds, DemandeFonds, DemandeFondsCommission,
+    DemandeFondsFamille, DispositifAide, DossierBourse, DossierBourseFamille, DossierIncomplet,
+    EcheanceBourse, EcheanceBourseFamille, EchelonPilotage, FondsBourse, FondsCommission,
+    LigneBaremeBourse, MembreCommission, PilotageBourses, PrimeBourse, PrimeFamille,
+    QuotientBourse, RecoursBourse, ReglageMontantsBourse,
 };
 pub use ent_types::acces_traces as acces_traces_types;
 pub use ent_types::appel::{AppelDto as AppelApi, AppelLigneDto as LigneAppelApi};
@@ -274,9 +310,13 @@ pub use ent_types::dossier::{
     ActionFicheDto, AdresseParqueeDto, AdresseProtegeeDto, AjoutResponsableBody,
     AlertesProtectionDto, ConfirmationGuichetDto, ContactBody, ContactUrgenceDto,
     EntreeChronologieDto, FicheEleveDto, InterdictionDto, LienBody, LienEnAttenteDto,
-    LienEnAttenteEleveDto, MasquageDto, MonLienEnAttenteDto, PersonneBody, PersonneDto,
-    ProtectionADeclarerDto, ProtectionFicheDto, ReponseLienBody, ResponsableDto, ResumeSectionsDto,
-    SectionsDto,
+    LienEnAttenteEleveDto, MasquageDto, MonLienEnAttenteDto, PayeurPartDto, PayeursBody,
+    PersonneBody, PersonneDto, ProtectionADeclarerDto, ProtectionFicheDto,
+    ReglageResponsableInterditBody, ReglageResponsableInterditDto, ReponseLienBody, ResponsableDto,
+    ResumeSectionsDto, SectionsDto,
+};
+pub use ent_types::dossier_droits_parents::{
+    ReglageRubrique, ReglerRubriquesBody, RubriqueLienDto, RubriquesLienDto,
 };
 pub use ent_types::edt::EdtCreneauDto as Creneau;
 /// Types des finances (S2-9), partagés avec `ent-api`.
@@ -286,6 +326,8 @@ pub use ent_types::finances_comptes as finances_comptes_types;
 pub use ent_types::ia as ia_types;
 /// Types des inscriptions (S2-3), partagés avec `ent-api`.
 pub use ent_types::inscriptions as types_inscriptions;
+pub use ent_types::inscriptions_decisions as types_inscriptions_decisions;
+pub use ent_types::inscriptions_pieces as types_inscriptions_pieces;
 pub use ent_types::portail as types_portail;
 pub use ent_types::referentiel::{
     ClasseDetailDto as ClasseDetailApi, ClasseDto as ClasseApi, EleveClasseDto as EleveClasseApi,
@@ -312,9 +354,15 @@ pub use finances_comptes::{
 };
 pub use inscriptions::ClientPreinscription;
 pub use postbac::{
-    CfaPartenaire, Choix, Colle, Colloscope, ConventionCpge, EffectifStatut, EtudiantNonInscrit,
-    HeuresColleur, MembreTrinome, NoteColle, OffreRotation, ReferencesPostbac, SousPublic, Trinome,
+    BeneficeBts, CandidatBts, CandidatProposeBts, CfaPartenaire, Choix, ClasseBts, Colle,
+    Colloscope, ConventionCpge, DetailReferentielBts, EffectifStatut, EpreuveBts,
+    EtudiantNonInscrit, HabilitationBts, HeuresColleur, MembreTrinome, ModeApercuBts, NoteColle,
+    OffreRotation, PublicationBts, ReferencesPostbac, ReferentielBts, SousPublic, Trinome,
     UnitePostbac,
+};
+pub use postbac_bts::{
+    AttestationBts, CreditBts, MonBts, MonCcfBts, MonCreditBts, MonModeBts, MonStageBts,
+    PonderationBts, PonderationLigneBts, StageControleBts, TableauBts,
 };
 pub use suivi::{
     AAppliquerDto, AccesMajeurDto, AdulteProposableDto, BudgetFondsDto, CommunicationRecueDto,
@@ -503,6 +551,7 @@ pub(crate) enum Methode {
     Get,
     Post,
     Put,
+    Patch,
     Delete,
 }
 

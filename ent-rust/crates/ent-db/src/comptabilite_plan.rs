@@ -256,6 +256,22 @@ pub(crate) const SCHEMAS: &[SchemaDef] = &[
         lignes: &[l("montant", 'D', Source::Tiers, false), l("montant", 'C', Source::Fixe("512000"), false)],
     },
     SchemaDef {
+        type_fait: "note_frais",
+        libelle: "Note de frais d'un agent (charge à rembourser)",
+        journal_type: "achats",
+        lignes: &[
+            l("ht", 'D', Source::Fait, false),
+            l("tva", 'D', Source::Fixe("445660"), true),
+            l("ttc", 'C', Source::Tiers, false),
+        ],
+    },
+    SchemaDef {
+        type_fait: "reglement_note_frais",
+        libelle: "Remboursement d'une note de frais",
+        journal_type: "banque",
+        lignes: &[l("montant", 'D', Source::Tiers, false), l("montant", 'C', Source::Fixe("512000"), false)],
+    },
+    SchemaDef {
         type_fait: "facture_non_parvenue",
         libelle: "Réception sans facture à la clôture",
         journal_type: "od",

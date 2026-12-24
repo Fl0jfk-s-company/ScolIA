@@ -13,9 +13,12 @@ mod auth;
 pub mod client_ip;
 pub mod flux_limite;
 mod dossier;
+mod periscolaire;
 mod personnels;
 mod personnels_delegations;
 mod personnels_depart;
+mod personnels_planning;
+mod personnels_renouvellement;
 mod personnels_export;
 mod paiements_mandats;
 mod personnels_repartition;
@@ -37,7 +40,8 @@ mod dto;
 pub mod http_garde;
 pub mod enveloppe;
 pub mod idempotence;
-mod mobile_appareils;
+pub mod mobile_appareils;
+pub mod mobile_gestes;
 #[cfg(feature = "labo")]
 mod mobile_labo;
 pub mod mobile_domaines;
@@ -56,6 +60,9 @@ mod ical;
 mod finances;
 mod finances_comptes;
 mod finances_grilles;
+mod imports_siecle;
+mod imports_sts;
+mod imports_sts_agents;
 mod inscriptions;
 mod inscriptions_decisions;
 mod inscriptions_pieces;
@@ -92,18 +99,27 @@ mod structure_groupes;
 mod structure_offre;
 mod structure_periodes;
 mod comptabilite;
+mod comptabilite_reglementaire;
 mod comptabilite_achats;
+mod comptabilite_regie;
+mod comptabilite_notes_frais;
+mod comptabilite_recurrences;
 mod paie_rh;
+mod comptabilite_pieces;
 mod materiel;
 mod messagerie_m2_m4;
 mod messagerie_m3;
 mod voyages;
 mod voyages_achats;
 mod voyages_v0d;
+mod voyages_engagement;
 mod voyages_v1;
 mod voyages_argent;
 mod edt_s2;
 mod edt_t5;
+mod edt_t13;
+mod edt_t9;
+mod edt_t6;
 mod roles;
 mod routes;
 mod afaire;
@@ -177,6 +193,7 @@ mod agenda;
 mod communication_s28;
 mod publications_an1a;
 mod publications_an2a;
+mod publications_an3;
 mod accords_s18;
 mod ia;
 mod ia_envoi;
@@ -222,7 +239,9 @@ mod competences_c2;
 mod competences_c7;
 mod competences_c3;
 mod bourses_b0;
+mod pilotage;
 mod postbac;
+mod postbac_bts;
 mod paie_rh6;
 mod paie_moi;
 mod paie_rh7;
@@ -392,6 +411,17 @@ pub fn app(state: AppState) -> Router {
             state.clone(),
             idempotence::idempotence,
         ))
+        // Audit 2026-12-19, M1 : geste ★ depuis une appli mobile = signature d'appareil avec présence (production).
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            mobile_gestes::exiger_signature_gestes,
+        ))
+        // MB4c : preuve de possession de la clé d'appareil d'une session liée ; **à l'extérieur** de l'idempotence (une
+        // requête non signée ne revendique aucune clé) et à l'intérieur de `contexte_droits` (elle lit la session).
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            mobile_appareils::signature_appareil,
+        ))
         // R2 (D-017) : droits effectifs de la personne, une fois par requête.
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -433,6 +463,8 @@ pub fn app(state: AppState) -> Router {
             axum::http::header::X_FRAME_OPTIONS,
             axum::http::HeaderValue::from_static("SAMEORIGIN"),
         ))
+        // Audit 2026-12-19, S4 : HSTS en production (`ENT_ENV` non explicitement labo/dev/test).
+        .layer(axum::middleware::from_fn(hsts_production))
         // Journalisation des requêtes (méthode, chemin, statut, latence) au niveau
         // INFO pour qu'elles apparaissent avec le `RUST_LOG=info` par défaut.
         .layer(
@@ -498,6 +530,21 @@ pub async fn boot_from_env() -> Result<(AppState, String), String> {
 }
 
 // Tests L6 : ceux qui exigent `/auth/register` ou le cast labo sont gatés un à un.
+/// Audit 2026-12-19, S4 : `Strict-Transport-Security` en production (absent en labo / dev / test / démo en `http`).
+async fn hsts_production(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let mut res = next.run(req).await;
+    if let Some(v) = ent_auth::hsts() {
+        res.headers_mut().insert(
+            axum::http::header::STRICT_TRANSPORT_SECURITY,
+            axum::http::HeaderValue::from_static(v),
+        );
+    }
+    res
+}
+
 #[cfg(test)]
 mod tests_l6;
 #[cfg(all(test, feature = "labo"))]
@@ -566,6 +613,10 @@ mod tests_finances;
 mod tests_comptabilite;
 #[cfg(all(test, feature = "labo"))]
 mod tests_comptabilite_achats;
+#[cfg(all(test, feature = "labo"))]
+mod tests_comptabilite_notes_frais;
+#[cfg(all(test, feature = "labo"))]
+mod tests_comptabilite_recurrences;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac;
 #[cfg(all(test, feature = "labo"))]
@@ -2673,8 +2724,10 @@ mod tests {
         let transport = Arc::new(FakeOidcTransport::new(idp.clone()));
         state.ent.set_oidc_transport(transport.clone());
 
-        // Le compte local existe **déjà** : le SSO ne crée pas de compte.
-        let direction = register_and_login_role(&app, etab, &idp.email, "direction").await;
+        // Le compte local existe **déjà** : le SSO ne crée pas de compte. Celui de la direction, qui déclare elle-même le
+        // fournisseur, ne se rattache jamais par e-mail (audit du 2026-12-22, 01-01 ; `tests_correctif_s01`).
+        let direction = register_and_login_role(&app, etab, &format!("dir-sso-{}@ent.local", Uuid::new_v4()), "direction").await;
+        register_and_login_role(&app, etab, &idp.email, "cpe").await;
         let prof_email = format!("prof-sso-{}@ent.local", Uuid::new_v4());
         let prof = register_and_login_role(&app, etab, &prof_email, "prof").await;
         let parent_email = format!("par-sso-{}@ent.local", Uuid::new_v4());
@@ -2860,7 +2913,7 @@ mod tests {
         let session = json_body(complete).await;
         assert_eq!(session["mfa_required"], false);
         assert_eq!(session["etablissement_id"], etab.to_string());
-        assert_eq!(session["role"], "direction");
+        assert_eq!(session["role"], "cpe");
         assert_eq!(session["email"], idp.email);
         assert!(session["token"].is_string(), "session ouverte après vérification");
 
@@ -3932,3 +3985,4 @@ mod sans_labo {
         assert!(html.contains("loginForm"));
     }
 }
+

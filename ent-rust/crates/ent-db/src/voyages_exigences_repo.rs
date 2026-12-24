@@ -256,6 +256,16 @@ async fn synchroniser(conn: &mut PgConnection, etab: Uuid, s: &SortieLigne, c: &
     Ok(())
 }
 
+/// Avant un départ : un participant ajouté après l'ouverture reçoit ses exigences et chaque état est recalculé.
+/// Sans campagne, rien ne change.
+pub(crate) async fn actualiser(conn: &mut PgConnection, etab: Uuid, user: Option<Uuid>, s: &SortieLigne) -> Result<(), EntDbError> {
+    let Some(c) = campagne_de(conn, etab, s.id).await? else {
+        return Ok(());
+    };
+    synchroniser(conn, etab, s, &c).await?;
+    recalculer_tous(conn, etab, user, s).await
+}
+
 #[derive(FromRow)]
 struct ExigenceLigne {
     id: Uuid,
@@ -1083,7 +1093,7 @@ async fn destinataires(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Res
             continue;
         }
         let titulaires: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
-            "SELECT personne_id, user_id FROM ent_eleve_lien_sollicitable
+            "SELECT personne_id, user_id FROM ent_eleve_lien_activites_sollicitable
               WHERE etablissement_id = $1 AND eleve_id = $2 AND autorite_parentale",
         )
         .bind(etab)

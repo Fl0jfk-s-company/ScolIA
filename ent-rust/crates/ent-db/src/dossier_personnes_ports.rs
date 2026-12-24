@@ -795,6 +795,8 @@ pub async fn integrer_declaration_tx(
             adresse_parquee,
         });
     }
+    let nouveaux: Vec<Uuid> = out.responsables.iter().filter(|r| r.payeur).filter_map(|r| r.lien_id).collect();
+    payeurs::separer_nouveaux_payeurs_tx(conn, etab, eleve_id, Some(&nouveaux), Some(actor)).await?;
     Ok(out)
 }
 
@@ -988,6 +990,7 @@ pub async fn confirmer_liens_attente_voie_tx(
                 voie.source_lien(),
             )
             .await?;
+            payeurs::separer_nouveaux_payeurs_tx(conn, etab, a.eleve_id, Some(&[l]), Some(decideur)).await?;
             liens.push(l);
         }
         sqlx::query(
@@ -1041,6 +1044,8 @@ pub async fn refuser_liens_attente_tx(
         .execute(&mut *conn)
         .await
         .map_err(db)?;
+        // Il payait pour un autre enfant du même foyer : son refus ne lui laisse pas lire les factures de celui-ci.
+        payeurs::separer_nouveaux_payeurs_tx(conn, etab, a.eleve_id, None, decideur).await?;
         // Refus par jeton d'invitation : l'auteur n'est pas forcément un compte (journal alors omis).
         if let Some(u) = decideur {
             journal_tx(

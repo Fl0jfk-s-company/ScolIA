@@ -1,0 +1,574 @@
+{
+  "jour_reference": "2026-12-11",
+  "annee": "2026-2027",
+  "mot_de_passe_unique": "DemoScolia!2026",
+  "etablissement_id": "1970dd0b-936c-53d6-ab61-fa2478aed33f",
+  "personas_eleves": {
+    "alix": {
+      "eleve_id": "8d8fe873-7aae-5d9f-beaa-4dd3585b2543",
+      "nom": "Alix Delacroix-Benali",
+      "classe": "6A",
+      "etiquettes": [
+        "fratrie",
+        "parents_separes",
+        "refus_image"
+      ],
+      "foyer_id": "b01fa8eb-325d-557e-bb46-dada219278ce",
+      "responsables": [
+        {
+          "courriel": "thais.delacroix.abf1@demo.scolia.invalid",
+          "nom": "Thaïs Delacroix"
+        },
+        {
+          "courriel": "mathis.benali.aef2@demo.scolia.invalid",
+          "nom": "Mathis Benali"
+        }
+      ]
+    },
+    "noe": {
+      "eleve_id": "ef9df8f1-e8a0-578c-a482-7bd01bdcb5dc",
+      "nom": "Noé Delacroix-Benali",
+      "classe": "4C",
+      "etiquettes": [
+        "fratrie",
+        "parents_separes"
+      ],
+      "foyer_id": "b01fa8eb-325d-557e-bb46-dada219278ce",
+      "responsables": [
+        {
+          "courriel": "thais.delacroix.abf1@demo.scolia.invalid",
+          "nom": "Thaïs Delacroix"
+        },
+        {
+          "courriel": "mathis.benali.aef2@demo.scolia.invalid",
+          "nom": "Mathis Benali"
+        }
+      ]
+    },
+    "tom": {
+      "eleve_id": "bc558a90-256a-5e2a-aedc-93dd529ddeff",
+      "nom": "Tom Garnier",
+      "classe": "3B",
+      "etiquettes": [
+        "absenteisme",
+        "impayes"
+      ],
+      "foyer_id": "d42980a9-5791-50c9-b164-3e05ae97426e",
+      "responsables": [
+        {
+          "courriel": "apolline.garnier.7377@demo.scolia.invalid",
+          "nom": "Apolline Garnier"
+        },
+        {
+          "courriel": "ibrahim.garnier.3c5a@demo.scolia.invalid",
+          "nom": "Ibrahim Garnier"
+        }
+      ]
+    },
+    "ines": {
+      "eleve_id": "f4d0dc01-3924-5e4f-a8ba-7181468117e7",
+      "nom": "Inès Haddad",
+      "classe": "2A",
+      "etiquettes": [
+        "aesh",
+        "allergie_arachide",
+        "pai_asthme"
+      ],
+      "foyer_id": "1c51327b-7627-5212-ae15-3b515eba0c9f",
+      "responsables": [
+        {
+          "courriel": "aya.haddad.777d@demo.scolia.invalid",
+          "nom": "Aya Haddad"
+        },
+        {
+          "courriel": "diego.haddad.790e@demo.scolia.invalid",
+          "nom": "Diego Haddad"
+        }
+      ]
+    },
+    "max": {
+      "eleve_id": "fdf8fe25-6dea-5aa5-acee-6e9abe528364",
+      "nom": "Maxime Roussel",
+      "classe": "1B",
+      "etiquettes": [
+        "conseil_discipline",
+        "discipline"
+      ],
+      "foyer_id": "ebace1a7-977a-5d95-a33f-da5b8a493db6",
+      "responsables": [
+        {
+          "courriel": "camille.roussel.90f4@demo.scolia.invalid",
+          "nom": "Camille Roussel"
+        },
+        {
+          "courriel": "oscar.roussel.1cff@demo.scolia.invalid",
+          "nom": "Oscar Roussel"
+        }
+      ]
+    },
+    "camille": {
+      "eleve_id": "e0a44373-8eec-57d5-9318-a1fce690846a",
+      "nom": "Camille Perrin",
+      "classe": "TA",
+      "etiquettes": [
+        "boursier",
+        "interne",
+        "major"
+      ],
+      "foyer_id": "2c55d3ce-5298-5541-b729-1f7178d84482",
+      "responsables": [
+        {
+          "courriel": "maya.perrin.6c07@demo.scolia.invalid",
+          "nom": "Maya Perrin"
+        },
+        {
+          "courriel": "elias.perrin.4848@demo.scolia.invalid",
+          "nom": "Elias Perrin"
+        }
+      ]
+    },
+    "hugo": {
+      "eleve_id": "05ab3303-82c3-5e01-b33b-b92bf3ec7e69",
+      "nom": "Hugo Lemaire",
+      "classe": "TB",
+      "etiquettes": [
+        "majeur"
+      ],
+      "foyer_id": "ad69c07f-1ffa-52f1-a135-1820b1b9bc9b",
+      "responsables": [
+        {
+          "courriel": "yasmine.lemaire.f3be@demo.scolia.invalid",
+          "nom": "Yasmine Lemaire"
+        },
+        {
+          "courriel": "gabriel.lemaire.4d85@demo.scolia.invalid",
+          "nom": "Gabriel Lemaire"
+        }
+      ]
+    },
+    "fa1": {
+      "eleve_id": "f51a4b90-bdab-5ef3-bf82-a9a2ec4ce53f",
+      "nom": "Clara Marchetti",
+      "classe": "5C",
+      "etiquettes": [
+        "fratrie3"
+      ],
+      "foyer_id": "6b06b772-477f-58cd-9eb2-c1a38db95fe2",
+      "responsables": [
+        {
+          "courriel": "ines.marchetti.a01c@demo.scolia.invalid",
+          "nom": "Inès Marchetti"
+        },
+        {
+          "courriel": "raphael.marchetti.6427@demo.scolia.invalid",
+          "nom": "Raphaël Marchetti"
+        }
+      ]
+    },
+    "fa2": {
+      "eleve_id": "ca9fda14-8b3f-5d2d-81dc-1c13f921a01e",
+      "nom": "Louis Marchetti",
+      "classe": "3D",
+      "etiquettes": [
+        "fratrie3"
+      ],
+      "foyer_id": "6b06b772-477f-58cd-9eb2-c1a38db95fe2",
+      "responsables": [
+        {
+          "courriel": "ines.marchetti.a01c@demo.scolia.invalid",
+          "nom": "Inès Marchetti"
+        },
+        {
+          "courriel": "raphael.marchetti.6427@demo.scolia.invalid",
+          "nom": "Raphaël Marchetti"
+        }
+      ]
+    },
+    "fa3": {
+      "eleve_id": "09b380bd-8ccc-5f10-afa0-9b0d387add0c",
+      "nom": "Éva Marchetti",
+      "classe": "2D",
+      "etiquettes": [
+        "fratrie3"
+      ],
+      "foyer_id": "6b06b772-477f-58cd-9eb2-c1a38db95fe2",
+      "responsables": [
+        {
+          "courriel": "ines.marchetti.a01c@demo.scolia.invalid",
+          "nom": "Inès Marchetti"
+        },
+        {
+          "courriel": "raphael.marchetti.6427@demo.scolia.invalid",
+          "nom": "Raphaël Marchetti"
+        }
+      ]
+    },
+    "arrive": {
+      "eleve_id": "f998860f-fc6c-52a5-ab90-1c3c6041eaac",
+      "nom": "Sacha Bellamy",
+      "classe": "4B",
+      "etiquettes": [
+        "arrivee_en_cours"
+      ],
+      "foyer_id": "40aa6425-c712-5a3e-8fc4-5a288ce02acf",
+      "responsables": [
+        {
+          "courriel": "flora.bellamy.2448@demo.scolia.invalid",
+          "nom": "Flora Bellamy"
+        },
+        {
+          "courriel": "ilyes.bellamy.74fe@demo.scolia.invalid",
+          "nom": "Ilyes Bellamy"
+        }
+      ]
+    },
+    "pps": {
+      "eleve_id": "c395267f-4624-58d5-aa4a-78643b478a95",
+      "nom": "Lola Tran",
+      "classe": "3A",
+      "etiquettes": [
+        "pps",
+        "tiers_temps"
+      ],
+      "foyer_id": "1fef13db-ebca-5b38-8f02-b18a72a9cac0",
+      "responsables": [
+        {
+          "courriel": "iris.tran.683d@demo.scolia.invalid",
+          "nom": "Iris Tran"
+        },
+        {
+          "courriel": "yanis.tran.3f28@demo.scolia.invalid",
+          "nom": "Yanis Tran"
+        }
+      ]
+    },
+    "sorti": {
+      "eleve_id": "fac16220-25f7-53cb-8650-fcbbc5f123ee",
+      "nom": "Mathis Colin",
+      "classe": "5B",
+      "etiquettes": [
+        "sortie_en_cours"
+      ],
+      "foyer_id": "1befa727-5fbe-5890-bd9a-bb38235a23d1",
+      "responsables": [
+        {
+          "courriel": "jade.colin.cbdf@demo.scolia.invalid",
+          "nom": "Jade Colin"
+        },
+        {
+          "courriel": "arthur.colin.5334@demo.scolia.invalid",
+          "nom": "Arthur Colin"
+        }
+      ]
+    },
+    "alerte": {
+      "eleve_id": "e86100b2-a3e2-56df-9ae7-9cf55a2295a0",
+      "nom": "Yanis Kowalski",
+      "classe": "4D",
+      "etiquettes": [
+        "alerte_precoce"
+      ],
+      "foyer_id": "bdb262d3-d5e4-5043-8b1c-3cb1b43cbfaf",
+      "responsables": [
+        {
+          "courriel": "margaux.kowalski.42f0@demo.scolia.invalid",
+          "nom": "Margaux Kowalski"
+        }
+      ]
+    },
+    "brillant": {
+      "eleve_id": "771583c7-1f61-5d8a-b214-2d87c344479d",
+      "nom": "Anaïs Fournier",
+      "classe": "3C",
+      "etiquettes": [
+        "excellence"
+      ],
+      "foyer_id": "bbaa4981-e104-5da2-8bdc-51218be5b53e",
+      "responsables": [
+        {
+          "courriel": "maelle.fournier.4151@demo.scolia.invalid",
+          "nom": "Maëlle Fournier"
+        },
+        {
+          "courriel": "alexis.fournier.4b6b@demo.scolia.invalid",
+          "nom": "Alexis Fournier"
+        }
+      ]
+    }
+  },
+  "comptes_personnel": {
+    "direction": {
+      "courriel": "helene.vasseur@demo.scolia.invalid",
+      "nom": "Hélène Vasseur",
+      "profil": "direction"
+    },
+    "adjoint": {
+      "courriel": "bertrand.lacombe@demo.scolia.invalid",
+      "nom": "Bertrand Lacombe",
+      "profil": "direction"
+    },
+    "adjointe_lycee": {
+      "courriel": "sandrine.tessier@demo.scolia.invalid",
+      "nom": "Sandrine Tessier",
+      "profil": "direction"
+    },
+    "cpe1": {
+      "courriel": "karim.ouedraogo@demo.scolia.invalid",
+      "nom": "Karim Ouedraogo",
+      "profil": "cpe"
+    },
+    "cpe2": {
+      "courriel": "nadia.berthier@demo.scolia.invalid",
+      "nom": "Nadia Berthier",
+      "profil": "cpe"
+    },
+    "secretaire": {
+      "courriel": "mireille.garnier@demo.scolia.invalid",
+      "nom": "Mireille Garnier",
+      "profil": "administratif"
+    },
+    "accueil": {
+      "courriel": "josiane.pellerin@demo.scolia.invalid",
+      "nom": "Josiane Pellerin",
+      "profil": "administratif"
+    },
+    "scolarite": {
+      "courriel": "patrick.mounier@demo.scolia.invalid",
+      "nom": "Patrick Mounier",
+      "profil": "administratif"
+    },
+    "comptable": {
+      "courriel": "florence.daubigny@demo.scolia.invalid",
+      "nom": "Florence Daubigny",
+      "profil": "compta"
+    },
+    "gestionnaire": {
+      "courriel": "olivier.bremond@demo.scolia.invalid",
+      "nom": "Olivier Brémond",
+      "profil": "compta"
+    },
+    "infirmiere": {
+      "courriel": "valerie.casanova@demo.scolia.invalid",
+      "nom": "Valérie Casanova",
+      "profil": "infirmerie"
+    },
+    "psy": {
+      "courriel": "elodie.marchal@demo.scolia.invalid",
+      "nom": "Élodie Marchal",
+      "profil": "psy"
+    },
+    "cdi": {
+      "courriel": "thierry.aubry@demo.scolia.invalid",
+      "nom": "Thierry Aubry",
+      "profil": "administratif"
+    },
+    "aed1": {
+      "courriel": "yanis.belkacem@demo.scolia.invalid",
+      "nom": "Yanis Belkacem",
+      "profil": "vie_scolaire"
+    },
+    "aed2": {
+      "courriel": "melanie.couturier@demo.scolia.invalid",
+      "nom": "Mélanie Couturier",
+      "profil": "vie_scolaire"
+    },
+    "aed3": {
+      "courriel": "anthony.pichon@demo.scolia.invalid",
+      "nom": "Anthony Pichon",
+      "profil": "vie_scolaire"
+    },
+    "aesh1": {
+      "courriel": "sylvie.remy@demo.scolia.invalid",
+      "nom": "Sylvie Rémy",
+      "profil": "vie_scolaire"
+    },
+    "aesh2": {
+      "courriel": "carole.vidal@demo.scolia.invalid",
+      "nom": "Carole Vidal",
+      "profil": "vie_scolaire"
+    },
+    "agent1": {
+      "courriel": "joel.fabien@demo.scolia.invalid",
+      "nom": "Joël Fabien",
+      "profil": "agent"
+    },
+    "agent2": {
+      "courriel": "rosa.pinto@demo.scolia.invalid",
+      "nom": "Rosa Pinto",
+      "profil": "agent"
+    },
+    "cuisine1": {
+      "courriel": "gilles.lebrun@demo.scolia.invalid",
+      "nom": "Gilles Lebrun",
+      "profil": "agent"
+    },
+    "cuisine2": {
+      "courriel": "nathalie.perrot@demo.scolia.invalid",
+      "nom": "Nathalie Perrot",
+      "profil": "agent"
+    },
+    "pastorale": {
+      "courriel": "guillaume.aumont@demo.scolia.invalid",
+      "nom": "Guillaume Aumont",
+      "profil": "vie_scolaire"
+    },
+    "apprenti": {
+      "courriel": "jade.colas@demo.scolia.invalid",
+      "nom": "Jade Colas",
+      "profil": "administratif"
+    },
+    "remplacant": {
+      "courriel": "herve.loiseau@demo.scolia.invalid",
+      "nom": "Hervé Loiseau",
+      "profil": "vie_scolaire"
+    },
+    "admin": {
+      "courriel": "admin@demo.scolia.invalid",
+      "nom": "Technique Administrateur ScolIA",
+      "profil": "admin"
+    },
+    "dpo": {
+      "courriel": "isabelle.rochefort@demo.scolia.invalid",
+      "nom": "Isabelle Rochefort",
+      "profil": "direction"
+    }
+  },
+  "professeur_exemples": [
+    {
+      "nom": "Raphaël Lambert",
+      "courriel": "raphael.lambert@demo.scolia.invalid",
+      "matiere": "AN"
+    },
+    {
+      "nom": "Baptiste Da-Silva",
+      "courriel": "baptiste.da.silva@demo.scolia.invalid",
+      "matiere": "AN"
+    },
+    {
+      "nom": "Théo Boyer",
+      "courriel": "theo.boyer@demo.scolia.invalid",
+      "matiere": "AN"
+    },
+    {
+      "nom": "Diego Gérard",
+      "courriel": "diego.gerard@demo.scolia.invalid",
+      "matiere": "AN"
+    },
+    {
+      "nom": "Liam Aubert",
+      "courriel": "liam.aubert@demo.scolia.invalid",
+      "matiere": "AN"
+    },
+    {
+      "nom": "Agathe Renaud",
+      "courriel": "agathe.renaud@demo.scolia.invalid",
+      "matiere": "AN_SPE"
+    }
+  ],
+  "professeurs_principaux": {
+    "6A": {
+      "nom": "Noémie Caron",
+      "courriel": "noemie.caron@demo.scolia.invalid"
+    },
+    "6B": {
+      "nom": "Arthur Marie",
+      "courriel": "arthur.marie@demo.scolia.invalid"
+    },
+    "6C": {
+      "nom": "Liam Dubois",
+      "courriel": "liam.dubois@demo.scolia.invalid"
+    },
+    "6D": {
+      "nom": "Flora Deschamps",
+      "courriel": "flora.deschamps@demo.scolia.invalid"
+    },
+    "5A": {
+      "nom": "Samuel Aubert",
+      "courriel": "samuel.aubert@demo.scolia.invalid"
+    },
+    "5B": {
+      "nom": "Martin Chevalier",
+      "courriel": "martin.chevalier@demo.scolia.invalid"
+    },
+    "5C": {
+      "nom": "Samuel Aubert",
+      "courriel": "samuel.aubert@demo.scolia.invalid"
+    },
+    "5D": {
+      "nom": "Martin Chevalier",
+      "courriel": "martin.chevalier@demo.scolia.invalid"
+    },
+    "4A": {
+      "nom": "Noémie Caron",
+      "courriel": "noemie.caron@demo.scolia.invalid"
+    },
+    "4B": {
+      "nom": "Arthur Marie",
+      "courriel": "arthur.marie@demo.scolia.invalid"
+    },
+    "4C": {
+      "nom": "Liam Dubois",
+      "courriel": "liam.dubois@demo.scolia.invalid"
+    },
+    "4D": {
+      "nom": "Flora Deschamps",
+      "courriel": "flora.deschamps@demo.scolia.invalid"
+    },
+    "3A": {
+      "nom": "Samuel Aubert",
+      "courriel": "samuel.aubert@demo.scolia.invalid"
+    },
+    "3B": {
+      "nom": "Martin Chevalier",
+      "courriel": "martin.chevalier@demo.scolia.invalid"
+    },
+    "3C": {
+      "nom": "Noémie Caron",
+      "courriel": "noemie.caron@demo.scolia.invalid"
+    },
+    "3D": {
+      "nom": "Arthur Marie",
+      "courriel": "arthur.marie@demo.scolia.invalid"
+    },
+    "2A": {
+      "nom": "Liam Dubois",
+      "courriel": "liam.dubois@demo.scolia.invalid"
+    },
+    "2B": {
+      "nom": "Flora Deschamps",
+      "courriel": "flora.deschamps@demo.scolia.invalid"
+    },
+    "2C": {
+      "nom": "Samuel Aubert",
+      "courriel": "samuel.aubert@demo.scolia.invalid"
+    },
+    "2D": {
+      "nom": "Martin Chevalier",
+      "courriel": "martin.chevalier@demo.scolia.invalid"
+    },
+    "1A": {
+      "nom": "Noémie Caron",
+      "courriel": "noemie.caron@demo.scolia.invalid"
+    },
+    "1B": {
+      "nom": "Arthur Marie",
+      "courriel": "arthur.marie@demo.scolia.invalid"
+    },
+    "1C": {
+      "nom": "Liam Dubois",
+      "courriel": "liam.dubois@demo.scolia.invalid"
+    },
+    "TA": {
+      "nom": "Eva Laurent",
+      "courriel": "eva.laurent@demo.scolia.invalid"
+    },
+    "TB": {
+      "nom": "Eva Laurent",
+      "courriel": "eva.laurent@demo.scolia.invalid"
+    },
+    "TC": {
+      "nom": "Eva Laurent",
+      "courriel": "eva.laurent@demo.scolia.invalid"
+    }
+  }
+}

@@ -43,7 +43,7 @@ fn ton(code: &str) -> TonEtat {
 
 #[component]
 pub fn PageFinDePeriode() -> impl IntoView {
-    let periodes = LocalResource::new(|| async { session::client().periodes_notes().await });
+    let periodes = LocalResource::new(|| async { session::client().periodes_notes_annee().await });
     let classes = LocalResource::new(|| async { session::client().classes(aujourdhui()).await });
     let periode = RwSignal::new(String::new());
     let classe = RwSignal::new(String::new());

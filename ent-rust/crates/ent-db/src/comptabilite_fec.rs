@@ -16,7 +16,7 @@ use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, NaiveDate, Utc};
 use ent_auth::Action;
-use ent_types::comptabilite::FecDto;
+use ent_types::comptabilite::{FecDto, FecExportDto, FecTelechargementDto};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
@@ -261,6 +261,137 @@ pub(crate) fn nom_fichier(siren: Option<&str>, fin: NaiveDate) -> String {
     format!("{}FEC{}.txt", siren.unwrap_or("000000000"), date(fin))
 }
 
+/// Contrôles complémentaires liés à l'exercice (A47 A-1) : chaque date d'écriture tombe dans l'exercice, une écriture n'est pas
+/// validée avant sa date, le lettrage et sa date vont ensemble, le montant en devise reste vide (euro seul).
+pub(crate) fn controler_exercice(contenu: &str, du: NaiveDate, au: NaiveDate) -> Vec<String> {
+    let (du, au) = (date(du), date(au));
+    let mut anomalies = Vec::new();
+    for (i, l) in contenu.lines().skip(1).enumerate() {
+        let c: Vec<&str> = l.split('\t').collect();
+        if c.len() != 18 {
+            continue;
+        }
+        let n = i + 1;
+        if date_valide(c[3]) && (c[3] < du.as_str() || c[3] > au.as_str()) {
+            anomalies.push(format!("ligne {n} : EcritureDate hors de l'exercice"));
+        }
+        if c[13].is_empty() != c[14].is_empty() {
+            anomalies.push(format!("ligne {n} : EcritureLet et DateLet vont ensemble"));
+        }
+        if !c[16].is_empty() || !c[17].is_empty() {
+            anomalies.push(format!(
+                "ligne {n} : devise étrangère non gérée (Montantdevise, Idevise vides)"
+            ));
+        }
+    }
+    anomalies
+}
+
+/// Empreinte SHA-256 (hexadécimal) du contenu d'un export.
+pub(crate) fn empreinte_contenu(contenu: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(contenu.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+type ExportBrut = (
+    Uuid,
+    Uuid,
+    i32,
+    String,
+    bool,
+    i64,
+    i64,
+    i32,
+    String,
+    DateTime<Utc>,
+    Option<DateTime<Utc>>,
+    Option<String>,
+);
+
+const COLONNES_EXPORT: &str = "id, exercice_id, numero, nom_fichier, provisoire, nb_ecritures, nb_lignes, nb_anomalies, empreinte, \
+     produit_le, annule_le, annule_motif";
+
+fn export_dto(r: ExportBrut) -> FecExportDto {
+    FecExportDto {
+        id: r.0,
+        exercice_id: r.1,
+        numero: r.2,
+        nom_fichier: r.3,
+        provisoire: r.4,
+        nb_ecritures: r.5,
+        nb_lignes: r.6,
+        nb_anomalies: r.7,
+        empreinte: r.8,
+        produit_le: r.9,
+        annule_le: r.10,
+        annule_motif: r.11,
+    }
+}
+
+/// Lit les écritures validées de l'exercice et construit le fichier avec tous ses contrôles.
+async fn produire(tx: &mut TenantTx<'_>, etab: Uuid, exercice: Uuid) -> Result<FecDto, EntDbError> {
+    let entite = entite_id(tx, etab).await?;
+    let ex: Option<(NaiveDate, NaiveDate, String)> = sqlx::query_as(
+        "SELECT du, au, etat FROM ent_cg_exercice WHERE etablissement_id = $1 AND entite_id = $2 AND id = $3",
+    )
+    .bind(etab)
+    .bind(entite)
+    .bind(exercice)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(db)?;
+    let (du, fin, etat) = ex.ok_or_else(|| refus("exercice inconnu"))?;
+    let siren: Option<String> = sqlx::query_scalar(
+        "SELECT siren FROM ent_cg_entite WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(entite)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(db)?;
+    let lignes: Vec<LigneBrute> = sqlx::query_as(
+        "SELECT j.code AS journal_code, j.libelle AS journal_libelle, e.numero, e.date_ecriture, \
+                c.numero AS compte_numero, c.libelle AS compte_libelle, t.numero AS tiers_numero, t.type AS tiers_type, \
+                e.piece_ref, e.date_piece, e.libelle, l.debit_centimes, l.credit_centimes, l.lettrage_code, \
+                (l.lettre_le AT TIME ZONE 'Europe/Paris')::DATE AS date_lettrage, \
+                (e.valide_le AT TIME ZONE 'Europe/Paris')::DATE AS date_validation \
+           FROM ent_cg_ecriture e \
+           JOIN ent_cg_journal j ON j.etablissement_id = e.etablissement_id AND j.id = e.journal_id \
+           JOIN ent_cg_ecriture_ligne l ON l.etablissement_id = e.etablissement_id AND l.ecriture_id = e.id \
+           JOIN ent_cg_compte c ON c.etablissement_id = l.etablissement_id AND c.id = l.compte_id \
+           LEFT JOIN ent_cg_tiers t ON t.etablissement_id = l.etablissement_id AND t.id = l.tiers_id \
+          WHERE e.etablissement_id = $1 AND e.exercice_id = $2 AND e.etat = 'validee' \
+          ORDER BY e.valide_le, j.code, e.numero, l.ordre",
+    )
+    .bind(etab)
+    .bind(exercice)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db)?;
+    let contenu = construire(&lignes);
+    let mut controles = controler(&contenu);
+    controles.extend(controler_exercice(&contenu, du, fin));
+    if siren.is_none() {
+        controles.push("SIREN de l'entité absent : le nom du fichier porte neuf zéros".to_string());
+    }
+    let nb_ecritures = lignes
+        .iter()
+        .map(|l| (l.journal_code.as_str(), l.numero))
+        .collect::<BTreeSet<_>>()
+        .len() as i64;
+    Ok(FecDto {
+        nom_fichier: nom_fichier(siren.as_deref(), fin),
+        provisoire: etat != "clos",
+        nb_ecritures,
+        nb_lignes: lignes.len() as i64,
+        controles,
+        contenu,
+    })
+}
+
 impl PgEnt {
     /// FEC d'un exercice (`comptabilite.exporter`) : écritures **validées** seulement, par ordre de validation. Lecture seule ;
     /// le geste est journalisé (R-CG37).
@@ -275,57 +406,8 @@ impl PgEnt {
         self.fin_exiger(etab, actor, role, Action::ComptabiliteExporter)
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let entite = entite_id(&mut tx, etab).await?;
-        let ex: Option<(NaiveDate, String)> = sqlx::query_as(
-            "SELECT au, etat FROM ent_cg_exercice WHERE etablissement_id = $1 AND entite_id = $2 AND id = $3",
-        )
-        .bind(etab)
-        .bind(entite)
-        .bind(exercice)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
-        let (fin, etat) = ex.ok_or_else(|| refus("exercice inconnu"))?;
-        let siren: Option<String> = sqlx::query_scalar(
-            "SELECT siren FROM ent_cg_entite WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(entite)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
-        let lignes: Vec<LigneBrute> = sqlx::query_as(
-            "SELECT j.code AS journal_code, j.libelle AS journal_libelle, e.numero, e.date_ecriture, \
-                    c.numero AS compte_numero, c.libelle AS compte_libelle, t.numero AS tiers_numero, t.type AS tiers_type, \
-                    e.piece_ref, e.date_piece, e.libelle, l.debit_centimes, l.credit_centimes, l.lettrage_code, \
-                    (l.lettre_le AT TIME ZONE 'Europe/Paris')::DATE AS date_lettrage, \
-                    (e.valide_le AT TIME ZONE 'Europe/Paris')::DATE AS date_validation \
-               FROM ent_cg_ecriture e \
-               JOIN ent_cg_journal j ON j.etablissement_id = e.etablissement_id AND j.id = e.journal_id \
-               JOIN ent_cg_ecriture_ligne l ON l.etablissement_id = e.etablissement_id AND l.ecriture_id = e.id \
-               JOIN ent_cg_compte c ON c.etablissement_id = l.etablissement_id AND c.id = l.compte_id \
-               LEFT JOIN ent_cg_tiers t ON t.etablissement_id = l.etablissement_id AND t.id = l.tiers_id \
-              WHERE e.etablissement_id = $1 AND e.exercice_id = $2 AND e.etat = 'validee' \
-              ORDER BY e.valide_le, j.code, e.numero, l.ordre",
-        )
-        .bind(etab)
-        .bind(exercice)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
-        let contenu = construire(&lignes);
-        let mut controles = controler(&contenu);
-        if siren.is_none() {
-            controles
-                .push("SIREN de l'entité absent : le nom du fichier porte neuf zéros".to_string());
-        }
-        let nb_ecritures = lignes
-            .iter()
-            .map(|l| (l.journal_code.as_str(), l.numero))
-            .collect::<BTreeSet<_>>()
-            .len() as i64;
-        let nb_lignes = lignes.len() as i64;
-        let detail = format!("e{nb_ecritures}_a{}", controles.len());
+        let f = produire(&mut tx, etab, exercice).await?;
+        let detail = format!("e{}_a{}", f.nb_ecritures, f.controles.len());
         crate::comptabilite::geste(
             &mut tx,
             etab,
@@ -337,14 +419,213 @@ impl PgEnt {
         )
         .await?;
         tx.commit().await.map_err(db)?;
-        Ok(FecDto {
-            nom_fichier: nom_fichier(siren.as_deref(), fin),
-            provisoire: etat != "clos",
-            nb_ecritures,
-            nb_lignes,
-            controles,
+        Ok(f)
+    }
+
+    /// Produit **et conserve** le FEC d'un exercice (CG8b, `comptabilite.exporter`) : numéro continu par exercice, contenu figé,
+    /// empreinte SHA-256. Le contenu est rendu par [`Self::cg_fec_telecharger_a`], toujours identique.
+    pub async fn cg_fec_enregistrer_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        exercice: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<FecExportDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteExporter)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let entite = entite_id(&mut tx, etab).await?;
+        // Verrou de l'exercice : deux exports simultanés se succèdent, sans trou ni doublon de numéro.
+        let existe: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM ent_cg_exercice WHERE etablissement_id = $1 AND entite_id = $2 AND id = $3 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(entite)
+        .bind(exercice)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        existe.ok_or_else(|| refus("exercice inconnu"))?;
+        let f = produire(&mut tx, etab, exercice).await?;
+        let numero: i32 = sqlx::query_scalar(
+            "SELECT COALESCE(max(numero), 0)::INT + 1 FROM ent_cg_fec WHERE etablissement_id = $1 AND exercice_id = $2",
+        )
+        .bind(etab)
+        .bind(exercice)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        let id = Uuid::new_v4();
+        let empreinte = empreinte_contenu(&f.contenu);
+        sqlx::query(
+            "INSERT INTO ent_cg_fec (id, etablissement_id, entite_id, exercice_id, numero, nom_fichier, provisoire, nb_ecritures, \
+                                     nb_lignes, nb_anomalies, contenu, empreinte, produit_par_user_id, produit_le) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+        )
+        .bind(id)
+        .bind(etab)
+        .bind(entite)
+        .bind(exercice)
+        .bind(numero)
+        .bind(&f.nom_fichier)
+        .bind(f.provisoire)
+        .bind(f.nb_ecritures)
+        .bind(f.nb_lignes)
+        .bind(f.controles.len() as i32)
+        .bind(&f.contenu)
+        .bind(&empreinte)
+        .bind(actor)
+        .bind(maintenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        let detail = format!("n{numero}_e{}_a{}", f.nb_ecritures, f.controles.len());
+        crate::comptabilite::geste(
+            &mut tx,
+            etab,
+            actor,
+            "fec_enregistre",
+            Some(id),
+            Some(&detail),
+            maintenant,
+        )
+        .await?;
+        let r: ExportBrut = sqlx::query_as(&format!(
+            "SELECT {COLONNES_EXPORT} FROM ent_cg_fec WHERE etablissement_id = $1 AND id = $2"
+        ))
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(export_dto(r))
+    }
+
+    /// Exports conservés d'un exercice, le plus récent d'abord (`comptabilite.exporter`).
+    pub async fn cg_fec_liste_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        exercice: Uuid,
+    ) -> Result<Vec<FecExportDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteExporter)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let rows: Vec<ExportBrut> = sqlx::query_as(&format!(
+            "SELECT {COLONNES_EXPORT} FROM ent_cg_fec WHERE etablissement_id = $1 AND exercice_id = $2 ORDER BY numero DESC"
+        ))
+        .bind(etab)
+        .bind(exercice)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(rows.into_iter().map(export_dto).collect())
+    }
+
+    /// Relit un export conservé, à l'identique : le contenu est revérifié contre l'empreinte (une altération en base est refusée).
+    /// Le geste est journalisé.
+    pub async fn cg_fec_telecharger_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<FecTelechargementDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteExporter)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let r: Option<(ExportBrut, String)> = sqlx::query_as::<_, (Uuid, Uuid, i32, String, bool, i64, i64, i32, String, DateTime<Utc>, Option<DateTime<Utc>>, Option<String>, String)>(
+            &format!("SELECT {COLONNES_EXPORT}, contenu FROM ent_cg_fec WHERE etablissement_id = $1 AND id = $2"),
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .map(|c| ((c.0, c.1, c.2, c.3, c.4, c.5, c.6, c.7, c.8, c.9, c.10, c.11), c.12));
+        let (brut, contenu) = r.ok_or_else(|| refus("export FEC inconnu"))?;
+        if empreinte_contenu(&contenu) != brut.8 {
+            return Err(crate::internat_nuit::conflit(
+                "export FEC altéré : l'empreinte ne correspond plus au contenu",
+            ));
+        }
+        crate::comptabilite::geste(
+            &mut tx,
+            etab,
+            actor,
+            "fec_retelecharge",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(FecTelechargementDto {
+            export: export_dto(brut),
             contenu,
         })
+    }
+
+    /// Annule un export conservé (motif obligatoire) ; il reste consultable, le suivant prend le numéro suivant.
+    pub async fn cg_fec_annuler_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+        motif: &str,
+        maintenant: DateTime<Utc>,
+    ) -> Result<FecExportDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteExporter)
+            .await?;
+        let motif = motif.trim();
+        if !(3..=300).contains(&motif.chars().count()) {
+            return Err(refus("motif d'annulation : 3 à 300 caractères"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let n = sqlx::query(
+            "UPDATE ent_cg_fec SET annule_par_user_id = $3, annule_le = $4, annule_motif = $5 \
+              WHERE etablissement_id = $1 AND id = $2 AND annule_le IS NULL",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(actor)
+        .bind(maintenant)
+        .bind(motif)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        if n == 0 {
+            return Err(crate::internat_nuit::conflit(
+                "export FEC inconnu ou déjà annulé",
+            ));
+        }
+        crate::comptabilite::geste(
+            &mut tx,
+            etab,
+            actor,
+            "fec_annule",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
+        let r: ExportBrut = sqlx::query_as(&format!(
+            "SELECT {COLONNES_EXPORT} FROM ent_cg_fec WHERE etablissement_id = $1 AND id = $2"
+        ))
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(export_dto(r))
     }
 }
 
@@ -481,5 +762,36 @@ mod tests {
             nom_fichier(None, d(2027, 8, 31)),
             "000000000FEC20270831.txt"
         );
+    }
+
+    #[test]
+    fn controles_lies_a_l_exercice() {
+        let c = construire(&deux_lignes());
+        assert_eq!(
+            controler_exercice(&c, d(2026, 9, 1), d(2027, 8, 31)),
+            Vec::<String>::new()
+        );
+        let hors = controler_exercice(&c, d(2027, 9, 1), d(2028, 8, 31));
+        assert!(
+            hors.iter().any(|x| x.contains("hors de l'exercice")),
+            "{hors:?}"
+        );
+        let mut lettre = deux_lignes();
+        lettre[0].lettrage_code = Some("AA".into());
+        let l = controler_exercice(&construire(&lettre), d(2026, 9, 1), d(2027, 8, 31));
+        assert!(
+            l.iter().any(|x| x.contains("EcritureLet et DateLet")),
+            "{l:?}"
+        );
+    }
+
+    #[test]
+    fn empreinte_stable() {
+        let e = empreinte_contenu("abc");
+        assert_eq!(
+            e,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(e.len(), 64);
     }
 }

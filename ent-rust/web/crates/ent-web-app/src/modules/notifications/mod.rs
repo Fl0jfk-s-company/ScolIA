@@ -27,7 +27,11 @@ pub fn PagePreferencesNotification() -> impl IntoView {
             surtitre="Compte".to_string()
             titre="Mes notifications".to_string()
             sous_titre="Choisissez comment être prévenu. Les notifications dans l'ENT sont toujours actives.".to_string()
-        />
+        >
+            <ent_web_ui::LienBouton href=crate::noyau::navigation::NOTIFICATIONS_RECUES variante=Variante::Secondaire>
+                "Voir les notifications reçues"
+            </ent_web_ui::LienBouton>
+        </EnTetePage>
         {move || match prefs.get() {
             None => view! { <Squelette lignes=6 libelle="Chargement des préférences…"/> }.into_any(),
             Some(Err(e)) => view! {

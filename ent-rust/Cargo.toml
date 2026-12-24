@@ -27,6 +27,7 @@ members = [
     "crates/ent-discipline",
     "crates/ent-echanges",
     "crates/ent-visio",
+    "crates/ent-verif",
     "crates/ent-ia",
 ]
 default-members = [
@@ -56,6 +57,7 @@ default-members = [
     "crates/ent-discipline",
     "crates/ent-echanges",
     "crates/ent-visio",
+    "crates/ent-verif",
     "crates/ent-ia",
 ]
 

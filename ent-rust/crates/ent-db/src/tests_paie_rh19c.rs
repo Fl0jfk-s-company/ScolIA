@@ -92,6 +92,9 @@ async fn ecritures_refus() {
         ent.paie_ecriture_journal_apercu_a(c.etab, c.valid, COMPTA, Uuid::new_v4())
             .await,
     );
+    // La consultation seule ne donne pas le journal (impôt et net de tous).
+    interdit(ent.paie_ecriture_journal_apercu_a(c.etab, c.gest, SEC, Uuid::new_v4()).await);
+    donner(&ent, c.etab, c.gest, &["paie.calculer"]).await;
     assert!(matches!(
         ent.paie_ecriture_journal_apercu_a(c.etab, c.gest, SEC, Uuid::new_v4())
             .await,

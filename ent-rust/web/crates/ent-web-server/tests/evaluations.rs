@@ -14,7 +14,10 @@
 use std::net::SocketAddr;
 
 use chrono::Duration;
-use ent_types::evaluations::{GenererBulletinsBody, PublierBulletinsBody};
+use ent_types::evaluations::{
+    CreerConseilBody, DecisionConseilBody, GenererBulletinsBody, PublierBulletinsBody,
+    TenirConseilBody,
+};
 use ent_types::evaluations_v3::{
     CelluleSaisieDto, CreerEvaluationV3Body, PublierV3Body, SaisieLotBody,
 };
@@ -334,6 +337,47 @@ async fn periode_complete_avec_le_client_du_frontend() {
             .await,
         Err(ApiError::Interdit(_))
     ));
+    // Conseil : planifié et décidé par la direction, tenu par le professeur principal, refusé au CPE.
+    let conseil = c_dir
+        .creer_conseil(&CreerConseilBody {
+            classe_id: classe.id,
+            periode_id: periode.id,
+            jour: t,
+            heure: chrono::NaiveTime::from_hms_opt(17, 0, 0).unwrap(),
+            lieu: String::new(),
+        })
+        .await
+        .expect("conseil");
+    c_dir
+        .decider_conseil(
+            conseil.id,
+            &DecisionConseilBody {
+                eleve_id: eleve.id,
+                appreciation: "Très bon trimestre.".into(),
+                mention: Some("felicitations".into()),
+                decision_code: None,
+                avis_orientation: None,
+            },
+        )
+        .await
+        .expect("décision");
+    let prep = c_prof
+        .preparation_conseil(conseil.id)
+        .await
+        .expect("préparation");
+    assert!(prep.peut_decider && prep.decisions_le.is_some());
+    let lu = TenirConseilBody {
+        decisions_le: prep.decisions_le,
+    };
+    let c_cpe = client_de(&base, &l, &personnel(&l, "cpe").email).await;
+    assert!(matches!(
+        c_cpe.tenir_conseil(conseil.id, &lu).await,
+        Err(ApiError::Interdit(_))
+    ));
+    for _ in 0..2 {
+        let c = c_prof.tenir_conseil(conseil.id, &lu).await.expect("tenir");
+        assert_eq!(c.statut, "tenu");
+    }
     let p = c_dir
         .changer_statut_periode(periode.id, "fermee", None)
         .await
@@ -348,6 +392,7 @@ async fn periode_complete_avec_le_client_du_frontend() {
         .await
         .expect("génération");
     assert_eq!(gen.bulletins.len(), 1);
+    assert!(!gen.conseil_non_tenu);
     assert!(c_parent.bulletins_eleve(eleve.id).await.unwrap().is_empty());
     c_dir
         .publier_bulletins(&PublierBulletinsBody {
@@ -362,6 +407,8 @@ async fn periode_complete_avec_le_client_du_frontend() {
     assert!(pdf.starts_with(b"%PDF-1.4"));
     let detail = c_parent.bulletin(b[0].id).await.expect("détail");
     assert_eq!(detail.contenu.moyenne_generale, Some(14.5));
+    let mention = detail.contenu.conseil.and_then(|c| c.mention);
+    assert_eq!(mention.as_deref(), Some("felicitations"));
 
     // 4. Export LSU par le secrétariat, avec l'avertissement [NV].
     let c_adm = client_de(&base, &l, &personnel(&l, "administratif").email).await;
