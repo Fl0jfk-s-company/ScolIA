@@ -624,6 +624,9 @@ async fn signalement_d_assiduite_cpe_propose_direction_decide() {
     assert_eq!(n(lea), Some((4, true)));
     assert_eq!(n(tom), Some((3, false)));
 
+    // Tom avait atteint le seuil, une absence a été justifiée depuis : sa proposition non décidée disparaît.
+    sqlx::query("INSERT INTO ent_signalement_assiduite (id, etablissement_id, eleve_id, mois, demi_journees, seuil, statut) VALUES ($1, $2, $3, date_trunc('month', $4::date)::date, 4, 4, 'propose')")
+        .bind(Uuid::new_v4()).bind(etab).bind(tom).bind(lun).execute(ent.pool_verif()).await.unwrap();
     // La tâche de nuit prépare la même proposition, sans auteur, sans que personne la demande.
     let nuit = ent.preparer_signalements(etab, None, lun).await.unwrap();
     assert_eq!(nuit.iter().map(|x| (x.eleve_id, x.statut.as_str())).collect::<Vec<_>>(), vec![(lea, "propose")]);

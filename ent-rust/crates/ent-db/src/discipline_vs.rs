@@ -89,7 +89,8 @@ impl PgEnt {
                     (id, etablissement_id, eleve_id, mois, demi_journees, seuil, propose_par_user_id)
                  VALUES ($1,$2,$3,$4,$5,$6,$7)
                  ON CONFLICT (etablissement_id, eleve_id, mois) DO UPDATE
-                    SET demi_journees = EXCLUDED.demi_journees, seuil = EXCLUDED.seuil
+                    SET demi_journees = EXCLUDED.demi_journees, seuil = EXCLUDED.seuil,
+                        propose_par_user_id = COALESCE(ent_signalement_assiduite.propose_par_user_id, EXCLUDED.propose_par_user_id)
                   WHERE ent_signalement_assiduite.statut = 'propose'
                  RETURNING id",
             )
@@ -131,6 +132,21 @@ impl PgEnt {
             }
             tx.commit().await.map_err(db)?;
         }
+        // Absences justifiées ou corrigées depuis : une proposition non décidée qui n'atteint plus le seuil disparaît,
+        // sinon la direction validerait un signalement qui n'a plus lieu d'être.
+        let atteints: Vec<Uuid> = decompte.eleves.iter().filter(|e| e.seuil_atteint).map(|e| e.eleve_id).collect();
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        sqlx::query(
+            "DELETE FROM ent_signalement_assiduite
+              WHERE etablissement_id = $1 AND mois = $2 AND statut = 'propose' AND NOT (eleve_id = ANY($3))",
+        )
+        .bind(etablissement_id)
+        .bind(debut)
+        .bind(&atteints)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
         self.signalements_du_mois(etablissement_id, debut).await
     }
 
@@ -141,7 +157,7 @@ impl PgEnt {
             self.pool(),
             crate::tenant_tx::ContexteSysteme::JobPlanifie("assiduite_signalements"),
             "SELECT DISTINCT etablissement_id FROM ent_asd_absence
-              WHERE jour_fin >= current_date - 62",
+              WHERE jour_fin >= (now() - interval '62 days')::date",
         )
         .await?;
         let mut total = 0;
