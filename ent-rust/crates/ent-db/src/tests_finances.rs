@@ -1932,7 +1932,7 @@ async fn relance_recalculee_au_moment_de_l_envoi() {
     };
     // Tout le retard est réglé après la proposition : rien ne part.
     ent.enregistrer_reglement_for_actor(etab, u, r, &regler(du)).await.unwrap();
-    let conf = ent.decider_relance_for_actor(etab, u, r, id, true).await.unwrap();
+    let conf = ent.decider_relance_au(etab, u, r, id, true, jour_de_relance()).await.unwrap();
     assert_eq!(conf.statut, "annulee");
     assert_eq!(
         compter(&ent, "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.relance'", c.parent_lea.user_id).await,
