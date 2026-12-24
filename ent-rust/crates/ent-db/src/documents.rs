@@ -480,6 +480,8 @@ pub struct DemandeRendu<'a> {
     pub destinataire_nom: Option<&'a str>,
     pub destinataire_adresse: Option<&'a str>,
     pub langue: &'a str,
+    /// Allure de l'établissement (logo, coordonnées) ; `None` : style et couleur ci-dessus, sans logo.
+    pub habillage: Option<&'a ent_pdf::Habillage>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -712,6 +714,7 @@ mod tests {
             destinataire_nom: None,
             destinataire_adresse: None,
             langue: "fr",
+            habillage: None,
         }
     }
 }

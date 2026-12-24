@@ -1080,6 +1080,7 @@ pub fn router() -> Router<AppState> {
     // Socle 7, lot D12 (courrier) : registre du courrier.
     let r = r.merge(crate::documents_courrier::routes());
     let r = r.merge(crate::documents_coffre::routes());
+    let r = r.merge(crate::documents_identite::routes());
     // Socle 51, lots PBA9 et PBA10 : suivi de l'apprenti, livret, dérogations de travaux réglementés (routes avec session).
     let r = r.merge(crate::apprentissage_suivi::routes());
     let r = r.merge(crate::apprentissage_contrats::routes());
