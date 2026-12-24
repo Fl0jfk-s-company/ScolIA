@@ -10,7 +10,7 @@
 //! l'adresse d'un de ses responsables ; un échec n'arrête pas les autres lignes.
 
 use chrono::{DateTime, Duration, Utc};
-use domain_eleve::InviterCompteEleve;
+use domain_eleve::{GroupeChamps, InviterCompteEleve};
 use ent_auth::Role;
 use ent_types::comptes_invitations::{
     ApercuInvitationsDto, CompteEnAttenteDto, EnvoiInvitationsDto, GenreEnAttente,
@@ -201,12 +201,18 @@ impl PgEnt {
                 lien_expire_le: c.expire,
             });
         }
+        // Lus ici sans le plafond de cent de l'écran des comptes : des élèves sans adresse, jamais invitables, y
+        // occuperaient toutes les places et cacheraient les suivants.
+        let voit_proteges = self
+            .profil_champs(etab, acteur, role)
+            .await?
+            .ouvert_partout(GroupeChamps::Sensible);
         let sans = self
-            .list_eleves_sans_compte_for_actor(etab, acteur, role)
+            .eleve_comptes
+            .list_eleves_sans_compte(etab, LIGNES_MAX as i64 + 1, voit_proteges)
             .await?;
-        // La liste des élèves sans compte est servie par lots de cent.
-        tronquee |= sans.len() >= 100;
-        for e in sans {
+        tronquee |= sans.len() > LIGNES_MAX;
+        for e in sans.into_iter().take(LIGNES_MAX) {
             let (courriel, etat) = match self.adresse_de_l_eleve(etab, e.id).await? {
                 Adresse::Personnelle(c) => (Some(c), "a_envoyer"),
                 Adresse::DUnResponsable => (None, "adresse_responsable"),
