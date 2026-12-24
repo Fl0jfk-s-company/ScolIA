@@ -148,6 +148,42 @@ fn valeur_de(r: &ReglageAcces, code: &str) -> i32 {
     }
 }
 
+/// Des traces de la période restent retenues : un sujet visé par une demande ouverte, ou un agent sous contrôle.
+async fn traces_retenues(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    d: DateTime<Utc>,
+    f: DateTime<Utc>,
+    maintenant: DateTime<Utc>,
+) -> Result<bool, EntDbError> {
+    Ok(sqlx::query_scalar(
+                    "SELECT EXISTS (
+                        SELECT 1 FROM rgp_demande dm
+                          CROSS JOIN LATERAL (
+                                SELECT dm.sujet_type, dm.sujet_id WHERE dm.sujet_id IS NOT NULL
+                                UNION
+                                SELECT s0.sujet_type, s0.sujet_id FROM rgp_demande_sujet s0
+                                 WHERE s0.etablissement_id = dm.etablissement_id AND s0.demande_id = dm.id) s
+                         WHERE dm.etablissement_id = $1 AND dm.etat NOT IN ('close', 'refusee')
+                           AND EXISTS (SELECT 1 FROM acc_trace t
+                                        WHERE t.etablissement_id = $1 AND t.le >= $2 AND t.le < $3
+                                          AND ((s.sujet_type = 'eleve' AND t.sujet_eleve_id = s.sujet_id)
+                                            OR (s.sujet_type <> 'eleve' AND t.sujet_personne_id = s.sujet_id))))
+                     OR EXISTS (
+                        SELECT 1 FROM acc_controle c
+                         WHERE c.etablissement_id = $1 AND c.clos_le IS NULL AND c.echeance_le > $4
+                           AND EXISTS (SELECT 1 FROM acc_trace t
+                                        WHERE t.etablissement_id = $1 AND t.le >= $2 AND t.le < $3
+                                          AND t.acteur_compte_id = c.agent_compte_id))",
+                )
+                .bind(etab)
+                .bind(d)
+                .bind(f)
+                .bind(maintenant)
+                .fetch_one(&mut *conn)
+    .await?)
+}
+
 pub(crate) async fn lire_reglage_acces(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -368,6 +404,8 @@ pub struct AlerteVue {
 pub struct RapportPurge {
     pub purgees: Vec<NaiveDate>,
     pub differees: Vec<NaiveDate>,
+    /// Traces échues d'un établissement effacées d'une partition que d'autres gardent encore.
+    pub effacees: i64,
 }
 
 pub fn libelle_regle(code: &str) -> &'static str {
@@ -1439,9 +1477,12 @@ impl PgEnt {
             etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("acces_purge"))
                 .await?;
         let mut mois_max = 12;
+        let mut durees = Vec::with_capacity(etabs.len());
         for e in &etabs {
             let mut tx = TenantTx::begin(self.pool(), *e).await?;
-            mois_max = mois_max.max(lire_reglage_acces(&mut tx, *e).await?.trace_mois);
+            let duree = lire_reglage_acces(&mut tx, *e).await?.trace_mois;
+            mois_max = mois_max.max(duree);
+            durees.push((*e, duree));
         }
         let premier = NaiveDate::from_ymd_opt(maintenant.year(), maintenant.month(), 1)
             .ok_or(EntDbError::Domain(DomainError::Infrastructure))?;
@@ -1479,32 +1520,7 @@ impl PgEnt {
                 if n == 0 {
                     continue;
                 }
-                let bloque: bool = sqlx::query_scalar(
-                    "SELECT EXISTS (
-                        SELECT 1 FROM rgp_demande dm
-                          CROSS JOIN LATERAL (
-                                SELECT dm.sujet_type, dm.sujet_id WHERE dm.sujet_id IS NOT NULL
-                                UNION
-                                SELECT s0.sujet_type, s0.sujet_id FROM rgp_demande_sujet s0
-                                 WHERE s0.etablissement_id = dm.etablissement_id AND s0.demande_id = dm.id) s
-                         WHERE dm.etablissement_id = $1 AND dm.etat NOT IN ('close', 'refusee')
-                           AND EXISTS (SELECT 1 FROM acc_trace t
-                                        WHERE t.etablissement_id = $1 AND t.le >= $2 AND t.le < $3
-                                          AND ((s.sujet_type = 'eleve' AND t.sujet_eleve_id = s.sujet_id)
-                                            OR (s.sujet_type <> 'eleve' AND t.sujet_personne_id = s.sujet_id))))
-                     OR EXISTS (
-                        SELECT 1 FROM acc_controle c
-                         WHERE c.etablissement_id = $1 AND c.clos_le IS NULL AND c.echeance_le > $4
-                           AND EXISTS (SELECT 1 FROM acc_trace t
-                                        WHERE t.etablissement_id = $1 AND t.le >= $2 AND t.le < $3
-                                          AND t.acteur_compte_id = c.agent_compte_id))",
-                )
-                .bind(*e)
-                .bind(d)
-                .bind(f)
-                .bind(maintenant)
-                .fetch_one(&mut *tx)
-                .await?;
+                let bloque = traces_retenues(&mut tx, *e, d, f, maintenant).await?;
                 if bloque {
                     bloquants.push(*e);
                 }
@@ -1585,6 +1601,54 @@ impl PgEnt {
                 }
             }
             rapport.differees.push(m);
+        }
+        // TR35 : entre la durée d'un établissement et la plus longue, ses seules lignes échues s'effacent.
+        for (e, duree) in durees.into_iter().filter(|(_, d)| *d < mois_max) {
+            let seuil = premier
+                .checked_sub_months(Months::new(u32::try_from(duree).unwrap_or(12).max(12)))
+                .ok_or(EntDbError::Domain(DomainError::Infrastructure))?;
+            let anciens: Vec<NaiveDate> =
+                sqlx::query_scalar("SELECT public.acc_trace_partitions_anciennes($1)")
+                    .bind(seuil)
+                    .fetch_all(&mut *conn)
+                    .await?;
+            for m in anciens {
+                if m < avant || filtre.is_some_and(|f| !f.contains(&m)) {
+                    continue;
+                }
+                let fin = m
+                    .checked_add_months(Months::new(1))
+                    .ok_or(EntDbError::Domain(DomainError::Infrastructure))?;
+                let (d, f) = (debut_de_jour(m), debut_de_jour(fin));
+                let mut tx = TenantTx::begin(self.pool(), e).await?;
+                if traces_retenues(&mut tx, e, d, f, maintenant).await? {
+                    continue;
+                }
+                let n = sqlx::query(
+                    "DELETE FROM acc_trace WHERE etablissement_id = $1 AND le >= $2 AND le < $3
+                        AND le < (date_trunc('month', now() AT TIME ZONE 'UTC') - make_interval(months => $4)) AT TIME ZONE 'UTC'",
+                )
+                .bind(e)
+                .bind(d)
+                .bind(f)
+                .bind(duree.max(12))
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
+                if n == 0 {
+                    continue;
+                }
+                let n = i64::try_from(n).unwrap_or(i64::MAX);
+                sqlx::query("SELECT public.acc_trace_noter_effacement($1, $2, $3, $4)")
+                    .bind(m)
+                    .bind(maintenant)
+                    .bind(n)
+                    .bind("durée de conservation d'un établissement (S-541)")
+                    .execute(&mut *tx)
+                    .await?;
+                tx.commit().await?;
+                rapport.effacees += n;
+            }
         }
         Ok(rapport)
     }

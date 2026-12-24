@@ -594,7 +594,11 @@ async fn apply_sql_file(pool: &PgPool, sql: &str) -> Result<(), MigrateError> {
 /// entre les deux dans le tableau).
 #[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
-const REJEUX_GROUPES: &[&[&str]] = &[&["2419_cdt_suites_gel_filles", "2420_cdt_suites2_gel_echeances"]];
+const REJEUX_GROUPES: &[&[&str]] = &[
+    &["2419_cdt_suites_gel_filles", "2420_cdt_suites2_gel_echeances"],
+    // 2546 repose la garde « ajout seul » stricte de `acc_trace` ; 6871 la remplace (suppression des lignes échues).
+    &["2546_rgpd_g4_traces_acces", "6871_acc_trace_duree_par_etablissement"],
+];
 
 /// Rejeu d'un groupe de fichiers dans une seule transaction ; un échec toléré (liste fermée de [`rejeu_tolere`]) est
 /// annulé par un point de reprise, sans interrompre la transaction.

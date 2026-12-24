@@ -1427,3 +1427,46 @@ async fn g4b_e2_l_agent_controle_n_agit_pas_sur_son_propre_controle() {
         .await
         .expect("clôture par le chef");
 }
+
+/// TR35 : chaque établissement garde ses traces sa propre durée ; la base refuse toute suppression plus tôt.
+#[tokio::test]
+async fn g4b_une_duree_plus_courte_efface_ses_seules_lignes_echues() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, prof) = (cast.etablissement_id, cast.prof.user_id);
+    let mois = NaiveDate::from_ymd_opt(2019, 5, 1).unwrap();
+    inserer_trace(&ent, etab, le(2019, 5, 6, 9, 0), prof, PROF, Some(Uuid::new_v4()), "dossier", false, false, true).await;
+    inserer_trace(&ent, etab, Utc::now(), prof, PROF, Some(Uuid::new_v4()), "dossier", false, false, true).await;
+    let compter = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM acc_trace WHERE etablissement_id = $1")
+            .bind(etab)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap()
+    };
+    let avant = compter().await;
+    // Une trace récente ne se supprime pas, même à la main.
+    let refus = sqlx::query("DELETE FROM acc_trace WHERE etablissement_id = $1 AND le > now() - interval '1 day'")
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await;
+    assert!(refus.is_err());
+    // Ici 90 mois « plus longue ailleurs » : la partition reste, les lignes de cet établissement (12 mois) partent.
+    let autre = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_etablissement (id, slug, nom) VALUES ($1, 'tr35-' || substr($1::text, 1, 8), 'Autre')")
+        .bind(autre)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO rgp_reglage (etablissement_id, acces_trace_mois) VALUES ($1, 60)")
+        .bind(autre)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    // `maintenant` : 3 ans après la trace, donc entre 12 et 60 mois.
+    let r = ent.acces_purger_filtre_a(le(2022, 6, 10, 9, 0), Some(&[mois])).await.unwrap();
+    assert!(r.purgees.is_empty(), "{r:?}");
+    assert!(r.effacees >= 1, "{r:?}");
+    assert_eq!(compter().await, avant - 1);
+}
