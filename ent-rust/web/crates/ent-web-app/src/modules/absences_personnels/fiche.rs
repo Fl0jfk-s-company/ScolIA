@@ -8,6 +8,7 @@
 
 use chrono::{NaiveDate, NaiveTime};
 use ent_types::absences_personnels::{
+    EngagementTouche, MaintenirEngagementBody,
     AbsenceDto, ChangerFinBody, DecisionBody, DecisionExterneBody, ImpactDto, JournalAbsenceDto,
     NatureDto, RequalifierBody,
 };
@@ -638,6 +639,7 @@ fn OngletImpact(id: Uuid, mienne: bool, a: AbsenceDto) -> impl IntoView {
                 Some(Ok(v)) => liste_impacts(&v, "Aucune séance n'est touchée par cette absence."),
             }}
         </section>
+        <OngletEngagements id=id organisation=!mienne/>
         {(mienne && finie).then(|| view! {
             <section class="absp-section" aria-labelledby="absp-retour">
                 <h2 id="absp-retour" class="vs-section-titre">"Au retour : ce qui a été fait"</h2>
@@ -674,6 +676,62 @@ fn liste_impacts(v: &[ImpactDto], vide: &'static str) -> AnyView {
         </ul>
     }
     .into_any()
+}
+
+// ───────────────────────────── Hors cours ─────────────────────────────
+
+/// Rencontres, rendez-vous et surveillances de la période. Rien n'est annulé d'office : on agit dans
+/// l'écran du propriétaire, ou on marque « maintenu ». L'agent voit la liste sans les boutons.
+#[component]
+fn OngletEngagements(id: Uuid, organisation: bool) -> impl IntoView {
+    let engagements =
+        LocalResource::new(move || async move { session::client().absp_engagements(id).await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| engagements.refetch()));
+    let ligne = move |e: EngagementTouche| {
+        let lien = match e.genre.as_str() {
+            "surveillance" => "/web/examens",
+            "rendez_vous" => "/web/agenda",
+            _ => "/web/rencontres",
+        };
+        let corps = MaintenirEngagementBody {
+            genre: e.genre.clone(),
+            reference_id: e.reference_id,
+            maintenu: !e.maintenu,
+        };
+        let libelle_bouton = if e.maintenu { "Ne plus maintenir" } else { "Maintenu : il vient" };
+        let marquer = Callback::new(move |_| {
+            let corps = corps.clone();
+            ecriture.lancer(async move {
+                session::client().absp_maintenir_engagement(id, &corps).await?;
+                Ok("Enregistré.".to_string())
+            });
+        });
+        view! {
+            <li class="absp-ligne">
+                <span>{format!("{} · {}", date_heure_paris(e.debut), e.libelle)}</span>
+                {if e.maintenu {
+                    view! { <span class="texte-attenue">"Maintenu"</span> }.into_any()
+                } else {
+                    view! { <a href=lien>{e.proposition.clone()}</a> }.into_any()
+                }}
+                {organisation.then(|| view! {
+                    <Bouton variante=Variante::Secondaire on_click=marquer>{libelle_bouton}</Bouton>
+                })}
+            </li>
+        }
+    };
+    view! {
+        <section class="absp-section" aria-labelledby="absp-engagements">
+            <h2 id="absp-engagements" class="vs-section-titre">"Rencontres, rendez-vous et surveillances"</h2>
+            <RetourEcriture ecriture=ecriture/>
+            {move || match engagements.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement des engagements…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| engagements.refetch())/> }.into_any(),
+                Some(Ok(v)) if v.is_empty() => view! { <p class="texte-attenue">"Aucun autre engagement sur la période."</p> }.into_any(),
+                Some(Ok(v)) => view! { <ul class="absp-liste absp-liste--serree">{v.into_iter().map(ligne).collect_view()}</ul> }.into_any(),
+            }}
+        </section>
+    }
 }
 
 // ───────────────────────────── Historique ─────────────────────────────

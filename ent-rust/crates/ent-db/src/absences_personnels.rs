@@ -57,6 +57,9 @@ pub mod pieces;
 /// Lot A3 : impact, tableaux, files (migration 2304).
 pub mod impact;
 
+/// Engagements hors cours touchés par une absence (rencontres, rendez-vous, surveillances).
+pub mod engagements;
+
 /// Lot A4 : réponse et sollicitation (migration 2305).
 pub mod reponse;
 

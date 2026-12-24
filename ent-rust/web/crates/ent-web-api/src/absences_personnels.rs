@@ -6,6 +6,7 @@
 
 use chrono::NaiveDate;
 use ent_types::absences_personnels::{
+    EngagementTouche, MaintenirEngagementBody,
     AbsenceDto, AnnulerSeanceBody, AppelVolontairesBody, ArretRecuBody, ChangerFinBody,
     CompteursTableauDeBordDto, ConfirmerBody, DecisionBody, DecisionExterneBody, DeclarationDto,
     DeclarerAbsenceBody, DeposerPieceBody, EcheanceAbsenceDto, ImpactDto, JournalAbsenceDto,
@@ -86,6 +87,22 @@ impl ApiClient {
     /// `GET /personnels/absences/{id}/impact` : séances touchées, sans nature.
     pub async fn absp_impact(&self, id: Uuid) -> Result<Vec<ImpactDto>, ApiError> {
         self.appel(Methode::Get, &format!("{BASE}/{id}/impact"), None)
+            .await
+    }
+
+    /// `GET /personnels/absences/{id}/engagements` : rencontres, rendez-vous et surveillances touchés.
+    pub async fn absp_engagements(&self, id: Uuid) -> Result<Vec<EngagementTouche>, ApiError> {
+        self.appel(Methode::Get, &format!("{BASE}/{id}/engagements"), None)
+            .await
+    }
+
+    /// `POST /personnels/absences/{id}/engagements` : « maintenu » ou retour en arrière.
+    pub async fn absp_maintenir_engagement(
+        &self,
+        id: Uuid,
+        b: &MaintenirEngagementBody,
+    ) -> Result<Vec<EngagementTouche>, ApiError> {
+        self.appel(Methode::Post, &format!("{BASE}/{id}/engagements"), corps(b)?)
             .await
     }
 

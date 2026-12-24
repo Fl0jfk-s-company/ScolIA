@@ -203,6 +203,10 @@ pub const FILE_CDI: &str = "cdi.comptoir";
 /// Post-bac (socle 51) : coordination CPGE, file de repli des colles sans colleur joignable.
 pub const FILE_CPGE: &str = "postbac.cpge";
 
+/// Absences des personnels (socle 15) : à trancher par les valideurs, cours à couvrir par l'organisation.
+pub const FILE_ABSENCES_PERSONNEL: &str = "dir.absences";
+pub const FILE_REMPLACEMENTS: &str = "edt.remplacements";
+
 /// Registre statique des natures (aucune table de définition, §22).
 pub const NATURES: &[NatureDeclaree] = &[
     NatureDeclaree {
@@ -455,6 +459,42 @@ pub const NATURES: &[NatureDeclaree] = &[
         action: Some(ActionDeclaree::Lien { libelle: "Voir mes rappels", lien: "/web/a-faire" }),
         file_repli: FILE_CDI,
         public_famille: true,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "rh.absence_a_valider",
+        socle: 15,
+        objet_type: "absence_personnel",
+        // Ni nom ni motif dans l'index (R-AP2) : l'écran du propriétaire les montre selon les droits.
+        gabarit: "Absence d'un personnel à traiter — {date}",
+        variables: &[Var::Date],
+        destinataires: "porteurs du droit de valider les absences des personnels",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: Some(1),
+        priorite: PrioriteAfaire::Due,
+        action: Some(ActionDeclaree::Lien {
+            libelle: "Traiter",
+            lien: "/web/personnel/instruction-absences",
+        }),
+        file_repli: FILE_ABSENCES_PERSONNEL,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "rh.cours_a_couvrir",
+        socle: 15,
+        objet_type: "absence_personnel",
+        gabarit: "Cours sans professeur à couvrir — {date}",
+        variables: &[Var::Date],
+        destinataires: "personnes chargées de l'emploi du temps et des remplacements",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::Due,
+        action: Some(ActionDeclaree::Lien {
+            libelle: "Organiser",
+            lien: "/web/edt/remplacements",
+        }),
+        file_repli: FILE_REMPLACEMENTS,
+        urgente: true,
         ..BASE
     },
     NatureDeclaree {

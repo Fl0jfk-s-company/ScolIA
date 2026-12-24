@@ -13,7 +13,8 @@
 //! * aucun destinataire actif : la file de repli de la nature (R-PO9).
 
 use crate::afaire::{
-    fin_de_journee, nature, ActionDeclaree, Destinataire, Var, FILE_COMPTA_BAP,
+    fin_de_journee, nature, ActionDeclaree, Destinataire, Var, FILE_ABSENCES_PERSONNEL,
+    FILE_REMPLACEMENTS, FILE_COMPTA_BAP,
     FILE_COMPTA_BAP_DIRECTION, FILE_JUSTIFICATIFS, FILE_PROTECTIONS,
 };
 use crate::service::EntDbError;
@@ -697,8 +698,65 @@ pub async fn taches_ouvertes_sql(
                 })
                 .collect())
         }
+        "rh.absence_a_valider" => {
+            // Toute absence qui attend le valideur ; aucune identité ni motif ne sort (R-AP2).
+            let lignes: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+                "SELECT a.id, ent_aujourdhui_etab($1, a.debut) FROM ent_absp_absence a
+                  WHERE a.etablissement_id = $1 AND a.cause = 'rh'
+                    AND a.etat IN ('signalee', 'declaree', 'en_instruction')
+                    AND a.fin > now() - interval '30 days'
+                    AND ($2::uuid[] IS NULL OR a.id = ANY($2))
+                  ORDER BY a.debut, a.id LIMIT 500",
+            )
+            .bind(etab)
+            .bind(objets)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+            taches_absence(conn, etab, lignes, FILE_ABSENCES_PERSONNEL).await
+        }
+        "rh.cours_a_couvrir" => {
+            // Absences (confirmées, non annulées) qui laissent un cours sans réponse aujourd'hui ou demain.
+            let lignes: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+                "SELECT i.absence_id, min(ent_aujourdhui_etab($1, i.debut))
+                   FROM ent_absp_impact i
+                   JOIN ent_absp_absence a ON a.etablissement_id = i.etablissement_id AND a.id = i.absence_id
+                  WHERE i.etablissement_id = $1 AND a.cause = 'rh'
+                    AND a.etat NOT IN ('annulee', 'signalee')
+                    AND i.type = 'seance' AND i.etat = 'a_traiter' AND i.fin > now()
+                    AND ent_aujourdhui_etab($1, i.debut) <= ent_aujourdhui_etab($1) + 1
+                    AND ($2::uuid[] IS NULL OR i.absence_id = ANY($2))
+                  GROUP BY i.absence_id ORDER BY 2, 1",
+            )
+            .bind(etab)
+            .bind(objets)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+            taches_absence(conn, etab, lignes, FILE_REMPLACEMENTS).await
+        }
         _ => Err(EntDbError::SaisieInvalide("nature sans lecture SQL")),
     }
+}
+
+/// Tâches collectives d'une absence de personnel : échéance à la fin du premier jour touché.
+async fn taches_absence(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    lignes: Vec<(Uuid, NaiveDate)>,
+    file: &str,
+) -> Result<Vec<TacheSource>, EntDbError> {
+    let mut out = Vec::new();
+    for (id, jour) in lignes {
+        out.push(TacheSource {
+            objet_id: id,
+            eleve_id: None,
+            valeurs: vec![(Var::Date, jour_fr(jour))],
+            destinataires: vec![Destinataire::File(file.into())],
+            echeance_le: Some(fin_de_journee(conn, etab, jour).await?),
+        });
+    }
+    Ok(out)
 }
 
 /// Texte d'aperçu et champs d'une carte d'action (§8.7), rendus **par le propriétaire** au moment
