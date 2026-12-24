@@ -395,3 +395,25 @@ async fn frais_d_un_eleve_sans_les_pieces_de_l_autre_parent() {
     let prof = compte(&ent, a, "prof").await;
     assert!(ent.courrier_preparer_for_actor(a, prof, "prof", m, &cible).await.is_err());
 }
+
+#[tokio::test]
+async fn un_compte_sans_nom_affiche_prepare_quand_meme() {
+    let Some(ent) = connecter().await else {
+        return;
+    };
+    let etab = Uuid::new_v4();
+    let email = format!("courriers-sans-nom-{}@ent.local", Uuid::new_v4().simple());
+    let dir = ent
+        .register_user(&email, "MotDePasse-C0-Aa9!", None, etab, "direction")
+        .await
+        .expect("compte")
+        .id;
+    let m = modele("liste_classe").expect("modèle");
+    let cible = CibleCourrier {
+        classe: Some("3C".into()),
+        ..CibleCourrier::default()
+    };
+    ent.courrier_preparer_for_actor(etab, dir, "direction", m, &cible)
+        .await
+        .expect("préparation sans nom affiché");
+}

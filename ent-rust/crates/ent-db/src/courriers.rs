@@ -357,13 +357,14 @@ async fn communs(
         "adresse_employeur",
         adresse.unwrap_or_default().replace('\n', ", "),
     );
-    let signataire: Option<String> =
+    // Un compte sans nom affiché est courant : le champ reste vide, à remplir à la main.
+    let signataire: Option<Option<String>> =
         sqlx::query_scalar("SELECT display_name FROM ent_user WHERE id = $1")
             .bind(acteur)
             .fetch_optional(&mut *conn)
             .await
             .map_err(db)?;
-    let signataire = signataire.unwrap_or_default();
+    let signataire = signataire.flatten().unwrap_or_default();
     // Le signataire proposé est la personne connectée ; elle le remplace au besoin.
     for cle in ["signataire", "chef"] {
         mettre(p, cle, signataire.clone());

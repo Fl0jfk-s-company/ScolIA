@@ -239,6 +239,10 @@ pub const SOURCES: &[&str] = &[
     include_str!("../../src/edt_t13.rs"),
     include_str!("../../src/edt_t9.rs"),
     include_str!("../../src/edt_t6.rs"),
+    include_str!("../../src/courriers.rs"),
+    include_str!("../../src/courriers_imprimes.rs"),
+    include_str!("../../src/documents_identite.rs"),
+    include_str!("../../src/parcours.rs"),
     include_str!("../../src/internat_encadrement.rs"),
 ];
 
@@ -463,6 +467,10 @@ pub const NOMS_SOURCES: &[&str] = &[
     "edt_t9.rs",
     "edt_t6.rs",
     "internat_encadrement.rs",
+    "courriers.rs",
+    "courriers_imprimes.rs",
+    "documents_identite.rs",
+    "parcours.rs",
 ];
 
 pub fn routes() -> Vec<RouteDecl> {
