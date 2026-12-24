@@ -38,6 +38,11 @@ SELECT x.etablissement_id, x.eleve_id, a.id, x.jour, x.cause, x.source_socle
      CROSS JOIN LATERAL generate_series(v.debut, v.fin, interval '1 day') j
      CROSS JOIN (VALUES ('midi'), ('soir')) k(kind)
      WHERE v.statut IN ('declaree', 'cloturee')
+       -- Un interne en stage rentre souvent dormir : son dîner reste prévu, le déjeuner seul est retiré.
+       AND NOT (k.kind = 'soir' AND EXISTS (
+             SELECT 1 FROM public.ent_eleve i
+              WHERE i.etablissement_id = v.etablissement_id AND i.id = v.eleve_id
+                AND lower(btrim(i.regime)) IN ('int', 'interne', 'i', 'internat')))
     UNION ALL
     -- Exclusion sans présence (établissement, conservatoire, accès suspendu, ou de la demi-pension).
     SELECT e.etablissement_id, e.eleve_id, j::date, 'exclusion', 'discipline', k.kind
