@@ -226,6 +226,9 @@ fn FormulairePublication(
                 options=vec![
                     ("classe".to_string(), "Une classe".to_string()),
                     ("etablissement".to_string(), "Tout l'établissement".to_string()),
+                    ("demi_pensionnaires".to_string(), "Les demi-pensionnaires".to_string()),
+                    ("internes".to_string(), "Les internes".to_string()),
+                    ("externes".to_string(), "Les externes".to_string()),
                 ]
             />
             {move || (cible.get() == "classe").then(|| match classes.get() {

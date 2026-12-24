@@ -9,11 +9,11 @@
 //! serveur décide ; l'écran traite le refus.
 //! Réactivité fine : un jeu de signaux par ligne.
 
-use chrono::NaiveDate;
+use chrono::{NaiveDate, NaiveTime};
 use ent_types::assiduite::{CorrigerLigneBody, HistoLigneDto, IncoherenceV2Dto};
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    Alerte, Annonce, Avatar, Badge, BarreAction, Bouton, ChampTexte, Dialogue, EtatVide,
+    Alerte, Annonce, Avatar, Badge, BarreAction, Bouton, Case, ChampTexte, Dialogue, EtatVide,
     FiltrePastille, Niveau, Recherche, Selection, Squelette, Statistique, TonEtat, Variante,
     ZoneTexte,
 };
@@ -31,8 +31,51 @@ use super::modele_v2::{
     MOTIFS_CORRECTION,
 };
 use crate::noyau::erreurs::ErreurChargement;
-use crate::noyau::temps::date_heure_paris;
+use crate::noyau::temps::{aujourdhui, date_heure_paris, maintenant};
 use crate::noyau::{ecriture::message_echec, reconnexion, session};
+
+/// Minutes d'avance tolérées pour valider sans confirmation (l'appel fait à la porte de la salle).
+const AVANCE_TOLEREE: i64 = 15;
+
+/// « à 15 h 35 » ou « le 18/12 à 15 h 35 » si le cours n'a pas encore commencé, sinon `None`.
+fn cours_pas_commence(jour: NaiveDate, debut: Option<NaiveTime>) -> Option<String> {
+    pas_commence(aujourdhui(), maintenant(), jour, debut?)
+}
+
+fn pas_commence(
+    auj: NaiveDate,
+    heure: NaiveTime,
+    jour: NaiveDate,
+    debut: NaiveTime,
+) -> Option<String> {
+    let a = debut.format("à %H h %M");
+    if jour > auj {
+        Some(format!("le {} {a}", jour.format("%d/%m")))
+    } else if jour == auj && (debut - heure).num_minutes() > AVANCE_TOLEREE {
+        Some(a.to_string())
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests_avance {
+    use super::*;
+
+    #[test]
+    fn seul_un_cours_a_venir_demande_confirmation() {
+        let j = |d| NaiveDate::from_ymd_opt(2026, 12, d).unwrap();
+        let h = |h, m| NaiveTime::from_hms_opt(h, m, 0).unwrap();
+        assert_eq!(
+            pas_commence(j(17), h(12, 8), j(17), h(15, 35)).as_deref(),
+            Some("à 15 h 35")
+        );
+        assert_eq!(pas_commence(j(17), h(15, 25), j(17), h(15, 35)), None);
+        assert_eq!(pas_commence(j(17), h(18, 0), j(17), h(15, 35)), None);
+        assert!(pas_commence(j(17), h(18, 0), j(18), h(8, 0)).is_some());
+        assert_eq!(pas_commence(j(17), h(8, 0), j(16), h(15, 35)), None);
+    }
+}
 
 /// Signaux d'une ligne.
 #[derive(Clone, Copy)]
@@ -50,7 +93,7 @@ struct EchecEnvoi {
 }
 
 #[component]
-pub fn FeuilleAppel(creneau_id: Uuid, jour: NaiveDate) -> impl IntoView {
+pub fn FeuilleAppel(creneau_id: Uuid, jour: NaiveDate, debut: Option<NaiveTime>) -> impl IntoView {
     let dernier = RwSignal::new(None::<String>);
     let echec = RwSignal::new(None::<EchecEnvoi>);
     // `ouvrir_appel` est idempotent : il crée l'appel au premier accès puis le renvoie ; la lecture
@@ -88,7 +131,7 @@ pub fn FeuilleAppel(creneau_id: Uuid, jour: NaiveDate) -> impl IntoView {
                     echec.set(None);
                     feuille.refetch();
                 });
-                view! { <EcranFeuille feuille=f echec=echec on_fait=fait recharger=recharger/> }.into_any()
+                view! { <EcranFeuille feuille=f echec=echec on_fait=fait recharger=recharger en_avance=cours_pas_commence(jour, debut)/> }.into_any()
             }
         }}
     }
@@ -96,6 +139,8 @@ pub fn FeuilleAppel(creneau_id: Uuid, jour: NaiveDate) -> impl IntoView {
 
 #[component]
 fn EcranFeuille(
+    /// Heure de début d'un cours pas encore commencé : la validation demande une confirmation de plus.
+    en_avance: Option<String>,
     feuille: FeuilleV2,
     echec: RwSignal<Option<EchecEnvoi>>,
     on_fait: Callback<()>,
@@ -123,6 +168,8 @@ fn EcranFeuille(
     let envoi = RwSignal::new(None::<(usize, usize)>);
     let blocages = RwSignal::new(Vec::<String>::new());
     let confirmation = RwSignal::new(false);
+    let avance_confirmee = RwSignal::new(false);
+    let attend_avance = en_avance.is_some();
 
     let etats = Memo::new(move |_| {
         eleves.with_value(|e| {
@@ -673,10 +720,21 @@ fn EcranFeuille(
                 <p class="dialogue__avert">
                     "Une fois l'appel fait, les absences sont transmises à la vie scolaire. Vous pourrez corriger une ligne le jour même."
                 </p>
+                {en_avance.clone().map(|quand| view! {
+                    <Alerte niveau=Niveau::Avertissement titre=format!("Ce cours n'a pas commencé ({quand})")>
+                        <p>"Les familles des élèves notés absents seraient prévenues avant même le début du cours."</p>
+                    </Alerte>
+                    <Case id="appel-avance" libelle="Je valide quand même l'appel maintenant" coche=avance_confirmee/>
+                })}
             </div>
             <div class="dialogue__actions">
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| confirmation.set(false))>"Annuler"</Bouton>
-                <Bouton on_click=Callback::new(move |_| enregistrer())>"Confirmer : appel fait"</Bouton>
+                <Bouton
+                    desactive=Signal::derive(move || attend_avance && !avance_confirmee.get())
+                    on_click=Callback::new(move |_| enregistrer())
+                >
+                    "Confirmer : appel fait"
+                </Bouton>
             </div>
         </Dialogue>
 

@@ -75,6 +75,12 @@ pub fn PageAppel() -> impl IntoView {
             .and_then(|l| l.into_iter().find(|c| c.id == id))
     });
 
+    // Séances déjà appelées : `None` si on ne le sait pas, l'écran dit alors seulement « Passé ».
+    let appels_faits = LocalResource::new(move || {
+        let j = jour.get();
+        async move { session::client().mes_appels_faits(j).await.ok() }
+    });
+
     // Libellé et effectif de la classe issus du référentiel scolaire (sans effet sur la
     // logique d'appel) : chargés seulement quand une séance est ouverte ; en cas d'échec ou
     // de classe inconnue du référentiel, l'écran reste celui d'avant.
@@ -170,10 +176,11 @@ pub fn PageAppel() -> impl IntoView {
         {move || match (creneau_id.get(), creneaux.get()) {
             (_, None) => view! { <Squelette lignes=4 libelle="Chargement des séances…"/> }.into_any(),
             (_, Some(Err(e))) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| creneaux.refetch())/> }.into_any(),
-            (None, Some(Ok(list))) => view! { <ChoixSeance creneaux=list enseignements=enseignements.get().unwrap_or_default() jour=jour.get()/> }.into_any(),
+            (None, Some(Ok(list))) => view! { <ChoixSeance creneaux=list enseignements=enseignements.get().unwrap_or_default() faits=appels_faits.get().flatten() jour=jour.get()/> }.into_any(),
             (Some(id), Some(Ok(list))) => {
-                if list.iter().any(|c| c.id == id) {
-                    view! { <feuille::FeuilleAppel creneau_id=id jour=jour.get()/> }.into_any()
+                if let Some(c) = list.iter().find(|c| c.id == id) {
+                    let debut = crate::noyau::temps::lire_heure(&c.heure_debut);
+                    view! { <feuille::FeuilleAppel creneau_id=id jour=jour.get() debut=debut/> }.into_any()
                 } else {
                     view! {
                         <EtatVide
@@ -192,10 +199,26 @@ pub fn PageAppel() -> impl IntoView {
     }
 }
 
+/// Ce que dit la pastille d'une séance : l'appel fait ou à faire, comme sur l'accueil.
+fn etat_seance(m: Option<Moment>, fait: Option<bool>) -> Option<(&'static str, TonEtat)> {
+    if fait == Some(true) {
+        return Some(("Appel fait", TonEtat::Ok));
+    }
+    match m {
+        Some(Moment::EnCours) => Some(("En cours", TonEtat::Info)),
+        Some(Moment::Terminee) if fait == Some(false) => {
+            Some(("Appel à faire", TonEtat::Avertissement))
+        }
+        Some(Moment::Terminee) => Some(("Passé", TonEtat::Neutre)),
+        _ => None,
+    }
+}
+
 #[component]
 fn ChoixSeance(
     creneaux: Vec<Creneau>,
     enseignements: Vec<EnseignementApi>,
+    faits: Option<Vec<Uuid>>,
     jour: NaiveDate,
 ) -> impl IntoView {
     if creneaux.is_empty() {
@@ -216,6 +239,7 @@ fn ChoixSeance(
                     .into_iter()
                     .map(|c| {
                         let m = est_aujourdhui.then(|| moment(&c, heure));
+                        let fait = faits.as_ref().map(|f| f.contains(&c.id));
                         let lien = lien_appel(&c, jour);
                         let salle = c.salle.clone().filter(|s| !s.is_empty()).map(|s| format!("Salle {s}"));
                         let effectif = enseignement_du_creneau(&enseignements, &c.classe, &c.matiere_libelle)
@@ -236,11 +260,7 @@ fn ChoixSeance(
                                             }
                                         }</span>
                                     </span>
-                                    {match m {
-                                        Some(Moment::EnCours) => Some(view! { <Badge libelle="En cours" ton=TonEtat::Info/> }),
-                                        Some(Moment::Terminee) => Some(view! { <Badge libelle="Terminé"/> }),
-                                        _ => None,
-                                    }}
+                                    {etat_seance(m, fait).map(|(libelle, ton)| view! { <Badge libelle=libelle ton=ton/> })}
                                     <Icone nom=NomIcone::ChevronDroite petite=true/>
                                 </a>
                             </li>

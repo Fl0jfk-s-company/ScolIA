@@ -37,6 +37,7 @@ pub mod assiduite_as11;
 pub mod assiduite_as11b;
 pub mod assiduite_as9b;
 mod assiduite_attendus;
+mod notification_reglages;
 mod assiduite_tableau;
 pub mod sante_acc;
 pub mod accompagnement;

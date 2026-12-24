@@ -1770,6 +1770,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_postbac_unite_journal", "structure_scolaire", Portee::Etablissement),
     t("ent_poste_service", "personnels", Portee::Etablissement),
     t("ent_preference_notification", "communication_technique", Portee::Etablissement).perso().export(),
+    t("ent_preference_notification_ligne", "communication_technique", Portee::Etablissement).perso().export(),
     t("ent_preinscription_verification", "inscriptions", Portee::Etablissement).perso().neutralise(N_PURGE).exc(Exception::SansRls, "jeton de vérification d'e-mail résolu avant de connaître l'établissement (lien reçu par e-mail)"),
     t("ent_prestataire", "sorties_voyages", Portee::Etablissement),
     t("ent_prestataire_adresse", "sorties_voyages", Portee::Etablissement).perso(),

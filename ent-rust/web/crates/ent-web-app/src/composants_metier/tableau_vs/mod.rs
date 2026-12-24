@@ -37,9 +37,9 @@ use crate::noyau::session;
 use crate::noyau::temps::lire_heure;
 use modele::{
     appliquer, depuis, disposition, est_epinglee, est_prise, heure_courte, libelle_categorie,
-    libelle_compteur, libelle_detail, lignes_visibles, moment, nom_complet, limiter_aux_classes, regrouper, titre_ligne,
-    vers_preference, Modif, Moment, Panneau, PanneauAffiche, Regroupement, ISSUES_ALERTE,
-    ISSUES_CONTACT, RAISONS_A_LA_PLACE, RAISONS_PREVENIR,
+    libelle_compteur, libelle_detail, lignes_visibles, limiter_aux_classes, moment, nom_complet,
+    regrouper, titre_ligne, vers_preference, Modif, Moment, Panneau, PanneauAffiche, Regroupement,
+    ISSUES_ALERTE, ISSUES_CONTACT, RAISONS_A_LA_PLACE, RAISONS_PREVENIR,
 };
 
 /// Période du rafraîchissement automatique.
@@ -109,24 +109,6 @@ fn focus_dans_le_tableau() -> bool {
     }
 }
 
-const CLE_PERIMETRE: &str = "scolia-tdb-tout-etablissement";
-
-fn lire_perimetre() -> bool {
-    #[cfg(target_arch = "wasm32")]
-    if let Some(Ok(Some(s))) = web_sys::window().map(|w| w.local_storage()) {
-        return s.get_item(CLE_PERIMETRE).ok().flatten().as_deref() == Some("1");
-    }
-    false
-}
-
-fn ecrire_perimetre(tout: bool) {
-    #[cfg(target_arch = "wasm32")]
-    if let Some(Ok(Some(s))) = web_sys::window().map(|w| w.local_storage()) {
-        let _ = s.set_item(CLE_PERIMETRE, if tout { "1" } else { "0" });
-    }
-    let _ = (tout, CLE_PERIMETRE);
-}
-
 #[component]
 pub fn TableauVieScolaire() -> impl IntoView {
     let moteur = use_droits_moteur();
@@ -190,9 +172,8 @@ pub fn TableauVieScolaire() -> impl IntoView {
     // Repli sans épingler : valable le temps de la page, en mode automatique seulement.
     let replis_auto = RwSignal::new(Vec::<Panneau>::new());
     let tout_voir = RwSignal::new(Vec::<Panneau>::new());
-    // EQ021 : la file s'ouvre sur les classes du CPE référent ; le choix d'élargir est gardé sur ce poste.
+    // EQ021 : la file s'ouvre sur les classes du CPE référent ; le bouton élargit à tout l'établissement.
     let tout_etablissement = RwSignal::new(false);
-    Effect::new(move |_| tout_etablissement.set(lire_perimetre()));
     let dispo_ouverte = RwSignal::new(false);
 
     let heure = Memo::new(move |_| {
@@ -307,7 +288,6 @@ pub fn TableauVieScolaire() -> impl IntoView {
                             aria-pressed=move || tout_etablissement.get().to_string()
                             on:click=move |_| {
                                 tout_etablissement.update(|t| *t = !*t);
-                                ecrire_perimetre(tout_etablissement.get_untracked());
                             }>
                             {move || if tout_etablissement.get() { "Voir mes classes" } else { "Voir tout l'établissement" }}
                         </button>

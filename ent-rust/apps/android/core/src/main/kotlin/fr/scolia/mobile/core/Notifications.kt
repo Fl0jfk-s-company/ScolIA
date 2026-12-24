@@ -22,6 +22,25 @@ data class PreferencesNotif(
     @SerialName("calme_fin") val calmeFin: Int? = null,
 )
 
+/** Un des quatre sujets (`absences`, `travail`, `argent`, `vie`) ; `personnalise = false` : il suit le réglage général. */
+@Serializable
+data class LigneNotif(
+    val ligne: String,
+    val personnalise: Boolean = false,
+    val email: Boolean = true,
+    val sms: Boolean = false,
+    val push: Boolean = true,
+    val quotidien: Boolean = false,
+)
+
+/** `GET|PUT /notifications/reglages-fins`. */
+@Serializable
+data class ReglagesFinsNotif(
+    @SerialName("calme_we_debut") val calmeWeDebut: Int? = null,
+    @SerialName("calme_we_fin") val calmeWeFin: Int? = null,
+    val lignes: List<LigneNotif> = emptyList(),
+)
+
 /** `GET /notifications/envois` : un envoi récent à moi-même. */
 @Serializable
 data class EnvoiNotif(
@@ -81,6 +100,16 @@ object Notifications {
             calmeFin = if (fin.isBlank()) null else minutes(fin),
         )
 
+    fun libelleSujet(code: String) = when (code) {
+        "absences" -> "Absences et retards"
+        "travail" -> "Notes et travail"
+        "argent" -> "Argent et documents"
+        else -> "Vie de l'établissement"
+    }
+
+    /** Un sujet personnalisé garde au moins un canal. */
+    fun sujetSansCanal(r: ReglagesFinsNotif) = r.lignes.any { it.personnalise && !it.email && !it.sms && !it.push }
+
     fun libelleCanal(c: String) = when (c) {
         "email" -> "E-mail"
         "sms" -> "SMS"
@@ -113,6 +142,12 @@ suspend fun ApiClient.mesPreferencesNotif(): PreferencesNotif =
 /** Remplace les réglages ; `cle` : même clé pour le même réglage tant que l'issue est incertaine. */
 suspend fun ApiClient.definirPreferencesNotif(p: PreferencesNotif, cle: String? = null): PreferencesNotif =
     put("/notifications/preferences", json.encodeToString(PreferencesNotif.serializer(), p), PreferencesNotif.serializer(), cle = cle)
+
+suspend fun ApiClient.mesReglagesFinsNotif(): ReglagesFinsNotif =
+    get("/notifications/reglages-fins", ReglagesFinsNotif.serializer())
+
+suspend fun ApiClient.definirReglagesFinsNotif(r: ReglagesFinsNotif, cle: String? = null): ReglagesFinsNotif =
+    put("/notifications/reglages-fins", json.encodeToString(ReglagesFinsNotif.serializer(), r), ReglagesFinsNotif.serializer(), cle = cle)
 
 suspend fun ApiClient.mesEnvoisNotif(): List<EnvoiNotif> =
     get("/notifications/envois", ListSerializer(EnvoiNotif.serializer()))

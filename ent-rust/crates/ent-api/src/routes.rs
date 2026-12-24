@@ -589,6 +589,7 @@ pub fn router() -> Router<AppState> {
         .route("/eleves/{id}/edt", get(list_edt_eleve))
         .route("/eleves/{id}/edt.ics", get(export_edt_eleve_ics))
         .route("/edt/mes-creneaux", get(list_mes_creneaux))
+        .route("/edt/mes-creneaux/appels-faits", get(list_mes_appels_faits))
         .route("/edt/mes-creneaux.ics", get(export_mes_creneaux_ics))
         .route(
             "/edt/calendrier-ab",
@@ -8524,6 +8525,24 @@ async fn list_mes_creneaux(
     Ok(Json(
         enrich_edt_creneaux(&state, session.etablissement_id, list.iter().map(VersDto::vers_dto).collect()).await?,
     ))
+}
+
+async fn list_mes_appels_faits(
+    State(state): State<AppState>,
+    session: EntSession,
+    Query(q): Query<VsAbsencesQuery>,
+) -> Result<Json<Vec<Uuid>>, (StatusCode, String)> {
+    session.require_faire_appel()?;
+    let jour = match q.jour {
+        Some(j) => j,
+        None => state.ent.aujourdhui_etablissement(session.etablissement_id).await.map_err(map_db)?,
+    };
+    state
+        .ent
+        .mes_appels_faits(session.etablissement_id, session.user_id, &session.role, jour)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn list_edt_exceptions(

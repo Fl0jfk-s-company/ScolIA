@@ -257,6 +257,9 @@ pub enum TypeCritere {
     Niveau,
     Classe,
     Groupe,
+    DemiPensionnaires,
+    Internes,
+    Externes,
 }
 
 impl TypeCritere {
@@ -266,6 +269,9 @@ impl TypeCritere {
             Self::Niveau => "niveau",
             Self::Classe => "classe",
             Self::Groupe => "groupe",
+            Self::DemiPensionnaires => "demi_pensionnaires",
+            Self::Internes => "internes",
+            Self::Externes => "externes",
         }
     }
 
@@ -275,6 +281,9 @@ impl TypeCritere {
             "niveau" => Some(Self::Niveau),
             "classe" => Some(Self::Classe),
             "groupe" => Some(Self::Groupe),
+            "demi_pensionnaires" => Some(Self::DemiPensionnaires),
+            "internes" => Some(Self::Internes),
+            "externes" => Some(Self::Externes),
             _ => None,
         }
     }
@@ -301,7 +310,16 @@ pub fn valider_criteres(criteres: &[CritereAudience]) -> Result<(), PublicationR
     }
     for c in criteres {
         match (c.type_, c.cible_id) {
-            (TypeCritere::Etablissement, None) => {}
+            (
+                TypeCritere::Etablissement
+                | TypeCritere::DemiPensionnaires
+                | TypeCritere::Internes
+                | TypeCritere::Externes,
+                None,
+            ) => {}
+            (TypeCritere::DemiPensionnaires | TypeCritere::Internes | TypeCritere::Externes, Some(_)) => {
+                return Err(PublicationRefus("ce critère n'a pas de cible"))
+            }
             (TypeCritere::Etablissement, Some(_)) => {
                 return Err(PublicationRefus("l'établissement entier n'a pas de cible"))
             }

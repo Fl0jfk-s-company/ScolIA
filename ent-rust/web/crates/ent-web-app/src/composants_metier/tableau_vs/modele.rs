@@ -139,8 +139,7 @@ pub fn limiter_aux_classes(file: &FileDuMatinDto) -> FileDuMatinDto {
     }
     f.entrees.retain(|e| {
         est_urgent(&e.categorie)
-            || e
-                .classe
+            || e.classe
                 .as_ref()
                 .or(e.classe_seance.as_ref())
                 .is_none_or(|c| file.mes_classes.contains(c))
@@ -597,7 +596,11 @@ mod tests {
             e("urgence", Some("2nde1")),
             e("appel_non_fait", None),
         ]);
-        assert_eq!(limiter_aux_classes(&f).entrees.len(), 4, "sans référent, on voit tout");
+        assert_eq!(
+            limiter_aux_classes(&f).entrees.len(),
+            4,
+            "sans référent, on voit tout"
+        );
         f.mes_classes = vec!["4B".into()];
         assert_eq!(limiter_aux_classes(&f).entrees.len(), 3);
     }

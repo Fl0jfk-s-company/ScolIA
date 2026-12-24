@@ -428,7 +428,9 @@ fn SectionRegime() -> impl IntoView {
             match session::client().appliquer_regime_repas(&ids, date).await {
                 Ok(v) => {
                     let n = v["eleves"].as_u64().unwrap_or(0);
-                    message.set(Some(Ok(format!("Jours de repas mis à jour pour {n} élève(s)."))));
+                    message.set(Some(Ok(format!(
+                        "Jours de repas mis à jour pour {n} élève(s)."
+                    ))));
                     version.update(|v| *v += 1);
                 }
                 Err(e) => message.set(Some(Err(crate::noyau::ecriture::message_echec(e)))),

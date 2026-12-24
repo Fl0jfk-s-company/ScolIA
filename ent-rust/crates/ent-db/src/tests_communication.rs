@@ -1071,3 +1071,50 @@ async fn eleve_majeur_signe_lui_meme_et_sondage() {
     assert!(ent.creer_formulaire(etab, adm, role, mauvais).await.is_err());
     reset(&ent, etab).await;
 }
+
+/// EQ019 : on écrit aux demi-pensionnaires sans désigner de classe.
+#[tokio::test]
+async fn campagne_par_regime_sans_cible() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let etab = cast.etablissement_id;
+    let (adm, role) = dir(&cast);
+    sqlx::query("UPDATE ent_eleve SET regime = 'DP' WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab).bind(cast.eleve_lea_id).execute(ent.pool_verif()).await.unwrap();
+    let mut n = nouvelle(Uuid::new_v4(), &["email"]);
+    n.audience = "demi_pensionnaires".into();
+    let avec_cible = ent.creer_campagne(etab, adm, role, n.clone()).await;
+    assert!(matches!(avec_cible, Err(EntDbError::SaisieInvalide(_))), "{avec_cible:?}");
+    n.cible_ids = Vec::new();
+    let camp = ent.creer_campagne(etab, adm, role, n).await.expect("brouillon");
+    let ap = ent.apercu_campagne(etab, adm, role, camp.id).await.expect("aperçu");
+    assert!(ap.nb_eleves >= 1);
+}
+
+/// EQ010 et EQ037 : un sujet se règle à part, et une alerte n'est jamais retenue.
+#[tokio::test]
+async fn reglages_par_sujet_et_alertes_jamais_retenues() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let (etab, parent) = (cast.etablissement_id, cast.parent_lea.user_id);
+    let mut r = ent.mes_reglages_fins_notification(etab, parent).await.expect("lire");
+    assert_eq!(r.lignes.len(), 4);
+    assert!(r.lignes.iter().all(|l| !l.personnalise));
+    let l = &mut r.lignes[0];
+    (l.personnalise, l.email, l.sms, l.push) = (true, false, false, false);
+    assert!(ent.definir_reglages_fins_notification(etab, parent, r.clone()).await.is_err(), "aucun canal refusé");
+    let l = &mut r.lignes[0];
+    l.push = true;
+    (r.calme_we_debut, r.calme_we_fin) = (Some(22 * 60), Some(10 * 60));
+    let lu = ent.definir_reglages_fins_notification(etab, parent, r.clone()).await.expect("écrire");
+    assert_eq!(lu, r);
+    let mut c = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+    let (absences, we) = crate::notification_reglages::pour_nature(&mut c, etab, parent, "absence_constatee").await.unwrap();
+    assert!(!absences.email && absences.push);
+    assert_eq!(we, Some((22 * 60, 10 * 60)));
+    let (alerte, we) = crate::notification_reglages::pour_nature(&mut c, etab, parent, "infirmerie_passage").await.unwrap();
+    assert!(alerte.calme_debut.is_none() && alerte.resume == "immediat" && we.is_none());
+    drop(c);
+    // La base est partagée entre les tests : la personne retrouve ses réglages de départ.
+    r.lignes[0].personnalise = false;
+    (r.calme_we_debut, r.calme_we_fin) = (None, None);
+    ent.definir_reglages_fins_notification(etab, parent, r).await.expect("rétablir");
+}

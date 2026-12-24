@@ -337,7 +337,8 @@ pub(crate) async fn planifier_envois(
     let Some(contacts) = contacts_de(conn, e.etablissement_id, e.user_id).await? else {
         return Ok(0);
     };
-    let pref = preferences_de(conn, e.etablissement_id, e.user_id).await?;
+    let (pref, we) =
+        crate::notification_reglages::pour_nature(conn, e.etablissement_id, e.user_id, e.kind).await?;
     let canaux = canaux_disponibles(
         &pref,
         e.canaux_voulus,
@@ -361,7 +362,8 @@ pub(crate) async fn planifier_envois(
     let mut crees = 0usize;
     for canal in canaux {
         let regroupable = e.regroupable && canal != "sms";
-        let cible = echeance_locale(&pref, canal, regroupable, local);
+        let cible =
+            crate::notification_reglages::echeance_avec_we(&pref, we, canal, regroupable, local);
         let r = sqlx::query(
             "INSERT INTO ent_notification_envoi
                 (id, etablissement_id, destinataire_user_id, canal, kind, titre, corps, eleve_id,
