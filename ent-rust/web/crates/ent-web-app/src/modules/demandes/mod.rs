@@ -6,11 +6,17 @@
 //! ce qu'il reçoit et laisse le serveur répondre 403 : un rôle refusé voit « accès refusé », jamais un écran vide trompeur.
 //! Charte : fond `#F5F5F7`, un seul accent bleu, tableaux denses pour la saisie, tuiles pour les tableaux de bord.
 
+pub mod dossier;
 pub mod modele;
+pub mod reglages;
+
+pub use dossier::{PageDossier, PageRegistreSst};
+pub use reglages::PageReglagesDemandes;
 
 use ent_types::demandes::{
-    DecisionHseDto, DemandeFile, DepotDemandeDto, DepotHseDto, EtatDemandeDto, Guichet,
-    LigneCopiesDto, LigneHseDto, MaDemande, NatureGuichet, SeanceDto, ValidationCopiesDto,
+    ChampDepot, ChampGuichet, DecisionHseDto, DemandeFile, DepotDemandeDto, DepotHseDto,
+    EtatDemandeDto, Guichet, LigneCopiesDto, LigneHseDto, MaDemande, NatureGuichet, SeanceDto,
+    ValidationCopiesDto,
 };
 use ent_types::vie_scolaire::EnfantFamilleDto;
 use ent_web_ui::{
@@ -25,9 +31,9 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use modele::{
-    controler_hse, filtrer_natures, heures_vers_quarts, libelle_decision, libelle_etat_copies,
-    libelle_motif_hse, libelle_statut, peut_annuler, quarts_vers_texte, MOTIFS_DECISION,
-    MOTIFS_HSE,
+    controler_hse, filtrer_natures, heures_vers_quarts, libelle_champ, libelle_decision,
+    libelle_etat_copies, libelle_motif_hse, libelle_option, libelle_statut, lire_champ,
+    peut_annuler, quarts_vers_texte, MOTIFS_DECISION, MOTIFS_HSE,
 };
 
 // ───────────────────────── Faire une demande (porte unique) ─────────────────────────
@@ -156,6 +162,14 @@ fn FormulaireDepot(
             Ok(Vec::new())
         }
     });
+    // Une valeur saisie par information demandée par la démarche.
+    let saisies: Vec<(ChampGuichet, RwSignal<String>)> = nature
+        .champs
+        .iter()
+        .map(|c| (c.clone(), RwSignal::new(String::new())))
+        .collect();
+    let champs_vue = saisies.clone();
+    let saisies = StoredValue::new(saisies);
     let code = nature.code.clone();
     let titre = nature.libelle.clone();
     let accueil = nature.message_accueil.clone();
@@ -179,6 +193,7 @@ fn FormulaireDepot(
                 }}
             })}
             <ChampTexte id="depot-objet" libelle="Objet (en une phrase)" valeur=objet requis=true/>
+            {champs_vue.into_iter().map(|(c, v)| view! { <ChampDemande champ=c valeur=v/> }).collect_view()}
             <ZoneTexte id="depot-texte" libelle="Précisions" valeur=texte/>
             <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                 if objet.get_untracked().trim().is_empty() {
@@ -189,12 +204,23 @@ fn FormulaireDepot(
                     erreur.set(Some("Choisissez l'enfant concerné.".into()));
                     return;
                 }
+                let mut valeurs = Vec::new();
+                for (c, v) in saisies.get_value() {
+                    match lire_champ(&c, &v.get_untracked()) {
+                        Ok(Some(valeur)) => valeurs.push(ChampDepot { champ: c.code.clone(), rang: 0, valeur }),
+                        Ok(None) => {}
+                        Err(m) => {
+                            erreur.set(Some(m));
+                            return;
+                        }
+                    }
+                }
                 erreur.set(None);
                 let depot = DepotDemandeDto {
                     nature_code: code.clone(),
                     objet: objet.get_untracked(),
                     texte: Some(texte.get_untracked()).filter(|t| !t.trim().is_empty()),
-                    valeurs: vec![],
+                    valeurs,
                     eleve_id: eleve.get_untracked().parse::<Uuid>().ok(),
                 };
                 ecriture.lancer(async move {
@@ -205,6 +231,32 @@ fn FormulaireDepot(
             })>"Envoyer la demande"</Bouton>
             <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| choisie.set(None))>"Fermer"</Bouton>
         </section>
+    }
+}
+
+#[component]
+fn ChampDemande(champ: ChampGuichet, valeur: RwSignal<String>) -> impl IntoView {
+    let id = format!("depot-champ-{}", champ.code);
+    let libelle = libelle_champ(&champ.code);
+    let requis = champ.obligatoire;
+    match champ.genre.as_str() {
+        "liste" => {
+            let mut options = vec![(String::new(), "Choisissez".to_string())];
+            options.extend(champ.options.iter().map(|o| (o.clone(), libelle_option(o))));
+            view! { <Selection id=id libelle=libelle valeur=valeur options=options requis=requis/> }.into_any()
+        }
+        "oui_non" => view! {
+            <label class="ui-case">
+                <input type="checkbox" id=id prop:checked=move || valeur.get() == "oui"
+                    on:change=move |ev| valeur.set(if event_target_checked(&ev) { "oui".into() } else { String::new() })/>
+                <span>{libelle}</span>
+            </label>
+        }
+        .into_any(),
+        "date" => view! { <ChampTexte id=id libelle=libelle valeur=valeur genre="date" requis=requis/> }.into_any(),
+        "heure" => view! { <ChampTexte id=id libelle=libelle valeur=valeur genre="time" requis=requis/> }.into_any(),
+        "entier" => view! { <ChampTexte id=id libelle=libelle valeur=valeur genre="number" inputmode="numeric" requis=requis/> }.into_any(),
+        _ => view! { <ChampTexte id=id libelle=libelle valeur=valeur requis=requis/> }.into_any(),
     }
 }
 
@@ -256,7 +308,7 @@ fn LigneMaDemande(d: MaDemande, ecriture: Ecriture) -> impl IntoView {
     view! {
         <li class="ui-liste__element">
             <div class="ui-liste__principal">
-                <span class="ui-liste__titre">{objet.unwrap_or_else(|| "Demande".to_string())}</span>
+                <a class="ui-liste__titre" href=format!("/web/demandes/{id}")>{objet.unwrap_or_else(|| "Demande".to_string())}</a>
                 <span class="ui-liste__detail">{format!("{numero} · {etat}")}</span>
             </div>
             {annulable.then(|| view! {
@@ -337,7 +389,7 @@ fn LigneFile(d: DemandeFile, ecriture: Ecriture) -> impl IntoView {
     view! {
         <tr>
             <th scope="row">{numero}</th>
-            <td>{objet.unwrap_or_default()}</td>
+            <td><a href=format!("/web/demandes/{id}")>{objet.unwrap_or_else(|| "Ouvrir".to_string())}</a></td>
             <td>{libelle_statut(&statut)}</td>
             <td>{urgence}</td>
             <td>

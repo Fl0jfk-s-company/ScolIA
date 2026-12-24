@@ -209,6 +209,9 @@ pub const MES_DEMANDES: &str = "/web/demandes/mes";
 pub const MA_FILE: &str = "/web/demandes/file";
 pub const DEMANDES_HSE: &str = "/web/demandes/hse";
 pub const DEMANDES_COPIES: &str = "/web/demandes/copies";
+/// Registre de santé et de sécurité au travail (personnel) et réglage des demandes (`demandes.parametrer`).
+pub const REGISTRE_SST: &str = "/web/demandes/registre-sst";
+pub const REGLAGES_DEMANDES: &str = "/web/demandes/reglages";
 /// Protections (adresses à protéger, « ne pas solliciter ») : direction, le serveur reste juge.
 pub const PROTECTIONS: &str = "/web/direction/protections";
 /// Fiches reliées (transverse « individu ») : `personnes.individu.relier` ; « Mes autres comptes » sous le compte.
@@ -364,6 +367,18 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Agenda,
         ));
         v.push(entree("Copies", DEMANDES_COPIES, NomIcone::Ecole));
+        v.push(entree(
+            "Santé et sécurité au travail",
+            REGISTRE_SST,
+            NomIcone::Personne,
+        ));
+    }
+    if moteur.a("demandes.parametrer") {
+        v.push(entree(
+            "Réglage des demandes",
+            REGLAGES_DEMANDES,
+            NomIcone::Messages,
+        ));
     }
     if droits.personnel || droits.portail_famille || droits.mes_absences {
         v.push(entree("Mon agenda", MON_AGENDA, NomIcone::Agenda));
@@ -1097,6 +1112,7 @@ mod tests {
                 MA_FILE,
                 DEMANDES_HSE,
                 DEMANDES_COPIES,
+                REGISTRE_SST,
                 MON_AGENDA,
                 EMPLOI_DU_TEMPS,
                 EDT_SEMAINE,
@@ -1133,6 +1149,7 @@ mod tests {
                 MA_FILE,
                 DEMANDES_HSE,
                 DEMANDES_COPIES,
+                REGISTRE_SST,
                 MON_AGENDA,
                 EMPLOI_DU_TEMPS,
                 EDT_SEMAINE,
@@ -1168,6 +1185,7 @@ mod tests {
                 MA_FILE,
                 DEMANDES_HSE,
                 DEMANDES_COPIES,
+                REGISTRE_SST,
                 MON_AGENDA,
                 EDT_SEMAINE,
                 CLASSES,
@@ -1236,6 +1254,7 @@ mod tests {
                 MA_FILE,
                 DEMANDES_HSE,
                 DEMANDES_COPIES,
+                REGISTRE_SST,
                 MON_AGENDA,
                 EMPLOI_DU_TEMPS,
                 EDT_SEMAINE,

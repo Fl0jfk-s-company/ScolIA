@@ -47,8 +47,17 @@ struct EcranDemandes: View {
     @State private var confirmerAnnulation = false
     @State private var confirmerPrise = false
     @State private var envoi = false
+    @State private var ouverte: String?
 
     var body: some View {
+        if let id = ouverte {
+            DossierDemandeVue(modele: modele, id: id) { ouverte = nil; version += 1 }
+        } else {
+            liste
+        }
+    }
+
+    private var liste: some View {
         List {
             if let i = info { Section { Text(i).accessibilityAddTraits(.updatesFrequently) } }
             if let e = erreur { Section { MessageErreur(texte: e) } }
@@ -63,7 +72,7 @@ struct EcranDemandes: View {
                     if l.isEmpty { Text("Aucune demande.").font(.subheadline) }
                     ForEach(l) { d in
                         HStack {
-                            Ligne(titre: Demandes.titre(d), detail: Demandes.detail(d))
+                            Button { ouverte = d.id } label: { Ligne(titre: Demandes.titre(d), detail: Demandes.detail(d)) }.buttonStyle(.plain)
                             if Demandes.annulable(d) {
                                 Spacer()
                                 Button("Annuler") { erreur = nil; annulation = d; confirmerAnnulation = true }.buttonStyle(.bordered)
@@ -83,7 +92,7 @@ struct EcranDemandes: View {
                     if l.isEmpty { Text("Aucune demande dans votre file.").font(.subheadline) }
                     ForEach(l) { d in
                         HStack {
-                            Ligne(titre: Demandes.titreFile(d), detail: Demandes.detailFile(d))
+                            Button { ouverte = d.id } label: { Ligne(titre: Demandes.titreFile(d), detail: Demandes.detailFile(d)) }.buttonStyle(.plain)
                             if Demandes.prenable(d) {
                                 Spacer()
                                 Button("Prendre") { erreur = nil; prise = d; confirmerPrise = true }.buttonStyle(.bordered)
@@ -138,20 +147,36 @@ private struct DeposerDemande: View {
     @State private var erreur: String?
     @State private var envoi = false
     @State private var confirmer = false
+    @State private var saisies: [String: String] = [:]
 
-    private var corps: DepotDemandeBody? { Demandes.corps(nature: choisie, objet: objet, texte: texte) }
+    private var corps: DepotDemandeBody? { Demandes.corps(nature: choisie, objet: objet, texte: texte, saisies: saisies) }
 
     var body: some View {
         Chargeur(modele: modele, cle: "demandes-guichet", charger: { direct(try await modele.client!.guichetDemandes()) }) { g, _ in
             Text(Demandes.avertissementUrgence).font(.footnote)
             Text("Que souhaitez-vous demander ?").font(.headline)
             ForEach(Demandes.nomsDeposables(g), id: \.code) { n in
-                Button { choisie = n; erreur = nil } label: {
+                Button { choisie = n; erreur = nil; saisies = [:] } label: {
                     Ligne(titre: (choisie?.code == n.code ? "● " : "○ ") + n.libelle, detail: Demandes.descriptionNature(n))
                 }.buttonStyle(.plain)
             }
             let web = Demandes.surLeWeb(g)
             if !web.isEmpty { Text("Sur le web : " + web.map(\.libelle).joined(separator: ", ") + ".").font(.footnote) }
+            ForEach(choisie?.champs ?? [], id: \.code) { c in
+                let libelle = Demandes.libelleChamp(c.code) + (c.obligatoire ? " *" : "")
+                let saisie = Binding(get: { saisies[c.code] ?? "" }, set: { saisies[c.code] = $0 })
+                switch c.genre {
+                case "liste":
+                    Picker(libelle, selection: saisie) {
+                        Text("Choisissez").tag("")
+                        ForEach(c.options, id: \.self) { Text(Demandes.enMots($0)).tag($0) }
+                    }
+                case "oui_non":
+                    Toggle(libelle, isOn: Binding(get: { saisies[c.code] == "oui" }, set: { saisies[c.code] = $0 ? "oui" : "" }))
+                default:
+                    TextField(libelle, text: saisie)
+                }
+            }
             TextField("Objet", text: $objet)
             TextField("Précisions (facultatif)", text: $texte, axis: .vertical).lineLimit(3...8)
             if let e = erreur { MessageErreur(texte: e) }
@@ -172,6 +197,55 @@ private struct DeposerDemande: View {
         if let r = await ecrire(modele, Demandes.intentionDepot(b), erreur: { erreur = $0 }, { c, k in try await c.deposerDemande(b, cle: k) }) {
             onDepose(r.numero)
         }
+    }
+}
+
+/// La page d'une demande : le texte, les échanges et la réponse. Les fichiers joints se lisent sur le web.
+private struct DossierDemandeVue: View {
+    let modele: AppModele
+    let id: String
+    let onRetour: () -> Void
+    @State private var version = 0
+    @State private var reponse = ""
+    @State private var erreur: String?
+    @State private var envoi = false
+
+    var body: some View {
+        List {
+            Button("Retour") { onRetour() }
+            Chargeur(modele: modele, cle: "demande-\(id)#\(version)", charger: { direct(try await modele.client!.dossierDemande(id)) }) { d, _ in
+                Section {
+                    Text(d.objet ?? d.nature).font(.headline)
+                    Text("\(d.numero) · \(d.nature) · \(Demandes.libelleStatut(d.statut))").font(.footnote)
+                    if let n = d.demandeur { Text("Demandée par \(n)") }
+                    if let t = d.texte { Text(t) }
+                }
+                Section("Échanges") {
+                    if d.messages.isEmpty { Text("Aucun message pour le moment.").font(.subheadline) }
+                    ForEach(d.messages) { m in
+                        Ligne(titre: m.texte ?? "Message retiré.", detail: m.auteur + " · " + Demandes.date(m.le) + (m.interne ? " · note interne" : ""))
+                    }
+                }
+                if let e = erreur { MessageErreur(texte: e) }
+                if d.peutRepondre {
+                    TextField(d.coteService ? "Réponse au demandeur" : "Votre message", text: $reponse, axis: .vertical).lineLimit(3...8)
+                    Button("Envoyer") { Task { await repondre() } }
+                        .disabled(reponse.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || envoi)
+                }
+            }
+        }
+        .navigationTitle("Demande")
+        .masqueSiCapture()
+    }
+
+    @MainActor
+    private func repondre() async {
+        envoi = true
+        defer { envoi = false }
+        erreur = nil
+        let texte = reponse
+        let r: Void? = await ecrire(modele, "demande-repondre:\(id):\(texte)", erreur: { erreur = $0 }) { c, k in try await c.repondreDemande(id, texte: texte, cle: k) }
+        if r != nil { reponse = ""; version += 1 }
     }
 }
 

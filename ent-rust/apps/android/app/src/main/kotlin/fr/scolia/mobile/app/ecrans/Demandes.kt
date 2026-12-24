@@ -58,6 +58,8 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.ui.semantics.Role
 import fr.scolia.mobile.core.copiesAValider
 import fr.scolia.mobile.core.deposerDemande
+import fr.scolia.mobile.core.dossierDemande
+import fr.scolia.mobile.core.repondreDemande
 import fr.scolia.mobile.core.deciderHse
 import fr.scolia.mobile.core.enveloppeHse
 import fr.scolia.mobile.core.guichetDemandes
@@ -103,7 +105,7 @@ private suspend fun <T> ecrire(modele: AppModele, intention: String, onErreur: (
 private enum class VueDemandes { MES, DEPOSER, FILE }
 
 /**
- * Demandes à l'établissement (socle N1) : déposer une demande simple au guichet, suivre ses demandes et les annuler ; pour un
+ * Demandes à l'établissement (socle N1) : ouvrir une demande et y répondre, déposer une demande au guichet, suivre ses demandes et les annuler ; pour un
  * traitant, « Ma file » et la prise en charge. Le serveur juge tout. Aucune copie hors ligne ; aucun nom de demandeur dans la file.
  */
 @Composable
@@ -117,6 +119,11 @@ fun EcranDemandes(modele: AppModele) {
     var annulation by remember { mutableStateOf<DemandeGuichet?>(null) }
     var prise by remember { mutableStateOf<DemandeFile?>(null) }
     var envoi by remember { mutableStateOf(false) }
+    var ouverte by remember { mutableStateOf<String?>(null) }
+    ouverte?.let { id ->
+        Dossier(modele, id) { ouverte = null; version++ }
+        return
+    }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Demandes")
         info?.let { Card(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("demandes-info")) { Text(it, Modifier.padding(16.dp)) } }
@@ -131,7 +138,7 @@ fun EcranDemandes(modele: AppModele) {
                 if (l.isEmpty()) Text("Aucune demande.", style = MaterialTheme.typography.bodyMedium)
                 l.forEach { d ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) { Ligne(Demandes.titre(d), Demandes.detail(d)) }
+                        Column(Modifier.weight(1f).clickable { ouverte = d.id }.testTag("demande-ouvrir-${d.id}")) { Ligne(Demandes.titre(d), Demandes.detail(d)) }
                         if (Demandes.annulable(d)) {
                             OutlinedButton({ erreur = null; annulation = d }, Modifier.heightIn(min = 48.dp).testTag("demande-annuler-${d.id}")) { Text("Annuler") }
                         }
@@ -145,7 +152,7 @@ fun EcranDemandes(modele: AppModele) {
                 if (l.isEmpty()) Text("Aucune demande dans votre file.", style = MaterialTheme.typography.bodyMedium)
                 l.forEach { d ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) { Ligne(Demandes.titreFile(d), Demandes.detailFile(d)) }
+                        Column(Modifier.weight(1f).clickable { ouverte = d.id }.testTag("demande-ouvrir-${d.id}")) { Ligne(Demandes.titreFile(d), Demandes.detailFile(d)) }
                         if (Demandes.prenable(d)) {
                             OutlinedButton({ erreur = null; prise = d }, Modifier.heightIn(min = 48.dp).testTag("demande-prendre-${d.id}")) { Text("Prendre") }
                         }
@@ -210,17 +217,39 @@ private fun Deposer(modele: AppModele, onDepose: (String) -> Unit) {
     var erreur by remember { mutableStateOf<String?>(null) }
     var envoi by remember { mutableStateOf(false) }
     var confirmer by remember { mutableStateOf(false) }
-    val corps = Demandes.corps(choisie, objet, texte)
+    var saisies by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    val corps = Demandes.corps(choisie, objet, texte, saisies)
     Chargeur("demandes-guichet", modele::sessionPerdue, { directe(client.guichetDemandes()) }) { g, _ ->
         Text(Demandes.AVERTISSEMENT_URGENCE, style = MaterialTheme.typography.bodySmall)
         Text("Que souhaitez-vous demander ?", style = MaterialTheme.typography.titleMedium)
         Demandes.nomsDeposables(g).forEach { n ->
-            Column(Modifier.fillMaxWidth().clickable { choisie = n; erreur = null }.testTag("nature-${n.code}")) {
+            Column(Modifier.fillMaxWidth().clickable { choisie = n; erreur = null; saisies = emptyMap() }.testTag("nature-${n.code}")) {
                 Ligne((if (choisie?.code == n.code) "● " else "○ ") + n.libelle, Demandes.descriptionNature(n))
             }
         }
         val web = Demandes.surLeWeb(g)
         if (web.isNotEmpty()) Text("Sur le web : " + web.joinToString(", ") { it.libelle } + ".", style = MaterialTheme.typography.bodySmall)
+        choisie?.champs?.forEach { c ->
+            val v = saisies[c.code].orEmpty()
+            fun poser(x: String) { saisies = saisies + (c.code to x) }
+            val libelle = Demandes.libelleChamp(c.code) + if (c.obligatoire) " *" else ""
+            when (c.genre) {
+                "liste" -> {
+                    Text(libelle, style = MaterialTheme.typography.labelMedium)
+                    c.options.forEach { o ->
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(v == o, onClick = { poser(o) }, role = Role.RadioButton).testTag("champ-${c.code}-$o"), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(v == o, onClick = null)
+                            Text(Demandes.enMots(o), Modifier.padding(start = 8.dp))
+                        }
+                    }
+                }
+                "oui_non" -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(libelle, Modifier.weight(1f))
+                    Switch(v == "oui", { poser(if (it) "oui" else "") }, Modifier.testTag("champ-${c.code}"))
+                }
+                else -> OutlinedTextField(v, { poser(it.take(1000)) }, label = { Text(libelle) }, modifier = Modifier.fillMaxWidth().testTag("champ-${c.code}"))
+            }
+        }
         OutlinedTextField(objet, { objet = it.take(Demandes.MAX_OBJET) }, label = { Text("Objet") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(texte, { texte = it.take(Demandes.MAX_TEXTE) }, label = { Text("Précisions (facultatif)") }, minLines = 3, modifier = Modifier.fillMaxWidth())
         MessageErreur(erreur)
@@ -245,6 +274,49 @@ private fun Deposer(modele: AppModele, onDepose: (String) -> Unit) {
             },
             dismissButton = { TextButton(enabled = !envoi, onClick = { confirmer = false }) { Text("Annuler") } },
         )
+    }
+}
+
+/** La page d'une demande : le texte, les échanges et la réponse. Les fichiers joints se lisent sur le web. */
+@Composable
+private fun Dossier(modele: AppModele, id: String, onRetour: () -> Unit) {
+    val client = modele.client!!
+    val portee = rememberCoroutineScope()
+    var version by remember { mutableIntStateOf(0) }
+    var reponse by remember { mutableStateOf("") }
+    var erreur by remember { mutableStateOf<String?>(null) }
+    var envoi by remember { mutableStateOf(false) }
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = onRetour, modifier = Modifier.heightIn(min = 48.dp).testTag("demande-retour")) { Text("Retour") }
+        Chargeur("demande-$id#$version", modele::sessionPerdue, { directe(client.dossierDemande(id)) }) { d, _ ->
+            Titre(d.objet ?: d.nature)
+            Text("${d.numero} · ${d.nature} · ${Demandes.libelleStatut(d.statut)}", style = MaterialTheme.typography.bodySmall)
+            d.demandeur?.let { Text("Demandée par $it") }
+            d.texte?.let { Text(it) }
+            HorizontalDivider()
+            if (d.messages.isEmpty()) Text("Aucun message pour le moment.", style = MaterialTheme.typography.bodyMedium)
+            d.messages.forEach { x ->
+                Ligne(x.texte ?: "Message retiré.", x.auteur + " · " + Demandes.date(x.le) + if (x.interne) " · note interne" else "")
+                HorizontalDivider()
+            }
+            MessageErreur(erreur)
+            if (d.peutRepondre) {
+                OutlinedTextField(reponse, { reponse = it.take(Demandes.MAX_TEXTE) }, label = { Text(if (d.coteService) "Réponse au demandeur" else "Votre message") }, minLines = 3, modifier = Modifier.fillMaxWidth().testTag("demande-reponse"))
+                Button(
+                    enabled = reponse.isNotBlank() && !envoi,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("demande-repondre"),
+                    onClick = {
+                        envoi = true
+                        erreur = null
+                        portee.launch {
+                            val r = ecrire(modele, "demande-repondre:$id:$reponse", { erreur = it }) { k -> client.repondreDemande(id, reponse, k) }
+                            envoi = false
+                            if (r != null) { reponse = ""; version++ }
+                        }
+                    },
+                ) { Text("Envoyer") }
+            }
+        }
     }
 }
 

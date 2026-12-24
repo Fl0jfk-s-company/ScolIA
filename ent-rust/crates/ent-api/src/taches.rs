@@ -54,6 +54,20 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
             }
         });
     }
+    // Demandes (N1) : un établissement neuf reçoit les services et les démarches par défaut, sans geste de sa part.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                match ent.ouvrir_demandes_partout().await {
+                    Ok(n) if n > 0 => tracing::info!(demarches = n, "démarches ouvertes par défaut"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("ouverture des démarches : {e}"),
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(600)).await;
+            }
+        });
+    }
     // Socle 5 (S3, STR-94) : exécution des levées programmées de fermetures exceptionnelles. Une
     // levée = un événement ; la levée programmée est effacée dans la même transaction, donc la
     // tâche est rejouable sans doublon de message.

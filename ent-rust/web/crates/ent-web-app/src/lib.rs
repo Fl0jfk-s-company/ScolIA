@@ -94,6 +94,9 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("demandes/file") view=modules::demandes::PageMaFile/>
                         <Route path=path!("demandes/hse") view=modules::demandes::PageHse/>
                         <Route path=path!("demandes/copies") view=modules::demandes::PageCopies/>
+                        <Route path=path!("demandes/reglages") view=modules::demandes::PageReglagesDemandes/>
+                        <Route path=path!("demandes/registre-sst") view=modules::demandes::PageRegistreSst/>
+                        <Route path=path!("demandes/:id") view=modules::demandes::PageDossier/>
                         <Route path=path!("mes-liens") view=modules::liens_en_attente::PageMesLiens/>
                         <Route path=path!("emploi-du-temps") view=modules::edt::PageEmploiDuTemps/>
                         <Route path=path!("edt/semaine") view=modules::edt_semaine::PageSemaineEdt/>

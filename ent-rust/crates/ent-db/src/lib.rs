@@ -125,6 +125,7 @@ pub mod demandes_reprise;
 /// Lot N1-2 : prise en charge, délégation, réaffectation, consultation, désignation, requalification, preuves.
 pub mod demandes_prise;
 pub mod demandes_routage;
+pub mod demandes_service;
 /// Socle 7 (documents, pièces et signatures), lots D2 et D3 : types, natures et ports de la brique.
 pub mod documents;
 /// Socle 7 : service de la brique (émission, réémission, annulation, lecture, registre, paramétrage).
@@ -1461,6 +1462,8 @@ mod tests_eleve_jour_etablissement;
 mod tests_eleve_scolarite;
 #[cfg(all(test, feature = "labo"))]
 mod tests_demandes;
+#[cfg(all(test, feature = "labo"))]
+mod tests_demandes_service;
 #[cfg(all(test, feature = "labo"))]
 mod tests_demandes_n1_1;
 #[cfg(all(test, feature = "labo"))]

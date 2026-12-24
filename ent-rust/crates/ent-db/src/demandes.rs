@@ -906,7 +906,7 @@ pub(crate) async fn publier_enveloppe(
     }
     publier(conn, etab, type_name, AggregateKind::Demande, env.demande_id, None, charge, acteur, Causalite::default())
         .await?;
-    Ok(())
+    crate::demandes_service::avis_demande(conn, etab, env.demande_id, &env.numero, env.evenement, acteur).await
 }
 
 /// La personne (non fusionnée) du compte dans l'établissement. Sans fiche de personne : aucun accès.
@@ -997,6 +997,11 @@ impl PgEnt {
             (Some(t), Some(_)) => Some(t.trim().to_string()),
         };
         valider_valeurs(decl, &depot.valeurs)?;
+        if decl.code == crate::demandes_service::NATURE_RSST
+            && !depot.valeurs.iter().any(|v| v.champ == "signe" && v.valeur == Valeur::Bool(true))
+        {
+            return Err(RefusDemande::Invalide("Cochez la case de signature pour déposer la fiche."));
+        }
         // Une nature qui porte un volet ne se dépose que par son point d'entrée dédié, et le volet doit être le sien.
         match (&depot.volet, decl.code) {
             (Some(Volet::Hse(_)), "rh.hse") | (Some(Volet::Repro(_)), "reprographie.tirage") => {}

@@ -2,9 +2,10 @@
 //! Le serveur décide de tout (droits, 404 neutre, version) ; ce client transporte.
 
 use ent_types::demandes::{
-    DecisionHseDto, DemandeFile, DepotDemandeDto, DepotHseDto, EnveloppeHseDto, EtatDemandeDto,
-    GesteDto, Guichet, LigneCopiesDto, LigneHseDto, MaDemande, PreteDto, ResultatDecisionHseDto,
-    ValidationCopiesDto,
+    AjoutMembreDto, ClotureDto, CreationServiceDto, DecisionHseDto, DemandeFile, DepotDemandeDto,
+    DepotHseDto, DossierDto, EnveloppeHseDto, EtatDemandeDto, GesteDto, Guichet, LienDto,
+    LigneCopiesDto, LigneHseDto, LigneRegistreDto, MaDemande, NouveauMessageDto, PreteDto,
+    ReglageNatureDto, ReglagesDemandesDto, ResultatDecisionHseDto, ValidationCopiesDto,
 };
 use uuid::Uuid;
 
@@ -166,5 +167,132 @@ impl ApiClient {
             Some(corps(&PreteDto { lieu_retrait: lieu })?),
         )
         .await
+    }
+
+    /// `GET /demandes/{id}/dossier` : la page d'une demande.
+    pub async fn demandes_dossier(&self, id: Uuid) -> Result<DossierDto, ApiError> {
+        self.appel(Methode::Get, &format!("/demandes/{id}/dossier"), None)
+            .await
+    }
+
+    /// `POST /demandes/{id}/messages`.
+    pub async fn demandes_ecrire(&self, id: Uuid, m: &NouveauMessageDto) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Post,
+                &format!("/demandes/{id}/messages"),
+                Some(corps(m)?),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// `POST /demandes/{id}/cloturer`.
+    pub async fn demandes_cloturer(
+        &self,
+        id: Uuid,
+        c: &ClotureDto,
+    ) -> Result<EtatDemandeDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/demandes/{id}/cloturer"),
+            Some(corps(c)?),
+        )
+        .await
+    }
+
+    /// `POST /demandes/{id}/relacher`.
+    pub async fn demandes_relacher(
+        &self,
+        id: Uuid,
+        version: i32,
+    ) -> Result<EtatDemandeDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/demandes/{id}/relacher"),
+            Some(corps(&GesteDto { version })?),
+        )
+        .await
+    }
+
+    /// `GET /demandes/{id}/fichiers/{fichier}/lien`.
+    pub async fn demandes_lien_fichier(
+        &self,
+        id: Uuid,
+        fichier: Uuid,
+    ) -> Result<LienDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/demandes/{id}/fichiers/{fichier}/lien"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /demandes/registre-sst`.
+    pub async fn demandes_registre_sst(&self) -> Result<Vec<LigneRegistreDto>, ApiError> {
+        self.appel(Methode::Get, "/demandes/registre-sst", None)
+            .await
+    }
+
+    /// `GET /demandes/reglages`.
+    pub async fn demandes_reglages(&self) -> Result<ReglagesDemandesDto, ApiError> {
+        self.appel(Methode::Get, "/demandes/reglages", None).await
+    }
+
+    /// `PUT /demandes/reglages/natures/{code}`.
+    pub async fn demandes_regler_nature(
+        &self,
+        code: &str,
+        r: &ReglageNatureDto,
+    ) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Put,
+                &format!("/demandes/reglages/natures/{code}"),
+                Some(corps(r)?),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// `POST /demandes/reglages/services`.
+    pub async fn demandes_creer_service(&self, libelle: String) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Post,
+                "/demandes/reglages/services",
+                Some(corps(&CreationServiceDto { libelle })?),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// `POST /demandes/reglages/services/{id}/membres`.
+    pub async fn demandes_ajouter_membre(
+        &self,
+        service: Uuid,
+        m: &AjoutMembreDto,
+    ) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Post,
+                &format!("/demandes/reglages/services/{service}/membres"),
+                Some(corps(m)?),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// `POST /demandes/reglages/regles/{id}/retirer`.
+    pub async fn demandes_retirer_regle(&self, regle: Uuid) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Post,
+                &format!("/demandes/reglages/regles/{regle}/retirer"),
+                Some(serde_json::json!({})),
+            )
+            .await?;
+        Ok(())
     }
 }

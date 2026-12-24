@@ -860,6 +860,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_dem_demande", "demandes", Portee::Etablissement).perso().export(),
     t("ent_dem_echeance", "demandes", Portee::Etablissement).neutralise(N_DEM_ECHEANCE),
     t("ent_dem_fait", "demandes", Portee::Etablissement).perso().export(),
+    t("ent_dem_fichier", "demandes", Portee::Etablissement).perso().export().fichiers(Fichiers::Objet),
     t("ent_dem_file", "demandes", Portee::Etablissement),
     t("ent_dem_file_membre_regle", "demandes", Portee::Etablissement).perso().export(),
     t("ent_dem_file_palier", "demandes", Portee::Etablissement),

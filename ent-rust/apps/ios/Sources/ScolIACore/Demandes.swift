@@ -17,12 +17,74 @@ public struct NatureGuichet: Codable, Equatable, Sendable {
     public let formulaire: String?
     /// Le serveur exige des informations typées pour cette nature : elle se dépose sur le web.
     public let champsObligatoires: Bool
+    public let champs: [ChampGuichet]?
 
-    public init(code: String, libelle: String, motsCles: [String] = [], eleveRequis: Bool = false, roleTraitant: String? = nil, messageAccueil: String? = nil, delaiTraitementJours: Int = 0, formulaire: String? = nil, champsObligatoires: Bool = false) {
+    public init(code: String, libelle: String, motsCles: [String] = [], eleveRequis: Bool = false, roleTraitant: String? = nil, messageAccueil: String? = nil, delaiTraitementJours: Int = 0, formulaire: String? = nil, champsObligatoires: Bool = false, champs: [ChampGuichet]? = nil) {
+        self.champs = champs
         self.code = code; self.libelle = libelle; self.motsCles = motsCles; self.eleveRequis = eleveRequis; self.roleTraitant = roleTraitant
         self.messageAccueil = messageAccueil; self.delaiTraitementJours = delaiTraitementJours; self.formulaire = formulaire; self.champsObligatoires = champsObligatoires
     }
 }
+
+/// Une information demandée par la démarche (liste fermée, date, oui/non…).
+public struct ChampGuichet: Codable, Equatable, Sendable {
+    public let code: String
+    public let genre: String
+    public let obligatoire: Bool
+    public let options: [String]
+}
+
+/// Valeur typée envoyée au serveur : `{"type": "code", "valeur": "gene"}`.
+public struct ValeurDepot: Codable, Equatable, Sendable {
+    public let type: String
+    public let valeur: ValeurJSON
+}
+
+public enum ValeurJSON: Codable, Equatable, Sendable {
+    case texte(String), entier(Int), booleen(Bool)
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .texte(let t): try c.encode(t)
+        case .entier(let n): try c.encode(n)
+        case .booleen(let b): try c.encode(b)
+        }
+    }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if let b = try? c.decode(Bool.self) { self = .booleen(b) }
+        else if let n = try? c.decode(Int.self) { self = .entier(n) }
+        else { self = .texte(try c.decode(String.self)) }
+    }
+}
+
+public struct ChampDepot: Codable, Equatable, Sendable {
+    public let champ: String
+    public let valeur: ValeurDepot
+}
+
+public struct MessageDemande: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let le: String
+    public let auteur: String
+    public let interne: Bool
+    public let texte: String?
+}
+
+public struct DossierDemande: Codable, Equatable, Sendable {
+    public let id: String
+    public let numero: String
+    public let nature: String
+    public let statut: String
+    public let objet: String?
+    public let texte: String?
+    public let demandeur: String?
+    public let messages: [MessageDemande]
+    public let coteService: Bool
+    public let peutRepondre: Bool
+}
+
+struct NouveauMessageBody: Codable { let texte: String; let interne: Bool }
 
 public struct RaccourciGuichet: Codable, Equatable, Sendable {
     public let code: String
@@ -87,9 +149,10 @@ public struct DepotDemandeBody: Codable, Equatable, Sendable {
     public let natureCode: String
     public let objet: String
     public let texte: String?
+    public let valeurs: [ChampDepot]?
 
-    public init(natureCode: String, objet: String, texte: String? = nil) {
-        self.natureCode = natureCode; self.objet = objet; self.texte = texte
+    public init(natureCode: String, objet: String, texte: String? = nil, valeurs: [ChampDepot]? = nil) {
+        self.natureCode = natureCode; self.objet = objet; self.texte = texte; self.valeurs = valeurs
     }
 }
 
@@ -240,8 +303,45 @@ public enum Demandes {
 
     public static func annulable(_ d: DemandeGuichet) -> Bool { ["brouillon", "deposee"].contains(d.statut) }
 
-    public static func nomsDeposables(_ g: GuichetDemandes) -> [NatureGuichet] { g.natures.filter { $0.formulaire == nil && !$0.eleveRequis && !$0.champsObligatoires } }
-    public static func surLeWeb(_ g: GuichetDemandes) -> [NatureGuichet] { g.natures.filter { $0.formulaire != nil || $0.eleveRequis || $0.champsObligatoires } }
+    public static func nomsDeposables(_ g: GuichetDemandes) -> [NatureGuichet] { g.natures.filter { deposable($0) } }
+    public static func surLeWeb(_ g: GuichetDemandes) -> [NatureGuichet] { g.natures.filter { !deposable($0) } }
+
+    private static func deposable(_ n: NatureGuichet) -> Bool {
+        n.formulaire == nil && !n.eleveRequis && (!n.champsObligatoires || (n.champs ?? []).contains { $0.obligatoire })
+    }
+
+    public static func libelleChamp(_ code: String) -> String {
+        switch code {
+        case "gravite": return "Gravité"
+        case "date_constat", "constate_le": return "Constaté le (AAAA-MM-JJ)"
+        case "lieu": return "Lieu"
+        case "suggestions": return "Suggestions"
+        case "signe": return "Je signe cette fiche"
+        case "type_demande": return "Type de demande"
+        case "type_attestation": return "Type d'attestation"
+        default: return enMots(code)
+        }
+    }
+
+    public static func enMots(_ code: String) -> String {
+        let t = code.replacingOccurrences(of: "_", with: " ")
+        return t.prefix(1).uppercased() + t.dropFirst()
+    }
+
+    /// La saisie d'un champ en valeur typée ; `nil` si vide ou illisible.
+    public static func valeur(_ c: ChampGuichet, _ saisie: String) -> ValeurDepot? {
+        let t = saisie.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty { return nil }
+        func forme(_ motif: String) -> Bool { t.range(of: motif, options: .regularExpression) != nil }
+        switch c.genre {
+        case "entier": return Int(t).map { ValeurDepot(type: "entier", valeur: .entier($0)) }
+        case "date": return forme("^\\d{4}-\\d{2}-\\d{2}$") ? ValeurDepot(type: "date", valeur: .texte(t)) : nil
+        case "heure": return forme("^\\d{2}:\\d{2}$") ? ValeurDepot(type: "heure", valeur: .texte(t + ":00")) : nil
+        case "oui_non": return ValeurDepot(type: "bool", valeur: .booleen(t == "oui"))
+        case "liste": return ValeurDepot(type: "code", valeur: .texte(t))
+        default: return ValeurDepot(type: "texte", valeur: .texte(t))
+        }
+    }
 
     public static func descriptionNature(_ n: NatureGuichet) -> String {
         var s = ""
@@ -250,11 +350,20 @@ public enum Demandes {
         return s.trimmingCharacters(in: .whitespaces)
     }
 
-    public static func corps(nature: NatureGuichet?, objet: String, texte: String) -> DepotDemandeBody? {
+    public static func corps(nature: NatureGuichet?, objet: String, texte: String, saisies: [String: String] = [:]) -> DepotDemandeBody? {
         let o = objet.trimmingCharacters(in: .whitespacesAndNewlines)
         let t = texte.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let n = nature, n.formulaire == nil, !n.eleveRequis, !n.champsObligatoires, !o.isEmpty, o.count <= maxObjet, t.count <= maxTexte else { return nil }
-        return DepotDemandeBody(natureCode: n.code, objet: o, texte: t.isEmpty ? nil : t)
+        guard let n = nature, deposable(n), !o.isEmpty, o.count <= maxObjet, t.count <= maxTexte else { return nil }
+        var valeurs: [ChampDepot] = []
+        for c in n.champs ?? [] {
+            let s = saisies[c.code] ?? ""
+            if let v = valeur(c, s) {
+                valeurs.append(ChampDepot(champ: c.code, valeur: v))
+            } else if c.obligatoire || !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return nil
+            }
+        }
+        return DepotDemandeBody(natureCode: n.code, objet: o, texte: t.isEmpty ? nil : t, valeurs: valeurs.isEmpty ? nil : valeurs)
     }
 
     public static func titreFile(_ d: DemandeFile) -> String { "\(d.numero) · \(d.objet ?? "Sans objet")" }
@@ -413,6 +522,12 @@ public extension ApiClient {
     func mesDemandes() async throws -> [DemandeGuichet] { try await get("/demandes/mes") }
     func maFileDemandes() async throws -> [DemandeFile] { try await get("/demandes/file") }
     func demandeDetail(_ id: String) async throws -> DemandeGuichet { try await get("/demandes/\(seg(id))") }
+
+    func dossierDemande(_ id: String) async throws -> DossierDemande { try await get("/demandes/\(seg(id))/dossier") }
+
+    func repondreDemande(_ id: String, texte: String, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/demandes/\(seg(id))/messages", corps: try Self.encodeur.encode(NouveauMessageBody(texte: texte, interne: false)), cle: cle)
+    }
 
     func deposerDemande(_ corps: DepotDemandeBody, cle: String? = nil) async throws -> EtatDemande {
         try decoder(try await envoyer("POST", "/demandes", corps: try Self.encodeur.encode(corps), cle: cle))
