@@ -353,7 +353,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if ouvertes > 0 && !forcer {
-            return Err(conflit());
+            return Err(EntDbError::ConflitDossier(
+                "des périodes de notes de l'année en cours sont encore ouvertes : fermez-les, \
+                 ou utilisez « Forcer la clôture » sur l'année en cours",
+            ));
         }
         // Clôturée d'abord (index unique « une seule courante »).
         let ancienne: Option<Uuid> = sqlx::query_scalar(
@@ -458,7 +461,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if ouvertes > 0 && !forcer {
-            return Err(conflit());
+            return Err(EntDbError::ConflitDossier(
+                "des périodes de notes de l'année en cours sont encore ouvertes : fermez-les, \
+                 ou utilisez « Forcer la clôture » sur l'année en cours",
+            ));
         }
         // Fermer l'année courante sans successeur laisserait l'établissement sans année
         // courante (socle 5 S0, défaut n° 5) : refusé sauf `forcer`.
