@@ -637,14 +637,14 @@ async fn finances(
             .collect(),
     );
     if matches!(m.code, "situation_compte" | "accord_etalement") {
-        // Montant de chaque facture net de ses avoirs émis, et ce qui en est réglé.
+        // Même calcul que la fiche facture : règlements encaissés et avoirs imputés, y compris un avoir d'une autre facture.
         let factures: Vec<(String, i64, i64)> = sqlx::query_as(&format!(
-            "SELECT f.numero,
-                    (f.total_centimes + COALESCE((SELECT sum(a.total_centimes) FROM ent_fac_facture a
-                        WHERE a.etablissement_id = f.etablissement_id AND a.facture_origine_id = f.id
-                          AND a.statut IN ('emise', 'soldee')), 0))::bigint,
-                    COALESCE((SELECT sum(x.montant_centimes) FROM ent_fac_encaissement x
-                        WHERE x.etablissement_id = f.etablissement_id AND x.facture_id = f.id), 0)::bigint
+            "SELECT f.numero, f.total_centimes,
+                    (COALESCE((SELECT sum(x.montant_centimes) FROM ent_fac_encaissement x
+                        WHERE x.etablissement_id = f.etablissement_id AND x.facture_id = f.id), 0)
+                     + COALESCE((SELECT sum(l.montant_centimes) FROM ent_fin_lettrage l
+                        WHERE l.etablissement_id = f.etablissement_id AND l.facture_id = f.id
+                          AND l.piece = 'avoir'), 0))::bigint
                FROM ent_fac_facture f
               WHERE {FACTURES}
               ORDER BY f.numero"
@@ -658,16 +658,17 @@ async fn finances(
         if !factures.is_empty() {
             let du: i64 = factures.iter().map(|x| x.1).sum();
             let paye: i64 = factures.iter().map(|x| x.2).sum();
+            let reste: i64 = factures.iter().map(|x| (x.1 - x.2).max(0)).sum();
             mettre(p, "total_facture", euros(du));
             mettre(p, "total_regle", euros(paye));
-            mettre(p, "reste", euros(du - paye));
+            mettre(p, "reste", euros(reste));
         }
         if m.code == "situation_compte" {
             p.tables.insert(
                 "factures".into(),
                 factures
                     .into_iter()
-                    .map(|(n, du, paye)| vec![n, euros(du), euros(paye), euros(du - paye)])
+                    .map(|(n, du, paye)| vec![n, euros(du), euros(paye), euros((du - paye).max(0))])
                     .collect(),
             );
         }
