@@ -675,6 +675,7 @@ pub(crate) fn sejour(c: &Cadre, source: &str, statut: &str, jours: i64, particip
 
 pub(crate) fn part(source: &str, nom: &str, ine: Option<&str>, eleve: Option<Uuid>) -> ParticipantImport {
     ParticipantImport {
+        reponse_famille: None,
         source_id: source.into(),
         nom: Some(nom.into()),
         prenom: Some("Prénom".into()),
