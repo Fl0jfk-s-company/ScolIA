@@ -98,6 +98,7 @@ mod examens_resultats;
 mod examens_speciales;
 mod fiche_rentree;
 mod finances;
+mod finances_auto;
 mod finances_comptes;
 pub mod finances_grilles;
 mod frm;
@@ -388,6 +389,7 @@ pub use ent_types::ecole::{
 pub use ent_types::edt::EdtCreneauDto as Creneau;
 /// Types des finances (S2-9), partagés avec `ent-api`.
 pub use ent_types::finances as types_finances;
+pub use ent_types::finances_auto as types_finances_auto;
 /// Types des comptes payeurs (socle 24, F1 et F2), partagés avec `ent-api`.
 pub use ent_types::finances_comptes as finances_comptes_types;
 pub use ent_types::ia as ia_types;

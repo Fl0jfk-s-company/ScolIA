@@ -741,6 +741,21 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
             })
         });
 
+    // Facturation : une passe par établissement et par jour (brouillons à jour, aides et gestes, relances proposées ;
+    // jamais d'envoi ni d'émission). Désactivable (`ENT_TACHES_FACTURATION=0`).
+    if std::env::var("ENT_TACHES_FACTURATION").as_deref() != Ok("0") {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(120)).await;
+            loop {
+                if let Err(e) = ent.finances_passe_tous().await {
+                    tracing::warn!("passe de facturation : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
+
     // Socle 27 (G12) : gels des demandes de droit, retours et sorties d'élèves, reprise des effacements validés. Toutes
     // les heures, idempotent. Désactivable (`ENT_TACHE_CONFORMITE=0`).
     let _conformite = (!valeur_desactivante(&std::env::var("ENT_TACHE_CONFORMITE").unwrap_or_default())).then(|| {

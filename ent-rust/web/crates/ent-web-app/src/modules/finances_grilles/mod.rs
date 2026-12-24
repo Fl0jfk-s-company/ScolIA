@@ -12,13 +12,17 @@
 //! ont un sens selon le statut (`modele::actions_possibles`) et affiche le refus du serveur. Aucun
 //! nom de personne : les grilles et les contributions sont des nombres. Logique pure : `modele.rs`.
 
+mod hausse;
 pub mod modele;
 
 use chrono::NaiveDate;
 use ent_types::finances_grilles::{
     ArticleQualifieDto, ControlesGrilleDto, GrilleDetailDto, GrilleVersionDto,
-    PublicationGrilleDto, TarifGrilleDto,
+    PublicationGrilleDto, TarifGrilleDto, TrancheQfDto,
 };
+use ent_web_api::finances_grilles::NouveauTarif;
+use ent_web_api::types_finances_auto::{ChoixDto, ChoixTarifsDto, EffectifTarifDto};
+use ent_web_api::ApiError;
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, LienBouton, Niveau,
     Selection, Squelette, Statistique, TonEtat, Variante,
@@ -35,8 +39,8 @@ use crate::noyau::session;
 
 use modele::{
     actions_possibles, annee_valide, centimes_depuis_saisie, euros, libelle_nature, libelle_statut,
-    lien_telechargement, lire_date, optionnel, portee_tarif, tarifs_par_article, texte_obligatoire,
-    titre_version, ton_statut,
+    lien_telechargement, lire_date, optionnel, portee_avec_noms, tarifs_par_article,
+    texte_obligatoire, titre_version, ton_statut,
 };
 
 const ADRESSE: &str = "/web/comptabilite/grilles";
@@ -323,6 +327,12 @@ fn DetailGrille(
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|n| *n += 1)));
     let gerer = move || moteur.get().peut_gerer_facturation();
     let tarifs = detail.tarifs.clone();
+    let tranches = detail.tranches.clone();
+    let choix = LocalResource::new(|| async { session::client().fauto_choix_tarifs().await });
+    let effectifs =
+        LocalResource::new(
+            move || async move { session::client().fauto_effectifs_tarifs(id).await },
+        );
     view! {
         <EnTetePage
             surtitre="Grille tarifaire".to_string()
@@ -339,8 +349,16 @@ fn DetailGrille(
             <Alerte niveau=Niveau::Info
                 titre="Effet rétroactif proposé : les compléments ou avoirs sont à décider séparément, rien n'est appliqué automatiquement.".to_string()/>
         })}
-        <TableTarifs tarifs=tarifs modifiable=a.modifier_tarifs id=id ecriture=ecriture/>
-        {move || (gerer() && a.modifier_tarifs).then(|| view! { <FormulaireTarif id=id ecriture=ecriture/> })}
+        <TableTarifs tarifs=tarifs modifiable=a.modifier_tarifs id=id ecriture=ecriture choix=choix effectifs=effectifs/>
+        {move || (gerer() && a.modifier_tarifs).then(|| view! {
+            <FormulaireTarif id=id ecriture=ecriture choix=choix tranches=tranches.clone()/>
+        })}
+        {
+            let tarifs = detail.tarifs.clone();
+            move || (gerer() && a.modifier_tarifs && !tarifs.is_empty()).then(|| view! {
+                <hausse::AugmenterTarifs id=id tarifs=tarifs.clone() ecriture=ecriture/>
+            })
+        }
         <Controles id=id version=version/>
         {move || gerer().then(|| view! { <Cycle id=id actions=a ecriture=ecriture publication=publication/> })}
         {move || publication.get().map(|p| view! { <Publication p=p/> })}
@@ -353,6 +371,8 @@ fn TableTarifs(
     modifiable: bool,
     id: Uuid,
     ecriture: Ecriture,
+    choix: LocalResource<Result<ChoixTarifsDto, ApiError>>,
+    effectifs: LocalResource<Result<Vec<EffectifTarifDto>, ApiError>>,
 ) -> impl IntoView {
     let moteur = use_droits_moteur();
     if tarifs.is_empty() {
@@ -376,18 +396,26 @@ fn TableTarifs(
                     <thead><tr>
                         <th scope="col">"Concerne"</th>
                         <th scope="col">"Montant annuel"</th>
+                        <th scope="col">"Élèves concernés"</th>
                         <th scope="col"><span class="visuellement-cache">"Actions"</span></th>
                     </tr></thead>
                     <tbody>
                         {lignes.into_iter().map(|t| {
                             let tid = t.id;
+                            let tarif = t.clone();
                             view! {
                                 <tr>
                                     <th scope="row">
-                                        {portee_tarif(&t)}
+                                        {move || portee_avec_noms(&tarif, choix.get().and_then(Result::ok).as_ref())}
                                         {t.tarif_par_defaut.then(|| view! { <Badge libelle="Par défaut" ton=TonEtat::Info/> })}
                                     </th>
                                     <td>{euros(t.montant_annuel_centimes)}</td>
+                                    <td>{move || effectifs.get().and_then(Result::ok).and_then(|l| {
+                                        l.iter().find(|e| e.tarif_id == tid).map(|e| match e.eleves {
+                                            0 => view! { <Badge libelle="Aucun élève" ton=TonEtat::Avertissement/> }.into_any(),
+                                            n => n.to_string().into_any(),
+                                        })
+                                    })}</td>
                                     <td>
                                         {move || (modifiable && moteur.get().peut_gerer_facturation()).then(|| view! {
                                             <Bouton variante=Variante::Secondaire
@@ -409,35 +437,99 @@ fn TableTarifs(
 }
 
 #[component]
-fn FormulaireTarif(id: Uuid, ecriture: Ecriture) -> impl IntoView {
+fn FormulaireTarif(
+    id: Uuid,
+    ecriture: Ecriture,
+    choix: LocalResource<Result<ChoixTarifsDto, ApiError>>,
+    tranches: Vec<TrancheQfDto>,
+) -> impl IntoView {
     let articles = LocalResource::new(|| async { session::client().catalogue_articles().await });
     view! {
         <section class="classe-section" aria-labelledby="grille-tarif-ajout">
             <h2 id="grille-tarif-ajout">"Ajouter un tarif"</h2>
-            {move || match articles.get() {
-                None => view! { <Squelette lignes=2 libelle="Chargement du catalogue…"/> }.into_any(),
-                Some(Err(e)) => view! {
+            {move || match (articles.get(), choix.get()) {
+                (Some(Err(e)), _) => view! {
                     <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| articles.refetch())/>
                 }.into_any(),
-                Some(Ok(a)) if a.is_empty() => view! {
+                (_, Some(Err(e))) => view! {
+                    <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| choix.refetch())/>
+                }.into_any(),
+                (Some(Ok(a)), Some(Ok(c))) if !a.is_empty() => view! {
+                    <SaisieTarif id=id articles=a choix=c tranches=tranches.clone() ecriture=ecriture/>
+                }.into_any(),
+                (Some(Ok(_)), Some(Ok(_))) => view! {
                     <p class="texte-attenue">"Le catalogue ne contient aucun article actif."</p>
                 }.into_any(),
-                Some(Ok(a)) => view! { <SaisieTarif id=id articles=a ecriture=ecriture/> }.into_any(),
+                _ => view! { <Squelette lignes=2 libelle="Chargement du catalogue…"/> }.into_any(),
             }}
         </section>
     }
 }
 
+/// Liste « tous » suivie des choix de l'établissement.
+fn options_avec_tous(
+    tous: &str,
+    choix: impl IntoIterator<Item = (String, String)>,
+) -> Vec<(String, String)> {
+    std::iter::once((String::new(), tous.to_string()))
+        .chain(choix)
+        .collect()
+}
+
 #[component]
-fn SaisieTarif(id: Uuid, articles: Vec<ArticleQualifieDto>, ecriture: Ecriture) -> impl IntoView {
+fn SaisieTarif(
+    id: Uuid,
+    articles: Vec<ArticleQualifieDto>,
+    choix: ChoixTarifsDto,
+    tranches: Vec<TrancheQfDto>,
+    ecriture: Ecriture,
+) -> impl IntoView {
     let options: Vec<(String, String)> = articles
         .iter()
         .filter(|a| a.actif)
         .map(|a| (a.id.to_string(), format!("{} — {}", a.code, a.libelle)))
         .collect();
+    let paires = |l: &[ChoixDto]| {
+        l.iter()
+            .map(|x| (x.id.to_string(), x.libelle.clone()))
+            .collect::<Vec<_>>()
+    };
+    let niveaux = options_avec_tous(
+        "Tous les niveaux",
+        choix.niveaux.iter().map(|n| (n.clone(), n.clone())),
+    );
+    let classes = options_avec_tous("Toutes les classes", paires(&choix.classes));
+    let formations = options_avec_tous("Toutes les formations", paires(&choix.formations));
+    let sites =
+        (choix.sites.len() > 1).then(|| options_avec_tous("Tous les sites", paires(&choix.sites)));
+    let regimes = options_avec_tous(
+        "Tous les régimes",
+        [
+            ("externe", "Externe"),
+            ("demi_pension", "Demi-pensionnaire"),
+            ("interne", "Interne"),
+        ]
+        .map(|(v, l)| (v.to_string(), l.to_string())),
+    );
+    let statuts = options_avec_tous(
+        "Scolaires et apprentis",
+        [("scolaire", "Statut scolaire"), ("apprenti", "Apprentis")]
+            .map(|(v, l)| (v.to_string(), l.to_string())),
+    );
+    let quotients = (!tranches.is_empty()).then(|| {
+        options_avec_tous(
+            "Tous les quotients",
+            tranches.iter().map(|t| (t.code.clone(), t.libelle.clone())),
+        )
+    });
     let article = RwSignal::new(options.first().map(|o| o.0.clone()).unwrap_or_default());
     let niveau = RwSignal::new(String::new());
     let regime = RwSignal::new(String::new());
+    let classe = RwSignal::new(String::new());
+    let formation = RwSignal::new(String::new());
+    let site = RwSignal::new(String::new());
+    let statut = RwSignal::new(String::new());
+    let tranche = RwSignal::new(String::new());
     let montant = RwSignal::new(String::new());
     let defaut = RwSignal::new(false);
     let erreur = RwSignal::new(None::<String>);
@@ -455,13 +547,23 @@ fn SaisieTarif(id: Uuid, articles: Vec<ArticleQualifieDto>, ecriture: Ecriture) 
             }
         };
         erreur.set(None);
-        let n = optionnel(&niveau.get_untracked());
-        let r = optionnel(&regime.get_untracked());
-        let d = defaut.get_untracked();
+        let code = tranche.get_untracked();
+        let bornes = tranches.iter().find(|t| t.code == code);
+        let t = NouveauTarif {
+            article_id: art,
+            niveau: optionnel(&niveau.get_untracked()),
+            regime: optionnel(&regime.get_untracked()),
+            classe_id: Uuid::parse_str(&classe.get_untracked()).ok(),
+            mef_id: Uuid::parse_str(&formation.get_untracked()).ok(),
+            site_id: Uuid::parse_str(&site.get_untracked()).ok(),
+            statut_apprenant: optionnel(&statut.get_untracked()),
+            qf_min_centimes: bornes.map(|b| b.qf_min_centimes),
+            qf_max_centimes: bornes.and_then(|b| b.qf_max_centimes),
+            montant_annuel_centimes: m,
+            tarif_par_defaut: defaut.get_untracked(),
+        };
         ecriture.lancer(async move {
-            session::client()
-                .ajouter_tarif_grille(id, art, n.as_deref(), r.as_deref(), m, d)
-                .await?;
+            session::client().ajouter_tarif_grille(id, &t).await?;
             montant.set(String::new());
             Ok("Tarif ajouté.".to_string())
         });
@@ -469,10 +571,13 @@ fn SaisieTarif(id: Uuid, articles: Vec<ArticleQualifieDto>, ecriture: Ecriture) 
     view! {
         <form on:submit=move |ev| ajouter.run(ev) novalidate=true>
             <Selection id="tarif-article" libelle="Article" valeur=article options=options requis=true/>
-            <ChampTexte id="tarif-niveau" libelle="Niveau (facultatif)" valeur=niveau
-                aide="Vide : tous les niveaux."/>
-            <ChampTexte id="tarif-regime" libelle="Régime (facultatif)" valeur=regime
-                aide="Vide : tous les régimes."/>
+            <Selection id="tarif-niveau" libelle="Niveau" valeur=niveau options=niveaux/>
+            <Selection id="tarif-regime" libelle="Régime" valeur=regime options=regimes/>
+            <Selection id="tarif-classe" libelle="Classe" valeur=classe options=classes/>
+            <Selection id="tarif-formation" libelle="Formation" valeur=formation options=formations/>
+            {sites.map(|s| view! { <Selection id="tarif-site" libelle="Site" valeur=site options=s/> })}
+            <Selection id="tarif-statut" libelle="Statut de l'élève" valeur=statut options=statuts/>
+            {quotients.map(|q| view! { <Selection id="tarif-quotient" libelle="Tranche de quotient" valeur=tranche options=q/> })}
             <ChampTexte id="tarif-montant" libelle="Montant annuel (€)" valeur=montant requis=true
                 inputmode="decimal" erreur=Signal::derive(move || erreur.get())/>
             <Case id="tarif-defaut" libelle="Tarif par défaut pour cet article" coche=defaut/>

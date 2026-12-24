@@ -124,6 +124,12 @@ fn ListeComptes(comptes: Vec<CompteDto>) -> impl IntoView {
             {comptes.into_iter().map(|c| view! {
                 <li class="fgc-ligne">
                     <strong>{c.libelle_facturation.clone()}</strong>
+                    {(!c.eleves.is_empty()).then(|| view! {
+                        <span class="texte-attenue">{format!("Paie pour {}", c.eleves.join(", "))}</span>
+                    })}
+                    {c.reste_du_centimes.filter(|r| *r > 0).map(|r| view! {
+                        <Badge libelle=format!("Reste dû {}", euros(r)) ton=TonEtat::Avertissement/>
+                    })}
                     <Badge libelle=libelle_type_debiteur(&c.type_debiteur) ton=TonEtat::Neutre/>
                     {c.a_verifier.then(|| view! { <Badge libelle="À vérifier" ton=TonEtat::Avertissement/> })}
                     {(c.etat != "actif").then(|| view! { <Badge libelle="Inactif" ton=TonEtat::Neutre/> })}

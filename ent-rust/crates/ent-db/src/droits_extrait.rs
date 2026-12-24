@@ -457,6 +457,7 @@ fn est_table_de_foyer_payeur(nom: &str) -> bool {
             | "ent_fac_sepa_mandat"
             | "ent_fin_compte"
             | "ent_fin_compte_payeur"
+            | "ent_fin_tranche_imposee"
             | "ent_fin_reglement"
             | "ent_fin_rejet"
             | "ent_foyer_quotient"
@@ -465,25 +466,54 @@ fn est_table_de_foyer_payeur(nom: &str) -> bool {
             | "ent_fin_designation"
             | "ent_fin_prise_en_charge"
             | "ent_fin_journal"
+            | "ent_fin_credit_accord"
+            | "ent_fin_relance_pause"
             | "brs_quotient"
             | "brs_dossier"
+            // Les suites d'un dossier de bourse suivent la règle du dossier.
+            | "brs_dossier_historique"
+            | "brs_fonds_historique"
+            | "brs_echeance"
+            | "brs_piece"
+            | "brs_prime"
+            | "brs_recours"
+            | "brs_relance"
             | "brs_fonds_demande"
     )
+}
+
+#[cfg(test)]
+pub(crate) fn reservee_au_payeur(table: &str) -> bool {
+    est_table_de_foyer_payeur(table) || condition_payeur(table).is_some()
 }
 
 /// Tables de finances portées par l'élève mais qui décrivent **qui paie et à quelles conditions** (montants, motifs) :
 /// une ligne ne sort, dans l'extrait de l'élève, que si le demandeur est payeur — et du compte de la ligne quand elle en
 /// a un. Un parent non payeur, ou l'élève lui-même, n'en reçoit rien.
 fn condition_payeur(table: &str) -> Option<String> {
+    const DEBITEUR: &str = "public.ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id)";
+    // La ligne désigne un compte : il doit être celui que paie le demandeur.
+    let du_compte = format!(
+        "AND (x.compte_id IS NULL OR EXISTS (SELECT 1 FROM public.ent_fin_compte c \
+             WHERE c.etablissement_id = x.etablissement_id AND c.id = x.compte_id AND c.foyer_id = {DEBITEUR}))"
+    );
     let compte = match table {
-        "ent_fac_ligne" => "AND public.ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) = \
-             (SELECT f.foyer_id FROM public.ent_fac_facture f WHERE f.etablissement_id = x.etablissement_id AND f.id = x.facture_id)",
-        "ent_fin_reduction_eleve" | "ent_fin_tache" => "",
+        "ent_fin_exception" => format!("AND (x.foyer_id IS NULL OR {DEBITEUR} = x.foyer_id)"),
+        "ent_fac_ligne" => format!(
+            "AND {DEBITEUR} = (SELECT f.foyer_id FROM public.ent_fac_facture f \
+                  WHERE f.etablissement_id = x.etablissement_id AND f.id = x.facture_id)"
+        ),
+        "ent_fin_consequence" | "ent_fin_tache" => du_compte,
+        "ent_fin_tarif_force" | "ent_fin_controle_normal" | "ent_fin_reduction_eleve" | "ent_per_a_facturer"
+        // Échelon et montant d'une aide disent les revenus du foyer.
+        | "brs_aide_attribution" | "ent_eleve_bourse" => String::new(),
         _ => return None,
     };
     Some(format!(
         "x.eleve_id = p.sujet AND EXISTS (SELECT 1 FROM public.ent_eleve_lien l WHERE l.etablissement_id = p.etab \
-             AND l.eleve_id = p.sujet AND l.personne_id = p.dem_personne AND l.est_payeur AND l.suspendu_le IS NULL {compte})"
+             AND l.eleve_id = p.sujet AND l.personne_id = p.dem_personne AND l.est_payeur AND l.suspendu_le IS NULL \
+             AND (l.date_debut IS NULL OR l.date_debut <= public.ent_aujourdhui_etab(l.etablissement_id)) \
+             AND (l.date_fin IS NULL OR l.date_fin >= public.ent_aujourdhui_etab(l.etablissement_id)) {compte})"
     ))
 }
 

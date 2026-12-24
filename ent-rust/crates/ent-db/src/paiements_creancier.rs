@@ -27,6 +27,7 @@ use uuid::Uuid;
 
 use crate::champs_chiffres::ChampsSensibles;
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
+use crate::facturation_comptes_eleve::mandat_a_prelever;
 use crate::finances::{
     aujourd_hui, comptes_payeurs, conflit, db, echeances_couvertes, euros, introuvable, invalide,
     mode_paiement, notifier_payeurs, params_tx, publier, verrou_foyer, FactureRow, SELECT_FACTURE,
@@ -933,18 +934,12 @@ impl PgEnt {
                 ecarter(&mut rapport, "paiement manuel".into());
                 continue;
             }
-            let mandat: Option<(Uuid, String)> = sqlx::query_as(
-                "SELECT id, rum FROM ent_fac_sepa_mandat WHERE etablissement_id = $1 AND foyer_id = $2 AND statut = 'actif'
-                    AND ent_fin_mandat_utilisable(etablissement_id, id) ORDER BY created_at DESC LIMIT 1",
-            )
-            .bind(etab)
-            .bind(foyer_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
-            let Some((mandat_id, rum)) = mandat else {
-                ecarter(&mut rapport, "aucun mandat actif utilisable".into());
-                continue;
+            let (mandat_id, rum) = match mandat_a_prelever(&mut tx, etab, foyer_id).await? {
+                Ok(m) => m,
+                Err(motif) => {
+                    ecarter(&mut rapport, motif.into());
+                    continue;
+                }
             };
             if comptes_payeurs(&mut tx, etab, foyer_id).await?.is_empty() {
                 ecarter(
