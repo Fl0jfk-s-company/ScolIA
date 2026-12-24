@@ -447,6 +447,35 @@ pub struct FicheDto {
     pub entretiens: Vec<EntretienSaisieDto>,
     pub procedure_appel: String,
     pub actions: ActionsFicheDto,
+    /// Dispositif d'accompagnement prévu si le redoublement est décidé.
+    #[serde(default)]
+    pub accompagnement: Option<String>,
+    /// L'accord du DASEN est au dossier.
+    #[serde(default)]
+    pub accord_dasen: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RedoublementSaisieDto {
+    pub accompagnement: String,
+    /// PDF en base64 (second redoublement au collège).
+    #[serde(default)]
+    pub accord_dasen: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ModeleCampagneDto {
+    pub code: String,
+    pub libelle: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ModeleSaisieDto {
+    pub modele: String,
+    pub annee_id: Uuid,
+    pub niveau_id: Uuid,
+    #[serde(default)]
+    pub libelle: Option<String>,
 }
 
 /// Une fiche dans la liste de la famille ou de l'élève.

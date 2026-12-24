@@ -3,8 +3,8 @@
 use chrono::NaiveDate;
 use ent_types::orientation::{
     AppelDto, AvisSaisieDto, DepotSaisieDto, EntretienSaisieDto, FicheDto, PreuvePasskeyDto,
-    RemiseSaisieDto, ReponsePapierDto, ReponseQuestionSaisieDto, TitulaireDecisionDto,
-    VoeuSaisieDto,
+    RedoublementSaisieDto, RemiseSaisieDto, ReponsePapierDto, ReponseQuestionSaisieDto,
+    TitulaireDecisionDto, VoeuSaisieDto,
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
@@ -515,12 +515,14 @@ pub(super) fn Decision(f: FicheDto, ecriture: Ecriture) -> impl IntoView {
             )
             .collect();
     let existe = f.decision.is_some();
+    let (accompagnement, accord_dasen) = (f.accompagnement.clone(), f.accord_dasen);
     view! {
         {f.decision.map(|d| view! {
             <section class="fgc-section">
                 <h3 class="vs-sous-titre">"Décision d'orientation"</h3>
                 <p><strong>{d.destination}</strong> " · le " {date_heure_paris(d.decide_le)}</p>
                 {d.motivation.map(|m| view! { <p>"Motivation : " {m}</p> })}
+                {f.accompagnement.clone().map(|a| view! { <p>"Accompagnement prévu en cas de redoublement : " {a}</p> })}
                 {d.motif_avenant.map(|m| view! { <p>"Avenant : " {m}</p> })}
                 {d.ma_limite.map(|l| view! { <p>"Votre réponse est attendue avant le " {date_fr(l)} "."</p> })}
                 {d.ma_reponse.map(|r| view! { <p>{if r == "accepte" { "Vous avez accepté la décision." } else { "Vous avez refusé la décision." }}</p> })}
@@ -560,6 +562,7 @@ pub(super) fn Decision(f: FicheDto, ecriture: Ecriture) -> impl IntoView {
                 })}
             </section>
         })}
+        {decider.then(|| view! { <Redoublement id=id initial=accompagnement accord=accord_dasen ecriture=ecriture/> })}
         {decider.then(|| view! {
             <details>
                 <summary>{if existe { "Rectifier la décision" } else { "Rendre la décision" }}</summary>
@@ -578,6 +581,36 @@ pub(super) fn Decision(f: FicheDto, ecriture: Ecriture) -> impl IntoView {
                 </div>
             </details>
         })}
+    }
+}
+
+/// Le dossier exigé avant de décider un redoublement ; le serveur vérifie aussi le dialogue et l'avis du conseil.
+#[component]
+fn Redoublement(
+    id: Uuid,
+    initial: Option<String>,
+    accord: bool,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let texte = RwSignal::new(initial.unwrap_or_default());
+    let piece = RwSignal::new(None::<String>);
+    view! {
+        <details>
+            <summary>"Redoublement : dossier à compléter avant de le décider"</summary>
+            <p>"Il faut aussi un entretien tracé avec l'élève et ses responsables, et un avis du conseil publié."</p>
+            <ZoneTexte id="fdo-red" libelle="Dispositif d'accompagnement prévu" valeur=texte/>
+            {accord.then(|| view! { <p>"L'accord du DASEN est au dossier."</p> })}
+            <ChampPdf id="fdo-red-dasen".to_string() libelle="Accord du DASEN (second redoublement au collège)" piece=piece/>
+            <div class="fgc-actions">
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    let s = RedoublementSaisieDto { accompagnement: texte.get_untracked(), accord_dasen: piece.get_untracked() };
+                    ecriture.lancer(async move {
+                        session::client().fdo_redoublement(id, &s).await?;
+                        Ok("Dossier de redoublement enregistré.".to_string())
+                    });
+                })>"Enregistrer le dossier"</Bouton>
+            </div>
+        </details>
     }
 }
 

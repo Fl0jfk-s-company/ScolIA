@@ -665,6 +665,8 @@ mod orientation_fiches;
 mod orientation_preuve;
 mod orientation_liens;
 mod orientation_courriers;
+mod orientation_modeles;
+mod orientation_redoublement;
 mod accueil_ac1;
 mod accueil_ac2;
 mod accueil_ac4;

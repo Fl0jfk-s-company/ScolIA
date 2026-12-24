@@ -5,8 +5,9 @@ use ent_types::orientation::{
     AvisSaisieDto, CampagneCopieDto, CampagneDto, CampagneSaisieDto, CodeLienBody,
     DefiOrientationDto, DepotSaisieDto, DestinationDto, DestinationMajDto, DestinationSaisieDto,
     EntretienSaisieDto, EnvoiDto, EtapeSaisieDto, FicheDto, FicheLigneDto, GenerationDto,
-    JetonLienBody, LienPublicDto, MaFicheDto, PreuvePasskeyDto, QuestionDto, QuestionSaisieDto,
-    ReglagesCampagneDto, RemiseSaisieDto, ReponsePapierDto,
+    JetonLienBody, LienPublicDto, MaFicheDto, ModeleCampagneDto, ModeleSaisieDto, PreuvePasskeyDto,
+    QuestionDto, QuestionSaisieDto, RedoublementSaisieDto, ReglagesCampagneDto, RemiseSaisieDto,
+    ReponsePapierDto,
 };
 use uuid::Uuid;
 
@@ -54,6 +55,28 @@ impl ApiClient {
             Methode::Post,
             &format!("/orientation/lien/{id}/fiche"),
             Some(Self::fdo_corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn fdo_modeles(&self) -> Result<Vec<ModeleCampagneDto>, ApiError> {
+        self.appel(Methode::Get, &format!("{BASE}/modeles"), None)
+            .await
+    }
+
+    pub async fn fdo_depuis_modele(&self, s: &ModeleSaisieDto) -> Result<(), ApiError> {
+        self.fdo_post(format!("{BASE}/modeles"), Self::fdo_corps(s)?)
+            .await
+    }
+
+    pub async fn fdo_redoublement(
+        &self,
+        id: Uuid,
+        s: &RedoublementSaisieDto,
+    ) -> Result<(), ApiError> {
+        self.fdo_post(
+            format!("{BASE}/fiches/{id}/redoublement"),
+            Self::fdo_corps(s)?,
         )
         .await
     }

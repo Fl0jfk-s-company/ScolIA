@@ -612,7 +612,7 @@ impl PgEnt {
             .await
     }
 
-    async fn orn_decideur(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+    pub(crate) async fn orn_decideur(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
         self.fin_exiger(etab, acteur, role, Action::OrientationDecider)
             .await
     }
@@ -1463,6 +1463,8 @@ impl PgEnt {
                 ferme_le: e.5,
             })
             .collect();
+        let redoublement: Option<(String, bool)> = sqlx::query_as("SELECT accompagnement, document_id IS NOT NULL FROM orn_redoublement WHERE etablissement_id = $1 AND fiche_id = $2")
+            .bind(etab).bind(f.id).fetch_optional(&mut *tx).await.map_err(db)?;
         Ok(FicheDto {
             id: f.id,
             campagne_id: f.campagne_id,
@@ -1496,6 +1498,8 @@ impl PgEnt {
             entretiens,
             procedure_appel: f.procedure_appel.clone(),
             actions,
+            accord_dasen: redoublement.as_ref().is_some_and(|r| r.1),
+            accompagnement: redoublement.map(|r| r.0),
         })
     }
 
@@ -2028,6 +2032,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
+        crate::orientation_redoublement::exiger_dossier(&mut tx, etab, f.id, destination).await?;
         let decision = Uuid::new_v4();
         sqlx::query("INSERT INTO orn_decision (id, etablissement_id, fiche_id, destination_id, conforme, motivation, motif_avenant, decide_par, decide_le, limite_reponse) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")
             .bind(decision).bind(etab).bind(f.id).bind(destination).bind(conforme).bind(&motivation).bind(if ancienne.is_some() { motif_avenant } else { None }).bind(acteur).bind(maintenant).bind(limite)
@@ -2081,6 +2086,12 @@ impl PgEnt {
             let premier: Option<Uuid> = sqlx::query_scalar("SELECT destination_id FROM orn_voeu WHERE etablissement_id = $1 AND depot_id = $2 AND rang = 1")
                 .bind(etab).bind(d.id).fetch_optional(&mut *tx).await.map_err(db)?;
             let Some(premier) = premier else { continue };
+            // Un redoublement se décide toujours un par un, après dialogue.
+            let maintien: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM orn_destination WHERE etablissement_id = $1 AND id = $2 AND nature = 'maintien')")
+                .bind(etab).bind(premier).fetch_one(&mut *tx).await.map_err(db)?;
+            if maintien {
+                continue;
+            }
             if faits.avis.iter().any(|a| {
                 a.0 == f.id && a.1 == "proposition" && a.7 && a.2 == premier && a.4 == "favorable"
             }) {
@@ -2729,6 +2740,11 @@ fn lignes_pdf(f: &FicheDto, sorte: &str) -> Result<Vec<String>, EntDbError> {
         format!("Campagne : {}", f.campagne),
         "---".into(),
     ];
+    if sorte != "appel" {
+        if let Some(a) = &f.accompagnement {
+            l.push(format!("Accompagnement prévu en cas de redoublement : {a}"));
+        }
+    }
     match sorte {
         "fiche" => {
             l[0] = "Fiche de dialogue".into();
@@ -3120,7 +3136,7 @@ enum Signataire {
 }
 
 /// Un PDF de 10 Mo au plus, reçu en base64.
-fn octets_pdf(base64_pdf: &str) -> Result<Vec<u8>, EntDbError> {
+pub(crate) fn octets_pdf(base64_pdf: &str) -> Result<Vec<u8>, EntDbError> {
     let octets = base64::engine::general_purpose::STANDARD
         .decode(base64_pdf.trim())
         .map_err(|_| refus("fichier illisible"))?;

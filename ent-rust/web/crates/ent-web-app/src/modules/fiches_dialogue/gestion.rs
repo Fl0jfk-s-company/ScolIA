@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use ent_types::orientation::{
     CampagneCopieDto, CampagneDestinationDto, CampagneDto, CampagneSaisieDto, DestinationDto,
-    DestinationMajDto, DestinationSaisieDto, EtapeSaisieDto, QuestionSaisieDto,
+    DestinationMajDto, DestinationSaisieDto, EtapeSaisieDto, ModeleSaisieDto, QuestionSaisieDto,
     ReglagesCampagneDto,
 };
 use ent_types::referentiel_admin::{AnneeStatutDto, NiveauDto};
@@ -88,8 +88,12 @@ fn Liste(r: Referentiels, ecriture: Ecriture, ouverte: RwSignal<Option<Uuid>>) -
                     }
                 }).collect_view()}
             </ul>
+            <details open=vide>
+                <summary>"Partir d'un modèle"</summary>
+                <DepuisModele r=r.clone() ecriture=ecriture/>
+            </details>
             <details>
-                <summary>"Nouvelle campagne"</summary>
+                <summary>"Nouvelle campagne sur mesure"</summary>
                 <Nouvelle r=r.clone() ecriture=ecriture/>
             </details>
             <details>
@@ -97,6 +101,60 @@ fn Liste(r: Referentiels, ecriture: Ecriture, ouverte: RwSignal<Option<Uuid>>) -
                 <Destinations r=r ecriture=ecriture/>
             </details>
         </section>
+    }
+}
+
+/// Une campagne préremplie (orientations, questions, calendrier) : tout se modifie avant l'activation.
+#[component]
+fn DepuisModele(r: Referentiels, ecriture: Ecriture) -> impl IntoView {
+    let modeles = LocalResource::new(|| async { session::client().fdo_modeles().await });
+    let modele = RwSignal::new(String::new());
+    let niveau = RwSignal::new(String::new());
+    let annee = RwSignal::new(
+        r.annees
+            .iter()
+            .find(|a| a.courante)
+            .map(|a| a.id.to_string())
+            .unwrap_or_default(),
+    );
+    let libelle = RwSignal::new(String::new());
+    let mut opt_annees = vec![(String::new(), "— choisir —".to_string())];
+    opt_annees.extend(
+        r.annees
+            .iter()
+            .map(|a| (a.id.to_string(), a.libelle.clone())),
+    );
+    let mut opt_niveaux = vec![(String::new(), "— choisir —".to_string())];
+    opt_niveaux.extend(
+        r.niveaux
+            .iter()
+            .map(|n| (n.id.to_string(), n.libelle.clone())),
+    );
+    view! {
+        {move || modeles.get().map(|m| match m {
+            Err(e) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| modeles.refetch())/> }.into_any(),
+            Ok(m) => {
+                let options: Vec<(String, String)> = std::iter::once((String::new(), "— choisir —".to_string()))
+                    .chain(m.into_iter().map(|m| (m.code, m.libelle)))
+                    .collect();
+                view! { <Selection id="fdo-m" libelle="Modèle" valeur=modele options=options requis=true/> }.into_any()
+            }
+        })}
+        <Selection id="fdo-m-an" libelle="Année scolaire" valeur=annee options=opt_annees requis=true/>
+        <Selection id="fdo-m-niv" libelle="Niveau concerné" valeur=niveau options=opt_niveaux requis=true/>
+        <ChampTexte id="fdo-m-lib" libelle="Nom (facultatif)" valeur=libelle/>
+        <div class="fgc-actions">
+            <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                let (Ok(annee_id), Ok(niveau_id)) = (Uuid::parse_str(&annee.get_untracked()), Uuid::parse_str(&niveau.get_untracked())) else { return };
+                let m = modele.get_untracked();
+                if m.is_empty() { return }
+                let s = ModeleSaisieDto { modele: m, annee_id, niveau_id, libelle: facultatif(&libelle.get_untracked()) };
+                ecriture.lancer(async move {
+                    session::client().fdo_depuis_modele(&s).await?;
+                    Ok("Campagne créée en brouillon : relisez le calendrier avant de l'activer.".to_string())
+                });
+            })>"Créer d'après le modèle"</Bouton>
+        </div>
     }
 }
 

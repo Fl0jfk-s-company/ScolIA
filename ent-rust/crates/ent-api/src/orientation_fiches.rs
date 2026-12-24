@@ -77,7 +77,10 @@ pub fn routes() -> Router<AppState> {
         .route("/orientation/dialogue/mes-fiches", get(mes_fiches))
         .route("/orientation/dialogue/fiches/{id}", get(fiche))
         .route("/orientation/dialogue/fiches/{id}/retrait", post(retirer))
-        .route("/orientation/dialogue/fiches/{id}/voeux", post(deposer).layer(DefaultBodyLimit::max(CORPS_PIECE_MAX)))
+        .route(
+            "/orientation/dialogue/fiches/{id}/voeux",
+            post(deposer).layer(DefaultBodyLimit::max(CORPS_PIECE_MAX)),
+        )
         .route(
             "/orientation/dialogue/fiches/{id}/confirmation",
             post(confirmer),
@@ -98,6 +101,14 @@ pub fn routes() -> Router<AppState> {
         .route("/orientation/dialogue/fiches/{id}/decision", post(decider))
         .route("/orientation/dialogue/fiches/{id}/reponse", post(repondre))
         .route("/orientation/dialogue/fiches/{id}/defi", post(defi))
+        .route(
+            "/orientation/dialogue/modeles",
+            get(modeles).post(depuis_modele),
+        )
+        .route(
+            "/orientation/dialogue/fiches/{id}/redoublement",
+            post(redoublement).layer(DefaultBodyLimit::max(CORPS_PIECE_MAX)),
+        )
         .route(
             "/orientation/dialogue/fiches/{id}/remise",
             post(remise).layer(DefaultBodyLimit::max(CORPS_PIECE_MAX)),
@@ -675,7 +686,16 @@ async fn repondre(
     let (e, a, r) = qui!(s);
     vide(
         st.ent
-            .orientation_repondre_decision_for_actor(e, a, r, id, b.accepte, b.motif, b.preuve, Utc::now())
+            .orientation_repondre_decision_for_actor(
+                e,
+                a,
+                r,
+                id,
+                b.accepte,
+                b.motif,
+                b.preuve,
+                Utc::now(),
+            )
             .await,
     )
 }
@@ -748,6 +768,38 @@ async fn defi(
         .await
         .map(Json)
         .map_err(map_db)
+}
+
+async fn modeles(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ModeleCampagneDto>>> {
+    let _ = s;
+    Ok(Json(st.ent.orientation_modeles()))
+}
+
+async fn depuis_modele(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<ModeleSaisieDto>,
+) -> Res<Json<CampagneDto>> {
+    let (e, a, r) = qui!(s);
+    st.ent
+        .orientation_campagne_depuis_modele_for_actor(e, a, r, &b, Utc::now())
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn redoublement(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<RedoublementSaisieDto>,
+) -> Res<StatusCode> {
+    let (e, a, r) = qui!(s);
+    vide(
+        st.ent
+            .orientation_redoublement_for_actor(e, a, r, id, b)
+            .await,
+    )
 }
 
 async fn appel_retirer(

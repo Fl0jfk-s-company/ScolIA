@@ -1,11 +1,11 @@
 //! Socle 23, lots B8b, B8c et B9 : le circuit d'une fiche de dialogue, éprouvé contre PostgreSQL.
 
 use super::tests_sante_s3::{interdit, labo, refus};
-use webauthn_authenticator_rs::{softpasskey::SoftPasskey, WebauthnAuthenticator};
 use crate::service::PgEnt;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use ent_types::orientation::*;
 use uuid::Uuid;
+use webauthn_authenticator_rs::{softpasskey::SoftPasskey, WebauthnAuthenticator};
 
 const DIR: &str = "direction";
 const ADM: &str = "administratif";
@@ -170,8 +170,15 @@ async fn cadre(
 }
 
 async fn exiger_passkey(ent: &PgEnt, etab: Uuid, campagne: Uuid, exigee: bool) {
-    sqlx::query("UPDATE orn_campagne SET passkey_exigee = $3 WHERE etablissement_id = $1 AND id = $2")
-        .bind(etab).bind(campagne).bind(exigee).execute(ent.pool_verif()).await.unwrap();
+    sqlx::query(
+        "UPDATE orn_campagne SET passkey_exigee = $3 WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(campagne)
+    .bind(exigee)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
 }
 
 fn origine() -> url::Url {
@@ -180,17 +187,29 @@ fn origine() -> url::Url {
 
 async fn enroler(ent: &PgEnt, etab: Uuid, compte: Uuid) -> WebauthnAuthenticator<SoftPasskey> {
     let mut dev = WebauthnAuthenticator::new(SoftPasskey::new(true));
-    let (jeton, options) = ent.passkey_register_start_for_actor(etab, compte).await.unwrap();
+    let (jeton, options) = ent
+        .passkey_register_start_for_actor(etab, compte)
+        .await
+        .unwrap();
     let ccr: ent_auth::CreationChallengeResponse = serde_json::from_value(options).unwrap();
     let reg = dev.do_registration(origine(), ccr).unwrap();
-    ent.passkey_register_finish_for_actor(etab, compte, &jeton, &reg, Some("Clé".into())).await.unwrap();
+    ent.passkey_register_finish_for_actor(etab, compte, &jeton, &reg, Some("Clé".into()))
+        .await
+        .unwrap();
     dev
 }
 
-fn signer(dev: &mut WebauthnAuthenticator<SoftPasskey>, defi: &DefiOrientationDto) -> PreuvePasskeyDto {
-    let rcr: ent_auth::RequestChallengeResponse = serde_json::from_value(defi.options.clone()).unwrap();
+fn signer(
+    dev: &mut WebauthnAuthenticator<SoftPasskey>,
+    defi: &DefiOrientationDto,
+) -> PreuvePasskeyDto {
+    let rcr: ent_auth::RequestChallengeResponse =
+        serde_json::from_value(defi.options.clone()).unwrap();
     let assertion = dev.do_authentication(origine(), rcr).unwrap();
-    PreuvePasskeyDto { defi_id: defi.defi_id, credential: serde_json::to_value(assertion).unwrap() }
+    PreuvePasskeyDto {
+        defi_id: defi.defi_id,
+        credential: serde_json::to_value(assertion).unwrap(),
+    }
 }
 
 fn depot(c: &Cadre, destination: Uuid, choix: &[Uuid]) -> DepotSaisieDto {
@@ -661,14 +680,33 @@ async fn accord_tacite_et_decision_conforme() {
     // Une nouvelle identification par passkey est exigée pour chaque geste.
     exiger_passkey(&ent, etab, c.campagne, true).await;
     let mut cle = enroler(&ent, etab, p1).await;
-    let repondre = |preuve| ent.orientation_repondre_decision_for_actor(etab, p1, PAR, c.fiche, true, None, preuve, tard);
-    assert!(refus(repondre(None).await), "une session ouverte ne suffit pas");
-    let defi = ent.orientation_defi_decision_for_actor(etab, p1, PAR, c.fiche, "contester").await.unwrap();
-    assert!(refus(repondre(Some(signer(&mut cle, &defi))).await), "le défi d'un refus ne vaut pas acceptation");
-    let defi = ent.orientation_defi_decision_for_actor(etab, p1, PAR, c.fiche, "accepter").await.unwrap();
+    let repondre = |preuve| {
+        ent.orientation_repondre_decision_for_actor(
+            etab, p1, PAR, c.fiche, true, None, preuve, tard,
+        )
+    };
+    assert!(
+        refus(repondre(None).await),
+        "une session ouverte ne suffit pas"
+    );
+    let defi = ent
+        .orientation_defi_decision_for_actor(etab, p1, PAR, c.fiche, "contester")
+        .await
+        .unwrap();
+    assert!(
+        refus(repondre(Some(signer(&mut cle, &defi))).await),
+        "le défi d'un refus ne vaut pas acceptation"
+    );
+    let defi = ent
+        .orientation_defi_decision_for_actor(etab, p1, PAR, c.fiche, "accepter")
+        .await
+        .unwrap();
     let preuve = signer(&mut cle, &defi);
     repondre(Some(preuve.clone())).await.unwrap();
-    assert!(refus(repondre(Some(preuve)).await), "un défi ne sert qu'une fois");
+    assert!(
+        refus(repondre(Some(preuve)).await),
+        "un défi ne sert qu'une fois"
+    );
     exiger_passkey(&ent, etab, c.campagne, false).await;
     // Un seul responsable a répondu : rien n'est définitif, et le temps n'y change rien.
     assert_eq!(
@@ -778,22 +816,47 @@ async fn responsable_sans_compte_et_silence_constate() {
     // Le papier exige la pièce signée et ne remplace pas en silence un dépôt en ligne.
     let mut papier = depot(&c, c.d_pro, &[]);
     papier.signature = "Alex Dialogue".into();
-    assert!(ent.orientation_deposer_for_actor(etab, adm, ADM, c.fiche, papier.clone(), t).await.is_err());
+    assert!(ent
+        .orientation_deposer_for_actor(etab, adm, ADM, c.fiche, papier.clone(), t)
+        .await
+        .is_err());
     papier.piece = Some(PDF.into());
-    assert!(ent.orientation_deposer_for_actor(etab, adm, ADM, c.fiche, papier.clone(), t).await.is_err());
+    assert!(ent
+        .orientation_deposer_for_actor(etab, adm, ADM, c.fiche, papier.clone(), t)
+        .await
+        .is_err());
     papier.remplace_en_ligne = true;
-    ent.orientation_deposer_for_actor(etab, adm, ADM, c.fiche, papier, t).await.unwrap();
+    ent.orientation_deposer_for_actor(etab, adm, ADM, c.fiche, papier, t)
+        .await
+        .unwrap();
 
     ent.orientation_decider_for_actor(etab, dir, DIR, c.fiche, c.d_pro, None, None, t)
         .await
         .unwrap();
     let longtemps = t + Duration::days(30);
     let vu = |quand| ent.orientation_dialogue_fiche_for_actor(etab, dir, DIR, c.fiche, quand);
-    assert_eq!(vu(longtemps).await.unwrap().statut, "a_notifier", "rien n'est réputé sans notification");
-    assert!(ent.orientation_constater_for_actor(etab, dir, DIR, c.fiche, "Silence".into(), longtemps).await.is_err());
-    ent.orientation_remise_main_propre_for_actor(etab, adm, ADM, c.fiche, RemiseSaisieDto { titulaire: personne, piece: PDF.into() }, t)
+    assert_eq!(
+        vu(longtemps).await.unwrap().statut,
+        "a_notifier",
+        "rien n'est réputé sans notification"
+    );
+    assert!(ent
+        .orientation_constater_for_actor(etab, dir, DIR, c.fiche, "Silence".into(), longtemps)
         .await
-        .unwrap();
+        .is_err());
+    ent.orientation_remise_main_propre_for_actor(
+        etab,
+        adm,
+        ADM,
+        c.fiche,
+        RemiseSaisieDto {
+            titulaire: personne,
+            piece: PDF.into(),
+        },
+        t,
+    )
+    .await
+    .unwrap();
     // La pièce signée va au tiroir administratif : ni l'autre responsable ni l'élève ne l'ouvrent.
     let pieces: Vec<_> = ent
         .list_documents_meta_eleve_for_actor(etab, adm, ADM, c.eleve)
@@ -805,16 +868,30 @@ async fn responsable_sans_compte_et_silence_constate() {
         .collect();
     assert!(!pieces.is_empty());
     for d in &pieces {
-        assert!(!ent.actor_can_read_document(etab, p1, PAR, d).await.unwrap(), "{}", d.titre);
-        assert!(ent.actor_can_read_document(etab, adm, ADM, d).await.unwrap());
+        assert!(
+            !ent.actor_can_read_document(etab, p1, PAR, d).await.unwrap(),
+            "{}",
+            d.titre
+        );
+        assert!(ent
+            .actor_can_read_document(etab, adm, ADM, d)
+            .await
+            .unwrap());
     }
     let f = vu(longtemps).await.unwrap();
     assert_eq!(f.statut, "delai_passe");
     assert!(f.actions.constater);
     assert_eq!(f.decision.unwrap().titulaires.len(), 3);
-    ent.orientation_constater_for_actor(etab, dir, DIR, c.fiche, "Aucune réponse".into(), longtemps)
-        .await
-        .unwrap();
+    ent.orientation_constater_for_actor(
+        etab,
+        dir,
+        DIR,
+        c.fiche,
+        "Aucune réponse".into(),
+        longtemps,
+    )
+    .await
+    .unwrap();
     assert_eq!(vu(longtemps).await.unwrap().statut, "definitive");
 }
 
@@ -833,13 +910,40 @@ async fn desaccord_conserve_et_motif_protege() {
     );
     let t = Utc::now();
     let c = cadre(&ent, etab, dir, p1, p2, t).await;
-    ent.orientation_deposer_for_actor(etab, p1, PAR, c.fiche, depot(&c, c.d_pro, &[]), t).await.unwrap();
-    ent.orientation_confirmer_for_actor(etab, p2, PAR, c.fiche, false, Some("Motif secret".into()), t).await.unwrap();
-    ent.orientation_deposer_for_actor(etab, p1, PAR, c.fiche, depot(&c, c.d_pro, &[]), t + Duration::minutes(1)).await.unwrap();
-    let autre = ent.orientation_dialogue_fiche_for_actor(etab, p1, PAR, c.fiche, t).await.unwrap();
+    ent.orientation_deposer_for_actor(etab, p1, PAR, c.fiche, depot(&c, c.d_pro, &[]), t)
+        .await
+        .unwrap();
+    ent.orientation_confirmer_for_actor(
+        etab,
+        p2,
+        PAR,
+        c.fiche,
+        false,
+        Some("Motif secret".into()),
+        t,
+    )
+    .await
+    .unwrap();
+    ent.orientation_deposer_for_actor(
+        etab,
+        p1,
+        PAR,
+        c.fiche,
+        depot(&c, c.d_pro, &[]),
+        t + Duration::minutes(1),
+    )
+    .await
+    .unwrap();
+    let autre = ent
+        .orientation_dialogue_fiche_for_actor(etab, p1, PAR, c.fiche, t)
+        .await
+        .unwrap();
     assert_eq!(autre.depots[0].etat_accord, "conflit");
     assert!(!format!("{:?}", autre.depots).contains("Motif secret"));
-    let ecole = ent.orientation_dialogue_fiche_for_actor(etab, adm, ADM, c.fiche, t).await.unwrap();
+    let ecole = ent
+        .orientation_dialogue_fiche_for_actor(etab, adm, ADM, c.fiche, t)
+        .await
+        .unwrap();
     assert!(format!("{:?}", ecole.depots).contains("Motif secret"));
 }
 
@@ -862,48 +966,120 @@ async fn second_responsable_protege() {
     // L'étape ferme au bout de 30 jours : dépôt une heure avant.
     let veille = now + Duration::days(30) - Duration::hours(1);
     let d = depot(&c, c.d_seconde, &c.choix[..2]);
-    ent.orientation_deposer_for_actor(etab, p1, PAR, c.fiche, d, veille).await.unwrap();
+    ent.orientation_deposer_for_actor(etab, p1, PAR, c.fiche, d, veille)
+        .await
+        .unwrap();
     let accord = |quand: DateTime<Utc>| {
         let (ent, c) = (&ent, &c);
         async move {
-            let f = ent.orientation_dialogue_fiche_for_actor(etab, adm, ADM, c.fiche, quand).await.unwrap();
+            let f = ent
+                .orientation_dialogue_fiche_for_actor(etab, adm, ADM, c.fiche, quand)
+                .await
+                .unwrap();
             f.depots[0].etat_accord.clone()
         }
     };
-    assert_eq!(accord(veille + Duration::days(11)).await, "en_attente_second", "rien sans ouverture de la fiche");
+    assert_eq!(
+        accord(veille + Duration::days(11)).await,
+        "en_attente_second",
+        "rien sans ouverture de la fiche"
+    );
     // Le second responsable ouvre la fiche : le délai entier court à partir de là.
-    ent.orientation_dialogue_fiche_for_actor(etab, p2, PAR, c.fiche, veille).await.unwrap();
-    assert_eq!(accord(veille + Duration::days(2)).await, "en_attente_second");
+    ent.orientation_dialogue_fiche_for_actor(etab, p2, PAR, c.fiche, veille)
+        .await
+        .unwrap();
+    assert_eq!(
+        accord(veille + Duration::days(2)).await,
+        "en_attente_second"
+    );
     assert_eq!(accord(veille + Duration::days(11)).await, "accord_tacite");
 
     // Gel : le second responsable répond encore.
     let apres = veille + Duration::days(2);
-    ent.orientation_campagne_passer_for_actor(etab, dir, DIR, c.campagne, "geler", apres).await.unwrap();
-    let lire = |u: Uuid| ent.orientation_dialogue_fiche_for_actor(etab, u, PAR, c.fiche, apres);
-    assert!(lire(p2).await.unwrap().actions.confirmer);
-    ent.orientation_confirmer_for_actor(etab, p2, PAR, c.fiche, false, Some("Raison personnelle".into()), apres)
+    ent.orientation_campagne_passer_for_actor(etab, dir, DIR, c.campagne, "geler", apres)
         .await
         .unwrap();
-    let vu = |f: FicheDto| (f.depots[0].etat_accord.clone(), f.depots[0].contradictions.len());
-    assert_eq!(vu(lire(p1).await.unwrap()), ("conflit".to_string(), 0), "le motif reste entre p2 et l'établissement");
+    let lire = |u: Uuid| ent.orientation_dialogue_fiche_for_actor(etab, u, PAR, c.fiche, apres);
+    assert!(lire(p2).await.unwrap().actions.confirmer);
+    ent.orientation_confirmer_for_actor(
+        etab,
+        p2,
+        PAR,
+        c.fiche,
+        false,
+        Some("Raison personnelle".into()),
+        apres,
+    )
+    .await
+    .unwrap();
+    let vu = |f: FicheDto| {
+        (
+            f.depots[0].etat_accord.clone(),
+            f.depots[0].contradictions.len(),
+        )
+    };
+    assert_eq!(
+        vu(lire(p1).await.unwrap()),
+        ("conflit".to_string(), 0),
+        "le motif reste entre p2 et l'établissement"
+    );
     assert_eq!(vu(lire(p2).await.unwrap()), ("conflit".to_string(), 1));
-    let f = ent.orientation_dialogue_fiche_for_actor(etab, dir, DIR, c.fiche, apres).await.unwrap();
+    let f = ent
+        .orientation_dialogue_fiche_for_actor(etab, dir, DIR, c.fiche, apres)
+        .await
+        .unwrap();
     assert_eq!(vu(f), ("conflit".to_string(), 1));
 
     // Appel de p2 : p1 ne le retire pas.
-    ent.orientation_resoudre_for_actor(etab, dir, DIR, c.fiche, "maintien_famille", "Entretien".into(), apres).await.unwrap();
-    ent.orientation_decider_for_actor(etab, dir, DIR, c.fiche, c.d_seconde, None, None, apres).await.unwrap();
-    ent.orientation_repondre_decision_for_actor(etab, p2, PAR, c.fiche, false, Some("Je conteste".into()), None, apres)
+    ent.orientation_resoudre_for_actor(
+        etab,
+        dir,
+        DIR,
+        c.fiche,
+        "maintien_famille",
+        "Entretien".into(),
+        apres,
+    )
+    .await
+    .unwrap();
+    ent.orientation_decider_for_actor(etab, dir, DIR, c.fiche, c.d_seconde, None, None, apres)
         .await
         .unwrap();
-    assert!(!lire(p1).await.unwrap().actions.retirer_appel && lire(p2).await.unwrap().actions.retirer_appel);
+    ent.orientation_repondre_decision_for_actor(
+        etab,
+        p2,
+        PAR,
+        c.fiche,
+        false,
+        Some("Je conteste".into()),
+        None,
+        apres,
+    )
+    .await
+    .unwrap();
+    assert!(
+        !lire(p1).await.unwrap().actions.retirer_appel
+            && lire(p2).await.unwrap().actions.retirer_appel
+    );
     // Le motif de l'appel n'est relu que par son auteur et l'établissement ; l'autre voit que l'appel existe.
     let motif = |f: FicheDto| f.appel.expect("appel visible").motif_famille;
     assert_eq!(motif(lire(p1).await.unwrap()), "");
     assert_eq!(motif(lire(p2).await.unwrap()), "Je conteste");
-    assert_eq!(motif(ent.orientation_dialogue_fiche_for_actor(etab, dir, DIR, c.fiche, apres).await.unwrap()), "Je conteste");
-    assert!(interdit(ent.orientation_appel_retirer_for_actor(etab, p1, PAR, c.fiche, None, apres).await));
-    ent.orientation_appel_retirer_for_actor(etab, p2, PAR, c.fiche, None, apres).await.unwrap();
+    assert_eq!(
+        motif(
+            ent.orientation_dialogue_fiche_for_actor(etab, dir, DIR, c.fiche, apres)
+                .await
+                .unwrap()
+        ),
+        "Je conteste"
+    );
+    assert!(interdit(
+        ent.orientation_appel_retirer_for_actor(etab, p1, PAR, c.fiche, None, apres)
+            .await
+    ));
+    ent.orientation_appel_retirer_for_actor(etab, p2, PAR, c.fiche, None, apres)
+        .await
+        .unwrap();
 
     // Second responsable sans compte : jamais tacite.
     let c2 = cadre(&ent, etab, dir, p1, p2, now).await;
@@ -924,7 +1100,9 @@ async fn second_responsable_protege() {
         .unwrap();
     assert_eq!(change.rows_affected(), 1);
     let d = depot(&c2, c2.d_seconde, &c2.choix[..2]);
-    ent.orientation_deposer_for_actor(etab, p1, PAR, c2.fiche, d, now).await.unwrap();
+    ent.orientation_deposer_for_actor(etab, p1, PAR, c2.fiche, d, now)
+        .await
+        .unwrap();
     let f = ent
         .orientation_dialogue_fiche_for_actor(etab, adm, ADM, c2.fiche, now + Duration::days(60))
         .await
@@ -944,7 +1122,13 @@ fn lien_recu(ent: &PgEnt, to: &str) -> (Uuid, String) {
         .2;
     let q = corps.split("/web/fiche-orientation#l=").nth(1).unwrap();
     let id = q.split('&').next().unwrap();
-    let jeton = q.split("&j=").nth(1).unwrap().split_whitespace().next().unwrap();
+    let jeton = q
+        .split("&j=")
+        .nth(1)
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap();
     (Uuid::parse_str(id).unwrap(), jeton.to_string())
 }
 
@@ -966,7 +1150,10 @@ async fn lien_personnel_en_lecture_seule() {
     let c = cadre(&ent, etab, dir, p1, p2, t).await;
     let pool = ent.pool_verif();
     let (personne, lien_famille) = (Uuid::new_v4(), Uuid::new_v4());
-    let mel = format!("sans.compte.{}@example.test", &personne.simple().to_string()[..8]);
+    let mel = format!(
+        "sans.compte.{}@example.test",
+        &personne.simple().to_string()[..8]
+    );
     sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom, prenom, email) VALUES ($1,$2,'Dialogue','Alex',$3)")
         .bind(personne).bind(etab).bind(&mel).execute(pool).await.unwrap();
     sqlx::query("INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, personne_id, lien, autorite_parentale) VALUES ($1,$2,$3,$4,'tuteur',true)")
@@ -979,25 +1166,57 @@ async fn lien_personnel_en_lecture_seule() {
     assert_eq!(e.liens, 1);
     let (id, jeton) = lien_recu(&ent, &mel);
     // Relancer le même jour ne renvoie rien et ne coupe pas le lien reçu.
-    let recus = ent.mailer().dry_run_corps().iter().filter(|m| m.0 == mel).count();
+    let recus = ent
+        .mailer()
+        .dry_run_corps()
+        .iter()
+        .filter(|m| m.0 == mel)
+        .count();
     let e = ent
         .orientation_envoyer_for_actor(etab, dir, DIR, c.campagne, None, false, t)
         .await
         .unwrap();
     assert_eq!(e.liens, 1);
-    assert_eq!(ent.mailer().dry_run_corps().iter().filter(|m| m.0 == mel).count(), recus);
-    assert!(!ent.mailer().dry_run_corps().iter().any(|m| m.0 == mel && m.2.contains("Camille")));
+    assert_eq!(
+        ent.mailer()
+            .dry_run_corps()
+            .iter()
+            .filter(|m| m.0 == mel)
+            .count(),
+        recus
+    );
+    assert!(!ent
+        .mailer()
+        .dry_run_corps()
+        .iter()
+        .any(|m| m.0 == mel && m.2.contains("Camille")));
 
     // Avant le code : rien qui désigne l'enfant ; un jeton faux ne passe pas ; le lien expire.
-    let p = ent.orientation_lien_consulter(etab, id, &jeton, t).await.unwrap();
+    let p = ent
+        .orientation_lien_consulter(etab, id, &jeton, t)
+        .await
+        .unwrap();
     assert!(!format!("{p:?}").contains("Camille"));
-    assert!(refus(ent.orientation_lien_consulter(etab, id, "faux", t).await));
-    assert!(refus(ent.orientation_lien_fiche(etab, id, &jeton, "000000", t).await));
-    assert!(refus(ent.orientation_lien_consulter(etab, id, &jeton, t + Duration::days(15)).await));
+    assert!(refus(
+        ent.orientation_lien_consulter(etab, id, "faux", t).await
+    ));
+    assert!(refus(
+        ent.orientation_lien_fiche(etab, id, &jeton, "000000", t)
+            .await
+    ));
+    assert!(refus(
+        ent.orientation_lien_consulter(etab, id, &jeton, t + Duration::days(15))
+            .await
+    ));
 
-    ent.orientation_lien_code(etab, id, &jeton, t).await.unwrap();
+    ent.orientation_lien_code(etab, id, &jeton, t)
+        .await
+        .unwrap();
     let code = super::tests_inscriptions_i3_i4::dernier_code(&ent, &mel);
-    let vue = ent.orientation_lien_fiche(etab, id, &jeton, &code, t).await.unwrap();
+    let vue = ent
+        .orientation_lien_fiche(etab, id, &jeton, &code, t)
+        .await
+        .unwrap();
     assert!(vue.eleve_nom.contains("Camille"));
     assert_eq!(vue.actions, Default::default(), "lecture seule");
     let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM orn_information i JOIN orn_depot d ON d.id = i.depot_id WHERE d.fiche_id = $1")
@@ -1007,28 +1226,57 @@ async fn lien_personnel_en_lecture_seule() {
     // Cinq codes faux éteignent le code, même juste ensuite.
     let faux = if code == "111111" { "222222" } else { "111111" };
     for _ in 0..5 {
-        assert!(refus(ent.orientation_lien_fiche(etab, id, &jeton, faux, t).await));
+        assert!(refus(
+            ent.orientation_lien_fiche(etab, id, &jeton, faux, t).await
+        ));
     }
-    assert!(refus(ent.orientation_lien_fiche(etab, id, &jeton, &code, t).await));
+    assert!(refus(
+        ent.orientation_lien_fiche(etab, id, &jeton, &code, t).await
+    ));
 
     // Droits suspendus : le lien meurt aussitôt.
-    sqlx::query("UPDATE ent_eleve_lien SET suspendu_le = now(), suspension_motif = 'test' WHERE id = $1")
-        .bind(lien_famille).execute(pool).await.unwrap();
-    assert!(refus(ent.orientation_lien_consulter(etab, id, &jeton, t).await));
+    sqlx::query(
+        "UPDATE ent_eleve_lien SET suspendu_le = now(), suspension_motif = 'test' WHERE id = $1",
+    )
+    .bind(lien_famille)
+    .execute(pool)
+    .await
+    .unwrap();
+    assert!(refus(
+        ent.orientation_lien_consulter(etab, id, &jeton, t).await
+    ));
     sqlx::query("UPDATE ent_eleve_lien SET suspendu_le = NULL WHERE id = $1")
-        .bind(lien_famille).execute(pool).await.unwrap();
+        .bind(lien_famille)
+        .execute(pool)
+        .await
+        .unwrap();
 
     // Réglage décoché, puis fiche retirée : le lien est coupé.
-    let mut r = ent.orientation_campagne_reglages_for_actor(etab, dir, DIR, c.campagne).await.unwrap();
+    let mut r = ent
+        .orientation_campagne_reglages_for_actor(etab, dir, DIR, c.campagne)
+        .await
+        .unwrap();
     assert!(r.lien_sans_compte);
     r.lien_sans_compte = false;
-    ent.orientation_campagne_regler_for_actor(etab, dir, DIR, c.campagne, r.clone()).await.unwrap();
-    assert!(refus(ent.orientation_lien_consulter(etab, id, &jeton, t).await));
+    ent.orientation_campagne_regler_for_actor(etab, dir, DIR, c.campagne, r.clone())
+        .await
+        .unwrap();
+    assert!(refus(
+        ent.orientation_lien_consulter(etab, id, &jeton, t).await
+    ));
     r.lien_sans_compte = true;
-    ent.orientation_campagne_regler_for_actor(etab, dir, DIR, c.campagne, r).await.unwrap();
-    ent.orientation_lien_consulter(etab, id, &jeton, t).await.unwrap();
-    ent.orientation_fiche_retirer_for_actor(etab, dir, DIR, c.fiche, "parti".into()).await.unwrap();
-    assert!(refus(ent.orientation_lien_consulter(etab, id, &jeton, t).await));
+    ent.orientation_campagne_regler_for_actor(etab, dir, DIR, c.campagne, r)
+        .await
+        .unwrap();
+    ent.orientation_lien_consulter(etab, id, &jeton, t)
+        .await
+        .unwrap();
+    ent.orientation_fiche_retirer_for_actor(etab, dir, DIR, c.fiche, "parti".into())
+        .await
+        .unwrap();
+    assert!(refus(
+        ent.orientation_lien_consulter(etab, id, &jeton, t).await
+    ));
 }
 
 /// La décision est rangée au dossier (tiroir administratif) et jointe au courriel des responsables, sauf réglage décoché.
@@ -1047,12 +1295,22 @@ async fn decision_rangee_et_jointe_au_courriel() {
     );
     let t = Utc::now();
     let c = cadre(&ent, etab, dir, p1, p2, t).await;
-    ent.orientation_deposer_for_actor(etab, p1, PAR, c.fiche, depot(&c, c.d_pro, &[]), t).await.unwrap();
-    ent.orientation_confirmer_for_actor(etab, p2, PAR, c.fiche, true, None, t).await.unwrap();
+    ent.orientation_deposer_for_actor(etab, p1, PAR, c.fiche, depot(&c, c.d_pro, &[]), t)
+        .await
+        .unwrap();
+    ent.orientation_confirmer_for_actor(etab, p2, PAR, c.fiche, true, None, t)
+        .await
+        .unwrap();
     let decisions = |ent: &PgEnt| {
-        ent.mailer().dry_run_corps().iter().filter(|m| m.1.contains("Notification de la décision")).count()
+        ent.mailer()
+            .dry_run_corps()
+            .iter()
+            .filter(|m| m.1.contains("Notification de la décision"))
+            .count()
     };
-    ent.orientation_decider_for_actor(etab, dir, DIR, c.fiche, c.d_pro, None, None, t).await.unwrap();
+    ent.orientation_decider_for_actor(etab, dir, DIR, c.fiche, c.d_pro, None, None, t)
+        .await
+        .unwrap();
     assert_eq!(decisions(&ent), 2, "un courriel par responsable");
     let pieces: Vec<_> = ent
         .list_documents_meta_eleve_for_actor(etab, adm, ADM, c.eleve)
@@ -1063,11 +1321,173 @@ async fn decision_rangee_et_jointe_au_courriel() {
         .filter(|d| d.source == "orientation")
         .collect();
     assert_eq!(pieces.len(), 1);
-    assert!(!ent.actor_can_read_document(etab, p1, PAR, &pieces[0]).await.unwrap());
+    assert!(!ent
+        .actor_can_read_document(etab, p1, PAR, &pieces[0])
+        .await
+        .unwrap());
 
-    let mut r = ent.orientation_campagne_reglages_for_actor(etab, dir, DIR, c.campagne).await.unwrap();
+    let mut r = ent
+        .orientation_campagne_reglages_for_actor(etab, dir, DIR, c.campagne)
+        .await
+        .unwrap();
     r.pdf_courriel = false;
-    ent.orientation_campagne_regler_for_actor(etab, dir, DIR, c.campagne, r).await.unwrap();
-    ent.orientation_decider_for_actor(etab, dir, DIR, c.fiche, c.d_pro, None, Some("Rectification".into()), t).await.unwrap();
-    assert_eq!(decisions(&ent), 2, "réglage décoché : rien ne part, le dossier reçoit quand même la pièce");
+    ent.orientation_campagne_regler_for_actor(etab, dir, DIR, c.campagne, r)
+        .await
+        .unwrap();
+    ent.orientation_decider_for_actor(
+        etab,
+        dir,
+        DIR,
+        c.fiche,
+        c.d_pro,
+        None,
+        Some("Rectification".into()),
+        t,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        decisions(&ent),
+        2,
+        "réglage décoché : rien ne part, le dossier reçoit quand même la pièce"
+    );
+}
+
+/// Un modèle crée destinations, questions et calendrier ; un redoublement exige dialogue, avis et accompagnement.
+#[tokio::test]
+async fn modele_prerempli_et_regles_du_redoublement() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir, adm, p1, p2) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.administratif.user_id,
+        cast.parent_lea.user_id,
+        cast.parent_tom.user_id,
+    );
+    let t = Utc::now();
+    let c = cadre(&ent, etab, dir, p1, p2, t).await;
+    let (annee, niveau): (Uuid, Uuid) =
+        sqlx::query_as("SELECT annee_id, niveau_id FROM orn_campagne WHERE id = $1")
+            .bind(c.campagne)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
+    let niveau2 = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_niveau (id, etablissement_id, code, libelle) VALUES ($1,$2,$3,'Niveau modèle')")
+        .bind(niveau2).bind(etab).bind(format!("M{}", &niveau2.simple().to_string()[..8])).execute(ent.pool_verif()).await.unwrap();
+    assert_ne!(niveau, niveau2);
+    assert_eq!(ent.orientation_modeles().len(), 10);
+    for m in ent.orientation_modeles() {
+        let n = Uuid::new_v4();
+        sqlx::query("INSERT INTO ent_niveau (id, etablissement_id, code, libelle) VALUES ($1,$2,$3,'Niveau modèle')")
+            .bind(n).bind(etab).bind(format!("M{}", &n.simple().to_string()[..8])).execute(ent.pool_verif()).await.unwrap();
+        let s = ModeleSaisieDto {
+            modele: m.code.clone(),
+            annee_id: annee,
+            niveau_id: n,
+            libelle: None,
+        };
+        let cree = ent
+            .orientation_campagne_depuis_modele_for_actor(etab, dir, DIR, &s, t)
+            .await
+            .expect(&m.code);
+        assert_eq!(
+            (cree.etat.as_str(), cree.gabarit_code.as_str()),
+            ("brouillon", m.code.as_str())
+        );
+    }
+
+    // Redoublement : une destination de la campagne est un maintien.
+    let maintien = c.d_pro;
+    sqlx::query("UPDATE orn_destination SET nature = 'maintien' WHERE id = $1")
+        .bind(maintien)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let decider = || {
+        ent.orientation_decider_for_actor(
+            etab,
+            dir,
+            DIR,
+            c.fiche,
+            maintien,
+            Some("Acquis insuffisants".into()),
+            None,
+            t,
+        )
+    };
+    assert!(refus(decider().await), "sans dialogue");
+    ent.orientation_entretien_tracer_for_actor(
+        etab,
+        dir,
+        DIR,
+        c.fiche,
+        EntretienSaisieDto {
+            tenu_le: t.date_naive(),
+            participants: "Famille et PP".into(),
+            compte_rendu: "Dialogue".into(),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(refus(decider().await), "sans avis du conseil");
+    ent.orientation_avis_preparer_for_actor(
+        etab,
+        adm,
+        ADM,
+        c.fiche,
+        "proposition",
+        vec![AvisSaisieDto {
+            destination_id: maintien,
+            avis: "favorable".into(),
+            options: None,
+            motif: None,
+        }],
+    )
+    .await
+    .unwrap();
+    ent.orientation_avis_publier_for_actor(etab, dir, DIR, c.campagne, None, "proposition", t)
+        .await
+        .unwrap();
+    assert!(refus(decider().await), "sans accompagnement");
+    ent.orientation_redoublement_for_actor(
+        etab,
+        dir,
+        DIR,
+        c.fiche,
+        RedoublementSaisieDto {
+            accompagnement: "PPRE en français".into(),
+            accord_dasen: None,
+        },
+    )
+    .await
+    .unwrap();
+    // Un élève déjà redoublant au collège : accord du DASEN exigé.
+    sqlx::query("UPDATE ent_niveau SET code = '3E' WHERE id = $1")
+        .bind(niveau)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ent_eleve SET redoublant = true WHERE id = $1")
+        .bind(c.eleve)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(refus(decider().await), "sans accord du DASEN");
+    let pdf = "JVBERi0xLjQKJSVFT0YK".to_string();
+    ent.orientation_redoublement_for_actor(
+        etab,
+        dir,
+        DIR,
+        c.fiche,
+        RedoublementSaisieDto {
+            accompagnement: "PPRE en français".into(),
+            accord_dasen: Some(pdf),
+        },
+    )
+    .await
+    .unwrap();
+    decider().await.unwrap();
 }
