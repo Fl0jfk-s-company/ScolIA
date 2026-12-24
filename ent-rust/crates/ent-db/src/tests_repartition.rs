@@ -37,7 +37,7 @@ async fn avis_calcul_placement_et_publication() {
     ));
     let id = ent.enregistrer_repartition_for_actor(etab, dir, "direction", None, &body).await.unwrap();
     let (a, b) = (m.eleves[0], m.eleves[1]);
-    let jour = Some(chrono::Utc::now().date_naive());
+    let jour = Some(domain_eleve::horloge::jour_paris());
     let avis = AvisRepBody { niveau: Some(4), separer: vec![b] };
     // Le professeur principal renseigne sa classe ; un autre professeur non.
     ent.avis_repartition_for_actor(etab, prof, "prof", id, a, &avis).await.unwrap();

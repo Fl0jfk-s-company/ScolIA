@@ -43,7 +43,11 @@ pub fn PageTransversaux() -> impl IntoView {
 }
 
 #[component]
-fn Corps(ecran: EcranTransversauxDto, niveau: RwSignal<String>, recharger: Callback<()>) -> impl IntoView {
+fn Corps(
+    ecran: EcranTransversauxDto,
+    niveau: RwSignal<String>,
+    recharger: Callback<()>,
+) -> impl IntoView {
     let ecriture = Ecriture::nouveau(Callback::new(move |_| recharger.run(())));
     let classes = StoredValue::new(ecran.classes.clone());
     let personnels = StoredValue::new(ecran.personnels.clone());
@@ -118,7 +122,11 @@ fn Domaine(
     } else {
         format!(
             "Responsable : {}",
-            d.responsables.iter().map(|p| p.nom.clone()).collect::<Vec<_>>().join(", ")
+            d.responsables
+                .iter()
+                .map(|p| p.nom.clone())
+                .collect::<Vec<_>>()
+                .join(", ")
         )
     };
     let seances = StoredValue::new(d.seances);
@@ -136,14 +144,17 @@ fn Domaine(
     let nouveau = RwSignal::new(String::new());
     let ajouter = Callback::new(move |_| {
         if let Ok(u) = nouveau.get_untracked().parse::<Uuid>() {
-            let mut l: Vec<Uuid> = responsables.with_value(|r| r.iter().map(|p| p.user_id).collect());
+            let mut l: Vec<Uuid> =
+                responsables.with_value(|r| r.iter().map(|p| p.user_id).collect());
             l.push(u);
             enregistrer_responsables(l);
         }
     });
     let mut choix = vec![(String::new(), "Choisir une personne".to_string())];
     choix.extend(personnels.with_value(|p| {
-        p.iter().map(|p| (p.user_id.to_string(), p.nom.clone())).collect::<Vec<_>>()
+        p.iter()
+            .map(|p| (p.user_id.to_string(), p.nom.clone()))
+            .collect::<Vec<_>>()
     }));
     view! {
         <section class="ra-section" aria-labelledby=titre_id.clone()>
@@ -194,9 +205,15 @@ fn NouvelleSeance(domaine_id: Uuid, ecriture: Ecriture) -> impl IntoView {
         .collect::<Vec<_>>();
     let regles = vec![
         ("libre".to_string(), "Tout personnel".to_string()),
-        ("discipline".to_string(), "Les professeurs d'une discipline".to_string()),
+        (
+            "discipline".to_string(),
+            "Les professeurs d'une discipline".to_string(),
+        ),
         ("sante".to_string(), "Psychologue ou infirmière".to_string()),
-        ("association".to_string(), "Intervenant extérieur (le responsable inscrit)".to_string()),
+        (
+            "association".to_string(),
+            "Intervenant extérieur (le responsable inscrit)".to_string(),
+        ),
     ];
     let creer = Callback::new(move |_| {
         let body = SeanceTrvBody {
@@ -261,12 +278,27 @@ fn Seance(
     } else if restantes.is_empty() {
         Some("Toutes les classes ont un intervenant validé.".to_string())
     } else {
-        Some(format!("Sans intervenant validé : {}.", restantes.join(", ")))
+        Some(format!(
+            "Sans intervenant validé : {}.",
+            restantes.join(", ")
+        ))
     };
-    let titre = format!("{}, séance {} : {}", libelle_niveau(&s.niveau), s.numero, s.theme);
+    let titre = format!(
+        "{}, séance {} : {}",
+        libelle_niveau(&s.niveau),
+        s.numero,
+        s.theme
+    );
     let attendu = [
         Some(s.intervenant.clone()).filter(|x| !x.is_empty()),
-        Some(if s.mixte { "Groupe mixte" } else { "Groupes non mixtes" }.to_string()),
+        Some(
+            if s.mixte {
+                "Groupe mixte"
+            } else {
+                "Groupes non mixtes"
+            }
+            .to_string(),
+        ),
     ]
     .into_iter()
     .flatten()
@@ -311,15 +343,23 @@ fn Positionner(
     let date = RwSignal::new(String::new());
     let p = seance_id.simple().to_string();
     let mut choix_classes = vec![(String::new(), "Choisir une classe".to_string())];
-    choix_classes.extend(classes.iter().map(|c| (c.classe_id.to_string(), c.code.clone())));
+    choix_classes.extend(
+        classes
+            .iter()
+            .map(|c| (c.classe_id.to_string(), c.code.clone())),
+    );
     let mut choix_qui = vec![(String::new(), "Moi".to_string())];
     choix_qui.extend(personnels.with_value(|l| {
-        l.iter().map(|p| (p.user_id.to_string(), p.nom.clone())).collect::<Vec<_>>()
+        l.iter()
+            .map(|p| (p.user_id.to_string(), p.nom.clone()))
+            .collect::<Vec<_>>()
     }));
     let envoyer = Callback::new(move |_| {
         let Ok(classe_id) = classe.get_untracked().parse() else {
             ecriture.lancer(async move {
-                Err(ent_web_api::ApiError::Invalide("Choisissez une classe.".into()))
+                Err(ent_web_api::ApiError::Invalide(
+                    "Choisissez une classe.".into(),
+                ))
             });
             return;
         };

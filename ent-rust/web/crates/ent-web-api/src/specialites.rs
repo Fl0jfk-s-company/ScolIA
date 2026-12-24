@@ -16,30 +16,61 @@ impl ApiClient {
         self.appel(Methode::Get, "/specialites", None).await
     }
 
-    pub async fn spe_campagne(&self, id: Option<Uuid>, b: &CampagneSpeBody) -> Result<(), ApiError> {
+    pub async fn spe_campagne(
+        &self,
+        id: Option<Uuid>,
+        b: &CampagneSpeBody,
+    ) -> Result<(), ApiError> {
         match id {
-            Some(id) => self.appel(Methode::Put, &format!("/specialites/campagnes/{id}"), corps(b)?).await,
-            None => self.appel(Methode::Post, "/specialites/campagnes", corps(b)?).await,
+            Some(id) => {
+                self.appel(
+                    Methode::Put,
+                    &format!("/specialites/campagnes/{id}"),
+                    corps(b)?,
+                )
+                .await
+            }
+            None => {
+                self.appel(Methode::Post, "/specialites/campagnes", corps(b)?)
+                    .await
+            }
         }
     }
 
     pub async fn spe_creneaux(&self, campagne: Uuid, b: &CreneauxSpeBody) -> Result<(), ApiError> {
-        self.appel(Methode::Post, &format!("/specialites/campagnes/{campagne}/creneaux"), corps(b)?).await
+        self.appel(
+            Methode::Post,
+            &format!("/specialites/campagnes/{campagne}/creneaux"),
+            corps(b)?,
+        )
+        .await
     }
 
     pub async fn spe_supprimer_creneau(&self, id: Uuid, forcer: bool) -> Result<(), ApiError> {
-        self.appel(Methode::Delete, &format!("/specialites/creneaux/{id}?forcer={forcer}"), None).await
+        self.appel(
+            Methode::Delete,
+            &format!("/specialites/creneaux/{id}?forcer={forcer}"),
+            None,
+        )
+        .await
     }
 
     pub async fn spe_choisir(&self, b: &ChoixSpeBody) -> Result<(), ApiError> {
-        self.appel(Methode::Post, "/specialites/choix", corps(b)?).await
+        self.appel(Methode::Post, "/specialites/choix", corps(b)?)
+            .await
     }
 
     pub async fn spe_retirer(&self, b: &ChoixSpeBody) -> Result<(), ApiError> {
-        self.appel(Methode::Post, "/specialites/choix/retrait", corps(b)?).await
+        self.appel(Methode::Post, "/specialites/choix/retrait", corps(b)?)
+            .await
     }
 
     pub async fn spe_valider(&self, campagne: Uuid, b: &ValidationSpeBody) -> Result<(), ApiError> {
-        self.appel(Methode::Post, &format!("/specialites/campagnes/{campagne}/validation"), corps(b)?).await
+        self.appel(
+            Methode::Post,
+            &format!("/specialites/campagnes/{campagne}/validation"),
+            corps(b)?,
+        )
+        .await
     }
 }

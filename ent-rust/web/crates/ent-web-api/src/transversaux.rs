@@ -17,40 +17,86 @@ impl ApiClient {
     }
 
     pub async fn trv_installer(&self) -> Result<(), ApiError> {
-        self.appel(Methode::Post, "/transversaux/programme", None).await
+        self.appel(Methode::Post, "/transversaux/programme", None)
+            .await
     }
 
     pub async fn trv_domaine(&self, id: Option<Uuid>, b: &DomaineTrvBody) -> Result<(), ApiError> {
         match id {
-            Some(id) => self.appel(Methode::Put, &format!("/transversaux/domaines/{id}"), corps(b)?).await,
-            None => self.appel(Methode::Post, "/transversaux/domaines", corps(b)?).await,
+            Some(id) => {
+                self.appel(
+                    Methode::Put,
+                    &format!("/transversaux/domaines/{id}"),
+                    corps(b)?,
+                )
+                .await
+            }
+            None => {
+                self.appel(Methode::Post, "/transversaux/domaines", corps(b)?)
+                    .await
+            }
         }
     }
 
     pub async fn trv_seance(&self, id: Option<Uuid>, b: &SeanceTrvBody) -> Result<(), ApiError> {
         match id {
-            Some(id) => self.appel(Methode::Put, &format!("/transversaux/seances/{id}"), corps(b)?).await,
-            None => self.appel(Methode::Post, "/transversaux/seances", corps(b)?).await,
+            Some(id) => {
+                self.appel(
+                    Methode::Put,
+                    &format!("/transversaux/seances/{id}"),
+                    corps(b)?,
+                )
+                .await
+            }
+            None => {
+                self.appel(Methode::Post, "/transversaux/seances", corps(b)?)
+                    .await
+            }
         }
     }
 
     pub async fn trv_retirer_seance(&self, id: Uuid) -> Result<(), ApiError> {
-        self.appel(Methode::Delete, &format!("/transversaux/seances/{id}"), None).await
+        self.appel(
+            Methode::Delete,
+            &format!("/transversaux/seances/{id}"),
+            None,
+        )
+        .await
     }
 
     pub async fn trv_positionner(&self, b: &PositionnerBody) -> Result<(), ApiError> {
-        self.appel(Methode::Post, "/transversaux/positionnements", corps(b)?).await
+        self.appel(Methode::Post, "/transversaux/positionnements", corps(b)?)
+            .await
     }
 
-    pub async fn trv_modifier(&self, id: Uuid, b: &ModifierPositionnementBody) -> Result<(), ApiError> {
-        self.appel(Methode::Put, &format!("/transversaux/positionnements/{id}"), corps(b)?).await
+    pub async fn trv_modifier(
+        &self,
+        id: Uuid,
+        b: &ModifierPositionnementBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/transversaux/positionnements/{id}"),
+            corps(b)?,
+        )
+        .await
     }
 
     pub async fn trv_decider(&self, id: Uuid, b: &DecisionTrvBody) -> Result<(), ApiError> {
-        self.appel(Methode::Post, &format!("/transversaux/positionnements/{id}/decision"), corps(b)?).await
+        self.appel(
+            Methode::Post,
+            &format!("/transversaux/positionnements/{id}/decision"),
+            corps(b)?,
+        )
+        .await
     }
 
     pub async fn trv_retirer(&self, id: Uuid) -> Result<(), ApiError> {
-        self.appel(Methode::Delete, &format!("/transversaux/positionnements/{id}"), None).await
+        self.appel(
+            Methode::Delete,
+            &format!("/transversaux/positionnements/{id}"),
+            None,
+        )
+        .await
     }
 }

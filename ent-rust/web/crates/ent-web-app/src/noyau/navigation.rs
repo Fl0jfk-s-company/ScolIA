@@ -766,7 +766,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         ));
     }
     if droits.personnel || droits.portail_famille {
-        v.push(entree("Répartition des classes", REPARTITION, NomIcone::Personne));
+        v.push(entree(
+            "Répartition des classes",
+            REPARTITION,
+            NomIcone::Personne,
+        ));
     }
     if droits.personnel {
         v.push(entree(

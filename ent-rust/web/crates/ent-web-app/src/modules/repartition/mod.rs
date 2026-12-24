@@ -56,14 +56,28 @@ fn Corps(ecran: EcranRepDto, recharger: Callback<()>) -> impl IntoView {
 }
 
 #[component]
-fn Reglages(c: Option<CampagneRepDto>, classes: StoredValue<Vec<ChoixClasseDto>>, ecriture: Ecriture) -> impl IntoView {
+fn Reglages(
+    c: Option<CampagneRepDto>,
+    classes: StoredValue<Vec<ChoixClasseDto>>,
+    ecriture: Ecriture,
+) -> impl IntoView {
     let id = c.as_ref().map(|c| c.id);
-    let cle = id.map(|i| i.simple().to_string()).unwrap_or_else(|| "nouvelle".into());
+    let cle = id
+        .map(|i| i.simple().to_string())
+        .unwrap_or_else(|| "nouvelle".into());
     let libelle = RwSignal::new(c.as_ref().map(|c| c.libelle.clone()).unwrap_or_default());
-    let etat = RwSignal::new(c.as_ref().map(|c| c.etat.clone()).unwrap_or_else(|| "preparation".into()));
+    let etat = RwSignal::new(
+        c.as_ref()
+            .map(|c| c.etat.clone())
+            .unwrap_or_else(|| "preparation".into()),
+    );
     let familles = RwSignal::new(c.as_ref().is_some_and(|c| c.ouverte_familles));
     let capacite = RwSignal::new(
-        c.as_ref().and_then(|c| c.arrivees.first()).map(|a| a.capacite).unwrap_or(30).to_string(),
+        c.as_ref()
+            .and_then(|c| c.arrivees.first())
+            .map(|a| a.capacite)
+            .unwrap_or(30)
+            .to_string(),
     );
     let cases = |origine: bool| -> Vec<(Uuid, String, RwSignal<bool>)> {
         classes.with_value(|l| {
@@ -73,16 +87,27 @@ fn Reglages(c: Option<CampagneRepDto>, classes: StoredValue<Vec<ChoixClasseDto>>
                         let l = if origine { &c.origines } else { &c.arrivees };
                         l.iter().any(|y| y.classe_id == x.classe_id)
                     });
-                    (x.classe_id, format!("{} ({})", x.code, x.annee), RwSignal::new(deja))
+                    (
+                        x.classe_id,
+                        format!("{} ({})", x.code, x.annee),
+                        RwSignal::new(deja),
+                    )
                 })
                 .collect()
         })
     };
     let (origines, arrivees) = (cases(true), cases(false));
-    let choisies = |l: &[(Uuid, String, RwSignal<bool>)]| StoredValue::new(l.iter().map(|x| (x.0, x.2)).collect::<Vec<_>>());
+    let choisies = |l: &[(Uuid, String, RwSignal<bool>)]| {
+        StoredValue::new(l.iter().map(|x| (x.0, x.2)).collect::<Vec<_>>())
+    };
     let (o, a) = (choisies(&origines), choisies(&arrivees));
     let lire = |l: StoredValue<Vec<(Uuid, RwSignal<bool>)>>| {
-        l.with_value(|l| l.iter().filter(|x| x.1.get_untracked()).map(|x| x.0).collect::<Vec<_>>())
+        l.with_value(|l| {
+            l.iter()
+                .filter(|x| x.1.get_untracked())
+                .map(|x| x.0)
+                .collect::<Vec<_>>()
+        })
     };
     let enregistrer = Callback::new(move |_| {
         let body = CampagneRepBody {
@@ -147,7 +172,13 @@ fn Campagne(
     let avancement: Vec<String> = c
         .origines
         .iter()
-        .map(|o| format!("{} : {}", o.code, if o.prete { "renseignée" } else { "en attente" }))
+        .map(|o| {
+            format!(
+                "{} : {}",
+                o.code,
+                if o.prete { "renseignée" } else { "en attente" }
+            )
+        })
         .collect();
     let a_signaler: Vec<(Uuid, String)> = c
         .origines
@@ -171,7 +202,9 @@ fn Campagne(
         let confirmer = confirme.get_untracked();
         let date = jour.get_untracked().parse().ok();
         ecriture.lancer(async move {
-            session::client().rep_publier(id, &PublierRepBody { confirmer, date }).await?;
+            session::client()
+                .rep_publier(id, &PublierRepBody { confirmer, date })
+                .await?;
             Ok("Classes publiées au registre.".to_string())
         });
     });
@@ -241,7 +274,9 @@ fn trois(deja: &[Uuid]) -> [RwSignal<String>; 3] {
 }
 
 fn choisis(l: [RwSignal<String>; 3]) -> Vec<Uuid> {
-    l.iter().filter_map(|s| s.get_untracked().parse().ok()).collect()
+    l.iter()
+        .filter_map(|s| s.get_untracked().parse().ok())
+        .collect()
 }
 
 #[component]
@@ -281,8 +316,14 @@ fn Eleve(
     let separer = trois(&e.separer);
     let avec = trois(&e.avec);
     let eviter = trois(&e.eviter);
-    let classe = RwSignal::new(if e.fige { e.classe_id.map(|c| c.to_string()).unwrap_or_default() } else { String::new() });
-    let proposee = e.classe_id.and_then(|c| arrivees.with_value(|l| l.iter().find(|x| x.classe_id == c).map(|x| x.code.clone())));
+    let classe = RwSignal::new(if e.fige {
+        e.classe_id.map(|c| c.to_string()).unwrap_or_default()
+    } else {
+        String::new()
+    });
+    let proposee = e.classe_id.and_then(|c| {
+        arrivees.with_value(|l| l.iter().find(|x| x.classe_id == c).map(|x| x.code.clone()))
+    });
     let avis = Callback::new(move |_| {
         let body = AvisRepBody {
             niveau: niveau.get_untracked().parse().ok(),
@@ -299,7 +340,9 @@ fn Eleve(
             eviter: choisis(eviter),
         };
         ecriture.lancer(async move {
-            session::client().rep_souhaits(campagne, eleve, &body).await?;
+            session::client()
+                .rep_souhaits(campagne, eleve, &body)
+                .await?;
             Ok("Souhaits enregistrés.".to_string())
         });
     });
@@ -314,7 +357,11 @@ fn Eleve(
         });
     });
     let mut choix = vec![(String::new(), "Laisser le calcul décider".to_string())];
-    choix.extend(arrivees.with_value(|l| l.iter().map(|c| (c.classe_id.to_string(), c.code.clone())).collect::<Vec<_>>()));
+    choix.extend(arrivees.with_value(|l| {
+        l.iter()
+            .map(|c| (c.classe_id.to_string(), c.code.clone()))
+            .collect::<Vec<_>>()
+    }));
     let choix_classes = StoredValue::new(choix);
     let niveaux = StoredValue::new(vec![
         (String::new(), "Sans avis".to_string()),
