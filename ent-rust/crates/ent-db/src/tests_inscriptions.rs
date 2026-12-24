@@ -20,6 +20,7 @@ use uuid::Uuid;
 pub(crate) async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_base_de_test()?;
     let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |e| { e.install_mail_dry_run(); }).await;
+    crate::service::borner_au_test(cast.etablissement_id);
     Some((ent, cast))
 }
 

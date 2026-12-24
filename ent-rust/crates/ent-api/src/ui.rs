@@ -8394,7 +8394,7 @@ function exportsStaffPageCjcTipDenseHtml(meta) {
   const effTile = `<button type="button" class="stat-tile bento-span-4" id="expCjcEffGo" style="cursor:pointer;text-align:left;border-color:var(--accent,#0071e3)">
       <strong>${nEff || '—'}</strong><span>Effectif ${cl} · aperçu CSV</span></button>`;
   const lslTile = `<button type="button" class="stat-tile bento-span-4" id="expCjcLslGo" style="cursor:pointer;text-align:left">
-      <strong>LSL</strong><span>Livret · Notanet · ONDE</span></button>`;
+      <strong>LSL</strong><span>Livret · notes de travail · ONDE</span></button>`;
   const lsunTile = `<button type="button" class="stat-tile bento-span-4" id="expCjcLsunGo" style="cursor:pointer;text-align:left">
       <strong>LSUN</strong><span>Préflight lignes · télécharger</span></button>`;
   const psTile = `<button type="button" class="stat-tile bento-span-4" id="expCjcPsGo" style="cursor:pointer;text-align:left">
@@ -8500,7 +8500,7 @@ function toastStaffCjcAction(kind, meta) {
     tiles = `<div class="stat-tile bento-span-4" style="border-color:var(--accent,#0071e3)">
         <strong>LSL</strong><span>Classe ${cl} · période notes</span>
       </div>
-      <div class="stat-tile bento-span-4"><strong class="muted">Notanet</strong><span>Brevet · même page</span></div>
+      <div class="stat-tile bento-span-4"><strong class="muted">Notes de travail</strong><span>Relevé non officiel · même page</span></div>
       <div class="stat-tile bento-span-4"><strong class="muted">CJ-C</strong><span>CSV local · pont national</span></div>`;
   } else if (k === 'lsun') {
     title = 'Export LSUN · préflight';
@@ -8519,7 +8519,7 @@ function toastStaffCjcAction(kind, meta) {
   } else if (k === 'page-open') {
     title = 'Module exports EN';
     tiles = `<div class="stat-tile bento-span-4" style="border-color:var(--accent,#0071e3)">
-        <strong>5</strong><span>Ponts · LSL LSUN Notanet …</span>
+        <strong>5</strong><span>Ponts · LSL LSUN notes de travail …</span>
       </div>
       <div class="stat-tile bento-span-4"><strong>${nFerm}/${nPer || '—'}</strong><span>Période(s) fermée(s)</span></div>
       <div class="stat-tile bento-span-4"><strong class="muted">CJ-C</strong><span>Page /app/exports</span></div>`;
@@ -16425,7 +16425,7 @@ function toastExportLsl(filename, opts) {
 }
 
 function toastExportNotanet(filename, opts) {
-  toastExportEnDense('Notanet', filename, opts);
+  toastExportEnDense('Relevé de notes de travail', filename, opts);
 }
 
 function toastExportLsun(filename, opts) {
@@ -16453,7 +16453,7 @@ function exportsEnPontsTipDenseHtml(opts) {
     : 'Choisir période notes';
   return `<div class="bento" style="margin:.15rem 0 .55rem">
     <div class="stat-tile bento-span-4" style="border-color:var(--accent,#0071e3)">
-      <strong>LSL · LSUN</strong><span>${pl} · Notanet</span>
+      <strong>LSL · LSUN</strong><span>${pl} · notes de travail</span>
     </div>
     <div class="stat-tile bento-span-4"><strong>${cl}</strong><span>${perHint} · préflight</span></div>
     <div class="stat-tile bento-span-4"><strong>${n || '—'}</strong><span>Élève(s) · LSL · ONDE</span></div>
@@ -43337,7 +43337,7 @@ function viewNotes() {
         <label>Année (Parcoursup) <input id="expAnnee" value="2026-2027" style="width:8rem"/></label>
         <button type="button" id="btnExpLsl">LSL</button>
         <button type="button" id="btnExpLsun">LSUN</button>
-        <button type="button" id="btnExpNotanet">Notanet</button>
+        <button type="button" id="btnExpNotanet">Notes de travail (non officiel)</button>
         <button type="button" id="btnExpParcoursup">Parcoursup</button>
         <button type="button" id="btnExpOnde">ONDE</button>
       </div>
@@ -47499,7 +47499,7 @@ function viewExportsEn() {
     <div class="bento" style="margin-top:1rem">
       <button type="button" class="stat-tile bento-span-4" id="btnExpEnLsl"><strong>LSL</strong><span>Livret scolaire lycée</span></button>
       <button type="button" class="stat-tile bento-span-4" id="btnExpEnLsun"><strong>LSUN</strong><span>Livret unique numérique</span></button>
-      <button type="button" class="stat-tile bento-span-4" id="btnExpEnNotanet"><strong>Notanet</strong><span>Notes brevet</span></button>
+      <button type="button" class="stat-tile bento-span-4" id="btnExpEnNotanet"><strong>Notes de travail</strong><span>Relevé non officiel, pas un fichier Notanet</span></button>
       <button type="button" class="stat-tile bento-span-6" id="btnExpEnParcoursup"><strong>Parcoursup</strong><span>Fichier orientation</span></button>
       <button type="button" class="stat-tile bento-span-6" id="btnExpEnOnde"><strong>ONDE</strong><span>Base élèves 1er degré</span></button>
     </div>`);

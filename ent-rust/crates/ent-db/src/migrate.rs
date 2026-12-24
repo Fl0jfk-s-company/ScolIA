@@ -594,7 +594,13 @@ async fn apply_sql_file(pool: &PgPool, sql: &str) -> Result<(), MigrateError> {
 /// entre les deux dans le tableau).
 #[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
-const REJEUX_GROUPES: &[&[&str]] = &[&["2419_cdt_suites_gel_filles", "2420_cdt_suites2_gel_echeances"]];
+const REJEUX_GROUPES: &[&[&str]] = &[
+    &["2419_cdt_suites_gel_filles", "2420_cdt_suites2_gel_echeances"],
+    // 2316 recrée les fonctions des gardes R-AP10 posées par 2300 et 2302, qui retirent puis reposent aussi leurs
+    // déclencheurs : rejoués un à un, un test voisin décidait sans garde, ou avec celle d'avant l'individu
+    // (`r_ap10_un_second_compte_de_l_absent_ne_decide_pas`).
+    &["2300_absp_a0_correctifs", "2302_absp_absence", "2316_absp_individu"],
+];
 
 /// Rejeu d'un groupe de fichiers dans une seule transaction ; un échec toléré (liste fermée de [`rejeu_tolere`]) est
 /// annulé par un point de reprise, sans interrompre la transaction.
