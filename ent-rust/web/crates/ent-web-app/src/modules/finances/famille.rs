@@ -4,12 +4,16 @@
 //! la décision Q5 n'est pas prise : l'écran affiche le message du serveur.
 
 use ent_web_api::types_finances::CompteFoyerDto;
+use ent_web_api::types_finances_auto::AccordCreditBody;
 use ent_web_api::ApiError;
-use ent_web_ui::{AccesRefuse, Alerte, Badge, EnTetePage, EtatVide, Niveau, Squelette};
+use ent_web_ui::{
+    AccesRefuse, Alerte, Badge, Bouton, EnTetePage, EtatVide, Niveau, Squelette, Taille, Variante,
+};
 use leptos::prelude::*;
 use leptos_meta::Title;
 
 use super::modele::{euros, libelle_mode, libelle_statut, pastille_echeance, ton_statut};
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
@@ -22,6 +26,7 @@ pub fn PageFinancesFamille() -> impl IntoView {
         <EnTetePage titre="Factures et paiements" sous_titre="Les comptes dont vous êtes payeur dans l'établissement".to_string()/>
         <p><a href="/web/mes-bourses">"Voir les bourses de mes enfants"</a></p>
         <p><a href="/web/mes-mandats">"Gérer mes mandats de prélèvement"</a></p>
+        <AccordCredit/>
         {move || match espace.get() {
             None => view! { <Squelette lignes=5 libelle="Chargement de vos factures…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) => view! { <AccesRefuse message="Cet espace est réservé aux responsables payeurs."/> }.into_any(),
@@ -33,6 +38,38 @@ pub fn PageFinancesFamille() -> impl IntoView {
                 {e.paiement_en_ligne.map(|p| view! { <Alerte niveau=Niveau::Info titre=p.message/> })}
                 {e.comptes.into_iter().map(|c| view! { <Compte compte=c/> }).collect_view()}
             }.into_any(),
+        }}
+    }
+}
+
+/// Quand l'établissement le demande, le foyer dit s'il accepte que son avance soit déduite de ses factures.
+#[component]
+fn AccordCredit() -> impl IntoView {
+    let accords = LocalResource::new(|| async { session::client().mes_accords_credit().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| accords.refetch()));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        {move || match accords.get() {
+            Some(Ok(l)) if l.iter().any(|a| a.demande) => view! {
+                <section class="pile carte" aria-labelledby="fam-accord">
+                    <h2 id="fam-accord">"Mes avances"</h2>
+                    <p>"Avec votre accord, une somme payée d'avance est déduite de vos prochaines factures."</p>
+                    {l.into_iter().filter(|a| a.demande).map(|a| {
+                        let (foyer_id, donne) = (a.foyer_id, a.donne);
+                        view! {
+                            <p>{a.foyer.clone()}" : "{if donne { "accord donné" } else { "pas d'accord" }}" "
+                                <Bouton taille=Taille::Compacte variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                                    ecriture.lancer(async move {
+                                        session::client().donner_mon_accord_credit(&AccordCreditBody { foyer_id, donne: !donne }).await?;
+                                        Ok(if donne { "Accord retiré." } else { "Accord enregistré." }.to_string())
+                                    });
+                                })>{if donne { "Retirer mon accord" } else { "Donner mon accord" }}</Bouton>
+                            </p>
+                        }
+                    }).collect_view()}
+                </section>
+            }.into_any(),
+            _ => ().into_any(),
         }}
     }
 }

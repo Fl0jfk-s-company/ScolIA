@@ -44,6 +44,7 @@ pub const FICHIERS_DU_SERVICE: &[&str] = &[
     "facturation_service.rs",
     "finances.rs",
     "finances_auto.rs",
+    "finances_ajustements.rs",
     "finances_reactions.rs",
     "finances_sepa.rs",
     "iban_histo_repo.rs",

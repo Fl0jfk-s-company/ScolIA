@@ -16,6 +16,9 @@ pub struct ReglagesFacturationAutoDto {
     pub exception_seuil_direction_centimes: i64,
     /// Les aides du fonds social accordées sont déduites des factures.
     pub aides_deduites: bool,
+    /// Une avance n'est déduite d'une facture qu'avec l'accord du foyer.
+    #[serde(default)]
+    pub accord_payeur_credit: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,6 +103,8 @@ pub struct CreditDeductibleDto {
     pub facture_id: Uuid,
     pub facture_numero: String,
     pub deduction_centimes: i64,
+    /// Faux quand l'accord du foyer est demandé et pas encore donné.
+    pub accord: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -188,4 +193,74 @@ pub struct ChoixTarifsDto {
 pub struct EffectifTarifDto {
     pub tarif_id: Uuid,
     pub eleves: i64,
+}
+
+/// Tarif retenu pour un élève et un article, avec la raison (et la correction à la main en cours).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TarifRetenuDto {
+    pub article_id: Uuid,
+    pub article: String,
+    /// `None` : aucun tarif de la grille ne convient.
+    pub montant_annuel_centimes: Option<i64>,
+    pub raison: String,
+    /// Correction à la main en cours.
+    pub forcage_id: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TarifForceBody {
+    pub annee_scolaire: String,
+    pub eleve_id: Uuid,
+    pub article_id: Uuid,
+    pub montant_annuel_centimes: i64,
+    pub motif: String,
+}
+
+/// Écart entre ce qui est facturé à un élève pour un article et ce que les tarifs d'aujourd'hui donnent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EcartDto {
+    pub eleve_id: Uuid,
+    pub eleve: String,
+    pub article_id: Uuid,
+    pub article: String,
+    pub foyer_id: Uuid,
+    pub foyer: String,
+    pub facture_centimes: i64,
+    pub attendu_centimes: i64,
+    /// Positif : complément ; négatif : avoir.
+    pub ecart_centimes: i64,
+    /// Autres régularisations sur cet article (sortie, régime) : à calculer à la main.
+    pub a_la_main: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct EcartChoisi {
+    pub eleve_id: Uuid,
+    pub article_id: Uuid,
+    pub foyer_id: Uuid,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegularisationsBody {
+    pub annee_scolaire: String,
+    pub ecarts: Vec<EcartChoisi>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccordCreditDto {
+    pub foyer_id: Uuid,
+    pub foyer: String,
+    pub donne: bool,
+    /// L'établissement demande cet accord avant de déduire une avance.
+    pub demande: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AccordCreditBody {
+    pub foyer_id: Uuid,
+    pub donne: bool,
 }

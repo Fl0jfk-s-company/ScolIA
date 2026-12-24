@@ -2010,3 +2010,71 @@ async fn relance_reglee_annulee_et_pause() {
     let apres = ent.relances_for_actor(etab, u, r, None).await.unwrap();
     assert_eq!(apres.iter().find(|p| p.id == relance.id).unwrap().statut, "annulee");
 }
+
+/// Tarif corrigé à la main (raison affichée, retour à la grille), écart après émission préparé en brouillon, et accord du
+/// foyer avant de déduire une avance.
+#[tokio::test]
+async fn forcage_ecart_apres_emission_et_accord_credit() {
+    use ent_types::finances_auto::*;
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let _g = grille(&ent, &c).await;
+    let f = foyer(&ent, etab, "Foyer force").await;
+    let e = eleve(&ent, etab, "Forcee", d(2015, 1, 1), "externe").await;
+    payeur_personne(&ent, etab, e, "Petit", f, 100).await;
+    inscription_validee(&ent, etab, e).await;
+    distributeur(&ent, etab).distribuer_tout().await.unwrap();
+    let pieces = brouillons(&ent, etab, f, "facture").await;
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: pieces.clone() }).await.unwrap();
+
+    let avant = ent.tarifs_retenus_for_actor(etab, u, r, ANNEE, e).await.unwrap();
+    let t = avant.iter().find(|t| t.montant_annuel_centimes.is_some()).expect("un tarif retenu").clone();
+    assert!(t.forcage_id.is_none() && !t.raison.is_empty(), "{t:?}");
+    assert!(ent.ecarts_facturation_for_actor(etab, u, r, ANNEE).await.unwrap().is_empty());
+
+    let moitie = t.montant_annuel_centimes.unwrap() / 2;
+    let body = TarifForceBody {
+        annee_scolaire: ANNEE.into(),
+        eleve_id: e,
+        article_id: t.article_id,
+        montant_annuel_centimes: moitie,
+        motif: "Accord de la direction".into(),
+    };
+    ent.forcer_tarif_for_actor(etab, u, r, &body).await.unwrap();
+    let apres = ent.tarifs_retenus_for_actor(etab, u, r, ANNEE, e).await.unwrap();
+    let t2 = apres.iter().find(|x| x.article_id == t.article_id).unwrap();
+    assert_eq!(t2.montant_annuel_centimes, Some(moitie));
+    assert!(t2.raison.starts_with("Corrigé à la main"), "{t2:?}");
+
+    let ecarts = ent.ecarts_facturation_for_actor(etab, u, r, ANNEE).await.unwrap();
+    let ecart = ecarts.iter().find(|x| x.eleve_id == e && x.article_id == t.article_id).expect("écart");
+    assert!(ecart.ecart_centimes < 0 && !ecart.a_la_main, "{ecart:?}");
+    let choix = RegularisationsBody {
+        annee_scolaire: ANNEE.into(),
+        ecarts: vec![EcartChoisi { eleve_id: e, article_id: ecart.article_id, foyer_id: ecart.foyer_id }],
+    };
+    assert_eq!(ent.preparer_regularisations_for_actor(etab, u, r, &choix).await.unwrap(), 1);
+    // Préparer une seconde fois refait le même brouillon, sans le doubler.
+    assert_eq!(ent.preparer_regularisations_for_actor(etab, u, r, &choix).await.unwrap(), 1);
+    let avoirs = brouillons(&ent, etab, f, "avoir").await;
+    assert_eq!(avoirs.len(), 1, "{avoirs:?}");
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: avoirs }).await.unwrap();
+    assert!(ent.ecarts_facturation_for_actor(etab, u, r, ANNEE).await.unwrap().is_empty());
+
+    // Retour à la grille : un complément est proposé.
+    ent.retirer_forcage_for_actor(etab, u, r, t2.forcage_id.unwrap()).await.unwrap();
+    let retour = ent.ecarts_facturation_for_actor(etab, u, r, ANNEE).await.unwrap();
+    assert!(retour.iter().any(|x| x.eleve_id == e && x.ecart_centimes > 0), "{retour:?}");
+
+    // Accord : demandé par l'établissement, une avance n'est plus déductible sans lui.
+    let mut reglages = ent.reglages_facturation_auto_for_actor(etab, u, r).await.unwrap();
+    assert!(!reglages.accord_payeur_credit);
+    reglages.accord_payeur_credit = true;
+    ent.modifier_reglages_facturation_auto_for_actor(etab, u, r, &reglages).await.unwrap();
+    assert!(ent.accords_credit_for_actor(etab, u, r).await.unwrap().is_empty());
+    ent.noter_accord_credit_for_actor(etab, u, r, &AccordCreditBody { foyer_id: f, donne: true }).await.unwrap();
+    assert_eq!(ent.accords_credit_for_actor(etab, u, r).await.unwrap().len(), 1);
+    ent.noter_accord_credit_for_actor(etab, u, r, &AccordCreditBody { foyer_id: f, donne: false }).await.unwrap();
+    assert!(ent.accords_credit_for_actor(etab, u, r).await.unwrap().is_empty());
+}

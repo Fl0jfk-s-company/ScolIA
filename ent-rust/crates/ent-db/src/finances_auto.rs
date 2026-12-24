@@ -126,7 +126,7 @@ pub(crate) async fn retirer_avoirs_sortie_brouillon(
 }
 
 /// Supprime des lignes **de brouillons** (jamais d'une pièce émise), recalcule les totaux et retire les pièces vidées.
-async fn retirer_lignes_brouillon(
+pub(crate) async fn retirer_lignes_brouillon(
     conn: &mut PgConnection,
     etab: Uuid,
     motif_cle: &str,
@@ -832,6 +832,7 @@ async fn credits_tx(
                 continue;
             }
             out.push(CreditDeductibleDto {
+                accord: true,
                 foyer_id: foyer,
                 foyer: nom.clone(),
                 piece: piece.clone(),
@@ -845,6 +846,11 @@ async fn credits_tx(
             disponible -= part;
             *reste -= part;
         }
+    }
+    let foyers: Vec<Uuid> = out.iter().map(|c| c.foyer_id).collect();
+    let sans = crate::finances_ajustements::foyers_sans_accord(conn, etab, &foyers).await?;
+    for c in &mut out {
+        c.accord = !sans.contains(&c.foyer_id);
     }
     Ok(out)
 }
@@ -882,8 +888,9 @@ impl PgEnt {
         self.fin_exiger(etab, actor, role, Action::FacturationLire)
             .await?;
         let mut tx = self.fin_tx(etab).await?;
-        let r: Option<(bool, i32, i64, bool)> = sqlx::query_as(
-            "SELECT relances_nocturnes, ecart_a_verifier_bps, exception_seuil_direction_centimes, aides_deduites
+        let r: Option<(bool, i32, i64, bool, bool)> = sqlx::query_as(
+            "SELECT relances_nocturnes, ecart_a_verifier_bps, exception_seuil_direction_centimes, aides_deduites,
+                    accord_payeur_credit
                FROM ent_fin_parametres WHERE etablissement_id = $1",
         )
         .bind(etab)
@@ -896,12 +903,14 @@ impl PgEnt {
             ecart_a_verifier_bps,
             exception_seuil_direction_centimes,
             aides_deduites,
-        ) = r.unwrap_or((true, 2000, 15_000, true));
+            accord_payeur_credit,
+        ) = r.unwrap_or((true, 2000, 15_000, true, false));
         Ok(ReglagesFacturationAutoDto {
             relances_nocturnes,
             ecart_a_verifier_bps,
             exception_seuil_direction_centimes,
             aides_deduites,
+            accord_payeur_credit,
         })
     }
 
@@ -924,9 +933,9 @@ impl PgEnt {
         let mut tx = self.fin_tx(etab).await?;
         sqlx::query(
             "INSERT INTO ent_fin_parametres (etablissement_id, relances_nocturnes, ecart_a_verifier_bps,
-                    exception_seuil_direction_centimes, aides_deduites, updated_by)
-             VALUES ($1, $2, $3, $4, $5, $6)
-             ON CONFLICT (etablissement_id) DO UPDATE SET relances_nocturnes = $2, ecart_a_verifier_bps = $3,
+                    exception_seuil_direction_centimes, aides_deduites, updated_by, accord_payeur_credit)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
+             ON CONFLICT (etablissement_id) DO UPDATE SET accord_payeur_credit = $7, relances_nocturnes = $2, ecart_a_verifier_bps = $3,
                     exception_seuil_direction_centimes = $4, aides_deduites = $5, updated_by = $6, updated_at = now()",
         )
         .bind(etab)
@@ -935,6 +944,7 @@ impl PgEnt {
         .bind(r.exception_seuil_direction_centimes)
         .bind(r.aides_deduites)
         .bind(actor)
+        .bind(r.accord_payeur_credit)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -1498,6 +1508,9 @@ impl PgEnt {
             }) else {
                 return Err(conflit("la liste a changé : rechargez-la avant de valider"));
             };
+            if !d.accord {
+                return Err(conflit("ce foyer n'a pas donné son accord pour déduire son avance"));
+            }
             verrou_foyer(&mut tx, etab, d.foyer_id).await?;
             crate::finances_sepa::imputer_credit_tx(
                 &mut tx,

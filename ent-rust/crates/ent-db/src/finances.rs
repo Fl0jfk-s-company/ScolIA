@@ -1260,6 +1260,7 @@ pub(crate) async fn lignes_annuelles(
         }
         mois_tarifes.push((premier, calcul::fin_de_mois(an, mo), cle));
     }
+    crate::finances_ajustements::appliquer_forcages(conn, etab, annee, eleve_id, &mut cache).await?;
     let articles: Vec<(Uuid, String, String, Option<NaiveDate>)> = sqlx::query_as(
         "SELECT id, libelle, categorie, retire_a_partir_du FROM ent_fin_article
           WHERE etablissement_id = $1 AND actif ORDER BY code",
