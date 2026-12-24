@@ -37,7 +37,7 @@ use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use crate::eleve_repo::BadgeResolu;
 use crate::restauration_r0::{refus_repas, ConsignesPassage};
 use domain_eleve::{
-    controle_jour_dispense, controle_jour_passage, empreinte_badge, heure_limite_defaut, CausePassage,
+    controle_jour_dispense_regle, controle_jour_passage, empreinte_badge, heure_limite_defaut, CausePassage,
     RefusRepas, SaisiePosteriori,
 };
 use domain_eleve::{
@@ -10279,8 +10279,14 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         maintenant: DateTime<Utc>,
     ) -> Result<EleveDispenseRepas, EntDbError> {
         // R-RS8 : ni jour passé pour une famille, ni après l'heure limite du jour même.
-        controle_jour_dispense(cmd.source, cmd.jour, maintenant, heure_limite_defaut())
-            .map_err(refus_repas)?;
+        self.controler_delai_dispense(
+            cmd.etablissement_id,
+            cmd.activite_id,
+            cmd.source,
+            cmd.jour,
+            maintenant,
+        )
+        .await?;
         self.eleves
             .get(cmd.etablissement_id, cmd.eleve_id)
             .await?
@@ -10328,6 +10334,61 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         Ok(dispense)
     }
 
+    /// R-RS8 avec la règle enregistrée dans la formule du service (forfait, sinon réservation) :
+    /// heure limite, « la veille », annulation permise. Sans formule : le jour même avant 9 h 30.
+    async fn controler_delai_dispense(
+        &self,
+        etab: Uuid,
+        activite: Uuid,
+        source: DispenseSource,
+        jour: NaiveDate,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await?;
+        // Le forfait porte l'heure limite et l'autorisation ; « la veille » ne se saisit que sur la
+        // formule à réservation.
+        let regles: Vec<(String, Option<chrono::NaiveTime>, bool, bool)> = sqlx::query_as(
+            "SELECT code, heure_limite_annulation, veille, annulation_forfait_permise
+               FROM ent_repas_formule
+              WHERE etablissement_id = $1 AND activite_id = $2 AND code IN ('forfait', 'reservation')
+              ORDER BY (code = 'forfait') DESC",
+        )
+        .bind(etab)
+        .bind(activite)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        if source == DispenseSource::Parent
+            && regles.iter().any(|(code, _, _, permise)| code == "forfait" && !permise)
+        {
+            return Err(refus_repas(RefusRepas::AnnulationNonPermise));
+        }
+        let limite = regles
+            .iter()
+            .find_map(|r| r.1)
+            .unwrap_or_else(heure_limite_defaut);
+        let veille = regles.iter().any(|r| r.2);
+        controle_jour_dispense_regle(source, jour, maintenant, limite, veille).map_err(refus_repas)
+    }
+
+    /// SE02 : l'établissement dit si l'élève majeur, et l'élève mineur, gèrent eux-mêmes leurs repas.
+    async fn exiger_eleve_gere_ses_repas(&self, etab: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
+        let majeur = self.eleve_est_majeur(etab, eleve, today_utc()).await?;
+        let cle = if majeur {
+            "repas.annulation_eleve_majeur"
+        } else {
+            "repas.annulation_eleve_mineur"
+        };
+        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await?;
+        let permis = crate::structure_etab::structure::booleen(&mut tx, etab, cle).await?;
+        tx.commit().await?;
+        if permis {
+            Ok(())
+        } else {
+            Err(EntDbError::Forbidden)
+        }
+    }
+
     /// Parent (prévenance) ou staff repas / admini.
     pub async fn poser_dispense_repas_for_actor(
         &self,
@@ -10365,6 +10426,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 if linked != Some(cmd.eleve_id) {
                     return Err(EntDbError::Forbidden);
                 }
+                self.exiger_eleve_gere_ses_repas(cmd.etablissement_id, cmd.eleve_id)
+                    .await?;
             }
             _ if Self::role_can_manage_repas(role) => {
                 if cmd.source != DispenseSource::Staff {
@@ -10413,6 +10476,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 if linked != Some(current.eleve_id) {
                     return Err(EntDbError::Forbidden);
                 }
+                self.exiger_eleve_gere_ses_repas(etablissement_id, current.eleve_id)
+                    .await?;
             }
             _ if Self::role_can_manage_repas(role) => {}
             _ => return Err(EntDbError::Forbidden),
@@ -10423,8 +10488,14 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         } else {
             DispenseSource::Staff
         };
-        controle_jour_dispense(source_agissante, current.jour, maintenant, heure_limite_defaut())
-            .map_err(refus_repas)?;
+        self.controler_delai_dispense(
+            etablissement_id,
+            current.activite_id,
+            source_agissante,
+            current.jour,
+            maintenant,
+        )
+        .await?;
         let annulee = plan_annuler_dispense_repas(&current, etablissement_id, dispense_id)?;
         self.repas
             .update_dispense_annulee(&annulee, Some(actor_user_id))

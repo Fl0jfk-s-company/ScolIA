@@ -314,7 +314,9 @@ impl PgEnt {
         let ttl = if canal == "qr" {
             Duration::minutes(TTL_QR_MINUTES)
         } else {
-            Duration::hours(TTL_EMAIL_HEURES)
+            Duration::days(
+                crate::structure_etab::structure::entier(&mut *tx, etab, "personnels.invitation_jours").await?,
+            )
         };
         let id = Uuid::new_v4();
         let ligne = sqlx::query_as::<_, LigneInvitation>(&format!(

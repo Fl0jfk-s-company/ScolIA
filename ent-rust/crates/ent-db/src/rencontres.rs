@@ -870,7 +870,9 @@ impl PgEnt {
             if statut_rencontre == "close" {
                 return Err(EntDbError::ConflitDossier("la rencontre est close : annulation impossible"));
             }
-            if debut - Duration::hours(DELAI_ANNULATION_FAMILLE_HEURES) <= Utc::now() {
+            let heures = crate::structure_etab::structure::entier(
+                &mut tx, etab, "rendezvous.annulation_famille_heures").await?;
+            if debut - Duration::hours(heures) <= Utc::now() {
                 return Err(EntDbError::ConflitDossier(
                     "le rendez-vous est trop proche pour être annulé en ligne : contactez l'établissement",
                 ));
