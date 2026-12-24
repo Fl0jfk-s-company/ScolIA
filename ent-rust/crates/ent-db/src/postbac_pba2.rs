@@ -114,7 +114,7 @@ fn vide_en_none(s: &Option<String>) -> Option<String> {
 impl PgEnt {
     /// Lecture des unités et des CFA : la coordination d'un BTS ou d'une CPGE choisit son unité sans pouvoir en créer.
     async fn unites_lire(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        for a in [Action::PostbacUnites, Action::PostbacBts, Action::PostbacCpge] {
+        for a in [Action::PostbacUnites, Action::PostbacBts, Action::PostbacCpge, Action::PostbacCredits] {
             if self.a_action_etablissement(etab, acteur, role, a).await? {
                 return Ok(());
             }
