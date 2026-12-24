@@ -861,12 +861,21 @@ struct EnvoiReclame {
 /// Avis de conversation encore utile : il reste un message non lu pour ce destinataire, toujours autorisé à lire.
 /// Les autres avis passent.
 async fn avis_de_conversation_encore_utile(
+    pool: &sqlx::PgPool,
     conn: &mut PgConnection,
     e: &EnvoiReclame,
 ) -> Result<bool, EntDbError> {
     let Some(source) = e.source_id else {
         return Ok(true);
     };
+    if e.kind == "messagerie_courriel" {
+        // Relu à l'envoi (heures calmes : il peut partir bien après sa planification).
+        return Ok(crate::msg_repo::PgMsgRepo::new(pool.clone())
+            .courriel_secours_utile(e.etablissement_id, source, e.destinataire_user_id)
+            .await
+            .map_err(db)?
+            .is_some());
+    }
     let requete = if e.kind == crate::msg_col::KIND_AVIS_COLLEGUE {
         "SELECT EXISTS (
             SELECT 1 FROM ent_col_membre m
@@ -876,14 +885,6 @@ async fn avis_de_conversation_encore_utile(
                AND m.avis = 'tout' AND x.cree_le > m.lu_le AND x.auteur_user_id <> $3 AND x.retire_le IS NULL
                AND ent_acces_ouvert($3, $1)
                AND m.conv_id IN (SELECT conv_id FROM ent_col_visibles($1, $3, ms.role)))"
-    } else if e.kind == "messagerie_courriel" {
-        "SELECT EXISTS (
-            SELECT 1 FROM ent_msg x
-             WHERE x.etablissement_id = $1 AND x.fil_id = $2 AND x.auteur_user_id <> $3
-               AND NOT EXISTS (
-                    SELECT 1 FROM ent_msg_mes_participations($1, $3, $2) p
-                      JOIN ent_msg_lecture l ON l.fil_id = $2 AND l.participant_id = p.participant_id
-                     WHERE l.lu_jusqua_message_le >= x.created_at))"
     } else {
         return Ok(true);
     };
@@ -1469,7 +1470,7 @@ impl Expediteur {
         if membre.is_none() {
             return Ok(false);
         }
-        if !avis_de_conversation_encore_utile(&mut tx, e).await? {
+        if !avis_de_conversation_encore_utile(&self.pool, &mut tx, e).await? {
             return Ok(false);
         }
         let Some(droit) = e.droit_requis.as_deref() else {

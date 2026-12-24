@@ -279,6 +279,7 @@ async fn col_salons_visibilite_gerance_et_reglage() {
         salons_libres: false,
         email_secours: false,
         email_delai_minutes: 30,
+        conservation_mois: 12,
     };
     assert!(ent
         .col_definir_reglage_for_actor(prof, r.clone())
@@ -443,6 +444,140 @@ async fn col_cloisonnement_entre_etablissements() {
         .col_ouvrir_directe_for_actor(prof, autre.cpe.user_id)
         .await
         .is_err());
+}
+
+#[tokio::test]
+async fn col_conservation_efface_retires_anciens_et_salons_fermes() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let prof = moi(etab, cast.prof.user_id, Role::Prof);
+    let cpe = moi(etab, cast.cpe.user_id, Role::Cpe);
+    let c = ent
+        .col_ouvrir_directe_for_actor(prof, cpe.user_id)
+        .await
+        .unwrap();
+    let garde = ent
+        .col_ecrire_for_actor(prof, c.id, texte("premier"))
+        .await
+        .unwrap();
+    ent.col_corriger_for_actor(prof, garde, "gardé")
+        .await
+        .unwrap();
+    let retire = ent
+        .col_ecrire_for_actor(prof, c.id, texte("à effacer"))
+        .await
+        .unwrap();
+    let f = crate::msg_col::FichierCollegue {
+        nom: "note.txt".into(),
+        mime: "text/plain".into(),
+        contenu: b"bonjour".to_vec(),
+    };
+    ent.col_joindre_for_actor(prof, retire, f).await.unwrap();
+    ent.col_retirer_for_actor(prof, retire).await.unwrap();
+    let s = ent
+        .col_creer_salon_for_actor(prof, salon("Ancien projet", "prive", None, vec![]))
+        .await
+        .unwrap();
+    ent.col_ecrire_for_actor(prof, s.id, texte("bilan"))
+        .await
+        .unwrap();
+    ent.col_fermer_salon_for_actor(prof, s.id).await.unwrap();
+
+    async fn etat(ent: &PgEnt, id: Uuid) -> Option<(String, i64, i64)> {
+        sqlx::query_as(
+            "SELECT m.corps, (SELECT count(*) FROM ent_col_piece p WHERE p.message_id = m.id),
+                    (SELECT count(*) FROM ent_col_msg_version v WHERE v.message_id = m.id)
+               FROM ent_col_msg m WHERE m.id = $1",
+        )
+        .bind(id)
+        .fetch_optional(ent.pool())
+        .await
+        .unwrap()
+    }
+    // Avant les délais : rien ne bouge.
+    ent.col_purger(etab, Utc::now()).await.unwrap();
+    assert_eq!(etat(&ent, retire).await, Some(("à effacer".into(), 1, 0)));
+    // Retiré depuis plus de sept jours : texte et pièce effacés, la ligne « Message retiré » reste.
+    ent.col_purger(etab, Utc::now() + Duration::days(8))
+        .await
+        .unwrap();
+    assert_eq!(etat(&ent, retire).await, Some((String::new(), 0, 0)));
+    assert_eq!(etat(&ent, garde).await, Some(("gardé".into(), 0, 1)));
+    // Au-delà de la durée de conservation : messages, versions et salon fermé disparaissent.
+    ent.col_purger(etab, Utc::now() + Duration::days(400))
+        .await
+        .unwrap();
+    assert_eq!(etat(&ent, garde).await, None);
+    let (salons,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_col_conv WHERE id = $1")
+        .bind(s.id)
+        .fetch_one(ent.pool())
+        .await
+        .unwrap();
+    assert_eq!(salons, 0);
+}
+
+#[tokio::test]
+async fn col_email_de_secours_des_familles_respecte_leur_choix() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let lea = cast.parent_lea.user_id;
+    async fn courriels(ent: &PgEnt, fil: Uuid, user: Uuid) -> usize {
+        ent.msg_courriels_secours(ent_etab(ent, fil).await, Utc::now() + Duration::hours(1))
+            .await
+            .unwrap();
+        envois(ent, fil, user)
+            .await
+            .iter()
+            .filter(|x| x.0 == "email")
+            .count()
+    }
+    let fil = super::tests_messagerie_m1::ouvrir_un(
+        &ent,
+        etab,
+        Role::Direction,
+        cast.direction.user_id,
+        cast.eleve_lea_id,
+        "Réunion",
+    )
+    .await
+    .fil
+    .id;
+    assert_eq!(courriels(&ent, fil, lea).await, 1, "témoin : par défaut");
+    ent.definir_preferences_notification(
+        etab,
+        lea,
+        crate::notifications::Preferences {
+            email: false,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let fil = super::tests_messagerie_m1::ouvrir_un(
+        &ent,
+        etab,
+        Role::Direction,
+        cast.direction.user_id,
+        cast.eleve_lea_id,
+        "Sortie",
+    )
+    .await
+    .fil
+    .id;
+    assert_eq!(courriels(&ent, fil, lea).await, 0, "e-mail coupé");
+}
+
+async fn ent_etab(ent: &PgEnt, fil: Uuid) -> Uuid {
+    sqlx::query_as::<_, (Uuid,)>("SELECT etablissement_id FROM ent_msg_fil WHERE id = $1")
+        .bind(fil)
+        .fetch_one(ent.pool())
+        .await
+        .unwrap()
+        .0
 }
 
 async fn expedier(ent: &PgEnt, quand: chrono::DateTime<Utc>) {

@@ -536,6 +536,18 @@ async fn run_api() {
                 .ent
                 .expediteur(ent_db::notifications::ConfigExpedition::default()),
         );
+        // E-mail de secours des messages avec les familles restés non lus (délai réglé par établissement).
+        let _courriels = {
+            let ent = state.ent.clone();
+            tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                    if let Err(e) = ent.msg_courriels_secours_tache().await {
+                        tracing::warn!("e-mails de secours de la messagerie : {e}");
+                    }
+                }
+            })
+        };
         let rappels = {
             let ent = state.ent.clone();
             tokio::spawn(async move {
@@ -852,6 +864,10 @@ async fn run_api() {
                     Ok(n) if n > 0 => tracing::info!(n, "pièces d'identité de demandes de droits détruites"),
                     Ok(_) => {}
                     Err(e) => tracing::warn!("destruction des pièces d'identité (droits) : {e}"),
+                }
+                // Conservation de la messagerie entre collègues (durée réglée par établissement).
+                if let Err(e) = ent.col_purger_tache().await {
+                    tracing::warn!("purge de la messagerie entre collègues : {e}");
                 }
                 // Socle 27 (G3b) : objets des extraits remis, supprimés à la fin de la mise à disposition (7 jours).
                 match ent.droits_extraits_purger_tache().await {

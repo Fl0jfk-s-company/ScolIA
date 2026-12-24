@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 
-use crate::objets::enregistrer_objet;
+use crate::objets::{enregistrer_objet, marquer_objet_supprime};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
 
@@ -31,6 +31,10 @@ pub const COL_CORPS_MAX: usize = 8000;
 pub const COL_PIECES_MAX: i64 = 5;
 /// Membres ajoutés au plus par appel.
 pub const COL_AJOUT_MAX: usize = 500;
+/// Un message retiré garde son texte et ses pièces ce nombre de jours, puis ils sont effacés.
+pub const COL_RETRAIT_EFFACE_JOURS: i32 = 7;
+/// Messages au plus par personne et par heure (plafond large, contre l'emballement).
+pub const COL_MESSAGES_PAR_HEURE: i64 = 300;
 /// Nature des avis (neutre sur tous les canaux externes : `canal_externe_neutre`).
 pub const KIND_AVIS_COLLEGUE: &str = "messagerie_collegue";
 pub const TITRE_AVIS: &str = "Nouveau message";
@@ -89,6 +93,13 @@ pub struct ReglageColleguesSaisie {
     pub salons_libres: bool,
     pub email_secours: bool,
     pub email_delai_minutes: i32,
+    /// Messages et salons fermés effacés après ce nombre de mois.
+    #[serde(default = "conservation_par_defaut")]
+    pub conservation_mois: i32,
+}
+
+fn conservation_par_defaut() -> i32 {
+    12
 }
 
 impl Default for ReglageColleguesSaisie {
@@ -97,6 +108,7 @@ impl Default for ReglageColleguesSaisie {
             salons_libres: true,
             email_secours: true,
             email_delai_minutes: 15,
+            conservation_mois: conservation_par_defaut(),
         }
     }
 }
@@ -299,18 +311,21 @@ impl PgEnt {
         c: &mut PgConnection,
         etab: Uuid,
     ) -> Result<ReglageColleguesSaisie, EntDbError> {
-        let l: Option<(bool, bool, i32)> = sqlx::query_as(
-            "SELECT salons_libres, email_secours, email_delai_minutes FROM ent_col_reglage WHERE etablissement_id = $1",
+        let l: Option<(bool, bool, i32, i32)> = sqlx::query_as(
+            "SELECT salons_libres, email_secours, email_delai_minutes, conservation_mois FROM ent_col_reglage WHERE etablissement_id = $1",
         )
         .bind(etab)
         .fetch_optional(&mut *c)
         .await
         .map_err(db)?;
         Ok(l.map(
-            |(salons_libres, email_secours, email_delai_minutes)| ReglageColleguesSaisie {
-                salons_libres,
-                email_secours,
-                email_delai_minutes,
+            |(salons_libres, email_secours, email_delai_minutes, conservation_mois)| {
+                ReglageColleguesSaisie {
+                    salons_libres,
+                    email_secours,
+                    email_delai_minutes,
+                    conservation_mois,
+                }
             },
         )
         .unwrap_or_default())
@@ -345,22 +360,32 @@ impl PgEnt {
         if !(0..=1440).contains(&r.email_delai_minutes) {
             return Err(invalide("délai de l'e-mail : de 0 à 1440 minutes"));
         }
+        if !(1..=120).contains(&r.conservation_mois) {
+            return Err(invalide("conservation : de 1 à 120 mois"));
+        }
         let mut tx = self.col_tx(a.etablissement_id).await?;
         sqlx::query(
-            "INSERT INTO ent_col_reglage (etablissement_id, salons_libres, email_secours, email_delai_minutes, modifie_par)
-             VALUES ($1,$2,$3,$4,$5)
+            "INSERT INTO ent_col_reglage (etablissement_id, salons_libres, email_secours, email_delai_minutes, modifie_par, conservation_mois)
+             VALUES ($1,$2,$3,$4,$5,$6)
              ON CONFLICT (etablissement_id) DO UPDATE SET salons_libres = $2, email_secours = $3,
-                 email_delai_minutes = $4, modifie_par = $5, modifie_le = now()",
+                 email_delai_minutes = $4, modifie_par = $5, conservation_mois = $6, modifie_le = now()",
         )
         .bind(a.etablissement_id)
         .bind(r.salons_libres)
         .bind(r.email_secours)
         .bind(r.email_delai_minutes)
         .bind(a.user_id)
+        .bind(r.conservation_mois)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
+        // Le réglage de l'e-mail de secours vaut aussi pour les familles : trace de qui l'a changé.
+        tracing::info!(
+            etablissement = %a.etablissement_id, acteur = %a.user_id,
+            email_secours = r.email_secours, delai_minutes = r.email_delai_minutes,
+            conservation_mois = r.conservation_mois, "réglage de la messagerie modifié"
+        );
         Ok(r)
     }
 
@@ -940,6 +965,22 @@ impl PgEnt {
                     "le message cité n'est pas dans cette conversation",
                 ));
             }
+        }
+        let (recents,): (i64,) = sqlx::query_as(
+            "SELECT count(*) FROM ent_col_msg
+              WHERE etablissement_id = $1 AND auteur_user_id = $2 AND id <> $3 AND cree_le > now() - interval '1 hour'",
+        )
+        .bind(a.etablissement_id)
+        .bind(a.user_id)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if recents >= COL_MESSAGES_PAR_HEURE {
+            return Err(EntDbError::Refus(
+                RefusMetier::Conflit,
+                "trop de messages en une heure : réessayez un peu plus tard",
+            ));
         }
         let n = sqlx::query(
             "INSERT INTO ent_col_msg (id, etablissement_id, conv_id, auteur_user_id, corps, reponse_a)
@@ -1538,5 +1579,155 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(())
+    }
+
+    /// Purge de conservation d'un établissement : texte et pièces des messages retirés depuis
+    /// [`COL_RETRAIT_EFFACE_JOURS`], messages plus vieux que la durée réglée, salons fermés depuis cette durée.
+    /// Les objets stockés sont supprimés avant leur ligne ; un échec laisse tout en place pour le passage suivant.
+    pub async fn col_purger(
+        &self,
+        etab: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<usize, EntDbError> {
+        let mut tx = self.col_tx(etab).await?;
+        let mois = self
+            .col_reglage_conn(&mut tx, etab)
+            .await?
+            .conservation_mois;
+        // (message, expiré) : « expiré » disparaît, sinon (retiré) seul son contenu est effacé.
+        let cibles: Vec<(Uuid, bool)> = sqlx::query_as(
+            "SELECT x.id,
+                    (x.cree_le < $2::timestamptz - make_interval(months => $3)
+                     OR COALESCE(c.archive_le < $2::timestamptz - make_interval(months => $3), false)) AS expire
+               FROM ent_col_msg x
+               JOIN ent_col_conv c ON c.etablissement_id = x.etablissement_id AND c.id = x.conv_id
+              WHERE x.etablissement_id = $1
+                AND (x.cree_le < $2::timestamptz - make_interval(months => $3)
+                     OR c.archive_le < $2::timestamptz - make_interval(months => $3)
+                     OR (x.retire_le < $2::timestamptz - make_interval(days => $4)
+                         AND (x.corps <> ''
+                              OR EXISTS (SELECT 1 FROM ent_col_piece p WHERE p.message_id = x.id)
+                              OR EXISTS (SELECT 1 FROM ent_col_msg_version v WHERE v.message_id = x.id))))
+              ORDER BY x.cree_le LIMIT 500",
+        )
+        .bind(etab)
+        .bind(maintenant)
+        .bind(mois)
+        .bind(COL_RETRAIT_EFFACE_JOURS)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let ids: Vec<Uuid> = cibles.iter().map(|(i, _)| *i).collect();
+        let pieces: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
+            "SELECT id, cle_original, cle_servie FROM ent_col_piece
+              WHERE etablissement_id = $1 AND message_id = ANY($2)",
+        )
+        .bind(etab)
+        .bind(&ids)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        drop(tx);
+        for (id, original, servie) in pieces {
+            let mut efface = true;
+            for cle in std::iter::once(original).chain(servie) {
+                if let Err(e) = self.objet_supprimer(&cle).await {
+                    tracing::warn!(etablissement = %etab, error = %e, "pièce entre collègues non supprimée du stockage");
+                    efface = false;
+                    continue;
+                }
+                let mut tx = self.col_tx(etab).await?;
+                marquer_objet_supprime(&mut *tx, etab, &cle).await?;
+                tx.commit().await.map_err(db)?;
+            }
+            if efface {
+                let mut tx = self.col_tx(etab).await?;
+                sqlx::query("DELETE FROM ent_col_piece WHERE etablissement_id = $1 AND id = $2")
+                    .bind(etab)
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db)?;
+                tx.commit().await.map_err(db)?;
+            }
+        }
+        let expires: Vec<Uuid> = cibles.iter().filter(|(_, e)| *e).map(|(i, _)| *i).collect();
+        let mut tx = self.col_tx(etab).await?;
+        sqlx::query("SELECT set_config('ent.col_purge', 'on', true)")
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        sqlx::query(
+            "DELETE FROM ent_col_msg_version WHERE etablissement_id = $1 AND message_id = ANY($2)",
+        )
+        .bind(etab)
+        .bind(&ids)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        sqlx::query(
+            "UPDATE ent_col_msg SET corps = '' WHERE etablissement_id = $1 AND id = ANY($2)",
+        )
+        .bind(etab)
+        .bind(&ids)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        sqlx::query(
+            "DELETE FROM ent_col_msg x WHERE x.etablissement_id = $1 AND x.id = ANY($2)
+                AND NOT EXISTS (SELECT 1 FROM ent_col_piece p WHERE p.message_id = x.id)",
+        )
+        .bind(etab)
+        .bind(&expires)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        // Salons fermés depuis plus que la durée, une fois vidés.
+        let vides: Vec<(Uuid,)> = sqlx::query_as(
+            "SELECT c.id FROM ent_col_conv c
+              WHERE c.etablissement_id = $1 AND c.archive_le < $2::timestamptz - make_interval(months => $3)
+                AND NOT EXISTS (SELECT 1 FROM ent_col_msg x WHERE x.etablissement_id = $1 AND x.conv_id = c.id)",
+        )
+        .bind(etab)
+        .bind(maintenant)
+        .bind(mois)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let vides: Vec<Uuid> = vides.into_iter().map(|(i,)| i).collect();
+        sqlx::query("DELETE FROM ent_col_membre WHERE etablissement_id = $1 AND conv_id = ANY($2)")
+            .bind(etab)
+            .bind(&vides)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        sqlx::query("DELETE FROM ent_col_conv WHERE etablissement_id = $1 AND id = ANY($2)")
+            .bind(etab)
+            .bind(&vides)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(cibles.len())
+    }
+
+    /// Tâche planifiée : la purge de conservation de tous les établissements.
+    pub async fn col_purger_tache(&self) -> Result<usize, EntDbError> {
+        let etabs: Vec<(Uuid,)> = crate::tenant_tx::lire_par_etablissement(
+            self.pool(),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("messagerie_collegues_purge"),
+            "SELECT DISTINCT etablissement_id FROM ent_col_conv",
+        )
+        .await?;
+        let mut n = 0;
+        for (etab,) in etabs {
+            match self.col_purger(etab, Utc::now()).await {
+                Ok(x) => n += x,
+                Err(e) => {
+                    tracing::warn!(etablissement = %etab, error = %e, "purge de la messagerie entre collègues en échec")
+                }
+            }
+        }
+        Ok(n)
     }
 }

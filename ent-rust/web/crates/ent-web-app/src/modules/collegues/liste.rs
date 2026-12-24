@@ -155,6 +155,7 @@ fn Reglages(initial: ReglageCollegues, recharger: Callback<()>) -> impl IntoView
     let libres = RwSignal::new(initial.salons_libres);
     let secours = RwSignal::new(initial.email_secours);
     let delai = RwSignal::new(initial.email_delai_minutes.to_string());
+    let mois = RwSignal::new(initial.conservation_mois.to_string());
     let ecriture = Ecriture::nouveau(recharger);
     let occupe = Signal::derive(move || ecriture.en_cours.get());
     let enregistrer = move || {
@@ -164,7 +165,14 @@ fn Reglages(initial: ReglageCollegues, recharger: Callback<()>) -> impl IntoView
                 .set(Some("Le délai est un nombre de minutes.".into()));
             return;
         };
+        let Ok(conservation_mois) = mois.get_untracked().trim().parse::<i32>() else {
+            ecriture.erreur.set(Some(
+                "La durée de conservation est un nombre de mois.".into(),
+            ));
+            return;
+        };
         let r = ReglageCollegues {
+            conservation_mois,
             salons_libres: libres.get_untracked(),
             email_secours: secours.get_untracked(),
             email_delai_minutes: minutes,
@@ -183,6 +191,7 @@ fn Reglages(initial: ReglageCollegues, recharger: Callback<()>) -> impl IntoView
                 <Case id="col-salons-libres" libelle="Tout le personnel peut créer un salon" coche=libres desactive=occupe/>
                 <Case id="col-email-secours" libelle="Envoyer un e-mail quand un message reste non lu (toute la messagerie)" coche=secours desactive=occupe/>
                 <ChampTexte id="col-email-delai" libelle="Après combien de minutes" valeur=delai inputmode="numeric" desactive=occupe/>
+                <ChampTexte id="col-conservation" libelle="Effacer les messages entre collègues après (mois)" valeur=mois inputmode="numeric" desactive=occupe/>
                 {move || ecriture.erreur.get().map(|m| view! { <p role="alert">{m}</p> })}
                 <Bouton soumettre=true en_cours=occupe>"Enregistrer"</Bouton>
             </form>

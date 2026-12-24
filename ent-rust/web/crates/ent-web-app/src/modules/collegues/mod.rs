@@ -29,7 +29,7 @@ pub(crate) fn relire_toutes_les(secondes: u64, relire: Callback<()>) {
 pub(crate) fn ActiverNotifications() -> impl IntoView {
     view! {
         <div>
-            <button type="button" class="ui-bouton ui-bouton--secondaire" data-push-activer="">
+            <button type="button" class="ui-btn ui-btn--secondaire" data-push-activer="">
                 "Me prévenir sur ce navigateur"
             </button>
             <p data-push-etat="" role="status"></p>

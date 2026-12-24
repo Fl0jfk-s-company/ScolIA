@@ -112,6 +112,10 @@ const PAR_IDENTIFIANT: &[&str] = &[
     "peut_ecrire_fil",
     "compter_participants",
     "personnels_a_prevenir",
+    // E-mail de secours : identifiants et dates seulement, aucun contenu ; la tâche n'écrit qu'aux destinataires des
+    // avis push du fil, avec un texte neutre.
+    "candidats_courriel_secours",
+    "courriel_secours_utile",
 ];
 /// C : pont des rôles réservés (D26), borné par `lit_fils_reserves` dans le service.
 const PONT_ROLES_RESERVES: &[&str] = &["fils_non_traites"];
@@ -119,6 +123,10 @@ const PONT_ROLES_RESERVES: &[&str] = &["fils_non_traites"];
 /// Fonctions du service qui appellent une lecture par identifiant **sans** appeler le contrôle de
 /// lecture, avec la raison.
 const EXCEPTIONS_SERVICE: &[(&str, &str)] = &[
+    (
+        "msg_courriels_secours",
+        "tâche planifiée sans acteur : identifiants seulement, destinataires des avis du fil, texte neutre",
+    ),
     (
         "ecrire_mot_famille_for_actor",
         "relit le fil qu'elle vient d'écrire pour l'avis ; lien communicant, autorité et droit « vie scolaire » relus avant l'écriture",

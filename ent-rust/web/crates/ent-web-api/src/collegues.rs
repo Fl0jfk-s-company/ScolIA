@@ -78,6 +78,7 @@ pub struct ReglageCollegues {
     pub salons_libres: bool,
     pub email_secours: bool,
     pub email_delai_minutes: i32,
+    pub conservation_mois: i32,
 }
 
 #[derive(Deserialize)]

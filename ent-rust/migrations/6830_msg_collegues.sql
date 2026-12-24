@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS ent_col_reglage (
     -- E-mail de secours d'un message non lu (texte neutre), et son délai.
     email_secours BOOLEAN NOT NULL DEFAULT true,
     email_delai_minutes INTEGER NOT NULL DEFAULT 15 CHECK (email_delai_minutes BETWEEN 0 AND 1440),
+    -- Durée de conservation des messages (et des salons fermés), en mois.
+    conservation_mois INTEGER NOT NULL DEFAULT 12 CHECK (conservation_mois BETWEEN 1 AND 120),
     modifie_par UUID,
     modifie_le TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -83,7 +85,7 @@ CREATE TABLE IF NOT EXISTS ent_col_msg (
 );
 CREATE INDEX IF NOT EXISTS ent_col_msg_conv_idx ON ent_col_msg (etablissement_id, conv_id, cree_le DESC, id DESC);
 
--- Texte remplacé par une correction (trace ; ajout seul).
+-- Texte remplacé par une correction (trace ; ajout seul, effacée seulement par la purge de conservation).
 CREATE TABLE IF NOT EXISTS ent_col_msg_version (
     id UUID PRIMARY KEY,
     etablissement_id UUID NOT NULL
@@ -94,9 +96,18 @@ CREATE TABLE IF NOT EXISTS ent_col_msg_version (
     CONSTRAINT ent_col_msg_version_fk FOREIGN KEY (etablissement_id, message_id)
         REFERENCES ent_col_msg (etablissement_id, id)
 );
+CREATE OR REPLACE FUNCTION ent_col_version_garde() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+    IF TG_OP = 'DELETE' AND current_setting('ent.col_purge', true) = 'on' THEN
+        RETURN OLD;
+    END IF;
+    RAISE EXCEPTION 'ent_col_msg_version : ajout seul';
+END
+$$;
 DROP TRIGGER IF EXISTS ent_col_msg_version_ajout_seul ON ent_col_msg_version;
 CREATE TRIGGER ent_col_msg_version_ajout_seul BEFORE UPDATE OR DELETE ON ent_col_msg_version
-    FOR EACH ROW EXECUTE FUNCTION ent_msg_ajout_seul();
+    FOR EACH ROW EXECUTE FUNCTION ent_col_version_garde();
 
 -- Pièces : même discipline que la messagerie des familles (quarantaine, antivirus, fichier servi normalisé).
 CREATE TABLE IF NOT EXISTS ent_col_piece (
@@ -129,7 +140,7 @@ CREATE INDEX IF NOT EXISTS ent_col_piece_quarantaine_idx ON ent_col_piece (etabl
 -- conversations privées dont elle n'est pas membre (secret des correspondances, R-M46).
 CREATE OR REPLACE FUNCTION ent_col_visibles(p_etab UUID, p_user UUID, p_role TEXT)
 RETURNS TABLE (conv_id UUID)
-LANGUAGE sql STABLE AS $$
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
     SELECT c.id FROM ent_col_conv c
      WHERE c.etablissement_id = p_etab AND c.archive_le IS NULL
        AND p_role NOT IN ('parent', 'eleve')

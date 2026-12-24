@@ -201,6 +201,7 @@ fn Gestion(
                         }
                     }).collect_view()}
                 </ul>
+                <p>"La personne ajoutée verra aussi les messages précédents du salon."</p>
                 <form on:submit=move |ev| { ev.prevent_default(); ajouter(); }>
                     {move || annuaire.get().and_then(Result::ok).map(|a| {
                         let options: Vec<(String, String)> = std::iter::once((String::new(), "Choisir un collègue".to_string()))
