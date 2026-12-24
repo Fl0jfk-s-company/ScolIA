@@ -297,6 +297,8 @@ pub struct ParamsCommandeDto {
     pub empreinte: Option<String>,
     #[serde(default)]
     pub confirme: Option<bool>,
+    #[serde(default)]
+    pub accepte_perime: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

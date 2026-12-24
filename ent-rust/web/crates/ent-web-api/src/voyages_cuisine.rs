@@ -33,10 +33,19 @@ pub struct AvisRepasDto {
     pub statut: String,
 }
 
+/// Personne explicitement sans panier.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SansPanierDto {
+    pub participant_id: Option<Uuid>,
+    pub encadrant_id: Option<Uuid>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct RepasDto {
     pub commande: Option<CommandeRepasDto>,
     pub attributions: Vec<PanierDto>,
+    #[serde(default)]
+    pub sans_panier: Vec<SansPanierDto>,
     pub a_transmettre: bool,
     pub propositions: Vec<String>,
     pub avis: Vec<AvisRepasDto>,

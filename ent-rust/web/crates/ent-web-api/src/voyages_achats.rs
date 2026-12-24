@@ -13,6 +13,17 @@ use uuid::Uuid;
 
 use crate::{ApiClient, ApiError, Methode};
 
+/// Réglages des sorties de l'établissement.
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct ReglageSortiesDto {
+    pub boite_comptabilite: Option<String>,
+    pub pied_de_page: Option<String>,
+    pub reponse_email: Option<String>,
+    pub reponse_defaut: Option<String>,
+    pub boite_restauration: Option<String>,
+    pub peut_modifier_restauration: bool,
+}
+
 fn corps<T: serde::Serialize>(valeur: &T) -> Result<Value, ApiError> {
     serde_json::to_value(valeur).map_err(|e| ApiError::Decodage(e.to_string()))
 }
@@ -29,6 +40,26 @@ impl ApiClient {
                 String::from_utf8_lossy(&octets).into_owned(),
             ))
         }
+    }
+
+    /// `GET /voyages/reglage` (direction et comptabilité).
+    pub async fn voyages_reglage(&self) -> Result<ReglageSortiesDto, ApiError> {
+        self.appel(Methode::Get, "/voyages/reglage", None).await
+    }
+
+    /// `PUT /voyages/reglage` : un champ vide efface le réglage.
+    pub async fn voyages_reglage_enregistrer(
+        &self,
+        boite_comptabilite: &str,
+        pied_de_page: &str,
+        reponse_email: &str,
+    ) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Put,
+            "/voyages/reglage",
+            Some(json!({ "boite_comptabilite": boite_comptabilite, "pied_de_page": pied_de_page, "reponse_email": reponse_email })),
+        )
+        .await
     }
 
     pub async fn prestataires(&self) -> Result<Vec<PrestataireDto>, ApiError> {

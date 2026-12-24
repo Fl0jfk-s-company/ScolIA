@@ -449,9 +449,9 @@ async fn nj_12_copie_a_la_boite_comptabilite_de_l_etablissement() {
     let (Some(a), Some(b)) = (cadre().await, cadre().await) else { return };
     // Établissement A règle sa boîte ; B n'en a pas : aucune copie, aucune adresse « par défaut ».
     let boite = format!("compta-{}@lycee-a.fr", Uuid::new_v4().simple());
-    a.ent.sorties_reglage_ecrire(&a.a(a.dir, Role::Direction), Some(&boite), Some("Lycée A — 1 rue de l'Ecole")).await.unwrap();
-    assert!(a.ent.sorties_reglage_ecrire(&a.a(a.prof, Role::Prof), Some("x@y.fr"), None).await.is_err());
-    assert!(a.ent.sorties_reglage_ecrire(&a.a(a.dir, Role::Direction), Some("a@b.fr, c@d.fr"), None).await.is_err());
+    a.ent.sorties_reglage_ecrire(&a.a(a.dir, Role::Direction), Some(&boite), Some("Lycée A — 1 rue de l'Ecole"), None).await.unwrap();
+    assert!(a.ent.sorties_reglage_ecrire(&a.a(a.prof, Role::Prof), Some("x@y.fr"), None, None).await.is_err());
+    assert!(a.ent.sorties_reglage_ecrire(&a.a(a.dir, Role::Direction), Some("a@b.fr, c@d.fr"), None, None).await.is_err());
     let (sa, _, da) = a.voyage_a_signer("Voyage A").await;
     let (sb, _, db_) = b.voyage_a_signer("Voyage B").await;
     a.signer(sa.id, &da).await.unwrap();
@@ -813,4 +813,66 @@ async fn signer_est_propose_a_la_direction_et_les_vues_suivent_les_types_partage
     let relu: Vec<ent_types::voyages_achats::PrestataireDto> =
         serde_json::from_value(serde_json::to_value(&annuaire).unwrap()).unwrap();
     assert!(relu.iter().any(|x| x.id == p.id));
+}
+
+// ─────────────────────── Devis périmé, adresse de réponse, réglages ───────────────────────
+
+#[tokio::test]
+async fn devis_perime_signe_seulement_avec_un_accord_expres() {
+    let Some(c) = cadre().await else { return };
+    let prof = c.a(c.prof, Role::Prof);
+    let s = c.voyage_car("Devis périmé").await;
+    let p = c.presta("Perime").await;
+    let mut saisie = devis_manuel(p.id, Some("900"));
+    saisie.valide_jusqu_au = Some(Utc::now().date_naive() - chrono::Days::new(3));
+    let d = c.ent.voyage_devis_ajouter(&prof, s.id, saisie).await.unwrap();
+    assert!(d.perime);
+    c.ent.voyage_devis_choisir(&prof, s.id, d.id, d.rev).await.unwrap();
+    c.cmd(c.prof, Role::Prof, s.id, Commande::DemanderSignature).await.unwrap();
+    let d = c.ent.voyage_achats(&prof, s.id).await.unwrap().devis.into_iter().find(|x| x.id == d.id).unwrap();
+    let e = c.signer(s.id, &d).await.unwrap_err();
+    assert!(est_refus(&e), "{e:?}");
+    let params = ParamsCommande {
+        version: Some(c.version(s.id).await),
+        devis_id: Some(d.id),
+        devis_rev: Some(d.rev),
+        empreinte: d.empreinte.clone(),
+        confirme: Some(true),
+        accepte_perime: Some(true),
+        ..Default::default()
+    };
+    c.ent.voyage_commande(&c.a(c.dir, Role::Direction), s.id, Commande::SignerDevis, params).await.unwrap();
+    let intention: String = sqlx::query_scalar("SELECT intention FROM ent_sortie_signature WHERE etablissement_id = $1 AND sortie_id = $2")
+        .bind(c.etab)
+        .bind(s.id)
+        .fetch_one(c.ent.pool())
+        .await
+        .unwrap();
+    assert!(intention.contains("après sa date de validité"), "{intention}");
+}
+
+#[tokio::test]
+async fn adresse_de_reponse_defaut_puis_reglage_de_l_etablissement() {
+    let Some(c) = cadre().await else { return };
+    let dir = c.a(c.dir, Role::Direction);
+    let s = c.voyage_car("Réponses").await;
+    let p = c.presta("Reponse").await;
+    let adresse = p.adresses[0].email.clone();
+    let reponse_recue = |c: &Cadre| {
+        c.ent.mailer().receipts().into_iter().rfind(|r| r.to == adresse).expect("message parti").reply_to
+    };
+    // Rien de réglé, pas de courriel d'établissement : l'adresse de la personne qui envoie.
+    let auteur: String = sqlx::query_scalar("SELECT email FROM ent_user WHERE id = $1").bind(c.prof).fetch_one(c.ent.pool()).await.unwrap();
+    c.demander(s.id, &[p.id]).await.unwrap();
+    assert_eq!(reponse_recue(&c), Some(auteur));
+    // Une adresse réglée l'emporte.
+    c.ent.sorties_reglage_ecrire(&dir, None, None, Some("Sorties@Lycee.FR")).await.unwrap();
+    c.ent.voyage_devis_relancer(&c.a(c.prof, Role::Prof), s.id, true).await.unwrap();
+    assert_eq!(reponse_recue(&c), Some("sorties@lycee.fr".to_string()));
+    let r = c.ent.sorties_reglage_lire(&dir).await.unwrap();
+    assert_eq!(r.reponse_email.as_deref(), Some("sorties@lycee.fr"));
+    assert!(r.peut_modifier_restauration);
+    assert!(est_forbidden(&c.ent.sorties_reglage_lire(&c.a(c.prof, Role::Prof)).await.unwrap_err()));
+    assert!(!c.ent.sorties_reglage_lire(&c.a(c.compta, Role::Compta)).await.unwrap().peut_modifier_restauration);
+    assert!(est_refus(&c.ent.sorties_reglage_ecrire(&dir, None, None, Some("a@b.fr, c@d.fr")).await.unwrap_err()));
 }

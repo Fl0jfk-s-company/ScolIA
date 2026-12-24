@@ -1,0 +1,88 @@
+//! Réglages des sorties de l'établissement : adresse de réponse des e-mails aux transporteurs et à la cuisine,
+//! boîte comptabilité, pied de page des documents, boîte de la cuisine. Réservé à la direction et à la
+//! comptabilité (la cuisine : direction seule). Le serveur vérifie le droit ; l'écran n'ajoute aucune règle.
+
+use ent_web_api::ReglageSortiesDto;
+use ent_web_ui::{AccesRefuse, Bouton, ChampTexte, EnTetePage, LienBouton, Squelette, Variante, ZoneTexte};
+use leptos::prelude::*;
+use leptos_meta::Title;
+
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
+use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::navigation;
+use crate::noyau::session;
+
+#[component]
+pub fn PageReglagesSorties() -> impl IntoView {
+    let reglage = LocalResource::new(|| async { session::client().voyages_reglage().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| reglage.refetch()));
+    view! {
+        <Title text="Réglages des sorties"/>
+        <EnTetePage
+            surtitre="Sorties et voyages".to_string()
+            titre="Réglages des sorties".to_string()
+            sous_titre="Ce qui accompagne les messages aux transporteurs et à la cuisine.".to_string()
+        />
+        <div class="voy-barre">
+            <LienBouton href=navigation::VOYAGES.to_string() variante=Variante::Discret>"Retour aux sorties"</LienBouton>
+        </div>
+        <RetourEcriture ecriture=ecriture/>
+        {move || match reglage.get() {
+            None => view! { <Squelette lignes=4 libelle="Chargement des réglages…"/> }.into_any(),
+            Some(Err(ent_web_api::ApiError::Interdit(_))) => view! { <AccesRefuse message="Ces réglages sont réservés à la direction et à la comptabilité."/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| reglage.refetch())/> }.into_any(),
+            Some(Ok(r)) => view! { <Formulaire r=r ecriture=ecriture/> }.into_any(),
+        }}
+    }
+}
+
+#[component]
+fn Formulaire(r: ReglageSortiesDto, ecriture: Ecriture) -> impl IntoView {
+    let reponse = RwSignal::new(r.reponse_email.clone().unwrap_or_default());
+    let compta = RwSignal::new(r.boite_comptabilite.clone().unwrap_or_default());
+    let pied = RwSignal::new(r.pied_de_page.clone().unwrap_or_default());
+    let cuisine = RwSignal::new(r.boite_restauration.clone().unwrap_or_default());
+    let defaut = match &r.reponse_defaut {
+        Some(c) => format!("Sans adresse réglée, les réponses vont au courriel de contact de l'établissement ({c})."),
+        None => "Sans adresse réglée, les réponses vont à la personne qui envoie le message.".to_string(),
+    };
+    let envoyer = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let (b, p, rep) = (compta.get_untracked(), pied.get_untracked(), reponse.get_untracked());
+        ecriture.lancer(async move {
+            session::client().voyages_reglage_enregistrer(&b, &p, &rep).await?;
+            Ok("Réglages enregistrés.".to_string())
+        });
+    };
+    let direction = r.peut_modifier_restauration;
+    view! {
+        <form class="voy-motif" on:submit=envoyer>
+            <ChampTexte id="voy-reg-reponse" libelle="Adresse de réponse des e-mails" valeur=reponse genre="email"/>
+            <p class="texte-attenue">{defaut}</p>
+            <ChampTexte id="voy-reg-compta" libelle="Boîte de la comptabilité (copie des bons de commande)" valeur=compta genre="email"/>
+            <ZoneTexte id="voy-reg-pied" libelle="Pied de page des documents" valeur=pied/>
+            <Bouton soumettre=true en_cours=ecriture.en_cours>"Enregistrer"</Bouton>
+        </form>
+        {if direction {
+            view! {
+                <form class="voy-motif" on:submit=move |ev: leptos::ev::SubmitEvent| {
+                    ev.prevent_default();
+                    let b = cuisine.get_untracked();
+                    ecriture.lancer(async move {
+                        session::client().voyages_boite_restauration(&b).await?;
+                        Ok("Adresse de la cuisine enregistrée.".to_string())
+                    });
+                }>
+                    <ChampTexte id="voy-reg-cuisine" libelle="Adresse de la cuisine" valeur=cuisine genre="email"/>
+                    <Bouton soumettre=true variante=Variante::Secondaire en_cours=ecriture.en_cours>"Enregistrer l'adresse de la cuisine"</Bouton>
+                </form>
+            }.into_any()
+        } else {
+            let texte = r.boite_restauration.clone().map_or_else(
+                || "Adresse de la cuisine non réglée (la direction la saisit).".to_string(),
+                |b| format!("Adresse de la cuisine : {b} (réglée par la direction)."),
+            );
+            view! { <p class="texte-attenue">{texte}</p> }.into_any()
+        }}
+    }
+}

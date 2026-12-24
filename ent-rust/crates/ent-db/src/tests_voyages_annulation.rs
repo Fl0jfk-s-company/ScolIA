@@ -40,6 +40,19 @@ async fn paniers_calcules_depuis_les_participants() {
     assert!(v.ecarts.is_empty());
     assert_eq!(v.attributions.len(), 3);
     assert_eq!(v.attributions.iter().filter(|a| a.variante == "vegetarien").count(), 1);
+    // Le refus est mémorisé : un recalcul qui ne cite personne ne redonne pas de panier.
+    assert_eq!(v.sans_panier.iter().map(|x| x.participant_id).collect::<Vec<_>>(), [Some(p1)]);
+    let rev2 = v.commande.unwrap().rev;
+    let v = c.ent.voyage_repas_calculer(&prof, s.id, calcul(Some(rev2), vec![])).await.unwrap();
+    assert_eq!(v.attributions.len(), 3);
+    assert!(v.attributions.iter().all(|a| a.participant_id != Some(p1)));
+    // Retirer le dernier panier d'une personne est aussi un refus ; lui en redonner un l'efface.
+    let retire = v.attributions.iter().find(|a| a.participant_id == Some(p0)).unwrap().clone();
+    let v = c.ent.voyage_repas_attribution_retirer(&prof, s.id, retire.id, v.commande.unwrap().rev).await.unwrap();
+    assert_eq!(v.sans_panier.len(), 2);
+    let choix = vec![PanierVoulu { participant_id: Some(p0), encadrant_id: None, variante: Some("vegetarien".into()), etiquette_nominative: false }];
+    let v = c.ent.voyage_repas_calculer(&prof, s.id, calcul(Some(v.commande.unwrap().rev), choix)).await.unwrap();
+    assert_eq!(v.sans_panier.iter().map(|x| x.participant_id).collect::<Vec<_>>(), [Some(p1)]);
     // Révision périmée : refus.
     assert!(c.ent.voyage_repas_calculer(&prof, s.id, calcul(Some(rev), vec![])).await.is_err());
 }

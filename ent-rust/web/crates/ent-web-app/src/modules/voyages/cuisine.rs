@@ -7,7 +7,7 @@ use ent_web_api::{ApercuRepasDto, ApiError, RepasDto};
 use ent_web_ui::{Alerte, Bouton, ChampTexte, Niveau, Selection, Squelette, Variante};
 use leptos::prelude::*;
 
-use super::modele_cuisine::{choix_actuel, demande, libelle_statut_avis, resume, Personne, VARIANTES};
+use super::modele_cuisine::{choix_actuel, demande, libelle_statut_avis, non_calcule, resume, Personne, VARIANTES};
 use crate::noyau::ecriture::Ecriture;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -53,10 +53,14 @@ fn Contenu(d: SortieDetailDto, r: RepasDto, participants: Vec<ParticipantDto>, e
         encadrant_id: Some(e.id),
         nom: format!("{} {} (adulte)", e.nom, e.prenom.clone().unwrap_or_default()),
     }));
+    let en_attente = personnes.iter().filter(|p| non_calcule(p, &r.attributions, &r.sans_panier, commande.is_some())).count();
     let lignes: Vec<(Personne, RwSignal<String>)> = personnes
         .into_iter()
-        .map(|p| {
-            let c = choix_actuel(&p, &r.attributions, commande.is_some());
+        .map(|mut p| {
+            let c = choix_actuel(&p, &r.attributions, &r.sans_panier);
+            if non_calcule(&p, &r.attributions, &r.sans_panier, commande.is_some()) {
+                p.nom.push_str(" (pas encore calculé)");
+            }
             (p, RwSignal::new(c))
         })
         .collect();
@@ -108,6 +112,7 @@ fn Contenu(d: SortieDetailDto, r: RepasDto, participants: Vec<ParticipantDto>, e
         {(!r.boite_configuree).then(|| view! { <BoiteCuisine direction=d.acces.autoriser ecriture=ecriture/> })}
         {modifiable.then(|| view! {
             {(sans_panier > 0).then(|| view! { <p class="texte-attenue">{format!("{sans_panier} personne(s) sans panier.")}</p> })}
+            {(en_attente > 0).then(|| view! { <Alerte niveau=Niveau::Avertissement titre=format!("{en_attente} personne(s) pas encore comptée(s) dans la commande : relancez le calcul.")/> })}
             <details>
                 <summary>"Un panier par personne"</summary>
                 <ul class="voy-liste voy-liste--simple">

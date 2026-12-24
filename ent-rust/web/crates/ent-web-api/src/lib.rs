@@ -213,7 +213,8 @@ mod voyages_engagement;
 mod voyages_series;
 mod voyages_urgence;
 pub use voyages_urgence::{ContactsEleveDto, ContactsSortieDto, JoignableDto};
-pub use voyages_cuisine::{AnnulationDto, ApercuRepasDto, AvisRepasDto, CommandeRepasDto, PanierDto, RepasDto};
+pub use voyages_achats::ReglageSortiesDto;
+pub use voyages_cuisine::{AnnulationDto, ApercuRepasDto, AvisRepasDto, CommandeRepasDto, PanierDto, RepasDto, SansPanierDto};
 
 pub use absences_boursiers::{JoursInjustifiesBourse, ADRESSE_EXPORT_BOURSES_CSV};
 pub use absences_personnels::ActionDecision;

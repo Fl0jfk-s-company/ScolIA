@@ -79,6 +79,8 @@ pub struct DevisDto {
     /// Lecture automatique : proposée, jamais retenue sans confirmation humaine.
     pub montant_propose_centimes: Option<i64>,
     pub valide_jusqu_au: Option<NaiveDate>,
+    #[serde(default)]
+    pub perime: bool,
     pub inclus: Option<String>,
     pub conditions_annulation: Option<String>,
     pub statut: String,

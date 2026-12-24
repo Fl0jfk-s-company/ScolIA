@@ -34,6 +34,7 @@ mod modele_terrain;
 mod prestataires;
 mod programmation;
 mod programme;
+mod reglages;
 mod repercussions;
 mod sante_sortie;
 mod serie;
@@ -44,6 +45,7 @@ mod urgence;
 pub use conservation::PageConservation;
 pub use prestataires::PagePrestataires;
 pub use programmation::PageProgrammation;
+pub use reglages::PageReglagesSorties;
 pub use serie::PageNouvelleSerie;
 pub use tri_courrier::PageTriCourrier;
 
@@ -128,6 +130,7 @@ fn VuePersonnel() -> impl IntoView {
             })}
             <LienBouton href=format!("{}/programmation", navigation::VOYAGES) variante=Variante::Secondaire>"Programmation annuelle"</LienBouton>
             <prestataires::LiensPrestataires/>
+            {move || (moteur.get().a("voyages.autoriser") || moteur.get().a("voyages.budget_valider")).then(|| view! { <LienBouton href=format!("{}/reglages", navigation::VOYAGES) variante=Variante::Secondaire>"Réglages des sorties"</LienBouton> })}
             {move || moteur.get().a("voyages.valider").then(|| view! { <LienBouton href=format!("{}/conservation", navigation::VOYAGES) variante=Variante::Secondaire>"Conservation des données"</LienBouton> })}
         </div>
         <Tableau/>

@@ -1,7 +1,7 @@
 //! Logique pure de l'écran des paniers-repas : une ligne par personne (élèves qui partent, adultes), le panier
 //! voulu, et la demande de calcul envoyée au serveur. Les règles (droits, quantités, états) sont au serveur.
 
-use ent_web_api::PanierDto;
+use ent_web_api::{PanierDto, SansPanierDto};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -25,13 +25,21 @@ pub struct Personne {
     pub nom: String,
 }
 
-/// Panier actuel d'une personne. Commande absente : standard ; commande présente sans attribution : aucun.
-pub fn choix_actuel(p: &Personne, paniers: &[PanierDto], commande: bool) -> String {
-    paniers
-        .iter()
-        .find(|x| x.participant_id == p.participant_id && x.encadrant_id == p.encadrant_id)
-        .map(|x| x.variante.clone())
-        .unwrap_or_else(|| if commande { SANS.into() } else { "standard".into() })
+/// Personne sans attribution ni refus alors que la commande existe : ajoutée après le dernier calcul.
+pub fn non_calcule(p: &Personne, paniers: &[PanierDto], refus: &[SansPanierDto], commande: bool) -> bool {
+    commande
+        && !paniers.iter().any(|x| x.participant_id == p.participant_id && x.encadrant_id == p.encadrant_id)
+        && !refus.iter().any(|x| x.participant_id == p.participant_id && x.encadrant_id == p.encadrant_id)
+}
+
+/// Panier affiché d'une personne : celui attribué ; « pas de panier » si c'est un refus ; sinon standard (celui
+/// que le prochain calcul lui donnera).
+pub fn choix_actuel(p: &Personne, paniers: &[PanierDto], refus: &[SansPanierDto]) -> String {
+    if let Some(x) = paniers.iter().find(|x| x.participant_id == p.participant_id && x.encadrant_id == p.encadrant_id) {
+        return x.variante.clone();
+    }
+    let refuse = refus.iter().any(|x| x.participant_id == p.participant_id && x.encadrant_id == p.encadrant_id);
+    if refuse { SANS.into() } else { "standard".into() }
 }
 
 /// Demande de calcul : le choix affiché de chaque personne.
@@ -108,9 +116,15 @@ mod tests {
     fn choix_demande_et_resume() {
         let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
         let p = |id| Personne { participant_id: Some(id), encadrant_id: None, nom: "X".into() };
-        assert_eq!(choix_actuel(&p(a), &[], false), "standard");
-        assert_eq!(choix_actuel(&p(a), &[], true), SANS);
-        assert_eq!(choix_actuel(&p(a), &[panier(a, "vegetarien", false)], true), "vegetarien");
+        let refus = [SansPanierDto { participant_id: Some(b), encadrant_id: None }];
+        assert_eq!(choix_actuel(&p(a), &[], &refus), "standard");
+        assert_eq!(choix_actuel(&p(b), &[], &refus), SANS);
+        assert_eq!(choix_actuel(&p(a), &[panier(a, "vegetarien", false)], &refus), "vegetarien");
+        // Ajoutée après le calcul : « pas encore calculé », pas « sans panier ».
+        assert!(non_calcule(&p(a), &[], &refus, true));
+        assert!(!non_calcule(&p(b), &[], &refus, true));
+        assert!(!non_calcule(&p(a), &[panier(a, "standard", false)], &refus, true));
+        assert!(!non_calcule(&p(a), &[], &refus, false));
         let d = demande(Some(3), "08:30", " ", &[(p(a), "sans_porc".into()), (p(b), SANS.into())]);
         assert_eq!(d["livraison_heure"], "08:30:00");
         assert!(d["livraison_lieu"].is_null());

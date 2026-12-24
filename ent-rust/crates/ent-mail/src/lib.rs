@@ -51,6 +51,8 @@ pub struct MailReceipt {
     pub status: MailSendStatus,
     pub error: Option<String>,
     pub message_id: Option<String>,
+    /// En-tête `Reply-To` posé sur le message (adresse de réponse de l'établissement).
+    pub reply_to: Option<String>,
 }
 
 #[derive(Debug, Error)]
@@ -166,6 +168,20 @@ impl MailService {
 
     /// Envoi best-effort. Erreurs métier → `Failed` dans le reçu, pas de panic.
     pub async fn send(&self, mail: OutgoingMail) -> Result<MailReceipt, MailError> {
+        self.send_avec_reponse(mail, None).await
+    }
+
+    /// Comme [`send`](Self::send), avec une adresse de réponse (`Reply-To`). Une adresse illisible est
+    /// ignorée : elle ne doit pas empêcher le message de partir.
+    pub async fn send_avec_reponse(
+        &self,
+        mail: OutgoingMail,
+        reply_to: Option<&str>,
+    ) -> Result<MailReceipt, MailError> {
+        let reply_to = reply_to
+            .map(str::trim)
+            .filter(|r| r.parse::<lettre::message::Mailbox>().is_ok())
+            .map(str::to_string);
         let to = mail.to.trim().to_string();
         let subject = mail.subject.trim().to_string();
         if to.is_empty() {
@@ -189,6 +205,7 @@ impl MailService {
                     status: MailSendStatus::SkippedNoConfig,
                     error: None,
                     message_id: None,
+                    reply_to: reply_to.clone(),
                 }
             } else {
                 MailReceipt {
@@ -197,17 +214,19 @@ impl MailService {
                     status: MailSendStatus::DryRun,
                     error: None,
                     message_id: Some(format!("dryrun-{}", self.receipts().len() + 1)),
+                    reply_to: reply_to.clone(),
                 }
             }
         } else {
             let cfg = self.config.as_ref().expect("is_live implies config");
-            match smtp::send_smtp(cfg, &mail).await {
+            match smtp::send_smtp(cfg, &mail, reply_to.as_deref()).await {
                 Ok(message_id) => MailReceipt {
                     to: to.clone(),
                     subject: subject.clone(),
                     status: MailSendStatus::Sent,
                     error: None,
                     message_id,
+                    reply_to: reply_to.clone(),
                 },
                 Err(e) => MailReceipt {
                     to: to.clone(),
@@ -215,6 +234,7 @@ impl MailService {
                     status: MailSendStatus::Failed,
                     error: Some(e.to_string()),
                     message_id: None,
+                    reply_to: reply_to.clone(),
                 },
             }
         };
