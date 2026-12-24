@@ -524,6 +524,7 @@ pub async fn taches_ouvertes_sql(
         "dos.fiche_rentree" => {
             // Une tâche par fiche à remplir d'une campagne ouverte, pour son seul titulaire ; aucun nom, aucun enfant.
             // Titulaire actuel : une personne fusionnée depuis passe la main à celle qui porte désormais le compte.
+            // Lien relu (D-342) : une personne interdite depuis l'ouverture n'est plus relancée pour une fiche qu'elle ne voit plus.
             let rows = sqlx::query(&format!(
                 "SELECT f.id, p.id
                    FROM ent_fiche_rentree f
@@ -532,8 +533,11 @@ pub async fn taches_ouvertes_sql(
                      ON c.etablissement_id = f.etablissement_id AND c.id = f.campagne_id
                   WHERE f.etablissement_id = $1 AND c.statut = 'ouverte' AND f.etat IN ('a_faire', 'en_cours')
                     AND ($2::uuid[] IS NULL OR f.id = ANY($2))
+                    AND EXISTS (SELECT 1 FROM ent_fiche_rentree_enfant x
+                                 WHERE x.etablissement_id = f.etablissement_id AND x.fiche_id = f.id AND {})
                   ORDER BY c.ouverte_le, f.id",
-                crate::fiche_rentree::TITULAIRE_ACTUEL
+                crate::fiche_rentree::TITULAIRE_ACTUEL,
+                crate::fiche_rentree::lien_ouvert_sql("p.id")
             ))
             .bind(etab)
             .bind(objets)

@@ -11,8 +11,8 @@
 //! * **INS-38** à la validation d'une inscription, l'élève rejoint la campagne ouverte de l'année cible : ses
 //!   titulaires reçoivent une fiche (ou voient l'enfant ajouté à la leur, sections à reconfirmer).
 //!
-//! Une personne « ne pas solliciter » (A0-c) ou sous interdiction de communication n'a jamais de fiche (vue
-//! `ent_eleve_lien_communicant`). Chaque fiche ouverte est une tâche de l'à-faire de la famille (`dos.fiche_rentree`,
+//! Une personne « ne pas solliciter » (A0-c) ou visée par une interdiction en cours (D-342) n'a jamais de fiche (vue
+//! `ent_eleve_lien_famille`) ; le lien est relu à chaque accès du titulaire : interdite ensuite, elle ne voit plus l'enfant. Chaque fiche ouverte est une tâche de l'à-faire de la famille (`dos.fiche_rentree`,
 //! socle 29), refermée à l'envoi, à la dispense et à la clôture. Événements : identifiants et compteurs seulement.
 
 use crate::afaire::MotifClotureAfaire;
@@ -126,7 +126,7 @@ pub(crate) async fn inscrire_eleve_tx(
 ) -> Result<Vec<Uuid>, EntDbError> {
     let titulaires: Vec<Uuid> = sqlx::query_scalar(
         "SELECT DISTINCT l.personne_id
-           FROM ent_eleve_lien_communicant l
+           FROM ent_eleve_lien_famille l
           WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.personne_id IS NOT NULL
             AND l.autorite_parentale
             AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve r
@@ -309,7 +309,23 @@ async fn campagne_dto(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<C
     })
 }
 
-async fn fiche_dto(conn: &mut PgConnection, etab: Uuid, fiche: Uuid) -> Result<FicheRentreeDto, EntDbError> {
+/// Lien du titulaire `$n` avec l'enfant `x.eleve_id`, relu à l'instant : ni suspendu, ni visé par une interdiction (D-342).
+pub(crate) fn lien_ouvert_sql(personne: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM ent_eleve_lien_famille l
+                  WHERE l.etablissement_id = x.etablissement_id AND l.eleve_id = x.eleve_id AND l.autorite_parentale
+                    AND l.personne_id IN {})",
+        chaine_fusion_sql(personne)
+    )
+}
+
+/// `titulaire` : la personne qui lit sa propre fiche, réduite aux enfants dont le lien lui reste ouvert ; `None` : le secrétariat.
+async fn fiche_dto(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    fiche: Uuid,
+    titulaire: Option<Uuid>,
+) -> Result<FicheRentreeDto, EntDbError> {
     let r = sqlx::query(
         "SELECT c.annee_scolaire, c.message, c.cloture_prevue_le, f.etat, f.envoyee_le
            FROM ent_fiche_rentree f
@@ -322,13 +338,16 @@ async fn fiche_dto(conn: &mut PgConnection, etab: Uuid, fiche: Uuid) -> Result<F
     .await
     .map_err(db)?
     .ok_or_else(introuvable)?;
-    let enfants = sqlx::query(
+    let enfants = sqlx::query(&format!(
         "SELECT e.id, e.prenom FROM ent_fiche_rentree_enfant x
            JOIN ent_eleve e ON e.etablissement_id = x.etablissement_id AND e.id = x.eleve_id
-          WHERE x.etablissement_id = $1 AND x.fiche_id = $2 ORDER BY e.prenom, e.id",
-    )
+          WHERE x.etablissement_id = $1 AND x.fiche_id = $2 AND ($3::uuid IS NULL OR {})
+          ORDER BY e.prenom, e.id",
+        lien_ouvert_sql("$3")
+    ))
     .bind(etab)
     .bind(fiche)
+    .bind(titulaire)
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?
@@ -391,8 +410,12 @@ async fn fiche_ouverte_de(
     let r: Option<(String, String)> = sqlx::query_as(&format!(
         "SELECT f.etat, c.statut FROM ent_fiche_rentree f
            JOIN ent_fiche_rentree_campagne c ON c.etablissement_id = f.etablissement_id AND c.id = f.campagne_id
-          WHERE f.etablissement_id = $1 AND f.id = $2 AND f.personne_id IN {} FOR UPDATE OF f",
-        chaine_fusion_sql("$3")
+          WHERE f.etablissement_id = $1 AND f.id = $2 AND f.personne_id IN {}
+            AND EXISTS (SELECT 1 FROM ent_fiche_rentree_enfant x
+                         WHERE x.etablissement_id = f.etablissement_id AND x.fiche_id = f.id AND {})
+            FOR UPDATE OF f",
+        chaine_fusion_sql("$3"),
+        lien_ouvert_sql("$3")
     ))
     .bind(etab)
     .bind(fiche)
@@ -667,7 +690,7 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
-        let dto = fiche_dto(&mut tx, etab, fiche).await?;
+        let dto = fiche_dto(&mut tx, etab, fiche, None).await?;
         tx.commit().await.map_err(db)?;
         Ok(FicheSecretariatDto { fiche: dto, personne_id: personne, nom, prenom })
     }
@@ -783,8 +806,11 @@ impl PgEnt {
             "SELECT f.id FROM ent_fiche_rentree f
                JOIN ent_fiche_rentree_campagne c ON c.etablissement_id = f.etablissement_id AND c.id = f.campagne_id
               WHERE f.etablissement_id = $1 AND f.personne_id IN {}
+                AND EXISTS (SELECT 1 FROM ent_fiche_rentree_enfant x
+                             WHERE x.etablissement_id = f.etablissement_id AND x.fiche_id = f.id AND {})
               ORDER BY c.ouverte_le DESC, f.id LIMIT 20",
-            chaine_fusion_sql("$2")
+            chaine_fusion_sql("$2"),
+            lien_ouvert_sql("$2")
         ))
         .bind(etab)
         .bind(personne)
@@ -793,7 +819,7 @@ impl PgEnt {
         .map_err(db)?;
         let mut out = Vec::with_capacity(ids.len());
         for id in ids {
-            out.push(fiche_dto(&mut tx, etab, id).await?);
+            out.push(fiche_dto(&mut tx, etab, id, Some(personne)).await?);
         }
         tx.commit().await.map_err(db)?;
         Ok(out)
@@ -852,7 +878,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        let dto = fiche_dto(&mut tx, etab, fiche).await?;
+        let dto = fiche_dto(&mut tx, etab, fiche, Some(personne)).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
@@ -906,7 +932,7 @@ impl PgEnt {
             Causalite::default(),
         )
         .await?;
-        let dto = fiche_dto(&mut tx, etab, fiche).await?;
+        let dto = fiche_dto(&mut tx, etab, fiche, Some(personne)).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }

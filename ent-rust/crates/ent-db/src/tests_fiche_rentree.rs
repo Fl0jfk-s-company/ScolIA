@@ -6,6 +6,7 @@
 //! | ADM-64 réponse par section, envoi seulement une fois toutes les sections répondues | `parcours_de_la_famille` |
 //! | ADM-65 traitement par le secrétariat, file, dispense | `traitement_par_le_secretariat` |
 //! | Cloisonnement : la fiche d'un autre est introuvable ; un parent ne gère pas de campagne | `cloisonnement_et_droits` |
+//! | D-342 un parent visé ensuite par une interdiction ne voit plus l'enfant, ne répond plus, ne reçoit plus de fiche | `parent_interdit_sans_fiche` |
 //! | INS-38 un élève validé rejoint la campagne ouverte (fiche rouverte si un enfant s'ajoute) | `un_nouvel_enfant_rejoint_la_campagne` |
 //! | INS-38 l'ajout d'un enfant garde les corrections non prises en compte et lève la dispense | `un_nouvel_enfant_garde_les_corrections`, `un_nouvel_enfant_leve_la_dispense` |
 //! | La fiche suit la fusion de deux fiches personne, et la défusion | `la_fiche_suit_la_fusion_de_personnes` |
@@ -559,4 +560,91 @@ async fn tache_de_l_a_faire_ouverte_puis_fermee() {
     ent.envoyer_fiche_rentree_a(etab, par, PAR, f.id, t()).await.unwrap();
     assert_eq!(ouvertes(crate::fiche_rentree::NATURE_FICHE_RENTREE, f.id).await, 0, "fermée à l'envoi");
     ent.clore_campagne_fiche_a(etab, adm, ADM, c.id, t()).await.unwrap();
+}
+
+#[tokio::test]
+async fn parent_interdit_sans_fiche() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, adm) = (cast.etablissement_id, cast.administratif.user_id);
+    // Un élève hors des personas des autres tests, dont le parent n'a que cet enfant.
+    let e = cast
+        .eleves
+        .iter()
+        .rev()
+        .find(|e| e.id != cast.eleve_lea_id && e.id != cast.eleve_tom_id)
+        .unwrap();
+    let par = e.parent.user_id;
+    sqlx::query("UPDATE ent_eleve_lien SET autorite_parentale = true WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3")
+        .bind(etab)
+        .bind(e.id)
+        .bind(par)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let an = annee(8);
+    let c = ent.ouvrir_campagne_fiche_a(etab, adm, ADM, &saisie(&an, &["coordonnees"]), t()).await.unwrap();
+    let f = fiche_de(&ent, etab, par, &an).await;
+    assert!(f.enfants.iter().any(|x| x.eleve_id == e.id));
+
+    let personne: Uuid = sqlx::query_scalar("SELECT personne_id FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3")
+        .bind(etab)
+        .bind(e.id)
+        .bind(par)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    let saisie_interdiction = crate::dossier_personnes::InterdictionSaisie {
+        personne_id: Some(personne),
+        objet: vec!["contact_eleve".into()],
+        fondement: "decision_justice".into(),
+        consigne: "Prévenir la direction".into(),
+        ..Default::default()
+    };
+    let interdiction = ent
+        .poser_interdiction_for_actor(etab, cast.direction.user_id, "direction", e.id, &saisie_interdiction)
+        .await
+        .unwrap();
+    let vues = ent.mes_fiches_rentree_a(etab, par, PAR).await.unwrap();
+    assert!(vues.iter().all(|x| x.enfants.iter().all(|y| y.eleve_id != e.id)), "l'enfant n'est plus visible");
+    assert!(vues.iter().all(|x| x.id != f.id), "fiche sans autre enfant : invisible");
+    assert!(ent.repondre_section_fiche_a(etab, par, PAR, f.id, "coordonnees", &reponse("inchange", None), t()).await.is_err());
+    assert!(ent.envoyer_fiche_rentree_a(etab, par, PAR, f.id, t()).await.is_err());
+    // Sa tâche se ferme à la relecture suivante : pas de relance pour une fiche qu'il ne voit plus.
+    let mut cx = ent.pool_verif().acquire().await.unwrap();
+    crate::fiche_rentree::synchroniser_taches_tx(&mut cx, etab, &[f.id], None, crate::afaire::MotifClotureAfaire::DroitPerdu, t()).await.unwrap();
+    drop(cx);
+    let taches: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_afaire WHERE etablissement_id = $1 AND nature_code = $2 AND objet_id = $3 AND etat = 'ouverte'")
+        .bind(etab)
+        .bind(crate::fiche_rentree::NATURE_FICHE_RENTREE)
+        .bind(f.id)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(taches, 0);
+    // Le secrétariat, lui, lit toujours la fiche entière.
+    let sec = ent.fiche_rentree_secretariat_a(etab, adm, ADM, f.id).await.unwrap();
+    assert!(format!("{sec:?}").contains(&e.id.to_string()));
+    ent.clore_campagne_fiche_a(etab, adm, ADM, c.id, t()).await.unwrap();
+
+    // Nouvelle campagne pendant l'interdiction : aucune fiche pour ce parent.
+    let an2 = annee(8);
+    let c2 = ent.ouvrir_campagne_fiche_a(etab, adm, ADM, &saisie(&an2, &["coordonnees"]), t()).await.unwrap();
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_fiche_rentree f
+           JOIN ent_fiche_rentree_enfant x ON x.etablissement_id = f.etablissement_id AND x.fiche_id = f.id
+          WHERE f.etablissement_id = $1 AND f.campagne_id = $2 AND f.personne_id = $3 AND x.eleve_id = $4",
+    )
+    .bind(etab)
+    .bind(c2.id)
+    .bind(personne)
+    .bind(e.id)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(n, 0);
+    ent.clore_campagne_fiche_a(etab, adm, ADM, c2.id, t()).await.unwrap();
+    ent.lever_interdiction_for_actor(etab, cast.direction.user_id, "direction", interdiction, "fin du test").await.unwrap();
+    assert!(ent.mes_fiches_rentree_a(etab, par, PAR).await.unwrap().iter().any(|x| x.id == f.id));
 }

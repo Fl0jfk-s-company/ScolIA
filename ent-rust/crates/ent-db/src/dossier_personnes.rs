@@ -2420,14 +2420,6 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        crate::fiche_rentree::realigner_apres_fusion_tx(
-            &mut tx,
-            etab,
-            source_id,
-            actor,
-            Utc::now(),
-        )
-        .await?;
         // Socle 6 : l'agent rattaché à la personne conservée à la fusion revient à la source.
         if let Some(a) = agent_deplace {
             sqlx::query(
@@ -2507,6 +2499,15 @@ impl PgEnt {
                 });
             }
         }
+        // Fiche de rentrée : après le retour des liens, que la tâche relit.
+        crate::fiche_rentree::realigner_apres_fusion_tx(
+            &mut tx,
+            etab,
+            source_id,
+            actor,
+            Utc::now(),
+        )
+        .await?;
         sqlx::query(
             "UPDATE ent_eleve_contact_urgence SET personne_id = $3, updated_at = now()
               WHERE etablissement_id = $1 AND personne_id = $2 AND id = ANY($4)",
