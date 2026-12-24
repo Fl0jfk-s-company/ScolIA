@@ -154,8 +154,6 @@ public final class AppModele {
         lecteurLiens = LecteurRattachement(modeLabo: modeLabo)
         // DA1 : aucune lecture échue ne survit au démarrage.
         cache.purgerEchues(Date())
-        relireJournalAppel()
-        relireJournalAppelsVoyage()
         // Le Keychain survit à la désinstallation : au premier lancement, on repart de zéro.
         if !UserDefaults.standard.bool(forKey: "deja_lance") {
             CoffreKeychain.toutEffacer()
@@ -166,6 +164,7 @@ public final class AppModele {
         actif = liste.first { $0.id == defauts.string(forKey: "actif") } ?? liste.first
         // Après l'initialisation de toutes les propriétés stockées (appel de méthode sur `self`).
         relireJournalAppel()
+        relireJournalAppelsVoyage()
         if let a = actif {
             configurer(a)
             reprendre()
