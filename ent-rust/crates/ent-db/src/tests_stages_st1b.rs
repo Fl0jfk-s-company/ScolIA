@@ -8,7 +8,7 @@ use domain_eleve::{CreerEntreprise, DomainError, StageErreur};
 use ent_types::stages::*;
 use uuid::Uuid;
 
-async fn labo() -> Option<(PgEnt, LaboCast, sqlx::PgPool)> {
+pub(crate) async fn labo() -> Option<(PgEnt, LaboCast, sqlx::PgPool)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
     assert_local_postgres_url(&url).expect("ENT_DATABASE_URL doit être locale");
     let mut ent = PgEnt::connect(&url).await.expect("connect");
@@ -24,7 +24,7 @@ fn est_refus<T: std::fmt::Debug>(r: &Result<T, EntDbError>, motif: StageErreur) 
         || matches!(r, Err(EntDbError::Domain(DomainError::Stage(e))) if *e == motif)
 }
 
-fn d(a: i32, m: u32, j: u32) -> NaiveDate {
+pub(crate) fn d(a: i32, m: u32, j: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(a, m, j).unwrap()
 }
 
@@ -63,22 +63,22 @@ async fn organisme(ent: &PgEnt, cast: &LaboCast) -> Uuid {
     .id
 }
 
-struct Decor {
-    periode: Uuid,
-    organisme: Uuid,
-    site: Uuid,
-    tuteur: Uuid,
-    referent: Uuid,
+pub(crate) struct Decor {
+    pub(crate) periode: Uuid,
+    pub(crate) organisme: Uuid,
+    pub(crate) site: Uuid,
+    pub(crate) tuteur: Uuid,
+    pub(crate) referent: Uuid,
 }
 
-fn plage(h1: u16, h2: u16) -> PlageStageDto {
+pub(crate) fn plage(h1: u16, h2: u16) -> PlageStageDto {
     PlageStageDto {
         debut_min: h1 * 60,
         fin_min: h2 * 60,
     }
 }
 
-fn semaine(plages: Vec<PlageStageDto>) -> Vec<JourTypeDto> {
+pub(crate) fn semaine(plages: Vec<PlageStageDto>) -> Vec<JourTypeDto> {
     (1..=5)
         .map(|j| JourTypeDto {
             jour_semaine: j,
@@ -89,7 +89,7 @@ fn semaine(plages: Vec<PlageStageDto>) -> Vec<JourTypeDto> {
 
 /// Dispositif activé, assurance (ou non), année, période publiée, organisme avec site et tuteur, référent,
 /// élève Léa née en 2012 (14 ans pendant le stage).
-async fn decor(ent: &PgEnt, cast: &LaboCast, pool: &sqlx::PgPool, assurance: bool) -> Decor {
+pub(crate) async fn decor(ent: &PgEnt, cast: &LaboCast, pool: &sqlx::PgPool, assurance: bool) -> Decor {
     let etab = cast.etablissement_id;
     let (dir, adm) = (cast.direction.user_id, cast.administratif.user_id);
     ent.activer_dispositif_stage_for_actor(etab, dir, "direction", "observation_college", true)
@@ -203,7 +203,7 @@ async fn decor(ent: &PgEnt, cast: &LaboCast, pool: &sqlx::PgPool, assurance: boo
     }
 }
 
-fn corps_creation(cast: &LaboCast, dec: &Decor) -> CreerStageBody {
+pub(crate) fn corps_creation(cast: &LaboCast, dec: &Decor) -> CreerStageBody {
     CreerStageBody {
         eleve_id: cast.eleve_lea_id,
         periode_id: Some(dec.periode),
@@ -220,7 +220,7 @@ fn corps_creation(cast: &LaboCast, dec: &Decor) -> CreerStageBody {
     }
 }
 
-fn corps_fiche(version: i32, dec: &Decor) -> ModifierStageBody {
+pub(crate) fn corps_fiche(version: i32, dec: &Decor) -> ModifierStageBody {
     ModifierStageBody {
         version,
         periode_id: Some(dec.periode),

@@ -148,6 +148,8 @@ pub mod documents_repo;
 pub mod documents_signature;
 pub mod documents_signature_repo;
 pub mod documents_signature_signer;
+pub mod stages_convention;
+mod stages_convention_pdf;
 #[cfg(all(test, feature = "labo"))]
 mod tests_mobile_mb0;
 mod evaluations_conseil;
@@ -1166,6 +1168,8 @@ mod tests_imports_sts;
 mod tests_stages_st1a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_stages_st1b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_convention;
 #[cfg(all(test, feature = "labo"))]
 mod tests_discipline_d1;
 #[cfg(all(test, feature = "labo"))]

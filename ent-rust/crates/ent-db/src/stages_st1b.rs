@@ -246,7 +246,7 @@ fn horaires_dto(h: &Horaires) -> HorairesStageDto {
 }
 
 /// Le dossier complet, exigences et contrôles recalculés.
-async fn charger(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> R<StageDto> {
+pub(crate) async fn charger(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> R<StageDto> {
     let l = lire_ligne(&mut *conn, etab, id)
         .await?
         .ok_or_else(introuvable)?;
@@ -390,7 +390,7 @@ async fn charger(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> R<StageDto> {
     })
 }
 
-async fn journaliser(
+pub(crate) async fn journaliser(
     conn: &mut PgConnection,
     etab: Uuid,
     stage: Uuid,
@@ -420,7 +420,7 @@ async fn journaliser(
 }
 
 /// Verrouille le dossier, contrôle la version et renvoie son état.
-async fn verrouiller(conn: &mut PgConnection, etab: Uuid, id: Uuid, version: i32) -> R<String> {
+pub(crate) async fn verrouiller(conn: &mut PgConnection, etab: Uuid, id: Uuid, version: i32) -> R<String> {
     let r: Option<(String, i32)> = sqlx::query_as(
         "SELECT etat, version FROM ent_stage WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
     )
@@ -436,7 +436,7 @@ async fn verrouiller(conn: &mut PgConnection, etab: Uuid, id: Uuid, version: i32
     Ok(e)
 }
 
-async fn incrementer(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> R<()> {
+pub(crate) async fn incrementer(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> R<()> {
     sqlx::query("UPDATE ent_stage SET version = version + 1, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
         .bind(etab)
         .bind(id)
@@ -1170,6 +1170,19 @@ impl PgEnt {
             .await
             .map_err(ecriture)?;
         incrementer(&mut tx, etab, id).await?;
+        // Renvoyer ou annuler un dossier dont la convention est émise : ses liens et signatures en attente tombent.
+        if matches!(b.vers.as_str(), etat::A_CORRIGER | etat::ANNULE) {
+            let (eleve,): (Uuid,) =
+                sqlx::query_as("SELECT eleve_id FROM ent_stage WHERE etablissement_id = $1 AND id = $2")
+                    .bind(etab)
+                    .bind(id)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(ecriture)?;
+            let a = crate::ref_commun::Acteur { etablissement_id: etab, user_id: acteur, role };
+            crate::stages_convention::annuler_convention_tx(&mut tx, &a, id, eleve, motif.as_deref().unwrap_or("dossier repris"))
+                .await?;
+        }
         let personne = personne_de(&mut tx, etab, acteur).await?;
         journaliser(
             &mut tx,

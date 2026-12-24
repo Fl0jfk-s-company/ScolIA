@@ -104,6 +104,16 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
             Some(Quota::new(10, 900)),
             Some("token"),
         ),
+        // Lien personnel de signature d'une convention de stage : jeton de 256 bits, seau par IP ; le code est en
+        // plus plafonné en base (envois par heure, essais par code).
+        "/signature-stage/{jeton}" | "/signature-stage/{jeton}/pdf" => {
+            r("STAGE_LIEN_LIRE", Some(Quota::new(60, 300)), None, None)
+        }
+        "/signature-stage/{jeton}/code" => r("STAGE_LIEN_CODE", Some(Quota::new(10, 900)), None, None),
+        "/signature-stage/{jeton}/signature" => {
+            r("STAGE_LIEN_SIGNER", Some(Quota::new(30, 900)), None, None)
+        }
+        "/signature-stage/{jeton}/papier" => r("STAGE_LIEN_PAPIER", Some(Quota::new(10, 900)), None, None),
         "/auth/passkey/login/start" => {
             r("PASSKEY_LOGIN_START", Some(Quota::new(30, 300)), None, None)
         }

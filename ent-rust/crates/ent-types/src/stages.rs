@@ -316,7 +316,6 @@ pub struct FiltrePeriodesStage {
     pub etat: Option<String>,
 }
 
-<<<<<<< HEAD
 /// Ligne du carnet d'organismes (`GET /entreprises`, route historique) : de quoi choisir un organisme.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OrganismeListeDto {
@@ -639,7 +638,121 @@ mod tests {
             serde_json::to_value(org).unwrap(),
             serde_json::json!({ "version": 3, "commune": null })
         );
-=======
+    }
+}
+
+// ───────────────────────── Convention et signatures (lot ST1 (c)) ─────────────────────────
+
+/// `POST /stages/dossiers/{id}/validation` : valide la préconvention, émet la convention et lance les signatures.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ValiderStageBody {
+    pub version: i32,
+    /// Chef d'établissement (ou délégataire) qui signe ; absent = premier compte de direction.
+    #[serde(default)]
+    pub signataire_agent_id: Option<Uuid>,
+}
+
+/// Qui peut signer pour l'établissement (`GET /stages/signataires-etablissement`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignataireEtablissementDto {
+    pub agent_id: Uuid,
+    pub nom: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignataireConventionDto {
+    pub id: Uuid,
+    /// `eleve`, `titulaire`, `externe`, `agent`, `etablissement`.
+    pub role: String,
+    pub libelle: String,
+    pub nom: String,
+    /// `attendu`, `invite`, `papier_depose`, `signe`, `retire`, `refuse`, `expire`.
+    pub etat: String,
+    /// Faux quand la signature n'est pas nécessaire (l'accord d'un autre responsable suffit).
+    pub requis: bool,
+    /// Adresse ou mobile masqué ; `None` = aucun moyen de joindre la personne : signature sur papier.
+    #[serde(default)]
+    pub contact: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConventionStageSuiviDto {
+    /// `aucune`, `a_signer`, `signee`.
+    pub etat: String,
+    #[serde(default)]
+    pub numero: Option<String>,
+    pub signataires: Vec<SignataireConventionDto>,
+}
+
+/// `POST /stages/dossiers/{id}/convention/relances` : un signataire précis, ou tous ceux qui n'ont pas signé.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RelanceConventionBody {
+    #[serde(default)]
+    pub signataire_id: Option<Uuid>,
+}
+
+/// Compte rendu d'un envoi : combien de courriels sont partis, qui n'a pas d'adresse.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnvoisConventionDto {
+    pub envoyes: u32,
+    pub sans_adresse: Vec<String>,
+}
+
+/// `POST /stages/dossiers/{id}/convention/papier` : un scan signé vaut pour les signataires cochés.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PapierConventionBody {
+    pub signataires: Vec<Uuid>,
+    /// PDF, JPEG ou PNG en base64 (15 Mio au plus).
+    pub fichier_base64: String,
+}
+
+/// Une convention qui concerne le compte connecté (élève ou responsable).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MaConventionDto {
+    pub stage_id: Uuid,
+    pub eleve: String,
+    pub organisme: String,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    /// `a_signer`, `signee`.
+    pub etat: String,
+    /// Vrai si la signature de ce compte est encore attendue.
+    pub a_signer: bool,
+}
+
+/// Page publique d'un lien personnel de signature (`GET /signature-stage/{jeton}`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LienSignatureDto {
+    pub etablissement: String,
+    pub eleve: String,
+    pub organisme: String,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    pub signataire: String,
+    pub role: String,
+    /// `a_signer`, `apres_les_autres`, `signe`, `papier_recu`, `clos`.
+    pub etat: String,
+    #[serde(default)]
+    pub contact: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CodeEnvoyeDto {
+    pub defi_id: Uuid,
+    pub contact: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignerLienBody {
+    pub defi_id: Uuid,
+    pub code: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PapierLienBody {
+    pub fichier_base64: String,
+}
+
 #[cfg(test)]
 mod tests_contrat_mobile {
     use super::*;
@@ -694,6 +807,5 @@ mod tests_contrat_mobile {
         )
         .unwrap();
         assert_eq!(lu, attendu);
->>>>>>> origin/claude/project-thread-oqwiiw
     }
 }

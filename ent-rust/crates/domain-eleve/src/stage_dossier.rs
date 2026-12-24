@@ -26,6 +26,8 @@ pub mod etat {
                 | (TROUVE, EN_PREPARATION)
                 | (EN_PREPARATION, A_VALIDER)
                 | (A_VALIDER, A_CORRIGER)
+                // La convention émise se reprend : ses signatures sont alors annulées.
+                | (A_SIGNER, A_CORRIGER)
                 | (A_CORRIGER, A_VALIDER)
                 | (A_CORRIGER, EN_PREPARATION)
                 | (

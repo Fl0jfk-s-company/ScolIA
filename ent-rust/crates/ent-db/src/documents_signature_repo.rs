@@ -1030,7 +1030,9 @@ impl PgEnt {
                 Some(e) => {
                     let nom = texte(&e.nom, 2, 120)?;
                     let tel = e.telephone.trim();
-                    if tel.chars().filter(char::is_ascii_digit).count() < 8 {
+                    // Une nature à lien personnel accepte une adresse e-mail à la place du mobile.
+                    let courriel = n.lien_personnel && adresse_plausible(tel);
+                    if !courriel && tel.chars().filter(char::is_ascii_digit).count() < 8 {
                         return Err(refus(RefusMetier::Invalide, "mobile de l'externe invalide"));
                     }
                     let scelle = coffre
@@ -1041,9 +1043,17 @@ impl PgEnt {
                 None => (None, None, None),
             };
             // Jeton du lien d'un externe : aléatoire, stocké seulement haché.
-            let (jeton_sha, expire) = if s.role == RoleSignataire::Externe {
+            let mut lien_scelle: Option<String> = None;
+            let (jeton_sha, expire) = if s.role == RoleSignataire::Externe || n.lien_personnel {
                 let jeton = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
                 let h = sha256_hex(jeton.as_bytes());
+                if n.lien_personnel {
+                    lien_scelle = Some(
+                        coffre
+                            .sceller("ent_doc_signataire", "lien_scelle", sid, &jeton)
+                            .map_err(EntDbError::Domain)?,
+                    );
+                }
                 liens.push((sid, jeton));
                 let exp: DateTime<Utc> = Utc::now() + Duration::days((echeance - jour).num_days().max(1) + 1);
                 (Some(h), Some(exp))
@@ -1053,8 +1063,9 @@ impl PgEnt {
             sqlx::query(
                 "INSERT INTO ent_doc_signataire
                     (id, etablissement_id, circuit_id, rang, role, libelle_role, personne_id, agent_id, eleve_id,
-                     externe_nom, externe_organisation, externe_contact_scelle, choix_par, requis, lien_jeton_sha256, lien_expire_le)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
+                     externe_nom, externe_organisation, externe_contact_scelle, choix_par, requis, lien_jeton_sha256, lien_expire_le,
+                     lien_scelle)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)",
             )
             .bind(sid)
             .bind(a.etablissement_id)
@@ -1072,6 +1083,7 @@ impl PgEnt {
             .bind(s.requis)
             .bind(jeton_sha)
             .bind(expire)
+            .bind(lien_scelle)
             .execute(&mut *tx)
             .await
             .map_err(db)?;
@@ -1669,4 +1681,21 @@ async fn vue_circuit(conn: &mut PgConnection, etab: Uuid, c: &LigneCircuit) -> R
         preuve_sha256: r.get("preuve_sha256"),
         signataires: sig,
     })
+}
+
+/// Forme plausible d'une adresse e-mail (le serveur de messagerie reste seul juge de la délivrabilité).
+pub(crate) fn adresse_plausible(a: &str) -> bool {
+    let a = a.trim();
+    a.len() <= 254
+        && !a.chars().any(char::is_whitespace)
+        && a.split_once('@').is_some_and(|(l, d)| !l.is_empty() && d.contains('.') && !d.contains('@'))
+}
+
+/// Un signataire sans nom lisible (fiche incomplète) reste désigné.
+pub(crate) fn masquer_nom_vide(nom: String) -> String {
+    if nom.trim().is_empty() {
+        "Signataire".into()
+    } else {
+        nom
+    }
 }

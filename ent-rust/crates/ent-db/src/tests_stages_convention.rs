@@ -1,0 +1,196 @@
+//! Socle 39, lot ST1 (c) : validation de la préconvention, convention PDF, signatures par lien personnel et code, papier.
+//! Contre la base locale de labo ; sans `ENT_DATABASE_URL`, les scénarios sont ignorés.
+
+use super::*;
+use crate::documents::*;
+use crate::documents_pdf::RenduPdfDocuments;
+use crate::documents_repo::Moteur;
+use crate::documents_signature::HorodatageAucun;
+use crate::documents_signature_signer::ContexteSignature;
+use crate::tests_stages_st1b::*;
+use base64::Engine;
+use ent_types::stages::*;
+use uuid::Uuid;
+
+const BASE: &str = "http://labo.test";
+
+struct Cachet;
+impl CachetEtablissement for Cachet {
+    fn sceller(&self, _: Uuid, pdf: &[u8]) -> Result<Scelle, ErreurCachet> {
+        Ok(Scelle { octets: pdf.to_vec(), cle_ref: "cle-test".into() })
+    }
+}
+
+fn moteur() -> Moteur<'static> {
+    Moteur { rendu: &RenduPdfDocuments, cachet: &Cachet, url_verification: "http://labo.test/verifier" }
+}
+
+/// Le dernier lien personnel envoyé à cette adresse.
+fn jeton(ent: &PgEnt, adresse: &str) -> Option<String> {
+    ent.mailer()
+        .dry_run_corps()
+        .into_iter()
+        .rev()
+        .filter(|(a, ..)| a == adresse)
+        .find_map(|(_, _, t)| {
+            t.split("/web/signature-stage/").nth(1).map(|x| x.chars().take(64).collect())
+        })
+}
+
+fn code(ent: &PgEnt) -> String {
+    let (_, _, texte) = ent.mailer().dry_run_corps().pop().expect("un code est parti");
+    texte.split(|c: char| !c.is_ascii_digit()).find(|m| m.len() == 6).expect("code").to_string()
+}
+
+async fn dossier_a_valider(ent: &PgEnt, cast: &LaboCast, pool: &sqlx::PgPool) -> (Uuid, i32) {
+    let etab = cast.etablissement_id;
+    let adm = cast.administratif.user_id;
+    let dec = decor(ent, cast, pool, true).await;
+    let s = ent.creer_dossier_stage_for_actor(etab, adm, "administratif", corps_creation(cast, &dec)).await.unwrap();
+    let s = ent.modifier_dossier_stage_for_actor(etab, adm, "administratif", s.id, corps_fiche(1, &dec)).await.unwrap();
+    let h = DefinirHorairesBody {
+        version: s.version,
+        semaine_type: semaine(vec![plage(9, 12), plage(13, 16)]),
+        exceptions: vec![],
+    };
+    let s = ent.definir_horaires_stage_for_actor(etab, adm, "administratif", s.id, h).await.unwrap();
+    let mut s = s;
+    for vers in ["en_preparation", "a_valider"] {
+        s = ent
+            .transition_stage_for_actor(
+                etab,
+                adm,
+                "administratif",
+                s.id,
+                TransitionStageBody { version: s.version, vers: vers.into(), motif: None },
+            )
+            .await
+            .unwrap();
+    }
+    (s.id, s.version)
+}
+
+#[tokio::test]
+async fn st1c_validation_signatures_par_lien_papier_et_convention_signee() {
+    let Some((mut ent, cast, pool)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    ent.install_mail_dry_run();
+    let etab = cast.etablissement_id;
+    let adm = Acteur { etablissement_id: etab, user_id: cast.administratif.user_id, role: "administratif" };
+    crate::tests_demandes::fiche(&ent, etab, cast.direction.user_id, "direction", true).await;
+    let (stage, version) = dossier_a_valider(&ent, &cast, &pool).await;
+    let ctx = ContexteSignature { moteur: moteur(), horodatage: &HorodatageAucun };
+
+    // Un professeur ne valide pas.
+    let prof = Acteur { etablissement_id: etab, user_id: cast.prof.user_id, role: "prof" };
+    let r = ent.valider_stage_for_actor(&prof, stage, ValiderStageBody { version, signataire_agent_id: None }, &ctx, BASE).await;
+    assert!(matches!(r, Err(EntDbError::Forbidden)), "{r:?}");
+
+    let envois = ent
+        .valider_stage_for_actor(&adm, stage, ValiderStageBody { version, signataire_agent_id: None }, &ctx, BASE)
+        .await
+        .expect("validation");
+    assert!(envois.envoyes >= 2, "{envois:?}");
+    let suivi = ent.convention_stage_for_actor(&adm, stage).await.unwrap();
+    assert_eq!(suivi.etat, "a_signer");
+    let roles: Vec<&str> = suivi.signataires.iter().map(|s| s.role.as_str()).collect();
+    for r in ["titulaire", "eleve", "externe", "etablissement"] {
+        assert!(roles.contains(&r), "{roles:?}");
+    }
+    let pdf = ent.pdf_convention_stage_for_actor(&adm, stage).await.unwrap();
+    assert!(pdf.starts_with(b"%PDF-"));
+    let texte = ent_pdf::releve::texte(&pdf);
+    for attendu in ["Ollivander", "Fred Weasley", "Article 13", "MAE", "09:00 - 12:00"] {
+        assert!(texte.contains(attendu), "{attendu} absent : {texte}");
+    }
+
+    // Le tuteur (sans compte) lit, reçoit son code, se trompe, puis signe.
+    let j = jeton(&ent, "fred@wwws.example").expect("lien du tuteur");
+    let page = ent.lien_signature_stage(etab, &j).await.unwrap();
+    assert_eq!(page.etat, "a_signer");
+    assert!(ent.lien_pdf_stage(etab, &j).await.unwrap().starts_with(b"%PDF-"));
+    let defi = ent.lien_demander_code_stage(etab, &j).await.unwrap();
+    assert!(defi.contact.contains('•'), "{defi:?}");
+    let bon = code(&ent);
+    let faux = if bon == "000000" { "111111" } else { "000000" };
+    let r = ent
+        .lien_signer_stage(etab, &j, SignerLienBody { defi_id: defi.defi_id, code: faux.into() }, &ctx, BASE)
+        .await;
+    assert!(r.is_err());
+    ent.lien_signer_stage(etab, &j, SignerLienBody { defi_id: defi.defi_id, code: bon }, &ctx, BASE)
+        .await
+        .expect("signature du tuteur");
+    assert_eq!(ent.lien_signature_stage(etab, &j).await.unwrap().etat, "signe");
+    // Un jeton inventé : 404.
+    assert!(ent.lien_signature_stage(etab, &"a".repeat(64)).await.is_err());
+
+    // Une relance renvoie le même lien.
+    let attendus: Vec<_> = ent
+        .convention_stage_for_actor(&adm, stage)
+        .await
+        .unwrap()
+        .signataires
+        .into_iter()
+        .filter(|s| s.etat == "invite")
+        .collect();
+    let envois = ent
+        .relancer_convention_stage_for_actor(&adm, stage, RelanceConventionBody::default(), BASE)
+        .await
+        .unwrap();
+    assert!(envois.envoyes + envois.sans_adresse.len() as u32 >= 1, "{envois:?}");
+
+    // Tous les autres sur un même scan ; l'établissement compris, qui signe alors sur le même papier.
+    let scan = base64::engine::general_purpose::STANDARD
+        .encode(ent_pdf::Document::new(ent_pdf::Meta::default()).octets());
+    ent.papier_convention_stage_for_actor(
+        &adm,
+        stage,
+        PapierConventionBody { signataires: attendus.iter().map(|s| s.id).collect(), fichier_base64: scan },
+        &ctx,
+        BASE,
+    )
+    .await
+    .expect("papier");
+    let suivi = ent.convention_stage_for_actor(&adm, stage).await.unwrap();
+    assert_eq!(suivi.etat, "signee", "{suivi:?}");
+    let d = ent.dossier_stage_for_actor(etab, adm.user_id, adm.role, stage).await.unwrap();
+    assert_eq!(d.etat, "signe");
+    assert!(ent.pdf_convention_stage_for_actor(&adm, stage).await.unwrap().starts_with(b"%PDF-"));
+
+    // Le responsable voit la convention de son enfant ; le professeur n'en voit aucune.
+    let parent = Acteur { etablissement_id: etab, user_id: cast.parent_lea.user_id, role: "parent" };
+    let miennes = ent.mes_conventions_stage_for_actor(&parent).await.unwrap();
+    assert_eq!(miennes.len(), 1, "{miennes:?}");
+    assert!(ent.mon_pdf_convention_stage_for_actor(&parent, stage).await.unwrap().starts_with(b"%PDF-"));
+    assert!(ent.mes_conventions_stage_for_actor(&prof).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn st1c_renvoyer_le_dossier_coupe_les_liens() {
+    let Some((mut ent, cast, pool)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    ent.install_mail_dry_run();
+    let etab = cast.etablissement_id;
+    let adm = Acteur { etablissement_id: etab, user_id: cast.administratif.user_id, role: "administratif" };
+    crate::tests_demandes::fiche(&ent, etab, cast.direction.user_id, "direction", true).await;
+    let (stage, version) = dossier_a_valider(&ent, &cast, &pool).await;
+    let ctx = ContexteSignature { moteur: moteur(), horodatage: &HorodatageAucun };
+    ent.valider_stage_for_actor(&adm, stage, ValiderStageBody { version, signataire_agent_id: None }, &ctx, BASE)
+        .await
+        .expect("validation");
+    let j = jeton(&ent, "fred@wwws.example").expect("lien du tuteur");
+    let d = ent.dossier_stage_for_actor(etab, adm.user_id, adm.role, stage).await.unwrap();
+    ent.transition_stage_for_actor(
+        etab,
+        adm.user_id,
+        adm.role,
+        stage,
+        TransitionStageBody { version: d.version, vers: "a_corriger".into(), motif: Some("Dates à revoir".into()) },
+    )
+    .await
+    .expect("renvoi");
+    assert_eq!(ent.convention_stage_for_actor(&adm, stage).await.unwrap().etat, "aucune");
+    assert!(ent.lien_demander_code_stage(etab, &j).await.is_err(), "lien coupé");
+}
