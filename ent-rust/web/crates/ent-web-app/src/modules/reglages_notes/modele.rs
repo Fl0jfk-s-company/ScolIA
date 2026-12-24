@@ -136,6 +136,33 @@ fn base(cible: Cible, matiere: Uuid) -> CoefMatiereBody {
     }
 }
 
+/// Une ligne de l'écran telle que saisie.
+pub struct SaisieLigne {
+    pub matiere: ChoixNomDto,
+    pub lu: Effectif,
+    pub texte: String,
+    pub hors_moyenne: bool,
+    pub revenir: bool,
+}
+
+/// Les envois des seules lignes modifiées ; rien n'est envoyé si une saisie est refusée.
+pub fn preparer_lignes(
+    cible: Cible,
+    lignes: &[SaisieLigne],
+) -> Result<Vec<CoefMatiereBody>, String> {
+    let mut envois = Vec::new();
+    for l in lignes {
+        if l.revenir {
+            envois.push(retrait(cible, l.matiere.id));
+        } else if l.texte.trim() != texte_coef(l.lu.coef) || l.hors_moyenne != l.lu.hors_moyenne {
+            let corps = preparer_coefficient(cible, l.matiere.id, &l.texte, l.hors_moyenne)
+                .map_err(|m| format!("{} : {m}", l.matiere.libelle))?;
+            envois.push(corps);
+        }
+    }
+    Ok(envois)
+}
+
 /// Valeurs du formulaire des règles de calcul.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SaisieRegles {
@@ -220,6 +247,36 @@ mod tests {
         d.lignes.push(ligne(m, Some(c), None, 4.0));
         let e = effectif(&d, Cible::Classe(c), m);
         assert_eq!((e.coef, e.propre), (4.0, true));
+    }
+
+    #[test]
+    fn seules_les_lignes_modifiees_partent() {
+        let c = Cible::Niveau(Uuid::from_u128(2));
+        let ligne = |texte: &str, revenir| SaisieLigne {
+            matiere: ChoixNomDto {
+                id: Uuid::from_u128(1),
+                libelle: "Maths".into(),
+            },
+            lu: Effectif {
+                coef: 1.5,
+                hors_moyenne: false,
+                propre: true,
+            },
+            texte: texte.into(),
+            hors_moyenne: false,
+            revenir,
+        };
+        assert!(preparer_lignes(c, &[ligne("1,5", false)])
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            preparer_lignes(c, &[ligne("2", false)]).unwrap()[0].coef,
+            2.0
+        );
+        assert!(preparer_lignes(c, &[ligne("1,5", true)]).unwrap()[0].retirer);
+        assert!(preparer_lignes(c, &[ligne("0", false)])
+            .unwrap_err()
+            .starts_with("Maths"));
     }
 
     #[test]

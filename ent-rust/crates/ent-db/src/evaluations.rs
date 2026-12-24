@@ -859,7 +859,8 @@ impl PgEnt {
             "SELECT DISTINCT COALESCE(s.classe_id, g.classe_id), s.matiere_id
                FROM ent_service_enseignement s
                LEFT JOIN ent_groupe g ON g.id = s.groupe_id AND g.etablissement_id = s.etablissement_id
-              WHERE s.etablissement_id = $1 AND COALESCE(s.classe_id, g.classe_id) IS NOT NULL",
+              WHERE s.etablissement_id = $1 AND s.matiere_id IS NOT NULL
+                AND COALESCE(s.classe_id, g.classe_id) IS NOT NULL",
         )
         .bind(etab)
         .fetch_all(&mut *tx)

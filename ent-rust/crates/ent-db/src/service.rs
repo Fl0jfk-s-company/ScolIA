@@ -558,6 +558,13 @@ pub(crate) fn etablissements_du_test() -> Option<Vec<Uuid>> {
     None
 }
 
+/// Ce que la famille demande sur un repas : l'annuler, ou le remettre après l'avoir annulé.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GesteRepas {
+    Annuler,
+    Remettre,
+}
+
 /// Façade métier : l'état partagé (`PgEntCore`, dans `ent-db-noyau`) plus les dépôts qui dépendent
 /// encore du code resté dans `ent-db`. Elle se déréférence vers le noyau : `pg.pool`, `pg.eleves`,
 /// `pg.mailer()`… s'écrivent comme avant.
@@ -10298,6 +10305,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             cmd.source,
             cmd.jour,
             maintenant,
+            GesteRepas::Annuler,
         )
         .await?;
         self.eleves
@@ -10347,8 +10355,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         Ok(dispense)
     }
 
-    /// R-RS8 avec la règle enregistrée dans la formule du service (forfait, sinon réservation) :
-    /// heure limite, « la veille », annulation permise. Sans formule : le jour même avant 9 h 30.
+    /// R-RS8 avec la règle enregistrée dans la formule de l'élève. Une dispense suppose une inscription au
+    /// service : c'est la formule au forfait ; la formule à réservation ne sert que si l'établissement
+    /// n'a pas saisi de forfait. Les règles ne se mélangent pas. « Annulation non permise » interdit
+    /// d'annuler un repas, pas de le remettre. Sans formule : le jour même avant 9 h 30.
+    #[allow(clippy::too_many_arguments)]
     async fn controler_delai_dispense(
         &self,
         etab: Uuid,
@@ -10356,31 +10367,31 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         source: DispenseSource,
         jour: NaiveDate,
         maintenant: DateTime<Utc>,
+        geste: GesteRepas,
     ) -> Result<(), EntDbError> {
         let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await?;
-        // Le forfait porte l'heure limite et l'autorisation ; « la veille » ne se saisit que sur la
-        // formule à réservation.
-        let regles: Vec<(String, Option<chrono::NaiveTime>, bool, bool)> = sqlx::query_as(
+        let regle: Option<(String, Option<chrono::NaiveTime>, bool, bool)> = sqlx::query_as(
             "SELECT code, heure_limite_annulation, veille, annulation_forfait_permise
                FROM ent_repas_formule
               WHERE etablissement_id = $1 AND activite_id = $2 AND code IN ('forfait', 'reservation')
-              ORDER BY (code = 'forfait') DESC",
+              ORDER BY (code = 'forfait') DESC LIMIT 1",
         )
         .bind(etab)
         .bind(activite)
-        .fetch_all(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await?;
         tx.commit().await?;
         if source == DispenseSource::Parent
-            && regles.iter().any(|(code, _, _, permise)| code == "forfait" && !permise)
+            && geste == GesteRepas::Annuler
+            && regle.as_ref().is_some_and(|(code, _, _, permise)| code == "forfait" && !permise)
         {
             return Err(refus_repas(RefusRepas::AnnulationNonPermise));
         }
-        let limite = regles
-            .iter()
-            .find_map(|r| r.1)
+        let limite = regle
+            .as_ref()
+            .and_then(|r| r.1)
             .unwrap_or_else(heure_limite_defaut);
-        let veille = regles.iter().any(|r| r.2);
+        let veille = regle.as_ref().is_some_and(|r| r.2);
         controle_jour_dispense_regle(source, jour, maintenant, limite, veille).map_err(refus_repas)
     }
 
@@ -10507,6 +10518,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             source_agissante,
             current.jour,
             maintenant,
+            GesteRepas::Remettre,
         )
         .await?;
         let annulee = plan_annuler_dispense_repas(&current, etablissement_id, dispense_id)?;

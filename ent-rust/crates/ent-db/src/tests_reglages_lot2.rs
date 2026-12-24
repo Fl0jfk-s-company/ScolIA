@@ -76,7 +76,24 @@ async fn repas_formule_appliquee_et_eleve_selon_le_reglage() {
         .await;
     assert!(matches!(r, Err(EntDbError::Forbidden)), "{r:?}");
 
-    // SE01 : annulation non permise, puis « la veille ».
+    let veille_au_soir =
+        Utc.from_utc_datetime(&(j - Duration::days(1)).and_hms_opt(23, 0, 0).unwrap());
+    // SE01 : seule la formule à réservation est saisie, sa règle « la veille » vaut.
+    ent.formule_poser_for_actor(
+        etab,
+        Role::Admin.as_str(),
+        formule(FormuleCode::Reservation, true, false),
+    )
+    .await
+    .unwrap();
+    let r = ent
+        .poser_dispense_repas_for_actor(Role::Parent.as_str(), cmd(j, parent), veille_au_soir)
+        .await;
+    assert!(
+        matches!(r, Err(EntDbError::Refus(RefusMetier::Interdit, _))),
+        "{r:?}"
+    );
+    // Forfait saisi : lui seul vaut pour l'élève inscrit, ici annulation non permise.
     ent.formule_poser_for_actor(
         etab,
         Role::Admin.as_str(),
@@ -91,27 +108,32 @@ async fn repas_formule_appliquee_et_eleve_selon_le_reglage() {
         matches!(r, Err(EntDbError::Refus(RefusMetier::Interdit, _))),
         "{r:?}"
     );
-    for f in [
+    ent.formule_poser_for_actor(
+        etab,
+        Role::Admin.as_str(),
         formule(FormuleCode::Forfait, false, true),
-        formule(FormuleCode::Reservation, true, false),
-    ] {
-        ent.formule_poser_for_actor(etab, Role::Admin.as_str(), f)
-            .await
-            .unwrap();
-    }
-    let veille_au_soir =
-        Utc.from_utc_datetime(&(j - Duration::days(1)).and_hms_opt(23, 0, 0).unwrap());
-    let r = ent
+    )
+    .await
+    .unwrap();
+    // Le jour même après minuit : « la veille » de la réservation ne s'impose pas au forfait.
+    let dispense = ent
         .poser_dispense_repas_for_actor(Role::Parent.as_str(), cmd(j, parent), veille_au_soir)
-        .await;
-    assert!(
-        matches!(r, Err(EntDbError::Refus(RefusMetier::Interdit, _))),
-        "{r:?}"
-    );
-    ent.poser_dispense_repas_for_actor(
+        .await
+        .unwrap();
+    // Annulation retirée ensuite : la famille peut encore remettre le repas.
+    ent.formule_poser_for_actor(
+        etab,
+        Role::Admin.as_str(),
+        formule(FormuleCode::Forfait, false, false),
+    )
+    .await
+    .unwrap();
+    ent.annuler_dispense_repas_for_actor(
+        etab,
+        dispense.id,
+        parent,
         Role::Parent.as_str(),
-        cmd(j, parent),
-        veille_au_soir - Duration::hours(12),
+        veille_au_soir,
     )
     .await
     .unwrap();

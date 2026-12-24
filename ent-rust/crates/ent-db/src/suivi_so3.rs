@@ -217,6 +217,38 @@ impl PgEnt {
         danger_immediat: bool,
         texte: &str,
     ) -> Result<Uuid, EntDbError> {
+        self.preoccupation_signaler_avec_accuse(
+            etab,
+            acteur,
+            role,
+            eleve_id,
+            origine,
+            origine_ref,
+            destinataire_cercle,
+            destinataire_agent_id,
+            danger_immediat,
+            texte,
+        )
+        .await
+        .map(|(id, _)| id)
+    }
+
+    /// Comme [`Self::preoccupation_signaler`], et dit si quelqu'un a pu être prévenu (danger immédiat) ou
+    /// pourra ouvrir la préoccupation. Si non, l'émetteur est renvoyé vers le 119, sans la cause.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn preoccupation_signaler_avec_accuse(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+        origine: &str,
+        origine_ref: Option<Uuid>,
+        destinataire_cercle: &str,
+        destinataire_agent_id: Option<Uuid>,
+        danger_immediat: bool,
+        texte: &str,
+    ) -> Result<(Uuid, bool), EntDbError> {
         self.pre_exiger(etab, acteur, role, Action::SuiviPreoccupationSignaler)
             .await?;
         if !ORIGINES.contains(&origine) || !DESTINATAIRES.contains(&destinataire_cercle) {
@@ -285,19 +317,27 @@ impl PgEnt {
             Some(origine),
         )
         .await?;
-        if danger_immediat
-            && crate::structure_etab::structure::booleen(&mut tx, etab, "suivi.avis_danger_immediat")
-                .await?
-        {
-            self.pre_avertir(&mut tx, etab, id, eleve_id, acteur, destinataire_cercle, destinataire_agent_id).await?;
-        }
+        let lecteurs = self
+            .pre_lecteurs(&mut tx, etab, eleve_id, acteur, destinataire_cercle, destinataire_agent_id)
+            .await?;
+        let personne_prevenue = if danger_immediat {
+            let avis = crate::structure_etab::structure::booleen(&mut tx, etab, "suivi.avis_danger_immediat").await?
+                && !lecteurs.is_empty();
+            if avis {
+                Self::pre_avertir(&mut tx, etab, id, &lecteurs).await?;
+            }
+            avis
+        } else {
+            !lecteurs.is_empty()
+                || !self.pre_lecteurs(&mut tx, etab, eleve_id, acteur, "protection", None).await?.is_empty()
+        };
         tx.commit().await.map_err(db)?;
-        Ok(id)
+        Ok((id, personne_prevenue))
     }
 
-    /// Qui recevra réellement la préoccupation. Un professionnel nommé qui est proche de l'élève ne pourrait pas
-    /// la lire : elle va alors à son cercle, sans agent nommé. Si tout le cercle visé est proche de l'élève, elle
-    /// va à la cellule de protection. L'émetteur n'en apprend pas la raison.
+    /// Qui recevra réellement la préoccupation. Un professionnel nommé qui est proche de l'élève, ou déclaré
+    /// auteur présumé, ne pourrait pas la lire : elle va alors à son cercle, sans agent nommé. Si tout le cercle
+    /// visé est dans ce cas, elle va à la cellule de protection. L'émetteur n'en apprend pas la raison.
     async fn pre_destinataire_effectif<'a>(
         &self,
         conn: &mut sqlx::PgConnection,
@@ -321,9 +361,12 @@ impl PgEnt {
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
+        let jour = self.aujourdhui_etablissement_conn(&mut *conn, etab).await?;
         let mut libres = Vec::new();
         for (a, user) in &membres {
-            if !Self::eleves_proches(&mut *conn, etab, *user).await?.contains(&eleve_id) {
+            if !Self::eleves_proches(&mut *conn, etab, *user).await?.contains(&eleve_id)
+                && !Self::ip_position(&mut *conn, etab, *user, jour).await?.bloque
+            {
                 libres.push(*a);
             }
         }
@@ -334,21 +377,19 @@ impl PgEnt {
         Ok((cercle, if nomme_empeche { None } else { agent }))
     }
 
-    /// Avis de danger immédiat : ni élève, ni auteur, ni nature des faits. Destinataires : ceux qui peuvent
-    /// ouvrir la préoccupation (la cellule de protection, ou le professionnel désigné, ou les membres actuels
-    /// du cercle visé) et ont le droit de traiter ; jamais l'émetteur, ni un membre déclaré auteur présumé,
-    /// ni un proche de l'élève concerné.
+    /// Ceux qui peuvent ouvrir la préoccupation (la cellule de protection, ou le professionnel désigné, ou les
+    /// membres actuels du cercle visé) et ont le droit de traiter ; jamais l'émetteur, ni un membre déclaré
+    /// auteur présumé, ni un proche de l'élève concerné.
     #[allow(clippy::too_many_arguments)]
-    async fn pre_avertir(
+    async fn pre_lecteurs(
         &self,
         conn: &mut sqlx::PgConnection,
         etab: Uuid,
-        preoccupation: Uuid,
         eleve_id: Uuid,
         acteur: Uuid,
         cercle: &str,
         agent: Option<Uuid>,
-    ) -> Result<(), EntDbError> {
+    ) -> Result<Vec<Uuid>, EntDbError> {
         let membres: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT DISTINCT p.user_id, m.role
                FROM ent_sui_cercle_membre c
@@ -384,6 +425,16 @@ impl PgEnt {
             }
             comptes.push(user);
         }
+        Ok(comptes)
+    }
+
+    /// Avis de danger immédiat : ni élève, ni auteur, ni nature des faits.
+    async fn pre_avertir(
+        conn: &mut sqlx::PgConnection,
+        etab: Uuid,
+        preoccupation: Uuid,
+        comptes: &[Uuid],
+    ) -> Result<(), EntDbError> {
         let avis = Avis {
             etablissement_id: etab,
             kind: "suivi.urgent",
@@ -393,7 +444,7 @@ impl PgEnt {
             objet_id: preoccupation,
             cle: format!("suivi:urgent:{preoccupation}"),
         };
-        notifier_comptes(conn, &avis, &comptes).await?;
+        notifier_comptes(conn, &avis, comptes).await?;
         Ok(())
     }
 

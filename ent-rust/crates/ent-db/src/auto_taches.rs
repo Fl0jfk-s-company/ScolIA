@@ -221,6 +221,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "suivi.escalade_preoccupations",
+        36,
+        "Escalade des préoccupations non prises en charge",
+        600,
+        false,
+    ),
+    t(
         "violations.echeances",
         27,
         "Échéances du registre des violations",

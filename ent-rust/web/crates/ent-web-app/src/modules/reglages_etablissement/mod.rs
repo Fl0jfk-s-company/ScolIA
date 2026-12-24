@@ -272,7 +272,7 @@ fn SectionParametres() -> impl IntoView {
                         <h3>{titre}</h3>
                         {params
                             .into_iter()
-                            .map(|p| view! { <Parametre p=p recharger=recharger/> })
+                            .map(|p| view! { <Parametre p=p/> })
                             .collect_view()}
                     })
                     .collect_view()
@@ -283,7 +283,7 @@ fn SectionParametres() -> impl IntoView {
 }
 
 #[component]
-fn Parametre(p: ParametreDto, recharger: Callback<()>) -> impl IntoView {
+fn Parametre(p: ParametreDto) -> impl IntoView {
     let droits = use_droits_moteur();
     let lecture_seule = Signal::derive(move || !droits.with(|d| d.peut_gerer_referentiel()));
     let id = format!("param-{}", p.cle.replace('.', "-"));
@@ -296,10 +296,11 @@ fn Parametre(p: ParametreDto, recharger: Callback<()>) -> impl IntoView {
     let texte = RwSignal::new(texte_valeur(&p.valeur));
     let coche = RwSignal::new(p.valeur.as_bool().unwrap_or(false));
     let erreur = RwSignal::new(None::<String>);
-    let ecriture = Ecriture::nouveau(recharger);
+    // Seule cette ligne est relue après enregistrement : les saisies des autres restent.
+    let ecriture = Ecriture::nouveau(Callback::new(|_| ()));
     let libelle = p.libelle.clone();
     let aide = mention_defaut(&p);
-    let personnalise = p.personnalise;
+    let personnalise = RwSignal::new(p.personnalise);
     let p = StoredValue::new(p);
     let envoyer = move |valeur: Result<serde_json::Value, String>| match valeur {
         Err(m) => erreur.set(Some(m)),
@@ -307,10 +308,14 @@ fn Parametre(p: ParametreDto, recharger: Callback<()>) -> impl IntoView {
             erreur.set(None);
             let (cle, version) = p.with_value(|p| (p.cle.clone(), p.version));
             ecriture.lancer(async move {
-                session::client()
+                let enregistre = session::client()
                     .definir_parametre(&cle, v, version)
-                    .await
-                    .map(|_| "Réglage enregistré.".to_string())
+                    .await?;
+                texte.set(texte_valeur(&enregistre.valeur));
+                coche.set(enregistre.valeur.as_bool().unwrap_or(false));
+                personnalise.set(enregistre.personnalise);
+                p.set_value(enregistre);
+                Ok("Réglage enregistré.".to_string())
             });
         }
     };
@@ -338,7 +343,7 @@ fn Parametre(p: ParametreDto, recharger: Callback<()>) -> impl IntoView {
             <Show when=move || !lecture_seule.get()>
                 <div class="reg-actions">
                     <Bouton soumettre=true variante=Variante::Secondaire>"Enregistrer"</Bouton>
-                    {personnalise.then(|| view! {
+                    {move || personnalise.get().then(|| view! {
                         <Bouton
                             variante=Variante::Discret
                             on_click=Callback::new(move |_| envoyer(Ok(p.with_value(|p| p.defaut.clone()))))

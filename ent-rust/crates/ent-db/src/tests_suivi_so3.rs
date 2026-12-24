@@ -470,3 +470,53 @@ async fn lier(ent: &PgEnt, etab: Uuid, eleve: Uuid, user: Uuid) {
     .unwrap();
     tx.commit().await.unwrap();
 }
+
+/// Un professionnel visé déclaré auteur présumé est contourné ; quand personne ne peut être prévenu,
+/// l'émetteur le sait.
+#[tokio::test]
+async fn un_destinataire_auteur_presume_est_contourne_et_l_emetteur_sait_quand_personne_n_est_prevenu() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    preparer(&ent, &cast).await;
+    let prof = cast.prof.user_id;
+    let signaler = || {
+        ent.preoccupation_signaler_avec_accuse(
+            etab, prof, "prof", cast.eleve_lea_id, "direct", None, "protection", None, true, "Faits.",
+        )
+    };
+    assert!(signaler().await.unwrap().1);
+    let membres: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT agent_id FROM ent_sui_cercle_membre WHERE etablissement_id = $1 AND cercle = 'protection' AND au IS NULL",
+    )
+    .bind(etab)
+    .fetch_all(ent.pool_verif())
+    .await
+    .unwrap();
+    // L'application refuse d'empêcher le dernier membre : le cas est posé directement en base.
+    for agent in membres {
+        sqlx::query(
+            "INSERT INTO ent_ip_empechement (id, etablissement_id, agent_id, motif_code, du, au, declare_par_user_id)
+             VALUES ($1, $2, $3, 'auteur_presume', current_date - 1, NULL, $4)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(agent)
+        .bind(cast.direction.user_id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    }
+    let (id, prevenu) = signaler().await.unwrap();
+    assert!(!prevenu);
+    let avis: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND source_event_id = $2",
+    )
+    .bind(etab)
+    .bind(crate::notif_modules::uuid_stable(&format!("suivi:urgent:{id}")))
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(avis, 0);
+}

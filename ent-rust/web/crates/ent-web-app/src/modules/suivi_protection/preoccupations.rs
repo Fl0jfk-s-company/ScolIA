@@ -121,8 +121,12 @@ fn FormulaireSignalement(ecriture: Ecriture) -> impl IntoView {
             danger.get_untracked(),
         );
         ecriture.lancer(async move {
-            session::client().preoccupation_signaler(id, &o, &c, d, &t).await.map(|_| {
-                "Préoccupation transmise au service. Si l'élève est en danger immédiat, appelez le 17, le 15 ou le 119 : aucun avis envoyé par ScolIA ne remplace un appel.".to_string()
+            session::client().preoccupation_signaler(id, &o, &c, d, &t).await.map(|a| {
+                if a.personne_prevenue {
+                    "Préoccupation transmise au service. Si l'élève est en danger immédiat, appelez le 17, le 15 ou le 119 : aucun avis envoyé par ScolIA ne remplace un appel.".to_string()
+                } else {
+                    "Préoccupation enregistrée. ScolIA n'a pu prévenir personne : appelez le 119.".to_string()
+                }
             })
         });
         eleve.set(None);

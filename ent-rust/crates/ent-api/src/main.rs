@@ -405,10 +405,12 @@ async fn run_api() {
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                match ent.preoccupations_escalader_tache().await {
-                    Ok(n) if n > 0 => tracing::info!(paliers = n, "préoccupations escaladées"),
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("escalade des préoccupations : {e}"),
+                if let Some(r) = ent.tache_de_fond_valeur("suivi.escalade_preoccupations", &instance_id(), || ent.preoccupations_escalader_tache()).await.transpose() {
+                    match r {
+                        Ok(n) if n > 0 => tracing::info!(paliers = n, "préoccupations escaladées"),
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("escalade des préoccupations : {e}"),
+                    }
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(600)).await;
             }

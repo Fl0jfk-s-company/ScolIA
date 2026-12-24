@@ -7,9 +7,7 @@
 pub mod modele;
 
 use ent_types::evaluations::{ChoixNomDto, CoefficientsDto, ReglesCalculDto};
-use ent_web_ui::{
-    Alerte, Bouton, Case, ChampTexte, EnTetePage, Niveau, Selection, Squelette, Variante,
-};
+use ent_web_ui::{Alerte, Bouton, Case, ChampTexte, EnTetePage, Niveau, Selection, Squelette};
 use leptos::prelude::*;
 use leptos_meta::Title;
 
@@ -19,8 +17,8 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
 use modele::{
-    effectif, lire_cible, matieres_de, options_cibles, preparer_coefficient, preparer_regles,
-    retrait, texte_coef, Cible, Effectif, SaisieRegles,
+    effectif, lire_cible, matieres_de, options_cibles, preparer_lignes, preparer_regles,
+    texte_coef, Cible, Effectif, SaisieLigne, SaisieRegles,
 };
 
 fn choix(liste: &[(&str, &str)]) -> Vec<(String, String)> {
@@ -150,8 +148,9 @@ fn FormulaireRegles(r: ReglesCalculDto, recharger: Callback<()>) -> impl IntoVie
 fn Coefficients() -> impl IntoView {
     let lus = LocalResource::new(|| async { session::client().coefficients_matieres().await });
     let recharger = Callback::new(move |_| lus.refetch());
-    // Gardé ici pour survivre au rechargement qui suit un enregistrement.
+    // Gardés ici pour survivre au rechargement qui suit un enregistrement.
     let cible = RwSignal::new(String::new());
+    let ecriture = Ecriture::nouveau(recharger);
     view! {
         <section class="reg-section" aria-labelledby="reg-coefs">
             <h2 id="reg-coefs">"Coefficients des matières"</h2>
@@ -162,81 +161,103 @@ fn Coefficients() -> impl IntoView {
             {move || match lus.get() {
                 None => view! { <Squelette lignes=4 libelle="Chargement des coefficients…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
-                Some(Ok(d)) => view! { <Tableau d=d cible=cible recharger=recharger/> }.into_any(),
+                Some(Ok(d)) => view! { <Tableau d=d cible=cible ecriture=ecriture/> }.into_any(),
             }}
+            <RetourEcriture ecriture=ecriture/>
         </section>
     }
 }
 
 #[component]
-fn Tableau(d: CoefficientsDto, cible: RwSignal<String>, recharger: Callback<()>) -> impl IntoView {
+fn Tableau(d: CoefficientsDto, cible: RwSignal<String>, ecriture: Ecriture) -> impl IntoView {
     let options = options_cibles(&d);
     let d = StoredValue::new(d);
     view! {
         <Selection id="coef-cible" libelle="Niveau ou classe" valeur=cible options=options/>
         {move || lire_cible(&cible.get()).map(|c| d.with_value(|d| {
-            matieres_de(d, c)
+            let lignes = matieres_de(d, c)
                 .into_iter()
-                .map(|m| view! { <LigneCoef e=effectif(d, c, m.id) matiere=m cible=c recharger=recharger/> })
-                .collect_view()
+                .map(|m| {
+                    let e = effectif(d, c, m.id);
+                    let texte = RwSignal::new(texte_coef(e.coef));
+                    let hors = RwSignal::new(e.hors_moyenne);
+                    (m, e, texte, hors, RwSignal::new(false))
+                })
+                .collect::<Vec<_>>();
+            view! { <Lignes lignes=lignes cible=c ecriture=ecriture/> }
         }))}
     }
 }
 
+type Ligne = (
+    ChoixNomDto,
+    Effectif,
+    RwSignal<String>,
+    RwSignal<bool>,
+    RwSignal<bool>,
+);
+
+/// Un seul bouton pour toutes les lignes : aucune saisie n'est perdue en cours de route.
 #[component]
-fn LigneCoef(
-    e: Effectif,
-    matiere: ChoixNomDto,
-    cible: Cible,
-    recharger: Callback<()>,
-) -> impl IntoView {
-    let texte = RwSignal::new(texte_coef(e.coef));
-    let hors = RwSignal::new(e.hors_moyenne);
+fn Lignes(lignes: Vec<Ligne>, cible: Cible, ecriture: Ecriture) -> impl IntoView {
+    let champs = lignes
+        .iter()
+        .map(|(m, e, texte, hors, revenir)| {
+            let id = m.id;
+            let exception = e.propre && matches!(cible, Cible::Classe(_));
+            view! {
+                <fieldset class="reg-parametre">
+                    <ChampTexte
+                        id=format!("coef-{id}")
+                        libelle=m.libelle.clone()
+                        valeur=*texte
+                        inputmode="decimal"
+                        aide=if e.propre { "Réglé ici.".to_string() } else { "Valeur héritée.".to_string() }
+                    />
+                    <Case id=format!("coef-hors-{id}") libelle="Hors moyenne générale" coche=*hors/>
+                    {exception.then(|| view! {
+                        <Case id=format!("coef-revenir-{id}") libelle="Revenir au coefficient du niveau" coche=*revenir/>
+                    })}
+                </fieldset>
+            }
+        })
+        .collect_view();
+    let lignes = StoredValue::new(lignes);
     let erreur = RwSignal::new(None::<String>);
-    let ecriture = Ecriture::nouveau(recharger);
-    let id = matiere.id;
-    let envoyer =
-        move || match preparer_coefficient(cible, id, &texte.get_untracked(), hors.get_untracked())
-        {
+    let envoyer = move || {
+        let saisies = lignes.with_value(|l| {
+            l.iter()
+                .map(|(m, e, texte, hors, revenir)| SaisieLigne {
+                    matiere: m.clone(),
+                    lu: e.clone(),
+                    texte: texte.get_untracked(),
+                    hors_moyenne: hors.get_untracked(),
+                    revenir: revenir.get_untracked(),
+                })
+                .collect::<Vec<_>>()
+        });
+        match preparer_lignes(cible, &saisies) {
             Err(m) => erreur.set(Some(m)),
-            Ok(dto) => {
+            Ok(envois) if envois.is_empty() => erreur.set(Some("Rien n'a été modifié.".into())),
+            Ok(envois) => {
                 erreur.set(None);
                 ecriture.lancer(async move {
-                    session::client()
-                        .definir_coefficient(&dto)
-                        .await
-                        .map(|_| "Coefficient enregistré.".to_string())
+                    let client = session::client();
+                    let n = envois.len();
+                    for corps in &envois {
+                        client.definir_coefficient(corps).await?;
+                    }
+                    Ok(format!("{n} coefficient(s) enregistré(s)."))
                 });
             }
-        };
-    let retirable = e.propre && matches!(cible, Cible::Classe(_));
+        }
+    };
     view! {
-        <form class="reg-parametre" on:submit=move |ev| { ev.prevent_default(); envoyer(); }>
-            <ChampTexte
-                id=format!("coef-{id}")
-                libelle=matiere.libelle
-                valeur=texte
-                inputmode="decimal"
-                aide=if e.propre { "Réglé ici.".to_string() } else { "Valeur héritée.".to_string() }
-            />
-            <Case id=format!("coef-hors-{id}") libelle="Hors moyenne générale" coche=hors/>
+        <form class="reg-formulaire" on:submit=move |ev| { ev.prevent_default(); envoyer(); }>
+            {champs}
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
-            <RetourEcriture ecriture=ecriture/>
             <div class="reg-actions">
-                <Bouton soumettre=true variante=Variante::Secondaire>"Enregistrer"</Bouton>
-                {retirable.then(|| view! {
-                    <Bouton
-                        variante=Variante::Discret
-                        on_click=Callback::new(move |_| ecriture.lancer(async move {
-                            session::client()
-                                .definir_coefficient(&retrait(cible, id))
-                                .await
-                                .map(|_| "Exception retirée.".to_string())
-                        }))
-                    >
-                        "Revenir au coefficient du niveau"
-                    </Bouton>
-                })}
+                <Bouton soumettre=true en_cours=Signal::derive(move || ecriture.en_cours.get())>"Enregistrer les coefficients"</Bouton>
             </div>
         </form>
     }
