@@ -7,7 +7,7 @@ use uuid::Uuid;
 use crate::{ApiClient, ApiError, Methode};
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Collegue {
+pub struct CollegueAnnuaire {
     pub user_id: Uuid,
     pub nom: String,
     pub role: String,
@@ -112,7 +112,7 @@ impl ApiClient {
         }
     }
 
-    pub async fn collegues_annuaire(&self) -> Result<Vec<Collegue>, ApiError> {
+    pub async fn collegues_annuaire(&self) -> Result<Vec<CollegueAnnuaire>, ApiError> {
         self.appel(Methode::Get, &format!("{BASE}/annuaire"), None)
             .await
     }

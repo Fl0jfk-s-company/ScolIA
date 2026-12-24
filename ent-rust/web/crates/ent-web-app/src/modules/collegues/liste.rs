@@ -1,6 +1,6 @@
 //! Liste des conversations et des salons, nouveau message à un collègue, nouveau salon, réglages.
 
-use ent_web_api::{Collegue, ConversationCollegue, ReglageCollegues};
+use ent_web_api::{CollegueAnnuaire, ConversationCollegue, ReglageCollegues};
 use ent_web_ui::{
     Bouton, Case, ChampTexte, EnTetePage, EtatVide, LienBouton, Selection, Squelette, Variante,
 };
@@ -77,7 +77,7 @@ fn ligne(c: ConversationCollegue) -> impl IntoView {
 }
 
 #[component]
-fn Nouveaux(annuaire: Vec<Collegue>) -> impl IntoView {
+fn Nouveaux(annuaire: Vec<CollegueAnnuaire>) -> impl IntoView {
     let aller = use_navigate();
     let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
     let occupe = Signal::derive(move || ecriture.en_cours.get());
