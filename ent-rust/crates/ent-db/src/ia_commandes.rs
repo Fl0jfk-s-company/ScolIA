@@ -528,6 +528,33 @@ impl PgEnt {
             .avec_plancher(plancher.as_deref().and_then(NiveauConfirmation::depuis)))
     }
 
+    /// La simulation d'un message montre le sujet et les destinataires du fil : la personne doit pouvoir le lire **maintenant**
+    /// (`peut_lire_fil`), pas seulement au jour où elle a écrit son brouillon. Un brouillon déjà parti n'a plus rien à montrer.
+    async fn ia_cible_message_relue(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        commande: CommandeIa,
+        parametres: &[Parametre],
+    ) -> Result<(), EntDbError> {
+        if commande != CommandeIa::MessageEnvoyerBrouillon {
+            return Ok(());
+        }
+        let id = param_uuid(parametres, PARAM_BROUILLON)?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let b = lire_brouillon_message(&mut tx, etab, acteur, id).await;
+        tx.commit().await.map_err(db)?;
+        match b {
+            Ok(b) => self
+                .verifier_cible_message_for_actor(etab, acteur, role, b.fil_id, b.eleve_id)
+                .await
+                .map(|_| ()),
+            Err(EntDbError::Domain(DomainError::NotFound)) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
     /// Prépare un brouillon pour une commande connue. **Rien n'est exécuté** : la simulation s'exécute dans une transaction annulée.
     /// Rend l'identifiant du brouillon, ou un refus si la simulation prévoit un échec.
     pub async fn ia_brouillon_preparer(
@@ -546,6 +573,8 @@ impl PgEnt {
         let commande = CommandeIa::depuis_code(commande_code)
             .ok_or_else(|| refus("commande inconnue de l'assistant"))?;
         controler_parametres(&parametres)?;
+        self.ia_cible_message_relue(etab, acteur, role, commande, &parametres)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.ia_ouverte_pour(&mut tx, etab, acteur, role).await?;
         if let Some(d) = commande.droit() {
@@ -633,6 +662,8 @@ impl PgEnt {
             .ok_or(EntDbError::SaisieInvalide("niveau de brouillon inconnu"))?;
         let commande = CommandeIa::depuis_code(&vue.commande_code)
             .ok_or_else(|| conflit("commande retirée : brouillon non exécutable"))?;
+        self.ia_cible_message_relue(etab, acteur, role, commande, &vue.parametres)
+            .await?;
 
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Verrou du brouillon : deux confirmations simultanées se suivent, la seconde voit `execute` et rejoue.
