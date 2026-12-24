@@ -40,6 +40,8 @@ object CorrectionAppel {
         "oubli" to "Oubli",
     )
 
+    const val LIGNE_CHANGEE = "Cette ligne a été corrigée par quelqu'un d'autre. Vérifiez, puis recommencez si besoin."
+
     /** Minutes de retard : entier de 1 à 600, sinon `null`. */
     fun minutes(texte: String): Int? = texte.trim().toIntOrNull()?.takeIf { it in 1..600 }
 }

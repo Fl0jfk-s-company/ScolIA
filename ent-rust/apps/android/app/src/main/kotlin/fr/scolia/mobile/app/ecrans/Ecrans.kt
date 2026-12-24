@@ -315,6 +315,13 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
             lancer {
                 val ligne = client.appelDetail(a.id).lignes.firstOrNull { it.eleveId == eleveId }
                     ?: throw IllegalStateException("Cet élève n'est plus sur la feuille.")
+                val affiche = a.lignes.firstOrNull { it.eleveId == eleveId }?.etat
+                if (ligne.etat != affiche) {
+                    // Corrigée par quelqu'un d'autre depuis l'affichage : on montre, sans écraser.
+                    majLigne(eleveId, ligne.etat)
+                    bilan = CorrectionAppel.LIGNE_CHANGEE
+                    return@lancer
+                }
                 val corps = CorrectionLigneBody(eleveId, etat.code, minutes, motif, texte, ligne.version)
                 majLigne(eleveId, client.corrigerLigne(a.id, corps).etat)
                 bilan = "Correction enregistrée."

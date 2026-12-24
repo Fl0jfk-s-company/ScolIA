@@ -246,6 +246,12 @@ struct EcranAppel: View {
                 erreur = "Cet élève n'est plus sur la feuille."
                 return
             }
+            if ligne.etat != a.lignes.first(where: { $0.eleveId == eleveId })?.etat {
+                // Corrigée par quelqu'un d'autre depuis l'affichage : on montre, sans écraser.
+                majLigne(eleveId, ligne.etat)
+                bilan = CorrectionAppel.ligneChangee
+                return
+            }
             let corps = CorrectionLigneBody(eleveId: eleveId, etat: etat.rawValue, minutes: minutes, motifCode: motif, motifTexte: texte, versionBase: ligne.version)
             majLigne(eleveId, try await modele.client!.corrigerLigne(appelId: a.id, corps).etat)
             bilan = "Correction enregistrée."

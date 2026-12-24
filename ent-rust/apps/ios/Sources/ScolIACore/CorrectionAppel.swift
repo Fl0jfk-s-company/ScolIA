@@ -51,6 +51,8 @@ public enum CorrectionAppel {
         ("oubli", "Oubli"),
     ]
 
+    public static let ligneChangee = "Cette ligne a été corrigée par quelqu'un d'autre. Vérifiez, puis recommencez si besoin."
+
     /// Minutes de retard : entier de 1 à 600, sinon `nil`.
     public static func minutes(_ texte: String) -> Int? {
         guard let n = Int(texte.trimmingCharacters(in: .whitespaces)), (1...600).contains(n) else { return nil }
