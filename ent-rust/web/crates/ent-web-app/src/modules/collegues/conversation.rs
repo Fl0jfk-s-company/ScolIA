@@ -95,7 +95,9 @@ fn Conversation(id: Uuid) -> impl IntoView {
     let texte = RwSignal::new(String::new());
     view! {
         <Title text="Conversation entre collègues"/>
-        <LienBouton href=BASE variante=Variante::Secondaire>"Toutes les conversations"</LienBouton>
+        <div class="msg-badges">
+            <LienBouton href=BASE variante=Variante::Secondaire>"Toutes les conversations"</LienBouton>
+        </div>
         {move || detail.get().map(|d| match d {
             Ok(d) => view! { <Entete detail=d recharger=recharger/> }.into_any(),
             Err(e) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
@@ -116,7 +118,7 @@ fn Conversation(id: Uuid) -> impl IntoView {
                             >"Messages précédents"</Bouton>
                         })}
                         {move || historique.erreur.get().map(|m| view! { <p role="alert">{m}</p> })}
-                        <ol aria-label="Messages">
+                        <ol class="msg-fil" aria-label="Messages">
                             {l.into_iter().map(|m| {
                                 let cite = m.reponse_a.and_then(|r| citations.iter().find(|x| x.id == r).map(extrait));
                                 view! {
@@ -205,12 +207,14 @@ fn Entete(detail: DetailCollegue, recharger: Callback<()>) -> impl IntoView {
     view! {
         <EnTetePage surtitre="Messagerie".to_string() titre=c.nom.clone() sous_titre=c.description.clone()/>
         {salon.then(|| view! { <p>{format!("Membres : {noms}")}</p> })}
-        <Bouton variante=Variante::Secondaire en_cours=occupe on_click=basculer>
-            {if avise { "Ne plus me prévenir" } else { "Me prévenir des nouveaux messages" }}
-        </Bouton>
-        {quittable.then(|| view! {
-            <Bouton variante=Variante::Secondaire en_cours=occupe on_click=quitter>"Quitter le salon"</Bouton>
-        })}
+        <div class="msg-badges">
+            <Bouton variante=Variante::Secondaire en_cours=occupe on_click=basculer>
+                {if avise { "Ne plus me prévenir" } else { "Me prévenir des nouveaux messages" }}
+            </Bouton>
+            {quittable.then(|| view! {
+                <Bouton variante=Variante::Secondaire en_cours=occupe on_click=quitter>"Quitter le salon"</Bouton>
+            })}
+        </div>
         {gerable.then(|| view! { <Gestion conv=id prive=prive membres=membres recharger=recharger/> })}
         {move || ecriture.erreur.get().map(|m| view! { <p role="alert">{m}</p> })}
     }
@@ -333,14 +337,19 @@ fn Bulle(
         ""
     };
     view! {
-        <li>
-            <p><strong>{if m.de_moi { "Moi".to_string() } else { m.auteur_nom.clone() }}</strong>" · "{quand}{modifie}</p>
+        <li class="msg" class:msg--mien=m.de_moi>
+            <article class="msg__carte">
+            <p class="msg__entete">
+                <strong class="msg__auteur">{if m.de_moi { "Moi".to_string() } else { m.auteur_nom.clone() }}</strong>
+                <span class="msg__date">{quand}{modifie}</span>
+            </p>
             {cite.map(|c| view! { <blockquote>{c}</blockquote> })}
             {if m.retire {
-                view! { <p><em>"Message retiré"</em></p> }.into_any()
+                view! { <p class="msg__corps"><em>"Message retiré"</em></p> }.into_any()
             } else {
-                view! { <p style:white-space="pre-wrap">{m.corps.clone()}</p> }.into_any()
+                view! { <p class="msg__corps">{m.corps.clone()}</p> }.into_any()
             }}
+            <div class="msg-badges">
             {m.pieces.into_iter().map(|p| {
                 let (piece, nom, mime) = (p.id, p.nom.clone(), p.mime.clone());
                 let prete = p.etat == "saine";
@@ -368,6 +377,8 @@ fn Bulle(
                     </Bouton>
                 }
             }).collect_view()}
+            </div>
+            <div class="msg-badges">
             {(!m.retire).then(|| view! {
                 <Bouton variante=Variante::Secondaire on_click=repondre>"Répondre"</Bouton>
                 {m.de_moi.then(|| view! {
@@ -377,7 +388,9 @@ fn Bulle(
                     <Bouton variante=Variante::Secondaire on_click=retirer>"Retirer"</Bouton>
                 })}
             })}
+            </div>
             {move || ecriture.erreur.get().map(|e| view! { <p role="alert">{e}</p> })}
+            </article>
         </li>
     }
 }
@@ -474,7 +487,7 @@ fn Saisie(
         });
     };
     view! {
-        <form on:submit=move |ev| { ev.prevent_default(); envoyer(); }>
+        <form class="msg-reponse carte" on:submit=move |ev| { ev.prevent_default(); envoyer(); }>
             {move || reponse.get().map(|(_, r)| view! {
                 <p>"En réponse à "{r}" "
                     <button type="button" on:click=move |_| reponse.set(None)>"Annuler"</button>
@@ -487,12 +500,12 @@ fn Saisie(
             })}
             <ZoneTexte id="col-texte" libelle="Message" valeur=texte desactive=occupe/>
             // Une correction ne change que le texte.
-            <div hidden=move || correction.get().is_some()>
-                <label for="col-fichier">"Joindre un fichier"</label>
-                <input id="col-fichier" type="file" node_ref=champ on:change=choisir/>
+            <div class="ui-champ" hidden=move || correction.get().is_some()>
+                <label class="ui-champ__libelle" for="col-fichier">"Joindre un fichier"</label>
+                <input id="col-fichier" class="ui-champ__controle" type="file" node_ref=champ on:change=choisir/>
             </div>
             {move || ecriture.erreur.get().map(|m| view! { <p role="alert">{m}</p> })}
-            <Bouton soumettre=true en_cours=occupe>"Envoyer"</Bouton>
+            <div class="msg-reponse__actions"><Bouton soumettre=true en_cours=occupe>"Envoyer"</Bouton></div>
         </form>
     }
 }

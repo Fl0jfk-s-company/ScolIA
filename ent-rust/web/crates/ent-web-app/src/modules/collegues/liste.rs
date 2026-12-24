@@ -39,17 +39,19 @@ pub fn PageCollegues() -> impl IntoView {
             titre="Entre collègues".to_string()
             sous_titre="Conversations à deux et salons du personnel. Les familles et les élèves n'y ont aucun accès.".to_string()
         />
-        <LienBouton href="/web/messages" variante=Variante::Secondaire>"Messages avec les familles"</LienBouton>
-        <ActiverNotifications/>
-        <section aria-labelledby="col-liste">
-            <h2 id="col-liste">"Conversations et salons"</h2>
+        <div class="msg-badges">
+            <LienBouton href="/web/messages" variante=Variante::Secondaire>"Messages avec les familles"</LienBouton>
+            <ActiverNotifications/>
+        </div>
+        <section aria-labelledby="col-liste" class="msg-section">
+            <h2 id="col-liste" class="msg-reponse__titre">"Conversations et salons"</h2>
             {move || match conversations.get() {
                 None => view! { <Squelette lignes=4 libelle="Chargement des conversations…"/> }.into_any(),
                 Some(Err(e)) => view! {
                     <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| conversations.refetch())/>
                 }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucune conversation"/> }.into_any(),
-                Some(Ok(l)) => view! { <ul>{l.into_iter().map(ligne).collect_view()}</ul> }.into_any(),
+                Some(Ok(l)) => view! { <ul class="msg-liste">{l.into_iter().map(ligne).collect_view()}</ul> }.into_any(),
             }}
         </section>
         {move || annuaire.get().and_then(Result::ok).map(|a| view! { <Nouveaux annuaire=a/> })}
@@ -67,11 +69,13 @@ fn ligne(c: ConversationCollegue) -> impl IntoView {
     };
     let genre = if c.nature == "salon" { "Salon : " } else { "" };
     view! {
-        <li>
-            <a href=format!("{BASE}/{}", c.id)>
-                <strong>{format!("{genre}{}{non_lus}", c.nom)}</strong>
+        <li class="msg-ligne" class:msg-ligne--non-lu=c.non_lus != 0>
+            <a class="msg-ligne__lien" href=format!("{BASE}/{}", c.id)>
+                <span class="msg-ligne__principal">
+                    <span class="msg-ligne__sujet">{format!("{genre}{}{non_lus}", c.nom)}</span>
+                    <span class="msg-ligne__detail">{c.dernier_extrait.unwrap_or_default()}</span>
+                </span>
             </a>
-            <div>{c.dernier_extrait.unwrap_or_default()}</div>
         </li>
     }
 }
@@ -92,6 +96,7 @@ fn Nouveaux(annuaire: Vec<CollegueAnnuaire>) -> impl IntoView {
             .collect();
     let nom = RwSignal::new(String::new());
     let ouvert = RwSignal::new(false);
+    let filtre = RwSignal::new(String::new());
     let coches: Vec<(Uuid, String, RwSignal<bool>)> = annuaire
         .into_iter()
         .map(|c| (c.user_id, c.nom, RwSignal::new(false)))
@@ -137,22 +142,29 @@ fn Nouveaux(annuaire: Vec<CollegueAnnuaire>) -> impl IntoView {
     };
     view! {
         {move || ecriture.erreur.get().map(|m| view! { <p role="alert">{m}</p> })}
-        <form on:submit=move |ev| { ev.prevent_default(); ecrire(); }>
-            <h2>"Écrire à un collègue"</h2>
+        <form class="msg-nouveau carte" on:submit=move |ev| { ev.prevent_default(); ecrire(); }>
+            <h2 class="msg-reponse__titre">"Écrire à un collègue"</h2>
             <Selection id="col-destinataire" libelle="Collègue" valeur=choix options=options desactive=occupe/>
-            <Bouton soumettre=true en_cours=occupe>"Ouvrir la conversation"</Bouton>
+            <div class="msg-nouveau__actions"><Bouton soumettre=true en_cours=occupe>"Ouvrir la conversation"</Bouton></div>
         </form>
-        <form on:submit=move |ev| { ev.prevent_default(); creer(); }>
-            <h2>"Créer un salon"</h2>
+        <form class="msg-nouveau carte" on:submit=move |ev| { ev.prevent_default(); creer(); }>
+            <h2 class="msg-reponse__titre">"Créer un salon"</h2>
             <ChampTexte id="col-salon-nom" libelle="Nom du salon" valeur=nom desactive=occupe/>
             <Case id="col-salon-ouvert" libelle="Ouvert à tout le personnel (sinon : seulement les personnes cochées)" coche=ouvert desactive=occupe/>
             <details>
                 <summary>"Choisir les membres"</summary>
-                {coches.into_iter().map(|(u, n, s)| view! {
-                    <Case id=format!("col-membre-{u}") libelle=n coche=s desactive=occupe/>
+                <ChampTexte id="col-membres-filtre" libelle="Chercher un nom" valeur=filtre/>
+                {coches.into_iter().map(|(u, n, s)| {
+                    let cherche = n.to_lowercase();
+                    let absent = move || !cherche.contains(&filtre.get().trim().to_lowercase());
+                    view! {
+                        <div hidden=absent>
+                            <Case id=format!("col-membre-{u}") libelle=n coche=s desactive=occupe/>
+                        </div>
+                    }
                 }).collect_view()}
             </details>
-            <Bouton soumettre=true en_cours=occupe>"Créer le salon"</Bouton>
+            <div class="msg-nouveau__actions"><Bouton soumettre=true en_cours=occupe>"Créer le salon"</Bouton></div>
         </form>
     }
 }
