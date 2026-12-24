@@ -279,7 +279,6 @@ fn jouer_impl(domaine: &str, specs: &[Spec], doubles: Option<&[Double]>) {
 /// scolaire, carnet, journal, fils). Les autres personnels gardent l'établissement.
 const GESTION_HORS_PROF: &[Acteur] = &[Admin, Direction, Administratif, Cpe];
 /// Les huit profils de personnel du jeu de labo (tous ont une fiche) : seuls eux reçoivent une réponse ; familles et élèves sont refusés.
-const ESPACES_PERSONNELS: &[Acteur] = &Acteur::STAFF;
 /// Lot ET2b : l'élève utilise les espaces de cours dont il est membre (liste, quota, badge) ; les familles n'ont rien.
 const ESPACES_UTILISATEURS: &[Acteur] = &[Admin, Direction, Administratif, Cpe, Prof, Compta, Infirmiere, Psy, Eleve];
 const STAFF_HORS_PROF: &[Acteur] = &[Admin, Direction, Administratif, Cpe, Compta, Infirmiere, Psy];

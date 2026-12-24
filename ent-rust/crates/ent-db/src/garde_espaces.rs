@@ -258,7 +258,7 @@ fn migrations_des_espaces_sans_json_ni_tableau_ni_bytea_et_avec_rls() {
 }
 
 /// 7. Les tâches de fond des espaces sont réellement lancées par le serveur : une fonction « de tâche » que personne n'appelle
-/// laisse l'établissement sans aucun espace de cours.
+///    laisse l'établissement sans aucun espace de cours.
 #[test]
 fn les_taches_de_fond_des_espaces_sont_branchees() {
     let main = std::fs::read_to_string(src_dir().join("../../ent-api/src/main.rs")).expect("main.rs d'ent-api");

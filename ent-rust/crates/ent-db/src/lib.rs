@@ -1267,7 +1267,7 @@ mod tests_assiduite_as5;
 mod tests_espaces_et0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_espaces_et1;
-#[cfg(test)]
+#[cfg(all(test, feature = "labo"))]
 mod tests_espaces_et2;
 #[cfg(test)]
 mod garde_espaces;
