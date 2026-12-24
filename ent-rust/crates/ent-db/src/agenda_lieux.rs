@@ -19,7 +19,7 @@
 
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use ent_auth::{Action, Role};
@@ -1462,89 +1462,113 @@ impl PgEnt {
         } else {
             vec![r]
         };
+        // Les écrans renvoient tout le formulaire, prérempli avec l'occurrence choisie : seul ce qui en
+        // diffère est une demande. Une date de la série déjà déplacée à part garde donc sa salle et ses heures.
         let ref_ = cibles.first().ok_or_else(introuvable)?;
-        let salle = m.salle_id.unwrap_or(ref_.salle_id);
-        let hd = m.heure_debut.unwrap_or(ref_.heure_debut);
-        let hf = m.heure_fin.unwrap_or(ref_.heure_fin);
-        if hf <= hd {
+        let salle_voulue = m.salle_id.filter(|s| *s != ref_.salle_id);
+        let hd_voulue = m.heure_debut.filter(|h| *h != ref_.heure_debut);
+        let hf_voulue = m.heure_fin.filter(|h| *h != ref_.heure_fin);
+        // Les deux heures vont ensemble : une plage nouvelle s'applique entière à toutes les dates.
+        let heures_voulues = (hd_voulue.is_some() || hf_voulue.is_some()).then(|| {
+            (
+                hd_voulue.unwrap_or(ref_.heure_debut),
+                hf_voulue.unwrap_or(ref_.heure_fin),
+            )
+        });
+        if heures_voulues.is_some_and(|(d, f)| f <= d) {
             return Err(invalide("l'heure de fin doit suivre l'heure de début"));
         }
+        let visee = |c: &LigneReservation| {
+            let (hd, hf) = heures_voulues.unwrap_or((c.heure_debut, c.heure_fin));
+            let v = (
+                salle_voulue.unwrap_or(c.salle_id),
+                m.jour.unwrap_or(c.jour),
+                hd,
+                hf,
+            );
+            (v, v != (c.salle_id, c.jour, c.heure_debut, c.heure_fin))
+        };
+        let (salle, hd, hf) = {
+            let ((s, _, d, f), _) = visee(ref_);
+            (s, d, f)
+        };
         let intitule = match m.intitule.as_deref() {
-            Some(t) => Some(nettoyer(t, 200, "intitulé : 1 à 200 caractères")?),
+            Some(t) => Some(nettoyer(t, 200, "intitulé : 1 à 200 caractères")?)
+                .filter(|t| *t != ref_.intitule),
             None => None,
         };
         let matiere = m
             .matiere
             .as_deref()
             .map(|t| facultatif(Some(t), 80, "matière : 80 caractères au plus"))
-            .transpose()?;
+            .transpose()?
+            .filter(|t| *t != ref_.matiere);
         let classe = m
             .classe
             .as_deref()
             .map(|t| facultatif(Some(t), 80, "classe : 80 caractères au plus"))
-            .transpose()?;
+            .transpose()?
+            .filter(|t| *t != ref_.classe);
         let commentaire = m
             .commentaire
             .as_deref()
             .map(|t| facultatif(Some(t), 1000, "commentaire : 1000 caractères au plus"))
-            .transpose()?;
+            .transpose()?
+            .filter(|t| *t != ref_.commentaire);
         // Nouveau bénéficiaire : `None` = inchangé ; le demandeur lui-même = plus de bénéficiaire.
         let pour = match m.pour_user_id {
             None => None,
+            Some(p) if ref_.pour_user_id == Some(p) => None,
             Some(p) if p.is_nil() || p == ref_.demandeur_user_id => Some(None),
             Some(p) => {
-                if ref_.pour_user_id != Some(p) {
-                    self.exiger_beneficiaire(&mut tx, a, p, gestionnaire)
-                        .await?;
-                }
+                self.exiger_beneficiaire(&mut tx, a, p, gestionnaire)
+                    .await?;
                 Some(Some(p))
             }
         };
-        let deplacee = cibles.iter().any(|c| {
-            c.salle_id != salle
-                || c.heure_debut != hd
-                || c.heure_fin != hf
-                || m.jour.is_some_and(|j| j != c.jour)
-        });
         let ids: Vec<Uuid> = cibles.iter().map(|c| c.id).collect();
-        let info = self
-            .info_salle(&mut tx, e, salle, Some(m.jour.unwrap_or(ref_.jour)))
-            .await?;
-        let regle = self.regle_de(&mut tx, e, salle).await?;
-        if deplacee && (regle.mode == "jamais" || !info.reservable) {
-            return Err(EntDbError::ConflitDossier(
-                "cette salle n'est pas réservable",
-            ));
+        // Salles d'arrivée, verrouillées dans un ordre fixe avant les contrôles.
+        let salles: BTreeSet<Uuid> = cibles
+            .iter()
+            .map(&visee)
+            .filter(|(_, deplacee)| *deplacee)
+            .map(|((s, ..), _)| s)
+            .collect();
+        let mut regles = BTreeMap::new();
+        for s in salles {
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 12))")
+                .bind(s)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+            let regle = self.regle_de(&mut tx, e, s).await?;
+            regles.insert(s, regle);
         }
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 12))")
-            .bind(salle)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
         let mut plages = Vec::new();
         for c in &cibles {
-            let jour = m.jour.unwrap_or(c.jour);
+            let ((salle, jour, hd, hf), bouge) = visee(c);
             let (debut, fin, _) = instants(&mut tx, e, jour, Some(hd), jour, Some(hf)).await?;
-            let conflit = if deplacee {
-                self.conflit_occurrence(
-                    a,
-                    &mut tx,
-                    &regle,
-                    &Creneau {
-                        salle,
-                        jour,
-                        hd,
-                        hf,
-                        debut,
-                        fin,
-                    },
-                    gestionnaire,
-                    &ids,
-                )
-                .await?
-            } else {
-                None
-            };
+            let mut conflit = None;
+            if let (true, Some(regle)) = (bouge, regles.get(&salle)) {
+                // Salle ouverte à la date visée, et réservable.
+                let info = self.info_salle(&mut tx, e, salle, Some(jour)).await?;
+                if regle.mode == "jamais" || !info.reservable {
+                    return Err(EntDbError::ConflitDossier(
+                        "cette salle n'est pas réservable",
+                    ));
+                }
+                let creneau = Creneau {
+                    salle,
+                    jour,
+                    hd,
+                    hf,
+                    debut,
+                    fin,
+                };
+                conflit = self
+                    .conflit_occurrence(a, &mut tx, regle, &creneau, gestionnaire, &ids)
+                    .await?;
+            }
             plages.push((jour, debut, fin, conflit));
         }
         let rapport: Vec<OccurrenceReservation> = cibles
@@ -1571,15 +1595,20 @@ impl PgEnt {
             });
         }
         // Déplacée dans une salle « sur validation » : la demande repart chez le valideur.
-        let direct = regle.mode != "sur_validation"
-            || gestionnaire
-            || regle.valideur_user_id == Some(a.user_id);
+        let direct = |r: &RegleLieu| {
+            r.mode != "sur_validation" || gestionnaire || r.valideur_user_id == Some(a.user_id)
+        };
+        let mut a_valider: Option<Uuid> = None;
         let mut rapport = rapport;
         for (i, (c, p)) in cibles.iter().zip(&plages).enumerate() {
-            let statut = match (deplacee, direct) {
-                (false, _) => c.statut.clone(),
-                (true, true) => "confirmee".to_string(),
-                (true, false) => "demandee".to_string(),
+            let ((salle, ..), bouge) = visee(c);
+            let statut = match regles.get(&salle).filter(|_| bouge) {
+                None => c.statut.clone(),
+                Some(r) if direct(r) => "confirmee".to_string(),
+                Some(r) => {
+                    a_valider = a_valider.or(r.valideur_user_id);
+                    "demandee".to_string()
+                }
             };
             let res = sqlx::query(
                 "UPDATE ent_agenda_reservation
@@ -1649,10 +1678,17 @@ impl PgEnt {
         } else {
             String::new()
         };
+        let (libelle_salle,): (String,) =
+            sqlx::query_as("SELECT libelle FROM ent_salle WHERE etablissement_id = $1 AND id = $2")
+                .bind(e)
+                .bind(salle)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
         let corps = format!(
             "La réservation « {} » est désormais : {}, le {} de {} à {}{suite}.",
             intitule.as_deref().unwrap_or(&ref_.intitule),
-            info.libelle,
+            libelle_salle,
             premiere.0.format("%d/%m/%Y"),
             hd.format("%H:%M"),
             hf.format("%H:%M"),
@@ -1692,30 +1728,28 @@ impl PgEnt {
             )
             .await?;
         }
-        if deplacee && !direct {
-            if let Some(valideur) = regle.valideur_user_id {
-                notifier_personne(
-                    &mut tx,
-                    EnvoiAPlanifier {
-                        etablissement_id: e,
-                        user_id: valideur,
-                        kind: "agenda_lieu_demande",
-                        titre: "Demande de salle à valider",
-                        corps: &corps,
-                        eleve_id: None,
-                        notification_id: None,
-                        source_type: "evenement",
-                        source_id: id,
-                        cle_dedup: format!("lieu:{id}:demande:{}", evt.id),
-                        droit_requis: None,
-                        regroupable: false,
-                        canaux_voulus: &["push"],
-                    },
-                    evt.id,
-                    Utc::now(),
-                )
-                .await?;
-            }
+        if let Some(valideur) = a_valider {
+            notifier_personne(
+                &mut tx,
+                EnvoiAPlanifier {
+                    etablissement_id: e,
+                    user_id: valideur,
+                    kind: "agenda_lieu_demande",
+                    titre: "Demande de salle à valider",
+                    corps: &corps,
+                    eleve_id: None,
+                    notification_id: None,
+                    source_type: "evenement",
+                    source_id: id,
+                    cle_dedup: format!("lieu:{id}:demande:{}", evt.id),
+                    droit_requis: None,
+                    regroupable: false,
+                    canaux_voulus: &["push"],
+                },
+                evt.id,
+                Utc::now(),
+            )
+            .await?;
         }
         tx.commit().await.map_err(db)?;
         Ok(RapportReservation {
@@ -1827,7 +1861,8 @@ impl PgEnt {
                 notification_id: None,
                 source_type: "evenement",
                 source_id: id,
-                cle_dedup: format!("lieu:{id}:decide"),
+                // Une réservation déplacée revient chez le valideur : chaque décision est annoncée.
+                cle_dedup: format!("lieu:{id}:decide:{}", evt.id),
                 droit_requis: None,
                 regroupable: false,
                 canaux_voulus: &["email", "push"],

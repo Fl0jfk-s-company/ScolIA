@@ -7,7 +7,9 @@ use ent_web_api::{ApercuRepasDto, ApiError, RepasDto};
 use ent_web_ui::{Alerte, Bouton, ChampTexte, Niveau, Selection, Squelette, Variante};
 use leptos::prelude::*;
 
-use super::modele_cuisine::{choix_actuel, demande, libelle_statut_avis, resume, Personne, VARIANTES};
+use super::modele_cuisine::{
+    choix_actuel, demande, libelle_statut_avis, resume, Personne, VARIANTES,
+};
 use crate::noyau::ecriture::Ecriture;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -15,7 +17,8 @@ use crate::noyau::session;
 #[component]
 pub fn Cuisine(d: SortieDetailDto, ecriture: Ecriture) -> impl IntoView {
     let id = d.sortie.id;
-    let visible = !matches!(d.sortie.etat.as_str(), "refusee" | "close") && (d.acces.porteur || d.acces.modifier);
+    let visible = !matches!(d.sortie.etat.as_str(), "refusee" | "close")
+        && (d.acces.porteur || d.acces.modifier);
     visible.then(move || {
         let d = StoredValue::new(d);
         let repas = LocalResource::new(move || async move { session::client().voyage_repas(id).await });
@@ -37,21 +40,37 @@ pub fn Cuisine(d: SortieDetailDto, ecriture: Ecriture) -> impl IntoView {
 }
 
 #[component]
-fn Contenu(d: SortieDetailDto, r: RepasDto, participants: Vec<ParticipantDto>, ecriture: Ecriture) -> impl IntoView {
+fn Contenu(
+    d: SortieDetailDto,
+    r: RepasDto,
+    participants: Vec<ParticipantDto>,
+    ecriture: Ecriture,
+) -> impl IntoView {
     let id = d.sortie.id;
     let commande = r.commande.clone();
-    let statut = commande.as_ref().map(|c| c.statut.clone()).unwrap_or_default();
+    let statut = commande
+        .as_ref()
+        .map(|c| c.statut.clone())
+        .unwrap_or_default();
     let rev = commande.as_ref().map(|c| c.rev);
     let modifiable = d.sortie.etat != "annulee" && statut != "annulee";
     let mut personnes: Vec<Personne> = participants
         .into_iter()
         .filter(|p| matches!(p.etat.as_str(), "inscrit" | "pret" | "bloque" | "parti"))
-        .map(|p| Personne { participant_id: Some(p.id), encadrant_id: None, nom: format!("{} {}", p.nom, p.prenom) })
+        .map(|p| Personne {
+            participant_id: Some(p.id),
+            encadrant_id: None,
+            nom: format!("{} {}", p.nom, p.prenom),
+        })
         .collect();
     personnes.extend(d.encadrants.iter().map(|e| Personne {
         participant_id: None,
         encadrant_id: Some(e.id),
-        nom: format!("{} {} (adulte)", e.nom, e.prenom.clone().unwrap_or_default()),
+        nom: format!(
+            "{} {} (adulte)",
+            e.nom,
+            e.prenom.clone().unwrap_or_default()
+        ),
     }));
     let lignes: Vec<(Personne, RwSignal<String>)> = personnes
         .into_iter()
@@ -60,19 +79,40 @@ fn Contenu(d: SortieDetailDto, r: RepasDto, participants: Vec<ParticipantDto>, e
             (p, RwSignal::new(c))
         })
         .collect();
-    let sans_panier = lignes.iter().filter(|(_, c)| c.get_untracked() == super::modele_cuisine::SANS).count();
+    let sans_panier = lignes
+        .iter()
+        .filter(|(_, c)| c.get_untracked() == super::modele_cuisine::SANS)
+        .count();
     let heure = RwSignal::new(
-        commande.as_ref().and_then(|c| c.livraison_heure.clone()).map(|h| h.chars().take(5).collect::<String>()).unwrap_or_default(),
+        commande
+            .as_ref()
+            .and_then(|c| c.livraison_heure.clone())
+            .map(|h| h.chars().take(5).collect::<String>())
+            .unwrap_or_default(),
     );
-    let lieu = RwSignal::new(commande.as_ref().and_then(|c| c.livraison_lieu.clone()).unwrap_or_default());
-    let options: Vec<(String, String)> = VARIANTES.iter().map(|(c, l)| ((*c).to_string(), (*l).to_string())).collect();
+    let lieu = RwSignal::new(
+        commande
+            .as_ref()
+            .and_then(|c| c.livraison_lieu.clone())
+            .unwrap_or_default(),
+    );
+    let options: Vec<(String, String)> = VARIANTES
+        .iter()
+        .map(|(c, l)| ((*c).to_string(), (*l).to_string()))
+        .collect();
     let choix = StoredValue::new(lignes.clone());
     let calculer = Callback::new(move |_| {
-        let choix: Vec<(Personne, String)> =
-            choix.with_value(|l| l.iter().map(|(p, c)| (p.clone(), c.get_untracked())).collect());
+        let choix: Vec<(Personne, String)> = choix.with_value(|l| {
+            l.iter()
+                .map(|(p, c)| (p.clone(), c.get_untracked()))
+                .collect()
+        });
         let saisie = demande(rev, &heure.get_untracked(), &lieu.get_untracked(), &choix);
         ecriture.lancer(async move {
-            session::client().voyage_repas_calculer(id, saisie).await.map(|_| "Commande calculée : relisez-la avant de l'envoyer.".to_string())
+            session::client()
+                .voyage_repas_calculer(id, saisie)
+                .await
+                .map(|_| "Commande calculée : relisez-la avant de l'envoyer.".to_string())
         });
     });
     let apercu = RwSignal::new(None::<ApercuRepasDto>);
@@ -84,7 +124,9 @@ fn Contenu(d: SortieDetailDto, r: RepasDto, participants: Vec<ParticipantDto>, e
                 Ok(a) => {
                     let _ = apercu.try_set(Some(a));
                 }
-                Err(e) => ecriture.erreur.set(Some(crate::noyau::ecriture::message_echec(e))),
+                Err(e) => ecriture
+                    .erreur
+                    .set(Some(crate::noyau::ecriture::message_echec(e))),
             }
         });
     });

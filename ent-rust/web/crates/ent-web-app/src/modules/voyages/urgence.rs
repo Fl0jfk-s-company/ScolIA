@@ -13,7 +13,8 @@ use crate::noyau::session;
 #[component]
 pub fn ContactsUrgence(d: SortieDetailDto, ecriture: Ecriture) -> impl IntoView {
     let id = d.sortie.id;
-    let visible = matches!(d.sortie.etat.as_str(), "prete" | "en_cours") && (d.acces.porteur || d.acces.encadrant);
+    let visible = matches!(d.sortie.etat.as_str(), "prete" | "en_cours")
+        && (d.acces.porteur || d.acces.encadrant);
     visible.then(move || {
         let contacts = RwSignal::new(None::<ContactsSortieDto>);
         let en_cours = RwSignal::new(false);

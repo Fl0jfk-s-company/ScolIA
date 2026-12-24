@@ -407,6 +407,35 @@ async fn regles_par_salle_et_cours_prioritaire() {
         .await
         .unwrap();
     assert_eq!(mes[0].statut, "confirmee");
+    // Déplacée, elle repart chez le valideur ; la seconde décision est annoncée comme la première.
+    let deplacement = ModificationReservation {
+        heure_debut: Some(h(11, 0)),
+        heure_fin: Some(h(12, 0)),
+        ..Default::default()
+    };
+    let rap = ent
+        .agenda_modifier_reservation(&p0, id, deplacement)
+        .await
+        .unwrap();
+    assert_eq!(rap.occurrences[0].statut.as_deref(), Some("demandee"));
+    ent.agenda_decider_reservation(
+        &adm(&cast),
+        id,
+        DecisionReservation {
+            accepter: false,
+            motif: Some("salle retenue pour un examen".into()),
+        },
+    )
+    .await
+    .unwrap();
+    let avis = corps_notifications(
+        &ent,
+        cast.etablissement_id,
+        p0.user_id,
+        "agenda_lieu_decide",
+    )
+    .await;
+    assert_eq!(avis.len(), 2, "{avis:?}");
 }
 
 /// D-058 de bout en bout : cours supprimé → salle libre → réservation → remplaçant nommé → réservation
@@ -769,6 +798,41 @@ async fn deplacer_une_reservation_ou_sa_serie() {
     )
     .await
     .is_empty());
+    // Une semaine passe à part à 16 h ; renommer ensuite la série depuis une autre date (formulaire entier,
+    // prérempli) ne la ramène pas à 10 h 30.
+    let (seconde, troisieme) = (
+        r.occurrences[1].reservation_id.unwrap(),
+        r.occurrences[2].reservation_id.unwrap(),
+    );
+    assert!(
+        ent.agenda_modifier_reservation(&p0, troisieme, heures(16, 17, None))
+            .await
+            .unwrap()
+            .ecrit
+    );
+    let renommee = ModificationReservation {
+        salle_id: Some(salle),
+        heure_debut: Some(h(10, 30)),
+        heure_fin: Some(h(11, 30)),
+        intitule: Some("Atelier son".into()),
+        portee: Some("serie".into()),
+        ..Default::default()
+    };
+    let rap = ent
+        .agenda_modifier_reservation(&p0, seconde, renommee)
+        .await
+        .unwrap();
+    assert!(rap.ecrit && rap.occurrences.len() == 2, "{rap:?}");
+    let planning = ent
+        .agenda_planning_salle(&p0, salle, j, j + Duration::days(20))
+        .await
+        .unwrap();
+    let lue = |id: Uuid| {
+        let r = planning.reservations.iter().find(|r| r.id == id).unwrap();
+        (r.heure_debut, r.intitule.clone())
+    };
+    assert_eq!(lue(seconde), (h(10, 30), "Atelier son".to_string()));
+    assert_eq!(lue(troisieme), (h(16, 0), "Atelier son".to_string()));
     // Le planning d'un cours nomme la matière et le professeur.
     let _ = creneau(&ent, &cast, Some(d.cours), 1, h(8, 0), h(9, 0), Some("B12")).await;
     ent.ref_generer_seances(

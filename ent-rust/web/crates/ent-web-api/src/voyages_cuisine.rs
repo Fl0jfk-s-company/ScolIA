@@ -65,40 +65,79 @@ pub struct AnnulationDto {
 impl ApiClient {
     /// `GET /voyages/{id}/restauration`.
     pub async fn voyage_repas(&self, id: Uuid) -> Result<RepasDto, ApiError> {
-        self.appel(Methode::Get, &format!("/voyages/{id}/restauration"), None).await
+        self.appel(Methode::Get, &format!("/voyages/{id}/restauration"), None)
+            .await
     }
 
     /// `POST /voyages/{id}/restauration/calcul` : paniers calculés depuis les participants.
-    pub async fn voyage_repas_calculer(&self, id: Uuid, saisie: Value) -> Result<RepasDto, ApiError> {
-        self.appel(Methode::Post, &format!("/voyages/{id}/restauration/calcul"), Some(saisie)).await
+    pub async fn voyage_repas_calculer(
+        &self,
+        id: Uuid,
+        saisie: Value,
+    ) -> Result<RepasDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/restauration/calcul"),
+            Some(saisie),
+        )
+        .await
     }
 
     /// `GET /voyages/{id}/restauration/apercu` : le message exact qui partirait.
     pub async fn voyage_repas_apercu(&self, id: Uuid) -> Result<ApercuRepasDto, ApiError> {
-        self.appel(Methode::Get, &format!("/voyages/{id}/restauration/apercu"), None).await
+        self.appel(
+            Methode::Get,
+            &format!("/voyages/{id}/restauration/apercu"),
+            None,
+        )
+        .await
     }
 
     /// Envoi confirmé : commande (`motif` absent) ou avenant.
-    pub async fn voyage_repas_envoyer(&self, id: Uuid, rev: i32, motif: Option<String>) -> Result<RepasDto, ApiError> {
+    pub async fn voyage_repas_envoyer(
+        &self,
+        id: Uuid,
+        rev: i32,
+        motif: Option<String>,
+    ) -> Result<RepasDto, ApiError> {
         let (chemin, corps) = match motif {
             None => ("commande", json!({ "rev": rev, "confirme": true })),
-            Some(motif) => ("avenants", json!({ "rev": rev, "motif": motif, "confirme": true })),
+            Some(motif) => (
+                "avenants",
+                json!({ "rev": rev, "motif": motif, "confirme": true }),
+            ),
         };
-        self.appel(Methode::Post, &format!("/voyages/{id}/restauration/{chemin}"), Some(corps)).await
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/restauration/{chemin}"),
+            Some(corps),
+        )
+        .await
     }
 
     /// `PUT /voyages/reglage-restauration` (direction).
     pub async fn voyages_boite_restauration(&self, boite: &str) -> Result<(), ApiError> {
-        self.appel::<()>(Methode::Put, "/voyages/reglage-restauration", Some(json!({ "boite": boite }))).await
+        self.appel::<()>(
+            Methode::Put,
+            "/voyages/reglage-restauration",
+            Some(json!({ "boite": boite })),
+        )
+        .await
     }
 
     /// `GET /voyages/{id}/annulation`.
     pub async fn voyage_annulation(&self, id: Uuid) -> Result<AnnulationDto, ApiError> {
-        self.appel(Methode::Get, &format!("/voyages/{id}/annulation"), None).await
+        self.appel(Methode::Get, &format!("/voyages/{id}/annulation"), None)
+            .await
     }
 
     /// `POST /voyages/{id}/annulation/prevenir` (envoi confirmé).
     pub async fn voyage_annulation_prevenir(&self, id: Uuid) -> Result<AnnulationDto, ApiError> {
-        self.appel(Methode::Post, &format!("/voyages/{id}/annulation/prevenir"), Some(json!({ "confirme": true }))).await
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/annulation/prevenir"),
+            Some(json!({ "confirme": true })),
+        )
+        .await
     }
 }

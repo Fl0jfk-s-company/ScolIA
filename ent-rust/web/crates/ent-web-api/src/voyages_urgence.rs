@@ -31,6 +31,11 @@ pub struct ContactsSortieDto {
 
 impl ApiClient {
     pub async fn voyage_contacts_urgence(&self, id: Uuid) -> Result<ContactsSortieDto, ApiError> {
-        self.appel(Methode::Post, &format!("/sante/sorties/{id}/fiches-hors-ligne"), None).await
+        self.appel(
+            Methode::Post,
+            &format!("/sante/sorties/{id}/fiches-hors-ligne"),
+            None,
+        )
+        .await
     }
 }

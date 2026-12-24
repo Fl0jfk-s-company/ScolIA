@@ -13,7 +13,8 @@ use crate::noyau::session;
 #[component]
 pub fn Annulation(d: SortieDetailDto, ecriture: Ecriture) -> impl IntoView {
     let id = d.sortie.id;
-    let visible = d.sortie.etat == "annulee" && (d.acces.porteur || d.acces.valider || d.acces.modifier);
+    let visible =
+        d.sortie.etat == "annulee" && (d.acces.porteur || d.acces.valider || d.acces.modifier);
     visible.then(move || {
         let apercu = LocalResource::new(move || async move { session::client().voyage_annulation(id).await });
         view! {
@@ -33,7 +34,11 @@ pub fn Annulation(d: SortieDetailDto, ecriture: Ecriture) -> impl IntoView {
 #[component]
 fn Contenu(id: Uuid, a: AnnulationDto, ecriture: Ecriture) -> impl IntoView {
     let deja = a.prevenus_le.clone();
-    let transport = if a.transporteurs.is_empty() { "aucun".to_string() } else { a.transporteurs.join(", ") };
+    let transport = if a.transporteurs.is_empty() {
+        "aucun".to_string()
+    } else {
+        a.transporteurs.join(", ")
+    };
     view! {
         <ul class="voy-liste voy-liste--simple">
             <li class="voy-ligne">{format!("Familles et élèves majeurs : {} compte(s) ; {} responsable(s) sans compte, à appeler.", a.familles_comptes, a.familles_sans_compte)}</li>

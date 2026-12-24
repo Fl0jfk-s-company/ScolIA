@@ -31,7 +31,13 @@ pub fn choix_actuel(p: &Personne, paniers: &[PanierDto], commande: bool) -> Stri
         .iter()
         .find(|x| x.participant_id == p.participant_id && x.encadrant_id == p.encadrant_id)
         .map(|x| x.variante.clone())
-        .unwrap_or_else(|| if commande { SANS.into() } else { "standard".into() })
+        .unwrap_or_else(|| {
+            if commande {
+                SANS.into()
+            } else {
+                "standard".into()
+            }
+        })
 }
 
 /// Demande de calcul : le choix affiché de chaque personne.
@@ -69,12 +75,22 @@ pub fn resume(paniers: &[PanierDto]) -> Vec<String> {
             let detail: Vec<String> = VARIANTES
                 .iter()
                 .filter_map(|(code, libelle)| {
-                    let n = paniers.iter().filter(|p| !p.ignoree && p.jour == j && p.variante == *code).count();
+                    let n = paniers
+                        .iter()
+                        .filter(|p| !p.ignoree && p.jour == j && p.variante == *code)
+                        .count();
                     (n > 0).then(|| format!("{n} {}", libelle.to_lowercase()))
                 })
                 .collect();
             let date = j.split('-').rev().collect::<Vec<_>>().join("/");
-            format!("{date} : {}", if detail.is_empty() { "aucun panier".into() } else { detail.join(", ") })
+            format!(
+                "{date} : {}",
+                if detail.is_empty() {
+                    "aucun panier".into()
+                } else {
+                    detail.join(", ")
+                }
+            )
         })
         .collect()
 }
@@ -107,11 +123,23 @@ mod tests {
     #[test]
     fn choix_demande_et_resume() {
         let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
-        let p = |id| Personne { participant_id: Some(id), encadrant_id: None, nom: "X".into() };
+        let p = |id| Personne {
+            participant_id: Some(id),
+            encadrant_id: None,
+            nom: "X".into(),
+        };
         assert_eq!(choix_actuel(&p(a), &[], false), "standard");
         assert_eq!(choix_actuel(&p(a), &[], true), SANS);
-        assert_eq!(choix_actuel(&p(a), &[panier(a, "vegetarien", false)], true), "vegetarien");
-        let d = demande(Some(3), "08:30", " ", &[(p(a), "sans_porc".into()), (p(b), SANS.into())]);
+        assert_eq!(
+            choix_actuel(&p(a), &[panier(a, "vegetarien", false)], true),
+            "vegetarien"
+        );
+        let d = demande(
+            Some(3),
+            "08:30",
+            " ",
+            &[(p(a), "sans_porc".into()), (p(b), SANS.into())],
+        );
         assert_eq!(d["livraison_heure"], "08:30:00");
         assert!(d["livraison_lieu"].is_null());
         assert_eq!(d["personnes"][0]["etiquette_nominative"], true);

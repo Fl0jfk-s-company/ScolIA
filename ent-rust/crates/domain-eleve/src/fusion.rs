@@ -273,7 +273,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_fiche_rentree_enfant", &["fiche_id", "eleve_id"], "enfant couvert par la fiche de rentrée d'un titulaire (socle 4, A8) : la fiche est celle du titulaire et de la campagne ; la ligne reste sur la fiche élève concernée, lisible via la fusion (à rouvrir pour l'élève conservé)"),
     d("ent_fiche_sante", &["id"]),
     r("ent_fin_attestation", &["id"], "attestation de paiement scellée (socle 25, P10) : pièce datée et numérotée pour un élève et une période, jamais déplacée ni réécrite ; écriture réservée au service de facturation (R-F1)"),
-    r("ent_fin_attestation_ligne", &["id"], "ligne de détail d'une attestation scellée (ajout seul) : elle suit son attestation, qui reste sur la fiche concernée"),
+    r("ent_fin_attestation_ligne", &["etablissement_id", "attestation_id", "rang"], "ligne de détail d'une attestation scellée (ajout seul) : elle suit son attestation, qui reste sur la fiche concernée"),
     r("ent_fin_consequence", &["id"], "conséquence d'un changement de payeur : historique financier proposé puis décidé par la comptabilité, il reste daté sur la fiche où il a été calculé"),
     r("ent_fin_designation", &["id"], "désignation de payeur datée : historique de qui a payé quoi et quand (R-F4), jamais déplacée ni réécrite ; la fusion reprend les payeurs de l'élève conservé par une nouvelle désignation, pas par une copie"),
     r("ent_fin_journal", &["id"], "journal financier en ajout seul (R-F27) : trace des gestes, conservée telle quelle"),

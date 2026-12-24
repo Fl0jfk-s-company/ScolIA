@@ -13,9 +13,8 @@
 
 -- ── Contre-passation des encaissements ───────────────────────────────────────────────────────────────────────────────────
 ALTER TABLE public.ent_fac_encaissement ADD COLUMN IF NOT EXISTS contre_passe_id UUID REFERENCES public.ent_fac_encaissement (id);
-ALTER TABLE public.ent_fac_encaissement DROP CONSTRAINT IF EXISTS ent_fac_encaissement_montant_chk;
-ALTER TABLE public.ent_fac_encaissement ADD CONSTRAINT ent_fac_encaissement_montant_chk CHECK (
-    (montant_centimes > 0 AND contre_passe_id IS NULL) OR (montant_centimes < 0 AND contre_passe_id IS NOT NULL));
+-- La contrainte `ent_fac_encaissement_montant_chk` n'est (re)définie que dans 5510, avec sa forme complète : les
+-- migrations se rejouent sur une base pleine, et une forme intermédiaire plus étroite refuserait les lignes déjà écrites.
 -- Un encaissement ne se contre-passe qu'une fois.
 CREATE UNIQUE INDEX IF NOT EXISTS ent_fac_encaissement_contre_passe_uq
     ON public.ent_fac_encaissement (etablissement_id, contre_passe_id) WHERE contre_passe_id IS NOT NULL;
