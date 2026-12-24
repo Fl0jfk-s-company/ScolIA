@@ -370,3 +370,19 @@ fn sortie_locale() {
         std::fs::write(format!("{dir}/noms.pdf"), noms).unwrap();
     }
 }
+
+/// Le fichier groupé donne à chaque document son en-tête et sa propre pagination.
+#[test]
+fn documents_groupes_pagines_separement() {
+    let c = |t: &str| crate::Contenu {
+        titre: t.into(),
+        blocs: vec![crate::Bloc::Paragraphe("Texte.".into())],
+        ..crate::Contenu::default()
+    };
+    let pdf = crate::rendre_documents(
+        Meta::default(),
+        &crate::Habillage::simple("Collège"),
+        &[c("Un"), c("Deux")],
+    );
+    assert!(String::from_utf8_lossy(&pdf).contains("/Count 2 >>"));
+}

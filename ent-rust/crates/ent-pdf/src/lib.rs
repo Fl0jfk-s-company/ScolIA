@@ -22,7 +22,7 @@ mod gabarit;
 mod habillage;
 mod image;
 pub use image::lire_image;
-pub use gabarit::{rendre_document, Bloc, Contenu, Gabarit, Signature};
+pub use gabarit::{rendre_document, rendre_documents, Bloc, Contenu, Gabarit, Signature};
 pub use habillage::{Couleur, Habillage, Style};
 pub mod inflate;
 mod jpeg;

@@ -167,7 +167,7 @@ impl RenduDocument for RenduPdfAttestation {
 }
 
 /// Nombre de pages : lecture du `/Count` de l'objet `/Pages` écrit par le moteur (jamais une panique).
-fn compter_pages(pdf: &[u8]) -> u32 {
+pub(crate) fn compter_pages(pdf: &[u8]) -> u32 {
     let t = String::from_utf8_lossy(pdf);
     t.find("/Type /Pages")
         .and_then(|i| t[i..].find("/Count "))

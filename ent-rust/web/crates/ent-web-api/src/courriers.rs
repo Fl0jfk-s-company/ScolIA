@@ -65,6 +65,74 @@ pub struct DemandeCourrier {
     pub tables: BTreeMap<String, Vec<Vec<String>>>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct SelectionSerie {
+    pub classe: Option<String>,
+    pub eleve_ids: Vec<Uuid>,
+    pub du: Option<chrono::NaiveDate>,
+    pub au: Option<chrono::NaiveDate>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct LigneSerie {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub classe: Option<String>,
+    pub champs: BTreeMap<String, String>,
+    pub manquants: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct ApercuSerie {
+    pub sensible: bool,
+    pub eleves: Vec<LigneSerie>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct CasSerie {
+    pub eleve_id: Uuid,
+    pub champs: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct LotSerie {
+    pub du: Option<chrono::NaiveDate>,
+    pub au: Option<chrono::NaiveDate>,
+    pub champs: BTreeMap<String, String>,
+    pub eleves: Vec<CasSerie>,
+    pub confirme: bool,
+    pub sensible_confirme: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct EcarteSerie {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FichierSerie {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub pdf_base64: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct ProduitSerie {
+    pub documents: Vec<FichierSerie>,
+    pub groupe_base64: Option<String>,
+    pub ecartes: Vec<EcarteSerie>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct DepotSerie {
+    pub deposes: usize,
+    pub deja: usize,
+    pub ecartes: Vec<EcarteSerie>,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct ApercuCourrier {
     pub nom: String,
@@ -113,6 +181,40 @@ impl ApiClient {
             Some(corps),
         )
         .await
+    }
+
+    async fn serie<T: serde::de::DeserializeOwned>(
+        &self,
+        code: &str,
+        action: &str,
+        d: &impl Serialize,
+    ) -> Result<T, ApiError> {
+        let corps = serde_json::to_value(d).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            &format!("/courriers/{code}/serie/{action}"),
+            Some(corps),
+        )
+        .await
+    }
+
+    /// `POST /courriers/{code}/serie/preparer` : les élèves de la classe ou de la liste, pré-remplis.
+    pub async fn preparer_serie(
+        &self,
+        code: &str,
+        s: &SelectionSerie,
+    ) -> Result<ApercuSerie, ApiError> {
+        self.serie(code, "preparer", s).await
+    }
+
+    /// `POST /courriers/{code}/serie/pdf` : un PDF par élève et un PDF groupé.
+    pub async fn produire_serie(&self, code: &str, l: &LotSerie) -> Result<ProduitSerie, ApiError> {
+        self.serie(code, "pdf", l).await
+    }
+
+    /// `POST /courriers/{code}/serie/deposer` : dans l'espace des familles, après confirmation.
+    pub async fn deposer_serie(&self, code: &str, l: &LotSerie) -> Result<DepotSerie, ApiError> {
+        self.serie(code, "deposer", l).await
     }
 
     /// `GET /courriers/{code}/reglage`.

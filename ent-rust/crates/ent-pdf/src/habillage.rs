@@ -394,7 +394,15 @@ impl Document {
         let corps = std::mem::take(&mut self.pages[i].contenu);
         let courante = self.pages.len() - 1;
         self.pages.swap(i, courante);
-        if i == 0 {
+        let debut = self
+            .sections
+            .iter()
+            .rev()
+            .find(|&&d| d <= i)
+            .copied()
+            .unwrap_or(0);
+        let fin = self.sections.iter().find(|&&d| d > i).copied().unwrap_or(n);
+        if i == debut {
             match h.style {
                 Style::Contemporain => {
                     self.fond(0.0, HAUTEUR - BANDEAU, LARGEUR, BANDEAU, accent);
@@ -544,7 +552,7 @@ impl Document {
             );
         }
         self.texte_a(
-            &format!("Page {} sur {n}", i + 1),
+            &format!("Page {} sur {}", i - debut + 1, fin - debut),
             MARGE_G,
             MARGE_D,
             39.0,

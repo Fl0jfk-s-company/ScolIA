@@ -71,6 +71,7 @@ mod documents_coffre;
 mod documents_identite;
 mod courriers;
 mod courriers_imprimes;
+mod courriers_serie;
 mod parcours;
 mod documents_courrier;
 mod documents_verif;
