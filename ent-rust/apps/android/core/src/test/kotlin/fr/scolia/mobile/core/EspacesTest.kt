@@ -25,10 +25,12 @@ class EspacesTest {
         }
     }
 
+    private fun me(role: String) = Me("u", "x@y.fr", "e", role, null, 1, "complete", "passkey", "mobile", false)
+
     private fun client(t: Transport) = ApiClient("https://etab.exemple", t, { "jeton" }, appli = "android/1.0 (build 1)", nouvelleCle = { "cle" })
 
     @Test
-    fun `l envoi au magasin ne porte jamais le jeton et finit par la validation`() = runBlocking {
+    fun `l envoi au magasin ne porte jamais le jeton et finit par la validation`(): Unit = runBlocking {
         val t = Faux()
         client(t).envoyerFichierEspace("e1", null, "a.pdf", "application/pdf", byteArrayOf(1, 2, 3))
         val (demande, envoi, fin) = t.recues
@@ -41,7 +43,7 @@ class EspacesTest {
     }
 
     @Test
-    fun `l adresse relative passe par l API avec la session`() = runBlocking {
+    fun `l adresse relative passe par l API avec la session`(): Unit = runBlocking {
         val t = Faux().apply { urlEnvoi = "/espaces/envoi/jt" }
         client(t).envoyerFichierEspace("e1", "d1", "a.pdf", null, byteArrayOf(1))
         val envoi = t.recues[1]

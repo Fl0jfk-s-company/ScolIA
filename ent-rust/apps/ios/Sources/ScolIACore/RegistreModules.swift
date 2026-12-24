@@ -37,6 +37,7 @@ public enum RegistreModules {
             .bulletins,
             .aFaire,
             .documents,
+            .espaces,
             .ecrireFamille,
             .examens,
             .factures,

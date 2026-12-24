@@ -38,6 +38,7 @@ enum RegistreEcrans {
             ecranBulletins,
             ecranAFaire,
             ecranDocuments,
+            ecranEspaces,
             ecranEcrireFamille,
             ecranExamens,
             ecranFactures,

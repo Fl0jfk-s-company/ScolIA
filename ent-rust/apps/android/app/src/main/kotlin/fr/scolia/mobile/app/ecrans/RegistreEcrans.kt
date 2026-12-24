@@ -42,6 +42,7 @@ object RegistreEcrans {
         ecranAFaire,
         ecranDocuments,
         ecranEcrireFamille,
+        ecranEspaces,
         ecranExamens,
         ecranFactures,
         ecranFinSeance,
