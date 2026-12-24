@@ -459,7 +459,11 @@ fn VoeuxAnnee(annee: Uuid, eleve: Uuid) -> impl IntoView {
     let version = RwSignal::new(0u32);
     let vue = LocalResource::new(move || {
         let _ = version.get();
-        async move { session::client().internat_voeux_famille(Some(annee), eleve).await }
+        async move {
+            session::client()
+                .internat_voeux_famille(Some(annee), eleve)
+                .await
+        }
     });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     view! {
