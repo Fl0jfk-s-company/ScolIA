@@ -156,6 +156,9 @@ pub struct ReglagesCampagneDto {
     /// Envoyer aux responsables sans compte un lien personnel pour lire la fiche.
     #[serde(default = "oui")]
     pub lien_sans_compte: bool,
+    /// Joindre le PDF (avis, décision, appel) au courriel des responsables. Il est rangé au dossier dans tous les cas.
+    #[serde(default = "oui")]
+    pub pdf_courriel: bool,
 }
 
 fn oui() -> bool {

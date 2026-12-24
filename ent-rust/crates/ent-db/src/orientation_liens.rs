@@ -93,6 +93,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let nom_etab = nom_etablissement_tx(&mut tx, etab).await?;
         let mut envois = Vec::new();
+        let mut deja: Vec<Uuid> = Vec::new();
         for id in fiches {
             let f = charger_fiche(&mut tx, etab, *id, true).await?;
             if !f.lien_sans_compte || f.majeur || f.retiree_le.is_some() {
@@ -133,6 +134,28 @@ impl PgEnt {
             .await
             .map_err(db)?;
             for (lien_famille, personne, email) in porteurs {
+                // Un lien déjà parti aujourd'hui et encore valable reste : relancer deux fois n'envoie pas deux courriels.
+                let envoye: Option<DateTime<Utc>> = sqlx::query_scalar(
+                    "SELECT envoye_le FROM orn_lien WHERE etablissement_id = $1 AND fiche_id = $2 AND lien_id = $3 AND etape = $4
+                        AND annule_le IS NULL AND envoye_le IS NOT NULL AND expire_le > $5",
+                )
+                .bind(etab)
+                .bind(f.id)
+                .bind(lien_famille)
+                .bind(&etape)
+                .bind(maintenant)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
+                if envoye.is_some_and(|e| {
+                    domain_eleve::horloge::date_paris(e)
+                        == domain_eleve::horloge::date_paris(maintenant)
+                }) {
+                    if !deja.contains(&f.id) {
+                        deja.push(f.id);
+                    }
+                    continue;
+                }
                 sqlx::query(
                     "UPDATE orn_lien SET annule_le = $5
                       WHERE etablissement_id = $1 AND fiche_id = $2 AND lien_id = $3 AND etape = $4 AND annule_le IS NULL",
@@ -174,12 +197,11 @@ impl PgEnt {
                         to: email,
                         subject: format!("{nom_etab} : fiche de dialogue d'orientation"),
                         body_text: format!(
-                            "Bonjour,\n\nLa fiche de dialogue d'orientation de {} attend les responsables.\n\n\
+                            "Bonjour,\n\nLa fiche de dialogue d'orientation de votre enfant attend les responsables.\n\n\
                              Consultez-la par ce lien personnel, valable jusqu'au {} : {url}\n\n\
                              Un code vous sera envoyé à cette adresse. Ce lien ne sert qu'à lire : pour répondre et signer, activez votre compte \
                              ENT auprès du secrétariat, ou remettez-lui le formulaire papier signé. \
                              Ne transférez pas ce message. Si vous n'êtes pas concerné(e), ignorez-le.",
-                            f.eleve_prenom,
                             domain_eleve::horloge::date_paris(expire).format("%d/%m/%Y"),
                         ),
                         attachments: Vec::new(),
@@ -189,7 +211,7 @@ impl PgEnt {
         }
         tx.commit().await.map_err(db)?;
 
-        let mut partis = Vec::new();
+        let mut partis = deja;
         for e in envois {
             let parti = matches!(self.mailer().send(e.mail).await, Ok(r) if self.envoi_reussi(&r));
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -442,6 +464,15 @@ impl PgEnt {
         let l = self
             .orn_lien_ouvrir(etab, id, jeton, code, maintenant)
             .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query("UPDATE orn_lien SET ouvert_le = $3 WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(id)
+            .bind(maintenant)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        tx.commit().await.map_err(db)?;
         let mut vue = self
             .orn_vue(etab, l.fiche, Qui::Parent, false, l.personne, maintenant)
             .await?;

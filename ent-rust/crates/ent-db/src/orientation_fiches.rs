@@ -83,6 +83,7 @@ pub(crate) struct Fiche {
     pub procedure_appel: String,
     pub passkey_exigee: bool,
     pub lien_sans_compte: bool,
+    pub pdf_courriel: bool,
     pub majeur: bool,
 }
 
@@ -91,7 +92,7 @@ const SQL_FICHE: &str = "SELECT f.id, f.campagne_id, f.eleve_id, e.nom AS eleve_
       WHERE a.etablissement_id = f.etablissement_id AND a.eleve_id = f.eleve_id AND a.annee_id = c.annee_id \
       ORDER BY a.date_debut DESC LIMIT 1) AS classe, \
     f.avis_eleve, f.retiree_le, c.libelle AS campagne, c.etat AS campagne_etat, an.libelle AS annee_libelle, \
-    c.delai_tacite_jours, c.delai_reponse_jours_ouvres, c.procedure_appel, c.passkey_exigee, c.lien_sans_compte, \
+    c.delai_tacite_jours, c.delai_reponse_jours_ouvres, c.procedure_appel, c.passkey_exigee, c.lien_sans_compte, c.pdf_courriel, \
     coalesce(e.date_naissance IS NOT NULL AND ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab(f.etablissement_id)), false) \
       OR EXISTS (SELECT 1 FROM ent_eleve_capacite k WHERE k.etablissement_id = f.etablissement_id AND k.eleve_id = f.eleve_id AND k.nature = 'emancipation' \
            AND k.levee_le IS NULL AND k.du <= ent_aujourdhui_etab(f.etablissement_id) AND (k.au IS NULL OR k.au > ent_aujourdhui_etab(f.etablissement_id))) AS majeur \
@@ -821,9 +822,9 @@ impl PgEnt {
             ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let n = sqlx::query("UPDATE orn_campagne SET delai_tacite_jours = $3, delai_reponse_jours_ouvres = $4, procedure_appel = $5, passkey_exigee = $6, lien_sans_compte = $7, version = version + 1, modifie_le = now() \
+        let n = sqlx::query("UPDATE orn_campagne SET delai_tacite_jours = $3, delai_reponse_jours_ouvres = $4, procedure_appel = $5, passkey_exigee = $6, lien_sans_compte = $7, pdf_courriel = $8, version = version + 1, modifie_le = now() \
               WHERE etablissement_id = $1 AND id = $2 AND etat IN ('brouillon', 'active', 'gelee')")
-            .bind(etab).bind(campagne).bind(r.delai_tacite_jours).bind(r.delai_reponse_jours_ouvres).bind(proc).bind(r.passkey_exigee).bind(r.lien_sans_compte).execute(&mut *tx).await.map_err(db)?.rows_affected();
+            .bind(etab).bind(campagne).bind(r.delai_tacite_jours).bind(r.delai_reponse_jours_ouvres).bind(proc).bind(r.passkey_exigee).bind(r.lien_sans_compte).bind(r.pdf_courriel).execute(&mut *tx).await.map_err(db)?.rows_affected();
         if n == 0 {
             return Err(conflit("campagne introuvable ou close"));
         }
@@ -844,7 +845,7 @@ impl PgEnt {
             self.orn_gerer(etab, acteur, role).await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let r: (i16, i16, String, bool, bool) = sqlx::query_as("SELECT delai_tacite_jours, delai_reponse_jours_ouvres, procedure_appel, passkey_exigee, lien_sans_compte FROM orn_campagne WHERE etablissement_id = $1 AND id = $2")
+        let r: (i16, i16, String, bool, bool, bool) = sqlx::query_as("SELECT delai_tacite_jours, delai_reponse_jours_ouvres, procedure_appel, passkey_exigee, lien_sans_compte, pdf_courriel FROM orn_campagne WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(campagne).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
         Ok(ReglagesCampagneDto {
             delai_tacite_jours: r.0,
@@ -852,6 +853,7 @@ impl PgEnt {
             procedure_appel: r.2,
             passkey_exigee: r.3,
             lien_sans_compte: r.4,
+            pdf_courriel: r.5,
         })
     }
 
@@ -1944,6 +1946,9 @@ impl PgEnt {
             evenement(&mut tx, etab, types::ORIENTATION_AVIS_PUBLIE, &f, acteur).await?;
         }
         tx.commit().await.map_err(db)?;
+        for id in &uniques {
+            self.orn_courrier(etab, *id, "fiche", acteur, None, maintenant).await;
+        }
         Ok(uniques.len() as i64)
     }
 
@@ -2042,6 +2047,7 @@ impl PgEnt {
         evenement(&mut tx, etab, types::ORIENTATION_DECISION, &f, acteur).await?;
         tx.commit().await.map_err(db)?;
         self.orn_liens_apres_geste(etab, &[f.id], acteur, maintenant).await;
+        self.orn_courrier(etab, f.id, "decision", acteur, None, maintenant).await;
         Ok(decision)
     }
 
@@ -2162,7 +2168,12 @@ impl PgEnt {
         }
         self.orn_ecrire_reponse(&mut tx, etab, &f, &faits, Signataire::Compte(acteur), accepte, motif, "en_ligne", None, acteur, maintenant)
             .await?;
-        tx.commit().await.map_err(db)
+        tx.commit().await.map_err(db)?;
+        if !accepte {
+            // La procédure d'appel va à celui qui fait appel.
+            self.orn_courrier(etab, f.id, "appel", acteur, Some(acteur), maintenant).await;
+        }
+        Ok(())
     }
 
     /// Écrit la réponse d'un responsable ; un refus ouvre l'appel s'il ne l'est pas déjà et prévient les autres.
@@ -2360,7 +2371,7 @@ impl PgEnt {
         }
     }
 
-    async fn orn_ranger_piece(
+    pub(crate) async fn orn_ranger_piece(
         &self,
         conn: &mut PgConnection,
         etab: Uuid,
@@ -2464,7 +2475,11 @@ impl PgEnt {
         }
         self.orn_ecrire_reponse(&mut tx, etab, &f, &faits, qui, s.accepte, motif, "papier", Some(piece), acteur, maintenant)
             .await?;
-        tx.commit().await.map_err(db)
+        tx.commit().await.map_err(db)?;
+        if !s.accepte {
+            self.orn_courrier(etab, f.id, "appel", acteur, Some(s.titulaire), maintenant).await;
+        }
+        Ok(())
     }
 
     /// Le délai de chaque responsable notifié est passé sans réponse : la direction le constate, motif à l'appui.
@@ -2654,7 +2669,9 @@ impl PgEnt {
         )
         .await?;
         evenement(&mut tx, etab, types::ORIENTATION_APPEL_DECIDE, &f, acteur).await?;
-        tx.commit().await.map_err(db)
+        tx.commit().await.map_err(db)?;
+        self.orn_courrier(etab, f.id, "fiche", acteur, None, maintenant).await;
+        Ok(())
     }
 
     // ───────────────────────── Documents ─────────────────────────
@@ -2672,21 +2689,28 @@ impl PgEnt {
         let f = self
             .orientation_dialogue_fiche_for_actor(etab, acteur, role, id, maintenant)
             .await?;
-        let lignes = lignes_pdf(&f, sorte)?;
-        let titre = match sorte {
-            "decision" => "Notification de la décision d'orientation",
-            "appel" => "Procédure d'appel",
-            _ => "Fiche de dialogue",
-        };
-        let meta = ent_pdf::Meta {
-            titre: format!("{titre} - {}", f.eleve_nom),
-            ..Default::default()
-        };
-        Ok((
-            format!("{sorte}-orientation.pdf"),
-            ent_pdf::rendre_lignes(meta, "Document établi par l'établissement", &lignes),
-        ))
+        let (_, nom_fichier, octets) = pdf_de_la_vue(&f, sorte)?;
+        Ok((nom_fichier, octets))
     }
+}
+
+/// Le PDF d'une vue : titre, nom du fichier et octets.
+pub(crate) fn pdf_de_la_vue(f: &FicheDto, sorte: &str) -> Result<(&'static str, String, Vec<u8>), EntDbError> {
+    let lignes = lignes_pdf(f, sorte)?;
+    let titre = match sorte {
+        "decision" => "Notification de la décision d'orientation",
+        "appel" => "Procédure d'appel",
+        _ => "Fiche de dialogue",
+    };
+    let meta = ent_pdf::Meta {
+        titre: format!("{titre} - {}", f.eleve_nom),
+        ..Default::default()
+    };
+    Ok((
+        titre,
+        format!("{sorte}-orientation.pdf"),
+        ent_pdf::rendre_lignes(meta, "Document établi par l'établissement", &lignes),
+    ))
 }
 
 /// Les lignes du document demandé ; la première est son titre.
