@@ -806,6 +806,47 @@ impl PgEnt {
         }
     }
 
+    /// Après une publication ou un retrait postérieur à l'arrêt : nouvelle version des bulletins déjà produits des
+    /// classes dont l'instantané a changé (seuls les bulletins dont le fond change sont réécrits).
+    pub(crate) async fn eva_refaire_bulletins(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        classes: &[(Uuid, Uuid)],
+        motif: &str,
+    ) -> Result<(), EntDbError> {
+        for (classe, periode) in classes {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let (du, au): (NaiveDate, NaiveDate) =
+                sqlx::query_as("SELECT date_debut, date_fin FROM ent_periode WHERE etablissement_id = $1 AND id = $2")
+                    .bind(etab)
+                    .bind(periode)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(db)?;
+            let eleves: Vec<Uuid> = self.eva_effectif(etab, Some(*classe), None, du, au).await?.into_iter().map(|e| e.0).collect();
+            let periodes: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT DISTINCT b.periode_id FROM ent_bulletin b
+                  WHERE b.etablissement_id = $1 AND ent_periode_de_note_pour_classe($1, b.periode_id, $2) = $3
+                    AND b.eleve_id = ANY($4)",
+            )
+            .bind(etab)
+            .bind(classe)
+            .bind(periode)
+            .bind(&eleves)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            tx.rollback().await.map_err(db)?;
+            for p in periodes {
+                let body = GenererBulletinsBody { classe_id: *classe, periode_id: p, motif: Some(motif.chars().take(500).collect()) };
+                self.generer_bulletins_for_actor(etab, acteur, role, &body).await?;
+            }
+        }
+        Ok(())
+    }
+
     /// EVA-10 / EVA-14 : génère les bulletins d'une classe (nouvelle version si le fond a changé).
     pub async fn generer_bulletins_for_actor(
         &self,

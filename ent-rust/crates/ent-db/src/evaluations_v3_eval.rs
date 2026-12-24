@@ -18,6 +18,7 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::evaluations_v8::{classes_arretees_tx, exiger_publication_apres_arret, reprendre_instantanes_tx};
 use crate::evaluations::{conflit, db, introuvable, refus};
 use crate::evaluations_v3::types_v3;
 use crate::outbox::Publier;
@@ -643,6 +644,9 @@ impl PgEnt {
             .eva_v3_acces(etab, acteur, role, cours_id, jour)
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let arretees = classes_arretees_tx(&mut tx, etab, evaluation_id).await?;
+        let motif_saisi = body.motif.as_deref().map(str::trim).unwrap_or("");
+        let mut reprises = Vec::new();
         let ev = sqlx::query(
             "SELECT etat, publiee_le, cree_par, premiere_publiee_le FROM eva_evaluation
               WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
@@ -669,6 +673,9 @@ impl PgEnt {
                     maintenant.signed_duration_since(premiere.unwrap_or(p)) <= Duration::hours(24);
                 if !(acces.corriger || (peut_publier && dans_les_24h)) {
                     return Err(EntDbError::Forbidden);
+                }
+                if !arretees.is_empty() {
+                    exiger_publication_apres_arret(&arretees, acces.corriger, motif_saisi)?;
                 }
                 let motif = body.motif.as_deref().map(str::trim).unwrap_or("");
                 if motif.chars().count() < 3 || motif.chars().count() > 500 {
@@ -706,9 +713,11 @@ impl PgEnt {
                     acteur,
                 )
                 .await?;
+                reprises = reprendre_instantanes_tx(&mut tx, etab, evaluation_id, None, Some(acteur), "publication retirée après l'arrêt").await?;
             }
             action => {
-                if !peut_publier {
+                let apres_arret = !arretees.is_empty() && matches!(action, "maintenant" | "programmer");
+                if !(peut_publier || (apres_arret && acces.corriger)) {
                     return Err(EntDbError::Forbidden);
                 }
                 if etat != "ouverte" {
@@ -718,6 +727,12 @@ impl PgEnt {
                     return Err(refus(
                         "cette évaluation est déjà publiée : retirez d'abord sa publication",
                     ));
+                }
+                if apres_arret && publiee.is_none() {
+                    if action == "programmer" {
+                        return Err(refus("les notes sont arrêtées : la publication ne se programme plus, publiez avec un motif"));
+                    }
+                    exiger_publication_apres_arret(&arretees, acces.corriger, motif_saisi)?;
                 }
                 match action {
                     "maintenant" => {
@@ -741,7 +756,7 @@ impl PgEnt {
                                 evaluation_id,
                                 "publiee",
                                 None,
-                                None,
+                                apres_arret.then_some(motif_saisi),
                                 Some(acteur),
                             )
                             .await?;
@@ -753,6 +768,7 @@ impl PgEnt {
                                 acteur,
                             )
                             .await?;
+                            reprises = reprendre_instantanes_tx(&mut tx, etab, evaluation_id, None, Some(acteur), "publication après l'arrêt").await?;
                         }
                     }
                     "programmer" => {
@@ -852,6 +868,15 @@ impl PgEnt {
             }
         }
         tx.commit().await.map_err(db)?;
+        if !reprises.is_empty() {
+            // La publication est faite ; les bulletins déjà produits reçoivent une nouvelle version avec son motif.
+            self.eva_refaire_bulletins(etab, acteur, role, &reprises, &format!("Après l'arrêt des notes : {motif_saisi}"))
+                .await
+                .map_err(|e| {
+                    tracing::warn!("bulletins non refaits après publication : {e}");
+                    refus("la publication est faite et l'instantané repris, mais le bulletin n'a pas pu être refait : générez-le de nouveau")
+                })?;
+        }
         self.eva_v3_colonne(etab, acteur, role, evaluation_id, jour, maintenant)
             .await
     }
@@ -876,6 +901,8 @@ impl PgEnt {
             "SELECT id, cree_par FROM eva_evaluation
               WHERE etablissement_id = $1 AND etat = 'ouverte' AND publiee_le IS NULL
                 AND publication = 'programmee' AND publication_prevue_le <= $2
+                AND NOT EXISTS (SELECT 1 FROM eva_grille_eleves(eva_evaluation.etablissement_id, eva_evaluation.id) g
+                                 WHERE g.classe_id IS NOT NULL AND g.etat <> 'ouverte')
               ORDER BY publication_prevue_le, id FOR UPDATE",
         )
         .bind(etab)
@@ -897,6 +924,8 @@ impl PgEnt {
                 AND e.retiree_le IS NULL AND NOT e.en_cours_de_correction
                 AND g.delai_publication_max_jours IS NOT NULL
                 AND e.date_eval + g.delai_publication_max_jours::int <= $2
+                AND NOT EXISTS (SELECT 1 FROM eva_grille_eleves(e.etablissement_id, e.id) g
+                                 WHERE g.classe_id IS NOT NULL AND g.etat <> 'ouverte')
                 AND EXISTS (SELECT 1 FROM eva_resultat r WHERE r.etablissement_id = e.etablissement_id
                                                           AND r.evaluation_id = e.id)
               ORDER BY e.date_eval, e.id FOR UPDATE OF e",
@@ -921,6 +950,8 @@ impl PgEnt {
                 AND g.delai_publication_max_jours IS NOT NULL
                 AND e.date_eval + g.delai_publication_max_jours::int - 2 <= $2
                 AND e.date_eval + g.delai_publication_max_jours::int > $2
+                AND NOT EXISTS (SELECT 1 FROM eva_grille_eleves(e.etablissement_id, e.id) g
+                                 WHERE g.classe_id IS NOT NULL AND g.etat <> 'ouverte')
                 AND EXISTS (SELECT 1 FROM eva_resultat r WHERE r.etablissement_id = e.etablissement_id
                                                           AND r.evaluation_id = e.id)
               ORDER BY e.date_eval, e.id FOR UPDATE OF e",

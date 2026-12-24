@@ -812,9 +812,19 @@ async fn periode_complete_de_la_grille_au_bulletin_et_a_l_export() {
         Err(EntDbError::Domain(DomainError::NotFound))
     ));
 
-    // Le bulletin est un document visible des familles : il n'entre que les évaluations PUBLIÉES. Le professeur publie le
-    // second devoir avant l'arrêt (en pratique : « publié à l'arrêt des notes »).
-    ent.publier_devoir_for_actor(etab, prof, "prof", d2.id).await.unwrap();
+    // Le bulletin est un document visible des familles : il n'entre que les évaluations PUBLIÉES. Les notes sont
+    // arrêtées : publier le second devoir est une correction, refusée au professeur, faite par la direction avec un motif.
+    assert!(ent.publier_devoir_for_actor(etab, prof, "prof", d2.id).await.is_err());
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let publication = ent_types::evaluations_v3::PublierV3Body {
+        action: "maintenant".into(),
+        prevue_le: None,
+        prevue_locale: None,
+        motif: Some("devoir rendu après l'arrêt".into()),
+    };
+    ent.eva_v3_publier_for_actor(etab, cast.direction.user_id, "direction", jour, maintenant_t(), d2.id, &publication)
+        .await
+        .unwrap();
 
     // Bulletin : impossible tant que la période n'est pas fermée.
     let gen_body = GenererBulletinsBody { classe_id: m.classe, periode_id: m.periode, motif: None };

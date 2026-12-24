@@ -34,7 +34,7 @@ use uuid::Uuid;
 
 use crate::evaluations::{conflit, db, introuvable, refus, texte_borne};
 use crate::evaluations_v1::{
-    moyennes_arret_tx, moyennes_tx, periode_eleve_tx, regles_tx, types_v1, Attendu, EcrireResultat, MoyennesEleve,
+    moyennes_tx, periode_eleve_tx, regles_tx, types_v1, Attendu, EcrireResultat, MoyennesEleve,
     PeriodeEleve, SourceResultat,
 };
 use crate::evaluations_v3::types_v3;
@@ -331,12 +331,14 @@ fn empreinte(lignes: &[LigneCalc], appreciations: &[(Uuid, i32)]) -> String {
     format!("{:x}", h.finalize())
 }
 
-/// Calcule ce que serait l'instantané de la classe maintenant (moteur du personnel : toutes les évaluations ouvertes).
+/// Calcule ce que serait l'instantané de la classe maintenant (évaluations publiées : la moyenne des familles).
 async fn calculer_tx(tx: &mut TenantTx<'_>, etab: Uuid, cp: &ClassePeriode) -> Result<Calcul, EntDbError> {
     let eleves = eleves_classe_tx(tx, etab, cp).await?;
     let mut lignes = Vec::new();
     for eleve in &eleves {
-        let m = moyennes_arret_tx(tx, etab, *eleve, cp.periode_id).await?;
+        // Les évaluations publiées seulement, comme la famille et le bulletin : l'arrêt vient de publier tout ce qui
+        // devait l'être ; une évaluation partagée encore attendue entrera à la reprise de l'instantané.
+        let m = moyennes_tx(tx, etab, *eleve, cp.periode_id, true).await?;
         lignes.extend(lignes_eleve(*eleve, &m));
     }
     let appreciations: Vec<(Uuid, i32)> = sqlx::query_as(
@@ -476,6 +478,71 @@ async fn reversionner_tx(
     Ok(Some(v))
 }
 
+/// Classes du public d'une évaluation dont les notes sont arrêtées (ou plus) : `(classe, période, état)`.
+pub(crate) async fn classes_arretees_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    evaluation: Uuid,
+) -> Result<Vec<(Uuid, Uuid, String)>, EntDbError> {
+    sqlx::query_as(
+        "SELECT DISTINCT g.classe_id, g.periode_id, g.etat FROM eva_grille_eleves($1, $2) g
+          WHERE g.classe_id IS NOT NULL AND g.periode_id IS NOT NULL AND g.etat <> 'ouverte'
+          ORDER BY g.classe_id, g.periode_id",
+    )
+    .bind(etab)
+    .bind(evaluation)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db)
+}
+
+/// Après une publication ou un retrait : nouvelle version de l'instantané de chaque classe arrêtée du public (sauf
+/// `sauf`), si elle en a un, n'est pas close et que ses moyennes changent. Rend les classes reprises avec leur période.
+pub(crate) async fn reprendre_instantanes_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    evaluation: Uuid,
+    sauf: Option<Uuid>,
+    par: Option<Uuid>,
+    motif: &str,
+) -> Result<Vec<(Uuid, Uuid)>, EntDbError> {
+    let mut reprises = Vec::new();
+    for (classe, periode, _) in classes_arretees_tx(tx, etab, evaluation).await? {
+        if Some(classe) == sauf {
+            continue;
+        }
+        let cp = classe_periode_tx(tx, etab, periode, classe, true).await?;
+        if !(1..=3).contains(&rang(&cp.etat)) || derniere_version_tx(tx, etab, &cp).await?.is_none() {
+            continue;
+        }
+        if prendre_instantane_tx(tx, etab, &cp, par, Some(motif), false).await?.2 {
+            reprises.push((classe, periode));
+        }
+    }
+    Ok(reprises)
+}
+
+/// Après l'arrêt, publier ou retirer une évaluation est une correction : droit `notes.corriger`, motif écrit, et jamais
+/// sur une période dont le conseil est tenu.
+pub(crate) fn exiger_publication_apres_arret(
+    arretees: &[(Uuid, Uuid, String)],
+    corriger: bool,
+    motif: &str,
+) -> Result<(), EntDbError> {
+    if !corriger {
+        return Err(refus(
+            "les notes sont arrêtées : la direction seule publie ou retire une évaluation, comme une correction",
+        ));
+    }
+    for (_, _, etat) in arretees {
+        exiger_fenetre_correction(etat)?;
+    }
+    if !(3..=500).contains(&motif.chars().count()) {
+        return Err(refus("les notes sont arrêtées : un motif écrit de 3 à 500 caractères est obligatoire"));
+    }
+    Ok(())
+}
+
 /// Publication à l'arrêt (R-V9) puis instantané (forcé : chaque arrêt a sa version). Rend (publiées, version, empreinte).
 async fn finaliser_arret_tx(
     tx: &mut TenantTx<'_>,
@@ -488,7 +555,8 @@ async fn finaliser_arret_tx(
     let mut publiees = 0i64;
     // Contre-revue V8, E1 (défaut prudent, D-069) : une évaluation dont le public compte une autre classe encore
     // ouverte n'est pas publiée par cet arrêt : ses familles la verraient avant la date d'arrêt de leur classe (R-V7).
-    // Elle le sera à l'arrêt de la dernière classe de son public. L'instantané de cette classe la compte déjà.
+    // Elle le sera à l'arrêt de la dernière classe de son public ; les instantanés des classes déjà arrêtées sont alors
+    // repris.
     // PE01 : un arrêt ne met jamais en ligne une évaluation retirée ou « en cours de correction » : elle reste cachée et
     // ne compte pas dans les moyennes arrêtées. Le professeur ou la direction la publie avant l'arrêt pour qu'elle compte.
     for e in evaluations
@@ -507,6 +575,7 @@ async fn finaliser_arret_tx(
         .flatten();
         publier_auto(tx, etab, e.evaluation_id, maintenant, "publiee_auto_arret").await?;
         publier_evt_sys(tx, etab, types_v3::EVALUATION_PUBLIEE, e.evaluation_id, auteur).await?;
+        reprendre_instantanes_tx(tx, etab, e.evaluation_id, Some(cp.classe_id), par, "évaluation partagée publiée").await?;
         publiees += 1;
     }
     let premiere = derniere_version_tx(tx, etab, cp).await?.is_none();
@@ -703,9 +772,9 @@ async fn ecrire_avec_effet_tx(
     corps: &EcrireResultat,
     attendu: Attendu,
 ) -> Result<(crate::evaluations_v1::ResultatEcrit, EffetCorrectionDto), EntDbError> {
-    let avant = moyennes_arret_tx(tx, etab, corps.eleve_id, cible.periode.periode_id).await?;
+    let avant = moyennes_tx(tx, etab, corps.eleve_id, cible.periode.periode_id, false).await?;
     let ecrit = PgEnt::ecrire_resultat_tx(tx, etab, acteur, true, jour, corps, attendu).await?;
-    let apres = moyennes_arret_tx(tx, etab, corps.eleve_id, cible.periode.periode_id).await?;
+    let apres = moyennes_tx(tx, etab, corps.eleve_id, cible.periode.periode_id, false).await?;
     let generale_avant = avant.generale.affichee_m;
     let generale_apres = apres.generale.affichee_m;
     let seuils = seuils_franchis(generale_avant, generale_apres);
@@ -1148,7 +1217,7 @@ impl PgEnt {
         let partagees = evaluations.iter().filter(|e| e.a_publier && e.attend_autres_classes).count();
         if partagees > 0 {
             avertissements.push(format!(
-                "{partagees} évaluation(s) partagée(s) avec une classe encore ouverte ne seront publiées qu'à l'arrêt de la dernière classe de leur public ; elles comptent déjà dans les moyennes de cette classe."
+                "{partagees} évaluation(s) partagée(s) avec une classe encore ouverte ne seront publiées qu'à l'arrêt de la dernière classe de leur public ; elles ne compteront dans les moyennes de cette classe qu'à ce moment-là."
             ));
         }
         if rang(&cp.etat) > 0 {
