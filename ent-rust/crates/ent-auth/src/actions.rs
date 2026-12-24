@@ -1084,6 +1084,9 @@ pub enum Action {
     /// Socle 22, lot C1 (CMP-111, CMP-112) : régler, par niveau et pour l'année, le mode (notes, positionnements), l'échelle et la
     /// méthode de synthèse ; figés au premier arrêt des notes (R-C4). Direction.
     CompetencesParametrer,
+    /// Socle 22, lot C3c (CMP-116) : déclarer les projets de l'année (EPI, AP, parcours). Direction et professeurs (dont les
+    /// professeurs principaux). Le rattachement d'un élève reste gardé élève par élève (`competences.evaluer`).
+    CompetencesProjetDeclarer,
     /// Socle 45 (CDI), lot BIB0 : consulter le catalogue, les notices et les exemplaires (aucune donnée d'emprunteur).
     CdiLire,
     /// Socle 45, lot BIB0 (CDI-100 à CDI-103) : activer le module, régler le mode, déclarer les localisations.
@@ -1095,6 +1098,15 @@ pub enum Action {
     /// Socle 45, lot BIB2 (CDI-150 à CDI-170) : cartes d'emprunteur, prêt, retour, prolongation au comptoir ; identité
     /// minimale de l'emprunteur (R-CDI21). Jamais la direction par défaut : les lectures d'un élève ne la regardent pas (R-CDI1).
     CdiPreter,
+    // ── Socle 31 : automatisations (`31_AUTOMATISATIONS.md` §8) ──
+    /// Voir la page « Ce que ScolIA fait automatiquement ici » (AUT-100).
+    AutomatismesLire,
+    /// Activer, désactiver et régler les automatismes réglables de l'établissement (AUT-101, AUT-102).
+    AutomatismesRegler,
+    /// Rédiger une règle de l'établissement (AUT-110).
+    AutomatismesCreer,
+    /// Valider (activer) une règle rédigée par une autre personne (AUT-111, quatre yeux).
+    AutomatismesValider,
     /// Socle 26, lot B5c : consulter, **sans export**, les demandes pseudonymisées du fonds social dont on est membre de la
     /// commission (`brs_fonds_membre`). Donné par l'appartenance à la commission, jamais par un rôle ; chaque lecture est journalisée.
     BoursesCommissionLire,
@@ -1216,11 +1228,17 @@ impl Action {
         OrientationParametrer,
         CompetencesLire,
         CompetencesParametrer,
+        CompetencesProjetDeclarer,
         CdiLire,
         CdiParametrer,
         CdiCataloguer,
         CdiExemplaires,
         CdiPreter,
+        // Socle 31.
+        AutomatismesLire,
+        AutomatismesRegler,
+        AutomatismesCreer,
+        AutomatismesValider,
         // Transverse « individu » (2026-11-27) : hors des 53 historiques et hors de la fin du tableau (positions testées).
         PersonnesIndividuRelier,
         PersonnesIndividuLever,
@@ -1676,6 +1694,7 @@ impl Action {
             Self::OrientationParametrer => "orientation.parametrer",
             Self::CompetencesLire => "competences.lire",
             Self::CompetencesParametrer => "competences.parametrer",
+            Self::CompetencesProjetDeclarer => "competences.projet_declare",
             Self::CdiLire => "cdi.lire",
             Self::CdiParametrer => "cdi.parametrer",
             Self::CdiCataloguer => "cdi.cataloguer",
@@ -2139,6 +2158,10 @@ impl Action {
             Self::SanteRegistreLire => "sante.registre.lire",
             Self::SantePremiersSecours => "sante.premiers_secours",
             Self::SanteMouvementsLire => "sante.mouvements.lire",
+            Self::AutomatismesLire => "automatismes.lire",
+            Self::AutomatismesRegler => "automatismes.regler",
+            Self::AutomatismesCreer => "automatismes.creer",
+            Self::AutomatismesValider => "automatismes.valider",
             Self::BoursesCommissionLire => "bourses.commission_lire",
             Self::EquipesGerer => "equipes.gerer",
             Self::SignatureHabiliter => "signature.habiliter",
@@ -2165,6 +2188,7 @@ impl Action {
             Self::OrientationParametrer => "Paramétrer l'orientation de l'année (réglages, fiche Avenir, avis du chef)",
             Self::CompetencesLire => "Consulter le référentiel national et les référentiels de compétences de l'établissement",
             Self::CompetencesParametrer => "Régler le mode, l'échelle et la méthode de synthèse des compétences pour l'année",
+            Self::CompetencesProjetDeclarer => "Déclarer les projets de l'année (EPI, AP, parcours)",
             Self::CdiLire => "Consulter le catalogue et les exemplaires du CDI",
             Self::CdiParametrer => "Paramétrer le CDI (activation, mode, localisations)",
             Self::CdiCataloguer => "Cataloguer : notices, auteurs, sujets et séries du CDI",
@@ -2630,6 +2654,10 @@ impl Action {
             Self::SanteRegistreLire => "Consulter et exporter le registre des mouvements et urgences (chaque lecture est tracée)",
             Self::SantePremiersSecours => "Saisir un mouvement de premiers secours quand l'infirmerie est fermée (codes, sans texte libre)",
             Self::SanteMouvementsLire => "Voir qui est à l'infirmerie maintenant, sans motif ni soin",
+            Self::AutomatismesLire => "Voir ce que ScolIA fait automatiquement dans l'établissement",
+            Self::AutomatismesRegler => "Activer, désactiver et régler les automatismes réglables",
+            Self::AutomatismesCreer => "Rédiger une règle automatique de l'établissement",
+            Self::AutomatismesValider => "Valider une règle automatique rédigée par une autre personne",
             Self::BoursesCommissionLire => "Consulter, sans export, les demandes pseudonymisées du fonds social dont on est membre de la commission",
             Self::EquipesGerer => "Constituer, modifier et clore les équipes (conseil pédagogique, cellule de veille, équipe éducative) — sans droit sur les élèves",
             Self::SignatureHabiliter => "Habiliter à signer au nom de l'établissement et organiser l'intérim de direction",
@@ -2692,6 +2720,7 @@ impl Action {
             Self::ImmobilisationsLire => &[Self::ImmobilisationsGerer],
             // Socle 6 (§14.2) : inclusions explicites, aucune autre.
             Self::PersonnelsLire => &[Self::PersonnelsGerer],
+            Self::AutomatismesLire => &[Self::AutomatismesRegler],
             Self::PersonnelsServicesLire => &[Self::ServicesGerer],
             // Socle 49 (§22.1) : gérer un dossier RH inclut le lire ; gérer la rémunération de référence inclut la comparer.
             Self::RhDossierLire => &[Self::RhDossierGerer],
@@ -2827,6 +2856,7 @@ impl Action {
             | Self::OrientationParametrer
             | Self::CompetencesLire
             | Self::CompetencesParametrer
+            | Self::CompetencesProjetDeclarer
             | Self::CdiLire
             | Self::CdiParametrer
             | Self::CdiCataloguer
@@ -3083,6 +3113,10 @@ impl Action {
             | Self::MessagerieBoiteTraiter
             | Self::MessagerieMessageTelSaisir
             | Self::MessagerieLotEnvoyer
+            | Self::AutomatismesLire
+            | Self::AutomatismesRegler
+            | Self::AutomatismesCreer
+            | Self::AutomatismesValider
             | Self::AccesRevue => &[Portee::Etablissement],
             // Socle 5, S6 : affecter peut être délégué à des classes ou groupes désignés (un adjoint « niveau 6e ») ;
             // composer son groupe : établissement, mes groupes, désignés.
@@ -3245,14 +3279,25 @@ impl Portee {
     }
 }
 
+/// Tests : le modèle par défaut sans le droit d'utiliser les espaces (seul droit propre de l'élève, lot ET2b).
+#[cfg(test)]
+fn sans_espaces(v: Vec<(Action, Portee)>) -> Vec<(Action, Portee)> {
+    v.into_iter().filter(|(a, _)| *a != Action::EspacesUtiliser).collect()
+}
+
 /// Droits du modèle par défaut d'un profil historique. Reproduit exactement les
 /// capacités de [`Role`] (`can_*`) et la règle « professeur → ses élèves ».
-/// Familles et élèves : aucun droit paramétrable (garde-fou 1).
+/// Familles et élèves : aucun droit paramétrable (garde-fou 1), sauf pour l'élève : utiliser les espaces dont il est membre.
 pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     use Action::*;
     let etab = |a: Action| (a, Portee::Etablissement);
     let mut d: Vec<(Action, Portee)> = Vec::new();
     if !role.is_staff() {
+        // Socle 32, lot ET2b : le seul droit propre de l'élève est d'utiliser les espaces dont il est membre (le rôle d'espace
+        // est relu en base dans chaque commande) ; les familles n'ont rien (R-ET33).
+        if role == Role::Eleve {
+            d.push(etab(EspacesUtiliser));
+        }
         return d;
     }
     // Référentiel scolaire : lecture pour tout le personnel, gestion Admin / Direction /
@@ -3302,6 +3347,7 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     socle_n1_demandes(role, &mut d);
     socle_20_cahier(role, &mut d);
     socle_06_personnels(role, &mut d);
+    socle_31_automatismes(role, &mut d);
     socle_07_documents(role, &mut d);
     socle_18_formulaires(role, &mut d);
     socle_22_competences(role, &mut d);
@@ -4215,6 +4261,16 @@ fn socle_12_assiduite(role: Role, d: &mut Vec<(Action, Portee)>) {
 /// ne s'y croisent pas (règle 21). La direction gère le module et compose le cercle, sans aucun droit sur le contenu
 /// (R-S1) ; l'infirmerie lit le niveau et le journal des accès (titulaire du cercle, contrôlé par le service) ; la vie
 /// scolaire ouvre la fiche minimale en urgence. **Personne** n'atteste l'avis du DPO par défaut.
+/// Socle 31 : la transparence des automatismes et leur réglage appartiennent à l'administration et à la direction.
+fn socle_31_automatismes(role: Role, d: &mut Vec<(Action, Portee)>) {
+    if matches!(role, Role::Admin | Role::Direction) {
+        d.push((Action::AutomatismesLire, Portee::Etablissement));
+        d.push((Action::AutomatismesRegler, Portee::Etablissement));
+        d.push((Action::AutomatismesCreer, Portee::Etablissement));
+        d.push((Action::AutomatismesValider, Portee::Etablissement));
+    }
+}
+
 fn socle_34_sante_s1(role: Role, d: &mut Vec<(Action, Portee)>) {
     use Action::*;
     let etab = |a: Action| (a, Portee::Etablissement);
@@ -4616,6 +4672,12 @@ fn socle_07_documents(role: Role, d: &mut Vec<(Action, Portee)>) {
 fn socle_32_espaces(role: Role, d: &mut Vec<(Action, Portee)>) {
     use Action::*;
     let etab = |a: Action| (a, Portee::Etablissement);
+    // Lot ET2b : l'élève utilise les espaces de cours dont il est membre (jamais d'espace libre, de partage ni de journal) ;
+    // le rôle d'espace est relu en base dans chaque commande. Les familles n'ont rien (R-ET33).
+    if role == Role::Eleve {
+        d.push(etab(EspacesUtiliser));
+        return;
+    }
     d.push(etab(EspacesUtiliser));
     d.push(etab(EspacesCreer));
     d.push(etab(EspacesPartager));
@@ -4630,6 +4692,10 @@ fn socle_22_competences(role: Role, d: &mut Vec<(Action, Portee)>) {
     if matches!(role, Role::Admin | Role::Direction) {
         d.push((Action::CompetencesReferentielsGerer, Portee::Etablissement));
         d.push((Action::CompetencesParametrer, Portee::Etablissement));
+    }
+    // Déclarer un projet de l'année (CMP-116) : direction et professeurs.
+    if matches!(role, Role::Admin | Role::Direction | Role::Prof) {
+        d.push((Action::CompetencesProjetDeclarer, Portee::Etablissement));
     }
     // Consulter les référentiels : le personnel qui lit les notes (professeurs, vie scolaire, secrétariat, direction).
     if role.can_read_notes_staff() {
@@ -4897,8 +4963,8 @@ mod tests {
         assert_eq!(a(Role::Cpe, InscriptionsValider), None);
         assert_eq!(a(Role::Cpe, InscriptionsGerer), None);
         assert_eq!(a(Role::Compta, ImportsAppliquer), None);
-        assert!(modele_par_defaut(Role::Parent).is_empty());
-        assert!(modele_par_defaut(Role::Eleve).is_empty());
+        assert!(sans_espaces(modele_par_defaut(Role::Parent)).is_empty());
+        assert!(sans_espaces(modele_par_defaut(Role::Eleve)).is_empty());
         // Chaque droit d'un modèle respecte les portées admises.
         for r in [
             Role::Admin,
@@ -5778,7 +5844,7 @@ mod oracle_a1 {
         }
         assert!(modele_par_defaut(Role::Direction).iter().any(|(a, _)| *a == Action::ResponsablesAccesUrgence));
         // Familles et élèves : aucun droit paramétrable.
-        assert!(modele_par_defaut(Role::Parent).is_empty() && modele_par_defaut(Role::Eleve).is_empty());
+        assert!(sans_espaces(modele_par_defaut(Role::Parent)).is_empty() && sans_espaces(modele_par_defaut(Role::Eleve)).is_empty());
     }
 
     /// Socle 19, lot AG1 : modèles par défaut des actions `agenda.*` (`19_AGENDA_RDV.md` §21.1).
@@ -5792,7 +5858,7 @@ mod oracle_a1 {
             assert!(a(r, AgendaLireStructure), "{r:?} agenda.lire_structure");
         }
         for r in [Role::Parent, Role::Eleve] {
-            assert!(modele_par_defaut(r).is_empty(), "{r:?} : aucun droit paramétrable");
+            assert!(sans_espaces(modele_par_defaut(r)).is_empty(), "{r:?} : aucun droit paramétrable");
         }
         // Publier à une audience : direction et CPE ; pas un professeur ni l'accueil.
         for (r, attendu) in [(Role::Admin, true), (Role::Direction, true), (Role::Cpe, true), (Role::Prof, false), (Role::Accueil, false), (Role::Administratif, false)] {
@@ -5950,7 +6016,7 @@ mod oracle_a1 {
             assert!(a(r, VoyagesAnnuaire), "{r:?} voyages.annuaire");
         }
         for r in [Role::Parent, Role::Eleve] {
-            assert!(modele_par_defaut(r).is_empty(), "{r:?} : aucun droit paramétrable");
+            assert!(sans_espaces(modele_par_defaut(r)).is_empty(), "{r:?} : aucun droit paramétrable");
         }
         // Création : professeurs, CPE, secrétariat, direction ; pas l'accueil ni la comptabilité.
         for (r, attendu) in [
@@ -6037,10 +6103,10 @@ mod oracle_a1 {
             }
             assert_eq!(a(r, EspacesJournalLire), r == Role::Direction, "{r:?} journal");
         }
-        for r in [Role::Parent, Role::Eleve] {
-            for x in [EspacesUtiliser, EspacesCreer, EspacesPartager, EspacesJournalLire] {
-                assert!(!a(r, x), "{r:?} {}", x.code());
-            }
+        // Lot ET2b : l'élève utilise les espaces de cours ; ni création, ni partage, ni journal. Les familles n'ont rien.
+        for x in [EspacesUtiliser, EspacesCreer, EspacesPartager, EspacesJournalLire] {
+            assert!(!a(Role::Parent, x), "Parent {}", x.code());
+            assert_eq!(a(Role::Eleve, x), x == EspacesUtiliser, "Eleve {}", x.code());
         }
         for x in [EspacesUtiliser, EspacesCreer, EspacesPartager, EspacesJournalLire] {
             assert_eq!(Action::parse(x.code()), Some(x));
