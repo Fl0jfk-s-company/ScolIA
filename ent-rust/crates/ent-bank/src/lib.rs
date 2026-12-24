@@ -8,6 +8,8 @@
 //! Lab : dry-run (`ENT_BANK_DRY_RUN=1`) — parse + match, pas d'API bancaire.
 //! Live : `ENT_BANK_LIVE=1` + secrets provider (branchement ultérieur).
 
+pub mod releve;
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 

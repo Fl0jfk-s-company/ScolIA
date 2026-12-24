@@ -272,10 +272,14 @@ pub fn decision_expiree(
     maintenant: DateTime<Utc>,
 ) -> bool {
     use chrono::Datelike;
-    // L'année scolaire commence le 1er septembre (CK-36 : expiré au 31 août).
-    let annee = |d: NaiveDate| if d.month() >= 9 { d.year() } else { d.year() - 1 };
+    // L'année scolaire s'achève le 31 août (CK-36 : expiré au 31 août). Une décision **prise en août** (campagne de
+    // renouvellement de rentrée, FO8) vaut pour l'année qui commence : elle court jusqu'au 31 août suivant.
+    let fin_annee = |d: NaiveDate| {
+        let annee = if d.month() <= 7 { d.year() } else { d.year() + 1 };
+        NaiveDate::from_ymd_opt(annee, 8, 31).unwrap_or(d)
+    };
     match validite {
-        "annee_scolaire" => annee(decide_le) != annee(jour),
+        "annee_scolaire" => jour > fin_annee(decide_le),
         "jusqu_a" => valide_jusqu_au.is_some_and(|fin| jour > fin),
         "evenement" => evenement_fin.is_some_and(|fin| maintenant > fin),
         _ => false,
@@ -704,6 +708,10 @@ mod tests {
         assert!(decision_expiree("annee_scolaire", j(2027, 6, 10), j(2027, 9, 1), None, None, maintenant));
         // Accord d'octobre : valable jusqu'à fin août suivant.
         assert!(!decision_expiree("annee_scolaire", j(2026, 10, 1), j(2027, 8, 31), None, None, maintenant));
+        // Une décision d'août vaut pour l'année qui commence (renouvellement de rentrée, FO8).
+        assert!(!decision_expiree("annee_scolaire", j(2027, 8, 20), j(2028, 8, 31), None, None, maintenant));
+        assert!(decision_expiree("annee_scolaire", j(2027, 8, 20), j(2028, 9, 1), None, None, maintenant));
+        assert!(!decision_expiree("annee_scolaire", j(2027, 8, 20), j(2027, 9, 15), None, None, maintenant));
         assert!(decision_expiree("jusqu_a", j(2026, 10, 1), j(2027, 1, 2), Some(j(2027, 1, 1)), None, maintenant));
         assert!(!decision_expiree("sans_terme", j(2020, 1, 1), j(2030, 1, 1), None, None, maintenant));
         let fin = maintenant - chrono::Duration::hours(1);
