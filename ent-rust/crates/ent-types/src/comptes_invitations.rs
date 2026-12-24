@@ -4,18 +4,19 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-/// Ce que désigne une ligne : un compte déjà créé jamais activé, ou un élève qui n'a pas encore de compte.
+/// Ce que désigne une ligne : un compte déjà créé jamais activé, un élève ou un responsable sans compte.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GenreEnAttente {
     Compte,
     EleveSansCompte,
+    ResponsableSansCompte,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CompteEnAttenteDto {
     pub genre: GenreEnAttente,
-    /// Identifiant du compte (`compte`) ou de l'élève (`eleve_sans_compte`).
+    /// Identifiant du compte, de l'élève ou de la fiche personne du responsable, selon le genre.
     pub id: Uuid,
     pub nom: String,
     /// `parent`, `eleve`, ou le rôle du personnel.
@@ -24,7 +25,8 @@ pub struct CompteEnAttenteDto {
     /// Dernier lien d'activation réellement parti.
     pub dernier_envoi: Option<DateTime<Utc>>,
     pub lien_expire_le: Option<DateTime<Utc>>,
-    /// `a_envoyer`, `recent` (moins de 24 h) ou `adresse_manquante`.
+    /// `a_envoyer`, `recent` (moins de 24 h), `adresse_manquante`, `adresse_responsable`, `adresse_partagee`,
+    /// `adresse_deja_utilisee` ou `invitation_en_cours`.
     pub etat: String,
 }
 
@@ -41,11 +43,14 @@ pub struct EnvoiInvitationsDto {
     pub comptes: Vec<Uuid>,
     #[serde(default)]
     pub eleves: Vec<Uuid>,
+    #[serde(default)]
+    pub responsables: Vec<Uuid>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResultatInvitationDto {
     pub id: Uuid,
-    /// `envoyee`, `recente`, `deja_active`, `adresse_manquante`, `refusee` ou `echec`.
+    /// `envoyee`, `recente`, `deja_active`, `adresse_manquante`, `adresse_responsable`, `adresse_partagee`,
+    /// `adresse_deja_utilisee`, `invitation_en_cours`, `refusee` ou `echec`.
     pub resultat: String,
 }

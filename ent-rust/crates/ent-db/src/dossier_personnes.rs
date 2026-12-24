@@ -712,7 +712,7 @@ pub use contact::*;
 // ---------------------------------------------------------------------------
 
 impl PgEnt {
-    async fn dossier_exiger_action(
+    pub(crate) async fn dossier_exiger_action(
         &self,
         etab: Uuid,
         actor: Uuid,
