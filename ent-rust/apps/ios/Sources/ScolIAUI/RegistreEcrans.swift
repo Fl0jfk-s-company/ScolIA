@@ -20,6 +20,7 @@ enum RegistreEcrans {
             ecranAlertesCours,
             ecranEvaluationsNonPubliees,
             ecranMesMissions,
+            ecranRemplacements,
             ecranFacturesAViser,
             ecranPhotoFacture,
             ecranAnnuaire,

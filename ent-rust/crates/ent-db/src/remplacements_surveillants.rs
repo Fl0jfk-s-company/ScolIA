@@ -190,9 +190,11 @@ impl PgEnt {
         }
         let gestion = self.rsv_est_gestion(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let demandes: Vec<(Uuid, chrono::NaiveDate, String, String, Option<String>, DateTime<Utc>, String, i64)> = sqlx::query_as(
+        let demandes: Vec<(Uuid, chrono::NaiveDate, String, String, Option<String>, DateTime<Utc>, String, i64, bool)> = sqlx::query_as(
             "SELECT d.id, d.jour, d.remplace, d.mission, d.lieu, d.limite, d.etat,
-                    (SELECT count(*) FROM ent_rsv_invitation i WHERE i.etablissement_id = $1 AND i.demande_id = d.id)
+                    (SELECT count(*) FROM ent_rsv_invitation i WHERE i.etablissement_id = $1 AND i.demande_id = d.id),
+                    EXISTS (SELECT 1 FROM ent_rsv_invitation i
+                             WHERE i.etablissement_id = $1 AND i.demande_id = d.id AND i.user_id = $3)
                FROM ent_rsv_demande d
               WHERE d.etablissement_id = $1 AND d.jour >= current_date - 30
                 AND ($2 OR EXISTS (SELECT 1 FROM ent_rsv_invitation i
@@ -236,7 +238,7 @@ impl PgEnt {
         .map_err(db)?;
         Ok(demandes
             .into_iter()
-            .map(|(id, jour, remplace, mission, lieu, limite, etat, invites)| DemandeRemplacementDto {
+            .map(|(id, jour, remplace, mission, lieu, limite, etat, invites, invite)| DemandeRemplacementDto {
                 creneaux: creneaux
                     .iter()
                     .filter(|c| c.1 == id)
@@ -260,6 +262,7 @@ impl PgEnt {
                 limite,
                 etat,
                 invites,
+                invite,
             })
             .collect())
     }

@@ -52,6 +52,9 @@ pub struct DemandeRemplacementDto {
     /// `ouverte`, `close` ou `annulee`.
     pub etat: String,
     pub invites: i64,
+    /// Le compte qui lit a été prévenu : lui seul peut répondre.
+    #[serde(default)]
+    pub invite: bool,
     pub creneaux: Vec<CreneauRemplacementDto>,
 }
 

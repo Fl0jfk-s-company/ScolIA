@@ -152,6 +152,7 @@ fn NouvelleDemande(ecriture: Ecriture) -> impl IntoView {
 fn Demande(d: DemandeRemplacementDto, gestion: bool, ecriture: Ecriture) -> impl IntoView {
     let id = d.id;
     let ouverte = d.etat == "ouverte";
+    let invite = d.invite;
     let annuler = Callback::new(move |_| {
         ecriture.lancer(async move {
             session::client().rsv_annuler(id).await?;
@@ -172,7 +173,7 @@ fn Demande(d: DemandeRemplacementDto, gestion: bool, ecriture: Ecriture) -> impl
                 {gestion.then(|| format!(" {} personne(s) prévenue(s).", d.invites))}
             </p>
             <ul class="ui-liste">
-                {d.creneaux.into_iter().map(|c| view! { <Creneau demande=id c=c gestion=gestion ouverte=ouverte ecriture=ecriture/> }).collect_view()}
+                {d.creneaux.into_iter().map(|c| view! { <Creneau demande=id c=c gestion=gestion invite=invite ouverte=ouverte ecriture=ecriture/> }).collect_view()}
             </ul>
             {(gestion && d.etat != "annulee").then(|| view! {
                 <Bouton variante=Variante::Secondaire on_click=annuler>"Annuler la demande"</Bouton>
@@ -186,6 +187,8 @@ fn Creneau(
     demande: Uuid,
     c: CreneauRemplacementDto,
     gestion: bool,
+    /// Prévenu pour cette demande : peut répondre, même s'il est aussi de la gestion.
+    invite: bool,
     ouverte: bool,
     ecriture: Ecriture,
 ) -> impl IntoView {
@@ -236,7 +239,7 @@ fn Creneau(
                     }
                 }).collect_view()}
             </div>
-            {(!gestion && ouverte).then(|| view! {
+            {(invite && ouverte).then(|| view! {
                 <div class="ui-dialogue__actions">
                     <Bouton taille=Taille::Compacte on_click=repondre(true)>"Disponible"</Bouton>
                     <Bouton taille=Taille::Compacte variante=Variante::Secondaire on_click=repondre(false)>"Pas disponible"</Bouton>
