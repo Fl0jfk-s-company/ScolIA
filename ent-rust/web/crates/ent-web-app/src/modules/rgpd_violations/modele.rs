@@ -7,6 +7,7 @@ use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use ent_web_api::rgpd_violations_types::{
     PersonnesBody, QualificationViolationBody, ViolationDto, ViolationLigneDto,
 };
+use ent_web_api::PREFIXE_RELAIS;
 use uuid::Uuid;
 
 use crate::noyau::temps::paris_vers_utc;
@@ -338,15 +339,18 @@ pub fn lien_registre_pdf(etat: &str, a_notifier: bool) -> String {
         params.push("a_notifier=true".to_string());
     }
     if params.is_empty() {
-        "/rgpd/violations/registre.pdf".to_string()
+        format!("{PREFIXE_RELAIS}/rgpd/violations/registre.pdf")
     } else {
-        format!("/rgpd/violations/registre.pdf?{}", params.join("&"))
+        format!(
+            "{PREFIXE_RELAIS}/rgpd/violations/registre.pdf?{}",
+            params.join("&")
+        )
     }
 }
 
 /// Lien de la fiche PDF d'une violation.
 pub fn lien_fiche_pdf(id: Uuid) -> String {
-    format!("/rgpd/violations/{id}/fiche.pdf")
+    format!("{PREFIXE_RELAIS}/rgpd/violations/{id}/fiche.pdf")
 }
 
 #[cfg(test)]
@@ -358,20 +362,20 @@ mod tests {
     fn liens_pdf_avec_le_filtre() {
         assert_eq!(
             lien_registre_pdf("", false),
-            "/rgpd/violations/registre.pdf"
+            "/web/api/rgpd/violations/registre.pdf"
         );
         assert_eq!(
             lien_registre_pdf("close", true),
-            "/rgpd/violations/registre.pdf?etat=close&a_notifier=true"
+            "/web/api/rgpd/violations/registre.pdf?etat=close&a_notifier=true"
         );
         assert_eq!(
             lien_registre_pdf("x&y=1", false),
-            "/rgpd/violations/registre.pdf",
+            "/web/api/rgpd/violations/registre.pdf",
             "état hors liste omis"
         );
         assert_eq!(
             lien_fiche_pdf(Uuid::nil()),
-            "/rgpd/violations/00000000-0000-0000-0000-000000000000/fiche.pdf"
+            "/web/api/rgpd/violations/00000000-0000-0000-0000-000000000000/fiche.pdf"
         );
     }
 

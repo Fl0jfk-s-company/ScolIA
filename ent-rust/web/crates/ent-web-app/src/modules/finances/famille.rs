@@ -128,7 +128,7 @@ fn Compte(compte: CompteFoyerDto) -> impl IntoView {
                             <td class="fin-nombre">{euros(f.reste_centimes)}</td>
                             <td><Badge libelle=libelle_statut(&f.statut, &f.type_piece) ton=ton_statut(&f.statut)/></td>
                             <td>{(f.statut != "brouillon").then(|| view! {
-                                <a href=format!("/facturation/factures/{}/pdf", f.id) download=format!("facture-{}.pdf", f.numero)
+                                <a href=format!("/web/api/facturation/factures/{}/pdf", f.id) download=format!("facture-{}.pdf", f.numero)
                                     aria-label=format!("Télécharger {} en PDF", f.numero)>"Télécharger (PDF)"</a>
                             })}</td>
                         </tr>

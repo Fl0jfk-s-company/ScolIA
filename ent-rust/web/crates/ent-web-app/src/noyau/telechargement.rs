@@ -46,3 +46,48 @@ pub fn enregistrer_telechargement(nom: &str, mime: &str, octets: &[u8]) -> Resul
 pub fn enregistrer_telechargement(_nom: &str, _mime: &str, _octets: &[u8]) -> Result<(), String> {
     Err("Téléchargement indisponible ici.".into())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    fn lire(dossier: &Path, fautes: &mut Vec<String>) {
+        for e in std::fs::read_dir(dossier).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                lire(&p, fautes);
+                continue;
+            }
+            if p.extension().and_then(|x| x.to_str()) != Some("rs") {
+                continue;
+            }
+            let texte = std::fs::read_to_string(&p).unwrap();
+            for (i, l) in texte.lines().enumerate() {
+                for debut in [r#"href=""#, r#"href=format!(""#] {
+                    for (n, _) in l.match_indices(debut) {
+                        let lien = &l[n + debut.len()..];
+                        let interne = lien.starts_with('/') && !lien.starts_with("//");
+                        if interne && !lien.starts_with("/web") && !lien.starts_with("/pkg/") {
+                            fautes.push(format!("{}:{}", p.display(), i + 1));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Un lien suivi par le navigateur n'envoie que le cookie : sans le relais `/web/api`, l'API répond « non connecté ».
+    #[test]
+    fn aucun_lien_direct_vers_l_api() {
+        let mut fautes = Vec::new();
+        lire(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut fautes,
+        );
+        assert!(
+            fautes.is_empty(),
+            "liens sans le relais : {}",
+            fautes.join(", ")
+        );
+    }
+}
