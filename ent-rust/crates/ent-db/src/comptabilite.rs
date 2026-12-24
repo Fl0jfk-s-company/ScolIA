@@ -276,7 +276,7 @@ async fn jour_paris(conn: &mut PgConnection, instant: DateTime<Utc>) -> Result<N
 /// Date d'écriture d'une pièce de la date `jour` (R-CG8) : le jour même si sa période est ouverte, sinon le début de la première
 /// période ouverte qui suit dans l'exercice ; renvoie aussi l'exercice. Refus si aucun exercice non clos ne contient `jour`, ou si
 /// aucune période ouverte ne reste.
-async fn date_et_exercice(
+pub(crate) async fn date_et_exercice(
     conn: &mut PgConnection,
     etab: Uuid,
     entite: Uuid,
@@ -1315,79 +1315,7 @@ impl PgEnt {
             return Err(refus("motif de 3 à 120 caractères"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let h: Option<EnteteEcriture> = sqlx::query_as(&format!(
-            "SELECT {COLONNES_ENTETE} FROM ent_cg_ecriture WHERE etablissement_id = $1 AND id = $2 FOR UPDATE"
-        ))
-        .bind(etab)
-        .bind(ecriture)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
-        let h = h.ok_or_else(introuvable)?;
-        if h.etat != "validee" {
-            return Err(conflit("seule une écriture validée se contrepasse"));
-        }
-        if h.contrepasse_ecriture_id.is_some() {
-            return Err(conflit("une contrepassation ne se contrepasse pas : saisir l'écriture juste"));
-        }
-        let deja: Option<bool> = sqlx::query_scalar(
-            "SELECT true FROM ent_cg_ecriture WHERE etablissement_id = $1 AND contrepasse_ecriture_id = $2",
-        )
-        .bind(etab)
-        .bind(ecriture)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
-        if deja.is_some() {
-            return Err(conflit("cette écriture est déjà contrepassée"));
-        }
-        let jour = match s.date {
-            Some(d) => d,
-            None => jour_paris(&mut tx, maintenant).await?,
-        };
-        let (date, exercice) = date_et_exercice(&mut tx, etab, h.entite_id, jour).await?;
-        let nouvelle = Uuid::new_v4();
-        let numero_origine = h.numero.unwrap_or_default();
-        let code: String = sqlx::query_scalar("SELECT code FROM ent_cg_journal WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(h.journal_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
-        let libelle: String = format!("Contrepassation {code}-{numero_origine} : {motif}").chars().take(200).collect();
-        sqlx::query(
-            "INSERT INTO ent_cg_ecriture (id, etablissement_id, entite_id, exercice_id, journal_id, date_ecriture, date_piece, libelle, \
-                    origine_type, origine_id, origine_version, contrepasse_ecriture_id, cree_par_user_id, cree_le) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'contrepassation', $9, 1, $9, $10, $11)",
-        )
-        .bind(nouvelle)
-        .bind(etab)
-        .bind(h.entite_id)
-        .bind(exercice)
-        .bind(h.journal_id)
-        .bind(date)
-        .bind(jour)
-        .bind(&libelle)
-        .bind(ecriture)
-        .bind(actor)
-        .bind(maintenant)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
-        sqlx::query(
-            "INSERT INTO ent_cg_ecriture_ligne (id, etablissement_id, ecriture_id, ordre, compte_id, tiers_id, libelle, \
-                    debit_centimes, credit_centimes, echeance) \
-             SELECT gen_random_uuid(), etablissement_id, $3, ordre, compte_id, tiers_id, libelle, credit_centimes, debit_centimes, NULL \
-               FROM ent_cg_ecriture_ligne WHERE etablissement_id = $1 AND ecriture_id = $2",
-        )
-        .bind(etab)
-        .bind(ecriture)
-        .bind(nouvelle)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
-        valider_une(&mut tx, etab, actor, nouvelle, maintenant).await?;
-        geste(&mut tx, etab, actor, "ecriture_contrepassee", Some(ecriture), None, maintenant).await?;
+        let nouvelle = contrepasser_une(&mut tx, etab, actor, ecriture, s.date, motif, maintenant).await?;
         let dto = charger_ecriture(&mut tx, etab, nouvelle).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
@@ -1641,6 +1569,93 @@ async fn exercice_dto(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<E
         etat,
         periodes: p.into_iter().map(|(id, debut, fin, etat)| PeriodeDto { id, debut, fin, etat }).collect(),
     })
+}
+
+/// Écriture inverse d'une écriture validée, validée aussitôt, dans la transaction de l'appelant (qui a vérifié les droits et le
+/// motif). Rend l'identifiant de la contrepassation.
+pub(crate) async fn contrepasser_une(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    actor: Uuid,
+    ecriture: Uuid,
+    date_voulue: Option<NaiveDate>,
+    motif: &str,
+    maintenant: DateTime<Utc>,
+) -> Result<Uuid, EntDbError> {
+    let h: Option<EnteteEcriture> = sqlx::query_as(&format!(
+        "SELECT {COLONNES_ENTETE} FROM ent_cg_ecriture WHERE etablissement_id = $1 AND id = $2 FOR UPDATE"
+    ))
+    .bind(etab)
+    .bind(ecriture)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    let h = h.ok_or_else(introuvable)?;
+    if h.etat != "validee" {
+        return Err(conflit("seule une écriture validée se contrepasse"));
+    }
+    if h.contrepasse_ecriture_id.is_some() {
+        return Err(conflit("une contrepassation ne se contrepasse pas : saisir l'écriture juste"));
+    }
+    let deja: Option<bool> = sqlx::query_scalar(
+        "SELECT true FROM ent_cg_ecriture WHERE etablissement_id = $1 AND contrepasse_ecriture_id = $2",
+    )
+    .bind(etab)
+    .bind(ecriture)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    if deja.is_some() {
+        return Err(conflit("cette écriture est déjà contrepassée"));
+    }
+    let jour = match date_voulue {
+        Some(d) => d,
+        None => jour_paris(conn, maintenant).await?,
+    };
+    let (date, exercice) = date_et_exercice(conn, etab, h.entite_id, jour).await?;
+    let nouvelle = Uuid::new_v4();
+    let numero_origine = h.numero.unwrap_or_default();
+    let code: String = sqlx::query_scalar("SELECT code FROM ent_cg_journal WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(h.journal_id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+    let libelle: String = format!("Contrepassation {code}-{numero_origine} : {motif}").chars().take(200).collect();
+    sqlx::query(
+        "INSERT INTO ent_cg_ecriture (id, etablissement_id, entite_id, exercice_id, journal_id, date_ecriture, date_piece, libelle, \
+                origine_type, origine_id, origine_version, contrepasse_ecriture_id, cree_par_user_id, cree_le) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'contrepassation', $9, 1, $9, $10, $11)",
+    )
+    .bind(nouvelle)
+    .bind(etab)
+    .bind(h.entite_id)
+    .bind(exercice)
+    .bind(h.journal_id)
+    .bind(date)
+    .bind(jour)
+    .bind(&libelle)
+    .bind(ecriture)
+    .bind(actor)
+    .bind(maintenant)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    sqlx::query(
+        "INSERT INTO ent_cg_ecriture_ligne (id, etablissement_id, ecriture_id, ordre, compte_id, tiers_id, libelle, \
+                debit_centimes, credit_centimes, echeance) \
+         SELECT gen_random_uuid(), etablissement_id, $3, ordre, compte_id, tiers_id, libelle, credit_centimes, debit_centimes, NULL \
+           FROM ent_cg_ecriture_ligne WHERE etablissement_id = $1 AND ecriture_id = $2",
+    )
+    .bind(etab)
+    .bind(ecriture)
+    .bind(nouvelle)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    valider_une(conn, etab, actor, nouvelle, maintenant).await?;
+    geste(conn, etab, actor, "ecriture_contrepassee", Some(ecriture), None, maintenant).await?;
+    Ok(nouvelle)
 }
 
 /// Valide une écriture en brouillard : contrôles de service (messages clairs), puis numéro, empreinte, état. Les gardes de base

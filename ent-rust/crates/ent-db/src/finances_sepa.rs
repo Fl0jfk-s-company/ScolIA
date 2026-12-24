@@ -889,6 +889,17 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+            // Reçu : le payeur sait que le prélèvement est passé (une notification par encaissement, rejouable sans doublon).
+            notifier_payeurs(
+                &mut tx,
+                etab,
+                foyer,
+                enc,
+                "fin.recu",
+                "Paiement reçu",
+                "Votre prélèvement a bien été encaissé. Le paiement figure dans vos factures.",
+            )
+            .await?;
             rapport.executes += 1;
             rapport.montant_centimes += montant;
         }
@@ -1049,19 +1060,8 @@ impl PgEnt {
             if crate::paiements_rtransactions::relances_suspendues(&mut tx, etab, f.foyer_id, today).await? {
                 continue;
             }
-            let mut retard_max = 0_i64;
-            let mut du = 0_i64;
-            for (e, c) in echeances_couvertes(&mut tx, etab, &f).await? {
-                if e.date_echeance < today
-                    && c < e.montant_centimes
-                    && !matches!(e.prelevement.as_deref(), Some("prevu") | Some("exporte"))
-                    // Une échéance gelée par un surendettement (en cours, effacée ou rétablie) ne se relance plus.
-                    && !crate::paiements_lots::echeance_gelee(&mut tx, etab, f.foyer_id, e.date_echeance).await?
-                {
-                    retard_max = retard_max.max((today - e.date_echeance).num_days());
-                    du += e.montant_centimes - c;
-                }
-            }
+            // `retard_de` ne compte pas les échéances gelées par un surendettement (en cours, effacé ou rétabli).
+            let (du, retard_max) = retard_de(&mut tx, etab, &f).await?;
             if du <= 0 {
                 continue;
             }
@@ -1194,39 +1194,8 @@ impl PgEnt {
         if confirmer && crate::paiements_rtransactions::relances_suspendues(&mut tx, etab, foyer, jour).await? {
             return Err(conflit("relances suspendues : remboursement récent (10 jours sans relance) ou situation ouverte sur ce foyer"));
         }
-        let mut du = du;
         if confirmer {
-            // La procédure a pu être déclarée (et la dette effacée) après la proposition : la relance ne réclame que les échéances
-            // en retard **non gelées** ; s'il n'en reste aucune, elle s'annule.
-            let f = facture_row(&mut tx, etab, facture).await?;
-            let (mut gele, mut exigible) = (false, 0_i64);
-            for (e, c) in echeances_couvertes(&mut tx, etab, &f).await? {
-                if c < e.montant_centimes && e.date_echeance < jour {
-                    if e.gelee {
-                        gele = true;
-                    } else {
-                        exigible += e.montant_centimes - c;
-                    }
-                }
-            }
-            if gele && exigible == 0 {
-                return Err(conflit(
-                    "cette relance porte sur une échéance gelée par une procédure de surendettement : l'annuler",
-                ));
-            }
-            if gele && exigible < du {
-                du = exigible;
-                sqlx::query("UPDATE ent_fin_relance SET montant_du_centimes = $3 WHERE etablissement_id = $1 AND id = $2")
-                    .bind(etab)
-                    .bind(id)
-                    .bind(du)
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(db)?;
-            }
-        }
-        if confirmer {
-            // P6a : un palier 3 ou 4 est une décision de la direction (N3) ; jamais un vendredi ni la veille d'un jour non ouvré (S-176).
+            // P6a : un palier 3 ou 4 est une décision de la direction (N3) ; jamais un vendredi ni la veille d'un jour non ouvré.
             if crate::paiements_recouvrement::palier_exige_n3(palier) {
                 self.fin_exiger(etab, actor, role, Action::FacturationExporter).await?;
             }
@@ -1234,7 +1203,27 @@ impl PgEnt {
                 return Err(conflit("pas de relance de ce palier un vendredi ni la veille d'un jour non ouvré : confirmer un autre jour"));
             }
         }
-        if confirmer {
+        // Le montant est recalculé à l'envoi : un paiement reçu depuis la proposition le réduit, ou annule la relance. Une
+        // procédure de surendettement déclarée depuis gèle des échéances : `retard_de` les écarte, la relance s'annule s'il ne reste rien.
+        let piece = facture_row(&mut tx, etab, facture).await?;
+        let (du_actuel, _) = retard_de(&mut tx, etab, &piece).await?;
+        if confirmer && du_actuel == 0 {
+            // La procédure a pu être déclarée (et la dette effacée) après la proposition : la relance ne réclame que les échéances
+            // en retard **non gelées**. Il n'en reste aucune par le seul effet du gel : la confirmer est refusé, il faut l'annuler
+            // (un paiement reçu depuis, lui, l'annule d'office).
+            let mut gelee = false;
+            for (e, c) in echeances_couvertes(&mut tx, etab, &piece).await? {
+                gelee |= e.gelee && c < e.montant_centimes && e.date_echeance < jour;
+            }
+            if gelee {
+                return Err(conflit(
+                    "cette relance porte sur une échéance gelée par une procédure de surendettement : l'annuler",
+                ));
+            }
+        }
+        let envoyer = confirmer && du_actuel > 0;
+        let du = if envoyer { du_actuel } else { du };
+        if envoyer {
             let frais_facture = facturer_frais(
                 &mut tx,
                 etab,
@@ -1246,17 +1235,19 @@ impl PgEnt {
             )
             .await?;
             sqlx::query(
-                "UPDATE ent_fin_relance SET statut = 'envoyee', decide_par = $3, decide_le = now(), facture_frais_id = $4
+                "UPDATE ent_fin_relance SET statut = 'envoyee', decide_par = $3, decide_le = now(), facture_frais_id = $4,
+                        montant_du_centimes = $5
                   WHERE etablissement_id = $1 AND id = $2",
             )
             .bind(etab)
             .bind(id)
             .bind(actor)
             .bind(frais_facture)
+            .bind(du)
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-            let numero = facture_row(&mut tx, etab, facture).await?.numero;
+            let numero = piece.numero;
             let evt = publier_finance(
                 &mut tx,
                 etab,
@@ -1319,7 +1310,7 @@ impl PgEnt {
                 Some(actor),
                 role,
                 Chemin::Finances,
-                if confirmer { "relance.confirmer" } else { "relance.annuler" },
+                if envoyer { "relance.confirmer" } else { "relance.annuler" },
                 "relance",
             )
             .objet(id)
@@ -1916,6 +1907,24 @@ struct RelanceRow {
     statut: String,
     proposee_le: DateTime<Utc>,
     decide_le: Option<DateTime<Utc>>,
+}
+
+/// Montant en retard d'une facture (hors échéances en cours de prélèvement) et plus grand retard en jours.
+async fn retard_de(conn: &mut PgConnection, etab: Uuid, f: &FactureRow) -> Result<(i64, i64), EntDbError> {
+    let today = aujourd_hui();
+    let (mut du, mut retard_max) = (0_i64, 0_i64);
+    for (e, c) in echeances_couvertes(conn, etab, f).await? {
+        if e.date_echeance < today
+            && c < e.montant_centimes
+            && !matches!(e.prelevement.as_deref(), Some("prevu") | Some("exporte"))
+            // Une échéance gelée par un surendettement (en cours, effacée ou rétablie) ne se relance plus.
+            && !e.gelee
+        {
+            retard_max = retard_max.max((today - e.date_echeance).num_days());
+            du += e.montant_centimes - c;
+        }
+    }
+    Ok((du, retard_max))
 }
 
 async fn relances_tx(

@@ -7,7 +7,8 @@ use axum::extract::{Path, State};
 use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use ent_db::sante_s7::{FichesHorsLigne, RecapSortie, RendreTrousse, TrousseSortieVue};
+use ent_db::sante_s7::{DecisionPai, DecisionPaiVue, FichesHorsLigne, RecapSortie, RendreTrousse, SaisirSecours, SecoursDeSortie,
+                       TrousseAEmporter, TrousseSortieVue};
 use ent_db::EntDbError;
 use serde::Serialize;
 use uuid::Uuid;
@@ -25,6 +26,10 @@ pub fn routes() -> Router<AppState> {
         .route("/sante/sorties/{id}/trousses/{trousse}/retour", post(rendre))
         .route("/sante/sorties/{id}/fiches-hors-ligne", post(fiches))
         .route("/sante/sorties/{id}/cloture", post(cloturer))
+        // Lot V4b : décision de participation quand un PAI conditionne la sortie, premiers secours, trousses à emporter.
+        .route("/sante/sorties/{id}/pai-decisions", post(decider))
+        .route("/sante/sorties/{id}/premiers-secours", post(secours))
+        .route("/sante/sorties/{id}/trousses-a-emporter", get(a_emporter))
         // Réponses nominatives de santé : jamais mises en cache (navigateur, proxy).
         .layer(axum::middleware::map_response(sans_cache))
 }
@@ -58,4 +63,18 @@ async fn fiches(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>)
 
 async fn cloturer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<RecapSortie>> {
     json(st.ent.sante_sortie_cloturer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn decider(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(d): Json<DecisionPai>)
+    -> Res<Json<DecisionPaiVue>> {
+    json(st.ent.sante_sortie_pai_decider_for_actor(s.etablissement_id, s.user_id, &s.role, id, d).await)
+}
+
+async fn secours(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(n): Json<SaisirSecours>)
+    -> Res<Json<SecoursDeSortie>> {
+    json(st.ent.sante_sortie_secours_saisir_for_actor(s.etablissement_id, s.user_id, &s.role, id, n).await)
+}
+
+async fn a_emporter(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<TrousseAEmporter>> {
+    json(st.ent.sante_sortie_trousses_a_emporter_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }

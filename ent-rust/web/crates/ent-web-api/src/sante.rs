@@ -6,10 +6,11 @@ use chrono::NaiveDate;
 use ent_types::sante::{
     AeshDto, AffecterAeshBody, AmenagementDto, AmenagementsEleveDto, CatalogueSanteDto,
     CloturePassageBody, CompteRenduBody, ContraintePublieeDto, ContraintesEleveDto,
-    DefinirAmenagementBody, DispositifARevoirDto, DispositifDto, DossierAccompagnementDto,
-    EnregistrerPaiBody, EnregistrerProtocoleBody, FicheUrgenceDto, NouveauPassageBody,
-    OuvrirDispositifBody, PaiARevoirDto, PaiCompletDto, PassageSanteDto, PlanifierReunionBody,
-    ProtocoleSanteDto, PublierContrainteBody, ReunionEquipeDto, ReviserDispositifBody,
+    DecisionPaiSaisieDto, DefinirAmenagementBody, DispositifARevoirDto, DispositifDto,
+    DossierAccompagnementDto, EnregistrerPaiBody, EnregistrerProtocoleBody, FicheUrgenceDto,
+    NouveauPassageBody, OuvrirDispositifBody, PaiARevoirDto, PaiCompletDto, PassageSanteDto,
+    PlanifierReunionBody, ProtocoleSanteDto, PublierContrainteBody, RecapSanteSortieDto,
+    ReunionEquipeDto, ReviserDispositifBody, SecoursSortieDto, SecoursSortieSaisieDto,
     SignerPaiBody,
 };
 use serde_json::json;
@@ -364,5 +365,78 @@ impl ApiClient {
             )
             .await?;
         Ok(())
+    }
+}
+impl ApiClient {
+    // ── Volet santé d'une sortie (socle 34 S7, socle 42 V4b) ──
+
+    /// `GET /sante/sorties/{id}/recapitulatif`.
+    pub async fn sante_sortie_recap(&self, sortie: Uuid) -> Result<RecapSanteSortieDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/sante/sorties/{sortie}/recapitulatif"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /sante/sorties/{id}/trousses/{trousse}/emportee`.
+    pub async fn sante_sortie_trousse_emportee(
+        &self,
+        sortie: Uuid,
+        trousse: Uuid,
+    ) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/sante/sorties/{sortie}/trousses/{trousse}/emportee"),
+            None,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// `POST /sante/sorties/{id}/trousses/{trousse}/retour` : `presente` ou `manquante`.
+    pub async fn sante_sortie_trousse_retour(
+        &self,
+        sortie: Uuid,
+        trousse: Uuid,
+        etat: &str,
+    ) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/sante/sorties/{sortie}/trousses/{trousse}/retour"),
+            Some(json!({ "etat": etat })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// `POST /sante/sorties/{id}/pai-decisions` : direction ou infirmerie, sans cause.
+    pub async fn sante_sortie_pai_decision(
+        &self,
+        sortie: Uuid,
+        d: &DecisionPaiSaisieDto,
+    ) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/sante/sorties/{sortie}/pai-decisions"),
+            Some(corps(d)?),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// `POST /sante/sorties/{id}/premiers-secours` : l'encadrant, sortie en cours.
+    pub async fn sante_sortie_secours(
+        &self,
+        sortie: Uuid,
+        n: &SecoursSortieSaisieDto,
+    ) -> Result<SecoursSortieDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/sante/sorties/{sortie}/premiers-secours"),
+            Some(corps(n)?),
+        )
+        .await
     }
 }

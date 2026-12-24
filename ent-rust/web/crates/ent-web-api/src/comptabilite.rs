@@ -297,4 +297,513 @@ impl ApiClient {
         )
         .await
     }
+
+    // ───────────── CG9b : lettrage, balance du cabinet, dossier de révision ─────────────
+
+    /// `GET /comptabilite/lettrage/lignes?compte=…&tiers=…&etat=…` : lignes validées d'un compte.
+    pub async fn cg_lignes_lettrables(
+        &self,
+        compte: &str,
+        tiers: Option<&str>,
+        etat: &str,
+    ) -> Result<Vec<LigneLettrableDto>, ApiError> {
+        let mut u = format!("/comptabilite/lettrage/lignes?compte={compte}&etat={etat}");
+        if let Some(t) = tiers.filter(|t| !t.is_empty()) {
+            u.push_str(&format!("&tiers={t}"));
+        }
+        self.appel(Methode::Get, &u, None).await
+    }
+
+    /// `GET /comptabilite/lettrage` : lots de lettrage.
+    pub async fn cg_lettrages(
+        &self,
+        compte: Option<&str>,
+        delettres: bool,
+    ) -> Result<Vec<LettrageDto>, ApiError> {
+        let mut u = format!("/comptabilite/lettrage?delettres={delettres}");
+        if let Some(c) = compte.filter(|c| !c.is_empty()) {
+            u.push_str(&format!("&compte={c}"));
+        }
+        self.appel(Methode::Get, &u, None).await
+    }
+
+    /// `POST /comptabilite/lettrage`.
+    pub async fn cg_lettrer(&self, b: &LettrerBody) -> Result<LettrageDto, ApiError> {
+        self.appel(Methode::Post, "/comptabilite/lettrage", Some(corps(b)?))
+            .await
+    }
+
+    /// `POST /comptabilite/lettrage/{id}/delettrer`.
+    pub async fn cg_delettrer(&self, id: Uuid, b: &DelettrerBody) -> Result<LettrageDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/lettrage/{id}/delettrer"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/lettrage/automatique` : propose, ou applique.
+    pub async fn cg_lettrage_auto(
+        &self,
+        b: &LettrageAutoBody,
+    ) -> Result<RapportLettrageAutoDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/comptabilite/lettrage/automatique",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/rapprochement-cabinet?exercice=…`.
+    pub async fn cg_balances_cabinet(
+        &self,
+        exercice: Uuid,
+    ) -> Result<Vec<BalanceCabinetDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/rapprochement-cabinet?exercice={exercice}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/rapprochement-cabinet` : importe la balance du cabinet.
+    pub async fn cg_importer_balance_cabinet(
+        &self,
+        b: &ImporterBalanceCabinetBody,
+    ) -> Result<BalanceCabinetDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/comptabilite/rapprochement-cabinet",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/rapprochement-cabinet/{id}` : écarts compte par compte.
+    pub async fn cg_rapprochement_cabinet(
+        &self,
+        id: Uuid,
+    ) -> Result<RapprochementCabinetDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/rapprochement-cabinet/{id}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/rapprochement-cabinet/{id}/justifier`.
+    pub async fn cg_justifier_ecart(
+        &self,
+        id: Uuid,
+        b: &JustifierEcartBody,
+    ) -> Result<RapprochementCabinetDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/rapprochement-cabinet/{id}/justifier"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/rapprochement-cabinet/{id}/annuler`.
+    pub async fn cg_annuler_balance_cabinet(
+        &self,
+        id: Uuid,
+        b: &AnnulerBalanceCabinetBody,
+    ) -> Result<BalanceCabinetDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/rapprochement-cabinet/{id}/annuler"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/revision?exercice=…`.
+    pub async fn cg_dossier_revision(
+        &self,
+        exercice: Uuid,
+    ) -> Result<DossierRevisionDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/revision?exercice={exercice}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/revision/preparer`.
+    pub async fn cg_preparer_revision(
+        &self,
+        b: &PreparerRevisionBody,
+    ) -> Result<DossierRevisionDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/comptabilite/revision/preparer",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/revision/viser`.
+    pub async fn cg_viser_revision(
+        &self,
+        b: &VisaRevisionBody,
+    ) -> Result<DossierRevisionDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/comptabilite/revision/viser",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/etats/grand-livre?exercice=…&compte=…[&du=…][&au=…]`.
+    pub async fn cg_grand_livre(
+        &self,
+        exercice: Uuid,
+        compte: &str,
+        du: Option<chrono::NaiveDate>,
+        au: Option<chrono::NaiveDate>,
+    ) -> Result<GrandLivreDto, ApiError> {
+        let mut u = format!("/comptabilite/etats/grand-livre?exercice={exercice}&compte={compte}");
+        if let Some(d) = du {
+            u.push_str(&format!("&du={d}"));
+        }
+        if let Some(a) = au {
+            u.push_str(&format!("&au={a}"));
+        }
+        self.appel(Methode::Get, &u, None).await
+    }
+
+    /// `GET /comptabilite/etats/journaux?exercice=…[&du=…][&au=…]`.
+    pub async fn cg_journaux(
+        &self,
+        exercice: Uuid,
+        du: Option<chrono::NaiveDate>,
+        au: Option<chrono::NaiveDate>,
+    ) -> Result<Vec<JournalRecapDto>, ApiError> {
+        let mut u = format!("/comptabilite/etats/journaux?exercice={exercice}");
+        if let Some(d) = du {
+            u.push_str(&format!("&du={d}"));
+        }
+        if let Some(a) = au {
+            u.push_str(&format!("&au={a}"));
+        }
+        self.appel(Methode::Get, &u, None).await
+    }
+
+    /// `GET /comptabilite/etats/balance?exercice=…[&au=…]`.
+    pub async fn cg_balance_detaillee(
+        &self,
+        exercice: Uuid,
+        au: Option<chrono::NaiveDate>,
+    ) -> Result<BalanceDetailleeDto, ApiError> {
+        let mut u = format!("/comptabilite/etats/balance?exercice={exercice}");
+        if let Some(a) = au {
+            u.push_str(&format!("&au={a}"));
+        }
+        self.appel(Methode::Get, &u, None).await
+    }
+
+    /// `GET /comptabilite/etats/balance-agee?exercice=…&au=…`.
+    pub async fn cg_balance_agee(
+        &self,
+        exercice: Uuid,
+        au: chrono::NaiveDate,
+    ) -> Result<BalanceAgeeDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/etats/balance-agee?exercice={exercice}&au={au}"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/exercices/{id}/preparation-cloture` : contrôles de pré-clôture et résultat provisoire (CG13a).
+    pub async fn cg_preparer_cloture(&self, exercice: Uuid) -> Result<PreclotureDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/exercices/{exercice}/preparation-cloture"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/exercices/{id}/cloturer` : clôture définitive et à-nouveaux (CG13a).
+    pub async fn cg_cloturer_exercice(
+        &self,
+        exercice: Uuid,
+    ) -> Result<ClotureExerciceDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/exercices/{exercice}/cloturer"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/exercices/{id}/comptes-annuels` : l'état figé, sinon la dernière version (CG13b).
+    pub async fn cg_comptes_annuels(
+        &self,
+        exercice: Uuid,
+    ) -> Result<Option<EtatAnnuelDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/exercices/{exercice}/comptes-annuels"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/exercices/{id}/comptes-annuels` : nouvelle version de travail (CG13b).
+    pub async fn cg_generer_comptes_annuels(
+        &self,
+        exercice: Uuid,
+    ) -> Result<EtatAnnuelDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/exercices/{exercice}/comptes-annuels"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/comptes-annuels/{id}/figer` (CG13b).
+    pub async fn cg_figer_comptes_annuels(&self, etat: Uuid) -> Result<EtatAnnuelDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/comptes-annuels/{etat}/figer"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/exercices/{id}/fec/enregistrer` : produit et conserve un FEC (empreinte figée).
+    pub async fn cg_fec_enregistrer(&self, exercice: Uuid) -> Result<FecExportDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/exercices/{exercice}/fec/enregistrer"),
+            Some(json!({})),
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/exercices/{id}/fec/exports` : FEC conservés, sans contenu.
+    pub async fn cg_fec_exports(&self, exercice: Uuid) -> Result<Vec<FecExportDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/exercices/{exercice}/fec/exports"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/fec/{id}` : un FEC conservé, relu à l'identique.
+    pub async fn cg_fec_telecharger(&self, id: Uuid) -> Result<FecTelechargementDto, ApiError> {
+        self.appel(Methode::Get, &format!("/comptabilite/fec/{id}"), None)
+            .await
+    }
+
+    /// `POST /comptabilite/fec/{id}/annuler` : annulation motivée d'un FEC conservé.
+    pub async fn cg_fec_annuler(&self, id: Uuid, motif: &str) -> Result<FecExportDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/fec/{id}/annuler"),
+            Some(json!({ "motif": motif })),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/exercices/{id}/sceller` (CG16a).
+    pub async fn cg_sceller(&self, exercice: Uuid) -> Result<SceauDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/exercices/{exercice}/sceller"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/exercices/{id}/sceaux` : contrôle des sceaux (CG16a).
+    pub async fn cg_controler_sceaux(
+        &self,
+        exercice: Uuid,
+    ) -> Result<Vec<SceauControleDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/exercices/{exercice}/sceaux"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/exercices/{id}/reprise` : balance d'ouverture à la bascule (CG18).
+    pub async fn cg_reprendre_balance(
+        &self,
+        exercice: Uuid,
+        b: &ReprendreBalanceBody,
+    ) -> Result<RepriseDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/exercices/{exercice}/reprise"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/analytique/synthese` : réalisé, unités et coûts de revient d'un axe (CG11).
+    pub async fn cg_synthese(&self, exercice: Uuid, axe: &str) -> Result<SyntheseDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/analytique/synthese?exercice={exercice}&axe={axe}"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/analytique/cles` (CG11).
+    pub async fn cg_cles(&self) -> Result<Vec<CleRepartitionDto>, ApiError> {
+        self.appel(Methode::Get, "/comptabilite/analytique/cles", None)
+            .await
+    }
+
+    // ── Immobilisations, subventions, fonds dédiés (lot CG10) ──
+
+    /// `GET /comptabilite/immobilisations` : les biens en valeur.
+    pub async fn cg_immobilisations(&self) -> Result<Vec<ImmobilisationDto>, ApiError> {
+        self.appel(Methode::Get, "/comptabilite/immobilisations", None)
+            .await
+    }
+
+    /// `POST /comptabilite/immobilisations`.
+    pub async fn cg_creer_immobilisation(
+        &self,
+        b: &CreerImmobilisationBody,
+    ) -> Result<ImmobilisationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/comptabilite/immobilisations",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/immobilisations/{id}/plan`.
+    pub async fn cg_plan_amortissement(&self, id: Uuid) -> Result<PlanAmortissementDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/immobilisations/{id}/plan"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/immobilisations/{id}/sortir`.
+    pub async fn cg_sortir_immobilisation(
+        &self,
+        id: Uuid,
+        b: &SortirImmobilisationBody,
+    ) -> Result<ImmobilisationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/immobilisations/{id}/sortir"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `PUT /comptabilite/immobilisations/{id}` : corrige un bien sans dotation en vigueur.
+    pub async fn cg_corriger_immobilisation(
+        &self,
+        id: Uuid,
+        b: &CorrigerImmobilisationBody,
+    ) -> Result<ImmobilisationDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/comptabilite/immobilisations/{id}"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/immobilisations/{id}/dotations/{exercice_id}/annuler`.
+    pub async fn cg_annuler_dotation(
+        &self,
+        id: Uuid,
+        exercice: Uuid,
+        motif: &str,
+    ) -> Result<ImmobilisationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/immobilisations/{id}/dotations/{exercice}/annuler"),
+            Some(json!({ "motif": motif })),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/immobilisations/dotations` : dotations et quotes-parts d'un exercice, en brouillard.
+    pub async fn cg_proposer_dotations(
+        &self,
+        exercice: Uuid,
+    ) -> Result<RapportDotationsDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/comptabilite/immobilisations/dotations",
+            Some(json!({ "exercice_id": exercice })),
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/subventions`.
+    pub async fn cg_subventions(&self) -> Result<Vec<SubventionDto>, ApiError> {
+        self.appel(Methode::Get, "/comptabilite/subventions", None)
+            .await
+    }
+
+    /// `POST /comptabilite/subventions`.
+    pub async fn cg_creer_subvention(
+        &self,
+        b: &CreerSubventionBody,
+    ) -> Result<SubventionDto, ApiError> {
+        self.appel(Methode::Post, "/comptabilite/subventions", Some(corps(b)?))
+            .await
+    }
+
+    /// `POST /comptabilite/subventions/{id}/recevoir`.
+    pub async fn cg_recevoir_subvention(
+        &self,
+        id: Uuid,
+        b: &RecevoirSubventionBody,
+    ) -> Result<SubventionDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/subventions/{id}/recevoir"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/fonds-dedies?exercice=…`.
+    pub async fn cg_fonds_dedies(&self, exercice: Uuid) -> Result<Vec<FondsDedieDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/fonds-dedies?exercice={exercice}"),
+            None,
+        )
+        .await
+    }
+
+    /// `PUT /comptabilite/fonds-dedies`.
+    pub async fn cg_poser_fonds_dedie(
+        &self,
+        b: &FondsDedieBody,
+    ) -> Result<FondsDedieDto, ApiError> {
+        self.appel(Methode::Put, "/comptabilite/fonds-dedies", Some(corps(b)?))
+            .await
+    }
 }

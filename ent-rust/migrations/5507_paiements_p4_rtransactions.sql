@@ -14,13 +14,8 @@
 
 -- ── Contre-passation d'un encaissement ──────────────────────────────────────────────────────────────────────────
 ALTER TABLE public.ent_fac_encaissement ADD COLUMN IF NOT EXISTS contrepasse_encaissement_id UUID REFERENCES public.ent_fac_encaissement (id);
-ALTER TABLE public.ent_fac_encaissement DROP CONSTRAINT IF EXISTS ent_fac_encaissement_montant_chk;
-ALTER TABLE public.ent_fac_encaissement ADD CONSTRAINT ent_fac_encaissement_montant_chk CHECK (
-    -- Deux colonnes désignent l'encaissement contre-passé : `contre_passe_id` (P1d, annulation d'un règlement, migration 5503)
-    -- et `contrepasse_encaissement_id` (P4, R-transactions). La règle les accepte l'une comme l'autre : sans cela, la
-    -- contre-passation de P1d violait cette contrainte (19-12, tranche 18 de la file).
-    (montant_centimes > 0 AND contrepasse_encaissement_id IS NULL AND contre_passe_id IS NULL)
-    OR (montant_centimes < 0 AND (contrepasse_encaissement_id IS NOT NULL OR contre_passe_id IS NOT NULL)));
+-- La contrainte `ent_fac_encaissement_montant_chk` n'est (re)définie que dans 5510, avec sa forme complète : les
+-- migrations se rejouent sur une base pleine, et une forme intermédiaire plus étroite refuserait les lignes déjà écrites.
 CREATE UNIQUE INDEX IF NOT EXISTS ent_fac_encaissement_contrepasse_uq
     ON public.ent_fac_encaissement (contrepasse_encaissement_id) WHERE contrepasse_encaissement_id IS NOT NULL;
 

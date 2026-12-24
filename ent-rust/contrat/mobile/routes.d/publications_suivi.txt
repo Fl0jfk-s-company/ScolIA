@@ -1,0 +1,2 @@
+# Informations de l'établissement (socle 17, AN3) : le geste « j'ai pris connaissance » d'une information qui l'exige. Le suivi, la relance et les familles non touchées restent sur le web.
+POST /publications/{id}/prise-de-connaissance

@@ -1,0 +1,4 @@
+# Mes missions et mes pouvoirs de signature (personnels, socle 6, lots P4 et P6) : lecture de ce qui concerne l'agent connecté.
+# Nommer une mission, déléguer, organiser un intérim et révoquer restent sur le web (D-003).
+GET /personnels/moi/missions
+GET /personnels/moi/signature

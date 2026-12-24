@@ -31,8 +31,8 @@ use uuid::Uuid;
 
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
 use crate::finances::{
-    aujourd_hui, conflit, db, facture_row, foyer_existe, introuvable, invalide, opt_texte, prochain_numero, publier_finance,
-    verrou_foyer, FactureRow, SELECT_FACTURE,
+    aujourd_hui, conflit, db, facture_row, foyer_existe, introuvable, invalide, notifier_payeurs, opt_texte, prochain_numero,
+    publier_finance, verrou_foyer, FactureRow, SELECT_FACTURE,
 };
 use crate::outbox::Causalite;
 use crate::service::{EntDbError, PgEnt};
@@ -572,7 +572,7 @@ impl PgEnt {
                 .await?,
             );
         }
-        publier_finance(
+        let evt_reglement = publier_finance(
             &mut tx,
             etab,
             types::FAC_REGLEMENT,
@@ -583,6 +583,17 @@ impl PgEnt {
                     "moyen": b.moyen, "impute_centimes": impute }),
             Some(actor),
             Causalite::default(),
+        )
+        .await?;
+        // Reçu : le payeur est prévenu que son règlement est enregistré (ENT, e-mail et push neutres, sans montant).
+        notifier_payeurs(
+            &mut tx,
+            etab,
+            b.foyer_id,
+            evt_reglement.id,
+            "fin.recu",
+            "Paiement reçu",
+            "Votre paiement a bien été enregistré. Il figure dans vos factures.",
         )
         .await?;
         journaliser_tx(
@@ -1088,8 +1099,11 @@ impl PgEnt {
     pub async fn mes_recus(&self, etab: Uuid, user: Uuid) -> Result<Vec<RecuDto>, EntDbError> {
         let mut tx = self.fin_tx(etab).await?;
         let mut foyers: Vec<Uuid> = sqlx::query_as::<_, (Uuid,)>(
-            "SELECT DISTINCT l.foyer_id FROM ent_eleve_lien_actif l
-              WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.est_payeur AND l.foyer_id IS NOT NULL",
+            // Comptes que la personne règle (`ent_fin_payeur_compte`) et ceux dont le payeur lui ouvre la lecture
+            // (`ent_eleve_lien_finances`, droits des parents §4) : les quittances se partagent, pas les actions.
+            "SELECT foyer_id FROM ent_fin_payeur_compte WHERE etablissement_id = $1 AND user_id = $2
+             UNION
+             SELECT foyer_id FROM ent_eleve_lien_finances WHERE etablissement_id = $1 AND user_id = $2",
         )
         .bind(etab)
         .bind(user)
