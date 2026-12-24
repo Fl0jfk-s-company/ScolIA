@@ -162,6 +162,8 @@ pub const MATERIEL: &str = "/web/materiel";
 pub const CDI: &str = "/web/cdi";
 /// Socle 36 : l'élève demande à parler à un adulte.
 pub const PARLER: &str = "/web/suivi/parler";
+/// La file des demandes d'élèves, pour ceux à qui elles sont adressées (`suivi.demande.traiter`).
+pub const DEMANDES_ELEVES: &str = "/web/suivi/demandes";
 /// Socle 45 : mes prêts du CDI (élève) et le CDI de mon enfant (famille).
 pub const CDI_MES_PRETS: &str = "/web/cdi/mes-prets";
 pub const CDI_FAMILLE: &str = "/web/famille/cdi";
@@ -896,6 +898,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         // Élève : demander de l'aide, toujours proposé (le compte élève est le seul à avoir `mes_absences`).
         v.push(entree("Parler à quelqu'un", PARLER, NomIcone::Personne));
     }
+    if moteur.a("suivi.demande.traiter") {
+        v.push(entree(
+            "Demandes d'élèves",
+            DEMANDES_ELEVES,
+            NomIcone::Personne,
+        ));
+    }
     if droits.portail_famille {
         v.push(entree("CDI de mon enfant", CDI_FAMILLE, NomIcone::Ecole));
     }
@@ -1627,6 +1636,17 @@ mod tests {
         for absent in [INFIRMERIE, ACCOMPAGNEMENT, AMENAGEMENTS] {
             assert!(!seul.contains(&absent.to_string()));
         }
+    }
+
+    #[test]
+    fn les_demandes_d_eleves_ont_leur_entree_pour_qui_les_traite() {
+        let droit_traiter =
+            DroitsMoteur::new(vec![droit("suivi.demande.traiter", "etablissement")]);
+        assert!(
+            adresses(droits_du_role("psy"), &droit_traiter).contains(&DEMANDES_ELEVES.to_string())
+        );
+        let sans = adresses(droits_du_role("psy"), &DroitsMoteur::default());
+        assert!(!sans.contains(&DEMANDES_ELEVES.to_string()));
     }
 
     #[test]
