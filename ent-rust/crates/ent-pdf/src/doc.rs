@@ -761,9 +761,10 @@ impl Document {
             } else {
                 "/DeviceRGB"
             };
+            let filtre = if j.brut { "" } else { " /Filter /DCTDecode" };
             e.flux(
                 &format!(
-                    "/Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace {cs} /BitsPerComponent 8 /Filter /DCTDecode",
+                    "/Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace {cs} /BitsPerComponent 8{filtre}",
                     j.largeur, j.hauteur
                 ),
                 &j.donnees,

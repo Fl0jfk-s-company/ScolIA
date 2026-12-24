@@ -7,6 +7,7 @@
 use crate::afm::Police;
 use crate::doc::{Align, Document, Meta, HAUTEUR, LARGEUR, MARGE_D, MARGE_G};
 use crate::ecrit::nb;
+use crate::image::lire_image;
 use crate::jpeg::Jpeg;
 
 /// Les trois styles communs à tous les documents.
@@ -114,7 +115,8 @@ pub struct Habillage {
     pub etablissement: String,
     /// Adresse, téléphone, courriel : une ligne chacun.
     pub coordonnees: Vec<String>,
-    pub logo_jpeg: Option<Vec<u8>>,
+    /// JPEG ou PNG.
+    pub logo: Option<Vec<u8>>,
     /// Mentions légales et identifiants, en pied de chaque page.
     pub mentions_pied: String,
     /// Position de la fenêtre de l'enveloppe (usage français : à droite).
@@ -183,14 +185,10 @@ impl Document {
     /// Un document à l'allure de l'établissement. Un logo illisible est ignoré (le nom reste en en-tête).
     pub fn habille(meta: Meta, h: &Habillage) -> Document {
         let mut d = Document::new(meta);
-        let logo = h
-            .logo_jpeg
-            .as_deref()
-            .and_then(|j| Jpeg::lire(j).ok())
-            .map(|j| {
-                d.images.push(j);
-                d.images.len() - 1
-            });
+        let logo = h.logo.as_deref().and_then(|j| lire_image(j).ok()).map(|j| {
+            d.images.push(j);
+            d.images.len() - 1
+        });
         let pose = Pose { h: h.clone(), logo };
         d.y = pose.haut(true);
         d.pied = h.mentions_pied.clone();

@@ -693,7 +693,7 @@ mod tests {
             .and_then(|p| std::fs::read(p).ok());
         for style in [Style::Classique, Style::Contemporain, Style::Epure] {
             let mut h = habillage(style);
-            h.logo_jpeg.clone_from(&logo);
+            h.logo.clone_from(&logo);
             for (nom, g) in [
                 ("lettre", Gabarit::Lettre),
                 ("convocation", Gabarit::Convocation),
