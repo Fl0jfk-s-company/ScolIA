@@ -1717,6 +1717,7 @@ impl PgEnt {
     ) -> Result<PropositionDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
             .await?;
+        let voit_motif = self.ins_peut(etab, actor, role, Action::InscriptionsDecider).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = jour_tx(&mut tx, etab, maintenant).await?;
         let p = verrouiller_proposition_tx(&mut tx, etab, actor, id).await?;
@@ -1740,7 +1741,7 @@ impl PgEnt {
             return Err(conflit("un rappel vient déjà d'être envoyé"));
         }
         self.envoyer_rappel_place(etab, dossier, limite).await?;
-        let dto = proposition_tx(&mut tx, etab, id, jour, true).await?;
+        let dto = proposition_tx(&mut tx, etab, id, jour, voit_motif).await?;
         commit(tx).await?;
         Ok(dto)
     }
