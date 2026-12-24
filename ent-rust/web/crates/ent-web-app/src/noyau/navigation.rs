@@ -727,6 +727,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if droits.personnel && moteur.peut_gerer_courrier() {
         v.push(entree("Courrier", REGISTRE_COURRIER, NomIcone::Messages));
     }
+    if droits.personnel && moteur.peut_parametrer_documents() {
+        v.push(entree(
+            "Style des documents",
+            IDENTITE_DOCUMENTS,
+            NomIcone::Messages,
+        ));
+    }
     // Courriers et listes : le serveur ne propose à chacun que ce qu'il peut produire.
     if droits.personnel && moteur.peut_produire_courriers() {
         v.push(entree("Courriers et listes", COURRIERS, NomIcone::Messages));
@@ -735,13 +742,6 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Trombinoscope et fiches d'urgence",
             IMPRIMES,
-            NomIcone::Messages,
-        ));
-    }
-    if droits.personnel && moteur.peut_parametrer_documents() {
-        v.push(entree(
-            "Style des documents",
-            IDENTITE_DOCUMENTS,
             NomIcone::Messages,
         ));
     }

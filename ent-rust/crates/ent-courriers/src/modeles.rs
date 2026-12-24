@@ -7,6 +7,7 @@ mod conseils;
 mod discipline;
 mod listes;
 mod personnel;
+mod scolarite;
 mod stages;
 
 /// Champ sans lequel le document n'est pas produit.
@@ -32,13 +33,14 @@ const fn tab(cle: &'static str, colonnes: &'static [&'static str]) -> TableModel
 }
 
 /// Tous les documents, groupés par domaine.
-pub static MODELES: [&[Modele]; 6] = [
+pub static MODELES: [&[Modele]; 7] = [
     assiduite::MODELES,
     discipline::MODELES,
     conseils::MODELES,
     stages::MODELES,
     personnel::MODELES,
     listes::MODELES,
+    scolarite::MODELES,
 ];
 
 /// Le document de ce code.

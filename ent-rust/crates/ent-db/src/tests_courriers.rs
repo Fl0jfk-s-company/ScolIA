@@ -266,3 +266,132 @@ async fn le_reglage_reste_dans_son_etablissement_et_exige_le_droit() {
         .ajout
         .is_none());
 }
+
+#[tokio::test]
+async fn radiation_reprend_les_dates_de_la_fiche() {
+    let Some(ent) = connecter().await else { return };
+    let a = Uuid::new_v4();
+    let dir = compte(&ent, a, "direction").await;
+    let e = eleve(&ent, a, "Durand", "4A").await;
+    sqlx::query("UPDATE ent_eleve SET date_entree = '2024-09-02', date_sortie = '2027-03-15', motif_sortie = 'Déménagement' WHERE id = $1")
+        .bind(e)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    let m = modele("certificat_radiation").unwrap();
+
+    let p = ent.courrier_preparer_for_actor(a, dir, "direction", m, &cible(e)).await.unwrap();
+    assert_eq!(p.champs["date_radiation"], "15/03/2027");
+    assert_eq!(p.champs["entree"], "02/09/2024");
+    assert_eq!(p.champs["motif"], "Déménagement");
+}
+
+/// Facture émise d'un foyer, avec une ligne pour l'élève, une échéance et un règlement ; `payeur` : compte d'une personne.
+async fn facture(ent: &PgEnt, etab: Uuid, eleve: Uuid, numero: &str, centimes: i64, payeur: Option<Uuid>) {
+    let foyer = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_foyer (id, etablissement_id) VALUES ($1, $2)")
+        .bind(foyer)
+        .bind(etab)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    let entite: Uuid = sqlx::query_scalar(
+        "INSERT INTO ent_fin_entite_facturation (id, etablissement_id, libelle) VALUES ($1, $2, 'OGEC')
+         ON CONFLICT (etablissement_id) DO UPDATE SET libelle = EXCLUDED.libelle RETURNING id",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .fetch_one(ent.pool())
+    .await
+    .unwrap();
+    let compte = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_fin_compte (id, etablissement_id, entite_facturation_id, type_debiteur, personne_id, foyer_id, libelle_facturation, origine)
+         VALUES ($1, $2, $3, CASE WHEN $4::uuid IS NULL THEN 'foyer' ELSE 'personne' END, $4, $5, 'Compte', 'manuel')",
+    )
+    .bind(compte)
+    .bind(etab)
+    .bind(entite)
+    .bind(payeur)
+    .bind(foyer)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    let f = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_fac_facture (id, etablissement_id, foyer_id, compte_id, numero, libelle, statut, total_centimes, emise_at)
+         VALUES ($1, $2, $3, $4, $5, 'Scolarité', 'brouillon', $6, NULL)",
+    )
+    .bind(f)
+    .bind(etab)
+    .bind(foyer)
+    .bind(compte)
+    .bind(numero)
+    .bind(centimes)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO ent_fac_ligne (id, etablissement_id, facture_id, eleve_id, libelle, montant_unitaire_centimes) VALUES ($1, $2, $3, $4, 'Scolarité', $5)")
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(f)
+        .bind(eleve)
+        .bind(centimes)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ent_fac_echeance (id, etablissement_id, facture_id, rang, libelle, montant_centimes, date_echeance) VALUES ($1, $2, $3, 1, 'Octobre', $4, '2026-10-05')")
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(f)
+        .bind(centimes)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ent_fac_facture SET statut = 'emise', emise_at = now() WHERE id = $1")
+        .bind(f)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ent_fac_encaissement (id, etablissement_id, facture_id, montant_centimes, moyen, encaisse_at) VALUES ($1, $2, $3, $4, 'cheque', '2026-10-07T10:00:00Z')")
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(f)
+        .bind(centimes)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn frais_d_un_eleve_sans_les_pieces_de_l_autre_parent() {
+    let Some(ent) = connecter().await else { return };
+    let a = Uuid::new_v4();
+    let dir = compte(&ent, a, "direction").await;
+    let e = eleve(&ent, a, "Petit", "6C").await;
+    let mere = parent(&ent, a, e, "Petit", "1 rue A\n75001 Paris").await;
+    let pere = parent(&ent, a, e, "Grand", "2 rue B\n75002 Paris").await;
+    facture(&ent, a, e, "F-MERE", 123_450, Some(mere)).await;
+    facture(&ent, a, e, "F-PERE", 50_000, Some(pere)).await;
+    let cible = CibleCourrier {
+        eleve_id: Some(e),
+        destinataire_id: Some(mere),
+        au: NaiveDate::from_ymd_opt(2026, 12, 31),
+        ..CibleCourrier::default()
+    };
+
+    let m = modele("echeancier_paiement").unwrap();
+    let p = ent.courrier_preparer_for_actor(a, dir, "direction", m, &cible).await.unwrap();
+    assert_eq!(p.tables["echeances"], vec![vec!["05/10/2026", "Octobre", "F-MERE", "1 234,50 €"]]);
+    assert_eq!(p.champs["total_du"], "1 234,50 €");
+
+    let m = modele("attestation_frais_payes").unwrap();
+    let p = ent.courrier_preparer_for_actor(a, dir, "direction", m, &cible).await.unwrap();
+    assert_eq!(p.tables["reglements"], vec![vec!["07/10/2026", "Chèque", "F-MERE", "1 234,50 €"]]);
+    assert_eq!(p.champs["total_regle"], "1 234,50 €");
+    assert_eq!(p.champs["annee_civile"], "2026");
+
+    // Sans droit sur la facturation, rien ne sort.
+    let prof = compte(&ent, a, "prof").await;
+    assert!(ent.courrier_preparer_for_actor(a, prof, "prof", m, &cible).await.is_err());
+}

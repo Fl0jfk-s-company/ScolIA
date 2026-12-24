@@ -34,6 +34,8 @@ pub enum Domaine {
     Stages,
     Personnel,
     Listes,
+    Scolarite,
+    Finances,
 }
 
 impl Domaine {
@@ -45,6 +47,8 @@ impl Domaine {
             Self::Stages => "Stages, sorties et examens",
             Self::Personnel => "Personnel",
             Self::Listes => "Listes et impressions",
+            Self::Scolarite => "Scolarité et courrier",
+            Self::Finances => "Frais de scolarité",
         }
     }
 }
