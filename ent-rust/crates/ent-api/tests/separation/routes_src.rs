@@ -601,7 +601,10 @@ pub fn instancier(chemin: &str) -> String {
     let mut reste = chemin;
     while let Some(d) = reste.find('{') {
         out.push_str(&reste[..d]);
-        let f = reste[d..].find('}').map(|x| d + x).unwrap_or(reste.len() - 1);
+        let f = reste[d..]
+            .find('}')
+            .map(|x| d + x)
+            .unwrap_or(reste.len() - 1);
         let nom = &reste[d + 1..f];
         out.push_str(if nom.starts_with('*') { "x" } else { neutre });
         reste = &reste[f + 1..];
