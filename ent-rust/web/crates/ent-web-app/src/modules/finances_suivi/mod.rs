@@ -14,6 +14,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+mod repas;
 mod tarifs;
 
 use crate::modules::finances::modele::{centimes_depuis_saisie, euros};
@@ -48,6 +49,7 @@ pub fn PageSuiviFacturation() -> impl IntoView {
             OptionSegment::new("credits", "Crédits à déduire"),
             OptionSegment::new("eleve", "Tarifs d'un élève"),
             OptionSegment::new("ecarts", "Tarifs changés"),
+            OptionSegment::new("repas", "Repas au réel"),
             OptionSegment::new("reglages", "Réglages"),
         ]/>
         {move || match onglet.get().as_str() {
@@ -58,6 +60,7 @@ pub fn PageSuiviFacturation() -> impl IntoView {
             "reglages" => view! { <Reglages/> }.into_any(),
             "eleve" => view! { <tarifs::TarifsEleve/> }.into_any(),
             "ecarts" => view! { <tarifs::Ecarts/> }.into_any(),
+            "repas" => view! { <repas::RepasAuReel/> }.into_any(),
             _ => view! { <Brouillons/> }.into_any(),
         }}
     }

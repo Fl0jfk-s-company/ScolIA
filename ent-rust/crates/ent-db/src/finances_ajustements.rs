@@ -202,6 +202,7 @@ impl PgEnt {
                     ) AS criteres
                FROM ent_fin_tarif t
                JOIN ent_fin_article a ON a.id = t.article_id AND a.etablissement_id = t.etablissement_id AND a.actif
+                                    AND a.unite IS DISTINCT FROM 'repas'
                JOIN ent_eleve e ON e.etablissement_id = t.etablissement_id AND e.id = $3
                LEFT JOIN ent_classe c ON c.id = e.classe_id AND c.etablissement_id = e.etablissement_id
               WHERE t.etablissement_id = $1 AND t.annee_scolaire = $2 AND t.actif

@@ -266,3 +266,40 @@ pub struct AccordCreditBody {
     pub foyer_id: Uuid,
     pub donne: bool,
 }
+
+// ---------- Repas au réel : brouillons d'une période, par foyer ----------
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RepasPeriodeBody {
+    pub annee_scolaire: String,
+    /// Article de restauration vendu au repas (unité « repas »).
+    pub article_id: Uuid,
+    pub du: chrono::NaiveDate,
+    pub au: chrono::NaiveDate,
+    /// Élèves laissés de côté à la main.
+    #[serde(default)]
+    pub exclus: Vec<Uuid>,
+    /// `true` : calcule sans rien écrire.
+    pub apercu: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepasLigneDto {
+    pub eleve_id: Uuid,
+    pub eleve: String,
+    pub repas: i64,
+    pub prix_centimes: Option<i64>,
+    pub total_centimes: i64,
+    /// Pourquoi rien n'est facturé à cet élève ; absent : il l'est.
+    pub ecarte: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepasPeriodeDto {
+    pub apercu: bool,
+    pub lignes: Vec<RepasLigneDto>,
+    pub total_centimes: i64,
+    /// Lignes de facture posées (une par élève et par payeur).
+    pub posees: i64,
+}

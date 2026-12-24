@@ -2143,3 +2143,105 @@ async fn forcage_ecart_apres_emission_et_accord_credit() {
     ent.noter_accord_credit_for_actor(etab, u, r, &AccordCreditBody { foyer_id: f, donne: false }).await.unwrap();
     assert!(ent.accords_credit_for_actor(etab, u, r).await.unwrap().is_empty());
 }
+
+/// Repas au réel : brouillons d'une période par foyer, sans doubler le forfait ni une période déjà facturée.
+#[tokio::test]
+async fn repas_au_reel_d_une_periode_par_foyer() {
+    use ent_types::finances_auto::RepasPeriodeBody;
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    // Les repas sont forcément passés : l'année en cours, et non celle du jeu d'essai.
+    const AN: &str = "2026-2027";
+    let _g = grille(&ent, &c).await;
+    let art = ent
+        .enregistrer_article_for_actor(etab, u, r, None, &ArticleBody {
+            code: "REPAS".into(),
+            libelle: "Repas au self".into(),
+            categorie: "restauration".into(),
+            compte_produit: Some("706200".into()),
+            actif: None,
+        })
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ent_fin_article SET unite = 'repas' WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(art.id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    ent.creer_tarif_for_actor(etab, u, r, &TarifBody {
+        annee_scolaire: AN.into(),
+        article_id: art.id,
+        niveau: None,
+        regime: None,
+        qf_min_centimes: None,
+        qf_max_centimes: None,
+        montant_annuel_centimes: 450,
+    })
+    .await
+    .unwrap();
+    let (dp,): (Uuid,) = sqlx::query_as("SELECT id FROM ent_fin_article WHERE etablissement_id = $1 AND code = 'DP'")
+        .bind(etab)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    ent.creer_tarif_for_actor(etab, u, r, &TarifBody {
+        annee_scolaire: AN.into(),
+        article_id: dp,
+        niveau: None,
+        regime: None,
+        qf_min_centimes: None,
+        qf_max_centimes: None,
+        montant_annuel_centimes: 90_000,
+    })
+    .await
+    .unwrap();
+    let f = foyer(&ent, etab, "Foyer repas").await;
+    let externe = eleve(&ent, etab, "Externe", d(2015, 1, 1), "externe").await;
+    let demi = eleve(&ent, etab, "Forfait", d(2015, 1, 1), "demi_pension").await;
+    for e in [externe, demi] {
+        payeur_personne(&ent, etab, e, "Payeur", f, 100).await;
+    }
+    let midi = ent.list_repas_activites(etab).await.unwrap().into_iter().next().expect("un service").id;
+    for e in [externe, demi] {
+        for jour in [d(2026, 10, 5), d(2026, 10, 6), d(2026, 10, 7)] {
+            sqlx::query(
+                "INSERT INTO ent_repas_passage (id, etablissement_id, eleve_id, activite_id, jour, badge_empreinte, source)
+                 VALUES (gen_random_uuid(), $1, $2, $3, $4, 'h1:' || encode(sha256($5::text::bytea), 'hex'), 'manuel')",
+            )
+            .bind(etab)
+            .bind(e)
+            .bind(midi)
+            .bind(jour)
+            .bind(e)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+        }
+    }
+    let mut b = RepasPeriodeBody {
+        annee_scolaire: AN.into(),
+        article_id: art.id,
+        du: d(2026, 10, 1),
+        au: d(2026, 10, 31),
+        exclus: Vec::new(),
+        apercu: true,
+    };
+    let vu = ent.repas_periode_for_actor(etab, u, r, &b).await.unwrap();
+    assert_eq!((vu.total_centimes, vu.posees), (1_350, 0), "{vu:?}");
+    let forfait = vu.lignes.iter().find(|l| l.eleve_id == demi).unwrap();
+    assert!(forfait.ecarte.as_deref().is_some_and(|m| m.starts_with("Au forfait")), "{vu:?}");
+    assert!(brouillons(&ent, etab, f, "facture").await.is_empty(), "l'aperçu n'écrit rien");
+
+    b.apercu = false;
+    assert_eq!(ent.repas_periode_for_actor(etab, u, r, &b).await.unwrap().posees, 1);
+    // Préparer à nouveau la même période refait le brouillon sans le doubler.
+    assert_eq!(ent.repas_periode_for_actor(etab, u, r, &b).await.unwrap().posees, 1);
+    let pieces = brouillons(&ent, etab, f, "facture").await;
+    assert_eq!(pieces.len(), 1, "{pieces:?}");
+    // Une période qui chevauche n'est pas facturée deux fois.
+    b.du = d(2026, 10, 6);
+    let second = ent.repas_periode_for_actor(etab, u, r, &b).await.unwrap();
+    assert_eq!((second.total_centimes, second.posees), (0, 0), "{second:?}");
+}

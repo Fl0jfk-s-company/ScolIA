@@ -799,6 +799,7 @@ mod facturation_mandats;
 pub mod finances;
 pub mod finances_ajustements;
 pub mod finances_auto;
+pub mod finances_repas;
 pub mod finances_calcul;
 pub mod finances_reactions;
 pub mod finances_regime;

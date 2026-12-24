@@ -189,6 +189,12 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /finances/auto/repas` : aperçu ou brouillons des repas d'une période.
+    pub async fn fauto_repas(&self, b: &RepasPeriodeBody) -> Result<RepasPeriodeDto, ApiError> {
+        self.appel(Methode::Post, "/finances/auto/repas", Some(json!(b)))
+            .await
+    }
+
     pub async fn fauto_ecarts(&self, annee: &str) -> Result<Vec<EcartDto>, ApiError> {
         self.appel(
             Methode::Get,

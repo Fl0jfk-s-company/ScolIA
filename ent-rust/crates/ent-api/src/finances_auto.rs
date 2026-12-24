@@ -43,6 +43,7 @@ pub fn routes() -> Router<AppState> {
         .route("/finances/auto/tarifs/retenus/{eleve}", get(retenus))
         .route("/finances/auto/tarifs/forcer", post(forcer))
         .route("/finances/auto/tarifs/forcer/{id}", delete(retirer_forcage))
+        .route("/finances/auto/repas", post(repas))
         .route("/finances/auto/ecarts", get(ecarts))
         .route("/finances/auto/ecarts/preparer", post(preparer))
         .route("/finances/auto/credits/accords", get(accords).post(noter_accord))
@@ -299,6 +300,14 @@ async fn ecarts(State(st): State<AppState>, s: EntSession, Query(q): Query<Annee
     let annee = q.annee_scolaire.ok_or((StatusCode::BAD_REQUEST, "année scolaire obligatoire".to_string()))?;
     st.ent
         .ecarts_facturation_for_actor(s.etablissement_id, s.user_id, &s.role, &annee)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn repas(State(st): State<AppState>, s: EntSession, Json(b): Json<RepasPeriodeBody>) -> Res<Json<RepasPeriodeDto>> {
+    st.ent
+        .repas_periode_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
         .await
         .map(Json)
         .map_err(map_db)

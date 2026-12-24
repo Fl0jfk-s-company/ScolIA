@@ -1278,8 +1278,9 @@ pub(crate) async fn lignes_annuelles(
     }
     crate::finances_ajustements::appliquer_forcages(conn, etab, annee, eleve_id, &mut cache).await?;
     let articles: Vec<(Uuid, String, String, Option<NaiveDate>)> = sqlx::query_as(
+        // un article vendu au repas est facturé sur les passages d'une période (`finances_repas`), jamais à l'année
         "SELECT id, libelle, categorie, retire_a_partir_du FROM ent_fin_article
-          WHERE etablissement_id = $1 AND actif ORDER BY code",
+          WHERE etablissement_id = $1 AND actif AND unite IS DISTINCT FROM 'repas' ORDER BY code",
     )
     .bind(etab)
     .fetch_all(&mut *conn)

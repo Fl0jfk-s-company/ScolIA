@@ -48,6 +48,7 @@ pub const FICHIERS_DU_SERVICE: &[&str] = &[
     "finances_auto.rs",
     "finances_ajustements.rs",
     "finances_reactions.rs",
+    "finances_repas.rs",
     "finances_sepa.rs",
     "iban_histo_repo.rs",
     // Socle 25, lot P2 : mandats SEPA électroniques et papier (même domaine que `facturation_mandats.rs`).
