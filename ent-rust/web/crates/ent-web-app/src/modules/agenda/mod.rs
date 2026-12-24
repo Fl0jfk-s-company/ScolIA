@@ -9,6 +9,9 @@
 pub mod modele;
 pub mod rdv;
 pub mod salles;
+pub mod salles_formulaire;
+pub mod salles_grille;
+pub mod salles_reglages;
 
 use chrono::NaiveDate;
 use ent_types::agenda::{

@@ -758,6 +758,12 @@ fn specs_domaine_accords() -> Vec<Spec> {
             "/accords/retirer",
             Some(r#"{"objet_code":"droit_image","eleve_id":"{eleve}"}"#),
         ),
+        ecrire_sur_b(
+            "accords-reprendre-B",
+            "POST",
+            "/accords/renouvellement/reprendre",
+            Some(r#"{"objet_code":"droit_image","eleve_id":"{eleve}","version_vue":1,"usages":["fil_classe"]}"#),
+        ),
         ecrire_sur_b("accords-decisions-B", "GET", "/accords/objets/droit_image/eleves/{eleve}/decisions", None),
     ]
 }

@@ -251,7 +251,9 @@ async fn ecrire_jours_ouvres(
         .await
         .map_err(db)?;
     for jour in JOURS {
-        let Some(dj) = v.get(jour).and_then(Value::as_array) else { continue };
+        let Some(dj) = v.get(jour).and_then(Value::as_array) else {
+            continue;
+        };
         let a = |d: &str| dj.iter().any(|x| x.as_str() == Some(d));
         sqlx::query(
             "INSERT INTO ent_etablissement_jour_ouvre (id, etablissement_id, jour, matin, apres_midi)
@@ -500,11 +502,12 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
                 if !existe {
-                    let defaut: Value = sqlx::query_scalar("SELECT ent_etablissement_jours_ouvres($1)")
-                        .bind(a.etablissement_id)
-                        .fetch_one(&mut *tx)
-                        .await
-                        .map_err(db)?;
+                    let defaut: Value =
+                        sqlx::query_scalar("SELECT ent_etablissement_jours_ouvres($1)")
+                            .bind(a.etablissement_id)
+                            .fetch_one(&mut *tx)
+                            .await
+                            .map_err(db)?;
                     ecrire_jours_ouvres(&mut tx, a.etablissement_id, &defaut).await?;
                 }
             }
@@ -738,8 +741,36 @@ pub fn registre() -> Vec<DefinitionParam> {
             type_param: TypeParam::Booleen,
             min: None,
             max: None,
-            defaut: json!(false),
+            // D-058 : toutes les salles sont réservables, sauf choix contraire.
+            defaut: json!(true),
             socle_proprietaire: 5,
+        },
+        DefinitionParam {
+            cle: "salles.reserver_pour_collegue_ouvert",
+            libelle: "Tout le personnel peut réserver une salle pour un collègue (sinon les seuls gestionnaires)",
+            type_param: TypeParam::Booleen,
+            min: None,
+            max: None,
+            defaut: json!(true),
+            socle_proprietaire: 19,
+        },
+        DefinitionParam {
+            cle: "salles.confirmation_demandeur",
+            libelle: "La personne qui réserve, déplace ou annule reçoit une confirmation",
+            type_param: TypeParam::Booleen,
+            min: None,
+            max: None,
+            defaut: json!(true),
+            socle_proprietaire: 19,
+        },
+        DefinitionParam {
+            cle: "salles.planning_montre_professeur",
+            libelle: "Le planning des salles nomme le professeur du cours (sinon matière et classe seules)",
+            type_param: TypeParam::Booleen,
+            min: None,
+            max: None,
+            defaut: json!(true),
+            socle_proprietaire: 19,
         },
     ]
 }

@@ -96,6 +96,7 @@ pub mod examens_ex9;
 pub mod examens_ex14;
 pub mod examens_ex15;
 pub mod examens_ex16;
+pub mod examens_ex13;
 pub mod orientation_or1;
 pub mod orientation_or2;
 pub mod orientation_or3;
@@ -300,8 +301,11 @@ pub mod formulaires;
 pub mod accords;
 mod accords_service;
 pub mod accords_fo3;
+pub mod accords_fo8;
 pub mod frm_moteur;
 mod frm_service;
+pub mod frm_anonyme;
+pub mod frm_resultats;
 pub mod frm_reponse;
 mod accords_verifier;
 pub mod notifications;
@@ -482,7 +486,11 @@ mod tests_formulaires_fo0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_accords_fo1;
 #[cfg(all(test, feature = "labo"))]
+mod tests_accords_fo8;
+#[cfg(all(test, feature = "labo"))]
 mod tests_formulaires_fo2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_formulaires_fo4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_accords_fo3;
 #[cfg(all(test, feature = "labo"))]
@@ -662,6 +670,7 @@ mod conseils_b4;
 mod accueil_ac1;
 mod accueil_ac2;
 mod accueil_ac4;
+mod fiche_rentree;
 mod accueil_ac3;
 mod internat_securite;
 mod internat_sorties;
@@ -731,11 +740,26 @@ pub(crate) use ent_db_noyau::email_change_repo;
 pub(crate) use ent_db_noyau::recuperation_repo;
 mod perimetre;
 pub mod acces;
+pub mod paiements_banque;
+pub mod paiements_pilotage;
+pub mod paiements_surendettement;
 pub mod paiements_mandats;
+pub mod paiements_creancier;
+pub mod paiements_lots;
+pub mod paiements_pain008;
+pub mod paiements_plans;
+pub mod paiements_recouvrement;
+pub mod paiements_rtransactions;
 pub mod personnels;
 pub mod personnels_acces;
 mod personnels_fiche;
 pub mod personnels_delegations;
+pub mod paiements_caisse;
+pub mod paiements_enveloppe;
+pub mod paiements_attestation;
+pub mod paiements_porte_monnaie;
+pub mod paiements_reglement;
+pub mod paiements_remise;
 pub mod personnels_depart;
 pub mod auto_taches;
 pub mod automatismes;
@@ -1259,7 +1283,25 @@ mod tests_personnels_p10;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p7;
 #[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p1a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p1b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p1c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p1d;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p9_p10;
+#[cfg(all(test, feature = "labo"))]
 mod tests_paiements_p2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p6a_p7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p6bc;
 #[cfg(all(test, feature = "labo"))]
 mod tests_periscolaire;
 #[cfg(all(test, feature = "labo"))]
@@ -1272,6 +1314,10 @@ mod tests_personnels_p16;
 mod tests_personnels_p8;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p9;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_contre_revue;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p13;
 #[cfg(all(test, feature = "labo"))]
@@ -1443,6 +1489,10 @@ mod tests_examens_ex15;
 #[cfg(all(test, feature = "labo"))]
 mod tests_examens_ex16;
 #[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex18;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex13;
+#[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in7a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in7b;
@@ -1526,6 +1576,8 @@ mod tests_accueil_ac2;
 mod tests_accueil_ac3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_accueil_ac4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_fiche_rentree;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh0;
 #[cfg(all(test, feature = "labo"))]

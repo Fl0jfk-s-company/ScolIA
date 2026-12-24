@@ -1702,6 +1702,27 @@ impl PgEnt {
         Ok(v)
     }
 
+    /// Suspensions encore en cours (non levées, fin non dépassée) : même droit que la suspension elle-même.
+    pub async fn discipline_suspensions_en_cours_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
+        -> Result<Vec<SuspensionVue>, EntDbError> {
+        self.d4_exiger(etab, acteur, role, Action::DisciplineMesuresConservatoires).await?;
+        crate::discipline_d0::exiger_profil_direction(role)?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let jour = aujourdhui(&mut tx, etab).await?;
+        let v = sqlx::query_as(&format!(
+            "SELECT {COLONNES_SUSPENSION} FROM ent_dis_suspension_acces
+              WHERE etablissement_id = $1 AND levee_le IS NULL AND fin >= $2
+              ORDER BY debut, id"
+        ))
+        .bind(etab)
+        .bind(jour)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(v)
+    }
+
     /// Date la saisine du DASEN (une fois) ou lève la suspension.
     pub async fn discipline_suspension_geste_for_actor(
         &self,

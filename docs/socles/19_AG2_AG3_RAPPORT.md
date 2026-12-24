@@ -36,3 +36,19 @@ Aucune copie de l'EDT : `edt_occupation_lieu`, `edt_occupe`, `edt_salles_liberee
 * Pas de modification d'une réservation (annuler puis réserver), pas d'écran de gestion des règles ni de validation côté web (routes prêtes), pas de notification de rappel avant une réservation.
 * Écran non essayé au navigateur (axe-core, lecteur d'écran) ; la révision D-058 tourne toutes les 5 minutes, pas à l'instant de la nomination.
 * Test local `rs3_02` (finance) échoue dans un enchaînement sur la base partagée et passe seul : interférence locale, hors périmètre.
+
+## 5. Parité « salles » avec l'application d'origine (2026-12-24)
+
+Remplace les limites ci-dessus sur la modification d'une réservation, l'écran des règles et la validation côté web.
+
+* **Un seul réglage « réservable »** : `ent_salle.reservable` (écran des salles) est désormais lu par l'agenda, contrairement à la ligne du § 2. Migration 6930 : vrai par défaut (D-058 conservée), la règle « jamais » et le drapeau se synchronisent. Le défaut de `structure.salles_reservables_par_defaut` passe à « oui ».
+* **Planning de la semaine** (web) : cours (matière, classe, professeur), réservations, indisponibilités, créneaux libérés ; case libre = formulaire prérempli.
+* **Série** (web, mobile) : dates en conflit listées, dates libres réservées après accord. **Pour un collègue** (web, mobile). **Déplacement / modification** d'une date ou de toute la série (`POST /agenda/reservations/{id}/modifier`, tout ou rien). « Réserver à nouveau » remplace le copier-coller.
+* **Matière et classe** facultatives, couleur par matière dans la grille.
+* **Avis** : confirmation à l'auteur (réservation, déplacement, annulation), avis au bénéficiaire et à l'autre partie.
+* **Réglages d'établissement** : `salles.reserver_pour_collegue_ouvert` (oui ; non = gestionnaires seuls), `salles.confirmation_demandeur` (oui), `salles.planning_montre_professeur` (oui). Règles par salle et demandes à valider sur `/web/salles`.
+* **Gestionnaires** : ni délai minimal ni horizon (déjà le cas, désormais testé).
+* **Mobile** (personnel, depuis l'agenda) : planning du jour, réservation, série, collègue, mes réservations, déplacement, annulation. Grille de la semaine, règles et validation : web.
+* **Non repris** : couleurs choisies par matière, « mes salles du jour » sur l'accueil, réservation par l'assistant.
+
+**Vérifié (2026-12-24)** : compilation `ent-db` + `ent-api` ; 8 tests `tests_agenda_ag3`, 12 `tests_agenda_ag0` (rd06 et rd07 échouent en parallèle sur la base partagée, passent seuls), 11 `tests_structure_s2`, 19 tests web `agenda` (rendu serveur). **Non vérifié** : hydratation wasm, écrans dans un navigateur, compilation et tests Android et iOS, suite complète. Les tests `ent-db` ont été lancés avec une liste réduite de modules de test (mémoire de la machine), restaurée ensuite.

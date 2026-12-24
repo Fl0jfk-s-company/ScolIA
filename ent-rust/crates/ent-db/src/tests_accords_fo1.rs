@@ -20,7 +20,7 @@ use uuid::Uuid;
 const DIR: &str = "direction";
 
 /// Repart d'un état propre : les accords sont en ajout seul, la purge volontaire est le seul moyen de les vider.
-async fn vider_accords(ent: &PgEnt, etab: Uuid) {
+pub(crate) async fn vider_accords(ent: &PgEnt, etab: Uuid) {
     // Les formulaires, réponses, désaccords et preuves des lots FO2 et FO3 référencent les objets : ils partent d'abord.
     crate::tests_formulaires_fo2::vider_fo23(ent, etab).await;
     let mut tx = ent.pool_verif().begin().await.unwrap();
@@ -32,6 +32,7 @@ async fn vider_accords(ent: &PgEnt, etab: Uuid) {
         "ent_acc_version",
         "ent_acc_usage",
         "ent_acc_journal",
+        "ent_acc_campagne",
         "ent_acc_objet",
     ] {
         sqlx::query(&format!("DELETE FROM {t} WHERE etablissement_id = $1")).bind(etab).execute(&mut *tx).await.unwrap();
@@ -522,7 +523,7 @@ async fn ck36_expiration_protege_et_verifier_sans_defaut() {
     let jour = domain_eleve::horloge::jour_paris();
     let fin_annee = {
         use chrono::Datelike;
-        let y = if jour.month() >= 9 { jour.year() + 1 } else { jour.year() };
+        let y = if jour.month() >= 8 { jour.year() + 1 } else { jour.year() };
         (chrono::NaiveDate::from_ymd_opt(y, 8, 31).unwrap(), chrono::NaiveDate::from_ymd_opt(y, 9, 1).unwrap())
     };
     assert_eq!(ent.accords_verifier(etab, &req(Some(fin_annee.0))).await[0].verdict, Verdict::Autorise);
