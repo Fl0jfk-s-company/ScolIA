@@ -407,3 +407,235 @@ async fn terminer_protection(State(st): State<AppState>, s: EntSession, Path(id)
 async fn famille(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<SituationFamille>>> {
     json(st.ent.discipline_situations_famille_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn aller_retour<S: Serialize, T: serde::de::DeserializeOwned>(v: &S) -> T {
+        serde_json::from_value(serde_json::to_value(v).unwrap()).unwrap()
+    }
+
+    /// Les vues serveur se relisent dans les types d'`ent-types` que l'écran web utilise : une dérive de champ casse ici.
+    #[test]
+    fn les_vues_serveur_se_relisent_dans_les_types_partages() {
+        use ent_db::discipline_d9::{
+            EtapeVue, LienVue, MesureFamille, PersonneSituationVue, ReferentVue, TransmissionVue,
+        };
+        use ent_types::discipline_d9 as t;
+        let id = Uuid::nil();
+        let jour = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        let instant = chrono::DateTime::<chrono::Utc>::from_timestamp(1_790_000_000, 0).unwrap();
+        let signalement = SignalementVue {
+            id,
+            numero: "SG-2026-001".into(),
+            source: "famille".into(),
+            nature: "cyberharcelement".into(),
+            cadre: "en_ligne".into(),
+            recit: "Des messages chaque soir".into(),
+            eleve_id: Some(id),
+            anonyme: true,
+            signalant_nom: None,
+            recu_le: instant,
+            etat: "recu".into(),
+            situation_id: None,
+        };
+        let lu: t::SignalementDto = aller_retour(&signalement);
+        assert_eq!((lu.cadre.as_str(), lu.anonyme, lu.signalant_nom), ("en_ligne", true, None));
+        let lu: t::AccuseSignalementDto =
+            aller_retour(&AccuseSignalement { numero: "SG-1".into(), recu_le: instant, texte: "Merci".into() });
+        assert_eq!(lu.numero, "SG-1");
+        let lu: t::MonSignalementDto =
+            aller_retour(&MonSignalement { numero: "SG-1".into(), nature: "menace".into(), recu_le: instant });
+        assert_eq!(lu.nature, "menace");
+        let situation = SituationVue {
+            id,
+            numero: "HA-2026-001".into(),
+            source: "famille".into(),
+            nature: "harcelement".into(),
+            protocole: "phare".into(),
+            sensible: false,
+            etat: "evaluation".into(),
+            faits_etablis_le: Some(jour),
+            famille_non_informee: false,
+            issue: None,
+            close_le: None,
+            bilan: None,
+            point_suivi_le: Some(jour),
+            point_suivi_fait_le: None,
+            cree_le: instant,
+        };
+        let lu: t::SituationDto = aller_retour(&situation);
+        assert_eq!((lu.protocole.as_str(), lu.faits_etablis_le), ("phare", Some(jour)));
+        let protection = ProtectionVue {
+            id,
+            eleve_id: id,
+            type_mesure: "adulte_referent".into(),
+            precision_texte: None,
+            responsable_user_id: id,
+            accord_recueilli_le: Some(jour),
+            debut: jour,
+            fin: None,
+        };
+        let json = serde_json::to_value(&protection).unwrap();
+        assert!(json.get("type").is_some(), "le champ « type » garde son nom dans le JSON");
+        let lu: t::ProtectionDto = aller_retour(&protection);
+        assert_eq!(lu.type_mesure, "adulte_referent");
+        let eloignement = EloignementVue {
+            id,
+            eleve_a_id: id,
+            eleve_b_id: id,
+            portee: "messagerie".into(),
+            origine_type: "situation".into(),
+            origine_id: id,
+            debut: jour,
+            fin: None,
+            leve_le: None,
+        };
+        let lu: t::EloignementDto = aller_retour(&eloignement);
+        assert_eq!(lu.portee, "messagerie");
+        let detail = SituationDetail {
+            situation,
+            signalement: Some(signalement),
+            personnes: vec![PersonneSituationVue {
+                id,
+                eleve_id: id,
+                prenom: "Camille".into(),
+                nom: "Martin".into(),
+                role: "cible".into(),
+                debut: instant,
+                fin: None,
+            }],
+            referents: vec![ReferentVue { id, user_id: id, nom: Some("Claire Durand".into()), debut: instant, fin: None }],
+            etapes: vec![EtapeVue { id, etape: "evaluation".into(), prevue_le: Some(jour), faite_le: None, note: None }],
+            protections: vec![protection],
+            eloignements: vec![eloignement],
+            liens: vec![LienVue { id, nature: "procedure".into(), objet_id: id, eleve_id: id }],
+            transmissions: vec![TransmissionVue {
+                id,
+                destinataire: "procureur".into(),
+                transmise_le: jour,
+                reference: None,
+                note: None,
+            }],
+            suites_dues: vec![id],
+        };
+        let lu: t::SituationDetailDto = aller_retour(&detail);
+        assert_eq!(
+            (lu.personnes.len(), lu.referents.len(), lu.etapes.len(), lu.protections.len(), lu.eloignements.len()),
+            (1, 1, 1, 1, 1)
+        );
+        assert_eq!((lu.liens.len(), lu.transmissions.len(), lu.suites_dues.len()), (1, 1, 1));
+        let lu: t::ConsigneDto = aller_retour(&Consigne {
+            autre_eleve_id: id,
+            autre_eleve: "Léo Petit".into(),
+            portee: "classe".into(),
+            depuis: jour,
+            jusqu_au: None,
+            texte: "Ne pas se placer à côté".into(),
+        });
+        assert_eq!(lu.autre_eleve, "Léo Petit");
+        let lu: t::AutreSituationDto = aller_retour(&AutreSituation {
+            numero: "HA-2025-004".into(),
+            nature: "menace".into(),
+            etat: "close".into(),
+            cree_le: instant,
+            faits_etablis: true,
+        });
+        assert!(lu.faits_etablis);
+        let lu: t::SituationFamilleDto = aller_retour(&SituationFamille {
+            numero: "HA-2026-001".into(),
+            prise_en_charge: true,
+            close: false,
+            mesures: vec![MesureFamille { libelle: "Adulte référent".into(), debut: jour, fin: None }],
+        });
+        assert_eq!(lu.mesures.len(), 1);
+        let lu: t::InformationFamilleDto =
+            aller_retour(&InformationFamille { texte: "Nous vous informons…".into(), etape_id: id });
+        assert_eq!(lu.texte, "Nous vous informons…");
+        let lu: t::IdDto = aller_retour(&IdSortie { id });
+        assert_eq!(lu.id, id);
+    }
+
+    /// Les corps que l'écran envoie se relisent dans les entrées du serveur : une dérive de champ casse ici.
+    #[test]
+    fn les_corps_de_l_ecran_se_relisent_dans_les_entrees_du_serveur() {
+        use ent_types::discipline_d9 as t;
+        let id = Uuid::nil();
+        let jour = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        let e: SignalerEntree = aller_retour(&t::SignalerBody {
+            nature: "harcelement".into(),
+            cadre: "etablissement".into(),
+            recit: "x".into(),
+            eleve_id: Some(id),
+            anonyme: true,
+            temoin: true,
+        });
+        assert!(e.anonyme && e.temoin);
+        let e: OuvrirEntree = aller_retour(&t::OuvrirSituationBody {
+            signalement_id: Some(id),
+            source: "famille".into(),
+            nature: "harcelement".into(),
+            protocole_phare: false,
+            referents: vec![id],
+            cibles: vec![id],
+            auteurs: vec![],
+            temoins: vec![],
+        });
+        assert_eq!((e.protocole_phare, e.referents.len(), e.cibles.len()), (false, 1, 1));
+        let e: PersonneEntree = aller_retour(&t::PersonneBody { eleve_id: id, role: "cible".into() });
+        assert_eq!(e.role, "cible");
+        let e: ReferentEntree = aller_retour(&t::ReferentBody { user_id: id });
+        assert_eq!(e.user_id, id);
+        let e: PrevoirEtapeEntree = aller_retour(&t::PrevoirEtapeBody { etape: "evaluation".into(), prevue_le: jour });
+        assert_eq!(e.prevue_le, jour);
+        let e: FaireEtapeEntree = aller_retour(&t::FaireEtapeBody { etape: "evaluation".into(), note: Some("n".into()) });
+        assert_eq!(e.note.as_deref(), Some("n"));
+        let e: FaitsEntree = aller_retour(&t::FaitsEtablisBody { le: jour });
+        assert_eq!(e.le, jour);
+        let e: SuiteEntree = aller_retour(&t::SuiteBody { nature: "procedure".into(), objet_id: id, eleve_id: id });
+        assert_eq!(e.nature, "procedure");
+        let e: TransmissionEntree = aller_retour(&t::TransmissionBody {
+            destinataire: "procureur".into(),
+            transmise_le: jour,
+            reference: Some("R".into()),
+            note: None,
+        });
+        assert_eq!(e.reference.as_deref(), Some("R"));
+        let e: EleveEntree = aller_retour(&t::EleveBody { eleve_id: id });
+        assert_eq!(e.eleve_id, id);
+        let e: ClotureEntree =
+            aller_retour(&t::ClotureBody { issue: "resolue".into(), bilan: "b".into(), point_suivi_le: jour });
+        assert_eq!(e.issue, "resolue");
+        let e: EloignerEntree = aller_retour(&t::EloignerBody {
+            situation_id: id,
+            eleve_x: id,
+            eleve_y: id,
+            portee: "classe".into(),
+            debut: jour,
+            fin: None,
+        });
+        assert_eq!(e.portee, "classe");
+        let e: ProtegerEntree = aller_retour(&t::ProtegerBody {
+            situation_id: id,
+            eleve_id: id,
+            type_mesure: "lieu_refuge".into(),
+            precision: None,
+            responsable_user_id: id,
+            accord_recueilli_le: Some(jour),
+            debut: jour,
+            fin: None,
+        });
+        assert_eq!(e.type_mesure, "lieu_refuge");
+        let e: FinEntree = aller_retour(&t::FinProtectionBody { fin: jour });
+        assert_eq!(e.fin, jour);
+        let e: MotifEntree = aller_retour(&t::MotifBody { motif: "m".into() });
+        assert_eq!(e.motif, "m");
+    }
+
+    #[test]
+    fn un_code_inconnu_est_un_422() {
+        assert_eq!(lire("nature", "libre", NatureSituation::parse).unwrap_err().0, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(lire("nature", "harcelement", NatureSituation::parse).is_ok());
+    }
+}

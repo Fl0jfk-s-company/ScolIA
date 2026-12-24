@@ -35,7 +35,7 @@ use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 use crate::documents::*;
-use crate::documents_natures::{est_majeur, titulaires_destinataires};
+use crate::documents_natures::{est_majeur, qualite_exigee, titulaires_destinataires, vue_titulaires, VUE_ARGENT, VUE_DEFENSE, VUE_DOCUMENTS, VUE_FAMILLE};
 use crate::documents_repo::{journaliser, publier, texte, DocumentLu};
 use crate::documents_zip::EcrivainZip;
 use crate::notifications::{notifier_personne, EnvoiAPlanifier};
@@ -205,8 +205,12 @@ const SELECT_COFFRE: &str = "SELECT m.id AS mad_id, d.id AS document_id, v.id AS
 #[derive(Debug, Default)]
 struct ContexteCoffre {
     titulaires: TitulairesCoffre,
-    /// (personne, élève) : lien portant l'autorité parentale, non suspendu, actif au jour.
+    /// (personne, élève) : lien portant l'autorité parentale, actif au jour, rubrique « documents » ouverte.
     liens: HashSet<(Uuid, Uuid)>,
+    /// (personne, élève) dont la personne est **payeuse**, autorité parentale et interdictions non lues : l'argent.
+    liens_argent: HashSet<(Uuid, Uuid)>,
+    /// Droits de la défense : la convocation disciplinaire reste ouverte au titulaire visé par une interdiction de remise.
+    liens_defense: HashSet<(Uuid, Uuid)>,
     majeurs: HashSet<Uuid>,
 }
 
@@ -248,8 +252,12 @@ impl ContexteCoffre {
             // Document qui parle d'un élève : le lien du jour doit porter l'autorité parentale ; passé la majorité,
             // les parents ne gardent que ce qui relève du payeur.
             Some(e) => {
-                self.liens.contains(&(p, e))
-                    && (!self.majeurs.contains(&e) || dom == Domaine::Financier)
+                let liens = match vue_titulaires(&c.nature_code, Some(dom)) {
+                    VUE_ARGENT => return self.liens_argent.contains(&(p, e)),
+                    VUE_DEFENSE => &self.liens_defense,
+                    _ => &self.liens,
+                };
+                liens.contains(&(p, e)) && !self.majeurs.contains(&e)
             }
             // Document « pour moi » : factures dont on est payeur, documents qui concernent la personne.
             None => true,
@@ -342,8 +350,29 @@ pub(crate) async fn majeurs_parmi(
         .collect())
 }
 
+/// Titulaires de l'autorité parentale sans interdiction en cours : la règle de toute lecture et de tout dépôt.
 pub(crate) async fn liens_autorite(
     conn: &mut PgConnection,
+    etab: Uuid,
+    personnes: &[Uuid],
+    jour: NaiveDate,
+) -> Result<HashSet<(Uuid, Uuid)>, EntDbError> {
+    liens_de(conn, VUE_FAMILLE, etab, personnes, jour).await
+}
+
+/// Liens qui reçoivent un document dans leur coffre : la rubrique « documents », ou la règle propre de l'argent et de la
+/// convocation disciplinaire.
+fn vue_coffre(nature: &str, domaine: Domaine) -> &'static str {
+    match vue_titulaires(nature, Some(domaine)) {
+        VUE_FAMILLE => VUE_DOCUMENTS,
+        propre => propre,
+    }
+}
+
+/// `vue` : nom constant, jamais construit depuis une entrée.
+async fn liens_de(
+    conn: &mut PgConnection,
+    vue: &'static str,
     etab: Uuid,
     personnes: &[Uuid],
     jour: NaiveDate,
@@ -351,12 +380,13 @@ pub(crate) async fn liens_autorite(
     if personnes.is_empty() {
         return Ok(HashSet::new());
     }
-    let l: Vec<(Uuid, Uuid)> = sqlx::query_as(
-        "SELECT personne_id, eleve_id FROM ent_eleve_lien
+    let l: Vec<(Uuid, Uuid)> = sqlx::query_as(&format!(
+        "SELECT personne_id, eleve_id FROM {vue}
           WHERE etablissement_id = $1 AND personne_id = ANY($2)
-            AND autorite_parentale AND suspendu_le IS NULL
+            AND {} AND suspendu_le IS NULL
             AND (date_debut IS NULL OR date_debut <= $3) AND (date_fin IS NULL OR date_fin >= $3)",
-    )
+        qualite_exigee(vue),
+    ))
     .bind(etab)
     .bind(personnes)
     .bind(jour)
@@ -399,12 +429,16 @@ async fn charger(
         .collect::<HashSet<_>>()
         .into_iter()
         .collect();
-    let liens = liens_autorite(&mut *conn, etab, &t.personnes, jour).await?;
+    let liens = liens_de(&mut *conn, VUE_DOCUMENTS, etab, &t.personnes, jour).await?;
+    let liens_argent = liens_de(&mut *conn, VUE_ARGENT, etab, &t.personnes, jour).await?;
+    let liens_defense = liens_de(&mut *conn, VUE_DEFENSE, etab, &t.personnes, jour).await?;
     let majeurs = majeurs_parmi(&mut *conn, etab, &eleves, jour).await?;
     Ok((
         ContexteCoffre {
             titulaires: t,
             liens,
+            liens_argent,
+            liens_defense,
             majeurs,
         },
         cands,
@@ -780,7 +814,7 @@ impl PgEnt {
         let jour = jour_etab(&mut tx, a.etablissement_id).await?;
         let mut sortie = Vec::new();
         if let Some(e) = doc.eleve_id {
-            for t in titulaires_destinataires(&mut tx, a.etablissement_id, e, jour).await? {
+            for t in titulaires_destinataires(&mut tx, a.etablissement_id, e, jour, vue_coffre(&doc.nature_code, domaine)).await? {
                 if let (Some(p), Some(nom)) = (t.personne_id, t.nom) {
                     sortie.push(DestinatairePossible {
                         genre: "personne",
@@ -1279,9 +1313,13 @@ async fn destinataire_valable(
                         );
                     }
                 } else {
-                    let titulaires = titulaires_destinataires(&mut *conn, etab, e, jour).await?;
-                    if !titulaires.iter().any(|t| t.personne_id == Some(p)) {
-                        return non("cette personne n'a pas l'autorité parentale active sur l'élève (lien absent ou suspendu)");
+                    // Un payeur garde ses documents financiers, un titulaire sa convocation, malgré une interdiction (D-342).
+                    let vue = vue_coffre(&doc.nature_code, dom);
+                    if !liens_de(&mut *conn, vue, etab, &[p], jour).await?.contains(&(p, e)) {
+                        if vue == VUE_ARGENT {
+                            return non("cette personne ne paie pas pour cet élève : un document financier s'adresse au payeur");
+                        }
+                        return non("cette personne ne peut pas recevoir ce document : autorité parentale absente, lien suspendu ou interdiction en cours");
                     }
                     if majeur && dom != Domaine::Financier {
                         return non("l'élève est majeur : ses documents lui sont adressés, sauf ce qui relève du payeur");
@@ -1763,6 +1801,8 @@ mod tests {
                 agents: vec![],
             },
             liens: liens.iter().copied().collect(),
+            liens_argent: liens.iter().copied().collect(),
+            liens_defense: liens.iter().copied().collect(),
             majeurs: majeurs.iter().copied().collect(),
         }
     }

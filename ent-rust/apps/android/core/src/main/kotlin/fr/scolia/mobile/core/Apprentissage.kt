@@ -63,6 +63,15 @@ data class JourAlternance(
     val lieu: String,
 )
 
+/** `GET /postbac/mon-statut` : une période du statut d'apprenant de l'apprenti (`au` absent tant qu'elle est ouverte). */
+@Serializable
+data class PeriodeStatutMobile(
+    val id: String,
+    val statut: String,
+    val du: String,
+    val au: String? = null,
+)
+
 /** `GET /apprentissage/contrats` : un contrat suivi par le formateur. */
 @Serializable
 data class ContratSuiviMobile(
@@ -131,6 +140,17 @@ object Apprentissage {
         else -> lieu
     }
 
+    fun libelleStatut(statut: String) = when (statut) {
+        "scolaire" -> "Élève"
+        "etudiant" -> "Étudiant"
+        "apprenti" -> "Apprenti"
+        "apprenti_sans_contrat" -> "Apprenti sans contrat"
+        "stagiaire_formation_continue" -> "Stagiaire de la formation continue"
+        else -> "Autre"
+    }
+
+    fun libellePeriode(du: String, au: String?) = if (au == null) "depuis le $du" else "du $du au $au (exclu)"
+
     fun libelleRole(role: String) = if (role == "apprenti") "Vous" else "Formateur"
 
     fun niveau(n: Int?): String = n?.let { "niveau $it sur 4" } ?: "sans niveau"
@@ -152,3 +172,6 @@ suspend fun ApiClient.alertesApprentissage(): List<AlerteMobile> =
 
 suspend fun ApiClient.monCalendrierAlternance(du: String, au: String): List<JourAlternance> =
     get("/apprentissage/mon-calendrier?du=${ApiClient.q(du)}&au=${ApiClient.q(au)}", ListSerializer(JourAlternance.serializer()))
+
+suspend fun ApiClient.monStatutApprenant(): List<PeriodeStatutMobile> =
+    get("/postbac/mon-statut", ListSerializer(PeriodeStatutMobile.serializer()))

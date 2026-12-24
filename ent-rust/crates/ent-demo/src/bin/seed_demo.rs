@@ -83,6 +83,10 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
             eprintln!("00_hooks_demo.json : mot de passe du jeu introuvable");
             return ExitCode::from(2);
         };
+        if let Err(e) = base_sans_autre_etablissement(url, &jeu).await {
+            eprintln!("{e}");
+            return ExitCode::from(2);
+        }
         let ent = match ent_db::PgEnt::connect(url).await {
             Ok(e) => e,
             Err(_) => {
@@ -121,6 +125,26 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger::charger_compta_donnees(&ent, &jeu, etab, admin).await {
+                        Ok((f, e, b, refus)) => {
+                            println!("comptabilité (données) : {f} fournisseur(s), {e} écriture(s), {b} ligne(s) de budget");
+                            refus.iter().for_each(|r| println!("  refus : {r}"));
+                        }
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger::charger_achats_fournisseurs(&ent, &jeu, etab, admin).await {
+                        Ok((n, refus)) => {
+                            println!("factures fournisseurs déposées : {n}");
+                            refus.iter().for_each(|r| println!("  refus : {r}"));
+                        }
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     match ent_demo::charger::charger_sante(&ent, &jeu, etab, admin).await {
                         Ok(n) => println!("santé : {n} élément(s) créé(s) (module N-1 actif)"),
                         Err(e) => {
@@ -149,8 +173,49 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger::charger_calendrier(&ent, &jeu, etab, admin).await {
+                        Ok(n) => println!("calendrier : {n} événement(s) (vacances, fériés)"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger::charger_seances_passees(&ent, &jeu, etab, admin, url).await {
+                        Ok((p, f)) => println!("séances : {p} passée(s) créée(s) depuis la rentrée ; {f} à venir ajustée(s)"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     match ent_demo::charger::charger_roles_paie(&ent, &jeu, etab, admin).await {
                         Ok(n) => println!("rôle paie et RH : {n} créé(s)"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger::charger_periodes_notes(&ent, &jeu, etab).await {
+                        Ok(n) => println!("périodes de notes : {n} créée(s)"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger::charger_paie_contrats(&ent, &jeu, etab, admin).await {
+                        Ok((n, refus)) => {
+                            println!("contrats de paie : {n} signé(s)");
+                            refus.iter().for_each(|r| println!("  refus : {r}"));
+                        }
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger::charger_paie_bulletins(&ent, &jeu, etab, admin).await {
+                        Ok((n, refus)) => {
+                            println!("bulletins de paie validés : {n}");
+                            refus.iter().for_each(|r| println!("  refus : {r}"));
+                        }
                         Err(e) => {
                             eprintln!("{e}");
                             return ExitCode::from(1);
@@ -165,6 +230,178 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    // Facturation des familles : après les familles, avant tout ce qui s'appuie sur les comptes de facturation
+                    // (bourses déduites des factures, versements des voyages).
+                    match ent_demo::charger::charger_facturation_familles(&ent, &jeu, etab, admin).await {
+                        Ok(r) => {
+                            println!(
+                                "facturation des familles : {} article(s), {} ligne(s), {} facture(s) émise(s), {} avoir(s), {} règlement(s), {} mandat(s), {} rejet(s)",
+                                r.articles, r.lignes, r.factures_emises, r.avoirs, r.reglements, r.mandats, r.rejets
+                            );
+                            r.refus.iter().for_each(|x| println!("  refus : {x}"));
+                        }
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    // Jeu réduit (CI) : sans évaluations ni absences, la vie scolaire est ignorée.
+                    if jeu.tables.contains_key("15_evaluations") {
+                        let mut vie = match ent_demo::charger_vie::Vie::ouvrir(&ent, &jeu, etab, admin).await {
+                            Ok(v) => v,
+                            Err(e) => {
+                                eprintln!("{e}");
+                                return ExitCode::from(1);
+                            }
+                        };
+                        match ent_demo::charger_vie::charger_notes(&mut vie).await {
+                            Ok((e, n)) => println!("notes : {e} évaluation(s), {n} note(s) écrite(s)"),
+                            Err(e) => {
+                                eprintln!("{e}");
+                                return ExitCode::from(1);
+                            }
+                        }
+                        match ent_demo::charger_vie::charger_absences_retards(&mut vie).await {
+                            Ok((a, r)) => println!("vie scolaire : {a} absence(s), {r} retard(s) créés"),
+                            Err(e) => {
+                                eprintln!("{e}");
+                                return ExitCode::from(1);
+                            }
+                        }
+                        match ent_demo::charger_vie::charger_appreciations(&mut vie).await {
+                            Ok(n) => println!("appréciations T1 : {n} écrite(s)"),
+                            Err(e) => {
+                                eprintln!("{e}");
+                                return ExitCode::from(1);
+                            }
+                        }
+                        match ent_demo::charger_vie::charger_conseils_t1(&mut vie).await {
+                            Ok((c, d)) => println!("conseils de classe T1 : {c} conseil(s) créé(s), {d} décision(s) écrite(s)"),
+                            Err(e) => {
+                                eprintln!("{e}");
+                                return ExitCode::from(1);
+                            }
+                        }
+                    } else {
+                        println!("vie scolaire : fichiers absents du jeu, étape ignorée");
+                    }
+                    // Communication : après les familles (une annonce aux familles exige des destinataires joignables).
+                    if let Err(code) = communication(&ent, &jeu, etab, admin).await {
+                        return code;
+                    }
+                    match ent_demo::charger_modules::charger_bourses(&ent, &jeu, etab, admin).await {
+                        Ok((c, d)) => println!("bourses : campagne créée {c}, {d} dossier(s) créé(s)"),
+                        Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger_modules::charger_examens(&ent, &jeu, etab, admin).await {
+                        Ok((s, e, i)) => println!("examens : {s} session(s), {e} épreuve(s), {i} inscription(s) créées"),
+                        Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger_modules::charger_conseils(&ent, &jeu, etab, admin).await {
+                        Ok((m, c)) => println!("conseils de classe : {m} type(s) de mention, {c} conseil(s) planifié(s)"),
+                        Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    // Clôture du trimestre après la planification des conseils : la date d'arrêt l'interdirait ensuite.
+                    match ent_demo::charger_vie::Vie::ouvrir(&ent, &jeu, etab, admin).await {
+                        Ok(mut vie) => match ent_demo::charger_vie::charger_cloture_t1(&mut vie).await {
+                            Ok((c, b)) => println!("clôture du 1er trimestre : {c} conseil(s) tenu(s), {b} bulletin(s) publié(s)"),
+                            Err(e) => {
+                                eprintln!("{e}");
+                                return ExitCode::from(1);
+                            }
+                        },
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger_modules::charger_cpge(&ent, &jeu, etab, admin).await {
+                        Ok((e, t, c, n)) => println!("CPGE : {e} étudiant(s), {t} trinôme(s), {c} colle(s), {n} note(s)"),
+                        Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger_modules::charger_cdi(&ent, &jeu, etab, admin).await {
+                        Ok((n, x)) => println!("CDI : {n} notice(s), {x} exemplaire(s) créé(s)"),
+                        Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger_vie_scolaire::charger_discipline(&ent, &jeu, etab, admin).await {
+                        Ok(r) => {
+                            println!(
+                                "discipline : {} incident(s) ({} déjà là), {} punition(s), {} procédure(s), conseil planifié : {} ({} sièges convoqués)",
+                                r.incidents, r.deja_la, r.punitions, r.procedures, r.conseil_planifie, r.sieges
+                            );
+                            r.refus.iter().for_each(|x| println!("  refus : {x}"));
+                        }
+                        Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger_cdi_prets::charger_cdi_prets(&ent, &jeu, etab, admin).await {
+                        Ok((n, refus)) => {
+                            println!("CDI : {n} prêt(s) ouvert(s) au comptoir");
+                            refus.iter().for_each(|r| println!("  refus : {r}"));
+                        }
+                        Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger_vie_scolaire::charger_infirmerie(&ent, &jeu, etab).await {
+                        Ok(r) => {
+                            println!(
+                                "infirmerie : {} passage(s) ({} déjà là), {} PAI, {} contrainte(s) publiée(s)",
+                                r.passages, r.deja_la, r.pai, r.contraintes
+                            );
+                            r.refus.iter().for_each(|x| println!("  refus : {x}"));
+                        }
+                        Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    // Voyage en dernier : ses versements exigent la facturation des familles.
+                    match ent_demo::charger_voyages::charger_voyages(&ent, &jeu, etab, admin).await {
+                        Ok((n, v, refus)) => {
+                            println!("voyages : {n} créé(s) et ouvert(s) aux inscriptions, {v} versement(s) pointé(s)");
+                            refus.iter().for_each(|r| println!("  refus : {r}"));
+                        }
+                        Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    // « À faire » : les données écrites d'un bloc doivent être rapprochées, sinon l'accueil des familles dit « Rien à faire ».
+                    match ent.rapprocher_afaire(etab, chrono::Utc::now()).await {
+                        Ok(_) => println!("à faire : index rapproché"),
+                        Err(e) => {
+                            eprintln!("à faire : {e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                 }
                 ExitCode::SUCCESS
             }
@@ -174,4 +411,76 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
             }
         }
     })
+}
+
+/// Cahier de textes, annonces, messages, agenda, rendez-vous et menus : chaque étape affiche ses créations et ses refus.
+/// Avant toute migration : la base ne doit contenir aucun autre établissement que celui du jeu (le mode labo accepte
+/// n'importe quel hôte ; une base réelle en contient un autre).
+async fn base_sans_autre_etablissement(url: &str, jeu: &ent_demo::Jeu) -> Result<(), String> {
+    let attendu = jeu
+        .tables
+        .get("01_etablissement")
+        .and_then(|t| {
+            t.colonne("id")
+                .first()
+                .and_then(|v| uuid::Uuid::parse_str(v).ok())
+        })
+        .ok_or("01_etablissement : identifiant illisible")?;
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect(url)
+        .await
+        .map_err(|_| "connexion impossible")?;
+    let existe: bool = sqlx::query_scalar("SELECT to_regclass('ent_etablissement') IS NOT NULL")
+        .fetch_one(&pool)
+        .await
+        .map_err(|_| "contrôle de la base impossible")?;
+    let autres: i64 = if existe {
+        sqlx::query_scalar("SELECT count(*) FROM ent_etablissement WHERE id <> $1")
+            .bind(attendu)
+            .fetch_one(&pool)
+            .await
+            .map_err(|_| "contrôle de la base impossible")?
+    } else {
+        0
+    };
+    pool.close().await;
+    if autres > 0 {
+        return Err("base refusée : elle contient un autre établissement que celui du jeu".into());
+    }
+    Ok(())
+}
+
+async fn communication(
+    ent: &ent_db::PgEnt,
+    jeu: &ent_demo::Jeu,
+    etab: uuid::Uuid,
+    admin: uuid::Uuid,
+) -> Result<(), ExitCode> {
+    use ent_demo::charger_communication as c;
+    let rapport = |nom: &str, r: Result<c::Etape, ent_demo::ErreurDemo>| match r {
+        Ok((n, refus)) => {
+            println!("{nom} : {n} créé(s)");
+            refus.iter().for_each(|r| println!("  refus : {r}"));
+            Ok(())
+        }
+        Err(ent_demo::ErreurDemo::Lecture(f)) => {
+            println!("{nom} : fichier absent du jeu ({f}), étape ignorée");
+            Ok(())
+        }
+        Err(e) => {
+            eprintln!("{nom} : {e}");
+            Err(ExitCode::from(1))
+        }
+    };
+    rapport("annonces", c::charger_annonces(ent, jeu, etab, admin).await)?;
+    rapport("messages", c::charger_messages(ent, jeu, etab).await)?;
+    rapport("agenda", c::charger_agenda(ent, jeu, etab, admin).await)?;
+    rapport("rendez-vous", c::charger_rendez_vous(ent, jeu, etab).await)?;
+    rapport("cahier de textes", c::charger_cahier(ent, jeu, etab).await)?;
+    rapport(
+        "menus de cantine",
+        c::charger_menus(ent, jeu, etab, admin).await,
+    )?;
+    Ok(())
 }

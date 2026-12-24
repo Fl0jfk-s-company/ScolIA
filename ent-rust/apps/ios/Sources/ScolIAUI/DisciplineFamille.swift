@@ -26,6 +26,20 @@ struct EcranDisciplineFamille: View {
                             }
                         }
                     }
+                    Section("Faits signalés") {
+                        Chargeur(modele: modele, cle: "faits-\(enfant.id)", charger: {
+                            Lecture(valeur: FaitsFamille.ordonner(try await modele.client!.faitsFamille(enfant.id)), horsLigne: false, horodatage: Date())
+                        }) { l, _ in
+                            if l.isEmpty { Text("Aucun fait signalé pour \(enfant.prenom).") }
+                            ForEach(l) { f in
+                                VStack(alignment: .leading) {
+                                    Ligne(titre: FaitsFamille.titre(f), detail: FaitsFamille.detail(f))
+                                    ForEach(FaitsFamille.complements(f), id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }
+                                }
+                            }
+                            Text(FaitsFamille.mention).font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
                     Section("Procédures disciplinaires") {
                         Chargeur(modele: modele, cle: "procedures-\(enfant.id)", charger: {
                             Lecture(valeur: try await modele.client!.proceduresFamille(enfant.id), horsLigne: false, horodatage: Date())

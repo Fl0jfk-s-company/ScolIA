@@ -1,0 +1,11 @@
+[package]
+name = "ent-tls"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "TLS sortant post-quantique : fournisseur rustls aws-lc-rs, échange de clés hybride X25519MLKEM768 en premier"
+
+[dependencies]
+# aws-lc-rs + prefer-post-quantum : X25519MLKEM768 en tête des groupes d'échange de clés.
+rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12", "logging"] }

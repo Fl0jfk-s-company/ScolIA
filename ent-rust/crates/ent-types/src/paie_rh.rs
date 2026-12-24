@@ -52,6 +52,9 @@ pub struct SalarieDto {
     pub agent_id: Uuid,
     pub employeur_id: Uuid,
     pub matricule: String,
+    /// Prénom et nom de l'agent, pour ne pas se tromper de personne. `None` si sa fiche ne porte aucun nom.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nom: Option<String>,
     pub nir_masque: String,
     pub iban_masque: Option<String>,
     /// Une demande d'IBAN attend sa validation.
@@ -789,11 +792,14 @@ pub struct LigneBulletinDto {
     pub montant_pat_centimes: i64,
 }
 
-/// Un bulletin calculé : jamais de NIR ni d'IBAN, le salarié est un identifiant.
+/// Un bulletin calculé : jamais de NIR ni d'IBAN.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct BulletinPaieDto {
     pub id: Option<Uuid>,
     pub salarie_id: Uuid,
+    /// Prénom et nom du salarié, à la consultation d'un calcul (`paie.bulletins.lire`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub salarie_nom: Option<String>,
     pub numero: String,
     pub brut_centimes: i64,
     pub total_cotisations_sal_centimes: i64,

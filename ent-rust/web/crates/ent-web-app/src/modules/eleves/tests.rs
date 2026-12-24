@@ -223,12 +223,15 @@ fn chaque_tuile_du_contrat_a_une_destination_connue_et_jamais_un_lien_mort() {
         destination_tuile("identifiants", eleve),
         Destination::Onglet(Onglet::Identite)
     );
-    assert_eq!(destination_tuile("scolarite", eleve), Destination::Aucune);
+    assert_eq!(
+        destination_tuile("scolarite", eleve),
+        Destination::Onglet(Onglet::Scolarite)
+    );
     assert_eq!(
         destination_tuile("domaine_futur", eleve),
         Destination::Aucune
     );
-    assert!(!corps_tuile_sans_ecran("scolarite").is_empty());
+    assert!(!corps_tuile_sans_ecran("classe").is_empty());
 }
 
 #[test]
@@ -244,8 +247,9 @@ fn une_tuile_visible_sans_pastille_ni_ecran_est_reperee() {
             .map(|_| pastille("a", "information", None, None))
             .collect(),
     };
-    assert!(tuile_vide(&t("scolarite", 0)));
-    assert!(!tuile_vide(&t("scolarite", 1)));
+    assert!(tuile_vide(&t("classe", 0)));
+    assert!(!tuile_vide(&t("scolarite", 0)));
+    assert!(!tuile_vide(&t("classe", 1)));
     assert!(
         !tuile_vide(&t("identite", 0)),
         "elle mène à l'onglet identité"

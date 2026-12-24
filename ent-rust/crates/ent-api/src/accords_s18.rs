@@ -10,6 +10,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use ent_db::accords_fo8::{CampagneVue, PlanRenouvellement, ReprendreSaisie, RevueObjet, SuiviCampagne};
 use ent_db::accords::{
     BilanReprise, DecisionDetail, DecisionSaisie, DemandeVerification, EntreeCatalogue, MaDecision, MesAccordsSujet,
     NouvelObjet, ObjetAccord, RedactionVersion, UsageAccord, VerdictEleve, VerdictSujet, VersionAccord,
@@ -40,6 +41,12 @@ pub fn routes() -> Router<AppState> {
         .route("/accords/mes", get(mes_accords))
         .route("/accords/decider", post(decider))
         .route("/accords/retirer", post(retirer))
+        // Renouvellement de rentrée (FO8) : « reprendre mes choix de l'an dernier », campagne, suivi, revue du catalogue.
+        .route("/accords/renouvellement", get(renouvellement_plan))
+        .route("/accords/renouvellement/reprendre", post(renouvellement_reprendre))
+        .route("/accords/campagne", get(campagne_suivi).post(campagne_ouvrir))
+        .route("/accords/campagne/cloturer", post(campagne_cloturer))
+        .route("/accords/revue", get(revue_catalogue))
         // Port `verifier` pour un acteur humain, et grille d'une classe.
         .route("/accords/verifier", post(verifier))
         .route("/classes/{classe_id}/autorisations", get(grille_classe))
@@ -220,4 +227,50 @@ async fn reprise_consentements(State(s): State<AppState>, se: EntSession) -> Res
         .await
         .map(Json)
         .map_err(map_db)
+}
+
+// ---------------------------------------------------------------------------
+// Renouvellement de rentrée (FO8)
+// ---------------------------------------------------------------------------
+
+async fn renouvellement_plan(State(s): State<AppState>, se: EntSession) -> Res<Json<PlanRenouvellement>> {
+    s.ent.accords_renouvellement_plan(se.etablissement_id, se.user_id).await.map(Json).map_err(map_db)
+}
+
+async fn renouvellement_reprendre(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(d): Json<ReprendreSaisie>,
+) -> Res<Json<MaDecision>> {
+    s.ent.accords_renouveler(se.etablissement_id, se.user_id, d).await.map(Json).map_err(map_db)
+}
+
+#[derive(Debug, Deserialize)]
+struct OuvertureCampagne {
+    #[serde(default)]
+    message: Option<String>,
+}
+
+async fn campagne_ouvrir(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<OuvertureCampagne>,
+) -> Res<(StatusCode, Json<CampagneVue>)> {
+    s.ent
+        .accords_campagne_ouvrir(se.etablissement_id, se.user_id, &se.role, b.message)
+        .await
+        .map(|c| (StatusCode::CREATED, Json(c)))
+        .map_err(map_db)
+}
+
+async fn campagne_cloturer(State(s): State<AppState>, se: EntSession) -> Res<Json<CampagneVue>> {
+    s.ent.accords_campagne_cloturer(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+}
+
+async fn campagne_suivi(State(s): State<AppState>, se: EntSession) -> Res<Json<Option<SuiviCampagne>>> {
+    s.ent.accords_campagne_suivi(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+}
+
+async fn revue_catalogue(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<RevueObjet>>> {
+    s.ent.accords_revue_catalogue(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
 }

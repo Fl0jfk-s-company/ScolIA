@@ -17,7 +17,7 @@ use ent_types::evaluations::{
     DecisionConseilBody, DecisionConseilDto, ExportLivretDto, GenererBulletinsBody,
     PeriodeNotesDto, PreparationConseilDto, PublierBulletinsBody, RapportBulletinsDto,
     ReglesCalculDto, ReleveEleveDto, ReponseFamilleBody, ServiceEvaluationDto,
-    StatutPeriodeBody, VoeuAvisDto, VueClasseDto,
+    StatutPeriodeBody, TenirConseilBody, VoeuAvisDto, VueClasseDto,
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -54,6 +54,7 @@ pub fn routes() -> Router<AppState> {
         .route("/evaluations/conseils", get(conseils).post(creer_conseil))
         .route("/evaluations/conseils/{id}/preparation", get(preparation))
         .route("/evaluations/conseils/{id}/decisions", put(decider))
+        .route("/evaluations/conseils/{id}/tenir", post(tenir))
         .route("/evaluations/conseils/{id}/avis-voeux", put(avis_voeu))
         // Orientation et socle
         .route("/evaluations/eleves/{id}/orientation", get(orientation))
@@ -279,6 +280,19 @@ async fn decider(
 ) -> Res<Json<DecisionConseilDto>> {
     s.ent
         .decider_conseil_eva_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn tenir(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<TenirConseilBody>,
+) -> Res<Json<ConseilDto>> {
+    s.ent
+        .tenir_conseil_eva_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b)
         .await
         .map(Json)
         .map_err(map_db)

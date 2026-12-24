@@ -46,7 +46,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
- * Mes colles (socle 51, PBA4) : les colles du jour du colleur, les élèves du trinôme et leur note (0 à 20, ou absent). Le serveur
+ * Mes colles (socle 51, PBA4) : les colles du colleur, jour par jour (veille, lendemain),, les élèves du trinôme et leur note (0 à 20, ou absent). Le serveur
  * juge tout. Aucun cache hors ligne : un geste qui n'est pas parti le dit et, rejoué, ne se crée pas deux fois.
  * Le report d'une colle se fait sur le web.
  */
@@ -54,14 +54,24 @@ import kotlinx.coroutines.launch
 fun EcranColles(modele: AppModele) {
     val client = modele.client!!
     var choisie by remember { mutableStateOf<ColleDuJour?>(null) }
+    val aujourdhui = remember { ColleCpge.aujourdhui() }
+    var jour by remember { mutableStateOf(aujourdhui) }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Mes colles")
         val colle = choisie
         if (colle == null) {
-            Chargeur("colles-du-jour", modele::sessionPerdue, {
-                Lecture(ColleCpge.ordonner(client.mesCollesDuJour()), false, System.currentTimeMillis())
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = { jour = ColleCpge.decaler(jour, -1) }, Modifier.heightIn(min = 48.dp).testTag("colles-veille")) { Text("Veille") }
+                if (jour != aujourdhui) {
+                    OutlinedButton(onClick = { jour = aujourdhui }, Modifier.heightIn(min = 48.dp).testTag("colles-aujourdhui")) { Text("Aujourd'hui") }
+                }
+                OutlinedButton(onClick = { jour = ColleCpge.decaler(jour, 1) }, Modifier.heightIn(min = 48.dp).testTag("colles-lendemain")) { Text("Lendemain") }
+            }
+            Text(ColleCpge.libelleJour(jour, aujourdhui), style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("colles-jour"))
+            Chargeur("colles-du-jour-$jour", modele::sessionPerdue, {
+                Lecture(ColleCpge.ordonner(client.mesCollesDuJour(if (jour == aujourdhui) null else jour)), false, System.currentTimeMillis())
             }) { l, _ ->
-                if (l.isEmpty()) Text("Aucune colle aujourd'hui.", Modifier.testTag("colles-vide"))
+                if (l.isEmpty()) Text("Aucune colle ce jour.", Modifier.testTag("colles-vide"))
                 l.forEach { c ->
                     Card(Modifier.fillMaxWidth().testTag("colle-${c.id}")) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -74,7 +84,7 @@ fun EcranColles(modele: AppModele) {
                 Text("Le report d'une colle se fait sur le web.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
-            OutlinedButton(onClick = { choisie = null }, Modifier.heightIn(min = 48.dp).testTag("colles-retour")) { Text("Mes colles du jour") }
+            OutlinedButton(onClick = { choisie = null }, Modifier.heightIn(min = 48.dp).testTag("colles-retour")) { Text("Mes colles") }
             NotesColle(modele, colle)
         }
     }

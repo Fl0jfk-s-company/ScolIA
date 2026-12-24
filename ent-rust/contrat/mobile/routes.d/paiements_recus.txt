@@ -1,0 +1,2 @@
+# Mes reçus et quittances (socle 25, lot P1d) : famille, lecture seule.
+GET /paiements/mes-recus

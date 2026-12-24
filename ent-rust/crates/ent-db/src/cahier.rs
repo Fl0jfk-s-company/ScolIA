@@ -581,16 +581,16 @@ impl PgEnt {
     }
 
     /// Responsable habilité à **suivre la scolarité** de l'élève (C-D4) : lien actif (ni suspendu ni hors
-    /// dates, `ent_eleve_lien_actif`) **et** exercice de l'autorité parentale. Tant que le socle 4 n'expose
+    /// dates, rubrique « cahier » ouverte, `ent_eleve_lien_rubrique`) **et** exercice de l'autorité parentale. Tant que le socle 4 n'expose
     /// pas de drapeau « suivi » dédié (responsable informé sans autorité), l'autorité parentale en tient lieu.
     async fn parent_lie(&self, a: &Acteur<'_>, eleve_id: Uuid) -> Result<bool, EntDbError> {
         if Role::parse(a.role) != Some(Role::Parent) {
             return Ok(false);
         }
         let (ok,): (bool,) = sqlx::query_as(
-            "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_actif l
+            "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_rubrique l
                 JOIN ent_membership m ON m.user_id = l.user_id AND m.etablissement_id = l.etablissement_id
-               WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.eleve_id = $3 AND m.role = 'parent'
+               WHERE l.rubrique = 'cahier' AND l.etablissement_id = $1 AND l.user_id = $2 AND l.eleve_id = $3 AND m.role = 'parent'
                  AND l.autorite_parentale)",
         )
         .bind(a.etablissement_id)
@@ -605,9 +605,9 @@ impl PgEnt {
     /// Le responsable a-t-il aussi le droit « voir les notes » (retour portant une note) ?
     async fn parent_voit_notes(&self, a: &Acteur<'_>, eleve_id: Uuid) -> Result<bool, EntDbError> {
         let (ok,): (bool,) = sqlx::query_as(
-            "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_actif l
-               WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.eleve_id = $3
-                 AND l.autorite_parentale AND l.peut_voir_notes)",
+            "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_rubrique l
+               WHERE l.rubrique = 'notes' AND l.etablissement_id = $1 AND l.user_id = $2 AND l.eleve_id = $3
+                 AND l.autorite_parentale)",
         )
         .bind(a.etablissement_id)
         .bind(a.user_id)
@@ -802,7 +802,7 @@ impl PgEnt {
         }
         if Role::parse(a.role) == Some(Role::Parent) {
             let enfants: Vec<(Uuid,)> = sqlx::query_as(
-                "SELECT eleve_id FROM ent_eleve_lien_actif WHERE etablissement_id = $1 AND user_id = $2",
+                "SELECT eleve_id FROM ent_eleve_lien_rubrique WHERE rubrique = 'cahier' AND etablissement_id = $1 AND user_id = $2",
             )
             .bind(a.etablissement_id)
             .bind(a.user_id)
@@ -2031,7 +2031,7 @@ impl PgEnt {
             Vec::new()
         } else if Role::parse(a.role) == Some(Role::Parent) {
             let l: Vec<(Uuid,)> = sqlx::query_as(
-                "SELECT eleve_id FROM ent_eleve_lien_actif WHERE etablissement_id = $1 AND user_id = $2",
+                "SELECT eleve_id FROM ent_eleve_lien_rubrique WHERE rubrique = 'cahier' AND etablissement_id = $1 AND user_id = $2",
             )
             .bind(a.etablissement_id)
             .bind(a.user_id)

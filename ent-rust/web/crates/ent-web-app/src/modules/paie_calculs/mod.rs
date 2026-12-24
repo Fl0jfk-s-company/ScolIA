@@ -35,7 +35,7 @@ pub fn PageCalculsPaie() -> impl IntoView {
             titre="Calculs de paie".to_string()
             sous_titre="Lancer le calcul du mois, le contrôler, puis le faire valider par un autre compte.".to_string()
         />
-        {move || if droits.get().personnel && (moteur.get().peut_lire_calculs_paie() || moteur.get().peut_calculer_paie()) {
+        {move || if droits.get().personnel && moteur.get().peut_voir_montants_paie() {
             view! { <Calculs/> }.into_any()
         } else {
             view! { <AccesRefuse message="Cette page est réservée à qui calcule ou contrôle la paie."/> }.into_any()
@@ -195,7 +195,7 @@ fn Calculs() -> impl IntoView {
                                 let avert = b.anomalies.len() - bloquantes;
                                 view! {
                                     <li class="rhe-ligne">
-                                        <strong>{b.numero.clone()}</strong>
+                                        <strong>{b.salarie_nom.clone().map(|n| format!("{n} · ")).unwrap_or_default()}{b.numero.clone()}</strong>
                                         <span>{format!("Brut {} · net à payer {}", euros(b.brut_centimes), euros(b.net_a_payer_centimes))}</span>
                                         {(bloquantes > 0).then(|| view! { <Badge libelle=format!("{bloquantes} anomalie(s) bloquante(s)") ton=ent_web_ui::TonEtat::Mal/> })}
                                         {(avert > 0).then(|| view! { <Badge libelle=format!("{avert} avertissement(s)") ton=ent_web_ui::TonEtat::Avertissement/> })}
@@ -223,7 +223,7 @@ fn ligne(
     let annule = peut_annuler(&c, m.peut_calculer_paie());
     let autre = phrase_autre_compte(&c, m.peut_valider_paie());
     let redeposer = c.etat == "valide" && m.peut_valider_paie();
-    let lire = m.peut_lire_calculs_paie();
+    let lire = m.peut_voir_montants_paie();
     view! {
         <li class="rhe-ligne">
             <strong>{format!("{} — {}", periode(c.annee, c.mois), c.employeur)}</strong>

@@ -258,7 +258,11 @@ async fn est_payeur_du_foyer(conn: &mut PgConnection, etab: Uuid, foyer: Uuid, u
 
 async fn est_lie_au_foyer(conn: &mut PgConnection, etab: Uuid, foyer: Uuid, user: Uuid) -> Result<bool, EntDbError> {
     let (b,): (bool,) = sqlx::query_as(
-        "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_actif WHERE etablissement_id = $1 AND foyer_id = $2 AND user_id = $3)",
+        "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_actif l
+                          WHERE l.etablissement_id = $1 AND l.user_id = $3
+                            AND ($2 IN (l.foyer_id, ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id))
+                                 OR EXISTS (SELECT 1 FROM ent_fin_payeur_compte pc
+                                             WHERE pc.etablissement_id = l.etablissement_id AND pc.lien_id = l.id AND pc.foyer_id = $2)))",
     )
     .bind(etab)
     .bind(foyer)
@@ -269,22 +273,18 @@ async fn est_lie_au_foyer(conn: &mut PgConnection, etab: Uuid, foyer: Uuid, user
     Ok(b)
 }
 
+/// Avis au payeur (mandat à signer, mandat qui expire…) : ENT puis e-mail et push (neutres : `canal_externe_neutre`).
 async fn notifier(conn: &mut PgConnection, etab: Uuid, user: Uuid, event: Uuid, kind: &str, titre: &str, corps: &str) -> Result<(), EntDbError> {
-    sqlx::query(
-        "INSERT INTO ent_notification (id, etablissement_id, destinataire_user_id, kind, titre, corps, source_event_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
-         ON CONFLICT (source_event_id, destinataire_user_id, kind) DO NOTHING",
-    )
-    .bind(Uuid::new_v4())
-    .bind(etab)
-    .bind(user)
-    .bind(kind)
-    .bind(titre)
-    .bind(corps)
-    .bind(event)
-    .execute(&mut *conn)
-    .await
-    .map_err(db)?;
+    let avis = crate::notif_modules::Avis {
+        etablissement_id: etab,
+        kind,
+        titre,
+        corps,
+        eleve_id: None,
+        objet_id: event,
+        cle: format!("paiements:{event}:{kind}"),
+    };
+    crate::notif_modules::notifier_comptes(conn, &avis, &[user]).await?;
     Ok(())
 }
 
