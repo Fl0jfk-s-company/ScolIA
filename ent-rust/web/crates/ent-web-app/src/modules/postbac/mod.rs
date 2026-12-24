@@ -2,6 +2,7 @@
 //! convention, inscriptions parallèles, trinômes, colloscope, crédits). `/web/postbac` pour la coordination, `/web/postbac/colles`
 //! pour le colleur (ses colles du jour, notes, report). Le serveur juge les droits et les règles ; l'écran affiche.
 
+mod bts;
 mod colles;
 mod cpge;
 pub mod modele;

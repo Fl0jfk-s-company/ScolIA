@@ -131,6 +131,7 @@ async fn guichet(State(s): State<AppState>, session: EntSession) -> Result<Json<
                 role_traitant: n.role_traitant,
                 message_accueil: n.message_accueil,
                 delai_traitement_jours: n.delai_traitement_jours,
+                champs_obligatoires: n.champs_obligatoires,
             })
             .collect(),
         raccourcis: c

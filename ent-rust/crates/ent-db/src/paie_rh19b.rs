@@ -58,7 +58,7 @@ fn taxe_dto(l: LigneTaxe) -> TaxeSalairesDto {
 }
 
 impl PgEnt {
-    /// Le journal de paie d'un calcul validé (`paie.bulletins.lire`).
+    /// Le journal de paie d'un calcul validé (`paie.calculer` ou `paie.valider` : il rend l'impôt et le net).
     pub async fn paie_journal_a(
         &self,
         etab: Uuid,
@@ -66,8 +66,7 @@ impl PgEnt {
         role: &str,
         calcul: Uuid,
     ) -> Result<JournalPaieDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::PaieBulletinsLire)
-            .await?;
+        self.paie_exiger_montants(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let k: Option<(i32, i32, String)> = sqlx::query_as(
             "SELECT annee, mois, etat FROM ent_paie_calcul WHERE etablissement_id = $1 AND id = $2",

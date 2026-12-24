@@ -10,6 +10,7 @@
 //! - `gabarits`, `traductions`, `sms` (N4) : rendu par langue et FALC, textes traduits, normalisation GSM et segments.
 //! - `courriel` (N6, pur) : e-mail accessible, désabonnement en un clic.
 //! - `liens` : liens nominatifs (jeton haché, expirant, à ouvertures limitées).
+//! - `preuves` : états ouvert / lu / accusé, « lu partout », escalade, corrections, « pourquoi » et « ce que j'ai reçu » (lot N8).
 
 pub mod assemblage;
 pub mod catalogue;
@@ -20,6 +21,7 @@ pub mod destinataires;
 pub mod expedition;
 pub mod gabarits;
 pub mod liens;
+pub mod preuves;
 pub mod personnels;
 pub mod reglages;
 pub mod temps;

@@ -1,0 +1,24 @@
+[
+  {
+    "id": "00000000-0000-4000-8000-000000000a01",
+    "code": "VS",
+    "libelle": "Petites dépenses de la vie scolaire",
+    "regisseur_user_id": "00000000-0000-4000-8000-000000000a02",
+    "plafond_avance_centimes": 50000,
+    "plafond_depense_centimes": 15000,
+    "delai_justificatif_heures": 48,
+    "etat": "active",
+    "cree_le": "2026-12-14T08:00:00Z",
+    "clos_le": null,
+    "motif_cloture": null,
+    "solde_comptable_centimes": 30000,
+    "en_attente_centimes": 4000,
+    "refusees_centimes": 0,
+    "especes_attendues_centimes": 26000,
+    "disponible_depense_centimes": 15000,
+    "a_reconstituer_centimes": 20000,
+    "nb_a_justifier": 1,
+    "nb_en_retard": 1,
+    "avance_consentie": true
+  }
+]

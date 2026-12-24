@@ -293,4 +293,13 @@ mod tests {
         assert_eq!(nom_complet(" Harry ", " Potter"), "Harry Potter");
         assert_eq!(nom_complet("", "Potter"), "Potter");
     }
+
+    /// Le jour doit être connu **avant** la première requête : posé par un `Effect` après la création de la ressource, il n'en
+    /// relançait aucune, et l'écran restait sur « Date invalide » (docs/FRONTEND_LEPTOS.md §15).
+    #[test]
+    fn le_jour_est_connu_avant_la_premiere_requete() {
+        let source = include_str!("mod.rs");
+        assert!(source.contains("RwSignal::new(aujourdhui().to_string())"));
+        assert!(!source.contains("jour_texte.set(aujourdhui()"));
+    }
 }

@@ -125,6 +125,18 @@ pub fn routes() -> Router<AppState> {
             "/imports/eleves",
             post(previsualiser_import).layer(DefaultBodyLimit::max(3 * 1024 * 1024)),
         )
+        .route(
+            "/imports/siecle",
+            post(crate::imports_siecle::previsualiser).layer(DefaultBodyLimit::max(17 * 1024 * 1024)),
+        )
+        .route(
+            "/imports/sts-structure/apercu",
+            post(crate::imports_sts::apercu).layer(DefaultBodyLimit::max(12 * 1024 * 1024)),
+        )
+        .route(
+            "/imports/sts-structure/valider",
+            post(crate::imports_sts::valider).layer(DefaultBodyLimit::max(12 * 1024 * 1024)),
+        )
         .route("/imports/{id}", get(lot_import))
         .route("/imports/{id}/appliquer", post(appliquer_import))
         .route("/imports/{id}/annuler", post(annuler_import))
@@ -132,7 +144,7 @@ pub fn routes() -> Router<AppState> {
 }
 
 /// Jeton absent ou invalide → 401 ; le reste suit `map_db`.
-fn map(err: ent_db::EntDbError) -> (StatusCode, String) {
+pub(crate) fn map(err: ent_db::EntDbError) -> (StatusCode, String) {
     match &err {
         ent_db::EntDbError::Auth(ent_auth::AuthError::InvalidSession) => (
             StatusCode::UNAUTHORIZED,

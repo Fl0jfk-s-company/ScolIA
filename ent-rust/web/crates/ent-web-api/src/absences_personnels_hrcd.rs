@@ -57,7 +57,7 @@ pub(crate) fn requete_filtre_heures(f: &FiltreHeures) -> String {
 }
 
 impl ApiClient {
-    async fn absp_csv(&self, chemin: &str) -> Result<Vec<u8>, ApiError> {
+    pub(crate) async fn absp_csv(&self, chemin: &str) -> Result<Vec<u8>, ApiError> {
         let (statut, octets) =
             crate::transport::envoyer_octets(&self.url(chemin), self.auth()).await?;
         if (200..300).contains(&statut) {

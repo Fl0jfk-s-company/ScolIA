@@ -196,6 +196,10 @@ mod tests {
             epinglee_jusqu_au: None,
             affichage_jusqu_au: None,
             validee: false,
+            prise_connaissance_requise: false,
+            prise_connaissance_echeance: None,
+            information_due: false,
+            nb_relances: 0,
         };
         let dto: PublicationDto = serde_json::from_value(serde_json::to_value(&v).unwrap()).unwrap();
         assert_eq!(dto.id, v.id);

@@ -13,6 +13,9 @@ pub const STATUTS_POSITIONNEMENT: [&str; 3] = ["positionne", "non_evalue", "non_
 /// Motifs codés d'une annulation (R-C1).
 pub const MOTIFS_ANNULATION: [&str; 4] =
     ["erreur_saisie", "mauvais_eleve", "mauvais_element", "autre"];
+/// Motifs internes d'un « non évaluable » (CC-17, UPE2A) : personnel seulement, jamais montrés à la famille ni à l'élève.
+pub const MOTIFS_NON_EVALUABLE: [&str; 3] =
+    ["allophone_premiere_annee", "adaptation_dispositif", "autre"];
 /// Statuts d'une synthèse de période que le professeur peut poser. `non_evalue_prof_absent` est un geste de la direction.
 pub const STATUTS_SYNTHESE: [&str; 3] = ["valide", "non_evalue", "non_evalue_prof_absent"];
 /// Échelle sur laquelle les synthèses sont exprimées (quatre niveaux).

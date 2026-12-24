@@ -346,6 +346,7 @@ fn v3c_m4_les_statistiques_de_classe_du_bulletin_respectent_le_seuil_des_famille
         classe_code: "4A".into(),
         periode: PeriodeRow {
             id: Uuid::new_v4(),
+            periode_annee_id: None,
             code: "T1".into(),
             libelle: "T1".into(),
             date_debut: d(2031, 9, 1),
