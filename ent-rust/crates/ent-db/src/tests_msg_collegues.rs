@@ -547,6 +547,33 @@ async fn col_email_de_secours_des_familles_respecte_leur_choix() {
     .fil
     .id;
     assert_eq!(courriels(&ent, fil, lea).await, 1, "témoin : par défaut");
+    // Déjà lu, ou message retiré avant l'échéance : aucun e-mail.
+    for (sujet, lu) in [("Lu", true), ("Retiré", false)] {
+        let fil = super::tests_messagerie_m1::ouvrir_un(
+            &ent,
+            etab,
+            Role::Direction,
+            cast.direction.user_id,
+            cast.eleve_lea_id,
+            sujet,
+        )
+        .await
+        .fil
+        .id;
+        if lu {
+            assert!(super::tests_messagerie_m1::lit(&ent, etab, lea, Role::Parent, fil).await);
+            ent.marquer_lu_for_actor(etab, lea, "parent", fil, None)
+                .await
+                .unwrap();
+        } else {
+            sqlx::query("UPDATE ent_msg SET retire_le = now(), retire_par = auteur_user_id, retrait_par = 'auteur' WHERE fil_id = $1")
+                .bind(fil)
+                .execute(ent.pool())
+                .await
+                .unwrap();
+        }
+        assert_eq!(courriels(&ent, fil, lea).await, 0, "{sujet}");
+    }
     ent.definir_preferences_notification(
         etab,
         lea,
