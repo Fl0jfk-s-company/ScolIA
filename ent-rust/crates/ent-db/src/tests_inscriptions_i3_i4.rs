@@ -1291,3 +1291,40 @@ async fn i4_regle_un_seul_le_depot_vaut_accord() {
     assert!(ent.accord_public(etab, premiere, &tok1).await.unwrap().etat == "annulee");
     assert!(ent.envoyer_code_accord(etab, premiere, &tok1).await.is_err());
 }
+
+/// L'avis de décision va aux deux parents, sauf à celui qu'une ordonnance de protection écarte de l'élève.
+#[tokio::test]
+async fn decision_jamais_annoncee_au_parent_sous_ordonnance() {
+    let Some((ent, c)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let etab = c.etablissement_id;
+    let (a, ar) = adm(&c);
+    let (d, dr) = dir(&c);
+    let f = famille_privee(&ent, &c, "un_seul").await;
+    let pere = Uuid::new_v4();
+    let eleve = c.eleve_lea_id;
+    sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom, email) VALUES ($1, $2, 'Écarté', $3)")
+        .bind(pere).bind(etab).bind(&f.pere)
+        .execute(ent.pool_verif()).await.unwrap();
+    sqlx::query("INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, personne_id, lien, autorite_parentale) VALUES ($1, $2, $3, $4, 'pere', true)")
+        .bind(Uuid::new_v4()).bind(etab).bind(eleve).bind(pere)
+        .execute(ent.pool_verif()).await.unwrap();
+    sqlx::query("INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
+                 VALUES ($1, $2, $3, $4, ARRAY['communication'], 'ordonnance_protection', 'i3-test', ent_aujourdhui_etab($2) - 1, $5)")
+        .bind(Uuid::new_v4()).bind(etab).bind(eleve).bind(pere).bind(a)
+        .execute(ent.pool_verif()).await.unwrap();
+    sqlx::query("UPDATE ent_inscription_dossier SET eleve_id = $2 WHERE id = $1")
+        .bind(f.dossier).bind(eleve)
+        .execute(ent.pool_verif()).await.unwrap();
+    sqlx::query("UPDATE ent_inscription_responsable SET personne_id = $2 WHERE dossier_id = $1 AND rang = 2")
+        .bind(f.dossier).bind(pere)
+        .execute(ent.pool_verif()).await.unwrap();
+    ent.changer_statut_for_actor(etab, a, ar, f.dossier, &StatutBody { statut: "en_instruction".into(), motif: None }).await.unwrap();
+    expedier(&ent).await;
+    let avant = (courriels_vers(&ent, &f.mere), courriels_vers(&ent, &f.pere));
+    ent.decider_for_actor(etab, d, dr, f.dossier, &DecisionBody { decision: "admis".into(), motif: None }).await.unwrap();
+    expedier(&ent).await;
+    assert_eq!((courriels_vers(&ent, &f.mere), courriels_vers(&ent, &f.pere)), (avant.0 + 1, avant.1));
+}

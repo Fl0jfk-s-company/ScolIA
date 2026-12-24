@@ -2036,13 +2036,20 @@ impl PgEnt {
         )
         .await?;
         // Les autres titulaires de l'autorité parentale, si l'établissement le veut ; jamais une personne
-        // « ne pas solliciter ».
+        // « ne pas solliciter », ni un parent dont le lien est suspendu ou frappé d'une interdiction de communiquer.
         let mut destinataires: Vec<String> = d.deposant_email.iter().map(|e| e.to_lowercase()).collect();
         if crate::structure_etab::structure::booleen(&mut tx, etab, "inscriptions.messages_tous_responsables").await? {
             let autres: Vec<String> = sqlx::query_scalar(
                 "SELECT DISTINCT lower(r.email) FROM ent_inscription_responsable r
+                   JOIN ent_inscription_dossier d ON d.etablissement_id = r.etablissement_id AND d.id = r.dossier_id
                   WHERE r.etablissement_id = $1 AND r.dossier_id = $2 AND r.autorite_parentale
                     AND r.email IS NOT NULL
+                    AND NOT EXISTS (
+                        SELECT 1 FROM ent_eleve_lien l
+                         WHERE l.etablissement_id = d.etablissement_id AND l.eleve_id = d.eleve_id AND l.personne_id = r.personne_id
+                           AND (l.suspendu_le IS NOT NULL OR EXISTS (
+                                 SELECT 1 FROM ent_lien_interdictions(l.etablissement_id, l.eleve_id, l.id, l.personne_id, l.created_at) i
+                                  WHERE 'communication' = ANY (i.objet) OR i.fondement = 'ordonnance_protection')))
                     AND NOT EXISTS (SELECT 1 FROM ent_inscription_responsable x
                                      WHERE x.etablissement_id = $1 AND x.dossier_id = $2 AND x.ne_pas_solliciter
                                        AND lower(x.email) = lower(r.email))
