@@ -410,6 +410,7 @@ pub async fn rejouer_liste(pool: &PgPool, liste: &[(&str, &str)]) -> Result<(), 
     ];
     // Connexion détachée : fermée en fin de fonction, ce qui libère le verrou de session même en cas d'erreur.
     let mut verrou = pool.acquire().await?.detach();
+    attendre_les_rejeux(&mut verrou).await?;
     // 7770042 : verrou des préparations de rôles (GRANT sur le catalogue), cf. `tests_rls_stricte`.
     sqlx::query("SELECT pg_advisory_lock(7770042)").execute(&mut verrou).await?;
     sqlx::query("SELECT pg_advisory_lock($1)").bind(CLE_REJEU).execute(&mut verrou).await?;
@@ -515,6 +516,7 @@ pub async fn remettre_search_path(pool: &PgPool) -> Result<(), MigrateError> {
         .find(|(nom, _)| *nom == "690_t1_search_path_fonctions")
         .expect("690 est dans le tableau des migrations");
     let mut verrou = pool.acquire().await?.detach();
+    attendre_les_rejeux(&mut verrou).await?;
     sqlx::query("SELECT pg_advisory_lock(7770042)").execute(&mut verrou).await?;
     sqlx::query("SELECT pg_advisory_lock($1)").bind(CLE_REJEU).execute(&mut verrou).await?;
     let mut tentative = 0u64;
@@ -529,6 +531,16 @@ pub async fn remettre_search_path(pool: &PgPool) -> Result<(), MigrateError> {
             r => break r,
         }
     }
+}
+
+/// Tests : une attente de verrou de rejeu n'est pas l'objet du test. Sous charge, un rejeu complet dépasse le délai
+/// d'instruction du pool et les voisins en attente échouaient (57014). Borne large, sur une connexion détachée.
+#[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
+async fn attendre_les_rejeux(c: &mut sqlx::PgConnection) -> Result<(), sqlx::Error> {
+    sqlx::query("SET statement_timeout = '10min'").execute(&mut *c).await?;
+    sqlx::query("SET lock_timeout = 0").execute(c).await?;
+    Ok(())
 }
 
 /// Verrou consultatif entre les rejeux de migrations (exclusif) et les tests qui vérifient un déclencheur ou une
@@ -549,6 +561,7 @@ pub struct GardeRejeu(sqlx::PgConnection);
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
 pub async fn garde_rejeu_partagee(pool: &PgPool) -> GardeRejeu {
     let mut c = pool.acquire().await.expect("connexion").detach();
+    attendre_les_rejeux(&mut c).await.expect("délais");
     sqlx::query("SELECT pg_advisory_lock_shared($1)").bind(CLE_REJEU).execute(&mut c).await.expect("verrou");
     GardeRejeu(c)
 }
