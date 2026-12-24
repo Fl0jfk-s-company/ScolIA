@@ -46,6 +46,9 @@ pub struct CampagneSpeDto {
     pub creneaux: Vec<CreneauSpeDto>,
     /// Famille : ses enfants concernés. Gestion : tous les élèves des classes.
     pub eleves: Vec<EleveSpeDto>,
+    /// Élèves protégés que ce membre du personnel ne voit pas.
+    #[serde(default)]
+    pub masques: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

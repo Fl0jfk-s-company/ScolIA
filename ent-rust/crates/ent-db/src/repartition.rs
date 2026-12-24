@@ -5,12 +5,14 @@
 
 use std::collections::{HashMap, HashSet};
 
+use chrono::NaiveDate;
 use ent_auth::Role;
 use ent_types::repartition::*;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::evaluations::refus;
+use crate::journal_scolarite::tracer;
 use crate::repartition_calcul::{repartir, AElever, Paire, COUT_AVEC, COUT_EVITER, COUT_SEPARER};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
@@ -61,7 +63,8 @@ async fn mes_classes(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, campagne
         "SELECT DISTINCT r.classe_id FROM ent_rep_classe r
            JOIN ent_service_enseignement s ON s.classe_id = r.classe_id AND s.etablissement_id = r.etablissement_id
           WHERE r.etablissement_id = $1 AND r.campagne_id = $2 AND r.sens = 'origine'
-            AND s.prof_user_id = $3 AND s.professeur_principal",
+            AND s.prof_user_id = $3 AND s.professeur_principal AND s.etat = 'ouvert'
+            AND (s.au IS NULL OR s.au >= ent_aujourdhui_etab($1))",
     )
     .bind(etab)
     .bind(campagne)
@@ -81,6 +84,36 @@ async fn mes_enfants(conn: &mut PgConnection, etab: Uuid, acteur: Uuid) -> Resul
     .fetch_all(conn)
     .await
     .map_err(db)
+}
+
+/// Élèves protégés : jamais proposés à une autre famille.
+async fn confidentiels(conn: &mut PgConnection, etab: Uuid, ids: &[Uuid]) -> Result<HashSet<Uuid>, EntDbError> {
+    let l: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2) AND ent_eleve_confidentiel($1, id)")
+        .bind(etab)
+        .bind(ids)
+        .fetch_all(conn)
+        .await
+        .map_err(db)?;
+    Ok(l.into_iter().collect())
+}
+
+/// Une année d'arrivée est-elle déjà commencée ?
+async fn annee_commencee(conn: &mut PgConnection, etab: Uuid, campagne: Uuid) -> Result<bool, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_rep_classe r
+           JOIN ent_classe c ON c.id = r.classe_id AND c.etablissement_id = r.etablissement_id
+           JOIN ent_annee_scolaire y ON y.id = c.annee_id AND y.etablissement_id = c.etablissement_id
+          WHERE r.etablissement_id = $1 AND r.campagne_id = $2 AND r.sens = 'arrivee' AND y.date_debut <= ent_aujourdhui_etab($1))",
+    )
+    .bind(etab)
+    .bind(campagne)
+    .fetch_one(conn)
+    .await
+    .map_err(db)
+}
+
+fn figee(etat: &str) -> bool {
+    matches!(etat, "publication" | "publiee")
 }
 
 /// (état, ouverte aux familles), ligne verrouillée : les écritures d'une campagne se suivent.
@@ -114,9 +147,9 @@ async fn saisies(conn: &mut PgConnection, etab: Uuid, campagne: Uuid) -> Result<
     Ok(l.into_iter().map(|s| (s.eleve_id, s)).collect())
 }
 
-async fn liens(conn: &mut PgConnection, etab: Uuid, campagne: Uuid) -> Result<Vec<(Uuid, Uuid, String)>, EntDbError> {
+async fn liens(conn: &mut PgConnection, etab: Uuid, campagne: Uuid) -> Result<Vec<(Uuid, Uuid, String, Uuid)>, EntDbError> {
     sqlx::query_as(
-        "SELECT eleve_id, autre_id, genre FROM ent_rep_lien WHERE etablissement_id = $1 AND campagne_id = $2 ORDER BY cree_le, autre_id",
+        "SELECT eleve_id, autre_id, genre, cree_par FROM ent_rep_lien WHERE etablissement_id = $1 AND campagne_id = $2 ORDER BY cree_le, autre_id",
     )
     .bind(etab)
     .bind(campagne)
@@ -142,16 +175,23 @@ async fn poser_liens(
     if uniques.iter().any(|u| *u == eleve || !permis.contains(u)) {
         return Err(refus("ce camarade ne peut pas être désigné"));
     }
-    sqlx::query("DELETE FROM ent_rep_lien WHERE etablissement_id = $1 AND campagne_id = $2 AND eleve_id = $3 AND genre = $4")
+    // Seuls les liens que l'acteur voit sont remplacés ; les souhaits sont en plus propres à chaque parent.
+    let visibles: Vec<Uuid> = permis.iter().copied().collect();
+    sqlx::query(
+        "DELETE FROM ent_rep_lien WHERE etablissement_id = $1 AND campagne_id = $2 AND eleve_id = $3 AND genre = $4
+            AND autre_id = ANY($5) AND ($4 = 'separer' OR cree_par = $6)",
+    )
         .bind(etab)
         .bind(campagne)
         .bind(eleve)
         .bind(genre)
+        .bind(&visibles)
+        .bind(acteur)
         .execute(&mut *conn)
         .await
         .map_err(db)?;
     for autre in uniques {
-        sqlx::query("INSERT INTO ent_rep_lien (etablissement_id, campagne_id, eleve_id, autre_id, genre, cree_par) VALUES ($1, $2, $3, $4, $5, $6)")
+        sqlx::query("INSERT INTO ent_rep_lien (etablissement_id, campagne_id, eleve_id, autre_id, genre, cree_par) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING")
             .bind(etab)
             .bind(campagne)
             .bind(eleve)
@@ -216,11 +256,50 @@ impl PgEnt {
                     .collect()
             };
             let (origines, arrivees) = (de("origine"), de("arrivee"));
+            let ids: Vec<Uuid> = tous.iter().map(|i| i.eleve_id).collect();
+            // Famille : aucun élève protégé n'est désignable, sans en donner le nombre. Personnel : selon ses droits.
+            let caches = if famille {
+                confidentiels(&mut tx, etab, &ids).await?.into_iter().filter(|x| !enfants.contains(x)).collect()
+            } else {
+                self.eleves_caches_au_tiers(etab, acteur, role, &ids).await?
+            };
             let du_genre = |eleve: Uuid, genre: &str| -> Vec<Uuid> {
-                tous_liens.iter().filter(|l| l.0 == eleve && l.2 == genre).map(|l| l.1).collect()
+                let mut l: Vec<Uuid> = tous_liens
+                    .iter()
+                    .filter(|l| l.0 == eleve && l.2 == genre && !caches.contains(&l.1) && (genre == "separer" || l.3 == acteur))
+                    .map(|l| l.1)
+                    .collect();
+                l.dedup();
+                l
+            };
+            let noms_parents: HashMap<Uuid, String> = if admin {
+                sqlx::query_as::<_, (Uuid, String)>("SELECT id, coalesce(display_name, 'Sans nom') FROM ent_user WHERE id = ANY($1)")
+                    .bind(tous_liens.iter().map(|l| l.3).collect::<Vec<_>>())
+                    .fetch_all(&mut *tx)
+                    .await
+                    .map_err(db)?
+                    .into_iter()
+                    .collect()
+            } else {
+                HashMap::new()
+            };
+            let nom_eleve = |e: Uuid| tous.iter().find(|i| i.eleve_id == e).map(|i| format!("{} {}", i.nom, i.prenom));
+            let souhaits = |eleve: Uuid| -> Vec<String> {
+                let mut par: Vec<(Uuid, Vec<String>)> = Vec::new();
+                for l in tous_liens.iter().filter(|l| l.0 == eleve && l.2 != "separer" && !caches.contains(&l.1)) {
+                    let Some(nom) = nom_eleve(l.1) else { continue };
+                    let texte = format!("{} {nom}", if l.2 == "avec" { "avec" } else { "sans" });
+                    match par.iter_mut().find(|x| x.0 == l.3) {
+                        Some(x) => x.1.push(texte),
+                        None => par.push((l.3, vec![texte])),
+                    }
+                }
+                par.into_iter()
+                    .map(|(u, v)| format!("{} : {}", noms_parents.get(&u).cloned().unwrap_or_else(|| "Parent".into()), v.join(", ")))
+                    .collect()
             };
             let visibles = tous.iter().filter(|i| {
-                admin || (famille && enfants.contains(&i.eleve_id)) || mes.contains(&i.classe_id)
+                !caches.contains(&i.eleve_id) && (admin || (famille && enfants.contains(&i.eleve_id)) || mes.contains(&i.classe_id))
             });
             let mut eleves: Vec<EleveRepDto> = visibles
                 .map(|i| {
@@ -229,7 +308,7 @@ impl PgEnt {
                     // que le prénom et l'initiale.
                     let camarades = tous
                         .iter()
-                        .filter(|x| x.eleve_id != i.eleve_id && (admin || x.classe_id == i.classe_id))
+                        .filter(|x| !admin && x.eleve_id != i.eleve_id && x.classe_id == i.classe_id && !caches.contains(&x.eleve_id))
                         .map(|x| CamaradeDto {
                             eleve_id: x.eleve_id,
                             nom: if famille {
@@ -246,8 +325,9 @@ impl PgEnt {
                         sexe: if famille { String::new() } else { i.sexe.clone() },
                         niveau: if famille { None } else { s.and_then(|s| s.niveau) },
                         separer: if famille { vec![] } else { du_genre(i.eleve_id, "separer") },
-                        avec: if famille || admin { du_genre(i.eleve_id, "avec") } else { vec![] },
-                        eviter: if famille || admin { du_genre(i.eleve_id, "eviter") } else { vec![] },
+                        avec: if famille { du_genre(i.eleve_id, "avec") } else { vec![] },
+                        eviter: if famille { du_genre(i.eleve_id, "eviter") } else { vec![] },
+                        souhaits_familles: if admin { souhaits(i.eleve_id) } else { vec![] },
                         classe_id: if admin { s.and_then(|s| s.classe_id) } else { None },
                         fige: admin && s.is_some_and(|s| s.fige),
                         camarades,
@@ -256,11 +336,22 @@ impl PgEnt {
                 .collect();
             eleves.sort_by(|a, b| (&a.classe_origine, &a.nom).cmp(&(&b.classe_origine, &b.nom)));
             let (bilan, alertes) = if admin {
-                bilan(&arrivees, &tous, &notes, &tous_liens)
+                bilan(&arrivees, &tous, &notes, &tous_liens, &caches)
             } else {
                 (vec![], vec![])
             };
+            let date_requise = admin && annee_commencee(&mut tx, etab, id).await?;
             vues.push(CampagneRepDto {
+                masques: if famille { 0 } else { tous.iter().filter(|i| caches.contains(&i.eleve_id) && (admin || mes.contains(&i.classe_id))).count() },
+                date_requise,
+                annuaire: if admin {
+                    tous.iter()
+                        .filter(|x| !caches.contains(&x.eleve_id))
+                        .map(|x| CamaradeDto { eleve_id: x.eleve_id, nom: format!("{} {} ({})", x.nom, x.prenom, x.classe) })
+                        .collect()
+                } else {
+                    vec![]
+                },
                 id,
                 libelle,
                 etat,
@@ -297,6 +388,7 @@ impl PgEnt {
     pub async fn enregistrer_repartition_for_actor(
         &self,
         etab: Uuid,
+        acteur: Uuid,
         role: &str,
         id: Option<Uuid>,
         b: &CampagneRepBody,
@@ -320,8 +412,8 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let cible = id.unwrap_or_else(Uuid::new_v4);
         if let Some(c) = id {
-            if verrouiller(&mut tx, etab, c).await?.0 == "publiee" {
-                return Err(refus("campagne déjà publiée"));
+            if figee(&verrouiller(&mut tx, etab, c).await?.0) {
+                return Err(refus("campagne publiée ou en cours de publication"));
             }
             sqlx::query("UPDATE ent_rep_campagne SET libelle = $3, etat = $4, ouverte_familles = $5, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
         } else {
@@ -358,6 +450,19 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
+        // Une classe d'arrivée retirée emporte les placements qui la visaient : personne n'y sera inscrit.
+        sqlx::query(
+            "UPDATE ent_rep_eleve e SET classe_id = NULL, fige = FALSE, modifie_le = now()
+              WHERE e.etablissement_id = $1 AND e.campagne_id = $2 AND e.classe_id IS NOT NULL AND NOT EXISTS (
+                    SELECT 1 FROM ent_rep_classe r WHERE r.etablissement_id = $1 AND r.campagne_id = $2
+                       AND r.classe_id = e.classe_id AND r.sens = 'arrivee')",
+        )
+        .bind(etab)
+        .bind(cible)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tracer(&mut tx, etab, acteur, "repartition", cible, None, "campagne", &b.etat).await?;
         tx.commit().await.map_err(db)?;
         Ok(cible)
     }
@@ -375,6 +480,7 @@ impl PgEnt {
         if b.niveau.is_some_and(|n| !(1..=5).contains(&n)) {
             return Err(refus("niveau attendu de 1 à 5"));
         }
+        self.exiger_eleve_visible(etab, acteur, role, eleve).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let (etat, _) = verrouiller(&mut tx, etab, campagne).await?;
         let tous = inscrits(&mut tx, etab, campagne).await?;
@@ -388,12 +494,14 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         let moi = moi.ok_or_else(introuvable)?;
-        if etat == "publiee" || (!administre(role) && etat != "saisie") {
+        if figee(&etat) || (!administre(role) && etat != "saisie") {
             return Err(refus("la saisie est fermée"));
         }
+        let ids: Vec<Uuid> = tous.iter().map(|i| i.eleve_id).collect();
+        let caches = self.eleves_caches_au_tiers(etab, acteur, role, &ids).await?;
         let camarades: HashSet<Uuid> = tous
             .iter()
-            .filter(|i| administre(role) || i.classe_id == moi.classe_id)
+            .filter(|i| (administre(role) || i.classe_id == moi.classe_id) && !caches.contains(&i.eleve_id))
             .map(|i| i.eleve_id)
             .collect();
         sqlx::query(
@@ -407,7 +515,16 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        poser_liens(&mut tx, etab, acteur, campagne, eleve, "separer", &b.separer, &camarades).await?;
+        // Une séparation posée par la direction avec un élève d'une autre classe reste en place : le professeur
+        // principal peut la renvoyer avec son avis sans être refusé.
+        let hors: HashSet<Uuid> = liens(&mut tx, etab, campagne)
+            .await?
+            .into_iter()
+            .filter(|l| l.0 == eleve && l.2 == "separer" && !camarades.contains(&l.1))
+            .map(|l| l.1)
+            .collect();
+        let demandes: Vec<Uuid> = b.separer.iter().copied().filter(|x| !hors.contains(x)).collect();
+        poser_liens(&mut tx, etab, acteur, campagne, eleve, "separer", &demandes, &camarades).await?;
         tx.commit().await.map_err(db)
     }
 
@@ -436,7 +553,13 @@ impl PgEnt {
         }
         let tous = inscrits(&mut tx, etab, campagne).await?;
         let classe = tous.iter().find(|i| i.eleve_id == eleve).map(|i| i.classe_id).ok_or_else(introuvable)?;
-        let camarades: HashSet<Uuid> = tous.iter().filter(|i| i.classe_id == classe).map(|i| i.eleve_id).collect();
+        let ids: Vec<Uuid> = tous.iter().map(|i| i.eleve_id).collect();
+        let proteges = confidentiels(&mut tx, etab, &ids).await?;
+        let camarades: HashSet<Uuid> = tous
+            .iter()
+            .filter(|i| i.classe_id == classe && !proteges.contains(&i.eleve_id))
+            .map(|i| i.eleve_id)
+            .collect();
         poser_liens(&mut tx, etab, acteur, campagne, eleve, "avec", &b.avec, &camarades).await?;
         poser_liens(&mut tx, etab, acteur, campagne, eleve, "eviter", &b.eviter, &camarades).await?;
         tx.commit().await.map_err(db)
@@ -452,7 +575,10 @@ impl PgEnt {
         classe: Uuid,
     ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        verrouiller(&mut tx, etab, campagne).await?;
+        let (etat, _) = verrouiller(&mut tx, etab, campagne).await?;
+        if etat != "saisie" {
+            return Err(refus("la saisie est fermée"));
+        }
         if !administre(role) && !mes_classes(&mut tx, etab, acteur, campagne).await?.contains(&classe) {
             return Err(EntDbError::Forbidden);
         }
@@ -468,13 +594,13 @@ impl PgEnt {
     }
 
     /// Calcule la proposition ; les élèves placés à la main ne bougent pas.
-    pub async fn calculer_repartition_for_actor(&self, etab: Uuid, role: &str, campagne: Uuid) -> Result<(), EntDbError> {
+    pub async fn calculer_repartition_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: Uuid) -> Result<(), EntDbError> {
         if !administre(role) {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        if verrouiller(&mut tx, etab, campagne).await?.0 == "publiee" {
-            return Err(refus("campagne déjà publiée"));
+        if figee(&verrouiller(&mut tx, etab, campagne).await?.0) {
+            return Err(refus("campagne publiée ou en cours de publication"));
         }
         let arrivees: Vec<(Uuid, i16)> = sqlx::query_as(
             "SELECT classe_id, capacite FROM ent_rep_classe WHERE etablissement_id = $1 AND campagne_id = $2 AND sens = 'arrivee' ORDER BY classe_id",
@@ -516,7 +642,7 @@ impl PgEnt {
         let paires: Vec<Paire> = liens(&mut tx, etab, campagne)
             .await?
             .into_iter()
-            .filter_map(|(a, b, genre)| {
+            .filter_map(|(a, b, genre, _)| {
                 let cout = match genre.as_str() {
                     "separer" => COUT_SEPARER,
                     "eviter" => COUT_EVITER,
@@ -526,7 +652,14 @@ impl PgEnt {
             })
             .collect();
         let capacites: Vec<i16> = arrivees.iter().map(|a| a.1).collect();
-        for (e, c) in eleves.iter().zip(repartir(&eleves, &capacites, &paires)) {
+        // Calcul pur, potentiellement long : hors du fil asynchrone.
+        let (eleves, affectation) = tokio::task::spawn_blocking(move || {
+            let a = repartir(&eleves, &capacites, &paires);
+            (eleves, a)
+        })
+        .await
+        .map_err(|_| refus("le calcul a échoué : relancez-le"))?;
+        for (e, c) in eleves.iter().zip(affectation) {
             sqlx::query(
                 "INSERT INTO ent_rep_eleve (etablissement_id, campagne_id, eleve_id, classe_id) VALUES ($1, $2, $3, $4)
                  ON CONFLICT (etablissement_id, campagne_id, eleve_id) DO UPDATE SET classe_id = EXCLUDED.classe_id, modifie_le = now()",
@@ -539,6 +672,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
+        tracer(&mut tx, etab, acteur, "repartition", campagne, None, "calcul", "").await?;
         tx.commit().await.map_err(db)
     }
 
@@ -546,6 +680,7 @@ impl PgEnt {
     pub async fn placer_repartition_for_actor(
         &self,
         etab: Uuid,
+        acteur: Uuid,
         role: &str,
         campagne: Uuid,
         eleve: Uuid,
@@ -554,9 +689,10 @@ impl PgEnt {
         if !administre(role) {
             return Err(EntDbError::Forbidden);
         }
+        self.exiger_eleve_visible(etab, acteur, role, eleve).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        if verrouiller(&mut tx, etab, campagne).await?.0 == "publiee" {
-            return Err(refus("campagne déjà publiée"));
+        if figee(&verrouiller(&mut tx, etab, campagne).await?.0) {
+            return Err(refus("campagne publiée ou en cours de publication"));
         }
         if !inscrits(&mut tx, etab, campagne).await?.iter().any(|i| i.eleve_id == eleve) {
             return Err(introuvable());
@@ -588,11 +724,14 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        let action = if classe.is_some() { "placement_a_la_main" } else { "rendu_au_calcul" };
+        tracer(&mut tx, etab, acteur, "repartition", campagne, Some(eleve), action, &classe.map(|c| c.to_string()).unwrap_or_default()).await?;
         tx.commit().await.map_err(db)
     }
 
-    /// Inscrit chaque élève dans sa classe d'arrivée au registre. En cas d'échec en route, la campagne reste non
-    /// publiée et la publication peut être relancée (une affectation déjà faite est simplement reposée).
+    /// Inscrit chaque élève dans sa classe d'arrivée au registre. La campagne passe « en publication » (plus aucun
+    /// changement) et sa ligne reste verrouillée pendant les affectations : une seconde publication attend. En cas
+    /// d'échec en route, elle reste « en publication » et se relance.
     pub async fn publier_repartition_for_actor(
         &self,
         etab: Uuid,
@@ -600,6 +739,7 @@ impl PgEnt {
         role: &str,
         campagne: Uuid,
         confirmer: bool,
+        date: Option<NaiveDate>,
     ) -> Result<usize, EntDbError> {
         if !administre(role) {
             return Err(EntDbError::Forbidden);
@@ -611,9 +751,11 @@ impl PgEnt {
         if verrouiller(&mut tx, etab, campagne).await?.0 == "publiee" {
             return Err(refus("campagne déjà publiée"));
         }
+        if date.is_none() && annee_commencee(&mut tx, etab, campagne).await? {
+            return Err(refus("l'année d'arrivée est commencée : indiquez le jour du changement de classe"));
+        }
         let tous = inscrits(&mut tx, etab, campagne).await?;
         let notes = saisies(&mut tx, etab, campagne).await?;
-        tx.commit().await.map_err(db)?;
         let places: Vec<(Uuid, Uuid)> = tous
             .iter()
             .filter_map(|i| Some((i.eleve_id, notes.get(&i.eleve_id)?.classe_id?)))
@@ -621,10 +763,21 @@ impl PgEnt {
         if places.is_empty() || places.len() < tous.len() {
             return Err(refus("tous les élèves n'ont pas de classe : lancez le calcul"));
         }
-        for (eleve, classe) in &places {
-            self.referentiel_affecter_eleve_classe(role, etab, *classe, *eleve, None).await?;
-        }
+        sqlx::query("UPDATE ent_rep_campagne SET etat = 'publication', modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(campagne)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        tx.commit().await.map_err(db)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        if verrouiller(&mut tx, etab, campagne).await?.0 == "publiee" {
+            return Err(refus("campagne déjà publiée"));
+        }
+        for (eleve, classe) in &places {
+            self.referentiel_affecter_eleve_classe(role, etab, *classe, *eleve, date).await?;
+            tracer(&mut tx, etab, acteur, "repartition", campagne, Some(*eleve), "publication", &classe.to_string()).await?;
+        }
         sqlx::query("UPDATE ent_rep_campagne SET etat = 'publiee', publie_le = now(), publie_par = $3, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(campagne)
@@ -642,7 +795,8 @@ fn bilan(
     arrivees: &[ClasseRepDto],
     tous: &[Inscrit],
     notes: &HashMap<Uuid, Saisie>,
-    liens: &[(Uuid, Uuid, String)],
+    liens: &[(Uuid, Uuid, String, Uuid)],
+    caches: &HashSet<Uuid>,
 ) -> (Vec<BilanClasseDto>, Vec<String>) {
     let classe_de = |e: Uuid| notes.get(&e).and_then(|s| s.classe_id);
     let nom = |e: Uuid| tous.iter().find(|i| i.eleve_id == e).map(|i| format!("{} {}", i.nom, i.prenom));
@@ -663,9 +817,10 @@ fn bilan(
             }
         })
         .collect();
-    let alertes = liens
+    let mut alertes: Vec<String> = liens
         .iter()
-        .filter_map(|(a, b, genre)| {
+        .filter(|l| !caches.contains(&l.0) && !caches.contains(&l.1))
+        .filter_map(|(a, b, genre, _)| {
             let (ca, cb) = (classe_de(*a)?, classe_de(*b)?);
             let texte = match genre.as_str() {
                 "separer" if ca == cb => "à séparer, mais dans la même classe",
@@ -676,5 +831,7 @@ fn bilan(
             Some(format!("{} et {} : {texte}", nom(*a)?, nom(*b)?))
         })
         .collect();
+    alertes.sort();
+    alertes.dedup();
     (bilans, alertes)
 }

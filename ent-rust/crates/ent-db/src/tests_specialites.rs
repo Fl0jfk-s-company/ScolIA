@@ -75,11 +75,34 @@ async fn choix_sans_doublon_ni_chevauchement_places_comptees_et_validation() {
     assert!(vue.campagnes[0].eleves.is_empty());
     // Suppression d'un créneau occupé : confirmation, et la validation tombe.
     let maths = cr("Maths", "09:00");
-    assert!(ent.supprimer_creneau_spe_for_actor(etab, "direction", maths, false).await.is_err());
-    ent.supprimer_creneau_spe_for_actor(etab, "direction", maths, true).await.unwrap();
+    assert!(ent.supprimer_creneau_spe_for_actor(etab, dir, "direction", maths, false).await.is_err());
+    ent.supprimer_creneau_spe_for_actor(etab, dir, "direction", maths, true).await.unwrap();
     let apres = ent.specialites_for_actor(etab, parent, "parent").await.unwrap();
     let e = apres.campagnes[0].eleves.iter().find(|e| e.eleve_id == lea).unwrap();
     assert!(!e.valide && e.choisis.len() == 1);
+    // Élève protégé : un animateur qui ne le suit pas compte une place prise sans lire son nom.
+    let ses = CreneauxSpeBody { animateur_id: Some(cast.cpe.user_id), ..serie("SES", "14h", "15h", 5) };
+    ent.ajouter_creneaux_spe_for_actor(etab, "direction", id, &ses).await.unwrap();
+    let ecran = ent.specialites_for_actor(etab, parent, "parent").await.unwrap();
+    let ses = ecran.campagnes[0].creneaux.iter().find(|x| x.specialite == "SES").unwrap().id;
+    ent.choisir_creneau_spe_for_actor(etab, parent, "parent", &choix(ses)).await.unwrap();
+    ent.poser_confidentialite(
+        "direction",
+        crate::eleve_confidentialite::PoserConfidentialite {
+            etablissement_id: etab,
+            eleve_id: lea,
+            motif: "Mesure de protection".into(),
+            mesures: vec![],
+            du: None,
+            au: None,
+            acteur: dir,
+        },
+    )
+    .await
+    .unwrap();
+    let cpe = ent.specialites_for_actor(etab, cast.cpe.user_id, "cpe").await.unwrap();
+    let c = cpe.campagnes[0].creneaux.iter().find(|x| x.id == ses).unwrap();
+    assert_eq!((c.pris, c.inscrits.clone()), (1, vec!["1 élève(s) non affiché(s)".to_string()]));
     // Close : la famille ne change plus rien.
     let close = CampagneSpeBody { etat: "close".into(), ..body };
     ent.enregistrer_campagne_spe_for_actor(etab, "direction", Some(id), &close).await.unwrap();

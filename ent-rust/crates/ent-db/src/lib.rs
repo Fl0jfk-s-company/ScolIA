@@ -749,6 +749,7 @@ pub mod automatismes;
 mod transversaux;
 mod specialites;
 mod repartition;
+mod journal_scolarite;
 mod repartition_calcul;
 pub mod regles_auto;
 pub mod regles_auto_db;

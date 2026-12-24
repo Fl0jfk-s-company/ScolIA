@@ -26,6 +26,9 @@ pub struct EleveRepDto {
     pub fige: bool,
     /// Camarades que l'on peut désigner.
     pub camarades: Vec<CamaradeDto>,
+    /// Direction : les souhaits de chaque parent, en clair.
+    #[serde(default)]
+    pub souhaits_familles: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -62,6 +65,15 @@ pub struct CampagneRepDto {
     pub bilan: Vec<BilanClasseDto>,
     /// Séparations et souhaits non respectés, en clair (direction).
     pub alertes: Vec<String>,
+    /// Élèves protégés que ce membre du personnel ne voit pas.
+    #[serde(default)]
+    pub masques: usize,
+    /// Une classe d'arrivée appartient à une année déjà commencée : la publication demande une date.
+    #[serde(default)]
+    pub date_requise: bool,
+    /// Direction : la liste des élèves désignables, une seule fois pour toute la campagne.
+    #[serde(default)]
+    pub annuaire: Vec<CamaradeDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -112,4 +124,7 @@ pub struct PlacerRepBody {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PublierRepBody {
     pub confirmer: bool,
+    /// Jour du changement de classe, exigé si l'année d'arrivée est commencée.
+    #[serde(default)]
+    pub date: Option<chrono::NaiveDate>,
 }

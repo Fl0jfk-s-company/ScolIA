@@ -141,6 +141,7 @@ fn Campagne(
         "preparation" => "Préparation",
         "saisie" => "Saisie ouverte",
         "close" => "Saisie close",
+        "publication" => "Publication à terminer",
         _ => "Publiée",
     };
     let avancement: Vec<String> = c
@@ -155,6 +156,7 @@ fn Campagne(
         .map(|o| (o.classe_id, o.code.clone()))
         .collect();
     let arrivees = StoredValue::new(c.arrivees.clone());
+    let annuaire = StoredValue::new(c.annuaire.clone());
     let reglages = c.clone();
     let calculer = Callback::new(move |_| {
         ecriture.lancer(async move {
@@ -163,10 +165,13 @@ fn Campagne(
         });
     });
     let confirme = RwSignal::new(false);
+    let jour = RwSignal::new(String::new());
+    let date_requise = c.date_requise;
     let publier = Callback::new(move |_| {
         let confirmer = confirme.get_untracked();
+        let date = jour.get_untracked().parse().ok();
         ecriture.lancer(async move {
-            session::client().rep_publier(id, &PublierRepBody { confirmer }).await?;
+            session::client().rep_publier(id, &PublierRepBody { confirmer, date }).await?;
             Ok("Classes publiées au registre.".to_string())
         });
     });
@@ -189,6 +194,7 @@ fn Campagne(
                     }).collect_view()}
                 </ul>
             })}
+            {(c.masques > 0).then(|| view! { <p class="texte-attenue">{format!("{} élève(s) non affiché(s).", c.masques)}</p> })}
             {c.alertes.iter().map(|a| view! { <p class="per-refus">{a.clone()}</p> }).collect_view()}
             {a_signaler.into_iter().map(|(classe, code)| {
                 let prete = Callback::new(move |_| {
@@ -204,12 +210,18 @@ fn Campagne(
                 }
             }).collect_view()}
             {c.eleves.into_iter().map(|e| view! {
-                <Eleve e=e campagne=id admin=admin famille=famille publiee=publiee arrivees=arrivees ecriture=ecriture/>
+                <Eleve e=e campagne=id admin=admin famille=famille publiee=publiee arrivees=arrivees annuaire=annuaire ecriture=ecriture/>
             }).collect_view()}
             {(admin && !publiee).then(|| view! {
                 <p class="eva-actions">
                     <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=calculer>"Calculer une proposition"</Bouton>
                 </p>
+                {date_requise.then(|| view! {
+                    <div class="eva-formulaire">
+                        <ChampTexte id=format!("rep-j-{}", id.simple()) libelle="Jour du changement de classe" valeur=jour genre="date"
+                            aide="L'année des classes d'arrivée a commencé : les élèves changeront de classe à ce jour."/>
+                    </div>
+                })}
                 <Case id=format!("rep-ok-{}", id.simple()) libelle="J'ai vérifié : inscrire les élèves dans ces classes au registre" coche=confirme/>
                 <p class="eva-actions">
                     <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=publier>"Publier la répartition"</Bouton>
@@ -257,13 +269,14 @@ fn Eleve(
     famille: bool,
     publiee: bool,
     arrivees: StoredValue<Vec<ClasseRepDto>>,
+    annuaire: StoredValue<Vec<CamaradeDto>>,
     ecriture: Ecriture,
 ) -> impl IntoView {
     let eleve = e.eleve_id;
     let cle = format!("rep-{}-{}", campagne.simple(), eleve.simple());
-    let mut opts = vec![(String::new(), "Personne".to_string())];
-    opts.extend(e.camarades.iter().map(|c| (c.eleve_id.to_string(), c.nom.clone())));
-    let options = StoredValue::new(opts);
+    let camarades = StoredValue::new(e.camarades.clone());
+    // Les listes ne sont construites qu'à l'ouverture de la fiche.
+    let ouvert = RwSignal::new(false);
     let niveau = RwSignal::new(e.niveau.map(|n| n.to_string()).unwrap_or_default());
     let separer = trois(&e.separer);
     let avec = trois(&e.avec);
@@ -290,6 +303,7 @@ fn Eleve(
             Ok("Souhaits enregistrés.".to_string())
         });
     });
+    let souhaits_familles = StoredValue::new(e.souhaits_familles.clone());
     let placer = Callback::new(move |_| {
         let body = PlacerRepBody {
             classe_id: classe.get_untracked().parse().ok(),
@@ -299,16 +313,17 @@ fn Eleve(
             Ok("Placement enregistré.".to_string())
         });
     });
-    let mut choix_classes = vec![(String::new(), "Laisser le calcul décider".to_string())];
-    choix_classes.extend(arrivees.with_value(|l| l.iter().map(|c| (c.classe_id.to_string(), c.code.clone())).collect::<Vec<_>>()));
-    let niveaux = vec![
+    let mut choix = vec![(String::new(), "Laisser le calcul décider".to_string())];
+    choix.extend(arrivees.with_value(|l| l.iter().map(|c| (c.classe_id.to_string(), c.code.clone())).collect::<Vec<_>>()));
+    let choix_classes = StoredValue::new(choix);
+    let niveaux = StoredValue::new(vec![
         (String::new(), "Sans avis".to_string()),
         ("1".to_string(), "1 (grandes difficultés)".to_string()),
         ("2".to_string(), "2 (fragile)".to_string()),
         ("3".to_string(), "3 (moyen)".to_string()),
         ("4".to_string(), "4 (bon)".to_string()),
         ("5".to_string(), "5 (très bon)".to_string()),
-    ];
+    ]);
     let resume = format!(
         "{} ({}){}{}",
         e.nom,
@@ -318,33 +333,45 @@ fn Eleve(
     );
     view! {
         <details class="per-carte">
-            <summary>{resume}</summary>
-            {(!famille).then(|| view! {
-                <div class="eva-formulaire">
-                    <Selection id=format!("{cle}-n") libelle="Niveau scolaire" valeur=niveau options=niveaux/>
-                </div>
-                <Camarades titre="À ne pas mettre dans la même classe" cle=format!("{cle}-s") valeurs=separer options=options/>
-                {(!publiee).then(|| view! {
+            <summary on:click=move |_| ouvert.set(true)>{resume}</summary>
+            {move || ouvert.get().then(|| {
+                let mut opts = vec![(String::new(), "Personne".to_string())];
+                if admin {
+                    opts.extend(annuaire.with_value(|l| l.iter().filter(|c| c.eleve_id != eleve).map(|c| (c.eleve_id.to_string(), c.nom.clone())).collect::<Vec<_>>()));
+                } else {
+                    opts.extend(camarades.with_value(|l| l.iter().map(|c| (c.eleve_id.to_string(), c.nom.clone())).collect::<Vec<_>>()));
+                }
+                let options = StoredValue::new(opts);
+                view! {
+                {(!famille).then(|| view! {
+                    <div class="eva-formulaire">
+                        <Selection id=format!("{cle}-n") libelle="Niveau scolaire" valeur=niveau options=niveaux.get_value()/>
+                    </div>
+                    <Camarades titre="À ne pas mettre dans la même classe" cle=format!("{cle}-s") valeurs=separer options=options/>
+                    {(!publiee).then(|| view! {
+                        <p class="eva-actions">
+                            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=avis>"Enregistrer l'avis"</Bouton>
+                        </p>
+                    })}
+                })}
+                {famille.then(|| view! {
+                    <Camarades titre="Aimerait être avec" cle=format!("{cle}-a") valeurs=avec options=options/>
+                    <Camarades titre="Préférerait ne pas être avec" cle=format!("{cle}-e") valeurs=eviter options=options/>
+                    <p class="texte-attenue">"Ces souhaits sont pris en compte autant que possible, sans garantie. Camarade absent de la liste : contactez l'établissement."</p>
                     <p class="eva-actions">
-                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=avis>"Enregistrer l'avis"</Bouton>
+                        <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=souhaits>"Envoyer les souhaits"</Bouton>
                     </p>
                 })}
-            })}
-            {famille.then(|| view! {
-                <Camarades titre="Aimerait être avec" cle=format!("{cle}-a") valeurs=avec options=options/>
-                <Camarades titre="Préférerait ne pas être avec" cle=format!("{cle}-e") valeurs=eviter options=options/>
-                <p class="texte-attenue">"Ces souhaits sont pris en compte autant que possible, sans garantie."</p>
-                <p class="eva-actions">
-                    <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=souhaits>"Envoyer les souhaits"</Bouton>
-                </p>
-            })}
-            {(admin && !publiee).then(|| view! {
-                <div class="eva-formulaire">
-                    <Selection id=format!("{cle}-c") libelle="Imposer une classe" valeur=classe options=choix_classes/>
-                </div>
-                <p class="eva-actions">
-                    <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=placer>"Appliquer"</Bouton>
-                </p>
+                {souhaits_familles.get_value().iter().map(|s| view! { <p class="texte-attenue">{format!("Souhait de {s}")}</p> }).collect_view()}
+                {(admin && !publiee).then(|| view! {
+                    <div class="eva-formulaire">
+                        <Selection id=format!("{cle}-c") libelle="Imposer une classe" valeur=classe options=choix_classes.get_value()/>
+                    </div>
+                    <p class="eva-actions">
+                        <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=placer>"Appliquer"</Bouton>
+                    </p>
+                })}
+                }
             })}
         </details>
     }

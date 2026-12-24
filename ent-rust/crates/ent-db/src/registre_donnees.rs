@@ -1858,7 +1858,10 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_rencontre", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_rep_campagne", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_rep_classe", "evaluations_pedagogie", Portee::Etablissement),
-    t("ent_rep_eleve", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_rep_eleve", "evaluations_pedagogie", Portee::Etablissement).perso().export()
+        .export_si("EXISTS (SELECT 1 FROM ent_rep_campagne c WHERE c.etablissement_id = x.etablissement_id AND c.id = x.campagne_id AND c.etat = 'publiee')")
+        .hors_export(&["fige"]),
+    t("ent_rep_journal", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("ent_rep_lien", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("ent_repas_activite", "vie_pratique", Portee::Etablissement),
     t("ent_repas_allergene", "referentiel", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "référentiel des 14 allergènes réglementaires, évolue par migration"),

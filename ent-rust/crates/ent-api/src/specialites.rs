@@ -55,7 +55,7 @@ async fn creneau_supprimer(
     Path(id): Path<Uuid>,
     Query(q): Query<Forcer>,
 ) -> Res<StatusCode> {
-    s.ent.supprimer_creneau_spe_for_actor(se.etablissement_id, &se.role, id, q.forcer).await.map_err(map_db)?;
+    s.ent.supprimer_creneau_spe_for_actor(se.etablissement_id, se.user_id, &se.role, id, q.forcer).await.map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 

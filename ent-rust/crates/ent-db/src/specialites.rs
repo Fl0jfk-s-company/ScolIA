@@ -9,6 +9,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::evaluations::refus;
+use crate::journal_scolarite::tracer;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use crate::vie_scolaire::{db, introuvable};
@@ -165,6 +166,9 @@ impl PgEnt {
             if !r.is_staff() && visibles.is_empty() {
                 continue;
             }
+            // Élèves protégés : invisibles au personnel qui n'a pas le droit de les voir, et comptés.
+            let ids: Vec<Uuid> = visibles.iter().map(|x| x.0).collect();
+            let caches = self.eleves_caches_au_tiers(etab, acteur, role, &ids).await?;
             let choix: Vec<(Uuid, Uuid, String, Uuid)> = sqlx::query_as(
                 "SELECT ch.eleve_id, ch.creneau_id, e.nom || ' ' || e.prenom, coalesce(cr.animateur_id, '00000000-0000-0000-0000-000000000000'::uuid)
                    FROM ent_spe_choix ch
@@ -205,7 +209,10 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
+            let inscrits_ids: Vec<Uuid> = choix.iter().map(|x| x.0).collect();
+            let inscrits_caches = self.eleves_caches_au_tiers(etab, acteur, role, &inscrits_ids).await?;
             vues.push(CampagneSpeDto {
+                masques: caches.len(),
                 id: c.id,
                 titre: c.titre,
                 description: c.description,
@@ -233,7 +240,16 @@ impl PgEnt {
                             places,
                             pris: inscrits.len() as i64,
                             inscrits: if admin || (r.is_staff() && anim == Some(acteur)) {
-                                inscrits.iter().map(|x| x.2.clone()).collect()
+                                let mut noms: Vec<String> = inscrits
+                                    .iter()
+                                    .filter(|x| !inscrits_caches.contains(&x.0))
+                                    .map(|x| x.2.clone())
+                                    .collect();
+                                let n = inscrits.len() - noms.len();
+                                if n > 0 {
+                                    noms.push(format!("{n} élève(s) non affiché(s)"));
+                                }
+                                noms
                             } else {
                                 vec![]
                             },
@@ -242,6 +258,7 @@ impl PgEnt {
                     .collect(),
                 eleves: visibles
                     .into_iter()
+                    .filter(|x| !caches.contains(&x.0))
                     .map(|(eleve_id, nom, classe)| EleveSpeDto {
                         eleve_id,
                         nom,
@@ -417,6 +434,7 @@ impl PgEnt {
     pub async fn supprimer_creneau_spe_for_actor(
         &self,
         etab: Uuid,
+        acteur: Uuid,
         role: &str,
         creneau: Uuid,
         forcer: bool,
@@ -440,6 +458,17 @@ impl PgEnt {
             .map_err(db)?;
         if inscrits > 0 && !forcer {
             return Err(refus("des élèves sont inscrits sur ce créneau : confirmez pour les en retirer"));
+        }
+        if inscrits > 0 {
+            let eleves: Vec<Uuid> = sqlx::query_scalar("SELECT eleve_id FROM ent_spe_choix WHERE etablissement_id = $1 AND creneau_id = $2")
+                .bind(etab)
+                .bind(creneau)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(db)?;
+            for e in eleves {
+                tracer(&mut tx, etab, acteur, "specialites", campagne, Some(e), "creneau_supprime", "").await?;
+            }
         }
         sqlx::query(
             "DELETE FROM ent_spe_validation WHERE etablissement_id = $1 AND campagne_id = $2 AND eleve_id IN
@@ -467,6 +496,9 @@ impl PgEnt {
         role: &str,
         b: &ChoixSpeBody,
     ) -> Result<(), EntDbError> {
+        if administre(role) {
+            self.exiger_eleve_visible(etab, acteur, role, b.eleve_id).await?;
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let (campagne, specialite, jour, debut, fin, places): (Uuid, String, NaiveDate, NaiveTime, NaiveTime, i16) = sqlx::query_as(
             "SELECT campagne_id, specialite, jour, debut, fin, places FROM ent_spe_creneau WHERE etablissement_id = $1 AND id = $2",
@@ -524,6 +556,9 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        if administre(role) {
+            tracer(&mut tx, etab, acteur, "specialites", campagne, Some(b.eleve_id), "choix_ajoute", &specialite).await?;
+        }
         tx.commit().await.map_err(db)
     }
 
@@ -535,6 +570,9 @@ impl PgEnt {
         role: &str,
         b: &ChoixSpeBody,
     ) -> Result<(), EntDbError> {
+        if administre(role) {
+            self.exiger_eleve_visible(etab, acteur, role, b.eleve_id).await?;
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let campagne: Uuid = sqlx::query_scalar("SELECT campagne_id FROM ent_spe_creneau WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -565,6 +603,9 @@ impl PgEnt {
         if n == 0 {
             return Err(introuvable());
         }
+        if administre(role) {
+            tracer(&mut tx, etab, acteur, "specialites", campagne, Some(b.eleve_id), "choix_retire", "").await?;
+        }
         tx.commit().await.map_err(db)
     }
 
@@ -577,6 +618,9 @@ impl PgEnt {
         campagne: Uuid,
         b: &ValidationSpeBody,
     ) -> Result<(), EntDbError> {
+        if administre(role) {
+            self.exiger_eleve_visible(etab, acteur, role, b.eleve_id).await?;
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let c = agir_pour(&mut tx, etab, acteur, role, campagne, b.eleve_id).await?;
         if b.valider {
@@ -609,6 +653,10 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
+        }
+        if administre(role) {
+            let action = if b.valider { "choix_valides" } else { "choix_rouverts" };
+            tracer(&mut tx, etab, acteur, "specialites", campagne, Some(b.eleve_id), action, "").await?;
         }
         tx.commit().await.map_err(db)
     }

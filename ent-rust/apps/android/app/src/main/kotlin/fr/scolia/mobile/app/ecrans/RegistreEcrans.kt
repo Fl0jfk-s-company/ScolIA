@@ -74,6 +74,7 @@ object RegistreEcrans {
         ecranActivitesEnfant,
         ecranNotifications,
         ecranOrientation,
+        ecranSpecialites,
         ecranRegieAvances,
         ecranReinscription,
         ecranRemiseCopie,

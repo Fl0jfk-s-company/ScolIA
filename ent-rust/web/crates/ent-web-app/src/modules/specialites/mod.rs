@@ -212,6 +212,7 @@ fn Campagne(
             <p>{c.description.clone()}</p>
             <p class="texte-attenue">{regle}</p>
             {suivi.map(|s| view! { <p>{s}</p> })}
+            {(c.masques > 0).then(|| view! { <p class="texte-attenue">{format!("{} élève(s) non affiché(s).", c.masques)}</p> })}
             {c.eleves.into_iter().map(|e| view! {
                 <Eleve e=e campagne=id creneaux=creneaux modifiable=ouverte || admin ecriture=ecriture/>
             }).collect_view()}

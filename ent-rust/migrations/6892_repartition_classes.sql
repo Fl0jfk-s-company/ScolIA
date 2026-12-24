@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS ent_rep_campagne (
     id UUID PRIMARY KEY,
     etablissement_id UUID NOT NULL CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     libelle TEXT NOT NULL CHECK (char_length(btrim(libelle)) BETWEEN 1 AND 160),
-    etat TEXT NOT NULL DEFAULT 'preparation' CHECK (etat IN ('preparation', 'saisie', 'close', 'publiee')),
+    etat TEXT NOT NULL DEFAULT 'preparation' CHECK (etat IN ('preparation', 'saisie', 'close', 'publication', 'publiee')),
     ouverte_familles BOOLEAN NOT NULL DEFAULT false,
     cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     modifie_le TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -53,7 +53,8 @@ CREATE TABLE IF NOT EXISTS ent_rep_lien (
     genre TEXT NOT NULL CHECK (genre IN ('separer', 'avec', 'eviter')),
     cree_par UUID NOT NULL,
     cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
-    PRIMARY KEY (etablissement_id, campagne_id, eleve_id, autre_id, genre),
+    -- Chaque parent a ses propres souhaits.
+    PRIMARY KEY (etablissement_id, campagne_id, eleve_id, autre_id, genre, cree_par),
     CONSTRAINT ent_rep_lien_distinct_chk CHECK (eleve_id <> autre_id),
     CONSTRAINT ent_rep_lien_campagne_fk FOREIGN KEY (etablissement_id, campagne_id)
         REFERENCES ent_rep_campagne (etablissement_id, id) ON DELETE CASCADE

@@ -271,7 +271,8 @@ impl PgEnt {
                                 idee: p.idee.clone(),
                                 date_seance: p.date_seance,
                                 etat: p.etat.clone(),
-                                commentaire: p.commentaire.clone(),
+                                // Le motif d'une décision ne regarde que l'intervenant et le responsable.
+                                commentaire: if je_pilote || p.user_id == acteur { p.commentaire.clone() } else { String::new() },
                                 mien: p.user_id == acteur,
                             })
                             .collect(),
@@ -361,6 +362,13 @@ impl PgEnt {
                 id
             }
         };
+        // Seuls les nouveaux responsables sont vérifiés : on doit pouvoir retirer un par un des personnes parties.
+        let anciens: Vec<Uuid> = sqlx::query_scalar("SELECT user_id FROM ent_trv_responsable WHERE etablissement_id = $1 AND domaine_id = $2")
+            .bind(etab)
+            .bind(id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
         sqlx::query("DELETE FROM ent_trv_responsable WHERE etablissement_id = $1 AND domaine_id = $2")
             .bind(etab)
             .bind(id)
@@ -368,7 +376,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
         for user in &body.responsables {
-            if est_personnel_actif(&mut tx, etab, *user).await?.is_none() {
+            if !anciens.contains(user) && est_personnel_actif(&mut tx, etab, *user).await?.is_none() {
                 return Err(refus("un responsable doit être un membre actif du personnel"));
             }
             sqlx::query(
@@ -690,7 +698,7 @@ impl PgEnt {
         if change && !mien {
             return Err(refus("seul l'intervenant modifie son idée de séance"));
         }
-        if change && etat == "valide" {
+        if change && etat == "valide" && !ancienne.is_empty() {
             return Err(refus("ce positionnement est validé : son idée ne change plus"));
         }
         if let Some(d) = body.date_seance {

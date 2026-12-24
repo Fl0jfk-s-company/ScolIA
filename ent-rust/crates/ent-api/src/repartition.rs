@@ -19,12 +19,12 @@ async fn lire(State(s): State<AppState>, se: EntSession) -> Res<Json<EcranRepDto
 }
 
 async fn creer(State(s): State<AppState>, se: EntSession, Json(b): Json<CampagneRepBody>) -> Res<StatusCode> {
-    s.ent.enregistrer_repartition_for_actor(se.etablissement_id, &se.role, None, &b).await.map_err(map_db)?;
+    s.ent.enregistrer_repartition_for_actor(se.etablissement_id, se.user_id, &se.role, None, &b).await.map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn modifier(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<CampagneRepBody>) -> Res<StatusCode> {
-    s.ent.enregistrer_repartition_for_actor(se.etablissement_id, &se.role, Some(id), &b).await.map_err(map_db)?;
+    s.ent.enregistrer_repartition_for_actor(se.etablissement_id, se.user_id, &se.role, Some(id), &b).await.map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -54,7 +54,7 @@ async fn placer(
     Path((id, eleve)): Path<(Uuid, Uuid)>,
     Json(b): Json<PlacerRepBody>,
 ) -> Res<StatusCode> {
-    s.ent.placer_repartition_for_actor(se.etablissement_id, &se.role, id, eleve, b.classe_id).await.map_err(map_db)?;
+    s.ent.placer_repartition_for_actor(se.etablissement_id, se.user_id, &se.role, id, eleve, b.classe_id).await.map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -64,13 +64,13 @@ async fn prete(State(s): State<AppState>, se: EntSession, Path((id, classe)): Pa
 }
 
 async fn calculer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
-    s.ent.calculer_repartition_for_actor(se.etablissement_id, &se.role, id).await.map_err(map_db)?;
+    s.ent.calculer_repartition_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn publier(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<PublierRepBody>) -> Res<StatusCode> {
     s.ent
-        .publier_repartition_for_actor(se.etablissement_id, se.user_id, &se.role, id, b.confirmer)
+        .publier_repartition_for_actor(se.etablissement_id, se.user_id, &se.role, id, b.confirmer, b.date)
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
