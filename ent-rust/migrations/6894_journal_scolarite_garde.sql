@@ -1,7 +1,7 @@
 -- ent_rep_journal est en ajout seul. Seules passent la disparition d'un élève (cascade) et la purge volontaire
 -- d'un établissement (`SET LOCAL ent.purge_etablissement = 'on'`, jamais posé par l'application).
 CREATE OR REPLACE FUNCTION ent_rep_journal_garde() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF current_setting('ent.purge_etablissement', true) = 'on' THEN
         RETURN CASE WHEN TG_OP = 'TRUNCATE' THEN NULL ELSE OLD END;
