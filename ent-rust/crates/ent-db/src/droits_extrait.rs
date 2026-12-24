@@ -456,6 +456,7 @@ fn est_table_de_foyer_payeur(nom: &str) -> bool {
             | "ent_fac_sepa_mandat"
             | "ent_fin_compte"
             | "ent_fin_compte_payeur"
+            | "ent_fin_tranche_imposee"
             | "ent_fin_reglement"
             | "ent_fin_rejet"
             | "ent_foyer_quotient"
