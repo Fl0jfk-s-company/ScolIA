@@ -132,6 +132,7 @@ pub mod sante_famille;
 pub mod sante_inaptitudes;
 pub mod securite;
 pub mod semaines_structure;
+pub mod sorties_acces;
 pub mod suivi_protection;
 pub mod vie_scolaire;
 pub mod voyages;

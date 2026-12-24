@@ -198,6 +198,7 @@ mod accords_s18;
 mod formulaires_s18;
 // Socle 27, lot G3a : guichet des demandes de droits (`/rgpd/demandes`).
 mod rgpd_droits;
+mod rgpd_effacement;
 mod acces_traces;
 mod rgpd_extrait;
 // Socle 27, palier G5 : registre des violations de données (`/rgpd/violations`).
@@ -657,6 +658,8 @@ mod tests_rgpd_g3b_http;
 mod tests_acces_g4_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_g5_http;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g12_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_structure_s5;
 #[cfg(all(test, feature = "labo"))]

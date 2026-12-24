@@ -866,6 +866,9 @@ impl PgEnt {
             Err(RefusAvis::SujetGele) => {
                 return Err(EntDbError::ConflitDossier("élève décédé : aucun avis n'est émis"))
             }
+            Err(RefusAvis::DiffusionCoupee) => {
+                return Err(EntDbError::ConflitDossier("élève sorti : les avis à sa famille sont arrêtés"))
+            }
             Err(RefusAvis::NatureDesactivee) => {
                 return Err(EntDbError::ConflitDossier("l'établissement a désactivé cette alerte"))
             }

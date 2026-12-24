@@ -56,6 +56,7 @@ pub const GESTES_SENSIBLES: &[&str] = &[
     "/paiements/mandats/**",
     "/finances/foyers/*/mode-paiement",
     "/finances/paiement-en-ligne",
+    "/rgpd/demandes/*/effacement/validation",
     "/assiduite/mois/*/arreter",
     "/eva/v8/periodes/*/arreter",
     "/inscriptions/dossiers/*/valider",

@@ -322,6 +322,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("rgpd/acces") view=modules::acces_controle::PageAccesDossiers/>
                     <Route path=path!("rgpd/demandes") view=modules::rgpd_droits::PageGuichetDroits/>
                     <Route path=path!("rgpd/demandes/saisir") view=modules::rgpd_droits::PageSaisirDemandeDroit/>
+                    <Route path=path!("conservation/sorties") view=modules::sorties_acces::PageSortiesAcces/>
                     <Route path=path!("rgpd/demandes/:id") view=modules::rgpd_droits::PageDemandeDroit/>
                     <Route path=path!("mes-donnees") view=modules::rgpd_droits::PageMesDonnees/>
                     <Route path=path!("mes-donnees/demande") view=modules::rgpd_droits::PageDeposerDemandeDroit/>

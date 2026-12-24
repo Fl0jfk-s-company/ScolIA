@@ -420,10 +420,12 @@ pub const REGISTRE: &[ClasseTable] = &[
     // Socle 27, G1 : règles de conservation décidées par l'établissement ; le catalogue est dans le code.
     t("cons_regle", "conformite", Portee::Etablissement).perso(),
     t("cons_regle_journal", "conformite", Portee::Etablissement).perso(),
+    t("cons_reglage_sortie", "conformite", Portee::Etablissement).perso(),
     t("cons_requisition", "conformite", Portee::Etablissement).perso(),
     t("cons_requisition_remise", "conformite", Portee::Etablissement).perso(),
     t("cons_sortie", "conformite", Portee::Etablissement).perso(),
     t("cons_visa", "conformite", Portee::Etablissement).perso(),
+    t("eleve_acces_famille_ferme", "conformite", Portee::Etablissement).perso(),
     t("eleve_compte_suspendu", "conformite", Portee::Etablissement).perso(),
     t("eleve_diffusion_coupee", "conformite", Portee::Etablissement).perso(),
     t("ent_absence", "assiduite", Portee::Etablissement).perso().export(),

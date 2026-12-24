@@ -316,6 +316,11 @@ impl DroitsMoteur {
         self.a_etablissement("acces.consulter_traces")
     }
 
+    /// Socle 27, palier G12 : suivre la fermeture des accès après la sortie d'un élève.
+    pub fn peut_voir_sorties_acces(&self) -> bool {
+        self.a_etablissement("eleves.sortie") || self.a_etablissement("conformite.lire")
+    }
+
     /// Socle 27, lot G4 : ouvrir un contrôle interne sur un agent (passkey récente).
     pub fn peut_ouvrir_controle_acces(&self) -> bool {
         self.a_etablissement("acces.controle_ouvrir")

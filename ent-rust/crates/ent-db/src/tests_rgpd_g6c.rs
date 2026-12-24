@@ -27,7 +27,14 @@ struct Double {
 }
 
 impl ExecuteurEffacement for Double {
-    fn effacer(&self, _: Uuid, _: &str, _: &str, objet: Uuid) -> PortFuture<'_> {
+    fn effacer<'a>(
+        &'a self,
+        _: &'a mut sqlx::PgConnection,
+        _: Uuid,
+        _: &'a str,
+        _: &'a str,
+        objet: Uuid,
+    ) -> PortFuture<'a> {
         self.appels.lock().unwrap().push(objet);
         let panne = self.en_panne.load(Ordering::SeqCst);
         Box::pin(async move {
@@ -92,6 +99,24 @@ async fn accorder(ent: &PgEnt, cast: &LaboCast, demande: Uuid, decision: &str) {
     .execute(ent.pool())
     .await
     .expect("décision");
+}
+
+/// G12 : aucune exécution sans la validation d'une personne habilitée (fiche de personne exigée).
+async fn valider(ent: &PgEnt, cast: &LaboCast, demande: Uuid) -> usize {
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    sqlx::query(
+        "INSERT INTO ent_personne (etablissement_id, nom, prenom, user_id)
+         SELECT $1, 'Direction', 'Labo', $2
+          WHERE NOT EXISTS (SELECT 1 FROM ent_personne WHERE etablissement_id = $1 AND user_id = $2)",
+    )
+    .bind(etab)
+    .bind(dir)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    ent.conservation_valider_effacements(etab, dir, DIR, demande)
+        .await
+        .expect("validation")
 }
 
 fn objet(id: Uuid) -> ObjetAEffacer {
@@ -168,6 +193,13 @@ async fn g6c_effacement_seulement_si_accorde_puis_execution_idempotente() {
     .unwrap();
 
     let p = Double::default();
+    // G12 : préparé mais pas validé, rien ne s'exécute.
+    let cr = ent
+        .conservation_executer_effacements(etab, &p)
+        .await
+        .unwrap();
+    assert_eq!((cr.executes, cr.echecs, cr.refuses_geles), (0, 0, 0));
+    assert_eq!(valider(&ent, &cast, d).await, 2);
     p.en_panne.store(true, Ordering::SeqCst);
     let cr = ent
         .conservation_executer_effacements(etab, &p)
@@ -248,6 +280,7 @@ async fn g6c_un_autre_gel_bloque_l_effacement_jusqu_a_sa_levee() {
     ent.conservation_planifier_effacements(etab, d, vec![objet(o)])
         .await
         .unwrap();
+    valider(&ent, &cast, d).await;
     let p = Double::default();
     let cr = ent
         .conservation_executer_effacements(etab, &p)
@@ -270,6 +303,7 @@ async fn g6c_un_autre_gel_bloque_l_effacement_jusqu_a_sa_levee() {
             .unwrap(),
         1
     );
+    valider(&ent, &cast, d).await;
     assert_eq!(
         ent.conservation_executer_effacements(etab, &p)
             .await
@@ -293,6 +327,7 @@ async fn g6c_rejeu_apres_restauration() {
     ent.conservation_planifier_effacements(etab, d, vec![objet(ancien)])
         .await
         .unwrap();
+    valider(&ent, &cast, d).await;
     ent.conservation_executer_effacements(etab, &p)
         .await
         .unwrap();
@@ -301,6 +336,7 @@ async fn g6c_rejeu_apres_restauration() {
     ent.conservation_planifier_effacements(etab, d, vec![objet(recent)])
         .await
         .unwrap();
+    valider(&ent, &cast, d).await;
     ent.conservation_executer_effacements(etab, &p)
         .await
         .unwrap();
@@ -417,6 +453,7 @@ async fn g6c_un_gel_disciplinaire_bloque_l_effacement() {
     ent.conservation_planifier_effacements(etab, d, vec![cible])
         .await
         .unwrap();
+    valider(&ent, &cast, d).await;
     let p = Double::default();
     let cr = ent
         .conservation_executer_effacements(etab, &p)

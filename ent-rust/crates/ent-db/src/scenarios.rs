@@ -1369,6 +1369,19 @@ async fn sortie_eleve_revoque_compte_et_grille() {
         .await
         .expect("publication doc à signer");
 
+    // G12 : l'établissement ferme les accès le jour même de la sortie (réglage à 0 mois).
+    ent.sortie_regler(
+        cast.etablissement_id,
+        cast.direction.user_id,
+        Role::Direction.as_str(),
+        crate::conservation_sortie::ReglageSortie {
+            compte_eleve_mois: 0,
+            acces_famille_mois: 0,
+            prevenir_famille: true,
+        },
+    )
+    .await
+    .expect("réglage de sortie");
     let sorti = ent
         .sortir(SortirEleve {
             etablissement_id: cast.etablissement_id,
@@ -1577,6 +1590,19 @@ async fn bascule_statut_sorti_declenche_la_cascade_transverse() {
         .await
         .expect("doc à signer");
 
+    // G12 : l'établissement ferme les accès le jour même de la sortie (réglage à 0 mois).
+    ent.sortie_regler(
+        etab,
+        cast.direction.user_id,
+        Role::Direction.as_str(),
+        crate::conservation_sortie::ReglageSortie {
+            compte_eleve_mois: 0,
+            acces_famille_mois: 0,
+            prevenir_famille: true,
+        },
+    )
+    .await
+    .expect("réglage de sortie");
     // Bascule directe de statut → Sorti (sans passer par `sortir`).
     let sorti = ent
         .change_status(ChangeStatus {

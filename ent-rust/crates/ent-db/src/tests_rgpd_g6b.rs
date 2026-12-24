@@ -1,7 +1,7 @@
 //! Socle 27, palier G6b : sortie d'un élève, ports des socles propriétaires (doubles de test).
 
 use super::*;
-use crate::conservation_sortie::{PortFuture, PortsSortie};
+use crate::conservation_sortie::{DatesFermeture, PortFuture, PortsSortie};
 use chrono::{Days, NaiveDate};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -48,7 +48,7 @@ impl Double {
 }
 
 impl PortsSortie for Double {
-    fn prevenir_famille(&self, _: Uuid, _: Uuid, _: NaiveDate) -> PortFuture<'_> {
+    fn prevenir_famille(&self, _: Uuid, _: Uuid, _: DatesFermeture) -> PortFuture<'_> {
         self.note("famille", false)
     }
     fn couper_diffusions(&self, _: Uuid, _: Uuid) -> PortFuture<'_> {
@@ -59,6 +59,9 @@ impl PortsSortie for Double {
             "desactiver",
             self.desactiver_en_panne.load(Ordering::SeqCst),
         )
+    }
+    fn fermer_famille(&self, _: Uuid, _: Uuid) -> PortFuture<'_> {
+        self.note("fermer_famille", false)
     }
     fn reactiver_compte(&self, _: Uuid, _: Uuid) -> PortFuture<'_> {
         self.note("reactiver", self.reactiver_en_panne.load(Ordering::SeqCst))

@@ -17,6 +17,7 @@
 //! que `/roles/mes-droits` n'a pas répondu ; aucune date du jour n'est rendue par le serveur (les échéances
 //! viennent du serveur, qui donne aussi son jour de référence).
 
+pub mod effacement;
 pub mod extrait;
 pub mod modele;
 pub mod modele_extrait;
@@ -121,6 +122,11 @@ pub fn PageGuichetDroits() -> impl IntoView {
             {move || moteur.get().peut_consulter_traces_acces().then(|| view! {
                 <LienBouton href="/web/rgpd/acces" variante=Variante::Secondaire>
                     "Accès aux dossiers"
+                </LienBouton>
+            })}
+            {move || moteur.get().peut_voir_sorties_acces().then(|| view! {
+                <LienBouton href="/web/conservation/sorties" variante=Variante::Secondaire>
+                    "Accès après la sortie"
                 </LienBouton>
             })}
         </EnTetePage>
@@ -693,6 +699,8 @@ fn Fiche(
 
         <extrait::SectionExtrait demande=id ouverte=ouverte/>
         <remise::SectionReponseRemise demande=id ouverte=ouverte/>
+        {droits_vus.iter().any(|d| d.droit == "effacement" && matches!(d.decision.as_str(), "accorde" | "partiel"))
+            .then(|| view! { <effacement::SectionEffacement demande=id ouverte=ouverte/> })}
         <crate::modules::acces_controle::SectionTracesDemande demande=id ouverte=ouverte/>
 
         <section class="classe-section" aria-labelledby="rgpd-droits-titre">
