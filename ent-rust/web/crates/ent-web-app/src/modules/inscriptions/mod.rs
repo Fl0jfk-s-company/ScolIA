@@ -16,7 +16,7 @@ mod famille;
 pub mod modele;
 pub mod modele_decisions;
 pub mod modele_pieces;
-mod pieces;
+pub(crate) mod pieces;
 mod validation;
 
 pub use decisions::PagePropositions;

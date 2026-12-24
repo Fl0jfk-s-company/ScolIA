@@ -24,9 +24,12 @@ use uuid::Uuid;
 
 use super::modele::{
     code_saisi, corps_preinscription, email_plausible, erreurs_formulaire, jeton_de_requete,
-    libelle_nature, libelle_regime, libelle_statut, pieces_a_fournir, pre_remplir, ton_statut,
-    Etape, SaisieFormulaire, REGIMES,
+    libelle_nature, libelle_regime, libelle_statut, pre_remplir, ton_statut, Etape,
+    SaisieFormulaire, REGIMES,
 };
+use super::modele_pieces::deposable;
+use super::pieces::DepotPiece;
+use ent_web_api::types_inscriptions_pieces::DepotFichiersBody;
 
 fn message(e: &ApiError) -> String {
     match e {
@@ -400,6 +403,45 @@ fn Formulaire(
     }
 }
 
+/// Dépôt des fichiers par la famille : une zone par pièce encore attendue, refusée ou à remplacer.
+#[component]
+fn DepotsFamille(
+    dossier: Uuid,
+    client: RwSignal<ClientPreinscription>,
+    apres: Callback<()>,
+) -> impl IntoView {
+    let pieces = LocalResource::new(move || async move {
+        client.get_untracked().pieces_attendues(dossier).await
+    });
+    let retour = RwSignal::new(None::<(bool, String)>);
+    view! {
+        {move || retour.get().map(|(ok, m)| view! {
+            <Alerte niveau=if ok { Niveau::Succes } else { Niveau::Erreur } titre=m/>
+        })}
+        {move || match pieces.get() {
+            None => view! { <Squelette lignes=2 libelle="Chargement des pièces à fournir…"/> }.into_any(),
+            Some(Err(e)) => view! { <Alerte niveau=Niveau::Erreur titre=message(&e)/> }.into_any(),
+            Some(Ok(l)) => l.into_iter().filter(deposable).map(|p| {
+                let code = StoredValue::new(p.code.clone());
+                view! {
+                    <DepotPiece champ=format!("pi-depot-{}", p.code) libelle=p.libelle.clone()
+                        envoyer=Callback::new(move |corps: DepotFichiersBody| spawn_local(async move {
+                            let c = code.get_value();
+                            match client.get_untracked().deposer_fichiers(dossier, &c, &corps).await {
+                                Ok(_) => {
+                                    retour.set(Some((true, "Fichier reçu : il sera vérifié par l'établissement.".into())));
+                                    pieces.refetch();
+                                    apres.run(());
+                                }
+                                Err(e) => retour.set(Some((false, message(&e)))),
+                            }
+                        }))/>
+                }
+            }).collect_view().into_any(),
+        }}
+    }
+}
+
 #[component]
 fn SuiviDossier(
     client: RwSignal<ClientPreinscription>,
@@ -420,7 +462,7 @@ fn SuiviDossier(
         })
     };
     charger();
-    let fichier = RwSignal::new(String::new());
+    let apres_depot = Callback::new(move |_| charger());
     let iban = RwSignal::new(String::new());
     let titulaire = RwSignal::new(String::new());
     let resultat = move |r: Result<(), ApiError>, ok: &str| match r {
@@ -439,10 +481,6 @@ fn SuiviDossier(
             None => view! { <Squelette lignes=6 libelle="Chargement du dossier…"/> }.into_any(),
             Some(Err(e)) => view! { <Alerte niveau=Niveau::Erreur titre=message(&e)/> }.into_any(),
             Some(Ok(d)) => {
-                let manquantes: Vec<(String, String)> = pieces_a_fournir(&d.pieces)
-                    .into_iter()
-                    .map(|p| (p.code.clone(), p.libelle.clone()))
-                    .collect();
                 let peut_deposer = d.actions.iter().any(|a| a == "deposer_piece");
                 view! {
                     <section class="pile" aria-labelledby="pi-dossier">
@@ -459,23 +497,7 @@ fn SuiviDossier(
                                 </li>
                             }).collect_view()}
                         </ul>
-                        {(peut_deposer && !manquantes.is_empty()).then(|| {
-                            let premiere = manquantes[0].clone();
-                            view! {
-                                <form class="pile" on:submit=move |ev| {
-                                    ev.prevent_default();
-                                    let code = premiere.0.clone();
-                                    let nom = fichier.get_untracked();
-                                    spawn_local(async move {
-                                        let r = client.get_untracked().deposer_piece(id, &code, &nom).await.map(|_| ());
-                                        resultat(r, "Pièce déposée.");
-                                    });
-                                }>
-                                    <ChampTexte id="pi-fichier" libelle=format!("Nom du fichier pour « {} »", manquantes[0].1) valeur=fichier requis=true/>
-                                    <Bouton variante=Variante::Secondaire soumettre=true>"Déclarer la pièce"</Bouton>
-                                </form>
-                            }
-                        })}
+                        {peut_deposer.then(|| view! { <DepotsFamille dossier=id client=client apres=apres_depot/> })}
                         <h3>"Suivi"</h3>
                         <ol class="liste">
                             {d.suivi.iter().map(|s| view! {
