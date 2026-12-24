@@ -135,7 +135,7 @@ fn Resultats(r: ResultatsFrm, id: Uuid, ecriture: Ecriture) -> impl IntoView {
                     });
                 })>"Préparer l'export CSV"</Bouton>
                 {move || export.get().map(|href| view! {
-                    <a class="ui-bouton ui-bouton--primaire" href=href download="resultats.csv">"Télécharger le CSV"</a>
+                    <a class="ui-btn ui-btn--primaire" href=href download="resultats.csv">"Télécharger le CSV"</a>
                 })}
                 {(!confidentiel && clos).then(|| {
                     let publier = !publies;
