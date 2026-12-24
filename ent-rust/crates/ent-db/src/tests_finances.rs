@@ -1967,6 +1967,68 @@ async fn automatismes_gestes_brouillons_controles_credits() {
     assert!(ent.credits_deductibles_for_actor(etab, u, r).await.unwrap().is_empty());
 }
 
+/// La passe de nuit garde un brouillon mis de côté, ne touche pas une ligne qu'un avoir de départ porte déjà, et les petits
+/// gestes cumulés passent par la direction.
+#[tokio::test]
+async fn passe_de_facturation_cas_limites() {
+    use ent_types::finances_auto::*;
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let _g = grille(&ent, &c).await;
+    let mut dossiers = Vec::new();
+    for nom in ["Reste", "Part"] {
+        let f = foyer(&ent, etab, &format!("Foyer {nom}")).await;
+        let e = eleve(&ent, etab, nom, d(2015, 1, 1), "externe").await;
+        payeur_personne(&ent, etab, e, nom, f, 100).await;
+        inscription_validee(&ent, etab, e).await;
+        dossiers.push((e, f));
+    }
+    distributeur(&ent, etab).distribuer_tout().await.unwrap();
+    let (reste, part) = (dossiers[0], dossiers[1]);
+    let avant = lignes_foyer(&ent, etab, reste.1).await.iter().map(|l| l.1).sum::<i64>();
+    let piece = brouillons(&ent, etab, reste.1, "facture").await[0];
+    ent.mettre_de_cote_for_actor(etab, u, r, piece, true).await.unwrap();
+    {
+        let mut tx = ent.fin_tx(etab).await.unwrap();
+        crate::finances::facturer_sortie(&mut tx, etab, part.0, d(2031, 1, 15), Uuid::new_v4(), None, crate::outbox::Causalite::default())
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+    assert_eq!(brouillons(&ent, etab, part.1, "avoir").await.len(), 1);
+    // Les deux brouillons ne correspondent plus au tarif.
+    for (e, _) in &dossiers {
+        exec_corrige(&ent, "UPDATE ent_fac_ligne SET montant_unitaire_centimes = montant_unitaire_centimes + 100 WHERE eleve_id = $1 AND source_cle LIKE 'annuel:%'", &[*e]).await;
+    }
+    ent.finances_passe(etab, true).await.unwrap();
+    // Recalculé dans le même brouillon, toujours de côté.
+    assert_eq!(lignes_foyer(&ent, etab, reste.1).await.iter().map(|l| l.1).sum::<i64>(), avant);
+    let tri = ent.tri_brouillons_for_actor(etab, u, r).await.unwrap();
+    assert!(tri.iter().any(|t| t.id == piece && t.mise_de_cote), "{tri:?}");
+    // L'élève parti garde sa facture et son avoir.
+    assert_eq!(brouillons(&ent, etab, part.1, "avoir").await.len(), 1);
+    assert_eq!(brouillons(&ent, etab, part.1, "facture").await.len(), 1);
+
+    let geste = ExceptionBody {
+        annee_scolaire: ANNEE.into(),
+        eleve_id: Some(reste.0),
+        foyer_id: None,
+        categorie: "scolarite".into(),
+        montant_centimes: Some(10_000),
+        taux_bps: None,
+        du: None,
+        au: None,
+        motif: "Geste commercial".into(),
+    };
+    assert_eq!(ent.creer_exception_for_actor(etab, u, r, &geste).await.unwrap().statut, "active");
+    assert_eq!(ent.creer_exception_for_actor(etab, u, r, &geste).await.unwrap().statut, "a_valider");
+
+    let une = DeductionChoisie { piece: "avoir".into(), piece_id: piece, facture_id: piece };
+    let double = DeductionsBody { deductions: vec![une.clone(), une] };
+    assert!(ent.deduire_credits_for_actor(etab, u, r, &double).await.is_err());
+}
+
 /// Une relance proposée disparaît, avec sa raison, dès que la somme est réglée (EQ004), et un foyer en pause n'est plus
 /// proposé (EQ014).
 #[tokio::test]
