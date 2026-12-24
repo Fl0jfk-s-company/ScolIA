@@ -112,12 +112,15 @@ async fn montee_triee_controle_et_reglages_repris() {
         .any(|l| l.situation == SituationMontee::SansClasseArrivee));
 
     // Le conseil décide un redoublement : l'élève reste en 4B.
-    let periode: Uuid = sqlx::query_scalar(
-        "SELECT id FROM ent_periode WHERE etablissement_id = $1 AND annee_id = $2 ORDER BY date_debut LIMIT 1",
+    let periode = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_note_periode (id, etablissement_id, code, libelle, date_debut, date_fin)
+         VALUES ($1,$2,'T-bascule','Trimestre',$3,$3 + 60)",
     )
+    .bind(periode)
     .bind(e)
-    .bind(annee.id)
-    .fetch_one(ent.pool())
+    .bind(annee.date_debut)
+    .execute(ent.pool())
     .await
     .unwrap();
     let conseil = Uuid::new_v4();
@@ -283,4 +286,89 @@ async fn regime_demande_programme_a_la_rentree() {
         .unwrap();
     tx.commit().await.unwrap();
     assert_eq!(fiche().await, "interne");
+}
+
+#[tokio::test]
+async fn depart_validation_groupee_et_relances() {
+    use crate::tests_inscriptions::{campagne, dir, labo};
+    use ent_types::inscriptions::*;
+    let Some((ent, c)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let etab = c.etablissement_id;
+    let (d, dr) = dir(&c);
+    let camp = ent
+        .creer_campagne_for_actor(
+            etab,
+            d,
+            dr,
+            &CampagneBody {
+                pieces: vec![],
+                ..campagne("reinscription", None)
+            },
+        )
+        .await
+        .unwrap();
+    ent.ouvrir_campagne_for_actor(etab, d, dr, camp.id)
+        .await
+        .unwrap();
+    let tom = (c.parent_tom.user_id, Role::Parent.as_str());
+    let lea = (c.parent_lea.user_id, Role::Parent.as_str());
+    let de = |v: Vec<DossierDto>, eleve: Uuid| v.into_iter().find(|x| x.eleve_id == Some(eleve)).unwrap();
+
+    // Départ annoncé, puis la famille revient dessus, puis l'annonce de nouveau.
+    let draco = de(ent.reinscriptions_famille(etab, tom.0, tom.1).await.unwrap(), c.eleve_tom_id);
+    let annonce = DepartBody { motif: "déménagement".into(), date_depart: None };
+    ent.annoncer_depart_famille(etab, tom.0, tom.1, draco.id, &annonce).await.unwrap();
+    assert_eq!(ent.departs_for_actor(etab, d, dr).await.unwrap().len(), 1);
+    ent.annuler_depart_famille(etab, tom.0, tom.1, draco.id).await.unwrap();
+    assert!(ent.departs_for_actor(etab, d, dr).await.unwrap().is_empty());
+    ent.annoncer_depart_famille(etab, tom.0, tom.1, draco.id, &annonce).await.unwrap();
+    let fiche = ent.departs_for_actor(etab, d, dr).await.unwrap().remove(0);
+    assert_eq!(fiche.statut, "prepare");
+    ent.confirmer_depart_for_actor(
+        etab,
+        d,
+        dr,
+        fiche.id,
+        &DepartConfirmationBody {
+            date_depart: domain_eleve::horloge::jour_paris(),
+            motif_code: "demenagement".into(),
+            etablissement_accueil: Some("Collège voisin".into()),
+        },
+    )
+    .await
+    .unwrap();
+    ent.cocher_depart_for_actor(
+        etab,
+        d,
+        dr,
+        fiche.id,
+        "certificat",
+        &DepartLigneBody { statut: "fait".into(), motif: None },
+    )
+    .await
+    .unwrap();
+    let fiche = ent.departs_for_actor(etab, d, dr).await.unwrap().remove(0);
+    assert_eq!(fiche.statut, "confirme");
+    assert!(fiche.lignes.iter().any(|l| l.code == "certificat" && l.statut == "fait"), "{fiche:?}");
+
+    // Validation groupée de la réinscription confirmée par l'autre famille.
+    let harry = de(ent.reinscriptions_famille(etab, lea.0, lea.1).await.unwrap(), c.eleve_lea_id);
+    ent.confirmer_reinscription_famille(etab, lea.0, lea.1, harry.id, &ConfirmationReinscriptionBody::default())
+        .await
+        .unwrap();
+    let prets = ent.dossiers_prets_for_actor(etab, d, dr, camp.id).await.unwrap();
+    assert!(prets.iter().any(|p| p.dossier_id == harry.id), "{prets:?}");
+    let lot = ent
+        .valider_lot_for_actor(etab, d, dr, camp.id, &LotValidationBody { dossiers: vec![harry.id] })
+        .await
+        .unwrap();
+    assert_eq!(lot.valides, 1, "{lot:?}");
+
+    ent.relances_familles_for_actor(etab, d, dr).await.unwrap();
+    ent.relancer_familles_for_actor(etab, d, dr, &RelanceFamillesBody { emails: vec![] })
+        .await
+        .unwrap();
 }

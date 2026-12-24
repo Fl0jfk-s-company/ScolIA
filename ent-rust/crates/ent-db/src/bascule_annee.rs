@@ -117,8 +117,10 @@ impl PgEnt {
             "SELECT DISTINCT ON (d.eleve_id) d.eleve_id, d.decision_code
                FROM ent_conseil_classe_dossier d
                JOIN ent_conseil_classe k ON k.id = d.conseil_id AND k.etablissement_id = d.etablissement_id
-               JOIN ent_periode p ON p.id = k.periode_id AND p.etablissement_id = k.etablissement_id
-              WHERE d.etablissement_id = $1 AND p.annee_id = $2 AND k.statut <> 'annule'
+               JOIN ent_note_periode np ON np.id = k.periode_id AND np.etablissement_id = k.etablissement_id
+               JOIN ent_annee_scolaire y ON y.etablissement_id = k.etablissement_id AND y.id = $2
+                AND np.date_debut BETWEEN y.date_debut AND y.date_fin
+              WHERE d.etablissement_id = $1 AND k.statut <> 'annule'
                 AND d.decided_at IS NOT NULL AND d.decision_code IS NOT NULL AND d.decision_code <> 'aucune'
               ORDER BY d.eleve_id, d.decided_at DESC",
         )
@@ -314,7 +316,11 @@ impl PgEnt {
         }
         // Élèves attendus : présents à la rentrée et dont le départ n'est pas annoncé.
         let attendus = format!(
-            "el.etablissement_id = $1 AND el.status = 'inscrit'
+            "el.etablissement_id = $1
+             AND (el.status = 'actif' OR (el.status = 'preinscrit' AND EXISTS (
+                  SELECT 1 FROM ent_inscription_dossier v
+                    JOIN ent_inscription_campagne vc ON vc.id = v.campagne_id AND vc.etablissement_id = v.etablissement_id
+                   WHERE v.etablissement_id = $1 AND v.eleve_id = el.id AND vc.annee_cible = $2 AND v.etat = 'validee')))
              AND (el.date_sortie IS NULL OR el.date_sortie >= $3)
              AND NOT EXISTS (SELECT 1 FROM ent_inscription_dossier d
                    JOIN ent_inscription_campagne c ON c.id = d.campagne_id AND c.etablissement_id = d.etablissement_id
