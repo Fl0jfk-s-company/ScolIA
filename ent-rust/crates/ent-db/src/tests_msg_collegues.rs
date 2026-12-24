@@ -330,7 +330,7 @@ async fn col_avis_neutre_email_de_secours_annule_si_lu() {
 
     // Lu avant l'échéance : l'e-mail ne part pas.
     ent.col_marquer_lu_for_actor(cpe, c.id, None).await.unwrap();
-    expedier(&ent, maintenant + Duration::days(3)).await;
+    expedier(&ent, etab, maintenant + Duration::days(3)).await;
     let e = envois(&ent, c.id, cpe.user_id).await;
     assert!(
         e.iter().filter(|x| x.0 == "email").all(|x| x.1 == "ignore"),
@@ -341,7 +341,7 @@ async fn col_avis_neutre_email_de_secours_annule_si_lu() {
     ent.col_ecrire_a(prof, c.id, texte("toujours là ?"), maintenant)
         .await
         .unwrap();
-    expedier(&ent, maintenant + Duration::days(3)).await;
+    expedier(&ent, etab, maintenant + Duration::days(3)).await;
     let e = envois(&ent, c.id, cpe.user_id).await;
     assert!(e.iter().any(|x| x.0 == "email" && x.1 == "simule"), "{e:?}");
 
@@ -607,7 +607,11 @@ async fn ent_etab(ent: &PgEnt, fil: Uuid) -> Uuid {
         .0
 }
 
-async fn expedier(ent: &PgEnt, quand: chrono::DateTime<Utc>) {
-    let x = ent.expediteur(crate::notifications::ConfigExpedition::default());
+/// Limité à l'établissement du test : les autres tests gardent leurs envois.
+async fn expedier(ent: &PgEnt, etab: Uuid, quand: chrono::DateTime<Utc>) {
+    let x = ent.expediteur(crate::notifications::ConfigExpedition {
+        etablissement: Some(etab),
+        ..Default::default()
+    });
     x.expedier(quand).await.unwrap();
 }
