@@ -1144,7 +1144,31 @@ async fn sepa_rejets_reglements_relances_export() {
     assert!(rap3
         .ecartes
         .iter()
-        .any(|e| e.foyer_id == fa && e.motif == "paiement manuel"));
+        .any(|e| e.foyer_id == fa && e.motif == "paiement manuel" && !e.retour_propose));
+    // Nouveau compte bancaire : le retour au prélèvement est proposé, pas fait d'office.
+    exec(&ent, "UPDATE ent_fac_sepa_mandat SET statut = 'revoke' WHERE etablissement_id = $1", &[etab]).await;
+    ent.creer_mandat_sepa_for_actor(
+        Role::Compta.as_str(),
+        u,
+        CreerMandatSepa {
+            etablissement_id: etab,
+            foyer_id: fa,
+            rum: format!("RUM-{}", &Uuid::new_v4().simple().to_string()[..10]),
+            iban: "FR7630006000011234567890189".into(),
+            bic: None,
+            titulaire: "Parent A".into(),
+            signe_at: Utc::now(),
+            actor_user_id: u,
+        },
+    )
+    .await
+    .unwrap();
+    let rap4 = ent
+        .preparer_prelevements_for_actor(etab, u, r, &PreparationBody { date_execution: d(2030, 10, 30) })
+        .await
+        .unwrap();
+    assert_eq!(rap4.prelevements_crees, 0);
+    assert!(rap4.ecartes.iter().any(|e| e.foyer_id == fa && e.retour_propose));
 
     // Règlement manuel de B (chèque) : facture soldée, lettrée ; trop-perçu au crédit.
     let fb_total = ent

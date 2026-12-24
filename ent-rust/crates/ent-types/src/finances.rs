@@ -350,6 +350,9 @@ pub struct FoyerEcarteDto {
     pub foyer_id: Uuid,
     pub foyer: String,
     pub motif: String,
+    /// Passé en manuel après un rejet, puis nouveau mandat : la comptable peut le remettre au prélèvement.
+    #[serde(default)]
+    pub retour_propose: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

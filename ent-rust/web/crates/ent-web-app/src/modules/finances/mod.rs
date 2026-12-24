@@ -17,8 +17,8 @@ pub use famille::PageFinancesFamille;
 
 use ent_web_api::types_finances::{
     AjustementLotDto, ArticleBody, AvoirBody, ExecutionBody, ExportComptableBody,
-    ExportPrelevementsBody, FactureDetailDto, FactureResumeDto, GenerationBody,
-    ParametresFinancesBody, PreparationBody, ReglementBody, TarifBody,
+    ExportPrelevementsBody, FactureDetailDto, FactureResumeDto, FoyerEcarteDto, GenerationBody,
+    ModePaiementBody, ParametresFinancesBody, PreparationBody, ReglementBody, TarifBody,
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
@@ -456,6 +456,20 @@ fn OngletPrelevements(gestion: Signal<bool>) -> impl IntoView {
     let ecriture = Ecriture::nouveau(recharger);
     // Retraits et réductions montrés avant le fichier : un second clic les confirme.
     let ecarts = RwSignal::new(Vec::<AjustementLotDto>::new());
+    let ecartes = RwSignal::new(Vec::<FoyerEcarteDto>::new());
+    let reprendre = Callback::new(move |foyer: Uuid| {
+        ecriture.lancer(async move {
+            let corps = ModePaiementBody {
+                mode: "prelevement".into(),
+                motif: Some("nouveau mandat après rejet".into()),
+            };
+            session::client()
+                .modifier_mode_paiement(foyer, &corps)
+                .await?;
+            ecartes.update(|l| l.retain(|e| e.foyer_id != foyer));
+            Ok("Foyer remis au prélèvement : relancez la préparation.".into())
+        });
+    });
     let preparer = Callback::new(move |_| {
         let Some(d) = date(&date_exec.get_untracked()) else {
             return ecriture
@@ -464,6 +478,7 @@ fn OngletPrelevements(gestion: Signal<bool>) -> impl IntoView {
         };
         ecriture.lancer(async move {
             let r = session::client().preparer_prelevements(&PreparationBody { date_execution: d }).await?;
+            ecartes.set(r.ecartes.clone());
             Ok(format!(
                 "{} prélèvement(s) préparé(s) pour {}, {} pré-notification(s) envoyée(s) ; {} foyer(s) écarté(s).",
                 r.prelevements_crees, euros(r.montant_centimes), r.prenotifications, r.ecartes.len()
@@ -541,6 +556,19 @@ fn OngletPrelevements(gestion: Signal<bool>) -> impl IntoView {
                     <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=executer>"Constater l'exécution"</Bouton>
                 </div>
                 <RetourEcriture ecriture=ecriture/>
+                {move || (!ecartes.get().is_empty()).then(|| view! {
+                    <ul aria-label="Foyers écartés du lot">
+                        {ecartes.get().into_iter().map(|e| {
+                            let foyer = e.foyer_id;
+                            view! {
+                                <li>{format!("{} : {}", e.foyer, e.motif)}{e.retour_propose.then(|| view! {
+                                    <Bouton taille=Taille::Compacte variante=Variante::Discret en_cours=ecriture.en_cours
+                                        on_click=Callback::new(move |_| reprendre.run(foyer))>"Remettre au prélèvement"</Bouton>
+                                })}</li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                })}
                 {move || (!ecarts.get().is_empty()).then(|| view! {
                     <ul aria-label="Lignes retirées ou réduites">
                         {ecarts.get().into_iter().map(|e| view! {

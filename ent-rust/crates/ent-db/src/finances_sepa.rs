@@ -506,6 +506,7 @@ impl PgEnt {
                             "facture {} : prélèvement historique déjà ouvert",
                             f.numero
                         ),
+                        retour_propose: false,
                     });
                     continue;
                 }
@@ -525,10 +526,27 @@ impl PgEnt {
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or_else(|| format!("Foyer {}", &foyer.simple().to_string()[..8]));
             if mode_paiement(&mut tx, etab, foyer).await? == "manuel" {
+                // Un foyer mis en manuel par choix n'est jamais proposé : seul le rejet écrit ce motif.
+                let (retour,): (bool,) = sqlx::query_as(
+                    "SELECT EXISTS (SELECT 1 FROM ent_fin_compte_payeur cp
+                       JOIN ent_fac_sepa_mandat m ON m.etablissement_id = cp.etablissement_id AND m.foyer_id = cp.foyer_id
+                      WHERE cp.etablissement_id = $1 AND cp.foyer_id = $2 AND cp.motif LIKE 'rejet de prélèvement%'
+                        AND m.statut = 'actif' AND m.created_at > cp.depuis)",
+                )
+                .bind(etab)
+                .bind(foyer)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
                 rapport.ecartes.push(FoyerEcarteDto {
                     foyer_id: foyer,
                     foyer: nom,
-                    motif: "paiement manuel".into(),
+                    motif: if retour {
+                        "paiement manuel après un rejet ; un nouveau mandat est actif".into()
+                    } else {
+                        "paiement manuel".into()
+                    },
+                    retour_propose: retour,
                 });
                 continue;
             }
@@ -539,6 +557,7 @@ impl PgEnt {
                         foyer_id: foyer,
                         foyer: nom,
                         motif: motif.into(),
+                        retour_propose: false,
                     });
                     continue;
                 }
@@ -551,6 +570,7 @@ impl PgEnt {
                     foyer_id: foyer,
                     foyer: nom,
                     motif: "aucun payeur joignable : pré-notification impossible".into(),
+                    retour_propose: false,
                 });
                 continue;
             }
