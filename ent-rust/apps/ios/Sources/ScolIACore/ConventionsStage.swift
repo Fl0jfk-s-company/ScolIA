@@ -38,7 +38,7 @@ public struct EnvoisConvention: Decodable, Equatable, Sendable {
 }
 
 public extension Module {
-    static let conventionsStage = Module(id: "conventionsStage", titre: "Conventions de stage", ordre: 211, symbole: "signature")
+    static let conventionsStage = Module(id: "conventionsStage", titre: "Conventions de stage", ordre: 176, symbole: "signature")
 }
 
 public extension DeclarationModule {

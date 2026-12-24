@@ -30,7 +30,7 @@ data class EnvoisConvention(
 
 /** Logique d'écran pure (testée hors Android). Aucune règle métier : le serveur décide. */
 object ConventionsStage {
-    val MODULE = Module("CONVENTIONS_STAGE", "Conventions de stage", 211, "valide")
+    val MODULE = Module("CONVENTIONS_STAGE", "Conventions de stage", 176, "valide")
 
     val DECLARATION: DeclarationModule = declarer(MODULE) { it.profil == Profil.FAMILLE || it.profil == Profil.ELEVE }
 
