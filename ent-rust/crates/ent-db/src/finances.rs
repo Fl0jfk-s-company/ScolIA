@@ -1221,6 +1221,7 @@ pub(crate) async fn lignes_annuelles(
     if niveau_annee.is_some() {
         eleve.niveau = niveau_annee;
     }
+    let regime_du_dossier = regime_annee.is_some();
     if let Some(r) = regime_annee {
         eleve.regime = calcul::regime_normalise(Some(&r));
     }
@@ -1309,7 +1310,16 @@ pub(crate) async fn lignes_annuelles(
     // est lue au **premier mois où elle est due** (une désignation de payeur posée au changement de novembre n'est pas
     // « manquante » pour une restauration due à partir de novembre).
     let premiers_mois: Vec<NaiveDate> = mois_tarifes.iter().map(|m| m.0).collect();
-    let regimes = crate::finances_regime::regimes_par_mois(conn, etab, eleve_id, &premiers_mois).await?;
+    let mut regimes =
+        crate::finances_regime::regimes_par_mois(conn, etab, eleve_id, &premiers_mois).await?;
+    // Élève sans historique daté : le repli est le régime du dossier validé de l'année, pas la fiche.
+    if regime_du_dossier {
+        for r in &mut regimes {
+            if let crate::finances_regime::RegimeMois::Repli(v) = r {
+                v.clone_from(&eleve.regime);
+            }
+        }
+    }
     // régime servant à choisir le tarif d'un mois : celui du mois, ou la fiche quand il est inconnu
     let regime_tarif: Vec<String> = regimes
         .iter()

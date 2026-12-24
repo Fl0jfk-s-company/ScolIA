@@ -120,13 +120,15 @@ async fn reconduire_reglages_tx(
            FROM ent_cdt_reglage s
           WHERE s.etablissement_id = $1 AND s.annee_id = $2 AND $4::date IS NOT NULL AND $5::date IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM ent_cdt_reglage x WHERE x.etablissement_id = $1 AND x.annee_id = $3)
-         RETURNING id)
+         RETURNING id),
+       formats AS (
        INSERT INTO ent_cdt_reglage_format (etablissement_id, reglage_id, format_code)
        SELECT $1, neuf.id, f.format_code FROM neuf, ent_cdt_reglage_format f
          JOIN ent_cdt_reglage s ON s.id = f.reglage_id AND s.etablissement_id = f.etablissement_id
-        WHERE s.etablissement_id = $1 AND s.annee_id = $2";
+        WHERE s.etablissement_id = $1 AND s.annee_id = $2)
+       SELECT count(*) FROM neuf";
     let mut total = 0;
-    for sql in [regles, coefficients, sous_matieres, cahier] {
+    for sql in [regles, coefficients, sous_matieres] {
         total += sqlx::query(sql)
             .bind(etab)
             .bind(source_id)
@@ -138,7 +140,17 @@ async fn reconduire_reglages_tx(
             .map_err(db)?
             .rows_affected() as i64;
     }
-    Ok(total)
+    // Compte le réglage créé, pas ses formats.
+    let cahiers: i64 = sqlx::query_scalar(cahier)
+        .bind(etab)
+        .bind(source_id)
+        .bind(cible_id)
+        .bind(source_fin)
+        .bind(cible_debut)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+    Ok(total + cahiers)
 }
 
 impl PgEnt {

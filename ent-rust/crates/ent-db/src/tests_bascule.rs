@@ -1,0 +1,286 @@
+//! Bascule d'année contre la base locale de test (feature `labo`) : montée par situation, contrôle
+//! avant ouverture, reprise des réglages, régime programmé. Sans `ENT_DATABASE_URL`, ignorés.
+
+use super::*;
+use chrono::Duration;
+use ent_auth::Role;
+use ent_types::referentiel_admin::{ChoixMonteeDto, SituationMontee};
+use uuid::Uuid;
+
+async fn labo() -> Option<(PgEnt, LaboCast)> {
+    let url = crate::url_guard::url_labo_ou_echec()?;
+    assert_local_postgres_url(&url).expect("ENT_DATABASE_URL doit être locale");
+    let mut ent = PgEnt::connect(&url).await.expect("connect");
+    ent.migrate().await.expect("migrate");
+    ent.install_brain_p0();
+    let cast = ent.seed_labo_cast().await.expect("seed cast");
+    Some((ent, cast))
+}
+
+fn direction(cast: &LaboCast) -> Acteur<'static> {
+    Acteur {
+        etablissement_id: cast.etablissement_id,
+        user_id: cast.direction.user_id,
+        role: Role::Direction.as_str(),
+    }
+}
+
+async fn classe_de(ent: &PgEnt, etab: Uuid, annee: Uuid, code: &str) -> Uuid {
+    sqlx::query_scalar(
+        "SELECT id FROM ent_classe WHERE etablissement_id = $1 AND annee_id = $2 AND code = $3",
+    )
+    .bind(etab)
+    .bind(annee)
+    .bind(code)
+    .fetch_one(ent.pool())
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn montee_triee_controle_et_reglages_repris() {
+    let Some((ent, cast)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let e = cast.etablissement_id;
+    let dir = direction(&cast);
+    let annee = ent
+        .ref_annees(&dir)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|a| a.courante)
+        .unwrap();
+    for sql in [
+        "INSERT INTO eva_reglage (id, etablissement_id, annee_id, echelle) VALUES (gen_random_uuid(), $1, $2, 10)",
+        "INSERT INTO ent_cdt_reglage (id, etablissement_id, annee_id, repere_charge) VALUES (gen_random_uuid(), $1, $2, 'strict')",
+    ] {
+        sqlx::query(sql).bind(e).bind(annee.id).execute(ent.pool()).await.unwrap();
+    }
+    let (suivante, r) = ent
+        .ref_preparer_annee_suivante(&dir, annee.id, false)
+        .await
+        .unwrap();
+    assert_eq!(r.reglages_crees, 2, "{r:?}");
+    let (_, encore) = ent
+        .ref_preparer_annee_suivante(&dir, annee.id, false)
+        .await
+        .unwrap();
+    assert_eq!(encore.reglages_crees, 0);
+    let echelle: i32 = sqlx::query_scalar(
+        "SELECT echelle::int FROM eva_reglage WHERE etablissement_id = $1 AND annee_id = $2",
+    )
+    .bind(e)
+    .bind(suivante.id)
+    .fetch_one(ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(echelle, 10);
+
+    let classe = |annee: Uuid, code: &'static str| classe_de(&ent, e, annee, code);
+    let c4b = classe(annee.id, "4B").await;
+    let s4b = classe(suivante.id, "4B").await;
+    let s5a = classe(suivante.id, "5A").await;
+    let corr = [(c4b, s5a)];
+
+    let avant = ent.ref_controle_ouverture(&dir, suivante.id).await.unwrap();
+    let sans_classe = |c: &ent_types::referentiel_admin::ControleOuvertureDto| {
+        c.points
+            .iter()
+            .find(|p| p.code == "sans_classe")
+            .map(|p| p.nombre)
+            .unwrap_or(0)
+    };
+    assert!(sans_classe(&avant) > 0, "{avant:?}");
+
+    let lignes = ent
+        .ref_apercu_montee(&dir, annee.id, suivante.id, &corr)
+        .await
+        .unwrap();
+    let lea = lignes
+        .iter()
+        .find(|l| l.eleve_id == cast.eleve_lea_id)
+        .unwrap();
+    assert_eq!(
+        (lea.situation, lea.classe_proposee_id),
+        (SituationMontee::Monte, Some(s5a))
+    );
+    // Sans classe d'arrivée choisie pour les autres classes : pas déplacés.
+    assert!(lignes
+        .iter()
+        .any(|l| l.situation == SituationMontee::SansClasseArrivee));
+
+    // Le conseil décide un redoublement : l'élève reste en 4B.
+    let periode: Uuid = sqlx::query_scalar(
+        "SELECT id FROM ent_periode WHERE etablissement_id = $1 AND annee_id = $2 ORDER BY date_debut LIMIT 1",
+    )
+    .bind(e)
+    .bind(annee.id)
+    .fetch_one(ent.pool())
+    .await
+    .unwrap();
+    let conseil = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_conseil_classe (id, etablissement_id, classe, classe_id, periode_id, periode_libelle, jour, heure, created_by_user_id)
+         VALUES ($1,$2,'4B',$3,$4,'T1',CURRENT_DATE,'18:00',$5)",
+    )
+    .bind(conseil)
+    .bind(e)
+    .bind(c4b)
+    .bind(periode)
+    .bind(cast.direction.user_id)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_conseil_classe_dossier (id, etablissement_id, conseil_id, eleve_id, decision_code, decided_at, decided_by_user_id)
+         VALUES (gen_random_uuid(),$1,$2,$3,'redoublement',now(),$4)",
+    )
+    .bind(e)
+    .bind(conseil)
+    .bind(cast.eleve_lea_id)
+    .bind(cast.direction.user_id)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    let lignes = ent
+        .ref_apercu_montee(&dir, annee.id, suivante.id, &corr)
+        .await
+        .unwrap();
+    let lea = lignes
+        .iter()
+        .find(|l| l.eleve_id == cast.eleve_lea_id)
+        .unwrap();
+    assert_eq!(
+        (lea.situation, lea.classe_proposee_id),
+        (SituationMontee::Redouble, Some(s4b))
+    );
+    // Les camarades sans décision, dans une classe où le conseil a tranché, sont mis de côté.
+    let de_4b: Vec<_> = lignes
+        .iter()
+        .filter(|l| l.classe_source_id == c4b)
+        .collect();
+    assert!(
+        de_4b
+            .iter()
+            .any(|l| l.situation == SituationMontee::ADecider),
+        "{de_4b:?}"
+    );
+
+    // Un choix fait à la main l'emporte.
+    let camarade = de_4b
+        .iter()
+        .find(|l| l.situation == SituationMontee::ADecider)
+        .unwrap()
+        .eleve_id;
+    let choix = [ChoixMonteeDto {
+        eleve_id: camarade,
+        classe_id: Some(s5a),
+    }];
+    let rapport = ent
+        .ref_monter_avec_choix(&dir, annee.id, suivante.id, &corr, &choix, false)
+        .await
+        .unwrap();
+    assert_eq!(rapport.a_creer, 2, "{rapport:?}");
+    let apres = ent.ref_controle_ouverture(&dir, suivante.id).await.unwrap();
+    assert_eq!(sans_classe(&apres), sans_classe(&avant) - 2);
+
+    assert_eq!(ent.ref_annuler_montee(&dir, suivante.id).await.unwrap(), 2);
+    assert!(
+        ent.ref_annuler_montee(&dir, annee.id).await.is_err(),
+        "année ouverte : refusé"
+    );
+}
+
+#[tokio::test]
+async fn regime_demande_programme_a_la_rentree() {
+    let Some((ent, cast)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let e = cast.etablissement_id;
+    let eleve = cast.eleve_lea_id;
+    sqlx::query("DELETE FROM ent_eleve_periode WHERE etablissement_id = $1 AND eleve_id = $2 AND kind = 'regime'")
+        .bind(e).bind(eleve).execute(ent.pool()).await.unwrap();
+    sqlx::query(
+        "UPDATE ent_eleve SET regime = 'demi_pension' WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(e)
+    .bind(eleve)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    let dossier = Uuid::new_v4();
+    let periodes = || async {
+        sqlx::query_as::<_, (String, chrono::NaiveDate, Option<chrono::NaiveDate>)>(
+            "SELECT valeur, date_debut, date_fin FROM ent_eleve_periode
+              WHERE etablissement_id = $1 AND eleve_id = $2 AND kind = 'regime' ORDER BY date_debut",
+        )
+        .bind(e).bind(eleve).fetch_all(ent.pool()).await.unwrap()
+    };
+    let fiche = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT regime FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(e)
+        .bind(eleve)
+        .fetch_one(ent.pool())
+        .await
+        .unwrap()
+    };
+    let programmer = || async {
+        let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), e)
+            .await
+            .unwrap();
+        let r = crate::bascule_regime::programmer_tx(
+            &mut tx,
+            e,
+            eleve,
+            "2090-2091",
+            Some("interne"),
+            dossier,
+            None,
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        r
+    };
+    let debut = chrono::NaiveDate::from_ymd_opt(2090, 9, 1).unwrap();
+    assert_eq!(programmer().await, Some(debut));
+    assert_eq!(programmer().await, None, "rejouée : rien de plus");
+    let p = periodes().await;
+    assert_eq!(p.len(), 2, "{p:?}");
+    assert_eq!(
+        (p[0].0.as_str(), p[0].2),
+        ("demi_pension", Some(debut - Duration::days(1)))
+    );
+    assert_eq!((p[1].0.as_str(), p[1].1, p[1].2), ("interne", debut, None));
+    assert_eq!(fiche().await, "demi_pension", "la fiche attend l'ouverture");
+
+    // Désistement : le changement programmé est retiré.
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), e)
+        .await
+        .unwrap();
+    assert!(
+        crate::bascule_regime::retirer_tx(&mut tx, e, eleve, dossier, None)
+            .await
+            .unwrap()
+    );
+    tx.commit().await.unwrap();
+    let p = periodes().await;
+    assert_eq!(p.len(), 1, "{p:?}");
+    assert_eq!((p[0].0.as_str(), p[0].2), ("demi_pension", None));
+
+    // Reprogrammé puis année ouverte : la fiche suit.
+    programmer().await;
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), e)
+        .await
+        .unwrap();
+    crate::bascule_regime::appliquer_a_l_ouverture_tx(&mut tx, e, debut)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(fiche().await, "interne");
+}

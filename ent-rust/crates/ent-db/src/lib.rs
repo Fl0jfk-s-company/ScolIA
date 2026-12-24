@@ -679,6 +679,7 @@ pub mod structure_periodes;
 mod referentiel_annee;
 mod bascule_regime;
 mod bascule_annee;
+mod departs;
 mod referentiel_seances;
 pub mod edt_admin;
 pub mod edt_remplacement;
@@ -1318,6 +1319,8 @@ mod tests_inscriptions_i5_suites6;
 mod tests_inscriptions_i5_suites7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_cahier;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bascule;
 #[cfg(all(test, feature = "labo"))]
 mod tests_finances;
 #[cfg(all(test, feature = "labo"))]

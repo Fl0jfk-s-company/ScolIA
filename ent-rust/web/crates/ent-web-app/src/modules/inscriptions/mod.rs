@@ -12,6 +12,8 @@
 //! validation) ; l'écran n'affiche que les actions annoncées par le dossier.
 
 mod decisions;
+mod departs;
+mod lot;
 mod famille;
 pub mod modele;
 pub mod modele_decisions;
@@ -78,7 +80,10 @@ pub fn PageInscriptions() -> impl IntoView {
             Some(Ok(liste)) => view! {
                 <ListeCampagnes campagnes=liste choisie=choisie recharger=recharger/>
                 <NouvelleCampagne recharger=recharger/>
+                {move || choisie.get().map(|c| view! { <lot::PretsAValider campagne_id=c/> })}
                 {move || choisie.get().map(|c| view! { <DossiersCampagne campagne_id=c/> })}
+                <lot::RelancesFamilles/>
+                <departs::SectionDeparts/>
             }.into_any(),
         }}
     }
@@ -499,6 +504,7 @@ fn CarteReinscription(dossier: DossierDto, recharger: Callback<()>) -> impl Into
     let id = dossier.id;
     let regime = RwSignal::new(dossier.eleve.regime_demande.clone().unwrap_or_default());
     let motif = RwSignal::new(String::new());
+    let date_depart = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
     let options: Vec<(String, String)> = std::iter::once((String::new(), "Inchangé".to_string()))
         .chain(
@@ -525,7 +531,7 @@ fn CarteReinscription(dossier: DossierDto, recharger: Callback<()>) -> impl Into
     let depart = Callback::new(move |_| {
         let b = DepartBody {
             motif: motif.get_untracked(),
-            date_depart: None,
+            date_depart: date_depart.get_untracked().parse().ok(),
         };
         spawn_local(async move {
             match session::client().annoncer_depart(id, &b).await {
@@ -537,9 +543,22 @@ fn CarteReinscription(dossier: DossierDto, recharger: Callback<()>) -> impl Into
             }
         })
     });
+    let annuler = Callback::new(move |_| {
+        spawn_local(async move {
+            match session::client().annuler_depart_eleve(id).await {
+                Ok(()) => {
+                    notifications.succes("Annonce de départ annulée.".to_string());
+                    recharger.run(());
+                }
+                Err(e) => erreur.set(Some(message_echec(e))),
+            }
+        })
+    });
+    let annulable = peut(&dossier, "annuler_depart");
     let modifiable = peut(&dossier, "confirmer");
     let pid = format!("rei-regime-{id}");
     let mid = format!("rei-motif-{id}");
+    let did = format!("rei-date-{id}");
     view! {
         <article class="carte pile" aria-label=format!("Réinscription de {}", dossier.eleve.prenom)>
             <h2>{format!("{} {}", dossier.eleve.prenom, dossier.eleve.nom.to_uppercase())}</h2>
@@ -554,8 +573,12 @@ fn CarteReinscription(dossier: DossierDto, recharger: Callback<()>) -> impl Into
                 <details>
                     <summary>"Mon enfant quitte l'établissement"</summary>
                     <ChampTexte id=mid.clone() libelle="Motif du départ" valeur=motif requis=true/>
+                    <ChampTexte id=did.clone() libelle="Date du départ (sinon : fin de l'année)" valeur=date_depart genre="date"/>
                     <Bouton variante=Variante::Danger on_click=depart>"Annoncer le départ"</Bouton>
                 </details>
+            })}
+            {annulable.then(|| view! {
+                <Bouton variante=Variante::Secondaire on_click=annuler>"Finalement, mon enfant reste"</Bouton>
             })}
         </article>
     }

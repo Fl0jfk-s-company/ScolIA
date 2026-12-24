@@ -175,6 +175,75 @@ impl ApiClient {
         .await
     }
 
+    /// La famille revient sur son annonce de départ (avant confirmation).
+    pub async fn annuler_depart_eleve(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/famille/reinscriptions/{id}/depart/annuler"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn departs(&self) -> Result<Vec<DepartDto>, ApiError> {
+        self.appel(Methode::Get, "/departs", None).await
+    }
+
+    pub async fn confirmer_depart(
+        &self,
+        id: Uuid,
+        b: &DepartConfirmationBody,
+    ) -> Result<(), ApiError> {
+        self.appel(Methode::Post, &format!("/departs/{id}/confirmer"), Some(corps(b)?))
+            .await
+    }
+
+    pub async fn ecarter_depart(&self, id: Uuid, b: &DepartEcartBody) -> Result<(), ApiError> {
+        self.appel(Methode::Post, &format!("/departs/{id}/ecarter"), Some(corps(b)?))
+            .await
+    }
+
+    pub async fn cocher_depart(
+        &self,
+        id: Uuid,
+        code: &str,
+        b: &DepartLigneBody,
+    ) -> Result<(), ApiError> {
+        self.appel(Methode::Post, &format!("/departs/{id}/lignes/{code}"), Some(corps(b)?))
+            .await
+    }
+
+    pub async fn dossiers_prets(&self, campagne: Uuid) -> Result<Vec<DossierPretDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/inscriptions/campagnes/{campagne}/prets"), None)
+            .await
+    }
+
+    pub async fn valider_lot(
+        &self,
+        campagne: Uuid,
+        b: &LotValidationBody,
+    ) -> Result<LotValidationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/campagnes/{campagne}/valider-lot"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn relances_familles(&self) -> Result<Vec<RelanceFamilleDto>, ApiError> {
+        self.appel(Methode::Get, "/inscriptions/relances-familles", None)
+            .await
+    }
+
+    pub async fn relancer_familles(
+        &self,
+        b: &RelanceFamillesBody,
+    ) -> Result<RelanceFamillesDto, ApiError> {
+        self.appel(Methode::Post, "/inscriptions/relances-familles", Some(corps(b)?))
+            .await
+    }
+
     pub async fn previsualiser_import(&self, b: &ImportBody) -> Result<LotImportDto, ApiError> {
         self.appel(Methode::Post, "/imports/eleves", Some(corps(b)?))
             .await

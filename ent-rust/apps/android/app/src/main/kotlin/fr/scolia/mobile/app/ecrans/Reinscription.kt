@@ -37,6 +37,7 @@ import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.Reinscription
 import fr.scolia.mobile.core.annoncerDepart
+import fr.scolia.mobile.core.annulerDepart
 import fr.scolia.mobile.core.confirmerReinscription
 import fr.scolia.mobile.core.reinscriptions
 import kotlinx.coroutines.launch
@@ -66,6 +67,7 @@ fun EcranReinscription(modele: AppModele) {
     var envoi by remember { mutableStateOf(false) }
     var erreur by remember { mutableStateOf<String?>(null) }
     var resultat by remember { mutableStateOf<String?>(null) }
+    var retour by remember { mutableStateOf<DossierReinscription?>(null) }
     val portee = rememberCoroutineScope()
 
     fun fermer() { geste = null; regime = null; motif = ""; date = ""; tente = false; erreur = null }
@@ -93,10 +95,58 @@ fun EcranReinscription(modele: AppModele) {
                     if (Reinscription.peutAnnoncerDepart(d)) {
                         OutlinedButton(onClick = { geste = GesteReinscription.Depart(d); erreur = null }, modifier = Modifier.heightIn(min = 48.dp).testTag("reinscription-depart-${d.id}")) { Text("Annoncer un départ") }
                     }
+                    if (Reinscription.peutAnnulerDepart(d)) {
+                        OutlinedButton(onClick = { retour = d; erreur = null }, modifier = Modifier.heightIn(min = 48.dp).testTag("reinscription-retour-${d.id}")) { Text("Finalement, mon enfant reste") }
+                    }
                 }
                 HorizontalDivider()
             }
         }
+    }
+
+    retour?.let { d ->
+        AlertDialog(
+            properties = DIALOGUE_SECURISE,
+            onDismissRequest = { if (!envoi) retour = null },
+            title = { Text("Annuler l'annonce de départ ?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(Reinscription.confirmationRetour(d))
+                    MessageErreur(erreur)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !envoi,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("reinscription-retour-valider"),
+                    onClick = {
+                        envoi = true
+                        erreur = null
+                        portee.launch {
+                            try {
+                                modele.cles.executer("reinscription-retour:${d.id}") { k -> client.annulerDepart(d.id, k) }
+                                resultat = Reinscription.resultatRetour(d)
+                                retour = null
+                                version++
+                            } catch (e: ErreurApi.NonAuthentifie) {
+                                modele.sessionPerdue()
+                            } catch (e: ErreurApi.AppliTropAncienne) {
+                                MiseAJour.exiger(e.message)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: ErreurApi.HorsLigne) {
+                                erreur = Reinscription.MESSAGE_COUPURE
+                            } catch (e: Exception) {
+                                erreur = e.message ?: "Le geste n'a pas pu être enregistré."
+                            } finally {
+                                envoi = false
+                            }
+                        }
+                    },
+                ) { Text("Annuler l'annonce") }
+            },
+            dismissButton = { TextButton(enabled = !envoi, onClick = { retour = null }) { Text("Retour") } },
+        )
     }
 
     val en = geste

@@ -1,0 +1,207 @@
+//! Départs d'élèves (EQ029, EQ034) : fiches à confirmer, puis la liste de ce qui reste à faire.
+
+use ent_web_api::types_inscriptions::{
+    DepartConfirmationBody, DepartDto, DepartEcartBody, DepartLigneBody, DepartLigneDto,
+};
+use ent_web_api::ApiError;
+use ent_web_ui::{
+    Alerte, Badge, Bouton, ChampTexte, Niveau, Selection, Squelette, Taille, TonEtat, Variante,
+};
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+use uuid::Uuid;
+
+use super::message_echec;
+use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::session;
+
+/// Motifs de sortie proposés (le décès a son propre parcours).
+pub const MOTIFS: [(&str, &str); 9] = [
+    ("changement_etablissement", "Changement d'établissement"),
+    ("demenagement", "Déménagement"),
+    ("fin_de_cycle", "Fin de cycle"),
+    ("fin_obligation", "Fin de l'obligation scolaire"),
+    ("instruction_famille", "Instruction dans la famille"),
+    ("etranger", "Départ à l'étranger"),
+    ("abandon", "Abandon"),
+    ("exclusion_definitive", "Exclusion définitive"),
+    ("autre", "Autre"),
+];
+
+#[component]
+pub fn SectionDeparts() -> impl IntoView {
+    let departs = LocalResource::new(|| async { session::client().departs().await });
+    let recharger = Callback::new(move |_| departs.refetch());
+    view! {
+        {move || match departs.get() {
+            None => view! { <Squelette lignes=2 libelle="Chargement des départs…"/> }.into_any(),
+            // Sans le droit de sortie d'élèves, la section n'apparaît pas.
+            Some(Err(ApiError::Interdit(_))) => ().into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
+            Some(Ok(l)) if l.is_empty() => ().into_any(),
+            Some(Ok(l)) => view! {
+                <section aria-labelledby="ins-departs" class="pile">
+                    <h2 id="ins-departs">"Départs"</h2>
+                    {l.into_iter().map(|d| {
+                        if d.statut == "prepare" {
+                            view! { <FicheAConfirmer depart=d recharger=recharger/> }.into_any()
+                        } else {
+                            view! { <FicheSuivie depart=d recharger=recharger/> }.into_any()
+                        }
+                    }).collect_view()}
+                </section>
+            }.into_any(),
+        }}
+    }
+}
+
+fn titre(d: &DepartDto) -> String {
+    let classe = d.classe.as_deref().unwrap_or("sans classe");
+    format!(
+        "{} ({classe}) — départ le {}",
+        d.eleve,
+        d.date_depart.format("%d/%m/%Y")
+    )
+}
+
+#[component]
+fn FicheAConfirmer(depart: DepartDto, recharger: Callback<()>) -> impl IntoView {
+    let id = depart.id;
+    let date = RwSignal::new(depart.date_depart.to_string());
+    let motif = RwSignal::new("changement_etablissement".to_string());
+    let accueil = RwSignal::new(depart.etablissement_accueil.clone().unwrap_or_default());
+    let ecart = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let confirmer = Callback::new(move |_| {
+        let Ok(date_depart) = date.get_untracked().parse() else {
+            erreur.set(Some("Indiquez la date du départ.".into()));
+            return;
+        };
+        let a = accueil.get_untracked();
+        let b = DepartConfirmationBody {
+            date_depart,
+            motif_code: motif.get_untracked(),
+            etablissement_accueil: (!a.trim().is_empty()).then_some(a),
+        };
+        spawn_local(async move {
+            match session::client().confirmer_depart(id, &b).await {
+                Ok(()) => recharger.run(()),
+                Err(e) => erreur.set(Some(message_echec(e))),
+            }
+        })
+    });
+    let ecarter = Callback::new(move |_| {
+        let b = DepartEcartBody {
+            motif: ecart.get_untracked(),
+        };
+        spawn_local(async move {
+            match session::client().ecarter_depart(id, &b).await {
+                Ok(()) => recharger.run(()),
+                Err(e) => erreur.set(Some(message_echec(e))),
+            }
+        })
+    });
+    let options: Vec<(String, String)> = MOTIFS
+        .iter()
+        .map(|(c, l)| (c.to_string(), l.to_string()))
+        .collect();
+    let source = if depart.source == "famille" {
+        "Annoncé par la famille"
+    } else {
+        "Saisi par le secrétariat"
+    };
+    view! {
+        <article class="carte pile" aria-label=titre(&depart)>
+            <h3>{titre(&depart)}</h3>
+            <p>
+                <Badge libelle="À confirmer" ton=TonEtat::Avertissement/>
+                {format!(" {source}")}
+                {depart.motif.clone().map(|m| format!(" : « {m} »"))}
+            </p>
+            {depart.autorite_partagee.then(|| view! {
+                <p class="texte-attenue">"Autorité parentale partagée : vérifiez l'accord de l'autre responsable."</p>
+            })}
+            {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+            <ChampTexte id=format!("dep-date-{id}") libelle="Date de sortie" valeur=date genre="date" requis=true/>
+            <Selection id=format!("dep-motif-{id}") libelle="Motif" valeur=motif options=options/>
+            <ChampTexte id=format!("dep-accueil-{id}") libelle="Établissement d'accueil" valeur=accueil/>
+            <Bouton variante=Variante::Primaire on_click=confirmer>"Confirmer le départ"</Bouton>
+            <details>
+                <summary>"Écarter cette fiche"</summary>
+                <ChampTexte id=format!("dep-ecart-{id}") libelle="Motif" valeur=ecart requis=true/>
+                <Bouton variante=Variante::Secondaire on_click=ecarter>"Écarter"</Bouton>
+            </details>
+        </article>
+    }
+}
+
+/// Reste-t-il quelque chose à faire sur la fiche ?
+pub fn restantes(lignes: &[DepartLigneDto]) -> usize {
+    lignes.iter().filter(|l| l.statut == "a_faire").count()
+}
+
+#[component]
+fn FicheSuivie(depart: DepartDto, recharger: Callback<()>) -> impl IntoView {
+    let id = depart.id;
+    let n = restantes(&depart.lignes);
+    let resume = if n == 0 {
+        "Départ bouclé".to_string()
+    } else {
+        format!("{n} point(s) à faire")
+    };
+    view! {
+        <details class="carte pile">
+            <summary>{format!("{} — {resume}", titre(&depart))}</summary>
+            <ul class="pile">
+                {depart.lignes.into_iter().map(|l| view! { <Ligne depart=id ligne=l recharger=recharger/> }).collect_view()}
+            </ul>
+        </details>
+    }
+}
+
+#[component]
+fn Ligne(depart: Uuid, ligne: DepartLigneDto, recharger: Callback<()>) -> impl IntoView {
+    let motif = RwSignal::new(ligne.motif.clone().unwrap_or_default());
+    let erreur = RwSignal::new(None::<String>);
+    let code = StoredValue::new(ligne.code.clone());
+    let poser = move |statut: &'static str| {
+        let m = motif.get_untracked();
+        let b = DepartLigneBody {
+            statut: statut.into(),
+            motif: (!m.trim().is_empty()).then_some(m),
+        };
+        spawn_local(async move {
+            match session::client()
+                .cocher_depart(depart, &code.get_value(), &b)
+                .await
+            {
+                Ok(()) => recharger.run(()),
+                Err(e) => erreur.set(Some(message_echec(e))),
+            }
+        })
+    };
+    let (libelle_etat, ton) = match ligne.statut.as_str() {
+        "fait" => ("Fait", TonEtat::Ok),
+        "sans_objet" => ("Sans objet", TonEtat::Neutre),
+        _ => ("À faire", TonEtat::Avertissement),
+    };
+    view! {
+        <li class="pile">
+            <span>
+                <strong>{ligne.libelle.clone()}</strong>" "
+                <Badge libelle=libelle_etat ton=ton/>
+                {ligne.detail.clone().map(|d| format!(" {d}"))}
+            </span>
+            {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+            <span>
+                <Bouton taille=Taille::Compacte variante=Variante::Secondaire on_click=Callback::new(move |_| poser("fait"))>"Fait"</Bouton>
+                <Bouton taille=Taille::Compacte variante=Variante::Secondaire on_click=Callback::new(move |_| poser("a_faire"))>"À faire"</Bouton>
+            </span>
+            <details>
+                <summary>"Sans objet"</summary>
+                <ChampTexte id=format!("dep-so-{depart}-{}", ligne.code) libelle="Motif" valeur=motif requis=true/>
+                <Bouton taille=Taille::Compacte variante=Variante::Secondaire on_click=Callback::new(move |_| poser("sans_objet"))>"Marquer sans objet"</Bouton>
+            </details>
+        </li>
+    }
+}
