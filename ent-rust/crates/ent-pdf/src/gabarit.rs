@@ -44,6 +44,11 @@ pub enum Bloc {
     /// Totaux : libellé à gauche, montant à droite ; `true` = en évidence.
     Totaux(Vec<(String, String, bool)>),
     SautDePage,
+    /// QR de vérification d'authenticité, avec son explication.
+    Qr {
+        donnees: String,
+        legende: String,
+    },
 }
 
 /// Une signature : plusieurs signatures se placent en colonnes.
@@ -227,7 +232,7 @@ fn titre_centre(d: &mut Document, h: &Habillage, titre: &str) {
         16.0
     };
     d.colonne(
-        &titre.to_uppercase(),
+        titre,
         MARGE_G,
         MARGE_D,
         Police::HelveticaGras,
@@ -397,6 +402,21 @@ fn bloc(d: &mut Document, b: &Bloc) {
         Bloc::Coupon { titre, lignes } => coupon(d, titre, lignes),
         Bloc::Totaux(l) => totaux(d, l),
         Bloc::SautDePage => d.saut_de_page(),
+        Bloc::Qr { donnees, legende } => {
+            d.espace(8.0);
+            d.reserver(112.0);
+            d.colonne(
+                legende,
+                MARGE_G,
+                MARGE_D,
+                Police::Helvetica,
+                8.5,
+                Align::Gauche,
+                GRIS,
+            );
+            // Une adresse trop longue pour un QR reste lisible dans la légende.
+            let _ = d.qr(donnees, 84.0, Align::Gauche);
+        }
     }
 }
 
@@ -529,48 +549,51 @@ fn totaux(d: &mut Document, lignes: &[(String, String, bool)]) {
     d.espace(8.0);
 }
 
-/// Signatures en colonnes (la seule signature d'un courrier se place à droite).
+/// Signatures en colonnes, par rangées de trois (la seule signature d'un courrier se place à droite).
 fn signatures(d: &mut Document, c: &Contenu) {
     if c.signatures.is_empty() {
         return;
     }
-    d.espace(16.0);
-    d.reserver(86.0);
-    let haut = d.position();
     let n = c.signatures.len().min(3);
     let utile = MARGE_D - MARGE_G;
-    let mut bas = haut;
-    for (i, s) in c.signatures.iter().take(n).enumerate() {
-        let (x0, x1) = if n == 1 {
-            (316.0, MARGE_D)
-        } else {
-            let l = utile / n as f32;
-            (MARGE_G + l * i as f32, MARGE_G + l * (i + 1) as f32 - 14.0)
-        };
-        d.y = haut;
-        d.colonne(
-            &s.qualite,
-            x0,
-            x1,
-            Police::HelveticaGras,
-            10.0,
-            Align::Gauche,
-            Couleur::NOIR,
-        );
-        if let Some(nom) = &s.nom {
+    d.espace(16.0);
+    for rangee in c.signatures.chunks(3) {
+        d.reserver(86.0);
+        let haut = d.position();
+        let mut bas = haut;
+        for (i, s) in rangee.iter().enumerate() {
+            let (x0, x1) = if n == 1 {
+                (316.0, MARGE_D)
+            } else {
+                let l = utile / n as f32;
+                (MARGE_G + l * i as f32, MARGE_G + l * (i + 1) as f32 - 14.0)
+            };
+            d.y = haut;
             d.colonne(
-                nom,
+                &s.qualite,
                 x0,
                 x1,
-                Police::Helvetica,
+                Police::HelveticaGras,
                 10.0,
                 Align::Gauche,
                 Couleur::NOIR,
             );
+            if let Some(nom) = &s.nom {
+                d.colonne(
+                    nom,
+                    x0,
+                    x1,
+                    Police::Helvetica,
+                    10.0,
+                    Align::Gauche,
+                    Couleur::NOIR,
+                );
+            }
+            bas = bas.min(d.position());
         }
-        bas = bas.min(d.position());
+        // Place pour signer à la main.
+        d.y = bas - 46.0;
     }
-    d.y = bas - 46.0;
 }
 
 #[cfg(test)]
@@ -667,6 +690,25 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn toutes_les_signatures_sont_imprimees() {
+        let mut c = contenu(Gabarit::Contrat);
+        c.signatures = (1..=7)
+            .map(|i| Signature {
+                qualite: format!("Signataire numéro {i}"),
+                nom: None,
+            })
+            .collect();
+        let t = texte(&rendre_document(
+            Meta::default(),
+            &habillage(Style::Contemporain),
+            &c,
+        ));
+        for i in 1..=7 {
+            assert!(t.contains(&format!("Signataire numéro {i}")), "{i} : {t}");
         }
     }
 
