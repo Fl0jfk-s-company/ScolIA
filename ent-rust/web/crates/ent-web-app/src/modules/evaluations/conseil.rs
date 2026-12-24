@@ -2,20 +2,25 @@
 //! le serveur (moyennes, absences, retards, sanctions, appréciations manquantes), puis par
 //! élève l'appréciation du conseil, la mention, la décision, l'avis d'orientation et l'avis
 //! sur les vœux. Les formulaires n'apparaissent que si le serveur indique `peut_decider`.
+//! « Conseil tenu » (BD4) fige les décisions prises : confirmation, puis formulaires retirés.
 
 use ent_types::evaluations::{
-    AvisVoeuBody, DecisionConseilBody, PreparationConseilDto, PreparationEleveDto, VoeuAvisDto,
+    AvisVoeuBody, DecisionConseilBody, PreparationConseilDto, PreparationEleveDto,
+    TenirConseilBody, VoeuAvisDto,
 };
 use ent_web_ui::{
-    Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Statistique, TonEtat,
-    Variante, ZoneTexte,
+    Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Selection, Squelette,
+    Statistique, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
 use leptos_router::hooks::use_params_map;
 use uuid::Uuid;
 
-use super::modele::{libelle_code, moyenne_fr, option_code, AVIS, DECISIONS, MENTIONS};
+use super::modele::{
+    decision_modifiable, libelle_code, message_tenir, moyenne_fr, option_code, AVIS, DECISIONS,
+    MENTIONS,
+};
 use super::{lien_classe, BadgePeriode, RACINE};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -76,6 +81,28 @@ fn Preparation(prep: PreparationConseilDto, ecriture: Ecriture) -> impl IntoView
     };
     let (ton_manq, ton_gen) = (ton(manq), ton(gen));
     let moyenne_classe = prep.moyenne_classe;
+    let statut = StoredValue::new(c.statut.clone());
+    let a_tenir = peut && c.statut == "planifie";
+    let etat = match c.statut.as_str() {
+        "tenu" => Some(("Conseil tenu", TonEtat::Ok)),
+        "annule" => Some(("Conseil annulé", TonEtat::Neutre)),
+        _ => None,
+    };
+    let message = message_tenir(&prep);
+    let confirmer = RwSignal::new(false);
+    let vu = TenirConseilBody {
+        decisions_le: prep.decisions_le,
+    };
+    let tenir = Callback::new(move |_| {
+        let body = vu.clone();
+        ecriture.lancer(async move {
+            let c = session::client().tenir_conseil(conseil_id, &body).await?;
+            Ok(format!(
+                "Conseil de {} tenu : les décisions sont figées.",
+                c.classe
+            ))
+        });
+    });
     view! {
         <EnTetePage
             surtitre="Conseil de classe".to_string()
@@ -93,8 +120,25 @@ fn Preparation(prep: PreparationConseilDto, ecriture: Ecriture) -> impl IntoView
             <Statistique libelle="Appréciations générales manquantes" valeur=Signal::derive(move || gen.to_string()) ton=ton_gen/>
         </div>
         {(!peut).then(|| view! { <p class="texte-attenue">"Consultation : les décisions sont saisies par la direction ou le professeur principal."</p> })}
+        {etat.map(|(libelle, ton)| view! { <p><Badge libelle=libelle ton=ton/></p> })}
+        {(peut && c.statut == "tenu").then(|| view! {
+            <p class="texte-attenue">"Les décisions enregistrées ne se modifient plus. Un élève sans décision peut encore en recevoir une, définitive dès l'enregistrement."</p>
+        })}
+        {a_tenir.then(|| view! {
+            <div class="eva-actions">
+                <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| confirmer.set(true))>"Conseil tenu"</Bouton>
+            </div>
+            <Confirmation
+                ouvert=confirmer
+                id="cons-tenir"
+                titre="Marquer le conseil comme tenu ?"
+                message=message
+                libelle_confirmer="Conseil tenu"
+                on_confirmer=tenir
+            />
+        })}
         <ul class="jvs-liste eva-conseil">
-            {prep.eleves.into_iter().map(|e| view! { <LigneEleve eleve=e conseil=conseil_id peut=peut ecriture=ecriture/> }).collect_view()}
+            {prep.eleves.into_iter().map(|e| view! { <LigneEleve eleve=e conseil=conseil_id statut=statut peut=peut ecriture=ecriture/> }).collect_view()}
         </ul>
     }
 }
@@ -103,10 +147,23 @@ fn Preparation(prep: PreparationConseilDto, ecriture: Ecriture) -> impl IntoView
 fn LigneEleve(
     eleve: PreparationEleveDto,
     conseil: Uuid,
+    /// Statut du conseil : une décision prise d'un conseil tenu n'a plus de formulaire.
+    statut: StoredValue<String>,
     peut: bool,
     ecriture: Ecriture,
 ) -> impl IntoView {
     let d = eleve.decision.clone();
+    let modifiable = statut.with_value(|s| decision_modifiable(s, &eleve));
+    let voeux_modifiables = statut.with_value(|s| s != "annule") && !eleve.voeux.is_empty();
+    let resume = if modifiable {
+        "Décision du conseil"
+    } else {
+        "Vœux d'orientation"
+    };
+    let appreciation_figee = (!modifiable)
+        .then(|| d.as_ref().map(|x| x.appreciation.clone()))
+        .flatten()
+        .filter(|a| !a.is_empty());
     let appreciation = RwSignal::new(
         d.as_ref()
             .map(|x| x.appreciation.clone())
@@ -166,17 +223,18 @@ fn LigneEleve(
                 })}
             </div>
             {eleve.appreciation_generale.clone().map(|a| view! { <p class="eva-citation">{a}</p> })}
-            {peut.then(|| view! {
+            {appreciation_figee.map(|a| view! { <p class="eva-citation">{format!("Conseil : {a}")}</p> })}
+            {(peut && (modifiable || voeux_modifiables)).then(|| view! {
                 <details class="eva-details">
-                    <summary>{format!("Décision du conseil — {nom}")}</summary>
-                    <div class="eva-formulaire">
+                    <summary>{format!("{resume} — {nom}")}</summary>
+                    {modifiable.then(|| view! { <div class="eva-formulaire">
                         <ZoneTexte id=format!("ap-{p}") libelle="Appréciation du conseil" valeur=appreciation/>
                         <Selection id=format!("me-{p}") libelle="Mention" valeur=mention options=opts(&MENTIONS)/>
                         <Selection id=format!("de-{p}") libelle="Décision" valeur=decision options=opts(&DECISIONS)/>
                         <ChampTexte id=format!("or-{p}") libelle="Avis d'orientation" valeur=avis/>
                         <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=enregistrer>"Enregistrer"</Bouton>
-                    </div>
-                    {(!eleve.voeux.is_empty()).then(|| view! {
+                    </div> })}
+                    {voeux_modifiables.then(|| view! {
                         <h3 class="jvs-sous-titre">"Vœux d'orientation"</h3>
                         <ul class="jvs-liste">
                             {eleve.voeux.iter().cloned().map(|v| view! { <LigneVoeu voeu=v conseil=conseil ecriture=ecriture/> }).collect_view()}

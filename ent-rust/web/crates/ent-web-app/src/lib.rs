@@ -404,6 +404,17 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("direction/roles/nouveau") view=modules::roles::PageNouveauRole/>
                         <Route path=path!("direction/roles/groupes") view=modules::roles::PageResponsables/>
                         <Route path=path!("direction/roles/:id") view=modules::roles::PageRole/>
+                        <Route path=path!("rh/mes-bulletins") view=modules::paie_bulletins::PageMesBulletins/>
+                        <Route path=path!("paie/bulletins") view=modules::paie_bulletins::PageBulletinsDirection/>
+                        <Route path=path!("repas/reglages") view=modules::restauration_reglages::PageReglagesRestauration/>
+                        <Route path=path!("internat/sorties") view=modules::internat::sorties::PageInternatSorties/>
+                        <Route path=path!("internat/securite") view=modules::internat::securite::PageInternatSecurite/>
+                        <Route path=path!("internat/vie") view=modules::internat::vie::PageInternatVie/>
+                        <Route path=path!("internat/hebergement") view=modules::internat::hebergement::PageInternatHebergement/>
+                        <Route path=path!("internat/vigilances") view=modules::internat::vigilances::PageInternatVigilances/>
+                        <Route path=path!("edt/demandes") view=modules::edt_demandes::PageMesDemandesEdt/>
+                        <Route path=path!("edt/demandes/file") view=modules::edt_demandes::PageFileDemandesEdt/>
+                        <Route path=path!("edt/abonnements") view=modules::edt_abonnements::PageAbonnementsEdt/>
                         <Route path=path!("inclusion/parametres") view=modules::inclusion::PageParametresInclusion/>
                         <Route path=path!("personnels/missions/types") view=modules::personnels_types_mission::PageTypesMission/>
                         <Route path=path!("personnels/equipes") view=modules::personnels_equipes::PageEquipes/>

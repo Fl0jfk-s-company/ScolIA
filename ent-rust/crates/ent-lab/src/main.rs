@@ -6532,16 +6532,16 @@ async fn explorer_conseil_classe(
     let tenu = ent
         .tenir_conseil_classe_for_actor(
             cast.etablissement_id,
-            Role::Cpe.as_str(),
+            Role::Direction.as_str(),
             conseil.id,
-            cpe,
+            cast.direction.user_id,
         )
         .await
         .map_err(|e| e.to_string())?;
     if tenu.statut.as_str() != "tenu" {
         return Err("conseil doit passer tenu".into());
     }
-    r.geste("CPE clôture le conseil (tenu)");
+    r.geste("direction clôture le conseil (tenu)");
 
     let vue = ent
         .list_conseils_eleve_for_actor(

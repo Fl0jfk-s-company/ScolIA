@@ -15,7 +15,7 @@ use leptos_meta::Title;
 use leptos_router::hooks::use_query_map;
 use uuid::Uuid;
 
-use super::modele::{libelle_statut_bulletin, nom_fichier, option_code};
+use super::modele::{avertissement_conseil, libelle_statut_bulletin, nom_fichier, option_code};
 use super::{lien_classe, RACINE};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -80,7 +80,13 @@ fn Bulletins(classe: Uuid, periode: Uuid) -> impl IntoView {
     let liste = LocalResource::new(move || async move {
         session::client().bulletins_classe(classe, periode).await
     });
-    let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    // État du conseil : information affichée avant de générer (jamais un blocage).
+    let conseils = LocalResource::new(|| async { session::client().conseils_evaluation().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| {
+        liste.refetch();
+        conseils.refetch();
+    }));
+    let sans_conseil = RwSignal::new(false);
     let motif = RwSignal::new(String::new());
     let confirmer = RwSignal::new(false);
     let export: RwSignal<Option<ExportLivretDto>> = RwSignal::new(None);
@@ -93,6 +99,7 @@ fn Bulletins(classe: Uuid, periode: Uuid) -> impl IntoView {
         };
         ecriture.lancer(async move {
             let r = session::client().generer_bulletins(&body).await?;
+            sans_conseil.set(r.conseil_non_tenu);
             Ok(format!(
                 "{} bulletin(s) généré(s), {} déjà à jour.",
                 r.bulletins.len(),
@@ -138,6 +145,17 @@ fn Bulletins(classe: Uuid, periode: Uuid) -> impl IntoView {
         <section class="ra-section" aria-labelledby="bul-actions">
             <h2 id="bul-actions" class="vs-section-titre">"Générer et publier"</h2>
             <p class="texte-attenue">"La génération exige une période fermée. Une nouvelle version n'est créée que si le contenu a changé (correction d'une note, décision du conseil…) ; le motif est alors obligatoire."</p>
+            {move || match conseils.get() {
+                Some(Ok(l)) => avertissement_conseil(&l, classe, periode)
+                    .map(|m| view! { <Alerte niveau=Niveau::Avertissement titre="Conseil de classe non tenu">{m}</Alerte> }.into_any()),
+                Some(Err(_)) => Some(view! { <p class="texte-attenue">"L'état du conseil de classe n'a pas pu être vérifié : sans conseil tenu, les bulletins sortent sans mention ni décision."</p> }.into_any()),
+                None => None,
+            }}
+            {move || sans_conseil.get().then(|| view! {
+                <Alerte niveau=Niveau::Avertissement titre="Bulletins générés sans rubrique du conseil">
+                    "Aucun conseil n'est tenu pour cette classe et cette période. Marquez le conseil comme tenu, puis générez une nouvelle version avec un motif."
+                </Alerte>
+            })}
             <div class="eva-formulaire">
                 <ChampTexte id="bul-motif" libelle="Motif d'une nouvelle version" valeur=motif aide="Obligatoire à partir de la version 2."/>
                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=generer>"Générer les bulletins"</Bouton>
