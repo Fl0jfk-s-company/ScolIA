@@ -29,17 +29,9 @@ async fn labo() -> Option<(PgEnt, LaboCast)> {
     ent.install_brain_p0();
     // Mail, SMS et push en mode simulé : jamais de réseau.
     ent.install_mail_dry_run();
-    // Le jeu de données du labo est semé une seule fois par exécution (coûteux) ; chaque
-    // test se reconnecte avec son propre pool (un pool ne survit pas à son runtime de test).
-    static CAST: std::sync::OnceLock<LaboCast> = std::sync::OnceLock::new();
-    let cast = match CAST.get() {
-        Some(c) => c.clone(),
-        None => {
-            let c = ent.seed_labo_cast().await.expect("seed cast");
-            let _ = CAST.set(c.clone());
-            c
-        }
-    };
+    // Un établissement neuf par test : partagé, les envois, plafonds et préférences d'un test
+    // étaient expédiés, remis à zéro ou relus par ses voisins joués en parallèle.
+    let cast = ent.seed_labo_cast().await.expect("seed cast");
     reset(&ent, cast.etablissement_id).await;
     Some((ent, cast))
 }

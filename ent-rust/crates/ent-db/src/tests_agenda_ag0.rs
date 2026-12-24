@@ -584,6 +584,13 @@ async fn rd05_lien_rompu_annulation_refusee_et_rendez_vous_a_revoir() {
         ),
         "404 : {r:?}"
     );
+    // Le refus abandonne sa transaction sans l'attendre : le verrou du créneau peut encore être tenu, et la réaction
+    // (`SKIP LOCKED`) le sauterait. Cette prise de verrou attend qu'il soit rendu.
+    sqlx::query("SELECT id FROM ent_creneau_rdv WHERE id = $1 FOR UPDATE")
+        .bind(creneaux[0])
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
     // Réaction : rendez-vous « à revoir », une seule fois, enseignant prévenu.
     assert_eq!(
         ent.reviser_rdv_liens_rompus(Utc::now(), Some(etab))
