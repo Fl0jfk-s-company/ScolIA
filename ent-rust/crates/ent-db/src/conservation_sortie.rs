@@ -622,7 +622,7 @@ impl PgEnt {
             "SELECT {COL}, (SELECT el.prenom || ' ' || el.nom FROM ent_eleve el
                              WHERE el.etablissement_id = cons_sortie.etablissement_id AND el.id = cons_sortie.eleve_id) AS nom_eleve
                FROM cons_sortie
-              WHERE etablissement_id = $1 AND etat <> 'reintegre' AND sortie_le >= current_date - 731
+              WHERE etablissement_id = $1 AND etat <> 'reintegre' AND sortie_le >= ent_aujourdhui_etab($1) - 731
               ORDER BY (etat = 'appliquee'), LEAST(acces_ferme_le, famille_ferme_le), id LIMIT 2000"
         ))
         .bind(etab)

@@ -93,6 +93,16 @@ AS $$
     END
 $$;
 
+-- Avis qu'un effacement accordé peut détruire : une liste FERMÉE, car la suppression est définitive. Tout ce qui n'y est pas
+-- reste : absences et retards (preuve que la famille a été avertie), santé, accueil et remise de l'enfant, argent, discipline,
+-- documents, demandes de droits, et toute nature ajoutée plus tard tant que personne ne l'a inscrite ici.
+CREATE OR REPLACE FUNCTION public.ent_avis_effacable(p_kind TEXT) RETURNS BOOLEAN
+LANGUAGE sql IMMUTABLE
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+    SELECT p_kind ~ '^(annonce|campagne|agenda|rdv|rencontre|rendezvous|travail|copie|cahier|edt|emploi_du_temps|cdi|postbac|remplacement)([._]|$)'
+$$;
+
 -- ───────────────────────── 3. Lignes qui ne se suppriment jamais, sauf effacement validé ─────────────────────────
 -- Vrai seulement dans la transaction qui exécute une ligne validée portant sur CET élève et CE type de donnée.
 CREATE OR REPLACE FUNCTION public.ent_effacement_rgpd_en_cours(p_etab UUID, p_eleve UUID, p_type TEXT) RETURNS BOOLEAN

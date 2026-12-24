@@ -61,19 +61,19 @@ const GENRES: &[Genre] = &[
         code: "eleve_notifications",
         categorie: "com.envoi",
         libelle: "Avis de la vie quotidienne déjà envoyés",
-        effet: "Notifications, e-mails et SMS qui parlent de l'élève. Ceux qui portent sur l'argent, les documents, la \
-                discipline ou les demandes de droits restent.",
+        effet: "Annonces, rendez-vous, agenda, devoirs et copies : notifications, e-mails et SMS qui parlent de l'élève. Les \
+                avis d'absence, de santé, d'accueil, d'argent, de documents, de discipline et de droits restent.",
         compter: "SELECT (SELECT count(*) FROM ent_notification \
-                           WHERE etablissement_id = $1 AND eleve_id = $2 AND NOT ent_diffusion_essentielle(kind)) \
+                           WHERE etablissement_id = $1 AND eleve_id = $2 AND ent_avis_effacable(kind)) \
                        + (SELECT count(*) FROM ent_mail_outbox \
-                           WHERE etablissement_id = $1 AND eleve_id = $2 AND NOT ent_diffusion_essentielle(kind))",
+                           WHERE etablissement_id = $1 AND eleve_id = $2 AND ent_avis_effacable(kind))",
         effacer: &[
-            "DELETE FROM ent_mail_outbox WHERE etablissement_id = $1 AND eleve_id = $2 AND NOT ent_diffusion_essentielle(kind)",
-            "DELETE FROM ent_push_outbox WHERE etablissement_id = $1 AND eleve_id = $2 AND NOT ent_diffusion_essentielle(kind)",
+            "DELETE FROM ent_mail_outbox WHERE etablissement_id = $1 AND eleve_id = $2 AND ent_avis_effacable(kind)",
+            "DELETE FROM ent_push_outbox WHERE etablissement_id = $1 AND eleve_id = $2 AND ent_avis_effacable(kind)",
             "DELETE FROM ent_notification_envoi \
-              WHERE etablissement_id = $1 AND eleve_id = $2 AND NOT ent_diffusion_essentielle(kind)",
+              WHERE etablissement_id = $1 AND eleve_id = $2 AND ent_avis_effacable(kind)",
             "DELETE FROM ent_notification \
-              WHERE etablissement_id = $1 AND eleve_id = $2 AND NOT ent_diffusion_essentielle(kind)",
+              WHERE etablissement_id = $1 AND eleve_id = $2 AND ent_avis_effacable(kind)",
         ],
     },
     Genre {

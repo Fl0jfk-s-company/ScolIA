@@ -16,7 +16,7 @@ const ADM: &str = "administratif";
 async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
     Some(
-        crate::tests_rls_stricte::labo_selon_mode(&url, |_| {})
+        crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {})
         .await,
     )
 }
@@ -373,7 +373,7 @@ async fn g12_le_gel_et_la_destruction_ne_se_croisent_pas() {
     let gel = |id: Uuid| {
         sqlx::query(
             "INSERT INTO cons_gel (id, etablissement_id, objet_type, objet_id, motif, pose_origine, reference_id, revue_le)
-             VALUES ($1, $2, 'eleve', $3, 'demande_droit', 'systeme', $1, current_date + 30)",
+             VALUES ($1, $2, 'eleve', $3, 'demande_droit', 'systeme', $1, ent_aujourdhui_etab($2) + 30)",
         )
         .bind(id)
         .bind(etab)
@@ -386,4 +386,34 @@ async fn g12_le_gel_et_la_destruction_ne_se_croisent_pas() {
     pose.rollback().await.unwrap();
     destruction.commit().await.unwrap();
     gel(Uuid::new_v4()).execute(ent.pool_verif()).await.expect("le gel passe ensuite");
+}
+
+/// Effacer les avis de la vie quotidienne ne détruit jamais la preuve que la famille a été avertie d'une absence ou d'un
+/// passage à l'infirmerie, ni un avis d'argent, ni une nature que personne n'a déclarée effaçable.
+#[tokio::test]
+async fn g12_l_effacement_des_avis_garde_absences_sante_et_argent() {
+    let Some((ent, cast)) = labo().await else { return };
+    let (etab, dir, adm) = (cast.etablissement_id, cast.direction.user_id, cast.administratif.user_id);
+    let (vise, parent) = (cast.eleve_tom_id, cast.parent_tom.user_id);
+    const UN: &str = "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND eleve_id = $2 AND destinataire_user_id = $3 AND kind = ";
+    let gardes = ["absence_constatee", "vie_scolaire.absence_inquietante", "retard", "sante.passage_infirmerie",
+                  "infirmerie_passage", "accueil_sortie", "regie", "facture.emise", "nature_inconnue"];
+    for k in gardes.iter().chain(&["annonce", "rdv_pris", "travail_retire"]) {
+        assert!(notifier_brut(&ent, etab, vise, parent, k).await, "{k}");
+    }
+    let mut avant = Vec::new();
+    for k in gardes {
+        avant.push(n(&ent, &format!("{UN}'{k}'"), etab, vise, parent).await);
+    }
+    let d = demande(&ent, &cast, vise, "effacement").await;
+    accorder(&ent, &cast, d).await;
+    ent.effacement_preparer(etab, adm, ADM, d, &["eleve_notifications".to_string()]).await.unwrap();
+    let v = ent.effacement_valider(etab, dir, DIR, d).await.unwrap();
+    assert!(v.lignes.iter().all(|l| l.etat == "execute"));
+    for (k, nb) in gardes.into_iter().zip(avant) {
+        assert_eq!(n(&ent, &format!("{UN}'{k}'"), etab, vise, parent).await, nb, "{k} se conserve");
+    }
+    for k in ["annonce", "rdv_pris", "travail_retire"] {
+        assert_eq!(n(&ent, &format!("{UN}'{k}'"), etab, vise, parent).await, 0, "{k} est effacé");
+    }
 }
