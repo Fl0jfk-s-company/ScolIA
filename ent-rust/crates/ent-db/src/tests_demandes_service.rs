@@ -84,10 +84,10 @@ async fn t_ouverture_par_defaut_puis_parcours_complet() {
     assert_eq!(nom(ent.registre_sst_for_actor(m.etab, m.cpe.user, "cpe").await.unwrap()), "Nom non affiché");
     assert_ne!(nom(ent.registre_sst_for_actor(m.etab, m.prof.user, "prof").await.unwrap()), "Nom non affiché");
     assert_ne!(nom(ent.registre_sst_for_actor(m.etab, dir.user, "direction").await.unwrap()), "Nom non affiché");
-    ent.regler_registre_for_actor(m.etab, dir.user, "direction", true, 60).await.expect("réglage");
+    ent.regler_registre_for_actor(m.etab, dir.user, "direction", true, 60, false).await.expect("réglage");
     assert_ne!(nom(ent.registre_sst_for_actor(m.etab, m.cpe.user, "cpe").await.unwrap()), "Nom non affiché");
     // La durée choisie vaut aussi pour les fiches déjà closes.
-    ent.regler_registre_for_actor(m.etab, dir.user, "direction", true, 240).await.expect("réglage");
+    ent.regler_registre_for_actor(m.etab, dir.user, "direction", true, 240, false).await.expect("réglage");
     let (vingt_ans,): (bool,) = sqlx::query_as(
         "SELECT conservation_jusqu_au > (clos_le + interval '19 years')::date FROM ent_dem_demande WHERE etablissement_id = $1 AND id = $2",
     )
@@ -97,9 +97,19 @@ async fn t_ouverture_par_defaut_puis_parcours_complet() {
     .await
     .unwrap();
     assert!(vingt_ans, "la conservation suit le réglage");
+    // Raccourcir la conservation au point d'effacer une fiche ancienne demande une confirmation.
+    sqlx::query("UPDATE ent_dem_demande SET clos_le = now() - interval '3 years', version = version + 1 WHERE etablissement_id = $1 AND id = $2")
+        .bind(m.etab)
+        .bind(e.id)
+        .execute(ent.pool_verif())
+        .await
+        .expect("fiche ancienne");
+    assert_eq!(ent.effet_conservation_registre_for_actor(m.etab, dir.user, "direction", 12).await.unwrap(), 1);
+    assert_eq!(ent.effet_conservation_registre_for_actor(m.etab, dir.user, "direction", 60).await.unwrap(), 0);
+    assert!(ent.regler_registre_for_actor(m.etab, dir.user, "direction", true, 12, false).await.is_err());
     sqlx::query(
         "INSERT INTO ent_dem_consultation (id, etablissement_id, demande_id, consulte_file_id, question, echeance, demandee_par_personne_id)
-         SELECT $3, etablissement_id, id, file_id, 'Situation de la personne', CURRENT_DATE, $4
+         SELECT $3, etablissement_id, id, file_id, 'Situation de la personne', DATE '2026-03-02', $4
            FROM ent_dem_demande WHERE etablissement_id = $1 AND id = $2",
     )
     .bind(m.etab)

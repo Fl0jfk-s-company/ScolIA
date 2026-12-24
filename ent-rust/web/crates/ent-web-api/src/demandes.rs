@@ -3,10 +3,10 @@
 
 use ent_types::demandes::{
     AjoutMembreDto, ClotureDto, CreationServiceDto, DecisionHseDto, DemandeFile, DepotDemandeDto,
-    DepotHseDto, DossierDto, EnveloppeHseDto, EtatDemandeDto, GesteDto, Guichet, LienDto,
-    LigneCopiesDto, LigneHseDto, LigneRegistreDto, MaDemande, MesuresDto, NouveauMessageDto,
-    PreteDto, ReglageNatureDto, ReglageRegistreDto, ReglagesDemandesDto, ResultatDecisionHseDto,
-    ValidationCopiesDto,
+    DepotHseDto, DossierDto, EffetConservationDto, EnveloppeHseDto, EtatDemandeDto, GesteDto,
+    Guichet, LienDto, LigneCopiesDto, LigneHseDto, LigneRegistreDto, MaDemande, MesuresDto,
+    NouveauMessageDto, PreteDto, ReglageNatureDto, ReglageRegistreDto, ReglagesDemandesDto,
+    ResultatDecisionHseDto, ValidationCopiesDto,
 };
 use uuid::Uuid;
 
@@ -252,6 +252,19 @@ impl ApiClient {
             )
             .await?;
         Ok(())
+    }
+
+    /// `GET /demandes/reglages/registre/effet/{mois}` : fiches qu'une durée ferait effacer.
+    pub async fn demandes_effet_conservation(
+        &self,
+        mois: u32,
+    ) -> Result<EffetConservationDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/demandes/reglages/registre/effet/{mois}"),
+            None,
+        )
+        .await
     }
 
     /// `PUT /demandes/reglages/registre`.

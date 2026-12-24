@@ -4,7 +4,9 @@ use ent_types::demandes::{
     AjoutMembreDto, NatureReglageDto, ReglageNatureDto, ReglageRegistreDto, ReglagesDemandesDto,
     ServiceDto,
 };
-use ent_web_ui::{Bouton, ChampTexte, EnTetePage, Selection, Squelette, Taille, Variante};
+use ent_web_ui::{
+    Alerte, Bouton, ChampTexte, EnTetePage, Niveau, Selection, Squelette, Taille, Variante,
+};
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
@@ -45,6 +47,21 @@ fn Reglages(r: ReglagesDemandesDto, ecriture: Ecriture) -> impl IntoView {
     } = r;
     let nom_visible = RwSignal::new(registre.nom_visible);
     let conservation = RwSignal::new(registre.conservation_mois.to_string());
+    // (durée demandée, fiches qui seraient effacées) tant que la confirmation est attendue.
+    let a_confirmer = RwSignal::new(None::<(u32, u32)>);
+    let enregistrer_registre = move |conservation_mois: u32, effacement_confirme: bool| {
+        let r = ReglageRegistreDto {
+            nom_visible: nom_visible.get_untracked(),
+            conservation_mois,
+            effacement_confirme,
+        };
+        ecriture.lancer(async move {
+            session::client()
+                .demandes_regler_registre(&r)
+                .await
+                .map(|_| "Réglage du registre enregistré.".to_string())
+        });
+    };
     let choix_services: Vec<(String, String)> = services
         .iter()
         .map(|s| (s.code.clone(), s.libelle.clone()))
@@ -69,12 +86,26 @@ fn Reglages(r: ReglagesDemandesDto, ecriture: Ecriture) -> impl IntoView {
             </label>
             <ChampTexte id="reg-conservation" libelle="Conservation d'une fiche close, en mois (12 à 240)" valeur=conservation/>
             <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
-                let Ok(conservation_mois) = conservation.get_untracked().trim().parse::<u32>() else { return };
-                let r = ReglageRegistreDto { nom_visible: nom_visible.get_untracked(), conservation_mois };
-                ecriture.lancer(async move {
-                    session::client().demandes_regler_registre(&r).await.map(|_| "Réglage du registre enregistré.".to_string())
+                let Ok(mois) = conservation.get_untracked().trim().parse::<u32>() else { return };
+                leptos::task::spawn_local(async move {
+                    match session::client().demandes_effet_conservation(mois).await {
+                        Ok(e) if e.fiches > 0 => a_confirmer.set(Some((mois, e.fiches))),
+                        // Sans effet, ou durée refusée : le serveur répond à l'enregistrement.
+                        _ => {
+                            a_confirmer.set(None);
+                            enregistrer_registre(mois, false);
+                        }
+                    }
                 });
             })>"Enregistrer le réglage du registre"</Bouton>
+            {move || a_confirmer.get().map(|(mois, fiches)| view! {
+                <Alerte niveau=Niveau::Avertissement titre=format!("Avec {mois} mois, {fiches} fiche(s) ancienne(s) seront effacées définitivement.")/>
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                    a_confirmer.set(None);
+                    enregistrer_registre(mois, true);
+                })>"Confirmer l'effacement"</Bouton>
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| a_confirmer.set(None))>"Annuler"</Bouton>
+            })}
         </section>
         <section aria-labelledby="reg-services" class="classe-section">
             <h2 id="reg-services">"Services"</h2>

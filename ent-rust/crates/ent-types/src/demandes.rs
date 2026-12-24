@@ -556,6 +556,15 @@ pub struct MesuresDto {
 pub struct ReglageRegistreDto {
     pub nom_visible: bool,
     pub conservation_mois: u32,
+    /// À l'écriture : la personne a confirmé l'effacement des fiches devenues trop anciennes.
+    #[serde(default)]
+    pub effacement_confirme: bool,
+}
+
+/// Effet d'une durée de conservation envisagée.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EffetConservationDto {
+    pub fiches: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

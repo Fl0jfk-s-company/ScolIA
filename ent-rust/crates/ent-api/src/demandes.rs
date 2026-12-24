@@ -20,7 +20,7 @@ use ent_db::demandes_repro::LigneImpression;
 use ent_db::demandes::{ChampType, Issue, RefDemande};
 use ent_db::demandes_service::{FichierJoint, FichierVu};
 use ent_types::demandes::{
-    AgentChoixDto, AjoutMembreDto, ChampGuichet, ClotureDto, CreationServiceDto, DossierDto, EtapeDto, FichierDto,
+    AgentChoixDto, AjoutMembreDto, ChampGuichet, ClotureDto, CreationServiceDto, DossierDto, EffetConservationDto, EtapeDto, FichierDto,
     FichierEnvoiDto, InfoDto, LienDto, LigneRegistreDto, MessageDto, NatureReglageDto, NouveauMessageDto, RegleDto,
     ReglageNatureDto, ReglagesDemandesDto, ServiceDto, ChampDepot, DecisionHseDto, DemandeFile, DepotDemandeDto, DepotHseDto, EnveloppeHseDto, EtatDemandeDto, GesteDto,
     Guichet, LigneCopiesDto, LigneHseDto, MaDemande, MesuresDto, NatureGuichet, PreteDto, RaccourciGuichet, ResultatDecisionHseDto, ReglageRegistreDto,
@@ -52,6 +52,7 @@ pub fn routes() -> Router<AppState> {
         .route("/demandes/registre-sst", get(registre_sst))
         .route("/demandes/reglages", get(reglages))
         .route("/demandes/reglages/registre", put(regler_registre))
+        .route("/demandes/reglages/registre/effet/{mois}", get(effet_conservation))
         .route("/demandes/{id}/mesures", put(noter_mesures))
         .route("/demandes/reglages/natures/{code}", put(regler_nature))
         .route("/demandes/reglages/services", post(creer_service))
@@ -770,7 +771,7 @@ async fn reglages(State(s): State<AppState>, session: EntSession) -> Result<Json
         .reglage_registre_for_actor(session.etablissement_id, session.user_id, &session.role)
         .await
         .map_err(echec)?;
-    let registre = ReglageRegistreDto { nom_visible, conservation_mois };
+    let registre = ReglageRegistreDto { nom_visible, conservation_mois, effacement_confirme: false };
     Ok(Json(ReglagesDemandesDto {
         natures: r
             .natures
@@ -916,8 +917,21 @@ async fn regler_registre(
     Json(c): Json<ReglageRegistreDto>,
 ) -> Result<StatusCode, Echec> {
     s.ent
-        .regler_registre_for_actor(session.etablissement_id, session.user_id, &session.role, c.nom_visible, c.conservation_mois)
+        .regler_registre_for_actor(session.etablissement_id, session.user_id, &session.role, c.nom_visible, c.conservation_mois, c.effacement_confirme)
         .await
         .map_err(echec)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn effet_conservation(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(mois): Path<u32>,
+) -> Result<Json<EffetConservationDto>, Echec> {
+    let fiches = s
+        .ent
+        .effet_conservation_registre_for_actor(session.etablissement_id, session.user_id, &session.role, mois)
+        .await
+        .map_err(echec)?;
+    Ok(Json(EffetConservationDto { fiches }))
 }

@@ -656,12 +656,17 @@ impl PgEnt {
         role: &str,
         nom_visible: bool,
         conservation_mois: u32,
+        effacement_confirme: bool,
     ) -> Result<(), RefusDemande> {
         self.exiger_parametrer_demandes(etab, user, role).await?;
         if !(12..=240).contains(&conservation_mois) {
             return Err(RefusDemande::Invalide("La conservation va de 12 à 240 mois."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        // Irréversible : sans confirmation, on refuse une durée qui rendrait des fiches effaçables.
+        if !effacement_confirme && fiches_effacees_par(&mut tx, etab, conservation_mois).await? > 0 {
+            return Err(RefusDemande::Conflit("Cette durée effacera des fiches anciennes : confirmez l'effacement."));
+        }
         sqlx::query(
             "INSERT INTO ent_dem_sst_reglage (etablissement_id, nom_visible, conservation_mois, maj_par_user_id)
              VALUES ($1, $2, $3, $4)
@@ -689,6 +694,24 @@ impl PgEnt {
         .await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    /// Combien de fiches closes seraient effacées au prochain passage avec cette durée de conservation.
+    pub async fn effet_conservation_registre_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        conservation_mois: u32,
+    ) -> Result<u32, RefusDemande> {
+        self.exiger_parametrer_demandes(etab, user, role).await?;
+        if !(12..=240).contains(&conservation_mois) {
+            return Err(RefusDemande::Invalide("La conservation va de 12 à 240 mois."));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let n = fiches_effacees_par(&mut tx, etab, conservation_mois).await?;
+        tx.commit().await?;
+        Ok(n)
     }
 
     /// Tâche de fond : purge de conservation des demandes de chaque établissement.
@@ -726,6 +749,21 @@ pub(crate) async fn reglage_registre(conn: &mut PgConnection, etab: Uuid) -> Res
             .fetch_optional(conn)
             .await?;
     Ok(l.map_or((false, 60), |(v, m)| (v, m.unsigned_abs())))
+}
+
+/// Fiches closes, non gelées, dont l'échéance serait dépassée avec cette durée.
+async fn fiches_effacees_par(conn: &mut PgConnection, etab: Uuid, mois: u32) -> Result<u32, RefusDemande> {
+    let (n,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM ent_dem_demande
+          WHERE etablissement_id = $1 AND nature_code = $2 AND clos_le IS NOT NULL AND purgee_le IS NULL AND NOT gel
+            AND (ent_aujourdhui_etab($1, clos_le) + make_interval(months => $3))::date < ent_aujourdhui_etab($1, now())",
+    )
+    .bind(etab)
+    .bind(NATURE_RSST)
+    .bind(mois as i32)
+    .fetch_one(conn)
+    .await?;
+    Ok(u32::try_from(n).unwrap_or(u32::MAX))
 }
 
 /// Avis d'un fait de demande (message dans l'ENT, puis e-mail et téléphone selon les préférences). Appelé à la
