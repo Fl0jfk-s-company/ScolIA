@@ -180,7 +180,7 @@ async fn prendre_creneau_tx(
     if pris >= i64::from(capacite) {
         return Err(EntDbError::Refus(
             crate::RefusMetier::Conflit,
-            "ce créneau vient d'être pris, choisissez-en un autre".into(),
+            "ce créneau vient d'être pris, choisissez-en un autre",
         ));
     }
     Ok((debut, fin))
@@ -748,8 +748,7 @@ impl PgEnt {
         if meme > 0 {
             return Err(EntDbError::Refus(
                 crate::RefusMetier::Conflit,
-                "un rendez-vous est déjà prévu pour cet enfant : déplacez-le avec le lien reçu"
-                    .into(),
+                "un rendez-vous est déjà prévu pour cet enfant : déplacez-le avec le lien reçu",
             ));
         }
         if deja >= PLAFOND_PAR_ADRESSE {

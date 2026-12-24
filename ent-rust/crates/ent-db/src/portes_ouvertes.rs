@@ -25,7 +25,7 @@ fn introuvable() -> EntDbError {
 fn complet() -> EntDbError {
     EntDbError::Refus(
         crate::RefusMetier::Conflit,
-        "ce créneau est complet, choisissez-en un autre".into(),
+        "ce créneau est complet, choisissez-en un autre",
     )
 }
 
@@ -162,7 +162,7 @@ async fn prendre_creneau_tx(
 enum Avis {
     Confirmation,
     Annulation,
-    DemandeAvis,
+    Questionnaire,
 }
 
 async fn prevenir_visiteur(
@@ -202,7 +202,7 @@ async fn prevenir_visiteur(
         return Ok(());
     }
     let jusqu_a = match avis {
-        Avis::DemandeAvis => Utc::now() + Duration::days(JOURS_LIEN_AVIS),
+        Avis::Questionnaire => Utc::now() + Duration::days(JOURS_LIEN_AVIS),
         _ => v.debut + Duration::days(JOURS_LIEN_AVIS),
     };
     let lien = nouveau_lien(conn, etab, "visite", visite, jusqu_a).await?;
@@ -239,7 +239,7 @@ async fn prevenir_visiteur(
             ),
             None,
         ),
-        Avis::DemandeAvis => (
+        Avis::Questionnaire => (
             "Votre avis sur les portes ouvertes",
             format!(
                 "Qu'avez-vous pensé de « {} » ? Deux minutes suffisent : {lien}\n",
@@ -1126,7 +1126,7 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
-            prevenir_visiteur(&mut tx, etab, *id, Avis::DemandeAvis).await?;
+            prevenir_visiteur(&mut tx, etab, *id, Avis::Questionnaire).await?;
         }
         commit(tx).await?;
         Ok(ids.len())
