@@ -278,7 +278,7 @@ async fn les_responsables_sans_compte_sont_invites_une_seule_fois_par_fratrie() 
     sqlx::query(
         "INSERT INTO ent_eleve_interdiction
             (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
-         VALUES ($1,$2,$3,$4,ARRAY['communication'],'ordonnance_protection','Ne rien transmettre',current_date - 1,$5)",
+         VALUES ($1,$2,$3,$4,ARRAY['communication'],'ordonnance_protection','Ne rien transmettre',ent_aujourdhui() - 1,$5)",
     )
     .bind(Uuid::new_v4())
     .bind(etab)
