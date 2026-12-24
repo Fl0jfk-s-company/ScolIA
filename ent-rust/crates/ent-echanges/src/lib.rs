@@ -14,7 +14,6 @@ pub mod garde_fous;
 pub mod memoire_source;
 pub mod rapprochement;
 pub mod siecle;
-pub mod sts_structure;
 pub mod xml_sur;
 
 pub use catalogue::{

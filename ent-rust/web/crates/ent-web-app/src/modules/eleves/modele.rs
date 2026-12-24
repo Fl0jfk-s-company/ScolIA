@@ -190,17 +190,24 @@ pub fn raison_masquage(raison: Option<&str>) -> &'static str {
 pub enum Onglet {
     Synthese,
     Identite,
+    Scolarite,
     Historique,
 }
 
 impl Onglet {
-    pub const TOUS: [Onglet; 3] = [Onglet::Synthese, Onglet::Identite, Onglet::Historique];
+    pub const TOUS: [Onglet; 4] = [
+        Onglet::Synthese,
+        Onglet::Identite,
+        Onglet::Scolarite,
+        Onglet::Historique,
+    ];
 
     /// Valeur du paramètre d'adresse `?onglet=`.
     pub fn code(self) -> &'static str {
         match self {
             Onglet::Synthese => "synthese",
             Onglet::Identite => "identite",
+            Onglet::Scolarite => "scolarite",
             Onglet::Historique => "historique",
         }
     }
@@ -209,6 +216,7 @@ impl Onglet {
         match self {
             Onglet::Synthese => "Synthèse",
             Onglet::Identite => "Identité",
+            Onglet::Scolarite => "Scolarité",
             Onglet::Historique => "Historique",
         }
     }
@@ -239,6 +247,7 @@ pub enum Destination {
 pub fn destination_tuile(domaine: &str, eleve: Uuid) -> Destination {
     match domaine {
         "identite" | "identifiants" => Destination::Onglet(Onglet::Identite),
+        "scolarite" => Destination::Onglet(Onglet::Scolarite),
         "sante" => Destination::Page(format!("/web/infirmerie/eleves/{eleve}")),
         _ => Destination::Aucune,
     }
@@ -256,7 +265,6 @@ pub fn libelle_ouverture(domaine: &str) -> &'static str {
 /// Texte d'une tuile visible qui n'a pas (encore) d'écran : ce qu'elle contient, pas un lien mort.
 pub fn corps_tuile_sans_ecran(domaine: &str) -> &'static str {
     match domaine {
-        "scolarite" => "Le parcours de scolarité (entrées, sorties, classes, régime) arrive prochainement dans cette fiche.",
         "classe" => "Ces repères préviennent sans rien détailler (aucun motif, aucune date). Pour un protocole, voir l'infirmerie.",
         "protection" => "Mesure de confidentialité en vigueur. Sa gestion se fait depuis l'écran de la direction.",
         _ => "Cette section n'a pas encore d'écran dans la fiche.",
@@ -575,3 +583,126 @@ pub fn libelle_consultation(action: &str) -> &'static str {
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+
+// ───────────────────────────── Scolarité (E9c) ─────────────────────────────
+
+/// Statut dérivé de la scolarité (jamais saisi : le serveur le calcule des scolarisations).
+pub fn libelle_statut_scolarite(statut: &str) -> &'static str {
+    match statut {
+        "a_venir" => "À venir",
+        "scolarise" => "Scolarisé",
+        "sorti" => "Sorti de l'établissement",
+        "archive" => "Archivé",
+        _ => "Statut inconnu",
+    }
+}
+
+pub fn libelle_motif_entree(motif: &str) -> &'static str {
+    match motif {
+        "premiere_inscription" => "Première inscription",
+        "changement_etablissement" => "Arrivée d'un autre établissement",
+        "passage_interne" => "Passage interne",
+        "reprise" => "Reprise de scolarité",
+        "retour" => "Retour dans l'établissement",
+        _ => "Motif d'entrée non reconnu",
+    }
+}
+
+pub fn libelle_motif_sortie(motif: &str) -> &'static str {
+    match motif {
+        "fin_de_cycle" => "Fin de cycle",
+        "changement_etablissement" => "Départ vers un autre établissement",
+        "demenagement" => "Déménagement",
+        "exclusion_definitive" => "Exclusion définitive",
+        "abandon" => "Abandon",
+        "fin_obligation" => "Fin de l'obligation scolaire",
+        "instruction_famille" => "Instruction en famille",
+        "etranger" => "Départ à l'étranger",
+        "autre" => "Autre motif",
+        _ => "Motif de sortie non reconnu",
+    }
+}
+
+pub fn libelle_etat_inscription(etat: &str) -> &'static str {
+    match etat {
+        "prevue" => "Prévue",
+        "confirmee" => "Confirmée",
+        "en_cours" => "En cours",
+        "terminee" => "Terminée",
+        "annulee" => "Annulée",
+        _ => "État inconnu",
+    }
+}
+
+pub fn ton_etat_inscription(etat: &str) -> TonEtat {
+    match etat {
+        "en_cours" | "confirmee" => TonEtat::Ok,
+        "prevue" => TonEtat::Info,
+        "annulee" => TonEtat::Mal,
+        _ => TonEtat::Neutre,
+    }
+}
+
+/// « du 1er septembre 2025 à ce jour » ou « du … au … (dernier jour : …) ». La date de sortie est le
+/// PREMIER jour hors de l'établissement (convention du serveur) : le dernier jour présent la précède d'un jour.
+pub fn periode_scolarisation(entree: NaiveDate, sortie: Option<NaiveDate>) -> String {
+    match sortie {
+        None => format!("depuis le {}", date_fr(entree)),
+        Some(s) => match s.pred_opt() {
+            Some(dernier) => format!(
+                "du {} au {} (dernier jour de présence)",
+                date_fr(entree),
+                date_fr(dernier)
+            ),
+            None => format!("du {} au {}", date_fr(entree), date_fr(s)),
+        },
+    }
+}
+
+/// Changement de classe prêt à envoyer : la classe choisie et la date d'effet, ou le message à afficher.
+pub fn preparer_changement_classe(classe: &str, date: &str) -> Result<(Uuid, NaiveDate), String> {
+    let classe_id =
+        Uuid::parse_str(classe.trim()).map_err(|_| "Choisissez la nouvelle classe.".to_string())?;
+    let date_effet = NaiveDate::parse_from_str(date.trim(), "%Y-%m-%d")
+        .map_err(|_| "Indiquez la date d'effet du changement.".to_string())?;
+    Ok((classe_id, date_effet))
+}
+
+#[cfg(test)]
+mod tests_scolarite {
+    use super::*;
+
+    #[test]
+    fn periodes_et_motifs() {
+        let e = NaiveDate::from_ymd_opt(2025, 9, 1).unwrap();
+        assert!(periode_scolarisation(e, None).starts_with("depuis le "));
+        let s = NaiveDate::from_ymd_opt(2026, 7, 4).unwrap();
+        let p = periode_scolarisation(e, Some(s));
+        assert!(
+            p.contains("3 juillet 2026") && p.contains("dernier jour"),
+            "{p}"
+        );
+        assert_eq!(
+            libelle_motif_entree("retour"),
+            "Retour dans l'établissement"
+        );
+        assert_eq!(libelle_motif_sortie("zzz"), "Motif de sortie non reconnu");
+        assert_eq!(libelle_statut_scolarite("a_venir"), "À venir");
+        assert_eq!(ton_etat_inscription("annulee"), TonEtat::Mal);
+        assert_eq!(libelle_etat_inscription("en_cours"), "En cours");
+    }
+
+    #[test]
+    fn changement_de_classe() {
+        let id = Uuid::nil().to_string();
+        assert!(preparer_changement_classe("", "2026-12-07")
+            .unwrap_err()
+            .contains("classe"));
+        assert!(preparer_changement_classe(&id, "")
+            .unwrap_err()
+            .contains("date"));
+        let (c, d) = preparer_changement_classe(&id, " 2026-12-07 ").unwrap();
+        assert_eq!(c, Uuid::nil());
+        assert_eq!(d, NaiveDate::from_ymd_opt(2026, 12, 7).unwrap());
+    }
+}

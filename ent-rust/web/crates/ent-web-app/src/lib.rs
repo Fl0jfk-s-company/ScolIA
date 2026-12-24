@@ -290,7 +290,6 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("apprentissage/cfa") view=modules::apprentissage_cfa::PageApprentissageCfa/>
                     <Route path=path!("apprentissage/imports") view=modules::apprentissage_imports::PageApprentissageImports/>
                     <Route path=path!("imports/siecle") view=modules::import_siecle::PageImportSiecle/>
-                    <Route path=path!("imports/sts") view=modules::import_sts::PageImportSts/>
                     <Route path=path!("apprentissage/contrats") view=modules::apprentissage_contrats::PageApprentissageContrats/>
                     <Route path=path!("bourses/aides") view=modules::bourses::PageAidesLocales/>
                     <Route path=path!("messages") view=modules::messagerie::PageMessages/>
@@ -367,6 +366,18 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("evaluations/eleves/:id/detail") view=modules::evaluations_famille::PageReleveExplique/>
                         <Route path=path!("evaluations/fin-de-periode") view=modules::evaluations_periode::PageFinDePeriode/>
                         <Route path=path!("evaluations/corrections") view=modules::evaluations_periode::PageCorrections/>
+                        // Socle 21, lot V6 : appréciations (saisie en série, relecture, remarques, banque de phrases).
+                        <Route path=path!("evaluations/appreciations") view=modules::evaluations_appreciations::PageAppreciations/>
+                        <Route path=path!("evaluations/relecture-appreciations") view=modules::evaluations_appreciations::PageRelecture/>
+                        <Route path=path!("evaluations/remarques-appreciations") view=modules::evaluations_appreciations::PageRemarques/>
+                        <Route path=path!("evaluations/banque-phrases") view=modules::evaluations_appreciations::PageBanque/>
+                        // Socle 21, lot V14 : cohabitation de l'an 1 (bulletins du logiciel tiers).
+                        <Route path=path!("evaluations/bulletins-tiers") view=modules::evaluations_cohabitation::PageBulletinsTiers/>
+                        // Socle 21, lot V3f : barème détaillé, détail des points, conversion.
+                        <Route path=path!("evaluations/bareme-detaille") view=modules::evaluations_bareme::PageBaremeDetaille/>
+                        // Socle 21, lot V16 : enseignements externes et contrôle du baccalauréat.
+                        <Route path=path!("evaluations/externes") view=modules::evaluations_externes::PageExternes/>
+                        <Route path=path!("evaluations/controle-bac") view=modules::evaluations_externes::PageControleBac/>
                         <Route path=path!("referentiel") view=modules::referentiel_admin::PageReferentiel/>
                         <Route path=path!("referentiel/annees") view=modules::referentiel_admin::PageAnnees/>
                         <Route path=path!("referentiel/structure") view=modules::referentiel_admin::PageStructure/>
@@ -404,6 +415,16 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("plans-apurement") view=modules::plans_apurement::PagePlansApurement/>
                         <Route path=path!("pilotage-paiements") view=modules::pilotage_paiements::PagePilotagePaiements/>
                         <Route path=path!("surendettement") view=modules::surendettement::PageSurendettement/>
+                        <Route path=path!("inclusion/parametres") view=modules::inclusion::PageParametresInclusion/>
+                        <Route path=path!("personnels/missions/types") view=modules::personnels_types_mission::PageTypesMission/>
+                        <Route path=path!("personnels/equipes") view=modules::personnels_equipes::PageEquipes/>
+                        <Route path=path!("inscriptions/propositions") view=modules::inscriptions::PagePropositions/>
+                        <Route path=path!("personnel/rattrapages") view=modules::absences_personnels::PageRattrapages/>
+                        <Route path=path!("personnel/greves") view=modules::absences_personnels::PageGreves/>
+                        <Route path=path!("personnels/arrivee") view=modules::personnels_arrivee::PageArriveeAgent/>
+                        <Route path=path!("mes-notifications") view=modules::centre_notifications::PageCentreNotifications/>
+                        <Route path=path!("mes-coordonnees") view=modules::mes_coordonnees::PageMesCoordonnees/>
+                        <Route path=path!("mes-informations") view=modules::eleves_famille::PageInformationsEnfant/>
                     </ParentRoute>
                 </ParentRoute>
             </Routes>
