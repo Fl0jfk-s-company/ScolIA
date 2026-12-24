@@ -754,3 +754,18 @@ async fn un_eleve_protege_n_apparait_qu_a_qui_est_habilite() {
         .unwrap();
     assert!(p.tables["adresses"].is_empty(), "{:?}", p.tables);
 }
+
+/// « Période » d'une aide n'est pas la période des absences : elle reste à saisir.
+#[tokio::test]
+async fn la_periode_des_absences_ne_remplit_que_les_documents_d_assiduite() {
+    let Some(ent) = connecter().await else { return };
+    let a = Uuid::new_v4();
+    let dir = compte(&ent, a, "direction").await;
+    let e = eleve(&ent, a, "Petit", "6C").await;
+    let m = modele("reponse_aide").unwrap();
+    let p = ent
+        .courrier_preparer_for_actor(a, dir, "direction", m, &cible(e))
+        .await
+        .unwrap();
+    assert!(!p.champs.contains_key("periode"), "{:?}", p.champs);
+}

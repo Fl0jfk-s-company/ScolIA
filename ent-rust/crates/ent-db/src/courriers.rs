@@ -288,7 +288,10 @@ impl PgEnt {
         communs(&mut tx, etab, acteur, jour, &mut p).await?;
         if let Some(e) = c.eleve_id {
             eleve(&mut tx, m, etab, e, jour, c, &mut p).await?;
-            assiduite(&mut tx, m, etab, e, jour, c, &mut p).await?;
+            // La période des absences ne vaut que là : ailleurs « période » désigne un trimestre ou une durée couverte.
+            if m.domaine == Domaine::Assiduite {
+                assiduite(&mut tx, m, etab, e, jour, c, &mut p).await?;
+            }
             scolarite(&mut tx, m, etab, e, &mut p).await?;
             if m.domaine == Domaine::Finances {
                 finances(&mut tx, m, etab, e, jour, c, &mut p).await?;
