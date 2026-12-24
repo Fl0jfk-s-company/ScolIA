@@ -768,6 +768,7 @@ pub mod imports_sts;
 pub mod facturation_comptes;
 pub mod facturation_grilles;
 mod facturation_consequences;
+mod facturation_partage;
 pub mod facturation_payeurs;
 pub mod facturation_service;
 mod facturation_mandats;

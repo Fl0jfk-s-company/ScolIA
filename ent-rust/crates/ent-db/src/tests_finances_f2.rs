@@ -2088,3 +2088,109 @@ async fn foyer_deja_mele_n_empeche_pas_de_retirer_un_droit() {
     let e = ent.definir_payeurs_for_actor(etab, u, r, petit, &[(l[&elle], 100)]).await.unwrap_err();
     assert!(matches!(e, EntDbError::ConflitDossier(_)), "le réglage des payeurs reste strict : {e:?}");
 }
+
+/// Le partage vaut enfant par enfant, même quand le payeur a les deux enfants sur un seul compte : les factures sont préparées à
+/// part, l'adulte en partage ne lit que celles de l'enfant partagé, et une facture mêlée lui reste fermée (6457).
+#[tokio::test]
+async fn partage_enfant_par_enfant() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = direction(&c);
+    grille(&ent, &c).await;
+    let f = foyer(&ent, etab, "Foyer recomposé à deux enfants").await;
+    let (elle, lui) = (c.parent_lea.user_id, c.parent_tom.user_id);
+    let commun = eleve(&ent, etab, "Commun", d(2018, 3, 1), "externe").await;
+    payeur_compte(&ent, etab, commun, lui, f, 100).await;
+    let aine = eleve(&ent, etab, "Aine", d(2014, 3, 1), "externe").await;
+    payeur_compte(&ent, etab, aine, lui, f, 100).await;
+    sqlx::query(
+        "INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, user_id, foyer_id, lien, est_payeur)
+         VALUES ($1, $2, $3, $4, $5, 'autre', false)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(commun)
+    .bind(elle)
+    .bind(f)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let (lc, la) = (liens_de(&ent, etab, commun).await, liens_de(&ent, etab, aine).await);
+    ent.regler_payeurs_for_actor(etab, u, r, aine, &[paie(la[&lui], 100, Some(true))], None).await.unwrap();
+    ent.regler_payeurs_for_actor(etab, u, r, commun, &[paie(lc[&lui], 100, Some(true))], Some(&[lc[&elle]])).await.unwrap();
+    let propre: Uuid = sqlx::query_scalar("SELECT foyer_payeur_id FROM ent_eleve_lien_finance WHERE etablissement_id = $1 AND lien_id = $2")
+        .bind(etab)
+        .bind(lc[&lui])
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    facturer(&ent, etab, commun).await.unwrap();
+    facturer(&ent, etab, aine).await.unwrap();
+    emettre(&ent, etab, propre).await;
+
+    let factures_de = |enfant: Uuid| {
+        let ent = &ent;
+        async move {
+            sqlx::query_scalar::<_, Uuid>(
+                "SELECT DISTINCT facture_id FROM ent_fac_ligne WHERE etablissement_id = $1 AND eleve_id = $2",
+            )
+            .bind(etab)
+            .bind(enfant)
+            .fetch_all(ent.pool_verif())
+            .await
+            .unwrap()
+        }
+    };
+    let (du_commun, de_l_aine) = (factures_de(commun).await, factures_de(aine).await);
+    assert!(du_commun.iter().all(|x| !de_l_aine.contains(x)), "jamais sur la même facture");
+
+    let vues = |qui: Uuid| {
+        let ent = &ent;
+        async move {
+            let l = ent.list_factures_for_actor(etab, qui, "parent").await.unwrap();
+            l.into_iter().filter(|x| x.foyer_id == propre).map(|x| x.id).collect::<Vec<_>>()
+        }
+    };
+    let (siennes, partagees) = (vues(lui).await, vues(elle).await);
+    assert!(du_commun.iter().chain(&de_l_aine).all(|x| siennes.contains(x)), "le payeur voit tout");
+    assert!(!partagees.is_empty() && partagees.iter().all(|x| du_commun.contains(x)), "{partagees:?}");
+    let refus = ent.get_facture_for_actor(etab, elle, "parent", de_l_aine[0]).await;
+    assert!(matches!(refus, Err(EntDbError::Forbidden)), "même en donnant son identifiant");
+    assert!(ent.get_facture_for_actor(etab, elle, "parent", du_commun[0]).await.is_ok());
+    let espace = ent.espace_finances_famille(etab, elle).await.unwrap();
+    let compte = espace.comptes.iter().find(|x| x.foyer_id == propre).unwrap();
+    assert!(compte.factures.iter().all(|x| du_commun.contains(&x.id)) && compte.mandats.is_empty());
+    assert_eq!(compte.credit_centimes, 0);
+    assert!(compte.echeances.iter().all(|x| du_commun.contains(&x.facture_id)));
+
+    // Une facture qui réunit les deux enfants (antérieure au découpage) n'est pas réécrite : elle reste fermée au partage.
+    let melee = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_fac_facture (id, etablissement_id, foyer_id, numero, libelle, annee_scolaire, statut, total_centimes)
+         VALUES ($1, $2, $3, $4, 'Facture mêlée', $5, 'brouillon', 200)",
+    )
+    .bind(melee)
+    .bind(etab)
+    .bind(propre)
+    .bind(format!("ESSAI-{}", melee.simple()))
+    .bind(ANNEE)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    for enfant in [commun, aine] {
+        sqlx::query(
+            "INSERT INTO ent_fac_ligne (id, etablissement_id, facture_id, eleve_id, libelle, quantite, montant_unitaire_centimes)
+             VALUES ($1, $2, $3, $4, 'Ligne', 1, 100)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(melee)
+        .bind(enfant)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    }
+    emettre(&ent, etab, propre).await;
+    assert!(!vues(elle).await.contains(&melee));
+    assert!(vues(lui).await.contains(&melee));
+}
