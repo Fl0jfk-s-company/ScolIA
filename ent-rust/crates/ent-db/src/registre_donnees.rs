@@ -301,6 +301,11 @@ const N_INSENVOI: Neutralisation = Neutralisation::Maj {
     set: "statut = 'annule', derniere_erreur = 'neutralise_restauration'",
     ou: "statut = 'a_envoyer'",
 };
+/// Messages des rendez-vous d'inscription et des portes ouvertes : abandonnés et vidés à la restauration.
+const N_ACCUEILENVOI: Neutralisation = Neutralisation::Maj {
+    set: "statut = 'echec', corps = ''",
+    ou: "statut = 'a_envoyer'",
+};
 const N_INSINV: Neutralisation = Neutralisation::Maj {
     set: "statut = 'annulee'",
     ou: "statut IN ('a_envoyer', 'non_envoyee', 'envoyee')",
@@ -493,6 +498,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_accueil_alerte", "vie_pratique", Portee::Etablissement),
     t("ent_accueil_alerte_pointage", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_accueil_lecture", "vie_pratique", Portee::Etablissement),
+    t("ent_accueil_public_envoi", "inscriptions", Portee::Etablissement).perso().neutralise(N_ACCUEILENVOI),
+    t("ent_accueil_public_jeton", "inscriptions", Portee::Etablissement).perso(),
     t("ent_accueil_remise", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_accueil_visite", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_adresse", "dossier_personnes", Portee::Etablissement).perso().export(),
@@ -1795,6 +1802,10 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_planning_exception", "personnels", Portee::Etablissement).perso().export(),
     t("ent_planning_regle", "personnels", Portee::Etablissement).perso().export(),
     t("ent_plateforme_tache_passage", "conformite", Portee::Technique),
+    t("ent_po_affectation", "inscriptions", Portee::Etablissement).perso(),
+    t("ent_po_creneau", "inscriptions", Portee::Etablissement),
+    t("ent_po_edition", "inscriptions", Portee::Etablissement),
+    t("ent_po_visite", "inscriptions", Portee::Etablissement).perso(),
     t("ent_politique_securite", "identite_acces", Portee::Etablissement),
     t("ent_postbac_boursier", "dossier_eleve", Portee::Etablissement).perso(),
     t("ent_postbac_dispense_assiduite", "dossier_eleve", Portee::Etablissement).perso(),
@@ -1843,6 +1854,9 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_rate_limit", "identite_acces", Portee::Technique).neutralise(N_PURGE),
     t("ent_rdv_fait", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     // Socle 29 (lot P5) : compteur volatil de recherches (aucun texte de requête), vidé à la restauration.
+    t("ent_rdv_insc", "inscriptions", Portee::Etablissement).perso(),
+    t("ent_rdv_insc_creneau", "inscriptions", Portee::Etablissement),
+    t("ent_rdv_insc_direction", "inscriptions", Portee::Etablissement),
     t("ent_recherche_compteur", "portails", Portee::Etablissement).perso().neutralise(N_PURGE),
     t("ent_recuperation_passkey", "identite_acces", Portee::Technique).perso().neutralise(N_PURGE).avec_etab(),
     t("ent_regime_code", "vie_pratique", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "référentiel statique des régimes (R-IT2), jamais modifié par un établissement"),

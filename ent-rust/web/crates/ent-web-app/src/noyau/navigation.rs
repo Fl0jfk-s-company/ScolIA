@@ -225,6 +225,9 @@ pub const ROLES_GROUPES: &str = "/web/direction/roles/groupes";
 pub const INSCRIPTIONS: &str = "/web/inscriptions";
 pub const REINSCRIPTION: &str = "/web/reinscription";
 pub const PREINSCRIPTION: &str = "/web/preinscription";
+/// Rendez-vous d'inscription et portes ouvertes, côté équipe.
+pub const RENDEZ_VOUS_INSCRIPTION: &str = "/web/inscriptions/rendez-vous";
+pub const PORTES_OUVERTES: &str = "/web/portes-ouvertes-equipe";
 pub const NOTIFICATIONS: &str = "/web/notifications";
 pub const CAMPAGNES: &str = "/web/campagnes";
 /// Publications de l'établissement (socle 17, AN1b) : l'auteur compose, le destinataire lit le fil.
@@ -901,6 +904,17 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // d'`inscriptions.gerer`), ou rôle paramétré qui l'accorde ; le serveur reste juge.
     if droits.gerer_classes || moteur.a_etablissement("inscriptions.gerer") {
         v.push(entree("Inscriptions", INSCRIPTIONS, NomIcone::Ecole));
+        v.push(entree(
+            "Rendez-vous d'inscription",
+            RENDEZ_VOUS_INSCRIPTION,
+            NomIcone::Ecole,
+        ));
+    }
+    if droits.gerer_classes
+        || moteur.a_etablissement("inscriptions.gerer")
+        || moteur.a_etablissement("accueil.visiteurs")
+    {
+        v.push(entree("Portes ouvertes", PORTES_OUVERTES, NomIcone::Ecole));
     }
     if droits.portail_famille {
         v.push(entree("Réinscription", REINSCRIPTION, NomIcone::Ecole));
@@ -1173,7 +1187,9 @@ mod tests {
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
                 MESSAGES,
-                INSCRIPTIONS
+                INSCRIPTIONS,
+                RENDEZ_VOUS_INSCRIPTION,
+                PORTES_OUVERTES
             ]
         );
         let compta: Vec<String> = entrees(droits_du_role("compta"))

@@ -66,6 +66,7 @@ object RegistreEcrans {
         ecranColles,
         ecranMonColloscope,
         ecranMonBts,
+        ecranAccueilVisites,
         ecranVerificationAppels,
         ecranRelancesFamilles,
         ecranVisiteurs,

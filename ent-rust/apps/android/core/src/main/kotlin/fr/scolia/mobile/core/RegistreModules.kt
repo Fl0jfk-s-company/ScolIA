@@ -60,6 +60,7 @@ object RegistreModules {
         DECLARATION_COLLES,
         MonColloscope.DECLARATION,
         MonBts.DECLARATION,
+        AccueilVisites.DECLARATION,
         DECLARATION_VERIFICATION_APPELS,
         DECLARATION_RELANCES_FAMILLES,
         Visiteurs.DECLARATION,

@@ -163,6 +163,34 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
             None,
             None,
         ),
+        // Rendez-vous d'inscription et portes ouvertes : lectures publiques larges ; la prise d'un créneau envoie
+        // un courriel (seau par IP, et par adresse quand elle est saisie) ; les liens portent 256 bits.
+        "/rdv-inscription/directions" | "/rdv-inscription/directions/{code}/creneaux" | "/portes-ouvertes" => r(
+            "ACCUEIL_PUBLIC_LECTURE",
+            Some(Quota::new(240, 900)),
+            None,
+            None,
+        ),
+        "/preinscription/rendez-vous" => r("RDV_INSCRIPTION", Some(Quota::new(60, 900)), None, None),
+        "/portes-ouvertes/inscriptions" => r(
+            "PORTES_OUVERTES",
+            Some(Quota::new(20, 900)),
+            Some(Quota::new(3, 3600)),
+            Some("email"),
+        ),
+        "/rdv-inscription/lien/consulter"
+        | "/rdv-inscription/lien/annuler"
+        | "/rdv-inscription/lien/deplacer"
+        | "/rdv-inscription/lien/reconfirmer"
+        | "/portes-ouvertes/lien/consulter"
+        | "/portes-ouvertes/lien/annuler"
+        | "/portes-ouvertes/lien/changer"
+        | "/portes-ouvertes/lien/avis" => r(
+            "ACCUEIL_PUBLIC_LIEN",
+            Some(Quota::new(60, 900)),
+            Some(Quota::new(20, 900)),
+            Some("jeton"),
+        ),
         "/inscriptions/invitations/refuser" => r(
             "INVITATION_REFUSER",
             Some(Quota::new(20, 900)),
