@@ -65,6 +65,7 @@ mod dossier_moi;
 mod droits_moteur;
 mod edt;
 mod edt_s2;
+mod edt_t13;
 mod eleves;
 mod eleves_qualite;
 mod evaluations;
@@ -132,14 +133,20 @@ pub mod internat;
 pub mod internat_exercices;
 pub mod internat_famille;
 pub mod internat_groupes;
+mod internat_hebergement;
 pub mod internat_personnes;
 pub mod internat_rentree;
 pub mod internat_saisie;
+mod internat_securite;
+mod internat_sorties;
 pub mod internat_temps;
+mod internat_vie;
+mod internat_vigilances;
 mod paie_rh;
 mod paie_rh12;
 mod paie_rh12c;
 mod paie_rh13;
+mod paie_rh16;
 mod paie_rh22;
 mod paie_rh6;
 mod paie_rh_temps;
@@ -205,6 +212,9 @@ pub use droits_moteur::DroitEffectif;
 pub use edt_s2::{
     chemin_semaine, conflits_de, AbsenceRhApi, CibleSemaine, DeclarationAbsenceRh, SalleApi,
 };
+pub use edt_t13::{
+    AbonnementApi, AbonnementCreeApi, ConflitDemandeApi, DemandeApi, ResultatDemandeApi,
+};
 pub use eleves::{adresse_photo_eleve, FiltreListeEleves};
 pub use eleves_qualite::chemin_propositions;
 pub use ent_types::assiduite as assiduite_types;
@@ -235,6 +245,7 @@ pub use examens_speciales::{
     NouvelleFraudeDto, NouvelleNoteOralDto, NouvelleSituationDto, PassageOralDto,
     PropositionPlanningDto, SignatureFraudeDto, SituationDto, SujetOralDto,
 };
+pub use paie_rh16::lien_pdf_mon_bulletin;
 pub use personnels_arrivee::{lire_correspondances, ResultatCreationAgent};
 pub use registre_statistiques::{
     adresse_export_employeur, adresse_registre_csv, LigneRegistreAppel, StatClasseAssiduite,
@@ -532,6 +543,7 @@ pub(crate) enum Methode {
     Get,
     Post,
     Put,
+    Patch,
     Delete,
 }
 

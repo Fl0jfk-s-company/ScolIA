@@ -47,6 +47,7 @@ public enum RegistreModules {
             .parler,
             MiseEnSurete.declaration,
             RemiseEleve.declaration,
+            .positionnerCompetences,
             .personnesAutorisees,
             .sorties,
             .surveillanceExamen,

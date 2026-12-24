@@ -780,6 +780,14 @@ pub enum Action {
     /// Socle 10, lot T5 (EDT-155) : revenir à la version précédente (avant sa diffusion, ou à une date future ; le passé ne
     /// change pas). Direction seule.
     EdtRevenirVersion,
+    EdtContraintesGerer,
+    EdtVoeuxGerer,
+    EdtVoeuxArbitrer,
+    EdtVoeuxSaisir,
+    EdtDemandeFaire,
+    EdtDemandeTraiter,
+    EdtDemandeReglage,
+    EdtAbonner,
     /// Heures constatées (A7, ABP-200, 213, 214, 219) : lire les heures d'un agent et l'état annuel, dans son périmètre
     /// d'employeur. Direction et secrétariat (l'OGEC lit par `paie.absences`).
     PersonnelsHeuresLire,
@@ -1552,6 +1560,14 @@ impl Action {
         IaDonneesSensibles,
         ConseilsTenir,
         AccueilAlerte,
+        EdtContraintesGerer,
+        EdtVoeuxGerer,
+        EdtVoeuxArbitrer,
+        EdtVoeuxSaisir,
+        EdtDemandeFaire,
+        EdtDemandeTraiter,
+        EdtDemandeReglage,
+        EdtAbonner,
         FacturationGuichet,
         FacturationEmettre,
         FacturationAvoirs,
@@ -1987,6 +2003,14 @@ impl Action {
             Self::EdtPublicationLire => "edt.publication_lire",
             Self::EdtPublier => "edt.publier",
             Self::EdtRevenirVersion => "edt.revenir_version",
+            Self::EdtContraintesGerer => "edt.contraintes_gerer",
+            Self::EdtVoeuxGerer => "edt.voeux_gerer",
+            Self::EdtVoeuxArbitrer => "edt.voeux_arbitrer",
+            Self::EdtVoeuxSaisir => "edt.voeux_saisir",
+            Self::EdtDemandeFaire => "edt.demande_faire",
+            Self::EdtDemandeTraiter => "edt.demande_traiter",
+            Self::EdtDemandeReglage => "edt.demande_reglage",
+            Self::EdtAbonner => "edt.abonner",
             Self::PersonnelsHeuresLire => "personnels.heures.lire",
             Self::PersonnelsHeuresValider => "personnels.heures.valider",
             Self::PersonnelsHeuresSigner => "personnels.heures.signer",
@@ -2461,6 +2485,14 @@ impl Action {
             Self::EdtPublicationLire => "Contrôler une version de l'emploi du temps avant publication, voir l'aperçu, l'historique et les différences",
             Self::EdtPublier => "Publier une version de l'emploi du temps (personnels, puis familles), régler la diffusion, publier une version individuelle",
             Self::EdtRevenirVersion => "Revenir à la version précédente de l'emploi du temps (avant sa diffusion, ou à une date future)",
+            Self::EdtContraintesGerer => "Déclarer et retirer les contraintes d'établissement de l'emploi du temps (plages interdites, pause, amplitude, trous, réunions, déplacements entre sites, lieux)",
+            Self::EdtVoeuxGerer => "Ouvrir, relancer et clore la campagne de vœux des professeurs, lire la synthèse de tous les vœux (jamais le motif d'un autre que par ce droit)",
+            Self::EdtVoeuxArbitrer => "Arbitrer un vœu d'un professeur (accepter comme dur, rendre souple, refuser) avec une réponse",
+            Self::EdtDemandeFaire => "Demander un déplacement, un échange, une salle ou un rattrapage pour ses propres séances, répondre à l'échange proposé par un collègue et suivre ses demandes",
+            Self::EdtDemandeTraiter => "Traiter les demandes des professeurs (accepter, refuser avec motif) ; l'acceptation applique la modification avec ses contrôles",
+            Self::EdtAbonner => "S'abonner à son emploi du temps (ou à celui d'un enfant) dans un agenda externe par un lien secret révocable",
+            Self::EdtDemandeReglage => "Régler l'auto-acceptation des changements de salle sans conflit demandés par les professeurs",
+            Self::EdtVoeuxSaisir => "Saisir ses propres vœux et indisponibilités pour l'emploi du temps, voir leur arbitrage et leur satisfaction",
             Self::PersonnelsHeuresLire => "Lire les heures constatées d'un agent et son état annuel",
             Self::PersonnelsHeuresValider => "Valider, corriger, saisir et régulariser les heures constatées, figer l'état mensuel",
             Self::PersonnelsHeuresSigner => "Signer l'état mensuel des heures",
@@ -2984,6 +3016,14 @@ impl Action {
             | Self::EdtPublicationLire
             | Self::EdtPublier
             | Self::EdtRevenirVersion
+            | Self::EdtContraintesGerer
+            | Self::EdtVoeuxGerer
+            | Self::EdtVoeuxArbitrer
+            | Self::EdtVoeuxSaisir
+            | Self::EdtDemandeFaire
+            | Self::EdtDemandeTraiter
+            | Self::EdtDemandeReglage
+            | Self::EdtAbonner
             | Self::PersonnelsHeuresLire
             | Self::PersonnelsHeuresValider
             | Self::PersonnelsHeuresSigner
@@ -3774,6 +3814,36 @@ fn socle_10_edt(role: Role, d: &mut Vec<(Action, Portee)>) {
     }
     if role == Role::Direction {
         d.push(etab(EdtRevenirVersion));
+    }
+    // Lot T6 : contraintes d'établissement et campagne de vœux (direction, secrétariat = chargé de l'emploi du temps) ;
+    // l'arbitrage est à la direction seule ; le professeur saisit les siens (jamais ceux d'un collègue : contrôlé par le service).
+    if matches!(role, Role::Direction | Role::Administratif) {
+        d.push(etab(EdtContraintesGerer));
+        d.push(etab(EdtVoeuxGerer));
+    }
+    if role == Role::Direction {
+        d.push(etab(EdtVoeuxArbitrer));
+    }
+    if role == Role::Prof {
+        d.push(etab(EdtVoeuxSaisir));
+    }
+    // Lot T13 : le professeur demande, l'adjoint (direction, secrétariat) traite, la direction règle l'auto-acceptation.
+    if role == Role::Prof {
+        d.push(etab(EdtDemandeFaire));
+    }
+    if matches!(role, Role::Direction | Role::Administratif) {
+        d.push(etab(EdtDemandeTraiter));
+    }
+    if role == Role::Direction {
+        d.push(etab(EdtDemandeReglage));
+    }
+    // Lot T9 : abonnement iCal du personnel (les familles et les élèves n'ont pas de modèle de droits : leur accès à l'EDT d'un élève est
+    // contrôlé par le service, comme pour l'écran). Le droit de lire l'EDT visé est relu par le service à chaque lecture du flux).
+    if matches!(
+        role,
+        Role::Direction | Role::Administratif | Role::Cpe | Role::Prof | Role::Personnel
+    ) {
+        d.push(etab(EdtAbonner));
     }
 }
 
@@ -5062,6 +5132,54 @@ mod tests {
             assert_eq!(a(r, EdtRevenirVersion), r == Role::Direction, "{r:?} revenir");
         }
         for x in [EdtPublicationLire, EdtPublier, EdtRevenirVersion] {
+            assert_eq!(x.portees_admises(), &[Portee::Etablissement]);
+        }
+    }
+
+    /// Socle 10, lot T13 : demandes des professeurs. Demander : le professeur seul ; traiter : direction et secrétariat ;
+    /// régler l'auto-acceptation : direction seule.
+    #[test]
+    fn edt_t13_modeles_par_defaut() {
+        use Action::*;
+        let a = |r: Role, x: Action| modele_par_defaut(r).iter().any(|(y, _)| *y == x);
+        for r in [Role::Admin, Role::Direction, Role::Administratif, Role::Cpe, Role::Compta, Role::Prof, Role::Infirmerie, Role::Psy, Role::Accueil, Role::Personnel, Role::Parent, Role::Eleve] {
+            let dir_adm = matches!(r, Role::Direction | Role::Administratif);
+            assert_eq!(a(r, EdtDemandeFaire), r == Role::Prof, "{r:?} demande_faire");
+            assert_eq!(a(r, EdtDemandeTraiter), dir_adm, "{r:?} demande_traiter");
+            assert_eq!(a(r, EdtDemandeReglage), r == Role::Direction, "{r:?} demande_reglage");
+        }
+        for x in [EdtDemandeFaire, EdtDemandeTraiter, EdtDemandeReglage] {
+            assert_eq!(x.portees_admises(), &[Portee::Etablissement]);
+        }
+    }
+
+    /// Socle 10, lot T9 : abonnement iCal du personnel (les familles sont contrôlées par le service) : direction, secrétariat, vie scolaire, professeurs, personnels ;
+    /// ni l'administrateur technique, ni la comptabilité, ni l'infirmerie, le psychologue ou l'accueil.
+    #[test]
+    fn edt_t9_modeles_par_defaut() {
+        use Action::*;
+        let a = |r: Role, x: Action| modele_par_defaut(r).iter().any(|(y, _)| *y == x);
+        for r in [Role::Admin, Role::Direction, Role::Administratif, Role::Cpe, Role::Compta, Role::Prof, Role::Infirmerie, Role::Psy, Role::Accueil, Role::Personnel, Role::Parent, Role::Eleve] {
+            let attendu = matches!(r, Role::Direction | Role::Administratif | Role::Cpe | Role::Prof | Role::Personnel);
+            assert_eq!(a(r, EdtAbonner), attendu, "{r:?} abonner");
+        }
+        assert_eq!(EdtAbonner.portees_admises(), &[Portee::Etablissement]);
+    }
+
+    /// Socle 10, lot T6 : contraintes et vœux. Gérer : direction et secrétariat ; arbitrer : direction seule ; saisir ses
+    /// vœux : le professeur seulement ; ni la vie scolaire, ni les familles, ni l'élève.
+    #[test]
+    fn edt_t6_modeles_par_defaut() {
+        use Action::*;
+        let a = |r: Role, x: Action| modele_par_defaut(r).iter().any(|(y, _)| *y == x);
+        for r in [Role::Admin, Role::Direction, Role::Administratif, Role::Cpe, Role::Compta, Role::Prof, Role::Infirmerie, Role::Psy, Role::Accueil, Role::Personnel, Role::Parent, Role::Eleve] {
+            let dir_adm = matches!(r, Role::Direction | Role::Administratif);
+            assert_eq!(a(r, EdtContraintesGerer), dir_adm, "{r:?} contraintes_gerer");
+            assert_eq!(a(r, EdtVoeuxGerer), dir_adm, "{r:?} voeux_gerer");
+            assert_eq!(a(r, EdtVoeuxArbitrer), r == Role::Direction, "{r:?} voeux_arbitrer");
+            assert_eq!(a(r, EdtVoeuxSaisir), r == Role::Prof, "{r:?} voeux_saisir");
+        }
+        for x in [EdtContraintesGerer, EdtVoeuxGerer, EdtVoeuxArbitrer, EdtVoeuxSaisir] {
             assert_eq!(x.portees_admises(), &[Portee::Etablissement]);
         }
     }

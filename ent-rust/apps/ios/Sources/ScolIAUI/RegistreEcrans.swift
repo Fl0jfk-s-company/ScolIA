@@ -52,6 +52,7 @@ enum RegistreEcrans {
             ecranExclusionsCours,
             ecranFileDiscipline,
             ecranRetenuesAed,
+            ecranPositionnerCompetences,
             ecranSuiviPersonnel,
             ecranPersonnesAutorisees,
             ecranSorties,
