@@ -133,6 +133,7 @@ pub mod documents_natures;
 /// Socle 7, lot D4 : coffre (responsable, élève, agent), accusés, export, bascule à la majorité, retrait sur suspension.
 pub mod documents_coffre;
 pub mod documents_habillage;
+pub mod courriers;
 pub mod documents_courrier;
 pub mod publications;
 pub mod publications_an2a;
@@ -1235,6 +1236,8 @@ mod tests_administratif_a0;
 mod tests_administratif_a0bis;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_courriers;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p1;
 #[cfg(all(test, feature = "labo"))]

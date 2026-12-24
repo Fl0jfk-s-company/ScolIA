@@ -4149,7 +4149,7 @@ async fn explorer_facturation(
         )
         .await
         .map_err(|e| e.to_string())?;
-    let pdf_fac = domain_eleve::render_facture_pdf("Collège Test", &fac_pdf, &lignes_pdf, enc_pdf);
+    let pdf_fac = domain_eleve::render_facture_pdf(&domain_eleve::Habillage::simple("Collège Test"), &fac_pdf, &lignes_pdf, enc_pdf);
     if !pdf_fac.starts_with(b"%PDF-1.4") || !pdf_fac.windows(5).any(|w| w == b"%%EOF") {
         return Err("PDF facture invalide".into());
     }
@@ -4158,7 +4158,7 @@ async fn explorer_facturation(
         fac_pdf.numero,
         pdf_fac.len()
     ));
-    let q_pdf = domain_eleve::render_quittance_pdf("Collège Test", &q1, &fac_pdf.numero);
+    let q_pdf = domain_eleve::render_quittance_pdf(&domain_eleve::Habillage::simple("Collège Test"), &q1, &fac_pdf.numero);
     if !q_pdf.starts_with(b"%PDF-1.4") {
         return Err("PDF quittance invalide".into());
     }

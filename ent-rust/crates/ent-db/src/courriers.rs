@@ -1,0 +1,1007 @@
+//! Courriers et convocations : droits, pré-remplissage depuis les modules et réglage de l'établissement
+//! (textes dans `ent-courriers`, mise en page dans `ent-pdf`).
+//!
+//! Le serveur pré-remplit ce qu'il sait ; la personne complète ou corrige avant d'imprimer. Tout passe par
+//! `TenantTx`. Une adresse signalée « protégée » n'est jamais écrite ; les liens visés par une interdiction
+//! n'apparaissent pas (`ent_eleve_lien_famille`).
+
+use std::collections::BTreeMap;
+
+use chrono::{DateTime, NaiveDate, Utc};
+use ent_auth::Action;
+use ent_courriers::{Domaine, Modele, Reglage};
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+use crate::service::{EntDbError, PgEnt};
+use crate::tenant_tx::TenantTx;
+use crate::vie_scolaire::{db, introuvable};
+
+/// Ce sur quoi porte le document. Chaque domaine n'en lit qu'une partie.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+pub struct CibleCourrier {
+    pub eleve_id: Option<Uuid>,
+    /// Responsable (ou élève majeur) à qui le courrier est adressé.
+    pub destinataire_id: Option<Uuid>,
+    pub agent_id: Option<Uuid>,
+    pub classe: Option<String>,
+    pub du: Option<NaiveDate>,
+    pub au: Option<NaiveDate>,
+    pub punition_id: Option<Uuid>,
+    pub convention_id: Option<Uuid>,
+    pub sortie_id: Option<Uuid>,
+    pub conseil_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct DestinataireCourrier {
+    pub personne_id: Uuid,
+    pub nom: String,
+    /// Vide si l'adresse manque ou est protégée.
+    pub adresse: Vec<String>,
+    pub adresse_protegee: bool,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct CourrierPrepare {
+    pub champs: BTreeMap<String, String>,
+    pub tables: BTreeMap<String, Vec<Vec<String>>>,
+    pub destinataires: Vec<DestinataireCourrier>,
+    /// Destinataire retenu (nom puis lignes d'adresse) ; vide pour un document sans adresse.
+    pub destinataire: Vec<String>,
+    /// « Le 12/03/2027 ».
+    pub lieu_date: String,
+    /// Nom de l'établissement, pour l'en-tête.
+    pub etablissement: String,
+}
+
+fn jj(d: NaiveDate) -> String {
+    d.format("%d/%m/%Y").to_string()
+}
+
+fn mettre(p: &mut CourrierPrepare, cle: &str, v: impl Into<String>) {
+    let v = v.into();
+    if !v.trim().is_empty() {
+        p.champs.insert(cle.into(), v);
+    }
+}
+
+fn nom_complet(prenom: &str, nom: &str) -> String {
+    format!("{prenom} {}", nom.to_uppercase())
+        .trim()
+        .to_string()
+}
+
+fn civilite(c: Option<&str>) -> &'static str {
+    match c {
+        Some("mme") => "Madame ",
+        Some("m") => "Monsieur ",
+        _ => "",
+    }
+}
+
+/// Action exigée, en plus de l'appartenance à l'établissement, pour voir et produire un document.
+fn action_requise(m: &Modele) -> Action {
+    match (m.domaine, m.code) {
+        (Domaine::Assiduite, _) => Action::AbsencesJustifier,
+        (Domaine::Discipline, _) => Action::DisciplineIncidentsTraiter,
+        (Domaine::Conseils, _) => Action::ConseilsPlanifier,
+        (Domaine::Stages, "convention_stage" | "avenant_stage" | "attestation_fin_stage") => {
+            Action::ElevesScolariteGerer
+        }
+        (Domaine::Stages, "convocation_examen_blanc" | "emargement_epreuve") => {
+            Action::ElevesScolariteGerer
+        }
+        (Domaine::Stages, _) => Action::SortiesGerer,
+        (Domaine::Personnel, _) => Action::DocumentsPersonnelsLire,
+        (Domaine::Listes, "etiquettes_adresses") => Action::ElevesExporter,
+        (Domaine::Listes, _) => Action::ElevesAnnuaire,
+        (Domaine::Scolarite, _) => Action::ElevesScolariteGerer,
+        (Domaine::Finances, _) => Action::FacturationLire,
+    }
+}
+
+async fn responsables(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+) -> Result<Vec<DestinataireCourrier>, EntDbError> {
+    let lignes: Vec<(
+        Uuid,
+        Option<String>,
+        Option<String>,
+        String,
+        Option<String>,
+        bool,
+    )> = sqlx::query_as(
+        "SELECT p.id, p.civilite, p.prenom, p.nom, p.adresse,
+                EXISTS (SELECT 1 FROM ent_adresse_protegee a
+                         WHERE a.etablissement_id = p.etablissement_id AND a.personne_id = p.id)
+           FROM ent_eleve_lien_famille l
+           JOIN ent_personne p ON p.etablissement_id = l.etablissement_id AND p.id = l.personne_id
+          WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.autorite_parentale
+          ORDER BY l.created_at, p.id",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .fetch_all(conn)
+    .await
+    .map_err(db)?;
+    Ok(lignes
+        .into_iter()
+        .map(
+            |(id, civ, prenom, nom, adresse, protegee)| DestinataireCourrier {
+                personne_id: id,
+                nom: format!(
+                    "{}{}",
+                    civilite(civ.as_deref()),
+                    nom_complet(prenom.as_deref().unwrap_or(""), &nom)
+                ),
+                adresse: if protegee {
+                    Vec::new()
+                } else {
+                    lignes_adresse(adresse.as_deref())
+                },
+                adresse_protegee: protegee,
+            },
+        )
+        .collect())
+}
+
+fn lignes_adresse(a: Option<&str>) -> Vec<String> {
+    a.unwrap_or("")
+        .split(['\n', ';'])
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(String::from)
+        .collect()
+}
+
+impl PgEnt {
+    /// L'acteur peut-il voir et produire ce document ?
+    pub async fn courrier_autorise(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        m: &Modele,
+    ) -> Result<bool, EntDbError> {
+        self.a_action_etablissement(etab, acteur, role, action_requise(m))
+            .await
+    }
+
+    async fn courrier_exiger(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        m: &Modele,
+    ) -> Result<(), EntDbError> {
+        if self.courrier_autorise(etab, acteur, role, m).await? {
+            Ok(())
+        } else {
+            Err(EntDbError::Forbidden)
+        }
+    }
+
+    /// Réglage de l'établissement pour ce document (vide : texte fourni).
+    pub async fn courrier_reglage_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        m: &Modele,
+    ) -> Result<Reglage, EntDbError> {
+        self.courrier_exiger(etab, acteur, role, m).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let r: Option<(Option<String>, Option<String>)> =
+            sqlx::query_as("SELECT corps, ajout FROM ent_courrier_reglage WHERE etablissement_id = $1 AND code = $2")
+                .bind(etab)
+                .bind(m.code)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
+        Ok(r.map(|(corps, ajout)| Reglage { corps, ajout })
+            .unwrap_or_default())
+    }
+
+    /// Enregistre (ou efface) le texte propre à l'établissement : mêmes personnes que les modèles de documents.
+    pub async fn courrier_regler_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        m: &Modele,
+        r: &Reglage,
+    ) -> Result<(), EntDbError> {
+        if !self
+            .a_action_etablissement(etab, acteur, role, Action::DocumentsModelesParametrer)
+            .await?
+        {
+            return Err(EntDbError::Forbidden);
+        }
+        ent_courriers::controler_reglage(m, r).map_err(|_| {
+            EntDbError::SaisieInvalide(
+                "texte refusé : mention obligatoire retirée ou champ inconnu",
+            )
+        })?;
+        let net = |v: &Option<String>| {
+            v.as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(String::from)
+        };
+        let (corps, ajout) = (net(&r.corps), net(&r.ajout));
+        if corps.as_ref().is_some_and(|c| c.chars().count() > 8000)
+            || ajout.as_ref().is_some_and(|a| a.chars().count() > 1500)
+        {
+            return Err(EntDbError::SaisieInvalide("texte trop long"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if corps.is_none() && ajout.is_none() {
+            sqlx::query(
+                "DELETE FROM ent_courrier_reglage WHERE etablissement_id = $1 AND code = $2",
+            )
+            .bind(etab)
+            .bind(m.code)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        } else {
+            sqlx::query(
+                "INSERT INTO ent_courrier_reglage (etablissement_id, code, corps, ajout, modifie_par)
+                 VALUES ($1, $2, $3, $4, $5)
+                 ON CONFLICT (etablissement_id, code) DO UPDATE
+                    SET corps = EXCLUDED.corps, ajout = EXCLUDED.ajout, modifie_par = EXCLUDED.modifie_par, modifie_le = now()",
+            )
+            .bind(etab)
+            .bind(m.code)
+            .bind(corps)
+            .bind(ajout)
+            .bind(acteur)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
+        tx.commit().await.map_err(db)
+    }
+
+    /// Ce que les modules savent déjà du document demandé. Rien n'est écrit.
+    pub async fn courrier_preparer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        m: &Modele,
+        c: &CibleCourrier,
+    ) -> Result<CourrierPrepare, EntDbError> {
+        self.courrier_exiger(etab, acteur, role, m).await?;
+        let jour = self.aujourdhui_etablissement(etab).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let mut p = CourrierPrepare::default();
+        communs(&mut tx, etab, acteur, jour, &mut p).await?;
+        if let Some(e) = c.eleve_id {
+            eleve(&mut tx, etab, e, jour, c, &mut p).await?;
+            assiduite(&mut tx, m, etab, e, jour, c, &mut p).await?;
+            scolarite(&mut tx, m, etab, e, &mut p).await?;
+            if m.domaine == Domaine::Finances {
+                finances(&mut tx, etab, e, jour, c, &mut p).await?;
+            }
+        }
+        if let (Some(id), Some(e)) = (c.punition_id, c.eleve_id) {
+            punition(&mut tx, etab, e, id, &mut p).await?;
+        }
+        if let (Some(id), Some(e)) = (c.convention_id, c.eleve_id) {
+            stage(&mut tx, etab, e, id, &mut p).await?;
+        }
+        if let Some(id) = c.sortie_id {
+            sortie(&mut tx, etab, id, &mut p).await?;
+        }
+        if let Some(classe) = c.classe.as_deref().filter(|x| !x.trim().is_empty()) {
+            liste_classe(&mut tx, etab, classe.trim(), jour, m, &mut p).await?;
+        }
+        if let Some(id) = c.agent_id {
+            // Jamais de dossier d'agent sans le droit dédié, quel que soit le document demandé.
+            if m.domaine != Domaine::Personnel {
+                return Err(EntDbError::Forbidden);
+            }
+            agent(&mut tx, etab, id, jour, &mut p).await?;
+        }
+        if let Some(id) = c.conseil_id {
+            conseil(&mut tx, etab, id, &mut p).await?;
+        }
+        drop(tx);
+        if let (Some(e), Domaine::Assiduite) = (c.eleve_id, m.domaine) {
+            let (du, au) = periode(jour, c)?;
+            let d = self.demi_journees(etab, Some(e), du, au).await?;
+            let comptees = d.iter().filter(|x| x.comptee).count();
+            let injustifiees = d.iter().filter(|x| x.non_justifiee).count();
+            mettre(&mut p, "total_absences", comptees.to_string());
+            mettre(&mut p, "total_injustifiees", injustifiees.to_string());
+            mettre(&mut p, "demi_journees", injustifiees.to_string());
+            if injustifiees == 0 {
+                p.champs.remove("total_injustifiees");
+                mettre(&mut p, "assidu", "oui");
+            }
+        }
+        // Seuls les champs et tableaux du document sortent : une cible ne sert jamais à lire autre chose.
+        p.champs.retain(|k, _| m.champs.iter().any(|x| x.cle == k));
+        p.tables.retain(|k, _| m.tables.iter().any(|x| x.cle == k));
+        Ok(p)
+    }
+}
+
+async fn communs(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    acteur: Uuid,
+    jour: NaiveDate,
+    p: &mut CourrierPrepare,
+) -> Result<(), EntDbError> {
+    let (nom, adresse): (String, Option<String>) = sqlx::query_as(
+        "SELECT COALESCE(NULLIF(btrim(pr.nom_officiel), ''), e.nom), pr.adresse
+           FROM ent_etablissement e
+           LEFT JOIN ent_etablissement_profil pr ON pr.etablissement_id = e.id
+          WHERE e.id = $1",
+    )
+    .bind(etab)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?
+    .unwrap_or_default();
+    p.etablissement = nom.clone();
+    mettre(p, "etablissement", nom.clone());
+    mettre(p, "employeur", nom);
+    mettre(
+        p,
+        "adresse_employeur",
+        adresse.unwrap_or_default().replace('\n', ", "),
+    );
+    let signataire: Option<String> =
+        sqlx::query_scalar("SELECT display_name FROM ent_user WHERE id = $1")
+            .bind(acteur)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?;
+    let signataire = signataire.unwrap_or_default();
+    // Le signataire proposé est la personne connectée ; elle le remplace au besoin.
+    for cle in ["signataire", "chef"] {
+        mettre(p, cle, signataire.clone());
+    }
+    let annee = crate::discipline_d1::annee_scolaire(jour);
+    mettre(p, "annee", format!("{annee}-{}", annee + 1));
+    p.lieu_date = format!("Le {}", jj(jour));
+    Ok(())
+}
+
+async fn eleve(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    jour: NaiveDate,
+    c: &CibleCourrier,
+    p: &mut CourrierPrepare,
+) -> Result<(), EntDbError> {
+    let e: Option<(String, String, Option<String>, Option<NaiveDate>, Option<String>)> = sqlx::query_as(
+        "SELECT prenom, nom, classe, date_naissance, ine FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    let (prenom, nom, classe, naissance, ine) = e.ok_or_else(introuvable)?;
+    let complet = nom_complet(&prenom, &nom);
+    mettre(p, "eleve", complet.clone());
+    mettre(p, "classe", classe.unwrap_or_default());
+    mettre(p, "naissance", naissance.map(jj).unwrap_or_default());
+    mettre(p, "ine", ine.unwrap_or_default());
+    let majeur = crate::eleve_photo::majeur_ou_emancipe_tx(conn, etab, id, jour).await?;
+    if !majeur {
+        mettre(p, "mineur", "oui");
+    }
+    if naissance
+        .and_then(|n| n.checked_add_months(chrono::Months::new(16 * 12)))
+        .is_some_and(|s| s > jour)
+    {
+        mettre(p, "obligation", "oui");
+    }
+    let resp = responsables(conn, etab, id).await?;
+    mettre(
+        p,
+        "responsables",
+        resp.iter()
+            .map(|r| {
+                if r.adresse.is_empty() {
+                    r.nom.clone()
+                } else {
+                    format!("{}, {}", r.nom, r.adresse.join(", "))
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ; "),
+    );
+    if let Some(r) = resp.first() {
+        mettre(p, "responsable", r.nom.clone());
+    }
+    if majeur {
+        // L'élève majeur est le destinataire : ses parents ne le sont que s'il est choisi de les informer.
+        p.destinataire = vec![complet];
+    } else {
+        let choisi = match c.destinataire_id {
+            Some(d) => Some(
+                resp.iter()
+                    .find(|r| r.personne_id == d)
+                    .ok_or_else(introuvable)?,
+            ),
+            None => resp.first(),
+        };
+        if let Some(r) = choisi {
+            p.destinataire = std::iter::once(r.nom.clone())
+                .chain(r.adresse.clone())
+                .collect();
+        }
+    }
+    p.destinataires = resp;
+    Ok(())
+}
+
+async fn scolarite(conn: &mut PgConnection, m: &Modele, etab: Uuid, eleve: Uuid, p: &mut CourrierPrepare) -> Result<(), EntDbError> {
+    if m.domaine != Domaine::Scolarite {
+        return Ok(());
+    }
+    let x: Option<(Option<NaiveDate>, Option<NaiveDate>, Option<String>)> = sqlx::query_as(
+        "SELECT date_entree, date_sortie, motif_sortie FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?;
+    let (entree, sortie, motif) = x.ok_or_else(introuvable)?;
+    mettre(p, "entree", entree.map(jj).unwrap_or_default());
+    mettre(p, "date_radiation", sortie.map(jj).unwrap_or_default());
+    mettre(p, "motif", motif.unwrap_or_default());
+    Ok(())
+}
+
+/// Montant en euros, à la française : « 1 234,50 € ».
+fn euros(centimes: i64) -> String {
+    let n = centimes.unsigned_abs();
+    let entier = (n / 100).to_string();
+    let mut groupe = String::new();
+    for (i, c) in entier.chars().enumerate() {
+        if i > 0 && (entier.len() - i) % 3 == 0 {
+            groupe.push(' ');
+        }
+        groupe.push(c);
+    }
+    format!("{}{groupe},{:02} €", if centimes < 0 { "-" } else { "" }, n % 100)
+}
+
+fn moyen_libelle(m: &str) -> &'static str {
+    match m {
+        "especes" => "Espèces",
+        "cheque" => "Chèque",
+        "virement" => "Virement",
+        "cb" => "Carte bancaire",
+        "prelevement" => "Prélèvement",
+        _ => "Autre",
+    }
+}
+
+/// Échéances de l'année scolaire et règlements d'une année civile, sur les factures qui citent l'élève.
+/// Une pièce adressée à une **autre personne** que le payeur retenu (parents séparés) n'est jamais citée.
+async fn finances(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    jour: NaiveDate,
+    c: &CibleCourrier,
+    p: &mut CourrierPrepare,
+) -> Result<(), EntDbError> {
+    use chrono::Datelike as _;
+    let payeur = c
+        .destinataire_id
+        .or_else(|| p.champs.contains_key("mineur").then(|| p.destinataires.first().map(|d| d.personne_id)).flatten());
+    if let Some(nom) = payeur.and_then(|id| p.destinataires.iter().find(|d| d.personne_id == id)).map(|d| d.nom.clone()) {
+        mettre(p, "responsable", nom);
+    }
+    const FACTURES: &str = "f.etablissement_id = $1 AND f.type_piece = 'facture' AND f.statut IN ('emise', 'soldee')
+        AND EXISTS (SELECT 1 FROM ent_fac_ligne l
+                     WHERE l.etablissement_id = f.etablissement_id AND l.facture_id = f.id AND l.eleve_id = $2)
+        AND NOT EXISTS (SELECT 1 FROM ent_fin_compte k
+                         WHERE k.etablissement_id = f.etablissement_id AND k.id = f.compte_id
+                           AND k.type_debiteur = 'personne' AND $3::uuid IS NOT NULL AND k.personne_id <> $3)";
+
+    let debut_annee = crate::discipline_d1::annee_scolaire(c.au.unwrap_or(jour));
+    let (du, au) = (
+        NaiveDate::from_ymd_opt(debut_annee, 9, 1).ok_or_else(introuvable)?,
+        NaiveDate::from_ymd_opt(debut_annee + 1, 8, 31).ok_or_else(introuvable)?,
+    );
+    let echeances: Vec<(NaiveDate, String, String, i64)> = sqlx::query_as(&format!(
+        "SELECT x.date_echeance, x.libelle, f.numero, x.montant_centimes
+           FROM ent_fac_echeance x
+           JOIN ent_fac_facture f ON f.etablissement_id = x.etablissement_id AND f.id = x.facture_id
+          WHERE {FACTURES} AND x.date_echeance BETWEEN $4 AND $5
+          ORDER BY x.date_echeance, f.numero, x.rang"
+    ))
+    .bind(etab)
+    .bind(eleve)
+    .bind(payeur)
+    .bind(du)
+    .bind(au)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let total_du: i64 = echeances.iter().map(|x| x.3).sum();
+    if !echeances.is_empty() {
+        mettre(p, "total_du", euros(total_du));
+    }
+    p.tables.insert(
+        "echeances".into(),
+        echeances.into_iter().map(|(d, l, n, m)| vec![jj(d), l, n, euros(m)]).collect(),
+    );
+
+    // Une attestation sert à la déclaration de revenus : au premier semestre, l'année écoulée.
+    let civile = c
+        .au
+        .map(|d| d.year())
+        .unwrap_or_else(|| if jour.month() <= 6 { jour.year() - 1 } else { jour.year() });
+    let reglements: Vec<(NaiveDate, String, String, i64)> = sqlx::query_as(&format!(
+        "SELECT (x.encaisse_at AT TIME ZONE 'Europe/Paris')::date, x.moyen, f.numero, x.montant_centimes
+           FROM ent_fac_encaissement x
+           JOIN ent_fac_facture f ON f.etablissement_id = x.etablissement_id AND f.id = x.facture_id
+          WHERE {FACTURES}
+            AND EXTRACT(YEAR FROM x.encaisse_at AT TIME ZONE 'Europe/Paris') = $4
+          ORDER BY x.encaisse_at, f.numero"
+    ))
+    .bind(etab)
+    .bind(eleve)
+    .bind(payeur)
+    .bind(civile)
+    .fetch_all(conn)
+    .await
+    .map_err(db)?;
+    mettre(p, "annee_civile", civile.to_string());
+    // Sans règlement, pas de total : le document n'est pas produit sur une somme nulle.
+    if !reglements.is_empty() {
+        mettre(p, "total_regle", euros(reglements.iter().map(|x| x.3).sum()));
+    }
+    p.tables.insert(
+        "reglements".into(),
+        reglements.into_iter().map(|(d, m, n, v)| vec![jj(d), moyen_libelle(&m).to_string(), n, euros(v)]).collect(),
+    );
+    Ok(())
+}
+
+async fn assiduite(
+    conn: &mut PgConnection,
+    m: &Modele,
+    etab: Uuid,
+    eleve: Uuid,
+    jour: NaiveDate,
+    c: &CibleCourrier,
+    p: &mut CourrierPrepare,
+) -> Result<(), EntDbError> {
+    let (du, au) = periode(jour, c)?;
+    mettre(p, "periode", format!("du {} au {}", jj(du), jj(au)));
+    let absences: Vec<(NaiveDate, NaiveDate, Option<String>, String)> = sqlx::query_as(
+        "SELECT debut, fin, motif_justif, statut FROM ent_absence
+          WHERE etablissement_id = $1 AND eleve_id = $2 AND debut <= $4 AND fin >= $3 ORDER BY debut, id",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .bind(du)
+    .bind(au)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    // Les absences « présent finalement » n'existent pas ; les rappels et signalements ne citent que les non justifiées.
+    let seules_injustifiees = !matches!(m.code, "releve_absences");
+    let lignes: Vec<BTreeMap<&str, String>> = absences
+        .iter()
+        .filter(|(_, _, _, statut)| {
+            statut != "annulee_present" && !(seules_injustifiees && statut == "justifiee")
+        })
+        .map(|(d, f, motif, statut)| {
+            let quand = if d == f {
+                jj(*d)
+            } else {
+                format!("du {} au {}", jj(*d), jj(*f))
+            };
+            BTreeMap::from([
+                ("Date", quand),
+                ("Motif", motif.clone().unwrap_or_default()),
+                ("Motif reçu", motif.clone().unwrap_or_default()),
+                (
+                    "Justifiée",
+                    if statut == "justifiee" { "oui" } else { "non" }.to_string(),
+                ),
+            ])
+        })
+        .collect();
+    ranger(m, "absences", lignes, p);
+    let retards: Vec<(NaiveDate, Option<i32>, Option<String>)> = sqlx::query_as(
+        "SELECT jour, minutes, motif FROM ent_retard
+          WHERE etablissement_id = $1 AND eleve_id = $2 AND jour BETWEEN $3 AND $4 ORDER BY jour, created_at",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .bind(du)
+    .bind(au)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    mettre(p, "total_retards", retards.len().to_string());
+    mettre(p, "nombre", retards.len().to_string());
+    let lignes = retards
+        .into_iter()
+        .map(|(j, min, motif)| {
+            BTreeMap::from([
+                ("Date", jj(j)),
+                ("Minutes", min.map(|x| x.to_string()).unwrap_or_default()),
+                ("Motif", motif.unwrap_or_default()),
+            ])
+        })
+        .collect();
+    ranger(m, "retards", lignes, p);
+    Ok(())
+}
+
+/// Range des lignes selon les colonnes du document ; une colonne inconnue reste vide (à remplir).
+fn ranger(m: &Modele, cle: &str, lignes: Vec<BTreeMap<&str, String>>, p: &mut CourrierPrepare) {
+    let Some(t) = m.tables.iter().find(|t| t.cle == cle) else {
+        return;
+    };
+    let v = lignes
+        .into_iter()
+        .map(|l| {
+            t.colonnes
+                .iter()
+                .map(|c| l.get(c).cloned().unwrap_or_default())
+                .collect()
+        })
+        .collect();
+    p.tables.insert(cle.into(), v);
+}
+
+/// Sans période : depuis le début du mois (le seuil légal se compte dans le mois).
+fn periode(jour: NaiveDate, c: &CibleCourrier) -> Result<(NaiveDate, NaiveDate), EntDbError> {
+    let au = c.au.unwrap_or(jour);
+    let du =
+        c.du.unwrap_or_else(|| au - chrono::Days::new(u64::from(chrono::Datelike::day0(&au))));
+    if du > au || (au - du).num_days() > 400 {
+        return Err(EntDbError::SaisieInvalide(
+            "période inversée ou trop longue",
+        ));
+    }
+    Ok((du, au))
+}
+
+async fn punition(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    id: Uuid,
+    p: &mut CourrierPrepare,
+) -> Result<(), EntDbError> {
+    let x: Option<(
+        String,
+        NaiveDate,
+        String,
+        Option<NaiveDate>,
+        Option<i32>,
+        Option<String>,
+    )> = sqlx::query_as(
+        "SELECT t.libelle, u.jour, u.motif, u.echeance, u.duree_minutes, d.display_name
+           FROM ent_punition u
+           JOIN ent_punition_type t ON t.etablissement_id = u.etablissement_id AND t.id = u.type_id
+           LEFT JOIN ent_user d ON d.id = u.donnee_par_user_id
+          WHERE u.etablissement_id = $1 AND u.eleve_id = $2 AND u.id = $3 AND u.annulee_at IS NULL",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .bind(id)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?;
+    let (libelle, jour, motif, echeance, duree, par) = x.ok_or_else(introuvable)?;
+    mettre(p, "punition", libelle);
+    mettre(p, "faits_le", jj(jour));
+    mettre(p, "motif", motif);
+    mettre(p, "date", echeance.map(jj).unwrap_or_default());
+    mettre(
+        p,
+        "heure",
+        duree
+            .map(|d| format!("durée : {d} minutes"))
+            .unwrap_or_default(),
+    );
+    mettre(p, "par", par.unwrap_or_default());
+    Ok(())
+}
+
+async fn stage(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    id: Uuid,
+    p: &mut CourrierPrepare,
+) -> Result<(), EntDbError> {
+    let x: Option<(String, Option<String>, String, NaiveDate, NaiveDate, Option<String>, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT e.raison_sociale, e.siret, e.adresse, s.debut, s.fin, s.tuteur_nom, s.created_at
+           FROM ent_convention_stage s
+           JOIN ent_entreprise e ON e.etablissement_id = s.etablissement_id AND e.id = s.entreprise_id
+          WHERE s.etablissement_id = $1 AND s.eleve_id = $2 AND s.id = $3",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .bind(id)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?;
+    let (entreprise, siret, adresse, debut, fin, tuteur, cree) = x.ok_or_else(introuvable)?;
+    mettre(p, "entreprise", entreprise);
+    mettre(p, "siret", siret.unwrap_or_default());
+    mettre(p, "adresse_entreprise", adresse);
+    mettre(p, "debut", jj(debut));
+    mettre(p, "fin", jj(fin));
+    mettre(p, "tuteur", tuteur.unwrap_or_default());
+    mettre(p, "signee_le", jj(cree.date_naive()));
+    Ok(())
+}
+
+async fn sortie(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    p: &mut CourrierPrepare,
+) -> Result<(), EntDbError> {
+    let x: Option<(String, String, Option<String>, Option<String>, DateTime<Utc>, DateTime<Utc>, Option<String>, Option<String>, String)> =
+        sqlx::query_as(
+            "SELECT s.titre, s.nature, s.destination_libelle, s.pays, s.debut, s.fin, pe.prenom, pe.nom, s.destination
+               FROM ent_sortie s
+               LEFT JOIN ent_personne pe ON pe.etablissement_id = s.etablissement_id AND pe.id = s.porteur_personne_id
+              WHERE s.etablissement_id = $1 AND s.id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
+    let (titre, nature, lieu, pays, debut, fin, prenom, nom, zone) = x.ok_or_else(introuvable)?;
+    let fuseau: String = sqlx::query_scalar("SELECT to_char($1::timestamptz AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY \"à\" HH24\"h\"MI')")
+        .bind(debut)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+    let retour: String = sqlx::query_scalar("SELECT to_char($1::timestamptz AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY \"à\" HH24\"h\"MI')")
+        .bind(fin)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+    mettre(p, "intitule", titre);
+    mettre(
+        p,
+        "destination",
+        [lieu, pays]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(", "),
+    );
+    mettre(p, "depart", fuseau.clone());
+    mettre(p, "retour", retour);
+    mettre(p, "date", fuseau);
+    mettre(
+        p,
+        if nature == "obligatoire" {
+            "obligatoire"
+        } else {
+            "facultative"
+        },
+        "oui",
+    );
+    if zone == "etranger" || zone == "frontalier" {
+        mettre(p, "etranger", "oui");
+    }
+    mettre(
+        p,
+        "responsable",
+        nom.map(|n| nom_complet(prenom.as_deref().unwrap_or(""), &n))
+            .unwrap_or_default(),
+    );
+    let participants: Vec<(String, String, Option<String>)> = sqlx::query_as(
+        "SELECT e.nom, e.prenom, e.classe FROM ent_sortie_participant x
+           JOIN ent_eleve e ON e.etablissement_id = x.etablissement_id AND e.id = x.eleve_id
+          WHERE x.etablissement_id = $1 AND x.sortie_id = $2
+            AND x.etat IN ('inscrit', 'pret', 'bloque', 'parti', 'rentre', 'remis', 'parti_seul_autorise')
+          ORDER BY e.nom, e.prenom, e.id",
+    )
+    .bind(etab)
+    .bind(id)
+    .fetch_all(conn)
+    .await
+    .map_err(db)?;
+    mettre(p, "effectif", participants.len().to_string());
+    let mut classes: Vec<String> = participants.iter().filter_map(|x| x.2.clone()).collect();
+    classes.sort();
+    classes.dedup();
+    mettre(p, "classe", classes.join(", "));
+    p.tables.insert(
+        "participants".into(),
+        participants
+            .into_iter()
+            .map(|(n, pr, cl)| {
+                vec![
+                    n.to_uppercase(),
+                    pr,
+                    cl.unwrap_or_default(),
+                    String::new(),
+                    String::new(),
+                ]
+            })
+            .collect(),
+    );
+    Ok(())
+}
+
+async fn liste_classe(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    classe: &str,
+    jour: NaiveDate,
+    m: &Modele,
+    p: &mut CourrierPrepare,
+) -> Result<(), EntDbError> {
+    let eleves: Vec<(Uuid, String, String)> = sqlx::query_as(
+        "SELECT id, nom, prenom FROM ent_eleve
+          WHERE etablissement_id = $1 AND classe = $2 AND status = 'actif' ORDER BY nom, prenom, id",
+    )
+    .bind(etab)
+    .bind(classe)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    mettre(p, "classe", classe);
+    mettre(p, "selection", format!("Classe {classe}"));
+    mettre(p, "effectif", eleves.len().to_string());
+    if m.code == "appel_secours" {
+        mettre(p, "date", jj(jour));
+    }
+    let lignes = eleves.iter().enumerate().map(|(i, (_, nom, prenom))| {
+        let mut l = vec![(i + 1).to_string(), nom.to_uppercase(), prenom.clone()];
+        if m.code == "appel_secours" {
+            l.remove(0);
+        }
+        let n = m
+            .tables
+            .iter()
+            .find(|t| t.cle == "eleves")
+            .map(|t| t.colonnes.len())
+            .unwrap_or(l.len());
+        l.resize(n, String::new());
+        l
+    });
+    p.tables.insert("eleves".into(), lignes.collect());
+    if m.code == "etiquettes_adresses" {
+        let mut adresses: Vec<Vec<String>> = Vec::new();
+        for (id, _, _) in &eleves {
+            for r in responsables(conn, etab, *id).await? {
+                if r.adresse.is_empty() {
+                    continue;
+                }
+                let ville = r.adresse.last().cloned().unwrap_or_default();
+                let rue = r.adresse[..r.adresse.len() - 1].join(", ");
+                let ligne = vec![r.nom, rue, ville];
+                // Une fratrie ou deux parents à la même adresse ne donnent pas deux fois la même étiquette.
+                if !adresses.contains(&ligne) {
+                    adresses.push(ligne);
+                }
+            }
+        }
+        p.tables.insert("adresses".into(), adresses);
+    }
+    Ok(())
+}
+
+async fn agent(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    jour: NaiveDate,
+    p: &mut CourrierPrepare,
+) -> Result<(), EntDbError> {
+    let x: Option<(Option<String>, Option<String>, String, Option<String>, bool)> = sqlx::query_as(
+        "SELECT pe.civilite, pe.prenom, pe.nom, pe.adresse,
+                EXISTS (SELECT 1 FROM ent_adresse_protegee a
+                         WHERE a.etablissement_id = pe.etablissement_id AND a.personne_id = pe.id)
+           FROM ent_agent a JOIN ent_personne pe ON pe.etablissement_id = a.etablissement_id AND pe.id = a.personne_id
+          WHERE a.etablissement_id = $1 AND a.id = $2",
+    )
+    .bind(etab)
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    let (civ, prenom, nom, adresse, protegee) = x.ok_or_else(introuvable)?;
+    let complet = format!(
+        "{}{}",
+        civilite(civ.as_deref()),
+        nom_complet(prenom.as_deref().unwrap_or(""), &nom)
+    );
+    mettre(p, "agent", complet.clone());
+    mettre(p, "accompagnateur", complet.clone());
+    let lignes = if protegee {
+        Vec::new()
+    } else {
+        lignes_adresse(adresse.as_deref())
+    };
+    mettre(p, "adresse_agent", lignes.join(", "));
+    p.destinataire = std::iter::once(complet).chain(lignes).collect();
+    let engagements: Vec<(NaiveDate, Option<NaiveDate>, String)> = sqlx::query_as(
+        "SELECT du, au, nature FROM ent_agent_engagement WHERE etablissement_id = $1 AND agent_id = $2 ORDER BY du",
+    )
+    .bind(etab)
+    .bind(id)
+    .fetch_all(conn)
+    .await
+    .map_err(db)?;
+    let en_cours = engagements
+        .iter()
+        .rev()
+        .find(|(du, au, _)| *du <= jour && au.is_none_or(|a| a >= jour));
+    if let Some((du, au, _)) = en_cours.or(engagements.last()) {
+        mettre(p, "depuis", jj(*du));
+        mettre(p, "jusqu_au", au.map(jj).unwrap_or_default());
+        mettre(p, "fin", au.map(jj).unwrap_or_default());
+    }
+    if let Some((du, _, _)) = engagements.first() {
+        mettre(p, "entree", jj(*du));
+        mettre(p, "debut", jj(*du));
+    }
+    if let Some(au) = engagements.last().and_then(|e| e.1) {
+        mettre(p, "sortie", jj(au));
+    }
+    p.tables.insert(
+        "emplois".into(),
+        engagements
+            .into_iter()
+            .map(|(du, au, _)| vec![String::new(), jj(du), au.map(jj).unwrap_or_default()])
+            .collect(),
+    );
+    Ok(())
+}
+
+async fn conseil(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    p: &mut CourrierPrepare,
+) -> Result<(), EntDbError> {
+    let x: Option<(String, String, NaiveDate, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT c.classe, c.periode_libelle, c.jour, c.heure::text, c.lieu FROM ent_conseil_classe c
+          WHERE c.etablissement_id = $1 AND c.id = $2",
+    )
+    .bind(etab)
+    .bind(id)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?;
+    let (classe, periode, jour, heure, lieu) = x.ok_or_else(introuvable)?;
+    mettre(p, "classe", classe);
+    mettre(p, "periode", periode);
+    mettre(p, "date", jj(jour));
+    mettre(
+        p,
+        "heure",
+        heure
+            .unwrap_or_default()
+            .chars()
+            .take(5)
+            .collect::<String>(),
+    );
+    mettre(p, "lieu", lieu.unwrap_or_default());
+    Ok(())
+}

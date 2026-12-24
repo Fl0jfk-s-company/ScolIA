@@ -384,6 +384,7 @@ pub use facturation::{
 pub use facturation_ogec::{
     plan_exporter_ogec, render_ogec_csv, ExporterOgec, OgecLigneExport,
 };
+pub use ent_pdf::Habillage;
 pub use facturation_pdf::{euros_centimes, render_facture_pdf, render_quittance_pdf};
 pub use facturation_rappel::{
     corps_rappel, plan_candidats_rappel, plan_creer_rappel, sujet_rappel, RappelCanal,

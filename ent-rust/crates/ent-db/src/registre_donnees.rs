@@ -840,6 +840,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_coordonnee_verification", "dossier_personnes", Portee::Etablissement).perso().neutralise(N_COORD),
     t("ent_courrier_entrant", "sorties_voyages", Portee::Etablissement).perso(),
     t("ent_courrier_piece", "sorties_voyages", Portee::Etablissement).perso().fichiers(Fichiers::Objet),
+    t("ent_courrier_reglage", "documents", Portee::Etablissement),
     t("ent_cours", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_cours_a_traiter", "emploi_du_temps_structure", Portee::Etablissement).perso(),
     t("ent_cours_membre", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),

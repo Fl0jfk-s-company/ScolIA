@@ -103,6 +103,28 @@ impl PgEnt {
         })
     }
 
+    /// L'habillage des pièces financières : même allure, au nom de l'établissement ou de son organisme de gestion.
+    pub async fn habillage_finances(&self, etab: Uuid) -> Result<Habillage, EntDbError> {
+        let mut h = self.habillage_documents(etab).await?;
+        h.etablissement = self.nom_etablissement_document(etab).await?;
+        Ok(h)
+    }
+
+    /// Le courrier d'une décision d'inscription, en PDF à l'en-tête de l'établissement (mêmes droits que sa lecture).
+    pub async fn courrier_decision_pdf_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        decision_id: Uuid,
+    ) -> Result<Vec<u8>, EntDbError> {
+        let c = self
+            .courrier_decision_for_actor(etab, actor, role, decision_id)
+            .await?;
+        let h = self.habillage_documents(etab).await?;
+        Ok(lettre_a_la_famille(&h, &c.objet, &c.corps))
+    }
+
     /// Refuse qui n'a pas le droit de régler l'identité des documents.
     pub async fn exiger_parametrage_documents(&self, a: &Acteur<'_>) -> Result<(), EntDbError> {
         self.exiger_action_documents(a, Action::DocumentsModelesParametrer)
@@ -214,6 +236,60 @@ impl PgEnt {
             &h,
             &exemple(),
         ))
+    }
+}
+
+/// Met en lettre à en-tête un projet de courrier déjà rédigé (objet, corps) : la signature du texte devient un bloc
+/// de signature. Utilisée par les décisions d'inscription.
+pub fn lettre_a_la_famille(habillage: &Habillage, objet: &str, corps: &str) -> Vec<u8> {
+    let corps = corps
+        .strip_suffix("Cordialement,\nLa direction")
+        .unwrap_or(corps);
+    let mut blocs: Vec<Bloc> = corps
+        .split("\n\n")
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(|p| Bloc::Paragraphe(p.to_string()))
+        .collect();
+    blocs.push(Bloc::Paragraphe("Cordialement,".into()));
+    ent_pdf::rendre_document(
+        Meta {
+            titre: objet.to_string(),
+            ..Meta::default()
+        },
+        habillage,
+        &Contenu {
+            gabarit: Gabarit::Lettre,
+            titre: objet.to_string(),
+            destinataire: vec!["Aux responsables légaux".into()],
+            objet: Some(objet.to_string()),
+            blocs,
+            signatures: vec![Signature {
+                qualite: "La direction".into(),
+                nom: None,
+            }],
+            ..Contenu::default()
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn la_lettre_reprend_le_texte_avec_une_seule_signature() {
+        let pdf = lettre_a_la_famille(
+            &Habillage::simple("Collège Test"),
+            "Dossier R-1 : décision",
+            "Madame, Monsieur,\n\nLéa est admise.\n\nCordialement,\nLa direction",
+        );
+        let t = ent_pdf::releve::texte(&pdf);
+        assert!(
+            t.contains("Léa est admise.") && t.contains("Collège Test"),
+            "{t}"
+        );
+        assert_eq!(t.matches("La direction").count(), 1, "{t}");
     }
 }
 

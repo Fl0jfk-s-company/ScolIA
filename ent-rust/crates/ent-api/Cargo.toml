@@ -70,6 +70,8 @@ ring = "0.17"
 chrono = { workspace = true }
 domain-eleve = { path = "../domain-eleve" }
 ent-auth = { path = "../ent-auth" }
+ent-courriers = { path = "../ent-courriers" }
+ent-pdf = { path = "../ent-pdf" }
 ent-db = { path = "../ent-db" }
 ent-echanges = { path = "../ent-echanges" }
 ent-discipline = { path = "../ent-discipline" }
@@ -90,7 +92,6 @@ uuid = { workspace = true }
 
 [dev-dependencies]
 ent-oidc = { path = "../ent-oidc" }
-ent-pdf = { path = "../ent-pdf" }
 http-body-util = "0.1"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres"] }
 tower = { version = "0.5", features = ["util"] }
