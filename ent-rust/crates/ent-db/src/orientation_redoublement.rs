@@ -85,6 +85,24 @@ impl PgEnt {
             .transpose()?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let f = crate::orientation_fiches::charger_fiche(&mut tx, etab, fiche, true).await?;
+        if f.retiree_le.is_some() || !matches!(f.campagne_etat.as_str(), "active" | "gelee") {
+            return Err(refus("fiche retirée ou campagne fermée"));
+        }
+        // Le dossier qui fonde un maintien décidé ne se réécrit plus ; un avenant vers un maintien le complète avant.
+        let decide: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM orn_decision x JOIN orn_destination d ON d.etablissement_id = x.etablissement_id AND d.id = x.destination_id
+              WHERE x.etablissement_id = $1 AND x.fiche_id = $2 AND x.remplacee_le IS NULL AND d.nature = 'maintien')",
+        )
+        .bind(etab)
+        .bind(f.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if decide {
+            return Err(refus(
+                "le redoublement est décidé : son dossier ne se modifie plus",
+            ));
+        }
         let document = match octets {
             Some(o) => Some(
                 self.orn_ranger_piece(

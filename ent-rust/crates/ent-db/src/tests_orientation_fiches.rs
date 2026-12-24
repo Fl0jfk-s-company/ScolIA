@@ -1486,6 +1486,12 @@ async fn modele_prerempli_et_regles_du_redoublement() {
     )
     .await
     .unwrap();
+    let lu = |u, r| ent.orientation_dialogue_fiche_for_actor(etab, u, r, c.fiche, t);
+    assert!(lu(dir, DIR).await.unwrap().accompagnement.is_some());
+    assert!(
+        lu(p1, PAR).await.unwrap().accompagnement.is_none(),
+        "une préparation n'annonce rien"
+    );
     // Un élève déjà redoublant au collège : accord du DASEN exigé.
     sqlx::query("UPDATE ent_niveau SET code = '3E' WHERE id = $1")
         .bind(niveau)
@@ -1512,4 +1518,21 @@ async fn modele_prerempli_et_regles_du_redoublement() {
     .await
     .unwrap();
     decider().await.unwrap();
+    assert!(
+        lu(p1, PAR).await.unwrap().accompagnement.is_some(),
+        "la décision le fait connaître"
+    );
+    assert!(refus(
+        ent.orientation_redoublement_for_actor(
+            etab,
+            dir,
+            DIR,
+            c.fiche,
+            RedoublementSaisieDto {
+                accompagnement: "Autre texte".into(),
+                accord_dasen: None
+            }
+        )
+        .await
+    ));
 }

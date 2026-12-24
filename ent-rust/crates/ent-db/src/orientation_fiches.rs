@@ -10,12 +10,12 @@
 //! * Le dernier dépôt est recopié dans `ent_voeu_inscription` (vœux lus par le conseil de classe existant).
 //! * Notifications : textes génériques, aucun nom d'élève ni motif.
 
+use base64::Engine as _;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use ent_auth::{Action, Role};
 use ent_events::{types, AggregateKind};
 use ent_types::orientation::*;
 use serde_json::json;
-use base64::Engine as _;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -239,7 +239,12 @@ impl Faits {
     }
 
     /// `en_attente_second`, `confirmee`, `accord_tacite`, `conflit` ou `resolue`.
-    pub(crate) fn etat_accord(&self, f: &Fiche, d: &LigneDepot, maintenant: DateTime<Utc>) -> &'static str {
+    pub(crate) fn etat_accord(
+        &self,
+        f: &Fiche,
+        d: &LigneDepot,
+        maintenant: DateTime<Utc>,
+    ) -> &'static str {
         if d.resolution.is_some() {
             return "resolue";
         }
@@ -322,12 +327,22 @@ impl Faits {
             .collect()
     }
 
-    fn reponse_de(&self, decision: Uuid, qui: Uuid) -> Option<&(Uuid, Uuid, String, Option<String>, bool)> {
+    fn reponse_de(
+        &self,
+        decision: Uuid,
+        qui: Uuid,
+    ) -> Option<&(Uuid, Uuid, String, Option<String>, bool)> {
         self.reponses.iter().find(|r| r.0 == decision && r.1 == qui)
     }
 
-    fn notification_de(&self, decision: Uuid, qui: Uuid) -> Option<&(Uuid, Uuid, String, DateTime<Utc>, NaiveDate, DateTime<Utc>)> {
-        self.notifications.iter().find(|n| n.0 == decision && n.1 == qui)
+    fn notification_de(
+        &self,
+        decision: Uuid,
+        qui: Uuid,
+    ) -> Option<&(Uuid, Uuid, String, DateTime<Utc>, NaiveDate, DateTime<Utc>)> {
+        self.notifications
+            .iter()
+            .find(|n| n.0 == decision && n.1 == qui)
     }
 
     /// Le refus en cours d'un responsable (non retiré).
@@ -344,7 +359,11 @@ impl Faits {
         if self.refus_actifs(decision) > 0 {
             return Some("refuse");
         }
-        if self.reponses.iter().any(|r| r.0 == decision && r.2 == "constatee") {
+        if self
+            .reponses
+            .iter()
+            .any(|r| r.0 == decision && r.2 == "constatee")
+        {
             return Some("constatee");
         }
         let titulaires = self.titulaires_decision(f);
@@ -400,7 +419,8 @@ impl Faits {
                 ),
                 None if !self.notifications.iter().any(|n| n.0 == d.1) => (
                     "a_notifier",
-                    "Décision à notifier : ouverture par la famille ou remise en main propre".into(),
+                    "Décision à notifier : ouverture par la famille ou remise en main propre"
+                        .into(),
                 ),
                 None => (
                     "attente_reponse",
@@ -613,7 +633,12 @@ impl PgEnt {
             .await
     }
 
-    pub(crate) async fn orn_decideur(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+    pub(crate) async fn orn_decideur(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
         self.fin_exiger(etab, acteur, role, Action::OrientationDecider)
             .await
     }
@@ -1037,7 +1062,9 @@ impl PgEnt {
         )
         .await?;
         tx.commit().await.map_err(db)?;
-        let lies = self.orn_liens_apres_geste(etab, &a_lier, acteur, maintenant).await;
+        let lies = self
+            .orn_liens_apres_geste(etab, &a_lier, acteur, maintenant)
+            .await;
         r.liens = lies.len() as i64;
         r.sans_destinataire = sans_compte
             .into_iter()
@@ -1266,7 +1293,8 @@ impl PgEnt {
             self.orn_tracer_ouverture(etab, &f, acteur, maintenant)
                 .await?;
         }
-        self.orn_vue(etab, f, qui, decideur, acteur, maintenant).await
+        self.orn_vue(etab, f, qui, decideur, acteur, maintenant)
+            .await
     }
 
     /// La fiche telle que `qui` la voit ; le contrôle d'accès est fait par l'appelant.
@@ -1349,7 +1377,11 @@ impl PgEnt {
                     mode: n.map(|n| n.2.clone()),
                     date_limite: n.map(|n| n.4),
                     reponse: faits.reponse_de(d.1, id).map(|r| {
-                        if r.4 { "accepte".into() } else { r.2.clone() }
+                        if r.4 {
+                            "accepte".into()
+                        } else {
+                            r.2.clone()
+                        }
                     }),
                 });
             }
@@ -1358,7 +1390,13 @@ impl PgEnt {
             let ma = famille
                 .then(|| faits.reponse_de(d.1, acteur))
                 .flatten()
-                .map(|r| if r.4 { "accepte".to_string() } else { r.2.clone() });
+                .map(|r| {
+                    if r.4 {
+                        "accepte".to_string()
+                    } else {
+                        r.2.clone()
+                    }
+                });
             let ma_limite = faits.notification_de(d.1, acteur).map(|n| n.4);
             DecisionDto {
                 id: d.1,
@@ -1428,12 +1466,16 @@ impl PgEnt {
                 && decision.as_ref().is_some_and(|d| {
                     d.ma_reponse.is_none()
                         && d.reponse.as_deref() != Some("constatee")
-                        && faits.notification_de(d.id, acteur).is_none_or(|n| maintenant < n.5)
+                        && faits
+                            .notification_de(d.id, acteur)
+                            .is_none_or(|n| maintenant < n.5)
                 }),
             retirer_appel: vivante
                 && demandeur
                 && appel.as_ref().is_some_and(|a| a.etat == "ouvert")
-                && decision.as_ref().is_some_and(|d| d.ma_reponse.as_deref() == Some("refuse")),
+                && decision
+                    .as_ref()
+                    .is_some_and(|d| d.ma_reponse.as_deref() == Some("refuse")),
             preuve_passkey: demandeur && f.passkey_exigee,
             constater: vivante
                 && decideur
@@ -1464,8 +1506,11 @@ impl PgEnt {
                 ferme_le: e.5,
             })
             .collect();
-        let redoublement: Option<(String, bool)> = sqlx::query_as("SELECT accompagnement, document_id IS NOT NULL FROM orn_redoublement WHERE etablissement_id = $1 AND fiche_id = $2")
-            .bind(etab).bind(f.id).fetch_optional(&mut *tx).await.map_err(db)?;
+        // La famille ne découvre le dossier de redoublement qu'avec la décision : une préparation n'annonce rien.
+        let redoublement: Option<(String, bool)> = sqlx::query_as("SELECT accompagnement, document_id IS NOT NULL FROM orn_redoublement WHERE etablissement_id = $1 AND fiche_id = $2 \
+              AND (NOT $3 OR EXISTS (SELECT 1 FROM orn_decision x JOIN orn_destination d ON d.etablissement_id = x.etablissement_id AND d.id = x.destination_id \
+                   WHERE x.etablissement_id = $1 AND x.fiche_id = $2 AND x.remplacee_le IS NULL AND d.nature = 'maintien'))")
+            .bind(etab).bind(f.id).bind(famille).fetch_optional(&mut *tx).await.map_err(db)?;
         Ok(FicheDto {
             id: f.id,
             campagne_id: f.campagne_id,
@@ -1554,9 +1599,7 @@ impl PgEnt {
                 "la direction a tranché un désaccord sur ces vœux : voyez l'établissement",
             ));
         }
-        if papier
-            && !s.remplace_en_ligne
-            && faits.depot(f.id, &s.etape).is_some_and(|d| !d.papier)
+        if papier && !s.remplace_en_ligne && faits.depot(f.id, &s.etape).is_some_and(|d| !d.papier)
         {
             return Err(conflit(
                 "des vœux ont été déposés en ligne : confirmez leur remplacement",
@@ -1677,7 +1720,8 @@ impl PgEnt {
         .await?;
         tx.commit().await.map_err(db)?;
         // Les responsables sans compte reçoivent un lien pour lire la fiche.
-        self.orn_liens_apres_geste(etab, &[f.id], acteur, maintenant).await;
+        self.orn_liens_apres_geste(etab, &[f.id], acteur, maintenant)
+            .await;
         Ok(depot)
     }
 
@@ -1952,7 +1996,8 @@ impl PgEnt {
         }
         tx.commit().await.map_err(db)?;
         for id in &uniques {
-            self.orn_courrier(etab, *id, "fiche", acteur, None, maintenant).await;
+            self.orn_courrier(etab, *id, "fiche", acteur, None, maintenant)
+                .await;
         }
         Ok(uniques.len() as i64)
     }
@@ -2015,13 +2060,7 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
-        let limite = echeance_pour(
-            &mut tx,
-            etab,
-            jour,
-            f.delai_reponse_jours_ouvres,
-        )
-        .await?;
+        let limite = echeance_pour(&mut tx, etab, jour, f.delai_reponse_jours_ouvres).await?;
         if let Some(a) = ancienne {
             sqlx::query(
                 "UPDATE orn_decision SET remplacee_le = $3 WHERE etablissement_id = $1 AND id = $2",
@@ -2052,8 +2091,10 @@ impl PgEnt {
         .await?;
         evenement(&mut tx, etab, types::ORIENTATION_DECISION, &f, acteur).await?;
         tx.commit().await.map_err(db)?;
-        self.orn_liens_apres_geste(etab, &[f.id], acteur, maintenant).await;
-        self.orn_courrier(etab, f.id, "decision", acteur, None, maintenant).await;
+        self.orn_liens_apres_geste(etab, &[f.id], acteur, maintenant)
+            .await;
+        self.orn_courrier(etab, f.id, "decision", acteur, None, maintenant)
+            .await;
         Ok(decision)
     }
 
@@ -2152,7 +2193,8 @@ impl PgEnt {
         }
         if f.passkey_exigee {
             let decision = self.orn_decision_en_cours(etab, &f).await?;
-            self.orn_defi_consommer(etab, f.id, decision, geste, acteur, preuve).await?;
+            self.orn_defi_consommer(etab, f.id, decision, geste, acteur, preuve)
+                .await?;
         }
         // Répondre en ligne vaut ouverture authentifiée.
         self.orn_tracer_ouverture(etab, &f, acteur, maintenant)
@@ -2176,14 +2218,29 @@ impl PgEnt {
                 .notification_de(decision, acteur)
                 .is_some_and(|n| maintenant >= n.5)
         {
-            return Err(conflit("le délai est passé ou l'affaire est déjà transmise : voyez la direction"));
+            return Err(conflit(
+                "le délai est passé ou l'affaire est déjà transmise : voyez la direction",
+            ));
         }
-        self.orn_ecrire_reponse(&mut tx, etab, &f, &faits, Signataire::Compte(acteur), accepte, motif, "en_ligne", None, acteur, maintenant)
-            .await?;
+        self.orn_ecrire_reponse(
+            &mut tx,
+            etab,
+            &f,
+            &faits,
+            Signataire::Compte(acteur),
+            accepte,
+            motif,
+            "en_ligne",
+            None,
+            acteur,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         if !accepte {
             // La procédure d'appel va à celui qui fait appel.
-            self.orn_courrier(etab, f.id, "appel", acteur, Some(acteur), maintenant).await;
+            self.orn_courrier(etab, f.id, "appel", acteur, Some(acteur), maintenant)
+                .await;
         }
         Ok(())
     }
@@ -2231,14 +2288,48 @@ impl PgEnt {
                     self.porteurs_du_droit_conn(conn, etab, Action::OrientationCampagnesGerer)
                         .await?,
                 );
-                prevenir(conn, etab, "orientation.refus", "Une famille refuse une décision d'orientation et fait appel.", f.eleve_id, f.id, format!("orn-refus:{decision}"), &equipe).await?;
+                prevenir(
+                    conn,
+                    etab,
+                    "orientation.refus",
+                    "Une famille refuse une décision d'orientation et fait appel.",
+                    f.eleve_id,
+                    f.id,
+                    format!("orn-refus:{decision}"),
+                    &equipe,
+                )
+                .await?;
                 prevenir(conn, etab, "orientation.procedure_appel", "Votre appel est enregistré. La procédure d'appel est à télécharger dans la fiche de dialogue.", f.eleve_id, f.id, format!("orn-procedure:{decision}"), &auteurs).await?;
                 prevenir(conn, etab, "orientation.procedure_appel", "Un autre responsable fait appel de la décision d'orientation : elle n'est pas définitive.", f.eleve_id, f.id, format!("orn-procedure-autre:{decision}"), &autres).await?;
-                evenement(conn, etab, types::ORIENTATION_APPEL_RECU, f, compte.unwrap_or(saisi_par)).await?;
+                evenement(
+                    conn,
+                    etab,
+                    types::ORIENTATION_APPEL_RECU,
+                    f,
+                    compte.unwrap_or(saisi_par),
+                )
+                .await?;
             }
         } else {
-            prevenir(conn, etab, "orientation.acceptation", "La réponse à la décision d'orientation est enregistrée.", f.eleve_id, f.id, format!("orn-accepte:{decision}:{identite}"), &auteurs).await?;
-            evenement(conn, etab, types::ORIENTATION_REPONSE_DECISION, f, compte.unwrap_or(saisi_par)).await?;
+            prevenir(
+                conn,
+                etab,
+                "orientation.acceptation",
+                "La réponse à la décision d'orientation est enregistrée.",
+                f.eleve_id,
+                f.id,
+                format!("orn-accepte:{decision}:{identite}"),
+                &auteurs,
+            )
+            .await?;
+            evenement(
+                conn,
+                etab,
+                types::ORIENTATION_REPONSE_DECISION,
+                f,
+                compte.unwrap_or(saisi_par),
+            )
+            .await?;
         }
         Ok(())
     }
@@ -2248,7 +2339,10 @@ impl PgEnt {
     async fn orn_decision_en_cours(&self, etab: Uuid, f: &Fiche) -> Result<Uuid, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let faits = Faits::lire(&mut tx, etab, std::slice::from_ref(f)).await?;
-        Ok(faits.decision(f.id).ok_or_else(|| conflit("aucune décision à laquelle répondre"))?.1)
+        Ok(faits
+            .decision(f.id)
+            .ok_or_else(|| conflit("aucune décision à laquelle répondre"))?
+            .1)
     }
 
     /// Le défi à signer avant d'accepter, de contester ou de retirer (§28 C).
@@ -2266,7 +2360,8 @@ impl PgEnt {
         let (f, qui) = self.orn_fiche_pour(etab, acteur, role, id).await?;
         Self::orn_demandeur(&f, qui)?;
         let decision = self.orn_decision_en_cours(etab, &f).await?;
-        self.orn_defi_creer(etab, f.id, decision, geste, acteur).await
+        self.orn_defi_creer(etab, f.id, decision, geste, acteur)
+            .await
     }
 
     async fn orn_identite(
@@ -2312,8 +2407,18 @@ impl PgEnt {
         }
         if let Some(d) = faits.decision(f.id) {
             if faits.notification_de(d.1, compte).is_none() {
-                self.orn_notifier_conn(&mut tx, etab, f, d.1, Signataire::Compte(compte), "ouverture_authentifiee", None, None, maintenant)
-                    .await?;
+                self.orn_notifier_conn(
+                    &mut tx,
+                    etab,
+                    f,
+                    d.1,
+                    Signataire::Compte(compte),
+                    "ouverture_authentifiee",
+                    None,
+                    None,
+                    maintenant,
+                )
+                .await?;
             }
         }
         tx.commit().await.map_err(db)
@@ -2338,13 +2443,7 @@ impl PgEnt {
             .fetch_one(&mut *conn)
             .await
             .map_err(db)?;
-        let limite = echeance_pour(
-            conn,
-            etab,
-            jour,
-            f.delai_reponse_jours_ouvres,
-        )
-        .await?;
+        let limite = echeance_pour(conn, etab, jour, f.delai_reponse_jours_ouvres).await?;
         let (compte, personne) = match qui {
             Signataire::Compte(u) => (Some(u), None),
             Signataire::Personne(p) => (None, Some(p)),
@@ -2438,10 +2537,27 @@ impl PgEnt {
             return Err(conflit("ce responsable a déjà été notifié"));
         }
         let piece = self
-            .orn_ranger_piece(&mut tx, etab, f.eleve_id, "Émargement de la décision d'orientation", &octets, acteur)
+            .orn_ranger_piece(
+                &mut tx,
+                etab,
+                f.eleve_id,
+                "Émargement de la décision d'orientation",
+                &octets,
+                acteur,
+            )
             .await?;
-        self.orn_notifier_conn(&mut tx, etab, &f, decision, qui, "main_propre", Some(piece), Some(acteur), maintenant)
-            .await?;
+        self.orn_notifier_conn(
+            &mut tx,
+            etab,
+            &f,
+            decision,
+            qui,
+            "main_propre",
+            Some(piece),
+            Some(acteur),
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)
     }
 
@@ -2475,21 +2591,53 @@ impl PgEnt {
             || faits.issue(&f, decision) == Some("constatee")
             || faits.appels.iter().any(|a| a.0 == f.id && a.2 != "ouvert")
         {
-            return Err(conflit("une réponse est déjà enregistrée, ou l'affaire est déjà transmise"));
+            return Err(conflit(
+                "une réponse est déjà enregistrée, ou l'affaire est déjà transmise",
+            ));
         }
         let qui = self.orn_titulaire(&mut tx, etab, &f, s.titulaire).await?;
         let piece = self
-            .orn_ranger_piece(&mut tx, etab, f.eleve_id, "Réponse signée à la décision d'orientation", &octets, acteur)
+            .orn_ranger_piece(
+                &mut tx,
+                etab,
+                f.eleve_id,
+                "Réponse signée à la décision d'orientation",
+                &octets,
+                acteur,
+            )
             .await?;
         if faits.notification_de(decision, s.titulaire).is_none() {
-            self.orn_notifier_conn(&mut tx, etab, &f, decision, qui, "main_propre", Some(piece), Some(acteur), maintenant)
-                .await?;
-        }
-        self.orn_ecrire_reponse(&mut tx, etab, &f, &faits, qui, s.accepte, motif, "papier", Some(piece), acteur, maintenant)
+            self.orn_notifier_conn(
+                &mut tx,
+                etab,
+                &f,
+                decision,
+                qui,
+                "main_propre",
+                Some(piece),
+                Some(acteur),
+                maintenant,
+            )
             .await?;
+        }
+        self.orn_ecrire_reponse(
+            &mut tx,
+            etab,
+            &f,
+            &faits,
+            qui,
+            s.accepte,
+            motif,
+            "papier",
+            Some(piece),
+            acteur,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         if !s.accepte {
-            self.orn_courrier(etab, f.id, "appel", acteur, Some(s.titulaire), maintenant).await;
+            self.orn_courrier(etab, f.id, "appel", acteur, Some(s.titulaire), maintenant)
+                .await;
         }
         Ok(())
     }
@@ -2523,7 +2671,14 @@ impl PgEnt {
         }
         sqlx::query("INSERT INTO orn_reponse_decision (id, etablissement_id, decision_id, repondu_par, sens, motif, le, mode) VALUES ($1,$2,$3,$4,'constatee',$5,$6,'constat')")
             .bind(Uuid::new_v4()).bind(etab).bind(decision).bind(acteur).bind(motif).bind(maintenant).execute(&mut *tx).await.map_err(db)?;
-        evenement(&mut tx, etab, types::ORIENTATION_REPONSE_DECISION, &f, acteur).await?;
+        evenement(
+            &mut tx,
+            etab,
+            types::ORIENTATION_REPONSE_DECISION,
+            &f,
+            acteur,
+        )
+        .await?;
         tx.commit().await.map_err(db)
     }
 
@@ -2543,7 +2698,8 @@ impl PgEnt {
         Self::orn_demandeur(&f, qui)?;
         if f.passkey_exigee {
             let decision = self.orn_decision_en_cours(etab, &f).await?;
-            self.orn_defi_consommer(etab, f.id, decision, "retirer", acteur, preuve).await?;
+            self.orn_defi_consommer(etab, f.id, decision, "retirer", acteur, preuve)
+                .await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let f = charger_fiche(&mut tx, etab, f.id, true).await?;
@@ -2570,7 +2726,17 @@ impl PgEnt {
             .into_iter()
             .filter(|u| *u != acteur)
             .collect();
-        prevenir(&mut tx, etab, "orientation.procedure_appel", "Un responsable a retiré son appel sur la décision d'orientation.", f.eleve_id, f.id, format!("orn-retrait:{decision}:{acteur}"), &autres).await?;
+        prevenir(
+            &mut tx,
+            etab,
+            "orientation.procedure_appel",
+            "Un responsable a retiré son appel sur la décision d'orientation.",
+            f.eleve_id,
+            f.id,
+            format!("orn-retrait:{decision}:{acteur}"),
+            &autres,
+        )
+        .await?;
         evenement(&mut tx, etab, types::ORIENTATION_APPEL_RETIRE, &f, acteur).await?;
         tx.commit().await.map_err(db)
     }
@@ -2683,7 +2849,8 @@ impl PgEnt {
         .await?;
         evenement(&mut tx, etab, types::ORIENTATION_APPEL_DECIDE, &f, acteur).await?;
         tx.commit().await.map_err(db)?;
-        self.orn_courrier(etab, f.id, "fiche", acteur, None, maintenant).await;
+        self.orn_courrier(etab, f.id, "fiche", acteur, None, maintenant)
+            .await;
         Ok(())
     }
 
@@ -2708,7 +2875,10 @@ impl PgEnt {
 }
 
 /// Le PDF d'une vue : titre, nom du fichier et octets.
-pub(crate) fn pdf_de_la_vue(f: &FicheDto, sorte: &str) -> Result<(&'static str, String, Vec<u8>), EntDbError> {
+pub(crate) fn pdf_de_la_vue(
+    f: &FicheDto,
+    sorte: &str,
+) -> Result<(&'static str, String, Vec<u8>), EntDbError> {
     let lignes = lignes_pdf(f, sorte)?;
     let titre = match sorte {
         "decision" => "Notification de la décision d'orientation",
@@ -2728,7 +2898,11 @@ pub(crate) fn pdf_de_la_vue(f: &FicheDto, sorte: &str) -> Result<(&'static str, 
 
 /// Les lignes du document demandé ; la première est son titre.
 fn lignes_pdf(f: &FicheDto, sorte: &str) -> Result<Vec<String>, EntDbError> {
-    let jour = |d: DateTime<Utc>| domain_eleve::horloge::date_paris(d).format("%d/%m/%Y").to_string();
+    let jour = |d: DateTime<Utc>| {
+        domain_eleve::horloge::date_paris(d)
+            .format("%d/%m/%Y")
+            .to_string()
+    };
     let mut l = vec![
         String::new(),
         format!(
@@ -2834,7 +3008,11 @@ fn lignes_pdf(f: &FicheDto, sorte: &str) -> Result<Vec<String>, EntDbError> {
                 l.push(format!(
                     "Appel reçu le {}.{}",
                     jour(a.demande_le),
-                    if a.motif_famille.is_empty() { String::new() } else { format!(" Motif : {}", a.motif_famille) }
+                    if a.motif_famille.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" Motif : {}", a.motif_famille)
+                    }
                 ));
                 if let Some(c) = &a.commission {
                     l.push(format!(
@@ -2871,7 +3049,11 @@ fn lignes_pdf(f: &FicheDto, sorte: &str) -> Result<Vec<String>, EntDbError> {
 }
 
 /// La première étape de saisie ouverte à l'instant donné.
-pub(crate) fn etape_de_saisie(faits: &Faits, campagne: Uuid, maintenant: DateTime<Utc>) -> Option<String> {
+pub(crate) fn etape_de_saisie(
+    faits: &Faits,
+    campagne: Uuid,
+    maintenant: DateTime<Utc>,
+) -> Option<String> {
     ["demande_definitive", "demande_provisoire"]
         .into_iter()
         .find(|n| {
@@ -3034,9 +3216,19 @@ async fn lire_appel(
     let Some(a) = a else { return Ok(None) };
     let pieces: Vec<(Uuid, String, Option<NaiveDate>)> = sqlx::query_as("SELECT id, libelle, recue_le FROM orn_appel_piece WHERE etablissement_id = $1 AND appel_id = $2 ORDER BY cree_le, id")
         .bind(etab).bind(a.0).fetch_all(&mut *conn).await.map_err(db)?;
-    let auteur: Option<Uuid> = sqlx::query_scalar("SELECT demande_par FROM orn_appel WHERE etablissement_id = $1 AND id = $2")
-        .bind(etab).bind(a.0).fetch_one(&mut *conn).await.map_err(db)?;
-    let motif = if famille.is_none_or(|u| auteur == Some(u)) { a.2 } else { String::new() };
+    let auteur: Option<Uuid> = sqlx::query_scalar(
+        "SELECT demande_par FROM orn_appel WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(a.0)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    let motif = if famille.is_none_or(|u| auteur == Some(u)) {
+        a.2
+    } else {
+        String::new()
+    };
     Ok(Some(AppelDto {
         id: a.0,
         etat: a.1,
