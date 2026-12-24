@@ -356,6 +356,20 @@ fn jours_ouvres(du: NaiveDate, au: NaiveDate) -> i64 {
     du.iter_days().take_while(|j| *j <= au).filter(|j| j.weekday().number_from_monday() <= 5).count() as i64
 }
 
+/// Jours ouvrés couverts par des périodes triées par début : un jour commun à deux périodes ne compte qu'une fois.
+fn jours_couverts(periodes: impl Iterator<Item = (NaiveDate, NaiveDate)>) -> i64 {
+    let mut jours = 0;
+    let mut couvert: Option<NaiveDate> = None;
+    for (du, au) in periodes {
+        let debut = couvert.map_or(du, |f| du.max(f.succ_opt().unwrap_or(f)));
+        if debut <= au {
+            jours += jours_ouvres(debut, au);
+            couvert = Some(au);
+        }
+    }
+    jours
+}
+
 /// Contrôle des stages des candidats rattachés à une classe BTS (lecture seule).
 async fn stages_classe(
     conn: &mut sqlx::PgConnection,
@@ -403,8 +417,8 @@ async fn stages_classe(
         let par_annee = exigences.iter().find(|(v, a, _)| v == famille && *a == Some(annee_formation));
         // Sans année, l'exigence porte sur toute la formation : on compte les deux années et on ne juge qu'en deuxième.
         let total = exigences.iter().find(|(v, a, _)| v == famille && a.is_none()).filter(|_| par_annee.is_none());
-        let periodes: Vec<(NaiveDate, NaiveDate)> = sqlx::query_as(
-            "SELECT DISTINCT p.du, p.au FROM ent_stage_periode p
+        let periodes: Vec<(NaiveDate, NaiveDate, bool)> = sqlx::query_as(
+            "SELECT DISTINCT p.du, p.au, p.annee_id = $2 FROM ent_stage_periode p
                JOIN ent_stage_periode_public x ON x.etablissement_id = p.etablissement_id AND x.periode_id = p.id
               WHERE p.etablissement_id = $1 AND ($5 OR p.annee_id = $2) AND p.dispositif_code = 'stage_sts'
                 AND (x.eleve_id = $3 OR x.classe_id = $4
@@ -421,16 +435,8 @@ async fn stages_classe(
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
-        // Des périodes qui se chevauchent ne comptent chaque jour qu'une fois.
-        let mut jours = 0;
-        let mut couvert: Option<NaiveDate> = None;
-        for (du, au) in periodes {
-            let debut = couvert.map_or(du, |f| du.max(f.succ_opt().unwrap_or(f)));
-            if debut <= au {
-                jours += jours_ouvres(debut, au);
-                couvert = Some(au);
-            }
-        }
+        let jours = jours_couverts(periodes.iter().map(|(du, au, _)| (*du, *au)));
+        let jours_annee = jours_couverts(periodes.iter().filter(|p| p.2).map(|(du, au, _)| (*du, *au)));
         let sans_objet = apprenti || voie == "apprentissage";
         let minimum = if sans_objet || matches!(voie.as_str(), "distance" | "individuel") {
             None
@@ -447,8 +453,8 @@ async fn stages_classe(
             semaines_dixiemes: dixiemes,
             minimum_semaines: minimum,
             sous_minimum: minimum.is_some_and(|m| dixiemes < i64::from(m) * 10),
-            gratification: !sans_objet && jours > 44,
-            plafond: !sans_objet && jours > 132,
+            gratification: !sans_objet && jours_annee > 44,
+            plafond: !sans_objet && jours_annee > 132,
             sans_objet,
         });
     }
@@ -650,6 +656,20 @@ impl PgEnt {
             .await
             .map_err(db)?;
         let naissance: Option<NaiveDate> = e.get("date_naissance");
+        let par_le_chef: bool = match crate::personnels::agent_du_user_tx(&mut tx, etab, acteur).await? {
+            Some(agent) => sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM ent_agent_fonction af JOIN ent_fonction f ON f.id = af.fonction_id
+                                 WHERE af.etablissement_id = $1 AND af.agent_id = $2 AND f.code = 'chef_etablissement'
+                                   AND af.annule_le IS NULL AND af.du <= $3 AND (af.au IS NULL OR af.au >= $3))",
+            )
+            .bind(etab)
+            .bind(agent)
+            .bind(jour)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?,
+            None => false,
+        };
         let contenu = ContenuAttestation {
             etablissement: etablissement.unwrap_or_default(),
             etudiant: format!("{} {}", e.get::<String, _>("prenom"), e.get::<String, _>("nom")),
@@ -659,6 +679,7 @@ impl PgEnt {
             conseil_le: n.conseil_consulte_le,
             delivree_le: jour,
             signataire: signataire.flatten().unwrap_or_default(),
+            par_le_chef,
             lignes: lignes.iter().map(|l| (l.unite_code.clone(), l.libelle.clone(), l.coefficient_centiemes, l.credits)).collect(),
             total,
         };
@@ -878,7 +899,7 @@ impl PgEnt {
               (SELECT count(*) FROM ent_bts_ccf_lien l JOIN ent_exa_ccf_situation s ON s.etablissement_id = l.etablissement_id AND s.id = l.situation_id
                     JOIN ent_exa_epreuve ep ON ep.etablissement_id = s.etablissement_id AND ep.id = s.epreuve_id
                     JOIN ent_exa_session es ON es.etablissement_id = ep.etablissement_id AND es.id = ep.session_id AND es.etat <> 'annulee'
-                  WHERE l.etablissement_id = $1 AND s.etat = 'prevue' AND s.prevue_le::date BETWEEN $2 AND $2 + 30) AS ccf,
+                  WHERE l.etablissement_id = $1 AND s.etat = 'prevue' AND ent_aujourdhui_etab($1, s.prevue_le) BETWEEN $2 AND $2 + 30) AS ccf,
               (SELECT count(*) FROM ent_bts_habilitation WHERE etablissement_id = $1 AND retire_le IS NULL AND au IS NOT NULL
                   AND au >= $2 AND au <= $2 + $3::int4) AS echeances,
               (SELECT count(*) FROM ent_bts_benefice b WHERE b.etablissement_id = $1 AND b.renonce_le IS NULL AND EXISTS (
@@ -998,7 +1019,7 @@ impl PgEnt {
                 "SELECT DISTINCT s.libelle, s.prevue_le FROM ent_bts_ccf_lien l
                    JOIN ent_exa_ccf_situation s ON s.etablissement_id = l.etablissement_id AND s.id = l.situation_id AND s.etat = 'prevue'
                    JOIN ent_exa_candidat x ON x.etablissement_id = s.etablissement_id AND x.epreuve_id = s.epreuve_id AND x.eleve_id = $2 AND x.retire_le IS NULL
-                  WHERE l.etablissement_id = $1 AND s.prevue_le::date >= $3 ORDER BY s.prevue_le",
+                  WHERE l.etablissement_id = $1 AND ent_aujourdhui_etab($1, s.prevue_le) >= $3 ORDER BY s.prevue_le",
             )
             .bind(etab)
             .bind(eleve)
@@ -1096,6 +1117,8 @@ struct ContenuAttestation {
     conseil_le: NaiveDate,
     delivree_le: NaiveDate,
     signataire: String,
+    /// Faux : un délégué signe « pour le chef d'établissement ».
+    par_le_chef: bool,
     /// (unité, libellé, coefficient en centièmes, crédits).
     lignes: Vec<(String, String, i32, i16)>,
     total: i16,
@@ -1133,7 +1156,8 @@ fn rendre_attestation(c: &ContenuAttestation) -> Vec<u8> {
     t.lignes.push(Ligne::grasse(vec![String::new(), "Total".into(), String::new(), c.total.to_string()]));
     d.tableau(&t);
     d.paragraphe(&format!("Conseil de classe consulté le {}.", fr(c.conseil_le)));
-    d.paragraphe(&format!("Fait le {}. Le chef d'établissement : {}", fr(c.delivree_le), c.signataire));
+    let qualite = if c.par_le_chef { "Le chef d'établissement :" } else { "Pour le chef d'établissement," };
+    d.paragraphe(&format!("Fait le {}. {qualite} {}", fr(c.delivree_le), c.signataire));
     d.octets()
 }
 
@@ -1152,6 +1176,15 @@ mod tests {
     }
 
     #[test]
+    fn jours_de_stage_par_annee() {
+        let j = |a, m, d| NaiveDate::from_ymd_opt(a, m, d).unwrap();
+        // Deux stages de six semaines sur deux années : 60 jours au total, 30 par année (sous le seuil de gratification).
+        let p = [(j(2027, 1, 4), j(2027, 2, 12)), (j(2028, 1, 3), j(2028, 2, 11))];
+        assert_eq!(jours_couverts(p.into_iter()), 60);
+        assert_eq!(jours_couverts(p.into_iter().skip(1)), 30);
+    }
+
+    #[test]
     fn attestation_deterministe_et_lisible() {
         let c = ContenuAttestation {
             etablissement: "Lycée".into(),
@@ -1162,6 +1195,7 @@ mod tests {
             conseil_le: j(2027, 6, 1),
             delivree_le: j(2027, 6, 30),
             signataire: "Direction".into(),
+            par_le_chef: false,
             lignes: vec![("U1".into(), "Culture".into(), 400, 14)],
             total: 14,
         };

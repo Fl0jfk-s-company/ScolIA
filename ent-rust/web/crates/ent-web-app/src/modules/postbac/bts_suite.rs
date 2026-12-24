@@ -361,7 +361,7 @@ fn Dossier(eleve: Uuid, referentiel: Uuid, specialite: String) -> impl IntoView 
                             let aid = a.id;
                             view! {
                                 <li>
-                                    {format!("{} · {} crédits · délivrée le {}{}", a.specialite_code, a.total_credits, a.delivree_le.date_naive(), if a.remplacee { " · remplacée" } else { "" })}
+                                    {format!("{} · {} crédits · délivrée le {}{}", a.specialite_code, a.total_credits, crate::noyau::temps::date_longue(crate::noyau::temps::a_paris(a.delivree_le).date()), if a.remplacee { " · remplacée" } else { "" })}
                                     " "<Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(move |_| {
                                         ecr.lancer(async move {
                                             let o = session::client().bts_attestation_pdf(aid).await?;
@@ -580,7 +580,7 @@ pub fn PageMonBts() -> impl IntoView {
                         {(!m.attestations.is_empty()).then(|| view! {
                             <h3>"Attestations"</h3>
                             <ul>{m.attestations.into_iter().map(|a| { let aid = a.id; view! {
-                                <li>{format!("Délivrée le {} : {} crédits{}", a.delivree_le.date_naive(), a.total_credits, if a.remplacee { " (remplacée)" } else { "" })}
+                                <li>{format!("Délivrée le {} : {} crédits{}", crate::noyau::temps::date_longue(crate::noyau::temps::a_paris(a.delivree_le).date()), a.total_credits, if a.remplacee { " (remplacée)" } else { "" })}
                                     " "<Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(move |_| {
                                         ecr.lancer(async move {
                                             let o = session::client().bts_attestation_pdf(aid).await?;
