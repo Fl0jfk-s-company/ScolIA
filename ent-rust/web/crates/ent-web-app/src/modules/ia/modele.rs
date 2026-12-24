@@ -231,33 +231,55 @@ pub fn phrase_proteges(n: u32) -> Option<String> {
     }
 }
 
-/// Exemples de questions, chacun avec les droits dont **un seul** suffit à le proposer. Affichage seulement : le serveur décide.
-const SUGGESTIONS: &[(&[&str], &str)] = &[
-    (
-        &["eleves.annuaire", "eleves.lire"],
-        "Combien d'élèves par niveau ?",
-    ),
-    (&["appel.verifier"], "Quels appels manquent aujourd'hui ?"),
-    (
-        &["absences.lire"],
-        "Absences non justifiées des 3e depuis 7 jours ?",
-    ),
-    (
-        &["absences.lire"],
-        "Quels élèves de 4e ont le plus de retards ?",
-    ),
-    (&["notes.lire"], "Quelle est la moyenne par niveau ?"),
-    (&["notes.lire"], "Quels élèves de 3e sont en difficulté ?"),
-    (&["facturation.lire"], "Factures impayées ?"),
-    (&["eleves.gerer"], "Combien d'élèves sans compte ?"),
-    (&["discipline.alertes.lire"], "Alertes CPE ouvertes ?"),
-];
+/// Portée qu'exige le serveur pour répondre : certaines questions se limitent au périmètre de la personne (ses classes),
+/// les autres demandent le droit sur tout l'établissement.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Portee {
+    Perimetre,
+    Etablissement,
+}
 
-pub fn suggestions(a: impl Fn(&str) -> bool) -> Vec<&'static str> {
+/// Exemples de questions, chacun avec les droits dont **un seul** suffit à le proposer. Affichage seulement : le serveur décide.
+const SUGGESTIONS: &[(Portee, &[&str], &str)] = {
+    use Portee::{Etablissement as E, Perimetre as P};
+    &[
+        (
+            P,
+            &["eleves.annuaire", "eleves.lire"],
+            "Combien d'élèves par niveau ?",
+        ),
+        (
+            E,
+            &["appel.verifier"],
+            "Quels appels manquent aujourd'hui ?",
+        ),
+        (
+            P,
+            &["absences.lire"],
+            "Absences non justifiées des 3e depuis 7 jours ?",
+        ),
+        (
+            P,
+            &["absences.lire"],
+            "Quels élèves de 4e ont le plus de retards ?",
+        ),
+        (E, &["notes.lire"], "Quelle est la moyenne par niveau ?"),
+        (
+            E,
+            &["notes.lire"],
+            "Quels élèves de 3e sont en difficulté ?",
+        ),
+        (E, &["facturation.lire"], "Factures impayées ?"),
+        (E, &["eleves.gerer"], "Combien d'élèves sans compte ?"),
+        (E, &["discipline.alertes.lire"], "Alertes CPE ouvertes ?"),
+    ]
+};
+
+pub fn suggestions(a: impl Fn(&str, Portee) -> bool) -> Vec<&'static str> {
     SUGGESTIONS
         .iter()
-        .filter(|(droits, _)| droits.iter().any(|d| a(d)))
-        .map(|(_, q)| *q)
+        .filter(|(portee, droits, _)| droits.iter().any(|d| a(d, *portee)))
+        .map(|(_, _, q)| *q)
         .collect()
 }
 
@@ -460,8 +482,10 @@ mod tests_questions {
 
     #[test]
     fn les_exemples_suivent_les_droits() {
-        assert!(suggestions(|_| false).is_empty());
-        let vs = suggestions(|d| d == "absences.lire");
+        assert!(suggestions(|_, _| false).is_empty());
+        let vs = suggestions(|d, p| {
+            d == "absences.lire" || (d == "notes.lire" && p == Portee::Perimetre)
+        });
         assert!(
             !vs.is_empty()
                 && vs

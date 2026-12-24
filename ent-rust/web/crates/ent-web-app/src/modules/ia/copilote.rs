@@ -6,7 +6,7 @@ use ent_web_api::ia_types::ReponseCopiloteDto;
 use ent_web_ui::{Alerte, Bouton, ChampTexte, Niveau, Variante};
 use leptos::prelude::*;
 
-use super::modele::{eleves_de_la_reponse, suggestions};
+use super::modele::{eleves_de_la_reponse, suggestions, Portee};
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::message_echec;
 use crate::noyau::session;
@@ -37,7 +37,14 @@ pub fn QuestionEtablissement() -> impl IntoView {
         ev.prevent_default();
         demander(question.get_untracked());
     };
-    let exemples = Memo::new(move |_| moteur.with(|m| suggestions(|d| m.a(d))));
+    let exemples = Memo::new(move |_| {
+        moteur.with(|m| {
+            suggestions(|d, p| match p {
+                Portee::Perimetre => m.a(d),
+                Portee::Etablissement => m.a_etablissement(d),
+            })
+        })
+    });
     view! {
         <Show when=move || !exemples.get().is_empty()>
             <section class="classe-section ia-section" aria-labelledby="ia-question">
