@@ -1,6 +1,6 @@
-# Rendez-vous d'inscription et portes ouvertes — état au 2026-12-24 (en pause, non vérifié)
+# Rendez-vous d'inscription et portes ouvertes — état au 2026-12-24 (vérifié en local)
 
-Branche `claude/rdv-inscription-portes-ouvertes`, partie de `ENT` (cbb7e1e). Aucune PR.
+Branche `claude/rdv-inscription-portes-ouvertes`, à jour d'`ENT` (bcd3d66). Aucune PR.
 
 ## Écrit
 - Base : migration `6471` (créneaux, rendez-vous, portes ouvertes, liens secrets, file d'envoi ; RLS).
@@ -18,17 +18,24 @@ Branche `claude/rdv-inscription-portes-ouvertes`, partie de `ENT` (cbb7e1e). Auc
 - Le rendez-vous se rattache au dossier existant. « Dossier obligatoire » est réglable par direction, coché par défaut.
 - Droits existants seulement : `inscriptions.gerer`, et `accueil.visiteurs` pour le jour J.
 
-## Vérifié / non vérifié
-- `cargo check -p ent-db` a réussi (avant l'ajout des tests et du branchement API).
-- `cargo fmt` non appliqué : le lancer avec la version épinglée (Rust 1.99.0, `scripts/formatage-backend.sh`), la version
-  `stable` du conteneur reformate tout le dépôt.
-- **Jamais compilé** : `ent-api`, `ent-web-server`, `ent-web-api`, `ent-web-app`, Android, iOS (pas de Swift ici).
-- **Jamais exécuté** : les tests. La compilation des tests d'`ent-db` est tuée faute de mémoire (15 Go, sans swap),
-  même en `-j 1` sans informations de débogage : ajouter du swap ou passer par le portier.
-- Migration 6471 jamais appliquée sur une base neuve.
+- Conservation réglable (1 à 60 mois, 12 par défaut) par direction et par édition ; purge horaire ; les messages sont
+  vidés après envoi et supprimés après 30 jours.
+- La fratrie signalée respecte la confidentialité renforcée ; les avis des familles sont réservés à `inscriptions.gerer` ;
+  réglages, annulations, déplacements et export sont journalisés.
+
+## Vérifié (Rust 1.99.0)
+- `ent-db` : tests du lot (en mode RLS normal et strict), gardes RLS, `search_path`, registre, restauration, isolation SQL.
+- `ent-api` : `separation`, `recette_securite_3`, contrat des routes. Deux cas de ces suites échouent quand les tests
+  tournent en parallèle et passent un par un, comme en CI.
+- `clippy -D warnings` (serveur et web), tests des crates web, build complet `cargo leptos` avec hydratation.
+- Android : tests du cœur (568).
+- Essai à l'écran sur le jeu de labo : création d'une édition, grille, ouverture, inscription d'une famille, direction et
+  créneaux de rendez-vous.
+
+## Non vérifié
+- iOS (pas de Swift dans l'environnement) et module `:app` d'Android (pas de SDK) : à compiler en CI.
+- La suite complète d'`ent-db` et d'`ent-api` n'a pas été rejouée, seulement les tests ci-dessus.
+- La réservation d'un rendez-vous par une famille est couverte par les tests, pas rejouée à l'écran (code par e-mail).
 
 ## Reste
-1. Compiler serveur et web, lancer les tests, `clippy`, gardes statiques (isolation SQL, registre des tables,
-   périmètre de reprise `ent-reprise`, registre des modules mobiles).
-2. Purge des visiteurs et rendez-vous anciens (durée de conservation à fixer).
-3. Rattachement des visites à l'entonnoir de contacts (INS-20, INS-23), non traité.
+Rattachement des visites à l'entonnoir de contacts (INS-20, INS-23), non traité.

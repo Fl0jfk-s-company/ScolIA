@@ -216,7 +216,7 @@ async fn routeur_complet_avec(taches: bool) -> Result<(Router, SocketAddr), Stri
         tokio::spawn(async move {
             let mut tour: u32 = 0;
             loop {
-                if tour % 720 == 0 {
+                if tour % 120 == 0 {
                     if let Err(e) = ent.demander_reconfirmations_rdv_insc().await {
                         eprintln!("reconfirmation des rendez-vous d'inscription : {e}");
                     }
@@ -228,7 +228,7 @@ async fn routeur_complet_avec(taches: bool) -> Result<(Router, SocketAddr), Stri
                 if let Err(e) = ent.expedier_envois_accueil_public(50).await {
                     eprintln!("expédition des envois d'accueil : {e}");
                 }
-                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
             }
         });
         let ent = state.ent.clone();

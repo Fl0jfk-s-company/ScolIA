@@ -90,7 +90,7 @@ pub fn PageRendezVousInscription() -> impl IntoView {
     let (client, lien) = contexte();
     view! {
         <Title text="Rendez-vous d'inscription"/>
-        <main class="pile" id="contenu">
+        <main id="contenu" class="page page--etroite">
             <h1>"Rendez-vous d'inscription"</h1>
             {move || match (client.get(), lien.get()) {
                 (None, _) => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
@@ -386,7 +386,7 @@ pub fn PagePortesOuvertes() -> impl IntoView {
     let (client, lien) = contexte();
     view! {
         <Title text="Portes ouvertes"/>
-        <main class="pile" id="contenu">
+        <main id="contenu" class="page page--etroite">
             <h1>"Portes ouvertes"</h1>
             {move || match (client.get(), lien.get()) {
                 (None, _) => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
