@@ -72,6 +72,8 @@ pub const MES_DOCUMENTS: &str = "/web/mes-documents";
 pub const IDENTITE_DOCUMENTS: &str = "/web/documents/identite";
 pub const AUTOMATISMES: &str = "/web/automatismes";
 pub const TRANSVERSAUX: &str = "/web/transversaux";
+pub const SPECIALITES: &str = "/web/specialites";
+pub const REPARTITION: &str = "/web/repartition";
 /// Activités périscolaires et transports (socle 43, lots P0 et T0).
 pub const PERISCOLAIRE: &str = "/web/periscolaire";
 pub const ACTIVITES_ENFANT: &str = "/web/activites-enfant";
@@ -755,6 +757,16 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             IMPRIMES,
             NomIcone::Messages,
         ));
+    }
+    if droits.personnel || droits.portail_famille || droits.mes_absences {
+        v.push(entree(
+            "Découverte des spécialités",
+            SPECIALITES,
+            NomIcone::Agenda,
+        ));
+    }
+    if droits.personnel || droits.portail_famille {
+        v.push(entree("Répartition des classes", REPARTITION, NomIcone::Personne));
     }
     if droits.personnel {
         v.push(entree(

@@ -747,6 +747,9 @@ pub mod personnels_depart;
 pub mod auto_taches;
 pub mod automatismes;
 mod transversaux;
+mod specialites;
+mod repartition;
+mod repartition_calcul;
 pub mod regles_auto;
 pub mod regles_auto_db;
 pub mod periscolaire;
@@ -1691,6 +1694,10 @@ mod tests_voyages_v0a;
 mod tests_automatismes;
 #[cfg(all(test, feature = "labo"))]
 mod tests_transversaux;
+#[cfg(all(test, feature = "labo"))]
+mod tests_specialites;
+#[cfg(all(test, feature = "labo"))]
+mod tests_repartition;
 #[cfg(all(test, feature = "labo"))]
 mod tests_portail_p1;
 #[cfg(all(test, feature = "labo"))]

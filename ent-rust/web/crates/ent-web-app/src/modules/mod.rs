@@ -17,6 +17,8 @@ pub mod apprentissage_suivi;
 pub mod assiduite_vs;
 pub mod automatismes;
 pub mod transversaux;
+pub mod specialites;
+pub mod repartition;
 pub mod bourses;
 pub mod cahier;
 pub mod calendrier_structure;

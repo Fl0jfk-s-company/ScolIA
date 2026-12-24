@@ -23,6 +23,8 @@ pub mod assiduite;
 pub mod auth;
 pub mod automatismes;
 pub mod transversaux;
+pub mod specialites;
+pub mod repartition;
 pub mod bulletin_reglages;
 pub mod cahier;
 pub mod cahier_c10;

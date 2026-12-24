@@ -199,6 +199,8 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("competences/eleves/:id") view=modules::competences_suivi::PageSuiviEleve/>
                         // Socle 31 (AU2) : ce que ScolIA fait automatiquement.
                         <Route path=path!("automatismes") view=modules::automatismes::PageAutomatismes/>
+                        <Route path=path!("repartition") view=modules::repartition::PageRepartition/>
+                        <Route path=path!("specialites") view=modules::specialites::PageSpecialites/>
                         <Route path=path!("transversaux") view=modules::transversaux::PageTransversaux/>
                     </ParentRoute>
                     <Route path=path!("amenagements") view=modules::amenagements::PageAmenagements/>

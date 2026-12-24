@@ -15,6 +15,8 @@ pub mod flux_limite;
 mod dossier;
 mod automatismes;
 mod transversaux;
+mod specialites;
+mod repartition;
 mod periscolaire;
 mod personnels;
 mod personnels_delegations;

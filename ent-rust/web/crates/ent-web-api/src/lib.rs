@@ -134,6 +134,8 @@ mod alertes_suivi;
 mod appel_hors_ligne;
 mod automatismes;
 mod transversaux;
+mod specialites;
+mod repartition;
 mod dispenses_presence;
 mod dossier_annuel;
 pub mod internat;
