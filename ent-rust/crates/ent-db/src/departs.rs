@@ -232,7 +232,8 @@ impl PgEnt {
                         AND l.eleve_id = p.eleve_id AND l.user_id = p.cree_par LIMIT 1) AS annonce_par,
                     (SELECT count(*) FROM ent_eleve_lien_actif l
                       WHERE l.etablissement_id = p.etablissement_id AND l.eleve_id = p.eleve_id
-                        AND l.autorite_parentale) > 1 AS partagee,
+                        AND l.autorite_parentale) > 1
+                      AND NOT coalesce(ent_eleve_est_majeur(el.date_naissance, el.date_naissance_precision, el.date_naissance_statut, ent_aujourdhui_etab(p.etablissement_id)), false) AS partagee,
                     (SELECT count(*) FROM ent_pret x JOIN ent_personne pe
                         ON pe.id = x.emprunteur_personne_id AND pe.etablissement_id = x.etablissement_id
                       WHERE x.etablissement_id = p.etablissement_id AND pe.eleve_id = p.eleve_id AND x.etat = 'ouvert') AS livres,
@@ -364,7 +365,9 @@ impl PgEnt {
                FROM ent_eleve_lien_famille_sollicitable l
                JOIN ent_personne pe ON pe.id = l.personne_id AND pe.etablissement_id = l.etablissement_id
                LEFT JOIN ent_user u ON u.id = l.user_id
-              WHERE l.etablissement_id = $1 AND l.eleve_id = $2
+               JOIN ent_eleve el ON el.id = l.eleve_id AND el.etablissement_id = l.etablissement_id
+              WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.autorite_parentale
+                AND NOT coalesce(ent_eleve_est_majeur(el.date_naissance, el.date_naissance_precision, el.date_naissance_statut, ent_aujourdhui_etab($1)), false)
                 AND ($3::uuid IS NULL OR l.user_id IS DISTINCT FROM $3)
                 AND coalesce(u.email, pe.email) IS NOT NULL",
         )
@@ -455,8 +458,11 @@ impl PgEnt {
             return Err(conflit());
         }
         let partagee: bool = sqlx::query_scalar(
-            "SELECT count(*) > 1 FROM ent_eleve_lien_actif
-              WHERE etablissement_id = $1 AND eleve_id = $2 AND autorite_parentale",
+            // Un élève majeur part de lui-même : l'accord d'un parent ne se demande plus.
+            "SELECT (SELECT count(*) > 1 FROM ent_eleve_lien_actif
+                      WHERE etablissement_id = $1 AND eleve_id = $2 AND autorite_parentale)
+                AND NOT coalesce((SELECT ent_eleve_est_majeur(el.date_naissance, el.date_naissance_precision, el.date_naissance_statut, ent_aujourdhui_etab(el.etablissement_id))
+                                    FROM ent_eleve el WHERE el.etablissement_id = $1 AND el.id = $2), false)",
         )
         .bind(etab)
         .bind(eleve)

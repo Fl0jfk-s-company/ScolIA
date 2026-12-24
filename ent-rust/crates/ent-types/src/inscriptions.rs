@@ -690,7 +690,6 @@ pub struct DepartDto {
     pub date_depart: NaiveDate,
     pub motif: Option<String>,
     pub etablissement_accueil: Option<String>,
-    /// Deux responsables au moins ont l'autorité parentale : vérifier l'accord de l'autre.
     /// Déclaration d'origine de la famille (la saisie du secrétariat ne l'efface pas).
     #[serde(default)]
     pub annonce_par: Option<String>,
@@ -698,6 +697,7 @@ pub struct DepartDto {
     pub date_annoncee: Option<NaiveDate>,
     #[serde(default)]
     pub motif_annonce: Option<String>,
+    /// Deux responsables au moins ont l'autorité parentale : vérifier l'accord de l'autre.
     pub autorite_partagee: bool,
     pub lignes: Vec<DepartLigneDto>,
 }

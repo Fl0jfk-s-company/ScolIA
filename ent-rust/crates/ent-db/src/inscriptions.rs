@@ -4295,7 +4295,7 @@ const SQL_DEPOSANT_LIE: &str = "(d.eleve_id IS NULL
     OR EXISTS (SELECT 1 FROM ent_personne pe
                  JOIN ent_eleve el ON el.id = pe.eleve_id AND el.etablissement_id = pe.etablissement_id
                 WHERE pe.etablissement_id = d.etablissement_id AND pe.eleve_id = d.eleve_id
-                  AND el.date_naissance <= CURRENT_DATE - interval '18 years'
+                  AND ent_eleve_est_majeur(el.date_naissance, el.date_naissance_precision, el.date_naissance_statut, ent_aujourdhui_etab(d.etablissement_id))
                   AND lower(pe.email) = lower(d.deposant_email)))";
 
 /// Dossiers d'une relance : ceux dont il manque des pièces obligatoires, pas bloqués, pas
