@@ -40,6 +40,7 @@ mod cahier_c7;
 mod cahier_c8;
 mod cahier_c9;
 mod cdi;
+mod collegues;
 mod communication;
 mod communication_s28;
 mod communication_suivi;
@@ -195,6 +196,10 @@ pub use alertes_suivi::{
 pub use appel_hors_ligne::ConflitHorsLigne;
 pub use assiduite::FiltreEpisodesApi;
 pub use cahier::depot_fichier;
+pub use collegues::{
+    Collegue, ConversationCollegue, DetailCollegue, MembreCollegue, MessageCollegue, PieceCollegue,
+    ReglageCollegues,
+};
 pub use communication::{
     base64_encoder, encoder_requete, Annonce, DetailFil, EleveTrouve, EnfantFamille, FilBoite,
     FilMessages, LibelleEleve, MessageFil, ModeleMessage, PieceMessage,

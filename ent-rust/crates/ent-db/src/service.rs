@@ -1345,6 +1345,8 @@ impl PgEnt {
                     platform,
                     title: title.to_string(),
                     body: body.to_string(),
+                    web: crate::msg_col::cles_web_de(&self.pool, etablissement_id, device.id)
+                        .await?,
                     data_json: Some(format!(
                         "{{\"kind\":\"{kind}\",\"eleve_id\":\"{eleve_id}\"}}"
                     )),
@@ -1483,6 +1485,8 @@ impl PgEnt {
                     title: title.to_string(),
                     body: body.to_string(),
                     data_json,
+                    web: crate::msg_col::cles_web_de(&self.pool, etablissement_id, device.id)
+                        .await?,
                 })
                 .await
             {
@@ -16988,18 +16992,59 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if let Err(e) = r {
             tracing::error!(canal = "messagerie", fil = %fil.id, error = %e, "avis de message non émis");
         }
+        if let Err(e) = self.planifier_courriel_secours(fil, remise, auteur).await {
+            tracing::error!(canal = "messagerie", fil = %fil.id, error = %e, "e-mail de secours non planifié");
+        }
     }
 
-    /// Planifie, dans la file S2-8, l'avis push d'un message différé : un envoi par responsable
-    /// destinataire, à `quand`, dédoublonné par message.
-    async fn planifier_avis_differe(
+    /// E-mail de secours d'un message à la famille : texte neutre, après le délai réglé, annulé à l'envoi si le fil a
+    /// été lu. Un seul en attente par fil, personne et série de messages non lus.
+    async fn planifier_courriel_secours(
         &self,
         fil: &MsgFil,
-        message_id: Uuid,
-        corps: &str,
-        quand: DateTime<Utc>,
+        remise: Option<DateTime<Utc>>,
         auteur: Uuid,
-    ) -> Result<usize, EntDbError> {
+    ) -> Result<(), EntDbError> {
+        let Some(delai) = self.msg_delai_courriel(fil.etablissement_id).await? else {
+            return Ok(());
+        };
+        let quand = remise.unwrap_or_else(Utc::now) + chrono::Duration::minutes(delai);
+        for u in self.responsables_a_prevenir(fil, auteur).await? {
+            let mut tx = TenantTx::begin(&self.pool, fil.etablissement_id).await?;
+            sqlx::query(
+                "INSERT INTO ent_notification_envoi
+                    (id, etablissement_id, destinataire_user_id, canal, kind, titre, corps, eleve_id,
+                     source_type, source_id, cle_dedup, droit_requis, planifie_pour)
+                 SELECT $1,$2,$3,'email','messagerie_courriel',$4,$5,$6,'systeme',$7,
+                        'msgcourriel:' || $7::text || ':' || COALESCE((
+                            SELECT (extract(epoch FROM max(l.lu_jusqua_message_le)) * 1000000)::bigint::text
+                              FROM ent_msg_mes_participations($2, $3, $7) p
+                              JOIN ent_msg_lecture l ON l.fil_id = $7 AND l.participant_id = p.participant_id), '0'),
+                        'lien',$8
+                   FROM ent_user u WHERE u.id = $3 AND btrim(u.email) <> ''
+                 ON CONFLICT (etablissement_id, destinataire_user_id, canal, cle_dedup) DO NOTHING",
+            )
+            .bind(Uuid::new_v4())
+            .bind(fil.etablissement_id)
+            .bind(u)
+            .bind(TITRE_PUSH_MESSAGE)
+            .bind("Un nouveau message vous attend dans la messagerie ScolIA.")
+            .bind(fil.eleve_id)
+            .bind(fil.id)
+            .bind(quand)
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+        }
+        Ok(())
+    }
+
+    /// Comptes famille à prévenir d'un message de l'établissement dans ce fil (hors auteur).
+    async fn responsables_a_prevenir(
+        &self,
+        fil: &MsgFil,
+        auteur: Uuid,
+    ) -> Result<Vec<Uuid>, EntDbError> {
         let seulement = self
             .messages
             .destinataires_famille_fil(fil.etablissement_id, fil.id)
@@ -17018,6 +17063,20 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .collect();
         users.sort();
         users.dedup();
+        Ok(users)
+    }
+
+    /// Planifie, dans la file S2-8, l'avis push d'un message différé : un envoi par responsable
+    /// destinataire, à `quand`, dédoublonné par message.
+    async fn planifier_avis_differe(
+        &self,
+        fil: &MsgFil,
+        message_id: Uuid,
+        corps: &str,
+        quand: DateTime<Utc>,
+        auteur: Uuid,
+    ) -> Result<usize, EntDbError> {
+        let users = self.responsables_a_prevenir(fil, auteur).await?;
         let mut crees = 0usize;
         for u in users {
             let mut txw = TenantTx::begin(&self.pool, fil.etablissement_id).await?;
@@ -17073,6 +17132,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                         .await?
                 }
             };
+            let delai_courriel = self.msg_delai_courriel(fil.etablissement_id).await?;
             let mut c = TenantTx::begin(&self.pool, fil.etablissement_id).await?;
             for u in destinataires {
                 crate::notifications::notifier_personne(
@@ -17096,6 +17156,30 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     maintenant,
                 )
                 .await?;
+                // E-mail de secours, annulé à l'envoi si le message a été lu.
+                if let Some(delai) = delai_courriel {
+                    crate::notifications::notifier_personne(
+                        &mut c,
+                        crate::notifications::EnvoiAPlanifier {
+                            etablissement_id: fil.etablissement_id,
+                            user_id: u,
+                            kind: "messagerie_courriel",
+                            titre: "Nouveau message d'une famille",
+                            corps: "Un message de famille attend une réponse dans la messagerie.",
+                            eleve_id: None,
+                            notification_id: None,
+                            source_type: "systeme",
+                            source_id: fil.id,
+                            cle_dedup: format!("msgcourriel:{}:{}", fil.id, msg.id),
+                            droit_requis: None,
+                            regroupable: false,
+                            canaux_voulus: &["email"],
+                        },
+                        msg.id,
+                        maintenant + chrono::Duration::minutes(delai),
+                    )
+                    .await?;
+                }
             }
             c.commit().await?;
             Ok(())

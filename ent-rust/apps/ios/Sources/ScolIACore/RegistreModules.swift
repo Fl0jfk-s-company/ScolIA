@@ -26,6 +26,7 @@ public enum RegistreModules {
             CourrierPersonnel.declaration,
             Cdi.declaration,
             ComptoirCdi.declaration,
+            Collegues.declaration,
             ExamensCentre.declaration,
             PaieCompteurs.declaration,
             ArretPaie.declaration,

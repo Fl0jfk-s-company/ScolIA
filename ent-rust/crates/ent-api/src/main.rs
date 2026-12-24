@@ -828,6 +828,9 @@ async fn run_api() {
                     Ok(_) => {}
                     Err(e) => tracing::warn!("analyse des pièces de messagerie : {e}"),
                 }
+                if let Err(e) = ent.col_analyser_pieces_tache(av.clone(), 20).await {
+                    tracing::warn!("analyse des pièces entre collègues : {e}");
+                }
                 tokio::time::sleep(std::time::Duration::from_secs(60)).await;
             }
         }))

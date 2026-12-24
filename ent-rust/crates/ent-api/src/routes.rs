@@ -836,6 +836,9 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::materiel::routes());
     let r = r.merge(crate::messagerie_m3::routes());
     let r = r.merge(crate::messagerie_m2_m4::routes());
+    let r = r.merge(crate::messagerie_collegues::routes(
+        up.limite_corps_base64(ent_db::upload::UsageFichier::PieceMessage),
+    ));
     let r = r.merge(crate::internat::routes());
     let r = r.merge(crate::accueil::routes());
     // Socle 33, lot VI1c : visio, salle d'un rendez-vous (`visio.rs`).
@@ -3195,6 +3198,11 @@ struct RegisterPushDeviceBody {
     platform: String,
     token: String,
     app_id: Option<String>,
+    /// Notifications navigateur : clés de chiffrement de l'abonnement (`token` porte alors son adresse).
+    #[serde(default)]
+    web_p256dh: Option<String>,
+    #[serde(default)]
+    web_auth: Option<String>,
 }
 
 async fn register_push_device(
@@ -3202,6 +3210,22 @@ async fn register_push_device(
     session: EntSession,
     Json(body): Json<RegisterPushDeviceBody>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), (StatusCode, String)> {
+    // Abonnement navigateur : adresse d'un service connu et clés valides, sinon rien n'est inscrit.
+    let cles_web = if body.platform.eq_ignore_ascii_case("web") && body.web_p256dh.is_some() {
+        let (p256dh, auth) = (
+            body.web_p256dh.clone().unwrap_or_default(),
+            body.web_auth.clone().unwrap_or_default(),
+        );
+        if !ent_db::abonnement_web_admis(&body.token, &p256dh, &auth) {
+            return Err((
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "abonnement navigateur refusé".into(),
+            ));
+        }
+        Some((p256dh, auth))
+    } else {
+        None
+    };
     let device = state
         .ent
         .register_push_device_for_actor(
@@ -3220,6 +3244,19 @@ async fn register_push_device(
             }
             e => map_db(e),
         })?;
+    if let Some((p256dh, auth)) = cles_web {
+        state
+            .ent
+            .enregistrer_cles_web(
+                session.etablissement_id,
+                session.user_id,
+                device.id,
+                &p256dh,
+                &auth,
+            )
+            .await
+            .map_err(map_db)?;
+    }
     Ok((
         StatusCode::CREATED,
         Json(serde_json::json!({
@@ -11305,7 +11342,7 @@ pub(crate) fn attachment_response(
     attachment_response_dyn(bytes, filename, content_type)
 }
 
-fn attachment_response_dyn(
+pub(crate) fn attachment_response_dyn(
     bytes: Vec<u8>,
     filename: &str,
     content_type: &str,

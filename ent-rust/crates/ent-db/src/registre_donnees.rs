@@ -824,6 +824,12 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_cg_unite_oeuvre", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_virement_emetteur", "comptabilite", Portee::Etablissement).export(),
     t("ent_classe", "structure_scolaire", Portee::Etablissement),
+    t("ent_col_conv", "messagerie", Portee::Etablissement).perso(),
+    t("ent_col_membre", "messagerie", Portee::Etablissement).perso().export(),
+    t("ent_col_msg", "messagerie", Portee::Etablissement).perso().export(),
+    t("ent_col_msg_version", "messagerie", Portee::Etablissement).perso(),
+    t("ent_col_piece", "messagerie", Portee::Etablissement).perso().fichiers(Fichiers::ObjetAvecResidu),
+    t("ent_col_reglage", "messagerie", Portee::Etablissement),
     t("ent_competence_evaluation", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_competence_evaluation_journal", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_competence_item", "evaluations_pedagogie", Portee::Etablissement),
@@ -1819,7 +1825,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_push_device", "communication_technique", Portee::Etablissement)
         .perso()
         .export()
-        .hors_export(&["token", "token_empreinte"])
+        .hors_export(&["token", "token_empreinte", "web_p256dh", "web_auth"])
         .neutralise(N_PUSH_DEVICE),
     t("ent_push_outbox", "communication_technique", Portee::Etablissement).perso().neutralise(Neutralisation::JournalSeul("journal des envois déjà tentés (dry_run/sent/failed) : aucun état « à envoyer », rien à suspendre")),
     t("ent_rate_limit", "identite_acces", Portee::Technique).neutralise(N_PURGE),
