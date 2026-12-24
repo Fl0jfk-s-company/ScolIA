@@ -130,6 +130,24 @@ fn cle_ancien(e: &EntreeFileDto) -> (bool, Option<NaiveTime>, String, String) {
     )
 }
 
+/// File bornée aux classes du CPE référent (EQ021). Le bandeau « Urgent » (on ne sait pas où est l'élève) et
+/// les lignes sans classe connue restent toujours visibles : un affichage ne doit rien faire oublier.
+pub fn limiter_aux_classes(file: &FileDuMatinDto) -> FileDuMatinDto {
+    let mut f = file.clone();
+    if file.mes_classes.is_empty() {
+        return f;
+    }
+    f.entrees.retain(|e| {
+        est_urgent(&e.categorie)
+            || e
+                .classe
+                .as_ref()
+                .or(e.classe_seance.as_ref())
+                .is_none_or(|c| file.mes_classes.contains(c))
+    });
+    f
+}
+
 pub fn regrouper(file: &FileDuMatinDto, exclus: Option<&ExclusDuJourDto>) -> Regroupement {
     let mut r = Regroupement::default();
     for e in &file.entrees {
@@ -561,7 +579,27 @@ mod tests {
             heure_locale: h(9, 0),
             entrees,
             compteurs: BTreeMap::new(),
+            mes_classes: Vec::new(),
         }
+    }
+
+    #[test]
+    fn la_file_se_limite_aux_classes_du_referent_sans_cacher_l_urgent() {
+        let e = |categorie: &str, classe: Option<&str>| {
+            let mut x = entree(categorie, "A", None, false, true);
+            x.classe = classe.map(str::to_string);
+            x.classe_seance = None;
+            x
+        };
+        let mut f = file(vec![
+            e("sans_nouvelles", Some("4B")),
+            e("sans_nouvelles", Some("2nde1")),
+            e("urgence", Some("2nde1")),
+            e("appel_non_fait", None),
+        ]);
+        assert_eq!(limiter_aux_classes(&f).entrees.len(), 4, "sans référent, on voit tout");
+        f.mes_classes = vec!["4B".into()];
+        assert_eq!(limiter_aux_classes(&f).entrees.len(), 3);
     }
 
     fn exclu(nom: &str, minutes: i64) -> ExcluDuJourDto {

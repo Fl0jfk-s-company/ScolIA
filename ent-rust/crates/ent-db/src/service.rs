@@ -43,7 +43,7 @@ use domain_eleve::{
 use domain_eleve::{
     age_ans_au, annee_relative, annee_scolaire_de, annees_continuum, bourse_deductible_facture,
     assert_vanne_acompte, assert_vannes_documents, candidats_lot_montee,
-    agreger_volumes_repas, codes_documents_manquants, compter_jours_facturables,
+    codes_documents_manquants, compter_jours_facturables,
     debut_annee_scolaire, inscrit_activite_kind_au_jour_avec_dispenses,
     niveau_depuis_classe_ou_mef, normalize_niveau, plan_exporter_volumes_repas,
     render_volumes_cuisine_csv,
@@ -10269,6 +10269,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         ) {
             return Ok(false);
         }
+        let (retires, fermetures) = self.non_repas_et_fermetures(etablissement_id, jour, jour).await?;
+        let midis: Vec<Uuid> = activites.iter().filter(|a| a.actif && a.kind == RepasActiviteKind::Midi).map(|a| a.id).collect();
+        if fermetures.contains(&jour) || midis.iter().all(|a| retires.contains(&(eleve_id, *a, jour))) {
+            return Ok(false);
+        }
         let absent = self.eleve_est_absent(etablissement_id, eleve_id, jour).await?;
         Ok(!absent)
     }
@@ -10464,9 +10469,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .repas
             .list_dispenses_periode(etablissement_id, eleve_id, debut, fin)
             .await?;
-        Ok(compter_jours_facturables(
-            &grilles, &activites, &dispenses, kind, debut, fin,
-        )?)
+        // EQ018 : un jour de fermeture n'est jamais facturé ; les autres retraits restent à valider en comptabilité.
+        let (_, fermetures) = self.non_repas_et_fermetures(etablissement_id, debut, fin).await?;
+        let mut n = compter_jours_facturables(&grilles, &activites, &dispenses, kind, debut, fin)?;
+        for jour in fermetures.iter().collect::<std::collections::BTreeSet<_>>() {
+            n -= compter_jours_facturables(&grilles, &activites, &dispenses, kind, *jour, *jour)?.min(n);
+        }
+        Ok(n)
     }
 
     pub async fn list_dispenses_repas_eleve(
@@ -10492,13 +10501,18 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .repas
             .list_dispenses_etab_periode(cmd.etablissement_id, cmd.debut, cmd.fin)
             .await?;
-        Ok(agreger_volumes_repas(
+        // EQ018 : la prévision écarte aussi les fermetures et les repas retirés (voyage, stage, exclusion…).
+        let (retires, fermetures) = self
+            .non_repas_et_fermetures(cmd.etablissement_id, cmd.debut, cmd.fin)
+            .await?;
+        Ok(domain_eleve::agreger_volumes_repas_hors(
             &grilles,
             &activites,
             &dispenses,
             cmd.debut,
             cmd.fin,
             cmd.kind,
+            &|eleve, act, jour| fermetures.contains(&jour) || retires.contains(&(eleve, act, jour)),
         )?)
     }
 

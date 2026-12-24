@@ -782,6 +782,8 @@ pub fn router() -> Router<AppState> {
         .route("/repas/formules", get(list_formules_repas).post(poser_formule_repas))
         .route("/repas/non-repas", post(poser_non_repas))
         .route("/repas/non-repas/{id}/annuler", post(annuler_non_repas))
+        .route("/repas/retablir", post(retablir_repas))
+        .route("/repas/regime", get(ecarts_regime_repas).post(appliquer_regime_repas))
         .route(
             "/facturation/cantine/badge",
             get(apercu_cantine_badge).post(creer_facture_cantine_badge),
@@ -11756,6 +11758,68 @@ async fn poser_non_repas(
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct RetablirRepasBody {
+    eleve_id: Uuid,
+    activite_id: Uuid,
+    jour: chrono::NaiveDate,
+}
+
+/// EQ035 : le secrétariat rétablit un repas retiré ; ce jour n'est plus jamais retiré tout seul.
+async fn retablir_repas(
+    State(state): State<AppState>,
+    session: EntSession,
+    Json(b): Json<RetablirRepasBody>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    state
+        .ent
+        .repas_retablir_for_actor(
+            session.etablissement_id, &session.role, session.user_id, b.eleve_id, b.activite_id, b.jour, Utc::now(),
+        )
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct DateRegimeQuery {
+    date: Option<chrono::NaiveDate>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct AppliquerRegimeBody {
+    eleve_ids: Vec<Uuid>,
+    date: chrono::NaiveDate,
+}
+
+/// EQ007 : élèves dont les jours de repas ne vont pas avec leur régime.
+async fn ecarts_regime_repas(
+    State(state): State<AppState>,
+    session: EntSession,
+    Query(q): Query<DateRegimeQuery>,
+) -> Result<Json<Vec<ent_db::EcartRegimeRepas>>, (StatusCode, String)> {
+    let date = q.date.unwrap_or_else(|| Utc::now().date_naive());
+    let v = state
+        .ent
+        .repas_ecarts_regime_for_actor(session.etablissement_id, &session.role, date)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(v))
+}
+
+async fn appliquer_regime_repas(
+    State(state): State<AppState>,
+    session: EntSession,
+    Json(b): Json<AppliquerRegimeBody>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let n = state
+        .ent
+        .repas_appliquer_regime_for_actor(session.etablissement_id, &session.role, session.user_id, b.eleve_ids, b.date)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(serde_json::json!({ "eleves": n })))
 }
 
 async fn annuler_non_repas(

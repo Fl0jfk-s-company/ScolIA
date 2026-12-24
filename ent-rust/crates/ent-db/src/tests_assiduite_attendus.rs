@@ -148,6 +148,8 @@ async fn voyage_pret_attendu_ailleurs() {
 async fn inaptitude_eps_dispense_de_pratique_en_eps_seulement() {
     let Some((ent, cast)) = labo().await else { return };
     let (maths, _) = appel(&ent, &cast, "Maths").await;
+    sqlx::query("INSERT INTO ent_matiere (id, etablissement_id, code, libelle) VALUES ($1,$2,'EPS','Éducation physique et sportive') ON CONFLICT DO NOTHING")
+        .bind(Uuid::new_v4()).bind(cast.etablissement_id).execute(ent.pool_verif()).await.expect("matière");
     let (eps, jour) = appel(&ent, &cast, "EPS").await;
     sqlx::query(
         "INSERT INTO ent_san_inaptitude (id, etablissement_id, eleve_id, matiere, nature, du, au, remise_le, origine, saisie_par)
@@ -156,4 +158,71 @@ async fn inaptitude_eps_dispense_de_pratique_en_eps_seulement() {
         .execute(ent.pool_verif()).await.expect("inaptitude");
     assert_eq!(ligne(&ent, &cast, eps).await, attendu("present_dispense", "dispensé de pratique"));
     assert_eq!(ligne(&ent, &cast, maths).await, present());
+    // La dispense suit dans les notes, et la levée la retire.
+    let actives = "SELECT count(*) FROM eva_dispense_port WHERE etablissement_id = $1 AND eleve_id = $2 AND retiree_le IS NULL AND du = current_date";
+    let n: i64 = sqlx::query_scalar(actives).bind(cast.etablissement_id).bind(cast.eleve_lea_id).fetch_one(ent.pool_verif()).await.unwrap();
+    assert!(n >= 1, "dispense posée dans les notes");
+    sql(&ent, "UPDATE ent_san_inaptitude SET levee_le = du, levee_par = saisie_par WHERE etablissement_id = $1 AND eleve_id = $2 AND levee_le IS NULL",
+        cast.etablissement_id, cast.eleve_lea_id).await;
+    let n: i64 = sqlx::query_scalar(actives).bind(cast.etablissement_id).bind(cast.eleve_lea_id).fetch_one(ent.pool_verif()).await.unwrap();
+    assert_eq!(n, 0);
+}
+
+// ── Cantine : EQ035, EQ018, EQ007 ──────────────────────────────────────────────────────────
+
+async fn retires(ent: &PgEnt, etab: Uuid, eleve: Uuid, jour: NaiveDate) -> Vec<String> {
+    sqlx::query_scalar("SELECT cause FROM ent_repas_non_repas_v WHERE etablissement_id = $1 AND eleve_id = $2 AND jour = $3 ORDER BY cause")
+        .bind(etab).bind(eleve).bind(jour).fetch_all(ent.pool_verif()).await.unwrap()
+}
+
+async fn activite_midi(ent: &PgEnt, etab: Uuid) -> Uuid {
+    sqlx::query("INSERT INTO ent_repas_activite (id, etablissement_id, code, libelle, kind) VALUES ($1,$2,'AT-MIDI','Midi','midi') ON CONFLICT DO NOTHING")
+        .bind(Uuid::new_v4()).bind(etab).execute(ent.pool_verif()).await.unwrap();
+    sqlx::query_scalar("SELECT id FROM ent_repas_activite WHERE etablissement_id = $1 AND actif AND kind = 'midi' ORDER BY code, id LIMIT 1")
+        .bind(etab).fetch_one(ent.pool_verif()).await.unwrap()
+}
+
+#[tokio::test]
+async fn stage_retire_le_repas_et_le_retablissement_le_verrouille() {
+    let Some((ent, cast)) = labo().await else { return };
+    let (etab, lea) = (cast.etablissement_id, cast.eleve_lea_id);
+    let (_, jour) = appel(&ent, &cast, "Cantine").await;
+    let midi = activite_midi(&ent, etab).await;
+    let jour = jour + chrono::Duration::days(3);
+    assert!(!retires(&ent, etab, lea, jour).await.contains(&"stage".to_string()));
+    let conv = stage(&ent, &cast, jour).await;
+    assert!(retires(&ent, etab, lea, jour).await.contains(&"stage".to_string()));
+    ent.repas_retablir_for_actor(etab, "admin", cast.cpe.user_id, lea, midi, jour, chrono::Utc::now())
+        .await
+        .expect("rétablir");
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_repas_non_repas_v WHERE etablissement_id = $1 AND eleve_id = $2 AND jour = $3 AND activite_id = $4")
+        .bind(etab).bind(lea).bind(jour).bind(midi).fetch_one(ent.pool_verif()).await.unwrap();
+    assert_eq!(n, 0, "un repas rétabli à la main reste dû");
+    sql(&ent, "UPDATE ent_convention_stage SET statut = 'annulee' WHERE etablissement_id = $1 AND id = $2", etab, conv).await;
+}
+
+#[tokio::test]
+async fn regime_pose_les_jours_sans_toucher_les_choix_a_la_main() {
+    let Some((ent, cast)) = labo().await else { return };
+    let (etab, lea) = (cast.etablissement_id, cast.eleve_lea_id);
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let midi = activite_midi(&ent, etab).await;
+    sql(&ent, "DELETE FROM ent_eleve_grille_repas WHERE etablissement_id = $1 AND eleve_id = $2", etab, lea).await;
+    sql(&ent, "UPDATE ent_eleve SET regime = 'DP' WHERE etablissement_id = $1 AND id = $2", etab, lea).await;
+    let ecart = |v: Vec<EcartRegimeRepas>| v.into_iter().find(|e| e.eleve_id == lea);
+    let e = ecart(ent.repas_ecarts_regime_for_actor(etab, "admin", jour).await.unwrap()).expect("écart");
+    assert_eq!(e.situation, "sans_jours");
+    ent.repas_appliquer_regime_for_actor(etab, "admin", cast.cpe.user_id, vec![lea], jour).await.expect("appliquer");
+    assert!(ecart(ent.repas_ecarts_regime_for_actor(etab, "admin", jour).await.unwrap()).is_none());
+    // Jours choisis à la main : signalés, jamais réécrits.
+    sql(&ent, "UPDATE ent_eleve_grille_repas SET jeu = false WHERE etablissement_id = $1 AND eleve_id = $2", etab, lea).await;
+    let e = ecart(ent.repas_ecarts_regime_for_actor(etab, "admin", jour).await.unwrap()).expect("écart");
+    assert_eq!(e.situation, "atypique");
+    assert_eq!(ent.repas_appliquer_regime_for_actor(etab, "admin", cast.cpe.user_id, vec![lea], jour).await.unwrap(), 0);
+    // Externe : les jours sont clos.
+    sql(&ent, "UPDATE ent_eleve SET regime = 'EXT' WHERE etablissement_id = $1 AND id = $2", etab, lea).await;
+    ent.repas_appliquer_regime_for_actor(etab, "admin", cast.cpe.user_id, vec![lea], jour).await.expect("clore");
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_eleve_grille_repas WHERE etablissement_id = $1 AND eleve_id = $2 AND activite_id = $3 AND (date_fin IS NULL OR date_fin >= $4)")
+        .bind(etab).bind(lea).bind(midi).bind(jour).fetch_one(ent.pool_verif()).await.unwrap();
+    assert_eq!(n, 0);
 }

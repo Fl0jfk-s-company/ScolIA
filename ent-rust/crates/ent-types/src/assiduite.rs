@@ -512,6 +512,9 @@ pub struct FileDuMatinDto {
     pub entrees: Vec<EntreeFileDto>,
     #[serde(default)]
     pub compteurs: std::collections::BTreeMap<String, i64>,
+    /// Classes dont la personne est CPE référent ce jour-là ; vide : elle voit tout.
+    #[serde(default)]
+    pub mes_classes: Vec<String>,
 }
 
 /// Un élève exclu de cours ce jour, arrivée non confirmée (`GET /assiduite/exclus-du-jour`).

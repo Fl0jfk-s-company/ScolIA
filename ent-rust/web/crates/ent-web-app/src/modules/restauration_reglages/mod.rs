@@ -20,7 +20,7 @@ use ent_web_api::restauration::{ActiviteRepasDto, FormuleRepasDto, PointServiceD
 use ent_web_api::FiltreListeEleves;
 use ent_web_ui::{
     Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, OptionSegment, Segmente,
-    Selection, Squelette, Variante,
+    Selection, Squelette, Taille, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -67,7 +67,8 @@ pub fn PageReglagesRestauration() -> impl IntoView {
                         OptionSegment::new("eleve", "Droit d'un élève"),
                     ]/>
                 {move || match section.get().as_str() {
-                    "eleve" => view! { <SectionEleve/> }.into_any(),
+                    "eleve" => view! { <SectionRegime/>
+            <SectionEleve/> }.into_any(),
                     _ => view! { <SectionServices/> }.into_any(),
                 }}
             }.into_any()
@@ -410,6 +411,85 @@ fn Formules(activites: Vec<ActiviteRepasDto>) -> impl IntoView {
 
 // ───────────────────────────── Droit d'un élève et non-repas ─────────────────────────────
 
+/// EQ007 : jours de repas selon le régime, confirmés en un geste par le secrétariat.
+#[component]
+fn SectionRegime() -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let message = RwSignal::new(None::<Result<String, String>>);
+    let en_cours = RwSignal::new(false);
+    let ecarts = LocalResource::new(move || {
+        let _ = version.get();
+        async { session::client().ecarts_regime_repas().await }
+    });
+    let appliquer = Callback::new(move |ids: Vec<Uuid>| {
+        en_cours.set(true);
+        let date = aujourdhui();
+        leptos::task::spawn_local(async move {
+            match session::client().appliquer_regime_repas(&ids, date).await {
+                Ok(v) => {
+                    let n = v["eleves"].as_u64().unwrap_or(0);
+                    message.set(Some(Ok(format!("Jours de repas mis à jour pour {n} élève(s)."))));
+                    version.update(|v| *v += 1);
+                }
+                Err(e) => message.set(Some(Err(crate::noyau::ecriture::message_echec(e)))),
+            }
+            en_cours.set(false);
+        });
+    });
+    view! {
+        <section class="classe-section" aria-labelledby="repas-regime-titre">
+            <h2 id="repas-regime-titre">"Jours de repas selon le régime"</h2>
+            {move || message.get().map(|m| match m {
+                Ok(t) => view! { <Alerte niveau=Niveau::Succes titre=t/> }.into_any(),
+                Err(t) => view! { <Alerte niveau=Niveau::Erreur titre=t/> }.into_any(),
+            })}
+            {move || match ecarts.get() {
+                None => view! { <Squelette lignes=3 libelle="Comparaison des régimes et des jours de repas…"/> }.into_any(),
+                Some(Err(e)) => view! {
+                    <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ecarts.refetch())/>
+                }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! {
+                    <p class="texte-attenue">"Tous les jours de repas vont avec le régime des élèves."</p>
+                }.into_any(),
+                Some(Ok(l)) => {
+                    let ids: Vec<Uuid> = l.iter().filter(|e| e.situation != "atypique").map(|e| e.eleve_id).collect();
+                    let nombre = ids.len();
+                    view! {
+                        {(nombre > 0).then(|| {
+                            let ids = ids.clone();
+                            view! {
+                                <Bouton en_cours=Signal::derive(move || en_cours.get())
+                                    on_click=Callback::new(move |_| appliquer.run(ids.clone()))>
+                                    {format!("Appliquer le régime à {nombre} élève(s)")}
+                                </Bouton>
+                            }
+                        })}
+                        <ul class="ui-liste">
+                            {l.into_iter().map(|e| {
+                                let classe = e.classe.map(|c| format!(" ({c})")).unwrap_or_default();
+                                let services = e.services.join(" et ");
+                                let detail = match e.situation.as_str() {
+                                    "sans_jours" => format!("Aucun jour de repas : à poser ({services})"),
+                                    "a_retirer" => format!("Externe avec des jours de repas : à clore ({services})"),
+                                    _ => format!("Jours choisis à la main, différents du régime ({services}) : à vérifier"),
+                                };
+                                view! {
+                                    <li class="ui-liste__element">
+                                        <div class="ui-liste__principal">
+                                            <span class="ui-liste__titre">{format!("{} {}{classe}", e.prenom, e.nom)}</span>
+                                            <span class="ui-liste__detail">{detail}</span>
+                                        </div>
+                                    </li>
+                                }
+                            }).collect_view()}
+                        </ul>
+                    }.into_any()
+                }
+            }}
+        </section>
+    }
+}
+
 #[component]
 fn SectionEleve() -> impl IntoView {
     let recherche = RwSignal::new(String::new());
@@ -529,8 +609,12 @@ fn CalendrierDroits(
         async move { session::client().droits_repas_eleve(eleve, du, au).await }
     });
     let activites = StoredValue::new(activites);
+    let erreur_retablir = RwSignal::new(false);
     view! {
         <h3>{format!("Du {} au {}", date_longue(du), date_longue(au))}</h3>
+        {move || erreur_retablir.get().then(|| view! {
+            <Alerte niveau=Niveau::Erreur titre="Le repas n'a pas pu être rétabli (jour passé ou droit manquant)."/>
+        })}
         {move || match droits.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement du calendrier des droits…"/> }.into_any(),
             Some(Err(e)) => view! {
@@ -550,6 +634,28 @@ fn CalendrierDroits(
                                     {lignes.into_iter().map(|ligne| {
                                         let service = activites.with_value(|a| libelle_service(ligne.activite_id, a));
                                         let cause = cause_de_ligne(&ligne);
+                                        let activite = ligne.activite_id;
+                                        // Un repas retiré (hors fermeture) se rétablit d'un geste (EQ035).
+                                        let retablir = (ligne.statut == "non_du"
+                                            && ligne.cause.as_deref() != Some("fermeture"))
+                                            .then(|| view! {
+                                                <Bouton variante=Variante::Secondaire taille=Taille::Compacte
+                                                    on_click=Callback::new(move |_| {
+                                                        leptos::task::spawn_local(async move {
+                                                            if session::client()
+                                                                .retablir_repas(eleve, activite, jour)
+                                                                .await
+                                                                .is_ok()
+                                                            {
+                                                                version.update(|v| *v += 1);
+                                                            } else {
+                                                                erreur_retablir.set(true);
+                                                            }
+                                                        });
+                                                    })>
+                                                    "Rétablir le repas"
+                                                </Bouton>
+                                            });
                                         view! {
                                             <span class="ui-liste__detail">
                                                 {service}" : "
@@ -557,6 +663,7 @@ fn CalendrierDroits(
                                                     ton=ton_statut_droit(&ligne.statut)/>
                                                 {cause.map(|c| format!(" ({c})"))}
                                                 " — "{ligne.explication}
+                                                {retablir}
                                             </span>
                                         }
                                     }).collect_view()}
