@@ -14,6 +14,13 @@ pub fn libelle_tache(code: &str) -> String {
         "question.frequente" => "Question fréquente".to_string(),
         "conversation.repondre" => "Conversation".to_string(),
         "document.repondre" => "Question sur un document".to_string(),
+        "document.rechercher" => "Recherche dans les documents".to_string(),
+        "examens.plan_proposer" => "Examens : proposer un plan d'aménagement".to_string(),
+        "examens.plan_controler" => "Examens : contrôler un plan".to_string(),
+        "examens.information_brouillon" => {
+            "Examens : préparer l'information aux familles".to_string()
+        }
+        "examens.mesure_expliquer" => "Examens : expliquer une mesure".to_string(),
         autre => autre.to_string(),
     }
 }

@@ -22,6 +22,9 @@ pub struct EtatIaDto {
     pub mention: String,
     pub conservation_jours: u8,
     pub taches: Vec<TacheEtatDto>,
+    /// L'établissement exige la prise de connaissance des règles et cette personne ne l'a pas encore faite.
+    #[serde(default)]
+    pub formation_a_suivre: bool,
 }
 
 /// `GET /ia/reglages` : réglages de l'établissement.
