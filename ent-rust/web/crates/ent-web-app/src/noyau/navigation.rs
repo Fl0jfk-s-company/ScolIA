@@ -1086,6 +1086,8 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             "Importer les agents (STS-web)",
             IMPORT_STS_AGENTS,
             NomIcone::Personne,
+        ));
+    }
     if moteur.a_etablissement("eleves.scolarite.gerer") {
         v.push(entree(
             "Statut d'apprenant",

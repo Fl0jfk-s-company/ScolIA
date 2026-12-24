@@ -107,12 +107,10 @@ mod orientation_suivi;
 mod paiements_mandats;
 mod personnels_annuaire;
 mod personnels_arrivee;
-mod personnels_invitation;
-mod postbac;
-mod postbac_bts;
 mod personnels_delegations;
 mod personnels_invitation;
 mod postbac;
+mod postbac_bts;
 mod structure_lieux;
 mod suivi;
 pub use orientation::{
@@ -167,9 +165,9 @@ mod personnels_missions;
 mod personnels_moi;
 mod personnels_repartition;
 mod personnels_revue;
+mod personnels_services;
 mod personnels_types_mission;
 pub mod pilotage;
-mod personnels_services;
 mod portail;
 mod publications;
 mod referentiel;
@@ -367,15 +365,12 @@ pub use finances_comptes::{
 };
 pub use inscriptions::ClientPreinscription;
 pub use postbac::{
-    BeneficeBts, CandidatBts, CandidatProposeBts, CfaPartenaire, Choix, ClasseBts, Colle,
-    Colloscope, ConventionCpge, DetailReferentielBts, EffectifStatut, EpreuveBts,
-    EtudiantNonInscrit, HabilitationBts, HeuresColleur, MembreTrinome, ModeApercuBts, NoteColle,
-    OffreRotation, PublicationBts, ReferencesPostbac, ReferentielBts, SousPublic, Trinome,
-    UnitePostbac,
-    AnneeCrousApi, CfaPartenaire, Choix, Colle, Colloscope, ConventionCpge, DemandeJustificatifApi,
-    DemandeSuivieApi, EffectifStatut, EtudiantNonInscrit, HeuresColleur, LigneCrousApi,
-    ListeCrousApi, MembreTrinome, NoteColle, OffreRotation, PeriodeStatutApi,
-    PropositionRepriseApi, ReferencesPostbac, SousPublic, Trinome, UnitePostbac,
+    AnneeCrousApi, BeneficeBts, CandidatBts, CandidatProposeBts, CfaPartenaire, Choix, ClasseBts,
+    Colle, Colloscope, ConventionCpge, DemandeJustificatifApi, DemandeSuivieApi,
+    DetailReferentielBts, EffectifStatut, EpreuveBts, EtudiantNonInscrit, HabilitationBts,
+    HeuresColleur, LigneCrousApi, ListeCrousApi, MembreTrinome, ModeApercuBts, NoteColle,
+    OffreRotation, PeriodeStatutApi, PropositionRepriseApi, PublicationBts, ReferencesPostbac,
+    ReferentielBts, SousPublic, Trinome, UnitePostbac,
 };
 pub use postbac_bts::{
     AttestationBts, CreditBts, MonBts, MonCcfBts, MonCreditBts, MonModeBts, MonStageBts,
