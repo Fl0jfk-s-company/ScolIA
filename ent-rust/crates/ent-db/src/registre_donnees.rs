@@ -1983,6 +1983,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_sortie_argent_reglage", "sorties_voyages", Portee::Etablissement),
     t("ent_sortie_ariane", "sorties_voyages", Portee::Etablissement),
     t("ent_sortie_autorisation", "assiduite", Portee::Etablissement).perso().export(),
+    t("ent_sortie_autorisation_detail", "assiduite", Portee::Etablissement).perso().export(),
     t("ent_sortie_avenant", "sorties_voyages", Portee::Etablissement),
     t("ent_sortie_avoir_propose", "sorties_voyages", Portee::Etablissement).perso(),
     t("ent_sortie_bilan", "sorties_voyages", Portee::Etablissement).perso(),

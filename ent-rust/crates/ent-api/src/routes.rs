@@ -872,6 +872,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::vie_scolaire::routes());
     let r = r.merge(crate::assiduite::routes());
     let r = r.merge(crate::assiduite_familles::routes());
+    let r = r.merge(crate::sortie_autorisations::routes());
     // Socle 13, lot D1 : brique discipline (incidents à plusieurs personnes, file, retour au déclarant).
     let r = r.merge(crate::discipline::routes());
     // Socle 13, lot D2 : punitions, retenues, exclusions ponctuelles de cours, confiscations, contestations.

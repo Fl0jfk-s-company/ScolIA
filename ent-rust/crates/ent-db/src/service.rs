@@ -11873,6 +11873,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             }
         }
         self.sorties.upsert_autorisation(&planned).await?;
+        if is_parent {
+            self.oublier_ecart_sortie(planned.etablissement_id, planned.eleve_id)
+                .await?;
+        }
         let saved = self
             .sorties
             .get_autorisation(planned.etablissement_id, planned.eleve_id)
@@ -12192,6 +12196,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let auth = self
             .sorties
             .get_autorisation(etablissement_id, eleve_id)
+            .await?;
+        let auth = self
+            .autorisation_du_jour(etablissement_id, &eleve, auth, jour)
             .await?;
         let demandes = self
             .sorties
