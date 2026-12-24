@@ -962,6 +962,23 @@ pub mod calendrier {
     }
 }
 
+/// Échéance à `n` jours ouvrés du secrétariat (délai d'appel des décisions d'orientation).
+pub(crate) async fn echeance_pour(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    depuis: NaiveDate,
+    n: i16,
+) -> Result<NaiveDate, EntDbError> {
+    calendrier::echeance_jours_ouvres(
+        conn,
+        etab,
+        depuis,
+        u32::from(n.unsigned_abs()),
+        "secretariat",
+    )
+    .await
+}
+
 // ───────────────────────── Aides d'écriture ─────────────────────────
 
 async fn tx(e: &PgEnt, a: &Acteur<'_>) -> Result<TenantTx<'static>, EntDbError> {

@@ -2,7 +2,7 @@
 //!
 //! Aucune règle ici : le serveur décide (droits, machine d'états, cohérence des étapes). Aucune donnée d'élève.
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -103,4 +103,253 @@ pub struct CampagneCopieDto {
     pub annee_cible_id: Uuid,
     #[serde(default)]
     pub libelle: Option<String>,
+}
+
+// ───────────────────────── Fiches de dialogue (lots B8b, B8c, B9) ─────────────────────────
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct QuestionSaisieDto {
+    /// Absente : la question est toujours posée ; sinon seulement pour cette destination.
+    #[serde(default)]
+    pub destination_id: Option<Uuid>,
+    /// `option`, `langue`, `specialite` ou `texte`.
+    pub nature: String,
+    pub libelle: String,
+    #[serde(default)]
+    pub min_choix: i16,
+    #[serde(default = "un")]
+    pub max_choix: i16,
+    /// Libellés proposés (vide pour une question `texte`).
+    #[serde(default)]
+    pub choix: Vec<String>,
+}
+
+fn un() -> i16 {
+    1
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ChoixDto {
+    pub id: Uuid,
+    pub libelle: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct QuestionDto {
+    pub id: Uuid,
+    pub destination_id: Option<Uuid>,
+    pub nature: String,
+    pub libelle: String,
+    pub min_choix: i16,
+    pub max_choix: i16,
+    pub choix: Vec<ChoixDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReglagesCampagneDto {
+    pub delai_tacite_jours: i16,
+    pub delai_reponse_jours_ouvres: i16,
+    pub procedure_appel: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GenerationDto {
+    pub creees: i64,
+    pub deja: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EnvoiDto {
+    pub envoyes: i64,
+    /// Élèves pour lesquels aucun compte n'a pu être prévenu (à saisir sur papier).
+    pub sans_destinataire: Vec<String>,
+}
+
+/// Une ligne du tableau de la campagne.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FicheLigneDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve_nom: String,
+    pub classe: Option<String>,
+    /// Code stable : `attente_famille`, `attente_second`, `conflit`, `attente_conseil`, `attente_decision`,
+    /// `attente_reponse`, `refusee`, `appel`, `definitive`, `retiree`.
+    pub statut: String,
+    pub prochaine_action: String,
+    pub voeu: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReponseQuestionSaisieDto {
+    pub question_id: Uuid,
+    #[serde(default)]
+    pub choix: Vec<Uuid>,
+    #[serde(default)]
+    pub texte: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VoeuSaisieDto {
+    pub destination_id: Uuid,
+    #[serde(default)]
+    pub etablissement_souhaite: Option<String>,
+    #[serde(default)]
+    pub reponses: Vec<ReponseQuestionSaisieDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DepotSaisieDto {
+    /// `demande_provisoire` ou `demande_definitive`.
+    pub etape: String,
+    /// Du préféré au moins préféré.
+    pub voeux: Vec<VoeuSaisieDto>,
+    #[serde(default)]
+    pub commentaire: Option<String>,
+    /// Nom tapé par le signataire : la signature.
+    pub signature: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VoeuDto {
+    pub rang: i16,
+    pub destination_id: Uuid,
+    pub destination: String,
+    pub etablissement_souhaite: Option<String>,
+    /// « Question : réponses ».
+    pub reponses: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DepotDto {
+    pub id: Uuid,
+    pub etape: String,
+    pub signataire: String,
+    pub papier: bool,
+    pub depose_le: DateTime<Utc>,
+    pub commentaire: Option<String>,
+    pub voeux: Vec<VoeuDto>,
+    /// `en_attente_second`, `confirmee`, `accord_tacite`, `conflit` ou `resolue`.
+    pub etat_accord: String,
+    pub contradictions: Vec<String>,
+    pub resolution: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AvisSaisieDto {
+    pub destination_id: Uuid,
+    /// `favorable`, `reserve`, `defavorable` ou `autre`.
+    pub avis: String,
+    #[serde(default)]
+    pub options: Option<String>,
+    #[serde(default)]
+    pub motif: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AvisDto {
+    /// `provisoire` ou `proposition`.
+    pub moment: String,
+    pub destination_id: Uuid,
+    pub destination: String,
+    pub avis: String,
+    pub options: Option<String>,
+    pub motif: Option<String>,
+    pub publie: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DecisionDto {
+    pub id: Uuid,
+    pub destination_id: Uuid,
+    pub destination: String,
+    pub conforme: bool,
+    pub motivation: Option<String>,
+    pub motif_avenant: Option<String>,
+    pub decide_le: DateTime<Utc>,
+    pub limite_reponse: NaiveDate,
+    /// `accepte`, `refuse`, `repute` (délai passé sans réponse) ou absente.
+    pub reponse: Option<String>,
+    pub reponse_motif: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PieceAppelDto {
+    pub id: Uuid,
+    pub libelle: String,
+    pub recue_le: Option<NaiveDate>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AppelDto {
+    pub id: Uuid,
+    /// `ouvert`, `transmis`, `decide`, `retire` ou `clos`.
+    pub etat: String,
+    pub motif_famille: String,
+    pub demande_le: DateTime<Utc>,
+    pub commission: Option<String>,
+    pub commission_le: Option<NaiveDate>,
+    pub issue: Option<String>,
+    pub destination: Option<String>,
+    pub observations: Option<String>,
+    pub pieces: Vec<PieceAppelDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EntretienSaisieDto {
+    pub tenu_le: NaiveDate,
+    pub participants: String,
+    pub compte_rendu: String,
+}
+
+/// Ce que l'acteur peut faire sur la fiche, à cet instant (le serveur décide, l'écran affiche).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ActionsFicheDto {
+    /// Étape de saisie ouverte à l'acteur, s'il y en a une.
+    pub deposer: Option<String>,
+    pub confirmer: bool,
+    pub avis_eleve: bool,
+    pub repondre_decision: bool,
+    pub retirer_appel: bool,
+    pub preparer_avis: bool,
+    pub publier_avis: bool,
+    pub decider: bool,
+    pub resoudre_conflit: bool,
+    pub gerer: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FicheDto {
+    pub id: Uuid,
+    pub campagne_id: Uuid,
+    pub campagne: String,
+    pub campagne_etat: String,
+    pub eleve_id: Uuid,
+    pub eleve_nom: String,
+    pub classe: Option<String>,
+    pub statut: String,
+    pub prochaine_action: String,
+    pub etapes: Vec<EtapeDto>,
+    pub destinations: Vec<DestinationDto>,
+    pub questions: Vec<QuestionDto>,
+    pub depots: Vec<DepotDto>,
+    pub avis: Vec<AvisDto>,
+    pub avis_eleve: Option<String>,
+    pub decision: Option<DecisionDto>,
+    pub appel: Option<AppelDto>,
+    /// Réservé à l'équipe (vide pour la famille et l'élève).
+    pub entretiens: Vec<EntretienSaisieDto>,
+    pub procedure_appel: String,
+    pub actions: ActionsFicheDto,
+}
+
+/// Une fiche dans la liste de la famille ou de l'élève.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MaFicheDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve_prenom: String,
+    pub campagne: String,
+    pub statut: String,
+    pub prochaine_action: String,
+    pub a_faire: bool,
 }

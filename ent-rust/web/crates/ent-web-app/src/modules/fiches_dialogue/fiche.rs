@@ -1,0 +1,691 @@
+//! Une fiche : où elle en est, ce que l'acteur peut faire maintenant (décidé par le serveur), l'historique.
+
+use chrono::NaiveDate;
+use ent_types::orientation::{
+    AppelDto, AvisSaisieDto, DepotSaisieDto, EntretienSaisieDto, FicheDto,
+    ReponseQuestionSaisieDto, VoeuSaisieDto,
+};
+use ent_web_ui::{
+    Alerte, Badge, Bouton, Case, ChampTexte, Niveau, Selection, Squelette, TonEtat, Variante,
+    ZoneTexte,
+};
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+use uuid::Uuid;
+
+use super::modele::{
+    date_fr, facultatif, libelle_accord, libelle_avis, libelle_etape, libelle_etat_appel,
+    libelle_statut, AVIS,
+};
+use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
+use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::session;
+use crate::noyau::telechargement::enregistrer_telechargement;
+use crate::noyau::temps::{a_paris, date_heure_paris};
+
+/// Nombre de vœux proposés à la saisie (au plus, et jamais plus que de destinations).
+const VOEUX_MAX: usize = 3;
+
+#[component]
+pub fn Fiche(id: Uuid, on_retour: Callback<()>) -> impl IntoView {
+    let fiche = LocalResource::new(move || async move { session::client().fdo_fiche(id).await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| fiche.refetch()));
+    view! {
+        <Bouton variante=Variante::Discret on_click=on_retour>"← Retour à la liste"</Bouton>
+        <RetourEcriture ecriture=ecriture/>
+        {move || match fiche.get() {
+            None => view! { <Squelette lignes=4 libelle="Chargement de la fiche…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| fiche.refetch())/> }.into_any(),
+            Some(Ok(f)) => view! { <Contenu f=f ecriture=ecriture/> }.into_any(),
+        }}
+    }
+}
+
+fn telecharger(id: Uuid, sorte: &'static str, erreur: RwSignal<Option<String>>) {
+    spawn_local(async move {
+        match session::client().fdo_document(id, sorte).await {
+            Ok(octets) => {
+                if let Err(m) = enregistrer_telechargement(
+                    &format!("{sorte}-orientation.pdf"),
+                    "application/pdf",
+                    &octets,
+                ) {
+                    erreur.set(Some(m));
+                }
+            }
+            Err(e) => erreur.set(Some(message_echec(e))),
+        }
+    });
+}
+
+#[component]
+fn Contenu(f: FicheDto, ecriture: Ecriture) -> impl IntoView {
+    let id = f.id;
+    let actions = f.actions.clone();
+    let decision = f.decision.clone();
+    let appel = f.appel.clone();
+    view! {
+        <section class="fgc-section" aria-labelledby="fdo-titre">
+            <h2 id="fdo-titre" class="vs-section-titre">{f.eleve_nom.clone()} " · " {f.campagne.clone()}</h2>
+            <p>
+                {f.classe.clone().map(|c| format!("{c} · "))}
+                <Badge libelle=libelle_statut(&f.statut) ton=TonEtat::Info/>
+            </p>
+            <p><strong>{f.prochaine_action.clone()}</strong></p>
+            <div class="fgc-actions">
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| telecharger(id, "fiche", ecriture.erreur))>"Télécharger la fiche (PDF)"</Bouton>
+                {decision.is_some().then(|| view! { <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| telecharger(id, "decision", ecriture.erreur))>"Notification de décision (PDF)"</Bouton> })}
+                {appel.is_some().then(|| view! { <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| telecharger(id, "appel", ecriture.erreur))>"Dossier d'appel (PDF)"</Bouton> })}
+            </div>
+            <Calendrier f=f.clone()/>
+            {actions.deposer.clone().map(|etape| view! { <Saisie f=f.clone() etape=etape ecriture=ecriture/> })}
+            <Historique f=f.clone()/>
+            {actions.confirmer.then(|| view! { <Confirmer id=id ecriture=ecriture/> })}
+            {actions.resoudre_conflit.then(|| view! { <Resoudre id=id ecriture=ecriture/> })}
+            {actions.avis_eleve.then(|| view! { <AvisEleve id=id initial=f.avis_eleve.clone() ecriture=ecriture/> })}
+            {(!actions.avis_eleve).then(|| f.avis_eleve.clone().map(|a| view! { <p>"Avis de l'élève : " {a}</p> }))}
+            <Conseil f=f.clone() ecriture=ecriture/>
+            <Decision f=f.clone() ecriture=ecriture/>
+            {appel.map(|a| view! { <Appel f=f.clone() a=a ecriture=ecriture/> })}
+            {(actions.preparer_avis || actions.decider || actions.gerer).then(|| view! { <Entretiens f=f.clone() ecriture=ecriture/> })}
+            {actions.gerer.then(|| view! { <Retrait id=id ecriture=ecriture/> })}
+        </section>
+    }
+}
+
+#[component]
+fn Calendrier(f: FicheDto) -> impl IntoView {
+    view! {
+        <details>
+            <summary>"Calendrier de la campagne"</summary>
+            <table class="fgc-table">
+                <thead><tr><th scope="col">"Étape"</th><th scope="col">"Ouvre"</th><th scope="col">"Ferme"</th></tr></thead>
+                <tbody>
+                    {f.etapes.into_iter().map(|e| view! {
+                        <tr>
+                            <th scope="row">{libelle_etape(&e.nature)}</th>
+                            <td>{date_fr(a_paris(e.ouvre_le).date())}</td>
+                            <td>{date_fr(a_paris(e.ferme_le).date())}</td>
+                        </tr>
+                    }).collect_view()}
+                </tbody>
+            </table>
+        </details>
+    }
+}
+
+#[derive(Clone, Copy)]
+struct VoeuEtat {
+    destination: RwSignal<String>,
+    etablissement: RwSignal<String>,
+}
+
+#[component]
+fn Saisie(f: FicheDto, etape: String, ecriture: Ecriture) -> impl IntoView {
+    let id = f.id;
+    let n = f.destinations.len().min(VOEUX_MAX);
+    let precedents = f.depots.last().map(|d| d.voeux.clone()).unwrap_or_default();
+    let voeux: Vec<VoeuEtat> = (0..n)
+        .map(|i| VoeuEtat {
+            destination: RwSignal::new(
+                precedents
+                    .get(i)
+                    .map(|v| v.destination_id.to_string())
+                    .unwrap_or_default(),
+            ),
+            etablissement: RwSignal::new(
+                precedents
+                    .get(i)
+                    .and_then(|v| v.etablissement_souhaite.clone())
+                    .unwrap_or_default(),
+            ),
+        })
+        .collect();
+    // Une case par choix proposé et par vœu, un texte par question libre et par vœu.
+    let mut cases: Vec<(usize, Uuid, Uuid, RwSignal<bool>)> = Vec::new();
+    let mut textes: Vec<(usize, Uuid, RwSignal<String>)> = Vec::new();
+    for i in 0..n {
+        for q in &f.questions {
+            if q.nature == "texte" {
+                textes.push((i, q.id, RwSignal::new(String::new())));
+            } else {
+                for c in &q.choix {
+                    cases.push((i, q.id, c.id, RwSignal::new(false)));
+                }
+            }
+        }
+    }
+    let cases = StoredValue::new(cases);
+    let textes = StoredValue::new(textes);
+    let questions = StoredValue::new(f.questions.clone());
+    let etats = StoredValue::new(voeux.clone());
+    let commentaire = RwSignal::new(String::new());
+    let signature = RwSignal::new(String::new());
+    let manque = RwSignal::new(None::<String>);
+    let options: Vec<(String, String)> =
+        std::iter::once((String::new(), "— choisir —".to_string()))
+            .chain(
+                f.destinations
+                    .iter()
+                    .map(|d| (d.id.to_string(), d.libelle.clone())),
+            )
+            .collect();
+    let etape2 = etape.clone();
+    let envoyer = move |_| {
+        let mut saisis = Vec::new();
+        for (i, v) in etats.get_value().into_iter().enumerate() {
+            let Ok(destination_id) = Uuid::parse_str(&v.destination.get_untracked()) else {
+                continue;
+            };
+            let reponses = questions
+                .get_value()
+                .into_iter()
+                .filter(|q| q.destination_id.is_none_or(|d| d == destination_id))
+                .map(|q| ReponseQuestionSaisieDto {
+                    question_id: q.id,
+                    choix: cases
+                        .get_value()
+                        .into_iter()
+                        .filter(|c| c.0 == i && c.1 == q.id && c.3.get_untracked())
+                        .map(|c| c.2)
+                        .collect(),
+                    texte: textes
+                        .get_value()
+                        .into_iter()
+                        .find(|t| t.0 == i && t.1 == q.id)
+                        .and_then(|t| facultatif(&t.2.get_untracked())),
+                })
+                .filter(|r| !r.choix.is_empty() || r.texte.is_some())
+                .collect();
+            saisis.push(VoeuSaisieDto {
+                destination_id,
+                etablissement_souhaite: facultatif(&v.etablissement.get_untracked()),
+                reponses,
+            });
+        }
+        if saisis.is_empty() {
+            manque.set(Some("Choisissez au moins un vœu.".into()));
+            return;
+        }
+        let nom = signature.get_untracked().trim().to_string();
+        if nom.is_empty() {
+            manque.set(Some("Tapez votre nom pour signer.".into()));
+            return;
+        }
+        manque.set(None);
+        let saisie = DepotSaisieDto {
+            etape: etape2.clone(),
+            voeux: saisis,
+            commentaire: facultatif(&commentaire.get_untracked()),
+            signature: nom,
+        };
+        ecriture.lancer(async move {
+            session::client().fdo_deposer(id, &saisie).await?;
+            Ok("Vœux enregistrés et signés.".to_string())
+        });
+    };
+    view! {
+        <section class="fgc-section">
+            <h3 class="vs-sous-titre">{libelle_etape(&etape)}</h3>
+            <p>"Classez vos vœux, du préféré au moins préféré. Un nouvel envoi remplace le précédent."</p>
+            {voeux.into_iter().enumerate().map(|(i, v)| {
+                view! {
+                    <fieldset class="ui-champ">
+                        <legend class="ui-champ__libelle">{format!("Vœu {}", i + 1)}</legend>
+                        <Selection id=format!("fdo-v{i}") libelle="Orientation demandée" valeur=v.destination options=options.clone()/>
+                        <ChampTexte id=format!("fdo-v{i}-etab") libelle="Établissement souhaité (facultatif)" valeur=v.etablissement/>
+                        {move || {
+                            let choisie = Uuid::parse_str(&v.destination.get()).ok();
+                            questions.get_value().into_iter()
+                                .filter(|q| choisie.is_some() && q.destination_id.is_none_or(|d| Some(d) == choisie))
+                                .map(|q| {
+                                    if q.nature == "texte" {
+                                        let t = textes.get_value().into_iter().find(|t| t.0 == i && t.1 == q.id).map(|t| t.2);
+                                        t.map(|t| view! { <ZoneTexte id=format!("fdo-v{i}-q{}", q.id) libelle=q.libelle.clone() valeur=t/> }.into_any())
+                                    } else {
+                                        Some(view! {
+                                            <fieldset class="ui-champ">
+                                                <legend class="ui-champ__libelle">{format!("{} ({} à {})", q.libelle, q.min_choix, q.max_choix)}</legend>
+                                                {q.choix.iter().filter_map(|c| {
+                                                    cases.get_value().into_iter().find(|x| x.0 == i && x.2 == c.id).map(|x| view! {
+                                                        <Case id=format!("fdo-v{i}-c{}", c.id) libelle=c.libelle.clone() coche=x.3/>
+                                                    })
+                                                }).collect_view()}
+                                            </fieldset>
+                                        }.into_any())
+                                    }
+                                })
+                                .collect_view()
+                        }}
+                    </fieldset>
+                }
+            }).collect_view()}
+            <ZoneTexte id="fdo-commentaire" libelle="Commentaire (facultatif)" valeur=commentaire/>
+            <ChampTexte id="fdo-signature" libelle="Signature : tapez votre nom et prénom" valeur=signature requis=true/>
+            {move || manque.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+            <div class="fgc-actions">
+                <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(envoyer)>"Signer et envoyer"</Bouton>
+            </div>
+        </section>
+    }
+}
+
+#[component]
+fn Historique(f: FicheDto) -> impl IntoView {
+    (!f.depots.is_empty()).then(|| view! {
+        <section class="fgc-section">
+            <h3 class="vs-sous-titre">"Vœux enregistrés"</h3>
+            {f.depots.into_iter().rev().map(|d| view! {
+                <article>
+                    <p>
+                        <strong>{libelle_etape(&d.etape)}</strong> " · signé par " {d.signataire} " le " {date_heure_paris(d.depose_le)}
+                        {d.papier.then_some(" (saisi d'après le formulaire papier)")}
+                        " · " {libelle_accord(&d.etat_accord)}
+                    </p>
+                    <ol>
+                        {d.voeux.into_iter().map(|v| view! {
+                            <li>
+                                {v.destination}
+                                {v.etablissement_souhaite.map(|e| format!(" · {e}"))}
+                                {(!v.reponses.is_empty()).then(|| view! { <ul>{v.reponses.into_iter().map(|r| view! { <li>{r}</li> }).collect_view()}</ul> })}
+                            </li>
+                        }).collect_view()}
+                    </ol>
+                    {d.commentaire.map(|c| view! { <p>"Commentaire : " {c}</p> })}
+                    {d.contradictions.into_iter().map(|c| view! { <p>"Désaccord signalé : " {c}</p> }).collect_view()}
+                    {d.resolution.map(|r| view! { <p>"Désaccord tranché : " {r}</p> })}
+                </article>
+            }).collect_view()}
+        </section>
+    })
+}
+
+#[component]
+fn Confirmer(id: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let motif = RwSignal::new(String::new());
+    view! {
+        <section class="fgc-section">
+            <h3 class="vs-sous-titre">"Votre accord"</h3>
+            <p>"L'autre responsable a déposé ces vœux. Confirmez-les, ou signalez votre désaccord."</p>
+            <ZoneTexte id="fdo-desaccord" libelle="Motif en cas de désaccord" valeur=motif/>
+            <div class="fgc-actions">
+                <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    ecriture.lancer(async move {
+                        session::client().fdo_confirmer(id, true, None).await?;
+                        Ok("Vœux confirmés.".to_string())
+                    });
+                })>"Je confirme"</Bouton>
+                <Bouton variante=Variante::Danger en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    let m = facultatif(&motif.get_untracked());
+                    ecriture.lancer(async move {
+                        session::client().fdo_confirmer(id, false, m).await?;
+                        Ok("Désaccord transmis à l'établissement.".to_string())
+                    });
+                })>"Je ne suis pas d'accord"</Bouton>
+            </div>
+        </section>
+    }
+}
+
+#[component]
+fn Resoudre(id: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let motif = RwSignal::new(String::new());
+    let envoyer = move |resolution: &'static str| {
+        let m = motif.get_untracked().trim().to_string();
+        ecriture.lancer(async move {
+            session::client().fdo_resoudre(id, resolution, &m).await?;
+            Ok("Désaccord tranché.".to_string())
+        });
+    };
+    view! {
+        <details>
+            <summary>"Trancher un désaccord ou une attente entre responsables"</summary>
+            <ZoneTexte id="fdo-resolution" libelle="Motif (obligatoire)" valeur=motif/>
+            <div class="fgc-actions">
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| envoyer("maintien_famille"))>"Maintenir la demande déposée"</Bouton>
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| envoyer("avis_conseil"))>"S'en remettre à l'avis du conseil"</Bouton>
+            </div>
+        </details>
+    }
+}
+
+#[component]
+fn AvisEleve(id: Uuid, initial: Option<String>, ecriture: Ecriture) -> impl IntoView {
+    let texte = RwSignal::new(initial.unwrap_or_default());
+    view! {
+        <section class="fgc-section">
+            <ZoneTexte id="fdo-avis-eleve" libelle="Ce que tu souhaites, toi (facultatif)" valeur=texte/>
+            <div class="fgc-actions">
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    let t = texte.get_untracked().trim().to_string();
+                    ecriture.lancer(async move {
+                        session::client().fdo_avis_eleve(id, &t).await?;
+                        Ok("Avis enregistré.".to_string())
+                    });
+                })>"Enregistrer mon avis"</Bouton>
+            </div>
+        </section>
+    }
+}
+
+#[component]
+fn Conseil(f: FicheDto, ecriture: Ecriture) -> impl IntoView {
+    let id = f.id;
+    let campagne = f.campagne_id;
+    let preparer = f.actions.preparer_avis;
+    let publier = f.actions.publier_avis;
+    let avis = f.avis.clone();
+    let destinations = f.destinations.clone();
+    let moment = RwSignal::new("provisoire".to_string());
+    let lignes: Vec<(Uuid, String, RwSignal<String>, RwSignal<String>)> = destinations
+        .iter()
+        .map(|d| {
+            (
+                d.id,
+                d.libelle.clone(),
+                RwSignal::new(String::new()),
+                RwSignal::new(String::new()),
+            )
+        })
+        .collect();
+    let etats = StoredValue::new(lignes.clone());
+    let mut choix = vec![(String::new(), "— sans avis —".to_string())];
+    choix.extend(
+        AVIS.iter()
+            .map(|a| (a.to_string(), libelle_avis(a).to_string())),
+    );
+    view! {
+        <section class="fgc-section">
+            <h3 class="vs-sous-titre">"Avis du conseil de classe"</h3>
+            {if avis.is_empty() {
+                view! { <p>"Aucun avis communiqué pour le moment."</p> }.into_any()
+            } else {
+                view! {
+                    <table class="fgc-table">
+                        <thead><tr><th scope="col">"Moment"</th><th scope="col">"Orientation"</th><th scope="col">"Avis"</th><th scope="col">"Précisions"</th></tr></thead>
+                        <tbody>
+                            {avis.into_iter().map(|a| view! {
+                                <tr>
+                                    <td>{if a.moment == "provisoire" { "Avis provisoire" } else { "Proposition" }}{(!a.publie).then_some(" (non communiqué)")}</td>
+                                    <th scope="row">{a.destination}</th>
+                                    <td>{libelle_avis(&a.avis)}</td>
+                                    <td>{[a.options, a.motif].into_iter().flatten().collect::<Vec<_>>().join(" · ")}</td>
+                                </tr>
+                            }).collect_view()}
+                        </tbody>
+                    </table>
+                }.into_any()
+            }}
+            {preparer.then(|| view! {
+                <details>
+                    <summary>"Préparer l'avis"</summary>
+                    <Selection id="fdo-moment" libelle="Moment" valeur=moment options=vec![("provisoire".into(), "Avis provisoire".into()), ("proposition".into(), "Proposition".into())]/>
+                    {lignes.into_iter().map(|(d, l, a, m)| view! {
+                        <fieldset class="ui-champ">
+                            <legend class="ui-champ__libelle">{l}</legend>
+                            <Selection id=format!("fdo-avis-{d}") libelle="Avis" valeur=a options=choix.clone()/>
+                            <ChampTexte id=format!("fdo-motif-{d}") libelle="Motif (obligatoire si réservé ou défavorable)" valeur=m/>
+                        </fieldset>
+                    }).collect_view()}
+                    <div class="fgc-actions">
+                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                            let saisie: Vec<AvisSaisieDto> = etats.get_value().into_iter()
+                                .filter(|x| !x.2.get_untracked().is_empty())
+                                .map(|x| AvisSaisieDto { destination_id: x.0, avis: x.2.get_untracked(), options: None, motif: facultatif(&x.3.get_untracked()) })
+                                .collect();
+                            let mo = moment.get_untracked();
+                            ecriture.lancer(async move {
+                                session::client().fdo_avis_preparer(id, &mo, &saisie).await?;
+                                Ok("Avis enregistré, pas encore communiqué à la famille.".to_string())
+                            });
+                        })>"Enregistrer l'avis"</Bouton>
+                        {publier.then(|| view! {
+                            <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                let mo = moment.get_untracked();
+                                ecriture.lancer(async move {
+                                    let n = session::client().fdo_avis_publier(campagne, &mo, Some(id)).await?;
+                                    Ok(format!("Avis communiqué ({n})."))
+                                });
+                            })>"Communiquer l'avis à la famille"</Bouton>
+                        })}
+                    </div>
+                </details>
+            })}
+        </section>
+    }
+}
+
+#[component]
+fn Decision(f: FicheDto, ecriture: Ecriture) -> impl IntoView {
+    let id = f.id;
+    let repondre = f.actions.repondre_decision;
+    let decider = f.actions.decider;
+    let motif = RwSignal::new(String::new());
+    let destination = RwSignal::new(String::new());
+    let motivation = RwSignal::new(String::new());
+    let avenant = RwSignal::new(String::new());
+    let options: Vec<(String, String)> =
+        std::iter::once((String::new(), "— choisir —".to_string()))
+            .chain(
+                f.destinations
+                    .iter()
+                    .map(|d| (d.id.to_string(), d.libelle.clone())),
+            )
+            .collect();
+    let existe = f.decision.is_some();
+    view! {
+        {f.decision.map(|d| view! {
+            <section class="fgc-section">
+                <h3 class="vs-sous-titre">"Décision d'orientation"</h3>
+                <p><strong>{d.destination}</strong> " · le " {date_heure_paris(d.decide_le)}</p>
+                {d.motivation.map(|m| view! { <p>"Motivation : " {m}</p> })}
+                {d.motif_avenant.map(|m| view! { <p>"Avenant : " {m}</p> })}
+                <p>"Réponse attendue avant le " {date_fr(d.limite_reponse)} "."</p>
+                {d.reponse.map(|r| view! {
+                    <p>
+                        {match r.as_str() { "accepte" => "Décision acceptée.", "refuse" => "Décision refusée.", _ => "Délai passé sans réponse : la décision est réputée acceptée." }}
+                        {d.reponse_motif.map(|m| format!(" Motif : {m}"))}
+                    </p>
+                })}
+                {repondre.then(|| view! {
+                    <ZoneTexte id="fdo-refus" libelle="Motif en cas de refus (ouvre l'appel)" valeur=motif/>
+                    <p>"Refuser la décision ouvre un appel devant la commission."</p>
+                    <div class="fgc-actions">
+                        <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                            ecriture.lancer(async move {
+                                session::client().fdo_repondre(id, true, None).await?;
+                                Ok("Décision acceptée.".to_string())
+                            });
+                        })>"J'accepte la décision"</Bouton>
+                        <Bouton variante=Variante::Danger en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                            let m = facultatif(&motif.get_untracked());
+                            ecriture.lancer(async move {
+                                session::client().fdo_repondre(id, false, m).await?;
+                                Ok("Refus enregistré, l'appel est ouvert.".to_string())
+                            });
+                        })>"Je refuse et je fais appel"</Bouton>
+                    </div>
+                })}
+            </section>
+        })}
+        {decider.then(|| view! {
+            <details>
+                <summary>{if existe { "Rectifier la décision" } else { "Rendre la décision" }}</summary>
+                <Selection id="fdo-dec" libelle="Orientation décidée" valeur=destination options=options/>
+                <ZoneTexte id="fdo-dec-motif" libelle="Motivation (obligatoire si la décision n'est pas conforme aux vœux)" valeur=motivation/>
+                {existe.then(|| view! { <ZoneTexte id="fdo-dec-avenant" libelle="Motif de la rectification" valeur=avenant/> })}
+                <div class="fgc-actions">
+                    <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                        let Ok(d) = Uuid::parse_str(&destination.get_untracked()) else { return };
+                        let (m, a) = (facultatif(&motivation.get_untracked()), facultatif(&avenant.get_untracked()));
+                        ecriture.lancer(async move {
+                            session::client().fdo_decider(id, d, m, a).await?;
+                            Ok("Décision notifiée à la famille.".to_string())
+                        });
+                    })>"Notifier la décision"</Bouton>
+                </div>
+            </details>
+        })}
+    }
+}
+
+#[component]
+fn Appel(f: FicheDto, a: AppelDto, ecriture: Ecriture) -> impl IntoView {
+    let id = f.id;
+    let gestion = f.actions.decider;
+    let retirer = f.actions.retirer_appel;
+    let commission = RwSignal::new(a.commission.clone().unwrap_or_default());
+    let jour = RwSignal::new(a.commission_le.map(|d| d.to_string()).unwrap_or_default());
+    let piece = RwSignal::new(String::new());
+    let destination = RwSignal::new(String::new());
+    let observations = RwSignal::new(String::new());
+    let options: Vec<(String, String)> =
+        std::iter::once((String::new(), "Maintenir la décision".to_string()))
+            .chain(
+                f.destinations
+                    .iter()
+                    .map(|d| (d.id.to_string(), format!("Réformer : {}", d.libelle))),
+            )
+            .collect();
+    let ouvert = !matches!(a.etat.as_str(), "decide" | "retire" | "clos");
+    let pieces = a.pieces.clone();
+    view! {
+        <section class="fgc-section">
+            <h3 class="vs-sous-titre">"Appel"</h3>
+            <p><Badge libelle=libelle_etat_appel(&a.etat) ton=TonEtat::Avertissement/> " demandé le " {date_heure_paris(a.demande_le)}</p>
+            <p>"Motif de la famille : " {a.motif_famille}</p>
+            <p>{f.procedure_appel.clone()}</p>
+            {a.commission.map(|c| view! { <p>"Commission : " {c} {a.commission_le.map(|d| format!(" le {}", date_fr(d)))}</p> })}
+            {a.issue.map(|i| view! { <p>"Issue : " {if i == "reformee" { "décision réformée" } else { "décision maintenue" }} {a.destination.map(|d| format!(" ({d})"))}</p> })}
+            {a.observations.map(|o| view! { <p>"Observations : " {o}</p> })}
+            {(!pieces.is_empty()).then(|| view! {
+                <ul>
+                    {pieces.into_iter().map(|p| {
+                        let pid = p.id;
+                        let recue = p.recue_le;
+                        view! {
+                            <li>
+                                {p.libelle} " : " {recue.map(|d| format!("reçue le {}", date_fr(d))).unwrap_or_else(|| "attendue".into())}
+                                {(gestion && ouvert && recue.is_none()).then(|| view! {
+                                    " " <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                        ecriture.lancer(async move {
+                                            session::client().fdo_appel_dossier(id, None, None, None, Some(pid)).await?;
+                                            Ok("Pièce reçue.".to_string())
+                                        });
+                                    })>"Marquer reçue"</Bouton>
+                                })}
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+            })}
+            {retirer.then(|| view! {
+                <div class="fgc-actions">
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                        ecriture.lancer(async move {
+                            session::client().fdo_appel_retirer(id).await?;
+                            Ok("Appel retiré.".to_string())
+                        });
+                    })>"Retirer mon appel"</Bouton>
+                </div>
+            })}
+            {(gestion && ouvert).then(|| view! {
+                <details>
+                    <summary>"Conduire l'appel"</summary>
+                    <ChampTexte id="fdo-com" libelle="Commission" valeur=commission/>
+                    <ChampTexte id="fdo-com-le" libelle="Date de la commission" valeur=jour genre="date"/>
+                    <ChampTexte id="fdo-piece" libelle="Pièce à demander (facultatif)" valeur=piece/>
+                    <div class="fgc-actions">
+                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                            let c = facultatif(&commission.get_untracked());
+                            let j = NaiveDate::parse_from_str(&jour.get_untracked(), "%Y-%m-%d").ok();
+                            let p = facultatif(&piece.get_untracked());
+                            ecriture.lancer(async move {
+                                session::client().fdo_appel_dossier(id, c, j, p, None).await?;
+                                Ok("Dossier mis à jour.".to_string())
+                            });
+                        })>"Mettre à jour le dossier"</Bouton>
+                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                            ecriture.lancer(async move {
+                                session::client().fdo_appel_passer(id, "transmettre").await?;
+                                Ok("Dossier transmis à la commission.".to_string())
+                            });
+                        })>"Transmettre à la commission"</Bouton>
+                    </div>
+                    <Selection id="fdo-jug" libelle="Décision de la commission" valeur=destination options=options.clone()/>
+                    <ZoneTexte id="fdo-obs" libelle="Observations" valeur=observations/>
+                    <div class="fgc-actions">
+                        <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                            let d = Uuid::parse_str(&destination.get_untracked()).ok();
+                            let o = facultatif(&observations.get_untracked());
+                            ecriture.lancer(async move {
+                                session::client().fdo_appel_decider(id, d, o).await?;
+                                Ok("Décision d'appel enregistrée et notifiée.".to_string())
+                            });
+                        })>"Enregistrer la décision d'appel"</Bouton>
+                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                            ecriture.lancer(async move {
+                                session::client().fdo_appel_passer(id, "clore").await?;
+                                Ok("Appel clos.".to_string())
+                            });
+                        })>"Clore sans décision"</Bouton>
+                    </div>
+                </details>
+            })}
+        </section>
+    }
+}
+
+#[component]
+fn Entretiens(f: FicheDto, ecriture: Ecriture) -> impl IntoView {
+    let id = f.id;
+    let jour = RwSignal::new(String::new());
+    let participants = RwSignal::new(String::new());
+    let compte_rendu = RwSignal::new(String::new());
+    view! {
+        <details>
+            <summary>"Entretiens (équipe uniquement)"</summary>
+            {f.entretiens.into_iter().map(|e| view! {
+                <p><strong>{date_fr(e.tenu_le)}</strong> " avec " {e.participants} " : " {e.compte_rendu}</p>
+            }).collect_view()}
+            <ChampTexte id="fdo-ent-jour" libelle="Date" valeur=jour genre="date"/>
+            <ChampTexte id="fdo-ent-qui" libelle="Participants" valeur=participants/>
+            <ZoneTexte id="fdo-ent-cr" libelle="Compte rendu" valeur=compte_rendu/>
+            <div class="fgc-actions">
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    let Ok(tenu_le) = NaiveDate::parse_from_str(&jour.get_untracked(), "%Y-%m-%d") else { return };
+                    let e = EntretienSaisieDto {
+                        tenu_le,
+                        participants: participants.get_untracked().trim().to_string(),
+                        compte_rendu: compte_rendu.get_untracked().trim().to_string(),
+                    };
+                    ecriture.lancer(async move {
+                        session::client().fdo_entretien(id, &e).await?;
+                        Ok("Entretien consigné.".to_string())
+                    });
+                })>"Consigner l'entretien"</Bouton>
+            </div>
+        </details>
+    }
+}
+
+#[component]
+fn Retrait(id: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let motif = RwSignal::new(String::new());
+    view! {
+        <details>
+            <summary>"Retirer la fiche (départ de l'élève, erreur)"</summary>
+            <ChampTexte id="fdo-retrait" libelle="Motif" valeur=motif/>
+            <div class="fgc-actions">
+                <Bouton variante=Variante::Danger en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    let m = motif.get_untracked().trim().to_string();
+                    if m.is_empty() { return }
+                    ecriture.lancer(async move {
+                        session::client().fdo_fiche_retirer(id, &m).await?;
+                        Ok("Fiche retirée.".to_string())
+                    });
+                })>"Retirer"</Bouton>
+            </div>
+        </details>
+    }
+}

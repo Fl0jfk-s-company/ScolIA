@@ -257,6 +257,8 @@ pub const TRESORERIE: &str = "/web/comptabilite/tresorerie";
 pub const MES_FACTURES: &str = "/web/mes-factures";
 /// Socle 37 : orientation (droit `orientation.gerer`).
 pub const ORIENTATION: &str = "/web/orientation";
+/// Socle 23 : fiches de dialogue d'orientation (famille, élève, professeur principal, établissement).
+pub const FICHES_DIALOGUE: &str = "/web/fiches-dialogue";
 /// Socle 47 : pilotage (droit `pilotage.lire`).
 pub const PILOTAGE: &str = "/web/pilotage";
 
@@ -875,6 +877,18 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if droits.portail_famille {
         v.push(entree("CDI de mon enfant", CDI_FAMILLE, NomIcone::Ecole));
     }
+    if droits.portail_famille
+        || droits.mes_absences
+        || droits.mes_classes
+        || moteur.a_etablissement("orientation.campagnes_gerer")
+        || moteur.a_etablissement("orientation.suivre")
+    {
+        v.push(entree(
+            "Fiches de dialogue",
+            FICHES_DIALOGUE,
+            NomIcone::Ecole,
+        ));
+    }
     if droits.messagerie {
         v.push(entree("Messages", MESSAGES, NomIcone::Messages));
     }
@@ -1117,6 +1131,7 @@ mod tests {
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
                 RENDEZ_VOUS,
+                FICHES_DIALOGUE,
                 MESSAGES
             ]
         );
@@ -1214,6 +1229,7 @@ mod tests {
                 VOYAGES,
                 INTERNAT_FAMILLE,
                 CDI_FAMILLE,
+                FICHES_DIALOGUE,
                 MESSAGES,
                 REINSCRIPTION,
                 MES_FACTURES,
@@ -1285,6 +1301,7 @@ mod tests {
                 INFORMATIONS,
                 VOYAGES,
                 CDI_MES_PRETS,
+                FICHES_DIALOGUE,
                 MESSAGES
             ]
         );
@@ -1650,6 +1667,7 @@ mod tests {
                 VOYAGES,
                 INTERNAT_FAMILLE,
                 CDI_FAMILLE,
+                FICHES_DIALOGUE,
                 MESSAGES,
                 REINSCRIPTION,
                 MES_FACTURES,

@@ -1,0 +1,2530 @@
+//! Socle 23, lots B8b, B8c et B9 : **fiches de dialogue** (`23_BULLETINS.md` §9, §17.7 à §17.10). Migration 6940.
+//!
+//! * Une fiche par élève et par campagne. La famille (responsables avec autorité parentale, ou l'élève majeur) dépose ses
+//!   vœux et **signe** ; chaque dépôt est une nouvelle version, jamais réécrite.
+//! * Le second responsable confirme ou contredit. **Accord tacite** seulement s'il a été réellement informé (trace
+//!   `orn_information`) ; un désaccord est résolu par la direction.
+//! * Le conseil **propose** (brouillon du professeur principal), la direction **publie** et **décide** ; une décision
+//!   contraire à la demande est motivée ; un avenant remplace, sans effacer.
+//! * La famille accepte ou refuse ; un refus ouvre l'**appel** et prévient le professeur principal et l'établissement.
+//! * Le dernier dépôt est recopié dans `ent_voeu_inscription` (vœux lus par le conseil de classe existant).
+//! * Notifications : textes génériques, aucun nom d'élève ni motif.
+
+use chrono::{DateTime, Duration, NaiveDate, Utc};
+use ent_auth::{Action, Role};
+use ent_events::{types, AggregateKind};
+use ent_types::orientation::*;
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+use crate::finances::publier;
+use crate::internat_nuit::{conflit, db, refus};
+use crate::notif_modules::{notifier_comptes, Avis};
+use crate::outbox::Causalite;
+use crate::service::{EntDbError, PgEnt};
+use crate::structure_calendrier::echeance_pour;
+use crate::tenant_tx::TenantTx;
+
+fn introuvable() -> EntDbError {
+    EntDbError::Domain(domain_eleve::DomainError::NotFound)
+}
+
+fn texte_borne(t: &str, max: usize, msg: &'static str) -> Result<String, EntDbError> {
+    let t = t.trim();
+    if t.is_empty() || t.chars().count() > max {
+        return Err(refus(msg));
+    }
+    Ok(t.to_string())
+}
+
+fn optionnel(
+    t: &Option<String>,
+    max: usize,
+    msg: &'static str,
+) -> Result<Option<String>, EntDbError> {
+    match t.as_deref().map(str::trim) {
+        None | Some("") => Ok(None),
+        Some(x) if x.chars().count() <= max => Ok(Some(x.to_string())),
+        _ => Err(refus(msg)),
+    }
+}
+
+/// Qui agit sur une fiche.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Qui {
+    /// Responsable avec autorité parentale.
+    Parent,
+    Eleve,
+    /// Direction, secrétariat, administration (droit de gérer les campagnes).
+    Gestion,
+    /// Professeur principal de la classe de l'élève.
+    ProfPrincipal,
+    /// Droit de suivre seulement (CPE) : lecture.
+    Suivi,
+}
+
+#[derive(sqlx::FromRow, Clone)]
+struct Fiche {
+    id: Uuid,
+    campagne_id: Uuid,
+    eleve_id: Uuid,
+    eleve_nom: String,
+    eleve_prenom: String,
+    classe: Option<String>,
+    avis_eleve: Option<String>,
+    retiree_le: Option<DateTime<Utc>>,
+    campagne: String,
+    campagne_etat: String,
+    annee_libelle: String,
+    delai_tacite_jours: i16,
+    delai_reponse_jours_ouvres: i16,
+    procedure_appel: String,
+    majeur: bool,
+}
+
+const SQL_FICHE: &str = "SELECT f.id, f.campagne_id, f.eleve_id, e.nom AS eleve_nom, e.prenom AS eleve_prenom, \
+    (SELECT cl.libelle FROM ent_affectation a JOIN ent_classe cl ON cl.etablissement_id = a.etablissement_id AND cl.id = a.classe_id \
+      WHERE a.etablissement_id = f.etablissement_id AND a.eleve_id = f.eleve_id AND a.annee_id = c.annee_id \
+      ORDER BY a.date_debut DESC LIMIT 1) AS classe, \
+    f.avis_eleve, f.retiree_le, c.libelle AS campagne, c.etat AS campagne_etat, an.libelle AS annee_libelle, \
+    c.delai_tacite_jours, c.delai_reponse_jours_ouvres, c.procedure_appel, \
+    coalesce(e.date_naissance IS NOT NULL AND ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab(f.etablissement_id)), false) AS majeur \
+    FROM orn_fiche f \
+    JOIN orn_campagne c ON c.etablissement_id = f.etablissement_id AND c.id = f.campagne_id \
+    JOIN ent_annee_scolaire an ON an.etablissement_id = f.etablissement_id AND an.id = c.annee_id \
+    JOIN ent_eleve e ON e.etablissement_id = f.etablissement_id AND e.id = f.eleve_id \
+    WHERE f.etablissement_id = $1";
+
+#[derive(sqlx::FromRow)]
+struct LigneDepot {
+    id: Uuid,
+    fiche_id: Uuid,
+    etape: String,
+    depose_par: Uuid,
+    signataire: String,
+    papier: bool,
+    commentaire: Option<String>,
+    depose_le: DateTime<Utc>,
+    resolution: Option<String>,
+}
+
+/// Tout ce qui sert à dire où en est un lot de fiches, lu en quelques requêtes.
+#[derive(Default)]
+struct Faits {
+    depots: Vec<LigneDepot>,
+    confirmations: Vec<(Uuid, Uuid, String, Option<String>)>,
+    informations: Vec<(Uuid, Uuid, DateTime<Utc>)>,
+    titulaires: Vec<(Uuid, Uuid)>,
+    etapes: Vec<(Uuid, Uuid, String, i16, DateTime<Utc>, DateTime<Utc>)>,
+    avis: Vec<(
+        Uuid,
+        String,
+        Uuid,
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        bool,
+    )>,
+    decisions: Vec<(
+        Uuid,
+        Uuid,
+        Uuid,
+        String,
+        bool,
+        Option<String>,
+        Option<String>,
+        DateTime<Utc>,
+        NaiveDate,
+    )>,
+    reponses: Vec<(Uuid, String, Option<String>)>,
+    appels: Vec<(Uuid, Uuid, String)>,
+}
+
+impl Faits {
+    async fn lire(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        fiches: &[Fiche],
+    ) -> Result<Faits, EntDbError> {
+        let ids: Vec<Uuid> = fiches.iter().map(|f| f.id).collect();
+        let eleves: Vec<Uuid> = fiches.iter().map(|f| f.eleve_id).collect();
+        let campagnes: Vec<Uuid> = fiches.iter().map(|f| f.campagne_id).collect();
+        let depots: Vec<LigneDepot> = sqlx::query_as(
+            "SELECT id, fiche_id, etape, depose_par, signataire, papier, commentaire, depose_le, resolution FROM orn_depot \
+              WHERE etablissement_id = $1 AND fiche_id = ANY($2) AND remplace_le IS NULL ORDER BY depose_le")
+            .bind(etab).bind(&ids).fetch_all(&mut *conn).await.map_err(db)?;
+        let dids: Vec<Uuid> = depots.iter().map(|d| d.id).collect();
+        Ok(Faits {
+            confirmations: sqlx::query_as("SELECT depot_id, user_id, sens, motif FROM orn_confirmation WHERE etablissement_id = $1 AND depot_id = ANY($2)")
+                .bind(etab).bind(&dids).fetch_all(&mut *conn).await.map_err(db)?,
+            informations: sqlx::query_as("SELECT depot_id, user_id, informe_le FROM orn_information WHERE etablissement_id = $1 AND depot_id = ANY($2)")
+                .bind(etab).bind(&dids).fetch_all(&mut *conn).await.map_err(db)?,
+            titulaires: sqlx::query_as("SELECT DISTINCT eleve_id, user_id FROM ent_eleve_lien_famille WHERE etablissement_id = $1 AND eleve_id = ANY($2) AND autorite_parentale AND user_id IS NOT NULL")
+                .bind(etab).bind(&eleves).fetch_all(&mut *conn).await.map_err(db)?,
+            etapes: sqlx::query_as("SELECT campagne_id, id, nature, ordre, ouvre_le, ferme_le FROM orn_etape WHERE etablissement_id = $1 AND campagne_id = ANY($2) ORDER BY ordre")
+                .bind(etab).bind(&campagnes).fetch_all(&mut *conn).await.map_err(db)?,
+            avis: sqlx::query_as("SELECT a.fiche_id, a.moment, a.destination_id, d.libelle, a.avis, a.options, a.motif, a.publie_le IS NOT NULL FROM orn_avis a \
+                  JOIN orn_destination d ON d.etablissement_id = a.etablissement_id AND d.id = a.destination_id \
+                  WHERE a.etablissement_id = $1 AND a.fiche_id = ANY($2) ORDER BY a.moment, d.ordre, d.libelle")
+                .bind(etab).bind(&ids).fetch_all(&mut *conn).await.map_err(db)?,
+            decisions: sqlx::query_as("SELECT x.fiche_id, x.id, x.destination_id, d.libelle, x.conforme, x.motivation, x.motif_avenant, x.decide_le, x.limite_reponse FROM orn_decision x \
+                  JOIN orn_destination d ON d.etablissement_id = x.etablissement_id AND d.id = x.destination_id \
+                  WHERE x.etablissement_id = $1 AND x.fiche_id = ANY($2) AND x.remplacee_le IS NULL")
+                .bind(etab).bind(&ids).fetch_all(&mut *conn).await.map_err(db)?,
+            reponses: sqlx::query_as("SELECT r.decision_id, r.sens, r.motif FROM orn_reponse_decision r JOIN orn_decision x ON x.etablissement_id = r.etablissement_id AND x.id = r.decision_id \
+                  WHERE r.etablissement_id = $1 AND x.fiche_id = ANY($2)")
+                .bind(etab).bind(&ids).fetch_all(&mut *conn).await.map_err(db)?,
+            appels: sqlx::query_as("SELECT fiche_id, decision_id, etat FROM orn_appel WHERE etablissement_id = $1 AND fiche_id = ANY($2) AND etat <> 'retire'")
+                .bind(etab).bind(&ids).fetch_all(&mut *conn).await.map_err(db)?,
+            depots,
+        })
+    }
+
+    fn depot(&self, fiche: Uuid, etape: &str) -> Option<&LigneDepot> {
+        self.depots
+            .iter()
+            .find(|d| d.fiche_id == fiche && d.etape == etape)
+    }
+
+    /// Le dépôt le plus avancé : la demande définitive l'emporte sur la provisoire.
+    fn dernier_depot(&self, fiche: Uuid) -> Option<&LigneDepot> {
+        self.depot(fiche, "demande_definitive")
+            .or_else(|| self.depot(fiche, "demande_provisoire"))
+    }
+
+    fn etape(&self, campagne: Uuid, nature: &str) -> Option<(DateTime<Utc>, DateTime<Utc>)> {
+        self.etapes
+            .iter()
+            .find(|e| e.0 == campagne && e.2 == nature)
+            .map(|e| (e.4, e.5))
+    }
+
+    /// Les autres responsables à consulter sur ce dépôt (l'élève majeur décide seul).
+    fn autres(&self, f: &Fiche, d: &LigneDepot) -> Vec<Uuid> {
+        if f.majeur {
+            return Vec::new();
+        }
+        self.titulaires
+            .iter()
+            .filter(|t| t.0 == f.eleve_id && t.1 != d.depose_par)
+            .map(|t| t.1)
+            .collect()
+    }
+
+    /// `en_attente_second`, `confirmee`, `accord_tacite`, `conflit` ou `resolue`.
+    fn etat_accord(&self, f: &Fiche, d: &LigneDepot, maintenant: DateTime<Utc>) -> &'static str {
+        if d.resolution.is_some() {
+            return "resolue";
+        }
+        if self
+            .confirmations
+            .iter()
+            .any(|c| c.0 == d.id && c.2 == "contradiction")
+        {
+            return "conflit";
+        }
+        let fermeture = self.etape(f.campagne_id, &d.etape).map(|e| e.1);
+        let mut tacite = false;
+        for u in self.autres(f, d) {
+            if self.confirmations.iter().any(|c| c.0 == d.id && c.1 == u) {
+                continue;
+            }
+            let Some(informe) = self
+                .informations
+                .iter()
+                .find(|i| i.0 == d.id && i.1 == u)
+                .map(|i| i.2)
+            else {
+                return "en_attente_second";
+            };
+            let mut echeance = informe + Duration::days(i64::from(f.delai_tacite_jours));
+            if let Some(c) = fermeture.filter(|c| *c > informe) {
+                echeance = echeance.min(c);
+            }
+            if maintenant < echeance {
+                return "en_attente_second";
+            }
+            tacite = true;
+        }
+        if tacite {
+            "accord_tacite"
+        } else {
+            "confirmee"
+        }
+    }
+
+    fn decision(
+        &self,
+        fiche: Uuid,
+    ) -> Option<&(
+        Uuid,
+        Uuid,
+        Uuid,
+        String,
+        bool,
+        Option<String>,
+        Option<String>,
+        DateTime<Utc>,
+        NaiveDate,
+    )> {
+        self.decisions.iter().find(|d| d.0 == fiche)
+    }
+
+    fn reponse(
+        &self,
+        decision: Uuid,
+        limite: NaiveDate,
+        maintenant: DateTime<Utc>,
+    ) -> Option<(String, Option<String>)> {
+        match self.reponses.iter().find(|r| r.0 == decision) {
+            Some(r) => Some((r.1.clone(), r.2.clone())),
+            None if maintenant.date_naive() > limite => Some(("repute".into(), None)),
+            None => None,
+        }
+    }
+
+    /// Code de statut et « prochaine action » en une phrase.
+    fn statut(&self, f: &Fiche, maintenant: DateTime<Utc>) -> (&'static str, String) {
+        if f.retiree_le.is_some() {
+            return ("retiree", "Fiche retirée de la campagne".into());
+        }
+        if let Some(a) = self.appels.iter().find(|a| a.0 == f.id) {
+            return match a.2.as_str() {
+                "ouvert" => (
+                    "appel",
+                    "Appel reçu : compléter le dossier et le transmettre".into(),
+                ),
+                "transmis" => ("appel", "Appel transmis : attendre la commission".into()),
+                _ => ("definitive", "Décision définitive après appel".into()),
+            };
+        }
+        if let Some(d) = self.decision(f.id) {
+            return match self.reponse(d.1, d.8, maintenant).map(|r| r.0).as_deref() {
+                Some("accepte") => ("definitive", "Décision acceptée".into()),
+                Some("repute") => (
+                    "definitive",
+                    "Décision réputée acceptée (délai passé)".into(),
+                ),
+                Some(_) => ("refusee", "Décision refusée : appel à suivre".into()),
+                None => (
+                    "attente_reponse",
+                    format!(
+                        "Réponse de la famille attendue avant le {}",
+                        d.8.format("%d/%m/%Y")
+                    ),
+                ),
+            };
+        }
+        if let Some(d) = self.dernier_depot(f.id) {
+            match self.etat_accord(f, d, maintenant) {
+                "conflit" => {
+                    return (
+                        "conflit",
+                        "Désaccord entre responsables : à résoudre par la direction".into(),
+                    )
+                }
+                "en_attente_second" => {
+                    return (
+                        "attente_second",
+                        "Réponse du second responsable attendue".into(),
+                    )
+                }
+                _ => {}
+            }
+        }
+        // Étape de saisie ouverte et pas encore de dépôt pour elle.
+        for n in ["demande_definitive", "demande_provisoire"] {
+            if let Some((ouvre, ferme)) = self.etape(f.campagne_id, n) {
+                if ouvre <= maintenant && maintenant <= ferme && self.depot(f.id, n).is_none() {
+                    return (
+                        "attente_famille",
+                        format!(
+                            "Vœux de la famille attendus avant le {}",
+                            ferme.format("%d/%m/%Y")
+                        ),
+                    );
+                }
+            }
+        }
+        if self.dernier_depot(f.id).is_none() {
+            return ("attente_famille", "Vœux de la famille attendus".into());
+        }
+        if self
+            .avis
+            .iter()
+            .any(|a| a.0 == f.id && a.1 == "proposition" && a.7)
+        {
+            (
+                "attente_decision",
+                "Décision du chef d'établissement attendue".into(),
+            )
+        } else {
+            (
+                "attente_conseil",
+                "Avis du conseil de classe attendu".into(),
+            )
+        }
+    }
+}
+
+async fn charger_fiche(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    verrou: bool,
+) -> Result<Fiche, EntDbError> {
+    if verrou {
+        sqlx::query("SELECT 1 FROM orn_fiche WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+            .bind(etab)
+            .bind(id)
+            .execute(&mut *conn)
+            .await
+            .map_err(db)?;
+    }
+    let sql = format!("{SQL_FICHE} AND f.id = $2");
+    sqlx::query_as(&sql)
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(conn)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)
+}
+
+/// Comptes à qui l'établissement écrit pour cet élève : l'élève majeur, sinon les responsables sollicitables.
+async fn destinataires(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    majeur: bool,
+) -> Result<Vec<Uuid>, EntDbError> {
+    let sql = if majeur {
+        "SELECT user_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id IS NOT NULL"
+    } else {
+        "SELECT DISTINCT user_id FROM ent_eleve_lien_famille_sollicitable WHERE etablissement_id = $1 AND eleve_id = $2 AND autorite_parentale AND user_id IS NOT NULL"
+    };
+    sqlx::query_scalar(sql)
+        .bind(etab)
+        .bind(eleve)
+        .fetch_all(conn)
+        .await
+        .map_err(db)
+}
+
+async fn profs_principaux(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+) -> Result<Vec<Uuid>, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT DISTINCT m.agent_id FROM ent_mission m
+           JOIN ent_mission_type t ON t.id = m.type_id AND t.code = 'professeur_principal'
+           JOIN ent_mission_perimetre p ON p.etablissement_id = m.etablissement_id AND p.mission_id = m.id
+           JOIN ent_affectation a ON a.etablissement_id = m.etablissement_id AND a.classe_id = p.cible_id
+          WHERE m.etablissement_id = $1 AND m.annule_le IS NULL AND m.du <= ent_aujourdhui_etab($1)
+            AND (m.au IS NULL OR m.au >= ent_aujourdhui_etab($1)) AND p.nature = 'classe' AND a.eleve_id = $2
+            AND a.date_debut <= ent_aujourdhui_etab($1) AND (a.date_fin IS NULL OR a.date_fin >= ent_aujourdhui_etab($1))")
+        .bind(etab).bind(eleve).fetch_all(conn).await.map_err(db)
+}
+
+async fn prevenir(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    kind: &str,
+    corps: &str,
+    eleve: Uuid,
+    objet: Uuid,
+    cle: String,
+    comptes: &[Uuid],
+) -> Result<(), EntDbError> {
+    notifier_comptes(
+        conn,
+        &Avis {
+            etablissement_id: etab,
+            kind,
+            titre: "Fiche de dialogue",
+            corps,
+            eleve_id: Some(eleve),
+            objet_id: objet,
+            cle,
+        },
+        comptes,
+    )
+    .await?;
+    Ok(())
+}
+
+async fn evenement(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    nom: &str,
+    fiche: &Fiche,
+    acteur: Uuid,
+) -> Result<(), EntDbError> {
+    publier(
+        conn,
+        etab,
+        nom,
+        AggregateKind::Orientation,
+        fiche.id,
+        Some(fiche.eleve_id),
+        json!({ "fiche_id": fiche.id, "campagne_id": fiche.campagne_id }),
+        Some(acteur),
+        Causalite::default(),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Recopie les vœux du dernier dépôt dans `ent_voeu_inscription`, que le conseil de classe lit déjà.
+async fn recopier_voeux(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    f: &Fiche,
+    depot: Uuid,
+    acteur: Uuid,
+) -> Result<(), EntDbError> {
+    let voeux: Vec<(i16, String, String)> = sqlx::query_as(
+        "SELECT v.rang, d.code, d.libelle FROM orn_voeu v JOIN orn_destination d ON d.etablissement_id = v.etablissement_id AND d.id = v.destination_id \
+          WHERE v.etablissement_id = $1 AND v.depot_id = $2 ORDER BY v.rang")
+        .bind(etab).bind(depot).fetch_all(&mut *conn).await.map_err(db)?;
+    for (rang, code, libelle) in &voeux {
+        let filiere: Uuid = sqlx::query_scalar(
+            "INSERT INTO ent_filiere (id, etablissement_id, code, libelle, created_by_user_id) VALUES ($1, $2, $3, $4, $5) \
+             ON CONFLICT (etablissement_id, code) DO UPDATE SET libelle = EXCLUDED.libelle RETURNING id")
+            .bind(Uuid::new_v4()).bind(etab).bind(format!("orn_{code}")).bind(libelle).bind(acteur).fetch_one(&mut *conn).await.map_err(db)?;
+        sqlx::query(
+            "INSERT INTO ent_voeu_inscription (id, etablissement_id, eleve_id, filiere_id, rang, annee_scolaire, created_by_user_id) VALUES ($1, $2, $3, $4, $5, $6, $7) \
+             ON CONFLICT (etablissement_id, eleve_id, annee_scolaire, rang) DO UPDATE SET filiere_id = EXCLUDED.filiere_id, created_by_user_id = EXCLUDED.created_by_user_id, created_at = now()")
+            .bind(Uuid::new_v4()).bind(etab).bind(f.eleve_id).bind(filiere).bind(rang).bind(&f.annee_libelle).bind(acteur).execute(&mut *conn).await.map_err(db)?;
+    }
+    // Les rangs en trop ne s'effacent que s'ils ne portent aucun avis du conseil (la suppression l'emporterait avec eux).
+    sqlx::query(
+        "DELETE FROM ent_voeu_inscription v USING ent_filiere fi WHERE v.etablissement_id = $1 AND v.eleve_id = $2 AND v.annee_scolaire = $3 AND v.rang > $4 \
+           AND fi.etablissement_id = v.etablissement_id AND fi.id = v.filiere_id AND left(fi.code, 4) = 'orn_' \
+           AND NOT EXISTS (SELECT 1 FROM ent_orientation_avis a WHERE a.etablissement_id = v.etablissement_id AND a.voeu_id = v.id)")
+        .bind(etab).bind(f.eleve_id).bind(&f.annee_libelle).bind(voeux.len() as i16).execute(&mut *conn).await.map_err(db)?;
+    Ok(())
+}
+
+impl PgEnt {
+    // ───────────────────────── Accès ─────────────────────────
+
+    async fn orn_droit(&self, etab: Uuid, acteur: Uuid, role: &str, a: Action) -> bool {
+        self.fin_exiger(etab, acteur, role, a).await.is_ok()
+    }
+
+    async fn orn_gerer(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+        self.fin_exiger(etab, acteur, role, Action::OrientationCampagnesGerer)
+            .await
+    }
+
+    async fn orn_decideur(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+        self.fin_exiger(etab, acteur, role, Action::OrientationDecider)
+            .await
+    }
+
+    async fn orn_qui(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        f: &Fiche,
+    ) -> Result<Qui, EntDbError> {
+        match Role::parse(role) {
+            Some(Role::Parent) => {
+                let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+                let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_famille WHERE etablissement_id = $1 AND user_id = $2 AND eleve_id = $3 AND autorite_parentale)")
+                    .bind(etab).bind(acteur).bind(f.eleve_id).fetch_one(&mut *tx).await.map_err(db)?;
+                if ok {
+                    Ok(Qui::Parent)
+                } else {
+                    Err(introuvable())
+                }
+            }
+            Some(Role::Eleve) => {
+                let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+                let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2 AND eleve_id = $3)")
+                    .bind(etab).bind(acteur).bind(f.eleve_id).fetch_one(&mut *tx).await.map_err(db)?;
+                if ok {
+                    Ok(Qui::Eleve)
+                } else {
+                    Err(introuvable())
+                }
+            }
+            _ => {
+                if self
+                    .orn_droit(etab, acteur, role, Action::OrientationCampagnesGerer)
+                    .await
+                {
+                    return Ok(Qui::Gestion);
+                }
+                let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+                if profs_principaux(&mut tx, etab, f.eleve_id)
+                    .await?
+                    .contains(&acteur)
+                {
+                    return Ok(Qui::ProfPrincipal);
+                }
+                drop(tx);
+                if self
+                    .orn_droit(etab, acteur, role, Action::OrientationSuivre)
+                    .await
+                {
+                    return Ok(Qui::Suivi);
+                }
+                Err(EntDbError::Forbidden)
+            }
+        }
+    }
+
+    async fn orn_fiche_pour(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(Fiche, Qui), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let f = charger_fiche(&mut tx, etab, id, false).await?;
+        drop(tx);
+        let qui = self.orn_qui(etab, acteur, role, &f).await?;
+        Ok((f, qui))
+    }
+
+    /// Seul l'élève majeur agit pour lui ; sinon seuls les responsables.
+    fn orn_demandeur(f: &Fiche, qui: Qui) -> Result<(), EntDbError> {
+        match qui {
+            Qui::Parent if !f.majeur => Ok(()),
+            Qui::Eleve if f.majeur => Ok(()),
+            Qui::Parent => Err(conflit("l'élève est majeur : c'est à lui de répondre")),
+            _ => Err(EntDbError::Forbidden),
+        }
+    }
+
+    // ───────────────────────── Paramétrage d'une campagne ─────────────────────────
+
+    pub async fn orientation_questions_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        campagne: Uuid,
+    ) -> Result<Vec<QuestionDto>, EntDbError> {
+        if !self
+            .orn_droit(etab, acteur, role, Action::OrientationSuivre)
+            .await
+        {
+            self.orn_gerer(etab, acteur, role).await?;
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        lire_questions(&mut tx, etab, campagne).await
+    }
+
+    pub async fn orientation_question_creer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        campagne: Uuid,
+        q: QuestionSaisieDto,
+    ) -> Result<Uuid, EntDbError> {
+        self.orn_gerer(etab, acteur, role).await?;
+        let libelle = texte_borne(&q.libelle, 160, "libellé de question (1 à 160 caractères)")?;
+        if !["option", "langue", "specialite", "texte"].contains(&q.nature.as_str()) {
+            return Err(refus("nature de question inconnue"));
+        }
+        let choix: Vec<String> = q
+            .choix
+            .iter()
+            .map(|c| c.trim().to_string())
+            .filter(|c| !c.is_empty())
+            .collect();
+        if choix.iter().any(|c| c.chars().count() > 120) || choix.len() > 60 {
+            return Err(refus("60 choix au plus, 120 caractères chacun"));
+        }
+        let (min, max) = if q.nature == "texte" {
+            (q.min_choix.clamp(0, 1), 1)
+        } else {
+            (q.min_choix, q.max_choix)
+        };
+        if min < 0 || max < 1 || min > max || max > 20 {
+            return Err(refus("nombre de choix minimum et maximum incohérent"));
+        }
+        if q.nature != "texte" && choix.len() < usize::try_from(min.max(1)).unwrap_or(1) {
+            return Err(refus(
+                "proposez au moins autant de choix que le minimum demandé",
+            ));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        campagne_en_brouillon(&mut tx, etab, campagne).await?;
+        if let Some(d) = q.destination_id {
+            let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM orn_campagne_destination WHERE etablissement_id = $1 AND campagne_id = $2 AND destination_id = $3)")
+                .bind(etab).bind(campagne).bind(d).fetch_one(&mut *tx).await.map_err(db)?;
+            if !ok {
+                return Err(refus("destination absente de la campagne"));
+            }
+        }
+        let id = Uuid::new_v4();
+        sqlx::query("INSERT INTO orn_question (id, etablissement_id, campagne_id, destination_id, nature, libelle, min_choix, max_choix, ordre) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, (SELECT coalesce(max(ordre), 0) + 1 FROM orn_question WHERE etablissement_id = $2 AND campagne_id = $3))")
+            .bind(id).bind(etab).bind(campagne).bind(q.destination_id).bind(&q.nature).bind(&libelle).bind(min).bind(max).execute(&mut *tx).await.map_err(db)?;
+        if q.nature != "texte" {
+            for (i, c) in choix.iter().enumerate() {
+                sqlx::query("INSERT INTO orn_question_choix (id, etablissement_id, question_id, libelle, ordre) VALUES ($1, $2, $3, $4, $5)")
+                    .bind(Uuid::new_v4()).bind(etab).bind(id).bind(c).bind(i as i16).execute(&mut *tx).await.map_err(db)?;
+            }
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(id)
+    }
+
+    pub async fn orientation_question_supprimer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        question: Uuid,
+    ) -> Result<(), EntDbError> {
+        self.orn_gerer(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let campagne: Uuid = sqlx::query_scalar(
+            "SELECT campagne_id FROM orn_question WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(question)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        campagne_en_brouillon(&mut tx, etab, campagne).await?;
+        sqlx::query("DELETE FROM orn_question WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(question)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        tx.commit().await.map_err(db)
+    }
+
+    pub async fn orientation_campagne_regler_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        campagne: Uuid,
+        r: ReglagesCampagneDto,
+    ) -> Result<(), EntDbError> {
+        self.orn_gerer(etab, acteur, role).await?;
+        let proc = texte_borne(
+            &r.procedure_appel,
+            3000,
+            "texte de la procédure d'appel (1 à 3000 caractères)",
+        )?;
+        if !(0..=60).contains(&r.delai_tacite_jours)
+            || !(1..=30).contains(&r.delai_reponse_jours_ouvres)
+        {
+            return Err(refus(
+                "accord tacite : 0 à 60 jours ; réponse à la décision : 1 à 30 jours ouvrés",
+            ));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let n = sqlx::query("UPDATE orn_campagne SET delai_tacite_jours = $3, delai_reponse_jours_ouvres = $4, procedure_appel = $5, version = version + 1, modifie_le = now() \
+              WHERE etablissement_id = $1 AND id = $2 AND etat IN ('brouillon', 'active', 'gelee')")
+            .bind(etab).bind(campagne).bind(r.delai_tacite_jours).bind(r.delai_reponse_jours_ouvres).bind(proc).execute(&mut *tx).await.map_err(db)?.rows_affected();
+        if n == 0 {
+            return Err(conflit("campagne introuvable ou close"));
+        }
+        tx.commit().await.map_err(db)
+    }
+
+    pub async fn orientation_campagne_reglages_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        campagne: Uuid,
+    ) -> Result<ReglagesCampagneDto, EntDbError> {
+        if !self
+            .orn_droit(etab, acteur, role, Action::OrientationSuivre)
+            .await
+        {
+            self.orn_gerer(etab, acteur, role).await?;
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let r: (i16, i16, String) = sqlx::query_as("SELECT delai_tacite_jours, delai_reponse_jours_ouvres, procedure_appel FROM orn_campagne WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab).bind(campagne).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
+        Ok(ReglagesCampagneDto {
+            delai_tacite_jours: r.0,
+            delai_reponse_jours_ouvres: r.1,
+            procedure_appel: r.2,
+        })
+    }
+
+    // ───────────────────────── Génération, envoi, gel, clôture ─────────────────────────
+
+    /// Crée la fiche de chaque élève actif du niveau de la campagne (rejouable : les fiches existantes restent).
+    pub async fn orientation_fiches_generer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        campagne: Uuid,
+    ) -> Result<GenerationDto, EntDbError> {
+        self.orn_gerer(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let (etat, annee, niveau): (String, Uuid, Uuid) = sqlx::query_as("SELECT etat, annee_id, niveau_id FROM orn_campagne WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+            .bind(etab).bind(campagne).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
+        if etat != "brouillon" && etat != "active" {
+            return Err(conflit(
+                "les fiches se génèrent avant le gel de la campagne",
+            ));
+        }
+        let eleves: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT DISTINCT e.id FROM ent_eleve e WHERE e.etablissement_id = $1 AND e.status = 'actif' AND (
+                EXISTS (SELECT 1 FROM ent_affectation a JOIN ent_classe cl ON cl.etablissement_id = a.etablissement_id AND cl.id = a.classe_id
+                         WHERE a.etablissement_id = e.etablissement_id AND a.eleve_id = e.id AND a.annee_id = $2 AND cl.niveau_id = $3
+                           AND (a.date_fin IS NULL OR a.date_fin >= ent_aujourdhui_etab($1)))
+                OR EXISTS (SELECT 1 FROM ent_eleve_inscription i WHERE i.etablissement_id = e.etablissement_id AND i.eleve_id = e.id AND i.annee_id = $2 AND i.niveau_id = $3 AND i.date_fin IS NULL))")
+            .bind(etab).bind(annee).bind(niveau).fetch_all(&mut *tx).await.map_err(db)?;
+        let mut creees = 0i64;
+        for e in &eleves {
+            creees += sqlx::query("INSERT INTO orn_fiche (id, etablissement_id, campagne_id, eleve_id) VALUES ($1, $2, $3, $4) ON CONFLICT (etablissement_id, campagne_id, eleve_id) DO NOTHING")
+                .bind(Uuid::new_v4()).bind(etab).bind(campagne).bind(e).execute(&mut *tx).await.map_err(db)?.rows_affected() as i64;
+        }
+        publier(
+            &mut tx,
+            etab,
+            types::ORIENTATION_FICHES_GENEREES,
+            AggregateKind::Orientation,
+            campagne,
+            None,
+            json!({ "campagne_id": campagne, "nombre": creees }),
+            Some(acteur),
+            Causalite::default(),
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(GenerationDto {
+            creees,
+            deja: eleves.len() as i64 - creees,
+        })
+    }
+
+    /// Ajoute un élève oublié (ou rétablit une fiche retirée).
+    pub async fn orientation_fiche_ajouter_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        campagne: Uuid,
+        eleve: Uuid,
+    ) -> Result<Uuid, EntDbError> {
+        self.orn_gerer(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM orn_campagne WHERE etablissement_id = $1 AND id = $2 AND etat IN ('brouillon', 'active', 'gelee')) \
+              AND EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $3)")
+            .bind(etab).bind(campagne).bind(eleve).fetch_one(&mut *tx).await.map_err(db)?;
+        if !ok {
+            return Err(introuvable());
+        }
+        let id: Uuid = sqlx::query_scalar("INSERT INTO orn_fiche (id, etablissement_id, campagne_id, eleve_id) VALUES ($1, $2, $3, $4) \
+              ON CONFLICT (etablissement_id, campagne_id, eleve_id) DO UPDATE SET retiree_le = NULL, retiree_motif = NULL, modifie_le = now() RETURNING id")
+            .bind(Uuid::new_v4()).bind(etab).bind(campagne).bind(eleve).fetch_one(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(id)
+    }
+
+    pub async fn orientation_fiche_retirer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        fiche: Uuid,
+        motif: String,
+    ) -> Result<(), EntDbError> {
+        self.orn_gerer(etab, acteur, role).await?;
+        let motif = texte_borne(&motif, 500, "motif du retrait obligatoire")?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let n = sqlx::query("UPDATE orn_fiche SET retiree_le = now(), retiree_motif = $3, modifie_le = now() WHERE etablissement_id = $1 AND id = $2 AND retiree_le IS NULL")
+            .bind(etab).bind(fiche).bind(motif).execute(&mut *tx).await.map_err(db)?.rows_affected();
+        if n == 0 {
+            return Err(introuvable());
+        }
+        tx.commit().await.map_err(db)
+    }
+
+    /// Prévient les familles (ou les élèves majeurs) des fiches en attente ; `tous` écrit aussi à celles déjà remplies.
+    /// Rejouable dans la journée sans doublon.
+    pub async fn orientation_envoyer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        campagne: Uuid,
+        fiches: Option<Vec<Uuid>>,
+        tous: bool,
+        maintenant: DateTime<Utc>,
+    ) -> Result<EnvoiDto, EntDbError> {
+        self.orn_gerer(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let etat: String = sqlx::query_scalar(
+            "SELECT etat FROM orn_campagne WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(campagne)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        if etat != "active" && etat != "gelee" {
+            return Err(conflit("activez la campagne avant d'écrire aux familles"));
+        }
+        let liste = fiches_de(&mut tx, etab, campagne).await?;
+        let faits = Faits::lire(&mut tx, etab, &liste).await?;
+        let mut r = EnvoiDto {
+            envoyes: 0,
+            sans_destinataire: Vec::new(),
+        };
+        for f in liste
+            .iter()
+            .filter(|f| fiches.as_ref().is_none_or(|l| l.contains(&f.id)))
+        {
+            let statut = faits.statut(f, maintenant).0;
+            if statut == "retiree" || statut == "definitive" {
+                continue;
+            }
+            if !tous
+                && !matches!(
+                    statut,
+                    "attente_famille" | "attente_second" | "attente_reponse"
+                )
+            {
+                continue;
+            }
+            let comptes = destinataires(&mut tx, etab, f.eleve_id, f.majeur).await?;
+            if comptes.is_empty() {
+                r.sans_destinataire
+                    .push(format!("{} {}", f.eleve_nom, f.eleve_prenom));
+                continue;
+            }
+            prevenir(
+                &mut tx,
+                etab,
+                "orientation.fiche_attendue",
+                "Une fiche de dialogue attend votre réponse.",
+                f.eleve_id,
+                f.id,
+                format!("orn-envoi:{}:{}", f.id, maintenant.date_naive()),
+                &comptes,
+            )
+            .await?;
+            // La relance vaut information du second responsable sur le dépôt en cours.
+            if let Some(d) = faits.dernier_depot(f.id) {
+                for u in faits
+                    .autres(f, d)
+                    .into_iter()
+                    .filter(|u| comptes.contains(u))
+                {
+                    informer(&mut tx, etab, d.id, u, maintenant).await?;
+                }
+            }
+            r.envoyes += 1;
+        }
+        publier(
+            &mut tx,
+            etab,
+            types::ORIENTATION_RELANCE,
+            AggregateKind::Orientation,
+            campagne,
+            None,
+            json!({ "campagne_id": campagne, "nombre": r.envoyes }),
+            Some(acteur),
+            Causalite::default(),
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(r)
+    }
+
+    /// Gèle (les familles ne saisissent plus), dégèle ou clôt la campagne. Le gel refuse les désaccords non résolus.
+    pub async fn orientation_campagne_passer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        campagne: Uuid,
+        vers: &str,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        self.orn_decideur(etab, acteur, role).await?;
+        let (de, nouvel) = match vers {
+            "geler" => ("active", "gelee"),
+            "degeler" => ("gelee", "active"),
+            "clore" => ("gelee", "close"),
+            _ => return Err(refus("geste inconnu")),
+        };
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let etat: String = sqlx::query_scalar(
+            "SELECT etat FROM orn_campagne WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(campagne)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        if etat != de {
+            return Err(conflit(
+                "la campagne n'est pas dans le bon état pour ce geste",
+            ));
+        }
+        if vers == "geler" {
+            let liste = fiches_de(&mut tx, etab, campagne).await?;
+            let faits = Faits::lire(&mut tx, etab, &liste).await?;
+            let bloquees = liste
+                .iter()
+                .filter(|f| faits.statut(f, maintenant).0 == "conflit")
+                .count();
+            if bloquees > 0 {
+                return Err(conflit(
+                    "des désaccords entre responsables sont à résoudre avant le gel",
+                ));
+            }
+        }
+        sqlx::query("UPDATE orn_campagne SET etat = $3, version = version + 1, modifie_le = $4 WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab).bind(campagne).bind(nouvel).bind(maintenant).execute(&mut *tx).await.map_err(db)?;
+        publier(
+            &mut tx,
+            etab,
+            types::ORIENTATION_CAMPAGNE_ETAT,
+            AggregateKind::Orientation,
+            campagne,
+            None,
+            json!({ "campagne_id": campagne, "etat": nouvel }),
+            Some(acteur),
+            Causalite::default(),
+        )
+        .await?;
+        tx.commit().await.map_err(db)
+    }
+
+    /// Le tableau de la campagne. La gestion et le suivi voient tout ; un professeur principal, ses élèves.
+    pub async fn orientation_tableau_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        campagne: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<Vec<FicheLigneDto>, EntDbError> {
+        if matches!(Role::parse(role), Some(Role::Parent | Role::Eleve) | None) {
+            return Err(EntDbError::Forbidden);
+        }
+        let tout = self
+            .orn_droit(etab, acteur, role, Action::OrientationCampagnesGerer)
+            .await
+            || self
+                .orn_droit(etab, acteur, role, Action::OrientationSuivre)
+                .await;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let mut liste = fiches_de(&mut tx, etab, campagne).await?;
+        if !tout {
+            let mut miens = Vec::new();
+            for f in liste {
+                if profs_principaux(&mut tx, etab, f.eleve_id)
+                    .await?
+                    .contains(&acteur)
+                {
+                    miens.push(f);
+                }
+            }
+            if miens.is_empty() {
+                return Err(EntDbError::Forbidden);
+            }
+            liste = miens;
+        }
+        let faits = Faits::lire(&mut tx, etab, &liste).await?;
+        let premiers: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT v.depot_id, d.libelle FROM orn_voeu v JOIN orn_destination d ON d.etablissement_id = v.etablissement_id AND d.id = v.destination_id \
+              WHERE v.etablissement_id = $1 AND v.depot_id = ANY($2) AND v.rang = 1")
+            .bind(etab).bind(faits.depots.iter().map(|d| d.id).collect::<Vec<_>>()).fetch_all(&mut *tx).await.map_err(db)?;
+        Ok(liste
+            .iter()
+            .map(|f| {
+                let (statut, prochaine) = faits.statut(f, maintenant);
+                FicheLigneDto {
+                    id: f.id,
+                    eleve_id: f.eleve_id,
+                    eleve_nom: format!("{} {}", f.eleve_nom, f.eleve_prenom),
+                    classe: f.classe.clone(),
+                    statut: statut.into(),
+                    prochaine_action: prochaine,
+                    voeu: faits
+                        .dernier_depot(f.id)
+                        .and_then(|d| premiers.iter().find(|p| p.0 == d.id))
+                        .map(|p| p.1.clone()),
+                }
+            })
+            .collect())
+    }
+
+    // ───────────────────────── La fiche ─────────────────────────
+
+    /// Les fiches de la famille ou de l'élève connecté (campagnes non en brouillon).
+    pub async fn orientation_mes_fiches_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        maintenant: DateTime<Utc>,
+    ) -> Result<Vec<MaFicheDto>, EntDbError> {
+        let filtre = match Role::parse(role) {
+            Some(Role::Parent) => "f.eleve_id IN (SELECT eleve_id FROM ent_eleve_lien_famille WHERE etablissement_id = $1 AND user_id = $2 AND autorite_parentale)",
+            Some(Role::Eleve) => "f.eleve_id IN (SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2)",
+            // Personnel : les élèves dont il est professeur principal, pour préparer l'avis du conseil.
+            Some(_) => "f.eleve_id IN (SELECT a.eleve_id FROM ent_mission m \
+                JOIN ent_mission_type t ON t.id = m.type_id AND t.code = 'professeur_principal' \
+                JOIN ent_mission_perimetre p ON p.etablissement_id = m.etablissement_id AND p.mission_id = m.id AND p.nature = 'classe' \
+                JOIN ent_affectation a ON a.etablissement_id = m.etablissement_id AND a.classe_id = p.cible_id \
+               WHERE m.etablissement_id = $1 AND m.agent_id = $2 AND m.annule_le IS NULL AND m.du <= ent_aujourdhui_etab($1) \
+                 AND (m.au IS NULL OR m.au >= ent_aujourdhui_etab($1)) AND a.date_debut <= ent_aujourdhui_etab($1) \
+                 AND (a.date_fin IS NULL OR a.date_fin >= ent_aujourdhui_etab($1)))",
+            None => return Err(EntDbError::Forbidden),
+        };
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let sql = format!("{SQL_FICHE} AND {filtre} AND c.etat IN ('active', 'gelee', 'close') AND f.retiree_le IS NULL ORDER BY c.cree_le DESC, e.prenom");
+        let liste: Vec<Fiche> = sqlx::query_as(&sql)
+            .bind(etab)
+            .bind(acteur)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+        let faits = Faits::lire(&mut tx, etab, &liste).await?;
+        let parent = Role::parse(role) == Some(Role::Parent);
+        let personnel = !matches!(Role::parse(role), Some(Role::Parent | Role::Eleve));
+        Ok(liste
+            .iter()
+            .map(|f| {
+                let (statut, prochaine) = faits.statut(f, maintenant);
+                let demandeur = if parent { !f.majeur } else { f.majeur };
+                let a_confirmer = faits.dernier_depot(f.id).is_some_and(|d| {
+                    d.depose_par != acteur
+                        && faits.etat_accord(f, d, maintenant) == "en_attente_second"
+                        && !faits
+                            .confirmations
+                            .iter()
+                            .any(|c| c.0 == d.id && c.1 == acteur)
+                });
+                let a_faire = f.campagne_etat != "close"
+                    && demandeur
+                    && (statut == "attente_famille"
+                        || statut == "attente_reponse"
+                        || (statut == "attente_second" && a_confirmer));
+                let a_faire = if personnel {
+                    f.campagne_etat != "close" && statut == "attente_conseil"
+                } else {
+                    a_faire
+                };
+                let eleve_prenom = if personnel {
+                    format!("{} {}", f.eleve_prenom, f.eleve_nom)
+                } else {
+                    f.eleve_prenom.clone()
+                };
+                MaFicheDto {
+                    id: f.id,
+                    eleve_id: f.eleve_id,
+                    eleve_prenom,
+                    campagne: f.campagne.clone(),
+                    statut: statut.into(),
+                    prochaine_action: prochaine,
+                    a_faire,
+                }
+            })
+            .collect())
+    }
+
+    pub async fn orientation_dialogue_fiche_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<FicheDto, EntDbError> {
+        let (f, qui) = self.orn_fiche_pour(etab, acteur, role, id).await?;
+        let famille = matches!(qui, Qui::Parent | Qui::Eleve);
+        if famille && (f.campagne_etat == "brouillon" || f.retiree_le.is_some()) {
+            return Err(introuvable());
+        }
+        let decideur = !famille
+            && self
+                .orn_droit(etab, acteur, role, Action::OrientationDecider)
+                .await;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let faits = Faits::lire(&mut tx, etab, std::slice::from_ref(&f)).await?;
+        let (statut, prochaine_action) = faits.statut(&f, maintenant);
+        let destinations: Vec<(Uuid, String, String, String, bool, Option<Uuid>, i16)> = sqlx::query_as(
+            "SELECT d.id, d.code, d.libelle, d.nature, d.interne, d.niveau_cible_id, d.ordre FROM orn_campagne_destination cd \
+               JOIN orn_destination d ON d.etablissement_id = cd.etablissement_id AND d.id = cd.destination_id \
+              WHERE cd.etablissement_id = $1 AND cd.campagne_id = $2 ORDER BY cd.par_defaut DESC, d.ordre, d.libelle")
+            .bind(etab).bind(f.campagne_id).fetch_all(&mut *tx).await.map_err(db)?;
+        let questions = lire_questions(&mut tx, etab, f.campagne_id).await?;
+        let mut depots = Vec::new();
+        for d in &faits.depots {
+            depots.push(DepotDto {
+                id: d.id,
+                etape: d.etape.clone(),
+                signataire: d.signataire.clone(),
+                papier: d.papier,
+                depose_le: d.depose_le,
+                commentaire: d.commentaire.clone(),
+                voeux: lire_voeux(&mut tx, etab, d.id).await?,
+                etat_accord: faits.etat_accord(&f, d, maintenant).into(),
+                contradictions: faits
+                    .confirmations
+                    .iter()
+                    .filter(|c| c.0 == d.id && c.2 == "contradiction")
+                    .filter_map(|c| c.3.clone())
+                    .collect(),
+                resolution: d.resolution.clone(),
+            });
+        }
+        let avis = faits
+            .avis
+            .iter()
+            .filter(|a| a.7 || !famille)
+            .map(|a| AvisDto {
+                moment: a.1.clone(),
+                destination_id: a.2,
+                destination: a.3.clone(),
+                avis: a.4.clone(),
+                options: a.5.clone(),
+                motif: a.6.clone(),
+                publie: a.7,
+            })
+            .collect();
+        let decision = faits.decision(f.id).map(|d| {
+            let r = faits.reponse(d.1, d.8, maintenant);
+            DecisionDto {
+                id: d.1,
+                destination_id: d.2,
+                destination: d.3.clone(),
+                conforme: d.4,
+                motivation: d.5.clone(),
+                motif_avenant: d.6.clone(),
+                decide_le: d.7,
+                limite_reponse: d.8,
+                reponse: r.as_ref().map(|x| x.0.clone()),
+                reponse_motif: r.and_then(|x| x.1),
+            }
+        });
+        let appel = lire_appel(&mut tx, etab, f.id).await?;
+        let entretiens = if famille {
+            Vec::new()
+        } else {
+            let l: Vec<(NaiveDate, String, String)> = sqlx::query_as("SELECT tenu_le, participants, compte_rendu FROM orn_entretien WHERE etablissement_id = $1 AND fiche_id = $2 ORDER BY tenu_le")
+                .bind(etab).bind(f.id).fetch_all(&mut *tx).await.map_err(db)?;
+            l.into_iter()
+                .map(|x| EntretienSaisieDto {
+                    tenu_le: x.0,
+                    participants: x.1,
+                    compte_rendu: x.2,
+                })
+                .collect()
+        };
+
+        // Ce que l'acteur peut faire maintenant.
+        let demandeur = Self::orn_demandeur(&f, qui).is_ok();
+        let ouverte = f.campagne_etat == "active" && f.retiree_le.is_none();
+        let vivante =
+            matches!(f.campagne_etat.as_str(), "active" | "gelee") && f.retiree_le.is_none();
+        let deposer =
+            if ouverte && faits.decision(f.id).is_none() && (demandeur || qui == Qui::Gestion) {
+                etape_de_saisie(&faits, f.campagne_id, maintenant)
+            } else {
+                None
+            };
+        let dernier = faits.dernier_depot(f.id);
+        let actions = ActionsFicheDto {
+            deposer,
+            confirmer: ouverte
+                && qui == Qui::Parent
+                && demandeur
+                && faits.decision(f.id).is_none()
+                && dernier.is_some_and(|d| {
+                    d.depose_par != acteur
+                        && d.resolution.is_none()
+                        && !faits
+                            .confirmations
+                            .iter()
+                            .any(|c| c.0 == d.id && c.1 == acteur)
+                }),
+            avis_eleve: ouverte && qui == Qui::Eleve && faits.decision(f.id).is_none(),
+            repondre_decision: vivante
+                && demandeur
+                && decision.as_ref().is_some_and(|d| d.reponse.is_none()),
+            retirer_appel: vivante
+                && demandeur
+                && appel.as_ref().is_some_and(|a| a.etat == "ouvert"),
+            preparer_avis: vivante && matches!(qui, Qui::Gestion | Qui::ProfPrincipal),
+            publier_avis: vivante && decideur,
+            decider: vivante && decideur,
+            resoudre_conflit: vivante
+                && decideur
+                && dernier.is_some_and(|d| {
+                    faits.etat_accord(&f, d, maintenant) == "conflit"
+                        || faits.etat_accord(&f, d, maintenant) == "en_attente_second"
+                }),
+            gerer: qui == Qui::Gestion,
+        };
+        let etapes = faits
+            .etapes
+            .iter()
+            .filter(|e| e.0 == f.campagne_id)
+            .map(|e| EtapeDto {
+                id: e.1,
+                nature: e.2.clone(),
+                ordre: e.3,
+                ouvre_le: e.4,
+                ferme_le: e.5,
+            })
+            .collect();
+        Ok(FicheDto {
+            id: f.id,
+            campagne_id: f.campagne_id,
+            campagne: f.campagne.clone(),
+            campagne_etat: f.campagne_etat.clone(),
+            eleve_id: f.eleve_id,
+            eleve_nom: format!("{} {}", f.eleve_prenom, f.eleve_nom),
+            classe: f.classe.clone(),
+            statut: statut.into(),
+            prochaine_action,
+            etapes,
+            destinations: destinations
+                .into_iter()
+                .map(|d| DestinationDto {
+                    id: d.0,
+                    code: d.1,
+                    libelle: d.2,
+                    nature: d.3,
+                    interne: d.4,
+                    niveau_cible_id: d.5,
+                    ordre: d.6,
+                    archivee: false,
+                })
+                .collect(),
+            questions,
+            depots,
+            avis,
+            avis_eleve: f.avis_eleve.clone(),
+            decision,
+            appel,
+            entretiens,
+            procedure_appel: f.procedure_appel.clone(),
+            actions,
+        })
+    }
+
+    // ───────────────────────── La famille ─────────────────────────
+
+    /// Dépose et signe les vœux (nouvelle version), ou les saisit d'après un formulaire papier (gestion).
+    pub async fn orientation_deposer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        s: DepotSaisieDto,
+        maintenant: DateTime<Utc>,
+    ) -> Result<Uuid, EntDbError> {
+        let (f, qui) = self.orn_fiche_pour(etab, acteur, role, id).await?;
+        let papier = qui == Qui::Gestion;
+        if !papier {
+            Self::orn_demandeur(&f, qui)?;
+        }
+        if s.etape != "demande_provisoire" && s.etape != "demande_definitive" {
+            return Err(refus("étape de saisie inconnue"));
+        }
+        let signataire = texte_borne(&s.signature, 120, "signez en tapant votre nom")?;
+        let commentaire = optionnel(
+            &s.commentaire,
+            2000,
+            "commentaire de 2000 caractères au plus",
+        )?;
+        if s.voeux.is_empty() || s.voeux.len() > 5 {
+            return Err(refus("de 1 à 5 vœux"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let f = charger_fiche(&mut tx, etab, f.id, true).await?;
+        if f.campagne_etat != "active" || f.retiree_le.is_some() {
+            return Err(conflit("la campagne n'est pas ouverte à la saisie"));
+        }
+        let faits = Faits::lire(&mut tx, etab, std::slice::from_ref(&f)).await?;
+        if faits.decision(f.id).is_some() {
+            return Err(conflit(
+                "la décision est rendue : les vœux ne changent plus",
+            ));
+        }
+        // La saisie papier peut rattraper une étape passée ; une famille, seulement l'étape ouverte.
+        if faits
+            .etape(f.campagne_id, &s.etape)
+            .is_none_or(|(o, c)| maintenant < o || (!papier && maintenant > c))
+        {
+            return Err(conflit("cette étape n'est pas ouverte"));
+        }
+        let questions = lire_questions(&mut tx, etab, f.campagne_id).await?;
+        let destinations: Vec<Uuid> = sqlx::query_scalar("SELECT destination_id FROM orn_campagne_destination WHERE etablissement_id = $1 AND campagne_id = $2")
+            .bind(etab).bind(f.campagne_id).fetch_all(&mut *tx).await.map_err(db)?;
+        let mut vues = std::collections::HashSet::new();
+        for v in &s.voeux {
+            if !destinations.contains(&v.destination_id) {
+                return Err(refus("destination non proposée dans cette campagne"));
+            }
+            if !vues.insert(v.destination_id) {
+                return Err(refus("une destination ne se demande qu'une fois"));
+            }
+            controler_reponses(&questions, v)?;
+        }
+        let mut h = Sha256::new();
+        h.update(serde_json::to_vec(&s).unwrap_or_default());
+        h.update(acteur.as_bytes());
+        h.update(maintenant.to_rfc3339().as_bytes());
+        let empreinte: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        sqlx::query("UPDATE orn_depot SET remplace_le = $4 WHERE etablissement_id = $1 AND fiche_id = $2 AND etape = $3 AND remplace_le IS NULL")
+            .bind(etab).bind(f.id).bind(&s.etape).bind(maintenant).execute(&mut *tx).await.map_err(db)?;
+        let depot = Uuid::new_v4();
+        sqlx::query("INSERT INTO orn_depot (id, etablissement_id, fiche_id, etape, depose_par, signataire, papier, commentaire, empreinte, depose_le) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")
+            .bind(depot).bind(etab).bind(f.id).bind(&s.etape).bind(acteur).bind(&signataire).bind(papier).bind(&commentaire).bind(&empreinte).bind(maintenant)
+            .execute(&mut *tx).await.map_err(db)?;
+        for (i, v) in s.voeux.iter().enumerate() {
+            let vid = Uuid::new_v4();
+            let souhaite = optionnel(
+                &v.etablissement_souhaite,
+                200,
+                "nom d'établissement de 200 caractères au plus",
+            )?;
+            sqlx::query("INSERT INTO orn_voeu (id, etablissement_id, depot_id, rang, destination_id, etablissement_souhaite) VALUES ($1,$2,$3,$4,$5,$6)")
+                .bind(vid).bind(etab).bind(depot).bind(i as i16 + 1).bind(v.destination_id).bind(souhaite).execute(&mut *tx).await.map_err(db)?;
+            for r in &v.reponses {
+                let texte = optionnel(&r.texte, 1000, "réponse de 1000 caractères au plus")?;
+                for c in &r.choix {
+                    inserer_reponse(&mut tx, etab, vid, r.question_id, Some(*c), None).await?;
+                }
+                if let Some(t) = texte {
+                    inserer_reponse(&mut tx, etab, vid, r.question_id, None, Some(t)).await?;
+                }
+            }
+        }
+        recopier_voeux(&mut tx, etab, &f, depot, acteur).await?;
+        // Accusé au déposant ; information tracée des autres responsables (condition de l'accord tacite).
+        if !papier {
+            prevenir(
+                &mut tx,
+                etab,
+                "orientation.accuse_depot",
+                "Vos vœux sont enregistrés. Vous les retrouvez dans la fiche de dialogue.",
+                f.eleve_id,
+                f.id,
+                format!("orn-accuse:{depot}"),
+                &[acteur],
+            )
+            .await?;
+        }
+        if !f.majeur {
+            let comptes: Vec<Uuid> = destinataires(&mut tx, etab, f.eleve_id, false)
+                .await?
+                .into_iter()
+                .filter(|u| *u != acteur || papier)
+                .collect();
+            prevenir(&mut tx, etab, "orientation.a_confirmer", "Des vœux ont été déposés sur la fiche de dialogue : confirmez-les ou signalez votre désaccord.", f.eleve_id, f.id, format!("orn-confirmer:{depot}"), &comptes).await?;
+            for u in comptes {
+                informer(&mut tx, etab, depot, u, maintenant).await?;
+            }
+        }
+        evenement(
+            &mut tx,
+            etab,
+            types::ORIENTATION_DEMANDE_DEPOSEE,
+            &f,
+            acteur,
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(depot)
+    }
+
+    /// Le second responsable confirme, ou signale son désaccord (avec motif).
+    pub async fn orientation_confirmer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        accord: bool,
+        motif: Option<String>,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        let (f, qui) = self.orn_fiche_pour(etab, acteur, role, id).await?;
+        Self::orn_demandeur(&f, qui)?;
+        if qui != Qui::Parent {
+            return Err(EntDbError::Forbidden);
+        }
+        let motif = optionnel(&motif, 1000, "motif de 1000 caractères au plus")?;
+        if !accord && motif.is_none() {
+            return Err(refus("dites pourquoi vous n'êtes pas d'accord"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let f = charger_fiche(&mut tx, etab, f.id, true).await?;
+        if f.campagne_etat != "active" {
+            return Err(conflit("la campagne n'est pas ouverte"));
+        }
+        let faits = Faits::lire(&mut tx, etab, std::slice::from_ref(&f)).await?;
+        let d = faits
+            .dernier_depot(f.id)
+            .ok_or_else(|| conflit("aucun vœu à confirmer"))?;
+        if faits.decision(f.id).is_some() || d.resolution.is_some() {
+            return Err(conflit("ce dépôt ne se confirme plus"));
+        }
+        if d.depose_par == acteur {
+            return Err(refus("la confirmation vient de l'autre responsable"));
+        }
+        let n = sqlx::query("INSERT INTO orn_confirmation (id, etablissement_id, depot_id, user_id, sens, motif, le) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (etablissement_id, depot_id, user_id) DO NOTHING")
+            .bind(Uuid::new_v4()).bind(etab).bind(d.id).bind(acteur).bind(if accord { "accord" } else { "contradiction" }).bind(&motif).bind(maintenant)
+            .execute(&mut *tx).await.map_err(db)?.rows_affected();
+        if n == 0 {
+            return Err(conflit("vous avez déjà répondu sur ce dépôt"));
+        }
+        if !accord {
+            let mut equipe = profs_principaux(&mut tx, etab, f.eleve_id).await?;
+            equipe.extend(
+                self.porteurs_du_droit_conn(&mut tx, etab, Action::OrientationDecider)
+                    .await?,
+            );
+            prevenir(
+                &mut tx,
+                etab,
+                "orientation.conflit",
+                "Un désaccord entre responsables est signalé sur une fiche de dialogue.",
+                f.eleve_id,
+                f.id,
+                format!("orn-conflit:{}", d.id),
+                &equipe,
+            )
+            .await?;
+            let parents = destinataires(&mut tx, etab, f.eleve_id, false).await?;
+            prevenir(&mut tx, etab, "orientation.conflit_famille", "Un désaccord est enregistré sur la fiche de dialogue. La direction va prendre contact avec vous.", f.eleve_id, f.id, format!("orn-conflit-f:{}", d.id), &parents).await?;
+        }
+        evenement(
+            &mut tx,
+            etab,
+            if accord {
+                types::ORIENTATION_DEMANDE_CONFIRMEE
+            } else {
+                types::ORIENTATION_CONFLIT
+            },
+            &f,
+            acteur,
+        )
+        .await?;
+        tx.commit().await.map_err(db)
+    }
+
+    /// La direction tranche un désaccord, ou constate qu'un responsable ne peut être joint.
+    pub async fn orientation_resoudre_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        resolution: &str,
+        motif: String,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        self.orn_decideur(etab, acteur, role).await?;
+        if resolution != "maintien_famille" && resolution != "avis_conseil" {
+            return Err(refus("résolution inconnue"));
+        }
+        let motif = texte_borne(&motif, 1000, "motivez la résolution")?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let f = charger_fiche(&mut tx, etab, id, true).await?;
+        if !matches!(f.campagne_etat.as_str(), "active" | "gelee") {
+            return Err(conflit("la campagne est close"));
+        }
+        let faits = Faits::lire(&mut tx, etab, std::slice::from_ref(&f)).await?;
+        let d = faits
+            .dernier_depot(f.id)
+            .ok_or_else(|| conflit("aucun vœu à résoudre"))?;
+        if !matches!(
+            faits.etat_accord(&f, d, maintenant),
+            "conflit" | "en_attente_second"
+        ) {
+            return Err(conflit("aucun désaccord à résoudre"));
+        }
+        sqlx::query("UPDATE orn_depot SET resolution = $3, resolution_motif = $4, resolu_par = $5, resolu_le = $6 WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab).bind(d.id).bind(resolution).bind(motif).bind(acteur).bind(maintenant).execute(&mut *tx).await.map_err(db)?;
+        let parents = destinataires(&mut tx, etab, f.eleve_id, f.majeur).await?;
+        prevenir(
+            &mut tx,
+            etab,
+            "orientation.conflit_resolu",
+            "La direction a répondu au désaccord sur la fiche de dialogue.",
+            f.eleve_id,
+            f.id,
+            format!("orn-resolu:{}", d.id),
+            &parents,
+        )
+        .await?;
+        evenement(&mut tx, etab, types::ORIENTATION_CONFLIT_RESOLU, &f, acteur).await?;
+        tx.commit().await.map_err(db)
+    }
+
+    /// L'avis de l'élève (« ce que je souhaite »), recueilli avant la décision (D. 331-32).
+    pub async fn orientation_dialogue_avis_eleve_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        texte: String,
+    ) -> Result<(), EntDbError> {
+        let (f, qui) = self.orn_fiche_pour(etab, acteur, role, id).await?;
+        if qui != Qui::Eleve {
+            return Err(EntDbError::Forbidden);
+        }
+        let texte = texte_borne(&texte, 2000, "votre avis (1 à 2000 caractères)")?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let n = sqlx::query("UPDATE orn_fiche SET avis_eleve = $3, avis_eleve_le = now(), modifie_le = now() WHERE etablissement_id = $1 AND id = $2 \
+               AND NOT EXISTS (SELECT 1 FROM orn_decision x WHERE x.etablissement_id = $1 AND x.fiche_id = $2) \
+               AND EXISTS (SELECT 1 FROM orn_campagne c WHERE c.etablissement_id = $1 AND c.id = orn_fiche.campagne_id AND c.etat = 'active')")
+            .bind(etab).bind(f.id).bind(texte).execute(&mut *tx).await.map_err(db)?.rows_affected();
+        if n == 0 {
+            return Err(conflit("la fiche n'accepte plus d'avis"));
+        }
+        evenement(&mut tx, etab, types::ORIENTATION_AVIS_ELEVE, &f, acteur).await?;
+        tx.commit().await.map_err(db)
+    }
+
+    // ───────────────────────── Le conseil ─────────────────────────
+
+    /// Enregistre le brouillon des avis d'un moment (professeur principal ou gestion). Un avis publié ne change plus ici.
+    pub async fn orientation_avis_preparer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        moment: &str,
+        avis: Vec<AvisSaisieDto>,
+    ) -> Result<(), EntDbError> {
+        let (f, qui) = self.orn_fiche_pour(etab, acteur, role, id).await?;
+        if !matches!(qui, Qui::Gestion | Qui::ProfPrincipal) {
+            return Err(EntDbError::Forbidden);
+        }
+        if moment != "provisoire" && moment != "proposition" {
+            return Err(refus("moment inconnu"));
+        }
+        if avis.is_empty() || avis.len() > 10 {
+            return Err(refus("de 1 à 10 avis"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let f = charger_fiche(&mut tx, etab, f.id, true).await?;
+        if !matches!(f.campagne_etat.as_str(), "active" | "gelee") {
+            return Err(conflit("la campagne n'est pas ouverte"));
+        }
+        let publie: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM orn_avis WHERE etablissement_id = $1 AND fiche_id = $2 AND moment = $3 AND publie_le IS NOT NULL)")
+            .bind(etab).bind(f.id).bind(moment).fetch_one(&mut *tx).await.map_err(db)?;
+        if publie {
+            return Err(conflit("ces avis sont publiés à la famille"));
+        }
+        sqlx::query(
+            "DELETE FROM orn_avis WHERE etablissement_id = $1 AND fiche_id = $2 AND moment = $3",
+        )
+        .bind(etab)
+        .bind(f.id)
+        .bind(moment)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        for a in &avis {
+            if !["favorable", "reserve", "defavorable", "autre"].contains(&a.avis.as_str()) {
+                return Err(refus("avis inconnu"));
+            }
+            let options = optionnel(&a.options, 500, "options : 500 caractères au plus")?;
+            let motif = optionnel(&a.motif, 2000, "motif : 2000 caractères au plus")?;
+            if a.avis != "favorable" && motif.is_none() {
+                return Err(refus("un avis réservé, défavorable ou autre est motivé"));
+            }
+            destination_de_campagne(&mut tx, etab, f.campagne_id, a.destination_id).await?;
+            let n = sqlx::query("INSERT INTO orn_avis (id, etablissement_id, fiche_id, moment, destination_id, avis, options, motif, prepare_par) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) \
+                    ON CONFLICT (etablissement_id, fiche_id, moment, destination_id) DO NOTHING")
+                .bind(Uuid::new_v4()).bind(etab).bind(f.id).bind(moment).bind(a.destination_id).bind(&a.avis).bind(options).bind(motif).bind(acteur)
+                .execute(&mut *tx).await.map_err(db)?.rows_affected();
+            if n == 0 {
+                return Err(refus("une destination ne reçoit qu'un avis par moment"));
+            }
+        }
+        tx.commit().await.map_err(db)
+    }
+
+    /// Publie aux familles les avis préparés (une fiche, ou toute la campagne). Réservé à la direction. Rend le nombre de fiches.
+    pub async fn orientation_avis_publier_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        campagne: Uuid,
+        fiche: Option<Uuid>,
+        moment: &str,
+        maintenant: DateTime<Utc>,
+    ) -> Result<i64, EntDbError> {
+        self.orn_decideur(etab, acteur, role).await?;
+        if moment != "provisoire" && moment != "proposition" {
+            return Err(refus("moment inconnu"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let etat: String = sqlx::query_scalar(
+            "SELECT etat FROM orn_campagne WHERE etablissement_id = $1 AND id = $2 FOR SHARE",
+        )
+        .bind(etab)
+        .bind(campagne)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        if etat != "active" && etat != "gelee" {
+            return Err(conflit("la campagne n'est pas ouverte"));
+        }
+        let fiches: Vec<Uuid> = sqlx::query_scalar(
+            "UPDATE orn_avis a SET publie_par = $4, publie_le = $5, modifie_le = $5 FROM orn_fiche f \
+              WHERE a.etablissement_id = $1 AND f.etablissement_id = $1 AND f.id = a.fiche_id AND f.campagne_id = $2 AND f.retiree_le IS NULL \
+                AND a.moment = $3 AND a.publie_le IS NULL AND ($6::uuid IS NULL OR f.id = $6) RETURNING a.fiche_id")
+            .bind(etab).bind(campagne).bind(moment).bind(acteur).bind(maintenant).bind(fiche).fetch_all(&mut *tx).await.map_err(db)?;
+        let mut uniques = fiches;
+        uniques.sort();
+        uniques.dedup();
+        if uniques.is_empty() {
+            return Err(conflit("aucun avis préparé à publier"));
+        }
+        for id in &uniques {
+            let f = charger_fiche(&mut tx, etab, *id, false).await?;
+            let comptes = destinataires(&mut tx, etab, f.eleve_id, f.majeur).await?;
+            prevenir(
+                &mut tx,
+                etab,
+                "orientation.avis_publie",
+                "L'avis du conseil de classe est disponible sur la fiche de dialogue.",
+                f.eleve_id,
+                f.id,
+                format!("orn-avis:{}:{moment}", f.id),
+                &comptes,
+            )
+            .await?;
+            evenement(&mut tx, etab, types::ORIENTATION_AVIS_PUBLIE, &f, acteur).await?;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(uniques.len() as i64)
+    }
+
+    // ───────────────────────── La décision ─────────────────────────
+
+    /// Décision du chef d'établissement. Une seconde décision est un **avenant** (motif obligatoire, nouvelle réponse).
+    pub async fn orientation_decider_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        destination: Uuid,
+        motivation: Option<String>,
+        motif_avenant: Option<String>,
+        maintenant: DateTime<Utc>,
+    ) -> Result<Uuid, EntDbError> {
+        self.orn_decideur(etab, acteur, role).await?;
+        let motivation = optionnel(&motivation, 4000, "motivation : 4000 caractères au plus")?;
+        let motif_avenant = optionnel(
+            &motif_avenant,
+            1000,
+            "motif de l'avenant : 1000 caractères au plus",
+        )?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let f = charger_fiche(&mut tx, etab, id, true).await?;
+        if !matches!(f.campagne_etat.as_str(), "active" | "gelee") || f.retiree_le.is_some() {
+            return Err(conflit("la campagne n'est pas ouverte"));
+        }
+        destination_de_campagne(&mut tx, etab, f.campagne_id, destination).await?;
+        let faits = Faits::lire(&mut tx, etab, std::slice::from_ref(&f)).await?;
+        if faits.appels.iter().any(|a| a.0 == f.id) {
+            return Err(conflit(
+                "un appel est en cours ou jugé : la décision ne se change plus ici",
+            ));
+        }
+        let ancienne = faits.decision(f.id).map(|d| d.1);
+        if ancienne.is_some() && motif_avenant.is_none() {
+            return Err(refus("un avenant est motivé"));
+        }
+        let dernier = faits.dernier_depot(f.id);
+        if dernier.is_some_and(|d| faits.etat_accord(&f, d, maintenant) == "conflit") {
+            return Err(conflit("résolvez d'abord le désaccord entre responsables"));
+        }
+        let demande: Option<Uuid> = match dernier {
+            Some(d) => sqlx::query_scalar("SELECT destination_id FROM orn_voeu WHERE etablissement_id = $1 AND depot_id = $2 AND rang = 1")
+                .bind(etab).bind(d.id).fetch_optional(&mut *tx).await.map_err(db)?,
+            None => None,
+        };
+        let conforme = demande == Some(destination);
+        if !conforme && motivation.as_ref().is_none_or(|m| m.chars().count() < 10) {
+            return Err(refus(
+                "la décision s'écarte de la demande : motivez-la par écrit",
+            ));
+        }
+        let limite = echeance_pour(
+            &mut tx,
+            etab,
+            maintenant.date_naive(),
+            f.delai_reponse_jours_ouvres,
+        )
+        .await?;
+        if let Some(a) = ancienne {
+            sqlx::query(
+                "UPDATE orn_decision SET remplacee_le = $3 WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(a)
+            .bind(maintenant)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
+        let decision = Uuid::new_v4();
+        sqlx::query("INSERT INTO orn_decision (id, etablissement_id, fiche_id, destination_id, conforme, motivation, motif_avenant, decide_par, decide_le, limite_reponse) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")
+            .bind(decision).bind(etab).bind(f.id).bind(destination).bind(conforme).bind(&motivation).bind(if ancienne.is_some() { motif_avenant } else { None }).bind(acteur).bind(maintenant).bind(limite)
+            .execute(&mut *tx).await.map_err(db)?;
+        let comptes = destinataires(&mut tx, etab, f.eleve_id, f.majeur).await?;
+        prevenir(
+            &mut tx,
+            etab,
+            "orientation.decision",
+            &format!(
+                "La décision d'orientation est disponible. Répondez avant le {}.",
+                limite.format("%d/%m/%Y")
+            ),
+            f.eleve_id,
+            f.id,
+            format!("orn-decision:{decision}"),
+            &comptes,
+        )
+        .await?;
+        evenement(&mut tx, etab, types::ORIENTATION_DECISION, &f, acteur).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(decision)
+    }
+
+    /// Rend en une fois toutes les décisions **conformes** : proposition publiée favorable au premier vœu. Rend leur nombre.
+    pub async fn orientation_decider_conformes_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        campagne: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<i64, EntDbError> {
+        self.orn_decideur(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let liste = fiches_de(&mut tx, etab, campagne).await?;
+        let faits = Faits::lire(&mut tx, etab, &liste).await?;
+        let mut eligibles = Vec::new();
+        for f in liste
+            .iter()
+            .filter(|f| f.retiree_le.is_none() && faits.decision(f.id).is_none())
+        {
+            let Some(d) = faits.depot(f.id, "demande_definitive") else {
+                continue;
+            };
+            if !matches!(
+                faits.etat_accord(f, d, maintenant),
+                "confirmee" | "accord_tacite" | "resolue"
+            ) {
+                continue;
+            }
+            let premier: Option<Uuid> = sqlx::query_scalar("SELECT destination_id FROM orn_voeu WHERE etablissement_id = $1 AND depot_id = $2 AND rang = 1")
+                .bind(etab).bind(d.id).fetch_optional(&mut *tx).await.map_err(db)?;
+            let Some(premier) = premier else { continue };
+            if faits.avis.iter().any(|a| {
+                a.0 == f.id && a.1 == "proposition" && a.7 && a.2 == premier && a.4 == "favorable"
+            }) {
+                eligibles.push((f.id, premier));
+            }
+        }
+        drop(tx);
+        for (f, dest) in &eligibles {
+            self.orientation_decider_for_actor(
+                etab, acteur, role, *f, *dest, None, None, maintenant,
+            )
+            .await?;
+        }
+        Ok(eligibles.len() as i64)
+    }
+
+    pub async fn orientation_entretien_tracer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        e: EntretienSaisieDto,
+    ) -> Result<(), EntDbError> {
+        let (f, qui) = self.orn_fiche_pour(etab, acteur, role, id).await?;
+        if !matches!(qui, Qui::Gestion | Qui::ProfPrincipal) {
+            return Err(EntDbError::Forbidden);
+        }
+        let participants = texte_borne(&e.participants, 300, "participants (1 à 300 caractères)")?;
+        let cr = texte_borne(&e.compte_rendu, 2000, "compte rendu (1 à 2000 caractères)")?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query("INSERT INTO orn_entretien (id, etablissement_id, fiche_id, tenu_le, participants, compte_rendu, saisi_par) VALUES ($1,$2,$3,$4,$5,$6,$7)")
+            .bind(Uuid::new_v4()).bind(etab).bind(f.id).bind(e.tenu_le).bind(participants).bind(cr).bind(acteur).execute(&mut *tx).await.map_err(db)?;
+        evenement(&mut tx, etab, types::ORIENTATION_ENTRETIEN_TENU, &f, acteur).await?;
+        tx.commit().await.map_err(db)
+    }
+
+    /// La famille (ou l'élève majeur) accepte la décision, ou la refuse : le refus ouvre l'appel.
+    pub async fn orientation_repondre_decision_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        accepte: bool,
+        motif: Option<String>,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        let (f, qui) = self.orn_fiche_pour(etab, acteur, role, id).await?;
+        Self::orn_demandeur(&f, qui)?;
+        let motif = optionnel(&motif, 2000, "motif : 2000 caractères au plus")?;
+        if !accepte && motif.is_none() {
+            return Err(refus("indiquez le motif de votre refus : il ouvre l'appel"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let f = charger_fiche(&mut tx, etab, f.id, true).await?;
+        if !matches!(f.campagne_etat.as_str(), "active" | "gelee") {
+            return Err(conflit("la campagne est close"));
+        }
+        let faits = Faits::lire(&mut tx, etab, std::slice::from_ref(&f)).await?;
+        let d = faits
+            .decision(f.id)
+            .ok_or_else(|| conflit("aucune décision à laquelle répondre"))?;
+        let (decision, limite) = (d.1, d.8);
+        if faits.reponse(decision, limite, maintenant).is_some() {
+            return Err(conflit(
+                "la décision a déjà reçu une réponse, ou le délai est passé : voyez la direction",
+            ));
+        }
+        sqlx::query("INSERT INTO orn_reponse_decision (id, etablissement_id, decision_id, repondu_par, sens, motif, le) VALUES ($1,$2,$3,$4,$5,$6,$7)")
+            .bind(Uuid::new_v4()).bind(etab).bind(decision).bind(acteur).bind(if accepte { "accepte" } else { "refuse" }).bind(&motif).bind(maintenant)
+            .execute(&mut *tx).await.map_err(db)?;
+        let famille = destinataires(&mut tx, etab, f.eleve_id, f.majeur).await?;
+        if let (false, Some(motif)) = (accepte, motif) {
+            sqlx::query("INSERT INTO orn_appel (id, etablissement_id, fiche_id, decision_id, motif_famille, demande_par, demande_le) VALUES ($1,$2,$3,$4,$5,$6,$7)")
+                .bind(Uuid::new_v4()).bind(etab).bind(f.id).bind(decision).bind(motif).bind(acteur).bind(maintenant).execute(&mut *tx).await.map_err(db)?;
+            let mut equipe = profs_principaux(&mut tx, etab, f.eleve_id).await?;
+            equipe.extend(
+                self.porteurs_du_droit_conn(&mut tx, etab, Action::OrientationDecider)
+                    .await?,
+            );
+            equipe.extend(
+                self.porteurs_du_droit_conn(&mut tx, etab, Action::OrientationCampagnesGerer)
+                    .await?,
+            );
+            prevenir(
+                &mut tx,
+                etab,
+                "orientation.refus",
+                "Une famille refuse une décision d'orientation et fait appel.",
+                f.eleve_id,
+                f.id,
+                format!("orn-refus:{decision}"),
+                &equipe,
+            )
+            .await?;
+            prevenir(&mut tx, etab, "orientation.procedure_appel", "Votre appel est enregistré. La procédure d'appel est à télécharger dans la fiche de dialogue.", f.eleve_id, f.id, format!("orn-procedure:{decision}"), &famille).await?;
+            evenement(&mut tx, etab, types::ORIENTATION_APPEL_RECU, &f, acteur).await?;
+        } else {
+            prevenir(
+                &mut tx,
+                etab,
+                "orientation.acceptation",
+                "La réponse à la décision d'orientation est enregistrée.",
+                f.eleve_id,
+                f.id,
+                format!("orn-accepte:{decision}"),
+                &famille,
+            )
+            .await?;
+            evenement(
+                &mut tx,
+                etab,
+                types::ORIENTATION_REPONSE_DECISION,
+                &f,
+                acteur,
+            )
+            .await?;
+        }
+        tx.commit().await.map_err(db)
+    }
+
+    // ───────────────────────── L'appel ─────────────────────────
+
+    /// La famille retire son appel : la décision devient définitive.
+    pub async fn orientation_appel_retirer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        let (f, qui) = self.orn_fiche_pour(etab, acteur, role, id).await?;
+        Self::orn_demandeur(&f, qui)?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let n = sqlx::query("UPDATE orn_appel SET etat = 'retire', modifie_le = $3 WHERE etablissement_id = $1 AND fiche_id = $2 AND etat = 'ouvert'")
+            .bind(etab).bind(f.id).bind(maintenant).execute(&mut *tx).await.map_err(db)?.rows_affected();
+        if n == 0 {
+            return Err(conflit("aucun appel à retirer"));
+        }
+        // La réponse « refuse » devient « accepte » : la décision initiale s'applique.
+        sqlx::query("UPDATE orn_reponse_decision r SET sens = 'accepte', motif = 'Appel retiré' FROM orn_decision x \
+              WHERE r.etablissement_id = $1 AND x.etablissement_id = $1 AND x.id = r.decision_id AND x.fiche_id = $2 AND x.remplacee_le IS NULL")
+            .bind(etab).bind(f.id).execute(&mut *tx).await.map_err(db)?;
+        evenement(&mut tx, etab, types::ORIENTATION_APPEL_RETIRE, &f, acteur).await?;
+        tx.commit().await.map_err(db)
+    }
+
+    /// Complète le dossier d'appel : commission, date, pièce attendue ou reçue.
+    pub async fn orientation_appel_completer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        commission: Option<String>,
+        commission_le: Option<NaiveDate>,
+        piece_attendue: Option<String>,
+        piece_recue: Option<Uuid>,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        self.orn_gerer(etab, acteur, role).await?;
+        let commission = optionnel(&commission, 1000, "commission : 1000 caractères au plus")?;
+        let piece = optionnel(&piece_attendue, 160, "pièce : 160 caractères au plus")?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let appel = appel_vivant(&mut tx, etab, id).await?.0;
+        sqlx::query("UPDATE orn_appel SET commission = coalesce($3, commission), commission_le = coalesce($4, commission_le), modifie_le = $5 WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab).bind(appel).bind(commission).bind(commission_le).bind(maintenant).execute(&mut *tx).await.map_err(db)?;
+        if let Some(p) = piece {
+            sqlx::query("INSERT INTO orn_appel_piece (id, etablissement_id, appel_id, libelle) VALUES ($1,$2,$3,$4)")
+                .bind(Uuid::new_v4()).bind(etab).bind(appel).bind(p).execute(&mut *tx).await.map_err(db)?;
+        }
+        if let Some(p) = piece_recue {
+            let n = sqlx::query("UPDATE orn_appel_piece SET recue_le = ent_aujourdhui_etab($1) WHERE etablissement_id = $1 AND appel_id = $2 AND id = $3")
+                .bind(etab).bind(appel).bind(p).execute(&mut *tx).await.map_err(db)?.rows_affected();
+            if n == 0 {
+                return Err(introuvable());
+            }
+        }
+        tx.commit().await.map_err(db)
+    }
+
+    /// `transmettre` à la commission, ou `clore` un appel jugé (lecture seule ensuite).
+    pub async fn orientation_appel_passer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        geste: &str,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        let (de, vers) = match geste {
+            "transmettre" => {
+                self.orn_gerer(etab, acteur, role).await?;
+                ("ouvert", "transmis")
+            }
+            "clore" => {
+                self.orn_decideur(etab, acteur, role).await?;
+                ("decide", "clos")
+            }
+            _ => return Err(refus("geste inconnu")),
+        };
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let (appel, etat) = appel_vivant(&mut tx, etab, id).await?;
+        if etat != de {
+            return Err(conflit("l'appel n'est pas dans le bon état pour ce geste"));
+        }
+        sqlx::query("UPDATE orn_appel SET etat = $3, transmis_le = CASE WHEN $3 = 'transmis' THEN $4 ELSE transmis_le END, clos_le = CASE WHEN $3 = 'clos' THEN $4 ELSE clos_le END, modifie_le = $4 WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab).bind(appel).bind(vers).bind(maintenant).execute(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)
+    }
+
+    /// Enregistre la décision de la commission (définitive).
+    pub async fn orientation_appel_decider_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        reformation: Option<Uuid>,
+        observations: Option<String>,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        self.orn_decideur(etab, acteur, role).await?;
+        let observations = optionnel(
+            &observations,
+            2000,
+            "observations : 2000 caractères au plus",
+        )?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let f = charger_fiche(&mut tx, etab, id, true).await?;
+        let (appel, etat) = appel_vivant(&mut tx, etab, id).await?;
+        if etat != "ouvert" && etat != "transmis" {
+            return Err(conflit("cet appel est déjà jugé"));
+        }
+        if let Some(d) = reformation {
+            destination_de_campagne(&mut tx, etab, f.campagne_id, d).await?;
+        }
+        sqlx::query("UPDATE orn_appel SET etat = 'decide', issue = $3, destination_id = $4, observations = $5, decide_le = $6, modifie_le = $6 WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab).bind(appel).bind(if reformation.is_some() { "reformation" } else { "maintien_decision" }).bind(reformation).bind(observations).bind(maintenant)
+            .execute(&mut *tx).await.map_err(db)?;
+        let famille = destinataires(&mut tx, etab, f.eleve_id, f.majeur).await?;
+        prevenir(
+            &mut tx,
+            etab,
+            "orientation.appel_decide",
+            "La décision de la commission d'appel est disponible sur la fiche de dialogue.",
+            f.eleve_id,
+            f.id,
+            format!("orn-appel-decide:{appel}"),
+            &famille,
+        )
+        .await?;
+        evenement(&mut tx, etab, types::ORIENTATION_APPEL_DECIDE, &f, acteur).await?;
+        tx.commit().await.map_err(db)
+    }
+
+    // ───────────────────────── Documents ─────────────────────────
+
+    /// PDF de la fiche (`fiche`), de la décision (`decision`) ou de la procédure d'appel (`appel`), selon les droits de lecture.
+    pub async fn orientation_pdf_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        sorte: &str,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(String, Vec<u8>), EntDbError> {
+        let f = self
+            .orientation_dialogue_fiche_for_actor(etab, acteur, role, id, maintenant)
+            .await?;
+        let lignes = lignes_pdf(&f, sorte)?;
+        let titre = match sorte {
+            "decision" => "Notification de la décision d'orientation",
+            "appel" => "Procédure d'appel",
+            _ => "Fiche de dialogue",
+        };
+        let meta = ent_pdf::Meta {
+            titre: format!("{titre} - {}", f.eleve_nom),
+            ..Default::default()
+        };
+        Ok((
+            format!("{sorte}-orientation.pdf"),
+            ent_pdf::rendre_lignes(meta, "Document établi par l'établissement", &lignes),
+        ))
+    }
+}
+
+/// Les lignes du document demandé ; la première est son titre.
+fn lignes_pdf(f: &FicheDto, sorte: &str) -> Result<Vec<String>, EntDbError> {
+    let jour = |d: DateTime<Utc>| d.format("%d/%m/%Y").to_string();
+    let mut l = vec![
+        String::new(),
+        format!(
+            "Élève : {}{}",
+            f.eleve_nom,
+            f.classe
+                .as_ref()
+                .map(|c| format!(" ({c})"))
+                .unwrap_or_default()
+        ),
+        format!("Campagne : {}", f.campagne),
+        "---".into(),
+    ];
+    match sorte {
+        "fiche" => {
+            l[0] = "Fiche de dialogue".into();
+            for d in &f.depots {
+                l.push(if d.etape == "demande_definitive" {
+                    "Vœux définitifs".into()
+                } else {
+                    "Vœux provisoires".into()
+                });
+                for v in &d.voeux {
+                    l.push(format!(
+                        "{}. {}{}",
+                        v.rang,
+                        v.destination,
+                        v.etablissement_souhaite
+                            .as_ref()
+                            .map(|e| format!(", {e}"))
+                            .unwrap_or_default()
+                    ));
+                    l.extend(v.reponses.iter().map(|r| format!("    {r}")));
+                }
+                if let Some(c) = &d.commentaire {
+                    l.push(format!("Commentaire de la famille : {c}"));
+                }
+                l.push(format!(
+                    "Signé par {} le {}{}",
+                    d.signataire,
+                    jour(d.depose_le),
+                    if d.papier {
+                        " (saisi d'après le formulaire papier)"
+                    } else {
+                        ""
+                    }
+                ));
+                l.push(String::new());
+            }
+            if let Some(a) = &f.avis_eleve {
+                l.push(format!("Avis de l'élève : {a}"));
+            }
+            for a in f.avis.iter().filter(|a| a.publie) {
+                l.push(format!(
+                    "{} : {} — {}{}",
+                    if a.moment == "provisoire" {
+                        "Avis provisoire du conseil"
+                    } else {
+                        "Proposition du conseil"
+                    },
+                    a.destination,
+                    a.avis,
+                    a.motif
+                        .as_ref()
+                        .map(|m| format!(". {m}"))
+                        .unwrap_or_default()
+                ));
+            }
+        }
+        "decision" => {
+            let d = f.decision.as_ref().ok_or_else(introuvable)?;
+            l[0] = "Notification de la décision d'orientation".into();
+            l.push(format!(
+                "Décision du chef d'établissement, le {} : {}",
+                jour(d.decide_le),
+                d.destination
+            ));
+            if let Some(m) = &d.motif_avenant {
+                l.push(format!(
+                    "Cet avenant remplace la décision précédente. Motif : {m}"
+                ));
+            }
+            if let Some(m) = &d.motivation {
+                l.push(format!("Motivation : {m}"));
+            }
+            l.push(format!("Vous pouvez accepter ou faire appel jusqu'au {}. Sans réponse à cette date, la décision est réputée acceptée.", d.limite_reponse.format("%d/%m/%Y")));
+            l.push(String::new());
+            l.push(f.procedure_appel.clone());
+        }
+        "appel" => {
+            l[0] = "Procédure d'appel".into();
+            l.push(f.procedure_appel.clone());
+            if let Some(a) = &f.appel {
+                l.push(String::new());
+                l.push(format!(
+                    "Appel reçu le {}. Motif : {}",
+                    jour(a.demande_le),
+                    a.motif_famille
+                ));
+                if let Some(c) = &a.commission {
+                    l.push(format!(
+                        "Commission : {c}{}",
+                        a.commission_le
+                            .map(|d| format!(", le {}", d.format("%d/%m/%Y")))
+                            .unwrap_or_default()
+                    ));
+                }
+                for p in &a.pieces {
+                    l.push(format!(
+                        "Pièce : {} ({})",
+                        p.libelle,
+                        p.recue_le
+                            .map(|d| format!("reçue le {}", d.format("%d/%m/%Y")))
+                            .unwrap_or_else(|| "attendue".into())
+                    ));
+                }
+                if let Some(i) = &a.issue {
+                    l.push(if i == "reformation" {
+                        format!(
+                            "La commission réforme la décision : {}",
+                            a.destination.clone().unwrap_or_default()
+                        )
+                    } else {
+                        "La commission maintient la décision.".into()
+                    });
+                }
+            }
+        }
+        _ => return Err(refus("document inconnu")),
+    }
+    Ok(l)
+}
+
+/// La première étape de saisie ouverte à l'instant donné.
+fn etape_de_saisie(faits: &Faits, campagne: Uuid, maintenant: DateTime<Utc>) -> Option<String> {
+    ["demande_definitive", "demande_provisoire"]
+        .into_iter()
+        .find(|n| {
+            faits
+                .etape(campagne, n)
+                .is_some_and(|(o, f)| o <= maintenant && maintenant <= f)
+        })
+        .map(str::to_string)
+}
+
+fn controler_reponses(questions: &[QuestionDto], v: &VoeuSaisieDto) -> Result<(), EntDbError> {
+    for r in &v.reponses {
+        let q = questions
+            .iter()
+            .find(|q| {
+                q.id == r.question_id && q.destination_id.is_none_or(|d| d == v.destination_id)
+            })
+            .ok_or_else(|| refus("question non posée pour ce vœu"))?;
+        if q.nature == "texte" {
+            if !r.choix.is_empty() {
+                return Err(refus("cette question attend un texte"));
+            }
+        } else if r.texte.as_deref().is_some_and(|t| !t.trim().is_empty())
+            || r.choix.iter().any(|c| !q.choix.iter().any(|x| x.id == *c))
+        {
+            return Err(refus("choix inconnu pour cette question"));
+        }
+    }
+    for q in questions
+        .iter()
+        .filter(|q| q.destination_id.is_none_or(|d| d == v.destination_id))
+    {
+        let mut choix: Vec<Uuid> = v
+            .reponses
+            .iter()
+            .filter(|r| r.question_id == q.id)
+            .flat_map(|r| r.choix.iter().copied())
+            .collect();
+        let total = choix.len();
+        choix.sort();
+        choix.dedup();
+        if choix.len() != total {
+            return Err(refus("un même choix ne se coche qu'une fois"));
+        }
+        let donnes = if q.nature == "texte" {
+            usize::from(v.reponses.iter().any(|r| {
+                r.question_id == q.id && r.texte.as_deref().is_some_and(|t| !t.trim().is_empty())
+            }))
+        } else {
+            total
+        };
+        if donnes < usize::try_from(q.min_choix).unwrap_or(0)
+            || donnes > usize::try_from(q.max_choix).unwrap_or(1)
+        {
+            return Err(refus("le nombre de réponses à une question ne respecte pas le minimum ou le maximum demandé"));
+        }
+    }
+    Ok(())
+}
+
+async fn inserer_reponse(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    voeu: Uuid,
+    question: Uuid,
+    choix: Option<Uuid>,
+    texte: Option<String>,
+) -> Result<(), EntDbError> {
+    sqlx::query("INSERT INTO orn_reponse_question (id, etablissement_id, voeu_id, question_id, choix_id, texte) VALUES ($1,$2,$3,$4,$5,$6)")
+        .bind(Uuid::new_v4()).bind(etab).bind(voeu).bind(question).bind(choix).bind(texte).execute(conn).await.map_err(db)?;
+    Ok(())
+}
+
+async fn informer(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    depot: Uuid,
+    user: Uuid,
+    le: DateTime<Utc>,
+) -> Result<(), EntDbError> {
+    sqlx::query("INSERT INTO orn_information (id, etablissement_id, depot_id, user_id, informe_le) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (etablissement_id, depot_id, user_id) DO NOTHING")
+        .bind(Uuid::new_v4()).bind(etab).bind(depot).bind(user).bind(le).execute(conn).await.map_err(db)?;
+    Ok(())
+}
+
+async fn fiches_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    campagne: Uuid,
+) -> Result<Vec<Fiche>, EntDbError> {
+    let sql =
+        format!("{SQL_FICHE} AND f.campagne_id = $2 ORDER BY classe NULLS LAST, e.nom, e.prenom");
+    sqlx::query_as(&sql)
+        .bind(etab)
+        .bind(campagne)
+        .fetch_all(conn)
+        .await
+        .map_err(db)
+}
+
+async fn campagne_en_brouillon(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    campagne: Uuid,
+) -> Result<(), EntDbError> {
+    let etat: String = sqlx::query_scalar(
+        "SELECT etat FROM orn_campagne WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+    )
+    .bind(etab)
+    .bind(campagne)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?
+    .ok_or_else(introuvable)?;
+    if etat != "brouillon" {
+        return Err(conflit(
+            "la fiche ne se modifie qu'avant l'activation de la campagne",
+        ));
+    }
+    Ok(())
+}
+
+async fn destination_de_campagne(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    campagne: Uuid,
+    destination: Uuid,
+) -> Result<(), EntDbError> {
+    let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM orn_campagne_destination WHERE etablissement_id = $1 AND campagne_id = $2 AND destination_id = $3)")
+        .bind(etab).bind(campagne).bind(destination).fetch_one(conn).await.map_err(db)?;
+    if ok {
+        Ok(())
+    } else {
+        Err(refus("destination non proposée dans cette campagne"))
+    }
+}
+
+/// Le dernier appel non retiré de la fiche, verrouillé : (identifiant, état).
+async fn appel_vivant(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    fiche: Uuid,
+) -> Result<(Uuid, String), EntDbError> {
+    sqlx::query_as("SELECT id, etat FROM orn_appel WHERE etablissement_id = $1 AND fiche_id = $2 AND etat <> 'retire' ORDER BY demande_le DESC LIMIT 1 FOR UPDATE")
+        .bind(etab).bind(fiche).fetch_optional(conn).await.map_err(db)?.ok_or_else(introuvable)
+}
+
+async fn lire_appel(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    fiche: Uuid,
+) -> Result<Option<AppelDto>, EntDbError> {
+    let a: Option<(Uuid, String, String, DateTime<Utc>, Option<String>, Option<NaiveDate>, Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT a.id, a.etat, a.motif_famille, a.demande_le, a.commission, a.commission_le, a.issue, d.libelle, a.observations FROM orn_appel a \
+           LEFT JOIN orn_destination d ON d.etablissement_id = a.etablissement_id AND d.id = a.destination_id \
+          WHERE a.etablissement_id = $1 AND a.fiche_id = $2 ORDER BY a.demande_le DESC LIMIT 1")
+        .bind(etab).bind(fiche).fetch_optional(&mut *conn).await.map_err(db)?;
+    let Some(a) = a else { return Ok(None) };
+    let pieces: Vec<(Uuid, String, Option<NaiveDate>)> = sqlx::query_as("SELECT id, libelle, recue_le FROM orn_appel_piece WHERE etablissement_id = $1 AND appel_id = $2 ORDER BY cree_le, id")
+        .bind(etab).bind(a.0).fetch_all(conn).await.map_err(db)?;
+    Ok(Some(AppelDto {
+        id: a.0,
+        etat: a.1,
+        motif_famille: a.2,
+        demande_le: a.3,
+        commission: a.4,
+        commission_le: a.5,
+        issue: a.6,
+        destination: a.7,
+        observations: a.8,
+        pieces: pieces
+            .into_iter()
+            .map(|p| PieceAppelDto {
+                id: p.0,
+                libelle: p.1,
+                recue_le: p.2,
+            })
+            .collect(),
+    }))
+}
+
+async fn lire_questions(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    campagne: Uuid,
+) -> Result<Vec<QuestionDto>, EntDbError> {
+    let q: Vec<(Uuid, Option<Uuid>, String, String, i16, i16)> = sqlx::query_as(
+        "SELECT id, destination_id, nature, libelle, min_choix, max_choix FROM orn_question WHERE etablissement_id = $1 AND campagne_id = $2 ORDER BY ordre, id")
+        .bind(etab).bind(campagne).fetch_all(&mut *conn).await.map_err(db)?;
+    let ids: Vec<Uuid> = q.iter().map(|x| x.0).collect();
+    let c: Vec<(Uuid, Uuid, String)> = sqlx::query_as("SELECT question_id, id, libelle FROM orn_question_choix WHERE etablissement_id = $1 AND question_id = ANY($2) ORDER BY ordre, id")
+        .bind(etab).bind(&ids).fetch_all(conn).await.map_err(db)?;
+    Ok(q.into_iter()
+        .map(
+            |(id, destination_id, nature, libelle, min_choix, max_choix)| QuestionDto {
+                id,
+                destination_id,
+                nature,
+                libelle,
+                min_choix,
+                max_choix,
+                choix: c
+                    .iter()
+                    .filter(|x| x.0 == id)
+                    .map(|x| ChoixDto {
+                        id: x.1,
+                        libelle: x.2.clone(),
+                    })
+                    .collect(),
+            },
+        )
+        .collect())
+}
+
+async fn lire_voeux(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    depot: Uuid,
+) -> Result<Vec<VoeuDto>, EntDbError> {
+    let v: Vec<(Uuid, i16, Uuid, String, Option<String>)> = sqlx::query_as(
+        "SELECT v.id, v.rang, v.destination_id, d.libelle, v.etablissement_souhaite FROM orn_voeu v \
+           JOIN orn_destination d ON d.etablissement_id = v.etablissement_id AND d.id = v.destination_id WHERE v.etablissement_id = $1 AND v.depot_id = $2 ORDER BY v.rang")
+        .bind(etab).bind(depot).fetch_all(&mut *conn).await.map_err(db)?;
+    let ids: Vec<Uuid> = v.iter().map(|x| x.0).collect();
+    let r: Vec<(Uuid, String, String)> = sqlx::query_as(
+        "SELECT r.voeu_id, q.libelle, string_agg(coalesce(c.libelle, r.texte), ', ' ORDER BY c.ordre) FROM orn_reponse_question r \
+           JOIN orn_question q ON q.etablissement_id = r.etablissement_id AND q.id = r.question_id \
+           LEFT JOIN orn_question_choix c ON c.etablissement_id = r.etablissement_id AND c.id = r.choix_id \
+          WHERE r.etablissement_id = $1 AND r.voeu_id = ANY($2) GROUP BY r.voeu_id, q.id, q.libelle, q.ordre ORDER BY q.ordre")
+        .bind(etab).bind(&ids).fetch_all(conn).await.map_err(db)?;
+    Ok(v.into_iter()
+        .map(
+            |(id, rang, destination_id, destination, etablissement_souhaite)| VoeuDto {
+                rang,
+                destination_id,
+                destination,
+                etablissement_souhaite,
+                reponses: r
+                    .iter()
+                    .filter(|x| x.0 == id)
+                    .map(|x| format!("{} : {}", x.1, x.2))
+                    .collect(),
+            },
+        )
+        .collect())
+}

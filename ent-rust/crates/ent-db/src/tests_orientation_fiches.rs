@@ -1,0 +1,653 @@
+//! Socle 23, lots B8b, B8c et B9 : le circuit d'une fiche de dialogue, éprouvé contre PostgreSQL.
+
+use super::tests_sante_s3::{interdit, labo, refus};
+use crate::service::PgEnt;
+use chrono::{DateTime, Duration, NaiveDate, Utc};
+use ent_types::orientation::*;
+use uuid::Uuid;
+
+const DIR: &str = "direction";
+const ADM: &str = "administratif";
+const PAR: &str = "parent";
+
+struct Cadre {
+    campagne: Uuid,
+    d_seconde: Uuid,
+    d_pro: Uuid,
+    question: Uuid,
+    choix: Vec<Uuid>,
+    fiche: Uuid,
+    eleve: Uuid,
+}
+
+/// Une campagne active, une question obligatoire sur la seconde, un élève mineur à deux responsables.
+async fn cadre(
+    ent: &PgEnt,
+    etab: Uuid,
+    dir: Uuid,
+    p1: Uuid,
+    p2: Uuid,
+    maintenant: DateTime<Utc>,
+) -> Cadre {
+    let pool = ent.pool_verif();
+    let (annee,): (Uuid,) = sqlx::query_as("SELECT ent_assurer_annee($1, $2)")
+        .bind(etab)
+        .bind(NaiveDate::from_ymd_opt(2026, 10, 1).unwrap())
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let niveau = Uuid::new_v4();
+    let s = Uuid::new_v4().simple().to_string()[..8].to_string();
+    sqlx::query("INSERT INTO ent_niveau (id, etablissement_id, code, libelle) VALUES ($1,$2,$3,'Niveau fiches')")
+        .bind(niveau).bind(etab).bind(format!("F{s}")).execute(pool).await.unwrap();
+    let mut dest = Vec::new();
+    for (code, nature) in [("seconde", "niveau"), ("pro", "voie")] {
+        let d = ent
+            .creer_destination_a(
+                etab,
+                dir,
+                DIR,
+                &DestinationSaisieDto {
+                    code: format!("{code}_{s}"),
+                    libelle: format!("Vers {code}"),
+                    nature: nature.into(),
+                    interne: true,
+                    niveau_cible_id: None,
+                    ordre: 0,
+                },
+                maintenant,
+            )
+            .await
+            .unwrap();
+        dest.push(d.id);
+    }
+    let etape = |n: &str, de: i64, a: i64| EtapeSaisieDto {
+        nature: n.into(),
+        ouvre_le: maintenant + Duration::days(de),
+        ferme_le: maintenant + Duration::days(a),
+    };
+    let c = ent
+        .creer_campagne_a(
+            etab,
+            dir,
+            DIR,
+            &CampagneSaisieDto {
+                annee_id: annee,
+                niveau_id: niveau,
+                libelle: "Troisième".into(),
+                gabarit_code: "fiche_dialogue".into(),
+                mode: "famille_dabord".into(),
+                destinations: vec![
+                    CampagneDestinationDto {
+                        destination_id: dest[0],
+                        par_defaut: true,
+                    },
+                    CampagneDestinationDto {
+                        destination_id: dest[1],
+                        par_defaut: false,
+                    },
+                ],
+                etapes: vec![
+                    etape("demande_definitive", -1, 30),
+                    etape("decision", 31, 40),
+                ],
+            },
+            maintenant,
+        )
+        .await
+        .unwrap();
+    let question = ent
+        .orientation_question_creer_for_actor(
+            etab,
+            dir,
+            DIR,
+            c.id,
+            QuestionSaisieDto {
+                destination_id: Some(dest[0]),
+                nature: "specialite".into(),
+                libelle: "Deux spécialités".into(),
+                min_choix: 2,
+                max_choix: 2,
+                choix: vec!["Mathématiques".into(), "SVT".into(), "SES".into()],
+            },
+        )
+        .await
+        .unwrap();
+    let choix: Vec<Uuid> = ent
+        .orientation_questions_for_actor(etab, dir, DIR, c.id)
+        .await
+        .unwrap()[0]
+        .choix
+        .iter()
+        .map(|x| x.id)
+        .collect();
+    ent.activer_campagne_a(etab, dir, DIR, c.id, maintenant)
+        .await
+        .unwrap();
+    assert!(
+        refus(
+            ent.orientation_question_supprimer_for_actor(etab, dir, DIR, question)
+                .await
+        ),
+        "figée hors brouillon"
+    );
+    let eleve = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status, date_naissance, created_at, updated_at) VALUES ($1, $2, 'Dialogue', 'Camille', 'actif', (now() - interval '14 years')::date, now(), now())")
+        .bind(eleve).bind(etab).execute(pool).await.unwrap();
+    for (u, lien) in [(p1, "mere"), (p2, "pere")] {
+        ent.link_parent(crate::foyer_repo::CreateLien {
+            etablissement_id: etab,
+            eleve_id: eleve,
+            user_id: u,
+            foyer_id: None,
+            lien: lien.into(),
+            peut_voir_notes: true,
+            peut_voir_vs: true,
+            peut_justifier_absence: true,
+            peut_autoriser_sorties: true,
+            est_payeur: false,
+            part_paiement: None,
+        })
+        .await
+        .unwrap();
+    }
+    let fiche = ent
+        .orientation_fiche_ajouter_for_actor(etab, dir, DIR, c.id, eleve)
+        .await
+        .unwrap();
+    Cadre {
+        campagne: c.id,
+        d_seconde: dest[0],
+        d_pro: dest[1],
+        question,
+        choix,
+        fiche,
+        eleve,
+    }
+}
+
+fn depot(c: &Cadre, destination: Uuid, choix: &[Uuid]) -> DepotSaisieDto {
+    let reponses = if destination == c.d_seconde {
+        vec![ReponseQuestionSaisieDto {
+            question_id: c.question,
+            choix: choix.to_vec(),
+            texte: None,
+        }]
+    } else {
+        vec![]
+    };
+    DepotSaisieDto {
+        etape: "demande_definitive".into(),
+        voeux: vec![VoeuSaisieDto {
+            destination_id: destination,
+            etablissement_souhaite: None,
+            reponses,
+        }],
+        commentaire: Some("Projet".into()),
+        signature: "Parent Un".into(),
+    }
+}
+
+#[tokio::test]
+async fn circuit_complet_jusqu_a_l_appel() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir, adm, p1, p2) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.administratif.user_id,
+        cast.parent_lea.user_id,
+        cast.parent_tom.user_id,
+    );
+    let now = Utc::now();
+    let c = cadre(&ent, etab, dir, p1, p2, now).await;
+
+    // La famille voit sa fiche ; un autre parent sans lien, non.
+    let mes = ent
+        .orientation_mes_fiches_for_actor(etab, p1, PAR, now)
+        .await
+        .unwrap();
+    assert!(mes.iter().any(|m| m.id == c.fiche && m.a_faire));
+    // Question obligatoire : exactement deux spécialités.
+    assert!(refus(
+        ent.orientation_deposer_for_actor(
+            etab,
+            p1,
+            PAR,
+            c.fiche,
+            depot(&c, c.d_seconde, &c.choix[..1]),
+            now
+        )
+        .await
+    ));
+    ent.orientation_deposer_for_actor(
+        etab,
+        p1,
+        PAR,
+        c.fiche,
+        depot(&c, c.d_seconde, &c.choix[..2]),
+        now,
+    )
+    .await
+    .unwrap();
+    let f = ent
+        .orientation_dialogue_fiche_for_actor(etab, p2, PAR, c.fiche, now)
+        .await
+        .unwrap();
+    assert_eq!(f.statut, "attente_second");
+    assert!(f.actions.confirmer && !f.actions.decider);
+    assert_eq!(f.depots[0].voeux[0].reponses.len(), 1);
+    // Le vœu est recopié pour le conseil.
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_voeu_inscription WHERE etablissement_id = $1 AND eleve_id = $2",
+    )
+    .bind(etab)
+    .bind(c.eleve)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(n, 1);
+
+    // Désaccord : motivé, bloque le gel, la direction tranche.
+    assert!(refus(
+        ent.orientation_confirmer_for_actor(etab, p2, PAR, c.fiche, false, None, now)
+            .await
+    ));
+    assert!(
+        refus(
+            ent.orientation_confirmer_for_actor(etab, p1, PAR, c.fiche, true, None, now)
+                .await
+        ),
+        "pas soi-même"
+    );
+    ent.orientation_confirmer_for_actor(
+        etab,
+        p2,
+        PAR,
+        c.fiche,
+        false,
+        Some("Je préfère le professionnel".into()),
+        now,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        ent.orientation_tableau_for_actor(etab, adm, ADM, c.campagne, now)
+            .await
+            .unwrap()[0]
+            .statut,
+        "conflit"
+    );
+    assert!(refus(
+        ent.orientation_campagne_passer_for_actor(etab, dir, DIR, c.campagne, "geler", now)
+            .await
+    ));
+    assert!(interdit(
+        ent.orientation_resoudre_for_actor(
+            etab,
+            adm,
+            ADM,
+            c.fiche,
+            "maintien_famille",
+            "non".into(),
+            now
+        )
+        .await
+    ));
+    ent.orientation_resoudre_for_actor(
+        etab,
+        dir,
+        DIR,
+        c.fiche,
+        "maintien_famille",
+        "Entretien tenu".into(),
+        now,
+    )
+    .await
+    .unwrap();
+
+    // Le conseil propose ; la famille ne voit rien avant publication ; seule la direction publie.
+    let avis = |d, a: &str, m: Option<&str>| {
+        vec![AvisSaisieDto {
+            destination_id: d,
+            avis: a.into(),
+            options: None,
+            motif: m.map(Into::into),
+        }]
+    };
+    assert!(refus(
+        ent.orientation_avis_preparer_for_actor(
+            etab,
+            adm,
+            ADM,
+            c.fiche,
+            "proposition",
+            avis(c.d_seconde, "defavorable", None)
+        )
+        .await
+    ));
+    ent.orientation_avis_preparer_for_actor(
+        etab,
+        adm,
+        ADM,
+        c.fiche,
+        "proposition",
+        avis(c.d_seconde, "defavorable", Some("Résultats")),
+    )
+    .await
+    .unwrap();
+    assert!(ent
+        .orientation_dialogue_fiche_for_actor(etab, p1, PAR, c.fiche, now)
+        .await
+        .unwrap()
+        .avis
+        .is_empty());
+    assert!(interdit(
+        ent.orientation_avis_publier_for_actor(
+            etab,
+            adm,
+            ADM,
+            c.campagne,
+            None,
+            "proposition",
+            now
+        )
+        .await
+    ));
+    assert_eq!(
+        ent.orientation_avis_publier_for_actor(
+            etab,
+            dir,
+            DIR,
+            c.campagne,
+            None,
+            "proposition",
+            now
+        )
+        .await
+        .unwrap(),
+        1
+    );
+    assert_eq!(
+        ent.orientation_dialogue_fiche_for_actor(etab, p1, PAR, c.fiche, now)
+            .await
+            .unwrap()
+            .avis
+            .len(),
+        1
+    );
+    assert_eq!(
+        ent.orientation_decider_conformes_for_actor(etab, dir, DIR, c.campagne, now)
+            .await
+            .unwrap(),
+        0
+    );
+
+    // Décision contraire : motivée.
+    assert!(refus(
+        ent.orientation_decider_for_actor(etab, dir, DIR, c.fiche, c.d_pro, None, None, now)
+            .await
+    ));
+    ent.orientation_decider_for_actor(
+        etab,
+        dir,
+        DIR,
+        c.fiche,
+        c.d_pro,
+        Some("Les acquis ne permettent pas la seconde.".into()),
+        None,
+        now,
+    )
+    .await
+    .unwrap();
+    let f = ent
+        .orientation_dialogue_fiche_for_actor(etab, p1, PAR, c.fiche, now)
+        .await
+        .unwrap();
+    assert!(f.actions.repondre_decision && f.actions.deposer.is_none());
+    assert!(
+        !f.decision.as_ref().unwrap().conforme
+            && f.decision.as_ref().unwrap().limite_reponse > now.date_naive()
+    );
+    let (nom, octets) = ent
+        .orientation_pdf_for_actor(etab, p1, PAR, c.fiche, "decision", now)
+        .await
+        .unwrap();
+    assert!(nom.ends_with(".pdf") && octets.starts_with(b"%PDF"));
+
+    // Refus : ouvre l'appel ; une seule réponse.
+    assert!(refus(
+        ent.orientation_repondre_decision_for_actor(etab, p2, PAR, c.fiche, false, None, now)
+            .await
+    ));
+    ent.orientation_repondre_decision_for_actor(
+        etab,
+        p2,
+        PAR,
+        c.fiche,
+        false,
+        Some("Nous contestons".into()),
+        now,
+    )
+    .await
+    .unwrap();
+    assert!(refus(
+        ent.orientation_repondre_decision_for_actor(etab, p1, PAR, c.fiche, true, None, now)
+            .await
+    ));
+    assert!(
+        refus(
+            ent.orientation_decider_for_actor(
+                etab,
+                dir,
+                DIR,
+                c.fiche,
+                c.d_seconde,
+                None,
+                Some("x".into()),
+                now
+            )
+            .await
+        ),
+        "appel en cours"
+    );
+    ent.orientation_appel_completer_for_actor(
+        etab,
+        adm,
+        ADM,
+        c.fiche,
+        Some("Commission".into()),
+        None,
+        Some("Bulletins".into()),
+        None,
+        now,
+    )
+    .await
+    .unwrap();
+    let piece = ent
+        .orientation_dialogue_fiche_for_actor(etab, adm, ADM, c.fiche, now)
+        .await
+        .unwrap()
+        .appel
+        .unwrap()
+        .pieces[0]
+        .id;
+    ent.orientation_appel_completer_for_actor(
+        etab,
+        adm,
+        ADM,
+        c.fiche,
+        None,
+        None,
+        None,
+        Some(piece),
+        now,
+    )
+    .await
+    .unwrap();
+    ent.orientation_appel_passer_for_actor(etab, adm, ADM, c.fiche, "transmettre", now)
+        .await
+        .unwrap();
+    ent.orientation_appel_decider_for_actor(etab, dir, DIR, c.fiche, Some(c.d_seconde), None, now)
+        .await
+        .unwrap();
+    ent.orientation_appel_passer_for_actor(etab, dir, DIR, c.fiche, "clore", now)
+        .await
+        .unwrap();
+    assert!(
+        refus(
+            ent.orientation_appel_completer_for_actor(
+                etab,
+                adm,
+                ADM,
+                c.fiche,
+                Some("x".into()),
+                None,
+                None,
+                None,
+                now
+            )
+            .await
+        ) || ent
+            .orientation_appel_completer_for_actor(
+                etab,
+                adm,
+                ADM,
+                c.fiche,
+                Some("x".into()),
+                None,
+                None,
+                None,
+                now
+            )
+            .await
+            .is_err(),
+        "appel clos en lecture seule"
+    );
+    let f = ent
+        .orientation_dialogue_fiche_for_actor(etab, p1, PAR, c.fiche, now)
+        .await
+        .unwrap();
+    assert_eq!(f.statut, "definitive");
+    assert_eq!(f.appel.unwrap().issue.as_deref(), Some("reformation"));
+    ent.orientation_campagne_passer_for_actor(etab, dir, DIR, c.campagne, "geler", now)
+        .await
+        .unwrap();
+    ent.orientation_campagne_passer_for_actor(etab, dir, DIR, c.campagne, "clore", now)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn accord_tacite_et_decision_conforme() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir, adm, p1, p2) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.administratif.user_id,
+        cast.parent_lea.user_id,
+        cast.parent_tom.user_id,
+    );
+    let now = Utc::now();
+    let c = cadre(&ent, etab, dir, p1, p2, now).await;
+    ent.orientation_deposer_for_actor(
+        etab,
+        p1,
+        PAR,
+        c.fiche,
+        depot(&c, c.d_seconde, &c.choix[..2]),
+        now,
+    )
+    .await
+    .unwrap();
+    // Le second responsable a été informé : tacite après 10 jours, pas avant.
+    let tard = now + Duration::days(11);
+    assert_eq!(
+        ent.orientation_dialogue_fiche_for_actor(etab, adm, ADM, c.fiche, now + Duration::days(9))
+            .await
+            .unwrap()
+            .depots[0]
+            .etat_accord,
+        "en_attente_second"
+    );
+    assert_eq!(
+        ent.orientation_dialogue_fiche_for_actor(etab, adm, ADM, c.fiche, tard)
+            .await
+            .unwrap()
+            .depots[0]
+            .etat_accord,
+        "accord_tacite"
+    );
+    ent.orientation_avis_preparer_for_actor(
+        etab,
+        adm,
+        ADM,
+        c.fiche,
+        "proposition",
+        vec![AvisSaisieDto {
+            destination_id: c.d_seconde,
+            avis: "favorable".into(),
+            options: None,
+            motif: None,
+        }],
+    )
+    .await
+    .unwrap();
+    ent.orientation_avis_publier_for_actor(etab, dir, DIR, c.campagne, None, "proposition", tard)
+        .await
+        .unwrap();
+    assert_eq!(
+        ent.orientation_decider_conformes_for_actor(etab, dir, DIR, c.campagne, tard)
+            .await
+            .unwrap(),
+        1
+    );
+    ent.orientation_repondre_decision_for_actor(etab, p1, PAR, c.fiche, true, None, tard)
+        .await
+        .unwrap();
+    assert_eq!(
+        ent.orientation_dialogue_fiche_for_actor(etab, p2, PAR, c.fiche, tard)
+            .await
+            .unwrap()
+            .statut,
+        "definitive"
+    );
+    // Un avenant est motivé et rouvre la réponse.
+    assert!(refus(
+        ent.orientation_decider_for_actor(etab, dir, DIR, c.fiche, c.d_seconde, None, None, tard)
+            .await
+    ));
+    ent.orientation_decider_for_actor(
+        etab,
+        dir,
+        DIR,
+        c.fiche,
+        c.d_seconde,
+        None,
+        Some("Correction d'une erreur".into()),
+        tard,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        ent.orientation_dialogue_fiche_for_actor(etab, p2, PAR, c.fiche, tard)
+            .await
+            .unwrap()
+            .statut,
+        "attente_reponse"
+    );
+    // Un élève non lié ne lit pas la fiche.
+    let autre = cast
+        .eleves
+        .iter()
+        .find_map(|e| e.compte.as_ref().map(|c| c.user_id));
+    if let Some(u) = autre {
+        assert!(ent
+            .orientation_dialogue_fiche_for_actor(etab, u, "eleve", c.fiche, tard)
+            .await
+            .is_err());
+    }
+}

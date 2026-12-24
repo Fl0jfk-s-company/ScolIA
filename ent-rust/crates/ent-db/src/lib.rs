@@ -653,6 +653,8 @@ mod paie_rh16c;
 mod conseils_b3;
 mod conseils_b4;
 mod orientation_b8a;
+/// Socle 23, lots B8b, B8c et B9 : fiches de dialogue (familles, conseil, décision, appel).
+mod orientation_fiches;
 mod accueil_ac1;
 mod accueil_ac2;
 mod accueil_ac4;
@@ -1504,6 +1506,8 @@ mod tests_conseils_b3;
 mod tests_conseils_b4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_orientation_b8a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_orientation_fiches;
 #[cfg(all(test, feature = "labo"))]
 mod tests_visio_vi1;
 #[cfg(all(test, feature = "labo"))]
