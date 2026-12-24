@@ -1258,7 +1258,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_fiche_rentree_campagne", "dossier_personnes", Portee::Etablissement),
     t("ent_fiche_rentree_campagne_section", "dossier_personnes", Portee::Etablissement).exc(Exception::SansHorodatage, "ligne fille de la campagne (clé composite) : datée par la campagne, figée à l'ouverture"),
     t("ent_fiche_rentree_enfant", "dossier_personnes", Portee::Etablissement).perso().export(),
-    t("ent_fiche_rentree_section", "dossier_personnes", Portee::Etablissement).perso().export().exc(Exception::SansHorodatage, "ligne fille de la fiche (clé composite) : datée par la réponse de la famille (repondue_le), absente tant que la section est à faire"),
+    t("ent_fiche_rentree_section", "dossier_personnes", Portee::Etablissement).perso().export(),
     t("ent_fiche_sante", "sante", Portee::Etablissement).perso().sante().export(),
     t("ent_filiere", "structure_scolaire", Portee::Etablissement),
     t("ent_fin_article", "finances", Portee::Etablissement).perso().export(),
