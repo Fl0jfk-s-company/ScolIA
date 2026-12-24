@@ -677,6 +677,8 @@ pub mod structure_lieux;
 pub mod structure_offre;
 pub mod structure_periodes;
 mod referentiel_annee;
+mod bascule_regime;
+mod bascule_annee;
 mod referentiel_seances;
 pub mod edt_admin;
 pub mod edt_remplacement;

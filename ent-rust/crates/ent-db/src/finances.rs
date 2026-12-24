@@ -928,6 +928,47 @@ pub(crate) async fn eleve_facturable(
     }))
 }
 
+/// Niveau et régime d'un élève pour l'année `annee` (`AAAA-AAAA`). Niveau : la classe affectée
+/// dans cette année-là, sinon le dossier validé ; `None` : la fiche fait foi. Régime : celui du
+/// dossier validé, utile à un élève sans historique daté (l'historique reste prioritaire mois par
+/// mois).
+async fn niveau_et_regime_de_l_annee(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    annee: &str,
+) -> Result<(Option<String>, Option<String>), EntDbError> {
+    let affecte: Option<(Option<String>,)> = sqlx::query_as(
+        "SELECT c.niveau FROM ent_affectation af
+           JOIN ent_annee_scolaire y ON y.id = af.annee_id AND y.etablissement_id = af.etablissement_id
+           JOIN ent_classe c ON c.id = af.classe_id AND c.etablissement_id = af.etablissement_id
+          WHERE af.etablissement_id = $1 AND af.eleve_id = $2 AND y.libelle = $3 AND af.date_fin IS NULL
+          LIMIT 1",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .bind(annee)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    let dossier: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT niveau, regime FROM ent_eleve_scolarite_annee
+          WHERE etablissement_id = $1 AND eleve_id = $2 AND annee_scolaire = $3",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .bind(annee)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    let (niveau_dossier, regime) = dossier.unwrap_or((None, None));
+    let plein = |v: Option<String>| v.filter(|s| !s.trim().is_empty());
+    Ok((
+        plein(affecte.and_then(|a| a.0)).or_else(|| plein(niveau_dossier)),
+        plein(regime),
+    ))
+}
+
 /// Foyers payeurs d'un élève et leurs parts (S2-1), lus sur les **liens** actuels. Liens suspendus exclus.
 /// F2 : ce n'est plus que l'adaptateur du port `payeurs` (MIG-5) ; la facturation lit par
 /// `facturation_payeurs::payeurs_a`.
@@ -1171,9 +1212,18 @@ pub(crate) async fn lignes_annuelles(
     let Some(cal) = p.calendrier(annee) else {
         return Ok(Err("année scolaire invalide".into()));
     };
-    let Some(eleve) = eleve_facturable(conn, etab, eleve_id).await? else {
+    let Some(mut eleve) = eleve_facturable(conn, etab, eleve_id).await? else {
         return Ok(Err("élève introuvable".into()));
     };
+    // La facture d'une année prend le niveau et le régime de cette année-là, pas ceux de la
+    // classe actuelle : une famille réinscrite en juin paie la classe de septembre.
+    let (niveau_annee, regime_annee) = niveau_et_regime_de_l_annee(conn, etab, eleve_id, annee).await?;
+    if niveau_annee.is_some() {
+        eleve.niveau = niveau_annee;
+    }
+    if let Some(r) = regime_annee {
+        eleve.regime = calcul::regime_normalise(Some(&r));
+    }
     let mois_dus = match depuis {
         None => cal.nb_mois,
         Some(d) => cal.mois_dus_depuis(d),
@@ -2556,6 +2606,17 @@ pub(crate) async fn annuler_lignes_annuelles_brouillon_tx(
                 .to_string(),
         ));
     }
+    Ok(Ok(retirer_lignes_annuelles_en_brouillon(conn, etab, annee, eleve_id).await?))
+}
+
+/// Retire les lignes annuelles **en brouillon** d'un élève (et les brouillons devenus vides).
+async fn retirer_lignes_annuelles_en_brouillon(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    annee: &str,
+    eleve_id: Uuid,
+) -> Result<i64, EntDbError> {
+    let prefixe = format!("annuel:{annee}%");
     let factures: Vec<Uuid> = sqlx::query_scalar(
         "DELETE FROM ent_fac_ligne l USING ent_fac_facture f
           WHERE f.id = l.facture_id AND f.statut = 'brouillon' AND l.etablissement_id = $1
@@ -2592,7 +2653,42 @@ pub(crate) async fn annuler_lignes_annuelles_brouillon_tx(
         .await
         .map_err(db)?;
     }
-    Ok(Ok(retirees))
+    Ok(retirees)
+}
+
+/// Désistement, non-réinscription ou non présenté **après** validation : les lignes annuelles
+/// encore en brouillon sont retirées ; sur une facture émise, un avoir brouillon est préparé
+/// (la comptabilité le valide). Les frais sans période (dossier, acompte) sont conservés.
+pub(crate) async fn facturer_desistement(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    annee: &str,
+    eleve_id: Uuid,
+    dossier: Uuid,
+    actor: Option<Uuid>,
+    causalite: Causalite,
+) -> Result<ResultatInsertion, EntDbError> {
+    retirer_lignes_annuelles_en_brouillon(conn, etab, annee, eleve_id).await?;
+    let Some(an) = annee.split('-').next().and_then(|a| a.parse::<i32>().ok()) else {
+        return Ok(ResultatInsertion::default());
+    };
+    let p = params_tx(conn, etab).await?;
+    let avant = NaiveDate::from_ymd_opt(an, p.mois_debut.clamp(1, 12) as u32, 1)
+        .and_then(|d| d.pred_opt())
+        .ok_or_else(|| EntDbError::SaisieInvalide("année scolaire invalide"))?;
+    let avoirs = lignes_eleve_annee(conn, etab, eleve_id, annee)
+        .await?
+        .into_iter()
+        .map(|l| AvoirAFaire {
+            credit: credit_au_mois(&l, avant),
+            eleve_id: Some(eleve_id),
+            libelle: format!("Désistement — {}", l.libelle),
+            source_cle: format!("desistement:{dossier}:{}", l.id),
+            periode: None,
+            origine: l,
+        })
+        .collect();
+    inserer_avoirs(conn, etab, Some(annee), "désistement", avoirs, actor, causalite).await
 }
 
 async fn annees_facturees(

@@ -61,6 +61,70 @@ pub struct CorrespondanceDto {
     pub cible: Uuid,
 }
 
+/// Situation d'un élève au moment de la montée (EQ026).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SituationMontee {
+    /// Passe dans la classe d'arrivée de sa classe.
+    Monte,
+    /// Le conseil a décidé un redoublement : proposé dans la même classe l'année suivante.
+    Redouble,
+    /// Sortie enregistrée, désistement ou non-réinscription.
+    Part,
+    /// Décision à prendre (orientation, réserve, ou décision absente alors que le conseil en a rendu).
+    ADecider,
+    /// Aucune classe d'arrivée choisie pour sa classe.
+    SansClasseArrivee,
+}
+
+/// Une ligne de l'aperçu de montée.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneMonteeDto {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub classe_source_id: Uuid,
+    pub classe_source: String,
+    pub situation: SituationMontee,
+    /// Classe d'arrivée proposée ; `None` : l'élève n'est pas déplacé sans choix explicite.
+    #[serde(default)]
+    pub classe_proposee_id: Option<Uuid>,
+    /// Classe déjà affectée dans l'année d'arrivée (jamais écrasée).
+    #[serde(default)]
+    pub deja_affecte_id: Option<Uuid>,
+    /// La famille n'a pas encore répondu à la réinscription.
+    #[serde(default)]
+    pub sans_reponse: bool,
+}
+
+/// Choix fait à la main pour un élève : classe d'arrivée, ou `None` pour ne pas le déplacer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChoixMonteeDto {
+    pub eleve_id: Uuid,
+    #[serde(default)]
+    pub classe_id: Option<Uuid>,
+}
+
+/// Point à regarder avant d'ouvrir une année (EQ031).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PointControleDto {
+    pub code: String,
+    pub libelle: String,
+    pub nombre: i64,
+    /// Quelques noms (20 au plus) pour retrouver les cas.
+    #[serde(default)]
+    pub exemples: Vec<String>,
+    /// Écran où corriger.
+    pub lien: String,
+    pub bloquant: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ControleOuvertureDto {
+    pub annee_id: Uuid,
+    pub points: Vec<PointControleDto>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SiteDto {
     pub id: Uuid,

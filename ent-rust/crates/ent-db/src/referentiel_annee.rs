@@ -299,6 +299,15 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        let debut: NaiveDate = sqlx::query_scalar(
+            "SELECT date_debut FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(e)
+        .bind(annee_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        crate::bascule_regime::appliquer_a_l_ouverture_tx(&mut tx, e, debut).await?;
         let mut events = Vec::new();
         if let Some(old) = ancienne {
             events.push(
@@ -696,51 +705,6 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&events);
         Ok(rapport)
-    }
-
-    /// Montée : pour chaque correspondance (classe de l'année source → classe de l'année
-    /// cible), affecte les élèves actuellement dans la classe source à la classe cible.
-    pub async fn ref_monter(
-        &self,
-        a: &Acteur<'_>,
-        source_id: Uuid,
-        cible_id: Uuid,
-        correspondances: &[(Uuid, Uuid)],
-        apercu: bool,
-    ) -> Result<RapportLot, EntDbError> {
-        self.exiger_referentiel(a, Action::ReferentielGerer).await?;
-        let e = a.etablissement_id;
-        self.annee_detail(e, source_id).await?;
-        self.annee_detail(e, cible_id).await?;
-        let mut items: Vec<(Uuid, Uuid)> = Vec::new();
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await?;
-        for &(src, dst) in correspondances {
-            let ok: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM ent_classe WHERE etablissement_id = $1 AND id = $2 AND annee_id = $3",
-            )
-            .bind(e)
-            .bind(src)
-            .bind(source_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
-            if ok == 0 {
-                return Err(introuvable());
-            }
-            let eleves: Vec<(Uuid,)> = sqlx::query_as(
-                "SELECT DISTINCT eleve_id FROM ent_affectation
-                  WHERE etablissement_id = $1 AND annee_id = $2 AND classe_id = $3
-                    AND date_fin IS NULL",
-            )
-            .bind(e)
-            .bind(source_id)
-            .bind(src)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
-            items.extend(eleves.into_iter().map(|(id,)| (id, dst)));
-        }
-        self.ref_affecter_lot(a, cible_id, &items, apercu, "montee").await
     }
 }
 

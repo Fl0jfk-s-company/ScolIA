@@ -2352,6 +2352,18 @@ Vous pouvez les déposer depuis l'espace de préinscription de l'établissement.
             actor,
         )
         .await?;
+        // Régime demandé différent : programmé au premier jour de l'année visée, avant la
+        // facturation (qui lit l'historique daté).
+        crate::bascule_regime::programmer_tx(
+            &mut tx,
+            etab,
+            eleve_id,
+            &campagne.0,
+            regime.as_deref(),
+            id,
+            Some(actor),
+        )
+        .await?;
         // Arrivée en cours d'année : affectation initiale par la commande du référentiel.
         let affecte_en_classe = match classe_affectation {
             Some(c) => {
