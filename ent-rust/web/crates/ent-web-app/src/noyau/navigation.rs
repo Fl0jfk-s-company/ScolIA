@@ -62,6 +62,8 @@ pub const REVUE_ACCES_PERSONNEL: &str = "/web/personnels/revue-acces";
 pub const REGISTRE_COURRIER: &str = "/web/documents/courrier";
 /// Courriers, convocations et listes à produire.
 pub const COURRIERS: &str = "/web/documents/courriers";
+/// Trombinoscope et fiches d'urgence à imprimer.
+pub const IMPRIMES: &str = "/web/documents/imprimes";
 /// Coffre de documents (socle 7, D12c) : famille, élève et agent ; chemin disjoint du registre du courrier.
 pub const MES_DOCUMENTS: &str = "/web/mes-documents";
 /// Style, couleur et logo des documents (socle 7) : `documents.modeles.parametrer`.
@@ -728,6 +730,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // Courriers et listes : le serveur ne propose à chacun que ce qu'il peut produire.
     if droits.personnel && moteur.peut_produire_courriers() {
         v.push(entree("Courriers et listes", COURRIERS, NomIcone::Messages));
+    }
+    if droits.personnel && moteur.peut_imprimer_trombinoscope() {
+        v.push(entree(
+            "Trombinoscope et fiches d'urgence",
+            IMPRIMES,
+            NomIcone::Messages,
+        ));
     }
     if droits.personnel && moteur.peut_parametrer_documents() {
         v.push(entree(

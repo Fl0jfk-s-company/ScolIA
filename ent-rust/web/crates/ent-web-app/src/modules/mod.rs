@@ -121,6 +121,7 @@ pub mod recherche;
 pub mod recuperation;
 pub mod referentiel_admin;
 pub mod courriers;
+pub mod imprimes;
 pub mod registre_courrier;
 pub mod remplacements;
 pub mod rendez_vous;

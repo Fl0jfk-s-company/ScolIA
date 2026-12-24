@@ -59,6 +59,7 @@ mod discipline_d2;
 mod discipline_d3;
 mod discipline_vs;
 mod courriers;
+mod imprimes;
 mod documents_coffre;
 mod documents_courrier;
 mod documents_identite;
@@ -205,6 +206,7 @@ pub use communication_suivi::{FilNonTraite, LienAVerifier, NotificationRecue, Re
 pub use dispenses_presence::{
     CibleDispensePresence, DemandeDispensePresence, DispensePresence, ADRESSE_DISPENSES,
 };
+pub use imprimes::Imprime;
 pub use courriers::{
     ApercuCourrier, ChampCourrier, CibleCourrier, CourrierPrepare, DemandeCourrier, DestinataireCourrier,
     ModeleCourrier, ReglageCourrier, TableCourrier,

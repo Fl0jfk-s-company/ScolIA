@@ -138,6 +138,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("mes-documents") view=modules::coffre_documents::PageMesDocuments/>
                         <Route path=path!("documents/courrier") view=modules::registre_courrier::PageRegistreCourrier/>
                         <Route path=path!("documents/courriers") view=modules::courriers::PageCourriers/>
+                        <Route path=path!("documents/imprimes") view=modules::imprimes::PageImprimes/>
                         <Route path=path!("documents/identite") view=modules::identite_documents::PageIdentiteDocuments/>
                         <Route path=path!("periscolaire") view=modules::periscolaire::PageActivites/>
                         <Route path=path!("transports") view=modules::periscolaire::transports::PageTransports/>
