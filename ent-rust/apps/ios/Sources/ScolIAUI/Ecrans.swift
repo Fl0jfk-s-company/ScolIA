@@ -129,7 +129,7 @@ struct EcranModule: View {
 /// Écrans des modules d'origine. Les nouveaux modules déclarent le leur dans leur propre fichier.
 let ecransHistoriques: [EcranDeclare] = [
     EcranDeclare(.accueil) { Accueil(modele: $0.modele, me: $0.me, espace: $0.espace, ouvrir: $0.ouvrir) },
-    EcranDeclare(.appel) { EcranAppel(modele: $0.modele, observe: $0.espace.observe) },
+    EcranDeclare(.appel) { EcranAppel(modele: $0.modele, observe: $0.espace.observe, punit: $0.espace.punit, incident: $0.espace.incident) },
     EcranDeclare(.vieScolaire) { EcranVieScolaireJour(modele: $0.modele, monId: $0.me.userId) },
     EcranDeclare(.absences) { c in AvecEnfants(modele: c.modele) { EcranAbsences(modele: c.modele, enfant: $0) } },
     EcranDeclare(.notes) { EcranNotes(modele: $0.modele, me: $0.me, espace: $0.espace) },
@@ -182,7 +182,7 @@ struct Accueil: View {
                 case .eleve:
                     if let id = me.eleveId { Annonces(modele: modele, cle: "annonces-\(id)") { try await modele.client!.annoncesEleve(id) } }
                 case .famille:
-                    AvecEnfants(modele: modele) { e in Annonces(modele: modele, cle: "annonces-\(e.id)") { try await modele.client!.annoncesEleve(e.id) } }
+                    AvecEnfants(modele: modele, rubrique: "annonces") { e in Annonces(modele: modele, cle: "annonces-\(e.id)") { try await modele.client!.annoncesEleve(e.id) } }
                 }
             }
         }
@@ -206,6 +206,8 @@ struct Annonces: View {
 struct EcranAppel: View {
     let modele: AppModele
     let observe: Bool
+    var punit = false
+    var incident = false
     @State private var appel: Appel?
     @State private var erreur: String?
     @State private var confirmer = false
@@ -286,6 +288,7 @@ struct EcranAppel: View {
                     Text(l.eleveLabel ?? "Élève")
                     BoutonAmenagements(modele: modele, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève")
                     if observe { BoutonObservation(modele: modele, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève") }
+                    if punit || incident { BoutonSanctions(modele: modele, appelId: a.id, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève", punit: punit, incident: incident) }
                     Picker(l.eleveLabel ?? "Élève", selection: Binding<EtatAppel?>(
                         get: { EtatAppel(rawValue: l.etat) },
                         set: { nouvel in
@@ -338,6 +341,8 @@ struct EcranAppel: View {
 
 struct AvecEnfants<Contenu: View>: View {
     let modele: AppModele
+    /// Rubrique de l'espace famille que l'écran montre ; fermée pour l'enfant choisi, l'écran le dit au lieu d'appeler le serveur.
+    var rubrique: String? = nil
     @ViewBuilder let contenu: (EnfantFamille) -> Contenu
     @State private var choisi: String?
 
@@ -353,7 +358,11 @@ struct AvecEnfants<Contenu: View>: View {
                         .pickerStyle(.segmented)
                         .padding(.horizontal)
                     }
-                    contenu(e).id(e.id)
+                    if rubrique.map({ e.ouvre($0) }) ?? true {
+                        contenu(e).id(e.id)
+                    } else {
+                        Text("Cette rubrique n'est pas ouverte sur votre compte pour \(e.prenom). L'établissement peut vous renseigner.")
+                    }
                 }
             } else {
                 Text("Aucun enfant rattaché à votre compte dans cet établissement.")
@@ -486,7 +495,7 @@ struct EcranAgenda: View {
         switch espace.profil {
         // Travaux à faire (socle 20) : l'élève les coche, la famille les lit ; puis le cahier de textes de la classe.
         case .eleve: CahierDeLEnfant(modele: modele, eleveId: nil, peutCocher: true)
-        case .famille: AvecEnfants(modele: modele) { CahierDeLEnfant(modele: modele, eleveId: $0.id, peutCocher: false) }
+        case .famille: AvecEnfants(modele: modele, rubrique: "cahier") { CahierDeLEnfant(modele: modele, eleveId: $0.id, peutCocher: false) }
         default: AgendaPersonnel(modele: modele)
         }
     }
@@ -553,7 +562,7 @@ struct EcranEdt: View {
         case .eleve:
             if let id = me.eleveId { ListeEdt(modele: modele, chemin: Chemins.edtEleve(id, aujourdHui()), changementsPour: id) }
         case .famille:
-            AvecEnfants(modele: modele) { ListeEdt(modele: modele, chemin: Chemins.edtEleve($0.id, aujourdHui()), changementsPour: $0.id) }
+            AvecEnfants(modele: modele, rubrique: "emploi_du_temps") { ListeEdt(modele: modele, chemin: Chemins.edtEleve($0.id, aujourdHui()), changementsPour: $0.id) }
         default:
             ListeEdt(modele: modele, chemin: Chemins.mesCreneaux(aujourdHui()))
         }

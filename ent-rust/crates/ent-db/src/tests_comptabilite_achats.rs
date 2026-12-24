@@ -41,6 +41,27 @@ pub(crate) async fn vider_achats(ent: &PgEnt) {
     let mut c = ent.pool_verif().acquire().await.unwrap();
     sqlx::query("SET session_replication_role = replica").execute(&mut *c).await.unwrap();
     for t in [
+        "ent_cg_lecture_validee",
+        "ent_cg_lecture_controle",
+        "ent_cg_lecture_champ",
+        "ent_cg_piece_texte",
+        "ent_cg_piece_entrante",
+        "ent_cg_ancre_fournisseur",
+        "ent_cg_regie_depense",
+        "ent_cg_regie_mouvement",
+        "ent_cg_regie",
+        "ent_cg_demande_relance",
+        "ent_cg_demande_occurrence",
+        "ent_cg_demande_recurrente_ligne",
+        "ent_cg_demande_recurrente",
+        "ent_cg_achat_relance_parametre",
+        "ent_cg_note_frais_reglement",
+        "ent_cg_note_frais_decision",
+        "ent_cg_note_frais_ligne",
+        "ent_cg_note_frais",
+        "ent_cg_note_frais_bareme",
+        "ent_cg_note_frais_parametre",
+        "ent_cg_agent_tiers",
         "ent_cg_paiement",
         "ent_cg_lot_paiement_ligne",
         "ent_cg_lot_paiement",
@@ -925,7 +946,7 @@ async fn cg3_devis_et_disponible_sous_concurrence() {
 
 // ───────────────────────── CG4 : commandes, engagements, contrats, réceptions ─────────────────────────
 
-fn d_(a: i32, m: u32, j: u32) -> NaiveDate {
+pub(crate) fn d_(a: i32, m: u32, j: u32) -> NaiveDate {
     d(a, m, j)
 }
 
@@ -1200,7 +1221,7 @@ pub(crate) async fn cadre_factures(ent: &PgEnt, cast: &crate::seed::LaboCast) ->
     (c, prof)
 }
 
-fn corps_facture(fournisseur: Uuid, reference: &str, lignes: Vec<LigneFactureBody>) -> DeposerFactureBody {
+pub(crate) fn corps_facture(fournisseur: Uuid, reference: &str, lignes: Vec<LigneFactureBody>) -> DeposerFactureBody {
     DeposerFactureBody {
         fournisseur_id: fournisseur,
         nature: None,
@@ -1216,7 +1237,7 @@ fn corps_facture(fournisseur: Uuid, reference: &str, lignes: Vec<LigneFactureBod
     }
 }
 
-fn lf(designation: &str, quantite: i32, pu: i64, compte: Option<&str>, commande_ligne: Option<Uuid>) -> LigneFactureBody {
+pub(crate) fn lf(designation: &str, quantite: i32, pu: i64, compte: Option<&str>, commande_ligne: Option<Uuid>) -> LigneFactureBody {
     LigneFactureBody { designation: designation.into(), quantite, prix_unitaire_ht_centimes: pu, tva_bp: None, compte_numero: compte.map(Into::into), commande_ligne_id: commande_ligne }
 }
 
@@ -1418,6 +1439,8 @@ async fn cg6_iban_litige_avoir_et_fusion() {
     let cmd = commande_recue(&ent, &c, prof, g.id, "Classeurs", vec![ligne("Classeurs", 1, 5_000, "616000")]).await;
     interdit(ent.cg_fusionner_fournisseurs_a(c.etab, c.compta, COMPTA, g.id, &FusionnerFournisseursBody { cible_id: f.id, motif: "Même société".into() }, t(12, 22)).await);
     invalide(ent.cg_fusionner_fournisseurs_a(c.etab, c.sec, SEC, g.id, &FusionnerFournisseursBody { cible_id: g.id, motif: "x".into() }, t(12, 22)).await);
+    // La fiche dont une facture est approuvée ne change pas de bénéficiaire (audit du 2026-12-22).
+    en_conflit(ent.cg_fusionner_fournisseurs_a(c.etab, c.sec, SEC, f.id, &FusionnerFournisseursBody { cible_id: g.id, motif: "Même société".into() }, t(12, 22)).await);
     let fu = ent.cg_fusionner_fournisseurs_a(c.etab, c.sec, SEC, g.id, &FusionnerFournisseursBody { cible_id: f.id, motif: "Même société, deux fiches".into() }, t(12, 22)).await.unwrap();
     assert_eq!((fu.commandes, fu.demandes), (1, 1));
     assert_eq!(ent.cg_commande_a(c.etab, c.sec, SEC, cmd.commande.id).await.unwrap().commande.fournisseur_id, f.id);
@@ -1556,4 +1579,67 @@ async fn cg7a_carence_double_validation_et_annulation() {
     let an = ent.cg_annuler_lot_a(c.etab, c.compta, COMPTA, lot.lot.id, &AnnulerLotBody { motif: Some("Date d'exécution à revoir".into()) }, t(16, 15)).await.unwrap();
     assert_eq!(an.lot.etat, "annule");
     en_conflit(ent.cg_annuler_lot_a(c.etab, c.compta, COMPTA, lot.lot.id, &AnnulerLotBody { motif: Some("encore".into()) }, t(16, 16)).await);
+}
+
+/// Notifications et « À faire » du bon à payer : la facture rapprochée apparaît chez le comptable (avis et tâche), le premier bon à
+/// payer envoie la facture à la direction (avis et tâche, plus rien chez le comptable), le bon à payer final prévient le déposant et
+/// vide les deux files. Aucun montant ni fournisseur dans les textes.
+#[tokio::test(flavor = "multi_thread")]
+async fn cg6_bon_a_payer_previent_et_alimente_l_a_faire() {
+    let Some((ent, cast)) = labo().await else { return };
+    let (c, _prof) = cadre_factures(&ent, &cast).await;
+    let f = fournisseur(&ent, &c, "Énergie de l'Est", None).await;
+    let nb = |user: Uuid, kind: &'static str| {
+        let ent = &ent;
+        async move {
+            let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = $2")
+                .bind(user)
+                .bind(kind)
+                .fetch_one(ent.pool_verif())
+                .await
+                .unwrap();
+            n
+        }
+    };
+    let taches = |user: Uuid, role: &'static str, nature: &'static str| {
+        let ent = &ent;
+        let etab = c.etab;
+        async move {
+            let maintenant = chrono::Utc::now() + chrono::Duration::days(3);
+            ent.a_faire_de(etab, user, role, maintenant).await.unwrap().taches.iter().filter(|t| t.nature == nature).count()
+        }
+    };
+    let gros = ent.cg_deposer_facture_a(c.etab, c.sec, SEC, &corps_facture(f.id, "EE-2026-01", vec![lf("Électricité", 1, 600_000, Some("606100"), None)]), t(12, 9)).await.unwrap();
+    assert_eq!(gros.facture.etat, "a_rapprocher");
+    assert_eq!(nb(c.compta, "compta.bap_a_donner").await, 0, "pas encore rapprochée");
+    ent.cg_accepter_ecart_a(c.etab, c.sec, SEC, gros.facture.id, &DecisionDemandeBody { motif: Some("Hors contrat, relevé joint".into()) }, t(12, 10)).await.unwrap();
+    // Rapprochée : le comptable est prévenu (ENT et e-mail) et la tâche est dans son « À faire ».
+    assert_eq!(nb(c.compta, "compta.bap_a_donner").await, 1);
+    let (envois,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_notification_envoi WHERE destinataire_user_id = $1 AND kind = 'compta.bap_a_donner' AND canal = 'email'")
+        .bind(c.compta)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(envois, 1);
+    assert_eq!(nb(c.sec, "compta.bap_a_donner").await, 0, "le déposant ne donne pas le bon à payer");
+    assert_eq!(taches(c.compta, COMPTA, "compta.bap_comptable").await, 1);
+    assert_eq!(taches(c.dir, DIR, "compta.bap_direction").await, 0);
+    // Premier bon à payer (au-delà du seuil) : la direction est prévenue, le comptable n'a plus rien à faire.
+    ent.cg_bon_a_payer_a(c.etab, c.compta, COMPTA, gros.facture.id, t(12, 11)).await.unwrap();
+    assert_eq!(nb(c.dir, "compta.bap_direction").await, 1);
+    assert_eq!(nb(c.compta, "compta.bap_direction").await, 0, "pas le comptable qui a donné le premier bon à payer");
+    assert_eq!(taches(c.compta, COMPTA, "compta.bap_comptable").await, 0);
+    assert_eq!(taches(c.dir, DIR, "compta.bap_direction").await, 1);
+    // Bon à payer final : le déposant est prévenu, plus aucune tâche.
+    ent.cg_bon_a_payer_a(c.etab, c.dir, DIR, gros.facture.id, t(12, 12)).await.unwrap();
+    assert_eq!(nb(c.sec, "compta.bap_donne").await, 1);
+    assert_eq!(taches(c.dir, DIR, "compta.bap_direction").await, 0);
+    // Aucun fournisseur ni montant dans les textes remis.
+    let textes: Vec<(String, String)> = sqlx::query_as("SELECT titre, corps FROM ent_notification WHERE etablissement_id = $1 AND kind LIKE 'compta.bap%'")
+        .bind(c.etab)
+        .fetch_all(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(!textes.is_empty());
+    assert!(textes.iter().all(|(t, x)| !t.contains("Énergie") && !x.contains("Énergie") && !x.contains('€') && !x.contains("6 000")));
 }

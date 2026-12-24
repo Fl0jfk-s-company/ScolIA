@@ -1,0 +1,13 @@
+{
+  "corps": {
+    "alertes_texte_interne": [],
+    "engagement_obligatoire": false,
+    "etat": "declare",
+    "fait_constate": true,
+    "gravite": "ordinaire",
+    "id": "00000000-0000-0000-0000-000000000004",
+    "numero": "INC-2027-0008"
+  },
+  "route": "POST /discipline/incidents",
+  "statut": 201
+}

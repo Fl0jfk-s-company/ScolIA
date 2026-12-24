@@ -1,0 +1,6 @@
+# Régie d'avances (socle 48, CG4b) : le régisseur voit sa régie, saisit ses petites dépenses et photographie les justificatifs.
+# Création, avance, validation et clôture : web (D-003).
+GET /comptabilite/regies
+GET /comptabilite/regies/depenses
+POST /comptabilite/regies/{id}/depenses
+POST /comptabilite/regies/depenses/{id}/justificatif

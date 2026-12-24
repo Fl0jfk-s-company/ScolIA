@@ -316,6 +316,7 @@ pub struct FiltrePeriodesStage {
     pub etat: Option<String>,
 }
 
+<<<<<<< HEAD
 /// Ligne du carnet d'organismes (`GET /entreprises`, route historique) : de quoi choisir un organisme.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OrganismeListeDto {
@@ -638,5 +639,61 @@ mod tests {
             serde_json::to_value(org).unwrap(),
             serde_json::json!({ "version": 3, "commune": null })
         );
+=======
+#[cfg(test)]
+mod tests_contrat_mobile {
+    use super::*;
+    use std::path::PathBuf;
+
+    /// La fixture lue par les applis (Kotlin et Swift) est exactement ce que ces types sérialisent.
+    /// `ENT_ECRIRE_FIXTURES=1` la réécrit.
+    #[test]
+    fn fixtures_mobiles_identiques_aux_types() {
+        let corps = serde_json::to_value(vec![
+            PeriodeStageDto {
+                id: Uuid::from_u128(1),
+                annee_id: Uuid::from_u128(2),
+                dispositif_code: "stage_observation".into(),
+                libelle: "Stage d'observation de 3e".into(),
+                du: NaiveDate::from_ymd_opt(2027, 2, 1).unwrap(),
+                au: NaiveDate::from_ymd_opt(2027, 2, 5).unwrap(),
+                type_periode: "collective".into(),
+                motif: None,
+                etat: "publiee".into(),
+                publics: vec![PublicPeriodeDto {
+                    classe_id: Some(Uuid::from_u128(3)),
+                    ..Default::default()
+                }],
+                version: 2,
+            },
+            PeriodeStageDto {
+                id: Uuid::from_u128(4),
+                annee_id: Uuid::from_u128(2),
+                dispositif_code: "stage_observation".into(),
+                libelle: "Stage individuel de 2de".into(),
+                du: NaiveDate::from_ymd_opt(2027, 5, 10).unwrap(),
+                au: NaiveDate::from_ymd_opt(2027, 5, 21).unwrap(),
+                type_periode: "individuelle".into(),
+                motif: Some("Projet d'orientation".into()),
+                etat: "brouillon".into(),
+                publics: vec![],
+                version: 1,
+            },
+        ])
+        .unwrap();
+        let attendu =
+            serde_json::json!({ "route": "GET /stages/periodes", "statut": 200, "corps": corps });
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../contrat/mobile/stages_periodes/periodes.json");
+        if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
+        }
+        let lu: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}")),
+        )
+        .unwrap();
+        assert_eq!(lu, attendu);
+>>>>>>> origin/claude/project-thread-oqwiiw
     }
 }

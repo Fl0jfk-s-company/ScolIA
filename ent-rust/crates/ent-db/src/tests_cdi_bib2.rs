@@ -234,3 +234,75 @@ async fn deliement_des_prets_rendus_et_duree_des_dvd() {
     // Un prêt délié ne se modifie plus.
     assert!(sqlx::query("UPDATE ent_pret SET etat_retour = 'neuf' WHERE id = $1").bind(p.id).execute(ent.pool_verif()).await.is_err());
 }
+
+/// Relance et « À faire » d'un prêt en retard : l'emprunteur lui-même (compte) est prévenu une fois par palier (ENT, e-mail), la tâche
+/// est dans son « À faire » et disparaît au retour ; un emprunteur sans compte n'a ni avis ni tâche (R-CDI4 : jamais de liste pour le
+/// personnel).
+#[tokio::test]
+async fn pret_en_retard_relance_l_emprunteur_et_alimente_son_a_faire() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let (etab, adm, dir) = (cast.etablissement_id, cast.admin.user_id, cast.direction.user_id);
+    ent.cdi_categories_amorcer_for_actor(etab, dir, "direction").await.unwrap();
+    let lecteur = cast.parent_lea.user_id;
+    let personne_lecteur: Uuid = sqlx::query_scalar("SELECT id FROM ent_personne WHERE etablissement_id = $1 AND user_id = $2 LIMIT 1")
+        .bind(etab)
+        .bind(lecteur)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    let sans_compte = personne(&ent, etab, "Sans compte").await;
+    let codes = fonds(&ent, etab, dir, 2, "livre").await;
+    let jeton = ent.cdi_carte_emettre_for_actor(etab, adm, "admin", personne_lecteur, "personnel").await.unwrap().jeton;
+    let jeton_sc = ent.cdi_carte_emettre_for_actor(etab, adm, "admin", sans_compte, "personnel").await.unwrap().jeton;
+    ent.cdi_pret_ouvrir_for_actor(etab, adm, "admin", pret(&jeton, &codes[0], None)).await.unwrap();
+    ent.cdi_pret_ouvrir_for_actor(etab, adm, "admin", pret(&jeton_sc, &codes[1], None)).await.unwrap();
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let nb = |sql: &'static str| {
+        let ent = &ent;
+        async move {
+            let (n,): (i64,) = sqlx::query_as(sql).bind(etab).bind(lecteur).fetch_one(ent.pool_verif()).await.unwrap();
+            n
+        }
+    };
+    let relances = "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'cdi.pret_en_retard'";
+    // Pas en retard : rien.
+    assert_eq!(ent.cdi_relances_retard_au(etab, jour).await.unwrap(), 0);
+    assert_eq!(nb(relances).await, 0);
+    // Les deux prêts passent en retard de trois jours.
+    sqlx::query("UPDATE ent_pret SET echeance = $2 WHERE etablissement_id = $1 AND etat = 'ouvert'")
+        .bind(etab)
+        .bind(jour - chrono::Duration::days(3))
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    ent.cdi_relances_retard_au(etab, jour).await.unwrap();
+    assert_eq!(nb(relances).await, 1, "palier 1, à l'emprunteur qui a un compte");
+    ent.cdi_relances_retard_au(etab, jour).await.unwrap();
+    assert_eq!(nb(relances).await, 1, "un passage rejoué ne renvoie rien");
+    // Sept jours de retard : un rappel.
+    ent.cdi_relances_retard_au(etab, jour + chrono::Duration::days(5)).await.unwrap();
+    assert_eq!(nb(relances).await, 2, "rappel à sept jours");
+    let (titres,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND kind = 'cdi.pret_en_retard' AND (titre ~* 'prétable' OR corps ~* 'prétable')",
+    )
+    .bind(etab)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(titres, 0, "aucun titre d'ouvrage dans l'avis");
+    // À faire : une tâche pour l'emprunteur (rapprochement), aucune ligne pour le personnel.
+    ent.rapprocher_afaire(etab, chrono::Utc::now()).await.unwrap();
+    // Instant d'affichage décalé de trois jours : hors plage calme (week-end, nuit), la tâche est visible quel que soit le moment du test.
+    let mes_taches = |user: Uuid, role: &'static str| {
+        let ent = &ent;
+        async move {
+            ent.a_faire_de(etab, user, role, chrono::Utc::now() + chrono::Duration::days(3)).await.unwrap().taches.iter().filter(|t| t.nature == "cdi.rendre_pret").count()
+        }
+    };
+    assert_eq!(mes_taches(lecteur, "parent").await, 1);
+    assert_eq!(mes_taches(adm, "admin").await, 0);
+    assert_eq!(mes_taches(dir, "direction").await, 0);
+    // Retour de l'ouvrage : la tâche disparaît aussitôt (revérifiée à l'affichage).
+    ent.cdi_pret_retour_for_actor(etab, adm, "admin", EnregistrerRetour { code_barres: codes[0].clone(), etat: None }).await.unwrap();
+    assert_eq!(mes_taches(lecteur, "parent").await, 0);
+}

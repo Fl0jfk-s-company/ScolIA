@@ -1,0 +1,7 @@
+# « Internat : installation et bilan » (socle 41, famille) : créneaux d'installation de la rentrée (lire, réserver ou déplacer,
+# annuler) et bilan de la semaine publié par l'internat (INT-221 à INT-224, I7a). Fixtures dans `contrat/mobile/internat_installation/`,
+# décodées par `InternatInstallationTest` (Kotlin) et `InternatInstallationTests` (Swift). Lien parent-enfant jugé par le serveur.
+GET /internat/installation/famille
+POST /internat/installation/reservations
+POST /internat/installation/reservations/{id}/annuler
+GET /internat/bilans/famille

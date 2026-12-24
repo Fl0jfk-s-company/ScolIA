@@ -8,6 +8,7 @@
 //! Historique daté : [`periode`] — dates d'effet classe / régime / MEF / site.
 
 pub mod brouillon;
+pub mod bts;
 mod absence;
 pub mod horloge;
 mod annonce;
@@ -41,6 +42,7 @@ mod notes;
 mod bulletin_pdf;
 pub mod bulletin_trame;
 mod pdf_commun;
+mod repas_badge;
 mod periode;
 mod repas;
 mod repas_r0;
@@ -238,7 +240,7 @@ pub use annonce::{
 pub use retard::{plan_declarer_retard, DeclarerRetard, Retard};
 pub use conseil_classe::{
     plan_ajouter_dossier_conseil, plan_creer_conseil_classe, plan_decider_dossier_conseil,
-    plan_tenir_conseil, AjouterDossierConseil, ConseilClasse, ConseilClasseDossier,
+    AjouterDossierConseil, ConseilClasse, ConseilClasseDossier,
     ConseilClasseStatut, CreerConseilClasse, DeciderDossierConseil, MentionConseil,
 };
 pub use info_comp::{
@@ -336,6 +338,9 @@ pub use cdi::{
     ModeAcquisition, NatureNotice, NiveauLecture, RoleAuteur, StatutExemplaire,
     duree_nature_par_defaut, echeance as echeance_pret, refus_pret, regle_par_defaut, CategorieEmprunteur,
 };
+pub use repas_badge::{
+    code_badge_depuis_octets, fin_affichee_badge, normaliser_code_badge, CauseFinBadge, LONGUEUR_CODE_BADGE,
+};
 pub use repas_menus::{
     a_un_choix_vegetarien, controler_publication, semaine_a_un_choix_vegetarien, ControlePublication,
     MotifModificationMenu, OptionMenu, PlatDuMenu,
@@ -381,6 +386,7 @@ pub use facturation::{
 pub use facturation_ogec::{
     plan_exporter_ogec, render_ogec_csv, ExporterOgec, OgecLigneExport,
 };
+pub use ent_pdf::Habillage;
 pub use facturation_pdf::{euros_centimes, render_facture_pdf, render_quittance_pdf};
 pub use facturation_rappel::{
     corps_rappel, plan_candidats_rappel, plan_creer_rappel, sujet_rappel, RappelCanal,

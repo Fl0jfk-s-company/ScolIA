@@ -94,7 +94,8 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
             .map_err(err)?;
         }
         types::ELEVE_SORTIE => {
-            let (Some(eleve), Some(d)) = (e.eleve_id, date(evt, "date")) else {
+            // Deux publieurs : le dossier élève envoie `date_sortie`, la saisie en finances `date`.
+            let (Some(eleve), Some(d)) = (e.eleve_id, date(evt, "date_sortie").or_else(|| date(evt, "date"))) else {
                 return Ok(());
             };
             finances::facturer_sortie(tx, etab, eleve, d, e.id, None, causalite)

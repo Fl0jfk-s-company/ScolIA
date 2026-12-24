@@ -43,7 +43,7 @@ fn usage(code: &str) -> NouvelUsage {
     NouvelUsage { code: code.into(), libelle: format!("Usage {code}"), mission: false }
 }
 
-fn objet_propre(code: &str, nature: &str, regle: &str, droit: Option<&str>, usages: &[&str]) -> NouvelObjet {
+pub(crate) fn objet_propre(code: &str, nature: &str, regle: &str, droit: Option<&str>, usages: &[&str]) -> NouvelObjet {
     NouvelObjet {
         code: code.into(),
         libelle: format!("Objet {code}"),
@@ -63,22 +63,22 @@ fn objet_propre(code: &str, nature: &str, regle: &str, droit: Option<&str>, usag
 }
 
 /// Crée un objet propre et publie sa version 1.
-async fn objet_publie(ent: &PgEnt, etab: Uuid, dir: Uuid, n: NouvelObjet) -> ObjetAccord {
+pub(crate) async fn objet_publie(ent: &PgEnt, etab: Uuid, dir: Uuid, n: NouvelObjet) -> ObjetAccord {
     let code = n.code.clone();
     ent.accords_creer_objet(etab, dir, DIR, n).await.unwrap();
     ent.accords_publier_version(etab, dir, DIR, &code, None).await.unwrap();
     ent.accords_objets(etab, dir, DIR).await.unwrap().into_iter().find(|o| o.code == code).unwrap()
 }
 
-fn choix(codes: &[&str], accorde: bool) -> Vec<ChoixUsage> {
+pub(crate) fn choix(codes: &[&str], accorde: bool) -> Vec<ChoixUsage> {
     codes.iter().map(|c| ChoixUsage { code: (*c).into(), accorde }).collect()
 }
 
-fn saisie(objet: &str, eleve: Uuid, codes: &[&str], accorde: bool) -> DecisionSaisie {
+pub(crate) fn saisie(objet: &str, eleve: Uuid, codes: &[&str], accorde: bool) -> DecisionSaisie {
     DecisionSaisie { objet_code: objet.into(), eleve_id: Some(eleve), usages: choix(codes, accorde) }
 }
 
-async fn verdict(ent: &PgEnt, etab: Uuid, objet: &str, usage: &str, eleve: Uuid) -> Verdict {
+pub(crate) async fn verdict(ent: &PgEnt, etab: Uuid, objet: &str, usage: &str, eleve: Uuid) -> Verdict {
     let v = ent
         .accords_verifier(
             etab,

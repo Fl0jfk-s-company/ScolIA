@@ -1,0 +1,14 @@
+{
+  "corps": {
+    "code_barres": "CDI000003",
+    "echeance": "2027-01-08",
+    "en_retard": false,
+    "exemplaire_id": "00000000-0000-4000-8000-000000000007",
+    "id": "00000000-0000-4000-8000-000000000006",
+    "ouvert_le": "2026-12-18T10:05:00Z",
+    "prolongations": 0,
+    "titre": "Dune"
+  },
+  "route": "POST /cdi/prets",
+  "statut": 201
+}

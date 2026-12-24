@@ -828,8 +828,8 @@ impl PgEnt {
         .map_err(db)?;
         let etat_participant = if s.etat_cible == "close" { "rentre" } else { "inscrit" };
         sqlx::query(
-            "INSERT INTO ent_sortie_participant (id, etablissement_id, sortie_id, eleve_id, etat, cree_par_user_id)
-             SELECT gen_random_uuid(), etablissement_id, $3, eleve_id, $4, $5
+            "INSERT INTO ent_sortie_participant (id, etablissement_id, sortie_id, eleve_id, etat, cree_par_user_id, valide_direction)
+             SELECT gen_random_uuid(), etablissement_id, $3, eleve_id, $4, $5, true
                FROM ent_sortie_reprise_participant
               WHERE etablissement_id = $1 AND sejour_id = $2 AND statut = 'rapproche'",
         )
