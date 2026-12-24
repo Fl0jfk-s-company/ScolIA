@@ -781,7 +781,7 @@ fn AvisFamilles(id: Uuid) -> impl IntoView {
             {confidentiels}
             {(a.a_prevenir > 0).then(|| view! {
                 <ChampTexte id="absp-avis-titre" libelle="Titre" valeur=titre/>
-                <ZoneTexte id="absp-avis-texte" libelle="Message aux familles" valeur=texte aide="Ne donnez pas le motif de l'absence."/>
+                <ZoneTexte id="absp-avis-texte" libelle="Message aux familles" valeur=texte aide="{jour} est remplacé, pour chaque famille, par la date de son rendez-vous. Ne donnez pas le motif de l'absence."/>
                 <Bouton on_click=envoyer>{format!("Envoyer à {} compte(s)", a.a_prevenir)}</Bouton>
             })}
         }

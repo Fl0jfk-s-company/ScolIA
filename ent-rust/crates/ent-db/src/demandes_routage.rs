@@ -843,7 +843,6 @@ impl PgEnt {
                 delai_prise_jours: prise,
                 delai_traitement_jours: traitement,
                 champs_obligatoires: decl.champs.iter().any(|c| c.obligatoire),
-                champs: decl.champs,
             });
         }
         let raccourcis = cat::RACCOURCIS.iter().filter(|r| r.publics.contains(&public)).collect();
@@ -955,8 +954,6 @@ pub struct EntreeCatalogue {
     pub delai_traitement_jours: u16,
     /// La nature déclare au moins un champ typé obligatoire.
     pub champs_obligatoires: bool,
-    /// Les champs typés à remplir (formulaire générique).
-    pub champs: &'static [crate::demandes::ChampDecl],
 }
 
 #[derive(Debug, Clone)]

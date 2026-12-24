@@ -108,6 +108,19 @@ fn lire(contenu: &str) -> Result<Vec<(u32, Saisie)>, &'static str> {
     Ok(v)
 }
 
+const A_VERIFIER: &str = "Ressemble à une personne déjà connue : à créer depuis « Accueillir un agent ».";
+
+fn identite(s: &Saisie) -> PersonneAgentBody {
+    let opt = |v: &str| Some(v.to_string()).filter(|v| !v.is_empty());
+    PersonneAgentBody {
+        nom: s.nom.clone(),
+        prenom: opt(&s.prenom),
+        email: opt(&s.email),
+        telephone: opt(&s.telephone),
+        ..Default::default()
+    }
+}
+
 impl PgEnt {
     /// Aperçu (`appliquer = false`) ou création des agents absents.
     pub async fn importer_personnel_for_actor(
@@ -171,7 +184,7 @@ impl PgEnt {
                 if body.appliquer {
                     self.importer_une_ligne(etab, actor, role, body, &s, code.clone()).await
                 } else {
-                    ("a_creer", String::new())
+                    self.apercu_une_ligne(etab, &s).await
                 }
             } else {
                 ("erreur", format!("Fonction inconnue : {}.", s.fonction))
@@ -196,6 +209,15 @@ impl PgEnt {
         Ok(r)
     }
 
+    /// Ce que ferait la création de cette ligne, sans rien écrire : la même recherche de ressemblances.
+    async fn apercu_une_ligne(&self, etab: Uuid, s: &Saisie) -> (&'static str, String) {
+        match self.personne_ressemblante(etab, &identite(s)).await {
+            Ok(false) => ("a_creer", String::new()),
+            Ok(true) => ("a_verifier", A_VERIFIER.into()),
+            Err(e) => ("erreur", e.to_string()),
+        }
+    }
+
     /// Une ligne : agent, puis engagement si une nature est choisie. Un refus n'arrête pas les autres lignes.
     async fn importer_une_ligne(
         &self,
@@ -208,13 +230,7 @@ impl PgEnt {
     ) -> (&'static str, String) {
         let opt = |v: &str| Some(v.to_string()).filter(|v| !v.is_empty());
         let creation = CreerAgentBody {
-            personne: Some(PersonneAgentBody {
-                nom: s.nom.clone(),
-                prenom: opt(&s.prenom),
-                email: opt(&s.email),
-                telephone: opt(&s.telephone),
-                ..Default::default()
-            }),
+            personne: Some(identite(s)),
             matricule_interne: opt(&s.matricule),
             fonction_code,
             ..Default::default()
@@ -222,7 +238,7 @@ impl PgEnt {
         let agent_id = match self.creer_agent_for_actor(etab, actor, role, &creation).await {
             Ok(ResultatCreationAgent::Cree(a)) => a.agent_id,
             Ok(ResultatCreationAgent::AConfirmer(_)) => {
-                return ("a_verifier", "Ressemble à une personne déjà connue : à créer depuis « Accueillir un agent ».".into())
+                return ("a_verifier", A_VERIFIER.into())
             }
             Err(e) => return ("erreur", e.to_string()),
         };

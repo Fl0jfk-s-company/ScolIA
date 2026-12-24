@@ -29,6 +29,14 @@ pub fn PageImportPersonnel() -> impl IntoView {
     let employeur = RwSignal::new(String::new());
     let resultat = RwSignal::new(None::<ResultatImportPersonnelDto>);
     let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
+    // Toute modification du tableau ou des choix efface l'aperçu : on ne crée que ce qui a été montré.
+    Effect::new(move |_| {
+        contenu.track();
+        du.track();
+        nature.track();
+        employeur.track();
+        resultat.set(None);
+    });
     let lancer = move |appliquer: bool| {
         let corps = ImportPersonnelBody {
             contenu: contenu.get_untracked(),

@@ -7,11 +7,10 @@
 //! Charte : fond `#F5F5F7`, un seul accent bleu, tableaux denses pour la saisie, tuiles pour les tableaux de bord.
 
 pub mod modele;
-pub mod parametrage;
 
 use ent_types::demandes::{
-    ChampGuichet, DecisionHseDto, DemandeFile, DepotDemandeDto, DepotHseDto, EtatDemandeDto,
-    Guichet, LigneCopiesDto, LigneHseDto, MaDemande, NatureGuichet, SeanceDto, ValidationCopiesDto,
+    DecisionHseDto, DemandeFile, DepotDemandeDto, DepotHseDto, EtatDemandeDto, Guichet,
+    LigneCopiesDto, LigneHseDto, MaDemande, NatureGuichet, SeanceDto, ValidationCopiesDto,
 };
 use ent_types::vie_scolaire::EnfantFamilleDto;
 use ent_web_ui::{
@@ -26,9 +25,9 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use modele::{
-    controler_hse, filtrer_natures, heures_vers_quarts, libelle_champ, libelle_decision,
-    libelle_etat_copies, libelle_motif_hse, libelle_statut, peut_annuler, quarts_vers_texte,
-    valeurs_depot, MOTIFS_DECISION, MOTIFS_HSE,
+    controler_hse, filtrer_natures, heures_vers_quarts, libelle_decision, libelle_etat_copies,
+    libelle_motif_hse, libelle_statut, peut_annuler, quarts_vers_texte, MOTIFS_DECISION,
+    MOTIFS_HSE,
 };
 
 // ───────────────────────── Faire une demande (porte unique) ─────────────────────────
@@ -157,17 +156,6 @@ fn FormulaireDepot(
             Ok(Vec::new())
         }
     });
-    let champs = nature.champs.clone();
-    let saisies: Vec<RwSignal<String>> = champs
-        .iter()
-        .map(|_| RwSignal::new(String::new()))
-        .collect();
-    let champs_vue: Vec<AnyView> = champs
-        .iter()
-        .zip(&saisies)
-        .filter(|(c, _)| c.genre != "reference")
-        .map(|(c, v)| champ_type(c, *v))
-        .collect();
     let code = nature.code.clone();
     let titre = nature.libelle.clone();
     let accueil = nature.message_accueil.clone();
@@ -191,7 +179,6 @@ fn FormulaireDepot(
                 }}
             })}
             <ChampTexte id="depot-objet" libelle="Objet (en une phrase)" valeur=objet requis=true/>
-            {champs_vue}
             <ZoneTexte id="depot-texte" libelle="Précisions" valeur=texte/>
             <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                 if objet.get_untracked().trim().is_empty() {
@@ -203,19 +190,11 @@ fn FormulaireDepot(
                     return;
                 }
                 erreur.set(None);
-                let brutes: Vec<String> = saisies.iter().map(|v| v.get_untracked()).collect();
-                let valeurs = match valeurs_depot(&champs, &brutes) {
-                    Ok(v) => v,
-                    Err(m) => {
-                        erreur.set(Some(m));
-                        return;
-                    }
-                };
                 let depot = DepotDemandeDto {
                     nature_code: code.clone(),
                     objet: objet.get_untracked(),
                     texte: Some(texte.get_untracked()).filter(|t| !t.trim().is_empty()),
-                    valeurs,
+                    valeurs: vec![],
                     eleve_id: eleve.get_untracked().parse::<Uuid>().ok(),
                 };
                 ecriture.lancer(async move {
@@ -226,37 +205,6 @@ fn FormulaireDepot(
             })>"Envoyer la demande"</Bouton>
             <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| choisie.set(None))>"Fermer"</Bouton>
         </section>
-    }
-}
-
-/// Un champ typé déclaré par la démarche.
-fn champ_type(c: &ChampGuichet, valeur: RwSignal<String>) -> AnyView {
-    let id = format!("depot-champ-{}", c.code);
-    let libelle = libelle_champ(&c.code);
-    let requis = c.obligatoire;
-    match c.genre.as_str() {
-        "liste" | "oui_non" => {
-            let mut options = vec![(String::new(), "Choisir".to_string())];
-            if c.genre == "oui_non" {
-                options.extend([
-                    ("oui".to_string(), "Oui".to_string()),
-                    ("non".to_string(), "Non".to_string()),
-                ]);
-            } else {
-                options.extend(c.choix.iter().map(|x| (x.clone(), libelle_champ(x))));
-            }
-            view! { <Selection id=id libelle=libelle valeur=valeur options=options requis=requis/> }
-                .into_any()
-        }
-        genre => {
-            let type_html = match genre {
-                "entier" => "number",
-                "date" => "date",
-                "heure" => "time",
-                _ => "text",
-            };
-            view! { <ChampTexte id=id libelle=libelle genre=type_html valeur=valeur requis=requis/> }.into_any()
-        }
     }
 }
 

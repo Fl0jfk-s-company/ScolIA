@@ -91,7 +91,6 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("blocages-recherche") view=modules::recherche::PageBlocagesRecherche/>
                         <Route path=path!("demandes") view=modules::demandes::PageDemandes/>
                         <Route path=path!("demandes/mes") view=modules::demandes::PageMesDemandes/>
-                        <Route path=path!("demandes/parametrage") view=modules::demandes::parametrage::PageParametrageDemandes/>
                         <Route path=path!("demandes/file") view=modules::demandes::PageMaFile/>
                         <Route path=path!("demandes/hse") view=modules::demandes::PageHse/>
                         <Route path=path!("demandes/copies") view=modules::demandes::PageCopies/>

@@ -7,8 +7,12 @@ use crate::notifications::{notifier_personne, EnvoiAPlanifier};
 
 const KIND: &str = "absence_rendez_vous";
 
+/// Remplacé, pour chaque famille, par la date de son propre rendez-vous : la période de l'absence n'est pas dite.
+const JOUR: &str = "{jour}";
+
 struct Cibles {
-    nouvelles: Vec<Uuid>,
+    /// Compte et jours de ses rendez-vous encore à venir.
+    nouvelles: Vec<(Uuid, Vec<chrono::NaiveDate>)>,
     deja: i64,
     confidentiels: i64,
 }
@@ -39,29 +43,33 @@ impl PgEnt {
         // Rencontres : les comptes ayant réservé un créneau de cet agent pendant l'absence, avec un lien
         // « rendez-vous » toujours en vigueur avec l'enfant.
         // Rendez-vous : les responsables et l'élève participants (jamais « informés seulement »).
-        let comptes: Vec<(Uuid,)> = sqlx::query_as(
-            "SELECT c.reserve_par_user_id
+        let tz = crate::agenda::tz_sql("$1");
+        let comptes: Vec<(Uuid, Vec<chrono::NaiveDate>)> = sqlx::query_as(&format!(
+            "SELECT t.user_id, array_agg(DISTINCT (t.debut AT TIME ZONE {tz})::date ORDER BY (t.debut AT TIME ZONE {tz})::date)
+               FROM (
+             SELECT c.reserve_par_user_id AS user_id, c.debut
                FROM ent_absp_absence a
                JOIN ent_agent ag ON ag.etablissement_id = a.etablissement_id AND ag.id = a.agent_id
                JOIN ent_personne p ON p.etablissement_id = ag.etablissement_id AND p.id = ag.personne_id
                JOIN ent_creneau_rdv c ON c.etablissement_id = a.etablissement_id AND c.enseignant_user_id = p.user_id
                JOIN ent_eleve_lien_rendez_vous l ON l.etablissement_id = c.etablissement_id
                     AND l.user_id = c.reserve_par_user_id AND l.eleve_id = c.eleve_id AND l.autorite_parentale
-              WHERE a.etablissement_id = $1 AND a.id = $2 AND c.statut = 'reserve' AND c.rencontre_id = ANY($3)
+              WHERE a.etablissement_id = $1 AND a.id = $2 AND c.statut = 'reserve' AND c.rencontre_id = ANY($3) AND c.debut > now()
                 AND EXISTS (SELECT 1 FROM ent_absp_plage g
                              WHERE g.etablissement_id = $1 AND g.absence_id = $2 AND g.retiree_le IS NULL
                                AND g.debut < c.fin AND g.fin > c.debut)
              UNION
-             SELECT x.user_id
+             SELECT x.user_id, d.debut
                FROM ent_agenda_rdv d
                JOIN ent_agenda_rdv_participant x ON x.etablissement_id = d.etablissement_id AND x.rdv_id = d.id
-              WHERE d.etablissement_id = $1 AND d.id = ANY($4) AND NOT d.restreint
+              WHERE d.etablissement_id = $1 AND d.id = ANY($4) AND NOT d.restreint AND d.debut > now()
                 AND x.retire_le IS NULL AND NOT x.informe_seulement AND x.user_id <> d.hote_user_id
                 AND (x.role = 'eleve' OR (x.role = 'responsable' AND EXISTS (
                         SELECT 1 FROM ent_eleve_lien_rubrique k
                          WHERE k.rubrique = 'rendez_vous' AND k.etablissement_id = $1 AND k.user_id = x.user_id
-                           AND k.eleve_id = d.eleve_id AND k.autorite_parentale)))",
-        )
+                           AND k.eleve_id = d.eleve_id AND k.autorite_parentale)))
+             ) t GROUP BY t.user_id ORDER BY t.user_id"
+        ))
         .bind(etab)
         .bind(absence_id)
         .bind(&rencontres)
@@ -86,43 +94,30 @@ impl PgEnt {
         .fetch_one(&mut *conn)
         .await
         .map_err(db)?;
-        let mut nouvelles: Vec<Uuid> = comptes.into_iter().map(|x| x.0).filter(|u| !prevenus.contains(u)).collect();
-        nouvelles.sort();
-        nouvelles.dedup();
+        let nouvelles = comptes.into_iter().filter(|c| !prevenus.contains(&c.0)).collect();
         Ok(Cibles { nouvelles, deja: prevenus.len() as i64, confidentiels })
     }
 
-    /// Texte proposé : le nom et les dates, jamais la nature ni le motif.
+    /// Texte proposé : le nom et la date du rendez-vous, jamais la nature, le motif ni la durée de l'absence.
     async fn avis_texte(&self, conn: &mut PgConnection, etab: Uuid, absence_id: Uuid) -> Result<(String, String), EntDbError> {
-        let tz = crate::agenda::tz_sql("$1");
-        let (nom, debut, fin): (String, Option<String>, Option<String>) = sqlx::query_as(&format!(
-            "SELECT trim(concat_ws(' ', p.prenom, p.nom)),
-                    to_char(min(g.debut) AT TIME ZONE {tz}, 'DD/MM'),
-                    to_char((max(g.fin) - interval '1 second') AT TIME ZONE {tz}, 'DD/MM')
+        let nom: String = sqlx::query_scalar(
+            "SELECT trim(concat_ws(' ', p.prenom, p.nom))
                FROM ent_absp_absence a
                JOIN ent_agent ag ON ag.etablissement_id = a.etablissement_id AND ag.id = a.agent_id
                JOIN ent_personne p ON p.etablissement_id = ag.etablissement_id AND p.id = ag.personne_id
-               LEFT JOIN ent_absp_plage g ON g.etablissement_id = a.etablissement_id AND g.absence_id = a.id
-                    AND g.retiree_le IS NULL
-              WHERE a.etablissement_id = $1 AND a.id = $2
-              GROUP BY p.prenom, p.nom"
-        ))
+              WHERE a.etablissement_id = $1 AND a.id = $2",
+        )
         .bind(etab)
         .bind(absence_id)
         .fetch_optional(&mut *conn)
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
-        let quand = match (debut, fin) {
-            (Some(d), Some(f)) if d == f => format!(" le {d}"),
-            (Some(d), Some(f)) => format!(" du {d} au {f}"),
-            _ => String::new(),
-        };
         Ok((
             "Votre rendez-vous ne pourra pas avoir lieu".to_string(),
             format!(
-                "Bonjour,\n\n{nom} ne sera pas disponible{quand}. Le rendez-vous prévu à ce moment-là ne pourra pas \
-                 avoir lieu. Nous reviendrons vers vous pour un nouveau créneau.\n\nMerci de votre compréhension."
+                "Bonjour,\n\n{nom} ne pourra pas assurer le rendez-vous prévu le {JOUR}. Nous reviendrons vers vous \
+                 pour un nouveau créneau.\n\nMerci de votre compréhension."
             ),
         ))
     }
@@ -186,7 +181,9 @@ impl PgEnt {
             actor,
         )
         .await?;
-        for user in &c.nouvelles {
+        for (user, jours) in &c.nouvelles {
+            let jours = jours.iter().map(|j| j.format("%d/%m").to_string()).collect::<Vec<_>>().join(" et ");
+            let (titre, texte) = (titre.replace(JOUR, &jours), texte.replace(JOUR, &jours));
             // Deux validations simultanées : la seconde n'ajoute rien.
             let ajoute = sqlx::query(
                 "INSERT INTO ent_absp_avis_famille (etablissement_id, absence_id, user_id, envoye_par_user_id)
@@ -209,8 +206,8 @@ impl PgEnt {
                     etablissement_id: etab,
                     user_id: *user,
                     kind: KIND,
-                    titre,
-                    corps: texte,
+                    titre: &titre,
+                    corps: &texte,
                     eleve_id: None,
                     notification_id: None,
                     source_type: "evenement",

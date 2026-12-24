@@ -119,6 +119,14 @@ impl PgEnt {
             return Err(invalide("Choisissez de 1 à 60 personnes à prévenir."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let aujourdhui: chrono::NaiveDate = sqlx::query_scalar("SELECT ent_jour_etablissement($1)")
+            .bind(etab)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if b.jour < aujourdhui {
+            return Err(invalide("Ce jour est déjà passé."));
+        }
         let personnels: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_membership WHERE etablissement_id = $1 AND user_id = ANY($2)
                 AND role NOT IN ('parent', 'eleve')",
@@ -196,7 +204,7 @@ impl PgEnt {
                     EXISTS (SELECT 1 FROM ent_rsv_invitation i
                              WHERE i.etablissement_id = $1 AND i.demande_id = d.id AND i.user_id = $3)
                FROM ent_rsv_demande d
-              WHERE d.etablissement_id = $1 AND d.jour >= current_date - 30
+              WHERE d.etablissement_id = $1 AND d.jour >= ent_jour_etablissement($1) - 30
                 AND ($2 OR EXISTS (SELECT 1 FROM ent_rsv_invitation i
                                     WHERE i.etablissement_id = $1 AND i.demande_id = d.id AND i.user_id = $3))
               ORDER BY d.jour, d.cree_le LIMIT 100",
@@ -354,6 +362,20 @@ impl PgEnt {
                 return Err(invalide("Cette personne n'a pas été prévenue."));
             }
         }
+        let ancien: Option<(Option<Uuid>,)> = sqlx::query_as(
+            "SELECT retenu_user_id FROM ent_rsv_creneau WHERE etablissement_id = $1 AND id = $2 AND demande_id = $3",
+        )
+        .bind(etab)
+        .bind(b.creneau_id)
+        .bind(demande_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let (ancien,) = ancien.ok_or_else(introuvable)?;
+        if ancien == b.user_id {
+            drop(tx);
+            return self.remplacements_surveillants_for_actor(etab, actor, role).await;
+        }
         let heures: Option<(chrono::NaiveTime, chrono::NaiveTime)> = sqlx::query_as(
             "UPDATE ent_rsv_creneau SET retenu_user_id = $3
               WHERE etablissement_id = $1 AND id = $2 AND demande_id = $4 RETURNING debut, fin",
@@ -381,6 +403,17 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+        if let Some(remplace) = ancien {
+            let evt = evenement(&mut tx, etab, demande_id, "personnel.remplacement_surveillant_retire", actor).await?;
+            let texte = format!(
+                "Vous n'êtes plus retenu pour le remplacement du {} de {} à {}.",
+                jour.format("%d/%m/%Y"),
+                debut.format("%H:%M"),
+                fin.format("%H:%M")
+            );
+            avis(&mut tx, etab, demande_id, evt, remplace, "remplacement_retire", "Remplacement retiré", &texte, &["email", "sms", "push"])
+                .await?;
+        }
         if let Some(user) = b.user_id {
             let evt = evenement(&mut tx, etab, demande_id, "personnel.remplacement_surveillant_retenu", actor).await?;
             let texte = format!(

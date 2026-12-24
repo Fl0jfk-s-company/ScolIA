@@ -10,6 +10,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -37,11 +38,15 @@ pub fn PageRemplacementsSurveillants() -> impl IntoView {
     let ctx = session::use_session();
     let demandes = LocalResource::new(|| async { session::client().rsv_lister().await });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| demandes.refetch()));
+    let moteur = use_droits_moteur();
+    // Même règle que le serveur, qui reste juge : ces rôles, ou le droit de valider les absences.
     let gestion = move || {
-        ctx.moi
-            .get()
-            .and_then(Result::ok)
-            .is_some_and(|m| matches!(m.role.as_str(), "admin" | "direction" | "cpe"))
+        moteur.get().a("personnels.absences.valider")
+            || ctx
+                .moi
+                .get()
+                .and_then(Result::ok)
+                .is_some_and(|m| matches!(m.role.as_str(), "admin" | "direction" | "cpe"))
     };
     view! {
         <Title text="Remplacements de surveillants"/>

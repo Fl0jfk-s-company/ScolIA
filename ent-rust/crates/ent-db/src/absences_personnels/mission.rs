@@ -151,13 +151,14 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let Some(premier) = liees.first() else { return Ok(()) };
-        // La préparation est refaite au nom de qui l'avait faite (le porteur n'a pas forcément ce droit).
+        // Le retrait est inscrit au nom de qui a modifié la sortie. La préparation, elle, est refaite au nom de
+        // qui l'avait faite (le porteur n'a pas forcément ce droit).
         let (auteur, role_auteur) = match &premier.4 {
             Some(r) => (premier.3, r.clone()),
             None => (actor, role.to_string()),
         };
         for (absence, _, _, _, _) in liees.iter().filter(|l| l.2) {
-            self.retirer_preparation_absence(etab, auteur, &role_auteur, *absence).await?;
+            self.retirer_preparation_absence(etab, actor, role, *absence).await?;
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             sqlx::query("DELETE FROM ent_absp_mission_sortie WHERE etablissement_id = $1 AND absence_id = $2")
                 .bind(etab)

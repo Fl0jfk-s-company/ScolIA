@@ -5845,7 +5845,7 @@ async fn eq005_eq022_avis_et_engagements_touches() {
         .bind(x.etab).bind(renc).bind(parent).bind(eleve).execute(x.ent.pool()).await.unwrap();
     let a = x.ent.avis_familles_absence_for_actor(x.etab, x.dir, "direction", abs).await.unwrap();
     assert_eq!((a.a_prevenir, a.deja_prevenues), (1, 0), "{a:?}");
-    assert!(!a.corps.contains("maladie"));
+    assert!(!a.corps.contains("maladie") && a.corps.contains("{jour}"), "{}", a.corps);
     assert!(x.ent.avis_familles_absence_for_actor(x.etab, x.prof, "prof", abs).await.is_err());
     let envoi = EnvoyerAvisFamillesBody { titre: a.titre.clone(), corps: a.corps.clone() };
     let a = x.ent.avis_familles_absence_envoyer_for_actor(x.etab, x.dir, "direction", abs, &envoi).await.unwrap();
@@ -5854,6 +5854,15 @@ async fn eq005_eq022_avis_et_engagements_touches() {
     let recus: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'absence_rendez_vous'")
         .bind(x.etab).bind(parent).fetch_one(x.ent.pool()).await.unwrap();
     assert_eq!(recus, 1);
+    let texte: String = sqlx::query_scalar("SELECT corps FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'absence_rendez_vous'")
+        .bind(x.etab).bind(parent).fetch_one(x.ent.pool()).await.unwrap();
+    assert!(!texte.contains("{jour}") && texte.contains(&x.jour(1).format("%d/%m").to_string()), "{texte}");
+    // Un rendez-vous passé ne prévient plus personne.
+    sqlx::query("DELETE FROM ent_absp_avis_famille WHERE etablissement_id = $1").bind(x.etab).execute(x.ent.pool()).await.unwrap();
+    sqlx::query("UPDATE ent_creneau_rdv SET debut = now() - interval '2 days', fin = now() - interval '2 days' + interval '10 minutes' WHERE etablissement_id = $1 AND rencontre_id = $2")
+        .bind(x.etab).bind(renc).execute(x.ent.pool()).await.unwrap();
+    let passe = x.ent.avis_familles_absence_for_actor(x.etab, x.dir, "direction", abs).await.unwrap();
+    assert_eq!(passe.a_prevenir, 0, "{passe:?}");
     // Une fois validée, il n'y a plus rien à trancher.
     x.valider(abs).await;
     assert!(taches_de(&x, "rh.absence_a_valider", abs).await.is_empty());

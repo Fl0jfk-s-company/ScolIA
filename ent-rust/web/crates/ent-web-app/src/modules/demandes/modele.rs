@@ -2,8 +2,7 @@
 //! décisions et effets restent dans `ent-api` / `ent-db` ; ici, des libellés en mots simples, des filtres et des
 //! conversions de saisie (heures → quarts d'heure).
 
-use chrono::{NaiveDate, NaiveTime};
-use ent_types::demandes::{ChampDepot, ChampGuichet, NatureGuichet, ValeurDepot};
+use ent_types::demandes::NatureGuichet;
 
 /// Motifs de HSE proposés (liste fermée du serveur, Q-DM5).
 pub const MOTIFS_HSE: &[(&str, &str)] = &[
@@ -24,85 +23,6 @@ pub const MOTIFS_DECISION: &[(&str, &str)] = &[
     ("volume_excessif", "Volume excessif"),
     ("autre", "Autre"),
 ];
-
-/// Libellé d'un champ typé à partir de son code.
-pub fn libelle_champ(code: &str) -> String {
-    match code {
-        "volume_quarts" => "Volume (en quarts d'heure)".to_string(),
-        "nb_personnes" => "Nombre de personnes concernées".to_string(),
-        "cout_estime" => "Coût estimé (en euros)".to_string(),
-        "periode_du" => "Du".to_string(),
-        "periode_au" => "Au".to_string(),
-        "pour_le" => "Pour le".to_string(),
-        "pour_heure" => "Heure souhaitée".to_string(),
-        "date_effet" => "Date d'effet".to_string(),
-        "constate_le" => "Constaté le".to_string(),
-        "heure_constat" => "Heure du constat".to_string(),
-        "gravite" => "Gravité".to_string(),
-        "appareil_arrete" => "L'appareil est arrêté".to_string(),
-        "oeuvres_protegees" => "Contient des œuvres protégées".to_string(),
-        "recto_verso" => "Recto verso".to_string(),
-        "precision_lieu" => "Précision sur le lieu".to_string(),
-        "precision_poste" => "Précision sur le poste".to_string(),
-        "reference" => "Référence".to_string(),
-        "quantite" => "Quantité".to_string(),
-        "periode" => "Période".to_string(),
-        "releve_notes" => "Relevé de notes".to_string(),
-        "diplome_etablissement" => "Diplôme de l'établissement".to_string(),
-        "gene" => "Gêne".to_string(),
-        "a4" => "A4".to_string(),
-        "a3" => "A3".to_string(),
-        autre => {
-            let t = autre.replace('_', " ");
-            let mut c = t.chars();
-            c.next()
-                .map(|p| p.to_uppercase().collect::<String>() + c.as_str())
-                .unwrap_or_default()
-        }
-    }
-}
-
-/// Saisies (dans l'ordre des champs) vers les valeurs du dépôt. Un champ facultatif vide est omis ; les
-/// références à un objet d'un autre module (`reference`) ne se saisissent pas ici.
-pub fn valeurs_depot(
-    champs: &[ChampGuichet],
-    saisies: &[String],
-) -> Result<Vec<ChampDepot>, String> {
-    let mut v = Vec::new();
-    for (c, brut) in champs.iter().zip(saisies) {
-        let s = brut.trim();
-        let nom = libelle_champ(&c.code);
-        if c.genre == "reference" {
-            continue;
-        }
-        if s.is_empty() {
-            if c.obligatoire {
-                return Err(format!("« {nom} » est obligatoire."));
-            }
-            continue;
-        }
-        let invalide = || format!("« {nom} » n'est pas valide.");
-        let valeur = match c.genre.as_str() {
-            "entier" => ValeurDepot::Entier(s.parse().map_err(|_| invalide())?),
-            "decimal" => ValeurDepot::Decimal(s.replace(',', ".")),
-            "date" => {
-                ValeurDepot::Date(NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|_| invalide())?)
-            }
-            "heure" => {
-                ValeurDepot::Heure(NaiveTime::parse_from_str(s, "%H:%M").map_err(|_| invalide())?)
-            }
-            "oui_non" => ValeurDepot::Bool(s == "oui"),
-            "liste" => ValeurDepot::Code(s.to_string()),
-            _ => ValeurDepot::Texte(s.to_string()),
-        };
-        v.push(ChampDepot {
-            champ: c.code.clone(),
-            rang: 0,
-            valeur,
-        });
-    }
-    Ok(v)
-}
 
 /// L'état d'une demande, en mots simples (jamais le vocabulaire interne).
 pub fn libelle_statut(statut: &str) -> &'static str {
@@ -249,25 +169,6 @@ pub fn controler_hse(
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn champs_types_obligatoires_et_conversions() {
-        let c = |code: &str, genre: &str, obligatoire| super::ChampGuichet {
-            code: code.into(),
-            genre: genre.into(),
-            obligatoire,
-            choix: vec![],
-        };
-        let champs = [
-            c("quantite", "entier", true),
-            c("couleur", "oui_non", false),
-            c("lieu_id", "reference", false),
-        ];
-        assert!(super::valeurs_depot(&champs, &["".into(), "".into(), "".into()]).is_err());
-        assert!(super::valeurs_depot(&champs, &["x".into(), "".into(), "".into()]).is_err());
-        let v = super::valeurs_depot(&champs, &["3".into(), "oui".into(), "z".into()]).unwrap();
-        assert_eq!(v.len(), 2);
-    }
-
     use super::*;
 
     fn nature(code: &str, libelle: &str, mots: &[&str]) -> NatureGuichet {
@@ -281,7 +182,6 @@ mod tests {
             delai_traitement_jours: 5,
             formulaire: None,
             champs_obligatoires: false,
-            champs: vec![],
         }
     }
 
