@@ -1027,6 +1027,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::competences_c2::routes());
     let r = r.merge(crate::competences_c7::routes());
     let r = r.merge(crate::competences_c3::routes());
+    let r = r.merge(crate::competences_c3b::routes());
+    let r = r.merge(crate::competences_c3c::routes());
     let r = r.merge(crate::bourses_b0::routes());
     let r = r.merge(crate::pilotage::routes());
     let r = r.merge(crate::postbac::routes());
@@ -1061,6 +1063,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::personnels_revue::routes());
     // Départ guidé d'un agent (socle 6, lot P7 : `personnels_depart.rs`).
     let r = r.merge(crate::personnels_depart::routes());
+    // Automatismes (socle 31, lot AU2 : `automatismes.rs`).
+    let r = r.merge(crate::automatismes::routes());
     // Périscolaire et transports (socle 43, lots P0 et T0 : `periscolaire.rs`).
     let r = r.merge(crate::periscolaire::routes());
     // Planning de service des personnels non enseignants (socle 6, lot P15a : `personnels_planning.rs`).
@@ -1081,6 +1085,10 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::documents_verif::routes());
     // Socle 7, lot D12 (courrier) : registre du courrier.
     let r = r.merge(crate::documents_courrier::routes());
+    // Courriers, convocations et listes (`courriers.rs`).
+    let r = r.merge(crate::courriers::routes());
+    let r = r.merge(crate::courriers_imprimes::routes());
+    let r = r.merge(crate::parcours::routes());
     let r = r.merge(crate::documents_coffre::routes());
     let r = r.merge(crate::documents_identite::routes());
     // Socle 51, lots PBA9 et PBA10 : suivi de l'apprenti, livret, dérogations de travaux réglementés (routes avec session).

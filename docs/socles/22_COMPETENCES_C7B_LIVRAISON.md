@@ -13,4 +13,4 @@ Conception : `22_COMPETENCES.md` §12.3 ; CMP-110, CMP-136, CMP-258.
 `tests_competences_c7b.rs` : refus d'un personnel sans dispositif ; création par le coordonnateur ; composante et libellé famille hérités ; refus sur version publiée ; positionnement autorisé seulement sur l'élément adapté et l'élève du dispositif ; copie du lien dans le brouillon suivant.
 
 ## 3. Reste (hors de ce lot)
-**Co-rédaction du coordonnateur au bilan de fin de cycle (R-C24, CC-42)** : dépend du lot C4 (bilan de fin de cycle), non codé ; à reprendre avec lui (`cmp_bilan_coredacteur`, migration réservée 2453). Aménagements lus du socle 35, écrans web et mobile.
+**Co-rédaction du coordonnateur au bilan de fin de cycle (R-C24, CC-42)** : dépend du lot C4 (bilan de fin de cycle), non codé ; à reprendre avec lui (`cmp_bilan_coredacteur`, migration réservée 2455 : 2453 est prise par les projets (C3c)). Aménagements lus du socle 35, écrans web et mobile.

@@ -54,6 +54,7 @@ mod comptabilite_recurrences;
 mod comptabilite_regie;
 mod comptabilite_reglementaire;
 mod comptabilite_tresorerie;
+mod courriers;
 mod demandes;
 mod discipline_d1;
 mod discipline_d10;
@@ -90,6 +91,7 @@ mod finances_comptes;
 pub mod finances_grilles;
 mod frm;
 mod imports_sts;
+mod imprimes;
 mod inclusion;
 mod individu;
 mod inscriptions;
@@ -104,6 +106,7 @@ mod orientation_param;
 mod orientation_parcoursup;
 mod orientation_suivi;
 mod paiements_mandats;
+mod parcours;
 mod personnels_annuaire;
 mod personnels_arrivee;
 mod personnels_invitation;
@@ -131,6 +134,7 @@ pub use personnels_invitation::SaisieAcceptation;
 mod absences_boursiers;
 mod alertes_suivi;
 mod appel_hors_ligne;
+mod automatismes;
 mod dispenses_presence;
 mod dossier_annuel;
 pub mod internat;
@@ -203,6 +207,10 @@ pub use communication::{
     FilMessages, LibelleEleve, MessageFil, ModeleMessage, PieceMessage,
 };
 pub use communication_suivi::{FilNonTraite, LienAVerifier, NotificationRecue, ReglagePlageCalme};
+pub use courriers::{
+    ApercuCourrier, ChampCourrier, CibleCourrier, CourrierPrepare, DemandeCourrier,
+    DestinataireCourrier, ModeleCourrier, ReglageCourrier, TableCourrier,
+};
 pub use dispenses_presence::{
     CibleDispensePresence, DemandeDispensePresence, DispensePresence, ADRESSE_DISPENSES,
 };
@@ -249,7 +257,12 @@ pub use examens_speciales::{
     NouvelleFraudeDto, NouvelleNoteOralDto, NouvelleSituationDto, PassageOralDto,
     PropositionPlanningDto, SignatureFraudeDto, SituationDto, SujetOralDto,
 };
+pub use imprimes::Imprime;
 pub use paie_rh16::lien_pdf_mon_bulletin;
+pub use parcours::{
+    BilanParcours, CertificatParcours, LigneParcours, LigneSaisie, ListeParcours, Parcours,
+    SignataireParcours,
+};
 pub use personnels_arrivee::{lire_correspondances, ResultatCreationAgent};
 pub use registre_statistiques::{
     adresse_export_employeur, adresse_registre_csv, LigneRegistreAppel, StatClasseAssiduite,

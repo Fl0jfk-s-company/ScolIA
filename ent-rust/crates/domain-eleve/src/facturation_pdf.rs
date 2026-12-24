@@ -28,7 +28,8 @@ pub fn render_facture_pdf(
         crate::pdf_commun::meta(&format!("Facture {}", facture.numero), None),
         habillage,
     );
-    d.titre("Facture");
+    // Un avoir est une pièce aux montants négatifs : il ne doit pas s'intituler « Facture ».
+    d.titre(if facture.total_centimes < 0 { "Avoir" } else { "Facture" });
     d.paragraphe(&format!("Numéro : {}", facture.numero));
     d.paragraphe(&format!("Libellé : {}", facture.libelle));
     d.paragraphe(&format!("Statut : {}", facture.statut.as_str()));

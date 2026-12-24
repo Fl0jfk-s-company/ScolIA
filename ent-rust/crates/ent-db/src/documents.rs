@@ -274,6 +274,13 @@ pub const CERTIFICAT_SCOLARITE: NatureDecl = NatureDecl {
     langues: &["fr"],
 };
 
+/// Certificat de parcours : les activités suivies par l'élève, signées par les professeurs puis la direction.
+pub const CERTIFICAT_PARCOURS: NatureDecl = NatureDecl {
+    code: "eleve.certificat_parcours",
+    libelle: "Certificat de parcours",
+    ..CERTIFICAT_SCOLARITE
+};
+
 /// Attestation d'inscription (socle 3) : « l'élève X est inscrit pour l'année Y, en niveau Z ».
 pub const ATTESTATION_INSCRIPTION: NatureDecl = NatureDecl {
     code: "inscriptions.attestation_inscription",
@@ -333,8 +340,13 @@ pub const CONVENTION_STAGE: NatureDecl = NatureDecl {
     langues: &["fr"],
 };
 
-pub const NATURES: &[NatureDecl] =
-    &[CERTIFICAT_SCOLARITE, ATTESTATION_INSCRIPTION, PAIE_BULLETIN, CONVENTION_STAGE];
+pub const NATURES: &[NatureDecl] = &[
+    CERTIFICAT_SCOLARITE,
+    ATTESTATION_INSCRIPTION,
+    CERTIFICAT_PARCOURS,
+    PAIE_BULLETIN,
+    CONVENTION_STAGE,
+];
 
 pub fn nature(code: &str) -> Option<&'static NatureDecl> {
     NATURES.iter().find(|n| n.code == code)

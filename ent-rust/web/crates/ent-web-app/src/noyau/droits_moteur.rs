@@ -180,6 +180,35 @@ impl DroitsMoteur {
         self.a("equipes.gerer")
     }
 
+    /// Certificats de parcours : tout membre du personnel qui trouve un élève (`eleves.annuaire`).
+    pub fn peut_tenir_parcours(&self) -> bool {
+        self.a("eleves.annuaire") || self.a("documents.emettre")
+    }
+
+    /// Trombinoscope et fiches d'urgence imprimés (le serveur revérifie élève par élève).
+    pub fn peut_imprimer_trombinoscope(&self) -> bool {
+        ["eleves.annuaire", "sante.urgence_lire"]
+            .iter()
+            .any(|a| self.a(a))
+    }
+
+    /// Au moins un des courriers ou listes à produire (le serveur décide document par document).
+    pub fn peut_produire_courriers(&self) -> bool {
+        [
+            "absences.justifier",
+            "discipline.incidents.traiter",
+            "conseils.planifier",
+            "eleves.scolarite.gerer",
+            "sorties.gerer",
+            "documents.personnels.lire",
+            "documents.emettre",
+            "facturation.lire",
+            "inscriptions.gerer",
+        ]
+        .iter()
+        .any(|a| self.a(a))
+    }
+
     /// Tenir le registre du courrier : enregistrer, affecter, classer, rechercher (`documents.courrier.gerer`).
     pub fn peut_gerer_courrier(&self) -> bool {
         self.a("documents.courrier.gerer")

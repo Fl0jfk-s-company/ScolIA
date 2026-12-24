@@ -11,7 +11,8 @@ use ent_pdf::{Bloc, Contenu, Couleur, Gabarit, Habillage, Meta, Style};
 
 use crate::documents::*;
 use crate::documents_natures::{
-    CLE_ANNEE, CLE_ENTREE, CLE_NAISSANCE, CLE_NIVEAU, CLE_NOM, CLE_PRENOM,
+    CLE_ANNEE, CLE_ENTREE, CLE_NAISSANCE, CLE_NIVEAU, CLE_NOM, CLE_PARCOURS, CLE_PRENOM,
+    PREFIXE_LIGNE, PREFIXE_SIGNATAIRE,
 };
 
 /// Le moteur de rendu des natures de la famille « attestation » (certificat de scolarité, attestation d'inscription).
@@ -24,6 +25,13 @@ fn valeur<'a>(d: &'a DemandeRendu<'_>, cle: &str) -> Option<&'a str> {
         .find(|x| x.cle == cle)
         .map(|x| x.valeur.as_str())
         .filter(|v| !v.trim().is_empty())
+}
+
+fn valeur_de(donnees: &[DonneeRendu], cle: &str) -> Option<String> {
+    donnees
+        .iter()
+        .find(|x| x.cle == cle)
+        .map(|x| x.valeur.clone())
 }
 
 /// `2012-03-10` → `10/03/2012` ; toute autre forme est rendue telle quelle.
@@ -65,7 +73,13 @@ impl RenduDocument for RenduPdfAttestation {
         };
         // L'entité qui émet (établissement ou organisme de gestion) signe l'en-tête.
         h.etablissement = d.entite_raison_sociale.to_string();
-        let phrase = if d.nature.code == ATTESTATION_INSCRIPTION.code {
+        let phrase = if d.nature.code == CERTIFICAT_PARCOURS.code {
+            format!(
+                "Nous certifions que {prenom} {} a suivi le parcours « {} » dans notre établissement.",
+                nom.to_uppercase(),
+                valeur(d, CLE_PARCOURS).unwrap_or("")
+            )
+        } else if d.nature.code == ATTESTATION_INSCRIPTION.code {
             format!(
                 "Nous attestons que {prenom} {} est inscrit(e) dans notre établissement.",
                 nom.to_uppercase()
@@ -88,6 +102,20 @@ impl RenduDocument for RenduPdfAttestation {
             champs.push(("Date d'entrée".to_string(), date_fr(e)));
         }
         let mut blocs = vec![Bloc::Paragraphe(phrase), Bloc::Champs(champs)];
+        let suite = |prefixe: &str| -> Vec<String> {
+            (0..)
+                .map_while(|i| valeur_de(d.donnees, &format!("{prefixe}{i:02}")))
+                .collect()
+        };
+        let lignes = suite(PREFIXE_LIGNE);
+        if !lignes.is_empty() {
+            blocs.push(Bloc::Liste(lignes));
+        }
+        let signataires = suite(PREFIXE_SIGNATAIRE);
+        if !signataires.is_empty() {
+            blocs.push(Bloc::SousTitre("Approuvé par".into()));
+            blocs.push(Bloc::Liste(signataires));
+        }
         blocs.extend(
             d.textes_encadres
                 .iter()
@@ -218,7 +246,6 @@ mod tests {
     }
 }
 
-
 /// Le moteur de rendu de toutes les familles prises en charge : attestations (D3) et bulletins de paie (RH16b).
 #[derive(Debug, Default, Clone, Copy)]
 pub struct RenduPdfDocuments;
@@ -228,11 +255,15 @@ impl RenduDocument for RenduPdfDocuments {
         match d.nature.famille {
             FamilleTrame::Attestation => RenduPdfAttestation.rendre(d),
             FamilleTrame::Bulletin => {
-                let b = crate::paie_rh16_depot::bulletin_depuis_donnees(d.donnees)
-                    .ok_or_else(|| ErreurRendu::Impossible("données du bulletin incomplètes".into()))?;
+                let b = crate::paie_rh16_depot::bulletin_depuis_donnees(d.donnees).ok_or_else(
+                    || ErreurRendu::Impossible("données du bulletin incomplètes".into()),
+                )?;
                 let octets = crate::paie_rh16_pdf::rendre_bulletin_pdf(&b, d.entite_raison_sociale);
                 let nb_pages = compter_pages(&octets);
-                Ok(DocumentRendu { octets, nb_pages: nb_pages.max(1) })
+                Ok(DocumentRendu {
+                    octets,
+                    nb_pages: nb_pages.max(1),
+                })
             }
             FamilleTrame::Contrat if d.nature.code == crate::documents::CONVENTION_STAGE.code => {
                 let octets = crate::stages_convention_pdf::rendre(d)?;

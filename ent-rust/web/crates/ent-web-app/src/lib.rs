@@ -140,6 +140,9 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("mes-documents") view=modules::coffre_documents::PageMesDocuments/>
                         <Route path=path!("documents/courrier") view=modules::registre_courrier::PageRegistreCourrier/>
                         <Route path=path!("documents/identite") view=modules::identite_documents::PageIdentiteDocuments/>
+                        <Route path=path!("documents/courriers") view=modules::courriers::PageCourriers/>
+                        <Route path=path!("documents/imprimes") view=modules::imprimes::PageImprimes/>
+                        <Route path=path!("documents/parcours") view=modules::parcours::PageParcours/>
                         <Route path=path!("periscolaire") view=modules::periscolaire::PageActivites/>
                         <Route path=path!("transports") view=modules::periscolaire::transports::PageTransports/>
                         <Route path=path!("activites-enfant") view=modules::periscolaire::famille::PageActivitesEnfant/>
@@ -196,6 +199,8 @@ pub fn App() -> impl IntoView {
                         // Socle 22, lots C2 et C3a : positionnements et synthèses de période d'un élève.
                         <Route path=path!("competences/eleves") view=modules::competences_suivi::PageChoixEleve/>
                         <Route path=path!("competences/eleves/:id") view=modules::competences_suivi::PageSuiviEleve/>
+                        // Socle 31 (AU2) : ce que ScolIA fait automatiquement.
+                        <Route path=path!("automatismes") view=modules::automatismes::PageAutomatismes/>
                     </ParentRoute>
                     <Route path=path!("amenagements") view=modules::amenagements::PageAmenagements/>
                     <Route path=path!("sante-enfant") view=modules::sante_famille::PageSanteEnfant/>

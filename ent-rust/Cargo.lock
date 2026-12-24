@@ -539,6 +539,7 @@ dependencies = [
  "chrono",
  "domain-eleve",
  "ent-auth",
+ "ent-courriers",
  "ent-db",
  "ent-discipline",
  "ent-echanges",
@@ -592,16 +593,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "ent-brain"
+name = "ent-courriers"
 version = "0.1.0"
 dependencies = [
- "chrono",
- "domain-eleve",
- "ent-events",
+ "ent-pdf",
  "serde",
- "serde_json",
  "thiserror 2.0.21",
- "uuid",
 ]
 
 [[package]]
@@ -613,7 +610,7 @@ dependencies = [
  "domain-eleve",
  "ent-auth",
  "ent-bank",
- "ent-brain",
+ "ent-courriers",
  "ent-db-noyau",
  "ent-discipline",
  "ent-dsn",
@@ -652,7 +649,6 @@ dependencies = [
  "domain-eleve",
  "ent-auth",
  "ent-bank",
- "ent-brain",
  "ent-discipline",
  "ent-dsn",
  "ent-events",
