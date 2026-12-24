@@ -1,10 +1,11 @@
 //! Prise de connaissance des règles d'usage de l'assistant (AST-226). Affichée **hors** des listes et formulaires : tant qu'elle
 //! manque, le serveur refuse ceux-ci, et le bouton doit rester atteignable.
 
-use ent_web_ui::{Bouton, Variante};
+use ent_web_ui::{Bouton, EtatVide, Squelette, Variante};
 use leptos::prelude::*;
 
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
+use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
 #[component]
@@ -29,5 +30,26 @@ pub fn CarteFormation(
             <Bouton variante=Variante::Primaire en_cours=Signal::derive(move || ecriture.en_cours.get())
                 on_click=Callback::new(suivie)>"J'ai pris connaissance de ces règles"</Bouton>
         </section>
+    }
+}
+
+/// Ne montre un formulaire de l'assistant que si le serveur l'accepterait : profil autorisé, assistant activé, règles lues.
+#[component]
+pub fn PorteIa(children: ChildrenFn) -> impl IntoView {
+    let etat = LocalResource::new(|| async { session::client().ia_etat().await });
+    view! {
+        {move || match etat.get() {
+            None => view! { <Squelette lignes=3 libelle="Chargement de l'assistant…"/> }.into_any(),
+            Some(Err(e)) => view! {
+                <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| etat.refetch())/>
+            }.into_any(),
+            Some(Ok(e)) if !e.actif => view! {
+                <EtatVide titre="L'assistant n'est pas activé" message=super::MESSAGE_NON_ACTIVE/>
+            }.into_any(),
+            Some(Ok(e)) if e.formation_a_suivre => view! {
+                <CarteFormation on_suivie=Callback::new(move |_| etat.refetch())/>
+            }.into_any(),
+            Some(Ok(_)) => children().into_any(),
+        }}
     }
 }
