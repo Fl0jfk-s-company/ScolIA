@@ -306,6 +306,31 @@ impl DroitsMoteur {
         self.a("sante.lire")
     }
 
+    /// Envoyer un élève à l'infirmerie et suivre son billet de retour (`sante.envoyer`, socle 34).
+    pub fn peut_envoyer_sante(&self) -> bool {
+        self.a("sante.envoyer")
+    }
+
+    /// Tenir le registre des mouvements : arrivée, repos, issue (`sante.registre.saisir`, cercle de soins).
+    pub fn peut_saisir_registre_sante(&self) -> bool {
+        self.a("sante.registre.saisir")
+    }
+
+    /// Voir qui est à l'infirmerie, en route ou à rechercher (`sante.mouvements.lire`, vie scolaire).
+    pub fn peut_lire_mouvements_sante(&self) -> bool {
+        self.a("sante.mouvements.lire")
+    }
+
+    /// Lire le registre des mouvements de l'infirmerie (`sante.registre.lire`, cercle de soins).
+    pub fn peut_lire_registre_sante(&self) -> bool {
+        self.a("sante.registre.lire")
+    }
+
+    /// Déclarer ou rouvrir une fermeture de l'infirmerie (cercle de soins ou direction).
+    pub fn peut_fermer_infirmerie(&self) -> bool {
+        self.a("sante.registre.saisir") || self.a("sante.cercle.gerer")
+    }
+
     /// Infirmerie : saisir passages, PAI, contraintes publiées, protocoles.
     pub fn peut_saisir_sante(&self) -> bool {
         self.a("sante.saisir")

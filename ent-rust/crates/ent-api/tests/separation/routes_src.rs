@@ -261,6 +261,9 @@ pub const SOURCES: &[&str] = &[
     include_str!("../../src/edt_t9.rs"),
     include_str!("../../src/edt_t6.rs"),
     include_str!("../../src/competences_c5.rs"),
+    include_str!("../../src/sante_s8.rs"),
+    include_str!("../../src/sante_s6.rs"),
+    include_str!("../../src/sante_s10.rs"),
     include_str!("../../src/internat_encadrement.rs"),
 ];
 
@@ -506,6 +509,9 @@ pub const NOMS_SOURCES: &[&str] = &[
     "edt_t9.rs",
     "edt_t6.rs",
     "competences_c5.rs",
+    "sante_s8.rs",
+    "sante_s6.rs",
+    "sante_s10.rs",
     "internat_encadrement.rs",
 ];
 

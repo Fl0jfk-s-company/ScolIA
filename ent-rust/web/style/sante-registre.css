@@ -1,0 +1,11 @@
+/* Registre et fermetures de l'infirmerie (socle 34, SW2). Classes préfixées `srg-`. */
+.srg-section { margin-block: 1.5rem; }
+.srg-titre { margin-block: 1rem 0.5rem; font-size: 1rem; }
+.srg-liste { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.75rem; }
+.srg-ligne { padding: 0.75rem; border: 1px solid var(--couleur-bordure, #ddd); border-radius: 0.5rem; display: grid; gap: 0.5rem; }
+.srg-ligne__tete { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.srg-barre { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; }
+.srg-formulaire { display: grid; gap: 0.75rem; max-width: 32rem; }
+.srg-etat { display: grid; gap: 0.5rem; }
+.srg-actions { display: flex; gap: 0.5rem; }
+.srg-erreur { color: var(--couleur-danger, #b00020); margin: 0; }

@@ -157,6 +157,8 @@ pub mod roles;
 pub mod sante_consignes;
 pub mod sante_famille;
 pub mod sante_inaptitudes;
+pub mod sante_mouvements;
+pub mod sante_registre;
 pub mod securite;
 pub mod semaines_structure;
 pub mod structure_lieux;

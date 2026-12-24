@@ -160,6 +160,9 @@ pub mod sante_s2c;
 pub mod sante_s3;
 pub mod sante_s7;
 pub mod sante_s7_pays;
+pub mod sante_s8;
+pub mod sante_s6;
+pub mod sante_s10;
 pub mod inclusion_in1;
 pub mod inclusion_in2;
 pub mod inclusion_in2b;
@@ -1443,6 +1446,12 @@ mod tests_sante_s2c;
 mod tests_sante_s3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_sante_s7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_sante_s8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_sante_s6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_sante_s10;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in1;
 #[cfg(all(test, feature = "labo"))]
