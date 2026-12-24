@@ -28,7 +28,7 @@ SELECT public.ent_rls_poser(ARRAY['ent_dem_fichier']);
 -- La purge de conservation efface aussi le texte des échanges (la ligne reste : NJ-89). Même garde qu'en 3044,
 -- avec ce seul cas en plus.
 CREATE OR REPLACE FUNCTION ent_dem_message_garde() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF TG_OP = 'DELETE' THEN
         RAISE EXCEPTION 'ent_dem_message : suppression interdite (NJ-89) ; un message se masque, il ne se supprime pas'
@@ -93,7 +93,7 @@ SELECT public.ent_rls_poser(ARRAY['ent_dem_sst_fiche', 'ent_dem_sst_reglage']);
 -- La purge efface aussi la question d'une consultation et la personne visée (mêmes gardes qu'en 3045, avec ce
 -- seul cas en plus).
 CREATE OR REPLACE FUNCTION ent_dem_consultation_garde() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF TG_OP = 'DELETE' THEN
         RAISE EXCEPTION 'ent_dem_consultation : suppression interdite (NJ-89)' USING ERRCODE = '23001';
@@ -132,7 +132,7 @@ END
 $$;
 
 CREATE OR REPLACE FUNCTION ent_dem_personne_visee_ajout_seul() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     -- Purge de conservation (6820) : la désignation part avec le contenu de la demande, et dans ce seul cas.
     IF TG_OP = 'DELETE' AND ent_dem_purge_en_cours() THEN
