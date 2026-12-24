@@ -27,6 +27,10 @@ pub fn PageFinancesFamille() -> impl IntoView {
         <p><a href="/web/mes-bourses">"Voir les bourses de mes enfants"</a></p>
         <p><a href="/web/mes-mandats">"Gérer mes mandats de prélèvement"</a></p>
         <AccordCredit/>
+        <p><a href="/web/mes-recus">"Mes reçus et quittances"</a></p>
+        <p><a href="/web/mes-attestations">"Mes attestations de paiement"</a></p>
+        <p><a href="/web/mon-porte-monnaie">"Porte-monnaie de cantine"</a></p>
+        <p><a href="/web/mes-prelevements">"Voir mes prélèvements annoncés"</a></p>
         {move || match espace.get() {
             None => view! { <Squelette lignes=5 libelle="Chargement de vos factures…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) => view! { <AccesRefuse message="Cet espace est réservé aux responsables payeurs."/> }.into_any(),

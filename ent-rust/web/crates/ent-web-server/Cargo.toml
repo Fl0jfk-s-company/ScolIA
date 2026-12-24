@@ -22,6 +22,7 @@ labo = ["ent-api/labo"]
 
 [dependencies]
 ent-auth = { workspace = true }
+ent-tls = { workspace = true }
 ent-api = { workspace = true }
 ent-db = { workspace = true }
 ent-web-session = { workspace = true }

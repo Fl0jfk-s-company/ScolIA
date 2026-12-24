@@ -48,6 +48,7 @@ ent-web-app = { path = "crates/ent-web-app", default-features = false }
 ent-api = { path = "../crates/ent-api" }
 # Tests uniquement (parité des droits de l'interface), lecture seule.
 ent-auth = { path = "../crates/ent-auth" }
+ent-tls = { path = "../crates/ent-tls" }
 ent-db = { path = "../crates/ent-db" }
 
 # Profil de développement allégé (D-015, mesuré : ≈ −80 % d'espace disque) :
