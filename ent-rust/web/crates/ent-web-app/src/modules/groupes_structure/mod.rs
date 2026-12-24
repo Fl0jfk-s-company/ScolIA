@@ -226,7 +226,9 @@ fn DialogueMembres(ouvert: RwSignal<bool>, cible: RwSignal<Option<GroupeDto>>) -
         };
         let jour = date_effet();
         ecriture.lancer(async move {
-            let r = session::client().composer_groupe(g.id, &[eleve], &[], jour).await?;
+            let r = session::client()
+                .composer_groupe(g.id, &[eleve], &[], jour)
+                .await?;
             Ok(if !r.entrants.is_empty() {
                 format!("{nom} rejoint le groupe.")
             } else if !r.deja_membres.is_empty() {

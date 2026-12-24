@@ -44,8 +44,8 @@ use chrono::NaiveDate;
 use ent_types::internat_nuit::{AppelDto, AppelLigneDto, AppelOuvertureDto, PointageSaisieDto};
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    Alerte, ChampTexte, Niveau,
-    Badge, Bouton, EnTetePage, EtatVide, LienBouton, Selection, Squelette, Statistique, Variante,
+    Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, LienBouton, Niveau, Selection,
+    Squelette, Statistique, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
