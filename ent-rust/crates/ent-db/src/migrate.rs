@@ -334,6 +334,18 @@ const GARDES_DE_REJEU: &[(&str, &str)] = &[
         END IF;
     END $$",
     ),
+    // 2343 repose `ent_pub_journal_acte_chk` sans les gestes du suivi de lecture, ajoutés par 2344 : une base qui a déjà
+    // réglé un suivi ou relancé une famille refuserait l'ADD. On retire ces lignes de test ; 2344, rejouée ensuite, élargit.
+    (
+        "2343_publications_an2a_cycle",
+        "DO $$ BEGIN
+        IF to_regclass('public.ent_pub_journal') IS NOT NULL THEN
+            ALTER TABLE public.ent_pub_journal DISABLE TRIGGER ent_pub_journal_ajout_seul;
+            DELETE FROM public.ent_pub_journal WHERE acte IN ('suivi_regle', 'relancee');
+            ALTER TABLE public.ent_pub_journal ENABLE TRIGGER ent_pub_journal_ajout_seul;
+        END IF;
+    END $$",
+    ),
     // 2412 rejoue la reprise de l'ancien cahier (`SELECT … FROM ent_cdt_reprise(NULL)`) ; en installation elle passe
     // avant 2407, mais au rejeu le gel des années closes (2407) existe déjà et refuserait, à raison, ses INSERT dans une
     // année figée : le gel n'a AUCUNE exception (une exception par pile d'appel ou par drapeau est contournable). On

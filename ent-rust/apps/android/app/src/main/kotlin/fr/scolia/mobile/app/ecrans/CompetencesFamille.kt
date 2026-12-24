@@ -26,7 +26,7 @@ fun EcranCompetences(modele: AppModele) {
     val client = modele.client!!
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Compétences")
-        AvecEnfants(modele) { enfant ->
+        AvecEnfants(modele, "notes") { enfant ->
             Chargeur("competences-${enfant.id}", modele::sessionPerdue, {
                 Lecture(CompetencesFamille.ordonner(client.positionnementsEleve(enfant.id)), false, System.currentTimeMillis())
             }) { l, _ ->
