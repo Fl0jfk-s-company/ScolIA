@@ -354,6 +354,20 @@ async fn run_api() {
             }
         })
     });
+    // Facturation : une passe par établissement et par jour (brouillons à jour, aides et gestes, relances proposées ;
+    // jamais d'envoi ni d'émission). Désactivable (`ENT_TACHES_FACTURATION=0`).
+    if std::env::var("ENT_TACHES_FACTURATION").as_deref() != Ok("0") {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(120)).await;
+            loop {
+                if let Err(e) = ent.finances_passe_tous().await {
+                    tracing::warn!("passe de facturation : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
     // S2-5 (ADM-04) : balayage des délégations échues (enregistre l'expiration et publie
     // `delegation.expiree` une fois). Les droits, eux, s'éteignent par la date seule.
     {

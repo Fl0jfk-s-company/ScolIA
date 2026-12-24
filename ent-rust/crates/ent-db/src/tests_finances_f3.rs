@@ -187,6 +187,10 @@ async fn article_modele(ent: &PgEnt, c: &LaboCast, modele: &str, code: &str) -> 
 
 fn tarif_body(article: Uuid, montant: i64, defaut: bool) -> TarifGrilleBody {
     TarifGrilleBody {
+        classe_id: None,
+        mef_id: None,
+        site_id: None,
+        statut_apprenant: None,
         article_id: article,
         niveau: None,
         regime: None,
@@ -1146,6 +1150,10 @@ async fn f3_hausse_tranches_controles_et_reprise_historique() {
         r,
         v.id,
         &TarifGrilleBody {
+            classe_id: None,
+            mef_id: None,
+            site_id: None,
+            statut_apprenant: None,
             article_id: contrib.id,
             niveau: None,
             regime: None,
@@ -1430,6 +1438,10 @@ async fn f3_simulation_effectifs_familles_types_comparaison_et_export() {
                  max: Option<i64>,
                  m: i64,
                  defaut: bool| TarifGrilleBody {
+        classe_id: None,
+        mef_id: None,
+        site_id: None,
+        statut_apprenant: None,
         article_id: article,
         niveau: niveau.map(Into::into),
         regime: regime.map(Into::into),

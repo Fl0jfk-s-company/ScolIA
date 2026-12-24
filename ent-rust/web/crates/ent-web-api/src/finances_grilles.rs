@@ -11,6 +11,21 @@ use uuid::Uuid;
 
 use crate::{ApiClient, ApiError, Methode};
 
+/// Saisie d'un tarif : un critère absent vaut « tous ».
+pub struct NouveauTarif {
+    pub article_id: Uuid,
+    pub niveau: Option<String>,
+    pub regime: Option<String>,
+    pub classe_id: Option<Uuid>,
+    pub mef_id: Option<Uuid>,
+    pub site_id: Option<Uuid>,
+    pub statut_apprenant: Option<String>,
+    pub qf_min_centimes: Option<i64>,
+    pub qf_max_centimes: Option<i64>,
+    pub montant_annuel_centimes: i64,
+    pub tarif_par_defaut: bool,
+}
+
 impl ApiClient {
     /// `GET /finances/grilles/reglages`.
     pub async fn reglages_grilles(&self) -> Result<ReglagesGrillesDto, ApiError> {
@@ -65,25 +80,26 @@ impl ApiClient {
     }
 
     /// `POST /finances/grilles/{id}/tarifs`.
-    #[allow(clippy::too_many_arguments)]
     pub async fn ajouter_tarif_grille(
         &self,
         id: Uuid,
-        article_id: Uuid,
-        niveau: Option<&str>,
-        regime: Option<&str>,
-        montant_annuel_centimes: i64,
-        tarif_par_defaut: bool,
+        t: &NouveauTarif,
     ) -> Result<TarifGrilleDto, ApiError> {
         self.appel(
             Methode::Post,
             &format!("/finances/grilles/{id}/tarifs"),
             Some(json!({
-                "article_id": article_id,
-                "niveau": niveau,
-                "regime": regime,
-                "montant_annuel_centimes": montant_annuel_centimes,
-                "tarif_par_defaut": tarif_par_defaut,
+                "article_id": t.article_id,
+                "niveau": t.niveau,
+                "regime": t.regime,
+                "classe_id": t.classe_id,
+                "mef_id": t.mef_id,
+                "site_id": t.site_id,
+                "statut_apprenant": t.statut_apprenant,
+                "qf_min_centimes": t.qf_min_centimes,
+                "qf_max_centimes": t.qf_max_centimes,
+                "montant_annuel_centimes": t.montant_annuel_centimes,
+                "tarif_par_defaut": t.tarif_par_defaut,
             })),
         )
         .await

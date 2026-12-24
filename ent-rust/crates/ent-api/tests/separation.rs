@@ -908,6 +908,39 @@ fn domaine_finances_grilles() {
     jouer("finances : catalogue, grilles, simulateur", &specs_domaine_finances_grilles());
 }
 
+/// Automatismes de facturation : lectures bornées à A ; toute cible de B est refusée.
+fn specs_domaine_finances_auto() -> Vec<Spec> {
+    vec![
+        borne_a("fauto-reglages", "GET", "/finances/auto/reglages", None, &[]),
+        borne_a("fauto-brouillons", "GET", "/finances/auto/brouillons", None, &[]),
+        borne_a("fauto-exceptions", "GET", "/finances/auto/exceptions", None, &[]),
+        borne_a("fauto-controles", "GET", "/finances/auto/controles", None, &[]),
+        borne_a("fauto-credits", "GET", "/finances/auto/credits", None, &[]),
+        borne_a("fauto-pauses", "GET", "/finances/auto/pauses", None, &[]),
+        borne_a("fauto-choix", "GET", "/finances/auto/tarifs/choix", None, &[]),
+        borne_a("fauto-effectifs", "GET", "/finances/auto/tarifs/effectifs/{compte}", None, &[]),
+        refuse_sur_b("fauto-cote-B", "PUT", "/finances/auto/brouillons/{compte}/de-cote",
+            Some(r#"{"mettre_de_cote":true}"#)),
+        refuse_sur_b("fauto-decider-B", "POST", "/finances/auto/exceptions/{compte}/valider", Some("{}")),
+        refuse_sur_b("fauto-exception-B", "POST", "/finances/auto/exceptions",
+            Some(r#"{"annee_scolaire":"2030-2031","foyer_id":"{compte}","categorie":"toutes","montant_centimes":100,"motif":"test"}"#)),
+        refuse_sur_b("fauto-normal-B", "POST", "/finances/auto/controles/normal",
+            Some(r#"{"annee_scolaire":"2030-2031","eleve_id":"{compte}","code":"sans_facture","motif":"test"}"#)),
+        refuse_sur_b("fauto-pause-B", "POST", "/finances/auto/pauses",
+            Some(r#"{"foyer_id":"{compte}","jusqu_au":"2099-01-01","motif":"test"}"#)),
+        refuse_sur_b("fauto-pause-lever-B", "DELETE", "/finances/auto/pauses/{compte}", None),
+        refuse_sur_b("fauto-deduire-B", "POST", "/finances/auto/credits/deduire",
+            Some(r#"{"deductions":[{"piece":"avoir","piece_id":"{compte}","facture_id":"{compte}"}]}"#)),
+        refuse_sur_b("fauto-reserver-B", "POST", "/finances/auto/credits/reserver",
+            Some(r#"{"piece":"avoir","piece_id":"{compte}","motif":"test"}"#)),
+    ]
+}
+
+#[test]
+fn domaine_finances_auto() {
+    jouer("finances : automatismes", &specs_domaine_finances_auto());
+}
+
 fn specs_domaine_appel() -> Vec<Spec> {
     vec![
             // Appel ouvert par le professeur : visible de lui et de la gestion, pas des familles.
@@ -2565,6 +2598,7 @@ fn toutes_les_specs() -> Vec<Spec> {
     v.extend(specs_domaine_factures());
     v.extend(specs_domaine_finances_comptes());
     v.extend(specs_domaine_finances_grilles());
+    v.extend(specs_domaine_finances_auto());
     v.extend(specs_domaine_appel());
     v.extend(specs_domaine_assiduite_familles());
     v.extend(specs_domaine_espaces());

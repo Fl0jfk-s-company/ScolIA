@@ -564,6 +564,7 @@ pub fn controler_grille(
             t.regime.clone(),
             t.qf_min_centimes,
             t.qf_max_centimes,
+            (t.classe_id, t.mef_id, t.site_id, t.statut_apprenant.clone()),
         );
         if !vus.insert(cle) {
             ajoute(
@@ -807,6 +808,7 @@ fn candidats(tarifs: &[TarifSim]) -> Vec<TarifCandidat> {
     tarifs
         .iter()
         .map(|t| TarifCandidat {
+            precision: 0,
             id: t.id,
             article_id: t.article_id,
             niveau: t.niveau.clone(),
@@ -994,6 +996,10 @@ struct TarifGrilleRow {
     qf_max_centimes: Option<i64>,
     montant_annuel_centimes: i64,
     tarif_par_defaut: bool,
+    classe_id: Option<Uuid>,
+    mef_id: Option<Uuid>,
+    site_id: Option<Uuid>,
+    statut_apprenant: Option<String>,
 }
 
 async fn tarifs_version_tx(
@@ -1005,7 +1011,7 @@ async fn tarifs_version_tx(
     let rows: Vec<TarifGrilleRow> = sqlx::query_as(
         "SELECT t.id, t.grille_version_id, t.annee_scolaire, t.article_id, a.code, a.libelle, a.categorie,
                 t.niveau, t.regime, t.qf_min_centimes, t.qf_max_centimes, t.montant_annuel_centimes,
-                t.tarif_par_defaut
+                t.tarif_par_defaut, t.classe_id, t.mef_id, t.site_id, t.statut_apprenant
            FROM ent_fin_tarif t
            JOIN ent_fin_article a ON a.id = t.article_id AND a.etablissement_id = t.etablissement_id
           WHERE t.etablissement_id = $1 AND t.grille_version_id = $2 AND t.actif
@@ -1035,6 +1041,10 @@ async fn tarifs_version_tx(
             qf_max_centimes: r.qf_max_centimes,
             montant_annuel_centimes: r.montant_annuel_centimes,
             tarif_par_defaut: r.tarif_par_defaut,
+            classe_id: r.classe_id,
+            mef_id: r.mef_id,
+            site_id: r.site_id,
+            statut_apprenant: r.statut_apprenant,
         })
         .collect())
 }
@@ -1891,9 +1901,10 @@ impl PgEnt {
             let r = sqlx::query(
                 "INSERT INTO ent_fin_tarif (id, etablissement_id, annee_scolaire, article_id, niveau, regime,
                         qf_min_centimes, qf_max_centimes, montant_annuel_centimes, actif, created_by,
-                        grille_version_id, tarif_par_defaut)
+                        grille_version_id, tarif_par_defaut, classe_id, mef_id, site_id, statut_apprenant)
                  SELECT gen_random_uuid(), etablissement_id, annee_scolaire, article_id, niveau, regime,
-                        qf_min_centimes, qf_max_centimes, montant_annuel_centimes, true, $3, $4, false
+                        qf_min_centimes, qf_max_centimes, montant_annuel_centimes, true, $3, $4, false, classe_id, mef_id,
+                        site_id, statut_apprenant
                    FROM ent_fin_tarif
                   WHERE etablissement_id = $1 AND annee_scolaire = $2 AND actif AND grille_version_id IS NULL",
             )
@@ -1960,8 +1971,8 @@ impl PgEnt {
         sqlx::query(
             "INSERT INTO ent_fin_tarif (id, etablissement_id, annee_scolaire, article_id, niveau, regime,
                     qf_min_centimes, qf_max_centimes, montant_annuel_centimes, created_by, grille_version_id,
-                    tarif_par_defaut)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+                    tarif_par_defaut, classe_id, mef_id, site_id, statut_apprenant)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
         )
         .bind(id)
         .bind(etab)
@@ -1975,6 +1986,10 @@ impl PgEnt {
         .bind(actor)
         .bind(version)
         .bind(b.tarif_par_defaut.unwrap_or(false))
+        .bind(b.classe_id)
+        .bind(b.mef_id)
+        .bind(b.site_id)
+        .bind(&b.statut_apprenant)
         .execute(&mut *tx)
         .await
         .map_err(|e| {
@@ -2027,7 +2042,8 @@ impl PgEnt {
         article_actif_tx(&mut tx, etab, b.article_id).await?;
         let r = sqlx::query(
             "UPDATE ent_fin_tarif SET article_id = $4, niveau = $5, regime = $6, qf_min_centimes = $7,
-                    qf_max_centimes = $8, montant_annuel_centimes = $9, tarif_par_defaut = $10, modifie_par = $11
+                    qf_max_centimes = $8, montant_annuel_centimes = $9, tarif_par_defaut = $10, modifie_par = $11,
+                    classe_id = $12, mef_id = $13, site_id = $14, statut_apprenant = $15
               WHERE etablissement_id = $1 AND grille_version_id = $2 AND id = $3",
         )
         .bind(etab)
@@ -2041,6 +2057,10 @@ impl PgEnt {
         .bind(b.montant_annuel_centimes)
         .bind(b.tarif_par_defaut.unwrap_or(false))
         .bind(actor)
+        .bind(b.classe_id)
+        .bind(b.mef_id)
+        .bind(b.site_id)
+        .bind(&b.statut_apprenant)
         .execute(&mut *tx)
         .await
         .map_err(|e| {
@@ -3746,6 +3766,9 @@ fn valider_tarif(b: &TarifGrilleBody) -> Result<(Option<String>, Option<String>)
             "le tarif par défaut n'a pas de borne haute (plein tarif)",
         ));
     }
+    if b.statut_apprenant.as_deref().is_some_and(|x| !["scolaire", "apprenti"].contains(&x)) {
+        return Err(invalide("statut : scolaire ou apprenti"));
+    }
     Ok((opt_texte(&b.niveau, 20)?, regime))
 }
 
@@ -3776,9 +3799,10 @@ async fn copier_contenu_tx(
     let r = sqlx::query(
         "INSERT INTO ent_fin_tarif (id, etablissement_id, annee_scolaire, article_id, niveau, regime,
                 qf_min_centimes, qf_max_centimes, montant_annuel_centimes, actif, created_by, grille_version_id,
-                tarif_par_defaut)
+                tarif_par_defaut, classe_id, mef_id, site_id, statut_apprenant)
          SELECT gen_random_uuid(), etablissement_id, $4, article_id, niveau, regime, qf_min_centimes,
-                qf_max_centimes, montant_annuel_centimes, true, $5, $3, tarif_par_defaut
+                qf_max_centimes, montant_annuel_centimes, true, $5, $3, tarif_par_defaut,
+                classe_id, mef_id, site_id, statut_apprenant
            FROM ent_fin_tarif
           WHERE etablissement_id = $1 AND grille_version_id = $2 AND actif",
     )
@@ -3993,8 +4017,10 @@ async fn donnees_grille_tx(
             soumis_reductions: a.4,
         })
         .collect();
+    // Le simulateur raisonne par niveau et régime : les tarifs à critères (classe, formation, site, statut) en sont écartés.
     let tarifs = tarifs_dto
         .into_iter()
+        .filter(|t| t.classe_id.is_none() && t.mef_id.is_none() && t.site_id.is_none() && t.statut_apprenant.is_none())
         .map(|t| TarifSim {
             id: t.id,
             article_id: t.article_id,
@@ -4326,6 +4352,10 @@ mod tests {
             categorie: "scolarite".into(),
             niveau: None,
             regime: None,
+            classe_id: None,
+            mef_id: None,
+            site_id: None,
+            statut_apprenant: None,
             qf_min_centimes: min,
             qf_max_centimes: max,
             montant_annuel_centimes: montant,
@@ -4625,6 +4655,10 @@ mod tests {
             categorie: "scolarite".into(),
             niveau: n.map(Into::into),
             regime: None,
+            classe_id: None,
+            mef_id: None,
+            site_id: None,
+            statut_apprenant: None,
             qf_min_centimes: None,
             qf_max_centimes: None,
             montant_annuel_centimes: 1,

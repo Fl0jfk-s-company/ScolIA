@@ -14,7 +14,7 @@
 
 use crate::afaire::{
     fin_de_journee, nature, ActionDeclaree, Destinataire, Var, FILE_COMPTA_BAP,
-    FILE_COMPTA_BAP_DIRECTION, FILE_JUSTIFICATIFS, FILE_PROTECTIONS,
+    FILE_COMPTA_BAP_DIRECTION, FILE_JUSTIFICATIFS, FILE_FACTURATION, FILE_PROTECTIONS,
 };
 use crate::service::EntDbError;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -591,6 +591,32 @@ pub async fn taches_ouvertes_sql(
                 });
             }
             Ok(out)
+        }
+        "fin.tache_facturation" | "fin.relances_a_valider" | "fin.brouillons_a_emettre" => {
+            // Les tâches de facturation sortent de leur onglet : une par dossier à compléter (payeur manquant, prise en charge
+            // à renouveler…), et une seule pour les relances ou les brouillons qui attendent une validation. Aucun montant ni
+            // nom dans l'index.
+            let sql = match nature_code {
+                "fin.tache_facturation" => "SELECT id FROM ent_fin_tache WHERE etablissement_id = $1 AND statut = 'ouverte'
+                                              AND ($2::uuid[] IS NULL OR id = ANY($2)) ORDER BY depuis, id LIMIT 500",
+                "fin.relances_a_valider" => "SELECT $1::uuid WHERE EXISTS (SELECT 1 FROM ent_fin_relance
+                                              WHERE etablissement_id = $1 AND statut = 'proposee')
+                                              AND ($2::uuid[] IS NULL OR $1 = ANY($2))",
+                _ => "SELECT $1::uuid WHERE EXISTS (SELECT 1 FROM ent_fac_facture
+                        WHERE etablissement_id = $1 AND statut = 'brouillon' AND mise_de_cote_le IS NULL)
+                        AND ($2::uuid[] IS NULL OR $1 = ANY($2))",
+            };
+            let ids: Vec<Uuid> = sqlx::query_scalar(sql).bind(etab).bind(objets).fetch_all(&mut *conn).await.map_err(db)?;
+            Ok(ids
+                .into_iter()
+                .map(|id| TacheSource {
+                    objet_id: id,
+                    eleve_id: None,
+                    valeurs: vec![],
+                    destinataires: vec![Destinataire::File(FILE_FACTURATION.into())],
+                    echeance_le: None,
+                })
+                .collect())
         }
         "fin.regler_rejet" => {
             // Socle 25 : rejet de prélèvement suivi d'un règlement manuel, facture encore due. Une tâche par payeur

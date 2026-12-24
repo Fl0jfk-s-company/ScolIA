@@ -51,6 +51,7 @@ pub fn PageComptabilite() -> impl IntoView {
     view! {
         <Title text="Comptabilité"/>
         <EnTetePage titre="Comptabilité" sous_titre="Facturation des familles, prélèvements, relances et export comptable".to_string()/>
+        <p><a href="/web/comptabilite/suivi">"Ce qui attend votre validation : brouillons, relances, contrôles"</a></p>
         <Segmente nom="fin-onglet" legende="Rubrique" valeur=onglet options=vec![
             OptionSegment::new("factures", "Factures"),
             OptionSegment::new("prelevements", "Prélèvements"),
