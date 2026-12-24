@@ -6,7 +6,8 @@
 
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use ent_types::communication::{
-    CreneauVuDto, LignePlanningDto, NouveauxCreneauxBody, NouvelleRencontreBody, PlageRencontreBody, RencontreDto,
+    CreneauVuDto, LignePlanningDto, NouveauxCreneauxBody, NouvelleRencontreBody,
+    PlageRencontreBody, RencontreDto,
 };
 use ent_web_ui::TonEtat;
 use uuid::Uuid;
@@ -39,7 +40,10 @@ pub fn composer_plage(
         NaiveTime::parse_from_str(v.trim(), "%H:%M").map_err(|_| "Heure invalide.".to_string())
     };
     let (debut, fin) = (heure(debut)?, heure(fin)?);
-    let duree_minutes: i32 = duree.trim().parse().map_err(|_| "Durée invalide.".to_string())?;
+    let duree_minutes: i32 = duree
+        .trim()
+        .parse()
+        .map_err(|_| "Durée invalide.".to_string())?;
     if !(5..=120).contains(&duree_minutes) {
         return Err("La durée d'un créneau est de 5 à 120 minutes.".into());
     }

@@ -23,9 +23,9 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::{aujourdhui, date_longue};
 use modele::{
-    composer_creneaux, composer_plage, composer_rencontre, grouper_par_enseignant, jour_de, libelle_etat_creneau,
-    libelle_statut_rencontre, peut_cloturer, peut_ouvrir, plage, qui, resume_rencontre,
-    ton_statut_rencontre,
+    composer_creneaux, composer_plage, composer_rencontre, grouper_par_enseignant, jour_de,
+    libelle_etat_creneau, libelle_statut_rencontre, peut_cloturer, peut_ouvrir, plage, qui,
+    resume_rencontre, ton_statut_rencontre,
 };
 
 // ---------------------------------------------------------------------------
@@ -194,16 +194,21 @@ fn DetailRencontre(rencontre: RencontreDto) -> impl IntoView {
     let ecriture_creneaux = Ecriture::nouveau(Callback::new(move |_| planning.refetch()));
     let fin_soiree = RwSignal::new("20:00".to_string());
     let erreur_plage = RwSignal::new(None::<String>);
-    let generer = move |_| {
-        match composer_plage(&jour.get_untracked(), &heure.get_untracked(), &fin_soiree.get_untracked(), &duree.get_untracked()) {
-            Err(m) => erreur_plage.set(Some(m)),
-            Ok(body) => {
-                erreur_plage.set(None);
-                ecriture_creneaux.lancer(async move {
-                    let n = session::client().generer_creneaux_classe(id, &body).await?;
-                    Ok(format!("{n} créneaux proposés. Relisez, puis ouvrez aux familles."))
-                });
-            }
+    let generer = move |_| match composer_plage(
+        &jour.get_untracked(),
+        &heure.get_untracked(),
+        &fin_soiree.get_untracked(),
+        &duree.get_untracked(),
+    ) {
+        Err(m) => erreur_plage.set(Some(m)),
+        Ok(body) => {
+            erreur_plage.set(None);
+            ecriture_creneaux.lancer(async move {
+                let n = session::client().generer_creneaux_classe(id, &body).await?;
+                Ok(format!(
+                    "{n} créneaux proposés. Relisez, puis ouvrez aux familles."
+                ))
+            });
         }
     };
     view! {

@@ -8,9 +8,8 @@
 
 use chrono::{NaiveDate, NaiveTime};
 use ent_types::absences_personnels::{
-    EngagementTouche, MaintenirEngagementBody,
-    AbsenceDto, ChangerFinBody, DecisionBody, DecisionExterneBody, ImpactDto, JournalAbsenceDto,
-    NatureDto, RequalifierBody,
+    AbsenceDto, ChangerFinBody, DecisionBody, DecisionExterneBody, EngagementTouche, ImpactDto,
+    JournalAbsenceDto, MaintenirEngagementBody, NatureDto, RequalifierBody,
 };
 use ent_web_api::{ActionDecision, ApiError};
 use ent_web_ui::{
@@ -698,11 +697,17 @@ fn OngletEngagements(id: Uuid, organisation: bool) -> impl IntoView {
             reference_id: e.reference_id,
             maintenu: !e.maintenu,
         };
-        let libelle_bouton = if e.maintenu { "Ne plus maintenir" } else { "Maintenu : il vient" };
+        let libelle_bouton = if e.maintenu {
+            "Ne plus maintenir"
+        } else {
+            "Maintenu : il vient"
+        };
         let marquer = Callback::new(move |_| {
             let corps = corps.clone();
             ecriture.lancer(async move {
-                session::client().absp_maintenir_engagement(id, &corps).await?;
+                session::client()
+                    .absp_maintenir_engagement(id, &corps)
+                    .await?;
                 Ok("Enregistré.".to_string())
             });
         });

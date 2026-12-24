@@ -317,7 +317,7 @@ impl PgEnt {
     }
 
     /// Envoie les convocations de l'épreuve (ENT, e-mail, push). Ensuite, un changement de salle, de table ou
-    /// d'horaire prévient les seuls candidats concernés. Rend le nombre de candidats prévenus.
+    /// d'horaire prévient les seuls candidats concernés. Rend le nombre de candidats placés visés.
     pub async fn examens_convocations_envoyer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, epreuve: Uuid) -> Result<usize, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;

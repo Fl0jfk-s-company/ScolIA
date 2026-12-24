@@ -299,7 +299,9 @@ fn Placement(epreuve: Uuid) -> impl IntoView {
             let n = session_web::client()
                 .examens_convocations_envoyer(epreuve)
                 .await?;
-            Ok(format!("Convocations envoyées : {n} candidat(s) prévenu(s)."))
+            Ok(format!(
+                "Convocations envoyées pour {n} candidat(s) placé(s)."
+            ))
         });
     });
     view! {

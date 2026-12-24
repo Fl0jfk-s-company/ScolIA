@@ -25,6 +25,7 @@ use super::modele::{
     nom_agent, ton_etat, trier_file,
 };
 use crate::composants_metier::confirmation_detaillee::ConfirmationDetaillee;
+use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::message_echec;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -45,7 +46,24 @@ pub fn PageFilesAbsences() -> impl IntoView {
 
 #[component]
 fn Contenu() -> impl IntoView {
-    let file = RwSignal::new("a_valider".to_string());
+    // La file « À valider » n'est proposée qu'aux valideurs ; les autres ouvrent « À traiter ».
+    let moteur = use_droits_moteur();
+    let peut_valider = move || moteur.get().a("personnels.absences.valider");
+    let file = RwSignal::new(String::new());
+    Effect::new(move |_| {
+        if file.get_untracked().is_empty()
+            || (!peut_valider() && file.get_untracked() == "a_valider")
+        {
+            file.set(
+                if peut_valider() {
+                    "a_valider"
+                } else {
+                    "a_traiter"
+                }
+                .to_string(),
+            );
+        }
+    });
     let recherche = RwSignal::new(String::new());
     let version = RwSignal::new(0u32);
     // Le bilan d'un lot survit au rechargement de la liste.
@@ -71,21 +89,21 @@ fn Contenu() -> impl IntoView {
                 </div>
             }
         })}
-        <Segmente
-            nom="absp-file"
-            legende="File"
-            valeur=file
-            options=vec![
-                OptionSegment::new("a_valider", "À valider"),
-                OptionSegment::new("a_traiter", "À traiter"),
-                OptionSegment::new("echeances", "Échéances"),
-            ]
-        />
+        {move || {
+            let mut options = Vec::new();
+            if peut_valider() {
+                options.push(OptionSegment::new("a_valider", "À valider"));
+            }
+            options.push(OptionSegment::new("a_traiter", "À traiter"));
+            options.push(OptionSegment::new("echeances", "Échéances"));
+            view! { <Segmente nom="absp-file" legende="File" valeur=file options=options/> }
+        }}
         {move || bilan.get().map(|b| view! { <BilanLotVue b=b/> })}
         {move || match file.get().as_str() {
             "echeances" => view! { <Echeances/> }.into_any(),
             "a_traiter" => view! { <File traiter=true recherche=recherche version=version bilan=bilan/> }.into_any(),
-            _ => view! { <File traiter=false recherche=recherche version=version bilan=bilan/> }.into_any(),
+            "a_valider" => view! { <File traiter=false recherche=recherche version=version bilan=bilan/> }.into_any(),
+            _ => ().into_any(),
         }}
     }
 }

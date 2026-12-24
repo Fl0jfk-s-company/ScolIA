@@ -6,13 +6,13 @@
 
 use chrono::NaiveDate;
 use ent_types::absences_personnels::{
-    EngagementTouche, MaintenirEngagementBody,
     AbsenceDto, AnnulerSeanceBody, AppelVolontairesBody, ArretRecuBody, ChangerFinBody,
     CompteursTableauDeBordDto, ConfirmerBody, DecisionBody, DecisionExterneBody, DeclarationDto,
-    DeclarerAbsenceBody, DeposerPieceBody, EcheanceAbsenceDto, ImpactDto, JournalAbsenceDto,
-    LecturePieceDto, LienPieceDto, MessageAbsenceDto, NatureDto, PieceAbsenceDto,
-    PosterMessageBody, PresenceDto, ProchaineEtapeDto, PropositionDto, RefuserSollicitationBody,
-    RequalifierBody, SignalerAbsenceBody, SollicitationDto, SolliciterBody, TableauJourDto,
+    DeclarerAbsenceBody, DeposerPieceBody, EcheanceAbsenceDto, EngagementTouche, ImpactDto,
+    JournalAbsenceDto, LecturePieceDto, LienPieceDto, MaintenirEngagementBody, MessageAbsenceDto,
+    NatureDto, PieceAbsenceDto, PosterMessageBody, PresenceDto, ProchaineEtapeDto, PropositionDto,
+    RefuserSollicitationBody, RequalifierBody, SignalerAbsenceBody, SollicitationDto,
+    SolliciterBody, TableauJourDto,
 };
 use ent_types::personnels::AgentResumeDto;
 use uuid::Uuid;
@@ -102,8 +102,12 @@ impl ApiClient {
         id: Uuid,
         b: &MaintenirEngagementBody,
     ) -> Result<Vec<EngagementTouche>, ApiError> {
-        self.appel(Methode::Post, &format!("{BASE}/{id}/engagements"), corps(b)?)
-            .await
+        self.appel(
+            Methode::Post,
+            &format!("{BASE}/{id}/engagements"),
+            corps(b)?,
+        )
+        .await
     }
 
     /// `GET /personnels/absences/{id}/prochaine-etape` : qui doit agir.

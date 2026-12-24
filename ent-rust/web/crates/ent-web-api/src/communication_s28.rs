@@ -7,8 +7,9 @@ use ent_types::communication::{
     ApercuCampagneDto, CampagneDto, ConfirmationLancementBody, ConsentementEleveDto,
     EnseignantClasseDto, EnseignantCreneauxDto, EnvoiDto, EtatConsentementDto, FormulaireDto,
     FormulaireFamilleDto, LigneBilanDto, LignePlanningDto, NouveauFormulaireBody,
-    NouveauxCreneauxBody, NouvelleCampagneBody, PlageRencontreBody, NouvelleRencontreBody, PlafondsDto, PreferencesDto,
-    RencontreDto, RencontreFamilleDto, ReponseFormulaireBody, ResultatsFormulaireDto,
+    NouveauxCreneauxBody, NouvelleCampagneBody, NouvelleRencontreBody, PlafondsDto,
+    PlageRencontreBody, PreferencesDto, RencontreDto, RencontreFamilleDto, ReponseFormulaireBody,
+    ResultatsFormulaireDto,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -150,7 +151,11 @@ impl ApiClient {
         b: &PlageRencontreBody,
     ) -> Result<usize, ApiError> {
         let v: serde_json::Value = self
-            .appel(Methode::Post, &format!("/rencontres/{id}/creneaux/classe"), Some(corps(b)?))
+            .appel(
+                Methode::Post,
+                &format!("/rencontres/{id}/creneaux/classe"),
+                Some(corps(b)?),
+            )
             .await?;
         Ok(v["crees"].as_u64().unwrap_or(0) as usize)
     }
