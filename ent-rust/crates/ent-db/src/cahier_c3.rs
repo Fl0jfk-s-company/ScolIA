@@ -22,6 +22,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 
+use crate::cahier::ELEVE_CONCERNE;
 use crate::outbox::Publier;
 use crate::ref_commun::{db, introuvable, Acteur};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
@@ -206,6 +207,43 @@ SELECT t.id, t.cours_id, c.libelle AS matiere, t.titre, n.libelle AS nature, COA
    AND EXISTS (SELECT 1 FROM ent_public_cours_jour($1, $5, t.cours_id, NULL, $2, false))
  ORDER BY eff.le, t.titre, t.id";
 
+/// Travaux saisis par l'ancienne route (`/cahier/travaux`, écran « Cahier » du professeur) sans jumeau C2 : sans cette
+/// lecture, « Mon cahier » les ignorerait alors que « Travail à faire » les montre. Un travail C2 projeté dans
+/// `ent_travail` a un jumeau (`ancien_id`) et n'est donc lu qu'une fois.
+fn sql_travaux_anciens_eleve() -> String {
+    format!(
+        "SELECT t.id, t.matiere_libelle AS matiere, t.titre, t.consigne, t.type AS type_travail, t.pour_le AS jour,
+                t.duree_estimee_min AS duree, t.rendu_en_ligne,
+                ent_cdt_nom_affichage(t.etablissement_id, t.auteur_user_id) AS auteur,
+                EXISTS (SELECT 1 FROM ent_travail_eleve k
+                         WHERE k.etablissement_id = t.etablissement_id AND k.travail_id = t.id
+                           AND k.eleve_id = $2 AND k.fait) AS fait,
+                t.updated_at AS modifie_le, t.version
+           FROM ent_travail t
+          WHERE t.etablissement_id = $1 AND t.supprime_le IS NULL AND t.pour_le BETWEEN $3 AND $4
+            AND {ELEVE_CONCERNE}
+            AND NOT EXISTS (SELECT 1 FROM ent_cdt_travail n
+                             WHERE n.etablissement_id = t.etablissement_id AND (n.ancien_id = t.id OR n.id = t.id))
+          ORDER BY t.pour_le, t.titre, t.id"
+    )
+}
+
+#[derive(Debug, FromRow)]
+struct LigneAncienneRow {
+    id: Uuid,
+    matiere: String,
+    titre: String,
+    consigne: String,
+    type_travail: String,
+    jour: NaiveDate,
+    duree: Option<i32>,
+    rendu_en_ligne: bool,
+    auteur: String,
+    fait: bool,
+    modifie_le: DateTime<Utc>,
+    version: i32,
+}
+
 #[derive(Debug, FromRow)]
 struct LigneSortieRow {
     id: Uuid,
@@ -275,6 +313,36 @@ pub(crate) async fn lignes_agenda(
             version: t.version,
         })
         .collect();
+    let anciens: Vec<LigneAncienneRow> = sqlx::query_as(&sql_travaux_anciens_eleve())
+        .bind(etab)
+        .bind(eleve)
+        .bind(du)
+        .bind(au)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+    lignes.extend(anciens.into_iter().map(|t| {
+        let controle = t.type_travail == "controle";
+        AgendaLigneDto {
+            genre: if controle { GENRE_EVALUATION } else { GENRE_TRAVAIL }.to_string(),
+            id: t.id,
+            cours_id: None,
+            matiere: t.matiere,
+            titre: t.titre,
+            nature: None,
+            consigne: Some(t.consigne),
+            jour: t.jour,
+            heure: None,
+            duree_estimee_min: t.duree.and_then(|d| i16::try_from(d).ok()),
+            rendu: Some(if t.rendu_en_ligne { "en_ligne" } else { "aucun" }.to_string()),
+            auteur: Some(t.auteur),
+            statut: None,
+            fait: avec_coche.then_some(t.fait),
+            echeance_prolongee: false,
+            modifie_le: (t.version > 1).then_some(t.modifie_le),
+            version: t.version,
+        }
+    }));
     for e in PgEnt::eva_calendrier(&mut *tx, etab, &[eleve], du, au, aujourdhui).await? {
         if annoncees.contains(&e.evaluation.id) {
             continue;
@@ -617,7 +685,12 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if !concerne {
-            return Err(introuvable());
+            // Travail de l'ancienne route : sa coche vit dans `ent_travail_eleve`, avec le même contrôle de public.
+            drop(tx);
+            return match self.cahier_marquer_fait(a, travail_id, fait).await {
+                Ok(()) => Ok(()),
+                Err(_) => Err(introuvable()),
+            };
         }
         if fait {
             sqlx::query(
