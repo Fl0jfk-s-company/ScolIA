@@ -5,9 +5,7 @@ use ent_types::demandes::{
     AjouterDestinataireBody, FileReglee, NatureReglee, ParametrageDemandes, ReglerNatureBody,
 };
 use ent_types::personnels::AgentResumeDto;
-use ent_web_ui::{
-    Bouton, Case, EnTetePage, Selection, Squelette, Taille, Variante,
-};
+use ent_web_ui::{Bouton, Case, EnTetePage, Selection, Squelette, Taille, Variante};
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
@@ -60,7 +58,8 @@ pub fn PageParametrageDemandes() -> impl IntoView {
 #[component]
 fn Reglages(p: ParametrageDemandes, ecriture: Ecriture) -> impl IntoView {
     let files = p.files.clone();
-    let annuaire = LocalResource::new(|| async { session::client().annuaire_personnel("", "actif").await });
+    let annuaire =
+        LocalResource::new(|| async { session::client().annuaire_personnel("", "actif").await });
     view! {
         <section class="classe-section" aria-labelledby="regl-demarches">
             <h2 id="regl-demarches">"Démarches"</h2>
@@ -80,7 +79,11 @@ fn Reglages(p: ParametrageDemandes, ecriture: Ecriture) -> impl IntoView {
 }
 
 #[component]
-fn LigneDemarche(nature: NatureReglee, files: Vec<FileReglee>, ecriture: Ecriture) -> impl IntoView {
+fn LigneDemarche(
+    nature: NatureReglee,
+    files: Vec<FileReglee>,
+    ecriture: Ecriture,
+) -> impl IntoView {
     let code = nature.code.clone();
     let actif = RwSignal::new(nature.actif);
     let publics: Vec<(String, RwSignal<bool>)> = nature
@@ -116,7 +119,9 @@ fn LigneDemarche(nature: NatureReglee, files: Vec<FileReglee>, ecriture: Ecritur
             file_code: Some(file.get_untracked()).filter(|f| !f.is_empty()),
         };
         ecriture.lancer(async move {
-            session::client().demandes_regler_nature(&code, &corps).await?;
+            session::client()
+                .demandes_regler_nature(&code, &corps)
+                .await?;
             Ok("Démarche enregistrée.".to_string())
         });
     });
@@ -143,7 +148,11 @@ fn Service(file: FileReglee, agents: Vec<AgentResumeDto>, ecriture: Ecriture) ->
     let id = file.id;
     let choisi = RwSignal::new(String::new());
     let mut options = vec![(String::new(), "Choisir une personne".to_string())];
-    options.extend(agents.into_iter().map(|a| (a.agent_id.to_string(), a.nom_affiche)));
+    options.extend(
+        agents
+            .into_iter()
+            .map(|a| (a.agent_id.to_string(), a.nom_affiche)),
+    );
     let ajouter = Callback::new(move |_| {
         let Ok(agent_id) = Uuid::parse_str(&choisi.get_untracked()) else {
             return;

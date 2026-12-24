@@ -163,14 +163,17 @@ fn Depart(depart: DepartDto, ecriture: Ecriture) -> impl IntoView {
 /// Les fils famille et élève changent de main avec un message neutre ; les fils internes sont clos.
 #[component]
 fn ReprendreConversations(partant: Uuid, ecriture: Ecriture) -> impl IntoView {
-    let annuaire = LocalResource::new(|| async { session::client().annuaire_personnel("", "actif").await });
+    let annuaire =
+        LocalResource::new(|| async { session::client().annuaire_personnel("", "actif").await });
     let successeur = RwSignal::new(String::new());
     let confier = Callback::new(move |_| {
         let Ok(vers) = Uuid::parse_str(&successeur.get_untracked()) else {
             return;
         };
         ecriture.lancer(async move {
-            session::client().msg_confier_conversations(partant, vers).await?;
+            session::client()
+                .msg_confier_conversations(partant, vers)
+                .await?;
             Ok("Conversations confiées.".to_string())
         });
     });

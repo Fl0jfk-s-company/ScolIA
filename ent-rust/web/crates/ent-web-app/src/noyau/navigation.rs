@@ -373,7 +373,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Personne,
         ));
         if moteur.a("demandes.parametrer") {
-            v.push(entree("Démarches ouvertes", DEMANDES_REGLAGES, NomIcone::Ecole));
+            v.push(entree(
+                "Démarches ouvertes",
+                DEMANDES_REGLAGES,
+                NomIcone::Ecole,
+            ));
         }
     }
     if droits.personnel || droits.portail_famille || droits.mes_absences {

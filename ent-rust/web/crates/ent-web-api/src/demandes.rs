@@ -2,10 +2,9 @@
 //! Le serveur décide de tout (droits, 404 neutre, version) ; ce client transporte.
 
 use ent_types::demandes::{
-    AjouterDestinataireBody, ParametrageDemandes, ReglerNatureBody,
-    DecisionHseDto, DemandeFile, DepotDemandeDto, DepotHseDto, EnveloppeHseDto, EtatDemandeDto,
-    GesteDto, Guichet, LigneCopiesDto, LigneHseDto, MaDemande, PreteDto, ResultatDecisionHseDto,
-    ValidationCopiesDto,
+    AjouterDestinataireBody, DecisionHseDto, DemandeFile, DepotDemandeDto, DepotHseDto,
+    EnveloppeHseDto, EtatDemandeDto, GesteDto, Guichet, LigneCopiesDto, LigneHseDto, MaDemande,
+    ParametrageDemandes, PreteDto, ReglerNatureBody, ResultatDecisionHseDto, ValidationCopiesDto,
 };
 use uuid::Uuid;
 
@@ -29,12 +28,14 @@ impl ApiClient {
 
     /// `GET /demandes/parametrage` : démarches et services (paramétrage).
     pub async fn demandes_parametrage(&self) -> Result<ParametrageDemandes, ApiError> {
-        self.appel(Methode::Get, "/demandes/parametrage", None).await
+        self.appel(Methode::Get, "/demandes/parametrage", None)
+            .await
     }
 
     /// `POST /demandes/parametrage/conseillees` : services par défaut, démarches jamais réglées ouvertes.
     pub async fn demandes_ouvrir_conseillees(&self) -> Result<ParametrageDemandes, ApiError> {
-        self.appel(Methode::Post, "/demandes/parametrage/conseillees", None).await
+        self.appel(Methode::Post, "/demandes/parametrage/conseillees", None)
+            .await
     }
 
     /// `PUT /demandes/parametrage/natures/{code}`.
@@ -43,8 +44,12 @@ impl ApiClient {
         code: &str,
         b: &ReglerNatureBody,
     ) -> Result<ParametrageDemandes, ApiError> {
-        self.appel(Methode::Put, &format!("/demandes/parametrage/natures/{code}"), Some(corps(b)?))
-            .await
+        self.appel(
+            Methode::Put,
+            &format!("/demandes/parametrage/natures/{code}"),
+            Some(corps(b)?),
+        )
+        .await
     }
 
     /// `POST /demandes/parametrage/files/{id}/destinataires`.
@@ -62,9 +67,16 @@ impl ApiClient {
     }
 
     /// `DELETE /demandes/parametrage/destinataires/{id}`.
-    pub async fn demandes_retirer_destinataire(&self, regle: Uuid) -> Result<ParametrageDemandes, ApiError> {
-        self.appel(Methode::Delete, &format!("/demandes/parametrage/destinataires/{regle}"), None)
-            .await
+    pub async fn demandes_retirer_destinataire(
+        &self,
+        regle: Uuid,
+    ) -> Result<ParametrageDemandes, ApiError> {
+        self.appel(
+            Methode::Delete,
+            &format!("/demandes/parametrage/destinataires/{regle}"),
+            None,
+        )
+        .await
     }
 
     /// `GET /demandes/mes` : mes demandes (projection du demandeur).

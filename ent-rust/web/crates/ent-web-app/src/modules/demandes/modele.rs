@@ -64,7 +64,10 @@ pub fn libelle_champ(code: &str) -> String {
 
 /// Saisies (dans l'ordre des champs) vers les valeurs du dépôt. Un champ facultatif vide est omis ; les
 /// références à un objet d'un autre module (`reference`) ne se saisissent pas ici.
-pub fn valeurs_depot(champs: &[ChampGuichet], saisies: &[String]) -> Result<Vec<ChampDepot>, String> {
+pub fn valeurs_depot(
+    champs: &[ChampGuichet],
+    saisies: &[String],
+) -> Result<Vec<ChampDepot>, String> {
     let mut v = Vec::new();
     for (c, brut) in champs.iter().zip(saisies) {
         let s = brut.trim();
@@ -82,8 +85,12 @@ pub fn valeurs_depot(champs: &[ChampGuichet], saisies: &[String]) -> Result<Vec<
         let valeur = match c.genre.as_str() {
             "entier" => ValeurDepot::Entier(s.parse().map_err(|_| invalide())?),
             "decimal" => ValeurDepot::Decimal(s.replace(',', ".")),
-            "date" => ValeurDepot::Date(NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|_| invalide())?),
-            "heure" => ValeurDepot::Heure(NaiveTime::parse_from_str(s, "%H:%M").map_err(|_| invalide())?),
+            "date" => {
+                ValeurDepot::Date(NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|_| invalide())?)
+            }
+            "heure" => {
+                ValeurDepot::Heure(NaiveTime::parse_from_str(s, "%H:%M").map_err(|_| invalide())?)
+            }
             "oui_non" => ValeurDepot::Bool(s == "oui"),
             "liste" => ValeurDepot::Code(s.to_string()),
             _ => ValeurDepot::Texte(s.to_string()),
@@ -250,7 +257,11 @@ mod tests {
             obligatoire,
             choix: vec![],
         };
-        let champs = [c("quantite", "entier", true), c("couleur", "oui_non", false), c("lieu_id", "reference", false)];
+        let champs = [
+            c("quantite", "entier", true),
+            c("couleur", "oui_non", false),
+            c("lieu_id", "reference", false),
+        ];
         assert!(super::valeurs_depot(&champs, &["".into(), "".into(), "".into()]).is_err());
         assert!(super::valeurs_depot(&champs, &["x".into(), "".into(), "".into()]).is_err());
         let v = super::valeurs_depot(&champs, &["3".into(), "oui".into(), "z".into()]).unwrap();

@@ -3,9 +3,7 @@
 
 use chrono::NaiveDate;
 use ent_types::personnels::{ImportPersonnelBody, ResultatImportPersonnelDto};
-use ent_web_ui::{
-    Bouton, ChampTexte, EnTetePage, Selection, Variante, ZoneTexte,
-};
+use ent_web_ui::{Bouton, ChampTexte, EnTetePage, Selection, Variante, ZoneTexte};
 use leptos::prelude::*;
 use leptos_meta::Title;
 

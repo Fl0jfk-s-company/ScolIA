@@ -5,9 +5,7 @@
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use ent_types::personnels::AgentResumeDto;
 use ent_types::remplacements_surveillants::*;
-use ent_web_ui::{
-    Bouton, ChampTexte, EnTetePage, EtatVide, Squelette, Taille, Variante,
-};
+use ent_web_ui::{Bouton, ChampTexte, EnTetePage, EtatVide, Squelette, Taille, Variante};
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
@@ -68,7 +66,8 @@ pub fn PageRemplacementsSurveillants() -> impl IntoView {
 
 #[component]
 fn NouvelleDemande(ecriture: Ecriture) -> impl IntoView {
-    let annuaire = LocalResource::new(|| async { session::client().annuaire_personnel("", "actif").await });
+    let annuaire =
+        LocalResource::new(|| async { session::client().annuaire_personnel("", "actif").await });
     let jour = RwSignal::new(String::new());
     let remplace = RwSignal::new(String::new());
     let mission = RwSignal::new(String::new());
@@ -84,12 +83,20 @@ fn NouvelleDemande(ecriture: Ecriture) -> impl IntoView {
             return;
         };
         let Some(c) = lire_creneaux(&creneaux.get_untracked()) else {
-            erreur.set(Some("Créneaux : par exemple « 08:00-12:00, 13:00-17:00 ».".into()));
+            erreur.set(Some(
+                "Créneaux : par exemple « 08:00-12:00, 13:00-17:00 ».".into(),
+            ));
             return;
         };
-        let limite = format!("{} {}", limite_jour.get_untracked(), limite_heure.get_untracked());
+        let limite = format!(
+            "{} {}",
+            limite_jour.get_untracked(),
+            limite_heure.get_untracked()
+        );
         let Ok(limite) = NaiveDateTime::parse_from_str(&limite, "%Y-%m-%d %H:%M") else {
-            erreur.set(Some("Indiquez la date et l'heure limites de réponse.".into()));
+            erreur.set(Some(
+                "Indiquez la date et l'heure limites de réponse.".into(),
+            ));
             return;
         };
         erreur.set(None);
@@ -175,7 +182,13 @@ fn Demande(d: DemandeRemplacementDto, gestion: bool, ecriture: Ecriture) -> impl
 }
 
 #[component]
-fn Creneau(demande: Uuid, c: CreneauRemplacementDto, gestion: bool, ouverte: bool, ecriture: Ecriture) -> impl IntoView {
+fn Creneau(
+    demande: Uuid,
+    c: CreneauRemplacementDto,
+    gestion: bool,
+    ouverte: bool,
+    ecriture: Ecriture,
+) -> impl IntoView {
     let creneau = c.id;
     let horaire = format!("{} - {}", c.debut.format("%H:%M"), c.fin.format("%H:%M"));
     let repondre = move |disponible: bool| {
@@ -240,7 +253,10 @@ fn Creneau(demande: Uuid, c: CreneauRemplacementDto, gestion: bool, ouverte: boo
 mod tests {
     #[test]
     fn creneaux_saisis() {
-        assert_eq!(super::lire_creneaux("08:00-12:00, 13:00-17:00").map(|v| v.len()), Some(2));
+        assert_eq!(
+            super::lire_creneaux("08:00-12:00, 13:00-17:00").map(|v| v.len()),
+            Some(2)
+        );
         assert!(super::lire_creneaux("8h-12h").is_none());
         assert!(super::lire_creneaux(" ").is_none());
     }

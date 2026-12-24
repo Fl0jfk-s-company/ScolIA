@@ -6,13 +6,13 @@
 
 use chrono::NaiveDate;
 use ent_types::absences_personnels::{
-    AbsenceDto, AnnulerSeanceBody, AppelVolontairesBody, ArretRecuBody, AvisFamillesApercu, ChangerFinBody,
-    CompteursTableauDeBordDto, ConfirmerBody, DecisionBody, DecisionExterneBody, DeclarationDto,
-    DeclarerAbsenceBody, DeposerPieceBody, EcheanceAbsenceDto, EngagementTouche, EnvoyerAvisFamillesBody, ImpactDto,
-    JournalAbsenceDto, LecturePieceDto, LienPieceDto, MaintenirEngagementBody, MessageAbsenceDto,
-    NatureDto, PieceAbsenceDto, PosterMessageBody, PresenceDto, ProchaineEtapeDto, PropositionDto,
-    RefuserSollicitationBody, RequalifierBody, SignalerAbsenceBody, SollicitationDto,
-    SolliciterBody, TableauJourDto,
+    AbsenceDto, AnnulerSeanceBody, AppelVolontairesBody, ArretRecuBody, AvisFamillesApercu,
+    ChangerFinBody, CompteursTableauDeBordDto, ConfirmerBody, DecisionBody, DecisionExterneBody,
+    DeclarationDto, DeclarerAbsenceBody, DeposerPieceBody, EcheanceAbsenceDto, EngagementTouche,
+    EnvoyerAvisFamillesBody, ImpactDto, JournalAbsenceDto, LecturePieceDto, LienPieceDto,
+    MaintenirEngagementBody, MessageAbsenceDto, NatureDto, PieceAbsenceDto, PosterMessageBody,
+    PresenceDto, ProchaineEtapeDto, PropositionDto, RefuserSollicitationBody, RequalifierBody,
+    SignalerAbsenceBody, SollicitationDto, SolliciterBody, TableauJourDto,
 };
 use ent_types::personnels::AgentResumeDto;
 use uuid::Uuid;

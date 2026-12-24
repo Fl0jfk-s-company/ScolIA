@@ -8,8 +8,9 @@
 
 use chrono::{NaiveDate, NaiveTime};
 use ent_types::absences_personnels::{
-    AbsenceDto, AvisFamillesApercu, ChangerFinBody, DecisionBody, DecisionExterneBody, EngagementTouche, EnvoyerAvisFamillesBody, ImpactDto,
-    JournalAbsenceDto, MaintenirEngagementBody, NatureDto, RequalifierBody,
+    AbsenceDto, AvisFamillesApercu, ChangerFinBody, DecisionBody, DecisionExterneBody,
+    EngagementTouche, EnvoyerAvisFamillesBody, ImpactDto, JournalAbsenceDto,
+    MaintenirEngagementBody, NatureDto, RequalifierBody,
 };
 use ent_web_api::{ActionDecision, ApiError};
 use ent_web_ui::{
@@ -745,7 +746,8 @@ fn OngletEngagements(id: Uuid, organisation: bool) -> impl IntoView {
 /// Message aux familles qui avaient rendez-vous : proposé, relu, puis envoyé par une personne.
 #[component]
 fn AvisFamilles(id: Uuid) -> impl IntoView {
-    let apercu = LocalResource::new(move || async move { session::client().absp_avis_familles(id).await });
+    let apercu =
+        LocalResource::new(move || async move { session::client().absp_avis_familles(id).await });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| apercu.refetch()));
     let titre = RwSignal::new(String::new());
     let texte = RwSignal::new(String::new());

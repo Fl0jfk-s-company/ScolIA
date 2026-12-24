@@ -10,8 +10,8 @@ pub mod modele;
 pub mod parametrage;
 
 use ent_types::demandes::{
-    ChampGuichet, DecisionHseDto, DemandeFile, DepotDemandeDto, DepotHseDto, EtatDemandeDto, Guichet,
-    LigneCopiesDto, LigneHseDto, MaDemande, NatureGuichet, SeanceDto, ValidationCopiesDto,
+    ChampGuichet, DecisionHseDto, DemandeFile, DepotDemandeDto, DepotHseDto, EtatDemandeDto,
+    Guichet, LigneCopiesDto, LigneHseDto, MaDemande, NatureGuichet, SeanceDto, ValidationCopiesDto,
 };
 use ent_types::vie_scolaire::EnfantFamilleDto;
 use ent_web_ui::{
@@ -26,9 +26,9 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use modele::{
-    libelle_champ, valeurs_depot, controler_hse, filtrer_natures, heures_vers_quarts, libelle_decision, libelle_etat_copies,
-    libelle_motif_hse, libelle_statut, peut_annuler, quarts_vers_texte, MOTIFS_DECISION,
-    MOTIFS_HSE,
+    controler_hse, filtrer_natures, heures_vers_quarts, libelle_champ, libelle_decision,
+    libelle_etat_copies, libelle_motif_hse, libelle_statut, peut_annuler, quarts_vers_texte,
+    valeurs_depot, MOTIFS_DECISION, MOTIFS_HSE,
 };
 
 // ───────────────────────── Faire une demande (porte unique) ─────────────────────────
@@ -158,7 +158,10 @@ fn FormulaireDepot(
         }
     });
     let champs = nature.champs.clone();
-    let saisies: Vec<RwSignal<String>> = champs.iter().map(|_| RwSignal::new(String::new())).collect();
+    let saisies: Vec<RwSignal<String>> = champs
+        .iter()
+        .map(|_| RwSignal::new(String::new()))
+        .collect();
     let champs_vue: Vec<AnyView> = champs
         .iter()
         .zip(&saisies)
@@ -235,11 +238,15 @@ fn champ_type(c: &ChampGuichet, valeur: RwSignal<String>) -> AnyView {
         "liste" | "oui_non" => {
             let mut options = vec![(String::new(), "Choisir".to_string())];
             if c.genre == "oui_non" {
-                options.extend([("oui".to_string(), "Oui".to_string()), ("non".to_string(), "Non".to_string())]);
+                options.extend([
+                    ("oui".to_string(), "Oui".to_string()),
+                    ("non".to_string(), "Non".to_string()),
+                ]);
             } else {
                 options.extend(c.choix.iter().map(|x| (x.clone(), libelle_champ(x))));
             }
-            view! { <Selection id=id libelle=libelle valeur=valeur options=options requis=requis/> }.into_any()
+            view! { <Selection id=id libelle=libelle valeur=valeur options=options requis=requis/> }
+                .into_any()
         }
         genre => {
             let type_html = match genre {
