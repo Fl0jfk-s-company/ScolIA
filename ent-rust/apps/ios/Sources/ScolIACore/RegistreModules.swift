@@ -54,6 +54,7 @@ public enum RegistreModules {
             .colles,
             MonColloscope.declaration,
             MonBts.declaration,
+            AccueilVisites.declaration,
             .verificationAppels,
             .relancesFamilles,
             .suiviPersonnel,

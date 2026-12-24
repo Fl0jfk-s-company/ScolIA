@@ -76,6 +76,8 @@ pub fn App() -> impl IntoView {
                 // Parcours famille sans compte (S2-3) : publics, hors coquille.
                 <Route path=path!("/web/preinscription") view=modules::inscriptions::PagePreinscription/>
                 <Route path=path!("/web/invitation") view=modules::inscriptions::PageInvitation/>
+                <Route path=path!("/web/rendez-vous-inscription") view=modules::accueil_public::PageRendezVousInscription/>
+                <Route path=path!("/web/portes-ouvertes") view=modules::accueil_public::PagePortesOuvertes/>
                 // Socle 27, lot G3a (F7) : dépôt d'une demande de droits sans compte, public, hors coquille.
                 <Route path=path!("/web/demande-droits") view=modules::rgpd_droits::PageDemandeDroitsPublique/>
                 <ParentRoute path=path!("/web") view=noyau::coquille::AppCoquille>
@@ -210,6 +212,8 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("fiches/doublons") view=modules::eleves_qualite::PageDoublonsEleves/>
                     <Route path=path!("inscriptions") view=modules::inscriptions::PageInscriptions/>
                     <Route path=path!("reinscription") view=modules::inscriptions::PageReinscription/>
+                    <Route path=path!("inscriptions/rendez-vous") view=modules::accueil_public::PageEquipeRendezVous/>
+                    <Route path=path!("portes-ouvertes-equipe") view=modules::accueil_public::PageEquipePortesOuvertes/>
                     <Route path=path!("cahier") view=modules::cahier::PageCahier/>
                     <Route path=path!("cahier/travaux/:id") view=modules::cahier::PageCopies/>
                     <Route path=path!("cahier/cours") view=modules::cahier::PageCahierCours/>

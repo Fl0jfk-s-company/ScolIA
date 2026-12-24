@@ -1,0 +1,226 @@
+//! Socle commun des formulaires publics « rendez-vous d'inscription » et « portes ouvertes » : liens secrets,
+//! file d'envoi (jamais d'envoi dans la transaction métier), invitation iCal.
+
+use chrono::{DateTime, Duration, Utc};
+use ent_auth::{generate_reset_token, hash_token};
+use ent_mail::{MailAttachment, OutgoingMail};
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+use crate::inscriptions::{commit, db};
+use crate::inscriptions_reactions::base_publique;
+use crate::service::{EntDbError, PgEnt};
+use crate::tenant_tx::TenantTx;
+
+/// Essais avant d'abandonner un message (le corps, qui porte le lien, est alors effacé).
+const ESSAIS_MAX: i16 = 5;
+
+/// Un message à mettre en file.
+pub(crate) struct Message<'a> {
+    pub destinataire: &'a str,
+    pub sujet: &'a str,
+    pub corps: String,
+    pub ics: Option<String>,
+}
+
+pub(crate) async fn mettre_en_file(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    m: Message<'_>,
+) -> Result<(), EntDbError> {
+    if m.destinataire.trim().is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "INSERT INTO ent_accueil_public_envoi (id, etablissement_id, destinataire, sujet, corps, ics)
+         VALUES ($1,$2,$3,$4,$5,$6)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(m.destinataire.trim())
+    .bind(m.sujet)
+    .bind(m.corps)
+    .bind(m.ics)
+    .execute(conn)
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
+/// Nouveau lien de gestion pour un rendez-vous (`rdv`) ou une visite (`visite`). Les liens précédents restent
+/// valables jusqu'à leur échéance : une famille garde le courriel qu'elle a sous la main.
+pub(crate) async fn nouveau_lien(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    objet: &str,
+    objet_id: Uuid,
+    jusqu_a: DateTime<Utc>,
+) -> Result<String, EntDbError> {
+    let (brut, empreinte) = generate_reset_token();
+    let expire = jusqu_a.max(Utc::now() + Duration::days(1));
+    sqlx::query(
+        "INSERT INTO ent_accueil_public_jeton (jeton_hash, etablissement_id, objet, objet_id, expire_le)
+         VALUES ($1,$2,$3,$4,$5)",
+    )
+    .bind(empreinte)
+    .bind(etab)
+    .bind(objet)
+    .bind(objet_id)
+    .bind(expire)
+    .execute(conn)
+    .await
+    .map_err(db)?;
+    let page = if objet == "rdv" {
+        "rendez-vous-inscription"
+    } else {
+        "portes-ouvertes"
+    };
+    // Fragment (`#`) : le secret ne part ni dans les journaux du serveur ni dans l'en-tête Referer.
+    Ok(format!(
+        "{}/web/{page}#lien={brut}",
+        base_publique().trim_end_matches('/')
+    ))
+}
+
+fn ics_texte(s: &str) -> String {
+    s.replace('\\', "\\\\")
+        .replace(';', "\\;")
+        .replace(',', "\\,")
+        .replace('\r', "")
+        .replace('\n', "\\n")
+}
+
+/// Invitation iCal d'un événement (instants en UTC).
+pub(crate) fn invitation_ics(
+    uid: Uuid,
+    debut: DateTime<Utc>,
+    fin: DateTime<Utc>,
+    titre: &str,
+    lieu: &str,
+) -> String {
+    let d = |t: DateTime<Utc>| t.format("%Y%m%dT%H%M%SZ").to_string();
+    [
+        "BEGIN:VCALENDAR".to_string(),
+        "VERSION:2.0".into(),
+        "PRODID:-//ScolIA//Accueil//FR".into(),
+        "METHOD:PUBLISH".into(),
+        "BEGIN:VEVENT".into(),
+        format!("UID:{uid}@scolia"),
+        format!("DTSTAMP:{}", d(Utc::now())),
+        format!("DTSTART:{}", d(debut)),
+        format!("DTEND:{}", d(fin)),
+        format!("SUMMARY:{}", ics_texte(titre)),
+        format!("LOCATION:{}", ics_texte(lieu)),
+        "END:VEVENT".into(),
+        "END:VCALENDAR".into(),
+    ]
+    .join("\r\n")
+        + "\r\n"
+}
+
+impl PgEnt {
+    /// Établissement d'un lien (adresse sans établissement connu, mode souple) ; `None` si inconnu.
+    pub async fn etablissement_du_lien_public(
+        &self,
+        jeton: &str,
+    ) -> Result<Option<Uuid>, EntDbError> {
+        if jeton.trim().is_empty() || jeton.len() > 256 {
+            return Ok(None);
+        }
+        let r: Option<(Uuid,)> = sqlx::query_as(
+            "SELECT etablissement_id FROM ent_accueil_public_jeton WHERE jeton_hash = $1",
+        )
+        .bind(hash_token(jeton.trim()))
+        .fetch_optional(self.pool())
+        .await
+        .map_err(db)?;
+        Ok(r.map(|r| r.0))
+    }
+
+    /// Objet désigné par un lien valable de cet établissement. Inconnu et périmé : même réponse.
+    pub(crate) async fn objet_du_lien(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        objet: &str,
+        jeton: &str,
+    ) -> Result<Uuid, EntDbError> {
+        let r: Option<(Uuid,)> = if jeton.len() > 256 {
+            None
+        } else {
+            sqlx::query_as(
+                "SELECT objet_id FROM ent_accueil_public_jeton
+                  WHERE jeton_hash = $1 AND etablissement_id = $2 AND objet = $3 AND expire_le > now()",
+            )
+            .bind(hash_token(jeton.trim()))
+            .bind(etab)
+            .bind(objet)
+            .fetch_optional(conn)
+            .await
+            .map_err(db)?
+        };
+        r.map(|r| r.0)
+            .ok_or(EntDbError::Domain(domain_eleve::DomainError::NotFound))
+    }
+
+    /// Expédie les messages en file. Un échec repousse l'essai ; après cinq essais le message est abandonné.
+    pub async fn expedier_envois_accueil_public(&self, limite: i64) -> Result<usize, EntDbError> {
+        let lignes: Vec<(Uuid, Uuid, String, String, String, Option<String>)> = sqlx::query_as(
+            "UPDATE ent_accueil_public_envoi
+                SET tentatives = tentatives + 1,
+                    prochain_essai = now() + make_interval(mins => 5 * (tentatives + 1))
+              WHERE id IN (SELECT id FROM ent_accueil_public_envoi
+                            WHERE statut = 'a_envoyer' AND prochain_essai <= now()
+                            ORDER BY prochain_essai LIMIT $1 FOR UPDATE SKIP LOCKED)
+          RETURNING id, etablissement_id, destinataire, sujet, corps, ics",
+        )
+        .bind(limite)
+        .fetch_all(self.pool())
+        .await
+        .map_err(db)?;
+        let mut envoyes = 0;
+        for (id, etab, to, subject, body_text, ics) in lignes {
+            let attachments = ics
+                .map(|i| {
+                    vec![MailAttachment {
+                        filename: "rendez-vous.ics".into(),
+                        mime: "text/calendar; charset=utf-8".into(),
+                        bytes: i.into_bytes(),
+                    }]
+                })
+                .unwrap_or_default();
+            let r = self
+                .mailer()
+                .send(OutgoingMail {
+                    to,
+                    subject,
+                    body_text,
+                    attachments,
+                })
+                .await;
+            let ok = matches!(r, Ok(ref recu) if self.envoi_reussi(recu));
+            if ok {
+                envoyes += 1;
+            } else {
+                tracing::warn!("accueil public : message non envoyé");
+            }
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            sqlx::query(
+                "UPDATE ent_accueil_public_envoi
+                    SET statut = CASE WHEN $3 THEN 'envoye' WHEN tentatives >= $4 THEN 'echec' ELSE statut END,
+                        envoye_le = CASE WHEN $3 THEN now() END,
+                        corps = CASE WHEN $3 OR tentatives >= $4 THEN '' ELSE corps END
+                  WHERE id = $1 AND etablissement_id = $2",
+            )
+            .bind(id)
+            .bind(etab)
+            .bind(ok)
+            .bind(ESSAIS_MAX)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            commit(tx).await?;
+        }
+        Ok(envoyes)
+    }
+}

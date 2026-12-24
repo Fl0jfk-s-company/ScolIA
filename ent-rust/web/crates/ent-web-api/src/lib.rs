@@ -89,6 +89,7 @@ mod frm;
 mod imports_sts;
 mod inclusion;
 mod individu;
+mod accueil_public;
 mod inscriptions;
 mod inscriptions_decisions;
 mod inscriptions_pieces;
@@ -323,6 +324,8 @@ pub use ent_types::finances as types_finances;
 /// Types des comptes payeurs (socle 24, F1 et F2), partagés avec `ent-api`.
 pub use ent_types::finances_comptes as finances_comptes_types;
 /// Types des inscriptions (S2-3), partagés avec `ent-api`.
+pub use accueil_public::{adresse_export_portes_ouvertes, adresse_planning_portes_ouvertes, ClientAccueilPublic};
+pub use ent_types::accueil_public as types_accueil_public;
 pub use ent_types::inscriptions as types_inscriptions;
 pub use ent_types::inscriptions_decisions as types_inscriptions_decisions;
 pub use ent_types::inscriptions_pieces as types_inscriptions_pieces;

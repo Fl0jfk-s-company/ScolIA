@@ -339,6 +339,9 @@ async fn run_api() {
                     Ok(_) => {}
                     Err(e) => tracing::warn!("publication des décisions d'inscription : {e}"),
                 }
+                if let Err(e) = ent.expedier_envois_accueil_public(50).await {
+                    tracing::warn!("expédition des envois d'accueil : {e}");
+                }
                 if let Err(e) = ent.expedier_envois_inscriptions(50).await {
                     tracing::warn!("expédition des envois d'inscription : {e}");
                 }
@@ -346,6 +349,20 @@ async fn run_api() {
             }
         })
     });
+    // Rendez-vous d'inscription : reconfirmation N jours avant (réglage par direction), une seule fois par rendez-vous.
+    if distributeur_actif() {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                match ent.demander_reconfirmations_rdv_insc().await {
+                    Ok(n) if n > 0 => tracing::info!(n, "reconfirmations de rendez-vous demandées"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("reconfirmation des rendez-vous : {e}"),
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
     // S2-5 (ADM-04) : balayage des délégations échues (enregistre l'expiration et publie
     // `delegation.expiree` une fois). Les droits, eux, s'éteignent par la date seule.
     {

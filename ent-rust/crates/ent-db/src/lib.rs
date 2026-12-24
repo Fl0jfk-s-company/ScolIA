@@ -29,6 +29,9 @@ mod espaces_service;
 pub mod espaces_taches;
 mod assiduite_as14;
 mod assiduite_as6;
+pub mod accueil_public;
+pub mod portes_ouvertes;
+pub mod rdv_inscription;
 pub mod assiduite_as7;
 pub mod assiduite_as8;
 pub mod assiduite_as9;
@@ -1313,6 +1316,8 @@ mod tests_famille_restreinte;
 mod tests_securite_attributions;
 #[cfg(all(test, feature = "labo"))]
 mod tests_securite_lectures;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_public;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inscriptions;
 #[cfg(all(test, feature = "labo"))]

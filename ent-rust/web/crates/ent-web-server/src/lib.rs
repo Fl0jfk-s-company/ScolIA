@@ -211,6 +211,23 @@ async fn routeur_complet_avec(taches: bool) -> Result<(Router, SocketAddr), Stri
                 .distributeur(ent_db::outbox::ConfigDistribution::default()),
         );
         std::mem::drop(d.clone().lancer());
+        // Rendez-vous d'inscription et portes ouvertes : envois en file, puis reconfirmations une fois par heure.
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            let mut tour: u32 = 0;
+            loop {
+                if tour % 720 == 0 {
+                    if let Err(e) = ent.demander_reconfirmations_rdv_insc().await {
+                        eprintln!("reconfirmation des rendez-vous d'inscription : {e}");
+                    }
+                }
+                tour = tour.wrapping_add(1);
+                if let Err(e) = ent.expedier_envois_accueil_public(50).await {
+                    eprintln!("expédition des envois d'accueil : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            }
+        });
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
