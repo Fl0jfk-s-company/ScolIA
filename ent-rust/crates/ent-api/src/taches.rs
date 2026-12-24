@@ -85,15 +85,29 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                match ent.ouvrir_demandes_partout().await {
-                    Ok(n) if n > 0 => tracing::info!(demarches = n, "démarches ouvertes par défaut"),
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("ouverture des démarches : {e}"),
+                let r = ent
+                    .tache_de_fond("demandes.ouverture", &instance_id(), || async {
+                        let n = ent.ouvrir_demandes_partout().await?;
+                        if n > 0 {
+                            tracing::info!(demarches = n, "démarches ouvertes par défaut");
+                        }
+                        Ok(n as i64)
+                    })
+                    .await;
+                if let Err(e) = r {
+                    tracing::warn!("ouverture des démarches : {e}");
                 }
-                match ent.purger_demandes_partout().await {
-                    Ok(n) if n > 0 => tracing::info!(demandes = n, "demandes échues purgées"),
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("purge des demandes : {e}"),
+                let r = ent
+                    .tache_de_fond("demandes.purge", &instance_id(), || async {
+                        let n = ent.purger_demandes_partout().await?;
+                        if n > 0 {
+                            tracing::info!(demandes = n, "demandes échues purgées");
+                        }
+                        Ok(i64::from(n))
+                    })
+                    .await;
+                if let Err(e) = r {
+                    tracing::warn!("purge des demandes : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(600)).await;
             }
