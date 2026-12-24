@@ -884,17 +884,18 @@ fn Gestes(
                         options=vec![
                             ("code_courriel".to_string(), "Code envoyé au courriel du dossier".to_string()),
                             ("piece".to_string(), "Pièce d'identité consultée".to_string()),
-                            ("mandat".to_string(), "Mandat".to_string()),
+                            ("mandat".to_string(), "Mandat écrit et pièce d'identité du mandataire".to_string()),
                             ("session_forte".to_string(), "Connexion de la personne".to_string()),
                         ]/>
                     <ChampTexte id="rgpd-g-note".to_string() libelle="Note de vérification (facultative)".to_string()
                         valeur=note_identite/>
                     <ChampTexte id="rgpd-g-piece".to_string()
-                        libelle="Référence de la pièce d'identité (mode « pièce »)".to_string()
+                        libelle="Référence de la pièce au coffre (pièce d'identité ou mandat)".to_string()
                         valeur=piece_ref
-                        aide="Identifiant de la pièce déposée au coffre de l'établissement (type « pièce d'identité »).".to_string()/>
+                        aide="Identifiant de la pièce déposée au coffre de l'établissement (type « pièce d'identité »). Pour un mandat, déposez ensemble l'écrit signé et la pièce d'identité du mandataire.".to_string()/>
                     <p class="texte-attenue">
-                        "Une pièce enregistrée ici est détruite à la clôture ; seule la mention de la vérification reste."
+                        "Une pièce enregistrée ici est détruite à la clôture ; seule la mention de la vérification reste. Sauf réglage contraire \
+                         de l'établissement, une autre personne assemblera ensuite l'extrait."
                     </p>
                     <Bouton variante=Variante::Secondaire
                         desactive=Signal::derive(move || ecriture.en_cours.get())
@@ -907,7 +908,7 @@ fn Gestes(
                                 mode: mode.get(),
                                 reussie: true,
                                 note: Some(note_identite.get()).filter(|n| n.trim().len() >= 3),
-                                piece_document_id: piece.filter(|_| mode.get() == "piece"),
+                                piece_document_id: piece.filter(|_| matches!(mode.get().as_str(), "piece" | "mandat")),
                             };
                             ecriture.lancer(async move {
                                 session::client().rgpd_verifier_identite(id, &b).await

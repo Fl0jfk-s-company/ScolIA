@@ -34,6 +34,8 @@ pub const GESTES_SENSIBLES: &[&str] = &[
     "/comptabilite/ecritures/valider",
     "/comptabilite/fournisseurs/iban/**",
     "/comptabilite/fournisseurs/*/iban",
+    // Une fusion confirmée peut reprendre le compte bancaire du doublon.
+    "/comptabilite/fournisseurs/fusions/**",
     "/comptabilite/achats/factures/*/bon-a-payer",
     "/comptabilite/notes-frais/*/valider",
     "/comptabilite/notes-frais/*/comptabiliser",
@@ -45,6 +47,7 @@ pub const GESTES_SENSIBLES: &[&str] = &[
     "/comptabilite/regies/*/restitution",
     "/comptabilite/pieces/*/valider",
     "/comptabilite/exercices/*/cloturer",
+    "/comptabilite/exercices/*/sceller",
     "/finances/factures/*/avoir",
     "/rh/salaries/*/iban",
     "/rh/iban-demandes",

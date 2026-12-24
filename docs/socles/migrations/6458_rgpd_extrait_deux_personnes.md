@@ -1,0 +1,1 @@
+**6458** `rgpd_extrait_deux_personnes` (socle 27, R-RG42) : colonne `rgp_reglage.extrait_deux_personnes` (1 par défaut) : la personne qui a établi l'identité du demandeur n'assemble pas elle-même l'extrait d'accès. Additive et rejouable.

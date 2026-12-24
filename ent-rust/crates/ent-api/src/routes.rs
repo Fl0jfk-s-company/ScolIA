@@ -2871,6 +2871,7 @@ async fn upsert_oidc_provider(
         .ent
         .upsert_oidc_provider_for_actor(
             session.etablissement_id,
+            session.user_id,
             &session.role,
             ent_db::OidcProviderParams {
                 slug: body.slug,

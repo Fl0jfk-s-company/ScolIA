@@ -149,6 +149,17 @@ async fn decisions_et_variables_posees() {
         )
         .await,
     );
+    // R-RH62 : habilitée à poser des variables, une personne n'en pose pas sur sa propre paie, même décidées par une autre.
+    donner(&ent, c.etab, cast.prof.user_id, &["paie.variables.gerer"]).await;
+    for corps in [
+        pose(s.id, "prime", None, Some(d.id), None),
+        pose(s.id, "indemnite_transport", Some(5_000), None, Some("abonnement")),
+    ] {
+        interdit(
+            ent.rh_poser_variable_a(c.etab, cast.prof.user_id, "enseignant", p.id, &corps, t(7, 10))
+                .await,
+        );
+    }
     // Une prime sans décision, ou avec la décision d'un autre, est refusée.
     invalide(
         ent.rh_poser_variable_a(

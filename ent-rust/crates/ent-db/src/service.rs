@@ -2776,6 +2776,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
     pub async fn upsert_oidc_provider_for_actor(
         &self,
         etablissement_id: Uuid,
+        actor_user_id: Uuid,
         actor_role: &str,
         params: OidcProviderParams,
     ) -> Result<OidcProviderRow, EntDbError> {
@@ -2841,7 +2842,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             .await?;
         self.audit_acces(
             etablissement_id,
-            None,
+            Some(actor_user_id),
             "",
             actor_role,
             "oidc_provider_config",

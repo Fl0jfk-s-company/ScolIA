@@ -10189,6 +10189,7 @@ async fn explorer_sso_oidc(
     let provider = ent
         .upsert_oidc_provider_for_actor(
             etab,
+            user.id,
             Role::Direction.as_str(),
             ent_db::OidcProviderParams {
                 slug: "annuaire".into(),

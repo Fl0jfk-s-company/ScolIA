@@ -611,6 +611,7 @@ mod comptabilite_notes_frais;
 mod comptabilite_justificatifs;
 mod comptabilite_recurrences;
 mod comptabilite_fournisseurs;
+mod comptabilite_fusions;
 mod comptabilite_lecture;
 mod comptabilite_pieces;
 mod comptabilite_plan;
