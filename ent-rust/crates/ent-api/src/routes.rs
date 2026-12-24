@@ -1121,6 +1121,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::paiements_pilotage::routes());
     // Procédures de surendettement (socle 25, lot P13 : `paiements_surendettement.rs`).
     let r = r.merge(crate::paiements_surendettement::routes());
+    // Établissement public : régie, transmission à l'agent comptable, organismes payeurs (socle 25, lot P14 : `paiements_public.rs`).
+    let r = r.merge(crate::paiements_public::routes());
     // Caisses (socle 25, lot P1a : `paiements_caisse.rs`).
     let r = r.merge(crate::paiements_caisse::routes());
     // Règlements, reçus et quittances (socle 25, lot P1d : `paiements_reglement.rs`).

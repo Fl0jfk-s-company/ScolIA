@@ -143,6 +143,7 @@ pub mod recherche;
 pub mod recouvrement;
 pub mod recuperation;
 pub mod referentiel_admin;
+pub mod regie_publique;
 pub mod registre_courrier;
 pub mod reglements;
 pub mod remplacements;
