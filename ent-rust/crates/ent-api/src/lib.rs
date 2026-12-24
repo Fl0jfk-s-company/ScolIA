@@ -63,6 +63,7 @@ mod finances_comptes;
 mod finances_grilles;
 mod imports_siecle;
 mod imports_sts;
+mod imports_sts_agents;
 mod inscriptions;
 mod inscriptions_decisions;
 mod inscriptions_pieces;

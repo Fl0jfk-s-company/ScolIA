@@ -30,6 +30,14 @@ pub fn routes() -> Router<AppState> {
             "/personnels/fonctions",
             get(fonctions_catalogue).post(creer_fonction),
         )
+        .route(
+            "/imports/sts-agents/apercu",
+            post(crate::imports_sts_agents::apercu).layer(axum::extract::DefaultBodyLimit::max(10 * 1024 * 1024)),
+        )
+        .route(
+            "/imports/sts-agents/appliquer",
+            post(crate::imports_sts_agents::appliquer).layer(axum::extract::DefaultBodyLimit::max(10 * 1024 * 1024)),
+        )
         .route("/personnels/agents", post(creer_agent))
         .route("/personnels/agents/{id}", get(fiche))
         .route("/personnels/agents/{id}/identite", put(modifier_identite))
