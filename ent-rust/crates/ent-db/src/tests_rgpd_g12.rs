@@ -394,7 +394,7 @@ async fn g12_le_gel_et_la_destruction_ne_se_croisent_pas() {
 async fn g12_l_effacement_des_avis_garde_absences_sante_et_argent() {
     let Some((ent, cast)) = labo().await else { return };
     let (etab, dir, adm) = (cast.etablissement_id, cast.direction.user_id, cast.administratif.user_id);
-    let (vise, parent) = (cast.eleve_tom_id, cast.parent.user_id);
+    let (vise, parent) = (cast.eleve_tom_id, cast.parent_tom.user_id);
     const UN: &str = "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND eleve_id = $2 AND destinataire_user_id = $3 AND kind = ";
     let gardes = ["absence_constatee", "vie_scolaire.absence_inquietante", "retard", "sante.passage_infirmerie",
                   "infirmerie_passage", "accueil_sortie", "regie", "facture.emise", "nature_inconnue"];
