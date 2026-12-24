@@ -53,12 +53,12 @@ mod comptabilite_recurrences;
 mod comptabilite_regie;
 mod comptabilite_reglementaire;
 mod comptabilite_tresorerie;
+mod courriers;
 mod demandes;
 mod discipline_d1;
 mod discipline_d2;
 mod discipline_d3;
 mod discipline_vs;
-mod courriers;
 mod documents_coffre;
 mod documents_courrier;
 mod documents_identite;
@@ -203,12 +203,12 @@ pub use communication::{
     FilMessages, LibelleEleve, MessageFil, ModeleMessage, PieceMessage,
 };
 pub use communication_suivi::{FilNonTraite, LienAVerifier, NotificationRecue, ReglagePlageCalme};
+pub use courriers::{
+    ApercuCourrier, ChampCourrier, CibleCourrier, CourrierPrepare, DemandeCourrier,
+    DestinataireCourrier, ModeleCourrier, ReglageCourrier, TableCourrier,
+};
 pub use dispenses_presence::{
     CibleDispensePresence, DemandeDispensePresence, DispensePresence, ADRESSE_DISPENSES,
-};
-pub use courriers::{
-    ApercuCourrier, ChampCourrier, CibleCourrier, CourrierPrepare, DemandeCourrier, DestinataireCourrier,
-    ModeleCourrier, ReglageCourrier, TableCourrier,
 };
 pub use documents_coffre::{lien_export_coffre, lien_fichier_coffre};
 pub use dossier::ResultatLien;

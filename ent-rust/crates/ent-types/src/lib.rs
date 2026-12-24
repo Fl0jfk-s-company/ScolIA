@@ -13,7 +13,6 @@
 //!   avec réexport des noms dans `ent-api/src/dto.rs` et un trait de conversion local
 //!   (`VersDto`), voir la proposition.
 
-pub mod bulletin_reglages;
 pub mod absences_personnels;
 pub mod acces_traces;
 pub mod accueil;
@@ -23,6 +22,7 @@ pub mod appel;
 pub mod assiduite;
 pub mod auth;
 pub mod automatismes;
+pub mod bulletin_reglages;
 pub mod cahier;
 pub mod cahier_c10;
 pub mod cahier_c2;
