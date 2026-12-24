@@ -775,6 +775,21 @@ impl PgEnt {
                         .execute(&mut *tx)
                         .await
                         .map_err(db)?;
+                        // Montée : les options de l'année suivent, à valider (EQ071).
+                        if source == "montee" {
+                            let niveau: Option<Uuid> = sqlx::query_scalar(
+                                "SELECT niveau_id FROM ent_classe WHERE etablissement_id = $1 AND id = $2",
+                            )
+                            .bind(e)
+                            .bind(classe_id)
+                            .fetch_one(&mut *tx)
+                            .await
+                            .map_err(db)?;
+                            crate::options_reconduites::reconduire_enseignements_tx(
+                                &mut tx, e, eleve_id, annee_id, niveau, Some(a.user_id),
+                            )
+                            .await?;
+                        }
                     }
                 }
             }

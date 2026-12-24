@@ -38,6 +38,25 @@ impl ApiClient {
     }
 
     /// Brouillon de l'année suivante, copié de cette campagne.
+    /// `GET /inscriptions/invitations/a-renvoyer`.
+    pub async fn invitations_a_renvoyer(&self) -> Result<Vec<InvitationARenvoyerDto>, ApiError> {
+        self.appel(Methode::Get, "/inscriptions/invitations/a-renvoyer", None)
+            .await
+    }
+
+    pub async fn renvoyer_invitation(
+        &self,
+        id: Uuid,
+        body: &RenvoiInvitationBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/invitations/{id}/renvoyer"),
+            Some(corps(body)?),
+        )
+        .await
+    }
+
     pub async fn reprendre_campagne(&self, id: Uuid) -> Result<CampagneDto, ApiError> {
         self.appel(
             Methode::Post,

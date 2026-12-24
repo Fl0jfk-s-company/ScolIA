@@ -2386,6 +2386,25 @@ Vous pouvez les déposer depuis l'espace de préinscription de l'établissement.
             actor,
         )
         .await?;
+        // Réinscription : les options de l'année sont proposées pour la suivante, à valider.
+        if d.nature == "reinscription" {
+            let cible: Option<(Uuid, Option<Uuid>)> = sqlx::query_as(
+                "SELECT an.id, (SELECT n.id FROM ent_niveau n WHERE n.etablissement_id = $1 AND n.code = $3)
+                   FROM ent_annee_scolaire an WHERE an.etablissement_id = $1 AND an.libelle = $2",
+            )
+            .bind(etab)
+            .bind(&campagne.0)
+            .bind(niveau.as_deref())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+            if let Some((annee_id, niveau_id)) = cible {
+                crate::options_reconduites::reconduire_enseignements_tx(
+                    &mut tx, etab, eleve_id, annee_id, niveau_id, Some(actor),
+                )
+                .await?;
+            }
+        }
         // Régime demandé différent : programmé au premier jour de l'année visée, avant la
         // facturation (qui lit l'historique daté).
         crate::bascule_regime::programmer_tx(

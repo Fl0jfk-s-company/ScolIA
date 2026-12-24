@@ -113,6 +113,8 @@ pub fn routes() -> Router<AppState> {
             "/inscriptions/propositions/{id}/accepter-au-guichet",
             post(accepter_au_guichet),
         )
+        .route("/inscriptions/propositions/{id}/rappeler", post(rappeler_proposition))
+        .route("/inscriptions/propositions/{id}/prolonger", post(prolonger_proposition))
         .route(
             "/inscriptions/propositions/{id}/constater-expiration",
             post(constater_expiration),
@@ -639,6 +641,36 @@ async fn constater_expiration(
         state
             .ent
             .constater_expiration_for_actor(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn rappeler_proposition(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<PropositionDto>> {
+    Ok(Json(
+        state
+            .ent
+            .rappeler_proposition_for_actor(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn prolonger_proposition(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    b: Result<Json<ProlongerPropositionBody>, JsonRejection>,
+) -> Res<Json<PropositionDto>> {
+    let b = corps(b)?;
+    Ok(Json(
+        state
+            .ent
+            .prolonger_proposition_for_actor(s.etablissement_id, s.user_id, &s.role, id, b.jusquau, Utc::now())
             .await
             .map_err(map)?,
     ))

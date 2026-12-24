@@ -14,6 +14,7 @@
 mod decisions;
 mod departs;
 mod famille;
+mod invitations;
 mod lot;
 pub mod modele;
 pub mod modele_decisions;
@@ -84,6 +85,7 @@ pub fn PageInscriptions() -> impl IntoView {
                 {move || choisie.get().map(|c| view! { <DossiersCampagne campagne_id=c/> })}
                 <lot::RelancesFamilles/>
                 <departs::SectionDeparts/>
+                <invitations::SectionInvitations/>
             }.into_any(),
         }}
     }

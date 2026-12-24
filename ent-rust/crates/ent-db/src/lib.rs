@@ -792,6 +792,8 @@ pub mod documents_pieces_dossier;
 pub mod inscriptions_accords;
 pub mod inscriptions_reactions;
 mod inscriptions_reprise;
+mod suivi_inscriptions;
+mod options_reconduites;
 pub mod imports;
 pub mod imports_sts;
 // Finances reliées (socle 2, lot S2-9).

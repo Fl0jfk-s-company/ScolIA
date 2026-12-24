@@ -794,6 +794,24 @@ pub struct RelanceFamillesDto {
     pub echecs: Vec<String>,
 }
 
+/// Invitation de responsable restée sans suite, à renvoyer (EQ055).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InvitationARenvoyerDto {
+    pub id: Uuid,
+    pub eleve: String,
+    pub responsable: String,
+    pub email: String,
+    pub expire_le: chrono::DateTime<chrono::Utc>,
+    pub expiree: bool,
+}
+
+/// Renvoi d'une invitation ; `email` corrige l'adresse (un nouveau lien est alors créé).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct RenvoiInvitationBody {
+    #[serde(default)]
+    pub email: Option<String>,
+}
+
 // ---------------------------------------------------------------------------
 // Import (IOP-01 format ScolIA documenté, IOP-04 rejets)
 // ---------------------------------------------------------------------------

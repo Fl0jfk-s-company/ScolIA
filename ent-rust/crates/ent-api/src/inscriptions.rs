@@ -40,6 +40,8 @@ pub fn routes() -> Router<AppState> {
         .route("/inscriptions/campagnes/{id}/ouvrir", post(ouvrir_campagne))
         .route("/inscriptions/campagnes/{id}/fermer", post(fermer_campagne))
         .route("/inscriptions/campagnes/{id}/reprendre", post(reprendre_campagne))
+        .route("/inscriptions/invitations/a-renvoyer", get(invitations_a_renvoyer))
+        .route("/inscriptions/invitations/{id}/renvoyer", post(renvoyer_invitation))
         .route(
             "/inscriptions/campagnes/{id}/offres",
             get(offres).post(creer_offre),
@@ -240,6 +242,33 @@ async fn modifier_campagne(
             .await
             .map_err(map)?,
     ))
+}
+
+async fn invitations_a_renvoyer(
+    State(state): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<InvitationARenvoyerDto>>> {
+    Ok(Json(
+        state
+            .ent
+            .invitations_a_renvoyer_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn renvoyer_invitation(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<RenvoiInvitationBody>,
+) -> Res<Json<()>> {
+    state
+        .ent
+        .renvoyer_invitation_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+        .await
+        .map_err(map)?;
+    Ok(Json(()))
 }
 
 async fn reprendre_campagne(

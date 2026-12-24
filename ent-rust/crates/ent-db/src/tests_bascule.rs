@@ -642,3 +642,160 @@ async fn depart_et_relances_respectent_autorite_et_interdictions() {
     .unwrap();
     assert!(!relance().await.contains(&mail_lea));
 }
+
+/// EQ065 et EQ071 : le déménagement suit les fiches sans écraser une adresse à soi ; les options de
+/// l'année sont proposées pour la suivante sans toucher un choix déjà fait.
+#[tokio::test]
+async fn demenagement_et_options_reconduites() {
+    use crate::tests_inscriptions::{dir, labo};
+    use ent_types::dossier_foyers::{AdresseFoyerBody, AdresseSaisie};
+    let Some((ent, c)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let etab = c.etablissement_id;
+    let (d, dr) = dir(&c);
+    let pool = ent.pool_verif().clone();
+    let foyer = c.foyer_lea_id;
+    let demenager = |voie: &'static str, effet: chrono::NaiveDate| {
+        let ent = &ent;
+        async move {
+            ent.foyer_demenager_for_actor(
+                etab,
+                d,
+                dr,
+                foyer,
+                &AdresseFoyerBody {
+                    adresse: AdresseSaisie {
+                        voie: Some(voie.into()),
+                        code_postal: Some("75001".into()),
+                        commune_libelle: Some("Paris".into()),
+                        ..Default::default()
+                    },
+                    usage: None,
+                    date_effet: Some(effet),
+                    personnes: None,
+                },
+            )
+            .await
+            .unwrap()
+        }
+    };
+    let jour = domain_eleve::horloge::jour_paris();
+    // Trois membres : les responsables de Tom et de Léa et l'élève.
+    let ajoutes = sqlx::query(
+        "INSERT INTO ent_foyer_membre (id, etablissement_id, foyer_id, personne_id, du)
+         SELECT gen_random_uuid(), $1, $2, p.id, current_date - 400 FROM (
+             SELECT id FROM ent_personne
+              WHERE etablissement_id = $1 AND fusionnee_dans IS NULL
+                AND NOT EXISTS (SELECT 1 FROM ent_foyer_membre m WHERE m.personne_id = ent_personne.id)
+              ORDER BY id LIMIT 3) p",
+    )
+    .bind(etab)
+    .bind(foyer)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(ajoutes.rows_affected() > 1);
+    let membres: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT personne_id FROM ent_foyer_membre WHERE foyer_id = $1 AND au IS NULL ORDER BY personne_id",
+    )
+    .bind(foyer)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert!(!membres.is_empty());
+    sqlx::query("UPDATE ent_personne SET adresse = NULL WHERE id = ANY($1)")
+        .bind(&membres)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM ent_foyer_adresse WHERE foyer_id = $1")
+        .bind(foyer)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let e = demenager("1 rue Ancienne", jour - Duration::days(30)).await;
+    assert_eq!(e.fiches_mises_a_jour, membres.len() as i64);
+    sqlx::query("UPDATE ent_personne SET adresse = 'Boîte postale 7' WHERE id = $1")
+        .bind(membres[0])
+        .execute(&pool)
+        .await
+        .unwrap();
+    let e = demenager("2 rue Neuve", jour).await;
+    assert_eq!(e.fiches_mises_a_jour, membres.len() as i64 - 1);
+    let adresses: Vec<String> = sqlx::query_scalar("SELECT adresse FROM ent_personne WHERE id = ANY($1) ORDER BY id")
+        .bind(&membres)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(adresses[0], "Boîte postale 7");
+    assert!(adresses[1..].iter().all(|a| a == "2 rue Neuve, 75001 Paris"), "{adresses:?}");
+
+    // Options : une offre reconduite sous le même code, une disparue, une du tronc commun.
+    let source: Uuid = sqlx::query_scalar("SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante")
+        .bind(etab)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let cible = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_annee_scolaire (id, etablissement_id, libelle, date_debut, date_fin, courante)
+         VALUES ($1, $2, '2091-2092', '2091-09-01', '2092-07-05', false)",
+    )
+    .bind(cible)
+    .bind(etab)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let eleve = c.eleve_lea_id;
+    for (code, modalite, suivie) in [("LATIN", "option_facultative", true), ("GREC", "option_facultative", false), ("MATHS", "commun", true)] {
+        for (annee, existe) in [(source, true), (cible, suivie)] {
+            if !existe {
+                continue;
+            }
+            sqlx::query(
+                "INSERT INTO ent_offre_enseignement (id, etablissement_id, annee_id, code, libelle, modalite)
+                 VALUES ($1, $2, $3, $4, $4, $5)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(etab)
+            .bind(annee)
+            .bind(code)
+            .bind(modalite)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        sqlx::query(
+            "INSERT INTO ent_eleve_enseignement (id, etablissement_id, annee_id, eleve_id, offre_id, etat, debut_le)
+             SELECT gen_random_uuid(), $1, $2, $3, id, 'accepte', current_date FROM ent_offre_enseignement
+              WHERE etablissement_id = $1 AND annee_id = $2 AND code = $4",
+        )
+        .bind(etab)
+        .bind(source)
+        .bind(eleve)
+        .bind(code)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    for attendu in [1, 0] {
+        let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+        let n = crate::options_reconduites::reconduire_enseignements_tx(&mut tx, etab, eleve, cible, None, Some(d))
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(n, attendu);
+    }
+    let choisis: Vec<String> = sqlx::query_scalar(
+        "SELECT o.code FROM ent_eleve_enseignement e JOIN ent_offre_enseignement o ON o.id = e.offre_id
+          WHERE e.eleve_id = $1 AND e.annee_id = $2 AND e.etat = 'choisi'",
+    )
+    .bind(eleve)
+    .bind(cible)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(choisis, ["LATIN"]);
+}
