@@ -19921,7 +19921,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             | copilote::Intention::Retards { .. }
             | copilote::Intention::Moyennes { .. }
             | copilote::Intention::ElevesEnDifficulte { .. }
-            | copilote::Intention::Impayes { .. }) => {
+            | copilote::Intention::Impayes { .. }
+            | copilote::Intention::AppelsManquants) => {
                 let (reponse, v) = self
                     .copilote_agreger(etablissement_id, actor_user_id, role, question, jour, i)
                     .await?;

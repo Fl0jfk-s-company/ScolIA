@@ -192,6 +192,8 @@ pub enum Intention {
     SansCompte,
     /// Alertes CPE ouvertes.
     AlertesCpe,
+    /// Séances du jour sans appel fait, ou dont l'appel n'a pas été clos.
+    AppelsManquants,
     /// Besoins éducatifs particuliers (PAP, PPS, aménagements, AESH…) : toujours refusé, sans lecture
     /// (socle 35, IN0 et R-INC19 : aucune IA sur une donnée qui révèle un handicap ou un trouble).
     BesoinsParticuliers,
@@ -257,6 +259,7 @@ pub const CAPACITES: &[&str] = &[
     "Factures impayées ? (reste dû) Impayés des familles de 6e ?",
     "Combien d'élèves sans compte ?",
     "Alertes CPE ouvertes ?",
+    "Quels appels manquent aujourd'hui ?",
 ];
 
 /// Analyse (pure) d'une question : accents/pluriels ignorés.
@@ -286,6 +289,13 @@ pub fn analyser(question: &str) -> Intention {
 
     if contient_un(&q, &["sans compte", "sans comptes", "pas de compte", "compte manquant"]) {
         return Intention::SansCompte;
+    }
+
+    // « appel » en mot entier : « rappel » n'est pas un appel.
+    if q.split_whitespace().any(|m| m == "appel" || m == "appels")
+        && contient_un(&q, &["manquant", "manquants", "manquent", "manque", "pas fait", "pas faits", "non fait", "non faits", "sans appel", "oublie", "oublies", "pas encore"])
+    {
+        return Intention::AppelsManquants;
     }
 
     if contient_un(&q, &["alerte", "alertes", "cpe"]) {
@@ -628,6 +638,9 @@ mod tests {
         assert_eq!(analyser("reste à payer ?"), Intention::Impayes { perimetre: Perimetre::Etablissement });
         assert_eq!(analyser("élèves sans compte"), Intention::SansCompte);
         assert_eq!(analyser("alertes CPE ouvertes"), Intention::AlertesCpe);
+        assert_eq!(analyser("Quels appels manquent aujourd'hui ?"), Intention::AppelsManquants);
+        assert_eq!(analyser("Les appels non faits ce matin ?"), Intention::AppelsManquants);
+        assert_ne!(analyser("Rappel des factures non faites"), Intention::AppelsManquants);
         assert_eq!(analyser("Que peux-tu faire ?"), Intention::Capacites);
         assert_eq!(analyser("bonjour"), Intention::Inconnu);
     }

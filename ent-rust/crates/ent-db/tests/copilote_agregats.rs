@@ -358,6 +358,20 @@ async fn copilote_donne_l_effectif_a_la_vie_scolaire() {
     assert_eq!(rep.donnees["effectif"], 4, "{}", rep.reponse);
 }
 
+/// Les appels manquants suivent le droit de l'écran de vie scolaire (`appel.verifier`), et ne nomment aucun élève.
+#[tokio::test]
+async fn copilote_dit_les_appels_manquants_au_seul_droit_qui_les_voit() {
+    let Some((l, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let m = monde(&l, &cast).await;
+    let cpe = nouvel_utilisateur(&l, m.etab, Role::Cpe.as_str(), "CpeAppels").await;
+    let rep = demander(&l, &m, cpe, Role::Cpe, "Quels appels manquent aujourd'hui ?").await;
+    assert!(!rep.refusee, "{}", rep.reponse);
+    assert_eq!(rep.intention, "appels_manquants");
+    assert!(rep.donnees["total"].is_u64(), "{}", rep.donnees);
+    let refus = demander(&l, &m, cast.compta.user_id, Role::Compta, "Quels appels manquent aujourd'hui ?").await;
+    assert!(refus.refusee, "{}", refus.reponse);
+}
+
 #[tokio::test]
 async fn copilote_agrege_dans_la_portee_de_la_personne() {
     let Some((l, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };

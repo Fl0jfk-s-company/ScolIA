@@ -272,6 +272,21 @@ pub const REGISTRE: &[Capacite] = &[
         ouverte_ia: true,
         description_modele: "Nombre d'alertes de vigilance ouvertes, avec les droits de la personne : un compteur.",
     },
+    Capacite {
+        id: "copilote.appels.lire",
+        genre: Genre::Lecture,
+        socle: 30,
+        droits: &[Action::AppelVerifier],
+        portee: PorteeCible::Etablissement,
+        sensibilite: Sensibilite::C0,
+        donnees_non_fiables: false,
+        volume_max: 50,
+        confirmation: None,
+        reversibilite: None,
+        simulation: false,
+        ouverte_ia: true,
+        description_modele: "Séances du jour sans appel fait ou clos : classe, matière et heure, jamais un élève.",
+    },
 ];
 
 /// Cherche une capacité par son identifiant.

@@ -136,9 +136,50 @@ impl PgEnt {
             Intention::Impayes { perimetre } => {
                 self.copilote_impayes(etablissement_id, acteur, role, question, jour, &perimetre).await
             }
+            Intention::AppelsManquants => self.copilote_appels(etablissement_id, acteur, role, question, jour).await,
             // Les autres intentions ne portent pas sur un périmètre : elles restent dans `copilote_calculer`.
             _ => Ok((ReponseCopilote::new("inconnu", question, "Question non prise en charge ici.", Value::Null), 0)),
         }
+    }
+
+    /// Appels du jour non faits ou non clos, par le service de la route (`appel.verifier`, mêmes délais de l'établissement).
+    /// Des classes, des matières et des heures : aucun élève nommé.
+    async fn copilote_appels(
+        &self,
+        etablissement_id: Uuid,
+        acteur: Uuid,
+        role: &str,
+        question: &str,
+        jour: NaiveDate,
+    ) -> Result<(ReponseCopilote, i64), EntDbError> {
+        let maintenant = jour.and_time(PgEnt::maintenant_local().time());
+        let v = match self.verifier_appels_for_actor(etablissement_id, acteur, role, jour, maintenant).await {
+            Ok(v) => v,
+            Err(EntDbError::Forbidden) => return Ok((ReponseCopilote::refus("appels_manquants", question), 0)),
+            Err(e) => return Err(e),
+        };
+        let mut sans = v.seances_sans_appel;
+        sans.sort_by(|a, b| (a.heure_debut, &a.classe).cmp(&(b.heure_debut, &b.classe)));
+        let total = sans.len();
+        let detail = sans
+            .iter()
+            .take(COPILOTE_PLAFOND_LISTE)
+            .map(|s| {
+                let etat = if s.etat == "non_clos" { "non clos" } else { "non fait" };
+                format!("{} {} à {} ({etat})", s.classe, s.matiere, s.heure_debut.format("%H h %M"))
+            })
+            .collect::<Vec<_>>();
+        let reponse = match total {
+            0 => "Aucun appel en retard à cette heure.".to_string(),
+            _ => {
+                let suite = if total > detail.len() { " ; et d'autres à voir dans la vie scolaire" } else { "" };
+                format!("{total} appel(s) à vérifier : {}{suite}.", detail.join(" ; "))
+            }
+        };
+        Ok((
+            ReponseCopilote::new("appels_manquants", question, reponse, json!({ "total": total })),
+            i64::try_from(total).unwrap_or(i64::MAX),
+        ))
     }
 
     // ───────────────────────────── Résolution du périmètre ─────────────────────────────

@@ -237,6 +237,7 @@ const SUGGESTIONS: &[(&[&str], &str)] = &[
         &["eleves.annuaire", "eleves.lire"],
         "Combien d'élèves par niveau ?",
     ),
+    (&["appel.verifier"], "Quels appels manquent aujourd'hui ?"),
     (
         &["absences.lire"],
         "Absences non justifiées des 3e depuis 7 jours ?",
