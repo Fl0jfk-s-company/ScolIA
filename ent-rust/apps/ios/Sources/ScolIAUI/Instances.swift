@@ -20,7 +20,7 @@ struct EcranInstances: View {
         List {
             Section("Mes mandats") {
                 Chargeur(modele: modele, cle: "instances-mes-mandats", charger: {
-                    do { return direct(try await modele.client!.mesMandats()) }
+                    do { return direct(try await modele.client!.mesMandatsInstances()) }
                     catch ErreurApi.interdit { return direct([MandatMobile]()) }
                     catch ErreurApi.introuvable { return direct([MandatMobile]()) }
                 }) { liste, _ in

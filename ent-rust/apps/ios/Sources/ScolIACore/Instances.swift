@@ -70,7 +70,7 @@ public extension ApiClient {
     func compositionInstance(_ id: String, date: String) async throws -> CompositionMobile {
         try await get(CheminsInstances.composition(id, date: date))
     }
-    func mesMandats() async throws -> [MandatMobile] { try await get(CheminsInstances.mesMandats) }
+    func mesMandatsInstances() async throws -> [MandatMobile] { try await get(CheminsInstances.mesMandats) }
 }
 
 public enum Instances {

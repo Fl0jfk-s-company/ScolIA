@@ -22,7 +22,7 @@ import fr.scolia.mobile.core.MandatMobile
 import fr.scolia.mobile.core.anneeCouranteInstances
 import fr.scolia.mobile.core.compositionInstance
 import fr.scolia.mobile.core.instancesDeLAnnee
-import fr.scolia.mobile.core.mesMandats
+import fr.scolia.mobile.core.mesMandatsInstances
 import java.time.LocalDate
 
 // Instances et vie démocratique (socle 46), lecture seule : mes mandats, instances de l'année et état de leur composition. Aucune
@@ -44,7 +44,7 @@ fun EcranInstances(modele: AppModele) {
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Instances")
         Text("Mes mandats", style = MaterialTheme.typography.titleSmall)
-        Chargeur("instances-mes-mandats", modele::sessionPerdue, { directe(sansOracle<List<MandatMobile>>(emptyList()) { client.mesMandats() }) }) { liste, _ ->
+        Chargeur("instances-mes-mandats", modele::sessionPerdue, { directe(sansOracle<List<MandatMobile>>(emptyList()) { client.mesMandatsInstances() }) }) { liste, _ ->
             if (liste.isEmpty()) Text("Vous ne siégez dans aucune instance en ce moment.")
             liste.forEach { m -> Ligne(m.instanceLibelle, Instances.libelleMandat(m)) }
         }

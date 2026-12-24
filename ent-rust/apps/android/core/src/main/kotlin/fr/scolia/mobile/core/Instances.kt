@@ -96,5 +96,5 @@ suspend fun ApiClient.instancesDeLAnnee(annee: String): List<InstanceMobile> =
 suspend fun ApiClient.compositionInstance(instance: String, date: String): CompositionMobile =
     get("/instances/${ApiClient.q(instance)}/composition?date=${ApiClient.q(date)}", CompositionMobile.serializer())
 
-suspend fun ApiClient.mesMandats(): List<MandatMobile> =
+suspend fun ApiClient.mesMandatsInstances(): List<MandatMobile> =
     get("/mandats/mes", ListSerializer(MandatMobile.serializer()))

@@ -32,7 +32,7 @@ final class InstancesTests: XCTestCase {
     func testMesMandatsSeDecodentEtSeLibellent() async throws {
         let s = FauxServeur(["GET /mandats/mes": (200, try fixture("mes_mandats"))])
         let c = ApiClient(baseURL: FauxServeur.base, transport: s, jeton: { "jeton" }, nouvelleCle: { "cle-neuve" })
-        let m = try await c.mesMandats()
+        let m = try await c.mesMandatsInstances()
         XCTAssertEqual(Instances.libelleMandat(m[0]), "Titulaire · Élu · depuis le 2026-09-15, jusqu'au 2027-08-31")
         XCTAssertEqual(Instances.libelleFondement("inconnu"), "Fondement à préciser")
     }

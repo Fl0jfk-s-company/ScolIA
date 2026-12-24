@@ -44,7 +44,7 @@ class InstancesTest {
     @Test
     fun mes_mandats_se_decodent_et_se_libellent() = runTest {
         val s = FauxServeur(mapOf("GET /mandats/mes" to ReponseHttp(200, fixture("mes_mandats"))))
-        val m = client(s).mesMandats().single()
+        val m = client(s).mesMandatsInstances().single()
         assertEquals("Titulaire · Élu · depuis le 2026-09-15, jusqu'au 2027-08-31", Instances.libelleMandat(m))
         assertEquals("Fondement à préciser", Instances.libelleFondement("inconnu"))
     }
