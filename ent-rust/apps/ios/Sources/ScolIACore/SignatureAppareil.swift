@@ -33,6 +33,7 @@ public enum SignatureAppareil {
         "/comptabilite/fournisseurs/iban/**",
         "/comptabilite/fournisseurs/*/iban",
         "/comptabilite/fournisseurs/fusions/**",
+        "/comptabilite/fournisseurs/*/fusionner",
         "/comptabilite/achats/factures/*/bon-a-payer",
         "/comptabilite/notes-frais/*/valider",
         "/comptabilite/notes-frais/*/comptabiliser",

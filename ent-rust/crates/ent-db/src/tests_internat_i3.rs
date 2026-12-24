@@ -4980,3 +4980,31 @@ async fn s_m7_la_messagerie_prefere_la_seule_classe_de_l_annee_courante() {
     assert_eq!(r, Some(c_cur), "la seule classe de l'année courante d'abord");
     assert_eq!(b.ent.resoudre_classe(b.etab, "inconnue-m7").await.unwrap(), None);
 }
+
+/// Lever un désaccord entre titulaires rend la demande à l'état où elle était : si elle attendait le CPE après son refus, ce refus tient
+/// toujours. Seule une levée qui remet l'absence en vigueur vaut accord du personnel.
+#[tokio::test]
+async fn lever_un_desaccord_ne_leve_pas_le_refus_du_cpe() {
+    let Some(b) = banc().await else { return };
+    let eleve = b.a[0];
+    let matin = paris(avril(14), 9, 0);
+    let min = |m: i64| matin + Duration::minutes(m);
+    let (p, _) = parent(&b, eleve, true).await;
+    let (p2, _) = parent(&b, eleve, true).await;
+    let a = annoncer(&b, p, PARENT, eleve, avril(20), avril(20), min(0)).await.unwrap();
+    b.ent.decider_absence_a(b.etab, b.cpe, CPE, a.id, &decision("refuser", Some("examens blancs")), min(1)).await.unwrap();
+    desaccord_connu(&b, eleve, p2).await;
+    let n = annoncer(&b, p, PARENT, eleve, avril(20), avril(20), min(2)).await.unwrap();
+    assert_eq!(n.statut, "bloquee");
+    let l = b.ent.trancher_absence_a(b.etab, b.dir, DIR, n.id, &tranche_motivee("lever"), min(3)).await.unwrap();
+    assert_eq!(l.statut, "demandee", "le CPE décide toujours");
+    b.ent.annuler_absence_a(b.etab, p, PARENT, n.id, min(4)).await.unwrap();
+    let n = annoncer(&b, p, PARENT, eleve, avril(20), avril(20), min(5)).await.unwrap();
+    let avant: Option<String> = sqlx::query_scalar("SELECT avant_blocage FROM ent_internat_absence WHERE etablissement_id = $1 AND id = $2")
+        .bind(b.etab)
+        .bind(n.id)
+        .fetch_one(b.ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(avant.unwrap_or(n.statut), "demandee", "le refus du CPE n'a pas été levé");
+}

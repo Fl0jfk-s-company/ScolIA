@@ -369,7 +369,7 @@ async fn refus_cpe_anterieur_tx(
              LEFT JOIN ent_internat_absence a ON a.etablissement_id = i.etablissement_id AND a.id = i.absence_id \
              LEFT JOIN ent_internat_sortie s ON s.etablissement_id = i.etablissement_id AND s.id = i.sortie_id \
             WHERE i.etablissement_id = $1 AND COALESCE(a.eleve_id, s.eleve_id) = $2 AND i.qualite IN ('cpe', 'direction') \
-              AND i.acte IN ('refus', 'acceptation', 'annonce', 'demande', 'regularisation', 'tranchee_levee')), \
+              AND i.acte IN ('refus', 'acceptation', 'annonce', 'regularisation')), \
          refus AS (SELECT * FROM f WHERE acte = 'refus' AND CASE WHEN absence THEN du <= $6::date AND au >= $5::date \
                      WHEN $3::date IS NOT NULL THEN du <= $4::date AND au >= $3::date \
                      ELSE au > du AND du <= $6::date AND au > $5::date END) \
