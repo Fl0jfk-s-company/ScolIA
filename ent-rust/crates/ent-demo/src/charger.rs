@@ -1949,11 +1949,18 @@ pub async fn charger_paie_bulletins(
                 salaire = plancher;
             }
         }
+        // R-RH41 : la rémunération ne se fixe jamais par l'intéressé. Celle de la directrice est fixée par le compte
+        // administrateur, qui porte aussi le rôle paie de démo ; sans cela elle est refusée et plus aucune paie ne se calcule.
+        let (decideur, role_decideur) = if user == dir.user_id {
+            (admin, "admin")
+        } else {
+            (dir.user_id, rd)
+        };
         if let Err(e) = ent
             .rh_fixer_remuneration_a(
                 etab,
-                dir.user_id,
-                rd,
+                decideur,
+                role_decideur,
                 contrat.id,
                 &FixerRemunerationBody {
                     du: debut,
