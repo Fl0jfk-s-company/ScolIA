@@ -26,7 +26,7 @@ pub struct CompteEnAttenteDto {
     pub dernier_envoi: Option<DateTime<Utc>>,
     pub lien_expire_le: Option<DateTime<Utc>>,
     /// `a_envoyer`, `recent` (moins de 24 h), `adresse_manquante`, `adresse_responsable`, `adresse_partagee`,
-    /// `adresse_deja_utilisee` ou `invitation_en_cours`.
+    /// `adresse_deja_utilisee`, `invitation_en_cours` ou `compte_autre_fiche`.
     pub etat: String,
 }
 
@@ -51,6 +51,7 @@ pub struct EnvoiInvitationsDto {
 pub struct ResultatInvitationDto {
     pub id: Uuid,
     /// `envoyee`, `recente`, `deja_active`, `adresse_manquante`, `adresse_responsable`, `adresse_partagee`,
-    /// `adresse_deja_utilisee`, `invitation_en_cours`, `refusee` ou `echec`.
+    /// `adresse_deja_utilisee`, `invitation_en_cours`, `compte_autre_fiche`,
+    /// `refusee` ou `echec`.
     pub resultat: String,
 }

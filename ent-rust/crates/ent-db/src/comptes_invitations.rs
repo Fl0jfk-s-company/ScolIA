@@ -58,7 +58,8 @@ const ATTENTE_SQL: &str = "
      ORDER BY lower(coalesce(u.display_name, u.email)), u.id
      LIMIT $3";
 
-/// Responsables sans compte : lien actif avec au moins un droit, élève présent, fiche sollicitable.
+/// Responsables sans compte : lien ouvert à la famille et sollicitable (ni suspendu, ni visé par une interdiction,
+/// ni « ne pas solliciter ») avec au moins un droit, élève présent.
 const RESPONSABLES_SQL: &str = "
     SELECT p.id, p.nom, p.prenom, btrim(p.email) AS email,
            array_agg(DISTINCT e.id) AS eleves,
@@ -68,16 +69,19 @@ const RESPONSABLES_SQL: &str = "
            EXISTS (SELECT 1 FROM ent_user u WHERE lower(u.email) = lower(btrim(p.email))) AS deja,
            EXISTS (SELECT 1 FROM ent_inscription_invitation i
                     WHERE i.etablissement_id = $1 AND i.personne_id = p.id
-                      AND i.statut IN ('a_envoyer', 'envoyee', 'non_envoyee') AND i.expire_le > now()) AS en_cours
+                      AND i.statut IN ('a_envoyer', 'envoyee', 'non_envoyee') AND i.expire_le > now()) AS en_cours,
+           EXISTS (SELECT 1 FROM ent_individu_lien il
+                     JOIN ent_personne q ON q.etablissement_id = il.etablissement_id AND q.id <> p.id
+                                        AND q.id IN (il.personne_a, il.personne_b) AND q.user_id IS NOT NULL
+                    WHERE il.etablissement_id = $1 AND il.leve_le IS NULL
+                      AND p.id IN (il.personne_a, il.personne_b)) AS autre_compte
       FROM ent_personne p
-      JOIN ent_eleve_lien_actif l ON l.etablissement_id = p.etablissement_id AND l.personne_id = p.id
+      JOIN ent_eleve_lien_famille_sollicitable l ON l.etablissement_id = p.etablissement_id AND l.personne_id = p.id
       JOIN ent_eleve e ON e.etablissement_id = l.etablissement_id AND e.id = l.eleve_id
                       AND e.status = 'actif' AND e.fusionne_dans IS NULL
      WHERE p.etablissement_id = $1 AND p.user_id IS NULL AND p.eleve_id IS NULL AND p.fusionnee_dans IS NULL
        AND (l.peut_voir_notes OR l.peut_voir_vs OR l.peut_justifier_absence OR l.peut_autoriser_sorties
             OR l.est_payeur)
-       AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve pr
-                        WHERE pr.etablissement_id = $1 AND pr.personne_id = p.id AND pr.ne_pas_solliciter)
        AND ($2::uuid[] IS NULL OR p.id = ANY($2))
      GROUP BY p.id, p.nom, p.prenom, p.email
      ORDER BY lower(p.nom), lower(coalesce(p.prenom, '')), p.id
@@ -92,13 +96,14 @@ struct Responsable {
     partagee: bool,
     deja: bool,
     en_cours: bool,
+    autre_compte: bool,
 }
 
 impl Responsable {
     fn etat(&self) -> &'static str {
         match &self.courriel {
+            _ if self.autre_compte => "compte_autre_fiche",
             None => "adresse_manquante",
-            Some(c) if !c.contains('@') => "adresse_manquante",
             _ if self.partagee => "adresse_partagee",
             _ if self.deja => "adresse_deja_utilisee",
             _ if self.en_cours => "invitation_en_cours",
@@ -244,13 +249,15 @@ impl PgEnt {
                 id: l.get("id"),
                 nom: l.get("nom"),
                 prenom: l.get("prenom"),
+                // Même forme qu'à la connexion, sinon le compte créé ne pourrait jamais se connecter.
                 courriel: l
                     .get::<Option<String>, _>("email")
-                    .filter(|e| !e.is_empty()),
+                    .and_then(|e| ent_auth::normalize_email(&e).ok()),
                 eleves: l.get("eleves"),
                 partagee: l.get("partagee"),
                 deja: l.get("deja"),
                 en_cours: l.get("en_cours"),
+                autre_compte: l.get("autre_compte"),
             })
             .collect())
     }
@@ -430,9 +437,16 @@ impl PgEnt {
                 lien_expire_le: None,
             });
         }
-        let responsables = self
-            .responsables_sans_compte(etab, None, LIGNES_MAX as i64 + 1)
-            .await?;
+        // Noms et adresses des responsables : réservés à qui gère les personnes (droit exigé à l'envoi).
+        let responsables = if self
+            .a_action_etablissement(etab, acteur, role, Action::PersonnesGerer)
+            .await?
+        {
+            self.responsables_sans_compte(etab, None, LIGNES_MAX as i64 + 1)
+                .await?
+        } else {
+            Vec::new()
+        };
         tronquee |= responsables.len() > LIGNES_MAX;
         for r in responsables.into_iter().take(LIGNES_MAX) {
             if !self

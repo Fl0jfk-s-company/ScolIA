@@ -246,7 +246,8 @@ async fn les_responsables_sans_compte_sont_invites_une_seule_fois_par_fratrie() 
     let aine = eleve_avec_fiche(&app, &base, &admin, etab, "Aine").await;
     let cadet = eleve_avec_fiche(&app, &base, &admin, etab, "Cadet").await;
     let u = Uuid::new_v4().simple().to_string();
-    let mere = fiche(&base, etab, "Mere", &format!("mere-{u}@exemple.fr")).await;
+    // Saisie avec des majuscules : le compte doit quand même pouvoir se connecter.
+    let mere = fiche(&base, etab, "Mere", &format!("Mere-{u}@Exemple.FR")).await;
     lien(&base, etab, aine, mere, true).await;
     lien(&base, etab, cadet, mere, true).await;
     let sans_droit = fiche(&base, etab, "Voisin", &format!("voisin-{u}@exemple.fr")).await;
@@ -271,6 +272,23 @@ async fn les_responsables_sans_compte_sont_invites_une_seule_fois_par_fratrie() 
     let pere = fiche(&base, etab, "Pere", &format!("parent-aine-{u}@exemple.fr")).await;
     lien(&base, etab, aine, pere, true).await;
 
+    // Parent sous ordonnance de protection : ni proposé, ni invité.
+    let ecarte = fiche(&base, etab, "Ecarte", &format!("ecarte-{u}@exemple.fr")).await;
+    lien(&base, etab, aine, ecarte, true).await;
+    sqlx::query(
+        "INSERT INTO ent_eleve_interdiction
+            (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
+         VALUES ($1,$2,$3,$4,ARRAY['communication'],'ordonnance_protection','Ne rien transmettre',current_date - 1,$5)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(aine)
+    .bind(ecarte)
+    .bind(Uuid::new_v4())
+    .execute(&base)
+    .await
+    .unwrap();
+
     let (st, apercu) = appel(
         &app,
         "GET",
@@ -280,6 +298,10 @@ async fn les_responsables_sans_compte_sont_invites_une_seule_fois_par_fratrie() 
     )
     .await;
     assert_eq!(st, StatusCode::OK, "{apercu}");
+    assert!(
+        !apercu.to_string().contains(&ecarte.to_string()),
+        "parent sous interdiction proposé : {apercu}"
+    );
     let lignes = apercu["lignes"].as_array().unwrap();
     let de = |id: Uuid| {
         lignes
@@ -297,7 +319,7 @@ async fn les_responsables_sans_compte_sont_invites_une_seule_fois_par_fratrie() 
     assert_eq!(de(a)[0]["etat"], "adresse_partagee");
     assert_eq!(de(aine)[0]["etat"], "adresse_responsable", "{apercu}");
 
-    let demande = json!({"eleves": [aine], "responsables": [mere, b, sans_droit]});
+    let demande = json!({"eleves": [aine], "responsables": [mere, b, sans_droit, ecarte]});
     let (st, r) = appel(
         &app,
         "POST",
@@ -319,6 +341,7 @@ async fn les_responsables_sans_compte_sont_invites_une_seule_fois_par_fratrie() 
             "adresse_responsable",
             "envoyee",
             "adresse_partagee",
+            "refusee",
             "refusee"
         ],
         "{r}"
@@ -341,6 +364,25 @@ async fn les_responsables_sans_compte_sont_invites_une_seule_fois_par_fratrie() 
     .await
     .unwrap();
     assert_eq!(envois, 1, "seul le responsable en règle a reçu un lien");
+    let mdp_hache = ent_auth::hash_password(MDP).unwrap();
+    sqlx::query(
+        "UPDATE ent_user SET password_hash = $2
+          WHERE id = (SELECT user_id FROM ent_personne WHERE id = $1)",
+    )
+    .bind(mere)
+    .bind(mdp_hache)
+    .execute(&base)
+    .await
+    .unwrap();
+    let connexion =
+        json!({"email": format!("Mere-{u}@Exemple.FR"), "password": MDP, "etablissement_id": etab});
+    let (st, b) = appel(&app, "POST", "/auth/login", None, Some(connexion)).await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "le responsable doit pouvoir se connecter : {b}"
+    );
+
     let demande = json!({"responsables": [mere]});
     let (_, r) = appel(
         &app,
