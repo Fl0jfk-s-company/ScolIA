@@ -7,6 +7,7 @@
 @import "../crates/ent-web-ui/style/ui.css";
 @import "absences-personnels.css";
 @import "achats.css";
+@import "salles.css";
 @import "pieces.css";
 @import "absences-rattrapages.css";
 @import "eleves-qualite.css";
