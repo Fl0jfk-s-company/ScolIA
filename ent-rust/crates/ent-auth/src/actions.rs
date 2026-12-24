@@ -908,6 +908,24 @@ pub enum Action {
     /// ★ Socle 27 : valider une règle de conservation. Rôle paramétrable (D-017) : le DPO en général ;
     /// aucun profil historique ne la porte, une règle non validée n'autorise aucune destruction (R-RG1).
     ConservationReglesValider,
+    /// Socle 27 (G6a, G7, G10) : Poser, revoir et lever un gel des sorts finaux sur un objet (contentieux, recours, signalement).
+    ConservationGeler,
+    /// Socle 27 (G6a, G7, G10) : Consulter les objets en conservation intermédiaire (lecture tracée).
+    ConservationIntermediaireLire,
+    /// Socle 27 (G6a, G7, G10) : Rendre un objet en conservation intermédiaire à l'utilité courante, avec motif.
+    ConservationIntermediaireRendre,
+    /// Socle 27 (G6a, G7, G10) : Proposer, simuler, amender et annuler un lot d'élimination.
+    ConservationLotsProposer,
+    /// Socle 27 (G6a, G7, G10) : Relire un lot d'élimination (échantillon) et le valider (DPO ou rôle désigné).
+    ConservationLotsValider,
+    /// Socle 27 (G6a, G7, G10) : Saisir la référence et la date du visa d'un lot et joindre la pièce.
+    ConservationVisaSaisir,
+    /// Socle 27 (G6a, G7, G10) : Enregistrer une réquisition d'autorité, tracer ses remises, la clore.
+    ConservationRequisitionGerer,
+    /// Socle 27 (G6a, G7, G10) : Préparer la fin de contrat : export final vérifié, archives remises.
+    ConservationFinContratPreparer,
+    /// Socle 27 (G6a, G7, G10) : Approuver la suppression des données de l'établissement (deux personnes).
+    ConservationFinContratApprouver,
     /// ★ Socle 27, lot G2 : valider une version du registre des traitements et publier les mentions d'information.
     ConformiteValider,
     /// Socle 27, lot G2 : déclarer les sous-traitants propres à l'établissement et objecter à une annonce de la plateforme.
@@ -1066,6 +1084,9 @@ pub enum Action {
     /// Socle 22, lot C1 (CMP-111, CMP-112) : régler, par niveau et pour l'année, le mode (notes, positionnements), l'échelle et la
     /// méthode de synthèse ; figés au premier arrêt des notes (R-C4). Direction.
     CompetencesParametrer,
+    /// Socle 22, lot C3c (CMP-116) : déclarer les projets de l'année (EPI, AP, parcours). Direction et professeurs (dont les
+    /// professeurs principaux). Le rattachement d'un élève reste gardé élève par élève (`competences.evaluer`).
+    CompetencesProjetDeclarer,
     /// Socle 45 (CDI), lot BIB0 : consulter le catalogue, les notices et les exemplaires (aucune donnée d'emprunteur).
     CdiLire,
     /// Socle 45, lot BIB0 (CDI-100 à CDI-103) : activer le module, régler le mode, déclarer les localisations.
@@ -1198,6 +1219,7 @@ impl Action {
         OrientationParametrer,
         CompetencesLire,
         CompetencesParametrer,
+        CompetencesProjetDeclarer,
         CdiLire,
         CdiParametrer,
         CdiCataloguer,
@@ -1322,6 +1344,15 @@ impl Action {
         ConformiteGerer,
         ConservationReglesProposer,
         ConservationReglesValider,
+        ConservationGeler,
+        ConservationIntermediaireLire,
+        ConservationIntermediaireRendre,
+        ConservationLotsProposer,
+        ConservationLotsValider,
+        ConservationVisaSaisir,
+        ConservationRequisitionGerer,
+        ConservationFinContratPreparer,
+        ConservationFinContratApprouver,
         ConformiteValider,
         SoustraitantsGerer,
         // Socle 27, lot G3a : guichet des demandes de droits.
@@ -1649,6 +1680,7 @@ impl Action {
             Self::OrientationParametrer => "orientation.parametrer",
             Self::CompetencesLire => "competences.lire",
             Self::CompetencesParametrer => "competences.parametrer",
+            Self::CompetencesProjetDeclarer => "competences.projet_declare",
             Self::CdiLire => "cdi.lire",
             Self::CdiParametrer => "cdi.parametrer",
             Self::CdiCataloguer => "cdi.cataloguer",
@@ -2061,6 +2093,15 @@ impl Action {
             Self::ConformiteGerer => "conformite.gerer",
             Self::ConservationReglesProposer => "conservation.regles.proposer",
             Self::ConservationReglesValider => "conservation.regles.valider",
+            Self::ConservationGeler => "conservation.geler",
+            Self::ConservationIntermediaireLire => "conservation.intermediaire.lire",
+            Self::ConservationIntermediaireRendre => "conservation.intermediaire.rendre",
+            Self::ConservationLotsProposer => "conservation.lots.proposer",
+            Self::ConservationLotsValider => "conservation.lots.valider",
+            Self::ConservationVisaSaisir => "conservation.visa.saisir",
+            Self::ConservationRequisitionGerer => "conservation.requisition.gerer",
+            Self::ConservationFinContratPreparer => "conservation.fin_contrat.preparer",
+            Self::ConservationFinContratApprouver => "conservation.fin_contrat.approuver",
             Self::ConformiteValider => "conformite.valider",
             Self::SoustraitantsGerer => "soustraitants.gerer",
             Self::DroitsRecevoir => "droits.recevoir",
@@ -2129,6 +2170,7 @@ impl Action {
             Self::OrientationParametrer => "Paramétrer l'orientation de l'année (réglages, fiche Avenir, avis du chef)",
             Self::CompetencesLire => "Consulter le référentiel national et les référentiels de compétences de l'établissement",
             Self::CompetencesParametrer => "Régler le mode, l'échelle et la méthode de synthèse des compétences pour l'année",
+            Self::CompetencesProjetDeclarer => "Déclarer les projets de l'année (EPI, AP, parcours)",
             Self::CdiLire => "Consulter le catalogue et les exemplaires du CDI",
             Self::CdiParametrer => "Paramétrer le CDI (activation, mode, localisations)",
             Self::CdiCataloguer => "Cataloguer : notices, auteurs, sujets et séries du CDI",
@@ -2543,6 +2585,15 @@ impl Action {
             Self::ConformiteGerer => "Désigner le DPO, compléter le registre et les documents de conformité",
             Self::ConservationReglesProposer => "Ajuster une règle de conservation dans ses bornes, avec motif",
             Self::ConservationReglesValider => "Valider une règle de conservation (DPO ou rôle désigné par l'établissement)",
+            Self::ConservationGeler => "Poser, revoir et lever un gel des sorts finaux sur un objet (contentieux, recours, signalement)",
+            Self::ConservationIntermediaireLire => "Consulter les objets en conservation intermédiaire (lecture tracée)",
+            Self::ConservationIntermediaireRendre => "Rendre un objet en conservation intermédiaire à l'utilité courante, avec motif",
+            Self::ConservationLotsProposer => "Proposer, simuler, amender et annuler un lot d'élimination",
+            Self::ConservationLotsValider => "Relire un lot d'élimination (échantillon) et le valider (DPO ou rôle désigné)",
+            Self::ConservationVisaSaisir => "Saisir la référence et la date du visa d'un lot et joindre la pièce",
+            Self::ConservationRequisitionGerer => "Enregistrer une réquisition d'autorité, tracer ses remises, la clore",
+            Self::ConservationFinContratPreparer => "Préparer la fin de contrat : export final vérifié, archives remises",
+            Self::ConservationFinContratApprouver => "Approuver la suppression des données de l'établissement (deux personnes)",
             Self::ConformiteValider => "Valider une version du registre des traitements et publier les mentions d'information",
             Self::SoustraitantsGerer => "Déclarer les sous-traitants de l'établissement et objecter à une annonce de la plateforme",
             Self::DroitsRecevoir => "Enregistrer une demande de droit et vérifier l'identité du demandeur",
@@ -2782,6 +2833,7 @@ impl Action {
             | Self::OrientationParametrer
             | Self::CompetencesLire
             | Self::CompetencesParametrer
+            | Self::CompetencesProjetDeclarer
             | Self::CdiLire
             | Self::CdiParametrer
             | Self::CdiCataloguer
@@ -3090,6 +3142,15 @@ impl Action {
             | Self::ConformiteGerer
             | Self::ConservationReglesProposer
             | Self::ConservationReglesValider
+            | Self::ConservationGeler
+            | Self::ConservationIntermediaireLire
+            | Self::ConservationIntermediaireRendre
+            | Self::ConservationLotsProposer
+            | Self::ConservationLotsValider
+            | Self::ConservationVisaSaisir
+            | Self::ConservationRequisitionGerer
+            | Self::ConservationFinContratPreparer
+            | Self::ConservationFinContratApprouver
             | Self::ConformiteValider
             | Self::SoustraitantsGerer
             | Self::DroitsRecevoir
@@ -3191,14 +3252,25 @@ impl Portee {
     }
 }
 
+/// Tests : le modèle par défaut sans le droit d'utiliser les espaces (seul droit propre de l'élève, lot ET2b).
+#[cfg(test)]
+fn sans_espaces(v: Vec<(Action, Portee)>) -> Vec<(Action, Portee)> {
+    v.into_iter().filter(|(a, _)| *a != Action::EspacesUtiliser).collect()
+}
+
 /// Droits du modèle par défaut d'un profil historique. Reproduit exactement les
 /// capacités de [`Role`] (`can_*`) et la règle « professeur → ses élèves ».
-/// Familles et élèves : aucun droit paramétrable (garde-fou 1).
+/// Familles et élèves : aucun droit paramétrable (garde-fou 1), sauf pour l'élève : utiliser les espaces dont il est membre.
 pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     use Action::*;
     let etab = |a: Action| (a, Portee::Etablissement);
     let mut d: Vec<(Action, Portee)> = Vec::new();
     if !role.is_staff() {
+        // Socle 32, lot ET2b : le seul droit propre de l'élève est d'utiliser les espaces dont il est membre (le rôle d'espace
+        // est relu en base dans chaque commande) ; les familles n'ont rien (R-ET33).
+        if role == Role::Eleve {
+            d.push(etab(EspacesUtiliser));
+        }
         return d;
     }
     // Référentiel scolaire : lecture pour tout le personnel, gestion Admin / Direction /
@@ -4218,6 +4290,13 @@ fn socle_27_rgpd(role: Role, d: &mut Vec<(Action, Portee)>) {
         d.push(etab(ConformiteLire));
         d.push(etab(ConformiteGerer));
         d.push(etab(ConservationReglesProposer));
+        d.push(etab(ConservationGeler));
+        d.push(etab(ConservationIntermediaireLire));
+        d.push(etab(ConservationIntermediaireRendre));
+        d.push(etab(ConservationLotsProposer));
+        d.push(etab(ConservationVisaSaisir));
+        d.push(etab(ConservationRequisitionGerer));
+        d.push(etab(ConservationFinContratPreparer));
         d.push(etab(ConformiteValider));
         d.push(etab(SoustraitantsGerer));
         // Lot G3a, guichet des droits (§12.1) : la direction reçoit, traite, remet et arbitre.
@@ -4555,6 +4634,12 @@ fn socle_07_documents(role: Role, d: &mut Vec<(Action, Portee)>) {
 fn socle_32_espaces(role: Role, d: &mut Vec<(Action, Portee)>) {
     use Action::*;
     let etab = |a: Action| (a, Portee::Etablissement);
+    // Lot ET2b : l'élève utilise les espaces de cours dont il est membre (jamais d'espace libre, de partage ni de journal) ;
+    // le rôle d'espace est relu en base dans chaque commande. Les familles n'ont rien (R-ET33).
+    if role == Role::Eleve {
+        d.push(etab(EspacesUtiliser));
+        return;
+    }
     d.push(etab(EspacesUtiliser));
     d.push(etab(EspacesCreer));
     d.push(etab(EspacesPartager));
@@ -4569,6 +4654,10 @@ fn socle_22_competences(role: Role, d: &mut Vec<(Action, Portee)>) {
     if matches!(role, Role::Admin | Role::Direction) {
         d.push((Action::CompetencesReferentielsGerer, Portee::Etablissement));
         d.push((Action::CompetencesParametrer, Portee::Etablissement));
+    }
+    // Déclarer un projet de l'année (CMP-116) : direction et professeurs.
+    if matches!(role, Role::Admin | Role::Direction | Role::Prof) {
+        d.push((Action::CompetencesProjetDeclarer, Portee::Etablissement));
     }
     // Consulter les référentiels : le personnel qui lit les notes (professeurs, vie scolaire, secrétariat, direction).
     if role.can_read_notes_staff() {
@@ -4699,7 +4788,7 @@ mod tests {
         ] {
             for x in [
                 ConformiteLire, ConformiteGerer, ConformiteValider, SoustraitantsGerer,
-                ConservationReglesProposer, ConservationReglesValider,
+                ConservationReglesProposer, ConservationReglesValider, ConservationGeler, ConservationIntermediaireLire, ConservationIntermediaireRendre, ConservationLotsProposer, ConservationLotsValider, ConservationVisaSaisir, ConservationRequisitionGerer, ConservationFinContratPreparer, ConservationFinContratApprouver,
             ] {
                 assert!(!a(r, x), "{r:?} ne doit pas avoir {x:?} par défaut");
             }
@@ -4744,6 +4833,10 @@ mod tests {
         assert!(a(Role::Direction, ConformiteValider));
         assert!(a(Role::Direction, SoustraitantsGerer));
         assert!(!a(Role::Direction, ConservationReglesValider), "la validation est celle du DPO");
+        for x in [ConservationGeler, ConservationIntermediaireLire, ConservationIntermediaireRendre, ConservationLotsProposer, ConservationVisaSaisir, ConservationRequisitionGerer, ConservationFinContratPreparer] {
+            assert!(a(Role::Direction, x), "la direction a {x:?} par défaut");
+        }
+        assert!(!a(Role::Direction, ConservationFinContratApprouver) && !a(Role::Direction, ConservationLotsValider));
         // Palier G5 : tout personnel déclare ; seule la direction gère et décide (le DPO par un rôle D-017).
         for r in [
             Role::Admin, Role::Direction, Role::Administratif, Role::Cpe, Role::Compta, Role::Prof, Role::Infirmerie,
@@ -4832,8 +4925,8 @@ mod tests {
         assert_eq!(a(Role::Cpe, InscriptionsValider), None);
         assert_eq!(a(Role::Cpe, InscriptionsGerer), None);
         assert_eq!(a(Role::Compta, ImportsAppliquer), None);
-        assert!(modele_par_defaut(Role::Parent).is_empty());
-        assert!(modele_par_defaut(Role::Eleve).is_empty());
+        assert!(sans_espaces(modele_par_defaut(Role::Parent)).is_empty());
+        assert!(sans_espaces(modele_par_defaut(Role::Eleve)).is_empty());
         // Chaque droit d'un modèle respecte les portées admises.
         for r in [
             Role::Admin,
@@ -5713,7 +5806,7 @@ mod oracle_a1 {
         }
         assert!(modele_par_defaut(Role::Direction).iter().any(|(a, _)| *a == Action::ResponsablesAccesUrgence));
         // Familles et élèves : aucun droit paramétrable.
-        assert!(modele_par_defaut(Role::Parent).is_empty() && modele_par_defaut(Role::Eleve).is_empty());
+        assert!(sans_espaces(modele_par_defaut(Role::Parent)).is_empty() && sans_espaces(modele_par_defaut(Role::Eleve)).is_empty());
     }
 
     /// Socle 19, lot AG1 : modèles par défaut des actions `agenda.*` (`19_AGENDA_RDV.md` §21.1).
@@ -5727,7 +5820,7 @@ mod oracle_a1 {
             assert!(a(r, AgendaLireStructure), "{r:?} agenda.lire_structure");
         }
         for r in [Role::Parent, Role::Eleve] {
-            assert!(modele_par_defaut(r).is_empty(), "{r:?} : aucun droit paramétrable");
+            assert!(sans_espaces(modele_par_defaut(r)).is_empty(), "{r:?} : aucun droit paramétrable");
         }
         // Publier à une audience : direction et CPE ; pas un professeur ni l'accueil.
         for (r, attendu) in [(Role::Admin, true), (Role::Direction, true), (Role::Cpe, true), (Role::Prof, false), (Role::Accueil, false), (Role::Administratif, false)] {
@@ -5885,7 +5978,7 @@ mod oracle_a1 {
             assert!(a(r, VoyagesAnnuaire), "{r:?} voyages.annuaire");
         }
         for r in [Role::Parent, Role::Eleve] {
-            assert!(modele_par_defaut(r).is_empty(), "{r:?} : aucun droit paramétrable");
+            assert!(sans_espaces(modele_par_defaut(r)).is_empty(), "{r:?} : aucun droit paramétrable");
         }
         // Création : professeurs, CPE, secrétariat, direction ; pas l'accueil ni la comptabilité.
         for (r, attendu) in [
@@ -5972,10 +6065,10 @@ mod oracle_a1 {
             }
             assert_eq!(a(r, EspacesJournalLire), r == Role::Direction, "{r:?} journal");
         }
-        for r in [Role::Parent, Role::Eleve] {
-            for x in [EspacesUtiliser, EspacesCreer, EspacesPartager, EspacesJournalLire] {
-                assert!(!a(r, x), "{r:?} {}", x.code());
-            }
+        // Lot ET2b : l'élève utilise les espaces de cours ; ni création, ni partage, ni journal. Les familles n'ont rien.
+        for x in [EspacesUtiliser, EspacesCreer, EspacesPartager, EspacesJournalLire] {
+            assert!(!a(Role::Parent, x), "Parent {}", x.code());
+            assert_eq!(a(Role::Eleve, x), x == EspacesUtiliser, "Eleve {}", x.code());
         }
         for x in [EspacesUtiliser, EspacesCreer, EspacesPartager, EspacesJournalLire] {
             assert_eq!(Action::parse(x.code()), Some(x));
