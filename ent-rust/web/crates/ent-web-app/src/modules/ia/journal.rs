@@ -18,6 +18,7 @@ use super::modele::{
 };
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::temps::a_paris;
 
 #[component]
 pub fn PageJournalIa() -> impl IntoView {
@@ -27,7 +28,7 @@ pub fn PageJournalIa() -> impl IntoView {
         <EnTetePage
             surtitre="Assistant".to_string()
             titre="Journal de l'assistant".to_string()
-            sous_titre="Chaque demande faite à l'assistant laisse une ligne : qui, quelle fonction, quelle décision. Le texte des questions et des réponses n'est jamais conservé.".to_string()
+            sous_titre="Chaque demande faite à l'assistant laisse une ligne : quel profil, quelle fonction, quelle décision. Le texte des questions et des réponses n'est jamais conservé.".to_string()
         />
         <Alerte niveau=Niveau::Info titre="Le journal ne contient aucun contenu : ni question, ni réponse, ni donnée d'élève.".to_string()/>
         <JournalListe/>
@@ -105,7 +106,7 @@ fn JournalListe() -> impl IntoView {
                                     };
                                     view! {
                                         <tr>
-                                            <td>{l.created_at.format("%d/%m/%Y %H:%M").to_string()}</td>
+                                            <td>{a_paris(l.created_at).format("%d/%m/%Y %H:%M").to_string()}</td>
                                             <td>{l.profil.clone()}</td>
                                             <td>{libelle_tache(&l.tache_code)}</td>
                                             <td>{mode_lisible(&l.mode)}</td>
