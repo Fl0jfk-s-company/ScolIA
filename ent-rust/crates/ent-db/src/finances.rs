@@ -2726,13 +2726,14 @@ pub(crate) async fn retablir_apres_desistement(
     causalite: Causalite,
 ) -> Result<(), EntDbError> {
     retirer_lignes_en_brouillon(conn, etab, eleve_id, "desistement:%", Some(annee)).await?;
-    let rendues: Vec<(Uuid, Uuid)> = sqlx::query_as(
-        "SELECT l.id, f.foyer_id FROM ent_fac_ligne l
+    let rendues: Vec<LigneARetablir> = sqlx::query_as(
+        "SELECT l.id, f.foyer_id, o.article_id, COALESCE(o.categorie, l.categorie, '') AS categorie, o.libelle,
+                -(l.quantite::bigint * l.montant_unitaire_centimes) AS montant, l.periode_debut, l.periode_fin
+           FROM ent_fac_ligne l
            JOIN ent_fac_facture f ON f.id = l.facture_id AND f.etablissement_id = l.etablissement_id
+           JOIN ent_fac_ligne o ON o.id = l.ligne_origine_id AND o.etablissement_id = l.etablissement_id
           WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND f.annee_scolaire = $3
             AND f.type_piece = 'avoir' AND f.statut <> 'brouillon' AND l.source_cle LIKE 'desistement:%'
-            AND NOT EXISTS (SELECT 1 FROM ent_fac_ligne x
-                             WHERE x.etablissement_id = $1 AND x.source_cle = 'annuel:' || $3 || ':retabli:' || l.id::text)
           ORDER BY f.foyer_id, l.id",
     )
     .bind(etab)
@@ -2741,61 +2742,46 @@ pub(crate) async fn retablir_apres_desistement(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    let mut par_foyer: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
-    for (ligne, foyer) in rendues {
-        par_foyer.entry(foyer).or_default().push(ligne);
-    }
-    for (foyer, lignes) in par_foyer {
-        verrou_foyer(conn, etab, foyer).await?;
-        let facture = piece_brouillon(
-            conn,
-            etab,
-            foyer,
-            "facture",
-            "evenement",
-            Some(annee),
-            None,
-            "Réinscription rétablie",
-            actor,
-            causalite,
-        )
-        .await?;
-        let creees = sqlx::query(
-            "INSERT INTO ent_fac_ligne (id, etablissement_id, facture_id, eleve_id, libelle, quantite,
-                    montant_unitaire_centimes, source_cle, categorie, article_id, periode_debut, periode_fin)
-             SELECT gen_random_uuid(), $1, $2, a.eleve_id, 'Réinscription rétablie — ' || o.libelle, 1,
-                    -(a.quantite::bigint * a.montant_unitaire_centimes),
-                    'annuel:' || $4 || ':retabli:' || a.id::text, o.categorie, o.article_id, a.periode_debut, a.periode_fin
-               FROM ent_fac_ligne a
-               JOIN ent_fac_ligne o ON o.id = a.ligne_origine_id AND o.etablissement_id = a.etablissement_id
-              WHERE a.etablissement_id = $1 AND a.id = ANY($3)
-             ON CONFLICT (etablissement_id, source_cle) WHERE source_cle IS NOT NULL DO NOTHING",
-        )
-        .bind(etab)
-        .bind(facture)
-        .bind(&lignes)
-        .bind(annee)
-        .execute(&mut *conn)
-        .await
-        .map_err(db)?
-        .rows_affected();
-        recalculer_total(conn, etab, facture).await?;
-        if creees > 0 {
-            publier_finance(
-                conn,
-                etab,
-                types::FAC_LIGNE_AJOUTEE,
-                AggregateKind::Facture,
-                facture,
-                None,
-                json!({ "foyer_id": foyer, "lignes": creees, "type_piece": "facture" }),
-                actor,
-                causalite,
-            )
-            .await?;
-        }
-    }
+    // Une ligne déjà refacturée garde sa clé : `inserer_lignes` ne la repose pas.
+    let lignes = rendues
+        .into_iter()
+        .map(|r| LigneAFacturer {
+            foyer_id: r.foyer_id,
+            eleve_id: Some(eleve_id),
+            article_id: r.article_id,
+            categorie: r.categorie,
+            libelle: format!("Réinscription rétablie — {}", r.libelle),
+            quantite: 1,
+            unitaire: r.montant,
+            source_cle: format!("annuel:{annee}:retabli:{}", r.id),
+            periode: r.periode_debut.zip(r.periode_fin),
+        })
+        .collect();
+    inserer_lignes(
+        conn,
+        etab,
+        Some(annee),
+        "evenement",
+        "Réinscription rétablie",
+        lignes,
+        actor,
+        causalite,
+    )
+    .await?;
     Ok(())
+}
+
+/// Ligne d'un avoir de désistement déjà émis, à refacturer.
+#[derive(sqlx::FromRow)]
+struct LigneARetablir {
+    id: Uuid,
+    foyer_id: Uuid,
+    article_id: Option<Uuid>,
+    categorie: String,
+    libelle: String,
+    montant: i64,
+    periode_debut: Option<NaiveDate>,
+    periode_fin: Option<NaiveDate>,
 }
 
 async fn annees_facturees(
