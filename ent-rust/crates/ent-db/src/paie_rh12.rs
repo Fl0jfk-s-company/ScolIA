@@ -863,6 +863,25 @@ impl PgEnt {
                 "la paie est validée par une autre personne que celle qui a lancé le calcul",
             ));
         }
+        // R-RH62 : personne ne valide un calcul qui contient sa propre paie.
+        let la_sienne: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_paie_bulletin b \
+               JOIN ent_rh_salarie s ON s.etablissement_id = b.etablissement_id AND s.id = b.salarie_id \
+               JOIN ent_agent a ON a.etablissement_id = s.etablissement_id AND a.id = s.agent_id \
+               JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id \
+              WHERE b.etablissement_id = $1 AND b.calcul_id = $2 AND p.user_id = $3)",
+        )
+        .bind(etab)
+        .bind(calcul_id)
+        .bind(actor)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if la_sienne {
+            return Err(refus(
+                "ce calcul contient votre propre paie : une autre personne habilitée, par exemple le président, la valide",
+            ));
+        }
         let anterieur: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_paie_calcul WHERE etablissement_id = $1 AND employeur_id = $2 AND annee = $3 AND mois < $4 \
              AND etat = 'calcule'",

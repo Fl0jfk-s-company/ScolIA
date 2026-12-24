@@ -1476,9 +1476,9 @@ impl PgMsgRepo {
         sollicitables_seulement: bool,
     ) -> Result<Vec<(Option<Uuid>, Vec<Uuid>)>, DomainError> {
         let vue = if sollicitables_seulement {
-            "ent_eleve_lien_sollicitable"
+            "ent_eleve_lien_messagerie_sollicitable"
         } else {
-            "ent_eleve_lien_communicant"
+            "ent_eleve_lien_messagerie"
         };
         let rows: Vec<(Option<Uuid>, Uuid)> = sqlx::query_as(&format!(
             "SELECT DISTINCT foyer_id, user_id FROM {vue}

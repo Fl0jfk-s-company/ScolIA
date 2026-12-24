@@ -319,6 +319,7 @@ pub(crate) use ent_db_noyau::cahier_texte_repo;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::continuum_repo;
 mod copilote;
+mod copilote_agregats;
 mod copilote_garde;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::edt_repo;
@@ -529,6 +530,7 @@ mod restauration_r2;
 mod restauration_r5;
 mod restauration_r5_menus;
 #[allow(unused_imports)]
+pub(crate) use ent_db_noyau::payeurs_tx;
 pub(crate) use ent_db_noyau::tenant_tx;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::sortie_repo;
@@ -1010,6 +1012,7 @@ pub use individu::{
     MOTIFS_LIEN,
 };
 pub use dossier_personnes::{
+    PayeurSaisi,
     AjoutResponsable, LienEnAttente, LienResultat,
     ActionFiche, ContactSaisie, ContactUrgence, EntreeChronologie, FicheEleve, FusionPersonne,
     LienSaisie, Personne, PersonneSaisie, PersonneTrouvee, Responsable, ResumeSections,
@@ -1284,6 +1287,10 @@ mod tests_assiduite_as10;
 mod tests_assiduite_tableau;
 #[cfg(all(test, feature = "labo"))]
 mod tests_famille_restreinte;
+#[cfg(all(test, feature = "labo"))]
+mod tests_securite_attributions;
+#[cfg(all(test, feature = "labo"))]
+mod tests_securite_lectures;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inscriptions;
 #[cfg(all(test, feature = "labo"))]

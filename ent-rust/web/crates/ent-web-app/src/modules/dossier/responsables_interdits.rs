@@ -52,7 +52,7 @@ fn Formulaire(initial: ReglageResponsableInterditDto, recharger: Callback<()>) -
         <section aria-labelledby="interdits-en-vigueur">
             <h2 id="interdits-en-vigueur">"En vigueur"</h2>
             <p>{en_vigueur}</p>
-            <p>"Dans tous les cas, il garde ses propres factures et ses demandes sur ses données personnelles. Il ne voit jamais les coordonnées de l'autre parent, l'emploi du temps, les absences, l'internat, les sorties ni les documents de l'enfant, et ne signe rien. Représentant légal d'un mineur, il reste convoqué à une procédure disciplinaire, sauf interdiction de communication ou ordonnance de protection. La messagerie et les annonces suivent leur propre règle : seule une interdiction de communication les ferme."</p>
+            <p>"Dans tous les cas, il garde ses propres factures et ses demandes sur ses données personnelles. Il ne voit jamais les coordonnées de l'autre parent, l'emploi du temps, les absences, l'internat, les sorties ni les documents de l'enfant, et ne signe rien. Représentant légal d'un mineur, il reste convoqué à une procédure disciplinaire, sauf interdiction de communication ou ordonnance de protection. La messagerie et les annonces lui sont fermées aussi. Pour rouvrir une rubrique à un seul parent, passez par la fiche de l'élève, tableau des responsables."</p>
         </section>
         <form
             class="msg-suivi-formulaire"

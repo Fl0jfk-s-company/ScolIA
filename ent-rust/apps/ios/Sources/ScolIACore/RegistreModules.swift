@@ -21,6 +21,7 @@ public enum RegistreModules {
             SuiviEvaluations.declarationNonPubliees,
             MesMissions.declaration,
             FacturesAViser.declaration,
+            PhotoFacture.declaration,
             Annuaire.declarationService,
             CourrierPersonnel.declaration,
             Cdi.declaration,
