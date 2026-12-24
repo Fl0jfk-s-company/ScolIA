@@ -151,10 +151,7 @@ fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
         spawn_local(async move {
             let mut choix = choix_premier;
             let mut faits = 0usize;
-            loop {
-                let Some((nom, mime, octets)) = file.with_value(|f| f.first().cloned()) else {
-                    break;
-                };
+            while let Some((nom, mime, octets)) = file.with_value(|f| f.first().cloned()) {
                 envoi.set(Some(format!("Envoi de « {nom} »…")));
                 let client = session::client();
                 let demande = client
@@ -320,20 +317,15 @@ fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
         jeter: demander_corbeille,
     };
 
-    let role = Memo::new(move |_| {
-        detail
-            .get()
-            .and_then(|mut o| o.take().ok())
-            .map(|d| d.espace.role)
-    });
+    let role = Memo::new(move |_| detail.get().and_then(Result::ok).map(|d| d.espace.role));
     let libelle_espace = Signal::derive(move || {
         detail
             .get()
-            .and_then(|mut o| o.take().ok())
+            .and_then(Result::ok)
             .map(|d| d.espace.libelle)
             .unwrap_or_else(|| "Documents".to_string())
     });
-    let lu = move || contenu.get().and_then(|mut o| o.take().ok());
+    let lu = move || contenu.get().and_then(Result::ok);
     let peut_ecrire = Memo::new(move |_| lu().is_some_and(|c| c.peut_ecrire));
     let destinations = Signal::derive(move || destinations(lu(), deplacer.get()));
 
@@ -371,7 +363,7 @@ fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
                 <Bouton variante=Variante::Discret on_click=Callback::new(move |_| corbeille_ouvert.set(true))>"Corbeille"</Bouton>
             </Show>
         </div>
-        {move || match contenu.get().map(|mut o| o.take()) {
+        {move || match contenu.get() {
             None => view! { <Squelette lignes=6 libelle="Chargement du dossier…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| contenu.refetch())/> }.into_any(),
             Some(Ok(c)) if c.dossiers.is_empty() && c.elements.is_empty() => view! {
@@ -444,7 +436,7 @@ fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
         </Dialogue>
         <Dialogue ouvert=membres_ouvert titre="Membres" id="doc-membres">
             {move || {
-                let d = detail.get().and_then(|mut o| o.take().ok());
+                let d = detail.get().and_then(Result::ok);
                 let aller = aller.clone();
                 d.filter(|_| membres_ouvert.get()).map(|d| view! {
                     <Membres detail=d apres=Callback::new(move |_| detail.refetch())
@@ -607,7 +599,7 @@ fn Partage(cible: Cible) -> impl IntoView {
         <ChampTexte id="doc-fin" libelle="Jusqu'au (facultatif)" valeur=fin genre="date"/>
         <Bouton variante=Variante::Primaire on_click=Callback::new(ajouter)>"Partager"</Bouton>
         <h3>"Déjà partagé avec"</h3>
-        {move || match partages.get().map(|mut o| o.take()) {
+        {move || match partages.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| partages.refetch())/> }.into_any(),
             Some(Ok(l)) if l.is_empty() => view! { <p>"Personne pour l'instant."</p> }.into_any(),
@@ -644,7 +636,7 @@ fn Versions(cible: Cible, apres: Callback<()>) -> impl IntoView {
     view! {
         <p>"« "{cible.nom.clone()}" »"</p>
         <RetourEcriture ecriture=ecriture/>
-        {move || match versions.get().map(|mut o| o.take()) {
+        {move || match versions.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| versions.refetch())/> }.into_any(),
             Some(Ok(l)) => view! {
@@ -708,7 +700,7 @@ fn Membres(
         <RetourEcriture ecriture=ecriture/>
         {personnel.then(|| view! { <p>"Votre espace personnel n'a pas de membres : partagez plutôt un fichier ou un dossier."</p> })}
         <ul class="documents__lignes">
-            {detail.membres.iter().cloned().map(|m| {
+            {detail.membres.into_iter().map(|m| {
                 let pid = m.personne_id;
                 view! {
                     <li>
@@ -757,7 +749,7 @@ fn Corbeille(espace: Uuid, animateur: bool, apres: Callback<()>) -> impl IntoVie
     }));
     view! {
         <RetourEcriture ecriture=ecriture/>
-        {move || match lignes.get().map(|mut o| o.take()) {
+        {move || match lignes.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| lignes.refetch())/> }.into_any(),
             Some(Ok(l)) if l.is_empty() => view! { <p>"La corbeille est vide."</p> }.into_any(),

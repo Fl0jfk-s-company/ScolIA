@@ -78,7 +78,7 @@ pub fn PageMentionsLegales() -> impl IntoView {
     let donnees = chargement();
     view! {
         <CadreLegal titre="Mentions légales">
-            {move || match donnees.get().map(|mut o| o.take()) {
+            {move || match donnees.get() {
                 None => view! { <Squelette lignes=6 libelle="Chargement des mentions légales…"/> }.into_any(),
                 Some(Err(_)) => indisponible().into_any(),
                 Some(Ok(m)) => {
@@ -105,7 +105,7 @@ pub fn PageConfidentialite() -> impl IntoView {
     let donnees = chargement();
     view! {
         <CadreLegal titre="Protection des données">
-            {move || match donnees.get().map(|mut o| o.take()) {
+            {move || match donnees.get() {
                 None => view! { <Squelette lignes=6 libelle="Chargement de la politique de confidentialité…"/> }.into_any(),
                 Some(Err(_)) => indisponible().into_any(),
                 Some(Ok(m)) => {

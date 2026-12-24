@@ -32,7 +32,7 @@ pub fn PageReglageMentions() -> impl IntoView {
             " "
             <LienBouton href="/confidentialite" variante=Variante::Secondaire>"Voir la page sur les données"</LienBouton>
         </p>
-        {move || match donnees.get().map(|mut o| o.take()) {
+        {move || match donnees.get() {
             None => view! { <Squelette lignes=8 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
             Some(Ok(r)) => view! { <Formulaire reglage=r recharger=recharger/> }.into_any(),

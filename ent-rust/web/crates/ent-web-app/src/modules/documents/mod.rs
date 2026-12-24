@@ -68,13 +68,13 @@ pub fn PageDocuments() -> impl IntoView {
             </Bouton>
         </div>
         <h2>"Espaces"</h2>
-        {move || match espaces.get().map(|mut o| o.take()) {
+        {move || match espaces.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement des espaces…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| espaces.refetch())/> }.into_any(),
             Some(Ok(l)) => view! { <ListeEspaces espaces=l/> }.into_any(),
         }}
         <h2>"Partagés avec moi"</h2>
-        {move || match partages.get().map(|mut o| o.take()) {
+        {move || match partages.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement des partages…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| partages.refetch())/> }.into_any(),
             Some(Ok(l)) => {

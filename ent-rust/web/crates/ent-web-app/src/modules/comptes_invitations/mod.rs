@@ -25,7 +25,7 @@ use self::personnel::SectionPersonnel;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::reconnexion;
 use crate::noyau::session;
-use crate::noyau::temps::date_courte;
+use crate::noyau::temps::date_heure_paris;
 
 /// Lignes affichées au plus ; l'envoi porte sur toute la sélection.
 const AFFICHEES: usize = 300;
@@ -73,7 +73,7 @@ fn SectionFamilles() -> impl IntoView {
     let lignes = Signal::derive(move || {
         donnees
             .get()
-            .and_then(|mut o| o.take().ok())
+            .and_then(Result::ok)
             .map(|a| a.lignes)
             .unwrap_or_default()
     });
@@ -132,7 +132,7 @@ fn SectionFamilles() -> impl IntoView {
             <h2 id="inv-familles">"Familles, élèves et comptes jamais activés"</h2>
             {move || compte_rendu.get().map(|m| view! { <Alerte niveau=Niveau::Succes titre=m/> })}
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
-            {move || match donnees.get().map(|mut o| o.take()) {
+            {move || match donnees.get() {
                 None => view! { <Squelette lignes=6 libelle="Chargement des comptes en attente…"/> }.into_any(),
                 Some(Err(e)) => view! {
                     <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| donnees.refetch())/>
@@ -199,6 +199,7 @@ fn Tableau(
         }}</p>
         <div class="invitations__defilement">
             <table class="invitations__tableau">
+                <caption class="ui-sr">"Comptes en attente d'activation"</caption>
                 <thead>
                     <tr>
                         <th scope="col">"Choisir"</th>
@@ -221,7 +222,7 @@ fn Tableau(
                                 "recent" => TonEtat::Ok,
                                 _ => TonEtat::Avertissement,
                             };
-                            let envoi = l.dernier_envoi.map(|d| format!("Dernier envoi le {}", date_courte(d)));
+                            let envoi = l.dernier_envoi.map(|d| format!("Dernier envoi le {}", date_heure_paris(d)));
                             view! {
                                 <tr>
                                     <td>

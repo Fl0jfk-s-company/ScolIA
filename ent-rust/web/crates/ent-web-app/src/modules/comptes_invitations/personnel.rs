@@ -12,7 +12,7 @@ use uuid::Uuid;
 use super::message_envoi;
 use super::modele::{libelle_resultat_agent, PAQUET_AGENTS};
 use crate::modules::personnels_annuaire::modele::options_profils;
-use crate::noyau::droits_moteur::use_droits_moteur;
+use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::reconnexion;
 use crate::noyau::session;
 
