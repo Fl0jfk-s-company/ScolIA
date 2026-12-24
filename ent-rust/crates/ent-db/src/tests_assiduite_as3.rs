@@ -742,6 +742,9 @@ async fn as3_justificatif_texte_vu_non_conserve_et_retrait() {
     let vu_parent = ent.justificatifs_for_actor(etab, parent, "parent", ep.id).await.unwrap();
     assert_eq!(vu_parent.len(), 1);
     assert!(vu_parent[0].texte.is_none());
+    // La famille voit que son motif est arrivé : il n'est pas redemandé tant qu'il n'est pas examiné.
+    let fam = ent.episodes_famille_for_actor(etab, parent, "parent", cast.eleve_lea_id).await.unwrap();
+    assert_eq!((fam[0].libelle_code.as_deref(), fam[0].a_justifier), (Some("motif_transmis"), false));
     // « Vu, non conservé » : le personnel seulement, aucune pièce, aucune clé.
     let dep = DepotJustificatif { vu_non_conserve: true, ..Default::default() };
     assert!(interdit(ent.deposer_justificatif_for_actor(etab, parent, "parent", ep.id, dep.clone(), None).await));

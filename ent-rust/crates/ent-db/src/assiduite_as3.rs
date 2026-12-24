@@ -82,6 +82,7 @@ pub fn libelle_famille_texte(code: &str) -> &'static str {
         "motif_non_retenu_delai" => "Motif non retenu : justificatif reçu hors délai",
         "motif_non_retenu_piece" => "Motif non retenu : pièce justificative manquante",
         "motif_non_communique" => "Aucun motif communiqué",
+        "motif_transmis" => "Motif transmis, en cours d'examen",
         _ => "Absence à régulariser",
     }
 }
@@ -1329,10 +1330,13 @@ impl PgEnt {
             return Err(introuvable());
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let rows: Vec<(Uuid, NaiveDate, NaiveDate, bool, String, String, Option<String>)> = sqlx::query_as(
-            "SELECT id, jour_debut, jour_fin, prevenue, etat, qualification, libelle_famille_code FROM ent_asd_absence
-              WHERE etablissement_id = $1 AND eleve_id = $2 AND etat <> 'retire'
-              ORDER BY jour_debut DESC, id LIMIT 200",
+        let rows: Vec<(Uuid, NaiveDate, NaiveDate, bool, String, String, Option<String>, bool)> = sqlx::query_as(
+            "SELECT a.id, a.jour_debut, a.jour_fin, a.prevenue, a.etat, a.qualification, a.libelle_famille_code,
+                    EXISTS (SELECT 1 FROM ent_asd_justificatif j
+                             WHERE j.etablissement_id = a.etablissement_id AND j.absence_id = a.id AND j.presente <> 'retire')
+               FROM ent_asd_absence a
+              WHERE a.etablissement_id = $1 AND a.eleve_id = $2 AND a.etat <> 'retire'
+              ORDER BY a.jour_debut DESC, a.id LIMIT 200",
         )
         .bind(etab)
         .bind(eleve_id)
@@ -1341,16 +1345,19 @@ impl PgEnt {
         .map_err(db)?;
         Ok(rows
             .into_iter()
-            .map(|(id, jour_debut, jour_fin, prevenue, etat, qualification, code)| {
+            .map(|(id, jour_debut, jour_fin, prevenue, etat, qualification, code, justificatif)| {
                 // Un épisode qualifié sans libellé enregistré (données reprises) prend celui de sa décision : dire à la famille
                 // « à régulariser » alors que rien n'est attendu d'elle serait faux.
                 let code = code.or_else(|| (etat == "qualifie").then(|| libelle_defaut(&qualification).to_string()));
+                // Motif déposé et pas encore examiné : on le dit, et on ne le redemande pas.
+                let en_attente = matches!(etat.as_str(), "ouvert" | "a_qualifier");
+                let code = if en_attente && justificatif && code.is_none() { Some("motif_transmis".to_string()) } else { code };
                 EpisodeVueFamille {
                     id,
                     jour_debut,
                     jour_fin,
                     prevenue,
-                    a_justifier: matches!(etat.as_str(), "ouvert" | "a_qualifier"),
+                    a_justifier: en_attente && !justificatif,
                     libelle: libelle_famille_texte(code.as_deref().unwrap_or("")).to_string(),
                     libelle_code: code,
                 }
@@ -1835,6 +1842,16 @@ impl PgEnt {
         )
         .await?;
         let r = Self::justificatif_ligne(&mut tx, etab, id, true).await?;
+        // « À faire » : la famille n'a plus rien à justifier, la vie scolaire a un motif à trancher.
+        if let Some(ancienne) = ep.absence_legacy_id {
+            for (nature, motif) in [
+                ("vs.justifier_absence", crate::afaire::MotifClotureAfaire::Faite),
+                ("vs.trancher_justificatif", crate::afaire::MotifClotureAfaire::SansObjet),
+            ] {
+                crate::afaire_service::resynchroniser_objet(&mut tx, etab, nature, ancienne, motif, Some(acteur), chrono::Utc::now())
+                    .await?;
+            }
+        }
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&publies);
         Ok(r)
