@@ -178,6 +178,109 @@ fn db(err: sqlx::Error) -> EntDbError {
     EntDbError::Domain(map_sqlx("referentiel_repo", err))
 }
 
+/// Code de classe ou de groupe accepté par le référentiel : non vide, 40 caractères au plus.
+pub(crate) fn code_referentiel_valide(code: &str) -> bool {
+    !code.trim().is_empty() && code.chars().count() <= 40
+}
+
+// Commandes du référentiel pour les reprises de structure (STS-web) : elles s'exécutent dans la
+// transaction de l'appelant, qui a déjà vérifié le droit et que l'année est ouverte. Elles créent
+// ce qui manque et ne touchent jamais à l'existant.
+
+pub(crate) async fn creer_classe_si_absente_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    annee_id: Uuid,
+    code: &str,
+    libelle: &str,
+) -> Result<(), EntDbError> {
+    if !code_referentiel_valide(code) {
+        return Err(invalide());
+    }
+    sqlx::query(
+        "INSERT INTO ent_classe (id, etablissement_id, annee_id, code, libelle, niveau)
+         VALUES ($1,$2,$3,$4,$5,$6)
+         ON CONFLICT (etablissement_id, annee_id, code) DO NOTHING",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(annee_id)
+    .bind(code)
+    .bind(libelle)
+    .bind(niveau_de_code(code))
+    .execute(&mut **tx)
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
+pub(crate) async fn creer_groupe_si_absent_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    annee_id: Uuid,
+    code: &str,
+    libelle: &str,
+    classe_id: Option<Uuid>,
+) -> Result<(), EntDbError> {
+    if !code_referentiel_valide(code) {
+        return Err(invalide());
+    }
+    sqlx::query(
+        "INSERT INTO ent_groupe (id, etablissement_id, annee_id, code, libelle, classe_id)
+         VALUES ($1,$2,$3,$4,$5,$6)
+         ON CONFLICT (etablissement_id, annee_id, code) DO NOTHING",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(annee_id)
+    .bind(code)
+    .bind(libelle)
+    .bind(classe_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
+/// Service repris d'un export STS-web (`source = 'import_sts'`).
+pub(crate) struct ServiceImporte {
+    pub prof_user_id: Uuid,
+    pub matiere_id: Option<Uuid>,
+    pub matiere_libelle: String,
+    pub classe_id: Option<Uuid>,
+    pub groupe_id: Option<Uuid>,
+    pub heures_hebdo: Option<f64>,
+}
+
+pub(crate) async fn creer_service_importe_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    annee_id: Uuid,
+    s: &ServiceImporte,
+) -> Result<(), EntDbError> {
+    // Une concurrence sur l'index d'unicité n'est pas une erreur : le service existe déjà.
+    sqlx::query(
+        "INSERT INTO ent_service_enseignement
+           (id, etablissement_id, annee_id, prof_user_id, matiere_id, matiere_libelle,
+            classe_id, groupe_id, heures_hebdo, source)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,($9::double precision)::numeric(4,2),'import_sts')
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(annee_id)
+    .bind(s.prof_user_id)
+    .bind(s.matiere_id)
+    .bind(&s.matiere_libelle)
+    .bind(s.classe_id)
+    .bind(s.groupe_id)
+    .bind(s.heures_hebdo)
+    .execute(&mut **tx)
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
 fn exiger_gestion(role: &str) -> Result<(), EntDbError> {
     if role_peut_gerer_referentiel(role) {
         Ok(())

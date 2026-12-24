@@ -19,6 +19,7 @@ use ent_db::{
     PersonneTrouvee, Responsable,
 };
 use ent_types::dossier::{
+    ReglageResponsableInterditBody, ReglageResponsableInterditDto,
     AncienneIdentiteDto, CodeBody, ConsentementBody, ConsentementCatalogueDto, ConsentementDto,
     ConsentementsDto, CoordonneeBody, CoordonneeDto, CoordonneeRemplacementBody, CoordonneeRetraitBody,
     CoordonneeUsagesBody, CoordonneesDto, DivergenceCompteDto, DivergenceDecisionBody,
@@ -59,6 +60,7 @@ pub fn routes() -> Router<AppState> {
         .route("/dossier/liens/{id}/decision-autorite", post(lien_decision))
         .route("/dossier/liens/{id}/clore", post(lien_clore))
         .route("/dossier/liens/{id}/decisions", get(lien_decisions))
+        .route("/dossier/liens/{id}/rubriques", get(lien_rubriques).put(regler_lien_rubriques))
         .route("/dossier/eleves/{id}/fiche", get(fiche))
         .route("/dossier/eleves/{id}/chronologie", get(chronologie))
         .route(
@@ -92,6 +94,10 @@ pub fn routes() -> Router<AppState> {
             get(interdictions).post(poser_interdiction),
         )
         .route("/dossier/interdictions/{id}/lever", post(lever_interdiction))
+        .route(
+            "/dossier/responsables-interdits/reglage",
+            get(reglage_responsable_interdit).put(definir_reglage_responsable_interdit),
+        )
         .route("/dossier/eleves/{id}/conflit-interet", post(declarer_conflit_interet))
         .route("/dossier/conflits-interet", get(conflits_interet))
         .route("/dossier/conflits-interet/{id}/lever", post(lever_conflit_interet))
@@ -247,6 +253,8 @@ fn responsable_dto(r: Responsable) -> ResponsableDto {
         peut_autoriser_sorties: r.peut_autoriser_sorties,
         est_payeur: r.est_payeur,
         part_paiement: r.part_paiement,
+        paie_seul: r.paie_seul,
+        partage_finances: r.partage_finances,
         masque: r.masque.into_iter().map(masquage_dto).collect(),
     }
 }
@@ -907,15 +915,17 @@ async fn payeurs(
     Path(id): Path<Uuid>,
     Json(b): Json<PayeursBody>,
 ) -> Res<Json<Vec<ResponsableDto>>> {
-    let parts: Vec<(Uuid, i16)> = b.payeurs.iter().map(|p| (p.lien_id, p.part)).collect();
+    let parts: Vec<ent_db::PayeurSaisi> =
+        b.payeurs.iter().map(|p| ent_db::PayeurSaisi { lien_id: p.lien_id, part: p.part, seul: p.seul }).collect();
     let v = state
         .ent
-        .definir_payeurs_for_actor(
+        .regler_payeurs_for_actor(
             session.etablissement_id,
             session.user_id,
             &session.role,
             id,
             &parts,
+            b.partages.as_deref(),
         )
         .await
         .map_err(map_db)?;
@@ -1011,6 +1021,42 @@ async fn defusionner(
 }
 
 // -- Lot A1 : interdictions et conflits d'intérêts ----------------------------
+
+fn reglage_interdit_dto(r: ent_db::ReglageResponsableInterdit) -> ReglageResponsableInterditDto {
+    ReglageResponsableInterditDto { lit_scolarite: r.lit_scolarite, motif: r.motif, modifie_le: r.modifie_le }
+}
+
+/// Ce qu'un titulaire interdit peut encore lire (`remise.interdire`).
+async fn reglage_responsable_interdit(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Res<Json<ReglageResponsableInterditDto>> {
+    let r = state
+        .ent
+        .reglage_responsable_interdit_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(reglage_interdit_dto(r)))
+}
+
+async fn definir_reglage_responsable_interdit(
+    State(state): State<AppState>,
+    session: EntSession,
+    Json(b): Json<ReglageResponsableInterditBody>,
+) -> Res<Json<ReglageResponsableInterditDto>> {
+    let r = state
+        .ent
+        .definir_reglage_responsable_interdit_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            b.lit_scolarite,
+            b.motif.as_deref(),
+        )
+        .await
+        .map_err(map_db)?;
+    Ok(Json(reglage_interdit_dto(r)))
+}
 
 /// Interdictions actives de l'élève (consigne avec `remise.lire`, fondement avec F3, motif avec F4).
 async fn interdictions(
@@ -2109,4 +2155,21 @@ async fn lien_clore(
 
 async fn lien_decisions(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<HistoriqueLienDto>> {
     Ok(Json(st.ent.lien_decisions_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?))
+}
+
+async fn lien_rubriques(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ent_types::dossier_droits_parents::RubriquesLienDto>> {
+    Ok(Json(st.ent.rubriques_lien_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?))
+}
+
+async fn regler_lien_rubriques(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ent_types::dossier_droits_parents::ReglerRubriquesBody>,
+) -> Res<Json<ent_types::dossier_droits_parents::RubriquesLienDto>> {
+    Ok(Json(st.ent.regler_rubriques_lien_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b).await.map_err(map_db)?))
 }

@@ -150,9 +150,9 @@ pub(crate) async fn destinataires(
     .await
     .map_err(|e| e.to_string())?;
     let parents: Vec<(Uuid, Uuid)> = sqlx::query_as(
-        "SELECT DISTINCT l.user_id, l.eleve_id FROM ent_eleve_lien_actif l
+        "SELECT DISTINCT l.user_id, l.eleve_id FROM ent_eleve_lien_rubrique l
            JOIN ent_membership m ON m.user_id = l.user_id AND m.etablissement_id = l.etablissement_id
-          WHERE l.etablissement_id = $1 AND l.eleve_id = ANY($2) AND m.role = 'parent'
+          WHERE l.rubrique = 'emploi_du_temps' AND l.etablissement_id = $1 AND l.eleve_id = ANY($2) AND m.role = 'parent'
             AND l.user_id IS NOT NULL",
     )
     .bind(etab)

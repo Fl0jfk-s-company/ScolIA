@@ -42,4 +42,27 @@ final class AnnoncesTests: XCTestCase {
         let r = try await client(s).accuserLecture("b")
         XCTAssertEqual(r.lue, true)
     }
+
+    func testPriseDeConnaissanceDemandeeFaiteOuARefaire() async throws {
+        let l = #"""
+        [{"id":"p","nature":"note_service","importance":"normale","titre":"Règlement","corps":"Texte","publiee_le":"2026-03-05T08:00:00Z","lue":true,"prise_requise":true,"prise_faite":false,"prise_echeance":"2026-03-20"},
+         {"id":"q","nature":"annonce","importance":"normale","titre":"Sortie","corps":"Texte","publiee_le":"2026-03-04T08:00:00Z","lue":true,"prise_requise":true,"prise_faite":true,"prise_echeance":null},
+         {"id":"r","nature":"annonce","importance":"normale","titre":"Menu","corps":"Texte","publiee_le":"2026-03-03T08:00:00Z","lue":true}]
+        """#
+        let s = FauxServeur([
+            "GET /publications/fil": (200, l),
+            "POST /publications/p/prise-de-connaissance": (200, #"{"publication_id":"p","version":1,"pris_le":"2026-03-06T09:00:00Z"}"#),
+        ])
+        let c = client(s)
+        let fil = Annonces.ordonner(try await c.filAnnonces())
+        XCTAssertEqual(fil.map { Annonces.priseAFaire($0) }, [true, false, false])
+        XCTAssertEqual(Annonces.nonPrises(fil), 1)
+        XCTAssertEqual(Annonces.libellePrise(fil[0]), "Prise de connaissance à faire avant le 20/03/2026")
+        XCTAssertEqual(Annonces.libellePrise(fil[1]), "Prise de connaissance faite")
+        XCTAssertNil(Annonces.libellePrise(fil[2]))
+        XCTAssertTrue(Annonces.detail(fil[0]).hasSuffix("à accuser"))
+        XCTAssertEqual(Annonces.priseDeConnaissance("p"), "/publications/p/prise-de-connaissance")
+        let r = try await c.prendreConnaissance("p")
+        XCTAssertEqual(r.version, 1)
+    }
 }

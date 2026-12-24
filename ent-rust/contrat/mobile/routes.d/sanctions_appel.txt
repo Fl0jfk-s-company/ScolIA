@@ -1,0 +1,6 @@
+# Discipline (socle 13, D11) : depuis une ligne d'appel, exclusion de cours, punition et déclaration d'incident.
+# Les types de punition, la contestation, les suites et les procédures restent sur le web (D-003).
+GET /discipline/punitions/types
+POST /appels/{id}/discipline/exclusion
+POST /discipline/punitions
+POST /discipline/incidents

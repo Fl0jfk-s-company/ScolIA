@@ -1,0 +1,14 @@
+{
+  "corps": [
+    {
+      "alertes_motif_interne": [],
+      "eleve_id": "00000000-0000-0000-0000-000000000003",
+      "etat": "donnee",
+      "fait_constate": false,
+      "id": "00000000-0000-0000-0000-000000000002",
+      "numero": "PUN-2027-0044"
+    }
+  ],
+  "route": "POST /discipline/punitions",
+  "statut": 201
+}

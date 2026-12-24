@@ -1,0 +1,170 @@
+//! Socle 42, lot VE-A (migration 746) : engagement des familles dans leur espace, contre la base locale de test.
+//! Sans `ENT_DATABASE_URL` : ignorés en local et **en échec en CI**. Sous-module de `tests_voyages_v1` (il
+//! réutilise son cadre : sortie facultative, campagne ouverte, titulaires).
+
+use super::*;
+
+fn parent_a(c: &Cadre) -> Acteur<'static> {
+    c.a(c.parent, Role::Parent)
+}
+
+#[tokio::test]
+async fn ve_a_invitations_apercu_confirmation_sans_doublon_et_droits() {
+    let Some(c) = cadre().await else { return };
+    let s = c.facultative("Voyage Londres").await;
+    let prof = c.prof_a();
+    // Campagne fermée : rien à émettre.
+    assert!(est_refus(&c.ent.voyage_engagement_envoyer(&prof, s.id, true).await.unwrap_err()));
+    c.campagne(s.id, false, false).await;
+    let ap = c.ent.voyage_engagement_apercu(&prof, s.id).await.unwrap();
+    assert_eq!(ap.participants, 3);
+    assert!(ap.a_emettre >= 1);
+    // Sans confirmation : refus ; accueil : jamais le détail.
+    assert!(est_refus(&c.ent.voyage_engagement_envoyer(&prof, s.id, false).await.unwrap_err()));
+    assert!(c.ent.voyage_engagement_envoyer(&c.a(c.accueil, Role::Accueil), s.id, true).await.is_err());
+    assert_eq!(c.ent.voyage_engagement_apercu(&prof, s.id).await.unwrap().deja_actives, 0);
+    let fait = c.ent.voyage_engagement_envoyer(&prof, s.id, true).await.unwrap();
+    assert_eq!((fait.a_emettre, fait.deja_actives), (0, ap.a_emettre));
+    // Jamais de doublon d'une invitation active.
+    let encore = c.ent.voyage_engagement_envoyer(&prof, s.id, true).await.unwrap();
+    assert_eq!(encore.deja_actives, ap.a_emettre);
+    let suivi = c.ent.voyage_engagement_suivi(&prof, s.id).await.unwrap();
+    assert_eq!(suivi.len(), 3);
+    assert!(suivi.iter().all(|l| l.acceptees == 0 && l.refusees == 0));
+}
+
+#[tokio::test]
+async fn ve_a_famille_voit_ses_enfants_signe_une_fois_et_preuve() {
+    let Some(c) = cadre().await else { return };
+    let s = c.facultative("Voyage Londres").await;
+    let prof = c.prof_a();
+    c.campagne(s.id, false, false).await;
+    let parent = parent_a(&c);
+    // Avant l'invitation : rien.
+    assert!(c.ent.voyages_engagements_famille(&parent).await.unwrap().is_empty());
+    c.ent.voyage_engagement_envoyer(&prof, s.id, true).await.unwrap();
+    let mes = c.ent.voyages_engagements_famille(&parent).await.unwrap();
+    assert!(!mes.is_empty() && mes.iter().all(|e| e.titre == "Voyage Londres" && e.signable && e.decision.is_none()));
+    let p0 = c.participant(s.id, c.eleves[0]).await;
+    // Le personnel n'a pas d'engagement ; un parent ne lit que ses enfants.
+    assert!(est_introuvable(&c.ent.voyage_engagement_lire(&prof, s.id, p0).await.unwrap_err()));
+    let v = c.ent.voyage_engagement_lire(&parent, s.id, p0).await.unwrap();
+    assert_eq!(v.participant_id, p0);
+    let ics = c.ent.voyage_engagement_ics(&parent, s.id, p0).await.unwrap();
+    assert!(ics.contains("SUMMARY:Voyage Londres") && ics.contains("BEGIN:VEVENT"));
+    // Décision inconnue : refus. Bonne décision : le moteur d'exigences répond, le participant est prêt.
+    assert!(c.ent.voyage_engagement_signer(&parent, s.id, p0, "peut-etre").await.is_err());
+    assert_eq!(c.ent.voyage_engagement_signer(&parent, s.id, p0, "accepte").await.unwrap(), "remplie");
+    assert_eq!(c.etat_participant(s.id, c.eleves[0]).await, "pret");
+    let (decision, sha, ouverte): (String, String, bool) = sqlx::query_as(
+        "SELECT decision, vue_sha256, ouverte_le IS NOT NULL FROM ent_sortie_invitation WHERE participant_id = $1 AND decision IS NOT NULL",
+    )
+    .bind(p0)
+    .fetch_one(c.ent.pool())
+    .await
+    .unwrap();
+    assert_eq!((decision.as_str(), sha.len(), ouverte), ("accepte", 64, true));
+    // On ne répond pas deux fois ; la liste montre la décision.
+    assert!(est_refus(&c.ent.voyage_engagement_signer(&parent, s.id, p0, "refuse").await.unwrap_err()));
+    let apres = c.ent.voyage_engagement_lire(&parent, s.id, p0).await.unwrap();
+    assert_eq!(apres.decision.as_deref(), Some("accepte"));
+    assert!(!apres.signable);
+}
+
+#[tokio::test]
+async fn ve_a_refus_bloque_revocation_et_cloisonnement() {
+    let (Some(c), Some(autre)) = (cadre().await, cadre().await) else { return };
+    let s = c.facultative("Voyage Londres").await;
+    let prof = c.prof_a();
+    c.campagne(s.id, false, false).await;
+    let parent = parent_a(&c);
+    c.ent.voyage_engagement_envoyer(&prof, s.id, true).await.unwrap();
+    let p0 = c.participant(s.id, c.eleves[0]).await;
+    // Un refus bloque : le participant n'est pas prêt.
+    assert_eq!(c.ent.voyage_engagement_signer(&parent, s.id, p0, "refuse").await.unwrap(), "refusee");
+    assert_ne!(c.etat_participant(s.id, c.eleves[0]).await, "pret");
+    // Cloisonnement : un autre établissement ne gère ni ne lit rien.
+    assert!(autre.ent.voyage_engagement_suivi(&autre.prof_a(), s.id).await.is_err());
+    assert!(autre.ent.voyage_engagement_lire(&parent_a(&autre), s.id, p0).await.is_err());
+    // Révocation : seules les invitations non signées tombent ; l'invitation signée reste lisible.
+    let revoquees = c.ent.voyage_engagement_revoquer(&prof, s.id, None).await.unwrap();
+    let _ = revoquees;
+    assert!(c.ent.voyage_engagement_lire(&parent, s.id, p0).await.is_ok());
+    assert_eq!(c.ent.voyage_engagement_apercu(&prof, s.id).await.unwrap().deja_actives, 1, "seule l'invitation signée reste active");
+}
+
+/// D-342 : la sortie dit où sera l'enfant et à quelle heure. Un parent visé par une interdiction, quel qu'en soit l'objet, n'est
+/// pas invité ; invité avant l'interdiction, il ne lit, ne télécharge et ne signe plus rien.
+#[tokio::test]
+async fn ve_a_parent_interdit_ni_invite_ni_lecteur() {
+    let Some(c) = cadre().await else { return };
+    for objet in ["remise", "visite", "contact_eleve", "communication"] {
+        let invite_avant = c.facultative("Voyage Londres").await;
+        let invite_apres = c.facultative("Voyage Rome").await;
+        c.campagne(invite_avant.id, false, false).await;
+        c.campagne(invite_apres.id, false, false).await;
+        let prof = c.prof_a();
+        let parent = parent_a(&c);
+        c.ent.voyage_engagement_envoyer(&prof, invite_avant.id, true).await.unwrap();
+        let p = c.participant(invite_avant.id, c.eleves[0]).await;
+        assert!(c.ent.voyage_engagement_lire(&parent, invite_avant.id, p).await.is_ok(), "témoin : lisible avant l'interdiction");
+        let a_emettre = c.ent.voyage_engagement_apercu(&prof, invite_apres.id).await.unwrap().a_emettre;
+
+        let interdiction = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
+             VALUES ($1,$2,$3,$4,ARRAY[$5],'decision_justice','Prévenir la direction', ent_aujourdhui_etab($2), $6)",
+        )
+        .bind(interdiction)
+        .bind(c.etab)
+        .bind(c.eleves[0])
+        .bind(c.personne(c.parent).await)
+        .bind(objet)
+        .bind(c.dir)
+        .execute(c.ent.pool())
+        .await
+        .unwrap();
+
+        let mes = c.ent.voyages_engagements_famille(&parent).await.unwrap();
+        assert!(mes.iter().all(|e| e.participant_id != p), "{objet}");
+        assert!(est_introuvable(&c.ent.voyage_engagement_lire(&parent, invite_avant.id, p).await.unwrap_err()), "{objet}");
+        assert!(est_introuvable(&c.ent.voyage_engagement_ics(&parent, invite_avant.id, p).await.unwrap_err()), "{objet}");
+        assert!(est_introuvable(&c.ent.voyage_engagement_signer(&parent, invite_avant.id, p, "accepte").await.unwrap_err()), "{objet}");
+        let apres = c.ent.voyage_engagement_apercu(&prof, invite_apres.id).await.unwrap();
+        assert_eq!(apres.a_emettre, a_emettre - 1, "{objet} : le parent interdit n'est plus à inviter");
+        c.ent.voyage_engagement_envoyer(&prof, invite_apres.id, true).await.unwrap();
+        let invite: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_sortie_invitation WHERE sortie_id = $1 AND participant_id = $2 AND personne_id = $3)")
+            .bind(invite_apres.id)
+            .bind(c.participant(invite_apres.id, c.eleves[0]).await)
+            .bind(c.personne(c.parent).await)
+            .fetch_one(c.ent.pool())
+            .await
+            .unwrap();
+        assert!(!invite, "{objet}");
+
+        // Rubrique « activités » rouverte par la direction (6455) : il lit la sortie, il ne signe pas et n'est pas invité.
+        if objet != "communication" {
+            let lien: Uuid = sqlx::query_scalar("SELECT id FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3")
+                .bind(c.etab)
+                .bind(c.eleves[0])
+                .bind(c.parent)
+                .fetch_one(c.ent.pool())
+                .await
+                .unwrap();
+            let regler = |ouverte: bool| ent_types::dossier_droits_parents::ReglerRubriquesBody {
+                rubriques: vec![ent_types::dossier_droits_parents::ReglageRubrique { code: "activites".into(), ouverte }],
+                motif: "Droit d'être informé".into(),
+            };
+            c.ent.regler_rubriques_lien_for_actor(c.etab, c.dir, "direction", lien, &regler(true)).await.unwrap();
+            let vue = c.ent.voyage_engagement_lire(&parent, invite_avant.id, p).await.expect("rubrique rouverte : lisible");
+            assert!(!vue.signable, "{objet}");
+            assert!(c.ent.voyage_engagement_signer(&parent, invite_avant.id, p, "accepte").await.is_err(), "{objet} : ne signe pas");
+            let encore = c.ent.voyage_engagement_apercu(&prof, invite_apres.id).await.unwrap();
+            assert_eq!(encore.a_emettre, 0, "{objet} : toujours pas à inviter");
+        }
+
+        // Interdiction levée : l'invitation d'origine redevient lisible.
+        sqlx::query("DELETE FROM ent_eleve_interdiction WHERE id = $1").bind(interdiction).execute(c.ent.pool()).await.unwrap();
+        assert!(c.ent.voyage_engagement_lire(&parent, invite_avant.id, p).await.is_ok(), "{objet}");
+    }
+}

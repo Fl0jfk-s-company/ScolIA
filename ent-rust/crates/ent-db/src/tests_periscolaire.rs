@@ -1,0 +1,265 @@
+//! Socle 43, lots P0 (activités périscolaires) et T0 (lignes et abonnements de transport).
+//! Sans `ENT_DATABASE_URL` : ignorés en local et **en échec en CI**.
+
+use super::*;
+use chrono::{Duration, NaiveDate, NaiveTime};
+use ent_types::periscolaire::*;
+use uuid::Uuid;
+
+const MDP: &str = "MotDePasse-P43-Aa9!";
+
+async fn connecter() -> Option<PgEnt> {
+    let url = crate::url_guard::url_labo_ou_echec()?;
+    assert_local_postgres_url(&url).expect("ENT_DATABASE_URL doit être locale");
+    let ent = PgEnt::connect(&url).await.expect("connect");
+    ent.migrate().await.expect("migrate");
+    Some(ent)
+}
+
+async fn compte(ent: &PgEnt, etab: Uuid, role: &str) -> Uuid {
+    let email = format!("p43-{role}-{}@ent.local", Uuid::new_v4().simple());
+    ent.register_user(&email, MDP, Some(&format!("Nom {role}")), etab, role).await.expect("compte").id
+}
+
+async fn eleve(ent: &PgEnt, etab: Uuid) -> Uuid {
+    let id = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status, created_at, updated_at) VALUES ($1,$2,'Nom','Prenom','actif', now(), now())")
+        .bind(id).bind(etab).execute(ent.pool_verif()).await.unwrap();
+    id
+}
+
+struct Cadre {
+    ent: PgEnt,
+    etab: Uuid,
+    jour: NaiveDate,
+    direction: Uuid,
+}
+
+impl Cadre {
+    async fn nouveau() -> Option<Cadre> {
+        let ent = connecter().await?;
+        let etab = Uuid::new_v4();
+        let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+        let direction = compte(&ent, etab, "direction").await;
+        Some(Cadre { ent, etab, jour, direction })
+    }
+    async fn activite(&self, places: Option<i16>, tarif: Option<i32>, ouvrir: bool) -> ActiviteDto {
+        let b = CreerActiviteBody {
+            code: format!("club_{}", &Uuid::new_v4().simple().to_string()[..8]),
+            libelle: "Club échecs".into(),
+            nature: "club".into(),
+            site_id: None,
+            responsable_agent_id: None,
+            places,
+            jours: vec![1, 2, 3, 4, 5, 6, 7],
+            heure_debut: NaiveTime::from_hms_opt(17, 0, 0).unwrap(),
+            heure_fin: NaiveTime::from_hms_opt(18, 0, 0).unwrap(),
+            du: self.jour - Duration::days(30),
+            au: self.jour + Duration::days(30),
+            tarif_centimes: tarif,
+        };
+        let a = self.ent.creer_activite_for_actor(self.etab, self.direction, "direction", &b).await.unwrap();
+        if ouvrir {
+            return self.ent.changer_etat_activite_for_actor(self.etab, self.direction, "direction", a.id, "ouverte").await.unwrap();
+        }
+        a
+    }
+    async fn inscrire(&self, a: Uuid, e: Uuid, autorisee: bool) -> Result<InscriptionDto, EntDbError> {
+        let b = InscrireBody {
+            eleve_id: e,
+            autorisee_le: autorisee.then_some(self.jour),
+            autorisation_source: autorisee.then(|| "famille".to_string()),
+        };
+        self.ent.inscrire_for_actor(self.etab, self.direction, "direction", a, &b).await
+    }
+}
+
+#[tokio::test]
+async fn inscription_attente_autorisation_puis_liste_attente_et_promotion() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let a = c.activite(Some(1), Some(1500), true).await;
+    let (e1, e2, e3) = (eleve(&c.ent, c.etab).await, eleve(&c.ent, c.etab).await, eleve(&c.ent, c.etab).await);
+    // Sans autorisation : la place n'est pas attribuée (R-PS3).
+    let i1 = c.inscrire(a.id, e1, false).await.unwrap();
+    assert_eq!(i1.etat, "attente_autorisation");
+    // Doublon refusé.
+    assert!(c.inscrire(a.id, e1, false).await.is_err());
+    // L'autorisation arrive : place attribuée.
+    let i1 = c.ent.autoriser_inscription_for_actor(c.etab, c.direction, "direction", i1.id, &AutoriserBody { autorisee_le: c.jour, autorisation_source: "famille".into() }).await.unwrap();
+    assert_eq!(i1.etat, "inscrit");
+    // Activité pleine : liste d'attente.
+    let i2 = c.inscrire(a.id, e2, true).await.unwrap();
+    let i3 = c.inscrire(a.id, e3, true).await.unwrap();
+    assert_eq!((i2.etat.as_str(), i2.rang_attente), ("attente", Some(1)));
+    assert_eq!((i3.etat.as_str(), i3.rang_attente), ("attente", Some(2)));
+    // Une facturation en attente existe pour l'inscrit.
+    let f = c.ent.lignes_a_facturer_for_actor(c.etab, c.direction, "direction").await.unwrap();
+    assert_eq!(f.len(), 1);
+    assert_eq!(f[0].montant_centimes, 1500);
+    // Le retrait du premier inscrit promeut le premier de la liste d'attente (R-PS2) et annule sa facturation.
+    let r = c.ent.retirer_inscription_for_actor(c.etab, c.direction, "direction", i1.id, &RetirerBody { motif: "famille".into() }).await.unwrap();
+    assert_eq!(r.etat, "retire");
+    assert_eq!(r.promue, vec![i2.id]);
+    let liste = c.ent.inscriptions_for_actor(c.etab, c.direction, "direction", a.id).await.unwrap();
+    assert!(liste.iter().all(|x| x.eleve_libelle == "Prenom Nom"));
+    let etat = |id: Uuid| liste.iter().find(|x| x.id == id).unwrap().etat.clone();
+    assert_eq!((etat(i2.id).as_str(), etat(i3.id).as_str()), ("inscrit", "attente"));
+    // Retrait déjà fait ; motif inconnu.
+    assert!(c.ent.retirer_inscription_for_actor(c.etab, c.direction, "direction", i1.id, &RetirerBody { motif: "famille".into() }).await.is_err());
+    assert!(c.ent.retirer_inscription_for_actor(c.etab, c.direction, "direction", i2.id, &RetirerBody { motif: "xx".into() }).await.is_err());
+    // Autorisation invalide (date future) refusée.
+    let futur = InscrireBody { eleve_id: eleve(&c.ent, c.etab).await, autorisee_le: Some(c.jour + Duration::days(3)), autorisation_source: Some("famille".into()) };
+    assert!(c.ent.inscrire_for_actor(c.etab, c.direction, "direction", a.id, &futur).await.is_err());
+}
+
+#[tokio::test]
+async fn inscription_fermee_si_activite_non_ouverte_et_droits() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let a = c.activite(None, None, false).await;
+    let e = eleve(&c.ent, c.etab).await;
+    assert!(c.inscrire(a.id, e, true).await.is_err(), "brouillon : inscriptions fermées");
+    // Un professeur ne gère pas le périscolaire ; l'accueil le lit.
+    let prof = compte(&c.ent, c.etab, "prof").await;
+    let accueil = compte(&c.ent, c.etab, "accueil").await;
+    assert!(c.ent.activites_for_actor(c.etab, prof, "prof").await.is_err());
+    assert_eq!(c.ent.activites_for_actor(c.etab, accueil, "accueil").await.unwrap().len(), 1);
+    let b = InscrireBody { eleve_id: e, autorisee_le: None, autorisation_source: None };
+    assert!(c.ent.inscrire_for_actor(c.etab, accueil, "accueil", a.id, &b).await.is_err());
+}
+
+#[tokio::test]
+async fn seances_appel_et_annulation() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let a = c.activite(Some(10), None, true).await;
+    let (e1, e2) = (eleve(&c.ent, c.etab).await, eleve(&c.ent, c.etab).await);
+    c.inscrire(a.id, e1, true).await.unwrap();
+    c.inscrire(a.id, e2, true).await.unwrap();
+    let s = c.ent.generer_seances_for_actor(c.etab, c.direction, "direction", a.id, &GenererSeancesBody { du: c.jour - Duration::days(2), au: c.jour + Duration::days(2) }).await.unwrap();
+    assert_eq!(s.len(), 5, "tous les jours de la semaine");
+    // Rejouable sans doublon.
+    let s2 = c.ent.generer_seances_for_actor(c.etab, c.direction, "direction", a.id, &GenererSeancesBody { du: c.jour - Duration::days(2), au: c.jour + Duration::days(2) }).await.unwrap();
+    assert_eq!(s2.len(), 5);
+    let passee = s.iter().find(|x| x.jour == c.jour - Duration::days(1)).unwrap().id;
+    let future = s.iter().find(|x| x.jour == c.jour + Duration::days(1)).unwrap().id;
+    // Appel : e1 présent, e2 non cité = absent.
+    let r = c.ent.faire_appel_for_actor(c.etab, c.direction, "direction", passee, &AppelBody { presences: vec![LignePresenceBody { eleve_id: e1, statut: "present".into() }] }).await.unwrap();
+    assert_eq!(r.seance.etat, "tenue");
+    assert!(r.presences.iter().all(|p| p.eleve_libelle == "Prenom Nom"));
+    let st = |e: Uuid| r.presences.iter().find(|p| p.eleve_id == e).unwrap().statut.clone();
+    assert_eq!((st(e1).as_str(), st(e2).as_str()), ("present", "absent"));
+    // Correction rejouable.
+    let r = c.ent.faire_appel_for_actor(c.etab, c.direction, "direction", passee, &AppelBody { presences: vec![LignePresenceBody { eleve_id: e2, statut: "excuse".into() }] }).await.unwrap();
+    assert_eq!(r.presences.iter().find(|p| p.eleve_id == e2).unwrap().statut, "excuse");
+    // Élève non inscrit, séance à venir, statut inconnu : refusés.
+    let intrus = eleve(&c.ent, c.etab).await;
+    assert!(c.ent.faire_appel_for_actor(c.etab, c.direction, "direction", passee, &AppelBody { presences: vec![LignePresenceBody { eleve_id: intrus, statut: "present".into() }] }).await.is_err());
+    assert!(c.ent.faire_appel_for_actor(c.etab, c.direction, "direction", future, &AppelBody { presences: vec![] }).await.is_err());
+    assert!(c.ent.faire_appel_for_actor(c.etab, c.direction, "direction", passee, &AppelBody { presences: vec![LignePresenceBody { eleve_id: e1, statut: "zz".into() }] }).await.is_err());
+    // Annulation : motif connu, séance prévue seulement ; puis plus d'appel.
+    assert!(c.ent.annuler_seance_activite_for_actor(c.etab, c.direction, "direction", future, &AnnulerSeanceBody { motif: "zz".into() }).await.is_err());
+    let an = c.ent.annuler_seance_activite_for_actor(c.etab, c.direction, "direction", future, &AnnulerSeanceBody { motif: "meteo".into() }).await.unwrap();
+    assert_eq!((an.etat.as_str(), an.annulation_motif.as_deref()), ("annulee", Some("meteo")));
+    assert!(c.ent.annuler_seance_activite_for_actor(c.etab, c.direction, "direction", passee, &AnnulerSeanceBody { motif: "meteo".into() }).await.is_err());
+    // Un professeur étranger à l'activité ne fait pas l'appel.
+    let prof = compte(&c.ent, c.etab, "prof").await;
+    assert!(c.ent.faire_appel_for_actor(c.etab, prof, "prof", passee, &AppelBody { presences: vec![] }).await.is_err());
+}
+
+fn heure(h: u32, m: u32) -> Option<NaiveTime> {
+    NaiveTime::from_hms_opt(h, m, 0)
+}
+
+async fn ligne(c: &Cadre) -> LigneDto {
+    let b = CreerLigneBody {
+        code: format!("l_{}", &Uuid::new_v4().simple().to_string()[..8]),
+        libelle: "Ligne 12".into(),
+        organisateur: "region".into(),
+        arrets: vec![
+            ArretBody { ordre: 1, libelle: "Mairie".into(), heure_matin: heure(7, 30), heure_soir: heure(17, 40) },
+            ArretBody { ordre: 2, libelle: "Gare".into(), heure_matin: heure(7, 45), heure_soir: heure(17, 25) },
+            ArretBody { ordre: 3, libelle: "Collège".into(), heure_matin: heure(8, 0), heure_soir: heure(17, 10) },
+        ],
+    };
+    c.ent.creer_ligne_for_actor(c.etab, c.direction, "direction", &b).await.unwrap()
+}
+
+#[tokio::test]
+async fn ligne_abonnements_chevauchement_cloture_et_qui_monte() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let l = ligne(&c).await;
+    assert_eq!(l.arrets.len(), 3);
+    // Un seul arrêt, ordre en double, organisateur inconnu : refusés.
+    let mut b = CreerLigneBody { code: "x".into(), libelle: "x".into(), organisateur: "region".into(), arrets: vec![ArretBody { ordre: 1, libelle: "a".into(), heure_matin: None, heure_soir: None }] };
+    assert!(c.ent.creer_ligne_for_actor(c.etab, c.direction, "direction", &b).await.is_err());
+    b.organisateur = "ovni".into();
+    assert!(c.ent.creer_ligne_for_actor(c.etab, c.direction, "direction", &b).await.is_err());
+    let (m, d) = (l.arrets[0].id, l.arrets[2].id);
+    let e = eleve(&c.ent, c.etab).await;
+    let ab = AbonnerBody { eleve_id: e, arret_montee_id: m, arret_descente_id: d, jours: None, du: c.jour, au: None };
+    let a1 = c.ent.abonner_for_actor(c.etab, c.direction, "direction", l.id, &ab).await.unwrap();
+    assert_eq!(a1.jours, vec![1, 2, 3, 4, 5]);
+    // Chevauchement refusé (même élève, même ligne).
+    assert!(c.ent.abonner_for_actor(c.etab, c.direction, "direction", l.id, &ab).await.is_err());
+    // Montée = descente refusé.
+    let meme = AbonnerBody { eleve_id: eleve(&c.ent, c.etab).await, arret_montee_id: m, arret_descente_id: m, jours: None, du: c.jour, au: None };
+    assert!(c.ent.abonner_for_actor(c.etab, c.direction, "direction", l.id, &meme).await.is_err());
+    // Qui monte : un jour de semaine, à l'arrêt de montée, et pas à un autre arrêt.
+    let mut lundi = c.jour;
+    while chrono::Datelike::weekday(&lundi).number_from_monday() != 1 {
+        lundi += Duration::days(1);
+    }
+    let v = c.ent.qui_monte_for_actor(c.etab, c.direction, "direction", l.id, lundi, Some(m)).await.unwrap();
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].eleve_libelle, "Prenom Nom");
+    assert!(c.ent.qui_monte_for_actor(c.etab, c.direction, "direction", l.id, lundi, Some(l.arrets[1].id)).await.unwrap().is_empty());
+    let dimanche = lundi + Duration::days(6);
+    assert!(c.ent.qui_monte_for_actor(c.etab, c.direction, "direction", l.id, dimanche, None).await.unwrap().is_empty());
+    // Clôture, puis nouvel abonnement possible.
+    let clos = c.ent.clore_abonnement_for_actor(c.etab, c.direction, "direction", a1.id, c.jour + Duration::days(10)).await.unwrap();
+    assert_eq!(clos.au, Some(c.jour + Duration::days(10)));
+    assert!(c.ent.clore_abonnement_for_actor(c.etab, c.direction, "direction", a1.id, c.jour + Duration::days(10)).await.is_err());
+    let apres = AbonnerBody { du: c.jour + Duration::days(11), ..ab };
+    c.ent.abonner_for_actor(c.etab, c.direction, "direction", l.id, &apres).await.unwrap();
+    // Droits : l'accueil lit, ne gère pas.
+    let accueil = compte(&c.ent, c.etab, "accueil").await;
+    assert_eq!(c.ent.lignes_for_actor(c.etab, accueil, "accueil").await.unwrap().len(), 1);
+    assert!(c.ent.abonner_for_actor(c.etab, accueil, "accueil", l.id, &apres).await.is_err());
+}
+
+#[tokio::test]
+async fn import_apercu_puis_application_avec_refus_codes() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let l = ligne(&c).await;
+    let (e1, e2) = (eleve(&c.ent, c.etab).await, eleve(&c.ent, c.etab).await);
+    let li = |code: &str, e: Uuid, m: i16, d: i16| LigneImportBody { ligne_code: code.into(), eleve_id: e, ordre_montee: m, ordre_descente: d, jours: None, du: c.jour, au: None };
+    let b = |apercu: bool| ImporterBody {
+        apercu,
+        lignes: vec![li(&l.code, e1, 1, 3), li("inconnue", e2, 1, 3), li(&l.code, e2, 1, 9), li(&l.code, e1, 2, 3), li(&l.code, Uuid::new_v4(), 1, 3)],
+    };
+    let r = c.ent.importer_abonnements_for_actor(c.etab, c.direction, "direction", &b(true)).await.unwrap();
+    assert!(!r.applique);
+    assert_eq!((r.acceptees, r.refusees), (1, 4));
+    let refus: Vec<_> = r.lignes.iter().map(|x| x.refus.clone()).collect();
+    assert_eq!(refus, vec![None, Some("ligne_inconnue".into()), Some("arret_inconnu".into()), Some("chevauchement".into()), Some("eleve_inconnu".into())]);
+    // L'aperçu n'a rien écrit.
+    assert_eq!(c.ent.lignes_for_actor(c.etab, c.direction, "direction").await.unwrap()[0].abonnes, 0);
+    let r = c.ent.importer_abonnements_for_actor(c.etab, c.direction, "direction", &b(false)).await.unwrap();
+    assert!(r.applique);
+    assert_eq!(r.acceptees, 1);
+    assert_eq!(c.ent.lignes_for_actor(c.etab, c.direction, "direction").await.unwrap()[0].abonnes, 1);
+    // Import vide refusé.
+    assert!(c.ent.importer_abonnements_for_actor(c.etab, c.direction, "direction", &ImporterBody { lignes: vec![], apercu: true }).await.is_err());
+}
+
+#[tokio::test]
+async fn cloisonnement_entre_etablissements() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let autre = Uuid::new_v4();
+    let dir2 = compte(&c.ent, autre, "direction").await;
+    let a = c.activite(None, None, true).await;
+    let l = ligne(&c).await;
+    assert!(c.ent.activites_for_actor(autre, dir2, "direction").await.unwrap().is_empty());
+    assert!(c.ent.lignes_for_actor(autre, dir2, "direction").await.unwrap().is_empty());
+    assert!(c.ent.inscriptions_for_actor(autre, dir2, "direction", a.id).await.is_err());
+    assert!(c.ent.qui_monte_for_actor(autre, dir2, "direction", l.id, c.jour, None).await.unwrap().is_empty());
+}

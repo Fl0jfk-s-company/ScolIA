@@ -7,7 +7,9 @@
 use chrono::NaiveDate;
 use ent_web_api::{
     ActionFicheDto, AjoutResponsableBody, ContactBody, EntreeChronologieDto, FicheEleveDto,
-    LienBody, LienEnAttenteEleveDto, MasquageDto, PersonneBody, PersonneDto, ResponsableDto,
+    LienBody, LienEnAttenteEleveDto, MasquageDto, PayeurPartDto, PayeursBody, PersonneBody,
+    PersonneDto, ReglageResponsableInterditBody, ReglageResponsableInterditDto, ReglageRubrique,
+    ReglerRubriquesBody, ResponsableDto, RubriqueLienDto, RubriquesLienDto,
 };
 use uuid::Uuid;
 
@@ -428,6 +430,53 @@ pub fn parts_payeurs(saisies: &[(Uuid, String)]) -> Result<Vec<(Uuid, i16)>, Str
     Ok(v)
 }
 
+/// Saisie d'un responsable dans la fenêtre des payeurs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SaisiePayeur {
+    pub lien_id: Uuid,
+    pub part: String,
+    pub seul: bool,
+    pub partage: bool,
+}
+
+/// Corps à envoyer : les parts, qui paie seul, et qui voit sans payer (un payeur voit déjà : sa case de partage est ignorée).
+pub fn preparer_payeurs(saisies: &[SaisiePayeur]) -> Result<PayeursBody, String> {
+    let textes: Vec<(Uuid, String)> = saisies
+        .iter()
+        .map(|s| (s.lien_id, s.part.clone()))
+        .collect();
+    let parts = parts_payeurs(&textes)?;
+    if parts.is_empty() {
+        return Err("Indiquez au moins un payeur.".into());
+    }
+    let partages = saisies
+        .iter()
+        .filter(|s| s.partage && !parts.iter().any(|(l, _)| *l == s.lien_id))
+        .map(|s| s.lien_id)
+        .collect();
+    Ok(PayeursBody {
+        payeurs: parts
+            .into_iter()
+            .map(|(lien_id, part)| PayeurPartDto {
+                lien_id,
+                part,
+                seul: Some(saisies.iter().any(|s| s.lien_id == lien_id && s.seul)),
+            })
+            .collect(),
+        partages: Some(partages),
+    })
+}
+
+/// Ce que dit la fiche du payeur : sa part, et s'il paie à part de son foyer.
+pub fn mention_payeur(r: &ResponsableDto) -> Option<String> {
+    if r.est_payeur {
+        let seul = if r.paie_seul { ", paie seul" } else { "" };
+        return Some(format!("payeur {} %{seul}", r.part_paiement.unwrap_or(0)));
+    }
+    r.partage_finances
+        .then(|| "voit les factures du foyer".to_string())
+}
+
 /// Pièces d'identité acceptées au guichet : (code de l'API, libellé). Seul le TYPE est enregistré
 /// par le serveur : l'écran ne demande ni numéro, ni copie.
 pub const PIECES_IDENTITE: [(&str, &str); 6] = [
@@ -571,6 +620,73 @@ pub fn resume_scolarite(statut: &str, entree: Option<chrono::NaiveDate>) -> Stri
     }
 }
 
+/// Ce que l'écran dit avant les cases à cocher.
+pub fn phrase_rubriques(d: &RubriquesLienDto, nom: &str) -> String {
+    if d.verrouille {
+        format!("{nom} fait l'objet d'une interdiction de communication ou d'une ordonnance de protection, ou n'a pas l'autorité parentale : rien ne peut lui être rouvert.")
+    } else if d.interdit {
+        format!("{nom} fait l'objet d'une interdiction : tout est fermé. Cochez ce que vous rouvrez, en lecture seulement. Une nouvelle interdiction refermera tout.")
+    } else {
+        format!("{nom} voit les rubriques cochées. Décochez celles que vous fermez : les autres responsables ne changent pas.")
+    }
+}
+
+/// Seules les rubriques modifiées partent, avec le motif ; sinon le message à afficher.
+pub fn preparer_rubriques(
+    avant: &[RubriqueLienDto],
+    voulu: &[(String, bool)],
+    motif: &str,
+) -> Result<ReglerRubriquesBody, String> {
+    let rubriques: Vec<ReglageRubrique> = voulu
+        .iter()
+        .filter(|(code, ouverte)| {
+            avant
+                .iter()
+                .any(|r| r.code == *code && r.ouverte != *ouverte)
+        })
+        .map(|(code, ouverte)| ReglageRubrique {
+            code: code.clone(),
+            ouverte: *ouverte,
+        })
+        .collect();
+    if rubriques.is_empty() {
+        return Err("Vous n'avez rien changé.".into());
+    }
+    let motif = motif.trim();
+    if motif.is_empty() || motif.chars().count() > 300 {
+        return Err("Indiquez le motif, en 300 caractères au plus.".into());
+    }
+    Ok(ReglerRubriquesBody {
+        rubriques,
+        motif: motif.to_string(),
+    })
+}
+
+/// Règle en vigueur pour un responsable visé par une interdiction.
+pub fn phrase_reglage_interdit(r: &ReglageResponsableInterditDto) -> String {
+    if r.lit_scolarite {
+        let motif = r.motif.as_deref().unwrap_or("non précisé");
+        format!("Il lit les notes et les bulletins de l'enfant s'il a l'autorité parentale. Motif : {motif}.")
+    } else {
+        "Il ne lit aucune information sur l'enfant ni sur l'autre parent.".to_string()
+    }
+}
+
+/// Corps à envoyer, ou le message à afficher : ouvrir demande un motif (le serveur le revérifie).
+pub fn preparer_reglage_interdit(
+    lit_scolarite: bool,
+    motif: &str,
+) -> Result<ReglageResponsableInterditBody, String> {
+    let motif = Some(motif.trim().to_string()).filter(|m| !m.is_empty());
+    if lit_scolarite && motif.is_none() {
+        return Err("Indiquez le motif pour ouvrir la lecture des notes.".to_string());
+    }
+    Ok(ReglageResponsableInterditBody {
+        lit_scolarite,
+        motif,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -646,6 +762,8 @@ mod tests {
             peut_autoriser_sorties: false,
             est_payeur: false,
             part_paiement: None,
+            paie_seul: false,
+            partage_finances: false,
             masque: vec![],
         }
     }
@@ -900,5 +1018,99 @@ mod tests {
         );
         assert_eq!(libelle_annee(a, &[]), "Année scolaire");
         assert!(!libelle_motif_entree("premiere_inscription").contains("_"));
+    }
+
+    #[test]
+    fn payeurs_seuls_et_partage() {
+        let id = Uuid::from_u128;
+        let s = |n, part: &str, seul, partage| SaisiePayeur {
+            lien_id: id(n),
+            part: part.into(),
+            seul,
+            partage,
+        };
+        assert!(preparer_payeurs(&[s(1, "", false, true)]).is_err());
+        let b = preparer_payeurs(&[
+            s(1, "70", true, true),
+            s(2, "30 %", false, false),
+            s(3, "", true, true),
+        ])
+        .unwrap();
+        let vus: Vec<_> = b
+            .payeurs
+            .iter()
+            .map(|p| (p.lien_id, p.part, p.seul))
+            .collect();
+        assert_eq!(vus, [(id(1), 70, Some(true)), (id(2), 30, Some(false))]);
+        assert_eq!(b.partages, Some(vec![id(3)]));
+        let mut r = resp();
+        assert_eq!(mention_payeur(&r), None);
+        r.partage_finances = true;
+        assert_eq!(mention_payeur(&r).unwrap(), "voit les factures du foyer");
+        (r.est_payeur, r.paie_seul, r.part_paiement) = (true, true, Some(70));
+        assert_eq!(mention_payeur(&r).unwrap(), "payeur 70 %, paie seul");
+    }
+
+    #[test]
+    fn seules_les_rubriques_changees_partent_avec_un_motif() {
+        let avant: Vec<RubriqueLienDto> =
+            [("notes", true), ("messagerie", true), ("cahier", false)]
+                .map(|(code, ouverte)| RubriqueLienDto {
+                    code: code.into(),
+                    libelle: code.into(),
+                    ouverte,
+                    motif: None,
+                    decide_le: None,
+                })
+                .into();
+        let voulu = |n, m, c| {
+            vec![
+                ("notes".to_string(), n),
+                ("messagerie".to_string(), m),
+                ("cahier".to_string(), c),
+            ]
+        };
+        assert!(preparer_rubriques(&avant, &voulu(true, true, false), "motif").is_err());
+        assert!(preparer_rubriques(&avant, &voulu(true, false, false), " ").is_err());
+        let d =
+            preparer_rubriques(&avant, &voulu(true, false, true), " Demande de la mère ").unwrap();
+        let codes: Vec<(&str, bool)> = d
+            .rubriques
+            .iter()
+            .map(|r| (r.code.as_str(), r.ouverte))
+            .collect();
+        assert_eq!(codes, [("messagerie", false), ("cahier", true)]);
+        assert_eq!(d.motif, "Demande de la mère");
+        let mut droits = RubriquesLienDto {
+            lien_id: Uuid::nil(),
+            interdit: true,
+            verrouille: false,
+            rubriques: avant,
+        };
+        assert!(phrase_rubriques(&droits, "M. X").contains("tout est fermé"));
+        droits.verrouille = true;
+        assert!(phrase_rubriques(&droits, "M. X").contains("rien ne peut"));
+    }
+
+    #[test]
+    fn ouvrir_les_notes_a_un_responsable_interdit_demande_un_motif() {
+        assert!(preparer_reglage_interdit(true, "  ").is_err());
+        assert_eq!(
+            preparer_reglage_interdit(true, " Décision du juge ")
+                .unwrap()
+                .motif
+                .as_deref(),
+            Some("Décision du juge")
+        );
+        assert!(preparer_reglage_interdit(false, "")
+            .unwrap()
+            .motif
+            .is_none());
+        let ferme = ReglageResponsableInterditDto {
+            lit_scolarite: false,
+            motif: None,
+            modifie_le: None,
+        };
+        assert!(phrase_reglage_interdit(&ferme).contains("aucune information"));
     }
 }

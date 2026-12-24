@@ -73,13 +73,8 @@ pub fn PageJourneeVs() -> impl IntoView {
 fn EcranJournee() -> impl IntoView {
     let notifications = use_notifications();
     let annonce = RwSignal::new(String::new());
-    // Le jour est posé après l'hydratation : aucune date dans le HTML rendu côté serveur.
-    let jour_texte = RwSignal::new(String::new());
-    Effect::new(move |_| {
-        if jour_texte.get_untracked().is_empty() {
-            jour_texte.set(aujourdhui().to_string());
-        }
-    });
+    // Sous la garde de session, jamais rendu côté serveur : le jour se lit avant de créer la ressource qui en dépend.
+    let jour_texte = RwSignal::new(aujourdhui().to_string());
     let jour =
         Memo::new(move |_| NaiveDate::parse_from_str(jour_texte.get().trim(), "%Y-%m-%d").ok());
     let tableau = LocalResource::new(move || {

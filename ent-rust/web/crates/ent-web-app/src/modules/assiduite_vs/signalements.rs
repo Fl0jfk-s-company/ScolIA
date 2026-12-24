@@ -412,9 +412,9 @@ fn ListeSignalements(
                             </details>
                             {(valide || statut == "emis").then(|| view! {
                                 <p>
-                                    <a class="ui-bouton ui-bouton-secondaire" href=adresse_export_signalement(id, "pdf") download="signalement.pdf">"Exporter en PDF"</a>
+                                    <a class="ui-btn ui-btn--secondaire" href=adresse_export_signalement(id, "pdf") download="signalement.pdf">"Exporter en PDF"</a>
                                     " "
-                                    <a class="ui-bouton ui-bouton-secondaire" href=adresse_export_signalement(id, "csv") download="signalement.csv">"Exporter en CSV"</a>
+                                    <a class="ui-btn ui-btn--secondaire" href=adresse_export_signalement(id, "csv") download="signalement.csv">"Exporter en CSV"</a>
                                 </p>
                             })}
                             {(statut == "emis").then(|| view! {

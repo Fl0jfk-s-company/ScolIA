@@ -51,15 +51,17 @@ pub fn PageChangementsEdt() -> impl IntoView {
 
 #[component]
 fn VueFamille() -> impl IntoView {
-    let enfants = LocalResource::new(|| async { session::client().enfants_famille().await });
+    let enfants = LocalResource::new(|| async {
+        session::client().enfants_rubrique("emploi_du_temps").await
+    });
     view! {
         {move || match enfants.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement de vos enfants…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| enfants.refetch())/> }.into_any(),
             Some(Ok(l)) if l.is_empty() => view! {
                 <EtatVide
-                    titre="Aucun enfant rattaché"
-                    message="Aucun enfant n'est lié à votre compte. Contactez le secrétariat de l'établissement."
+                    titre="Aucun enfant à afficher"
+                    message="Aucun enfant n'est lié à votre compte, ou cette rubrique ne vous est pas ouverte. Contactez le secrétariat de l'établissement."
                 />
             }
             .into_any(),
@@ -171,6 +173,8 @@ fn ListeChangements(eleve: Signal<Option<Uuid>>) -> impl IntoView {
         }}
         <p class="texte-attenue">
             <a href=navigation::EDT_SEMAINE>"Voir l'emploi du temps de la semaine"</a>
+            " · "
+            <a href=navigation::EDT_ABONNEMENTS>"L'ajouter à mon agenda"</a>
         </p>
     }
 }

@@ -98,6 +98,7 @@ struct LigneSalarie {
     agent_id: Uuid,
     employeur_id: Uuid,
     matricule: String,
+    nom: Option<String>,
     nir_masque: String,
     iban_masque: Option<String>,
     opposition_bulletin_electronique: bool,
@@ -112,6 +113,7 @@ impl From<LigneSalarie> for SalarieDto {
             agent_id: l.agent_id,
             employeur_id: l.employeur_id,
             matricule: l.matricule,
+            nom: l.nom,
             nir_masque: l.nir_masque,
             iban_masque: l.iban_masque,
             iban_en_attente: l.iban_en_attente,
@@ -121,11 +123,25 @@ impl From<LigneSalarie> for SalarieDto {
     }
 }
 
-const SQL_SALARIE: &str = "SELECT s.id, s.agent_id, s.employeur_id, s.matricule, s.nir_masque, s.iban_masque, \
+/// Prénom et nom d'un salarié `s`. Une personne créée depuis un compte porte son nom entier dans `nom`, sans prénom.
+macro_rules! sql_nom_salarie {
+    () => {
+        "(SELECT nullif(btrim(concat_ws(' ', nullif(btrim(p.prenom), ''), nullif(btrim(p.nom), ''))), '') \
+            FROM ent_agent a JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id \
+           WHERE a.etablissement_id = s.etablissement_id AND a.id = s.agent_id)"
+    };
+}
+pub(crate) use sql_nom_salarie;
+
+const SQL_SALARIE: &str = concat!(
+    "SELECT s.id, s.agent_id, s.employeur_id, s.matricule, s.nir_masque, s.iban_masque, \
         s.opposition_bulletin_electronique, s.cree_le, \
         EXISTS (SELECT 1 FROM ent_rh_salarie_iban_demande d WHERE d.etablissement_id = s.etablissement_id \
-                  AND d.salarie_id = s.id AND d.etat = 'en_attente') AS iban_en_attente \
-   FROM ent_rh_salarie s WHERE s.etablissement_id = $1";
+                  AND d.salarie_id = s.id AND d.etat = 'en_attente') AS iban_en_attente, ",
+    sql_nom_salarie!(),
+    " AS nom \
+   FROM ent_rh_salarie s WHERE s.etablissement_id = $1"
+);
 
 impl PgEnt {
     // ───────────────────────── Employeur (RHP-100) ─────────────────────────
@@ -351,12 +367,23 @@ impl PgEnt {
             maintenant,
         )
         .await?;
+        let nom: Option<String> = sqlx::query_scalar(concat!(
+            "SELECT ",
+            sql_nom_salarie!(),
+            " FROM ent_rh_salarie s WHERE s.etablissement_id = $1 AND s.id = $2"
+        ))
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(SalarieDto {
             id,
             agent_id: saisie.agent_id,
             employeur_id: saisie.employeur_id,
             matricule: matricule.to_string(),
+            nom,
             nir_masque: masque,
             iban_masque: None,
             iban_en_attente: false,

@@ -82,7 +82,7 @@ fun EcranModule(module: Module, modele: AppModele, c: EtatConnexion.Connecte, ou
 /** Écrans des modules d'origine. Les nouveaux modules déclarent le leur dans leur propre fichier. */
 val ecransHistoriques: List<EcranDeclare> = listOf(
     EcranDeclare(Module.ACCUEIL) { m, c, ouvrir -> Accueil(m, c, ouvrir) },
-    EcranDeclare(Module.APPEL) { m, c, _ -> EcranAppel(m, c.espace.observe) },
+    EcranDeclare(Module.APPEL) { m, c, _ -> EcranAppel(m, c.espace.observe, c.espace.punit, c.espace.incident) },
     EcranDeclare(Module.VIE_SCOLAIRE) { m, c, _ -> EcranVieScolaireJour(m, c.me.userId) },
     EcranDeclare(Module.ABSENCES) { m, _, _ -> EcranAbsences(m) },
     EcranDeclare(Module.NOTES) { m, c, _ -> EcranNotes(m, c) },
@@ -132,7 +132,7 @@ private fun Accueil(modele: AppModele, c: EtatConnexion.Connecte, ouvrir: (Modul
         when (c.espace.profil) {
             Profil.PERSONNEL -> Annonces(modele, "annonces") { modele.client!!.annonces() }
             Profil.ELEVE -> c.me.eleveId?.let { id -> Annonces(modele, "annonces-$id") { modele.client!!.annoncesEleve(id) } }
-            Profil.FAMILLE -> AvecEnfants(modele) { e -> Annonces(modele, "annonces-${e.id}") { modele.client!!.annoncesEleve(e.id) } }
+            Profil.FAMILLE -> AvecEnfants(modele, "annonces") { e -> Annonces(modele, "annonces-${e.id}") { modele.client!!.annoncesEleve(e.id) } }
         }
     }
 }
@@ -148,7 +148,7 @@ private fun Annonces(modele: AppModele, cle: String, charger: suspend () -> List
 // ---------- Appel (professeur) ----------
 
 @Composable
-private fun EcranAppel(modele: AppModele, observe: Boolean) {
+private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = false, incident: Boolean = false) {
     val client = modele.client!!
     var appel by remember { mutableStateOf<Appel?>(null) }
     var erreur by remember { mutableStateOf<String?>(null) }
@@ -233,6 +233,7 @@ private fun EcranAppel(modele: AppModele, observe: Boolean) {
                 Text(l.eleveLabel ?: "Élève", style = MaterialTheme.typography.bodyLarge)
                 BoutonAmenagements(modele, l.eleveId, l.eleveLabel ?: "l'élève")
                 if (observe) BoutonObservation(modele, l.eleveId, l.eleveLabel ?: "l'élève")
+                if (punit || incident) BoutonSanctions(modele, a.id, l.eleveId, l.eleveLabel ?: "l'élève", punit, incident)
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     EtatAppel.entries.forEachIndexed { i, e ->
                         SegmentedButton(
@@ -291,8 +292,9 @@ private fun EcranAppel(modele: AppModele, observe: Boolean) {
 
 // ---------- Famille : enfants, absences ----------
 
+/** [rubrique] : rubrique de l'espace famille que l'écran montre ; fermée pour l'enfant choisi, l'écran le dit au lieu d'appeler le serveur. */
 @Composable
-internal fun AvecEnfants(modele: AppModele, contenu: @Composable (EnfantFamille) -> Unit) {
+internal fun AvecEnfants(modele: AppModele, rubrique: String? = null, contenu: @Composable (EnfantFamille) -> Unit) {
     var choisi by rememberSaveable { mutableStateOf<String?>(null) }
     Chargeur("enfants", modele::sessionPerdue, { modele.lecteur!!.lire(Chemins.ENFANTS, Chemins.listeEnfants) }) { enfants, _ ->
         if (enfants.isEmpty()) {
@@ -300,7 +302,8 @@ internal fun AvecEnfants(modele: AppModele, contenu: @Composable (EnfantFamille)
         } else {
             val e = enfants.firstOrNull { it.id == choisi } ?: enfants.first()
             ChoixEnfant(enfants, e) { choisi = it.id }
-            contenu(e)
+            if (rubrique == null || e.ouvre(rubrique)) contenu(e)
+            else Text("Cette rubrique n'est pas ouverte sur votre compte pour ${e.prenom}. L'établissement peut vous renseigner.")
         }
     }
 }
@@ -420,7 +423,7 @@ private fun EcranAgenda(modele: AppModele, c: EtatConnexion.Connecte) {
             Titre("Cahier de textes")
             ListeCahier(modele, Chemins.cahier(c.me.eleveId))
         }
-        Profil.FAMILLE -> Column(Modifier.verticalScroll(rememberScrollState())) { AvecEnfants(modele) {
+        Profil.FAMILLE -> Column(Modifier.verticalScroll(rememberScrollState())) { AvecEnfants(modele, "cahier") {
             TravauxAFaire(modele, it.id, peutCocher = false)
             Titre("Cahier de textes")
             ListeCahier(modele, Chemins.cahier(it.id))
@@ -477,7 +480,7 @@ private fun EcranEdt(modele: AppModele, c: EtatConnexion.Connecte) {
             ChangementsEdt(modele, id)
             Chargeur(id, modele::sessionPerdue, { l.lire(Chemins.edtEleve(id, jour), Chemins.listeCreneaux) }) { cr, _ -> ListeEdt(cr) }
         }
-        Profil.FAMILLE -> AvecEnfants(modele) { e ->
+        Profil.FAMILLE -> AvecEnfants(modele, "emploi_du_temps") { e ->
             ChangementsEdt(modele, e.id)
             Chargeur(e.id, modele::sessionPerdue, { l.lire(Chemins.edtEleve(e.id, jour), Chemins.listeCreneaux) }) { cr, _ -> ListeEdt(cr) }
         }

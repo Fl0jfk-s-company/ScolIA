@@ -1,0 +1,4 @@
+# Accueil (socle 14, AC2) : remise d'un élève à une personne vérifiée contre le socle 4. Qui peut prendre l'élève aujourd'hui
+# (autorisées, interdites sans motif), puis la remise (pièce d'identité vue : oui / non). Relecture des remises : web (accueil.registre).
+GET /accueil/eleves/{id}/personnes-autorisees
+POST /accueil/remises

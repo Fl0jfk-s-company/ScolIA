@@ -227,7 +227,7 @@ impl FromRequestParts<AppState> for EntSession {
         let info = if let Some(SessionPreResolue(info)) = parts.extensions.get().cloned() {
             info
         } else {
-            state
+            let info = state
                 .ent
                 .resolve_session(header)
                 .await
@@ -237,7 +237,16 @@ impl FromRequestParts<AppState> for EntSession {
                         StatusCode::INTERNAL_SERVER_ERROR,
                         "Erreur interne.".to_string(),
                     )),
-                })?
+                })?;
+            // MB4c : la session n'a pas été résolue en amont (panne passagère), la couche de signature n'a donc rien
+            // vérifié : une session liée est refusée plutôt qu'admise sans preuve.
+            if info.appareil_id.is_some() && parts.uri.path() != "/auth/logout" {
+                return Err((
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Service momentanément indisponible.".into(),
+                ));
+            }
+            info
         };
 
         // C2 (D-012) : sur l'adresse d'un établissement, seule une session de cet

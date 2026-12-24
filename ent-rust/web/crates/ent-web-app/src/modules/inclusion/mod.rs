@@ -14,12 +14,15 @@ pub mod mes_amenagements_modele;
 pub mod modele;
 pub mod modeles;
 pub mod modeles_modele;
+pub mod parametres;
+pub mod parametres_modele;
 
 pub use accompagnes::PageMesAccompagnes;
 pub use convocations::PageMesConvocations;
 pub use eleves_amenages::PageElevesAmenages;
 pub use mes_amenagements::PageMesAmenagements;
 pub use modeles::PageModelesTraduits;
+pub use parametres::PageParametresInclusion;
 
 use ent_web_ui::{EnTetePage, EtatVide, Squelette};
 use leptos::prelude::*;
