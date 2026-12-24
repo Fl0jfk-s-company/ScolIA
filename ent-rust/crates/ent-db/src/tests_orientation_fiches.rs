@@ -651,3 +651,75 @@ async fn accord_tacite_et_decision_conforme() {
             .is_err());
     }
 }
+
+/// Le second responsable : délai entier même à la veille de la clôture, réponse possible après le gel, motif jamais montré à
+/// l'autre parent, appel que seul son auteur retire, et pas d'accord tacite pour un responsable sans compte.
+#[tokio::test]
+async fn second_responsable_protege() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir, adm, p1, p2) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.administratif.user_id,
+        cast.parent_lea.user_id,
+        cast.parent_tom.user_id,
+    );
+    let now = Utc::now();
+    let c = cadre(&ent, etab, dir, p1, p2, now).await;
+    // L'étape ferme au bout de 30 jours : dépôt une heure avant.
+    let veille = now + Duration::days(30) - Duration::hours(1);
+    let d = depot(&c, c.d_seconde, &c.choix[..2]);
+    ent.orientation_deposer_for_actor(etab, p1, PAR, c.fiche, d, veille).await.unwrap();
+    let accord = |quand: DateTime<Utc>| {
+        let (ent, c) = (&ent, &c);
+        async move {
+            let f = ent.orientation_dialogue_fiche_for_actor(etab, adm, ADM, c.fiche, quand).await.unwrap();
+            f.depots[0].etat_accord.clone()
+        }
+    };
+    assert_eq!(accord(veille + Duration::days(2)).await, "en_attente_second");
+    assert_eq!(accord(veille + Duration::days(11)).await, "accord_tacite");
+
+    // Gel : le second responsable répond encore.
+    let apres = veille + Duration::days(2);
+    ent.orientation_campagne_passer_for_actor(etab, dir, DIR, c.campagne, "geler", apres).await.unwrap();
+    let lire = |u: Uuid| ent.orientation_dialogue_fiche_for_actor(etab, u, PAR, c.fiche, apres);
+    assert!(lire(p2).await.unwrap().actions.confirmer);
+    ent.orientation_confirmer_for_actor(etab, p2, PAR, c.fiche, false, Some("Raison personnelle".into()), apres)
+        .await
+        .unwrap();
+    let vu = |f: FicheDto| (f.depots[0].etat_accord.clone(), f.depots[0].contradictions.len());
+    assert_eq!(vu(lire(p1).await.unwrap()), ("conflit".to_string(), 0), "le motif reste entre p2 et l'établissement");
+    assert_eq!(vu(lire(p2).await.unwrap()), ("conflit".to_string(), 1));
+    let f = ent.orientation_dialogue_fiche_for_actor(etab, dir, DIR, c.fiche, apres).await.unwrap();
+    assert_eq!(vu(f), ("conflit".to_string(), 1));
+
+    // Appel de p2 : p1 ne le retire pas.
+    ent.orientation_resoudre_for_actor(etab, dir, DIR, c.fiche, "maintien_famille", "Entretien".into(), apres).await.unwrap();
+    ent.orientation_decider_for_actor(etab, dir, DIR, c.fiche, c.d_seconde, None, None, apres).await.unwrap();
+    ent.orientation_repondre_decision_for_actor(etab, p2, PAR, c.fiche, false, Some("Je conteste".into()), apres)
+        .await
+        .unwrap();
+    assert!(!lire(p1).await.unwrap().actions.retirer_appel && lire(p2).await.unwrap().actions.retirer_appel);
+    assert!(refus(ent.orientation_appel_retirer_for_actor(etab, p1, PAR, c.fiche, apres).await));
+    ent.orientation_appel_retirer_for_actor(etab, p2, PAR, c.fiche, apres).await.unwrap();
+
+    // Second responsable sans compte : jamais tacite.
+    let c2 = cadre(&ent, etab, dir, p1, p2, now).await;
+    sqlx::query("UPDATE ent_eleve_lien SET user_id = NULL WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3")
+        .bind(etab)
+        .bind(c2.eleve)
+        .bind(p2)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let d = depot(&c2, c2.d_seconde, &c2.choix[..2]);
+    ent.orientation_deposer_for_actor(etab, p1, PAR, c2.fiche, d, now).await.unwrap();
+    let f = ent
+        .orientation_dialogue_fiche_for_actor(etab, adm, ADM, c2.fiche, now + Duration::days(60))
+        .await
+        .unwrap();
+    assert_eq!(f.depots[0].etat_accord, "en_attente_second");
+}

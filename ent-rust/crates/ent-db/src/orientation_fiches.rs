@@ -90,7 +90,9 @@ const SQL_FICHE: &str = "SELECT f.id, f.campagne_id, f.eleve_id, e.nom AS eleve_
       ORDER BY a.date_debut DESC LIMIT 1) AS classe, \
     f.avis_eleve, f.retiree_le, c.libelle AS campagne, c.etat AS campagne_etat, an.libelle AS annee_libelle, \
     c.delai_tacite_jours, c.delai_reponse_jours_ouvres, c.procedure_appel, \
-    coalesce(e.date_naissance IS NOT NULL AND ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab(f.etablissement_id)), false) AS majeur \
+    coalesce(e.date_naissance IS NOT NULL AND ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab(f.etablissement_id)), false) \
+      OR EXISTS (SELECT 1 FROM ent_eleve_capacite k WHERE k.etablissement_id = f.etablissement_id AND k.eleve_id = f.eleve_id AND k.nature = 'emancipation' \
+           AND k.levee_le IS NULL AND k.du <= ent_aujourdhui_etab(f.etablissement_id) AND (k.au IS NULL OR k.au > ent_aujourdhui_etab(f.etablissement_id))) AS majeur \
     FROM orn_fiche f \
     JOIN orn_campagne c ON c.etablissement_id = f.etablissement_id AND c.id = f.campagne_id \
     JOIN ent_annee_scolaire an ON an.etablissement_id = f.etablissement_id AND an.id = c.annee_id \
@@ -117,6 +119,8 @@ struct Faits {
     confirmations: Vec<(Uuid, Uuid, String, Option<String>)>,
     informations: Vec<(Uuid, Uuid, DateTime<Utc>)>,
     titulaires: Vec<(Uuid, Uuid)>,
+    /// Élèves dont un responsable avec autorité parentale n'a aucun compte : il n'est jamais informé par l'application.
+    sans_compte: Vec<Uuid>,
     etapes: Vec<(Uuid, Uuid, String, i16, DateTime<Utc>, DateTime<Utc>)>,
     avis: Vec<(
         Uuid,
@@ -138,6 +142,7 @@ struct Faits {
         Option<String>,
         DateTime<Utc>,
         NaiveDate,
+        DateTime<Utc>,
     )>,
     reponses: Vec<(Uuid, String, Option<String>)>,
     appels: Vec<(Uuid, Uuid, String)>,
@@ -164,13 +169,17 @@ impl Faits {
                 .bind(etab).bind(&dids).fetch_all(&mut *conn).await.map_err(db)?,
             titulaires: sqlx::query_as("SELECT DISTINCT eleve_id, user_id FROM ent_eleve_lien_famille WHERE etablissement_id = $1 AND eleve_id = ANY($2) AND autorite_parentale AND user_id IS NOT NULL")
                 .bind(etab).bind(&eleves).fetch_all(&mut *conn).await.map_err(db)?,
+            sans_compte: sqlx::query_scalar("SELECT DISTINCT l.eleve_id FROM ent_eleve_lien_famille l WHERE l.etablissement_id = $1 AND l.eleve_id = ANY($2) AND l.autorite_parentale AND l.user_id IS NULL \
+                  AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien_famille x WHERE x.etablissement_id = $1 AND x.eleve_id = l.eleve_id AND x.personne_id = l.personne_id AND x.user_id IS NOT NULL)")
+                .bind(etab).bind(&eleves).fetch_all(&mut *conn).await.map_err(db)?,
             etapes: sqlx::query_as("SELECT campagne_id, id, nature, ordre, ouvre_le, ferme_le FROM orn_etape WHERE etablissement_id = $1 AND campagne_id = ANY($2) ORDER BY ordre")
                 .bind(etab).bind(&campagnes).fetch_all(&mut *conn).await.map_err(db)?,
             avis: sqlx::query_as("SELECT a.fiche_id, a.moment, a.destination_id, d.libelle, a.avis, a.options, a.motif, a.publie_le IS NOT NULL FROM orn_avis a \
                   JOIN orn_destination d ON d.etablissement_id = a.etablissement_id AND d.id = a.destination_id \
                   WHERE a.etablissement_id = $1 AND a.fiche_id = ANY($2) ORDER BY a.moment, d.ordre, d.libelle")
                 .bind(etab).bind(&ids).fetch_all(&mut *conn).await.map_err(db)?,
-            decisions: sqlx::query_as("SELECT x.fiche_id, x.id, x.destination_id, d.libelle, x.conforme, x.motivation, x.motif_avenant, x.decide_le, x.limite_reponse FROM orn_decision x \
+            decisions: sqlx::query_as("SELECT x.fiche_id, x.id, x.destination_id, d.libelle, x.conforme, x.motivation, x.motif_avenant, x.decide_le, x.limite_reponse, \
+                  ((x.limite_reponse + 1)::timestamp AT TIME ZONE coalesce((SELECT p.fuseau FROM ent_etablissement_parametre p WHERE p.etablissement_id = $1), 'Europe/Paris')) FROM orn_decision x \
                   JOIN orn_destination d ON d.etablissement_id = x.etablissement_id AND d.id = x.destination_id \
                   WHERE x.etablissement_id = $1 AND x.fiche_id = ANY($2) AND x.remplacee_le IS NULL")
                 .bind(etab).bind(&ids).fetch_all(&mut *conn).await.map_err(db)?,
@@ -226,7 +235,10 @@ impl Faits {
         {
             return "conflit";
         }
-        let fermeture = self.etape(f.campagne_id, &d.etape).map(|e| e.1);
+        // Un responsable sans compte n'a rien reçu : pas d'accord tacite, la direction constate et tranche (CB-18).
+        if !f.majeur && self.sans_compte.contains(&f.eleve_id) {
+            return "en_attente_second";
+        }
         let mut tacite = false;
         for u in self.autres(f, d) {
             if self.confirmations.iter().any(|c| c.0 == d.id && c.1 == u) {
@@ -240,10 +252,8 @@ impl Faits {
             else {
                 return "en_attente_second";
             };
-            let mut echeance = informe + Duration::days(i64::from(f.delai_tacite_jours));
-            if let Some(c) = fermeture.filter(|c| *c > informe) {
-                echeance = echeance.min(c);
-            }
+            // Le délai court toujours en entier : des vœux déposés la veille de la clôture n'engagent pas l'autre en un jour.
+            let echeance = informe + Duration::days(i64::from(f.delai_tacite_jours));
             if maintenant < echeance {
                 return "en_attente_second";
             }
@@ -269,6 +279,7 @@ impl Faits {
         Option<String>,
         DateTime<Utc>,
         NaiveDate,
+        DateTime<Utc>,
     )> {
         self.decisions.iter().find(|d| d.0 == fiche)
     }
@@ -276,12 +287,13 @@ impl Faits {
     fn reponse(
         &self,
         decision: Uuid,
-        limite: NaiveDate,
+        // Fin du dernier jour, à l'heure de l'établissement.
+        expire: DateTime<Utc>,
         maintenant: DateTime<Utc>,
     ) -> Option<(String, Option<String>)> {
         match self.reponses.iter().find(|r| r.0 == decision) {
             Some(r) => Some((r.1.clone(), r.2.clone())),
-            None if maintenant.date_naive() > limite => Some(("repute".into(), None)),
+            None if maintenant >= expire => Some(("repute".into(), None)),
             None => None,
         }
     }
@@ -302,7 +314,7 @@ impl Faits {
             };
         }
         if let Some(d) = self.decision(f.id) {
-            return match self.reponse(d.1, d.8, maintenant).map(|r| r.0).as_deref() {
+            return match self.reponse(d.1, d.9, maintenant).map(|r| r.0).as_deref() {
                 Some("accepte") => ("definitive", "Décision acceptée".into()),
                 Some("repute") => (
                     "definitive",
@@ -1187,7 +1199,7 @@ impl PgEnt {
                 contradictions: faits
                     .confirmations
                     .iter()
-                    .filter(|c| c.0 == d.id && c.2 == "contradiction")
+                    .filter(|c| c.0 == d.id && c.2 == "contradiction" && (!famille || c.1 == acteur))
                     .filter_map(|c| c.3.clone())
                     .collect(),
                 resolution: d.resolution.clone(),
@@ -1208,7 +1220,7 @@ impl PgEnt {
             })
             .collect();
         let decision = faits.decision(f.id).map(|d| {
-            let r = faits.reponse(d.1, d.8, maintenant);
+            let r = faits.reponse(d.1, d.9, maintenant);
             DecisionDto {
                 id: d.1,
                 destination_id: d.2,
@@ -1223,6 +1235,7 @@ impl PgEnt {
             }
         });
         let appel = lire_appel(&mut tx, etab, f.id).await?;
+        let mon_appel = appel_de(&mut tx, etab, f.id, acteur).await?;
         let entretiens = if famille {
             Vec::new()
         } else {
@@ -1251,7 +1264,7 @@ impl PgEnt {
         let dernier = faits.dernier_depot(f.id);
         let actions = ActionsFicheDto {
             deposer,
-            confirmer: ouverte
+            confirmer: vivante
                 && qui == Qui::Parent
                 && demandeur
                 && faits.decision(f.id).is_none()
@@ -1269,7 +1282,8 @@ impl PgEnt {
                 && decision.as_ref().is_some_and(|d| d.reponse.is_none()),
             retirer_appel: vivante
                 && demandeur
-                && appel.as_ref().is_some_and(|a| a.etat == "ouvert"),
+                && appel.as_ref().is_some_and(|a| a.etat == "ouvert")
+                && (f.majeur || mon_appel),
             preparer_avis: vivante && matches!(qui, Qui::Gestion | Qui::ProfPrincipal),
             publier_avis: vivante && decideur,
             decider: vivante && decideur,
@@ -1479,7 +1493,8 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let f = charger_fiche(&mut tx, etab, f.id, true).await?;
-        if f.campagne_etat != "active" {
+        // Le gel arrête la saisie des vœux, pas la réponse du second responsable : son délai court encore.
+        if !matches!(f.campagne_etat.as_str(), "active" | "gelee") || f.retiree_le.is_some() {
             return Err(conflit("la campagne n'est pas ouverte"));
         }
         let faits = Faits::lire(&mut tx, etab, std::slice::from_ref(&f)).await?;
@@ -1781,10 +1796,16 @@ impl PgEnt {
                 "la décision s'écarte de la demande : motivez-la par écrit",
             ));
         }
+        let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1, $2)")
+            .bind(etab)
+            .bind(maintenant)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         let limite = echeance_pour(
             &mut tx,
             etab,
-            maintenant.date_naive(),
+            jour,
             f.delai_reponse_jours_ouvres,
         )
         .await?;
@@ -1916,8 +1937,8 @@ impl PgEnt {
         let d = faits
             .decision(f.id)
             .ok_or_else(|| conflit("aucune décision à laquelle répondre"))?;
-        let (decision, limite) = (d.1, d.8);
-        if faits.reponse(decision, limite, maintenant).is_some() {
+        let (decision, expire) = (d.1, d.9);
+        if faits.reponse(decision, expire, maintenant).is_some() {
             return Err(conflit(
                 "la décision a déjà reçu une réponse, ou le délai est passé : voyez la direction",
             ));
@@ -1989,6 +2010,11 @@ impl PgEnt {
         let (f, qui) = self.orn_fiche_pour(etab, acteur, role, id).await?;
         Self::orn_demandeur(&f, qui)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let f = charger_fiche(&mut tx, etab, f.id, true).await?;
+        // Un responsable ne retire pas l'appel de l'autre ; l'élève devenu majeur décide pour lui.
+        if !f.majeur && !appel_de(&mut tx, etab, f.id, acteur).await? {
+            return Err(conflit("seul le responsable qui a fait appel peut retirer cet appel"));
+        }
         let n = sqlx::query("UPDATE orn_appel SET etat = 'retire', modifie_le = $3 WHERE etablissement_id = $1 AND fiche_id = $2 AND etat = 'ouvert'")
             .bind(etab).bind(f.id).bind(maintenant).execute(&mut *tx).await.map_err(db)?.rows_affected();
         if n == 0 {
@@ -2146,7 +2172,7 @@ impl PgEnt {
 
 /// Les lignes du document demandé ; la première est son titre.
 fn lignes_pdf(f: &FicheDto, sorte: &str) -> Result<Vec<String>, EntDbError> {
-    let jour = |d: DateTime<Utc>| d.format("%d/%m/%Y").to_string();
+    let jour = |d: DateTime<Utc>| domain_eleve::horloge::date_paris(d).format("%d/%m/%Y").to_string();
     let mut l = vec![
         String::new(),
         format!(
@@ -2427,6 +2453,12 @@ async fn appel_vivant(
 ) -> Result<(Uuid, String), EntDbError> {
     sqlx::query_as("SELECT id, etat FROM orn_appel WHERE etablissement_id = $1 AND fiche_id = $2 AND etat <> 'retire' ORDER BY demande_le DESC LIMIT 1 FOR UPDATE")
         .bind(etab).bind(fiche).fetch_optional(conn).await.map_err(db)?.ok_or_else(introuvable)
+}
+
+/// Cette personne a-t-elle demandé l'appel ouvert de la fiche ?
+async fn appel_de(conn: &mut PgConnection, etab: Uuid, fiche: Uuid, acteur: Uuid) -> Result<bool, EntDbError> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM orn_appel WHERE etablissement_id = $1 AND fiche_id = $2 AND demande_par = $3 AND etat = 'ouvert')")
+        .bind(etab).bind(fiche).bind(acteur).fetch_one(conn).await.map_err(db)
 }
 
 async fn lire_appel(
