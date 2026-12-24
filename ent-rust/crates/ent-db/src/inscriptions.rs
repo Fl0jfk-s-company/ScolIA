@@ -4290,7 +4290,7 @@ const SQL_DEPOSANT_LIE: &str = "(d.eleve_id IS NULL
     OR EXISTS (SELECT 1 FROM ent_eleve_lien_famille_sollicitable l
                  JOIN ent_personne pe ON pe.id = l.personne_id AND pe.etablissement_id = l.etablissement_id
                  LEFT JOIN ent_user u ON u.id = l.user_id
-                WHERE l.etablissement_id = d.etablissement_id AND l.eleve_id = d.eleve_id
+                WHERE l.etablissement_id = d.etablissement_id AND l.eleve_id = d.eleve_id AND l.autorite_parentale
                   AND lower(d.deposant_email) IN (lower(pe.email), lower(u.email)))
     OR EXISTS (SELECT 1 FROM ent_personne pe
                  JOIN ent_eleve el ON el.id = pe.eleve_id AND el.etablissement_id = pe.etablissement_id

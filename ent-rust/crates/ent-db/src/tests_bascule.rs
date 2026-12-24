@@ -418,6 +418,7 @@ async fn depart_validation_groupee_et_relances() {
             date_depart: domain_eleve::horloge::jour_paris(),
             motif_code: "demenagement".into(),
             accord_autre_titulaire: true,
+            motif_sans_accord: None,
             etablissement_accueil: Some("Collège voisin".into()),
         },
     )
@@ -483,4 +484,138 @@ async fn depart_validation_groupee_et_relances() {
     ent.relancer_familles_for_actor(etab, d, dr, &RelanceFamillesBody { emails: vec![] })
         .await
         .unwrap();
+}
+
+/// Revue de sécurité : ni un payeur sans autorité ni un parent interdit ne sont écrits ; l'interdit
+/// ne bloque pas la confirmation et ne reçoit plus de relance.
+#[tokio::test]
+async fn depart_et_relances_respectent_autorite_et_interdictions() {
+    use crate::tests_inscriptions::{campagne, dir, labo};
+    use ent_types::inscriptions::*;
+    let Some((ent, c)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let etab = c.etablissement_id;
+    let (d, dr) = dir(&c);
+    let camp = ent
+        .creer_campagne_for_actor(etab, d, dr, &campagne("reinscription", None))
+        .await
+        .unwrap();
+    ent.ouvrir_campagne_for_actor(etab, d, dr, camp.id).await.unwrap();
+    let tom = (c.parent_tom.user_id, Role::Parent.as_str());
+    let email = |u: Uuid| {
+        let pool = ent.pool_verif().clone();
+        async move {
+            sqlx::query_scalar::<_, String>("SELECT lower(email) FROM ent_user WHERE id = $1")
+                .bind(u)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    };
+    let (mail_tom, mail_lea) = (email(tom.0).await, email(c.parent_lea.user_id).await);
+    // La mère de Léa paie aussi pour Draco, sans autorité parentale.
+    let lien = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, user_id, lien, autorite_parentale)
+         VALUES ($1, $2, $3, $4, 'autre', false)",
+    )
+    .bind(lien)
+    .bind(etab)
+    .bind(c.eleve_tom_id)
+    .bind(c.parent_lea.user_id)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let recus = || {
+        ent.mailer()
+            .dry_run_corps()
+            .iter()
+            .filter(|m| m.0.eq_ignore_ascii_case(&mail_lea) && m.1 == "Réinscription de votre enfant")
+            .count()
+    };
+    let draco = ent
+        .reinscriptions_famille(etab, tom.0, tom.1)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|x| x.eleve_id == Some(c.eleve_tom_id))
+        .unwrap();
+    let annonce = DepartBody { motif: "déménagement".into(), date_depart: None };
+    ent.annoncer_depart_famille(etab, tom.0, tom.1, draco.id, &annonce).await.unwrap();
+    assert_eq!(recus(), 0, "payeur sans autorité");
+    ent.annuler_depart_famille(etab, tom.0, tom.1, draco.id).await.unwrap();
+
+    // Titulaire : prévenue.
+    sqlx::query("UPDATE ent_eleve_lien SET autorite_parentale = true WHERE id = $1")
+        .bind(lien)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    ent.annoncer_depart_famille(etab, tom.0, tom.1, draco.id, &annonce).await.unwrap();
+    assert_eq!(recus(), 1);
+    ent.annuler_depart_famille(etab, tom.0, tom.1, draco.id).await.unwrap();
+    let avant = recus();
+
+    // Visée par une interdiction : plus rien, et la confirmation ne demande pas son accord.
+    sqlx::query(
+        "INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
+         SELECT $1, $2, $3, personne_id, ARRAY['communication'], 'decision_justice', 'essai', ent_aujourdhui_etab($2) - 1, $4
+           FROM ent_eleve_lien WHERE id = $5",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(c.eleve_tom_id)
+    .bind(d)
+    .bind(lien)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    ent.annoncer_depart_famille(etab, tom.0, tom.1, draco.id, &annonce).await.unwrap();
+    assert_eq!(recus(), avant, "parent interdit");
+    let fiche = ent.departs_for_actor(etab, d, dr).await.unwrap().remove(0);
+    assert!(fiche.responsable_ecarte && !fiche.autorite_partagee, "{fiche:?}");
+    ent.confirmer_depart_for_actor(
+        etab,
+        d,
+        dr,
+        fiche.id,
+        &DepartConfirmationBody {
+            date_depart: domain_eleve::horloge::jour_paris(),
+            motif_code: "demenagement".into(),
+            accord_autre_titulaire: false,
+            motif_sans_accord: None,
+            etablissement_accueil: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    // Relance : un déposant interdit n'est plus relancé.
+    let relance = || async {
+        ent.relances_familles_for_actor(etab, d, dr)
+            .await
+            .unwrap()
+            .iter()
+            .map(|f| f.email.to_lowercase())
+            .collect::<Vec<_>>()
+    };
+    let lea = (c.parent_lea.user_id, Role::Parent.as_str());
+    ent.reinscriptions_famille(etab, lea.0, lea.1).await.unwrap();
+    let avant = relance().await;
+    assert!(avant.contains(&mail_lea), "{avant:?} {mail_tom}");
+    sqlx::query(
+        "INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
+         SELECT DISTINCT ON (personne_id) gen_random_uuid(), $1, $2, personne_id, ARRAY['communication'], 'decision_justice', 'essai', ent_aujourdhui_etab($1) - 1, $3
+           FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $4",
+    )
+    .bind(etab)
+    .bind(c.eleve_lea_id)
+    .bind(d)
+    .bind(lea.0)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(!relance().await.contains(&mail_lea));
 }

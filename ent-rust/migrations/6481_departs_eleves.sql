@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS ent_depart (
     date_annoncee DATE,
     motif_annonce TEXT CHECK (motif_annonce IS NULL OR char_length(motif_annonce) <= 1000),
     accord_autre_titulaire BOOLEAN NOT NULL DEFAULT false,
+    motif_sans_accord TEXT,
     ecarte_motif TEXT CHECK (ecarte_motif IS NULL OR char_length(ecarte_motif) <= 500),
     cree_par UUID,
     cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),

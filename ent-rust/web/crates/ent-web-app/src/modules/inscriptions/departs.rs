@@ -110,6 +110,7 @@ fn FicheAConfirmer(depart: DepartDto, recharger: Callback<()>) -> impl IntoView 
     let accueil = RwSignal::new(depart.etablissement_accueil.clone().unwrap_or_default());
     let ecart = RwSignal::new(String::new());
     let accord = RwSignal::new(false);
+    let sans_accord = RwSignal::new(String::new());
     let partagee = depart.autorite_partagee;
     let erreur = RwSignal::new(None::<String>);
     let confirmer = Callback::new(move |_| {
@@ -123,6 +124,7 @@ fn FicheAConfirmer(depart: DepartDto, recharger: Callback<()>) -> impl IntoView 
             motif_code: motif.get_untracked(),
             etablissement_accueil: (!a.trim().is_empty()).then_some(a),
             accord_autre_titulaire: accord.get_untracked(),
+            motif_sans_accord: Some(sans_accord.get_untracked()).filter(|m| !m.trim().is_empty()),
         };
         spawn_local(async move {
             match session::client().confirmer_depart(id, &b).await {
@@ -166,9 +168,13 @@ fn FicheAConfirmer(depart: DepartDto, recharger: Callback<()>) -> impl IntoView 
                     {depart.motif_annonce.clone().map(|m| format!(" : « {m} »"))}
                 </p>
             })}
+            {depart.responsable_ecarte.then(|| view! {
+                <p class="texte-attenue">"Un responsable ne doit pas être contacté : voir la direction."</p>
+            })}
             {partagee.then(|| view! {
                 <p class="texte-attenue">"Autorité parentale partagée."</p>
                 <Case id=format!("dep-accord-{id}") libelle="Accord de l'autre titulaire vérifié" coche=accord/>
+                <ChampTexte id=format!("dep-sans-accord-{id}") libelle="Sinon, pourquoi l'accord manque" valeur=sans_accord/>
             })}
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
             <ChampTexte id=format!("dep-date-{id}") libelle="Date de sortie" valeur=date genre="date" requis=true/>

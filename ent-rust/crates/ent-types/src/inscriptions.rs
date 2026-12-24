@@ -697,6 +697,9 @@ pub struct DepartDto {
     pub date_annoncee: Option<NaiveDate>,
     #[serde(default)]
     pub motif_annonce: Option<String>,
+    /// Un titulaire est visé par une interdiction : ne pas le contacter.
+    #[serde(default)]
+    pub responsable_ecarte: bool,
     /// Deux responsables au moins ont l'autorité parentale : vérifier l'accord de l'autre.
     pub autorite_partagee: bool,
     pub lignes: Vec<DepartLigneDto>,
@@ -719,6 +722,9 @@ pub struct DepartConfirmationBody {
     /// Autorité partagée : la personne atteste avoir vérifié l'accord de l'autre titulaire.
     #[serde(default)]
     pub accord_autre_titulaire: bool,
+    /// Autre titulaire injoignable : motif court, à la place de l'accord.
+    #[serde(default)]
+    pub motif_sans_accord: Option<String>,
     #[serde(default)]
     pub etablissement_accueil: Option<String>,
 }

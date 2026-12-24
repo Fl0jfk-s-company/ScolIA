@@ -230,10 +230,13 @@ impl PgEnt {
                        JOIN ent_personne pe ON pe.id = l.personne_id AND pe.etablissement_id = l.etablissement_id
                       WHERE p.source = 'famille' AND l.etablissement_id = p.etablissement_id
                         AND l.eleve_id = p.eleve_id AND l.user_id = p.cree_par LIMIT 1) AS annonce_par,
-                    (SELECT count(*) FROM ent_eleve_lien_actif l
-                      WHERE l.etablissement_id = p.etablissement_id AND l.eleve_id = p.eleve_id
-                        AND l.autorite_parentale) > 1
-                      AND NOT coalesce(ent_eleve_est_majeur(el.date_naissance, el.date_naissance_precision, el.date_naissance_statut, ent_aujourdhui_etab(p.etablissement_id)), false) AS partagee,
+                    (SELECT count(*) FROM ent_eleve_lien_famille l
+                      WHERE l.etablissement_id = p.etablissement_id AND l.eleve_id = p.eleve_id AND l.autorite_parentale) > 1
+                      AND NOT coalesce(ent_eleve_est_majeur(el.date_naissance, el.date_naissance_precision, el.date_naissance_statut, ent_aujourdhui_etab($1)), false) AS partagee,
+                    EXISTS (SELECT 1 FROM ent_eleve_lien_actif a
+                             WHERE a.etablissement_id = p.etablissement_id AND a.eleve_id = p.eleve_id AND a.autorite_parentale
+                               AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien_famille f
+                                                WHERE f.id = a.id AND f.etablissement_id = a.etablissement_id)) AS ecarte,
                     (SELECT count(*) FROM ent_pret x JOIN ent_personne pe
                         ON pe.id = x.emprunteur_personne_id AND pe.etablissement_id = x.etablissement_id
                       WHERE x.etablissement_id = p.etablissement_id AND pe.eleve_id = p.eleve_id AND x.etat = 'ouvert') AS livres,
@@ -303,6 +306,7 @@ impl PgEnt {
                     date_annoncee: r.get("date_annoncee"),
                     motif_annonce: r.get("motif_annonce"),
                     autorite_partagee: r.get("partagee"),
+                    responsable_ecarte: r.get("ecarte"),
                     lignes: fiche,
                 }
             })
@@ -367,6 +371,7 @@ impl PgEnt {
                LEFT JOIN ent_user u ON u.id = l.user_id
                JOIN ent_eleve el ON el.id = l.eleve_id AND el.etablissement_id = l.etablissement_id
               WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.autorite_parentale
+                -- Élève majeur : l'autorité parentale a pris fin, ses parents ne sont pas écrits.
                 AND NOT coalesce(ent_eleve_est_majeur(el.date_naissance, el.date_naissance_precision, el.date_naissance_statut, ent_aujourdhui_etab($1)), false)
                 AND ($3::uuid IS NULL OR l.user_id IS DISTINCT FROM $3)
                 AND coalesce(u.email, pe.email) IS NOT NULL",
@@ -458,8 +463,8 @@ impl PgEnt {
             return Err(conflit());
         }
         let partagee: bool = sqlx::query_scalar(
-            // Un élève majeur part de lui-même : l'accord d'un parent ne se demande plus.
-            "SELECT (SELECT count(*) > 1 FROM ent_eleve_lien_actif
+            // Titulaires à consulter : ni ceux visés par une interdiction, ni ceux d'un élève majeur.
+            "SELECT (SELECT count(*) > 1 FROM ent_eleve_lien_famille
                       WHERE etablissement_id = $1 AND eleve_id = $2 AND autorite_parentale)
                 AND NOT coalesce((SELECT ent_eleve_est_majeur(el.date_naissance, el.date_naissance_precision, el.date_naissance_statut, ent_aujourdhui_etab(el.etablissement_id))
                                     FROM ent_eleve el WHERE el.etablissement_id = $1 AND el.id = $2), false)",
@@ -469,9 +474,17 @@ impl PgEnt {
         .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
         .await
         .map_err(db)?;
-        if partagee && !b.accord_autre_titulaire {
+        let sans_accord = b
+            .motif_sans_accord
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        if sans_accord.is_some_and(|m| m.chars().count() > 300) {
+            return Err(invalide());
+        }
+        if partagee && !b.accord_autre_titulaire && sans_accord.is_none() {
             return Err(EntDbError::ConflitDossier(
-                "autorité parentale partagée : vérifiez et cochez l'accord de l'autre titulaire"
+                "autorité parentale partagée : cochez l'accord de l'autre titulaire ou dites pourquoi il manque"
                     .into(),
             ));
         }
@@ -522,7 +535,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
             "UPDATE ent_depart SET date_depart = $3, etablissement_accueil = $4, traite_par = $5, traite_le = now(),
-                    accord_autre_titulaire = $6
+                    accord_autre_titulaire = $6, motif_sans_accord = $7
               WHERE etablissement_id = $1 AND id = $2 AND statut = 'confirme'",
         )
         .bind(etab)
@@ -531,6 +544,7 @@ impl PgEnt {
         .bind(accueil)
         .bind(actor)
         .bind(b.accord_autre_titulaire)
+        .bind(sans_accord.filter(|_| partagee && !b.accord_autre_titulaire))
         .execute(&mut *tx)
         .await
         .map_err(db)?;
