@@ -293,6 +293,8 @@ public struct AppelLigne: Codable, Identifiable, Equatable, Sendable {
     public let eleveId: String
     public let eleveLabel: String?
     public var etat: String
+    /// Où est l'élève (« en sortie », « en stage », « prévenu »…), sans motif ; absent sinon.
+    public var libelleCourt: String? = nil
     public var id: String { eleveId }
 }
 

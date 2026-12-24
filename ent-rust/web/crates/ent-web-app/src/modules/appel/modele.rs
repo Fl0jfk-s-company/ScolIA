@@ -400,6 +400,7 @@ mod tests {
                 .iter()
                 .enumerate()
                 .map(|(i, (nom, etat))| LigneAppelApi {
+                    libelle_court: None,
                     eleve_id: id(i as u128 + 1),
                     eleve_label: Some(nom.to_string()),
                     etat: etat.to_string(),

@@ -231,6 +231,7 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
         items(a.lignes, key = { it.eleveId }) { l ->
             Column(Modifier.padding(vertical = 6.dp)) {
                 Text(l.eleveLabel ?: "Élève", style = MaterialTheme.typography.bodyLarge)
+                l.libelleCourt?.let { Text(it.replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary) }
                 BoutonAmenagements(modele, l.eleveId, l.eleveLabel ?: "l'élève")
                 if (observe) BoutonObservation(modele, l.eleveId, l.eleveLabel ?: "l'élève")
                 if (punit || incident) BoutonSanctions(modele, a.id, l.eleveId, l.eleveLabel ?: "l'élève", punit, incident)

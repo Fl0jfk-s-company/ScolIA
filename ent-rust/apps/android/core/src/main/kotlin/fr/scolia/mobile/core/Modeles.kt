@@ -222,6 +222,8 @@ data class AppelLigne(
     @SerialName("eleve_id") val eleveId: String,
     @SerialName("eleve_label") val eleveLabel: String? = null,
     val etat: String,
+    /** Où est l'élève (« en sortie », « en stage », « prévenu »…), sans motif ; `null` sinon. */
+    @SerialName("libelle_court") val libelleCourt: String? = null,
 )
 
 /** Appel. `statut` : `ouvert` | `clos`. */
