@@ -84,14 +84,14 @@ fun FichesDialogueSection(modele: AppModele) {
 }
 
 /** Envoi d'une écriture : une seule à la fois, erreur dite, clé d'idempotence par intention. */
-private class Envoi(val enCours: Boolean, val erreur: String?, val lancer: (String, suspend (String) -> Unit) -> Unit)
+private class EnvoiFiche(val enCours: Boolean, val erreur: String?, val lancer: (String, suspend (String) -> Unit) -> Unit)
 
 @Composable
-private fun rememberEnvoi(modele: AppModele, apres: () -> Unit): Envoi {
+private fun rememberEnvoiFiche(modele: AppModele, apres: () -> Unit): EnvoiFiche {
     val portee = rememberCoroutineScope()
     var envoi by remember { mutableStateOf(false) }
     var erreur by remember { mutableStateOf<String?>(null) }
-    return Envoi(envoi, erreur) { intention, action ->
+    return EnvoiFiche(envoi, erreur) { intention, action ->
         if (!envoi) {
             envoi = true
             erreur = null
@@ -119,7 +119,7 @@ private fun rememberEnvoi(modele: AppModele, apres: () -> Unit): Envoi {
 @Composable
 private fun Fiche(modele: AppModele, f: FicheDialogue, apres: () -> Unit) {
     val client = modele.client!!
-    val envoi = rememberEnvoi(modele, apres)
+    val envoi = rememberEnvoiFiche(modele, apres)
     Text("${f.eleveNom} · ${f.campagne}", style = MaterialTheme.typography.titleMedium)
     Text(FichesDialogue.statut(f.statut), style = MaterialTheme.typography.titleSmall)
     Text(f.prochaineAction)
@@ -207,7 +207,7 @@ private suspend fun preuve(client: ApiClient, f: FicheDialogue, geste: String): 
     if (f.actions.preuvePasskey) client.preuveDialogue(f.id, geste, PasskeyAndroid(ActiviteCourante::exiger), BuildConfig.DOMAINE_SCOLIA) else null
 
 @Composable
-private fun Saisie(modele: AppModele, f: FicheDialogue, etape: String, envoi: Envoi) {
+private fun Saisie(modele: AppModele, f: FicheDialogue, etape: String, envoi: EnvoiFiche) {
     val client = modele.client!!
     val n = minOf(f.destinations.size, FichesDialogue.VOEUX_MAX)
     val precedents = f.depots.lastOrNull()?.voeux.orEmpty()
