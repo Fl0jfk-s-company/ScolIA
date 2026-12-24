@@ -44,7 +44,29 @@ async fn t_ouverture_par_defaut_puis_parcours_complet() {
     ent.repondre_demande_for_actor(m.etab, dir.user, "direction", &srcd, e.id, "Note interne", true, vec![])
         .await
         .expect("note");
-    ent.cloturer_demande_for_actor(m.etab, dir.user, "direction", &srcd, e.id, e.version, Issue::Traitee, None, vec![])
+    // Demande tenue par un autre agent : la clôture est refusée et son message ne part pas.
+    let tenir = |agent: bool| {
+        sqlx::query(
+            "UPDATE ent_dem_demande SET version = version + 1, statut = CASE WHEN $4 THEN 'prise' ELSE 'deposee' END,
+                    attribuee_le = CASE WHEN $4 THEN now() END,
+                    attribuee_a_agent_id = CASE WHEN $4 THEN (SELECT id FROM ent_agent WHERE etablissement_id = $1 AND personne_id = $3 LIMIT 1) END
+              WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(m.etab)
+        .bind(e.id)
+        .bind(m.prof.personne)
+        .bind(agent)
+        .execute(ent.pool_verif())
+    };
+    tenir(true).await.expect("prise par un autre");
+    let refus = ent
+        .cloturer_demande_for_actor(m.etab, dir.user, "direction", &srcd, e.id, e.version + 1, Issue::Traitee, Some("Terminé.".into()), vec![])
+        .await;
+    assert!(matches!(refus, Err(RefusDemande::Interdit)), "{refus:?}");
+    let envoyes = ent.messages_for_actor(m.etab, dir.user, "direction", &srcd, e.id).await.unwrap();
+    assert!(envoyes.iter().all(|x| x.texte.as_deref() != Some("Terminé.")), "aucun message sans clôture");
+    tenir(false).await.expect("remise en file");
+    ent.cloturer_demande_for_actor(m.etab, dir.user, "direction", &srcd, e.id, e.version + 2, Issue::Traitee, None, vec![])
         .await
         .expect("clôture");
     // Le registre n'affiche que les mesures saisies pour lui, jamais la réponse privée.
@@ -61,6 +83,17 @@ async fn t_ouverture_par_defaut_puis_parcours_complet() {
     ent.regler_registre_for_actor(m.etab, dir.user, "direction", false, 60).await.expect("réglage");
     assert_eq!(ent.registre_sst_for_actor(m.etab, m.cpe.user, "cpe").await.unwrap()[0].agent, "Nom non affiché");
     assert_ne!(ent.registre_sst_for_actor(m.etab, m.prof.user, "prof").await.unwrap()[0].agent, "Nom non affiché");
+    // La durée choisie vaut aussi pour les fiches déjà closes.
+    ent.regler_registre_for_actor(m.etab, dir.user, "direction", false, 240).await.expect("réglage");
+    let (vingt_ans,): (bool,) = sqlx::query_as(
+        "SELECT conservation_jusqu_au > current_date + 7000 FROM ent_dem_demande WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(m.etab)
+    .bind(e.id)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(vingt_ans, "la conservation suit le réglage");
     // La purge n'efface rien avant l'échéance, puis efface messages, fichiers et mesures.
     assert_eq!(ent.purger_demandes_echues(m.etab).await.expect("purge").purgees, 0);
     sqlx::query("UPDATE ent_dem_demande SET conservation_jusqu_au = DATE '2000-01-01', version = version + 1 WHERE etablissement_id = $1 AND id = $2")
@@ -79,6 +112,7 @@ async fn t_ouverture_par_defaut_puis_parcours_complet() {
     .await
     .unwrap();
     assert_eq!(reste, 0);
+    assert!(ent.registre_sst_for_actor(m.etab, dir.user, "direction").await.unwrap().is_empty(), "une fiche effacée quitte le registre");
     // Un tiers ne voit rien.
     let autre = ent.sources_demandes_for_actor(m.etab, Uuid::new_v4(), "prof", None).await.unwrap();
     assert!(ent.fichiers_demande_for_actor(m.etab, Uuid::new_v4(), "prof", &autre, e.id).await.is_err());

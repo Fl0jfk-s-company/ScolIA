@@ -630,14 +630,16 @@ async fn dossier(State(s): State<AppState>, session: EntSession, Path(id): Path<
     };
     let finie = ent_db::demandes_service::est_terminee(&base.statut);
     let demandeur_seul = !service;
+    // Une demande prise se relâche et se clôt par son porteur seul : l'écran ne propose pas un geste refusé.
+    let tient = service && s.ent.tient_demande_for_actor(etab, user, attribuee).await.map_err(echec)?;
     Ok(Json(DossierDto {
         id,
         nature: decl.map_or_else(|| base.nature_code.clone(), |n| n.libelle.to_string()),
         numero: base.numero,
         nature_code: base.nature_code,
         peut_prendre: service && !finie && attribuee.is_none(),
-        peut_relacher: service && !finie && attribuee.is_some(),
-        peut_cloturer: service && !finie,
+        peut_relacher: tient && !finie && attribuee.is_some(),
+        peut_cloturer: tient && !finie,
         peut_annuler: demandeur_seul && base.statut == "deposee",
         peut_repondre: !finie,
         statut: base.statut,
@@ -817,13 +819,19 @@ async fn regler_nature(
         .iter()
         .map(|p| ent_db::demandes_routage::parse_public(p).ok_or_else(|| echec(RefusDemande::Invalide("Ce public n'existe pas."))))
         .collect::<Result<Vec<_>, _>>()?;
+    // Les délais et le texte d'aide ne sont pas sur cet écran : ils restent tels que réglés.
+    let (delai_prise_jours, delai_traitement_jours, texte_aide) = s
+        .ent
+        .precisions_nature_for_actor(session.etablissement_id, session.user_id, &session.role, &code)
+        .await
+        .map_err(echec)?;
     let reglage = ent_db::demandes_routage::ReglageNature {
         actif: r.actif,
         publics,
-        delai_prise_jours: None,
-        delai_traitement_jours: None,
+        delai_prise_jours,
+        delai_traitement_jours,
         file_defaut_code: Some(r.file_code).filter(|f| !f.is_empty()),
-        texte_aide: None,
+        texte_aide,
     };
     s.ent
         .regler_nature_for_actor(session.etablissement_id, session.user_id, &session.role, &code, reglage)

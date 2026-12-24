@@ -209,6 +209,37 @@ impl PgEnt {
         Ok(l)
     }
 
+    /// L'acteur peut-il agir sur l'état d'une demande de son service ? Libre : tout membre ; prise : son porteur seul.
+    pub async fn tient_demande_for_actor(&self, etab: Uuid, user_id: Uuid, attribuee: Option<Uuid>) -> Result<bool, RefusDemande> {
+        let Some(porteur) = attribuee else { return Ok(true) };
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let moi = crate::personnels::agent_du_user_tx(&mut tx, etab, user_id).await?;
+        tx.commit().await?;
+        Ok(moi == Some(porteur))
+    }
+
+    /// Délais et texte d'aide déjà réglés d'une démarche, que l'écran de réglage ne modifie pas.
+    pub async fn precisions_nature_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        code: &str,
+    ) -> Result<(Option<i16>, Option<i16>, Option<String>), RefusDemande> {
+        self.exiger_parametrer_demandes(etab, user, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let l = sqlx::query_as(
+            "SELECT delai_prise_jours, delai_traitement_jours, texte_aide FROM ent_dem_nature_etab
+              WHERE etablissement_id = $1 AND nature_code = $2",
+        )
+        .bind(etab)
+        .bind(code)
+        .fetch_optional(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(l.unwrap_or_default())
+    }
+
     /// Démarches, services, membres et personnels : tout ce qu'il faut à l'écran de réglage.
     pub async fn reglages_demandes_for_actor(&self, etab: Uuid, user: Uuid, role: &str) -> Result<ReglagesDemandes, RefusDemande> {
         self.exiger_parametrer_demandes(etab, user, role).await?;
@@ -469,6 +500,17 @@ impl PgEnt {
             if a.ligne.version != version {
                 return Err(RefusDemande::Conflit("La demande a changé entre-temps : rechargez-la."));
             }
+            // Mêmes refus que la clôture elle-même, avant tout envoi : le demandeur ne reçoit jamais le message
+            // d'une clôture refusée.
+            if a.ligne.attribuee_a_agent_id.is_some() && a.ligne.attribuee_a_agent_id != a.agent {
+                return Err(RefusDemande::Interdit);
+            }
+            if est_terminee(&a.ligne.statut) {
+                return Err(RefusDemande::Conflit("Cette demande est terminée."));
+            }
+            if matches!(issue, Issue::AnnuleeParDemandeur) {
+                return Err(RefusDemande::Invalide("Cette issue est réservée au demandeur."));
+            }
             self.repondre_demande_for_actor(etab, user_id, role, sources, id, &message, false, fichiers).await?;
         }
         self.agir_sur_demande_for_actor(etab, user_id, role, sources, id, version, Geste::Cloturer { issue }).await
@@ -492,17 +534,19 @@ impl PgEnt {
         let jour = jour_metier(&mut tx, etab).await?;
         let g = charger_graphe(&mut tx, etab, jour).await?;
         #[allow(clippy::type_complexity)]
-        let l: Vec<(Uuid, String, String, Option<String>, Option<String>, Option<DateTime<Utc>>, Option<NaiveDate>, Option<String>, Option<String>, Option<String>, Option<DateTime<Utc>>, Uuid, Option<Uuid>)> =
+        let l: Vec<(Uuid, String, String, Option<String>, Option<String>, Option<DateTime<Utc>>, Option<NaiveDate>, Option<String>, Option<String>, Option<String>, Option<DateTime<Utc>>, Uuid, Option<Uuid>, Option<String>)> =
             sqlx::query_as(
                 "SELECT d.id, d.numero, d.statut, p.prenom, p.nom, d.depose_le,
                         (SELECT v.valeur_date FROM ent_dem_valeur v WHERE v.etablissement_id = d.etablissement_id AND v.demande_id = d.id AND v.champ_code = 'date_constat' LIMIT 1),
                         (SELECT v.valeur_texte FROM ent_dem_valeur v WHERE v.etablissement_id = d.etablissement_id AND v.demande_id = d.id AND v.champ_code = 'lieu' LIMIT 1),
                         d.texte,
                         (SELECT v.valeur_texte FROM ent_dem_valeur v WHERE v.etablissement_id = d.etablissement_id AND v.demande_id = d.id AND v.champ_code = 'suggestions' LIMIT 1),
-                        d.clos_le, d.file_id, d.demandeur_personne_id
+                        d.clos_le, d.file_id, d.demandeur_personne_id,
+                        (SELECT f.mesures FROM ent_dem_sst_fiche f WHERE f.etablissement_id = d.etablissement_id AND f.demande_id = d.id)
                    FROM ent_dem_demande d
                    LEFT JOIN ent_personne p ON p.etablissement_id = d.etablissement_id AND p.id = d.demandeur_personne_id
                   WHERE d.etablissement_id = $1 AND d.nature_code = $2 AND d.statut NOT IN ('brouillon', 'annulee')
+                    AND d.purgee_le IS NULL
                   ORDER BY d.depose_le DESC LIMIT 500",
             )
             .bind(etab)
@@ -510,13 +554,7 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await?;
         let mut out = Vec::with_capacity(l.len());
-        for (id, numero, statut, prenom, nom, depose_le, date_constat, lieu, observations, suggestions, clos_le, file_id, demandeur) in l {
-            let mesures: Option<(String,)> =
-                sqlx::query_as("SELECT mesures FROM ent_dem_sst_fiche WHERE etablissement_id = $1 AND demande_id = $2")
-                    .bind(etab)
-                    .bind(id)
-                    .fetch_optional(&mut *tx)
-                    .await?;
+        for (id, numero, statut, prenom, nom, depose_le, date_constat, lieu, observations, suggestions, clos_le, file_id, demandeur, mesures) in l {
             // Nom masqué par réglage : la direction, le service et l'agent lui-même le lisent toujours.
             let voit_nom = nom_visible
                 || direction
@@ -535,7 +573,7 @@ impl PgEnt {
                 lieu,
                 observations,
                 suggestions,
-                mesures: mesures.map(|(t,)| t),
+                mesures,
                 clos_le,
             });
         }
@@ -634,6 +672,19 @@ impl PgEnt {
         .bind(nom_visible)
         .bind(conservation_mois as i32)
         .bind(user)
+        .execute(&mut *tx)
+        .await?;
+        // Les fiches déjà closes suivent la durée choisie, comptée depuis leur clôture.
+        sqlx::query(
+            "UPDATE ent_dem_demande
+                SET conservation_jusqu_au = (ent_aujourdhui_etab($1, clos_le) + make_interval(months => $3))::date,
+                    version = version + 1
+              WHERE etablissement_id = $1 AND nature_code = $2 AND clos_le IS NOT NULL AND purgee_le IS NULL
+                AND conservation_jusqu_au IS DISTINCT FROM (ent_aujourdhui_etab($1, clos_le) + make_interval(months => $3))::date",
+        )
+        .bind(etab)
+        .bind(NATURE_RSST)
+        .bind(conservation_mois as i32)
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
