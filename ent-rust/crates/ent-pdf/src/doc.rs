@@ -4,6 +4,7 @@
 use crate::afm::{largeur, Police};
 use crate::ecrit::{chaine_texte, nb, Ecrivain};
 use crate::fonte::{Mode, Moteur};
+use crate::habillage::{Couleur, Pose, Style};
 use crate::jpeg::Jpeg;
 use crate::qr::Qr;
 use crate::PdfErreur;
@@ -97,20 +98,21 @@ impl Tableau {
     }
 }
 
-struct Page {
-    contenu: Vec<u8>,
-    images: Vec<usize>,
+pub(crate) struct Page {
+    pub(crate) contenu: Vec<u8>,
+    pub(crate) images: Vec<usize>,
 }
 
 pub struct Document {
     meta: Meta,
-    moteur: Moteur,
+    pub(crate) moteur: Moteur,
     en_tete: Option<String>,
     logo: Option<usize>,
-    pied: String,
-    pages: Vec<Page>,
-    images: Vec<Jpeg>,
-    y: f32,
+    pub(crate) pied: String,
+    pub(crate) pages: Vec<Page>,
+    pub(crate) images: Vec<Jpeg>,
+    pub(crate) y: f32,
+    pub(crate) pose: Option<Pose>,
 }
 
 /// Coupe un texte WinAnsi aux mots pour tenir dans `max` points ; un mot trop long est tranché.
@@ -180,6 +182,7 @@ impl Document {
             }],
             images: Vec::new(),
             y: HAUT_SANS_EN_TETE,
+            pose: None,
         }
     }
 
@@ -217,6 +220,9 @@ impl Document {
     }
 
     fn haut(&self) -> f32 {
+        if let Some(p) = &self.pose {
+            return p.haut(self.pages.len() == 1);
+        }
         if self.en_tete.is_some() || self.logo.is_some() {
             HAUT_AVEC_EN_TETE
         } else {
@@ -224,7 +230,7 @@ impl Document {
         }
     }
 
-    fn page(&mut self) -> &mut Page {
+    pub(crate) fn page(&mut self) -> &mut Page {
         self.pages.last_mut().unwrap()
     }
 
@@ -237,7 +243,7 @@ impl Document {
     }
 
     /// Passe à la page suivante si `h` points ne tiennent plus.
-    fn assurer(&mut self, h: f32) {
+    pub(crate) fn assurer(&mut self, h: f32) {
         if self.y - h < BAS && self.y < self.haut() {
             self.nouvelle_page();
         }
@@ -254,13 +260,13 @@ impl Document {
     }
 
     /// Écrit un texte sur la page courante.
-    fn ecrire_texte(&mut self, x: f32, base: f32, police: Police, taille: f32, t: &[char]) {
+    pub(crate) fn ecrire_texte(&mut self, x: f32, base: f32, police: Police, taille: f32, t: &[char]) {
         let page = self.pages.last_mut().unwrap();
         self.moteur
             .emettre(&mut page.contenu, x, base, police, taille, t);
     }
 
-    fn x_aligne(
+    pub(crate) fn x_aligne(
         &self,
         police: Police,
         taille: f32,
@@ -277,7 +283,7 @@ impl Document {
         }
     }
 
-    fn couper_txt(&self, police: Police, taille: f32, t: &[char], max: f32) -> Vec<Vec<char>> {
+    pub(crate) fn couper_txt(&self, police: Police, taille: f32, t: &[char], max: f32) -> Vec<Vec<char>> {
         couper_avec(t, ' ', '\n', max, |x| {
             self.moteur.largeur(police, x, taille)
         })
@@ -298,12 +304,18 @@ impl Document {
     }
 
     pub fn titre(&mut self, texte: &str) {
+        if self.pose.is_some() {
+            return self.titre_habille(texte);
+        }
         self.assurer(40.0);
         self.texte(texte, Police::HelveticaGras, 17.0, Align::Gauche);
         self.y -= 4.0;
     }
 
     pub fn sous_titre(&mut self, texte: &str) {
+        if self.pose.is_some() {
+            return self.sous_titre_habille(texte);
+        }
         self.y -= 6.0;
         self.assurer(40.0);
         self.texte(texte, Police::HelveticaGras, 12.0, Align::Gauche);
@@ -344,6 +356,12 @@ impl Document {
     pub fn filet(&mut self) {
         self.assurer(6.0);
         let y = self.y - 3.0;
+        if self.pose.is_some() {
+            let accent = self.accent().teinte(0.55);
+            self.trait_libre(MARGE_G, y, MARGE_D, y, 0.6, accent, false);
+            self.y -= 8.0;
+            return;
+        }
         let c = format!(
             "0.5 w 0.6 G {} {} m {} {} l S 0 G\n",
             nb(MARGE_G),
@@ -360,7 +378,7 @@ impl Document {
         self.poser_image_page(derniere, idx, x, y, w, h);
     }
 
-    fn poser_image_page(&mut self, page: usize, idx: usize, x: f32, y: f32, w: f32, h: f32) {
+    pub(crate) fn poser_image_page(&mut self, page: usize, idx: usize, x: f32, y: f32, w: f32, h: f32) {
         let p = &mut self.pages[page];
         if !p.images.contains(&idx) {
             p.images.push(idx);
@@ -458,8 +476,45 @@ impl Document {
         let top = self.y;
         let mut x = MARGE_G;
         let mut c = Vec::new();
+        let style = self.style();
+        let accent = self.accent();
         for (i, col) in cols.iter().enumerate() {
-            if fond {
+            if let Some(s) = style {
+                // Document habillé : filets horizontaux, en-tête aux couleurs du style.
+                if fond {
+                    let teinte = match s {
+                        Style::Contemporain => Some(accent),
+                        Style::Classique => Some(accent.teinte(0.10)),
+                        Style::Epure => None,
+                    };
+                    if let Some(t) = teinte {
+                        let r = format!(
+                            "q {} {} {} {} {} re f Q\n",
+                            t.remplissage(),
+                            nb(x),
+                            nb(top - h),
+                            nb(larg[i]),
+                            nb(h)
+                        );
+                        c.extend_from_slice(r.as_bytes());
+                    }
+                }
+                let (ep, coul) = match (s, fond) {
+                    (Style::Epure, true) => (1.0, Couleur::NOIR),
+                    (Style::Classique, _) => (0.5, accent.teinte(0.45)),
+                    _ => (0.4, Couleur::gris(0.75)),
+                };
+                let r = format!(
+                    "q {} w {} {} {} m {} {} l S Q\n",
+                    nb(ep),
+                    coul.trait_(),
+                    nb(x),
+                    nb(top - h),
+                    nb(x + larg[i]),
+                    nb(top - h)
+                );
+                c.extend_from_slice(r.as_bytes());
+            } else if fond {
                 let r = format!(
                     "0.9 g {} {} {} {} re f 0 g\n",
                     nb(x),
@@ -469,18 +524,27 @@ impl Document {
                 );
                 c.extend_from_slice(r.as_bytes());
             }
-            let r = format!(
-                "0.5 w 0.4 G {} {} {} {} re S 0 G\n",
-                nb(x),
-                nb(top - h),
-                nb(larg[i]),
-                nb(h)
-            );
-            c.extend_from_slice(r.as_bytes());
+            if style.is_none() {
+                let r = format!(
+                    "0.5 w 0.4 G {} {} {} {} re S 0 G\n",
+                    nb(x),
+                    nb(top - h),
+                    nb(larg[i]),
+                    nb(h)
+                );
+                c.extend_from_slice(r.as_bytes());
+            }
+            let blanc = fond && style == Some(Style::Contemporain);
+            if blanc {
+                c.extend_from_slice(b"1 g\n");
+            }
             for (j, l) in cellules[i].iter().skip(debut).take(k).enumerate() {
                 let lx = self.x_aligne(police, taille, l, col.align, x + PAD, x + larg[i] - PAD);
                 let base = top - PAD - taille - j as f32 * inter - (inter - taille) / 2.0 + 1.0;
                 self.moteur.emettre(&mut c, lx, base, police, taille, l);
+            }
+            if blanc {
+                c.extend_from_slice(b"0 g\n");
             }
             x += larg[i];
         }
@@ -629,6 +693,10 @@ impl Document {
         let pied = self.moteur.preparer(&self.pied.clone());
         // Habillage de chaque page : en-tête, filets, pied, numérotation.
         for i in 0..n {
+            if self.pose.is_some() {
+                self.habiller_page(i, n);
+                continue;
+            }
             let mut c: Vec<u8> = Vec::new();
             if self.en_tete.is_some() || self.logo.is_some() {
                 let mut x = MARGE_G;
