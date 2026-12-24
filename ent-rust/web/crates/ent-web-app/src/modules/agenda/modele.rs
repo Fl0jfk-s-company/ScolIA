@@ -518,10 +518,6 @@ pub fn composer_regle(
 
 // ───── Grille de la semaine d'une salle ─────
 
-pub fn lundi_de(j: NaiveDate) -> NaiveDate {
-    j - chrono::Duration::days(i64::from(j.weekday().num_days_from_monday()))
-}
-
 /// Ce qui occupe une case de la grille.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Occupation {
