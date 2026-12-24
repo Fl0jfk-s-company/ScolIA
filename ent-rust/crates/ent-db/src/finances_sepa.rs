@@ -576,7 +576,9 @@ impl PgEnt {
                 let (retour,): (bool,) = sqlx::query_as(
                     "SELECT EXISTS (SELECT 1 FROM ent_fin_compte_payeur cp
                        JOIN ent_fac_sepa_mandat m ON m.etablissement_id = cp.etablissement_id AND m.foyer_id = cp.foyer_id
-                      WHERE cp.etablissement_id = $1 AND cp.foyer_id = $2 AND cp.motif LIKE 'rejet de prélèvement%'
+                      WHERE cp.etablissement_id = $1 AND cp.foyer_id = $2 AND (cp.motif LIKE 'rejet de prélèvement%'
+                             -- Motifs écrits par les R-transactions (lot P4, `raison_paiement_manuel`).
+                             OR cp.motif LIKE '%: retour au paiement manuel' OR cp.motif LIKE '%ne peut pas être représenté')
                         AND m.statut = 'actif' AND m.created_at > cp.depuis)",
                 )
                 .bind(etab)
