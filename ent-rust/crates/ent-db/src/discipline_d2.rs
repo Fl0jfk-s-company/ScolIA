@@ -2231,6 +2231,9 @@ impl PgEnt {
         &self,
         etab: Uuid,
     ) -> Result<usize, EntDbError> {
+        if !self.automatisme_actif(etab, "discipline.rappels_retenue").await? {
+            return Ok(0);
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows: Vec<(Uuid, Uuid, Uuid, Uuid)> = sqlx::query_as(&format!(
             "WITH {FZ}

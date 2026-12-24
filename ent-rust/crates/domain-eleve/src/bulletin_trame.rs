@@ -29,11 +29,13 @@ use sha2::{Digest, Sha256};
 
 /// Sous cet effectif, la moyenne du groupe, le minimum et le maximum ne sont jamais imprimés.
 pub const SEUIL_STATS_GROUPE: usize = 5;
-pub const MAX_APPRECIATION_ENSEIGNEMENT: usize = 600;
-pub const MAX_APPRECIATION_GENERALE: usize = 1000;
+// Bornes au moins égales à ce que la saisie accepte (appréciation de conseil : 2 000 caractères).
+pub const MAX_APPRECIATION_ENSEIGNEMENT: usize = 1500;
+pub const MAX_APPRECIATION_GENERALE: usize = 4500;
 pub const MAX_APPRECIATION_CPE: usize = 500;
 pub const MAX_ELEMENTS_PROGRAMME: usize = 8;
-pub const MAX_LIBELLE_ELEMENT: usize = 120;
+// Aligné sur la saisie des éléments travaillés (600 caractères) : un texte accepté à la saisie doit s'imprimer.
+pub const MAX_LIBELLE_ELEMENT: usize = 600;
 pub const MAX_APPRECIATION_PROJET: usize = 300;
 pub const MAX_APPRECIATION_TUTEUR: usize = 400;
 /// Borne des textes courts (mentions, libellés, adresses, attestations, domaines…).
@@ -98,6 +100,8 @@ pub struct Etablissement {
     pub signataire: Option<String>,
     /// Logo JPEG (le moteur ne décode pas : il l'incorpore tel quel).
     pub logo_jpeg: Option<Vec<u8>>,
+    /// Allure des documents de l'établissement (style, couleur, logo, coordonnées). `None` : présentation simple.
+    pub habillage: Option<ent_pdf::Habillage>,
 }
 
 #[derive(Debug, Clone)]
@@ -127,6 +131,31 @@ pub enum Resultat {
     EnAttente,
     Dispense,
     Absent,
+    /// Pas de moyenne imprimée (aucune note, ou matière réglée « sans moyenne ») : « — », sans explication inventée.
+    SansMoyenne,
+}
+
+/// Colonnes et lignes facultatives du bulletin, choisies par l'établissement. Ce qui n'est pas coché n'est ni
+/// calculé ni imprimé.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Affichage {
+    pub coefficient: bool,
+    pub moyenne_classe: bool,
+    pub min_max: bool,
+    pub evolution: bool,
+}
+
+impl Affichage {
+    /// Présentation d'origine de chaque trame.
+    pub fn pour(trame: Trame) -> Affichage {
+        let lycee = trame == Trame::LyceeGeneralTechno;
+        Affichage {
+            coefficient: trame == Trame::LyceePro,
+            moyenne_classe: lycee,
+            min_max: lycee,
+            evolution: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -170,6 +199,12 @@ pub struct Enseignement {
     pub elements_programme: Vec<String>,
     /// Évaluations non rendues par l'élève sur la période (lycée).
     pub evaluations_non_rendues: Option<u32>,
+    /// Nom du professeur, imprimé après le libellé.
+    pub professeur: Option<String>,
+    /// Regroupement de l'établissement (« Langues ») : remplace celui de la rubrique.
+    pub regroupement: Option<String>,
+    /// Écart avec la période précédente.
+    pub evolution: Option<f64>,
 }
 
 #[derive(Debug, Clone)]
@@ -178,6 +213,8 @@ pub struct VieScolaire {
     pub demi_journees_non_justifiees: u32,
     pub retards: u32,
     pub appreciation_cpe: Option<String>,
+    pub montrer_absences: bool,
+    pub montrer_retards: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -213,6 +250,8 @@ pub struct ParoleConseil {
     pub mentions: Vec<String>,
     /// Rappel de l'avis pour l'examen, une fois visé (1ʳᵉ et terminale, 3ᵉ trimestre).
     pub rappel_avis_examen: Option<String>,
+    pub decision: Option<String>,
+    pub avis_orientation: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -234,6 +273,16 @@ pub struct BulletinTrame {
     pub attestations: Vec<String>,
     pub conseil: Option<ParoleConseil>,
     pub moyenne_generale: Option<f64>,
+    pub affichage: Affichage,
+    pub moyenne_generale_classe: Option<f64>,
+    pub evolution_generale: Option<f64>,
+    /// (rang, effectif classé).
+    pub rang: Option<(u32, u32)>,
+    pub professeur_principal: Option<String>,
+    pub phrase_pied: Option<String>,
+    /// « Duplicata délivré le … », « Bulletin rectifié ».
+    pub mention_document: Option<String>,
+    pub motif_version: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -456,6 +505,10 @@ pub fn valider(b: &BulletinTrame) -> Vec<ErreurTrame> {
         }
     }
     fini("moyenne générale", b.moyenne_generale, &mut e);
+    fini("moyenne générale de la classe", b.moyenne_generale_classe, &mut e);
+    for t in b.professeur_principal.iter().chain(&b.phrase_pied) {
+        court("professeur principal ou phrase de bas de page", t, &mut e);
+    }
     for x in &b.enseignements {
         fini("coefficient", x.coefficient, &mut e);
         if let Resultat::Moyenne(m) = x.resultat {
@@ -518,6 +571,7 @@ fn texte_resultat(r: &Resultat, g: &mut Glossaire) -> String {
             );
             "Dispensé".into()
         }
+        Resultat::SansMoyenne => "—".into(),
         Resultat::Absent => {
             g.note(
                 "Absent",
@@ -555,18 +609,34 @@ pub fn rendre(
         e.nom.clone()
     };
     let meta = || pdf_commun::meta(&titre_doc, Some(b.date_edition));
-    // Un logo illisible ne bloque pas le bulletin : l'en-tête texte reste.
-    let avec_logo = e
-        .logo_jpeg
-        .as_ref()
-        .and_then(|l| Document::new(meta()).avec_logo(l).ok());
-    let mut d = avec_logo
-        .unwrap_or_else(|| Document::new(meta()))
-        .avec_en_tete(&en_tete);
-    d = d.avec_pied(&format!(
-        "{} — {} — version {}",
-        e.nom, b.periode, b.version
-    ));
+    let pied = format!("{} — {} — version {}", e.nom, b.periode, b.version);
+    let mut d = match &e.habillage {
+        // L'en-tête (nom, logo, coordonnées) est celui de l'habillage ; le pied garde la version du bulletin.
+        Some(h) => {
+            let mentions = h.mentions_pied.trim();
+            let pied = if mentions.is_empty() {
+                pied
+            } else {
+                format!("{pied} — {mentions}")
+            };
+            let mut d = Document::habille(meta(), h).avec_pied(&pied);
+            if exemplaire == Exemplaire::Apercu {
+                d.sous_titre("APERÇU, non publié");
+            }
+            d
+        }
+        None => {
+            // Un logo illisible ne bloque pas le bulletin : l'en-tête texte reste.
+            let avec_logo = e
+                .logo_jpeg
+                .as_ref()
+                .and_then(|l| Document::new(meta()).avec_logo(l).ok());
+            avec_logo
+                .unwrap_or_else(|| Document::new(meta()))
+                .avec_en_tete(&en_tete)
+                .avec_pied(&pied)
+        }
+    };
 
     let mut g = Glossaire::default();
 
@@ -586,19 +656,26 @@ pub fn rendre(
         Align::Gauche,
     );
     d.paragraphe(&format!("Classe : {}", b.eleve.classe));
-    for l in &e.adresse {
+    if let Some(pp) = &b.professeur_principal {
+        d.paragraphe(&format!("Professeur principal : {pp}"));
+    }
+    for l in e.adresse.iter().filter(|_| e.habillage.is_none()) {
         d.texte(l, Police::Helvetica, 9.0, Align::Droite);
     }
-    if let Some(c) = &e.coordonnees {
+    if let Some(c) = e.coordonnees.as_ref().filter(|_| e.habillage.is_none()) {
         d.texte(c, Police::Helvetica, 9.0, Align::Droite);
     }
     d.filet();
+    if let Some(m) = &b.mention_document {
+        d.sous_titre(m);
+    }
+    if let Some(m) = &b.motif_version {
+        d.paragraphe(&format!("Motif de la nouvelle version : {m}"));
+    }
 
     match b.trame {
-        Trame::College => enseignements_college(&mut d, b, &mut g),
-        Trame::LyceeGeneralTechno => enseignements_lycee_gt(&mut d, b, &mut g),
-        Trame::LyceePro => enseignements_lycee_pro(&mut d, b, &mut g),
         Trame::SansNote => enseignements_sans_note(&mut d, b, &mut g),
+        _ => enseignements_notes(&mut d, b, &mut g),
     }
 
     if !b.projets.is_empty() {
@@ -616,7 +693,12 @@ pub fn rendre(
         }
     }
     if !b.pfmp.is_empty() {
-        d.sous_titre("Périodes de formation en milieu professionnel");
+        // « PFMP » est le nom de la voie professionnelle ; ailleurs, ce sont des stages.
+        d.sous_titre(if b.trame == Trame::LyceePro {
+            "Périodes de formation en milieu professionnel"
+        } else {
+            "Stages"
+        });
         for p in &b.pfmp {
             d.texte(
                 &format!("Du {} au {} — {}", jour(p.du), jour(p.au), p.lieu),
@@ -635,10 +717,17 @@ pub fn rendre(
             "Demi-journées",
             "les absences sont comptées en demi-journées ; « justifiées » : motif accepté par l'établissement.",
         );
-        d.paragraphe(&format!(
-            "Demi-journées d'absence : {} justifiée(s), {} non justifiée(s) · Retards : {}",
-            v.demi_journees_justifiees, v.demi_journees_non_justifiees, v.retards
-        ));
+        let mut lignes = Vec::new();
+        if v.montrer_absences {
+            lignes.push(format!(
+                "Demi-journées d'absence : {} justifiée(s), {} non justifiée(s)",
+                v.demi_journees_justifiees, v.demi_journees_non_justifiees
+            ));
+        }
+        if v.montrer_retards {
+            lignes.push(format!("Retards : {}", v.retards));
+        }
+        d.paragraphe(&lignes.join(" · "));
         if let Some(a) = &v.appreciation_cpe {
             d.paragraphe(&format!("Appréciation de la vie scolaire : {a}"));
         }
@@ -665,11 +754,25 @@ pub fn rendre(
         d.sous_titre("Accompagnements");
         d.paragraphe(&b.accompagnements.join(" · "));
     }
-    if let Some(c) = &b.conseil {
+    if b.conseil.is_some() {
         d.sous_titre("Appréciation générale et conseil de classe");
-        if let Some(m) = b.moyenne_generale {
-            d.ligne_droite("Moyenne générale", &fr(m), true);
+    } else if b.moyenne_generale.is_some() || b.rang.is_some() {
+        d.sous_titre("Moyenne générale");
+    }
+    if let Some(m) = b.moyenne_generale {
+        let mut valeur = fr(m);
+        if let Some(x) = b.evolution_generale.filter(|_| b.affichage.evolution) {
+            valeur.push_str(&format!(" ({})", ecart(x)));
         }
+        d.ligne_droite("Moyenne générale", &valeur, true);
+    }
+    if let Some(m) = b.moyenne_generale_classe {
+        d.ligne_droite("Moyenne générale de la classe", &fr(m), false);
+    }
+    if let Some((r, n)) = b.rang {
+        d.ligne_droite("Rang", &format!("{r} sur {n}"), false);
+    }
+    if let Some(c) = &b.conseil {
         if let Some(a) = &c.appreciation_generale {
             d.paragraphe(a);
         }
@@ -680,12 +783,15 @@ pub fn rendre(
             );
             d.paragraphe(&format!("Mention(s) : {}", c.mentions.join(" · ")));
         }
+        if let Some(x) = &c.decision {
+            d.paragraphe(&format!("Décision : {x}"));
+        }
+        if let Some(a) = &c.avis_orientation {
+            d.paragraphe(&format!("Avis d'orientation : {a}"));
+        }
         if let Some(r) = &c.rappel_avis_examen {
             d.paragraphe(&format!("Avis pour l'examen : {r}"));
         }
-    } else if let Some(m) = b.moyenne_generale {
-        d.sous_titre("Moyenne générale");
-        d.ligne_droite("Moyenne générale", &fr(m), true);
     }
 
     if let Some(s) = &e.signataire {
@@ -699,6 +805,10 @@ pub fn rendre(
         }
     }
 
+    if let Some(p) = &b.phrase_pied {
+        d.espace(8.0);
+        d.paragraphe(p);
+    }
     let (pdf, avertissements) = d.octets_avec_avertissements();
     let empreinte = Sha256::digest(&pdf)
         .iter()
@@ -711,110 +821,118 @@ pub fn rendre(
     })
 }
 
-fn par_rubrique(b: &BulletinTrame) -> Vec<(Rubrique, Vec<&Enseignement>)> {
-    let mut v: Vec<(Rubrique, Vec<&Enseignement>)> = Vec::new();
+fn ecart(x: f64) -> String {
+    if x > 0.0 {
+        format!("+{}", fr(x))
+    } else if x < 0.0 {
+        format!("−{}", fr(-x))
+    } else {
+        "=".into()
+    }
+}
+
+/// Regroupements dans l'ordre de première apparition : celui de l'établissement, sinon la rubrique de la trame.
+fn par_groupe(b: &BulletinTrame) -> Vec<(String, Vec<&Enseignement>)> {
+    let mut v: Vec<(String, Vec<&Enseignement>)> = Vec::new();
     for x in &b.enseignements {
-        match v.iter_mut().find(|(r, _)| *r == x.rubrique) {
+        let titre = x.regroupement.clone().unwrap_or_else(|| {
+            if b.trame == Trame::College {
+                "Enseignements".into()
+            } else {
+                x.rubrique.libelle().into()
+            }
+        });
+        match v.iter_mut().find(|(t, _)| *t == titre) {
             Some((_, l)) => l.push(x),
-            None => v.push((x.rubrique, vec![x])),
+            None => v.push((titre, vec![x])),
         }
     }
     v
 }
 
-fn enseignements_college(d: &mut Document, b: &BulletinTrame, g: &mut Glossaire) {
-    d.sous_titre("Enseignements");
-    let mut t = Tableau::new(vec![
-        Colonne::new("Enseignement", 3.0, Align::Gauche),
-        Colonne::new("Résultat", 1.8, Align::Droite),
-        Colonne::new("Éléments travaillés et appréciation", 7.0, Align::Gauche),
-    ]);
-    for x in &b.enseignements {
-        let mut corps = String::new();
-        if !x.elements_programme.is_empty() {
-            corps.push_str(&format!(
-                "Travaillé : {}.",
-                x.elements_programme.join(" ; ")
-            ));
-        }
-        if let Some(a) = &x.appreciation {
-            if !corps.is_empty() {
-                corps.push(' ');
-            }
-            corps.push_str(a);
-        }
-        t.lignes.push(Ligne::new(vec![
-            x.libelle.clone(),
-            texte_resultat(&x.resultat, g),
-            corps,
-        ]));
+fn libelle_avec_professeur(x: &Enseignement) -> String {
+    match &x.professeur {
+        Some(p) => format!("{} ({p})", x.libelle),
+        None => x.libelle.clone(),
     }
-    d.tableau(&t);
 }
 
-fn enseignements_lycee_gt(d: &mut Document, b: &BulletinTrame, g: &mut Glossaire) {
-    for (rub, liste) in par_rubrique(b) {
-        d.sous_titre(rub.libelle());
-        let mut t = Tableau::new(vec![
-            Colonne::new("Enseignement", 2.8, Align::Gauche),
-            Colonne::new("Élève", 1.2, Align::Droite),
-            Colonne::new("Groupe", 1.2, Align::Droite),
-            Colonne::new("Min.", 1.0, Align::Droite),
-            Colonne::new("Max.", 1.0, Align::Droite),
-            Colonne::new("Appréciation", 5.4, Align::Gauche),
-        ]);
+/// Tableau des trames notées : les colonnes suivent les cases cochées.
+fn enseignements_notes(d: &mut Document, b: &BulletinTrame, g: &mut Glossaire) {
+    let a = b.affichage;
+    let college = b.trame == Trame::College;
+    for (titre, liste) in par_groupe(b) {
+        d.sous_titre(&titre);
+        let mut colonnes = vec![Colonne::new("Enseignement", 3.0, Align::Gauche)];
+        if a.coefficient {
+            colonnes.push(Colonne::new("Coef.", 1.0, Align::Droite));
+        }
+        colonnes.push(Colonne::new(
+            if college { "Résultat" } else { "Élève" },
+            if college { 1.8 } else { 1.2 },
+            Align::Droite,
+        ));
+        if a.evolution {
+            colonnes.push(Colonne::new("Évol.", 1.1, Align::Droite));
+        }
+        if a.moyenne_classe {
+            colonnes.push(Colonne::new("Classe", 1.2, Align::Droite));
+        }
+        if a.min_max {
+            colonnes.push(Colonne::new("Min.", 1.0, Align::Droite));
+            colonnes.push(Colonne::new("Max.", 1.0, Align::Droite));
+        }
+        colonnes.push(Colonne::new(
+            if college {
+                "Éléments travaillés et appréciation"
+            } else {
+                "Appréciation"
+            },
+            5.4,
+            Align::Gauche,
+        ));
+        let mut t = Tableau::new(colonnes);
         for x in liste {
-            let (mg, mi, ma) = match &x.groupe {
-                Some(s) if stats_visibles(s) => (fr_opt(s.moyenne), fr_opt(s.min), fr_opt(s.max)),
-                Some(_) => {
-                    g.note(
-                        "—",
-                        "statistique du groupe non communiquée : moins de 5 élèves, pour protéger chacun.",
-                    );
-                    ("—".into(), "—".into(), "—".into())
+            let mut corps = String::new();
+            if !x.elements_programme.is_empty() {
+                corps.push_str(&format!("Travaillé : {}.", x.elements_programme.join(" ; ")));
+            }
+            if let Some(ap) = &x.appreciation {
+                if !corps.is_empty() {
+                    corps.push(' ');
                 }
-                None => ("—".into(), "—".into(), "—".into()),
-            };
-            g.note(
-                "Groupe",
-                "moyenne des élèves notés du cours suivi (classe entière ou groupe de plusieurs classes).",
-            );
-            let mut app = x.appreciation.clone().unwrap_or_default();
+                corps.push_str(ap);
+            }
             if let Some(n) = x.evaluations_non_rendues.filter(|n| *n > 0) {
-                if !app.is_empty() {
-                    app.push(' ');
+                if !corps.is_empty() {
+                    corps.push(' ');
                 }
-                app.push_str(&format!("({n} évaluation(s) non rendue(s))"));
+                corps.push_str(&format!("({n} évaluation(s) non rendue(s))"));
             }
-            t.lignes.push(Ligne::new(vec![
-                x.libelle.clone(),
-                texte_resultat(&x.resultat, g),
-                mg,
-                mi,
-                ma,
-                app,
-            ]));
-        }
-        d.tableau(&t);
-    }
-}
-
-fn enseignements_lycee_pro(d: &mut Document, b: &BulletinTrame, g: &mut Glossaire) {
-    for (rub, liste) in par_rubrique(b) {
-        d.sous_titre(rub.libelle());
-        let mut t = Tableau::new(vec![
-            Colonne::new("Enseignement", 3.2, Align::Gauche),
-            Colonne::new("Coef.", 1.0, Align::Droite),
-            Colonne::new("Élève", 1.3, Align::Droite),
-            Colonne::new("Appréciation", 7.0, Align::Gauche),
-        ]);
-        for x in liste {
-            t.lignes.push(Ligne::new(vec![
-                x.libelle.clone(),
-                x.coefficient.map(fr).unwrap_or_else(|| "—".into()),
-                texte_resultat(&x.resultat, g),
-                x.appreciation.clone().unwrap_or_default(),
-            ]));
+            let mut ligne = vec![libelle_avec_professeur(x)];
+            if a.coefficient {
+                ligne.push(x.coefficient.map(fr).unwrap_or_else(|| "—".into()));
+            }
+            ligne.push(texte_resultat(&x.resultat, g));
+            if a.evolution {
+                ligne.push(x.evolution.map(ecart).unwrap_or_default());
+            }
+            let stats = x.groupe.as_ref().filter(|s| stats_visibles(s));
+            if (a.moyenne_classe || a.min_max) && x.groupe.as_ref().is_some_and(|s| !stats_visibles(s)) {
+                g.note(
+                    "—",
+                    "statistique non communiquée : moins de 5 élèves, pour protéger chacun.",
+                );
+            }
+            if a.moyenne_classe {
+                ligne.push(fr_opt(stats.and_then(|s| s.moyenne)));
+            }
+            if a.min_max {
+                ligne.push(fr_opt(stats.and_then(|s| s.min)));
+                ligne.push(fr_opt(stats.and_then(|s| s.max)));
+            }
+            ligne.push(corps);
+            t.lignes.push(Ligne::new(ligne));
         }
         d.tableau(&t);
     }
@@ -824,7 +942,7 @@ fn enseignements_sans_note(d: &mut Document, b: &BulletinTrame, g: &mut Glossair
     d.sous_titre("Ce qui a été travaillé et où en est l'élève");
     for x in &b.enseignements {
         d.texte(
-            &format!("{} — {}", x.libelle, texte_resultat(&x.resultat, g)),
+            &format!("{} — {}", libelle_avec_professeur(x), texte_resultat(&x.resultat, g)),
             Police::HelveticaGras,
             10.5,
             Align::Gauche,
@@ -855,6 +973,7 @@ mod tests {
                 coordonnees: Some("02 35 00 00 00".into()),
                 signataire: Some("Mme Dupré, cheffe d'établissement".into()),
                 logo_jpeg: None,
+                habillage: None,
             },
             eleve: IdentiteEleve {
                 prenom_etat_civil: "Thị".into(),
@@ -882,6 +1001,9 @@ mod tests {
                     appreciation: Some("Œuvre étudiée avec soin, des progrès à l'oral.".into()),
                     elements_programme: vec!["Lecture d'un récit".into()],
                     evaluations_non_rendues: Some(1),
+                    professeur: None,
+                    regroupement: None,
+                    evolution: None,
                 },
                 Enseignement {
                     libelle: "Physique-chimie".into(),
@@ -897,6 +1019,9 @@ mod tests {
                     appreciation: None,
                     elements_programme: vec![],
                     evaluations_non_rendues: None,
+                    professeur: None,
+                    regroupement: None,
+                    evolution: None,
                 },
             ],
             vie_scolaire: Some(VieScolaire {
@@ -904,6 +1029,8 @@ mod tests {
                 demi_journees_non_justifiees: 0,
                 retards: 2,
                 appreciation_cpe: Some("Assiduité satisfaisante.".into()),
+                montrer_absences: true,
+                montrer_retards: true,
             }),
             projets: vec![],
             pfmp: vec![],
@@ -914,8 +1041,18 @@ mod tests {
                 appreciation_generale: Some("Trimestre sérieux.".into()),
                 mentions: vec!["Encouragements".into()],
                 rappel_avis_examen: None,
+                decision: None,
+                avis_orientation: None,
             }),
             moyenne_generale: Some(13.25),
+            affichage: Affichage::pour(trame),
+            moyenne_generale_classe: None,
+            evolution_generale: None,
+            rang: None,
+            professeur_principal: None,
+            phrase_pied: None,
+            mention_document: None,
+            motif_version: None,
         }
     }
 
@@ -1009,7 +1146,13 @@ mod tests {
         let mut b = base(Trame::College);
         b.enseignements[0].appreciation = Some("a".repeat(MAX_APPRECIATION_ENSEIGNEMENT + 1));
         let e = rendre(&b, Exemplaire::Famille).unwrap_err();
-        assert!(matches!(e[0], ErreurTrame::TexteTropLong { max: 600, .. }));
+        assert!(matches!(
+            e[0],
+            ErreurTrame::TexteTropLong {
+                max: MAX_APPRECIATION_ENSEIGNEMENT,
+                ..
+            }
+        ));
         b.enseignements[0].appreciation = Some("a".repeat(MAX_APPRECIATION_ENSEIGNEMENT));
         assert!(rendre(&b, Exemplaire::Famille).is_ok());
     }
@@ -1124,6 +1267,33 @@ mod tests {
         assert!(!texte(&b, Exemplaire::Famille)
             .to_lowercase()
             .contains("sanction"));
+    }
+
+    #[test]
+    fn les_cases_decidees_changent_ce_qui_est_imprime() {
+        let mut b = base(Trame::College);
+        b.enseignements[0].professeur = Some("Mme Roux".into());
+        b.enseignements[0].regroupement = Some("Lettres".into());
+        b.enseignements[0].evolution = Some(-1.5);
+        let sans = texte(&b, Exemplaire::Famille);
+        assert!(!sans.contains("Évol.") && !sans.contains("Rang") && !sans.contains("11,2"));
+        b.affichage = Affichage { coefficient: true, moyenne_classe: true, min_max: true, evolution: true };
+        b.rang = Some((3, 24));
+        b.professeur_principal = Some("M. Petit".into());
+        b.phrase_pied = Some("À conserver sans limitation de durée.".into());
+        let avec = texte(&b, Exemplaire::Famille);
+        for attendu in ["Roux", "Lettres", "−1,5", "3 sur 24", "M. Petit", "11,2", "À conserver"] {
+            assert!(avec.contains(attendu), "{attendu} absent : {avec}");
+        }
+    }
+
+    #[test]
+    fn habillage_de_l_etablissement_en_tete_et_apercu() {
+        let mut b = base(Trame::College);
+        b.etablissement.habillage = Some(ent_pdf::Habillage::simple("Institut Habillé"));
+        let t = texte(&b, Exemplaire::Famille);
+        assert!(t.contains("Institut Habillé"), "{t}");
+        assert!(texte(&b, Exemplaire::Apercu).contains("non publié"));
     }
 
     #[test]

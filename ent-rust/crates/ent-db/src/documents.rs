@@ -274,6 +274,13 @@ pub const CERTIFICAT_SCOLARITE: NatureDecl = NatureDecl {
     langues: &["fr"],
 };
 
+/// Certificat de parcours : les activités suivies par l'élève, signées par les professeurs puis la direction.
+pub const CERTIFICAT_PARCOURS: NatureDecl = NatureDecl {
+    code: "eleve.certificat_parcours",
+    libelle: "Certificat de parcours",
+    ..CERTIFICAT_SCOLARITE
+};
+
 /// Attestation d'inscription (socle 3) : « l'élève X est inscrit pour l'année Y, en niveau Z ».
 pub const ATTESTATION_INSCRIPTION: NatureDecl = NatureDecl {
     code: "inscriptions.attestation_inscription",
@@ -314,7 +321,12 @@ pub const PAIE_BULLETIN: NatureDecl = NatureDecl {
     langues: &["fr"],
 };
 
-pub const NATURES: &[NatureDecl] = &[CERTIFICAT_SCOLARITE, ATTESTATION_INSCRIPTION, PAIE_BULLETIN];
+pub const NATURES: &[NatureDecl] = &[
+    CERTIFICAT_SCOLARITE,
+    ATTESTATION_INSCRIPTION,
+    CERTIFICAT_PARCOURS,
+    PAIE_BULLETIN,
+];
 
 pub fn nature(code: &str) -> Option<&'static NatureDecl> {
     NATURES.iter().find(|n| n.code == code)
@@ -480,6 +492,8 @@ pub struct DemandeRendu<'a> {
     pub destinataire_nom: Option<&'a str>,
     pub destinataire_adresse: Option<&'a str>,
     pub langue: &'a str,
+    /// Allure de l'établissement (logo, coordonnées) ; `None` : style et couleur ci-dessus, sans logo.
+    pub habillage: Option<&'a ent_pdf::Habillage>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -712,6 +726,7 @@ mod tests {
             destinataire_nom: None,
             destinataire_adresse: None,
             langue: "fr",
+            habillage: None,
         }
     }
 }

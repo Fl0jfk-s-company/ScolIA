@@ -53,6 +53,7 @@ mod comptabilite_recurrences;
 mod comptabilite_regie;
 mod comptabilite_reglementaire;
 mod comptabilite_tresorerie;
+mod courriers;
 mod demandes;
 mod discipline_d1;
 mod discipline_d2;
@@ -60,6 +61,7 @@ mod discipline_d3;
 mod discipline_vs;
 mod documents_coffre;
 mod documents_courrier;
+mod documents_identite;
 mod dossier;
 mod dossier_moi;
 mod droits_moteur;
@@ -87,6 +89,7 @@ mod finances_comptes;
 pub mod finances_grilles;
 mod frm;
 mod imports_sts;
+mod imprimes;
 mod inclusion;
 mod individu;
 mod inscriptions;
@@ -101,10 +104,12 @@ mod orientation_param;
 mod orientation_parcoursup;
 mod orientation_suivi;
 mod paiements_mandats;
+mod parcours;
 mod personnels_annuaire;
 mod personnels_arrivee;
 mod personnels_invitation;
 mod postbac;
+mod postbac_bts;
 mod reglages;
 mod suivi;
 pub use orientation::{
@@ -128,6 +133,7 @@ pub use personnels_invitation::SaisieAcceptation;
 mod absences_boursiers;
 mod alertes_suivi;
 mod appel_hors_ligne;
+mod automatismes;
 mod dispenses_presence;
 mod dossier_annuel;
 pub mod internat;
@@ -200,6 +206,10 @@ pub use communication::{
     FilMessages, LibelleEleve, MessageFil, ModeleMessage, PieceMessage,
 };
 pub use communication_suivi::{FilNonTraite, LienAVerifier, NotificationRecue, ReglagePlageCalme};
+pub use courriers::{
+    ApercuCourrier, ChampCourrier, CibleCourrier, CourrierPrepare, DemandeCourrier,
+    DestinataireCourrier, ModeleCourrier, ReglageCourrier, TableCourrier,
+};
 pub use dispenses_presence::{
     CibleDispensePresence, DemandeDispensePresence, DispensePresence, ADRESSE_DISPENSES,
 };
@@ -246,7 +256,12 @@ pub use examens_speciales::{
     NouvelleFraudeDto, NouvelleNoteOralDto, NouvelleSituationDto, PassageOralDto,
     PropositionPlanningDto, SignatureFraudeDto, SituationDto, SujetOralDto,
 };
+pub use imprimes::Imprime;
 pub use paie_rh16::lien_pdf_mon_bulletin;
+pub use parcours::{
+    BilanParcours, CertificatParcours, LigneParcours, LigneSaisie, ListeParcours, Parcours,
+    SignataireParcours,
+};
 pub use personnels_arrivee::{lire_correspondances, ResultatCreationAgent};
 pub use registre_statistiques::{
     adresse_export_employeur, adresse_registre_csv, LigneRegistreAppel, StatClasseAssiduite,
@@ -352,10 +367,15 @@ pub use finances_comptes::{
 };
 pub use inscriptions::ClientPreinscription;
 pub use postbac::{
-    BeneficeBts, CandidatBts, CfaPartenaire, Choix, ClasseBts, Colle, Colloscope, ConventionCpge,
-    DetailReferentielBts, EffectifStatut, EpreuveBts, EtudiantNonInscrit, HabilitationBts,
-    HeuresColleur, MembreTrinome, ModeApercuBts, NoteColle, OffreRotation, PublicationBts,
-    ReferencesPostbac, ReferentielBts, SousPublic, Trinome, UnitePostbac,
+    BeneficeBts, CandidatBts, CandidatProposeBts, CfaPartenaire, Choix, ClasseBts, Colle,
+    Colloscope, ConventionCpge, DetailReferentielBts, EffectifStatut, EpreuveBts,
+    EtudiantNonInscrit, HabilitationBts, HeuresColleur, MembreTrinome, ModeApercuBts, NoteColle,
+    OffreRotation, PublicationBts, ReferencesPostbac, ReferentielBts, SousPublic, Trinome,
+    UnitePostbac,
+};
+pub use postbac_bts::{
+    AttestationBts, CreditBts, MonBts, MonCcfBts, MonCreditBts, MonModeBts, MonStageBts,
+    PonderationBts, PonderationLigneBts, StageControleBts, TableauBts,
 };
 pub use suivi::{
     AAppliquerDto, AccesMajeurDto, AdulteProposableDto, BudgetFondsDto, CommunicationRecueDto,

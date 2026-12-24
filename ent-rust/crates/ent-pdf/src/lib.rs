@@ -16,12 +16,20 @@ mod compositions;
 mod doc;
 mod ecrit;
 mod fonte;
+mod gabarit;
+mod habillage;
+mod image;
+pub use image::lire_image;
+pub use gabarit::{rendre_document, Bloc, Contenu, Gabarit, Signature};
+pub use habillage::{Couleur, Habillage, Style};
 pub mod inflate;
 mod jpeg;
 mod normalise;
 pub mod piece;
 mod signatures;
+mod trombi;
 pub use signatures::{ajouter_page_signatures, ErreurSignatures};
+pub use trombi::{rendre_trombinoscope, Portrait};
 mod piece_flux;
 mod qr;
 pub mod releve;
@@ -43,6 +51,7 @@ pub use winansi::{depuis_octet, encoder as encoder_winansi, octet as octet_winan
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PdfErreur {
     Jpeg(&'static str),
+    Png(&'static str),
     Qr(QrErreur),
 }
 
@@ -56,6 +65,7 @@ impl std::fmt::Display for PdfErreur {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             PdfErreur::Jpeg(m) => write!(f, "image JPEG refusée : {m}"),
+            PdfErreur::Png(m) => write!(f, "image PNG refusée : {m}"),
             PdfErreur::Qr(e) => write!(f, "{e}"),
         }
     }

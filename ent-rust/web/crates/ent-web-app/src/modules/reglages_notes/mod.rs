@@ -19,8 +19,8 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
 use modele::{
-    effectif, lire_cible, options_cibles, preparer_coefficient, preparer_regles, retrait,
-    texte_coef, Cible, Effectif, SaisieRegles,
+    effectif, lire_cible, matieres_de, options_cibles, preparer_coefficient, preparer_regles,
+    retrait, texte_coef, Cible, Effectif, SaisieRegles,
 };
 
 fn choix(liste: &[(&str, &str)]) -> Vec<(String, String)> {
@@ -175,9 +175,9 @@ fn Tableau(d: CoefficientsDto, cible: RwSignal<String>, recharger: Callback<()>)
     view! {
         <Selection id="coef-cible" libelle="Niveau ou classe" valeur=cible options=options/>
         {move || lire_cible(&cible.get()).map(|c| d.with_value(|d| {
-            d.matieres
-                .iter()
-                .map(|m| view! { <LigneCoef e=effectif(d, c, m.id) matiere=m.clone() cible=c recharger=recharger/> })
+            matieres_de(d, c)
+                .into_iter()
+                .map(|m| view! { <LigneCoef e=effectif(d, c, m.id) matiere=m cible=c recharger=recharger/> })
                 .collect_view()
         }))}
     }

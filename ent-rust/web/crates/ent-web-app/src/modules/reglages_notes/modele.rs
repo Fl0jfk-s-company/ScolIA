@@ -1,6 +1,8 @@
 //! Logique d'écran pure des réglages de notes : préparation des saisies et coefficient affiché.
 
-use ent_types::evaluations::{CoefLigneDto, CoefMatiereBody, CoefficientsDto, ReglesCalculDto};
+use ent_types::evaluations::{
+    ChoixNomDto, CoefLigneDto, CoefMatiereBody, CoefficientsDto, ReglesCalculDto,
+};
 use uuid::Uuid;
 
 /// Cible choisie dans la liste : « n:<id> » (un niveau) ou « c:<id> » (une classe).
@@ -34,6 +36,19 @@ pub fn options_cibles(d: &CoefficientsDto) -> Vec<(String, String)> {
         )
     }));
     v
+}
+
+/// Matières à proposer : pour une classe, celles qui lui sont enseignées ; sinon toutes.
+pub fn matieres_de(d: &CoefficientsDto, cible: Cible) -> Vec<ChoixNomDto> {
+    let enseignees = match cible {
+        Cible::Classe(c) => d.classes.iter().find(|x| x.id == c).map(|x| &x.matieres),
+        Cible::Niveau(_) => None,
+    };
+    d.matieres
+        .iter()
+        .filter(|m| enseignees.is_none_or(|e| e.is_empty() || e.contains(&m.id)))
+        .cloned()
+        .collect()
 }
 
 /// Coefficient qui s'applique à la cible : le sien (`propre`), sinon celui hérité, sinon 1.
@@ -192,6 +207,7 @@ mod tests {
                 code: "4A".into(),
                 mef_id: None,
                 niveau_id: Some(n),
+                matieres: vec![],
             }],
             ..Default::default()
         };

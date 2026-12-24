@@ -94,9 +94,8 @@ async fn run_personas() -> Result<(), String> {
         .map_err(|_| "ENT_DATABASE_URL requis (127.0.0.1 uniquement)".to_string())?;
     assert_local_postgres_url(&url).map_err(|e| e.to_string())?;
 
-    let mut ent = PgEnt::connect(&url).await.map_err(|e| e.to_string())?;
+    let ent = PgEnt::connect(&url).await.map_err(|e| e.to_string())?;
     ent.migrate().await.map_err(|e| e.to_string())?;
-    ent.install_brain_p0();
     let cast = ent.seed_labo_cast().await.map_err(|e| e.to_string())?;
 
     let mut out = String::new();
@@ -177,7 +176,6 @@ async fn run() -> Result<(), String> {
     );
     let mut ent = PgEnt::connect(&url).await.map_err(|e| e.to_string())?;
     ent.migrate().await.map_err(|e| e.to_string())?;
-    ent.install_brain_p0();
     ent.install_mail_dry_run();
     let cast = ent.seed_labo_cast().await.map_err(|e| e.to_string())?;
     // Device push Lily (app native simulée) — pour messagerie / carnet / seuil.
@@ -4149,7 +4147,7 @@ async fn explorer_facturation(
         )
         .await
         .map_err(|e| e.to_string())?;
-    let pdf_fac = domain_eleve::render_facture_pdf("Collège Test", &fac_pdf, &lignes_pdf, enc_pdf);
+    let pdf_fac = domain_eleve::render_facture_pdf(&domain_eleve::Habillage::simple("Collège Test"), &fac_pdf, &lignes_pdf, enc_pdf);
     if !pdf_fac.starts_with(b"%PDF-1.4") || !pdf_fac.windows(5).any(|w| w == b"%%EOF") {
         return Err("PDF facture invalide".into());
     }
@@ -4158,7 +4156,7 @@ async fn explorer_facturation(
         fac_pdf.numero,
         pdf_fac.len()
     ));
-    let q_pdf = domain_eleve::render_quittance_pdf("Collège Test", &q1, &fac_pdf.numero);
+    let q_pdf = domain_eleve::render_quittance_pdf(&domain_eleve::Habillage::simple("Collège Test"), &q1, &fac_pdf.numero);
     if !q_pdf.starts_with(b"%PDF-1.4") {
         return Err("PDF quittance invalide".into());
     }

@@ -855,6 +855,16 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let enseignees: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT DISTINCT COALESCE(s.classe_id, g.classe_id), s.matiere_id
+               FROM ent_service_enseignement s
+               LEFT JOIN ent_groupe g ON g.id = s.groupe_id AND g.etablissement_id = s.etablissement_id
+              WHERE s.etablissement_id = $1 AND COALESCE(s.classe_id, g.classe_id) IS NOT NULL",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await?;
         let nom = |(id, libelle)| ChoixNomDto { id, libelle };
         Ok(CoefficientsDto {
@@ -862,7 +872,17 @@ impl PgEnt {
             niveaux: niveaux.into_iter().map(nom).collect(),
             classes: classes
                 .into_iter()
-                .map(|(id, code, mef_id, niveau_id)| ChoixClasseDto { id, code, mef_id, niveau_id })
+                .map(|(id, code, mef_id, niveau_id)| ChoixClasseDto {
+                    id,
+                    code,
+                    mef_id,
+                    niveau_id,
+                    matieres: enseignees
+                        .iter()
+                        .filter(|(c, _)| *c == id)
+                        .map(|(_, m)| *m)
+                        .collect(),
+                })
                 .collect(),
             lignes: lignes
                 .into_iter()

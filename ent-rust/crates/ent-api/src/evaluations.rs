@@ -19,6 +19,9 @@ use ent_types::evaluations::{
     ReglesCalculDto, ReleveEleveDto, ReponseFamilleBody, ServiceEvaluationDto,
     StatutPeriodeBody, TenirConseilBody, VoeuAvisDto, VueClasseDto,
 };
+use ent_types::bulletin_reglages::{
+    EcranReglagesBulletinDto, EnregistrerReglagesBulletinBody, TypeClasseBulletinBody,
+};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -66,6 +69,12 @@ pub fn routes() -> Router<AppState> {
         .route("/evaluations/bulletins", get(bulletins_classe))
         .route("/evaluations/bulletins/generer", post(generer_bulletins))
         .route("/evaluations/bulletins/publier", post(publier_bulletins))
+        .route(
+            "/evaluations/bulletins/reglages",
+            get(reglages_bulletin).put(enregistrer_reglages_bulletin),
+        )
+        .route("/evaluations/bulletins/reglages/classe", put(type_classe_bulletin))
+        .route("/evaluations/bulletins/reglages/apercu", post(apercu_bulletin))
         .route("/evaluations/bulletins/{id}", get(bulletin))
         .route("/evaluations/bulletins/{id}/pdf", get(bulletin_pdf))
         .route(
@@ -463,6 +472,60 @@ async fn publier_bulletins(
         .await
         .map(Json)
         .map_err(map_db)
+}
+
+#[derive(Deserialize)]
+struct TypeClasseQuery {
+    type_classe: String,
+}
+
+async fn reglages_bulletin(
+    State(s): State<AppState>,
+    session: EntSession,
+    Query(q): Query<TypeClasseQuery>,
+) -> Res<Json<EcranReglagesBulletinDto>> {
+    s.ent
+        .ecran_reglages_bulletin_for_actor(session.etablissement_id, session.user_id, &session.role, &q.type_classe)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn enregistrer_reglages_bulletin(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<EnregistrerReglagesBulletinBody>,
+) -> Res<Json<EcranReglagesBulletinDto>> {
+    s.ent
+        .enregistrer_reglages_bulletin_for_actor(session.etablissement_id, session.user_id, &session.role, &b)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn type_classe_bulletin(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<TypeClasseBulletinBody>,
+) -> Res<StatusCode> {
+    s.ent
+        .choisir_type_classe_bulletin_for_actor(session.etablissement_id, session.user_id, &session.role, &b)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn apercu_bulletin(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<EnregistrerReglagesBulletinBody>,
+) -> Res<Response> {
+    let octets = s
+        .ent
+        .apercu_bulletin_for_actor(session.etablissement_id, session.user_id, &session.role, &b)
+        .await
+        .map_err(map_db)?;
+    attachment_response(octets, "apercu-bulletin.pdf", "application/pdf")
 }
 
 async fn bulletin(
