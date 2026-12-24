@@ -44,8 +44,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let f = charger_fiche(&mut tx, etab, fiche, false).await?;
         tx.commit().await.map_err(db)?;
-        let (eleve, majeur, envoyer, prenom) =
-            (f.eleve_id, f.majeur, f.pdf_courriel, f.eleve_prenom.clone());
+        let (eleve, majeur, envoyer) = (f.eleve_id, f.majeur, f.pdf_courriel);
         // Aucun compte « nul » n'est l'auteur de quoi que ce soit : la vue ne rend rien de personnel.
         let vue = self
             .orn_vue(etab, f, Qui::Parent, false, Uuid::nil(), maintenant)
@@ -88,7 +87,7 @@ impl PgEnt {
                 to,
                 subject: format!("{nom_etab} : {titre}"),
                 body_text: format!(
-                    "Bonjour,\n\nVous trouverez ci-joint un document de la fiche de dialogue d'orientation de {prenom} : {titre}.\n\
+                    "Bonjour,\n\nVous trouverez ci-joint un document d'une fiche de dialogue d'orientation : {titre}.\n\
                      Pour répondre, ouvrez la fiche dans l'ENT ou adressez-vous au secrétariat. Ce message ne vaut pas notification."
                 ),
                 attachments: vec![MailAttachment {

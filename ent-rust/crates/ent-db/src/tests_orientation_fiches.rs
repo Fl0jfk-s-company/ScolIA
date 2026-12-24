@@ -1332,7 +1332,7 @@ async fn decision_rangee_et_jointe_au_courriel() {
     ent.orientation_decider_for_actor(etab, dir, DIR, c.fiche, c.d_pro, None, None, t)
         .await
         .unwrap();
-    assert_eq!(decisions(&ent), 2, "un courriel par responsable");
+    assert_eq!(decisions(&ent), 0, "par défaut, rien ne part en clair");
     let pieces: Vec<_> = ent
         .list_documents_meta_eleve_for_actor(etab, adm, ADM, c.eleve)
         .await
@@ -1351,7 +1351,8 @@ async fn decision_rangee_et_jointe_au_courriel() {
         .orientation_campagne_reglages_for_actor(etab, dir, DIR, c.campagne)
         .await
         .unwrap();
-    r.pdf_courriel = false;
+    assert!(!r.pdf_courriel);
+    r.pdf_courriel = true;
     ent.orientation_campagne_regler_for_actor(etab, dir, DIR, c.campagne, r)
         .await
         .unwrap();
@@ -1370,7 +1371,7 @@ async fn decision_rangee_et_jointe_au_courriel() {
     assert_eq!(
         decisions(&ent),
         2,
-        "réglage décoché : rien ne part, le dossier reçoit quand même la pièce"
+        "réglage coché : un courriel par responsable"
     );
 }
 

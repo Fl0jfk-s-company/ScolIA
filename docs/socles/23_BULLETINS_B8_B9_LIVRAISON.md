@@ -13,9 +13,21 @@ Référence : `23_BULLETINS.md` §9 et §17.7 à 17.10. Suite de B8a (`23_BULLET
 - Tests labo du circuit complet (jusqu'à l'appel) et de l'accord tacite, tests B8a, tests de garde (registre, RLS, migrations, événements, notifications).
 - Android : tests de `:core`. Les écrans Compose et tout iOS n'ont pas été compilés (pas de SDK dans l'environnement) : la CI les compile.
 
+## Ajouté ensuite (2026-12-24, après la revue de sécurité)
+- Nouvelle identification par passkey pour accepter, faire appel ou retirer un appel (réglable).
+- Responsable sans compte : lien personnel en lecture seule avec code, invitation à activer le compte ; la saisie papier reste.
+- PDF (avis, décision, appel) rangé au dossier de l'élève ; joint au courriel seulement si l'établissement le coche (il part alors en clair).
+- Dix modèles de campagne préremplis (orientations, questions, calendrier), créés en brouillon.
+- Redoublement : dialogue tracé, avis publié et accompagnement exigés ; accord du DASEN au second redoublement au collège.
+- Délai de réponse dépassé : aucun texte trouvé qui dise le silence valant acceptation ; une personne tranche.
+
 ## Non couvert (à reprendre)
-- Famille sans compte : saisie papier par le secrétariat (pas de lien par courriel comme sur `main`).
-- PDF non joints aux courriels ni archivés au dossier de l'élève (socle 7).
-- Règles propres au redoublement (dialogue obligatoire, compteur au collège).
-- L'acceptation réputée à l'expiration du délai de réponse reste à confirmer juridiquement.
-- Pas de SMS, pas d'export tableur, pas de modèles de campagne préremplis (les 11 gabarits de `main`), pas de signature enregistrée de la direction.
+- Export RGPD des tables filles (vœux, réponses, confirmations, appel de la personne sans le motif de l'autre) : demandé par la revue de sécurité.
+- Un refus saisi sur papier ne peut pas être retiré sur papier.
+- Retirer un appel ne vérifie pas que la campagne est encore ouverte.
+- Publier les avis d'une classe fabrique les PDF et envoie les courriels dans la requête : à passer en file.
+- Avant « silence constaté », montrer à la direction qui n'a pas été notifié.
+- `recopier_voeux` garde l'ancienne filière à un rang dont l'avis est « conseil ».
+- Calendrier collège « conseil d'abord » : la réponse de la famille au 2e trimestre ne s'exprime pas.
+- Pas de SMS, pas d'export tableur, pas de signature enregistrée de la direction.
+- Mobile : écrans Compose et iOS non compilés ici (la CI les compile).

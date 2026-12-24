@@ -380,7 +380,7 @@ fn Reglages(id: Uuid, ecriture: Ecriture) -> impl IntoView {
                         <ZoneTexte id="fdo-r-proc" libelle="Texte de la procédure d'appel" valeur=procedure/>
                         <Case id="fdo-r-passkey" libelle="Accepter, faire appel ou retirer un appel redemande la passkey" coche=passkey/>
                         <Case id="fdo-r-lien" libelle="Envoyer aux responsables sans compte un lien pour lire la fiche" coche=lien/>
-                        <Case id="fdo-r-pdf" libelle="Joindre le PDF (avis, décision, appel) au courriel des responsables" coche=pdf/>
+                        <Case id="fdo-r-pdf" libelle="Joindre le PDF (avis, décision, appel) au courriel : le document partira en clair" coche=pdf/>
                         <div class="fgc-actions">
                             <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                                 let (Ok(t), Ok(p)) = (tacite.get_untracked().trim().parse(), reponse.get_untracked().trim().parse()) else { return };
