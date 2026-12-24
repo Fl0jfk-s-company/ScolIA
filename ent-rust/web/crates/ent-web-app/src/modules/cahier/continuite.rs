@@ -146,7 +146,8 @@ fn LigneReport(report: ReportDto, ecriture: Ecriture) -> impl IntoView {
 /// EQ104 : absences de deux semaines et plus sans suivi. Muet quand il n'y a rien ou sans droit.
 #[component]
 fn Propositions() -> impl IntoView {
-    let liste = LocalResource::new(|| async { session::client().cdt_continuite_propositions().await });
+    let liste =
+        LocalResource::new(|| async { session::client().cdt_continuite_propositions().await });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
     view! {
         <RetourEcriture ecriture=ecriture/>

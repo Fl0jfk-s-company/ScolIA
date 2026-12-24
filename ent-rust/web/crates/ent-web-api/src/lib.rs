@@ -130,7 +130,6 @@ mod alertes_suivi;
 mod appel_hors_ligne;
 mod automatismes;
 mod dispenses_presence;
-mod mot_classe;
 mod dossier_annuel;
 pub mod internat;
 pub mod internat_exercices;
@@ -145,6 +144,7 @@ mod internat_sorties;
 pub mod internat_temps;
 mod internat_vie;
 mod internat_vigilances;
+mod mot_classe;
 mod paie_rh;
 mod paie_rh12;
 mod paie_rh12c;
@@ -202,7 +202,6 @@ pub use communication::{
     FilMessages, LibelleEleve, MessageFil, ModeleMessage, PieceMessage,
 };
 pub use communication_suivi::{FilNonTraite, LienAVerifier, NotificationRecue, ReglagePlageCalme};
-pub use mot_classe::{BilanMotDeClasse, MotDeClasseBody};
 pub use dispenses_presence::{
     CibleDispensePresence, DemandeDispensePresence, DispensePresence, ADRESSE_DISPENSES,
 };
@@ -249,6 +248,7 @@ pub use examens_speciales::{
     NouvelleFraudeDto, NouvelleNoteOralDto, NouvelleSituationDto, PassageOralDto,
     PropositionPlanningDto, SignatureFraudeDto, SituationDto, SujetOralDto,
 };
+pub use mot_classe::{BilanMotDeClasse, MotDeClasseBody};
 pub use paie_rh16::lien_pdf_mon_bulletin;
 pub use personnels_arrivee::{lire_correspondances, ResultatCreationAgent};
 pub use registre_statistiques::{
