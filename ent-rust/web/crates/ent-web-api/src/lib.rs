@@ -83,6 +83,7 @@ mod examens_centre;
 mod examens_certifs_ceremonie;
 mod examens_speciales;
 mod finances;
+mod finances_auto;
 mod finances_comptes;
 pub mod finances_grilles;
 mod frm;
@@ -319,6 +320,7 @@ pub use ent_types::dossier_droits_parents::{
 pub use ent_types::edt::EdtCreneauDto as Creneau;
 /// Types des finances (S2-9), partagés avec `ent-api`.
 pub use ent_types::finances as types_finances;
+pub use ent_types::finances_auto as types_finances_auto;
 /// Types des comptes payeurs (socle 24, F1 et F2), partagés avec `ent-api`.
 pub use ent_types::finances_comptes as finances_comptes_types;
 /// Types des inscriptions (S2-3), partagés avec `ent-api`.

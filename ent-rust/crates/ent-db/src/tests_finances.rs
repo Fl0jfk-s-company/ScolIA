@@ -1883,3 +1883,130 @@ async fn sortie_saisie_au_dossier_prise_en_compte_par_la_facture() {
     dist.distribuer_tout().await.unwrap();
     assert_eq!(brouillons(&ent, etab, fa, "avoir").await.len(), 1, "avoir de sortie");
 }
+
+/// Gestes, brouillons à jour, avoir après émission, contrôles et crédits (points EQ009, 032, 033, 042, 045).
+#[tokio::test]
+async fn automatismes_gestes_brouillons_controles_credits() {
+    use ent_types::finances_auto::*;
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let _g = grille(&ent, &c).await;
+    let f = foyer(&ent, etab, "Foyer gestes").await;
+    let e = eleve(&ent, etab, "Geste", d(2015, 1, 1), "externe").await;
+    payeur_personne(&ent, etab, e, "Martin", f, 100).await;
+    inscription_validee(&ent, etab, e).await;
+    distributeur(&ent, etab).distribuer_tout().await.unwrap();
+    let total = |f: Uuid| {
+        let ent = &ent;
+        async move {
+            lignes_foyer(ent, etab, f).await.iter().map(|l| l.1).sum::<i64>()
+        }
+    };
+    let plein = total(f).await;
+    assert!(plein > 0, "{plein}");
+
+    // Geste de 100 € : sous le seuil, actif tout de suite ; le brouillon baisse d'autant, sans doublon à la passe suivante.
+    let geste = |m: i64| ExceptionBody {
+        annee_scolaire: ANNEE.into(),
+        eleve_id: Some(e),
+        foyer_id: None,
+        categorie: "scolarite".into(),
+        montant_centimes: Some(m),
+        taux_bps: None,
+        du: None,
+        au: None,
+        motif: "Accord du chef d'établissement".into(),
+    };
+    let x = ent.creer_exception_for_actor(etab, u, r, &geste(10_000)).await.unwrap();
+    assert_eq!(x.statut, "active");
+    assert_eq!(total(f).await, plein - 10_000);
+    ent.finances_passe(etab, true).await.unwrap();
+    ent.finances_passe(etab, true).await.unwrap();
+    assert_eq!(total(f).await, plein - 10_000);
+    // Au-dessus du seuil : à valider par la direction, sans effet avant.
+    let gros = ent.creer_exception_for_actor(etab, u, r, &geste(50_000)).await.unwrap();
+    assert_eq!(gros.statut, "a_valider");
+    assert_eq!(total(f).await, plein - 10_000);
+    let (du, dr) = direction(&c);
+    ent.decider_exception_for_actor(etab, du, dr, gros.id, "refuser").await.unwrap();
+    ent.decider_exception_for_actor(etab, u, r, x.id, "arreter").await.unwrap();
+    assert_eq!(total(f).await, plein);
+
+    // Geste après émission : un avoir en brouillon, jamais une facture négative.
+    let pieces = brouillons(&ent, etab, f, "facture").await;
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: pieces }).await.unwrap();
+    ent.creer_exception_for_actor(etab, u, r, &geste(12_000)).await.unwrap();
+    assert!(brouillons(&ent, etab, f, "facture").await.is_empty());
+    let avoirs = brouillons(&ent, etab, f, "avoir").await;
+    assert_eq!(avoirs.len(), 1);
+    ent.finances_passe(etab, true).await.unwrap();
+    assert_eq!(brouillons(&ent, etab, f, "avoir").await.len(), 1);
+
+    // Contrôles : l'élève facturé n'est pas signalé ; un présent sans facture l'est, puis déclaré normal.
+    let oublie = eleve(&ent, etab, "Oublie", d(2014, 1, 1), "externe").await;
+    let lire = || ent.controles_facturation_for_actor(etab, u, r, Some(ANNEE.into()));
+    let signales = lire().await.unwrap();
+    assert!(signales.iter().any(|s| s.eleve_id == oublie && s.code == "sans_facture"), "{signales:?}");
+    assert!(!signales.iter().any(|s| s.eleve_id == e && s.code == "sans_facture"));
+    ent.declarer_controle_normal_for_actor(
+        etab,
+        u,
+        r,
+        &ControleNormalBody { annee_scolaire: ANNEE.into(), eleve_id: oublie, code: "sans_facture".into(), motif: "Invité".into() },
+    )
+    .await
+    .unwrap();
+    assert!(!lire().await.unwrap().iter().any(|s| s.eleve_id == oublie && s.code == "sans_facture"));
+
+    // Crédit : le trop-perçu d'un foyer est proposé sur sa facture suivante et déduit une fois validé.
+    let tri = ent.tri_brouillons_for_actor(etab, u, r).await.unwrap();
+    assert!(tri.iter().any(|t| t.foyer_id == f && t.type_piece == "avoir"), "{tri:?}");
+    let avoir = avoirs[0];
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: vec![avoir] }).await.unwrap();
+    assert!(ent.credits_deductibles_for_actor(etab, u, r).await.unwrap().is_empty());
+}
+
+/// Une relance proposée disparaît, avec sa raison, dès que la somme est réglée (EQ004), et un foyer en pause n'est plus
+/// proposé (EQ014).
+#[tokio::test]
+async fn relance_reglee_annulee_et_pause() {
+    use ent_types::finances_auto::PauseRelanceBody;
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let _g = grille(&ent, &c).await;
+    let f = foyer(&ent, etab, "Foyer relance").await;
+    let e = eleve(&ent, etab, "Retard", d(2015, 1, 1), "externe").await;
+    payeur_personne(&ent, etab, e, "Petit", f, 100).await;
+    inscription_validee(&ent, etab, e).await;
+    distributeur(&ent, etab).distribuer_tout().await.unwrap();
+    let pieces = brouillons(&ent, etab, f, "facture").await;
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: pieces.clone() }).await.unwrap();
+    // Toutes les échéances sont passées.
+    exec_corrige(&ent, "UPDATE ent_fac_echeance SET date_echeance = (now() - interval '60 days')::date WHERE facture_id = $1", &[pieces[0]]).await;
+    let pause = PauseRelanceBody { foyer_id: f, jusqu_au: d(2099, 1, 1), motif: "Arrangement en cours".into() };
+    ent.mettre_en_pause_for_actor(etab, u, r, &pause).await.unwrap();
+    let rien = ent.proposer_relances_for_actor(etab, u, r).await.unwrap();
+    assert!(!rien.proposees.iter().any(|p| p.foyer_id == f), "{rien:?}");
+    let pauses = ent.pauses_relances_for_actor(etab, u, r).await.unwrap();
+    ent.lever_pause_for_actor(etab, u, r, pauses[0].id).await.unwrap();
+    let proposees = ent.proposer_relances_for_actor(etab, u, r).await.unwrap().proposees;
+    let relance = proposees.iter().find(|p| p.foyer_id == f).expect("relance proposée");
+    ent.enregistrer_reglement_for_actor(
+        etab,
+        u,
+        r,
+        &ReglementBody {
+            foyer_id: f,
+            montant_centimes: relance.montant_du_centimes + 5_000,
+            moyen: "virement".into(),
+            reference: None,
+            recu_le: None,
+        },
+    )
+    .await
+    .unwrap();
+    let apres = ent.relances_for_actor(etab, u, r, None).await.unwrap();
+    assert_eq!(apres.iter().find(|p| p.id == relance.id).unwrap().statut, "annulee");
+}

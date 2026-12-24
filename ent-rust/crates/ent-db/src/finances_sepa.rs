@@ -1301,6 +1301,19 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let (facture, foyer, palier, libelle, du, frais, statut) = r.ok_or_else(introuvable)?;
+        // Déjà retirée d'elle-même (somme réglée) : confirmer depuis un écran ancien n'est pas une erreur.
+        let retiree_seule: bool = statut == "annulee"
+            && sqlx::query_scalar(
+                "SELECT annulation_motif IS NOT NULL FROM ent_fin_relance WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if retiree_seule {
+            return relances_tx(&mut tx, etab, None).await?.into_iter().find(|r| r.id == id).ok_or_else(introuvable);
+        }
         if statut != "proposee" {
             return Err(conflit("relance déjà traitée"));
         }

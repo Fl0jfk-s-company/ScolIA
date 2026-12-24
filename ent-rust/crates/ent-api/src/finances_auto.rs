@@ -17,12 +17,21 @@ type Res<T> = Result<T, (StatusCode, String)>;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/finances/auto/reglages", get(reglages).put(modifier_reglages))
+        .route(
+            "/finances/auto/reglages",
+            get(reglages).put(modifier_reglages),
+        )
         .route("/finances/auto/actualiser", post(actualiser))
         .route("/finances/auto/brouillons", get(brouillons))
         .route("/finances/auto/brouillons/{id}/de-cote", put(de_cote))
-        .route("/finances/auto/exceptions", get(exceptions).post(creer_exception))
-        .route("/finances/auto/exceptions/{id}/{decision}", post(decider_exception))
+        .route(
+            "/finances/auto/exceptions",
+            get(exceptions).post(creer_exception),
+        )
+        .route(
+            "/finances/auto/exceptions/{id}/{decision}",
+            post(decider_exception),
+        )
         .route("/finances/auto/controles", get(controles))
         .route("/finances/auto/controles/normal", post(controle_normal))
         .route("/finances/auto/credits", get(credits))
@@ -40,7 +49,10 @@ struct Annee {
     annee_scolaire: Option<String>,
 }
 
-async fn reglages(State(st): State<AppState>, s: EntSession) -> Res<Json<ReglagesFacturationAutoDto>> {
+async fn reglages(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<ReglagesFacturationAutoDto>> {
     st.ent
         .reglages_facturation_auto_for_actor(s.etablissement_id, s.user_id, &s.role)
         .await
@@ -158,7 +170,11 @@ async fn credits(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<Cred
         .map_err(map_db)
 }
 
-async fn deduire(State(st): State<AppState>, s: EntSession, Json(b): Json<DeductionsBody>) -> Res<Json<i64>> {
+async fn deduire(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<DeductionsBody>,
+) -> Res<Json<i64>> {
     st.ent
         .deduire_credits_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
         .await
@@ -198,7 +214,11 @@ async fn pauser(
     Ok(StatusCode::CREATED)
 }
 
-async fn lever_pause(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+async fn lever_pause(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
     st.ent
         .lever_pause_for_actor(s.etablissement_id, s.user_id, &s.role, id)
         .await
