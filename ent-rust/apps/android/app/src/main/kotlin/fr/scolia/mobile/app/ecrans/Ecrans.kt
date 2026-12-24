@@ -52,6 +52,11 @@ import fr.scolia.mobile.core.Absence
 import fr.scolia.mobile.core.Appel
 import fr.scolia.mobile.core.AppelHorsLigne
 import fr.scolia.mobile.core.envoyerLotAppel
+import fr.scolia.mobile.core.CorrectionAppel
+import fr.scolia.mobile.core.CorrectionLigneBody
+import fr.scolia.mobile.core.appelDetail
+import fr.scolia.mobile.core.corrigerLigne
+import fr.scolia.mobile.core.pointerRetard
 import fr.scolia.mobile.core.Chemins
 import fr.scolia.mobile.core.EdtCreneau
 import fr.scolia.mobile.core.EnfantFamille
@@ -157,8 +162,14 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
     var enAttente by remember { mutableStateOf(modele.journalAppel.nbEnAttente()) }
     var bilan by remember { mutableStateOf<String?>(null) }
     val portee = rememberCoroutineScope()
-    fun noterLocalement(appelId: String, eleveId: String, etat: EtatAppel) {
-        modele.journalAppel.noter(appelId, eleveId, etat.code, null)
+    // Retard à préciser, ou ligne d'un appel validé à corriger : la saisie attend dans un dialogue.
+    var retardDe by remember { mutableStateOf<String?>(null) }
+    var corrige by remember { mutableStateOf<Pair<String, EtatAppel>?>(null) }
+    fun majLigne(eleveId: String, etat: String) {
+        appel = appel?.let { cur -> cur.copy(lignes = cur.lignes.map { if (it.eleveId == eleveId) it.copy(etat = etat) else it }) }
+    }
+    fun noterLocalement(appelId: String, eleveId: String, etat: EtatAppel, minutes: Int? = null) {
+        modele.journalAppel.noter(appelId, eleveId, etat.code, null, minutes = minutes)
         modele.enregistrerJournalAppel()
         enAttente = modele.journalAppel.nbEnAttente()
         appel = appel?.let { cur -> cur.copy(lignes = cur.lignes.map { if (it.eleveId == eleveId) it.copy(etat = etat.code) else it }) }
@@ -239,7 +250,11 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
                         SegmentedButton(
                             selected = l.etat == e.code,
                             onClick = {
-                                if (modele.journalAppel.enAttente(a.id).isNotEmpty()) {
+                                if (a.estClos) {
+                                    if (l.etat != e.code) corrige = l.eleveId to e
+                                } else if (e == EtatAppel.RETARD) {
+                                    retardDe = l.eleveId
+                                } else if (modele.journalAppel.enAttente(a.id).isNotEmpty()) {
                                     // Des gestes attendent déjà : on garde l'ordre de saisie, tout part ensemble.
                                     noterLocalement(a.id, l.eleveId, e)
                                     lancer { envoyerLot(a.id, valider = false) }
@@ -256,7 +271,6 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
                                     }
                                 }
                             },
-                            enabled = !a.estClos,
                             shape = SegmentedButtonDefaults.itemShape(i, EtatAppel.entries.size),
                             modifier = Modifier.heightIn(min = 48.dp).semantics {
                                 contentDescription = "${l.eleveLabel ?: "Élève"} : ${e.libelle}"
@@ -269,6 +283,44 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
             HorizontalDivider()
         }
     }
+    retardDe?.let { eleveId ->
+        DialogueRetard(
+            nom = a.lignes.firstOrNull { it.eleveId == eleveId }?.eleveLabel ?: "l'élève",
+            annuler = { retardDe = null },
+        ) { minutes ->
+            retardDe = null
+            if (modele.journalAppel.enAttente(a.id).isNotEmpty()) {
+                noterLocalement(a.id, eleveId, EtatAppel.RETARD, minutes)
+                lancer { envoyerLot(a.id, valider = false) }
+            } else {
+                lancer {
+                    try {
+                        modele.cles.executer("marquer:${a.id}:$eleveId:retard:$minutes", famille = "marquer:${a.id}:$eleveId:") { k -> client.pointerRetard(a.id, eleveId, minutes, k) }
+                        majLigne(eleveId, EtatAppel.RETARD.code)
+                    } catch (x: ErreurApi.HorsLigne) {
+                        noterLocalement(a.id, eleveId, EtatAppel.RETARD, minutes)
+                        bilan = AppelHorsLigne.MESSAGE_COUPURE
+                    }
+                }
+            }
+        }
+    }
+    corrige?.let { (eleveId, etat) ->
+        DialogueCorrection(
+            nom = a.lignes.firstOrNull { it.eleveId == eleveId }?.eleveLabel ?: "l'élève",
+            etat = etat,
+            annuler = { corrige = null },
+        ) { minutes, motif, texte ->
+            corrige = null
+            lancer {
+                val ligne = client.appelDetail(a.id).lignes.firstOrNull { it.eleveId == eleveId }
+                    ?: throw IllegalStateException("Cet élève n'est plus sur la feuille.")
+                val corps = CorrectionLigneBody(eleveId, etat.code, minutes, motif, texte, ligne.version)
+                majLigne(eleveId, client.corrigerLigne(a.id, corps).etat)
+                bilan = "Correction enregistrée."
+            }
+        }
+    }
     if (confirmer) {
         // Action sensible : confirmation explicite (CLAUDE.md, sécurité).
         AlertDialog(properties = DIALOGUE_SECURISE, 
@@ -276,7 +328,7 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
             title = { Text("Valider l'appel ?") },
             text = {
                 val avance = a.coursAVenir?.let { "\n\nCe cours n'a pas commencé ($it) : les familles des absents seraient prévenues avant même le début." }.orEmpty()
-                Text("$absents absent(s), $retards retard(s). Les familles seront prévenues ; l'appel ne sera plus modifiable.$avance")
+                Text("$absents absent(s), $retards retard(s). Les familles seront prévenues. Vous pourrez encore corriger une ligne aujourd'hui, avec un motif.$avance")
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -291,6 +343,47 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
             dismissButton = { TextButton(onClick = { confirmer = false }) { Text("Annuler") } },
         )
     }
+}
+
+@Composable
+private fun DialogueRetard(nom: String, annuler: () -> Unit, valider: (Int) -> Unit) {
+    var saisie by rememberSaveable { mutableStateOf("") }
+    val minutes = CorrectionAppel.minutes(saisie)
+    AlertDialog(
+        properties = DIALOGUE_SECURISE,
+        onDismissRequest = annuler,
+        title = { Text("Retard de $nom") },
+        text = { OutlinedTextField(value = saisie, onValueChange = { saisie = it }, label = { Text("Minutes de retard") }, singleLine = true) },
+        confirmButton = { TextButton(enabled = minutes != null, onClick = { minutes?.let(valider) }) { Text("Noter le retard") } },
+        dismissButton = { TextButton(onClick = annuler) { Text("Annuler") } },
+    )
+}
+
+@Composable
+private fun DialogueCorrection(nom: String, etat: EtatAppel, annuler: () -> Unit, valider: (Int?, String, String?) -> Unit) {
+    var saisie by rememberSaveable { mutableStateOf("") }
+    var motif by rememberSaveable { mutableStateOf(CorrectionAppel.MOTIFS.first().first) }
+    var texte by rememberSaveable { mutableStateOf("") }
+    val retard = etat == EtatAppel.RETARD
+    val minutes = if (retard) CorrectionAppel.minutes(saisie) else null
+    AlertDialog(
+        properties = DIALOGUE_SECURISE,
+        onDismissRequest = annuler,
+        title = { Text("Corriger : $nom, ${etat.libelle.lowercase()}") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (retard) OutlinedTextField(value = saisie, onValueChange = { saisie = it }, label = { Text("Minutes de retard") }, singleLine = true)
+                CorrectionAppel.MOTIFS.forEach { (code, libelle) ->
+                    FilterChip(selected = motif == code, onClick = { motif = code }, label = { Text(libelle) })
+                }
+                OutlinedTextField(value = texte, onValueChange = { texte = it.take(200) }, label = { Text("Précision (facultatif)") })
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !retard || minutes != null, onClick = { valider(minutes, motif, texte.trim().ifEmpty { null }) }) { Text("Corriger") }
+        },
+        dismissButton = { TextButton(onClick = annuler) { Text("Annuler") } },
+    )
 }
 
 // ---------- Famille : enfants, absences ----------
