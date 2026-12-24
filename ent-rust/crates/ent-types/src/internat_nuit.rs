@@ -411,7 +411,7 @@ pub struct EffectifRepasDto {
     pub non_couverts: i32,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct RappelsDto {
     pub surveillant: Vec<AppelRappelDto>,
     pub cpe: Vec<AppelRappelDto>,
