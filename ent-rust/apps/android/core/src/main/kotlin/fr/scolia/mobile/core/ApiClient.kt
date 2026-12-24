@@ -392,6 +392,11 @@ class ApiClient(
         envoyer("POST", chemin, corps, true, cle)
     }
 
+    /** `DELETE` sans corps de réponse. */
+    internal suspend fun deleteSansReponse(chemin: String, cle: String? = null) {
+        envoyer("DELETE", chemin, null, true, cle)
+    }
+
     // ---------- Mécanique ----------
 
     /** GET brut (JSON texte), utilisé par le cache hors ligne. */

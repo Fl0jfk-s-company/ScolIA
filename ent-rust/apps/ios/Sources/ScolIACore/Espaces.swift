@@ -1,8 +1,8 @@
 import Foundation
 
 // Espaces de travail des personnels (socle 32), miroir de `Espaces.kt`. Le mobile couvre le quotidien : parcourir,
-// enregistrer un fichier, en envoyer un, créer un dossier, partager avec un collègue. Versions, corbeille et membres
-// restent sur le web. Le serveur reste juge ; les fichiers ne sont jamais mis en cache hors ligne.
+// enregistrer un fichier, en envoyer un, créer un dossier, partager avec un collègue, revenir à une version, corbeille
+// et membres. Vider la corbeille et renommer restent sur le web. Le serveur reste juge ; rien en cache hors ligne.
 
 public struct EspaceTravail: Decodable, Identifiable, Sendable, Equatable {
     public let id: String
@@ -74,6 +74,42 @@ public struct CollegueEspace: Decodable, Identifiable, Sendable, Equatable {
     enum CodingKeys: String, CodingKey { case fonction; case personneId = "personne_id"; case nomAffiche = "nom_affiche" }
 }
 
+public struct VersionFichier: Decodable, Identifiable, Sendable, Equatable {
+    public let numero: Int
+    public let auteurNom: String
+    public let taille: Int
+    public let etat: String
+    public let courante: Bool
+    public var id: Int { numero }
+
+    enum CodingKeys: String, CodingKey { case numero, taille, etat, courante; case auteurNom = "auteur_nom" }
+}
+
+public struct LigneCorbeille: Decodable, Identifiable, Sendable, Equatable {
+    /// `element` ou `dossier`, tel que la restauration l'attend.
+    public let genre: String
+    public let id: String
+    public let nom: String
+    public let purgeLe: String
+
+    enum CodingKeys: String, CodingKey { case genre, id, nom; case purgeLe = "purge_le" }
+}
+
+public struct MembreEspace: Decodable, Identifiable, Sendable, Equatable {
+    public let personneId: String
+    public let nomAffiche: String
+    public let role: String
+    public var id: String { personneId }
+
+    enum CodingKeys: String, CodingKey { case role; case personneId = "personne_id"; case nomAffiche = "nom_affiche" }
+}
+
+public struct DetailEspace: Decodable, Sendable {
+    public struct Resume: Decodable, Sendable { public let role: String }
+    public let espace: Resume
+    public let membres: [MembreEspace]
+}
+
 struct LienEspace: Decodable { let url: String; let nom: String }
 
 struct DepotEspace: Decodable {
@@ -129,8 +165,9 @@ public extension ApiClient {
         return try await post("/espaces/\(seg(espaceId))/dossiers", corps, cle: cle)
     }
 
-    func octetsFichierEspace(_ elementId: String) async throws -> Data {
-        let lien: LienEspace = try await get("/espaces/elements/\(seg(elementId))/telechargement")
+    func octetsFichierEspace(_ elementId: String, version: Int? = nil) async throws -> Data {
+        let suite = version.map { "?version=\($0)" } ?? ""
+        let lien: LienEspace = try await get("/espaces/elements/\(seg(elementId))/telechargement\(suite)")
         return try await octetsSignes(lien.url)
     }
 
@@ -146,6 +183,48 @@ public extension ApiClient {
         let entetes = depot.enTetes.compactMap { $0.count == 2 ? ($0[0], $0[1]) : nil }
         try await envoyerOctetsSignes(depot.url, entetesSignes: entetes, octets)
         _ = try await envoyer("POST", "/espaces/depots/\(seg(depot.reservationId))/finaliser", corps: nil)
+    }
+
+    func versionsFichierEspace(_ elementId: String) async throws -> [VersionFichier] {
+        try await get("/espaces/elements/\(seg(elementId))/versions")
+    }
+
+    /// La version choisie redevient la version courante (l'historique est gardé).
+    func restaurerVersionEspace(_ elementId: String, numero: Int) async throws {
+        _ = try await envoyer("POST", "/espaces/elements/\(seg(elementId))/versions/\(numero)/restaurer", corps: nil)
+    }
+
+    func mettreFichierCorbeille(_ elementId: String) async throws {
+        _ = try await envoyer("POST", "/espaces/elements/\(seg(elementId))/corbeille", corps: nil)
+    }
+
+    func mettreDossierCorbeille(_ dossierId: String) async throws {
+        _ = try await envoyer("POST", "/espaces/dossiers/\(seg(dossierId))/corbeille", corps: nil)
+    }
+
+    func corbeilleEspace(_ espaceId: String) async throws -> [LigneCorbeille] {
+        try await get("/espaces/\(seg(espaceId))/corbeille")
+    }
+
+    func restaurerCorbeilleEspace(_ l: LigneCorbeille) async throws {
+        let corps = try JSONSerialization.data(withJSONObject: ["genre": l.genre, "id": l.id])
+        _ = try await envoyer("POST", "/espaces/corbeille/restaurer", corps: corps)
+    }
+
+    func detailEspace(_ espaceId: String) async throws -> DetailEspace { try await get("/espaces/\(seg(espaceId))") }
+
+    /// `role` : `lecteur`, `contributeur` ou `animateur`.
+    func ajouterMembreEspace(_ espaceId: String, personne: String, role: String) async throws {
+        let corps = try JSONSerialization.data(withJSONObject: ["personne_id": personne, "role": role])
+        _ = try await envoyer("POST", "/espaces/\(seg(espaceId))/membres", corps: corps)
+    }
+
+    func retirerMembreEspace(_ espaceId: String, personne: String) async throws {
+        _ = try await envoyer("DELETE", "/espaces/\(seg(espaceId))/membres/\(seg(personne))", corps: nil)
+    }
+
+    func quitterEspace(_ espaceId: String) async throws {
+        _ = try await envoyer("POST", "/espaces/\(seg(espaceId))/quitter", corps: nil)
     }
 
     func colleguesEspace(_ recherche: String) async throws -> [CollegueEspace] {

@@ -48,6 +48,11 @@ import fr.scolia.mobile.core.colleguesEspace
 import fr.scolia.mobile.core.contenuEspace
 import fr.scolia.mobile.core.creerDossierEspace
 import fr.scolia.mobile.core.envoyerFichierEspace
+import fr.scolia.mobile.core.mettreDossierCorbeille
+import fr.scolia.mobile.core.mettreFichierCorbeille
+import fr.scolia.mobile.core.quitterEspace
+import fr.scolia.mobile.core.restaurerCorbeilleEspace
+import fr.scolia.mobile.core.restaurerVersionEspace
 import fr.scolia.mobile.core.espaces
 import fr.scolia.mobile.core.octetsFichierEspace
 import fr.scolia.mobile.core.ouvrirMonEspace
@@ -61,7 +66,7 @@ private data class Lieu(val espaceId: String, val libelle: String, val dossierId
 
 /**
  * Espaces de travail des personnels (socle 32) : parcourir, enregistrer un fichier sur le téléphone, en envoyer un,
- * créer un dossier, partager avec un collègue. Versions, corbeille et membres : sur le web. Rien en cache hors ligne.
+ * créer un dossier, partager avec un collègue, revenir à une version, corbeille et membres. Rien en cache hors ligne.
  */
 @Composable
 fun EcranEspaces(modele: AppModele) {
@@ -91,13 +96,27 @@ fun EcranEspaces(modele: AppModele) {
         } else {
             TextButton(onClick = { lieux = lieux.dropLast(1) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("‹ Retour") }
             Titre(lieu.nom ?: lieu.libelle)
-            DossierOuvert(modele, lieu, version, apres = { version++ }, ouvrir = { id, nom -> lieux = lieux + lieu.copy(dossierId = id, nom = nom) })
+            DossierOuvert(
+                modele,
+                lieu,
+                version,
+                apres = { version++ },
+                ouvrir = { id, nom -> lieux = lieux + lieu.copy(dossierId = id, nom = nom) },
+                quitte = { lieux = emptyList(); version++ },
+            )
         }
     }
 }
 
 @Composable
-private fun DossierOuvert(modele: AppModele, lieu: Lieu, version: Int, apres: () -> Unit, ouvrir: (String, String) -> Unit) {
+private fun DossierOuvert(
+    modele: AppModele,
+    lieu: Lieu,
+    version: Int,
+    apres: () -> Unit,
+    ouvrir: (String, String) -> Unit,
+    quitte: () -> Unit,
+) {
     val client = modele.client!!
     val contexte = LocalContext.current
     val portee = rememberCoroutineScope()
@@ -107,6 +126,11 @@ private fun DossierOuvert(modele: AppModele, lieu: Lieu, version: Int, apres: ()
     var aEnregistrer by remember { mutableStateOf<FichierEspace?>(null) }
     var aPartager by remember { mutableStateOf<FichierEspace?>(null) }
     var nouveauDossier by remember { mutableStateOf(false) }
+    var versions by remember { mutableStateOf<Pair<FichierEspace, Boolean>?>(null) }
+    var numeroAEnregistrer by remember { mutableStateOf<Int?>(null) }
+    var corbeille by remember { mutableStateOf(false) }
+    var membres by remember { mutableStateOf(false) }
+    var aJeter by remember { mutableStateOf<Pair<String, suspend () -> Unit>?>(null) }
 
     /** Une action à la fois ; les erreurs du serveur sont dites telles quelles. */
     fun lancer(action: suspend () -> String) {
@@ -136,10 +160,12 @@ private fun DossierOuvert(modele: AppModele, lieu: Lieu, version: Int, apres: ()
 
     val enregistrer = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val f = aEnregistrer
+        val numero = numeroAEnregistrer
         aEnregistrer = null
+        numeroAEnregistrer = null
         if (uri == null || f == null) return@rememberLauncherForActivityResult
         lancer {
-            val (_, octets) = client.octetsFichierEspace(f.id)
+            val (_, octets) = client.octetsFichierEspace(f.id, numero)
             withContext(Dispatchers.IO) { contexte.contentResolver.openOutputStream(uri)!!.use { it.write(octets) } }
             "« ${f.nom} » enregistré."
         }
@@ -166,12 +192,23 @@ private fun DossierOuvert(modele: AppModele, lieu: Lieu, version: Int, apres: ()
                 OutlinedButton(onClick = { nouveauDossier = true }, enabled = !occupe, modifier = Modifier.heightIn(min = 48.dp)) { Text("Nouveau dossier") }
             }
         }
+        if (lieu.dossierId == null && c.role != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { membres = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("espace-membres")) { Text("Membres") }
+                TextButton(onClick = { corbeille = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("espace-corbeille")) { Text("Corbeille") }
+            }
+        }
         if (c.dossiers.isEmpty() && c.elements.isEmpty()) Text("Dossier vide.", Modifier.testTag("espace-vide"))
         c.dossiers.forEach { d ->
             Card(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button) { ouvrir(d.id, d.nom) }) {
                 Column(Modifier.padding(16.dp)) {
                     Text("${d.nom}/", style = MaterialTheme.typography.titleMedium)
                     Text("${d.nbElements} élément(s)", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (c.peutEcrire) {
+                        TextButton(onClick = {
+                            aJeter = "${d.nom}/" to suspend { client.mettreDossierCorbeille(d.id) }
+                        }, enabled = !occupe, modifier = Modifier.heightIn(min = 48.dp)) { Text("Mettre à la corbeille") }
+                    }
                 }
             }
         }
@@ -184,6 +221,14 @@ private fun DossierOuvert(modele: AppModele, lieu: Lieu, version: Int, apres: ()
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = { aEnregistrer = f; enregistrer.launch(f.nom) }, enabled = !occupe, modifier = Modifier.heightIn(min = 48.dp)) { Text("Enregistrer") }
                             if (c.role != null) TextButton(onClick = { aPartager = f }, enabled = !occupe, modifier = Modifier.heightIn(min = 48.dp)) { Text("Partager") }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { versions = f to c.peutEcrire }, enabled = !occupe, modifier = Modifier.heightIn(min = 48.dp)) { Text("Versions") }
+                            if (c.peutEcrire) {
+                                TextButton(onClick = {
+                                    aJeter = f.nom to suspend { client.mettreFichierCorbeille(f.id) }
+                                }, enabled = !occupe, modifier = Modifier.heightIn(min = 48.dp)) { Text("Corbeille") }
+                            }
                         }
                     }
                 }
@@ -210,6 +255,66 @@ private fun DossierOuvert(modele: AppModele, lieu: Lieu, version: Int, apres: ()
                 }) { Text("Créer") }
             },
             dismissButton = { TextButton(onClick = { nouveauDossier = false }) { Text("Annuler") } },
+        )
+    }
+    aJeter?.let { (nom, action) ->
+        AlertDialog(
+            onDismissRequest = { aJeter = null },
+            title = { Text("Mettre à la corbeille ?") },
+            text = { Text("« $nom » pourra être restauré depuis la corbeille.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    aJeter = null
+                    lancer { action(); "« $nom » est dans la corbeille." }
+                }) { Text("Mettre à la corbeille") }
+            },
+            dismissButton = { TextButton(onClick = { aJeter = null }) { Text("Annuler") } },
+        )
+    }
+    versions?.let { (f, peutEcrire) ->
+        FenetreVersions(
+            modele,
+            f,
+            peutEcrire,
+            fermer = { versions = null },
+            enregistrer = { v ->
+                versions = null
+                aEnregistrer = f
+                numeroAEnregistrer = v.numero
+                enregistrer.launch(f.nom)
+            },
+            restaurer = { v ->
+                versions = null
+                lancer {
+                    client.restaurerVersionEspace(f.id, v.numero)
+                    "La version ${v.numero} est de nouveau la version actuelle."
+                }
+            },
+        )
+    }
+    if (corbeille) {
+        FenetreCorbeille(modele, lieu.espaceId, version, fermer = { corbeille = false }) { l ->
+            lancer {
+                client.restaurerCorbeilleEspace(l)
+                "« ${l.nom} » est restauré."
+            }
+        }
+    }
+    if (membres) {
+        FenetreMembres(
+            modele,
+            lieu.espaceId,
+            version,
+            fermer = { membres = false },
+            agir = { dit, action -> lancer { action(); dit } },
+            quitter = {
+                membres = false
+                lancer {
+                    client.quitterEspace(lieu.espaceId)
+                    quitte()
+                    "Vous avez quitté l'espace."
+                }
+            },
         )
     }
     aPartager?.let { f ->

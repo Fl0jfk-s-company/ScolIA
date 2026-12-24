@@ -20,6 +20,18 @@ class EspacesTest {
                     200,
                     """{"resultat":"autorise","reservation_id":"r1","url":"$urlEnvoi","en_tetes":[["content-length","3"],["content-type","application/pdf"]],"expire_le":"2026-01-01T00:00:00Z","nom":"a.pdf","methode":"PUT"}""",
                 )
+                requete.url.endsWith("/versions") -> ReponseHttp(
+                    200,
+                    """[{"id":"v","numero":2,"auteur_nom":"A","cree_le":"2026-01-01T00:00:00Z","commentaire":null,"taille":3,"type_reel":"application/pdf","origine":"depot","etat":"disponible","courante":true,"restaure_de_numero":null}]""",
+                )
+                requete.methode == "GET" && requete.url.endsWith("/corbeille") -> ReponseHttp(
+                    200,
+                    """[{"genre":"dossier","id":"d9","nom":"Vieux","supprime_le":"2026-01-01T00:00:00Z","auteur_nom":"A","purge_le":"2026-02-01T00:00:00Z","figee":false}]""",
+                )
+                requete.url.endsWith("/espaces/e1") -> ReponseHttp(
+                    200,
+                    """{"espace":{"id":"e1","type_espace":"partage","libelle":"Équipe","role":"animateur"},"membres":[{"personne_id":"p1","nom_affiche":"B","role":"lecteur","depuis":"2026-01-01"}]}""",
+                )
                 else -> ReponseHttp(200, "")
             }
         }
@@ -49,6 +61,39 @@ class EspacesTest {
         val envoi = t.recues[1]
         assertEquals("https://etab.exemple/espaces/envoi/jt", envoi.url)
         assertNotNull(envoi.entetes["Authorization"])
+    }
+
+    @Test
+    fun `versions corbeille et membres appellent les bonnes routes`(): Unit = runBlocking {
+        val t = Faux()
+        val c = client(t)
+        assertEquals(2, c.versionsFichierEspace("f1").single().numero)
+        c.restaurerVersionEspace("f1", 1)
+        val ligne = c.corbeilleEspace("e1").single()
+        c.restaurerCorbeilleEspace(ligne)
+        assertEquals("lecteur", c.detailEspace("e1").membres.single().role)
+        c.ajouterMembreEspace("e1", "p2", "contributeur")
+        c.retirerMembreEspace("e1", "p1")
+        c.quitterEspace("e1")
+        c.mettreFichierCorbeille("f1")
+        c.mettreDossierCorbeille("d1")
+        val vues = t.recues.map { it.methode + " " + it.url.removePrefix("https://etab.exemple") }
+        assertEquals(
+            listOf(
+                "GET /espaces/elements/f1/versions",
+                "POST /espaces/elements/f1/versions/1/restaurer",
+                "GET /espaces/e1/corbeille",
+                "POST /espaces/corbeille/restaurer",
+                "GET /espaces/e1",
+                "POST /espaces/e1/membres",
+                "DELETE /espaces/e1/membres/p1",
+                "POST /espaces/e1/quitter",
+                "POST /espaces/elements/f1/corbeille",
+                "POST /espaces/dossiers/d1/corbeille",
+            ),
+            vues,
+        )
+        assertTrue(t.recues[3].corps!!.contains("\"genre\":\"dossier\""))
     }
 
     @Test

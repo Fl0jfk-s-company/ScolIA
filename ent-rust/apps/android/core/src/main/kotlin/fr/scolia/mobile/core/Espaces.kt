@@ -8,8 +8,9 @@ import kotlinx.serialization.json.put
 
 // ---------- Espaces de travail des personnels (socle 32) ----------
 // Sources : `ent-db/src/espaces.rs`, `ent-api/src/espaces.rs`. Le mobile couvre le quotidien : parcourir, ouvrir ou
-// enregistrer un fichier, en envoyer un, créer un dossier, partager avec un collègue. Versions, corbeille, membres et
-// renommages restent sur le web. Le serveur reste juge ; les fichiers ne sont jamais mis en cache hors ligne.
+// enregistrer un fichier, en envoyer un, créer un dossier, partager avec un collègue, revenir à une version, mettre à
+// la corbeille et restaurer, gérer les membres. Vider la corbeille et renommer restent sur le web. Le serveur reste
+// juge ; les fichiers ne sont jamais mis en cache hors ligne.
 
 @Serializable
 data class EspaceTravail(
@@ -50,6 +51,37 @@ data class CollegueEspace(
     @SerialName("nom_affiche") val nomAffiche: String,
     val fonction: String? = null,
 )
+
+@Serializable
+data class VersionFichier(
+    val numero: Int,
+    @SerialName("auteur_nom") val auteurNom: String = "",
+    @SerialName("cree_le") val creeLe: String = "",
+    val commentaire: String? = null,
+    val taille: Long = 0,
+    val etat: String = "",
+    val courante: Boolean = false,
+)
+
+@Serializable
+data class LigneCorbeille(
+    /** `element` ou `dossier`, tel que la restauration l'attend. */
+    val genre: String,
+    val id: String,
+    val nom: String,
+    @SerialName("auteur_nom") val auteurNom: String = "",
+    @SerialName("purge_le") val purgeLe: String = "",
+)
+
+@Serializable
+data class MembreEspace(
+    @SerialName("personne_id") val personneId: String,
+    @SerialName("nom_affiche") val nomAffiche: String,
+    val role: String = "lecteur",
+)
+
+@Serializable
+data class DetailEspace(val espace: EspaceTravail, val membres: List<MembreEspace> = emptyList())
 
 @Serializable
 data class LienEspace(val url: String, val nom: String)
@@ -114,8 +146,11 @@ suspend fun ApiClient.creerDossierEspace(espaceId: String, parentId: String?, no
         cle = cle,
     )
 
-suspend fun ApiClient.octetsFichierEspace(elementId: String): Pair<String, ByteArray> {
-    val lien = get("/espaces/elements/${ApiClient.seg(elementId)}/telechargement", LienEspace.serializer())
+suspend fun ApiClient.octetsFichierEspace(elementId: String, version: Int? = null): Pair<String, ByteArray> {
+    val lien = get(
+        "/espaces/elements/${ApiClient.seg(elementId)}/telechargement" + (version?.let { "?version=$it" } ?: ""),
+        LienEspace.serializer(),
+    )
     return lien.nom to octetsSignes(lien.url)
 }
 
@@ -168,6 +203,61 @@ suspend fun ApiClient.partagerFichierEspace(elementId: String, personneId: Strin
         }.toString(),
         cle = cle,
     )
+}
+
+// ---------- Versions, corbeille, membres ----------
+
+suspend fun ApiClient.versionsFichierEspace(elementId: String): List<VersionFichier> =
+    get("/espaces/elements/${ApiClient.seg(elementId)}/versions", ListSerializer(VersionFichier.serializer()))
+
+/** La version choisie redevient la version courante (l'historique est gardé). */
+suspend fun ApiClient.restaurerVersionEspace(elementId: String, numero: Int, cle: String? = null) {
+    postSansReponse("/espaces/elements/${ApiClient.seg(elementId)}/versions/$numero/restaurer", cle = cle)
+}
+
+suspend fun ApiClient.mettreFichierCorbeille(elementId: String, cle: String? = null) {
+    postSansReponse("/espaces/elements/${ApiClient.seg(elementId)}/corbeille", cle = cle)
+}
+
+suspend fun ApiClient.mettreDossierCorbeille(dossierId: String, cle: String? = null) {
+    postSansReponse("/espaces/dossiers/${ApiClient.seg(dossierId)}/corbeille", cle = cle)
+}
+
+suspend fun ApiClient.corbeilleEspace(espaceId: String): List<LigneCorbeille> =
+    get("/espaces/${ApiClient.seg(espaceId)}/corbeille", ListSerializer(LigneCorbeille.serializer()))
+
+suspend fun ApiClient.restaurerCorbeilleEspace(ligne: LigneCorbeille, cle: String? = null) {
+    postSansReponse(
+        "/espaces/corbeille/restaurer",
+        buildJsonObject {
+            put("genre", ligne.genre)
+            put("id", ligne.id)
+        }.toString(),
+        cle = cle,
+    )
+}
+
+suspend fun ApiClient.detailEspace(espaceId: String): DetailEspace =
+    get("/espaces/${ApiClient.seg(espaceId)}", DetailEspace.serializer())
+
+/** `role` : `lecteur`, `contributeur` ou `animateur`. Sert aussi à changer le rôle d'un membre. */
+suspend fun ApiClient.ajouterMembreEspace(espaceId: String, personneId: String, role: String, cle: String? = null) {
+    postSansReponse(
+        "/espaces/${ApiClient.seg(espaceId)}/membres",
+        buildJsonObject {
+            put("personne_id", personneId)
+            put("role", role)
+        }.toString(),
+        cle = cle,
+    )
+}
+
+suspend fun ApiClient.retirerMembreEspace(espaceId: String, personneId: String, cle: String? = null) {
+    deleteSansReponse("/espaces/${ApiClient.seg(espaceId)}/membres/${ApiClient.seg(personneId)}", cle)
+}
+
+suspend fun ApiClient.quitterEspace(espaceId: String, cle: String? = null) {
+    postSansReponse("/espaces/${ApiClient.seg(espaceId)}/quitter", cle = cle)
 }
 
 // ---------- Module (registre) ----------
