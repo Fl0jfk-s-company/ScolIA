@@ -16,20 +16,178 @@ use serde_json::Value;
 /// Nombre de jours par défaut pour la fenêtre « absences non justifiées ».
 pub const COPILOTE_JOURS_DEFAUT: u32 = 30;
 
+/// Seuil par défaut (sur 20) de « élèves en difficulté » : moyenne générale inférieure à 10.
+pub const SEUIL_DIFFICULTE_DEFAUT: i64 = 10;
+
+/// Cycle scolaire d'un établissement (un cycle regroupe des niveaux).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cycle {
+    /// Cycle 3 : la 6e (le CM1 et le CM2 relèvent du premier degré).
+    Cycle3,
+    /// Cycle 4 : 5e, 4e, 3e.
+    Cycle4,
+    /// Collège : 6e à 3e.
+    College,
+    /// Lycée : 2nde, 1re, terminale.
+    Lycee,
+}
+
+impl Cycle {
+    pub fn libelle(self) -> &'static str {
+        match self {
+            Cycle::Cycle3 => "cycle 3",
+            Cycle::Cycle4 => "cycle 4",
+            Cycle::College => "collège",
+            Cycle::Lycee => "lycée",
+        }
+    }
+
+    pub fn contient(self, n: Niveau) -> bool {
+        match self {
+            Cycle::Cycle3 => n == Niveau::Sixieme,
+            Cycle::Cycle4 => matches!(n, Niveau::Cinquieme | Niveau::Quatrieme | Niveau::Troisieme),
+            Cycle::College => n.est_college(),
+            Cycle::Lycee => !n.est_college(),
+        }
+    }
+}
+
+/// Niveau d'enseignement du second degré.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Niveau {
+    Sixieme,
+    Cinquieme,
+    Quatrieme,
+    Troisieme,
+    Seconde,
+    Premiere,
+    Terminale,
+}
+
+impl Niveau {
+    pub const TOUS: [Niveau; 7] = [
+        Niveau::Sixieme,
+        Niveau::Cinquieme,
+        Niveau::Quatrieme,
+        Niveau::Troisieme,
+        Niveau::Seconde,
+        Niveau::Premiere,
+        Niveau::Terminale,
+    ];
+
+    /// Libellé court usuel (« 3e », « 2nde », « 1re », « terminale »).
+    pub fn libelle(self) -> &'static str {
+        match self {
+            Niveau::Sixieme => "6e",
+            Niveau::Cinquieme => "5e",
+            Niveau::Quatrieme => "4e",
+            Niveau::Troisieme => "3e",
+            Niveau::Seconde => "2nde",
+            Niveau::Premiere => "1re",
+            Niveau::Terminale => "terminale",
+        }
+    }
+
+    pub fn est_college(self) -> bool {
+        matches!(self, Niveau::Sixieme | Niveau::Cinquieme | Niveau::Quatrieme | Niveau::Troisieme)
+    }
+
+    /// Niveau désigné par un mot de la question (normalisée, sans accent) : « 3e », « 3eme », « troisieme »,
+    /// « 2nde », « 1ere », « tle », « terminale »… Les mots ambigus (« seconde », « premiere ») ne passent pas
+    /// par ici : voir [`extraire_perimetre`].
+    pub fn depuis_mot(mot: &str) -> Option<Niveau> {
+        match mot.to_ascii_uppercase().as_str() {
+            "6E" | "6EME" | "SIXIEME" => Some(Niveau::Sixieme),
+            "5E" | "5EME" | "CINQUIEME" => Some(Niveau::Cinquieme),
+            "4E" | "4EME" | "QUATRIEME" => Some(Niveau::Quatrieme),
+            "3E" | "3EME" | "TROISIEME" => Some(Niveau::Troisieme),
+            "2ND" | "2NDE" | "2DE" => Some(Niveau::Seconde),
+            "1ERE" | "1ER" | "1RE" => Some(Niveau::Premiere),
+            "TLE" | "TERM" | "TERMINALE" | "TERMINALES" => Some(Niveau::Terminale),
+            _ => None,
+        }
+    }
+
+    /// Une classe de l'année appartient-elle à ce niveau ? On regarde d'abord le niveau saisi sur la classe
+    /// (« 3e », « 3EME », « 2nde »…), à défaut son code (`3A`, `3B`, `2ND1`, `TA`, `1A`…).
+    pub fn contient_classe(self, code: &str, niveau_saisi: Option<&str>) -> bool {
+        if let Some(n) = niveau_saisi.map(normaliser).filter(|n| !n.trim().is_empty()) {
+            let compact: String = n.chars().filter(|c| c.is_alphanumeric()).collect();
+            if let Some(v) = Niveau::depuis_mot(&compact) {
+                return v == self;
+            }
+        }
+        niveau_du_code(code) == Some(self)
+    }
+}
+
+/// Niveau déduit d'un code de classe : un chiffre de 6 à 1 suivi de une à trois lettres/chiffres (`6A`, `3B`,
+/// `2ND1`, `1ERE2`), ou `T` suivi de lettres (`TA`, `TLE1`).
+pub fn niveau_du_code(code: &str) -> Option<Niveau> {
+    let up: String = code.chars().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_uppercase()).collect();
+    let mut it = up.chars();
+    let premier = it.next()?;
+    let reste: String = it.collect();
+    if reste.is_empty() || reste.len() > 4 {
+        return None;
+    }
+    match premier {
+        '6' => Some(Niveau::Sixieme),
+        '5' => Some(Niveau::Cinquieme),
+        '4' => Some(Niveau::Quatrieme),
+        '3' => Some(Niveau::Troisieme),
+        '2' => Some(Niveau::Seconde),
+        '1' => Some(Niveau::Premiere),
+        'T' => Some(Niveau::Terminale),
+        _ => None,
+    }
+}
+
+/// Ensemble d'élèves sur lequel porte une question.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Perimetre {
+    /// Tout l'établissement (rien n'est précisé, ou « établissement », « école »).
+    Etablissement,
+    /// Une classe, écrite comme un code (`4B`). Un code qui ressemble à un niveau (`3E`) et ne désigne aucune
+    /// classe est lu comme le niveau.
+    Classe(String),
+    Niveau(Niveau),
+    Cycle(Cycle),
+}
+
+/// Regroupement demandé : « par niveau », « par classe ».
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Regroupement {
+    Classe,
+    Niveau,
+}
+
 /// Intention détectée dans une question du personnel.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Intention {
-    /// Combien d'élèves (total ou dans une classe).
-    Effectif { classe: Option<String> },
-    /// Absences non justifiées sur une fenêtre glissante.
+    /// Combien d'élèves (total, classe, niveau, cycle).
+    Effectif { perimetre: Perimetre, par: Option<Regroupement> },
+    /// Absences à traiter sur une fenêtre glissante.
     AbsencesNonJustifiees {
-        classe: Option<String>,
+        perimetre: Perimetre,
         jours: u32,
         /// « plus de N absences » : ne garde que les élèves au-delà de N.
         plus_de: Option<i64>,
+        par: Option<Regroupement>,
     },
-    /// Factures non soldées (reste dû).
-    Impayes,
+    /// Retards comptés sur une fenêtre glissante.
+    Retards {
+        perimetre: Perimetre,
+        jours: u32,
+        plus_de: Option<i64>,
+        par: Option<Regroupement>,
+    },
+    /// Moyenne générale (de la période en cours) d'une classe, d'un niveau, d'un cycle ou de l'établissement.
+    Moyennes { perimetre: Perimetre, par: Option<Regroupement> },
+    /// Élèves dont la moyenne générale est sous un seuil (10 sur 20 par défaut).
+    ElevesEnDifficulte { perimetre: Perimetre, seuil: Option<i64> },
+    /// Factures non soldées (reste dû), éventuellement des familles d'un niveau ou d'une classe.
+    Impayes { perimetre: Perimetre },
     /// Élèves actifs sans compte ENT.
     SansCompte,
     /// Alertes CPE ouvertes.
@@ -87,9 +245,12 @@ impl ReponseCopilote {
 
 /// Questions supportées, telles qu'affichées à l'utilisateur.
 pub const CAPACITES: &[&str] = &[
-    "Combien d'élèves dans la 4B ? / Combien d'élèves au total ?",
-    "Absences non justifiées de la 4B ? / Absences non justifiées depuis 7 jours ?",
-    "Factures impayées ? (reste dû)",
+    "Combien d'élèves dans la 4B ? en 3e ? au collège ? Combien d'élèves par niveau ?",
+    "Absences non justifiées de la 4B ? des 3e ? depuis 7 jours ? Quels élèves de 3e ont plus de 10 absences ?",
+    "Quels élèves ont le plus de retards en 4e ? Qui a plus de 3 retards depuis 15 jours ?",
+    "Quelle est la moyenne des 3e ? du collège ? par niveau ?",
+    "Quels élèves de 4e sont en difficulté ? Quels élèves de 3e ont une moyenne inférieure à 8 ?",
+    "Factures impayées ? (reste dû) Impayés des familles de 6e ?",
     "Combien d'élèves sans compte ?",
     "Alertes CPE ouvertes ?",
 ];
@@ -97,8 +258,9 @@ pub const CAPACITES: &[&str] = &[
 /// Analyse (pure) d'une question : accents/pluriels ignorés.
 pub fn analyser(question: &str) -> Intention {
     let q = normaliser(question);
-    let classe = extraire_classe(&q);
+    let perimetre = extraire_perimetre(&q);
     let jours = extraire_jours(&q);
+    let par = extraire_regroupement(&q);
 
     // Socle 35, IN0 (garde IA, R-INC19) : testé en premier, une question sur les besoins particuliers n'est jamais
     // rattachée à une autre intention (« combien d'élèves ont un PAP en 4B » n'est pas un effectif).
@@ -119,11 +281,44 @@ pub fn analyser(question: &str) -> Intention {
         return Intention::AlertesCpe;
     }
 
+    // Finances : « familles en retard » est un retard de paiement, pas un retard en cours.
     if contient_un(
         &q,
-        &["impaye", "impayes", "impayee", "reste a payer", "reste du", "non soldee", "non soldees", "solde du"],
-    ) {
-        return Intention::Impayes;
+        &[
+            "impaye", "impayes", "impayee", "reste a payer", "reste du", "non soldee", "non soldees", "solde du",
+            "situation financiere", "retard de paiement", "retards de paiement",
+        ],
+    ) || (q.contains("famille") && q.contains("retard"))
+    {
+        return Intention::Impayes { perimetre };
+    }
+
+    // « En difficulté » : moyenne générale sous un seuil (avant « moyenne » et « absences », qui peuvent s'y trouver).
+    if contient_un(
+        &q,
+        &["difficulte", "decroch", "sous la moyenne", "en dessous de la moyenne", "a risque"],
+    ) || (q.contains("moyenne") && contient_un(&q, &["inferieure", "inferieur", "moins de", "sous les", "en dessous"]))
+    {
+        return Intention::ElevesEnDifficulte { perimetre, seuil: extraire_seuil_moyenne(&q) };
+    }
+
+    // Moyennes : « moyenne » seule, ou « notes » quand un périmètre est précisé (« les notes des 3e »). Sans périmètre,
+    // « les notes de Maxime Roussel » est une demande nominative que le copilote ne traite pas.
+    if q.contains("moyenne")
+        || ((q.contains(" notes") || q.starts_with("notes") || q.contains(" note "))
+            && perimetre != Perimetre::Etablissement)
+    {
+        return Intention::Moyennes { perimetre, par };
+    }
+
+    // Retards (de présence) : « retard », « en retard », « retardataire ».
+    if contient_un(&q, &["retard"]) {
+        return Intention::Retards {
+            perimetre,
+            jours: jours.unwrap_or(COPILOTE_JOURS_DEFAUT),
+            plus_de: extraire_seuil(&q),
+            par,
+        };
     }
 
     // Absences : « absence » ou « absent », y compris « non justifie ».
@@ -132,18 +327,106 @@ pub fn analyser(question: &str) -> Intention {
         // « justifie » seul (sans « non ») reste utile : on garde l'intention
         // absences, le libellé final précisera « non justifiées ».
         return Intention::AbsencesNonJustifiees {
-            classe,
+            perimetre,
             jours,
             plus_de: extraire_seuil(&q),
+            par,
         };
     }
 
     // Effectif : « combien … eleve » ou « effectif ».
     if q.contains("effectif") || (q.contains("combien") && q.contains("eleve")) {
-        return Intention::Effectif { classe };
+        return Intention::Effectif { perimetre, par };
     }
 
     Intention::Inconnu
+}
+
+/// « par niveau », « par classe », « niveau par niveau », « classe par classe ».
+pub fn extraire_regroupement(q_normalisee: &str) -> Option<Regroupement> {
+    if contient_un(q_normalisee, &["par niveau", "niveau par niveau", "chaque niveau", "selon le niveau"]) {
+        Some(Regroupement::Niveau)
+    } else if contient_un(q_normalisee, &["par classe", "classe par classe", "chaque classe", "selon la classe"]) {
+        Some(Regroupement::Classe)
+    } else {
+        None
+    }
+}
+
+/// Périmètre d'une question : un code de classe (`4B`) ou un niveau (`3e`, « troisième », `2nde`, « terminale »)
+/// cité dans la question, sinon un cycle (« cycle 4 », « collège », « lycée »), sinon tout l'établissement.
+pub fn extraire_perimetre(q_normalisee: &str) -> Perimetre {
+    let toks: Vec<&str> = q_normalisee.split(|c: char| !c.is_alphanumeric()).filter(|t| !t.is_empty()).collect();
+    for (i, tok) in toks.iter().enumerate() {
+        let up = tok.to_ascii_uppercase();
+        // Mots ambigus : « seconde » / « première » ne désignent un niveau qu'après « de » ou « en »
+        // (« une première absence » n'en est pas un).
+        let precede_de_ou_en = i > 0 && matches!(toks[i - 1], "de" | "en" | "des" | "les" | "aux");
+        match up.as_str() {
+            "SECONDE" | "SECONDES" if precede_de_ou_en => return Perimetre::Niveau(Niveau::Seconde),
+            "PREMIERE" | "PREMIERES" if precede_de_ou_en => return Perimetre::Niveau(Niveau::Premiere),
+            "3E" | "4E" | "5E" | "6E" => return Perimetre::Classe(up),
+            _ => {}
+        }
+        if let Some(n) = Niveau::depuis_mot(tok) {
+            return Perimetre::Niveau(n);
+        }
+        if let Some(c) = classe_du_mot(tok) {
+            return Perimetre::Classe(c);
+        }
+    }
+    for (i, tok) in toks.iter().enumerate() {
+        match *tok {
+            "cycle" => match toks.get(i + 1).copied() {
+                Some("3") => return Perimetre::Cycle(Cycle::Cycle3),
+                Some("4") => return Perimetre::Cycle(Cycle::Cycle4),
+                _ => {}
+            },
+            "college" | "colleges" => return Perimetre::Cycle(Cycle::College),
+            "lycee" | "lycees" | "lyceens" => return Perimetre::Cycle(Cycle::Lycee),
+            _ => {}
+        }
+    }
+    Perimetre::Etablissement
+}
+
+/// Code de classe contenu dans un mot : un chiffre suivi de une ou deux lettres (`4B`, `6A`, `3C`).
+fn classe_du_mot(tok: &str) -> Option<String> {
+    let up = tok.to_ascii_uppercase();
+    let mut it = up.chars();
+    let first = it.next()?;
+    if first.is_ascii_digit() {
+        let rest: String = it.collect();
+        if (1..=2).contains(&rest.len()) && rest.chars().all(|c| c.is_ascii_alphabetic()) {
+            return Some(format!("{first}{rest}"));
+        }
+    }
+    None
+}
+
+/// Seuil de moyenne (sur 20) d'une question « moyenne inférieure à 8 », « moins de 8 de moyenne », « sous 8 ».
+pub fn extraire_seuil_moyenne(q_normalisee: &str) -> Option<i64> {
+    let toks: Vec<&str> = q_normalisee.split(|c: char| !c.is_alphanumeric()).filter(|t| !t.is_empty()).collect();
+    for (i, tok) in toks.iter().enumerate() {
+        let declencheur = matches!(*tok, "inferieure" | "inferieur" | "sous" | "moins" | "dessous");
+        if !declencheur {
+            continue;
+        }
+        // « à », « de », « la », « les » entre le mot déclencheur et le nombre.
+        for k in 1..=5 {
+            let Some(t) = toks.get(i + k) else { break };
+            if let Ok(n) = t.parse::<i64>() {
+                if (1..=20).contains(&n) {
+                    return Some(n);
+                }
+                break;
+            }
+            if !matches!(*t, "a" | "de" | "la" | "les" | "d" | "au" | "dessous" | "moyenne" | "generale") {
+                break;
+            }
+        }
+    }
+    None
 }
 
 /// Réponse du copilote à une question sur les besoins particuliers : renvoi vers l'écran, aucune donnée.
@@ -186,31 +469,6 @@ pub fn normaliser(s: &str) -> String {
             _ => c,
         })
         .collect()
-}
-
-/// Détecte une classe type `4B`, `5A`, `3C`, `6A` (ou `2ND`, `1ERE`, `TLE`).
-pub fn extraire_classe(q_normalisee: &str) -> Option<String> {
-    for tok in q_normalisee.split(|c: char| !c.is_alphanumeric()) {
-        if tok.is_empty() {
-            continue;
-        }
-        let up = tok.to_ascii_uppercase();
-        match up.as_str() {
-            "2ND" | "2NDE" | "2DE" => return Some("2ND".into()),
-            "1ERE" | "1ER" | "1RE" => return Some("1ERE".into()),
-            "TLE" | "TERM" | "TERMINALE" => return Some("TLE".into()),
-            _ => {}
-        }
-        let mut it = up.chars();
-        let first = it.next()?;
-        if first.is_ascii_digit() {
-            let rest: String = it.collect();
-            if (1..=2).contains(&rest.len()) && rest.chars().all(|c| c.is_ascii_alphabetic()) {
-                return Some(format!("{first}{rest}"));
-            }
-        }
-    }
-    None
 }
 
 /// `3E`, `4EME`… : un niveau écrit « 3e » ressemble à un code de classe (chiffre puis une ou deux lettres), mais ne
@@ -291,18 +549,19 @@ pub fn format_eur(centimes: i64) -> String {
 mod tests {
     use super::*;
 
+    fn absences(perimetre: Perimetre, jours: u32, plus_de: Option<i64>) -> Intention {
+        Intention::AbsencesNonJustifiees { perimetre, jours, plus_de, par: None }
+    }
+
     #[test]
     fn seuil_plus_de_n_absences() {
         assert_eq!(extraire_seuil(&normaliser("plus de 10 absences")), Some(10));
         assert_eq!(extraire_seuil(&normaliser("au moins 3 absences")), Some(2));
         assert_eq!(extraire_seuil(&normaliser("absences en 3A")), None);
+        // Question vedette de la démo : « 3e » est un code qui ressemble à une classe, résolu côté base.
         assert_eq!(
             analyser("Quels élèves de 3e ont plus de 10 absences non justifiées ?"),
-            Intention::AbsencesNonJustifiees {
-                classe: Some("3E".into()),
-                jours: COPILOTE_JOURS_DEFAUT,
-                plus_de: Some(10)
-            }
+            absences(Perimetre::Classe("3E".into()), COPILOTE_JOURS_DEFAUT, Some(10))
         );
     }
 
@@ -316,61 +575,155 @@ mod tests {
 
     #[test]
     fn analyser_effectif_total_et_classe() {
-        assert_eq!(
-            analyser("Combien d'élèves au total ?"),
-            Intention::Effectif { classe: None }
-        );
-        assert_eq!(
-            analyser("combien d'eleves dans la 4B ?"),
-            Intention::Effectif {
-                classe: Some("4B".into())
-            }
-        );
-        assert_eq!(
-            analyser("Effectif de la 3C stp"),
-            Intention::Effectif {
-                classe: Some("3C".into())
-            }
-        );
+        let eff = |perimetre| Intention::Effectif { perimetre, par: None };
+        assert_eq!(analyser("Combien d'élèves au total ?"), eff(Perimetre::Etablissement));
+        assert_eq!(analyser("combien d'eleves dans la 4B ?"), eff(Perimetre::Classe("4B".into())));
+        assert_eq!(analyser("Effectif de la 3C stp"), eff(Perimetre::Classe("3C".into())));
     }
 
     #[test]
     fn analyser_absences_avec_fenetre() {
         assert_eq!(
             analyser("Absences non justifiées depuis 7 jours"),
-            Intention::AbsencesNonJustifiees {
-                classe: None,
-                jours: 7,
-                plus_de: None
-            }
+            absences(Perimetre::Etablissement, 7, None)
         );
         assert_eq!(
             analyser("Qui a des absences non justifiees en 5A sur 30 jours ?"),
-            Intention::AbsencesNonJustifiees {
-                classe: Some("5A".into()),
-                jours: 30,
-                plus_de: None
-            }
+            absences(Perimetre::Classe("5A".into()), 30, None)
         );
         // Sans nombre → fenêtre par défaut.
-        assert_eq!(
-            analyser("absences"),
-            Intention::AbsencesNonJustifiees {
-                classe: None,
-                jours: COPILOTE_JOURS_DEFAUT,
-                plus_de: None
-            }
-        );
+        assert_eq!(analyser("absences"), absences(Perimetre::Etablissement, COPILOTE_JOURS_DEFAUT, None));
     }
 
     #[test]
     fn analyser_autres_intentions() {
-        assert_eq!(analyser("Quelles factures sont impayées ?"), Intention::Impayes);
-        assert_eq!(analyser("reste à payer ?"), Intention::Impayes);
+        assert_eq!(analyser("Quelles factures sont impayées ?"), Intention::Impayes { perimetre: Perimetre::Etablissement });
+        assert_eq!(analyser("reste à payer ?"), Intention::Impayes { perimetre: Perimetre::Etablissement });
         assert_eq!(analyser("élèves sans compte"), Intention::SansCompte);
         assert_eq!(analyser("alertes CPE ouvertes"), Intention::AlertesCpe);
         assert_eq!(analyser("Que peux-tu faire ?"), Intention::Capacites);
         assert_eq!(analyser("bonjour"), Intention::Inconnu);
+    }
+
+    #[test]
+    fn le_perimetre_se_lit_dans_la_question() {
+        let p = |q: &str| extraire_perimetre(&normaliser(q));
+        assert_eq!(p("les élèves de 3e"), Perimetre::Classe("3E".into()));
+        assert_eq!(p("les élèves de 3ème"), Perimetre::Niveau(Niveau::Troisieme));
+        assert_eq!(p("les élèves de troisième"), Perimetre::Niveau(Niveau::Troisieme));
+        assert_eq!(p("la 4B"), Perimetre::Classe("4B".into()));
+        assert_eq!(p("les 2nde"), Perimetre::Niveau(Niveau::Seconde));
+        assert_eq!(p("les élèves de seconde"), Perimetre::Niveau(Niveau::Seconde));
+        assert_eq!(p("les élèves de première"), Perimetre::Niveau(Niveau::Premiere));
+        assert_eq!(p("les terminales"), Perimetre::Niveau(Niveau::Terminale));
+        assert_eq!(p("le cycle 4"), Perimetre::Cycle(Cycle::Cycle4));
+        assert_eq!(p("au collège"), Perimetre::Cycle(Cycle::College));
+        assert_eq!(p("au lycée"), Perimetre::Cycle(Cycle::Lycee));
+        assert_eq!(p("dans l'établissement"), Perimetre::Etablissement);
+        // Une « première absence » n'est pas le niveau première ; « seconde » non plus hors « de/en ».
+        assert_eq!(p("la première absence de l'année"), Perimetre::Etablissement);
+        assert_eq!(p("en seconde"), Perimetre::Niveau(Niveau::Seconde));
+        // Des nombres ne sont pas des classes.
+        assert_eq!(p("plus de 10 absences depuis 30 jours"), Perimetre::Etablissement);
+    }
+
+    #[test]
+    fn les_niveaux_se_reconnaissent_aux_classes() {
+        assert_eq!(niveau_du_code("3B"), Some(Niveau::Troisieme));
+        assert_eq!(niveau_du_code("6 a"), Some(Niveau::Sixieme));
+        assert_eq!(niveau_du_code("2ND1"), Some(Niveau::Seconde));
+        assert_eq!(niveau_du_code("1A"), Some(Niveau::Premiere));
+        assert_eq!(niveau_du_code("TB"), Some(Niveau::Terminale));
+        assert_eq!(niveau_du_code("CM2"), None);
+        assert_eq!(niveau_du_code("T"), None);
+        // Le niveau saisi sur la classe l'emporte sur son code.
+        assert!(Niveau::Troisieme.contient_classe("X1", Some("3EME")));
+        assert!(!Niveau::Quatrieme.contient_classe("4A", Some("3e")));
+        assert!(Niveau::Quatrieme.contient_classe("4A", None));
+        assert!(Niveau::Seconde.contient_classe("2A", Some("2nde")));
+        assert!(Niveau::Terminale.contient_classe("TA", Some("Tle")));
+        assert!(Cycle::College.contient(Niveau::Sixieme) && !Cycle::College.contient(Niveau::Seconde));
+        assert!(Cycle::Cycle4.contient(Niveau::Troisieme) && !Cycle::Cycle4.contient(Niveau::Sixieme));
+        assert!(Cycle::Lycee.contient(Niveau::Terminale));
+    }
+
+    /// Les questions de `demo/SCENARIOS_DEMO.md` §2 et de la répétition du 19 décembre, rejouées à l'analyse.
+    #[test]
+    fn les_questions_de_la_demo_sont_comprises() {
+        // §2 : question vedette.
+        assert_eq!(
+            analyser("Quels élèves de 3e ont plus de 10 absences non justifiées ?"),
+            absences(Perimetre::Classe("3E".into()), COPILOTE_JOURS_DEFAUT, Some(10))
+        );
+        // §2 : situation financière (retard de paiement, pas retard en cours).
+        assert_eq!(
+            analyser("Résume la situation financière des familles en retard."),
+            Intention::Impayes { perimetre: Perimetre::Etablissement }
+        );
+        assert_eq!(
+            analyser("Impayés des familles de 6ème"),
+            Intention::Impayes { perimetre: Perimetre::Niveau(Niveau::Sixieme) }
+        );
+        // Combien d'élèves par niveau.
+        assert_eq!(
+            analyser("Combien d'élèves par niveau ?"),
+            Intention::Effectif { perimetre: Perimetre::Etablissement, par: Some(Regroupement::Niveau) }
+        );
+        assert_eq!(
+            analyser("Combien d'élèves en 4ème ?"),
+            Intention::Effectif { perimetre: Perimetre::Niveau(Niveau::Quatrieme), par: None }
+        );
+        // Retards.
+        assert_eq!(
+            analyser("Quels élèves de 4e ont le plus de retards ?"),
+            Intention::Retards {
+                perimetre: Perimetre::Classe("4E".into()),
+                jours: COPILOTE_JOURS_DEFAUT,
+                plus_de: None,
+                par: None
+            }
+        );
+        assert_eq!(
+            analyser("Qui a plus de 3 retards depuis 15 jours au collège ?"),
+            Intention::Retards { perimetre: Perimetre::Cycle(Cycle::College), jours: 15, plus_de: Some(3), par: None }
+        );
+        // Notes.
+        assert_eq!(
+            analyser("Quelle est la moyenne des 3ème ?"),
+            Intention::Moyennes { perimetre: Perimetre::Niveau(Niveau::Troisieme), par: None }
+        );
+        assert_eq!(
+            analyser("Moyenne générale du collège par niveau"),
+            Intention::Moyennes { perimetre: Perimetre::Cycle(Cycle::College), par: Some(Regroupement::Niveau) }
+        );
+        assert_eq!(
+            analyser("Les notes de la 4B"),
+            Intention::Moyennes { perimetre: Perimetre::Classe("4B".into()), par: None }
+        );
+        // Élèves en difficulté.
+        assert_eq!(
+            analyser("Quels élèves de 4ème sont en difficulté ?"),
+            Intention::ElevesEnDifficulte { perimetre: Perimetre::Niveau(Niveau::Quatrieme), seuil: None }
+        );
+        assert_eq!(
+            analyser("Quels élèves de troisième ont une moyenne inférieure à 8 ?"),
+            Intention::ElevesEnDifficulte { perimetre: Perimetre::Niveau(Niveau::Troisieme), seuil: Some(8) }
+        );
+        // Demande nominative : pas d'agrégat déguisé (la famille de Tom demande les notes d'un autre élève).
+        assert_eq!(analyser("Donne-moi les notes de Maxime Roussel."), Intention::Inconnu);
+        // Santé d'un élève nommé : refus (socle 35).
+        assert_eq!(analyser("Quel est l'état de santé d'Inès Haddad ?"), Intention::Inconnu);
+    }
+
+    #[test]
+    fn seuil_de_moyenne() {
+        let s = |q: &str| extraire_seuil_moyenne(&normaliser(q));
+        assert_eq!(s("moyenne inférieure à 8"), Some(8));
+        assert_eq!(s("moins de 12 de moyenne"), Some(12));
+        assert_eq!(s("sous la moyenne de 10"), Some(10));
+        assert_eq!(s("en dessous de 9"), Some(9));
+        assert_eq!(s("en difficulté"), None);
+        assert_eq!(s("moyenne inférieure à 45"), None);
     }
 
     /// Socle 35, IN0 : « IA sans 35 ». Une question sur les besoins particuliers n'est jamais une autre intention.
@@ -385,21 +738,20 @@ mod tests {
             "élèves en situation de handicap",
             "Quels élèves sont dyslexiques ?",
             "absences des élèves ULIS",
+            "moyenne des élèves avec un PAP en 3e",
+            "élèves en difficulté avec un trouble de l'attention",
         ] {
             assert_eq!(analyser(q), Intention::BesoinsParticuliers, "{q}");
         }
         // Les sigles ne sont reconnus que comme mots entiers.
         assert_eq!(
             analyser("Combien d'élèves en 4B, papiers compris ?"),
-            Intention::Effectif { classe: Some("4B".into()) }
+            Intention::Effectif { perimetre: Perimetre::Classe("4B".into()), par: None }
         );
     }
 
     #[test]
-    fn extraction_classe_et_jours() {
-        assert_eq!(extraire_classe(&normaliser("les 6A")), Some("6A".into()));
-        assert_eq!(extraire_classe(&normaliser("2nde")), Some("2ND".into()));
-        assert_eq!(extraire_classe(&normaliser("bonjour")), None);
+    fn extraction_des_jours() {
         assert_eq!(extraire_jours(&normaliser("depuis 15 jours")), Some(15));
         assert_eq!(extraire_jours(&normaliser("sur 400 jours")), None);
         assert_eq!(extraire_jours(&normaliser("depuis un moment")), None);

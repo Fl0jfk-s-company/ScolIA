@@ -12,6 +12,7 @@
 //!
 //! Aucun nom de famille : un tiers se désigne par son numéro ; le nom d'un tiers famille n'est donné qu'avec `facturation.lire`.
 
+use crate::comptabilite_cloture::DATE_COMPTABLE;
 use crate::comptabilite::{compte_par_numero, compteur_suivant, entite_id};
 use crate::internat_nuit::{conflit, db, refus};
 use crate::service::{EntDbError, PgEnt};
@@ -458,6 +459,22 @@ impl PgEnt {
             return Err(refus("ligne inconnue"));
         }
         let (compte, tiers, entite) = (rows[0].compte_id, rows[0].tiers_id, rows[0].entite_id);
+        let close: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_cg_ecriture_ligne l \
+               JOIN ent_cg_ecriture e ON e.etablissement_id = l.etablissement_id AND e.id = l.ecriture_id \
+               JOIN ent_cg_exercice x ON x.etablissement_id = e.etablissement_id AND x.id = e.exercice_id AND x.etat = 'clos' \
+              WHERE l.etablissement_id = $1 AND l.id = ANY($2))",
+        )
+        .bind(etab)
+        .bind(&ids)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if close {
+            return Err(conflit(
+                "exercice clos : lettrer la ligne d'à-nouveaux de l'exercice suivant",
+            ));
+        }
         if rows.iter().any(|r| r.etat != "validee") {
             return Err(refus("seules les lignes d'écritures validées se lettrent"));
         }
@@ -526,6 +543,22 @@ impl PgEnt {
         };
         if deja.is_some() {
             return Err(conflit("lettrage déjà délettré"));
+        }
+        // Un lot entièrement dans des exercices clos reste lettré : ses lignes n'ont pas été reportées à nouveau.
+        let ouvert: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_cg_lettrage_ligne m \
+               JOIN ent_cg_ecriture_ligne l ON l.etablissement_id = m.etablissement_id AND l.id = m.ligne_id \
+               JOIN ent_cg_ecriture e ON e.etablissement_id = l.etablissement_id AND e.id = l.ecriture_id \
+               JOIN ent_cg_exercice x ON x.etablissement_id = e.etablissement_id AND x.id = e.exercice_id AND x.etat <> 'clos' \
+              WHERE m.etablissement_id = $1 AND m.lettrage_id = $2)",
+        )
+        .bind(etab)
+        .bind(lot)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if !ouvert {
+            return Err(conflit("exercice clos : ce lettrage ne se défait plus"));
         }
         sqlx::query(
             "UPDATE ent_cg_ecriture_ligne SET lettrage_code = NULL, lettre_le = NULL WHERE etablissement_id = $1 AND lettrage_code = $2 \
@@ -1068,12 +1101,12 @@ async fn soldes_scolia(
     au: Option<NaiveDate>,
 ) -> Result<BTreeMap<String, (String, i64, i64)>, EntDbError> {
     let l: Vec<(String, String, i64, i64)> = sqlx::query_as(
-        "SELECT c.numero, c.libelle, COALESCE(sum(l.debit_centimes - l.credit_centimes), 0)::BIGINT, count(*)::BIGINT \
+        &format!("SELECT c.numero, c.libelle, COALESCE(sum(l.debit_centimes - l.credit_centimes), 0)::BIGINT, count(*)::BIGINT \
            FROM ent_cg_ecriture_ligne l \
            JOIN ent_cg_ecriture e ON e.etablissement_id = l.etablissement_id AND e.id = l.ecriture_id \
            JOIN ent_cg_compte c ON c.etablissement_id = l.etablissement_id AND c.id = l.compte_id \
-          WHERE l.etablissement_id = $1 AND e.exercice_id = $2 AND e.etat = 'validee' AND ($3::DATE IS NULL OR e.date_ecriture <= $3) \
-          GROUP BY c.numero, c.libelle ORDER BY c.numero",
+          WHERE l.etablissement_id = $1 AND e.exercice_id = $2 AND e.etat = 'validee' AND ($3::DATE IS NULL OR {d} <= $3) \
+          GROUP BY c.numero, c.libelle ORDER BY c.numero", d = DATE_COMPTABLE),
     )
     .bind(etab)
     .bind(exercice)
@@ -1190,7 +1223,7 @@ async fn dossier(
     #[allow(clippy::type_complexity)]
     let l: Vec<(String, String, i64, i64, i64, i64, Option<String>, Option<String>, Option<DateTime<Utc>>, Option<DateTime<Utc>>, Option<i64>)> = sqlx::query_as(
         "SELECT c.numero, c.libelle, count(*)::BIGINT, COALESCE(sum(l.debit_centimes - l.credit_centimes), 0)::BIGINT, \
-                count(*) FILTER (WHERE e.piece_ref IS NULL OR btrim(e.piece_ref) = '')::BIGINT, \
+                count(*) FILTER (WHERE (e.piece_ref IS NULL OR btrim(e.piece_ref) = '') AND e.origine_type IS DISTINCT FROM 'cg_a_nouveaux')::BIGINT, \
                 count(*) FILTER (WHERE l.lettrage_code IS NULL AND (c.nature = 'tiers_collectif' OR c.classe = 4))::BIGINT, \
                 r.statut, r.commentaire, r.prepare_le, r.revu_le, r.solde_au_visa_centimes \
            FROM ent_cg_ecriture_ligne l \

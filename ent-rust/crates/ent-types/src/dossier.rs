@@ -72,6 +72,12 @@ pub struct ResponsableDto {
     pub peut_autoriser_sorties: bool,
     pub est_payeur: bool,
     pub part_paiement: Option<i16>,
+    /// Paie seul pour cet enfant : son compte et ses factures sont à part de ceux du foyer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paie_seul: bool,
+    /// Ne paie pas, mais voit les factures du payeur de son foyer pour cet enfant.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub partage_finances: bool,
     /// Groupes de champs fermés pour ce lecteur sur cette personne, avec la raison (lot A1) :
     /// un champ vide n'est jamais ambigu (absent ≠ masqué). Les valeurs masquées sont neutres.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -307,12 +313,18 @@ pub struct SuspensionBody {
 pub struct PayeurPartDto {
     pub lien_id: Uuid,
     pub part: i16,
+    /// `true` : cette personne paie seule, avec son propre compte ; `false` : son foyer paie. Absent : inchangé.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seul: Option<bool>,
 }
 
-/// Corps de `PUT /dossier/eleves/{id}/payeurs` : liste complète (vide = aucun payeur).
+/// Corps de `PUT /dossier/eleves/{id}/payeurs` : liste complète des payeurs de cet enfant.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PayeursBody {
     pub payeurs: Vec<PayeurPartDto>,
+    /// Liens qui ne paient pas mais voient les factures du payeur de leur foyer (liste complète). Absent : inchangé.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partages: Option<Vec<Uuid>>,
 }
 
 /// Contact d'urgence / personne autorisée à récupérer l'élève.
