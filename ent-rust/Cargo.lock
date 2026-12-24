@@ -621,6 +621,7 @@ dependencies = [
  "ent-auth",
  "ent-bank",
  "ent-brain",
+ "ent-courriers",
  "ent-db-noyau",
  "ent-discipline",
  "ent-dsn",
