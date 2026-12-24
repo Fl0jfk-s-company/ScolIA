@@ -78,6 +78,9 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/accords/{id}/consulter"),
     ("POST", "/accords/{id}/code"),
     ("POST", "/accords/{id}/repondre"),
+    ("POST", "/orientation/lien/{id}/consulter"),
+    ("POST", "/orientation/lien/{id}/code"),
+    ("POST", "/orientation/lien/{id}/fiche"),
 ];
 const HANDLERS_PUBLICS: &[&str] = &["ui_page"];
 

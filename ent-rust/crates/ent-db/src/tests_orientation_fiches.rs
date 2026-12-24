@@ -794,6 +794,20 @@ async fn responsable_sans_compte_et_silence_constate() {
     ent.orientation_remise_main_propre_for_actor(etab, adm, ADM, c.fiche, RemiseSaisieDto { titulaire: personne, piece: PDF.into() }, t)
         .await
         .unwrap();
+    // La pièce signée va au tiroir administratif : ni l'autre responsable ni l'élève ne l'ouvrent.
+    let pieces: Vec<_> = ent
+        .list_documents_meta_eleve_for_actor(etab, adm, ADM, c.eleve)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|(d, _)| d)
+        .filter(|d| d.source == "orientation")
+        .collect();
+    assert!(!pieces.is_empty());
+    for d in &pieces {
+        assert!(!ent.actor_can_read_document(etab, p1, PAR, d).await.unwrap(), "{}", d.titre);
+        assert!(ent.actor_can_read_document(etab, adm, ADM, d).await.unwrap());
+    }
     let f = vu(longtemps).await.unwrap();
     assert_eq!(f.statut, "delai_passe");
     assert!(f.actions.constater);
@@ -901,6 +915,11 @@ async fn second_responsable_protege() {
         .await
         .unwrap();
     assert!(!lire(p1).await.unwrap().actions.retirer_appel && lire(p2).await.unwrap().actions.retirer_appel);
+    // Le motif de l'appel n'est relu que par son auteur et l'établissement ; l'autre voit que l'appel existe.
+    let motif = |f: FicheDto| f.appel.expect("appel visible").motif_famille;
+    assert_eq!(motif(lire(p1).await.unwrap()), "");
+    assert_eq!(motif(lire(p2).await.unwrap()), "Je conteste");
+    assert_eq!(motif(ent.orientation_dialogue_fiche_for_actor(etab, dir, DIR, c.fiche, apres).await.unwrap()), "Je conteste");
     assert!(interdit(ent.orientation_appel_retirer_for_actor(etab, p1, PAR, c.fiche, None, apres).await));
     ent.orientation_appel_retirer_for_actor(etab, p2, PAR, c.fiche, None, apres).await.unwrap();
 
@@ -929,4 +948,94 @@ async fn second_responsable_protege() {
         .await
         .unwrap();
     assert_eq!(f.depots[0].etat_accord, "en_attente_second");
+}
+
+/// Le dernier lien personnel envoyé à `to` : (identifiant, jeton) lus dans le fragment de l'adresse.
+fn lien_recu(ent: &PgEnt, to: &str) -> (Uuid, String) {
+    let corps = ent
+        .mailer()
+        .dry_run_corps()
+        .into_iter()
+        .rev()
+        .find(|(a, _, c)| a == to && c.contains("/web/fiche-orientation#l="))
+        .unwrap_or_else(|| panic!("aucun lien envoyé à {to}"))
+        .2;
+    let q = corps.split("/web/fiche-orientation#l=").nth(1).unwrap();
+    let id = q.split('&').next().unwrap();
+    let jeton = q.split("&j=").nth(1).unwrap().split_whitespace().next().unwrap();
+    (Uuid::parse_str(id).unwrap(), jeton.to_string())
+}
+
+/// Un responsable sans compte lit la fiche par son lien, sans pouvoir rien faire ; le lien meurt avec les droits, la
+/// fiche ou le réglage.
+#[tokio::test]
+async fn lien_personnel_en_lecture_seule() {
+    let Some((mut ent, cast)) = labo().await else {
+        return;
+    };
+    ent.install_mail_dry_run();
+    let (etab, dir, p1, p2) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.parent_lea.user_id,
+        cast.parent_tom.user_id,
+    );
+    let t = Utc::now();
+    let c = cadre(&ent, etab, dir, p1, p2, t).await;
+    let pool = ent.pool_verif();
+    let (personne, lien_famille) = (Uuid::new_v4(), Uuid::new_v4());
+    let mel = format!("sans.compte.{}@example.test", &personne.simple().to_string()[..8]);
+    sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom, prenom, email) VALUES ($1,$2,'Dialogue','Alex',$3)")
+        .bind(personne).bind(etab).bind(&mel).execute(pool).await.unwrap();
+    sqlx::query("INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, personne_id, lien, autorite_parentale) VALUES ($1,$2,$3,$4,'tuteur',true)")
+        .bind(lien_famille).bind(etab).bind(c.eleve).bind(personne).execute(pool).await.unwrap();
+
+    let e = ent
+        .orientation_envoyer_for_actor(etab, dir, DIR, c.campagne, None, false, t)
+        .await
+        .unwrap();
+    assert_eq!(e.liens, 1);
+    let (id, jeton) = lien_recu(&ent, &mel);
+
+    // Avant le code : rien qui désigne l'enfant ; un jeton faux ne passe pas ; le lien expire.
+    let p = ent.orientation_lien_consulter(etab, id, &jeton, t).await.unwrap();
+    assert!(!format!("{p:?}").contains("Camille"));
+    assert!(refus(ent.orientation_lien_consulter(etab, id, "faux", t).await));
+    assert!(refus(ent.orientation_lien_fiche(etab, id, &jeton, "000000", t).await));
+    assert!(refus(ent.orientation_lien_consulter(etab, id, &jeton, t + Duration::days(15)).await));
+
+    ent.orientation_lien_code(etab, id, &jeton, t).await.unwrap();
+    let code = super::tests_inscriptions_i3_i4::dernier_code(&ent, &mel);
+    let vue = ent.orientation_lien_fiche(etab, id, &jeton, &code, t).await.unwrap();
+    assert!(vue.eleve_nom.contains("Camille"));
+    assert_eq!(vue.actions, Default::default(), "lecture seule");
+    let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM orn_information i JOIN orn_depot d ON d.id = i.depot_id WHERE d.fiche_id = $1")
+        .bind(c.fiche).fetch_one(pool).await.unwrap();
+    assert_eq!(n, 0, "lire par lien ne vaut pas information");
+
+    // Cinq codes faux éteignent le code, même juste ensuite.
+    let faux = if code == "111111" { "222222" } else { "111111" };
+    for _ in 0..5 {
+        assert!(refus(ent.orientation_lien_fiche(etab, id, &jeton, faux, t).await));
+    }
+    assert!(refus(ent.orientation_lien_fiche(etab, id, &jeton, &code, t).await));
+
+    // Droits suspendus : le lien meurt aussitôt.
+    sqlx::query("UPDATE ent_eleve_lien SET suspendu_le = now(), suspension_motif = 'test' WHERE id = $1")
+        .bind(lien_famille).execute(pool).await.unwrap();
+    assert!(refus(ent.orientation_lien_consulter(etab, id, &jeton, t).await));
+    sqlx::query("UPDATE ent_eleve_lien SET suspendu_le = NULL WHERE id = $1")
+        .bind(lien_famille).execute(pool).await.unwrap();
+
+    // Réglage décoché, puis fiche retirée : le lien est coupé.
+    let mut r = ent.orientation_campagne_reglages_for_actor(etab, dir, DIR, c.campagne).await.unwrap();
+    assert!(r.lien_sans_compte);
+    r.lien_sans_compte = false;
+    ent.orientation_campagne_regler_for_actor(etab, dir, DIR, c.campagne, r.clone()).await.unwrap();
+    assert!(refus(ent.orientation_lien_consulter(etab, id, &jeton, t).await));
+    r.lien_sans_compte = true;
+    ent.orientation_campagne_regler_for_actor(etab, dir, DIR, c.campagne, r).await.unwrap();
+    ent.orientation_lien_consulter(etab, id, &jeton, t).await.unwrap();
+    ent.orientation_fiche_retirer_for_actor(etab, dir, DIR, c.fiche, "parti".into()).await.unwrap();
+    assert!(refus(ent.orientation_lien_consulter(etab, id, &jeton, t).await));
 }

@@ -383,7 +383,7 @@ async fn assurer_accords_tx(
     Ok(())
 }
 
-async fn nom_etablissement_tx(conn: &mut PgConnection, etab: Uuid) -> Result<String, EntDbError> {
+pub(crate) async fn nom_etablissement_tx(conn: &mut PgConnection, etab: Uuid) -> Result<String, EntDbError> {
     let n: Option<String> = sqlx::query_scalar("SELECT nom FROM ent_etablissement WHERE id = $1")
         .bind(etab)
         .fetch_optional(conn)

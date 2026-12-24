@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use crate::auth::EntSession;
 use crate::routes::map_db;
+use crate::tenant::{mode_tenant, ModeTenant, TenantHote};
 use crate::AppState;
 
 type Res<T> = Result<T, (StatusCode, String)>;
@@ -127,6 +128,10 @@ pub fn routes() -> Router<AppState> {
             get(document),
         )
         .layer(axum::middleware::map_response(sans_cache))
+        // Responsable sans compte : le lien personnel tient lieu d'identité pour lire, rien d'autre.
+        .route("/orientation/lien/{id}/consulter", post(lien_consulter))
+        .route("/orientation/lien/{id}/code", post(lien_code))
+        .route("/orientation/lien/{id}/fiche", post(lien_fiche))
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
@@ -861,4 +866,69 @@ async fn document(
         ],
         octets,
     ))
+}
+
+// ───────────────────────────── Lien personnel, sans compte : lecture seule ─────────────────────────────
+
+fn lien_invalide() -> (StatusCode, String) {
+    (StatusCode::BAD_REQUEST, "lien invalide ou expiré".into())
+}
+
+/// Établissement du lien : celui de l'adresse ; à défaut (mode souple), celui du lien.
+async fn etab_lien(st: &AppState, tenant: &TenantHote, id: Uuid) -> Res<Uuid> {
+    if let Some(e) = tenant.etablissement_id {
+        return Ok(e);
+    }
+    if mode_tenant() == ModeTenant::Strict {
+        return Err(lien_invalide());
+    }
+    st.ent
+        .etablissement_du_lien_orientation(id)
+        .await
+        .map_err(map_db)?
+        .ok_or_else(lien_invalide)
+}
+
+async fn lien_consulter(
+    State(st): State<AppState>,
+    tenant: TenantHote,
+    Path(id): Path<Uuid>,
+    Json(b): Json<JetonLienBody>,
+) -> Res<impl IntoResponse> {
+    let e = etab_lien(&st, &tenant, id).await?;
+    let v = st
+        .ent
+        .orientation_lien_consulter(e, id, &b.jeton, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(v)))
+}
+
+async fn lien_code(
+    State(st): State<AppState>,
+    tenant: TenantHote,
+    Path(id): Path<Uuid>,
+    Json(b): Json<JetonLienBody>,
+) -> Res<StatusCode> {
+    let e = etab_lien(&st, &tenant, id).await?;
+    st.ent
+        .orientation_lien_code(e, id, &b.jeton, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn lien_fiche(
+    State(st): State<AppState>,
+    tenant: TenantHote,
+    Path(id): Path<Uuid>,
+    Json(b): Json<CodeLienBody>,
+) -> Res<impl IntoResponse> {
+    let e = etab_lien(&st, &tenant, id).await?;
+    let v = st
+        .ent
+        .orientation_lien_fiche(e, id, &b.jeton, &b.code, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(v)))
 }

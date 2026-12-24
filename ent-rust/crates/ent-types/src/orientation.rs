@@ -153,6 +153,9 @@ pub struct ReglagesCampagneDto {
     /// Accepter, faire appel ou retirer un appel exige une connexion par passkey de moins de cinq minutes (R-B27).
     #[serde(default = "oui")]
     pub passkey_exigee: bool,
+    /// Envoyer aux responsables sans compte un lien personnel pour lire la fiche.
+    #[serde(default = "oui")]
+    pub lien_sans_compte: bool,
 }
 
 fn oui() -> bool {
@@ -170,6 +173,32 @@ pub struct EnvoiDto {
     pub envoyes: i64,
     /// Élèves pour lesquels aucun compte n'a pu être prévenu (à saisir sur papier).
     pub sans_destinataire: Vec<String>,
+    /// Fiches pour lesquelles au moins un lien personnel est parti (responsable sans compte).
+    #[serde(default)]
+    pub liens: i64,
+}
+
+// ───────────── Lien personnel d'un responsable sans compte : lecture seule, aucune session ─────────────
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct JetonLienBody {
+    pub jeton: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CodeLienBody {
+    pub jeton: String,
+    pub code: String,
+}
+
+/// Ce qu'un lien dit **avant** le code : rien qui désigne l'enfant.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LienPublicDto {
+    pub etablissement: String,
+    pub campagne: String,
+    /// `demande_provisoire`, `demande_definitive` ou `decision`.
+    pub etape: String,
+    pub expire_le: DateTime<Utc>,
 }
 
 /// Une ligne du tableau de la campagne.

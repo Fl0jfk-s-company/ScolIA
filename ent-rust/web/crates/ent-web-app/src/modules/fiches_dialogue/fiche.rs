@@ -98,7 +98,7 @@ fn Contenu(f: FicheDto, ecriture: Ecriture) -> impl IntoView {
 }
 
 #[component]
-fn Calendrier(f: FicheDto) -> impl IntoView {
+pub(super) fn Calendrier(f: FicheDto) -> impl IntoView {
     view! {
         <details>
             <summary>"Calendrier de la campagne"</summary>
@@ -291,7 +291,7 @@ fn Saisie(f: FicheDto, etape: String, ecriture: Ecriture) -> impl IntoView {
 }
 
 #[component]
-fn Historique(f: FicheDto) -> impl IntoView {
+pub(super) fn Historique(f: FicheDto) -> impl IntoView {
     (!f.depots.is_empty()).then(|| view! {
         <section class="fgc-section">
             <h3 class="vs-sous-titre">"Vœux enregistrés"</h3>
@@ -495,7 +495,7 @@ async fn preuve_passkey(
 }
 
 #[component]
-fn Decision(f: FicheDto, ecriture: Ecriture) -> impl IntoView {
+pub(super) fn Decision(f: FicheDto, ecriture: Ecriture) -> impl IntoView {
     let id = f.id;
     let repondre = f.actions.repondre_decision;
     let exigee = f.actions.preuve_passkey;
@@ -691,7 +691,7 @@ fn Appel(f: FicheDto, a: AppelDto, ecriture: Ecriture) -> impl IntoView {
         <section class="fgc-section">
             <h3 class="vs-sous-titre">"Appel"</h3>
             <p><Badge libelle=libelle_etat_appel(&a.etat) ton=TonEtat::Avertissement/> " demandé le " {date_heure_paris(a.demande_le)}</p>
-            <p>"Motif de la famille : " {a.motif_famille}</p>
+            {(!a.motif_famille.is_empty()).then(|| view! { <p>"Motif de la famille : " {a.motif_famille}</p> })}
             <p>{f.procedure_appel.clone()}</p>
             {a.commission.map(|c| view! { <p>"Commission : " {c} {a.commission_le.map(|d| format!(" le {}", date_fr(d)))}</p> })}
             {a.issue.map(|i| view! { <p>"Issue : " {if i == "reformee" { "décision réformée" } else { "décision maintenue" }} {a.destination.map(|d| format!(" ({d})"))}</p> })}

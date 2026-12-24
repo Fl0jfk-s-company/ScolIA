@@ -180,6 +180,9 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
         "/accords/{id}/consulter" => r("ACCORD_CONSULTER", Some(Quota::new(30, 900)), Some(Quota::new(20, 900)), Some("jeton")),
         "/accords/{id}/code" => r("ACCORD_CODE", Some(Quota::new(10, 900)), Some(Quota::new(5, 900)), Some("jeton")),
         "/accords/{id}/repondre" => r("ACCORD_REPONDRE", Some(Quota::new(20, 900)), Some(Quota::new(10, 900)), Some("jeton")),
+        "/orientation/lien/{id}/consulter" => r("ORIENTATION_LIEN_CONSULTER", Some(Quota::new(30, 900)), Some(Quota::new(20, 900)), Some("jeton")),
+        "/orientation/lien/{id}/code" => r("ORIENTATION_LIEN_CODE", Some(Quota::new(10, 900)), Some(Quota::new(5, 900)), Some("jeton")),
+        "/orientation/lien/{id}/fiche" => r("ORIENTATION_LIEN_FICHE", Some(Quota::new(40, 900)), Some(Quota::new(20, 900)), Some("jeton")),
         "/auth/oidc/{slug}/start" => r("OIDC_START", Some(Quota::new(30, 300)), None, None),
         // Vérification publique des documents (socle 7, D3) : un code de 60 bits ne se devine pas, mais la page est
         // publique ; seau par IP (le dépôt de fichier, plus lourd, est plus strict).
