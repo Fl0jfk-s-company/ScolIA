@@ -23,6 +23,7 @@ mod assiduite_as5;
 // Socle 32 (espaces de travail), lots ET0 et ET1.
 pub mod espaces;
 mod espaces_contenu;
+pub mod espaces_cours;
 mod espaces_partages;
 mod espaces_quota;
 mod espaces_service;
@@ -95,6 +96,7 @@ pub mod examens_ex9;
 pub mod examens_ex14;
 pub mod examens_ex15;
 pub mod examens_ex16;
+pub mod examens_ex13;
 pub mod orientation_or1;
 pub mod orientation_or2;
 pub mod orientation_or3;
@@ -190,6 +192,8 @@ pub mod bourses_b6;
 pub mod brouillons;
 pub mod bourses_b4;
 pub mod competences_c3;
+pub mod competences_c3b;
+pub mod competences_c3c;
 #[cfg(all(test, feature = "labo"))]
 mod tests_evaluations;
 #[cfg(all(test, feature = "labo"))]
@@ -285,6 +289,10 @@ mod tests_restauration_r5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r5_menus;
 #[cfg(all(test, feature = "labo"))]
+mod tests_competences_c3b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_competences_c3c;
+#[cfg(all(test, feature = "labo"))]
 mod tests_bulletins_b0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_documents_d0;
@@ -293,8 +301,11 @@ pub mod formulaires;
 pub mod accords;
 mod accords_service;
 pub mod accords_fo3;
+pub mod accords_fo8;
 pub mod frm_moteur;
 mod frm_service;
+pub mod frm_anonyme;
+pub mod frm_resultats;
 pub mod frm_reponse;
 mod accords_verifier;
 pub mod notifications;
@@ -441,6 +452,18 @@ mod tests_rgpd_g3a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_g5;
 #[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g6a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g6b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g6c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g10;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g11;
+#[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_g3a_correctifs;
 #[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_g9;
@@ -463,7 +486,11 @@ mod tests_formulaires_fo0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_accords_fo1;
 #[cfg(all(test, feature = "labo"))]
+mod tests_accords_fo8;
+#[cfg(all(test, feature = "labo"))]
 mod tests_formulaires_fo2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_formulaires_fo4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_accords_fo3;
 #[cfg(all(test, feature = "labo"))]
@@ -643,6 +670,7 @@ mod conseils_b4;
 mod accueil_ac1;
 mod accueil_ac2;
 mod accueil_ac4;
+mod fiche_rentree;
 mod accueil_ac3;
 mod internat_securite;
 mod internat_sorties;
@@ -735,6 +763,10 @@ pub mod paiements_porte_monnaie;
 pub mod paiements_reglement;
 pub mod paiements_remise;
 pub mod personnels_depart;
+pub mod auto_taches;
+pub mod automatismes;
+pub mod regles_auto;
+pub mod regles_auto_db;
 pub mod periscolaire;
 pub mod periscolaire_suites;
 pub mod personnels_planning;
@@ -801,6 +833,13 @@ pub(crate) use ent_db_noyau::oidc_repo;
 mod pra;
 pub mod conservation;
 pub mod conservation_regles;
+pub mod conservation_moteur;
+pub mod conservation_sortie;
+pub mod conservation_ports_ent;
+pub mod conservation_effacement;
+pub mod conservation_lots;
+pub mod conservation_execution;
+pub mod conservation_fin;
 pub mod droits_demandes;
 pub mod conformite_aipd;
 pub mod droits_extrait;
@@ -1307,6 +1346,8 @@ mod tests_assiduite_as5;
 mod tests_espaces_et0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_espaces_et1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_espaces_et2;
 #[cfg(test)]
 mod garde_espaces;
 #[cfg(test)]
@@ -1452,6 +1493,10 @@ mod tests_examens_ex15;
 #[cfg(all(test, feature = "labo"))]
 mod tests_examens_ex16;
 #[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex18;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex13;
+#[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in7a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in7b;
@@ -1535,6 +1580,8 @@ mod tests_accueil_ac2;
 mod tests_accueil_ac3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_accueil_ac4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_fiche_rentree;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh0;
 #[cfg(all(test, feature = "labo"))]
@@ -1682,6 +1729,8 @@ mod tests_eleve_revue_securite;
 mod tests_eleve_e9;
 #[cfg(test)]
 mod tests_voyages_v0a;
+#[cfg(test)]
+mod tests_automatismes;
 #[cfg(all(test, feature = "labo"))]
 mod tests_portail_p1;
 #[cfg(all(test, feature = "labo"))]
@@ -1777,9 +1826,8 @@ mod integration_tests {
         if assert_local_postgres_url(&url).is_err() {
             panic!("ENT_DATABASE_URL must be local — refus de lancer L1 sur un hôte distant");
         }
-        let mut ent = PgEnt::connect(&url).await.expect("connect local");
+        let ent = PgEnt::connect(&url).await.expect("connect local");
         ent.migrate().await.expect("migrate");
-        ent.install_brain_p0();
         Some(ent)
     }
 
@@ -1853,11 +1901,9 @@ mod integration_tests {
             .expect("old");
         assert!(!in_6a.iter().any(|e| e.id == eleve.id));
 
-        let brain = ent.brain().expect("brain installed");
-        assert!(brain
-            .journal
-            .types()
-            .contains(&"scolarite.classe_changed".to_string()));
+        let evenements: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_metier_event WHERE etablissement_id = $1 AND type = 'scolarite.classe_changed'")
+            .bind(etab).fetch_one(ent.pool_verif()).await.expect("outbox");
+        assert!(evenements >= 1);
 
         let other = Uuid::new_v4();
         assert!(ent.get_eleve(other, eleve.id).await.expect("x").is_none());

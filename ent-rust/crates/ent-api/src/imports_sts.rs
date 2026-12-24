@@ -110,6 +110,13 @@ async fn traiter(
         }
     }
 
+    if lecture.rapport.annee.is_none() {
+        notes.push(
+            "Le fichier n'indique pas son année scolaire de façon lisible : il sera appliqué à l'année courante, vérifiez que c'est la bonne."
+                .into(),
+        );
+    }
+
     // Sans année dans le fichier, « autre année » viserait en silence l'année courante.
     if b.annee_differente_autorisee && lecture.rapport.annee.is_none() {
         return Err(refus(

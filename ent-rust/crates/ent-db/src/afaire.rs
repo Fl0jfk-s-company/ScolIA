@@ -43,6 +43,8 @@ pub enum Var {
     Montant,
     /// Sensible (C2) : un motif ne figure jamais dans l'index.
     Motif,
+    /// Texte neutre fixé par une règle de l'établissement (socle 31) : validé à la rédaction, relu à la validation.
+    Libelle,
 }
 
 impl Var {
@@ -56,6 +58,7 @@ impl Var {
             Self::Nombre => "nombre",
             Self::Montant => "montant",
             Self::Motif => "motif",
+            Self::Libelle => "libelle",
         }
     }
     pub fn depuis_code(c: &str) -> Option<Self> {
@@ -68,13 +71,14 @@ impl Var {
             "nombre" => Self::Nombre,
             "montant" => Self::Montant,
             "motif" => Self::Motif,
+            "libelle" => Self::Libelle,
             _ => return None,
         })
     }
     /// Sensibilité C0 à C3 (IA_COEUR §7.2).
     pub fn sensibilite(self) -> u8 {
         match self {
-            Self::Prenom => 1,
+            Self::Prenom | Self::Libelle => 1,
             Self::Montant | Self::Motif => 2,
             _ => 0,
         }
@@ -302,6 +306,22 @@ pub const NATURES: &[NatureDeclaree] = &[
         ..BASE
     },
     NatureDeclaree {
+        code: "dos.fiche_rentree",
+        socle: 4,
+        objet_type: "fiche_rentree",
+        gabarit: "Fiche de rentrée à remplir",
+        variables: &[],
+        destinataires: "le titulaire de l'autorité parentale dont c'est la fiche (une tâche par titulaire, tous ses enfants)",
+        cardinalite: Cardinalite::ParResponsable,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: Some(72),
+        action: Some(ActionDeclaree::Lien { libelle: "Remplir la fiche", lien: "/web/fiche-rentree" }),
+        file_repli: FILE_JUSTIFICATIFS,
+        public_famille: true,
+        ..BASE
+    },
+    NatureDeclaree {
         code: "vs.trancher_justificatif",
         socle: 12,
         objet_type: "absence",
@@ -385,6 +405,21 @@ pub const NATURES: &[NatureDeclaree] = &[
         file_repli: FILE_DECISIONS,
         escalade: Some(EscaladeDeclaree { delai_heures: 168, file: FILE_ADMIN }),
         // Ouverte par l'escalade du 29 lui-même : pas de source à rapprocher.
+        derivee: false,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "regles.tache",
+        socle: 31,
+        objet_type: "regle",
+        gabarit: "{libelle}",
+        variables: &[Var::Libelle],
+        destinataires: "désignés par la règle de l'établissement (direction ou personne nommée) ; direction à défaut",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: Some(7),
+        action: Some(ActionDeclaree::Lien { libelle: "Examiner", lien: "/web/a-faire" }),
+        file_repli: FILE_DECISIONS,
+        // Produite par une règle (socle 31) à partir d'un fait : pas de source à rapprocher.
         derivee: false,
         ..BASE
     },

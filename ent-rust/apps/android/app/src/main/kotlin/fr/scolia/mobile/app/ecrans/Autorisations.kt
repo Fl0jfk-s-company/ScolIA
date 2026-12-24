@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -44,7 +45,12 @@ import fr.scolia.mobile.core.Autorisations
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.MesAccordsSujet
+import fr.scolia.mobile.core.AccordRenouvellement
 import fr.scolia.mobile.core.MonAccord
+import fr.scolia.mobile.core.Renouvellement
+import fr.scolia.mobile.core.SujetRenouvellement
+import fr.scolia.mobile.core.planRenouvellement
+import fr.scolia.mobile.core.reprendreChoix
 import fr.scolia.mobile.core.deciderAccord
 import fr.scolia.mobile.core.mesAccords
 import fr.scolia.mobile.core.retirerAccord
@@ -60,13 +66,38 @@ fun EcranAutorisations(modele: AppModele) {
     val client = modele.client!!
     var ouvert by remember { mutableStateOf<Pair<MesAccordsSujet, MonAccord>?>(null) }
     var version by remember { mutableIntStateOf(0) }
+    var reprise by remember { mutableStateOf<Pair<SujetRenouvellement, AccordRenouvellement>?>(null) }
     val courant = ouvert
     if (courant != null) {
         EcranDecision(modele, courant.first, courant.second, retour = { ouvert = null; version++ })
         return
     }
+    val aReprendre = reprise
+    if (aReprendre != null) {
+        EcranReprise(modele, aReprendre.first, aReprendre.second, retour = { reprise = null; version++ })
+        return
+    }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Autorisations")
+        // Renouvellement de rentrée (socle 18, FO8) : reprendre en un geste, après relecture, ce qui était accordé l'an dernier.
+        Chargeur(version, modele::sessionPerdue, {
+            Lecture(client.planRenouvellement(), false, System.currentTimeMillis())
+        }) { plan, _ ->
+            plan.campagne?.message?.let { Text(it, Modifier.testTag("renouvellement-message")) }
+            if (Renouvellement.aRenouveler(plan) > 0) {
+                Text("À reprendre pour la rentrée", style = MaterialTheme.typography.titleMedium)
+                plan.sujets.forEach { s ->
+                    s.accords.forEach { a ->
+                        Card(Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable(role = Role.Button) { reprise = s to a }.testTag("renouveler-${a.objetCode}-${s.eleveId.orEmpty()}")) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("${a.libelle} · ${s.prenom}", style = MaterialTheme.typography.titleMedium)
+                                Text("Reprendre mes choix de l'an dernier", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        }
         Chargeur(version, modele::sessionPerdue, {
             Lecture(client.mesAccords(), false, System.currentTimeMillis())
         }) { sujets, _ ->
@@ -190,5 +221,82 @@ private fun EcranDecision(modele: AppModele, s: MesAccordsSujet, a: MonAccord, r
             },
             dismissButton = { TextButton(enabled = !envoi, onClick = { confirmer = false; retirer = false }) { Text("Annuler") } },
         )
+    }
+}
+
+/**
+ * Reprise des choix de l'an dernier (socle 18, FO8) : la famille voit le texte en vigueur et celui de l'an dernier, coche
+ * qu'elle a lu, puis reprend en un geste ce qu'elle avait accordé. Un usage nouveau ou un refus n'est jamais repris : le
+ * serveur le refuse, et l'écran ne les envoie pas.
+ */
+@Composable
+private fun EcranReprise(modele: AppModele, s: SujetRenouvellement, a: AccordRenouvellement, retour: () -> Unit) {
+    val client = modele.client!!
+    var lu by remember { mutableStateOf(false) }
+    var envoi by remember { mutableStateOf(false) }
+    var erreur by remember { mutableStateOf<String?>(null) }
+    var resultat by remember { mutableStateOf<String?>(null) }
+    val portee = rememberCoroutineScope()
+
+    fun lancer() {
+        envoi = true
+        portee.launch {
+            erreur = null
+            try {
+                val c = Renouvellement.corps(a, s.eleveId)
+                modele.cles.executer(Renouvellement.intention(c)) { k -> client.reprendreChoix(c, k) }
+                resultat = Renouvellement.RESULTAT
+            } catch (e: ErreurApi.NonAuthentifie) {
+                modele.sessionPerdue()
+            } catch (e: ErreurApi.AppliTropAncienne) {
+                MiseAJour.exiger(e.message)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: ErreurApi.HorsLigne) {
+                erreur = Autorisations.MESSAGE_COUPURE
+            } catch (e: Exception) {
+                erreur = e.message
+            } finally {
+                envoi = false
+            }
+        }
+    }
+
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = retour, modifier = Modifier.heightIn(min = 48.dp)) { Text("‹ Autorisations") }
+        Titre(a.libelle)
+        Text("Pour ${s.prenom}")
+        val r = resultat
+        if (r != null) {
+            Card(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("renouvellement-resultat")) {
+                Text(r, Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
+            }
+            Button(onClick = retour, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Retour aux autorisations") }
+            return@Column
+        }
+        if (a.texteProvisoire) Text("Ce texte est provisoire : l'établissement doit encore le confirmer.", color = MaterialTheme.colorScheme.error)
+        Text("Texte en vigueur (version ${a.versionCourante})", style = MaterialTheme.typography.titleSmall)
+        Text(a.texte, Modifier.testTag("renouvellement-texte"))
+        a.textePrecedent?.let {
+            Text("Texte de l'an dernier (version ${a.versionPrecedente ?: 0})", style = MaterialTheme.typography.titleSmall)
+            Text(it)
+        }
+        a.usages.forEach { u ->
+            Text("${u.libelle} : ${Renouvellement.libelleStatut(u.statut)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text("Les points nouveaux ne sont jamais repris : décidez-les à part.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(value = lu, role = Role.Checkbox, enabled = !envoi, onValueChange = { lu = it }).testTag("renouvellement-lu"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(checked = lu, onCheckedChange = null)
+            Text(Renouvellement.CONFIRMATION, Modifier.padding(start = 8.dp))
+        }
+        MessageErreur(erreur)
+        Button(
+            onClick = { lancer() },
+            enabled = !envoi && lu && Renouvellement.usagesAReprendre(a).isNotEmpty(),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("renouvellement-reprendre"),
+        ) { Text("Reprendre mes choix de l'an dernier") }
     }
 }

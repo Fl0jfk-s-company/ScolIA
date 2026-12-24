@@ -838,6 +838,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::messagerie_m2_m4::routes());
     let r = r.merge(crate::internat::routes());
     let r = r.merge(crate::accueil::routes());
+    // Socle 4, lot A8 : fiche de rentrée des familles (`fiche_rentree.rs`).
+    let r = r.merge(crate::fiche_rentree::routes());
     // Socle 33, lot VI1c : visio, salle d'un rendez-vous (`visio.rs`).
     let r = r.merge(crate::visio::routes());
     // Socle 42, lot V0c : prestataires, devis, commandes, avenants, boîte de réception (`voyages_achats.rs`).
@@ -946,6 +948,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::examens_ex14::routes());
     let r = r.merge(crate::examens_ex15::routes());
     let r = r.merge(crate::examens_ex16::routes());
+    let r = r.merge(crate::examens_ex13::routes());
     let r = r.merge(crate::orientation_or1::routes());
     let r = r.merge(crate::orientation_or2::routes());
     let r = r.merge(crate::orientation_or3::routes());
@@ -1027,6 +1030,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::competences_c2::routes());
     let r = r.merge(crate::competences_c7::routes());
     let r = r.merge(crate::competences_c3::routes());
+    let r = r.merge(crate::competences_c3b::routes());
+    let r = r.merge(crate::competences_c3c::routes());
     let r = r.merge(crate::bourses_b0::routes());
     let r = r.merge(crate::pilotage::routes());
     let r = r.merge(crate::postbac::routes());
@@ -1061,6 +1066,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::personnels_revue::routes());
     // Départ guidé d'un agent (socle 6, lot P7 : `personnels_depart.rs`).
     let r = r.merge(crate::personnels_depart::routes());
+    // Automatismes (socle 31, lot AU2 : `automatismes.rs`).
+    let r = r.merge(crate::automatismes::routes());
     // Périscolaire et transports (socle 43, lots P0 et T0 : `periscolaire.rs`).
     let r = r.merge(crate::periscolaire::routes());
     // Planning de service des personnels non enseignants (socle 6, lot P15a : `personnels_planning.rs`).
@@ -1106,6 +1113,8 @@ pub fn router() -> Router<AppState> {
     // Socle 51, lots PBA9 et PBA10 : suivi de l'apprenti, livret, dérogations de travaux réglementés (routes avec session).
     let r = r.merge(crate::apprentissage_suivi::routes());
     let r = r.merge(crate::apprentissage_contrats::routes());
+    let r = r.merge(crate::postbac_statut::routes());
+    let r = r.merge(crate::postbac_crous::routes());
     // Socle 51, PBA9 : routes PUBLIQUES du maître d'apprentissage (jeton de lien nominatif ; liste fermée de la matrice).
     let r = r.merge(crate::apprentissage_maitre::routes());
     // Socle 11, lot MB3a : associations de domaine des applis mobiles (production comprise).

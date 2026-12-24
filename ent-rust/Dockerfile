@@ -16,6 +16,10 @@ WORKDIR /app
 #   docker build --build-arg GIT_SHA="$(git rev-parse HEAD)" …
 ARG GIT_SHA=dev
 # `rust:slim` fournit gcc + libc pour les crates à composants natifs (ring).
+# aws-lc-sys (TLS post-quantique, crate ent-tls) se compile avec cmake.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends cmake \
+    && rm -rf /var/lib/apt/lists/*
 COPY . .
 # Production : SANS la feature `labo` (L4) — ni /labo/bootstrap, ni /auth/register
 # libre, ni mot de passe public dans le binaire. Ne JAMAIS ajouter `--features labo` ici.

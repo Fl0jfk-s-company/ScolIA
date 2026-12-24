@@ -467,6 +467,15 @@ pub mod types {
     pub const ACCUEIL_ALERTE_DECLENCHEE: &str = "accueil.alerte_declenchee";
     /// Alerte de mise en sûreté levée (AC4).
     pub const ACCUEIL_ALERTE_LEVEE: &str = "accueil.alerte_levee";
+    // Socle 4, lot A8 : fiche de rentrée. Identifiants et compteurs ; jamais de nom, de coordonnée ni de remarque.
+    /// Campagne de fiche de rentrée ouverte (année, nombre de fiches).
+    pub const FICHE_RENTREE_OUVERTE: &str = "fiche_rentree.ouverte";
+    /// Campagne de fiche de rentrée close.
+    pub const FICHE_RENTREE_CLOSE: &str = "fiche_rentree.close";
+    /// Fiche envoyée par un titulaire (fiche, campagne, nombre de sections modifiées).
+    pub const FICHE_RENTREE_ENVOYEE: &str = "fiche_rentree.envoyee";
+    /// Fiche traitée par le secrétariat.
+    pub const FICHE_RENTREE_TRAITEE: &str = "fiche_rentree.traitee";
     // Socle 41, palier I8 : rentrée et installation. Identifiants, codes, dates et compteurs ; jamais de nom.
     /// Campagne d'installation configurée (année, nombre de jours et de créneaux, capacité, fenêtre).
     pub const INTERNAT_INSTALLATION_CONFIGUREE: &str = "internat.installation_configuree";

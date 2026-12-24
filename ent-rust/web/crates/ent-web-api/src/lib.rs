@@ -20,6 +20,7 @@ mod absences_personnels;
 mod absences_personnels_hrcd;
 mod absences_personnels_rattrapages;
 mod acces_traces;
+mod accords_renouvellement;
 mod afaire;
 mod agenda;
 mod appel;
@@ -57,6 +58,9 @@ mod demandes;
 mod discipline_d1;
 mod discipline_d2;
 mod discipline_d3;
+mod discipline_d4;
+mod discipline_d8;
+mod discipline_d9;
 mod discipline_vs;
 mod documents_coffre;
 mod documents_courrier;
@@ -64,24 +68,30 @@ mod dossier;
 mod dossier_moi;
 mod droits_moteur;
 mod edt;
+mod edt_publication;
 mod edt_s2;
 mod edt_t13;
 mod eleves;
 mod eleves_qualite;
 mod evaluations;
 mod evaluations_v10;
+mod evaluations_v11;
 mod evaluations_v14;
 mod evaluations_v15;
 mod evaluations_v16;
 mod evaluations_v3;
 mod evaluations_v3f;
+mod evaluations_v4;
+mod evaluations_v4b;
 mod evaluations_v6;
 mod evaluations_v7;
 mod evaluations_v8;
 mod examens;
 mod examens_centre;
 mod examens_certifs_ceremonie;
+mod examens_resultats;
 mod examens_speciales;
+mod fiche_rentree;
 mod finances;
 mod finances_comptes;
 pub mod finances_grilles;
@@ -114,8 +124,11 @@ mod paiements_surendettement;
 mod paiements_virements;
 mod personnels_annuaire;
 mod personnels_arrivee;
+mod personnels_delegations;
 mod personnels_invitation;
 mod postbac;
+mod postbac_bts;
+mod structure_lieux;
 mod suivi;
 pub use orientation::{
     ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri,
@@ -138,6 +151,7 @@ pub use personnels_invitation::SaisieAcceptation;
 mod absences_boursiers;
 mod alertes_suivi;
 mod appel_hors_ligne;
+mod automatismes;
 mod dispenses_presence;
 mod dossier_annuel;
 pub mod internat;
@@ -168,6 +182,7 @@ mod personnels_missions;
 mod personnels_moi;
 mod personnels_repartition;
 mod personnels_revue;
+mod personnels_services;
 mod personnels_types_mission;
 pub mod pilotage;
 mod portail;
@@ -220,6 +235,7 @@ pub use dossier_annuel::{
     TYPES_EVENEMENT_DOSSIER,
 };
 pub use droits_moteur::DroitEffectif;
+pub use edt_publication::bloquants_de;
 pub use edt_s2::{
     chemin_semaine, conflits_de, AbsenceRhApi, CibleSemaine, DeclarationAbsenceRh, SalleApi,
 };
@@ -242,6 +258,7 @@ pub use ent_types::sante::{
     PersonneUrgenceDto, PlanifierReunionBody, ProtocoleSanteDto, PublierContrainteBody,
     ReunionEquipeDto, ReviserDispositifBody, SignaturePaiDto, SignerPaiBody,
 };
+pub use evaluations_v4::MatiereCatalogue;
 pub use examens_centre::{
     ChaineEpreuveDto, IndicateursExamensDto, LigneTableauBordDto, OuvertureEnveloppesDto, PurgeDto,
     ReceptionSujetsDto, RemiseCopiesDto, SessionExamenDto, SuiviCentreDto, TableauBordExamensDto,
@@ -249,6 +266,10 @@ pub use examens_centre::{
 pub use examens_certifs_ceremonie::{
     CeremonieDto, CertificationRefDto, LigneListeDto, ListeImprimableDto, MonInvitationDto,
     MonPassageDto, NouveauPassageDto, NouvelleCeremonieDto, PassageDto,
+};
+pub use examens_resultats::{
+    BilanLotDto, DiplomeDto, LigneResultatDto, LotResultatsDto, MonResultatDto, RejetDto,
+    ResultatOfficielDto,
 };
 pub use examens_speciales::{
     ChefOeuvreDto, CritereDto, CritereGrilleDto, DemandePlanningDto, FraudeDetailDto, FraudeDto,
@@ -362,10 +383,16 @@ pub use finances_comptes::{
 };
 pub use inscriptions::ClientPreinscription;
 pub use postbac::{
-    BeneficeBts, CandidatBts, CfaPartenaire, Choix, ClasseBts, Colle, Colloscope, ConventionCpge,
+    AnneeCrousApi, BeneficeBts, CandidatBts, CandidatProposeBts, CfaPartenaire, Choix, ClasseBts,
+    Colle, Colloscope, ConventionCpge, DemandeJustificatifApi, DemandeSuivieApi,
     DetailReferentielBts, EffectifStatut, EpreuveBts, EtudiantNonInscrit, HabilitationBts,
-    HeuresColleur, MembreTrinome, ModeApercuBts, NoteColle, OffreRotation, PublicationBts,
-    ReferencesPostbac, ReferentielBts, SousPublic, Trinome, UnitePostbac,
+    HeuresColleur, LigneCrousApi, ListeCrousApi, MembreTrinome, ModeApercuBts, NoteColle,
+    OffreRotation, PeriodeStatutApi, PropositionRepriseApi, PublicationBts, ReferencesPostbac,
+    ReferentielBts, SousPublic, Trinome, UnitePostbac,
+};
+pub use postbac_bts::{
+    AttestationBts, CreditBts, MonBts, MonCcfBts, MonCreditBts, MonModeBts, MonStageBts,
+    PonderationBts, PonderationLigneBts, StageControleBts, TableauBts,
 };
 pub use suivi::{
     AAppliquerDto, AccesMajeurDto, AdulteProposableDto, BudgetFondsDto, CommunicationRecueDto,

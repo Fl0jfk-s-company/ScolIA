@@ -2256,6 +2256,15 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        // Socle 4, A8 : la fiche de rentrée garde sa personne d'origine, sa tâche suit la personne conservée.
+        crate::fiche_rentree::realigner_apres_fusion_tx(
+            &mut tx,
+            etab,
+            source.id,
+            actor,
+            Utc::now(),
+        )
+        .await?;
         let mut eleves: Vec<Uuid> = liens_supprimes
             .iter()
             .map(|(e,)| *e)
@@ -2406,11 +2415,11 @@ impl PgEnt {
             "UPDATE ent_personne SET fusionnee_dans = NULL, updated_at = now() \
               WHERE id = $1 AND etablissement_id = $2",
         )
-            .bind(source_id)
-            .bind(etab)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        .bind(source_id)
+        .bind(etab)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         // Socle 6 : l'agent rattaché à la personne conservée à la fusion revient à la source.
         if let Some(a) = agent_deplace {
             sqlx::query(
@@ -2490,6 +2499,15 @@ impl PgEnt {
                 });
             }
         }
+        // Fiche de rentrée : après le retour des liens, que la tâche relit.
+        crate::fiche_rentree::realigner_apres_fusion_tx(
+            &mut tx,
+            etab,
+            source_id,
+            actor,
+            Utc::now(),
+        )
+        .await?;
         sqlx::query(
             "UPDATE ent_eleve_contact_urgence SET personne_id = $3, updated_at = now()
               WHERE etablissement_id = $1 AND personne_id = $2 AND id = ANY($4)",
