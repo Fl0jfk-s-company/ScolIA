@@ -1168,6 +1168,14 @@ async fn g4b_purge_par_partition_et_gel_par_demande_ouverte() {
         .execute(ent.pool_verif())
         .await;
     assert!(r.is_err(), "plancher de 12 mois");
+    // Une date reçue avancée ne suffit pas : l'horloge de la base refuse un mois encore récent.
+    let recent = Utc::now().date_naive().checked_sub_months(chrono::Months::new(3)).unwrap();
+    let r = sqlx::query("SELECT public.acc_trace_purger_partition(date_trunc('month', $1::timestamp)::date, $2, 0, 'test')")
+        .bind(recent)
+        .bind(le(2040, 1, 10, 9, 0))
+        .execute(ent.pool_verif())
+        .await;
+    assert!(r.is_err(), "horloge de la base");
     // Mars 2018 : consultation de Léa, sujet d'une demande ouverte → gelée. Avril 2018 : sujet sans demande → purgée.
     let d = demande(&ent, &cast, "titulaire_autorite", Some(parent)).await;
     inserer_trace(
@@ -1524,6 +1532,14 @@ async fn g4b_une_duree_raccourcie_attend_30_jours() {
         .execute(ent.pool_verif())
         .await;
     assert!(main.is_err());
+    // La partition entière non plus, même appelée sans le service : la base tient elle-même le délai.
+    let partie: bool = sqlx::query_scalar("SELECT public.acc_trace_purger_partition($1::date, now(), 1, 'test')")
+        .bind(mois)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(!partie);
+    assert_eq!(compter().await, 1);
 
     // Même situation, raccourcie il y a plus de 30 jours, sur un autre établissement : les lignes échues partent.
     let ancien = Uuid::new_v4();
