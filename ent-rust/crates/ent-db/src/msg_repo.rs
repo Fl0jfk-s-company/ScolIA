@@ -1679,10 +1679,6 @@ impl PgMsgRepo {
         }
     }
 
-    /// Le message existe-t-il encore ? Lu `FOR KEY SHARE` : une annulation en cours (`FOR UPDATE` du message) est
-    /// attendue, puis la ligne a disparu. Prédicat d'existence pour le distributeur d'avis (M-1) : aucun contenu.
-    ///
-    /// `attente` borne l'attente de ce verrou (`lock_timeout`, côté base) : au-delà, erreur (55P03) et l'appelant reporte.
     /// Fils avec une famille dont le dernier message remis (ni annulé ni retiré) est plus ancien que `echeance`
     /// et récent de moins de deux jours. Aucun contenu lu.
     pub async fn candidats_courriel_secours(
@@ -1740,6 +1736,10 @@ impl PgMsgRepo {
         Ok(l.map(|(x,)| x))
     }
 
+    /// Le message existe-t-il encore ? Lu `FOR KEY SHARE` : une annulation en cours (`FOR UPDATE` du message) est
+    /// attendue, puis la ligne a disparu. Prédicat d'existence pour le distributeur d'avis (M-1) : aucun contenu.
+    ///
+    /// `attente` borne l'attente de ce verrou (`lock_timeout`, côté base) : au-delà, erreur (55P03) et l'appelant reporte.
     pub async fn message_existe_sous_verrou(
         &self,
         etablissement_id: Uuid,
