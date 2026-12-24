@@ -471,7 +471,7 @@ fn euros(centimes: i64) -> String {
     let entier = (n / 100).to_string();
     let mut groupe = String::new();
     for (i, c) in entier.chars().enumerate() {
-        if i > 0 && (entier.len() - i) % 3 == 0 {
+        if i > 0 && (entier.len() - i).is_multiple_of(3) {
             groupe.push(' ');
         }
         groupe.push(c);
