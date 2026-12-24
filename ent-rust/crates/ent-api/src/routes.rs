@@ -121,8 +121,6 @@ pub fn router() -> Router<AppState> {
     let r = Router::new()
         .route("/", get(ui_page))
         .route("/login", get(ui_page))
-        .route("/mot-de-passe-oublie", get(ui_page))
-        .route("/reset-mot-de-passe", get(ui_page))
         .route("/app", get(ui_page))
         .route("/app/{*rest}", get(ui_page))
         .route("/famille", get(ui_page))
@@ -1080,6 +1078,8 @@ pub fn router() -> Router<AppState> {
     // Socle 7, lot D12 (courrier) : registre du courrier.
     let r = r.merge(crate::documents_courrier::routes());
     let r = r.merge(crate::documents_coffre::routes());
+    let r = r.merge(crate::mentions::routes());
+    let r = r.merge(crate::comptes_invitations::routes());
     // Socle 51, lots PBA9 et PBA10 : suivi de l'apprenti, livret, dérogations de travaux réglementés (routes avec session).
     let r = r.merge(crate::apprentissage_suivi::routes());
     let r = r.merge(crate::apprentissage_contrats::routes());

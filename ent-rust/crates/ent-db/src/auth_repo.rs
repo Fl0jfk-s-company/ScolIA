@@ -915,7 +915,7 @@ impl PgAuthRepo {
         assert_password_policy(new_password)?;
         let hash = hash_password(new_password)?;
         let res =
-            sqlx::query("UPDATE ent_user SET password_hash = $2, updated_at = now() WHERE id = $1")
+            sqlx::query("UPDATE ent_user SET password_hash = $2, activation_attendue = false, updated_at = now() WHERE id = $1")
                 .bind(user_id)
                 .bind(&hash)
                 .execute(&self.pool)
@@ -1297,7 +1297,7 @@ impl PgAuthRepo {
         }
 
         let new_hash = hash_password(new_password)?;
-        sqlx::query("UPDATE ent_user SET password_hash = $2, updated_at = now() WHERE id = $1")
+        sqlx::query("UPDATE ent_user SET password_hash = $2, activation_attendue = false, updated_at = now() WHERE id = $1")
             .bind(user_id)
             .bind(&new_hash)
             .execute(&self.pool)
@@ -1436,7 +1436,7 @@ impl PgAuthRepo {
         .execute(&mut *tx)
         .await
         .map_err(|_| AuthError::InvalidCredentials)?;
-        sqlx::query("UPDATE ent_user SET password_hash = $2, updated_at = now() WHERE id = $1")
+        sqlx::query("UPDATE ent_user SET password_hash = $2, activation_attendue = false, updated_at = now() WHERE id = $1")
             .bind(user_id)
             .bind(&new_hash)
             .execute(&mut *tx)

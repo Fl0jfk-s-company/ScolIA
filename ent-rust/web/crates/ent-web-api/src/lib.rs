@@ -94,6 +94,8 @@ mod inscriptions_decisions;
 mod inscriptions_pieces;
 mod journee_vs;
 mod materiel;
+mod mentions;
+mod comptes_invitations;
 mod orientation;
 mod orientation_affelnet;
 mod orientation_devenir;

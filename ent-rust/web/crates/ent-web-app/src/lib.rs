@@ -72,6 +72,12 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("/recuperation-passkey/finaliser") view=modules::recuperation::PageFinaliserRecuperation/>
                 // Lien d'invitation d'un agent (socle 6 P2, socle 11 MB3a) : adresse telle que l'envoie `ent-api`.
                 <Route path=path!("/invitation-personnel") view=modules::invitation_personnel::PageInvitationPersonnel/>
+                // Mot de passe oublié et choix du mot de passe : adresses des e-mails d'`ent-api`, sans session.
+                <Route path=path!("/mot-de-passe-oublie") view=modules::mot_de_passe::PageMotDePasseOublie/>
+                <Route path=path!("/reset-mot-de-passe") view=modules::mot_de_passe::PageNouveauMotDePasse/>
+                // Obligation légale : pages publiques, sans compte.
+                <Route path=path!("/mentions-legales") view=modules::mentions::PageMentionsLegales/>
+                <Route path=path!("/confidentialite") view=modules::mentions::PageConfidentialite/>
                 <Route path=path!("/web/_composants") view=composants::PageComposants/>
                 // Parcours famille sans compte (S2-3) : publics, hors coquille.
                 <Route path=path!("/web/preinscription") view=modules::inscriptions::PagePreinscription/>
@@ -398,6 +404,8 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("referentiel/grilles") view=modules::grilles_structure::PageGrilles/>
                         <Route path=path!("referentiel/periodisations") view=modules::periodisations_structure::PagePeriodisations/>
                         <Route path=path!("direction/securite") view=modules::securite::PagePolitiqueSecurite/>
+                        <Route path=path!("direction/mentions-legales") view=modules::mentions::PageReglageMentions/>
+                        <Route path=path!("direction/invitations") view=modules::comptes_invitations::PageComptesAInviter/>
                         <Route path=path!("direction/protections") view=modules::protections::PageProtections/>
                         <Route path=path!("direction/fiches-reliees") view=modules::individu::PageFichesReliees/>
                         <Route path=path!("direction/roles") view=modules::roles::PageRoles/>

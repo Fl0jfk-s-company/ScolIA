@@ -107,6 +107,8 @@ mod comptabilite_recurrences;
 mod paie_rh;
 mod comptabilite_pieces;
 mod materiel;
+mod mentions;
+mod comptes_invitations;
 mod messagerie_m2_m4;
 mod messagerie_m3;
 mod voyages;

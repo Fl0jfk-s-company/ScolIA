@@ -15,6 +15,7 @@ use super::modele::{
     mot_de_passe_requis, nom_appareil, nom_passkey, trier_appareils, valider_mot_de_passe,
 };
 use super::{enroler_passkey, EchecEnrolement};
+use crate::modules::mot_de_passe::modele::{message_refus_changement, valider_nouveau};
 use crate::noyau::coquille::use_droits;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
@@ -35,6 +36,7 @@ pub fn PageSecurite() -> impl IntoView {
         <div class="securite">
             <SectionSession/>
             <SectionPasskeys annonce=annonce/>
+            <SectionMotDePasse annonce=annonce/>
             <SectionAppareils annonce=annonce/>
             // Transverse « individu » : tout compte peut déclarer un autre compte et répondre à une demande.
             <section class="securite__bloc" aria-labelledby="securite-comptes-titre">
@@ -84,6 +86,73 @@ pub fn PageSecurite() -> impl IntoView {
             }}
             <Annonce message=Signal::derive(move || annonce.get())/>
         </div>
+    }
+}
+
+/// Changement du mot de passe du compte connecté (les autres sessions sont fermées par le serveur).
+#[component]
+fn SectionMotDePasse(annonce: RwSignal<String>) -> impl IntoView {
+    let actuel = RwSignal::new(String::new());
+    let nouveau = RwSignal::new(String::new());
+    let confirmation = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let en_cours = RwSignal::new(false);
+    let notifications = ent_web_ui::use_notifications();
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        if en_cours.get_untracked() {
+            return;
+        }
+        let saisie = nouveau.get_untracked();
+        let controle = if actuel.get_untracked().is_empty() {
+            Err("Saisissez votre mot de passe actuel.")
+        } else {
+            valider_nouveau(&saisie, &confirmation.get_untracked())
+        };
+        if let Err(m) = controle {
+            erreur.set(Some(m.into()));
+            annonce.set(m.into());
+            return;
+        }
+        erreur.set(None);
+        en_cours.set(true);
+        spawn_local(async move {
+            let r = session::client()
+                .changer_mot_de_passe(&actuel.get_untracked(), &saisie)
+                .await;
+            en_cours.set(false);
+            match r {
+                Ok(()) => {
+                    actuel.set(String::new());
+                    nouveau.set(String::new());
+                    confirmation.set(String::new());
+                    notifications.succes("Mot de passe changé.");
+                    annonce.set("Mot de passe changé. Vos autres sessions sont fermées.".into());
+                }
+                Err(ApiError::NonConnecte) => reconnexion::signaler_session_perdue(),
+                Err(e) => {
+                    let m = message_refus_changement(&e);
+                    annonce.set(m.clone());
+                    erreur.set(Some(m));
+                }
+            }
+        });
+    };
+    view! {
+        <section class="securite__bloc" aria-labelledby="securite-mdp-titre">
+            <h2 id="securite-mdp-titre" class="securite__titre">"Mon mot de passe"</h2>
+            <p class="securite__aide">"Le changer ferme vos sessions sur les autres appareils."</p>
+            <form class="securite__formulaire" on:submit=soumettre novalidate>
+                <ChampTexte id="mdp-actuel" libelle="Mot de passe actuel" valeur=actuel genre="password" requis=true autocomplete="current-password"/>
+                <ChampTexte id="mdp-change-nouveau" libelle="Nouveau mot de passe" valeur=nouveau genre="password" requis=true
+                    autocomplete="new-password" aide="10 caractères au moins."/>
+                <ChampTexte id="mdp-change-confirmation" libelle="Confirmer le nouveau mot de passe" valeur=confirmation genre="password" requis=true autocomplete="new-password"/>
+                {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+                <Bouton soumettre=true variante=Variante::Secondaire en_cours=Signal::derive(move || en_cours.get())>
+                    "Changer mon mot de passe"
+                </Bouton>
+            </form>
+        </section>
     }
 }
 

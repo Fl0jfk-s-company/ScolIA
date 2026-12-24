@@ -193,6 +193,10 @@ pub const COMPETENCES_ELEVES: &str = "/web/competences/eleves";
 pub const MESSAGES: &str = "/web/messages";
 pub const SECURITE: &str = "/web/securite";
 pub const POLITIQUE_SECURITE: &str = "/web/direction/securite";
+/// Mentions légales et page sur les données (pages publiques), réglées par la direction (`referentiel.gerer`).
+pub const MENTIONS_REGLAGE: &str = "/web/direction/mentions-legales";
+/// Invitation en une fois des comptes en attente (`referentiel.gerer`, serveur : gestion des élèves).
+pub const COMPTES_A_INVITER: &str = "/web/direction/invitations";
 /// Confirmation des liens de responsabilité déclarés par l'établissement (tous les profils connectés).
 pub const MES_LIENS: &str = "/web/mes-liens";
 /// À-faire unifié (socle 29, lot P3) : familles et élèves majeurs.
@@ -440,6 +444,8 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // reste accessible à tout le personnel par « Classes » ; l'adresse directe consulte sans écrire.
     if moteur.peut_gerer_referentiel() {
         v.push(entree("Référentiel", REFERENTIEL, NomIcone::Salle));
+        v.push(entree("Mentions légales", MENTIONS_REGLAGE, NomIcone::Ecole));
+        v.push(entree("Comptes à inviter", COMPTES_A_INVITER, NomIcone::Personne));
     }
     if droits.trancher_justificatif {
         v.push(entree("Vie scolaire", VIE_SCOLAIRE, NomIcone::Personne));

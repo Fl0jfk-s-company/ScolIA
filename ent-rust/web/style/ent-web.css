@@ -45,6 +45,8 @@
 @import "matieres-offre.css";
 @import "pilotage.css";
 @import "cdi.css";
+@import "mentions.css";
+@import "invitations.css";
 
 /* --- Commun --------------------------------------------------------------- */
 .lien-evitement {

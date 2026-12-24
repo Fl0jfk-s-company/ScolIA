@@ -814,6 +814,8 @@ pub mod violations;
 pub mod violations_information;
 pub mod violations_plateforme;
 pub mod gouvernance_rgpd;
+pub mod mentions_publiques;
+pub mod comptes_invitations;
 pub mod registre_rgpd;
 pub mod reprise_rgpd;
 pub mod extrait_personne;

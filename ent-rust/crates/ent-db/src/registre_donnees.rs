@@ -1172,6 +1172,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_etablissement", "etablissement", Portee::Technique),
     t("ent_etablissement_domaine", "etablissement", Portee::Etablissement).exc(Exception::SansRls, "résolution hôte → établissement (D-012) : lue avant de connaître l'établissement"),
     t("ent_etablissement_jour_ouvre", "etablissement", Portee::Etablissement),
+    t("ent_etablissement_mentions", "etablissement", Portee::Etablissement),
     t("ent_etablissement_parametre", "etablissement", Portee::Etablissement),
     t("ent_etablissement_profil", "etablissement", Portee::Etablissement),
     t("ent_eva_coef_matiere", "evaluations_pedagogie", Portee::Etablissement),
