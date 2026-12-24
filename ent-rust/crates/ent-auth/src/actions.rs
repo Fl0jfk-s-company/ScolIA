@@ -396,6 +396,14 @@ pub enum Action {
     PostbacCrousSigner,
     /// Apprentissage (PBA7) : enregistrer les contrats d'apprentissage (copie de lecture), employeurs, maîtres et liens.
     ApprentissageContrats,
+    /// Paiements (P1d) : enregistrer un règlement (guichet, chèques en série), imputer, émettre reçus et quittances.
+    PaiementsEncaisser,
+    /// Paiements (P1d) : annuler un règlement par contre-passation motivée (erreur de saisie, chèque impayé) ★.
+    PaiementsAnnuler,
+    /// Paiements (P1d) : consulter les règlements, reçus et quittances.
+    PaiementsLire,
+    PaiementsParametrer,
+    PaiementsAttestation,
     /// Apprentissage (PBA9) : visites en entreprise, livret, entretiens tripartites et alertes de risque de rupture (coordinateur, formateur référent).
     ApprentissageLivret,
     /// Apprentissage (PBA10) : registre des dérogations de travaux réglementés, avis d'aptitude (fait daté sans contenu médical), référents.
@@ -1554,6 +1562,11 @@ impl Action {
         SuiviPastilleLire,
         SuiviStatistiquesLire,
         // Socle 51, lot PBA5 (sans rôle par défaut).
+        PaiementsEncaisser,
+        PaiementsAnnuler,
+        PaiementsLire,
+        PaiementsParametrer,
+        PaiementsAttestation,
         PostbacCrous,
         PostbacCrousSigner,
         ApprentissageContrats,
@@ -1877,6 +1890,11 @@ impl Action {
             Self::PostbacCredits => "postbac.credits",
             Self::PostbacCrousSigner => "postbac.crous.signer",
             Self::ApprentissageContrats => "apprentissage.contrats",
+            Self::PaiementsEncaisser => "paiements.encaisser",
+            Self::PaiementsAnnuler => "paiements.annuler",
+            Self::PaiementsLire => "paiements.lire",
+            Self::PaiementsParametrer => "paiements.parametrer",
+            Self::PaiementsAttestation => "paiements.attestation",
             Self::ApprentissageLivret => "apprentissage.livret",
             Self::ApprentissageDerogations => "apprentissage.derogations",
             Self::InteropCfa => "interop.cfa",
@@ -2361,6 +2379,11 @@ impl Action {
             Self::PostbacCrous => "Post-bac : boursiers, justificatifs d'assiduité, préparation de la liste CROUS",
             Self::PostbacCrousSigner => "Post-bac : dispenses d'assiduité, signature et transmission de la liste CROUS",
             Self::ApprentissageContrats => "Apprentissage : contrats, ruptures, maîtres d'apprentissage et liens employeur",
+            Self::PaiementsEncaisser => "Paiements : enregistrer un règlement, l'imputer, émettre reçus et quittances",
+            Self::PaiementsAnnuler => "Paiements : annuler un règlement par contre-passation motivée (erreur de saisie, chèque impayé)",
+            Self::PaiementsLire => "Paiements : consulter les règlements, reçus et quittances",
+            Self::PaiementsParametrer => "Paiements : régler le porte-monnaie de cantine (tarifs, seuil, plancher)",
+            Self::PaiementsAttestation => "Paiements : délivrer une attestation de paiement, de frais de garde, de situation ou un relevé pour un compte",
             Self::ApprentissageLivret => "Apprentissage : visites en entreprise, livret, entretiens tripartites, alertes de risque de rupture",
             Self::InteropCfa => "Apprentissage : échanges avec le CFA (export de l'assiduité, import de contrats en proposition, écarts)",
             Self::ApprentissageDerogations => "Apprentissage : dérogations de travaux réglementés, avis d'aptitude des mineurs, référents handicap et mobilité",
@@ -2647,6 +2670,13 @@ impl Action {
     pub fn accordee_par(self) -> &'static [Action] {
         match self {
             Self::FacturationLire => &[Self::FacturationGerer],
+            // Socle 25 (P1d) : mêmes détenteurs par défaut que la facturation (aucune rupture). La vue guichet n'accorde **aucun** droit
+            // de paiement (l'accueil l'a aussi) : le secrétariat reçoit `encaisser` et `attestation` par son modèle (25 §17.1).
+            Self::PaiementsEncaisser => &[Self::FacturationGerer],
+            Self::PaiementsAnnuler => &[Self::FacturationGerer],
+            Self::PaiementsLire => &[Self::FacturationLire, Self::FacturationGerer],
+            Self::PaiementsParametrer => &[Self::FacturationGerer],
+            Self::PaiementsAttestation => &[Self::FacturationGerer],
             Self::PeriscolaireLire => &[Self::PeriscolaireGerer],
             Self::TransportLire => &[Self::TransportGerer],
             Self::PlanningLire => &[Self::PlanningGerer],
@@ -2914,6 +2944,11 @@ impl Action {
             | Self::PostbacCredits
             | Self::PostbacCrousSigner
             | Self::ApprentissageContrats
+            | Self::PaiementsEncaisser
+            | Self::PaiementsAnnuler
+            | Self::PaiementsLire
+            | Self::PaiementsParametrer
+            | Self::PaiementsAttestation => &[Portee::Etablissement],
             | Self::ApprentissageLivret
             | Self::ApprentissageDerogations
             | Self::InteropCfa => &[Portee::Etablissement],
@@ -3809,8 +3844,11 @@ fn socle_24_finances(role: Role, d: &mut Vec<(Action, Portee)>) {
         }
     }
     // Secrétariat : enregistre les engagements et les désignations (socle 4), sans toucher aux pièces.
+    // Socle 25 (§17.1) : il encaisse et atteste au guichet, sans `paiements.lire` (un compte ouvert à la fois, jamais la liste).
     if role == Role::Administratif {
         d.push(etab(FacturationEngagements));
+        d.push(etab(PaiementsEncaisser));
+        d.push(etab(PaiementsAttestation));
     }
 }
 
@@ -6101,6 +6139,25 @@ mod f1_droits_fins {
         assert_eq!(droits(Role::Accueil), vec!["facturation.guichet"]);
         for r in [Role::Cpe, Role::Prof, Role::Infirmerie, Role::Psy, Role::Personnel, Role::Parent, Role::Eleve] {
             assert!(droits(r).is_empty(), "{r:?} n'a aucun droit financier par défaut : {:?}", droits(r));
+        }
+    }
+
+    /// Socle 25 §17.1 : lire les paiements revient à la comptabilité et à la direction ; encaisser et attester aussi au secrétariat ;
+    /// l'accueil n'a rien, et sa vue guichet n'ouvre aucun droit de paiement.
+    #[test]
+    fn paiements_l_accueil_n_a_rien_le_secretariat_encaisse_sans_lire() {
+        let effectifs = |r: Role| -> Vec<&'static str> {
+            let d: Vec<Action> = modele_par_defaut(r).into_iter().map(|x| x.0).collect();
+            [Action::PaiementsLire, Action::PaiementsEncaisser, Action::PaiementsAttestation, Action::PaiementsAnnuler]
+                .into_iter()
+                .filter(|a| d.contains(a) || a.accordee_par().iter().any(|p| d.contains(p)))
+                .map(|a| a.code())
+                .collect()
+        };
+        assert!(effectifs(Role::Accueil).is_empty(), "{:?}", effectifs(Role::Accueil));
+        assert_eq!(effectifs(Role::Administratif), vec!["paiements.encaisser", "paiements.attestation"]);
+        for r in [Role::Compta, Role::Direction, Role::Admin] {
+            assert_eq!(effectifs(r).len(), 4, "{r:?}");
         }
     }
 

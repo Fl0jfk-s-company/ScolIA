@@ -423,6 +423,20 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("direction/roles/nouveau") view=modules::roles::PageNouveauRole/>
                         <Route path=path!("direction/roles/groupes") view=modules::roles::PageResponsables/>
                         <Route path=path!("direction/roles/:id") view=modules::roles::PageRole/>
+                        <Route path=path!("rapprochement") view=modules::rapprochement::PageRapprochement/>
+                        <Route path=path!("reglements") view=modules::reglements::PageReglements/>
+                        <Route path=path!("mes-recus") view=modules::reglements::PageMesRecus/>
+                        <Route path=path!("porte-monnaie") view=modules::porte_monnaie::PagePorteMonnaie/>
+                        <Route path=path!("mon-porte-monnaie") view=modules::porte_monnaie::PageMonPorteMonnaie/>
+                        <Route path=path!("attestations") view=modules::attestations::PageAttestations/>
+                        <Route path=path!("mes-attestations") view=modules::attestations::PageMesAttestations/>
+                        <Route path=path!("mes-prelevements") view=modules::prelevements::PagePrelevementsFamille/>
+                        <Route path=path!("prelevements") view=modules::prelevements::PagePrelevementsPersonnel/>
+                        <Route path=path!("incidents-prelevement") view=modules::incidents_prelevement::PageIncidentsPrelevement/>
+                        <Route path=path!("recouvrement") view=modules::recouvrement::PageRecouvrement/>
+                        <Route path=path!("plans-apurement") view=modules::plans_apurement::PagePlansApurement/>
+                        <Route path=path!("pilotage-paiements") view=modules::pilotage_paiements::PagePilotagePaiements/>
+                        <Route path=path!("surendettement") view=modules::surendettement::PageSurendettement/>
                         <Route path=path!("rh/mes-bulletins") view=modules::paie_bulletins::PageMesBulletins/>
                         <Route path=path!("paie/bulletins") view=modules::paie_bulletins::PageBulletinsDirection/>
                         <Route path=path!("repas/reglages") view=modules::restauration_reglages::PageReglagesRestauration/>
