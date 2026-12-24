@@ -135,6 +135,7 @@ pub mod rgpd_extrait;
 pub mod rgpd_violations;
 pub mod sante;
 pub mod scolarite;
+pub mod sorties;
 pub mod stages;
 pub mod structure_calendrier;
 pub mod structure_cours;
@@ -144,7 +145,6 @@ pub mod structure_offre;
 pub mod structure_periodes;
 pub mod vie_scolaire;
 pub mod voyages;
-pub mod sorties;
 
 #[cfg(test)]
 mod tests;
