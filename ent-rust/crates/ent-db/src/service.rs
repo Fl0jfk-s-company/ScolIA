@@ -12028,6 +12028,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .sorties
             .get_autorisation(etablissement_id, eleve_id)
             .await?;
+        let autorisation = self
+            .accord_affiche(etablissement_id, eleve_id, autorisation)
+            .await?;
         let demandes_ouvertes = self
             .sorties
             .list_demandes_eleve(etablissement_id, eleve_id, true)

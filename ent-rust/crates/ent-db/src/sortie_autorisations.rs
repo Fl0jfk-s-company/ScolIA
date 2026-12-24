@@ -157,6 +157,40 @@ impl PgEnt {
         Ok(Some(effective(a, &detail, plafond, jour, rentree)))
     }
 
+    /// L'accord tel que la famille et l'élève le lisent : périmé ou écart terminé, il dit la même chose que
+    /// le portail. Les jours retenus sont donnés à part (`precisions_accord`).
+    pub(crate) async fn accord_affiche(
+        &self,
+        etab: Uuid,
+        eleve_id: Uuid,
+        accord: Option<AutorisationSortie>,
+    ) -> Result<Option<AutorisationSortie>, EntDbError> {
+        let Some(a) = accord else { return Ok(None) };
+        let Some(eleve) = self.eleves.get(etab, eleve_id).await? else {
+            return Ok(Some(a));
+        };
+        let jour = self.aujourdhui_etablissement(etab).await?;
+        let mut detail = self.detail_sortie(etab, eleve_id).await?;
+        detail.jours = None;
+        let plafond = self
+            .plafond_eleve(etab, eleve.classe.as_deref(), eleve.mef.as_deref(), eleve.regime.as_deref())
+            .await?;
+        let rentree = self.rentree_des_accords(etab, jour).await?;
+        Ok(Some(effective(a, &detail, plafond, jour, rentree)))
+    }
+
+    /// (à reconfirmer pour l'année, jours retenus). À appeler après le contrôle d'accès au récapitulatif.
+    pub async fn precisions_accord(&self, etab: Uuid, eleve_id: Uuid) -> Result<(bool, i16), EntDbError> {
+        let a = self.sorties.get_autorisation(etab, eleve_id).await?;
+        let jour = self.aujourdhui_etablissement(etab).await?;
+        let rentree = self.rentree_des_accords(etab, jour).await?;
+        let detail = self.detail_sortie(etab, eleve_id).await?;
+        Ok((
+            a.as_ref().is_some_and(|a| perimee(a, rentree)),
+            detail.jours.unwrap_or(TOUS_LES_JOURS),
+        ))
+    }
+
     /// La famille redonne son accord : un écart posé par la vie scolaire ne lui survit pas.
     pub(crate) async fn oublier_ecart_sortie(&self, etab: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;

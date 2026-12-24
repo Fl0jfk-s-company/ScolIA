@@ -7502,9 +7502,14 @@ async fn get_recap_sortie(
         )
         .await
         .map_err(map_db)?;
+    let mut dto = RecapSortieDto::from(&recap);
+    (dto.a_reconfirmer, dto.jours) = state
+        .ent
+        .precisions_accord(session.etablissement_id, id)
+        .await
+        .map_err(map_db)?;
     Ok(Json(
-        enrich_recap_sortie(&state, session.etablissement_id, RecapSortieDto::from(&recap))
-            .await?,
+        enrich_recap_sortie(&state, session.etablissement_id, dto).await?,
     ))
 }
 

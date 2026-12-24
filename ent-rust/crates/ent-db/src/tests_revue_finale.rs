@@ -755,3 +755,33 @@ async fn rf01_chaine_de_changements_retablie_et_plafonnee() {
         .await;
     assert!(r.is_err(), "plafond de demandes : {r:?}");
 }
+
+/// Accords de sortie (EQ046/EQ056) : ce que lisent la famille et la vie scolaire suit le portail.
+#[tokio::test]
+async fn accord_perime_le_recap_dit_comme_le_portail() {
+    let Some((ent, cast, pool)) = labo().await else {
+        return;
+    };
+    let (etab, lea, cpe) = (cast.etablissement_id, cast.eleve_lea_id, cast.cpe.user_id);
+    let corps = ent_types::sorties::EnregistrerAutorisationBody {
+        matin: false,
+        midi: false,
+        soir: true,
+        interdit: false,
+        jours: 127,
+        ecart_motif: None,
+        ecart_jusqu_au: None,
+    };
+    ent.enregistrer_autorisation_for_actor(etab, cpe, "cpe", lea, corps).await.unwrap();
+    let recap = ent.get_recap_sortie_for_actor(etab, cpe, "cpe", lea).await.unwrap();
+    assert!(recap.autorisation.unwrap().soir);
+    assert_eq!(ent.precisions_accord(etab, lea).await.unwrap(), (false, 127));
+    // Saisi il y a deux ans : à reconfirmer, plus rien d'ouvert.
+    sqlx::query("UPDATE ent_sortie_autorisation SET updated_at = now() - interval '800 days' WHERE etablissement_id = $1 AND eleve_id = $2")
+        .bind(etab).bind(lea).execute(&pool).await.unwrap();
+    let recap = ent.get_recap_sortie_for_actor(etab, cpe, "cpe", lea).await.unwrap();
+    assert!(!recap.autorisation.unwrap().soir);
+    assert!(ent.precisions_accord(etab, lea).await.unwrap().0);
+    let revue = ent.autorisations_a_revoir_for_actor(etab, cpe, "cpe").await.unwrap();
+    assert!(revue.iter().any(|a| a.eleve_id == lea && a.raison == "annee"), "{revue:?}");
+}
