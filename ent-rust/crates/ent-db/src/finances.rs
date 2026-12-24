@@ -4786,6 +4786,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        Self::fermer_scolarite_sortie(&mut tx, etab, eleve, b.date_sortie, Some(actor)).await?;
         let evt = publier_finance(
             &mut tx,
             etab,

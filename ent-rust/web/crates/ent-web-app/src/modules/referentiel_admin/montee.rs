@@ -60,6 +60,19 @@ pub fn lire_choix(lignes: &LignesChoix) -> Vec<ChoixMonteeDto> {
     choix_modifies(&v)
 }
 
+/// Compteur des montées appliquées ou annulées : le contrôle avant ouverture se relit.
+#[derive(Clone, Copy)]
+pub struct Montees(pub RwSignal<u32>);
+
+/// Un nouvel aperçu garde les corrections déjà faites à la main.
+pub fn reporter_choix(lignes: &LignesChoix, choix: &[ChoixMonteeDto]) {
+    for (l, v) in lignes {
+        if let Some(c) = choix.iter().find(|c| c.eleve_id == l.eleve_id) {
+            v.set(c.classe_id.map(|x| x.to_string()).unwrap_or_default());
+        }
+    }
+}
+
 #[component]
 pub fn ListeSituations(lignes: LignesChoix, cibles: Vec<ClasseApi>) -> impl IntoView {
     let mut options = vec![(String::new(), "— ne pas déplacer —".to_string())];
@@ -121,10 +134,13 @@ pub fn ListeSituations(lignes: LignesChoix, cibles: Vec<ClasseApi>) -> impl Into
 
 #[component]
 pub fn ControleAvantOuverture(annee_id: Uuid, libelle: String) -> impl IntoView {
-    let controle =
-        LocalResource::new(
-            move || async move { session::client().controle_ouverture(annee_id).await },
-        );
+    let montees = use_context::<Montees>();
+    let controle = LocalResource::new(move || {
+        if let Some(Montees(n)) = montees {
+            n.track();
+        }
+        async move { session::client().controle_ouverture(annee_id).await }
+    });
     view! {
         <section class="ra-section" aria-labelledby="ra-controle">
             <h2 id="ra-controle" class="vs-section-titre">{format!("Avant d'ouvrir {libelle}")}</h2>

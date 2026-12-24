@@ -4704,6 +4704,12 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
                 .await?;
         }
         self.eleves.upsert(&planned.eleve).await?;
+        if let Some(date_sortie) = planned.eleve.date_sortie {
+            let par = actor_user_id.as_deref().and_then(|s| Uuid::parse_str(s).ok());
+            let mut tx = self.ouvrir_tx_eleve(etab, eleve_id).await?;
+            Self::fermer_scolarite_sortie(&mut tx, etab, eleve_id, date_sortie, par).await?;
+            tx.commit().await?;
+        }
         self.events.publish(planned.event).await?;
 
         // Sortie effective : répercussions transverses (cantine, internat, accès, docs).

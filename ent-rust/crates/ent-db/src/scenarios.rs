@@ -1394,6 +1394,18 @@ async fn sortie_eleve_revoque_compte_et_grille() {
         .expect("sortie");
     assert_eq!(sorti.status, EleveStatus::Sorti);
     assert_eq!(sorti.date_sortie, Some(jour));
+    // Plus aucune affectation ouverte : classe et groupes s'arrêtent avec la sortie.
+    let ouvertes: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_affectation
+          WHERE etablissement_id = $1 AND eleve_id = $2 AND (date_fin IS NULL OR date_fin >= $3)",
+    )
+    .bind(cast.etablissement_id)
+    .bind(eleve.id)
+    .bind(jour)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(ouvertes, 0);
 
     // Effectif daté : présent la veille, absent le jour de sortie.
     assert!(!ent

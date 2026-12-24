@@ -772,6 +772,32 @@ impl PgEnt {
         Ok(r)
     }
 
+    /// Sortie posée hors de la clôture de scolarisation (fiche de l'élève, facturation) : la classe, les
+    /// groupes et une affectation déjà prévue l'an prochain s'arrêtent aussi, avec l'inscription en cours.
+    pub(crate) async fn fermer_scolarite_sortie(
+        conn: &mut sqlx::PgConnection,
+        etab: Uuid,
+        eleve: Uuid,
+        date_sortie: NaiveDate,
+        par: Option<Uuid>,
+    ) -> Result<(), EntDbError> {
+        crate::structure_groupes::groupes::fermer_affectations(conn, etab, eleve, date_sortie, par).await?;
+        sqlx::query(
+            "UPDATE ent_eleve_inscription
+                SET date_fin = greatest($3, coalesce(date_debut, $3)),
+                    etat = CASE WHEN $3 <= ent_aujourdhui_etab($1) THEN 'terminee' ELSE etat END,
+                    modifie_le = now()
+              WHERE etablissement_id = $1 AND eleve_id = $2 AND etat = 'en_cours'
+                AND (date_debut IS NULL OR date_debut < $3)",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .bind(date_sortie)
+        .execute(conn)
+        .await?;
+        Ok(())
+    }
+
     /// ELV-11 ★ : clôture la scolarisation (sortie, radiation).
     pub async fn cloturer_scolarisation(
         &self,

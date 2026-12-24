@@ -19,7 +19,8 @@ use super::modele::{
     resume_reconduction, ton_statut_annee, trier_annees, EtatEtape,
 };
 use super::montee::{
-    lire_choix, preparer_choix, ControleAvantOuverture, LignesChoix, ListeSituations,
+    lire_choix, preparer_choix, reporter_choix, ControleAvantOuverture, LignesChoix,
+    ListeSituations, Montees,
 };
 use super::{peut_gerer, Ecriture, EnTeteReferentiel, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -56,6 +57,7 @@ pub fn PageAnnees() -> impl IntoView {
 fn ContenuAnnees(annees: Vec<AnneeStatutDto>, recharger: Callback<()>) -> impl IntoView {
     let gerer = peut_gerer();
     let ecriture = Ecriture::nouveau(recharger);
+    provide_context(Montees(RwSignal::new(0)));
     let etapes = etapes_bascule(&annees);
     let courante = annee_courante(&annees).cloned();
     let cible = annee_cible(&annees).cloned();
@@ -437,7 +439,12 @@ fn TableauMontee(
     sources: Vec<ClasseApi>,
     cibles: Vec<ClasseApi>,
 ) -> impl IntoView {
-    let recharger = Callback::new(|_| {});
+    let montees = use_context::<Montees>();
+    let recharger = Callback::new(move |_| {
+        if let Some(Montees(n)) = montees {
+            n.update(|n| *n += 1);
+        }
+    });
     let ecriture = Ecriture::nouveau(recharger);
     let propositions = proposer_correspondances(&sources, &cibles);
     let mut options = vec![(String::new(), "— ne pas monter —".to_string())];
@@ -478,16 +485,21 @@ fn TableauMontee(
         }
         ecriture.erreur.set(None);
         ecriture.en_cours.set(true);
+        let choix = eleves.with_untracked(|l| l.as_ref().map(lire_choix).unwrap_or_default());
         leptos::task::spawn_local(async move {
             let client = session::client();
             let lus = async {
                 let lignes = client.apercu_montee(cible_id, source_id, &c).await?;
-                let r = client.monter_eleves(cible_id, source_id, &c, true).await?;
+                let r = client
+                    .monter_eleves_avec_choix(cible_id, source_id, &c, &choix, true)
+                    .await?;
                 Ok::<_, ent_web_api::ApiError>((lignes, r))
             };
             match lus.await {
                 Ok((lignes, r)) => {
-                    eleves.set(Some(preparer_choix(lignes)));
+                    let lignes = preparer_choix(lignes);
+                    reporter_choix(&lignes, &choix);
+                    eleves.set(Some(lignes));
                     apercu.set(Some(r));
                 }
                 Err(e) => ecriture.erreur.set(Some(super::message_echec(e))),
