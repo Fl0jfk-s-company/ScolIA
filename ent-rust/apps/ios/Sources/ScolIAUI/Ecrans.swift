@@ -139,6 +139,7 @@ let ecransHistoriques: [EcranDeclare] = [
     EcranDeclare(.messagerie) { EcranMessagerie(modele: $0.modele) },
     EcranDeclare(.signaler) { EcranSignaler(modele: $0.modele) },
     EcranDeclare(.materiel) { EcranMateriel(modele: $0.modele) },
+    EcranDeclare(.invitations) { EcranInvitations(modele: $0.modele) },
     EcranDeclare(.formulaires) { EcranFormulaires(modele: $0.modele) },
     EcranDeclare(.autorisations) { EcranAutorisations(modele: $0.modele) },
     EcranDeclare(.aesh) { EcranMesAccompagnes(modele: $0.modele) },

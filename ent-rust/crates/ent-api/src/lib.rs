@@ -66,6 +66,7 @@ mod imports_siecle;
 mod imports_sts;
 mod imports_sts_agents;
 mod accueil_public;
+mod invitations;
 mod inscriptions;
 mod inscriptions_decisions;
 mod inscriptions_pieces;

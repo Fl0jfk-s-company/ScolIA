@@ -334,6 +334,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     // M5 : une vigilance ACTIVE (non levée, non échue) suit l'élève conservé ; les vigilances terminées restent sur la fiche concernée.
     dc("ent_internat_vigilance", &["id"], "t.au IS NULL OR t.au >= (now() AT TIME ZONE ent_internat_fuseau(t.etablissement_id))::date"),
     r("ent_internat_voeu_cohabitation", &["id"], "vœu de cohabitation d'une année (retrait daté) : saisi pour cette fiche, il y reste ; le responsable le ressaisit pour la fiche gardée"),
+    r("ent_inv_invite", &["id"], "liste d'un événement daté : les noms y sont figés et l'ensemble est effacé après la durée de conservation de l'événement"),
     r("ent_ip_dossier", &["id"], "dossier d'information préoccupante ou de signalement (socle 36 SO2) : états tenus par déclencheur, versions figées et transmissions en ajout seul ; la preuve reste sur la fiche où elle a été écrite"),
     r("ent_jeune_aptitude", &["id"], "avis d'aptitude d'un mineur (socle 51, PBA10) : fait daté sans contenu médical, immuable (déclencheur de 3032), il reste sur la fiche concernée"),
     r("ent_journal_modif", &["id"], "journal d'audit en ajout seul : l'historique reste sur la fiche où il a été écrit"),
@@ -515,6 +516,7 @@ pub fn domaine_fusion(table: &str) -> &'static str {
         ("ent_eleve_dispense_repas", "Finances et restauration"),
         ("ent_repas", "Finances et restauration"),
         ("ent_internat", "Internat"),
+        ("ent_inv_", "Invitations"),
         ("ent_materiel", "Matériel et prêts"),
         ("ent_pret_", "Matériel et prêts"),
         ("ent_msg", "Messages et notifications"),

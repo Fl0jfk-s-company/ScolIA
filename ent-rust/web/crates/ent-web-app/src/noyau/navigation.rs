@@ -228,6 +228,7 @@ pub const PREINSCRIPTION: &str = "/web/preinscription";
 /// Rendez-vous d'inscription et portes ouvertes, côté équipe.
 pub const RENDEZ_VOUS_INSCRIPTION: &str = "/web/inscriptions/rendez-vous";
 pub const PORTES_OUVERTES: &str = "/web/portes-ouvertes-equipe";
+pub const INVITATIONS_EVENEMENTS: &str = "/web/invitations-evenements";
 pub const NOTIFICATIONS: &str = "/web/notifications";
 pub const CAMPAGNES: &str = "/web/campagnes";
 /// Publications de l'établissement (socle 17, AN1b) : l'auteur compose, le destinataire lit le fil.
@@ -915,6 +916,15 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         || moteur.a_etablissement("accueil.visiteurs")
     {
         v.push(entree("Portes ouvertes", PORTES_OUVERTES, NomIcone::Ecole));
+    }
+    if moteur.a_etablissement("agenda.evenements.publier")
+        || moteur.a_etablissement("inscriptions.gerer")
+    {
+        v.push(entree(
+            "Invitations",
+            INVITATIONS_EVENEMENTS,
+            NomIcone::Annonce,
+        ));
     }
     if droits.portail_famille {
         v.push(entree("Réinscription", REINSCRIPTION, NomIcone::Ecole));

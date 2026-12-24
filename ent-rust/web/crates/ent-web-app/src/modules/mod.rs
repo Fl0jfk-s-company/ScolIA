@@ -81,6 +81,7 @@ pub mod infirmerie;
 pub mod inscriptions;
 pub mod internat;
 pub mod invitation_personnel;
+pub mod invitations;
 pub mod journee_vs;
 pub mod liens_en_attente;
 pub mod mandats;

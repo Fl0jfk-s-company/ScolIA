@@ -171,6 +171,20 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
             None,
             None,
         ),
+        // Invitations à un événement : page sans compte. La réponse identifie un invité (deux critères sur trois) et
+        // envoie un courriel : seau strict par IP et par adresse.
+        "/invitation-evenement/{slug}" => r(
+            "ACCUEIL_PUBLIC_LECTURE",
+            Some(Quota::new(240, 900)),
+            None,
+            None,
+        ),
+        "/invitation-evenement/{slug}/reponses" => r(
+            "INVITATION_EVENEMENT",
+            Some(Quota::new(20, 900)),
+            Some(Quota::new(5, 3600)),
+            Some("email"),
+        ),
         "/preinscription/rendez-vous" => r("RDV_INSCRIPTION", Some(Quota::new(60, 900)), None, None),
         "/portes-ouvertes/inscriptions" => r(
             "PORTES_OUVERTES",

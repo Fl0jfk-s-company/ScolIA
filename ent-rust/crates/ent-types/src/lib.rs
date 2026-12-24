@@ -17,6 +17,7 @@ pub mod absences_personnels;
 pub mod acces_traces;
 pub mod accueil;
 pub mod accueil_public;
+pub mod invitations;
 pub mod afaire;
 pub mod agenda;
 pub mod appel;

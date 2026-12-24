@@ -80,6 +80,7 @@ public enum RegistreModules {
             Demandes.declaration,
             DemandesAValider.declaration,
             PeriodesStage.declaration,
+            Invitations.declaration,
         ]
 
     public static func priorite(_ m: Module) -> Int? {

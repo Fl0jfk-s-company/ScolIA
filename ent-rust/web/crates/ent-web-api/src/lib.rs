@@ -93,6 +93,7 @@ mod individu;
 mod inscriptions;
 mod inscriptions_decisions;
 mod inscriptions_pieces;
+mod invitations;
 mod journee_vs;
 mod materiel;
 mod orientation;
@@ -332,6 +333,7 @@ pub use ent_types::finances_comptes as finances_comptes_types;
 pub use ent_types::inscriptions as types_inscriptions;
 pub use ent_types::inscriptions_decisions as types_inscriptions_decisions;
 pub use ent_types::inscriptions_pieces as types_inscriptions_pieces;
+pub use ent_types::invitations as types_invitations;
 pub use ent_types::portail as types_portail;
 pub use ent_types::referentiel::{
     ClasseDetailDto as ClasseDetailApi, ClasseDto as ClasseApi, EleveClasseDto as EleveClasseApi,
@@ -357,6 +359,7 @@ pub use finances_comptes::{
     SaisieDesignation, SaisieOrganisme, SaisiePart, SaisiePiece, SaisiePriseEnCharge,
 };
 pub use inscriptions::ClientPreinscription;
+pub use invitations::adresse_export_invitation;
 pub use postbac::{
     BeneficeBts, CandidatBts, CandidatProposeBts, CfaPartenaire, Choix, ClasseBts, Colle,
     Colloscope, ConventionCpge, DetailReferentielBts, EffectifStatut, EpreuveBts,
