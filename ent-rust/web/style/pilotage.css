@@ -1,0 +1,11 @@
+/* Pilotage (socle 47) : tableaux de valeurs agrégées. */
+.pil-tableau { width: 100%; border-collapse: collapse; margin-block: var(--esp-3); }
+.pil-tableau th, .pil-tableau td { text-align: left; padding: var(--esp-2) var(--esp-3); border-bottom: 1px solid var(--couleur-bordure, #d0d5dd); }
+.pil-tableau td.pil-nombre, .pil-tableau th.pil-nombre { text-align: right; font-variant-numeric: tabular-nums; }
+.pil-masque { color: var(--couleur-texte-secondaire, #475467); }
+.pil-groupe { margin-block: var(--esp-3); }
+.pil-indicateur { display: flex; flex-wrap: wrap; gap: var(--esp-2); align-items: center; }
+.pil-tuiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: var(--esp-3); list-style: none; padding: 0; }
+.pil-tuile { border: 1px solid var(--couleur-bordure, #d0d5dd); border-radius: 0.5rem; padding: var(--esp-3); }
+.pil-tuile__valeur { font-size: 1.75rem; font-variant-numeric: tabular-nums; margin: 0; }
+@media (max-width: 640px) { .pil-tableau th, .pil-tableau td { padding: var(--esp-1) var(--esp-2); } }

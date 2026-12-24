@@ -541,6 +541,7 @@ dependencies = [
  "ent-auth",
  "ent-db",
  "ent-discipline",
+ "ent-echanges",
  "ent-ia",
  "ent-ia-fournisseurs",
  "ent-obs",
@@ -593,30 +594,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "ent-brain"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "domain-eleve",
- "ent-events",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "uuid",
-]
-
-[[package]]
 name = "ent-db"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "domain-eleve",
  "ent-auth",
  "ent-bank",
- "ent-brain",
  "ent-db-noyau",
  "ent-discipline",
  "ent-dsn",
+ "ent-echanges",
  "ent-events",
  "ent-ia",
  "ent-mail",
@@ -629,6 +618,7 @@ dependencies = [
  "ent-rh-echeances",
  "ent-sms",
  "ent-types",
+ "ent-verif",
  "ent-visio",
  "serde",
  "serde_json",
@@ -650,7 +640,6 @@ dependencies = [
  "domain-eleve",
  "ent-auth",
  "ent-bank",
- "ent-brain",
  "ent-discipline",
  "ent-dsn",
  "ent-events",
@@ -682,15 +671,22 @@ dependencies = [
 name = "ent-demo"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "chrono",
  "csv",
  "domain-eleve",
+ "ent-api",
  "ent-auth",
  "ent-db",
+ "ent-discipline",
  "ent-types",
+ "http-body-util",
  "serde_json",
+ "sqlx",
  "thiserror 2.0.21",
  "tokio",
+ "tower",
+ "url",
  "uuid",
 ]
 
@@ -715,6 +711,7 @@ name = "ent-echanges"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "roxmltree",
  "sha2",
  "thiserror 2.0.21",
  "unicode-normalization",
@@ -737,6 +734,7 @@ name = "ent-ia"
 version = "0.1.0"
 dependencies = [
  "ent-auth",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -866,6 +864,15 @@ dependencies = [
  "serde",
  "serde_json",
  "uuid",
+]
+
+[[package]]
+name = "ent-verif"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -2189,6 +2196,12 @@ dependencies = [
  "untrusted",
  "windows-sys 0.52.0",
 ]
+
+[[package]]
+name = "roxmltree"
+version = "0.20.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c20b6793b5c2fa6553b250154b78d6d0db37e72700ae35fad9387a46f487c97"
 
 [[package]]
 name = "rsa"

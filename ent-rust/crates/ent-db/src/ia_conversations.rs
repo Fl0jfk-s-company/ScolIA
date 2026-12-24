@@ -26,6 +26,8 @@ pub const VERSION_SUPPORT_FORMATION: i32 = 1;
 const ETATS_GEL: &str = "'ouvert', 'valide'";
 const TABLE_CONV: &str = "ent_ia_conversation";
 const TABLE_MSG: &str = "ent_ia_message";
+/// Tours d'historique renvoyés au modèle, au plus (30 §21.3).
+const TOURS_AU_MODELE_MAX: i64 = 6;
 
 fn introuvable() -> EntDbError {
     EntDbError::Domain(domain_eleve::DomainError::NotFound)
@@ -383,7 +385,9 @@ impl PgEnt {
             .await
             .map_err(db)?;
         if gelee {
-            return Err(EntDbError::ConflitDossier("conversation conservée : un incident est en cours"));
+            return Err(EntDbError::ConflitDossier(
+                "conversation conservée : un incident est en cours",
+            ));
         }
         let n = sqlx::query(
             "DELETE FROM ent_ia_conversation WHERE etablissement_id = $1 AND id = $2 AND proprietaire_user_id = $3",
@@ -400,6 +404,82 @@ impl PgEnt {
             return Err(introuvable());
         }
         Ok(())
+    }
+
+    /// Marque les messages d'un tour **traité par le modèle** (les seuls qu'on pourra lui renvoyer comme historique).
+    pub async fn ia_conversation_marquer_au_modele(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        conversation: Uuid,
+        rangs: &[i32],
+    ) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query(
+            "UPDATE ent_ia_message m SET au_modele = true FROM ent_ia_conversation c
+              WHERE m.etablissement_id = $1 AND m.conversation_id = $2 AND m.rang = ANY($3)
+                AND c.etablissement_id = m.etablissement_id AND c.id = m.conversation_id AND c.proprietaire_user_id = $4",
+        )
+        .bind(etab)
+        .bind(conversation)
+        .bind(rangs)
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
+    /// Les derniers tours traités par le modèle ([`TOURS_AU_MODELE_MAX`] au plus), du plus ancien au plus récent : `(assistant, texte)`.
+    pub async fn ia_conversation_historique_modele(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        conversation: Uuid,
+    ) -> Result<Vec<(bool, String)>, EntDbError> {
+        self.ia_conv_exiger(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l: Vec<(Uuid, String, String)> = sqlx::query_as(
+            "SELECT m.id, m.auteur, m.contenu FROM ent_ia_message m
+               JOIN ent_ia_conversation c ON c.etablissement_id = m.etablissement_id AND c.id = m.conversation_id
+              WHERE m.etablissement_id = $1 AND m.conversation_id = $2 AND c.proprietaire_user_id = $3 AND m.au_modele
+              ORDER BY m.rang DESC LIMIT $4",
+        )
+        .bind(etab)
+        .bind(conversation)
+        .bind(acteur)
+        .bind(TOURS_AU_MODELE_MAX * 2)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let c = champs();
+        l.into_iter()
+            .rev()
+            .map(|(id, auteur, contenu)| {
+                Ok((
+                    auteur == "assistant",
+                    scelle(c.ouvrir(TABLE_MSG, "contenu", id, &contenu))?,
+                ))
+            })
+            .collect()
+    }
+
+    /// Efface les conversations échues de **tous** les établissements (planificateur du serveur).
+    pub async fn ia_conversations_purger_tous(&self) -> Result<u64, EntDbError> {
+        let etabs = crate::tenant_tx::etablissements_systeme(
+            self.pool(),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("ia_conversations_purge"),
+        )
+        .await
+        .map_err(db)?;
+        let mut n = 0;
+        for etab in etabs {
+            n += self.ia_conversations_purger(etab).await?;
+        }
+        Ok(n)
     }
 
     /// Efface les conversations échues de l'établissement (démarrage, planificateur). Renvoie leur nombre. Aucune autorisation de personne :

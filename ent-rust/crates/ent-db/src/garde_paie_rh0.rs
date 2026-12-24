@@ -93,6 +93,21 @@ pub(crate) const EXCEPTIONS: &[(&str, &str, &str)] = &[
         "IBAN masqué d'un fournisseur (comptabilité)",
     ),
     (
+        "ent_cg_compte_bancaire",
+        "iban_empreinte",
+        "empreinte de l'IBAN d'un compte bancaire de l'établissement (comptabilité, trésorerie)",
+    ),
+    (
+        "ent_cg_compte_bancaire",
+        "iban_masque",
+        "IBAN masqué d'un compte bancaire de l'établissement (comptabilité, trésorerie)",
+    ),
+    (
+        "ent_cg_mouvement_bancaire",
+        "contrepartie_iban_empreinte",
+        "empreinte de l'IBAN de la contrepartie d'un mouvement du relevé bancaire (comptabilité, trésorerie)",
+    ),
+    (
         "ent_fac_sepa_mandat",
         "iban",
         "mandat de prélèvement d'un payeur (famille)",

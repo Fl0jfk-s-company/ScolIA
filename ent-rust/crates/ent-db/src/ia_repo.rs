@@ -7,6 +7,7 @@
 //!   `ent-ia`. L'assistant n'a jamais plus de droits que la personne. Aucune tâche n'appelle de modèle avant le lot CH8 : seuls les
 //!   plafonds et quotas (CH11) restent à brancher, ils valent « non atteints ».
 
+use crate::ia_journal::{ia_journal_ecrire, DecisionJournal, EntreeJournal};
 use crate::internat_nuit::{db, refus};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
@@ -43,7 +44,7 @@ async fn lire_consommation(
     acteur: Uuid,
 ) -> Result<ConsommationIa, EntDbError> {
     let appels: i64 = sqlx::query_scalar(&format!(
-        "SELECT COALESCE(SUM(nb_appels), 0)::bigint FROM ent_ia_consommation WHERE etablissement_id = $1 AND user_id = $2 AND jour = {JOUR_PARIS}"
+        "SELECT COALESCE(SUM(nb_avec_modele), 0)::bigint FROM ent_ia_consommation WHERE etablissement_id = $1 AND user_id = $2 AND jour = {JOUR_PARIS}"
     ))
     .bind(etab)
     .bind(acteur)
@@ -78,9 +79,10 @@ async fn compter_appel(
     m: &MesureIa,
 ) -> Result<(), EntDbError> {
     sqlx::query(&format!(
-        "INSERT INTO ent_ia_consommation (etablissement_id, jour, user_id, tache_code, nb_appels, jetons_entree, jetons_sortie) \
-         VALUES ($1, {JOUR_PARIS}, $2, $3, 1, $4, $5) \
-         ON CONFLICT (etablissement_id, jour, user_id, tache_code) DO UPDATE SET nb_appels = ent_ia_consommation.nb_appels + 1, \
+        "INSERT INTO ent_ia_consommation (etablissement_id, jour, user_id, tache_code, nb_demandes, nb_avec_modele, jetons_entree, jetons_sortie) \
+         VALUES ($1, {JOUR_PARIS}, $2, $3, 1, 1, $4, $5) \
+         ON CONFLICT (etablissement_id, jour, user_id, tache_code) DO UPDATE SET nb_demandes = ent_ia_consommation.nb_demandes + 1, \
+         nb_avec_modele = ent_ia_consommation.nb_avec_modele + 1, updated_at = now(), \
          jetons_entree = ent_ia_consommation.jetons_entree + EXCLUDED.jetons_entree, jetons_sortie = ent_ia_consommation.jetons_sortie + EXCLUDED.jetons_sortie"
     ))
     .bind(etab)
@@ -459,8 +461,7 @@ impl PgEnt {
             .collect())
     }
 
-    /// Trace d'une demande : une ligne du journal de l'IA (2601) **et** la trace métier, dans la même transaction. Jamais le texte de la
-    /// question ni de la réponse (R-CH14).
+    /// Trace d'une demande sans détail de capacités (indisponibilité, tâche sans lecture). Voir [`PgEnt::ia_tracer_entree`].
     pub async fn ia_tracer_demande(
         &self,
         etab: Uuid,
@@ -471,57 +472,62 @@ impl PgEnt {
         mesure: MesureIa,
     ) -> Result<(), EntDbError> {
         let tache = ent_ia::tache(tache_code).ok_or_else(|| refus("tâche inconnue"))?;
+        let mut e = EntreeJournal::simple(
+            acteur,
+            Profil::Personnel,
+            tache.code,
+            if succes {
+                DecisionJournal::Autorise
+            } else {
+                DecisionJournal::Indisponible
+            },
+        );
+        e.avec_modele = avec_modele;
+        e.fournisseur_code = avec_modele.then_some("mistral");
+        e.appliquer_mesure(&mesure);
+        self.ia_tracer_entree(etab, &e).await
+    }
+
+    /// Trace d'une demande : une ligne du journal de l'IA (2601), la trace métier et, si un modèle a été appelé, le compteur du jour, dans
+    /// la même transaction. Jamais le texte de la question ni de la réponse (R-CH14). Les capacités et les classes sont celles réellement
+    /// lues, fournies par l'appelant.
+    pub async fn ia_tracer_entree(&self, etab: Uuid, e: &EntreeJournal) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let libelle = format!(
-            "Demande à l'assistant : {tache_code} ({}, {})",
-            if avec_modele {
+            "Demande à l'assistant : {} ({}, {})",
+            e.tache_code,
+            if e.avec_modele {
                 "avec modèle"
             } else {
                 "sans modèle"
             },
-            if succes { "réponse" } else { "sans réponse" }
+            if matches!(
+                e.decision,
+                DecisionJournal::Autorise | DecisionJournal::Partielle
+            ) {
+                "réponse"
+            } else {
+                "sans réponse"
+            }
         );
         journaliser(
             &mut tx,
             etab,
             "ia.demande",
             &libelle,
-            acteur,
+            e.user_id,
             serde_json::json!({}),
         )
         .await?;
-        crate::ia_journal::ecrire_journal(
-            &mut tx,
-            etab,
-            &crate::ia_journal::EntreeJournalIa {
-                acteur,
-                profil: Profil::Personnel,
-                tache_code: tache.code,
-                avec_modele,
-                decision: if succes {
-                    crate::ia_journal::DecisionJournal::Repondu
-                } else {
-                    crate::ia_journal::DecisionJournal::Indisponible
-                },
-                fournisseur_code: avec_modele.then_some("mistral"),
-                jetons_entree: mesure.jetons_entree,
-                jetons_sortie: mesure.jetons_sortie,
-                duree_ms: mesure.duree_ms,
-                capacites: tache
-                    .capacites
-                    .iter()
-                    .map(|c| crate::ia_journal::CapaciteJournal {
-                        capacite_id: c,
-                        nb_lignes: 0,
-                        refusee: false,
-                    })
-                    .collect(),
-                donnees: vec![("C0", 0)],
-            },
-        )
-        .await?;
-        if avec_modele {
-            compter_appel(&mut tx, etab, acteur, tache.code, &mesure).await?;
+        ia_journal_ecrire(&mut tx, etab, e).await?;
+        // Seul un appel réellement parti chez le fournisseur consomme le quota (un refus avant envoi ne coûte rien).
+        if e.avec_modele && e.fournisseur_code.is_some() {
+            let m = MesureIa {
+                jetons_entree: i32::try_from(e.jetons_entree).ok(),
+                jetons_sortie: i32::try_from(e.jetons_sortie).ok(),
+                duree_ms: i32::try_from(e.duree_ms).ok(),
+            };
+            compter_appel(&mut tx, etab, e.user_id, e.tache_code, &m).await?;
         }
         tx.commit().await.map_err(db)?;
         Ok(())
@@ -564,10 +570,10 @@ impl PgEnt {
             .await
             .map_err(db)?;
         let n = sqlx::query(
-            "INSERT INTO ent_ia_consommation (etablissement_id, jour, user_id, tache_code, nb_appels, jetons_entree, jetons_sortie) \
-             SELECT etablissement_id, (created_at AT TIME ZONE 'Europe/Paris')::date, acteur_user_id, tache_code, count(*)::int, \
+            "INSERT INTO ent_ia_consommation (etablissement_id, jour, user_id, tache_code, nb_demandes, nb_avec_modele, jetons_entree, jetons_sortie) \
+             SELECT etablissement_id, (created_at AT TIME ZONE 'Europe/Paris')::date, user_id, tache_code, count(*)::int, count(*)::int, \
              COALESCE(SUM(jetons_entree), 0), COALESCE(SUM(jetons_sortie), 0) FROM ent_ia_journal \
-             WHERE etablissement_id = $1 AND mode = 'avec_modele' GROUP BY 1, 2, 3, 4",
+             WHERE etablissement_id = $1 AND avec_modele AND fournisseur_code IS NOT NULL GROUP BY 1, 2, 3, 4",
         )
         .bind(etab)
         .execute(&mut *tx)
@@ -699,6 +705,21 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let reglage = lire_reglage(&mut tx, etab, false).await?;
+        // AST-226 : la formation est exigée avant tout usage du modèle, quelle que soit la route.
+        if tache.avec_modele && reglage.actif && reglage.formation_obligatoire {
+            let formee: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM ent_ia_formation WHERE etablissement_id = $1 AND user_id = $2 AND version_support >= $3)",
+            )
+            .bind(etab)
+            .bind(acteur)
+            .bind(crate::ia_conversations::VERSION_SUPPORT_FORMATION)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if !formee {
+                return Ok(Err(Refus::FormationRequise));
+            }
+        }
         let ouvertures = Self::ia_ouvertures(&mut tx, etab).await?;
         let fournisseur_disponible: bool = if tache.avec_modele {
             sqlx::query_scalar(
@@ -739,5 +760,99 @@ impl PgEnt {
             },
             tache,
         ))
+    }
+}
+
+/// Une tâche telle qu'ouverte (ou fermée) par l'établissement pour un profil.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TacheOuverteVue {
+    pub tache_code: String,
+    pub profil: String,
+    pub ouverte: bool,
+    pub niveau_minimal: Option<String>,
+}
+
+/// Un fournisseur autorisé (liste blanche du code) et sa période. Aucune clé : les clés sont des secrets d'exploitation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FournisseurAutoriseVue {
+    pub classe: String,
+    pub fournisseur_code: String,
+    pub modele_code: String,
+    pub actif_du: chrono::DateTime<chrono::Utc>,
+    pub actif_au: Option<chrono::DateTime<chrono::Utc>>,
+    pub reference_contrat: Option<String>,
+    /// Le code figure encore dans la liste blanche du code (sinon la ligne est tenue pour inerte).
+    pub dans_liste_blanche: bool,
+}
+
+impl PgEnt {
+    /// Tâches ouvertes ou fermées par l'établissement (`ia.parametrer`). Une tâche inconnue du registre compilé est ignorée.
+    pub async fn ia_taches_ouvertes(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<TacheOuverteVue>, EntDbError> {
+        self.ia_exiger(etab, acteur, role, Action::IaParametrer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let lignes: Vec<(String, String, bool, Option<String>)> = sqlx::query_as(
+            "SELECT tache_code, profil, ouverte, niveau_minimal FROM ent_ia_tache_ouverte WHERE etablissement_id = $1 ORDER BY tache_code, profil",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(lignes
+            .into_iter()
+            .filter(|(code, ..)| ent_ia::tache(code).is_some())
+            .map(
+                |(tache_code, profil, ouverte, niveau_minimal)| TacheOuverteVue {
+                    tache_code,
+                    profil,
+                    ouverte,
+                    niveau_minimal,
+                },
+            )
+            .collect())
+    }
+
+    /// Fournisseurs autorisés pour l'établissement (`ia.parametrer`). Vide tant que le lot CH8 n'a pas branché d'adaptateur.
+    pub async fn ia_fournisseurs_autorises(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<FournisseurAutoriseVue>, EntDbError> {
+        self.ia_exiger(etab, acteur, role, Action::IaParametrer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let lignes: Vec<(String, String, String, chrono::DateTime<chrono::Utc>, Option<chrono::DateTime<chrono::Utc>>, Option<String>)> =
+            sqlx::query_as(
+                "SELECT classe, fournisseur_code, modele_code, actif_du, actif_au, reference_contrat
+                   FROM ent_ia_fournisseur_autorise WHERE etablissement_id = $1 ORDER BY classe, actif_du DESC",
+            )
+            .bind(etab)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(lignes
+            .into_iter()
+            .map(
+                |(classe, fournisseur_code, modele_code, actif_du, actif_au, reference_contrat)| {
+                    FournisseurAutoriseVue {
+                        dans_liste_blanche: ent_ia::fournisseur_autorise(&fournisseur_code),
+                        classe,
+                        fournisseur_code,
+                        modele_code,
+                        actif_du,
+                        actif_au,
+                        reference_contrat,
+                    }
+                },
+            )
+            .collect())
     }
 }

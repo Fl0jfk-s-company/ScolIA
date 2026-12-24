@@ -487,8 +487,23 @@ impl PgEnt {
     }
 
     /// Catégories d'achat de l'entité.
+    /// Lecture : fournisseurs ou comptabilité, et aussi qui demande, valide ou commande (une demande d'achat se range dans une catégorie).
     pub async fn cg_categories_achat_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<CategorieAchatDto>, EntDbError> {
-        self.lire_fournisseurs(etab, actor, role).await?;
+        self.cg_exiger_un(
+            etab,
+            actor,
+            role,
+            &[
+                Action::FournisseursGerer,
+                Action::FournisseursIbanValider,
+                Action::ComptabiliteLire,
+                Action::ComptabiliteParametrer,
+                Action::AchatsDemander,
+                Action::AchatsValider,
+                Action::AchatsCommander,
+            ],
+        )
+        .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let l = categories(&mut tx, etab, entite).await?;

@@ -400,3 +400,199 @@ pub struct PanneDto {
     pub travaux_prolonges: i32,
     pub prolongation_minutes: i32,
 }
+
+#[cfg(test)]
+mod tests_contrat_mobile {
+    use super::*;
+    use crate::cahier_c3::{AgendaDto, AgendaLigneDto};
+    use chrono::TimeZone;
+    use std::path::PathBuf;
+
+    fn jour() -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 12, 21).unwrap()
+    }
+
+    fn ligne(n: u128, titre: &str, rendu: &str, statut: Option<&str>) -> AgendaLigneDto {
+        AgendaLigneDto {
+            genre: "travail".into(),
+            id: Uuid::from_u128(n),
+            cours_id: Some(Uuid::from_u128(800)),
+            matiere: "Potions".into(),
+            titre: titre.into(),
+            nature: Some("Exercices".into()),
+            consigne: Some("Rédiger la fiche.".into()),
+            jour: jour(),
+            heure: Some("18:00".into()),
+            duree_estimee_min: Some(30),
+            rendu: Some(rendu.into()),
+            auteur: Some("S. Rogue".into()),
+            statut: statut.map(str::to_string),
+            fait: Some(false),
+            echeance_prolongee: false,
+            modifie_le: None,
+            version: 1,
+        }
+    }
+
+    fn accuse(numero: i32, en_retard: bool) -> AccuseDto {
+        AccuseDto {
+            depot_id: Uuid::from_u128(900 + numero as u128),
+            numero,
+            recu_le: Utc.with_ymd_and_hms(2026, 12, 21, 16, 42, 0).unwrap(),
+            recu_jour: jour(),
+            recu_heure: NaiveTime::from_hms_opt(17, 42, 5).unwrap(),
+            au_nom_de: false,
+            depose_par: None,
+            nb_fichiers: 0,
+            empreinte: "ab12".into(),
+            texte: Some("La potion de ralentissement.".into()),
+            commentaire_eleve: None,
+            pieces: vec![],
+            courant: true,
+            en_retard,
+        }
+    }
+
+    fn remise(etat: &str, depots: Vec<AccuseDto>, retour: bool) -> RemiseLueDto {
+        RemiseLueDto {
+            travail_id: Uuid::from_u128(1),
+            eleve_id: Uuid::from_u128(700),
+            titre: "Fiche de potions".into(),
+            rendu: "en_ligne".into(),
+            etat: etat.into(),
+            statut: Some(
+                if retour {
+                    "retour_disponible"
+                } else {
+                    "a_faire"
+                }
+                .into(),
+            ),
+            echeance_le: Utc.with_ymd_and_hms(2026, 12, 21, 17, 0, 0).unwrap(),
+            echeance_jour: jour(),
+            echeance_heure: NaiveTime::from_hms_opt(18, 0, 0).unwrap(),
+            delai_accorde: false,
+            cloture_ramassage_le: None,
+            retard_accepte: true,
+            peut_deposer: !retour,
+            raison_fermeture: None,
+            formats: vec!["pdf".into()],
+            groupe: None,
+            remise_par_groupe: false,
+            brouillon: Some(BrouillonDto {
+                texte: Some("Début de réponse".into()),
+                commentaire: None,
+                pieces: vec![],
+                enregistre_le: None,
+            }),
+            nb_depots: depots.len() as i32,
+            depots,
+            retour: retour.then(|| RetourLuDto {
+                retour_id: Uuid::from_u128(77),
+                version: 1,
+                modifie: false,
+                rendu_le: None,
+                commentaire: "Bon travail.".into(),
+                criteres: vec![CritereDto {
+                    libelle: "Méthode".into(),
+                    niveau: Some("atteint".into()),
+                }],
+                note_valeur: Some(15.5),
+                note_sur: Some(20.0),
+                note_statut: None,
+                pieces: vec![],
+            }),
+            demande_delai: None,
+            signalement_le: None,
+        }
+    }
+
+    /// Les fixtures lues par les applis (Kotlin et Swift) sont exactement ce que ces types sérialisent.
+    /// `ENT_ECRIRE_FIXTURES=1` les réécrit.
+    fn verifier(nom: &str, route: &str, statut: u16, corps: serde_json::Value) {
+        let attendu = serde_json::json!({ "route": route, "statut": statut, "corps": corps });
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../contrat/mobile/remise_copie/{nom}.json"));
+        if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
+        }
+        let lu: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}")),
+        )
+        .unwrap();
+        assert_eq!(lu, attendu, "fixture {nom}");
+    }
+
+    #[test]
+    fn fixtures_mobiles_identiques_aux_types() {
+        let agenda = AgendaDto {
+            eleve_id: Uuid::from_u128(700),
+            du: NaiveDate::from_ymd_opt(2026, 12, 7).unwrap(),
+            au: NaiveDate::from_ymd_opt(2027, 1, 18).unwrap(),
+            vue: "eleve".into(),
+            lignes: vec![
+                ligne(1, "Fiche de potions", "en_ligne", Some("a_faire")),
+                ligne(2, "Lecture du chapitre 4", "aucun", None),
+            ],
+        };
+        verifier(
+            "agenda",
+            "GET /cahier/c3/agenda",
+            200,
+            serde_json::to_value(agenda).unwrap(),
+        );
+        verifier(
+            "remise",
+            "GET /cahier/c5/travaux/{id}/remise",
+            200,
+            serde_json::to_value(remise("brouillon", vec![], false)).unwrap(),
+        );
+        verifier(
+            "remise_avec_retour",
+            "GET /cahier/c5/travaux/{id}/remise",
+            200,
+            serde_json::to_value(remise("deposee", vec![accuse(1, false)], true)).unwrap(),
+        );
+        verifier(
+            "brouillon",
+            "PUT /cahier/c5/travaux/{id}/brouillon",
+            200,
+            serde_json::to_value(remise("brouillon", vec![], false)).unwrap(),
+        );
+        verifier(
+            "depot",
+            "POST /cahier/c5/travaux/{id}/depot",
+            201,
+            serde_json::to_value(accuse(2, true)).unwrap(),
+        );
+        let delai = DelaiLuDto {
+            id: Uuid::from_u128(55),
+            etat: "ouverte".into(),
+            message: Some("Panne de connexion".into()),
+            reponse: None,
+            cree_le: Utc.with_ymd_and_hms(2026, 12, 21, 16, 0, 0).unwrap(),
+        };
+        verifier(
+            "delai",
+            "POST /cahier/c5/travaux/{id}/delai",
+            200,
+            serde_json::to_value(delai).unwrap(),
+        );
+    }
+
+    /// Les corps envoyés par les applis se lisent avec les types du serveur.
+    #[test]
+    fn corps_des_applis_lus_par_le_serveur() {
+        let d: DepotBody =
+            serde_json::from_str(r#"{"texte":"Ma réponse","commentaire":"Merci"}"#).unwrap();
+        assert_eq!(d.texte.as_deref(), Some("Ma réponse"));
+        assert!(d.fichiers.is_empty());
+        let d: DepotBody = serde_json::from_str("{}").unwrap();
+        assert_eq!(d.texte, None);
+        let m: DemandeDelaiBody = serde_json::from_str(r#"{"message":"Panne"}"#).unwrap();
+        assert_eq!(m.message.as_deref(), Some("Panne"));
+        let m: DemandeDelaiBody = serde_json::from_str("{}").unwrap();
+        assert_eq!(m.message, None);
+    }
+}

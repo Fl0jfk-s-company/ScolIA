@@ -8,7 +8,6 @@ members = [
     "crates/ent-rh-echeances",
     "crates/ent-events",
     "crates/domain-eleve",
-    "crates/ent-brain",
     "crates/ent-auth",
     "crates/ent-oidc",
     "crates/ent-obs",
@@ -27,6 +26,7 @@ members = [
     "crates/ent-discipline",
     "crates/ent-echanges",
     "crates/ent-visio",
+    "crates/ent-verif",
     "crates/ent-ia",
 ]
 default-members = [
@@ -37,7 +37,6 @@ default-members = [
     "crates/ent-rh-echeances",
     "crates/ent-events",
     "crates/domain-eleve",
-    "crates/ent-brain",
     "crates/ent-auth",
     "crates/ent-oidc",
     "crates/ent-obs",
@@ -56,6 +55,7 @@ default-members = [
     "crates/ent-discipline",
     "crates/ent-echanges",
     "crates/ent-visio",
+    "crates/ent-verif",
     "crates/ent-ia",
 ]
 

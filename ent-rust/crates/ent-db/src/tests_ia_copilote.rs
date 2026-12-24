@@ -16,7 +16,7 @@ async fn labo() -> Option<(PgEnt, LaboCast)> {
 
 async fn nb(ent: &PgEnt, etab: Uuid, acteur: Uuid) -> i64 {
     sqlx::query_scalar(
-        "SELECT count(*) FROM ent_ia_journal WHERE etablissement_id = $1 AND acteur_user_id = $2 AND tache_code = 'question.frequente' AND mode = 'sans_modele'",
+        "SELECT count(*) FROM ent_ia_journal WHERE etablissement_id = $1 AND user_id = $2 AND tache_code = 'question.frequente' AND NOT avec_modele",
     )
     .bind(etab)
     .bind(acteur)
@@ -61,11 +61,23 @@ async fn droits_du_registre() {
         assert!(rep.refusee);
     }
     assert!(ent
-        .copilote_capacite_autorisee(etab, cast.direction.user_id, "direction", "copilote.effectif.lire", false)
+        .copilote_capacite_autorisee(
+            etab,
+            cast.direction.user_id,
+            "direction",
+            "copilote.effectif.lire",
+            false
+        )
         .await
         .unwrap());
     assert!(!ent
-        .copilote_capacite_autorisee(etab, cast.direction.user_id, "direction", "capacite.inconnue", false)
+        .copilote_capacite_autorisee(
+            etab,
+            cast.direction.user_id,
+            "direction",
+            "capacite.inconnue",
+            false
+        )
         .await
         .unwrap());
 }

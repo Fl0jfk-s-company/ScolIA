@@ -92,7 +92,7 @@ fn CarteBrouillon(b: BrouillonIaDto, version: RwSignal<u32>) -> impl IntoView {
             <p class="ia-reponse">{b.apercu.clone()}</p>
             {(!b.elements.is_empty()).then(|| view! {
                 <ul class="ia-taches">
-                    {b.elements.iter().cloned().map(|e| {
+                    {b.elements.iter().map(|e| {
                         let coche = RwSignal::new(e.retenu);
                         let rang = e.rang;
                         view! {

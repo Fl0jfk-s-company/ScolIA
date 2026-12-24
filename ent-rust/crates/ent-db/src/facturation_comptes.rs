@@ -134,9 +134,8 @@ pub(crate) async fn comptes_du_user(
     sqlx::query_as::<_, (Uuid, Uuid)>(
         "SELECT c.id, c.foyer_id FROM ent_fin_compte c
           WHERE c.etablissement_id = $1 AND c.etat = 'actif'
-            AND (EXISTS (SELECT 1 FROM ent_eleve_lien_actif l
-                          WHERE l.etablissement_id = c.etablissement_id AND l.foyer_id = c.foyer_id
-                            AND l.user_id = $2 AND l.est_payeur)
+            AND (EXISTS (SELECT 1 FROM ent_fin_payeur_compte l
+                          WHERE l.etablissement_id = c.etablissement_id AND l.foyer_id = c.foyer_id AND l.user_id = $2)
               OR EXISTS (SELECT 1 FROM ent_eleve_compte ec
                            JOIN ent_personne p ON p.etablissement_id = ec.etablissement_id AND p.eleve_id = ec.eleve_id
                            JOIN ent_eleve e ON e.etablissement_id = ec.etablissement_id AND e.id = ec.eleve_id
@@ -366,7 +365,8 @@ impl PgEnt {
 
     /// Cherche le payeur présent par ses **nom et prénom complets** (correspondance exacte, sans
     /// casse) : 5 résultats au plus, aucune adresse ni aucun solde. Soumise au quota du guichet et
-    /// journalisée (le texte cherché ne l'est pas). Une recherche partielle est refusée (E3).
+    /// journalisée (le texte cherché ne l'est pas). Une recherche partielle est refusée (E3). Une personne créée depuis un
+    /// compte porte son nom entier dans `nom`, sans prénom : elle se compare au nom complet, dans les deux ordres.
     pub async fn guichet_rechercher_for_actor(
         &self,
         etab: Uuid,
@@ -386,11 +386,12 @@ impl PgEnt {
         let mut tx = self.fin_tx(etab).await?;
         let rows: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT DISTINCT c.id, c.libelle_facturation FROM ent_fin_compte c
-               JOIN ent_eleve_lien l ON l.etablissement_id = c.etablissement_id AND l.foyer_id = c.foyer_id
-                                    AND l.est_payeur AND l.suspendu_le IS NULL
+               JOIN ent_fin_payeur_compte l ON l.etablissement_id = c.etablissement_id AND l.foyer_id = c.foyer_id
                JOIN ent_personne p ON p.etablissement_id = l.etablissement_id AND p.id = l.personne_id
               WHERE c.etablissement_id = $1 AND c.etat = 'actif'
-                AND lower(p.nom) = lower($2) AND lower(p.prenom) = lower($3)
+                AND ((lower(p.nom) = lower($2) AND lower(p.prenom) = lower($3))
+                     OR (coalesce(btrim(p.prenom), '') = ''
+                         AND lower(p.nom) IN (lower($3 || ' ' || $2), lower($2 || ' ' || $3))))
               ORDER BY c.libelle_facturation, c.id LIMIT 5",
         )
         .bind(etab)

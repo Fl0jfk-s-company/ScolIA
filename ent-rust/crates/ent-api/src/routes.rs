@@ -14,7 +14,7 @@ use crate::dto::{
     FactureFamilleListItemDto,
     DecisionAbsenceBody, FactureLigneDto, FilDetailDto, JustifierAbsenceBody, MarquerAppelLigneBody,
     MatiereDto,
-    CandidatsMonteeLotDto, ConfigurerAcompteBody, CreerMandatSepaBody, DeposerDocReinscriptionBody,
+    CandidatsMonteeLotDto, ConfigurerAcompteBody, DeposerDocReinscriptionBody,
     AttacherPieceBody, MessageEnvoyeDto, ReglagePlageCalmeBody, RetirerAnnonceBody, VerifierLienBody,
     ChangerStatutRdvPsyBody, CompteProvisionneDto, CreerEntretienPsyBody,
     CreerMsgModeleBody, CreerPassageInfirmerieBody, CreerRdvPsyBody,
@@ -78,7 +78,7 @@ use domain_eleve::{
     annee_scolaire_de, annees_continuum, render_facture_pdf, render_quittance_pdf, reste_a_payer,
     today_utc, CarnetCategorie, ChangeClasse, ChangeMef, ChangeRegime, ChangeSite, ChoisirOptionN1,
     ConfigurerAcompteCampagne, ConfirmerReinscription, CreateEleve, CreerAnnonce, CreerCarnetEntree,
-    CreerFacture, CreerMandatSepa, CreerNotePeriode, DeclareAbsence, DeclarerRetard, DocTiroir, EcheanceCmd,
+    CreerFacture, CreerNotePeriode, DeclareAbsence, DeclarerRetard, DocTiroir, EcheanceCmd,
     SaisirAppreciation,
     EncaisserFacture, ExporterOgec, LigneFactureCmd, MonteeLot, MonteeRapide, MoyenPaiement,
     OptionNature, OuvrirCampagneReinscription, OuvrirFil, PlanifierPrelevement,
@@ -686,6 +686,34 @@ pub fn router() -> Router<AppState> {
         .route("/messages/cartes/{id}/document", get(ouvrir_carte_document))
         .route("/messages/fils/{id}/lecture", get(lecture_du_fil))
         .route("/messages/fils/{id}/lu", post(marquer_fil_lu))
+        // M7a : mots du carnet et prise de connaissance signée (§18).
+        .route("/messages/mots", post(ecrire_mot))
+        // M9a : départ d'un personnel, redistribution de ses fils (MSG-182, direction).
+        .route("/messagerie/departs/{user_id}/fils", get(proposer_redistribution_depart))
+        .route("/messagerie/departs/{user_id}/redistribuer", post(redistribuer_fils_depart))
+        // M10c : signalements (MSG-220) et leur traitement par la direction (MSG-222).
+        .route("/messagerie/fils/{id}/signalements", post(signaler_fil))
+        .route("/messagerie/signalements", get(signalements_ouverts))
+        .route("/messagerie/signalements/{id}/traiter", post(traiter_signalement))
+        // M10b : gel et levée du gel d'un fil (MSG-224, MSG-225).
+        .route("/messagerie/fils/{id}/gel", post(geler_fil).delete(lever_gel_fil))
+        // M11a : conservation (clôture au départ de l'élève, lots d'élimination visés) et droit d'accès (§15).
+        .route("/messagerie/eleves/{eleve_id}/clore-fils", post(clore_fils_eleve_sorti))
+        .route("/messagerie/elimination/lots", post(proposer_lot_elimination))
+        .route("/messagerie/elimination/lots/{id}/viser", post(viser_lot_elimination))
+        .route("/messagerie/mon-export", get(exporter_mes_echanges))
+        // M10a : référents de la vigilance (désignés par la direction) et indicateur sans contenu (MSG-228).
+        .route("/messagerie/vigilance", get(vigilance_messagerie))
+        .route("/messagerie/vigilance/referents/{user_id}", post(designer_referent_vigilance).delete(retirer_referent_vigilance))
+        // M8a : gestes sur ses fils (muet, sortie de l'élève), mention d'encadrement, alerte de rédaction (majorité).
+        .route("/messages/fils/{id}/muet", post(rendre_fil_muet))
+        .route("/messages/fils/{id}/sortir", post(sortir_du_fil))
+        .route("/messages/fils/{id}/encadrement", get(encadrement_du_fil))
+        .route("/messages/fils/{id}/alerte-redaction", post(alerte_redaction))
+        .route("/messages/mots/a-signer", get(mots_a_signer))
+        .route("/messages/mots/famille", post(ecrire_mot_famille))
+        .route("/messages/mots/{id}/signer", post(signer_mot))
+        .route("/eleves/{id}/carnet-messagerie", get(carnet_messagerie))
         // M12 : flux « quelque chose a changé » (interrogation longue), identique pour le web et l'appli unique.
         .route("/messages/flux", get(flux_messagerie))
         .route(
@@ -820,6 +848,8 @@ pub fn router() -> Router<AppState> {
 
     // Socle 42, lot V1 : exigences, autorisations, relances, ordres de mission, liste nominative (`voyages_v1.rs`).
     let r = r.merge(crate::voyages_v1::routes());
+    // Socle 42, lot VE-A : engagement des familles dans leur espace (`voyages_engagement.rs`).
+    let r = r.merge(crate::voyages_engagement::routes());
 
     // Socle 42, lot V2a : l'argent des sorties en mode suivi, sans facture (`voyages_argent.rs`).
     let r = r.merge(crate::voyages_argent::routes());
@@ -870,6 +900,9 @@ pub fn router() -> Router<AppState> {
     // EDT, remplacements, délégations (S2-5, module séparé : `edt_s2.rs`).
     let r = r.merge(crate::edt_s2::routes());
     let r = r.merge(crate::edt_t5::routes());
+    let r = r.merge(crate::edt_t6::routes());
+    let r = r.merge(crate::edt_t13::routes());
+    let r = r.merge(crate::edt_t9::routes());
     // Socle 2, lot S2-7 : évaluations, conseils, bulletins, livrets.
     let r = r.merge(crate::evaluations::routes());
     let r = r.merge(crate::evaluations_v3::routes());
@@ -937,6 +970,7 @@ pub fn router() -> Router<AppState> {
     // Socle 17, lot AN1a : publications de l'établissement (`publications_an1a.rs`).
     let r = r.merge(crate::publications_an1a::routes());
     let r = r.merge(crate::publications_an2a::routes());
+    let r = r.merge(crate::publications_an3::routes());
     // Socle 18, lots FO0–FO1 : accords, autorisations et consentements (`accords_s18.rs`).
     let r = r.merge(crate::accords_s18::routes());
     // Socle 30 (assistant IA) : état, réglages, coupe-circuit, fournisseur, lancement d'une tâche (`ia.rs`).
@@ -951,15 +985,22 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::acces_traces::routes());
     // Socle 27, palier G5 : registre des violations de données (`rgpd_violations.rs`).
     let r = r.merge(crate::rgpd_violations::routes());
+    // Socle 41, lot I6 : encadrement de nuit (`internat_encadrement.rs`).
+    let r = r.merge(crate::internat_encadrement::routes());
     // Agenda : événements, séries, audience, vue calculée (socle 19, lot AG1 : `agenda.rs`).
     let r = r.merge(crate::agenda::routes());
     // Finances reliées (socle 2, S2-9 : `finances.rs`).
     let r = r.merge(crate::finances::routes());
     let r = r.merge(crate::finances_comptes::routes());
     let r = r.merge(crate::comptabilite::routes());
+    let r = r.merge(crate::comptabilite_reglementaire::routes());
     let r = r.merge(crate::comptabilite_achats::routes());
+    let r = r.merge(crate::comptabilite_regie::routes());
+    let r = r.merge(crate::comptabilite_notes_frais::routes());
+    let r = r.merge(crate::comptabilite_recurrences::routes());
     // Socle 49 (paie et personnel) : routes `/rh/*` (`paie_rh.rs`).
     let r = r.merge(crate::paie_rh::routes());
+    let r = r.merge(crate::comptabilite_pieces::routes());
     let r = r.merge(crate::finances_grilles::routes());
     // Santé et accompagnement (S2-11, module séparé : `sante.rs`).
     let r = r.merge(crate::sante::routes());
@@ -988,8 +1029,12 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::competences_c2::routes());
     let r = r.merge(crate::competences_c7::routes());
     let r = r.merge(crate::competences_c3::routes());
+    let r = r.merge(crate::competences_c3b::routes());
+    let r = r.merge(crate::competences_c3c::routes());
     let r = r.merge(crate::bourses_b0::routes());
+    let r = r.merge(crate::pilotage::routes());
     let r = r.merge(crate::postbac::routes());
+    let r = r.merge(crate::postbac_bts::routes());
     let r = r.merge(crate::paie_rh6::routes());
     let r = r.merge(crate::paie_rh7::routes());
     let r = r.merge(crate::paie_moi::routes());
@@ -1020,6 +1065,14 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::personnels_revue::routes());
     // Départ guidé d'un agent (socle 6, lot P7 : `personnels_depart.rs`).
     let r = r.merge(crate::personnels_depart::routes());
+    // Automatismes (socle 31, lot AU2 : `automatismes.rs`).
+    let r = r.merge(crate::automatismes::routes());
+    // Périscolaire et transports (socle 43, lots P0 et T0 : `periscolaire.rs`).
+    let r = r.merge(crate::periscolaire::routes());
+    // Planning de service des personnels non enseignants (socle 6, lot P15a : `personnels_planning.rs`).
+    let r = r.merge(crate::personnels_planning::routes());
+    // Renouvellement d'un engagement (socle 6, lot P16a : `personnels_renouvellement.rs`).
+    let r = r.merge(crate::personnels_renouvellement::routes());
     // Préparation de la répartition de N+1 (socle 6, lot P8 : `personnels_repartition.rs`).
     let r = r.merge(crate::personnels_repartition::routes());
     // Exports CSV des personnels (socle 6, lot P9 : `personnels_export.rs`).
@@ -4954,6 +5007,13 @@ async fn get_recap_internat(
         )
         .await?;
         presence_du_jour = enriched.pop();
+    }
+    // La note interne et le motif d'une correction restent au personnel.
+    if session.require_staff().is_err() {
+        if let Some(p) = presence_du_jour.as_mut() {
+            p.note.clear();
+            p.motif_correction_code = None;
+        }
     }
     if let (Some(ref mut a), Some(ch)) = (affectation.as_mut(), recap.chambre.as_ref()) {
         if a.chambre_label.is_none() {
@@ -9829,7 +9889,7 @@ async fn put_reglage_plage_calme(
     ))
 }
 
-/// Liens créés après une interdiction de communication par libellé (D25).
+/// Liens créés après une interdiction par libellé (D25).
 async fn list_liens_a_verifier(
     State(state): State<AppState>,
     session: EntSession,
@@ -10004,6 +10064,408 @@ async fn flux_messagerie(
     };
     place.marquer_rendu(flux.tronque, &flux.curseur);
     Json(flux).into_response()
+}
+
+/// MSG-228 : l'indicateur de vigilance, pour le seul référent désigné.
+async fn vigilance_messagerie(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Result<Json<Vec<ent_db::SignalVigilance>>, (StatusCode, String)> {
+    let v = state
+        .ent
+        .vigilance_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(v))
+}
+
+async fn designer_referent_vigilance(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(user_id): Path<Uuid>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    state
+        .ent
+        .designer_referent_vigilance_for_actor(session.etablissement_id, session.user_id, &session.role, user_id)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn retirer_referent_vigilance(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(user_id): Path<Uuid>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    state
+        .ent
+        .retirer_referent_vigilance_for_actor(session.etablissement_id, session.user_id, &session.role, user_id)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn proposer_redistribution_depart(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(user_id): Path<Uuid>,
+) -> Result<Json<Vec<ent_db::FilARedistribuer>>, (StatusCode, String)> {
+    let v = state
+        .ent
+        .proposer_redistribution_depart_for_actor(session.etablissement_id, session.user_id, &session.role, user_id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(v))
+}
+
+#[derive(serde::Deserialize)]
+struct RedistribuerBody {
+    successeur_user_id: Uuid,
+}
+
+async fn redistribuer_fils_depart(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(user_id): Path<Uuid>,
+    Json(b): Json<RedistribuerBody>,
+) -> Result<Json<ent_db::BilanRedistribution>, (StatusCode, String)> {
+    let v = state
+        .ent
+        .redistribuer_fils_depart_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            user_id,
+            b.successeur_user_id,
+        )
+        .await
+        .map_err(map_db)?;
+    Ok(Json(v))
+}
+
+#[derive(serde::Deserialize)]
+struct MotifBody {
+    motif: String,
+}
+
+#[derive(serde::Deserialize)]
+struct SignalerBody {
+    message_id: Option<Uuid>,
+    motif: String,
+}
+
+async fn signaler_fil(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<SignalerBody>,
+) -> Result<Json<ent_db::SignalementPose>, (StatusCode, String)> {
+    let v = state
+        .ent
+        .signaler_for_actor(session.etablissement_id, session.user_id, &session.role, id, b.message_id, &b.motif)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(v))
+}
+
+async fn signalements_ouverts(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Result<Json<Vec<ent_db::SignalementOuvert>>, (StatusCode, String)> {
+    let v = state
+        .ent
+        .signalements_ouverts_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(v))
+}
+
+#[derive(serde::Deserialize)]
+struct DecisionBody {
+    decision: String,
+}
+
+async fn traiter_signalement(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DecisionBody>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    state
+        .ent
+        .traiter_signalement_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b.decision)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn geler_fil(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<MotifBody>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let pose = state
+        .ent
+        .geler_fil_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b.motif)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(serde_json::json!({ "pose": pose })))
+}
+
+async fn lever_gel_fil(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<MotifBody>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let leve = state
+        .ent
+        .lever_gel_fil_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b.motif)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(serde_json::json!({ "leve": leve })))
+}
+
+async fn clore_fils_eleve_sorti(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(eleve_id): Path<Uuid>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let n = state
+        .ent
+        .clore_fils_eleve_sorti_for_actor(session.etablissement_id, session.user_id, &session.role, eleve_id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(serde_json::json!({ "clos": n })))
+}
+
+async fn proposer_lot_elimination(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Result<Json<ent_db::LotElimination>, (StatusCode, String)> {
+    let v = state
+        .ent
+        .proposer_lot_elimination_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(v))
+}
+
+#[derive(serde::Deserialize)]
+struct VisaBody {
+    visa_reference: String,
+}
+
+async fn viser_lot_elimination(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<VisaBody>,
+) -> Result<Json<ent_db::LotElimination>, (StatusCode, String)> {
+    let v = state
+        .ent
+        .viser_lot_elimination_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b.visa_reference)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(v))
+}
+
+async fn exporter_mes_echanges(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Result<Json<ent_db::ExportMessagerie>, (StatusCode, String)> {
+    let v = state
+        .ent
+        .exporter_mes_echanges_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(v))
+}
+
+#[derive(serde::Deserialize)]
+struct MuetBody {
+    muet: bool,
+}
+
+/// M8a : rendre un fil muet (ou non) pour soi seul : plus d'avis, le fil reste lisible.
+async fn rendre_fil_muet(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<MuetBody>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    state
+        .ent
+        .rendre_fil_muet_for_actor(session.etablissement_id, session.user_id, &session.role, id, b.muet)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// MSG-126 : l'élève sort d'un fil d'équipe, de classe ou de délégués.
+async fn sortir_du_fil(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    state
+        .ent
+        .sortir_du_fil_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// §10.2 : le fil est-il encadré ? (mention permanente)
+async fn encadrement_du_fil(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ent_db::Encadrement>, (StatusCode, String)> {
+    let e = state
+        .ent
+        .encadrement_du_fil_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(e))
+}
+
+#[derive(serde::Deserialize)]
+struct AlerteRedactionBody {
+    brouillon: String,
+}
+
+/// R-M12 : avertissement de rédaction avant d'écrire à un parent à propos d'un élève majeur.
+async fn alerte_redaction(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<AlerteRedactionBody>,
+) -> Result<Json<Option<ent_db::AlerteRedaction>>, (StatusCode, String)> {
+    let a = state
+        .ent
+        .alerte_redaction_majeur_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b.brouillon)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(a))
+}
+
+#[derive(serde::Deserialize)]
+struct EcrireMotBody {
+    eleve_id: Uuid,
+    #[serde(rename = "type")]
+    type_mot: String,
+    categorie: Option<String>,
+    corps: String,
+    #[serde(default)]
+    signature_requise: bool,
+    #[serde(default)]
+    signature_des_deux: bool,
+    #[serde(default)]
+    responsables_seulement: bool,
+}
+
+/// MSG-241 : écrire un mot au carnet (un par foyer de l'élève). Droit « suivi.eleve » sur l'élève relu côté service.
+async fn ecrire_mot(
+    State(state): State<AppState>,
+    session: EntSession,
+    Json(b): Json<EcrireMotBody>,
+) -> Result<(StatusCode, Json<Vec<ent_db::MotEcrit>>), (StatusCode, String)> {
+    let ecrits = state
+        .ent
+        .ecrire_mot_for_actor(
+            &session.role,
+            ent_db::EcrireMot {
+                etablissement_id: session.etablissement_id,
+                eleve_id: b.eleve_id,
+                actor_user_id: session.user_id,
+                type_mot: b.type_mot,
+                categorie: b.categorie,
+                corps: b.corps,
+                signature_requise: b.signature_requise,
+                signature_des_deux: b.signature_des_deux,
+                responsables_seulement: b.responsables_seulement,
+            },
+        )
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(ecrits)))
+}
+
+#[derive(serde::Deserialize)]
+struct MotFamilleBody {
+    eleve_id: Uuid,
+    objet: String,
+    corps: String,
+}
+
+/// MSG-121 : la famille écrit un mot au carnet de son enfant.
+async fn ecrire_mot_famille(
+    State(state): State<AppState>,
+    session: EntSession,
+    Json(b): Json<MotFamilleBody>,
+) -> Result<(StatusCode, Json<ent_db::MotEcrit>), (StatusCode, String)> {
+    let m = state
+        .ent
+        .ecrire_mot_famille_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            b.eleve_id,
+            &b.objet,
+            &b.corps,
+        )
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(m)))
+}
+
+/// MSG-120, MSG-240 : le carnet d'un élève tel que ce compte le voit.
+async fn carnet_messagerie(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<ent_db::MotVue>>, (StatusCode, String)> {
+    let v = state
+        .ent
+        .carnet_de_l_eleve_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(v))
+}
+
+/// MSG-117 : signer la prise de connaissance d'un mot (titulaire, ou élève majeur).
+async fn signer_mot(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ent_db::SignatureMot>, (StatusCode, String)> {
+    let s = state
+        .ent
+        .signer_mot_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(s))
+}
+
+#[derive(serde::Deserialize)]
+struct MotsASignerQuery {
+    eleve_id: Option<Uuid>,
+}
+
+/// MSG-243 : les mots dont la signature manque.
+async fn mots_a_signer(
+    State(state): State<AppState>,
+    session: EntSession,
+    axum::extract::Query(q): axum::extract::Query<MotsASignerQuery>,
+) -> Result<Json<Vec<ent_db::MotASigner>>, (StatusCode, String)> {
+    let v = state
+        .ent
+        .mots_a_signer_for_actor(session.etablissement_id, session.user_id, &session.role, q.eleve_id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(v))
 }
 
 async fn marquer_fil_lu(
@@ -10434,15 +10896,30 @@ async fn famille_confirmer_reinscription(
     Ok(Json(ScolariteAnneeDto::from(&s)))
 }
 
+#[derive(serde::Deserialize)]
+struct EnfantsQuery {
+    /// `messagerie` ou `discipline` : écrans qui gardent leur propre règle sous interdiction (D-342).
+    pour: Option<String>,
+}
+
 async fn list_mes_enfants(
     State(state): State<AppState>,
     session: EntSession,
+    Query(q): Query<EnfantsQuery>,
 ) -> Result<Json<Vec<EnfantFamilleDto>>, (StatusCode, String)> {
-    let list = state
-        .ent
-        .mes_enfants_for_parent(session.etablissement_id, session.user_id, &session.role)
-        .await
-        .map_err(map_db)?;
+    use ent_db::UsageEnfants;
+    let (etab, user, role) = (session.etablissement_id, session.user_id, &session.role);
+    let usage = match q.pour.as_deref() {
+        None => None,
+        Some("messagerie") => Some(UsageEnfants::Messagerie),
+        Some("discipline") => Some(UsageEnfants::Discipline),
+        Some(_) => return Err((StatusCode::BAD_REQUEST, "usage inconnu".into())),
+    };
+    let list = match usage {
+        None => state.ent.mes_enfants_for_parent(etab, user, role).await,
+        Some(u) => state.ent.mes_enfants_pour(etab, user, role, u).await,
+    }
+    .map_err(map_db)?;
     Ok(Json(list.iter().map(EnfantFamilleDto::from).collect()))
 }
 
@@ -10451,6 +10928,28 @@ async fn famille_resume_enfant(
     session: EntSession,
     Path(id): Path<Uuid>,
 ) -> Result<Json<FamilleResumeDto>, (StatusCode, String)> {
+    // Titulaire visé par une interdiction à qui la direction a laissé les notes : elles seules (migration 6437).
+    let lien = state
+        .ent
+        .lien_parent_eleve(session.etablissement_id, session.user_id, id)
+        .await
+        .map_err(map_db)?;
+    if session.role == "parent"
+        && lien.is_none()
+        && state
+            .ent
+            .actor_can_read_notes(session.etablissement_id, session.user_id, &session.role, id)
+            .await
+            .map_err(map_db)?
+    {
+        let notes = state.ent.notes_for_eleve(session.etablissement_id, id).await.map_err(map_db)?;
+        return Ok(Json(FamilleResumeDto {
+            eleve_id: id,
+            absences_a_justifier: Vec::new(),
+            carnet_a_signer: Vec::new(),
+            notes: enrich_notes(&state, session.etablissement_id, notes.iter().map(NoteDto::from).collect()).await?,
+        }));
+    }
     // Parent lié uniquement — get_eleve_for_actor filtre.
     state
         .ent
@@ -10459,12 +10958,7 @@ async fn famille_resume_enfant(
         .map_err(map_db)?
         .ok_or_else(|| (StatusCode::NOT_FOUND, "enfant introuvable".into()))?;
 
-    let lien = state
-        .ent
-        .lien_parent_eleve(session.etablissement_id, session.user_id, id)
-        .await
-        .map_err(map_db)?
-        .ok_or_else(|| (StatusCode::FORBIDDEN, "pas de lien famille".into()))?;
+    let lien = lien.ok_or_else(|| (StatusCode::FORBIDDEN, "pas de lien famille".into()))?;
 
     let absences = if lien.peut_justifier_absence || lien.peut_voir_vs {
         state
@@ -11391,30 +11885,13 @@ async fn list_sepa_mandats(
     Ok(Json(list.iter().map(MandatSepaDto::from).collect()))
 }
 
-async fn creer_sepa_mandat(
-    State(state): State<AppState>,
-    session: EntSession,
-    Json(body): Json<CreerMandatSepaBody>,
-) -> Result<(StatusCode, Json<MandatSepaDto>), (StatusCode, String)> {
-    let mandat = state
-        .ent
-        .creer_mandat_sepa_for_actor(
-            &session.role,
-            session.user_id,
-            CreerMandatSepa {
-                etablissement_id: session.etablissement_id,
-                foyer_id: body.foyer_id,
-                rum: body.rum,
-                iban: body.iban,
-                bic: body.bic,
-                titulaire: body.titulaire,
-                signe_at: Utc::now(),
-                actor_user_id: session.user_id,
-            },
-        )
-        .await
-        .map_err(map_db)?;
-    Ok((StatusCode::CREATED, Json(MandatSepaDto::from(&mandat))))
+/// 07-01 : un mandat naît signé par le payeur ou contrôlé par une seconde personne (`/paiements/mandats`). Cette route le
+/// créait actif d'un seul geste, sur n'importe quel IBAN : elle ne crée plus rien. Liste et révocation restent.
+async fn creer_sepa_mandat(_session: EntSession) -> (StatusCode, String) {
+    (
+        StatusCode::CONFLICT,
+        "un mandat se signe dans l'espace famille, ou s'enregistre avec le document papier signé puis contrôlé par une autre personne".into(),
+    )
 }
 
 async fn revoquer_sepa_mandat(
@@ -11625,7 +12102,12 @@ async fn pdf_facture(
         )
         .await
         .map_err(map_db)?;
-    let bytes = render_facture_pdf(&facture, &lignes, encaisse);
+    let etab = state
+        .ent
+        .nom_etablissement_document(session.etablissement_id)
+        .await
+        .map_err(map_db)?;
+    let bytes = render_facture_pdf(&etab, &facture, &lignes, encaisse);
     pdf_response(bytes, &format!("facture-{}.pdf", facture.numero))
 }
 
@@ -11757,7 +12239,12 @@ async fn pdf_quittance(
         )
         .await
         .map_err(map_db)?;
-    let bytes = render_quittance_pdf(&q, &facture.numero);
+    let etab = state
+        .ent
+        .nom_etablissement_document(session.etablissement_id)
+        .await
+        .map_err(map_db)?;
+    let bytes = render_quittance_pdf(&etab, &q, &facture.numero);
     pdf_response(bytes, &format!("quittance-{}.pdf", q.numero))
 }
 

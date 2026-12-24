@@ -1,0 +1,15 @@
+{
+  "corps": [
+    {
+      "id": "00000000-0000-4000-8000-000000000025",
+      "semaine_du": "2026-09-07",
+      "publie_le": "2026-09-13T17:00:00Z",
+      "lignes": [
+        { "nature": "nuits", "texte": "5 nuits sur 5 à l'internat." },
+        { "nature": "retard", "texte": "1 retard au coucher, mardi." }
+      ]
+    }
+  ],
+  "route": "GET /internat/bilans/famille",
+  "statut": 200
+}

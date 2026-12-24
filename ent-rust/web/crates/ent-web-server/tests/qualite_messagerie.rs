@@ -11,7 +11,7 @@
 
 use std::net::SocketAddr;
 
-use ent_web_api::{ApiClient, ApiError, ReglagePlageCalme};
+use ent_web_api::{ApiClient, ApiError, ReglagePlageCalme, ReglageResponsableInterditBody};
 use ent_web_server::labo::{self, Labo};
 
 async fn demarrer() -> Option<String> {
@@ -74,7 +74,7 @@ fn interdit<T>(r: &Result<T, ApiError>) -> bool {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn les_cinq_pages_sont_rendues_par_le_serveur_sans_style_en_ligne() {
+async fn les_huit_pages_sont_rendues_par_le_serveur_sans_style_en_ligne() {
     let Some(base) = demarrer().await else { return };
     let http = reqwest::Client::new();
     for chemin in [
@@ -83,6 +83,9 @@ async fn les_cinq_pages_sont_rendues_par_le_serveur_sans_style_en_ligne() {
         "/web/messages/non-traites",
         "/web/messages/liens-a-verifier",
         "/web/parametres/messagerie",
+        "/web/mes-informations",
+        "/web/mes-coordonnees",
+        "/web/mes-notifications",
     ] {
         let r = http.get(format!("{base}{chemin}")).send().await.unwrap();
         assert_eq!(r.status(), 200, "{chemin}");
@@ -138,4 +141,33 @@ async fn la_plage_calme_se_lit_partout_et_ne_se_regle_pas_par_la_famille() {
     };
     assert!(interdit(&famille.definir_plage_calme(&demande).await));
     assert!(interdit(&famille.liens_a_verifier().await));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn le_reglage_des_responsables_interdits_est_reserve_a_la_direction() {
+    let Some(base) = demarrer().await else { return };
+    let l = labo::bootstrap(&base).await.expect("labo");
+    let direction = personnel(&base, &l, "direction").await;
+    let prof = personnel(&base, &l, "prof").await;
+    let famille = parent(&base, &l).await;
+
+    let r = direction
+        .reglage_responsable_interdit()
+        .await
+        .expect("réglage");
+    assert!(!r.lit_scolarite, "fermé par défaut");
+    let demande = ReglageResponsableInterditBody {
+        lit_scolarite: true,
+        motif: None,
+    };
+    assert!(direction
+        .definir_reglage_responsable_interdit(&demande)
+        .await
+        .is_err());
+    for client in [&prof, &famille] {
+        assert!(interdit(&client.reglage_responsable_interdit().await));
+        assert!(interdit(
+            &client.definir_reglage_responsable_interdit(&demande).await
+        ));
+    }
 }

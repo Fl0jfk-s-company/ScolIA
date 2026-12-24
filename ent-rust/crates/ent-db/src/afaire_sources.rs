@@ -13,7 +13,8 @@
 //! * aucun destinataire actif : la file de repli de la nature (R-PO9).
 
 use crate::afaire::{
-    fin_de_journee, nature, ActionDeclaree, Destinataire, Var, FILE_JUSTIFICATIFS, FILE_PROTECTIONS,
+    fin_de_journee, nature, ActionDeclaree, Destinataire, Var, FILE_COMPTA_BAP,
+    FILE_COMPTA_BAP_DIRECTION, FILE_JUSTIFICATIFS, FILE_PROTECTIONS,
 };
 use crate::service::EntDbError;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -217,8 +218,8 @@ pub(crate) async fn destinataires_decision(
         ExigenceLien::Autorite | ExigenceLien::Sollicitable => "AND l.autorite_parentale",
     };
     let vue = match exigence {
-        ExigenceLien::Sollicitable => "ent_eleve_lien_sollicitable",
-        _ => "ent_eleve_lien_communicant",
+        ExigenceLien::Sollicitable => "ent_eleve_lien_famille_sollicitable",
+        _ => "ent_eleve_lien_famille",
     };
     // Élèves majeurs : la décision bascule vers l'élève (§8.8).
     let majeurs = sqlx::query(
@@ -556,6 +557,145 @@ pub async fn taches_ouvertes_sql(
                 });
             }
             Ok(out)
+        }
+        "compta.bap_comptable" | "compta.bap_direction" => {
+            // Socle 48 : facture rapprochée (bon à payer du comptable) ou au premier bon à payer (direction). L'index ne
+            // porte ni fournisseur ni montant (R-PO5) ; les membres de la file sont calculés depuis les droits.
+            let (etat, file) = if nature_code == "compta.bap_comptable" {
+                ("rapprochee", FILE_COMPTA_BAP)
+            } else {
+                ("bon_a_payer_1", FILE_COMPTA_BAP_DIRECTION)
+            };
+            let rows = sqlx::query(
+                "SELECT f.id, f.date_echeance FROM ent_cg_facture_fournisseur f
+                  WHERE f.etablissement_id = $1 AND f.etat = $2
+                    AND ($3::uuid[] IS NULL OR f.id = ANY($3))
+                  ORDER BY f.date_echeance, f.id",
+            )
+            .bind(etab)
+            .bind(etat)
+            .bind(objets)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+            let lignes: Vec<(Uuid, NaiveDate)> =
+                rows.into_iter().map(|r| (r.get(0), r.get(1))).collect();
+            let mut out = Vec::new();
+            for (id, echeance) in lignes {
+                out.push(TacheSource {
+                    objet_id: id,
+                    eleve_id: None,
+                    valeurs: vec![],
+                    destinataires: vec![Destinataire::File(file.into())],
+                    echeance_le: Some(fin_de_journee(conn, etab, echeance).await?),
+                });
+            }
+            Ok(out)
+        }
+        "fin.regler_rejet" => {
+            // Socle 25 : rejet de prélèvement suivi d'un règlement manuel, facture encore due. Une tâche par payeur
+            // (liens actifs) ; sans payeur joignable, la file de la facturation (repli).
+            let rows = sqlx::query(
+                "SELECT DISTINCT f.id, f.foyer_id
+                   FROM ent_fin_rejet r
+                   JOIN ent_fac_facture f ON f.etablissement_id = r.etablissement_id AND f.id = r.facture_id
+                  WHERE r.etablissement_id = $1 AND r.suite = 'manuel'
+                    AND f.statut = 'emise' AND f.type_piece = 'facture'
+                    AND f.total_centimes >
+                        coalesce((SELECT sum(e.montant_centimes) FROM ent_fac_encaissement e
+                                   WHERE e.etablissement_id = f.etablissement_id AND e.facture_id = f.id), 0)
+                      + coalesce((SELECT sum(x.montant_centimes) FROM ent_fin_lettrage x
+                                   WHERE x.etablissement_id = f.etablissement_id AND x.facture_id = f.id
+                                     AND x.piece = 'avoir'), 0)
+                    AND ($2::uuid[] IS NULL OR f.id = ANY($2))
+                  ORDER BY f.id",
+            )
+            .bind(etab)
+            .bind(objets)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+            let lignes: Vec<(Uuid, Uuid)> =
+                rows.into_iter().map(|r| (r.get(0), r.get(1))).collect();
+            let mut out = Vec::new();
+            for (facture, foyer) in lignes {
+                let comptes = crate::finances::comptes_payeurs(conn, etab, foyer).await?;
+                out.push(TacheSource {
+                    objet_id: facture,
+                    eleve_id: None,
+                    valeurs: vec![],
+                    destinataires: comptes.into_iter().map(Destinataire::Compte).collect(),
+                    echeance_le: None,
+                });
+            }
+            Ok(out)
+        }
+        "cdi.rendre_pret" => {
+            // Socle 45 : un prêt ouvert dont l'échéance est dépassée, pour l'emprunteur **qui a un compte**. Jamais de
+            // file ni de liste nominative pour le personnel (R-CDI4) : sans compte, aucune tâche.
+            let rows = sqlx::query(
+                "SELECT p.id, p.echeance, coalesce(pe.user_id, ec.user_id)
+                   FROM ent_pret p
+                   JOIN ent_personne pe
+                     ON pe.etablissement_id = p.etablissement_id AND pe.id = p.emprunteur_personne_id
+                   LEFT JOIN ent_eleve_compte ec
+                     ON ec.etablissement_id = pe.etablissement_id AND ec.eleve_id = pe.eleve_id
+                  WHERE p.etablissement_id = $1 AND p.etat = 'ouvert'
+                    AND p.echeance < ent_aujourdhui_etab($1)
+                    AND coalesce(pe.user_id, ec.user_id) IS NOT NULL
+                    AND ($2::uuid[] IS NULL OR p.id = ANY($2))
+                  ORDER BY p.echeance, p.id",
+            )
+            .bind(etab)
+            .bind(objets)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+            let lignes: Vec<(Uuid, NaiveDate, Uuid)> =
+                rows.into_iter().map(|r| (r.get(0), r.get(1), r.get(2))).collect();
+            let mut out = Vec::new();
+            for (pret, echeance, user) in lignes {
+                out.push(TacheSource {
+                    objet_id: pret,
+                    eleve_id: None,
+                    valeurs: vec![],
+                    destinataires: vec![Destinataire::Compte(user)],
+                    echeance_le: Some(fin_de_journee(conn, etab, echeance).await?),
+                });
+            }
+            Ok(out)
+        }
+        "postbac.colle_a_noter" => {
+            // Socle 51 : colle prévue dont le créneau est passé, sans note (la première note la passe à « faite »).
+            let rows = sqlx::query(
+                "SELECT c.id, (c.creneau_debut AT TIME ZONE 'Europe/Paris')::date, p.user_id
+                   FROM ent_cpge_colle c
+                   JOIN ent_agent a ON a.etablissement_id = c.etablissement_id AND a.id = c.colleur_agent_id
+                   LEFT JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
+                  WHERE c.etablissement_id = $1 AND c.etat = 'prevue' AND c.creneau_fin < now()
+                    AND ($2::uuid[] IS NULL OR c.id = ANY($2))
+                  ORDER BY c.creneau_debut, c.id",
+            )
+            .bind(etab)
+            .bind(objets)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+            Ok(rows
+                .into_iter()
+                .map(|r| {
+                    let (id, jour, user): (Uuid, NaiveDate, Option<Uuid>) =
+                        (r.get(0), r.get(1), r.get(2));
+                    TacheSource {
+                        objet_id: id,
+                        eleve_id: None,
+                        valeurs: vec![(Var::Date, jour_fr(jour))],
+                        // Colleur sans compte : la coordination CPGE (repli).
+                        destinataires: user.map(Destinataire::Compte).into_iter().collect(),
+                        echeance_le: None,
+                    }
+                })
+                .collect())
         }
         _ => Err(EntDbError::SaisieInvalide("nature sans lecture SQL")),
     }

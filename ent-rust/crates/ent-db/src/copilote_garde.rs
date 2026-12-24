@@ -26,13 +26,9 @@ pub const CAP_ABSENCES: &str = "copilote.absences_a_traiter.lire";
 pub const CAP_IMPAYES: &str = "copilote.impayes.compter";
 pub const CAP_SANS_COMPTE: &str = "copilote.sans_compte.compter";
 pub const CAP_ALERTES_CPE: &str = "copilote.alertes_cpe.compter";
+pub const CAP_MOYENNES: &str = "copilote.moyennes.lire";
 /// Tâche sans modèle qui regroupe ces capacités (journal IA).
 pub const TACHE_QUESTION_FREQUENTE: &str = "question.frequente";
-
-/// Le droit (le premier et seul) que déclare la capacité du registre.
-pub fn droit_de(capacite_id: &str) -> Option<ent_auth::Action> {
-    ent_ia::capacite(capacite_id).and_then(|c| c.droits.first().copied())
-}
 
 /// CH4c : la capacité du registre qui porte l'intention reconnue (aucune pour l'aide, l'inconnu et le refus des besoins particuliers,
 /// qui ne lisent rien).
@@ -40,11 +36,12 @@ pub fn capacite_de(intention: &crate::copilote::Intention) -> Option<&'static st
     use crate::copilote::Intention as I;
     match intention {
         I::Effectif { .. } => Some(CAP_EFFECTIF),
-        I::AbsencesNonJustifiees { .. } => Some(CAP_ABSENCES),
-        I::Impayes => Some(CAP_IMPAYES),
+        I::AbsencesNonJustifiees { .. } | I::Retards { .. } => Some(CAP_ABSENCES),
+        I::Moyennes { .. } | I::ElevesEnDifficulte { .. } => Some(CAP_MOYENNES),
+        I::Impayes { .. } => Some(CAP_IMPAYES),
         I::SansCompte => Some(CAP_SANS_COMPTE),
         I::AlertesCpe => Some(CAP_ALERTES_CPE),
-        I::BesoinsParticuliers | I::Capacites | I::Inconnu => None,
+        I::BesoinsParticuliers | I::Sante | I::CourrierFamilles | I::Capacites | I::Inconnu => None,
     }
 }
 
@@ -242,34 +239,6 @@ impl PgEnt {
             }
             _ => ClasseResolue::Ambigue(rows),
         })
-    }
-
-    /// DI-02 : élèves présents dans la classe `classe_id` au `jour` (par identifiant de classe).
-    pub(crate) async fn copilote_eleves_de_classe(
-        &self,
-        etablissement_id: Uuid,
-        classe_id: Uuid,
-        jour: NaiveDate,
-    ) -> Result<Vec<Uuid>, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
-        let rows: Vec<(Uuid,)> = sqlx::query_as(
-            "SELECT DISTINCT e.id
-               FROM ent_eleve e
-               JOIN ent_eleve_periode p ON p.etablissement_id = e.etablissement_id AND p.eleve_id = e.id
-              WHERE e.etablissement_id = $1
-                AND p.kind = 'classe' AND p.classe_id = $2
-                AND p.date_debut <= $3 AND (p.date_fin IS NULL OR p.date_fin >= $3)
-                AND (e.date_entree IS NULL OR e.date_entree <= $3)
-                AND (e.date_sortie IS NULL OR e.date_sortie > $3)",
-        )
-        .bind(etablissement_id)
-        .bind(classe_id)
-        .bind(jour)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
-        tx.commit().await.map_err(db)?;
-        Ok(rows.into_iter().map(|(id,)| id).collect())
     }
 
     /// DI-03 : trace d'une question posée au copilote. Intention, volume et refus seulement : ni la

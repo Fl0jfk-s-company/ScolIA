@@ -1,0 +1,114 @@
+//! Routes `/voyages/*` du lot VE-A (socle 42) : engagement des familles **dans leur espace** (aucune route
+//! publique). Gestion par l'organisateur (aperçu, envoi confirmé, suivi, révocation) et côté titulaire
+//! (mes engagements, lecture, calendrier, signature).
+//!
+//! Aucune règle ici : droits, états, cloisonnement, journal et notifications sont dans `ent-db`
+//! (`voyages_engagement.rs`) ; la décision est écrite par le moteur d'exigences du lot V1.
+
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::Response;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use ent_db::voyages_engagement::{ApercuEngagement, EngagementFamille, LigneSuiviEngagement};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::auth::EntSession;
+use crate::referentiel::acteur;
+use crate::routes::map_db;
+use crate::AppState;
+
+type Res<T> = Result<T, (StatusCode, String)>;
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        // Organisateur
+        .route("/voyages/{id}/engagement/apercu", get(apercu))
+        .route("/voyages/{id}/engagement/envoyer", post(envoyer))
+        .route("/voyages/{id}/engagement/suivi", get(suivi))
+        .route("/voyages/{id}/engagement/revoquer", post(revoquer))
+        // Famille (compte du titulaire)
+        .route("/voyages-engagements", get(mes_engagements))
+        .route("/voyages/{id}/engagement/{participant}", get(lire))
+        .route("/voyages/{id}/engagement/{participant}/calendrier", get(calendrier))
+        .route("/voyages/{id}/engagement/{participant}/signer", post(signer))
+}
+
+async fn apercu(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<ApercuEngagement>> {
+    Ok(Json(s.ent.voyage_engagement_apercu(&acteur(&session), id).await.map_err(map_db)?))
+}
+
+#[derive(Deserialize)]
+struct EnvoiBody {
+    /// L'organisateur a lu l'aperçu.
+    confirme: bool,
+}
+
+async fn envoyer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<EnvoiBody>,
+) -> Res<Json<ApercuEngagement>> {
+    Ok(Json(s.ent.voyage_engagement_envoyer(&acteur(&session), id, b.confirme).await.map_err(map_db)?))
+}
+
+async fn suivi(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<LigneSuiviEngagement>>> {
+    Ok(Json(s.ent.voyage_engagement_suivi(&acteur(&session), id).await.map_err(map_db)?))
+}
+
+#[derive(Deserialize)]
+struct RevoqueBody {
+    #[serde(default)]
+    participant_id: Option<Uuid>,
+}
+
+#[derive(Serialize)]
+struct Revoquees {
+    revoquees: u64,
+}
+
+async fn revoquer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<RevoqueBody>,
+) -> Res<Json<Revoquees>> {
+    let n = s.ent.voyage_engagement_revoquer(&acteur(&session), id, b.participant_id).await.map_err(map_db)?;
+    Ok(Json(Revoquees { revoquees: n }))
+}
+
+async fn mes_engagements(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<EngagementFamille>>> {
+    Ok(Json(s.ent.voyages_engagements_famille(&acteur(&session)).await.map_err(map_db)?))
+}
+
+async fn lire(State(s): State<AppState>, session: EntSession, Path((id, participant)): Path<(Uuid, Uuid)>) -> Res<Json<EngagementFamille>> {
+    Ok(Json(s.ent.voyage_engagement_lire(&acteur(&session), id, participant).await.map_err(map_db)?))
+}
+
+async fn calendrier(State(s): State<AppState>, session: EntSession, Path((id, participant)): Path<(Uuid, Uuid)>) -> Res<Response> {
+    let ics = s.ent.voyage_engagement_ics(&acteur(&session), id, participant).await.map_err(map_db)?;
+    crate::routes::attachment_response(ics.into_bytes(), "sortie.ics", "text/calendar")
+}
+
+#[derive(Deserialize)]
+struct SigneBody {
+    /// `accepte` ou `refuse`.
+    decision: String,
+}
+
+#[derive(Serialize)]
+struct Etat {
+    etat: String,
+}
+
+async fn signer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path((id, participant)): Path<(Uuid, Uuid)>,
+    Json(b): Json<SigneBody>,
+) -> Res<Json<Etat>> {
+    let etat = s.ent.voyage_engagement_signer(&acteur(&session), id, participant, &b.decision).await.map_err(map_db)?;
+    Ok(Json(Etat { etat }))
+}

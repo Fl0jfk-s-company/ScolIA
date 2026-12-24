@@ -3,6 +3,7 @@
 //! * `paie_calculer_periode_a` : calcule la paie d'un mois **arrêté** à partir des variables validées de la période (heures, absences,
 //!   primes décidées, retenues, transport). Le calcul lui-même reste `paie_calculer_a` (`paie.calculer`, tout ou rien, un seul calcul
 //!   vivant par mois) ; ici on **assemble** ses entrées.
+//! * `paie_lancer_calcul_a` (`POST /paie/calculs`) : même calcul, désigné par l'employeur et le mois.
 //! * **Majorations lues au référentiel** (`majoration_hs`, `majoration_hc`, `plafond_hc_legal`, R-RH53) : les heures supplémentaires
 //!   sont coupées en tranches par semaine (8 premières heures, puis le reste), les heures complémentaires par rapport aux heures du
 //!   contrat (fonctions pures de `ent-paie::majorations`). Une valeur non validée au référentiel **refuse le calcul** et la liste.
@@ -183,7 +184,11 @@ impl PgEnt {
             Some(&{
                 // Le détail du journal RH est borné à 40 caractères (a-z, 0-9, « _ », « . », « - ») : « nature.ancien.nouveau »,
                 // la nature est tronquée au besoin, les deux traitements sont toujours entiers.
-                let fin = format!(".{}.{}", ancien.as_deref().unwrap_or("aucune"), s.traitement);
+                let fin = format!(
+                    ".{}.{}",
+                    ancien.as_deref().unwrap_or("aucune"),
+                    s.traitement
+                );
                 let place = 40usize.saturating_sub(fin.len());
                 format!("{}{fin}", &nature[..nature.len().min(place)])
             }),
@@ -245,6 +250,45 @@ impl PgEnt {
             maintenant,
         )
         .await
+    }
+
+    /// `POST /paie/calculs` (`paie.calculer`) : calcule la paie d'un mois de l'employeur. Même règle que
+    /// `paie_calculer_periode_a` (R-RH22) : le mois doit être arrêté, et les bulletins reprennent ses variables validées. Des
+    /// variables envoyées à la main sont refusées : elles contourneraient l'arrêté (la simulation, elle, les accepte).
+    pub async fn paie_lancer_calcul_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        s: &CalculerPaieBody,
+        maintenant: DateTime<Utc>,
+    ) -> Result<CalculPaieDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::PaieCalculer)
+            .await?;
+        if !s.variables.is_empty() {
+            return Err(refus(
+                "les variables viennent de la période arrêtée : les saisir dans les variables du mois",
+            ));
+        }
+        let (debut, _) = bornes_mois(s.annee, s.mois)?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let periode: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM ent_rh_periode WHERE etablissement_id = $1 AND employeur_id = $2 AND mois = $3",
+        )
+        .bind(etab)
+        .bind(s.employeur_id)
+        .bind(debut)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let periode = periode.ok_or_else(|| {
+            conflit(
+                "aucune période de variables pour ce mois : l'ouvrir, puis l'arrêter, avant de calculer la paie",
+            )
+        })?;
+        self.paie_calculer_periode_a(etab, actor, role, periode, maintenant)
+            .await
     }
 
     async fn assembler_periode(&self, etab: Uuid, periode: Uuid) -> Result<Assemble, EntDbError> {

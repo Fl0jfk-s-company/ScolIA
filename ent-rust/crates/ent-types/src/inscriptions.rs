@@ -670,6 +670,10 @@ pub struct ImportBody {
     pub nom_fichier: String,
     /// Contenu CSV (UTF-8, séparateur `;`, en-tête obligatoire) — format `scolia_eleves_v1`.
     pub contenu: String,
+    /// PA-10 : choix de la personne qui importe quand le fichier n'a pas la colonne « responsable
+    /// légal ». Faux (défaut) : aucun droit, à vérifier. Vrai : tous considérés légaux.
+    #[serde(default)]
+    pub tous_responsables_legaux: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -695,6 +699,72 @@ pub struct LotImportDto {
     pub nb_rejets: i32,
     pub nb_creees: i32,
     pub lignes: Vec<LigneImportDto>,
+    /// D'où vient « responsable légal » : `fichier`, ou, colonne absente, le choix fait à
+    /// l'aperçu (`aucun_droit`, `tous_legaux`).
+    #[serde(default)]
+    pub responsables_legaux: String,
+    /// Points à lire avant d'appliquer (colonne absente…).
+    #[serde(default)]
+    pub avertissements: Vec<String>,
+}
+
+/// `POST /imports/siecle` : exports XML de SIECLE BEE déposés par l'établissement (lot X5,
+/// statut expérimental). Les fichiers voyagent en base64 pour conserver l'encodage d'origine
+/// (SIECLE produit souvent de l'ISO-8859-1) ; le serveur les décode.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportSiecleBody {
+    pub nom_fichier: String,
+    /// `ElevesSansAdresses.xml` ou `ElevesAvecAdresses.xml` (obligatoire).
+    pub eleves_xml_b64: String,
+    /// `ResponsablesAvecAdresses.xml` (facultatif).
+    #[serde(default)]
+    pub responsables_xml_b64: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AvertissementSiecleDto {
+    pub code: String,
+    pub message: String,
+    pub eleve_id: Option<String>,
+}
+
+/// Rapport de lecture d'un export SIECLE : ce qui a été lu, ignoré et signalé. Aucune donnée
+/// personnelle (ni nom, ni INE, ni date de naissance) : seul l'`ELEVE_ID` interne est cité.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RapportSiecleDto {
+    pub uai: Option<String>,
+    /// L'UAI du fichier correspond à celle d'un site de l'établissement.
+    pub uai_confirmee: bool,
+    pub annee: Option<i32>,
+    pub nb_eleves_lus: i32,
+    pub nb_sortis_ignores: i32,
+    pub nb_doublons_ignores: i32,
+    pub nb_sans_ine: i32,
+    pub nb_sans_division: i32,
+    pub nb_sans_responsable: i32,
+    pub nb_responsables_lus: i32,
+    pub nb_liens_orphelins: i32,
+    pub nb_responsables_en_trop: i32,
+    pub nb_pere: i32,
+    pub nb_mere: i32,
+    pub nb_tuteur: i32,
+    pub nb_autre: i32,
+    /// Responsables repris sans autorité parentale ni droits.
+    #[serde(default)]
+    pub nb_non_legaux: i32,
+    #[serde(default)]
+    pub nb_legal_a_verifier: i32,
+    pub nb_avertissements: i32,
+    pub avertissements: Vec<AvertissementSiecleDto>,
+    pub notes: Vec<String>,
+}
+
+/// Réponse de `POST /imports/siecle` : le rapport de lecture et le lot prévisualisé (rien n'est
+/// écrit tant que `POST /imports/{id}/appliquer` n'est pas appelé).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApercuSiecleDto {
+    pub rapport: RapportSiecleDto,
+    pub lot: LotImportDto,
 }
 
 /// `POST /imports/lignes/{id}/traiter` : `"ignorer"` ou `"corriger"` (champs remplacés).
@@ -954,4 +1024,121 @@ pub struct FermetureDto {
     pub motif_public: String,
     pub contact_urgence: Option<String>,
     pub echeances_reportees: i64,
+}
+
+#[cfg(test)]
+mod tests_contrat_mobile {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn dossier(n: u128, statut: &str, actions: &[&str]) -> DossierDto {
+        DossierDto {
+            id: Uuid::from_u128(n),
+            campagne_id: Uuid::from_u128(500),
+            campagne_libelle: "Réinscription 2027-2028".into(),
+            nature: "reinscription".into(),
+            statut: statut.into(),
+            eleve: EleveFormulaireDto {
+                nom: "Granger".into(),
+                prenom: "Hermione".into(),
+                regime_demande: Some("demi_pension".into()),
+                ..Default::default()
+            },
+            eleve_id: Some(Uuid::from_u128(700)),
+            classe_cible_id: None,
+            responsables: vec![ResponsableDossierDto {
+                rang: 1,
+                formulaire: ResponsableFormulaireDto {
+                    nom: "Granger".into(),
+                    prenom: Some("Jean".into()),
+                    meme_foyer: true,
+                    autorite_parentale: true,
+                    ..Default::default()
+                },
+                invitation: None,
+            }],
+            pieces: vec![
+                PieceDossierDto {
+                    code: "assurance".into(),
+                    libelle: "Attestation d'assurance scolaire".into(),
+                    obligatoire: true,
+                    statut: "attendue".into(),
+                    nom_fichier: None,
+                    motif_refus: None,
+                },
+                PieceDossierDto {
+                    code: "photo".into(),
+                    libelle: "Photo d'identité".into(),
+                    obligatoire: true,
+                    statut: "refusee".into(),
+                    nom_fichier: Some("photo.jpg".into()),
+                    motif_refus: Some("Photo floue".into()),
+                },
+            ],
+            suivi: vec![],
+            decision_motif: None,
+            depose_le: None,
+            valide_le: None,
+            reutilise_identite: false,
+            actions: actions.iter().map(|a| a.to_string()).collect(),
+            etat: statut.into(),
+            reference: "REI-2026-0042".into(),
+            demarche_id: None,
+            echeance_famille: Some(NaiveDate::from_ymd_opt(2027, 5, 31).unwrap()),
+            rang_attente: None,
+            fermeture: None,
+        }
+    }
+
+    /// Les fixtures lues par les applis (Kotlin et Swift) sont exactement ce que ces types sérialisent.
+    /// `ENT_ECRIRE_FIXTURES=1` les réécrit.
+    fn verifier(nom: &str, route: &str, corps: serde_json::Value) {
+        let attendu = serde_json::json!({ "route": route, "statut": 200, "corps": corps });
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../contrat/mobile/reinscription/{nom}.json"));
+        if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
+        }
+        let lu: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}")),
+        )
+        .unwrap();
+        assert_eq!(lu, attendu, "fixture {nom}");
+    }
+
+    #[test]
+    fn fixtures_mobiles_identiques_aux_types() {
+        let a_confirmer = dossier(1, "brouillon", &["confirmer", "annoncer_depart"]);
+        verifier(
+            "liste",
+            "GET /inscriptions/famille/reinscriptions",
+            serde_json::to_value(vec![a_confirmer]).unwrap(),
+        );
+        verifier(
+            "confirmer",
+            "POST /inscriptions/famille/reinscriptions/{id}/confirmer",
+            serde_json::to_value(dossier(1, "deposee", &["confirmer", "annoncer_depart"])).unwrap(),
+        );
+        verifier(
+            "depart",
+            "POST /inscriptions/famille/reinscriptions/{id}/depart",
+            serde_json::to_value(dossier(1, "non_reinscription_famille", &[])).unwrap(),
+        );
+    }
+
+    /// Les corps envoyés par les applis se lisent avec les types du serveur.
+    #[test]
+    fn corps_des_applis_lus_par_le_serveur() {
+        let c: ConfirmationReinscriptionBody = serde_json::from_str("{}").unwrap();
+        assert_eq!(c.regime, None);
+        let c: ConfirmationReinscriptionBody =
+            serde_json::from_str(r#"{"regime":"interne"}"#).unwrap();
+        assert_eq!(c.regime.as_deref(), Some("interne"));
+        let d: DepartBody =
+            serde_json::from_str(r#"{"motif":"Déménagement","date_depart":"2027-07-05"}"#).unwrap();
+        assert_eq!(d.date_depart, NaiveDate::from_ymd_opt(2027, 7, 5));
+        let d: DepartBody = serde_json::from_str(r#"{"motif":"Déménagement"}"#).unwrap();
+        assert_eq!(d.date_depart, None);
+    }
 }

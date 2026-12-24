@@ -1,0 +1,4 @@
+# Santé (socle 34, S2) : envoyer un élève à l'infirmerie et suivre mes envois (billet de retour). Aucun motif de santé.
+# L'accueil de l'infirmerie, le registre et les PAI : autres modules.
+GET /sante/mouvements/envois
+POST /sante/mouvements/envois

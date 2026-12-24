@@ -307,7 +307,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, String, String)> = sqlx::query_as(
             "SELECT d.id, d.titre, d.texte FROM ent_ia_documentation d, \
-                    websearch_to_tsquery('french', ent_unaccent($3)) q \
+                    CAST(replace(CAST(plainto_tsquery('french', ent_unaccent($3)) AS text), '&', '|') AS tsquery) q \
              WHERE d.etablissement_id = $1 \
                AND d.validee_le IS NOT NULL AND d.retiree_le IS NULL \
                AND d.public_vise = ANY($2) \

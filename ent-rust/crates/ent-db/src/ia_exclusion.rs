@@ -175,4 +175,41 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(ids.into_iter().collect())
     }
+
+    /// Noms qui ne doivent jamais partir en clair vers un modèle (élèves, personnes du dossier, comptes de l'établissement) et, à part,
+    /// ceux des élèves « hors IA ». Aucun contrôle de droit : ce n'est pas une donnée qu'on montre mais un filtre qu'on applique.
+    pub async fn ia_noms_a_masquer(
+        &self,
+        etab: Uuid,
+    ) -> Result<(Vec<ent_ia::Personne>, Vec<String>), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let lignes: Vec<(String, String, bool)> = sqlx::query_as(
+            "SELECT 'eleve', btrim(e.prenom || ' ' || e.nom),
+                    EXISTS (SELECT 1 FROM ent_ia_exclusion x WHERE x.etablissement_id = e.etablissement_id AND x.eleve_id = e.id AND x.levee_le IS NULL)
+               FROM ent_eleve e WHERE e.etablissement_id = $1
+             UNION ALL
+             SELECT 'responsable', btrim(COALESCE(p.prenom, '') || ' ' || p.nom), false FROM ent_personne p WHERE p.etablissement_id = $1
+             UNION ALL
+             SELECT 'personnel', u.display_name, false FROM ent_membership m JOIN ent_user u ON u.id = m.user_id
+              WHERE m.etablissement_id = $1 AND u.display_name IS NOT NULL AND m.role NOT IN ('parent', 'eleve')",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let exclus = lignes.iter().filter(|l| l.2).map(|l| l.1.clone()).collect();
+        let personnes = lignes
+            .into_iter()
+            .map(|(genre, nom, _)| ent_ia::Personne {
+                categorie: match genre.as_str() {
+                    "eleve" => ent_ia::Categorie::Eleve,
+                    "responsable" => ent_ia::Categorie::Responsable,
+                    _ => ent_ia::Categorie::Personnel,
+                },
+                nom,
+            })
+            .collect();
+        Ok((personnes, exclus))
+    }
 }

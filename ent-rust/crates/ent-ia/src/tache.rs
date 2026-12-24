@@ -122,6 +122,19 @@ pub const TACHES: &[Tache] = &[
         budget_jetons: 1500,
         version_consignes: 1,
     },
+    // Conversation : réponse du modèle à un message de la personne, quand aucune question fréquente (déterministe) ne la sert. Aucune donnée
+    // d'élève n'est jointe par le serveur (C0) ; l'historique est relu en base, jamais reçu du client. Sans repli : modèle coupé, refus.
+    Tache {
+        code: "conversation.repondre",
+        capacites: &["assistant.etat.lire"],
+        classe: ClasseTraitement::Standard,
+        avec_modele: true,
+        degradable: false,
+        profils: &[Profil::Personnel],
+        budget_appels_capacites: 1,
+        budget_jetons: 800,
+        version_consignes: 1,
+    },
     // CH7b : répondre à une question à partir des documents publiés de l'établissement. Sans extrait trouvé, aucun appel au modèle ;
     // modèle coupé : les sources sont servies seules (R-CH25).
     Tache {
@@ -157,6 +170,7 @@ pub const TACHES: &[Tache] = &[
             "copilote.impayes.compter",
             "copilote.sans_compte.compter",
             "copilote.alertes_cpe.compter",
+            "copilote.moyennes.lire",
         ],
         classe: ClasseTraitement::Local,
         avec_modele: false,

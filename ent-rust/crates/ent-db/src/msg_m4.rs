@@ -51,6 +51,29 @@ fn conflit(m: &'static str) -> EntDbError {
     EntDbError::ConflitDossier(m)
 }
 
+/// §15.6 : un fil gelé est une preuve, ses messages ne se corrigent ni ne se retirent plus. Relu **dans la transaction
+/// d'écriture**, fil verrouillé (`poser_gel` prend `FOR UPDATE`) : un gel concurrent attend ou l'emporte. Le texte du
+/// refus ne nomme pas le gel.
+async fn refuser_si_fil_gele(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    fil: Uuid,
+) -> Result<(), EntDbError> {
+    let etat: Option<(String,)> = sqlx::query_as(
+        "SELECT etat FROM ent_msg_fil WHERE etablissement_id = $1 AND id = $2 FOR SHARE",
+    )
+    .bind(etab)
+    .bind(fil)
+    .fetch_optional(conn)
+    .await?;
+    if etat.is_some_and(|(e,)| e == "gele") {
+        return Err(conflit(
+            "les messages de cette conversation ne peuvent plus être modifiés ni retirés",
+        ));
+    }
+    Ok(())
+}
+
 /// Aperçu d'un lot individuel : **aucun message n'est envoyé**.
 #[derive(Debug, Clone, Serialize)]
 pub struct ApercuLot {
@@ -619,6 +642,7 @@ impl PgEnt {
             return Err(conflit("ce message a déjà été lu : envoyez un nouveau message"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        refuser_si_fil_gele(&mut tx, etab, fil_id).await?;
         sqlx::query(
             "INSERT INTO ent_msg_version (id, etablissement_id, message_id, version, corps, par_user_id)
              VALUES ($1,$2,$3,$4,$5,$6)",
@@ -692,6 +716,7 @@ impl PgEnt {
             return Err(refus("motif de retrait invalide"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        refuser_si_fil_gele(&mut tx, etab, fil_id).await?;
         let r = sqlx::query(
             "UPDATE ent_msg SET retire_le = now(), retire_par = $3, retrait_par = 'auteur', retrait_motif_code = $4
               WHERE etablissement_id = $1 AND id = $2 AND retire_le IS NULL",
@@ -721,6 +746,48 @@ impl PgEnt {
 
     /// Enregistre (ou met à jour) un brouillon : réponse dans un fil lisible de l'auteur, ou premier message à
     /// propos d'un élève. Strictement personnel ; 50 au plus ; périmé après 90 jours.
+    /// Droit d'écrire à propos de cette cible, contrôlé **sans rien écrire** ; rend les élèves concernés (celui du fil et les élèves
+    /// participants, ou l'élève visé).
+    pub async fn verifier_cible_message_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        fil_id: Option<Uuid>,
+        eleve_id: Option<Uuid>,
+    ) -> Result<Vec<Uuid>, EntDbError> {
+        if let Some(f) = fil_id {
+            let fil: MsgFil = self
+                .messages
+                .get_fil(etab, f)
+                .await?
+                .ok_or(EntDbError::Domain(DomainError::NotFound))?;
+            if !self.peut_lire_fil(etab, user, role, &fil).await? {
+                return Err(EntDbError::Domain(DomainError::NotFound));
+            }
+            let mut tx = TenantTx::begin(self.pool(), etab).await?;
+            let eleves: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT eleve_id FROM ent_msg_fil WHERE etablissement_id = $1 AND id = $2 AND eleve_id IS NOT NULL
+                 UNION
+                 SELECT eleve_id FROM ent_msg_participant
+                  WHERE etablissement_id = $1 AND fil_id = $2 AND au IS NULL AND eleve_id IS NOT NULL",
+            )
+            .bind(etab)
+            .bind(f)
+            .fetch_all(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            Ok(eleves)
+        } else if let Some(e) = eleve_id {
+            if !self.actor_can_access_msg_fil(etab, user, role, e).await? {
+                return Err(EntDbError::Forbidden);
+            }
+            Ok(vec![e])
+        } else {
+            Err(refus("un message vise un fil ou un élève"))
+        }
+    }
+
     pub async fn enregistrer_brouillon_for_actor(
         &self,
         etab: Uuid,

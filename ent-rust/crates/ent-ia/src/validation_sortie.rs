@@ -29,12 +29,12 @@ pub struct SortieValidee {
 }
 
 fn est_jeton_forme(mot: &str) -> bool {
-    // ELEVE_12, RESP_1, PROF_3, PERSONNE_INCONNUE
+    // ELEVE_12, RESP_1, PROF_3, NOM_2, PERSONNE_INCONNUE
     if mot == "PERSONNE_INCONNUE" {
         return true;
     }
     mot.split_once('_').is_some_and(|(p, n)| {
-        matches!(p, "ELEVE" | "RESP" | "PROF")
+        matches!(p, "ELEVE" | "RESP" | "PROF" | "NOM")
             && !n.is_empty()
             && n.chars().all(|c| c.is_ascii_digit())
     })

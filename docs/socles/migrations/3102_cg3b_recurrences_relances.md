@@ -1,0 +1,2 @@
+### Socle 48, lot CG3b (2026-12-18)
+**3102** `cg3b_recurrences_relances` (réglages de relance et de rattrapage `ent_cg_achat_relance_parametre`, demandes d'achat récurrentes `ent_cg_demande_recurrente` et leurs lignes de modèle, issues des échéances `ent_cg_demande_occurrence` en ajout seul (une échéance, une issue : idempotence), relances du valideur `ent_cg_demande_relance` en ajout seul ; RLS ; gestes `demande_recurrente_*`, `demande_relancee`, `achats_parametre_modifie` ajoutés à la liste fermée du journal. Aucune colonne JSON ni BYTEA. Additive, rejouable.)

@@ -937,17 +937,19 @@ pub(crate) async fn payeurs_liens(
     eleve: Uuid,
 ) -> Result<Vec<(Uuid, i64)>, EntDbError> {
     let rows: Vec<(Uuid, Option<i16>)> = sqlx::query_as(
-        "SELECT foyer_id, part_paiement FROM ent_eleve_lien
-          WHERE etablissement_id = $1 AND eleve_id = $2 AND est_payeur AND foyer_id IS NOT NULL
-            AND suspendu_le IS NULL
-          ORDER BY part_paiement DESC NULLS LAST, foyer_id",
+        "SELECT d.foyer_id, l.part_paiement FROM ent_eleve_lien l
+          CROSS JOIN LATERAL (SELECT ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) AS foyer_id) d
+          WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.est_payeur AND l.foyer_id IS NOT NULL
+            AND l.suspendu_le IS NULL
+          ORDER BY l.part_paiement DESC NULLS LAST, d.foyer_id",
     )
     .bind(etab)
     .bind(eleve)
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    // Deux liens payeurs dans le même foyer : parts additionnées.
+    // Deux liens payeurs dans le même foyer : ils paient ensemble, parts additionnées. Celui qui paie seul a son compte
+    // (`ent_eleve_lien_finance`, migration 6456).
     let mut out: Vec<(Uuid, i64)> = Vec::new();
     for (f, p) in rows {
         let p = p.unwrap_or(0) as i64;
@@ -979,7 +981,8 @@ async fn rang_fratrie(
     let rows: Vec<(Uuid, Option<NaiveDate>)> = sqlx::query_as(
         "SELECT DISTINCT e.id, e.date_naissance FROM ent_eleve e
            JOIN ent_eleve_lien l ON l.eleve_id = e.id AND l.etablissement_id = e.etablissement_id
-          WHERE e.etablissement_id = $1 AND l.foyer_id = $2 AND l.est_payeur AND l.suspendu_le IS NULL
+          WHERE e.etablissement_id = $1 AND ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) = $2 AND l.est_payeur
+            AND l.suspendu_le IS NULL
             AND (e.status IN ('actif', 'preinscrit') OR e.id = $3)
           ORDER BY e.date_naissance NULLS LAST, e.id",
     )
@@ -2830,6 +2833,31 @@ pub(crate) struct EcheanceRow {
     pub montant_centimes: i64,
     pub date_echeance: NaiveDate,
     pub prelevement: Option<String>,
+    /// Suite du dernier prélèvement rejeté : `representation` ou `manuel`.
+    pub rejet_suite: Option<String>,
+}
+
+/// Factures émises qu'il reste à régler : leur nombre, le reste dû en centimes et le nombre de foyers concernés. Même règle
+/// que [`FactureRow::reste`] (encaissements et avoirs imputés ; ni brouillon ni avoir), calculée en base sur **toutes** les
+/// pièces. `factures` restreint le calcul à ces factures (un niveau, une classe) ; `None` : tout l'établissement.
+pub(crate) async fn impayes_des_factures(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    factures: Option<&[Uuid]>,
+) -> Result<(i64, i64, i64), EntDbError> {
+    sqlx::query_as(&format!(
+        "SELECT count(*)::BIGINT, coalesce(sum(x.total_centimes - x.encaisse - x.avoirs), 0)::BIGINT,
+                count(DISTINCT x.foyer_id)::BIGINT
+           FROM ({SELECT_FACTURE}
+                  WHERE f.etablissement_id = $1 AND f.type_piece = 'facture' AND f.statut = 'emise'
+                    AND ($2::uuid[] IS NULL OR f.id = ANY($2))) x
+          WHERE x.total_centimes > x.encaisse + x.avoirs"
+    ))
+    .bind(etab)
+    .bind(factures)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)
 }
 
 /// Échéances d'une facture avec leur couverture (encaissements + avoirs imputés,
@@ -2843,7 +2871,21 @@ pub(crate) async fn echeances_couvertes(
         "SELECT e.id, e.rang, e.libelle, e.montant_centimes, e.date_echeance,
                 (SELECT p.statut FROM ent_fac_sepa_prelevement p
                   WHERE p.etablissement_id = e.etablissement_id AND p.echeance_id = e.id
-                    AND p.statut IN ('prevu', 'exporte', 'execute') LIMIT 1) AS prelevement
+                    AND p.statut IN ('prevu', 'exporte', 'execute') LIMIT 1) AS prelevement,
+                -- « representation » ne vaut que si la préparation reprendra vraiment l'échéance : foyer resté en
+                -- prélèvement et mandat actif. Sinon la famille attendrait un prélèvement qui ne viendra pas.
+                (SELECT CASE WHEN r.suite = 'representation'
+                              AND NOT EXISTS (SELECT 1 FROM ent_fin_compte_payeur cp
+                                               WHERE cp.etablissement_id = p.etablissement_id AND cp.foyer_id = p.foyer_id
+                                                 AND cp.mode_paiement = 'manuel')
+                              AND EXISTS (SELECT 1 FROM ent_fac_sepa_mandat m
+                                           WHERE m.etablissement_id = p.etablissement_id AND m.foyer_id = p.foyer_id
+                                             AND m.statut = 'actif')
+                             THEN 'representation' ELSE 'manuel' END
+                   FROM ent_fac_sepa_prelevement p
+                   LEFT JOIN ent_fin_rejet r ON r.etablissement_id = p.etablissement_id AND r.prelevement_id = p.id
+                  WHERE p.etablissement_id = e.etablissement_id AND p.echeance_id = e.id AND p.statut = 'rejete'
+                  ORDER BY p.rejete_at DESC NULLS LAST, p.presentation DESC LIMIT 1) AS rejet_suite
            FROM ent_fac_echeance e
           WHERE e.etablissement_id = $1 AND e.facture_id = $2 ORDER BY e.rang",
     )
@@ -2880,18 +2922,22 @@ pub(crate) fn echeance_dto(e: &EcheanceRow, couvert: i64, today: NaiveDate) -> E
         couvert_centimes: couvert,
         etat: etat.into(),
         prelevement: e.prelevement.clone(),
+        rejet_suite: e
+            .rejet_suite
+            .clone()
+            .filter(|_| e.prelevement.is_none() && couvert < e.montant_centimes),
     }
 }
 
-/// Comptes utilisateurs des payeurs d'un foyer (liens actifs, S2-1).
+/// Comptes utilisateurs des payeurs d'un foyer (liens actifs, S2-1), ou de ses anciens payeurs s'il n'en a plus (6456).
 pub(crate) async fn comptes_payeurs(
     conn: &mut PgConnection,
     etab: Uuid,
     foyer: Uuid,
 ) -> Result<Vec<Uuid>, EntDbError> {
     let rows: Vec<(Uuid,)> = sqlx::query_as(
-        "SELECT DISTINCT l.user_id FROM ent_eleve_lien_actif l
-          WHERE l.etablissement_id = $1 AND l.foyer_id = $2 AND l.est_payeur AND l.user_id IS NOT NULL",
+        "SELECT DISTINCT user_id FROM ent_fin_payeur_compte
+          WHERE etablissement_id = $1 AND foyer_id = $2 AND user_id IS NOT NULL",
     )
     .bind(etab)
     .bind(foyer)
@@ -2901,7 +2947,9 @@ pub(crate) async fn comptes_payeurs(
     Ok(rows.into_iter().map(|r| r.0).collect())
 }
 
-/// Notification interne (D0) aux payeurs d'un foyer, idempotente par événement.
+/// Notification aux payeurs d'un foyer, idempotente par événement : message dans l'ENT **puis e-mail et push mobile**
+/// selon leurs préférences (service de notifications, `notif_modules`). Les envois externes sont **neutres** (aucun montant
+/// ni motif : `canal_externe_neutre`, kinds `fin.*`) ; le détail se lit dans l'ENT, derrière l'authentification.
 pub(crate) async fn notifier_payeurs(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -2911,26 +2959,18 @@ pub(crate) async fn notifier_payeurs(
     titre: &str,
     corps: &str,
 ) -> Result<i64, EntDbError> {
-    let mut n = 0;
-    for user in comptes_payeurs(conn, etab, foyer).await? {
-        let r = sqlx::query(
-            "INSERT INTO ent_notification (id, etablissement_id, destinataire_user_id, kind, titre, corps, source_event_id)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)
-             ON CONFLICT (source_event_id, destinataire_user_id, kind) DO NOTHING",
-        )
-        .bind(Uuid::new_v4())
-        .bind(etab)
-        .bind(user)
-        .bind(kind)
-        .bind(titre)
-        .bind(corps)
-        .bind(evenement)
-        .execute(&mut *conn)
-        .await
-        .map_err(db)?;
-        n += r.rows_affected() as i64;
-    }
-    Ok(n)
+    let comptes = comptes_payeurs(conn, etab, foyer).await?;
+    let avis = crate::notif_modules::Avis {
+        etablissement_id: etab,
+        kind,
+        titre,
+        corps,
+        eleve_id: None,
+        objet_id: foyer,
+        cle: format!("fin:{evenement}:{kind}"),
+    };
+    crate::notif_modules::notifier_comptes(conn, &avis, &comptes).await?;
+    Ok(comptes.len() as i64)
 }
 
 pub(crate) fn euros(c: i64) -> String {
@@ -4389,9 +4429,13 @@ impl PgEnt {
         user: Uuid,
     ) -> Result<EspaceFamilleFinancesDto, EntDbError> {
         let mut tx = self.fin_tx(etab).await?;
-        let foyers: Vec<(Uuid,)> = sqlx::query_as(
-            "SELECT DISTINCT l.foyer_id FROM ent_eleve_lien_actif l
-              WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.est_payeur AND l.foyer_id IS NOT NULL",
+        // Payeur, ou adulte du foyer à qui le partage est accordé (il lit, il n'agit pas : aucun mandat).
+        let visibles: Vec<(Uuid, bool, bool)> = sqlx::query_as(
+            "SELECT foyer_id, bool_or(payeur), bool_or(ancien) FROM (
+                SELECT foyer_id, true AS payeur, ancien FROM ent_fin_payeur_compte WHERE etablissement_id = $1 AND user_id = $2
+                UNION ALL
+                SELECT foyer_id, payeur, false FROM ent_eleve_lien_finances WHERE etablissement_id = $1 AND user_id = $2) v
+              GROUP BY foyer_id",
         )
         .bind(etab)
         .bind(user)
@@ -4399,7 +4443,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         // F2 (FD-15) : un élève majeur payeur voit le compte de sa fiche « personne ».
-        let mut foyers: Vec<Uuid> = foyers.into_iter().map(|f| f.0).collect();
+        let partages: Vec<Uuid> = visibles.iter().filter(|v| !v.1).map(|v| v.0).collect();
+        let anciens: Vec<Uuid> = visibles.iter().filter(|v| v.2).map(|v| v.0).collect();
+        let mut foyers: Vec<Uuid> = visibles.into_iter().map(|v| v.0).collect();
         foyers.extend(
             crate::facturation_comptes::foyers_eleve_majeur_payeur(&mut tx, etab, user).await?,
         );
@@ -4407,7 +4453,23 @@ impl PgEnt {
         foyers.dedup();
         let mut comptes = Vec::new();
         for f in foyers {
-            comptes.push(compte_tx(&mut tx, etab, f, false).await?);
+            let mut compte = compte_tx(&mut tx, etab, f, false).await?;
+            if partages.contains(&f) {
+                compte.mandats.clear();
+            } else if anciens.contains(&f) {
+                // Compte commun resté sans payeur : chacun règle les factures, et ne voit que son propre mandat.
+                let miens: Vec<Uuid> = sqlx::query_scalar(
+                    "SELECT id FROM ent_fac_sepa_mandat WHERE etablissement_id = $1 AND foyer_id = $2 AND payeur_user_id = $3",
+                )
+                .bind(etab)
+                .bind(f)
+                .bind(user)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(db)?;
+                compte.mandats.retain(|m| miens.contains(&m.id));
+            }
+            comptes.push(compte);
         }
         tx.commit().await.map_err(db)?;
         Ok(EspaceFamilleFinancesDto {

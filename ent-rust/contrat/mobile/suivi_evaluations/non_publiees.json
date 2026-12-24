@@ -1,0 +1,24 @@
+{
+  "corps": {
+    "delai_jours": 14,
+    "evaluations": [
+      {
+        "cours_id": "00000000-0000-4000-8000-000000000201",
+        "cours_libelle": "Mathématiques · 3e A",
+        "date_eval": "2026-11-20",
+        "en_cours_de_correction": false,
+        "evaluation_id": "00000000-0000-4000-8000-000000000204",
+        "jours": 29,
+        "professeurs": [
+          "00000000-0000-4000-8000-000000000205"
+        ],
+        "publication_programmee": false,
+        "resultats_saisis": 22,
+        "titre": "Contrôle fonctions"
+      }
+    ],
+    "jour": "2026-12-19"
+  },
+  "route": "GET /eva/v10/non-publiees",
+  "statut": 200
+}
