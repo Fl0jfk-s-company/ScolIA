@@ -65,7 +65,7 @@ Sur la période {periode}, {eleve}, élève de {classe}, compte {demi_journees} 
 
 ?obligation La présence à tous les cours est obligatoire. Les seuls motifs légitimes prévus par la loi sont la maladie de l'enfant, la maladie transmissible ou contagieuse d'un membre de la famille, une réunion solennelle de famille, un empêchement causé par une difficulté accidentelle des transports et l'absence temporaire des personnes responsables lorsque l'enfant les suit (article L131-8 du code de l'éducation).
 
-?obligation À partir de quatre demi-journées d'absence sans motif légitime dans le mois, le chef d'établissement est tenu d'informer le directeur académique des services de l'éducation nationale.
+?obligation À partir de quatre demi-journées d'absence sans motif légitime dans le mois, l'établissement réunit les personnes concernées pour chercher avec vous les causes de ces absences et arrêter des mesures (article R131-7 du code de l'éducation). Si les absences persistent, le directeur académique des services de l'éducation nationale est saisi.
 
 Nous souhaitons comprendre avec vous la cause de ces absences et trouver comment y remédier. Merci de prendre contact avec la vie scolaire.
 ?delai Nous vous remercions de le faire avant le {delai}.",

@@ -280,14 +280,24 @@ async fn radiation_reprend_les_dates_de_la_fiche() {
         .unwrap();
     let m = modele("certificat_radiation").unwrap();
 
-    let p = ent.courrier_preparer_for_actor(a, dir, "direction", m, &cible(e)).await.unwrap();
+    let p = ent
+        .courrier_preparer_for_actor(a, dir, "direction", m, &cible(e))
+        .await
+        .unwrap();
     assert_eq!(p.champs["date_radiation"], "15/03/2027");
     assert_eq!(p.champs["entree"], "02/09/2024");
     assert_eq!(p.champs["motif"], "Déménagement");
 }
 
 /// Facture émise d'un foyer, avec une ligne pour l'élève, une échéance et un règlement ; `payeur` : compte d'une personne.
-async fn facture(ent: &PgEnt, etab: Uuid, eleve: Uuid, numero: &str, centimes: i64, payeur: Option<Uuid>) {
+async fn facture(
+    ent: &PgEnt,
+    etab: Uuid,
+    eleve: Uuid,
+    numero: &str,
+    centimes: i64,
+    payeur: Option<Uuid>,
+) {
     let foyer = Uuid::new_v4();
     sqlx::query("INSERT INTO ent_foyer (id, etablissement_id) VALUES ($1, $2)")
         .bind(foyer)
@@ -381,19 +391,160 @@ async fn frais_d_un_eleve_sans_les_pieces_de_l_autre_parent() {
     };
 
     let m = modele("echeancier_paiement").unwrap();
-    let p = ent.courrier_preparer_for_actor(a, dir, "direction", m, &cible).await.unwrap();
-    assert_eq!(p.tables["echeances"], vec![vec!["05/10/2026", "Octobre", "F-MERE", "1 234,50 €"]]);
+    let p = ent
+        .courrier_preparer_for_actor(a, dir, "direction", m, &cible)
+        .await
+        .unwrap();
+    assert_eq!(
+        p.tables["echeances"],
+        vec![vec!["05/10/2026", "Octobre", "F-MERE", "1 234,50 €"]]
+    );
     assert_eq!(p.champs["total_du"], "1 234,50 €");
 
     let m = modele("attestation_frais_payes").unwrap();
-    let p = ent.courrier_preparer_for_actor(a, dir, "direction", m, &cible).await.unwrap();
-    assert_eq!(p.tables["reglements"], vec![vec!["07/10/2026", "Chèque", "F-MERE", "1 234,50 €"]]);
+    let p = ent
+        .courrier_preparer_for_actor(a, dir, "direction", m, &cible)
+        .await
+        .unwrap();
+    assert_eq!(
+        p.tables["reglements"],
+        vec![vec!["07/10/2026", "Chèque", "F-MERE", "1 234,50 €"]]
+    );
     assert_eq!(p.champs["total_regle"], "1 234,50 €");
     assert_eq!(p.champs["annee_civile"], "2026");
 
     // Sans droit sur la facturation, rien ne sort.
     let prof = compte(&ent, a, "prof").await;
-    assert!(ent.courrier_preparer_for_actor(a, prof, "prof", m, &cible).await.is_err());
+    assert!(ent
+        .courrier_preparer_for_actor(a, prof, "prof", m, &cible)
+        .await
+        .is_err());
+}
+
+#[tokio::test]
+async fn un_compte_sans_nom_affiche_prepare_quand_meme() {
+    let Some(ent) = connecter().await else { return };
+    let a = Uuid::new_v4();
+    let dir = compte(&ent, a, "direction").await;
+    sqlx::query("UPDATE ent_user SET display_name = NULL WHERE id = $1")
+        .bind(dir)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    let m = modele("lettre_libre").unwrap();
+    let p = ent
+        .courrier_preparer_for_actor(a, dir, "direction", m, &CibleCourrier::default())
+        .await
+        .unwrap();
+    assert!(!p.champs.contains_key("signataire"));
+}
+
+#[tokio::test]
+async fn un_eleve_majeur_ne_recoit_pas_les_pieces_adressees_a_un_parent() {
+    let Some(ent) = connecter().await else { return };
+    let a = Uuid::new_v4();
+    let dir = compte(&ent, a, "direction").await;
+    let e = eleve(&ent, a, "Petit", "TG1").await;
+    sqlx::query("UPDATE ent_eleve SET date_naissance = '2005-01-10' WHERE id = $1").bind(e).execute(ent.pool()).await.unwrap();
+    let mere = parent(&ent, a, e, "Petit", "1 rue A\n75001 Paris").await;
+    let lui = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom, prenom, eleve_id) VALUES ($1, $2, 'Petit', 'Lou', $3)")
+        .bind(lui)
+        .bind(a)
+        .bind(e)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    facture(&ent, a, e, "F-MERE", 123_450, Some(mere)).await;
+    facture(&ent, a, e, "F-LUI", 50_000, Some(lui)).await;
+    facture(&ent, a, e, "F-FOYER", 70_000, None).await;
+    let mut cible = CibleCourrier {
+        eleve_id: Some(e),
+        au: NaiveDate::from_ymd_opt(2026, 12, 31),
+        ..CibleCourrier::default()
+    };
+    let m = modele("echeancier_paiement").unwrap();
+    let p = ent.courrier_preparer_for_actor(a, dir, "direction", m, &cible).await.unwrap();
+    assert_eq!(p.tables["echeances"], vec![vec!["05/10/2026", "Octobre", "F-LUI", "500,00 €"]]);
+    assert_eq!(p.destinataire[0], "Lou PETIT");
+    // Les pièces de la mère, quand on les demande, partent à la mère.
+    cible.destinataire_id = Some(mere);
+    let p = ent.courrier_preparer_for_actor(a, dir, "direction", m, &cible).await.unwrap();
+    assert_eq!(p.tables["echeances"], vec![vec!["05/10/2026", "Octobre", "F-MERE", "1 234,50 €"]]);
+    assert_eq!(p.destinataire[0], "Madame Camille PETIT");
+}
+
+/// Parents séparés : ni l'adresse de l'autre sur le contrat, ni les pièces du compte de son foyer.
+#[tokio::test]
+async fn rien_de_l_autre_parent_sur_un_contrat_ni_un_echeancier() {
+    let Some(ent) = connecter().await else { return };
+    let a = Uuid::new_v4();
+    let dir = compte(&ent, a, "direction").await;
+    let e = eleve(&ent, a, "Petit", "6C").await;
+    let mere = parent(&ent, a, e, "Petit", "1 rue A\n75001 Paris").await;
+    let pere = parent(&ent, a, e, "Grand", "2 rue B\n75002 Paris").await;
+    facture(&ent, a, e, "F-FOYER-MERE", 70_000, None).await;
+    sqlx::query(
+        "UPDATE ent_eleve_lien SET foyer_id = (SELECT foyer_id FROM ent_fac_facture WHERE etablissement_id = $1 LIMIT 1)
+          WHERE etablissement_id = $1 AND personne_id = $2",
+    )
+    .bind(a)
+    .bind(mere)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    let pour = |d: Option<Uuid>| CibleCourrier {
+        eleve_id: Some(e),
+        destinataire_id: d,
+        au: NaiveDate::from_ymd_opt(2026, 12, 31),
+        ..CibleCourrier::default()
+    };
+    let m = modele("echeancier_paiement").unwrap();
+    let p = ent.courrier_preparer_for_actor(a, dir, "direction", m, &pour(Some(pere))).await.unwrap();
+    assert!(p.tables["echeances"].is_empty(), "{:?}", p.tables);
+    let p = ent.courrier_preparer_for_actor(a, dir, "direction", m, &pour(Some(mere))).await.unwrap();
+    assert_eq!(p.tables["echeances"].len(), 1);
+
+    let m = modele("contrat_scolarisation").unwrap();
+    let r = ent.courrier_preparer_for_actor(a, dir, "direction", m, &pour(Some(pere))).await.unwrap().champs["responsables"].clone();
+    assert!(r.contains("PETIT") && r.contains("2 rue B") && !r.contains("1 rue A"), "{r}");
+    let r = ent.courrier_preparer_for_actor(a, dir, "direction", m, &pour(None)).await.unwrap().champs["responsables"].clone();
+    assert!(!r.contains("rue"), "{r}");
+    // Même adresse : elle figure pour les deux.
+    sqlx::query("UPDATE ent_personne SET adresse = E'1 rue A\\n75001 Paris' WHERE id = $1").bind(pere).execute(ent.pool()).await.unwrap();
+    let r = ent.courrier_preparer_for_actor(a, dir, "direction", m, &pour(None)).await.unwrap().champs["responsables"].clone();
+    assert_eq!(r.matches("1 rue A").count(), 2, "{r}");
+}
+
+/// Le motif d'une punition ne se lit que dans un document de discipline : jamais par la case « Motif » d'un billet.
+#[tokio::test]
+async fn une_punition_ne_se_lit_pas_dans_un_document_d_assiduite() {
+    let Some(ent) = connecter().await else { return };
+    let a = Uuid::new_v4();
+    let dir = compte(&ent, a, "direction").await;
+    let e = eleve(&ent, a, "Petit", "6C").await;
+    let (type_id, punition) = (Uuid::new_v4(), Uuid::new_v4());
+    sqlx::query("INSERT INTO ent_punition_type (id, etablissement_id, code, libelle) VALUES ($1, $2, 'retenue_test', 'Retenue')")
+        .bind(type_id)
+        .bind(a)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ent_punition (id, etablissement_id, eleve_id, type_id, jour, motif, donnee_par_user_id) VALUES ($1, $2, $3, $4, '2026-10-05', 'Insolence', $5)")
+        .bind(punition)
+        .bind(a)
+        .bind(e)
+        .bind(type_id)
+        .bind(dir)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    let cible = CibleCourrier { eleve_id: Some(e), punition_id: Some(punition), ..CibleCourrier::default() };
+    let billet = ent.courrier_preparer_for_actor(a, dir, "direction", modele("billet").unwrap(), &cible).await.unwrap();
+    assert!(!billet.champs.contains_key("motif"), "{:?}", billet.champs);
+    let avis = modele("avis_punition").unwrap();
+    let p = ent.courrier_preparer_for_actor(a, dir, "direction", avis, &cible).await.unwrap();
+    assert_eq!(p.champs["motif"], "Insolence");
 }
 
 #[tokio::test]

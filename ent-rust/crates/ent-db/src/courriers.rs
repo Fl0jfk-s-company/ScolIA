@@ -281,7 +281,7 @@ impl PgEnt {
         let mut p = CourrierPrepare::default();
         communs(&mut tx, etab, acteur, jour, &mut p).await?;
         if let Some(e) = c.eleve_id {
-            eleve(&mut tx, etab, e, jour, c, &mut p).await?;
+            eleve(&mut tx, m, etab, e, jour, c, &mut p).await?;
             assiduite(&mut tx, m, etab, e, jour, c, &mut p).await?;
             scolarite(&mut tx, m, etab, e, &mut p).await?;
             if m.domaine == Domaine::Finances {
@@ -360,13 +360,14 @@ async fn communs(
         "adresse_employeur",
         adresse.unwrap_or_default().replace('\n', ", "),
     );
-    let signataire: Option<String> =
+    // Un compte peut ne pas avoir de nom affiché : on ne propose alors aucun signataire.
+    let signataire: Option<Option<String>> =
         sqlx::query_scalar("SELECT display_name FROM ent_user WHERE id = $1")
             .bind(acteur)
             .fetch_optional(&mut *conn)
             .await
             .map_err(db)?;
-    let signataire = signataire.unwrap_or_default();
+    let signataire = signataire.flatten().unwrap_or_default();
     // Le signataire proposé est la personne connectée ; elle le remplace au besoin.
     for cle in ["signataire", "chef"] {
         mettre(p, cle, signataire.clone());
@@ -379,6 +380,7 @@ async fn communs(
 
 async fn eleve(
     conn: &mut PgConnection,
+    m: &Modele,
     etab: Uuid,
     id: Uuid,
     jour: NaiveDate,
@@ -410,12 +412,18 @@ async fn eleve(
         mettre(p, "obligation", "oui");
     }
     let resp = responsables(conn, etab, id).await?;
+    // Un contrat est remis à chaque parent : l'adresse de l'un ne se lit pas sur l'exemplaire de l'autre. Seuls un foyer à
+    // adresse commune, ou un document destiné à une autorité (assiduité), portent toutes les adresses.
+    let commune = resp.windows(2).all(|x| x[0].adresse == x[1].adresse);
     mettre(
         p,
         "responsables",
         resp.iter()
             .map(|r| {
-                if r.adresse.is_empty() {
+                let visible = commune
+                    || m.domaine == Domaine::Assiduite
+                    || c.destinataire_id == Some(r.personne_id);
+                if r.adresse.is_empty() || !visible {
                     r.nom.clone()
                 } else {
                     format!("{}, {}", r.nom, r.adresse.join(", "))
@@ -449,7 +457,13 @@ async fn eleve(
     Ok(())
 }
 
-async fn scolarite(conn: &mut PgConnection, m: &Modele, etab: Uuid, eleve: Uuid, p: &mut CourrierPrepare) -> Result<(), EntDbError> {
+async fn scolarite(
+    conn: &mut PgConnection,
+    m: &Modele,
+    etab: Uuid,
+    eleve: Uuid,
+    p: &mut CourrierPrepare,
+) -> Result<(), EntDbError> {
     if m.domaine != Domaine::Scolarite {
         return Ok(());
     }
@@ -474,12 +488,16 @@ fn euros(centimes: i64) -> String {
     let entier = (n / 100).to_string();
     let mut groupe = String::new();
     for (i, c) in entier.chars().enumerate() {
-        if i > 0 && (entier.len() - i) % 3 == 0 {
+        if i > 0 && (entier.len() - i).is_multiple_of(3) {
             groupe.push(' ');
         }
         groupe.push(c);
     }
-    format!("{}{groupe},{:02} €", if centimes < 0 { "-" } else { "" }, n % 100)
+    format!(
+        "{}{groupe},{:02} €",
+        if centimes < 0 { "-" } else { "" },
+        n % 100
+    )
 }
 
 fn moyen_libelle(m: &str) -> &'static str {
@@ -515,15 +533,28 @@ async fn finances(
             .await
             .map_err(db)?,
     };
-    if let Some(nom) = payeur.and_then(|id| p.destinataires.iter().find(|d| d.personne_id == id)).map(|d| d.nom.clone()) {
+    if let Some(d) = payeur.and_then(|id| p.destinataires.iter().find(|d| d.personne_id == id)) {
+        // Le document part à la personne dont il cite les pièces, même pour un élève majeur.
+        let (nom, adresse) = (d.nom.clone(), d.adresse.clone());
+        p.destinataire = std::iter::once(nom.clone()).chain(adresse).collect();
         mettre(p, "responsable", nom);
+    } else if c.destinataire_id.is_some() {
+        return Err(introuvable());
     }
     const FACTURES: &str = "f.etablissement_id = $1 AND f.type_piece = 'facture' AND f.statut IN ('emise', 'soldee')
         AND EXISTS (SELECT 1 FROM ent_fac_ligne l
                      WHERE l.etablissement_id = f.etablissement_id AND l.facture_id = f.id AND l.eleve_id = $2)
         AND NOT EXISTS (SELECT 1 FROM ent_fin_compte k
                          WHERE k.etablissement_id = f.etablissement_id AND k.id = f.compte_id
-                           AND k.type_debiteur = 'personne' AND k.personne_id IS DISTINCT FROM $3::uuid)";
+                           AND CASE k.type_debiteur
+                                 WHEN 'personne' THEN k.personne_id IS DISTINCT FROM $3::uuid
+                                 -- Compte d'un foyer : seulement pour une personne de ce foyer (l'autre parent a le sien).
+                                 WHEN 'foyer' THEN NOT EXISTS (
+                                     SELECT 1 FROM ent_eleve_lien l
+                                      WHERE l.etablissement_id = k.etablissement_id AND l.personne_id = $3::uuid
+                                        AND k.foyer_id IN (l.foyer_id, ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id)))
+                                 ELSE true
+                               END)";
 
     let debut_annee = crate::discipline_d1::annee_scolaire(c.au.unwrap_or(jour));
     let (du, au) = (
@@ -551,14 +582,20 @@ async fn finances(
     }
     p.tables.insert(
         "echeances".into(),
-        echeances.into_iter().map(|(d, l, n, m)| vec![jj(d), l, n, euros(m)]).collect(),
+        echeances
+            .into_iter()
+            .map(|(d, l, n, m)| vec![jj(d), l, n, euros(m)])
+            .collect(),
     );
 
     // Une attestation sert à la déclaration de revenus : au premier semestre, l'année écoulée.
-    let civile = c
-        .au
-        .map(|d| d.year())
-        .unwrap_or_else(|| if jour.month() <= 6 { jour.year() - 1 } else { jour.year() });
+    let civile = c.au.map(|d| d.year()).unwrap_or_else(|| {
+        if jour.month() <= 6 {
+            jour.year() - 1
+        } else {
+            jour.year()
+        }
+    });
     let reglements: Vec<(NaiveDate, String, String, i64)> = sqlx::query_as(&format!(
         "SELECT (x.encaisse_at AT TIME ZONE 'Europe/Paris')::date, x.moyen, f.numero, x.montant_centimes
            FROM ent_fac_encaissement x
@@ -577,11 +614,18 @@ async fn finances(
     mettre(p, "annee_civile", civile.to_string());
     // Sans règlement, pas de total : le document n'est pas produit sur une somme nulle.
     if !reglements.is_empty() {
-        mettre(p, "total_regle", euros(reglements.iter().map(|x| x.3).sum()));
+        mettre(
+            p,
+            "total_regle",
+            euros(reglements.iter().map(|x| x.3).sum()),
+        );
     }
     p.tables.insert(
         "reglements".into(),
-        reglements.into_iter().map(|(d, m, n, v)| vec![jj(d), moyen_libelle(&m).to_string(), n, euros(v)]).collect(),
+        reglements
+            .into_iter()
+            .map(|(d, m, n, v)| vec![jj(d), moyen_libelle(&m).to_string(), n, euros(v)])
+            .collect(),
     );
     Ok(())
 }

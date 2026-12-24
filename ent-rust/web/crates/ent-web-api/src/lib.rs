@@ -89,6 +89,7 @@ mod finances_comptes;
 pub mod finances_grilles;
 mod frm;
 mod imports_sts;
+mod imprimes;
 mod inclusion;
 mod individu;
 mod inscriptions;
@@ -103,6 +104,7 @@ mod orientation_param;
 mod orientation_parcoursup;
 mod orientation_suivi;
 mod paiements_mandats;
+mod parcours;
 mod personnels_annuaire;
 mod personnels_arrivee;
 mod personnels_invitation;
@@ -253,7 +255,12 @@ pub use examens_speciales::{
     NouvelleFraudeDto, NouvelleNoteOralDto, NouvelleSituationDto, PassageOralDto,
     PropositionPlanningDto, SignatureFraudeDto, SituationDto, SujetOralDto,
 };
+pub use imprimes::Imprime;
 pub use paie_rh16::lien_pdf_mon_bulletin;
+pub use parcours::{
+    BilanParcours, CertificatParcours, LigneParcours, LigneSaisie, ListeParcours, Parcours,
+    SignataireParcours,
+};
 pub use personnels_arrivee::{lire_correspondances, ResultatCreationAgent};
 pub use registre_statistiques::{
     adresse_export_employeur, adresse_registre_csv, LigneRegistreAppel, StatClasseAssiduite,
