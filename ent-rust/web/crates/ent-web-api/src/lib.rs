@@ -127,6 +127,7 @@ pub use orientation_suivi::{ActionSuiviOri, ReorientationOri, SuiviOri};
 pub use personnels_invitation::SaisieAcceptation;
 mod absences_boursiers;
 mod alertes_suivi;
+mod annuaire_tel;
 mod appel_hors_ligne;
 mod automatismes;
 mod dispenses_presence;

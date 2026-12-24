@@ -79,4 +79,25 @@ async fn suites_d_absence_et_manques_du_personnel() {
     let (st, b) = appel(&app, "POST", "/personnels/import", Some(&dir.jeton), Some(json!({"contenu": tableau, "appliquer": true}))).await;
     assert_eq!(st, StatusCode::OK, "{b}");
     assert_eq!((b["crees"].as_u64(), b["deja_presents"].as_u64()), (Some(0), Some(1)), "{b}");
+
+    // « Qui appeler ? » : lu par le personnel, jamais par les familles ; écrit par qui gère les personnels.
+    let tel = "/personnels/telephones";
+    let entree = json!({"libelle": "Vie scolaire", "categorie": "service", "poste": "214"});
+    let (st, _) = appel(&app, "GET", tel, Some(&parent.jeton), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, _) = appel(&app, "POST", tel, Some(&prof.jeton), Some(entree.clone())).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, b) = appel(&app, "POST", tel, Some(&dir.jeton), Some(entree.clone())).await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    let nid = b[0]["id"].as_str().unwrap().to_string();
+    let (st, _) = appel(&app, "POST", tel, Some(&dir.jeton), Some(entree)).await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    let (st, b) = appel(&app, "GET", tel, Some(&prof.jeton), None).await;
+    assert_eq!((st, b.as_array().map(Vec::len)), (StatusCode::OK, Some(1)), "{b}");
+    let (st, b) = appel(&app, "POST", &format!("{tel}/import"), Some(&dir.jeton),
+        Some(json!({"contenu": "Libellé;Catégorie;Poste\nVie scolaire;service;215\nInfirmerie;service;220"}))).await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    assert_eq!((b["ajoutes"].as_u64(), b["mis_a_jour"].as_u64()), (Some(1), Some(1)), "{b}");
+    let (st, b) = appel(&app, "DELETE", &format!("{tel}/{nid}"), Some(&dir.jeton), None).await;
+    assert_eq!((st, b.as_array().map(Vec::len)), (StatusCode::OK, Some(1)), "{b}");
 }

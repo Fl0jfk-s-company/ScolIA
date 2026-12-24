@@ -18,6 +18,7 @@ pub mod acces_traces;
 pub mod accueil;
 pub mod afaire;
 pub mod agenda;
+pub mod annuaire_tel;
 pub mod appel;
 pub mod assiduite;
 pub mod auth;

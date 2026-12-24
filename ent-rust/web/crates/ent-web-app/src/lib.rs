@@ -425,6 +425,8 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("personnel/greves") view=modules::absences_personnels::PageGreves/>
                         <Route path=path!("personnels/arrivee") view=modules::personnels_arrivee::PageArriveeAgent/>
                         <Route path=path!("personnels/import") view=modules::personnels_import::PageImportPersonnel/>
+                        <Route path=path!("personnels/telephones") view=modules::qui_appeler::PageQuiAppeler/>
+                        <Route path=path!("personnels/organigramme") view=modules::organigramme::PageOrganigramme/>
                         <Route path=path!("personnels/remplacements-surveillants") view=modules::remplacements_surveillants::PageRemplacementsSurveillants/>
                         <Route path=path!("mes-notifications") view=modules::centre_notifications::PageCentreNotifications/>
                         <Route path=path!("mes-coordonnees") view=modules::mes_coordonnees::PageMesCoordonnees/>
