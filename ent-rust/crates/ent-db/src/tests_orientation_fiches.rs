@@ -1,6 +1,7 @@
 //! Socle 23, lots B8b, B8c et B9 : le circuit d'une fiche de dialogue, éprouvé contre PostgreSQL.
 
 use super::tests_sante_s3::{interdit, labo, refus};
+use webauthn_authenticator_rs::{softpasskey::SoftPasskey, WebauthnAuthenticator};
 use crate::service::PgEnt;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use ent_types::orientation::*;
@@ -121,6 +122,8 @@ async fn cadre(
         .iter()
         .map(|x| x.id)
         .collect();
+    // La passkey par geste a son propre test ; les autres parcours s'en passent.
+    exiger_passkey(ent, etab, c.id, false).await;
     ent.activer_campagne_a(etab, dir, DIR, c.id, maintenant)
         .await
         .unwrap();
@@ -164,6 +167,30 @@ async fn cadre(
         fiche,
         eleve,
     }
+}
+
+async fn exiger_passkey(ent: &PgEnt, etab: Uuid, campagne: Uuid, exigee: bool) {
+    sqlx::query("UPDATE orn_campagne SET passkey_exigee = $3 WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab).bind(campagne).bind(exigee).execute(ent.pool_verif()).await.unwrap();
+}
+
+fn origine() -> url::Url {
+    url::Url::parse("http://localhost:3000").unwrap()
+}
+
+async fn enroler(ent: &PgEnt, etab: Uuid, compte: Uuid) -> WebauthnAuthenticator<SoftPasskey> {
+    let mut dev = WebauthnAuthenticator::new(SoftPasskey::new(true));
+    let (jeton, options) = ent.passkey_register_start_for_actor(etab, compte).await.unwrap();
+    let ccr: ent_auth::CreationChallengeResponse = serde_json::from_value(options).unwrap();
+    let reg = dev.do_registration(origine(), ccr).unwrap();
+    ent.passkey_register_finish_for_actor(etab, compte, &jeton, &reg, Some("Clé".into())).await.unwrap();
+    dev
+}
+
+fn signer(dev: &mut WebauthnAuthenticator<SoftPasskey>, defi: &DefiOrientationDto) -> PreuvePasskeyDto {
+    let rcr: ent_auth::RequestChallengeResponse = serde_json::from_value(defi.options.clone()).unwrap();
+    let assertion = dev.do_authentication(origine(), rcr).unwrap();
+    PreuvePasskeyDto { defi_id: defi.defi_id, credential: serde_json::to_value(assertion).unwrap() }
 }
 
 fn depot(c: &Cadre, destination: Uuid, choix: &[Uuid]) -> DepotSaisieDto {
@@ -420,7 +447,7 @@ async fn circuit_complet_jusqu_a_l_appel() {
 
     // Refus : ouvre l'appel ; une seule réponse.
     assert!(refus(
-        ent.orientation_repondre_decision_for_actor(etab, p2, PAR, c.fiche, false, None, true, now)
+        ent.orientation_repondre_decision_for_actor(etab, p2, PAR, c.fiche, false, None, None, now)
             .await
     ));
     ent.orientation_repondre_decision_for_actor(
@@ -430,17 +457,17 @@ async fn circuit_complet_jusqu_a_l_appel() {
         c.fiche,
         false,
         Some("Nous contestons".into()),
-        true,
+        None,
         now,
     )
     .await
     .unwrap();
     // L'accord d'un responsable ne ferme pas l'appel de l'autre, et personne ne retire l'appel d'autrui.
     assert!(interdit(
-        ent.orientation_appel_retirer_for_actor(etab, p1, PAR, c.fiche, true, now)
+        ent.orientation_appel_retirer_for_actor(etab, p1, PAR, c.fiche, None, now)
             .await
     ));
-    ent.orientation_repondre_decision_for_actor(etab, p1, PAR, c.fiche, true, None, true, now)
+    ent.orientation_repondre_decision_for_actor(etab, p1, PAR, c.fiche, true, None, None, now)
         .await
         .unwrap();
     assert_eq!(
@@ -631,15 +658,18 @@ async fn accord_tacite_et_decision_conforme() {
             .unwrap(),
         1
     );
-    // La passkey récente est exigée par défaut.
-    assert!(
-        ent.orientation_repondre_decision_for_actor(etab, p1, PAR, c.fiche, true, None, false, tard)
-            .await
-            .is_err()
-    );
-    ent.orientation_repondre_decision_for_actor(etab, p1, PAR, c.fiche, true, None, true, tard)
-        .await
-        .unwrap();
+    // Une nouvelle identification par passkey est exigée pour chaque geste.
+    exiger_passkey(&ent, etab, c.campagne, true).await;
+    let mut cle = enroler(&ent, etab, p1).await;
+    let repondre = |preuve| ent.orientation_repondre_decision_for_actor(etab, p1, PAR, c.fiche, true, None, preuve, tard);
+    assert!(refus(repondre(None).await), "une session ouverte ne suffit pas");
+    let defi = ent.orientation_defi_decision_for_actor(etab, p1, PAR, c.fiche, "contester").await.unwrap();
+    assert!(refus(repondre(Some(signer(&mut cle, &defi))).await), "le défi d'un refus ne vaut pas acceptation");
+    let defi = ent.orientation_defi_decision_for_actor(etab, p1, PAR, c.fiche, "accepter").await.unwrap();
+    let preuve = signer(&mut cle, &defi);
+    repondre(Some(preuve.clone())).await.unwrap();
+    assert!(refus(repondre(Some(preuve)).await), "un défi ne sert qu'une fois");
+    exiger_passkey(&ent, etab, c.campagne, false).await;
     // Un seul responsable a répondu : rien n'est définitif, et le temps n'y change rien.
     assert_eq!(
         ent.orientation_dialogue_fiche_for_actor(etab, adm, ADM, c.fiche, tard)
@@ -648,7 +678,7 @@ async fn accord_tacite_et_decision_conforme() {
             .statut,
         "attente_reponse"
     );
-    ent.orientation_repondre_decision_for_actor(etab, p2, PAR, c.fiche, true, None, true, tard)
+    ent.orientation_repondre_decision_for_actor(etab, p2, PAR, c.fiche, true, None, None, tard)
         .await
         .unwrap();
     assert_eq!(
@@ -797,4 +827,88 @@ async fn desaccord_conserve_et_motif_protege() {
     assert!(!format!("{:?}", autre.depots).contains("Motif secret"));
     let ecole = ent.orientation_dialogue_fiche_for_actor(etab, adm, ADM, c.fiche, t).await.unwrap();
     assert!(format!("{:?}", ecole.depots).contains("Motif secret"));
+}
+
+/// Le second responsable : délai entier même à la veille de la clôture, réponse possible après le gel, motif jamais montré à
+/// l'autre parent, appel que seul son auteur retire, et pas d'accord tacite pour un responsable sans compte.
+#[tokio::test]
+async fn second_responsable_protege() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir, adm, p1, p2) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.administratif.user_id,
+        cast.parent_lea.user_id,
+        cast.parent_tom.user_id,
+    );
+    let now = Utc::now();
+    let c = cadre(&ent, etab, dir, p1, p2, now).await;
+    // L'étape ferme au bout de 30 jours : dépôt une heure avant.
+    let veille = now + Duration::days(30) - Duration::hours(1);
+    let d = depot(&c, c.d_seconde, &c.choix[..2]);
+    ent.orientation_deposer_for_actor(etab, p1, PAR, c.fiche, d, veille).await.unwrap();
+    let accord = |quand: DateTime<Utc>| {
+        let (ent, c) = (&ent, &c);
+        async move {
+            let f = ent.orientation_dialogue_fiche_for_actor(etab, adm, ADM, c.fiche, quand).await.unwrap();
+            f.depots[0].etat_accord.clone()
+        }
+    };
+    assert_eq!(accord(veille + Duration::days(11)).await, "en_attente_second", "rien sans ouverture de la fiche");
+    // Le second responsable ouvre la fiche : le délai entier court à partir de là.
+    ent.orientation_dialogue_fiche_for_actor(etab, p2, PAR, c.fiche, veille).await.unwrap();
+    assert_eq!(accord(veille + Duration::days(2)).await, "en_attente_second");
+    assert_eq!(accord(veille + Duration::days(11)).await, "accord_tacite");
+
+    // Gel : le second responsable répond encore.
+    let apres = veille + Duration::days(2);
+    ent.orientation_campagne_passer_for_actor(etab, dir, DIR, c.campagne, "geler", apres).await.unwrap();
+    let lire = |u: Uuid| ent.orientation_dialogue_fiche_for_actor(etab, u, PAR, c.fiche, apres);
+    assert!(lire(p2).await.unwrap().actions.confirmer);
+    ent.orientation_confirmer_for_actor(etab, p2, PAR, c.fiche, false, Some("Raison personnelle".into()), apres)
+        .await
+        .unwrap();
+    let vu = |f: FicheDto| (f.depots[0].etat_accord.clone(), f.depots[0].contradictions.len());
+    assert_eq!(vu(lire(p1).await.unwrap()), ("conflit".to_string(), 0), "le motif reste entre p2 et l'établissement");
+    assert_eq!(vu(lire(p2).await.unwrap()), ("conflit".to_string(), 1));
+    let f = ent.orientation_dialogue_fiche_for_actor(etab, dir, DIR, c.fiche, apres).await.unwrap();
+    assert_eq!(vu(f), ("conflit".to_string(), 1));
+
+    // Appel de p2 : p1 ne le retire pas.
+    ent.orientation_resoudre_for_actor(etab, dir, DIR, c.fiche, "maintien_famille", "Entretien".into(), apres).await.unwrap();
+    ent.orientation_decider_for_actor(etab, dir, DIR, c.fiche, c.d_seconde, None, None, apres).await.unwrap();
+    ent.orientation_repondre_decision_for_actor(etab, p2, PAR, c.fiche, false, Some("Je conteste".into()), None, apres)
+        .await
+        .unwrap();
+    assert!(!lire(p1).await.unwrap().actions.retirer_appel && lire(p2).await.unwrap().actions.retirer_appel);
+    assert!(interdit(ent.orientation_appel_retirer_for_actor(etab, p1, PAR, c.fiche, None, apres).await));
+    ent.orientation_appel_retirer_for_actor(etab, p2, PAR, c.fiche, None, apres).await.unwrap();
+
+    // Second responsable sans compte : jamais tacite.
+    let c2 = cadre(&ent, etab, dir, p1, p2, now).await;
+    let sans_compte = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom, source) VALUES ($1, $2, 'Sans Compte', 'saisie')")
+        .bind(sans_compte)
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let change = sqlx::query("UPDATE ent_eleve_lien SET personne_id = $4 WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3")
+        .bind(etab)
+        .bind(c2.eleve)
+        .bind(p2)
+        .bind(sans_compte)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(change.rows_affected(), 1);
+    let d = depot(&c2, c2.d_seconde, &c2.choix[..2]);
+    ent.orientation_deposer_for_actor(etab, p1, PAR, c2.fiche, d, now).await.unwrap();
+    let f = ent
+        .orientation_dialogue_fiche_for_actor(etab, adm, ADM, c2.fiche, now + Duration::days(60))
+        .await
+        .unwrap();
+    assert_eq!(f.depots[0].etat_accord, "en_attente_second");
 }

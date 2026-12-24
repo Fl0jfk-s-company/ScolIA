@@ -368,6 +368,28 @@ pub struct ActionsFicheDto {
     /// La direction peut constater que le délai est passé sans réponse.
     #[serde(default)]
     pub constater: bool,
+    /// Accepter, contester ou retirer demande une nouvelle identification par passkey (§28 C).
+    #[serde(default)]
+    pub preuve_passkey: bool,
+}
+
+/// Défi WebAuthn lié à un geste sur une décision : cinq minutes, un seul usage.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DefiOrientationDto {
+    pub defi_id: Uuid,
+    pub options: serde_json::Value,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DefiSaisieDto {
+    /// `accepter`, `contester` ou `retirer`.
+    pub geste: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PreuvePasskeyDto {
+    pub defi_id: Uuid,
+    pub credential: serde_json::Value,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

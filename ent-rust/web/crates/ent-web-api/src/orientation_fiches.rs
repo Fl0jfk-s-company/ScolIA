@@ -2,10 +2,10 @@
 //! Le serveur décide des droits et des actions ouvertes ; ce client ne fait qu'appeler.
 
 use ent_types::orientation::{
-    AvisSaisieDto, CampagneCopieDto, CampagneDto, CampagneSaisieDto, DepotSaisieDto,
-    DestinationDto, DestinationMajDto, DestinationSaisieDto, EntretienSaisieDto, EnvoiDto,
-    EtapeSaisieDto, FicheDto, FicheLigneDto, GenerationDto, MaFicheDto, QuestionDto,
-    QuestionSaisieDto, ReglagesCampagneDto, RemiseSaisieDto, ReponsePapierDto,
+    AvisSaisieDto, CampagneCopieDto, CampagneDto, CampagneSaisieDto, DefiOrientationDto,
+    DepotSaisieDto, DestinationDto, DestinationMajDto, DestinationSaisieDto, EntretienSaisieDto,
+    EnvoiDto, EtapeSaisieDto, FicheDto, FicheLigneDto, GenerationDto, MaFicheDto, PreuvePasskeyDto,
+    QuestionDto, QuestionSaisieDto, ReglagesCampagneDto, RemiseSaisieDto, ReponsePapierDto,
 };
 use uuid::Uuid;
 
@@ -309,10 +309,11 @@ impl ApiClient {
         id: Uuid,
         accepte: bool,
         motif: Option<String>,
+        preuve: Option<PreuvePasskeyDto>,
     ) -> Result<(), ApiError> {
         self.fdo_post(
             format!("{BASE}/fiches/{id}/reponse"),
-            serde_json::json!({ "accepte": accepte, "motif": motif }),
+            serde_json::json!({ "accepte": accepte, "motif": motif, "preuve": preuve }),
         )
         .await
     }
@@ -322,11 +323,7 @@ impl ApiClient {
             .await
     }
 
-    pub async fn fdo_reponse_papier(
-        &self,
-        id: Uuid,
-        s: &ReponsePapierDto,
-    ) -> Result<(), ApiError> {
+    pub async fn fdo_reponse_papier(&self, id: Uuid, s: &ReponsePapierDto) -> Result<(), ApiError> {
         self.fdo_post(
             format!("{BASE}/fiches/{id}/reponse-papier"),
             Self::fdo_corps(s)?,
@@ -342,10 +339,24 @@ impl ApiClient {
         .await
     }
 
-    pub async fn fdo_appel_retirer(&self, id: Uuid) -> Result<(), ApiError> {
+    /// Le défi à signer avant un geste sur une décision.
+    pub async fn fdo_defi(&self, id: Uuid, geste: &str) -> Result<DefiOrientationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("{BASE}/fiches/{id}/defi"),
+            Some(serde_json::json!({ "geste": geste })),
+        )
+        .await
+    }
+
+    pub async fn fdo_appel_retirer(
+        &self,
+        id: Uuid,
+        preuve: Option<PreuvePasskeyDto>,
+    ) -> Result<(), ApiError> {
         self.fdo_post(
             format!("{BASE}/fiches/{id}/appel/retrait"),
-            serde_json::json!({}),
+            serde_json::json!({ "preuve": preuve }),
         )
         .await
     }

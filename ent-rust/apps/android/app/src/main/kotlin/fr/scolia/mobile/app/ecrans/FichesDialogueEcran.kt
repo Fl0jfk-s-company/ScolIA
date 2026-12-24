@@ -21,18 +21,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import fr.scolia.mobile.app.ActiviteCourante
 import fr.scolia.mobile.app.AppModele
+import fr.scolia.mobile.app.BuildConfig
+import fr.scolia.mobile.app.securite.PasskeyAndroid
 import fr.scolia.mobile.app.ui.Chargeur
 import fr.scolia.mobile.app.ui.Ligne
 import fr.scolia.mobile.app.ui.MessageErreur
 import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.app.ui.Titre
 import fr.scolia.mobile.app.ui.dateFr
+import fr.scolia.mobile.core.ApiClient
 import fr.scolia.mobile.core.DepotDialogueBody
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.FicheDialogue
 import fr.scolia.mobile.core.FichesDialogue
 import fr.scolia.mobile.core.Lecture
+import fr.scolia.mobile.core.PreuveDialogue
 import fr.scolia.mobile.core.ReponseQuestionDialogueBody
 import fr.scolia.mobile.core.VoeuDialogueBody
 import fr.scolia.mobile.core.avisEleveDialogue
@@ -40,6 +45,7 @@ import fr.scolia.mobile.core.confirmerVoeuxDialogue
 import fr.scolia.mobile.core.deposerVoeuxDialogue
 import fr.scolia.mobile.core.ficheDialogue
 import fr.scolia.mobile.core.mesFichesDialogue
+import fr.scolia.mobile.core.preuveDialogue
 import fr.scolia.mobile.core.repondreDecisionDialogue
 import fr.scolia.mobile.core.retirerAppelDialogue
 import kotlinx.coroutines.launch
@@ -173,12 +179,12 @@ private fun Fiche(modele: AppModele, f: FicheDialogue, apres: () -> Unit) {
         if (f.actions.repondreDecision) {
             var motif by remember { mutableStateOf("") }
             var sur by remember { mutableStateOf(false) }
-            Button(onClick = { envoi.lancer("fiche-decision:${f.id}:oui") { client.repondreDecisionDialogue(f.id, true, null, it) } }, enabled = !envoi.enCours, modifier = Modifier.heightIn(min = 48.dp).testTag("fiche-accepter")) { Text("J'accepte la décision") }
+            Button(onClick = { envoi.lancer("fiche-decision:${f.id}:oui") { client.repondreDecisionDialogue(f.id, true, null, it, preuve(client, f, "accepter")) } }, enabled = !envoi.enCours, modifier = Modifier.heightIn(min = 48.dp).testTag("fiche-accepter")) { Text("J'accepte la décision") }
             OutlinedButton(onClick = { sur = !sur }, enabled = !envoi.enCours, modifier = Modifier.heightIn(min = 48.dp).testTag("fiche-contester")) { Text("Je refuse et je fais appel") }
             if (sur) {
                 Text("Refuser ouvre un appel devant la commission.")
                 OutlinedTextField(motif, { motif = it }, label = { Text("Motif du refus") }, modifier = Modifier.fillMaxWidth().testTag("fiche-motif-refus"))
-                Button(onClick = { envoi.lancer("fiche-decision:${f.id}:non:$motif") { client.repondreDecisionDialogue(f.id, false, motif, it) } }, enabled = !envoi.enCours && motif.isNotBlank(), modifier = Modifier.heightIn(min = 48.dp).testTag("fiche-refuser")) { Text("Confirmer mon refus") }
+                Button(onClick = { envoi.lancer("fiche-decision:${f.id}:non:$motif") { client.repondreDecisionDialogue(f.id, false, motif, it, preuve(client, f, "contester")) } }, enabled = !envoi.enCours && motif.isNotBlank(), modifier = Modifier.heightIn(min = 48.dp).testTag("fiche-refuser")) { Text("Confirmer mon refus") }
             }
         }
     }
@@ -191,10 +197,14 @@ private fun Fiche(modele: AppModele, f: FicheDialogue, apres: () -> Unit) {
         a.issue?.let { Text(if (it == "reformee") "Issue : décision réformée (${a.destination ?: ""})" else "Issue : décision maintenue") }
         a.observations?.let { Text("Observations : $it") }
         if (f.actions.retirerAppel) {
-            OutlinedButton(onClick = { envoi.lancer("fiche-appel-retrait:${f.id}") { client.retirerAppelDialogue(f.id, it) } }, enabled = !envoi.enCours, modifier = Modifier.heightIn(min = 48.dp).testTag("fiche-retirer-appel")) { Text("Retirer mon appel") }
+            OutlinedButton(onClick = { envoi.lancer("fiche-appel-retrait:${f.id}") { client.retirerAppelDialogue(f.id, it, preuve(client, f, "retirer")) } }, enabled = !envoi.enCours, modifier = Modifier.heightIn(min = 48.dp).testTag("fiche-retirer-appel")) { Text("Retirer mon appel") }
         }
     }
 }
+
+/** La passkey est redemandée à chaque geste sur une décision, quand la campagne l'exige. */
+private suspend fun preuve(client: ApiClient, f: FicheDialogue, geste: String): PreuveDialogue? =
+    if (f.actions.preuvePasskey) client.preuveDialogue(f.id, geste, PasskeyAndroid(ActiviteCourante::exiger), BuildConfig.DOMAINE_SCOLIA) else null
 
 @Composable
 private fun Saisie(modele: AppModele, f: FicheDialogue, etape: String, envoi: Envoi) {

@@ -96,6 +96,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/orientation/dialogue/fiches/{id}/decision", post(decider))
         .route("/orientation/dialogue/fiches/{id}/reponse", post(repondre))
+        .route("/orientation/dialogue/fiches/{id}/defi", post(defi))
         .route(
             "/orientation/dialogue/fiches/{id}/remise",
             post(remise).layer(DefaultBodyLimit::max(CORPS_PIECE_MAX)),
@@ -656,6 +657,8 @@ struct Reponse {
     accepte: bool,
     #[serde(default)]
     motif: Option<String>,
+    #[serde(default)]
+    preuve: Option<PreuvePasskeyDto>,
 }
 
 async fn repondre(
@@ -664,15 +667,10 @@ async fn repondre(
     Path(id): Path<Uuid>,
     Json(b): Json<Reponse>,
 ) -> Res<StatusCode> {
-    let forte = st
-        .ent
-        .orientation_reauth_recente(s.etablissement_id, s.session_id, s.user_id)
-        .await
-        .map_err(map_db)?;
     let (e, a, r) = qui!(s);
     vide(
         st.ent
-            .orientation_repondre_decision_for_actor(e, a, r, id, b.accepte, b.motif, forte, Utc::now())
+            .orientation_repondre_decision_for_actor(e, a, r, id, b.accepte, b.motif, b.preuve, Utc::now())
             .await,
     )
 }
@@ -727,20 +725,36 @@ async fn constat(
     )
 }
 
+#[derive(Deserialize)]
+struct Retrait {
+    #[serde(default)]
+    preuve: Option<PreuvePasskeyDto>,
+}
+
+async fn defi(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DefiSaisieDto>,
+) -> Res<Json<DefiOrientationDto>> {
+    let (e, a, r) = qui!(s);
+    st.ent
+        .orientation_defi_decision_for_actor(e, a, r, id, &b.geste)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
 async fn appel_retirer(
     State(st): State<AppState>,
     s: EntSession,
     Path(id): Path<Uuid>,
+    Json(b): Json<Retrait>,
 ) -> Res<StatusCode> {
-    let forte = st
-        .ent
-        .orientation_reauth_recente(s.etablissement_id, s.session_id, s.user_id)
-        .await
-        .map_err(map_db)?;
     let (e, a, r) = qui!(s);
     vide(
         st.ent
-            .orientation_appel_retirer_for_actor(e, a, r, id, forte, Utc::now())
+            .orientation_appel_retirer_for_actor(e, a, r, id, b.preuve, Utc::now())
             .await,
     )
 }

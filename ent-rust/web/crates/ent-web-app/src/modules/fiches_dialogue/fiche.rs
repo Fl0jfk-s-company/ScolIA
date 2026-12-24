@@ -2,9 +2,11 @@
 
 use chrono::NaiveDate;
 use ent_types::orientation::{
-    AppelDto, AvisSaisieDto, DepotSaisieDto, EntretienSaisieDto, FicheDto, RemiseSaisieDto,
-    ReponsePapierDto, ReponseQuestionSaisieDto, TitulaireDecisionDto, VoeuSaisieDto,
+    AppelDto, AvisSaisieDto, DepotSaisieDto, EntretienSaisieDto, FicheDto, PreuvePasskeyDto,
+    RemiseSaisieDto, ReponsePapierDto, ReponseQuestionSaisieDto, TitulaireDecisionDto,
+    VoeuSaisieDto,
 };
+use ent_web_api::ApiError;
 use ent_web_ui::{
     Alerte, Badge, Bouton, Case, ChampTexte, Niveau, Selection, Squelette, TonEtat, Variante,
     ZoneTexte,
@@ -23,6 +25,7 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::telechargement::enregistrer_telechargement;
 use crate::noyau::temps::{a_paris, date_heure_paris};
+use crate::noyau::webauthn;
 
 /// Nombre de vœux proposés à la saisie (au plus, et jamais plus que de destinations).
 const VOEUX_MAX: usize = 3;
@@ -214,7 +217,9 @@ fn Saisie(f: FicheDto, etape: String, ecriture: Ecriture) -> impl IntoView {
         }
         let nom = signature.get_untracked().trim().to_string();
         if papier && (nom.is_empty() || piece.get_untracked().is_none()) {
-            manque.set(Some("Indiquez le signataire et joignez le formulaire signé.".into()));
+            manque.set(Some(
+                "Indiquez le signataire et joignez le formulaire signé.".into(),
+            ));
             return;
         }
         manque.set(None);
@@ -470,10 +475,30 @@ fn Conseil(f: FicheDto, ecriture: Ecriture) -> impl IntoView {
     }
 }
 
+/// Nouvelle identification par passkey avant le geste (§28 C), si la campagne l'exige.
+async fn preuve_passkey(
+    exigee: bool,
+    id: Uuid,
+    geste: &str,
+) -> Result<Option<PreuvePasskeyDto>, ApiError> {
+    if !exigee {
+        return Ok(None);
+    }
+    let defi = session::client().fdo_defi(id, geste).await?;
+    let credential = webauthn::signer_defi(&defi.options)
+        .await
+        .map_err(ApiError::Invalide)?;
+    Ok(Some(PreuvePasskeyDto {
+        defi_id: defi.defi_id,
+        credential,
+    }))
+}
+
 #[component]
 fn Decision(f: FicheDto, ecriture: Ecriture) -> impl IntoView {
     let id = f.id;
     let repondre = f.actions.repondre_decision;
+    let exigee = f.actions.preuve_passkey;
     let constater = f.actions.constater;
     let gerer = f.actions.gerer;
     let decider = f.actions.decider;
@@ -514,17 +539,20 @@ fn Decision(f: FicheDto, ecriture: Ecriture) -> impl IntoView {
                 {repondre.then(|| view! {
                     <ZoneTexte id="fdo-refus" libelle="Motif en cas de refus (ouvre l'appel)" valeur=motif/>
                     <p>"Refuser la décision ouvre un appel devant la commission."</p>
+                    {exigee.then(|| view! { <p>"Votre passkey vous sera demandée pour confirmer."</p> })}
                     <div class="fgc-actions">
                         <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                             ecriture.lancer(async move {
-                                session::client().fdo_repondre(id, true, None).await?;
+                                let p = preuve_passkey(exigee, id, "accepter").await?;
+                                session::client().fdo_repondre(id, true, None, p).await?;
                                 Ok("Décision acceptée.".to_string())
                             });
                         })>"J'accepte la décision"</Bouton>
                         <Bouton variante=Variante::Danger en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                             let m = facultatif(&motif.get_untracked());
                             ecriture.lancer(async move {
-                                session::client().fdo_repondre(id, false, m).await?;
+                                let p = preuve_passkey(exigee, id, "contester").await?;
+                                session::client().fdo_repondre(id, false, m, p).await?;
                                 Ok("Refus enregistré, l'appel est ouvert.".to_string())
                             });
                         })>"Je refuse et je fais appel"</Bouton>
@@ -643,6 +671,7 @@ fn Appel(f: FicheDto, a: AppelDto, ecriture: Ecriture) -> impl IntoView {
     let id = f.id;
     let gestion = f.actions.decider;
     let retirer = f.actions.retirer_appel;
+    let exigee = f.actions.preuve_passkey;
     let commission = RwSignal::new(a.commission.clone().unwrap_or_default());
     let jour = RwSignal::new(a.commission_le.map(|d| d.to_string()).unwrap_or_default());
     let piece = RwSignal::new(String::new());
@@ -692,7 +721,8 @@ fn Appel(f: FicheDto, a: AppelDto, ecriture: Ecriture) -> impl IntoView {
                 <div class="fgc-actions">
                     <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                         ecriture.lancer(async move {
-                            session::client().fdo_appel_retirer(id).await?;
+                            let p = preuve_passkey(exigee, id, "retirer").await?;
+                            session::client().fdo_appel_retirer(id, p).await?;
                             Ok("Appel retiré.".to_string())
                         });
                     })>"Retirer mon appel"</Bouton>

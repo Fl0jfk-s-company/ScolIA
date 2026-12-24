@@ -58,3 +58,25 @@ CREATE UNIQUE INDEX IF NOT EXISTS orn_notification_personne_uq
     ON public.orn_notification (etablissement_id, decision_id, personne_id) WHERE personne_id IS NOT NULL;
 
 SELECT ent_rls_poser(ARRAY['orn_notification']);
+
+-- ───────────── Nouvelle identification forte (§28 C) ─────────────
+-- Un défi WebAuthn par geste : lié à la fiche, à la décision, au geste et au compte ; cinq minutes, un seul usage.
+CREATE TABLE IF NOT EXISTS public.orn_defi (
+    id UUID PRIMARY KEY,
+    etablissement_id UUID NOT NULL CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
+    fiche_id UUID NOT NULL,
+    decision_id UUID NOT NULL,
+    geste TEXT NOT NULL,
+    demande_par UUID NOT NULL REFERENCES public.ent_user (id),
+    etat_webauthn TEXT NOT NULL,
+    -- L'assertion vérifiée, conservée pour pouvoir la montrer.
+    assertion JSONB,
+    expire_le TIMESTAMPTZ NOT NULL,
+    consomme_le TIMESTAMPTZ,
+    cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT orn_defi_etab_id_uq UNIQUE (etablissement_id, id),
+    CONSTRAINT orn_defi_decision_fk FOREIGN KEY (etablissement_id, decision_id)
+        REFERENCES public.orn_decision (etablissement_id, id) ON DELETE RESTRICT,
+    CONSTRAINT orn_defi_geste_chk CHECK (geste IN ('accepter', 'contester', 'retirer'))
+);
+SELECT ent_rls_poser(ARRAY['orn_defi']);

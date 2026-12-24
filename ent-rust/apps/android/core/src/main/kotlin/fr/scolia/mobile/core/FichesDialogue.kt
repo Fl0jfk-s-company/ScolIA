@@ -1,5 +1,8 @@
 package fr.scolia.mobile.core
 
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -91,6 +94,8 @@ data class ActionsFicheDialogue(
     @SerialName("avis_eleve") val avisEleve: Boolean = false,
     @SerialName("repondre_decision") val repondreDecision: Boolean = false,
     @SerialName("retirer_appel") val retirerAppel: Boolean = false,
+    /** Accepter, contester ou retirer demande une nouvelle identification par passkey. */
+    @SerialName("preuve_passkey") val preuvePasskey: Boolean = false,
 )
 
 @Serializable
@@ -140,7 +145,16 @@ data class AccordDialogueBody(val accord: Boolean, val motif: String? = null)
 data class AvisEleveDialogueBody(val texte: String)
 
 @Serializable
-data class ReponseDecisionDialogueBody(val accepte: Boolean, val motif: String? = null)
+data class ReponseDecisionDialogueBody(val accepte: Boolean, val motif: String? = null, val preuve: PreuveDialogue? = null)
+
+@Serializable
+data class RetraitDialogueBody(val preuve: PreuveDialogue? = null)
+
+@Serializable
+data class DefiDialogue(@SerialName("defi_id") val defiId: String, val options: JsonObject)
+
+@Serializable
+data class PreuveDialogue(@SerialName("defi_id") val defiId: String, val credential: JsonObject)
 
 /** Libellés et contrôles de saisie (identiques au web, `modules/fiches_dialogue/modele.rs`). */
 object FichesDialogue {
@@ -211,8 +225,15 @@ suspend fun ApiClient.confirmerVoeuxDialogue(id: String, accord: Boolean, motif:
 suspend fun ApiClient.avisEleveDialogue(id: String, texte: String, cle: String? = null) =
     envoyerSansReponse("POST", "${cheminFiche(id)}/avis-eleve", json.encodeToString(AvisEleveDialogueBody.serializer(), AvisEleveDialogueBody(texte.trim())), cle)
 
-suspend fun ApiClient.repondreDecisionDialogue(id: String, accepte: Boolean, motif: String?, cle: String? = null) =
-    envoyerSansReponse("POST", "${cheminFiche(id)}/reponse", json.encodeToString(ReponseDecisionDialogueBody.serializer(), ReponseDecisionDialogueBody(accepte, motif?.trim()?.ifEmpty { null })), cle)
+/** Nouvelle identification avant un geste sur une décision (`accepter`, `contester`, `retirer`). */
+suspend fun ApiClient.preuveDialogue(id: String, geste: String, passkey: AuthentificateurPasskey, rpId: String): PreuveDialogue {
+    val defi = post("${cheminFiche(id)}/defi", buildJsonObject { put("geste", geste) }.toString(), DefiDialogue.serializer())
+    val reponse = passkey.signer(PasskeyPont.optionsConnexion(defi.options, rpId))
+    return PreuveDialogue(defi.defiId, PasskeyPont.assertionPourServeur(reponse))
+}
 
-suspend fun ApiClient.retirerAppelDialogue(id: String, cle: String? = null) =
-    envoyerSansReponse("POST", "${cheminFiche(id)}/appel/retrait", "{}", cle)
+suspend fun ApiClient.repondreDecisionDialogue(id: String, accepte: Boolean, motif: String?, cle: String? = null, preuve: PreuveDialogue? = null) =
+    envoyerSansReponse("POST", "${cheminFiche(id)}/reponse", json.encodeToString(ReponseDecisionDialogueBody.serializer(), ReponseDecisionDialogueBody(accepte, motif?.trim()?.ifEmpty { null }, preuve)), cle)
+
+suspend fun ApiClient.retirerAppelDialogue(id: String, cle: String? = null, preuve: PreuveDialogue? = null) =
+    envoyerSansReponse("POST", "${cheminFiche(id)}/appel/retrait", json.encodeToString(RetraitDialogueBody.serializer(), RetraitDialogueBody(preuve)), cle)

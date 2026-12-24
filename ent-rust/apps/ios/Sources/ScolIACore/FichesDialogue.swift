@@ -85,6 +85,8 @@ public struct ActionsFicheDialogue: Decodable, Equatable, Sendable {
     public let avisEleve: Bool
     public let repondreDecision: Bool
     public let retirerAppel: Bool
+    /// Accepter, contester ou retirer demande une nouvelle identification par passkey.
+    public let preuvePasskey: Bool?
 }
 
 public struct FicheDialogue: Decodable, Equatable, Identifiable, Sendable {
@@ -129,7 +131,25 @@ public struct DepotDialogueBody: Encodable, Sendable {
 
 struct AccordDialogueBody: Encodable, Sendable { let accord: Bool; let motif: String? }
 struct AvisEleveDialogueBody: Encodable, Sendable { let texte: String }
-struct ReponseDecisionDialogueBody: Encodable, Sendable { let accepte: Bool; let motif: String? }
+/// L'assertion passkey d'un geste. Le JSON WebAuthn est gardé tel quel : l'encodeur commun renommerait ses clés.
+public struct PreuveDialogue: Sendable {
+    public let defiId: String
+    public let credential: Data
+
+    var objet: [String: Any] {
+        ["defi_id": defiId, "credential": (try? JSONSerialization.jsonObject(with: credential)) ?? [String: Any]()]
+    }
+}
+
+struct DefiDialogue: Decodable, Sendable {
+    let defiId: String
+    let options: JSONValue
+
+    enum CodingKeys: String, CodingKey {
+        case defiId = "defi_id"
+        case options
+    }
+}
 
 /// Libellés et contrôles de saisie (identiques au web et à Android).
 public enum FichesDialogue {
@@ -218,11 +238,26 @@ public extension ApiClient {
         try await ecrireDialogue(id, "avis-eleve", AvisEleveDialogueBody(texte: texte), cle: cle)
     }
 
-    func repondreDecisionDialogue(_ id: String, accepte: Bool, motif: String?, cle: String? = nil) async throws {
-        try await ecrireDialogue(id, "reponse", ReponseDecisionDialogueBody(accepte: accepte, motif: motif), cle: cle)
+    /// Nouvelle identification avant un geste sur une décision (`accepter`, `contester`, `retirer`).
+    func preuveDialogue(_ id: String, geste: String, passkey: AuthentificateurPasskey, rpId: String) async throws -> PreuveDialogue {
+        let corps = try JSONSerialization.data(withJSONObject: ["geste": geste])
+        let defi: DefiDialogue = try decoder(try await envoyer("POST", "\(CheminsFichesDialogue.fiche(id))/defi", corps: corps), brut: true)
+        let demande = try PasskeyPont.demandeConnexion(defi.options, rpIdAttendu: rpId)
+        let assertion = try await passkey.signer(demande)
+        let credential = try JSONSerialization.data(withJSONObject: PasskeyPont.assertionPourServeur(assertion))
+        return PreuveDialogue(defiId: defi.defiId, credential: credential)
     }
 
-    func retirerAppelDialogue(_ id: String, cle: String? = nil) async throws {
-        try await ecrireDialogue(id, "appel/retrait", [String: String](), cle: cle)
+    func repondreDecisionDialogue(_ id: String, accepte: Bool, motif: String?, cle: String? = nil, preuve: PreuveDialogue? = nil) async throws {
+        var corps: [String: Any] = ["accepte": accepte]
+        if let motif { corps["motif"] = motif }
+        if let preuve { corps["preuve"] = preuve.objet }
+        _ = try await envoyer("POST", "\(CheminsFichesDialogue.fiche(id))/reponse", corps: try JSONSerialization.data(withJSONObject: corps), cle: cle)
+    }
+
+    func retirerAppelDialogue(_ id: String, cle: String? = nil, preuve: PreuveDialogue? = nil) async throws {
+        var corps = [String: Any]()
+        if let preuve { corps["preuve"] = preuve.objet }
+        _ = try await envoyer("POST", "\(CheminsFichesDialogue.fiche(id))/appel/retrait", corps: try JSONSerialization.data(withJSONObject: corps), cle: cle)
     }
 }

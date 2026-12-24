@@ -116,7 +116,9 @@ private struct VueFicheDialogue: View {
             }
             if fiche.actions.repondreDecision {
                 Button("J'accepte la décision") {
-                    lancer("fiche-decision:\(fiche.id):oui") { c, k in try await c.repondreDecisionDialogue(fiche.id, accepte: true, motif: nil, cle: k) }
+                    lancer("fiche-decision:\(fiche.id):oui") { c, k in let p = try await preuve(c, "accepter")
+                        try await c.repondreDecisionDialogue(fiche.id, accepte: true, motif: nil, cle: k, preuve: p)
+                    }
                 }.disabled(envoi)
                 Button("Je refuse et je fais appel", role: .destructive) { confirmeRefus.toggle() }.disabled(envoi)
                 if confirmeRefus {
@@ -124,7 +126,9 @@ private struct VueFicheDialogue: View {
                     TextField("Motif du refus", text: $motifRefus, axis: .vertical)
                     Button("Confirmer mon refus") {
                         let m = motifRefus
-                        lancer("fiche-decision:\(fiche.id):non:\(m)") { c, k in try await c.repondreDecisionDialogue(fiche.id, accepte: false, motif: m, cle: k) }
+                        lancer("fiche-decision:\(fiche.id):non:\(m)") { c, k in let p = try await preuve(c, "contester")
+                            try await c.repondreDecisionDialogue(fiche.id, accepte: false, motif: m, cle: k, preuve: p)
+                        }
                     }.disabled(envoi || motifRefus.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
@@ -139,10 +143,18 @@ private struct VueFicheDialogue: View {
             if let o = a.observations { Text("Observations : \(o)") }
             if fiche.actions.retirerAppel {
                 Button("Retirer mon appel") {
-                    lancer("fiche-appel-retrait:\(fiche.id)") { c, k in try await c.retirerAppelDialogue(fiche.id, cle: k) }
+                    lancer("fiche-appel-retrait:\(fiche.id)") { c, k in let p = try await preuve(c, "retirer")
+                        try await c.retirerAppelDialogue(fiche.id, cle: k, preuve: p)
+                    }
                 }.disabled(envoi)
             }
         }
+    }
+
+    /// La passkey est redemandée à chaque geste sur une décision, quand la campagne l'exige.
+    private func preuve(_ client: ApiClient, _ geste: String) async throws -> PreuveDialogue? {
+        guard fiche.actions.preuvePasskey == true else { return nil }
+        return try await client.preuveDialogue(fiche.id, geste: geste, passkey: PasskeyApple(), rpId: LecteurRattachement.domaineScolia)
     }
 
     /// Une écriture à la fois, erreur dite, clé d'idempotence par intention.
