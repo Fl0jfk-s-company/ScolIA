@@ -28,6 +28,20 @@ impl ApiClient {
             .await
     }
 
+    /// `PUT /inscriptions/campagnes/{id}/formulaire` : champs facultatifs du formulaire des familles.
+    pub async fn regler_formulaire_campagne(
+        &self,
+        id: Uuid,
+        b: &ReglageFormulaireBody,
+    ) -> Result<CampagneDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/inscriptions/campagnes/{id}/formulaire"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
     pub async fn ouvrir_campagne(&self, id: Uuid) -> Result<OuvertureCampagneDto, ApiError> {
         self.appel(
             Methode::Post,

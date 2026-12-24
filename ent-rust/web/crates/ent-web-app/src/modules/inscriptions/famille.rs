@@ -23,9 +23,9 @@ use leptos_router::hooks::use_query_map;
 use uuid::Uuid;
 
 use super::modele::{
-    code_saisi, corps_preinscription, email_plausible, erreurs_formulaire, jeton_de_requete,
-    libelle_nature, libelle_regime, libelle_statut, pre_remplir, ton_statut, Etape,
-    SaisieFormulaire, REGIMES,
+    code_saisi, corps_preinscription, email_plausible, erreurs_formulaire, filiere_retenue,
+    filieres_du_niveau, jeton_de_requete, libelle_nature, libelle_regime, libelle_statut,
+    pre_remplir, ton_statut, Etape, SaisieFormulaire, REGIMES,
 };
 use super::modele_pieces::deposable;
 use super::pieces::DepotPiece;
@@ -250,11 +250,19 @@ fn Formulaire(
         .map(|c| c.niveaux.iter().map(|n| n.code.clone()).collect())
         .unwrap_or_default();
     let niveaux = StoredValue::new(niveaux);
+    let champs = StoredValue::new(
+        e.as_ref()
+            .and_then(|e| e.campagnes.iter().find(|c| c.id == campagne_id))
+            .map(|c| c.formulaire.clone())
+            .unwrap_or_default(),
+    );
     // Champs (un signal par champ).
     let eleve_nom = RwSignal::new(String::new());
     let eleve_prenom = RwSignal::new(String::new());
     let naissance = RwSignal::new(String::new());
     let origine = RwSignal::new(String::new());
+    let lieu = RwSignal::new(String::new());
+    let filiere = RwSignal::new(String::new());
     let niveau = RwSignal::new(niveaux.with_value(|n| n.first().cloned().unwrap_or_default()));
     let regime = RwSignal::new(String::new());
     let resp_nom = RwSignal::new(String::new());
@@ -296,6 +304,14 @@ fn Formulaire(
             eleve_prenom: eleve_prenom.get_untracked(),
             eleve_naissance: naissance.get_untracked(),
             etablissement_origine: origine.get_untracked(),
+            lieu_naissance: if champs.with_value(|c| c.lieu_naissance) {
+                lieu.get_untracked()
+            } else {
+                String::new()
+            },
+            filiere: champs.with_value(|c| {
+                filiere_retenue(c, &niveau.get_untracked(), &filiere.get_untracked())
+            }),
             niveau: niveau.get_untracked(),
             regime: regime.get_untracked(),
             resp_nom: resp_nom.get_untracked(),
@@ -368,10 +384,22 @@ fn Formulaire(
                 <ChampTexte id="pi-eleve-nom" libelle="Nom" valeur=eleve_nom requis=true/>
                 <ChampTexte id="pi-eleve-prenom" libelle="Prénom" valeur=eleve_prenom requis=true/>
                 <ChampTexte id="pi-eleve-naissance" libelle="Date de naissance" valeur=naissance genre="date"/>
+                {champs.with_value(|c| c.lieu_naissance).then(|| view! {
+                    <ChampTexte id="pi-eleve-lieu" libelle="Lieu de naissance (facultatif)" valeur=lieu/>
+                })}
                 {(!options_niveaux.is_empty()).then(|| view! {
                     <Selection id="pi-niveau" libelle="Niveau demandé" valeur=niveau options=options_niveaux.clone() requis=true/>
                 })}
                 <Selection id="pi-regime" libelle="Régime souhaité" valeur=regime options=options_regimes/>
+                {move || {
+                    let options = champs.with_value(|c| filieres_du_niveau(c, &niveau.get()));
+                    (!options.is_empty()).then(|| view! {
+                        <Selection id="pi-filiere" libelle="Filière souhaitée" valeur=filiere
+                            options=std::iter::once((String::new(), "Non précisée".to_string()))
+                                .chain(options.into_iter().map(|c| (c.clone(), c)))
+                                .collect()/>
+                    })
+                }}
                 <ChampTexte id="pi-origine" libelle="Établissement fréquenté cette année (facultatif)" valeur=origine/>
             </fieldset>
             <fieldset class="ui-champ">

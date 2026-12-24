@@ -4,9 +4,9 @@
 
 use ent_web_api::types_inscriptions::{
     ChoixEleve, ChoixFoyer, ChoixPersonne, CorrespondancesDto, DossierDto, DossierResumeDto,
-    EleveFormulaireDto, NiveauCampagneDto, PersonneCandidateDto, PieceCampagneDto, PieceDossierDto,
-    PreinscriptionBody, ProfilDto, ReserveResponsableDto, ResolutionResponsable,
-    ResponsableCorrespondancesDto, ResponsableFormulaireDto, ValidationBody,
+    EleveFormulaireDto, FormulaireCampagneDto, NiveauCampagneDto, PersonneCandidateDto,
+    PieceCampagneDto, PieceDossierDto, PreinscriptionBody, ProfilDto, ReserveResponsableDto,
+    ResolutionResponsable, ResponsableCorrespondancesDto, ResponsableFormulaireDto, ValidationBody,
 };
 use ent_web_ui::TonEtat;
 use uuid::Uuid;
@@ -104,6 +104,10 @@ pub struct SaisieFormulaire {
     pub eleve_naissance: String,
     /// Établissement fréquenté cette année (facultatif).
     pub etablissement_origine: String,
+    /// Commune de naissance (seulement si la campagne la demande).
+    pub lieu_naissance: String,
+    /// Filière choisie parmi celles du niveau (vide : aucune).
+    pub filiere: String,
     pub niveau: String,
     pub regime: String,
     pub resp_nom: String,
@@ -149,6 +153,27 @@ pub fn pre_remplir(s: &mut SaisieFormulaire, p: &ProfilDto) {
     s.utiliser_mes_infos = true;
 }
 
+/// Filières proposées au niveau choisi.
+pub fn filieres_du_niveau(f: &FormulaireCampagneDto, niveau: &str) -> Vec<String> {
+    if !f.filiere {
+        return Vec::new();
+    }
+    f.parcours
+        .iter()
+        .filter(|p| p.niveau == niveau)
+        .map(|p| p.code.clone())
+        .collect()
+}
+
+/// La filière saisie, si elle vaut encore pour le niveau choisi (le niveau a pu changer depuis).
+pub fn filiere_retenue(f: &FormulaireCampagneDto, niveau: &str, saisie: &str) -> String {
+    if filieres_du_niveau(f, niveau).iter().any(|c| c == saisie) {
+        saisie.to_string()
+    } else {
+        String::new()
+    }
+}
+
 /// Minuscules sans accents, pour chercher un nom comme on le tape.
 fn repli(s: &str) -> String {
     s.to_lowercase()
@@ -165,11 +190,33 @@ fn repli(s: &str) -> String {
         .collect()
 }
 
-/// File des préinscriptions : tous les mots tapés (nom, prénom ou numéro de dossier) et l'état choisi (vide : tous).
+/// Site (école, collège, lycée, supérieur) d'un niveau demandé, d'après son code.
+pub fn site_du_niveau(niveau: &str) -> Option<&'static str> {
+    let n = repli(niveau).replace([' ', '-', '_'], "");
+    let debute = |p: &[&str]| p.iter().any(|p| n.starts_with(p));
+    if n.is_empty() {
+        None
+    } else if debute(&["ps", "ms", "gs", "cp", "ce", "cm", "tps"]) && !debute(&["cpge"]) {
+        Some("École")
+    } else if debute(&["6e", "5e", "4e", "3e"]) {
+        Some("Collège")
+    } else if debute(&[
+        "2nd", "2de", "1re", "1ere", "term", "tle", "seconde", "premiere",
+    ]) {
+        Some("Lycée")
+    } else if debute(&["bts", "cpge"]) {
+        Some("Supérieur")
+    } else {
+        None
+    }
+}
+
+/// File des préinscriptions : tous les mots tapés (nom, prénom ou numéro de dossier), l'état et le site choisis (vide : tous).
 pub fn filtrer_dossiers(
     dossiers: Vec<DossierResumeDto>,
     recherche: &str,
     statut: &str,
+    site: &str,
 ) -> Vec<DossierResumeDto> {
     let mots: Vec<String> = repli(recherche)
         .split_whitespace()
@@ -178,6 +225,9 @@ pub fn filtrer_dossiers(
     dossiers
         .into_iter()
         .filter(|d| statut.is_empty() || d.statut == statut)
+        .filter(|d| {
+            site.is_empty() || d.niveau_demande.as_deref().and_then(site_du_niveau) == Some(site)
+        })
         .filter(|d| {
             let texte = repli(&format!(
                 "{} {} {}",
@@ -248,6 +298,8 @@ pub fn corps_preinscription(campagne_id: Uuid, s: &SaisieFormulaire) -> Preinscr
             niveau_demande: opt(&s.niveau),
             regime_demande: opt(&s.regime),
             etablissement_origine: opt(&s.etablissement_origine),
+            lieu_naissance: opt(&s.lieu_naissance),
+            parcours_demande: opt(&s.filiere),
             ..Default::default()
         },
         responsable: ResponsableFormulaireDto {
@@ -825,13 +877,36 @@ mod tests {
             d("Lefèvre", "deposee", "INS-12"),
             d("Martin", "validee", "INS-13"),
         ];
-        assert_eq!(filtrer_dossiers(l.clone(), "lefevre zoe", "").len(), 1);
+        assert_eq!(filtrer_dossiers(l.clone(), "lefevre zoe", "", "").len(), 1);
         assert_eq!(
-            filtrer_dossiers(l.clone(), "ins-13", "")[0].eleve_nom,
+            filtrer_dossiers(l.clone(), "ins-13", "", "")[0].eleve_nom,
             "Martin"
         );
-        assert_eq!(filtrer_dossiers(l.clone(), "", "validee").len(), 1);
-        assert!(filtrer_dossiers(l.clone(), "martin", "deposee").is_empty());
-        assert_eq!(filtrer_dossiers(l, "  ", "").len(), 2);
+        assert_eq!(filtrer_dossiers(l.clone(), "", "validee", "").len(), 1);
+        assert!(filtrer_dossiers(l.clone(), "martin", "deposee", "").is_empty());
+        assert_eq!(filtrer_dossiers(l.clone(), "  ", "", "").len(), 2);
+        let mut college = l;
+        college[0].niveau_demande = Some("6EME".into());
+        college[1].niveau_demande = Some("CM2".into());
+        assert_eq!(filtrer_dossiers(college, "", "", "Collège").len(), 1);
+        assert_eq!(site_du_niveau("2NDE"), Some("Lycée"));
+        assert_eq!(site_du_niveau("CPGE"), Some("Supérieur"));
+        assert_eq!(site_du_niveau("divers"), None);
+    }
+
+    #[test]
+    fn la_filiere_ne_vaut_que_pour_le_niveau_choisi_et_si_la_campagne_la_demande() {
+        let mut f = FormulaireCampagneDto {
+            lieu_naissance: true,
+            filiere: true,
+            parcours: vec![ent_web_api::types_inscriptions::ParcoursNiveauDto {
+                niveau: "2NDE".into(),
+                code: "euro".into(),
+            }],
+        };
+        assert_eq!(filiere_retenue(&f, "2NDE", "euro"), "euro");
+        assert_eq!(filiere_retenue(&f, "6EME", "euro"), "");
+        f.filiere = false;
+        assert!(filieres_du_niveau(&f, "2NDE").is_empty());
     }
 }

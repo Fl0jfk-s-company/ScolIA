@@ -37,6 +37,7 @@ pub fn routes() -> Router<AppState> {
             get(campagnes).post(creer_campagne),
         )
         .route("/inscriptions/campagnes/{id}", put(modifier_campagne))
+        .route("/inscriptions/campagnes/{id}/formulaire", put(regler_formulaire))
         .route("/inscriptions/campagnes/{id}/ouvrir", post(ouvrir_campagne))
         .route("/inscriptions/campagnes/{id}/fermer", post(fermer_campagne))
         .route(
@@ -228,6 +229,21 @@ async fn modifier_campagne(
         state
             .ent
             .modifier_campagne_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn regler_formulaire(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ReglageFormulaireBody>,
+) -> Res<Json<CampagneDto>> {
+    Ok(Json(
+        state
+            .ent
+            .regler_formulaire_campagne_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
             .await
             .map_err(map)?,
     ))

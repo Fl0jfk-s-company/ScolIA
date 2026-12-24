@@ -92,6 +92,8 @@ pub struct NouvelEleve<'a> {
     pub ine: Option<&'a str>,
     pub sexe: Option<&'a str>,
     pub date_naissance: Option<NaiveDate>,
+    /// Commune de naissance, inscrite dans la version initiale de l'identité.
+    pub naissance_commune: Option<&'a str>,
     pub regime: Option<&'a str>,
     pub statut: StatutInitial,
 }
@@ -118,9 +120,13 @@ pub async fn creer_eleve_tx(
         return Err(invalide("nom et prénom de l'élève obligatoires"));
     }
     // Auteur et source de la version d'identité initiale (écrite par la base à l'insertion).
-    sqlx::query("SELECT set_config('ent.acteur_id', $1, true), set_config('ent.identite_source', $2, true)")
+    sqlx::query(
+        "SELECT set_config('ent.acteur_id', $1, true), set_config('ent.identite_source', $2, true),
+                set_config('ent.identite_naissance_commune', $3, true)",
+    )
         .bind(actor.to_string())
         .bind(origine.source.code_identite())
+        .bind(e.naissance_commune.unwrap_or_default())
         .execute(&mut *conn)
         .await
         .map_err(db)?;

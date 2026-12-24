@@ -2831,6 +2831,7 @@ async fn i1_port_inscription_annuelle_idempotent_et_borne() {
             ine: None,
             sexe: Some("F"),
             date_naissance: None,
+            naissance_commune: None,
             regime: None,
             statut: StatutInitial::Preinscrit,
         },
@@ -2885,6 +2886,7 @@ async fn i1_port_inscription_annuelle_idempotent_et_borne() {
             ine: None,
             sexe: None,
             date_naissance: None,
+            naissance_commune: None,
             regime: None,
             statut: StatutInitial::Preinscrit,
         },
@@ -2982,4 +2984,72 @@ Intrus{s};Zed;01/04/2014;M;6H;Intrus;{email_parent_connu};pere\n"
     .await
     .unwrap();
     assert_eq!(sans_compte, 1);
+}
+
+/// Lieu de naissance et filière : demandés seulement si la campagne les affiche ; la commune arrive dans
+/// l'identité de l'élève à la validation.
+#[tokio::test]
+async fn lieu_de_naissance_et_filiere_selon_le_reglage_de_campagne() {
+    let Some((ent, c)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let etab = c.etablissement_id;
+    let camp = campagne_ouverte(&ent, &c, "admission", None).await;
+    let (a, ar) = adm(&c);
+    let (d, dr) = dir(&c);
+    let avec = |prenom: &str| {
+        let mut f = formulaire(camp, prenom, None);
+        f.eleve.lieu_naissance = Some("Quimperlé".into());
+        f
+    };
+
+    // Filière qu'aucune offre du niveau ne propose : refusée.
+    let mail = format!("filiere-{}@exemple.test", Uuid::new_v4().simple());
+    let jeton = verifier(&ent, etab, &mail).await;
+    let mut faux = avec("Ginny");
+    faux.eleve.parcours_demande = Some("inconnue".into());
+    assert!(matches!(
+        ent.deposer_preinscription(etab, &jeton, &faux).await,
+        Err(EntDbError::SaisieInvalide(_))
+    ));
+
+    // Champ affiché : gardé jusqu'à la fiche de l'élève.
+    let mail = format!("lieu-{}@exemple.test", Uuid::new_v4().simple());
+    let (dossier, _) = dossier_admis(&ent, &c, camp, &mail, avec("Luna")).await;
+    famille_a_accepte(&ent, dossier).await;
+    let v = ent
+        .valider_inscription_for_actor(etab, d, dr, dossier, &ValidationBody::default())
+        .await
+        .unwrap();
+    let eleve = v.eleve_id;
+    let (commune,): (Option<String>,) = sqlx::query_as(
+        "SELECT naissance_commune FROM ent_eleve_identite WHERE eleve_id = $1 AND remplacee_par IS NULL",
+    )
+    .bind(eleve)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(commune.as_deref(), Some("Quimperlé"));
+
+    // Champ masqué par l'établissement : rien n'est gardé, même envoyé.
+    ent.regler_formulaire_campagne_for_actor(
+        etab,
+        a,
+        ar,
+        camp,
+        &ReglageFormulaireBody {
+            lieu_naissance: false,
+            filiere: false,
+        },
+    )
+    .await
+    .unwrap();
+    let mail = format!("masque-{}@exemple.test", Uuid::new_v4().simple());
+    let jeton = verifier(&ent, etab, &mail).await;
+    let dossier = ent
+        .deposer_preinscription(etab, &jeton, &avec("Ron"))
+        .await
+        .unwrap();
+    assert_eq!(dossier.eleve.lieu_naissance, None);
 }

@@ -62,6 +62,9 @@ pub struct CampagneDto {
     /// Offres et places (personnel seulement ; vide pour les familles).
     #[serde(default)]
     pub offres: Vec<OffreOccupationDto>,
+    /// Champs du formulaire affichés aux familles.
+    #[serde(default)]
+    pub formulaire: FormulaireCampagneDto,
 }
 
 /// Règles paramétrables d'une campagne (`03_INSCRIPTIONS.md` §8.1), dans les bornes du logiciel.
@@ -164,6 +167,41 @@ pub struct EleveFormulaireDto {
     pub regime_demande: Option<String>,
     #[serde(default)]
     pub etablissement_origine: Option<String>,
+    /// Commune (ou lieu) de naissance, demandée si la campagne l'affiche.
+    #[serde(default)]
+    pub lieu_naissance: Option<String>,
+    /// Filière choisie (code de parcours de l'offre), demandée si la campagne en propose.
+    #[serde(default)]
+    pub parcours_demande: Option<String>,
+}
+
+/// Champs facultatifs du formulaire de préinscription, réglés par campagne.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FormulaireCampagneDto {
+    pub lieu_naissance: bool,
+    pub filiere: bool,
+    /// Filières proposées : `(niveau, code)` des offres ouvertes aux candidatures.
+    #[serde(default)]
+    pub parcours: Vec<ParcoursNiveauDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParcoursNiveauDto {
+    pub niveau: String,
+    pub code: String,
+}
+
+impl Default for FormulaireCampagneDto {
+    fn default() -> Self {
+        Self { lieu_naissance: true, filiere: true, parcours: Vec::new() }
+    }
+}
+
+/// `PUT /inscriptions/campagnes/{id}/formulaire`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReglageFormulaireBody {
+    pub lieu_naissance: bool,
+    pub filiere: bool,
 }
 
 /// Responsable tel que saisi (rang 1 = déposant, rang 2 = second parent).

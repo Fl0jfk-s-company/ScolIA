@@ -657,6 +657,7 @@ impl PgEnt {
                 ine: l.ine.as_deref(),
                 sexe: l.sexe.as_deref(),
                 date_naissance: l.date_naissance,
+                naissance_commune: None,
                 regime: l.regime.as_deref(),
                 statut: eleve_ports::StatutInitial::Actif,
             },

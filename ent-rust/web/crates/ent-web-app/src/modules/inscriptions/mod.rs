@@ -24,7 +24,7 @@ pub use famille::{PageInvitation, PagePreinscription};
 
 use ent_web_api::types_inscriptions::{
     CampagneBody, CampagneDto, CommentaireBody, ConfirmationReinscriptionBody, DepartBody,
-    DossierDto, PieceDecisionBody, StatutBody,
+    DossierDto, PieceDecisionBody, ReglageFormulaireBody, StatutBody,
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
@@ -40,7 +40,8 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::{reconnexion, session};
 use modele::{
     filtrer_dossiers, libelle_nature, libelle_regime, libelle_statut, libelle_statut_campagne,
-    niveaux_depuis_texte, peut, piece_a_decider, pieces_depuis_texte, ton_statut, REGIMES,
+    niveaux_depuis_texte, peut, piece_a_decider, pieces_depuis_texte, site_du_niveau, ton_statut,
+    REGIMES,
 };
 
 /// Message d'échec d'une écriture ; une session perdue ouvre la reconnexion.
@@ -125,6 +126,32 @@ fn ListeCampagnes(
             }
         })
     });
+    // Champs facultatifs du formulaire des familles, réglés par campagne.
+    let formulaire = RwSignal::new(false);
+    let regle = RwSignal::new(None::<Uuid>);
+    let lieu = RwSignal::new(true);
+    let filiere = RwSignal::new(true);
+    let enregistrer_formulaire = Callback::new(move |_| {
+        let Some(id) = regle.get_untracked() else {
+            return;
+        };
+        formulaire.set(false);
+        let b = ReglageFormulaireBody {
+            lieu_naissance: lieu.get_untracked(),
+            filiere: filiere.get_untracked(),
+        };
+        spawn_local(async move {
+            match session::client().regler_formulaire_campagne(id, &b).await {
+                Ok(_) => {
+                    notifications.succes("Formulaire des familles enregistré.".to_string());
+                    recharger.run(());
+                }
+                Err(e) => {
+                    notifications.info(message_echec(e));
+                }
+            }
+        })
+    });
     if campagnes.is_empty() {
         return view! { <EtatVide titre="Aucune campagne" message="Créez une campagne d'admission ou de réinscription ci-dessous."/> }.into_any();
     }
@@ -142,6 +169,13 @@ fn ListeCampagnes(
                         let total: i64 = c.compteurs.iter().map(|x| x.nombre).sum();
                         let ouverte = c.statut == "ouverte";
                         let libelle_campagne = c.libelle.clone();
+                        let champs = c.formulaire.clone();
+                        let regler = Callback::new(move |_| {
+                            regle.set(Some(id));
+                            lieu.set(champs.lieu_naissance);
+                            filiere.set(champs.filiere);
+                            formulaire.set(true);
+                        });
                         let basculer = Callback::new(move |_| {
                             cible.set(Some((id, ouverte, libelle_campagne.clone())));
                             confirmer.set(true);
@@ -156,12 +190,22 @@ fn ListeCampagnes(
                                 <td>
                                     <Bouton taille=Taille::Compacte variante=Variante::Secondaire on_click=Callback::new(move |_| choisie.set(Some(id)))>"Dossiers"</Bouton>
                                     <Bouton taille=Taille::Compacte variante=Variante::Discret on_click=basculer>{if ouverte { "Fermer" } else { "Ouvrir" }}</Bouton>
+                                    <Bouton taille=Taille::Compacte variante=Variante::Discret on_click=regler>"Formulaire"</Bouton>
                                 </td>
                             </tr>
                         }
                     }).collect_view()}
                 </tbody>
             </table>
+            <Dialogue ouvert=formulaire titre="Formulaire des familles" id="ins-formulaire-campagne">
+                <p>"Champs demandés aux familles, en plus de l'identité, du niveau et du responsable."</p>
+                <Case id="ins-form-lieu" libelle="Lieu de naissance de l'élève" coche=lieu/>
+                <Case id="ins-form-filiere" libelle="Filière (si l'offre du niveau en propose)" coche=filiere/>
+                <div class="ui-dialogue__actions">
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| formulaire.set(false))>"Annuler"</Bouton>
+                    <Bouton variante=Variante::Primaire on_click=enregistrer_formulaire>"Enregistrer"</Bouton>
+                </div>
+            </Dialogue>
             <Dialogue ouvert=confirmer titre="Confirmer l'action" id="ins-confirmer-campagne">
                 <p>{move || match cible.get() {
                     Some((_, true, l)) => format!("Fermer la campagne « {l} » ? Les familles ne pourront plus déposer de nouveau dossier ; les dossiers déjà déposés restent instruits."),
@@ -253,6 +297,7 @@ fn DossiersCampagne(campagne_id: Uuid) -> impl IntoView {
     let ouvert = RwSignal::new(None::<Uuid>);
     let recherche = RwSignal::new(String::new());
     let etat = RwSignal::new(String::new());
+    let site = RwSignal::new(String::new());
     view! {
         <section aria-labelledby="ins-dossiers" class="pile">
             <h2 id="ins-dossiers">"Dossiers"</h2>
@@ -267,14 +312,21 @@ fn DossiersCampagne(campagne_id: Uuid) -> impl IntoView {
                     let options: Vec<(String, String)> = std::iter::once((String::new(), "Tous les états".to_string()))
                         .chain(etats.into_iter().map(|e| (e.clone(), libelle_statut(&e).to_string())))
                         .collect();
+                    let mut sites: Vec<&'static str> = l.iter().filter_map(|d| d.niveau_demande.as_deref().and_then(site_du_niveau)).collect();
+                    sites.sort();
+                    sites.dedup();
+                    let options_sites: Vec<(String, String)> = std::iter::once((String::new(), "Tous les sites".to_string()))
+                        .chain(sites.iter().map(|x| (x.to_string(), x.to_string())))
+                        .collect();
                     let tous = StoredValue::new(l);
                     view! {
                     <div class="barre-actions">
                         <ChampTexte id="ins-recherche" libelle="Chercher (nom, prénom, numéro)" valeur=recherche/>
                         <Selection id="ins-etat" libelle="État" valeur=etat options=options/>
+                        {(sites.len() > 1).then(|| view! { <Selection id="ins-site" libelle="Site" valeur=site options=options_sites/> })}
                     </div>
                     {move || {
-                        let l = filtrer_dossiers(tous.get_value(), &recherche.get(), &etat.get());
+                        let l = filtrer_dossiers(tous.get_value(), &recherche.get(), &etat.get(), &site.get());
                         if l.is_empty() {
                             return view! { <p>"Aucun dossier ne correspond."</p> }.into_any();
                         }
