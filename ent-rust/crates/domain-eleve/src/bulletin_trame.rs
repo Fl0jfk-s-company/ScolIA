@@ -34,8 +34,9 @@ pub const MAX_APPRECIATION_ENSEIGNEMENT: usize = 1500;
 pub const MAX_APPRECIATION_GENERALE: usize = 4500;
 pub const MAX_APPRECIATION_CPE: usize = 500;
 pub const MAX_ELEMENTS_PROGRAMME: usize = 8;
-// Aligné sur la saisie des éléments travaillés (600 caractères) : un texte accepté à la saisie doit s'imprimer.
-pub const MAX_LIBELLE_ELEMENT: usize = 600;
+// La saisie des éléments travaillés accepte 600 caractères, et chaque retour à la ligne s'imprime « ; » (trois
+// caractères) : un texte accepté à la saisie doit toujours s'imprimer.
+pub const MAX_LIBELLE_ELEMENT: usize = 1800;
 pub const MAX_APPRECIATION_PROJET: usize = 300;
 pub const MAX_APPRECIATION_TUTEUR: usize = 400;
 /// Borne des textes courts (mentions, libellés, adresses, attestations, domaines…).

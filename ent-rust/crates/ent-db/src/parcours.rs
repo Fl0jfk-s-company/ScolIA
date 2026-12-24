@@ -897,7 +897,10 @@ async fn lignes_de(
     attribution: Uuid,
 ) -> Result<Vec<Ligne>, EntDbError> {
     let l: Vec<(Uuid, String, String, String, Option<String>, Uuid)> = sqlx::query_as(
-        "SELECT l.id, l.titre, l.periode, l.description, u.display_name, l.auteur
+        "SELECT l.id, l.titre, l.periode, l.description, COALESCE(NULLIF(btrim(u.display_name), ''),
+                        (SELECT concat_ws(' ', p.prenom, p.nom) FROM ent_personne p
+                          WHERE p.etablissement_id = $1 AND p.user_id = u.id LIMIT 1),
+                        'Membre du personnel'), l.auteur
            FROM ent_parcours_ligne l LEFT JOIN ent_user u ON u.id = l.auteur
           WHERE l.etablissement_id = $1 AND l.attribution_id = $2 ORDER BY l.cree_le, l.id",
     )
@@ -924,7 +927,10 @@ async fn signataires_de(
     attribution: Uuid,
 ) -> Result<Vec<Signataire>, EntDbError> {
     let s: Vec<(Uuid, Option<String>, bool)> = sqlx::query_as(
-        "SELECT s.user_id, u.display_name, s.signe_le IS NOT NULL
+        "SELECT s.user_id, COALESCE(NULLIF(btrim(u.display_name), ''),
+                        (SELECT concat_ws(' ', p.prenom, p.nom) FROM ent_personne p
+                          WHERE p.etablissement_id = $1 AND p.user_id = u.id LIMIT 1),
+                        'Membre du personnel'), s.signe_le IS NOT NULL
            FROM ent_parcours_signataire s LEFT JOIN ent_user u ON u.id = s.user_id
           WHERE s.etablissement_id = $1 AND s.attribution_id = $2 ORDER BY u.display_name, s.user_id",
     )

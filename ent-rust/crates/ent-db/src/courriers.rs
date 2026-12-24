@@ -479,12 +479,31 @@ async fn scolarite(
     let (entree, sortie, motif) = x.ok_or_else(introuvable)?;
     mettre(p, "entree", entree.map(jj).unwrap_or_default());
     mettre(p, "date_radiation", sortie.map(jj).unwrap_or_default());
-    mettre(p, "motif", motif.unwrap_or_default());
+    mettre(
+        p,
+        "motif",
+        motif.as_deref().map(motif_de_sortie).unwrap_or_default(),
+    );
     mettre(p, "sortie", sortie.map(jj).unwrap_or_default());
     if let Some(classe) = p.champs.get("classe").cloned() {
         mettre(p, "derniere_classe", classe);
     }
     Ok(())
+}
+
+/// Le code enregistré n'a pas à s'imprimer ; « autre » ou une saisie inconnue laissent la ligne à remplir.
+fn motif_de_sortie(code: &str) -> &'static str {
+    match code {
+        "fin_de_cycle" => "Fin de cycle",
+        "changement_etablissement" => "Changement d'établissement",
+        "demenagement" => "Déménagement",
+        "exclusion_definitive" => "Exclusion définitive",
+        "abandon" => "Arrêt de la scolarité",
+        "fin_obligation" => "Fin de l'obligation de scolarité",
+        "instruction_famille" => "Instruction dans la famille",
+        "etranger" => "Départ à l'étranger",
+        _ => "",
+    }
 }
 
 /// Montant en euros, à la française : « 1 234,50 € ».
