@@ -525,7 +525,7 @@ public extension ApiClient {
 
     func dossierDemande(_ id: String) async throws -> DossierDemande { try await get("/demandes/\(seg(id))/dossier") }
 
-    func repondreDemande(_ id: String, texte: String, cle: String? = nil) async throws {
+    func ecrireDansDemande(_ id: String, texte: String, cle: String? = nil) async throws {
         _ = try await envoyer("POST", "/demandes/\(seg(id))/messages", corps: try Self.encodeur.encode(NouveauMessageBody(texte: texte, interne: false)), cle: cle)
     }
 

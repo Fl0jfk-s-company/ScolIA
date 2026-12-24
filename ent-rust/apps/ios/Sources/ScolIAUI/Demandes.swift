@@ -244,7 +244,7 @@ private struct DossierDemandeVue: View {
         defer { envoi = false }
         erreur = nil
         let texte = reponse
-        let r: Void? = await ecrire(modele, "demande-repondre:\(id):\(texte)", erreur: { erreur = $0 }) { c, k in try await c.repondreDemande(id, texte: texte, cle: k) }
+        let r: Void? = await ecrire(modele, "demande-repondre:\(id):\(texte)", erreur: { erreur = $0 }) { c, k in try await c.ecrireDansDemande(id, texte: texte, cle: k) }
         if r != nil { reponse = ""; version += 1 }
     }
 }

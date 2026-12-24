@@ -59,7 +59,7 @@ import androidx.compose.ui.semantics.Role
 import fr.scolia.mobile.core.copiesAValider
 import fr.scolia.mobile.core.deposerDemande
 import fr.scolia.mobile.core.dossierDemande
-import fr.scolia.mobile.core.repondreDemande
+import fr.scolia.mobile.core.ecrireDansDemande
 import fr.scolia.mobile.core.deciderHse
 import fr.scolia.mobile.core.enveloppeHse
 import fr.scolia.mobile.core.guichetDemandes
@@ -309,7 +309,7 @@ private fun Dossier(modele: AppModele, id: String, onRetour: () -> Unit) {
                         envoi = true
                         erreur = null
                         portee.launch {
-                            val r = ecrire(modele, "demande-repondre:$id:$reponse", { erreur = it }) { k -> client.repondreDemande(id, reponse, k) }
+                            val r = ecrire(modele, "demande-repondre:$id:$reponse", { erreur = it }) { k -> client.ecrireDansDemande(id, reponse, k) }
                             envoi = false
                             if (r != null) { reponse = ""; version++ }
                         }

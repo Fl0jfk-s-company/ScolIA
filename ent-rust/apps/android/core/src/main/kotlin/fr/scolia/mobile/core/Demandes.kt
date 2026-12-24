@@ -439,7 +439,7 @@ suspend fun ApiClient.demandeDetail(id: String): DemandeGuichet = get("/demandes
 
 suspend fun ApiClient.dossierDemande(id: String): DossierDemande = get(cheminDemande(id, "dossier"), DossierDemande.serializer())
 
-suspend fun ApiClient.repondreDemande(id: String, texte: String, cle: String? = null) {
+suspend fun ApiClient.ecrireDansDemande(id: String, texte: String, cle: String? = null) {
     post(
         cheminDemande(id, "messages"),
         json.encodeToString(NouveauMessageBody.serializer(), NouveauMessageBody(texte.trim())),
