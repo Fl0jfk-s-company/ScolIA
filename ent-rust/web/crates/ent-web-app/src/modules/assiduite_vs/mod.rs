@@ -20,6 +20,7 @@ pub mod dossier_annuel;
 pub mod dossier_modele;
 pub mod modele;
 pub mod pauses;
+pub mod permanence;
 pub mod registre;
 pub mod retards;
 pub mod signalements;
@@ -83,6 +84,7 @@ pub fn PageAssiduite() -> impl IntoView {
             " · " <a href="/web/assiduite/registre">"Registre d'appel"</a>
             " · " <a href="/web/assiduite/statistiques">"Statistiques"</a>
             " · " <a href="/web/assiduite/dispenses">"Dispenses de présence"</a>
+            " · " <a href="/web/assiduite/permanence">"Permanence"</a>
             " · " <a href="/web/assiduite/sorties">"Autorisations de sortie"</a>
             " · " <a href="/web/assiduite/boursiers">"Absences des boursiers"</a>
             " · " <a href="/web/assiduite/retards">"Retards et billets d'entrée"</a>

@@ -52,3 +52,14 @@ pub struct EnregistrerAutorisationBody {
     #[serde(default)]
     pub ecart_jusqu_au: Option<NaiveDate>,
 }
+
+/// Élève attendu en permanence à une heure. `raison` : `trou` (entre deux cours), `debut` (avant son
+/// premier cours, sans autorisation d'arriver plus tard), `fin` (après son dernier cours, sans
+/// autorisation de partir).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PermanenceAttenduDto {
+    pub eleve_id: Uuid,
+    pub eleve_nom: String,
+    pub classe: Option<String>,
+    pub raison: String,
+}
