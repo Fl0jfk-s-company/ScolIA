@@ -2035,9 +2035,38 @@ impl PgEnt {
             Some(actor),
         )
         .await?;
+        // Les autres titulaires de l'autorité parentale, si l'établissement le veut ; jamais une personne
+        // « ne pas solliciter ».
+        let mut destinataires: Vec<String> = d.deposant_email.iter().map(|e| e.to_lowercase()).collect();
+        if crate::structure_etab::structure::booleen(&mut tx, etab, "inscriptions.messages_tous_responsables").await? {
+            let autres: Vec<String> = sqlx::query_scalar(
+                "SELECT DISTINCT lower(r.email) FROM ent_inscription_responsable r
+                  WHERE r.etablissement_id = $1 AND r.dossier_id = $2 AND r.autorite_parentale
+                    AND r.email IS NOT NULL
+                    AND NOT EXISTS (SELECT 1 FROM ent_inscription_responsable x
+                                     WHERE x.etablissement_id = $1 AND x.dossier_id = $2 AND x.ne_pas_solliciter
+                                       AND lower(x.email) = lower(r.email))
+                    AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve nps
+                                      JOIN ent_personne p ON p.id = nps.personne_id
+                                       AND p.etablissement_id = nps.etablissement_id
+                                     WHERE nps.etablissement_id = $1 AND nps.ne_pas_solliciter
+                                       AND (p.id = r.personne_id OR lower(p.email) = lower(r.email)))
+                  ORDER BY 1",
+            )
+            .bind(etab)
+            .bind(id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            for e in autres {
+                if !destinataires.contains(&e) {
+                    destinataires.push(e);
+                }
+            }
+        }
         commit(tx).await?;
         // Envoi après validation : la relance reste tracée même si le mail échoue.
-        if let Some(to) = d.deposant_email.clone() {
+        for to in destinataires {
             let res = self
                 .mailer()
                 .send(OutgoingMail {
