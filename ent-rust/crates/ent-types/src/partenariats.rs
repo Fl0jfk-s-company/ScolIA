@@ -56,6 +56,9 @@ pub struct PartDateDto {
     pub annule: bool,
     /// Inscriptions actives sur ce créneau.
     pub pris: i64,
+    /// La date a commencé : la famille ne peut plus la choisir.
+    #[serde(default)]
+    pub passe: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

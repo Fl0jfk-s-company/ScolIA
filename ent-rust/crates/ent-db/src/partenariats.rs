@@ -179,6 +179,7 @@ async fn dates_tx(
             places: x.6,
             annule: x.7,
             pris: x.8,
+            passe: x.3 <= Utc::now(),
         })
         .collect())
 }
@@ -272,9 +273,10 @@ async fn creneau_libre(
     offre: Uuid,
     creneau: Uuid,
     sauf: Option<Uuid>,
+    a_venir_seulement: bool,
 ) -> Result<(), EntDbError> {
-    let l: Option<(Option<i32>, bool, i64)> = sqlx::query_as(
-        "SELECT d.places, d.annule,
+    let l: Option<(Option<i32>, bool, DateTime<Utc>, i64)> = sqlx::query_as(
+        "SELECT d.places, d.annule, d.debut,
                 (SELECT count(*) FROM ent_part_inscription i WHERE i.etablissement_id = d.etablissement_id
                     AND i.creneau_id = d.id AND i.statut IN ('soumise', 'validee') AND i.id IS DISTINCT FROM $4)
            FROM ent_part_date d
@@ -287,14 +289,35 @@ async fn creneau_libre(
     .fetch_optional(conn)
     .await
     .map_err(db)?;
-    let (places, annule, pris) = l.ok_or_else(introuvable)?;
+    let (places, annule, debut, pris) = l.ok_or_else(introuvable)?;
     if annule {
         return Err(conflit("ce créneau est annulé"));
+    }
+    // La famille ne prend pas un créneau déjà passé ; l'équipe peut placer après coup.
+    if a_venir_seulement && debut <= Utc::now() {
+        return Err(conflit("ce créneau est passé, choisissez-en un autre"));
     }
     if places.is_some_and(|p| pris >= i64::from(p)) {
         return Err(conflit("ce créneau est complet, choisissez-en un autre"));
     }
     Ok(())
+}
+
+/// L'offre a-t-elle encore des créneaux à venir (et donc un choix à faire) ?
+async fn creneau_a_choisir(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    offre: Uuid,
+) -> Result<bool, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_part_date WHERE etablissement_id = $1 AND offre_id = $2
+            AND nature = 'creneau' AND NOT annule AND debut > now())",
+    )
+    .bind(etab)
+    .bind(offre)
+    .fetch_one(conn)
+    .await
+    .map_err(db)
 }
 
 /// Courriel à la famille d'une inscription (sans nom : l'adresse est celle qu'elle a donnée).
@@ -627,17 +650,9 @@ impl PgEnt {
             return Err(invalide("signature requise : écrivez vos prénom et nom"));
         }
         if let Some(c) = b.creneau_id {
-            creneau_libre(&mut tx, etab, offre, c, None).await?;
+            creneau_libre(&mut tx, etab, offre, c, None, true).await?;
         } else {
-            let a_choisir: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM ent_part_date WHERE etablissement_id = $1 AND offre_id = $2
-                    AND nature = 'creneau' AND NOT annule AND debut > now())",
-            )
-            .bind(etab)
-            .bind(offre)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+            let a_choisir = creneau_a_choisir(&mut tx, etab, offre).await?;
             if a_choisir {
                 return Err(invalide("choisissez un créneau"));
             }
@@ -747,7 +762,9 @@ impl PgEnt {
             return Err(conflit("le délai pour changer de créneau est passé"));
         }
         if let Some(c) = creneau {
-            creneau_libre(&mut tx, etab, offre, c, Some(inscription)).await?;
+            creneau_libre(&mut tx, etab, offre, c, Some(inscription), true).await?;
+        } else if creneau_a_choisir(&mut tx, etab, offre).await? {
+            return Err(invalide("choisissez un créneau"));
         }
         let n = sqlx::query(
             "UPDATE ent_part_inscription SET creneau_id = $3, modifie_le = now()
@@ -1090,10 +1107,12 @@ impl PgEnt {
             return Err(conflit("il ne reste pas assez de places"));
         }
         for e in &eleves {
+            let id = Uuid::new_v4();
             sqlx::query(
                 "INSERT INTO ent_part_inscription (id, etablissement_id, offre_id, eleve_id, statut,
-                        cree_par_user_id) VALUES (gen_random_uuid(), $1, $2, $3, 'validee', $4)",
+                        cree_par_user_id) VALUES ($1, $2, $3, $4, 'validee', $5)",
             )
+            .bind(id)
             .bind(etab)
             .bind(offre)
             .bind(e)
@@ -1101,6 +1120,18 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+            // Pas d'adresse saisie : les responsables sont prévenus dans l'application, avec les exclusions du
+            // périscolaire (interdiction, rubrique fermée).
+            crate::periscolaire_suites::prevenir_familles_tx(
+                &mut tx,
+                etab,
+                &[*e],
+                id,
+                "partenariat.inscription",
+                "Inscription à une offre partenaire",
+                &format!("Votre enfant est inscrit à « {} ».", o.titre),
+            )
+            .await?;
         }
         tracer(&mut tx, etab, actor, role, "part_lot", "Élèves inscrits à une offre").await?;
         commit(tx).await?;
@@ -1182,7 +1213,7 @@ impl PgEnt {
             None
         };
         if let Some(c) = nouveau_creneau.filter(|c| Some(*c) != creneau || !actif(&avant)) {
-            creneau_libre(&mut tx, etab, offre, c, Some(inscription)).await?;
+            creneau_libre(&mut tx, etab, offre, c, Some(inscription), false).await?;
         }
         sqlx::query(
             "UPDATE ent_part_inscription SET statut = $3, paiement = coalesce($4, paiement), creneau_id = $5,
