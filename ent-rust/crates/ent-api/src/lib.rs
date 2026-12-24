@@ -237,6 +237,8 @@ mod competences_c1;
 mod competences_c2;
 mod competences_c7;
 mod competences_c3;
+mod competences_c3b;
+mod competences_c3c;
 mod bourses_b0;
 mod pilotage;
 mod postbac;
