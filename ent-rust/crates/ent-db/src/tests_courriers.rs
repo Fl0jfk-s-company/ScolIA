@@ -395,3 +395,54 @@ async fn frais_d_un_eleve_sans_les_pieces_de_l_autre_parent() {
     let prof = compte(&ent, a, "prof").await;
     assert!(ent.courrier_preparer_for_actor(a, prof, "prof", m, &cible).await.is_err());
 }
+
+#[tokio::test]
+async fn un_eleve_majeur_ne_recoit_pas_les_pieces_adressees_a_un_parent() {
+    let Some(ent) = connecter().await else { return };
+    let a = Uuid::new_v4();
+    let dir = compte(&ent, a, "direction").await;
+    let e = eleve(&ent, a, "Petit", "TG1").await;
+    sqlx::query("UPDATE ent_eleve SET date_naissance = '2005-01-10' WHERE id = $1").bind(e).execute(ent.pool()).await.unwrap();
+    let mere = parent(&ent, a, e, "Petit", "1 rue A\n75001 Paris").await;
+    facture(&ent, a, e, "F-MERE", 123_450, Some(mere)).await;
+    facture(&ent, a, e, "F-FOYER", 50_000, None).await;
+    let cible = CibleCourrier {
+        eleve_id: Some(e),
+        au: NaiveDate::from_ymd_opt(2026, 12, 31),
+        ..CibleCourrier::default()
+    };
+    let m = modele("echeancier_paiement").unwrap();
+    let p = ent.courrier_preparer_for_actor(a, dir, "direction", m, &cible).await.unwrap();
+    assert_eq!(p.tables["echeances"], vec![vec!["05/10/2026", "Octobre", "F-FOYER", "500,00 €"]]);
+}
+
+/// Le motif d'une punition ne se lit que dans un document de discipline : jamais par la case « Motif » d'un billet.
+#[tokio::test]
+async fn une_punition_ne_se_lit_pas_dans_un_document_d_assiduite() {
+    let Some(ent) = connecter().await else { return };
+    let a = Uuid::new_v4();
+    let dir = compte(&ent, a, "direction").await;
+    let e = eleve(&ent, a, "Petit", "6C").await;
+    let (type_id, punition) = (Uuid::new_v4(), Uuid::new_v4());
+    sqlx::query("INSERT INTO ent_punition_type (id, etablissement_id, code, libelle) VALUES ($1, $2, 'retenue_test', 'Retenue')")
+        .bind(type_id)
+        .bind(a)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ent_punition (id, etablissement_id, eleve_id, type_id, jour, motif, donnee_par_user_id) VALUES ($1, $2, $3, $4, '2026-10-05', 'Insolence', $5)")
+        .bind(punition)
+        .bind(a)
+        .bind(e)
+        .bind(type_id)
+        .bind(dir)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    let cible = CibleCourrier { eleve_id: Some(e), punition_id: Some(punition), ..CibleCourrier::default() };
+    let billet = ent.courrier_preparer_for_actor(a, dir, "direction", modele("billet").unwrap(), &cible).await.unwrap();
+    assert!(!billet.champs.contains_key("motif"), "{:?}", billet.champs);
+    let avis = modele("avis_punition").unwrap();
+    let p = ent.courrier_preparer_for_actor(a, dir, "direction", avis, &cible).await.unwrap();
+    assert_eq!(p.champs["motif"], "Insolence");
+}

@@ -16,7 +16,6 @@ ent-db-noyau = { path = "../ent-db-noyau" }
 chrono = { workspace = true }
 domain-eleve = { path = "../domain-eleve" }
 ent-auth = { path = "../ent-auth" }
-ent-brain = { path = "../ent-brain" }
 ent-echanges = { path = "../ent-echanges" }
 ent-events = { path = "../ent-events" }
 # Brique discipline (socle 13, D-026) : vocabulaire, règles et projections pures.

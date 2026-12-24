@@ -28,42 +28,32 @@ use crate::evaluations::{db, introuvable, refus, texte_borne};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 
-/// Déduit le type de classe du niveau (code ou libellé) et de son cycle.
-pub(crate) fn type_classe_de_niveau(niveau: &str, cycle: Option<i16>) -> &'static str {
+/// Déduit le type de classe du niveau (code ou libellé). Un niveau inconnu est rangé au collège : l'établissement
+/// le corrige à la main sur l'écran des réglages.
+pub(crate) fn type_classe_de_niveau(niveau: &str) -> &'static str {
     let n = niveau.trim().to_uppercase();
     if n.starts_with(['6', '5', '4', '3']) {
         return "college";
     }
-    if ["BTS", "CPGE", "MPSI", "PCSI", "ECG", "DCG", "BUT"]
-        .iter()
-        .any(|p| n.starts_with(p))
+    // Avant les chiffres du lycée : « 1BTS », « 2CAP » et « TPRO » commencent comme une première, une seconde, une terminale.
+    let mots: Vec<&str> = n.split(|c: char| !c.is_alphanumeric()).collect();
+    if n.contains("BTS")
         || n.contains("POST")
+        || ["CPGE", "MPSI", "PCSI", "ECG", "DCG", "BUT"]
+            .iter()
+            .any(|p| n.starts_with(p))
     {
         return "post_bac";
     }
-    let mots: Vec<&str> = n.split(|c: char| !c.is_alphanumeric()).collect();
     if mots.iter().any(|m| {
-        matches!(
-            *m,
-            "PRO" | "CAP" | "BEP" | "PROFESSIONNEL" | "PROFESSIONNELLE"
-        )
-    }) || n.starts_with("CAP")
-        || n.contains("BACPRO")
-    {
+        m.ends_with("PRO") || m.contains("CAP") || *m == "BEP" || m.starts_with("PROFESSIONNEL")
+    }) {
         return "lycee_pro";
     }
-    if n.starts_with('2')
-        || n.starts_with('1')
-        || n.starts_with('T')
-        || n.starts_with("SECONDE")
-        || n.starts_with("PREM")
-    {
+    if n.starts_with(['2', '1', 'T']) || n.starts_with("SECONDE") || n.starts_with("PREM") {
         return "lycee_gt";
     }
-    match cycle {
-        Some(c) if c <= 4 => "college",
-        _ => "college",
-    }
+    "college"
 }
 
 fn type_valide(t: &str) -> Result<&str, EntDbError> {
@@ -113,8 +103,8 @@ impl PgEnt {
         if let Some(t) = choisi {
             return Ok(t);
         }
-        let niveau: Option<(String, Option<i16>)> = sqlx::query_as(
-            "SELECT coalesce(n.code, c.niveau, c.code), n.cycle
+        let niveau: Option<String> = sqlx::query_scalar(
+            "SELECT coalesce(n.code, c.niveau, c.code)
                FROM ent_classe c LEFT JOIN ent_niveau n ON n.id = c.niveau_id AND n.etablissement_id = c.etablissement_id
               WHERE c.etablissement_id = $1 AND c.id = $2",
         )
@@ -123,8 +113,8 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (n, cycle) = niveau.ok_or_else(introuvable)?;
-        Ok(type_classe_de_niveau(&n, cycle).to_string())
+        let n = niveau.ok_or_else(introuvable)?;
+        Ok(type_classe_de_niveau(&n).to_string())
     }
 
     pub(crate) async fn bul_reglage(
@@ -233,13 +223,13 @@ impl PgEnt {
         let reglage = self.bul_reglage(etab, t).await?;
         let matieres = self.bul_matieres(etab, t).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let lignes: Vec<(Uuid, String, String, Option<i16>, Option<String>)> = sqlx::query_as(
-            "SELECT c.id, c.code, coalesce(n.code, c.niveau, c.code), n.cycle, r.type_classe
+        let lignes: Vec<(Uuid, String, String, Option<String>)> = sqlx::query_as(
+            "SELECT c.id, c.code, coalesce(n.code, c.niveau, c.code), r.type_classe
                FROM ent_classe c
                JOIN ent_annee_scolaire y ON y.id = c.annee_id AND y.etablissement_id = c.etablissement_id
                LEFT JOIN ent_niveau n ON n.id = c.niveau_id AND n.etablissement_id = c.etablissement_id
                LEFT JOIN ent_bul_reglage_classe r ON r.etablissement_id = c.etablissement_id AND r.classe_id = c.id
-              WHERE c.etablissement_id = $1 AND y.date_fin >= CURRENT_DATE
+              WHERE c.etablissement_id = $1 AND y.date_fin >= ent_aujourdhui_etab($1)
               ORDER BY c.code, c.id",
         )
         .bind(etab)
@@ -249,12 +239,12 @@ impl PgEnt {
         let classes = lignes
             .into_iter()
             .map(
-                |(classe_id, code, niveau, cycle, choix)| ClasseBulletinDto {
+                |(classe_id, code, niveau, choix)| ClasseBulletinDto {
                     classe_id,
                     code,
                     choisi: choix.is_some(),
                     type_classe: choix
-                        .unwrap_or_else(|| type_classe_de_niveau(&niveau, cycle).to_string()),
+                        .unwrap_or_else(|| type_classe_de_niveau(&niveau).to_string()),
                 },
             )
             .collect();
@@ -773,10 +763,14 @@ mod tests {
             ("2NDE PRO", "lycee_pro"),
             ("CAP2", "lycee_pro"),
             ("1ERE BAC PRO", "lycee_pro"),
+            ("2PRO", "lycee_pro"),
+            ("TBACPRO", "lycee_pro"),
+            ("1CAP", "lycee_pro"),
             ("BTS1", "post_bac"),
+            ("2BTS", "post_bac"),
             ("MPSI", "post_bac"),
         ] {
-            assert_eq!(type_classe_de_niveau(n, None), t, "{n}");
+            assert_eq!(type_classe_de_niveau(n), t, "{n}");
         }
     }
 

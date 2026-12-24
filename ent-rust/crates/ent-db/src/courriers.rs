@@ -288,13 +288,16 @@ impl PgEnt {
                 finances(&mut tx, etab, e, jour, c, &mut p).await?;
             }
         }
-        if let (Some(id), Some(e)) = (c.punition_id, c.eleve_id) {
+        // Chaque référence n'est lue que pour un document de son domaine : le droit sur les absences, par exemple, ne
+        // donne pas à lire le motif d'une punition dans la case « Motif » d'un billet.
+        let de = |d: Domaine, id: Option<Uuid>| id.filter(|_| m.domaine == d);
+        if let (Some(id), Some(e)) = (de(Domaine::Discipline, c.punition_id), c.eleve_id) {
             punition(&mut tx, etab, e, id, &mut p).await?;
         }
-        if let (Some(id), Some(e)) = (c.convention_id, c.eleve_id) {
+        if let (Some(id), Some(e)) = (de(Domaine::Stages, c.convention_id), c.eleve_id) {
             stage(&mut tx, etab, e, id, &mut p).await?;
         }
-        if let Some(id) = c.sortie_id {
+        if let Some(id) = de(Domaine::Stages, c.sortie_id) {
             sortie(&mut tx, etab, id, &mut p).await?;
         }
         if let Some(classe) = c.classe.as_deref().filter(|x| !x.trim().is_empty()) {
@@ -307,7 +310,7 @@ impl PgEnt {
             }
             agent(&mut tx, etab, id, jour, &mut p).await?;
         }
-        if let Some(id) = c.conseil_id {
+        if let Some(id) = de(Domaine::Conseils, c.conseil_id) {
             conseil(&mut tx, etab, id, &mut p).await?;
         }
         drop(tx);
@@ -501,9 +504,17 @@ async fn finances(
     p: &mut CourrierPrepare,
 ) -> Result<(), EntDbError> {
     use chrono::Datelike as _;
-    let payeur = c
-        .destinataire_id
-        .or_else(|| p.champs.contains_key("mineur").then(|| p.destinataires.first().map(|d| d.personne_id)).flatten());
+    let payeur = match c.destinataire_id {
+        Some(d) => Some(d),
+        None if p.champs.contains_key("mineur") => p.destinataires.first().map(|d| d.personne_id),
+        // Élève majeur sans payeur choisi : lui-même ; les pièces adressées à un parent ne lui sont pas citées.
+        None => sqlx::query_scalar("SELECT id FROM ent_personne WHERE etablissement_id = $1 AND eleve_id = $2 AND fusionnee_dans IS NULL ORDER BY id LIMIT 1")
+            .bind(etab)
+            .bind(eleve)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?,
+    };
     if let Some(nom) = payeur.and_then(|id| p.destinataires.iter().find(|d| d.personne_id == id)).map(|d| d.nom.clone()) {
         mettre(p, "responsable", nom);
     }
@@ -512,7 +523,7 @@ async fn finances(
                      WHERE l.etablissement_id = f.etablissement_id AND l.facture_id = f.id AND l.eleve_id = $2)
         AND NOT EXISTS (SELECT 1 FROM ent_fin_compte k
                          WHERE k.etablissement_id = f.etablissement_id AND k.id = f.compte_id
-                           AND k.type_debiteur = 'personne' AND $3::uuid IS NOT NULL AND k.personne_id <> $3)";
+                           AND k.type_debiteur = 'personne' AND k.personne_id IS DISTINCT FROM $3::uuid)";
 
     let debut_annee = crate::discipline_d1::annee_scolaire(c.au.unwrap_or(jour));
     let (du, au) = (
