@@ -32,7 +32,7 @@ impl PgEnt {
             .map_err(|_| infra())?;
         if passkeys.is_empty() {
             return Err(refus(
-                "aucune passkey enregistrée : ajoutez-en une dans Mon compte, ou remettez votre réponse signée au secrétariat",
+                "aucune passkey enregistrée : ajoutez-en une dans « Sécurité du compte », ou remettez votre réponse signée au secrétariat",
             ));
         }
         let (rcr, etat) = self.passkey_engine()?.start_authentication(&passkeys)?;

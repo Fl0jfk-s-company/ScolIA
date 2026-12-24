@@ -32,6 +32,9 @@ struct Referentiels {
     niveaux: Vec<NiveauDto>,
 }
 
+#[derive(Clone, Copy)]
+struct CalendrierOuvert(RwSignal<bool>);
+
 #[component]
 pub fn Campagnes() -> impl IntoView {
     let donnees = LocalResource::new(|| async {
@@ -45,6 +48,8 @@ pub fn Campagnes() -> impl IntoView {
     });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| donnees.refetch()));
     let ouverte = RwSignal::new(None::<Uuid>);
+    // Le calendrier reste ouvert d'un enregistrement à l'autre.
+    provide_context(CalendrierOuvert(RwSignal::new(false)));
     view! {
         <RetourEcriture ecriture=ecriture/>
         {move || match donnees.get() {
@@ -318,7 +323,8 @@ fn Campagne(c: CampagneDto, r: Referentiels, ecriture: Ecriture) -> impl IntoVie
                 })}
                 {active.then(|| view! { <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| geste("geler", "Saisie des familles gelée."))>"Geler la saisie"</Bouton> })}
                 {gelee.then(|| view! { <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| geste("degeler", "Saisie rouverte."))>"Rouvrir la saisie"</Bouton> })}
-                {(active || gelee).then(|| view! { <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| geste("clore", "Campagne close."))>"Clore la campagne"</Bouton> })}
+                {gelee.then(|| view! { <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| geste("clore", "Campagne close."))>"Clore la campagne"</Bouton> })}
+                {active.then(|| view! { <p>"Gelez la saisie avant de clore la campagne."</p> })}
             </div>
             <Etapes c=c.clone() ecriture=ecriture/>
             <Reglages id=id ecriture=ecriture/>
@@ -332,9 +338,12 @@ fn Campagne(c: CampagneDto, r: Referentiels, ecriture: Ecriture) -> impl IntoVie
 #[component]
 fn Etapes(c: CampagneDto, ecriture: Ecriture) -> impl IntoView {
     let id = c.id;
+    let ouvert = use_context::<CalendrierOuvert>()
+        .map(|c| c.0)
+        .unwrap_or_else(|| RwSignal::new(false));
     view! {
-        <details>
-            <summary>"Calendrier"</summary>
+        <details prop:open=move || ouvert.get()>
+            <summary on:click=move |e| { e.prevent_default(); ouvert.update(|o| *o = !*o); }>"Calendrier"</summary>
             {NATURES_ETAPE.iter().map(|n| {
                 let n: &'static str = n;
                 let e = c.etapes.iter().find(|e| e.nature == n);

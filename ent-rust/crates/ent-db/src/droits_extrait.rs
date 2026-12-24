@@ -376,8 +376,48 @@ pub fn rattachements_indirects() -> Vec<(&'static str, &'static str)> {
     const RESULTAT: &str = "x.resultat_id IN (SELECT r.id FROM public.eva_resultat r \
         WHERE r.etablissement_id = p.etab AND r.eleve_id = p.sujet)";
     const SUJET: &str = "x.sujet_eleve_id = p.sujet";
+    // Fiches de dialogue d'orientation : tout descend de la fiche de l'élève.
+    macro_rules! orn {
+        ($colonne:literal, $table:literal) => {
+            concat!(
+                "x.",
+                $colonne,
+                " IN (SELECT o.id FROM public.",
+                $table,
+                " o WHERE o.etablissement_id = p.etab AND "
+            )
+        };
+    }
+    const FICHE: &str = concat!(orn!("fiche_id", "orn_fiche"), "o.eleve_id = p.sujet)");
+    const DEPOT: &str = concat!(
+        orn!("depot_id", "orn_depot"),
+        "o.fiche_id IN (SELECT f.id FROM public.orn_fiche f WHERE f.eleve_id = p.sujet))"
+    );
+    const DECISION: &str = concat!(
+        orn!("decision_id", "orn_decision"),
+        "o.fiche_id IN (SELECT f.id FROM public.orn_fiche f WHERE f.eleve_id = p.sujet))"
+    );
+    const APPEL: &str = concat!(
+        orn!("appel_id", "orn_appel"),
+        "o.fiche_id IN (SELECT f.id FROM public.orn_fiche f WHERE f.eleve_id = p.sujet))"
+    );
+    const VOEU: &str = "x.voeu_id IN (SELECT v.id FROM public.orn_voeu v JOIN public.orn_depot o ON o.id = v.depot_id \
+        JOIN public.orn_fiche f ON f.id = o.fiche_id WHERE v.etablissement_id = p.etab AND f.eleve_id = p.sujet)";
     vec![
         ("ent_eleve", "x.id = p.sujet"),
+        ("orn_appel", FICHE),
+        ("orn_appel_piece", APPEL),
+        ("orn_avis", FICHE),
+        ("orn_confirmation", DEPOT),
+        ("orn_decision", FICHE),
+        ("orn_depot", FICHE),
+        ("orn_entretien", FICHE),
+        ("orn_information", DEPOT),
+        ("orn_notification", DECISION),
+        ("orn_redoublement", FICHE),
+        ("orn_reponse_decision", DECISION),
+        ("orn_reponse_question", VOEU),
+        ("orn_voeu", DEPOT),
         ("ent_inscription_accord", DOSSIER),
         ("ent_inscription_condition", DOSSIER),
         ("ent_inscription_decision", DOSSIER),
@@ -506,7 +546,9 @@ fn cacher_sante(contenu: &mut ContenuExtrait) {
                 motif: "donnée de santé : relue par l'infirmerie".into(),
             }));
         }
-        contenu.marquages.retain(|m| m.fournisseur != s.fournisseur || !caches.contains(&m.table));
+        contenu
+            .marquages
+            .retain(|m| m.fournisseur != s.fournisseur || !caches.contains(&m.table));
     }
     contenu.nb_lignes = contenu.sections.iter().map(|s| s.lignes).sum();
 }
@@ -1912,7 +1954,17 @@ impl PgEnt {
                     ))
                 }
             }
-            let ctx = contexte_sujet(&mut tx, etab, &info, st, *sid, module_sante, demande, maintenant).await?;
+            let ctx = contexte_sujet(
+                &mut tx,
+                etab,
+                &info,
+                st,
+                *sid,
+                module_sante,
+                demande,
+                maintenant,
+            )
+            .await?;
             let contenu = self
                 .construire_contenu(&mut tx, &ctx, echecs_simules)
                 .await?;

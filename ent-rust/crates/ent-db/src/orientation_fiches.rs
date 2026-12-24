@@ -1485,7 +1485,8 @@ impl PgEnt {
                 }),
             preparer_avis: vivante && matches!(qui, Qui::Gestion | Qui::ProfPrincipal),
             publier_avis: vivante && decideur,
-            decider: vivante && decideur,
+            // Un appel ouvert ou jugé fige la décision : le serveur la refuserait.
+            decider: vivante && decideur && !faits.appels.iter().any(|a| a.0 == f.id),
             resoudre_conflit: vivante
                 && decideur
                 && dernier.is_some_and(|d| {
@@ -2598,6 +2599,32 @@ impl PgEnt {
             .decision(f.id)
             .ok_or_else(|| conflit("aucune décision à laquelle répondre"))?
             .1;
+        // « J'accepte » sur papier après un refus, tant que l'appel est ouvert : le responsable retire son appel.
+        if s.accepte
+            && faits
+                .reponse_de(decision, s.titulaire)
+                .is_some_and(|r| r.2 == "refuse" && !r.4)
+            && faits.appels.iter().any(|a| a.0 == f.id && a.2 == "ouvert")
+        {
+            self.orn_ranger_piece(
+                &mut tx,
+                etab,
+                f.eleve_id,
+                "Retrait d'appel signé",
+                &octets,
+                acteur,
+            )
+            .await?;
+            sqlx::query("UPDATE orn_reponse_decision SET retire_le = $4 WHERE etablissement_id = $1 AND decision_id = $2 AND sens = 'refuse' AND retire_le IS NULL \
+                  AND (repondu_par = $3 OR personne_id = $3 OR personne_id IN (SELECT p.id FROM ent_personne p WHERE p.etablissement_id = $1 AND p.user_id = $3))")
+                .bind(etab).bind(decision).bind(s.titulaire).bind(maintenant).execute(&mut *tx).await.map_err(db)?;
+            if faits.refus_actifs(decision) <= 1 {
+                sqlx::query("UPDATE orn_appel SET etat = 'retire', modifie_le = $3 WHERE etablissement_id = $1 AND fiche_id = $2 AND etat = 'ouvert'")
+                    .bind(etab).bind(f.id).bind(maintenant).execute(&mut *tx).await.map_err(db)?;
+            }
+            evenement(&mut tx, etab, types::ORIENTATION_APPEL_RETIRE, &f, acteur).await?;
+            return tx.commit().await.map_err(db);
+        }
         if faits.reponse_de(decision, s.titulaire).is_some()
             || faits.issue(&f, decision) == Some("constatee")
             || faits.appels.iter().any(|a| a.0 == f.id && a.2 != "ouvert")
@@ -2714,6 +2741,9 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let f = charger_fiche(&mut tx, etab, f.id, true).await?;
+        if !matches!(f.campagne_etat.as_str(), "active" | "gelee") || f.retiree_le.is_some() {
+            return Err(conflit("la campagne est close"));
+        }
         let faits = Faits::lire(&mut tx, etab, std::slice::from_ref(&f)).await?;
         let decision = faits
             .decision(f.id)
@@ -2987,6 +3017,24 @@ fn lignes_pdf(f: &FicheDto, sorte: &str) -> Result<Vec<String>, EntDbError> {
                         .unwrap_or_default()
                 ));
             }
+            if let Some(d) = &f.decision {
+                l.push(String::new());
+                l.push(format!(
+                    "Décision du chef d'établissement, le {} : {}",
+                    jour(d.decide_le),
+                    d.destination
+                ));
+            }
+            if let Some(a) = &f.appel {
+                match a.issue.as_deref() {
+                    Some("reformation") => l.push(format!(
+                        "Après appel, la commission réforme la décision : {}",
+                        a.destination.clone().unwrap_or_default()
+                    )),
+                    Some(_) => l.push("Après appel, la commission maintient la décision.".into()),
+                    None => {}
+                }
+            }
         }
         "decision" => {
             let d = f.decision.as_ref().ok_or_else(introuvable)?;
@@ -3119,7 +3167,7 @@ fn controler_reponses(questions: &[QuestionDto], v: &VoeuSaisieDto) -> Result<()
         if donnes < usize::try_from(q.min_choix).unwrap_or(0)
             || donnes > usize::try_from(q.max_choix).unwrap_or(1)
         {
-            return Err(refus("le nombre de réponses à une question ne respecte pas le minimum ou le maximum demandé"));
+            return Err(refus("complétez les questions posées sous vos vœux : une réponse manque ou il y en a trop"));
         }
     }
     Ok(())

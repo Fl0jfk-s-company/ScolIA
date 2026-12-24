@@ -82,7 +82,12 @@ fn Contenu(f: FicheDto, ecriture: Ecriture) -> impl IntoView {
                 {appel.is_some().then(|| view! { <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| telecharger(id, "appel", ecriture.erreur))>"Dossier d'appel (PDF)"</Bouton> })}
             </div>
             <Calendrier f=f.clone()/>
-            {actions.deposer.clone().map(|etape| view! { <Saisie f=f.clone() etape=etape ecriture=ecriture/> })}
+            {actions.deposer.clone().map(|etape| if f.depots.iter().any(|d| d.etape == etape) {
+                // Des vœux sont déjà là : on les montre d'abord, la nouvelle saisie se déplie.
+                view! { <details><summary>"Remplacer les vœux enregistrés"</summary><Saisie f=f.clone() etape=etape ecriture=ecriture/></details> }.into_any()
+            } else {
+                view! { <Saisie f=f.clone() etape=etape ecriture=ecriture/> }.into_any()
+            })}
             <Historique f=f.clone()/>
             {actions.confirmer.then(|| view! { <Confirmer id=id ecriture=ecriture/> })}
             {actions.resoudre_conflit.then(|| view! { <Resoudre id=id ecriture=ecriture/> })}
@@ -396,7 +401,21 @@ fn Conseil(f: FicheDto, ecriture: Ecriture) -> impl IntoView {
     let publier = f.actions.publier_avis;
     let avis = f.avis.clone();
     let destinations = f.destinations.clone();
-    let moment = RwSignal::new("provisoire".to_string());
+    // Le moment préparé et pas encore communiqué reste choisi après chaque enregistrement.
+    let initial = avis
+        .iter()
+        .rev()
+        .find(|a| !a.publie)
+        .map(|a| a.moment.clone())
+        .unwrap_or_else(|| {
+            if avis.iter().any(|a| a.moment == "provisoire") {
+                "proposition".to_string()
+            } else {
+                "provisoire".to_string()
+            }
+        });
+    let a_communiquer = avis.iter().any(|a| !a.publie);
+    let moment = RwSignal::new(initial);
     let lignes: Vec<(Uuid, String, RwSignal<String>, RwSignal<String>)> = destinations
         .iter()
         .map(|d| {
@@ -409,6 +428,21 @@ fn Conseil(f: FicheDto, ecriture: Ecriture) -> impl IntoView {
         })
         .collect();
     let etats = StoredValue::new(lignes.clone());
+    // La saisie reprend ce qui est déjà enregistré pour le moment choisi.
+    let saisis = StoredValue::new(avis.clone());
+    Effect::new(move |_| {
+        let m = moment.get();
+        for (d, _, a, motif) in etats.get_value() {
+            let deja = saisis.with_value(|l| {
+                l.iter()
+                    .find(|x| x.moment == m && x.destination_id == d)
+                    .map(|x| (x.avis.clone(), x.motif.clone().unwrap_or_default()))
+            });
+            let (av, mo) = deja.unwrap_or_default();
+            a.set(av);
+            motif.set(mo);
+        }
+    });
     let mut choix = vec![(String::new(), "— sans avis —".to_string())];
     choix.extend(
         AVIS.iter()
@@ -437,7 +471,7 @@ fn Conseil(f: FicheDto, ecriture: Ecriture) -> impl IntoView {
                 }.into_any()
             }}
             {preparer.then(|| view! {
-                <details>
+                <details open=a_communiquer>
                     <summary>"Préparer l'avis"</summary>
                     <Selection id="fdo-moment" libelle="Moment" valeur=moment options=vec![("provisoire".into(), "Avis provisoire".into()), ("proposition".into(), "Proposition".into())]/>
                     {lignes.into_iter().map(|(d, l, a, m)| view! {
@@ -515,9 +549,13 @@ pub(super) fn Decision(f: FicheDto, ecriture: Ecriture) -> impl IntoView {
             )
             .collect();
     let existe = f.decision.is_some();
+    // Une fois le dossier transmis à la commission, plus de remise ni de réponse sur papier.
+    let affaire_partie = f.appel.as_ref().is_some_and(|a| a.etat != "ouvert");
     let (accompagnement, accord_dasen) = (f.accompagnement.clone(), f.accord_dasen);
     view! {
-        {f.decision.map(|d| view! {
+        {f.decision.map(|d| {
+            let non_notifies: Vec<String> = d.titulaires.iter().filter(|t| t.notifie_le.is_none()).map(|t| t.nom.clone()).collect();
+            view! {
             <section class="fgc-section">
                 <h3 class="vs-sous-titre">"Décision d'orientation"</h3>
                 <p><strong>{d.destination}</strong> " · le " {date_heure_paris(d.decide_le)}</p>
@@ -536,8 +574,8 @@ pub(super) fn Decision(f: FicheDto, ecriture: Ecriture) -> impl IntoView {
                         {d.reponse_motif.map(|m| format!(" Motif : {m}"))}
                     </p>
                 })}
-                {(!d.titulaires.is_empty()).then(|| view! { <Titulaires id=id titulaires=d.titulaires gerer=gerer ecriture=ecriture/> })}
-                {constater.then(|| view! { <Constat id=id ecriture=ecriture/> })}
+                {(!d.titulaires.is_empty()).then(|| view! { <Titulaires id=id titulaires=d.titulaires gerer={gerer && !affaire_partie} ecriture=ecriture/> })}
+                {constater.then(|| view! { <Constat id=id non_notifies=non_notifies ecriture=ecriture/> })}
                 {repondre.then(|| view! {
                     <ZoneTexte id="fdo-refus" libelle="Motif en cas de refus (ouvre l'appel)" valeur=motif/>
                     <p>"Refuser la décision ouvre un appel devant la commission."</p>
@@ -561,7 +599,7 @@ pub(super) fn Decision(f: FicheDto, ecriture: Ecriture) -> impl IntoView {
                     </div>
                 })}
             </section>
-        })}
+        }})}
         {decider.then(|| view! { <Redoublement id=id initial=accompagnement accord=accord_dasen ecriture=ecriture/> })}
         {decider.then(|| view! {
             <details>
@@ -630,6 +668,7 @@ fn Titulaires(
                 let tid = t.id;
                 let notifie = t.notifie_le.is_some();
                 let repondu = t.reponse.is_some();
+                let refuse = t.reponse.as_deref() == Some("refuse");
                 let repondre = move |accepte: bool| {
                     let Some(p) = piece.get_untracked() else {
                         ecriture.erreur.set(Some("Joignez la réponse signée (PDF).".into()));
@@ -647,6 +686,15 @@ fn Titulaires(
                         {(!t.a_un_compte).then_some(" (sans compte)")}
                         " · " {t.date_limite.map(|d| format!("notifié, réponse avant le {}", date_fr(d))).unwrap_or_else(|| "pas encore notifié".into())}
                         {t.reponse.map(|r| if r == "accepte" { " · a accepté" } else { " · a refusé" })}
+                        {(gerer && refuse).then(|| view! {
+                            <details>
+                                <summary>"Retrait de son appel, reçu sur papier"</summary>
+                                <ChampPdf id=format!("fdo-t-r-{tid}") libelle="Retrait signé (PDF)" piece=piece/>
+                                <div class="fgc-actions">
+                                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| repondre(true))>"Retire son appel"</Bouton>
+                                </div>
+                            </details>
+                        })}
                         {(gerer && !repondu).then(|| view! {
                             <details>
                                 <summary>"Remise en main propre ou réponse sur papier"</summary>
@@ -679,12 +727,13 @@ fn Titulaires(
 }
 
 #[component]
-fn Constat(id: Uuid, ecriture: Ecriture) -> impl IntoView {
+fn Constat(id: Uuid, non_notifies: Vec<String>, ecriture: Ecriture) -> impl IntoView {
     let motif = RwSignal::new(String::new());
     view! {
         <details>
             <summary>"Constater l'absence de réponse"</summary>
             <p>"Les délais sont passés sans réponse. Rien n'est acquis sans votre constat."</p>
+            {(!non_notifies.is_empty()).then(|| view! { <p><strong>"Pas encore notifié : "{non_notifies.join(", ")}"."</strong></p> })}
             <ZoneTexte id="fdo-constat" libelle="Motif (obligatoire)" valeur=motif/>
             <div class="fgc-actions">
                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
