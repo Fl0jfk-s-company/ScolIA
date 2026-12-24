@@ -109,11 +109,11 @@ fn CorpsAssistant(etat: EtatIaDto) -> impl IntoView {
         }
         .into_any();
     }
-    view! { <FormulaireReformuler conservation=etat.conservation_jours/> }.into_any()
+    view! { <FormulaireReformuler/> }.into_any()
 }
 
 #[component]
-fn FormulaireReformuler(conservation: u8) -> impl IntoView {
+fn FormulaireReformuler() -> impl IntoView {
     let texte = RwSignal::new(String::new());
     let reponse = RwSignal::new(None::<ReponseTacheIaDto>);
     let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
@@ -143,7 +143,7 @@ fn FormulaireReformuler(conservation: u8) -> impl IntoView {
         <section class="classe-section ia-section" aria-labelledby="ia-saisie">
             <h2 id="ia-saisie">"Texte à reformuler"</h2>
             <ZoneTexte id="ia-texte".to_string() libelle="Collez ou tapez votre texte".to_string() valeur=texte requis=true
-                aide=format!("{TEXTE_IA_MAX} caractères au plus. N'y mettez ni nom d'élève, ni adresse, ni donnée de santé : remplacez-les par « l'élève », « la famille ». Rien n'est conservé au-delà de la réponse ({conservation} jour(s) pour la trace de la demande, sans le texte).")/>
+                aide=format!("{TEXTE_IA_MAX} caractères au plus. N'y mettez ni nom d'élève, ni adresse, ni donnée de santé : remplacez-les par « l'élève », « la famille ». Le texte n'est pas gardé ; la trace de la demande (qui, quand, quelle fonction) reste au journal de l'établissement.")/>
             <Bouton variante=Variante::Primaire en_cours=Signal::derive(move || ecriture.en_cours.get())
                 on_click=Callback::new(envoyer)>
                 "Reformuler"
@@ -264,7 +264,7 @@ fn CorpsReglages(
                 {if actif { "Couper l'assistant (coupe-circuit)" } else { "Activer l'assistant" }}
             </Bouton>
             <dl class="ia-reglages">
-                <dt>"Conservation de la trace d'une demande"</dt><dd>{format!("{} jour(s)", reglages.conservation_jours)}</dd>
+                <dt>"Conservation des conversations"</dt><dd>{format!("{} jour(s)", reglages.conservation_jours)}</dd>
                 <dt>"Plafond mensuel"</dt><dd>{modele::euros(reglages.plafond_mensuel_centimes)}</dd>
                 <dt>"Demandes par jour et par personne (personnel)"</dt><dd>{reglages.quota_personnel_jour}</dd>
             </dl>
