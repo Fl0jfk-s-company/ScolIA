@@ -10,11 +10,19 @@ pub use liste::PageCollegues;
 
 use leptos::prelude::*;
 
-/// Relit périodiquement tant que la page est affichée (navigateur uniquement).
+/// Relit périodiquement tant que la page est réellement visible (navigateur uniquement). Un onglet resté ouvert en
+/// arrière-plan ne relit rien : relire marque la conversation lue, ce qui couperait les notifications et l'e-mail.
 pub(crate) fn relire_toutes_les(secondes: u64, relire: Callback<()>) {
     #[cfg(target_arch = "wasm32")]
     if let Ok(h) = set_interval_with_handle(
-        move || relire.run(()),
+        move || {
+            let cache = web_sys::window()
+                .and_then(|w| w.document())
+                .is_some_and(|d| d.hidden());
+            if !cache {
+                relire.run(());
+            }
+        },
         std::time::Duration::from_secs(secondes),
     ) {
         on_cleanup(move || h.clear());

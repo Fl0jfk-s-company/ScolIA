@@ -855,9 +855,6 @@ struct EnvoiReclame {
     cle_dedup: Option<String>,
 }
 
-/// Préfixes de `cle_dedup` des avis dont la source (`source_id`) est un **message** : avis d'un différé (`msg-avis:`),
-/// nouveau message à une famille (`msgfam:`) ou à une boîte (`msgboite:`). Les autres avis de messagerie ont une autre
-/// source (la relance « réponse attendue », `msgreponse:`, porte un **fil**) et ne sont pas soumis au contrôle d'existence.
 /// Avis de conversation encore utile : il reste un message non lu pour ce destinataire, toujours autorisé à lire.
 /// Les autres avis passent.
 async fn avis_de_conversation_encore_utile(
@@ -898,6 +895,9 @@ async fn avis_de_conversation_encore_utile(
     Ok(utile)
 }
 
+/// Préfixes de `cle_dedup` des avis dont la source (`source_id`) est un **message** : avis d'un différé (`msg-avis:`),
+/// nouveau message à une famille (`msgfam:`) ou à une boîte (`msgboite:`). Les autres avis de messagerie ont une autre
+/// source (la relance « réponse attendue », `msgreponse:`, porte un **fil**) et ne sont pas soumis au contrôle d'existence.
 const PREFIXES_AVIS_DE_MESSAGE: &[&str] = &["msg-avis:", "msgfam:", "msgboite:"];
 
 #[derive(Clone)]

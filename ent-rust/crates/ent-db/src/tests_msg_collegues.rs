@@ -345,6 +345,27 @@ async fn col_avis_neutre_email_de_secours_annule_si_lu() {
     let e = envois(&ent, c.id, cpe.user_id).await;
     assert!(e.iter().any(|x| x.0 == "email" && x.1 == "simule"), "{e:?}");
 
+    // Message retiré avant l'échéance : son e-mail est annulé, et le message suivant en déclenche un autre.
+    ent.col_marquer_lu_for_actor(cpe, c.id, None).await.unwrap();
+    let nombre = |e: &[(String, String, String, String)], statut: &str| {
+        e.iter().filter(|x| x.0 == "email" && x.1 == statut).count()
+    };
+    let avant = envois(&ent, c.id, cpe.user_id).await;
+    let retire = ent
+        .col_ecrire_a(prof, c.id, texte("erreur"), maintenant)
+        .await
+        .unwrap();
+    ent.col_retirer_for_actor(prof, retire).await.unwrap();
+    expedier(&ent, maintenant + Duration::days(3)).await;
+    let e = envois(&ent, c.id, cpe.user_id).await;
+    assert_eq!(nombre(&e, "ignore"), nombre(&avant, "ignore") + 1, "{e:?}");
+    ent.col_ecrire_a(prof, c.id, texte("le bon"), maintenant)
+        .await
+        .unwrap();
+    expedier(&ent, maintenant + Duration::days(3)).await;
+    let e = envois(&ent, c.id, cpe.user_id).await;
+    assert_eq!(nombre(&e, "simule"), nombre(&avant, "simule") + 1, "{e:?}");
+
     // Salon ouvert : seuls les abonnés sont avisés.
     let s = ent
         .col_creer_salon_for_actor(prof, salon("Sorties", "tous", None, vec![]))

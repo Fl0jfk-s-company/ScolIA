@@ -128,10 +128,12 @@ impl ApiClient {
         &self,
         id: Uuid,
         limite: u32,
+        avant: Option<Uuid>,
     ) -> Result<Vec<MessageCollegue>, ApiError> {
+        let avant = avant.map(|a| format!("&avant={a}")).unwrap_or_default();
         self.appel(
             Methode::Get,
-            &format!("{BASE}/conversations/{id}/messages?limite={limite}"),
+            &format!("{BASE}/conversations/{id}/messages?limite={limite}{avant}"),
             None,
         )
         .await
@@ -190,11 +192,11 @@ impl ApiClient {
             .await?;
         Ok(())
     }
-    pub async fn collegues_lu(&self, conv: Uuid) -> Result<(), ApiError> {
+    pub async fn collegues_lu(&self, conv: Uuid, jusqua: Uuid) -> Result<(), ApiError> {
         self.appel_vide(
             Methode::Post,
             &format!("{BASE}/conversations/{conv}/lu"),
-            Some(json!({})),
+            Some(json!({ "message_id": jusqua })),
         )
         .await
     }
