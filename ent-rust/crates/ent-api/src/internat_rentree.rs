@@ -218,7 +218,8 @@ async fn saisir_voeux(
 
 #[derive(Debug, Deserialize)]
 struct ParAnneeEleve {
-    annee_id: Uuid,
+    /// Absente : l'année courante.
+    annee_id: Option<Uuid>,
     eleve_id: Uuid,
 }
 

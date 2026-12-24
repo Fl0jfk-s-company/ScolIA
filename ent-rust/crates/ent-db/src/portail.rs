@@ -378,7 +378,7 @@ impl PgEnt {
                     libelle: if plusieurs { format!("{prenom} · pas de cours aujourd'hui") } else { "Pas de cours aujourd'hui".into() },
                     detail: None,
                     ton: TonLigne::Neutre,
-                    lien: Some("/web/emploi-du-temps".into()),
+                    lien: Some("/web/edt/semaine".into()),
                 });
                 continue;
             }
@@ -403,11 +403,11 @@ impl PgEnt {
                 } else {
                     format!("{} {}", hhmm(c.heure_debut), c.matiere_libelle)
                 };
-                t.lignes.push(LignePortail { libelle, detail, ton, lien: Some("/web/emploi-du-temps".into()) });
+                t.lignes.push(LignePortail { libelle, detail, ton, lien: Some("/web/edt/semaine".into()) });
             }
         }
         t.etat = EtatTuile::Ok;
-        t.action = action("Emploi du temps", "/web/emploi-du-temps");
+        t.action = action("Emploi du temps", "/web/edt/semaine");
         Ok(Some(t))
     }
 

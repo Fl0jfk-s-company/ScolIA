@@ -426,51 +426,44 @@ fn SortiesGroupe(eleve: Uuid) -> impl IntoView {
 /// Le serveur ne propose que des camarades internes de la même classe et refuse tout autre choix.
 #[component]
 fn Voeux(eleve: Uuid) -> impl IntoView {
-    let annees = LocalResource::new(move || async move { session::client().annees_statut().await });
-    view! {
-        <section class="classe-section" aria-labelledby="fa-voeux">
-            <h2 id="fa-voeux">"Vœux de cohabitation"</h2>
-            <p class="texte-attenue">"Choisissez jusqu'à trois camarades de classe avec qui votre enfant aimerait partager sa chambre. C'est un souhait : l'internat décide de la répartition."</p>
-            {move || match annees.get() {
-                None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
-                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| annees.refetch())/> }.into_any(),
-                Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucune année scolaire n'est déclarée."</p> }.into_any(),
-                Some(Ok(l)) => {
-                    let defaut = l.iter().find(|a| a.courante).or(l.first()).map(|a| a.id.to_string()).unwrap_or_default();
-                    let choix = RwSignal::new(defaut);
-                    let options: Vec<(String, String)> = l.iter().map(|a| (a.id.to_string(), a.libelle.clone())).collect();
-                    view! {
-                        <Selection id="fa-voeux-annee" libelle="Année" valeur=choix options=options/>
-                        {move || match Uuid::parse_str(&choix.get()) {
-                            Ok(annee) => view! { <VoeuxAnnee annee=annee eleve=eleve/> }.into_any(),
-                            Err(_) => view! { <p class="texte-attenue">"Choisissez une année."</p> }.into_any(),
-                        }}
-                    }.into_any()
-                }
-            }}
-        </section>
-    }
-}
-
-#[component]
-fn VoeuxAnnee(annee: Uuid, eleve: Uuid) -> impl IntoView {
+    // La famille n'a pas accès au référentiel : le serveur choisit l'année courante et liste les années ouvertes.
+    let choix = RwSignal::new(String::new());
     let version = RwSignal::new(0u32);
     let vue = LocalResource::new(move || {
         let _ = version.get();
+        let annee = Uuid::parse_str(&choix.get()).ok();
         async move { session::client().internat_voeux_famille(annee, eleve).await }
     });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     view! {
+        <section class="classe-section" aria-labelledby="fa-voeux">
+        <h2 id="fa-voeux">"Vœux de cohabitation"</h2>
+        <p class="texte-attenue">"Choisissez jusqu'à trois camarades de classe avec qui votre enfant aimerait partager sa chambre. C'est un souhait : l'internat décide de la répartition."</p>
         {move || match vue.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement des camarades…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| vue.refetch())/> }.into_any(),
-            Some(Ok(v)) if v.camarades.is_empty() => view! { <p class="texte-attenue">"Aucun camarade de classe interne à proposer."</p> }.into_any(),
             Some(Ok(v)) => {
+                let annee = v.annee_id;
+                let selecteur = (v.annees.len() > 1).then(|| {
+                    let options: Vec<(String, String)> = v.annees.iter().map(|a| (a.id.to_string(), a.libelle.clone())).collect();
+                    let courant = RwSignal::new(annee.to_string());
+                    Effect::new(move |_| {
+                        let c = courant.get();
+                        if c != annee.to_string() {
+                            choix.set(c);
+                        }
+                    });
+                    view! { <Selection id="fa-voeux-annee" libelle="Année" valeur=courant options=options/> }
+                });
+                if v.camarades.is_empty() {
+                    return view! { {selecteur}<p class="texte-attenue">"Aucun camarade de classe interne à proposer."</p> }.into_any();
+                }
                 let mut options: Vec<(String, String)> = vec![(String::new(), "Aucun".to_string())];
                 options.extend(v.camarades.iter().map(|c| (c.eleve_id.to_string(), format!("{} {}", c.prenom, c.nom))));
                 let init = |i: usize| v.choisis.get(i).map(|u| u.to_string()).unwrap_or_default();
                 let (c1, c2, c3) = (RwSignal::new(init(0)), RwSignal::new(init(1)), RwSignal::new(init(2)));
                 view! {
+                    {selecteur}
                     <Selection id="fa-voeu-1" libelle="Premier choix" valeur=c1 options=options.clone()/>
                     <Selection id="fa-voeu-2" libelle="Deuxième choix" valeur=c2 options=options.clone()/>
                     <Selection id="fa-voeu-3" libelle="Troisième choix" valeur=c3 options=options/>
@@ -488,5 +481,6 @@ fn VoeuxAnnee(annee: Uuid, eleve: Uuid) -> impl IntoView {
             }
         }}
         <RetourEcriture ecriture=ecriture/>
+        </section>
     }
 }

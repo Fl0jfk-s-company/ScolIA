@@ -31,6 +31,7 @@ use uuid::Uuid;
 
 use crate::composants_metier::recherche_eleve::RechercheEleve;
 use crate::noyau::coquille::use_droits;
+use crate::noyau::droits::Droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -96,17 +97,29 @@ pub fn PageSuiviEleve() -> AnyView {
             .and_then(|s| Uuid::parse_str(&s).ok())
     };
     // Familles et élèves : lecture seule de ce qui est publié ; le serveur reste juge (lien « voir les notes »).
-    let d = use_droits().get_untracked();
-    if d.portail_famille || d.mes_absences {
-        return view! {
-            <Title text="Compétences"/>
-            {move || match id() {
-                Some(e) => view! { <VueFamille eleve=e/> }.into_any(),
-                None => view! { <EtatVide titre="Élève introuvable" message="Adresse invalide."/> }.into_any(),
-            }}
-        }
-        .into_any();
+    // Les droits sont vides tant que la session n'a pas répondu (ouverture directe de l'adresse) : on attend.
+    let droits = use_droits();
+    let famille = Memo::new(move |_| {
+        let d = droits.get();
+        (d != Droits::default()).then(|| d.portail_famille || d.mes_absences)
+    });
+    view! {
+        {move || match famille.get() {
+            None => view! { <Squelette lignes=5 libelle="Chargement…"/> }.into_any(),
+            Some(true) => view! {
+                <Title text="Compétences"/>
+                {move || match id() {
+                    Some(e) => view! { <VueFamille eleve=e/> }.into_any(),
+                    None => view! { <EtatVide titre="Élève introuvable" message="Adresse invalide."/> }.into_any(),
+                }}
+            }.into_any(),
+            Some(false) => suivi_personnel(id),
+        }}
     }
+    .into_any()
+}
+
+fn suivi_personnel(id: impl Fn() -> Option<Uuid> + Copy + Send + Sync + 'static) -> AnyView {
     // Le libellé suffit pour titrer l'écran : la fiche complète ne s'ouvre pas ici (elle journalise la consultation).
     let fiche = LocalResource::new(move || async move {
         match id() {
