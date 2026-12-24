@@ -37,6 +37,8 @@ pub fn libelle_domaine(d: &str) -> &'static str {
         "stages" => "Stages, sorties et examens",
         "personnel" => "Personnel",
         "listes" => "Listes et impressions",
+        "scolarite" => "Scolarité et courrier",
+        "finances" => "Frais de scolarité",
         _ => "Autres",
     }
 }
