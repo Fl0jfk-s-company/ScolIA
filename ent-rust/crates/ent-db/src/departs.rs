@@ -49,7 +49,7 @@ pub(crate) async fn preparer_tx(
         None => sqlx::query_scalar(
             "SELECT COALESCE(
                  (SELECT date_fin FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante LIMIT 1),
-                 CURRENT_DATE)",
+                 ent_aujourdhui_etab($1))",
         )
         .bind(etab)
         .fetch_one(&mut *conn)
@@ -133,6 +133,32 @@ impl PgEnt {
         } else {
             Err(EntDbError::Forbidden)
         }
+    }
+
+    /// Passe la fiche d'un statut à l'autre ; conflit si elle n'y est plus.
+    async fn depart_changer_statut(
+        &self,
+        etab: Uuid,
+        id: Uuid,
+        de: &str,
+        vers: &str,
+    ) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let r = sqlx::query(
+            "UPDATE ent_depart SET statut = $4 WHERE etablissement_id = $1 AND id = $2 AND statut = $3",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(de)
+        .bind(vers)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        if r.rows_affected() == 0 {
+            return Err(conflit());
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(())
     }
 
     /// Fiches en attente, puis confirmées (les plus récentes d'abord).
@@ -295,6 +321,9 @@ impl PgEnt {
         if statut != "prepare" {
             return Err(conflit());
         }
+        // La fiche est prise **avant** la sortie : si la famille revient au même instant sur son annonce, une seule des deux
+        // actions passe. Une sortie refusée la rend.
+        self.depart_changer_statut(etab, id, "prepare", "confirme").await?;
         let sortie = self
             .cloturer_scolarisation(
                 role,
@@ -314,11 +343,11 @@ impl PgEnt {
                 },
             )
             .await;
-        match sortie {
-            Ok(_) => {}
+        let sortie = match sortie {
+            Ok(_) => Ok(()),
             // Fiche sans scolarisation datée (reprise ancienne) : la sortie simple.
-            Err(EntDbError::ConflitDossier(m)) if m.starts_with("aucune scolarisation") => {
-                self.enregistrer_sortie_for_actor(
+            Err(EntDbError::ConflitDossier(m)) if m.starts_with("aucune scolarisation") => self
+                .enregistrer_sortie_for_actor(
                     etab,
                     actor,
                     role,
@@ -328,15 +357,18 @@ impl PgEnt {
                         motif: Some(b.motif_code.clone()),
                     },
                 )
-                .await?;
-            }
-            Err(e) => return Err(e),
+                .await
+                .map(|_| ()),
+            Err(e) => Err(e),
+        };
+        if let Err(e) = sortie {
+            self.depart_changer_statut(etab, id, "confirme", "prepare").await?;
+            return Err(e);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
-            "UPDATE ent_depart SET statut = 'confirme', date_depart = $3, etablissement_accueil = $4,
-                    traite_par = $5, traite_le = now()
-              WHERE etablissement_id = $1 AND id = $2 AND statut = 'prepare'",
+            "UPDATE ent_depart SET date_depart = $3, etablissement_accueil = $4, traite_par = $5, traite_le = now()
+              WHERE etablissement_id = $1 AND id = $2 AND statut = 'confirme'",
         )
         .bind(etab)
         .bind(id)

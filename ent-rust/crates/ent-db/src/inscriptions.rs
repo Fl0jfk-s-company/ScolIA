@@ -4224,7 +4224,7 @@ const SQL_A_RELANCER: &str = "SELECT lower(d.deposant_email) AS email, d.id,
     AND NOT EXISTS (SELECT 1 FROM ent_inscription_responsable r
                      WHERE r.etablissement_id = d.etablissement_id AND r.dossier_id = d.id
                        AND r.ne_pas_solliciter AND lower(r.email) = lower(d.deposant_email))
-  ORDER BY 1, 3, p.code";
+  ORDER BY 1, 3, d.id, p.code";
 
 /// Une famille à relancer : ses dossiers, et les pièces par enfant.
 struct Famille {
@@ -4362,13 +4362,25 @@ impl PgEnt {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
         self.exiger_secretariat_ouvert(etab).await?;
         let mut out = RelanceFamillesDto::default();
-        for f in self.familles_a_relancer(etab).await? {
+        for mut f in self.familles_a_relancer(etab).await? {
             if !b.emails.iter().any(|e| e.eq_ignore_ascii_case(&f.email)) {
                 continue;
             }
+            // Un dossier dont la personne est écartée (conflit d'intérêts) ne bloque pas les autres familles.
+            let mut suivis = Vec::new();
+            for (dossier, enfant) in f.dossiers.into_iter().zip(f.enfants) {
+                match self.refuser_si_ecarte(etab, actor, dossier).await {
+                    Ok(()) => suivis.push((dossier, enfant)),
+                    Err(EntDbError::Domain(domain_eleve::DomainError::NotFound)) => {}
+                    Err(e) => return Err(e),
+                }
+            }
+            if suivis.is_empty() {
+                continue;
+            }
+            (f.dossiers, f.enfants) = suivis.into_iter().unzip();
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             for (dossier, (_, pieces)) in f.dossiers.iter().zip(&f.enfants) {
-                self.refuser_si_ecarte(etab, actor, *dossier).await?;
                 sqlx::query(
                     "UPDATE ent_inscription_dossier SET derniere_relance_le = now(), updated_at = now()
                       WHERE etablissement_id = $1 AND id = $2",

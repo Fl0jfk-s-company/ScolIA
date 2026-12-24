@@ -10,9 +10,8 @@ use uuid::Uuid;
 async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
     assert_local_postgres_url(&url).expect("ENT_DATABASE_URL doit être locale");
-    let mut ent = PgEnt::connect(&url).await.expect("connect");
+    let ent = PgEnt::connect(&url).await.expect("connect");
     ent.migrate().await.expect("migrate");
-    ent.install_brain_p0();
     let cast = ent.seed_labo_cast().await.expect("seed cast");
     Some((ent, cast))
 }
@@ -126,7 +125,7 @@ async fn montee_triee_controle_et_reglages_repris() {
     let conseil = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_conseil_classe (id, etablissement_id, classe, classe_id, periode_id, periode_libelle, jour, heure, created_by_user_id)
-         VALUES ($1,$2,'4B',$3,$4,'T1',CURRENT_DATE,'18:00',$5)",
+         VALUES ($1,$2,'4B',$3,$4,'T1',ent_aujourdhui_etab($2),'18:00',$5)",
     )
     .bind(conseil)
     .bind(e)

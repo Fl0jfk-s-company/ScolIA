@@ -912,6 +912,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_dem_repro_site_reglage", "demandes", Portee::Etablissement),
     t("ent_dem_routage_regle", "demandes", Portee::Etablissement),
     t("ent_dem_valeur", "demandes", Portee::Etablissement).perso().export(),
+    t("ent_depart", "dossier_eleve", Portee::Etablissement).perso().export(),
+    t("ent_depart_ligne", "dossier_eleve", Portee::Etablissement).perso().export(),
     // Contre-revue du pilote (passe 6, M-B) : archive des devoirs de l'ancienne grille (classe, titre, date, auteur) : SANS
     // `eleve_id`, elle couvre tous les devoirs de l'établissement, publiés ou non. L'exporter livrerait à un élève les devoirs
     // des autres classes et des devoirs jamais publiés : hors export. Le devoir d'une note publiée est déjà rendu par
@@ -1095,8 +1097,6 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_edt_voeu_journal", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_eleve", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_eleve_bourse", "finances", Portee::Etablissement).perso().export(),
-    t("ent_depart", "dossier_eleve", Portee::Etablissement).perso().export(),
-    t("ent_depart_ligne", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_eleve_capacite", "dossier_eleve", Portee::Etablissement).perso().fichiers(Fichiers::Reference).export(),
     t("ent_eleve_compte", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_eleve_confidentialite", "dossier_eleve", Portee::Etablissement).perso().export(),

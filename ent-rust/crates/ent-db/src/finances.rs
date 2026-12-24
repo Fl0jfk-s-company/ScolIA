@@ -2626,16 +2626,29 @@ async fn retirer_lignes_annuelles_en_brouillon(
     annee: &str,
     eleve_id: Uuid,
 ) -> Result<i64, EntDbError> {
-    let prefixe = format!("annuel:{annee}%");
+    retirer_lignes_en_brouillon(conn, etab, eleve_id, &format!("annuel:{annee}%"), None).await
+}
+
+/// Retire les lignes **en brouillon** d'un élève dont la clé suit `prefixe` (pièces de l'année `annee` si elle est donnée),
+/// recalcule les totaux et supprime les brouillons devenus vides.
+async fn retirer_lignes_en_brouillon(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve_id: Uuid,
+    prefixe: &str,
+    annee: Option<&str>,
+) -> Result<i64, EntDbError> {
     let factures: Vec<Uuid> = sqlx::query_scalar(
         "DELETE FROM ent_fac_ligne l USING ent_fac_facture f
           WHERE f.id = l.facture_id AND f.statut = 'brouillon' AND l.etablissement_id = $1
             AND l.eleve_id = $2 AND l.source_cle LIKE $3
+            AND ($4::text IS NULL OR f.annee_scolaire = $4)
          RETURNING l.facture_id",
     )
     .bind(etab)
     .bind(eleve_id)
-    .bind(&prefixe)
+    .bind(prefixe)
+    .bind(annee)
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
@@ -2699,6 +2712,90 @@ pub(crate) async fn facturer_desistement(
         })
         .collect();
     inserer_avoirs(conn, etab, Some(annee), "désistement", avoirs, actor, causalite).await
+}
+
+/// Une famille qui s'était désistée revient et le dossier est de nouveau validé. Les lignes annuelles d'origine existent toujours :
+/// la facturation annuelle ne les reposerait pas, et l'année resterait créditée. L'avoir de désistement encore en brouillon est donc
+/// supprimé ; ce qu'un avoir **déjà émis** a rendu est refacturé (une ligne par ligne d'avoir, une seule fois).
+pub(crate) async fn retablir_apres_desistement(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    annee: &str,
+    eleve_id: Uuid,
+    actor: Option<Uuid>,
+    causalite: Causalite,
+) -> Result<(), EntDbError> {
+    retirer_lignes_en_brouillon(conn, etab, eleve_id, "desistement:%", Some(annee)).await?;
+    let rendues: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT l.id, f.foyer_id FROM ent_fac_ligne l
+           JOIN ent_fac_facture f ON f.id = l.facture_id AND f.etablissement_id = l.etablissement_id
+          WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND f.annee_scolaire = $3
+            AND f.type_piece = 'avoir' AND f.statut <> 'brouillon' AND l.source_cle LIKE 'desistement:%'
+            AND NOT EXISTS (SELECT 1 FROM ent_fac_ligne x
+                             WHERE x.etablissement_id = $1 AND x.source_cle = 'annuel:' || $3 || ':retabli:' || l.id::text)
+          ORDER BY f.foyer_id, l.id",
+    )
+    .bind(etab)
+    .bind(eleve_id)
+    .bind(annee)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let mut par_foyer: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
+    for (ligne, foyer) in rendues {
+        par_foyer.entry(foyer).or_default().push(ligne);
+    }
+    for (foyer, lignes) in par_foyer {
+        verrou_foyer(conn, etab, foyer).await?;
+        let facture = piece_brouillon(
+            conn,
+            etab,
+            foyer,
+            "facture",
+            "evenement",
+            Some(annee),
+            None,
+            "Réinscription rétablie",
+            actor,
+            causalite,
+        )
+        .await?;
+        let creees = sqlx::query(
+            "INSERT INTO ent_fac_ligne (id, etablissement_id, facture_id, eleve_id, libelle, quantite,
+                    montant_unitaire_centimes, source_cle, categorie, article_id, periode_debut, periode_fin)
+             SELECT gen_random_uuid(), $1, $2, a.eleve_id, 'Réinscription rétablie — ' || o.libelle, 1,
+                    -(a.quantite::bigint * a.montant_unitaire_centimes),
+                    'annuel:' || $4 || ':retabli:' || a.id::text, o.categorie, o.article_id, a.periode_debut, a.periode_fin
+               FROM ent_fac_ligne a
+               JOIN ent_fac_ligne o ON o.id = a.ligne_origine_id AND o.etablissement_id = a.etablissement_id
+              WHERE a.etablissement_id = $1 AND a.id = ANY($3)
+             ON CONFLICT (etablissement_id, source_cle) WHERE source_cle IS NOT NULL DO NOTHING",
+        )
+        .bind(etab)
+        .bind(facture)
+        .bind(&lignes)
+        .bind(annee)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        recalculer_total(conn, etab, facture).await?;
+        if creees > 0 {
+            publier_finance(
+                conn,
+                etab,
+                types::FAC_LIGNE_AJOUTEE,
+                AggregateKind::Facture,
+                facture,
+                None,
+                json!({ "foyer_id": foyer, "lignes": creees, "type_piece": "facture" }),
+                actor,
+                causalite,
+            )
+            .await?;
+        }
+    }
+    Ok(())
 }
 
 async fn annees_facturees(
