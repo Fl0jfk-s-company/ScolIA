@@ -210,7 +210,7 @@ pub struct AnnoncerRetard {
     pub declarant_nom: Option<String>,
 }
 
-const COLONNES_SITUATION: &str = "id, eleve_id, nature, debut_jour, debut_heure, fin_jour, fin_heure,
+pub(crate) const COLONNES_SITUATION: &str = "id, eleve_id, nature, debut_jour, debut_heure, fin_jour, fin_heure,
     heure_arrivee_prevue, source, lieu_code, etat";
 
 // ── Calcul pur du pré-remplissage ───────────────────────────────────────────────────────────

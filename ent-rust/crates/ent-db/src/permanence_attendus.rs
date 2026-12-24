@@ -2,6 +2,7 @@
 //! heure (cours annulés compris) et que l'établissement attend, selon leur journée et leur autorisation
 //! de sortie. La liste est une proposition : le surveillant la corrige en faisant l'appel.
 
+use crate::assiduite_as2::{meilleure_situation, SituationAsd, COLONNES_SITUATION};
 use crate::service::{EntDbError, PgEnt};
 use crate::structure_etab::structure::parametre;
 use crate::tenant_tx::TenantTx;
@@ -32,6 +33,12 @@ pub fn attendu(j: Journee, sorties: [bool; 3], externe_au_dejeuner: bool, midi: 
         (true, false) if !sorties[2] => Some("fin"),
         _ => None,
     }
+}
+
+/// Situations qui mettent l'élève hors de la permanence. Un retard annoncé ou une exclusion de cours l'y
+/// laissent attendu.
+pub fn est_ailleurs(nature: &str) -> bool {
+    !matches!(nature, "retard_annonce" | "exclusion_cours" | "exclusion_inclusion")
 }
 
 #[derive(sqlx::FromRow)]
@@ -89,7 +96,44 @@ impl PgEnt {
         .map_err(db)?;
         let apres_midi = parametre(&mut tx, etab, "sorties.apres_midi_debut").await?;
         let midi_debut = parametre(&mut tx, etab, "sorties.midi_debut").await?;
-        drop(tx);
+        // Absence annoncée, voyage, stage, entreprise, examen, sortie accordée, exclusion : on ne cherche pas un
+        // élève qu'on sait ailleurs. Mêmes sources que le pré-remplissage de l'appel.
+        let candidats: Vec<Uuid> = lignes.iter().map(|l| l.id).collect::<HashSet<_>>().into_iter().collect();
+        crate::assiduite_attendus::synchroniser(&mut tx, etab, jour, &candidats).await?;
+        let sql = format!(
+            "SELECT {COLONNES_SITUATION} FROM ent_asd_situation
+              WHERE etablissement_id = $1 AND etat = 'active' AND debut_jour <= $2 AND fin_jour >= $2
+                AND eleve_id = ANY($3)"
+        );
+        let situations: Vec<SituationAsd> = sqlx::query_as(&sql)
+            .bind(etab)
+            .bind(jour)
+            .bind(&candidats)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+        let exclus: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT eleve_id FROM ent_dis_etat_attendu
+              WHERE etablissement_id = $1 AND eleve_id = ANY($3) AND annule_le IS NULL AND debut <= $2 AND fin >= $2
+                AND etat IN ('exclu_etablissement', 'mesure_conservatoire', 'acces_suspendu')",
+        )
+        .bind(etab)
+        .bind(jour)
+        .bind(&candidats)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let mut ailleurs: HashSet<Uuid> = exclus.into_iter().collect();
+        let mut par_eleve: HashMap<Uuid, Vec<SituationAsd>> = HashMap::new();
+        for s in situations.into_iter().filter(|s| est_ailleurs(&s.nature)) {
+            par_eleve.entry(s.eleve_id).or_default().push(s);
+        }
+        for (id, l) in &par_eleve {
+            if meilleure_situation(l, jour, debut, fin).is_some() {
+                ailleurs.insert(*id);
+            }
+        }
         let heure = |v: &serde_json::Value, defaut: (u32, u32)| {
             v.as_str()
                 .and_then(|s| NaiveTime::parse_from_str(s, "%H:%M").ok())
@@ -109,7 +153,7 @@ impl PgEnt {
         let mut deja: HashSet<Uuid> = HashSet::new();
         let mut out = Vec::new();
         for (id, (l, j)) in eleves {
-            if j.en_cours || !(j.avant || j.apres) || !deja.insert(id) {
+            if ailleurs.contains(&id) || j.en_cours || !(j.avant || j.apres) || !deja.insert(id) {
                 continue;
             }
             let externe = l.regime.as_deref().and_then(RegimeCode::depuis_texte) == Some(RegimeCode::Externe);
@@ -145,6 +189,15 @@ impl PgEnt {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn un_eleve_connu_ailleurs_n_est_pas_cherche() {
+        for n in ["declaration", "sortie", "pfmp", "examen", "autorisation", "localisation"] {
+            assert!(est_ailleurs(n), "{n}");
+        }
+        assert!(!est_ailleurs("retard_annonce"));
+        assert!(!est_ailleurs("exclusion_cours"));
+    }
 
     #[test]
     fn attendu_selon_la_journee_et_l_accord() {

@@ -785,3 +785,20 @@ async fn accord_perime_le_recap_dit_comme_le_portail() {
     let revue = ent.autorisations_a_revoir_for_actor(etab, cpe, "cpe").await.unwrap();
     assert!(revue.iter().any(|a| a.eleve_id == lea && a.raison == "annee"), "{revue:?}");
 }
+
+/// Permanence (EQ084) : la liste se calcule (emploi du temps, absences connues, exclusions) sans erreur.
+#[tokio::test]
+async fn permanence_se_calcule() {
+    let Some((ent, cast, _)) = labo().await else {
+        return;
+    };
+    let h = |h| chrono::NaiveTime::from_hms_opt(h, 0, 0).unwrap();
+    let jour = chrono::Utc::now().date_naive();
+    ent.permanence_attendus_for_actor(cast.etablissement_id, cast.cpe.user_id, "cpe", jour, h(10), h(11))
+        .await
+        .unwrap();
+    let prof = ent
+        .permanence_attendus_for_actor(cast.etablissement_id, cast.prof.user_id, "prof", jour, h(10), h(11))
+        .await;
+    assert!(prof.is_err());
+}
