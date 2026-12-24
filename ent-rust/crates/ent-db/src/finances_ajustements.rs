@@ -278,7 +278,12 @@ impl PgEnt {
                         article_id,
                         article,
                         montant_annuel_centimes: Some(f.2),
-                        raison: format!("Corrigé à la main : {}", f.3),
+                        // Un tarif corrigé sur un article que le régime n'appelle pas ne sera pas facturé : le dire.
+                        raison: if du {
+                            format!("Corrigé à la main : {}", f.3)
+                        } else {
+                            format!("Corrigé à la main : {} (non facturé : le régime de l'élève n'appelle pas cet article)", f.3)
+                        },
                         forcage_id: Some(f.0),
                     });
                 }
