@@ -164,7 +164,6 @@ use ent_auth::{
     Passkey, PasskeyAuthentication, PasskeyEngine, PasskeyError, PasskeyRegistration,
     PublicKeyCredential, RegisterPublicKeyCredential, Role, SecretBox, SecretBoxError,
 };
-use ent_brain::BrainP0;
 use crate::outbox::{Causalite, ConfigDistribution, Distributeur, Publier};
 use crate::reactions::{consommateurs_standard, NotificationInterne};
 use ent_events::{types, AggregateKind, EventHandler, MetierEvent, MetierEventDraft};
@@ -728,17 +727,6 @@ impl PgEnt {
         }
 
         Ok(sondes)
-    }
-
-    pub fn install_brain_p0(&mut self) -> &BrainP0 {
-        let brain = BrainP0::install();
-        self.events.register_handler(brain.runtime.clone());
-        self.brain = Some(brain);
-        self.brain.as_ref().expect("brain just installed")
-    }
-
-    pub fn brain(&self) -> Option<&BrainP0> {
-        self.brain.as_ref()
     }
 
     /// Distributeur de l'outbox (socle 2, S2-0) avec les consommateurs standard
@@ -18331,8 +18319,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             if facture.statut == FactureStatut::Brouillon {
                 return Ok(false);
             }
-            let foyers = self.foyer_ids_finances(etablissement_id, actor_user_id).await?;
-            return Ok(foyers.contains(&facture.foyer_id));
+            let lisibles = self
+                .factures_lisibles_famille(etablissement_id, actor_user_id, &[(facture.id, facture.foyer_id)])
+                .await?;
+            return Ok(lisibles.contains(&facture.id));
         }
         Ok(false)
     }
@@ -18493,10 +18483,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 // Un élève qui n'est pas payeur n'a aucune route financière (R-F8, FD-15).
                 return Err(EntDbError::Forbidden);
             }
-            return Ok(self
+            let factures = self
                 .facturation
                 .list_factures_foyers(etablissement_id, &foyers, true)
-                .await?);
+                .await?;
+            let pieces: Vec<(Uuid, Uuid)> = factures.iter().map(|f| (f.id, f.foyer_id)).collect();
+            let lisibles = self.factures_lisibles_famille(etablissement_id, actor_user_id, &pieces).await?;
+            return Ok(factures.into_iter().filter(|f| lisibles.contains(&f.id)).collect());
         }
         Err(EntDbError::Forbidden)
     }
@@ -18609,10 +18602,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 // Un élève qui n'est pas payeur n'a aucune route financière (R-F8, FD-15).
                 return Err(EntDbError::Forbidden);
             }
-            return Ok(self
+            let quittances = self
                 .facturation
                 .list_quittances_foyers(etablissement_id, &foyers)
-                .await?);
+                .await?;
+            let pieces: Vec<(Uuid, Uuid)> = quittances.iter().map(|q| (q.facture_id, q.foyer_id)).collect();
+            let lisibles = self.factures_lisibles_famille(etablissement_id, actor_user_id, &pieces).await?;
+            return Ok(quittances.into_iter().filter(|q| lisibles.contains(&q.facture_id)).collect());
         }
         Err(EntDbError::Forbidden)
     }

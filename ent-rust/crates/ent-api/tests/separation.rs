@@ -279,7 +279,8 @@ fn jouer_impl(domaine: &str, specs: &[Spec], doubles: Option<&[Double]>) {
 /// scolaire, carnet, journal, fils). Les autres personnels gardent l'établissement.
 const GESTION_HORS_PROF: &[Acteur] = &[Admin, Direction, Administratif, Cpe];
 /// Les huit profils de personnel du jeu de labo (tous ont une fiche) : seuls eux reçoivent une réponse ; familles et élèves sont refusés.
-const ESPACES_PERSONNELS: &[Acteur] = &Acteur::STAFF;
+/// Lot ET2b : l'élève utilise les espaces de cours dont il est membre (liste, quota, badge) ; les familles n'ont rien.
+const ESPACES_UTILISATEURS: &[Acteur] = &[Admin, Direction, Administratif, Cpe, Prof, Compta, Infirmiere, Psy, Eleve];
 const STAFF_HORS_PROF: &[Acteur] = &[Admin, Direction, Administratif, Cpe, Compta, Infirmiere, Psy];
 const STAFF: &[Acteur] = &Acteur::STAFF;
 const TOUS: &[Acteur] = &Acteur::TOUS;
@@ -2561,12 +2562,15 @@ fn specs_domaine_espaces() -> Vec<Spec> {
         ("espaces-telechargement-inconnu", format!("/espaces/elements/{INCONNU}/telechargement")),
         ("espaces-apercu-inconnu", format!("/espaces/elements/{INCONNU}/apercu")),
         ("espaces-partages-de-inconnu", format!("/espaces/partages?element_id={INCONNU}")),
+        // Lot ET2 : espaces de cours.
+        ("espaces-cours-membres-inconnu", format!("/espaces/{INCONNU}/cours/membres")),
+        ("espaces-cours-historique-inconnu", format!("/espaces/{INCONNU}/cours/membres/historique")),
     ];
     let mut v = vec![
-        lire("espaces-liste", "/espaces", ESPACES_PERSONNELS, ESPACES_PERSONNELS),
-        lire("espaces-quota", "/espaces/quota", ESPACES_PERSONNELS, ESPACES_PERSONNELS),
-        lire("espaces-badge", "/espaces/invitations/non-vues", ESPACES_PERSONNELS, ESPACES_PERSONNELS),
-        lire("espaces-partages-avec-moi", "/espaces/partages/avec-moi", ESPACES_PERSONNELS, ESPACES_PERSONNELS),
+        lire("espaces-liste", "/espaces", ESPACES_UTILISATEURS, ESPACES_UTILISATEURS),
+        lire("espaces-quota", "/espaces/quota", ESPACES_UTILISATEURS, ESPACES_UTILISATEURS),
+        lire("espaces-badge", "/espaces/invitations/non-vues", ESPACES_UTILISATEURS, ESPACES_UTILISATEURS),
+        lire("espaces-partages-avec-moi", "/espaces/partages/avec-moi", ESPACES_UTILISATEURS, ESPACES_UTILISATEURS),
     ];
     for (nom, chemin) in par_id {
         // `lire` exige des `&'static str` : on fuit volontairement ces quelques chaînes de test (durée du processus).

@@ -435,8 +435,16 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
     ) -> Result<(Vec<String>, Option<i32>), EntDbError> {
-        use chrono::Datelike;
         self.exiger_import(etab, actor, role).await?;
+        self.contexte_uai_annee(etab).await
+    }
+
+    /// UAI des sites actifs et millésime de l'année courante (garde-fous des imports nationaux).
+    pub(crate) async fn contexte_uai_annee(
+        &self,
+        etab: Uuid,
+    ) -> Result<(Vec<String>, Option<i32>), EntDbError> {
+        use chrono::Datelike;
         let uai: Vec<(String,)> = sqlx::query_as(
             "SELECT uai FROM ent_site WHERE etablissement_id = $1 AND actif AND uai IS NOT NULL AND btrim(uai) <> ''",
         )
