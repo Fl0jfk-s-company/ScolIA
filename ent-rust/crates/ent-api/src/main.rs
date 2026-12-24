@@ -375,6 +375,21 @@ async fn run_api() {
             }
         });
     }
+    // Socle 36 (SO3, R-SOC35) : une préoccupation non prise en charge dans le délai de l'établissement devient
+    // visible de la cellule de protection. Idempotent.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                match ent.preoccupations_escalader_tache().await {
+                    Ok(n) if n > 0 => tracing::info!(paliers = n, "préoccupations escaladées"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("escalade des préoccupations : {e}"),
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(600)).await;
+            }
+        });
+    }
     // Socle 12 (AS4) : arrêt du décompte du mois terminé, au jour métier de chaque établissement. Idempotent :
     // un mois déjà arrêté n'est jamais réécrit, la tâche peut tourner à chaque passage.
     {

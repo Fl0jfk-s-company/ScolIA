@@ -795,4 +795,26 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(r.rows_affected())
     }
+
+    /// Passage du worker : escalade les préoccupations non prises dans chaque établissement qui en a.
+    /// Rien n'est notifié (R-SOC6) : la préoccupation devient visible de la cellule de protection.
+    pub async fn preoccupations_escalader_tache(&self) -> Result<u64, EntDbError> {
+        let etabs: Vec<(Uuid,)> = crate::tenant_tx::lire_par_etablissement(
+            self.pool(),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("suivi_preoccupations_escalade"),
+            "SELECT DISTINCT p.etablissement_id FROM ent_sui_preoccupation p
+              WHERE NOT EXISTS (SELECT 1 FROM ent_sui_preoccupation_prise pr WHERE pr.preoccupation_id = p.id)",
+        )
+        .await
+        .map_err(db)?;
+        let borne = crate::service::etablissements_du_test();
+        let mut total = 0;
+        for (etab,) in etabs {
+            if borne.as_ref().is_some_and(|b| !b.contains(&etab)) {
+                continue;
+            }
+            total += self.preoccupations_escalader(etab).await?;
+        }
+        Ok(total)
+    }
 }

@@ -14,6 +14,7 @@
 //!
 //! Tout accès passe par `TenantTx` (RLS de l'établissement) ; une référence d'un autre établissement est introuvable.
 
+use crate::notif_modules::{notifier_comptes, Avis};
 use crate::outbox::Publier;
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
@@ -1248,6 +1249,21 @@ impl PgEnt {
                 acteur,
             )
             .await?;
+            // DI04 : la direction et les CPE (ceux qui traitent les incidents) sont prévenus tout de suite.
+            let mut equipe = self
+                .porteurs_du_droit_conn(&mut tx, etab, Action::DisciplineIncidentsTraiter)
+                .await?;
+            equipe.retain(|u| *u != acteur);
+            let avis = Avis {
+                etablissement_id: etab,
+                kind: "discipline.incident_grave",
+                titre: "Incident grave signalé",
+                corps: "Ouvrez la file des incidents dans ScolIA pour le traiter.",
+                eleve_id: None,
+                objet_id: id,
+                cle: format!("discipline:incident:{id}"),
+            };
+            notifier_comptes(&mut tx, &avis, &equipe).await?;
         }
         tx.commit().await.map_err(db)?;
         Ok(IncidentDeclare {

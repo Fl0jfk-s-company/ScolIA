@@ -226,6 +226,9 @@ async fn escalade_idempotente_et_rien_n_est_echu() {
     )
     .await
     .unwrap();
+    // Le passage du worker parcourt les établissements sans rien poser avant l'échéance.
+    crate::service::borner_au_test(etab);
+    assert_eq!(ent.preoccupations_escalader_tache().await.unwrap(), 0);
     // Rien n'est échu : aucun palier, et le rappel ne change rien.
     assert_eq!(ent.preoccupations_escalader(etab).await.unwrap(), 0);
     assert_eq!(ent.preoccupations_escalader(etab).await.unwrap(), 0);
