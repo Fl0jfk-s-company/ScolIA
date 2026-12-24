@@ -133,6 +133,7 @@ mod absences_boursiers;
 mod alertes_suivi;
 mod appel_hors_ligne;
 mod automatismes;
+mod transversaux;
 mod dispenses_presence;
 mod dossier_annuel;
 pub mod internat;

@@ -71,6 +71,7 @@ pub const MES_DOCUMENTS: &str = "/web/mes-documents";
 /// Style, couleur et logo des documents (socle 7) : `documents.modeles.parametrer`.
 pub const IDENTITE_DOCUMENTS: &str = "/web/documents/identite";
 pub const AUTOMATISMES: &str = "/web/automatismes";
+pub const TRANSVERSAUX: &str = "/web/transversaux";
 /// Activités périscolaires et transports (socle 43, lots P0 et T0).
 pub const PERISCOLAIRE: &str = "/web/periscolaire";
 pub const ACTIVITES_ENFANT: &str = "/web/activites-enfant";
@@ -753,6 +754,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             "Trombinoscope et fiches d'urgence",
             IMPRIMES,
             NomIcone::Messages,
+        ));
+    }
+    if droits.personnel {
+        v.push(entree(
+            "Enseignements transversaux",
+            TRANSVERSAUX,
+            NomIcone::Agenda,
         ));
     }
     if droits.personnel && moteur.a("automatismes.lire") {
