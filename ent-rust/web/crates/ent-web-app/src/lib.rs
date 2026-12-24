@@ -196,6 +196,8 @@ pub fn App() -> impl IntoView {
                         // Socle 22, lots C2 et C3a : positionnements et synthèses de période d'un élève.
                         <Route path=path!("competences/eleves") view=modules::competences_suivi::PageChoixEleve/>
                         <Route path=path!("competences/eleves/:id") view=modules::competences_suivi::PageSuiviEleve/>
+                        // Socle 31 (AU2) : ce que ScolIA fait automatiquement.
+                        <Route path=path!("automatismes") view=modules::automatismes::PageAutomatismes/>
                     </ParentRoute>
                     <Route path=path!("amenagements") view=modules::amenagements::PageAmenagements/>
                     <Route path=path!("sante-enfant") view=modules::sante_famille::PageSanteEnfant/>

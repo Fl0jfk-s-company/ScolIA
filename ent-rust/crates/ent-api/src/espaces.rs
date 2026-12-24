@@ -19,6 +19,7 @@ use ent_db::espaces::{
     InvitationsNonVues, LienTelechargement, LigneCorbeille, LigneJournal, ModifEspace, NouveauMembre, NouvelEspace, PartageRecu,
     PartageVue, QuotaEspace, ReponseDepot, ResultatDepot, VersionVue, DossierVue,
 };
+use ent_db::espaces_cours::{CibleAncree, ModeRepartition, NouveauGroupe, LigneHistoriqueMembre, MembreEffectifVue, VisibiliteArrivant};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -54,6 +55,7 @@ pub fn routes() -> Router<AppState> {
         .route("/espaces/dossiers/{dossier_id}/renommer", post(renommer_dossier))
         .route("/espaces/dossiers/{dossier_id}/deplacer", post(deplacer_dossier))
         .route("/espaces/dossiers/{dossier_id}/corbeille", post(corbeille_dossier))
+        .route("/espaces/dossiers/{dossier_id}/regle", post(regle_dossier))
         .route("/espaces/elements/{element_id}/renommer", post(renommer_element))
         .route("/espaces/elements/{element_id}/deplacer", post(deplacer_element))
         .route("/espaces/elements/{element_id}/corbeille", post(corbeille_element))
@@ -73,6 +75,127 @@ pub fn routes() -> Router<AppState> {
         .route("/espaces/{espace_id}/dossiers", post(creer_dossier))
         .route("/espaces/{espace_id}/depots", post(demander_depot))
         .route("/espaces/{espace_id}/corbeille", get(corbeille_lister).delete(vider_corbeille))
+        // Espaces de cours (lot ET2 : ETR-101, 102, 108, 109, 140 à 147).
+        .route("/espaces/{espace_id}/cours/ouvrir", post(cours_ouvrir))
+        .route("/espaces/{espace_id}/cours/archiver", post(cours_archiver))
+        .route("/espaces/{espace_id}/cours/rouvrir", post(cours_rouvrir))
+        .route("/espaces/{espace_id}/cours/membres", get(cours_membres).post(cours_membre_ajouter))
+        .route("/espaces/{espace_id}/cours/membres/historique", get(cours_historique))
+        .route("/espaces/{espace_id}/cours/membres/{personne_id}", delete(cours_membre_retirer))
+        .route("/espaces/{espace_id}/cours/membres/{personne_id}/role", post(cours_membre_role))
+        .route("/espaces/{espace_id}/cours/transfert", post(cours_transferer))
+        .route("/espaces/{espace_id}/cours/arrivants", post(cours_arrivants))
+        .route("/espaces/{espace_id}/cours/reconduire", post(cours_reconduire))
+        // Groupes d'élèves dans un espace de cours (lot ET3 : ETR-103, ETR-104).
+        .route("/espaces/{espace_id}/groupes/apercu", post(groupes_apercu))
+        .route("/espaces/{espace_id}/groupes", post(groupes_creer))
+        .route("/espaces/ancres", post(ancre_creer))
+        .route("/espaces/projets", post(projet_creer))
+}
+
+// ───────────────────────── Espaces de cours (ET2) ─────────────────────────
+
+#[derive(Debug, Deserialize, Default)]
+struct Ouverture {
+    #[serde(default)]
+    date: Option<NaiveDate>,
+}
+
+async fn cours_ouvrir(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, body: Option<Json<Ouverture>>) -> Res<Json<NaiveDate>> {
+    let o = body.map(|Json(o)| o).unwrap_or_default();
+    s.ent.espaces_cours_ouvrir(se.etablissement_id, se.user_id, &se.role, id, o.date, Utc::now()).await.map(Json).map_err(map_db)
+}
+
+async fn cours_archiver(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    s.ent.espaces_cours_archiver(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn cours_rouvrir(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    s.ent.espaces_cours_rouvrir(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn cours_membres(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<MembreEffectifVue>>> {
+    s.ent.espaces_cours_membres(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map(Json).map_err(map_db)
+}
+
+async fn cours_historique(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<LigneHistoriqueMembre>>> {
+    s.ent.espaces_cours_historique_membres(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map(Json).map_err(map_db)
+}
+
+async fn cours_membre_ajouter(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(m): Json<NouveauMembre>) -> Res<StatusCode> {
+    s.ent.espaces_cours_membre_ajouter(se.etablissement_id, se.user_id, &se.role, id, m, Utc::now()).await.map(|_| StatusCode::CREATED).map_err(map_db)
+}
+
+#[derive(Debug, Deserialize)]
+struct MotifRetrait {
+    motif: String,
+}
+
+async fn cours_membre_retirer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path((id, personne)): Path<(Uuid, Uuid)>,
+    Query(m): Query<MotifRetrait>,
+) -> Res<StatusCode> {
+    s.ent
+        .espaces_cours_membre_retirer(se.etablissement_id, se.user_id, &se.role, id, personne, &m.motif, Utc::now())
+        .await
+        .map(|_| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+#[derive(Debug, Deserialize)]
+struct NouveauRole {
+    role: ent_db::espaces::RoleEspace,
+}
+
+async fn cours_membre_role(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path((id, personne)): Path<(Uuid, Uuid)>,
+    Json(r): Json<NouveauRole>,
+) -> Res<StatusCode> {
+    s.ent
+        .espaces_cours_membre_role(se.etablissement_id, se.user_id, &se.role, id, personne, r.role, Utc::now())
+        .await
+        .map(|_| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+#[derive(Debug, Deserialize)]
+struct VersPersonne {
+    personne_id: Uuid,
+}
+
+async fn cours_transferer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(v): Json<VersPersonne>) -> Res<StatusCode> {
+    s.ent
+        .espaces_cours_transferer(se.etablissement_id, se.user_id, &se.role, id, v.personne_id, Utc::now())
+        .await
+        .map(|_| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+#[derive(Debug, Deserialize)]
+struct ArrivantsBody {
+    depuis_arrivee: bool,
+}
+
+async fn cours_arrivants(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<ArrivantsBody>) -> Res<StatusCode> {
+    let v = if b.depuis_arrivee { VisibiliteArrivant::DepuisArrivee } else { VisibiliteArrivant::DepuisRentree };
+    s.ent
+        .espaces_cours_visibilite_arrivant(se.etablissement_id, se.user_id, &se.role, id, v, Utc::now())
+        .await
+        .map(|_| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+#[derive(Debug, Deserialize)]
+struct Reconduction {
+    source_id: Uuid,
+}
+
+async fn cours_reconduire(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(r): Json<Reconduction>) -> Res<Json<usize>> {
+    s.ent.espaces_cours_reconduire(se.etablissement_id, se.user_id, &se.role, r.source_id, id, Utc::now()).await.map(Json).map_err(map_db)
 }
 
 // ───────────────────────── Espaces ─────────────────────────
@@ -481,4 +604,60 @@ async fn modifier_fin(State(s): State<AppState>, se: EntSession, Path(id): Path<
 
 async fn quitter_partage(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
     s.ent.espaces_partage_quitter(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+// ───────────────────────── Règles de dossier (lot ET3) ─────────────────────────
+
+#[derive(Debug, Deserialize)]
+struct ReglePosee {
+    regle: String,
+}
+
+async fn regle_dossier(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(r): Json<ReglePosee>) -> Res<StatusCode> {
+    s.ent.espaces_dossier_regle(se.etablissement_id, se.user_id, &se.role, id, &r.regle, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+#[derive(Debug, Deserialize)]
+struct ApercuGroupes {
+    nombre: usize,
+    mode: ModeRepartition,
+}
+
+async fn groupes_apercu(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<ApercuGroupes>) -> Res<Json<Vec<Vec<MembreEffectifVue>>>> {
+    s.ent.espaces_groupes_apercu(se.etablissement_id, se.user_id, &se.role, id, b.nombre, b.mode, Utc::now()).await.map(Json).map_err(map_db)
+}
+
+async fn groupes_creer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(g): Json<Vec<NouveauGroupe>>) -> Res<(StatusCode, Json<Vec<Uuid>>)> {
+    s.ent.espaces_groupes_creer(se.etablissement_id, se.user_id, &se.role, id, g, Utc::now()).await.map(|v| (StatusCode::CREATED, Json(v))).map_err(map_db)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", content = "id", rename_all = "snake_case")]
+enum CibleAncreeCorps {
+    Classe(Uuid),
+    Equipe(Uuid),
+}
+
+#[derive(Debug, Deserialize)]
+struct AncreCorps {
+    #[serde(flatten)]
+    cible: CibleAncreeCorps,
+    libelle: Option<String>,
+}
+
+async fn ancre_creer(State(s): State<AppState>, se: EntSession, Json(b): Json<AncreCorps>) -> Res<(StatusCode, Json<Uuid>)> {
+    let cible = match b.cible {
+        CibleAncreeCorps::Classe(i) => CibleAncree::Classe(i),
+        CibleAncreeCorps::Equipe(i) => CibleAncree::Equipe(i),
+    };
+    s.ent.espaces_ancre_creer(se.etablissement_id, se.user_id, &se.role, cible, b.libelle, Utc::now()).await.map(|v| (StatusCode::CREATED, Json(v))).map_err(map_db)
+}
+
+#[derive(Debug, Deserialize)]
+struct ProjetCorps {
+    libelle: String,
+}
+
+async fn projet_creer(State(s): State<AppState>, se: EntSession, Json(b): Json<ProjetCorps>) -> Res<(StatusCode, Json<Uuid>)> {
+    s.ent.espaces_projet_creer(se.etablissement_id, se.user_id, &se.role, &b.libelle, Utc::now()).await.map(|v| (StatusCode::CREATED, Json(v))).map_err(map_db)
 }
