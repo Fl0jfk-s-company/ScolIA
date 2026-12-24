@@ -106,3 +106,7 @@ impl PgEnt {
         Ok(v)
     }
 }
+
+/// Pondération des heures assurées en section de technicien supérieur (1,25 = 125 centièmes). Décret n° 2014-940 du 20 août 2014, art. 7.
+pub const PONDERATION_STS_CENTIEMES: i64 = 125;
+pub const PONDERATION_STS_SOURCE: &str = "Décret n° 2014-940 du 20 août 2014, article 7";
