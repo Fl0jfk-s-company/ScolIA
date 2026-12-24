@@ -62,6 +62,7 @@ pub const REVUE_ACCES_PERSONNEL: &str = "/web/personnels/revue-acces";
 pub const REGISTRE_COURRIER: &str = "/web/documents/courrier";
 /// Coffre de documents (socle 7, D12c) : famille, élève et agent ; chemin disjoint du registre du courrier.
 pub const MES_DOCUMENTS: &str = "/web/mes-documents";
+pub const AUTOMATISMES: &str = "/web/automatismes";
 /// Activités périscolaires et transports (socle 43, lots P0 et T0).
 pub const PERISCOLAIRE: &str = "/web/periscolaire";
 pub const ACTIVITES_ENFANT: &str = "/web/activites-enfant";
@@ -84,6 +85,8 @@ pub const APPRENTISSAGE: &str = "/web/apprentissage";
 pub const IMPORT_SIECLE: &str = "/web/imports/siecle";
 /// Socle 9 : import de la structure STS-web (droit `imports.appliquer`).
 pub const IMPORT_STS: &str = "/web/imports/sts";
+/// Socle 9 : import de l'export STS-web (droit `personnels.gerer`).
+pub const IMPORT_STS_AGENTS: &str = "/web/imports/sts-agents";
 pub const MES_CLASSES: &str = "/web/mes-classes";
 pub const VIE_SCOLAIRE: &str = "/web/vie-scolaire";
 pub const JOURNEE: &str = "/web/journee";
@@ -264,6 +267,8 @@ pub const BOURSES: &str = "/web/bourses";
 pub const POSTBAC: &str = "/web/postbac";
 /// Socle 51 : colles du colleur (droit `cpge.colles`).
 pub const MES_COLLES: &str = "/web/postbac/colles";
+/// « Mon BTS » de l'étudiant (et des titulaires d'un étudiant mineur).
+pub const MON_BTS: &str = "/web/postbac/mon-bts";
 pub const GUICHET_FINANCIER: &str = "/web/guichet";
 pub const PAYEURS_ELEVE: &str = "/web/payeurs";
 pub const COMPTES_DEBITEURS: &str = "/web/comptes-debiteurs";
@@ -717,6 +722,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if droits.personnel && moteur.peut_gerer_courrier() {
         v.push(entree("Courrier", REGISTRE_COURRIER, NomIcone::Messages));
     }
+    if droits.personnel && moteur.a("automatismes.lire") {
+        v.push(entree("Automatismes", AUTOMATISMES, NomIcone::Agenda));
+    }
     if droits.personnel && moteur.peut_lire_periscolaire() {
         v.push(entree("Périscolaire", PERISCOLAIRE, NomIcone::Agenda));
     }
@@ -922,6 +930,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if moteur.a_etablissement("postbac.unites")
         || moteur.a_etablissement("postbac.bts")
+        || moteur.a_etablissement("postbac.credits")
         || moteur.a_etablissement("postbac.cpge")
     {
         v.push(entree("Post-bac", POSTBAC, NomIcone::Ecole));
@@ -1027,6 +1036,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.a_etablissement("imports.appliquer") {
         v.push(entree("Importer SIECLE", IMPORT_SIECLE, NomIcone::Ecole));
         v.push(entree("Importer STS-web", IMPORT_STS, NomIcone::Ecole));
+    }
+    if moteur.a_etablissement("personnels.gerer") {
+        v.push(entree(
+            "Importer les agents (STS-web)",
+            IMPORT_STS_AGENTS,
+            NomIcone::Personne,
+        ));
     }
     // Administration des rôles : toujours en dernier.
     if droits.gerer_roles {
