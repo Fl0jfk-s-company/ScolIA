@@ -797,6 +797,7 @@ pub mod facturation_payeurs;
 pub mod facturation_service;
 mod facturation_mandats;
 pub mod finances;
+pub mod finances_ajustements;
 pub mod finances_auto;
 pub mod finances_calcul;
 pub mod finances_reactions;

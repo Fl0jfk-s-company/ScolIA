@@ -154,4 +154,87 @@ impl ApiClient {
         )
         .await
     }
+
+    pub async fn fauto_tarifs_retenus(
+        &self,
+        eleve: Uuid,
+        annee: &str,
+    ) -> Result<Vec<TarifRetenuDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!(
+                "/finances/auto/tarifs/retenus/{eleve}?annee_scolaire={}",
+                crate::communication::encoder_requete(annee)
+            ),
+            None,
+        )
+        .await
+    }
+
+    pub async fn fauto_forcer_tarif(&self, b: &TarifForceBody) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            "/finances/auto/tarifs/forcer",
+            Some(json!(b)),
+        )
+        .await
+    }
+
+    pub async fn fauto_retirer_forcage(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Delete,
+            &format!("/finances/auto/tarifs/forcer/{id}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn fauto_ecarts(&self, annee: &str) -> Result<Vec<EcartDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!(
+                "/finances/auto/ecarts?annee_scolaire={}",
+                crate::communication::encoder_requete(annee)
+            ),
+            None,
+        )
+        .await
+    }
+
+    pub async fn fauto_preparer_ecarts(&self, b: &RegularisationsBody) -> Result<i64, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/finances/auto/ecarts/preparer",
+            Some(json!(b)),
+        )
+        .await
+    }
+
+    pub async fn fauto_accords(&self) -> Result<Vec<AccordCreditDto>, ApiError> {
+        self.appel(Methode::Get, "/finances/auto/credits/accords", None)
+            .await
+    }
+
+    pub async fn fauto_noter_accord(&self, b: &AccordCreditBody) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            "/finances/auto/credits/accords",
+            Some(json!(b)),
+        )
+        .await
+    }
+
+    pub async fn mes_accords_credit(&self) -> Result<Vec<AccordCreditDto>, ApiError> {
+        self.appel(Methode::Get, "/finances/famille/accord-credit", None)
+            .await
+    }
+
+    pub async fn donner_mon_accord_credit(&self, b: &AccordCreditBody) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            "/finances/famille/accord-credit",
+            Some(json!(b)),
+        )
+        .await
+    }
 }

@@ -278,6 +278,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_fin_prise_en_charge", &["id"], "prise en charge d'un organisme : engagement daté et référencé, il reste sur la fiche pour laquelle il a été accordé"),
     r("ent_fin_reduction_eleve", &["id"], "réduction accordée à un élève : décision datée de la comptabilité, non transférée à un autre élève sans décision ; écriture réservée au service de facturation (R-F1)"),
     r("ent_fin_tache", &["id"], "tâche du secrétariat ou de la comptabilité : trace de travail, elle reste sur la fiche concernée"),
+    r("ent_fin_tarif_force", &["id"], "tarif corrigé à la main pour un élève : décision datée avec son motif, non transférée à un autre élève sans décision"),
     d("ent_formulaire_reponse", &["id"]),
     r("ent_frm_cible", &["id"], "cible résolue d'un formulaire du socle 18 (audience figée à la publication) : une ligne par élève, jamais réécrite, elle reste datée sur la fiche d'origine ; l'élève conservé garde ses propres cibles"),
     r("ent_frm_soumission", &["id"], "réponse envoyée à un formulaire du socle 18 : ajout seul (déclencheur), preuve de ce qu'un répondant a envoyé pour cet élève, elle reste sur la fiche pour laquelle elle a été donnée"),

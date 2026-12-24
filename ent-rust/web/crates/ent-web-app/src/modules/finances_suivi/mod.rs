@@ -3,8 +3,8 @@
 //! Le serveur décide de tout ; rien n'est émis ni envoyé sans validation.
 
 use ent_web_api::types_finances_auto::{
-    DeductionChoisie, DeductionsBody, ExceptionBody, PauseRelanceBody, ReglagesFacturationAutoDto,
-    RelancesLotBody, ReserverCreditBody,
+    AccordCreditBody, DeductionChoisie, DeductionsBody, ExceptionBody, PauseRelanceBody,
+    ReglagesFacturationAutoDto, RelancesLotBody, ReserverCreditBody,
 };
 use ent_web_ui::{
     Alerte, Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Niveau, OptionSegment,
@@ -13,6 +13,8 @@ use ent_web_ui::{
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
+
+mod tarifs;
 
 use crate::modules::finances::modele::{centimes_depuis_saisie, euros};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -44,6 +46,8 @@ pub fn PageSuiviFacturation() -> impl IntoView {
             OptionSegment::new("controles", "Contrôles"),
             OptionSegment::new("gestes", "Gestes accordés"),
             OptionSegment::new("credits", "Crédits à déduire"),
+            OptionSegment::new("eleve", "Tarifs d'un élève"),
+            OptionSegment::new("ecarts", "Tarifs changés"),
             OptionSegment::new("reglages", "Réglages"),
         ]/>
         {move || match onglet.get().as_str() {
@@ -52,6 +56,8 @@ pub fn PageSuiviFacturation() -> impl IntoView {
             "gestes" => view! { <Gestes/> }.into_any(),
             "credits" => view! { <Credits/> }.into_any(),
             "reglages" => view! { <Reglages/> }.into_any(),
+            "eleve" => view! { <tarifs::TarifsEleve/> }.into_any(),
+            "ecarts" => view! { <tarifs::Ecarts/> }.into_any(),
             _ => view! { <Brouillons/> }.into_any(),
         }}
     }
@@ -441,8 +447,8 @@ fn Credits() -> impl IntoView {
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
             Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Rien à déduire" message="Aucun crédit ne peut être imputé."/> }.into_any(),
             Some(Ok(l)) => {
-                let tout: Vec<DeductionChoisie> = l.iter().map(|c| DeductionChoisie { piece: c.piece.clone(), piece_id: c.piece_id, facture_id: c.facture_id }).collect();
-                let total: i64 = l.iter().map(|c| c.deduction_centimes).sum();
+                let tout: Vec<DeductionChoisie> = l.iter().filter(|c| c.accord).map(|c| DeductionChoisie { piece: c.piece.clone(), piece_id: c.piece_id, facture_id: c.facture_id }).collect();
+                let total: i64 = l.iter().filter(|c| c.accord).map(|c| c.deduction_centimes).sum();
                 let tout = StoredValue::new(tout);
                 view! {
                     <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
@@ -456,9 +462,20 @@ fn Credits() -> impl IntoView {
                         <tbody>
                             {l.into_iter().map(|c| {
                                 let (piece, piece_id) = (c.piece.clone(), c.piece_id);
+                                let foyer_accord = c.foyer_id;
                                 view! {
                                     <tr><th scope="row">{c.foyer.clone()}</th><td>{format!("{} ({})", c.libelle, euros(c.disponible_centimes))}</td>
-                                        <td>{c.facture_numero.clone()}</td><td class="fin-nombre">{euros(c.deduction_centimes)}</td>
+                                        <td>{c.facture_numero.clone()}</td><td class="fin-nombre">{euros(c.deduction_centimes)}
+                                            {(!c.accord).then(|| view! {
+                                                <Badge libelle="Accord du foyer attendu".to_string() ton=TonEtat::Avertissement/>
+                                                <Bouton taille=Taille::Compacte variante=Variante::Discret on_click=Callback::new(move |_| {
+                                                    ecriture.lancer(async move {
+                                                        session::client().fauto_noter_accord(&AccordCreditBody { foyer_id: foyer_accord, donne: true }).await?;
+                                                        Ok("Accord du foyer noté.".to_string())
+                                                    });
+                                                })>"Accord reçu"</Bouton>
+                                            })}
+                                        </td>
                                         <td><Bouton taille=Taille::Compacte variante=Variante::Discret on_click=Callback::new(move |_| {
                                             let b = ReserverCreditBody { piece: piece.clone(), piece_id, motif: motif.get_untracked() };
                                             ecriture.lancer(async move {
@@ -493,6 +510,7 @@ fn Reglages() -> impl IntoView {
             Some(Ok(r)) => {
                 let nocturnes = RwSignal::new(r.relances_nocturnes);
                 let aides = RwSignal::new(r.aides_deduites);
+                let accord = RwSignal::new(r.accord_payeur_credit);
                 let ecart = RwSignal::new((r.ecart_a_verifier_bps / 100).to_string());
                 let seuil = RwSignal::new((r.exception_seuil_direction_centimes / 100).to_string());
                 let enregistrer = Callback::new(move |_| {
@@ -503,6 +521,7 @@ fn Reglages() -> impl IntoView {
                     let body = ReglagesFacturationAutoDto {
                         relances_nocturnes: nocturnes.get_untracked(),
                         aides_deduites: aides.get_untracked(),
+                        accord_payeur_credit: accord.get_untracked(),
                         ecart_a_verifier_bps: e.saturating_mul(100),
                         exception_seuil_direction_centimes: s.saturating_mul(100),
                     };
@@ -517,6 +536,8 @@ fn Reglages() -> impl IntoView {
                             " Chercher les retards chaque nuit"</label>
                         <label><input type="checkbox" prop:checked=move || aides.get() on:change=move |_| aides.update(|v| *v = !*v)/>
                             " Déduire les aides accordées par le fonds social"</label>
+                        <label><input type="checkbox" prop:checked=move || accord.get() on:change=move |_| accord.update(|v| *v = !*v)/>
+                            " Demander l'accord du foyer avant de déduire son avance d'une facture"</label>
                         <ChampTexte id="reg-ecart" libelle="Signaler une facture qui diffère de l'an dernier de plus de (%)" valeur=ecart inputmode="numeric"/>
                         <ChampTexte id="reg-seuil" libelle="Au-delà de ce montant (€), un geste attend la direction" valeur=seuil inputmode="numeric"/>
                         <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=enregistrer>"Enregistrer"</Bouton>
