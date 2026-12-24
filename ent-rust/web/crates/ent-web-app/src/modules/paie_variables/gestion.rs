@@ -20,9 +20,9 @@ use uuid::Uuid;
 use super::calcul::CalculDuMois;
 use super::modele::{
     bloquantes_a_motiver, euros, libelle_anomalie, libelle_etat_periode, libelle_etat_variable,
-    libelle_mois_annee, libelle_rubrique, libelle_source, montant_en_centimes, motif_valide,
-    peut_annuler, peut_proposer_arret, phrase_collecte, phrase_quantite, ton_anomalie, ton_periode,
-    ton_variable,
+    libelle_mois_annee, libelle_rubrique, libelle_salarie, libelle_source, montant_en_centimes,
+    motif_valide, peut_annuler, peut_proposer_arret, phrase_collecte, phrase_quantite,
+    ton_anomalie, ton_periode, ton_variable,
 };
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -170,7 +170,7 @@ fn Gestion() -> impl IntoView {
                 _ => None,
             };
             let noms: HashMap<Uuid, String> = match salaries.get() {
-                Some(Ok(l)) => l.iter().map(|s: &SalarieDto| (s.id, format!("Matricule {}", s.matricule))).collect(),
+                Some(Ok(l)) => l.iter().map(|s: &SalarieDto| (s.id, libelle_salarie(s))).collect(),
                 _ => HashMap::new(),
             };
             p.map(|p| view! { <Detail periode=p noms=noms ecriture=ecriture/> })

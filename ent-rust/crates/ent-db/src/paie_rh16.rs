@@ -18,7 +18,7 @@ fn introuvable() -> EntDbError {
     EntDbError::Domain(DomainError::NotFound)
 }
 
-async fn mon_salarie(
+pub(crate) async fn mon_salarie(
     tx: &mut TenantTx<'static>,
     etab: Uuid,
     actor: Uuid,

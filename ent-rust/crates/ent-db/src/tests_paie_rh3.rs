@@ -19,7 +19,7 @@ fn jour(m: u32, d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(2026, m, d).unwrap()
 }
 
-fn mvt(origine: &str, q: i64, motif: Option<&str>) -> MouvementCompteurBody {
+pub(crate) fn mvt(origine: &str, q: i64, motif: Option<&str>) -> MouvementCompteurBody {
     MouvementCompteurBody {
         origine: origine.into(),
         date: jour(9, 15),
@@ -29,7 +29,7 @@ fn mvt(origine: &str, q: i64, motif: Option<&str>) -> MouvementCompteurBody {
 }
 
 /// Droit de gestion du temps pour le secrétariat ; déclare les types utiles (idempotent entre tests).
-async fn preparer(ent: &PgEnt, c: &Cadre) {
+pub(crate) async fn preparer(ent: &PgEnt, c: &Cadre) {
     donner(ent, c.etab, c.gest, &["rh.temps.gerer"]).await;
     for (code, unite) in [("cp", "jours"), ("heures_annualisees", "heures")] {
         let r = ent

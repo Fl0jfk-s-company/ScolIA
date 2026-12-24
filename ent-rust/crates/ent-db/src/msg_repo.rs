@@ -650,7 +650,7 @@ impl PgMsgRepo {
                FROM ent_msg_participant p
                JOIN ent_personne pe ON pe.etablissement_id = p.etablissement_id AND pe.id = p.personne_id
               WHERE p.etablissement_id = $1 AND p.fil_id = $2 AND p.au IS NULL AND p.suspendu_le IS NULL
-                AND p.cote = 'etablissement' AND pe.user_id IS NOT NULL AND pe.user_id <> $3",
+                AND p.cote = 'etablissement' AND pe.user_id IS NOT NULL AND pe.user_id <> $3 AND NOT p.muet",
         )
         .bind(etablissement_id)
         .bind(fil_id)
@@ -701,7 +701,7 @@ impl PgMsgRepo {
                FROM ent_msg_participant p
                JOIN ent_personne pe ON pe.etablissement_id = p.etablissement_id AND pe.id = p.personne_id
               WHERE p.etablissement_id = $1 AND p.fil_id = $2 AND p.au IS NULL AND p.suspendu_le IS NULL
-                AND p.cote = 'famille' AND pe.user_id IS NOT NULL",
+                AND p.cote = 'famille' AND pe.user_id IS NOT NULL AND NOT p.muet",
         )
         .bind(etablissement_id)
         .bind(fil_id)
@@ -1476,9 +1476,9 @@ impl PgMsgRepo {
         sollicitables_seulement: bool,
     ) -> Result<Vec<(Option<Uuid>, Vec<Uuid>)>, DomainError> {
         let vue = if sollicitables_seulement {
-            "ent_eleve_lien_sollicitable"
+            "ent_eleve_lien_messagerie_sollicitable"
         } else {
-            "ent_eleve_lien_communicant"
+            "ent_eleve_lien_messagerie"
         };
         let rows: Vec<(Option<Uuid>, Uuid)> = sqlx::query_as(&format!(
             "SELECT DISTINCT foyer_id, user_id FROM {vue}

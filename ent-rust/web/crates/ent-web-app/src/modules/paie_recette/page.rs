@@ -34,7 +34,7 @@ pub fn PageRecettePaie() -> impl IntoView {
             titre="Recette parallèle".to_string()
             sous_titre="Comparer le calcul de ScolIA au résultat du logiciel de paie de référence, au centime.".to_string()
         />
-        {move || if droits.get().personnel && (moteur.get().peut_lire_calculs_paie() || moteur.get().peut_calculer_paie()) {
+        {move || if droits.get().personnel && moteur.get().peut_voir_montants_paie() {
             view! { <Recette/> }.into_any()
         } else {
             view! { <AccesRefuse message="Cette page est réservée à qui lit ou lance les calculs de paie."/> }.into_any()

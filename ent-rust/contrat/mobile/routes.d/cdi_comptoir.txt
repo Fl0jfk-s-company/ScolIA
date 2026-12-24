@@ -1,0 +1,9 @@
+# CDI, comptoir (socle 45, lot BIB9) : carte de l'emprunteur, prêt, retour, prolongation et lecture d'un exemplaire au scanner.
+# Droit `cdi.preter` (personnel). Le jeton de la carte voyage dans le corps d'un POST, jamais dans une URL (R-CDI9).
+# Catalogage, cartes, séries de classe et réservations du personnel restent sur le web.
+GET /cdi/exemplaires/par-code/{code}
+POST /cdi/comptoir/emprunteur
+POST /cdi/comptoir/prets-en-cours
+POST /cdi/prets
+POST /cdi/prets/{id}/prolongation
+POST /cdi/retours

@@ -62,13 +62,26 @@ fn options_vides(liste: &[(&str, &str)], premier: &str) -> Vec<(String, String)>
 
 #[component]
 pub fn PageInfirmerie() -> impl IntoView {
-    let jour_texte = RwSignal::new(String::new());
-    // Le jour est posé après l'hydratation : aucune date dans le HTML rendu côté serveur.
-    Effect::new(move |_| {
-        if jour_texte.get_untracked().is_empty() {
-            jour_texte.set(aujourdhui().to_string());
-        }
-    });
+    let ctx = session::use_session();
+    view! {
+        <Title text="Infirmerie"/>
+        <EnTetePage
+            surtitre="Santé".to_string()
+            titre="Infirmerie".to_string()
+            sous_titre="Passages du jour, PAI à réviser et dossiers de santé. Chaque consultation est journalisée.".to_string()
+        />
+        {move || match ctx.moi.get() {
+            None => view! { <Squelette lignes=6 libelle="Chargement de l'infirmerie…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),
+            Some(Ok(_)) => view! { <TableauDuJour/> }.into_any(),
+        }}
+    }
+}
+
+/// Sous la garde de session, jamais rendu côté serveur : le jour se lit avant de créer la ressource qui en dépend.
+#[component]
+fn TableauDuJour() -> impl IntoView {
+    let jour_texte = RwSignal::new(aujourdhui().to_string());
     let jour =
         Memo::new(move |_| NaiveDate::parse_from_str(jour_texte.get().trim(), "%Y-%m-%d").ok());
     let passages = LocalResource::new(move || {
@@ -94,12 +107,6 @@ pub fn PageInfirmerie() -> impl IntoView {
     let cloture = RwSignal::new(None::<PassageSanteDto>);
 
     view! {
-        <Title text="Infirmerie"/>
-        <EnTetePage
-            surtitre="Santé".to_string()
-            titre="Infirmerie".to_string()
-            sous_titre="Passages du jour, PAI à réviser et dossiers de santé. Chaque consultation est journalisée.".to_string()
-        />
         <RetourEcriture ecriture=ecriture/>
         <div class="jvs-barre">
             <ChampTexte id="inf-jour" libelle="Jour" valeur=jour_texte genre="date"/>

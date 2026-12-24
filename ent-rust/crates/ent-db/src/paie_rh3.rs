@@ -202,6 +202,10 @@ impl PgEnt {
         if ok.is_none() {
             return Err(introuvable());
         }
+        // R-RH41 : personne n'écrit dans ses propres compteurs.
+        if crate::paie_rh3b::est_soi_meme(&mut tx, etab, salarie, actor).await? {
+            return Err(EntDbError::Forbidden);
+        }
         let (type_id, libelle, unite): (Uuid, String, String) = sqlx::query_as(
             "SELECT id, libelle, unite FROM ent_rh_compteur_type WHERE etablissement_id = $1 AND code = $2",
         )

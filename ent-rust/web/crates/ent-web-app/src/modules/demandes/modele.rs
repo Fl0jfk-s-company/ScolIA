@@ -181,6 +181,7 @@ mod tests {
             message_accueil: None,
             delai_traitement_jours: 5,
             formulaire: None,
+            champs_obligatoires: false,
         }
     }
 

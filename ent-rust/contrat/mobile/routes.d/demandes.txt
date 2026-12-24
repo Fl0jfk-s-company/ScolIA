@@ -1,0 +1,9 @@
+# Demandes à l'établissement (socle N1) sur mobile : le personnel dépose une demande simple au guichet, suit ses demandes et les
+# annule ; un traitant prend en charge dans sa file. Les natures à formulaire dédié (pièces, champs typés) restent sur le web.
+GET /demandes/guichet
+POST /demandes
+GET /demandes/mes
+GET /demandes/file
+GET /demandes/{id}
+POST /demandes/{id}/prendre
+POST /demandes/{id}/annuler

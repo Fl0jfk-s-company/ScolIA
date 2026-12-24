@@ -1,0 +1,9 @@
+# Centre d'examen (socle 38, EX16, EXA-402 à 405) : sessions de centre, suivi de la chaîne des sujets nationaux, recherche de
+# témoins et procès-verbaux de réception, d'ouverture des enveloppes et de remise des copies. Droit `examens.session_gerer` ;
+# le serveur impose l'ordre de la chaîne et les deux témoins distincts. Listes de l'autorité, purge et registres restent sur le web.
+GET /examens/tableau-de-bord
+GET /examens/centre/sessions/{id}/suivi
+GET /personnel/search
+POST /examens/centre/epreuves/{id}/reception
+POST /examens/centre/epreuves/{id}/ouverture
+POST /examens/centre/epreuves/{id}/bordereau

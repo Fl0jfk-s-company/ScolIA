@@ -2,7 +2,7 @@
 //! montants (centimes entiers), saisie, libellés, sélection pour l'émission,
 //! lien de téléchargement des fichiers remis par le serveur.
 
-use ent_web_api::types_finances::FactureResumeDto;
+use ent_web_api::types_finances::{EcheanceDto, FactureResumeDto};
 use ent_web_ui::TonEtat;
 use uuid::Uuid;
 
@@ -99,6 +99,19 @@ pub fn ton_echeance(etat: &str) -> TonEtat {
         "payee" => TonEtat::Ok,
         "en_retard" => TonEtat::Mal,
         _ => TonEtat::Neutre,
+    }
+}
+
+/// Pastille d'une échéance. Un prélèvement rejeté passe avant « À venir » et « En retard », et dit quoi faire : rien s'il sera
+/// présenté à nouveau (sinon la famille paierait deux fois), régler autrement sinon.
+pub fn pastille_echeance(e: &EcheanceDto) -> (&'static str, TonEtat) {
+    match e.rejet_suite.as_deref() {
+        Some("representation") => (
+            "Prélèvement rejeté, il sera présenté à nouveau",
+            TonEtat::Avertissement,
+        ),
+        Some(_) => ("Prélèvement rejeté, à régler", TonEtat::Mal),
+        None => (libelle_echeance(&e.etat), ton_echeance(&e.etat)),
     }
 }
 
@@ -273,5 +286,31 @@ mod tests {
         assert_eq!(libelle_suite("manuel"), "Retour au paiement manuel");
         assert_eq!(libelle_relance("proposee"), "À confirmer");
         assert_eq!(libelle_echeance("en_retard"), "En retard");
+    }
+
+    #[test]
+    fn un_prelevement_rejete_se_lit_sur_l_echeance() {
+        let e = |etat: &str, rejet: Option<&str>| EcheanceDto {
+            id: Uuid::nil(),
+            rang: 1,
+            libelle: "Janvier".into(),
+            date_echeance: chrono::NaiveDate::from_ymd_opt(2027, 1, 5).unwrap(),
+            montant_centimes: 6_900,
+            couvert_centimes: 0,
+            etat: etat.into(),
+            prelevement: None,
+            rejet_suite: rejet.map(str::to_string),
+        };
+        let rejet = ("Prélèvement rejeté, à régler", TonEtat::Mal);
+        assert_eq!(pastille_echeance(&e("a_venir", Some("manuel"))), rejet);
+        assert_eq!(pastille_echeance(&e("en_retard", Some("manuel"))), rejet);
+        // Sera présenté à nouveau : surtout ne pas demander de payer.
+        let (libelle, ton) = pastille_echeance(&e("en_retard", Some("representation")));
+        assert!(libelle.contains("présenté à nouveau") && !libelle.contains("régler"));
+        assert_eq!(ton, TonEtat::Avertissement);
+        assert_eq!(
+            pastille_echeance(&e("a_venir", None)),
+            ("À venir", TonEtat::Neutre)
+        );
     }
 }
