@@ -1086,6 +1086,7 @@ pub fn router() -> Router<AppState> {
     // Courriers, convocations et listes (`courriers.rs`).
     let r = r.merge(crate::courriers::routes());
     let r = r.merge(crate::courriers_imprimes::routes());
+    let r = r.merge(crate::parcours::routes());
     let r = r.merge(crate::documents_coffre::routes());
     let r = r.merge(crate::documents_identite::routes());
     // Socle 51, lots PBA9 et PBA10 : suivi de l'apprenti, livret, dérogations de travaux réglementés (routes avec session).

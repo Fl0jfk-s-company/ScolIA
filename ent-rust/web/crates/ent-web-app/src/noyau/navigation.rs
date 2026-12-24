@@ -64,6 +64,8 @@ pub const REGISTRE_COURRIER: &str = "/web/documents/courrier";
 pub const COURRIERS: &str = "/web/documents/courriers";
 /// Trombinoscope et fiches d'urgence à imprimer.
 pub const IMPRIMES: &str = "/web/documents/imprimes";
+/// Certificats de parcours.
+pub const PARCOURS: &str = "/web/documents/parcours";
 /// Coffre de documents (socle 7, D12c) : famille, élève et agent ; chemin disjoint du registre du courrier.
 pub const MES_DOCUMENTS: &str = "/web/mes-documents";
 /// Style, couleur et logo des documents (socle 7) : `documents.modeles.parametrer`.
@@ -738,6 +740,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // Courriers et listes : le serveur ne propose à chacun que ce qu'il peut produire.
     if droits.personnel && moteur.peut_produire_courriers() {
         v.push(entree("Courriers et listes", COURRIERS, NomIcone::Messages));
+    }
+    if droits.personnel && moteur.peut_tenir_parcours() {
+        v.push(entree(
+            "Certificats de parcours",
+            PARCOURS,
+            NomIcone::Messages,
+        ));
     }
     if droits.personnel && moteur.peut_imprimer_trombinoscope() {
         v.push(entree(

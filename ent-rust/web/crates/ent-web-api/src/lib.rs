@@ -60,6 +60,7 @@ mod discipline_d3;
 mod discipline_vs;
 mod courriers;
 mod imprimes;
+mod parcours;
 mod documents_coffre;
 mod documents_courrier;
 mod documents_identite;
@@ -208,6 +209,10 @@ pub use dispenses_presence::{
     CibleDispensePresence, DemandeDispensePresence, DispensePresence, ADRESSE_DISPENSES,
 };
 pub use imprimes::Imprime;
+pub use parcours::{
+    BilanParcours, CertificatParcours, LigneParcours, LigneSaisie, ListeParcours, Parcours,
+    SignataireParcours,
+};
 pub use courriers::{
     ApercuCourrier, ChampCourrier, CibleCourrier, CourrierPrepare, DemandeCourrier, DestinataireCourrier,
     ModeleCourrier, ReglageCourrier, TableCourrier,

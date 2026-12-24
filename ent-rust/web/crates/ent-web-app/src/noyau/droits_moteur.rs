@@ -180,6 +180,11 @@ impl DroitsMoteur {
         self.a("equipes.gerer")
     }
 
+    /// Certificats de parcours : tout membre du personnel qui trouve un élève (`eleves.annuaire`).
+    pub fn peut_tenir_parcours(&self) -> bool {
+        self.a("eleves.annuaire") || self.a("documents.emettre")
+    }
+
     /// Trombinoscope et fiches d'urgence imprimés (le serveur revérifie élève par élève).
     pub fn peut_imprimer_trombinoscope(&self) -> bool {
         ["eleves.annuaire", "sante.urgence_lire"]
