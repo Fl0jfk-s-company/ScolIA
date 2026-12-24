@@ -71,6 +71,7 @@ fn Formulaire() -> impl IntoView {
         });
     };
     view! {
+        <div class="pile">
         <ChampTexte id="im-classe" libelle="Classe (ex. 3C)" valeur=classe/>
         <Selection id="im-contexte" libelle="Fiches d'urgence pour" valeur=contexte
             options=vec![
@@ -95,5 +96,6 @@ fn Formulaire() -> impl IntoView {
                 </a>
             </p>
         })}
+        </div>
     }
 }
