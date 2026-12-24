@@ -4405,7 +4405,7 @@ impl PgEnt {
 
     /// Valide la liste cochée, dossier par dossier, avec les mêmes contrôles qu'à l'unité. Un
     /// refus n'arrête pas les suivants ; il est rendu avec son motif.
-    pub async fn valider_lot_for_actor(
+    pub async fn valider_lot_dossiers_for_actor(
         &self,
         etab: Uuid,
         actor: Uuid,
