@@ -906,7 +906,7 @@ impl PgEnt {
         let destinataire: Option<(i32,)> = sqlx::query_as(
             "SELECT 1 FROM ent_frm_cible c
               WHERE c.etablissement_id = $1 AND c.formulaire_id = $2 AND c.retire_le IS NULL
-                AND (EXISTS (SELECT 1 FROM ent_eleve_lien_communicant l
+                AND (EXISTS (SELECT 1 FROM ent_eleve_lien_famille l
                               WHERE l.etablissement_id = c.etablissement_id AND l.eleve_id = c.eleve_id AND l.user_id = $3 AND l.autorite_parentale)
                      OR EXISTS (SELECT 1 FROM ent_eleve_compte k
                                  WHERE k.etablissement_id = c.etablissement_id AND k.eleve_id = c.eleve_id AND k.user_id = $3))
@@ -953,7 +953,7 @@ impl PgEnt {
                FROM ent_frm_formulaire f
                JOIN ent_frm_cible c ON c.etablissement_id = f.etablissement_id AND c.formulaire_id = f.id AND c.retire_le IS NULL
               WHERE f.etablissement_id = $1 AND f.resultats_publies_le IS NOT NULL
-                AND (EXISTS (SELECT 1 FROM ent_eleve_lien_communicant l
+                AND (EXISTS (SELECT 1 FROM ent_eleve_lien_famille l
                               WHERE l.etablissement_id = c.etablissement_id AND l.eleve_id = c.eleve_id AND l.user_id = $2 AND l.autorite_parentale)
                      OR EXISTS (SELECT 1 FROM ent_eleve_compte k
                                  WHERE k.etablissement_id = c.etablissement_id AND k.eleve_id = c.eleve_id AND k.user_id = $2))

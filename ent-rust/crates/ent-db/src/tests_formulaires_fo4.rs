@@ -125,6 +125,29 @@ async fn fo4_sondage_anonyme_sans_lien_et_sous_le_seuil() {
     ));
     let q = &st.sections[0].questions[0];
 
+    // Un parent visé par une interdiction (D-342) ne participe pas, comme pour les autres formulaires.
+    let ecarte = parent_en_plus(&ent, etab, harry, true, false).await;
+    let personne: Uuid = sqlx::query_scalar("SELECT personne_id FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3")
+        .bind(etab)
+        .bind(harry)
+        .bind(ecarte)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    ent.poser_interdiction_for_actor(etab, dir, DIR, harry, &crate::dossier_personnes::InterdictionSaisie {
+        personne_id: Some(personne),
+        objet: vec!["contact_eleve".into()],
+        fondement: "decision_justice".into(),
+        consigne: "Prévenir la direction".into(),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    assert!(pas_trouve(
+        ent.frm_repondre_anonyme(etab, ecarte, id, vec![choix(q, 0)])
+            .await
+    ));
+
     // Six parents ayant l'autorité sur Harry : Léa et cinq autres. Un parent d'un autre élève ne peut pas participer.
     let mut parents = vec![lea];
     for _ in 0..5 {

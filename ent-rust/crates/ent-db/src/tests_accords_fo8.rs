@@ -110,6 +110,24 @@ async fn fo8_reprise_explicite_campagne_suivi_et_revue() {
     let suivi = ent.accords_campagne_suivi(etab, dir, DIR).await.unwrap().unwrap();
     assert_eq!((suivi.total_a_reprendre, suivi.total_renouveles), (1, 0));
 
+    // Titulaire visé par une interdiction (D-342) : aucune reprise proposée, puisqu'elle serait refusée.
+    let personne: Uuid = sqlx::query_scalar("SELECT personne_id FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3")
+        .bind(etab)
+        .bind(harry)
+        .bind(lea)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    let interdiction = ent.poser_interdiction_for_actor(etab, dir, DIR, harry, &crate::dossier_personnes::InterdictionSaisie {
+        personne_id: Some(personne),
+        objet: vec!["contact_eleve".into()],
+        fondement: "decision_justice".into(),
+        consigne: "Prévenir la direction".into(),
+        ..Default::default()
+    }).await.unwrap();
+    assert!(ent.accords_renouvellement_plan(etab, lea).await.unwrap().sujets.is_empty());
+    ent.lever_interdiction_for_actor(etab, dir, DIR, interdiction, "fin du test").await.unwrap();
+
     // La reprise : une décision de la famille, accordée, datée d'aujourd'hui, journalisée « renouvellement ».
     let m = ent.accords_renouveler(etab, lea, reprise(&code, harry, 1, &["fil_classe"])).await.unwrap();
     assert_eq!((m.decision.as_str(), m.qualite.as_str()), ("accorde", "titulaire"));

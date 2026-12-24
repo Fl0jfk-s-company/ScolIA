@@ -229,6 +229,12 @@ impl PgEnt {
                 if !o.actif || o.validite == "evenement" || echeance_objet_passee(&o.validite, o.valide_jusqu_au, jour) {
                     continue;
                 }
+                // Un titulaire visé par une interdiction ne peut plus que retirer ses accords (D-342) : rien à reprendre.
+                if let Some(e) = s.eleve_id {
+                    if self.qualite_decideur(&mut tx, etab, user, e, &o, jour, false).await?.is_none() {
+                        continue;
+                    }
+                }
                 let usages: Vec<RenouvellementUsage> = a
                     .usages
                     .iter()

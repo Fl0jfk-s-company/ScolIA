@@ -280,7 +280,7 @@ impl PgEnt {
               WHERE c.etablissement_id = $1 AND c.formulaire_id = $2 AND c.retire_le IS NULL
                 AND (
                     ($3 <> 'eleve_lui_meme' AND NOT ent_eleve_decide_seul(c.etablissement_id, c.eleve_id)
-                     AND EXISTS (SELECT 1 FROM ent_eleve_lien_communicant l
+                     AND EXISTS (SELECT 1 FROM ent_eleve_lien_famille l
                                   WHERE l.etablissement_id = c.etablissement_id AND l.eleve_id = c.eleve_id
                                     AND l.user_id = $4 AND l.autorite_parentale))
                     OR (EXISTS (SELECT 1 FROM ent_eleve_compte k

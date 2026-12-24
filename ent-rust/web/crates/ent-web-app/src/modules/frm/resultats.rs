@@ -256,7 +256,7 @@ fn Ventilation(id: Uuid, question: Uuid) -> impl IntoView {
             Some(Ok(Some(v))) => view! {
                 <table class="ui-table">
                     <caption class="sr-only">"Ventilation"</caption>
-                    <thead><tr><th>"Groupe"</th><th>"Répondants"</th><th>"Choix"</th></tr></thead>
+                    <thead><tr><th scope="col">"Groupe"</th><th scope="col">"Répondants"</th><th scope="col">"Choix"</th></tr></thead>
                     <tbody>
                         {v.cellules.into_iter().map(|c| view! {
                             <tr>
@@ -300,7 +300,7 @@ fn Suivi(id: Uuid) -> impl IntoView {
                         />
                         <table class="ui-table">
                             <caption class="sr-only">"Suivi des réponses"</caption>
-                            <thead><tr><th>"Élève"</th><th>"Classe"</th><th>"État"</th><th>"Date"</th></tr></thead>
+                            <thead><tr><th scope="col">"Élève"</th><th scope="col">"Classe"</th><th scope="col">"État"</th><th scope="col">"Date"</th></tr></thead>
                             <tbody>
                                 {move || {
                                     let filtre = seulement_manquants.get() == "manquants";
