@@ -1328,6 +1328,8 @@ mod tests_paiements_contre_revue;
 #[cfg(all(test, feature = "labo"))]
 mod tests_controle_credits;
 #[cfg(all(test, feature = "labo"))]
+mod tests_paiements_securite_643;
+#[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p13;
 #[cfg(all(test, feature = "labo"))]
 mod tests_administratif_a1;

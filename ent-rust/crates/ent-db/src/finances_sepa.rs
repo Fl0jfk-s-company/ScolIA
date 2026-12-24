@@ -2228,7 +2228,6 @@ pub(crate) async fn proposer_relances_tx(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    let today = aujourd_hui();
     let mut nouvelles = Vec::new();
     for f in factures {
         // P4 : aucune relance pendant 10 jours après un remboursement, ni pendant une situation qui les suspend.
