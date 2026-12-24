@@ -744,8 +744,6 @@ impl PgEnt {
 
     // ───────────────────────────── Brouillons ─────────────────────────────
 
-    /// Enregistre (ou met à jour) un brouillon : réponse dans un fil lisible de l'auteur, ou premier message à
-    /// propos d'un élève. Strictement personnel ; 50 au plus ; périmé après 90 jours.
     /// Droit d'écrire à propos de cette cible, contrôlé **sans rien écrire** ; rend les élèves concernés (celui du fil et les élèves
     /// participants, ou l'élève visé).
     pub async fn verifier_cible_message_for_actor(
@@ -788,6 +786,8 @@ impl PgEnt {
         }
     }
 
+    /// Enregistre (ou met à jour) un brouillon : réponse dans un fil lisible de l'auteur, ou premier message à
+    /// propos d'un élève. Strictement personnel ; 50 au plus ; périmé après 90 jours.
     pub async fn enregistrer_brouillon_for_actor(
         &self,
         etab: Uuid,
