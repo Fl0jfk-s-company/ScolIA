@@ -416,6 +416,18 @@ async fn run_api() {
             }
         });
     }
+    // Audit EQ081 : propositions de signalement d'absentéisme préparées sans attendre qu'on les demande.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("assiduite.signalements", &instance_id(), || ent.assiduite_signalements_tache()).await.transpose() {
+                    tracing::warn!("préparation des signalements d'assiduité : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(6 * 3600)).await;
+            }
+        });
+    }
     // Socle 12 (AS5) : relance graduée des absences sans motif, au jour métier de chaque établissement. Inactive
     // tant que `vie_scolaire.relance_justificatif` n'est pas basculée sur la brique ; idempotente (une étape ne
     // part qu'une fois par épisode).

@@ -123,6 +123,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_asd_prevenir", &["id"], "décision « prévenir maintenant » en ajout seul (déclencheur) : trace datée de l'alerte, reste sur la fiche concernée"),
     r("ent_asd_rectification", &["id"], "rectification postérieure à l'arrêt, en ajout seul (déclencheur) : trace datée, reste sur la fiche concernée"),
     d("ent_asd_relance", &["id"]),
+    d("ent_asd_relance_pause", &["id"]),
     r("ent_asd_retard", &["id"], "retard et billet d'entrée d'un élève (socle 12, AS7a) : ajout seul (déclencheur), élève immuable ; reste sur la fiche où il a été saisi, lisible via la fusion"),
     r("ent_asd_signalement_transmission", &["id"], "trace de la transmission d'un signalement d'assiduité : immuable (déclencheur) ; reste sur la fiche d'origine"),
     d("ent_asd_situation", &["id"]),

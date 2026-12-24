@@ -59,6 +59,18 @@ impl PgEnt {
     ) -> Result<Vec<SignalementAssiduite>, EntDbError> {
         self.exiger_action_etab(etablissement_id, acteur, role, Action::AssiduiteSignaler)
             .await?;
+        self.preparer_signalements(etablissement_id, Some(acteur), mois)
+            .await
+    }
+
+    /// Préparation commune au clic du CPE et à la tâche de nuit (`acteur` vide) : la proposition attend
+    /// toujours une décision humaine, rien n'est transmis.
+    pub(crate) async fn preparer_signalements(
+        &self,
+        etablissement_id: Uuid,
+        acteur: Option<Uuid>,
+        mois: NaiveDate,
+    ) -> Result<Vec<SignalementAssiduite>, EntDbError> {
         let decompte = self.decompte_mensuel(etablissement_id, mois).await?;
         let (debut, suivant) = crate::assiduite::bornes_mois(mois);
         let dernier = suivant - chrono::Duration::days(1);
@@ -120,6 +132,34 @@ impl PgEnt {
             tx.commit().await.map_err(db)?;
         }
         self.signalements_du_mois(etablissement_id, debut).await
+    }
+
+    /// Tâche de fond : pour chaque établissement qui a des absences récentes, prépare les propositions de
+    /// signalement du mois en cours et du mois précédent (saisies tardives). Idempotent.
+    pub async fn assiduite_signalements_tache(&self) -> Result<usize, EntDbError> {
+        let etabs: Vec<(Uuid,)> = crate::tenant_tx::lire_par_etablissement(
+            self.pool(),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("assiduite_signalements"),
+            "SELECT DISTINCT etablissement_id FROM ent_asd_absence
+              WHERE jour_fin >= current_date - 62",
+        )
+        .await?;
+        let mut total = 0;
+        for (etab,) in etabs {
+            let jour = self.aujourdhui_etablissement(etab).await?;
+            let (debut, _) = crate::assiduite::bornes_mois(jour);
+            let precedent = debut - chrono::Duration::days(1);
+            for mois in [precedent, jour] {
+                // Un établissement en erreur ne bloque pas les suivants.
+                match self.preparer_signalements(etab, None, mois).await {
+                    Ok(l) => total += l.iter().filter(|x| x.statut == "propose").count(),
+                    Err(e) => {
+                        tracing::warn!(error = %e, "signalements d'assiduité non préparés pour un établissement")
+                    }
+                }
+            }
+        }
+        Ok(total)
     }
 
     pub(crate) async fn signalements_du_mois(

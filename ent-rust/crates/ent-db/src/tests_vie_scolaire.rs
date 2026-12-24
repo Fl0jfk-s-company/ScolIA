@@ -624,6 +624,11 @@ async fn signalement_d_assiduite_cpe_propose_direction_decide() {
     assert_eq!(n(lea), Some((4, true)));
     assert_eq!(n(tom), Some((3, false)));
 
+    // La tâche de nuit prépare la même proposition, sans auteur, sans que personne la demande.
+    let nuit = ent.preparer_signalements(etab, None, lun).await.unwrap();
+    assert_eq!(nuit.iter().map(|x| (x.eleve_id, x.statut.as_str())).collect::<Vec<_>>(), vec![(lea, "propose")]);
+    assert!(ent.assiduite_signalements_tache().await.is_ok());
+
     // Le CPE propose : seul Léa, dossier détaillé.
     let props = ent.proposer_signalements(etab, cpe.0, cpe.1, lun).await.unwrap();
     assert_eq!(props.len(), 1);
