@@ -1,4 +1,4 @@
-//! Socle 48 (comptabilité) : **fusion de deux fiches fournisseur**, à deux personnes (R-CG23, migration 6457).
+//! Socle 48 (comptabilité) : **fusion de deux fiches fournisseur**, à deux personnes (R-CG23, migration 6462).
 //!
 //! Fusionner rattache les demandes, commandes, contrats, factures et articles d'une fiche à une autre : les factures encore à approuver
 //! seront payées sur l'IBAN de la fiche qui absorbe. C'est donc un changement de bénéficiaire, protégé comme un changement d'IBAN : une
@@ -386,8 +386,10 @@ async fn appliquer(
     .execute(&mut *conn)
     .await
     .map_err(db)?;
+    // Une récurrence laissée sur la fiche absorbée serait refusée à sa prochaine échéance.
+    let recurrentes = rattacher(conn, "ent_cg_demande_recurrente", etab, source, cible).await?;
     Ok(FusionFournisseursDto {
-        demandes: rattacher(conn, "ent_cg_demande", etab, source, cible).await?,
+        demandes: recurrentes + rattacher(conn, "ent_cg_demande", etab, source, cible).await?,
         commandes: rattacher(conn, "ent_cg_commande", etab, source, cible).await?,
         contrats: rattacher(conn, "ent_cg_contrat", etab, source, cible).await?,
         factures: rattacher(conn, "ent_cg_facture_fournisseur", etab, source, cible).await?,
@@ -411,6 +413,9 @@ async fn etat_fiche(conn: &mut PgConnection, etab: Uuid, entite: Uuid, id: Uuid)
 async fn rattacher(conn: &mut PgConnection, table: &str, etab: Uuid, source: Uuid, cible: Uuid) -> Result<i64, EntDbError> {
     let sql = match table {
         "ent_cg_demande" => "UPDATE ent_cg_demande SET fournisseur_id = $3 WHERE etablissement_id = $1 AND fournisseur_id = $2",
+        "ent_cg_demande_recurrente" => {
+            "UPDATE ent_cg_demande_recurrente SET fournisseur_id = $3 WHERE etablissement_id = $1 AND fournisseur_id = $2"
+        }
         "ent_cg_commande" => "UPDATE ent_cg_commande SET fournisseur_id = $3 WHERE etablissement_id = $1 AND fournisseur_id = $2",
         "ent_cg_contrat" => "UPDATE ent_cg_contrat SET fournisseur_id = $3 WHERE etablissement_id = $1 AND fournisseur_id = $2",
         "ent_cg_facture_fournisseur" => "UPDATE ent_cg_facture_fournisseur SET fournisseur_id = $3 WHERE etablissement_id = $1 AND fournisseur_id = $2",

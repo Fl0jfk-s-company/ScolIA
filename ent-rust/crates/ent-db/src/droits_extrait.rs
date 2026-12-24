@@ -1878,7 +1878,7 @@ impl PgEnt {
                 "identité et qualité du demandeur à établir avant d'assembler l'extrait",
             ));
         }
-        // Une seule personne ne peut pas se déclarer convaincue de l'identité d'une famille puis sortir le dossier (réglage 6458).
+        // Une seule personne ne peut pas se déclarer convaincue de l'identité d'une famille puis sortir le dossier (réglage 6463).
         if lire_reglage_acces(&mut tx, etab).await?.extrait_deux_personnes == 1
             && identite_etablie_par_lui_seul(&mut tx, etab, demande, acteur).await?
         {

@@ -1438,6 +1438,18 @@ async fn cg6_iban_litige_avoir_et_fusion() {
     // Fusion : l'historique de la fiche absorbée rejoint la fiche qui l'absorbe ; plus aucune facture sur la fiche fusionnée.
     let g = fournisseur(&ent, &c, "Papeterie Nord SARL", None).await;
     let cmd = commande_recue(&ent, &c, prof, g.id, "Classeurs", vec![ligne("Classeurs", 1, 5_000, "616000")]).await;
+    // Une demande récurrente suit la fusion, sinon elle serait refusée à sa prochaine échéance.
+    sqlx::query(
+        "INSERT INTO ent_cg_demande_recurrente (id, etablissement_id, entite_id, objet, demandeur_user_id, fournisseur_id, periodicite, \
+            jour_du_mois, date_debut, prochaine_echeance) \
+         SELECT gen_random_uuid(), etablissement_id, entite_id, 'Cahiers', $2, id, 'mensuelle', 5, '2027-01-05', '2027-01-05' \
+           FROM ent_cg_fournisseur WHERE id = $1",
+    )
+    .bind(g.id)
+    .bind(prof)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
     interdit(ent.cg_fusionner_fournisseurs_a(c.etab, c.compta, COMPTA, g.id, &FusionnerFournisseursBody { cible_id: f.id, motif: "Même société".into() }, t(12, 22)).await);
     invalide(ent.cg_fusionner_fournisseurs_a(c.etab, c.sec, SEC, g.id, &FusionnerFournisseursBody { cible_id: g.id, motif: "x".into() }, t(12, 22)).await);
     // La fiche dont une facture est approuvée ne change pas de bénéficiaire (audit du 2026-12-22).
@@ -1479,7 +1491,7 @@ async fn cg6_iban_litige_avoir_et_fusion() {
     let p = ent.cg_fusionner_fournisseurs_a(c.etab, c.sec, SEC, g.id, &corps(), t(13, 15)).await.unwrap();
     let fu = ent.cg_confirmer_fusion_a(c.etab, c.dir, DIR, p.id, t(13, 16)).await.unwrap();
     let bilan = fu.bilan.expect("bilan");
-    assert_eq!((fu.etat.as_str(), bilan.commandes, bilan.demandes), ("confirmee", 1, 1));
+    assert_eq!((fu.etat.as_str(), bilan.commandes, bilan.demandes), ("confirmee", 1, 2));
     assert!(ent.cg_fusions_a_decider_a(c.etab, c.dir, DIR).await.unwrap().is_empty());
     assert_eq!(ent.cg_commande_a(c.etab, c.sec, SEC, cmd.commande.id).await.unwrap().commande.fournisseur_id, f.id);
     en_conflit(ent.cg_deposer_facture_a(c.etab, c.sec, SEC, &corps_facture(g.id, "FA-9", vec![lf("x", 1, 100, Some("606400"), None)]), t(13, 17)).await);

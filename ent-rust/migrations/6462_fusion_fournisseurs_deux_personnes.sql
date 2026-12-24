@@ -1,4 +1,4 @@
--- 6457 — Socle 48 (comptabilité) : la fusion de deux fiches fournisseur se fait à deux personnes (R-CG23, audit du 2026-12-22, 07-04).
+-- 6462 — Socle 48 (comptabilité) : la fusion de deux fiches fournisseur se fait à deux personnes (R-CG23, audit du 2026-12-22, 07-04).
 -- Fusionner rattache les factures non approuvées d'une fiche à une autre : elles seront payées sur l'IBAN de la fiche qui absorbe. Une seule
 -- personne ne doit donc pas pouvoir changer ainsi leur bénéficiaire. La fusion se propose, puis une autre personne la confirme en voyant les
 -- deux IBAN (masqués) ; l'IBAN validé de chaque fiche est noté à la proposition et relu à la confirmation. Réglage par établissement,
