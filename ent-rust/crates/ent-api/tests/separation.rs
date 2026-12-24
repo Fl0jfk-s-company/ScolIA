@@ -1337,6 +1337,9 @@ fn specs_domaine_listes_de_l_etablissement() -> Vec<Spec> {
             // D-022 bis : liste unique des enseignements du personnel, jamais des familles.
             lire("mes-enseignements", "/referentiel/mes-enseignements",
                 &[Admin, Direction, Administratif, Cpe, Prof, Compta, Infirmiere, Psy], &[]),
+            // Socle 19, AG3 : salles et collègues, à tout le personnel, jamais aux familles.
+            lire("agenda-lieux", "/agenda/lieux", STAFF, &[]),
+            lire("agenda-lieux-contexte", "/agenda/lieux/contexte", STAFF, &[]),
     ]
 }
 
