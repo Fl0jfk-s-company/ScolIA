@@ -22,6 +22,7 @@ object RegistreModules {
         SuiviEvaluations.DECLARATION_ALERTES,
         SuiviEvaluations.DECLARATION_NON_PUBLIEES,
         MesMissions.DECLARATION,
+        RemplacementsSurveillants.DECLARATION,
         FacturesAViser.DECLARATION,
         PhotoFacture.DECLARATION,
         Annuaire.DECLARATION_SERVICE,

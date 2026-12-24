@@ -264,7 +264,7 @@ async fn deposer_hse(
         periode_du: d.periode_du,
         periode_au: d.periode_au,
         lieu: d.lieu,
-        classes: vec![],
+        classes: d.classes,
         groupes: vec![],
         seances: d
             .seances

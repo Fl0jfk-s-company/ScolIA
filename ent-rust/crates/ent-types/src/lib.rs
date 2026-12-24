@@ -150,6 +150,7 @@ pub mod publications;
 pub mod recherche;
 pub mod referentiel;
 pub mod referentiel_admin;
+pub mod remplacements_surveillants;
 pub mod rgpd_droits;
 pub mod rgpd_effacement;
 pub mod rgpd_extrait;

@@ -20,7 +20,7 @@ use ent_db::formulaires::{
 };
 use ent_db::notifications::{EnvoiVu, Plafonds, Preferences};
 use ent_db::rencontres::{
-    EnseignantCreneaux, LignePlanning, NouveauxCreneaux, NouvelleRencontre, Rencontre,
+    EnseignantCreneaux, LignePlanning, NouveauxCreneaux, PlageRencontre, NouvelleRencontre, Rencontre,
     RencontreFamille,
 };
 use ent_db::PgEnt;
@@ -56,6 +56,7 @@ pub fn routes() -> Router<AppState> {
         .route("/rencontres/classes/{classe_id}/enseignants", get(enseignants_classe))
         .route("/rencontres/{id}/planning", get(planning))
         .route("/rencontres/{id}/creneaux", post(ajouter_creneaux))
+        .route("/rencontres/{id}/creneaux/classe", post(generer_creneaux_classe))
         .route("/rencontres/{id}/ouvrir", post(ouvrir_rencontre))
         .route("/rencontres/{id}/cloturer", post(cloturer_rencontre))
         .route("/rencontres/creneaux/{id}/reserver", post(reserver))
@@ -327,6 +328,19 @@ async fn ajouter_creneaux(
 ) -> Res<(StatusCode, Json<Nombre>)> {
     ent(&s)
         .ajouter_creneaux(se.etablissement_id, se.user_id, &se.role, id, n)
+        .await
+        .map(|crees| (StatusCode::CREATED, Json(Nombre { crees })))
+        .map_err(map_db)
+}
+
+async fn generer_creneaux_classe(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(p): Json<PlageRencontre>,
+) -> Res<(StatusCode, Json<Nombre>)> {
+    ent(&s)
+        .generer_creneaux_classe(se.etablissement_id, se.user_id, &se.role, id, p)
         .await
         .map(|crees| (StatusCode::CREATED, Json(Nombre { crees })))
         .map_err(map_db)

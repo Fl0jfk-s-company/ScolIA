@@ -197,6 +197,7 @@ mod publications;
 mod referentiel;
 mod referentiel_admin;
 mod registre_statistiques;
+mod remplacements_surveillants;
 pub mod restauration;
 mod retards;
 mod rgpd_droits;

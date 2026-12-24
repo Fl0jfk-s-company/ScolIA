@@ -1056,7 +1056,8 @@ async fn avenant_de_duree_differe_a_la_date_d_effet() {
         (0, 0)
     );
     assert_eq!(
-        ent.rh_actualiser_contrats_a(c.etab, c.gest, SEC, jour(12, 20), t(7, 14))
+        // Par le passage de nuit : auteur système (identifiant nul).
+        ent.rh_actualiser_contrats_interne(c.etab, uuid::Uuid::nil(), jour(12, 20), t(7, 14))
             .await
             .unwrap(),
         (1, 0)

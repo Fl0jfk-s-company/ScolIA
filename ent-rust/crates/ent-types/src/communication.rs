@@ -163,6 +163,14 @@ pub struct NouvelleRencontreBody {
     pub classe_id: Uuid,
 }
 
+/// `POST /rencontres/{id}/creneaux/classe` : tous les enseignants de la classe.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlageRencontreBody {
+    pub debut: DateTime<Utc>,
+    pub fin: DateTime<Utc>,
+    pub duree_minutes: i32,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NouveauxCreneauxBody {
     pub enseignant_user_id: Uuid,

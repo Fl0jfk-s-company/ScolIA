@@ -20,8 +20,8 @@
 use crate::afaire::{
     ajouter_destinataire, fermer_tache, fin_de_journee, heure_locale, journaliser, nature,
     priorite_effective, version_de, Destinataire, FermetureTache, MotifClotureAfaire, FILE_ADMIN,
-    FILE_CDI, FILE_COMPTA_BAP, FILE_COMPTA_BAP_DIRECTION, FILE_CPGE, FILE_DECISIONS,
-    FILE_FACTURATION, FILE_JUSTIFICATIFS, FILE_PROTECTIONS, NATURES,
+    FILE_ABSENCES_PERSONNEL, FILE_CDI, FILE_COMPTA_BAP, FILE_COMPTA_BAP_DIRECTION, FILE_CPGE, FILE_DECISIONS, FILE_ECHEANCES_RH,
+    FILE_FACTURATION, FILE_JUSTIFICATIFS, FILE_PROTECTIONS, FILE_REMPLACEMENTS, NATURES,
 };
 use crate::afaire_service::DEJA_TRAITEE;
 use crate::service::{EntDbError, PgEnt};
@@ -102,6 +102,30 @@ pub const FILES: &[FileDeclaree] = &[
         decider: DroitFile::Action(Action::LiensSuspendre),
         // Le secrétariat instruit (il gère déjà les données protégées) ; seule la direction décide.
         preparer: Some(DroitFile::Action(Action::ResponsablesProtegeGerer)),
+    },
+    FileDeclaree {
+        code: FILE_ABSENCES_PERSONNEL,
+        libelle: "Direction : absences des personnels à traiter",
+        lien: Some("/web/personnel/instruction-absences"),
+        service: "secretariat",
+        decider: DroitFile::Action(Action::PersonnelsAbsencesValider),
+        preparer: None,
+    },
+    FileDeclaree {
+        code: FILE_REMPLACEMENTS,
+        libelle: "Remplacements : cours sans professeur",
+        lien: Some("/web/edt/remplacements"),
+        service: "secretariat",
+        decider: DroitFile::Action(Action::EdtGerer),
+        preparer: None,
+    },
+    FileDeclaree {
+        code: FILE_ECHEANCES_RH,
+        libelle: "Personnel : échéances proches",
+        lien: Some("/web/rh/echeances"),
+        service: "secretariat",
+        decider: DroitFile::Action(Action::RhDossierGerer),
+        preparer: None,
     },
     FileDeclaree {
         code: FILE_DECISIONS,

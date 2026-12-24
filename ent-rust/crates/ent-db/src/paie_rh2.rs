@@ -1105,6 +1105,16 @@ impl PgEnt {
     ) -> Result<(i32, i32), EntDbError> {
         self.fin_exiger(etab, actor, role, Action::RhDossierGerer)
             .await?;
+        self.rh_actualiser_contrats_interne(etab, actor, jour, maintenant).await
+    }
+
+    pub(crate) async fn rh_actualiser_contrats_interne(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        jour: NaiveDate,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(i32, i32), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let avs: Vec<(Uuid, Uuid, Uuid, NaiveDate)> = sqlx::query_as(
             "SELECT a.id, a.contrat_id, c.salarie_id, a.nouveau_terme FROM ent_rh_avenant a \

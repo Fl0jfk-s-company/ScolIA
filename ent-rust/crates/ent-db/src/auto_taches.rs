@@ -192,6 +192,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "personnel.echeances",
+        14,
+        "Échéances du personnel et avenants échus",
+        21600,
+        false,
+    ),
+    t(
         "planning.remplacements",
         15,
         "Avancement des remplacements",

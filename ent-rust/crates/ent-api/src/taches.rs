@@ -746,6 +746,28 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
         })
     });
 
+    // Personnel : échéances (fins d'essai, de CDD, visites) recalculées et avenants échus appliqués, toutes les
+    // six heures car « le jour » dépend du fuseau. Idempotent. Désactivable (`ENT_TACHES_RH=0`).
+    let _echeances_rh = (std::env::var("ENT_TACHES_RH").unwrap_or_default() != "0").then(|| {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(180)).await;
+            loop {
+                if let Some(r) = ent
+                    .tache_de_fond_valeur("personnel.echeances", &instance_id(), || ent.rh_passage_nocturne(chrono::Utc::now()))
+                    .await
+                    .transpose()
+                {
+                    match r {
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("échéances du personnel : {e}"),
+                    }
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(21600)).await;
+            }
+        })
+    });
+
     // MSE-D01 : purge périodique des sessions et jetons expirés (désactivable : `ENT_PURGE_PERIODE_SECONDES`
     // bornée entre 60 s et 24 h ; une heure par défaut).
     let purge_periodique =
