@@ -21,7 +21,7 @@ fn options_creneaux(dates: &[PartDateDto]) -> Vec<(String, String)> {
     dates
         .iter()
         .filter(|d| {
-            d.nature == "creneau" && !d.annule && d.places.is_none_or(|p| d.pris < i64::from(p))
+            d.nature == "creneau" && !d.annule && !d.passe && d.places.is_none_or(|p| d.pris < i64::from(p))
         })
         .map(|d| {
             (

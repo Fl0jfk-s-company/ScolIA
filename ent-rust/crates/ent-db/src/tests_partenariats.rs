@@ -197,3 +197,81 @@ async fn parents_separes_et_parent_sous_interdiction() {
     assert!(ent.part_creneau_famille(etab, autre, "parent", i.id, None).await.is_err());
     assert!(ent.part_inscrire_famille(etab, autre, "parent", id, &demande).await.is_err());
 }
+
+#[tokio::test]
+async fn creneaux_passes_et_information_des_familles() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (a, ar) = (c.cpe.user_id, "cpe");
+    let id = ent.part_creer(etab, a, ar, &fiche()).await.unwrap();
+    ent.part_statut(etab, a, ar, id, "publie").await.unwrap();
+    let passe = ent.part_ajouter_date(etab, a, ar, id, &creneau(-2)).await.unwrap();
+    let futur = ent.part_ajouter_date(etab, a, ar, id, &creneau(5)).await.unwrap();
+    let e = c.eleve_lea_id;
+    let parent = parent_de(&ent, etab, e).await;
+    assert!(ent
+        .part_inscrire_famille(etab, parent, "parent", id, &demande(e, passe, "p@exemple.test"))
+        .await
+        .is_err());
+    let inscription = ent
+        .part_inscrire_famille(etab, parent, "parent", id, &demande(e, futur, "p@exemple.test"))
+        .await
+        .unwrap();
+    // Ni retirer le créneau, ni en prendre un passé.
+    for choix in [None, Some(passe)] {
+        assert!(ent
+            .part_creneau_famille(etab, parent, "parent", inscription, choix)
+            .await
+            .is_err());
+    }
+    // L'équipe place après coup.
+    let place = PartDecisionBody {
+        creneau_id: Some(passe),
+        ..Default::default()
+    };
+    ent.part_decider(etab, a, ar, inscription, &place).await.unwrap();
+
+    // Inscription par l'équipe : le responsable est prévenu dans l'application.
+    let autre = ent.part_creer(etab, a, ar, &fiche()).await.unwrap();
+    let lot = PartLotBody {
+        classes: vec![],
+        eleves: vec![e],
+    };
+    assert_eq!(ent.part_inscrire_lot(etab, a, ar, autre, &lot).await.unwrap(), 1);
+    assert_eq!(notifications(&ent, etab, parent).await, 1);
+}
+
+fn creneau(dans_jours: i64) -> PartDateBody {
+    let debut = Utc::now() + Duration::days(dans_jours);
+    PartDateBody {
+        nature: "creneau".into(),
+        titre: "Groupe".into(),
+        debut,
+        fin: debut + Duration::hours(1),
+        lieu: "Salle".into(),
+        places: None,
+    }
+}
+
+fn demande(eleve: Uuid, creneau: Uuid, adresse: &str) -> PartInscrireBody {
+    PartInscrireBody {
+        eleve_id: eleve,
+        creneau_id: Some(creneau),
+        reponses: vec!["Aucun".into()],
+        engagement_accepte: true,
+        signature: "Parent".into(),
+        contact_email: adresse.into(),
+    }
+}
+
+async fn notifications(ent: &crate::PgEnt, etab: Uuid, user: Uuid) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2
+            AND kind = 'partenariat.inscription'",
+    )
+    .bind(etab)
+    .bind(user)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap()
+}
