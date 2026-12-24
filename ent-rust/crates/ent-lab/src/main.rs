@@ -6171,7 +6171,7 @@ async fn explorer_dispenses_vs(
     }
     r.geste("prof refusé sur pose dispense VS (attendu)");
 
-    let d = ent
+    let refus_lily = ent
         .poser_dispense_vs_for_actor(
             Role::Parent.as_str(),
             PoserDispenseVs {
@@ -6184,10 +6184,30 @@ async fn explorer_dispenses_vs(
                 actor_user_id: lily,
             },
         )
+        .await;
+    if refus_lily.is_ok() {
+        return Err("un parent ne doit pas poser une dispense sans décision".into());
+    }
+    r.geste("Lily : pose directe refusée, la demande attend une décision (attendu)");
+
+
+    let d = ent
+        .poser_dispense_vs_for_actor(
+            Role::Cpe.as_str(),
+            PoserDispenseVs {
+                etablissement_id: cast.etablissement_id,
+                eleve_id: harry.id,
+                motif: "eps".into(),
+                debut: jour,
+                fin: jour + Duration::days(10),
+                commentaire: "entorse cheville".into(),
+                actor_user_id: cpe,
+            },
+        )
         .await
         .map_err(|e| e.to_string())?;
     r.geste(format!(
-        "Lily pose dispense EPS Harry {} → {}",
+        "CPE pose dispense EPS Harry {} → {}",
         d.debut, d.fin
     ));
 

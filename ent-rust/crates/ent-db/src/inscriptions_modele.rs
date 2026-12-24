@@ -1928,12 +1928,26 @@ impl PgEnt {
         if dossiers.is_empty() {
             return Ok(0);
         }
+        let tous = crate::structure_etab::structure::booleen(&mut *conn, etab, "inscriptions.messages_tous_responsables").await?;
         let cibles: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
             "SELECT DISTINCT ON (d.demarche_id, lower(r.email)) d.demarche_id, d.id, lower(r.email)
                FROM ent_inscription_dossier d
                JOIN ent_inscription_responsable r
                  ON r.etablissement_id = d.etablissement_id AND r.dossier_id = d.id
-              WHERE d.etablissement_id = $1 AND d.id = ANY($2) AND r.email IS NOT NULL AND r.rang = 1
+              WHERE d.etablissement_id = $1 AND d.id = ANY($2) AND r.email IS NOT NULL
+                AND (r.rang = 1 OR ($3 AND r.autorite_parentale
+                -- jamais l'autre parent si son lien est suspendu ou frappé d'une interdiction de communiquer
+                AND NOT EXISTS (
+                    SELECT 1 FROM ent_eleve_lien l
+                     WHERE l.etablissement_id = d.etablissement_id AND l.eleve_id = d.eleve_id AND l.personne_id = r.personne_id
+                       AND (l.suspendu_le IS NOT NULL OR EXISTS (
+                             SELECT 1 FROM ent_lien_interdictions(l.etablissement_id, l.eleve_id, l.id, l.personne_id, l.created_at) i
+                              WHERE 'communication' = ANY (i.objet) OR i.fondement = 'ordonnance_protection')))))
+                AND NOT EXISTS (
+                    SELECT 1 FROM ent_personne_reserve nps
+                      JOIN ent_personne p ON p.id = nps.personne_id AND p.etablissement_id = nps.etablissement_id
+                     WHERE nps.etablissement_id = d.etablissement_id AND nps.ne_pas_solliciter
+                       AND (p.id = r.personne_id OR lower(p.email) = lower(r.email)))
                 AND NOT EXISTS (
                     SELECT 1 FROM ent_inscription_responsable x
                       JOIN ent_inscription_dossier y ON y.etablissement_id = x.etablissement_id AND y.id = x.dossier_id
@@ -1943,10 +1957,11 @@ impl PgEnt {
         )
         .bind(etab)
         .bind(dossiers)
+        .bind(tous)
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
-        let mut n = 0;
+        let mut familles = std::collections::HashSet::new();
         for (demarche, dossier, email) in cibles {
             sqlx::query(
                 "INSERT INTO ent_inscription_envoi
@@ -1957,16 +1972,16 @@ impl PgEnt {
             .bind(Uuid::new_v4())
             .bind(etab)
             .bind(dossier)
-            .bind(format!("{prefixe_cle}:{demarche}"))
-            .bind(email)
+            .bind(format!("{prefixe_cle}:{demarche}:{}", crate::notif_modules::uuid_stable(&email)))
+            .bind(&email)
             .bind(sujet)
             .bind(format!("Bonjour,\n\n{corps}\n"))
             .execute(&mut *conn)
             .await
             .map_err(db)?;
-            n += 1;
+            familles.insert(demarche);
         }
-        Ok(n)
+        Ok(familles.len())
     }
 
     /// INS-80 : déclare une fermeture du secrétariat. Les délais des familles qui tombent pendant

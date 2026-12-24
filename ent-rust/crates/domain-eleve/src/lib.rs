@@ -375,7 +375,7 @@ pub use repas_droit::{
     FormuleCode, SourceNonRepas, StatutDroit,
 };
 pub use repas_r0::{
-    controle_jour_dispense, controle_jour_passage, empreinte_badge, heure_limite_defaut, heure_paris,
+    controle_jour_dispense, controle_jour_dispense_regle, controle_jour_passage, empreinte_badge, heure_limite_defaut, heure_paris,
     CauseDispense, CausePassage, NatureRefus, RefusRepas, SaisiePosteriori, DELAI_A_POSTERIORI_JOURS,
     HEURE_LIMITE_DEFAUT, HORIZON_DISPENSE_JOURS, PREFIXE_EMPREINTE_BADGE,
 };

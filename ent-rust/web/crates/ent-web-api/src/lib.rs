@@ -140,6 +140,7 @@ mod personnels_delegations;
 mod personnels_invitation;
 mod postbac;
 mod postbac_bts;
+mod reglages;
 mod structure_lieux;
 mod suivi;
 pub use orientation::{

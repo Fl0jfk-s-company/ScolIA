@@ -495,8 +495,13 @@ pub const PROGRAMMATION_MAX_JOURS: i64 = 366;
 
 /// Faut-il un second regard ? Établissement entier visé, ou plus de `SEUIL_VALIDATION` personnes touchées.
 pub fn validation_requise(criteres: &[CritereAudience], nb_destinataires: usize) -> bool {
+    validation_requise_au_dela(criteres, nb_destinataires, SEUIL_VALIDATION)
+}
+
+/// Même règle avec le seuil réglé par l'établissement. Un seuil nul ne garde que la règle « établissement entier ».
+pub fn validation_requise_au_dela(criteres: &[CritereAudience], nb_destinataires: usize, seuil: usize) -> bool {
     criteres.iter().any(|c| c.sens == SensCritere::Inclure && c.type_ == TypeCritere::Etablissement)
-        || nb_destinataires > SEUIL_VALIDATION
+        || (seuil > 0 && nb_destinataires > seuil)
 }
 
 /// L'audience a-t-elle varié de plus de 5 % depuis la confirmation ? (Un effectif confirmé nul varie toujours.)

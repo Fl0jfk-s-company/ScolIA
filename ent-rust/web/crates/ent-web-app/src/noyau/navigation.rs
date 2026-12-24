@@ -137,6 +137,10 @@ pub const ACCUEIL_ELEVE: &str = "/web/assiduite/accueil";
 pub const REFERENTIEL: &str = "/web/referentiel";
 /// Sites, bâtiments et salles (socle 5, S2) : proposés à qui gère le référentiel.
 pub const SITES_SALLES: &str = "/web/structure/salles";
+/// Page centrale des réglages de l'établissement (`referentiel.gerer`).
+pub const REGLAGES_ETABLISSEMENT: &str = "/web/parametres/etablissement";
+/// Règles de calcul et coefficients (`periodes.verrouiller`, `matieres.gerer`).
+pub const REGLAGES_NOTES: &str = "/web/parametres/notes";
 pub const SIGNALEMENTS: &str = "/web/signalements";
 /// Discipline (socle 13, D1) : file de traitement (`discipline.incidents.traiter`) et déclaration (`incidents.declarer`).
 pub const DISCIPLINE: &str = "/web/discipline";
@@ -530,6 +534,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // reste accessible à tout le personnel par « Classes » ; l'adresse directe consulte sans écrire.
     if moteur.peut_gerer_referentiel() {
         v.push(entree("Référentiel", REFERENTIEL, NomIcone::Salle));
+        v.push(entree("Réglages", REGLAGES_ETABLISSEMENT, NomIcone::Ecole));
         v.push(entree("Écoles", ECOLES, NomIcone::Ecole));
         if !droits.mes_classes {
             v.push(entree("Équipe de classe", EQUIPE_ECOLE, NomIcone::Ecole));

@@ -724,3 +724,91 @@ async fn m3_pas_de_reouverture_depuis_le_conseil_tenu() {
     let ro = ent.eva_v8_rouvrir_for_actor(w.etab, w.direction, DIR, jour(), w.t1, &corps(w.classe_d)).await.unwrap();
     assert_eq!(ro[0].etat_avant, "appreciations_closes");
 }
+
+/// PE01 : à l'arrêt automatique (ici le terme d'une réouverture), une évaluation « en cours de correction » reste
+/// cachée aux familles.
+#[tokio::test]
+async fn l_arret_automatique_ne_publie_pas_une_evaluation_en_correction() {
+    let Some((ent, cast)) = labo().await else { return };
+    let w = monde_v1(&ent, &cast).await;
+    arreter(&ent, &w, jour()).await;
+    let corps = RouvrirBody { classes: vec![w.classe_a], motif: "copies retrouvées au CDI".into(), jusqu_au: jour() + chrono::Duration::days(3), vers: None };
+    ent.eva_v8_rouvrir_for_actor(w.etab, w.direction, DIR, jour(), w.t1, &corps).await.unwrap();
+    let ev = creer(&ent, &w, w.prof, w.cours_maths, "Contrôle à revoir", d(2031, 10, 10)).await;
+    saisir(&ent, &w, jour(), ev, w.eleves_a[0], "12").await;
+    sqlx::query("UPDATE eva_evaluation SET en_cours_de_correction = true WHERE id = $1")
+        .bind(ev)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let b = ent.eva_v8_passage_au(w.etab, Some(jour() + chrono::Duration::days(4)), a_midi(jour())).await.unwrap();
+    assert_eq!((b.reouvertures_refermees, b.publiees), (1, 0), "{b:?}");
+    let cachee: bool = sqlx::query_scalar("SELECT publiee_le IS NULL FROM eva_evaluation WHERE id = $1")
+        .bind(ev)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(cachee);
+}
+
+/// Une évaluation retirée ou « en cours de correction » n'est pas publiée par l'arrêt et ne compte pas : la moyenne
+/// arrêtée est celle que la famille voit et que le bulletin imprime.
+#[tokio::test]
+async fn la_moyenne_arretee_est_celle_du_bulletin_sans_les_evaluations_cachees() {
+    let Some((ent, cast)) = labo().await else { return };
+    let w = monde_v1(&ent, &cast).await;
+    let eleve = w.eleves_a[0];
+    let mut ids = Vec::new();
+    for (titre, jour_eval, note) in [
+        ("Contrôle montré", d(2031, 10, 10), "12"),
+        ("Contrôle retiré", d(2031, 10, 11), "2"),
+        ("Copies à finir", d(2031, 10, 12), "4"),
+    ] {
+        let ev = creer(&ent, &w, w.prof, w.cours_maths, titre, jour_eval).await;
+        saisir(&ent, &w, jour(), ev, eleve, note).await;
+        ids.push(ev);
+    }
+    sqlx::query("UPDATE eva_evaluation SET retiree_le = now(), retiree_par = cree_par WHERE id = $1")
+        .bind(ids[1])
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE eva_evaluation SET en_cours_de_correction = true WHERE id = $1")
+        .bind(ids[2])
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+
+    let apercu = ent
+        .eva_v8_apercu_arret_for_actor(w.etab, w.direction, DIR, jour(), w.t1, w.classe_a)
+        .await
+        .unwrap();
+    assert_eq!(apercu.a_publier, 1, "{apercu:?}");
+    for titre in ["Contrôle retiré", "Copies à finir"] {
+        assert!(apercu.avertissements.iter().any(|a| a.contains(titre)), "{:?}", apercu.avertissements);
+    }
+    arreter(&ent, &w, jour()).await;
+
+    let cachees: i64 = sqlx::query_scalar("SELECT count(*) FROM eva_evaluation WHERE id = ANY($1) AND publiee_le IS NULL")
+        .bind(&ids[1..])
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(cachees, 2);
+    let arretee: i64 = sqlx::query_scalar(
+        "SELECT (l.valeur_affichee * 1000)::bigint FROM eva_instantane_ligne l
+           JOIN eva_instantane i ON i.id = l.instantane_id
+          WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.nature = 'moyenne_generale'
+          ORDER BY i.version DESC LIMIT 1",
+    )
+    .bind(w.etab)
+    .bind(eleve)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(arretee, 12_000);
+    // Le calcul du bulletin : le même moteur, sur les seules évaluations publiées.
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), w.etab).await.unwrap();
+    let bulletin = crate::evaluations_v1::moyennes_tx(&mut tx, w.etab, eleve, w.t1, true).await.unwrap();
+    assert_eq!(bulletin.generale.affichee_m, Some(arretee));
+}

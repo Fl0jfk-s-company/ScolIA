@@ -6,6 +6,7 @@
 
 @import "../crates/ent-web-ui/style/ui.css";
 @import "absences-personnels.css";
+@import "reglages.css";
 @import "achats.css";
 @import "pieces.css";
 @import "absences-rattrapages.css";

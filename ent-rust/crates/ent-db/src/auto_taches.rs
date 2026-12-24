@@ -129,6 +129,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "droits.echeances",
+        27,
+        "Alertes avant l'échéance des demandes de droits",
+        3600,
+        false,
+    ),
+    t(
         "eleve.doublons",
         2,
         "Détection des doublons d'élèves",
@@ -213,6 +220,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "publications.echeances",
+        17,
+        "Envoi des publications programmées et fin d'affichage",
+        60,
+        true,
+    ),
+    t(
         "rcd.remontees",
         15,
         "Remontées hebdomadaires du remplacement de courte durée",
@@ -239,6 +253,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         5,
         "Levée des fermetures programmées",
         60,
+        false,
+    ),
+    t(
+        "suivi.escalade_preoccupations",
+        36,
+        "Escalade des préoccupations non prises en charge",
+        600,
         false,
     ),
     t(

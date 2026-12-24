@@ -34,7 +34,7 @@ use uuid::Uuid;
 
 use crate::evaluations::{conflit, db, introuvable, refus, texte_borne};
 use crate::evaluations_v1::{
-    moyennes_tx, periode_eleve_tx, regles_tx, types_v1, Attendu, EcrireResultat, MoyennesEleve,
+    moyennes_arret_tx, moyennes_tx, periode_eleve_tx, regles_tx, types_v1, Attendu, EcrireResultat, MoyennesEleve,
     PeriodeEleve, SourceResultat,
 };
 use crate::evaluations_v3::types_v3;
@@ -336,7 +336,7 @@ async fn calculer_tx(tx: &mut TenantTx<'_>, etab: Uuid, cp: &ClassePeriode) -> R
     let eleves = eleves_classe_tx(tx, etab, cp).await?;
     let mut lignes = Vec::new();
     for eleve in &eleves {
-        let m = moyennes_tx(tx, etab, *eleve, cp.periode_id, false).await?;
+        let m = moyennes_arret_tx(tx, etab, *eleve, cp.periode_id).await?;
         lignes.extend(lignes_eleve(*eleve, &m));
     }
     let appreciations: Vec<(Uuid, i32)> = sqlx::query_as(
@@ -489,7 +489,13 @@ async fn finaliser_arret_tx(
     // Contre-revue V8, E1 (défaut prudent, D-069) : une évaluation dont le public compte une autre classe encore
     // ouverte n'est pas publiée par cet arrêt : ses familles la verraient avant la date d'arrêt de leur classe (R-V7).
     // Elle le sera à l'arrêt de la dernière classe de son public. L'instantané de cette classe la compte déjà.
-    for e in evaluations.iter().filter(|e| e.a_publier && !e.attend_autres_classes) {
+    // PE01 : un arrêt ne met jamais en ligne une évaluation retirée ou « en cours de correction » : elle reste cachée et
+    // ne compte pas dans les moyennes arrêtées. Le professeur ou la direction la publie avant l'arrêt pour qu'elle compte.
+    for e in evaluations
+        .iter()
+        .filter(|e| e.a_publier && !e.attend_autres_classes)
+        .filter(|e| !(e.retiree || e.en_cours_de_correction))
+    {
         let auteur: Option<Uuid> = sqlx::query_scalar(
             "SELECT cree_par FROM eva_evaluation WHERE etablissement_id = $1 AND id = $2 AND publiee_le IS NULL FOR UPDATE",
         )
@@ -697,9 +703,9 @@ async fn ecrire_avec_effet_tx(
     corps: &EcrireResultat,
     attendu: Attendu,
 ) -> Result<(crate::evaluations_v1::ResultatEcrit, EffetCorrectionDto), EntDbError> {
-    let avant = moyennes_tx(tx, etab, corps.eleve_id, cible.periode.periode_id, false).await?;
+    let avant = moyennes_arret_tx(tx, etab, corps.eleve_id, cible.periode.periode_id).await?;
     let ecrit = PgEnt::ecrire_resultat_tx(tx, etab, acteur, true, jour, corps, attendu).await?;
-    let apres = moyennes_tx(tx, etab, corps.eleve_id, cible.periode.periode_id, false).await?;
+    let apres = moyennes_arret_tx(tx, etab, corps.eleve_id, cible.periode.periode_id).await?;
     let generale_avant = avant.generale.affichee_m;
     let generale_apres = apres.generale.affichee_m;
     let seuils = seuils_franchis(generale_avant, generale_apres);
@@ -1116,17 +1122,28 @@ impl PgEnt {
         let evaluations = evaluations_classe_tx(&mut tx, etab, &cp).await?;
         tx.rollback().await.map_err(db)?;
         let mut avertissements = Vec::new();
-        let retirees = evaluations.iter().filter(|e| e.a_publier && e.retiree).count();
-        if retirees > 0 {
-            avertissements.push(format!(
-                "{retirees} évaluation(s) retirée(s) pour vérification seront publiées à l'arrêt : vérifiez-les avant."
-            ));
-        }
-        let en_correction = evaluations.iter().filter(|e| e.a_publier && e.en_cours_de_correction).count();
-        if en_correction > 0 {
-            avertissements.push(format!(
-                "{en_correction} évaluation(s) « en cours de correction » seront publiées à l'arrêt, telles quelles."
-            ));
+        for (libelle, cachees) in [
+            (
+                "retirée(s) pour vérification",
+                evaluations.iter().filter(|e| e.a_publier && e.retiree).collect::<Vec<_>>(),
+            ),
+            (
+                "« en cours de correction »",
+                evaluations.iter().filter(|e| e.a_publier && !e.retiree && e.en_cours_de_correction).collect(),
+            ),
+        ] {
+            if !cachees.is_empty() {
+                let liste = cachees
+                    .iter()
+                    .map(|e| format!("« {} » du {}", e.titre, e.date_eval.format("%d/%m/%Y")))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                avertissements.push(format!(
+                    "{} évaluation(s) {libelle} ne seront pas publiées et ne compteront pas dans les moyennes arrêtées : \
+                     {liste}. Pour qu'elles comptent, publiez-les avant d'arrêter les notes.",
+                    cachees.len()
+                ));
+            }
         }
         let partagees = evaluations.iter().filter(|e| e.a_publier && e.attend_autres_classes).count();
         if partagees > 0 {
@@ -1143,7 +1160,10 @@ impl PgEnt {
             etat: cp.etat.clone(),
             date_arret: cp.date_arret,
             eleves: eleves.len() as i64,
-            a_publier: evaluations.iter().filter(|e| e.a_publier && !e.attend_autres_classes).count() as i64,
+            a_publier: evaluations
+                .iter()
+                .filter(|e| e.a_publier && !e.attend_autres_classes && !e.retiree && !e.en_cours_de_correction)
+                .count() as i64,
             cases_vides: evaluations.iter().map(|e| e.cases_vides).sum(),
             evaluations,
             avertissements,

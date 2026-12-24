@@ -154,6 +154,8 @@ pub mod recuperation;
 pub mod referentiel_admin;
 pub mod regie_publique;
 pub mod registre_courrier;
+pub mod reglages_etablissement;
+pub mod reglages_notes;
 pub mod reglements;
 pub mod remplacements;
 pub mod remplacements_surveillants;

@@ -2973,6 +2973,28 @@ parviendra au plus tard le {}. Le motif de cette prolongation vous est donné da
             .await
     }
 
+    /// Passage de fond des alertes d'échéance, établissement par établissement.
+    pub async fn droits_echeances_tache(&self) -> Result<usize, EntDbError> {
+        let borne = crate::service::etablissements_du_test();
+        let mut total = 0;
+        for etab in crate::tenant_tx::etablissements_systeme(
+            self.pool(),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("droits_echeances"),
+        )
+        .await
+        .map_err(db)?
+        {
+            if borne.as_ref().is_some_and(|b| !b.contains(&etab)) {
+                continue;
+            }
+            match self.droits_alerter_echeances(etab).await {
+                Ok(n) => total += n,
+                Err(e) => tracing::warn!(error = %e, "alertes d'échéance des demandes de droits non exécutées pour un établissement"),
+            }
+        }
+        Ok(total)
+    }
+
     /// Variante à horloge injectée (Pf8) : `jour` est le jour de l'établissement, `maintenant` l'instant
     /// d'émission des avis. Les tests ne dépendent ainsi jamais de l'heure réelle.
     pub async fn droits_alerter_echeances_a(

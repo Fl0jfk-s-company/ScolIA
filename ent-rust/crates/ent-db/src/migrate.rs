@@ -617,6 +617,12 @@ const REJEUX_GROUPES: &[&[&str]] = &[
     // déclencheurs : rejoués un à un, un test voisin décidait sans garde, ou avec celle d'avant l'individu
     // (`r_ap10_un_second_compte_de_l_absent_ne_decide_pas`).
     &["2300_absp_a0_correctifs", "2302_absp_absence", "2316_absp_individu"],
+    // 2546 repose la garde « ajout seul » stricte de `acc_trace` et sa purge ; 6871 et 6872 les remplacent.
+    &[
+        "2546_rgpd_g4_traces_acces",
+        "6871_acc_trace_duree_par_etablissement",
+        "6872_acc_trace_purge_horloge_base",
+    ],
 ];
 
 /// Rejeu d'un groupe de fichiers dans une seule transaction ; un échec toléré (liste fermée de [`rejeu_tolere`]) est

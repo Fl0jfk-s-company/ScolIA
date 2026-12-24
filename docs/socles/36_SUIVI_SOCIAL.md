@@ -31,7 +31,7 @@ Sommaire : §0 En bref · §1 Thèse · §2 Existant (Rust et Next.js) · §3 Ac
 1. **Le psychologue, l'assistant social et la protection de l'enfance sont trois mondes.** Ce que l'élève confie au psychologue n'est pas connu de l'assistante sociale, et inversement, sauf **échange consenti** ou **secret partagé** dans le cadre de la protection de l'enfance (L226-2-2) ; ScolIA ne fournit **aucune vue transversale** des trois (R-SOC1).
 2. **La coordination sans contenu.** Pour aider un élève, l'équipe a besoin de savoir **qui s'en occupe** et **ce qui est décidé** (« l'assistante sociale reçoit la famille jeudi », « la cellule propose un tutorat »), pas **ce qui a été dit**. La coordination est codée, datée, sans texte clinique (R-SOC4).
 3. **La protection d'abord, et vite.** Un enfant en danger n'attend pas un hébergeur certifié ni un réglage : l'information préoccupante et le signalement **existent dès N-0** ; ScolIA guide, trace, transmet, rappelle les numéros (119, 17, 15) et **ne remplace jamais l'appel immédiat** en cas de danger grave (R-SOC8).
-4. **Personne n'est prévenu par une machine.** Ni la famille, ni l'auteur présumé, ni un camarade : aucune notification automatique d'une IP, d'un signalement, d'un rendez-vous de l'élève avec le psychologue ou l'assistante sociale (R-SOC6, R-N58 du socle 8).
+4. **Personne n'est prévenu par une machine.** Ni la famille, ni l'auteur présumé, ni un camarade : aucune notification automatique d'une IP, d'un signalement, d'un rendez-vous de l'élève avec le psychologue ou l'assistante sociale (R-SOC6, R-N58 du socle 8). Exception interne : avis sans détail à la cellule en cas de danger immédiat (R-SOC6).
 5. **L'élève peut parler sans être trahi.** Une demande de rendez-vous, un entretien, une sortie de cours pour un entretien ne laissent **aucune trace** visible des parents ni des camarades : statut neutre « sortie autorisée » à l'appel (R-S35, R-S50 du 34) (R-SOC7).
 6. **Le majeur décide ; le mineur est protégé.** À 18 ans, rien n'est communiqué aux parents sans l'accord de l'élève ; avant 18 ans, l'information des parents est la règle **sauf intérêt contraire de l'enfant**, décision **humaine** et motivée (R-SOC9).
 7. **Ce qui n'est pas nécessaire n'est pas gardé.** Durées courtes, destructions tracées et rejouées après restauration (R-SOC23).
@@ -539,7 +539,7 @@ Abréviations : PSY psychologue ; ASS assistant(e) de service social ; CP membre
 | R-SOC3 | **Garde de niveau dans le service** (N-0, N-1, N-2) ; HTTP en défense en profondeur | SO0, SO1 |
 | R-SOC4 | **Coordination codée, sans texte clinique** hors cabinet ; liste noire de mots en lint doux | SO1, SO7 |
 | R-SOC5 | **Pas de contenu clinique hors du cabinet HDS** ; gel des notes héritées | SO0, SO8 |
-| R-SOC6 | **Aucune notification automatique** d'une IP, d'un signalement, d'une préoccupation, d'une demande ou d'un rendez-vous de l'élève, à la famille, à l'auteur présumé ou à un camarade | SO0 |
+| R-SOC6 | **Aucune notification automatique** d'une IP, d'un signalement, d'une préoccupation, d'une demande ou d'un rendez-vous de l'élève, à la famille, à l'auteur présumé ou à un camarade. **Seule exception, interne (2026-12-24, décision du coordinateur)** : préoccupation cochée « danger immédiat », réglage `suivi.avis_danger_immediat` (coché par défaut) : avis à ceux qui peuvent ouvrir la préoccupation (cellule de protection, ou professionnel désigné ou membres du cercle visé) et habilités à traiter, sans élève, classe, auteur ni nature des faits (objet, aperçu et journaux compris) ; jamais à l'émetteur, à un membre déclaré auteur présumé ni à un proche de l'élève. Les heures calmes du destinataire retardent le courriel et la notification mobile jusqu'au matin ; l'avis dans ScolIA est immédiat. La personne en cause n'est pas enregistrée au signalement : le formulaire demande d'appeler le 119 si elle peut faire partie de la cellule. Il ne remplace pas un appel (R-SOC8). Un proche de l'élève n'accède par ailleurs à aucune préoccupation ni dossier IP le concernant. | SO0 |
 | R-SOC7 | **Sortie neutre** : entretien = « sortie autorisée » à l'appel ; aucune absence motivée ; rien dans l'agenda famille | SO4 |
 | R-SOC8 | **Danger immédiat d'abord** : numéros affichés avant tout formulaire ; l'outil ne retarde jamais un appel | SO2 |
 | R-SOC9 | **Information des titulaires avant une IP : décision humaine motivée**, tracée | SO2 |
@@ -647,7 +647,7 @@ Abréviations : PSY psychologue ; ASS assistant(e) de service social ; CP membre
 | `suivi.veille_echeance` | U0 · C2 | référent de situation | in-app |
 | `suivi.lecture_massive` | U2 · C2 | titulaire du cercle, DPO | in-app, courriel neutre |
 
-**Jamais** : aucune notification aux titulaires d'une IP, d'une préoccupation, d'une demande ou d'un rendez-vous de l'élève ; aucun SMS pour le 36 ; aucun aperçu de contenu sur écran verrouillé.
+**Jamais** : aucune notification aux titulaires d'une IP, d'une préoccupation, d'une demande ou d'un rendez-vous de l'élève ; aucun SMS pour le 36 ; aucun aperçu de contenu sur écran verrouillé. L'avis de danger immédiat à la cellule (R-SOC6) ne porte aucun détail.
 
 ---
 
@@ -837,7 +837,7 @@ Matrice de séparation (§16, douze pièges) ; test sentinelle des événements 
 | Q-SOC9 | Secret du psychologue : code de déontologie et 226-13 | **Soumis à un juriste** (via Florian) ; défaut : traité comme un secret professionnel |
 | Q-SOC10 | Consentements (entretien sans parents, suivi, bilan) | **Appliqué** (§11.4) ; avis juridique au premier conflit |
 | Q-SOC11 | Droit d'accès d'un titulaire à une IP qui le concerne | **Soumis au DPO et à un juriste** ; défaut : refus motivé, orientation vers la CRIP |
-| Q-SOC12 | Aucune notification automatique (R-SOC6) | **Oui** (appliqué) |
+| Q-SOC12 | Aucune notification automatique (R-SOC6) | **Oui** (appliqué), sauf l'avis interne sans détail en cas de danger immédiat (voir R-SOC6, 2026-12-24) |
 | Q-SOC13 | Cellule de veille et GPDS sans contenu clinique, liste noire de motifs | **Oui** (appliqué) |
 | Q-SOC14 | Pastille de suivi pour le CPE avec accord de l'élève | **Oui** (appliqué) |
 | Q-SOC15 | Fonds social anonymisé, remise neutre | **Oui** (appliqué) |

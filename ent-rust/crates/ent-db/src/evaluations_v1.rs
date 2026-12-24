@@ -1448,6 +1448,18 @@ pub(crate) async fn moyennes_tx(
     moyennes_tx_avec(tx, etab, eleve_id, periode_id, publiees_seulement, None).await
 }
 
+/// Moyennes **arrêtées** (instantané d'arrêt) : seulement ce que les familles voient ou verront, comme le bulletin. Une
+/// évaluation laissée cachée par l'arrêt (retirée ou « en cours de correction ») et un résultat externe non publié ne
+/// comptent pas.
+pub(crate) async fn moyennes_arret_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    eleve_id: Uuid,
+    periode_id: Uuid,
+) -> Result<MoyennesEleve, EntDbError> {
+    moyennes_portee_tx(tx, etab, eleve_id, periode_id, false, true, None).await
+}
+
 /// Comme [`moyennes_tx`], avec un résultat **imaginé** ajouté dans une matière (simulation de l'élève, V7, EVA-270) :
 /// le même moteur, les mêmes règles ; rien n'est écrit.
 pub(crate) async fn moyennes_tx_avec(
@@ -1458,6 +1470,20 @@ pub(crate) async fn moyennes_tx_avec(
     publiees_seulement: bool,
     supplement: Option<(Uuid, EntreeCalcul)>,
 ) -> Result<MoyennesEleve, EntDbError> {
+    moyennes_portee_tx(tx, etab, eleve_id, periode_id, publiees_seulement, false, supplement).await
+}
+
+async fn moyennes_portee_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    eleve_id: Uuid,
+    periode_id: Uuid,
+    publiees_seulement: bool,
+    arret: bool,
+    supplement: Option<(Uuid, EntreeCalcul)>,
+) -> Result<MoyennesEleve, EntDbError> {
+    // Résultats externes : à l'arrêt comme pour les familles, seuls les publiés comptent (rien ne les publie à l'arrêt).
+    let externes_publies = publiees_seulement || arret;
     let periode = sqlx::query(
         "SELECT annee_id, date_debut, date_fin FROM ent_periode WHERE etablissement_id = $1 AND id = $2",
     )
@@ -1490,6 +1516,8 @@ pub(crate) async fn moyennes_tx_avec(
           WHERE r.etablissement_id = $1 AND r.eleve_id IN (SELECT eva_fiches_de_l_eleve($1, $2)) AND ev.mode = 'note'
             AND ev.etat IN ('ouverte', 'annulee')
             AND ($4 = false OR ev.publiee_le IS NOT NULL)
+            -- Une évaluation retirée ne compte jamais ; « en cours de correction », pas dans les moyennes arrêtées.
+            AND NOT (ev.publiee_le IS NULL AND (ev.retiree_le IS NOT NULL OR ($5 AND ev.en_cours_de_correction)))
           -- M-C, passe 3 : la note suit l'élève CONSERVÉ après une fusion de fiches, et une évaluation ne compte JAMAIS
           -- deux fois (fusions en chaîne : A et B absorbées dans C, chacune avec un résultat pour la même évaluation).
           -- Priorité : la fiche conservée ; à défaut, la saisie la plus récente (puis l'identifiant, pour un ordre stable).
@@ -1504,6 +1532,7 @@ pub(crate) async fn moyennes_tx_avec(
     .bind(eleve_id)
     .bind(periode_id)
     .bind(publiees_seulement)
+    .bind(arret)
     .fetch_all(&mut **tx)
     .await
     .map_err(db)?;
@@ -1568,7 +1597,7 @@ pub(crate) async fn moyennes_tx_avec(
     .bind(etab)
     .bind(eleve_id)
     .bind(periode_id)
-    .bind(publiees_seulement)
+    .bind(externes_publies)
     .fetch_all(&mut **tx)
     .await
     .map_err(db)?;
@@ -1609,7 +1638,7 @@ pub(crate) async fn moyennes_tx_avec(
     // quand la publication future d'une note masquera la moyenne externe aujourd'hui visible de la famille.
     let matieres_avec_notes: BTreeSet<Uuid> = par_matiere.keys().copied().collect();
     let mut matieres_publiees: BTreeSet<Uuid> = BTreeSet::new();
-    if !publiees_seulement {
+    if !externes_publies {
         let publiees: Vec<Option<Uuid>> = sqlx::query_scalar(
             "SELECT n.matiere_id FROM (
                  SELECT co.matiere_id, ev.date_eval
@@ -1653,7 +1682,7 @@ pub(crate) async fn moyennes_tx_avec(
     .bind(etab)
     .bind(eleve_id)
     .bind(periode_id)
-    .bind(publiees_seulement)
+    .bind(externes_publies)
     .fetch_all(&mut **tx)
     .await
     .map_err(db)?;
@@ -1675,7 +1704,7 @@ pub(crate) async fn moyennes_tx_avec(
                 publiees_n += 1;
             }
         }
-        let masquee_demain = !publiees_seulement
+        let masquee_demain = !externes_publies
             && publiees_n == 1
             && !matieres_publiees.contains(matiere)
             && (matieres_avec_notes.contains(matiere) || groupe.len() > 1);

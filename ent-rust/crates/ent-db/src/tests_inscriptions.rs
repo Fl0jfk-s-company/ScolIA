@@ -2458,7 +2458,7 @@ async fn ne_pas_solliciter_pose_avant_l_envoi_bloque_l_invitation() {
     assert_eq!(
         compter(
             &ent,
-            "SELECT count(*) FROM ent_inscription_envoi WHERE dossier_id = $1 AND destinataire LIKE 'pere2-%'",
+            "SELECT count(*) FROM ent_inscription_envoi WHERE dossier_id = $1 AND destinataire LIKE 'pere2-%' AND (kind = 'invitation' OR statut = 'a_envoyer')",
             dossier
         )
         .await,

@@ -280,6 +280,7 @@ mod tests_publications_an2a;
 mod tests_publications_an3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_competences_c5;
+mod tests_reglages_lot2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r0;
 #[cfg(all(test, feature = "labo"))]
