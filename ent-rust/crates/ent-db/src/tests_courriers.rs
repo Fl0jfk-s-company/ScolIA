@@ -280,14 +280,24 @@ async fn radiation_reprend_les_dates_de_la_fiche() {
         .unwrap();
     let m = modele("certificat_radiation").unwrap();
 
-    let p = ent.courrier_preparer_for_actor(a, dir, "direction", m, &cible(e)).await.unwrap();
+    let p = ent
+        .courrier_preparer_for_actor(a, dir, "direction", m, &cible(e))
+        .await
+        .unwrap();
     assert_eq!(p.champs["date_radiation"], "15/03/2027");
     assert_eq!(p.champs["entree"], "02/09/2024");
     assert_eq!(p.champs["motif"], "Déménagement");
 }
 
 /// Facture émise d'un foyer, avec une ligne pour l'élève, une échéance et un règlement ; `payeur` : compte d'une personne.
-async fn facture(ent: &PgEnt, etab: Uuid, eleve: Uuid, numero: &str, centimes: i64, payeur: Option<Uuid>) {
+async fn facture(
+    ent: &PgEnt,
+    etab: Uuid,
+    eleve: Uuid,
+    numero: &str,
+    centimes: i64,
+    payeur: Option<Uuid>,
+) {
     let foyer = Uuid::new_v4();
     sqlx::query("INSERT INTO ent_foyer (id, etablissement_id) VALUES ($1, $2)")
         .bind(foyer)
@@ -381,19 +391,61 @@ async fn frais_d_un_eleve_sans_les_pieces_de_l_autre_parent() {
     };
 
     let m = modele("echeancier_paiement").unwrap();
-    let p = ent.courrier_preparer_for_actor(a, dir, "direction", m, &cible).await.unwrap();
-    assert_eq!(p.tables["echeances"], vec![vec!["05/10/2026", "Octobre", "F-MERE", "1 234,50 €"]]);
+    let p = ent
+        .courrier_preparer_for_actor(a, dir, "direction", m, &cible)
+        .await
+        .unwrap();
+    assert_eq!(
+        p.tables["echeances"],
+        vec![vec!["05/10/2026", "Octobre", "F-MERE", "1 234,50 €"]]
+    );
     assert_eq!(p.champs["total_du"], "1 234,50 €");
 
     let m = modele("attestation_frais_payes").unwrap();
-    let p = ent.courrier_preparer_for_actor(a, dir, "direction", m, &cible).await.unwrap();
-    assert_eq!(p.tables["reglements"], vec![vec!["07/10/2026", "Chèque", "F-MERE", "1 234,50 €"]]);
+    let p = ent
+        .courrier_preparer_for_actor(a, dir, "direction", m, &cible)
+        .await
+        .unwrap();
+    assert_eq!(
+        p.tables["reglements"],
+        vec![vec!["07/10/2026", "Chèque", "F-MERE", "1 234,50 €"]]
+    );
     assert_eq!(p.champs["total_regle"], "1 234,50 €");
     assert_eq!(p.champs["annee_civile"], "2026");
 
+    let m = modele("situation_compte").unwrap();
+    let p = ent
+        .courrier_preparer_for_actor(a, dir, "direction", m, &cible)
+        .await
+        .unwrap();
+    assert_eq!(
+        p.tables["factures"],
+        vec![vec!["F-MERE", "1 234,50 €", "1 234,50 €", "0,00 €"]]
+    );
+    assert_eq!(p.champs["total_regle"], "1 234,50 €");
+    assert_eq!(p.champs["reste"], "0,00 €");
+
+    // L'accord d'étalement laisse son calendrier vide ; le mandat désigne le payeur retenu, jamais son IBAN.
+    let m = modele("accord_etalement").unwrap();
+    let p = ent
+        .courrier_preparer_for_actor(a, dir, "direction", m, &cible)
+        .await
+        .unwrap();
+    assert!(!p.tables.contains_key("echeances"));
+    let m = modele("mandat_prelevement").unwrap();
+    let p = ent
+        .courrier_preparer_for_actor(a, dir, "direction", m, &cible)
+        .await
+        .unwrap();
+    assert!(p.champs["debiteur"].contains("PETIT"));
+    assert!(p.champs["adresse_debiteur"].contains("1 rue A"));
+
     // Sans droit sur la facturation, rien ne sort.
     let prof = compte(&ent, a, "prof").await;
-    assert!(ent.courrier_preparer_for_actor(a, prof, "prof", m, &cible).await.is_err());
+    assert!(ent
+        .courrier_preparer_for_actor(a, prof, "prof", m, &cible)
+        .await
+        .is_err());
 }
 
 #[tokio::test]

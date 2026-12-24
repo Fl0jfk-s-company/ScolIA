@@ -26,7 +26,7 @@ fn pos(eleve: Uuid, element: Uuid) -> Positionner {
     Positionner { eleve_id: eleve, element_id: element, date: None, statut: "positionne".into(), niveau: Some("fragile".into()), motif: None }
 }
 
-async fn agent_de(ent: &crate::service::PgEnt, etab: Uuid, user: Uuid) -> Uuid {
+pub(crate) async fn agent_de(ent: &crate::service::PgEnt, etab: Uuid, user: Uuid) -> Uuid {
     let pool = ent.pool_verif();
     let existant: Option<Uuid> = sqlx::query_scalar(
         "SELECT g.id FROM ent_agent g JOIN ent_personne p ON p.etablissement_id = g.etablissement_id AND p.id = g.personne_id
@@ -107,6 +107,9 @@ async fn le_coordonnateur_adapte_un_element_et_positionne_les_eleves_de_son_disp
     assert_eq!(p.niveau_code.as_deref(), Some("fragile"));
     assert!(matches!(ent.competences_positionner_for_actor(etab, cpe, "cpe", pos(eleve, ordinaire.id)).await, Err(EntDbError::Forbidden)));
     assert!(matches!(ent.competences_positionner_for_actor(etab, cpe, "cpe", pos(autre_eleve, ada.id)).await, Err(EntDbError::Forbidden)));
+    // §15.2 : le coordonnateur lit les élèves de son dispositif, pas les autres.
+    assert_eq!(ent.competences_positionnements_eleve_for_actor(etab, cpe, "cpe", eleve, None).await.unwrap().len(), 1);
+    assert!(matches!(ent.competences_positionnements_eleve_for_actor(etab, cpe, "cpe", autre_eleve, None).await, Err(EntDbError::Forbidden)));
 
     // Le lien suit les deux éléments dans le brouillon suivant.
     let b = ent.competences_brouillon_ouvrir_for_actor(etab, dir, "direction", r.id).await.unwrap();

@@ -98,6 +98,7 @@ fn action_requise(m: &Modele) -> Action {
         (Domaine::Listes, _) => Action::ElevesAnnuaire,
         (Domaine::Scolarite, _) => Action::ElevesScolariteGerer,
         (Domaine::Finances, _) => Action::FacturationLire,
+        (Domaine::Inscription, _) => Action::InscriptionsGerer,
     }
 }
 
@@ -285,7 +286,7 @@ impl PgEnt {
             assiduite(&mut tx, m, etab, e, jour, c, &mut p).await?;
             scolarite(&mut tx, m, etab, e, &mut p).await?;
             if m.domaine == Domaine::Finances {
-                finances(&mut tx, etab, e, jour, c, &mut p).await?;
+                finances(&mut tx, m, etab, e, jour, c, &mut p).await?;
             }
         }
         if let (Some(id), Some(e)) = (c.punition_id, c.eleve_id) {
@@ -357,7 +358,7 @@ async fn communs(
         "adresse_employeur",
         adresse.unwrap_or_default().replace('\n', ", "),
     );
-    // Un compte sans nom affiché est courant : le champ reste vide, à remplir à la main.
+    // Un compte peut ne pas avoir de nom affiché : on ne propose alors aucun signataire.
     let signataire: Option<Option<String>> =
         sqlx::query_scalar("SELECT display_name FROM ent_user WHERE id = $1")
             .bind(acteur)
@@ -447,7 +448,13 @@ async fn eleve(
     Ok(())
 }
 
-async fn scolarite(conn: &mut PgConnection, m: &Modele, etab: Uuid, eleve: Uuid, p: &mut CourrierPrepare) -> Result<(), EntDbError> {
+async fn scolarite(
+    conn: &mut PgConnection,
+    m: &Modele,
+    etab: Uuid,
+    eleve: Uuid,
+    p: &mut CourrierPrepare,
+) -> Result<(), EntDbError> {
     if m.domaine != Domaine::Scolarite {
         return Ok(());
     }
@@ -463,6 +470,10 @@ async fn scolarite(conn: &mut PgConnection, m: &Modele, etab: Uuid, eleve: Uuid,
     mettre(p, "entree", entree.map(jj).unwrap_or_default());
     mettre(p, "date_radiation", sortie.map(jj).unwrap_or_default());
     mettre(p, "motif", motif.unwrap_or_default());
+    mettre(p, "sortie", sortie.map(jj).unwrap_or_default());
+    if let Some(classe) = p.champs.get("classe").cloned() {
+        mettre(p, "derniere_classe", classe);
+    }
     Ok(())
 }
 
@@ -477,7 +488,11 @@ fn euros(centimes: i64) -> String {
         }
         groupe.push(c);
     }
-    format!("{}{groupe},{:02} €", if centimes < 0 { "-" } else { "" }, n % 100)
+    format!(
+        "{}{groupe},{:02} €",
+        if centimes < 0 { "-" } else { "" },
+        n % 100
+    )
 }
 
 fn moyen_libelle(m: &str) -> &'static str {
@@ -495,6 +510,7 @@ fn moyen_libelle(m: &str) -> &'static str {
 /// Une pièce adressée à une **autre personne** que le payeur retenu (parents séparés) n'est jamais citée.
 async fn finances(
     conn: &mut PgConnection,
+    m: &Modele,
     etab: Uuid,
     eleve: Uuid,
     jour: NaiveDate,
@@ -502,10 +518,16 @@ async fn finances(
     p: &mut CourrierPrepare,
 ) -> Result<(), EntDbError> {
     use chrono::Datelike as _;
-    let payeur = c
-        .destinataire_id
-        .or_else(|| p.champs.contains_key("mineur").then(|| p.destinataires.first().map(|d| d.personne_id)).flatten());
-    if let Some(nom) = payeur.and_then(|id| p.destinataires.iter().find(|d| d.personne_id == id)).map(|d| d.nom.clone()) {
+    let payeur = c.destinataire_id.or_else(|| {
+        p.champs
+            .contains_key("mineur")
+            .then(|| p.destinataires.first().map(|d| d.personne_id))
+            .flatten()
+    });
+    if let Some(nom) = payeur
+        .and_then(|id| p.destinataires.iter().find(|d| d.personne_id == id))
+        .map(|d| d.nom.clone())
+    {
         mettre(p, "responsable", nom);
     }
     const FACTURES: &str = "f.etablissement_id = $1 AND f.type_piece = 'facture' AND f.statut IN ('emise', 'soldee')
@@ -539,16 +561,25 @@ async fn finances(
     if !echeances.is_empty() {
         mettre(p, "total_du", euros(total_du));
     }
-    p.tables.insert(
-        "echeances".into(),
-        echeances.into_iter().map(|(d, l, n, m)| vec![jj(d), l, n, euros(m)]).collect(),
-    );
+    // La table du même nom de l'accord d'étalement se remplit à la main.
+    if m.code == "echeancier_paiement" {
+        p.tables.insert(
+            "echeances".into(),
+            echeances
+                .into_iter()
+                .map(|(d, l, n, m)| vec![jj(d), l, n, euros(m)])
+                .collect(),
+        );
+    }
 
     // Une attestation sert à la déclaration de revenus : au premier semestre, l'année écoulée.
-    let civile = c
-        .au
-        .map(|d| d.year())
-        .unwrap_or_else(|| if jour.month() <= 6 { jour.year() - 1 } else { jour.year() });
+    let civile = c.au.map(|d| d.year()).unwrap_or_else(|| {
+        if jour.month() <= 6 {
+            jour.year() - 1
+        } else {
+            jour.year()
+        }
+    });
     let reglements: Vec<(NaiveDate, String, String, i64)> = sqlx::query_as(&format!(
         "SELECT (x.encaisse_at AT TIME ZONE 'Europe/Paris')::date, x.moyen, f.numero, x.montant_centimes
            FROM ent_fac_encaissement x
@@ -561,18 +592,80 @@ async fn finances(
     .bind(eleve)
     .bind(payeur)
     .bind(civile)
-    .fetch_all(conn)
+    .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
     mettre(p, "annee_civile", civile.to_string());
     // Sans règlement, pas de total : le document n'est pas produit sur une somme nulle.
     if !reglements.is_empty() {
-        mettre(p, "total_regle", euros(reglements.iter().map(|x| x.3).sum()));
+        mettre(
+            p,
+            "total_regle",
+            euros(reglements.iter().map(|x| x.3).sum()),
+        );
     }
     p.tables.insert(
         "reglements".into(),
-        reglements.into_iter().map(|(d, m, n, v)| vec![jj(d), moyen_libelle(&m).to_string(), n, euros(v)]).collect(),
+        reglements
+            .into_iter()
+            .map(|(d, m, n, v)| vec![jj(d), moyen_libelle(&m).to_string(), n, euros(v)])
+            .collect(),
     );
+    if matches!(m.code, "situation_compte" | "accord_etalement") {
+        // Montant de chaque facture net de ses avoirs émis, et ce qui en est réglé.
+        let factures: Vec<(String, i64, i64)> = sqlx::query_as(&format!(
+            "SELECT f.numero,
+                    (f.total_centimes + COALESCE((SELECT sum(a.total_centimes) FROM ent_fac_facture a
+                        WHERE a.etablissement_id = f.etablissement_id AND a.facture_origine_id = f.id
+                          AND a.statut IN ('emise', 'soldee')), 0))::bigint,
+                    COALESCE((SELECT sum(x.montant_centimes) FROM ent_fac_encaissement x
+                        WHERE x.etablissement_id = f.etablissement_id AND x.facture_id = f.id), 0)::bigint
+               FROM ent_fac_facture f
+              WHERE {FACTURES}
+              ORDER BY f.numero"
+        ))
+        .bind(etab)
+        .bind(eleve)
+        .bind(payeur)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+        if !factures.is_empty() {
+            let du: i64 = factures.iter().map(|x| x.1).sum();
+            let paye: i64 = factures.iter().map(|x| x.2).sum();
+            mettre(p, "total_facture", euros(du));
+            mettre(p, "total_regle", euros(paye));
+            mettre(p, "reste", euros(du - paye));
+        }
+        if m.code == "situation_compte" {
+            p.tables.insert(
+                "factures".into(),
+                factures
+                    .into_iter()
+                    .map(|(n, du, paye)| vec![n, euros(du), euros(paye), euros(du - paye)])
+                    .collect(),
+            );
+        }
+    }
+    if m.code == "mandat_prelevement" {
+        let ics: Option<Option<String>> = sqlx::query_scalar(
+            "SELECT crediteur_ics FROM ent_fin_parametres WHERE etablissement_id = $1",
+        )
+        .bind(etab)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
+        mettre(p, "ics", ics.flatten().unwrap_or_default());
+        if let Some(d) = p
+            .destinataires
+            .iter()
+            .find(|d| Some(d.personne_id) == payeur)
+        {
+            let (nom, adresse) = (d.nom.clone(), d.adresse.join(", "));
+            mettre(p, "debiteur", nom);
+            mettre(p, "adresse_debiteur", adresse);
+        }
+    }
     Ok(())
 }
 

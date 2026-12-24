@@ -5,6 +5,7 @@ use crate::{Champ, Modele, TableModele};
 mod assiduite;
 mod conseils;
 mod discipline;
+mod inscription;
 mod listes;
 mod personnel;
 mod scolarite;
@@ -33,7 +34,7 @@ const fn tab(cle: &'static str, colonnes: &'static [&'static str]) -> TableModel
 }
 
 /// Tous les documents, groupés par domaine.
-pub static MODELES: [&[Modele]; 7] = [
+pub static MODELES: [&[Modele]; 8] = [
     assiduite::MODELES,
     discipline::MODELES,
     conseils::MODELES,
@@ -41,6 +42,7 @@ pub static MODELES: [&[Modele]; 7] = [
     personnel::MODELES,
     listes::MODELES,
     scolarite::MODELES,
+    inscription::MODELES,
 ];
 
 /// Le document de ce code.
