@@ -28,7 +28,6 @@ async fn labo() -> Option<(PgEnt, LaboCast, Arc<Pannes>)> {
     let (f, pannes) = FaultyProvider::new(Arc::new(MemoryProvider::new()));
     let magasin = ObjectStore::with_provider(Arc::new(f));
     let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, move |e| {
-        e.install_brain_p0();
         e.installer_objets(magasin);
     })
     .await;

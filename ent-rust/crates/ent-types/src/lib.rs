@@ -22,6 +22,7 @@ pub mod agenda;
 pub mod appel;
 pub mod assiduite;
 pub mod auth;
+pub mod automatismes;
 pub mod cahier;
 pub mod cahier_c10;
 pub mod cahier_c2;

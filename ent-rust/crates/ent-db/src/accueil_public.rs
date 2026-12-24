@@ -286,16 +286,25 @@ impl PgEnt {
             .await
             .map_err(db)?
         {
-            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-            for requete in PURGES {
-                total += sqlx::query(requete)
-                    .bind(etab)
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(db)?
-                    .rows_affected();
+            let r: Result<u64, EntDbError> = async {
+                let mut n = 0;
+                let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+                for requete in PURGES {
+                    n += sqlx::query(requete)
+                        .bind(etab)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(db)?
+                        .rows_affected();
+                }
+                commit(tx).await?;
+                Ok(n)
             }
-            commit(tx).await?;
+            .await;
+            match r {
+                Ok(n) => total += n,
+                Err(e) => tracing::warn!("purge des rendez-vous et visiteurs, établissement {etab} : {e}"),
+            }
         }
         Ok(total)
     }
