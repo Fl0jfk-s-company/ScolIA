@@ -8,7 +8,8 @@ use uuid::Uuid;
 use crate::{ApiClient, ApiError, Methode};
 
 /// Adresse du CSV (lien de téléchargement).
-pub const ADRESSE_EXPORT_BOURSES_CSV: &str = "/web/api/assiduite/export/bourses.csv?depassement=true";
+pub const ADRESSE_EXPORT_BOURSES_CSV: &str =
+    "/web/api/assiduite/export/bourses.csv?depassement=true";
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct JoursInjustifiesBourse {
