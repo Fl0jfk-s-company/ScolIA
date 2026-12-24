@@ -82,7 +82,10 @@ pub fn deposable(p: &PieceAttendueDto) -> bool {
 }
 
 pub fn chemin_fichier(dossier: uuid::Uuid, code: &str) -> String {
-    format!("/inscriptions/dossiers/{dossier}/pieces/{code}/fichier")
+    format!(
+        "{}/inscriptions/dossiers/{dossier}/pieces/{code}/fichier",
+        ent_web_api::PREFIXE_RELAIS
+    )
 }
 
 /// Une pièce se contrôle quand un fichier est arrivé (déposée ou reprise) ; une pièce attendue peut seulement être dispensée.
@@ -295,6 +298,15 @@ mod tests {
             dispense_motif: None,
             conseil: String::new(),
         }
+    }
+
+    #[test]
+    fn le_lien_de_telechargement_passe_par_le_relais_de_session() {
+        let d = uuid::Uuid::from_u128(7);
+        assert_eq!(
+            chemin_fichier(d, "livret"),
+            format!("/web/api/inscriptions/dossiers/{d}/pieces/livret/fichier")
+        );
     }
 
     #[test]
