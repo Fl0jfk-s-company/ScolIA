@@ -2228,8 +2228,7 @@ async fn decider_grant_document(
     ))
 }
 
-fn appel_dto(appel: &Appel, cours_a_venir: None,
-        lignes: &[AppelLigne]) -> AppelDto {
+fn appel_dto(appel: &Appel, lignes: &[AppelLigne]) -> AppelDto {
     AppelDto {
         id: appel.id,
         classe: appel.classe.clone(),
@@ -2237,6 +2236,7 @@ fn appel_dto(appel: &Appel, cours_a_venir: None,
         statut: appel.statut.as_str().to_string(),
         creneau_id: appel.creneau_id,
         matiere_libelle: appel.matiere_libelle.clone(),
+        cours_a_venir: None,
         lignes: lignes
             .iter()
             .map(|l| AppelLigneDto {
