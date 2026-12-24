@@ -10,6 +10,11 @@ use ent_web_ui::{
 use leptos::prelude::*;
 use uuid::Uuid;
 
+use super::bts_suite::{
+    deposer, ChampPiece, CreditsAttestations, Pilotage, PonderationSts, RattachementClasses,
+    StagesBts,
+};
+use crate::modules::cahier::fichiers::FichierChoisi;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -73,11 +78,16 @@ pub fn libelle_etat(e: &str) -> &'static str {
 
 #[component]
 pub fn SectionsBts(unite: Uuid, refs: ReferencesPostbac) -> impl IntoView {
-    let _ = &refs;
+    let annee = refs.annee_courante_id;
     view! {
+        <Pilotage/>
         <Referentiels unite=unite/>
         <Habilitations unite=unite/>
+        <RattachementClasses unite=unite refs=refs/>
         <Classes unite=unite/>
+        <CreditsAttestations unite=unite/>
+        <StagesBts unite=unite/>
+        <PonderationSts annee=annee/>
         <Benefices/>
     }
 }
@@ -332,7 +342,12 @@ fn Habilitations(unite: Uuid) -> impl IntoView {
             "plein_droit_cfa_public".to_string(),
             "De plein droit : CFA public (apprentissage)".to_string(),
         ),
+        (
+            "arrete_recteur".to_string(),
+            "Arrêté du recteur (pièce jointe, 5 ans au plus)".to_string(),
+        ),
     ];
+    let arrete = RwSignal::new(None::<FichierChoisi>);
     let declarer = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let Ok(d) = du.get_untracked().trim().parse::<NaiveDate>() else {
@@ -354,9 +369,20 @@ fn Habilitations(unite: Uuid) -> impl IntoView {
             voie.get_untracked(),
             fondement.get_untracked(),
         );
+        let piece = arrete.get_untracked();
+        if f == "arrete_recteur" && (piece.is_none() || fin.is_none()) {
+            erreur.set(Some(
+                "L'arrêté du recteur demande la pièce et la date de fin.".to_string(),
+            ));
+            return;
+        }
         ecr.lancer(async move {
+            let objet = match &piece {
+                Some(p) if f == "arrete_recteur" => Some(deposer(p).await?),
+                _ => None,
+            };
             session::client()
-                .bts_declarer_habilitation(unite, s.trim(), &v, &f, d, fin)
+                .bts_declarer_habilitation(unite, s.trim(), &v, &f, d, fin, objet)
                 .await?;
             Ok("Habilitation enregistrée.".to_string())
         });
@@ -404,7 +430,8 @@ fn Habilitations(unite: Uuid) -> impl IntoView {
                     <Selection id="bts-hab-voie" libelle="Voie" valeur=voie options=voies.clone()/>
                     <Selection id="bts-hab-fond" libelle="Fondement" valeur=fondement options=fondements.clone()/>
                     <ChampTexte id="bts-hab-du" libelle="Début" valeur=du requis=true aide="AAAA-MM-JJ"/>
-                    <ChampTexte id="bts-hab-au" libelle="Fin" valeur=au aide="Facultatif, AAAA-MM-JJ. L'habilitation par arrêté du recteur se déclare avec sa pièce."/>
+                    <ChampTexte id="bts-hab-au" libelle="Fin" valeur=au aide="Facultatif, AAAA-MM-JJ. Obligatoire pour un arrêté du recteur."/>
+                    {move || (fondement.get() == "arrete_recteur").then(|| view! { <ChampPiece id="bts-hab-piece" libelle="Arrêté" fichier=arrete/> })}
                     {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
                     <div class="fgc-actions">
                         <Bouton variante=Variante::Primaire soumettre=true en_cours=ecr.en_cours>"Enregistrer"</Bouton>
