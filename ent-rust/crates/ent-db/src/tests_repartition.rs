@@ -79,6 +79,26 @@ async fn avis_calcul_placement_et_publication() {
     // Année d'arrivée commencée : le jour du changement est exigé.
     assert!(ent.publier_repartition_for_actor(etab, dir, "direction", id, true, None).await.is_err());
     assert!(fige.campagnes[0].date_requise);
+    // Avant publication, l'extrait d'un élève ne dit pas la classe proposée ; après, si (condition `export_si`).
+    let exportables = || async {
+        let cond = crate::registre_donnees::classer("ent_rep_eleve").unwrap().export_si.unwrap();
+        let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+        let n: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM ent_rep_eleve x WHERE x.eleve_id = $1 AND ({cond})"))
+            .bind(a)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        n
+    };
+    assert_eq!(exportables().await, 0);
+    // Publication interrompue : on ne peut que la relancer ou revenir en « close ».
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+    sqlx::query("UPDATE ent_rep_campagne SET etat = 'publication' WHERE id = $1").bind(id).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(ent.enregistrer_repartition_for_actor(etab, dir, "direction", Some(id), &body).await.is_err());
+    let close = CampagneRepBody { etat: "close".into(), ..body.clone() };
+    ent.enregistrer_repartition_for_actor(etab, dir, "direction", Some(id), &close).await.unwrap();
     // Deux publications en même temps : une seule passe.
     let (un, deux) = tokio::join!(
         ent.publier_repartition_for_actor(etab, dir, "direction", id, true, jour),
@@ -87,6 +107,12 @@ async fn avis_calcul_placement_et_publication() {
     assert_eq!(usize::from(un.is_ok()) + usize::from(deux.is_ok()), 1);
     let publie = ent.repartitions_for_actor(etab, dir, "direction").await.unwrap();
     assert_eq!(publie.campagnes[0].etat, "publiee");
+    assert_eq!(exportables().await, 1);
+    // Le journal ne se réécrit pas.
+    for sql in ["UPDATE ent_rep_journal SET detail = 'x' WHERE campagne_id = $1", "DELETE FROM ent_rep_journal WHERE campagne_id = $1"] {
+        let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+        assert!(sqlx::query(sql).bind(id).execute(&mut *tx).await.is_err());
+    }
     assert!(ent.calculer_repartition_for_actor(etab, dir, "direction", id).await.is_err());
 }
 
