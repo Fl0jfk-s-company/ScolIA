@@ -19,6 +19,7 @@ use super::modele::{
     phrase_designation, phrase_mois, pourcentage, valider_designation, valider_refus, Brouillon,
     GroupeConsequences, LigneBrouillon, CATEGORIES, NATURES_PIECE,
 };
+use super::qui_paie::{ComptesIncomplets, QuiPaie};
 use crate::composants_metier::confirmation_detaillee::ConfirmationDetaillee;
 use crate::composants_metier::recherche_eleve::RechercheEleve;
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
@@ -67,6 +68,7 @@ fn Contenu() -> impl IntoView {
         .collect();
     view! {
         <RetourEcriture ecriture=ecriture/>
+        <ComptesIncomplets/>
         <section class="fgc-section" aria-labelledby="fgp-eleve">
             <h2 id="fgp-eleve" class="vs-section-titre">"Élève"</h2>
             <RechercheEleve id="fgp-recherche" libelle="Élève (nom ou prénom)" action="Voir les payeurs de"
@@ -76,6 +78,7 @@ fn Contenu() -> impl IntoView {
         {move || eleve.get().map(|(id, _)| {
             let options = options.clone();
             view! {
+                <QuiPaie eleve=id ecriture=ecriture version=version/>
                 <section class="fgc-section" aria-labelledby="fgp-repartition">
                     <h2 id="fgp-repartition" class="vs-section-titre">"Répartition en vigueur"</h2>
                     <div class="fgc-filtres">
