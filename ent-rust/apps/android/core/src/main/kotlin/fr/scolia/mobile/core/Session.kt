@@ -257,7 +257,7 @@ class TransportHttps(
             c.requestMethod = requete.methode
             requete.entetes.forEach { (k, v) -> c.setRequestProperty(k, v) }
             c.setRequestProperty("User-Agent", userAgent)
-            val corps = requete.corps?.toByteArray(Charsets.UTF_8)
+            val corps = requete.corpsOctets ?: requete.corps?.toByteArray(Charsets.UTF_8)
                 ?: if (requete.methode == "POST" || requete.methode == "PUT") ByteArray(0) else null
             if (corps != null) {
                 // Pas de mode « streaming » : sur la JVM, il transforme un 401 en `HttpRetryException` (le refus

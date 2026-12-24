@@ -195,6 +195,8 @@ pub const SECURITE: &str = "/web/securite";
 pub const POLITIQUE_SECURITE: &str = "/web/direction/securite";
 /// Mentions légales et page sur les données (pages publiques), réglées par la direction (`referentiel.gerer`).
 pub const MENTIONS_REGLAGE: &str = "/web/direction/mentions-legales";
+/// Espaces de travail des personnels (`espaces.utiliser`).
+pub const DOCUMENTS: &str = "/web/documents";
 /// Invitation en une fois des comptes en attente (`referentiel.gerer`, serveur : gestion des élèves).
 pub const COMPTES_A_INVITER: &str = "/web/direction/invitations";
 /// Confirmation des liens de responsabilité déclarés par l'établissement (tous les profils connectés).
@@ -722,6 +724,10 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // Coffre de documents (socle 7, D12c) : chacun y retrouve ce qui lui est mis à disposition.
     if droits.personnel || droits.portail_famille || droits.mes_absences {
         v.push(entree("Mes documents", MES_DOCUMENTS, NomIcone::Messages));
+    }
+    // Espaces de travail des personnels (socle 32) : fichiers personnels et partagés.
+    if droits.personnel && moteur.a("espaces.utiliser") {
+        v.push(entree("Documents", DOCUMENTS, NomIcone::Messages));
     }
     // Registre du courrier (socle 7, D12) : visible de qui tient le registre ; « Mon courrier » s'ouvre par le lien.
     if droits.personnel && moteur.peut_gerer_courrier() {

@@ -405,6 +405,8 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("referentiel/periodisations") view=modules::periodisations_structure::PagePeriodisations/>
                         <Route path=path!("direction/securite") view=modules::securite::PagePolitiqueSecurite/>
                         <Route path=path!("direction/mentions-legales") view=modules::mentions::PageReglageMentions/>
+                        <Route path=path!("documents") view=modules::documents::PageDocuments/>
+                        <Route path=path!("documents/:id") view=modules::documents::PageEspace/>
                         <Route path=path!("direction/invitations") view=modules::comptes_invitations::PageComptesAInviter/>
                         <Route path=path!("direction/protections") view=modules::protections::PageProtections/>
                         <Route path=path!("direction/fiches-reliees") view=modules::individu::PageFichesReliees/>

@@ -96,6 +96,8 @@ mod journee_vs;
 mod materiel;
 mod mentions;
 mod comptes_invitations;
+mod espaces;
+pub use espaces::*;
 mod orientation;
 mod orientation_affelnet;
 mod orientation_devenir;

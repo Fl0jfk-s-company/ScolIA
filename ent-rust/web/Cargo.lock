@@ -1042,6 +1042,7 @@ dependencies = [
  "chrono",
  "ent-types",
  "gloo-net 0.7.0",
+ "js-sys",
  "reqwest",
  "serde",
  "serde_json",

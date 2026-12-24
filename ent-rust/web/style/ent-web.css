@@ -47,6 +47,7 @@
 @import "cdi.css";
 @import "mentions.css";
 @import "invitations.css";
+@import "documents.css";
 
 /* --- Commun --------------------------------------------------------------- */
 .lien-evitement {

@@ -16,6 +16,8 @@ data class RequeteHttp @JvmOverloads constructor(
     val corps: String? = null,
     /** Réponse attendue en octets (un PDF) : le transport rend alors `ReponseHttp.octets` pour un succès. */
     val binaire: Boolean = false,
+    /** Corps binaire (envoi d'un fichier) : prime sur [corps]. */
+    val corpsOctets: ByteArray? = null,
 ) {
     // Jamais d'en-tête Authorization ni de corps (mot de passe) dans un journal.
     override fun toString() = "RequeteHttp($methode $url)"
@@ -494,6 +496,40 @@ class ApiClient(
         }
         if (reponse.statut in 200..299) return reponse
         throw erreurDe(reponse, authentifie, chemin)
+    }
+
+    /**
+     * Lit un fichier à une adresse signée remise par le serveur. Adresse relative : l'API, avec la session ; adresse
+     * absolue : le magasin de fichiers, **sans** jeton ni cookie (la signature de l'adresse est la seule preuve).
+     */
+    internal suspend fun octetsSignes(adresse: String): ByteArray {
+        if (adresse.startsWith("/")) return getOctets(adresse)
+        val r = executerHorsApi(RequeteHttp("GET", adresse, emptyMap(), binaire = true))
+        return r.octets ?: throw ErreurApi.Format("Réponse inattendue du serveur.")
+    }
+
+    /** Envoie des octets à une adresse signée (`PUT`), avec les en-têtes signés ; même règle d'adresse que [octetsSignes]. */
+    internal suspend fun envoyerOctetsSignes(adresse: String, entetesSignes: List<Pair<String, String>>, octets: ByteArray) {
+        val entetes = buildMap {
+            entetesSignes.filterNot { it.first.equals("content-length", true) }.forEach { put(it.first, it.second) }
+            if (adresse.startsWith("/")) {
+                put("Authorization", "Bearer " + (jeton() ?: throw ErreurApi.NonAuthentifie("Session absente.")))
+            }
+        }
+        val url = if (adresse.startsWith("/")) baseUrl.trimEnd('/') + adresse else adresse
+        executerHorsApi(RequeteHttp("PUT", url, entetes, corpsOctets = octets))
+    }
+
+    private suspend fun executerHorsApi(requete: RequeteHttp): ReponseHttp {
+        val r = try {
+            transport.executer(requete)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw ErreurApi.HorsLigne(e)
+        }
+        if (r.statut !in 200..299) throw ErreurApi.Refus(r.statut, "Le fichier n'a pas pu être transféré.")
+        return r
     }
 
     /** Traduit une réponse d'erreur : enveloppe codée d'abord, texte court du serveur en repli (anciennes routes). */

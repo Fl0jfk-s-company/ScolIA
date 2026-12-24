@@ -41,6 +41,7 @@ pub mod cours_enseignement;
 pub mod delegations;
 pub mod demandes;
 pub mod discipline;
+pub mod documents;
 pub mod documents_eleve;
 pub mod dossier;
 pub mod edt;
