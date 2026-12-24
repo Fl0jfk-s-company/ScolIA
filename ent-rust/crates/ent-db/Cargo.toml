@@ -32,6 +32,7 @@ ent-oidc = { path = "../ent-oidc" }
 # Reprise Next.js → ScolIA (socle 28, R2) : décodeur et simulation purs (aucune dépendance base ni réseau).
 ent-reprise = { path = "../ent-reprise" }
 ent-pdf = { path = "../ent-pdf" }
+base64 = "0.22"
 # Moteur de calcul de la paie (socle 49, RH12) : fonction pure, aucune dépendance.
 ent-paie = { path = "../ent-paie" }
 # Échéances légales du personnel (socle 49, RH6a/RH6b) : calculs purs, et dates civiles de la DSN.
