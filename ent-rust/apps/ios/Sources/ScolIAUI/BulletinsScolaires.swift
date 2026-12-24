@@ -67,6 +67,9 @@ private struct DetailBulletinEcran: View {
                     ForEach(Array((d.contenu.lignes ?? []).enumerated()), id: \.offset) { _, l in
                         VStack(alignment: .leading) {
                             Ligne(titre: BulletinsScolaires.matiere(l), detail: BulletinsScolaires.ligne(l, d.contenu.presentation))
+                            if let t = BulletinsScolaires.travaille(l) {
+                                Text(t).font(.footnote).foregroundStyle(.secondary)
+                            }
                             if let a = l.appreciation?.trimmingCharacters(in: .whitespacesAndNewlines), !a.isEmpty {
                                 Text(a).font(.footnote).foregroundStyle(.secondary)
                             }

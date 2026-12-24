@@ -101,6 +101,9 @@ private fun DetailBulletinEcran(modele: AppModele, id: String, retour: () -> Uni
             BulletinsScolaires.synthese(d.contenu).forEach { Text(it, Modifier.testTag("bulletin-synthese")) }
             d.contenu.lignes.forEach { l ->
                 Ligne(BulletinsScolaires.matiere(l), BulletinsScolaires.ligne(l, d.contenu.presentation), modifier = Modifier.testTag("bulletin-ligne"))
+                BulletinsScolaires.travaille(l)?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 l.appreciation?.trim()?.takeIf { it.isNotEmpty() }?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

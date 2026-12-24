@@ -78,6 +78,12 @@ final class BulletinsScolairesTests: XCTestCase {
         XCTAssertEqual(BulletinsScolaires.synthese(c), ["Rang : 3 sur 24", "Retards : 2"])
     }
 
+    func testRubriquesVidesAbsentesEtRempliesLisibles() {
+        XCTAssertEqual(BulletinsScolaires.rubriques(RubriquesBulletin()), [])
+        let r = RubriquesBulletin(stages: [StageBulletin(du: "2026-11-09", au: "2026-11-13", lieu: "Atelier")], attestations: ["ASSR 2"])
+        XCTAssertEqual(BulletinsScolaires.rubriques(r), ["Stage du 09/11/2026 au 13/11/2026 : Atelier", "Attestation : ASSR 2"])
+    }
+
     func testDemandeDExplication() async throws {
         XCTAssertNil(BulletinsScolaires.composer(cible: "mention", matiere: "", message: "   "))
         XCTAssertNil(BulletinsScolaires.composer(cible: "mention", matiere: "", message: String(repeating: "x", count: 1001)))

@@ -25,6 +25,37 @@ public struct LigneBulletin: Decodable, Equatable, Sendable {
     public let appreciation: String?
     public var professeur: String? = nil
     public var evolution: Double? = nil
+    public var elements: [String]? = nil
+}
+
+public struct ProjetBulletin: Decodable, Equatable, Sendable {
+    public let genre: String
+    public let intitule: String
+}
+
+public struct StageBulletin: Decodable, Equatable, Sendable {
+    public let du: String
+    public let au: String
+    public let lieu: String
+    public init(du: String, au: String, lieu: String) { self.du = du; self.au = au; self.lieu = lieu }
+}
+
+public struct BilanCycleBulletin: Decodable, Equatable, Sendable {
+    public let cycle: String
+    public let domaines: [[String]]
+}
+
+/// Rubriques hors notes, figées avec le bulletin ; une liste vide ou absente ne s'affiche pas.
+public struct RubriquesBulletin: Decodable, Equatable, Sendable {
+    public var projets: [ProjetBulletin]? = nil
+    public var stages: [StageBulletin]? = nil
+    public var attestations: [String]? = nil
+    public var accompagnements: [String]? = nil
+    public var bilanCycle: BilanCycleBulletin? = nil
+    public init(projets: [ProjetBulletin]? = nil, stages: [StageBulletin]? = nil, attestations: [String]? = nil, accompagnements: [String]? = nil, bilanCycle: BilanCycleBulletin? = nil) {
+        self.projets = projets; self.stages = stages; self.attestations = attestations
+        self.accompagnements = accompagnements; self.bilanCycle = bilanCycle
+    }
 }
 
 /// Ce que l'établissement a choisi d'afficher, figé avec le bulletin ; absent des bulletins antérieurs.
@@ -60,6 +91,7 @@ public struct ContenuBulletin: Decodable, Equatable, Sendable {
     public let absencesNonJustifiees: Int?
     public let retards: Int?
     public var presentation: PresentationBulletin? = nil
+    public var rubriques: RubriquesBulletin? = nil
 }
 
 public struct DetailBulletin: Decodable, Equatable, Sendable {
@@ -168,6 +200,31 @@ public enum BulletinsScolaires {
         return r.joined(separator: " · ")
     }
 
+    /// `2026-11-09` en `09/11/2026`.
+    public static func jour(_ d: String) -> String {
+        let p = d.split(separator: "-")
+        return p.count == 3 ? "\(p[2])/\(p[1])/\(p[0])" : d
+    }
+
+    public static func travaille(_ l: LigneBulletin) -> String? {
+        guard let e = l.elements, !e.isEmpty else { return nil }
+        return "Travaillé : \(e.joined(separator: " ; "))"
+    }
+
+    public static func rubriques(_ r: RubriquesBulletin?) -> [String] {
+        guard let r else { return [] }
+        var l: [String] = []
+        for p in r.projets ?? [] { l.append("\(p.genre) : \(p.intitule)") }
+        for s in r.stages ?? [] { l.append("Stage du \(jour(s.du)) au \(jour(s.au)) : \(s.lieu)") }
+        if let b = r.bilanCycle {
+            l.append("Bilan de fin de \(b.cycle)")
+            for d in b.domaines where d.count == 2 { l.append("\(d[0]) : \(d[1])") }
+        }
+        for a in r.attestations ?? [] { l.append("Attestation : \(a)") }
+        if let a = r.accompagnements, !a.isEmpty { l.append("Accompagnements : \(a.joined(separator: " · "))") }
+        return l
+    }
+
     /// Lignes de synthèse : moyenne générale, assiduité, avis du conseil. Ce qui n'est pas affiché n'apparaît pas.
     public static func synthese(_ c: ContenuBulletin) -> [String] {
         func net(_ s: String?) -> String? {
@@ -194,6 +251,7 @@ public enum BulletinsScolaires {
             if let a = net(k.appreciation) { r.append("Conseil de classe : \(a)") }
             if let o = net(k.avisOrientation) { r.append("Avis d'orientation : \(o)") }
         }
+        r += rubriques(c.rubriques)
         return r
     }
 }

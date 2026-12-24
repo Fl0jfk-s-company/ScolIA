@@ -66,6 +66,13 @@ class BulletinsScolairesTest {
     }
 
     @Test
+    fun rubriques_vides_absentes_et_remplies_lisibles() {
+        assertEquals(emptyList<String>(), BulletinsScolaires.rubriques(RubriquesBulletin()))
+        val r = RubriquesBulletin(stages = listOf(StageBulletin("2026-11-09", "2026-11-13", "Atelier")), attestations = listOf("ASSR 2"))
+        assertEquals(listOf("Stage du 09/11/2026 au 13/11/2026 : Atelier", "Attestation : ASSR 2"), BulletinsScolaires.rubriques(r))
+    }
+
+    @Test
     fun presentation_choisie_par_l_etablissement() {
         val p = PresentationBulletin(coefficients = false, moyenneGenerale = false, absences = false, rang = 3, effectifClasse = 24)
         val l = LigneBulletin("Français", 4.0, 12.5, professeur = "M. Roux", evolution = -0.5)

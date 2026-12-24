@@ -15,14 +15,20 @@ Source : audit « bulletins et documents » du 2026-12-23 (partie 2) et points E
 - **Figement** : ce qui n'est pas coché n'entre pas dans le contenu enregistré. PDF, web et applications montrent donc la
   même chose ; un bulletin déjà généré ne change pas. Les bulletins antérieurs gardent l'ancienne mise en page.
 - **Présentation** : les trames du lot B5, avec l'habillage des documents de l'établissement (style, couleur, logo).
+- **Rubriques hors notes**, une case chacune, masquées quand il n'y a rien à montrer : compétences (éléments
+  travaillés par matière ; bilan de fin de cycle validé, à la dernière période), projets (rattachement de l'élève sur la
+  période), stages (conventions non annulées qui recoupent la période), attestations (certifications réussies sur la
+  période), accompagnements (PAP, PPS, PPRE, ULIS). Les accompagnements sont **décochés par défaut** et imprimés sur le
+  seul exemplaire de la famille ; le PAI, protocole de santé, et les demandes MDPH en cours n'y figurent jamais.
+- **Coefficients par classe** : saisie sur la même page (`matieres.gerer`), sur le mécanisme daté existant.
 - **EQ006** : absences en demi-journées, comme la vie scolaire, au bulletin, au conseil et dans les livrets.
 - **EQ017** : l'alerte « évaluation jamais publiée » couvre les cours de groupe et nomme le professeur.
 
 ## Limites connues
 
-- Pas encore alimentés (les trames savent les imprimer) : compétences et éléments du programme, projets, stages (PFMP),
-  attestations, accompagnements, bilan de fin de cycle, appréciation de la vie scolaire. Aucune case n'est proposée pour
-  eux tant que la donnée n'est pas raccordée.
+- Appréciation de la vie scolaire (CPE) et appréciation du tuteur de stage : la trame les imprime, aucune donnée
+  validée ne les fournit encore. Pas d'appréciation par projet non plus.
+- Positionnements par compétence non imprimés : seuls les éléments travaillés et le bilan de fin de cycle le sont.
 - « Bulletin sans note » imprime les matières et les appréciations, sans positionnement.
 - Signature : nom et qualité seulement, pas d'image.
 - Un duplicata reprend le contenu figé avec l'habillage en vigueur le jour de sa délivrance.

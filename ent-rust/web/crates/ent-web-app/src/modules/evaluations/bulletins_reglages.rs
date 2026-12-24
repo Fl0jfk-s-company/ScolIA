@@ -5,6 +5,7 @@ use ent_types::bulletin_reglages::{
     libelle_type_classe, EcranReglagesBulletinDto, EnregistrerReglagesBulletinBody,
     MatiereBulletinDto, ReglageBulletinDto, TypeClasseBulletinBody, TYPES_CLASSE,
 };
+use ent_types::evaluations::{CoefClasseMatiereDto, CoefMatiereBody};
 use ent_web_ui::{
     Alerte, Bouton, Case, ChampTexte, EnTetePage, Niveau, Selection, Squelette, Variante,
 };
@@ -70,6 +71,11 @@ fn Formulaire(ecran: EcranReglagesBulletinDto, recharger: Callback<()>) -> impl 
     let appreciation = coche(r.appreciation_generale);
     let mentions = coche(r.mentions);
     let mises_en_garde = coche(r.mises_en_garde);
+    let competences = coche(r.competences);
+    let projets = coche(r.projets);
+    let stages = coche(r.stages);
+    let attestations = coche(r.attestations);
+    let accompagnements = coche(r.accompagnements);
     let avis = RwSignal::new(r.avis_orientation.clone());
     let signataire = RwSignal::new(r.signataire.clone());
     let phrase = RwSignal::new(r.phrase_pied.clone());
@@ -105,6 +111,11 @@ fn Formulaire(ecran: EcranReglagesBulletinDto, recharger: Callback<()>) -> impl 
             appreciation_generale: appreciation.get(),
             mentions: mentions.get(),
             mises_en_garde: mises_en_garde.get(),
+            competences: competences.get(),
+            projets: projets.get(),
+            stages: stages.get(),
+            attestations: attestations.get(),
+            accompagnements: accompagnements.get(),
             avis_orientation: avis.get(),
             signataire: signataire.get(),
             phrase_pied: phrase.get(),
@@ -175,7 +186,13 @@ fn Formulaire(ecran: EcranReglagesBulletinDto, recharger: Callback<()>) -> impl 
                 {case("br-appreciation", "Appréciation générale", appreciation)}
                 {case("br-mentions", "Mentions du conseil", mentions)}
                 {case("br-mises", "Mises en garde", mises_en_garde)}
+                {case("br-competences", "Compétences (éléments travaillés, bilan de fin de cycle)", competences)}
+                {case("br-projets", "Projets (EPI, parcours…)", projets)}
+                {case("br-stages", "Stages de la période", stages)}
+                {case("br-attestations", "Attestations obtenues", attestations)}
+                {case("br-accompagnements", "Accompagnements (PAP, PPS), pour la famille seulement", accompagnements)}
             </div>
+            <p class="texte-attenue">"Une rubrique sans rien à montrer n'apparaît pas. Les accompagnements peuvent révéler une information de santé : ils sont décochés par défaut."</p>
             <div class="eva-formulaire">
                 <Selection id="br-avis" libelle="Avis d'orientation ou de passage" valeur=avis options=choix_avis/>
                 <ChampTexte id="br-signataire" libelle="Signature (nom et qualité)" valeur=signataire aide="Vide : aucune signature."/>
@@ -203,6 +220,7 @@ fn Formulaire(ecran: EcranReglagesBulletinDto, recharger: Callback<()>) -> impl 
         </p>
         <Apercu corps=corps/>
         <Classes classes=ecran.classes.clone() recharger=recharger/>
+        <Coefficients classes=ecran.classes.clone()/>
     }
 }
 
@@ -283,6 +301,123 @@ fn adresse_pdf(_octets: &[u8]) -> Result<String, String> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn liberer(_url: &str) {}
+
+/// Coefficients de la moyenne générale, classe par classe.
+#[component]
+fn Coefficients(classes: Vec<ent_types::bulletin_reglages::ClasseBulletinDto>) -> impl IntoView {
+    let classe = RwSignal::new(String::new());
+    let mut options = vec![(String::new(), "Choisir une classe".to_string())];
+    options.extend(
+        classes
+            .iter()
+            .map(|c| (c.classe_id.to_string(), c.code.clone())),
+    );
+    let liste = LocalResource::new(move || {
+        let id = classe.get().parse::<uuid::Uuid>().ok();
+        async move {
+            match id {
+                Some(id) => session::client()
+                    .coefficients_classe(id)
+                    .await
+                    .map(|l| Some((id, l))),
+                None => Ok(None),
+            }
+        }
+    });
+    let recharger = Callback::new(move |_| liste.refetch());
+    view! {
+        <section class="ra-section" aria-labelledby="br-coefs">
+            <h2 id="br-coefs" class="vs-section-titre">"Coefficients d'une classe"</h2>
+            <p class="texte-attenue">"Poids de chaque matière dans la moyenne générale. Le changement vaut à partir d'aujourd'hui ; les résultats déjà saisis ne sont jamais recalculés."</p>
+            <Selection id="br-coef-classe" libelle="Classe" valeur=classe options=options/>
+            {move || match liste.get() {
+                None => view! { <Squelette lignes=4 libelle="Chargement des coefficients…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
+                Some(Ok(None)) => ().into_any(),
+                Some(Ok(Some((id, l)))) if l.is_empty() => view! { <p class="texte-attenue" data-classe=id.to_string()>"Aucun enseignement n'est encore attribué à cette classe."</p> }.into_any(),
+                Some(Ok(Some((id, l)))) => view! { <SaisieCoefficients classe_id=id matieres=l recharger=recharger/> }.into_any(),
+            }}
+        </section>
+    }
+}
+
+#[component]
+fn SaisieCoefficients(
+    classe_id: uuid::Uuid,
+    matieres: Vec<CoefClasseMatiereDto>,
+    recharger: Callback<()>,
+) -> impl IntoView {
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| recharger.run(())));
+    let lignes = StoredValue::new(
+        matieres
+            .into_iter()
+            .map(|m| {
+                let saisie = RwSignal::new(m.coef.to_string().replace('.', ","));
+                (m, saisie)
+            })
+            .collect::<Vec<_>>(),
+    );
+    let enregistrer = Callback::new(move |_| {
+        // Seules les valeurs changées sont envoyées : une ligne héritée et non touchée le reste.
+        let changes: Vec<(String, Option<CoefMatiereBody>)> = lignes.with_value(|v| {
+            v.iter()
+                .filter_map(|(m, s)| {
+                    let coef = s
+                        .get_untracked()
+                        .trim()
+                        .replace(',', ".")
+                        .parse::<f64>()
+                        .ok();
+                    (coef != Some(m.coef)).then(|| {
+                        let body = coef.map(|coef| CoefMatiereBody {
+                            classe_id,
+                            matiere_id: m.matiere_id,
+                            coef,
+                        });
+                        (m.libelle.clone(), body)
+                    })
+                })
+                .collect()
+        });
+        ecriture.lancer(async move {
+            let client = session::client();
+            for (_, body) in &changes {
+                if let Some(body) = body {
+                    client.definir_coefficient(body).await?;
+                }
+            }
+            let illisibles: Vec<&str> = changes
+                .iter()
+                .filter(|(_, b)| b.is_none())
+                .map(|(l, _)| l.as_str())
+                .collect();
+            Ok(if illisibles.is_empty() {
+                "Coefficients enregistrés.".to_string()
+            } else {
+                format!(
+                    "Non enregistré (ce n'est pas un nombre) : {}.",
+                    illisibles.join(", ")
+                )
+            })
+        });
+    });
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        <ul class="jvs-liste">
+            {lignes.with_value(|v| v.iter().map(|(m, s)| {
+                let libelle = if m.propre { m.libelle.clone() } else { format!("{} (valeur par défaut)", m.libelle) };
+                view! {
+                    <li class="jvs-ligne">
+                        <ChampTexte id=format!("br-coef-{}", m.matiere_id.simple()) libelle=libelle valeur=*s/>
+                    </li>
+                }
+            }).collect_view())}
+        </ul>
+        <p class="eva-actions">
+            <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=enregistrer>"Enregistrer les coefficients"</Bouton>
+        </p>
+    }
+}
 
 /// Le type se déduit du niveau de la classe ; on le corrige ici quand ce n'est pas le bon.
 #[component]

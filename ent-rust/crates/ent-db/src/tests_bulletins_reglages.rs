@@ -63,6 +63,32 @@ async fn les_cases_reglees_decident_du_contenu_fige_du_bulletin() {
         "lycee_gt"
     );
 
+    // De quoi remplir les rubriques hors notes du premier élève.
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab)
+        .await
+        .unwrap();
+    for sql in [
+        "INSERT INTO cmp_elements_travailles (id, etablissement_id, classe_id, matiere_id, periode_id, texte, auteur_user_id)
+         VALUES (gen_random_uuid(), $1, $3, $4, $5, E'Les fractions\nLa proportionnalité', $2)",
+        "WITH p AS (INSERT INTO cmp_projet (id, etablissement_id, annee_id, nature, intitule, du, cree_par)
+             SELECT gen_random_uuid(), $1, $6, 'epi', 'Jardin du collège', date_debut, $2 FROM ent_note_periode WHERE id = $5 RETURNING id, du)
+         INSERT INTO cmp_projet_eleve (etablissement_id, projet_id, eleve_id, du, cree_par) SELECT $1, id, $7, du, $2 FROM p",
+        "WITH e AS (INSERT INTO ent_entreprise (id, etablissement_id, raison_sociale, created_by_user_id)
+             VALUES (gen_random_uuid(), $1, 'Atelier du bois', $2) RETURNING id)
+         INSERT INTO ent_convention_stage (id, etablissement_id, eleve_id, entreprise_id, debut, fin, tuteur_nom, created_by_user_id)
+         SELECT gen_random_uuid(), $1, $7, e.id, p.date_debut, p.date_debut + 4, 'M. Tuteur', $2 FROM e, ent_note_periode p WHERE p.id = $5",
+        "INSERT INTO ent_eleve_dispositif (id, etablissement_id, eleve_id, kind, date_debut)
+         SELECT gen_random_uuid(), $1, $7, k, date_debut FROM ent_note_periode, unnest(ARRAY['pap', 'autre']) k WHERE id = $5",
+    ] {
+        // Identifiants écrits dans le texte : chaque requête n'en utilise qu'une partie.
+        let mut q = sql.to_string();
+        for (n, v) in [etab, dir, m.classe, m.maths, m.periode, m.annee_eva, a].iter().enumerate().rev() {
+            q = q.replace(&format!("${}", n + 1), &format!("'{v}'::uuid"));
+        }
+        sqlx::query(&q).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+
     let gen = GenererBulletinsBody {
         classe_id: m.classe,
         periode_id: m.periode,
@@ -85,6 +111,16 @@ async fn les_cases_reglees_decident_du_contenu_fige_du_bulletin() {
         .contenu;
     let p = avant.presentation.clone().expect("présentation figée");
     assert_eq!(p.type_classe, "lycee_gt");
+    assert_eq!(avant.rubriques.projets[0].intitule, "Jardin du collège");
+    assert_eq!(avant.rubriques.stages[0].lieu, "Atelier du bois");
+    assert!(
+        avant.rubriques.accompagnements.is_empty(),
+        "décoché par défaut"
+    );
+    assert!(avant
+        .lignes
+        .iter()
+        .any(|l| l.elements == ["Les fractions ; La proportionnalité"]));
     assert!(p.coefficients && p.moyenne_generale && p.rang.is_none());
     assert!(avant.moyenne_generale.is_some());
 
@@ -98,6 +134,8 @@ async fn les_cases_reglees_decident_du_contenu_fige_du_bulletin() {
     reglage.rang = true;
     reglage.moyenne_classe = false;
     reglage.absences = false;
+    reglage.stages = false;
+    reglage.accompagnements = true;
     let mut matieres = ecran.matieres.clone();
     let autre = matieres
         .iter()
@@ -149,6 +187,12 @@ async fn les_cases_reglees_decident_du_contenu_fige_du_bulletin() {
     let p = apres.presentation.clone().unwrap();
     assert_eq!(p.rang, Some(1), "14 devant 11");
     assert!(!p.moyenne_classe && !p.absences);
+    assert!(apres.rubriques.stages.is_empty(), "case décochée");
+    assert_eq!(
+        apres.rubriques.accompagnements,
+        ["Plan d'accompagnement personnalisé (PAP)"],
+        "seuls les plans pédagogiques s'impriment, pas les autres déclarations"
+    );
     assert!(apres.lignes.iter().all(|l| l.moyenne_classe.is_none()));
     assert_eq!(apres.moyenne_generale_classe, None);
     assert_eq!(

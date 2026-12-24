@@ -36,6 +36,13 @@ pub struct ReglageBulletinDto {
     pub appreciation_generale: bool,
     pub mentions: bool,
     pub mises_en_garde: bool,
+    /// Éléments travaillés par matière, et bilan de fin de cycle quand il est validé.
+    pub competences: bool,
+    pub projets: bool,
+    pub stages: bool,
+    pub attestations: bool,
+    /// PAP et PPS, sur l'exemplaire de la famille seulement. Peut révéler une donnée de santé : décoché par défaut.
+    pub accompagnements: bool,
     /// « jamais », « derniere » (dernière période de l'année), « toutes ».
     pub avis_orientation: String,
     /// Nom et qualité imprimés en bas (« Mme Martin, cheffe d'établissement ») ; vide : rien.
@@ -64,6 +71,11 @@ impl ReglageBulletinDto {
             appreciation_generale: true,
             mentions: true,
             mises_en_garde: false,
+            competences: true,
+            projets: true,
+            stages: true,
+            attestations: true,
+            accompagnements: false,
             avis_orientation: "derniere".to_string(),
             signataire: String::new(),
             phrase_pied: String::new(),

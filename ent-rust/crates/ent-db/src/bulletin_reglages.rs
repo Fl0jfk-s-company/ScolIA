@@ -21,7 +21,10 @@ use ent_types::bulletin_reglages::{
     MatiereBulletinDto, PresentationBulletinDto, ReglageBulletinDto, TypeClasseBulletinBody,
     TYPES_CLASSE,
 };
-use ent_types::evaluations::{BulletinContenuDto, BulletinLigneDto};
+use ent_types::evaluations::{
+    BilanCycleBulletinDto, BulletinContenuDto, BulletinLigneDto, ProjetBulletinDto,
+    RubriquesBulletinDto, StageBulletinDto,
+};
 use uuid::Uuid;
 
 use crate::evaluations::{db, introuvable, refus, texte_borne};
@@ -90,6 +93,11 @@ struct LigneReglage {
     appreciation_generale: bool,
     mentions: bool,
     mises_en_garde: bool,
+    competences: bool,
+    projets: bool,
+    stages: bool,
+    attestations: bool,
+    accompagnements: bool,
     avis_orientation: String,
     signataire: String,
     phrase_pied: String,
@@ -136,7 +144,8 @@ impl PgEnt {
         let l: Option<LigneReglage> = sqlx::query_as(
             "SELECT sans_note, regrouper_par_pole, nom_professeur, professeur_principal, coefficients, moyenne_classe,
                     min_max, moyenne_generale, rang, evolution, absences, retards, appreciation_generale, mentions,
-                    mises_en_garde, avis_orientation, signataire, phrase_pied
+                    mises_en_garde, avis_orientation, signataire, phrase_pied,
+                    competences, projets, stages, attestations, accompagnements
                FROM ent_bul_reglage WHERE etablissement_id = $1 AND type_classe = $2",
         )
         .bind(etab)
@@ -163,6 +172,11 @@ impl PgEnt {
                 appreciation_generale: l.appreciation_generale,
                 mentions: l.mentions,
                 mises_en_garde: l.mises_en_garde,
+                competences: l.competences,
+                projets: l.projets,
+                stages: l.stages,
+                attestations: l.attestations,
+                accompagnements: l.accompagnements,
                 avis_orientation: l.avis_orientation,
                 signataire: l.signataire,
                 phrase_pied: l.phrase_pied,
@@ -281,8 +295,8 @@ impl PgEnt {
             "INSERT INTO ent_bul_reglage (etablissement_id, type_classe, sans_note, regrouper_par_pole, nom_professeur,
                     professeur_principal, coefficients, moyenne_classe, min_max, moyenne_generale, rang, evolution,
                     absences, retards, appreciation_generale, mentions, mises_en_garde, avis_orientation, signataire,
-                    phrase_pied, modifie_par)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
+                    phrase_pied, modifie_par, competences, projets, stages, attestations, accompagnements)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)
              ON CONFLICT (etablissement_id, type_classe) DO UPDATE SET
                     sans_note = EXCLUDED.sans_note, regrouper_par_pole = EXCLUDED.regrouper_par_pole,
                     nom_professeur = EXCLUDED.nom_professeur, professeur_principal = EXCLUDED.professeur_principal,
@@ -292,6 +306,8 @@ impl PgEnt {
                     appreciation_generale = EXCLUDED.appreciation_generale, mentions = EXCLUDED.mentions,
                     mises_en_garde = EXCLUDED.mises_en_garde, avis_orientation = EXCLUDED.avis_orientation,
                     signataire = EXCLUDED.signataire, phrase_pied = EXCLUDED.phrase_pied,
+                    competences = EXCLUDED.competences, projets = EXCLUDED.projets, stages = EXCLUDED.stages,
+                    attestations = EXCLUDED.attestations, accompagnements = EXCLUDED.accompagnements,
                     version = ent_bul_reglage.version + 1, modifie_le = now(), modifie_par = EXCLUDED.modifie_par",
         )
         .bind(etab)
@@ -315,6 +331,11 @@ impl PgEnt {
         .bind(&r.signataire)
         .bind(&r.phrase_pied)
         .bind(acteur)
+        .bind(r.competences)
+        .bind(r.projets)
+        .bind(r.stages)
+        .bind(r.attestations)
+        .bind(r.accompagnements)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -420,7 +441,7 @@ impl PgEnt {
         }
         let contenu = contenu_fictif(&nom_etab, &r, &matieres);
         let habillage = self.habillage_documents(etab).await?;
-        rendre(&contenu, Exemplaire::Apercu, None, Some(&habillage))
+        rendre(&contenu, Exemplaire::Famille, None, Some(&habillage))
             .map_err(|_| refus("aperçu impossible : gardez au moins une matière affichée"))
     }
 }
@@ -517,6 +538,11 @@ fn contenu_fictif(
                     appreciation: Some("Exemple d'appréciation du professeur.".into()),
                     professeur: r.nom_professeur.then(|| "M. Exemple".to_string()),
                     regroupement: Some(groupe_de(r.regrouper_par_pole, &m.pole)),
+                    elements: if r.competences {
+                        vec!["Exemple d'élément travaillé".into()]
+                    } else {
+                        vec![]
+                    },
                     evolution: (montre && r.evolution).then_some(if i % 2 == 0 {
                         0.5
                     } else {
@@ -556,6 +582,7 @@ fn contenu_fictif(
         retards: if r.retards { 2 } else { 0 },
         version: 1,
         motif: None,
+        rubriques: rubriques_fictives(r),
         presentation: Some(PresentationBulletinDto {
             type_classe: r.type_classe.clone(),
             sans_note: r.sans_note,
@@ -573,6 +600,47 @@ fn contenu_fictif(
             professeur_principal: r.professeur_principal.then(|| "Mme Modèle".to_string()),
             signataire: Some(r.signataire.clone()).filter(|s| !s.is_empty()),
             phrase_pied: Some(r.phrase_pied.clone()).filter(|s| !s.is_empty()),
+        }),
+    }
+}
+
+/// Exemple de chaque rubrique cochée, pour l'aperçu.
+fn rubriques_fictives(r: &ReglageBulletinDto) -> RubriquesBulletinDto {
+    let jour = |m, j| NaiveDate::from_ymd_opt(2026, m, j).unwrap_or_default();
+    RubriquesBulletinDto {
+        projets: r
+            .projets
+            .then(|| ProjetBulletinDto {
+                genre: "EPI".into(),
+                intitule: "Exemple de projet".into(),
+            })
+            .into_iter()
+            .collect(),
+        stages: r
+            .stages
+            .then(|| StageBulletinDto {
+                du: jour(11, 9),
+                au: jour(11, 13),
+                lieu: "Entreprise d'exemple".into(),
+            })
+            .into_iter()
+            .collect(),
+        attestations: r
+            .attestations
+            .then(|| "Exemple d'attestation".to_string())
+            .into_iter()
+            .collect(),
+        accompagnements: r
+            .accompagnements
+            .then(|| "Plan d'accompagnement personnalisé (PAP)".to_string())
+            .into_iter()
+            .collect(),
+        bilan_cycle: (r.competences && r.type_classe == "college").then(|| BilanCycleBulletinDto {
+            cycle: "cycle 4".into(),
+            domaines: vec![(
+                "Les méthodes et outils pour apprendre".into(),
+                "Maîtrise satisfaisante".into(),
+            )],
         }),
     }
 }
@@ -655,7 +723,7 @@ fn vers_trame(c: &BulletinContenuDto, mention: Option<&str>) -> BulletinTrame {
                 max: l.max,
             }),
             appreciation: l.appreciation.clone(),
-            elements_programme: vec![],
+            elements_programme: l.elements.clone(),
             evaluations_non_rendues: None,
             professeur: l.professeur.clone(),
             regroupement: l.regroupement.clone(),
@@ -740,11 +808,35 @@ fn vers_trame(c: &BulletinContenuDto, mention: Option<&str>) -> BulletinTrame {
         version: u32::try_from(c.version.max(0)).unwrap_or(0),
         enseignements,
         vie_scolaire: vie,
-        projets: vec![],
-        pfmp: vec![],
-        accompagnements: vec![],
-        bilan_cycle: None,
-        attestations: vec![],
+        projets: c
+            .rubriques
+            .projets
+            .iter()
+            .map(|p| trame::Projet {
+                genre: p.genre.clone(),
+                intitule: p.intitule.clone(),
+                appreciation: None,
+            })
+            .collect(),
+        pfmp: c
+            .rubriques
+            .stages
+            .iter()
+            .map(|s| trame::Pfmp {
+                du: s.du,
+                au: s.au,
+                lieu: s.lieu.clone(),
+                appreciation_tuteur: None,
+            })
+            .collect(),
+        accompagnements: c.rubriques.accompagnements.clone(),
+        // Seul un bilan validé est figé dans le contenu : il vaut visa.
+        bilan_cycle: c.rubriques.bilan_cycle.as_ref().map(|b| trame::BilanCycle {
+            cycle: b.cycle.clone(),
+            domaines: b.domaines.clone(),
+            vise: true,
+        }),
+        attestations: c.rubriques.attestations.clone(),
         conseil,
         moyenne_generale: c.moyenne_generale,
         affichage,

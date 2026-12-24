@@ -34,7 +34,8 @@ pub const MAX_APPRECIATION_ENSEIGNEMENT: usize = 1500;
 pub const MAX_APPRECIATION_GENERALE: usize = 4500;
 pub const MAX_APPRECIATION_CPE: usize = 500;
 pub const MAX_ELEMENTS_PROGRAMME: usize = 8;
-pub const MAX_LIBELLE_ELEMENT: usize = 120;
+// Aligné sur la saisie des éléments travaillés (600 caractères) : un texte accepté à la saisie doit s'imprimer.
+pub const MAX_LIBELLE_ELEMENT: usize = 600;
 pub const MAX_APPRECIATION_PROJET: usize = 300;
 pub const MAX_APPRECIATION_TUTEUR: usize = 400;
 /// Borne des textes courts (mentions, libellés, adresses, attestations, domaines…).
@@ -692,7 +693,12 @@ pub fn rendre(
         }
     }
     if !b.pfmp.is_empty() {
-        d.sous_titre("Périodes de formation en milieu professionnel");
+        // « PFMP » est le nom de la voie professionnelle ; ailleurs, ce sont des stages.
+        d.sous_titre(if b.trame == Trame::LyceePro {
+            "Périodes de formation en milieu professionnel"
+        } else {
+            "Stages"
+        });
         for p in &b.pfmp {
             d.texte(
                 &format!("Du {} au {} — {}", jour(p.du), jour(p.au), p.lieu),

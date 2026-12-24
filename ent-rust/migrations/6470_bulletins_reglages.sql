@@ -25,6 +25,12 @@ CREATE TABLE IF NOT EXISTS ent_bul_reglage (
     appreciation_generale BOOLEAN NOT NULL,
     mentions BOOLEAN NOT NULL,
     mises_en_garde BOOLEAN NOT NULL,
+    competences BOOLEAN NOT NULL,
+    projets BOOLEAN NOT NULL,
+    stages BOOLEAN NOT NULL,
+    attestations BOOLEAN NOT NULL,
+    -- Les accompagnements (PAP, PPS) peuvent révéler une donnée de santé : décochés tant que l'établissement ne les demande pas.
+    accompagnements BOOLEAN NOT NULL,
     avis_orientation TEXT NOT NULL CHECK (avis_orientation IN ('jamais', 'derniere', 'toutes')),
     signataire TEXT NOT NULL CHECK (length(signataire) <= 200),
     phrase_pied TEXT NOT NULL CHECK (length(phrase_pied) <= 200),
