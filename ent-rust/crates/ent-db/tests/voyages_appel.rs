@@ -1,4 +1,4 @@
-//! Socle 42 × appel (migration 750, R-SV24) : un élève parti en sortie est « en sortie » à l'appel en classe, jamais absent
+//! Socle 42 × appel (migration 6931, R-SV24) : un élève parti en sortie est « en sortie » à l'appel en classe, jamais absent
 //! ni signalé ; la reprise de Next.js n'inscrit jamais un refus de famille. Test d'intégration contre la base locale de test
 //! (bien plus léger à compiler que les tests de la bibliothèque). Sans `ENT_DATABASE_URL` : ignoré en local, échec en CI.
 #![cfg(feature = "labo")]
