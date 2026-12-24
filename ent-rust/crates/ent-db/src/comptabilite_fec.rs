@@ -159,6 +159,7 @@ fn date_valide(s: &str) -> bool {
 }
 
 /// Validateur de format des règles A47 A-1 : relit le **fichier**, pas la base. Renvoie les anomalies (vide : conforme).
+#[cfg(test)]
 pub(crate) fn controler(contenu: &str) -> Vec<String> {
     controler_avec_ouverture(contenu, 0)
 }
