@@ -127,7 +127,8 @@ CREATE TABLE IF NOT EXISTS ent_stage_fait (
 );
 CREATE INDEX IF NOT EXISTS ent_stage_fait_stage_idx ON ent_stage_fait (etablissement_id, stage_id, a);
 
-CREATE OR REPLACE FUNCTION ent_stage_ajout_seul() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION ent_stage_ajout_seul() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     RAISE EXCEPTION '% est en ajout seul (% interdit) : corriger par un nouveau fait', TG_TABLE_NAME, TG_OP
         USING ERRCODE = '42501';
