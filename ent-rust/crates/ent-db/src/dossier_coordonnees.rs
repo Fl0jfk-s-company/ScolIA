@@ -604,9 +604,13 @@ impl PgEnt {
                 Ok(pid)
             }
             Auteur::Personne { actor } => {
+                // « Soi » est réservé aux responsables et aux personnels : un compte d'élève est refusé même si une fiche
+                // porte son compte (un mineur ne modifie ni ses coordonnées administratives ni ses consentements).
                 let r: Option<(Uuid,)> = sqlx::query_as(
-                    "SELECT id FROM ent_personne
-                      WHERE etablissement_id = $1 AND user_id = $2 AND fusionnee_dans IS NULL",
+                    "SELECT p.id FROM ent_personne p
+                      WHERE p.etablissement_id = $1 AND p.user_id = $2 AND p.fusionnee_dans IS NULL
+                        AND NOT EXISTS (SELECT 1 FROM ent_eleve_compte c
+                                         WHERE c.etablissement_id = $1 AND c.user_id = $2)",
                 )
                 .bind(etab)
                 .bind(actor)

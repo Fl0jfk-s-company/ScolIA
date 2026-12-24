@@ -526,9 +526,26 @@ async fn et2b_l_eleve_utilise_l_espace_de_cours_sans_rien_d_autre() {
     assert!(r.is_err(), "un ZIP n'entre pas dans un espace avec élèves : {r:?}");
     let n_zip: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_espace_element WHERE espace_id = $1 AND nom ILIKE '%.zip'").bind(espace).fetch_one(m.ent.pool_verif()).await.unwrap();
     assert_eq!(n_zip, 0);
-    // Fiche unique pour l'élève.
-    let n_fiches: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_personne WHERE etablissement_id = $1 AND user_id = $2").bind(etab).bind(eleve.user_id).fetch_one(m.ent.pool_verif()).await.unwrap();
-    assert_eq!(n_fiches, 1);
+    // Fiche unique pour l'élève, sans compte : elle n'ouvre pas les routes « soi » des responsables et des personnels.
+    let fiches: Vec<Option<Uuid>> = sqlx::query_scalar(
+        "SELECT p.user_id FROM ent_personne p JOIN ent_eleve_compte c ON c.etablissement_id = p.etablissement_id AND c.eleve_id = p.eleve_id
+          WHERE p.etablissement_id = $1 AND c.user_id = $2",
+    )
+    .bind(etab)
+    .bind(eleve.user_id)
+    .fetch_all(m.ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(fiches, vec![None]);
+    assert!(m.ent.mes_coordonnees(etab, eleve.user_id).await.is_err());
+    // Même refus si une fiche porte quand même le compte de l'élève.
+    sqlx::query("UPDATE ent_personne SET user_id = $2 WHERE etablissement_id = $1 AND eleve_id = (SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2)")
+        .bind(etab)
+        .bind(eleve.user_id)
+        .execute(m.ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(m.ent.mes_coordonnees(etab, eleve.user_id).await.is_err());
 }
 
 
