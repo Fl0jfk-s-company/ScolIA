@@ -475,7 +475,7 @@ async fn depart_validation_groupee_et_relances() {
     let prets = ent.dossiers_prets_for_actor(etab, d, dr, camp.id).await.unwrap();
     assert!(prets.iter().any(|p| p.dossier_id == harry.id), "{prets:?}");
     let lot = ent
-        .valider_lot_for_actor(etab, d, dr, camp.id, &LotValidationBody { dossiers: vec![harry.id] })
+        .valider_lot_dossiers_for_actor(etab, d, dr, camp.id, &LotValidationBody { dossiers: vec![harry.id] })
         .await
         .unwrap();
     assert_eq!(lot.valides, 1, "{lot:?}");

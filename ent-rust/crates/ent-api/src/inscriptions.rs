@@ -564,7 +564,7 @@ async fn valider_lot(
     Ok(Json(
         state
             .ent
-            .valider_lot_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+            .valider_lot_dossiers_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
             .await
             .map_err(map)?,
     ))
