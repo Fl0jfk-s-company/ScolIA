@@ -1536,6 +1536,10 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/portes-ouvertes/lien/annuler"),
     ("POST", "/portes-ouvertes/lien/changer"),
     ("POST", "/portes-ouvertes/lien/avis"),
+    // Invitations à un événement : page publique d'un événement publié et réponse sans compte (identification par deux
+    // critères sur trois), établissement tiré de l'adresse, débit limité ; aucune donnée personnelle en lecture.
+    ("GET", "/invitation-evenement/{slug}"),
+    ("POST", "/invitation-evenement/{slug}/reponses"),
 ];
 /// Pages HTML de l'application (coquilles sans donnée) servies par `ui_page`.
 const HANDLERS_PUBLICS: &[&str] = &["ui_page"];

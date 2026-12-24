@@ -23,6 +23,7 @@ const METHODES: [(&str, &str); 5] = [
 pub const SOURCES: &[&str] = &[
     include_str!("../../src/routes.rs"),
     include_str!("../../src/accueil_public.rs"),
+    include_str!("../../src/invitations.rs"),
     include_str!("../../src/cdi.rs"),
     include_str!("../../src/materiel.rs"),
     include_str!("../../src/messagerie_m3.rs"),
@@ -250,6 +251,7 @@ pub const SOURCES: &[&str] = &[
 pub const NOMS_SOURCES: &[&str] = &[
     "routes.rs",
     "accueil_public.rs",
+    "invitations.rs",
     "cdi.rs",
     "comptabilite.rs",
     "comptabilite_reglementaire.rs",
