@@ -122,7 +122,7 @@ fn Reserver(client: ClientAccueilPublic) -> impl IntoView {
         spawn_local(async move {
             match famille
                 .get_untracked()
-                .demarrer(etab, &email.get_untracked())
+                .demarrer(&email.get_untracked(), etab)
                 .await
             {
                 Ok(d) => {
@@ -143,8 +143,8 @@ fn Reserver(client: ClientAccueilPublic) -> impl IntoView {
                 .verifier(id, &code.get_untracked())
                 .await
             {
-                Ok(j) => {
-                    famille.set(famille.get_untracked().avec_jeton(j.jeton));
+                Ok(verifie) => {
+                    famille.set(verifie);
                     retour.set(None);
                     charger();
                 }

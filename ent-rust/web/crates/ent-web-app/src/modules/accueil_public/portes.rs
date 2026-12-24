@@ -217,7 +217,7 @@ fn Creneau(creneau: PoCreneauPlanningDto, recharger: Callback<()>) -> impl IntoV
                 let venu = v.statut == "venu";
                 view! { <li>
                     {format!("{} {} — {} pers. {} {}", v.nom, v.prenom, v.nb_personnes, v.telephone, v.niveau_enfant)}" "
-                    <Badge libelle=libelle_statut(&v.statut) ton=if venu { TonEtat::Bien } else { TonEtat::Neutre }/>
+                    <Badge libelle=libelle_statut(&v.statut) ton=if venu { TonEtat::Ok } else { TonEtat::Neutre }/>
                     {(!annule).then(|| view! {
                         <Bouton taille=Taille::Compacte on_click=agir(if venu { "inscrit" } else { "venu" })>{if venu { "Retirer le pointage" } else { "Pointer" }}</Bouton>
                         <Bouton taille=Taille::Compacte variante=Variante::Secondaire on_click=agir("renvoyer")>"Renvoyer la confirmation"</Bouton>

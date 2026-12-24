@@ -1166,7 +1166,9 @@ mod tests {
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
                 MESSAGES,
-                INSCRIPTIONS
+                INSCRIPTIONS,
+                RENDEZ_VOUS_INSCRIPTION,
+                PORTES_OUVERTES
             ]
         );
         let compta: Vec<String> = entrees(droits_du_role("compta"))

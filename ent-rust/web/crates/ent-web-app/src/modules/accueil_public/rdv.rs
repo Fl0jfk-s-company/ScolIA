@@ -18,8 +18,8 @@ use crate::noyau::temps::date_heure_paris;
 
 fn ton(statut: &str) -> TonEtat {
     match statut {
-        "confirme" | "honore" => TonEtat::Bien,
-        "a_replanifier" => TonEtat::Attention,
+        "confirme" | "honore" => TonEtat::Ok,
+        "a_replanifier" => TonEtat::Avertissement,
         "non_venu" => TonEtat::Mal,
         _ => TonEtat::Neutre,
     }
@@ -102,7 +102,7 @@ fn LigneRdv(rdv: RdvGestionDto, recharger: Callback<()>) -> impl IntoView {
         <p>
             <strong>{titre}</strong>" "
             <Badge libelle=libelle_statut(&rdv.statut) ton=ton(&rdv.statut)/>
-            {rdv.reconfirme.then(|| view! { " "<Badge libelle="Venue confirmée" ton=TonEtat::Bien/> })}
+            {rdv.reconfirme.then(|| view! { " "<Badge libelle="Venue confirmée" ton=TonEtat::Ok/> })}
             <Bouton taille=Taille::Compacte variante=Variante::Discret on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>"Détail"</Bouton>
         </p>
         <Show when=move || ouvert.get()>
