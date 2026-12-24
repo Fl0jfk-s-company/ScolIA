@@ -16,10 +16,16 @@ async fn connecter() -> Option<PgEnt> {
 
 async fn compte(ent: &PgEnt, etab: Uuid, role: &str) -> Uuid {
     let email = format!("courriers-{role}-{}@ent.local", Uuid::new_v4().simple());
-    ent.register_user(&email, "MotDePasse-C0-Aa9!", Some("Direction Test"), etab, role)
-        .await
-        .expect("compte")
-        .id
+    ent.register_user(
+        &email,
+        "MotDePasse-C0-Aa9!",
+        Some("Direction Test"),
+        etab,
+        role,
+    )
+    .await
+    .expect("compte")
+    .id
 }
 
 async fn eleve(ent: &PgEnt, etab: Uuid, nom: &str, classe: &str) -> Uuid {
@@ -63,7 +69,10 @@ async fn parent(ent: &PgEnt, etab: Uuid, eleve: Uuid, nom: &str, adresse: &str) 
 }
 
 fn cible(eleve: Uuid) -> CibleCourrier {
-    CibleCourrier { eleve_id: Some(eleve), ..CibleCourrier::default() }
+    CibleCourrier {
+        eleve_id: Some(eleve),
+        ..CibleCourrier::default()
+    }
 }
 
 #[tokio::test]
@@ -75,19 +84,29 @@ async fn prepare_adresse_le_courrier_au_responsable_et_cloisonne() {
     parent(&ent, a, e, "Martin", "3 rue des Lilas\n75012 Paris").await;
     let m = modele("convocation_entretien_famille").unwrap();
 
-    let p = ent.courrier_preparer_for_actor(a, dir, "direction", m, &cible(e)).await.unwrap();
+    let p = ent
+        .courrier_preparer_for_actor(a, dir, "direction", m, &cible(e))
+        .await
+        .unwrap();
     assert_eq!(p.champs["eleve"], "Lou MARTIN");
     assert_eq!(p.champs["classe"], "5B");
-    assert_eq!(p.destinataire, vec!["Madame Camille MARTIN", "3 rue des Lilas", "75012 Paris"]);
+    assert_eq!(
+        p.destinataire,
+        vec!["Madame Camille MARTIN", "3 rue des Lilas", "75012 Paris"]
+    );
     // Seuls les champs du document sortent.
     assert!(!p.champs.contains_key("naissance") && !p.champs.contains_key("responsables"));
 
     // Ni un autre établissement ni une famille.
     let dir_b = compte(&ent, b, "direction").await;
-    assert!(ent.courrier_preparer_for_actor(b, dir_b, "direction", m, &cible(e)).await.is_err());
+    assert!(ent
+        .courrier_preparer_for_actor(b, dir_b, "direction", m, &cible(e))
+        .await
+        .is_err());
     let famille = compte(&ent, a, "parent").await;
     assert!(matches!(
-        ent.courrier_preparer_for_actor(a, famille, "parent", m, &cible(e)).await,
+        ent.courrier_preparer_for_actor(a, famille, "parent", m, &cible(e))
+            .await,
         Err(EntDbError::Forbidden)
     ));
 }
@@ -107,7 +126,10 @@ async fn une_adresse_protegee_n_est_jamais_ecrite() {
         .await
         .unwrap();
     for code in ["avis_absence", "fiche_signalement_absenteisme"] {
-        let p = ent.courrier_preparer_for_actor(a, dir, "direction", modele(code).unwrap(), &cible(e)).await.unwrap();
+        let p = ent
+            .courrier_preparer_for_actor(a, dir, "direction", modele(code).unwrap(), &cible(e))
+            .await
+            .unwrap();
         let tout = format!("{p:?}");
         assert!(!tout.contains("Secrète"), "{code} : {tout}");
         assert!(p.destinataires[0].adresse_protegee);
@@ -124,11 +146,16 @@ async fn absences_et_retards_de_la_periode_remplissent_les_tableaux() {
         .execute(ent.pool())
         .await
         .ok();
-    let motif: String = sqlx::query_scalar("SELECT code FROM ent_absence_motif ORDER BY code LIMIT 1")
-        .fetch_one(ent.pool())
-        .await
-        .unwrap();
-    for (jour, statut) in [("2026-11-03", "a_traiter"), ("2026-11-05", "justifiee"), ("2026-11-06", "annulee_present")] {
+    let motif: String =
+        sqlx::query_scalar("SELECT code FROM ent_absence_motif ORDER BY code LIMIT 1")
+            .fetch_one(ent.pool())
+            .await
+            .unwrap();
+    for (jour, statut) in [
+        ("2026-11-03", "a_traiter"),
+        ("2026-11-05", "justifiee"),
+        ("2026-11-06", "annulee_present"),
+    ] {
         sqlx::query("INSERT INTO ent_absence (id, etablissement_id, eleve_id, debut, fin, motif, statut) VALUES ($1, $2, $3, $4::date, $4::date, $5, $6)")
             .bind(Uuid::new_v4())
             .bind(a)
@@ -143,10 +170,23 @@ async fn absences_et_retards_de_la_periode_remplissent_les_tableaux() {
     let mut c = cible(e);
     c.du = NaiveDate::from_ymd_opt(2026, 11, 1);
     c.au = NaiveDate::from_ymd_opt(2026, 11, 30);
-    let avis = ent.courrier_preparer_for_actor(a, dir, "direction", modele("avis_absence").unwrap(), &c).await.unwrap();
-    assert_eq!(avis.tables["absences"], vec![vec!["03/11/2026".to_string(), String::new(), String::new()]]);
-    let releve = ent.courrier_preparer_for_actor(a, dir, "direction", modele("releve_absences").unwrap(), &c).await.unwrap();
-    assert_eq!(releve.tables["absences"].len(), 2, "le « présent finalement » n'apparaît nulle part");
+    let avis = ent
+        .courrier_preparer_for_actor(a, dir, "direction", modele("avis_absence").unwrap(), &c)
+        .await
+        .unwrap();
+    assert_eq!(
+        avis.tables["absences"],
+        vec![vec!["03/11/2026".to_string(), String::new(), String::new()]]
+    );
+    let releve = ent
+        .courrier_preparer_for_actor(a, dir, "direction", modele("releve_absences").unwrap(), &c)
+        .await
+        .unwrap();
+    assert_eq!(
+        releve.tables["absences"].len(),
+        2,
+        "le « présent finalement » n'apparaît nulle part"
+    );
     assert_eq!(releve.champs["periode"], "du 01/11/2026 au 30/11/2026");
 }
 
@@ -159,12 +199,21 @@ async fn liste_de_classe_complete_et_composable() {
         eleve(&ent, a, n, "6A").await;
     }
     let m = modele("liste_classe").unwrap();
-    let c = CibleCourrier { classe: Some("6A".into()), ..CibleCourrier::default() };
-    let p = ent.courrier_preparer_for_actor(a, dir, "direction", m, &c).await.unwrap();
+    let c = CibleCourrier {
+        classe: Some("6A".into()),
+        ..CibleCourrier::default()
+    };
+    let p = ent
+        .courrier_preparer_for_actor(a, dir, "direction", m, &c)
+        .await
+        .unwrap();
     assert_eq!(p.champs["effectif"], "2");
     assert_eq!(p.tables["eleves"][0][1], "AUBERT");
     assert_eq!(p.tables["eleves"][0].len(), m.tables[0].colonnes.len());
-    let v = ent_courriers::Valeurs { champs: p.champs, tables: p.tables };
+    let v = ent_courriers::Valeurs {
+        champs: p.champs,
+        tables: p.tables,
+    };
     composer(m, &v, &Reglage::default()).expect("composition");
 }
 
@@ -176,20 +225,44 @@ async fn le_reglage_reste_dans_son_etablissement_et_exige_le_droit() {
     let admin_b = compte(&ent, b, "admin").await;
     let prof = compte(&ent, a, "prof").await;
     let m = modele("convocation_entretien_famille").unwrap();
-    let r = Reglage { corps: None, ajout: Some("Parking rue des Écoles.".into()) };
+    let r = Reglage {
+        corps: None,
+        ajout: Some("Parking rue des Écoles.".into()),
+    };
     assert!(matches!(
         ent.courrier_regler_for_actor(a, prof, "prof", m, &r).await,
         Err(EntDbError::Forbidden)
     ));
-    ent.courrier_regler_for_actor(a, admin, "admin", m, &r).await.unwrap();
-    let lu = ent.courrier_reglage_for_actor(a, admin, "admin", m).await.unwrap();
+    ent.courrier_regler_for_actor(a, admin, "admin", m, &r)
+        .await
+        .unwrap();
+    let lu = ent
+        .courrier_reglage_for_actor(a, admin, "admin", m)
+        .await
+        .unwrap();
     assert_eq!(lu.ajout.as_deref(), Some("Parking rue des Écoles."));
-    let autre = ent.courrier_reglage_for_actor(b, admin_b, "admin", m).await.unwrap();
+    let autre = ent
+        .courrier_reglage_for_actor(b, admin_b, "admin", m)
+        .await
+        .unwrap();
     assert!(autre.ajout.is_none());
     // Un texte qui retire une mention obligatoire est refusé.
-    let sans = Reglage { corps: Some("Venez.".into()), ajout: None };
-    assert!(ent.courrier_regler_for_actor(a, admin, "admin", m, &sans).await.is_err());
+    let sans = Reglage {
+        corps: Some("Venez.".into()),
+        ajout: None,
+    };
+    assert!(ent
+        .courrier_regler_for_actor(a, admin, "admin", m, &sans)
+        .await
+        .is_err());
     // Effacer les deux textes revient au texte fourni.
-    ent.courrier_regler_for_actor(a, admin, "admin", m, &Reglage::default()).await.unwrap();
-    assert!(ent.courrier_reglage_for_actor(a, admin, "admin", m).await.unwrap().ajout.is_none());
+    ent.courrier_regler_for_actor(a, admin, "admin", m, &Reglage::default())
+        .await
+        .unwrap();
+    assert!(ent
+        .courrier_reglage_for_actor(a, admin, "admin", m)
+        .await
+        .unwrap()
+        .ajout
+        .is_none());
 }

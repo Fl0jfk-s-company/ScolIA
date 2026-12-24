@@ -86,24 +86,48 @@ impl ApiClient {
     }
 
     /// `POST /courriers/{code}/preparer` : ce que le serveur sait déjà.
-    pub async fn preparer_courrier(&self, code: &str, cible: &CibleCourrier) -> Result<CourrierPrepare, ApiError> {
+    pub async fn preparer_courrier(
+        &self,
+        code: &str,
+        cible: &CibleCourrier,
+    ) -> Result<CourrierPrepare, ApiError> {
         let corps = serde_json::to_value(cible).map_err(|e| ApiError::Decodage(e.to_string()))?;
-        self.appel(Methode::Post, &format!("/courriers/{code}/preparer"), Some(corps)).await
+        self.appel(
+            Methode::Post,
+            &format!("/courriers/{code}/preparer"),
+            Some(corps),
+        )
+        .await
     }
 
     /// `POST /courriers/{code}/apercu` : le PDF, en base64.
-    pub async fn produire_courrier(&self, code: &str, d: &DemandeCourrier) -> Result<ApercuCourrier, ApiError> {
+    pub async fn produire_courrier(
+        &self,
+        code: &str,
+        d: &DemandeCourrier,
+    ) -> Result<ApercuCourrier, ApiError> {
         let corps = serde_json::to_value(d).map_err(|e| ApiError::Decodage(e.to_string()))?;
-        self.appel(Methode::Post, &format!("/courriers/{code}/apercu"), Some(corps)).await
+        self.appel(
+            Methode::Post,
+            &format!("/courriers/{code}/apercu"),
+            Some(corps),
+        )
+        .await
     }
 
     /// `GET /courriers/{code}/reglage`.
     pub async fn reglage_courrier(&self, code: &str) -> Result<ReglageCourrier, ApiError> {
-        self.appel(Methode::Get, &format!("/courriers/{code}/reglage"), None).await
+        self.appel(Methode::Get, &format!("/courriers/{code}/reglage"), None)
+            .await
     }
 
     /// `PUT /courriers/{code}/reglage` : texte propre à l'établissement (vide : texte fourni).
-    pub async fn regler_courrier(&self, code: &str, corps: Option<&str>, ajout: Option<&str>) -> Result<(), ApiError> {
+    pub async fn regler_courrier(
+        &self,
+        code: &str,
+        corps: Option<&str>,
+        ajout: Option<&str>,
+    ) -> Result<(), ApiError> {
         self.appel::<Option<serde_json::Value>>(
             Methode::Put,
             &format!("/courriers/{code}/reglage"),

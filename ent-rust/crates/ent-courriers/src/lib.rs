@@ -146,9 +146,15 @@ pub enum Bloc {
     Liste(Vec<String>),
     Cases(Vec<String>),
     Encadre(String),
-    Tableau { colonnes: Vec<String>, lignes: Vec<Vec<String>> },
+    Tableau {
+        colonnes: Vec<String>,
+        lignes: Vec<Vec<String>>,
+    },
     LignesVides(usize),
-    Coupon { titre: String, lignes: Vec<String> },
+    Coupon {
+        titre: String,
+        lignes: Vec<String>,
+    },
     SautDePage,
 }
 
@@ -275,11 +281,17 @@ fn blocs(m: &Modele, corps: &str, v: &Valeurs) -> Vec<Bloc> {
             }
         } else if premiere.starts_with("- ") {
             out.push(Bloc::Liste(
-                lignes.iter().map(|l| remplacer(l.trim_start_matches("- "), v)).collect(),
+                lignes
+                    .iter()
+                    .map(|l| remplacer(l.trim_start_matches("- "), v))
+                    .collect(),
             ));
         } else if premiere.starts_with("[] ") {
             out.push(Bloc::Cases(
-                lignes.iter().map(|l| remplacer(l.trim_start_matches("[] "), v)).collect(),
+                lignes
+                    .iter()
+                    .map(|l| remplacer(l.trim_start_matches("[] "), v))
+                    .collect(),
             ));
         } else if premiere.starts_with("= ") {
             let paires: Vec<(String, String)> = lignes

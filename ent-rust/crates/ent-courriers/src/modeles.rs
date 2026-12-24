@@ -11,12 +11,20 @@ mod stages;
 
 /// Champ sans lequel le document n'est pas produit.
 const fn req(cle: &'static str, libelle: &'static str) -> Champ {
-    Champ { cle, libelle, requis: true }
+    Champ {
+        cle,
+        libelle,
+        requis: true,
+    }
 }
 
 /// Champ facultatif : la phrase ou la ligne qui le cite disparaît s'il est vide.
 const fn opt(cle: &'static str, libelle: &'static str) -> Champ {
-    Champ { cle, libelle, requis: false }
+    Champ {
+        cle,
+        libelle,
+        requis: false,
+    }
 }
 
 const fn tab(cle: &'static str, colonnes: &'static [&'static str]) -> TableModele {
@@ -35,5 +43,8 @@ pub static MODELES: [&[Modele]; 6] = [
 
 /// Le document de ce code.
 pub fn modele(code: &str) -> Option<&'static Modele> {
-    MODELES.iter().flat_map(|g| g.iter()).find(|m| m.code == code)
+    MODELES
+        .iter()
+        .flat_map(|g| g.iter())
+        .find(|m| m.code == code)
 }
