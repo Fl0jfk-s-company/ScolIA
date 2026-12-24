@@ -114,6 +114,15 @@ async fn cartes_reservees_a_la_scolarite_avec_le_badge_existant() {
         .await
         .unwrap();
     assert_eq!(une.len(), 1);
+    // Deux cartes puis une : trois impressions tracées.
+    let traces: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_journal_modif WHERE etablissement_id = $1 AND action = 'carte_eleve'",
+    )
+    .bind(a)
+    .fetch_one(ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(traces, 3);
     assert!(ent
         .cartes_eleves_for_actor(a, prof, "prof", "3C", None)
         .await

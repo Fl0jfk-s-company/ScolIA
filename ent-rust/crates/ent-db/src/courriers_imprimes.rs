@@ -91,6 +91,24 @@ impl PgEnt {
             let debut = debut.to_lowercase();
             liste.retain(|e| e.nom.to_lowercase().starts_with(&debut));
         }
+        if liste.len() > FICHES_MAX {
+            return Err(EntDbError::SaisieInvalide(
+                "plus de 45 cartes : indiquez le début d'un nom",
+            ));
+        }
+        // Une carte porte l'identité et la photo : chaque impression est tracée, élève par élève, avant d'être servie.
+        for e in &liste {
+            self.tracer_consultation(
+                etab,
+                acteur,
+                role,
+                Some(e.eleve_id),
+                "carte_eleve",
+                "Carte d'élève imprimée",
+                false,
+            )
+            .await?;
+        }
         let ids: Vec<Uuid> = liste.iter().map(|e| e.eleve_id).collect();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let details: Vec<(Uuid, Option<chrono::NaiveDate>, Option<String>)> = sqlx::query_as(
