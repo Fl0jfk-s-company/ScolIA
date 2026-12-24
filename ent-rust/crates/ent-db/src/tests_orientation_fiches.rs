@@ -708,13 +708,22 @@ async fn second_responsable_protege() {
 
     // Second responsable sans compte : jamais tacite.
     let c2 = cadre(&ent, etab, dir, p1, p2, now).await;
-    sqlx::query("UPDATE ent_eleve_lien SET user_id = NULL WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3")
+    let sans_compte = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom, source) VALUES ($1, $2, 'Sans Compte', 'saisie')")
+        .bind(sans_compte)
         .bind(etab)
-        .bind(c2.eleve)
-        .bind(p2)
         .execute(ent.pool_verif())
         .await
         .unwrap();
+    let change = sqlx::query("UPDATE ent_eleve_lien SET personne_id = $4 WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3")
+        .bind(etab)
+        .bind(c2.eleve)
+        .bind(p2)
+        .bind(sans_compte)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(change.rows_affected(), 1);
     let d = depot(&c2, c2.d_seconde, &c2.choix[..2]);
     ent.orientation_deposer_for_actor(etab, p1, PAR, c2.fiche, d, now).await.unwrap();
     let f = ent
