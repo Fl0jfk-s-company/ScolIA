@@ -1276,12 +1276,15 @@ async fn i4_regle_un_seul_le_depot_vaut_accord() {
     ent.changer_statut_for_actor(etab, a, ar, f.dossier, &StatutBody { statut: "en_instruction".into(), motif: None }).await.unwrap();
     ent.decider_for_actor(etab, d, dr, f.dossier, &DecisionBody { decision: "admis".into(), motif: None }).await.unwrap();
     // Sur demande explicite du secrétariat, l'autre parent peut être sollicité.
+    // L'avis de décision part par défaut aux deux parents ; seule la demande d'accord compte ici.
+    expedier(&ent).await;
+    let avant = courriels_vers(&ent, &f.pere);
     assert_eq!(
         ent.demander_accords_for_actor(etab, a, ar, f.dossier, &DemanderAccordsBody { rangs: vec![2] }).await.unwrap(),
         1
     );
     expedier(&ent).await;
-    assert_eq!(courriels_vers(&ent, &f.pere), 1);
+    assert_eq!(courriels_vers(&ent, &f.pere), avant + 1);
     // Une relance remplace la demande en cours : l'ancien lien ne marche plus.
     let (premiere, tok1) = lien_accord(&ent, &f.pere);
     ent.demander_accords_for_actor(etab, a, ar, f.dossier, &DemanderAccordsBody::default()).await.unwrap();

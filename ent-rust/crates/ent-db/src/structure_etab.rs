@@ -764,6 +764,7 @@ pub fn registre() -> Vec<DefinitionParam> {
         booleen("repas.annulation_eleve_mineur", "Un élève mineur peut lui-même annuler ou remettre son repas", false, 40),
         entier("publications.seuil_validation", "Nombre de personnes au-delà duquel une publication attend une seconde personne (0 : seulement pour tout l'établissement)", 0, 2000, 200, 17),
         entier("discipline.preavis_retenue_jours", "Jours ouvrés de préavis aux familles avant une retenue", 0, 10, 2, 13),
+        booleen("inscriptions.messages_tous_responsables", "Messages d'inscription (décision, report de date, relance de pièces) envoyés à tous les titulaires de l'autorité parentale, et non au seul premier responsable", true, 3),
         entier("inscriptions.invitation_jours", "Durée de validité (jours) d'une invitation aux familles", 3, 60, 14, 3),
         entier("inscriptions.accord_jours", "Durée (jours) laissée au second responsable pour donner son accord", 7, 45, 15, 3),
         entier("inscriptions.purge_non_aboutis_jours", "Jours avant destruction des pièces d'un dossier d'inscription non abouti", 60, 730, 180, 3),
