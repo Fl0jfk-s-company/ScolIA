@@ -33,6 +33,10 @@ use crate::tenant_tx::TenantTx;
 /// Clés des données figées d'une attestation : le contrat avec le moteur de rendu (D1) et avec la vérification publique.
 pub const CLE_NOM: &str = "titulaire.nom";
 pub const CLE_PRENOM: &str = "titulaire.prenom";
+/// Certificat de parcours : nom du parcours, puis lignes et signataires numérotés sur deux chiffres.
+pub const CLE_PARCOURS: &str = "parcours.nom";
+pub const PREFIXE_LIGNE: &str = "parcours.ligne.";
+pub const PREFIXE_SIGNATAIRE: &str = "parcours.signataire.";
 /// Date de naissance ISO `AAAA-MM-JJ`.
 pub const CLE_NAISSANCE: &str = "titulaire.naissance";
 /// Niveau d'enseignement seul (« 4e ») : jamais la division ni un dispositif.
@@ -322,16 +326,33 @@ impl PgEnt {
             .fetch_optional(&mut *conn)
             .await
             .map_err(db)?;
-        let (mut nom_n, mut nom_u, mut prenoms, mut rang, mut prenom_u, naissance, precision, version_id) =
-            ident.ok_or_else(introuvable)?;
+        let (
+            mut nom_n,
+            mut nom_u,
+            mut prenoms,
+            mut rang,
+            mut prenom_u,
+            naissance,
+            precision,
+            version_id,
+        ) = ident.ok_or_else(introuvable)?;
         // Socle 2, E7 : une version sensible dépassée est scellée ; une attestation d'une période
         // passée est un usage légitime de l'état civil d'alors, on rend ses valeurs.
         if nom_n == domain_eleve::MARQUEUR_SCELLE {
-            let v = crate::eleve_identite_scellee::desceller_identite_courte(&mut *conn, etab, version_id).await?;
+            let v = crate::eleve_identite_scellee::desceller_identite_courte(
+                &mut *conn, etab, version_id,
+            )
+            .await?;
             nom_n = v.get("nom_naissance").cloned().unwrap_or(nom_n);
             nom_u = v.get("nom_usage").cloned();
-            prenoms = v.get("prenoms").map(|p| domain_eleve::decoder_prenoms(p)).unwrap_or(prenoms);
-            rang = v.get("rang_prenom_usuel").and_then(|r| r.parse().ok()).unwrap_or(rang);
+            prenoms = v
+                .get("prenoms")
+                .map(|p| domain_eleve::decoder_prenoms(p))
+                .unwrap_or(prenoms);
+            rang = v
+                .get("rang_prenom_usuel")
+                .and_then(|r| r.parse().ok())
+                .unwrap_or(rang);
             prenom_u = v.get("prenom_usage").cloned();
         }
         let naissance = match (naissance, precision.as_deref()) {
@@ -505,7 +526,8 @@ impl PgEnt {
                 None => Vec::new(),
             }
         } else {
-            titulaires_destinataires(&mut tx, a.etablissement_id, eleve_id, jour, VUE_DOCUMENTS).await?
+            titulaires_destinataires(&mut tx, a.etablissement_id, eleve_id, jour, VUE_DOCUMENTS)
+                .await?
         };
         // Signataire désigné pour la nature : si l'émetteur n'est pas lui, « par délégation » (R-D3, §9.6).
         let designe: Option<(Option<Uuid>,)> = sqlx::query_as(

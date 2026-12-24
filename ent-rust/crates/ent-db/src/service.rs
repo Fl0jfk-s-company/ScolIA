@@ -18965,10 +18965,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .first_eleve_id_foyer(facture.etablissement_id, facture.foyer_id)
             .await?
         {
-            let etab = self
-                .nom_etablissement_document(facture.etablissement_id)
-                .await?;
-            let pdf = domain_eleve::render_quittance_pdf(&etab, quittance, &facture.numero);
+            let habillage = self.habillage_finances(facture.etablissement_id).await?;
+            let pdf = domain_eleve::render_quittance_pdf(&habillage, quittance, &facture.numero);
             let _ = self
                 .notify_payeurs_foyer_mail(
                     facture.etablissement_id,

@@ -579,6 +579,7 @@ dependencies = [
  "chrono",
  "domain-eleve",
  "ent-auth",
+ "ent-courriers",
  "ent-db",
  "ent-discipline",
  "ent-echanges",
@@ -636,6 +637,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ent-courriers"
+version = "0.1.0"
+dependencies = [
+ "ent-pdf",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ent-db"
 version = "0.1.0"
 dependencies = [
@@ -644,6 +654,7 @@ dependencies = [
  "domain-eleve",
  "ent-auth",
  "ent-bank",
+ "ent-courriers",
  "ent-db-noyau",
  "ent-discipline",
  "ent-dsn",

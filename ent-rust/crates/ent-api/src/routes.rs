@@ -1155,7 +1155,12 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::documents_verif::routes());
     // Socle 7, lot D12 (courrier) : registre du courrier.
     let r = r.merge(crate::documents_courrier::routes());
+    // Courriers, convocations et listes (`courriers.rs`).
+    let r = r.merge(crate::courriers::routes());
+    let r = r.merge(crate::courriers_imprimes::routes());
+    let r = r.merge(crate::parcours::routes());
     let r = r.merge(crate::documents_coffre::routes());
+    let r = r.merge(crate::documents_identite::routes());
     // Socle 51, lots PBA9 et PBA10 : suivi de l'apprenti, livret, dérogations de travaux réglementés (routes avec session).
     let r = r.merge(crate::apprentissage_suivi::routes());
     // Socle 51, lot PBA12-M1 : taxe d'apprentissage et conseil de perfectionnement du CFA partenaire (routes avec session).
@@ -12211,12 +12216,12 @@ async fn pdf_facture(
         )
         .await
         .map_err(map_db)?;
-    let etab = state
+    let habillage = state
         .ent
-        .nom_etablissement_document(session.etablissement_id)
+        .habillage_finances(session.etablissement_id)
         .await
         .map_err(map_db)?;
-    let bytes = render_facture_pdf(&etab, &facture, &lignes, encaisse);
+    let bytes = render_facture_pdf(&habillage, &facture, &lignes, encaisse);
     pdf_response(bytes, &format!("facture-{}.pdf", facture.numero))
 }
 
@@ -12348,12 +12353,12 @@ async fn pdf_quittance(
         )
         .await
         .map_err(map_db)?;
-    let etab = state
+    let habillage = state
         .ent
-        .nom_etablissement_document(session.etablissement_id)
+        .habillage_finances(session.etablissement_id)
         .await
         .map_err(map_db)?;
-    let bytes = render_quittance_pdf(&etab, &q, &facture.numero);
+    let bytes = render_quittance_pdf(&habillage, &q, &facture.numero);
     pdf_response(bytes, &format!("quittance-{}.pdf", q.numero))
 }
 

@@ -80,12 +80,20 @@ pub const MES_SERVICES: &str = "/web/mes-services";
 pub const REVUE_ACCES_PERSONNEL: &str = "/web/personnels/revue-acces";
 /// Registre du courrier (socle 7, D12) : « Mon courrier » pour tout le personnel, registre selon `documents.courrier.gerer`.
 pub const REGISTRE_COURRIER: &str = "/web/documents/courrier";
+/// Courriers, convocations et listes à produire.
+pub const COURRIERS: &str = "/web/documents/courriers";
+/// Trombinoscope, cartes d'élève et fiches d'urgence à imprimer.
+pub const IMPRIMES: &str = "/web/documents/imprimes";
+/// Certificats de parcours.
+pub const PARCOURS: &str = "/web/documents/parcours";
 /// Coffre de documents (socle 7, D12c) : famille, élève et agent ; chemin disjoint du registre du courrier.
 /// Mouvements de l'infirmerie (socle 34, SW1) : envois, file, présents ; selon `sante.envoyer`, `sante.registre.saisir`, `sante.mouvements.lire`.
 pub const MOUVEMENTS_SANTE: &str = "/web/sante/mouvements";
 /// Registre des mouvements et fermetures de l'infirmerie (socle 34, SW2) : cercle de soins et direction.
 pub const REGISTRE_SANTE: &str = "/web/sante/registre";
 pub const MES_DOCUMENTS: &str = "/web/mes-documents";
+/// Style, couleur et logo des documents (socle 7) : `documents.modeles.parametrer`.
+pub const IDENTITE_DOCUMENTS: &str = "/web/documents/identite";
 pub const AUTOMATISMES: &str = "/web/automatismes";
 /// Activités périscolaires et transports (socle 43, lots P0 et T0).
 pub const PERISCOLAIRE: &str = "/web/periscolaire";
@@ -891,6 +899,31 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // Registre du courrier (socle 7, D12) : visible de qui tient le registre ; « Mon courrier » s'ouvre par le lien.
     if droits.personnel && moteur.peut_gerer_courrier() {
         v.push(entree("Courrier", REGISTRE_COURRIER, NomIcone::Messages));
+    }
+    if droits.personnel && moteur.peut_parametrer_documents() {
+        v.push(entree(
+            "Style des documents",
+            IDENTITE_DOCUMENTS,
+            NomIcone::Messages,
+        ));
+    }
+    // Courriers et listes : le serveur ne propose à chacun que ce qu'il peut produire.
+    if droits.personnel && moteur.peut_produire_courriers() {
+        v.push(entree("Courriers et listes", COURRIERS, NomIcone::Messages));
+    }
+    if droits.personnel && moteur.peut_tenir_parcours() {
+        v.push(entree(
+            "Certificats de parcours",
+            PARCOURS,
+            NomIcone::Messages,
+        ));
+    }
+    if droits.personnel && moteur.peut_imprimer_trombinoscope() {
+        v.push(entree(
+            "Trombinoscope, cartes et fiches",
+            IMPRIMES,
+            NomIcone::Messages,
+        ));
     }
     if droits.personnel && moteur.a("automatismes.lire") {
         v.push(entree("Automatismes", AUTOMATISMES, NomIcone::Agenda));
