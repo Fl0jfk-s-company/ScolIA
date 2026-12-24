@@ -420,6 +420,9 @@ public struct MsgFil: Codable, Identifiable, Sendable {
 public struct MsgPiece: Codable, Identifiable, Sendable {
     public let id: String
     public let nom: String
+    /// Absents d'un cache plus ancien.
+    public let mimeType: String?
+    public let tailleOctets: Int?
 }
 
 public struct Message: Codable, Identifiable, Sendable {

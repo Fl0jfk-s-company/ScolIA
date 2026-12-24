@@ -89,7 +89,7 @@ val ecransHistoriques: List<EcranDeclare> = listOf(
     EcranDeclare(Module.AGENDA) { m, c, _ -> EcranAgenda(m, c) },
     EcranDeclare(Module.SAISIE_NOTES) { m, _, _ -> EcranSaisieNotes(m) },
     EcranDeclare(Module.EDT) { m, c, _ -> EcranEdt(m, c) },
-    EcranDeclare(Module.MESSAGERIE) { m, _, _ -> EcranMessagerie(m) },
+    EcranDeclare(Module.MESSAGERIE) { m, c, _ -> EcranMessagerie(m, c.espace.profil, c.me.eleveId) },
     EcranDeclare(Module.SIGNALER) { m, _, _ -> EcranSignaler(m) },
     EcranDeclare(Module.MATERIEL) { m, _, _ -> EcranMateriel(m) },
     EcranDeclare(Module.FORMULAIRES) { m, _, _ -> EcranFormulaires(m) },
