@@ -36,6 +36,7 @@ pub enum Domaine {
     Listes,
     Scolarite,
     Finances,
+    Inscription,
 }
 
 impl Domaine {
@@ -49,6 +50,7 @@ impl Domaine {
             Self::Listes => "Listes et impressions",
             Self::Scolarite => "Scolarité et courrier",
             Self::Finances => "Frais de scolarité",
+            Self::Inscription => "Inscription et réinscription",
         }
     }
 }

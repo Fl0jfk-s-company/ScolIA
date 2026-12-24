@@ -418,6 +418,33 @@ async fn frais_d_un_eleve_sans_les_pieces_de_l_autre_parent() {
     assert_eq!(p.champs["total_regle"], "1 234,50 €");
     assert_eq!(p.champs["annee_civile"], "2026");
 
+    let m = modele("situation_compte").unwrap();
+    let p = ent
+        .courrier_preparer_for_actor(a, dir, "direction", m, &cible)
+        .await
+        .unwrap();
+    assert_eq!(
+        p.tables["factures"],
+        vec![vec!["F-MERE", "1 234,50 €", "1 234,50 €", "0,00 €"]]
+    );
+    assert_eq!(p.champs["total_regle"], "1 234,50 €");
+    assert_eq!(p.champs["reste"], "0,00 €");
+
+    // L'accord d'étalement laisse son calendrier vide ; le mandat désigne le payeur retenu, jamais son IBAN.
+    let m = modele("accord_etalement").unwrap();
+    let p = ent
+        .courrier_preparer_for_actor(a, dir, "direction", m, &cible)
+        .await
+        .unwrap();
+    assert!(!p.tables.contains_key("echeances"));
+    let m = modele("mandat_prelevement").unwrap();
+    let p = ent
+        .courrier_preparer_for_actor(a, dir, "direction", m, &cible)
+        .await
+        .unwrap();
+    assert!(p.champs["debiteur"].contains("PETIT"));
+    assert!(p.champs["adresse_debiteur"].contains("1 rue A"));
+
     // Sans droit sur la facturation, rien ne sort.
     let prof = compte(&ent, a, "prof").await;
     assert!(ent
