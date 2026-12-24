@@ -12,6 +12,7 @@
 //! ont un sens selon le statut (`modele::actions_possibles`) et affiche le refus du serveur. Aucun
 //! nom de personne : les grilles et les contributions sont des nombres. Logique pure : `modele.rs`.
 
+mod hausse;
 pub mod modele;
 
 use chrono::NaiveDate;
@@ -352,6 +353,12 @@ fn DetailGrille(
         {move || (gerer() && a.modifier_tarifs).then(|| view! {
             <FormulaireTarif id=id ecriture=ecriture choix=choix tranches=tranches.clone()/>
         })}
+        {
+            let tarifs = detail.tarifs.clone();
+            move || (gerer() && a.modifier_tarifs && !tarifs.is_empty()).then(|| view! {
+                <hausse::AugmenterTarifs id=id tarifs=tarifs.clone() ecriture=ecriture/>
+            })
+        }
         <Controles id=id version=version/>
         {move || gerer().then(|| view! { <Cycle id=id actions=a ecriture=ecriture publication=publication/> })}
         {move || publication.get().map(|p| view! { <Publication p=p/> })}

@@ -2245,6 +2245,9 @@ impl PgEnt {
         for t in tarifs
             .iter()
             .filter(|t| b.article_id.is_none_or(|a| a == t.article_id))
+            .filter(|t| !b.exclus.contains(&t.id))
+            .filter(|t| b.niveaux.is_empty() || t.niveau.as_ref().is_some_and(|n| b.niveaux.contains(n)))
+            .filter(|t| b.regimes.is_empty() || t.regime.as_ref().is_some_and(|r| b.regimes.contains(r)))
             .filter(|t| {
                 b.article_id.is_some()
                     || b.mode != ModeHausse::Montant

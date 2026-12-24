@@ -653,6 +653,9 @@ async fn f3_cycle_de_vie_gel_correction_et_publication() {
                 valeur: 100,
                 arrondi: Arrondi::Aucun,
                 article_id: None,
+                niveaux: Vec::new(),
+                regimes: Vec::new(),
+                exclus: Vec::new(),
                 apercu: false
             }
         )
@@ -1259,6 +1262,9 @@ async fn f3_hausse_tranches_controles_et_reprise_historique() {
                 valeur: 300,
                 arrondi: Arrondi::Euro,
                 article_id: None,
+                niveaux: Vec::new(),
+                regimes: Vec::new(),
+                exclus: Vec::new(),
                 apercu: true,
             },
         )
@@ -1286,6 +1292,9 @@ async fn f3_hausse_tranches_controles_et_reprise_historique() {
                 valeur: 300,
                 arrondi: Arrondi::Euro,
                 article_id: None,
+                niveaux: Vec::new(),
+                regimes: Vec::new(),
+                exclus: Vec::new(),
                 apercu: false,
             },
         )
@@ -1304,6 +1313,25 @@ async fn f3_hausse_tranches_controles_et_reprise_historique() {
             .sum::<i64>(),
         127_200 + 82_400
     );
+    // Par niveau, régime et à la main : seules les lignes retenues sont proposées.
+    let regle = |niveaux: Vec<String>, regimes: Vec<String>, exclus: Vec<Uuid>| HausseBody {
+        mode: ModeHausse::Pourcentage,
+        valeur: 100,
+        arrondi: Arrondi::Aucun,
+        article_id: None,
+        niveaux,
+        regimes,
+        exclus,
+        apercu: true,
+    };
+    let tous = ent.appliquer_hausse_for_actor(etab, u, r, v.id, &regle(vec![], vec![], vec![])).await.unwrap();
+    let premier = det.tarifs[0].id;
+    let sans = ent.appliquer_hausse_for_actor(etab, u, r, v.id, &regle(vec![], vec![], vec![premier])).await.unwrap();
+    assert_eq!(sans.lignes.len() + 1, tous.lignes.len());
+    assert!(sans.lignes.iter().all(|l| l.tarif_id != premier));
+    for filtre in [regle(vec!["inconnu".into()], vec![], vec![]), regle(vec![], vec!["inconnu".into()], vec![])] {
+        assert!(ent.appliquer_hausse_for_actor(etab, u, r, v.id, &filtre).await.unwrap().lignes.is_empty());
+    }
     // Hausse sur un article absent de la grille : introuvable ; hors bornes : invalide.
     assert!(introuvable(
         ent.appliquer_hausse_for_actor(
@@ -1316,6 +1344,9 @@ async fn f3_hausse_tranches_controles_et_reprise_historique() {
                 valeur: 1,
                 arrondi: Arrondi::Aucun,
                 article_id: Some(Uuid::new_v4()),
+                niveaux: Vec::new(),
+                regimes: Vec::new(),
+                exclus: Vec::new(),
                 apercu: true
             }
         )
@@ -1332,6 +1363,9 @@ async fn f3_hausse_tranches_controles_et_reprise_historique() {
                 valeur: 99_000_000,
                 arrondi: Arrondi::Aucun,
                 article_id: None,
+                niveaux: Vec::new(),
+                regimes: Vec::new(),
+                exclus: Vec::new(),
                 apercu: true
             }
         )
@@ -2220,6 +2254,9 @@ async fn f3r_m1_grille_tarifie_a_partir_de_sa_date_de_vigueur() {
             valeur: 20_000,
             arrondi: Arrondi::Aucun,
             article_id: None,
+            niveaux: Vec::new(),
+            regimes: Vec::new(),
+            exclus: Vec::new(),
             apercu: false,
         },
     )
@@ -2301,6 +2338,9 @@ async fn f3r_m1_grille_tarifie_a_partir_de_sa_date_de_vigueur() {
             valeur: 10_000,
             arrondi: Arrondi::Aucun,
             article_id: None,
+            niveaux: Vec::new(),
+            regimes: Vec::new(),
+            exclus: Vec::new(),
             apercu: false,
         },
     )

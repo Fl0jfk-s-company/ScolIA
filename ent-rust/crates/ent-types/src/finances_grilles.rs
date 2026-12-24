@@ -314,6 +314,15 @@ pub struct HausseBody {
     pub arrondi: Arrondi,
     /// Un seul article ; absent : tous les articles de la grille.
     pub article_id: Option<Uuid>,
+    /// Limiter à ces niveaux (vide : tous). Un tarif sans niveau n'est alors pas touché.
+    #[serde(default)]
+    pub niveaux: Vec<String>,
+    /// Limiter à ces régimes (vide : tous). Un tarif sans régime n'est alors pas touché.
+    #[serde(default)]
+    pub regimes: Vec<String>,
+    /// Tarifs à laisser tels quels, choisis à la main dans l'aperçu.
+    #[serde(default)]
+    pub exclus: Vec<Uuid>,
     pub apercu: bool,
 }
 

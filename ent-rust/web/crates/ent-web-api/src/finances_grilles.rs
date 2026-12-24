@@ -26,6 +26,20 @@ pub struct NouveauTarif {
     pub tarif_par_defaut: bool,
 }
 
+/// Règle de hausse envoyée au serveur.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HausseGrille {
+    pub mode: ModeHausse,
+    /// Points de base ou centimes ; négatif : baisse.
+    pub valeur: i64,
+    pub arrondi: Arrondi,
+    pub article_id: Option<Uuid>,
+    pub niveaux: Vec<String>,
+    pub regimes: Vec<String>,
+    pub exclus: Vec<Uuid>,
+    pub apercu: bool,
+}
+
 impl ApiClient {
     /// `GET /finances/grilles/reglages`.
     pub async fn reglages_grilles(&self) -> Result<ReglagesGrillesDto, ApiError> {
@@ -100,6 +114,29 @@ impl ApiClient {
                 "qf_max_centimes": t.qf_max_centimes,
                 "montant_annuel_centimes": t.montant_annuel_centimes,
                 "tarif_par_defaut": t.tarif_par_defaut,
+            })),
+        )
+        .await
+    }
+
+    /// `POST /finances/grilles/{id}/hausse` : hausse ou baisse d'un brouillon ; l'aperçu n'écrit rien.
+    pub async fn augmenter_grille(
+        &self,
+        id: Uuid,
+        h: &HausseGrille,
+    ) -> Result<ApercuHausseDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/finances/grilles/{id}/hausse"),
+            Some(json!({
+                "mode": h.mode,
+                "valeur": h.valeur,
+                "arrondi": h.arrondi,
+                "article_id": h.article_id,
+                "niveaux": h.niveaux,
+                "regimes": h.regimes,
+                "exclus": h.exclus,
+                "apercu": h.apercu,
             })),
         )
         .await
