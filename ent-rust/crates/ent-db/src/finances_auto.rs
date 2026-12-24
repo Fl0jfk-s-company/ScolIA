@@ -1125,7 +1125,7 @@ impl PgEnt {
 
     // -- Gestes (EQ009) ----------------------------------------------------------
 
-    pub async fn exceptions_for_actor(
+    pub async fn exceptions_facturation_for_actor(
         &self,
         etab: Uuid,
         actor: Uuid,

@@ -572,11 +572,13 @@ impl PgEnt {
                 continue;
             }
             if mode_paiement(&mut tx, etab, foyer).await? == "manuel" {
-                // Un foyer mis en manuel par choix n'est jamais proposé : seul le rejet écrit ce motif.
+                // Un foyer mis en manuel par choix n'est jamais proposé : seul le rejet pose le mode dans sa transaction.
                 let (retour,): (bool,) = sqlx::query_as(
                     "SELECT EXISTS (SELECT 1 FROM ent_fin_compte_payeur cp
+                       JOIN ent_fin_rejet r ON r.etablissement_id = cp.etablissement_id AND r.foyer_id = cp.foyer_id
+                        AND r.suite = 'manuel' AND r.traite_le = cp.depuis
                        JOIN ent_fac_sepa_mandat m ON m.etablissement_id = cp.etablissement_id AND m.foyer_id = cp.foyer_id
-                      WHERE cp.etablissement_id = $1 AND cp.foyer_id = $2 AND cp.motif LIKE 'rejet de prélèvement%'
+                      WHERE cp.etablissement_id = $1 AND cp.foyer_id = $2
                         AND m.statut = 'actif' AND m.created_at > cp.depuis)",
                 )
                 .bind(etab)
