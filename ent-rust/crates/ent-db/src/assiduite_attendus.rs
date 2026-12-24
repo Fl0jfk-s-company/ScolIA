@@ -11,8 +11,9 @@
 //!   main n'est jamais réécrite (règle du pré-remplissage).
 
 use crate::service::EntDbError;
+use crate::structure_etab::structure;
 use crate::vie_scolaire::db;
-use chrono::NaiveDate;
+use chrono::{NaiveDate, NaiveTime};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -38,9 +39,7 @@ WITH fz AS (
                     'Europe/Paris') AS z
 ),
 heures AS (
-    SELECT COALESCE((SELECT midi_debut FROM ent_sortie_param WHERE etablissement_id = $1), TIME '12:00') AS midi,
-           COALESCE((SELECT apres_midi_debut FROM ent_sortie_param WHERE etablissement_id = $1), TIME '14:00') AS apm,
-           COALESCE((SELECT soir_debut FROM ent_sortie_param WHERE etablissement_id = $1), TIME '15:00') AS soir
+    SELECT $4::time AS midi, $5::time AS apm, $6::time AS soir
 ),
 plages AS (
     -- Voyage ou sortie scolaire prêt ou en cours.
@@ -117,6 +116,13 @@ pub(crate) async fn synchroniser(
 ) -> Result<(), EntDbError> {
     // Création et mise à jour : une situation annulée par le système revit, une situation levée à la
     // main reste levée. Chaque changement d'état est historisé.
+    // Heures de début des créneaux de sortie, réglées par l'établissement.
+    let mut heures = [NaiveTime::MIN; 3];
+    for (h, cle) in heures.iter_mut().zip(["sorties.midi_debut", "sorties.apres_midi_debut", "sorties.soir_debut"]) {
+        let v = structure::parametre(tx, etab, cle).await?;
+        *h = NaiveTime::parse_from_str(v.as_str().unwrap_or_default(), "%H:%M")
+            .map_err(|_| EntDbError::SaisieInvalide("heure de sortie illisible"))?;
+    }
     let creer = format!(
         "{VOULU},
         ecrit AS (
@@ -142,6 +148,9 @@ pub(crate) async fn synchroniser(
         .bind(etab)
         .bind(jour)
         .bind(eleves)
+        .bind(heures[0])
+        .bind(heures[1])
+        .bind(heures[2])
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -150,7 +159,7 @@ pub(crate) async fn synchroniser(
         ecrit AS (
             UPDATE ent_asd_situation s SET etat = 'annulee', modifie_le = now()
              WHERE s.etablissement_id = $1 AND s.eleve_id = ANY($3) AND s.etat = 'active'
-               AND s.origine_ref_type = ANY($4) AND s.debut_jour <= $2 AND s.fin_jour >= $2
+               AND s.origine_ref_type = ANY($7) AND s.debut_jour <= $2 AND s.fin_jour >= $2
                AND NOT EXISTS (SELECT 1 FROM voulu v
                                 WHERE v.ref_type = s.origine_ref_type AND v.ref_id = s.origine_ref_id)
             RETURNING s.id
@@ -162,6 +171,9 @@ pub(crate) async fn synchroniser(
         .bind(etab)
         .bind(jour)
         .bind(eleves)
+        .bind(heures[0])
+        .bind(heures[1])
+        .bind(heures[2])
         .bind(&ORIGINES[..])
         .execute(&mut *tx)
         .await

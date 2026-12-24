@@ -274,7 +274,10 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
         AlertDialog(properties = DIALOGUE_SECURISE, 
             onDismissRequest = { confirmer = false },
             title = { Text("Valider l'appel ?") },
-            text = { Text("$absents absent(s), $retards retard(s). Les familles seront prévenues ; l'appel ne sera plus modifiable.") },
+            text = {
+                val avance = a.coursAVenir?.let { "\n\nCe cours n'a pas commencé ($it) : les familles des absents seraient prévenues avant même le début." }.orEmpty()
+                Text("$absents absent(s), $retards retard(s). Les familles seront prévenues ; l'appel ne sera plus modifiable.$avance")
+            },
             confirmButton = {
                 TextButton(onClick = {
                     confirmer = false
@@ -283,7 +286,7 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
                         if (modele.journalAppel.enAttente(a.id).isNotEmpty()) envoyerLot(a.id, valider = true)
                         else appel = modele.cles.executer("clore:${a.id}") { k -> client.clore(a.id, k) }
                     }
-                }) { Text("Valider") }
+                }) { Text(if (a.coursAVenir == null) "Valider" else "Valider quand même") }
             },
             dismissButton = { TextButton(onClick = { confirmer = false }) { Text("Annuler") } },
         )

@@ -2228,7 +2228,8 @@ async fn decider_grant_document(
     ))
 }
 
-fn appel_dto(appel: &Appel, lignes: &[AppelLigne]) -> AppelDto {
+fn appel_dto(appel: &Appel, cours_a_venir: None,
+        lignes: &[AppelLigne]) -> AppelDto {
     AppelDto {
         id: appel.id,
         classe: appel.classe.clone(),
@@ -2260,6 +2261,10 @@ async fn enrich_appel(
         .map_err(map_db)?;
     for l in &mut dto.lignes {
         l.eleve_label = labels.get(&l.eleve_id).cloned();
+    }
+    if !dto.est_clos() {
+        dto.cours_a_venir =
+            state.ent.cours_a_venir_appel(etablissement_id, dto.id).await.map_err(map_db)?;
     }
     Ok(dto)
 }

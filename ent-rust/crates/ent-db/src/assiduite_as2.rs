@@ -104,6 +104,8 @@ pub struct AppelV2 {
     pub delegue_a: Option<Uuid>,
     pub lignes: Vec<LigneAppelV2>,
     pub recapitulatif: RecapAppel,
+    /// « à 15 h 35 » quand le cours n'a pas commencé : la validation demande alors une confirmation.
+    pub cours_a_venir: Option<String>,
 }
 
 /// Ouverture de l'appel d'une activité sans séance (permanence, étude, CDI…).
@@ -633,7 +635,12 @@ impl PgEnt {
             })
             .collect();
         let recapitulatif = recapituler(&lignes);
+        let cours_a_venir = match (meta.etat.as_str(), meta.heure_debut) {
+            ("en_cours", Some(debut)) => self.cours_a_venir(etablissement_id, meta.jour, debut).await?,
+            _ => None,
+        };
         Ok(AppelV2 {
+            cours_a_venir,
             id: appel_id,
             jour: meta.jour,
             classe: meta.classe,
@@ -648,6 +655,43 @@ impl PgEnt {
             lignes,
             recapitulatif,
         })
+    }
+
+    /// Pour l'écran mobile : « à 15 h 35 » si l'appel ouvert porte sur un cours pas encore commencé.
+    pub async fn cours_a_venir_appel(
+        &self,
+        etablissement_id: Uuid,
+        appel_id: Uuid,
+    ) -> Result<Option<String>, EntDbError> {
+        let meta = self.meta_appel(etablissement_id, appel_id).await?;
+        match meta.heure_debut {
+            Some(debut) => self.cours_a_venir(etablissement_id, meta.jour, debut).await,
+            None => Ok(None),
+        }
+    }
+
+    /// Le cours commence-t-il plus tard que la tolérance réglée par l'établissement ?
+    async fn cours_a_venir(
+        &self,
+        etablissement_id: Uuid,
+        jour: NaiveDate,
+        debut: NaiveTime,
+    ) -> Result<Option<String>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let tolerance =
+            crate::structure_etab::structure::parametre(&mut tx, etablissement_id, "appel.confirmation_avance_min")
+                .await?
+                .as_i64()
+                .unwrap_or(15);
+        let maintenant: NaiveDateTime = sqlx::query_scalar(
+            "SELECT now() AT TIME ZONE COALESCE(
+                (SELECT fuseau FROM ent_etablissement_parametre WHERE etablissement_id = $1), 'Europe/Paris')",
+        )
+        .bind(etablissement_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        Ok(pas_commence(maintenant, jour.and_time(debut), tolerance))
     }
 
     /// Accès à un appel existant (voir `autoriser_acces_appel`), exposé au reste du crate.
@@ -2304,5 +2348,33 @@ mod tests {
         let r = recapituler(&[l("present", false), l("present", false), l("absent", true), l("absent", false),
                               l("retard", false), l("non_pointe", false)]);
         assert_eq!((r.presents, r.absents, r.absents_prevenus, r.retards, r.non_pointes), (2, 2, 1, 1, 1));
+    }
+}
+
+/// « à 15 h 35 », ou « le 18/12 à 15 h 35 », si le début est plus loin que la tolérance (en minutes).
+fn pas_commence(maintenant: NaiveDateTime, debut: NaiveDateTime, tolerance: i64) -> Option<String> {
+    if (debut - maintenant).num_minutes() <= tolerance {
+        return None;
+    }
+    let heure = debut.format("à %H h %M");
+    Some(if debut.date() == maintenant.date() {
+        heure.to_string()
+    } else {
+        format!("le {} {heure}", debut.format("%d/%m"))
+    })
+}
+
+#[cfg(test)]
+mod tests_avance {
+    use super::*;
+
+    #[test]
+    fn seul_un_cours_a_venir_demande_confirmation() {
+        let t = |j, h, m| NaiveDate::from_ymd_opt(2026, 12, j).unwrap().and_hms_opt(h, m, 0).unwrap();
+        assert_eq!(pas_commence(t(17, 12, 8), t(17, 15, 35), 15).as_deref(), Some("à 15 h 35"));
+        assert_eq!(pas_commence(t(17, 15, 25), t(17, 15, 35), 15), None);
+        assert_eq!(pas_commence(t(17, 18, 0), t(17, 15, 35), 15), None);
+        assert_eq!(pas_commence(t(17, 18, 0), t(18, 8, 0), 15).as_deref(), Some("le 18/12 à 08 h 00"));
+        assert_eq!(pas_commence(t(17, 15, 34), t(17, 15, 35), 0).as_deref(), Some("à 15 h 35"));
     }
 }

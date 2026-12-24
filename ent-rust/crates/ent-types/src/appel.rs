@@ -38,6 +38,9 @@ pub struct AppelDto {
     pub creneau_id: Option<Uuid>,
     pub matiere_libelle: Option<String>,
     pub lignes: Vec<AppelLigneDto>,
+    /// « à 15 h 35 » : cours pas commencé, confirmation à demander avant de clore.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cours_a_venir: Option<String>,
 }
 
 impl AppelDto {

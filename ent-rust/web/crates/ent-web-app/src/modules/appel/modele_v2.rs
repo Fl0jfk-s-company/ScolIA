@@ -210,6 +210,7 @@ pub struct FeuilleV2 {
     pub etat: EtatAppel,
     /// Mode « présents seulement » : tout le monde commence non pointé.
     pub presents_seulement: bool,
+    pub cours_a_venir: Option<String>,
     pub eleves: Vec<EleveV2>,
 }
 
@@ -224,6 +225,7 @@ impl FeuilleV2 {
             jour: a.jour,
             etat: EtatAppel::depuis_api(&a.etat),
             presents_seulement: a.mode_pointage == "presents_seulement",
+            cours_a_venir: a.cours_a_venir.clone(),
             eleves,
         }
     }
@@ -506,6 +508,7 @@ mod tests {
             delegue_a: None,
             lignes,
             recapitulatif: RecapAppelDto::default(),
+            cours_a_venir: None,
         }
     }
 

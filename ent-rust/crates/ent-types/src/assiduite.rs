@@ -59,6 +59,9 @@ pub struct AppelV2Dto {
     pub delegue_a: Option<Uuid>,
     pub lignes: Vec<LigneAppelV2Dto>,
     pub recapitulatif: RecapAppelDto,
+    /// « à 15 h 35 » : cours pas commencé, confirmation à demander avant de valider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cours_a_venir: Option<String>,
 }
 
 /// Corps de `POST /appels/{id}/v2/lignes`.

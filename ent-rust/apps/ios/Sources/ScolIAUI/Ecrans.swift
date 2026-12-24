@@ -324,7 +324,7 @@ struct EcranAppel: View {
         }
         // Action sensible : confirmation explicite.
         .confirmationDialog("Valider l'appel ?", isPresented: $confirmer, titleVisibility: .visible) {
-            Button("Valider l'appel") {
+            Button(a.coursAVenir == nil ? "Valider l'appel" : "Valider quand même") {
                 lancer {
                     // Des gestes attendent : l'appel est validé dans le même lot, après eux (AS10).
                     if !modele.journalAppel.enAttente(a.id).isEmpty { try await envoyerLot(a.id, valider: true) }
@@ -332,7 +332,8 @@ struct EcranAppel: View {
                 }
             }
         } message: {
-            Text("\(absents) absent(s), \(retards) retard(s). L'appel ne sera plus modifiable.")
+            Text("\(absents) absent(s), \(retards) retard(s). L'appel ne sera plus modifiable."
+                 + (a.coursAVenir.map { "\n\nCe cours n'a pas commencé (\($0)) : les familles des absents seraient prévenues avant même le début." } ?? ""))
         }
     }
 }

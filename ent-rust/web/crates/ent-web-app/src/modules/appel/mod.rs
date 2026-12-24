@@ -178,9 +178,8 @@ pub fn PageAppel() -> impl IntoView {
             (_, Some(Err(e))) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| creneaux.refetch())/> }.into_any(),
             (None, Some(Ok(list))) => view! { <ChoixSeance creneaux=list enseignements=enseignements.get().unwrap_or_default() faits=appels_faits.get().flatten() jour=jour.get()/> }.into_any(),
             (Some(id), Some(Ok(list))) => {
-                if let Some(c) = list.iter().find(|c| c.id == id) {
-                    let debut = crate::noyau::temps::lire_heure(&c.heure_debut);
-                    view! { <feuille::FeuilleAppel creneau_id=id jour=jour.get() debut=debut/> }.into_any()
+                if list.iter().any(|c| c.id == id) {
+                    view! { <feuille::FeuilleAppel creneau_id=id jour=jour.get()/> }.into_any()
                 } else {
                     view! {
                         <EtatVide
