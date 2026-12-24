@@ -1239,6 +1239,16 @@ impl PgAuthRepo {
         Ok(r.is_some())
     }
 
+    /// Le compte vient d'être ouvert avec un secret que personne ne connaît : il reste à activer par son titulaire.
+    pub async fn marquer_activation_attendue(&self, user_id: Uuid) -> Result<(), AuthError> {
+        sqlx::query("UPDATE ent_user SET activation_attendue = true WHERE id = $1")
+            .bind(user_id)
+            .execute(&self.pool)
+            .await
+            .map_err(|_| AuthError::InvalidCredentials)?;
+        Ok(())
+    }
+
     pub async fn set_email(&self, user_id: Uuid, email: &str) -> Result<(), AuthError> {
         let email = normalize_email(email)?;
         let updated = sqlx::query(
