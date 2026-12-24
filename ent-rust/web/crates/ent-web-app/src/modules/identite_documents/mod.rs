@@ -31,20 +31,21 @@ pub fn PageIdentiteDocuments() -> impl IntoView {
         {move || match donnees.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
-            Some(Ok(d)) => view! { <Reglage initial=d recharger/> }.into_any(),
+            Some(Ok(d)) => view! { <Reglage initial=d/> }.into_any(),
         }}
     }
 }
 
 #[component]
-fn Reglage(initial: IdentiteDocumentsDto, recharger: Callback<()>) -> impl IntoView {
-    let ecriture = Ecriture::nouveau(recharger);
+fn Reglage(initial: IdentiteDocumentsDto) -> impl IntoView {
+    // Rien n'est relu après une écriture : relire reconstruirait le formulaire et perdrait les choix non enregistrés.
+    let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
     let style = RwSignal::new(initial.style_code.clone());
     let couleur = RwSignal::new(initial.couleur.clone().unwrap_or_default());
     let mentions = RwSignal::new(initial.mentions_pied.clone().unwrap_or_default());
     let fenetre = RwSignal::new(initial.fenetre_enveloppe.clone());
     let erreur_locale = RwSignal::new(None::<String>);
-    let logo_depose = initial.logo_depose;
+    let logo_depose = RwSignal::new(initial.logo_depose);
     let en_tete = std::iter::once(initial.etablissement.clone())
         .chain(initial.coordonnees.iter().cloned())
         .collect::<Vec<_>>()
@@ -84,11 +85,12 @@ fn Reglage(initial: IdentiteDocumentsDto, recharger: Callback<()>) -> impl IntoV
     };
     let choisir_logo = move |ev: leptos::ev::Event| {
         erreur_locale.set(None);
-        envoyer_logo(ev, ecriture, erreur_locale);
+        envoyer_logo(ev, ecriture, erreur_locale, logo_depose);
     };
     let retirer_logo = move |_| {
         ecriture.lancer(async move {
             session::client().retirer_logo_documents().await?;
+            logo_depose.set(false);
             Ok("Logo retiré.".to_string())
         });
     };
@@ -128,7 +130,10 @@ fn Reglage(initial: IdentiteDocumentsDto, recharger: Callback<()>) -> impl IntoV
                             prop:checked=move || couleur.get().eq_ignore_ascii_case(hex)
                             on:change=move |_| couleur.set(hex.to_string())/>
                         " "<label for=id>
-                            <span aria-hidden="true" style=format!("display:inline-block;width:1em;height:1em;background:{}", if hex.is_empty() { "#1F3A93" } else { hex })></span>
+                            // Pastille en SVG : la politique de sécurité du site refuse les attributs `style`.
+                            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 1 1">
+                                <rect width="1" height="1" fill=if hex.is_empty() { "#1F3A93" } else { hex }/>
+                            </svg>
                             " "{nom}
                         </label>" "
                     </span>
@@ -139,10 +144,10 @@ fn Reglage(initial: IdentiteDocumentsDto, recharger: Callback<()>) -> impl IntoV
         </fieldset>
         <fieldset>
             <legend>"Logo"</legend>
-            <p>{if logo_depose { "Un logo est enregistré : il figure en tête des documents." } else { "Aucun logo : le nom de l'établissement est imprimé seul." }}</p>
+            <p>{move || if logo_depose.get() { "Un logo est enregistré : il figure en tête des documents." } else { "Aucun logo : le nom de l'établissement est imprimé seul." }}</p>
             <label for="logo">"Choisir une image PNG ou JPEG (1 Mo au plus)"</label>" "
             <input type="file" id="logo" accept="image/png,image/jpeg" on:change=choisir_logo/>
-            {logo_depose.then(|| view! {
+            {move || logo_depose.get().then(|| view! {
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(retirer_logo)>"Retirer le logo"</Bouton>
             })}
         </fieldset>
@@ -155,7 +160,12 @@ fn Reglage(initial: IdentiteDocumentsDto, recharger: Callback<()>) -> impl IntoV
 }
 
 #[cfg(target_arch = "wasm32")]
-fn envoyer_logo(ev: leptos::ev::Event, ecriture: Ecriture, erreur: RwSignal<Option<String>>) {
+fn envoyer_logo(
+    ev: leptos::ev::Event,
+    ecriture: Ecriture,
+    erreur: RwSignal<Option<String>>,
+    depose: RwSignal<bool>,
+) {
     let input = event_target::<web_sys::HtmlInputElement>(&ev);
     let Some(fichier) = input.files().and_then(|l| l.get(0)) else {
         return;
@@ -170,9 +180,16 @@ fn envoyer_logo(ev: leptos::ev::Event, ecriture: Ecriture, erreur: RwSignal<Opti
             .map_err(|_| ent_web_api::ApiError::Decodage("image illisible".into()))?;
         let octets = web_sys::js_sys::Uint8Array::new(&tampon).to_vec();
         session::client().deposer_logo_documents(&octets).await?;
+        depose.set(true);
         Ok("Logo enregistré.".to_string())
     });
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn envoyer_logo(_ev: leptos::ev::Event, _ecriture: Ecriture, _erreur: RwSignal<Option<String>>) {}
+fn envoyer_logo(
+    _ev: leptos::ev::Event,
+    _ecriture: Ecriture,
+    _erreur: RwSignal<Option<String>>,
+    _depose: RwSignal<bool>,
+) {
+}
