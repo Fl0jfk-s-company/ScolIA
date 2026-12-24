@@ -224,6 +224,25 @@ async fn col_salons_visibilite_gerance_et_reglage() {
         .iter()
         .any(|m| m.gerant));
 
+    // Plus aucun responsable actif : un membre restant peut gérer le salon.
+    assert!(
+        !ent.col_detail_for_actor(adm, prive.id)
+            .await
+            .unwrap()
+            .peut_gerer
+    );
+    sqlx::query("UPDATE ent_col_membre SET gerant = false WHERE conv_id = $1")
+        .bind(prive.id)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    assert!(
+        ent.col_detail_for_actor(adm, prive.id)
+            .await
+            .unwrap()
+            .peut_gerer
+    );
+
     let cpes = ent
         .col_creer_salon_for_actor(cpe, salon("Vie scolaire", "role", Some(Role::Cpe), vec![]))
         .await
@@ -356,13 +375,13 @@ async fn col_avis_neutre_email_de_secours_annule_si_lu() {
         .await
         .unwrap();
     ent.col_retirer_for_actor(prof, retire).await.unwrap();
-    expedier(&ent, maintenant + Duration::days(3)).await;
+    expedier(&ent, etab, maintenant + Duration::days(3)).await;
     let e = envois(&ent, c.id, cpe.user_id).await;
     assert_eq!(nombre(&e, "ignore"), nombre(&avant, "ignore") + 1, "{e:?}");
     ent.col_ecrire_a(prof, c.id, texte("le bon"), maintenant)
         .await
         .unwrap();
-    expedier(&ent, maintenant + Duration::days(3)).await;
+    expedier(&ent, etab, maintenant + Duration::days(3)).await;
     let e = envois(&ent, c.id, cpe.user_id).await;
     assert_eq!(nombre(&e, "simule"), nombre(&avant, "simule") + 1, "{e:?}");
 

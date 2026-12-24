@@ -262,7 +262,12 @@ const SELECT_CONV: &str = "
                    AND x.auteur_user_id <> $2 AND x.retire_le IS NULL) END AS non_lus,
            COALESCE(m.avis, CASE WHEN c.visibilite = 'prive' THEN 'tout' ELSE 'rien' END) AS avis,
            (m.user_id IS NOT NULL) AS membre,
-           COALESCE(m.gerant, false) AS gerant
+           -- Salon dont plus aucun responsable n'a d'accès (départ de l'établissement) : ses membres reprennent la main.
+           COALESCE(m.gerant OR (c.nature = 'salon' AND c.visibilite = 'prive' AND NOT EXISTS (
+                SELECT 1 FROM ent_col_membre g
+                  JOIN ent_membership gm ON gm.user_id = g.user_id AND gm.etablissement_id = g.etablissement_id
+                 WHERE g.etablissement_id = $1 AND g.conv_id = c.id AND g.gerant AND g.parti_le IS NULL
+                   AND gm.role NOT IN ('parent', 'eleve') AND ent_acces_ouvert(g.user_id, $1))), false) AS gerant
       FROM ent_col_conv c
       LEFT JOIN ent_col_membre m ON m.conv_id = c.id AND m.user_id = $2 AND m.parti_le IS NULL
      WHERE c.etablissement_id = $1
