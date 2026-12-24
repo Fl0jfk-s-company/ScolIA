@@ -49,6 +49,54 @@ fn introuvable() -> EntDbError {
     EntDbError::Domain(domain_eleve::DomainError::NotFound)
 }
 
+/// Inaptitudes d'EPS en cours (infirmerie, socle 34) des élèves, pour un cours d'EPS seulement : lues comme des
+/// dispenses avec présence requise. Ni motif, ni incapacités, ni nature ne sortent d'ici (EQ036).
+pub(crate) async fn inaptitudes_eps_tx(
+    tx: &mut PgConnection,
+    etab: Uuid,
+    creneau_id: Option<Uuid>,
+    jour: NaiveDate,
+    eleves: &[Uuid],
+) -> Result<Vec<SituationAsd>, EntDbError> {
+    let Some(creneau_id) = creneau_id else { return Ok(Vec::new()) };
+    let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT DISTINCT ON (i.eleve_id) i.id, i.eleve_id
+           FROM ent_san_inaptitude i
+          WHERE i.etablissement_id = $1 AND i.eleve_id = ANY($3) AND i.matiere = 'eps'
+            AND i.du <= $2 AND i.au >= $2 AND (i.levee_le IS NULL OR i.levee_le > $2)
+            AND EXISTS (SELECT 1 FROM ent_edt_creneau c
+                          LEFT JOIN ent_matiere m ON m.etablissement_id = c.etablissement_id AND m.id = c.matiere_id
+                         WHERE c.etablissement_id = $1 AND c.id = $4
+                           AND (upper(COALESCE(m.code, '')) = 'EPS'
+                                OR lower(btrim(c.matiere_libelle)) LIKE 'eps%'
+                                OR lower(btrim(COALESCE(m.libelle, c.matiere_libelle))) LIKE 'éducation physique%'))
+          ORDER BY i.eleve_id, i.du DESC",
+    )
+    .bind(etab)
+    .bind(jour)
+    .bind(eleves)
+    .bind(creneau_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db)?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, eleve_id)| SituationAsd {
+            id,
+            eleve_id,
+            nature: NATURE_DISPENSE_PRATIQUE.to_string(),
+            debut_jour: jour,
+            debut_heure: None,
+            fin_jour: jour,
+            fin_heure: None,
+            heure_arrivee_prevue: None,
+            source: "socle".to_string(),
+            lieu_code: None,
+            etat: "active".to_string(),
+        })
+        .collect())
+}
+
 /// Libellé neutre : contrôles réduits à des espaces, bornes en caractères ; vide → absent.
 pub fn intitule_net(s: Option<&str>) -> Result<Option<String>, EntDbError> {
     let Some(s) = s else { return Ok(None) };

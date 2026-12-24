@@ -315,6 +315,9 @@ pub fn libelle_court(nature: &str, lieu: Option<&str>) -> &'static str {
             _ => "à la vie scolaire",
         },
         "sortie" | "sortie_anticipee" => "en sortie",
+        "sortie_autorisee" => "sortie autorisée",
+        "entreprise" => "en entreprise",
+        "conge" => "en congé",
         "examen" => "examen",
         "mission" => "instance",
         "pfmp" => "en stage",
@@ -584,8 +587,14 @@ impl PgEnt {
         let rows: Vec<(Uuid, String, Option<i32>, Option<String>, Option<Uuid>, i32, Option<String>, bool)> =
             sqlx::query_as(
                 "SELECT l.eleve_id, l.etat, l.minutes_retard, l.lieu_code, l.situation_id, l.version,
-                        COALESCE(s.nature, CASE WHEN dp.id IS NULL THEN NULL
-                                                WHEN dp.presence_requise THEN 'dispense_pratique' ELSE 'dispense_presence' END),
+                        COALESCE(CASE WHEN s.origine_ref_type = 'socle_demande_sortie' THEN 'sortie_autorisee'
+                                      WHEN s.origine_ref_type = 'socle_alternance' AND s.nature = 'pfmp' THEN 'entreprise'
+                                      WHEN s.origine_ref_type = 'socle_alternance' THEN 'conge'
+                                      ELSE s.nature END,
+                                 CASE WHEN dp.id IS NULL THEN
+                                           CASE WHEN l.situation_id IS NOT NULL AND l.etat = 'present_dispense'
+                                                THEN 'dispense_pratique' END
+                                      WHEN dp.presence_requise THEN 'dispense_pratique' ELSE 'dispense_presence' END),
                         (l.exclusion_cours_le IS NOT NULL AND l.arrivee_vs_confirmee_le IS NULL)
                    FROM ent_appel_ligne l
                    LEFT JOIN ent_asd_situation s
@@ -770,6 +779,8 @@ impl PgEnt {
             return Ok(());
         }
         let eleves: Vec<Uuid> = lignes.iter().map(|l| l.1).collect();
+        // Voyage, stage, examen, entreprise, sortie acceptée : recalculés depuis leur source (EQ002, EQ003).
+        crate::assiduite_attendus::synchroniser(&mut *tx, etablissement_id, meta.jour, &eleves).await?;
         let sql = format!(
             "SELECT {COLONNES_SITUATION} FROM ent_asd_situation
               WHERE etablissement_id = $1 AND etat = 'active' AND debut_jour <= $2 AND fin_jour >= $2
@@ -786,6 +797,11 @@ impl PgEnt {
         let mut situations = situations;
         situations.extend(
             self.dispenses_applicables_tx(&mut *tx, etablissement_id, appel_id, meta.creneau_id, meta.jour, &eleves)
+                .await?,
+        );
+        // EQ036 : l'inaptitude d'EPS saisie par l'infirmerie vaut « présent, dispensé de pratique » en EPS.
+        situations.extend(
+            crate::assiduite_as8::inaptitudes_eps_tx(&mut *tx, etablissement_id, meta.creneau_id, meta.jour, &eleves)
                 .await?,
         );
         let mut par_eleve: HashMap<Uuid, Vec<SituationAsd>> = HashMap::new();

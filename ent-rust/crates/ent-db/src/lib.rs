@@ -36,6 +36,7 @@ pub mod assiduite_as10;
 pub mod assiduite_as11;
 pub mod assiduite_as11b;
 pub mod assiduite_as9b;
+mod assiduite_attendus;
 mod assiduite_tableau;
 pub mod sante_acc;
 pub mod accompagnement;
@@ -1124,6 +1125,8 @@ mod tests_reprise_bytea;
 #[cfg(test)]
 mod tests_reprise_r2;
 // Socle 28, R3 : rapprochement, file « à décider », décisions (PgEnt : droits côté serveur).
+#[cfg(all(test, feature = "labo"))]
+mod tests_assiduite_attendus;
 #[cfg(test)]
 mod tests_reprise_r3;
 
