@@ -30,7 +30,8 @@ CREATE TRIGGER eva_coef_correction_vidage BEFORE TRUNCATE ON eva_coefficient_cor
 
 -- La correction du jour passe par son propre déclencheur. Elle n'est admise que si sa trace a été écrite d'abord,
 -- dans la même transaction (`corrige_le` = `now()`) : un UPDATE direct reste refusé.
-CREATE OR REPLACE FUNCTION ent_trg_eva_coefficient_correction() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION ent_trg_eva_coefficient_correction() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM eva_coefficient_correction c
                     WHERE c.etablissement_id = OLD.etablissement_id AND c.coefficient_id = OLD.id
