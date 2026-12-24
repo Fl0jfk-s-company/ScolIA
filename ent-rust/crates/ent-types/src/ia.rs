@@ -137,6 +137,13 @@ pub struct ExclusionIaDto {
     pub posee_le: chrono::DateTime<chrono::Utc>,
 }
 
+/// Marques ouvertes : les élèves que ce compte peut nommer, et le nombre de ceux dont la fiche protégée lui est cachée.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExclusionsIaDto {
+    pub eleves: Vec<ExclusionIaDto>,
+    pub proteges: u32,
+}
+
 /// Corps de `POST /ia/exclusions/{eleve_id}`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

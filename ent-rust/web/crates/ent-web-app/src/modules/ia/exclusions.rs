@@ -7,7 +7,7 @@ use ent_web_ui::{Alerte, Bouton, ChampTexte, EtatVide, Niveau, Squelette, Varian
 use leptos::prelude::*;
 use uuid::Uuid;
 
-use super::modele::demandeur_lisible;
+use super::modele::{demandeur_lisible, phrase_proteges};
 use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -71,13 +71,14 @@ pub fn ElevesHorsIa() -> impl IntoView {
                 Some(Err(e)) => view! {
                     <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| marques.refetch())/>
                 }.into_any(),
-                Some(Ok(l)) if l.is_empty() => view! {
+                Some(Ok(l)) if l.eleves.is_empty() && l.proteges == 0 => view! {
                     <EtatVide titre="Aucun élève hors IA" message="Cherchez un élève ci-dessous pour poser la marque."/>
                 }.into_any(),
                 Some(Ok(l)) => view! {
                     <ul class="ui-liste">
-                        {l.into_iter().map(|m| view! { <LigneMarque marque=m ecriture=ecriture/> }).collect_view()}
+                        {l.eleves.into_iter().map(|m| view! { <LigneMarque marque=m ecriture=ecriture/> }).collect_view()}
                     </ul>
+                    {phrase_proteges(l.proteges).map(|p| view! { <p class="texte-attenue">{p}</p> })}
                 }.into_any(),
             }}
             <form on:submit=chercher novalidate=true>

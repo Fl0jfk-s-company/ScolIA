@@ -37,7 +37,7 @@ impl ApiClient {
     }
 
     /// `GET /ia/exclusions` : élèves marqués « hors IA » (`ia.parametrer`).
-    pub async fn ia_exclusions(&self) -> Result<Vec<ExclusionIaDto>, ApiError> {
+    pub async fn ia_exclusions(&self) -> Result<ExclusionsIaDto, ApiError> {
         self.appel(Methode::Get, "/ia/exclusions", None).await
     }
 
