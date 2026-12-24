@@ -1065,6 +1065,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::personnels_revue::routes());
     // Départ guidé d'un agent (socle 6, lot P7 : `personnels_depart.rs`).
     let r = r.merge(crate::personnels_depart::routes());
+    // Automatismes (socle 31, lot AU2 : `automatismes.rs`).
+    let r = r.merge(crate::automatismes::routes());
     // Périscolaire et transports (socle 43, lots P0 et T0 : `periscolaire.rs`).
     let r = r.merge(crate::periscolaire::routes());
     // Planning de service des personnels non enseignants (socle 6, lot P15a : `personnels_planning.rs`).
