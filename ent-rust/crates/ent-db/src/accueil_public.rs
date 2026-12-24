@@ -190,6 +190,8 @@ impl PgEnt {
                 break;
             }
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            // Relu au moment de l'envoi : une interdiction posée depuis la mise en file retient le courriel.
+            crate::partenariats::retirer_envois_interdits(&mut tx, etab).await?;
             let lot: Vec<(Uuid, Uuid, String, String, String, Option<String>)> = sqlx::query_as(
                 "UPDATE ent_accueil_public_envoi
                     SET tentatives = tentatives + 1,

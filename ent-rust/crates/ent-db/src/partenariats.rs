@@ -320,29 +320,81 @@ async fn creneau_a_choisir(
     .map_err(db)
 }
 
-/// Courriel à la famille d'une inscription (sans nom : l'adresse est celle qu'elle a donnée).
+/// Le compte qui a fait l'inscription suit-il encore cet enfant ? Même règle que `part_enfants` (D-342).
+/// `i` désigne la ligne d'inscription.
+const AUTEUR_AUTORISE: &str = "EXISTS (SELECT 1 FROM ent_eleve_lien_rubrique r
+    WHERE r.etablissement_id = i.etablissement_id AND r.eleve_id = i.eleve_id AND r.user_id = i.cree_par_user_id
+      AND r.rubrique = 'activites' AND NOT r.restreint AND r.autorite_parentale)";
+
+/// Annule les courriels en attente dont l'auteur de l'inscription n'a plus le droit de suivre l'enfant
+/// (interdiction posée après la mise en file) : ils diraient où et quand le trouver.
+pub(crate) async fn retirer_envois_interdits(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<(), EntDbError> {
+    sqlx::query(&format!(
+        "UPDATE ent_accueil_public_envoi e
+            SET statut = 'echec', destinataire = '', sujet = '', corps = '', ics = NULL
+          WHERE e.etablissement_id = $1 AND e.statut = 'a_envoyer' AND e.part_inscription_id IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM ent_part_inscription i
+                  WHERE i.etablissement_id = e.etablissement_id AND i.id = e.part_inscription_id
+                    AND {AUTEUR_AUTORISE})"
+    ))
+    .bind(etab)
+    .execute(conn)
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
+/// Courriel à la famille d'une inscription (sans nom : l'adresse est celle qu'elle a donnée). Si son auteur ne
+/// suit plus l'enfant (ou si l'équipe a inscrit), rien ne part à cette adresse : les responsables autorisés sont
+/// prévenus dans l'application.
 async fn prevenir(
     conn: &mut PgConnection,
     etab: Uuid,
     inscription: Uuid,
     message: &str,
 ) -> Result<(), EntDbError> {
-    let l: Option<(String, String, Option<Uuid>, Option<DateTime<Utc>>, Option<DateTime<Utc>>, Option<String>)> =
-        sqlx::query_as(
-            "SELECT i.contact_email, o.titre, d.id, d.debut, d.fin, d.lieu FROM ent_part_inscription i
-               JOIN ent_part_offre o ON o.etablissement_id = i.etablissement_id AND o.id = i.offre_id
-               LEFT JOIN ent_part_date d ON d.etablissement_id = i.etablissement_id AND d.id = i.creneau_id
-                    AND NOT d.annule
-              WHERE i.etablissement_id = $1 AND i.id = $2",
-        )
-        .bind(etab)
-        .bind(inscription)
-        .fetch_optional(&mut *conn)
-        .await
-        .map_err(db)?;
-    let Some((email, titre, date, debut, fin, lieu)) = l else {
+    type L = (
+        String,
+        String,
+        Option<Uuid>,
+        Option<DateTime<Utc>>,
+        Option<DateTime<Utc>>,
+        Option<String>,
+        Uuid,
+        bool,
+    );
+    let l: Option<L> = sqlx::query_as(&format!(
+        "SELECT i.contact_email, o.titre, d.id, d.debut, d.fin, d.lieu, i.eleve_id, {AUTEUR_AUTORISE}
+           FROM ent_part_inscription i
+           JOIN ent_part_offre o ON o.etablissement_id = i.etablissement_id AND o.id = i.offre_id
+           LEFT JOIN ent_part_date d ON d.etablissement_id = i.etablissement_id AND d.id = i.creneau_id
+                AND NOT d.annule
+          WHERE i.etablissement_id = $1 AND i.id = $2"
+    ))
+    .bind(etab)
+    .bind(inscription)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    let Some((email, titre, date, debut, fin, lieu, eleve, autorise)) = l else {
         return Ok(());
     };
+    if !autorise || email.is_empty() {
+        crate::periscolaire_suites::prevenir_familles_tx(
+            conn,
+            etab,
+            &[eleve],
+            Uuid::new_v4(),
+            "partenariat.inscription",
+            &titre,
+            message,
+        )
+        .await?;
+        return Ok(());
+    }
     let mut corps = format!("Bonjour,\n\n{message}\n\n{titre}");
     let ics = match (date, debut, fin) {
         (Some(id), Some(d), Some(f)) => {
@@ -353,17 +405,21 @@ async fn prevenir(
         _ => None,
     };
     corps += "\n\nLe suivi est dans votre espace famille, rubrique Partenariats.";
-    mettre_en_file(
-        conn,
-        etab,
-        Message {
-            destinataire: &email,
-            sujet: &format!("{titre} : votre inscription"),
-            corps,
-            ics,
-        },
+    sqlx::query(
+        "INSERT INTO ent_accueil_public_envoi (id, etablissement_id, destinataire, sujet, corps, ics,
+                part_inscription_id) VALUES ($1,$2,$3,$4,$5,$6,$7)",
     )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(email)
+    .bind(format!("{titre} : votre inscription"))
+    .bind(corps)
+    .bind(ics)
+    .bind(inscription)
+    .execute(conn)
     .await
+    .map_err(db)?;
+    Ok(())
 }
 
 async fn prevenir_equipe(

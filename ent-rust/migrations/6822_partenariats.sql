@@ -79,3 +79,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ent_part_inscription_eleve_uq
 CREATE INDEX IF NOT EXISTS ent_part_inscription_offre_idx ON public.ent_part_inscription (etablissement_id, offre_id);
 
 SELECT public.ent_rls_poser(ARRAY['ent_part_offre', 'ent_part_date', 'ent_part_inscription']);
+
+-- Courriels de suivi : rattachés à leur inscription pour être retenus si, avant l'envoi, une interdiction écarte
+-- le compte qui l'a faite (D-342).
+ALTER TABLE ent_accueil_public_envoi ADD COLUMN IF NOT EXISTS part_inscription_id UUID;

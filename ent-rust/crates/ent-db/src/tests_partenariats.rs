@@ -275,3 +275,72 @@ async fn notifications(ent: &crate::PgEnt, etab: Uuid, user: Uuid) -> i64 {
     .await
     .unwrap()
 }
+
+#[tokio::test]
+async fn aucun_courriel_au_parent_frappe_d_une_interdiction() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (a, ar) = (c.cpe.user_id, "cpe");
+    let id = ent.part_creer(etab, a, ar, &fiche()).await.unwrap();
+    ent.part_statut(etab, a, ar, id, "publie").await.unwrap();
+    let premier = ent.part_ajouter_date(etab, a, ar, id, &creneau(5)).await.unwrap();
+    let second = ent.part_ajouter_date(etab, a, ar, id, &creneau(6)).await.unwrap();
+    let e = c.eleve_lea_id;
+    let (interdit, autre) = (parent_de(&ent, etab, e).await, parent_de(&ent, etab, e).await);
+    let adresse = format!("interdit-{}@exemple.test", Uuid::new_v4().simple());
+    let inscription = ent
+        .part_inscrire_famille(etab, interdit, "parent", id, &demande(e, premier, &adresse))
+        .await
+        .unwrap();
+    assert_eq!(en_file(&ent, etab, &adresse, "a_envoyer").await, 1, "témoin");
+
+    sqlx::query(
+        "INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
+         SELECT gen_random_uuid(), $1, $2, personne_id, ARRAY['remise'], 'decision_justice', 'Prévenir', ent_aujourdhui_etab($1), $4
+           FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3",
+    )
+    .bind(etab)
+    .bind(e)
+    .bind(interdit)
+    .bind(c.direction.user_id)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+
+    // Le courriel déjà en file ne part pas.
+    ent.expedier_envois_accueil_public(10_000).await.unwrap();
+    let retenus: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_accueil_public_envoi WHERE etablissement_id = $1 AND part_inscription_id = $2
+            AND statut = 'echec' AND corps = '' AND ics IS NULL",
+    )
+    .bind(etab)
+    .bind(inscription)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(retenus, 1);
+    assert_eq!(en_file(&ent, etab, &adresse, "a_envoyer").await, 0);
+    // Changement de créneau par l'équipe : rien à son adresse, l'autre responsable est prévenu.
+    let avant = notifications(&ent, etab, autre).await;
+    let place = PartDecisionBody {
+        creneau_id: Some(second),
+        ..Default::default()
+    };
+    ent.part_decider(etab, a, ar, inscription, &place).await.unwrap();
+    assert_eq!(en_file(&ent, etab, &adresse, "a_envoyer").await, 0);
+    assert_eq!(notifications(&ent, etab, autre).await, avant + 1);
+    assert_eq!(notifications(&ent, etab, interdit).await, 0);
+}
+
+async fn en_file(ent: &crate::PgEnt, etab: Uuid, adresse: &str, statut: &str) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM ent_accueil_public_envoi WHERE etablissement_id = $1 AND destinataire = $2
+            AND statut = $3",
+    )
+    .bind(etab)
+    .bind(adresse)
+    .bind(statut)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap()
+}
