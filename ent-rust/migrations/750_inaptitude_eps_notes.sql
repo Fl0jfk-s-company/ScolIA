@@ -1,4 +1,4 @@
--- 748 — L'inaptitude d'EPS saisie par l'infirmerie suit dans les notes (audit EQ036) : une dispense datée,
+-- 750 — L'inaptitude d'EPS saisie par l'infirmerie suit dans les notes (audit EQ036) : une dispense datée,
 -- sans motif, par enseignement d'EPS. La levée raccourcit la dispense à la veille. Aucune saisie à la main
 -- n'est touchée (seules les lignes posées par ce déclencheur sont reconnues, par leur identifiant dérivé).
 -- Additive, rejouable.
