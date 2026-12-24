@@ -685,7 +685,7 @@ async fn demenagement_et_options_reconduites() {
     // Trois membres : les responsables de Tom et de Léa et l'élève.
     let ajoutes = sqlx::query(
         "INSERT INTO ent_foyer_membre (id, etablissement_id, foyer_id, personne_id, du)
-         SELECT gen_random_uuid(), $1, $2, p.id, current_date - 400 FROM (
+         SELECT gen_random_uuid(), $1, $2, p.id, ent_aujourdhui() - 400 FROM (
              SELECT id FROM ent_personne
               WHERE etablissement_id = $1 AND fusionnee_dans IS NULL
                 AND NOT EXISTS (SELECT 1 FROM ent_foyer_membre m WHERE m.personne_id = ent_personne.id)
@@ -769,7 +769,7 @@ async fn demenagement_et_options_reconduites() {
         }
         sqlx::query(
             "INSERT INTO ent_eleve_enseignement (id, etablissement_id, annee_id, eleve_id, offre_id, etat, debut_le)
-             SELECT gen_random_uuid(), $1, $2, $3, id, 'accepte', current_date FROM ent_offre_enseignement
+             SELECT gen_random_uuid(), $1, $2, $3, id, 'accepte', ent_aujourdhui() FROM ent_offre_enseignement
               WHERE etablissement_id = $1 AND annee_id = $2 AND code = $4",
         )
         .bind(etab)
