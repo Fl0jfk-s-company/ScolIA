@@ -122,7 +122,7 @@ fn FormulaireSignalement(ecriture: Ecriture) -> impl IntoView {
         );
         ecriture.lancer(async move {
             session::client().preoccupation_signaler(id, &o, &c, d, &t).await.map(|_| {
-                "Préoccupation transmise. Le destinataire la trouvera dans sa file. Si l'élève est en danger immédiat, appelez le 17, le 15 ou le 119 : aucun avis envoyé par ScolIA ne remplace un appel.".to_string()
+                "Préoccupation transmise au service. Si l'élève est en danger immédiat, appelez le 17, le 15 ou le 119 : aucun avis envoyé par ScolIA ne remplace un appel.".to_string()
             })
         });
         eleve.set(None);
@@ -133,6 +133,7 @@ fn FormulaireSignalement(ecriture: Ecriture) -> impl IntoView {
         <section aria-labelledby="pre-form-titre">
             <h2 id="pre-form-titre">"Signaler"</h2>
             <form on:submit=soumettre novalidate=true>
+                <Alerte niveau=Niveau::Avertissement titre="Si la personne en cause travaille dans l'établissement et peut faire partie de la cellule, n'utilisez pas ce formulaire : appelez le 119."/>
                 {move || match eleve.get() {
                     Some((_, nom)) => view! {
                         <p>{format!("Élève : {nom} ")}
@@ -149,7 +150,7 @@ fn FormulaireSignalement(ecriture: Ecriture) -> impl IntoView {
                     aide="Les faits, datés, et les mots exacts entre guillemets. Pas d'interprétation, pas de diagnostic."/>
                 <Case id="pre-danger" libelle="Je crains un danger immédiat (j'ai déjà appelé ou je vais appeler le 17, le 15 ou le 119)" coche=danger/>
                 <Show when=move || danger.get()>
-                    <Alerte niveau=Niveau::Avertissement titre="Appelez maintenant le 17, le 15 ou le 119 : la cellule peut recevoir un avis, qui ne remplace pas un appel."/>
+                    <Alerte niveau=Niveau::Avertissement titre="Appelez maintenant le 17, le 15 ou le 119 : le destinataire peut recevoir un avis, qui ne remplace pas un appel."/>
                 </Show>
                 {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
                 <Bouton soumettre=true en_cours=ecriture.en_cours>"Transmettre"</Bouton>

@@ -699,7 +699,8 @@ impl PgEnt {
             "SELECT id, acteur_user_id, casquette, cercle, categorie, objet_id, contexte, le FROM ent_sui_acces \
              WHERE etablissement_id = $1 AND cercle = $2 \
                AND (objet_id IS NULL OR (objet_id NOT IN (SELECT id FROM ent_ip_dossier WHERE etablissement_id = $1 AND eleve_id = ANY ($4)) \
-                    AND objet_id NOT IN (SELECT id FROM ent_sui_preoccupation WHERE etablissement_id = $1 AND eleve_id = ANY ($4)))) \
+                    AND objet_id NOT IN (SELECT id FROM ent_sui_preoccupation WHERE etablissement_id = $1 AND eleve_id = ANY ($4)) \
+                    AND objet_id NOT IN (SELECT preoccupation_id FROM ent_sui_preoccupation_ajout WHERE etablissement_id = $1 AND eleve_id = ANY ($4)))) \
              ORDER BY le DESC, id LIMIT $3",
         )
         .bind(etab)

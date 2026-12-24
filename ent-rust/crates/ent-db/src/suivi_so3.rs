@@ -3,8 +3,8 @@
 //!
 //! * Tout le personnel signale (`suivi.preoccupation.signaler`) : faits datés, propos entre guillemets, destinataire (la cellule
 //!   protection par défaut, ou une psychologue ou une assistante sociale désignée). Le texte est scellé, en ajout seul ; le socle
-//!   d'origine ne garde que la référence opaque (R-SOC10). Aucun champ « avez-vous vérifié » (R-SOC33). Aucune notification
-//!   automatique (R-SOC6).
+//!   d'origine ne garde que la référence opaque (R-SOC10). Aucun champ « avez-vous vérifié » (R-SOC33). Un seul envoi
+//!   (R-SOC6 amendée) : l'avis sans détail en cas de danger immédiat, à ceux qui peuvent ouvrir la préoccupation.
 //! * L'émetteur ne voit que « transmis le … » puis « prise en compte le … » : jamais les suites (R-SOC11).
 //! * Le destinataire (cellule, ou professionnel désigné) prend en charge, puis **oriente** par décision humaine : information
 //!   préoccupante ou signalement (le dossier s'ouvre avec le texte repris en version 1), psychologue, social, veille, ou sans suite
@@ -202,7 +202,7 @@ impl PgEnt {
     // ─────────────────────────── Émetteur ───────────────────────────
 
     /// Signale une préoccupation (SOC-120, SOC-121). Renvoie l'identifiant, l'accusé de l'émetteur.
-    /// Seul envoi (R-SOC6 amendée) : en cas de danger immédiat, un avis sans aucun détail à la cellule.
+    /// Seul envoi (R-SOC6 amendée) : en cas de danger immédiat, un avis sans aucun détail au destinataire.
     #[allow(clippy::too_many_arguments)]
     pub async fn preoccupation_signaler(
         &self,
@@ -250,6 +250,9 @@ impl PgEnt {
                 return Err(refus("ce professionnel n'est pas membre du cercle visé"));
             }
         }
+        let (destinataire_cercle, destinataire_agent_id) = self
+            .pre_destinataire_effectif(&mut tx, etab, eleve_id, destinataire_cercle, destinataire_agent_id)
+            .await?;
         let scelle = self
             .infirmerie_repo()
             .champs()
@@ -286,22 +289,65 @@ impl PgEnt {
             && crate::structure_etab::structure::booleen(&mut tx, etab, "suivi.avis_danger_immediat")
                 .await?
         {
-            self.pre_avertir_cellule(&mut tx, etab, id, eleve_id, acteur).await?;
+            self.pre_avertir(&mut tx, etab, id, eleve_id, acteur, destinataire_cercle, destinataire_agent_id).await?;
         }
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
 
-    /// Avis de danger immédiat : ni élève, ni auteur, ni nature des faits. Destinataires : membres actuels
-    /// de la cellule de protection qui ont le droit de traiter ; jamais l'émetteur, ni un membre déclaré
-    /// auteur présumé, ni un membre qui est responsable de l'élève concerné.
-    async fn pre_avertir_cellule(
+    /// Qui recevra réellement la préoccupation. Un professionnel nommé qui est proche de l'élève ne pourrait pas
+    /// la lire : elle va alors à son cercle, sans agent nommé. Si tout le cercle visé est proche de l'élève, elle
+    /// va à la cellule de protection. L'émetteur n'en apprend pas la raison.
+    async fn pre_destinataire_effectif<'a>(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        etab: Uuid,
+        eleve_id: Uuid,
+        cercle: &'a str,
+        agent: Option<Uuid>,
+    ) -> Result<(&'a str, Option<Uuid>), EntDbError> {
+        if cercle == "protection" {
+            return Ok((cercle, agent));
+        }
+        let membres: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT c.agent_id, p.user_id
+               FROM ent_sui_cercle_membre c
+               JOIN ent_agent a ON a.etablissement_id = c.etablissement_id AND a.id = c.agent_id
+               JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
+              WHERE c.etablissement_id = $1 AND c.cercle = $2 AND c.au IS NULL AND p.user_id IS NOT NULL",
+        )
+        .bind(etab)
+        .bind(cercle)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+        let mut libres = Vec::new();
+        for (a, user) in &membres {
+            if !Self::eleves_proches(&mut *conn, etab, *user).await?.contains(&eleve_id) {
+                libres.push(*a);
+            }
+        }
+        if libres.is_empty() && !membres.is_empty() {
+            return Ok(("protection", None));
+        }
+        let nomme_empeche = agent.is_some_and(|n| membres.iter().any(|(a, _)| *a == n) && !libres.contains(&n));
+        Ok((cercle, if nomme_empeche { None } else { agent }))
+    }
+
+    /// Avis de danger immédiat : ni élève, ni auteur, ni nature des faits. Destinataires : ceux qui peuvent
+    /// ouvrir la préoccupation (la cellule de protection, ou le professionnel désigné, ou les membres actuels
+    /// du cercle visé) et ont le droit de traiter ; jamais l'émetteur, ni un membre déclaré auteur présumé,
+    /// ni un proche de l'élève concerné.
+    #[allow(clippy::too_many_arguments)]
+    async fn pre_avertir(
         &self,
         conn: &mut sqlx::PgConnection,
         etab: Uuid,
         preoccupation: Uuid,
         eleve_id: Uuid,
         acteur: Uuid,
+        cercle: &str,
+        agent: Option<Uuid>,
     ) -> Result<(), EntDbError> {
         let membres: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT DISTINCT p.user_id, m.role
@@ -309,9 +355,12 @@ impl PgEnt {
                JOIN ent_agent a ON a.etablissement_id = c.etablissement_id AND a.id = c.agent_id
                JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
                JOIN ent_membership m ON m.etablissement_id = c.etablissement_id AND m.user_id = p.user_id
-              WHERE c.etablissement_id = $1 AND c.cercle = 'protection' AND c.au IS NULL",
+              WHERE c.etablissement_id = $1 AND c.cercle = $2 AND c.au IS NULL
+                AND ($3::uuid IS NULL OR c.agent_id = $3)",
         )
         .bind(etab)
+        .bind(cercle)
+        .bind(agent)
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
