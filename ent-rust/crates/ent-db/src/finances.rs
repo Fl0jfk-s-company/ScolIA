@@ -4900,6 +4900,45 @@ async fn tarifs_tx(
         .collect())
 }
 
+/// Réductions de l'année suivante (EQ070) : définitions reprises ; les bénéficiaires encore présents suivent, sauf pour les
+/// remises exceptionnelles, à redonner. Rien si l'année cible en a déjà : une ligne retirée ne revient pas.
+pub(crate) async fn reconduire_reductions_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    source_id: Uuid,
+    cible_id: Uuid,
+) -> Result<i64, EntDbError> {
+    sqlx::query_scalar(
+        "WITH neuf AS (
+             INSERT INTO ent_fin_reduction
+             SELECT (jsonb_populate_record(s, to_jsonb(s) || jsonb_build_object(
+                        'id', md5(s.id::text || $3::text)::uuid, 'annee_scolaire', c.libelle,
+                        'created_by', NULL, 'created_at', now()))).*
+               FROM ent_fin_reduction s
+               JOIN ent_annee_scolaire a ON a.etablissement_id = $1 AND a.id = $2 AND a.libelle = s.annee_scolaire
+               JOIN ent_annee_scolaire c ON c.etablissement_id = $1 AND c.id = $3
+              WHERE s.etablissement_id = $1 AND s.actif
+                AND NOT EXISTS (SELECT 1 FROM ent_fin_reduction x
+                                 WHERE x.etablissement_id = $1 AND x.annee_scolaire = c.libelle)
+             RETURNING id, nature),
+           beneficiaires AS (
+           INSERT INTO ent_fin_reduction_eleve (id, etablissement_id, reduction_id, eleve_id)
+           SELECT gen_random_uuid(), $1, neuf.id, b.eleve_id
+             FROM neuf
+             JOIN ent_fin_reduction_eleve b ON b.etablissement_id = $1
+              AND neuf.id = md5(b.reduction_id::text || $3::text)::uuid
+             JOIN ent_eleve el ON el.id = b.eleve_id AND el.etablissement_id = $1 AND el.date_sortie IS NULL
+            WHERE neuf.nature <> 'autre')
+           SELECT count(*) FROM neuf",
+    )
+    .bind(etab)
+    .bind(source_id)
+    .bind(cible_id)
+    .fetch_one(conn)
+    .await
+    .map_err(db)
+}
+
 /// Calendrier d'échéances d'une année ; à défaut de saisie, celui de l'année précédente décalé
 /// d'un an (EQ080), pour qu'aucune rentrée ne soit facturée avec un calendrier oublié.
 pub(crate) async fn dates_echeancier(

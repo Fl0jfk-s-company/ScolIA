@@ -83,7 +83,7 @@ pub(crate) async fn preparer_tx(
 /// fiche en attente passe confirmée, la date corrigée est reprise, le décès n'a pas de liste.
 async fn rattacher_sorties_tx(conn: &mut PgConnection, etab: Uuid) -> Result<(), EntDbError> {
     const SORTIS: &str = "el.etablissement_id = $1 AND el.date_sortie IS NOT NULL
-        AND el.date_sortie >= CURRENT_DATE - 365 AND coalesce(el.motif_sortie, '') <> 'deces'";
+        AND el.date_sortie >= ent_aujourdhui_etab($1) - 365 AND coalesce(el.motif_sortie, '') <> 'deces'";
     let majs = [
         format!(
             "UPDATE ent_depart p SET statut = 'confirme', date_depart = el.date_sortie, traite_le = now()
@@ -105,6 +105,12 @@ async fn rattacher_sorties_tx(conn: &mut PgConnection, etab: Uuid) -> Result<(),
                       AND abs(p.date_depart - el.date_sortie) <= 90)"
         ),
     ];
+    // Deux écrans ouverts ensemble : une seule fiche par sortie.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('departs:' || $1::text, 0))")
+        .bind(etab)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
     for sql in &majs {
         sqlx::query(sql)
             .bind(etab)
