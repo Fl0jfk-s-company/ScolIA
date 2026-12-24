@@ -137,7 +137,9 @@ impl ApiClient {
         annee_id: Option<Uuid>,
         eleve_id: Uuid,
     ) -> Result<VoeuxFamilleDto, ApiError> {
-        let annee = annee_id.map(|a| format!("annee_id={a}&")).unwrap_or_default();
+        let annee = annee_id
+            .map(|a| format!("annee_id={a}&"))
+            .unwrap_or_default();
         self.appel(
             Methode::Get,
             &format!("/internat/rentree/voeux/famille?{annee}eleve_id={eleve_id}"),
