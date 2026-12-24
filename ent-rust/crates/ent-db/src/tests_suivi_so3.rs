@@ -498,7 +498,7 @@ async fn un_destinataire_auteur_presume_est_contourne_et_l_emetteur_sait_quand_p
     for agent in membres {
         sqlx::query(
             "INSERT INTO ent_ip_empechement (id, etablissement_id, agent_id, motif_code, du, au, declare_par_user_id)
-             VALUES ($1, $2, $3, 'auteur_presume', current_date - 1, NULL, $4)",
+             VALUES ($1, $2, $3, 'auteur_presume', ent_aujourdhui() - 1, NULL, $4)",
         )
         .bind(Uuid::new_v4())
         .bind(etab)
