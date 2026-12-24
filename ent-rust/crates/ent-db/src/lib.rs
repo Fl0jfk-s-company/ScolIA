@@ -877,6 +877,7 @@ pub mod reprise;
 pub mod reprise_file;
 pub mod reprise_rapprochement;
 pub mod reprise_zone;
+pub mod mise_en_service;
 mod objets;
 pub mod reprise_bytea;
 #[allow(unused_imports)]

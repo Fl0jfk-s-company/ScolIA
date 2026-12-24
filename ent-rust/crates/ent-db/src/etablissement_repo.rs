@@ -68,7 +68,7 @@ pub fn normaliser_domaine(brut: &str) -> Option<String> {
 
 /// Identifiant court d'établissement (`lpnb`) : `[a-z0-9-]`, 1 à 63 caractères,
 /// sans tiret aux extrémités.
-fn slug_valide(slug: &str) -> bool {
+pub(crate) fn slug_valide(slug: &str) -> bool {
     let b = slug.as_bytes();
     !b.is_empty()
         && b.len() <= 63
@@ -116,7 +116,7 @@ pub fn hote_reserve_plateforme(domaine: &str, rp_id: Option<&str>) -> bool {
     })
 }
 
-fn rp_id_env() -> Option<String> {
+pub(crate) fn rp_id_env() -> Option<String> {
     std::env::var("ENT_RP_ID").ok().filter(|v| !v.trim().is_empty())
 }
 
@@ -274,7 +274,7 @@ impl PgEnt {
     // d'exploitation (`ent-api plateforme-domaine …`, accès direct à la base) et par
     // le labo. L'acteur est l'opérateur ScolIA, journalisé comme « plateforme ».
 
-    async fn audit_plateforme(&self, etablissement_id: Uuid, action: &str, libelle: &str, payload: serde_json::Value) {
+    pub(crate) async fn audit_plateforme(&self, etablissement_id: Uuid, action: &str, libelle: &str, payload: serde_json::Value) {
         if let Err(e) = self
             .enregistrer_journal_interne(domain_eleve::EnregistrerJournal {
                 etablissement_id,

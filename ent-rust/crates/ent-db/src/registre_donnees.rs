@@ -2380,6 +2380,11 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("pil_tableau_modele", "etablissement", Portee::Etablissement),
     t("pil_tableau_modele_tuile", "etablissement", Portee::Etablissement),
     t("pil_valeur", "identite_acces", Portee::Etablissement).perso().neutralise(N_PURGE),
+    // Socle 28, lot MS1a : tables de la plateforme (aucune donnée de la vie scolaire, jamais lues par un utilisateur
+    // d'établissement ; l'opérateur ne voit que le contrat et l'identité, D-013).
+    t("plt_etablissement_contrat", "plateforme", Portee::Technique).avec_etab(),
+    t("plt_etablissement_organisme", "plateforme", Portee::Technique).avec_etab(),
+    t("plt_operateur", "plateforme", Portee::Technique),
     t("ref_asd_nature_motif", "assiduite", Portee::ReferentielGlobal),
     t("ref_asd_profil_academique", "assiduite", Portee::ReferentielGlobal),
     t("ref_asd_profil_niveau", "assiduite", Portee::ReferentielGlobal),
