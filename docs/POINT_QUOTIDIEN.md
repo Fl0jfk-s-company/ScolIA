@@ -6,6 +6,26 @@ Légende des étapes d'un socle (D-021) : C = conception Opus, Pe = passe person
 
 ---
 
+## 2026-12-24 (jeudi soir, 18 h 45 Paris) — point du jour
+
+Point court (consigne d'économie du quota). Verdicts relevés sur les seuls runs nommés « ENT Rust ».
+
+**Sur ENT.** ENT = **f899b727** (PR 651, socle 31 AU0 à AU3a : automatisations ; 10 h 48 UTC). Son run est marqué **rouge**, mais **58 jobs sont verts**, 1 ignoré, et le seul autre est « Captures iOS » annulé : aucun test ni compilation n'a échoué. **Derniers runs « ENT Rust » entièrement verts : 3b68cfc3** (import STS-web, 3 h 32 UTC) et **c728b9e1** (grappe socles #742, 6 h 40 UTC). Un seul vrai échec depuis hier soir : bcd3d664 (socle 32 ET2), test `cg7a_lot_validation_fichier_et_remise` de `ent-db` (tranche 19/20, 1 sur 303) ; il ne s'est pas reproduit sur la tête suivante f899b727, ce qui fait penser à un test instable, sans que ce soit établi. Versées depuis hier soir : 721 (notes de frais sur mobile), grappe écrans #741, 710 (copilote, agrégation), facturation et comptabilité, droits des parents, 727 et 745 (imports STS-web), grappe socles #742, 744 (PBA3-b, BTS), 321, 292, 329, 651.
+
+**Prêt mais pas encore sur ENT.** **29 PR ouvertes vers ENT, dont 12 hors brouillon** (48 et 18 hier). Depuis hier soir : 13 PR versées et 16 fermées sans versement direct (en partie reprises dans des grappes). Une PR (748) est dans la file de versement.
+
+**En cours** : fils de grappes, de code et de CI qui alimentent la file ; ce fil tient le point.
+
+**Conçu mais pas codé** : la file écrite sur ent-mc0hoe n'a pas été remise à jour depuis le 26 novembre.
+
+**Décisions attendues de Florian** : aucune.
+
+**À fournir par Florian plus tard** : rien de nouveau (F-09 comptes Apple et Google Play avant mars 2027, exports anonymisés Charlemagne ; voir `A_FOURNIR_PAR_FLORIAN.md`).
+
+**Ce qui a coincé** : le job « Captures iOS » est annulé sur la plupart des têtes, ce qui les affiche rouges sans défaut de code. À corriger ou à sortir du verdict par le fil CI. À surveiller : le test comptabilité `cg7a_lot_validation_fichier_et_remise`.
+
+---
+
 ## 2026-12-23 (mercredi soir, 18 h 45 Paris) — point du jour
 
 Point court (consigne d'économie du quota). Verdicts relevés sur les seuls runs nommés « ENT Rust » (push et `merge_group`).
