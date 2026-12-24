@@ -39,6 +39,7 @@ pub fn libelle_domaine(d: &str) -> &'static str {
         "listes" => "Listes et impressions",
         "scolarite" => "Scolarité et courrier",
         "finances" => "Frais de scolarité",
+        "inscription" => "Inscription et réinscription",
         _ => "Autres",
     }
 }
@@ -83,6 +84,15 @@ pub fn est_long(cle: &str) -> bool {
             | "parole_eleve"
             | "parole_famille"
             | "texte"
+            | "echeances"
+            | "services"
+            | "reductions"
+            | "impayes"
+            | "regle_depart"
+            | "suite"
+            | "documents"
+            | "tarifs"
+            | "pieces"
             | "modalites"
             | "options"
             | "aides"

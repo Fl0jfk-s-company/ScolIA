@@ -203,6 +203,7 @@ impl DroitsMoteur {
             "documents.personnels.lire",
             "documents.emettre",
             "facturation.lire",
+            "inscriptions.gerer",
         ]
         .iter()
         .any(|a| self.a(a))
