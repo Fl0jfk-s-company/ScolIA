@@ -336,8 +336,8 @@ pub(crate) async fn lignes_agenda(
             duree_estimee_min: t.duree.and_then(|d| i16::try_from(d).ok()),
             rendu: Some(if t.rendu_en_ligne { "en_ligne" } else { "aucun" }.to_string()),
             auteur: Some(t.auteur),
-            // Sans statut, la synthèse de la famille annoncerait « aucun travail en attente » devant la liste.
-            statut: (t.jour >= aujourdhui).then(|| STATUT_A_FAIRE.to_string()),
+            // Pas de statut : aucune remise attendue (pas de badge).
+            statut: None,
             fait: avec_coche.then_some(t.fait),
             echeance_prolongee: false,
             modifie_le: (t.version > 1).then_some(t.modifie_le),
