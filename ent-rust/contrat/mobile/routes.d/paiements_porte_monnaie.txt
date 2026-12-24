@@ -1,0 +1,2 @@
+# Porte-monnaie de cantine (socle 25, lot P9) : élève (son solde seul) et famille, lecture seule.
+GET /paiements/mon-porte-monnaie

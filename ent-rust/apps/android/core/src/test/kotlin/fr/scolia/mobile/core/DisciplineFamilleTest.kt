@@ -1,6 +1,7 @@
 package fr.scolia.mobile.core
 
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -21,6 +22,14 @@ class DisciplineFamilleTest {
         assertFalse(Capacites.espacePour(me("eleve", "el1"), emptyList()).contient(MODULE_DISCIPLINE_FAMILLE))
         assertFalse(Capacites.espacePour(me("prof"), listOf(Droit("cahier.ecrire", "mes_classes"))).contient(MODULE_DISCIPLINE_FAMILLE))
         assertEquals(listOf(MODULE_NOTIFICATIONS, Module.PROFIL), Capacites.espacePour(me("parent"), emptyList()).modules.takeLast(2))
+    }
+
+    @Test
+    fun rubrique_ouverte_fermee_ou_inconnue() {
+        val e = Chemins.listeEnfants.let { Json.decodeFromString(it, """[{"id":"e1","nom":"N","prenom":"P","rubriques":["notes"]},{"id":"e2","nom":"N","prenom":"Q"}]""") }
+        assertTrue(e[0].ouvre("notes"))
+        assertFalse(e[0].ouvre("cahier"))
+        assertTrue(e[1].ouvre("cahier"))
     }
 
     @Test

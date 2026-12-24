@@ -1,0 +1,83 @@
+id;prenom;nom;sexe;fonction;profil;employeur;nature_engagement;quotite_pct;matiere
+fb42813c-b58f-561f-bf45-0b5ca3c62478;Hélène;Vasseur;F;Cheffe d'établissement;direction;organisme_gestion;salarie_organisme;100;
+0a4e04cc-16bc-5e66-9259-6e4244cde1e4;Bertrand;Lacombe;M;Directeur adjoint (collège);direction;organisme_gestion;salarie_organisme;100;
+36de7b16-bf57-50d1-8a10-9093ae2f85b7;Sandrine;Tessier;F;Directrice adjointe (lycée);direction;organisme_gestion;salarie_organisme;100;
+0c3f4917-59a8-58ab-a7ef-432f40238ef2;Karim;Ouedraogo;M;CPE collège;cpe;organisme_gestion;salarie_organisme;100;
+55474112-41f9-515c-9363-ea5eb87cf6c3;Nadia;Berthier;F;CPE lycée;cpe;organisme_gestion;salarie_organisme;100;
+82b17d91-9a71-550f-8661-17bf0fd4ad77;Mireille;Garnier;F;Secrétaire de direction;administratif;organisme_gestion;salarie_organisme;100;
+34a51b35-771d-5a78-bff8-551fcab2ab6f;Josiane;Pellerin;F;Accueil;administratif;organisme_gestion;salarie_organisme;100;
+c54c931f-2d5a-57e0-92e2-e7230ffbfeae;Patrick;Mounier;M;Secrétaire scolarité;administratif;organisme_gestion;salarie_organisme;100;
+0ae3e4dc-4fcc-5612-834b-35ff50af80ff;Florence;Daubigny;F;Comptable;compta;organisme_gestion;salarie_organisme;100;
+d8902929-60f5-55a8-9b7b-c32632ddc83e;Olivier;Brémond;M;Gestionnaire (RH et paie);compta;organisme_gestion;salarie_organisme;100;
+347e6c07-e1bc-5728-a968-b8c821db9d6d;Valérie;Casanova;F;Infirmière scolaire;infirmerie;organisme_gestion;salarie_organisme;100;
+0a52cca9-2650-5405-b4ac-50f9316c4930;Élodie;Marchal;F;Psychologue scolaire;psy;organisme_gestion;salarie_organisme;100;
+21201591-d9d7-5ddf-bb25-56729c0fe95e;Thierry;Aubry;M;Documentaliste;administratif;organisme_gestion;salarie_organisme;100;
+66189b0e-bf6b-5e95-9fca-b3aa264ae678;Yanis;Belkacem;M;Assistant d'éducation;vie_scolaire;organisme_gestion;aed;80;
+9e9663a4-e381-5550-908d-11232ec8ce52;Mélanie;Couturier;F;Assistante d'éducation;vie_scolaire;organisme_gestion;aed;80;
+c9a5b352-127d-5743-a6e7-fdd25b17307a;Anthony;Pichon;M;Assistant d'éducation (internat);vie_scolaire;organisme_gestion;aed;80;
+d022169b-069d-5932-a961-351fa52ac833;Sylvie;Rémy;F;AESH;vie_scolaire;organisme_gestion;aesh;70;
+e2079281-af12-53d1-a38c-96de01a4491a;Carole;Vidal;F;AESH;vie_scolaire;organisme_gestion;aesh;70;
+c014f40b-43ee-535b-a4ac-9786a190e85e;Joël;Fabien;M;Agent d'entretien;agent;organisme_gestion;salarie_organisme;100;
+0f65f957-b1a6-5a61-ae83-22a49f02a371;Rosa;Pinto;F;Agente d'entretien;agent;organisme_gestion;salarie_organisme;60;
+14fec475-8042-5cee-a35b-952e2cdd6f36;Gilles;Lebrun;M;Chef de cuisine;agent;organisme_gestion;salarie_organisme;100;
+76cd2df7-f6a1-5a69-9abe-cea898eb920e;Nathalie;Perrot;F;Aide de cuisine;agent;organisme_gestion;salarie_organisme;60;
+74921cc5-309e-5b81-b232-914eef6e832f;Guillaume;Aumont;M;Animateur en pastorale;vie_scolaire;organisme_gestion;salarie_organisme;100;
+3e09cc99-3f8d-5226-ae13-8a47ee6ea76d;Jade;Colas;F;Apprentie administration;administratif;organisme_gestion;apprenti;100;
+1c213b73-8fea-5fdb-a434-a127ae82d349;Hervé;Loiseau;M;Surveillant remplaçant (CDD);vie_scolaire;organisme_gestion;salarie_organisme;100;
+2a794b1c-3c09-54b8-b66e-55096232ba70;Technique;Administrateur ScolIA;M;Administrateur de la plateforme;admin;organisme_gestion;salarie_organisme;100;
+cc085b7d-94ea-5c66-a4cb-fc16a8f2d84a;Isabelle;Rochefort;F;Déléguée à la protection des données (externe);direction;organisme_gestion;vacataire;100;
+6e253f62-31bd-5e18-b47d-1375c67dc859;Raphaël;Lambert;M;Professeur · Anglais LV1;prof;etat;enseignant_contractuel;100;AN
+2d4f9093-aa6d-553f-88e9-9f74bfc4e85d;Baptiste;Da-Silva;M;Professeur · Anglais LV1;prof;etat;enseignant_contractuel;100;AN
+df4ac801-16ee-5c7d-8449-2c71c0acfd44;Théo;Boyer;M;Professeur · Anglais LV1;prof;etat;enseignant_contractuel;100;AN
+82e3a347-e16f-59d6-be5c-d380481731c6;Diego;Gérard;M;Professeur · Anglais LV1;prof;etat;enseignant_contractuel;100;AN
+43edacb7-cef3-539e-bef9-014713d6d586;Liam;Aubert;M;Professeur · Anglais LV1;prof;etat;enseignant_contractuel;100;AN
+dacc25d5-89b4-52b4-8a2a-b7f1c1067faa;Agathe;Renaud;F;Professeur · Anglais LV1;prof;etat;enseignant_contractuel;100;AN_SPE
+47ccd2d9-b247-5a3c-9bba-a79b39564c22;Lilou;Fournier;F;Professeur · Arts plastiques;prof;etat;enseignant_contractuel;100;AP
+c1e77bc1-aa24-51a4-8959-5f3ae5a56996;Maxime;Bourgeois;M;Professeur · EMC;prof;etat;enseignant_contractuel;100;EM
+a22e8b93-d52e-5fde-84f0-c67aff5f5d35;Jules;Vidal;M;Professeur · EPS;prof;etat;enseignant_contractuel;100;EP
+b73d673a-88ea-58c8-a89b-eb9507db7042;Anthony;Brun;M;Professeur · EPS;prof;etat;enseignant_contractuel;100;EP
+13aa540d-ac56-5e19-8a89-7a26d14b847b;Aya;Muller;F;Professeur · EPS;prof;etat;enseignant_contractuel;100;EP
+6e9e9bc2-defb-59e8-87df-bd7dd0cde949;Apolline;Morin;F;Professeur · EPS;prof;etat;enseignant_contractuel;100;EP
+89f51411-08d3-5617-af3c-bccf8a4bf48c;Timéo;Benoit;M;Professeur · EPS;prof;etat;enseignant_contractuel;100;EP
+7961067b-24ec-5611-bf6a-aa6c57100888;Yanis;Lacroix;M;Professeur · Espagnol LV2;prof;etat;enseignant_contractuel;100;ES
+eac92f43-9e78-599c-9ebc-869b4f9aa0ed;Liam;Hubert;M;Professeur · Espagnol LV2;prof;etat;enseignant_contractuel;100;ES
+91046f19-0249-5c10-ac82-0f9578bfa157;Rayan;Fournier;M;Professeur · Espagnol LV2;prof;etat;enseignant_contractuel;100;ES
+83806d5a-2222-580a-81d9-faec997ac777;Sacha;Roger;M;Professeur · Espagnol LV2;prof;etat;enseignant_contractuel;100;ES
+152425a5-52fc-5d47-aa82-fec9bab8d3f4;Noémie;Caron;F;Professeur · Français;prof;etat;enseignant_contractuel;100;FR
+f3ede91e-9bf9-5458-a74b-649d96a0fab5;Arthur;Marie;M;Professeur · Français;prof;etat;enseignant_contractuel;100;FR
+bd552e51-14d0-5ea1-9236-716aa6a790e9;Liam;Dubois;M;Professeur · Français;prof;etat;enseignant_contractuel;100;FR
+bc02c6fa-94dd-5b3f-b381-59f658ea98c5;Flora;Deschamps;F;Professeur · Français;prof;etat;enseignant_contractuel;100;FR
+d3a54631-96e0-5eb1-ac96-5e5e0fae65a4;Samuel;Aubert;M;Professeur · Français;prof;etat;enseignant_contractuel;100;FR
+3ce5271c-bdb0-5d25-b958-06d53cabb85f;Martin;Chevalier;M;Professeur · Français;prof;etat;enseignant_contractuel;100;FR
+815715f2-ff38-5621-b1c2-acd2fa9e7db2;Anthony;Nicolas;M;Professeur · Histoire-géographie;prof;etat;enseignant_contractuel;100;HG
+1394538d-a227-5342-be09-ce2f7235764c;Mehdi;Fournier;M;Professeur · Histoire-géographie;prof;etat;enseignant_contractuel;100;HG
+a2be164e-0bf3-53d6-97db-72c140c90862;Lilou;André;F;Professeur · Histoire-géographie;prof;etat;enseignant_contractuel;100;HG
+0c38107b-503a-5af4-855a-2373d138feb8;Clément;Blanchard;M;Professeur · Histoire-géographie;prof;etat;enseignant_contractuel;100;HG
+8b9166ad-16ac-5d20-bf6a-d5d06dc81c28;Étienne;Joly;M;Professeur · Histoire-géographie;prof;etat;enseignant_contractuel;100;HG
+91d68428-8197-5243-be4f-62d6db9e615b;Tom;David;M;Professeur · HLP / HGGSP;prof;etat;enseignant_contractuel;100;HU_SPE
+0953e23c-c0a5-5fb8-8542-783c395c0c67;Eva;Kowalski;F;Professeur · HLP / HGGSP;prof;etat;enseignant_contractuel;100;HU_SPE
+bb69385c-5719-5c40-9f31-41acd5409451;Lény;Rodriguez;M;Professeur · Mathématiques;prof;etat;enseignant_contractuel;100;MA
+fc875764-cc2e-5923-9a48-992917d49875;Clara;Arnaud;F;Professeur · Mathématiques;prof;etat;enseignant_contractuel;100;MA
+5db4446c-cfa7-5d1a-af96-79190f18930b;Eva;Ferreira;F;Professeur · Mathématiques;prof;etat;enseignant_contractuel;100;MA
+9ed47c52-b28e-5a98-a86f-9853dfa44614;Paul;Bertrand;M;Professeur · Mathématiques;prof;etat;enseignant_contractuel;100;MA
+2ee90757-e3ef-5bfa-a849-53a68afc2973;Kévin;Meyer;M;Professeur · Mathématiques;prof;etat;enseignant_contractuel;100;MA
+90e65c97-627b-5043-b4af-cbba2f214d26;Ilyes;Renaud;M;Professeur · Mathématiques;prof;etat;enseignant_contractuel;100;MA_SPE
+57fc7404-fdd8-5517-8638-2b230f8f9489;Simon;Marie;M;Professeur · Mathématiques;prof;etat;enseignant_contractuel;100;MA_SPE
+e3090c00-dd6a-50c1-940f-2262cb05c0d6;Éloïse;Leroy;F;Professeur · Éducation musicale;prof;etat;enseignant_contractuel;100;MU
+ae5b4ece-cc26-5ac8-9663-f693225e350e;Oscar;Colin;M;Professeur · Physique-chimie;prof;etat;enseignant_contractuel;100;PC
+293111ee-e3e5-55ba-ae62-59b48b528b93;Adam;Blanc;M;Professeur · Physique-chimie;prof;etat;enseignant_contractuel;100;PC
+ab61a0d2-3f5c-5a43-baec-187f3dd7b384;Matteo;Rossi;M;Professeur · Physique-chimie;prof;etat;enseignant_contractuel;100;PC
+e731ae35-f67e-5385-87fc-75949428fec7;Timéo;Lambert;M;Professeur · Physique-chimie;prof;etat;enseignant_contractuel;100;PC_SPE
+582fdc55-e4c9-53b5-b1f3-c118a9c0b2ad;Eva;Laurent;F;Professeur · Philosophie;prof;etat;enseignant_contractuel;100;PH
+9e2efa1e-1118-5cb9-aad6-aaa613ea422b;Lina;Garcia;F;Professeur · SES;prof;etat;enseignant_contractuel;100;SE
+35c2f0db-daa2-5cc5-89f0-d51beb8abea7;Rose;Arnaud;F;Professeur · SES;prof;etat;enseignant_contractuel;100;SE_SPE
+e00c5142-0af5-5b6c-8259-4cd15a24cb4d;Hugo;Michel;M;Professeur · SNT / NSI;prof;etat;enseignant_contractuel;100;SN
+ec625bb2-b119-52ec-966d-d0d267c63faf;Aya;Noël;F;Professeur · SNT / NSI;prof;etat;enseignant_contractuel;100;SN_SPE
+dbfc77e0-750a-5921-97e8-9d37eda75b90;Ibrahim;Deschamps;M;Professeur · SVT;prof;etat;enseignant_contractuel;100;SV
+ebd1b39b-a809-551e-b308-83290a86b022;Anaïs;Dubois;F;Professeur · SVT;prof;etat;enseignant_contractuel;100;SV
+2488d001-3c7e-5cd1-b51d-1f2462e91b9e;Théo;Caron;M;Professeur · SVT;prof;etat;enseignant_contractuel;100;SV_SPE
+923bbe89-fd84-5a9e-8b99-ff0d06bba235;Inès;Baudry;F;Professeur · Technologie;prof;etat;enseignant_contractuel;100;TE
+9a9ec4b3-2dc3-516f-a2a9-c8485d1b6fe6;Timéo;Marie;M;Professeur · Technologie;prof;etat;enseignant_contractuel;100;TE
+e566dae0-fe11-5adb-bb27-a2281983d3d6;Arthur;Charles;M;Professeur · Physique-chimie;prof;etat;enseignant_contractuel;100;PC_SPE
+4b685202-2856-52e6-915d-dabb941327e1;Charlotte;Dumont;F;Professeur · SES;prof;etat;enseignant_contractuel;100;SE_SPE
+10cb9cc1-b57d-5352-84ea-590acbebb7f1;Simon;Barbier;M;Professeur · SNT / NSI;prof;etat;enseignant_contractuel;100;SN_SPE

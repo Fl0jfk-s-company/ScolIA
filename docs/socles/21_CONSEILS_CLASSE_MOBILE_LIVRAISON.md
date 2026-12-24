@@ -15,6 +15,8 @@ Module `CONSEILS_CLASSE` « Conseils de classe » (Android Kotlin/Compose et iOS
 
 - **Le serveur décide** : qui voit quels élèves (D-022), qui peut décider (`peut_decider` : direction ou professeur principal).
   Sans ce droit, l'écran est en lecture seule et ne montre aucun bouton d'écriture.
+- Conseil **tenu** : une décision déjà enregistrée ne se modifie plus (bouton masqué) ; les élèves sans décision et les avis
+  sur les vœux restent saisissables. Conseil **annulé** : aucune saisie. Le geste « Conseil tenu » lui-même reste sur le web.
 - Absences, retards, sanctions « non communiqués » (`null`) : rien n'est affiché à leur place, jamais un zéro inventé.
 - **Les mentions et décisions sont des décisions humaines (H)** : rien n'est coché ni préparé d'avance, aucune suggestion. Sans
   mention, décision ni texte, le bouton « Enregistrer » reste inactif. Les codes (`felicitations`, `passage`, `redoublement`…)

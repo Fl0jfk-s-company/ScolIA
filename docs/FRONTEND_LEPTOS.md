@@ -66,6 +66,13 @@ Dans chaque module métier :
 - Outils et sorties dans `_outils-scolia` via `. ent-rust/web/scripts/env.sh` (aucune installation globale).
 - `cargo leptos build` (debug), `cargo leptos build --release --precompress` (production : fichiers `.br`/`.gz` servis par `ServeDir::precompressed_*`).
 - Les tests (`cargo test`) et `cargo-leptos` doivent compiler **avec les mêmes options** : garder `disable-erase-components = true` dans la configuration `[[workspace.metadata.leptos]]`.
+- **Compilation allégée (2026-12-19)** : `ent-rust/web/.cargo/config.toml` impose `--cfg erase_components` à toutes les cibles et tous les profils (serveur, WebAssembly, tests, clippy, release). Les types imbriqués des vues sont effacés : `ent-web-app` (≈ 167 000 lignes en un crate) ne sature plus la mémoire. Mesuré sur une machine de 4 cœurs et 15 Go (WebAssembly, `cargo build -p ent-web-app --lib --target wasm32-unknown-unknown --features hydrate`) : **avant** tué par manque de mémoire (14 Go) après 20 min ; **après** 3 min 47 s, 9 Go (dépendances déjà compilées). Profil `wasm-release` (opt-level z, LTO complet) : **12 min, 10 Go** après, à froid (≈ 2 h avant, d'après le coordinateur). Le comportement est identique ; seul le HTML gagne des marqueurs `<!>`, de la même façon côté serveur et côté navigateur.
+  - **Ne jamais définir la variable d'environnement `RUSTFLAGS`** pour le frontend : elle remplace ce fichier (serveur et WebAssembly ne seraient plus compilés pareil, hydratation cassée). Pour ajouter une option, la mettre dans `.cargo/config.toml`.
+  - Lancer cargo **depuis `ent-rust/web`** (ou en dessous) : cargo lit `.cargo/config.toml` d'après le dossier courant, pas d'après `--manifest-path`.
+  - En mode effacé, une vue n'est plus `Clone` : ne pas faire `vue.clone()` ; utiliser une fermeture qui reconstruit la vue (`let v = move || view! {…};`) ou `.into_any()` selon le cas.
+  - Dans un test qui inspecte le HTML, ne pas comparer un texte suivi de sa balise fermante (`<legend>Texte</legend>`) : chercher `<legend>Texte`.
+  - Mémoire : sur 15 Go, lancer une seule compilation lourde à la fois (`CARGO_BUILD_JOBS=2` si besoin) ; en cas de « SIGKILL » de rustc, relancer avec `CARGO_BUILD_JOBS=1`.
+  - Profil de développement : `cargo leptos build` (sans `--release`) reste le plus rapide ; `cargo check`/`clippy` suffisent pour valider sans produire de WebAssembly.
 - `wasm-bindgen` et `wasm-opt` doivent être dans le PATH (`_outils-scolia/bin`, `_outils-scolia/binaryen/bin`), sinon `cargo-leptos` les télécharge dans `AppData`.
 
 ## 8. Pièges rencontrés (à ne pas reproduire)
@@ -73,7 +80,7 @@ Dans chaque module métier :
 | Symptôme | Cause | Règle |
 |---|---|---|
 | Hydratation figée : « expected a marker node, but found … » sur `leptos_meta/stylesheet.rs` | élément HTML placé à la racine de `App` juste après `<Stylesheet>` / `<Title>` | à la racine de `App` : seulement les balises `leptos_meta` et `<Router>` ; tout le reste dans les pages |
-| Même erreur d'hydratation après `cargo test` | `cargo-leptos` ajoute `--cfg erase_components` en debug, `cargo test` non : le serveur recompilé ne produit plus le même HTML | `disable-erase-components = true` |
+| Même erreur d'hydratation après `cargo test` | `cargo-leptos` ajoute `--cfg erase_components` en debug, `cargo test` non : le serveur recompilé ne produit plus le même HTML | `disable-erase-components = true` **et** `--cfg erase_components` partout via `ent-rust/web/.cargo/config.toml` (jamais de `RUSTFLAGS` en variable d'environnement) |
 | `queries overflow the depth limit!` (WebAssembly) | types de vues très imbriqués sans `erase_components` | `#![recursion_limit = "512"]` dans `ent-web-app` ; découper les gros composants (`.into_any()`) |
 | `the name X is defined multiple times` sur une fonction serveur | `#[server] fn config_x` génère un type `ConfigX` | ne jamais nommer une structure comme la fonction serveur en PascalCase |
 | `Several bin targets found` | crate serveur avec plusieurs binaires | `bin-target = "ent-web-server"` |
@@ -196,7 +203,14 @@ Dans chaque module métier :
 - **Route partagée selon le profil** : `/web/eleves/:id` est la fiche hub du **personnel** ; les familles et les élèves gardent le dossier (`/web/eleves/:id/dossier`). L'aiguillage est dans `lib.rs` (`PageEleve`), jamais dans un module (un module ne dépend pas d'un autre).
 - **Recherche instantanée sans inonder le serveur** : pause de frappe (250 ms) puis une requête ; **une seule lettre ne cherche rien** (liste complète, `recherche_a_envoyer`) ; un filtre qui change ramène à la première page ; le résultat précédent reste affiché (`aria-busy`, opacité) pendant le rechargement au lieu d'un squelette qui clignote ; les listes de classes se **cumulent** (le sélecteur ne rétrécit pas quand un filtre est posé).
 - **Raccourci « / »** : déclaré (texte d'aide visible), inactif pendant une saisie ou avec Ctrl, ⌘, Alt (`ouvre_la_recherche`, testé) ; il met le focus par l'identifiant de l'élément (navigateur seulement).
-- **Pas de photo dans la liste** (initiales seulement) : aucune requête d'image par ligne ; la photo n'est chargée que sur la fiche, par `<img src="/eleves/{id}/photo">` (même origine, cookie de session) avec **repli sur les initiales** en cas d'erreur (404 : absente, masquée par la protection, ou refusée).
+- **Pas de photo dans la liste** (initiales seulement) : aucune requête d'image par ligne ; la photo n'est chargée que sur la fiche, par `<img src="/web/api/eleves/{id}/photo">` (même origine, cookie de session) avec **repli sur les initiales** en cas d'erreur (404 : absente, masquée par la protection, ou refusée).
 - **Onglets** : `Segmente` (boutons radio natifs, flèches) synchronisé avec `?onglet=` par `use_query_map` / `use_navigate` ; un code inconnu retombe sur la synthèse (`Onglet::depuis_code`). Chaque section a **sa propre `LocalResource`** (§17) : une section fermée ne charge rien.
 - **Historique** : la frise compare chaque version à la **précédente dans le temps** (`etapes_frise`) ; une correction ne se confond pas avec un changement d'état civil (libellé et ton) ; la date de naissance n'est jamais inventée (`date_naissance_affichee` : précision et statut dits). Une section refusée (403) est **dite** (« réservé au secrétariat et à la direction »), jamais une page d'erreur ni un silence.
 - **Parcours navigateur** : `docs/socles/02_ELEVE_E9_captures/parcours.mjs` (jeu de données par l'API de labo, Chromium + Playwright, axe-core 4.10, 375 px) — voir le rapport de livraison.
+
+## 20. Conventions issues de la répétition de la démo par persona (2026-12-22)
+
+- **Deux sortes de périodes en évaluations** : la période **de notes** (`ent_note_periode` : grilles, bulletins, conseils, secrétariat V15, synthèses de compétences) se lit par `periodes_notes()` ; la période **de l'année** (`ent_periode` : relevé V7, fin de période V8, pilotage V10) par `periodes_notes_annee()`. Passer l'une pour l'autre répond 404 sur tout l'écran. Limite : la seconde rend la période de l'année liée à la période de notes ; une classe d'une autre périodisation (semestres dans un établissement en trimestres) n'y est pas encore proposée.
+- **Adresse posée dans une balise** (`<img src>`, `<a href>` d'un fichier) : le navigateur la demande seul, sans le client API ; elle passe par le relais (`PREFIXE_RELAIS`).
+- **Un prélèvement rejeté dit quoi faire** : `rejet_suite` vaut `representation` (il sera présenté à nouveau, ne rien demander) ou `manuel` (à régler). Une famille à qui l'on demande de régler une échéance représentée paierait deux fois.
+- **Un salarié s'affiche par son nom**, le matricule en complément (`libelle_salarie`). Exception voulue : les échéances RH, sans nom.

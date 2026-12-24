@@ -57,6 +57,19 @@ final class ConseilClasseTests: XCTestCase {
         XCTAssertFalse(ConseilClasse.aDecision(durand))
     }
 
+    func testUnConseilTenuFigeLesDecisionsEtUnConseilAnnuleNeSeSaisitPas() {
+        func conseil(_ statut: String) -> ConseilClasseVue { ConseilClasseVue(id: "c1", jour: "2026-12-15", statut: statut) }
+        let sans = EleveConseil(eleveId: "e1", nom: "Durand")
+        let avec = EleveConseil(eleveId: "e2", nom: "Martin", decision: DecisionConseilVue(decidedAt: "2026-12-15T17:45:00Z"))
+        XCTAssertTrue(ConseilClasse.peutSaisirDecision(conseil("planifie"), peutDecider: true, avec))
+        XCTAssertTrue(ConseilClasse.peutSaisirDecision(conseil("tenu"), peutDecider: true, sans))
+        XCTAssertFalse(ConseilClasse.peutSaisirDecision(conseil("tenu"), peutDecider: true, avec))
+        XCTAssertTrue(ConseilClasse.peutDonnerAvis(conseil("tenu"), peutDecider: true))
+        XCTAssertFalse(ConseilClasse.peutSaisirDecision(conseil("annule"), peutDecider: true, sans))
+        XCTAssertFalse(ConseilClasse.peutDonnerAvis(conseil("annule"), peutDecider: true))
+        XCTAssertFalse(ConseilClasse.peutSaisirDecision(conseil("planifie"), peutDecider: false, sans))
+    }
+
     func testLesConseilsAVenirPassentAvantLesPasses() {
         func cv(_ id: String, _ jour: String, _ h: String = "17:00:00") -> ConseilClasseVue { ConseilClasseVue(id: id, classe: "3e", periodeLibelle: "T1", jour: jour, heure: h, statut: "planifie") }
         let t = ConseilClasse.conseilsTries([cv("vieux", "2026-11-01"), cv("tard", "2026-12-20"), cv("ajd-soir", "2026-12-18", "18:00:00"), cv("ajd-tot", "2026-12-18", "09:00:00"), cv("recent", "2026-12-10")], aujourdhui: "2026-12-18")

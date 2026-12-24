@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Photos de tickets (notes de frais) et de factures : écrites dans le cache de l'appli, lues puis supprimées aussitôt. Rien n'est partagé hors appli. -->
+<paths>
+    <cache-path name="justificatifs" path="justificatifs/" />
+    <cache-path name="factures" path="factures/" />
+</paths>

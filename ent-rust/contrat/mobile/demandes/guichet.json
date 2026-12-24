@@ -1,0 +1,45 @@
+{
+  "corps": {
+    "natures": [
+      {
+        "champs_obligatoires": false,
+        "code": "secretariat.attestation",
+        "delai_traitement_jours": 2,
+        "eleve_requis": false,
+        "formulaire": null,
+        "libelle": "Attestation de scolarité",
+        "message_accueil": "Délivrée sous deux jours.",
+        "mots_cles": [
+          "certificat"
+        ],
+        "role_traitant": "secretariat"
+      },
+      {
+        "champs_obligatoires": true,
+        "code": "rh.hse",
+        "delai_traitement_jours": 5,
+        "eleve_requis": false,
+        "formulaire": "/web/demandes/hse",
+        "libelle": "Heures supplémentaires",
+        "message_accueil": null,
+        "mots_cles": [],
+        "role_traitant": null
+      }
+    ],
+    "numeros_urgence": [
+      "15",
+      "17",
+      "18"
+    ],
+    "raccourcis": [
+      {
+        "code": "absence",
+        "libelle": "Signaler une absence",
+        "lien": "/web/absences"
+      }
+    ],
+    "signalement_grave": "Pour un danger immédiat, appelez les secours."
+  },
+  "route": "GET /demandes/guichet",
+  "statut": 200
+}

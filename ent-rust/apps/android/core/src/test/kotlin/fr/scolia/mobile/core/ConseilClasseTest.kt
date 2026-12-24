@@ -54,6 +54,20 @@ class ConseilClasseTest {
     }
 
     @Test
+    fun un_conseil_tenu_fige_les_decisions_et_un_conseil_annule_ne_se_saisit_pas() {
+        fun conseil(statut: String) = ConseilClasseVue(id = "c1", jour = "2026-12-15", statut = statut)
+        val sans = EleveConseil("e1", "Durand")
+        val avec = EleveConseil("e2", "Martin", decision = DecisionConseilVue(decidedAt = "2026-12-15T17:45:00Z"))
+        assertTrue(ConseilClasse.peutSaisirDecision(conseil("planifie"), true, avec))
+        assertTrue(ConseilClasse.peutSaisirDecision(conseil("tenu"), true, sans))
+        assertFalse(ConseilClasse.peutSaisirDecision(conseil("tenu"), true, avec))
+        assertTrue(ConseilClasse.peutDonnerAvis(conseil("tenu"), true))
+        assertFalse(ConseilClasse.peutSaisirDecision(conseil("annule"), true, sans))
+        assertFalse(ConseilClasse.peutDonnerAvis(conseil("annule"), true))
+        assertFalse(ConseilClasse.peutSaisirDecision(conseil("planifie"), false, sans))
+    }
+
+    @Test
     fun les_conseils_a_venir_passent_avant_les_passes() {
         fun cv(id: String, jour: String, h: String = "17:00:00") = ConseilClasseVue(id, "3e", null, "T1", jour, h, "", "planifie")
         val t = ConseilClasse.conseilsTries(listOf(cv("vieux", "2026-11-01"), cv("tard", "2026-12-20"), cv("ajd-soir", "2026-12-18", "18:00:00"), cv("ajd-tot", "2026-12-18", "09:00:00"), cv("recent", "2026-12-10")), "2026-12-18")

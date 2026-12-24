@@ -1,0 +1,26 @@
+{
+  "corps": [
+    {
+      "code_barres": "CDI000001",
+      "echeance": "2026-12-10",
+      "en_retard": true,
+      "exemplaire_id": "00000000-0000-4000-8000-000000000003",
+      "id": "00000000-0000-4000-8000-000000000002",
+      "ouvert_le": "2026-11-26T10:00:00Z",
+      "prolongations": 1,
+      "titre": "Vendredi ou la vie sauvage"
+    },
+    {
+      "code_barres": "CDI000002",
+      "echeance": "2027-01-08",
+      "en_retard": false,
+      "exemplaire_id": "00000000-0000-4000-8000-000000000005",
+      "id": "00000000-0000-4000-8000-000000000004",
+      "ouvert_le": "2026-12-18T10:00:00Z",
+      "prolongations": 0,
+      "titre": null
+    }
+  ],
+  "route": "POST /cdi/comptoir/prets-en-cours",
+  "statut": 200
+}

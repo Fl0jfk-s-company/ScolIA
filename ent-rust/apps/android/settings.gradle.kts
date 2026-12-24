@@ -36,6 +36,11 @@ dependencyResolutionManagement {
             }
         }
         mavenCentral()
+        // Seule dépendance hors Maven Central : `audioswitch` (gestion de la sortie audio), tirée par le SDK LiveKit et publiée
+        // sur JitPack sous un identifiant de commit git (immuable). Dépôt limité à ce groupe, rien d'autre ne s'y résout.
+        maven("https://jitpack.io") {
+            content { includeGroup("com.github.davidliu") }
+        }
     }
 }
 

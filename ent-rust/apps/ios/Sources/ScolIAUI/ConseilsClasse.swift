@@ -123,13 +123,13 @@ private struct EleveVue: View {
             }
             ForEach(e.voeux) { v in
                 Text("Vœu \(v.rang) : \(v.filiereLibelle) · avis \(ConseilClasse.libelleAvis(v.avis) ?? "non donné")").font(.subheadline)
-                if peutDecider {
+                if ConseilClasse.peutDonnerAvis(conseil, peutDecider: peutDecider) {
                     Button("Donner l'avis du conseil") { voeu = v }
                         .frame(minHeight: 44)
                         .accessibilityIdentifier("conseil-avis-\(v.voeuId)")
                 }
             }
-            if peutDecider {
+            if ConseilClasse.peutSaisirDecision(conseil, peutDecider: peutDecider, e) {
                 Button(e.decision == nil ? "Enregistrer la décision" : "Modifier la décision") { decider = true }
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("conseil-decider-\(e.eleveId)")

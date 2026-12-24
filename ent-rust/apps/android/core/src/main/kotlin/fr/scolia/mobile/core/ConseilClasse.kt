@@ -172,6 +172,12 @@ object ConseilClasse {
 
     fun aDecision(e: EleveConseil): Boolean = e.decision != null
 
+    /** Affichage seulement : le serveur refuse un conseil annulé, et toute retouche d'une décision d'un conseil tenu. */
+    fun peutSaisirDecision(c: ConseilClasseVue, peutDecider: Boolean, e: EleveConseil): Boolean =
+        peutDonnerAvis(c, peutDecider) && !(c.statut == "tenu" && e.decision?.decidedAt != null)
+
+    fun peutDonnerAvis(c: ConseilClasseVue, peutDecider: Boolean): Boolean = peutDecider && c.statut != "annule"
+
     /** « 12 décisions sur 28 ». */
     fun progression(p: PreparationConseil): String {
         val n = p.eleves.count { aDecision(it) }

@@ -126,14 +126,14 @@ private fun EleveVue(modele: AppModele, p: PreparationConseil, e: EleveConseil, 
             e.decision?.appreciation?.takeIf { it.isNotBlank() }?.let { Text("Conseil : $it", style = MaterialTheme.typography.bodyMedium) }
             e.voeux.forEach { v ->
                 Text("Vœu ${v.rang} : ${v.filiereLibelle} · avis ${ConseilClasse.libelleAvis(v.avis) ?: "non donné"}", style = MaterialTheme.typography.bodyMedium)
-                if (p.peutDecider) {
+                if (ConseilClasse.peutDonnerAvis(p.conseil, p.peutDecider)) {
                     OutlinedButton(
                         onClick = { voeu = v },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("conseil-avis-${v.voeuId}"),
                     ) { Text("Donner l'avis du conseil") }
                 }
             }
-            if (p.peutDecider) {
+            if (ConseilClasse.peutSaisirDecision(p.conseil, p.peutDecider, e)) {
                 OutlinedButton(
                     onClick = { decider = true },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("conseil-decider-${e.eleveId}"),

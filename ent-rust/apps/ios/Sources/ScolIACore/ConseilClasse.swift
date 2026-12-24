@@ -308,6 +308,13 @@ public enum ConseilClasse {
 
     public static func aDecision(_ e: EleveConseil) -> Bool { e.decision != nil }
 
+    /// Affichage seulement : le serveur refuse un conseil annulé, et toute retouche d'une décision d'un conseil tenu.
+    public static func peutSaisirDecision(_ c: ConseilClasseVue, peutDecider: Bool, _ e: EleveConseil) -> Bool {
+        peutDonnerAvis(c, peutDecider: peutDecider) && !(c.statut == "tenu" && e.decision?.decidedAt != nil)
+    }
+
+    public static func peutDonnerAvis(_ c: ConseilClasseVue, peutDecider: Bool) -> Bool { peutDecider && c.statut != "annule" }
+
     /// « 12 décisions sur 28 ».
     public static func progression(_ p: PreparationConseil) -> String {
         let n = p.eleves.filter { aDecision($0) }.count

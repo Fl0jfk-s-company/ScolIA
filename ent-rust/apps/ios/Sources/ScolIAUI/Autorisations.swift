@@ -12,6 +12,29 @@ struct EcranAutorisations: View {
 
     var body: some View {
         List {
+            // Renouvellement de rentrée (socle 18, FO8) : reprendre en un geste, après relecture, ce qui était accordé l'an dernier.
+            Chargeur(modele: modele, cle: "renouvellement#\(version)", charger: {
+                direct(try await modele.client!.planRenouvellement())
+            }) { plan, _ in
+                if let m = plan.campagne?.message { Text(m) }
+                if Renouvellement.aRenouveler(plan) > 0 {
+                    Section("À reprendre pour la rentrée") {
+                        ForEach(plan.sujets) { s in
+                            ForEach(s.accords) { a in
+                                NavigationLink {
+                                    ReprendreAccord(modele: modele, s: s, a: a) { version += 1 }
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("\(a.libelle) · \(s.prenom)").font(.headline)
+                                        Text("Reprendre mes choix de l'an dernier").font(.subheadline).foregroundStyle(.secondary)
+                                    }
+                                    .accessibilityElement(children: .combine)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             Chargeur(modele: modele, cle: "autorisations#\(version)", charger: {
                 direct(try await modele.client!.mesAccords())
             }) { sujets, _ in
@@ -123,6 +146,79 @@ private struct DecisionAccord: View {
                 }
             }
             resultat = Autorisations.libelleResultat(retrait: retrait)
+            fini()
+        } catch ErreurApi.nonAuthentifie {
+            modele.sessionPerdue()
+        } catch ErreurApi.appliTropAncienne(let m) {
+            modele.miseAJourRequise = m
+        } catch ErreurApi.horsLigne {
+            erreur = Autorisations.messageCoupure
+        } catch {
+            erreur = error.localizedDescription
+        }
+    }
+}
+
+/// Reprise des choix de l'an dernier (socle 18, FO8) : la famille voit le texte en vigueur et celui de l'an dernier, confirme
+/// qu'elle a lu, puis reprend en un geste ce qu'elle avait accordé. Un usage nouveau ou un refus n'est jamais repris.
+private struct ReprendreAccord: View {
+    let modele: AppModele
+    let s: SujetRenouvellement
+    let a: AccordRenouvellement
+    let fini: () -> Void
+    @State private var lu = false
+    @State private var envoi = false
+    @State private var erreur: String?
+    @State private var resultat: String?
+
+    var body: some View {
+        Form {
+            if let r = resultat {
+                Section { Text(r).font(.headline).accessibilityAddTraits(.updatesFrequently) }
+            } else {
+                Section { Text("Pour \(s.prenom)") }
+                if a.texteProvisoire {
+                    Text("Ce texte est provisoire : l'établissement doit encore le confirmer.").foregroundStyle(.red)
+                }
+                Section("Texte en vigueur (version \(a.versionCourante))") { Text(a.texte) }
+                if let t = a.textePrecedent {
+                    Section("Texte de l'an dernier (version \(a.versionPrecedente ?? 0))") { Text(t) }
+                }
+                Section {
+                    ForEach(a.usages) { u in
+                        HStack {
+                            Text(u.libelle)
+                            Spacer()
+                            Text(Renouvellement.libelleStatut(u.statut)).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                    Text("Les points nouveaux ne sont jamais repris : décidez-les à part.").font(.footnote).foregroundStyle(.secondary)
+                }
+                Section {
+                    Toggle(Renouvellement.confirmation, isOn: $lu).disabled(envoi)
+                    if let e = erreur { MessageErreur(texte: e) }
+                    Button("Reprendre mes choix de l'an dernier") { Task { await lancer() } }
+                        .disabled(envoi || !lu || Renouvellement.usagesAReprendre(a).isEmpty)
+                }
+            }
+        }
+        .navigationTitle(a.libelle)
+        .navigationBarTitleDisplayMode(.inline)
+        .masqueSiCapture()
+    }
+
+    @MainActor
+    private func lancer() async {
+        envoi = true
+        erreur = nil
+        defer { envoi = false }
+        do {
+            let c = Renouvellement.corps(a, eleveId: s.eleveId)
+            _ = try await modele.cles.executer(Renouvellement.intention(c)) { (k: String) async throws -> MaDecision in
+                try await modele.client!.reprendreChoix(c, cle: k)
+            }
+            resultat = Renouvellement.resultat
             fini()
         } catch ErreurApi.nonAuthentifie {
             modele.sessionPerdue()

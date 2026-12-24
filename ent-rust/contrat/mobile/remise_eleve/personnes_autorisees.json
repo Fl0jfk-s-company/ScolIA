@@ -1,0 +1,31 @@
+{
+  "corps": {
+    "autorisees": [
+      {
+        "nom": "Granger",
+        "personne_id": "00000000-0000-0000-0000-000000000015",
+        "prenom": "Jean",
+        "relation": "Père"
+      },
+      {
+        "nom": "Weasley",
+        "personne_id": "00000000-0000-0000-0000-000000000016",
+        "prenom": "Jean",
+        "relation": "Tiers autorisé"
+      }
+    ],
+    "eleve_id": "00000000-0000-0000-0000-000000000007",
+    "interdiction_sans_cible": false,
+    "interdites": [
+      {
+        "nom": "Rogue",
+        "personne_id": "00000000-0000-0000-0000-000000000017",
+        "prenom": "Jean",
+        "relation": null
+      }
+    ],
+    "jour": "2027-03-08"
+  },
+  "route": "GET /accueil/eleves/{id}/personnes-autorisees",
+  "statut": 200
+}
