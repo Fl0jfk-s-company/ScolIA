@@ -980,10 +980,56 @@ impl PgEnt {
             if !body.retirer && actuel_m == coef_m && actuel_hors == hors {
                 return Ok(());
             }
+            // Saisie du jour : elle se corrige sur place, avec trace, tant qu'aucun bulletin publié ne s'en sert.
             if depuis >= jour {
-                return Err(conflit(
-                    "un coefficient posé aujourd'hui ne se remplace que demain (une ligne datée ne se réécrit pas)",
-                ));
+                if body.retirer {
+                    return Err(conflit(
+                        "un réglage posé aujourd'hui ne se retire qu'à partir de demain : corrigez plutôt sa valeur",
+                    ));
+                }
+                let publie: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM ent_bulletin b JOIN eva_coefficient_matiere c
+                                     ON c.etablissement_id = b.etablissement_id
+                                    WHERE c.etablissement_id = $1 AND c.id = $2
+                                      AND b.publie_le IS NOT NULL AND b.genere_le >= c.cree_le)",
+                )
+                .bind(etab)
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+                if publie {
+                    return Err(conflit(
+                        "un bulletin a été publié depuis cette saisie : le nouveau coefficient se pose à partir de demain",
+                    ));
+                }
+                sqlx::query(
+                    "INSERT INTO eva_coefficient_correction (etablissement_id, coefficient_id, ancien_coef,
+                            nouveau_coef, ancien_hors_moyenne, nouveau_hors_moyenne, corrige_par)
+                     SELECT etablissement_id, id, coef, $3::bigint / 1000.0, hors_moyenne_generale, $4, $5
+                       FROM eva_coefficient_matiere WHERE etablissement_id = $1 AND id = $2",
+                )
+                .bind(etab)
+                .bind(id)
+                .bind(coef_m)
+                .bind(hors)
+                .bind(acteur)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+                sqlx::query(
+                    "UPDATE eva_coefficient_matiere SET coef = $3::bigint / 1000.0, hors_moyenne_generale = $4
+                      WHERE etablissement_id = $1 AND id = $2",
+                )
+                .bind(etab)
+                .bind(id)
+                .bind(coef_m)
+                .bind(hors)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+                tx.commit().await?;
+                return Ok(());
             }
             sqlx::query("UPDATE eva_coefficient_matiere SET valable_au = $3 WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab)

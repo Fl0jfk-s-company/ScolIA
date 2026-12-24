@@ -1138,12 +1138,12 @@ async fn coefficients_de_matiere_et_regles_de_calcul() {
     let vue = |v: VueClasseDto| v.lignes.into_iter().find(|l| l.eleve_id == a).unwrap().moyenne_generale;
     // Maths coefficient 3 : (48 + 10,25) / 4 = 14,5625 → 14,56 (centième, demi vers le haut).
     assert_eq!(vue(ent.vue_classe_for_actor(etab, dir, "direction", m.classe, m.periode).await.unwrap()), Some(14.56));
-    // Un coefficient ne se réécrit pas : la ligne posée est datée (le même jour, ou avec des résultats saisis depuis
-    // cette date, la route refuse plutôt que de changer en silence une moyenne déjà lue).
-    assert!(ent
-        .definir_coef_matiere_for_actor(etab, dir, "direction", &CoefMatiereBody { classe_id: Some(m.classe), matiere_id: m.maths, coef: 1.0, ..Default::default() })
-        .await
-        .is_err());
+    // Saisie du jour, aucun bulletin publié : elle se corrige, avec trace, et la moyenne suit aussitôt.
+    let corriger = |coef: f64| CoefMatiereBody { classe_id: Some(m.classe), matiere_id: m.maths, coef, ..Default::default() };
+    ent.definir_coef_matiere_for_actor(etab, dir, "direction", &corriger(1.0)).await.unwrap();
+    // (16 + 10,25) / 2 = 13,125 → 13,13.
+    assert_eq!(vue(ent.vue_classe_for_actor(etab, dir, "direction", m.classe, m.periode).await.unwrap()), Some(13.13));
+    ent.definir_coef_matiere_for_actor(etab, dir, "direction", &corriger(3.0)).await.unwrap();
     assert_eq!(vue(ent.vue_classe_for_actor(etab, dir, "direction", m.classe, m.periode).await.unwrap()), Some(14.56));
     // V0 (D10, R-V5) : « absent = 0 » n'existe plus. Le réglage est refusé ; arrondis inconnus refusés.
     assert!(matches!(
@@ -1288,13 +1288,31 @@ async fn coefficients_par_niveau_et_regles_completes() {
         Err(EntDbError::Forbidden)
     ));
     ent.definir_coef_matiere_for_actor(etab, dir, "direction", &par_niveau(2.0, true)).await.unwrap();
-    // Les deux cibles à la fois : refusé. Correction le jour même : refusée (ligne datée).
+    // Les deux cibles à la fois : refusé.
     assert!(matches!(
         ent.definir_coef_matiere_for_actor(etab, dir, "direction", &CoefMatiereBody { classe_id: Some(m.classe), ..par_niveau(2.0, false) }).await,
         Err(EntDbError::SaisieInvalide(_))
     ));
+    // Erreur de saisie : corrigée le jour même sur la même ligne, avec une trace ; un UPDATE direct reste refusé.
+    ent.definir_coef_matiere_for_actor(etab, dir, "direction", &par_niveau(3.0, true)).await.unwrap();
+    ent.definir_coef_matiere_for_actor(etab, dir, "direction", &par_niveau(2.0, true)).await.unwrap();
+    let traces: Vec<(Uuid,)> = sqlx::query_as(
+        "SELECT corrige_par FROM eva_coefficient_correction WHERE etablissement_id = $1",
+    )
+    .bind(etab).fetch_all(ent.pool_verif()).await.unwrap();
+    assert_eq!(traces, vec![(dir,), (dir,)]);
+    assert!(sqlx::query("UPDATE eva_coefficient_matiere SET coef = 9 WHERE etablissement_id = $1 AND niveau_id = $2")
+        .bind(etab).bind(niveau).execute(ent.pool_verif()).await.is_err());
+    // Un bulletin publié depuis la saisie fige le coefficient.
+    let (periode, bulletin) = (Uuid::new_v4(), Uuid::new_v4());
+    sqlx::query("INSERT INTO ent_note_periode (id, etablissement_id, code, libelle, date_debut, date_fin) VALUES ($1, $2, $3, 'T', current_date - 30, current_date + 30)")
+        .bind(periode).bind(etab).bind(format!("C{}", &periode.simple().to_string()[..8]))
+        .execute(ent.pool_verif()).await.unwrap();
+    sqlx::query("INSERT INTO ent_bulletin (id, etablissement_id, eleve_id, periode_id, version, statut, contenu, empreinte, storage_key, octets, genere_par_user_id, publie_le) VALUES ($1, $2, $3, $4, 1, 'publie', '{}'::jsonb, 'x', 'x', 1, $5, now())")
+        .bind(bulletin).bind(etab).bind(cast.eleve_lea_id).bind(periode).bind(dir)
+        .execute(ent.pool_verif()).await.unwrap();
     assert!(matches!(
-        ent.definir_coef_matiere_for_actor(etab, dir, "direction", &par_niveau(3.0, true)).await,
+        ent.definir_coef_matiere_for_actor(etab, dir, "direction", &par_niveau(4.0, true)).await,
         Err(EntDbError::ConflitDossier(_))
     ));
     let lu = ent.coefficients_for_actor(etab, dir, "direction").await.unwrap();

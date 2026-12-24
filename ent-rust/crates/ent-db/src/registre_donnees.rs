@@ -2136,6 +2136,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("eva_appreciation_remarque", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("eva_banque_phrase", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("eva_bareme_item", "evaluations_pedagogie", Portee::Etablissement),
+    t("eva_coefficient_correction", "evaluations_pedagogie", Portee::Etablissement),
     t("eva_coefficient_matiere", "evaluations_pedagogie", Portee::Etablissement),
     t("eva_coefficient_sous_matiere", "evaluations_pedagogie", Portee::Etablissement),
     t("eva_cohabitation", "evaluations_pedagogie", Portee::Etablissement),
