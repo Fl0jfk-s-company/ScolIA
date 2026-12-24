@@ -193,6 +193,8 @@ pub fn rubrique(cle: &str) -> &'static str {
         "voyages" => "Sorties et voyages",
         "repas" => "Restauration",
         "suivi" => "Suivi social et protection",
+        "appel" => "Appel",
+        "sorties" => "Sorties des élèves",
         "publications" => "Publications",
         "discipline" => "Discipline",
         "inscriptions" => "Inscriptions",

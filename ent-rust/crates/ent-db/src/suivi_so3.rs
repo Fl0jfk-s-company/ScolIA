@@ -140,12 +140,26 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let (emetteur, cercle, agent_dest, escaladee) = r.ok_or_else(introuvable)?;
+        // Un proche de l'élève (élève signalé ou corrigé) n'est jamais destinataire : il ne garde que la
+        // voie d'émetteur s'il a signalé lui-même.
+        let proches = Self::eleves_proches(&mut *conn, etab, acteur).await?;
+        let proche: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_sui_preoccupation p WHERE p.etablissement_id = $1 AND p.id = $2 AND (p.eleve_id = ANY ($3) \
+                OR EXISTS (SELECT 1 FROM ent_sui_preoccupation_ajout a WHERE a.etablissement_id = p.etablissement_id \
+                              AND a.preoccupation_id = p.id AND a.eleve_id = ANY ($3))))",
+        )
+        .bind(etab)
+        .bind(pre)
+        .bind(&proches)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
         let jour = self.aujourdhui_etablissement_conn(&mut *conn, etab).await?;
         let pos: PositionCellule = Self::ip_position(&mut *conn, etab, acteur, jour).await?;
         let traiter = self
             .a_action_etablissement(etab, acteur, role, Action::SuiviPreoccupationTraiter)
             .await?;
-        if !pos.bloque && traiter {
+        if !pos.bloque && !proche && traiter {
             // Cellule protection : ce qui lui est adressé, et tout ce qui est escaladé.
             if pos.membre && (cercle == "protection" || escaladee) {
                 return Ok((
@@ -295,13 +309,9 @@ impl PgEnt {
                JOIN ent_agent a ON a.etablissement_id = c.etablissement_id AND a.id = c.agent_id
                JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
                JOIN ent_membership m ON m.etablissement_id = c.etablissement_id AND m.user_id = p.user_id
-              WHERE c.etablissement_id = $1 AND c.cercle = 'protection' AND c.au IS NULL
-                AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien l
-                                 WHERE l.etablissement_id = c.etablissement_id AND l.eleve_id = $2
-                                   AND l.user_id = p.user_id)",
+              WHERE c.etablissement_id = $1 AND c.cercle = 'protection' AND c.au IS NULL",
         )
         .bind(etab)
-        .bind(eleve_id)
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
@@ -309,6 +319,7 @@ impl PgEnt {
         let mut comptes = Vec::new();
         for (user, role) in membres {
             if user == acteur
+                || Self::eleves_proches(&mut *conn, etab, user).await?.contains(&eleve_id)
                 || Self::ip_position(&mut *conn, etab, user, jour).await?.bloque
                 || !self
                     .a_action_etablissement_conn(
@@ -386,6 +397,7 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         let agent = Self::suivi_agent_de(&mut tx, etab, acteur).await?;
+        let proches = Self::eleves_proches(&mut tx, etab, acteur).await?;
         #[allow(clippy::type_complexity)]
         let l: Vec<(Uuid, Uuid, String, String, bool, DateTime<Utc>, Option<DateTime<Utc>>, Option<String>, Option<String>)> = sqlx::query_as(
             "SELECT p.id, p.eleve_id, p.origine, p.destinataire_cercle, p.danger_immediat, p.le, pr.prise_le, o.orientation_code, \
@@ -401,12 +413,15 @@ impl PgEnt {
                         (p.destinataire_agent_id IS NULL AND EXISTS (SELECT 1 FROM ent_sui_cercle_membre m WHERE m.etablissement_id = p.etablissement_id \
                             AND m.cercle = p.destinataire_cercle AND m.agent_id = $3 AND m.au IS NULL)))) ) \
                 AND (NOT $4 OR o.preoccupation_id IS NULL) \
+                AND NOT (p.eleve_id = ANY ($5)) AND NOT EXISTS (SELECT 1 FROM ent_sui_preoccupation_ajout a \
+                        WHERE a.etablissement_id = p.etablissement_id AND a.preoccupation_id = p.id AND a.eleve_id = ANY ($5)) \
               ORDER BY p.danger_immediat DESC, p.le, p.id",
         )
         .bind(etab)
         .bind(pos.membre)
         .bind(agent)
         .bind(ouvertes_seulement)
+        .bind(&proches)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
