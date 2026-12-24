@@ -106,6 +106,7 @@ pub mod orientation_or9;
 pub mod orientation_or10;
 pub mod examens_placement;
 mod evaluations_bulletin;
+mod bulletin_reglages;
 pub mod evaluations_v15;
 mod enseignements;
 pub mod cours;
@@ -196,6 +197,8 @@ mod tests_evaluations;
 mod tests_evaluations_v0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_bulletins_demande;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bulletins_reglages;
 #[cfg(all(test, feature = "labo"))]
 mod tests_evaluations_v1;
 #[cfg(all(test, feature = "labo"))]

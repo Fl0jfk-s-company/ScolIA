@@ -377,6 +377,13 @@ pub struct BulletinLigneDto {
     pub min: Option<f64>,
     pub max: Option<f64>,
     pub appreciation: Option<String>,
+    /// Présentation réglable : absents des bulletins générés avant elle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub professeur: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub regroupement: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evolution: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -409,6 +416,9 @@ pub struct BulletinContenuDto {
     pub retards: i64,
     pub version: i32,
     pub motif: Option<String>,
+    /// Présentation figée à la génération. `None` : bulletin antérieur aux réglages (ancienne mise en page).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub presentation: Option<crate::bulletin_reglages::PresentationBulletinDto>,
 }
 
 /// Une version de bulletin (`genere`, `publie`, `remplace`).

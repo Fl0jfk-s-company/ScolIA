@@ -808,3 +808,5 @@
 .asd-signalements .asd-relecture { flex-basis: 100%; }
 .asd-relecture summary { cursor: pointer; font-weight: var(--graisse-forte); padding-block: var(--esp-1); }
 .asd-signalement { align-items: flex-start; }
+
+.br-apercu { width: 100%; height: 70vh; border: 1px solid var(--c-ligne); }

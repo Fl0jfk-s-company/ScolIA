@@ -34,6 +34,9 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+use ent_types::bulletin_reglages::PresentationBulletinDto;
+
+use crate::bulletin_reglages::{libelle_decision, libelle_mention};
 use crate::evaluations::{
     conflit, db, introuvable, refus, statut_periode_tx, texte_borne, types_eva, CalculClasse,
 };
@@ -50,29 +53,6 @@ fn moy(x: Option<f64>) -> String {
     x.map(format_fr).unwrap_or_else(|| "—".into())
 }
 
-fn libelle_mention(m: &str) -> &'static str {
-    match m {
-        "felicitations" => "Félicitations",
-        "complement" => "Compliments",
-        "encouragements" => "Encouragements",
-        // Les anciens codes « avertissement_* » des bulletins déjà générés (immuables) sont
-        // relus comme des mises en garde (R. 511-13 : l'avertissement est une sanction).
-        "mise_en_garde_travail" | "avertissement_travail" => "Mise en garde (travail)",
-        "mise_en_garde_conduite" | "avertissement_conduite" => "Mise en garde (conduite)",
-        _ => "",
-    }
-}
-
-fn libelle_decision(d: &str) -> &'static str {
-    match d {
-        "passage" => "Passage",
-        "redoublement" => "Redoublement",
-        "orientation" => "Orientation",
-        "reserve" => "Décision réservée",
-        _ => "",
-    }
-}
-
 /// PDF du bulletin (le PDF ne contient que l'instantané), mis en page par la brique `ent-pdf` :
 /// accents lisibles, tableau des moyennes à en-tête répété sur chaque page.
 pub(crate) fn rendre_bulletin_pdf(c: &BulletinContenuDto) -> Vec<u8> {
@@ -82,6 +62,13 @@ pub(crate) fn rendre_bulletin_pdf(c: &BulletinContenuDto) -> Vec<u8> {
 /// Même PDF, avec une mention en tête (lot V15 : « Duplicata délivré le … », « Bulletin rectifié »). Le fond reste
 /// l'instantané immuable : seule la mention s'ajoute.
 pub(crate) fn rendre_bulletin_pdf_mention(c: &BulletinContenuDto, mention: Option<&str>) -> Vec<u8> {
+    // Présentation réglable : la trame. Sinon (bulletin antérieur), l'ancienne mise en page ci-dessous, qui sert
+    // aussi de repli si la trame refusait le modèle (contrôlé à la génération).
+    if c.presentation.is_some() {
+        if let Ok(pdf) = crate::bulletin_reglages::rendre(c, domain_eleve::bulletin_trame::Exemplaire::Famille, mention) {
+            return pdf;
+        }
+    }
     let mut d = Document::new(Meta {
         titre: format!("Bulletin — {} {} — {}", c.eleve_prenom, c.eleve_nom, c.periode_libelle),
         auteur: c.etablissement.clone(),
@@ -202,6 +189,17 @@ fn bulletin_de(t: BulletinTuple) -> BulletinDto {
     }
 }
 
+struct Complements {
+    professeurs: HashMap<(Uuid, Uuid), String>,
+    professeur_principal: Option<String>,
+    precedents: HashMap<Uuid, BulletinContenuDto>,
+    derniere_periode: bool,
+}
+
+fn arrondi_ecart(x: f64) -> f64 {
+    (x * 10.0).round() / 10.0
+}
+
 /// Compteurs de vie scolaire sur la période : (absences, dont non justifiées, retards).
 type Compteurs = HashMap<Uuid, (i64, i64, i64)>;
 
@@ -213,22 +211,9 @@ impl PgEnt {
         debut: NaiveDate,
         fin: NaiveDate,
     ) -> Result<Compteurs, EntDbError> {
+        // Une seule règle de décompte partout : les demi-journées de la vie scolaire.
+        let demi_journees = self.calculer_demi_journees(etab, None, debut, fin).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let absences: Vec<(Uuid, i64, i64)> = sqlx::query_as(
-            "SELECT eleve_id, count(*)::bigint,
-                    count(*) FILTER (WHERE statut <> 'justifiee')::bigint
-               FROM ent_absence
-              WHERE etablissement_id = $1 AND eleve_id = ANY($2) AND debut <= $4 AND fin >= $3
-                AND statut <> 'annulee_present'
-              GROUP BY eleve_id",
-        )
-        .bind(etab)
-        .bind(eleves)
-        .bind(debut)
-        .bind(fin)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
         let retards: Vec<(Uuid, i64)> = sqlx::query_as(
             "SELECT eleve_id, count(*)::bigint FROM ent_retard
               WHERE etablissement_id = $1 AND eleve_id = ANY($2) AND jour BETWEEN $3 AND $4
@@ -242,9 +227,15 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let mut out: Compteurs = HashMap::new();
-        for (e, n, nj) in absences {
-            out.entry(e).or_default().0 = n;
-            out.entry(e).or_default().1 = nj;
+        for d in demi_journees {
+            if !d.compte || !eleves.contains(&d.eleve_id) {
+                continue;
+            }
+            let x = out.entry(d.eleve_id).or_default();
+            x.0 += 1;
+            if d.non_justifiee {
+                x.1 += 1;
+            }
         }
         for (e, r) in retards {
             out.entry(e).or_default().2 = r;
@@ -259,6 +250,99 @@ impl PgEnt {
             .await
             .map_err(db)?;
         Ok(row.map(|(n,)| n).unwrap_or_else(|| "Établissement".into()))
+    }
+
+    /// Professeurs, professeur principal, bulletin précédent et rang de la période dans l'année.
+    async fn eva_complements_bulletin(
+        &self,
+        etab: Uuid,
+        calc: &CalculClasse,
+        eleves: &[Uuid],
+    ) -> Result<Complements, EntDbError> {
+        let (debut, fin) = (calc.periode.date_debut, calc.periode.date_fin);
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let profs: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
+            "SELECT a.eleve_id, s.matiere_id, string_agg(DISTINCT u.display_name, ', ' ORDER BY u.display_name)
+               FROM ent_service_enseignement s
+               JOIN ent_user u ON u.id = s.prof_user_id
+               JOIN ent_annee_scolaire y ON y.id = s.annee_id AND y.etablissement_id = s.etablissement_id
+               JOIN ent_affectation a ON a.etablissement_id = s.etablissement_id
+                    AND (a.classe_id = s.classe_id OR a.groupe_id = s.groupe_id)
+                    AND a.date_debut <= $4 AND (a.date_fin IS NULL OR a.date_fin >= $3)
+              WHERE s.etablissement_id = $1 AND a.eleve_id = ANY($2) AND s.matiere_id IS NOT NULL
+                AND u.display_name IS NOT NULL AND y.date_debut <= $4 AND y.date_fin >= $3
+              GROUP BY a.eleve_id, s.matiere_id",
+        )
+        .bind(etab)
+        .bind(eleves)
+        .bind(debut)
+        .bind(fin)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let pp: Option<String> = sqlx::query_scalar(
+            "SELECT string_agg(DISTINCT u.display_name, ', ' ORDER BY u.display_name)
+               FROM ent_service_enseignement s
+               JOIN ent_user u ON u.id = s.prof_user_id
+               JOIN ent_annee_scolaire y ON y.id = s.annee_id AND y.etablissement_id = s.etablissement_id
+              WHERE s.etablissement_id = $1 AND s.classe_id = $2 AND s.professeur_principal
+                AND y.date_debut <= $4 AND y.date_fin >= $3",
+        )
+        .bind(etab)
+        .bind(calc.classe_id)
+        .bind(debut)
+        .bind(fin)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        // Périodes de la même année scolaire : la précédente publiée sert à l'évolution.
+        let annee: Option<(NaiveDate, NaiveDate)> = sqlx::query_as(
+            "SELECT date_debut, date_fin FROM ent_annee_scolaire
+              WHERE etablissement_id = $1 AND date_debut <= $2 AND date_fin >= $2
+              ORDER BY date_debut DESC LIMIT 1",
+        )
+        .bind(etab)
+        .bind(debut)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let (mut precedents, mut derniere_periode) = (HashMap::new(), false);
+        if let Some((ad, af)) = annee {
+            derniere_periode = !sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM ent_note_periode
+                                 WHERE etablissement_id = $1 AND date_debut > $2 AND date_debut <= $3)",
+            )
+            .bind(etab)
+            .bind(fin)
+            .bind(af)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            let anciens: Vec<(Uuid, serde_json::Value)> = sqlx::query_as(
+                "SELECT DISTINCT ON (b.eleve_id) b.eleve_id, b.contenu
+                   FROM ent_bulletin b JOIN ent_note_periode p ON p.id = b.periode_id AND p.etablissement_id = b.etablissement_id
+                  WHERE b.etablissement_id = $1 AND b.eleve_id = ANY($2) AND b.statut = 'publie'
+                    AND p.date_debut >= $3 AND p.date_debut < $4
+                  ORDER BY b.eleve_id, p.date_debut DESC, b.version DESC",
+            )
+            .bind(etab)
+            .bind(eleves)
+            .bind(ad)
+            .bind(debut)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            precedents = anciens
+                .into_iter()
+                .filter_map(|(e, v)| serde_json::from_value::<BulletinContenuDto>(v).ok().map(|c| (e, c)))
+                .collect();
+        }
+        Ok(Complements {
+            professeurs: profs.into_iter().map(|(e, m, n)| ((e, m), n)).collect(),
+            professeur_principal: pp,
+            precedents,
+            derniere_periode,
+        })
     }
 
     /// Contenus (version 0, sans motif) de tous les élèves de la classe.
@@ -302,35 +386,103 @@ impl PgEnt {
             .eva_compteurs_vs(etab, &ids, calc.periode.date_debut, calc.periode.date_fin)
             .await?;
         let nom_etab = self.eva_nom_etablissement(etab).await?;
+        let type_classe = self.bul_type_classe(etab, calc.classe_id).await?;
+        let r = self.bul_reglage(etab, &type_classe).await?;
+        let choix = self.bul_matieres(etab, &type_classe).await?;
+        let complements = self.eva_complements_bulletin(etab, calc, &ids).await?;
+        let chiffres = !r.sans_note;
+        let avis_visible = r.avis_orientation == "toutes"
+            || (r.avis_orientation == "derniere" && complements.derniere_periode);
+        // Rang : celui de la moyenne générale parmi les élèves classés (ex æquo au même rang).
+        let classees: Vec<f64> = calc.generales.values().map(|g| g.valeur()).collect();
         let mut out = Vec::new();
         for (id, nom, prenom) in &calc.eleves {
-            let lignes = calc
-                .matieres
-                .iter()
-                .map(|(m, lib, _, coef)| {
-                    let st = calc.stats_matiere_montrables(m);
+            let avant = complements.precedents.get(id);
+            let mut lignes: Vec<(Option<i32>, BulletinLigneDto)> = Vec::new();
+            for (m, lib, _, coef) in &calc.matieres {
+                let choisi = choix.iter().find(|c| c.matiere_id == *m);
+                if choisi.is_some_and(|c| c.affichage == "masquee") {
+                    continue;
+                }
+                let montre = chiffres && choisi.is_none_or(|c| c.affichage == "moyenne");
+                let st = calc.stats_matiere_montrables(m).filter(|_| montre);
+                let moyenne = calc.moyennes.get(&(*id, *m)).map(|x| x.valeur()).filter(|_| montre);
+                let ancienne = avant.and_then(|a| a.lignes.iter().find(|l| l.matiere == *lib)).and_then(|l| l.moyenne);
+                lignes.push((
+                    choisi.and_then(|c| c.ordre),
                     BulletinLigneDto {
                         matiere: lib.clone(),
                         coef: *coef,
-                        moyenne: calc.moyennes.get(&(*id, *m)).map(|x| x.valeur()),
-                        moyenne_classe: st.map(|s| s.moyenne.valeur()),
-                        min: st.map(|s| s.min.valeur()),
-                        max: st.map(|s| s.max.valeur()),
+                        moyenne,
+                        moyenne_classe: st.filter(|_| r.moyenne_classe).map(|s| s.moyenne.valeur()),
+                        min: st.filter(|_| r.min_max).map(|s| s.min.valeur()),
+                        max: st.filter(|_| r.min_max).map(|s| s.max.valeur()),
                         appreciation: apprs
                             .iter()
                             .find(|(e, mm, _)| e == id && *mm == Some(*m))
                             .map(|(_, _, t)| t.clone()),
-                    }
-                })
-                .collect();
+                        professeur: complements
+                            .professeurs
+                            .get(&(*id, *m))
+                            .filter(|_| r.nom_professeur)
+                            .cloned(),
+                        regroupement: Some(crate::bulletin_reglages::groupe_de(
+                            r.regrouper_par_pole,
+                            &choisi.and_then(|c| c.pole.clone()),
+                        )),
+                        evolution: moyenne
+                            .zip(ancienne)
+                            .filter(|_| r.evolution)
+                            .map(|(a, b)| arrondi_ecart(a - b)),
+                    },
+                ));
+            }
+            crate::bulletin_reglages::ordonner(&mut lignes, r.regrouper_par_pole);
+            let lignes: Vec<BulletinLigneDto> = lignes.into_iter().map(|(_, l)| l).collect();
+            let generale = calc
+                .generales
+                .get(id)
+                .map(|g| g.valeur())
+                .filter(|_| chiffres && r.moyenne_generale);
+            let rang = calc.generales.get(id).filter(|_| chiffres && r.rang).map(|g| {
+                let v = g.valeur();
+                1 + classees.iter().filter(|x| **x > v).count() as u32
+            });
+            let presentation = PresentationBulletinDto {
+                type_classe: type_classe.clone(),
+                sans_note: r.sans_note,
+                coefficients: chiffres && r.coefficients,
+                moyenne_classe: chiffres && r.moyenne_classe,
+                min_max: chiffres && r.min_max,
+                moyenne_generale: chiffres && r.moyenne_generale,
+                evolution: chiffres && r.evolution,
+                absences: r.absences,
+                retards: r.retards,
+                appreciation_generale: r.appreciation_generale,
+                rang,
+                effectif_classe: rang.map(|_| classees.len() as u32),
+                evolution_generale: generale
+                    .zip(avant.and_then(|a| a.moyenne_generale))
+                    .filter(|_| r.evolution)
+                    .map(|(a, b)| arrondi_ecart(a - b)),
+                professeur_principal: complements.professeur_principal.clone().filter(|_| r.professeur_principal),
+                signataire: Some(r.signataire.clone()).filter(|s| !s.is_empty()),
+                phrase_pied: Some(r.phrase_pied.clone()).filter(|s| !s.is_empty()),
+            };
             let conseil = decisions
                 .iter()
                 .find(|d| d.0 == *id)
                 .map(|(_, appreciation, mention, decision_code, avis)| BulletinConseilDto {
-                    appreciation: appreciation.clone(),
-                    mention: mention.clone().filter(|m| m != "aucune"),
-                    decision_code: decision_code.clone().filter(|d| d != "aucune"),
-                    avis_orientation: avis.clone(),
+                    appreciation: if r.appreciation_generale { appreciation.clone() } else { String::new() },
+                    mention: mention.clone().filter(|m| m != "aucune").filter(|m| {
+                        if m.starts_with("mise_en_garde") || m.starts_with("avertissement") {
+                            r.mises_en_garde
+                        } else {
+                            r.mentions
+                        }
+                    }),
+                    decision_code: decision_code.clone().filter(|d| d != "aucune" && avis_visible),
+                    avis_orientation: avis.clone().filter(|_| avis_visible),
                 });
             let (abs, abs_nj, ret) = compteurs.get(id).copied().unwrap_or_default();
             out.push((
@@ -346,18 +498,23 @@ impl PgEnt {
                     date_fin: calc.periode.date_fin,
                     arrondi: a.to_string(),
                     lignes,
-                    moyenne_generale: calc.generales.get(id).map(|g| g.valeur()),
-                    moyenne_generale_classe: calc.stats_generale_montrables().map(|s| s.moyenne.valeur()),
+                    moyenne_generale: generale,
+                    moyenne_generale_classe: calc
+                        .stats_generale_montrables()
+                        .filter(|_| chiffres && r.moyenne_generale && r.moyenne_classe)
+                        .map(|s| s.moyenne.valeur()),
                     appreciation_generale: apprs
                         .iter()
                         .find(|(e, m, _)| e == id && m.is_none())
+                        .filter(|_| r.appreciation_generale)
                         .map(|(_, _, t)| t.clone()),
                     conseil,
-                    absences: abs,
-                    absences_non_justifiees: abs_nj,
-                    retards: ret,
+                    absences: if r.absences { abs } else { 0 },
+                    absences_non_justifiees: if r.absences { abs_nj } else { 0 },
+                    retards: if r.retards { ret } else { 0 },
                     version: 0,
                     motif: None,
+                    presentation: Some(presentation),
                 },
             ));
         }
@@ -370,25 +527,29 @@ impl PgEnt {
     async fn eva_alertes_jamais_publiees(
         &self,
         etab: Uuid,
-        classe_id: Uuid,
+        eleves: &[(Uuid, String, String)],
         du: NaiveDate,
         au: NaiveDate,
     ) -> Result<Vec<String>, EntDbError> {
+        let ids: Vec<Uuid> = eleves.iter().map(|e| e.0).collect();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let lignes: Vec<(String, NaiveDate)> = sqlx::query_as(
-            "SELECT e.titre, e.date_eval
+        // Toutes les évaluations des élèves de la classe, cours de groupe (langue, option, spécialité) compris.
+        let lignes: Vec<(String, NaiveDate, Option<String>)> = sqlx::query_as(
+            "SELECT e.titre, e.date_eval,
+                    (SELECT string_agg(DISTINCT u.display_name, ', ')
+                       FROM ent_service_enseignement s JOIN ent_user u ON u.id = s.prof_user_id
+                      WHERE s.etablissement_id = e.etablissement_id AND s.cours_id = e.cours_id)
                FROM eva_evaluation e
-               JOIN ent_cours c ON c.id = e.cours_id AND c.etablissement_id = e.etablissement_id
-              WHERE e.etablissement_id = $1 AND c.classe_id = $2 AND e.date_eval BETWEEN $3 AND $4
+              WHERE e.etablissement_id = $1 AND e.date_eval BETWEEN $3 AND $4
                 AND e.mode = 'note' AND e.etat = 'ouverte'
                 AND e.publiee_le IS NULL AND e.premiere_publiee_le IS NULL
                 AND EXISTS (SELECT 1 FROM eva_resultat r
                              WHERE r.etablissement_id = e.etablissement_id AND r.evaluation_id = e.id
-                               AND r.statut = 'note')
+                               AND r.statut = 'note' AND r.eleve_id = ANY($2))
               ORDER BY e.date_eval, e.titre, e.id",
         )
         .bind(etab)
-        .bind(classe_id)
+        .bind(&ids)
         .bind(du)
         .bind(au)
         .fetch_all(&mut *tx)
@@ -396,7 +557,10 @@ impl PgEnt {
         .map_err(db)?;
         Ok(lignes
             .into_iter()
-            .map(|(titre, jour)| format!("« {titre} » du {jour} : jamais publiée, ses notes ne sont pas dans les moyennes du bulletin"))
+            .map(|(titre, jour, prof)| {
+                let prof = prof.map(|p| format!(" ({p})")).unwrap_or_default();
+                format!("« {titre} » du {jour}{prof} : jamais publiée, ses notes ne sont pas dans les moyennes du bulletin")
+            })
             .collect())
     }
 
@@ -436,6 +600,13 @@ impl PgEnt {
             .eva_calculer_classe(etab, body.classe_id, body.periode_id, true)
             .await?;
         let contenus = self.eva_contenus_bulletins(etab, &calc).await?;
+        for (_, c) in &contenus {
+            if let Err(erreurs) = crate::bulletin_reglages::rendre(c, domain_eleve::bulletin_trame::Exemplaire::Famille, None)
+            {
+                tracing::warn!("bulletin refusé par la trame : {}", erreurs.iter().map(ToString::to_string).collect::<Vec<_>>().join(" ; "));
+                return Err(refus("bulletin impossible : au moins une matière doit rester affichée, et aucune appréciation ne doit dépasser sa longueur"));
+            }
+        }
         // Première passe : ce qui change, sans rien écrire.
         let mut a_creer = Vec::new();
         let mut inchanges = 0u32;
@@ -523,7 +694,7 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         let bulletins = self.eva_bulletins_par_ids(etab, &crees).await?;
         let alertes = self
-            .eva_alertes_jamais_publiees(etab, body.classe_id, periode.date_debut, periode.date_fin)
+            .eva_alertes_jamais_publiees(etab, &calc.eleves, periode.date_debut, periode.date_fin)
             .await?;
         let (conseil_tenu,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_conseil_classe
@@ -1293,6 +1464,9 @@ mod tests {
             arrondi: "centième".into(),
             lignes: (0..n)
                 .map(|i| BulletinLigneDto {
+                    professeur: None,
+                    regroupement: None,
+                    evolution: None,
                     matiere: format!("Matière {i:02} — Français œuvres"),
                     coef: 1.5,
                     moyenne: Some(12.5),
@@ -1320,6 +1494,7 @@ mod tests {
             retards: 2,
             version: 2,
             motif: Some("Correction d'une note saisie à tort".into()),
+            presentation: None,
         }
     }
 
