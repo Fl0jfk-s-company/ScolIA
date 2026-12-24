@@ -70,11 +70,25 @@ async fn les_mentions_sont_publiques_mais_seule_la_direction_les_regle() {
     let etab = Uuid::new_v4();
     let (admin, _) = inscrire(&app, etab, "admin").await;
     let (parent, _) = inscrire(&app, etab, "parent").await;
+    let (_, base) = banc().await.expect("base");
+    let journal = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM ent_journal_modif WHERE etablissement_id = $1 AND action = 'mentions_publiques_modifiees'",
+        )
+        .bind(etab)
+        .fetch_one(&base)
+        .await
+        .unwrap()
+    };
     let public = format!("/public/mentions?etablissement_id={etab}");
     let reglage = "/etablissement/mentions";
 
     let (st, _) = appel(&app, "GET", &public, None, None).await;
     assert_eq!(st, StatusCode::OK);
+    // Ouvrir le réglage ne modifie rien : rien au journal.
+    let (st, _) = appel(&app, "GET", reglage, Some(&admin), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(journal().await, 0);
     let saisie = json!({"editeur_nom": "Association Test", "siret": "12345678901234", "version_attendue": 0});
     let (st, _) = appel(&app, "PUT", reglage, Some(&parent), Some(saisie.clone())).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
@@ -89,6 +103,9 @@ async fn les_mentions_sont_publiques_mais_seule_la_direction_les_regle() {
     assert_eq!(st, StatusCode::CONFLICT);
     let (_, p) = appel(&app, "GET", &public, None, None).await;
     assert!(p.to_string().contains("Association Test"), "{p}");
+    let (st, _) = appel(&app, "GET", reglage, Some(&admin), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(journal().await, 1, "un seul enregistrement réussi");
 }
 
 #[tokio::test]
