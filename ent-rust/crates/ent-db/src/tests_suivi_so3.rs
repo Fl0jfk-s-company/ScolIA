@@ -230,3 +230,49 @@ async fn escalade_idempotente_et_rien_n_est_echu() {
     assert_eq!(ent.preoccupations_escalader(etab).await.unwrap(), 0);
     assert_eq!(ent.preoccupations_escalader(etab).await.unwrap(), 0);
 }
+
+/// Un membre de la cellule qui est le parent de l'élève (même sous un autre compte du même individu) ne lit ni la
+/// préoccupation ni le dossier IP de son enfant : « introuvable », et rien dans ses listes.
+#[tokio::test]
+async fn un_parent_membre_de_la_cellule_ne_lit_pas_le_suivi_de_son_enfant() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    preparer(&ent, &cast).await;
+    let (prof, cpe, dir) = (cast.prof.user_id, cast.cpe.user_id, cast.direction.user_id);
+    let pre = ent
+        .preoccupation_signaler(etab, prof, "prof", cast.eleve_lea_id, "direct", None, "protection", None, false, "Faits.")
+        .await
+        .unwrap();
+    let dossier = ent.ip_ouvrir(etab, dir, "direction", cast.eleve_lea_id, "ip").await.unwrap();
+    // Avant le lien de famille, la CPE (membre) lit.
+    assert!(ent.preoccupation_lire(etab, cpe, "cpe", pre).await.is_ok());
+    // La CPE et le parent de Léa sont la même personne sous deux comptes : aucun lien direct avec la CPE.
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+    let pose = sqlx::query(
+        "INSERT INTO ent_individu_lien (id, etablissement_id, personne_a, personne_b, origine, motif_code, pose_par_user_id)
+         SELECT $1, $2, LEAST(a.id, b.id), GREATEST(a.id, b.id), 'declaration_direction', 'deux_comptes', $5
+           FROM ent_personne a, ent_personne b
+          WHERE a.etablissement_id = $2 AND a.user_id = $3 AND b.etablissement_id = $2 AND b.user_id = $4",
+    )
+    .bind(uuid::Uuid::new_v4())
+    .bind(etab)
+    .bind(cpe)
+    .bind(cast.parent_lea.user_id)
+    .bind(dir)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(pose.rows_affected(), 1);
+    tx.commit().await.unwrap();
+    assert!(ent.preoccupation_lire(etab, cpe, "cpe", pre).await.is_err());
+    assert!(ent.preoccupations_file(etab, cpe, "cpe", false).await.unwrap().iter().all(|l| l.id != pre));
+    assert!(ent.ip_dossier_lire(etab, cpe, "cpe", dossier).await.is_err());
+    assert!(ent.ip_versions_lire(etab, cpe, "cpe", dossier).await.is_err());
+    assert!(ent.ip_dossiers_lister(etab, cpe, "cpe", None).await.unwrap().iter().all(|d| d.id != dossier));
+    assert!(ent.ip_ouvrir(etab, cpe, "cpe", cast.eleve_lea_id, "ip").await.is_err());
+    // La direction, sans lien avec l'élève, garde l'accès.
+    assert!(ent.preoccupation_lire(etab, dir, "direction", pre).await.is_ok());
+    assert!(ent.ip_dossier_lire(etab, dir, "direction", dossier).await.is_ok());
+}
