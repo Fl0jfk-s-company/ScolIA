@@ -349,6 +349,7 @@ async fn travail_saisi_visible_dans_mon_cahier_de_la_famille() {
         let l: Vec<_> = lignes.iter().filter(|l| l.id == id).collect();
         assert_eq!(l.len(), 1, "une ligne et une seule");
         assert_eq!((l[0].titre.as_str(), l[0].genre.as_str()), ("Exercices", "travail"));
+        assert_eq!(l[0].statut.as_deref(), Some("a_faire"), "compté dans la synthèse");
     }
     fx.ent.cdt_cocher(&eleve, id, true).await.unwrap();
     let lignes = fx.ent.cdt_agenda(&eleve, None, du, au).await.unwrap().lignes;

@@ -154,7 +154,7 @@ fn suivi_personnel(id: impl Fn() -> Option<Uuid> + Copy + Send + Sync + 'static)
 
 #[component]
 fn VueFamille(eleve: Uuid) -> impl IntoView {
-    let national = LocalResource::new(|| async { session::client().cmp_national().await });
+    // Pas de référentiel national ici : il est réservé au personnel, et le serveur donne déjà le libellé du niveau.
     let liste = LocalResource::new(move || async move {
         session::client().cmpsv_positionnements(eleve, None).await
     });
@@ -168,17 +168,16 @@ fn VueFamille(eleve: Uuid) -> impl IntoView {
             niveau=Niveau::Info
             titre="Les observations apparaissent après la publication du bulletin de la période. Ce ne sont pas des notes : elles disent où en est l'élève sur chaque compétence."
         />
-        {move || match (national.get(), liste.get()) {
-            (Some(Err(e)), _) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| national.refetch())/> }.into_any(),
-            (_, Some(Err(e))) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
-            (Some(Ok(n)), Some(Ok(l))) => {
+        {move || match liste.get() {
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+            Some(Ok(l)) => {
                 let l = lignes_famille(l);
                 if l.is_empty() {
                     view! { <EtatVide titre="Rien n'est encore publié" message="Aucune observation n'est publiée pour le moment."/> }.into_any()
                 } else {
                     view! {
                         <ul class="cmpsv-liste">
-                            {l.into_iter().map(|p| view! { <li>{phrase_famille(&p, &n.echelles)}</li> }).collect_view()}
+                            {l.into_iter().map(|p| view! { <li>{phrase_famille(&p, &[])}</li> }).collect_view()}
                         </ul>
                     }.into_any()
                 }
