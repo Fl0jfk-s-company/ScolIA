@@ -27,6 +27,7 @@ object RegistreModules {
         Annuaire.DECLARATION_SERVICE,
         CourrierPersonnel.DECLARATION,
         Cdi.DECLARATION,
+        ConseilClasse.DECLARATION,
         ComptoirCdi.DECLARATION,
         ExamensCentre.DECLARATION,
         PaieCompteurs.DECLARATION,

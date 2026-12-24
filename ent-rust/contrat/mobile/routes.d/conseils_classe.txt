@@ -1,0 +1,7 @@
+# Conseils de classe (socle 21, EVA-08 / EVA-09 / ORI-02) : les conseils que le personnel peut préparer, le tableau de préparation,
+# la décision du conseil pour un élève et l'avis sur un vœu. Droit `conseils.gerer` ; décisions réservées à la direction et au
+# professeur principal (`peut_decider`, le serveur juge). Planification, arrêt des périodes et bulletins restent sur le web.
+GET /evaluations/conseils
+GET /evaluations/conseils/{id}/preparation
+PUT /evaluations/conseils/{id}/avis-voeux
+PUT /evaluations/conseils/{id}/decisions

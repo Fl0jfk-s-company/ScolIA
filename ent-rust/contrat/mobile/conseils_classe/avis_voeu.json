@@ -1,0 +1,13 @@
+{
+  "corps": {
+    "avis": "favorable",
+    "avis_id": "00000000-0000-4000-8000-000000000007",
+    "filiere_libelle": "Seconde générale et technologique",
+    "motivation": "Résultats solides.",
+    "rang": 1,
+    "reponse_famille": null,
+    "voeu_id": "00000000-0000-4000-8000-000000000005"
+  },
+  "route": "PUT /evaluations/conseils/{id}/avis-voeux",
+  "statut": 200
+}
