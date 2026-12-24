@@ -152,6 +152,11 @@ async fn recap_tx(
              WHERE p.etablissement_id = $1 AND p.emprunteur_personne_id = a.personne_id AND p.rendu_le IS NULL)",
     )
     .bind(etab).bind(agent).bind(date).bind(user).fetch_one(&mut *conn).await.map_err(db)?;
+    let conversations: i64 = match user {
+        None => 0,
+        Some(u) => sqlx::query_scalar(&format!("SELECT count(*) FROM ({}) f", crate::msg_m9::SQL_FILS))
+            .bind(etab).bind(u).fetch_one(&mut *conn).await.map_err(db)?,
+    };
     let acces = match user {
         None => "sans_compte".to_string(),
         Some(u) => sqlx::query_as::<_, (String,)>(
@@ -170,6 +175,8 @@ async fn recap_tx(
         commencent_apres_depart: r.commencent_apres,
         contrats_paie,
         prets_a_rendre,
+        conversations,
+        compte_user_id: user,
         acces,
     })
 }

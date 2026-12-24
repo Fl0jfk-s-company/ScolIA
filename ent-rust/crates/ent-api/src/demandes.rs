@@ -15,10 +15,13 @@ use axum::{Json, Router};
 use ent_db::demandes::{
     DemandeDemandeur, DemandeTraitant, DepotDemande, EtatDemande, Geste, RefusDemande, Valeur, ValeurSaisie,
 };
+use ent_db::demandes_files::{RegleMembreSaisie, SourceMembre};
+use ent_db::demandes_parametrage::public_de_code;
+use ent_db::demandes_routage::ReglageNature;
 use ent_db::demandes_hse::{DecisionHse, DepotHse, HeuresAbsentes, LigneHse, OptionsDecision, SeanceSaisie};
 use ent_db::demandes_repro::LigneImpression;
 use ent_types::demandes::{
-    ChampDepot, DecisionHseDto, DemandeFile, DepotDemandeDto, DepotHseDto, EnveloppeHseDto, EtatDemandeDto, GesteDto,
+    AjouterDestinataireBody, ChampGuichet, ParametrageDemandes, ReglerNatureBody, ChampDepot, DecisionHseDto, DemandeFile, DepotDemandeDto, DepotHseDto, EnveloppeHseDto, EtatDemandeDto, GesteDto,
     Guichet, LigneCopiesDto, LigneHseDto, MaDemande, NatureGuichet, PreteDto, RaccourciGuichet, ResultatDecisionHseDto,
     ValeurDepot, ValidationCopiesDto,
 };
@@ -31,6 +34,11 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/demandes", post(deposer))
         .route("/demandes/guichet", get(guichet))
+        .route("/demandes/parametrage", get(parametrage))
+        .route("/demandes/parametrage/conseillees", post(ouvrir_conseillees))
+        .route("/demandes/parametrage/natures/{code}", axum::routing::put(regler_nature))
+        .route("/demandes/parametrage/files/{id}/destinataires", post(ajouter_destinataire))
+        .route("/demandes/parametrage/destinataires/{id}", axum::routing::delete(retirer_destinataire))
         .route("/demandes/mes", get(mes_demandes))
         .route("/demandes/file", get(ma_file))
         .route("/demandes/hse", post(deposer_hse))
@@ -132,6 +140,7 @@ async fn guichet(State(s): State<AppState>, session: EntSession) -> Result<Json<
                 message_accueil: n.message_accueil,
                 delai_traitement_jours: n.delai_traitement_jours,
                 champs_obligatoires: n.champs_obligatoires,
+                champs: n.champs.iter().map(champ_guichet).collect(),
             })
             .collect(),
         raccourcis: c
@@ -142,6 +151,85 @@ async fn guichet(State(s): State<AppState>, session: EntSession) -> Result<Json<
         signalement_grave: c.signalement_grave.to_string(),
         numeros_urgence: c.numeros_urgence.iter().map(|n| (*n).to_string()).collect(),
     }))
+}
+
+fn champ_guichet(c: &ent_db::demandes::ChampDecl) -> ChampGuichet {
+    use ent_db::demandes::ChampType as T;
+    let (genre, choix): (&str, Vec<String>) = match c.type_ {
+        T::Texte { .. } => ("texte", vec![]),
+        T::Entier { .. } => ("entier", vec![]),
+        T::Decimal => ("decimal", vec![]),
+        T::Date => ("date", vec![]),
+        T::Heure => ("heure", vec![]),
+        T::Bool => ("oui_non", vec![]),
+        T::Liste(l) => ("liste", l.iter().map(|x| (*x).to_string()).collect()),
+        T::Ref => ("reference", vec![]),
+    };
+    ChampGuichet { code: c.code.to_string(), genre: genre.to_string(), obligatoire: c.obligatoire, choix }
+}
+
+async fn parametrage(State(s): State<AppState>, session: EntSession) -> Result<Json<ParametrageDemandes>, Echec> {
+    s.ent.parametrage_demandes_for_actor(session.etablissement_id, session.user_id, &session.role).await.map(Json).map_err(echec)
+}
+
+async fn ouvrir_conseillees(State(s): State<AppState>, session: EntSession) -> Result<Json<ParametrageDemandes>, Echec> {
+    s.ent
+        .ouvrir_demarches_conseillees_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map(Json)
+        .map_err(echec)
+}
+
+async fn regler_nature(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(code): Path<String>,
+    Json(b): Json<ReglerNatureBody>,
+) -> Result<Json<ParametrageDemandes>, Echec> {
+    let mut publics = Vec::new();
+    for c in &b.publics {
+        publics.push(public_de_code(c).ok_or_else(|| echec(RefusDemande::Invalide("Ce public n'existe pas.")))?);
+    }
+    // Les délais et le texte d'aide déjà réglés ne sont pas touchés par cet écran : ils repartent aux valeurs
+    // de la démarche (aucun écran ne les règle encore).
+    let r = ReglageNature { actif: b.actif, publics, file_defaut_code: b.file_code, ..Default::default() };
+    s.ent
+        .regler_nature_for_actor(session.etablissement_id, session.user_id, &session.role, &code, r)
+        .await
+        .map_err(echec)?;
+    parametrage(State(s), session).await
+}
+
+async fn ajouter_destinataire(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(file_id): Path<Uuid>,
+    Json(b): Json<AjouterDestinataireBody>,
+) -> Result<Json<ParametrageDemandes>, Echec> {
+    let regle = RegleMembreSaisie {
+        source: SourceMembre::Agent { agent_id: b.agent_id },
+        responsable: false,
+        rang: 1,
+        du: None,
+        au: None,
+    };
+    s.ent
+        .ajouter_regle_membre_for_actor(session.etablissement_id, session.user_id, &session.role, file_id, regle, false)
+        .await
+        .map_err(echec)?;
+    parametrage(State(s), session).await
+}
+
+async fn retirer_destinataire(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(regle_id): Path<Uuid>,
+) -> Result<Json<ParametrageDemandes>, Echec> {
+    s.ent
+        .retirer_regle_membre_for_actor(session.etablissement_id, session.user_id, &session.role, regle_id)
+        .await
+        .map_err(echec)?;
+    parametrage(State(s), session).await
 }
 
 async fn deposer(

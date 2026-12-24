@@ -40,7 +40,7 @@ pub struct BilanRedistribution {
     pub clos: usize,
 }
 
-const SQL_FILS: &str = "SELECT f.id AS fil_id, f.nature,
+pub(crate) const SQL_FILS: &str = "SELECT f.id AS fil_id, f.nature,
         CASE WHEN f.nature = 'interne' THEN 'clore' ELSE 'redistribuer' END AS action
    FROM ent_msg_fil f
   WHERE f.etablissement_id = $1 AND f.etat = 'ouvert' AND f.sensibilite <> 'C3'

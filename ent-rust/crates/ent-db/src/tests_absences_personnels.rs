@@ -5827,6 +5827,33 @@ async fn eq005_eq022_avis_et_engagements_touches() {
     assert!(e[0].maintenu);
     assert!(x.ent.maintenir_engagement_for_actor(x.etab, x.prof, "prof", abs, &corps).await.is_err());
     assert!(x.ent.engagements_absence_for_actor(x.etab, x.prof2, "prof", abs).await.is_err());
+    // Message aux familles : préparé sans motif, envoyé une seule fois par compte, après réservation.
+    let corps = MaintenirEngagementBody { maintenu: false, ..corps };
+    x.ent.maintenir_engagement_for_actor(x.etab, x.dir, "direction", abs, &corps).await.unwrap();
+    let (eleve, parent, foyer) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    sqlx::query("INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status, created_at, updated_at) VALUES ($1,$2,'Avis','Lea','actif',now(),now())")
+        .bind(eleve).bind(x.etab).execute(x.ent.pool()).await.unwrap();
+    sqlx::query("INSERT INTO ent_user (id, email, password_hash, display_name, created_at, updated_at) VALUES ($1,$2,'x','Parent',now(),now())")
+        .bind(parent).bind(format!("avis-{}@ent.lab", parent.simple())).execute(x.ent.pool()).await.unwrap();
+    sqlx::query("INSERT INTO ent_membership (user_id, etablissement_id, role, created_at) VALUES ($1,$2,'parent',now())")
+        .bind(parent).bind(x.etab).execute(x.ent.pool()).await.unwrap();
+    sqlx::query("INSERT INTO ent_foyer (id, etablissement_id, libelle) VALUES ($1,$2,'Foyer')")
+        .bind(foyer).bind(x.etab).execute(x.ent.pool()).await.unwrap();
+    sqlx::query("INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, user_id, foyer_id, lien, autorite_parentale) VALUES ($1,$2,$3,$4,$5,'pere',true)")
+        .bind(Uuid::new_v4()).bind(x.etab).bind(eleve).bind(parent).bind(foyer).execute(x.ent.pool()).await.unwrap();
+    sqlx::query("UPDATE ent_creneau_rdv SET statut = 'reserve', reserve_par_user_id = $3, eleve_id = $4 WHERE etablissement_id = $1 AND rencontre_id = $2")
+        .bind(x.etab).bind(renc).bind(parent).bind(eleve).execute(x.ent.pool()).await.unwrap();
+    let a = x.ent.avis_familles_absence_for_actor(x.etab, x.dir, "direction", abs).await.unwrap();
+    assert_eq!((a.a_prevenir, a.deja_prevenues), (1, 0), "{a:?}");
+    assert!(!a.corps.contains("maladie"));
+    assert!(x.ent.avis_familles_absence_for_actor(x.etab, x.prof, "prof", abs).await.is_err());
+    let envoi = EnvoyerAvisFamillesBody { titre: a.titre.clone(), corps: a.corps.clone() };
+    let a = x.ent.avis_familles_absence_envoyer_for_actor(x.etab, x.dir, "direction", abs, &envoi).await.unwrap();
+    assert_eq!((a.a_prevenir, a.deja_prevenues), (0, 1));
+    assert!(x.ent.avis_familles_absence_envoyer_for_actor(x.etab, x.dir, "direction", abs, &envoi).await.is_err());
+    let recus: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'absence_rendez_vous'")
+        .bind(x.etab).bind(parent).fetch_one(x.ent.pool()).await.unwrap();
+    assert_eq!(recus, 1);
     // Une fois validée, il n'y a plus rien à trancher.
     x.valider(abs).await;
     assert!(taches_de(&x, "rh.absence_a_valider", abs).await.is_empty());

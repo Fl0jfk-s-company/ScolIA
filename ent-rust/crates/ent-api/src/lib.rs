@@ -565,6 +565,8 @@ mod tests_personnels_p2;
 mod tests_personnels_p3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_absences_personnels;
+#[cfg(test)]
+
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p4;
 #[cfg(all(test, feature = "labo"))]

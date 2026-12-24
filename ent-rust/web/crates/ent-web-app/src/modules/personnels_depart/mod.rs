@@ -129,6 +129,9 @@ fn Depart(depart: DepartDto, ecriture: Ecriture) -> impl IntoView {
                 }).collect_view()}
             </ul>
             {blocage.map(|b| view! { <Alerte niveau=Niveau::Avertissement titre=b/> })}
+            {depart.recap.compte_user_id.filter(|_| depart.recap.conversations > 0).map(|partant| view! {
+                <ReprendreConversations partant=partant ecriture=ecriture/>
+            })}
             {planifie.then(|| view! {
                 <div class="dpa-actions">
                     <Bouton
@@ -153,6 +156,41 @@ fn Depart(depart: DepartDto, ecriture: Ecriture) -> impl IntoView {
                 on_confirmer=executer
             />
         </li>
+    }
+}
+
+/// Confier les conversations de la personne qui part à un collègue (réservé à la direction : le serveur décide).
+/// Les fils famille et élève changent de main avec un message neutre ; les fils internes sont clos.
+#[component]
+fn ReprendreConversations(partant: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let annuaire = LocalResource::new(|| async { session::client().annuaire_personnel("", "actif").await });
+    let successeur = RwSignal::new(String::new());
+    let confier = Callback::new(move |_| {
+        let Ok(vers) = Uuid::parse_str(&successeur.get_untracked()) else {
+            return;
+        };
+        ecriture.lancer(async move {
+            session::client().msg_confier_conversations(partant, vers).await?;
+            Ok("Conversations confiées.".to_string())
+        });
+    });
+    view! {
+        {move || match annuaire.get() {
+            None => view! { <Squelette lignes=1 libelle="Chargement des collègues…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| annuaire.refetch())/> }.into_any(),
+            Some(Ok(a)) => {
+                let mut options = vec![(String::new(), "Choisir un collègue".to_string())];
+                options.extend(a.into_iter().filter_map(|p| {
+                    p.user_id.filter(|u| *u != partant).map(|u| (u.to_string(), p.nom_affiche))
+                }));
+                view! {
+                    <div class="dpa-actions">
+                        <Selection id=format!("dpa-succ-{partant}") libelle="Confier ses conversations à" valeur=successeur options=options/>
+                        <Bouton variante=Variante::Secondaire on_click=confier>"Confier les conversations"</Bouton>
+                    </div>
+                }.into_any()
+            }
+        }}
     }
 }
 

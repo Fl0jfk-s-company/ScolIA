@@ -209,6 +209,7 @@ pub const MES_DEMANDES: &str = "/web/demandes/mes";
 pub const MA_FILE: &str = "/web/demandes/file";
 pub const DEMANDES_HSE: &str = "/web/demandes/hse";
 pub const DEMANDES_COPIES: &str = "/web/demandes/copies";
+pub const DEMANDES_REGLAGES: &str = "/web/demandes/parametrage";
 /// Protections (adresses à protéger, « ne pas solliciter ») : direction, le serveur reste juge.
 pub const PROTECTIONS: &str = "/web/direction/protections";
 /// Fiches reliées (transverse « individu ») : `personnes.individu.relier` ; « Mes autres comptes » sous le compte.
@@ -364,6 +365,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Agenda,
         ));
         v.push(entree("Copies", DEMANDES_COPIES, NomIcone::Ecole));
+        if moteur.a("demandes.parametrer") {
+            v.push(entree("Démarches ouvertes", DEMANDES_REGLAGES, NomIcone::Ecole));
+        }
     }
     if droits.personnel || droits.portail_famille || droits.mes_absences {
         v.push(entree("Mon agenda", MON_AGENDA, NomIcone::Agenda));

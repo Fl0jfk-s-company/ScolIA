@@ -440,6 +440,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     // ou d'opinion (art. 9) ; seules ces tables la portent.
     t("ent_absp_absence", "personnels_absences", Portee::Etablissement).sante().export(),
     t("ent_absp_arret", "personnels_absences", Portee::Etablissement).sante().export(),
+    t("ent_absp_avis_famille", "personnels_absences", Portee::Etablissement).perso().export(),
     t("ent_absp_circuit", "personnels_absences", Portee::Etablissement).perso().export(),
     t("ent_absp_circuit_regle", "personnels_absences", Portee::Etablissement),
     t("ent_absp_decision", "personnels_absences", Portee::Etablissement).sante().export(),

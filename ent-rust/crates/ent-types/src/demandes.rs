@@ -23,6 +23,20 @@ pub struct NatureGuichet {
     /// La nature exige des informations typées (zone, urgence…) : un dépôt sans elles est refusé ; le mobile la renvoie au web.
     #[serde(default)]
     pub champs_obligatoires: bool,
+    /// Informations typées que le formulaire demande en plus de l'objet et des précisions.
+    #[serde(default)]
+    pub champs: Vec<ChampGuichet>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChampGuichet {
+    pub code: String,
+    /// `texte`, `entier`, `decimal`, `date`, `heure`, `oui_non`, `liste` ou `reference`.
+    pub genre: String,
+    pub obligatoire: bool,
+    /// Codes proposés pour `liste`.
+    #[serde(default)]
+    pub choix: Vec<String>,
 }
 
 /// Une démarche qui se fait chez une autre brique (lien profond interne, jamais une demande).
@@ -298,6 +312,7 @@ mod tests_contrat_mobile {
                     delai_traitement_jours: 2,
                     formulaire: None,
                     champs_obligatoires: false,
+                    champs: vec![],
                 },
                 NatureGuichet {
                     code: "rh.hse".into(),
@@ -309,6 +324,7 @@ mod tests_contrat_mobile {
                     delai_traitement_jours: 5,
                     formulaire: Some("/web/demandes/hse".into()),
                     champs_obligatoires: true,
+                    champs: vec![],
                 },
             ],
             raccourcis: vec![RaccourciGuichet {
@@ -456,4 +472,52 @@ mod tests_contrat_mobile {
             .unwrap(),
         );
     }
+}
+
+/// Réglage des démarches : ce qui est ouvert, à qui, et quel service reçoit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParametrageDemandes {
+    pub natures: Vec<NatureReglee>,
+    pub files: Vec<FileReglee>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NatureReglee {
+    pub code: String,
+    pub libelle: String,
+    pub publics_possibles: Vec<String>,
+    pub actif: bool,
+    pub publics: Vec<String>,
+    pub file_code: String,
+    /// Démarche confidentielle : seuls les services confidentiels ou la direction peuvent la recevoir.
+    pub confidentielle: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileReglee {
+    pub id: Uuid,
+    pub code: String,
+    pub libelle: String,
+    pub confidentielle: bool,
+    pub destinataires: Vec<DestinataireRegle>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DestinataireRegle {
+    pub regle_id: Uuid,
+    pub libelle: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReglerNatureBody {
+    pub actif: bool,
+    #[serde(default)]
+    pub publics: Vec<String>,
+    #[serde(default)]
+    pub file_code: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AjouterDestinataireBody {
+    pub agent_id: Uuid,
 }

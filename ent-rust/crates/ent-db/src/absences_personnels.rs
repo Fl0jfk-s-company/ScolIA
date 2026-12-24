@@ -60,6 +60,9 @@ pub mod impact;
 /// Engagements hors cours touchés par une absence (rencontres, rendez-vous, surveillances).
 pub mod engagements;
 
+// Socle 15 : message aux familles préparé depuis la fiche d'absence.
+pub mod avis_familles;
+
 /// Accompagnateurs de sortie : absences « en mission » préparées, puis retirées avec la sortie.
 pub mod mission;
 

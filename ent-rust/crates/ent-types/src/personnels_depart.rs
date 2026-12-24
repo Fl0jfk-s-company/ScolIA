@@ -37,6 +37,12 @@ pub struct RecapDepartDto {
     /// Matériel et ouvrages prêtés à l'agent, pas encore rendus.
     #[serde(default)]
     pub prets_a_rendre: i64,
+    /// Conversations de messagerie à confier à un collègue (ou à clore, pour les fils internes).
+    #[serde(default)]
+    pub conversations: i64,
+    /// Compte de l'agent, pour confier ses conversations.
+    #[serde(default)]
+    pub compte_user_id: Option<Uuid>,
     /// État de l'accès au compte : `ouvert`, `suspendu`, `ferme` ou `sans_compte`.
     pub acces: String,
 }

@@ -6,9 +6,9 @@
 
 use chrono::NaiveDate;
 use ent_types::absences_personnels::{
-    AbsenceDto, AnnulerSeanceBody, AppelVolontairesBody, ArretRecuBody, ChangerFinBody,
+    AbsenceDto, AnnulerSeanceBody, AppelVolontairesBody, ArretRecuBody, AvisFamillesApercu, ChangerFinBody,
     CompteursTableauDeBordDto, ConfirmerBody, DecisionBody, DecisionExterneBody, DeclarationDto,
-    DeclarerAbsenceBody, DeposerPieceBody, EcheanceAbsenceDto, EngagementTouche, ImpactDto,
+    DeclarerAbsenceBody, DeposerPieceBody, EcheanceAbsenceDto, EngagementTouche, EnvoyerAvisFamillesBody, ImpactDto,
     JournalAbsenceDto, LecturePieceDto, LienPieceDto, MaintenirEngagementBody, MessageAbsenceDto,
     NatureDto, PieceAbsenceDto, PosterMessageBody, PresenceDto, ProchaineEtapeDto, PropositionDto,
     RefuserSollicitationBody, RequalifierBody, SignalerAbsenceBody, SollicitationDto,
@@ -105,6 +105,26 @@ impl ApiClient {
         self.appel(
             Methode::Post,
             &format!("{BASE}/{id}/engagements"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    /// `GET /personnels/absences/{id}/avis-familles` : message proposé et nombre de familles à prévenir.
+    pub async fn absp_avis_familles(&self, id: Uuid) -> Result<AvisFamillesApercu, ApiError> {
+        self.appel(Methode::Get, &format!("{BASE}/{id}/avis-familles"), None)
+            .await
+    }
+
+    /// `POST /personnels/absences/{id}/avis-familles` : envoi validé.
+    pub async fn absp_envoyer_avis_familles(
+        &self,
+        id: Uuid,
+        b: &EnvoyerAvisFamillesBody,
+    ) -> Result<AvisFamillesApercu, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("{BASE}/{id}/avis-familles"),
             corps(b)?,
         )
         .await

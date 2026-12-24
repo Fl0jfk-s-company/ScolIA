@@ -1399,3 +1399,20 @@ pub struct MaintenirEngagementBody {
     pub reference_id: Uuid,
     pub maintenu: bool,
 }
+
+/// Message aux familles proposé depuis une absence (jamais de motif), à relire avant envoi.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AvisFamillesApercu {
+    pub titre: String,
+    pub corps: String,
+    pub a_prevenir: i64,
+    pub deja_prevenues: i64,
+    /// Rendez-vous confidentiels touchés : la personne qui les reçoit prévient elle-même.
+    pub rendez_vous_confidentiels: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EnvoyerAvisFamillesBody {
+    pub titre: String,
+    pub corps: String,
+}

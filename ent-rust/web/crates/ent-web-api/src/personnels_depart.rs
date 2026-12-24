@@ -53,4 +53,18 @@ impl ApiClient {
         )
         .await
     }
+
+    /// `POST /messagerie/departs/{user_id}/redistribuer` : confier les conversations d'un partant (direction).
+    pub async fn msg_confier_conversations(
+        &self,
+        partant: Uuid,
+        successeur: Uuid,
+    ) -> Result<serde_json::Value, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/messagerie/departs/{partant}/redistribuer"),
+            Some(serde_json::json!({ "successeur_user_id": successeur })),
+        )
+        .await
+    }
 }
