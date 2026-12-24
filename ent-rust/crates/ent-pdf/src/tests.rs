@@ -62,8 +62,8 @@ fn xref_exacte_et_metadonnees() {
     let n = verifier_structure(&pdf);
     assert_eq!(
         n,
-        3 + 3 + 2,
-        "catalogue, pages, info, 3 polices, page, contenu"
+        3 + 4 + 2,
+        "catalogue, pages, info, 4 polices, page, contenu"
     );
     // Police incorporée : Type0, CIDFont, descripteur, FontFile2, ToUnicode par face utilisée.
     let mut d = Document::new(meta());
