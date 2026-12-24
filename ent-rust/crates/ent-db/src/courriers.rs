@@ -741,19 +741,37 @@ async fn punition(
     id: Uuid,
     p: &mut CourrierPrepare,
 ) -> Result<(), EntDbError> {
-    let x: Option<(
-        String,
-        NaiveDate,
-        String,
-        Option<NaiveDate>,
-        Option<i32>,
-        Option<String>,
-    )> = sqlx::query_as(
-        "SELECT t.libelle, u.jour, u.motif, u.echeance, u.duree_minutes, d.display_name
-           FROM ent_punition u
-           JOIN ent_punition_type t ON t.etablissement_id = u.etablissement_id AND t.id = u.type_id
-           LEFT JOIN ent_user d ON d.id = u.donnee_par_user_id
-          WHERE u.etablissement_id = $1 AND u.eleve_id = $2 AND u.id = $3 AND u.annulee_at IS NULL",
+    #[derive(sqlx::FromRow)]
+    struct Ligne {
+        libelle: String,
+        faits_le: NaiveDate,
+        motif: String,
+        jour: Option<NaiveDate>,
+        heure: Option<String>,
+        lieu: Option<String>,
+        travail: Option<String>,
+        echeance: Option<NaiveDate>,
+        duree_minutes: Option<i16>,
+        par: Option<String>,
+    }
+    // Socle 13 (D2) : `motif_famille` seulement, jamais le motif interne. Une retenue prend le jour et l'heure de sa séance.
+    let x: Option<Ligne> = sqlx::query_as(
+        "SELECT t.libelle, ent_aujourdhui_etab(u.etablissement_id, u.donnee_le) AS faits_le, u.motif_famille AS motif,
+                (s.debut AT TIME ZONE z.fuseau)::date AS jour, s.lieu, u.travail, u.echeance,
+                to_char(s.debut AT TIME ZONE z.fuseau, 'HH24 \"h\" MI') AS heure, u.duree_minutes, d.display_name AS par
+           FROM ent_dis_punition u
+           JOIN ent_dis_punition_type t ON t.etablissement_id = u.etablissement_id AND t.id = u.type_id
+           CROSS JOIN LATERAL (SELECT COALESCE((SELECT fuseau FROM ent_etablissement_parametre
+                                                 WHERE etablissement_id = u.etablissement_id), 'Europe/Paris') AS fuseau) z
+           LEFT JOIN LATERAL (
+                SELECT q.debut, COALESCE(sa.libelle, q.lieu_texte) AS lieu FROM ent_dis_retenue_affectation a
+                  JOIN ent_dis_retenue_seance q ON q.etablissement_id = a.etablissement_id AND q.id = a.seance_id
+                  LEFT JOIN ent_salle sa ON sa.etablissement_id = q.etablissement_id AND sa.id = q.salle_id
+                 WHERE a.etablissement_id = u.etablissement_id AND a.punition_id = u.id AND a.fin_le IS NULL
+                 ORDER BY q.debut DESC LIMIT 1) s ON true
+           LEFT JOIN ent_user d ON d.id = u.donnee_par
+          WHERE u.etablissement_id = $1 AND u.eleve_id = $2 AND u.id = $3 AND u.etat NOT IN ('annulee', 'levee')
+            AND u.purge_le IS NULL",
     )
     .bind(etab)
     .bind(eleve)
@@ -761,19 +779,23 @@ async fn punition(
     .fetch_optional(conn)
     .await
     .map_err(db)?;
-    let (libelle, jour, motif, echeance, duree, par) = x.ok_or_else(introuvable)?;
-    mettre(p, "punition", libelle);
-    mettre(p, "faits_le", jj(jour));
-    mettre(p, "motif", motif);
-    mettre(p, "date", echeance.map(jj).unwrap_or_default());
-    mettre(
-        p,
-        "heure",
-        duree
-            .map(|d| format!("durée : {d} minutes"))
-            .unwrap_or_default(),
-    );
-    mettre(p, "par", par.unwrap_or_default());
+    let x = x.ok_or_else(introuvable)?;
+    mettre(p, "punition", x.libelle);
+    mettre(p, "faits_le", jj(x.faits_le));
+    mettre(p, "motif", x.motif);
+    mettre(p, "date", x.jour.map(jj).unwrap_or_default());
+    let duree = x.duree_minutes.map(|d| format!("durée : {d} minutes"));
+    let heure: Vec<String> = x.heure.into_iter().chain(duree).collect();
+    mettre(p, "heure", heure.join(", "));
+    mettre(p, "lieu", x.lieu.unwrap_or_default());
+    let travail = match (x.travail, x.echeance) {
+        (Some(t), Some(d)) => format!("{t} (pour le {})", jj(d)),
+        (Some(t), None) => t,
+        (None, Some(d)) => format!("à rendre le {}", jj(d)),
+        (None, None) => String::new(),
+    };
+    mettre(p, "travail", travail);
+    mettre(p, "par", x.par.unwrap_or_default());
     Ok(())
 }
 

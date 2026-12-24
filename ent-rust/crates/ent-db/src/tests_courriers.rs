@@ -29,15 +29,20 @@ async fn compte(ent: &PgEnt, etab: Uuid, role: &str) -> Uuid {
 }
 
 async fn eleve(ent: &PgEnt, etab: Uuid, nom: &str, classe: &str) -> Uuid {
+    eleve_ne_le(ent, etab, nom, classe, "2013-05-02").await
+}
+
+async fn eleve_ne_le(ent: &PgEnt, etab: Uuid, nom: &str, classe: &str, naissance: &str) -> Uuid {
     let id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status, classe, date_naissance)
-         VALUES ($1, $2, $3, 'Lou', 'actif', $4, '2013-05-02')",
+         VALUES ($1, $2, $3, 'Lou', 'actif', $4, $5::text::date)",
     )
     .bind(id)
     .bind(etab)
     .bind(nom)
     .bind(classe)
+    .bind(naissance)
     .execute(ent.pool())
     .await
     .unwrap();
@@ -444,8 +449,7 @@ async fn un_eleve_majeur_ne_recoit_pas_les_pieces_adressees_a_un_parent() {
     let Some(ent) = connecter().await else { return };
     let a = Uuid::new_v4();
     let dir = compte(&ent, a, "direction").await;
-    let e = eleve(&ent, a, "Petit", "TG1").await;
-    sqlx::query("UPDATE ent_eleve SET date_naissance = '2005-01-10' WHERE id = $1").bind(e).execute(ent.pool()).await.unwrap();
+    let e = eleve_ne_le(&ent, a, "Petit", "TG1", "2005-01-10").await;
     let mere = parent(&ent, a, e, "Petit", "1 rue A\n75001 Paris").await;
     let lui = Uuid::new_v4();
     sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom, prenom, eleve_id) VALUES ($1, $2, 'Petit', 'Lou', $3)")
@@ -524,25 +528,31 @@ async fn une_punition_ne_se_lit_pas_dans_un_document_d_assiduite() {
     let dir = compte(&ent, a, "direction").await;
     let e = eleve(&ent, a, "Petit", "6C").await;
     let (type_id, punition) = (Uuid::new_v4(), Uuid::new_v4());
-    sqlx::query("INSERT INTO ent_punition_type (id, etablissement_id, code, libelle) VALUES ($1, $2, 'retenue_test', 'Retenue')")
+    sqlx::query("INSERT INTO ent_dis_punition_type (id, etablissement_id, nature, libelle) VALUES ($1, $2, 'devoir_supplementaire', 'Devoir')")
         .bind(type_id)
         .bind(a)
         .execute(ent.pool())
         .await
         .unwrap();
-    sqlx::query("INSERT INTO ent_punition (id, etablissement_id, eleve_id, type_id, jour, motif, donnee_par_user_id) VALUES ($1, $2, $3, $4, '2026-10-05', 'Insolence', $5)")
-        .bind(punition)
-        .bind(a)
-        .bind(e)
-        .bind(type_id)
-        .bind(dir)
-        .execute(ent.pool())
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_dis_punition (id, etablissement_id, numero, eleve_id, type_id, nature, motif_famille, motif_interne, echeance, donnee_par)
+         VALUES ($1, $2, 'PUN-2026-0001', $3, $4, 'devoir_supplementaire', 'Insolence', 'Note interne', '2026-10-05', $5)",
+    )
+    .bind(punition)
+    .bind(a)
+    .bind(e)
+    .bind(type_id)
+    .bind(dir)
+    .execute(ent.pool())
+    .await
+    .unwrap();
     let cible = CibleCourrier { eleve_id: Some(e), punition_id: Some(punition), ..CibleCourrier::default() };
     let billet = ent.courrier_preparer_for_actor(a, dir, "direction", modele("billet").unwrap(), &cible).await.unwrap();
     assert!(!billet.champs.contains_key("motif"), "{:?}", billet.champs);
     let avis = modele("avis_punition").unwrap();
     let p = ent.courrier_preparer_for_actor(a, dir, "direction", avis, &cible).await.unwrap();
-    assert_eq!(p.champs["motif"], "Insolence");
+    assert_eq!((p.champs["punition"].as_str(), p.champs["motif"].as_str()), ("Devoir", "Insolence"));
+    // Pas de retenue : aucune date de retenue, l'échéance accompagne le travail.
+    assert_eq!(p.champs["travail"], "à rendre le 05/10/2026");
+    assert!(!p.champs.contains_key("date"), "{:?}", p.champs);
 }
