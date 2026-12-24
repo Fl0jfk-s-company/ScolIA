@@ -143,19 +143,9 @@ pub struct CamaradeVoeuDto {
     pub nom: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct AnneeVoeuxDto {
-    pub id: Uuid,
-    pub libelle: String,
-}
-
 /// Ce que voit la famille pour les vœux de son enfant : les camarades de classe internes, et ses choix actuels.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct VoeuxFamilleDto {
-    /// Année à laquelle se rapportent les camarades et les choix.
-    pub annee_id: Uuid,
-    /// Années non clôturées de l'établissement, que la famille peut choisir (elle n'a pas le référentiel du personnel).
-    pub annees: Vec<AnneeVoeuxDto>,
     pub camarades: Vec<CamaradeVoeuDto>,
     /// Élèves déjà choisis, du préféré au moins souhaité.
     pub choisis: Vec<Uuid>,

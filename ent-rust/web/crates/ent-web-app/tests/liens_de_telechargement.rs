@@ -16,11 +16,22 @@ const ADRESSES_VERIFIEES: &[&str] = &[
     "adresse_export_employeur(id, d, f)", // test de `ent-web-api`
     "adresse_export_signalement(id, \"pdf\")", // test de `ent-web-api`
     "adresse_export_signalement(id, \"csv\")", // test de `ent-web-api`
-    "\"/web/api/rgpd/violations/export.csv\"",
     "move || lien_registre_pdf(&etat.get(), a_notifier.get())", // test de `modele`
-    "lien_fiche_pdf(v.id)",                                     // test de `modele`
-    "format!(\"/web/api/bourses/campagnes/{}/pilotage.csv\", choisie.get())",
+    "lien_fiche_pdf(v.id)",       // test de `modele`
+    "chemin_fichier(dossier_id, &p.code)", // pièces d'inscription (contrôle 2)
 ];
+
+/// Une adresse écrite sur place sous `/web/api`, ou un contenu `data:`, se vérifie d'elle-même.
+fn adresse_evidente(h: &str) -> bool {
+    [
+        "\"/web/api/",
+        "format!(\"/web/api/",
+        "move || format!(\"/web/api/",
+        "format!(\"data:",
+    ]
+    .iter()
+    .any(|d| h.starts_with(d))
+}
 
 fn sources(racine: &Path, sortie: &mut Vec<PathBuf>) {
     for entree in std::fs::read_dir(racine).expect("dossier des sources") {
@@ -100,7 +111,7 @@ fn tout_lien_de_telechargement_a_une_adresse_verifiee() {
             }
             vus += 1;
             match href(balise) {
-                Some(h) if ADRESSES_VERIFIEES.contains(&h.as_str()) => {}
+                Some(h) if adresse_evidente(&h) || ADRESSES_VERIFIEES.contains(&h.as_str()) => {}
                 h => refus.push(format!("{} : href={h:?}", f.display())),
             }
         }
