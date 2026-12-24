@@ -484,8 +484,7 @@ impl PgEnt {
         }
         if partagee && !b.accord_autre_titulaire && sans_accord.is_none() {
             return Err(EntDbError::ConflitDossier(
-                "autorité parentale partagée : cochez l'accord de l'autre titulaire ou dites pourquoi il manque"
-                    .into(),
+                "autorité parentale partagée : cochez l'accord de l'autre titulaire ou dites pourquoi il manque",
             ));
         }
         // La fiche est prise **avant** la sortie : si la famille revient au même instant sur son annonce, une seule des deux
