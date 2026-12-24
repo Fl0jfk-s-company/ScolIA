@@ -1,0 +1,322 @@
+//! Logique d'écran pure des réglages de l'établissement : préparation des saisies et libellés.
+
+use ent_types::reglages::{ParametreDto, ProfilDto, ProfilSaisieDto, SemaineDto};
+use serde_json::{json, Value};
+
+pub const JOURS: [(&str, &str); 7] = [
+    ("lun", "Lundi"),
+    ("mar", "Mardi"),
+    ("mer", "Mercredi"),
+    ("jeu", "Jeudi"),
+    ("ven", "Vendredi"),
+    ("sam", "Samedi"),
+    ("dim", "Dimanche"),
+];
+
+pub const DEGRES: [(&str, &str); 3] = [
+    ("premier", "Premier degré"),
+    ("second", "Second degré"),
+    ("post_bac", "Post-bac"),
+];
+
+pub fn options(liste: &[(&str, &str)]) -> Vec<(String, String)> {
+    liste
+        .iter()
+        .map(|(v, l)| (v.to_string(), l.to_string()))
+        .collect()
+}
+
+pub fn options_secteur() -> Vec<(String, String)> {
+    options(&[
+        ("public", "Public"),
+        ("prive_sous_contrat", "Privé sous contrat"),
+        ("prive_hors_contrat", "Privé hors contrat"),
+    ])
+}
+
+pub fn options_contrat() -> Vec<(String, String)> {
+    options(&[
+        ("", "Non précisé"),
+        ("association", "Contrat d'association"),
+        ("simple", "Contrat simple"),
+    ])
+}
+
+/// Semaine supposée tant que rien n'est saisi (celle du serveur).
+pub fn semaine_par_defaut() -> SemaineDto {
+    let jour = |j: &str, dj: &[&str]| {
+        (
+            j.to_string(),
+            dj.iter().map(|d| d.to_string()).collect::<Vec<_>>(),
+        )
+    };
+    let plein = ["matin", "apres_midi"];
+    [
+        jour("lun", &plein),
+        jour("mar", &plein),
+        jour("mer", &["matin"]),
+        jour("jeu", &plein),
+        jour("ven", &plein),
+    ]
+    .into_iter()
+    .collect()
+}
+
+/// Demi-journées cochées, dans l'ordre de [`JOURS`] (matin, après-midi).
+pub fn cases_semaine(s: &SemaineDto) -> [(bool, bool); 7] {
+    JOURS.map(|(j, _)| {
+        let a = |d: &str| s.get(j).is_some_and(|l| l.iter().any(|x| x == d));
+        (a("matin"), a("apres_midi"))
+    })
+}
+
+pub fn semaine_des_cases(cases: [(bool, bool); 7]) -> SemaineDto {
+    JOURS
+        .iter()
+        .zip(cases)
+        .filter_map(|((j, _), (matin, apres_midi))| {
+            let mut l = Vec::new();
+            if matin {
+                l.push("matin".to_string());
+            }
+            if apres_midi {
+                l.push("apres_midi".to_string());
+            }
+            (!l.is_empty()).then(|| (j.to_string(), l))
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SaisieFiche {
+    pub nom_officiel: String,
+    pub nom_usage: String,
+    pub uai: String,
+    pub secteur: String,
+    pub contrat_type: String,
+    pub degres: [bool; 3],
+    pub adresse: String,
+    pub telephone: String,
+    pub courriel: String,
+    pub departement: String,
+    pub academie: String,
+    pub zone: String,
+    pub alsace_moselle: bool,
+    pub tutelle: String,
+    pub semaine: [(bool, bool); 7],
+}
+
+impl SaisieFiche {
+    pub fn depuis(p: Option<&ProfilDto>) -> Self {
+        let Some(p) = p else {
+            return Self {
+                secteur: "public".into(),
+                semaine: cases_semaine(&semaine_par_defaut()),
+                ..Self::default()
+            };
+        };
+        let t = |o: &Option<String>| o.clone().unwrap_or_default();
+        Self {
+            nom_officiel: p.nom_officiel.clone(),
+            nom_usage: t(&p.nom_usage),
+            uai: t(&p.uai),
+            secteur: p.secteur.clone(),
+            contrat_type: t(&p.contrat_type),
+            degres: DEGRES.map(|(d, _)| p.degres.iter().any(|x| x == d)),
+            adresse: t(&p.adresse),
+            telephone: t(&p.telephone),
+            courriel: t(&p.courriel_contact),
+            departement: t(&p.departement_code),
+            academie: t(&p.academie_code),
+            zone: t(&p.zone_calendrier),
+            alsace_moselle: p.regime_local.as_deref() == Some("alsace_moselle"),
+            tutelle: t(&p.tutelle_libelle),
+            semaine: cases_semaine(&p.jours_ouvres),
+        }
+    }
+}
+
+/// Saisie envoyée au serveur ; les champs non affichés (logo, types) sont repris de la fiche lue.
+pub fn preparer_fiche(s: &SaisieFiche, lue: Option<&ProfilDto>) -> Result<ProfilSaisieDto, String> {
+    let net = |v: &str| {
+        let v = v.trim();
+        (!v.is_empty()).then(|| v.to_string())
+    };
+    let Some(nom_officiel) = net(&s.nom_officiel) else {
+        return Err("Indiquez le nom officiel de l'établissement.".into());
+    };
+    let semaine = semaine_des_cases(s.semaine);
+    if semaine.is_empty() {
+        return Err("Cochez au moins une demi-journée de classe.".into());
+    }
+    let courriel = net(&s.courriel);
+    if courriel.as_deref().is_some_and(|c| !c.contains('@')) {
+        return Err("L'adresse de courriel n'est pas valide.".into());
+    }
+    let contrat = (s.secteur == "prive_sous_contrat")
+        .then(|| net(&s.contrat_type))
+        .flatten();
+    Ok(ProfilSaisieDto {
+        nom_officiel,
+        nom_usage: net(&s.nom_usage),
+        logo_document_id: lue.and_then(|p| p.logo_document_id),
+        uai: net(&s.uai),
+        secteur: s.secteur.clone(),
+        contrat_type: contrat,
+        degres: DEGRES
+            .iter()
+            .zip(s.degres)
+            .filter(|(_, c)| *c)
+            .map(|((d, _), _)| d.to_string())
+            .collect(),
+        types: lue.map(|p| p.types.clone()).unwrap_or_default(),
+        academie_code: net(&s.academie),
+        departement_code: net(&s.departement),
+        zone_calendrier: net(&s.zone),
+        regime_local: s.alsace_moselle.then(|| "alsace_moselle".to_string()),
+        tutelle_libelle: net(&s.tutelle),
+        adresse: net(&s.adresse),
+        telephone: net(&s.telephone),
+        courriel_contact: courriel,
+        jours_ouvres: Some(semaine),
+        version_attendue: lue.map(|p| p.version),
+    })
+}
+
+/// Rubrique d'un paramètre d'après le début de sa clé.
+pub fn rubrique(cle: &str) -> &'static str {
+    match cle.split('.').next().unwrap_or_default() {
+        "structure" => "Journée et salles",
+        "edt" => "Emploi du temps",
+        "voyages" => "Sorties et voyages",
+        "repas" => "Restauration",
+        "publications" => "Publications",
+        "discipline" => "Discipline",
+        "inscriptions" => "Inscriptions",
+        "dossier" => "Dossier élève",
+        "personnels" => "Personnels",
+        "rendezvous" => "Rendez-vous",
+        _ => "Autres",
+    }
+}
+
+/// Paramètres regroupés par rubrique, dans l'ordre de première apparition.
+pub fn par_rubrique(liste: &[ParametreDto]) -> Vec<(&'static str, Vec<ParametreDto>)> {
+    let mut sortie: Vec<(&'static str, Vec<ParametreDto>)> = Vec::new();
+    for p in liste {
+        let r = rubrique(&p.cle);
+        match sortie.iter_mut().find(|(x, _)| *x == r) {
+            Some((_, l)) => l.push(p.clone()),
+            None => sortie.push((r, vec![p.clone()])),
+        }
+    }
+    sortie
+}
+
+/// Texte d'une valeur pour un champ ou pour la mention « par défaut ».
+pub fn texte_valeur(v: &Value) -> String {
+    match v {
+        Value::Bool(true) => "oui".into(),
+        Value::Bool(false) => "non".into(),
+        Value::String(s) => s.clone(),
+        autre => autre.to_string(),
+    }
+}
+
+pub fn mention_defaut(p: &ParametreDto) -> String {
+    let bornes = match (p.min, p.max) {
+        (Some(a), Some(b)) => format!(" De {a} à {b}."),
+        _ => String::new(),
+    };
+    format!("Valeur de départ : {}.{bornes}", texte_valeur(&p.defaut))
+}
+
+/// Valeur JSON à envoyer depuis la saisie (champ texte ou case).
+pub fn valeur_saisie(p: &ParametreDto, texte: &str, coche: bool) -> Result<Value, String> {
+    match p.type_param.as_str() {
+        "booleen" => Ok(json!(coche)),
+        "heure" => {
+            let t = texte.trim();
+            chrono::NaiveTime::parse_from_str(t, "%H:%M")
+                .map(|_| json!(t))
+                .map_err(|_| format!("{} : indiquez une heure.", p.libelle))
+        }
+        _ => {
+            let n: i64 = texte
+                .trim()
+                .parse()
+                .map_err(|_| format!("{} : indiquez un nombre entier.", p.libelle))?;
+            if p.min.is_some_and(|m| n < m) || p.max.is_some_and(|m| n > m) {
+                return Err(format!("{} : valeur hors limites.", p.libelle));
+            }
+            Ok(json!(n))
+        }
+    }
+}
+
+pub fn preparer_dpo(nom: &str, contact: &str) -> Result<(String, String), String> {
+    let (nom, contact) = (nom.trim(), contact.trim());
+    if nom.is_empty() {
+        return Err("Indiquez le nom du délégué (ou de l'organisme).".into());
+    }
+    if contact.chars().count() < 3 {
+        return Err("Indiquez comment le joindre (courriel ou téléphone).".into());
+    }
+    Ok((nom.to_string(), contact.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn param(type_param: &str) -> ParametreDto {
+        ParametreDto {
+            cle: "edt.x".into(),
+            libelle: "X".into(),
+            type_param: type_param.into(),
+            min: Some(0),
+            max: Some(15),
+            defaut: json!(2),
+            valeur: json!(2),
+            personnalise: false,
+            version: 0,
+            modifie_le: None,
+        }
+    }
+
+    #[test]
+    fn fiche_jamais_saisie_propose_la_semaine_habituelle() {
+        let s = SaisieFiche::depuis(None);
+        assert_eq!(semaine_des_cases(s.semaine), semaine_par_defaut());
+    }
+
+    #[test]
+    fn fiche_sans_nom_ou_sans_jour_est_refusee() {
+        let mut s = SaisieFiche::depuis(None);
+        assert!(preparer_fiche(&s, None).is_err());
+        s.nom_officiel = "Lycée".into();
+        s.semaine = [(false, false); 7];
+        assert!(preparer_fiche(&s, None).is_err());
+    }
+
+    #[test]
+    fn contrat_oublie_hors_prive_sous_contrat_et_samedi_matin_garde() {
+        let mut s = SaisieFiche::depuis(None);
+        s.nom_officiel = " Lycée ".into();
+        s.contrat_type = "association".into();
+        s.semaine[5] = (true, false);
+        let e = preparer_fiche(&s, None).unwrap();
+        assert_eq!(e.nom_officiel, "Lycée");
+        assert_eq!(e.contrat_type, None);
+        assert_eq!(e.jours_ouvres.unwrap()["sam"], vec!["matin".to_string()]);
+        assert_eq!(e.version_attendue, None);
+    }
+
+    #[test]
+    fn valeurs_de_parametre_bornees_et_typees() {
+        assert_eq!(valeur_saisie(&param("entier"), " 3 ", false), Ok(json!(3)));
+        assert!(valeur_saisie(&param("entier"), "16", false).is_err());
+        assert!(valeur_saisie(&param("heure"), "25:00", false).is_err());
+        assert_eq!(valeur_saisie(&param("booleen"), "", true), Ok(json!(true)));
+    }
+}

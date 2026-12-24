@@ -105,6 +105,7 @@ mod personnels_annuaire;
 mod personnels_arrivee;
 mod personnels_invitation;
 mod postbac;
+mod reglages;
 mod suivi;
 pub use orientation::{
     ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri,

@@ -92,6 +92,8 @@ pub const ASSIDUITE: &str = "/web/assiduite";
 /// Accueil : situation d'un élève avant de déclarer (AS-216).
 pub const ACCUEIL_ELEVE: &str = "/web/assiduite/accueil";
 pub const REFERENTIEL: &str = "/web/referentiel";
+/// Page centrale des réglages de l'établissement (`referentiel.gerer`).
+pub const REGLAGES_ETABLISSEMENT: &str = "/web/parametres/etablissement";
 pub const SIGNALEMENTS: &str = "/web/signalements";
 /// Discipline (socle 13, D1) : file de traitement (`discipline.incidents.traiter`) et déclaration (`incidents.declarer`).
 pub const DISCIPLINE: &str = "/web/discipline";
@@ -436,6 +438,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // reste accessible à tout le personnel par « Classes » ; l'adresse directe consulte sans écrire.
     if moteur.peut_gerer_referentiel() {
         v.push(entree("Référentiel", REFERENTIEL, NomIcone::Salle));
+        v.push(entree("Réglages", REGLAGES_ETABLISSEMENT, NomIcone::Ecole));
     }
     if droits.trancher_justificatif {
         v.push(entree("Vie scolaire", VIE_SCOLAIRE, NomIcone::Personne));
