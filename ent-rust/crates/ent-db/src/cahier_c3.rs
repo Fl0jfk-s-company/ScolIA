@@ -400,9 +400,9 @@ impl PgEnt {
             Some(Role::Parent) => {
                 let eleve = eleve_id.ok_or_else(|| invalide("indiquez l'élève"))?;
                 let (ok,): (bool,) = sqlx::query_as(
-                    "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_famille l
+                    "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_rubrique l
                         JOIN ent_membership m ON m.user_id = l.user_id AND m.etablissement_id = l.etablissement_id
-                       WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.eleve_id = $3 AND m.role = 'parent'
+                       WHERE l.rubrique = 'cahier' AND l.etablissement_id = $1 AND l.user_id = $2 AND l.eleve_id = $3 AND m.role = 'parent'
                          AND l.autorite_parentale)
                      AND NOT ent_cdt_eleve_majeur($1, $3)",
                 )
