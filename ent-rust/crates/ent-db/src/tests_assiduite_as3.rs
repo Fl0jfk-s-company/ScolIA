@@ -732,6 +732,9 @@ async fn as3_justificatif_texte_vu_non_conserve_et_retrait() {
     let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
     let (etab, parent, cpe) = (cast.etablissement_id, cast.parent_lea.user_id, cast.cpe.user_id);
     let ep = episode_ouvert_de_lea(&ent, &cast).await;
+    // Le jeu de labo a déjà justifié cette absence par l'ancienne voie : on part d'une absence sans motif.
+    sqlx::query("UPDATE ent_absence SET motif_justif = NULL WHERE etablissement_id = $1 AND eleve_id = $2")
+        .bind(etab).bind(cast.eleve_lea_id).execute(ent.pool_verif()).await.unwrap();
     // Rien déposé : refusé. Texte seul : accepté, texte lu du personnel habilité seulement.
     assert!(invalide(ent.deposer_justificatif_for_actor(etab, parent, "parent", ep.id, DepotJustificatif::default(), None).await));
     let dep = DepotJustificatif { texte: Some("Rendez-vous chez l'orthodontiste".into()), medical: Some(false), vu_non_conserve: false };
@@ -913,8 +916,16 @@ async fn as3_reprise_des_absences_anciennes_est_fidele_et_idempotente() {
     let script = include_str!("../../../migrations/2244_assiduite_as3_episodes.sql");
     let debut = script.find("-- ── Reprise des absences anciennes").expect("section de reprise");
     let fin = script.find("-- ── Projection de l'ancien circuit").expect("section de projection");
+    // Reprise limitée à l'établissement du test : sinon elle donnait des épisodes aux absences du jeu de labo d'un test qui
+    // tourne en même temps sur la même base.
+    let mut reprise = script[debut..fin].to_string();
+    for (table, alias) in [("ent_absence", "a"), ("ent_absence_seance", "s"), ("ent_asd_absence", "ea")] {
+        let source = format!("\n  FROM {table} {alias}\n");
+        assert_eq!(reprise.matches(&source).count(), 1, "une lecture de {table} dans la reprise");
+        reprise = reprise.replace(&source, &format!("\n  FROM (SELECT * FROM {table} WHERE etablissement_id = '{etab}') {alias}\n"));
+    }
     for _ in 0..2 {
-        sqlx::raw_sql(&script[debut..fin]).execute(pool).await.expect("reprise rejouable (E8)");
+        sqlx::raw_sql(&reprise).execute(pool).await.expect("reprise rejouable (E8)");
     }
     // Mêmes séances et mêmes demi-journées avant et après.
     let avant: Vec<(Uuid, NaiveDate, String, Option<String>, Option<NaiveTime>, Option<NaiveTime>)> = sqlx::query_as(
