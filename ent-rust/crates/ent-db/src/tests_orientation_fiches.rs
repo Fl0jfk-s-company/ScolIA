@@ -996,6 +996,15 @@ async fn lien_personnel_en_lecture_seule() {
         .unwrap();
     assert_eq!(e.liens, 1);
     let (id, jeton) = lien_recu(&ent, &mel);
+    // Relancer le même jour ne renvoie rien et ne coupe pas le lien reçu.
+    let recus = ent.mailer().dry_run_corps().iter().filter(|m| m.0 == mel).count();
+    let e = ent
+        .orientation_envoyer_for_actor(etab, dir, DIR, c.campagne, None, false, t)
+        .await
+        .unwrap();
+    assert_eq!(e.liens, 1);
+    assert_eq!(ent.mailer().dry_run_corps().iter().filter(|m| m.0 == mel).count(), recus);
+    assert!(!ent.mailer().dry_run_corps().iter().any(|m| m.0 == mel && m.2.contains("Camille")));
 
     // Avant le code : rien qui désigne l'enfant ; un jeton faux ne passe pas ; le lien expire.
     let p = ent.orientation_lien_consulter(etab, id, &jeton, t).await.unwrap();
@@ -1038,4 +1047,45 @@ async fn lien_personnel_en_lecture_seule() {
     ent.orientation_lien_consulter(etab, id, &jeton, t).await.unwrap();
     ent.orientation_fiche_retirer_for_actor(etab, dir, DIR, c.fiche, "parti".into()).await.unwrap();
     assert!(refus(ent.orientation_lien_consulter(etab, id, &jeton, t).await));
+}
+
+/// La décision est rangée au dossier (tiroir administratif) et jointe au courriel des responsables, sauf réglage décoché.
+#[tokio::test]
+async fn decision_rangee_et_jointe_au_courriel() {
+    let Some((mut ent, cast)) = labo().await else {
+        return;
+    };
+    ent.install_mail_dry_run();
+    let (etab, dir, adm, p1, p2) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.administratif.user_id,
+        cast.parent_lea.user_id,
+        cast.parent_tom.user_id,
+    );
+    let t = Utc::now();
+    let c = cadre(&ent, etab, dir, p1, p2, t).await;
+    ent.orientation_deposer_for_actor(etab, p1, PAR, c.fiche, depot(&c, c.d_pro, &[]), t).await.unwrap();
+    ent.orientation_confirmer_for_actor(etab, p2, PAR, c.fiche, true, None, t).await.unwrap();
+    let decisions = |ent: &PgEnt| {
+        ent.mailer().dry_run_corps().iter().filter(|m| m.1.contains("Notification de la décision")).count()
+    };
+    ent.orientation_decider_for_actor(etab, dir, DIR, c.fiche, c.d_pro, None, None, t).await.unwrap();
+    assert_eq!(decisions(&ent), 2, "un courriel par responsable");
+    let pieces: Vec<_> = ent
+        .list_documents_meta_eleve_for_actor(etab, adm, ADM, c.eleve)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|(d, _)| d)
+        .filter(|d| d.source == "orientation")
+        .collect();
+    assert_eq!(pieces.len(), 1);
+    assert!(!ent.actor_can_read_document(etab, p1, PAR, &pieces[0]).await.unwrap());
+
+    let mut r = ent.orientation_campagne_reglages_for_actor(etab, dir, DIR, c.campagne).await.unwrap();
+    r.pdf_courriel = false;
+    ent.orientation_campagne_regler_for_actor(etab, dir, DIR, c.campagne, r).await.unwrap();
+    ent.orientation_decider_for_actor(etab, dir, DIR, c.fiche, c.d_pro, None, Some("Rectification".into()), t).await.unwrap();
+    assert_eq!(decisions(&ent), 2, "réglage décoché : rien ne part, le dossier reçoit quand même la pièce");
 }
