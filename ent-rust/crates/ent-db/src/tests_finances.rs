@@ -2104,7 +2104,24 @@ async fn forcage_ecart_apres_emission_et_accord_credit() {
         montant_annuel_centimes: moitie,
         motif: "Accord de la direction".into(),
     };
-    ent.forcer_tarif_for_actor(etab, u, r, &body).await.unwrap();
+    // Une telle baisse dépasse le seuil : la comptabilité seule ne peut pas la saisir, la direction si.
+    assert!(ent.forcer_tarif_for_actor(etab, u, r, &body).await.is_err(), "seuil de direction contourné");
+    let sans = ent.tarifs_retenus_for_actor(etab, u, r, ANNEE, e).await.unwrap();
+    assert!(sans.iter().all(|x| x.forcage_id.is_none()), "rien ne reste d'une correction refusée");
+    let (dir_u, dir_r) = (c.direction.user_id, "direction");
+    ent.forcer_tarif_for_actor(etab, dir_u, dir_r, &body).await.unwrap();
+    // Sous le seuil, la comptabilité corrige elle-même (100 € de moins que la grille).
+    let petit = TarifForceBody { montant_annuel_centimes: t.montant_annuel_centimes.unwrap() - 10_000, ..body.clone() };
+    ent.retirer_forcage_for_actor(
+        etab,
+        u,
+        r,
+        ent.tarifs_retenus_for_actor(etab, u, r, ANNEE, e).await.unwrap().iter().find_map(|x| x.forcage_id).unwrap(),
+    )
+    .await
+    .unwrap();
+    ent.forcer_tarif_for_actor(etab, u, r, &petit).await.unwrap();
+    ent.forcer_tarif_for_actor(etab, dir_u, dir_r, &body).await.unwrap();
     let apres = ent.tarifs_retenus_for_actor(etab, u, r, ANNEE, e).await.unwrap();
     let t2 = apres.iter().find(|x| x.article_id == t.article_id).unwrap();
     assert_eq!(t2.montant_annuel_centimes, Some(moitie));

@@ -1221,8 +1221,8 @@ impl PgEnt {
             }
         };
         // Plusieurs petits gestes au même élève ou au même foyer comptent ensemble : le seuil ne se contourne pas en les découpant.
-        let (deja,): (i64,) = sqlx::query_as(
-            "SELECT COALESCE(sum(montant_centimes), 0)::bigint FROM ent_fin_exception
+        let anterieurs: Vec<(Option<i64>, Option<i32>, String, Option<NaiveDate>, Option<NaiveDate>)> = sqlx::query_as(
+            "SELECT montant_centimes, taux_bps, categorie, du, au FROM ent_fin_exception
               WHERE etablissement_id = $1 AND annee_scolaire = $2 AND statut = 'active' AND decide_par IS NULL
                 AND eleve_id IS NOT DISTINCT FROM $3 AND foyer_id IS NOT DISTINCT FROM $4 AND cree_par = $5",
         )
@@ -1231,9 +1231,32 @@ impl PgEnt {
         .bind(b.eleve_id)
         .bind(b.foyer_id)
         .bind(actor)
-        .fetch_one(&mut *tx)
+        .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        // Un geste antérieur en pourcentage compte pour ce qu'il représente : sinon de petits taux passent sous le seuil.
+        let mut deja = 0_i64;
+        for (montant, taux, categorie, du, au) in anterieurs {
+            deja = deja.saturating_add(match montant {
+                Some(m) => m,
+                None => {
+                    let s = Source {
+                        cle: String::new(),
+                        eleve: b.eleve_id,
+                        foyer: b.foyer_id,
+                        categorie,
+                        montant: None,
+                        taux,
+                        du,
+                        au,
+                        libelle: String::new(),
+                        retiree: false,
+                    };
+                    let p = params_tx(&mut tx, etab).await?;
+                    cible_par_foyer(&mut tx, etab, &p, &annee, &s).await?.values().sum()
+                }
+            });
+        }
         let statut = if direction || poids.saturating_add(deja) <= seuil {
             "active"
         } else {

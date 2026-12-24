@@ -323,9 +323,16 @@ impl PgEnt {
         if !(0..=100_000_000).contains(&b.quotient_centimes) {
             return Err(refus("quotient hors limites"));
         }
+        let direction = self.a_action_etablissement(etab, actor, role, Action::FacturationVoter).await?;
         let mut tx = self.fin_tx(etab).await?;
         verrou_compte(&mut tx, etab, foyer).await?;
         retirer(&mut tx, etab, actor, foyer, &b.annee_scolaire).await?;
+        // Sans tranche imposée : le prix de référence pour mesurer la baisse.
+        let reference = if direction {
+            None
+        } else {
+            crate::finances_ajustements::annee_du_foyer(&mut tx, etab, &b.annee_scolaire, foyer).await?
+        };
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_fin_tranche_imposee (id, etablissement_id, foyer_id, annee_scolaire, quotient_centimes, motif, decide_par)
@@ -341,6 +348,11 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        if !direction {
+            let apres = crate::finances_ajustements::annee_du_foyer(&mut tx, etab, &b.annee_scolaire, foyer).await?;
+            let baisse = reference.zip(apres).map(|(r, a)| r - a);
+            crate::finances_ajustements::exiger_sous_le_seuil(&mut tx, etab, baisse).await?;
+        }
         noter(&mut tx, etab, actor, role, id, foyer, "tranche.imposer").await?;
         tx.commit().await.map_err(db)
     }

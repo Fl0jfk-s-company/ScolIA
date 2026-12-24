@@ -2302,13 +2302,14 @@ async fn tranche_imposee_appliquee_au_calcul() {
     .execute(ent.pool_verif())
     .await
     .unwrap();
-    ent.imposer_tranche_for_actor(etab, u, r, f, &TrancheImposeeBody {
+    let exceptionnelle = TrancheImposeeBody {
         annee_scolaire: ANNEE.into(),
         quotient_centimes: 0,
         motif: "Situation exceptionnelle".into(),
-    })
-    .await
-    .unwrap();
+    };
+    // La baisse dépasse le seuil : la comptabilité seule ne peut pas l'imposer, la direction si.
+    assert!(ent.imposer_tranche_for_actor(etab, u, r, f, &exceptionnelle).await.is_err(), "seuil contourné");
+    ent.imposer_tranche_for_actor(etab, c.direction.user_id, "direction", f, &exceptionnelle).await.unwrap();
     facturer(&ent, etab, enfant).await.unwrap();
     let total: i64 = lignes(&ent, etab, f).await.iter().map(|l| l.1).sum();
     assert_eq!(total, 100_000);

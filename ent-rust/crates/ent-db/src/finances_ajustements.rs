@@ -88,6 +88,109 @@ pub(crate) async fn foyers_sans_accord(
 
 const SQL_NOM_FOYER: &str = "COALESCE(NULLIF(btrim(fo.libelle), ''), 'Foyer ' || left(fo.id::text, 8))";
 
+/// Ce que l'année coûterait à chaque foyer pour cet élève, sans rien poser. `None` : le calcul n'aboutit pas.
+async fn annee_par_foyer(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    annee: &str,
+    eleve: Uuid,
+) -> Result<Option<BTreeMap<Uuid, i64>>, EntDbError> {
+    let mut sp = conn.begin().await.map_err(db)?;
+    let lignes =
+        crate::finances::lignes_annuelles(&mut sp, etab, annee, eleve, None, None, &format!("annuel:{annee}")).await?;
+    sp.rollback().await.map_err(db)?;
+    Ok(lignes.ok().map(|l| {
+        let mut t = BTreeMap::new();
+        for x in l {
+            *t.entry(x.foyer_id).or_insert(0) += x.unitaire * i64::from(x.quantite);
+        }
+        t
+    }))
+}
+
+/// Au-delà du seuil de l'établissement, une baisse est une décision de la direction : la même règle que pour un geste.
+pub(crate) async fn exiger_sous_le_seuil(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    baisse: Option<i64>,
+) -> Result<(), EntDbError> {
+    let (seuil,): (i64,) = sqlx::query_as(
+        "SELECT COALESCE((SELECT exception_seuil_direction_centimes FROM ent_fin_parametres WHERE etablissement_id = $1), 15000)",
+    )
+    .bind(etab)
+    .fetch_one(conn)
+    .await
+    .map_err(db)?;
+    match baisse {
+        Some(b) if b <= seuil => Ok(()),
+        _ => Err(conflit(
+            "cette baisse dépasse le seuil de la direction (ou ne peut pas être mesurée) : la direction doit la saisir",
+        )),
+    }
+}
+
+/// Baisse annuelle que les corrections en cours représentent pour un élève, gestes déjà accordés compris.
+pub(crate) async fn baisse_de_l_eleve(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    annee: &str,
+    eleve: Uuid,
+    actor: Uuid,
+) -> Result<Option<i64>, EntDbError> {
+    let mut sp = conn.begin().await.map_err(db)?;
+    sqlx::query(
+        "UPDATE ent_fin_tarif_force SET retire_le = now(), retire_par = $4
+          WHERE etablissement_id = $1 AND annee_scolaire = $2 AND eleve_id = $3 AND retire_le IS NULL",
+    )
+    .bind(etab)
+    .bind(annee)
+    .bind(eleve)
+    .bind(actor)
+    .execute(&mut *sp)
+    .await
+    .map_err(db)?;
+    let grille = annee_par_foyer(&mut sp, etab, annee, eleve).await?;
+    sp.rollback().await.map_err(db)?;
+    let apres = annee_par_foyer(conn, etab, annee, eleve).await?;
+    let (gestes,): (i64,) = sqlx::query_as(
+        "SELECT COALESCE(sum(montant_centimes), 0)::bigint FROM ent_fin_exception
+          WHERE etablissement_id = $1 AND annee_scolaire = $2 AND eleve_id = $3 AND statut = 'active' AND decide_par IS NULL",
+    )
+    .bind(etab)
+    .bind(annee)
+    .bind(eleve)
+    .fetch_one(conn)
+    .await
+    .map_err(db)?;
+    Ok(grille.zip(apres).map(|(g, a)| {
+        (g.values().sum::<i64>() - a.values().sum::<i64>()).saturating_add(gestes)
+    }))
+}
+
+/// Ce que l'année coûte à un foyer pour les élèves dont il est payeur.
+pub(crate) async fn annee_du_foyer(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    annee: &str,
+    foyer: Uuid,
+) -> Result<Option<i64>, EntDbError> {
+    let eleves: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT eleve_id FROM ent_eleve_lien l
+          WHERE etablissement_id = $1 AND est_payeur AND ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) = $2",
+    )
+    .bind(etab)
+    .bind(foyer)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let mut total = 0;
+    for e in eleves {
+        let Some(t) = annee_par_foyer(conn, etab, annee, e).await? else { return Ok(None) };
+        total += t.get(&foyer).copied().unwrap_or(0);
+    }
+    Ok(Some(total))
+}
+
 /// Ce qui est posé sur les factures de l'année pour un élève, par (article, foyer). Les brouillons de régularisation
 /// sont ignorés : ils sont refaits à chaque préparation.
 async fn facture_par_article(
@@ -327,6 +430,7 @@ impl PgEnt {
         if motif.chars().count() < 3 {
             return Err(invalide("motif obligatoire (3 à 300 caractères)"));
         }
+        let direction = self.a_action_etablissement(etab, actor, role, Action::FacturationVoter).await?;
         let mut tx = self.fin_tx(etab).await?;
         crate::finances::eleve_facturable(&mut tx, etab, b.eleve_id).await?.ok_or_else(introuvable)?;
         let _: (i32,) = sqlx::query_as("SELECT 1 FROM ent_fin_article WHERE etablissement_id = $1 AND id = $2")
@@ -365,6 +469,11 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        if !direction {
+            let baisse = baisse_de_l_eleve(&mut tx, etab, &b.annee_scolaire, b.eleve_id, actor).await?;
+            // La transaction abandonnée ne laisse rien de la correction refusée.
+            exiger_sous_le_seuil(&mut tx, etab, baisse).await?;
+        }
         journaliser_tx(
             &mut tx,
             &Acte::new(etab, Some(actor), role, Chemin::Finances, "tarif.forcer", "tarif")

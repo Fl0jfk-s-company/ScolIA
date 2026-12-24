@@ -19,8 +19,8 @@ use crate::finances_calcul::{self as calcul, TarifCandidat};
 use crate::outbox::Causalite;
 use crate::service::{EntDbError, PgEnt};
 
-/// Vrai si la facture de l'année porte (ou portera) les repas de cet élève.
-async fn au_forfait(conn: &mut PgConnection, etab: Uuid, annee: &str, eleve: Uuid) -> Result<bool, EntDbError> {
+/// `Some(vrai)` si la facture de l'année porte (ou portera) les repas de cet élève ; `None` si on ne peut pas le dire.
+async fn au_forfait(conn: &mut PgConnection, etab: Uuid, annee: &str, eleve: Uuid) -> Result<Option<bool>, EntDbError> {
     let (posee,): (bool,) = sqlx::query_as(
         "SELECT EXISTS (SELECT 1 FROM ent_fac_ligne l
                           JOIN ent_fac_facture f ON f.etablissement_id = l.etablissement_id AND f.id = l.facture_id
@@ -34,7 +34,7 @@ async fn au_forfait(conn: &mut PgConnection, etab: Uuid, annee: &str, eleve: Uui
     .await
     .map_err(db)?;
     if posee {
-        return Ok(true);
+        return Ok(Some(true));
     }
     let mut sp = conn.begin().await.map_err(db)?;
     let prevues = crate::finances::lignes_annuelles(
@@ -48,7 +48,7 @@ async fn au_forfait(conn: &mut PgConnection, etab: Uuid, annee: &str, eleve: Uui
     )
     .await?;
     sp.rollback().await.map_err(db)?;
-    Ok(prevues.is_ok_and(|l| !l.is_empty()))
+    Ok(prevues.ok().map(|l| !l.is_empty()))
 }
 
 impl PgEnt {
@@ -65,6 +65,12 @@ impl PgEnt {
         annee_valide(&b.annee_scolaire)?;
         let annee = b.annee_scolaire.as_str();
         let mut tx = self.fin_tx(etab).await?;
+        // Une préparation à la fois : deux périodes qui se chevauchent, lancées ensemble, factureraient deux fois.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('fin_repas:' || $1::text, 0))")
+            .bind(etab)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         let p = params_tx(&mut tx, etab).await?;
         let cal = p.calendrier(annee).ok_or_else(|| invalide("année scolaire invalide"))?;
         let (an, mois) = cal.mois(0);
@@ -72,8 +78,8 @@ impl PgEnt {
         if b.du > b.au || b.du < debut || b.au > cal.dernier_jour() || (b.au - b.du).num_days() > 100 {
             return Err(invalide("période : 100 jours au plus, à l'intérieur de l'année scolaire"));
         }
-        if b.au > aujourd_hui() {
-            return Err(invalide("la période n'est pas terminée : les repas à venir ne sont pas encore pris"));
+        if b.au >= aujourd_hui() {
+            return Err(invalide("la période doit être terminée : arrêtez-la au plus tard à la veille"));
         }
         let (libelle_article,): (String,) = sqlx::query_as(
             "SELECT libelle FROM ent_fin_article
@@ -97,6 +103,9 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        if pris.len() >= 5000 {
+            return Err(invalide("plus de 5 000 élèves sur la période : choisissez une période plus courte"));
+        }
         let sql = format!(
             "SELECT t.id, t.niveau, t.regime, t.qf_min_centimes, t.qf_max_centimes, t.montant_annuel_centimes,
                     (CASE WHEN t.classe_id IS NULL THEN 0 ELSE 8 END + CASE WHEN t.mef_id IS NULL THEN 0 ELSE 4 END
@@ -152,8 +161,12 @@ impl PgEnt {
                 ecarter(&mut ligne, "Laissé de côté à la main");
             } else if chevauche {
                 ecarter(&mut ligne, "Repas déjà facturés sur une partie de cette période");
-            } else if au_forfait(&mut tx, etab, annee, eleve).await? {
-                ecarter(&mut ligne, "Au forfait : les repas sont sur la facture de l'année");
+            } else {
+                match au_forfait(&mut tx, etab, annee, eleve).await? {
+                    Some(false) => {}
+                    Some(true) => ecarter(&mut ligne, "Au forfait : les repas sont sur la facture de l'année"),
+                    None => ecarter(&mut ligne, "Forfait à vérifier : la facture de l'année ne se calcule pas (payeur ?)"),
+                }
             }
             if ligne.ecarte.is_some() {
                 lignes.push(ligne);
