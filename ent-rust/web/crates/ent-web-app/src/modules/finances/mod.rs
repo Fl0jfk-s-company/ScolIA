@@ -16,9 +16,9 @@ pub mod modele;
 pub use famille::PageFinancesFamille;
 
 use ent_web_api::types_finances::{
-    ArticleBody, AvoirBody, ExecutionBody, ExportComptableBody, ExportPrelevementsBody,
-    FactureDetailDto, FactureResumeDto, GenerationBody, ParametresFinancesBody, PreparationBody,
-    ReglementBody, TarifBody,
+    AjustementLotDto, ArticleBody, AvoirBody, ExecutionBody, ExportComptableBody,
+    ExportPrelevementsBody, FactureDetailDto, FactureResumeDto, GenerationBody,
+    ParametresFinancesBody, PreparationBody, ReglementBody, TarifBody,
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
@@ -454,6 +454,8 @@ fn OngletPrelevements(gestion: Signal<bool>) -> impl IntoView {
     let format = RwSignal::new("pain008".to_string());
     let fichier = RwSignal::new(None::<(String, String)>);
     let ecriture = Ecriture::nouveau(recharger);
+    // Retraits et réductions montrés avant le fichier : un second clic les confirme.
+    let ecarts = RwSignal::new(Vec::<AjustementLotDto>::new());
     let preparer = Callback::new(move |_| {
         let Some(d) = date(&date_exec.get_untracked()) else {
             return ecriture
@@ -476,12 +478,21 @@ fn OngletPrelevements(gestion: Signal<bool>) -> impl IntoView {
         };
         let f = format.get_untracked();
         ecriture.lancer(async move {
-            let contenu = session::client()
-                .exporter_prelevements(&ExportPrelevementsBody {
-                    date_execution: d,
-                    format: Some(f.clone()),
-                })
-                .await?;
+            let demande = ExportPrelevementsBody {
+                date_execution: d,
+                format: Some(f.clone()),
+            };
+            let trouves = session::client().controler_lot(&demande).await?;
+            if trouves != ecarts.get_untracked() {
+                let n = trouves.len();
+                ecarts.set(trouves);
+                if n > 0 {
+                    return Ok(format!(
+                        "{n} ligne(s) à retirer ou réduire : vérifiez la liste, puis cliquez de nouveau sur « Exporter le fichier »."
+                    ));
+                }
+            }
+            let contenu = session::client().exporter_prelevements(&demande).await?;
             let (mime, ext) = if f == "csv" {
                 ("text/csv", "csv")
             } else {
@@ -530,6 +541,15 @@ fn OngletPrelevements(gestion: Signal<bool>) -> impl IntoView {
                     <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=executer>"Constater l'exécution"</Bouton>
                 </div>
                 <RetourEcriture ecriture=ecriture/>
+                {move || (!ecarts.get().is_empty()).then(|| view! {
+                    <ul aria-label="Lignes retirées ou réduites">
+                        {ecarts.get().into_iter().map(|e| view! {
+                            <li>{format!("{}, facture {} : {} au lieu de {}", e.foyer, e.facture_numero,
+                                if e.nouveau_centimes == 0 { "retiré".to_string() } else { euros(e.nouveau_centimes) },
+                                euros(e.montant_centimes))}</li>
+                        }).collect_view()}
+                    </ul>
+                })}
                 {move || fichier.get().map(|(href, nom)| view! {
                     <p><a href=href download=nom.clone()>{format!("Enregistrer {nom}")}</a></p>
                 })}

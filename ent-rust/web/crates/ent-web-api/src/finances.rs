@@ -115,6 +115,19 @@ impl ApiClient {
         .await
     }
 
+    /// Lignes que la création du fichier retirera ou réduira.
+    pub async fn controler_lot(
+        &self,
+        b: &ExportPrelevementsBody,
+    ) -> Result<Vec<AjustementLotDto>, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/finances/prelevements/controle",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
     /// Fichier de prélèvements (pain.008 XML ou CSV) : contenu brut.
     pub async fn exporter_prelevements(
         &self,

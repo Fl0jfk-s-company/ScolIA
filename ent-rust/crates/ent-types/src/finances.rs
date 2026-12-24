@@ -372,6 +372,17 @@ pub struct PrelevementDto {
     pub motif_rejet: Option<String>,
 }
 
+/// Ligne d'un lot à retirer (`nouveau_centimes` nul) ou à réduire : la famille a réglé ou reçu un avoir depuis la
+/// préparation.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AjustementLotDto {
+    pub prelevement_id: Uuid,
+    pub foyer: String,
+    pub facture_numero: String,
+    pub montant_centimes: i64,
+    pub nouveau_centimes: i64,
+}
+
 /// `POST /finances/prelevements/export` : `format` `pain008` (défaut) ou `csv`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExportPrelevementsBody {

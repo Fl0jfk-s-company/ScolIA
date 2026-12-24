@@ -57,6 +57,7 @@ pub fn routes() -> Router<AppState> {
         .route("/finances/prelevements", get(prelevements))
         .route("/finances/prelevements/preparer", post(preparer))
         .route("/finances/prelevements/export", post(exporter_prelevements))
+        .route("/finances/prelevements/controle", post(controler_lot))
         .route("/finances/prelevements/execution", post(execution))
         .route("/finances/prelevements/{id}/rejet", post(rejet))
         .route("/finances/rejets", get(rejets))
@@ -422,6 +423,19 @@ async fn preparer(
     Ok(Json(
         st.ent
             .preparer_prelevements_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn controler_lot(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<ExportPrelevementsBody>,
+) -> Result<Json<Vec<ent_types::finances::AjustementLotDto>>, (StatusCode, String)> {
+    Ok(Json(
+        st.ent
+            .controler_lot_for_actor(s.etablissement_id, s.user_id, &s.role, b.date_execution)
             .await
             .map_err(map_db)?,
     ))

@@ -2262,3 +2262,70 @@ async fn repas_au_reel_d_une_periode_par_foyer() {
     let second = ent.repas_periode_for_actor(etab, u, r, &b).await.unwrap();
     assert_eq!((second.total_centimes, second.posees), (0, 0), "{second:?}");
 }
+
+/// Un chèque arrivé après la préparation réduit puis retire la ligne : rien de déjà réglé ne part à la banque.
+#[tokio::test]
+async fn prelevement_reduit_ou_retire_apres_un_reglement() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let (ud, rd) = direction(&c);
+    grille(&ent, &c).await;
+    let creancier = ParametresFinancesBody {
+        crediteur_nom: Some("Lycée de test".into()),
+        crediteur_iban: Some("FR1420041010050500013M02606".into()),
+        crediteur_ics: Some("FR12ZZZ123456".into()),
+        ..Default::default()
+    };
+    ent.modifier_parametres_finances_for_actor(etab, ud, rd, &creancier).await.unwrap();
+    let e = eleve(&ent, etab, "Ines", d(2017, 3, 3), "externe").await;
+    let f = foyer(&ent, etab, "Foyer prélevé").await;
+    payeur_compte(&ent, etab, e, c.parent_lea.user_id, f, 100).await;
+    exec(&ent, "UPDATE ent_fac_sepa_mandat SET statut = 'revoke' WHERE etablissement_id = $1", &[etab]).await;
+    ent.creer_mandat_sepa_for_actor(
+        Role::Compta.as_str(),
+        u,
+        CreerMandatSepa {
+            etablissement_id: etab,
+            foyer_id: f,
+            rum: format!("RUM-{}", &Uuid::new_v4().simple().to_string()[..10]),
+            iban: "FR7630006000011234567890189".into(),
+            bic: None,
+            titulaire: "Parent".into(),
+            signe_at: Utc::now(),
+            actor_user_id: u,
+        },
+    )
+    .await
+    .unwrap();
+    inscription_validee(&ent, etab, e).await;
+    distributeur(&ent, etab).distribuer_tout().await.unwrap();
+    let factures = brouillons(&ent, etab, f, "facture").await;
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures }).await.unwrap();
+    let date = d(2030, 9, 30);
+    ent.preparer_prelevements_for_actor(etab, u, r, &PreparationBody { date_execution: date }).await.unwrap();
+    assert!(ent.controler_lot_for_actor(etab, u, r, date).await.unwrap().is_empty());
+    let prevu = ent.prelevements_for_actor(etab, u, r, None, Some(date)).await.unwrap();
+    let montant: i64 = prevu.iter().filter(|p| p.foyer_id == f).map(|p| p.montant_centimes).sum();
+    assert!(montant > 1_000);
+    let cheque = |m: i64| ReglementBody {
+        foyer_id: f,
+        montant_centimes: m,
+        moyen: "cheque".into(),
+        reference: None,
+        recu_le: None,
+    };
+    ent.enregistrer_reglement_for_actor(etab, u, r, &cheque(1_000)).await.unwrap();
+    let ecarts = ent.controler_lot_for_actor(etab, u, r, date).await.unwrap();
+    assert_eq!(ecarts.iter().map(|x| x.montant_centimes - x.nouveau_centimes).sum::<i64>(), 1_000);
+    ent.enregistrer_reglement_for_actor(etab, u, r, &cheque(montant)).await.unwrap();
+    let ecarts = ent.controler_lot_for_actor(etab, u, r, date).await.unwrap();
+    assert!(ecarts.iter().all(|x| x.nouveau_centimes == 0));
+    let export = ExportPrelevementsBody { date_execution: date, format: Some("csv".into()) };
+    assert!(matches!(
+        ent.exporter_prelevements_for_actor(etab, u, r, &export).await,
+        Err(EntDbError::ConflitDossier(_))
+    ));
+    let apres = ent.prelevements_for_actor(etab, u, r, Some("prevu".into()), Some(date)).await.unwrap();
+    assert!(apres.iter().all(|p| p.foyer_id != f), "ligne retirée du lot");
+}

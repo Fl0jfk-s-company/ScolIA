@@ -191,6 +191,73 @@ struct PrelevementRow {
     created_at: DateTime<Utc>,
 }
 
+/// Lignes prévues d'une date dont le montant dépasse ce qui reste dû, ce qui est déjà parti à la banque compris.
+async fn ecarts_du_lot(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    date: NaiveDate,
+) -> Result<Vec<AjustementLotDto>, EntDbError> {
+    let factures: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT DISTINCT foyer_id, facture_id FROM ent_fac_sepa_prelevement
+          WHERE etablissement_id = $1 AND statut = 'prevu' AND date_execution = $2 AND echeance_id IS NOT NULL
+          ORDER BY foyer_id, facture_id",
+    )
+    .bind(etab)
+    .bind(date)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let mut ecarts = Vec::new();
+    for (foyer, facture) in factures {
+        verrou_foyer(&mut *conn, etab, foyer).await?;
+        let f: FactureRow = sqlx::query_as(&format!("{SELECT_FACTURE} WHERE f.etablissement_id = $1 AND f.id = $2"))
+            .bind(etab)
+            .bind(facture)
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(db)?;
+        let (en_banque,): (i64,) = sqlx::query_as(
+            "SELECT COALESCE(SUM(montant_centimes), 0)::bigint FROM ent_fac_sepa_prelevement
+              WHERE etablissement_id = $1 AND facture_id = $2 AND statut = 'exporte'",
+        )
+        .bind(etab)
+        .bind(facture)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+        let mut budget = if f.statut == "annulee" { 0 } else { (f.reste() - en_banque).max(0) };
+        for (e, couvert) in echeances_couvertes(conn, etab, &f).await? {
+            let lignes: Vec<(Uuid, i64, Option<String>)> = sqlx::query_as(
+                "SELECT p.id, p.montant_centimes, fo.libelle FROM ent_fac_sepa_prelevement p
+                   LEFT JOIN ent_foyer fo ON fo.id = p.foyer_id AND fo.etablissement_id = p.etablissement_id
+                  WHERE p.etablissement_id = $1 AND p.echeance_id = $2 AND p.statut = 'prevu' AND p.date_execution = $3",
+            )
+            .bind(etab)
+            .bind(e.id)
+            .bind(date)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+            for (id, montant, libelle) in lignes {
+                let nouveau = montant.min(e.montant_centimes - couvert).min(budget).max(0);
+                budget -= nouveau;
+                if nouveau != montant {
+                    ecarts.push(AjustementLotDto {
+                        prelevement_id: id,
+                        foyer: libelle
+                            .filter(|s| !s.trim().is_empty())
+                            .unwrap_or_else(|| format!("Foyer {}", &foyer.simple().to_string()[..8])),
+                        facture_numero: f.numero.clone(),
+                        montant_centimes: montant,
+                        nouveau_centimes: nouveau,
+                    });
+                }
+            }
+        }
+    }
+    Ok(ecarts)
+}
+
 const SELECT_PRELEVEMENT: &str = "SELECT p.id, p.foyer_id, fo.libelle AS foyer, p.facture_id, f.numero AS facture_numero,
         p.echeance_id, p.montant_centimes, p.date_execution, p.statut, p.presentation, p.end_to_end_id,
         p.mandat_id, m.rum, m.iban, m.bic, m.titulaire, m.signe_at, p.prenotification_id, p.motif_rejet, p.created_at
@@ -647,6 +714,20 @@ impl PgEnt {
     }
 
     /// Fichier de prélèvements d'une date d'exécution (pré-notifiés seulement).
+    /// Ce que la création du fichier retirera ou réduira, sans rien modifier.
+    pub async fn controler_lot_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        date: NaiveDate,
+    ) -> Result<Vec<AjustementLotDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
+        let mut tx = self.fin_tx(etab).await?;
+        ecarts_du_lot(&mut tx, etab, date).await
+    }
+
     /// Renvoie (contenu, type `pain008` ou `csv`). Les lignes passent à `exporte`.
     pub async fn exporter_prelevements_for_actor(
         &self,
@@ -685,6 +766,31 @@ impl PgEnt {
         } else {
             None
         };
+        // Recontrôle juste avant le fichier : rien de déjà réglé ne part à la banque.
+        let ecarts = ecarts_du_lot(&mut tx, etab, b.date_execution).await?;
+        for e in &ecarts {
+            sqlx::query(
+                "UPDATE ent_fac_sepa_prelevement
+                    SET statut = CASE WHEN $3 = 0 THEN 'annule' ELSE statut END,
+                        montant_centimes = CASE WHEN $3 = 0 THEN montant_centimes ELSE $3 END
+                  WHERE etablissement_id = $1 AND id = $2 AND statut = 'prevu'",
+            )
+            .bind(etab)
+            .bind(e.prelevement_id)
+            .bind(e.nouveau_centimes)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            let geste = if e.nouveau_centimes == 0 { "prelevement.retirer" } else { "prelevement.reduire" };
+            journaliser_tx(
+                &mut tx,
+                &Acte::new(etab, Some(actor), role, Chemin::Finances, geste, "prelevement")
+                    .objet(e.prelevement_id)
+                    .montant(e.montant_centimes - e.nouveau_centimes)
+                    .detail(&format!("facture {} déjà couverte en tout ou partie", e.facture_numero)),
+            )
+            .await?;
+        }
         let rows: Vec<PrelevementRow> = sqlx::query_as(&format!(
             "{SELECT_PRELEVEMENT} WHERE p.etablissement_id = $1 AND p.statut = 'prevu' AND p.date_execution = $2
                AND p.prenotification_id IS NOT NULL AND m.statut = 'actif'
@@ -696,6 +802,8 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if rows.is_empty() {
+            // Les retraits restent acquis même quand il ne reste rien à envoyer.
+            tx.commit().await.map_err(db)?;
             return Err(conflit(
                 "aucun prélèvement pré-notifié à exporter pour cette date",
             ));
