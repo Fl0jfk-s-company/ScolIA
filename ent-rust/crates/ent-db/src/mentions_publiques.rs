@@ -129,6 +129,16 @@ impl PgEnt {
         let p = profil(&mut tx, a.etablissement_id).await?;
         tx.commit().await.map_err(db)?;
         let manquants = manquants(&saisie, &p);
+        // Texte visible de tous : qui l'a changé et quand reste au journal.
+        self.audit_compte(
+            a.etablissement_id,
+            a.user_id,
+            a.role,
+            "mentions_publiques_modifiees",
+            "Mentions légales et confidentialité modifiées",
+            serde_json::json!({ "version": version }),
+        )
+        .await;
         Ok(MentionsReglageDto {
             saisie,
             version,
@@ -186,6 +196,16 @@ impl PgEnt {
         let p = profil(&mut tx, a.etablissement_id).await?;
         tx.commit().await.map_err(db)?;
         let manquants = manquants(&saisie, &p);
+        // Texte visible de tous : qui l'a changé et quand reste au journal.
+        self.audit_compte(
+            a.etablissement_id,
+            a.user_id,
+            a.role,
+            "mentions_publiques_modifiees",
+            "Mentions légales et confidentialité modifiées",
+            serde_json::json!({ "version": version }),
+        )
+        .await;
         Ok(MentionsReglageDto {
             saisie,
             version,

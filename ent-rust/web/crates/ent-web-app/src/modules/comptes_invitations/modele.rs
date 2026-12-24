@@ -48,6 +48,7 @@ pub fn libelle_etat(l: &CompteEnAttenteDto) -> &'static str {
         "a_envoyer" => "À inviter",
         "recent" => "Lien envoyé il y a moins de 24 h",
         "adresse_manquante" => "Adresse e-mail manquante",
+        "adresse_responsable" => "Adresse d'un responsable : saisir celle de l'élève",
         _ => "À vérifier",
     }
 }
@@ -89,6 +90,7 @@ pub fn bilan(resultats: &[ResultatInvitationDto], non_tentees: usize) -> String 
         ("recente", "déjà envoyée(s) depuis moins de 24 h"),
         ("deja_active", "compte(s) déjà activé(s)"),
         ("adresse_manquante", "sans adresse e-mail"),
+        ("adresse_responsable", "à l'adresse d'un responsable"),
         ("refusee", "non autorisée(s)"),
         ("echec", "en échec (à retenter)"),
     ] {

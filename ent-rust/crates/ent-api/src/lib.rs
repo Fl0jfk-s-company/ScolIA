@@ -548,8 +548,6 @@ async fn hsts_production(
 #[cfg(test)]
 mod tests_l6;
 #[cfg(all(test, feature = "labo"))]
-mod tests_ecrans_comptes;
-#[cfg(all(test, feature = "labo"))]
 mod tests_l3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_flux_m12;

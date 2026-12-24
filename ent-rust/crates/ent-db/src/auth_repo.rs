@@ -667,6 +667,13 @@ impl PgAuthRepo {
         .execute(&self.pool)
         .await
         .map_err(|_| AuthError::InvalidCredentials)?;
+        // Une connexion réussie, quelle qu'en soit la voie (mot de passe, passkey, SSO), active le compte pour de bon :
+        // il ne doit pas revenir « en attente » quand ses sessions sont purgées.
+        sqlx::query("UPDATE ent_user SET activation_attendue = false WHERE id = $1 AND activation_attendue")
+            .bind(user_id)
+            .execute(&self.pool)
+            .await
+            .map_err(|_| AuthError::InvalidCredentials)?;
 
         Ok(SessionInfo {
             session_id,

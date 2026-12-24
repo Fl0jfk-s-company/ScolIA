@@ -9,4 +9,6 @@ UPDATE ent_user u SET activation_attendue = true
  WHERE NOT u.activation_attendue
    AND EXISTS (SELECT 1 FROM ent_eleve_invitation i WHERE i.activated_user_id = u.id)
    AND NOT EXISTS (SELECT 1 FROM ent_session s WHERE s.user_id = u.id)
-   AND NOT EXISTS (SELECT 1 FROM ent_passkey_credential p WHERE p.user_id = u.id);
+   AND NOT EXISTS (SELECT 1 FROM ent_passkey_credential p WHERE p.user_id = u.id)
+   -- Mot de passe déjà choisi par un lien, sessions purgées depuis : ce compte a servi.
+   AND NOT EXISTS (SELECT 1 FROM ent_password_reset r WHERE r.user_id = u.id AND r.used_at IS NOT NULL);

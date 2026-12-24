@@ -6,7 +6,8 @@
 //!
 //! Garanties : rien n'est envoyé sans demande explicite de lignes précises ; un lien parti depuis moins de 24 h n'est
 //! pas renvoyé ; un élève en confidentialité renforcée n'apparaît que pour qui peut le voir ; les personnes
-//! marquées « ne pas solliciter » sont écartées ; un échec n'arrête pas les autres lignes.
+//! marquées « ne pas solliciter », les accès fermés ou suspendus sont écartés ; un élève n'est jamais invité à
+//! l'adresse d'un de ses responsables ; un échec n'arrête pas les autres lignes.
 
 use chrono::{DateTime, Duration, Utc};
 use domain_eleve::InviterCompteEleve;
@@ -37,11 +38,16 @@ const ATTENTE_SQL: &str = "
              WHERE user_id = u.id AND used_at IS NULL
              ORDER BY created_at DESC LIMIT 1) r ON true
      WHERE m.etablissement_id = $1 AND u.activation_attendue
+       AND ent_acces_ouvert(u.id, $1)
+       AND NOT EXISTS (SELECT 1 FROM eleve_compte_suspendu cs
+                        WHERE cs.etablissement_id = $1 AND cs.user_id = u.id)
        AND ($2::uuid[] IS NULL OR u.id = ANY($2))
        AND NOT EXISTS (SELECT 1 FROM ent_passkey_credential p WHERE p.user_id = u.id)
        AND NOT EXISTS (SELECT 1 FROM ent_session s WHERE s.user_id = u.id)
        AND NOT EXISTS (SELECT 1 FROM ent_personne pe
-                        WHERE pe.etablissement_id = $1 AND pe.user_id = u.id AND pe.ne_pas_solliciter)
+                         JOIN ent_personne_reserve pr
+                           ON pr.etablissement_id = pe.etablissement_id AND pr.personne_id = pe.id
+                        WHERE pe.etablissement_id = $1 AND pe.user_id = u.id AND pr.ne_pas_solliciter)
      ORDER BY lower(coalesce(u.display_name, u.email)), u.id
      LIMIT $3";
 
@@ -52,6 +58,13 @@ pub fn est_recent(dernier: Option<DateTime<Utc>>, maintenant: DateTime<Utc>) -> 
 
 fn est_direction(role: &str) -> bool {
     matches!(Role::parse(role), Some(Role::Admin | Role::Direction))
+}
+
+/// Adresse à laquelle inviter un élève.
+enum Adresse {
+    Personnelle(String),
+    DUnResponsable,
+    Manquante,
 }
 
 struct Attente {
@@ -92,16 +105,21 @@ impl PgEnt {
             .collect())
     }
 
-    /// Adresse personnelle connue de l'élève (sa fiche « personne »), jamais celle d'un responsable.
-    async fn adresse_de_l_eleve(
-        &self,
-        etab: Uuid,
-        eleve: Uuid,
-    ) -> Result<Option<String>, EntDbError> {
+    /// Adresse personnelle connue de l'élève (sa fiche « personne »). Une adresse qui est aussi celle d'un de ses
+    /// responsables n'est jamais utilisée : ce responsable activerait le compte de l'enfant.
+    async fn adresse_de_l_eleve(&self, etab: Uuid, eleve: Uuid) -> Result<Adresse, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let l: Option<(Option<String>, bool)> = sqlx::query_as(
-            "SELECT email, ne_pas_solliciter FROM ent_personne
-              WHERE etablissement_id = $1 AND eleve_id = $2 AND fusionnee_dans IS NULL",
+        let l: Option<(Option<String>, bool, bool)> = sqlx::query_as(
+            "SELECT pe.email,
+                    EXISTS (SELECT 1 FROM ent_personne_reserve pr
+                             WHERE pr.etablissement_id = $1 AND pr.personne_id = pe.id AND pr.ne_pas_solliciter),
+                    EXISTS (SELECT 1 FROM ent_eleve_lien l
+                              JOIN ent_personne r ON r.etablissement_id = l.etablissement_id AND r.id = l.personne_id
+                              LEFT JOIN ent_user ru ON ru.id = r.user_id
+                             WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND r.id <> pe.id
+                               AND lower(btrim(pe.email)) IN (lower(btrim(r.email)), lower(btrim(ru.email))))
+               FROM ent_personne pe
+              WHERE pe.etablissement_id = $1 AND pe.eleve_id = $2 AND pe.fusionnee_dans IS NULL",
         )
         .bind(etab)
         .bind(eleve)
@@ -109,11 +127,16 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(
-            l.and_then(|(e, refus)| {
-                e.filter(|e| !refus && !e.trim().is_empty() && e.contains('@'))
-            }),
-        )
+        Ok(match l {
+            Some((Some(e), false, responsable)) if e.contains('@') => {
+                if responsable {
+                    Adresse::DUnResponsable
+                } else {
+                    Adresse::Personnelle(e.trim().to_string())
+                }
+            }
+            _ => Adresse::Manquante,
+        })
     }
 
     /// Le compte élève visé est-il visible de l'acteur (confidentialité renforcée) ?
@@ -184,18 +207,17 @@ impl PgEnt {
         // La liste des élèves sans compte est servie par lots de cent.
         tronquee |= sans.len() >= 100;
         for e in sans {
-            let courriel = self.adresse_de_l_eleve(etab, e.id).await?;
+            let (courriel, etat) = match self.adresse_de_l_eleve(etab, e.id).await? {
+                Adresse::Personnelle(c) => (Some(c), "a_envoyer"),
+                Adresse::DUnResponsable => (None, "adresse_responsable"),
+                Adresse::Manquante => (None, "adresse_manquante"),
+            };
             lignes.push(CompteEnAttenteDto {
                 genre: GenreEnAttente::EleveSansCompte,
                 id: e.id,
                 nom: format!("{} {}", e.prenom, e.nom).trim().to_string(),
                 profil: Role::Eleve.as_str().to_string(),
-                etat: if courriel.is_some() {
-                    "a_envoyer"
-                } else {
-                    "adresse_manquante"
-                }
-                .to_string(),
+                etat: etat.to_string(),
                 courriel,
                 dernier_envoi: None,
                 lien_expire_le: None,
@@ -267,8 +289,10 @@ impl PgEnt {
         {
             return Ok("refusee");
         }
-        let Some(adresse) = self.adresse_de_l_eleve(etab, eleve).await? else {
-            return Ok("adresse_manquante");
+        let adresse = match self.adresse_de_l_eleve(etab, eleve).await? {
+            Adresse::Personnelle(a) => a,
+            Adresse::DUnResponsable => return Ok("adresse_responsable"),
+            Adresse::Manquante => return Ok("adresse_manquante"),
         };
         let cmd = InviterCompteEleve {
             etablissement_id: etab,

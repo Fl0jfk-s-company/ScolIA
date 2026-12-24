@@ -93,7 +93,12 @@ fn origine_stockage(get: impl Fn(&str) -> Option<String>) -> Option<String> {
                 .all(|c| c.is_ascii_alphanumeric() || "-.:_".contains(c))
     };
     // Rien d'autre qu'un hôte simple n'entre dans l'en-tête.
-    if !matches!(schema, "https" | "http") || !sur(hote) || !sur(&seau) {
+    let labo = var("ENT_ENV").is_some_and(|e| {
+        matches!(e.to_ascii_lowercase().as_str(), "lab" | "labo" | "test" | "dev")
+    });
+    // En clair seulement en labo : jamais de fichier d'élève envoyé sans chiffrement.
+    let schema_admis = schema == "https" || (labo && schema == "http");
+    if !schema_admis || !sur(hote) || !sur(&seau) {
         return None;
     }
     let virtuel = var("ENT_OBJECT_S3_VIRTUAL_HOST")
@@ -101,7 +106,8 @@ fn origine_stockage(get: impl Fn(&str) -> Option<String>) -> Option<String> {
     Some(if virtuel {
         format!("{schema}://{seau}.{hote}")
     } else {
-        format!("{schema}://{hote}")
+        // Style « chemin » : l'hôte sert aussi les seaux des autres, on borne au nôtre.
+        format!("{schema}://{hote}/{seau}/")
     })
 }
 
@@ -415,7 +421,7 @@ mod tests_stockage {
         assert_eq!(avec(&[]), None);
         assert_eq!(
             avec(&[("ENT_OBJECT_S3_BUCKET", "b")]).as_deref(),
-            Some("https://s3.fr-par.scw.cloud")
+            Some("https://s3.fr-par.scw.cloud/b/")
         );
         assert_eq!(
             avec(&[
@@ -431,6 +437,15 @@ mod tests_stockage {
                 ("ENT_OBJECT_S3_ENDPOINT", "https://x.fr; script-src *")
             ]),
             None
+        );
+        let clair = [
+            ("ENT_OBJECT_S3_BUCKET", "b"),
+            ("ENT_OBJECT_S3_ENDPOINT", "http://127.0.0.1:9000"),
+        ];
+        assert_eq!(avec(&clair), None);
+        assert_eq!(
+            avec(&[clair[0], clair[1], ("ENT_ENV", "lab")]).as_deref(),
+            Some("http://127.0.0.1:9000/b/")
         );
     }
 }
