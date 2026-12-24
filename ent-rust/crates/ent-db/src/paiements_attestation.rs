@@ -83,8 +83,9 @@ fn empreinte(numero: &str, foyer: Uuid, t: &str, eleve: Option<Uuid>, debut: Nai
 /// Foyers dont `user` est payeur (lien payeur, ou élève majeur payeur de son propre compte).
 async fn foyers_payeur(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<Vec<Uuid>, EntDbError> {
     let mut f: Vec<Uuid> = sqlx::query_as::<_, (Uuid,)>(
-        "SELECT DISTINCT l.foyer_id FROM ent_eleve_lien_actif l
-          WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.est_payeur AND l.foyer_id IS NOT NULL",
+        // Comptes réglés par la personne (`ent_fin_payeur_compte`, droits des parents §4) : l'attestation de paiement reste au payeur,
+        // elle n'est pas partagée avec l'autre adulte du foyer.
+        "SELECT DISTINCT foyer_id FROM ent_fin_payeur_compte WHERE etablissement_id = $1 AND user_id = $2",
     )
     .bind(etab)
     .bind(user)

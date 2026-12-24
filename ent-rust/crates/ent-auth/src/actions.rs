@@ -2594,6 +2594,14 @@ impl Action {
         Self::TOUTES.into_iter().find(|a| a.code() == s.trim())
     }
 
+    /// Secret professionnel ou protection de l'enfance (santé, psychologue, suivi social, accompagnement) : personne ne
+    /// se l'accorde à soi-même, pas même l'administrateur (audit du 2026-12-22, 01-03 et sante-03).
+    pub fn est_secret_professionnel(self) -> bool {
+        let c = self.code();
+        ["sante.", "psy.", "suivi.", "accompagnement.", "amenagements."].iter().any(|p| c.starts_with(p))
+            || self == Self::DocumentsLireSante
+    }
+
     /// Actions de SAISIE de l'enseignant (lot P4) : avec la portée « mes élèves par l'enseignement »,
     /// seule une intervention qui saisit EFFECTIVEMENT (titulaire hors suppléance, co-enseignant,
     /// suppléant) ouvre le droit ; un assistant ou un intervenant lit sans saisir.

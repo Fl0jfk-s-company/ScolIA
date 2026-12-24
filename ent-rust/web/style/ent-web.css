@@ -8,6 +8,7 @@
 @import "absences-personnels.css";
 @import "achats.css";
 @import "pieces.css";
+@import "absences-rattrapages.css";
 @import "eleves-qualite.css";
 @import "tableau-vs.css";
 @import "eleves.css";
@@ -15,7 +16,10 @@
 @import "paie-mon-espace.css";
 @import "personnels-moi.css";
 @import "personnels-missions.css";
+@import "personnels-types-mission.css";
+@import "personnels-equipes.css";
 @import "personnels-annuaire.css";
+@import "personnels-arrivee.css";
 @import "personnels-depart.css";
 @import "personnels-repartition.css";
 @import "inclusion.css";
@@ -27,6 +31,10 @@
 @import "rgpd-droits.css";
 @import "discipline.css";
 @import "evaluations-pilotage.css";
+@import "evaluations-externes.css";
+@import "evaluations-bareme.css";
+@import "evaluations-cohabitation.css";
+@import "evaluations-appreciations.css";
 @import "evaluations-secretariat.css";
 @import "examens.css";
 @import "cahier-exercices.css";

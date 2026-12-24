@@ -277,21 +277,33 @@ async fn scenario(m: &Monde) -> Value {
             m.appel("POST", &format!("/facturation/sepa/mandats/{a_revoquer}/revoquer"), Some(&dir), None).await;
         }
     }
-    let rep = m
-        .appel(
-            "POST",
-            "/facturation/sepa/mandats",
-            Some(&dir),
-            Some(&json!({
-                "foyer_id": m.a.objets.foyer,
-                "iban": "FR7630006000011234567890189",
-                "bic": "AGRIFRPP",
-                "titulaire": "Scénario d'or"
-            })),
+    // 07-01 (audit du 2026-12-22) : la route ne crée plus de mandat actif d'un seul geste. Le mandat du scénario est posé
+    // par le service, comme ceux de la reprise.
+    let iban = json!({ "foyer_id": m.a.objets.foyer, "iban": "FR7630006000011234567890189", "bic": "AGRIFRPP", "titulaire": "Scénario d'or" });
+    let rep = m.appel("POST", "/facturation/sepa/mandats", Some(&dir), Some(&iban)).await;
+    note("mandat_creer", json!(rep.statut.as_u16()));
+    let ent = ent_db::PgEnt::connect(&std::env::var("ENT_DATABASE_URL").expect("base de test")).await.expect("connexion");
+    let acteur = m.a.user_ids[&Direction];
+    let mandat = ent
+        .creer_mandat_sepa_for_actor(
+            "direction",
+            acteur,
+            domain_eleve::CreerMandatSepa {
+                etablissement_id: m.a.objets.etab,
+                foyer_id: m.a.objets.foyer,
+                rum: String::new(),
+                iban: "FR7630006000011234567890189".into(),
+                bic: Some("AGRIFRPP".into()),
+                titulaire: "Scénario d'or".into(),
+                signe_at: chrono::Utc::now(),
+                actor_user_id: acteur,
+            },
         )
-        .await;
-    note("mandat_creer", objet(&mut n, &rep));
-    let mandat = id_de(&rep, "mandat", &["id"]);
+        .await
+        .expect("mandat du scénario")
+        .id;
+    // Son identifiant garde le rang qu'il avait dans l'enregistrement.
+    n.texte(&mandat.to_string());
     let rep = m.appel("GET", "/facturation/sepa/mandats", Some(&dir), None).await;
     note("mandats_liste", forme_liste(&rep));
     let rep = m.appel("GET", "/facturation/sepa/mandats", Some(&parent), None).await;
