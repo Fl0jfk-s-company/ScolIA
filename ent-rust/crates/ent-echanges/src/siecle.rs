@@ -231,7 +231,7 @@ fn cp1252(b: u8, iso15: bool) -> char {
 // Lecture XML
 // ---------------------------------------------------------------------------------------
 
-fn analyser(contenu: &str) -> Result<Document<'_>, ErreurSiecle> {
+pub(crate) fn analyser(contenu: &str) -> Result<Document<'_>, ErreurSiecle> {
     let options = ParsingOptions {
         allow_dtd: false,
         nodes_limit: NOEUDS_MAX,
@@ -249,12 +249,12 @@ fn analyser(contenu: &str) -> Result<Document<'_>, ErreurSiecle> {
     })
 }
 
-fn nom_est(n: &Node, nom: &str) -> bool {
+pub(crate) fn nom_est(n: &Node, nom: &str) -> bool {
     n.is_element() && n.tag_name().name() == nom
 }
 
 /// Valeur d'un champ porté par une balise enfant **ou** un attribut (forme tolérée).
-fn champ(n: &Node, nom: &str) -> Option<String> {
+pub(crate) fn champ(n: &Node, nom: &str) -> Option<String> {
     let v = n
         .children()
         .find(|c| nom_est(c, nom))
@@ -264,7 +264,7 @@ fn champ(n: &Node, nom: &str) -> Option<String> {
     (!v.is_empty()).then(|| v.to_string())
 }
 
-fn premier_texte(doc: &Document, nom: &str) -> Option<String> {
+pub(crate) fn premier_texte(doc: &Document, nom: &str) -> Option<String> {
     doc.descendants()
         .find(|n| nom_est(n, nom))
         .and_then(|n| n.text())
@@ -272,7 +272,7 @@ fn premier_texte(doc: &Document, nom: &str) -> Option<String> {
         .filter(|t| !t.is_empty())
 }
 
-fn millesime(libelle: &str) -> Option<i32> {
+pub(crate) fn millesime(libelle: &str) -> Option<i32> {
     // « 2026 », « 2026-2027 », « 2026/2027 » → 2026.
     let debut: String = libelle.chars().take_while(char::is_ascii_digit).collect();
     let a: i32 = debut.parse().ok()?;

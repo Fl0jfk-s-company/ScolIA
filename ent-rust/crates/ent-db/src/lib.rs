@@ -441,6 +441,18 @@ mod tests_rgpd_g3a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_g5;
 #[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g6a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g6b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g6c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g10;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g11;
+#[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_g3a_correctifs;
 #[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_g9;
@@ -785,6 +797,13 @@ pub(crate) use ent_db_noyau::oidc_repo;
 mod pra;
 pub mod conservation;
 pub mod conservation_regles;
+pub mod conservation_moteur;
+pub mod conservation_sortie;
+pub mod conservation_ports_ent;
+pub mod conservation_effacement;
+pub mod conservation_lots;
+pub mod conservation_execution;
+pub mod conservation_fin;
 pub mod droits_demandes;
 pub mod conformite_aipd;
 pub mod droits_extrait;
