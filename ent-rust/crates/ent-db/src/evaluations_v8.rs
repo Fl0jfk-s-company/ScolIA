@@ -37,6 +37,7 @@ use crate::evaluations_v1::{
     moyennes_tx, periode_eleve_tx, regles_tx, types_v1, Attendu, EcrireResultat, MoyennesEleve,
     PeriodeEleve, SourceResultat,
 };
+use crate::evaluations_bulletin::{bulletins_de_classe_tx, signaler_bulletins_a_refaire_tx};
 use crate::evaluations_v3::types_v3;
 use crate::evaluations_v3_eval::{publier_auto, publier_evt_sys};
 use crate::outbox::Publier;
@@ -550,9 +551,11 @@ async fn finaliser_arret_tx(
     cp: &ClassePeriode,
     par: Option<Uuid>,
     maintenant: DateTime<Utc>,
-) -> Result<(i64, i32, String), EntDbError> {
+) -> Result<(i64, i32, String, Vec<(Uuid, Uuid)>), EntDbError> {
     let evaluations = evaluations_classe_tx(tx, etab, cp).await?;
     let mut publiees = 0i64;
+    // Classes déjà arrêtées dont cette publication change la moyenne.
+    let mut reprises = Vec::new();
     // Contre-revue V8, E1 (défaut prudent, D-069) : une évaluation dont le public compte une autre classe encore
     // ouverte n'est pas publiée par cet arrêt : ses familles la verraient avant la date d'arrêt de leur classe (R-V7).
     // Elle le sera à l'arrêt de la dernière classe de son public ; les instantanés des classes déjà arrêtées sont alors
@@ -575,13 +578,20 @@ async fn finaliser_arret_tx(
         .flatten();
         publier_auto(tx, etab, e.evaluation_id, maintenant, "publiee_auto_arret").await?;
         publier_evt_sys(tx, etab, types_v3::EVALUATION_PUBLIEE, e.evaluation_id, auteur).await?;
-        reprendre_instantanes_tx(tx, etab, e.evaluation_id, Some(cp.classe_id), par, "évaluation partagée publiée").await?;
+        for (classe, periode) in
+            reprendre_instantanes_tx(tx, etab, e.evaluation_id, Some(cp.classe_id), par, "évaluation partagée publiée").await?
+        {
+            if !bulletins_de_classe_tx(tx, etab, classe, periode).await?.is_empty() {
+                signaler_bulletins_a_refaire_tx(tx, etab, classe, par, maintenant).await?;
+                reprises.push((classe, periode));
+            }
+        }
         publiees += 1;
     }
     let premiere = derniere_version_tx(tx, etab, cp).await?.is_none();
     let motif = (!premiere).then_some("nouvel arrêt des notes");
     let (v, emp, _) = prendre_instantane_tx(tx, etab, cp, par, motif, true).await?;
-    Ok((publiees, v, emp))
+    Ok((publiees, v, emp, reprises))
 }
 
 async fn refermer_reouverture_tx(
@@ -1253,6 +1263,7 @@ impl PgEnt {
         let classes = classes_du_geste(&body.classes)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut out = Vec::new();
+        let mut a_refaire = Vec::new();
         for c in classes {
             let cp = classe_periode_tx(&mut tx, etab, periode, c, true).await?;
             if cp.etat != "ouverte" {
@@ -1261,7 +1272,8 @@ impl PgEnt {
             changer_etat_tx(&mut tx, etab, &cp, "notes_arretees", "geste", Some(acteur), "arrêt des notes").await?;
             refermer_reouverture_tx(&mut tx, etab, &cp, "geste").await?;
             let cp = ClassePeriode { etat: "notes_arretees".into(), ..cp };
-            let (publiees, v, emp) = finaliser_arret_tx(&mut tx, etab, &cp, Some(acteur), maintenant).await?;
+            let (publiees, v, emp, reprises) = finaliser_arret_tx(&mut tx, etab, &cp, Some(acteur), maintenant).await?;
+            a_refaire.extend(reprises);
             out.push(GesteClasseDto {
                 classe_id: c,
                 etat: cp.etat.clone(),
@@ -1271,6 +1283,21 @@ impl PgEnt {
             });
         }
         tx.commit().await.map_err(db)?;
+        // Bulletins pas encore publiés : refaits tout de suite (la génération clôt la tâche). Publiés : la tâche reste, la
+        // direction décide de la nouvelle version.
+        for (classe, p) in a_refaire {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let publies = bulletins_de_classe_tx(&mut tx, etab, classe, p).await?.iter().any(|(_, publie)| *publie);
+            tx.rollback().await.map_err(db)?;
+            if !publies {
+                if let Err(e) = self
+                    .eva_refaire_bulletins(etab, acteur, role, &[(classe, p)], "Évaluation partagée publiée après l'arrêt")
+                    .await
+                {
+                    tracing::warn!("bulletins à générer de nouveau, tâche laissée ouverte : {e}");
+                }
+            }
+        }
         Ok(out)
     }
 
@@ -2248,7 +2275,7 @@ impl PgEnt {
                 if cp.etat != "notes_arretees" || !encore {
                     return Ok::<_, EntDbError>(None);
                 }
-                let (publiees, _, _) = finaliser_arret_tx(&mut tx, etab, &cp, None, maintenant).await?;
+                let (publiees, _, _, _) = finaliser_arret_tx(&mut tx, etab, &cp, None, maintenant).await?;
                 Ok(Some(publiees))
             }
             .await;

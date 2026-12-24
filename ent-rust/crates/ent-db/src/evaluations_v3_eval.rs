@@ -646,7 +646,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let arretees = classes_arretees_tx(&mut tx, etab, evaluation_id).await?;
         let motif_saisi = body.motif.as_deref().map(str::trim).unwrap_or("");
-        let mut reprises = Vec::new();
+        let mut a_refaire = false;
         let ev = sqlx::query(
             "SELECT etat, publiee_le, cree_par, premiere_publiee_le FROM eva_evaluation
               WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
@@ -713,7 +713,8 @@ impl PgEnt {
                     acteur,
                 )
                 .await?;
-                reprises = reprendre_instantanes_tx(&mut tx, etab, evaluation_id, None, Some(acteur), "publication retirée après l'arrêt").await?;
+                reprendre_instantanes_tx(&mut tx, etab, evaluation_id, None, Some(acteur), "publication retirée après l'arrêt").await?;
+                a_refaire = !arretees.is_empty();
             }
             action => {
                 let apres_arret = !arretees.is_empty() && matches!(action, "maintenant" | "programmer");
@@ -768,7 +769,8 @@ impl PgEnt {
                                 acteur,
                             )
                             .await?;
-                            reprises = reprendre_instantanes_tx(&mut tx, etab, evaluation_id, None, Some(acteur), "publication après l'arrêt").await?;
+                            reprendre_instantanes_tx(&mut tx, etab, evaluation_id, None, Some(acteur), "publication après l'arrêt").await?;
+                            a_refaire = !arretees.is_empty();
                         }
                     }
                     "programmer" => {
@@ -868,9 +870,10 @@ impl PgEnt {
             }
         }
         tx.commit().await.map_err(db)?;
-        if !reprises.is_empty() {
+        if a_refaire {
+            let classes: Vec<(Uuid, Uuid)> = arretees.iter().map(|(c, p, _)| (*c, *p)).collect();
             // La publication est faite ; les bulletins déjà produits reçoivent une nouvelle version avec son motif.
-            self.eva_refaire_bulletins(etab, acteur, role, &reprises, &format!("Après l'arrêt des notes : {motif_saisi}"))
+            self.eva_refaire_bulletins(etab, acteur, role, &classes, &format!("Après l'arrêt des notes : {motif_saisi}"))
                 .await
                 .map_err(|e| {
                     tracing::warn!("bulletins non refaits après publication : {e}");

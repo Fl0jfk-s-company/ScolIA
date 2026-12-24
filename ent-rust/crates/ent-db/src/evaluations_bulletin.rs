@@ -818,26 +818,7 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         for (classe, periode) in classes {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-            let (du, au): (NaiveDate, NaiveDate) =
-                sqlx::query_as("SELECT date_debut, date_fin FROM ent_periode WHERE etablissement_id = $1 AND id = $2")
-                    .bind(etab)
-                    .bind(periode)
-                    .fetch_one(&mut *tx)
-                    .await
-                    .map_err(db)?;
-            let eleves: Vec<Uuid> = self.eva_effectif(etab, Some(*classe), None, du, au).await?.into_iter().map(|e| e.0).collect();
-            let periodes: Vec<Uuid> = sqlx::query_scalar(
-                "SELECT DISTINCT b.periode_id FROM ent_bulletin b
-                  WHERE b.etablissement_id = $1 AND ent_periode_de_note_pour_classe($1, b.periode_id, $2) = $3
-                    AND b.eleve_id = ANY($4)",
-            )
-            .bind(etab)
-            .bind(classe)
-            .bind(periode)
-            .bind(&eleves)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+            let periodes: Vec<Uuid> = bulletins_de_classe_tx(&mut tx, etab, *classe, *periode).await?.into_iter().map(|(p, _)| p).collect();
             tx.rollback().await.map_err(db)?;
             for p in periodes {
                 let body = GenererBulletinsBody { classe_id: *classe, periode_id: p, motif: Some(motif.chars().take(500).collect()) };
@@ -963,6 +944,22 @@ impl PgEnt {
             .await?;
             crees.push(id);
         }
+        // La génération vaut pour la tâche « bulletins à générer de nouveau » de la classe.
+        let maintenant = Utc::now();
+        crate::afaire::fermer_tache(
+            &mut tx,
+            &crate::afaire::FermetureTache {
+                etablissement_id: etab,
+                nature: NATURE_A_REFAIRE,
+                objet_id: body.classe_id,
+                destinataire: None,
+                motif: crate::afaire::MotifClotureAfaire::Faite,
+                par_compte_id: Some(acteur),
+                version_source: maintenant.timestamp_micros(),
+                maintenant,
+            },
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         let bulletins = self.eva_bulletins_par_ids(etab, &crees).await?;
         let alertes = self
@@ -1493,6 +1490,67 @@ impl PgEnt {
 const AVERTISSEMENT_NON_PUBLIE: &str = "Les notes non publiées ne sont pas comptées dans cet export.";
 
 /// Nom de fichier sûr : lettres ASCII, chiffres et tirets.
+pub(crate) const NATURE_A_REFAIRE: &str = "evaluations.bulletins_a_refaire";
+
+/// Périodes de notes pour lesquelles des élèves d'une classe ont déjà un bulletin sur cette période de l'année, avec
+/// « l'un d'eux est publié aux familles ».
+pub(crate) async fn bulletins_de_classe_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    classe: Uuid,
+    periode: Uuid,
+) -> Result<Vec<(Uuid, bool)>, EntDbError> {
+    sqlx::query_as(
+        "SELECT b.periode_id, bool_or(b.statut = 'publie') FROM ent_bulletin b
+          WHERE b.etablissement_id = $1 AND ent_periode_de_note_pour_classe($1, b.periode_id, $2) = $3
+            AND b.statut IN ('genere', 'publie')
+            AND b.eleve_id IN (SELECT a.eleve_id FROM ent_affectation a, ent_periode p
+                                WHERE a.etablissement_id = $1 AND a.classe_id = $2 AND p.etablissement_id = $1
+                                  AND p.id = $3 AND a.date_debut <= p.date_fin
+                                  AND (a.date_fin IS NULL OR a.date_fin >= p.date_debut))
+          GROUP BY b.periode_id",
+    )
+    .bind(etab)
+    .bind(classe)
+    .bind(periode)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db)
+}
+
+/// Tâche de la direction « bulletins à générer de nouveau » pour une classe dont les moyennes ont changé après coup.
+pub(crate) async fn signaler_bulletins_a_refaire_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    classe: Uuid,
+    par: Option<Uuid>,
+    maintenant: DateTime<Utc>,
+) -> Result<(), EntDbError> {
+    let code: String = sqlx::query_scalar("SELECT code FROM ent_classe WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(classe)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(db)?;
+    crate::afaire::ouvrir_tache(
+        tx,
+        &crate::afaire::OuvertureTache {
+            etablissement_id: etab,
+            nature: NATURE_A_REFAIRE,
+            objet_id: classe,
+            eleve_id: None,
+            valeurs: vec![(crate::afaire::Var::Libelle, code)],
+            destinataires: vec![],
+            echeance_le: None,
+            version_source: maintenant.timestamp_micros(),
+            par_compte_id: par,
+            maintenant,
+        },
+    )
+    .await?;
+    Ok(())
+}
+
 fn nettoyer_nom(s: &str) -> String {
     let n: String = s
         .chars()
