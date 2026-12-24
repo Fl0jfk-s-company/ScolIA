@@ -155,7 +155,13 @@ async fn etat(State(s): State<AppState>, se: EntSession) -> Res<Json<EtatIaDto>>
     } else {
         Vec::new()
     };
+    let formation_a_suivre = s
+        .ent
+        .ia_formation_a_suivre(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map_err(map_db)?;
     Ok(Json(EtatIaDto {
+        formation_a_suivre,
         actif: r.actif,
         modele_branche: mistral().is_some(),
         mention: MENTION.to_string(),
