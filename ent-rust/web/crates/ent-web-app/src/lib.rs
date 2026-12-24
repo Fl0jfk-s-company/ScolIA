@@ -383,6 +383,9 @@ pub fn App() -> impl IntoView {
                         // Socle 21, lot V16 : enseignements externes et contrôle du baccalauréat.
                         <Route path=path!("evaluations/externes") view=modules::evaluations_externes::PageExternes/>
                         <Route path=path!("evaluations/controle-bac") view=modules::evaluations_externes::PageControleBac/>
+                        <Route path=path!("edt/publications") view=modules::edt_publication::PageEdtPublication/>
+                        <Route path=path!("personnels/signature") view=modules::personnels_signature::PagePouvoirsSignature/>
+                        <Route path=path!("structure/salles") view=modules::structure_lieux::PageStructureLieux/>
                         <Route path=path!("referentiel") view=modules::referentiel_admin::PageReferentiel/>
                         <Route path=path!("referentiel/annees") view=modules::referentiel_admin::PageAnnees/>
                         <Route path=path!("referentiel/structure") view=modules::referentiel_admin::PageStructure/>
