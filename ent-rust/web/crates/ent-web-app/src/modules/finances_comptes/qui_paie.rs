@@ -102,6 +102,38 @@ fn Compte(c: CompteEnfantDto, annee: String, ecriture: Ecriture) -> impl IntoVie
             {partage.map(|p| view! { <p class="texte-attenue">{p}</p> })}
             <p class="texte-attenue">{moyen}</p>
             <p>{quotient}</p>
+            {(gerer && c.mandats.len() > 1).then(|| view! {
+                <ul class="fgc-liste" aria-label="Mandat à prélever">
+                    {c.mandats.iter().map(|m| {
+                        let id = m.id;
+                        let texte = format!(
+                            "{} · {} signé le {}",
+                            m.payeur.clone().unwrap_or_else(|| "Payeur non précisé".to_string()),
+                            m.rum,
+                            m.signe_le.format("%d/%m/%Y")
+                        );
+                        let libelle = format!("Prélever ce mandat : {texte}");
+                        let choisir = Callback::new(move |_| ecriture.lancer(async move {
+                            session::client().finances_designer_mandat(foyer, id).await?;
+                            Ok("Mandat désigné : les prochains prélèvements partiront de lui.".to_string())
+                        }));
+                        view! {
+                            <li class="fgc-ligne">
+                                <span>{texte}</span>
+                                {if m.designe {
+                                    view! { <Badge libelle="Prélevé".to_string() ton=TonEtat::Neutre/> }.into_any()
+                                } else {
+                                    view! {
+                                        <Bouton variante=Variante::Secondaire libelle_accessible=libelle on_click=choisir>
+                                            "Prélever celui-ci"
+                                        </Bouton>
+                                    }.into_any()
+                                }}
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+            })}
             {c.manques.into_iter().map(|m| view! {
                 <Badge libelle=format!("Manque : {m}") ton=TonEtat::Avertissement/>
             }).collect_view()}
@@ -284,5 +316,37 @@ pub fn ComptesIncomplets() -> impl IntoView {
                 }}
             })}
         </section>
+    }
+}
+
+/// Case de l'établissement : sur qui compte-t-on le rang de fratrie (réductions).
+#[component]
+pub fn RegleFratrie(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
+    let moteur = use_droits_moteur();
+    let ressource = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().finances_regle_fratrie().await }
+    });
+    view! {
+        {move || ressource.get().and_then(Result::ok).map(|r| {
+            let parametrer = moteur.get().a_etablissement("facturation.parametrer");
+            view! {
+                <section class="fgc-section" aria-labelledby="fgp-fratrie">
+                    <h2 id="fgp-fratrie" class="vs-section-titre">"Rang de fratrie"</h2>
+                    <label class="fgc-case">
+                        <input type="checkbox" prop:checked=r.par_foyer_de_vie disabled=!parametrer
+                            on:change=move |ev| {
+                                let coche = event_target_checked(&ev);
+                                ecriture.lancer(async move {
+                                    session::client().finances_regler_fratrie(coche).await?;
+                                    Ok("Règle de fratrie enregistrée. Elle s'applique aux prochains calculs.".to_string())
+                                });
+                            }/>
+                        " Compter les enfants de tous les comptes d'un même foyer de vie"
+                    </label>
+                    <p class="texte-attenue">"Décochée, le rang se compte sur les enfants payés par le même compte."</p>
+                </section>
+            }
+        })}
     }
 }

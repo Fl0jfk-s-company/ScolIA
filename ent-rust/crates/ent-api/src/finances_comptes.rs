@@ -41,6 +41,8 @@ pub fn routes() -> Router<AppState> {
             "/finances/comptes-debiteurs/{id}/tranche",
             put(imposer_tranche).delete(retirer_tranche),
         )
+        .route("/finances/comptes-debiteurs/{id}/mandat", put(designer_mandat))
+        .route("/finances/regle-fratrie", get(regle_fratrie).put(regler_fratrie))
         .route("/finances/eleves/{id}/designations", post(designer_payeurs))
         .route("/finances/eleves/{id}/payeur-majeur", post(payeur_majeur))
         .route("/finances/famille/designations-a-accepter", get(designations_a_accepter))
@@ -495,6 +497,40 @@ async fn retirer_tranche(
 ) -> Res<StatusCode> {
     st.ent
         .retirer_tranche_for_actor(s.etablissement_id, s.user_id, &s.role, id, &q.annee_scolaire)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn designer_mandat(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DesignationMandatBody>,
+) -> Res<StatusCode> {
+    st.ent
+        .designer_mandat_for_actor(s.etablissement_id, s.user_id, &s.role, id, b.mandat_id)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn regle_fratrie(State(st): State<AppState>, s: EntSession) -> Res<Json<RegleFratrieDto>> {
+    let par_foyer_de_vie = st
+        .ent
+        .regle_fratrie_for_actor(s.etablissement_id, s.user_id, &s.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(RegleFratrieDto { par_foyer_de_vie }))
+}
+
+async fn regler_fratrie(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<RegleFratrieDto>,
+) -> Res<StatusCode> {
+    st.ent
+        .regler_fratrie_for_actor(s.etablissement_id, s.user_id, &s.role, b.par_foyer_de_vie)
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)

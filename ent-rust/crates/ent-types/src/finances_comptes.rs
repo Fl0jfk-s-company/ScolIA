@@ -394,6 +394,9 @@ pub struct CompteEnfantDto {
     pub mode_paiement: String,
     pub rib_connu: bool,
     pub mandats_actifs: i64,
+    /// Les mandats actifs, seulement quand il y en a plusieurs (choix de celui à prélever).
+    #[serde(default)]
+    pub mandats: Vec<MandatChoixDto>,
     pub quotient_saisi: bool,
     pub quotient_centimes: Option<i64>,
     pub tranche_imposee: Option<TrancheImposeeDto>,
@@ -417,4 +420,25 @@ pub struct TrancheImposeeBody {
     pub annee_scolaire: String,
     pub quotient_centimes: i64,
     pub motif: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MandatChoixDto {
+    pub id: Uuid,
+    pub rum: String,
+    pub signe_le: DateTime<Utc>,
+    pub payeur: Option<String>,
+    pub designe: bool,
+}
+
+/// Corps de `PUT /finances/comptes-debiteurs/{foyer}/mandat`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DesignationMandatBody {
+    pub mandat_id: Uuid,
+}
+
+/// `GET` et `PUT /finances/regle-fratrie`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegleFratrieDto {
+    pub par_foyer_de_vie: bool,
 }

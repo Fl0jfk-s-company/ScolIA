@@ -3491,7 +3491,11 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
             "SELECT ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) FROM ent_inscription_responsable r
                JOIN ent_eleve_lien l ON l.personne_id = r.personne_id AND l.etablissement_id = r.etablissement_id
               WHERE r.etablissement_id = $1 AND r.dossier_id = $2 AND r.rang = 1
-                AND l.eleve_id = $3 AND l.foyer_id IS NOT NULL",
+                AND l.eleve_id = $3 AND l.foyer_id IS NOT NULL
+                -- Le mandat engage un payeur : dès qu'un payeur est désigné pour l'enfant, seul l'un d'eux peut signer.
+                AND (l.est_payeur OR NOT EXISTS (SELECT 1 FROM ent_eleve_lien p
+                      WHERE p.etablissement_id = l.etablissement_id AND p.eleve_id = l.eleve_id AND p.est_payeur
+                        AND p.suspendu_le IS NULL))",
         )
         .bind(etab)
         .bind(id)
@@ -3500,7 +3504,7 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         .await
         .map_err(db)?;
         let foyer = foyer
-            .ok_or(conflit("aucun foyer payeur pour ce dossier"))?
+            .ok_or(conflit("aucun foyer payeur pour ce dossier : le mandat se signe par un payeur de l'enfant"))?
             .0;
         let demande_id = Uuid::new_v4();
         let champs = ChampsSensibles::depuis_env();

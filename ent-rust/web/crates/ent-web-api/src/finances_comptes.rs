@@ -7,9 +7,9 @@
 use chrono::NaiveDate;
 use ent_types::finances_comptes::{
     CompteDto, CompteEnfantDto, CompteIncompletDto, ConsequenceDto, DesignationAAccepterDto,
-    GuichetCompteDto, GuichetPayeurDto, JournalLigneDto, PayeursDto, PriseEnChargeDto,
-    RapportAlertesDto, ResultatConsequencesDto, ResultatDesignationDto, TacheDto,
-    TrancheImposeeBody,
+    DesignationMandatBody, GuichetCompteDto, GuichetPayeurDto, JournalLigneDto, PayeursDto,
+    PriseEnChargeDto, RapportAlertesDto, RegleFratrieDto, ResultatConsequencesDto,
+    ResultatDesignationDto, TacheDto, TrancheImposeeBody,
 };
 use serde::Serialize;
 use uuid::Uuid;
@@ -174,6 +174,42 @@ impl ApiClient {
                     "quotient_centimes": quotient_centimes,
                     "parts_x100": parts_x100,
                 })),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// `PUT /finances/comptes-debiteurs/{id}/mandat` : le mandat à prélever.
+    pub async fn finances_designer_mandat(
+        &self,
+        foyer: Uuid,
+        mandat_id: Uuid,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::to_value(DesignationMandatBody { mandat_id })
+            .map_err(|e| ApiError::Decodage(e.to_string()))?;
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Put,
+                &format!("/finances/comptes-debiteurs/{foyer}/mandat"),
+                Some(corps),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// `GET /finances/regle-fratrie`.
+    pub async fn finances_regle_fratrie(&self) -> Result<RegleFratrieDto, ApiError> {
+        self.appel(Methode::Get, "/finances/regle-fratrie", None)
+            .await
+    }
+
+    /// `PUT /finances/regle-fratrie`.
+    pub async fn finances_regler_fratrie(&self, par_foyer_de_vie: bool) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Put,
+                "/finances/regle-fratrie",
+                Some(serde_json::json!({ "par_foyer_de_vie": par_foyer_de_vie })),
             )
             .await?;
         Ok(())

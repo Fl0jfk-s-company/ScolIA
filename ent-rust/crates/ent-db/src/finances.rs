@@ -982,16 +982,22 @@ pub(crate) async fn payeurs_liens(
 
 /// Rang de l'élève dans la fratrie payée par un foyer (aîné = 1), parmi les
 /// élèves actifs ou préinscrits dont ce foyer est payeur.
-async fn rang_fratrie(
+pub(crate) async fn rang_fratrie(
     conn: &mut PgConnection,
     etab: Uuid,
     foyer: Uuid,
     eleve: Uuid,
 ) -> Result<i64, EntDbError> {
+    // Réglage « foyer de vie » (6459) : les enfants de tous les comptes du même foyer comptent, pas seulement ceux du compte.
     let rows: Vec<(Uuid, Option<NaiveDate>)> = sqlx::query_as(
-        "SELECT DISTINCT e.id, e.date_naissance FROM ent_eleve e
+        "WITH r AS (SELECT COALESCE((SELECT fratrie_par_foyer_de_vie FROM ent_fin_parametres WHERE etablissement_id = $1), false) AS vie),
+              vie AS (SELECT DISTINCT x.foyer_id FROM ent_eleve_lien x, r
+                       WHERE r.vie AND x.etablissement_id = $1 AND x.est_payeur AND x.suspendu_le IS NULL AND x.foyer_id IS NOT NULL
+                         AND ent_lien_debiteur(x.etablissement_id, x.id, x.foyer_id) = $2)
+         SELECT DISTINCT e.id, e.date_naissance FROM ent_eleve e
            JOIN ent_eleve_lien l ON l.eleve_id = e.id AND l.etablissement_id = e.etablissement_id
-          WHERE e.etablissement_id = $1 AND ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) = $2 AND l.est_payeur
+          WHERE e.etablissement_id = $1 AND l.est_payeur
+            AND (ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) = $2 OR l.foyer_id IN (SELECT foyer_id FROM vie))
             AND l.suspendu_le IS NULL
             AND (e.status IN ('actif', 'preinscrit') OR e.id = $3)
           ORDER BY e.date_naissance NULLS LAST, e.id",

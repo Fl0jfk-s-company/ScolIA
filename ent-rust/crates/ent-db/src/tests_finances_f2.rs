@@ -2308,3 +2308,67 @@ async fn tranche_imposee_appliquee_au_calcul() {
     let total: i64 = lignes(&ent, etab, f).await.iter().map(|l| l.1).sum();
     assert_eq!(total, 100_000);
 }
+
+/// Rang de fratrie : par compte payeur par défaut, par foyer de vie quand la case est cochée.
+#[tokio::test(flavor = "multi_thread")]
+async fn rang_de_fratrie_par_compte_ou_par_foyer_de_vie() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = direction(&c);
+    let f = foyer(&ent, etab, "Foyer recomposé").await;
+    let (elle, lui) = (c.parent_lea.user_id, c.parent_tom.user_id);
+    let aine = eleve(&ent, etab, "Grand", d(2012, 3, 1), "externe").await;
+    payeur_compte(&ent, etab, aine, elle, f, 100).await;
+    let cadet = eleve(&ent, etab, "Petit", d(2016, 3, 1), "externe").await;
+    payeur_compte(&ent, etab, cadet, lui, f, 100).await;
+    let la = liens_de(&ent, etab, aine).await;
+    let lc = liens_de(&ent, etab, cadet).await;
+    ent.regler_payeurs_for_actor(etab, u, r, aine, &[paie(la[&elle], 100, Some(true))], None).await.unwrap();
+    ent.regler_payeurs_for_actor(etab, u, r, cadet, &[paie(lc[&lui], 100, Some(true))], None).await.unwrap();
+    let compte: Uuid = sqlx::query_scalar(
+        "SELECT foyer_payeur_id FROM ent_eleve_lien_finance WHERE etablissement_id = $1 AND lien_id = $2",
+    )
+    .bind(etab)
+    .bind(lc[&lui])
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    let rang = || async {
+        let mut conn = ent.pool_verif().acquire().await.unwrap();
+        crate::finances::rang_fratrie(&mut conn, etab, compte, cadet).await.unwrap()
+    };
+    assert!(!ent.regle_fratrie_for_actor(etab, u, r).await.unwrap(), "décochée par défaut");
+    assert_eq!(rang().await, 1);
+    ent.regler_fratrie_for_actor(etab, u, r, true).await.unwrap();
+    assert_eq!(rang().await, 2);
+    let parent = ent.regler_fratrie_for_actor(etab, elle, "parent", false).await;
+    assert!(parent.is_err());
+}
+
+/// Deux mandats actifs sur un compte : rien n'est prélevé tant que la comptabilité n'a pas désigné le bon.
+#[tokio::test(flavor = "multi_thread")]
+async fn deux_mandats_actifs_exigent_une_designation() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let f = foyer(&ent, etab, "Compte à deux mandats").await;
+    let enfant = eleve(&ent, etab, "Mandats", d(2015, 3, 1), "externe").await;
+    payeur_compte(&ent, etab, enfant, c.parent_lea.user_id, f, 100).await;
+    let choix = || async {
+        let mut conn = ent.pool_verif().acquire().await.unwrap();
+        crate::facturation_comptes_eleve::mandat_a_prelever(&mut conn, etab, f).await.unwrap()
+    };
+    assert!(choix().await.is_err(), "aucun mandat");
+    let premier = mandat_actif(&ent, etab, f, c.parent_lea.user_id).await;
+    assert_eq!(choix().await.unwrap().0, premier);
+    let second = mandat_actif(&ent, etab, f, c.parent_tom.user_id).await;
+    assert!(choix().await.unwrap_err().contains("plusieurs"));
+    let vu = ent.comptes_de_l_eleve_for_actor(etab, u, r, enfant, ANNEE).await.unwrap().remove(0);
+    assert_eq!(vu.mandats.len(), 2);
+    assert!(vu.manques.iter().any(|m| m.contains("plusieurs")), "{:?}", vu.manques);
+    ent.designer_mandat_for_actor(etab, u, r, f, second).await.unwrap();
+    assert_eq!(choix().await.unwrap().0, second);
+    let autre = foyer(&ent, etab, "Autre compte").await;
+    let ailleurs = mandat_actif(&ent, etab, autre, c.parent_tom.user_id).await;
+    assert!(ent.designer_mandat_for_actor(etab, u, r, f, ailleurs).await.is_err(), "mandat d'un autre compte");
+}
