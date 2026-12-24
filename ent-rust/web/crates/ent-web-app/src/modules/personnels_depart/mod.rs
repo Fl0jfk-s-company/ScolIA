@@ -20,6 +20,7 @@ use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::temps::aujourdhui;
 use modele::{
     bloque_execution, est_planifie, libelle_acces, libelle_motif, libelle_statut, lignes_recap,
     options_motifs, phrase_blocage, phrase_execution, ton_statut,
@@ -129,9 +130,11 @@ fn Depart(depart: DepartDto, ecriture: Ecriture) -> impl IntoView {
                 }).collect_view()}
             </ul>
             {blocage.map(|b| view! { <Alerte niveau=Niveau::Avertissement titre=b/> })}
-            {depart.recap.compte_user_id.filter(|_| depart.recap.conversations > 0).map(|partant| view! {
-                <ReprendreConversations partant=partant ecriture=ecriture/>
-            })}
+            {depart.recap.compte_user_id
+                .filter(|_| depart.recap.conversations > 0 && depart.statut != "annule" && depart.date_depart <= aujourdhui())
+                .map(|partant| view! {
+                    <ReprendreConversations partant=partant familles=depart.recap.conversations_familles ecriture=ecriture/>
+                })}
             {planifie.then(|| view! {
                 <div class="dpa-actions">
                     <Bouton
@@ -162,7 +165,8 @@ fn Depart(depart: DepartDto, ecriture: Ecriture) -> impl IntoView {
 /// Confier les conversations de la personne qui part à un collègue (réservé à la direction : le serveur décide).
 /// Les fils famille et élève changent de main avec un message neutre ; les fils internes sont clos.
 #[component]
-fn ReprendreConversations(partant: Uuid, ecriture: Ecriture) -> impl IntoView {
+fn ReprendreConversations(partant: Uuid, familles: i64, ecriture: Ecriture) -> impl IntoView {
+    let demander = RwSignal::new(false);
     let annuaire =
         LocalResource::new(|| async { session::client().annuaire_personnel("", "actif").await });
     let successeur = RwSignal::new(String::new());
@@ -189,8 +193,23 @@ fn ReprendreConversations(partant: Uuid, ecriture: Ecriture) -> impl IntoView {
                 view! {
                     <div class="dpa-actions">
                         <Selection id=format!("dpa-succ-{partant}") libelle="Confier ses conversations à" valeur=successeur options=options/>
-                        <Bouton variante=Variante::Secondaire on_click=confier>"Confier les conversations"</Bouton>
+                        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                            if !successeur.get_untracked().is_empty() {
+                                demander.set(true);
+                            }
+                        })>"Confier les conversations"</Bouton>
                     </div>
+                    <ConfirmationDetaillee
+                        ouvert=demander
+                        id=format!("dpa-conv-{partant}")
+                        titre="Confier les conversations"
+                        message=Signal::derive(move || format!(
+                            "{familles} conversation(s) avec des familles ou des élèves recevront un message disant que la personne a quitté l'établissement. Les conversations internes seront closes. Ce n'est pas réversible."
+                        ))
+                        libelle_confirmer="Confier"
+                        danger=true
+                        on_confirmer=confier
+                    />
                 }.into_any()
             }
         }}

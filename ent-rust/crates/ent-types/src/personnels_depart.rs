@@ -37,6 +37,9 @@ pub struct RecapDepartDto {
     /// Matériel et ouvrages prêtés à l'agent, pas encore rendus.
     #[serde(default)]
     pub prets_a_rendre: i64,
+    /// Parmi les conversations, celles avec des familles ou des élèves : elles recevront un message.
+    #[serde(default)]
+    pub conversations_familles: i64,
     /// Conversations de messagerie à confier à un collègue (ou à clore, pour les fils internes).
     #[serde(default)]
     pub conversations: i64,

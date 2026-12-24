@@ -157,6 +157,14 @@ async fn recap_tx(
         Some(u) => sqlx::query_scalar(&format!("SELECT count(*) FROM ({}) f", crate::msg_m9::SQL_FILS))
             .bind(etab).bind(u).fetch_one(&mut *conn).await.map_err(db)?,
     };
+    let conversations_familles: i64 = match user {
+        None => 0,
+        Some(u) => sqlx::query_scalar(&format!(
+            "SELECT count(*) FROM ({}) f WHERE f.action <> 'clore'",
+            crate::msg_m9::SQL_FILS
+        ))
+        .bind(etab).bind(u).fetch_one(&mut *conn).await.map_err(db)?,
+    };
     let acces = match user {
         None => "sans_compte".to_string(),
         Some(u) => sqlx::query_as::<_, (String,)>(
@@ -176,6 +184,7 @@ async fn recap_tx(
         contrats_paie,
         prets_a_rendre,
         conversations,
+        conversations_familles,
         compte_user_id: user,
         acces,
     })

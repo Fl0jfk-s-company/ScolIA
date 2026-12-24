@@ -129,7 +129,7 @@ impl PgEnt {
         }
         let personnels: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_membership WHERE etablissement_id = $1 AND user_id = ANY($2)
-                AND role NOT IN ('parent', 'eleve')",
+                AND role NOT IN ('parent', 'eleve') AND etat = 'ouvert'",
         )
         .bind(etab)
         .bind(&invites)

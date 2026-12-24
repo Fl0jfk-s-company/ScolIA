@@ -1206,10 +1206,24 @@ impl PgEnt {
         role: &str,
         body: &SignalerAbsenceBody,
     ) -> Result<DeclarationDto, EntDbError> {
+        self.signaler_absence(etab, actor, role, body, false).await
+    }
+
+    /// `preparation_module` : repréparation par le module d'une absence « en mission » après modification de la
+    /// sortie. Le droit de signaler avait été vérifié à l'émission des ordres ; le geste reste au nom de `actor`.
+    pub(crate) async fn signaler_absence(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        body: &SignalerAbsenceBody,
+        preparation_module: bool,
+    ) -> Result<DeclarationDto, EntDbError> {
         self.exiger_personnel_abs(role).await?;
-        if !self
-            .a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesSignaler)
-            .await?
+        if !preparation_module
+            && !self
+                .a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesSignaler)
+                .await?
         {
             return Err(EntDbError::Forbidden);
         }

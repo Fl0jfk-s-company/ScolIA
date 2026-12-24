@@ -14,7 +14,7 @@ impl PgEnt {
         role: &str,
         sortie_id: Uuid,
     ) {
-        if let Err(e) = self.absences_mission_preparer_interne(etab, actor, role, sortie_id).await {
+        if let Err(e) = self.absences_mission_preparer_interne(etab, actor, role, sortie_id, false).await {
             tracing::warn!(sortie = %sortie_id, "absences « en mission » non préparées : {e}");
         }
     }
@@ -25,6 +25,7 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
         sortie_id: Uuid,
+        repreparation: bool,
     ) -> Result<(), EntDbError> {
         let agents: Vec<(Uuid, NaiveDate, NaiveDate, NaiveTime, NaiveTime)> = sqlx::query_as(
             "WITH f AS (SELECT COALESCE((SELECT fuseau FROM ent_etablissement_parametre WHERE etablissement_id = $1),
@@ -50,7 +51,7 @@ impl PgEnt {
         .map_err(db)?;
         for (agent_id, debut, fin, heure_debut, heure_fin) in agents {
             let d = self
-                .signaler_absence_for_actor(
+                .signaler_absence(
                     etab,
                     actor,
                     role,
@@ -61,6 +62,7 @@ impl PgEnt {
                         heure_debut: Some(heure_debut),
                         heure_fin: Some(heure_fin),
                     },
+                    repreparation,
                 )
                 .await?;
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -128,18 +130,15 @@ impl PgEnt {
         role: &str,
         sortie_id: Uuid,
     ) -> Result<(), EntDbError> {
-        // (absence, agent, à retirer ?, auteur du signalement, son rôle)
-        let liees: Vec<(Uuid, Uuid, bool, Uuid, Option<String>)> = sqlx::query_as(
-            "SELECT m.absence_id, m.agent_id,
+        // (absence, à retirer ?)
+        let liees: Vec<(Uuid, bool)> = sqlx::query_as(
+            "SELECT m.absence_id,
                     a.etat = 'signalee' AND (
                         a.debut <> s.debut OR a.fin <> s.fin
                         OR NOT EXISTS (SELECT 1 FROM ent_sortie_encadrant se
                                          JOIN ent_agent ag ON ag.etablissement_id = se.etablissement_id
                                                           AND ag.personne_id = se.personne_id
-                                        WHERE se.etablissement_id = $1 AND se.sortie_id = $2 AND ag.id = m.agent_id)),
-                    a.saisie_par_user_id,
-                    (SELECT role FROM ent_membership b
-                      WHERE b.etablissement_id = $1 AND b.user_id = a.saisie_par_user_id)
+                                        WHERE se.etablissement_id = $1 AND se.sortie_id = $2 AND ag.id = m.agent_id))
                FROM ent_absp_mission_sortie m
                JOIN ent_absp_absence a ON a.etablissement_id = m.etablissement_id AND a.id = m.absence_id
                JOIN ent_sortie s ON s.etablissement_id = m.etablissement_id AND s.id = m.sortie_id
@@ -150,14 +149,11 @@ impl PgEnt {
         .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await.map_err(db)?)
         .await
         .map_err(db)?;
-        let Some(premier) = liees.first() else { return Ok(()) };
-        // Le retrait est inscrit au nom de qui a modifié la sortie. La préparation, elle, est refaite au nom de
-        // qui l'avait faite (le porteur n'a pas forcément ce droit).
-        let (auteur, role_auteur) = match &premier.4 {
-            Some(r) => (premier.3, r.clone()),
-            None => (actor, role.to_string()),
-        };
-        for (absence, _, _, _, _) in liees.iter().filter(|l| l.2) {
+        if liees.is_empty() {
+            return Ok(());
+        }
+        // Retrait et repréparation sont inscrits au nom de qui a modifié la sortie.
+        for (absence, _) in liees.iter().filter(|l| l.1) {
             self.retirer_preparation_absence(etab, actor, role, *absence).await?;
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             sqlx::query("DELETE FROM ent_absp_mission_sortie WHERE etablissement_id = $1 AND absence_id = $2")
@@ -168,7 +164,6 @@ impl PgEnt {
                 .map_err(db)?;
             tx.commit().await.map_err(db)?;
         }
-        self.absences_mission_preparer(etab, auteur, &role_auteur, sortie_id).await;
-        Ok(())
+        self.absences_mission_preparer_interne(etab, actor, role, sortie_id, true).await
     }
 }

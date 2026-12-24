@@ -110,6 +110,14 @@ fn lire(contenu: &str) -> Result<Vec<(u32, Saisie)>, &'static str> {
 
 const A_VERIFIER: &str = "Ressemble à une personne déjà connue : à créer depuis « Accueillir un agent ».";
 
+/// Le message d'un refus métier ; jamais le détail technique d'une panne.
+fn motif(e: EntDbError) -> String {
+    match e {
+        EntDbError::Sqlx(_) => "Erreur interne : réessayez, ou créez cet agent à la main.".to_string(),
+        e => e.to_string(),
+    }
+}
+
 fn identite(s: &Saisie) -> PersonneAgentBody {
     let opt = |v: &str| Some(v.to_string()).filter(|v| !v.is_empty());
     PersonneAgentBody {
@@ -214,7 +222,7 @@ impl PgEnt {
         match self.personne_ressemblante(etab, &identite(s)).await {
             Ok(false) => ("a_creer", String::new()),
             Ok(true) => ("a_verifier", A_VERIFIER.into()),
-            Err(e) => ("erreur", e.to_string()),
+            Err(e) => ("erreur", motif(e)),
         }
     }
 
@@ -240,7 +248,7 @@ impl PgEnt {
             Ok(ResultatCreationAgent::AConfirmer(_)) => {
                 return ("a_verifier", A_VERIFIER.into())
             }
-            Err(e) => return ("erreur", e.to_string()),
+            Err(e) => return ("erreur", motif(e)),
         };
         let Some(nature) = body.nature.as_deref().filter(|n| !n.is_empty()) else {
             return ("cree", String::new());
@@ -253,7 +261,7 @@ impl PgEnt {
         };
         match self.ajouter_engagement_for_actor(etab, actor, role, agent_id, &engagement).await {
             Ok(_) => ("cree", String::new()),
-            Err(e) => ("cree", format!("Agent créé, engagement à saisir : {e}")),
+            Err(e) => ("cree", format!("Agent créé, engagement à saisir : {}", motif(e))),
         }
     }
 }
