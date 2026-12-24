@@ -190,7 +190,7 @@ impl PgEnt {
         drop(tx);
         let Some(to) = dest.and_then(|d| d.0).filter(|e| !e.is_empty()) else {
             return Err(EntDbError::ConflitDossier(
-                "aucune adresse à qui écrire pour ce dossier : contactez la famille".into(),
+                "aucune adresse à qui écrire pour ce dossier : contactez la famille",
             ));
         };
         self.mailer()
@@ -205,7 +205,7 @@ depuis votre espace d'inscription. Sans réponse, elle pourra être proposée à
                 attachments: vec![],
             })
             .await
-            .map_err(|_| EntDbError::ConflitDossier("le message n'est pas parti".into()))?;
+            .map_err(|_| EntDbError::ConflitDossier("le message n'est pas parti"))?;
         Ok(())
     }
 }
