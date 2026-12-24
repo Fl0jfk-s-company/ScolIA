@@ -32,6 +32,8 @@ pub fn libelle_domaine(d: &str) -> &'static str {
         "stages" => "Stages, sorties et examens",
         "personnel" => "Personnel",
         "listes" => "Listes et impressions",
+        "scolarite" => "Scolarité et courrier",
+        "finances" => "Frais de scolarité",
         _ => "Autres",
     }
 }
@@ -56,7 +58,7 @@ pub fn est_long(cle: &str) -> bool {
         cle,
         "motif" | "motifs" | "objectifs" | "activites" | "taches" | "modifications" | "ordre_du_jour" | "situation"
             | "decisions" | "bilan" | "delegues" | "parents" | "observations" | "parole_eleve" | "parole_famille"
-            | "aides" | "presents" | "membres" | "responsables" | "quotite" | "remuneration" | "recours"
+            | "texte" | "modalites" | "options" | "aides" | "presents" | "membres" | "responsables" | "quotite" | "remuneration" | "recours"
     )
 }
 

@@ -90,6 +90,8 @@ fn action_requise(m: &Modele) -> Action {
         (Domaine::Personnel, _) => Action::DocumentsPersonnelsLire,
         (Domaine::Listes, "etiquettes_adresses") => Action::ElevesExporter,
         (Domaine::Listes, _) => Action::ElevesAnnuaire,
+        (Domaine::Scolarite, _) => Action::ElevesScolariteGerer,
+        (Domaine::Finances, _) => Action::FacturationLire,
     }
 }
 
@@ -222,6 +224,10 @@ impl PgEnt {
         if let Some(e) = c.eleve_id {
             eleve(&mut tx, etab, e, jour, c, &mut p).await?;
             assiduite(&mut tx, m, etab, e, jour, c, &mut p).await?;
+            scolarite(&mut tx, m, etab, e, &mut p).await?;
+            if m.domaine == Domaine::Finances {
+                finances(&mut tx, etab, e, jour, c, &mut p).await?;
+            }
         }
         if let (Some(id), Some(e)) = (c.punition_id, c.eleve_id) {
             punition(&mut tx, etab, e, id, &mut p).await?;
@@ -358,6 +364,135 @@ async fn eleve(
         }
     }
     p.destinataires = resp;
+    Ok(())
+}
+
+async fn scolarite(conn: &mut PgConnection, m: &Modele, etab: Uuid, eleve: Uuid, p: &mut CourrierPrepare) -> Result<(), EntDbError> {
+    if m.domaine != Domaine::Scolarite {
+        return Ok(());
+    }
+    let x: Option<(Option<NaiveDate>, Option<NaiveDate>, Option<String>)> = sqlx::query_as(
+        "SELECT date_entree, date_sortie, motif_sortie FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?;
+    let (entree, sortie, motif) = x.ok_or_else(introuvable)?;
+    mettre(p, "entree", entree.map(jj).unwrap_or_default());
+    mettre(p, "date_radiation", sortie.map(jj).unwrap_or_default());
+    mettre(p, "motif", motif.unwrap_or_default());
+    Ok(())
+}
+
+/// Montant en euros, à la française : « 1 234,50 € ».
+fn euros(centimes: i64) -> String {
+    let n = centimes.unsigned_abs();
+    let entier = (n / 100).to_string();
+    let mut groupe = String::new();
+    for (i, c) in entier.chars().enumerate() {
+        if i > 0 && (entier.len() - i) % 3 == 0 {
+            groupe.push(' ');
+        }
+        groupe.push(c);
+    }
+    format!("{}{groupe},{:02} €", if centimes < 0 { "-" } else { "" }, n % 100)
+}
+
+fn moyen_libelle(m: &str) -> &'static str {
+    match m {
+        "especes" => "Espèces",
+        "cheque" => "Chèque",
+        "virement" => "Virement",
+        "cb" => "Carte bancaire",
+        "prelevement" => "Prélèvement",
+        _ => "Autre",
+    }
+}
+
+/// Échéances de l'année scolaire et règlements d'une année civile, sur les factures qui citent l'élève.
+/// Une pièce adressée à une **autre personne** que le payeur retenu (parents séparés) n'est jamais citée.
+async fn finances(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    jour: NaiveDate,
+    c: &CibleCourrier,
+    p: &mut CourrierPrepare,
+) -> Result<(), EntDbError> {
+    use chrono::Datelike as _;
+    let payeur = c
+        .destinataire_id
+        .or_else(|| p.champs.contains_key("mineur").then(|| p.destinataires.first().map(|d| d.personne_id)).flatten());
+    if let Some(nom) = payeur.and_then(|id| p.destinataires.iter().find(|d| d.personne_id == id)).map(|d| d.nom.clone()) {
+        mettre(p, "responsable", nom);
+    }
+    const FACTURES: &str = "f.etablissement_id = $1 AND f.type_piece = 'facture' AND f.statut IN ('emise', 'soldee')
+        AND EXISTS (SELECT 1 FROM ent_fac_ligne l
+                     WHERE l.etablissement_id = f.etablissement_id AND l.facture_id = f.id AND l.eleve_id = $2)
+        AND NOT EXISTS (SELECT 1 FROM ent_fin_compte k
+                         WHERE k.etablissement_id = f.etablissement_id AND k.id = f.compte_id
+                           AND k.type_debiteur = 'personne' AND $3::uuid IS NOT NULL AND k.personne_id <> $3)";
+
+    let debut_annee = crate::discipline_d1::annee_scolaire(c.au.unwrap_or(jour));
+    let (du, au) = (
+        NaiveDate::from_ymd_opt(debut_annee, 9, 1).ok_or_else(introuvable)?,
+        NaiveDate::from_ymd_opt(debut_annee + 1, 8, 31).ok_or_else(introuvable)?,
+    );
+    let echeances: Vec<(NaiveDate, String, String, i64)> = sqlx::query_as(&format!(
+        "SELECT x.date_echeance, x.libelle, f.numero, x.montant_centimes
+           FROM ent_fac_echeance x
+           JOIN ent_fac_facture f ON f.etablissement_id = x.etablissement_id AND f.id = x.facture_id
+          WHERE {FACTURES} AND x.date_echeance BETWEEN $4 AND $5
+          ORDER BY x.date_echeance, f.numero, x.rang"
+    ))
+    .bind(etab)
+    .bind(eleve)
+    .bind(payeur)
+    .bind(du)
+    .bind(au)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let total_du: i64 = echeances.iter().map(|x| x.3).sum();
+    if !echeances.is_empty() {
+        mettre(p, "total_du", euros(total_du));
+    }
+    p.tables.insert(
+        "echeances".into(),
+        echeances.into_iter().map(|(d, l, n, m)| vec![jj(d), l, n, euros(m)]).collect(),
+    );
+
+    // Une attestation sert à la déclaration de revenus : au premier semestre, l'année écoulée.
+    let civile = c
+        .au
+        .map(|d| d.year())
+        .unwrap_or_else(|| if jour.month() <= 6 { jour.year() - 1 } else { jour.year() });
+    let reglements: Vec<(NaiveDate, String, String, i64)> = sqlx::query_as(&format!(
+        "SELECT (x.encaisse_at AT TIME ZONE 'Europe/Paris')::date, x.moyen, f.numero, x.montant_centimes
+           FROM ent_fac_encaissement x
+           JOIN ent_fac_facture f ON f.etablissement_id = x.etablissement_id AND f.id = x.facture_id
+          WHERE {FACTURES}
+            AND EXTRACT(YEAR FROM x.encaisse_at AT TIME ZONE 'Europe/Paris') = $4
+          ORDER BY x.encaisse_at, f.numero"
+    ))
+    .bind(etab)
+    .bind(eleve)
+    .bind(payeur)
+    .bind(civile)
+    .fetch_all(conn)
+    .await
+    .map_err(db)?;
+    mettre(p, "annee_civile", civile.to_string());
+    // Sans règlement, pas de total : le document n'est pas produit sur une somme nulle.
+    if !reglements.is_empty() {
+        mettre(p, "total_regle", euros(reglements.iter().map(|x| x.3).sum()));
+    }
+    p.tables.insert(
+        "reglements".into(),
+        reglements.into_iter().map(|(d, m, n, v)| vec![jj(d), moyen_libelle(&m).to_string(), n, euros(v)]).collect(),
+    );
     Ok(())
 }
 
