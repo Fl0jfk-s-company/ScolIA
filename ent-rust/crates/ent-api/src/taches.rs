@@ -723,6 +723,29 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
             })
         });
 
+    // Socle 27 (G12) : gels des demandes de droit, retours et sorties d'élèves, reprise des effacements validés. Toutes
+    // les heures, idempotent. Désactivable (`ENT_TACHE_CONFORMITE=0`).
+    let _conformite = (!valeur_desactivante(&std::env::var("ENT_TACHE_CONFORMITE").unwrap_or_default())).then(|| {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(180)).await;
+            loop {
+                if let Some(r) = ent
+                    .tache_de_fond_valeur("rgpd.conformite", &instance_id(), || ent.tache_conformite())
+                    .await
+                    .transpose()
+                {
+                    match r {
+                        Ok(b) if b != Default::default() => tracing::info!(?b, "tâche de conformité"),
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("tâche de conformité : {e}"),
+                    }
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        })
+    });
+
     // MSE-D01 : purge périodique des sessions et jetons expirés (désactivable : `ENT_PURGE_PERIODE_SECONDES`
     // bornée entre 60 s et 24 h ; une heure par défaut).
     let purge_periodique =

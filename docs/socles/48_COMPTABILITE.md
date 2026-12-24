@@ -894,7 +894,7 @@ Acteurs : **COMPTA** comptable de l'entité · **DIR** direction · **RESP** res
 | R-CG20 | Le demandeur voit le statut de sa demande ; le prix seulement si le réglage le permet (S-4822). |
 | R-CG21 | Aucun nom d'élève ni de famille dans un export comptable : tiers « familles » par numéro ; table de correspondance séparée, consultable avec `facturation.lire`. |
 | R-CG22 | Aucun salaire individuel dans le 48 : le journal de paie arrive agrégé par rubrique et section ; le détail reste au 49 ou au logiciel de paie. |
-| R-CG23 | Personne ne valide sa propre demande, sa propre OD au-delà du seuil, ni un paiement vers un fournisseur dont il a modifié l'IBAN. |
+| R-CG23 | Personne ne valide sa propre demande, sa propre OD au-delà du seuil, ni un paiement vers un fournisseur dont il a modifié l'IBAN, ni la fusion de deux fiches fournisseur qu'il a proposée (réglable, coché par défaut). |
 | R-CG24 | Tolérances de rapprochement explicites ; au-delà, décision humaine. |
 | R-CG25 | Doublon de facture (fournisseur + numéro, ou montant + date proches) : blocage expliqué, levée motivée. |
 | R-CG26 | Modification d'IBAN fournisseur : RIB, contre-appel à un numéro déjà connu, consigné, second valideur, carence ; paiements suspendus d'ici là ; IBAN imprimé différent sur une facture = blocage. |

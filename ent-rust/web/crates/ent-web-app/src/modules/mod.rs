@@ -162,6 +162,7 @@ pub mod sante_mouvements;
 pub mod sante_registre;
 pub mod securite;
 pub mod semaines_structure;
+pub mod sorties_acces;
 pub mod structure_lieux;
 pub mod suivi_protection;
 pub mod surendettement;

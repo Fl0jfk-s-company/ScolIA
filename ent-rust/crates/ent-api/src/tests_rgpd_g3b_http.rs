@@ -86,8 +86,8 @@ async fn g3b_http_extrait_parcours_et_refus() {
         .ent
         .droits_verifier_identite(
             etab,
-            dir_id,
-            "direction",
+            cast.administratif.user_id,
+            "administratif",
             id,
             "code_courriel",
             true,

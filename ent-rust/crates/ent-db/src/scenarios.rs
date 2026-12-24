@@ -1369,6 +1369,19 @@ async fn sortie_eleve_revoque_compte_et_grille() {
         .await
         .expect("publication doc à signer");
 
+    // G12 : l'établissement ferme les accès le jour même de la sortie (réglage à 0 mois).
+    ent.sortie_regler(
+        cast.etablissement_id,
+        cast.direction.user_id,
+        Role::Direction.as_str(),
+        crate::conservation_sortie::ReglageSortie {
+            compte_eleve_mois: 0,
+            acces_famille_mois: 0,
+            prevenir_famille: true,
+        },
+    )
+    .await
+    .expect("réglage de sortie");
     let sorti = ent
         .sortir(SortirEleve {
             etablissement_id: cast.etablissement_id,
@@ -1577,6 +1590,19 @@ async fn bascule_statut_sorti_declenche_la_cascade_transverse() {
         .await
         .expect("doc à signer");
 
+    // G12 : l'établissement ferme les accès le jour même de la sortie (réglage à 0 mois).
+    ent.sortie_regler(
+        etab,
+        cast.direction.user_id,
+        Role::Direction.as_str(),
+        crate::conservation_sortie::ReglageSortie {
+            compte_eleve_mois: 0,
+            acces_famille_mois: 0,
+            prevenir_famille: true,
+        },
+    )
+    .await
+    .expect("réglage de sortie");
     // Bascule directe de statut → Sorti (sans passer par `sortir`).
     let sorti = ent
         .change_status(ChangeStatus {
@@ -2466,6 +2492,7 @@ async fn sso_oidc_rattachement_et_refus_des_inconnus() {
     let provider = ent
         .upsert_oidc_provider_for_actor(
             etab,
+            cast.direction.user_id,
             Role::Direction.as_str(),
             OidcProviderParams {
                 slug: "idp-test".into(),
@@ -2480,6 +2507,14 @@ async fn sso_oidc_rattachement_et_refus_des_inconnus() {
         .await
         .expect("configuration SSO");
     assert_eq!(provider.token_endpoint, idp.token_endpoint());
+    // Le journal dit QUI a configuré la connexion (audit du 2026-12-22), pas seulement avec quel rôle.
+    let auteurs: Vec<Option<Uuid>> =
+        sqlx::query_scalar("SELECT actor_user_id FROM ent_journal_modif WHERE etablissement_id = $1 AND action = 'oidc_provider_config'")
+            .bind(etab)
+            .fetch_all(ent.pool_verif())
+            .await
+            .unwrap();
+    assert!(auteurs.contains(&Some(cast.direction.user_id)) && !auteurs.contains(&None), "{auteurs:?}");
     // `redirect_uri` par défaut : dérivé de l'URL publique de l'ENT.
     assert!(
         provider.redirect_uri.ends_with("/auth/oidc/callback"),
@@ -2492,6 +2527,7 @@ async fn sso_oidc_rattachement_et_refus_des_inconnus() {
     let provider = ent
         .upsert_oidc_provider_for_actor(
             etab,
+            cast.direction.user_id,
             Role::Direction.as_str(),
             OidcProviderParams {
                 slug: "idp-test".into(),
@@ -2517,6 +2553,7 @@ async fn sso_oidc_rattachement_et_refus_des_inconnus() {
     assert!(
         ent.upsert_oidc_provider_for_actor(
             etab,
+            cast.direction.user_id,
             Role::Direction.as_str(),
             OidcProviderParams {
                 slug: "casse".into(),
@@ -2537,6 +2574,7 @@ async fn sso_oidc_rattachement_et_refus_des_inconnus() {
     assert!(
         ent.upsert_oidc_provider_for_actor(
             etab,
+            cast.direction.user_id,
             Role::Prof.as_str(),
             OidcProviderParams {
                 slug: "idp-test".into(),
