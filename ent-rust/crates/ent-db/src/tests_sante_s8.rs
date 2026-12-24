@@ -95,11 +95,22 @@ async fn s8_contacts_pour_l_ars_sans_nommer_le_cas_et_trace_sans_liste() {
         .bind(etab).bind(jour).fetch_optional(pool).await.unwrap();
     let Some((_classe, membres)) = classe else { return eprintln!("skip: aucune classe de 3 élèves dans le labo") };
     let (cas_e, voisin, voisin2) = (membres[0], membres[1], membres[2]);
+    // Le labo est partagé par les tests : un voisin peut avoir inscrit le cas dans un groupe ou une chambre. Ces liens-là sont
+    // de vrais contacts ; ils sont relevés ici pour juger chaque contact qui n'est pas « classe ».
+    let lies: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT b.eleve_id FROM ent_affectation a
+           JOIN ent_affectation b ON b.etablissement_id = a.etablissement_id AND b.groupe_id = a.groupe_id
+          WHERE a.etablissement_id = $1 AND a.eleve_id = $2
+         UNION SELECT j.eleve_id FROM ent_internat_affectation i
+           JOIN ent_internat_affectation j ON j.etablissement_id = i.etablissement_id AND j.chambre_id = i.chambre_id
+          WHERE i.etablissement_id = $1 AND i.eleve_id = $2")
+        .bind(etab).bind(cas_e).fetch_all(pool).await.unwrap();
     let loin: Uuid = sqlx::query_scalar(
         "SELECT e.id FROM ent_eleve e WHERE e.etablissement_id = $1 AND e.fusionne_dans IS NULL
+            AND NOT (e.id = ANY ($3))
             AND NOT EXISTS (SELECT 1 FROM ent_affectation a WHERE a.etablissement_id = e.etablissement_id AND a.eleve_id = e.id
                               AND a.classe_id IN (SELECT classe_id FROM ent_affectation WHERE eleve_id = $2))
-          LIMIT 1").bind(etab).bind(cas_e).fetch_optional(pool).await.unwrap().unwrap_or_else(Uuid::new_v4);
+          LIMIT 1").bind(etab).bind(cas_e).bind(&lies).fetch_optional(pool).await.unwrap().unwrap_or_else(Uuid::new_v4);
     let c = ent.sante_crise_ouvrir_for_actor(etab, inf, INF, ouvrir("cas_grave")).await.unwrap();
     let index = ent.sante_crise_cas_ajouter_for_actor(etab, inf, INF, c.id, cas(cas_e, "grave", true)).await.unwrap();
     let demande = |r: &str| DemandeContacts { reference: r.into(), fenetre_jours: None };
@@ -116,7 +127,8 @@ async fn s8_contacts_pour_l_ars_sans_nommer_le_cas_et_trace_sans_liste() {
     assert!(ids.contains(&voisin) && ids.contains(&voisin2), "les camarades de classe");
     assert!(!ids.contains(&cas_e), "le cas n'est jamais nommé (§10.13)");
     assert!(!ids.contains(&loin), "un élève d'une autre classe n'est pas un contact");
-    assert!(r.contacts.iter().all(|x| x.lien == "classe"));
+    assert!(r.contacts.iter().filter(|x| membres.contains(&x.eleve_id)).all(|x| x.lien == "classe"));
+    assert!(r.contacts.iter().all(|x| x.lien == "classe" || lies.contains(&x.eleve_id)));
     // La trace garde la référence et le nombre, jamais la liste.
     let (nb, reference): (i32, String) = sqlx::query_as(
         "SELECT nb_contacts, reference FROM ent_san_crise_contacts WHERE etablissement_id = $1 AND crise_id = $2")
