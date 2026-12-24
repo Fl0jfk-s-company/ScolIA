@@ -502,7 +502,7 @@ impl PgEnt {
                         d.clos_le, d.file_id, d.demandeur_personne_id
                    FROM ent_dem_demande d
                    LEFT JOIN ent_personne p ON p.etablissement_id = d.etablissement_id AND p.id = d.demandeur_personne_id
-                  WHERE d.etablissement_id = $1 AND d.nature_code = $2 AND d.statut NOT IN ('brouillon', 'annulee')
+                  WHERE d.etablissement_id = $1 AND d.nature_code = $2 AND d.statut NOT IN ('brouillon', 'annulee') AND d.purgee_le IS NULL
                   ORDER BY d.depose_le DESC LIMIT 500",
             )
             .bind(etab)
@@ -667,14 +667,14 @@ impl PgEnt {
     }
 }
 
-/// Réglage du registre santé et sécurité (défauts : nom affiché, 60 mois après clôture).
+/// Réglage du registre santé et sécurité (défauts : nom masqué, 60 mois après clôture).
 pub(crate) async fn reglage_registre(conn: &mut PgConnection, etab: Uuid) -> Result<(bool, u32), RefusDemande> {
     let l: Option<(bool, i32)> =
         sqlx::query_as("SELECT nom_visible, conservation_mois FROM ent_dem_sst_reglage WHERE etablissement_id = $1")
             .bind(etab)
             .fetch_optional(conn)
             .await?;
-    Ok(l.map_or((true, 60), |(v, m)| (v, m.unsigned_abs())))
+    Ok(l.map_or((false, 60), |(v, m)| (v, m.unsigned_abs())))
 }
 
 /// Avis d'un fait de demande (message dans l'ENT, puis e-mail et téléphone selon les préférences). Appelé à la

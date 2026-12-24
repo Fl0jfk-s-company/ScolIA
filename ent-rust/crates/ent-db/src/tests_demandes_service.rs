@@ -57,10 +57,37 @@ async fn t_ouverture_par_defaut_puis_parcours_complet() {
     let fichiers = ent.fichiers_demande_for_actor(m.etab, m.prof.user, "prof", &srcp, e.id).await.unwrap();
     assert_eq!(fichiers.len(), 1);
     assert_eq!(ent.registre_sst_for_actor(m.etab, m.prof.user, "prof").await.unwrap()[0].mesures.as_deref(), Some("Dalle remplacée."));
-    // Nom masqué par réglage : un collègue ne le lit plus, la direction et l'agent le lisent.
-    ent.regler_registre_for_actor(m.etab, dir.user, "direction", false, 60).await.expect("réglage");
-    assert_eq!(ent.registre_sst_for_actor(m.etab, m.cpe.user, "cpe").await.unwrap()[0].agent, "Nom non affiché");
-    assert_ne!(ent.registre_sst_for_actor(m.etab, m.prof.user, "prof").await.unwrap()[0].agent, "Nom non affiché");
+    // Sans réglage, un collègue ne lit pas le nom ; la direction et l'agent le lisent. Activé, tout le personnel le lit.
+    let nom = |l: Vec<crate::demandes_service::LigneRegistre>| l[0].agent.clone();
+    assert_eq!(nom(ent.registre_sst_for_actor(m.etab, m.cpe.user, "cpe").await.unwrap()), "Nom non affiché");
+    assert_ne!(nom(ent.registre_sst_for_actor(m.etab, m.prof.user, "prof").await.unwrap()), "Nom non affiché");
+    assert_ne!(nom(ent.registre_sst_for_actor(m.etab, dir.user, "direction").await.unwrap()), "Nom non affiché");
+    ent.regler_registre_for_actor(m.etab, dir.user, "direction", true, 60).await.expect("réglage");
+    assert_ne!(nom(ent.registre_sst_for_actor(m.etab, m.cpe.user, "cpe").await.unwrap()), "Nom non affiché");
+    sqlx::query(
+        "INSERT INTO ent_dem_consultation (id, etablissement_id, demande_id, consulte_file_id, question, echeance, demandee_par_personne_id)
+         SELECT $3, etablissement_id, id, file_id, 'Situation de la personne', CURRENT_DATE, $4
+           FROM ent_dem_demande WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(m.etab)
+    .bind(e.id)
+    .bind(Uuid::new_v4())
+    .bind(m.direction.personne)
+    .execute(ent.pool_verif())
+    .await
+    .expect("consultation");
+    sqlx::query(
+        "INSERT INTO ent_dem_personne_visee (id, etablissement_id, demande_id, personne_id, designee_par_personne_id)
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(m.etab)
+    .bind(e.id)
+    .bind(m.cpe.personne)
+    .bind(m.direction.personne)
+    .execute(ent.pool_verif())
+    .await
+    .expect("personne visée");
     // La purge n'efface rien avant l'échéance, puis efface messages, fichiers et mesures.
     assert_eq!(ent.purger_demandes_echues(m.etab).await.expect("purge").purgees, 0);
     sqlx::query("UPDATE ent_dem_demande SET conservation_jusqu_au = DATE '2000-01-01', version = version + 1 WHERE etablissement_id = $1 AND id = $2")
@@ -72,13 +99,16 @@ async fn t_ouverture_par_defaut_puis_parcours_complet() {
     assert_eq!(ent.purger_demandes_echues(m.etab).await.expect("purge").purgees, 1);
     let (reste,): (i64,) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM ent_dem_fichier WHERE demande_id = $1) + (SELECT count(*) FROM ent_dem_sst_fiche WHERE demande_id = $1)
-              + (SELECT count(*) FROM ent_dem_message WHERE demande_id = $1 AND texte <> 'Message effacé.')",
+              + (SELECT count(*) FROM ent_dem_message WHERE demande_id = $1 AND texte <> 'Message effacé.')
+              + (SELECT count(*) FROM ent_dem_consultation WHERE demande_id = $1 AND question <> 'Question effacée.')
+              + (SELECT count(*) FROM ent_dem_personne_visee WHERE demande_id = $1)",
     )
     .bind(e.id)
     .fetch_one(ent.pool_verif())
     .await
     .unwrap();
     assert_eq!(reste, 0);
+    assert!(ent.registre_sst_for_actor(m.etab, dir.user, "direction").await.unwrap().is_empty());
     // Un tiers ne voit rien.
     let autre = ent.sources_demandes_for_actor(m.etab, Uuid::new_v4(), "prof", None).await.unwrap();
     assert!(ent.fichiers_demande_for_actor(m.etab, Uuid::new_v4(), "prof", &autre, e.id).await.is_err());

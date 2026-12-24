@@ -1660,6 +1660,19 @@ impl PgEnt {
             .bind(id)
             .execute(&mut *tx)
             .await?;
+            sqlx::query(
+                "UPDATE ent_dem_consultation SET question = 'Question effacée.', question_scellee = false
+                  WHERE etablissement_id = $1 AND demande_id = $2",
+            )
+            .bind(etab)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query("DELETE FROM ent_dem_personne_visee WHERE etablissement_id = $1 AND demande_id = $2")
+                .bind(etab)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
             sqlx::query("DELETE FROM ent_dem_valeur WHERE etablissement_id = $1 AND demande_id = $2")
                 .bind(etab)
                 .bind(id)

@@ -83,9 +83,62 @@ CREATE TABLE IF NOT EXISTS public.ent_dem_sst_fiche (
 CREATE TABLE IF NOT EXISTS public.ent_dem_sst_reglage (
     etablissement_id UUID PRIMARY KEY
         CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
-    nom_visible BOOLEAN NOT NULL DEFAULT true,
+    nom_visible BOOLEAN NOT NULL DEFAULT false,
     conservation_mois INTEGER NOT NULL DEFAULT 60 CHECK (conservation_mois BETWEEN 12 AND 240),
     maj_par_user_id UUID,
     maj_le TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 SELECT public.ent_rls_poser(ARRAY['ent_dem_sst_fiche', 'ent_dem_sst_reglage']);
+
+-- La purge efface aussi la question d'une consultation et la personne visée (mêmes gardes qu'en 3045, avec ce
+-- seul cas en plus).
+CREATE OR REPLACE FUNCTION ent_dem_consultation_garde() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        RAISE EXCEPTION 'ent_dem_consultation : suppression interdite (NJ-89)' USING ERRCODE = '23001';
+    END IF;
+    -- Purge de conservation (6820) : la question seule est remplacée par une mention neutre.
+    IF ent_dem_purge_en_cours() AND NEW.question = 'Question effacée.' AND NOT NEW.question_scellee
+       AND NEW.id = OLD.id AND NEW.etablissement_id = OLD.etablissement_id AND NEW.demande_id = OLD.demande_id
+       AND NEW.consulte_agent_id IS NOT DISTINCT FROM OLD.consulte_agent_id
+       AND NEW.consulte_file_id IS NOT DISTINCT FROM OLD.consulte_file_id
+       AND NEW.partage_demande = OLD.partage_demande AND NEW.echeance = OLD.echeance
+       AND NEW.demandee_par_personne_id = OLD.demandee_par_personne_id
+       AND NEW.repondue_le IS NOT DISTINCT FROM OLD.repondue_le AND NEW.cree_le = OLD.cree_le THEN
+        RETURN NEW;
+    END IF;
+    -- Requalification en nature confidentielle : la question écrite en clair est SCELLÉE, rien d'autre ne change.
+    IF ent_dem_requalif_en_cours() AND NOT OLD.question_scellee AND NEW.question_scellee
+       AND NEW.id = OLD.id AND NEW.etablissement_id = OLD.etablissement_id AND NEW.demande_id = OLD.demande_id
+       AND NEW.consulte_agent_id IS NOT DISTINCT FROM OLD.consulte_agent_id
+       AND NEW.consulte_file_id IS NOT DISTINCT FROM OLD.consulte_file_id
+       AND NEW.partage_demande = OLD.partage_demande AND NEW.echeance = OLD.echeance
+       AND NEW.demandee_par_personne_id = OLD.demandee_par_personne_id
+       AND NEW.repondue_le IS NOT DISTINCT FROM OLD.repondue_le AND NEW.cree_le = OLD.cree_le THEN
+        RETURN NEW;
+    END IF;
+    IF OLD.repondue_le IS NULL AND NEW.repondue_le IS NOT NULL
+       AND NEW.id = OLD.id AND NEW.etablissement_id = OLD.etablissement_id AND NEW.demande_id = OLD.demande_id
+       AND NEW.consulte_agent_id IS NOT DISTINCT FROM OLD.consulte_agent_id
+       AND NEW.consulte_file_id IS NOT DISTINCT FROM OLD.consulte_file_id
+       AND NEW.question = OLD.question AND NEW.question_scellee = OLD.question_scellee
+       AND NEW.partage_demande = OLD.partage_demande AND NEW.echeance = OLD.echeance
+       AND NEW.demandee_par_personne_id = OLD.demandee_par_personne_id AND NEW.cree_le = OLD.cree_le THEN
+        RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'ent_dem_consultation : une consultation ne se modifie pas' USING ERRCODE = '23001';
+END
+$$;
+
+CREATE OR REPLACE FUNCTION ent_dem_personne_visee_ajout_seul() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    -- Purge de conservation (6820) : la désignation part avec le contenu de la demande, et dans ce seul cas.
+    IF TG_OP = 'DELETE' AND ent_dem_purge_en_cours() THEN
+        RETURN OLD;
+    END IF;
+    RAISE EXCEPTION 'ent_dem_personne_visee : ajout seul (R-DM47) ; une désignation ne se retire pas en silence'
+        USING ERRCODE = '23001';
+END
+$$;
