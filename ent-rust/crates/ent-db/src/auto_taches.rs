@@ -185,6 +185,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "messagerie.courriels_secours",
+        16,
+        "E-mail de secours des messages restés non lus",
+        60,
+        true,
+    ),
+    t(
         "notifications.expedition",
         8,
         "Expédition des notifications",

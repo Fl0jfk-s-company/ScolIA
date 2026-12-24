@@ -28,6 +28,7 @@ pub mod centre_notifications;
 pub mod changements_edt;
 pub mod classes;
 pub mod coffre_documents;
+pub mod collegues;
 pub mod competences;
 pub mod competences_suivi;
 pub mod comptabilite;

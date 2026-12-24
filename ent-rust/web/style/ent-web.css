@@ -430,6 +430,8 @@
 .msg__date { margin-left: auto; font-size: var(--taille-s); color: var(--c-attenue); }
 .msg__corps { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg__pieces { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--esp-2); }
+.msg__carte blockquote { margin: 0; padding-left: var(--esp-3); border-left: 3px solid var(--c-ligne); color: var(--c-attenue); overflow-wrap: anywhere; }
+.ui-champ[hidden] { display: none; }
 .msg__accuse { margin: 0; font-size: var(--taille-xs); color: var(--c-attenue); text-align: right; }
 
 .msg-reponse, .msg-nouveau { display: grid; gap: var(--esp-4); }

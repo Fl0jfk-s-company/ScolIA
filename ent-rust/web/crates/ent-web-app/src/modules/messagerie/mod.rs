@@ -5,7 +5,7 @@
 //! de lecture sont décidés par le serveur, l'interface ne fait que s'y adapter.
 
 mod boite;
-mod fichiers;
+pub(crate) mod fichiers;
 mod fil;
 pub mod modele;
 mod nouveau;

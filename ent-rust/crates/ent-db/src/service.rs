@@ -1370,6 +1370,8 @@ impl PgEnt {
                     platform,
                     title: title.to_string(),
                     body: body.to_string(),
+                    web: crate::msg_col::cles_web_de(&self.pool, etablissement_id, device.id)
+                        .await?,
                     data_json: Some(format!(
                         "{{\"kind\":\"{kind}\",\"eleve_id\":\"{eleve_id}\"}}"
                     )),
@@ -1508,6 +1510,8 @@ impl PgEnt {
                     title: title.to_string(),
                     body: body.to_string(),
                     data_json,
+                    web: crate::msg_col::cles_web_de(&self.pool, etablissement_id, device.id)
+                        .await?,
                 })
                 .await
             {
@@ -16962,6 +16966,135 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         }
     }
 
+    /// E-mail de secours des messages restés non lus après le délai réglé (tâche planifiée). Décidé à l'échéance sur
+    /// l'état réel du fil : un message annulé, retiré, pas encore remis ou déjà lu n'envoie rien. Texte neutre, un
+    /// seul par fil, personne et série de non lus ; préférences et heures calmes du destinataire respectées.
+    pub async fn msg_courriels_secours(
+        &self,
+        etablissement_id: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<usize, EntDbError> {
+        let Some(delai) = self.msg_delai_courriel(etablissement_id).await? else {
+            return Ok(0);
+        };
+        let echeance = maintenant - chrono::Duration::minutes(delai);
+        let mut crees = 0usize;
+        for c in self
+            .messages
+            .candidats_courriel_secours(etablissement_id, echeance)
+            .await?
+        {
+            // Une famille a écrit : les personnels du fil ; sinon : les responsables de l'élève.
+            let destinataires = if c.auteur_famille {
+                match self
+                    .personnels_a_prevenir_fil_boite(etablissement_id, c.fil_id, c.auteur_user_id)
+                    .await?
+                {
+                    Some(membres) => membres,
+                    None => {
+                        self.messages
+                            .personnels_a_prevenir(
+                                etablissement_id,
+                                c.fil_id,
+                                c.auteur_user_id,
+                                &["admin", "direction", "administratif", "cpe"],
+                            )
+                            .await?
+                    }
+                }
+            } else {
+                self.responsables_a_prevenir(
+                    etablissement_id,
+                    c.fil_id,
+                    c.eleve_id,
+                    c.cree_par_user_id,
+                    c.auteur_user_id,
+                )
+                .await?
+            };
+            for u in destinataires {
+                let Some(lu) = self
+                    .messages
+                    .courriel_secours_utile(etablissement_id, c.fil_id, u)
+                    .await?
+                else {
+                    continue;
+                };
+                let mut tx = TenantTx::begin(&self.pool, etablissement_id).await?;
+                crees += crate::notifications::planifier_envois(
+                    &mut tx,
+                    &crate::notifications::EnvoiAPlanifier {
+                        etablissement_id,
+                        user_id: u,
+                        kind: "messagerie_courriel",
+                        titre: TITRE_PUSH_MESSAGE,
+                        corps: "Un nouveau message vous attend dans la messagerie ScolIA.",
+                        eleve_id: Some(c.eleve_id),
+                        notification_id: None,
+                        source_type: "systeme",
+                        source_id: c.fil_id,
+                        cle_dedup: format!("msgcourriel:{}:{lu}", c.fil_id),
+                        droit_requis: (!c.auteur_famille).then_some("lien"),
+                        regroupable: false,
+                        canaux_voulus: &["email"],
+                    },
+                    maintenant,
+                )
+                .await?;
+                tx.commit().await?;
+            }
+        }
+        Ok(crees)
+    }
+
+    /// Tâche planifiée : les e-mails de secours de tous les établissements.
+    pub async fn msg_courriels_secours_tache(&self) -> Result<usize, EntDbError> {
+        let mut n = 0;
+        let etabs: Vec<(Uuid,)> = crate::tenant_tx::lire_par_etablissement(
+            &self.pool,
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("messagerie_courriel_secours"),
+            "SELECT DISTINCT etablissement_id FROM ent_membership",
+        )
+        .await?;
+        for (etab,) in etabs {
+            match self.msg_courriels_secours(etab, Utc::now()).await {
+                Ok(x) => n += x,
+                Err(e) => tracing::warn!(etablissement = %etab, error = %e, "e-mails de secours en échec"),
+            }
+        }
+        Ok(n)
+    }
+
+    /// Comptes famille à prévenir d'un message de l'établissement dans ce fil (hors auteur).
+    async fn responsables_a_prevenir(
+        &self,
+        etablissement_id: Uuid,
+        fil_id: Uuid,
+        eleve_id: Uuid,
+        cree_par: Uuid,
+        auteur: Uuid,
+    ) -> Result<Vec<Uuid>, EntDbError> {
+        let seulement = self
+            .messages
+            .destinataires_famille_fil(etablissement_id, fil_id)
+            .await?;
+        let sollicitables_seulement = !seulement
+            .as_ref()
+            .is_some_and(|s| s.len() == 1 && s[0] == cree_par);
+        let liens = self
+            .foyers
+            .list_liens_eleve_actifs(etablissement_id, eleve_id, sollicitables_seulement)
+            .await?;
+        let mut users: Vec<Uuid> = liens
+            .iter()
+            .map(|l| l.user_id)
+            .filter(|u| *u != auteur && seulement.as_ref().is_none_or(|s| s.contains(u)))
+            .collect();
+        users.sort();
+        users.dedup();
+        Ok(users)
+    }
+
     /// Planifie, dans la file S2-8, l'avis push d'un message différé : un envoi par responsable
     /// destinataire, à `quand`, dédoublonné par message.
     async fn planifier_avis_differe(
@@ -16972,24 +17105,15 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         quand: DateTime<Utc>,
         auteur: Uuid,
     ) -> Result<usize, EntDbError> {
-        let seulement = self
-            .messages
-            .destinataires_famille_fil(fil.etablissement_id, fil.id)
+        let users = self
+            .responsables_a_prevenir(
+                fil.etablissement_id,
+                fil.id,
+                fil.eleve_id,
+                fil.created_by_user_id,
+                auteur,
+            )
             .await?;
-        let sollicitables_seulement = !seulement
-            .as_ref()
-            .is_some_and(|s| s.len() == 1 && s[0] == fil.created_by_user_id);
-        let liens = self
-            .foyers
-            .list_liens_eleve_actifs(fil.etablissement_id, fil.eleve_id, sollicitables_seulement)
-            .await?;
-        let mut users: Vec<Uuid> = liens
-            .iter()
-            .map(|l| l.user_id)
-            .filter(|u| *u != auteur && seulement.as_ref().is_none_or(|s| s.contains(u)))
-            .collect();
-        users.sort();
-        users.dedup();
         let mut crees = 0usize;
         for u in users {
             let mut txw = TenantTx::begin(&self.pool, fil.etablissement_id).await?;

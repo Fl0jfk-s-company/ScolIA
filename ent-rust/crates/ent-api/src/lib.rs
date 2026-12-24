@@ -126,6 +126,7 @@ mod comptabilite_recurrences;
 mod paie_rh;
 mod comptabilite_pieces;
 mod materiel;
+mod messagerie_collegues;
 mod messagerie_m2_m4;
 mod messagerie_m3;
 mod voyages;
@@ -387,7 +388,7 @@ fn max_body_bytes() -> usize {
     std::env::var("ENT_MAX_BODY_BYTES")
         .ok()
         .and_then(|v| v.trim().parse().ok())
-        .unwrap_or(25 * 1024 * 1024)
+        .unwrap_or(30 * 1024 * 1024)
 }
 
 /// Délai maximal de traitement d'une requête (secondes). `0` = désactivé.

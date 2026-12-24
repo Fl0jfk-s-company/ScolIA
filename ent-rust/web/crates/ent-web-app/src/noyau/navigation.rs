@@ -229,6 +229,8 @@ pub const CORRECTIONS_NOTES: &str = "/web/evaluations/corrections";
 pub const COMPETENCES: &str = "/web/competences/referentiels";
 pub const COMPETENCES_ELEVES: &str = "/web/competences/eleves";
 pub const MESSAGES: &str = "/web/messages";
+/// Messagerie entre collègues : tout le personnel.
+pub const MESSAGES_COLLEGUES: &str = "/web/collegues";
 pub const SECURITE: &str = "/web/securite";
 pub const POLITIQUE_SECURITE: &str = "/web/direction/securite";
 /// Confirmation des liens de responsabilité déclarés par l'établissement (tous les profils connectés).
@@ -1079,6 +1081,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if droits.portail_famille {
         v.push(entree("CDI de mon enfant", CDI_FAMILLE, NomIcone::Ecole));
     }
+    if droits.personnel {
+        v.push(entree("Collègues", MESSAGES_COLLEGUES, NomIcone::Messages));
+    }
     if droits.messagerie {
         v.push(entree("Messages", MESSAGES, NomIcone::Messages));
     }
@@ -1361,6 +1366,7 @@ mod tests {
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
                 RENDEZ_VOUS,
+                MESSAGES_COLLEGUES,
                 MESSAGES
             ]
         );
@@ -1399,6 +1405,7 @@ mod tests {
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
+                MESSAGES_COLLEGUES,
                 MESSAGES,
                 INSCRIPTIONS
             ]
@@ -1433,7 +1440,8 @@ mod tests {
                 MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
-                EXAMENS_MES_SURVEILLANCES
+                EXAMENS_MES_SURVEILLANCES,
+                MESSAGES_COLLEGUES
             ],
             "ni vie scolaire, ni absences, pas de messagerie"
         );
@@ -1510,6 +1518,7 @@ mod tests {
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
+                MESSAGES_COLLEGUES,
                 MESSAGES
             ]
         );

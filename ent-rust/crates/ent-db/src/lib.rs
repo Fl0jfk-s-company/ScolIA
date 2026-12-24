@@ -418,6 +418,12 @@ pub use msg_m4::{
     LOT_MAX_FILS, PROGRAMMATION_JOURS, RETRAIT_MINUTES,
 };
 mod msg_m5;
+mod msg_col;
+pub use msg_col::{
+    abonnement_web_admis, Collaborateur, Collegue, Conversation, DetailConversation,
+    FichierCollegue, MembreConversation, MessageCollegue, NouveauMessageCollegue, NouveauSalon,
+    PieceCollegue, ReglageColleguesSaisie,
+};
 mod msg_m12;
 pub use msg_m12::{FilActif, FluxMessagerie, ReglagesFlux, FLUX_ATTENTE_MAX_SECONDES};
 pub use msg_repo::PositionFlux;
@@ -556,6 +562,8 @@ mod tests_messagerie_m2;
 mod tests_messagerie_m3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_msg_collegues;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m5;
 #[cfg(all(test, feature = "labo"))]

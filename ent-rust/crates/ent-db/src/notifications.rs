@@ -576,7 +576,7 @@ pub(crate) fn canal_externe_neutre(kind: &str) -> bool {
         || kind.starts_with("paiements.")
         || matches!(
             kind,
-            "campagne" | "annonce" | "messagerie_famille" | "formulaire" | "internat_retour_demande" | "inclusion_accueil" | "inclusion_accueil_fin"
+            "campagne" | "annonce" | "messagerie_famille" | "messagerie_collegue" | "messagerie_courriel" | "formulaire" | "internat_retour_demande" | "inclusion_accueil" | "inclusion_accueil_fin"
         )
 }
 const SUJET_NEUTRE_EMAIL: &str = "Message de l'établissement";
@@ -853,6 +853,46 @@ struct EnvoiReclame {
     source_type: Option<String>,
     source_id: Option<Uuid>,
     cle_dedup: Option<String>,
+}
+
+/// Avis de conversation encore utile : il reste un message non lu pour ce destinataire, toujours autorisé à lire.
+/// Les autres avis passent.
+async fn avis_de_conversation_encore_utile(
+    pool: &sqlx::PgPool,
+    conn: &mut PgConnection,
+    e: &EnvoiReclame,
+) -> Result<bool, EntDbError> {
+    let Some(source) = e.source_id else {
+        return Ok(true);
+    };
+    if e.kind == "messagerie_courriel" {
+        // Relu à l'envoi (heures calmes : il peut partir bien après sa planification).
+        return Ok(crate::msg_repo::PgMsgRepo::new(pool.clone())
+            .courriel_secours_utile(e.etablissement_id, source, e.destinataire_user_id)
+            .await
+            .map_err(db)?
+            .is_some());
+    }
+    let requete = if e.kind == crate::msg_col::KIND_AVIS_COLLEGUE {
+        "SELECT EXISTS (
+            SELECT 1 FROM ent_col_membre m
+              JOIN ent_membership ms ON ms.user_id = m.user_id AND ms.etablissement_id = m.etablissement_id
+              JOIN ent_col_msg x ON x.etablissement_id = m.etablissement_id AND x.conv_id = m.conv_id
+             WHERE m.etablissement_id = $1 AND m.conv_id = $2 AND m.user_id = $3 AND m.parti_le IS NULL
+               AND m.avis = 'tout' AND x.cree_le > m.lu_le AND x.auteur_user_id <> $3 AND x.retire_le IS NULL
+               AND ent_acces_ouvert($3, $1)
+               AND m.conv_id IN (SELECT conv_id FROM ent_col_visibles($1, $3, ms.role)))"
+    } else {
+        return Ok(true);
+    };
+    let (utile,): (bool,) = sqlx::query_as(requete)
+        .bind(e.etablissement_id)
+        .bind(source)
+        .bind(e.destinataire_user_id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+    Ok(utile)
 }
 
 /// Préfixes de `cle_dedup` des avis dont la source (`source_id`) est un **message** : avis d'un différé (`msg-avis:`),
@@ -1430,6 +1470,9 @@ impl Expediteur {
         if membre.is_none() {
             return Ok(false);
         }
+        if !avis_de_conversation_encore_utile(&self.pool, &mut tx, e).await? {
+            return Ok(false);
+        }
         let Some(droit) = e.droit_requis.as_deref() else {
             return Ok(true);
         };
@@ -1619,6 +1662,10 @@ impl Expediteur {
                     else {
                         continue;
                     };
+                    let web =
+                        crate::msg_col::cles_web_de(&self.pool, e.etablissement_id, appareil_id)
+                            .await
+                            .map_err(db)?;
                     let r = self
                         .push
                         .send(OutgoingPush {
@@ -1627,6 +1674,7 @@ impl Expediteur {
                             title: titre.to_string(),
                             body: corps.chars().take(240).collect(),
                             data_json: None,
+                            web,
                         })
                         .await;
                     let (statut, erreur, mid) = match r {
@@ -1650,6 +1698,20 @@ impl Expediteur {
                             message_id: mid.clone(),
                         })
                         .await;
+                    // Abonnement disparu chez le fournisseur : l'appareil ne sera plus sollicité.
+                    if erreur.as_deref() == Some(ent_push::ABONNEMENT_EXPIRE) {
+                        let mut tx = TenantTx::begin(&self.pool, e.etablissement_id).await?;
+                        sqlx::query(
+                            "UPDATE ent_push_device SET revoked_at = now(), revoque_motif = 'expire'
+                              WHERE etablissement_id = $1 AND id = $2 AND revoked_at IS NULL",
+                        )
+                        .bind(e.etablissement_id)
+                        .bind(appareil_id)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(db)?;
+                        tx.commit().await.map_err(db)?;
+                    }
                     match statut {
                         PushSendStatus::Sent => envoye = Some(mid),
                         PushSendStatus::DryRun => simule = Some(mid),

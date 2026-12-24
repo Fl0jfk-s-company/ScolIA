@@ -1119,7 +1119,7 @@ pub struct CarteDocument {
 }
 
 /// Type réel d'un fichier par sa signature (jamais le type annoncé).
-fn detecter_type(octets: &[u8]) -> Option<TypeFichier> {
+pub(crate) fn detecter_type(octets: &[u8]) -> Option<TypeFichier> {
     crate::documents_pieces::type_de_fichier(octets).ok()
 }
 
