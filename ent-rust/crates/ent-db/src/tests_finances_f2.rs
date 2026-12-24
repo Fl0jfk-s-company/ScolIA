@@ -2194,3 +2194,117 @@ async fn partage_enfant_par_enfant() {
     assert!(!vues(elle).await.contains(&melee));
     assert!(vues(lui).await.contains(&melee));
 }
+
+/// Facturation par payeur : comptes d'un enfant, manques avant émission, tranche imposée qui l'emporte sur le quotient.
+#[tokio::test(flavor = "multi_thread")]
+async fn comptes_payeurs_et_tranche_imposee() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    grille(&ent, &c).await;
+    let f = foyer(&ent, etab, "Foyer à tranches").await;
+    let enfant = eleve(&ent, etab, "Tranche", d(2015, 3, 1), "externe").await;
+    payeur_compte(&ent, etab, enfant, c.parent_lea.user_id, f, 100).await;
+
+    let comptes = ent.comptes_de_l_eleve_for_actor(etab, u, r, enfant, ANNEE).await.unwrap();
+    assert_eq!(comptes.len(), 1, "{comptes:?}");
+    assert_eq!(comptes[0].foyer_id, f);
+    assert!(comptes[0].manques.iter().any(|m| m.contains("mandat")), "{comptes:?}");
+    let incomplets = ent.comptes_incomplets_for_actor(etab, u, r, ANNEE).await.unwrap();
+    assert!(incomplets.iter().any(|x| x.eleve_id == enfant && x.foyer_id == f));
+
+    let corps = |q: i64, motif: &str| TrancheImposeeBody {
+        annee_scolaire: ANNEE.into(),
+        quotient_centimes: q,
+        motif: motif.into(),
+    };
+    assert!(ent.imposer_tranche_for_actor(etab, u, r, f, &corps(50_000, " ")).await.is_err(), "motif obligatoire");
+    ent.imposer_tranche_for_actor(etab, u, r, f, &corps(50_000, "Décision de la direction")).await.unwrap();
+    ent.imposer_tranche_for_actor(etab, u, r, f, &corps(60_000, "Révision après entretien")).await.unwrap();
+    let t = ent.comptes_de_l_eleve_for_actor(etab, u, r, enfant, ANNEE).await.unwrap().remove(0).tranche_imposee.unwrap();
+    assert_eq!((t.quotient_centimes, t.motif.as_deref()), (Some(60_000), Some("Révision après entretien")));
+
+    // Qui lit sans gérer sait qu'une tranche existe, sans son montant ni son motif.
+    let (su, sr) = secretariat(&c);
+    if let Ok(vus) = ent.comptes_de_l_eleve_for_actor(etab, su, sr, enfant, ANNEE).await {
+        if ent.imposer_tranche_for_actor(etab, su, sr, f, &corps(1, "Essai refusé")).await.is_err() {
+            let t = vus[0].tranche_imposee.as_ref().unwrap();
+            assert!(t.quotient_centimes.is_none() && t.motif.is_none());
+        }
+    }
+    let ailleurs = ent.imposer_tranche_for_actor(etab, u, r, Uuid::new_v4(), &corps(1, "Compte inconnu")).await;
+    assert!(ailleurs.is_err(), "compte absent ou d'un autre établissement");
+    let parent = ent.comptes_de_l_eleve_for_actor(etab, c.parent_lea.user_id, "parent", enfant, ANNEE).await;
+    assert!(parent.is_err(), "jamais ouvert aux familles");
+
+    ent.retirer_tranche_for_actor(etab, u, r, f, ANNEE).await.unwrap();
+    assert!(ent.retirer_tranche_for_actor(etab, u, r, f, ANNEE).await.is_err());
+    let apres = ent.comptes_de_l_eleve_for_actor(etab, u, r, enfant, ANNEE).await.unwrap().remove(0);
+    assert!(apres.tranche_imposee.is_none());
+    let traces: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_fin_tranche_imposee WHERE etablissement_id = $1 AND foyer_id = $2",
+    )
+    .bind(etab)
+    .bind(f)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(traces, 2, "rien n'est supprimé");
+}
+
+/// La tranche imposée s'applique au calcul à la place du quotient saisi.
+#[tokio::test(flavor = "multi_thread")]
+async fn tranche_imposee_appliquee_au_calcul() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    crate::tests_finances_f3::etablissement_anterieur(&ent, etab).await;
+    let art = ent
+        .enregistrer_article_for_actor(etab, u, r, None, &ArticleBody {
+            code: "TRQF".into(),
+            libelle: "Contribution".into(),
+            categorie: "scolarite".into(),
+            compte_produit: Some("706100".into()),
+            actif: None,
+        })
+        .await
+        .unwrap();
+    for (min, max, montant) in [(None, Some(100_000_i64), 100_000_i64), (Some(100_000_i64), None, 200_000)] {
+        ent.creer_tarif_for_actor(etab, u, r, &TarifBody {
+            annee_scolaire: ANNEE.into(),
+            article_id: art.id,
+            niveau: None,
+            regime: None,
+            qf_min_centimes: min,
+            qf_max_centimes: max,
+            montant_annuel_centimes: montant,
+        })
+        .await
+        .unwrap();
+    }
+    let f = foyer(&ent, etab, "Foyer au quotient élevé").await;
+    let enfant = eleve(&ent, etab, "Quotient", d(2015, 3, 1), "externe").await;
+    payeur_compte(&ent, etab, enfant, c.parent_lea.user_id, f, 100).await;
+    sqlx::query(
+        "INSERT INTO ent_foyer_quotient (id, etablissement_id, foyer_id, annee_scolaire, quotient_centimes, parts_x100, updated_by_user_id)
+         VALUES ($1, $2, $3, $4, 500000, 200, $5)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(f)
+    .bind(ANNEE)
+    .bind(u)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    ent.imposer_tranche_for_actor(etab, u, r, f, &TrancheImposeeBody {
+        annee_scolaire: ANNEE.into(),
+        quotient_centimes: 0,
+        motif: "Situation exceptionnelle".into(),
+    })
+    .await
+    .unwrap();
+    facturer(&ent, etab, enfant).await.unwrap();
+    let total: i64 = lignes(&ent, etab, f).await.iter().map(|l| l.1).sum();
+    assert_eq!(total, 100_000);
+}

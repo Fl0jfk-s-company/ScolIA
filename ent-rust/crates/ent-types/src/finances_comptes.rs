@@ -369,3 +369,52 @@ pub struct TachesFiltre {
     /// `ouverte` (défaut), `resolue`, `abandonnee`.
     pub statut: Option<String>,
 }
+
+// ---------------------------------------------------------------------------
+// Facturation par payeur : comptes d'un enfant, tranche imposée
+// ---------------------------------------------------------------------------
+
+/// Tranche imposée en cours. Montant et motif absents pour qui ne gère pas la facturation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrancheImposeeDto {
+    pub quotient_centimes: Option<i64>,
+    pub motif: Option<String>,
+    pub decidee_le: Option<DateTime<Utc>>,
+}
+
+/// Un compte qui paie pour un enfant.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompteEnfantDto {
+    pub foyer_id: Uuid,
+    pub libelle: String,
+    /// Compte propre d'une personne qui paie seule.
+    pub compte_propre: bool,
+    pub payeurs: Vec<String>,
+    pub en_partage: Vec<String>,
+    pub mode_paiement: String,
+    pub rib_connu: bool,
+    pub mandats_actifs: i64,
+    pub quotient_saisi: bool,
+    pub quotient_centimes: Option<i64>,
+    pub tranche_imposee: Option<TrancheImposeeDto>,
+    pub manques: Vec<String>,
+}
+
+/// Compte auquel il manque quelque chose avant l'émission.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompteIncompletDto {
+    pub eleve_id: Uuid,
+    pub eleve: String,
+    pub foyer_id: Uuid,
+    pub libelle: String,
+    pub payeurs: Vec<String>,
+    pub manques: Vec<String>,
+}
+
+/// Corps de `PUT /finances/comptes-debiteurs/{foyer}/tranche`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrancheImposeeBody {
+    pub annee_scolaire: String,
+    pub quotient_centimes: i64,
+    pub motif: String,
+}

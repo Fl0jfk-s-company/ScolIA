@@ -1303,8 +1303,13 @@ pub(crate) async fn lignes_annuelles(
     tous_foyers.sort();
     tous_foyers.dedup();
     let qf: HashMap<Uuid, i64> = sqlx::query_as::<_, (Uuid, i64)>(
-        "SELECT foyer_id, quotient_centimes FROM ent_foyer_quotient
-          WHERE etablissement_id = $1 AND annee_scolaire = $2 AND foyer_id = ANY($3)",
+        "SELECT DISTINCT ON (foyer_id) foyer_id, quotient_centimes FROM (
+            SELECT foyer_id, quotient_centimes, 1 AS rang FROM ent_foyer_quotient
+             WHERE etablissement_id = $1 AND annee_scolaire = $2 AND foyer_id = ANY($3)
+            UNION ALL
+            SELECT foyer_id, quotient_centimes, 0 FROM ent_fin_tranche_imposee
+             WHERE etablissement_id = $1 AND annee_scolaire = $2 AND foyer_id = ANY($3) AND retire_le IS NULL) q
+          ORDER BY foyer_id, rang",
     )
     .bind(etab)
     .bind(annee)

@@ -1272,6 +1272,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_fin_tache", "finances", Portee::Etablissement).perso().export(),
     t("ent_fin_tarif", "finances", Portee::Etablissement),
     t("ent_fin_tiers", "finances", Portee::Etablissement).perso().export(),
+    t("ent_fin_tranche_imposee", "finances", Portee::Etablissement).perso().export(),
     t("ent_fin_tranche_qf", "finances", Portee::Etablissement),
     t("ent_fonction", "personnels", Portee::Etablissement).exc(Exception::EtabNullable, "fonctions nationales/communes sans établissement (etablissement_id NULL autorisé)"),
     t("ent_formulaire", "dossier_eleve", Portee::Etablissement).perso().export(),
