@@ -288,6 +288,15 @@ pub struct ParamsCommandeDto {
     pub budget_numero: Option<i32>,
     #[serde(default)]
     pub budget_rev: Option<i32>,
+    /// `signer-devis` (V0c) : le devis retenu, sa version lue, l'empreinte lue et la confirmation.
+    #[serde(default)]
+    pub devis_id: Option<Uuid>,
+    #[serde(default)]
+    pub devis_rev: Option<i32>,
+    #[serde(default)]
+    pub empreinte: Option<String>,
+    #[serde(default)]
+    pub confirme: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

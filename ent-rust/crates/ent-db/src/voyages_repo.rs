@@ -646,6 +646,8 @@ fn commandes_disponibles(s: &SortieLigne, acces: &Acces) -> Vec<CommandeDispo> {
         ajoute("passer-finances", "Passer à l'étape suivante", false, false);
     }
     if etat == "a_signer" && acces.a(Action::VoyagesAutoriser) {
+        // Le devis, sa version et l'empreinte lue accompagnent la commande (écran des achats).
+        ajoute("signer-devis", "Signer le devis", false, false);
         ajoute(
             "passer-finances",
             "Passer aux finances sans devis signé",

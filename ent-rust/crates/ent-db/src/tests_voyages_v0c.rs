@@ -790,3 +790,27 @@ async fn rls_des_onze_tables_du_lot_v0c() {
     ])
     .await;
 }
+
+// ─────────────────────────── Écran des achats ───────────────────────────
+
+/// « Signer le devis » est proposé à la seule direction, à l'étape « devis à signer » ; les vues se
+/// relisent telles quelles avec les types partagés de l'écran web.
+#[tokio::test]
+async fn signer_est_propose_a_la_direction_et_les_vues_suivent_les_types_partages() {
+    let Some(c) = cadre().await else { return };
+    let (s, p, _) = c.voyage_a_signer("Signature proposée").await;
+    for (u, r, attendu) in [(c.dir, Role::Direction, true), (c.prof, Role::Prof, false), (c.compta, Role::Compta, false)] {
+        let d = c.ent.voyage_detail(&c.a(u, r), s.id).await;
+        let propose = d.is_ok_and(|d| d.commandes.iter().any(|x| x.code == "signer-devis"));
+        assert_eq!(propose, attendu, "{r:?}");
+    }
+    let dir = c.a(c.dir, Role::Direction);
+    let achats = c.ent.voyage_achats(&dir, s.id).await.unwrap();
+    let relu: ent_types::voyages_achats::AchatsDto =
+        serde_json::from_value(serde_json::to_value(&achats).unwrap()).unwrap();
+    assert_eq!(serde_json::to_value(&relu).unwrap(), serde_json::to_value(&achats).unwrap());
+    let annuaire = c.ent.prestataires_liste(&c.sec_a()).await.unwrap();
+    let relu: Vec<ent_types::voyages_achats::PrestataireDto> =
+        serde_json::from_value(serde_json::to_value(&annuaire).unwrap()).unwrap();
+    assert!(relu.iter().any(|x| x.id == p.id));
+}

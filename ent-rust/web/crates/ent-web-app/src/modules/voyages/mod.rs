@@ -6,6 +6,7 @@
 //! (`SortieDetailDto::commandes`), qui revérifie le droit, l'étape et la version à chaque appel ;
 //! un refus (403/409/422) est affiché tel quel. Les familles ne voient que leur enfant.
 
+mod achats;
 mod bilan_sortie;
 mod budget;
 mod conservation;
@@ -14,6 +15,7 @@ mod edition;
 mod engagement;
 mod jour_j;
 pub mod modele;
+mod modele_achats;
 mod modele_bilan;
 mod modele_conservation;
 mod modele_controle;
@@ -26,16 +28,20 @@ mod modele_repercussions;
 mod modele_sante_sortie;
 mod modele_serie;
 mod modele_terrain;
+mod prestataires;
 mod programmation;
 mod programme;
 mod repercussions;
 mod sante_sortie;
 mod serie;
 mod terrain;
+mod tri_courrier;
 
 pub use conservation::PageConservation;
+pub use prestataires::PagePrestataires;
 pub use programmation::PageProgrammation;
 pub use serie::PageNouvelleSerie;
+pub use tri_courrier::PageTriCourrier;
 
 use ent_types::voyages::{
     CandidatsClasseDto, CommandeDto, ParamsCommandeDto, SortieDetailDto, SortieResumeDto,
@@ -117,6 +123,7 @@ fn VuePersonnel() -> impl IntoView {
                 <LienBouton href=format!("{}/serie", navigation::VOYAGES) variante=Variante::Secondaire>"Nouvelle série hebdomadaire"</LienBouton>
             })}
             <LienBouton href=format!("{}/programmation", navigation::VOYAGES) variante=Variante::Secondaire>"Programmation annuelle"</LienBouton>
+            <prestataires::LiensPrestataires/>
             {move || moteur.get().a("voyages.valider").then(|| view! { <LienBouton href=format!("{}/conservation", navigation::VOYAGES) variante=Variante::Secondaire>"Conservation des données"</LienBouton> })}
         </div>
         <Tableau/>
@@ -490,6 +497,7 @@ fn Fiche(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
         <sante_sortie::SanteSortie d=d.clone() ecriture=ecriture/>
         <bilan_sortie::Bilan d=d.clone() ecriture=ecriture/>
         <budget::Budget id=id etat=s.etat.clone() version=s.version recharger=recharger/>
+        <achats::Achats d=d.clone() recharger=recharger/>
         <Circulaire d=d.clone()/>
         <Journal id=id/>
     }
@@ -504,10 +512,11 @@ fn Commandes(
     commandes: Vec<CommandeDto>,
     ecriture: Ecriture,
 ) -> impl IntoView {
-    // « Valider le budget » porte sur la version de budget lue : elle se lance depuis la section Budget.
+    // « Valider le budget » porte sur la version de budget lue : elle se lance depuis la section Budget ;
+    // « Signer le devis » sur le devis lu : depuis « Transport et prestataires ».
     let commandes: Vec<CommandeDto> = commandes
         .into_iter()
-        .filter(|c| c.code != "valider-budget")
+        .filter(|c| !matches!(c.code.as_str(), "valider-budget" | "signer-devis"))
         .collect();
     if commandes.is_empty() {
         return ().into_any();

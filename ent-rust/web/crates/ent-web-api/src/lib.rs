@@ -207,6 +207,7 @@ mod structure_offre;
 mod structure_periodes;
 mod vie_scolaire;
 mod voyages;
+mod voyages_achats;
 mod voyages_engagement;
 mod voyages_series;
 
