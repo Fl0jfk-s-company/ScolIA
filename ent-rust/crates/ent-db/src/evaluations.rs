@@ -19,12 +19,15 @@ use std::collections::{HashMap, HashSet};
 
 use chrono::NaiveDate;
 use domain_eleve::evaluation::Arrondi;
-use domain_eleve::evaluation_moteur::{statistiques, Precision, Rat, ReglesMoteur, Statistiques};
+use domain_eleve::evaluation_moteur::{
+    statistiques, MethodeAnnuelle, PonderationGenerale, Precision, Rat, ReglesMoteur, Statistiques,
+    TraitementBonus, TraitementNonRendu,
+};
 use domain_eleve::{today_utc, DomainError, NotePeriodeStatut};
 use ent_auth::{Action, Role};
 use ent_events::{types, AggregateKind, MetierEventDraft};
 use ent_types::evaluations::{
-    CoefMatiereBody, LigneClasseDto, MatiereColonneDto, PeriodeNotesDto, ReglesCalculDto,
+    ChoixClasseDto, ChoixNomDto, CoefLigneDto, CoefMatiereBody, CoefficientsDto, LigneClasseDto, MatiereColonneDto, PeriodeNotesDto, ReglesCalculDto,
     ReleveEleveDto, ReleveEvaluationDto, ReleveMatiereDto, ServiceEvaluationDto, StatsDto,
     VueClasseDto,
 };
@@ -727,9 +730,40 @@ impl PgEnt {
         Self::exiger_staff(role)?;
         let annee = self.eva_annee_courante(etab).await?;
         let r = self.eva_v1_regles(etab, annee).await?;
+        let (bonus, bonus_seuil) = match r.regles.bonus {
+            TraitementBonus::Ignore => ("ignore", None),
+            TraitementBonus::CommeNormale => ("comme_normale", None),
+            TraitementBonus::PointsAuDessusDe { seuil_m } => {
+                ("points_au_dessus", Some(seuil_m as f64 / 1000.0))
+            }
+        };
         Ok(ReglesCalculDto {
             arrondi: r.regles.affichage.precision.as_str().to_string(),
             absent_compte_zero: false,
+            non_rendu: Some(
+                match r.regles.non_rendu {
+                    TraitementNonRendu::Exclu => "exclu",
+                    TraitementNonRendu::Zero => "zero",
+                }
+                .to_string(),
+            ),
+            bonus: Some(bonus.to_string()),
+            bonus_seuil,
+            generale: Some(
+                match r.regles.generale {
+                    PonderationGenerale::Ponderee => "ponderee",
+                    PonderationGenerale::NonPonderee => "non_ponderee",
+                }
+                .to_string(),
+            ),
+            annuelle: Some(
+                match r.regles.annuelle {
+                    MethodeAnnuelle::MoyenneDesPeriodes => "moyenne_periodes",
+                    MethodeAnnuelle::ToutesLesEvaluations => "toutes_evaluations",
+                }
+                .to_string(),
+            ),
+            figees: r.figees,
         })
     }
 
@@ -759,15 +793,95 @@ impl PgEnt {
         let actuelles: ReglesEtablissement = self.eva_v1_regles(etab, annee).await?;
         let mut regles = actuelles.regles;
         regles.affichage.precision = precision;
+        appliquer_saisie(&mut regles, body, actuelles.figees)?;
         self.eva_v1_definir_regles_for_actor(etab, acteur, role, annee, &regles, actuelles.pas_saisie_m)
             .await?;
         self.regles_calcul_for_actor(etab, role).await
     }
 
-    /// Coefficient d'une matière dans la moyenne générale d'une classe (`matieres.gerer`). **V3b** : il s'écrit dans
-    /// `eva_coefficient_matiere` (la seule source des moyennes), DATÉ du jour de l'établissement : l'ancienne ligne
-    /// est close la veille, jamais réécrite (R-V23) ; un coefficient qui toucherait des résultats déjà saisis est
-    /// refusé par la base (jamais rétroactif).
+    /// Coefficients en vigueur aujourd'hui pour l'année en cours, avec les matières, niveaux et classes
+    /// à proposer (`matieres.gerer`).
+    pub async fn coefficients_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<CoefficientsDto, EntDbError> {
+        Self::exiger_staff(role)?;
+        if !self
+            .a_action_etablissement(etab, acteur, role, Action::MatieresGerer)
+            .await?
+        {
+            return Err(EntDbError::Forbidden);
+        }
+        let annee = self.eva_annee_courante(etab).await?;
+        let jour = self.aujourdhui_etablissement(etab).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let matieres: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT id, libelle FROM ent_matiere WHERE etablissement_id = $1 ORDER BY libelle",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let niveaux: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT id, libelle FROM ent_niveau WHERE etablissement_id = $1 AND actif ORDER BY ordre, libelle",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let classes: Vec<(Uuid, String, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
+            "SELECT c.id, c.code, c.mef_id, COALESCE(c.niveau_id, m.niveau_id)
+               FROM ent_classe c
+               LEFT JOIN ent_mef m ON m.id = c.mef_id AND m.etablissement_id = c.etablissement_id
+              WHERE c.etablissement_id = $1 AND c.annee_id = $2 ORDER BY c.code",
+        )
+        .bind(etab)
+        .bind(annee)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        #[allow(clippy::type_complexity)]
+        let lignes: Vec<(Uuid, Option<Uuid>, Option<Uuid>, Option<Uuid>, i64, bool)> = sqlx::query_as(
+            "SELECT matiere_id, classe_id, mef_id, niveau_id, (coef * 1000)::bigint, hors_moyenne_generale
+               FROM eva_coefficient_matiere
+              WHERE etablissement_id = $1 AND annee_id = $2
+                AND valable_du <= $3 AND (valable_au IS NULL OR valable_au >= $3)",
+        )
+        .bind(etab)
+        .bind(annee)
+        .bind(jour)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await?;
+        let nom = |(id, libelle)| ChoixNomDto { id, libelle };
+        Ok(CoefficientsDto {
+            matieres: matieres.into_iter().map(nom).collect(),
+            niveaux: niveaux.into_iter().map(nom).collect(),
+            classes: classes
+                .into_iter()
+                .map(|(id, code, mef_id, niveau_id)| ChoixClasseDto { id, code, mef_id, niveau_id })
+                .collect(),
+            lignes: lignes
+                .into_iter()
+                .map(|(matiere_id, classe_id, mef_id, niveau_id, coef_m, hors)| CoefLigneDto {
+                    matiere_id,
+                    classe_id,
+                    mef_id,
+                    niveau_id,
+                    coef: coef_m as f64 / 1000.0,
+                    hors_moyenne_generale: hors,
+                })
+                .collect(),
+        })
+    }
+
+    /// Coefficient d'une matière pour un niveau, ou pour une classe qui fait exception (`matieres.gerer`).
+    /// **V3b** : il s'écrit dans `eva_coefficient_matiere` (la seule source des moyennes), DATÉ du jour de
+    /// l'établissement : l'ancienne ligne est close la veille, jamais réécrite (R-V23) ; un coefficient qui
+    /// toucherait des résultats déjà saisis est refusé par la base (jamais rétroactif).
     pub async fn definir_coef_matiere_for_actor(
         &self,
         etab: Uuid,
@@ -782,26 +896,47 @@ impl PgEnt {
         {
             return Err(EntDbError::Forbidden);
         }
-        let Some(coef_c) = domain_eleve::evaluation::centiemes(body.coef).filter(|c| *c > 0 && *c <= 10_000) else {
-            return Err(refus("coefficient invalide (0 < coefficient ≤ 100)"));
+        let coef_m = if body.retirer {
+            0
+        } else {
+            domain_eleve::evaluation::centiemes(body.coef)
+                .filter(|c| *c > 0 && *c <= 10_000)
+                .ok_or_else(|| refus("coefficient invalide (0 < coefficient ≤ 100)"))?
+                * 10
         };
-        let coef_m = coef_c * 10;
+        if body.classe_id.is_some() == body.niveau_id.is_some() {
+            return Err(refus("choisissez une classe ou un niveau, pas les deux"));
+        }
         let jour = self.aujourdhui_etablissement(etab).await?;
+        let annee_courante = match body.classe_id {
+            Some(_) => None,
+            None => Some(self.eva_annee_courante(etab).await?),
+        };
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        // La classe porte son année ; un niveau se règle pour l'année en cours.
         let annee: Option<Uuid> = sqlx::query_scalar(
-            "SELECT c.annee_id FROM ent_classe c JOIN ent_matiere m ON m.etablissement_id = c.etablissement_id
-              WHERE c.etablissement_id = $1 AND c.id = $2 AND m.id = $3",
+            "SELECT COALESCE(c.annee_id, $5)
+               FROM ent_matiere m
+               LEFT JOIN ent_classe c ON c.etablissement_id = m.etablissement_id AND c.id = $3
+              WHERE m.etablissement_id = $1 AND m.id = $2
+                AND ($3::uuid IS NULL OR c.id IS NOT NULL)
+                AND ($4::uuid IS NULL OR EXISTS (SELECT 1 FROM ent_niveau n
+                                                  WHERE n.etablissement_id = $1 AND n.id = $4))",
         )
         .bind(etab)
-        .bind(body.classe_id)
         .bind(body.matiere_id)
+        .bind(body.classe_id)
+        .bind(body.niveau_id)
+        .bind(annee_courante)
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
         let annee = annee.ok_or_else(introuvable)?;
-        let courant: Option<(Uuid, i64, NaiveDate)> = sqlx::query_as(
-            "SELECT id, (coef * 1000)::bigint, valable_du FROM eva_coefficient_matiere
-              WHERE etablissement_id = $1 AND annee_id = $2 AND matiere_id = $3 AND classe_id = $4
+        let courant: Option<(Uuid, i64, bool, NaiveDate)> = sqlx::query_as(
+            "SELECT id, (coef * 1000)::bigint, hors_moyenne_generale, valable_du FROM eva_coefficient_matiere
+              WHERE etablissement_id = $1 AND annee_id = $2 AND matiere_id = $3
+                AND classe_id IS NOT DISTINCT FROM $4 AND niveau_id IS NOT DISTINCT FROM $6
+                AND mef_id IS NULL AND NOT defaut
                 AND valable_du <= $5 AND (valable_au IS NULL OR valable_au >= $5)
               FOR UPDATE",
         )
@@ -810,11 +945,18 @@ impl PgEnt {
         .bind(body.matiere_id)
         .bind(body.classe_id)
         .bind(jour)
+        .bind(body.niveau_id)
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        if let Some((id, actuel_m, depuis)) = courant {
-            if actuel_m == coef_m {
+        if body.retirer && courant.is_none() {
+            return Ok(());
+        }
+        let hors = body
+            .hors_moyenne_generale
+            .unwrap_or_else(|| courant.is_some_and(|c| c.2));
+        if let Some((id, actuel_m, actuel_hors, depuis)) = courant {
+            if !body.retirer && actuel_m == coef_m && actuel_hors == hors {
                 return Ok(());
             }
             if depuis >= jour {
@@ -830,21 +972,27 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         }
-        sqlx::query(
-            "INSERT INTO eva_coefficient_matiere (id, etablissement_id, annee_id, matiere_id, classe_id, coef, valable_du, cree_par)
-             VALUES ($1, $2, $3, $4, $5, $6::bigint / 1000.0, $7, $8)",
-        )
-        .bind(Uuid::new_v4())
-        .bind(etab)
-        .bind(annee)
-        .bind(body.matiere_id)
-        .bind(body.classe_id)
-        .bind(coef_m)
-        .bind(jour)
-        .bind(acteur)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
+        if !body.retirer {
+            sqlx::query(
+                "INSERT INTO eva_coefficient_matiere
+                    (id, etablissement_id, annee_id, matiere_id, classe_id, niveau_id, coef,
+                     hors_moyenne_generale, valable_du, cree_par)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7::bigint / 1000.0, $8, $9, $10)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(etab)
+            .bind(annee)
+            .bind(body.matiere_id)
+            .bind(body.classe_id)
+            .bind(body.niveau_id)
+            .bind(coef_m)
+            .bind(hors)
+            .bind(jour)
+            .bind(acteur)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
         tx.commit().await?;
         Ok(())
     }
@@ -1190,3 +1338,54 @@ impl PgEnt {
     }
 }
 
+
+/// Reporte dans les règles les champs saisis ; un champ absent garde sa valeur.
+fn appliquer_saisie(
+    regles: &mut ReglesMoteur,
+    body: &ReglesCalculDto,
+    figees: bool,
+) -> Result<(), EntDbError> {
+    if let Some(v) = body.non_rendu.as_deref() {
+        regles.non_rendu = match v {
+            "exclu" => TraitementNonRendu::Exclu,
+            "zero" => TraitementNonRendu::Zero,
+            _ => return Err(refus("traitement du devoir non rendu inconnu")),
+        };
+    }
+    if let Some(v) = body.bonus.as_deref() {
+        regles.bonus = match v {
+            "ignore" => TraitementBonus::Ignore,
+            "comme_normale" => TraitementBonus::CommeNormale,
+            "points_au_dessus" => {
+                let seuil_m = body
+                    .bonus_seuil
+                    .map(|s| (s * 1000.0).round() as i64)
+                    .filter(|s| *s >= 0 && *s <= regles.echelle_m)
+                    .ok_or_else(|| refus("indiquez le seuil du bonus, entre 0 et la note maximale"))?;
+                TraitementBonus::PointsAuDessusDe { seuil_m }
+            }
+            _ => return Err(refus("traitement du bonus inconnu")),
+        };
+    }
+    if let Some(v) = body.generale.as_deref() {
+        regles.generale = match v {
+            "ponderee" => PonderationGenerale::Ponderee,
+            "non_ponderee" => PonderationGenerale::NonPonderee,
+            _ => return Err(refus("pondération de la moyenne générale inconnue")),
+        };
+    }
+    if let Some(v) = body.annuelle.as_deref() {
+        let annuelle = match v {
+            "moyenne_periodes" => MethodeAnnuelle::MoyenneDesPeriodes,
+            "toutes_evaluations" => MethodeAnnuelle::ToutesLesEvaluations,
+            _ => return Err(refus("méthode de moyenne annuelle inconnue")),
+        };
+        if figees && annuelle != regles.annuelle {
+            return Err(refus(
+                "la méthode de la moyenne annuelle ne change plus après le premier arrêt de période",
+            ));
+        }
+        regles.annuelle = annuelle;
+    }
+    Ok(())
+}

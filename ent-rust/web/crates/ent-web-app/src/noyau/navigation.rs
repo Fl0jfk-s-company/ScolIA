@@ -94,6 +94,8 @@ pub const ACCUEIL_ELEVE: &str = "/web/assiduite/accueil";
 pub const REFERENTIEL: &str = "/web/referentiel";
 /// Page centrale des réglages de l'établissement (`referentiel.gerer`).
 pub const REGLAGES_ETABLISSEMENT: &str = "/web/parametres/etablissement";
+/// Règles de calcul et coefficients (`periodes.verrouiller`, `matieres.gerer`).
+pub const REGLAGES_NOTES: &str = "/web/parametres/notes";
 pub const SIGNALEMENTS: &str = "/web/signalements";
 /// Discipline (socle 13, D1) : file de traitement (`discipline.incidents.traiter`) et déclaration (`incidents.declarer`).
 pub const DISCIPLINE: &str = "/web/discipline";

@@ -299,6 +299,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("messages/liens-a-verifier") view=modules::messagerie_suivi::PageLiensAVerifier/>
                     <Route path=path!("parametres/messagerie") view=modules::messagerie_suivi::PagePlageCalme/>
                     <Route path=path!("parametres/etablissement") view=modules::reglages_etablissement::PageReglagesEtablissement/>
+                    <Route path=path!("parametres/notes") view=modules::reglages_notes::PageReglagesNotes/>
                     <Route path=path!("parametres/responsables-interdits") view=modules::dossier::PageResponsablesInterdits/>
                     <Route path=path!("messages/:id") view=modules::messagerie::PageConversation/>
                     <Route path=path!("securite") view=modules::securite::PageSecurite/>

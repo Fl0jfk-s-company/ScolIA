@@ -1,6 +1,7 @@
 //! Réglages de l'établissement : routes `/structure/*` et `/rgpd/dpo`. Les droits sont vérifiés
 //! par le serveur (`referentiel.lire` / `referentiel.gerer`, `conformite.lire` / `conformite.gerer`).
 
+use ent_types::evaluations::{CoefMatiereBody, CoefficientsDto, ReglesCalculDto};
 use ent_types::reglages::{
     ApercuPrereglageDto, DpoDto, ParametreDto, PrereglageDto, ProfilDisciplineDto, ProfilDto,
     ProfilSaisieDto,
@@ -94,5 +95,27 @@ impl ApiClient {
 
     pub async fn retirer_dpo(&self) -> Result<DpoDto, ApiError> {
         self.appel(Methode::Delete, "/rgpd/dpo", None).await
+    }
+
+    pub async fn regles_calcul(&self) -> Result<ReglesCalculDto, ApiError> {
+        self.appel(Methode::Get, "/evaluations/regles", None).await
+    }
+
+    pub async fn definir_regles_calcul(
+        &self,
+        regles: &ReglesCalculDto,
+    ) -> Result<ReglesCalculDto, ApiError> {
+        self.appel(Methode::Put, "/evaluations/regles", Some(corps(regles)?))
+            .await
+    }
+
+    pub async fn coefficients_matieres(&self) -> Result<CoefficientsDto, ApiError> {
+        self.appel(Methode::Get, "/evaluations/coefficients", None)
+            .await
+    }
+
+    pub async fn definir_coefficient(&self, saisie: &CoefMatiereBody) -> Result<(), ApiError> {
+        self.appel(Methode::Put, "/evaluations/coefficients", Some(corps(saisie)?))
+            .await
     }
 }

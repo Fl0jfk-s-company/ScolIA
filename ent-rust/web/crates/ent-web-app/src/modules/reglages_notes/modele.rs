@@ -1,0 +1,230 @@
+//! Logique d'écran pure des réglages de notes : préparation des saisies et coefficient affiché.
+
+use ent_types::evaluations::{CoefLigneDto, CoefMatiereBody, CoefficientsDto, ReglesCalculDto};
+use uuid::Uuid;
+
+/// Cible choisie dans la liste : « n:<id> » (un niveau) ou « c:<id> » (une classe).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cible {
+    Niveau(Uuid),
+    Classe(Uuid),
+}
+
+pub fn lire_cible(valeur: &str) -> Option<Cible> {
+    let (genre, id) = valeur.split_once(':')?;
+    let id = id.parse().ok()?;
+    match genre {
+        "n" => Some(Cible::Niveau(id)),
+        "c" => Some(Cible::Classe(id)),
+        _ => None,
+    }
+}
+
+pub fn options_cibles(d: &CoefficientsDto) -> Vec<(String, String)> {
+    let mut v = vec![(String::new(), "Choisir…".to_string())];
+    v.extend(
+        d.niveaux
+            .iter()
+            .map(|n| (format!("n:{}", n.id), format!("Niveau {}", n.libelle))),
+    );
+    v.extend(d.classes.iter().map(|c| {
+        (
+            format!("c:{}", c.id),
+            format!("Exception : classe {}", c.code),
+        )
+    }));
+    v
+}
+
+/// Coefficient qui s'applique à la cible : le sien (`propre`), sinon celui hérité, sinon 1.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Effectif {
+    pub coef: f64,
+    pub hors_moyenne: bool,
+    pub propre: bool,
+}
+
+pub fn effectif(d: &CoefficientsDto, cible: Cible, matiere: Uuid) -> Effectif {
+    let lignes = || d.lignes.iter().filter(move |l| l.matiere_id == matiere);
+    let trouve = |f: &dyn Fn(&CoefLigneDto) -> bool| lignes().find(|l| f(l));
+    // Du plus précis au plus général, comme le moteur : classe, formation, niveau, défaut.
+    let (propre, herite) = match cible {
+        Cible::Niveau(n) => (trouve(&|l| l.niveau_id == Some(n)), None),
+        Cible::Classe(c) => {
+            let classe = d.classes.iter().find(|x| x.id == c);
+            let mef = classe.and_then(|x| x.mef_id);
+            let niveau = classe.and_then(|x| x.niveau_id);
+            (
+                trouve(&|l| l.classe_id == Some(c)),
+                trouve(&|l| mef.is_some() && l.mef_id == mef)
+                    .or_else(|| trouve(&|l| niveau.is_some() && l.niveau_id == niveau)),
+            )
+        }
+    };
+    let defaut = trouve(&|l| l.classe_id.is_none() && l.mef_id.is_none() && l.niveau_id.is_none());
+    match propre.or(herite).or(defaut) {
+        Some(l) => Effectif {
+            coef: l.coef,
+            hors_moyenne: l.hors_moyenne_generale,
+            propre: propre.is_some(),
+        },
+        None => Effectif {
+            coef: 1.0,
+            hors_moyenne: false,
+            propre: false,
+        },
+    }
+}
+
+/// « 1,5 » ou « 2 ».
+pub fn texte_coef(c: f64) -> String {
+    format!("{c}").replace('.', ",")
+}
+
+fn lire_nombre(texte: &str) -> Option<f64> {
+    texte.trim().replace(',', ".").parse::<f64>().ok()
+}
+
+pub fn preparer_coefficient(
+    cible: Cible,
+    matiere: Uuid,
+    texte: &str,
+    hors_moyenne: bool,
+) -> Result<CoefMatiereBody, String> {
+    let coef = lire_nombre(texte)
+        .filter(|c| *c > 0.0 && *c <= 100.0)
+        .ok_or("Le coefficient est un nombre entre 0 et 100 (0 exclu).")?;
+    Ok(CoefMatiereBody {
+        coef,
+        hors_moyenne_generale: Some(hors_moyenne),
+        ..base(cible, matiere)
+    })
+}
+
+pub fn retrait(cible: Cible, matiere: Uuid) -> CoefMatiereBody {
+    CoefMatiereBody {
+        retirer: true,
+        ..base(cible, matiere)
+    }
+}
+
+fn base(cible: Cible, matiere: Uuid) -> CoefMatiereBody {
+    let (classe_id, niveau_id) = match cible {
+        Cible::Classe(c) => (Some(c), None),
+        Cible::Niveau(n) => (None, Some(n)),
+    };
+    CoefMatiereBody {
+        classe_id,
+        niveau_id,
+        matiere_id: matiere,
+        ..Default::default()
+    }
+}
+
+/// Valeurs du formulaire des règles de calcul.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SaisieRegles {
+    pub arrondi: String,
+    pub non_rendu: String,
+    pub bonus: String,
+    pub bonus_seuil: String,
+    pub generale: String,
+    pub annuelle: String,
+}
+
+impl SaisieRegles {
+    pub fn depuis(r: &ReglesCalculDto) -> Self {
+        let ou = |v: &Option<String>, d: &str| v.clone().unwrap_or_else(|| d.to_string());
+        Self {
+            arrondi: r.arrondi.clone(),
+            non_rendu: ou(&r.non_rendu, "exclu"),
+            bonus: ou(&r.bonus, "ignore"),
+            bonus_seuil: texte_coef(r.bonus_seuil.unwrap_or(10.0)),
+            generale: ou(&r.generale, "ponderee"),
+            annuelle: ou(&r.annuelle, "moyenne_periodes"),
+        }
+    }
+}
+
+pub fn preparer_regles(s: &SaisieRegles) -> Result<ReglesCalculDto, String> {
+    let bonus_seuil = if s.bonus == "points_au_dessus" {
+        Some(
+            lire_nombre(&s.bonus_seuil)
+                .filter(|v| *v >= 0.0)
+                .ok_or("Indiquez à partir de quelle note les points comptent.")?,
+        )
+    } else {
+        None
+    };
+    Ok(ReglesCalculDto {
+        arrondi: s.arrondi.clone(),
+        non_rendu: Some(s.non_rendu.clone()),
+        bonus: Some(s.bonus.clone()),
+        bonus_seuil,
+        generale: Some(s.generale.clone()),
+        annuelle: Some(s.annuelle.clone()),
+        ..Default::default()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ent_types::evaluations::ChoixClasseDto;
+
+    fn ligne(matiere: Uuid, classe: Option<Uuid>, niveau: Option<Uuid>, coef: f64) -> CoefLigneDto {
+        CoefLigneDto {
+            matiere_id: matiere,
+            classe_id: classe,
+            mef_id: None,
+            niveau_id: niveau,
+            coef,
+            hors_moyenne_generale: false,
+        }
+    }
+
+    #[test]
+    fn la_classe_herite_du_niveau_sauf_exception() {
+        let (m, n, c) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+        let mut d = CoefficientsDto {
+            classes: vec![ChoixClasseDto {
+                id: c,
+                code: "4A".into(),
+                mef_id: None,
+                niveau_id: Some(n),
+            }],
+            ..Default::default()
+        };
+        let e = effectif(&d, Cible::Classe(c), m);
+        assert_eq!((e.coef, e.propre), (1.0, false));
+        d.lignes = vec![ligne(m, None, Some(n), 3.0)];
+        let e = effectif(&d, Cible::Classe(c), m);
+        assert_eq!((e.coef, e.propre), (3.0, false));
+        assert!(effectif(&d, Cible::Niveau(n), m).propre);
+        d.lignes.push(ligne(m, Some(c), None, 4.0));
+        let e = effectif(&d, Cible::Classe(c), m);
+        assert_eq!((e.coef, e.propre), (4.0, true));
+    }
+
+    #[test]
+    fn les_saisies_sont_controlees() {
+        let c = Cible::Niveau(Uuid::from_u128(2));
+        let m = Uuid::from_u128(1);
+        assert_eq!(preparer_coefficient(c, m, "1,5", false).unwrap().coef, 1.5);
+        assert!(preparer_coefficient(c, m, "0", false).is_err());
+        assert!(preparer_coefficient(c, m, "abc", false).is_err());
+        assert!(retrait(c, m).retirer);
+        assert_eq!(lire_cible(&format!("n:{}", Uuid::from_u128(2))), Some(c));
+        assert_eq!(lire_cible(""), None);
+
+        let mut s = SaisieRegles::depuis(&ReglesCalculDto {
+            arrondi: "dixieme".into(),
+            ..Default::default()
+        });
+        assert_eq!(preparer_regles(&s).unwrap().bonus_seuil, None);
+        s.bonus = "points_au_dessus".into();
+        assert_eq!(preparer_regles(&s).unwrap().bonus_seuil, Some(10.0));
+        s.bonus_seuil = String::new();
+        assert!(preparer_regles(&s).is_err());
+    }
+}

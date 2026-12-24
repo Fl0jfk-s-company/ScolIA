@@ -14,6 +14,7 @@ use ent_types::evaluations_v3::{
     code_statut, CelluleSaisieDto, CreerEvaluationV3Body, PublierV3Body, SaisieLotBody,
 };
 use uuid::Uuid;
+use crate::tenant_tx::TenantTx;
 
 /// Instant de TEST pour les gestes V3 qui en demandent un (la publication « maintenant » ne s'en sert que pour son
 /// horodatage ; aucun scénario de ce fichier ne dépend de sa valeur). Les scénarios de ce fichier vivent dans l'année
@@ -1005,7 +1006,7 @@ async fn professeur_hors_classe_et_familles_refuses() {
         Err(EntDbError::Forbidden)
     ));
     assert!(matches!(
-        ent.definir_regles_calcul_for_actor(etab, cast.cpe.user_id, "cpe", &ReglesCalculDto { arrondi: "dixieme".into(), absent_compte_zero: false }).await,
+        ent.definir_regles_calcul_for_actor(etab, cast.cpe.user_id, "cpe", &ReglesCalculDto { arrondi: "dixieme".into(), absent_compte_zero: false, ..Default::default() }).await,
         Err(EntDbError::Forbidden)
     ));
     // Le CPE lit la vue de classe (notes.lire établissement) mais ne saisit pas.
@@ -1123,9 +1124,9 @@ async fn coefficients_de_matiere_et_regles_de_calcul() {
     let (etab, prof, a) = (m.etab, cast.prof.user_id, m.eleves[0]);
     let dir = cast.direction.user_id;
     // Maths coefficient 3 (route historique, secrétariat), posé avant toute note ; refusé à un professeur.
-    ent.definir_coef_matiere_for_actor(etab, cast.administratif.user_id, "administratif", &CoefMatiereBody { classe_id: m.classe, matiere_id: m.maths, coef: 3.0 }).await.unwrap();
+    ent.definir_coef_matiere_for_actor(etab, cast.administratif.user_id, "administratif", &CoefMatiereBody { classe_id: Some(m.classe), matiere_id: m.maths, coef: 3.0, ..Default::default() }).await.unwrap();
     assert!(matches!(
-        ent.definir_coef_matiere_for_actor(etab, prof, "prof", &CoefMatiereBody { classe_id: m.classe, matiere_id: m.maths, coef: 2.0 }).await,
+        ent.definir_coef_matiere_for_actor(etab, prof, "prof", &CoefMatiereBody { classe_id: Some(m.classe), matiere_id: m.maths, coef: 2.0, ..Default::default() }).await,
         Err(EntDbError::Forbidden)
     ));
     let dm = ent.creer_devoir_grille_for_actor(etab, prof, "prof", &devoir(m.s_maths, m.periode, "M", 1.0, 20.0)).await.unwrap();
@@ -1140,17 +1141,17 @@ async fn coefficients_de_matiere_et_regles_de_calcul() {
     // Un coefficient ne se réécrit pas : la ligne posée est datée (le même jour, ou avec des résultats saisis depuis
     // cette date, la route refuse plutôt que de changer en silence une moyenne déjà lue).
     assert!(ent
-        .definir_coef_matiere_for_actor(etab, dir, "direction", &CoefMatiereBody { classe_id: m.classe, matiere_id: m.maths, coef: 1.0 })
+        .definir_coef_matiere_for_actor(etab, dir, "direction", &CoefMatiereBody { classe_id: Some(m.classe), matiere_id: m.maths, coef: 1.0, ..Default::default() })
         .await
         .is_err());
     assert_eq!(vue(ent.vue_classe_for_actor(etab, dir, "direction", m.classe, m.periode).await.unwrap()), Some(14.56));
     // V0 (D10, R-V5) : « absent = 0 » n'existe plus. Le réglage est refusé ; arrondis inconnus refusés.
     assert!(matches!(
-        ent.definir_regles_calcul_for_actor(etab, dir, "direction", &ReglesCalculDto { arrondi: "dixieme".into(), absent_compte_zero: true }).await,
+        ent.definir_regles_calcul_for_actor(etab, dir, "direction", &ReglesCalculDto { arrondi: "dixieme".into(), absent_compte_zero: true, ..Default::default() }).await,
         Err(EntDbError::SaisieInvalide(_))
     ));
     assert!(matches!(
-        ent.definir_regles_calcul_for_actor(etab, dir, "direction", &ReglesCalculDto { arrondi: "entier".into(), absent_compte_zero: false }).await,
+        ent.definir_regles_calcul_for_actor(etab, dir, "direction", &ReglesCalculDto { arrondi: "entier".into(), absent_compte_zero: false, ..Default::default() }).await,
         Err(EntDbError::SaisieInvalide(_))
     ));
     // Le réglage d'affichage vit dans `eva_reglage` : au dixième, la même moyenne s'affiche 14,6 (le calcul reste exact).
@@ -1253,4 +1254,74 @@ async fn e2e_v3b_une_note_saisie_puis_publiee_est_lue_partout_avec_la_meme_moyen
         .await
         .unwrap();
     assert_eq!(n_archive, 0, "rien n'a été écrit dans l'ancienne table : la grille V3 écrit dans eva_* seul");
+}
+
+/// Écrans « Réglages des notes » : coefficient par niveau avec exception par classe (lu par le moteur), hors
+/// moyenne générale, retrait d'une exception ; règles de l'année au-delà de l'arrondi.
+#[tokio::test]
+async fn coefficients_par_niveau_et_regles_completes() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let m = monde(&ent, &cast).await;
+    let (etab, dir) = (m.etab, cast.direction.user_id);
+    let niveau = Uuid::new_v4();
+    let mut tx = TenantTx::begin(ent.pool(), etab).await.unwrap();
+    sqlx::query("INSERT INTO ent_niveau (id, etablissement_id, code, libelle) VALUES ($1, $2, $3, 'Quatrième')")
+        .bind(niveau).bind(etab).bind(format!("N{}", &niveau.simple().to_string()[..8]))
+        .execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE ent_classe SET niveau_id = $3 WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab).bind(m.classe).bind(niveau)
+        .execute(&mut *tx).await.unwrap();
+    // Exception de classe posée il y a dix jours sur le français (aucun résultat : permis).
+    sqlx::query(
+        "INSERT INTO eva_coefficient_matiere (id, etablissement_id, annee_id, matiere_id, classe_id, coef, valable_du)
+         SELECT $1, $2, c.annee_id, $3, c.id, 5, current_date - 10 FROM ent_classe c WHERE c.id = $4",
+    )
+    .bind(Uuid::new_v4()).bind(etab).bind(m.francais).bind(m.classe)
+    .execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let par_niveau = |coef: f64, hors: bool| CoefMatiereBody {
+        niveau_id: Some(niveau), matiere_id: m.maths, coef, hors_moyenne_generale: Some(hors), ..Default::default()
+    };
+    assert!(matches!(
+        ent.definir_coef_matiere_for_actor(etab, cast.prof.user_id, "prof", &par_niveau(2.0, false)).await,
+        Err(EntDbError::Forbidden)
+    ));
+    ent.definir_coef_matiere_for_actor(etab, dir, "direction", &par_niveau(2.0, true)).await.unwrap();
+    // Les deux cibles à la fois : refusé. Correction le jour même : refusée (ligne datée).
+    assert!(matches!(
+        ent.definir_coef_matiere_for_actor(etab, dir, "direction", &CoefMatiereBody { classe_id: Some(m.classe), ..par_niveau(2.0, false) }).await,
+        Err(EntDbError::SaisieInvalide(_))
+    ));
+    assert!(matches!(
+        ent.definir_coef_matiere_for_actor(etab, dir, "direction", &par_niveau(3.0, true)).await,
+        Err(EntDbError::ConflitDossier(_))
+    ));
+    let lu = ent.coefficients_for_actor(etab, dir, "direction").await.unwrap();
+    assert!(lu.niveaux.iter().any(|n| n.id == niveau));
+    assert!(lu.classes.iter().any(|c| c.id == m.classe && c.niveau_id == Some(niveau)));
+    assert!(lu.lignes.iter().any(|l| l.niveau_id == Some(niveau) && l.matiere_id == m.maths && l.coef == 2.0 && l.hors_moyenne_generale));
+    assert!(lu.lignes.iter().any(|l| l.classe_id == Some(m.classe) && l.matiere_id == m.francais && l.coef == 5.0));
+    // Retrait de l'exception : la ligne est close la veille, pas effacée.
+    ent.definir_coef_matiere_for_actor(etab, dir, "direction", &CoefMatiereBody {
+        classe_id: Some(m.classe), matiere_id: m.francais, retirer: true, ..Default::default()
+    }).await.unwrap();
+    let lu = ent.coefficients_for_actor(etab, dir, "direction").await.unwrap();
+    assert!(!lu.lignes.iter().any(|l| l.classe_id == Some(m.classe) && l.matiere_id == m.francais));
+
+    // Règles : un champ absent garde sa valeur.
+    let avant = ent.regles_calcul_for_actor(etab, "direction").await.unwrap();
+    let saisie = |non_rendu: &str, bonus: &str, seuil: Option<f64>| ReglesCalculDto {
+        arrondi: avant.arrondi.clone(), non_rendu: Some(non_rendu.into()), bonus: Some(bonus.into()), bonus_seuil: seuil,
+        ..Default::default()
+    };
+    assert!(matches!(
+        ent.definir_regles_calcul_for_actor(etab, dir, "direction", &saisie("zero", "points_au_dessus", None)).await,
+        Err(EntDbError::SaisieInvalide(_))
+    ));
+    let lu = ent.definir_regles_calcul_for_actor(etab, dir, "direction", &saisie("zero", "points_au_dessus", Some(10.0))).await.unwrap();
+    assert_eq!((lu.non_rendu.as_deref(), lu.bonus.as_deref(), lu.bonus_seuil), (Some("zero"), Some("points_au_dessus"), Some(10.0)));
+    assert_eq!((lu.generale, lu.annuelle), (avant.generale.clone(), avant.annuelle.clone()));
+    // Remise en l'état : l'année courante est partagée par les autres tests.
+    ent.definir_regles_calcul_for_actor(etab, dir, "direction", &avant).await.unwrap();
 }

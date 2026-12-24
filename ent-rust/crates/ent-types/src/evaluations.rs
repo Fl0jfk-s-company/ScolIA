@@ -60,18 +60,80 @@ pub struct JournalPeriodeDto {
     pub cree_le: DateTime<Utc>,
 }
 
-/// Règles de calcul de l'établissement (`arrondi` : `centieme`, `dixieme`, `demi_point`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Règles de calcul de l'année en cours (`arrondi` : `centieme`, `dixieme`, `demi_point`).
+/// En écriture, un champ absent garde sa valeur actuelle.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ReglesCalculDto {
     pub arrondi: String,
     pub absent_compte_zero: bool,
+    /// Devoir non rendu : `exclu` ou `zero`.
+    #[serde(default)]
+    pub non_rendu: Option<String>,
+    /// Évaluation bonus : `ignore`, `comme_normale` ou `points_au_dessus`.
+    #[serde(default)]
+    pub bonus: Option<String>,
+    /// Seuil, en points, au-dessus duquel les points comptent (`points_au_dessus`).
+    #[serde(default)]
+    pub bonus_seuil: Option<f64>,
+    /// Moyenne générale : `ponderee` (coefficients) ou `non_ponderee`.
+    #[serde(default)]
+    pub generale: Option<String>,
+    /// Moyenne annuelle : `moyenne_periodes` ou `toutes_evaluations`.
+    #[serde(default)]
+    pub annuelle: Option<String>,
+    /// Lecture seule : posé au premier arrêt de période, la méthode annuelle ne change plus.
+    #[serde(default)]
+    pub figees: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CoefMatiereBody {
+    /// Cible : une classe (exception) ou un niveau, jamais les deux.
+    #[serde(default)]
+    pub classe_id: Option<Uuid>,
+    #[serde(default)]
+    pub niveau_id: Option<Uuid>,
+    pub matiere_id: Uuid,
+    pub coef: f64,
+    /// Absent : garde la valeur actuelle de la cible.
+    #[serde(default)]
+    pub hors_moyenne_generale: Option<bool>,
+    /// Retire le coefficient propre à la cible, qui reprend alors celui hérité.
+    #[serde(default)]
+    pub retirer: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CoefMatiereBody {
-    pub classe_id: Uuid,
+pub struct ChoixNomDto {
+    pub id: Uuid,
+    pub libelle: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChoixClasseDto {
+    pub id: Uuid,
+    pub code: String,
+    pub mef_id: Option<Uuid>,
+    pub niveau_id: Option<Uuid>,
+}
+
+/// Coefficient en vigueur aujourd'hui ; sans cible renseignée, c'est le coefficient par défaut.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CoefLigneDto {
     pub matiere_id: Uuid,
+    pub classe_id: Option<Uuid>,
+    pub mef_id: Option<Uuid>,
+    pub niveau_id: Option<Uuid>,
     pub coef: f64,
+    pub hors_moyenne_generale: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CoefficientsDto {
+    pub matieres: Vec<ChoixNomDto>,
+    pub niveaux: Vec<ChoixNomDto>,
+    pub classes: Vec<ChoixClasseDto>,
+    pub lignes: Vec<CoefLigneDto>,
 }
 
 // ───────────────────────────── Grille ─────────────────────────────

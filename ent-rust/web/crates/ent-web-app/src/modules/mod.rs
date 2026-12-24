@@ -117,6 +117,7 @@ pub mod protections;
 pub mod publications;
 pub mod recherche;
 pub mod reglages_etablissement;
+pub mod reglages_notes;
 pub mod recuperation;
 pub mod referentiel_admin;
 pub mod registre_courrier;
