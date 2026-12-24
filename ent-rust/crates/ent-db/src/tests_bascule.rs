@@ -514,7 +514,7 @@ async fn depart_et_relances_respectent_autorite_et_interdictions() {
                 .unwrap()
         }
     };
-    let (mail_tom, mail_lea) = (email(tom.0).await, email(c.parent_lea.user_id).await);
+    let mail_lea = email(c.parent_lea.user_id).await;
     // La mère de Léa paie aussi pour Draco, sans autorité parentale.
     let lien = Uuid::new_v4();
     sqlx::query(
@@ -602,9 +602,32 @@ async fn depart_et_relances_respectent_autorite_et_interdictions() {
             .collect::<Vec<_>>()
     };
     let lea = (c.parent_lea.user_id, Role::Parent.as_str());
-    ent.reinscriptions_famille(etab, lea.0, lea.1).await.unwrap();
+    let harry = ent
+        .reinscriptions_famille(etab, lea.0, lea.1)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|x| x.eleve_id == Some(c.eleve_lea_id))
+        .unwrap();
+    // Un dossier à relancer : déposé par la mère de Léa, une pièce obligatoire manquante.
+    sqlx::query("UPDATE ent_inscription_dossier SET deposant_email = $2, statut = 'incomplet' WHERE id = $1")
+        .bind(harry.id)
+        .bind(&mail_lea)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_inscription_piece (id, etablissement_id, dossier_id, code, libelle, statut, applicable, bloquante)
+         VALUES ($1, $2, $3, 'assurance', 'Assurance', 'attendue', true, true)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(harry.id)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
     let avant = relance().await;
-    assert!(avant.contains(&mail_lea), "{avant:?} {mail_tom}");
+    assert!(avant.contains(&mail_lea), "{avant:?}");
     sqlx::query(
         "INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
          SELECT DISTINCT ON (personne_id) gen_random_uuid(), $1, $2, personne_id, ARRAY['communication'], 'decision_justice', 'essai', ent_aujourdhui_etab($1) - 1, $3
