@@ -724,3 +724,29 @@ async fn m3_pas_de_reouverture_depuis_le_conseil_tenu() {
     let ro = ent.eva_v8_rouvrir_for_actor(w.etab, w.direction, DIR, jour(), w.t1, &corps(w.classe_d)).await.unwrap();
     assert_eq!(ro[0].etat_avant, "appreciations_closes");
 }
+
+/// PE01 : à l'arrêt automatique (ici le terme d'une réouverture), une évaluation « en cours de correction » reste
+/// cachée aux familles.
+#[tokio::test]
+async fn l_arret_automatique_ne_publie_pas_une_evaluation_en_correction() {
+    let Some((ent, cast)) = labo().await else { return };
+    let w = monde_v1(&ent, &cast).await;
+    arreter(&ent, &w, jour()).await;
+    let corps = RouvrirBody { classes: vec![w.classe_a], motif: "copies retrouvées au CDI".into(), jusqu_au: jour() + chrono::Duration::days(3), vers: None };
+    ent.eva_v8_rouvrir_for_actor(w.etab, w.direction, DIR, jour(), w.t1, &corps).await.unwrap();
+    let ev = creer(&ent, &w, w.prof, w.cours_maths, "Contrôle à revoir", d(2031, 10, 10)).await;
+    saisir(&ent, &w, jour(), ev, w.eleves_a[0], "12").await;
+    sqlx::query("UPDATE eva_evaluation SET en_cours_de_correction = true WHERE id = $1")
+        .bind(ev)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let b = ent.eva_v8_passage_au(w.etab, Some(jour() + chrono::Duration::days(4)), a_midi(jour())).await.unwrap();
+    assert_eq!((b.reouvertures_refermees, b.publiees), (1, 0), "{b:?}");
+    let cachee: bool = sqlx::query_scalar("SELECT publiee_le IS NULL FROM eva_evaluation WHERE id = $1")
+        .bind(ev)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(cachee);
+}

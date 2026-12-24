@@ -489,7 +489,13 @@ async fn finaliser_arret_tx(
     // Contre-revue V8, E1 (défaut prudent, D-069) : une évaluation dont le public compte une autre classe encore
     // ouverte n'est pas publiée par cet arrêt : ses familles la verraient avant la date d'arrêt de leur classe (R-V7).
     // Elle le sera à l'arrêt de la dernière classe de son public. L'instantané de cette classe la compte déjà.
-    for e in evaluations.iter().filter(|e| e.a_publier && !e.attend_autres_classes) {
+    // PE01 : l'arrêt automatique ne met jamais en ligne une évaluation retirée ou « en cours de correction » :
+    // personne ne l'a validé. Elle reste cachée jusqu'à ce que le professeur ou la direction la publie.
+    for e in evaluations
+        .iter()
+        .filter(|e| e.a_publier && !e.attend_autres_classes)
+        .filter(|e| par.is_some() || !(e.retiree || e.en_cours_de_correction))
+    {
         let auteur: Option<Uuid> = sqlx::query_scalar(
             "SELECT cree_par FROM eva_evaluation WHERE etablissement_id = $1 AND id = $2 AND publiee_le IS NULL FOR UPDATE",
         )
@@ -1119,13 +1125,13 @@ impl PgEnt {
         let retirees = evaluations.iter().filter(|e| e.a_publier && e.retiree).count();
         if retirees > 0 {
             avertissements.push(format!(
-                "{retirees} évaluation(s) retirée(s) pour vérification seront publiées à l'arrêt : vérifiez-les avant."
+                "{retirees} évaluation(s) retirée(s) pour vérification seront publiées si vous arrêtez les notes ici : vérifiez-les avant. L'arrêt automatique les laisse cachées."
             ));
         }
         let en_correction = evaluations.iter().filter(|e| e.a_publier && e.en_cours_de_correction).count();
         if en_correction > 0 {
             avertissements.push(format!(
-                "{en_correction} évaluation(s) « en cours de correction » seront publiées à l'arrêt, telles quelles."
+                "{en_correction} évaluation(s) « en cours de correction » seront publiées, telles quelles, si vous arrêtez les notes ici. L'arrêt automatique les laisse cachées."
             ));
         }
         let partagees = evaluations.iter().filter(|e| e.a_publier && e.attend_autres_classes).count();
