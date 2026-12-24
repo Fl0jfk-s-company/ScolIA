@@ -103,6 +103,13 @@ impl PgEnt {
         })
     }
 
+    /// L'habillage des pièces financières : même allure, au nom de l'établissement ou de son organisme de gestion.
+    pub async fn habillage_finances(&self, etab: Uuid) -> Result<Habillage, EntDbError> {
+        let mut h = self.habillage_documents(etab).await?;
+        h.etablissement = self.nom_etablissement_document(etab).await?;
+        Ok(h)
+    }
+
     /// Refuse qui n'a pas le droit de régler l'identité des documents.
     pub async fn exiger_parametrage_documents(&self, a: &Acteur<'_>) -> Result<(), EntDbError> {
         self.exiger_action_documents(a, Action::DocumentsModelesParametrer)
