@@ -99,7 +99,7 @@ fn SectionFamilles() -> impl IntoView {
         spawn_local(async move {
             let total: usize = envois
                 .iter()
-                .map(|d| d.comptes.len() + d.eleves.len())
+                .map(|d| d.comptes.len() + d.eleves.len() + d.responsables.len())
                 .sum();
             let mut resultats: Vec<ResultatInvitationDto> = Vec::new();
             for d in envois {
@@ -138,7 +138,7 @@ fn SectionFamilles() -> impl IntoView {
                     <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| donnees.refetch())/>
                 }.into_any(),
                 Some(Ok(a)) if a.lignes.is_empty() => view! {
-                    <EtatVide titre="Aucun compte en attente" message="Tous les comptes des familles et des élèves sont activés."/>
+                    <EtatVide titre="Aucun compte en attente" message="Toutes les familles et tous les élèves ont un compte activé."/>
                 }.into_any(),
                 Some(Ok(a)) => view! {
                     {a.tronquee.then(|| view! {

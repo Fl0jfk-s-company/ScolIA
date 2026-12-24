@@ -1,8 +1,12 @@
 //! Invitation en une fois des comptes en attente (bascule, rentrée).
 //!
-//! Deux populations : les comptes ouverts par l'établissement et jamais activés (`activation_attendue`, sans passkey
-//! ni session), et les élèves actifs qui n'ont pas encore de compte. Les personnels sans compte passent par les
-//! invitations d'agent (`personnels_acces`), qui demandent de choisir un profil.
+//! Trois populations : les comptes ouverts par l'établissement et jamais activés (`activation_attendue`, sans passkey
+//! ni session), les élèves actifs sans compte, et les responsables sans compte qui ont un lien actif ouvrant un droit
+//! sur un élève présent. Les personnels sans compte passent par les invitations d'agent (`personnels_acces`), qui
+//! demandent de choisir un profil.
+//!
+//! Responsables : une fiche personne = un compte, quel que soit le nombre d'enfants. Une adresse portée par plusieurs
+//! fiches, ou déjà celle d'un compte, n'est jamais utilisée : le secrétariat tranche depuis la fiche.
 //!
 //! Garanties : rien n'est envoyé sans demande explicite de lignes précises ; un lien parti depuis moins de 24 h n'est
 //! pas renvoyé ; un élève en confidentialité renforcée n'apparaît que pour qui peut le voir ; les personnes
@@ -11,7 +15,8 @@
 
 use chrono::{DateTime, Duration, Utc};
 use domain_eleve::{GroupeChamps, InviterCompteEleve};
-use ent_auth::Role;
+use ent_auth::{Action, Role};
+use ent_events::{types, AggregateKind};
 use ent_types::comptes_invitations::{
     ApercuInvitationsDto, CompteEnAttenteDto, EnvoiInvitationsDto, GenreEnAttente,
     ResultatInvitationDto,
@@ -20,6 +25,8 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::dossier_personnes::rattacher_compte_tx;
+use crate::inscriptions::publier;
 use crate::ref_commun::{db, invalide};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
@@ -50,6 +57,70 @@ const ATTENTE_SQL: &str = "
                         WHERE pe.etablissement_id = $1 AND pe.user_id = u.id AND pr.ne_pas_solliciter)
      ORDER BY lower(coalesce(u.display_name, u.email)), u.id
      LIMIT $3";
+
+/// Responsables sans compte : lien ouvert à la famille et sollicitable (ni suspendu, ni visé par une interdiction,
+/// ni « ne pas solliciter ») avec au moins un droit, élève présent.
+const RESPONSABLES_SQL: &str = "
+    SELECT p.id, p.nom, p.prenom, btrim(p.email) AS email,
+           array_agg(DISTINCT e.id) AS eleves,
+           EXISTS (SELECT 1 FROM ent_personne q
+                    WHERE q.etablissement_id = $1 AND q.id <> p.id AND q.fusionnee_dans IS NULL
+                      AND lower(btrim(q.email)) = lower(btrim(p.email))) AS partagee,
+           EXISTS (SELECT 1 FROM ent_user u WHERE lower(u.email) = lower(btrim(p.email))) AS deja,
+           EXISTS (SELECT 1 FROM ent_inscription_invitation i
+                    WHERE i.etablissement_id = $1 AND i.personne_id = p.id
+                      AND i.statut IN ('a_envoyer', 'envoyee', 'non_envoyee') AND i.expire_le > now()) AS en_cours,
+           EXISTS (SELECT 1 FROM ent_individu_lien il
+                     JOIN ent_personne q ON q.etablissement_id = il.etablissement_id AND q.id <> p.id
+                                        AND q.id IN (il.personne_a, il.personne_b) AND q.user_id IS NOT NULL
+                    WHERE il.etablissement_id = $1 AND il.leve_le IS NULL
+                      AND p.id IN (il.personne_a, il.personne_b)) AS autre_compte
+      FROM ent_personne p
+      JOIN ent_eleve_lien_famille_sollicitable l ON l.etablissement_id = p.etablissement_id AND l.personne_id = p.id
+      JOIN ent_eleve e ON e.etablissement_id = l.etablissement_id AND e.id = l.eleve_id
+                      AND e.status = 'actif' AND e.fusionne_dans IS NULL
+     WHERE p.etablissement_id = $1 AND p.user_id IS NULL AND p.eleve_id IS NULL AND p.fusionnee_dans IS NULL
+       AND (l.peut_voir_notes OR l.peut_voir_vs OR l.peut_justifier_absence OR l.peut_autoriser_sorties
+            OR l.est_payeur)
+       AND ($2::uuid[] IS NULL OR p.id = ANY($2))
+     GROUP BY p.id, p.nom, p.prenom, p.email
+     ORDER BY lower(p.nom), lower(coalesce(p.prenom, '')), p.id
+     LIMIT $3";
+
+struct Responsable {
+    id: Uuid,
+    nom: String,
+    prenom: Option<String>,
+    courriel: Option<String>,
+    eleves: Vec<Uuid>,
+    partagee: bool,
+    deja: bool,
+    en_cours: bool,
+    autre_compte: bool,
+}
+
+impl Responsable {
+    fn etat(&self) -> &'static str {
+        match &self.courriel {
+            _ if self.autre_compte => "compte_autre_fiche",
+            None => "adresse_manquante",
+            _ if self.partagee => "adresse_partagee",
+            _ if self.deja => "adresse_deja_utilisee",
+            _ if self.en_cours => "invitation_en_cours",
+            _ => "a_envoyer",
+        }
+    }
+
+    fn libelle(&self) -> String {
+        format!(
+            "{} {}",
+            self.prenom.as_deref().unwrap_or_default(),
+            self.nom
+        )
+        .trim()
+        .to_string()
+    }
+}
 
 /// Un envoi récent (moins de 24 h) n'est pas répété.
 pub fn est_recent(dernier: Option<DateTime<Utc>>, maintenant: DateTime<Utc>) -> bool {
@@ -157,6 +228,149 @@ impl PgEnt {
         }
     }
 
+    async fn responsables_sans_compte(
+        &self,
+        etab: Uuid,
+        ids: Option<&[Uuid]>,
+        limite: i64,
+    ) -> Result<Vec<Responsable>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let lignes = sqlx::query(RESPONSABLES_SQL)
+            .bind(etab)
+            .bind(ids)
+            .bind(limite)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(lignes
+            .into_iter()
+            .map(|l| Responsable {
+                id: l.get("id"),
+                nom: l.get("nom"),
+                prenom: l.get("prenom"),
+                // Même forme qu'à la connexion, sinon le compte créé ne pourrait jamais se connecter.
+                courriel: l
+                    .get::<Option<String>, _>("email")
+                    .and_then(|e| ent_auth::normalize_email(&e).ok()),
+                eleves: l.get("eleves"),
+                partagee: l.get("partagee"),
+                deja: l.get("deja"),
+                en_cours: l.get("en_cours"),
+                autre_compte: l.get("autre_compte"),
+            })
+            .collect())
+    }
+
+    /// Un responsable n'apparaît que si l'acteur peut voir au moins un de ses enfants (confidentialité renforcée).
+    async fn responsable_visible(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleves: &[Uuid],
+    ) -> Result<bool, EntDbError> {
+        for eleve in eleves {
+            match self.exiger_eleve_visible(etab, acteur, role, *eleve).await {
+                Ok(()) => return Ok(true),
+                Err(EntDbError::Domain(_)) | Err(EntDbError::Forbidden) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(false)
+    }
+
+    /// Compte responsable, appartenance et rattachement de la fiche en une transaction, puis lien d'activation.
+    async fn inviter_responsable_sans_compte(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        personne: Uuid,
+        url: &str,
+    ) -> Result<&'static str, EntDbError> {
+        self.dossier_exiger_action(etab, acteur, role, Action::PersonnesGerer)
+            .await?;
+        self.exiger_pas_de_conflit_personne(etab, acteur, role, personne)
+            .await?;
+        let Some(r) = self
+            .responsables_sans_compte(etab, Some(&[personne]), 1)
+            .await?
+            .into_iter()
+            .next()
+        else {
+            return Ok("refusee");
+        };
+        if !self
+            .responsable_visible(etab, acteur, role, &r.eleves)
+            .await?
+        {
+            return Ok("refusee");
+        }
+        let etat = r.etat();
+        let (true, Some(courriel)) = (etat == "a_envoyer", r.courriel.clone()) else {
+            return Ok(etat);
+        };
+        let mdp = format!("{}Aa9!", ent_auth::generate_temp_password());
+        let hash = ent_auth::hash_password(&mdp).map_err(ent_auth::AuthError::from)?;
+        let compte = Uuid::new_v4();
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let cree = sqlx::query(
+            "INSERT INTO ent_user (id, email, password_hash, display_name, activation_attendue, created_at, updated_at)
+             SELECT $1, $2, $3, $4, true, now(), now()
+              WHERE NOT EXISTS (SELECT 1 FROM ent_user WHERE lower(email) = lower($2))
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(compte)
+        .bind(&courriel)
+        .bind(hash)
+        .bind(r.libelle())
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        if cree != 1 {
+            return Ok("adresse_deja_utilisee");
+        }
+        sqlx::query(
+            "INSERT INTO ent_membership (user_id, etablissement_id, role, created_at) VALUES ($1,$2,'parent',now())",
+        )
+        .bind(compte)
+        .bind(etab)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        rattacher_compte_tx(&mut tx, etab, r.id, compte).await?;
+        Self::journal_identite_tx(&mut tx, compte, "compte_cree", etab).await?;
+        publier(
+            &mut tx,
+            etab,
+            types::PERSONNE_COMPTE_RATTACHE,
+            AggregateKind::Personne,
+            r.id,
+            None,
+            json!({ "personne_id": r.id, "source": "invitation_lot" }),
+            Some(acteur),
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(
+            match self
+                .envoyer_lien_reinitialisation(
+                    compte,
+                    url,
+                    7 * 24 * 60,
+                    "Activation de votre espace famille",
+                    "Un compte vient de vous être ouvert sur l'ENT de l'établissement de votre enfant.\nPour choisir votre mot de passe et activer votre accès, ouvrez ce lien (valable 7 jours)",
+                )
+                .await
+            {
+                Ok(()) => "envoyee",
+                Err(_) => "echec",
+            },
+        )
+    }
+
     /// Aperçu sans aucun envoi ni écriture.
     pub async fn invitations_apercu_for_actor(
         &self,
@@ -225,6 +439,35 @@ impl PgEnt {
                 profil: Role::Eleve.as_str().to_string(),
                 etat: etat.to_string(),
                 courriel,
+                dernier_envoi: None,
+                lien_expire_le: None,
+            });
+        }
+        // Noms et adresses des responsables : réservés à qui gère les personnes (droit exigé à l'envoi).
+        let responsables = if self
+            .a_action_etablissement(etab, acteur, role, Action::PersonnesGerer)
+            .await?
+        {
+            self.responsables_sans_compte(etab, None, LIGNES_MAX as i64 + 1)
+                .await?
+        } else {
+            Vec::new()
+        };
+        tronquee |= responsables.len() > LIGNES_MAX;
+        for r in responsables.into_iter().take(LIGNES_MAX) {
+            if !self
+                .responsable_visible(etab, acteur, role, &r.eleves)
+                .await?
+            {
+                continue;
+            }
+            lignes.push(CompteEnAttenteDto {
+                genre: GenreEnAttente::ResponsableSansCompte,
+                id: r.id,
+                nom: r.libelle(),
+                profil: Role::Parent.as_str().to_string(),
+                etat: r.etat().to_string(),
+                courriel: r.courriel,
                 dernier_envoi: None,
                 lien_expire_le: None,
             });
@@ -330,7 +573,7 @@ impl PgEnt {
         if !Self::role_can_manage_eleves(role) {
             return Err(EntDbError::Forbidden);
         }
-        let n = demande.comptes.len() + demande.eleves.len();
+        let n = demande.comptes.len() + demande.eleves.len() + demande.responsables.len();
         if n == 0 || n > ENVOI_MAX {
             return Err(invalide());
         }
@@ -351,6 +594,16 @@ impl PgEnt {
         for id in &demande.eleves {
             let resultat = self
                 .inviter_eleve_sans_compte(etab, acteur, role, *id, url)
+                .await
+                .unwrap_or("echec");
+            sortie.push(ResultatInvitationDto {
+                id: *id,
+                resultat: resultat.to_string(),
+            });
+        }
+        for id in &demande.responsables {
+            let resultat = self
+                .inviter_responsable_sans_compte(etab, acteur, role, *id, url)
                 .await
                 .unwrap_or("echec");
             sortie.push(ResultatInvitationDto {

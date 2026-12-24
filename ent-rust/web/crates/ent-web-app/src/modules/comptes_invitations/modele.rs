@@ -49,6 +49,10 @@ pub fn libelle_etat(l: &CompteEnAttenteDto) -> &'static str {
         "recent" => "Lien envoyé il y a moins de 24 h",
         "adresse_manquante" => "Adresse e-mail manquante",
         "adresse_responsable" => "Adresse d'un responsable : saisir celle de l'élève",
+        "adresse_partagee" => "Adresse portée par plusieurs fiches : à corriger ou fusionner",
+        "adresse_deja_utilisee" => "Un compte a déjà cette adresse : à rattacher depuis la fiche",
+        "invitation_en_cours" => "Invitation d'inscription déjà en cours",
+        "compte_autre_fiche" => "A déjà un compte sous une autre fiche",
         _ => "À vérifier",
     }
 }
@@ -75,6 +79,7 @@ pub fn paquets(choisies: &[&CompteEnAttenteDto]) -> Vec<EnvoiInvitationsDto> {
                 match l.genre {
                     GenreEnAttente::Compte => d.comptes.push(l.id),
                     GenreEnAttente::EleveSansCompte => d.eleves.push(l.id),
+                    GenreEnAttente::ResponsableSansCompte => d.responsables.push(l.id),
                 }
             }
             d
@@ -91,6 +96,19 @@ pub fn bilan(resultats: &[ResultatInvitationDto], non_tentees: usize) -> String 
         ("deja_active", "compte(s) déjà activé(s)"),
         ("adresse_manquante", "sans adresse e-mail"),
         ("adresse_responsable", "à l'adresse d'un responsable"),
+        (
+            "adresse_partagee",
+            "à une adresse partagée par plusieurs fiches",
+        ),
+        ("adresse_deja_utilisee", "à l'adresse d'un compte existant"),
+        (
+            "invitation_en_cours",
+            "avec une invitation d'inscription en cours",
+        ),
+        (
+            "compte_autre_fiche",
+            "avec déjà un compte sous une autre fiche",
+        ),
         ("refusee", "non autorisée(s)"),
         ("echec", "en échec (à retenter)"),
     ] {
