@@ -798,6 +798,24 @@ async fn responsable_sans_compte_et_silence_constate() {
     assert_eq!(f.statut, "delai_passe");
     assert!(f.actions.constater);
     assert_eq!(f.decision.unwrap().titulaires.len(), 3);
+    // Ce responsable reçoit ensuite un compte : c'est la même personne, sa notification sur papier reste acquise.
+    let compte = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_user (id, email, password_hash, display_name) VALUES ($1, $2, 'x', 'Alex Dialogue')")
+        .bind(compte)
+        .bind(format!("compte.{}@example.test", compte.simple()))
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ent_personne SET user_id = $3 WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(personne)
+        .bind(compte)
+        .execute(pool)
+        .await
+        .unwrap();
+    let titulaires = vu(longtemps).await.unwrap().decision.unwrap().titulaires;
+    let alex = titulaires.iter().find(|x| x.id == compte).expect("désigné par son compte");
+    assert!(alex.a_un_compte && alex.notifie_le.is_some());
     ent.orientation_constater_for_actor(etab, dir, DIR, c.fiche, "Aucune réponse".into(), longtemps)
         .await
         .unwrap();
