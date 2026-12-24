@@ -13,7 +13,8 @@
 ## Limites et hypothèses
 - Balises `INDIVIDU` / `ID` / `TYPE` / `NOM_USAGE` / `NOM_PATRONYMIQUE` / `PRENOM` / `CIVILITE` [H] ; civilité 1 → M., 2 et 3 → Mme [H], le reste non repris et signalé.
 - **Services, divisions, groupes, fonctions, matières non lus** (suite du lot X6 : cibles socles 5 et 6). Pas d'e-mail dans STS : les agents sont créés sans compte ; l'invitation passe par l'écran des personnels.
-- Correspondance par nom et prénom seulement : tout individu ayant une correspondance reste « à trancher » (prudence plutôt que doublon).
+- UAI (`UAJ` ou `UAI`) et année lus en texte ou en attribut (`CODE`, `ANNEE`) par le même lecteur que la structure [H] ; introuvables, ils sont signalés à l'aperçu.
+- Correspondance par nom (d'usage et de naissance) et prénom seulement : tout individu ayant une correspondance reste « à trancher » (prudence plutôt que doublon).
 - La source de l'agent est enregistrée « saisie » (la commande du socle 6 ne connaît pas encore `import_sts`).
 - Pas de lot persistant : aucune migration, pas d'historique d'import (reprise avec le moteur X1b).
 - Non vérifié : parcours navigateur (axe, 375 px).

@@ -12,7 +12,7 @@ use axum::Json;
 use base64::Engine as _;
 use ent_echanges::sts::{controler_uai, decoder_xml, homonymes, lire, IndividuSts, RefusIdentite};
 use ent_types::personnels::{
-    ApercuStsDto, AvertissementStsDto, CreerAgentBody, ImportStsBody, LigneStsDto,
+    ApercuStsDto, AvertissementStsDto, CorrespondanceAgentDto, CreerAgentBody, ImportStsBody, LigneStsDto,
     PersonneAgentBody, RapportStsDto, ResultatImportStsDto, TypeStsDto,
 };
 
@@ -76,6 +76,9 @@ async fn lire_et_controler(state: &AppState, s: &EntSession, b: &ImportStsBody) 
     } else if !uai_confirmee {
         r.notes.push("L'UAI de l'établissement n'est pas renseignée dans la structure : impossible de vérifier que le fichier est bien le vôtre.".into());
     }
+    if r.annee.is_none() {
+        r.notes.push("Le fichier n'indique pas son année scolaire de façon lisible : vérifiez qu'il s'agit de l'export de l'année voulue.".into());
+    }
     if let (Some(f), Some(c)) = (r.annee, annee_courante) {
         if f != c && !b.annee_differente_autorisee {
             return Err(refus(format!(
@@ -131,6 +134,42 @@ fn personne(i: &IndividuSts) -> PersonneAgentBody {
     }
 }
 
+/// Personnes déjà connues sous le **nom de naissance** de chaque individu (vide s'il n'y en a
+/// pas d'autre que le nom repris).
+async fn sous_nom_de_naissance(
+    state: &AppState,
+    s: &EntSession,
+    individus: &[IndividuSts],
+) -> Res<Vec<Vec<CorrespondanceAgentDto>>> {
+    let recherches: Vec<PersonneAgentBody> = individus
+        .iter()
+        .filter_map(|i| {
+            i.nom_naissance.as_ref().map(|n| PersonneAgentBody {
+                nom: n.clone(),
+                ..personne(i)
+            })
+        })
+        .collect();
+    let mut trouvees = state
+        .ent
+        .correspondances_agents_pour_import_for_actor(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            &recherches,
+        )
+        .await
+        .map_err(crate::routes::map_db)?
+        .into_iter();
+    Ok(individus
+        .iter()
+        .map(|i| match i.nom_naissance {
+            Some(_) => trouvees.next().unwrap_or_default(),
+            None => Vec::new(),
+        })
+        .collect())
+}
+
 pub async fn apercu(
     State(state): State<AppState>,
     s: EntSession,
@@ -148,12 +187,18 @@ pub async fn apercu(
         )
         .await
         .map_err(crate::routes::map_db)?;
+    let naissance = sous_nom_de_naissance(&state, &s, &e.individus).await?;
     let mut nb_nouveaux = 0;
     let lignes: Vec<LigneStsDto> = e
         .individus
         .iter()
-        .zip(corr)
-        .map(|(i, c)| {
+        .zip(corr.into_iter().zip(naissance))
+        .map(|(i, (mut c, autres))| {
+            for a in autres {
+                if !c.iter().any(|x| x.personne_id == a.personne_id) {
+                    c.push(a);
+                }
+            }
             let homonyme = e.homonymes.contains(&i.id_sts);
             let nouveau = c.is_empty() && !homonyme;
             if nouveau {
@@ -186,9 +231,10 @@ pub async fn appliquer(
 ) -> Res<Json<ResultatImportStsDto>> {
     use ent_db::ResultatCreationAgent;
     let e = lire_et_controler(&state, &s, &b).await?;
+    let naissance = sous_nom_de_naissance(&state, &s, &e.individus).await?;
     let (mut crees, mut a_trancher, mut echecs) = (0, 0, 0);
-    for i in &e.individus {
-        if e.homonymes.contains(&i.id_sts) {
+    for (i, deja) in e.individus.iter().zip(naissance) {
+        if e.homonymes.contains(&i.id_sts) || !deja.is_empty() {
             a_trancher += 1;
             continue;
         }

@@ -550,6 +550,19 @@ async fn preinscription_http_anti_enumeration_droits_isolation() {
     .await;
     assert_eq!(st, StatusCode::OK, "{b}");
     assert!(b.contains("\"nb_crees\":0"), "relance sans doublon : {b}");
+    // Agent déjà connu sous ce qui est, dans le fichier, son nom de naissance : jamais doublé.
+    let marie = r#"<?xml version="1.0" encoding="UTF-8"?><STS_EDT><INDIVIDU ID="3"><NOM_USAGE>Autrenom</NOM_USAGE><NOM_PATRONYMIQUE>Stsimport</NOM_PATRONYMIQUE><PRENOM>Alpha</PRENOM></INDIVIDU></STS_EDT>"#;
+    let (st, b) = appel(
+        &app,
+        "POST",
+        "/imports/sts-agents/appliquer",
+        &[("authorization", &dir)],
+        Some(corps_sts(marie)),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    assert!(b.contains("\"nb_crees\":0"), "{b}");
+    assert!(b.contains("\"nb_a_trancher\":1"), "{b}");
     let (st, _) = appel(
         &app,
         "POST",

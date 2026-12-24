@@ -11,13 +11,15 @@
 
 use std::collections::HashSet;
 
-use crate::siecle::{analyser, champ, millesime, nom_est, premier_texte, ErreurSiecle};
+use crate::siecle::{analyser, champ, nom_est, ErreurSiecle};
 
 pub use crate::siecle::{controler_uai, decoder_xml, RefusIdentite};
 
 /// Nombre maximal d'individus repris (borne de l'écran et du serveur).
 pub const INDIVIDUS_MAX: usize = 3000;
 pub const AVERTISSEMENTS_MAX: usize = 200;
+/// Longueur admise d'un nom ou d'un prénom (celle de la fiche personne).
+const NOM_MAX: usize = 120;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndividuSts {
@@ -28,6 +30,8 @@ pub struct IndividuSts {
     /// `m`, `mme` ou absent (valeurs de la fiche personne de ScolIA).
     pub civilite: Option<String>,
     pub nom: String,
+    /// Nom patronymique, s'il diffère du nom repris : sert au rapprochement avec l'annuaire.
+    pub nom_naissance: Option<String>,
     pub prenom: Option<String>,
 }
 
@@ -93,10 +97,9 @@ fn cle_nom(nom: &str, prenom: &Option<String>) -> String {
 pub fn lire(contenu: &str) -> Result<LectureSts, ErreurSiecle> {
     let doc = analyser(contenu)?;
     let mut rapport = RapportSts {
-        uai: premier_texte(&doc, "UAI").map(|u| u.to_uppercase()),
-        annee: premier_texte(&doc, "ANNEE_SCOLAIRE").and_then(|a| millesime(&a)),
         ..Default::default()
     };
+    (rapport.uai, rapport.annee) = crate::sts_entete::lire_entete(&doc);
     rapport.notes.push(
         "Lecteur expérimental : le schéma n'a pas encore été confirmé sur des fichiers réels. \
          Seuls l'identité et le type des individus sont lus ; services, divisions et groupes \
@@ -148,6 +151,18 @@ pub fn lire(contenu: &str) -> Result<LectureSts, ErreurSiecle> {
             rapport.avertir("sans_nom", "individu sans nom : ignoré".into(), Some(&id));
             continue;
         };
+        let prenom = champ(&n, "PRENOM");
+        let trop_long = |v: &str| v.chars().count() > NOM_MAX;
+        if trop_long(&nom) || prenom.as_deref().is_some_and(trop_long) {
+            rapport.avertir(
+                "nom_trop_long",
+                "nom ou prénom de plus de 120 caractères : individu ignoré".into(),
+                Some(&id),
+            );
+            continue;
+        }
+        let nom_naissance = champ(&n, "NOM_PATRONYMIQUE")
+            .filter(|p| !trop_long(p) && p.to_lowercase() != nom.to_lowercase());
         let type_individu = champ(&n, "TYPE");
         *types
             .entry(
@@ -170,19 +185,13 @@ pub fn lire(contenu: &str) -> Result<LectureSts, ErreurSiecle> {
             type_individu,
             civilite: civ,
             nom,
-            prenom: champ(&n, "PRENOM"),
+            nom_naissance,
+            prenom,
         });
     }
     // Homonymes dans le fichier : deux individus de même nom et prénom ne sont jamais fusionnés
     // ni créés automatiquement (R-X7) ; ils seront « à trancher ».
-    let mut compte: std::collections::HashMap<String, usize> = Default::default();
-    for i in &individus {
-        *compte.entry(cle_nom(&i.nom, &i.prenom)).or_default() += 1;
-    }
-    rapport.nb_homonymes_dans_le_fichier = individus
-        .iter()
-        .filter(|i| compte[&cle_nom(&i.nom, &i.prenom)] > 1)
-        .count();
+    rapport.nb_homonymes_dans_le_fichier = homonymes(&individus).len();
     if rapport.nb_homonymes_dans_le_fichier > 0 {
         rapport.avertir(
             "homonymes",
@@ -199,13 +208,22 @@ pub fn lire(contenu: &str) -> Result<LectureSts, ErreurSiecle> {
 
 /// Indique si l'individu a un homonyme dans la liste (à ne pas créer automatiquement).
 pub fn homonymes(individus: &[IndividuSts]) -> HashSet<String> {
+    // Sous l'un de ses deux noms (usage, naissance) avec le même prénom.
+    let cles = |i: &IndividuSts| -> Vec<String> {
+        std::iter::once(&i.nom)
+            .chain(i.nom_naissance.as_ref())
+            .map(|n| cle_nom(n, &i.prenom))
+            .collect()
+    };
     let mut compte: std::collections::HashMap<String, usize> = Default::default();
     for i in individus {
-        *compte.entry(cle_nom(&i.nom, &i.prenom)).or_default() += 1;
+        for c in cles(i) {
+            *compte.entry(c).or_default() += 1;
+        }
     }
     individus
         .iter()
-        .filter(|i| compte[&cle_nom(&i.nom, &i.prenom)] > 1)
+        .filter(|i| cles(i).iter().any(|c| compte[c] > 1))
         .map(|i| i.id_sts.clone())
         .collect()
 }
@@ -257,6 +275,26 @@ mod tests {
         let l = lire(X).unwrap();
         let h = homonymes(&l.individus);
         assert!(h.contains("11") && h.contains("12") && !h.contains("10"));
+    }
+
+    #[test]
+    fn nom_de_naissance_et_nom_trop_long() {
+        let long = "x".repeat(121);
+        let xml = format!(
+            r#"<STS_EDT><INDIVIDU ID="1"><NOM_USAGE>Durand</NOM_USAGE><NOM_PATRONYMIQUE>Petit</NOM_PATRONYMIQUE><PRENOM>Claire</PRENOM></INDIVIDU>
+<INDIVIDU ID="2"><NOM_USAGE>Petit</NOM_USAGE><PRENOM>Claire</PRENOM></INDIVIDU>
+<INDIVIDU ID="3"><NOM_USAGE>{long}</NOM_USAGE></INDIVIDU></STS_EDT>"#
+        );
+        let l = lire(&xml).unwrap();
+        assert_eq!(l.individus.len(), 2);
+        assert_eq!(l.individus[0].nom_naissance.as_deref(), Some("Petit"));
+        assert_eq!(l.rapport.nb_homonymes_dans_le_fichier, 2);
+        assert!(l
+            .rapport
+            .avertissements
+            .iter()
+            .any(|a| a.code == "nom_trop_long"));
+        assert_eq!(l.rapport.uai, None);
     }
 
     #[test]
