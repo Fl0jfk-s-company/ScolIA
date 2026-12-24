@@ -232,6 +232,8 @@ pub struct EcartDto {
     pub ecart_centimes: i64,
     /// Autres régularisations sur cet article (sortie, régime) : à calculer à la main.
     pub a_la_main: bool,
+    /// Une pièce est déjà en brouillon pour cet écart : préparer à nouveau la remplace.
+    pub prepare: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]

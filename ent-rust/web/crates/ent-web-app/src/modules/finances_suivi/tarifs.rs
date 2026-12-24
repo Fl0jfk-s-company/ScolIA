@@ -198,7 +198,9 @@ pub(super) fn Ecarts() -> impl IntoView {
                                                     None => x.push(cle),
                                                 })/> }.into_any()
                                         }}</td>
-                                        <th scope="row">{e.eleve.clone()}</th>
+                                        <th scope="row">{e.eleve.clone()}
+                                            {e.prepare.then(|| view! { " " <Badge libelle="Brouillon déjà préparé".to_string() ton=TonEtat::Ok/> })}
+                                        </th>
                                         <td>{e.article.clone()}</td>
                                         <td>{e.foyer.clone()}</td>
                                         <td class="fin-nombre">{euros(e.facture_centimes)}</td>

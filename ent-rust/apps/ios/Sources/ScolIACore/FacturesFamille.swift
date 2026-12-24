@@ -57,6 +57,8 @@ public struct EspaceFinancesFamille: Decodable, Equatable, Sendable {
 /// Logique d'écran pure (testée hors iOS). Le serveur décide de tout ; l'appli affiche.
 public enum FacturesFamille {
     public static let chemin = "/finances/famille"
+    public static let cheminAccord = "/finances/famille/accord-credit"
+    public static let mentionAvances = "Avec votre accord, une somme payée d'avance est déduite de vos prochaines factures."
     public static let mentionWeb = "Le paiement et le choix du mode de règlement se font sur le web ; pour une question, contactez le secrétariat."
 
     /// `1 234,50 €`.
@@ -129,13 +131,36 @@ public enum FacturesFamille {
     }
 }
 
+/// `GET /finances/famille/accord-credit` : l'accord de chaque foyer pour déduire son avance d'une facture.
+public struct AccordCredit: Decodable, Equatable, Identifiable {
+    public let foyerId: String
+    public let foyer: String
+    public let donne: Bool
+    /// L'établissement demande cet accord ; sinon rien n'est proposé.
+    public let demande: Bool
+    public var id: String { foyerId }
+    public var etat: String { "\(foyer) : \(donne ? "accord donné" : "pas d'accord")" }
+}
+
+struct ChoixAccordCredit: Encodable {
+    let foyerId: String
+    let donne: Bool
+}
+
 public extension ApiClient {
     /// `GET /finances/famille` : mes foyers payeurs, leurs factures, échéances et mandats.
     func financesFamille() async throws -> EspaceFinancesFamille { try await get(FacturesFamille.chemin) }
+
+    func mesAccordsCredit() async throws -> [AccordCredit] { try await get(FacturesFamille.cheminAccord) }
+
+    func choisirAccordCredit(_ foyerId: String, donne: Bool, cle: String? = nil) async throws {
+        let corps = try Self.encodeur.encode(ChoixAccordCredit(foyerId: foyerId, donne: donne))
+        _ = try await envoyer("POST", FacturesFamille.cheminAccord, corps: corps, cle: cle)
+    }
 }
 
 extension Module {
-    /// Mes factures (socle 24) : lecture seule, pour les familles.
+    /// Mes factures (socle 24), pour les familles.
     public static let factures = Module(id: "factures", titre: "Mes factures", ordre: 198, symbole: "eurosign.circle")
 }
 

@@ -2118,6 +2118,8 @@ async fn forcage_ecart_apres_emission_et_accord_credit() {
         ecarts: vec![EcartChoisi { eleve_id: e, article_id: ecart.article_id, foyer_id: ecart.foyer_id }],
     };
     assert_eq!(ent.preparer_regularisations_for_actor(etab, u, r, &choix).await.unwrap(), 1);
+    let apres = ent.ecarts_facturation_for_actor(etab, u, r, ANNEE).await.unwrap();
+    assert!(apres.iter().any(|x| x.eleve_id == e && x.prepare), "{apres:?}");
     // Préparer une seconde fois refait le même brouillon, sans le doubler.
     assert_eq!(ent.preparer_regularisations_for_actor(etab, u, r, &choix).await.unwrap(), 1);
     let avoirs = brouillons(&ent, etab, f, "avoir").await;

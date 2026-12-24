@@ -2,13 +2,32 @@
 import ScolIACore
 import SwiftUI
 
-/// Mes factures (socle 24), miroir de `FacturesFamille.kt`, en lecture seule : solde, échéances, factures, mandats.
+/// Mes factures (socle 24), miroir de `FacturesFamille.kt` : solde, échéances, factures, mandats, accord sur les avances.
 /// Rien en cache hors ligne.
 struct EcranFactures: View {
     let modele: AppModele
 
+    @State private var erreur: String?
+    @State private var envoi = false
+
     var body: some View {
         List {
+            Chargeur(modele: modele, cle: "accords-credit", charger: {
+                Lecture(valeur: try await modele.client!.mesAccordsCredit(), horsLigne: false, horodatage: Date())
+            }) { accords, recharger in
+                let demandes = accords.filter { $0.demande }
+                if !demandes.isEmpty {
+                    Section("Mes avances") {
+                        Text(FacturesFamille.mentionAvances)
+                        if let e = erreur { MessageErreur(texte: e) }
+                        ForEach(demandes) { a in
+                            Text(a.etat)
+                            Button(a.donne ? "Retirer mon accord" : "Donner mon accord") { choisir(a, recharger) }
+                                .disabled(envoi)
+                        }
+                    }
+                }
+            }
             Chargeur(modele: modele, cle: "factures-famille", charger: {
                 Lecture(valeur: try await modele.client!.financesFamille(), horsLigne: false, horodatage: Date())
             }) { espace, _ in
@@ -36,6 +55,26 @@ struct EcranFactures: View {
         }
         .navigationTitle("Mes factures")
         .masqueSiCapture()
+    }
+
+    private func choisir(_ a: AccordCredit, _ recharger: @escaping () -> Void) {
+        erreur = nil
+        envoi = true
+        Task { @MainActor in
+            defer { envoi = false }
+            do {
+                _ = try await modele.cles.executer("accord-credit:\(a.foyerId):\(!a.donne)") { k in
+                    try await modele.client!.choisirAccordCredit(a.foyerId, donne: !a.donne, cle: k)
+                }
+                recharger()
+            } catch ErreurApi.nonAuthentifie {
+                modele.sessionPerdue()
+            } catch ErreurApi.appliTropAncienne(let m) {
+                modele.miseAJourRequise = m
+            } catch {
+                erreur = error.localizedDescription
+            }
+        }
     }
 }
 

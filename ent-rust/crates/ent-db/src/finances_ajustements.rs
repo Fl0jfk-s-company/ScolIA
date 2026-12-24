@@ -450,6 +450,16 @@ impl PgEnt {
         .map_err(db)?
         .into_iter()
         .collect();
+        let brouillons: Vec<String> = sqlx::query_scalar(
+            "SELECT l.source_cle FROM ent_fac_ligne l
+               JOIN ent_fac_facture f ON f.etablissement_id = l.etablissement_id AND f.id = l.facture_id
+              WHERE l.etablissement_id = $1 AND f.statut = 'brouillon' AND l.source_cle LIKE 'regul:' || $2 || ':%'",
+        )
+        .bind(etab)
+        .bind(annee)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         let mut out = Vec::new();
         for (eleve, nom) in eleves {
             for (article, foyer, facture, attendu, a_la_main) in ecarts_eleve(&mut tx, etab, annee, eleve).await? {
@@ -464,6 +474,10 @@ impl PgEnt {
                     attendu_centimes: attendu,
                     ecart_centimes: attendu - facture,
                     a_la_main,
+                    prepare: {
+                        let prefixe = format!("regul:{annee}:{eleve}:{article}:{foyer}:");
+                        brouillons.iter().any(|c| c.starts_with(&prefixe))
+                    },
                 });
             }
         }
