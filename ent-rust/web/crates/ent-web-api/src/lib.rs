@@ -60,6 +60,7 @@ mod discipline_d3;
 mod discipline_vs;
 mod documents_coffre;
 mod documents_courrier;
+mod documents_identite;
 mod dossier;
 mod dossier_moi;
 mod droits_moteur;

@@ -62,6 +62,8 @@ pub const REVUE_ACCES_PERSONNEL: &str = "/web/personnels/revue-acces";
 pub const REGISTRE_COURRIER: &str = "/web/documents/courrier";
 /// Coffre de documents (socle 7, D12c) : famille, élève et agent ; chemin disjoint du registre du courrier.
 pub const MES_DOCUMENTS: &str = "/web/mes-documents";
+/// Style, couleur et logo des documents (socle 7) : `documents.modeles.parametrer`.
+pub const IDENTITE_DOCUMENTS: &str = "/web/documents/identite";
 /// Activités périscolaires et transports (socle 43, lots P0 et T0).
 pub const PERISCOLAIRE: &str = "/web/periscolaire";
 pub const ACTIVITES_ENFANT: &str = "/web/activites-enfant";
@@ -716,6 +718,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // Registre du courrier (socle 7, D12) : visible de qui tient le registre ; « Mon courrier » s'ouvre par le lien.
     if droits.personnel && moteur.peut_gerer_courrier() {
         v.push(entree("Courrier", REGISTRE_COURRIER, NomIcone::Messages));
+    }
+    if droits.personnel && moteur.peut_parametrer_documents() {
+        v.push(entree(
+            "Style des documents",
+            IDENTITE_DOCUMENTS,
+            NomIcone::Messages,
+        ));
     }
     if droits.personnel && moteur.peut_lire_periscolaire() {
         v.push(entree("Périscolaire", PERISCOLAIRE, NomIcone::Agenda));

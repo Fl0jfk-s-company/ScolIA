@@ -107,6 +107,7 @@ impl PgEnt {
     pub async fn exiger_parametrage_documents(&self, a: &Acteur<'_>) -> Result<(), EntDbError> {
         self.exiger_action_documents(a, Action::DocumentsModelesParametrer)
             .await
+            .map(|_| ())
     }
 
     /// Vrai si un logo est déposé.

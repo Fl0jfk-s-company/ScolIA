@@ -185,6 +185,11 @@ impl DroitsMoteur {
         self.a("documents.courrier.gerer")
     }
 
+    /// Régler l'allure des documents : style, couleur, logo (`documents.modeles.parametrer`).
+    pub fn peut_parametrer_documents(&self) -> bool {
+        self.a("documents.modeles.parametrer")
+    }
+
     /// Mettre un document émis à disposition d'une famille ou d'un élève (`documents.emettre`).
     pub fn peut_emettre_documents(&self) -> bool {
         self.a("documents.emettre")

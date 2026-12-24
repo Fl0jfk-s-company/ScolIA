@@ -70,6 +70,7 @@ pub mod formulaires;
 pub mod frm;
 pub mod grilles_structure;
 pub mod groupes_structure;
+pub mod identite_documents;
 pub mod import_siecle;
 pub mod import_sts;
 pub mod inclusion;
