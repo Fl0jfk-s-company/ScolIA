@@ -835,6 +835,9 @@ impl PgEnt {
         if !matches!(r.statut.as_str(), "confirme" | "a_replanifier") {
             return Err(invalide("ce rendez-vous ne peut plus être annulé"));
         }
+        if r.statut == "confirme" && r.debut <= Utc::now() {
+            return Err(invalide("ce rendez-vous a déjà eu lieu"));
+        }
         let d = direction_tx(&mut tx, etab, r.direction_id).await?;
         let tardif = r.statut == "confirme"
             && r.debut - Utc::now() < Duration::hours(i64::from(d.annulation_min_heures));
@@ -1083,6 +1086,20 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
+                if b.action == "replanifier" {
+                    // L'établissement ne peut pas recevoir à cette heure : le créneau ne revient pas en ligne
+                    // (l'équipe peut le rouvrir).
+                    sqlx::query(
+                        "UPDATE ent_rdv_insc_creneau c SET ferme = TRUE FROM ent_rdv_insc r
+                          WHERE r.etablissement_id = $1 AND r.id = $2
+                            AND c.etablissement_id = r.etablissement_id AND c.id = r.creneau_id",
+                    )
+                    .bind(etab)
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db)?;
+                }
                 let avis = if b.action == "annuler" {
                     Avis::Annule(&message)
                 } else {
@@ -1095,15 +1112,35 @@ impl PgEnt {
                 if b.action == "renvoyer" && r.statut == "a_replanifier" {
                     prevenir_famille(&mut tx, etab, &d, &r, Avis::Replanifier(&message)).await?;
                 } else {
-                    sqlx::query(
-                        "UPDATE ent_rdv_insc SET statut = 'confirme', reconfirme_le = now()
-                          WHERE etablissement_id = $1 AND id = $2",
-                    )
-                    .bind(etab)
-                    .bind(id)
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(db)?;
+                    if b.action == "confirmer" {
+                        if r.statut == "a_replanifier" {
+                            if r.debut <= Utc::now() {
+                                return Err(invalide("cette heure est passée : choisissez un autre créneau"));
+                            }
+                            // Le créneau a pu être repris par une autre famille entre-temps.
+                            let (creneau,): (Option<Uuid>,) = sqlx::query_as(
+                                "SELECT creneau_id FROM ent_rdv_insc WHERE etablissement_id = $1 AND id = $2",
+                            )
+                            .bind(etab)
+                            .bind(id)
+                            .fetch_one(&mut *tx)
+                            .await
+                            .map_err(db)?;
+                            if let Some(c) = creneau {
+                                prendre_creneau_tx(&mut tx, etab, &d, c, Some(id), false).await?;
+                            }
+                        }
+                        sqlx::query(
+                            "UPDATE ent_rdv_insc SET statut = 'confirme', reconfirme_le = now()
+                              WHERE etablissement_id = $1 AND id = $2",
+                        )
+                        .bind(etab)
+                        .bind(id)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(db)?;
+                    }
+                    // « renvoyer » ne vaut pas confirmation par la famille.
                     prevenir_famille(&mut tx, etab, &d, &r, Avis::Confirme).await?;
                 }
             }

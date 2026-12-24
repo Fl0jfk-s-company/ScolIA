@@ -256,6 +256,9 @@ fn Formulaire(
                 famille.get_value().reserver_rendez_vous(&corps).await,
             ) {
                 recharger.run(());
+            } else {
+                // Le créneau vient peut-être d'être pris : la liste se relit.
+                creneaux.refetch();
             }
         })
     });

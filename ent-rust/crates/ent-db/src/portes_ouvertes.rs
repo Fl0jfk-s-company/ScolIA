@@ -633,6 +633,10 @@ impl PgEnt {
             return Err(invalide("conservation : de 1 à 60 mois"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let jour_avant = match id {
+            Some(i) => Some(edition_tx(&mut tx, etab, i).await?.jour),
+            None => None,
+        };
         let requete = match id {
             None => format!(
                 "INSERT INTO ent_po_edition (id, etablissement_id, titre, jour, adresse, plan_url, telephone,
@@ -664,6 +668,20 @@ impl PgEnt {
             .await
             .map_err(db)?;
         let e = e.ok_or_else(introuvable)?;
+        // Date changée : chaque inscrit reçoit la nouvelle, sinon il viendrait le mauvais jour.
+        if jour_avant.is_some_and(|j| j != e.jour) {
+            let inscrits: Vec<(Uuid,)> = sqlx::query_as(
+                "SELECT id FROM ent_po_visite WHERE etablissement_id = $1 AND edition_id = $2 AND statut = 'inscrit'",
+            )
+            .bind(etab)
+            .bind(e.id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            for (v,) in inscrits {
+                prevenir_visiteur(&mut tx, etab, v, Avis::Confirmation).await?;
+            }
+        }
         let dto = self.po_edition_dto(&mut tx, etab, &e).await?;
         tracer(
             &mut tx,
@@ -1178,9 +1196,9 @@ impl PgEnt {
         edition_tx(&mut tx, etab, edition).await?;
         let nouvelle: Edition = sqlx::query_as(&format!(
             "INSERT INTO ent_po_edition (id, etablissement_id, titre, jour, adresse, plan_url, telephone,
-                 texte_accueil, destinataires, max_personnes)
+                 texte_accueil, destinataires, max_personnes, conservation_mois)
              SELECT $3, etablissement_id, $4, $5, adresse, plan_url, telephone, texte_accueil, destinataires,
-                    max_personnes
+                    max_personnes, conservation_mois
                FROM ent_po_edition WHERE etablissement_id = $1 AND id = $2
              RETURNING {COLS_ED}"
         ))

@@ -65,6 +65,8 @@ fn Planning(edition: PoEditionDto, recharger: Callback<()>) -> impl IntoView {
     let planning =
         LocalResource::new(move || async move { session::client().po_planning(id).await });
     let relire = Callback::new(move |_| planning.refetch());
+    // Les créneaux dépliés le restent quand un pointage relit le planning.
+    let ouverts = RwSignal::new(Vec::<Uuid>::new());
     let statut = move |s: &'static str| {
         Callback::new(move |_| {
             geste(notifications, recharger, async move {
@@ -149,7 +151,7 @@ fn Planning(edition: PoEditionDto, recharger: Callback<()>) -> impl IntoView {
                 None => view! { <Squelette lignes=4 libelle="Chargement du planning…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=relire/> }.into_any(),
                 Some(Ok(p)) => view! {
-                    {p.creneaux.into_iter().map(|c| view! { <Creneau creneau=c recharger=relire/> }).collect_view()}
+                    {p.creneaux.into_iter().map(|c| view! { <Creneau creneau=c ouverts=ouverts recharger=relire/> }).collect_view()}
                 }.into_any(),
             }}
             <details>
@@ -171,7 +173,11 @@ fn Planning(edition: PoEditionDto, recharger: Callback<()>) -> impl IntoView {
 }
 
 #[component]
-fn Creneau(creneau: PoCreneauPlanningDto, recharger: Callback<()>) -> impl IntoView {
+fn Creneau(
+    creneau: PoCreneauPlanningDto,
+    ouverts: RwSignal<Vec<Uuid>>,
+    recharger: Callback<()>,
+) -> impl IntoView {
     let notifications = use_notifications();
     let id = creneau.id;
     let t = || RwSignal::new(String::new());
@@ -206,8 +212,11 @@ fn Creneau(creneau: PoCreneauPlanningDto, recharger: Callback<()>) -> impl IntoV
     });
     let vide = creneau.visiteurs.is_empty();
     view! {
-        <details>
-            <summary>{format!("{} — {} : {} place(s) libre(s) sur {}", creneau.heure, creneau.cycle, creneau.restantes, creneau.places)}</summary>
+        <details open=ouverts.with_untracked(|o| o.contains(&id))>
+            <summary on:click=move |_| ouverts.update(|o| match o.iter().position(|x| *x == id) {
+                Some(i) => { o.remove(i); }
+                None => o.push(id),
+            })>{format!("{} — {} : {} place(s) libre(s) sur {}", creneau.heure, creneau.cycle, creneau.restantes, creneau.places)}</summary>
             <ul>{creneau.visiteurs.into_iter().map(|v| {
                 let vid = v.id;
                 let agir = move |a: &'static str| Callback::new(move |_| geste(notifications, recharger, async move {
