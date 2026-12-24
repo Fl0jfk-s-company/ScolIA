@@ -49,6 +49,7 @@ pub mod edt_demandes;
 pub mod edt_semaine;
 pub mod eleves;
 pub mod eleves_famille;
+pub mod eleves_gestion;
 pub mod eleves_qualite;
 pub mod enseignements_eleve;
 pub mod evaluations;
