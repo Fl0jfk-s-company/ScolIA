@@ -211,6 +211,7 @@ pub const DEMANDES_HSE: &str = "/web/demandes/hse";
 pub const DEMANDES_COPIES: &str = "/web/demandes/copies";
 pub const DEMANDES_REGLAGES: &str = "/web/demandes/parametrage";
 /// Protections (adresses à protéger, « ne pas solliciter ») : direction, le serveur reste juge.
+pub const REMPLACEMENTS_SURVEILLANTS: &str = "/web/personnels/remplacements-surveillants";
 pub const PROTECTIONS: &str = "/web/direction/protections";
 /// Fiches reliées (transverse « individu ») : `personnes.individu.relier` ; « Mes autres comptes » sous le compte.
 pub const FICHES_RELIEES: &str = "/web/direction/fiches-reliees";
@@ -365,6 +366,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Agenda,
         ));
         v.push(entree("Copies", DEMANDES_COPIES, NomIcone::Ecole));
+        v.push(entree(
+            "Remplacements de surveillants",
+            REMPLACEMENTS_SURVEILLANTS,
+            NomIcone::Personne,
+        ));
         if moteur.a("demandes.parametrer") {
             v.push(entree("Démarches ouvertes", DEMANDES_REGLAGES, NomIcone::Ecole));
         }
@@ -1101,6 +1107,7 @@ mod tests {
                 MA_FILE,
                 DEMANDES_HSE,
                 DEMANDES_COPIES,
+                REMPLACEMENTS_SURVEILLANTS,
                 MON_AGENDA,
                 EMPLOI_DU_TEMPS,
                 EDT_SEMAINE,
@@ -1137,6 +1144,7 @@ mod tests {
                 MA_FILE,
                 DEMANDES_HSE,
                 DEMANDES_COPIES,
+                REMPLACEMENTS_SURVEILLANTS,
                 MON_AGENDA,
                 EMPLOI_DU_TEMPS,
                 EDT_SEMAINE,
@@ -1172,6 +1180,7 @@ mod tests {
                 MA_FILE,
                 DEMANDES_HSE,
                 DEMANDES_COPIES,
+                REMPLACEMENTS_SURVEILLANTS,
                 MON_AGENDA,
                 EDT_SEMAINE,
                 CLASSES,
@@ -1240,6 +1249,7 @@ mod tests {
                 MA_FILE,
                 DEMANDES_HSE,
                 DEMANDES_COPIES,
+                REMPLACEMENTS_SURVEILLANTS,
                 MON_AGENDA,
                 EMPLOI_DU_TEMPS,
                 EDT_SEMAINE,

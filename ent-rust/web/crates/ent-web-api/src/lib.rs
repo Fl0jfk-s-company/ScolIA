@@ -153,6 +153,7 @@ mod paie_rh6;
 mod paie_rh_temps;
 mod periscolaire;
 mod personnels_depart;
+mod remplacements_surveillants;
 mod personnels_equipes;
 mod personnels_missions;
 mod personnels_moi;

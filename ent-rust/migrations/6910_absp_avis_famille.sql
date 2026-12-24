@@ -1,4 +1,4 @@
--- 763 — Socle 15 : familles déjà prévenues depuis la fiche d'une absence (une fois par absence et par compte).
+-- 6910 — Socle 15 : familles déjà prévenues depuis la fiche d'une absence (une fois par absence et par compte).
 -- Le message lui-même est dans les notifications. Additive et rejouable.
 CREATE TABLE IF NOT EXISTS ent_absp_avis_famille (
     etablissement_id UUID NOT NULL

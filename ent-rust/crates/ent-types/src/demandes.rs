@@ -157,6 +157,9 @@ pub struct DepotHseDto {
     pub periode_au: NaiveDate,
     #[serde(default)]
     pub lieu: Option<String>,
+    /// Classes concernées (facultatif, 20 au plus).
+    #[serde(default)]
+    pub classes: Vec<Uuid>,
     #[serde(default)]
     pub seances: Vec<SeanceDto>,
     /// Déposer pour le compte d'un collègue (accueil, secrétariat, comptabilité, direction) : il confirmera.

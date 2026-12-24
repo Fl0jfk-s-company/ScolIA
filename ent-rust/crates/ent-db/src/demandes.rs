@@ -237,7 +237,7 @@ pub enum ChampType {
 }
 
 /// Champ déclaré par une nature.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ChampDecl {
     pub code: &'static str,
     pub type_: ChampType,

@@ -732,6 +732,10 @@ pub mod paiements_mandats;
 pub mod personnels;
 pub mod personnels_acces;
 mod personnels_fiche;
+// Socle 6 : import de la liste du personnel.
+pub mod personnels_import;
+// Remplacements de surveillants.
+pub mod remplacements_surveillants;
 pub mod personnels_delegations;
 pub mod personnels_depart;
 pub mod periscolaire;

@@ -1448,6 +1448,8 @@ impl PgEnt {
         id: Uuid,
         cmd: Cmd,
         body: &DecisionBody,
+        // Retrait par le module lui-même d'une absence qu'il a préparée et que personne n'a confirmée.
+        preparation_retiree: bool,
     ) -> Result<AbsenceDto, EntDbError> {
         self.exiger_personnel_abs(role).await?;
         let valider_droit = self
@@ -1482,7 +1484,8 @@ impl PgEnt {
                 (valider_droit && !absent_individu) || (suis_absent && a.debut > Utc::now())
             }
         };
-        if !autorise {
+        let retrait = preparation_retiree && cmd == Cmd::Annuler && a.etat == "signalee";
+        if !autorise && !retrait {
             // Une tentative sur sa propre absence est un refus explicite ; le reste est un 403 net.
             if absent_individu
                 && matches!(cmd, Cmd::Valider | Cmd::Refuser | Cmd::Rouvrir)
@@ -1739,7 +1742,7 @@ impl PgEnt {
         id: Uuid,
         body: &DecisionBody,
     ) -> Result<AbsenceDto, EntDbError> {
-        self.decider_absence(etab, actor, role, id, Cmd::Valider, body)
+        self.decider_absence(etab, actor, role, id, Cmd::Valider, body, false)
             .await
     }
 
@@ -1752,7 +1755,7 @@ impl PgEnt {
         id: Uuid,
         body: &DecisionBody,
     ) -> Result<AbsenceDto, EntDbError> {
-        self.decider_absence(etab, actor, role, id, Cmd::Refuser, body)
+        self.decider_absence(etab, actor, role, id, Cmd::Refuser, body, false)
             .await
     }
 
@@ -1765,7 +1768,7 @@ impl PgEnt {
         id: Uuid,
         body: &DecisionBody,
     ) -> Result<AbsenceDto, EntDbError> {
-        self.decider_absence(etab, actor, role, id, Cmd::Instruction, body)
+        self.decider_absence(etab, actor, role, id, Cmd::Instruction, body, false)
             .await
     }
 
@@ -1778,7 +1781,7 @@ impl PgEnt {
         id: Uuid,
         body: &DecisionBody,
     ) -> Result<AbsenceDto, EntDbError> {
-        self.decider_absence(etab, actor, role, id, Cmd::Traiter, body)
+        self.decider_absence(etab, actor, role, id, Cmd::Traiter, body, false)
             .await
     }
 
@@ -1791,7 +1794,7 @@ impl PgEnt {
         id: Uuid,
         body: &DecisionBody,
     ) -> Result<AbsenceDto, EntDbError> {
-        self.decider_absence(etab, actor, role, id, Cmd::Clore, body)
+        self.decider_absence(etab, actor, role, id, Cmd::Clore, body, false)
             .await
     }
 
@@ -1804,7 +1807,7 @@ impl PgEnt {
         id: Uuid,
         body: &DecisionBody,
     ) -> Result<AbsenceDto, EntDbError> {
-        self.decider_absence(etab, actor, role, id, Cmd::Rouvrir, body)
+        self.decider_absence(etab, actor, role, id, Cmd::Rouvrir, body, false)
             .await
     }
 
@@ -1817,8 +1820,22 @@ impl PgEnt {
         id: Uuid,
         body: &DecisionBody,
     ) -> Result<AbsenceDto, EntDbError> {
-        self.decider_absence(etab, actor, role, id, Cmd::Annuler, body)
+        self.decider_absence(etab, actor, role, id, Cmd::Annuler, body, false)
             .await
+    }
+
+    /// Retire une absence « signalée » que le module a préparée (sortie scolaire modifiée) : sans effet tant
+    /// qu'elle n'est pas confirmée, elle n'a pas à attendre une décision.
+    pub(crate) async fn retirer_preparation_absence(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
+        self.decider_absence(etab, actor, role, id, Cmd::Annuler, &DecisionBody::default(), true)
+            .await
+            .map(|_| ())
     }
 
     /// ABP-112 : l'agent confirme une absence signalée ; il peut en préciser la nature (ABP-117).

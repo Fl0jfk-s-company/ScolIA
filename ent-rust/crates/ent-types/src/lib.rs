@@ -128,6 +128,7 @@ pub mod propositions;
 pub mod publications;
 pub mod recherche;
 pub mod referentiel;
+pub mod remplacements_surveillants;
 pub mod referentiel_admin;
 pub mod rgpd_droits;
 pub mod rgpd_extrait;

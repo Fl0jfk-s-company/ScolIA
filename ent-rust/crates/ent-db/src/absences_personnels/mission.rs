@@ -1,6 +1,7 @@
 //! Accompagnateurs d'une sortie : à l'émission des ordres de mission, une absence **signalée** (à confirmer par
 //! la direction, sans effet tant qu'elle ne l'est pas, R-AP46) est préparée pour chaque encadrant salarié de
-//! l'établissement. Si la sortie est annulée, les absences préparées sont retirées.
+//! l'établissement. Si la sortie est annulée, ou si ses dates ou ses encadrants changent, les absences pas
+//! encore confirmées sont retirées puis repréparées. Une absence confirmée par une personne n'est pas touchée.
 
 use super::*;
 
@@ -109,5 +110,64 @@ impl PgEnt {
             }
             Err(e) => tracing::warn!(sortie = %sortie_id, "retrait des absences « en mission » : {e}"),
         }
+    }
+
+    /// Dates ou encadrants modifiés après l'émission des ordres : les absences préparées encore « signalées » et
+    /// devenues fausses sont retirées, puis repréparées. Sans ordre de mission émis, rien n'est fait. Ne fait
+    /// jamais échouer la modification de la sortie.
+    pub(crate) async fn absences_mission_actualiser(&self, etab: Uuid, actor: Uuid, role: &str, sortie_id: Uuid) {
+        if let Err(e) = self.absences_mission_actualiser_interne(etab, actor, role, sortie_id).await {
+            tracing::warn!(sortie = %sortie_id, "absences « en mission » non actualisées : {e}");
+        }
+    }
+
+    async fn absences_mission_actualiser_interne(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        sortie_id: Uuid,
+    ) -> Result<(), EntDbError> {
+        // (absence, agent, à retirer ?, auteur du signalement, son rôle)
+        let liees: Vec<(Uuid, Uuid, bool, Uuid, Option<String>)> = sqlx::query_as(
+            "SELECT m.absence_id, m.agent_id,
+                    a.etat = 'signalee' AND (
+                        a.debut <> s.debut OR a.fin <> s.fin
+                        OR NOT EXISTS (SELECT 1 FROM ent_sortie_encadrant se
+                                         JOIN ent_agent ag ON ag.etablissement_id = se.etablissement_id
+                                                          AND ag.personne_id = se.personne_id
+                                        WHERE se.etablissement_id = $1 AND se.sortie_id = $2 AND ag.id = m.agent_id)),
+                    a.saisie_par_user_id,
+                    (SELECT role FROM ent_membership b
+                      WHERE b.etablissement_id = $1 AND b.user_id = a.saisie_par_user_id)
+               FROM ent_absp_mission_sortie m
+               JOIN ent_absp_absence a ON a.etablissement_id = m.etablissement_id AND a.id = m.absence_id
+               JOIN ent_sortie s ON s.etablissement_id = m.etablissement_id AND s.id = m.sortie_id
+              WHERE m.etablissement_id = $1 AND m.sortie_id = $2",
+        )
+        .bind(etab)
+        .bind(sortie_id)
+        .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await.map_err(db)?)
+        .await
+        .map_err(db)?;
+        let Some(premier) = liees.first() else { return Ok(()) };
+        // La préparation est refaite au nom de qui l'avait faite (le porteur n'a pas forcément ce droit).
+        let (auteur, role_auteur) = match &premier.4 {
+            Some(r) => (premier.3, r.clone()),
+            None => (actor, role.to_string()),
+        };
+        for (absence, _, _, _, _) in liees.iter().filter(|l| l.2) {
+            self.retirer_preparation_absence(etab, auteur, &role_auteur, *absence).await?;
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            sqlx::query("DELETE FROM ent_absp_mission_sortie WHERE etablissement_id = $1 AND absence_id = $2")
+                .bind(etab)
+                .bind(absence)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+            tx.commit().await.map_err(db)?;
+        }
+        self.absences_mission_preparer(etab, auteur, &role_auteur, sortie_id).await;
+        Ok(())
     }
 }

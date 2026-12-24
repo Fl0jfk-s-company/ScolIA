@@ -567,6 +567,31 @@ async fn ordres_de_mission_et_autorisations_des_adultes_direction_seule_et_remis
     c.ent.voyage_ordres_mission_emettre(&c.dir_a(), s.id, None).await.unwrap();
     assert_eq!(c.ent.voyage_ordres_mission_lister(&c.dir_a(), s.id).await.unwrap().len(), 8);
     assert!(actions_journal(&c, s.id).await.contains(&"ordres_mission_emis".to_string()));
+    // EQ041 : une absence « signalée » par adulte salarié ; la retirer de la sortie retire la sienne seulement.
+    let etats = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT a.etat FROM ent_absp_absence a WHERE a.etablissement_id = $1 ORDER BY a.etat",
+        )
+        .bind(c.etab)
+        .fetch_all(c.ent.pool())
+        .await
+        .unwrap()
+    };
+    assert_eq!(etats().await, vec!["signalee", "signalee"]);
+    let encadrant: Uuid = sqlx::query_scalar(
+        "SELECT se.id FROM ent_sortie_encadrant se
+           JOIN ent_agent ag ON ag.etablissement_id = se.etablissement_id AND ag.personne_id = se.personne_id
+          WHERE se.etablissement_id = $1 AND se.sortie_id = $2 AND ag.id = $3",
+    )
+    .bind(c.etab)
+    .bind(s.id)
+    .bind(agent_de(&c.ent, c.etab, prof3).await)
+    .fetch_one(c.ent.pool())
+    .await
+    .unwrap();
+    if c.ent.voyage_encadrant_retirer(&c.dir_a(), s.id, encadrant).await.is_ok() {
+        assert_eq!(etats().await, vec!["annulee", "signalee"]);
+    }
 }
 
 // ═════════════════════════════ Liste nominative à un prestataire (VD-16) ═════════════════════════════

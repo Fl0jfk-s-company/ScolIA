@@ -493,6 +493,13 @@ fn FormulaireHse(ecriture: Ecriture) -> impl IntoView {
     let au = RwSignal::new(String::new());
     let fait = RwSignal::new(false);
     let erreur = RwSignal::new(None::<String>);
+    // Classes concernées (facultatif) : celles du professeur, toutes pour le personnel.
+    let classes = LocalResource::new(|| async {
+        session::client()
+            .mes_classes(crate::noyau::temps::aujourdhui())
+            .await
+    });
+    let cochees = RwSignal::new(Vec::<Uuid>::new());
     let options: Vec<(String, String)> = MOTIFS_HSE
         .iter()
         .map(|(c, l)| ((*c).to_string(), (*l).to_string()))
@@ -512,6 +519,24 @@ fn FormulaireHse(ecriture: Ecriture) -> impl IntoView {
             <Selection id="hse-minutes" libelle="Minutes" valeur=minutes options=min_options/>
             <ChampTexte id="hse-du" libelle="Du" valeur=du genre="date" requis=true/>
             <ChampTexte id="hse-au" libelle="Au" valeur=au genre="date" requis=true/>
+            {move || classes.get().and_then(Result::ok).filter(|l| !l.is_empty()).map(|l| view! {
+                <fieldset class="ui-champ">
+                    <legend class="ui-champ__libelle">"Classes concernées (facultatif)"</legend>
+                    {l.into_iter().map(|c| {
+                        let id = c.id;
+                        view! {
+                            <label class="ui-case">
+                                <input type="checkbox" prop:checked=move || cochees.with(|v| v.contains(&id))
+                                    on:change=move |ev| {
+                                        let oui = event_target_checked(&ev);
+                                        cochees.update(|v| if oui { v.push(id) } else { v.retain(|x| *x != id) });
+                                    }/>
+                                <span>{c.libelle}</span>
+                            </label>
+                        }
+                    }).collect_view()}
+                </fieldset>
+            })}
             <label class="ui-case">
                 <input type="checkbox" prop:checked=move || fait.get() on:change=move |ev| fait.set(event_target_checked(&ev))/>
                 <span>"Ces heures sont déjà faites"</span>
@@ -548,6 +573,7 @@ fn FormulaireHse(ecriture: Ecriture) -> impl IntoView {
                     periode_du: d1,
                     periode_au: d2,
                     lieu: None,
+                    classes: cochees.get_untracked(),
                     seances: if q <= 48 { seances } else { vec![] },
                     pour_le_compte_de: None,
                 };
