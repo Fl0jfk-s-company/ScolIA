@@ -60,6 +60,8 @@ pub const REPARTITION_PERSONNEL: &str = "/web/personnels/repartition";
 pub const REVUE_ACCES_PERSONNEL: &str = "/web/personnels/revue-acces";
 /// Registre du courrier (socle 7, D12) : « Mon courrier » pour tout le personnel, registre selon `documents.courrier.gerer`.
 pub const REGISTRE_COURRIER: &str = "/web/documents/courrier";
+/// Courriers, convocations et listes à produire.
+pub const COURRIERS: &str = "/web/documents/courriers";
 /// Coffre de documents (socle 7, D12c) : famille, élève et agent ; chemin disjoint du registre du courrier.
 pub const MES_DOCUMENTS: &str = "/web/mes-documents";
 /// Activités périscolaires et transports (socle 43, lots P0 et T0).
@@ -716,6 +718,10 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // Registre du courrier (socle 7, D12) : visible de qui tient le registre ; « Mon courrier » s'ouvre par le lien.
     if droits.personnel && moteur.peut_gerer_courrier() {
         v.push(entree("Courrier", REGISTRE_COURRIER, NomIcone::Messages));
+    }
+    // Courriers et listes : le serveur ne propose à chacun que ce qu'il peut produire.
+    if droits.personnel {
+        v.push(entree("Courriers et listes", COURRIERS, NomIcone::Messages));
     }
     if droits.personnel && moteur.peut_lire_periscolaire() {
         v.push(entree("Périscolaire", PERISCOLAIRE, NomIcone::Agenda));

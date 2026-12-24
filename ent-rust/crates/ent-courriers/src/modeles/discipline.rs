@@ -42,7 +42,7 @@ Si vous ne pouvez pas venir, prévenez la vie scolaire pour convenir d'un autre 
 
 --- Réponse à retourner à la vie scolaire
 Commission éducative du {date} à {heure} — {eleve}
-[ ] Nous serons présents   [ ] Nous demandons un autre horaire :
+☐ Nous serons présents   ☐ Nous demandons un autre horaire :
 Signature :",
         signatures: &["Chef d'établissement"],
         mentions_obligatoires: &["{date}", "{heure}", "{lieu}"],

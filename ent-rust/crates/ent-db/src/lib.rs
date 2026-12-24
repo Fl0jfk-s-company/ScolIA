@@ -1214,6 +1214,8 @@ mod tests_administratif_a0bis;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p0;
 #[cfg(all(test, feature = "labo"))]
+mod tests_courriers;
+#[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p2;

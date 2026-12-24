@@ -106,7 +106,7 @@ Cet entretien sert à comprendre les difficultés rencontrées et à chercher av
 
 --- Réponse à retourner à la vie scolaire
 Entretien de {eleve} du {date} à {heure}
-[ ] Nous serons présents   [ ] Nous demandons un autre horaire :
+☐ Nous serons présents   ☐ Nous demandons un autre horaire :
 Signature :",
         signatures: &["Conseiller principal d'éducation"],
         mentions_obligatoires: &["{date}", "{heure}", "{lieu}"],
@@ -145,7 +145,7 @@ La commission recherche avec vous les causes de ces absences et arrête les mesu
 
 --- Réponse à retourner à l'établissement
 Commission du {date} à {heure} pour {eleve}
-[ ] Nous serons présents   [ ] Nous ne pourrons pas venir, motif :
+☐ Nous serons présents   ☐ Nous ne pourrons pas venir, motif :
 Signature :",
         signatures: &["Chef d'établissement"],
         mentions_obligatoires: &["{date}", "{heure}", "{lieu}"],

@@ -49,8 +49,10 @@ pub struct CourrierPrepare {
     pub destinataires: Vec<DestinataireCourrier>,
     /// Destinataire retenu (nom puis lignes d'adresse) ; vide pour un document sans adresse.
     pub destinataire: Vec<String>,
-    /// « Paris, le 12/03/2027 ».
+    /// « Le 12/03/2027 ».
     pub lieu_date: String,
+    /// Nom de l'établissement, pour l'en-tête.
+    pub etablissement: String,
 }
 
 fn jj(d: NaiveDate) -> String {
@@ -138,6 +140,15 @@ impl PgEnt {
         } else {
             Err(EntDbError::Forbidden)
         }
+    }
+
+    /// Nom officiel de l'établissement, pour l'en-tête d'un document.
+    pub async fn courrier_nom_etablissement(&self, etab: Uuid) -> Result<String, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let mut p = CourrierPrepare::default();
+        let jour = self.aujourdhui_etablissement(etab).await?;
+        communs(&mut tx, etab, Uuid::nil(), jour, &mut p).await?;
+        Ok(p.etablissement)
     }
 
     /// Réglage de l'établissement pour ce document (vide : texte fourni).
@@ -263,14 +274,15 @@ async fn communs(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, jour: NaiveD
           WHERE e.id = $1",
     )
     .bind(etab)
-    .fetch_one(&mut *conn)
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(db)?;
+    .map_err(db)?
+    .unwrap_or_default();
+    p.etablissement = nom.clone();
     mettre(p, "etablissement", nom.clone());
     mettre(p, "employeur", nom);
     mettre(p, "adresse_employeur", adresse.unwrap_or_default().replace('\n', ", "));
-    let signataire: Option<String> = sqlx::query_scalar("SELECT display_name FROM ent_user WHERE etablissement_id = $1 AND id = $2")
-        .bind(etab)
+    let signataire: Option<String> = sqlx::query_scalar("SELECT display_name FROM ent_user WHERE id = $1")
         .bind(acteur)
         .fetch_optional(&mut *conn)
         .await

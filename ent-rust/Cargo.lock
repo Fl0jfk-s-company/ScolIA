@@ -539,6 +539,7 @@ dependencies = [
  "chrono",
  "domain-eleve",
  "ent-auth",
+ "ent-courriers",
  "ent-db",
  "ent-discipline",
  "ent-echanges",
@@ -608,6 +609,7 @@ dependencies = [
 name = "ent-courriers"
 version = "0.1.0"
 dependencies = [
+ "ent-pdf",
  "serde",
  "thiserror 2.0.21",
 ]

@@ -139,7 +139,7 @@ Toutes nos félicitations pour le travail accompli.",
 
 --- Réponse de la famille
 Orientation de {eleve}
-[ ] Nous acceptons la décision   [ ] Nous faisons appel
+☐ Nous acceptons la décision   ☐ Nous faisons appel
 Date et signature :",
         signatures: &["Chef d'établissement"],
         mentions_obligatoires: &["{voeux}", "{avis}"],

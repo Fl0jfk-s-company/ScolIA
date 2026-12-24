@@ -66,6 +66,7 @@ mod inscriptions;
 mod inscriptions_decisions;
 mod inscriptions_pieces;
 mod documents_coffre;
+mod courriers;
 mod documents_courrier;
 mod documents_verif;
 mod internat;

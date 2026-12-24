@@ -6,5 +6,6 @@ license.workspace = true
 publish = false
 
 [dependencies]
+ent-pdf = { path = "../ent-pdf" }
 serde = { workspace = true }
 thiserror = { workspace = true }

@@ -17,8 +17,10 @@
 //! interprétée comme de la mise en forme.
 
 mod modeles;
+mod rendu;
 
 pub use modeles::{modele, MODELES};
+pub use rendu::{contenu, contenu_fige, Entete};
 
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};

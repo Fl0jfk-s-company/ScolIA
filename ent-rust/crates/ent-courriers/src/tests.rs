@@ -121,3 +121,25 @@ fn le_paragraphe_ajoute_reste_avant_le_coupon() {
     let a = c.blocs.iter().position(|b| *b == Bloc::Paragraphe("Ajout.".into())).unwrap();
     assert!(matches!(c.blocs[a + 1], Bloc::Coupon { .. }));
 }
+
+#[test]
+fn chaque_document_sort_en_pdf_avec_les_trois_styles() {
+    use ent_pdf::{rendre_document, Habillage, Meta, Style};
+    for style in [Style::Classique, Style::Contemporain, Style::Epure] {
+        let mut h = Habillage::simple("Collège Sainte-Marie");
+        h.style = style;
+        for m in tous() {
+            let c = composer(m, &plein(m), &Reglage::default()).unwrap();
+            let e = Entete {
+                destinataire: vec!["Madame Camille Martin".into(), "3 rue des Lilas".into(), "75012 Paris".into()],
+                lieu_date: Some("Le 12/03/2027".into()),
+                ..Entete::default()
+            };
+            let pdf = rendre_document(Meta { titre: m.titre.into(), ..Meta::default() }, &h, &contenu(c, e));
+            assert!(pdf.starts_with(b"%PDF-") && pdf.len() > 1000, "{}", m.code);
+            if let Ok(dir) = std::env::var("ENT_PDF_SORTIE") {
+                std::fs::write(format!("{dir}/{}-{}.pdf", m.code, style.code()), &pdf).unwrap();
+            }
+        }
+    }
+}
