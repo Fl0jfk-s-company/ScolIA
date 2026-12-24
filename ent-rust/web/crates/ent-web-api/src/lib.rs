@@ -58,6 +58,9 @@ mod demandes;
 mod discipline_d1;
 mod discipline_d2;
 mod discipline_d3;
+mod discipline_d4;
+mod discipline_d8;
+mod discipline_d9;
 mod discipline_vs;
 mod documents_coffre;
 mod documents_courrier;
@@ -72,11 +75,14 @@ mod eleves;
 mod eleves_qualite;
 mod evaluations;
 mod evaluations_v10;
+mod evaluations_v11;
 mod evaluations_v14;
 mod evaluations_v15;
 mod evaluations_v16;
 mod evaluations_v3;
 mod evaluations_v3f;
+mod evaluations_v4;
+mod evaluations_v4b;
 mod evaluations_v6;
 mod evaluations_v7;
 mod evaluations_v8;
@@ -251,6 +257,7 @@ pub use ent_types::sante::{
     PersonneUrgenceDto, PlanifierReunionBody, ProtocoleSanteDto, PublierContrainteBody,
     ReunionEquipeDto, ReviserDispositifBody, SignaturePaiDto, SignerPaiBody,
 };
+pub use evaluations_v4::MatiereCatalogue;
 pub use examens_centre::{
     ChaineEpreuveDto, IndicateursExamensDto, LigneTableauBordDto, OuvertureEnveloppesDto, PurgeDto,
     ReceptionSujetsDto, RemiseCopiesDto, SessionExamenDto, SuiviCentreDto, TableauBordExamensDto,

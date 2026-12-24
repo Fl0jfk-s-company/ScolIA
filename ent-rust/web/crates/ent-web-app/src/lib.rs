@@ -351,6 +351,20 @@ pub fn App() -> impl IntoView {
                     // Le macro `view!` regroupe les enfants par 16 : au-delà de 256 enfants directs, le tuple de tête dépasse 16 et ne compile plus.
                     // Les dernières routes vivent donc dans un groupe sans mise en page propre (chemin vide, simple `Outlet`).
                     <ParentRoute path=path!("") view=GroupeRoutes>
+                        <Route path=path!("discipline/execution") view=modules::discipline::PageExecution/>
+                        <Route path=path!("discipline/execution/:id") view=modules::discipline::PageExecutionSanction/>
+                        <Route path=path!("discipline/accueil") view=modules::discipline::PageAccueil/>
+                        <Route path=path!("discipline/suivis") view=modules::discipline::PageSuivis/>
+                        <Route path=path!("discipline/suivis/:id") view=modules::discipline::PageSuivi/>
+                        <Route path=path!("discipline/commission") view=modules::discipline::PageCommission/>
+                        <Route path=path!("discipline/commission/:id") view=modules::discipline::PageSeanceCommission/>
+                        <Route path=path!("discipline/harcelement") view=modules::discipline::PageHarcelement/>
+                        <Route path=path!("discipline/harcelement/:id") view=modules::discipline::PageSituation/>
+                        <Route path=path!("discipline/signaler") view=modules::discipline::PageSignaler/>
+                        <Route path=path!("evaluations/rattrapages/:id") view=modules::evaluations_rattrapages::PageRattrapages/>
+                        <Route path=path!("evaluations/dispenses") view=modules::evaluations_rattrapages::PageDispenses/>
+                        <Route path=path!("evaluations/alertes") view=modules::evaluations_alertes::PageAlertes/>
+                        <Route path=path!("evaluations/seances") view=modules::evaluations_seances::PageSeances/>
                         <Route path=path!("fiche-rentree") view=modules::fiche_rentree::PageFicheRentree/>
                         <Route path=path!("fiche-rentree/secretariat") view=modules::fiche_rentree::PageFichesRentreeSecretariat/>
                         <Route path=path!("personnels/services") view=modules::personnels_services::PageServices/>
@@ -503,6 +517,9 @@ pub fn hydrate() {
     console_error_panic_hook::set_once();
     leptos::mount::hydrate_body(App);
 }
+
+#[cfg(all(test, feature = "ssr"))]
+mod tests_droits;
 
 #[cfg(test)]
 mod tests {
