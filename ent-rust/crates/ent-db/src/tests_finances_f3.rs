@@ -8263,3 +8263,38 @@ async fn faibles_fac_c3_hausse_sur_plafond_epuise_facturee_au_payeur_suivant_dej
         0
     );
 }
+
+/// Une maladie saisie jour par jour (l'appel) ouvre droit à la même remise qu'une période déclarée d'un bloc : les jours
+/// qui se suivent sans retour, week-end compris, comptent ensemble, et la proposition n'est pas doublée.
+#[tokio::test]
+async fn absences_qui_se_suivent_comptent_comme_une_seule_periode() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (_, _, dp) = grille_en_vigueur(&ent, &c).await;
+    let el = aller_retour(&ent, &c, "Suite").await;
+    let avant = net_art(&ent, dp, el).await;
+    let justifiee = |debut: NaiveDate, fin: NaiveDate| {
+        let ent = &ent;
+        async move {
+            absence_de(ent, etab, el, debut, fin).await;
+            sqlx::query("UPDATE ent_absence SET statut = 'justifiee' WHERE etablissement_id = $1 AND eleve_id = $2")
+                .bind(etab)
+                .bind(el)
+                .execute(ent.pool_verif())
+                .await
+                .unwrap();
+        }
+    };
+    // Septembre 2030 : deux semaines et demie, en trois saisies séparées par des week-ends.
+    justifiee(d(2030, 9, 2), d(2030, 9, 6)).await;
+    justifiee(d(2030, 9, 9), d(2030, 9, 13)).await;
+    assert_eq!(net_art(&ent, dp, el).await, avant, "douze jours : sous le seuil de quinze");
+    justifiee(d(2030, 9, 16), d(2030, 9, 18)).await;
+    let apres = net_art(&ent, dp, el).await;
+    assert!(apres < avant, "dix-sept jours : remise proposée");
+    let lignes = lignes_de(&ent, el).await;
+    // La saisie suivante allonge la même proposition, sans en ajouter une seconde.
+    justifiee(d(2030, 9, 19), d(2030, 9, 20)).await;
+    assert!(net_art(&ent, dp, el).await < apres);
+    assert_eq!(lignes_de(&ent, el).await.len(), lignes.len());
+}

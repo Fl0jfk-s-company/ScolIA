@@ -183,6 +183,10 @@ pub(crate) async fn annee_du_foyer(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
+    // Aucun élève encore : la baisse ne se mesure pas, donc la direction.
+    if eleves.is_empty() {
+        return Ok(None);
+    }
     let mut total = 0;
     for e in eleves {
         let Some(t) = annee_par_foyer(conn, etab, annee, e).await? else { return Ok(None) };

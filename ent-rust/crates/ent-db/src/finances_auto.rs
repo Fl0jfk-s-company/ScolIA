@@ -1224,13 +1224,12 @@ impl PgEnt {
         let anterieurs: Vec<(Option<i64>, Option<i32>, String, Option<NaiveDate>, Option<NaiveDate>)> = sqlx::query_as(
             "SELECT montant_centimes, taux_bps, categorie, du, au FROM ent_fin_exception
               WHERE etablissement_id = $1 AND annee_scolaire = $2 AND statut = 'active' AND decide_par IS NULL
-                AND eleve_id IS NOT DISTINCT FROM $3 AND foyer_id IS NOT DISTINCT FROM $4 AND cree_par = $5",
+                AND eleve_id IS NOT DISTINCT FROM $3 AND foyer_id IS NOT DISTINCT FROM $4",
         )
         .bind(etab)
         .bind(&annee)
         .bind(b.eleve_id)
         .bind(b.foyer_id)
-        .bind(actor)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
@@ -1482,6 +1481,9 @@ impl PgEnt {
         if r.rows_affected() == 0 {
             return Err(introuvable());
         }
+        let geste = if cote { "brouillon.mettre_de_cote" } else { "brouillon.reprendre" };
+        journaliser_tx(&mut tx, &Acte::new(etab, Some(actor), role, Chemin::Finances, geste, "facture").objet(facture))
+            .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -1836,6 +1838,8 @@ impl PgEnt {
         if r.rows_affected() == 0 {
             return Err(introuvable());
         }
+        journaliser_tx(&mut tx, &Acte::new(etab, Some(actor), role, Chemin::Finances, "relance.pause.lever", "pause").objet(id))
+            .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }

@@ -2693,6 +2693,59 @@ pub(crate) async fn facturer_sortie(
     Ok(res)
 }
 
+/// La période continue d'absences justifiées autour de celle-ci : (début, fin, première absence de la suite). Deux
+/// absences se suivent si aucun jour de classe ne les sépare.
+async fn suite_d_absences(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    courante: (Uuid, NaiveDate, NaiveDate),
+) -> Result<(NaiveDate, NaiveDate, Uuid), EntDbError> {
+    let (id, debut, fin) = courante;
+    let autres: Vec<(Uuid, NaiveDate, NaiveDate)> = sqlx::query_as(
+        "SELECT id, debut, fin FROM ent_absence
+          WHERE etablissement_id = $1 AND eleve_id = $2 AND (statut = 'justifiee' OR id = $3)
+            AND fin >= $4 AND debut <= $5
+          ORDER BY debut, fin",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .bind(id)
+    .bind(debut - Duration::days(400))
+    .bind(fin + Duration::days(400))
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let cible = crate::structure_calendrier::Cible::default();
+    let mut suite: Option<(NaiveDate, NaiveDate, Uuid, bool)> = None;
+    for (a, du, au) in autres {
+        let colle = match suite {
+            None => false,
+            Some((_, z, _, _)) if du <= z + Duration::days(1) => true,
+            // Au-delà de trois semaines sans classe entre les deux, ce n'est plus la même absence.
+            Some((_, z, _, _)) if (du - z).num_days() > 21 => false,
+            Some((_, z, _, _)) => crate::structure_calendrier::calendrier::jours_ouvres(
+                conn,
+                etab,
+                z + Duration::days(1),
+                du - Duration::days(1),
+                &cible,
+            )
+            .await?
+            .is_empty(),
+        };
+        suite = match suite {
+            Some((d0, z, premiere, contient)) if colle => Some((d0, z.max(au), premiere, contient || a == id)),
+            Some(s) if s.3 => break,
+            _ => Some((du, au, a, a == id)),
+        };
+    }
+    Ok(match suite {
+        Some((d0, z, premiere, true)) => (d0, z, premiere),
+        _ => (debut, fin, id),
+    })
+}
+
 /// Absence prolongée justifiée (remise d'ordre) : avoir sur la restauration et
 /// l'internat au prorata des jours, si la durée atteint le seuil paramétré.
 pub(crate) async fn facturer_absence_prolongee(
@@ -2714,9 +2767,47 @@ pub(crate) async fn facturer_absence_prolongee(
         return Ok(ResultatInsertion::default());
     };
     let p = params_tx(conn, etab).await?;
+    // Des absences justifiées qui se suivent sans retour (week-ends et vacances compris) forment une seule période :
+    // l'appel en crée une par jour, et le seuil se mesure sur la maladie entière.
+    let (debut, fin, premiere) = suite_d_absences(conn, etab, eleve_id, (absence_id, debut, fin)).await?;
     if (fin - debut).num_days() + 1 < p.seuil_absence_jours as i64 {
         return Ok(ResultatInsertion::default());
     }
+    // Une proposition encore en brouillon pour cette période est refaite sur la période allongée.
+    let brouillons: Vec<String> = sqlx::query_scalar(
+        "SELECT l.source_cle FROM ent_fac_ligne l
+           JOIN ent_fac_facture f ON f.etablissement_id = l.etablissement_id AND f.id = l.facture_id
+          WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND f.statut = 'brouillon' AND l.source_cle LIKE 'absence:%'
+            AND l.periode_debut <= $4 AND l.periode_fin >= $3",
+    )
+    .bind(etab)
+    .bind(eleve_id)
+    .bind(debut)
+    .bind(fin)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    for cle in brouillons {
+        crate::finances_auto::retirer_lignes_brouillon(conn, etab, &cle, Some(eleve_id), None).await?;
+    }
+    // Jours déjà rendus par un avoir émis sur cette période : seuls les suivants restent dus.
+    let rendus: HashMap<Uuid, NaiveDate> = sqlx::query_as::<_, (Uuid, NaiveDate)>(
+        "SELECT l.ligne_origine_id, max(l.periode_fin) FROM ent_fac_ligne l
+           JOIN ent_fac_facture f ON f.etablissement_id = l.etablissement_id AND f.id = l.facture_id
+          WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND f.statut NOT IN ('brouillon', 'annulee')
+            AND l.source_cle LIKE 'absence:%' AND l.ligne_origine_id IS NOT NULL
+            AND l.periode_debut <= $4 AND l.periode_fin >= $3
+          GROUP BY l.ligne_origine_id",
+    )
+    .bind(etab)
+    .bind(eleve_id)
+    .bind(debut)
+    .bind(fin)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?
+    .into_iter()
+    .collect();
     let mut res = ResultatInsertion::default();
     for annee in annees_facturees(conn, etab, eleve_id).await? {
         let lignes = lignes_eleve_annee(conn, etab, eleve_id, &annee).await?;
@@ -2730,21 +2821,27 @@ pub(crate) async fn facturer_absence_prolongee(
                 };
                 matches!(c, Some("restauration") | Some("internat"))
             })
-            .map(|l| AvoirAFaire {
-                credit: credit_aux_jours(&l, debut, fin),
+            .map(|l| (rendus.get(&l.id).map_or(debut, |r| debut.max(*r + Duration::days(1))), l))
+            .filter(|(du, _)| *du <= fin)
+            .map(|(du, l)| AvoirAFaire {
+                credit: credit_aux_jours(&l, du, fin),
                 eleve_id: Some(eleve_id),
                 libelle: format!(
                     "Absence du {} au {} (remise d'ordre) — {}",
-                    debut.format("%d/%m/%Y"),
+                    du.format("%d/%m/%Y"),
                     fin.format("%d/%m/%Y"),
                     l.libelle
                 ),
-                source_cle: format!("absence:{absence_id}:{}", l.id),
+                source_cle: if du == debut {
+                    format!("absence:{premiere}:{}", l.id)
+                } else {
+                    format!("absence:{premiere}:{}:{du}", l.id)
+                },
                 // période propre : les jours de l'absence sur la ligne (M-5, imputation mois par mois)
                 periode: l
                     .periode_debut
                     .zip(l.periode_fin)
-                    .map(|(ld, lf)| (debut.max(ld), fin.min(lf)))
+                    .map(|(ld, lf)| (du.max(ld), fin.min(lf)))
                     .filter(|(a, b)| a <= b),
                 origine: l,
             })
