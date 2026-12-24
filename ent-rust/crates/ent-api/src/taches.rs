@@ -726,7 +726,7 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
     // MSE-D01 : purge périodique des sessions et jetons expirés (désactivable : `ENT_PURGE_PERIODE_SECONDES`
     // bornée entre 60 s et 24 h ; une heure par défaut).
     let purge_periodique =
-        ent_api::purge::lancer(state.ent.clone(), ent_api::purge::periode_depuis_env());
+        crate::purge::lancer(state.ent.clone(), crate::purge::periode_depuis_env());
 
     // Socle 15 (A7) : heures constatées depuis les appels faits (socle 12) et file DSN J+5. Toutes les cinq minutes,
     // idempotentes : une heure déjà constatée n'est jamais recréée.
