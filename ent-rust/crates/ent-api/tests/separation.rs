@@ -950,7 +950,7 @@ fn specs_domaine_finances_auto() -> Vec<Spec> {
             Some(r#"{"annee_scolaire":"2030-2031","eleve_id":"{compte}","article_id":"{compte}","montant_annuel_centimes":100,"motif":"test"}"#)),
         refuse_sur_b("fauto-forcer-retirer-B", "DELETE", "/finances/auto/tarifs/forcer/{compte}", None),
         refuse_sur_b("fauto-repas-B", "POST", "/finances/auto/repas",
-            Some(r#"{"annee_scolaire":"2030-2031","article_id":"{compte}","du":"2030-10-01","au":"2030-10-31","apercu":true}"#)),
+            Some(r#"{"annee_scolaire":"2026-2027","article_id":"{compte}","du":"2026-10-01","au":"2026-10-31","apercu":true}"#)),
         refuse_sur_b("fauto-preparer-B", "POST", "/finances/auto/ecarts/preparer",
             Some(r#"{"annee_scolaire":"2030-2031","ecarts":[{"eleve_id":"{compte}","article_id":"{compte}","foyer_id":"{compte}"}]}"#)),
         refuse_sur_b("fauto-accord-B", "POST", "/finances/auto/credits/accords",
