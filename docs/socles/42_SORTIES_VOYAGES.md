@@ -2377,3 +2377,12 @@ VD-16 (contacts de parents et INE envoyés à un prestataire : liste fermée, va
 | VOY-286 départ en cours de préparation : avoir proposé | branché sur le désistement et le retrait | — |
 
 **Droits ajoutés** : `voyages.argent` (comptabilité, direction, administrateur) et `voyages.remise` (secrétariat : reçoit les bordereaux et pointe leurs lignes, sans voir la liste des paiements). `Action::TOUTES` 269 → 271.
+
+## Paniers-repas, annulation, passage planifié et contacts d'urgence au web (2026-12-24)
+
+Implémenté et testé (serveur), non validé à l'écran.
+
+- **Paniers-repas** : écran sur la fiche de la sortie. `POST /voyages/{id}/restauration/calcul` pose un panier par élève partant et par adulte, pour chaque jour ; aperçu puis envoi confirmé. Les régimes sont saisis par le gestionnaire (aucune question repas aux familles à ce jour).
+- **Annulation** : rien ne part à l'annulation ; le porteur est prévenu dans l'ENT. Depuis la fiche, aperçu puis envoi confirmé, une seule fois : familles (ou élève majeur), encadrants, cuisine (si une commande est passée), transporteurs sollicités. Les responsables sans compte sont seulement comptés.
+- **Passage planifié** : rappels à l'organisateur et relances J-21, J-10, J-5 sont lancés par les passages quotidiens. Une échéance dépassée de plus de 2 jours est enregistrée sans envoi (premier démarrage, longue panne).
+- **Contacts d'urgence** : écran pour les encadrants (sortie prête ou en cours), à la demande ; accès journalisé par le serveur avant réponse.

@@ -971,11 +971,13 @@ pub mod voyages_engagement;
 pub mod voyages_exigences;
 pub mod voyages_exigences_repo;
 pub mod voyages_missions_repo;
+pub mod voyages_passage;
 pub mod voyages_courrier_repo;
 pub mod voyages_journal_repo;
 pub mod voyages_rappels;
 pub mod voyages_reactions;
 pub mod materiel_m1;
+pub mod voyages_annulation;
 pub mod voyages_appel;
 pub mod voyages_appel_etape;
 pub mod voyages_ariane;
@@ -1743,6 +1745,8 @@ mod tests_recherche_p5;
 mod tests_voyages_v0b;
 #[cfg(test)]
 mod tests_voyages_v0d;
+#[cfg(test)]
+mod tests_voyages_annulation;
 #[cfg(test)]
 mod tests_voyages_v1;
 #[cfg(test)]

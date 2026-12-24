@@ -6,10 +6,12 @@
 //! (`SortieDetailDto::commandes`), qui revérifie le droit, l'étape et la version à chaque appel ;
 //! un refus (403/409/422) est affiché tel quel. Les familles ne voient que leur enfant.
 
+mod annulation;
 mod bilan_sortie;
 mod budget;
 mod conservation;
 mod controle;
+mod cuisine;
 mod edition;
 mod engagement;
 mod jour_j;
@@ -17,6 +19,7 @@ pub mod modele;
 mod modele_bilan;
 mod modele_conservation;
 mod modele_controle;
+mod modele_cuisine;
 mod modele_edition;
 mod modele_engagement;
 mod modele_jour_j;
@@ -32,6 +35,7 @@ mod repercussions;
 mod sante_sortie;
 mod serie;
 mod terrain;
+mod urgence;
 
 pub use conservation::PageConservation;
 pub use programmation::PageProgrammation;
@@ -484,10 +488,13 @@ fn Fiche(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
         <Participants d=d.clone() ecriture=ecriture/>
         {d.acces.participants.then(|| view! { <engagement::PanneauEngagement id=id/> })}
         <repercussions::Repercussions d=d.clone() ecriture=ecriture/>
+        <annulation::Annulation d=d.clone() ecriture=ecriture/>
+        <cuisine::Cuisine d=d.clone() ecriture=ecriture/>
         <controle::Controle d=d.clone() ecriture=ecriture/>
         <jour_j::JourJ d=d.clone() ecriture=ecriture/>
         <terrain::Terrain d=d.clone() ecriture=ecriture/>
         <sante_sortie::SanteSortie d=d.clone() ecriture=ecriture/>
+        <urgence::ContactsUrgence d=d.clone() ecriture=ecriture/>
         <bilan_sortie::Bilan d=d.clone() ecriture=ecriture/>
         <budget::Budget id=id etat=s.etat.clone() version=s.version recharger=recharger/>
         <Circulaire d=d.clone()/>

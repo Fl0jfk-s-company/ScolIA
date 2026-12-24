@@ -207,8 +207,12 @@ mod structure_offre;
 mod structure_periodes;
 mod vie_scolaire;
 mod voyages;
+mod voyages_cuisine;
 mod voyages_engagement;
 mod voyages_series;
+mod voyages_urgence;
+pub use voyages_urgence::{ContactsEleveDto, ContactsSortieDto, JoignableDto};
+pub use voyages_cuisine::{AnnulationDto, ApercuRepasDto, AvisRepasDto, CommandeRepasDto, PanierDto, RepasDto};
 
 pub use absences_boursiers::{JoursInjustifiesBourse, ADRESSE_EXPORT_BOURSES_CSV};
 pub use absences_personnels::ActionDecision;
