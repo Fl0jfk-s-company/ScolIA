@@ -55,7 +55,6 @@ impl PgEnt {
         .await?;
         tx.commit().await?;
         let natures = cat::toutes_les_natures()
-            .into_iter()
             .map(|d| {
                 let regle = reglees.iter().find(|r| r.0 == d.code);
                 let file = regle
