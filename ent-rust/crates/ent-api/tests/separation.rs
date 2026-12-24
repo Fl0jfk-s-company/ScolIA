@@ -1113,6 +1113,7 @@ fn specs_domaine_cours() -> Vec<Spec> {
         // la nature d'une continuité ni un motif d'absence à un professeur.
         ecrire_sur_b("cahier-c6-report-decision-B", "POST", "/cahier/c6/reports/{cours}/decision", Some(r#"{"decision":"refuser"}"#)),
         ecrire_sur_b("cahier-c6-continuite-ouvrir-B", "POST", "/cahier/c6/continuites", Some(r#"{"eleve_id":"{eleve}","du":"2031-03-12","cours_ids":["{cours}"],"nature":"absence_longue"}"#)),
+        ecrire_sur_b("cahier-c6-continuite-decider-B", "POST", "/cahier/c6/continuites/propositions", Some(r#"{"eleve_id":"{eleve}","du":"2031-03-12","ouvrir":true}"#)),
         ecrire_sur_b("cahier-c6-continuite-cloture-B", "POST", "/cahier/c6/continuites/{cours}/cloture", Some(r#"{"au":"2031-03-20"}"#)),
         ecrire_sur_b("cahier-c6-bandeau-B", "GET", "/cahier/c6/cours/{cours}/bandeau", None),
         ecrire_sur_b("cahier-c6-suppleance-B", "GET", "/cahier/c6/cours/{cours}/suppleance", None),
@@ -2423,7 +2424,9 @@ fn specs_domaine_assiduite_familles() -> Vec<Spec> {
         lire("assiduite-sans-reponse", "/assiduite/relances/sans-reponse", GESTION_HORS_PROF, GESTION_HORS_PROF),
         lire("assiduite-numeros-faux", "/assiduite/contacts/numeros-faux", GESTION_HORS_PROF, GESTION_HORS_PROF),
         lire("dispenses-habitude", "/assiduite/dispenses/habitude", GESTION_HORS_PROF, GESTION_HORS_PROF),
-        lire("permanence-attendus", "/vs/permanence/attendus?jour=2026-09-07&debut=10:00:00&fin=11:00:00", GESTION_HORS_PROF, GESTION_HORS_PROF),
+        // La liste ne se calcule qu'à un mois près d'aujourd'hui.
+        lire("permanence-attendus", Box::leak(format!("/vs/permanence/attendus?jour={}&debut=10:00:00&fin=11:00:00", domain_eleve::horloge::jour_paris()).into_boxed_str()), GESTION_HORS_PROF, GESTION_HORS_PROF),
+        lire("continuites-proposees", "/cahier/c6/continuites/propositions", &[Admin, Direction, Cpe, Prof], &[Admin, Direction, Cpe, Prof]),
         lire("sorties-accords-a-revoir", "/vs/sorties/autorisations/a-revoir", GESTION_HORS_PROF, GESTION_HORS_PROF),
         lire("sorties-accord-eleve", "/vs/sorties/autorisations/{eleve}", GESTION_HORS_PROF, GESTION_HORS_PROF),
         ecrire_sur_b(
