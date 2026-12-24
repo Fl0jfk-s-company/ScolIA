@@ -13,6 +13,7 @@ use leptos_router::hooks::{use_navigate, use_query_map};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::modules::mentions::avec_etab;
 use crate::noyau::session;
 
 /// Configuration publique de la page de connexion (aucun secret).
@@ -521,9 +522,9 @@ pub fn PageConnexion() -> impl IntoView {
                 "Pas encore de compte ? Votre établissement vous envoie une invitation par e-mail."
             </p>
             <p class="connexion__pied">
-                <a href="/mentions-legales">"Mentions légales"</a>
+                <a href=move || avec_etab("/mentions-legales", Uuid::parse_str(etablissement.get().trim()).ok())>"Mentions légales"</a>
                 " · "
-                <a href="/confidentialite">"Confidentialité"</a>
+                <a href=move || avec_etab("/confidentialite", Uuid::parse_str(etablissement.get().trim()).ok())>"Confidentialité"</a>
             </p>
         </main>
     }

@@ -10,32 +10,60 @@ use ent_types::mentions::MentionsPubliquesDto;
 use ent_web_ui::{Alerte, Niveau, Squelette};
 use leptos::prelude::*;
 use leptos_meta::Title;
+use leptos_router::hooks::use_query_map;
+use uuid::Uuid;
 
 use crate::noyau::session;
 use crate::{config_connexion, ParametresConnexion};
 use modele::{lignes_editeur, lignes_hebergeur, paragraphes};
 
+/// Adresse d'une page légale, en gardant l'établissement désigné.
+pub fn avec_etab(chemin: &str, etab: Option<Uuid>) -> String {
+    match etab {
+        Some(id) => format!("{chemin}?etab={id}"),
+        None => chemin.to_string(),
+    }
+}
+
+/// Établissement désigné par le lien (`?etab=`), s'il y en a un.
+fn etablissement_du_lien() -> Memo<Option<Uuid>> {
+    let requete = use_query_map();
+    Memo::new(move |_| {
+        requete
+            .with(|q| q.get("etab"))
+            .and_then(|e| Uuid::parse_str(e.trim()).ok())
+    })
+}
+
 fn chargement() -> LocalResource<Result<MentionsPubliquesDto, ent_web_api::ApiError>> {
-    LocalResource::new(|| async {
-        // L'adresse du site désigne l'établissement ; à défaut, la configuration du serveur.
-        let etablissement = config_connexion()
-            .await
-            .ok()
-            .and_then(|c: ParametresConnexion| c.etablissement_id);
-        session::client().mentions_publiques(etablissement).await
+    let du_lien = etablissement_du_lien();
+    LocalResource::new(move || {
+        let du_lien = du_lien.get();
+        async move {
+            // Le lien, sinon l'adresse du site ou la configuration du serveur désignent l'établissement.
+            let etablissement = match du_lien {
+                Some(id) => Some(id),
+                None => config_connexion()
+                    .await
+                    .ok()
+                    .and_then(|c: ParametresConnexion| c.etablissement_id),
+            };
+            session::client().mentions_publiques(etablissement).await
+        }
     })
 }
 
 #[component]
 fn CadreLegal(titre: &'static str, children: Children) -> impl IntoView {
+    let etab = etablissement_du_lien();
     view! {
         <Title text=titre/>
         <main id="contenu" class="legal">
             <h1>{titre}</h1>
             {children()}
             <nav class="legal__liens" aria-label="Pages légales">
-                <a href="/mentions-legales">"Mentions légales"</a>
-                <a href="/confidentialite">"Confidentialité"</a>
+                <a href=move || avec_etab("/mentions-legales", etab.get())>"Mentions légales"</a>
+                <a href=move || avec_etab("/confidentialite", etab.get())>"Confidentialité"</a>
                 <a href="/web/connexion">"Connexion"</a>
             </nav>
         </main>

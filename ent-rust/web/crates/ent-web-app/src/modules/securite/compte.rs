@@ -28,6 +28,8 @@ pub fn PageSecurite() -> impl IntoView {
     let ctx = use_session();
     let droits = use_droits();
     let annonce = RwSignal::new(String::new());
+    // Le changement de mot de passe ferme les autres sessions : la liste des appareils se recharge.
+    let sessions_changees = RwSignal::new(0u32);
     let sous_titre =
         Signal::derive(move || ctx.securite.get().map(|m| m.email).unwrap_or_default());
     view! {
@@ -36,8 +38,8 @@ pub fn PageSecurite() -> impl IntoView {
         <div class="securite">
             <SectionSession/>
             <SectionPasskeys annonce=annonce/>
-            <SectionMotDePasse annonce=annonce/>
-            <SectionAppareils annonce=annonce/>
+            <SectionMotDePasse annonce=annonce sessions_changees=sessions_changees/>
+            <SectionAppareils annonce=annonce sessions_changees=sessions_changees/>
             // Transverse « individu » : tout compte peut déclarer un autre compte et répondre à une demande.
             <section class="securite__bloc" aria-labelledby="securite-comptes-titre">
                 <h2 id="securite-comptes-titre" class="securite__titre">"Mes autres comptes"</h2>
@@ -91,7 +93,7 @@ pub fn PageSecurite() -> impl IntoView {
 
 /// Changement du mot de passe du compte connecté (les autres sessions sont fermées par le serveur).
 #[component]
-fn SectionMotDePasse(annonce: RwSignal<String>) -> impl IntoView {
+fn SectionMotDePasse(annonce: RwSignal<String>, sessions_changees: RwSignal<u32>) -> impl IntoView {
     let actuel = RwSignal::new(String::new());
     let nouveau = RwSignal::new(String::new());
     let confirmation = RwSignal::new(String::new());
@@ -127,6 +129,7 @@ fn SectionMotDePasse(annonce: RwSignal<String>) -> impl IntoView {
                     nouveau.set(String::new());
                     confirmation.set(String::new());
                     notifications.succes("Mot de passe changé.");
+                    sessions_changees.update(|v| *v += 1);
                     annonce.set("Mot de passe changé. Vos autres sessions sont fermées.".into());
                 }
                 Err(ApiError::NonConnecte) => reconnexion::signaler_session_perdue(),
@@ -459,11 +462,12 @@ fn SectionPasskeys(annonce: RwSignal<String>) -> impl IntoView {
 
 /// Appareils connectés : liste et déconnexion des autres appareils.
 #[component]
-fn SectionAppareils(annonce: RwSignal<String>) -> impl IntoView {
+fn SectionAppareils(annonce: RwSignal<String>, sessions_changees: RwSignal<u32>) -> impl IntoView {
     let notifications = ent_web_ui::use_notifications();
     let version = RwSignal::new(0u32);
     let liste = LocalResource::new(move || {
         version.track();
+        sessions_changees.track();
         async { session::client().appareils().await.map(trier_appareils) }
     });
     let cible = RwSignal::new(None::<AppareilSession>);
