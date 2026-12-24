@@ -13,6 +13,7 @@ use leptos_meta::Title;
 use leptos_router::hooks::use_params_map;
 use uuid::Uuid;
 
+use super::convention::Convention;
 use super::dossiers::ton;
 use super::modele::options;
 use super::modele_dossier::{
@@ -104,6 +105,7 @@ fn FicheDossier(d: StageDto, ecriture: Ecriture) -> impl IntoView {
             <Alerte niveau=Niveau::Info titre="Le dossier est soumis ou figé : pour le modifier, il faut d'abord le renvoyer pour correction."/>
         })}
         <Gestes id=d.id version=d.version etat=d.etat.clone() ecriture=ecriture/>
+        <Convention d=d.clone() peut=Signal::derive(peut) ecriture=ecriture/>
         <section class="stg-groupe" aria-labelledby="stg-h-exigences">
             <h2 id="stg-h-exigences">"Avant de soumettre"</h2>
             <ul class="stg-liste">
@@ -146,6 +148,8 @@ fn FicheDossier(d: StageDto, ecriture: Ecriture) -> impl IntoView {
                     };
                     let libelle = match f.type_fait.as_str() {
                         "cree" => "Dossier ouvert",
+                        "convention_emise" => "Convention envoyée aux signatures",
+                        "convention_signee" => "Convention signée",
                         "modifie" => "Fiche modifiée",
                         "horaires" => "Horaires modifiés",
                         "transition" => "Changement d'état",

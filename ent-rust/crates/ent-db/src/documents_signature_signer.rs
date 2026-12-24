@@ -508,7 +508,10 @@ impl PgEnt {
             EntDbError::Domain(domain_eleve::DomainError::Infrastructure)
         })?;
         if passkeys.is_empty() {
-            return Err(refus(RefusMetier::Conflit, "aucune passkey enregistrée : choisissez le code par SMS"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "aucune passkey enregistrée sur ce compte : ajoutez-en une, ou signez sur papier",
+            ));
         }
         let (rcr, etat) = self.passkey_engine()?.start_authentication(&passkeys)?;
         let options = serde_json::to_value(&rcr).map_err(|_| invalide())?;
@@ -890,7 +893,9 @@ impl PgEnt {
         match r {
             // Un lien ne vaut que pour un externe, ou pour une nature qui donne un lien à chacun.
             Some((s, c, true, role, nature))
-                if role == "externe" || nature_signature(&nature).is_some_and(|n| n.lien_personnel) =>
+                if role == "externe"
+                    || (role != "etablissement"
+                        && nature_signature(&nature).is_some_and(|n| n.lien_personnel)) =>
             {
                 Ok((s, c))
             }
@@ -928,23 +933,6 @@ impl PgEnt {
             let (Some(pe), Some(el)) = (p.personne_id, p.eleve_id) else { return Err(interdit()) };
             if !titulaire_en_droit(&mut tx, etab, pe, el, jour, &p.circuit.nature_code).await? {
                 return Err(refus(RefusMetier::Conflit, "votre lien avec l'élève ne vous permet plus de signer"));
-            }
-        }
-        if p.role == "etablissement" && p.nature.lien_personnel {
-            // L'établissement signe en dernier : une convention complète.
-            let (restent,): (i64,) = sqlx::query_as(
-                "SELECT count(*) FROM ent_doc_signataire
-                  WHERE etablissement_id = $1 AND circuit_id = $2 AND id <> $3 AND requis
-                    AND etat IN ('attendu', 'invite', 'papier_depose')",
-            )
-            .bind(etab)
-            .bind(p.circuit.id)
-            .bind(sid)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
-            if restent > 0 {
-                return Err(refus(RefusMetier::Conflit, "l'établissement signe en dernier : il reste des signatures"));
             }
         }
         let mut alertes = Vec::new();

@@ -2,10 +2,11 @@
 //! (`docs/socles/39_STAGES.md` §12, §13.1). Tout s'appuie sur le socle 7 : le document est émis et numéroté par son
 //! registre, le circuit porte la preuve ; ce module n'ajoute que le lien avec le dossier.
 //!
-//! * **Signer sans compte** : chaque partie (élève, responsables, organisme, tuteur, chef d'établissement) reçoit un
-//!   **lien personnel** et confirme par un code envoyé à la même adresse (SMS à défaut d'adresse quand un envoi existe).
+//! * **Signer sans compte** : élève, responsables, organisme et tuteur reçoivent un **lien personnel** et confirment par
+//!   un code envoyé à la même adresse (SMS à défaut d'adresse quand un envoi existe).
+//! * **L'établissement** signe **connecté avec sa passkey** (ou sur papier) : aucun lien ne l'engage.
 //! * **Papier** : un scan signé vaut pour les signataires cochés ; l'agent qui l'enregistre en atteste.
-//! * **L'établissement signe en dernier** (réglage `etablissement_signe_en_dernier`) : son lien part quand les autres
+//! * **L'établissement signe en dernier** (réglage `etablissement_signe_en_dernier`) : son invitation part quand les autres
 //!   ont signé.
 //! * Le dossier passe `a_valider` → `a_signer` → `signe`. Le renvoyer ou l'annuler ferme le circuit : les liens ne
 //!   valent plus.
@@ -13,6 +14,7 @@
 use base64::Engine;
 use chrono::NaiveDate;
 use ent_auth::Action;
+use ent_auth::PublicKeyCredential;
 use ent_mail::{MailAttachment, OutgoingMail};
 use ent_types::stages::*;
 use serde_json::json;
@@ -21,13 +23,14 @@ use uuid::Uuid;
 
 use crate::documents::{DonneeRendu, CONVENTION_STAGE};
 use crate::documents_repo::{DemandeEmission, SujetDoc};
-use crate::documents_signature::{Ordre, RoleSignataire};
+use crate::documents_signature::{ModeSignature, Ordre, RoleSignataire};
 use crate::documents_signature_repo::{
-    charger_circuit, clore_circuit, jour_etab, masquer_nom_vide, titulaire_en_droit, DemandeCircuit, Externe,
-    SignataireDemande,
+    charger_circuit, clore_circuit, compte_du_signataire, jour_etab, masquer_nom_vide,
+    titulaire_en_droit, DemandeCircuit, Externe, SignataireDemande,
 };
 use crate::documents_signature_signer::{
-    contact_du_signataire, masquer_adresse, ContexteSignature, DecisionPapier, EnvoiCodeSignature, FutureEnvoi,
+    contact_du_signataire, masquer_adresse, ContexteSignature, DecisionPapier, DefiPasskey,
+    EnvoiCodeSignature, FutureEnvoi,
 };
 use crate::ref_commun::Acteur;
 use crate::service::{EntDbError, PgEnt, RefusMetier};
@@ -62,7 +65,10 @@ fn plages(v: &[PlageStageDto]) -> String {
 
 fn decoder(fichier_base64: &str) -> R<Vec<u8>> {
     if fichier_base64.len() > PAPIER_MAX_BASE64 {
-        return Err(refus(RefusMetier::Invalide, "fichier trop volumineux (15 Mio au plus)"));
+        return Err(refus(
+            RefusMetier::Invalide,
+            "fichier trop volumineux (15 Mio au plus)",
+        ));
     }
     base64::engine::general_purpose::STANDARD
         .decode(fichier_base64.trim())
@@ -79,17 +85,34 @@ impl EnvoiCodeSignature for PortCourriel<'_> {
                 let envoi = self
                     .0
                     .sms()
-                    .send(ent_sms::OutgoingSms { to: destinataire.to_string(), body: texte.to_string() })
+                    .send(ent_sms::OutgoingSms {
+                        to: destinataire.to_string(),
+                        body: texte.to_string(),
+                    })
                     .await;
                 return match envoi {
-                    Ok(r) if !matches!(r.status, ent_sms::SmsSendStatus::Sent | ent_sms::SmsSendStatus::DryRun) => {
+                    Ok(r)
+                        if !matches!(
+                            r.status,
+                            ent_sms::SmsSendStatus::Sent | ent_sms::SmsSendStatus::DryRun
+                        ) =>
+                    {
                         Err("SMS non envoyé".into())
                     }
                     Ok(_) => Ok(()),
                     Err(_) => Err("SMS non envoyé".into()),
                 };
             }
-            if self.0.courriel(destinataire, "Votre code de signature", texte.to_string(), vec![]).await {
+            if self
+                .0
+                .courriel(
+                    destinataire,
+                    "Votre code de signature",
+                    texte.to_string(),
+                    vec![],
+                )
+                .await
+            {
                 Ok(())
             } else {
                 Err("courriel non envoyé".into())
@@ -105,7 +128,11 @@ struct ConventionLigne {
     etat: String,
 }
 
-async fn convention_active(conn: &mut PgConnection, etab: Uuid, stage_id: Uuid) -> R<Option<ConventionLigne>> {
+async fn convention_active(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    stage_id: Uuid,
+) -> R<Option<ConventionLigne>> {
     let r = sqlx::query(
         "SELECT id, document_id, circuit_id, etat FROM ent_stage_convention
           WHERE etablissement_id = $1 AND stage_id = $2 AND etat <> 'annulee'",
@@ -138,12 +165,14 @@ pub(crate) async fn annuler_convention_tx(
     if circuit.etat == "ouvert" {
         clore_circuit(conn, a, &circuit, "annule", motif, Some(eleve_id)).await?;
     }
-    sqlx::query("UPDATE ent_stage_convention SET etat = 'annulee' WHERE etablissement_id = $1 AND id = $2")
-        .bind(a.etablissement_id)
-        .bind(c.id)
-        .execute(conn)
-        .await
-        .map_err(ecriture)?;
+    sqlx::query(
+        "UPDATE ent_stage_convention SET etat = 'annulee' WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(a.etablissement_id)
+    .bind(c.id)
+    .execute(conn)
+    .await
+    .map_err(ecriture)?;
     Ok(())
 }
 
@@ -156,7 +185,11 @@ struct Destinataire {
     requis: bool,
 }
 
-async fn signataires(conn: &mut PgConnection, etab: Uuid, circuit_id: Uuid) -> R<Vec<Destinataire>> {
+async fn signataires(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    circuit_id: Uuid,
+) -> R<Vec<Destinataire>> {
     let lignes = sqlx::query(
         "SELECT s.id, s.role, s.libelle_role, s.etat, s.requis,
                 COALESCE(s.externe_nom,
@@ -193,8 +226,52 @@ fn contact_masque(c: &str) -> String {
     if c.contains('@') {
         masquer_adresse(c)
     } else {
-        format!("mobile •••{}", c.chars().rev().take(2).collect::<String>().chars().rev().collect::<String>())
+        format!(
+            "mobile •••{}",
+            c.chars()
+                .rev()
+                .take(2)
+                .collect::<String>()
+                .chars()
+                .rev()
+                .collect::<String>()
+        )
     }
+}
+
+/// Le signataire est-il encore partie à la convention, et un responsable l'est-il toujours de l'élève aujourd'hui ?
+/// Relu avant toute lecture par lien et avant tout envoi.
+async fn encore_en_droit(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    signataire_id: Uuid,
+) -> R<bool> {
+    let r: Option<(String, String, Option<Uuid>, Option<Uuid>, String)> = sqlx::query_as(
+        "SELECT s.etat, s.role, s.personne_id, d.eleve_id, c.nature_code
+           FROM ent_doc_signataire s
+           JOIN ent_doc_circuit c ON c.etablissement_id = s.etablissement_id AND c.id = s.circuit_id
+           JOIN ent_doc_document d ON d.etablissement_id = c.etablissement_id AND d.id = c.document_id
+          WHERE s.etablissement_id = $1 AND s.id = $2",
+    )
+    .bind(etab)
+    .bind(signataire_id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(ecriture)?;
+    let Some((etat, role, personne, eleve, nature)) = r else {
+        return Ok(false);
+    };
+    if matches!(etat.as_str(), "retire" | "remplace") {
+        return Ok(false);
+    }
+    if role != "titulaire" {
+        return Ok(true);
+    }
+    let (Some(pe), Some(el)) = (personne, eleve) else {
+        return Ok(false);
+    };
+    let jour = jour_etab(conn, etab).await?;
+    titulaire_en_droit(conn, etab, pe, el, jour, &nature).await
 }
 
 /// Ceux qui n'ont pas encore signé et dont on attend la signature.
@@ -203,14 +280,25 @@ fn attendu(d: &Destinataire) -> bool {
 }
 
 impl PgEnt {
-    async fn courriel(&self, a: &str, sujet: &str, texte: String, pieces: Vec<MailAttachment>) -> bool {
+    async fn courriel(
+        &self,
+        a: &str,
+        sujet: &str,
+        texte: String,
+        pieces: Vec<MailAttachment>,
+    ) -> bool {
         if !self.mailer().is_ready() {
             tracing::warn!("stages : messagerie non configurée, courriel non envoyé");
             return false;
         }
         let envoi = self
             .mailer()
-            .send(OutgoingMail { to: a.to_string(), subject: sujet.to_string(), body_text: texte, attachments: pieces })
+            .send(OutgoingMail {
+                to: a.to_string(),
+                subject: sujet.to_string(),
+                body_text: texte,
+                attachments: pieces,
+            })
             .await;
         match envoi {
             Ok(r) => self.envoi_reussi(&r),
@@ -229,7 +317,13 @@ impl PgEnt {
         &self,
         a: &Acteur<'_>,
     ) -> R<Vec<SignataireEtablissementDto>> {
-        self.exiger_stage(a.etablissement_id, a.user_id, a.role, Action::StagesPreparer).await?;
+        self.exiger_stage(
+            a.etablissement_id,
+            a.user_id,
+            a.role,
+            Action::StagesPreparer,
+        )
+        .await?;
         let mut tx = tenant(self.pool(), a.etablissement_id).await?;
         let l: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT ag.id, trim(concat_ws(' ', p.prenom, p.nom))
@@ -244,7 +338,9 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(ecriture)?;
-        Ok(l.into_iter().map(|(agent_id, nom)| SignataireEtablissementDto { agent_id, nom }).collect())
+        Ok(l.into_iter()
+            .map(|(agent_id, nom)| SignataireEtablissementDto { agent_id, nom })
+            .collect())
     }
 
     /// STG-190 à STG-200 : valide la préconvention, émet la convention, lance le circuit et envoie les liens.
@@ -257,7 +353,8 @@ impl PgEnt {
         base_url: &str,
     ) -> R<EnvoisConventionDto> {
         let etab = a.etablissement_id;
-        self.exiger_stage(etab, a.user_id, a.role, Action::StagesPreparer).await?;
+        self.exiger_stage(etab, a.user_id, a.role, Action::StagesPreparer)
+            .await?;
         if base_url.trim().is_empty() {
             return Err(EntDbError::EnvoiImpossible);
         }
@@ -267,7 +364,10 @@ impl PgEnt {
             None => choix.first(),
         }
         .ok_or_else(|| {
-            refus(RefusMetier::Conflit, "aucun chef d'établissement : créez la fiche d'un compte de direction")
+            refus(
+                RefusMetier::Conflit,
+                "aucun chef d'établissement : créez la fiche d'un compte de direction",
+            )
         })?
         .clone();
 
@@ -275,13 +375,22 @@ impl PgEnt {
         let mut tx = tenant(self.pool(), etab).await?;
         let courant = verrouiller(&mut tx, etab, stage_id, b.version).await?;
         if courant != "a_valider" {
-            return Err(refus(RefusMetier::Conflit, "seul un dossier soumis à validation se valide"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "seul un dossier soumis à validation se valide",
+            ));
         }
         let dossier = charger(&mut tx, etab, stage_id).await?;
-        if !dossier.soumission_possible || dossier.controles.iter().any(|c| c.niveau == "bloquant") {
-            return Err(refus(RefusMetier::Conflit, "le dossier ne respecte plus les conditions : renvoyez-le à corriger"));
+        if !dossier.soumission_possible || dossier.controles.iter().any(|c| c.niveau == "bloquant")
+        {
+            return Err(refus(
+                RefusMetier::Conflit,
+                "le dossier ne respecte plus les conditions : renvoyez-le à corriger",
+            ));
         }
-        let (Some(du), Some(au), Some(entreprise)) = (dossier.du, dossier.au, dossier.entreprise_id) else {
+        let (Some(du), Some(au), Some(entreprise)) =
+            (dossier.du, dossier.au, dossier.entreprise_id)
+        else {
             return Err(refus(RefusMetier::Conflit, "organisme ou dates absents"));
         };
         let org = sqlx::query(
@@ -295,7 +404,10 @@ impl PgEnt {
         .map_err(ecriture)?;
         let organisme: String = org.get("raison_sociale");
         let mut contacts: Vec<(Uuid, String, String)> = Vec::new();
-        for id in [dossier.signataire_contact_id, dossier.tuteur_contact_id].into_iter().flatten() {
+        for id in [dossier.signataire_contact_id, dossier.tuteur_contact_id]
+            .into_iter()
+            .flatten()
+        {
             if contacts.iter().any(|(i, ..)| *i == id) {
                 continue;
             }
@@ -334,19 +446,21 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(ecriture)?;
-        let (naissance,): (Option<NaiveDate>,) =
-            sqlx::query_as("SELECT date_naissance FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(dossier.eleve_id)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(ecriture)?;
-        let (observation, dispositif): (bool, String) =
-            sqlx::query_as("SELECT observation_seule, libelle FROM ref_stage_dispositif WHERE code = $1")
-                .bind(&dossier.dispositif_code)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(ecriture)?;
+        let (naissance,): (Option<NaiveDate>,) = sqlx::query_as(
+            "SELECT date_naissance FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(dossier.eleve_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(ecriture)?;
+        let (observation, dispositif): (bool, String) = sqlx::query_as(
+            "SELECT observation_seule, libelle FROM ref_stage_dispositif WHERE code = $1",
+        )
+        .bind(&dossier.dispositif_code)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(ecriture)?;
         let params: Option<(Option<String>, Option<String>, bool)> = sqlx::query_as(
             "SELECT assureur_nom, assurance_contrat, etablissement_signe_en_dernier FROM ent_stage_parametre
               WHERE etablissement_id = $1",
@@ -371,30 +485,51 @@ impl PgEnt {
             }
         };
         donnee("eleve.nom", eleve.clone());
-        donnee("eleve.naissance", naissance.map(jour_fr).unwrap_or_default());
+        donnee(
+            "eleve.naissance",
+            naissance.map(jour_fr).unwrap_or_default(),
+        );
         donnee("eleve.classe", dossier.classe.clone().unwrap_or_default());
         donnee("organisme.nom", organisme.clone());
         donnee("organisme.siret", org.get("siret"));
         donnee("organisme.adresse", org.get("adresse"));
         donnee("organisme.site", site.map(|s| s.0).unwrap_or_default());
-        let nom_contact = |id: Option<Uuid>| contacts.iter().find(|(i, ..)| Some(*i) == id).map(|c| c.1.clone());
+        let nom_contact = |id: Option<Uuid>| {
+            contacts
+                .iter()
+                .find(|(i, ..)| Some(*i) == id)
+                .map(|c| c.1.clone())
+        };
         let tuteur = nom_contact(dossier.tuteur_contact_id).unwrap_or_default();
-        let representant = nom_contact(dossier.signataire_contact_id).unwrap_or_else(|| tuteur.clone());
+        let representant =
+            nom_contact(dossier.signataire_contact_id).unwrap_or_else(|| tuteur.clone());
         donnee("organisme.representant", representant.clone());
         donnee("organisme.tuteur", tuteur.clone());
         donnee("etablissement.signataire", chef.nom.clone());
-        donnee("etablissement.referent", referent.as_ref().map(|r| r.0.clone()).unwrap_or_default());
+        donnee(
+            "etablissement.referent",
+            referent.as_ref().map(|r| r.0.clone()).unwrap_or_default(),
+        );
         donnee("stage.dispositif", dispositif);
-        donnee("stage.observation", if observation { "oui" } else { "non" }.to_string());
+        donnee(
+            "stage.observation",
+            if observation { "oui" } else { "non" }.to_string(),
+        );
         donnee("stage.du", jour_fr(du));
         donnee("stage.au", jour_fr(au));
-        const JOURS: [&str; 7] = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
+        const JOURS: [&str; 7] = [
+            "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche",
+        ];
         for j in &dossier.horaires.semaine_type {
             let nom = JOURS[usize::from(j.jour_semaine.clamp(1, 7)) - 1];
             donnee("horaire", format!("{nom}|{}", plages(&j.plages)));
         }
         for e in &dossier.horaires.exceptions {
-            let p = if e.plages.is_empty() { "non travaillé".to_string() } else { plages(&e.plages) };
+            let p = if e.plages.is_empty() {
+                "non travaillé".to_string()
+            } else {
+                plages(&e.plages)
+            };
             donnee("horaire", format!("{}|{p}", jour_fr(e.jour)));
         }
         for activite in &dossier.activites {
@@ -402,12 +537,25 @@ impl PgEnt {
         }
         donnee(
             "assurance",
-            format!("{}, contrat {}", assureur.unwrap_or_default(), contrat.unwrap_or_default()),
+            format!(
+                "{}, contrat {}",
+                assureur.unwrap_or_default(),
+                contrat.unwrap_or_default()
+            ),
         );
-        donnee("signataire", format!("Le chef d'établissement|{}", chef.nom));
-        donnee("signataire", format!("L'organisme d'accueil|{representant}"));
+        donnee(
+            "signataire",
+            format!("Le chef d'établissement|{}", chef.nom),
+        );
+        donnee(
+            "signataire",
+            format!("L'organisme d'accueil|{representant}"),
+        );
         donnee("signataire", format!("L'élève|{eleve}"));
-        donnee("signataire", "Le responsable légal (élève mineur)|".to_string());
+        donnee(
+            "signataire",
+            "Le responsable légal (élève mineur)|".to_string(),
+        );
         donnee("signataire", format!("Le tuteur|{tuteur}"));
 
         let document = self
@@ -438,14 +586,20 @@ impl PgEnt {
                 })
             })
             .collect();
-        autres.push(SignataireDemande::agent(RoleSignataire::Etablissement, chef.agent_id));
+        let mut chef_demande =
+            SignataireDemande::agent(RoleSignataire::Etablissement, chef.agent_id);
+        // Le chef engage l'établissement : passkey depuis son compte, ou papier. Jamais un lien reçu par courriel.
+        chef_demande.modes = Some(vec![ModeSignature::Passkey, ModeSignature::Papier]);
+        autres.push(chef_demande);
         let lance = self
             .lancer_circuit_service(
                 a,
                 DemandeCircuit {
                     document_id: document.document_id,
                     ordre: Some(Ordre::Parallele),
-                    echeance: Some(du.max(chrono::Utc::now().date_naive() + chrono::Duration::days(21))),
+                    echeance: Some(
+                        du.max(chrono::Utc::now().date_naive() + chrono::Duration::days(21)),
+                    ),
                     titulaires_de_l_eleve: true,
                     signataires: autres,
                 },
@@ -455,7 +609,9 @@ impl PgEnt {
             Ok(l) => l,
             Err(e) => {
                 // La convention émise sans circuit ne doit pas rester en vigueur.
-                let _ = self.annuler_document_for_actor(a, document.document_id, "signatures non lancées").await;
+                let _ = self
+                    .annuler_document_for_actor(a, document.document_id, "signatures non lancées")
+                    .await;
                 return Err(e);
             }
         };
@@ -476,16 +632,35 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(ecriture)?;
-        sqlx::query("UPDATE ent_stage SET etat = 'a_signer' WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(stage_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(ecriture)?;
+        sqlx::query(
+            "UPDATE ent_stage SET etat = 'a_signer' WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(stage_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(ecriture)?;
         incrementer(&mut tx, etab, stage_id).await?;
-        journaliser(&mut tx, etab, stage_id, "convention_emise", Some("a_valider"), Some("a_signer"), None, personne)
-            .await?;
-        evenement(&mut tx, etab, EV_CONVENTION, stage_id, a.user_id, json!({ "stage_id": stage_id })).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            stage_id,
+            "convention_emise",
+            Some("a_valider"),
+            Some("a_signer"),
+            None,
+            personne,
+        )
+        .await?;
+        evenement(
+            &mut tx,
+            etab,
+            EV_CONVENTION,
+            stage_id,
+            a.user_id,
+            json!({ "stage_id": stage_id }),
+        )
+        .await?;
         fin(tx).await?;
 
         let cibles: Vec<Uuid> = {
@@ -497,7 +672,8 @@ impl PgEnt {
                 .map(|s| s.id)
                 .collect()
         };
-        self.envoyer_liens_stage(etab, stage_id, lance.circuit_id, &cibles, base_url).await
+        self.envoyer_liens_stage(etab, stage_id, lance.circuit_id, &cibles, base_url)
+            .await
     }
 
     /// Envoie à chaque signataire son lien personnel. Une adresse manquante n'arrête rien : elle est signalée.
@@ -515,10 +691,13 @@ impl PgEnt {
         let mut envois = Vec::new();
         let mut bilan = EnvoisConventionDto::default();
         for s in signataires(&mut tx, etab, circuit_id).await? {
-            if !cibles.contains(&s.id) {
+            if !cibles.contains(&s.id) || !encore_en_droit(&mut tx, etab, s.id).await? {
                 continue;
             }
-            let adresse = contact_du_signataire(&mut tx, etab, s.id).await.ok().filter(|c| c.contains('@'));
+            let adresse = contact_du_signataire(&mut tx, etab, s.id)
+                .await
+                .ok()
+                .filter(|c| c.contains('@'));
             let (scelle,): (Option<String>,) =
                 sqlx::query_as("SELECT lien_scelle FROM ent_doc_signataire WHERE etablissement_id = $1 AND id = $2")
                     .bind(etab)
@@ -527,8 +706,16 @@ impl PgEnt {
                     .await
                     .map_err(ecriture)?;
             let jeton = scelle.and_then(|x| {
-                crate::champs_chiffres::ChampsSensibles::depuis_env().ouvrir("ent_doc_signataire", "lien_scelle", s.id, &x).ok()
+                crate::champs_chiffres::ChampsSensibles::depuis_env()
+                    .ouvrir("ent_doc_signataire", "lien_scelle", s.id, &x)
+                    .ok()
             });
+            // L'établissement reçoit une invitation à se connecter, sans lien qui engage.
+            let jeton = if s.role == "etablissement" {
+                Some(String::new())
+            } else {
+                jeton
+            };
             match (adresse, jeton) {
                 (Some(adresse), Some(jeton)) => envois.push((adresse, jeton, s)),
                 _ => bilan.sans_adresse.push(s.nom),
@@ -542,15 +729,33 @@ impl PgEnt {
             _ => String::new(),
         };
         for (adresse, jeton, s) in envois {
-            let texte = format!(
+            let base = base_url.trim_end_matches('/');
+            let texte = if s.role == "etablissement" {
+                format!(
+                    "Bonjour {},\n\nLa convention de stage de {eleve} ({organisme}, {dates}) attend votre signature pour \
+                     l'établissement. Connectez-vous à l'ENT puis signez avec votre passkey :\n\
+                     {base}/web/stages/dossiers/{stage_id}\n\n{ecole}\n",
+                    s.nom,
+                )
+            } else {
+                format!(
                 "Bonjour {},\n\nLa convention de stage de {eleve} ({organisme}, {dates}) attend votre signature \
                  ({}).\n\nVotre lien personnel :\n{}/web/signature-stage/{jeton}\n\nVous y lirez la convention, puis \
                  recevrez un code de confirmation à cette adresse. Ne transférez pas ce message.\n\n{ecole}\n",
                 s.nom,
                 s.libelle,
-                base_url.trim_end_matches('/'),
-            );
-            if self.courriel(&adresse, &format!("Convention de stage à signer — {eleve}"), texte, vec![]).await {
+                base,
+                )
+            };
+            if self
+                .courriel(
+                    &adresse,
+                    &format!("Convention de stage à signer — {eleve}"),
+                    texte,
+                    vec![],
+                )
+                .await
+            {
                 bilan.envoyes += 1;
             } else {
                 bilan.sans_adresse.push(s.nom);
@@ -568,7 +773,8 @@ impl PgEnt {
         base_url: &str,
     ) -> R<EnvoisConventionDto> {
         let etab = a.etablissement_id;
-        self.exiger_stage(etab, a.user_id, a.role, Action::StagesPreparer).await?;
+        self.exiger_stage(etab, a.user_id, a.role, Action::StagesPreparer)
+            .await?;
         if base_url.trim().is_empty() {
             return Err(EntDbError::EnvoiImpossible);
         }
@@ -576,7 +782,12 @@ impl PgEnt {
         let c = convention_active(&mut tx, etab, stage_id)
             .await?
             .filter(|c| c.etat == "a_signer")
-            .ok_or_else(|| refus(RefusMetier::Conflit, "aucune convention n'attend de signature"))?;
+            .ok_or_else(|| {
+                refus(
+                    RefusMetier::Conflit,
+                    "aucune convention n'attend de signature",
+                )
+            })?;
         let tous = signataires(&mut tx, etab, c.circuit_id).await?;
         fin(tx).await?;
         let autres_restent = tous.iter().any(|s| attendu(s) && s.role != "etablissement");
@@ -590,9 +801,13 @@ impl PgEnt {
             .map(|s| s.id)
             .collect();
         if cibles.is_empty() {
-            return Err(refus(RefusMetier::Conflit, "cette signature n'est plus attendue"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "cette signature n'est plus attendue",
+            ));
         }
-        self.envoyer_liens_stage(etab, stage_id, c.circuit_id, &cibles, base_url).await
+        self.envoyer_liens_stage(etab, stage_id, c.circuit_id, &cibles, base_url)
+            .await
     }
 
     /// Après une signature : circuit complet → dossier signé et exemplaire envoyé ; sinon, à l'établissement de
@@ -610,14 +825,20 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(ecriture)?;
-        let Some((convention, stage_id, etat_circuit)) = r else { return Ok(()) };
+        let Some((convention, stage_id, etat_circuit)) = r else {
+            return Ok(());
+        };
         if etat_circuit != "complet" {
-            let restants: Vec<Destinataire> =
-                signataires(&mut tx, etab, circuit_id).await?.into_iter().filter(attendu).collect();
+            let restants: Vec<Destinataire> = signataires(&mut tx, etab, circuit_id)
+                .await?
+                .into_iter()
+                .filter(attendu)
+                .collect();
             fin(tx).await?;
             if let [seul] = restants.as_slice() {
                 if seul.role == "etablissement" && !base_url.trim().is_empty() {
-                    self.envoyer_liens_stage(etab, stage_id, circuit_id, &[seul.id], base_url).await?;
+                    self.envoyer_liens_stage(etab, stage_id, circuit_id, &[seul.id], base_url)
+                        .await?;
                 }
             }
             return Ok(());
@@ -637,10 +858,31 @@ impl PgEnt {
             .await
             .map_err(ecriture)?;
         incrementer(&mut tx, etab, stage_id).await?;
-        journaliser(&mut tx, etab, stage_id, "convention_signee", Some("a_signer"), Some("signe"), None, None).await?;
-        evenement(&mut tx, etab, EV_SIGNEE, stage_id, Uuid::nil(), json!({ "stage_id": stage_id })).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            stage_id,
+            "convention_signee",
+            Some("a_signer"),
+            Some("signe"),
+            None,
+            None,
+        )
+        .await?;
+        evenement(
+            &mut tx,
+            etab,
+            EV_SIGNEE,
+            stage_id,
+            Uuid::nil(),
+            json!({ "stage_id": stage_id }),
+        )
+        .await?;
         let mut adresses = Vec::new();
         for s in signataires(&mut tx, etab, circuit_id).await? {
+            if !encore_en_droit(&mut tx, etab, s.id).await? {
+                continue;
+            }
             if let Ok(c) = contact_du_signataire(&mut tx, etab, s.id).await {
                 if c.contains('@') && !adresses.contains(&c) {
                     adresses.push(c);
@@ -672,13 +914,23 @@ impl PgEnt {
     // ─────────────── Suivi, papier, PDF ───────────────
 
     /// STG-204 : la convention du dossier et l'état de chaque signature.
-    pub async fn convention_stage_for_actor(&self, a: &Acteur<'_>, stage_id: Uuid) -> R<ConventionStageSuiviDto> {
+    pub async fn convention_stage_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        stage_id: Uuid,
+    ) -> R<ConventionStageSuiviDto> {
         let etab = a.etablissement_id;
         // Même droit et même 404 que la lecture du dossier.
-        self.dossier_stage_for_actor(etab, a.user_id, a.role, stage_id).await?;
+        self.dossier_stage_for_actor(etab, a.user_id, a.role, stage_id)
+            .await?;
         let mut tx = tenant(self.pool(), etab).await?;
         let Some(c) = convention_active(&mut tx, etab, stage_id).await? else {
-            return Ok(ConventionStageSuiviDto { etat: "aucune".into(), numero: None, signataires: vec![] });
+            return Ok(ConventionStageSuiviDto {
+                etat: "aucune".into(),
+                numero: None,
+                signataires: vec![],
+                je_signe: false,
+            });
         };
         let numero: Option<(Option<String>,)> = sqlx::query_as(
             "SELECT concat(numero_annee, '-', serie_code, '-', lpad(numero::text, 6, '0')) FROM ent_doc_document
@@ -690,8 +942,15 @@ impl PgEnt {
         .await
         .map_err(ecriture)?;
         let mut sortie = Vec::new();
+        let mut je_signe = false;
         for s in signataires(&mut tx, etab, c.circuit_id).await? {
-            let contact = contact_du_signataire(&mut tx, etab, s.id).await.ok().map(|x| contact_masque(&x));
+            let contact = contact_du_signataire(&mut tx, etab, s.id)
+                .await
+                .ok()
+                .map(|x| contact_masque(&x));
+            if s.role == "etablissement" && s.etat == "invite" {
+                je_signe = compte_du_signataire(&mut tx, etab, s.id).await? == Some(a.user_id);
+            }
             sortie.push(SignataireConventionDto {
                 id: s.id,
                 role: s.role,
@@ -703,7 +962,12 @@ impl PgEnt {
             });
         }
         fin(tx).await?;
-        Ok(ConventionStageSuiviDto { etat: c.etat, numero: numero.and_then(|n| n.0), signataires: sortie })
+        Ok(ConventionStageSuiviDto {
+            etat: c.etat,
+            numero: numero.and_then(|n| n.0),
+            signataires: sortie,
+            je_signe,
+        })
     }
 
     /// STG-240, STG-241 : enregistre une signature papier (un scan vaut pour les signataires cochés).
@@ -716,28 +980,45 @@ impl PgEnt {
         base_url: &str,
     ) -> R<()> {
         let etab = a.etablissement_id;
-        self.exiger_stage(etab, a.user_id, a.role, Action::StagesPreparer).await?;
+        self.exiger_stage(etab, a.user_id, a.role, Action::StagesPreparer)
+            .await?;
         if b.signataires.is_empty() || b.signataires.len() > 20 {
-            return Err(refus(RefusMetier::Invalide, "cochez au moins un signataire"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "cochez au moins un signataire",
+            ));
         }
         let octets = decoder(&b.fichier_base64)?;
         let mut tx = tenant(self.pool(), etab).await?;
         let c = convention_active(&mut tx, etab, stage_id)
             .await?
             .filter(|c| c.etat == "a_signer")
-            .ok_or_else(|| refus(RefusMetier::Conflit, "aucune convention n'attend de signature"))?;
+            .ok_or_else(|| {
+                refus(
+                    RefusMetier::Conflit,
+                    "aucune convention n'attend de signature",
+                )
+            })?;
         let tous = signataires(&mut tx, etab, c.circuit_id).await?;
         fin(tx).await?;
-        if !b.signataires.iter().all(|id| tous.iter().any(|s| s.id == *id && matches!(s.etat.as_str(), "invite" | "papier_depose"))) {
-            return Err(refus(RefusMetier::Conflit, "une des signatures cochées n'est plus attendue"));
+        if !b.signataires.iter().all(|id| {
+            tous.iter()
+                .any(|s| s.id == *id && matches!(s.etat.as_str(), "invite" | "papier_depose"))
+        }) {
+            return Err(refus(
+                RefusMetier::Conflit,
+                "une des signatures cochées n'est plus attendue",
+            ));
         }
         for id in &b.signataires {
             if tous.iter().any(|s| s.id == *id && s.etat == "invite") {
                 self.deposer_papier_for_actor(a, *id, &octets).await?;
             }
-            self.controler_papier_for_actor(a, ctx, *id, DecisionPapier::Valider).await?;
+            self.controler_papier_for_actor(a, ctx, *id, DecisionPapier::Valider)
+                .await?;
         }
-        self.suites_signature_stage(etab, c.circuit_id, base_url).await
+        self.suites_signature_stage(etab, c.circuit_id, base_url)
+            .await
     }
 
     /// Le PDF signé s'il existe, sinon la version à signer.
@@ -759,11 +1040,18 @@ impl PgEnt {
         self.objet_get(&cle).await
     }
 
-    pub async fn pdf_convention_stage_for_actor(&self, a: &Acteur<'_>, stage_id: Uuid) -> R<Vec<u8>> {
+    pub async fn pdf_convention_stage_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        stage_id: Uuid,
+    ) -> R<Vec<u8>> {
         let etab = a.etablissement_id;
-        self.dossier_stage_for_actor(etab, a.user_id, a.role, stage_id).await?;
+        self.dossier_stage_for_actor(etab, a.user_id, a.role, stage_id)
+            .await?;
         let mut tx = tenant(self.pool(), etab).await?;
-        let c = convention_active(&mut tx, etab, stage_id).await?.ok_or_else(introuvable)?;
+        let c = convention_active(&mut tx, etab, stage_id)
+            .await?
+            .ok_or_else(introuvable)?;
         fin(tx).await?;
         self.pdf_convention(etab, c.circuit_id).await
     }
@@ -811,7 +1099,16 @@ impl PgEnt {
             .map_err(ecriture)?;
             if role == "titulaire" {
                 let Some(p) = personne else { continue };
-                if !titulaire_en_droit(&mut tx, a.etablissement_id, p, eleve, jour, CONVENTION_STAGE.code).await? {
+                if !titulaire_en_droit(
+                    &mut tx,
+                    a.etablissement_id,
+                    p,
+                    eleve,
+                    jour,
+                    CONVENTION_STAGE.code,
+                )
+                .await?
+                {
                     continue;
                 }
             }
@@ -830,14 +1127,21 @@ impl PgEnt {
                 continue;
             }
             let d = charger(&mut tx, a.etablissement_id, stage_id).await?;
-            let (Some(du), Some(au)) = (d.du, d.au) else { continue };
+            let (Some(du), Some(au)) = (d.du, d.au) else {
+                continue;
+            };
             sortie.push(MaConventionDto {
                 stage_id,
                 eleve: format!("{} {}", d.eleve_prenom, d.eleve_nom),
                 organisme: d.organisme.unwrap_or_default(),
                 du,
                 au,
-                etat: if d.etat == "a_signer" { "a_signer" } else { "signee" }.into(),
+                etat: if d.etat == "a_signer" {
+                    "a_signer"
+                } else {
+                    "signee"
+                }
+                .into(),
                 a_signer: etat_signature == "invite" && d.etat == "a_signer",
             });
         }
@@ -861,10 +1165,21 @@ impl PgEnt {
             .into_iter()
             .find(|(s, _, _, etat)| *s == stage_id && etat == "invite")
             .ok_or_else(introuvable)?;
-        self.envoyer_liens_stage(a.etablissement_id, stage_id, circuit, &[signataire], base_url).await
+        self.envoyer_liens_stage(
+            a.etablissement_id,
+            stage_id,
+            circuit,
+            &[signataire],
+            base_url,
+        )
+        .await
     }
 
-    pub async fn mon_pdf_convention_stage_for_actor(&self, a: &Acteur<'_>, stage_id: Uuid) -> R<Vec<u8>> {
+    pub async fn mon_pdf_convention_stage_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        stage_id: Uuid,
+    ) -> R<Vec<u8>> {
         let (_, circuit, _, _) = self
             .mes_signataires_stage(a)
             .await?
@@ -872,6 +1187,79 @@ impl PgEnt {
             .find(|(s, ..)| *s == stage_id)
             .ok_or_else(introuvable)?;
         self.pdf_convention(a.etablissement_id, circuit).await
+    }
+
+    // ─────────────── Signature de l'établissement, connecté et avec passkey ───────────────
+
+    /// Le signataire « établissement » qu'attend la convention et que le compte connecté peut tenir, avec l'ordre réglé.
+    async fn mon_signataire_etablissement(
+        &self,
+        a: &Acteur<'_>,
+        stage_id: Uuid,
+    ) -> R<(Uuid, Uuid)> {
+        let etab = a.etablissement_id;
+        self.dossier_stage_for_actor(etab, a.user_id, a.role, stage_id)
+            .await?;
+        let mut tx = tenant(self.pool(), etab).await?;
+        let c = convention_active(&mut tx, etab, stage_id)
+            .await?
+            .filter(|c| c.etat == "a_signer")
+            .ok_or_else(|| {
+                refus(
+                    RefusMetier::Conflit,
+                    "aucune convention n'attend de signature",
+                )
+            })?;
+        let tous = signataires(&mut tx, etab, c.circuit_id).await?;
+        let moi = tous
+            .iter()
+            .find(|s| s.role == "etablissement" && attendu(s))
+            .ok_or_else(|| refus(RefusMetier::Conflit, "cette signature n'est plus attendue"))?;
+        if compte_du_signataire(&mut tx, etab, moi.id).await? != Some(a.user_id) {
+            return Err(EntDbError::Forbidden);
+        }
+        let en_dernier: Option<(bool,)> = sqlx::query_as(
+            "SELECT etablissement_signe_en_dernier FROM ent_stage_parametre WHERE etablissement_id = $1",
+        )
+        .bind(etab)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(ecriture)?;
+        if en_dernier.map_or(true, |x| x.0)
+            && tous.iter().any(|s| s.role != "etablissement" && attendu(s))
+        {
+            return Err(refus(
+                RefusMetier::Conflit,
+                "l'établissement signe en dernier : il reste des signatures",
+            ));
+        }
+        fin(tx).await?;
+        Ok((moi.id, c.circuit_id))
+    }
+
+    pub async fn demarrer_signature_etablissement_stage_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        stage_id: Uuid,
+    ) -> R<DefiPasskey> {
+        let (sid, _) = self.mon_signataire_etablissement(a, stage_id).await?;
+        self.demarrer_signature_passkey_for_actor(a, sid).await
+    }
+
+    pub async fn signer_etablissement_stage_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        stage_id: Uuid,
+        defi_id: Uuid,
+        credential: &PublicKeyCredential,
+        ctx: &ContexteSignature<'_>,
+        base_url: &str,
+    ) -> R<()> {
+        let (_, circuit) = self.mon_signataire_etablissement(a, stage_id).await?;
+        self.signer_passkey_for_actor(a, ctx, defi_id, credential)
+            .await?;
+        self.suites_signature_stage(a.etablissement_id, circuit, base_url)
+            .await
     }
 
     // ─────────────── Lien public ───────────────
@@ -886,15 +1274,21 @@ impl PgEnt {
             "SELECT s.id, s.circuit_id, v.stage_id
                FROM ent_doc_signataire s
                JOIN ent_stage_convention v ON v.etablissement_id = s.etablissement_id AND v.circuit_id = s.circuit_id
-              WHERE s.etablissement_id = $1 AND s.lien_jeton_sha256 = $2 AND s.lien_expire_le > now()",
+              WHERE s.etablissement_id = $1 AND s.lien_jeton_sha256 = $2 AND s.lien_expire_le > now()
+                AND s.role <> 'etablissement' AND v.etat <> 'annulee'",
         )
         .bind(etab)
         .bind(crate::documents_signature::sha256_hex(jeton.as_bytes()))
         .fetch_optional(&mut *tx)
         .await
         .map_err(ecriture)?;
+        let r = r.ok_or_else(introuvable)?;
+        // Annulée, retiré, remplacé ou droit suspendu : même 404 que pour un jeton inventé.
+        if !encore_en_droit(&mut tx, etab, r.0).await? {
+            return Err(introuvable());
+        }
         fin(tx).await?;
-        r.ok_or_else(introuvable)
+        Ok(r)
     }
 
     pub async fn lien_signature_stage(&self, etab: Uuid, jeton: &str) -> R<LienSignatureDto> {
@@ -904,24 +1298,16 @@ impl PgEnt {
         let d = charger(&mut tx, etab, stage_id).await?;
         let tous = signataires(&mut tx, etab, circuit).await?;
         let moi = tous.iter().find(|s| s.id == sid).ok_or_else(introuvable)?;
-        let chef_en_dernier: Option<(bool,)> = sqlx::query_as(
-            "SELECT etablissement_signe_en_dernier FROM ent_stage_parametre WHERE etablissement_id = $1",
-        )
-        .bind(etab)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(ecriture)?;
-        let attend_les_autres = moi.role == "etablissement"
-            && chef_en_dernier.map_or(true, |c| c.0)
-            && tous.iter().any(|s| s.role != "etablissement" && attendu(s));
         let etat = match moi.etat.as_str() {
             "signe" => "signe",
             "papier_depose" => "papier_recu",
-            "invite" if attend_les_autres => "apres_les_autres",
             "invite" => "a_signer",
             _ => "clos",
         };
-        let contact = contact_du_signataire(&mut tx, etab, sid).await.ok().map(|c| contact_masque(&c));
+        let contact = contact_du_signataire(&mut tx, etab, sid)
+            .await
+            .ok()
+            .map(|c| contact_masque(&c));
         let dto = LienSignatureDto {
             etablissement: ecole,
             eleve: format!("{} {}", d.eleve_prenom, d.eleve_nom),
@@ -944,8 +1330,13 @@ impl PgEnt {
 
     pub async fn lien_demander_code_stage(&self, etab: Uuid, jeton: &str) -> R<CodeEnvoyeDto> {
         self.resoudre_lien_stage(etab, jeton).await?;
-        let (_, defi) = self.externe_demander_code(etab, jeton, &PortCourriel(self)).await?;
-        Ok(CodeEnvoyeDto { defi_id: defi.defi_id, contact: defi.canal_masque })
+        let (_, defi) = self
+            .externe_demander_code(etab, jeton, &PortCourriel(self))
+            .await?;
+        Ok(CodeEnvoyeDto {
+            defi_id: defi.defi_id,
+            contact: defi.canal_masque,
+        })
     }
 
     pub async fn lien_signer_stage(
@@ -957,7 +1348,8 @@ impl PgEnt {
         base_url: &str,
     ) -> R<()> {
         let (_, circuit, _) = self.resoudre_lien_stage(etab, jeton).await?;
-        self.externe_signer_code(etab, ctx, jeton, b.defi_id, b.code.trim()).await?;
+        self.externe_signer_code(etab, ctx, jeton, b.defi_id, b.code.trim())
+            .await?;
         // La signature est acquise : un envoi en échec ensuite ne doit pas la faire croire perdue.
         if let Err(e) = self.suites_signature_stage(etab, circuit, base_url).await {
             tracing::warn!("stages : suites de signature en échec : {e}");
@@ -966,7 +1358,12 @@ impl PgEnt {
     }
 
     /// STG-240 : le signataire dépose lui-même son scan ; l'établissement le contrôle (bouton « papier »).
-    pub async fn lien_deposer_papier_stage(&self, etab: Uuid, jeton: &str, b: PapierLienBody) -> R<()> {
+    pub async fn lien_deposer_papier_stage(
+        &self,
+        etab: Uuid,
+        jeton: &str,
+        b: PapierLienBody,
+    ) -> R<()> {
         let (sid, _, _) = self.resoudre_lien_stage(etab, jeton).await?;
         let octets = decoder(&b.fichier_base64)?;
         self.deposer_papier_du_lien(etab, sid, &octets).await

@@ -682,6 +682,25 @@ pub struct ConventionStageSuiviDto {
     #[serde(default)]
     pub numero: Option<String>,
     pub signataires: Vec<SignataireConventionDto>,
+    /// Vrai si la signature de l'établissement est attendue du compte connecté (passkey).
+    #[serde(default)]
+    pub je_signe: bool,
+}
+
+/// Défi à signer avec la passkey (`POST /stages/dossiers/{id}/convention/signature/defi`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DefiSignatureStageDto {
+    pub defi_id: Uuid,
+    /// Phrase de l'intention signée, affichée avant la passkey.
+    pub intention: String,
+    /// `RequestChallengeResponse` WebAuthn.
+    pub options: serde_json::Value,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SignerEtablissementBody {
+    pub defi_id: Uuid,
+    pub credential: serde_json::Value,
 }
 
 /// `POST /stages/dossiers/{id}/convention/relances` : un signataire précis, ou tous ceux qui n'ont pas signé.

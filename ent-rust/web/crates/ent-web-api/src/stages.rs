@@ -337,3 +337,182 @@ impl ApiClient {
         self.appel(Methode::Get, "/stages/referents", None).await
     }
 }
+
+// ───────────────────────── Convention et signatures (lot ST1 (c)) ─────────────────────────
+
+/// Adresse d'une route du lien personnel ; `e` = établissement, lu par le serveur seulement quand l'adresse n'en
+/// désigne aucun (labo, démonstration).
+fn lien(jeton: &str, suite: &str, etab: Option<Uuid>) -> String {
+    let q = etab.map(|e| format!("?e={e}")).unwrap_or_default();
+    format!("/signature-stage/{jeton}{suite}{q}")
+}
+
+impl ApiClient {
+    async fn stages_octets(&self, chemin: &str) -> Result<Vec<u8>, ApiError> {
+        let (statut, octets) =
+            crate::transport::envoyer_octets(&self.url(chemin), self.auth()).await?;
+        if (200..300).contains(&statut) {
+            Ok(octets)
+        } else {
+            Err(ApiError::depuis_statut(
+                statut,
+                String::from_utf8_lossy(&octets).into_owned(),
+            ))
+        }
+    }
+
+    /// Envoi dont la réponse n'a pas de corps (204).
+    async fn stages_sans_retour(
+        &self,
+        chemin: &str,
+        b: Option<serde_json::Value>,
+    ) -> Result<(), ApiError> {
+        let _: serde_json::Value = self.appel(Methode::Post, chemin, b).await?;
+        Ok(())
+    }
+
+    /// `GET /stages/signataires-etablissement`.
+    pub async fn stages_signataires_etablissement(
+        &self,
+    ) -> Result<Vec<SignataireEtablissementDto>, ApiError> {
+        self.appel(Methode::Get, "/stages/signataires-etablissement", None)
+            .await
+    }
+
+    /// `POST /stages/dossiers/{id}/validation` : valide, émet la convention et envoie les liens.
+    pub async fn stages_valider(
+        &self,
+        id: Uuid,
+        b: &ValiderStageBody,
+    ) -> Result<EnvoisConventionDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/stages/dossiers/{id}/validation"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    pub async fn stages_signature_defi(&self, id: Uuid) -> Result<DefiSignatureStageDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/stages/dossiers/{id}/convention/signature/defi"),
+            corps(&json!({}))?,
+        )
+        .await
+    }
+
+    pub async fn stages_signature_etablissement(
+        &self,
+        id: Uuid,
+        b: &SignerEtablissementBody,
+    ) -> Result<(), ApiError> {
+        self.stages_sans_retour(
+            &format!("/stages/dossiers/{id}/convention/signature"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    /// `GET /stages/dossiers/{id}/convention`.
+    pub async fn stages_convention(&self, id: Uuid) -> Result<ConventionStageSuiviDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/stages/dossiers/{id}/convention"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn stages_relancer(
+        &self,
+        id: Uuid,
+        b: &RelanceConventionBody,
+    ) -> Result<EnvoisConventionDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/stages/dossiers/{id}/convention/relances"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    pub async fn stages_papier(&self, id: Uuid, b: &PapierConventionBody) -> Result<(), ApiError> {
+        self.stages_sans_retour(
+            &format!("/stages/dossiers/{id}/convention/papier"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    pub async fn stages_convention_pdf(&self, id: Uuid) -> Result<Vec<u8>, ApiError> {
+        self.stages_octets(&format!("/stages/dossiers/{id}/convention/pdf"))
+            .await
+    }
+
+    /// `GET /stages/mes-conventions` (élève, responsables).
+    pub async fn stages_mes_conventions(&self) -> Result<Vec<MaConventionDto>, ApiError> {
+        self.appel(Methode::Get, "/stages/mes-conventions", None)
+            .await
+    }
+
+    pub async fn stages_mon_lien(&self, id: Uuid) -> Result<EnvoisConventionDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/stages/mes-conventions/{id}/lien"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn stages_mon_pdf(&self, id: Uuid) -> Result<Vec<u8>, ApiError> {
+        self.stages_octets(&format!("/stages/mes-conventions/{id}/pdf"))
+            .await
+    }
+
+    /// Lien personnel, sans session.
+    pub async fn stages_lien(
+        &self,
+        jeton: &str,
+        etab: Option<Uuid>,
+    ) -> Result<LienSignatureDto, ApiError> {
+        self.appel(Methode::Get, &lien(jeton, "", etab), None).await
+    }
+
+    pub async fn stages_lien_pdf(
+        &self,
+        jeton: &str,
+        etab: Option<Uuid>,
+    ) -> Result<Vec<u8>, ApiError> {
+        self.stages_octets(&lien(jeton, "/pdf", etab)).await
+    }
+
+    pub async fn stages_lien_code(
+        &self,
+        jeton: &str,
+        etab: Option<Uuid>,
+    ) -> Result<CodeEnvoyeDto, ApiError> {
+        self.appel(Methode::Post, &lien(jeton, "/code", etab), None)
+            .await
+    }
+
+    pub async fn stages_lien_signer(
+        &self,
+        jeton: &str,
+        etab: Option<Uuid>,
+        b: &SignerLienBody,
+    ) -> Result<(), ApiError> {
+        self.stages_sans_retour(&lien(jeton, "/signature", etab), corps(b)?)
+            .await
+    }
+
+    pub async fn stages_lien_papier(
+        &self,
+        jeton: &str,
+        etab: Option<Uuid>,
+        b: &PapierLienBody,
+    ) -> Result<(), ApiError> {
+        self.stages_sans_retour(&lien(jeton, "/papier", etab), corps(b)?)
+            .await
+    }
+}

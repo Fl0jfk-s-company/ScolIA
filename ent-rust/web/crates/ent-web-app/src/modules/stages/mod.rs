@@ -5,6 +5,8 @@
 //! | Stages (périodes, organismes, réglages) | `/web/stages` | `stages.lire`, `stages.periodes.gerer`, `stages.organismes.gerer`, `stages.parametrer` |
 //! | Dossiers de stage (liste, ouverture) | `/web/stages` (section Dossiers) | `stages.lire`, `stages.preparer` |
 //! | Fiche d'un dossier (exigences, horaires, activités, historique) | `/web/stages/dossiers/:id` | idem ; écrire : `stages.preparer` |
+//! | Mes conventions (télécharger, recevoir mon lien) | `/web/stages/mes-conventions` | élève, responsables |
+//! | Signature par lien personnel | `/web/signature-stage/:jeton` | toute partie, sans compte |
 //! | Fiche d'un organisme (adresse, état, sites, contacts) | `/web/stages/organismes/:id` | idem ; les contacts : `stages.organismes.gerer` seul |
 //!
 //! Règles d'écran : le serveur décide des droits, du verrou de version (un conflit est dit, jamais écrasé), des
@@ -13,13 +15,17 @@
 //! `stages.organismes.gerer`, jamais copiés ailleurs. L'état « interdit » est une décision de la direction : l'écran
 //! le propose, le serveur tranche. Les conventions, tuteurs et suivis viennent dans les lots suivants.
 
+mod convention;
 mod dossier;
 mod dossiers;
+mod fichier;
+mod mes_conventions;
 pub mod modele;
 pub mod modele_dossier;
 mod organisme;
 mod periodes;
 mod reglages;
+mod signature_lien;
 
 use ent_web_ui::{EnTetePage, OptionSegment, Segmente, Squelette};
 use leptos::prelude::*;
@@ -27,9 +33,11 @@ use leptos_meta::Title;
 
 pub use dossier::PageDossier;
 use dossiers::SectionDossiers;
+pub use mes_conventions::PageMesConventions;
 pub use organisme::PageOrganisme;
 use periodes::SectionPeriodes;
 use reglages::SectionReglages;
+pub use signature_lien::PageSignatureLien;
 
 use crate::noyau::coquille::use_droits_moteur;
 

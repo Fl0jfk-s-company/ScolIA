@@ -1044,7 +1044,12 @@ impl PgEnt {
             };
             // Jeton du lien d'un externe : aléatoire, stocké seulement haché.
             let mut lien_scelle: Option<String> = None;
-            let (jeton_sha, expire) = if s.role == RoleSignataire::Externe || n.lien_personnel {
+            // Les titulaires et agents n'ont un lien personnel que lorsqu'un module lance le circuit (stages) ; au
+            // lancement général, ils signent depuis leur compte.
+            // L'établissement n'a jamais de lien : il signe connecté, avec sa passkey (ou sur papier).
+            let (jeton_sha, expire) = if s.role == RoleSignataire::Externe
+                || (n.lien_personnel && !controle_droit && s.role != RoleSignataire::Etablissement)
+            {
                 let jeton = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
                 let h = sha256_hex(jeton.as_bytes());
                 if n.lien_personnel {

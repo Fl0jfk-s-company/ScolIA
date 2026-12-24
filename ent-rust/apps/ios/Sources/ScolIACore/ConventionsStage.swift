@@ -1,0 +1,78 @@
+import Foundation
+
+// Conventions de stage (socle 39, lot ST1 c), élève et responsables, miroir de `ConventionsStage.kt`. La signature se fait
+// par le lien personnel reçu par courriel (page web) ; la validation et le suivi restent sur le web (D-003).
+
+public struct MaConvention: Decodable, Equatable, Identifiable, Sendable {
+    public let stageId: String
+    public let eleve: String
+    public let organisme: String
+    public let du: String
+    public let au: String
+    /// `a_signer`, `signee`.
+    public let etat: String
+    /// Vrai si la signature de ce compte est encore attendue.
+    public let aSigner: Bool
+
+    public var id: String { stageId }
+
+    public init(stageId: String, eleve: String, organisme: String, du: String, au: String, etat: String, aSigner: Bool = false) {
+        self.stageId = stageId
+        self.eleve = eleve
+        self.organisme = organisme
+        self.du = du
+        self.au = au
+        self.etat = etat
+        self.aSigner = aSigner
+    }
+}
+
+public struct EnvoisConvention: Decodable, Equatable, Sendable {
+    public let envoyes: Int
+    public let sansAdresse: [String]
+
+    public init(envoyes: Int = 0, sansAdresse: [String] = []) {
+        self.envoyes = envoyes
+        self.sansAdresse = sansAdresse
+    }
+}
+
+public extension Module {
+    static let conventionsStage = Module(id: "conventionsStage", titre: "Conventions de stage", ordre: 211, symbole: "signature")
+}
+
+public extension DeclarationModule {
+    static let conventionsStage = DeclarationModule(.conventionsStage) { $0.profil == .famille || $0.profil == .eleve }
+}
+
+public extension ApiClient {
+    func mesConventionsStage() async throws -> [MaConvention] { try await get("/stages/mes-conventions") }
+
+    func monLienConvention(_ stageId: String) async throws -> EnvoisConvention {
+        try await post(ConventionsStage.chemin(stageId, "lien"), [:])
+    }
+
+    func conventionStagePdf(_ stageId: String) async throws -> Data {
+        try await envoyer("GET", ConventionsStage.chemin(stageId, "pdf"), corps: nil)
+    }
+}
+
+/// Logique d'écran pure (testée hors iOS). Aucune règle métier : le serveur décide.
+public enum ConventionsStage {
+    public static func chemin(_ stageId: String, _ fin: String) -> String { "/stages/mes-conventions/\(seg(stageId))/\(fin)" }
+
+    public static func etat(_ c: MaConvention) -> String {
+        if c.aSigner { return "À signer" }
+        return c.etat == "signee" ? "Signée" : "Signatures en cours"
+    }
+
+    public static func detail(_ c: MaConvention) -> String {
+        "\(c.organisme) · du \(MesMissions.jour(c.du)) au \(MesMissions.jour(c.au)) · \(etat(c))"
+    }
+
+    public static func compteRendu(_ e: EnvoisConvention) -> String {
+        e.envoyes > 0
+            ? "Votre lien de signature est parti par courriel."
+            : "Aucun courriel n'est connu pour vous : signez sur papier auprès de l'établissement."
+    }
+}

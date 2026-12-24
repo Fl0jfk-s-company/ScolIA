@@ -41,6 +41,14 @@ pub fn routes() -> Router<AppState> {
             post(papier).layer(DefaultBodyLimit::max(CORPS_MAX)),
         )
         .route("/stages/dossiers/{id}/convention/pdf", get(pdf))
+        .route(
+            "/stages/dossiers/{id}/convention/signature/defi",
+            post(signature_defi),
+        )
+        .route(
+            "/stages/dossiers/{id}/convention/signature",
+            post(signature_etablissement),
+        )
         .route("/stages/mes-conventions", get(mes_conventions))
         .route("/stages/mes-conventions/{id}/lien", post(mon_lien))
         .route("/stages/mes-conventions/{id}/pdf", get(mon_pdf))
@@ -55,22 +63,42 @@ pub fn routes() -> Router<AppState> {
 }
 
 fn acteur(se: &EntSession) -> Acteur<'_> {
-    Acteur { etablissement_id: se.etablissement_id, user_id: se.user_id, role: &se.role }
+    Acteur {
+        etablissement_id: se.etablissement_id,
+        user_id: se.user_id,
+        role: &se.role,
+    }
 }
 
 /// Réponse PDF : jamais mise en cache ni indexée.
 fn fichier_pdf(octets: Vec<u8>) -> Response {
     let mut r = octets.into_response();
     let h = r.headers_mut();
-    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/pdf"));
-    h.insert(header::CONTENT_DISPOSITION, HeaderValue::from_static("inline; filename=\"convention-de-stage.pdf\""));
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/pdf"),
+    );
+    h.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_static("inline; filename=\"convention-de-stage.pdf\""),
+    );
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    h.insert("x-robots-tag", HeaderValue::from_static("noindex, nofollow"));
+    h.insert(
+        "x-robots-tag",
+        HeaderValue::from_static("noindex, nofollow"),
+    );
     r
 }
 
-async fn signataires(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<SignataireEtablissementDto>>> {
-    s.ent.signataires_etablissement_stage_for_actor(&acteur(&se)).await.map(Json).map_err(map_db)
+async fn signataires(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Json<Vec<SignataireEtablissementDto>>> {
+    s.ent
+        .signataires_etablissement_stage_for_actor(&acteur(&se))
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn valider(
@@ -80,7 +108,10 @@ async fn valider(
     Json(b): Json<ValiderStageBody>,
 ) -> Res<Json<EnvoisConventionDto>> {
     let m = MoteurDocuments::depuis_env();
-    let ctx = ContexteSignature { moteur: m.moteur(), horodatage: &HorodatageAucun };
+    let ctx = ContexteSignature {
+        moteur: m.moteur(),
+        horodatage: &HorodatageAucun,
+    };
     s.ent
         .valider_stage_for_actor(&acteur(&se), id, b, &ctx, &base_url_publique())
         .await
@@ -88,8 +119,65 @@ async fn valider(
         .map_err(map_db)
 }
 
-async fn suivi(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<ConventionStageSuiviDto>> {
-    s.ent.convention_stage_for_actor(&acteur(&se), id).await.map(Json).map_err(map_db)
+async fn signature_defi(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<DefiSignatureStageDto>> {
+    let d = s
+        .ent
+        .demarrer_signature_etablissement_stage_for_actor(&acteur(&se), id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(DefiSignatureStageDto {
+        defi_id: d.defi_id,
+        intention: d.intention,
+        options: d.options,
+    }))
+}
+
+async fn signature_etablissement(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<SignerEtablissementBody>,
+) -> Res<StatusCode> {
+    let credential: ent_auth::PublicKeyCredential =
+        serde_json::from_value(b.credential).map_err(|_| {
+            (
+                StatusCode::BAD_REQUEST,
+                "réponse de passkey illisible".to_string(),
+            )
+        })?;
+    let m = MoteurDocuments::depuis_env();
+    let ctx = ContexteSignature {
+        moteur: m.moteur(),
+        horodatage: &HorodatageAucun,
+    };
+    s.ent
+        .signer_etablissement_stage_for_actor(
+            &acteur(&se),
+            id,
+            b.defi_id,
+            &credential,
+            &ctx,
+            &base_url_publique(),
+        )
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn suivi(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ConventionStageSuiviDto>> {
+    s.ent
+        .convention_stage_for_actor(&acteur(&se), id)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn relancer(
@@ -112,7 +200,10 @@ async fn papier(
     Json(b): Json<PapierConventionBody>,
 ) -> Res<StatusCode> {
     let m = MoteurDocuments::depuis_env();
-    let ctx = ContexteSignature { moteur: m.moteur(), horodatage: &HorodatageAucun };
+    let ctx = ContexteSignature {
+        moteur: m.moteur(),
+        horodatage: &HorodatageAucun,
+    };
     s.ent
         .papier_convention_stage_for_actor(&acteur(&se), id, b, &ctx, &base_url_publique())
         .await
@@ -121,14 +212,29 @@ async fn papier(
 }
 
 async fn pdf(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Response> {
-    s.ent.pdf_convention_stage_for_actor(&acteur(&se), id).await.map(fichier_pdf).map_err(map_db)
+    s.ent
+        .pdf_convention_stage_for_actor(&acteur(&se), id)
+        .await
+        .map(fichier_pdf)
+        .map_err(map_db)
 }
 
-async fn mes_conventions(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<MaConventionDto>>> {
-    s.ent.mes_conventions_stage_for_actor(&acteur(&se)).await.map(Json).map_err(map_db)
+async fn mes_conventions(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Json<Vec<MaConventionDto>>> {
+    s.ent
+        .mes_conventions_stage_for_actor(&acteur(&se))
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn mon_lien(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<EnvoisConventionDto>> {
+async fn mon_lien(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<EnvoisConventionDto>> {
     s.ent
         .mon_lien_convention_stage_for_actor(&acteur(&se), id, &base_url_publique())
         .await
@@ -137,7 +243,11 @@ async fn mon_lien(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid
 }
 
 async fn mon_pdf(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Response> {
-    s.ent.mon_pdf_convention_stage_for_actor(&acteur(&se), id).await.map(fichier_pdf).map_err(map_db)
+    s.ent
+        .mon_pdf_convention_stage_for_actor(&acteur(&se), id)
+        .await
+        .map(fichier_pdf)
+        .map_err(map_db)
 }
 
 // ───────────────────────── Lien public ─────────────────────────
@@ -155,7 +265,11 @@ async fn lien(
     Path(jeton): Path<String>,
 ) -> Res<Json<LienSignatureDto>> {
     let etab = tenant.etablissement_effectif(q.e)?;
-    s.ent.lien_signature_stage(etab, &jeton).await.map(Json).map_err(map_db)
+    s.ent
+        .lien_signature_stage(etab, &jeton)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn lien_pdf(
@@ -165,7 +279,11 @@ async fn lien_pdf(
     Path(jeton): Path<String>,
 ) -> Res<Response> {
     let etab = tenant.etablissement_effectif(q.e)?;
-    s.ent.lien_pdf_stage(etab, &jeton).await.map(fichier_pdf).map_err(map_db)
+    s.ent
+        .lien_pdf_stage(etab, &jeton)
+        .await
+        .map(fichier_pdf)
+        .map_err(map_db)
 }
 
 async fn lien_code(
@@ -175,7 +293,11 @@ async fn lien_code(
     Path(jeton): Path<String>,
 ) -> Res<Json<CodeEnvoyeDto>> {
     let etab = tenant.etablissement_effectif(q.e)?;
-    s.ent.lien_demander_code_stage(etab, &jeton).await.map(Json).map_err(map_db)
+    s.ent
+        .lien_demander_code_stage(etab, &jeton)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn lien_signer(
@@ -187,7 +309,10 @@ async fn lien_signer(
 ) -> Res<StatusCode> {
     let etab = tenant.etablissement_effectif(q.e)?;
     let m = MoteurDocuments::depuis_env();
-    let ctx = ContexteSignature { moteur: m.moteur(), horodatage: &HorodatageAucun };
+    let ctx = ContexteSignature {
+        moteur: m.moteur(),
+        horodatage: &HorodatageAucun,
+    };
     s.ent
         .lien_signer_stage(etab, &jeton, b, &ctx, &base_url_publique())
         .await

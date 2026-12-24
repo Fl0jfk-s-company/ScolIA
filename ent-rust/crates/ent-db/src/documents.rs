@@ -327,7 +327,7 @@ pub const CONVENTION_STAGE: NatureDecl = NatureDecl {
     signature: SignatureEtab::CachetSeul,
     verification: Verification::Aucune,
     correction: Correction::NouvelleVersion,
-    mentions_neutres: false,
+    mentions_neutres: true,
     conservation: "convention_stage",
     actions_emission: &[Action::StagesPreparer],
     langues: &["fr"],

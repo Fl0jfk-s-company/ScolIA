@@ -74,6 +74,8 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("/invitation-personnel") view=modules::invitation_personnel::PageInvitationPersonnel/>
                 <Route path=path!("/web/_composants") view=composants::PageComposants/>
                 // Parcours famille sans compte (S2-3) : publics, hors coquille.
+                // Stages, lot ST1 (c) : signature d'une convention par lien personnel, sans compte.
+                <Route path=path!("/web/signature-stage/:jeton") view=modules::stages::PageSignatureLien/>
                 <Route path=path!("/web/preinscription") view=modules::inscriptions::PagePreinscription/>
                 <Route path=path!("/web/invitation") view=modules::inscriptions::PageInvitation/>
                 // Socle 27, lot G3a (F7) : dépôt d'une demande de droits sans compte, public, hors coquille.
@@ -429,6 +431,7 @@ pub fn App() -> impl IntoView {
                     </ParentRoute>
                     <ParentRoute path=path!("") view=GroupeRoutes>
                         <Route path=path!("stages") view=modules::stages::PageStages/>
+                        <Route path=path!("stages/mes-conventions") view=modules::stages::PageMesConventions/>
                         <Route path=path!("stages/organismes/:id") view=modules::stages::PageOrganisme/>
                         <Route path=path!("stages/dossiers/:id") view=modules::stages::PageDossier/>
                         <Route path=path!("discipline/vigilance") view=modules::discipline::PageVigilance/>
