@@ -62,7 +62,7 @@ pub const REVUE_ACCES_PERSONNEL: &str = "/web/personnels/revue-acces";
 pub const REGISTRE_COURRIER: &str = "/web/documents/courrier";
 /// Courriers, convocations et listes à produire.
 pub const COURRIERS: &str = "/web/documents/courriers";
-/// Trombinoscope et fiches d'urgence à imprimer.
+/// Trombinoscope, cartes d'élève et fiches d'urgence à imprimer.
 pub const IMPRIMES: &str = "/web/documents/imprimes";
 /// Certificats de parcours.
 pub const PARCOURS: &str = "/web/documents/parcours";
@@ -750,7 +750,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.personnel && moteur.peut_imprimer_trombinoscope() {
         v.push(entree(
-            "Trombinoscope et fiches d'urgence",
+            "Trombinoscope, cartes et fiches",
             IMPRIMES,
             NomIcone::Messages,
         ));

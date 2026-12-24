@@ -192,6 +192,11 @@ impl DroitsMoteur {
             .any(|a| self.a(a))
     }
 
+    /// Cartes d'élève : réservées à qui gère la scolarité.
+    pub fn peut_imprimer_cartes(&self) -> bool {
+        self.a("eleves.scolarite.gerer")
+    }
+
     /// Au moins un des courriers ou listes à produire (le serveur décide document par document).
     pub fn peut_produire_courriers(&self) -> bool {
         [

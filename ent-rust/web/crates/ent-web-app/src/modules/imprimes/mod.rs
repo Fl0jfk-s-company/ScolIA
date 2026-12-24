@@ -1,4 +1,4 @@
-//! « Trombinoscope et fiches d'urgence » : `/web/documents/imprimes`. Une classe, un PDF. Le serveur vérifie les
+//! « Trombinoscope, cartes et fiches » : `/web/documents/imprimes`. Une classe, un PDF. Le serveur vérifie les
 //! droits élève par élève ; l'écran dit combien d'élèves ont été laissés de côté.
 
 use ent_web_api::Imprime;
@@ -8,20 +8,27 @@ use ent_web_ui::{
 use leptos::prelude::*;
 use leptos_meta::Title;
 
-use crate::noyau::coquille::use_droits;
+use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+
+#[derive(Clone, Copy)]
+enum Document {
+    Trombinoscope,
+    Cartes,
+    Fiches,
+}
 
 #[component]
 pub fn PageImprimes() -> impl IntoView {
     let droits = use_droits();
     let ctx = session::use_session();
     view! {
-        <Title text="Trombinoscope et fiches d'urgence"/>
+        <Title text="Trombinoscope, cartes et fiches"/>
         <EnTetePage
             surtitre="Documents".to_string()
-            titre="Trombinoscope et fiches d'urgence".to_string()
+            titre="Trombinoscope, cartes et fiches".to_string()
             sous_titre="Une classe, un PDF à imprimer.".to_string()
         />
         {move || match ctx.moi.get() {
@@ -37,12 +44,14 @@ pub fn PageImprimes() -> impl IntoView {
 
 #[component]
 fn Formulaire() -> impl IntoView {
+    let moteur = use_droits_moteur();
+    let nom = RwSignal::new(String::new());
     let classe = RwSignal::new(String::new());
     let contexte = RwSignal::new("sortie".to_string());
     let lien = RwSignal::new(None::<Imprime>);
     let erreur = RwSignal::new(None::<String>);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| ()));
-    let produire = move |fiches: bool| {
+    let produire = move |quoi: Document| {
         lien.set(None);
         let c = classe.get_untracked().trim().to_string();
         if c.is_empty() {
@@ -51,12 +60,13 @@ fn Formulaire() -> impl IntoView {
         }
         erreur.set(None);
         let ctx = contexte.get_untracked();
+        let debut = nom.get_untracked().trim().to_string();
         ecriture.lancer(async move {
             let api = session::client();
-            let r = if fiches {
-                api.fiches_urgence_pdf(&c, &ctx).await?
-            } else {
-                api.trombinoscope_pdf(&c).await?
+            let r = match quoi {
+                Document::Trombinoscope => api.trombinoscope_pdf(&c).await?,
+                Document::Cartes => api.cartes_eleves_pdf(&c, &debut).await?,
+                Document::Fiches => api.fiches_urgence_pdf(&c, &ctx).await?,
             };
             let message = if r.ecartes > 0 {
                 format!(
@@ -80,9 +90,15 @@ fn Formulaire() -> impl IntoView {
                 ("nuit".to_string(), "Une nuit sur place".to_string()),
             ]/>
         <div class="ui-barre-action">
-            <Bouton on_click=Callback::new(move |_| produire(false))>"Trombinoscope"</Bouton>
-            <Bouton on_click=Callback::new(move |_| produire(true))>"Fiches d'urgence"</Bouton>
+            <Bouton on_click=Callback::new(move |_| produire(Document::Trombinoscope))>"Trombinoscope"</Bouton>
+            <Bouton on_click=Callback::new(move |_| produire(Document::Fiches))>"Fiches d'urgence"</Bouton>
         </div>
+        {move || moteur.get().peut_imprimer_cartes().then(|| view! {
+            <ChampTexte id="im-nom" libelle="Carte à refaire : début du nom (facultatif)" valeur=nom/>
+            <div class="ui-barre-action">
+                <Bouton on_click=Callback::new(move |_| produire(Document::Cartes))>"Cartes d'élève"</Bouton>
+            </div>
+        })}
         <p class="texte-attenue">
             "Les photos refusées par les familles ne sont pas imprimées. Les fiches d'urgence sont confidentielles : \
              chaque impression est journalisée, détruisez-les après usage."

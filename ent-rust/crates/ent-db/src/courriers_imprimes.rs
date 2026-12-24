@@ -1,14 +1,28 @@
-//! Trombinoscope et fiches d'urgence imprimées. Aucun droit nouveau : la liste, la photo (droit à l'image, refus,
+//! Trombinoscope, cartes d'élève et fiches d'urgence imprimés. Aucun droit nouveau : la liste, la photo (droit à l'image, refus,
 //! mesures de protection) et la fiche d'urgence (cercle de soins, audience, journal) passent par les lectures
 //! existantes. L'impression est plus stricte que l'écran : un élève protégé n'apparaît sur aucun trombinoscope
 //! exporté, même pour la direction.
 
+use std::collections::HashMap;
+
+use ent_auth::Action;
 use uuid::Uuid;
 
 use crate::service::{EntDbError, PgEnt};
+use crate::tenant_tx::TenantTx;
+use crate::vie_scolaire::db;
 
 /// Une classe au plus par impression.
 pub const FICHES_MAX: usize = 45;
+
+pub struct CarteClasse {
+    pub nom: String,
+    pub prenom: String,
+    pub naissance: Option<chrono::NaiveDate>,
+    pub classe: String,
+    pub photo: Option<Vec<u8>>,
+    pub badge: Option<String>,
+}
 
 pub struct PortraitClasse {
     pub nom: String,
@@ -50,6 +64,68 @@ impl PgEnt {
             });
         }
         Ok(out)
+    }
+
+    /// Cartes d'élève d'une classe (ou des seuls noms commençant par `debut_nom`, pour une carte perdue). Réservé à
+    /// qui gère la scolarité. La photo suit les mêmes refus qu'à l'écran ; un élève protégé a sa carte, que seul
+    /// voit et imprime un acteur autorisé à le voir. Rend aussi l'année scolaire imprimée.
+    pub async fn cartes_eleves_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        classe: &str,
+        debut_nom: Option<&str>,
+    ) -> Result<(String, Vec<CarteClasse>), EntDbError> {
+        if !self
+            .a_action_etablissement(etab, acteur, role, Action::ElevesScolariteGerer)
+            .await?
+        {
+            return Err(EntDbError::Forbidden);
+        }
+        let jour = self.aujourdhui_etablissement(etab).await?;
+        let mut liste = self
+            .list_trombi_classe_for_actor(etab, acteur, role, classe, jour)
+            .await?;
+        if let Some(debut) = debut_nom.map(str::trim).filter(|d| !d.is_empty()) {
+            let debut = debut.to_lowercase();
+            liste.retain(|e| e.nom.to_lowercase().starts_with(&debut));
+        }
+        let ids: Vec<Uuid> = liste.iter().map(|e| e.eleve_id).collect();
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let details: Vec<(Uuid, Option<chrono::NaiveDate>, Option<String>)> = sqlx::query_as(
+            "SELECT id, date_naissance, numero_badge FROM ent_eleve
+              WHERE etablissement_id = $1 AND id = ANY($2)",
+        )
+        .bind(etab)
+        .bind(&ids)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let mut details: HashMap<_, _> = details.into_iter().map(|(i, n, b)| (i, (n, b))).collect();
+        let mut cartes = Vec::with_capacity(liste.len());
+        for e in liste {
+            let photo = match e.photo_key {
+                Some(_) => self
+                    .get_photo_eleve_bytes_for_actor(etab, acteur, role, e.eleve_id)
+                    .await
+                    .ok()
+                    .flatten(),
+                None => None,
+            };
+            let (naissance, badge) = details.remove(&e.eleve_id).unwrap_or_default();
+            cartes.push(CarteClasse {
+                nom: e.nom,
+                prenom: e.prenom,
+                naissance,
+                classe: classe.to_string(),
+                photo,
+                badge,
+            });
+        }
+        let annee = crate::discipline_d1::annee_scolaire(jour);
+        Ok((format!("{annee}-{}", annee + 1), cartes))
     }
 
     /// Fiches d'urgence d'une classe : chacune est autorisée et journalisée séparément. Les élèves dont l'acteur ne

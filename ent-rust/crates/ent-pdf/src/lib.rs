@@ -12,6 +12,8 @@
 //!   un `inflate` maison (`inflate`) ouvre les flux d'objets des PDF modernes.
 
 mod afm;
+mod carte;
+mod code128;
 mod compositions;
 mod doc;
 mod ecrit;
@@ -30,6 +32,7 @@ mod signatures;
 mod trombi;
 pub use signatures::{ajouter_page_signatures, ErreurSignatures};
 pub use trombi::{rendre_trombinoscope, Portrait};
+pub use carte::{rendre_cartes, CarteEleve};
 mod piece_flux;
 mod qr;
 pub mod releve;
