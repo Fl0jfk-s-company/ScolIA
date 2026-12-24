@@ -4,8 +4,9 @@
 use ent_types::demandes::{
     AjoutMembreDto, ClotureDto, CreationServiceDto, DecisionHseDto, DemandeFile, DepotDemandeDto,
     DepotHseDto, DossierDto, EnveloppeHseDto, EtatDemandeDto, GesteDto, Guichet, LienDto,
-    LigneCopiesDto, LigneHseDto, LigneRegistreDto, MaDemande, NouveauMessageDto, PreteDto,
-    ReglageNatureDto, ReglagesDemandesDto, ResultatDecisionHseDto, ValidationCopiesDto,
+    LigneCopiesDto, LigneHseDto, LigneRegistreDto, MaDemande, MesuresDto, NouveauMessageDto,
+    PreteDto, ReglageNatureDto, ReglageRegistreDto, ReglagesDemandesDto, ResultatDecisionHseDto,
+    ValidationCopiesDto,
 };
 use uuid::Uuid;
 
@@ -238,6 +239,28 @@ impl ApiClient {
     /// `GET /demandes/reglages`.
     pub async fn demandes_reglages(&self) -> Result<ReglagesDemandesDto, ApiError> {
         self.appel(Methode::Get, "/demandes/reglages", None).await
+    }
+
+    /// `PUT /demandes/{id}/mesures`.
+    pub async fn demandes_noter_mesures(&self, id: Uuid, texte: String) -> Result<(), ApiError> {
+        let corps = corps(&MesuresDto { texte })?;
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Put,
+                &format!("/demandes/{id}/mesures"),
+                Some(corps),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// `PUT /demandes/reglages/registre`.
+    pub async fn demandes_regler_registre(&self, r: &ReglageRegistreDto) -> Result<(), ApiError> {
+        let corps = corps(r)?;
+        let _: serde_json::Value = self
+            .appel(Methode::Put, "/demandes/reglages/registre", Some(corps))
+            .await?;
+        Ok(())
     }
 
     /// `PUT /demandes/reglages/natures/{code}`.

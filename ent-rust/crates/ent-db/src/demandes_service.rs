@@ -4,10 +4,10 @@
 //! Tout accès à une demande passe par la garde unique [`charger_pour_acces`] : ce module n'en crée pas d'autre.
 
 use crate::demandes::{
-    charger_pour_acces, Geste, Issue, Lien, RefusDemande, SourcesDemandes, Statut,
+    charger_pour_acces, Geste, Issue, Lien, QuotasDemandes, RefusDemande, SourcesDemandes, Statut,
 };
 use crate::demandes_catalogue as cat;
-use crate::demandes_echanges::{DocumentsAbsents, Fil, NouveauMessage};
+use crate::demandes_echanges::{ecrire_tx, DocumentsAbsents, Ecriture, Fil};
 use crate::demandes_files::{charger_graphe, jour_metier};
 use crate::demandes_routage::code_public;
 use crate::notif_modules::{notifier_comptes, Avis};
@@ -58,7 +58,7 @@ pub struct LigneRegistre {
     pub lieu: Option<String>,
     pub observations: Option<String>,
     pub suggestions: Option<String>,
-    /// Dernière réponse visible de l'agent : les mesures prises ou prévues.
+    /// Mesures prises ou prévues, saisies à part par le service.
     pub mesures: Option<String>,
     pub clos_le: Option<DateTime<Utc>>,
 }
@@ -306,8 +306,11 @@ impl PgEnt {
             return Err(RefusDemande::Introuvable);
         }
         let l: Vec<(Uuid, Option<Uuid>, String, String, i64, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT id, message_id, visibilite, mime, taille, cree_le FROM ent_dem_fichier
-              WHERE etablissement_id = $1 AND demande_id = $2 AND ($3 OR visibilite = 'demandeur') ORDER BY cree_le, id",
+            "SELECT f.id, f.message_id, f.visibilite, f.mime, f.taille, f.cree_le FROM ent_dem_fichier f
+              WHERE f.etablissement_id = $1 AND f.demande_id = $2 AND ($3 OR f.visibilite = 'demandeur')
+                AND NOT EXISTS (SELECT 1 FROM ent_dem_message m
+                                 WHERE m.etablissement_id = f.etablissement_id AND m.id = f.message_id AND m.masque_le IS NOT NULL)
+              ORDER BY f.cree_le, f.id",
         )
         .bind(etab)
         .bind(id)
@@ -391,63 +394,51 @@ impl PgEnt {
                 .map_err(|_| RefusDemande::Invalide("Ce fichier n'est pas accepté (PDF ou image, de taille raisonnable)."))?;
             valides.push((v.mime, v.extension, f.contenu.as_slice()));
         }
+        let texte = match texte.trim() {
+            "" if !valides.is_empty() => "Pièce jointe.",
+            t => t,
+        };
+        // Message et fichiers dans la même transaction : un échec du stockage ne laisse pas de message sans pièce.
+        self.limiter("demandes.echange", user_id, QuotasDemandes::depuis_env().geste).await?;
+        let role = Role::parse(role).ok_or(RefusDemande::Introuvable)?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let acces = charger_pour_acces(&mut tx, etab, user_id, role, sources, id, true).await?;
         if !valides.is_empty() {
-            let mut tx = TenantTx::begin(self.pool(), etab).await?;
-            // Contrôle du lien avant de compter : sans lien, 404 neutre.
-            charger_pour_acces(&mut tx, etab, user_id, Role::parse(role).ok_or(RefusDemande::Introuvable)?, sources, id, false).await?;
             let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_dem_fichier WHERE etablissement_id = $1 AND demande_id = $2")
                 .bind(etab)
                 .bind(id)
                 .fetch_one(&mut *tx)
                 .await?;
-            tx.commit().await?;
             if n + valides.len() as i64 > FICHIERS_PAR_DEMANDE {
                 return Err(RefusDemande::Invalide("Douze fichiers au plus par demande."));
             }
         }
-        let texte = match texte.trim() {
-            "" if !valides.is_empty() => "Pièce jointe.",
-            t => t,
-        };
         let fil = if interne { Fil::Interne } else { Fil::Demandeur };
-        let m = self
-            .ecrire_message_for_actor(
-                etab,
-                user_id,
-                role,
-                sources,
-                &DocumentsAbsents,
-                id,
-                NouveauMessage { fil, texte: texte.to_string(), pieces: vec![] },
+        let e = Ecriture { fil, texte, pieces: &[], corrige: None, complement: false };
+        let m = ecrire_tx(&mut tx, etab, user_id, &DocumentsAbsents, id, &acces, e).await?;
+        for (mime, ext, octets) in valides {
+            let fid = Uuid::new_v4();
+            let cle = ObjectStore::key_for(etab, "demandes", fid, ext);
+            sqlx::query(
+                "INSERT INTO ent_dem_fichier (id, etablissement_id, demande_id, message_id, visibilite, cle_objet, mime,
+                        taille, sha256, depose_par_personne_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
             )
+            .bind(fid)
+            .bind(etab)
+            .bind(id)
+            .bind(m.id)
+            .bind(if interne { "interne" } else { "demandeur" })
+            .bind(&cle)
+            .bind(mime)
+            .bind(octets.len() as i64)
+            .bind(ent_object::sha256_hex(octets))
+            .bind(acces.moi)
+            .execute(&mut *tx)
             .await?;
-        if !valides.is_empty() {
-            let mut tx = TenantTx::begin(self.pool(), etab).await?;
-            let moi = crate::demandes::personne_du_user(&mut tx, etab, user_id).await?;
-            for (mime, ext, octets) in valides {
-                let fid = Uuid::new_v4();
-                let cle = ObjectStore::key_for(etab, "demandes", fid, ext);
-                sqlx::query(
-                    "INSERT INTO ent_dem_fichier (id, etablissement_id, demande_id, message_id, visibilite, cle_objet, mime,
-                            taille, sha256, depose_par_personne_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
-                )
-                .bind(fid)
-                .bind(etab)
-                .bind(id)
-                .bind(m.id)
-                .bind(if interne { "interne" } else { "demandeur" })
-                .bind(&cle)
-                .bind(mime)
-                .bind(octets.len() as i64)
-                .bind(ent_object::sha256_hex(octets))
-                .bind(moi)
-                .execute(&mut *tx)
-                .await?;
-                let info = self.objet_put(&cle, octets).await?;
-                crate::objets::enregistrer_objet(&mut *tx, etab, &info, Some(mime)).await?;
-            }
-            tx.commit().await?;
+            let info = self.objet_put(&cle, octets).await?;
+            crate::objets::enregistrer_objet(&mut *tx, etab, &info, Some(mime)).await?;
         }
+        tx.commit().await?;
         Ok(m.id)
     }
 
@@ -485,20 +476,30 @@ impl PgEnt {
 
     /// Registre de santé et de sécurité au travail : consultable par **tout membre du personnel** (les fiches et les
     /// mesures prises). Les familles et les élèves n'y ont pas accès.
-    pub async fn registre_sst_for_actor(&self, etab: Uuid, role: &str) -> Result<Vec<LigneRegistre>, RefusDemande> {
+    pub async fn registre_sst_for_actor(&self, etab: Uuid, user_id: Uuid, role: &str) -> Result<Vec<LigneRegistre>, RefusDemande> {
         if !Role::parse(role).is_some_and(|r| r.is_staff()) {
             return Err(RefusDemande::Interdit);
         }
+        let direction = Role::parse(role) == Some(Role::Direction);
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let (nom_visible, _) = reglage_registre(&mut tx, etab).await?;
+        let moi: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_personne WHERE etablissement_id = $1 AND user_id = $2 LIMIT 1")
+            .bind(etab)
+            .bind(user_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        let moi = moi.map(|m| m.0);
+        let jour = jour_metier(&mut tx, etab).await?;
+        let g = charger_graphe(&mut tx, etab, jour).await?;
         #[allow(clippy::type_complexity)]
-        let l: Vec<(Uuid, String, String, Option<String>, Option<String>, Option<DateTime<Utc>>, Option<NaiveDate>, Option<String>, Option<String>, Option<String>, Option<DateTime<Utc>>)> =
+        let l: Vec<(Uuid, String, String, Option<String>, Option<String>, Option<DateTime<Utc>>, Option<NaiveDate>, Option<String>, Option<String>, Option<String>, Option<DateTime<Utc>>, Uuid, Option<Uuid>)> =
             sqlx::query_as(
                 "SELECT d.id, d.numero, d.statut, p.prenom, p.nom, d.depose_le,
                         (SELECT v.valeur_date FROM ent_dem_valeur v WHERE v.etablissement_id = d.etablissement_id AND v.demande_id = d.id AND v.champ_code = 'date_constat' LIMIT 1),
                         (SELECT v.valeur_texte FROM ent_dem_valeur v WHERE v.etablissement_id = d.etablissement_id AND v.demande_id = d.id AND v.champ_code = 'lieu' LIMIT 1),
                         d.texte,
                         (SELECT v.valeur_texte FROM ent_dem_valeur v WHERE v.etablissement_id = d.etablissement_id AND v.demande_id = d.id AND v.champ_code = 'suggestions' LIMIT 1),
-                        d.clos_le
+                        d.clos_le, d.file_id, d.demandeur_personne_id
                    FROM ent_dem_demande d
                    LEFT JOIN ent_personne p ON p.etablissement_id = d.etablissement_id AND p.id = d.demandeur_personne_id
                   WHERE d.etablissement_id = $1 AND d.nature_code = $2 AND d.statut NOT IN ('brouillon', 'annulee')
@@ -509,24 +510,26 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await?;
         let mut out = Vec::with_capacity(l.len());
-        for (id, numero, statut, prenom, nom, depose_le, date_constat, lieu, observations, suggestions, clos_le) in l {
-            // Mesures : la dernière réponse adressée au demandeur, écrite par quelqu'un d'autre que lui.
-            let mesures: Option<(String,)> = sqlx::query_as(
-                "SELECT m.texte FROM ent_dem_message m
-                   JOIN ent_dem_demande d ON d.etablissement_id = m.etablissement_id AND d.id = m.demande_id
-                  WHERE m.etablissement_id = $1 AND m.demande_id = $2 AND m.visibilite = 'demandeur' AND NOT m.texte_scelle
-                    AND m.masque_le IS NULL AND m.auteur_personne_id IS DISTINCT FROM d.demandeur_personne_id
-                  ORDER BY m.cree_le DESC LIMIT 1",
-            )
-            .bind(etab)
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?;
+        for (id, numero, statut, prenom, nom, depose_le, date_constat, lieu, observations, suggestions, clos_le, file_id, demandeur) in l {
+            let mesures: Option<(String,)> =
+                sqlx::query_as("SELECT mesures FROM ent_dem_sst_fiche WHERE etablissement_id = $1 AND demande_id = $2")
+                    .bind(etab)
+                    .bind(id)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+            // Nom masqué par réglage : la direction, le service et l'agent lui-même le lisent toujours.
+            let voit_nom = nom_visible
+                || direction
+                || moi.is_some_and(|m| demandeur == Some(m) || g.membres_hors(file_id, &[]).iter().any(|x| x.personne_id == m));
             out.push(LigneRegistre {
                 id,
                 numero,
                 statut,
-                agent: [prenom, nom].into_iter().flatten().collect::<Vec<_>>().join(" "),
+                agent: if voit_nom {
+                    [prenom, nom].into_iter().flatten().collect::<Vec<_>>().join(" ")
+                } else {
+                    "Nom non affiché".to_string()
+                },
                 depose_le,
                 date_constat,
                 lieu,
@@ -538,6 +541,116 @@ impl PgEnt {
         }
         tx.commit().await?;
         Ok(out)
+    }
+
+    /// Les mesures portées au registre pour une fiche, si l'acteur voit la demande.
+    pub async fn mesures_registre_for_actor(
+        &self,
+        etab: Uuid,
+        user_id: Uuid,
+        role: &str,
+        sources: &dyn SourcesDemandes,
+        id: Uuid,
+    ) -> Result<Option<String>, RefusDemande> {
+        self.lien_demande_for_actor(etab, user_id, role, sources, id).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let l: Option<(String,)> = sqlx::query_as("SELECT mesures FROM ent_dem_sst_fiche WHERE etablissement_id = $1 AND demande_id = $2")
+            .bind(etab)
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(l.map(|l| l.0))
+    }
+
+    /// Porte au registre les mesures prises ou prévues. Réservé au service ; le texte est lu par tout le personnel.
+    pub async fn noter_mesures_registre_for_actor(
+        &self,
+        etab: Uuid,
+        user_id: Uuid,
+        role: &str,
+        sources: &dyn SourcesDemandes,
+        id: Uuid,
+        texte: &str,
+    ) -> Result<(), RefusDemande> {
+        let texte = texte.trim();
+        if texte.is_empty() || texte.chars().count() > 2000 {
+            return Err(RefusDemande::Invalide("Décrivez les mesures en 2000 caractères au plus."));
+        }
+        if self.lien_demande_for_actor(etab, user_id, role, sources, id).await? != "traitant" {
+            return Err(RefusDemande::Interdit);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let r = sqlx::query(
+            "INSERT INTO ent_dem_sst_fiche (etablissement_id, demande_id, mesures, saisies_par_user_id)
+             SELECT etablissement_id, id, $3, $4 FROM ent_dem_demande
+              WHERE etablissement_id = $1 AND id = $2 AND nature_code = $5 AND purgee_le IS NULL
+             ON CONFLICT (etablissement_id, demande_id)
+             DO UPDATE SET mesures = EXCLUDED.mesures, saisies_par_user_id = EXCLUDED.saisies_par_user_id, maj_le = now()",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(texte)
+        .bind(user_id)
+        .bind(NATURE_RSST)
+        .execute(&mut *tx)
+        .await?;
+        if r.rows_affected() == 0 {
+            return Err(RefusDemande::Introuvable);
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Réglage du registre : (nom de l'agent visible de tout le personnel, mois de conservation).
+    pub async fn reglage_registre_for_actor(&self, etab: Uuid, user: Uuid, role: &str) -> Result<(bool, u32), RefusDemande> {
+        self.exiger_parametrer_demandes(etab, user, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let r = reglage_registre(&mut tx, etab).await?;
+        tx.commit().await?;
+        Ok(r)
+    }
+
+    pub async fn regler_registre_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        nom_visible: bool,
+        conservation_mois: u32,
+    ) -> Result<(), RefusDemande> {
+        self.exiger_parametrer_demandes(etab, user, role).await?;
+        if !(12..=240).contains(&conservation_mois) {
+            return Err(RefusDemande::Invalide("La conservation va de 12 à 240 mois."));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        sqlx::query(
+            "INSERT INTO ent_dem_sst_reglage (etablissement_id, nom_visible, conservation_mois, maj_par_user_id)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (etablissement_id)
+             DO UPDATE SET nom_visible = $2, conservation_mois = $3, maj_par_user_id = $4, maj_le = now()",
+        )
+        .bind(etab)
+        .bind(nom_visible)
+        .bind(conservation_mois as i32)
+        .bind(user)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Tâche de fond : purge de conservation des demandes de chaque établissement.
+    pub async fn purger_demandes_partout(&self) -> Result<u32, EntDbError> {
+        let etabs = etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("demandes_purge")).await?;
+        let mut n = 0;
+        for etab in etabs {
+            match self.purger_demandes_echues(etab).await {
+                Ok(r) => n += r.purgees,
+                Err(e) => tracing::warn!(error = %e, "demandes : purge non faite"),
+            }
+        }
+        Ok(n)
     }
 
     /// Membres d'une file avec leur nom et la règle qui les fait membres (réglages).
@@ -552,6 +665,16 @@ impl PgEnt {
         tx.commit().await?;
         Ok(l.into_iter().map(|(i, p, n)| (i, format!("{} {n}", p.unwrap_or_default()).trim().to_string())).collect())
     }
+}
+
+/// Réglage du registre santé et sécurité (défauts : nom affiché, 60 mois après clôture).
+pub(crate) async fn reglage_registre(conn: &mut PgConnection, etab: Uuid) -> Result<(bool, u32), RefusDemande> {
+    let l: Option<(bool, i32)> =
+        sqlx::query_as("SELECT nom_visible, conservation_mois FROM ent_dem_sst_reglage WHERE etablissement_id = $1")
+            .bind(etab)
+            .fetch_optional(conn)
+            .await?;
+    Ok(l.map_or((true, 60), |(v, m)| (v, m.unsigned_abs())))
 }
 
 /// Avis d'un fait de demande (message dans l'ENT, puis e-mail et téléphone selon les préférences). Appelé à la
@@ -579,7 +702,9 @@ pub(crate) async fn avis_demande(
     .bind(demande)
     .fetch_one(&mut *conn)
     .await?;
-    let personnes: Vec<Uuid> = if !vers_service {
+    // La personne visée n'est jamais prévenue, même membre du service ou attributaire (R-DM47).
+    let vises = if vers_service { crate::demandes_prise::vises_de(&mut *conn, etab, demande).await? } else { vec![] };
+    let mut personnes: Vec<Uuid> = if !vers_service {
         demandeur.into_iter().collect()
     } else if let Some(agent) = attribuee {
         sqlx::query_as::<_, (Uuid,)>("SELECT personne_id FROM ent_agent WHERE etablissement_id = $1 AND id = $2")
@@ -593,8 +718,9 @@ pub(crate) async fn avis_demande(
     } else {
         let jour = jour_metier(&mut *conn, etab).await?;
         let g = charger_graphe(&mut *conn, etab, jour).await?;
-        g.membres_hors(file_id, &[]).into_iter().map(|m| m.personne_id).collect()
+        g.membres_hors(file_id, &vises).into_iter().map(|m| m.personne_id).collect()
     };
+    personnes.retain(|p| !vises.contains(p));
     let comptes: Vec<(Uuid,)> = sqlx::query_as(
         "SELECT user_id FROM ent_personne WHERE etablissement_id = $1 AND id = ANY($2) AND user_id IS NOT NULL
             AND user_id IS DISTINCT FROM $3",

@@ -64,6 +64,11 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                     Ok(_) => {}
                     Err(e) => tracing::warn!("ouverture des démarches : {e}"),
                 }
+                match ent.purger_demandes_partout().await {
+                    Ok(n) if n > 0 => tracing::info!(demandes = n, "demandes échues purgées"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("purge des demandes : {e}"),
+                }
                 tokio::time::sleep(std::time::Duration::from_secs(600)).await;
             }
         });

@@ -61,6 +61,33 @@ fn valeur_affichee(champ: &str, valeur: &str) -> String {
 }
 
 #[component]
+fn Mesures(id: Uuid, actuelles: Option<String>, saisie: bool, ecriture: Ecriture) -> impl IntoView {
+    let texte = RwSignal::new(actuelles.clone().unwrap_or_default());
+    view! {
+        <section aria-labelledby="dos-mesures" class="classe-section">
+            <h2 id="dos-mesures">"Mesures au registre"</h2>
+            {if saisie {
+                view! {
+                    <Alerte niveau=Niveau::Info titre="Ce texte est lu par tout le personnel : aucune information médicale."/>
+                    <ZoneTexte id="dos-mesures-texte" libelle="Mesures prises ou prévues" valeur=texte/>
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                        let t = texte.get_untracked();
+                        if t.trim().is_empty() {
+                            return;
+                        }
+                        ecriture.lancer(async move {
+                            session::client().demandes_noter_mesures(id, t).await.map(|_| "Mesures portées au registre.".to_string())
+                        });
+                    })>"Porter au registre"</Bouton>
+                }.into_any()
+            } else {
+                view! { <p>{actuelles}</p> }.into_any()
+            }}
+        </section>
+    }
+}
+
+#[component]
 fn Dossier(d: DossierDto, ecriture: Ecriture) -> impl IntoView {
     let id = d.id;
     let version = d.version;
@@ -110,6 +137,9 @@ fn Dossier(d: DossierDto, ecriture: Ecriture) -> impl IntoView {
                 })}
             </div>
         </section>
+        {(d.peut_noter_mesures || d.mesures_registre.is_some()).then(|| view! {
+            <Mesures id=id actuelles=d.mesures_registre.clone() saisie=d.peut_noter_mesures ecriture=ecriture/>
+        })}
         <section aria-labelledby="dos-echanges" class="classe-section">
             <h2 id="dos-echanges">"Échanges"</h2>
             {if d.messages.is_empty() {

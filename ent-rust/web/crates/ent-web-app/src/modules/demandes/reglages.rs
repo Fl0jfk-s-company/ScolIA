@@ -1,7 +1,8 @@
 //! Réglage des demandes : démarches ouvertes et publics, services et membres.
 
 use ent_types::demandes::{
-    AjoutMembreDto, NatureReglageDto, ReglageNatureDto, ReglagesDemandesDto, ServiceDto,
+    AjoutMembreDto, NatureReglageDto, ReglageNatureDto, ReglageRegistreDto, ReglagesDemandesDto,
+    ServiceDto,
 };
 use ent_web_ui::{Bouton, ChampTexte, EnTetePage, Selection, Squelette, Taille, Variante};
 use leptos::prelude::*;
@@ -40,7 +41,10 @@ fn Reglages(r: ReglagesDemandesDto, ecriture: Ecriture) -> impl IntoView {
         natures,
         services,
         agents,
+        registre,
     } = r;
+    let nom_visible = RwSignal::new(registre.nom_visible);
+    let conservation = RwSignal::new(registre.conservation_mois.to_string());
     let choix_services: Vec<(String, String)> = services
         .iter()
         .map(|s| (s.code.clone(), s.libelle.clone()))
@@ -56,6 +60,21 @@ fn Reglages(r: ReglagesDemandesDto, ecriture: Ecriture) -> impl IntoView {
             <ul class="ui-liste" aria-label="Démarches">
                 {natures.into_iter().map(|n| view! { <LigneNature n=n services=choix_services.clone() ecriture=ecriture/> }).collect_view()}
             </ul>
+        </section>
+        <section aria-labelledby="reg-registre" class="classe-section">
+            <h2 id="reg-registre">"Registre santé et sécurité"</h2>
+            <label class="ui-case">
+                <input type="checkbox" prop:checked=move || nom_visible.get() on:change=move |ev| nom_visible.set(event_target_checked(&ev))/>
+                <span>"Afficher le nom de l'agent à tout le personnel (la direction et le service le voient toujours)"</span>
+            </label>
+            <ChampTexte id="reg-conservation" libelle="Conservation d'une fiche close, en mois (12 à 240)" valeur=conservation/>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                let Ok(conservation_mois) = conservation.get_untracked().trim().parse::<u32>() else { return };
+                let r = ReglageRegistreDto { nom_visible: nom_visible.get_untracked(), conservation_mois };
+                ecriture.lancer(async move {
+                    session::client().demandes_regler_registre(&r).await.map(|_| "Réglage du registre enregistré.".to_string())
+                });
+            })>"Enregistrer le réglage du registre"</Bouton>
         </section>
         <section aria-labelledby="reg-services" class="classe-section">
             <h2 id="reg-services">"Services"</h2>

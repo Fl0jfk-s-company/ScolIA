@@ -540,6 +540,22 @@ pub struct DossierDto {
     pub peut_cloturer: bool,
     pub peut_annuler: bool,
     pub peut_repondre: bool,
+    /// Fiche santé et sécurité : mesures portées au registre.
+    #[serde(default)]
+    pub mesures_registre: Option<String>,
+    #[serde(default)]
+    pub peut_noter_mesures: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MesuresDto {
+    pub texte: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReglageRegistreDto {
+    pub nom_visible: bool,
+    pub conservation_mois: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -628,6 +644,7 @@ pub struct ReglagesDemandesDto {
     pub natures: Vec<NatureReglageDto>,
     pub services: Vec<ServiceDto>,
     pub agents: Vec<AgentChoixDto>,
+    pub registre: ReglageRegistreDto,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -1521,7 +1521,11 @@ impl PgEnt {
 
         let final_ = apres.est_final();
         // Conservation : calculée à la clôture depuis la catégorie de la nature (§15.3), jour métier de l'établissement.
-        let conservation_mois = if final_ { nature(&ligne.nature_code).and_then(|n| n.conservation.duree_mois()) } else { None };
+        let mut conservation_mois = if final_ { nature(&ligne.nature_code).and_then(|n| n.conservation.duree_mois()) } else { None };
+        // Le registre santé et sécurité a sa propre durée, réglée par l'établissement.
+        if final_ && ligne.nature_code == crate::demandes_service::NATURE_RSST {
+            conservation_mois = Some(crate::demandes_service::reglage_registre(&mut tx, etab).await?.1);
+        }
         let (jour,): (NaiveDate,) = sqlx::query_as("SELECT ent_aujourdhui_etab($1, now())").bind(etab).fetch_one(&mut *tx).await?;
         let conservation = conservation_mois.and_then(|m| jour.checked_add_months(Months::new(m)));
         let (issue_code, decision) = match geste {
@@ -1628,6 +1632,34 @@ impl PgEnt {
         .await?;
         let mut rapport = RapportPurge { gelees_ignorees: gelees as u32, ..Default::default() };
         for (id, nature_code, version) in echues {
+            // Fichiers joints : l'objet d'abord (suppression idempotente), puis la ligne. Échec : on recommencera.
+            let cles: Vec<(String,)> = sqlx::query_as("SELECT cle_objet FROM ent_dem_fichier WHERE etablissement_id = $1 AND demande_id = $2")
+                .bind(etab)
+                .bind(id)
+                .fetch_all(&mut *tx)
+                .await?;
+            for (cle,) in cles {
+                self.objet_supprimer(&cle).await?;
+                crate::objets::marquer_objet_supprime(&mut *tx, etab, &cle).await?;
+            }
+            sqlx::query("DELETE FROM ent_dem_fichier WHERE etablissement_id = $1 AND demande_id = $2")
+                .bind(etab)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM ent_dem_sst_fiche WHERE etablissement_id = $1 AND demande_id = $2")
+                .bind(etab)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query(
+                "UPDATE ent_dem_message SET texte = 'Message effacé.', texte_scelle = false
+                  WHERE etablissement_id = $1 AND demande_id = $2",
+            )
+            .bind(etab)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
             sqlx::query("DELETE FROM ent_dem_valeur WHERE etablissement_id = $1 AND demande_id = $2")
                 .bind(etab)
                 .bind(id)

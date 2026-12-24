@@ -10,6 +10,7 @@ Branche `claude/project-thread-gpvgzb`, sans PR ouverte. Origine : usages bloqua
 - Page d'une demande (`/web/demandes/{id}`) : prise en charge, échanges, note interne, pièces jointes (stockage objet, lien court après contrôle d'accès), clôture avec issue.
 - Avis au service au dépôt, au demandeur à la réponse, à la prise et à la clôture.
 - Registre santé et sécurité (`/web/demandes/registre-sst`) : démarche `securite.signalement_rsst`, fiche refusée sans signature, lecture réservée au personnel.
+- Après relecture sécurité et RGPD : les mesures du registre sont saisies à part (jamais tirées des échanges) ; avertissement « aucune information médicale » avant le dépôt ; affichage du nom de l'agent et durée de conservation d'une fiche (60 mois par défaut) réglables ; une fiche ne se requalifie pas ; la purge de conservation tourne en tâche de fond et efface aussi messages, fichiers et mesures ; la personne visée n'est jamais prévenue ; message et fichiers écrits ensemble ; les fichiers d'un message masqué ne se téléchargent plus.
 - Données de démonstration : `ent-demo/src/charger_vie.rs` (`charger_demandes`).
 
 ## Écarts et limites

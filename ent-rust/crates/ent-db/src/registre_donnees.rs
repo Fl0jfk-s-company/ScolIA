@@ -898,6 +898,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_dem_repro_recurrence", "demandes", Portee::Etablissement).perso(),
     t("ent_dem_repro_site_reglage", "demandes", Portee::Etablissement),
     t("ent_dem_routage_regle", "demandes", Portee::Etablissement),
+    t("ent_dem_sst_fiche", "demandes", Portee::Etablissement).perso().export(),
+    t("ent_dem_sst_reglage", "demandes", Portee::Etablissement),
     t("ent_dem_valeur", "demandes", Portee::Etablissement).perso().export(),
     // Contre-revue du pilote (passe 6, M-B) : archive des devoirs de l'ancienne grille (classe, titre, date, auteur) : SANS
     // `eleve_id`, elle couvre tous les devoirs de l'établissement, publiés ou non. L'exporter livrerait à un élève les devoirs

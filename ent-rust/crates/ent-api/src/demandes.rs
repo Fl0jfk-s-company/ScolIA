@@ -23,7 +23,7 @@ use ent_types::demandes::{
     AgentChoixDto, AjoutMembreDto, ChampGuichet, ClotureDto, CreationServiceDto, DossierDto, EtapeDto, FichierDto,
     FichierEnvoiDto, InfoDto, LienDto, LigneRegistreDto, MessageDto, NatureReglageDto, NouveauMessageDto, RegleDto,
     ReglageNatureDto, ReglagesDemandesDto, ServiceDto, ChampDepot, DecisionHseDto, DemandeFile, DepotDemandeDto, DepotHseDto, EnveloppeHseDto, EtatDemandeDto, GesteDto,
-    Guichet, LigneCopiesDto, LigneHseDto, MaDemande, NatureGuichet, PreteDto, RaccourciGuichet, ResultatDecisionHseDto,
+    Guichet, LigneCopiesDto, LigneHseDto, MaDemande, MesuresDto, NatureGuichet, PreteDto, RaccourciGuichet, ResultatDecisionHseDto, ReglageRegistreDto,
     ValeurDepot, ValidationCopiesDto,
 };
 use uuid::Uuid;
@@ -51,6 +51,8 @@ pub fn routes() -> Router<AppState> {
         .route("/demandes/copies/{id}/prete", post(prete_copies))
         .route("/demandes/registre-sst", get(registre_sst))
         .route("/demandes/reglages", get(reglages))
+        .route("/demandes/reglages/registre", put(regler_registre))
+        .route("/demandes/{id}/mesures", put(noter_mesures))
         .route("/demandes/reglages/natures/{code}", put(regler_nature))
         .route("/demandes/reglages/services", post(creer_service))
         .route("/demandes/reglages/services/{id}/membres", post(ajouter_membre))
@@ -144,7 +146,9 @@ async fn guichet(State(s): State<AppState>, session: EntSession) -> Result<Json<
                 mots_cles: n.mots_cles.iter().map(|m| (*m).to_string()).collect(),
                 eleve_requis: n.eleve_requis,
                 role_traitant: n.role_traitant,
-                message_accueil: n.message_accueil,
+                message_accueil: n.message_accueil.or_else(|| {
+                    (n.code == ent_db::demandes_service::NATURE_RSST).then(|| AVERTISSEMENT_REGISTRE.to_string())
+                }),
                 delai_traitement_jours: n.delai_traitement_jours,
                 champs_obligatoires: n.champs_obligatoires,
                 champs: champs_de(n.code),
@@ -618,6 +622,12 @@ async fn dossier(State(s): State<AppState>, session: EntSession, Path(id): Path<
         .into_iter()
         .map(|(etape, le)| EtapeDto { etape, le })
         .collect();
+    let registre = base.nature_code == ent_db::demandes_service::NATURE_RSST;
+    let mesures_registre = if registre {
+        s.ent.mesures_registre_for_actor(etab, user, &role, &src, id).await.map_err(echec)?
+    } else {
+        None
+    };
     let finie = ent_db::demandes_service::est_terminee(&base.statut);
     let demandeur_seul = !service;
     Ok(Json(DossierDto {
@@ -643,6 +653,8 @@ async fn dossier(State(s): State<AppState>, session: EntSession, Path(id): Path<
         fichiers: fichiers.iter().filter(|f| f.message_id.is_none()).map(fichier_dto).collect(),
         etapes,
         cote_service: service,
+        mesures_registre,
+        peut_noter_mesures: registre && service,
     }))
 }
 
@@ -713,7 +725,7 @@ async fn lien_fichier(
 }
 
 async fn registre_sst(State(s): State<AppState>, session: EntSession) -> Result<Json<Vec<LigneRegistreDto>>, Echec> {
-    let l = s.ent.registre_sst_for_actor(session.etablissement_id, &session.role).await.map_err(echec)?;
+    let l = s.ent.registre_sst_for_actor(session.etablissement_id, session.user_id, &session.role).await.map_err(echec)?;
     Ok(Json(
         l.into_iter()
             .map(|l| LigneRegistreDto {
@@ -751,6 +763,12 @@ async fn reglages(State(s): State<AppState>, session: EntSession) -> Result<Json
         .reglages_demandes_for_actor(session.etablissement_id, session.user_id, &session.role)
         .await
         .map_err(echec)?;
+    let (nom_visible, conservation_mois) = s
+        .ent
+        .reglage_registre_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(echec)?;
+    let registre = ReglageRegistreDto { nom_visible, conservation_mois };
     Ok(Json(ReglagesDemandesDto {
         natures: r
             .natures
@@ -784,6 +802,7 @@ async fn reglages(State(s): State<AppState>, session: EntSession) -> Result<Json
             })
             .collect(),
         agents: r.agents.into_iter().map(|(id, nom)| AgentChoixDto { id, nom }).collect(),
+        registre,
     }))
 }
 
@@ -861,6 +880,35 @@ async fn ajouter_membre(
 async fn retirer_regle(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Result<StatusCode, Echec> {
     s.ent
         .retirer_regle_membre_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map_err(echec)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Affiché avant le dépôt d'une fiche : elle est lue par tout le personnel.
+const AVERTISSEMENT_REGISTRE: &str = "La fiche est lue par tout le personnel : n'y écrivez aucune information médicale ni le nom d'un élève ou d'un collègue.";
+
+async fn noter_mesures(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(c): Json<MesuresDto>,
+) -> Result<StatusCode, Echec> {
+    let src = sources(&s, &session).await?;
+    s.ent
+        .noter_mesures_registre_for_actor(session.etablissement_id, session.user_id, &session.role, &src, id, &c.texte)
+        .await
+        .map_err(echec)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn regler_registre(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(c): Json<ReglageRegistreDto>,
+) -> Result<StatusCode, Echec> {
+    s.ent
+        .regler_registre_for_actor(session.etablissement_id, session.user_id, &session.role, c.nom_visible, c.conservation_mois)
         .await
         .map_err(echec)?;
     Ok(StatusCode::NO_CONTENT)

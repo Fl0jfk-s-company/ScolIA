@@ -30,10 +30,10 @@ async fn t_ouverture_par_defaut_puis_parcours_complet() {
     assert!(ent.deposer_demande_for_actor(m.etab, m.prof.user, "prof", &src, d.clone()).await.is_err());
     d.valeurs.push(champ("signe", Valeur::Bool(true)));
     let e = ent.deposer_demande_for_actor(m.etab, m.prof.user, "prof", &src, d).await.expect("dépôt");
-    let registre = ent.registre_sst_for_actor(m.etab, "prof").await.expect("registre");
+    let registre = ent.registre_sst_for_actor(m.etab, m.prof.user, "prof").await.expect("registre");
     assert_eq!(registre.len(), 1);
     assert_eq!(registre[0].lieu.as_deref(), Some("Gymnase"));
-    assert!(ent.registre_sst_for_actor(m.etab, "parent").await.is_err());
+    assert!(ent.registre_sst_for_actor(m.etab, m.parent.user, "parent").await.is_err());
 
     // La direction répond avec un fichier puis termine ; le demandeur lit tout et télécharge.
     let srcd = ent.sources_demandes_for_actor(m.etab, dir.user, "direction", None).await.unwrap();
@@ -47,12 +47,38 @@ async fn t_ouverture_par_defaut_puis_parcours_complet() {
     ent.cloturer_demande_for_actor(m.etab, dir.user, "direction", &srcd, e.id, e.version, Issue::Traitee, None, vec![])
         .await
         .expect("clôture");
+    // Le registre n'affiche que les mesures saisies pour lui, jamais la réponse privée.
+    assert_eq!(ent.registre_sst_for_actor(m.etab, m.prof.user, "prof").await.unwrap()[0].mesures, None);
+    ent.noter_mesures_registre_for_actor(m.etab, dir.user, "direction", &srcd, e.id, "Dalle remplacée.").await.expect("mesures");
     let srcp = ent.sources_demandes_for_actor(m.etab, m.prof.user, "prof", None).await.unwrap();
+    assert!(ent.noter_mesures_registre_for_actor(m.etab, m.prof.user, "prof", &srcp, e.id, "x").await.is_err());
     let messages = ent.messages_for_actor(m.etab, m.prof.user, "prof", &srcp, e.id).await.unwrap();
     assert_eq!(messages.len(), 1, "la note interne reste au service");
     let fichiers = ent.fichiers_demande_for_actor(m.etab, m.prof.user, "prof", &srcp, e.id).await.unwrap();
     assert_eq!(fichiers.len(), 1);
-    assert_eq!(ent.registre_sst_for_actor(m.etab, "prof").await.unwrap()[0].mesures.as_deref(), Some("Dalle remplacée."));
+    assert_eq!(ent.registre_sst_for_actor(m.etab, m.prof.user, "prof").await.unwrap()[0].mesures.as_deref(), Some("Dalle remplacée."));
+    // Nom masqué par réglage : un collègue ne le lit plus, la direction et l'agent le lisent.
+    ent.regler_registre_for_actor(m.etab, dir.user, "direction", false, 60).await.expect("réglage");
+    assert_eq!(ent.registre_sst_for_actor(m.etab, m.cpe.user, "cpe").await.unwrap()[0].agent, "Nom non affiché");
+    assert_ne!(ent.registre_sst_for_actor(m.etab, m.prof.user, "prof").await.unwrap()[0].agent, "Nom non affiché");
+    // La purge n'efface rien avant l'échéance, puis efface messages, fichiers et mesures.
+    assert_eq!(ent.purger_demandes_echues(m.etab).await.expect("purge").purgees, 0);
+    sqlx::query("UPDATE ent_dem_demande SET conservation_jusqu_au = DATE '2000-01-01', version = version + 1 WHERE etablissement_id = $1 AND id = $2")
+        .bind(m.etab)
+        .bind(e.id)
+        .execute(ent.pool_verif())
+        .await
+        .expect("échéance");
+    assert_eq!(ent.purger_demandes_echues(m.etab).await.expect("purge").purgees, 1);
+    let (reste,): (i64,) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM ent_dem_fichier WHERE demande_id = $1) + (SELECT count(*) FROM ent_dem_sst_fiche WHERE demande_id = $1)
+              + (SELECT count(*) FROM ent_dem_message WHERE demande_id = $1 AND texte <> 'Message effacé.')",
+    )
+    .bind(e.id)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(reste, 0);
     // Un tiers ne voit rien.
     let autre = ent.sources_demandes_for_actor(m.etab, Uuid::new_v4(), "prof", None).await.unwrap();
     assert!(ent.fichiers_demande_for_actor(m.etab, Uuid::new_v4(), "prof", &autre, e.id).await.is_err());
