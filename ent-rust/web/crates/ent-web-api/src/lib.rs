@@ -130,6 +130,7 @@ mod alertes_suivi;
 mod appel_hors_ligne;
 mod automatismes;
 mod dispenses_presence;
+mod mot_classe;
 mod dossier_annuel;
 pub mod internat;
 pub mod internat_exercices;
@@ -201,6 +202,7 @@ pub use communication::{
     FilMessages, LibelleEleve, MessageFil, ModeleMessage, PieceMessage,
 };
 pub use communication_suivi::{FilNonTraite, LienAVerifier, NotificationRecue, ReglagePlageCalme};
+pub use mot_classe::{BilanMotDeClasse, MotDeClasseBody};
 pub use dispenses_presence::{
     CibleDispensePresence, DemandeDispensePresence, DispensePresence, ADRESSE_DISPENSES,
 };

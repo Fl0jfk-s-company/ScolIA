@@ -325,6 +325,10 @@ pub struct MotifAsdDto {
     pub libelle_famille: Option<String>,
     pub visible_famille: bool,
     pub actif: bool,
+    #[serde(default)]
+    pub piece_demandee: bool,
+    #[serde(default)]
+    pub sans_piece_jours: i16,
 }
 
 /// Nature de motif (liste fermée dont les cinq motifs de L131-8).

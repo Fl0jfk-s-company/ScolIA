@@ -10,9 +10,12 @@ use crate::vie_scolaire::db;
 use chrono::{NaiveDate, NaiveTime};
 use domain_eleve::{AutorisationSortie, RegimeCode, SortieCreneau};
 use ent_auth::Role;
-use ent_types::sorties::PermanenceAttenduDto;
+use ent_types::sorties::{PermanenceAttenduDto, PermanenceListeDto};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
+
+/// Jours acceptés de part et d'autre d'aujourd'hui.
+const JOURS_AUTOUR: i64 = 31;
 
 /// Ce que dit l'emploi du temps d'un élève ce jour-là, hors cours annulés.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -61,11 +64,15 @@ impl PgEnt {
         jour: NaiveDate,
         debut: NaiveTime,
         fin: NaiveTime,
-    ) -> Result<Vec<PermanenceAttenduDto>, EntDbError> {
+    ) -> Result<PermanenceListeDto, EntDbError> {
         // La liste couvre tout l'établissement : un professeur ne l'ouvre que s'il supervise l'appel.
         let droits = self.droits_appel(etab, acteur, role).await?;
         if !droits.faire || (!droits.tout && Role::parse(role) == Some(Role::Prof)) {
             return Err(EntDbError::Forbidden);
+        }
+        // La liste sert au jour même ou à la veille : pas de fouille dans le passé ni de calcul lointain.
+        if (jour - domain_eleve::horloge::jour_paris()).num_days().abs() > JOURS_AUTOUR {
+            return Err(EntDbError::SaisieInvalide("la liste se calcule à un mois près d'aujourd'hui"));
         }
         if fin <= debut {
             return Err(EntDbError::SaisieInvalide("l'heure de fin suit l'heure de début"));
@@ -181,8 +188,13 @@ impl PgEnt {
             }
         }
         out.sort_by(|a, b| a.classe.cmp(&b.classe).then_with(|| a.eleve_nom.cmp(&b.eleve_nom)));
+        // Élèves protégés : ni nom ni classe à qui n'a pas à les connaître, mais comptés.
+        let ids: Vec<Uuid> = out.iter().map(|e: &PermanenceAttenduDto| e.eleve_id).collect();
+        let caches = self.eleves_caches_au_tiers(etab, acteur, role, &ids).await?;
+        let non_affiches = caches.len();
+        out.retain(|e| !caches.contains(&e.eleve_id));
         out.truncate(300);
-        Ok(out)
+        Ok(PermanenceListeDto { eleves: out, non_affiches })
     }
 }
 

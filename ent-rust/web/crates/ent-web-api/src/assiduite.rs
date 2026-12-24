@@ -293,6 +293,22 @@ impl ApiClient {
             .await
     }
 
+    /// `GET /assiduite/motifs` : tous les motifs de l'établissement.
+    pub async fn motifs_etablissement(&self) -> Result<Vec<MotifAsdDto>, ApiError> {
+        self.appel(Methode::Get, "/assiduite/motifs", None).await
+    }
+
+    /// `PUT /assiduite/motifs/{id}`.
+    pub async fn modifier_motif(&self, motif: &MotifAsdDto) -> Result<MotifAsdDto, ApiError> {
+        let corps = serde_json::to_value(motif).unwrap_or_default();
+        self.appel(
+            Methode::Put,
+            &format!("/assiduite/motifs/{}", motif.id),
+            Some(corps),
+        )
+        .await
+    }
+
     /// `GET /assiduite/natures-motif` : les cinq motifs de L131-8 et les natures de classement.
     pub async fn natures_motif(&self) -> Result<Vec<NatureMotifDto>, ApiError> {
         self.appel(Methode::Get, "/assiduite/natures-motif", None)
@@ -332,7 +348,7 @@ impl ApiClient {
         jour: NaiveDate,
         debut: &str,
         fin: &str,
-    ) -> Result<Vec<ent_types::sorties::PermanenceAttenduDto>, ApiError> {
+    ) -> Result<ent_types::sorties::PermanenceListeDto, ApiError> {
         self.appel(
             Methode::Get,
             &format!("/vs/permanence/attendus?jour={jour}&debut={debut}:00&fin={fin}:00"),

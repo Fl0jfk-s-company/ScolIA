@@ -2422,6 +2422,7 @@ fn specs_domaine_assiduite_familles() -> Vec<Spec> {
         lire("assiduite-situation-accueil", "/assiduite/eleves/{eleve}/situation-accueil", GESTION_HORS_PROF, GESTION_HORS_PROF),
         lire("assiduite-sans-reponse", "/assiduite/relances/sans-reponse", GESTION_HORS_PROF, GESTION_HORS_PROF),
         lire("assiduite-numeros-faux", "/assiduite/contacts/numeros-faux", GESTION_HORS_PROF, GESTION_HORS_PROF),
+        lire("dispenses-habitude", "/assiduite/dispenses/habitude", GESTION_HORS_PROF, GESTION_HORS_PROF),
         lire("permanence-attendus", "/vs/permanence/attendus?jour=2026-09-07&debut=10:00:00&fin=11:00:00", GESTION_HORS_PROF, GESTION_HORS_PROF),
         lire("sorties-accords-a-revoir", "/vs/sorties/autorisations/a-revoir", GESTION_HORS_PROF, GESTION_HORS_PROF),
         lire("sorties-accord-eleve", "/vs/sorties/autorisations/{eleve}", GESTION_HORS_PROF, GESTION_HORS_PROF),

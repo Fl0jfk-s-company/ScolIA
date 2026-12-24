@@ -63,3 +63,12 @@ pub struct PermanenceAttenduDto {
     pub classe: Option<String>,
     pub raison: String,
 }
+
+/// Réponse de `GET /vs/permanence/attendus`. `non_affiches` : élèves attendus dont la fiche est protégée et que
+/// la personne n'a pas à connaître ; leur nombre est dit pour que le compte reste juste.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PermanenceListeDto {
+    pub eleves: Vec<PermanenceAttenduDto>,
+    #[serde(default)]
+    pub non_affiches: usize,
+}

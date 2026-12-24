@@ -154,6 +154,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("assiduite/statistiques") view=modules::assiduite_vs::statistiques::PageStatistiquesAssiduite/>
                         <Route path=path!("assiduite/dispenses") view=modules::assiduite_vs::dispenses::PageDispensesPresence/>
                         <Route path=path!("assiduite/permanence") view=modules::assiduite_vs::permanence::PagePermanence/>
+                        <Route path=path!("assiduite/motifs") view=modules::assiduite_vs::motifs::PageMotifsAbsence/>
                         <Route path=path!("assiduite/sorties") view=modules::assiduite_vs::accords_sortie::PageAccordsSortie/>
                         <Route path=path!("assiduite/boursiers") view=modules::assiduite_vs::boursiers::PageAbsencesBoursiers/>
                         <Route path=path!("assiduite/retards") view=modules::assiduite_vs::retards::PageRetards/>
@@ -301,6 +302,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("bourses/aides") view=modules::bourses::PageAidesLocales/>
                     <Route path=path!("messages") view=modules::messagerie::PageMessages/>
                     <Route path=path!("messages/nouveau") view=modules::messagerie::PageNouveauMessage/>
+                    <Route path=path!("messages/mot-classe") view=modules::messagerie::PageMotDeClasse/>
                     <Route path=path!("messages/non-traites") view=modules::messagerie_suivi::PageNonTraites/>
                     <Route path=path!("messages/liens-a-verifier") view=modules::messagerie_suivi::PageLiensAVerifier/>
                     <Route path=path!("parametres/messagerie") view=modules::messagerie_suivi::PagePlageCalme/>

@@ -8,10 +8,12 @@ mod boite;
 mod fichiers;
 mod fil;
 pub mod modele;
+mod mot_classe;
 mod nouveau;
 
 pub use boite::PageMessages;
 pub use fil::PageConversation;
+pub use mot_classe::PageMotDeClasse;
 pub use nouveau::PageNouveauMessage;
 
 use ent_web_api::ApiError;

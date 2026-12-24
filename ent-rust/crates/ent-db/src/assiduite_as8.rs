@@ -371,6 +371,31 @@ impl PgEnt {
 
     /// Matières et cours de la classe d'un élève, à proposer pour une dispense ou une demande : la vie scolaire et la
     /// direction, ou la famille et l'élève pour leur enfant. Aucun nom de professeur.
+    /// Réponse habituelle de l'établissement à « l'élève reste-t-il en cours ? » : à partir de combien de jours
+    /// une dispense propose « dispensé de venir » (0 : jamais). Une proposition, que la personne change.
+    pub async fn dispense_habitude_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<i64, EntDbError> {
+        if !self
+            .a_action_etablissement(etab, acteur, role, Action::AppelCorriger)
+            .await?
+        {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        Ok(crate::structure_etab::structure::parametre(
+            &mut tx,
+            etab,
+            "dispense.dispense_de_venir_a_partir_de_jours",
+        )
+        .await?
+        .as_i64()
+        .unwrap_or(0))
+    }
+
     pub async fn dispense_cibles_for_actor(
         &self,
         etab: Uuid,

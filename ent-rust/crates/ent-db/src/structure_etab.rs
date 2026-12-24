@@ -733,6 +733,15 @@ pub fn registre() -> Vec<DefinitionParam> {
             socle_proprietaire: 12,
         },
         DefinitionParam {
+            cle: "dispense.dispense_de_venir_a_partir_de_jours",
+            libelle: "Une dispense d'au moins tant de jours propose « dispensé de venir » (0 : jamais)",
+            type_param: TypeParam::Entier,
+            min: Some(0),
+            max: Some(365),
+            defaut: json!(0),
+            socle_proprietaire: 12,
+        },
+        DefinitionParam {
             cle: "edt.heure_message_veille",
             libelle: "Heure du message de la veille (changements d'emploi du temps du lendemain matin)",
             type_param: TypeParam::Heure,

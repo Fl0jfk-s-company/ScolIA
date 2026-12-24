@@ -689,6 +689,7 @@ pub fn router() -> Router<AppState> {
         .route("/messages/fils/{id}/lu", post(marquer_fil_lu))
         // M7a : mots du carnet et prise de connaissance signée (§18).
         .route("/messages/mots", post(ecrire_mot))
+        .route("/messages/mots/classe", post(ecrire_mot_classe))
         // M9a : départ d'un personnel, redistribution de ses fils (MSG-182, direction).
         .route("/messagerie/departs/{user_id}/fils", get(proposer_redistribution_depart))
         .route("/messagerie/departs/{user_id}/redistribuer", post(redistribuer_fils_depart))
@@ -10394,6 +10395,49 @@ struct EcrireMotBody {
     signature_des_deux: bool,
     #[serde(default)]
     responsables_seulement: bool,
+}
+
+#[derive(Deserialize)]
+struct EcrireMotClasseBody {
+    eleve_ids: Vec<Uuid>,
+    #[serde(rename = "type")]
+    type_mot: String,
+    categorie: Option<String>,
+    corps: String,
+    #[serde(default)]
+    signature_requise: bool,
+    #[serde(default)]
+    signature_des_deux: bool,
+    #[serde(default)]
+    responsables_seulement: bool,
+}
+
+/// EQ097 : le même mot pour une classe ou un groupe, un mot par élève.
+async fn ecrire_mot_classe(
+    State(state): State<AppState>,
+    session: EntSession,
+    Json(b): Json<EcrireMotClasseBody>,
+) -> Result<(StatusCode, Json<ent_db::MotDeClasse>), (StatusCode, String)> {
+    let bilan = state
+        .ent
+        .ecrire_mot_classe_for_actor(
+            &session.role,
+            ent_db::EcrireMot {
+                etablissement_id: session.etablissement_id,
+                eleve_id: Uuid::nil(),
+                actor_user_id: session.user_id,
+                type_mot: b.type_mot,
+                categorie: b.categorie,
+                corps: b.corps,
+                signature_requise: b.signature_requise,
+                signature_des_deux: b.signature_des_deux,
+                responsables_seulement: b.responsables_seulement,
+            },
+            &b.eleve_ids,
+        )
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(bilan)))
 }
 
 /// MSG-241 : écrire un mot au carnet (un par foyer de l'élève). Droit « suivi.eleve » sur l'élève relu côté service.

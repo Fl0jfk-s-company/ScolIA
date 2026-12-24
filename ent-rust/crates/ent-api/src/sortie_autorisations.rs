@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
 use ent_types::sorties::{
-    AutorisationARevoirDto, AutorisationFicheDto, EnregistrerAutorisationBody, PermanenceAttenduDto,
+    AutorisationARevoirDto, AutorisationFicheDto, EnregistrerAutorisationBody, PermanenceListeDto,
 };
 use chrono::{NaiveDate, NaiveTime};
 use serde::Deserialize;
@@ -78,7 +78,7 @@ async fn permanence(
     State(state): State<AppState>,
     session: EntSession,
     Query(h): Query<Heure>,
-) -> Res<Json<Vec<PermanenceAttenduDto>>> {
+) -> Res<Json<PermanenceListeDto>> {
     state
         .ent
         .permanence_attendus_for_actor(

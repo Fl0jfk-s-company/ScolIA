@@ -76,14 +76,20 @@ pub fn PagePermanence() -> impl IntoView {
             (None, _) => ().into_any(),
             (Some(_), None) => view! { <Squelette lignes=5 libelle="Calcul de la liste…"/> }.into_any(),
             (Some(_), Some(Err(e))) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
-            (Some(_), Some(Ok(l))) if l.is_empty() => view! {
+            (Some(_), Some(Ok(l))) if l.eleves.is_empty() && l.non_affiches == 0 => view! {
                 <EtatVide titre="Personne à attendre" message="Aucun élève sans cours à cette heure selon l'emploi du temps."/>
             }.into_any(),
             (Some((d, f)), Some(Ok(l))) => view! {
-                <ListeAppel eleves=l debut=d fin=f ecriture=ecriture/>
+                {(l.non_affiches > 0).then(|| view! { <p role="alert">{phrase_non_affiches(l.non_affiches)}</p> })}
+                <ListeAppel eleves=l.eleves debut=d fin=f ecriture=ecriture/>
             }.into_any(),
         }}
     }
+}
+
+/// Le surveillant doit savoir qu'il lui manque quelqu'un à compter.
+pub fn phrase_non_affiches(n: usize) -> String {
+    format!("{n} élève(s) non affiché(s) : fiche protégée. Comptez-les et voyez la vie scolaire.")
 }
 
 #[component]
