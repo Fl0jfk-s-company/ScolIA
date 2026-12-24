@@ -255,6 +255,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("documents/courrier") view=modules::registre_courrier::PageRegistreCourrier/>
                     <Route path=path!("appel") view=modules::appel::PageAppel/>
                     <Route path=path!("classes") view=modules::classes::PageClasses/>
+                    <Route path=path!("ecoles") view=modules::ecole::PageEcoles/>
                     <Route path=path!("classes/:id") view=modules::classes::PageClasse/>
                     <Route path=path!("mes-classes") view=modules::classes::PageMesClasses/>
                     <Route path=path!("vie-scolaire") view=modules::vie_scolaire::PageVieScolaire/>
@@ -528,6 +529,11 @@ pub fn App() -> impl IntoView {
                         // Socle 21, lot V16 : enseignements externes et contrôle du baccalauréat.
                         <Route path=path!("evaluations/externes") view=modules::evaluations_externes::PageExternes/>
                         <Route path=path!("evaluations/controle-bac") view=modules::evaluations_externes::PageControleBac/>
+                        <Route path=path!("appel-ecole") view=modules::ecole::appel::PageAppelEcole/>
+                        <Route path=path!("cahier-journal") view=modules::ecole::suivi::PageCahierJournalEcole/>
+                        <Route path=path!("livret-ecole") view=modules::ecole::suivi::PageLivretEcole/>
+                        <Route path=path!("equipe-ecole") view=modules::ecole::equipe::PageEquipeEcole/>
+                        <Route path=path!("ecole-commune") view=modules::ecole::suivi::PageCommuneOnde/>
                         <Route path=path!("referentiel") view=modules::referentiel_admin::PageReferentiel/>
                         <Route path=path!("referentiel/annees") view=modules::referentiel_admin::PageAnnees/>
                         <Route path=path!("referentiel/structure") view=modules::referentiel_admin::PageStructure/>

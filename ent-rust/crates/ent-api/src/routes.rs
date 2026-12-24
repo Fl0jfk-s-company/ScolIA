@@ -777,6 +777,27 @@ pub fn router() -> Router<AppState> {
         .route("/repas/consignes", get(consignes_du_jour_repas))
         // Socle 40, lot R1 : droit au repas (services, formules, non-repas, calendrier des droits).
         .route("/eleves/{id}/repas/droits", get(droits_repas_eleve))
+        .route("/ecoles", get(list_ecoles_e0).post(poser_ecole_e0))
+        .route("/ecoles/classes/{classe}/cahier-journal/{jour}", get(lire_cahier_journal_e2).put(ecrire_cahier_journal_e2))
+        .route("/ecoles/cahier-journal/{id}/viser", post(viser_cahier_journal_e2))
+        .route("/ecoles/cahier-journal/{id}/rouvrir", post(rouvrir_cahier_journal_e2))
+        .route("/ecoles/livret/{annee}/{eleve}/{periode}", get(lire_livret_e3))
+        .route("/ecoles/livret/{annee}/{eleve}/{periode}/positions", put(positionner_livret_e3))
+        .route("/ecoles/livret/{annee}/{eleve}/{periode}/appreciation", put(apprecier_livret_e3))
+        .route("/ecoles/livret/{annee}/{eleve}/{periode}/viser", post(viser_livret_e3))
+        .route("/ecoles/livret/{annee}/{eleve}/{periode}/rouvrir", post(rouvrir_livret_e3))
+        .route("/ecoles/onde/{site}/{nature}", get(exporter_onde_ecole_e4))
+        .route("/ecoles/classes/{classe}/equipe", get(lister_equipe_classe_e5).post(affecter_equipe_classe_e5))
+        .route("/ecoles/equipe/{id}/annuler", post(annuler_equipe_classe_e5))
+        .route("/ecoles/commune/{site}/convention", get(lire_convention_commune_e6).put(poser_convention_commune_e6))
+        .route("/ecoles/commune/{site}/liste", get(liste_commune_e6))
+        .route("/ecoles/appels", post(ouvrir_appel_ecole_e1))
+        .route("/ecoles/appels/{id}", get(lire_appel_ecole_e1))
+        .route("/ecoles/appels/{id}/lignes", post(saisir_appel_ecole_e1))
+        .route("/ecoles/appels/{id}/cloturer", post(cloturer_appel_ecole_e1))
+        .route("/ecoles/appels/{id}/rouvrir", post(rouvrir_appel_ecole_e1))
+        .route("/eleves/{id}/ecole/absences", get(absences_ecole_e1))
+        .route("/classes/{classe}/niveaux-ecole", get(list_classe_niveaux_e0).put(poser_classe_niveaux_e0))
         .route("/repas/points-service", get(list_points_service_repas).post(poser_point_service_repas))
         .route("/repas/services/{id}/horaires", post(poser_horaires_service_repas))
         .route("/repas/formules", get(list_formules_repas).post(poser_formule_repas))
@@ -13972,4 +13993,418 @@ async fn delete_etablissement_domaine(
     } else {
         Err((StatusCode::NOT_FOUND, "domaine introuvable".into()))
     }
+}
+
+// ── Socle 50 (premier degré), lot E50-0 : profil d'école et niveaux d'une classe ──────────────────────────────
+
+async fn list_ecoles_e0(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Result<Json<Vec<ent_db::EcoleProfil>>, (StatusCode, String)> {
+    Ok(Json(state.ent.ecoles_lister(session.etablissement_id, &session.role).await.map_err(map_db)?))
+}
+
+async fn poser_ecole_e0(
+    State(state): State<AppState>,
+    session: EntSession,
+    Json(b): Json<ent_db::EcoleProfilSaisi>,
+) -> Result<Json<ent_db::EcoleProfil>, (StatusCode, String)> {
+    Ok(Json(
+        state.ent.ecole_profil_poser_for_actor(session.etablissement_id, &session.role, b).await.map_err(map_db)?,
+    ))
+}
+
+async fn list_classe_niveaux_e0(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<ent_db::ClasseNiveau>>, (StatusCode, String)> {
+    Ok(Json(state.ent.classe_niveaux_lister(session.etablissement_id, &session.role, id).await.map_err(map_db)?))
+}
+
+#[derive(Debug, Deserialize)]
+struct ClasseNiveauxBody {
+    niveau_ids: Vec<Uuid>,
+}
+
+async fn poser_classe_niveaux_e0(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ClasseNiveauxBody>,
+) -> Result<Json<Vec<ent_db::ClasseNiveau>>, (StatusCode, String)> {
+    Ok(Json(
+        state
+            .ent
+            .classe_niveaux_poser_for_actor(session.etablissement_id, &session.role, id, &b.niveau_ids)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+// ── Socle 50, lot E50-1 : appel par demi-journée ─────────────────────────────────────────────────────────────
+
+#[derive(Debug, Deserialize)]
+struct OuvrirAppelEcoleBody {
+    classe_id: Uuid,
+    jour: NaiveDate,
+    demi_journee: String,
+}
+
+async fn ouvrir_appel_ecole_e1(
+    State(state): State<AppState>,
+    session: EntSession,
+    Json(b): Json<OuvrirAppelEcoleBody>,
+) -> Result<Json<ent_db::AppelEcole>, (StatusCode, String)> {
+    Ok(Json(
+        state
+            .ent
+            .ecole_appel_ouvrir_for_actor(
+                session.etablissement_id,
+                &session.role,
+                session.user_id,
+                b.classe_id,
+                b.jour,
+                &b.demi_journee,
+            )
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn lire_appel_ecole_e1(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ent_db::AppelEcole>, (StatusCode, String)> {
+    Ok(Json(state.ent.ecole_appel_lire(session.etablissement_id, &session.role, id).await.map_err(map_db)?))
+}
+
+#[derive(Debug, Deserialize)]
+struct SaisirAppelEcoleBody {
+    lignes: Vec<ent_db::LigneAppelSaisie>,
+}
+
+async fn saisir_appel_ecole_e1(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<SaisirAppelEcoleBody>,
+) -> Result<Json<ent_db::AppelEcole>, (StatusCode, String)> {
+    Ok(Json(
+        state
+            .ent
+            .ecole_appel_saisir_for_actor(session.etablissement_id, &session.role, session.user_id, id, &b.lignes)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn cloturer_appel_ecole_e1(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ent_db::AppelEcole>, (StatusCode, String)> {
+    Ok(Json(
+        state
+            .ent
+            .ecole_appel_cloturer_for_actor(session.etablissement_id, &session.role, session.user_id, id)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+struct RouvrirAppelEcoleBody {
+    motif: String,
+}
+
+async fn rouvrir_appel_ecole_e1(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<RouvrirAppelEcoleBody>,
+) -> Result<Json<ent_db::AppelEcole>, (StatusCode, String)> {
+    Ok(Json(
+        state
+            .ent
+            .ecole_appel_rouvrir_for_actor(session.etablissement_id, &session.role, session.user_id, id, &b.motif)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn absences_ecole_e1(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Query(q): Query<JourQuery>,
+) -> Result<Json<ent_db::CompteAbsences>, (StatusCode, String)> {
+    let jour = q.jour.unwrap_or_else(domain_eleve::horloge::jour_paris);
+    Ok(Json(state.ent.ecole_absences_compter(session.etablissement_id, &session.role, id, jour).await.map_err(map_db)?))
+}
+
+// ── Socle 50, lot E50-2 : cahier journal ─────────────────────────────────────────────────────────────────────
+
+async fn lire_cahier_journal_e2(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path((classe, jour)): Path<(Uuid, NaiveDate)>,
+) -> Result<Json<Option<ent_db::PageCahierJournal>>, (StatusCode, String)> {
+    Ok(Json(state.ent.ecole_cahier_journal_lire(session.etablissement_id, &session.role, session.user_id, classe, jour).await.map_err(map_db)?))
+}
+
+#[derive(Debug, Deserialize)]
+struct EcrireCahierJournalBody {
+    entrees: Vec<ent_db::EntreeCahierSaisie>,
+}
+
+async fn ecrire_cahier_journal_e2(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path((classe, jour)): Path<(Uuid, NaiveDate)>,
+    Json(b): Json<EcrireCahierJournalBody>,
+) -> Result<Json<ent_db::PageCahierJournal>, (StatusCode, String)> {
+    Ok(Json(
+        state
+            .ent
+            .ecole_cahier_journal_ecrire_for_actor(session.etablissement_id, &session.role, session.user_id, classe, jour, &b.entrees)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn viser_cahier_journal_e2(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ent_db::PageCahierJournal>, (StatusCode, String)> {
+    Ok(Json(
+        state.ent.ecole_cahier_journal_viser_for_actor(session.etablissement_id, &session.role, session.user_id, id).await.map_err(map_db)?,
+    ))
+}
+
+async fn rouvrir_cahier_journal_e2(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ent_db::PageCahierJournal>, (StatusCode, String)> {
+    Ok(Json(state.ent.ecole_cahier_journal_rouvrir_for_actor(session.etablissement_id, &session.role, id).await.map_err(map_db)?))
+}
+
+// ── Socle 50, lot E50-3 : livret scolaire du premier degré ───────────────────────────────────────────────────
+
+async fn lire_livret_e3(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path((annee, eleve, periode)): Path<(Uuid, Uuid, String)>,
+) -> Result<Json<ent_db::LivretPeriode>, (StatusCode, String)> {
+    Ok(Json(state.ent.ecole_livret_lire(session.etablissement_id, &session.role, session.user_id, annee, eleve, &periode).await.map_err(map_db)?))
+}
+
+#[derive(Debug, Deserialize)]
+struct PositionsLivretBody {
+    positions: Vec<ent_db::PositionLivret>,
+}
+
+async fn positionner_livret_e3(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path((annee, eleve, periode)): Path<(Uuid, Uuid, String)>,
+    Json(b): Json<PositionsLivretBody>,
+) -> Result<Json<ent_db::LivretPeriode>, (StatusCode, String)> {
+    Ok(Json(
+        state
+            .ent
+            .ecole_livret_positionner_for_actor(session.etablissement_id, &session.role, session.user_id, annee, eleve, &periode, &b.positions)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+struct AppreciationLivretBody {
+    appreciation: String,
+}
+
+async fn apprecier_livret_e3(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path((annee, eleve, periode)): Path<(Uuid, Uuid, String)>,
+    Json(b): Json<AppreciationLivretBody>,
+) -> Result<Json<ent_db::LivretPeriode>, (StatusCode, String)> {
+    Ok(Json(
+        state
+            .ent
+            .ecole_livret_apprecier_for_actor(session.etablissement_id, &session.role, session.user_id, annee, eleve, &periode, &b.appreciation)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn viser_livret_e3(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path((annee, eleve, periode)): Path<(Uuid, Uuid, String)>,
+) -> Result<Json<ent_db::LivretPeriode>, (StatusCode, String)> {
+    Ok(Json(
+        state
+            .ent
+            .ecole_livret_viser_for_actor(session.etablissement_id, &session.role, session.user_id, annee, eleve, &periode)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn rouvrir_livret_e3(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path((annee, eleve, periode)): Path<(Uuid, Uuid, String)>,
+) -> Result<Json<ent_db::LivretPeriode>, (StatusCode, String)> {
+    Ok(Json(
+        state.ent.ecole_livret_rouvrir_for_actor(session.etablissement_id, &session.role, annee, eleve, &periode).await.map_err(map_db)?,
+    ))
+}
+
+// ── Socle 50, lot E50-4 : export ONDE ────────────────────────────────────────────────────────────────────────
+
+#[derive(Debug, Deserialize)]
+struct OndeEcoleQuery {
+    du: Option<NaiveDate>,
+    au: Option<NaiveDate>,
+}
+
+/// Les admissions et radiations portent sur une période : sans date de début, un export d'un seul jour
+/// paraîtrait vide et sans anomalie. Les effectifs sont une photo à la date `au`.
+fn debut_export_onde(nature: &str, du: Option<NaiveDate>, au: NaiveDate) -> Result<NaiveDate, (StatusCode, String)> {
+    match du {
+        Some(du) => Ok(du),
+        None if nature == "effectifs" => Ok(au),
+        None => Err((StatusCode::BAD_REQUEST, "date de début « du » obligatoire pour les admissions et les radiations".into())),
+    }
+}
+
+#[cfg(test)]
+mod tests_export_onde {
+    use super::*;
+
+    #[test]
+    fn debut_obligatoire_pour_les_mouvements() {
+        let au = NaiveDate::from_ymd_opt(2026, 12, 22).unwrap();
+        let du = NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
+        assert_eq!(debut_export_onde("effectifs", None, au), Ok(au));
+        assert_eq!(debut_export_onde("admissions", Some(du), au), Ok(du));
+        assert!(debut_export_onde("admissions", None, au).is_err());
+        assert!(debut_export_onde("radiations", None, au).is_err());
+    }
+}
+
+async fn exporter_onde_ecole_e4(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path((site, nature)): Path<(Uuid, String)>,
+    Query(q): Query<OndeEcoleQuery>,
+) -> Result<Json<ent_db::ExportOnde>, (StatusCode, String)> {
+    let au = q.au.unwrap_or_else(domain_eleve::horloge::jour_paris);
+    let du = debut_export_onde(&nature, q.du, au)?;
+    Ok(Json(
+        state
+            .ent
+            .ecole_onde_exporter_for_actor(session.etablissement_id, &session.role, session.user_id, site, &nature, du, au)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+// ── Socle 50, lot E50-5 : équipe d'une classe (portée « ma classe ») ─────────────────────────────────────────
+
+async fn lister_equipe_classe_e5(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(classe): Path<Uuid>,
+) -> Result<Json<Vec<ent_db::MembreEquipeClasse>>, (StatusCode, String)> {
+    Ok(Json(state.ent.ecole_equipe_lister(session.etablissement_id, &session.role, classe).await.map_err(map_db)?))
+}
+
+async fn affecter_equipe_classe_e5(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(classe): Path<Uuid>,
+    Json(b): Json<ent_db::MembreEquipeSaisi>,
+) -> Result<Json<ent_db::MembreEquipeClasse>, (StatusCode, String)> {
+    Ok(Json(
+        state
+            .ent
+            .ecole_equipe_affecter_for_actor(session.etablissement_id, &session.role, session.user_id, classe, b)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn annuler_equipe_classe_e5(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    state.ent.ecole_equipe_annuler_for_actor(session.etablissement_id, &session.role, session.user_id, id).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ── Socle 50, lot E50-6 : relation avec la commune ───────────────────────────────────────────────────────────
+
+async fn lire_convention_commune_e6(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(site): Path<Uuid>,
+) -> Result<Json<Option<ent_db::ConventionCommune>>, (StatusCode, String)> {
+    Ok(Json(state.ent.ecole_convention_lire(session.etablissement_id, &session.role, site).await.map_err(map_db)?))
+}
+
+#[derive(Debug, Deserialize)]
+struct ConventionCommuneBody {
+    libelle: String,
+    avec_naissance: bool,
+    avec_regime: bool,
+    actif: bool,
+}
+
+async fn poser_convention_commune_e6(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(site): Path<Uuid>,
+    Json(b): Json<ConventionCommuneBody>,
+) -> Result<Json<ent_db::ConventionCommune>, (StatusCode, String)> {
+    Ok(Json(
+        state
+            .ent
+            .ecole_convention_poser_for_actor(
+                session.etablissement_id,
+                &session.role,
+                ent_db::ConventionCommuneSaisie {
+                    site_id: site,
+                    libelle: b.libelle,
+                    avec_naissance: b.avec_naissance,
+                    avec_regime: b.avec_regime,
+                    actif: b.actif,
+                },
+            )
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn liste_commune_e6(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(site): Path<Uuid>,
+    Query(q): Query<JourQuery>,
+) -> Result<Json<ent_db::ListeCommune>, (StatusCode, String)> {
+    let au = q.jour.unwrap_or_else(domain_eleve::horloge::jour_paris);
+    Ok(Json(
+        state
+            .ent
+            .ecole_liste_commune_exporter_for_actor(session.etablissement_id, &session.role, session.user_id, site, au)
+            .await
+            .map_err(map_db)?,
+    ))
 }
