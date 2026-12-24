@@ -1287,7 +1287,7 @@ impl PgEnt {
         etab: Uuid,
         actor: Uuid,
         role: &str,
-        annee: Uuid,
+        annee: Option<Uuid>,
         eleve: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<VoeuxFamilleDto, EntDbError> {
@@ -1295,6 +1295,17 @@ impl PgEnt {
         let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
         self.exiger_famille_voeux(&mut tx, etab, actor, role, eleve, jour)
             .await?;
+        let annees: Vec<(Uuid, String, bool)> = sqlx::query_as(
+            "SELECT id, libelle, courante FROM ent_annee_scolaire \
+              WHERE etablissement_id = $1 AND statut <> 'cloturee' ORDER BY date_debut DESC",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let annee = annee
+            .or_else(|| annees.iter().find(|a| a.2).or(annees.first()).map(|a| a.0))
+            .ok_or_else(|| invalide("aucune année scolaire n'est déclarée"))?;
         let (rentree, _) = annee_tx(&mut tx, etab, annee).await?;
         let camarades = self
             .camarades_voeux_tx(&mut tx, etab, eleve, rentree)
@@ -1310,7 +1321,15 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(VoeuxFamilleDto { camarades, choisis })
+        Ok(VoeuxFamilleDto {
+            camarades,
+            choisis,
+            annee_id: Some(annee),
+            annees: annees
+                .into_iter()
+                .map(|(id, libelle, courante)| AnneeVoeuxDto { id, libelle, courante })
+                .collect(),
+        })
     }
 
     /// La famille (titulaire) ou l'élève majeur saisit les vœux de cohabitation : seuls des camarades de classe
@@ -1350,7 +1369,7 @@ impl PgEnt {
             tx.commit().await.map_err(db)?;
         }
         self.ecrire_voeux(etab, actor, s, maintenant).await?;
-        self.voeux_famille_a(etab, actor, role, s.annee_id, s.eleve_id, maintenant)
+        self.voeux_famille_a(etab, actor, role, Some(s.annee_id), s.eleve_id, maintenant)
             .await
     }
 

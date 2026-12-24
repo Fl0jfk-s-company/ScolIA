@@ -130,15 +130,19 @@ impl ApiClient {
         Ok(())
     }
 
-    /// `GET /internat/rentree/voeux/famille?annee_id=&eleve_id=` : camarades de classe internes et choix actuels.
+    /// `GET /internat/rentree/voeux/famille?annee_id=&eleve_id=` : camarades de classe internes, choix actuels et années
+    /// proposées ; sans `annee_id`, l'année courante.
     pub async fn internat_voeux_famille(
         &self,
-        annee_id: Uuid,
+        annee_id: Option<Uuid>,
         eleve_id: Uuid,
     ) -> Result<VoeuxFamilleDto, ApiError> {
+        let annee = annee_id
+            .map(|a| format!("annee_id={a}&"))
+            .unwrap_or_default();
         self.appel(
             Methode::Get,
-            &format!("/internat/rentree/voeux/famille?annee_id={annee_id}&eleve_id={eleve_id}"),
+            &format!("/internat/rentree/voeux/famille?{annee}eleve_id={eleve_id}"),
             None,
         )
         .await

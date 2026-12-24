@@ -6,6 +6,7 @@ mod masque;
 pub mod mobile_signature;
 pub mod anti_abus;
 pub mod purge;
+pub mod taches;
 mod apprentissage_contrats;
 mod postbac_crous;
 mod postbac_statut;
