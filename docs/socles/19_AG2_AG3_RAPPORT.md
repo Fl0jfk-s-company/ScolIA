@@ -41,7 +41,7 @@ Aucune copie de l'EDT : `edt_occupation_lieu`, `edt_occupe`, `edt_salles_liberee
 
 Remplace les limites ci-dessus sur la modification d'une réservation, l'écran des règles et la validation côté web.
 
-* **Un seul réglage « réservable »** : `ent_salle.reservable` (écran des salles) est désormais lu par l'agenda, contrairement à la ligne du § 2. Migration 2388 : vrai par défaut (D-058 conservée), la règle « jamais » et le drapeau se synchronisent. Le défaut de `structure.salles_reservables_par_defaut` passe à « oui ».
+* **Un seul réglage « réservable »** : `ent_salle.reservable` (écran des salles) est désormais lu par l'agenda, contrairement à la ligne du § 2. Migration 6930 : vrai par défaut (D-058 conservée), la règle « jamais » et le drapeau se synchronisent. Le défaut de `structure.salles_reservables_par_defaut` passe à « oui ».
 * **Planning de la semaine** (web) : cours (matière, classe, professeur), réservations, indisponibilités, créneaux libérés ; case libre = formulaire prérempli.
 * **Série** (web, mobile) : dates en conflit listées, dates libres réservées après accord. **Pour un collègue** (web, mobile). **Déplacement / modification** d'une date ou de toute la série (`POST /agenda/reservations/{id}/modifier`, tout ou rien). « Réserver à nouveau » remplace le copier-coller.
 * **Matière et classe** facultatives, couleur par matière dans la grille.
