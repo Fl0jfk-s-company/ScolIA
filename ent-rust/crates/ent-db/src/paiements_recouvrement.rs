@@ -240,20 +240,112 @@ async fn exiger_mandat_utilisable(
     Ok(())
 }
 
+/// Mandat vers lequel part un virement de remboursement. Un foyer peut avoir un mandat par payeur : le virement ne part jamais sur
+/// le compte d'un autre que celui qui le demande.
+/// * demande de la famille (`famille` = `Some(payeur)`) : le mandat de ce payeur (ou, à défaut, un mandat du foyer sans titulaire
+///   désigné) ; jamais celui d'un autre payeur ;
+/// * demande de la comptabilité (`None`) : le seul mandat actif du foyer ; s'il y en a plusieurs, la demande est refusée (la
+///   famille la fait elle-même, ou le remboursement se fait par chèque).
 async fn mandat_actif(
     conn: &mut PgConnection,
     etab: Uuid,
     foyer: Uuid,
+    famille: Option<Uuid>,
 ) -> Result<Option<Uuid>, EntDbError> {
-    let r: Option<(Uuid,)> = sqlx::query_as(
-        "SELECT id FROM ent_fac_sepa_mandat WHERE etablissement_id = $1 AND foyer_id = $2 AND statut = 'actif' ORDER BY signe_at DESC LIMIT 1",
+    let actifs: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
+        "SELECT id, payeur_user_id FROM ent_fac_sepa_mandat WHERE etablissement_id = $1 AND foyer_id = $2 AND statut = 'actif'
+          ORDER BY signe_at DESC",
     )
     .bind(etab)
     .bind(foyer)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    if let Some(payeur) = famille {
+        if let Some((id, _)) = actifs.iter().find(|(_, p)| *p == Some(payeur)) {
+            return Ok(Some(*id));
+        }
+        if let Some((id, _)) = actifs.iter().find(|(_, p)| p.is_none()) {
+            return Ok(Some(*id));
+        }
+        if actifs.is_empty() {
+            return Ok(None);
+        }
+        return Err(conflit(
+            "le mandat actif de ce foyer est celui d'un autre payeur : signer votre propre mandat, ou choisir le chèque",
+        ));
+    }
+    match actifs.as_slice() {
+        [] => Ok(None),
+        [(id, _)] => Ok(Some(*id)),
+        _ => Err(conflit(
+            "plusieurs payeurs ont un mandat actif dans ce foyer : le virement se demande par la famille, ou se fait par chèque",
+        )),
+    }
+}
+
+/// Fige (première validation) ou revérifie (seconde validation, remise) la version et l'empreinte de l'IBAN du mandat d'un
+/// remboursement par virement : un IBAN changé depuis la validation bloque l'opération.
+async fn figer_ou_verifier_mandat(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    figer: bool,
+) -> Result<(), EntDbError> {
+    let r: Option<(Option<Uuid>, Option<i32>, Option<String>)> = sqlx::query_as(
+        "SELECT mandat_id, mandat_version, mandat_empreinte FROM ent_pay_remboursement WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(id)
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(r.map(|x| x.0))
+    let Some((Some(mandat), version, empreinte)) = r else { return Ok(()) };
+    let (v, e): (i32, Option<String>) = sqlx::query_as(
+        "SELECT version, iban_empreinte FROM ent_fac_sepa_mandat WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(mandat)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    match version {
+        None if figer => {
+            sqlx::query("UPDATE ent_pay_remboursement SET mandat_version = $3, mandat_empreinte = $4 WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(id)
+                .bind(v)
+                .bind(&e)
+                .execute(&mut *conn)
+                .await
+                .map_err(db)?;
+            Ok(())
+        }
+        None => Err(conflit("l'IBAN de ce remboursement n'a pas été figé à la validation : le valider de nouveau")),
+        Some(figee) if figee != v || empreinte != e => Err(conflit(
+            "l'IBAN du mandat a changé depuis la validation : refaire la demande avec un IBAN vérifié",
+        )),
+        Some(_) => Ok(()),
+    }
+}
+
+/// Titulaire du compte du mandat, montré à celui qui valide le virement.
+async fn titulaire_mandat(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    mandat: Uuid,
+) -> Result<Option<String>, EntDbError> {
+    let r: Option<(Option<String>,)> = sqlx::query_as(
+        "SELECT titulaire FROM ent_fac_sepa_mandat WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(mandat)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    let Some((Some(stocke),)) = r else { return Ok(None) };
+    let champs = crate::champs_chiffres::ChampsSensibles::depuis_env();
+    Ok(Some(champs.ouvrir("ent_fac_sepa_mandat", "titulaire", mandat, &stocke)?))
 }
 
 async fn dto_remb(
@@ -261,9 +353,9 @@ async fn dto_remb(
     etab: Uuid,
     l: LigneRemb,
 ) -> Result<RemboursementDto, EntDbError> {
-    let iban = match l.mandat_id {
-        Some(m) => iban_masque(conn, etab, m).await?,
-        None => None,
+    let (iban, titulaire) = match l.mandat_id {
+        Some(m) => (iban_masque(conn, etab, m).await?, titulaire_mandat(conn, etab, m).await?),
+        None => (None, None),
     };
     Ok(RemboursementDto {
         id: l.id,
@@ -274,6 +366,7 @@ async fn dto_remb(
         mode: l.mode,
         statut: l.statut,
         iban_masque: iban,
+        titulaire_mandat: titulaire,
         seconde_validation_requise: seconde_validation_requise(
             l.montant_centimes,
             l.seuil_seconde_validation_centimes,
@@ -727,7 +820,8 @@ impl PgEnt {
                 "credit",
             )
             .objet(id)
-            .foyer(b.foyer_id),
+            .foyer(b.foyer_id)
+            .montant(b.montant_centimes),
         )
         .await?;
         let d = charger_credit(&mut tx, etab, id).await?;
@@ -836,7 +930,13 @@ impl PgEnt {
         .map_err(db)?;
         let mut out = Vec::new();
         for l in ls {
-            let iban = match mandat_actif(&mut tx, etab, l.foyer_id).await? {
+            // Le mandat montré est celui de la personne ; si le foyer n'a que le mandat d'un autre payeur, rien à montrer.
+            let mandat = match mandat_actif(&mut tx, etab, l.foyer_id, Some(actor)).await {
+                Ok(m) => m,
+                Err(EntDbError::ConflitDossier(_) | EntDbError::ConflitDossierDetail(_)) => None,
+                Err(e) => return Err(e),
+            };
+            let iban = match mandat {
                 Some(m) => iban_masque(&mut tx, etab, m).await?,
                 None => None,
             };
@@ -1014,7 +1114,7 @@ impl PgEnt {
         if !foyers.contains(&foyer) {
             return Err(introuvable());
         }
-        let id = demander_tx(&mut tx, etab, actor, role, credit, foyer, b).await?;
+        let id = demander_tx(&mut tx, etab, actor, role, credit, foyer, true, b).await?;
         let r: LigneRemb = sqlx::query_as(&format!(
             "{SELECT_REMB} WHERE etablissement_id = $1 AND id = $2"
         ))
@@ -1054,7 +1154,7 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
-        let id = demander_tx(&mut tx, etab, actor, role, credit, foyer, b).await?;
+        let id = demander_tx(&mut tx, etab, actor, role, credit, foyer, false, b).await?;
         let d = charger_remb(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
@@ -1113,6 +1213,25 @@ impl PgEnt {
         if demande_par == actor {
             return Err(conflit("le demandeur ne valide pas sa propre demande"));
         }
+        // Séparation des rôles : un crédit saisi à la main (excédent, caution, départ) ne se valide pas par celui qui l'a créé,
+        // même quand c'est la famille qui demande le remboursement.
+        let (origine, cree_par): (String, Option<Uuid>) = sqlx::query_as(
+            "SELECT c.origine, c.cree_par FROM ent_pay_credit c JOIN ent_pay_remboursement r
+                ON r.etablissement_id = c.etablissement_id AND r.credit_id = c.id
+              WHERE r.etablissement_id = $1 AND r.id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if cree_par == Some(actor) && ORIGINES_MANUELLES.contains(&origine.as_str()) {
+            return Err(conflit(
+                "le crédit a été saisi par vous : une autre personne valide ce remboursement",
+            ));
+        }
+        // L'IBAN validé est celui du mandat à cet instant : il est figé, et revérifié à la seconde validation et à la remise.
+        figer_ou_verifier_mandat(&mut tx, etab, id, true).await?;
         if statut == "attente_seconde_validation" {
             if v1 == Some(actor) {
                 return Err(conflit(
@@ -1157,7 +1276,8 @@ impl PgEnt {
                 "remboursement",
             )
             .objet(id)
-            .foyer(foyer),
+            .foyer(foyer)
+            .montant(montant),
         )
         .await?;
         let d = charger_remb(&mut tx, etab, id).await?;
@@ -1181,7 +1301,7 @@ impl PgEnt {
             return Err(invalide("référence trop longue"));
         }
         let mut tx = self.fin_tx(etab).await?;
-        let (statut, foyer): (String, Uuid) = sqlx::query_as("SELECT statut, foyer_id FROM ent_pay_remboursement WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+        let (statut, foyer, montant): (String, Uuid, i64) = sqlx::query_as("SELECT statut, foyer_id, montant_centimes FROM ent_pay_remboursement WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
             .bind(etab)
             .bind(id)
             .fetch_optional(&mut *tx)
@@ -1192,6 +1312,7 @@ impl PgEnt {
             return Err(conflit("seul un remboursement validé se remet"));
         }
         exiger_mandat_utilisable(&mut tx, etab, id).await?;
+        figer_ou_verifier_mandat(&mut tx, etab, id, false).await?;
         sqlx::query("UPDATE ent_pay_remboursement SET statut = 'remis', remis_par = $3, remis_le = now(), reference_remise = $4 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(id)
@@ -1220,7 +1341,8 @@ impl PgEnt {
                 "remboursement",
             )
             .objet(id)
-            .foyer(foyer),
+            .foyer(foyer)
+            .montant(montant),
         )
         .await?;
         let d = charger_remb(&mut tx, etab, id).await?;
@@ -1252,7 +1374,7 @@ impl PgEnt {
             return Err(invalide("mention trop longue"));
         }
         let mut tx = self.fin_tx(etab).await?;
-        let (statut, foyer): (String, Uuid) = sqlx::query_as("SELECT statut, foyer_id FROM ent_pay_remboursement WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+        let (statut, foyer, montant): (String, Uuid, i64) = sqlx::query_as("SELECT statut, foyer_id, montant_centimes FROM ent_pay_remboursement WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
             .bind(etab)
             .bind(id)
             .fetch_optional(&mut *tx)
@@ -1291,6 +1413,7 @@ impl PgEnt {
             )
             .objet(id)
             .foyer(foyer)
+            .montant(montant)
             .detail(&mention),
         )
         .await?;
@@ -1386,7 +1509,8 @@ async fn annuler_remboursement_tx(
             "remboursement",
         )
         .objet(id)
-        .foyer(foyer),
+        .foyer(foyer)
+        .montant(montant),
     )
     .await?;
     Ok(())
@@ -1690,6 +1814,7 @@ async fn demander_tx(
     role: &str,
     credit: Uuid,
     foyer: Uuid,
+    famille: bool,
     b: &DemanderRemboursementBody,
 ) -> Result<Uuid, EntDbError> {
     if !matches!(b.mode.as_str(), "virement" | "cheque") {
@@ -1707,7 +1832,7 @@ async fn demander_tx(
         return Err(invalide("montant invalide : au plus le reste du crédit"));
     }
     let mandat = if b.mode == "virement" {
-        Some(mandat_actif(conn, etab, foyer).await?.ok_or_else(|| conflit("aucun mandat actif dans ce foyer : l'IBAN n'est pas vérifié, choisir le chèque ou signer un mandat"))?)
+        Some(mandat_actif(conn, etab, foyer, famille.then_some(actor)).await?.ok_or_else(|| conflit("aucun mandat actif dans ce foyer : l'IBAN n'est pas vérifié, choisir le chèque ou signer un mandat"))?)
     } else {
         None
     };
@@ -1765,7 +1890,8 @@ async fn demander_tx(
             "remboursement",
         )
         .objet(id)
-        .foyer(foyer),
+        .foyer(foyer)
+        .montant(montant),
     )
     .await?;
     Ok(id)
