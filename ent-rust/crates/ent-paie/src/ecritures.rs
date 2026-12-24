@@ -92,7 +92,10 @@ fn organisme(rubrique: &str) -> Organisme {
         | rub::CSG_NON_DEDUCTIBLE
         | rub::CRDS
         | rub::RGDU
-        | rub::REDUCTION_HS_SAL => Organisme::Urssaf,
+        | rub::REDUCTION_HS_SAL
+        // Assurance chômage et AGS : recouvrées par l'Urssaf.
+        | rub::CHOMAGE
+        | rub::AGS => Organisme::Urssaf,
         _ => Organisme::Autres,
     }
 }
@@ -182,7 +185,7 @@ pub fn ecriture_paie(
     poser("dette_urssaf", "URSSAF, CSG et CRDS", 0, dette_urssaf);
     poser(
         "dette_autres_organismes",
-        "Retraite, chômage, prévoyance",
+        "Retraite complémentaire, prévoyance, santé",
         0,
         dette_autres,
     );
@@ -283,6 +286,20 @@ mod tests {
             8_000 + 12_000 + 2_000 + 2_000
         );
         assert_eq!(get("dette_net").compte, "421000");
+    }
+
+    #[test]
+    fn chomage_et_ags_dus_a_l_urssaf() {
+        let l = [
+            ("salaire_base", "gain", 100_000, 0),
+            ("assurance_chomage", "cotisation", 0, 4_000),
+            ("ags", "cotisation", 0, 250),
+        ];
+        let (v, ecart) = ecriture_paie(&l, 100_000, 0, &defaut);
+        assert_eq!(ecart, 0);
+        let u = v.iter().find(|x| x.role == "dette_urssaf").unwrap();
+        assert_eq!(u.credit_centimes, 4_250);
+        assert!(!v.iter().any(|x| x.role == "dette_autres_organismes"));
     }
 
     #[test]

@@ -16,6 +16,7 @@
 //! (RH4), DSN (RH17), paiement et journal comptable (RH19), levée motivée d'une anomalie (RHP-287), routes HTTP et écrans.
 
 use crate::internat_nuit::{conflit, db, refus};
+use crate::paie_rh1::journaliser_detail;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
@@ -40,6 +41,22 @@ fn unicite(e: &sqlx::Error) -> bool {
 }
 
 const UN: i64 = 1_000_000;
+
+/// Deux contrats couvrent le mois : le moteur ne paie qu'un contrat par bulletin, le calcul est refusé (jamais la moitié en silence).
+const DEUX_CONTRATS: &str = "deux contrats couvrent ce mois : un bulletin ne porte qu'un contrat, le calcul est refusé";
+
+/// R-RH58 : retire d'un calcul tout ce qui dit l'impôt du foyer, pour qui n'établit pas la paie. L'empreinte est calculée sur le
+/// taux et le montant : elle permettrait de les retrouver par essais, elle part aussi.
+fn expurger_impot(mut d: CalculPaieDto) -> CalculPaieDto {
+    for b in &mut d.bulletins {
+        b.net_imposable_centimes = 0;
+        b.pas_centimes = 0;
+        b.net_a_payer_centimes = 0;
+        b.empreinte = String::new();
+        b.lignes.retain(|l| l.rubrique != paie::catalogue::PAS);
+    }
+    d
+}
 
 fn population_de(s: &str) -> Option<paie::Population> {
     match s {
@@ -259,20 +276,25 @@ pub(crate) async fn charger(
         Option<NaiveDate>,
         Option<NaiveDate>,
     );
-    let k: Option<K> = sqlx::query_as(
+    let k: Vec<K> = sqlx::query_as(
         "SELECT id, type_contrat, quotite_bps, duree_hebdo_minutes, anciennete_du, du, au, fin_le FROM ent_rh_contrat \
          WHERE etablissement_id = $1 AND salarie_id = $2 AND etat IN ('signe', 'en_cours', 'rompu', 'termine') \
            AND du <= $4 AND COALESCE(LEAST(au, fin_le), au, fin_le, $4) >= $3 \
-         ORDER BY du DESC LIMIT 1",
+         ORDER BY du DESC LIMIT 2",
     )
     .bind(etab)
     .bind(salarie)
     .bind(debut)
     .bind(fin)
-    .fetch_optional(&mut *conn)
+    .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    let Some((contrat, type_contrat, quotite, hebdo, anciennete_du, du, au, fin_le)) = k else {
+    if k.len() > 1 {
+        return Ok(Err(format!("{matricule} : {DEUX_CONTRATS}")));
+    }
+    let Some((contrat, type_contrat, quotite, hebdo, anciennete_du, du, au, fin_le)) =
+        k.into_iter().next()
+    else {
         return Ok(Ok(None));
     };
     let fin_contrat = [au, fin_le].into_iter().flatten().min();
@@ -467,18 +489,23 @@ impl PgEnt {
             }
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let etat: Option<String> = sqlx::query_scalar(
-            "SELECT etat FROM ent_rh_contrat WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        let contrat: Option<(String, Uuid)> = sqlx::query_as(
+            "SELECT etat, salarie_id FROM ent_rh_contrat WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
         )
         .bind(etab)
         .bind(contrat_id)
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        match etat.as_deref() {
-            None => return Err(introuvable()),
-            Some("signe" | "en_cours") => {}
-            Some(_) => return Err(refus("le profil se fixe sur un contrat signé et en cours")),
+        let Some((etat, salarie)) = contrat else {
+            return Err(introuvable());
+        };
+        if !matches!(etat.as_str(), "signe" | "en_cours") {
+            return Err(refus("le profil se fixe sur un contrat signé et en cours"));
+        }
+        // Personne ne fixe son propre profil de cotisation.
+        if crate::paie_rh3b::est_soi_meme(&mut tx, etab, salarie, actor).await? {
+            return Err(EntDbError::Forbidden);
         }
         let posterieur: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_paie_profil WHERE etablissement_id = $1 AND contrat_id = $2 AND du >= $3",
@@ -526,6 +553,17 @@ impl PgEnt {
                 db(e)
             }
         })?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "profil_affecte",
+            Some(salarie),
+            Some(id),
+            Some(population.code()),
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(ProfilDto {
             id,
@@ -573,6 +611,7 @@ impl PgEnt {
         {
             Ok(Some(c)) => c,
             Ok(None) => return Err(refus("aucun contrat ce mois-là")),
+            Err(m) if m.ends_with(DEUX_CONTRATS) => return Err(conflit(DEUX_CONTRATS)),
             Err(_) => {
                 return Err(conflit(
                     "profil de cotisation ou rémunération manquant : voir le pré-contrôle",
@@ -711,6 +750,9 @@ impl PgEnt {
                 Err(m) => manques.push(m),
             }
         }
+        if manques.iter().any(|m| m.ends_with(DEUX_CONTRATS)) {
+            return Err(conflit(DEUX_CONTRATS));
+        }
         if !manques.is_empty() {
             return Err(conflit("calcul impossible : profil de cotisation ou rémunération manquant (voir le pré-contrôle)"));
         }
@@ -845,6 +887,8 @@ impl PgEnt {
     ) -> Result<CalculPaieDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::PaieValider)
             .await?;
+        // Lu avant la transaction : le droit se vérifie sur une autre connexion.
+        let voit_impot = self.paie_voit_impot(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let k: Option<(Uuid, i32, i32, String, Uuid)> = sqlx::query_as(
             "SELECT employeur_id, annee, mois, etat, lance_par FROM ent_paie_calcul WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
@@ -955,7 +999,11 @@ impl PgEnt {
         .map_err(db)?;
         let dto = lire_calcul(&mut tx, etab, calcul_id).await?;
         tx.commit().await.map_err(db)?;
-        Ok(dto)
+        Ok(if voit_impot {
+            dto
+        } else {
+            expurger_impot(dto)
+        })
     }
 
     /// Annule un calcul **non validé** (`paie.calculer`), motif obligatoire ; un calcul validé se régularise le mois suivant (R-RH60).
@@ -1013,7 +1061,26 @@ impl PgEnt {
         self.fin_exiger(etab, actor, role, Action::PaieValider).await
     }
 
-    /// Lit un calcul et ses bulletins (`paie.calculer` ou `paie.valider`).
+    /// R-RH58 : le taux et les montants d'impôt ne sont visibles que du salarié et de qui établit la paie (`paie.calculer`), jamais
+    /// de la direction, même avec `paie.valider`.
+    pub(crate) async fn paie_voit_impot(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<bool, EntDbError> {
+        match self
+            .fin_exiger(etab, actor, role, Action::PaieCalculer)
+            .await
+        {
+            Ok(()) => Ok(true),
+            Err(EntDbError::Forbidden) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Lit un calcul et ses bulletins (`paie.calculer` ou `paie.valider` ; sans `paie.calculer`, rien sur l'impôt). La lecture est
+    /// journalisée (tous les bulletins de l'employeur sortent).
     pub async fn paie_calcul_a(
         &self,
         etab: Uuid,
@@ -1022,10 +1089,22 @@ impl PgEnt {
         calcul_id: Uuid,
     ) -> Result<CalculPaieDto, EntDbError> {
         self.paie_exiger_montants(etab, actor, role).await?;
+        let voit_impot = self.paie_voit_impot(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = lire_calcul(&mut tx, etab, calcul_id).await?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "calcul_lu",
+            None,
+            Some(calcul_id),
+            Some(&format!("{}_bulletins", d.bulletins.len())),
+            Utc::now(),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        Ok(d)
+        Ok(if voit_impot { d } else { expurger_impot(d) })
     }
 
     /// R-RH51 : rejoue un bulletin enregistré avec ses entrées, ses versions de référentiel et ses cumuls d'alors ; `Ok(())` si l'empreinte

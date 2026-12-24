@@ -149,6 +149,54 @@ async fn decisions_et_variables_posees() {
         )
         .await,
     );
+    // R-RH41 : le salarié gestionnaire ne pose, n'annule ni ne valide ses propres variables.
+    donner(&ent, c.etab, cast.prof.user_id, &["paie.variables.gerer"]).await;
+    interdit(
+        ent.rh_poser_variable_a(
+            c.etab,
+            cast.prof.user_id,
+            "enseignant",
+            p.id,
+            &pose(s.id, "retenue", Some(100), None, Some("motif")),
+            t(7, 10),
+        )
+        .await,
+    );
+    let mienne = ent
+        .rh_poser_variable_a(
+            c.etab,
+            c.gest,
+            SEC,
+            p.id,
+            &pose(
+                s.id,
+                "indemnite_transport",
+                Some(100),
+                None,
+                Some("forfait"),
+            ),
+            t(7, 10),
+        )
+        .await
+        .unwrap();
+    interdit(
+        ent.rh_annuler_variable_a(
+            c.etab,
+            cast.prof.user_id,
+            "enseignant",
+            mienne.id,
+            "je la retire",
+            t(7, 10),
+        )
+        .await,
+    );
+    interdit(
+        ent.rh_valider_variables_a(c.etab, cast.prof.user_id, "enseignant", p.id, t(7, 10))
+            .await,
+    );
+    ent.rh_annuler_variable_a(c.etab, c.gest, SEC, mienne.id, "saisie d'essai", t(7, 10))
+        .await
+        .unwrap();
     // Une prime sans décision, ou avec la décision d'un autre, est refusée.
     invalide(
         ent.rh_poser_variable_a(

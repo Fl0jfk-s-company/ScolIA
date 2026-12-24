@@ -1670,6 +1670,8 @@ mod tests_paie_rh11;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh12;
 #[cfg(all(test, feature = "labo"))]
+mod tests_paie_confidentialite;
+#[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh12c;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh13a;

@@ -1617,6 +1617,15 @@ pub async fn charger_paie_contrats(
         .await
         .map_err(etape("connexion de la direction"))?
         .user_id;
+    // R-RH41 : la cheffe est salariée de l'OGEC et ne signe pas son propre contrat, un adjoint le fait.
+    let adjoint = (0..mail.len())
+        .find(|&k| mail[k].starts_with("bertrand.lacombe@"))
+        .ok_or(ErreurDemo::Lecture("compte du directeur adjoint".into()))?;
+    let adjoint_id = ent
+        .login(mail[adjoint], mdp[adjoint], etab)
+        .await
+        .map_err(etape("connexion du directeur adjoint"))?
+        .user_id;
     let salaries = ent
         .rh_salaries_a(etab, admin, "admin", None)
         .await
@@ -1713,8 +1722,9 @@ pub async fn charger_paie_contrats(
                     signe_salarie_le: debut,
                     signe_employeur_le: debut,
                 };
+                let signataire = if c == cheffe { adjoint_id } else { cheffe_id };
                 match ent
-                    .rh_signer_contrat_a(etab, cheffe_id, "direction", ct.id, &sg, maintenant, jour)
+                    .rh_signer_contrat_a(etab, signataire, "direction", ct.id, &sg, maintenant, jour)
                     .await
                 {
                     Ok(_) => n += 1,
@@ -1770,6 +1780,13 @@ pub async fn charger_paie_bulletins(
         .await
         .map_err(etape("connexion direction"))?;
     let (rg, rd) = (gest.role.as_str(), dir.role.as_str());
+    // R-RH41 : le gestionnaire est salarié et n'affecte pas son propre profil, la comptable le fait.
+    let autre = compte("florence.daubigny@")
+        .ok_or(ErreurDemo::Lecture("compte de la comptable".into()))?;
+    let comptable = ent
+        .login(mail[autre], mdp[autre], etab)
+        .await
+        .map_err(etape("connexion comptable"))?;
     let now = chrono::Utc::now();
     let d1 = NaiveDate::from_ymd_opt(2026, 1, 1).ok_or(ErreurDemo::Manifeste)?;
 
@@ -1971,11 +1988,16 @@ pub async fn charger_paie_bulletins(
             "Apprenti" => ("apprenti", None),
             _ => ("non_cadre", Some("a1")),
         };
+        let (affecte_par, role_affecte) = if user == gest.user_id {
+            (comptable.user_id, comptable.role.as_str())
+        } else {
+            (gest.user_id, rg)
+        };
         if let Err(e) = ent
             .paie_profil_affecter_a(
                 etab,
-                gest.user_id,
-                rg,
+                affecte_par,
+                role_affecte,
                 contrat.id,
                 &AffecterProfilBody {
                     du: debut,

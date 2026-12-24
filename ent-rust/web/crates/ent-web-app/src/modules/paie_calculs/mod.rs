@@ -21,7 +21,7 @@ use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 use modele::{
     euros, libelle_etat, motif_valide, periode, peut_annuler, peut_valider, phrase_autre_compte,
-    phrase_depot, phrase_totaux, ton_etat,
+    phrase_depot, phrase_totaux, titre_validation, ton_etat,
 };
 
 #[component]
@@ -46,7 +46,8 @@ pub fn PageCalculsPaie() -> impl IntoView {
 /// Le geste en attente de confirmation sur un calcul.
 #[derive(Clone, PartialEq)]
 enum Geste {
-    Valider(Uuid),
+    /// Le calcul et le titre qui le nomme (mois, employeur).
+    Valider(Uuid, String),
     Annuler(Uuid),
 }
 
@@ -102,7 +103,7 @@ fn Calculs() -> impl IntoView {
         });
     });
     let confirmer = Callback::new(move |_| match geste.get_untracked() {
-        Some(Geste::Valider(id)) => {
+        Some(Geste::Valider(id, _)) => {
             geste.set(None);
             ecriture.lancer(async move {
                 let r = session::client().paie_valider(id).await?;
@@ -116,6 +117,9 @@ fn Calculs() -> impl IntoView {
         Some(Geste::Annuler(id)) => {
             let m = motif.get_untracked();
             if !motif_valide(&m) {
+                ecriture
+                    .erreur
+                    .set(Some("Indiquez un motif de 5 à 300 caractères.".into()));
                 return;
             }
             geste.set(None);
@@ -147,18 +151,21 @@ fn Calculs() -> impl IntoView {
                             </div>
                         }.into_any()
                     }
-                    _ => view! { <Squelette lignes=2 libelle="Chargement des employeurs…"/> }.into_any(),
+                    // L'erreur est montrée par la liste des calculs, plus bas.
+                    Some(Err(_)) => ().into_any(),
+                    None => view! { <Squelette lignes=2 libelle="Chargement des employeurs…"/> }.into_any(),
                 }}
             </section>
         })}
         {move || geste.get().map(|g| {
             let (titre, texte) = match &g {
-                Geste::Valider(_) => ("Valider ce calcul ?", "La validation est définitive : les bulletins sont figés, les cumuls de l'année mis à jour et les bulletins déposés dans le coffre des salariés."),
-                Geste::Annuler(_) => ("Annuler ce calcul ?", "Un calcul annulé peut être relancé pour le même mois. Indiquez le motif (5 à 300 caractères)."),
+                Geste::Valider(_, titre) => (titre.clone(), "La validation est définitive : les bulletins sont figés, les cumuls de l'année mis à jour et les bulletins déposés dans le coffre des salariés."),
+                Geste::Annuler(_) => ("Annuler ce calcul ?".to_string(), "Un calcul annulé peut être relancé pour le même mois. Indiquez le motif (5 à 300 caractères)."),
             };
             let annule = matches!(g, Geste::Annuler(_));
+            let nom_section = titre.clone();
             view! {
-                <section class="rhe-preuve" aria-label=titre>
+                <section class="rhe-preuve" aria-label=nom_section>
                     <strong>{titre}</strong>
                     <p>{texte}</p>
                     {annule.then(|| view! { <ChampTexte id="pc-motif" libelle="Motif" valeur=motif requis=true/> })}
@@ -196,7 +203,11 @@ fn Calculs() -> impl IntoView {
                                 view! {
                                     <li class="rhe-ligne">
                                         <strong>{b.salarie_nom.clone().map(|n| format!("{n} · ")).unwrap_or_default()}{b.numero.clone()}</strong>
-                                        <span>{format!("Brut {} · net à payer {}", euros(b.brut_centimes), euros(b.net_a_payer_centimes))}</span>
+                                        <span>{if moteur.get_untracked().peut_calculer_paie() {
+                                            format!("Brut {} · net à payer {}", euros(b.brut_centimes), euros(b.net_a_payer_centimes))
+                                        } else {
+                                            format!("Brut {}", euros(b.brut_centimes))
+                                        }}</span>
                                         {(bloquantes > 0).then(|| view! { <Badge libelle=format!("{bloquantes} anomalie(s) bloquante(s)") ton=ent_web_ui::TonEtat::Mal/> })}
                                         {(avert > 0).then(|| view! { <Badge libelle=format!("{avert} avertissement(s)") ton=ent_web_ui::TonEtat::Avertissement/> })}
                                     </li>
@@ -224,17 +235,18 @@ fn ligne(
     let autre = phrase_autre_compte(&c, m.peut_valider_paie());
     let redeposer = c.etat == "valide" && m.peut_valider_paie();
     let lire = m.peut_voir_montants_paie();
+    let titre = titre_validation(&c);
     view! {
         <li class="rhe-ligne">
             <strong>{format!("{} — {}", periode(c.annee, c.mois), c.employeur)}</strong>
             <Badge libelle=libelle_etat(&c.etat) ton=ton_etat(&c.etat)/>
-            <span>{phrase_totaux(&c)}</span>
+            <span>{phrase_totaux(&c, m.peut_calculer_paie())}</span>
             {autre.map(|p| view! { <span class="texte-attenue">{p}</span> })}
             {lire.then(|| view! {
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.set(Some(id)))>"Voir les bulletins"</Bouton>
             })}
             {valide.then(|| view! {
-                <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| geste.set(Some(Geste::Valider(id))))>"Valider"</Bouton>
+                <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| geste.set(Some(Geste::Valider(id, titre.clone()))))>"Valider"</Bouton>
             })}
             {annule.then(|| view! {
                 <Bouton variante=Variante::Discret on_click=Callback::new(move |_| geste.set(Some(Geste::Annuler(id))))>"Annuler le calcul"</Bouton>

@@ -61,17 +61,22 @@ pub fn euros(centimes: i64) -> String {
     format!("{signe}{g},{:02} €", a % 100)
 }
 
-pub fn phrase_totaux(c: &CalculPaieResumeDto) -> String {
+/// Le net à payer n'est donné qu'à qui établit la paie (R-RH58) : le serveur le met à zéro pour les autres, on le tait.
+pub fn phrase_totaux(c: &CalculPaieResumeDto, voit_impot: bool) -> String {
     let n = match c.nb_bulletins {
         0 => "Aucun bulletin".to_string(),
         1 => "1 bulletin".to_string(),
         n => format!("{n} bulletins"),
     };
-    format!(
-        "{n} · brut {} · net à payer {}",
-        euros(c.brut_total_centimes),
-        euros(c.net_a_payer_total_centimes)
-    )
+    let brut = format!("{n} · brut {}", euros(c.brut_total_centimes));
+    if voit_impot {
+        format!(
+            "{brut} · net à payer {}",
+            euros(c.net_a_payer_total_centimes)
+        )
+    } else {
+        brut
+    }
 }
 
 /// Qui peut valider ce calcul : à l'état calculé, avec le droit, et **pas** le compte qui l'a lancé.
@@ -83,6 +88,15 @@ pub fn peut_valider(c: &CalculPaieResumeDto, a_le_droit: bool) -> bool {
 pub fn phrase_autre_compte(c: &CalculPaieResumeDto, a_le_droit: bool) -> Option<&'static str> {
     (a_le_droit && c.etat == "calcule" && c.lance_par_moi)
         .then_some("Vous avez lancé ce calcul : un autre compte doit le valider.")
+}
+
+/// Question de confirmation : on valide un mois et un employeur nommés, pas « ce calcul ».
+pub fn titre_validation(c: &CalculPaieResumeDto) -> String {
+    format!(
+        "Valider le calcul de {} pour {} ?",
+        periode(c.annee, c.mois),
+        c.employeur
+    )
 }
 
 pub fn peut_annuler(c: &CalculPaieResumeDto, a_le_droit: bool) -> bool {
@@ -130,8 +144,12 @@ mod tests {
         assert_eq!(euros(123_456), "1 234,56 €");
         assert_eq!(euros(-5), "-0,05 €");
         assert_eq!(
-            phrase_totaux(&calcul("calcule", false)),
+            phrase_totaux(&calcul("calcule", false), true),
             "2 bulletins · brut 4 000,00 € · net à payer 3 040,00 €"
+        );
+        assert_eq!(
+            phrase_totaux(&calcul("calcule", false), false),
+            "2 bulletins · brut 4 000,00 €"
         );
         assert_eq!(libelle_etat("calcule"), "À valider");
     }
@@ -146,6 +164,14 @@ mod tests {
         assert!(phrase_autre_compte(&calcul("calcule", false), true).is_none());
         assert!(peut_annuler(&calcul("calcule", true), true));
         assert!(!peut_annuler(&calcul("valide", true), true));
+    }
+
+    #[test]
+    fn la_confirmation_nomme_le_mois_et_l_employeur() {
+        assert_eq!(
+            titre_validation(&calcul("calcule", false)),
+            "Valider le calcul de décembre 2026 pour OGEC ?"
+        );
     }
 
     #[test]

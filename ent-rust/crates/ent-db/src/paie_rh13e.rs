@@ -3,7 +3,8 @@
 //! * **Période d'annualisation** d'un salarié : pendant la période, la rémunération est lissée (le bulletin paie le salaire de base
 //!   du contrat chaque mois, sans variable d'heures). Annulable en cas d'erreur de saisie ; pas de chevauchement.
 //! * **Régularisation de fin de période** : heures effectuées (saisies) comparées aux heures dues (durée annuelle du référentiel
-//!   validé, proratisée par l'horaire du contrat). Résultat en PROPOSITION, conservé en ajout seul ; rien n'est appliqué au bulletin.
+//!   validé, proratisée par l'horaire du contrat et la durée de la période). Résultat en PROPOSITION, conservé en ajout seul ;
+//!   rien n'est appliqué au bulletin.
 //! * Jamais pour sa propre paie.
 
 use crate::internat_nuit::{conflit, db, refus};
@@ -27,6 +28,19 @@ fn annualisation_dto(l: LigneAnnualisation) -> AnnualisationDto {
         du: l.2,
         au: l.3,
         annule: l.4,
+    }
+}
+
+/// Heures dues sur la période `du`..`au` (bornes comprises) à partir d'un dû annuel : inchangées pour douze mois pleins,
+/// sinon proratisées en jours calendaires sur 365 (À CONFIRMER par l'expert paie).
+pub(crate) fn proratiser_periode(dues_annuelles: i64, du: NaiveDate, au: NaiveDate) -> i64 {
+    let un_an = du
+        .checked_add_months(chrono::Months::new(12))
+        .and_then(|d| d.pred_opt());
+    if un_an == Some(au) {
+        dues_annuelles
+    } else {
+        paie::montant::rapport(dues_annuelles, (au - du).num_days() + 1, 365)
     }
 }
 
@@ -271,7 +285,7 @@ impl PgEnt {
         if a.4 {
             return Err(conflit("cette période est annulée"));
         }
-        if a.3 > maintenant.date_naive() {
+        if a.3 > crate::paie_rh3b::jour_etab(&mut tx, etab, maintenant).await? {
             return Err(conflit(
                 "la période d'annualisation n'est pas terminée : régularisation impossible",
             ));
@@ -306,7 +320,11 @@ impl PgEnt {
             ));
         };
         let contrat = charge.entrees.contrat_heures_centiemes;
-        let dues = paie::annualisation::heures_dues(annuelles, contrat, plein);
+        let dues = proratiser_periode(
+            paie::annualisation::heures_dues(annuelles, contrat, plein),
+            a.2,
+            a.3,
+        );
         let taux = paie::annualisation::taux_horaire(charge.entrees.salaire_base_centimes, contrat);
         let (sens, ecart, montant) =
             paie::annualisation::regularisation(s.heures_effectuees_centiemes, dues, taux, maj);

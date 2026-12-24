@@ -347,7 +347,7 @@ impl PgEnt {
         if l.6.is_some() {
             return Err(conflit("ces IJSS sont déjà rapprochées"));
         }
-        if s.le < l.2 || s.le > maintenant.date_naive() {
+        if s.le < l.2 || s.le > crate::paie_rh3b::jour_etab(&mut tx, etab, maintenant).await? {
             return Err(refus("date de réception invalide"));
         }
         sqlx::query(

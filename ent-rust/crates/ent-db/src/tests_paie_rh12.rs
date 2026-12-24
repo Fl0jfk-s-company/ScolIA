@@ -32,6 +32,8 @@ const NAT: &[(&str, &str, i64)] = &[
     ("rgdu_tdelta_50_et_plus", "", 382_100),
     ("rgdu_puissance", "", 1_750_000),
     ("rgdu_seuil_smic", "", 3_000_000),
+    ("rgdu_smic_horaire", "", 1_202),
+    ("rgdu_at_mp_max", "", 4_900),
     ("taux_csg_deductible", "", 68_000),
     ("taux_csg_non_deductible", "", 24_000),
     ("taux_crds", "", 5_000),
@@ -510,7 +512,7 @@ async fn calcul_validation_cumuls() {
     interdit(ent.paie_journal_a(c.etab, dir, "direction", k_oct.id).await);
     interdit(ent.paie_comparaisons_a(c.etab, dir, "direction", k_oct.id).await);
     let relu = ent
-        .paie_calcul_a(c.etab, c.valid, COMPTA, k_oct.id)
+        .paie_calcul_a(c.etab, c.gest, SEC, k_oct.id)
         .await
         .unwrap();
     assert_eq!(relu.bulletins.len(), 2);
