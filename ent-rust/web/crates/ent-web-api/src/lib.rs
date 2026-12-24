@@ -61,6 +61,7 @@ mod discipline_vs;
 mod courriers;
 mod documents_coffre;
 mod documents_courrier;
+mod documents_identite;
 mod dossier;
 mod dossier_moi;
 mod droits_moteur;

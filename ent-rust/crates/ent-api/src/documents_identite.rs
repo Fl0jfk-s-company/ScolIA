@@ -95,7 +95,12 @@ async fn deposer_logo(
 ) -> Res<Json<IdentiteDocumentsDto>> {
     let octets = base64::engine::general_purpose::STANDARD
         .decode(b.contenu_base64.trim())
-        .map_err(|_| (StatusCode::BAD_REQUEST, "contenu_base64 invalide".to_string()))?;
+        .map_err(|_| {
+            (
+                StatusCode::BAD_REQUEST,
+                "contenu_base64 invalide".to_string(),
+            )
+        })?;
     s.ent
         .logo_documents_deposer_for_actor(&acteur(&se), &octets)
         .await
