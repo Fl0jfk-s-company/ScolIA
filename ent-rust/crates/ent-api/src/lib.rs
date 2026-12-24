@@ -263,6 +263,14 @@ mod paie_rh6;
 mod paie_moi;
 mod paie_rh7;
 mod paie_rh21;
+mod paie_dsn;
+mod paie_rh2c;
+mod paie_rh23;
+mod paie_rh24;
+mod paie_rh25;
+mod paie_rh26;
+mod paie_rh8;
+mod paie_rh9;
 pub mod tenant;
 mod ui;
 

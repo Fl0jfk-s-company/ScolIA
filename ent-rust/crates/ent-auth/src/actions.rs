@@ -331,8 +331,24 @@ pub enum Action {
     PaieCalculer,
     /// Valider la paie calculée (confirmation renforcée, jamais ses propres variables ; RHP-288).
     PaieValider,
+    /// Générer et enregistrer une DSN (mensuelle ou signalement) et voir ses anomalies (RH17c, RHP-292).
+    PaieDsnGenerer,
+    /// Déposer une DSN et importer ses retours (confirmation renforcée ; RHP-293, RHP-187).
+    PaieDsnDeposer,
     /// Préparer les états aux payeurs externes (mutualisateur, rectorat).
     RhEtatsExporter,
+    /// Voir le régime de chaque engagement et ce que ScolIA fait pour lui.
+    RhRegimeLire,
+    /// Confirmer, corriger ou changer le régime d'un engagement.
+    RhRegimeConfirmer,
+    /// Déclarer les payeurs externes de l'établissement (formats, dates limites).
+    RhPayeurParametrer,
+    /// Arrêter et signer l'état mensuel remis à un payeur externe.
+    RhEtatArreter,
+    /// Suivre les contrats de l'EPLE (AED, AESH, PEC, vacataires).
+    RhPublicGerer,
+    /// Suivre les agents de la collectivité (habilitations, EPI, accidents de service, export mensuel).
+    RhCollectiviteGerer,
     // ── Socle 48, lot CG1 : droits de la comptabilité (`48_COMPTABILITE.md` §23.1). Aucun rôle historique par défaut (D-017). ──
     /// Lire les écritures, journaux, balances et le plan comptable.
     ComptabiliteLire,
@@ -1507,6 +1523,14 @@ impl Action {
         PaieCalculer,
         PaieValider,
         RhEtatsExporter,
+        RhRegimeLire,
+        RhRegimeConfirmer,
+        RhPayeurParametrer,
+        RhEtatArreter,
+        RhPublicGerer,
+        RhCollectiviteGerer,
+        PaieDsnGenerer,
+        PaieDsnDeposer,
         // Socle 48, lot CG1 (droits de la comptabilité, sans rôle par défaut).
         ComptabiliteLire,
         ComptabiliteSaisir,
@@ -1835,7 +1859,15 @@ impl Action {
             Self::PaieValider => "paie.valider",
             Self::ImmobilisationsLire => "immobilisations.lire",
             Self::ImmobilisationsGerer => "immobilisations.gerer",
+            Self::PaieDsnGenerer => "paie.dsn.generer",
+            Self::PaieDsnDeposer => "paie.dsn.deposer",
             Self::RhEtatsExporter => "rh.etats.exporter",
+            Self::RhRegimeLire => "rh.regime.lire",
+            Self::RhRegimeConfirmer => "rh.regime.confirmer",
+            Self::RhPayeurParametrer => "rh.payeur.parametrer",
+            Self::RhEtatArreter => "rh.etat.arreter",
+            Self::RhPublicGerer => "rh.public.gerer",
+            Self::RhCollectiviteGerer => "rh.collectivite.gerer",
             Self::ComptabiliteLire => "comptabilite.lire",
             Self::ComptabiliteSaisir => "comptabilite.saisir",
             Self::ComptabiliteValider => "comptabilite.valider",
@@ -2327,7 +2359,15 @@ impl Action {
             Self::PaieLireAgrege => "Lire la masse salariale et les coûts agrégés (jamais nominatifs)",
             Self::PaieCalculer => "Lancer le calcul de la paie du mois et simuler un bulletin",
             Self::PaieValider => "Valider la paie calculée (confirmation renforcée)",
+            Self::PaieDsnGenerer => "Générer et enregistrer une DSN et voir ses anomalies",
+            Self::PaieDsnDeposer => "Déposer une DSN et importer ses retours (confirmation renforcée)",
             Self::RhEtatsExporter => "Préparer les états aux payeurs externes (mutualisateur, rectorat)",
+            Self::RhRegimeLire => "Voir le régime de chaque engagement et ce que ScolIA fait pour lui",
+            Self::RhRegimeConfirmer => "Confirmer, corriger ou changer le régime d'un engagement",
+            Self::RhPayeurParametrer => "Déclarer les payeurs externes de l'établissement (formats, dates limites)",
+            Self::RhEtatArreter => "Arrêter et signer l'état mensuel remis à un payeur externe",
+            Self::RhPublicGerer => "Suivre les contrats de l'EPLE (AED, AESH, PEC, vacataires)",
+            Self::RhCollectiviteGerer => "Suivre les agents de la collectivité (habilitations, EPI, accidents de service)",
             Self::ComptabiliteLire => "Lire les écritures, journaux, balances et le plan comptable",
             Self::ComptabiliteSaisir => "Saisir une opération diverse et recalculer un brouillard",
             Self::ComptabiliteValider => "Valider, contrepasser les écritures et clore une période comptable",
@@ -2929,7 +2969,15 @@ impl Action {
             | Self::PaieLireAgrege
             | Self::PaieCalculer
             | Self::PaieValider
+            | Self::PaieDsnGenerer
+            | Self::PaieDsnDeposer
             | Self::RhEtatsExporter
+            | Self::RhRegimeLire
+            | Self::RhRegimeConfirmer
+            | Self::RhPayeurParametrer
+            | Self::RhEtatArreter
+            | Self::RhPublicGerer
+            | Self::RhCollectiviteGerer
             | Self::ComptabiliteLire
             | Self::ComptabiliteSaisir
             | Self::ComptabiliteValider
@@ -6228,7 +6276,7 @@ mod f1_droits_fins {
         }
     }
 
-    /// Socle 49, lot RH0 : les 29 droits RH et paie (`49_PAIE.md` §22.1, dont paie.calculer et paie.valider du lot RH12b) existent, se relisent, n'admettent que
+    /// Socle 49, lot RH0 : les droits RH et paie (`49_PAIE.md` §22.1, plus ceux des lots RH12b et RH23 à RH26) existent, se relisent, n'admettent que
     /// l'établissement, et aucun profil historique (administrateur compris) ne les détient par défaut : c'est
     /// un rôle paramétré (D-017), accordé par l'administrateur, qui les ouvre.
     #[test]
@@ -6238,7 +6286,7 @@ mod f1_droits_fins {
             .copied()
             .filter(|a| a.code().starts_with("rh.") || a.code().starts_with("paie."))
             .collect();
-        assert_eq!(rh.len(), 29, "{:?}", rh.iter().map(|a| a.code()).collect::<Vec<_>>());
+        assert_eq!(rh.len(), 37, "{:?}", rh.iter().map(|a| a.code()).collect::<Vec<_>>());
         let mut vus = std::collections::HashSet::new();
         for a in &rh {
             assert!(vus.insert(a.code()), "doublon {}", a.code());
@@ -6285,6 +6333,7 @@ mod f1_droits_fins {
             Action::PaieArreter, Action::PaieExporter, Action::PaieIbanValider, Action::PaieBulletinsLire,
             Action::PaieVariablesDecider, Action::PaiePayer, Action::RhContratSigner, Action::RhDisciplinaire,
             Action::PaieLireAgrege, Action::RhRegistreLire, Action::PaieCalculer, Action::PaieValider,
+            Action::PaieLireAgrege, Action::RhRegistreLire, Action::PaieDsnGenerer, Action::PaieDsnDeposer,
         ] {
             assert!(a.accordee_par().is_empty(), "{} ne s'obtient par aucun autre droit", a.code());
         }

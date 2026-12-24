@@ -173,6 +173,7 @@ mod paie_rh13;
 mod paie_rh16;
 mod paie_rh22;
 mod paie_rh6;
+mod paie_rh_suite;
 mod paie_rh_temps;
 mod periscolaire;
 mod personnels_depart;
