@@ -198,8 +198,8 @@ pub use appel_hors_ligne::ConflitHorsLigne;
 pub use assiduite::FiltreEpisodesApi;
 pub use cahier::depot_fichier;
 pub use collegues::{
-    Collegue, ConversationCollegue, DetailCollegue, MembreCollegue, MessageCollegue, PieceCollegue,
-    ReglageCollegues,
+    CollegueAnnuaire, ConversationCollegue, DetailCollegue, MembreCollegue, MessageCollegue,
+    PieceCollegue, ReglageCollegues,
 };
 pub use communication::{
     base64_encoder, encoder_requete, Annonce, DetailFil, EleveTrouve, EnfantFamille, FilBoite,

@@ -35,6 +35,9 @@ pub const COL_AJOUT_MAX: usize = 500;
 pub const COL_RETRAIT_EFFACE_JOURS: i32 = 7;
 /// Messages au plus par personne et par heure (plafond large, contre l'emballement).
 pub const COL_MESSAGES_PAR_HEURE: i64 = 300;
+/// Messages traités au plus par passage de la purge, et passages au plus par tâche et par établissement.
+const COL_PURGE_LOT: usize = 500;
+const COL_PURGE_PASSAGES: usize = 40;
 /// Nature des avis (neutre sur tous les canaux externes : `canal_externe_neutre`).
 pub const KIND_AVIS_COLLEGUE: &str = "messagerie_collegue";
 pub const TITRE_AVIS: &str = "Nouveau message";
@@ -1065,8 +1068,12 @@ impl PgEnt {
         let reglage = self.col_reglage_conn(&mut tx, etab).await?;
         // Destinataires : membres présents qui veulent l'avis, encore au personnel, avec un accès ouvert et une
         // conversation toujours visible pour leur rôle.
-        let dest: Vec<(Uuid, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT m.user_id, m.lu_le
+        let dest: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
+            "SELECT m.user_id,
+                    (SELECT x.id FROM ent_col_msg x
+                      WHERE x.etablissement_id = $1 AND x.conv_id = m.conv_id AND x.cree_le > m.lu_le
+                        AND x.auteur_user_id <> m.user_id AND x.retire_le IS NULL
+                      ORDER BY x.cree_le, x.id LIMIT 1)
                FROM ent_col_membre m
                JOIN ent_membership ms ON ms.user_id = m.user_id AND ms.etablissement_id = m.etablissement_id
               WHERE m.etablissement_id = $1 AND m.conv_id = $2 AND m.user_id <> $3 AND m.parti_le IS NULL
@@ -1079,8 +1086,13 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        for (user, lu_le) in dest {
-            let cle = format!("col:{conv}:{user}:{}", lu_le.timestamp_micros());
+        for (user, premier_non_lu) in dest {
+            // La série est désignée par son plus ancien message non lu : s'il est retiré, son avis est annulé et le
+            // message suivant doit pouvoir en déclencher un autre.
+            let Some(premier) = premier_non_lu else {
+                continue;
+            };
+            let cle = format!("col:{conv}:{user}:{premier}");
             let evenement = {
                 use sha2::{Digest, Sha256};
                 let h = Sha256::digest(cle.as_bytes());
@@ -1608,12 +1620,13 @@ impl PgEnt {
                          AND (x.corps <> ''
                               OR EXISTS (SELECT 1 FROM ent_col_piece p WHERE p.message_id = x.id)
                               OR EXISTS (SELECT 1 FROM ent_col_msg_version v WHERE v.message_id = x.id))))
-              ORDER BY x.cree_le LIMIT 500",
+              ORDER BY x.cree_le LIMIT $5",
         )
         .bind(etab)
         .bind(maintenant)
         .bind(mois)
         .bind(COL_RETRAIT_EFFACE_JOURS)
+        .bind(COL_PURGE_LOT as i64)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
@@ -1721,10 +1734,19 @@ impl PgEnt {
         .await?;
         let mut n = 0;
         for (etab,) in etabs {
-            match self.col_purger(etab, Utc::now()).await {
-                Ok(x) => n += x,
-                Err(e) => {
-                    tracing::warn!(etablissement = %etab, error = %e, "purge de la messagerie entre collègues en échec")
+            // Un gros établissement écrit plus d'un lot par jour : on continue tant que le lot est plein.
+            for _ in 0..COL_PURGE_PASSAGES {
+                match self.col_purger(etab, Utc::now()).await {
+                    Ok(x) => {
+                        n += x;
+                        if x < COL_PURGE_LOT {
+                            break;
+                        }
+                    }
+                    Err(e) => {
+                        tracing::warn!(etablissement = %etab, error = %e, "purge de la messagerie entre collègues en échec");
+                        break;
+                    }
                 }
             }
         }

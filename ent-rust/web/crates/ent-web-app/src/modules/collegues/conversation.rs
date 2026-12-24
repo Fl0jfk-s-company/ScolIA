@@ -1,6 +1,6 @@
 //! Une conversation ou un salon : messages, envoi (avec pièce), réponse, correction, retrait, avis et membres.
 
-use ent_web_api::{base64_encoder, DetailCollegue, MembreCollegue, MessageCollegue};
+use ent_web_api::{base64_encoder, ApiError, DetailCollegue, MembreCollegue, MessageCollegue};
 use ent_web_ui::{
     Bouton, EnTetePage, EtatVide, LienBouton, Selection, Squelette, Variante, ZoneTexte,
 };
@@ -18,6 +18,7 @@ use crate::modules::messagerie::fichiers::{
 use crate::noyau::ecriture::Ecriture;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::temps::date_heure_paris;
 
 #[component]
 pub fn PageConversationCollegue() -> impl IntoView {
@@ -35,17 +36,59 @@ pub fn PageConversationCollegue() -> impl IntoView {
 fn Conversation(id: Uuid) -> impl IntoView {
     let detail =
         LocalResource::new(move || async move { session::client().collegues_detail(id).await });
+    // Messages affichés : la page courante, et les plus anciens chargés à la demande.
+    let connus = RwSignal::new(Vec::<MessageCollegue>::new());
+    let reste_avant = RwSignal::new(false);
     let messages = LocalResource::new(move || async move {
         let api = session::client();
-        let l = api.collegues_messages(id, 100).await?;
-        // Ouvrir vaut lire ; un échec sera retenté à la relecture suivante.
-        let _ = api.collegues_lu(id).await;
-        Ok::<_, ent_web_api::ApiError>(l)
+        let l = api.collegues_messages(id, PAGE, None).await?;
+        // Ouvrir vaut lire, jusqu'au dernier message reçu ; un échec sera retenté à la relecture suivante.
+        if let Some(dernier) = l.last() {
+            let _ = api.collegues_lu(id, dernier.id).await;
+        }
+        if connus.with_untracked(|c| sans_suite(c, &l)) {
+            reste_avant.set(true);
+            connus.set(l);
+        } else {
+            connus.update(|c| *c = fusionner(std::mem::take(c), l));
+        }
+        Ok::<_, ApiError>(())
     });
     relire_toutes_les(10, Callback::new(move |_| messages.refetch()));
     let recharger = Callback::new(move |_| {
+        // Un message ancien vient peut-être d'être corrigé ou retiré : on repart de la page courante.
+        connus.set(Vec::new());
         messages.refetch();
         detail.refetch();
+    });
+    let historique = Ecriture::nouveau(Callback::new(|_| {}));
+    let remonter = Callback::new(move |premier: Uuid| {
+        if historique.en_cours.get_untracked() {
+            return;
+        }
+        historique.en_cours.set(true);
+        historique.erreur.set(None);
+        spawn_local(async move {
+            match session::client()
+                .collegues_messages(id, PAGE, Some(premier))
+                .await
+            {
+                Ok(l) => {
+                    reste_avant.set(l.len() >= PAGE as usize);
+                    connus.update(|c| *c = fusionner(l, std::mem::take(c)));
+                }
+                Err(e) => historique
+                    .erreur
+                    .set(Some(crate::noyau::ecriture::message_echec(e))),
+            }
+            historique.en_cours.set(false);
+        });
+    });
+    let moderer = Signal::derive(move || {
+        detail
+            .get()
+            .and_then(Result::ok)
+            .is_some_and(|d| d.peut_gerer)
     });
     let reponse = RwSignal::new(None::<(Uuid, String)>);
     let correction = RwSignal::new(None::<Uuid>);
@@ -59,15 +102,25 @@ fn Conversation(id: Uuid) -> impl IntoView {
         })}
         <Transition fallback=|| view! { <Squelette lignes=4 libelle="Chargement des messages…"/> }>
             {move || messages.get().map(|r| match r {
-                Ok(l) if l.is_empty() => view! { <EtatVide titre="Aucun message"/> }.into_any(),
-                Ok(l) => {
+                Ok(()) if connus.with(Vec::is_empty) => view! { <EtatVide titre="Aucun message"/> }.into_any(),
+                Ok(()) => {
+                    let l = connus.get();
+                    let reste = l.first().map(|m| m.id).filter(|_| reste_avant.get());
                     let citations = l.clone();
                     view! {
+                        {reste.map(|p| view! {
+                            <Bouton
+                                variante=Variante::Secondaire
+                                en_cours=Signal::derive(move || historique.en_cours.get())
+                                on_click=Callback::new(move |_| remonter.run(p))
+                            >"Messages précédents"</Bouton>
+                        })}
+                        {move || historique.erreur.get().map(|m| view! { <p role="alert">{m}</p> })}
                         <ol aria-label="Messages">
                             {l.into_iter().map(|m| {
                                 let cite = m.reponse_a.and_then(|r| citations.iter().find(|x| x.id == r).map(extrait));
                                 view! {
-                                    <Bulle m=m cite=cite reponse=reponse correction=correction texte=texte recharger=recharger/>
+                                    <Bulle m=m cite=cite moderer=moderer reponse=reponse correction=correction texte=texte recharger=recharger/>
                                 }
                             }).collect_view()}
                         </ol>
@@ -78,6 +131,26 @@ fn Conversation(id: Uuid) -> impl IntoView {
         </Transition>
         <Saisie conv=id reponse=reponse correction=correction texte=texte recharger=recharger/>
     }
+}
+
+/// Messages demandés par page.
+const PAGE: u32 = 100;
+
+/// Ajoute une page aux messages déjà connus, sans doublon, du plus ancien au plus récent ; la page reçue fait foi.
+fn fusionner(connus: Vec<MessageCollegue>, page: Vec<MessageCollegue>) -> Vec<MessageCollegue> {
+    let recus: std::collections::HashSet<Uuid> = page.iter().map(|m| m.id).collect();
+    let mut l: Vec<_> = connus
+        .into_iter()
+        .filter(|m| !recus.contains(&m.id))
+        .chain(page)
+        .collect();
+    l.sort_by_key(|m| (m.cree_le, m.id));
+    l
+}
+
+/// Une page pleine sans aucun message déjà connu laisse un trou entre les deux : on repart alors de cette page.
+fn sans_suite(connus: &[MessageCollegue], page: &[MessageCollegue]) -> bool {
+    page.len() >= PAGE as usize && !page.iter().any(|m| connus.iter().any(|c| c.id == m.id))
 }
 
 fn extrait(m: &MessageCollegue) -> String {
@@ -224,6 +297,9 @@ fn Gestion(
 fn Bulle(
     m: MessageCollegue,
     cite: Option<String>,
+    /// La personne gère le salon : elle peut retirer le message d'un autre.
+    #[prop(into)]
+    moderer: Signal<bool>,
     reponse: RwSignal<Option<(Uuid, String)>>,
     correction: RwSignal<Option<Uuid>>,
     texte: RwSignal<String>,
@@ -250,7 +326,7 @@ fn Bulle(
                 .map(|_| "Message retiré.".to_string())
         });
     });
-    let quand = m.cree_le.format("%d/%m à %H:%M").to_string();
+    let quand = date_heure_paris(m.cree_le);
     let modifie = if m.modifie_le.is_some() {
         " (modifié)"
     } else {
@@ -296,6 +372,8 @@ fn Bulle(
                 <Bouton variante=Variante::Secondaire on_click=repondre>"Répondre"</Bouton>
                 {m.de_moi.then(|| view! {
                     <Bouton variante=Variante::Secondaire on_click=corriger>"Corriger"</Bouton>
+                })}
+                {move || (m.de_moi || moderer.get()).then(|| view! {
                     <Bouton variante=Variante::Secondaire on_click=retirer>"Retirer"</Bouton>
                 })}
             })}
@@ -313,8 +391,9 @@ fn Saisie(
     recharger: Callback<()>,
 ) -> impl IntoView {
     let fichier = RwSignal::new(None::<FichierChoisi>);
-    // Identifiant gardé jusqu'au succès : un nouvel essai ne double pas le message.
-    let envoi = RwSignal::new(None::<Uuid>);
+    // Identifiant gardé jusqu'au succès : un nouvel essai du même texte ne double pas le message. Un texte changé
+    // entre-temps est un autre message (le serveur garderait sinon l'ancien sans rien dire).
+    let envoi = RwSignal::new(None::<(Uuid, String)>);
     let champ = NodeRef::<leptos::html::Input>::new();
     let ecriture = Ecriture::nouveau(recharger);
     let occupe = Signal::derive(move || ecriture.en_cours.get());
@@ -333,6 +412,15 @@ fn Saisie(
             }
         });
     };
+    let vider = move || {
+        envoi.set(None);
+        texte.set(String::new());
+        reponse.set(None);
+        fichier.set(None);
+        if let Some(i) = champ.get_untracked() {
+            i.set_value("");
+        }
+    };
     let envoyer = move || {
         let corps = texte.get_untracked().trim().to_string();
         let piece = fichier.get_untracked();
@@ -344,29 +432,44 @@ fn Saisie(
         }
         let en_correction = correction.get_untracked();
         let cite = reponse.get_untracked().map(|(i, _)| i);
-        let id = envoi.get_untracked().unwrap_or_else(nouvel_id);
-        envoi.set(Some(id));
+        let id = envoi
+            .get_untracked()
+            .filter(|(_, c)| *c == corps)
+            .map_or_else(nouvel_id, |(i, _)| i);
+        envoi.set(Some((id, corps.clone())));
         ecriture.lancer(async move {
             let api = session::client();
             if let Some(m) = en_correction {
                 api.collegues_corriger(m, &corps).await?;
                 correction.set(None);
+                envoi.set(None);
+                texte.set(String::new());
+                return Ok("Message corrigé.".to_string());
             } else {
                 let message = api
                     .collegues_ecrire(conv, id, &corps, cite, piece.is_some())
                     .await?;
                 if let Some(f) = piece {
-                    api.collegues_joindre(message, &f.nom, &f.mime, &base64_encoder(&f.octets))
-                        .await?;
+                    let joint = api
+                        .collegues_joindre(message, &f.nom, &f.mime, &base64_encoder(&f.octets))
+                        .await;
+                    // Fichier refusé (type, taille) : le renvoyer ne changerait rien. Le texte est parti, la saisie est
+                    // libérée ; un envoi sans texte ne laisse pas de message vide. Une coupure, elle, garde tout.
+                    if let Err(ApiError::Invalide(motif) | ApiError::Conflit(motif)) = joint {
+                        let suite = if corps.is_empty() {
+                            let _ = api.collegues_retirer(message).await;
+                            "Rien n'a été envoyé"
+                        } else {
+                            "Le message est envoyé sans le fichier"
+                        };
+                        vider();
+                        recharger.run(());
+                        return Err(ApiError::Invalide(format!("{suite} : {motif}")));
+                    }
+                    joint?;
                 }
             }
-            envoi.set(None);
-            texte.set(String::new());
-            reponse.set(None);
-            fichier.set(None);
-            if let Some(i) = champ.get_untracked() {
-                i.set_value("");
-            }
+            vider();
             Ok("Message envoyé.".to_string())
         });
     };
@@ -383,8 +486,11 @@ fn Saisie(
                 </p>
             })}
             <ZoneTexte id="col-texte" libelle="Message" valeur=texte desactive=occupe/>
-            <label for="col-fichier">"Joindre un fichier"</label>
-            <input id="col-fichier" type="file" node_ref=champ on:change=choisir/>
+            // Une correction ne change que le texte.
+            <div hidden=move || correction.get().is_some()>
+                <label for="col-fichier">"Joindre un fichier"</label>
+                <input id="col-fichier" type="file" node_ref=champ on:change=choisir/>
+            </div>
             {move || ecriture.erreur.get().map(|m| view! { <p role="alert">{m}</p> })}
             <Bouton soumettre=true en_cours=occupe>"Envoyer"</Bouton>
         </form>

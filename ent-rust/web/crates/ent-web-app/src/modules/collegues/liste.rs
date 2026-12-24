@@ -1,6 +1,6 @@
 //! Liste des conversations et des salons, nouveau message à un collègue, nouveau salon, réglages.
 
-use ent_web_api::{Collegue, ConversationCollegue, ReglageCollegues};
+use ent_web_api::{CollegueAnnuaire, ConversationCollegue, ReglageCollegues};
 use ent_web_ui::{
     Bouton, Case, ChampTexte, EnTetePage, EtatVide, LienBouton, Selection, Squelette, Variante,
 };
@@ -10,6 +10,7 @@ use leptos_router::hooks::use_navigate;
 use uuid::Uuid;
 
 use super::{relire_toutes_les, ActiverNotifications};
+use crate::noyau::droits::Role;
 use crate::noyau::ecriture::Ecriture;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -23,6 +24,13 @@ pub fn PageCollegues() -> impl IntoView {
     relire_toutes_les(30, Callback::new(move |_| conversations.refetch()));
     let annuaire = LocalResource::new(|| async { session::client().collegues_annuaire().await });
     let reglage = LocalResource::new(|| async { session::client().collegues_reglage().await });
+    let ctx = session::use_session();
+    let direction = move || {
+        ctx.moi
+            .get()
+            .and_then(Result::ok)
+            .is_some_and(|m| matches!(Role::depuis(&m.role), Some(Role::Admin | Role::Direction)))
+    };
     view! {
         <Title text="Messagerie entre collègues"/>
         <Script src="/web/push.js"/>
@@ -45,7 +53,7 @@ pub fn PageCollegues() -> impl IntoView {
             }}
         </section>
         {move || annuaire.get().and_then(Result::ok).map(|a| view! { <Nouveaux annuaire=a/> })}
-        {move || reglage.get().and_then(Result::ok).map(|r| view! {
+        {move || reglage.get().and_then(Result::ok).filter(|_| direction()).map(|r| view! {
             <Reglages initial=r recharger=Callback::new(move |_| reglage.refetch())/>
         })}
     }
@@ -69,7 +77,7 @@ fn ligne(c: ConversationCollegue) -> impl IntoView {
 }
 
 #[component]
-fn Nouveaux(annuaire: Vec<Collegue>) -> impl IntoView {
+fn Nouveaux(annuaire: Vec<CollegueAnnuaire>) -> impl IntoView {
     let aller = use_navigate();
     let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
     let occupe = Signal::derive(move || ecriture.en_cours.get());
