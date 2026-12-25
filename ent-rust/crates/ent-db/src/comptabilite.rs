@@ -1388,7 +1388,8 @@ impl PgEnt {
 
     // ───────────────────────── Lectures et contrôle d'intégrité ─────────────────────────
 
-    /// Écritures d'un exercice (`comptabilite.lire`), filtrées par état et par journal.
+    /// Écritures d'un exercice (`comptabilite.lire`), filtrées par état et par journal, les plus récentes d'abord :
+    /// au-delà du plafond, ce sont les plus anciennes qui manquent, jamais un journal entier.
     pub async fn cg_ecritures_a(
         &self,
         etab: Uuid,
@@ -1407,7 +1408,7 @@ impl PgEnt {
             "SELECT {COLONNES_ENTETE} FROM ent_cg_ecriture e WHERE e.etablissement_id = $1 AND e.exercice_id = $2 \
                 AND ($3::TEXT IS NULL OR e.etat = $3) \
                 AND ($4::TEXT IS NULL OR e.journal_id IN (SELECT id FROM ent_cg_journal j WHERE j.etablissement_id = $1 AND j.code = $4)) \
-              ORDER BY e.journal_id, e.date_ecriture, e.numero NULLS LAST, e.cree_le, e.id LIMIT 2000"
+              ORDER BY e.date_ecriture DESC, e.cree_le DESC, e.numero DESC NULLS FIRST, e.id DESC LIMIT 2000"
         ))
         .bind(etab)
         .bind(exercice)

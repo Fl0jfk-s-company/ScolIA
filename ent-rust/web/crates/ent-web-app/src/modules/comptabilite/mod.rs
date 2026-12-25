@@ -34,8 +34,8 @@ use modele::{
     a_valider, composer_compte, composer_entite, composer_exercice, composer_motif, composer_od,
     composer_periode_faits, composer_section, contrepassable, libelle_anomalie,
     libelle_etat_periode, libelle_type_fait, ligne_ecriture, ligne_realise, phrase_fec,
-    phrase_integrite, phrase_non_reparti, phrase_rapport_faits, phrase_totaux, totaux_balance,
-    LigneSaisie,
+    phrase_integrite, phrase_liste_ecritures, phrase_non_reparti, phrase_rapport_faits,
+    phrase_totaux, totaux_balance, LigneSaisie,
 };
 use reglementation::Reglementation;
 
@@ -235,6 +235,8 @@ fn Ecritures(
 ) -> impl IntoView {
     let moteur = use_droits_moteur();
     let cochees = RwSignal::new(Vec::<Uuid>::new());
+    // La liste d'un exercice complet compte des milliers d'écritures : on en montre cent à la fois.
+    let affichees = RwSignal::new(100usize);
     let etats = vec![
         (String::new(), "Tous les états".to_string()),
         ("brouillard".to_string(), "Brouillard".to_string()),
@@ -251,11 +253,14 @@ fn Ecritures(
                 Some(Ok(l)) => {
                     let valider = moteur.get().a("comptabilite.valider");
                     let liste = l.clone();
+                    let total = l.len();
                     view! {
+                        <p class="texte-attenue" role="status">{move || phrase_liste_ecritures(affichees.get(), total)}</p>
                         <ul class="voy-liste voy-liste--simple">
-                            {l.into_iter().map(|e| {
+                            {l.into_iter().take(affichees.get()).map(|e| {
                                 let (id, texte, brouillard, contre) = (e.id, ligne_ecriture(&e), e.etat == "brouillard", contrepassable(&e));
-                                let coche = RwSignal::new(false);
+                                // La liste est redessinée par « Afficher la suite » : les cases déjà cochées le restent.
+                                let coche = RwSignal::new(cochees.with_untracked(|v| v.contains(&id)));
                                 Effect::new(move |_| {
                                     let c = coche.get();
                                     cochees.update(|v| {
@@ -272,6 +277,9 @@ fn Ecritures(
                                 }
                             }).collect_view()}
                         </ul>
+                        {move || (affichees.get() < total).then(|| view! {
+                            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| affichees.update(|n| *n += 200))>"Afficher la suite"</Bouton>
+                        })}
                         {valider.then(|| view! {
                             <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                                 let ids = a_valider(&liste, &cochees.get_untracked());
@@ -378,7 +386,11 @@ fn SaisirOd(
     ecriture: Ecriture,
 ) -> impl IntoView {
     let journal = RwSignal::new("OD".to_string());
-    let jour = RwSignal::new(String::new());
+    let jour = RwSignal::new(
+        crate::noyau::temps::aujourdhui()
+            .format("%Y-%m-%d")
+            .to_string(),
+    );
     let piece = RwSignal::new(String::new());
     let libelle = RwSignal::new(String::new());
     let champs = RwSignal::new(vec![nouvelle_ligne(), nouvelle_ligne()]);
