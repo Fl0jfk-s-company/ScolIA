@@ -1,0 +1,6 @@
+# Instances et vie démocratique (socle 46, lots DEM0 et DEM1), lecture seule : le personnel (droit `instances.lire`) voit les instances
+# de l'année, leur composition à une date et ses propres mandats. Créations, mandats, scrutins et saisies restent sur le web (D-003).
+GET /instances/annee-courante
+GET /instances
+GET /instances/{id}/composition
+GET /mandats/mes

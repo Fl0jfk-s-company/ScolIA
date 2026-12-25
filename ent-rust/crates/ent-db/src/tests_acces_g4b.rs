@@ -1161,6 +1161,18 @@ async fn g4b_purge_par_partition_et_gel_par_demande_ouverte() {
     let m_libre = NaiveDate::from_ymd_opt(2018, 4, 1).unwrap();
     let m_gele = NaiveDate::from_ymd_opt(2018, 3, 1).unwrap();
     let maintenant = le(2030, 1, 10, 9, 0);
+    // Le registre des purges est global à la plateforme et n'écrit qu'un report par semaine et par mois : laissé par une
+    // exécution précédente sur la même base, il priverait la direction de ce test de son alerte.
+    let mut c = ent.pool_verif().acquire().await.unwrap();
+    sqlx::query("SET session_replication_role = replica").execute(&mut *c).await.unwrap();
+    sqlx::query("DELETE FROM acc_purge WHERE partition_mois IN ($1, $2)")
+        .bind(m_gele)
+        .bind(m_libre)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    sqlx::query("SET session_replication_role = DEFAULT").execute(&mut *c).await.unwrap();
+    drop(c);
     // Plancher en base : une partition de moins de 12 mois ne se purge pas, quelle que soit la demande.
     let r = sqlx::query("SELECT public.acc_trace_purger_partition($1::date, $2, 0, 'test')")
         .bind(NaiveDate::from_ymd_opt(2029, 6, 1).unwrap())
