@@ -257,6 +257,18 @@ const GARDES_DE_REJEU: &[(&str, &str)] = &[
         END IF;
     END $$",
     ),
+    // 748 repose `ent_sortie_document_type_v3_chk` (sans `bon_pour_accord`) quand elle est absente, alors que 6937 l'a
+    // remplacée par la v2 : au rejeu, un bon pour accord existant serait refusé. Une v3 factice fait sauter le bloc de
+    // 748 ; 6937 la retire.
+    (
+        "748_sortie_cloture_liste",
+        "DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ent_sortie_document_type_v2_chk')
+           AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ent_sortie_document_type_v3_chk') THEN
+            ALTER TABLE ent_sortie_document ADD CONSTRAINT ent_sortie_document_type_v3_chk CHECK (true);
+        END IF;
+    END $$",
+    ),
     // 2824 recrée l'index unique d'appel sans complément que 2826 remplace (un second appel « soir » complémentaire,
     // M-1, est permis) : sur une base qui contient un tel appel, le rejeu de 2824 échouerait (doublon). Un index
     // provisoire de même nom, non unique, fait ignorer la création (`IF NOT EXISTS`) ; 2826 le supprime de nouveau.

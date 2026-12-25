@@ -834,3 +834,9 @@
   white-space: pre-line;
 }
 .br-apercu { width: 100%; height: 70vh; border: 1px solid var(--c-ligne); }
+
+.voy-fil__photo {
+  display: block;
+  max-width: min(100%, 32rem);
+  height: auto;
+}

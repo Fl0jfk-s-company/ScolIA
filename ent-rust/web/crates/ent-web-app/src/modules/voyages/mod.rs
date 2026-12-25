@@ -20,6 +20,8 @@ mod edition;
 mod engagement;
 mod espace_famille;
 mod famille;
+mod fil;
+mod guichet;
 mod modele_famille;
 pub use famille::PageSortieFamille;
 mod jour_j;
@@ -33,6 +35,7 @@ mod modele_cuisine;
 mod modele_edition;
 mod modele_engagement;
 mod modele_equipe;
+mod modele_guichet;
 mod modele_jour_j;
 mod modele_programmation;
 mod modele_programme;
@@ -550,6 +553,8 @@ fn Fiche(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
         <Encadrants d=d.clone() ecriture=ecriture/>
         <Participants d=d.clone() ecriture=ecriture/>
         {d.acces.participants.then(|| view! { <engagement::PanneauEngagement id=id/> })}
+        {d.acces.autoriser.then(|| view! { <guichet::PanneauDesaccords id=id/> })}
+        {d.acces.participants.then(|| view! { <guichet::PanneauGuichet id=id/> })}
         {d.acces.participants.then(|| view! { <suivi::SuiviSignatures id=id direction=d.acces.autoriser/> })}
         <repercussions::Repercussions d=d.clone() ecriture=ecriture/>
         <annulation::Annulation d=d.clone() ecriture=ecriture/>
@@ -561,6 +566,7 @@ fn Fiche(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
         <urgence::ContactsUrgence d=d.clone() ecriture=ecriture/>
         <bilan_sortie::Bilan d=d.clone() ecriture=ecriture/>
         <espace_famille::EspaceFamille id=id/>
+        <fil::FilEquipe id=id/>
         <budget::Budget id=id etat=s.etat.clone() version=s.version recharger=recharger/>
         <achats::Achats d=d.clone() recharger=recharger/>
         <Circulaire d=d.clone()/>

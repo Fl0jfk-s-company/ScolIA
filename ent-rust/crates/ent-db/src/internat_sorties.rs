@@ -1306,6 +1306,24 @@ impl PgEnt {
         b: &AbsenceAnnonceDto,
         maintenant: DateTime<Utc>,
     ) -> Result<AbsenceDto, EntDbError> {
+        // Deux annonces simultanées peuvent se heurter (classe SQLSTATE 40 : interblocage) : le perdant est rejoué une
+        // fois, pour recevoir le refus métier « déjà annoncée » au lieu de « Réessayer ».
+        match self.annoncer_absence_essai(etab, actor, role, b, maintenant).await {
+            Err(EntDbError::Domain(domain_eleve::DomainError::Reessayer)) => {
+                self.annoncer_absence_essai(etab, actor, role, b, maintenant).await
+            }
+            r => r,
+        }
+    }
+
+    async fn annoncer_absence_essai(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        b: &AbsenceAnnonceDto,
+        maintenant: DateTime<Utc>,
+    ) -> Result<AbsenceDto, EntDbError> {
         let motif = texte_court(b.motif_texte.as_deref())?;
         if b.au_nuit < b.du_nuit {
             return Err(refus("la dernière nuit précède la première"));
