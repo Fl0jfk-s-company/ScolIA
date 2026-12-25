@@ -113,5 +113,8 @@ public enum RevisionsNotes {
 
     public static func intention(_ verbe: String, _ cle: String) -> String { "revisions-notes-\(verbe):\(cle)" }
 
-    public static func intentionDemander(_ s: RevisionSaisie) -> String { intention("demander", "\(s.eleveId):\(s.evaluationId)") }
+    /// Le message fait partie de l'intention : le corriger après un échec réseau est une autre demande (autre clé).
+    public static func intentionDemander(_ s: RevisionSaisie) -> String { familleDemander(s) + s.message }
+
+    public static func familleDemander(_ s: RevisionSaisie) -> String { intention("demander", "\(s.eleveId):\(s.evaluationId):") }
 }

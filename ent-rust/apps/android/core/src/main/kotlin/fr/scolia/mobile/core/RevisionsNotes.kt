@@ -78,7 +78,10 @@ object RevisionsNotes {
 
     fun intention(verbe: String, cle: String): String = "revisions-notes-$verbe:$cle"
 
-    fun intentionDemander(s: RevisionSaisie) = intention("demander", "${s.eleveId}:${s.evaluationId}")
+    /** Le message fait partie de l'intention : le corriger après un échec réseau est une autre demande (autre clé). */
+    fun intentionDemander(s: RevisionSaisie) = familleDemander(s) + s.message
+
+    fun familleDemander(s: RevisionSaisie) = intention("demander", "${s.eleveId}:${s.evaluationId}:")
 }
 
 suspend fun ApiClient.revisionsEleve(eleveId: String): List<RevisionNote> =

@@ -96,6 +96,7 @@ private fun RevisionsEleve(modele: AppModele, eleveId: String) {
                     action()
                     message = succes
                     texte = ""
+                    cible = null
                     recharger()
                 } catch (e: ErreurApi.NonAuthentifie) {
                     modele.sessionPerdue()
@@ -106,8 +107,8 @@ private fun RevisionsEleve(modele: AppModele, eleveId: String) {
                 } catch (e: Exception) {
                     message = e.message ?: "L'opération n'a pas abouti."
                 } finally {
+                    // Après un échec, la demande reste ouverte avec son texte : rien n'est à réécrire.
                     envoi = false
-                    cible = null
                     retrait = null
                 }
             }
@@ -120,7 +121,7 @@ private fun RevisionsEleve(modele: AppModele, eleveId: String) {
         if (lues.demandables.isEmpty()) Text(RevisionsNotes.AUCUNE_POSSIBLE, Modifier.testTag("revision-aucune-possible"))
         lues.demandables.forEach { ev ->
             OutlinedButton(
-                enabled = !envoi, onClick = { texte = ""; cible = ev },
+                enabled = !envoi, onClick = { texte = ""; message = null; cible = ev },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("revision-demander-${ev.evaluationId}"),
             ) { Text("${ev.titre} · ${ev.matiere} · ${dateFr(ev.dateEval)}") }
         }
@@ -140,52 +141,55 @@ private fun RevisionsEleve(modele: AppModele, eleveId: String) {
             }
             HorizontalDivider()
         }
-    }
 
-    cible?.let { ev ->
-        AlertDialog(
-            properties = DIALOGUE_SECURISE,
-            onDismissRequest = { if (!envoi) cible = null },
-            title = { Text("Demander une révision") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${ev.titre} · ${ev.matiere}. Votre message est envoyé au professeur du cours.")
-                    OutlinedTextField(
-                        texte, { texte = it },
-                        label = { Text("Ce qui vous semble à revoir") },
-                        supportingText = { Text("${texte.trim().length}/${RevisionsNotes.MESSAGE_MAX}") },
-                        minLines = 3,
-                        modifier = Modifier.fillMaxWidth().testTag("revision-message"),
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = !envoi && RevisionsNotes.message(texte) != null, modifier = Modifier.testTag("revision-envoyer"), onClick = {
-                    RevisionsNotes.message(texte)?.let { m ->
-                        val corps = RevisionSaisie(eleveId, ev.evaluationId, m)
-                        agir(RevisionsNotes.DEMANDEE) {
-                            modele.cles.executer(RevisionsNotes.intentionDemander(corps)) { k -> client.demanderRevision(corps, k) }
+        cible?.let { ev ->
+            AlertDialog(
+                properties = DIALOGUE_SECURISE,
+                onDismissRequest = { if (!envoi) cible = null },
+                title = { Text("Demander une révision") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("${ev.titre} · ${ev.matiere}. Votre message est envoyé au professeur du cours.")
+                        OutlinedTextField(
+                            texte, { texte = it },
+                            label = { Text("Ce qui vous semble à revoir") },
+                            supportingText = { Text("${texte.trim().length}/${RevisionsNotes.MESSAGE_MAX}") },
+                            minLines = 3,
+                            modifier = Modifier.fillMaxWidth().testTag("revision-message"),
+                        )
+                        MessageErreur(message)
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = !envoi && RevisionsNotes.message(texte) != null, modifier = Modifier.testTag("revision-envoyer"), onClick = {
+                        RevisionsNotes.message(texte)?.let { m ->
+                            val corps = RevisionSaisie(eleveId, ev.evaluationId, m)
+                            agir(RevisionsNotes.DEMANDEE) {
+                                modele.cles.executer(RevisionsNotes.intentionDemander(corps), famille = RevisionsNotes.familleDemander(corps)) { k ->
+                                    client.demanderRevision(corps, k)
+                                }
+                            }
                         }
-                    }
-                }) { Text("Envoyer") }
-            },
-            dismissButton = { TextButton(enabled = !envoi, onClick = { cible = null }) { Text("Retour") } },
-        )
-    }
-    retrait?.let { r ->
-        AlertDialog(
-            properties = DIALOGUE_SECURISE,
-            onDismissRequest = { if (!envoi) retrait = null },
-            title = { Text("Retirer la demande ?") },
-            text = { Text("${r.evaluationTitre} : le professeur ne verra plus cette demande.") },
-            confirmButton = {
-                TextButton(enabled = !envoi, modifier = Modifier.testTag("revision-confirmer-retrait"), onClick = {
-                    agir(RevisionsNotes.RETIREE) {
-                        modele.cles.executer(RevisionsNotes.intention("retirer", r.id)) { k -> client.retirerRevision(r.id, k) }
-                    }
-                }) { Text("Retirer") }
-            },
-            dismissButton = { TextButton(enabled = !envoi, onClick = { retrait = null }) { Text("Retour") } },
-        )
+                    }) { Text("Envoyer") }
+                },
+                dismissButton = { TextButton(enabled = !envoi, onClick = { cible = null }) { Text("Retour") } },
+            )
+        }
+        retrait?.let { r ->
+            AlertDialog(
+                properties = DIALOGUE_SECURISE,
+                onDismissRequest = { if (!envoi) retrait = null },
+                title = { Text("Retirer la demande ?") },
+                text = { Text("${r.evaluationTitre} : le professeur ne verra plus cette demande.") },
+                confirmButton = {
+                    TextButton(enabled = !envoi, modifier = Modifier.testTag("revision-confirmer-retrait"), onClick = {
+                        agir(RevisionsNotes.RETIREE) {
+                            modele.cles.executer(RevisionsNotes.intention("retirer", r.id)) { k -> client.retirerRevision(r.id, k) }
+                        }
+                    }) { Text("Retirer") }
+                },
+                dismissButton = { TextButton(enabled = !envoi, onClick = { retrait = null }) { Text("Retour") } },
+            )
+        }
     }
 }

@@ -44,7 +44,7 @@ final class RevisionsNotesTests: XCTestCase {
         XCTAssertEqual(r.id, "r9")
         let corps = String(data: s.recues.last?.corps ?? Data(), encoding: .utf8) ?? ""
         XCTAssertEqual(corps, #"{"eleve_id":"e1","evaluation_id":"ev1","message":"Bonjour"}"#)
-        XCTAssertEqual(RevisionsNotes.intentionDemander(saisie), "revisions-notes-demander:e1:ev1")
+        XCTAssertEqual(RevisionsNotes.intentionDemander(saisie), "revisions-notes-demander:e1:ev1:Bonjour")
         try await c.retirerRevision("r9", cle: "k2")
         let derniere = try XCTUnwrap(s.recues.last)
         XCTAssertEqual(derniere.methode, "POST")

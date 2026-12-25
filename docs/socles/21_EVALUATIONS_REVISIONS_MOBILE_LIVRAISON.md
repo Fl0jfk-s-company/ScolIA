@@ -23,7 +23,7 @@ les routes V7 déjà utilisées par le web (`ent-api/src/evaluations_v7.rs`).
 ## Routes (contrat `routes.d/revisions_notes.txt`)
 
 - `GET /eva/v7/eleves/{id}/revisions`
-- `POST /eva/v7/revisions` (clé d'idempotence par intention `revisions-notes-demander:<élève>:<évaluation>`)
+- `POST /eva/v7/revisions` (clé d'idempotence par intention `revisions-notes-demander:<élève>:<évaluation>:<message>`)
 - `POST /eva/v7/revisions/{id}/retirer` (réponse 204)
 
 ## Règles

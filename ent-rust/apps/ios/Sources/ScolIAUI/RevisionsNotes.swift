@@ -67,15 +67,37 @@ private struct RevisionsEleve: View {
             }
             return Lecture(valeur: RevisionsLues(revisions: revisions, demandables: demandables), horsLigne: false, horodatage: Date())
         }) { lues, recharger in
-            Group {
+            // Un modificateur posé sur un `Group` de liste s'applique à chaque section : la feuille et la confirmation sont
+            // chacune sur leur section, pour n'être présentées qu'une fois.
             Section("Notes que vous pouvez soumettre à révision") {
                 if let e = erreur { MessageErreur(texte: e) }
                 if let m = message { Text(m) }
                 if lues.demandables.isEmpty { Text(RevisionsNotes.aucunePossible) }
                 ForEach(lues.demandables) { ev in
-                    Button("\(ev.titre) · \(ev.matiere) · \(dateFr(ev.dateEval))") { texte = ""; cible = ev }.disabled(envoi)
+                    Button("\(ev.titre) · \(ev.matiere) · \(dateFr(ev.dateEval))") { texte = ""; erreur = nil; message = nil; cible = ev }.disabled(envoi)
                 }
             }
+            .sheet(item: $cible) { ev in
+                    NavigationStack {
+                        Form {
+                            Section("\(ev.titre) · \(ev.matiere)") {
+                                Text("Votre message est envoyé au professeur du cours.").font(.footnote)
+                                TextField("Ce qui vous semble à revoir", text: $texte, axis: .vertical).lineLimit(3...8)
+                                Text("\(texte.trimmingCharacters(in: .whitespacesAndNewlines).count)/\(RevisionsNotes.messageMax)").font(.caption)
+                                if let e = erreur { MessageErreur(texte: e) }
+                            }
+                        }
+                        .navigationTitle("Demander une révision")
+                        .interactiveDismissDisabled(envoi)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) { Button("Retour") { cible = nil }.disabled(envoi) }
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Envoyer") { Task { await demander(ev, recharger) } }
+                                    .disabled(envoi || RevisionsNotes.message(texte) == nil)
+                            }
+                        }
+                    }
+                }
             Section("Vos demandes") {
                 if lues.revisions.isEmpty { Text(RevisionsNotes.aucune) }
                 ForEach(lues.revisions) { r in
@@ -89,27 +111,7 @@ private struct RevisionsEleve: View {
                     }
                 }
             }
-            }
-                .sheet(item: $cible) { ev in
-                    NavigationStack {
-                        Form {
-                            Section("\(ev.titre) · \(ev.matiere)") {
-                                Text("Votre message est envoyé au professeur du cours.").font(.footnote)
-                                TextField("Ce qui vous semble à revoir", text: $texte, axis: .vertical).lineLimit(3...8)
-                                Text("\(texte.trimmingCharacters(in: .whitespacesAndNewlines).count)/\(RevisionsNotes.messageMax)").font(.caption)
-                            }
-                        }
-                        .navigationTitle("Demander une révision")
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) { Button("Retour") { cible = nil } }
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("Envoyer") { Task { await demander(ev, recharger) } }
-                                    .disabled(envoi || RevisionsNotes.message(texte) == nil)
-                            }
-                        }
-                    }
-                }
-                .confirmationDialog("Retirer la demande ?", isPresented: Binding(get: { retrait != nil }, set: { if !$0 { retrait = nil } }), titleVisibility: .visible) {
+            .confirmationDialog("Retirer la demande ?", isPresented: Binding(get: { retrait != nil }, set: { if !$0 { retrait = nil } }), titleVisibility: .visible) {
                     Button("Retirer", role: .destructive) { if let r = retrait { Task { await retirer(r, recharger) } } }
                 } message: {
                     if let r = retrait { Text("\(r.evaluationTitre) : le professeur ne verra plus cette demande.") }
@@ -122,7 +124,7 @@ private struct RevisionsEleve: View {
         guard let m = RevisionsNotes.message(texte) else { return }
         let corps = RevisionSaisie(eleveId: eleveId, evaluationId: ev.evaluationId, message: m)
         await agir(RevisionsNotes.demandee, recharger) {
-            _ = try await modele.cles.executer(RevisionsNotes.intentionDemander(corps)) { (k: String) async throws -> RevisionNote in
+            _ = try await modele.cles.executer(RevisionsNotes.intentionDemander(corps), famille: RevisionsNotes.familleDemander(corps)) { (k: String) async throws -> RevisionNote in
                 try await modele.client!.demanderRevision(corps, cle: k)
             }
         }
@@ -142,15 +144,19 @@ private struct RevisionsEleve: View {
         envoi = true
         erreur = nil
         message = nil
-        defer { envoi = false; cible = nil; retrait = nil }
+        // Après un échec, la demande reste ouverte avec son texte : rien n'est à réécrire.
+        defer { envoi = false; retrait = nil }
         do {
             try await action()
             message = succes
             texte = ""
+            cible = nil
             recharger()
         } catch ErreurApi.nonAuthentifie {
+            cible = nil
             modele.sessionPerdue()
         } catch ErreurApi.appliTropAncienne(let m) {
+            cible = nil
             modele.miseAJourRequise = m
         } catch {
             erreur = error.localizedDescription

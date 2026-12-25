@@ -50,7 +50,8 @@ class RevisionsNotesTest {
         val saisie = RevisionSaisie("e1", "ev1", "Bonjour")
         assertEquals("r9", c.demanderRevision(saisie, "k1").id)
         assertEquals("""{"eleve_id":"e1","evaluation_id":"ev1","message":"Bonjour"}""", s.recues.last().corps)
-        assertEquals("revisions-notes-demander:e1:ev1", RevisionsNotes.intentionDemander(saisie))
+        assertEquals("revisions-notes-demander:e1:ev1:Bonjour", RevisionsNotes.intentionDemander(saisie))
+        assertTrue(RevisionsNotes.intentionDemander(saisie).startsWith(RevisionsNotes.familleDemander(saisie)))
         c.retirerRevision("r9", "k2")
         assertEquals("POST /eva/v7/revisions/r9/retirer", s.recues.last().let { "${it.methode} ${it.url.removePrefix(FauxServeur.BASE)}" })
     }
