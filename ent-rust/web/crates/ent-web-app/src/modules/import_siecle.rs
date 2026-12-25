@@ -8,6 +8,7 @@
 use base64::Engine as _;
 use ent_types::inscriptions::{
     ApercuSiecleDto, ImportSiecleBody, LigneImportDto, LotImportDto, RapportSiecleDto,
+    TraiterLigneBody,
 };
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, Case, EnTetePage, EtatVide, Niveau, Squelette, TonEtat,
@@ -69,7 +70,7 @@ pub fn repartition_parente(r: &RapportSiecleDto) -> String {
 pub fn statut_ligne(statut: &str) -> (&'static str, TonEtat) {
     match statut {
         "a_creer" => ("À créer", TonEtat::Ok),
-        "existant" => ("Déjà présent (inchangé)", TonEtat::Neutre),
+        "existant" => ("Déjà présent", TonEtat::Neutre),
         "rejet" => ("Rejeté", TonEtat::Mal),
         _ => ("Autre", TonEtat::Neutre),
     }
@@ -79,16 +80,65 @@ pub fn statut_ligne(statut: &str) -> (&'static str, TonEtat) {
 /// (le cas normal) ne sont que comptées. Retourne aussi le nombre de lignes non montrées.
 pub fn lignes_a_detailler(lot: &LotImportDto) -> (Vec<LigneImportDto>, usize) {
     let mut v: Vec<&LigneImportDto> = lot.lignes.iter().filter(|l| l.statut == "rejet").collect();
-    v.extend(lot.lignes.iter().filter(|l| l.statut == "existant"));
+    v.extend(
+        lot.lignes
+            .iter()
+            .filter(|l| l.statut == "existant" && l.changement_classe.is_none()),
+    );
     let total = v.len();
     let montrees: Vec<LigneImportDto> = v.into_iter().take(LIGNES_AFFICHEES).cloned().collect();
     let cachees = total - montrees.len();
     (montrees, cachees)
 }
 
-/// Un lot ne se valide que s'il reste quelque chose à créer et qu'il n'est pas déjà traité.
+/// Un lot ne se valide que s'il reste quelque chose à faire et qu'il n'est pas déjà traité.
 pub fn peut_valider(lot: &LotImportDto) -> bool {
-    lot.statut == "previsualise" && lot.nb_a_creer > 0
+    lot.statut == "previsualise" && (lot.nb_a_creer > 0 || lot.nb_changements_classe > 0)
+}
+
+/// Mouvements « 6A → 5B » et leur nombre, sur les changements prévus ou faits.
+pub fn mouvements(lot: &LotImportDto) -> Vec<(String, usize)> {
+    let mut m = std::collections::BTreeMap::<String, usize>::new();
+    for c in lot
+        .lignes
+        .iter()
+        .filter_map(|l| l.changement_classe.as_ref())
+    {
+        if matches!(c.decision.as_str(), "appliquer" | "changee") {
+            *m.entry(libelle_mouvement(c.avant.as_deref(), &c.apres))
+                .or_default() += 1;
+        }
+    }
+    m.into_iter().collect()
+}
+
+pub fn libelle_mouvement(avant: Option<&str>, apres: &str) -> String {
+    format!("{} → {apres}", avant.unwrap_or("sans classe"))
+}
+
+/// Changements à montrer, ceux qui demandent un regard d'abord (classe posée à la main,
+/// impossibles), filtrés par nom ; et le nombre de lignes non montrées.
+pub fn changements_a_montrer(lot: &LotImportDto, filtre: &str) -> (Vec<LigneImportDto>, usize) {
+    let filtre = filtre.trim().to_lowercase();
+    let mut v: Vec<&LigneImportDto> = lot
+        .lignes
+        .iter()
+        .filter(|l| l.changement_classe.is_some())
+        .filter(|l| {
+            format!("{} {}", l.eleve_prenom, l.eleve_nom)
+                .to_lowercase()
+                .contains(&filtre)
+        })
+        .collect();
+    v.sort_by_key(|l| {
+        l.changement_classe
+            .as_ref()
+            .map_or(1, |c| u8::from(!c.a_la_main && c.decision != "impossible"))
+    });
+    let total = v.len();
+    let montrees: Vec<LigneImportDto> = v.into_iter().take(LIGNES_AFFICHEES).cloned().collect();
+    let cachees = total - montrees.len();
+    (montrees, cachees)
 }
 
 // ---------------------------------------------------------------------------------------
@@ -135,7 +185,7 @@ pub fn PageImportSiecle() -> impl IntoView {
         <EnTetePage
             surtitre="Démarrage de l'établissement".to_string()
             titre="Importer les exports SIECLE".to_string()
-            sous_titre="Déposez vos fichiers : vous voyez ce qui sera lu, signalé et rejeté avant que quoi que ce soit soit enregistré. Un élève déjà présent n'est jamais modifié.".to_string()
+            sous_titre="Déposez vos fichiers : vous voyez ce qui sera lu, signalé et rejeté avant que quoi que ce soit soit enregistré. Pour un élève déjà présent, seule la classe peut changer, et vous le voyez d'abord.".to_string()
         />
         {move || match ctx.moi.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
@@ -234,6 +284,8 @@ fn Apercu(apercu: ApercuSiecleDto, courant: RwSignal<Option<ApercuSiecleDto>>) -
     let (detail, cachees) = lignes_a_detailler(&lot);
     let valider_ok = peut_valider(&lot);
     let lot_id = lot.id;
+    let lot_classes = lot.clone();
+    let nb_classes = lot.nb_changements_classe;
     let (nb_creer, nb_exist, nb_rejets, nb_creees) = (
         lot.nb_a_creer,
         lot.nb_existantes,
@@ -259,7 +311,10 @@ fn Apercu(apercu: ApercuSiecleDto, courant: RwSignal<Option<ApercuSiecleDto>>) -
                     a.lot = l.clone();
                 }
             });
-            Ok(format!("{} élève(s) créé(s).", l.nb_creees))
+            Ok(format!(
+                "{} élève(s) créé(s), {} changement(s) de classe.",
+                l.nb_creees, l.nb_changements_classe
+            ))
         });
     };
     view! {
@@ -286,7 +341,7 @@ fn Apercu(apercu: ApercuSiecleDto, courant: RwSignal<Option<ApercuSiecleDto>>) -
         <section class="fgc-section" aria-labelledby="sie-apercu">
             <h2 id="sie-apercu" class="vs-section-titre">"Aperçu : ce qui sera enregistré"</h2>
             <p>
-                <strong>{nb_creer}</strong>" à créer · "<strong>{nb_exist}</strong>" déjà présents (inchangés) · "
+                <strong>{nb_creer}</strong>" à créer · "<strong>{nb_exist}</strong>" déjà présents, dont "<strong>{nb_classes}</strong>" changent de classe · "
                 <strong>{nb_rejets}</strong>" rejetés"
             </p>
             {(detail.is_empty()).then(|| view! { <EtatVide titre="Rien à signaler" message="Aucun rejet ni élève déjà présent dans ce fichier."/> })}
@@ -300,27 +355,120 @@ fn Apercu(apercu: ApercuSiecleDto, courant: RwSignal<Option<ApercuSiecleDto>>) -
                 }
             }).collect_view()}
             {(cachees > 0).then(|| view! { <p>{format!("{cachees} autre(s) ligne(s) non affichée(s).")}</p> })}
+            <ChangementsClasse lot=lot_classes courant=courant/>
             {if valider_ok {
                 view! {
                     <div class="fgc-formulaire">
-                        <Case id="sie-confirme" libelle=format!("J'ai relu le rapport : créer {nb_creer} élève(s) maintenant") coche=confirme/>
+                        <Case id="sie-confirme" libelle=format!("J'ai relu l'aperçu : créer {nb_creer} élève(s) et changer {nb_classes} classe(s) maintenant") coche=confirme/>
                         <div class="fgc-actions">
                             <Bouton variante=Variante::Primaire en_cours=ecr.en_cours desactive=Signal::derive(move || !confirme.get()) on_click=Callback::new(valider)>"Valider l'import"</Bouton>
                         </div>
                     </div>
                 }.into_any()
             } else if statut_lot == "applique" {
-                view! { <Alerte niveau=Niveau::Succes titre=format!("Import appliqué : {nb_creees} élève(s) créé(s).")/> }.into_any()
+                view! { <Alerte niveau=Niveau::Succes titre=format!("Import appliqué : {nb_creees} élève(s) créé(s), {nb_classes} changement(s) de classe.")/> }.into_any()
             } else {
-                view! { <Alerte niveau=Niveau::Info titre="Rien à créer dans ce lot."/> }.into_any()
+                view! { <Alerte niveau=Niveau::Info titre="Rien à créer ni à changer dans ce lot."/> }.into_any()
             }}
         </section>
     }
 }
 
+#[component]
+fn ChangementsClasse(
+    lot: LotImportDto,
+    courant: RwSignal<Option<ApercuSiecleDto>>,
+) -> impl IntoView {
+    if lot.lignes.iter().all(|l| l.changement_classe.is_none()) {
+        return ().into_any();
+    }
+    let lot_id = lot.id;
+    let modifiable = lot.statut == "previsualise";
+    let resume = mouvements(&lot);
+    let filtre = RwSignal::new(String::new());
+    let lignes = StoredValue::new(lot);
+    let ecr = Ecriture::nouveau(Callback::new(|_| {}));
+    // Enregistre le choix d'une ligne puis relit le lot (compteurs exacts).
+    let choisir = move |ligne: uuid::Uuid, action: &'static str, classe: Option<String>| {
+        ecr.lancer(async move {
+            let b = TraiterLigneBody {
+                action: action.to_string(),
+                corrections: classe
+                    .into_iter()
+                    .map(|c| ("classe".to_string(), c))
+                    .collect(),
+            };
+            session::client().traiter_ligne_import(ligne, &b).await?;
+            let lot = session::client().lot_import(lot_id).await?;
+            courant.update(|c| {
+                if let Some(a) = c {
+                    a.lot = lot;
+                }
+            });
+            Ok("Choix enregistré.".to_string())
+        });
+    };
+    view! {
+        <RetourEcriture ecriture=ecr/>
+        <h3>"Changements de classe"</h3>
+        <p>"Les affectations passées ne sont pas modifiées. Une classe posée à la main est gardée tant que vous ne demandez pas son remplacement."</p>
+        <ul class="pile">
+            {resume.into_iter().map(|(m, n)| view! { <li>{m}" : "<strong>{n}</strong></li> }).collect_view()}
+        </ul>
+        <div class="ui-champ">
+            <label class="ui-champ__libelle" for="sie-filtre">"Chercher un élève"</label>
+            <input id="sie-filtre" class="ui-champ__controle" type="search" on:input=move |ev| filtre.set(event_target_value(&ev))/>
+        </div>
+        {move || {
+            let (a_montrer, cachees) = lignes.with_value(|l| changements_a_montrer(l, &filtre.get()));
+            view! {
+                {a_montrer.into_iter().filter_map(|l| {
+                    let c = l.changement_classe?;
+                    let id = l.id;
+                    let (lib, ton) = match c.decision.as_str() {
+                        "appliquer" => ("Changera de classe", TonEtat::Ok),
+                        "garder" => ("Classe actuelle gardée", TonEtat::Neutre),
+                        "changee" => ("Classe changée", TonEtat::Ok),
+                        _ => ("Non modifiée", TonEtat::Mal),
+                    };
+                    let a_choisir = modifiable && matches!(c.decision.as_str(), "appliquer" | "garder");
+                    let autre = RwSignal::new(String::new());
+                    let champ = format!("sie-classe-{id}");
+                    let mouvement = libelle_mouvement(c.avant.as_deref(), &c.apres);
+                    let garde = c.decision == "garder";
+                    let apres = c.apres.clone();
+                    Some(view! {
+                        <article class="pile carte">
+                            <h4>{format!("{} {} : {mouvement}", l.eleve_prenom, l.eleve_nom)}" "<Badge libelle=lib.to_string() ton=ton/></h4>
+                            {c.a_la_main.then(|| view! { <p>"La classe actuelle a été posée à la main."</p> })}
+                            {(!l.motifs.is_empty()).then(|| view! { <p>{l.motifs.join(" ; ")}</p> })}
+                            {a_choisir.then(|| view! {
+                                <div class="fgc-actions">
+                                    <Bouton en_cours=ecr.en_cours on_click=Callback::new(move |()| choisir(id, if garde { "classe_appliquer" } else { "classe_garder" }, None))>
+                                        {if garde { format!("Passer en {apres}") } else { "Garder la classe actuelle".to_string() }}
+                                    </Bouton>
+                                    <label class="ui-champ__libelle" for=champ.clone()>"Autre classe"</label>
+                                    <input id=champ class="ui-champ__controle" on:input=move |ev| autre.set(event_target_value(&ev))/>
+                                    <Bouton en_cours=ecr.en_cours desactive=Signal::derive(move || autre.get().trim().is_empty())
+                                        on_click=Callback::new(move |()| choisir(id, "classe_appliquer", Some(autre.get_untracked())))>
+                                        "Choisir cette classe"
+                                    </Bouton>
+                                </div>
+                            })}
+                        </article>
+                    })
+                }).collect_view()}
+                {(cachees > 0).then(|| view! { <p>{format!("{cachees} autre(s) changement(s) : cherchez un nom pour les voir.")}</p> })}
+            }
+        }}
+    }
+    .into_any()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ent_types::inscriptions::ChangementClasseImportDto;
     use uuid::Uuid;
 
     fn ligne(n: i32, statut: &str) -> LigneImportDto {
@@ -332,6 +480,7 @@ mod tests {
             eleve_nom: "A".into(),
             eleve_prenom: "B".into(),
             eleve_id: None,
+            changement_classe: None,
         }
     }
 
@@ -348,6 +497,7 @@ mod tests {
             nb_existantes: 0,
             nb_rejets: 0,
             nb_creees: 0,
+            nb_changements_classe: 0,
             lignes,
         }
     }
@@ -381,6 +531,35 @@ mod tests {
         assert!(peut_valider(&lot(vec![], "previsualise", 2)));
         assert!(!peut_valider(&lot(vec![], "previsualise", 0)));
         assert!(!peut_valider(&lot(vec![], "applique", 2)));
+    }
+
+    fn change(n: i32, a_la_main: bool, decision: &str) -> LigneImportDto {
+        LigneImportDto {
+            changement_classe: Some(ChangementClasseImportDto {
+                avant: Some("6A".into()),
+                apres: "5B".into(),
+                a_la_main,
+                decision: decision.into(),
+            }),
+            ..ligne(n, "existant")
+        }
+    }
+
+    #[test]
+    fn changements_resumes_et_les_cas_a_regarder_d_abord() {
+        let mut l = lot(
+            vec![change(1, false, "appliquer"), change(2, true, "garder")],
+            "previsualise",
+            0,
+        );
+        assert_eq!(mouvements(&l), vec![("6A → 5B".to_string(), 1)]);
+        let (v, _) = changements_a_montrer(&l, "");
+        assert_eq!(v.iter().map(|x| x.numero).collect::<Vec<_>>(), vec![2, 1]);
+        assert!(changements_a_montrer(&l, "zzz").0.is_empty());
+        assert!(lignes_a_detailler(&l).0.is_empty());
+        assert!(!peut_valider(&l));
+        l.nb_changements_classe = 1;
+        assert!(peut_valider(&l));
     }
 
     #[test]

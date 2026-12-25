@@ -16,11 +16,14 @@
 // Lignes SQL lues en tuples (requêtes ponctuelles) : types longs assumés.
 #![allow(clippy::type_complexity)]
 
+use crate::classes_rentree::Issue;
 use chrono::{Datelike, NaiveDate, Utc};
 use domain_eleve::DomainError;
 use ent_auth::Action;
 use ent_events::{types, AggregateKind, MetierEventDraft};
-use ent_types::inscriptions::{ImportBody, LigneImportDto, LotImportDto, TraiterLigneBody};
+use ent_types::inscriptions::{
+    ChangementClasseImportDto, ImportBody, LigneImportDto, LotImportDto, TraiterLigneBody,
+};
 use serde_json::{json, Map, Value};
 use sqlx::PgConnection;
 use std::collections::{BTreeMap, HashMap};
@@ -434,6 +437,45 @@ struct LigneRow {
     statut: String,
     motifs: Vec<String>,
     eleve_id: Option<Uuid>,
+    #[sqlx(default)]
+    classe_avant: Option<String>,
+    #[sqlx(default)]
+    classe_apres: Option<String>,
+    #[sqlx(default)]
+    classe_origine: Option<String>,
+    #[sqlx(default)]
+    classe_decision: Option<String>,
+}
+
+/// Lignes d'un lot avec les codes des classes du changement prévu.
+const SQL_LIGNES: &str = "SELECT l.id, l.numero, ent_import_ligne_donnees(l) AS donnees, l.statut, l.motifs,
+        l.eleve_id, l.classe_origine, l.classe_decision, av.code AS classe_avant, ap.code AS classe_apres
+   FROM ent_import_ligne l
+   LEFT JOIN ent_classe av ON av.etablissement_id = l.etablissement_id AND av.id = l.classe_avant_id
+   LEFT JOIN ent_classe ap ON ap.etablissement_id = l.etablissement_id AND ap.id = l.classe_cible_id
+  WHERE l.etablissement_id = $1";
+
+fn ligne_dto(l: LigneRow) -> LigneImportDto {
+    let m = donnees_map(&l.donnees);
+    let changement_classe = match (l.classe_apres, l.classe_decision) {
+        (Some(apres), Some(decision)) => Some(ChangementClasseImportDto {
+            avant: l.classe_avant,
+            apres,
+            a_la_main: matches!(l.classe_origine.as_deref(), Some("saisie" | "sync_classe")),
+            decision,
+        }),
+        _ => None,
+    };
+    LigneImportDto {
+        id: l.id,
+        numero: l.numero,
+        statut: l.statut,
+        motifs: l.motifs,
+        eleve_nom: m.get("nom").cloned().unwrap_or_default(),
+        eleve_prenom: m.get("prenom").cloned().unwrap_or_default(),
+        eleve_id: l.eleve_id,
+        changement_classe,
+    }
 }
 
 fn donnees_map(v: &Value) -> BTreeMap<String, String> {
@@ -646,8 +688,9 @@ impl PgEnt {
             }
             let donnees: Map<String, Value> =
                 m.into_iter().map(|(k, v)| (k, Value::String(v))).collect();
+            let ligne_id = Uuid::new_v4();
             sqlx::query(&sql_insertion_ligne())
-                .bind(Uuid::new_v4())
+                .bind(ligne_id)
                 .bind(etab)
                 .bind(lot_id)
                 .bind(numero)
@@ -658,9 +701,55 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
+            if statut == "existant" {
+                Self::evaluer_classe_ligne(
+                    &mut tx,
+                    etab,
+                    ligne_id,
+                    eleve_id,
+                    l.classe.as_deref(),
+                    &classes,
+                )
+                .await?;
+            }
         }
         tx.commit().await.map_err(db)?;
         self.lot_import(etab, lot_id).await
+    }
+
+    /// Enregistre sur la ligne ce que le fichier changerait à la classe d'un élève présent.
+    async fn evaluer_classe_ligne(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        ligne_id: Uuid,
+        eleve_id: Option<Uuid>,
+        classe: Option<&str>,
+        classes: &HashMap<String, Uuid>,
+    ) -> Result<(), EntDbError> {
+        let cible = classe.and_then(|c| classes.get(&c.to_lowercase()).copied());
+        let evaluation = match (eleve_id, cible) {
+            (Some(e), Some(c)) => crate::classes_rentree::evaluer_tx(conn, etab, e, c).await?,
+            _ => None,
+        };
+        let (avant, cible, origine, decision) = match evaluation {
+            Some(v) => (v.avant, Some(v.cible), v.origine, Some(v.decision)),
+            None => (None, None, None, None),
+        };
+        sqlx::query(
+            "UPDATE ent_import_ligne
+                SET classe_avant_id = $3, classe_cible_id = $4, classe_origine = $5, classe_decision = $6
+              WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(ligne_id)
+        .bind(avant)
+        .bind(cible)
+        .bind(origine)
+        .bind(decision)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+        Ok(())
     }
 
     async fn exiger_import(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
@@ -686,11 +775,9 @@ impl PgEnt {
         .map_err(db)?;
         let (format, nom_fichier, statut, responsables_legaux) =
             lot.ok_or(EntDbError::Domain(DomainError::NotFound))?;
-        let lignes = sqlx::query_as::<_, LigneRow>(
-            "SELECT id, numero, ent_import_ligne_donnees(l) AS donnees, statut, motifs, eleve_id
-               FROM ent_import_ligne l
-              WHERE etablissement_id = $1 AND lot_id = $2 ORDER BY numero",
-        )
+        let lignes = sqlx::query_as::<_, LigneRow>(&format!(
+            "{SQL_LIGNES} AND l.lot_id = $2 ORDER BY l.numero"
+        ))
         .bind(etab)
         .bind(lot_id)
         .fetch_all(&mut *tx)
@@ -725,21 +812,16 @@ impl PgEnt {
             nb_existantes: compte("existant"),
             nb_rejets: compte("rejet"),
             nb_creees: compte("creee"),
-            lignes: lignes
-                .into_iter()
-                .map(|l| {
-                    let m = donnees_map(&l.donnees);
-                    LigneImportDto {
-                        id: l.id,
-                        numero: l.numero,
-                        statut: l.statut,
-                        motifs: l.motifs,
-                        eleve_nom: m.get("nom").cloned().unwrap_or_default(),
-                        eleve_prenom: m.get("prenom").cloned().unwrap_or_default(),
-                        eleve_id: l.eleve_id,
-                    }
-                })
-                .collect(),
+            nb_changements_classe: i32::try_from(
+                lignes
+                    .iter()
+                    .filter(|l| {
+                        matches!(l.classe_decision.as_deref(), Some("appliquer" | "changee"))
+                    })
+                    .count(),
+            )
+            .unwrap_or(i32::MAX),
+            lignes: lignes.into_iter().map(ligne_dto).collect(),
         })
     }
 
@@ -1011,6 +1093,9 @@ impl PgEnt {
             .map_err(db)?;
             creees += 1;
         }
+        let changees = self
+            .appliquer_classes_du_lot(&mut tx, etab, actor, role, lot_id)
+            .await?;
         sqlx::query(
             "UPDATE ent_import_lot SET statut = 'applique', applique_par = $3, applique_le = $4
               WHERE etablissement_id = $1 AND id = $2",
@@ -1029,12 +1114,127 @@ impl PgEnt {
             aggregate_id: lot_id,
             eleve_id: None,
             payload: json!({ "lot_id": lot_id, "format": FORMAT_ELEVES_V1, "creees": creees,
-                "responsables_legaux": choix }),
+                "classes_changees": changees, "responsables_legaux": choix }),
             actor_user_id: Some(actor.to_string()),
         })
         .await?;
         tx.commit().await.map_err(db)?;
         self.lot_import(etab, lot_id).await
+    }
+
+    /// Fait les changements de classe acceptés à l'aperçu. Changer la classe d'un élève
+    /// présent demande aussi le droit de gérer la scolarité.
+    async fn appliquer_classes_du_lot(
+        &self,
+        tx: &mut TenantTx<'static>,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        lot_id: Uuid,
+    ) -> Result<i64, EntDbError> {
+        let prevus: Vec<(Uuid, Uuid, Option<Uuid>, Uuid)> = sqlx::query_as(
+            "SELECT id, eleve_id, classe_avant_id, classe_cible_id FROM ent_import_ligne
+              WHERE etablissement_id = $1 AND lot_id = $2 AND statut = 'existant'
+                AND classe_decision = 'appliquer' AND eleve_id IS NOT NULL
+              ORDER BY eleve_id",
+        )
+        .bind(etab)
+        .bind(lot_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(db)?;
+        if !prevus.is_empty()
+            && !self
+                .a_action_etablissement(etab, actor, role, Action::ElevesScolariteGerer)
+                .await?
+        {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut changees = 0_i64;
+        for (ligne_id, eleve, avant, cible) in prevus {
+            let (decision, motif) = match self
+                .appliquer_classe_rentree_tx(tx, etab, eleve, avant, cible, actor)
+                .await?
+            {
+                Issue::Changee => {
+                    changees += 1;
+                    ("changee", None)
+                }
+                Issue::Deja => ("changee", None),
+                Issue::Refusee(m) => ("impossible", Some(m)),
+            };
+            sqlx::query(
+                "UPDATE ent_import_ligne
+                    SET classe_decision = $3, traite_par = $4, traite_le = now(),
+                        motifs = CASE WHEN $5::text IS NULL THEN motifs ELSE array_append(motifs, $5) END
+                  WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(ligne_id)
+            .bind(decision)
+            .bind(actor)
+            .bind(motif)
+            .execute(&mut **tx)
+            .await
+            .map_err(db)?;
+        }
+        Ok(changees)
+    }
+
+    /// Correction à la main d'un changement de classe, avant validation : le garder ou le faire,
+    /// éventuellement vers une autre classe que celle du fichier (`corrections.classe`).
+    #[allow(clippy::too_many_arguments)]
+    async fn decider_classe_ligne(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        ligne_id: Uuid,
+        b: &TraiterLigneBody,
+        classes: &HashMap<String, Uuid>,
+    ) -> Result<(), EntDbError> {
+        let (eleve_id, donnees, decision): (Option<Uuid>, Value, Option<String>) = sqlx::query_as(
+            "SELECT l.eleve_id, ent_import_ligne_donnees(l), l.classe_decision FROM ent_import_ligne l
+              WHERE l.etablissement_id = $1 AND l.id = $2",
+        )
+        .bind(etab)
+        .bind(ligne_id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+        if let Some(code) = b.corrections.get("classe") {
+            if !classes.contains_key(&code.trim().to_lowercase()) {
+                return Err(invalide("classe inconnue dans l'année courante"));
+            }
+            Self::evaluer_classe_ligne(conn, etab, ligne_id, eleve_id, Some(code.trim()), classes)
+                .await?;
+        } else if decision.is_none() {
+            // Ni changement prévu, ni autre classe demandée : on repart de celle du fichier.
+            let m = donnees_map(&donnees);
+            Self::evaluer_classe_ligne(
+                conn,
+                etab,
+                ligne_id,
+                eleve_id,
+                m.get("classe").map(String::as_str),
+                classes,
+            )
+            .await?;
+        }
+        let voulu = if b.action == "classe_garder" {
+            "garder"
+        } else {
+            "appliquer"
+        };
+        sqlx::query(
+            "UPDATE ent_import_ligne SET classe_decision = $3
+              WHERE etablissement_id = $1 AND id = $2 AND classe_decision IN ('appliquer', 'garder')",
+        )
+        .bind(etab)
+        .bind(ligne_id)
+        .bind(voulu)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+        Ok(())
     }
 
     /// MSE-D02 (socle 28, MS0) : annule un lot **prévisualisé** (jamais appliqué). Les lignes
@@ -1156,6 +1356,22 @@ impl PgEnt {
         .map_err(db)?;
         let (lot_id, donnees, statut, statut_lot) =
             r.ok_or(EntDbError::Domain(DomainError::NotFound))?;
+        if matches!(b.action.as_str(), "classe_appliquer" | "classe_garder") {
+            if statut != "existant" || statut_lot != "previsualise" {
+                return Err(EntDbError::ConflitDossier(
+                    "la classe se choisit sur un élève déjà présent, avant validation",
+                ));
+            }
+            Self::decider_classe_ligne(&mut tx, etab, ligne_id, b, &classes).await?;
+            let ligne: LigneRow = sqlx::query_as(&format!("{SQL_LIGNES} AND l.id = $2"))
+                .bind(etab)
+                .bind(ligne_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+            tx.commit().await.map_err(db)?;
+            return Ok(ligne_dto(ligne));
+        }
         if statut != "rejet" {
             return Err(EntDbError::ConflitDossier(
                 "seule une ligne rejetée se traite",
@@ -1196,7 +1412,11 @@ impl PgEnt {
                     (statut, motifs, existant, m)
                 }
             }
-            _ => return Err(invalide("action : ignorer ou corriger")),
+            _ => {
+                return Err(invalide(
+                    "action : ignorer, corriger, classe_appliquer ou classe_garder",
+                ))
+            }
         };
         let donnees: Map<String, Value> =
             m.into_iter().map(|(k, v)| (k, Value::String(v))).collect();
@@ -1211,6 +1431,21 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+        if nouveau == "existant" && statut_lot == "previsualise" {
+            let classe = donnees
+                .get("classe")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+            Self::evaluer_classe_ligne(
+                &mut tx,
+                etab,
+                ligne_id,
+                eleve_id,
+                classe.as_deref(),
+                &classes,
+            )
+            .await?;
+        }
         tx.publier(MetierEventDraft {
             etablissement_id: etab,
             type_name: types::IMPORT_REJET_TRAITE.into(),
@@ -1223,30 +1458,13 @@ impl PgEnt {
         .await?;
         tx.commit().await.map_err(db)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let numero: (i32,) = sqlx::query_as(
-            "SELECT numero FROM ent_import_ligne WHERE id = $1 AND etablissement_id = $2",
-        )
-        .bind(ligne_id)
-        .bind(etab)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
-        let g = |k: &str| {
-            donnees
-                .get(k)
-                .and_then(|v| v.as_str())
-                .unwrap_or_default()
-                .to_string()
-        };
-        Ok(LigneImportDto {
-            id: ligne_id,
-            numero: numero.0,
-            statut: nouveau,
-            motifs,
-            eleve_nom: g("nom"),
-            eleve_prenom: g("prenom"),
-            eleve_id,
-        })
+        let ligne: LigneRow = sqlx::query_as(&format!("{SQL_LIGNES} AND l.id = $2"))
+            .bind(etab)
+            .bind(ligne_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        Ok(ligne_dto(ligne))
     }
 }
 

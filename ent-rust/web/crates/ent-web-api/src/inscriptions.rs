@@ -318,6 +318,25 @@ impl ApiClient {
             .await
     }
 
+    pub async fn lot_import(&self, lot_id: Uuid) -> Result<LotImportDto, ApiError> {
+        self.appel(Methode::Get, &format!("/imports/{lot_id}"), None)
+            .await
+    }
+
+    /// Corrige une ligne du lot (rejet, ou classe d'un élève déjà présent).
+    pub async fn traiter_ligne_import(
+        &self,
+        ligne_id: Uuid,
+        b: &TraiterLigneBody,
+    ) -> Result<LigneImportDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/imports/lignes/{ligne_id}/traiter"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
     pub async fn appliquer_import(&self, lot_id: Uuid) -> Result<LotImportDto, ApiError> {
         self.appel(Methode::Post, &format!("/imports/{lot_id}/appliquer"), None)
             .await

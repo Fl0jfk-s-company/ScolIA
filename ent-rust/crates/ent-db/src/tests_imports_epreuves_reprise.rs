@@ -242,27 +242,6 @@ async fn choix_prenom_corrige_sans_ine_cree_une_seconde_fiche() {
     assert_eq!(lot.nb_creees, 1);
 }
 
-/// Changement de classe ou INE ajouté dans le fichier : l'élève présent n'est pas modifié.
-#[tokio::test]
-async fn choix_changement_de_classe_et_ine_ajoute_ignores() {
-    let Some((ent, c)) = labo().await else { return };
-    let etab = c.etablissement_id;
-    let r = classe(&ent, etab, "6R").await;
-    classe(&ent, etab, "6S").await;
-    let nom = format!("Classe{}", suffixe());
-    let lot = importer(&ent, &c, &ligne(&nom, "Lou", "", "6R")).await;
-    let eleve = lot.lignes[0].eleve_id.unwrap();
-    let lot = importer(&ent, &c, &ligne(&nom, "Lou", &ine(), "6S")).await;
-    assert_eq!((lot.nb_creees, lot.nb_existantes), (0, 1));
-    assert_eq!(classes_ouvertes(&ent, eleve).await, vec![r]);
-    let sans_ine: bool = sqlx::query_scalar("SELECT ine IS NULL FROM ent_eleve WHERE id = $1")
-        .bind(eleve)
-        .fetch_one(ent.pool_verif())
-        .await
-        .unwrap();
-    assert!(sans_ine);
-}
-
 /// Élève parti puis revenu : le réimport ne crée pas de doublon, et ne rouvre rien de lui-même.
 #[tokio::test]
 async fn eleve_parti_puis_revenu_aucun_doublon() {

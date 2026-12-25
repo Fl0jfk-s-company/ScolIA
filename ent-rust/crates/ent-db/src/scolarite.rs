@@ -1204,6 +1204,28 @@ impl PgEnt {
         Ok(())
     }
 
+    /// L'affectation ouverte vient d'un fichier importé, pas d'une saisie : un fichier suivant
+    /// pourra la faire évoluer sans la traiter comme un choix fait à la main.
+    pub(crate) async fn marquer_affectation_de_fichier_tx(
+        &self,
+        tx: &mut TenantTx<'static>,
+        etab: Uuid,
+        eleve: Uuid,
+        annee: Uuid,
+    ) -> Result<(), EntDbError> {
+        sqlx::query(
+            "UPDATE ent_affectation SET source = 'lot'
+              WHERE etablissement_id = $1 AND eleve_id = $2 AND annee_id = $3
+                AND classe_id IS NOT NULL AND date_fin IS NULL",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .bind(annee)
+        .execute(&mut **tx)
+        .await?;
+        Ok(())
+    }
+
     /// ELV-09 : ajoute et retire des options (= groupes du référentiel) à une date.
     pub async fn changer_options(&self, role: &str, cmd: ChangementOptions) -> Result<(), EntDbError> {
         self.exiger_scolarite(cmd.etablissement_id, cmd.acteur, role, Action::ElevesScolariteGerer).await?;

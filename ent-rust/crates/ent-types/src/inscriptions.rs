@@ -827,6 +827,18 @@ pub struct ImportBody {
     pub tous_responsables_legaux: bool,
 }
 
+/// Changement de classe d'un élève déjà présent, vu à l'aperçu du réimport.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangementClasseImportDto {
+    /// Classe actuelle de l'année courante (`None` : pas encore de classe).
+    pub avant: Option<String>,
+    pub apres: String,
+    /// Classe actuelle posée à la main : gardée tant que le remplacement n'est pas demandé.
+    pub a_la_main: bool,
+    /// `appliquer`, `garder`, `changee` (fait) ou `impossible`.
+    pub decision: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LigneImportDto {
     pub id: Uuid,
@@ -836,6 +848,9 @@ pub struct LigneImportDto {
     pub eleve_nom: String,
     pub eleve_prenom: String,
     pub eleve_id: Option<Uuid>,
+    /// Élève déjà présent dont le fichier donne une autre classe (rien pour les autres lignes).
+    #[serde(default)]
+    pub changement_classe: Option<ChangementClasseImportDto>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -857,6 +872,9 @@ pub struct LotImportDto {
     /// Points à lire avant d'appliquer (colonne absente…).
     #[serde(default)]
     pub avertissements: Vec<String>,
+    /// Changements de classe qui seront faits à la validation (ou qui l'ont été).
+    #[serde(default)]
+    pub nb_changements_classe: i32,
 }
 
 /// `POST /imports/siecle` : exports XML de SIECLE BEE déposés par l'établissement (lot X5,

@@ -710,6 +710,7 @@ pub mod structure_periodes;
 mod referentiel_annee;
 mod bascule_regime;
 mod bascule_annee;
+mod classes_rentree;
 mod departs;
 mod referentiel_seances;
 pub mod edt_admin;
@@ -1391,6 +1392,8 @@ mod tests_inscriptions;
 mod tests_imports_epreuves_familles;
 #[cfg(all(test, feature = "labo"))]
 mod tests_imports_epreuves_reprise;
+#[cfg(all(test, feature = "labo"))]
+mod tests_imports_rentree;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inscriptions_i2;
 #[cfg(all(test, feature = "labo"))]
