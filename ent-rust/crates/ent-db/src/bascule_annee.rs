@@ -11,6 +11,7 @@ use ent_types::referentiel_admin::{
 use serde_json::json;
 use uuid::Uuid;
 
+use crate::copilote::Niveau;
 use crate::ref_commun::{conflit, db, introuvable, publier_ref, Acteur};
 use crate::referentiel_annee::RapportLot;
 use crate::service::{EntDbError, PgEnt};
@@ -21,13 +22,15 @@ const ETATS_DEPART: &str =
     "('non_reinscription_famille','non_reinscription_etablissement','desiste','non_presente')";
 
 /// Range un élève d'après sa situation (fonction pure). `decision` : dernière décision du conseil
-/// de l'année ; `conseil_decide` : le conseil a rendu des décisions pour sa classe.
+/// de l'année ; `conseil_decide` : le conseil a rendu des décisions pour sa classe. Une terminale sans
+/// classe d'arrivée quitte l'établissement ; une classe choisie à l'écran l'emporte.
 fn situer(
     part: bool,
     decision: Option<&str>,
     conseil_decide: bool,
     arrivee: Option<Uuid>,
     redoublement: Option<Uuid>,
+    terminale: bool,
 ) -> (SituationMontee, Option<Uuid>) {
     if part {
         return (SituationMontee::Part, None);
@@ -38,6 +41,7 @@ fn situer(
         None if conseil_decide => (SituationMontee::ADecider, None),
         _ => match arrivee {
             Some(c) => (SituationMontee::Monte, Some(c)),
+            None if terminale => (SituationMontee::Part, None),
             None => (SituationMontee::SansClasseArrivee, None),
         },
     }
@@ -96,6 +100,11 @@ impl PgEnt {
                 };
                 (*id, meme_code.or_else(meme_niveau))
             })
+            .collect();
+        let terminales: HashSet<Uuid> = sources
+            .iter()
+            .filter(|(_, code, niveau)| Niveau::Terminale.contient_classe(code, niveau.as_deref()))
+            .map(|c| c.0)
             .collect();
         let eleves: Vec<(Uuid, String, String, Uuid, String, bool)> = sqlx::query_as(
             "SELECT DISTINCT el.id, el.nom, el.prenom, c.id, c.code,
@@ -171,6 +180,7 @@ impl PgEnt {
                     decidees.contains(&classe),
                     arrivees.get(&classe).copied(),
                     redoublement.get(&classe).copied().flatten(),
+                    terminales.contains(&classe),
                 );
                 LigneMonteeDto {
                     eleve_id: id,
@@ -408,12 +418,16 @@ mod tests {
     #[test]
     fn situations() {
         let (a, r) = (Some(Uuid::from_u128(1)), Some(Uuid::from_u128(2)));
-        assert_eq!(situer(false, None, false, a, r), (SituationMontee::Monte, a));
-        assert_eq!(situer(false, Some("passage"), true, a, r), (SituationMontee::Monte, a));
-        assert_eq!(situer(false, Some("redoublement"), true, a, r), (SituationMontee::Redouble, r));
-        assert_eq!(situer(false, None, true, a, r), (SituationMontee::ADecider, None));
-        assert_eq!(situer(false, Some("orientation"), true, a, r), (SituationMontee::ADecider, None));
-        assert_eq!(situer(true, Some("passage"), true, a, r), (SituationMontee::Part, None));
-        assert_eq!(situer(false, None, false, None, r), (SituationMontee::SansClasseArrivee, None));
+        assert_eq!(situer(false, None, false, a, r, false), (SituationMontee::Monte, a));
+        assert_eq!(situer(false, Some("passage"), true, a, r, false), (SituationMontee::Monte, a));
+        assert_eq!(situer(false, Some("redoublement"), true, a, r, false), (SituationMontee::Redouble, r));
+        assert_eq!(situer(false, None, true, a, r, false), (SituationMontee::ADecider, None));
+        assert_eq!(situer(false, Some("orientation"), true, a, r, false), (SituationMontee::ADecider, None));
+        assert_eq!(situer(true, Some("passage"), true, a, r, false), (SituationMontee::Part, None));
+        assert_eq!(situer(false, None, false, None, r, false), (SituationMontee::SansClasseArrivee, None));
+        // Terminale sans classe d'arrivée : départ, sauf redoublement.
+        assert_eq!(situer(false, None, false, None, r, true), (SituationMontee::Part, None));
+        assert_eq!(situer(false, None, false, a, r, true), (SituationMontee::Monte, a));
+        assert_eq!(situer(false, Some("redoublement"), true, None, r, true), (SituationMontee::Redouble, r));
     }
 }
